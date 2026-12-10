@@ -121,7 +121,8 @@ fn a_sign_before_a_year_with_its_own_equals_is_a_bound_in_every_window() {
 /// one bound in a document and in a query. The sign may be its own token
 /// or glued to the year. Whitespace still binds. A line break or a
 /// punctuation mark between them does not, and a sign glued into another
-/// token (`x=2016`, `2016=`) does not take the year. `not >2016` flips
+/// token (`x=2016`, `2016=`, `->2016`) does not take the year. A glued
+/// `>=` at the start of a later line stays a bound. `not >2016` flips
 /// that one bound and leaves the year in the span. Every filter span is
 /// the same bytes on `ViewId::SOURCE` as its surface, and those bytes
 /// round-trip through UTF-16 and code points.
@@ -169,6 +170,21 @@ fn a_sign_keeps_one_bound_on_a_year_and_on_a_timestamp() {
         ("café >2016", &[(">2016", After, Gte)][..]),
         ("café >= =2016", &[(">= =2016", Since, Gte)][..]),
         ("2015 >= =2016", &[("2015", Plain, Range), (">= =2016", Since, Gte)][..]),
+        // A glued `>=` that starts a later line stays one bound (#3430).
+        // A spaced `>` there is a quote marker, so the year stays plain.
+        ("mail\n>=2016", &[(">=2016", Since, Gte)][..]),
+        ("mail\n>= 2016", &[(">= 2016", Since, Gte)][..]),
+        ("mail\n>= =2016", &[(">= =2016", Since, Gte)][..]),
+        ("mail\n> = 2019", &[("2019", Plain, Range)][..]),
+        // #3429: a space inside `> =` and `< =` is still one bound.
+        ("> = 2019", &[("> = 2019", Since, Gte)][..]),
+        ("< =2019", &[("< =2019", Until, Lt)][..]),
+        ("< =2016>", &[("< =2016", Until, Lt)][..]),
+        // A sign glued into another token does not take the year (#3432).
+        ("!>= 2016", &[("2016", Plain, Range)][..]),
+        ("<<= 2016", &[("2016", Plain, Range)][..]),
+        ("->2016", &[("2016", Plain, Range)][..]),
+        ("=>2016", &[("2016", Plain, Range)][..]),
     ];
     type OwnedReading = (String, Relation, QueryComparisonOp);
     let mut owned: Vec<(String, Vec<OwnedReading>)> = Vec::new();
@@ -205,6 +221,18 @@ fn a_sign_keeps_one_bound_on_a_year_and_on_a_timestamp() {
     add(format!("café {glued_ge}"), vec![(&glued_ge, Since, Gte)]);
     add(format!("a >= ={stamp}"), vec![(stamp, Plain, Range)]);
     add(format!("2015 >= ={stamp}"), vec![("2015", Plain, Range), (stamp, Plain, Range)]);
+    // A glued `>=` that starts a later line stays one bound on a timestamp.
+    // A line break or a comma between `>=` and the timestamp does not.
+    let inner_space = format!("> = {stamp}");
+    let tab_ge = format!(">=\t{stamp}");
+    add(format!("mail\n{glued_ge}"), vec![(&glued_ge, Since, Gte)]);
+    add(format!("mail\n{spaced_ge}"), vec![(&spaced_ge, Since, Gte)]);
+    add(inner_space.clone(), vec![(&inner_space, Since, Gte)]);
+    add(tab_ge.clone(), vec![(&tab_ge, Since, Gte)]);
+    add(format!(">=\n{stamp}"), vec![(stamp, Plain, Range)]);
+    add(format!(">=,{stamp}"), vec![(stamp, Plain, Range)]);
+    add(format!("->{stamp}"), vec![(stamp, Plain, Range)]);
+    add(format!("mail\n>= ={stamp}"), vec![(stamp, Plain, Range)]);
     let mut check = |text: &str, want: &[Reading<'_>]| {
         let plan = analyzer.analyze(text).unwrap();
         let in_query: Vec<(&str, Relation, QueryComparisonOp)> = plan
