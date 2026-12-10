@@ -162,6 +162,7 @@
       ]
     }
   },
+  "notice": "Fine-tuned on SQuAD 2.0 (CC BY-SA 4.0), so its class is CLASS_SHARE_ALIKE (docs/licences.md). Fetched through the zoo after accepting CC-BY-SA-4.0; not shipped in release archives.",
   "upstream": [
     {
       "path": "config.json",

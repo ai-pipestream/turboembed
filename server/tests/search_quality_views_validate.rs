@@ -1,0 +1,214 @@
+//! `validate_search_projection` on the per-view quality summaries (#2416,
+//! #2426): the disclosure contract is checked on the message alone, so a
+//! sink or a round trip refuses an answer that gives an original figure or
+//! digest without the source text, relabels a measurement, or lets a zero
+//! stand in for a figure that is withheld, failed or absent.
+
+#[path = "search_quality/fixture.rs"]
+mod fixture;
+
+use fixture::*;
+use turbo_kserve::proto::result::{
+    LayerError, LayerErrorKind, QualityMetricsAnnotation, SearchDocumentProjection, SearchQualityMeasurement,
+    SearchQualityViewRole, SearchViewQuality,
+};
+use turbo_kserve::results::disclosure::Disclosure;
+use turbo_kserve::results::search_projection::validate_search_projection;
+
+fn views_mut(p: &mut SearchDocumentProjection) -> &mut Vec<SearchViewQuality> {
+    &mut p.quality.as_mut().unwrap().views
+}
+
+/// The measurement of `kind` on the view at index `view`.
+fn at(p: &mut SearchDocumentProjection, view: usize, kind: i32) -> &mut SearchQualityMeasurement {
+    views_mut(p)[view].measurements.iter_mut().find(|m| m.kind == kind).unwrap()
+}
+
+/// `base` is valid; with `tamper` applied it is refused with a message
+/// holding `needle`.
+fn refused(base: &SearchDocumentProjection, needle: &str, tamper: impl FnOnce(&mut SearchDocumentProjection)) {
+    validate_search_projection(base).unwrap();
+    let mut p = base.clone();
+    tamper(&mut p);
+    let err = validate_search_projection(&p).expect_err(needle);
+    assert!(err.message.contains(needle), "wanted {needle:?} in {:?}", err.message);
+}
+
+fn some_metrics() -> QualityMetricsAnnotation {
+    let doc = analyzed(EMAIL, Measure::Source);
+    one(&projected(&doc, &Disclosure::FULL), 0, TEXT_QUALITY).metrics.unwrap()
+}
+
+/// What a rewritten-only answer may never carry of the original.
+#[test]
+fn an_original_figure_or_digest_without_the_source_text_is_refused() {
+    let doc = analyzed(OTHER, Measure::Both);
+    let full = projected(&doc, &Disclosure::FULL);
+    let base = projected(&doc, &REWRITTEN);
+    assert!(views(&base)[0].measurements.iter().all(|m| m.state == WITHHELD));
+
+    // A figure riding along with a withheld measurement, zero or not.
+    refused(&base, "WITHHELD and carries a figure", |p| at(p, 0, NOISE).worst_noise_score = Some(0.0));
+    refused(&base, "WITHHELD and carries a figure", |p| at(p, 0, NOISE).union_noise_chars = Some(45));
+    refused(&base, "WITHHELD and carries a figure", |p| at(p, 0, ARTIFACTS).artifact_count = Some(1));
+    refused(&base, "WITHHELD and carries a figure", |p| at(p, 0, TEXT_QUALITY).metrics = Some(some_metrics()));
+    // Its error, its lineage, its annotator, its dependencies, its digests.
+    refused(&base, "only a FAILED measurement carries an error", |p| {
+        at(p, 0, NOISE).error = Some(LayerError { kind: LayerErrorKind::Annotator as i32, ..Default::default() });
+    });
+    refused(&base, "WITHHELD and carries lineage_views", |p| at(p, 0, NOISE).lineage_views = vec![0]);
+    for (what, original) in [("model_ref", one(&full, 0, NOISE)), ("reads", one(&full, 0, TEXT_QUALITY))] {
+        let prov = original.provenance.clone().unwrap();
+        let kind = original.kind;
+        refused(&base, "WITHHELD and carries more than its layer and instance", |p| {
+            let bare = at(p, 0, kind).provenance.as_mut().unwrap();
+            match what {
+                "model_ref" => bare.model_ref = prov.model_ref,
+                _ => bare.reads = prov.reads,
+            }
+        });
+    }
+    refused(&base, "WITHHELD and carries more than its layer and instance", |p| {
+        at(p, 0, NOISE).provenance.as_mut().unwrap().provenance_digest = vec![7; 32];
+    });
+    // The whole original measurement as the full answer gives it.
+    for kind in [NOISE, ARTIFACTS, TEXT_QUALITY] {
+        let original = one(&full, 0, kind).clone();
+        refused(&base, "input digests are withheld", |p| *at(p, 0, kind) = original.clone());
+        let mut no_digests = original;
+        let prov = no_digests.provenance.as_mut().unwrap();
+        prov.provenance_digest.clear();
+        (prov.input_snapshot_digest, prov.content_digest) = (None, None);
+        refused(&base, "was made from view 0, whose text is withheld", |p| *at(p, 0, kind) = no_digests);
+    }
+    // The source view's text digest.
+    let digest = views(&full)[0].text_sha256.clone();
+    refused(&base, "text_sha256 is not the listed view's", |p| views_mut(p)[0].text_sha256 = digest);
+
+    // A rewrite measurement that owns up to a source dependency, or one
+    // that carries a digest chained to the source text.
+    refused(&base, "was made from view 0, whose text is withheld", |p| at(p, 1, NOISE).lineage_views = vec![0, 1]);
+    let digest = one(&full, 1, NOISE).provenance.as_ref().unwrap().provenance_digest.clone();
+    refused(&base, "input digests are withheld", |p| {
+        at(p, 1, NOISE).provenance.as_mut().unwrap().provenance_digest = digest;
+    });
+    let digest = one(&full, 1, NOISE).provenance.as_ref().unwrap().input_snapshot_digest.clone();
+    assert!(digest.is_some());
+    refused(&base, "input digests are withheld", |p| {
+        at(p, 1, NOISE).provenance.as_mut().unwrap().input_snapshot_digest = digest;
+    });
+}
+
+/// A measurement stays under the view it was measured on.
+#[test]
+fn a_relabelled_or_substituted_measurement_is_refused() {
+    let doc = analyzed(OTHER, Measure::Both);
+    let base = projected(&doc, &Disclosure::FULL);
+    let (original, rewritten) = (SearchQualityViewRole::Original as i32, SearchQualityViewRole::Rewritten as i32);
+
+    refused(&base, "role 2 is not SEARCH_QUALITY_VIEW_ROLE_ORIGINAL for view 0", |p| views_mut(p)[0].role = rewritten);
+    refused(&base, "role 1 is not SEARCH_QUALITY_VIEW_ROLE_REWRITTEN for view 1", |p| views_mut(p)[1].role = original);
+    refused(&base, "role 0 is not", |p| views_mut(p)[1].role = 0);
+    // The original's measurements handed out under the rewrite's label.
+    refused(&base, "lineage_views does not name its own view 1", |p| {
+        let source = views_mut(p)[0].measurements.clone();
+        views_mut(p)[1].measurements = source;
+    });
+    // One layer instance under two views, its lineage edited to fit.
+    refused(&base, "lists a layer instance a measurement before it lists", |p| {
+        let mut copy = at(p, 0, NOISE).clone();
+        copy.lineage_views = vec![1];
+        views_mut(p)[1].measurements.insert(0, copy);
+    });
+    // The two summaries swapped whole, labels and all.
+    refused(&base, "is not after the view before it", |p| views_mut(p).swap(0, 1));
+    refused(&base, "view_name \"\" is not the listed view's \"redacted\"", |p| views_mut(p)[1].view_name.clear());
+    refused(&base, "text_sha256 is not the listed view's", |p| {
+        let digest = views_mut(p)[0].text_sha256.clone();
+        views_mut(p)[1].text_sha256 = digest;
+    });
+    refused(&base, "names view 9, which provenance.views does not list", |p| views_mut(p)[1].view_id = 9);
+    // Either side dropped: the answer says something of both.
+    refused(&base, "does not list the source view", |p| drop(views_mut(p).remove(0)));
+    refused(&base, "does not list the target view", |p| drop(views_mut(p).remove(1)));
+    refused(&base, "says nothing of SEARCH_QUALITY_KIND_ARTIFACTS", |p| {
+        views_mut(p)[1].measurements.retain(|m| m.kind != ARTIFACTS);
+    });
+    // A layer of another kind passed off as this one, and an unknown model.
+    refused(&base, "SEARCH_QUALITY_KIND_NOISE and names layer \"turbo:artifacts\"", |p| {
+        at(p, 0, NOISE).provenance.as_mut().unwrap().layer = "turbo:artifacts".into();
+    });
+    refused(&base, "references unknown model_ref \"m999\"", |p| {
+        at(p, 0, NOISE).provenance.as_mut().unwrap().model_ref = "m999".into();
+    });
+    refused(&base, "lineage_views is not strictly ascending", |p| at(p, 1, NOISE).lineage_views = vec![1, 1]);
+    refused(&base, "kind 0 is not a quality kind", |p| at(p, 1, NOISE).kind = 0);
+    refused(&base, "state 9 is not a SearchAssessmentState", |p| at(p, 1, NOISE).state = 9);
+}
+
+/// Zero never stands in for a figure that is not given.
+#[test]
+fn a_state_carries_exactly_what_it_allows() {
+    let doc = analyzed(OTHER, Measure::Source);
+    let base = projected(&doc, &Disclosure::FULL);
+    assert_eq!(one(&base, 1, NOISE).state, UNASSESSED);
+
+    // Nothing is withheld from an answer that shows the source, and the
+    // unlabelled summary never says withheld.
+    refused(&base, "WITHHELD and the source text is shown", |p| {
+        let m = at(p, 0, ARTIFACTS);
+        (m.state, m.artifact_count, m.lineage_views) = (WITHHELD, None, Vec::new());
+        let prov = m.provenance.as_mut().unwrap();
+        *prov = turbo_kserve::proto::result::LayerProvenance {
+            layer: prov.layer.clone(),
+            instance: prov.instance.clone(),
+            ..Default::default()
+        };
+    });
+    refused(&base, "quality.noise_state is WITHHELD", |p| p.quality.as_mut().unwrap().noise_state = WITHHELD);
+    // Not assessed: no figure, no name.
+    refused(&base, "UNASSESSED and carries a figure", |p| at(p, 1, ARTIFACTS).artifact_count = Some(0));
+    refused(&base, "UNASSESSED and carries a figure", |p| at(p, 1, NOISE).worst_noise_score = Some(0.0));
+    refused(&base, "UNASSESSED and names a layer instance", |p| {
+        let named = at(p, 0, NOISE).provenance.clone();
+        at(p, 1, NOISE).provenance = named;
+    });
+    refused(&base, "is both UNASSESSED and measured", |p| {
+        let mut named = at(p, 0, NOISE).clone();
+        named.provenance.as_mut().unwrap().instance = "second".into();
+        named.lineage_views = vec![1];
+        views_mut(p)[1].measurements.insert(1, named);
+    });
+    // Assessed: every figure of its kind, and no other kind's.
+    refused(&base, "does not carry exactly the figures", |p| at(p, 0, ARTIFACTS).artifact_count = None);
+    refused(&base, "without both of its figures", |p| at(p, 0, NOISE).union_noise_chars = None);
+    refused(&base, "does not carry exactly the figures", |p| at(p, 0, NOISE).artifact_count = Some(0));
+    refused(&base, "does not carry exactly the figures", |p| at(p, 0, TEXT_QUALITY).metrics = None);
+    refused(&base, "worst_noise_score 1.5 is outside", |p| at(p, 0, NOISE).worst_noise_score = Some(1.5));
+    refused(&base, "union_noise_chars -1 must be >= 0", |p| at(p, 0, NOISE).union_noise_chars = Some(-1));
+    refused(&base, "artifact_count must be >= 0", |p| at(p, 0, ARTIFACTS).artifact_count = Some(-1));
+    refused(&base, "quality metric is missing", |p| {
+        at(p, 0, TEXT_QUALITY).metrics.as_mut().unwrap().alpha_ratio = None;
+    });
+    refused(&base, "ASSESSED and names no layer instance", |p| at(p, 0, NOISE).provenance = None);
+    refused(&base, "only a FAILED measurement carries an error", |p| {
+        at(p, 0, NOISE).error = Some(LayerError { kind: LayerErrorKind::Annotator as i32, ..Default::default() });
+    });
+    // Failed: its error, and no figure.
+    refused(&base, "FAILED and carries a figure", |p| at(p, 0, ARTIFACTS).state = FAILED);
+    refused(&base, "only a FAILED measurement carries an error", |p| {
+        let m = at(p, 0, ARTIFACTS);
+        (m.state, m.artifact_count) = (FAILED, None);
+    });
+}
+
+/// A message made before #2416 lists no view and is still read.
+#[test]
+fn a_summary_without_views_is_still_valid() {
+    let doc = analyzed(OTHER, Measure::Both);
+    for disclosure in [Disclosure::FULL, REWRITTEN] {
+        let mut p = projected(&doc, &disclosure);
+        views_mut(&mut p).clear();
+        validate_search_projection(&p).unwrap();
+    }
+}

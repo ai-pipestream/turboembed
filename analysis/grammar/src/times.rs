@@ -10,12 +10,12 @@
 
 use std::sync::Mutex;
 
-use turbo_analysis::{Annotator, Error, Layer, Refs, Span, Spans, TextSpans, View, ViewId};
+use turbo_analysis::{Annotator, Error, Refs, Span, View, ViewId};
 use turbo_analysis_layers::{DAY_SECONDS, Date, DateTime, DocumentDate, Modifier, TimeKind, TimeMention, Times};
 
 use crate::engine::{Grammar, Output, Parser};
 use crate::lang::en::ENGLISH_TIMES;
-use crate::time::spec::{Edge, Range, TimeOfDay, TimeValue};
+use crate::time::spec::{DateSpec, Edge, Range, TimeOfDay, TimeValue};
 use crate::time::{Resolution, Resolved, Timex, depends_on_reference, resolve};
 
 /// Resolves values that name no reference, and gives open mentions a
@@ -66,11 +66,12 @@ impl TimeAnnotator {
         self
     }
 
-    /// Include the final named day of a date range through the following midnight.
+    /// Include the final named day, numbered week, calendar month or year
+    /// of a date range through the midnight after that period.
     ///
     /// The numeric end and duration reflect the half-open interval. The TIMEX
-    /// still represents the named endpoints. Period boundaries and ranges
-    /// stated as a duration keep their resolved bounds.
+    /// still represents the named endpoints. Explicit edges, relative
+    /// periods such as `next week` and lengths keep their resolved bounds.
     pub fn with_inclusive_end_day(mut self) -> Self {
         self.include_end_day = true;
         self
@@ -94,6 +95,13 @@ impl TimeAnnotator {
     /// Examples include `2024-01-01T12:30` and `2024-01-01T12:30:45+02:00`.
     /// Inline `Z` and numeric offsets (`+HH`, `+HHMM`, or `+HH:MM`, with
     /// either sign) are enabled by default and normalized in the TIMEX.
+    /// A date-free 24-hour clock with such a suffix (`15:00-05:00`,
+    /// `15:00:00+02:00`, `15:00Z`) is likewise one time at the written
+    /// clock. Use a leading `T` for an unambiguous negative offset, for
+    /// example `T07:30-05:00` or `T07:30-0500`. Without the `T`, a negative
+    /// `HH:MM` suffix is an offset only when a valid range reading would
+    /// move the written end forward by 12 hours. Forward and overnight
+    /// ranges such as `07:30-09:30` and `23:00-01:00` keep their written ends.
     /// A leading `>`, `>=`, `<`, or `<=` is included in the span and
     /// produces a one-sided range at the written local clock, unless it
     /// ends another operator (`->`). For example, `<=2024-01-01T12:30`
@@ -111,19 +119,9 @@ impl TimeAnnotator {
     ///
     /// When `text` is longer than `u32::MAX` bytes.
     pub fn find(&self, text: &str, view: ViewId, reference: Option<DateTime>) -> Times {
-        self.find_with(text, view, reference, |_| {})
-    }
-
-    fn find_with(
-        &self,
-        text: &str,
-        view: ViewId,
-        reference: Option<DateTime>,
-        mut relative_span: impl FnMut(Span),
-    ) -> Times {
         let mut parser = self.pool.lock().ok().and_then(|mut p| p.pop()).unwrap_or_else(|| Parser::new(self.grammar));
         let mut mentions = Vec::new();
-        let literals = if self.grammar.iso_datetimes() && text.as_bytes().contains(&b'T') {
+        let literals = if self.grammar.iso_datetimes() && crate::time::iso::may_contain(text) {
             crate::time::iso::parse(&mut parser, text, self.zones)
         } else {
             parser.parse(text);
@@ -174,18 +172,16 @@ impl TimeAnnotator {
             let unresolved = (relative && reference.is_none()) || (zone.is_some() && offsets.is_none());
             let end = zone.map_or(m.end, |z| z.end as u32);
             let span = Span::new(m.start, end);
-            let include_end_day = self.include_end_day
-                && r.kind == TimeKind::DateRange
-                && matches!(
-                    value,
-                    TimeValue::Range {
-                        range: Range::Between { end, end_edge: Edge::Start, .. },
-                        modifier: Modifier::NONE,
-                    } if end.date.is_day() && end.time == TimeOfDay::None
-                );
-            if push(&mut times, span, &r, unresolved, offsets, include_end_day, &mut timex).is_some() && relative {
-                relative_span(span);
-            }
+            let range_end = match value {
+                TimeValue::Range { range: Range::Between { end, end_edge, .. }, modifier: Modifier::NONE }
+                    if self.include_end_day && r.kind == TimeKind::DateRange && end.time == TimeOfDay::None =>
+                {
+                    Some((end.date, end_edge))
+                }
+                _ => None,
+            };
+            let reading = Reading { relative, unresolved };
+            push(&mut times, span, &r, reading, offsets, range_end, &mut timex);
         }
         for literal in literals {
             literal.push(&mut times, &mut timex);
@@ -200,19 +196,7 @@ impl TimeAnnotator {
         times
     }
 
-    /// Runs the Dutch grammar and marks the mentions that depend on a reference date-time.
-    pub fn dutch_with_relative_spans(reference: Option<DateTime>) -> TimeAnnotatorWithRelativeSpans {
-        let mut annotator = Self::dutch();
-        annotator.reference = reference;
-        TimeAnnotatorWithRelativeSpans(annotator)
-    }
-
-    fn annotate_with(
-        &self,
-        view: &View,
-        document: Option<&DocumentDate>,
-        relative_span: impl FnMut(Span),
-    ) -> Result<Times, Error> {
+    fn annotate_view(&self, view: &View, document: Option<&DocumentDate>) -> Result<Times, Error> {
         let text = view.text();
         if u32::try_from(text.len()).is_err() {
             return Err(Error::Annotator {
@@ -221,77 +205,45 @@ impl TimeAnnotator {
             });
         }
         let reference = document.and_then(|d| d.date).map(DateTime::midnight).or(self.reference);
-        Ok(self.find_with(text, view.id(), reference, relative_span))
+        Ok(self.find(text, view.id(), reference))
     }
 }
 
-/// Spans of reference-dependent mentions in the time annotator's input view.
-pub struct RelativeTimeSpans(Spans<Self>);
-
-impl RelativeTimeSpans {
-    /// Whether the annotator marked this exact mention as reference-dependent.
-    pub fn contains(&self, view: ViewId, span: Span) -> bool {
-        let (starts, ends) = self.0.columns();
-        view == self.0.view() && starts.binary_search(&span.start).is_ok_and(|i| ends[i] == span.end)
-    }
+/// Interpretation of a selected mention before its bounds are written.
+struct Reading {
+    relative: bool,
+    unresolved: bool,
 }
 
-impl Layer for RelativeTimeSpans {
-    const ID: &'static str = "turbo-grammar:relative-time-spans";
-
-    fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    fn text_spans(&self) -> Option<TextSpans<'_>> {
-        Some(self.0.text_spans())
-    }
+/// A bare named endpoint includes its whole calendar period. Use the
+/// resolved year for month lengths and leap days, including across New Year.
+fn exclusive_end(date: DateSpec, end: i64) -> Option<i64> {
+    let day = || Date::from_epoch_day(end.div_euclid(DAY_SECONDS));
+    let next = match date {
+        d if d.is_day() => return Some(end + DAY_SECONDS),
+        DateSpec::Cal { month: 0, .. } => day()?.plus_years(1)?,
+        DateSpec::Cal { .. } => day()?.plus_months(1)?,
+        DateSpec::Week { .. } | DateSpec::MonthWeek { .. } => day()?.plus_weeks(1)?,
+        _ => return Some(end),
+    };
+    Some(DateTime::midnight(next).local_seconds())
 }
 
-/// The Dutch time annotator with a companion layer of reference-dependent mentions.
-pub struct TimeAnnotatorWithRelativeSpans(TimeAnnotator);
-
-impl TimeAnnotatorWithRelativeSpans {
-    /// See [`TimeAnnotator::with_inclusive_end_day`].
-    pub fn with_inclusive_end_day(self) -> Self {
-        Self(self.0.with_inclusive_end_day())
-    }
-}
-
-impl Annotator for TimeAnnotatorWithRelativeSpans {
-    const VERSION: &'static str = TimeAnnotator::VERSION;
-    const ID: &'static str = "turbo-grammar:times-with-relative-spans";
-    type Reads = <TimeAnnotator as Annotator>::Reads;
-    type Writes = (Times, RelativeTimeSpans);
-
-    fn annotate(&self, (view, document): Refs<'_, Self>) -> Result<Self::Writes, Error> {
-        let mut spans = Spans::new(view.id());
-        let times = self.0.annotate_with(view, document, |span| {
-            spans.push(span);
-        })?;
-        Ok((times, RelativeTimeSpans(spans)))
-    }
-
-    fn config_hash(&self) -> u64 {
-        self.0.config_hash()
-    }
-}
-
-/// Writes a mention's preferred reading; with `open`, only what it is.
+/// Writes a mention's preferred reading; when unresolved, only what it is.
 fn push(
     times: &mut Times,
     span: Span,
     r: &Resolved,
-    open: bool,
+    reading: Reading,
     offsets: Option<crate::time::zone::Offsets>,
-    include_end_day: bool,
+    range_end: Option<(DateSpec, Edge)>,
     timex: &mut String,
 ) -> Option<()> {
     use std::fmt::Write as _;
     let alt = r.alternatives.get(r.preferred)?;
     timex.clear();
     let (mut start, mut end, mut duration_ms) = (None, None, None);
-    if !open {
+    if !reading.unresolved {
         if let Some(offsets) = offsets {
             let _ = crate::time::zone::write_timex(timex, alt.timex, offsets);
         } else {
@@ -309,10 +261,10 @@ fn push(
         if let Timex::Range(_, _, d) = alt.timex {
             duration_ms = Some(d.millis());
         }
-        if include_end_day && let Some((s, e)) = start.zip(end) {
-            let exclusive = e + DAY_SECONDS;
+        if let (Some((date, edge)), Some(s), Some(e)) = (range_end, start, end) {
+            let exclusive = if edge == Edge::Start { exclusive_end(date, e)? } else { e };
             end = Some(exclusive);
-            duration_ms = Some((exclusive - s) * 1_000);
+            duration_ms = (exclusive - s).checked_mul(1_000);
         }
     }
     times.push(TimeMention {
@@ -324,6 +276,7 @@ fn push(
         end,
         duration_ms,
         ambiguous: r.alternatives.len() > 1,
+        relative: reading.relative,
         timex,
     });
     Some(())
@@ -338,7 +291,7 @@ impl Annotator for TimeAnnotator {
     type Writes = (Times,);
 
     fn annotate(&self, (view, document): Refs<'_, Self>) -> Result<(Times,), Error> {
-        Ok((self.annotate_with(view, document, |_| {})?,))
+        Ok((self.annotate_view(view, document)?,))
     }
 
     /// FNV-1a over the grammar, reference and optional zone policy.
@@ -478,6 +431,28 @@ mod tests {
         assert_eq!(rows.len(), 1);
         let open = rows.get(rows.spans.iter().next().unwrap().0);
         assert_eq!((open.start, open.end, open.duration_ms, open.timex), (None, None, None, ""));
+    }
+
+    #[test]
+    fn numeric_calendar_bounds_keep_the_named_timex_and_require_a_reference_for_open_years() {
+        let plain = TimeAnnotator::english();
+        let inclusive = TimeAnnotator::english().with_inclusive_end_day();
+        let text = "from january to february";
+        let reference = DateTime::midnight(Date::new(2024, 2, 10).unwrap());
+        let raw = plain.find(text, ViewId::SOURCE, Some(reference));
+        let full = inclusive.find(text, ViewId::SOURCE, Some(reference));
+        let open = inclusive.find(text, ViewId::SOURCE, None);
+        assert_eq!((raw.len(), full.len(), open.len()), (1, 1, 1));
+        let named = raw.get(raw.spans.iter().next().unwrap().0);
+        let row = full.get(full.spans.iter().next().unwrap().0);
+        let unresolved = open.get(open.spans.iter().next().unwrap().0);
+        let midnight = |month| Some(DateTime::midnight(Date::new(2024, month, 1).unwrap()).local_seconds());
+        assert_eq!((named.start, named.end), (midnight(1), midnight(2)));
+        assert_eq!(row, TimeMention { end: midnight(3), duration_ms: Some(60 * DAY_SECONDS * 1_000), ..named });
+        assert_eq!(
+            (unresolved.start, unresolved.end, unresolved.duration_ms, unresolved.timex),
+            (None, None, None, "")
+        );
     }
 
     #[test]

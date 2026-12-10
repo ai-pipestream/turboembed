@@ -51,26 +51,26 @@ printf '0\n' > "$FAKE_COUNT"
 : > "$FAKE_OFFLINE_LOG"
 
 export MAVEN_RESOLVE_ATTEMPTS=3 FAKE_FAILURES=2
-"$SCRIPT" resolve -f clients/pom.xml -pl java-jni -am
+"$SCRIPT" resolve -f clients/java/pom.xml
 [[ "$(cat "$FAKE_COUNT")" == 3 ]]
 DEP="org.apache.maven.plugins:maven-dependency-plugin:3.9.0"
-[[ "$(sed -n '1p' "$FAKE_LOG")" == "-B -ntp -DskipTests -f clients/pom.xml -pl java-jni -am $DEP:go-offline $DEP:get -Dartifact=org.apache.maven.surefire:surefire-junit-platform:3.5.4 package" ]]
+[[ "$(sed -n '1p' "$FAKE_LOG")" == "-B -ntp -DskipTests -f clients/java/pom.xml $DEP:go-offline $DEP:get -Dartifact=org.apache.maven.surefire:surefire-junit-platform:3.5.4 package" ]]
 [[ "$(sed -n '$p' "$FAKE_LOG")" == "$(sed -n '1p' "$FAKE_LOG")" ]]
 [[ "$(cat "$FAKE_SLEEP_LOG")" == $'5\n10' ]]
-[[ "$(cat "$FAKE_OFFLINE_LOG")" == "-B -ntp -o -DskipTests -f clients/pom.xml -pl java-jni -am $DEP:go-offline $DEP:get -Dartifact=org.apache.maven.surefire:surefire-junit-platform:3.5.4 package" ]]
+[[ "$(cat "$FAKE_OFFLINE_LOG")" == "-B -ntp -o -DskipTests -f clients/java/pom.xml $DEP:go-offline $DEP:get -Dartifact=org.apache.maven.surefire:surefire-junit-platform:3.5.4 package" ]]
 echo "ok   a transient miss retries only resolution"
 echo "ok   an incomplete local repository falls back to the remote repositories"
 
 # A warm cache: the offline build succeeds, and nothing goes online.
 printf '0\n' > "$FAKE_COUNT"
 : > "$FAKE_OFFLINE_LOG"
-FAKE_OFFLINE=ok "$SCRIPT" resolve -f clients/pom.xml -pl java-jni -am
+FAKE_OFFLINE=ok "$SCRIPT" resolve -f clients/java/pom.xml
 [[ "$(cat "$FAKE_COUNT")" == 0 ]]
 [[ "$(wc -l < "$FAKE_OFFLINE_LOG")" == 1 ]]
 echo "ok   a complete local repository resolves offline with no remote request"
 
 # An offline failure that is not a missing artifact is returned as is.
-if FAKE_OFFLINE=error "$SCRIPT" resolve -f clients/pom.xml >"$WORK/out" 2>&1; then
+if FAKE_OFFLINE=error "$SCRIPT" resolve -f clients/java/pom.xml >"$WORK/out" 2>&1; then
   echo "FAIL offline compiler failure returned success" >&2
   exit 1
 fi
@@ -109,7 +109,7 @@ fi
 FAKE
 printf '0\n' > "$FAKE_COUNT"
 : > "$FAKE_SLEEP_LOG"
-MAVEN_REPO_LOCAL="$WORK/retry-repo" MAVEN_RESOLVE_ATTEMPTS=2 "$SCRIPT" resolve -f clients/pom.xml
+MAVEN_REPO_LOCAL="$WORK/retry-repo" MAVEN_RESOLVE_ATTEMPTS=2 "$SCRIPT" resolve -f clients/java/pom.xml
 [[ "$(cat "$FAKE_COUNT")" == 2 ]]
 echo "ok   a retry does not reuse the miss Maven recorded"
 
@@ -129,7 +129,7 @@ FAKE
 printf '0\n' > "$FAKE_COUNT"
 : > "$FAKE_SLEEP_LOG"
 export FAKE_FAILURES=3
-if "$SCRIPT" resolve -f clients/pom.xml >"$WORK/out" 2>&1; then
+if "$SCRIPT" resolve -f clients/java/pom.xml >"$WORK/out" 2>&1; then
   echo "FAIL persistent resolution failure returned success" >&2
   exit 1
 fi
@@ -139,7 +139,7 @@ echo "ok   a persistent miss is bounded and fails the job"
 
 printf '0\n' > "$FAKE_COUNT"
 export FAKE_FAILURES=1 FAKE_ERROR="Fatal error compiling: release version 17 not supported"
-if "$SCRIPT" resolve -f clients/pom.xml >"$WORK/out" 2>&1; then
+if "$SCRIPT" resolve -f clients/java/pom.xml >"$WORK/out" 2>&1; then
   echo "FAIL compiler failure returned success" >&2
   exit 1
 fi

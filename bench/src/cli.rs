@@ -45,6 +45,17 @@ usage:
       the number, quantity, money and temporal goldens inputs;
       write the record to <repo>/benchmarks/records/throughput
       (needs --features grammar)
+  turbo-bench serving --bundle <dir> [--device <d>] [--sessions <n>]
+                     [--max-batch <n>] [--clients <n,n,...>] [--seconds <n>]
+                     [--warm-seconds <n>] [--rounds <n>]
+                     [--max-queue-delay-us <n>]
+                     [--preferred-batch-sizes <a:b:c>]
+                     [--max-queued-rows <n>] [--repo <dir>] [--out <dir>]
+      the gRPC server's ModelInfer calls per second and latency under
+      1, 8 and 64 concurrent clients (--clients), with request batching
+      off and on, against one server in the tool's process; write the
+      record to <repo>/benchmarks/records/serving (needs --features
+      serving)
   turbo-bench qa --bundle <dir> --questions <squad.json> [--device <d>]
                  [--precision <p>] [--batch <n>] [--max-batch <n>]
                  [--per-bin <n>] [--warmup <n>] [--iterations <n>]
