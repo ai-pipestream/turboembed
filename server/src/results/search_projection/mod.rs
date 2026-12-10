@@ -272,7 +272,11 @@ pub fn document_to_search_projection_asked(
 
     let target_text = view_ref.text();
     let mut cx = SearchProjCx::new(doc, target_view, target_text, offsets, disclosure);
-    for k in doc.layers() {
+    // Assign m0, m1, ... in full layer-name and instance order. A graph
+    // records its views separately, so insertion order can change on import.
+    let mut layers: Vec<_> = doc.layers().collect();
+    layers.sort_by_cached_key(|k| (k.layer.as_cow(), k.name));
+    for k in layers {
         if let Some(p) = doc.provenance(k) {
             cx.register_provenance(p);
         }

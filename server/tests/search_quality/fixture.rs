@@ -203,3 +203,27 @@ pub fn one(p: &SearchDocumentProjection, id: u32, kind: i32) -> &SearchQualityMe
 pub fn instance(m: &SearchQualityMeasurement) -> Option<&str> {
     m.provenance.as_ref().map(|p| p.instance.as_str())
 }
+
+/// The three kinds every view summary holds, in wire order.
+pub const KINDS: [i32; 3] = [NOISE, ARTIFACTS, TEXT_QUALITY];
+
+/// The three figures of view `id`: (noise score, noise chars), artifact
+/// count, text quality metrics.
+pub fn figures(p: &SearchDocumentProjection, id: u32) -> ((Option<f64>, Option<i64>), Option<i64>, String) {
+    let n = one(p, id, NOISE);
+    (
+        (n.worst_noise_score, n.union_noise_chars),
+        one(p, id, ARTIFACTS).artifact_count,
+        format!("{:?}", one(p, id, TEXT_QUALITY).metrics),
+    )
+}
+
+/// The (state, instance) of each kind on view `id`.
+pub fn states(p: &SearchDocumentProjection, id: u32) -> Vec<(i32, Option<&str>)> {
+    KINDS.iter().map(|&kind| one(p, id, kind)).map(|m| (m.state, instance(m))).collect()
+}
+
+/// `state` and instance `name` for each of the three kinds, as [`states`] gives them.
+pub fn all(state: i32, name: Option<&'static str>) -> Vec<(i32, Option<&'static str>)> {
+    vec![(state, name); KINDS.len()]
+}

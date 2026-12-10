@@ -323,6 +323,30 @@ pub(super) static RULES: &[Rule] = &[
     rr("range_next_unit", RANGE, &[node(RELW), node(UNIT)], en::b_next_unit),
     rr("range_within", RANGE, &[word("dentro"), word("de"), node(DUR)], en::b_within),
     rr("range_within_next", RANGE, &[word("dentro"), word("de"), node(RELW), node(DUR)], en::b_within),
+    rr(
+        "range_within_clock_working_days",
+        RANGE,
+        &[word("dentro"), word("de"), node(DUR), opt_word(","), word("y"), node(DUR)],
+        en::b_within_clock_working_days,
+    ),
+    rr(
+        "range_within_clock_working_days_comma",
+        RANGE,
+        &[word("dentro"), word("de"), node(DUR), word(","), node(DUR)],
+        en::b_within_clock_working_days,
+    ),
+    rr(
+        "range_within_next_clock_working_days",
+        RANGE,
+        &[word("dentro"), word("de"), node(RELW), node(DUR), opt_word(","), word("y"), node(DUR)],
+        en::b_within_clock_working_days,
+    ),
+    rr(
+        "range_within_next_clock_working_days_comma",
+        RANGE,
+        &[word("dentro"), word("de"), node(RELW), node(DUR), word(","), node(DUR)],
+        en::b_within_clock_working_days,
+    ),
     // Bounded and modified points.
     rr("moded_antes", MODED, &[word("antes"), node(DE), node(ADPOINT)], en::b_before),
     rr("moded_anterior", MODED, &[word("anterior"), node(DE), node(ADPOINT)], en::b_before),

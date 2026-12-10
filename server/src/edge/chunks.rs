@@ -95,8 +95,12 @@ pub(crate) fn parse(body: &[u8]) -> Read<ChunksRequest> {
     })?;
     r.end()?;
     let required = |name: &str| Bad(format!("field `{name}` is required"));
+    let model = model.ok_or_else(|| required("model"))?;
+    if model.trim().is_empty() {
+        return Err(Bad("field `model` must not be blank".into()));
+    }
     Ok(ChunksRequest {
-        model: model.ok_or_else(|| required("model"))?,
+        model,
         text: text.ok_or_else(|| required("text"))?,
         max_tokens,
         target_tokens,

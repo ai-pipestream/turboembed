@@ -16,6 +16,17 @@ fn request() -> ChunksRequest {
 }
 
 #[test]
+fn model_name_must_contain_a_non_whitespace_character() {
+    for model in ["", " ", r"\t\r\n", r"\u00a0\u2003", "　"] {
+        let body = format!(r#"{{"model":"{model}","text":"t"}}"#);
+        let bad = parse(body.as_bytes()).unwrap_err();
+        assert_eq!(bad.0, "field `model` must not be blank", "{model:?}");
+    }
+    let parsed = parse(r#"{"model":" café ","text":"t"}"#.as_bytes()).unwrap();
+    assert_eq!(parsed.into_grpc().model, " café ");
+}
+
+#[test]
 fn every_field_is_read() {
     assert_eq!(parse(br#"{"model":"m","text":"t"}"#).unwrap(), request());
     let full = parse(

@@ -48,6 +48,19 @@ These routes are an edge, not a second API ([AGENTS.md](../AGENTS.md)).
 | `POST /v1/rerank` | `turbo.result.v1.AnalysisService/RerankAndHighlight` ([grpc-analysis.md](grpc-analysis.md), Rerank and highlight) |
 | `POST /v1/chunks` | `turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive` ([grpc-analysis.md](grpc-analysis.md)) |
 
+### Unsupported OpenAI routes
+
+Text generation, chat completions and media endpoints are out of scope
+for `turbo-kserve` ([README.md](../README.md), Scope and non-goals;
+[integration.md](integration.md)). Requests to `/v1/chat/completions`,
+`/v1/completions`, `/v1/responses`, `/v1/audio/*` and `/v1/images/*`
+answer `501 Not Implemented` with an OpenAI error object
+(`type: "server_error"`, `code: "UNIMPLEMENTED"`) stating that
+generation is not served and pointing to the scope documentation.
+Unknown paths still answer `404 Not Found`. Sending a generation-only
+field (such as `temperature`, `max_tokens` or `stream`) to
+`POST /v1/embeddings` is refused by name with `400 Bad Request`.
+
 ## POST /v1/embeddings
 
 The request is an OpenAI embeddings request. It must be sent as
@@ -137,7 +150,7 @@ curl -s http://127.0.0.1:8080/v1/rerank \
 | `documents` | Required. An array of strings, or of objects with a `text` string. The two may be mixed. | `candidates`, one per document, each its `text` |
 | `top_n` | The most results answered, best first. Left out or 0, every document is answered. | `top_n` |
 | `return_documents` | `true` answers each result with its `document`. `false` is the default, as in Cohere's API; a Jina client that wants the text back sets it. | Not sent: the text is the request's own. |
-| `relevant_spans` | An object. `mode` (required) is `"enabled"` or `"disabled"`. Enabled, each result is answered with the spans of its text that carry the match. `max_spans` is the most spans per result (2 when left out). `threshold` leaves out a span scoring under it. | `highlight_mode` `AUTO` (else `NONE`), `highlight_top_k` the number of documents, `max_snippets_per_candidate`, `highlight_min_score`, and `offsets` `OFFSET_MODE_CODE_POINT` |
+| `relevant_spans` | An object. `mode` (required) is `"enabled"` or `"disabled"`. Enabled, each result is answered with the spans of its text that carry the match. `max_spans` is the most spans per result (2 when left out). `threshold`, when set, leaves out a span scoring under it; left out, every span the call attributes is answered. | `highlight_mode` `AUTO` (else `NONE`), `highlight_top_k` the number of documents, `max_snippets_per_candidate`, `highlight_min_score`, and `offsets` `OFFSET_MODE_CODE_POINT` |
 
 Any other field is refused by name with a 400. That includes Cohere's
 `max_tokens_per_doc` and `priority` and Jina's `max_chunks_per_doc` and
@@ -145,6 +158,10 @@ Any other field is refused by name with a 400. That includes Cohere's
 a document longer than the model's window is scored as the call scores
 it. `null` for one of them, or for an optional field, is the field left
 out. Use the `x-turbo-priority` header for the lane a request waits in.
+With that header absent, when the call waits for a session at all (an
+empty `documents` list answers without one), it queues as `interactive`
+until a session frees, its `grpc-timeout` passes, or the full queue
+refuses it with a 429.
 
 ```json
 {
@@ -202,7 +219,7 @@ curl -s http://127.0.0.1:8080/v1/chunks \
 
 | Field | Meaning | In the `AnalyzeDocumentProgressive` request |
 |---|---|---|
-| `model` | Required. The served embedding model's name. Its tokenizer counts the budget, and it embeds the chunks. | `model` |
+| `model` | Required. Name a served embedding model. An empty or whitespace-only name returns HTTP 400. The model's tokenizer counts the budget, and the model embeds the chunks. | `model` |
 | `text` | Required. The document, as plain text or Markdown. | `text` |
 | `max_tokens` | The most tokens of the model's one chunk may hold. Left out or 0, the model's window. | `chunk_budget.max_tokens` |
 | `target_tokens` | The size the chunker aims for. Left out or 0, half of `max_tokens`. | `chunk_budget.target_tokens` |
@@ -270,7 +287,7 @@ the events of the stream as they happen are on the gRPC call.
 | Header | Meaning |
 |---|---|
 | `Authorization: Bearer TOKEN` | Required when the server has bearer tokens (`--bearer-token`, `--admin-bearer-token`): the tokens that open the route's gRPC call open the route. A missing or wrong token is a 401 on every path of the listener. |
-| `x-turbo-priority: interactive` or `bulk` | The priority lane the request waits in for a session, as on gRPC ([grpc.md](grpc.md)). Without it a request does not wait: a model with every session busy answers 429 at once. |
+| `x-turbo-priority: interactive` or `bulk` | The priority lane the request waits in for a session, as on gRPC ([grpc.md](grpc.md)). With the header absent, `POST /v1/embeddings` does not wait: a model with every session busy answers 429 at once (on a model with request batching it waits with the `bulk` calls instead). `POST /v1/rerank` and `POST /v1/chunks`, when they wait for a session, queue as `interactive`, as `RerankAndHighlight` and `AnalyzeDocumentProgressive` do; a rerank with no documents and chunks with `return_embeddings: false` take no session and do not wait. |
 | `grpc-timeout` | The request's deadline, in gRPC's own spelling (`500m` is 500 milliseconds, `2S` two seconds). A request still waiting or running when it passes is cut and answered 504. |
 
 ## Transport
@@ -318,6 +335,7 @@ cannot mend is a 4xx.
 | 415 | `invalid_request_error` | The body was not sent as `application/json` |
 | 429 | `rate_limit_error` | `TURBO_E_BUSY`: every session is held, or the model's queue is full. Sent with `Retry-After: 1`. gRPC answers it `UNAVAILABLE`. |
 | 500 | `server_error` | `INTERNAL`, `UNKNOWN`, `DATA_LOSS` |
+| 501 | `server_error` | `UNIMPLEMENTED`: unsupported OpenAI generation or media routes (`/v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/audio/*`, `/v1/images/*`) |
 | 503 | `server_error` | `FAILED_PRECONDITION` and `UNAVAILABLE`: the model is not loaded yet, a device is away, or the server is still starting |
 | 504 | `server_error` | `DEADLINE_EXCEEDED`: the request's `grpc-timeout` passed |
 
