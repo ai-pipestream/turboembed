@@ -16,7 +16,7 @@ turbo-analysis-layers = { path = "../../analysis/layers" }
 turbo-sentdetect = { path = "../../analysis/sentdetect" }
 turbo-tokenize = { path = "../../analysis/tokenize" }
 turbo-analysis-embed = { path = "../../analysis/embed" }
-turbo-kserve = { path = "../../server" }
+turbo-kserve = { path = "../../server", default-features = false }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
