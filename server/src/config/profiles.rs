@@ -151,6 +151,9 @@ fn check_step(s: &ProfileStep) -> Result<(), String> {
     if s.step.trim().is_empty() {
         return Err(": the step id must not be empty".into());
     }
+    if s.step.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(": the step id must not contain white space or control characters".into());
+    }
     for (what, v) in [("model", &s.model), ("policy", &s.policy)] {
         if v.as_deref().is_some_and(|v| v.is_empty() || v.chars().any(|c| c.is_whitespace() || c.is_control())) {
             return Err(format!(".{what}: must be non-empty, with no white space or control characters"));
@@ -239,6 +242,18 @@ fn check_models(p: &ProfileConfig) -> Result<(), String> {
                 }
                 _ => first = Some(m),
             }
+        }
+    }
+    let mut policy: Option<&str> = None;
+    for (at, s) in p.steps.iter().enumerate() {
+        let Some(pol) = s.policy.as_deref() else { continue };
+        match policy {
+            Some(f) if f != pol => {
+                return Err(format!(
+                    ".steps[{at}].policy: `{pol}` differs from `{f}`; the redact steps run on one --pii-policy"
+                ));
+            }
+            _ => policy = Some(pol),
         }
     }
     Ok(())

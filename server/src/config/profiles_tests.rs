@@ -195,6 +195,14 @@ fn check_list_refuses_what_the_reader_refuses() {
     assert!(check_list(&twice).unwrap_err().contains("profiles[1].name: duplicate profile `p`"));
     let builtin = ProfileConfig { name: "minimal-v1".into(), ..good.clone() };
     assert!(check_list(&[builtin]).unwrap_err().contains("built-in profile name"));
-    let unpinned = ProfileConfig { steps: vec![step("turbo-pii:redact")], ..good };
+    let unpinned = ProfileConfig { steps: vec![step("turbo-pii:redact")], ..good.clone() };
     assert!(check_list(&[unpinned]).unwrap_err().contains("profiles[0].steps[0].policy"));
+    let padded = ProfileConfig { steps: vec![step(" turbo:tokens ")], ..good.clone() };
+    assert!(
+        check_list(&[padded]).unwrap_err().contains("profiles[0].steps[0]: the step id must not contain white space")
+    );
+    let redact =
+        |policy: &str| ProfileStep { step: "turbo-pii:redact".into(), model: None, policy: Some(policy.into()) };
+    let split = ProfileConfig { steps: vec![redact("a"), redact("b")], ..good };
+    assert!(check_list(&[split]).unwrap_err().contains("profiles[0].steps[1].policy"));
 }
