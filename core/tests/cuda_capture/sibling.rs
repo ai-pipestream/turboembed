@@ -27,6 +27,23 @@ fn three_layer_fixture() -> Fixture {
     f
 }
 
+/// Eviction must wait even when there is no subsequent bin capture to
+/// acquire the same lock and hide an unguarded graph destruction.
+#[test]
+fn cut_graph_eviction_waits_out_capture() {
+    unsafe extern "C" {
+        fn turbo_cuda_cut_eviction_check(ordinal: i32) -> i32;
+    }
+
+    let _t = turn();
+    let Some(device) = cuda_device("cut_graph_eviction_waits_out_capture") else { return };
+    let ordinal = Rt::new().info(device).ordinal;
+    assert_waits_out_capture(ordinal, "cut graph eviction", move || {
+        let rc = unsafe { turbo_cuda_cut_eviction_check(ordinal as i32) };
+        assert_eq!(rc, 0, "cut graph depth change on cuda:{ordinal}");
+    });
+}
+
 /// Owned device, pinned, and shared buffer releases, model release,
 /// quantized-run scratch teardown, and the quantize and warmed GEMM-check
 /// test helpers wait out an active capture under `capture_lock`, while host

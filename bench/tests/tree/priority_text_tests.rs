@@ -307,6 +307,45 @@ fn with_model_infer_acquire(other_path: &str) -> Result<Vec<String>, String> {
     check(&files, &t.changelog, Some(&t.grpc))
 }
 
+/// How kserve.rs hands ModelInfer's read to the request batcher.
+const MODEL_INFER_BATCH: &str = "crate::batching::admits(&loaded, &req, priority)";
+
+#[test]
+fn a_model_infer_read_handed_to_anything_but_the_batcher_is_an_error() {
+    let t = tree();
+    let mut files = t.files.clone();
+    let kserve = files.iter_mut().find(|(p, _)| p == "server/src/kserve.rs").unwrap();
+    kserve.1 = replaced(&kserve.1, MODEL_INFER_BATCH, "crate::lanes::choose(&loaded, &req, priority)");
+    let err = check(&files, &t.changelog, Some(&t.grpc)).expect_err("the read went somewhere unknown");
+    assert!(err.contains("model_infer"), "{err}");
+}
+
+#[test]
+fn a_batcher_that_gives_a_call_with_no_header_another_lane_is_an_error() {
+    let t = tree();
+    let mut files = t.files.clone();
+    let batcher = files.iter_mut().find(|(p, _)| p == "server/src/batching.rs").unwrap();
+    let lane = "interactive: priority == Some(Priority::Interactive)";
+    batcher.1 = replaced(&batcher.1, lane, "interactive: priority != Some(Priority::Bulk)");
+    let err = check(&files, &t.changelog, Some(&t.grpc)).expect_err("a call with no header went interactive");
+    assert!(err.contains("server/src/batching.rs"), "{err}");
+}
+
+#[test]
+fn a_batching_model_infer_the_text_is_silent_about_is_refused() {
+    refused_grpc("join request batching", "it waits with the `bulk` calls\ninstead", "it is refused as before");
+}
+
+#[test]
+fn a_text_that_claims_batching_no_handler_joins_is_refused() {
+    let t = tree();
+    let mut files = t.files.clone();
+    let kserve = files.iter_mut().find(|(p, _)| p == "server/src/kserve.rs").unwrap();
+    kserve.1 = replaced(&kserve.1, MODEL_INFER_BATCH, "None::<((), usize)>");
+    let found = check(&files, &t.changelog, Some(&t.grpc)).expect("usable input");
+    says(&found, "docs/grpc.md: says a call waits under request batching; no handler joins it");
+}
+
 #[test]
 fn a_model_infer_second_path_defaulting_the_read_is_an_error() {
     let other = "loaded.take_or_acquire_async(priority.or(Some(Priority::Bulk)), &deadline).await";

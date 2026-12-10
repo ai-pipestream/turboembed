@@ -3,7 +3,8 @@
 
 use std::any::TypeId;
 
-use turbo_analysis::{Ix, Key, KeyId, Layer, Span, Status, Tag, View};
+use turbo_analysis::export::DocumentGraph;
+use turbo_analysis::{Document, Ix, Key, KeyId, Layer, Span, Status, Tag, View};
 use turbo_analysis_layers::{
     Aspects, CONVERTED_MONEY, Categories, CategoryScope, Chunks, Containment, DAY_SECONDS, Date, DocumentDate, Money,
     Quantities, Sentences, TemporalValue, Temporals, TextQuality, Times,
@@ -11,7 +12,7 @@ use turbo_analysis_layers::{
 use turbo_geo::Locations;
 use turbo_normalize_layers::{Artifacts, Noise};
 
-use super::{Failure, SearchProjCx};
+use super::{Failure, SearchProjCx, quality_views};
 use crate::proto::result::{
     CategoryScoreProto, PlaceAncestorProto, SearchAspectSummary, SearchAssessmentState, SearchCategoryRow,
     SearchCategorySentiment, SearchGeoBbox, SearchGeoPoint, SearchMoneyValue, SearchNumericTemporalColumns,
@@ -358,11 +359,28 @@ pub fn union_span_chars(view_text: &str, spans: &[Span]) -> i64 {
     chars
 }
 
+/// The two figures of one noise layer: its highest finite score, clamped
+/// to 1, and the characters of its view under any finding.
+pub(crate) fn noise_figures(doc: &Document, n: &Noise) -> (f64, i64) {
+    let mut worst = 0.0f64;
+    let mut spans = Vec::with_capacity(n.len());
+    for i in 0..n.len() {
+        let sc = n.score[i];
+        if sc.is_finite() && sc > worst {
+            worst = sc.min(1.0);
+        }
+        spans.push(n.spans.get(Ix::new(i as u32)));
+    }
+    (worst, union_span_chars(doc.text(n.spans.view()), &spans))
+}
+
 /// The quality figures of the document. Each is measured on a view's
 /// text (character ratios, readability, damaged characters), so a layer
-/// the disclosure holds back is left out like any other.
-pub(crate) fn project_quality(cx: &SearchProjCx<'_>) -> Result<SearchQualitySummary, Failure> {
-    let doc = cx.doc;
+/// the disclosure holds back is left out like any other. The single
+/// summary reads the default instances, whichever view they sit on;
+/// `views` labels every instance with the view it was measured on
+/// (#2416). `graph` is the document's export, for the codec schemas.
+pub(crate) fn project_quality(cx: &SearchProjCx<'_>, graph: &DocumentGraph) -> Result<SearchQualitySummary, Failure> {
     let noise_key = Key::<Noise>::DEFAULT.id();
     let art_key = Key::<Artifacts>::DEFAULT.id();
     let tq_key = Key::<TextQuality>::DEFAULT.id();
@@ -371,23 +389,7 @@ pub(crate) fn project_quality(cx: &SearchProjCx<'_>) -> Result<SearchQualitySumm
     let (artifacts_state, artifacts_error) = assessment_state_of(cx, art_key);
     let (text_quality_state, _) = assessment_state_of(cx, tq_key);
 
-    let (worst_noise_score, union_noise_chars) = match cx.kept::<Noise>() {
-        Some(n) => {
-            let mut worst = 0.0f64;
-            let mut spans = Vec::with_capacity(n.len());
-            for i in 0..n.len() {
-                let sc = n.score[i];
-                if sc.is_finite() && sc > worst {
-                    worst = sc.min(1.0);
-                }
-                spans.push(n.spans.get(Ix::new(i as u32)));
-            }
-            let view_text = doc.text(n.spans.view());
-            (worst, union_span_chars(view_text, &spans))
-        }
-        None => (0.0, 0),
-    };
-
+    let (worst_noise_score, union_noise_chars) = cx.kept::<Noise>().map_or((0.0, 0), |n| noise_figures(cx.doc, n));
     let artifact_count = cx.kept::<Artifacts>().map_or(0, |a| a.len() as i64);
     let metrics = cx.kept::<TextQuality>().map(|tq| wire_names::quality_metrics(tq.metrics));
 
@@ -401,6 +403,7 @@ pub(crate) fn project_quality(cx: &SearchProjCx<'_>) -> Result<SearchQualitySumm
         metrics,
         noise_error,
         artifacts_error,
+        views: quality_views::project(cx, graph),
     })
 }
 

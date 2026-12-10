@@ -210,6 +210,8 @@ pub struct StructuredFilterPlan {
     /// tokens and relational cues from `residual_terms`).
     pub span: Span,
     /// UTF-8 byte span of the inner mention value in `ViewId::SOURCE`.
+    /// Both `more than 4 days ago` (before the shifted date) and
+    /// `4 days or more` (an inclusive duration) select `4 days` here.
     pub value_span: Span,
     /// Exact substring `&query[span.range()]`.
     pub surface: String,

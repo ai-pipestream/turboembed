@@ -1,9 +1,9 @@
 //! Structural and offset-invariant validation for `SearchDocumentProjection`
 //! (`RoundTripSearchProjection` and `TurboSinkService`, `#2345`).
 
-use super::{Failure, bad};
+use super::{Failure, bad, validate_quality};
 use crate::offsets::OffsetMode;
-use crate::proto::result::{SearchAssessmentState, SearchDocumentProjection, SearchLinkedEntity, SearchSketchRow};
+use crate::proto::result::{SearchDocumentProjection, SearchLinkedEntity, SearchSketchRow};
 use crate::results::typed::identity::check_binding;
 use crate::results::withheld_identity::{self, WithheldLengths};
 
@@ -24,7 +24,7 @@ fn check_finite(what: &str, v: f64) -> Result<(), Failure> {
     Ok(())
 }
 
-fn check_unit_interval(what: &str, v: f64) -> Result<(), Failure> {
+pub(super) fn check_unit_interval(what: &str, v: f64) -> Result<(), Failure> {
     check_finite(what, v)?;
     if !(0.0..=1.0).contains(&v) {
         return Err(bad(format!("{what} {v} is outside [0.0, 1.0]")));
@@ -254,21 +254,7 @@ pub fn validate_search_projection(msg: &SearchDocumentProjection) -> Result<(), 
     }
 
     if let Some(q) = &msg.quality {
-        for (what, raw) in [
-            ("quality.noise_state", q.noise_state),
-            ("quality.artifacts_state", q.artifacts_state),
-            ("quality.text_quality_state", q.text_quality_state),
-        ] {
-            SearchAssessmentState::try_from(raw)
-                .map_err(|_| bad(format!("{what} {raw} is not a SearchAssessmentState")))?;
-        }
-        check_unit_interval("quality.worst_noise_score", q.worst_noise_score)?;
-        if q.union_noise_chars < 0 {
-            return Err(bad(format!("quality.union_noise_chars {} must be >= 0", q.union_noise_chars)));
-        }
-        if q.artifact_count < 0 {
-            return Err(bad(format!("quality.artifact_count {} must be >= 0", q.artifact_count)));
-        }
+        validate_quality::check(q, prov, withheld, msg.target_view)?;
     }
 
     if let Some(ents) = &msg.entities {

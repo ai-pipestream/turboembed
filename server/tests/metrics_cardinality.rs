@@ -1,7 +1,7 @@
 //! A client cannot grow the gRPC metrics label set (#1300): a path that
-//! names no method the protos define is recorded as service and method
-//! `unknown`, so a flood of distinct junk paths leaves the series count and
-//! the scrape size where they were.
+//! names no method the protos define is recorded as method `_OTHER`, so
+//! a flood of distinct junk paths leaves the series count and the scrape
+//! size where they were.
 
 mod common;
 
@@ -49,8 +49,8 @@ async fn junk_paths_do_not_add_metric_series() {
     )
     .await;
     let before = s.metrics();
-    assert!(before.contains("service=\"inference.GRPCInferenceService\",method=\"ServerReady\""), "{before}");
-    assert!(before.contains("service=\"unknown\",method=\"unknown\""), "{before}");
+    assert!(before.contains("rpc_method=\"inference.GRPCInferenceService/ServerReady\""), "{before}");
+    assert!(before.contains("rpc_method=\"_OTHER\""), "{before}");
     let long = "x".repeat(4000);
     let junk = (0..1000).map(|i| format!("/junk.Svc{i}/{long}"));
     let methods = (0..1000).map(|i| format!("/inference.GRPCInferenceService/Nope{i}"));

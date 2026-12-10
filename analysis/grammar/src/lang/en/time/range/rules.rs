@@ -112,6 +112,9 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         RANGE,
         &[word("within"), opt_word("the"), word("next"), node(UNIT), word("and"), node(DUR)],
         |v, c| {
+            if c.has_paragraph_break() {
+                return None;
+            }
             let d = length(i64::from(MILLI), &v[0])?.plus(&duration_of(c, &v[1])?)?;
             emit(c, TimeValue::range(Range::Within { length: d }))
         },
@@ -131,7 +134,12 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     // Bounded and modified points.
     rr("moded_before", MODED, &[word("before"), node(DPOINT)], b_before),
     rr("moded_prior_to", MODED, &[word("prior"), word("to"), node(DPOINT)], b_before),
-    rr("moded_earlier_than", MODED, &[word("earlier"), word("than"), node(DPOINT)], b_before),
+    rr(
+        "moded_earlier_than",
+        MODED,
+        &[word("earlier"), opt_glued_word("-"), word("than"), node(DPOINT)],
+        super::modifiers::b_earlier_than,
+    ),
     rr("moded_by", MODED, &[word("by"), node(DPOINT)], b_before),
     // `no later than`, and with a hyphen in either gap: `no-later-than`.
     rr(
@@ -154,7 +162,19 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("moded_ge", MODED, &[word(">"), word("="), node(DPOINT)], |v, c| {
         crate::time::comparison::is_time_comparison(c).then(|| b_since(v, c))?
     }),
+    rr("moded_ge_sym", MODED, &[word("\u{2265}"), node(DPOINT)], |v, c| {
+        crate::time::comparison::is_time_comparison(c).then(|| b_since(v, c))?
+    }),
+    rr("moded_ge_slant", MODED, &[word("\u{2a7e}"), node(DPOINT)], |v, c| {
+        crate::time::comparison::is_time_comparison(c).then(|| b_since(v, c))?
+    }),
     rr("moded_le", MODED, &[word("<"), word("="), node(DPOINT)], |v, c| {
+        crate::time::comparison::is_time_comparison(c).then(|| b_until(v, c))?
+    }),
+    rr("moded_le_sym", MODED, &[word("\u{2264}"), node(DPOINT)], |v, c| {
+        crate::time::comparison::is_time_comparison(c).then(|| b_until(v, c))?
+    }),
+    rr("moded_le_slant", MODED, &[word("\u{2a7d}"), node(DPOINT)], |v, c| {
         crate::time::comparison::is_time_comparison(c).then(|| b_until(v, c))?
     }),
     rr("moded_gt", MODED, &[word(">"), node(DPOINT)], |v, c| {
@@ -170,6 +190,12 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         MODED,
         &[word("at"), node(BARE), word("or"), word("earlier")],
         super::modifiers::b_or_earlier,
+    ),
+    rr(
+        "moded_at_bare_or_later",
+        MODED,
+        &[word("at"), node(BARE), word("or"), word("later")],
+        super::modifiers::b_or_later,
     ),
     rr("moded_dt_or_earlier", MODED, &[node(DT), word("or"), word("earlier")], super::modifiers::b_or_earlier),
     rr("moded_and_later", MODED, &[node(DPOINT), word("and"), word("later")], b_since_after),

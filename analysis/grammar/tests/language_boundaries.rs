@@ -247,6 +247,10 @@ fn after_next_and_que_viene_resolve_forward_periods() {
         ("the week after next", Some("2026-W31")),
         ("the week after", None),
         ("the day after next", Some("2026-07-16")),
+        ("day after next", Some("2026-07-16")),
+        ("day after next at 4pm", Some("2026-07-16T16")),
+        ("a day after next Monday", Some("2026-07-21")),
+        ("day after next week", Some("2026-W30")),
         ("the day after", Some("2026-07-15")),
         ("before the month after next", Some("2026-09")),
         ("<= the month after next", Some("2026-09")),
@@ -291,4 +295,56 @@ fn first_and_second_half_of_year_resolve_to_halves() {
     // There is no third half: the phrase does not resolve as one.
     let times = en.find("the third half of 2026", ViewId::SOURCE, Some(reference));
     assert!(times.spans.iter().all(|(ix, _)| !times.timex.get(ix.get()).contains("P6M")));
+}
+
+#[test]
+fn adjacent_days_use_the_named_calendar_boundary() {
+    use turbo_analysis_layers::{TimeGrain, TimeKind};
+    let reference = DateTime::midnight(Date::new(2026, 7, 14).unwrap());
+    let reader = TimeAnnotator::english();
+    for (phrase, day, timex) in [
+        ("the day after next monday", "2026-07-21", "2026-07-21"),
+        ("the day before next monday", "2026-07-19", "2026-07-19"),
+        ("the day after christmas", "2026-12-26", "XXXX-12-26"),
+        ("the day before Christmas", "2026-12-24", "XXXX-12-24"),
+        ("the day after Christmas 2027", "2027-12-26", "2027-12-26"),
+        ("the day after next week", "2026-07-27", "2026-07-27"),
+        ("the day before next month", "2026-07-31", "2026-07-31"),
+        ("the day after next month", "2026-09-01", "2026-09-01"),
+        ("the day after next year", "2028-01-01", "2028-01-01"),
+        ("the day after next quarter", "2027-01-01", "2027-01-01"),
+        ("the day after next weekend", "2026-07-27", "2026-07-27"),
+        ("the day after next fortnight", "2026-08-10", "2026-08-10"),
+        ("the day after next workweek", "2026-07-25", "2026-07-25"),
+        ("the day after the first half of 2026", "2026-07-01", "2026-07-01"),
+        ("the day after 21st century", "2100-01-01", "2100-01-01"),
+        ("the day after next decade", "2040-01-01", "2040-01-01"),
+        ("the day after February 2028", "2028-03-01", "2028-03-01"),
+        ("the day before March 1 2028", "2028-02-29", "2028-02-29"),
+        ("the day after December 31 2026", "2027-01-01", "2027-01-01"),
+    ] {
+        let text = format!("📅 {phrase}.");
+        let times = reader.find(&text, ViewId::SOURCE, Some(reference));
+        assert_eq!(times.spans.len(), 1, "{phrase}");
+        let (ix, span) = times.spans.iter().next().unwrap();
+        let m = times.get(ix);
+        assert_eq!(
+            (&text[span.range()], m.kind, m.grain, m.timex),
+            (phrase, TimeKind::Date, TimeGrain::Day, timex),
+            "{phrase}"
+        );
+        assert_eq!(m.start, Some(DateTime::parse(&format!("{day}T00:00")).unwrap().local_seconds()), "{phrase}");
+    }
+    for separator in ["\n", "\u{2029}", " https://example.org/ "] {
+        for text in [
+            format!("the day after{separator}next Monday"),
+            format!("the day after next{separator}Monday"),
+            format!("the day before{separator}Christmas"),
+            format!("the day after{separator}tomorrow"),
+        ] {
+            let times = reader.find(&text, ViewId::SOURCE, Some(reference));
+            assert_eq!(times.spans.len(), 2, "{text}");
+            assert!(times.spans.iter().all(|(_, span)| !text[span.range()].contains(separator)), "{text}");
+        }
+    }
 }

@@ -39,7 +39,7 @@ final class RepoRootStagingTest {
             assertEquals(Files.size(original), Files.size(copy), file);
             assertTrue(Files.mismatch(original, copy) < 0, file);
         }
-        assertTrue(Files.size(staged.resolve(RepoRootStaging.CONFORMANCE_POM)) > 0);
+        assertTrue(Files.size(staged.resolve(RepoRootStaging.CONFORMANCE_MARKER)) > 0);
     }
 
     @Test
@@ -57,7 +57,7 @@ final class RepoRootStagingTest {
         for (Path dir = start; dir != null; dir = dir.getParent()) {
             if (Files.isDirectory(dir.resolve("testdata/tiny-bert-bundle"))
                     && Files.isDirectory(dir.resolve("testdata/tiny-bert-heads-bundle"))
-                    && Files.isRegularFile(dir.resolve("clients/java-conformance/pom.xml"))) {
+                    && Files.isRegularFile(dir.resolve("clients/java-conformance/build.gradle"))) {
                 return dir;
             }
         }

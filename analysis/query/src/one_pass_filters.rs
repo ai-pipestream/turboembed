@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use turbo_analysis::{Annotator, Document, Error, Ix, Key, Layer, Span, View};
-use turbo_analysis_layers::{Currency, Date, DecimalRef, Entities, Quantities, Sentences, Tokens};
+use turbo_analysis_layers::{Currency, Date, DecimalRef, Entities, Quantities, Relation, Sentences, Tokens};
 use turbo_entity_linker::EntityLinker;
 use turbo_geo::{GeoBoundingBox, Locations};
 use turbo_grammar::GRAMMAR_PERCENTS;
@@ -116,7 +116,7 @@ pub(crate) fn build_structured_filters(
     Ok(out)
 }
 
-fn source_word_spans(doc: &Document) -> Vec<Span> {
+pub(crate) fn source_word_spans(doc: &Document) -> Vec<Span> {
     let Some(tokens) = doc.get::<Tokens>() else { return Vec::new() };
     let view = tokens.spans.view();
     tokens.spans.iter().map(|(_, s)| doc.to_source(view, s)).collect()
@@ -130,21 +130,16 @@ pub(crate) fn prev_tokens<'a>(
     before_start: u32,
 ) -> (PrevToken<'a>, PrevToken<'a>, PrevToken<'a>) {
     let idx = toks.partition_point(|s| s.end <= before_start);
-    let p1 = idx.checked_sub(1).and_then(|i| {
-        let sp = toks[i];
-        (before_start.saturating_sub(sp.end) <= 4
-            && src[sp.end as usize..before_start as usize].chars().all(char::is_whitespace))
-        .then_some((sp, &src[sp.range()]))
-    });
-    let prev_of = |next: PrevToken<'a>, offset: usize| -> PrevToken<'a> {
-        let (sp_next, _) = next?;
+    let preceding = |offset: usize, end: u32| -> PrevToken<'a> {
         let sp = toks[idx.checked_sub(offset)?];
-        (sp_next.start.saturating_sub(sp.end) <= 4
-            && src[sp.end as usize..sp_next.start as usize].chars().all(char::is_whitespace))
-        .then_some((sp, &src[sp.range()]))
+        let gap = &src[sp.end as usize..end as usize];
+        gap.chars()
+            .all(|ch| ch.is_whitespace() && !turbo_unicode::whitespace::is_line_break(ch as u32))
+            .then_some((sp, &src[sp.range()]))
     };
-    let p2 = prev_of(p1, 2);
-    let p3 = prev_of(p2, 3);
+    let p1 = preceding(1, before_start);
+    let p2 = p1.and_then(|(sp, _)| preceding(2, sp.start));
+    let p3 = p2.and_then(|(sp, _)| preceding(3, sp.start));
     (p1, p2, p3)
 }
 
@@ -197,9 +192,8 @@ fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, Stri
 }
 
 /// A negated bound (`no more than`, `not over`) joined by a hyphen, an
-/// invisible separator, or whitespace of any width. The plain lookup in
-/// [`widen_numeric_cue`] only crosses short plain-whitespace gaps, so
-/// without this the negation drops and the bound keeps the opposite side.
+/// invisible separator, or whitespace of any width. A separator can
+/// also join the negation and its cue inside a single token.
 fn widen_negated_cue(src: &str, toks: &[Span], val_span: Span) -> Option<(Span, QueryComparisonOp)> {
     let words = prev_cue_words(src, toks, val_span.start);
     if let [(sp3, w3), (_, w2), (_, w1)] = words.as_slice() {
@@ -233,11 +227,11 @@ pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Sp
     }
     let (p1, p2, p3) = prev_tokens(src, toks, val_span.start);
     if let (Some((_, w1)), Some((_, w2)), Some((sp3, w3))) = (p1, p2, p3) {
-        let l1 = w1.to_ascii_lowercase();
-        let l2 = w2.to_ascii_lowercase();
-        let l3 = w3.to_ascii_lowercase();
+        let l1 = w1.to_lowercase();
+        let l2 = w2.to_lowercase();
+        let l3 = w3.to_lowercase();
         let three_word = match (l3.as_str(), l2.as_str(), l1.as_str()) {
-            ("no" | "not", "less" | "fewer" | "lower", "than") => Some(QueryComparisonOp::Gte),
+            ("no" | "not", "less" | "fewer" | "lower", "than") | ("por", "lo", "menos") => Some(QueryComparisonOp::Gte),
             ("no" | "not", "more" | "greater" | "higher", "than") => Some(QueryComparisonOp::Lte),
             _ => None,
         };
@@ -246,15 +240,19 @@ pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Sp
         }
     }
     if let (Some((_, w1)), Some((sp2, w2))) = (p1, p2) {
-        let l1 = w1.to_ascii_lowercase();
-        let l2 = w2.to_ascii_lowercase();
+        let l1 = w1.to_lowercase();
+        let l2 = w2.to_lowercase();
         let two_word = match (l2.as_str(), l1.as_str()) {
             ("no" | "not", "over" | "above" | "exceeding") => Some(QueryComparisonOp::Lte),
             ("no" | "not", "under" | "below") => Some(QueryComparisonOp::Gte),
             ("more" | "greater" | "higher", "than") => Some(QueryComparisonOp::Gt),
             ("less" | "fewer" | "lower", "than") => Some(QueryComparisonOp::Lt),
-            ("at", "least") | ("no", "less") => Some(QueryComparisonOp::Gte),
-            ("at", "most") | ("up", "to") | ("no", "more") => Some(QueryComparisonOp::Lte),
+            ("at", "least") | ("no", "less") | ("al", "menos") | ("como", "mínimo" | "minimo") => {
+                Some(QueryComparisonOp::Gte)
+            }
+            ("at", "most") | ("up", "to") | ("no", "more") | ("como", "máximo" | "maximo") => {
+                Some(QueryComparisonOp::Lte)
+            }
             _ => None,
         };
         if let Some(op) = two_word {
@@ -265,14 +263,34 @@ pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Sp
         let l1 = w1.to_ascii_lowercase();
         let one_word = match l1.as_str() {
             "over" | "above" | "exceeding" | ">" => Some(QueryComparisonOp::Gt),
-            "min" | "minimum" | ">=" => Some(QueryComparisonOp::Gte),
+            "min" | "minimum" | ">=" | "\u{2265}" | "\u{2a7e}" => Some(QueryComparisonOp::Gte),
             "under" | "below" | "<" => Some(QueryComparisonOp::Lt),
-            "max" | "maximum" | "<=" => Some(QueryComparisonOp::Lte),
+            "max" | "maximum" | "<=" | "\u{2264}" | "\u{2a7d}" => Some(QueryComparisonOp::Lte),
             _ => None,
         };
         if let Some(op) = one_word {
             return (Span::new(sp1.start, val_span.end), op);
         }
+    }
+    let idx = toks.partition_point(|s| s.end <= val_span.start);
+    let floor = toks[..idx].last().map_or(0, |s| s.end as usize);
+    if let Some((at, relation)) =
+        turbo_grammar::time::comparison_sign(src, val_span.start as usize, val_span.end as usize)
+        && at >= floor
+        // A negated sign (`not < $50`) is left as a plain value, as a
+        // negated word cue with no flip of its own is.
+        && !toks[..toks.partition_point(|t| t.end as usize <= at)].last().is_some_and(|t| {
+            let w = &src[t.range()];
+            w.eq_ignore_ascii_case("no") || w.eq_ignore_ascii_case("not")
+        })
+    {
+        let op = match relation {
+            Relation::Until => QueryComparisonOp::Lte,
+            Relation::Since => QueryComparisonOp::Gte,
+            Relation::After => QueryComparisonOp::Gt,
+            _ => QueryComparisonOp::Lt,
+        };
+        return (Span::new(at as u32, val_span.end), op);
     }
     (val_span, QueryComparisonOp::Eq)
 }

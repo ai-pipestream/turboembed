@@ -366,6 +366,9 @@ impl Engine {
         let Some(loaded) = docs.first().and_then(|d| d.loaded.clone()) else { return };
         match loaded.try_take_bulk() {
             Ok(held) => {
+                if let Some(oldest) = docs.iter().map(|d| d.queued_at).min() {
+                    loaded.series.waited(crate::metrics::Lane::Bulk, oldest.elapsed());
+                }
                 let opts = docs[0].opts;
                 let shared = self.shared.clone();
                 let dead = dead.clone();
@@ -422,7 +425,11 @@ impl Engine {
                     }
                     return Err(());
                 }
-                for (doc, permit) in docs.into_iter().zip(permits) {
+                // The previous attempt has ended. Count only time spent
+                // waiting for these new grants, including any stalled polls.
+                let requeued_at = Instant::now();
+                for (mut doc, permit) in docs.into_iter().zip(permits) {
+                    doc.queued_at = requeued_at;
                     self.respawn(vec![doc], vec![permit], dead).await;
                 }
                 Ok(())
