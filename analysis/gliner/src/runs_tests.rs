@@ -112,3 +112,37 @@ fn a_scorer_that_answers_for_fewer_windows_fails_the_run() {
     let short = |n| Err(format!("gliner scored 0 of a run of {n} windows"));
     assert_eq!(got, [short(1), short(1)]);
 }
+
+/// The same ids in several documents stay separate results, in order, and a
+/// document whose windows fall on either side of a run keeps both.
+#[test]
+fn duplicate_texts_stay_separate_and_a_split_document_keeps_window_order() {
+    let docs = vec![vec![window(7), window(8)], vec![window(7)], vec![window(8), window(7)]];
+    let mut runs = Vec::new();
+    let out = score_documents(&refs(&docs), 4, |run| {
+        runs.push(run.iter().map(|p| p.ids[0]).collect::<Vec<_>>());
+        Ok(named(run))
+    });
+    assert_eq!(runs, [vec![7, 8, 7, 8], vec![7]]);
+    let got: Vec<_> = out.iter().map(names).collect();
+    assert_eq!(got, [Ok(vec![7, 8]), Ok(vec![7]), Ok(vec![8, 7])]);
+}
+
+/// A document that fails on a later window drops the candidates it already
+/// collected, and the documents that follow keep every window, including
+/// one that shared the failed run.
+#[test]
+fn a_later_failure_drops_partial_candidates_and_later_documents_stay_whole() {
+    // Windows 1 | 2, 3, 4 | 5, 6. Limit 3. The first run stores document
+    // 1's first two windows, then window 4 fails beside document 2.
+    let docs = documents(&[1, 3, 2]);
+    let mut runs = Vec::new();
+    let out = score_documents(&refs(&docs), 3, |run| {
+        let ids: Vec<u32> = run.iter().map(|p| p.ids[0]).collect();
+        runs.push(ids.clone());
+        if ids.contains(&4) { Err(format!("window 4 of {ids:?}")) } else { Ok(named(run)) }
+    });
+    assert_eq!(runs, [vec![1, 2, 3], vec![4, 5, 6], vec![4], vec![5, 6]]);
+    let got: Vec<_> = out.iter().map(names).collect();
+    assert_eq!(got, [Ok(vec![1]), Err("window 4 of [4]".into()), Ok(vec![5, 6])]);
+}
