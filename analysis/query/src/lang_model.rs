@@ -146,6 +146,13 @@ pub(crate) fn is_en_time_trigger(tok: &str) -> bool {
     })
 }
 
+const DESPUES_NFD: &str = "despue\u{0301}s";
+
+/// Accepted spellings on lowercased tokens. Keep the original bytes for spans.
+pub(crate) fn is_despues(lower: &str) -> bool {
+    matches!(lower, "después" | "despues" | DESPUES_NFD)
+}
+
 /// Whether a token starts a Spanish time window. The relation words
 /// (`antes`, `después`, `desde`, `hasta`, `partir`, `posterior`) start one
 /// too: a year or clock after them is no Spanish trigger (`desde 2016`,
@@ -154,7 +161,7 @@ pub(crate) fn is_en_time_trigger(tok: &str) -> bool {
 #[rustfmt::skip]
 pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
     !tok.bytes().any(|b| b.is_ascii_digit()) && (2..=16).contains(&tok.len()) && with_lowercase(tok, |l| {
-        matches!(
+        l == DESPUES_NFD || matches!(
             l,
             "abr" | "abril" | "actual" | "agosto" | "ahora" | "anoche" | "anos" | "anteayer" | "anterior" | "anteriores" | "antes" | "antier"
                 | "anual" | "anuales" | "anualmente" | "ayer" | "año" | "años" | "bimensual" | "bimensuales" | "bimensualmente" | "calendario"
@@ -227,10 +234,10 @@ pub(crate) fn is_numeric_time_token(text: &str, s: usize, e: usize) -> bool {
 /// change the meaning (`before tomorrow` is not `tomorrow`).
 #[rustfmt::skip]
 pub(crate) fn is_time_modifier(lower: &str) -> bool {
-    matches!(
+    is_despues(lower) || matches!(
         lower,
         "after" | "ago" | "antes" | "around" | "before" | "beginning" | "between" | "by" | "circa" | "comenzando"
-            | "comienzos" | "como" | "dentro" | "desde" | "después" | "despues" | "during" | "earlier" | "early"
+            | "comienzos" | "como" | "dentro" | "desde" | "during" | "earlier" | "early"
             | "empezando" | "end" | "entre" | "eod" | "fin" | "final" | "finales" | "fines" | "from" | "greater"
             | "hace" | "hasta" | "hence" | "inicio" | "inicios" | "late" | "later" | "mas" | "más" | "mediados"
             | "mid" | "middle" | "past" | "principios" | "prior" | "pronto" | "que" | "since" | "start" | "starting"
@@ -256,6 +263,9 @@ pub(crate) fn joined_negation(token: &str) -> Option<usize> {
 
 pub(crate) fn is_negatable_relation(word: &str) -> bool {
     with_lowercase(word, |word| {
+        if is_despues(word) {
+            return true;
+        }
         matches!(
             word,
             "after"
@@ -279,8 +289,6 @@ pub(crate) fn is_negatable_relation(word: &str) -> bool {
                 | "antes"
                 | "anterior"
                 | "desde"
-                | "después"
-                | "despues"
                 | "hasta"
                 | "más"
                 | "mas"
@@ -304,15 +312,39 @@ pub(crate) fn is_es_determiner(lower: &str) -> bool {
     )
 }
 
+/// Whether `qualifier` is the business-day adjective of `day`.
+///
+/// Singular stays with singular (`día hábil`, `día laborable`, `día
+/// laboral`) and plural with plural. A written count may be glued to the
+/// day (`2días hábiles`). Combining accents are the same words as the
+/// precomposed and plain spellings.
 pub(crate) fn is_es_business_day_qualifier(day: &str, qualifier: &str) -> bool {
-    with_lowercase(qualifier, |qualifier| match qualifier {
-        "habil" | "hábil" | "ha\u{0301}bil" | "laborable" | "laboral" => {
-            with_lowercase(day, |day| matches!(day, "día" | "dia"))
-        }
-        "habiles" | "hábiles" | "ha\u{0301}biles" | "laborables" | "laborales" => {
-            with_lowercase(day, |day| matches!(day, "días" | "dias"))
-        }
+    match (es_day_token(day), es_business_qualifier(qualifier)) {
+        (Some(day_plural), Some(qualifier_plural)) => day_plural == qualifier_plural,
         _ => false,
+    }
+}
+
+/// `Some(plural)` when `token` is `día` or `días`, or that word with a
+/// leading digit run glued on (`2días`).
+fn es_day_token(token: &str) -> Option<bool> {
+    let rest = token.trim_start_matches(|c: char| c.is_ascii_digit());
+    if rest.is_empty() {
+        return None;
+    }
+    with_lowercase(rest, |rest| match rest {
+        "dia" | "día" | "di\u{0301}a" => Some(false),
+        "dias" | "días" | "di\u{0301}as" => Some(true),
+        _ => None,
+    })
+}
+
+/// `Some(plural)` when `token` is a Spanish business-day adjective.
+fn es_business_qualifier(token: &str) -> Option<bool> {
+    with_lowercase(token, |token| match token {
+        "habil" | "hábil" | "ha\u{0301}bil" | "laborable" | "laboral" => Some(false),
+        "habiles" | "hábiles" | "ha\u{0301}biles" | "laborables" | "laborales" => Some(true),
+        _ => None,
     })
 }
 

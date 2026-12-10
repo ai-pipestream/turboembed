@@ -335,6 +335,15 @@ commit before them must be regenerated where a line says
   the per-pair counts after `turbo_rerank_write_pairs`. Both additive
   (docs/grpc-analysis.md, docs/reranking.md) (#3745).
 
+- `TypedResultOptions.chunk_text` (field 3) asks the progressive typed
+  projection to fill `ChunkAnnotation.text` (field 12) on every chunk:
+  `raw_text` from the chunk's first span to its last, so a client need
+  not slice by UTF-16 or code point offsets itself. A projection whose
+  text is withheld for PII has no chunk to fill. `POST /v1/chunks`
+  takes `return_text` and answers each row's `text` from it. Both
+  additive: unset, the answers are as before (docs/grpc-analysis.md,
+  docs/http-json.md) (#3692).
+
 - `ModelInfer` answers a `TASK_EMBED` request with an `input_tokens`
   response parameter: the tokens its rows gave the model, from the
   tokenizer pass for text rows and from the mask for token rows
@@ -736,6 +745,14 @@ In what a release holds:
   the Java Maven stub artifact and the Python wheel, generated with
   pinned `protoc`, gRPC and protobuf versions (docs/release.md); this is
   the first tag to carry them (#1345, #1366).
+- `turboembed-<version>-py3-none-any.whl`, the Python client library
+  over the gRPC API (`clients/python/turboembed`): typed embeddings
+  (`ModelInfer`, split at the model's `max_batch`), reranking with
+  highlights (`RerankAndHighlight`) and document analysis
+  (`AnalyzeDocumentProgressive`, spans in code points), with bearer
+  tokens, TLS and mutual TLS, priority lanes and deadlines on every call.
+  It requires `turboembed-proto` of the same version and runs no model in
+  the Python process (#3733).
 - The model zoo image, `server/Dockerfile.zoo`, with its docker compose
   file and RustFS, built from the tree; the release does not publish it
   (docs/zoo-container.md) (#1685, #1692).

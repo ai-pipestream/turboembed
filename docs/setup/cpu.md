@@ -83,4 +83,6 @@ kernels give the same bits. `scripts/setup/cpu.sh` says which set runs.
 
 ## Serving
 
-`cargo build --release -p turbo-kserve`, then [../grpc.md](../grpc.md).
+`cargo build --release -p turbo-kserve`, then [../grpc.md](../grpc.md). For
+GLiNER and GLiNER2 packages on CPU, see
+[../gliner.md#device-and-precision-in-the-server](../gliner.md#device-and-precision-in-the-server).

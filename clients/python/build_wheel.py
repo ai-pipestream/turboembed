@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Builds the turboembed_proto Python wheel from server/proto/*.proto (issue #1297)."""
+"""Builds the turboembed_proto Python wheel from server/proto/*.proto (issue #1297),
+or with --client the turboembed client library wheel over it (issue #2443)."""
 
 from __future__ import annotations
 
@@ -18,6 +19,9 @@ from grpc_tools import protoc
 
 PACKAGE_NAME = "turboembed_proto"
 DIST_NAME = "turboembed_proto"
+# The client library over the stubs (issue #2443): one name for the
+# distribution, the import package and the wheel file.
+CLIENT_PACKAGE = "turboembed"
 
 _SEMVER_RE = re.compile(
     r"^v?(?P<core>[0-9]+\.[0-9]+\.[0-9]+)"
@@ -102,36 +106,114 @@ def urlsafe_b64_nopad(digest: bytes) -> str:
     return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
 
 
-def build_wheel(proto_dir: pathlib.Path, out_dir: pathlib.Path, version: str) -> pathlib.Path:
-    pep_version = normalize_pep440_version(version)
+def generate_stubs(proto_dir: pathlib.Path, pkg_dir: pathlib.Path) -> list[str]:
+    """Generates the stubs of every proto in `proto_dir` into `pkg_dir`
+    and returns the Requires-Dist floors the generated code checks."""
     proto_files = sorted(proto_dir.glob("*.proto"))
     if not proto_files:
         raise RuntimeError(f"no .proto files found in {proto_dir}")
+    pkg_dir.mkdir(parents=True, exist_ok=True)
+    args = [
+        "grpc_tools.protoc",
+        f"-I{proto_dir}",
+        f"--python_out={pkg_dir}",
+        f"--pyi_out={pkg_dir}",
+        f"--grpc_python_out={pkg_dir}",
+        *[str(p) for p in proto_files],
+    ]
+    rc = protoc.main(args)
+    if rc != 0:
+        raise RuntimeError(f"grpc_tools.protoc exited with {rc}")
+    pb2_modules = {p.stem for p in pkg_dir.glob("*_pb2.py")}
+    rewrite_relative_imports(pkg_dir, pb2_modules)
+    return generated_runtime_floors(pkg_dir)
 
+
+def write_dist_info(
+    tmp_path: pathlib.Path,
+    dist: str,
+    name: str,
+    pep_version: str,
+    summary: str,
+    requires: list[str],
+    top_level: str,
+    description: str | None = None,
+) -> pathlib.Path:
+    dist_info = tmp_path / f"{dist}-{pep_version}.dist-info"
+    dist_info.mkdir(parents=True, exist_ok=True)
+    licenses_dir = dist_info / "licenses"
+    licenses_dir.mkdir(parents=True, exist_ok=True)
+    repo_root = pathlib.Path(__file__).resolve().parents[2]
+    for lic_name in ("LICENSE", "NOTICE"):
+        lic_src = repo_root / lic_name
+        if not lic_src.is_file():
+            raise RuntimeError(f"missing repository {lic_name} at {lic_src}")
+        shutil.copyfile(lic_src, licenses_dir / lic_name)
+
+    requires_dist = "".join(f"Requires-Dist: {req}\n" for req in requires)
+    body = ""
+    if description is not None:
+        body = f"Description-Content-Type: text/markdown\n\n{description}"
+    (dist_info / "METADATA").write_text(
+        f"Metadata-Version: 2.1\n"
+        f"Name: {name}\n"
+        f"Version: {pep_version}\n"
+        f"Summary: {summary}\n"
+        f"License: Apache-2.0\n"
+        f"License-File: licenses/LICENSE\n"
+        f"License-File: licenses/NOTICE\n"
+        f"Requires-Python: {REQUIRES_PYTHON}\n"
+        f"{requires_dist}{body}",
+        encoding="utf-8",
+    )
+    (dist_info / "WHEEL").write_text(
+        "Wheel-Version: 1.0\n"
+        "Generator: turboembed-build-wheel\n"
+        "Root-Is-Purelib: true\n"
+        "Tag: py3-none-any\n",
+        encoding="utf-8",
+    )
+    (dist_info / "top_level.txt").write_text(f"{top_level}\n", encoding="utf-8")
+    return dist_info
+
+
+def write_wheel(tmp_path: pathlib.Path, dist_info: pathlib.Path, wheel_path: pathlib.Path) -> None:
+    """Zips the tree at `tmp_path` into `wheel_path` with its RECORD."""
+    records: list[tuple[str, str, str]] = []
+    all_files = sorted(
+        p for p in tmp_path.rglob("*") if p.is_file() and p.name != "RECORD"
+    )
+    with zipfile.ZipFile(wheel_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for file_path in all_files:
+            rel = file_path.relative_to(tmp_path).as_posix()
+            data = file_path.read_bytes()
+            digest = urlsafe_b64_nopad(hashlib.sha256(data).digest())
+            records.append((rel, f"sha256={digest}", str(len(data))))
+            info = zipfile.ZipInfo(rel, date_time=(2026, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            zf.writestr(info, data)
+
+        record_rel = f"{dist_info.name}/RECORD"
+        records.append((record_rel, "", ""))
+        buf = io.StringIO()
+        writer = csv.writer(buf, lineterminator="\n")
+        writer.writerows(records)
+        info = zipfile.ZipInfo(record_rel, date_time=(2026, 1, 1, 0, 0, 0))
+        info.compress_type = zipfile.ZIP_DEFLATED
+        info.external_attr = 0o644 << 16
+        zf.writestr(info, buf.getvalue().encode("utf-8"))
+
+
+def build_wheel(proto_dir: pathlib.Path, out_dir: pathlib.Path, version: str) -> pathlib.Path:
+    pep_version = normalize_pep440_version(version)
     out_dir.mkdir(parents=True, exist_ok=True)
-    wheel_name = f"{DIST_NAME}-{pep_version}-py3-none-any.whl"
-    wheel_path = out_dir / wheel_name
+    wheel_path = out_dir / f"{DIST_NAME}-{pep_version}-py3-none-any.whl"
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = pathlib.Path(tmp)
         pkg_dir = tmp_path / PACKAGE_NAME
-        pkg_dir.mkdir(parents=True, exist_ok=True)
-
-        args = [
-            "grpc_tools.protoc",
-            f"-I{proto_dir}",
-            f"--python_out={pkg_dir}",
-            f"--pyi_out={pkg_dir}",
-            f"--grpc_python_out={pkg_dir}",
-            *[str(p) for p in proto_files],
-        ]
-        rc = protoc.main(args)
-        if rc != 0:
-            raise RuntimeError(f"grpc_tools.protoc exited with {rc}")
-
-        pb2_modules = {p.stem for p in pkg_dir.glob("*_pb2.py")}
-        rewrite_relative_imports(pkg_dir, pb2_modules)
-        requires_dist = "".join(f"Requires-Dist: {req}\n" for req in generated_runtime_floors(pkg_dir))
+        floors = generate_stubs(proto_dir, pkg_dir)
 
         init_lines = [
             '"""Generated Protobuf and gRPC Python stubs for turboembed (v1)."""\n',
@@ -139,62 +221,63 @@ def build_wheel(proto_dir: pathlib.Path, out_dir: pathlib.Path, version: str) ->
         ]
         (pkg_dir / "__init__.py").write_text("".join(init_lines), encoding="utf-8")
 
-        dist_info = tmp_path / f"{DIST_NAME}-{pep_version}.dist-info"
-        dist_info.mkdir(parents=True, exist_ok=True)
-        licenses_dir = dist_info / "licenses"
-        licenses_dir.mkdir(parents=True, exist_ok=True)
-        repo_root = pathlib.Path(__file__).resolve().parents[2]
-        for lic_name in ("LICENSE", "NOTICE"):
-            lic_src = repo_root / lic_name
-            if not lic_src.is_file():
-                raise RuntimeError(f"missing repository {lic_name} at {lic_src}")
-            shutil.copyfile(lic_src, licenses_dir / lic_name)
-
-        (dist_info / "METADATA").write_text(
-            f"Metadata-Version: 2.1\n"
-            f"Name: turboembed-proto\n"
-            f"Version: {pep_version}\n"
-            f"Summary: Generated Protobuf and gRPC Python client stubs for turboembed.\n"
-            f"License: Apache-2.0\n"
-            f"License-File: licenses/LICENSE\n"
-            f"License-File: licenses/NOTICE\n"
-            f"Requires-Python: {REQUIRES_PYTHON}\n"
-            f"{requires_dist}",
-            encoding="utf-8",
+        dist_info = write_dist_info(
+            tmp_path,
+            DIST_NAME,
+            "turboembed-proto",
+            pep_version,
+            "Generated Protobuf and gRPC Python client stubs for turboembed.",
+            floors,
+            PACKAGE_NAME,
         )
-        (dist_info / "WHEEL").write_text(
-            "Wheel-Version: 1.0\n"
-            "Generator: turboembed-build-wheel\n"
-            "Root-Is-Purelib: true\n"
-            "Tag: py3-none-any\n",
-            encoding="utf-8",
-        )
-        (dist_info / "top_level.txt").write_text(f"{PACKAGE_NAME}\n", encoding="utf-8")
+        write_wheel(tmp_path, dist_info, wheel_path)
 
-        records: list[tuple[str, str, str]] = []
-        all_files = sorted(
-            p for p in tmp_path.rglob("*") if p.is_file() and p.name != "RECORD"
-        )
-        with zipfile.ZipFile(wheel_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-            for file_path in all_files:
-                rel = file_path.relative_to(tmp_path).as_posix()
-                data = file_path.read_bytes()
-                digest = urlsafe_b64_nopad(hashlib.sha256(data).digest())
-                records.append((rel, f"sha256={digest}", str(len(data))))
-                info = zipfile.ZipInfo(rel, date_time=(2026, 1, 1, 0, 0, 0))
-                info.compress_type = zipfile.ZIP_DEFLATED
-                info.external_attr = 0o644 << 16
-                zf.writestr(info, data)
+    return wheel_path
 
-            record_rel = f"{dist_info.name}/RECORD"
-            records.append((record_rel, "", ""))
-            buf = io.StringIO()
-            writer = csv.writer(buf, lineterminator="\n")
-            writer.writerows(records)
-            info = zipfile.ZipInfo(record_rel, date_time=(2026, 1, 1, 0, 0, 0))
-            info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o644 << 16
-            zf.writestr(info, buf.getvalue().encode("utf-8"))
+
+def client_sources(src_dir: pathlib.Path) -> list[pathlib.Path]:
+    """The client package's committed files: its modules and py.typed.
+    `_version.py` is written into the wheel, never taken from the tree."""
+    files = sorted(
+        p for p in src_dir.iterdir()
+        if p.is_file() and (p.suffix == ".py" or p.name == "py.typed") and p.name != "_version.py"
+    )
+    if not any(p.name == "__init__.py" for p in files):
+        raise RuntimeError(f"no {CLIENT_PACKAGE} package at {src_dir}")
+    return files
+
+
+def build_client_wheel(proto_dir: pathlib.Path, out_dir: pathlib.Path, version: str) -> pathlib.Path:
+    """The `turboembed` client library wheel (#2443): the package in
+    clients/python/turboembed, requiring the stub wheel of the same
+    version and the gRPC and protobuf floors that stub wheel declares."""
+    pep_version = normalize_pep440_version(version)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    wheel_path = out_dir / f"{CLIENT_PACKAGE}-{pep_version}-py3-none-any.whl"
+    here = pathlib.Path(__file__).resolve().parent
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = pathlib.Path(tmp)
+        floors = generate_stubs(proto_dir, tmp_path / "stubs")
+        shutil.rmtree(tmp_path / "stubs")
+
+        pkg_dir = tmp_path / CLIENT_PACKAGE
+        pkg_dir.mkdir()
+        for src in client_sources(here / CLIENT_PACKAGE):
+            shutil.copyfile(src, pkg_dir / src.name)
+        (pkg_dir / "_version.py").write_text(f'__version__ = "{pep_version}"\n', encoding="utf-8")
+
+        dist_info = write_dist_info(
+            tmp_path,
+            CLIENT_PACKAGE,
+            CLIENT_PACKAGE,
+            pep_version,
+            "Python client library for turbo-kserve over its gRPC API.",
+            [f"turboembed-proto=={pep_version}", *floors],
+            CLIENT_PACKAGE,
+            (here / "README.md").read_text(encoding="utf-8"),
+        )
+        write_wheel(tmp_path, dist_info, wheel_path)
 
     return wheel_path
 
@@ -204,8 +287,14 @@ def main() -> None:
     parser.add_argument("--proto-dir", type=pathlib.Path, required=True)
     parser.add_argument("--out-dir", type=pathlib.Path, required=True)
     parser.add_argument("--version", type=str, default="0.1.0")
+    parser.add_argument(
+        "--client",
+        action="store_true",
+        help="build the turboembed client library wheel instead of the stub wheel",
+    )
     args = parser.parse_args()
-    whl = build_wheel(args.proto_dir.resolve(), args.out_dir.resolve(), args.version)
+    build = build_client_wheel if args.client else build_wheel
+    whl = build(args.proto_dir.resolve(), args.out_dir.resolve(), args.version)
     print(whl)
 
 
