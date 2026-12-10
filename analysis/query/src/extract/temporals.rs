@@ -124,11 +124,8 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                 });
                 let origin = if m.relative { Origin::Relative } else { Origin::Absolute };
                 // For the same span, prefer a resolved Dutch date, with or without
-                // a clock, over a generic numeric reading. An English day the
-                // grammar moved (`in 3 months`) stays that day: the numeric
-                // reader would widen it to the whole month.
+                // a clock, over a generic numeric reading.
                 let dated = matches!(m.kind, TimeKind::Date | TimeKind::DateTime);
-                let grammar_day = m.kind == TimeKind::Date && m.grain == TimeGrain::Day && m.start.is_some();
                 // A Spanish clock cue distinguishes `a las 14h` from the
                 // English duration on the same bytes. Keep bare `14h` a duration.
                 let clock = time_key.name == ES_TIMES
@@ -140,7 +137,7 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                             .binary_search(&raw_span.start)
                             .is_ok_and(|i| crate::spanish_clock::hour_abbreviation(doc.text(view), starts, ends, i))
                     });
-                let priority = if clock || grammar_day || (dutch && dated && m.start.is_some()) { 0 } else { 2 };
+                let priority = if clock || (dutch && dated && m.start.is_some()) { 0 } else { 2 };
                 candidates.push((
                     priority,
                     QueryFilter {
