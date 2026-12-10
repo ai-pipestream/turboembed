@@ -25,16 +25,23 @@ struct TokenIndex<'a> {
 impl<'a> TokenIndex<'a> {
     fn new(tokens: &'a Tokens) -> Self {
         let mut by_start: Vec<u32> = (0..tokens.spans.len() as u32).collect();
+        #[cfg(test)]
+        super::scale::visit_tokens(by_start.len());
         by_start.sort_by_key(|&i| (tokens.spans.get(Ix::new(i)).start, i));
         TokenIndex { tokens, by_start }
     }
 
     /// The tokens wholly inside `span`, in stored order.
     fn inside(&self, span: Span) -> Vec<(usize, Span)> {
-        let first = self.by_start.partition_point(|&i| self.tokens.spans.get(Ix::new(i)).start < span.start);
+        let token = |i| {
+            #[cfg(test)]
+            super::scale::visit_tokens(1);
+            self.tokens.spans.get(Ix::new(i))
+        };
+        let first = self.by_start.partition_point(|&i| token(i).start < span.start);
         let mut out: Vec<(usize, Span)> = self.by_start[first..]
             .iter()
-            .map(|&i| (i as usize, self.tokens.spans.get(Ix::new(i))))
+            .map(|&i| (i as usize, token(i)))
             .take_while(|(_, t)| t.start <= span.end)
             .filter(|(_, t)| t.end <= span.end)
             .collect();
