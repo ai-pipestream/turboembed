@@ -114,6 +114,60 @@ fn any_source_change_moves_the_fingerprint_and_line_endings_do_not() {
     assert_eq!(with(&roots), base);
 }
 
+/// Every directory under `dir`, itself included.
+fn directories(dir: &Path, out: &mut Vec<PathBuf>) {
+    out.push(dir.to_owned());
+    for entry in fs::read_dir(dir).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_type().unwrap().is_dir() {
+            directories(&entry.path(), out);
+        }
+    }
+}
+
+/// The rule that sets a time's grain is two directories down
+/// (`time/resolve/points.rs`). A new grain there, such as the day grain
+/// of a shifted date or the second grain of the end of a day, changes the
+/// rows the annotator writes, so it has to be a new version: the
+/// fingerprint reads every directory of the sources, however deep.
+#[test]
+fn a_change_in_any_directory_of_the_sources_moves_the_fingerprint() {
+    let roots = roots();
+    let base = source_digest::digest(&roots).unwrap();
+    let root = scratch("time_version_directories");
+    copy_tree(&roots[0].1, &root);
+    let with = |roots: &[Root]| source_digest::digest(&swapped(roots, "grammar", &root)).unwrap();
+
+    let mut dirs = Vec::new();
+    directories(&root, &mut dirs);
+    assert!(dirs.contains(&root.join("time").join("resolve")), "{dirs:?}");
+    let mut changed = 0;
+    for dir in &dirs {
+        let mut files: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()).collect();
+        files.sort();
+        let Some(file) = files.first() else { continue };
+        let bytes = fs::read(file).unwrap();
+        fs::write(file, [bytes.as_slice(), b"\n// one more line\n"].concat()).unwrap();
+        assert_ne!(with(&roots), base, "a change to {} is not in the fingerprint", file.display());
+        fs::write(file, bytes).unwrap();
+        changed += 1;
+    }
+    assert!(changed > 20, "expected a file in most of {} directories, changed {changed}", dirs.len());
+    assert_eq!(with(&roots), base, "every file is back as it was");
+
+    // The resolver itself: one grain for another.
+    let points = root.join("time").join("resolve").join("points.rs");
+    let text = fs::read_to_string(&points).unwrap();
+    assert!(text.contains("TimeGrain::Day"), "the shifted date's grain is set in points.rs");
+    fs::write(&points, text.replacen("TimeGrain::Day", "TimeGrain::Week", 1)).unwrap();
+    assert_ne!(with(&roots), base);
+    fs::write(&points, &text).unwrap();
+
+    // The same file one directory up is another source tree.
+    fs::rename(&points, root.join("time").join("points.rs")).unwrap();
+    assert_ne!(with(&roots), base);
+}
+
 #[test]
 fn the_fingerprint_depends_on_root_names_and_order() {
     let a = scratch("time_version_root_a");
