@@ -23,7 +23,13 @@ pub fn fill_chunk_text(typed: &mut TypedDocumentResult) -> Result<(), Failure> {
     for layer in layers.iter_mut() {
         for (i, annotation) in layer.annotations.iter_mut().enumerate() {
             let Some(Value::Chunk(chunk)) = &mut annotation.value else { continue };
-            let (Some(first), Some(last)) = (annotation.spans.first(), annotation.spans.last()) else { continue };
+            let (Some(first), Some(last)) = (annotation.spans.first(), annotation.spans.last()) else {
+                return Err(Failure::new(
+                    TURBO_E_INTERNAL,
+                    0,
+                    format!("the text of {}[{i}]: chunk has no spans", layer.id),
+                ));
+            };
             let span = offsetter.from_wire(raw_text, &layer.id, first.start, last.end).map_err(|e| {
                 Failure::new(TURBO_E_INTERNAL, 0, format!("the text of {}[{i}]: {}", layer.id, e.message))
             })?;
@@ -31,4 +37,48 @@ pub fn fill_chunk_text(typed: &mut TypedDocumentResult) -> Result<(), Failure> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::proto::result::typed_annotation::Value;
+    use crate::proto::result::{ChunkAnnotation, SpanFragment, TypedAnnotation, TypedLayer};
+
+    fn chunk(spans: &[(u32, u32)]) -> TypedAnnotation {
+        TypedAnnotation {
+            spans: spans.iter().map(|&(start, end)| SpanFragment { start, end, ..Default::default() }).collect(),
+            value: Some(Value::Chunk(ChunkAnnotation::default())),
+            ..Default::default()
+        }
+    }
+
+    fn typed(raw_text: &str, annotations: Vec<TypedAnnotation>) -> TypedDocumentResult {
+        TypedDocumentResult {
+            raw_text: raw_text.to_owned(),
+            offsets: OffsetMode::Utf8.to_proto(),
+            layers: vec![TypedLayer { id: "turbo:chunks".to_owned(), annotations, ..Default::default() }],
+            ..Default::default()
+        }
+    }
+
+    fn chunk_text(typed: &TypedDocumentResult) -> &str {
+        let Some(Value::Chunk(chunk)) = &typed.layers[0].annotations[0].value else { panic!("not a chunk") };
+        &chunk.text
+    }
+
+    #[test]
+    fn a_multi_fragment_chunk_takes_the_hull_of_its_spans() {
+        let mut typed = typed("aaa GAP bbb", vec![chunk(&[(0, 3), (8, 11)])]);
+        fill_chunk_text(&mut typed).unwrap();
+        assert_eq!(chunk_text(&typed), "aaa GAP bbb");
+    }
+
+    #[test]
+    fn a_chunk_without_spans_is_refused() {
+        let mut typed = typed("aaa", vec![chunk(&[])]);
+        let e = fill_chunk_text(&mut typed).unwrap_err();
+        assert_eq!(e.code, TURBO_E_INTERNAL);
+        assert!(e.message.contains("turbo:chunks[0]") && e.message.contains("no spans"), "{}", e.message);
+    }
 }
