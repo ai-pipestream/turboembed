@@ -88,7 +88,7 @@ async fn serve_tls(mut listener: secure::Listener, edge: Arc<Edge>, stopped: imp
             Some(_) = conns.join_next(), if !conns.is_empty() => {}
         }
     }
-    drop(listener);
+    listener.stop();
     let _ = shutdown_tx.send(true);
     while conns.join_next().await.is_some() {}
 }
@@ -138,6 +138,10 @@ mod secure {
 
         pub(super) async fn accept(&mut self) -> Option<TcpStream> {
             match *self {}
+        }
+
+        pub(super) fn stop(self) {
+            match self {}
         }
     }
 }
@@ -235,6 +239,10 @@ mod secure {
 
         pub(super) async fn accept(&mut self) -> Option<TlsStream<TcpStream>> {
             self.ready.recv().await
+        }
+
+        pub(super) fn stop(self) {
+            // Dropping `self` aborts the accept task and closes `ready`.
         }
     }
 
