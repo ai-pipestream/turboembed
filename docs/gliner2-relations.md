@@ -114,7 +114,7 @@ F32 and refuse other devices. See
 
 In the Rust library API, `Gliner2Relations::open_package_on` opens the
 embedded `FAMILY_DEBERTA_V2` core bundle on the device `EncoderOptions`
-names (cpu, cuda, levelzero, metal), checking `encoder-seal.json` and
+names (cpu, cuda, levelzero, metal, hailo), checking `encoder-seal.json` and
 requiring tensor-for-tensor equality with `encoder/`. A missing backend
 artifact returns `TURBO_E_UNSUPPORTED_OPTION` naming the backend; any
 weight mismatch is refused as invalid. Only the rows the heads read come
