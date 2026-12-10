@@ -335,7 +335,9 @@ pub(crate) fn score_rerank_batches<P: AsRef<str>>(
             })
             .collect();
         slot.session.write_pairs(&pairs, opts)?;
-        tokens = tokens.saturating_add(pair_tokens(&slot.session.pair_tokens(pairs.len())?, pairs.len())?);
+        tokens = tokens
+            .checked_add(pair_tokens(&slot.session.pair_tokens(pairs.len())?, pairs.len())?)
+            .ok_or_else(|| Failure::new(TURBO_E_INTERNAL, 0, "rerank token total overflows".to_string()))?;
         check_before_exec(deadline, &loaded.metrics)?;
         state.stream.runs.fetch_add(1, Ordering::Relaxed);
         let output = slot.run(pairs.len())?;
@@ -369,7 +371,10 @@ fn pair_tokens(counts: &[u64], pairs_len: usize) -> Result<u64> {
             format!("rerank write returned {} pair token counts for {pairs_len} pairs", counts.len()),
         ));
     }
-    Ok(counts.iter().fold(0u64, |sum, &n| sum.saturating_add(n)))
+    counts
+        .iter()
+        .try_fold(0u64, |sum, &n| sum.checked_add(n))
+        .ok_or_else(|| Failure::new(TURBO_E_INTERNAL, 0, "rerank pair token counts overflow".to_string()))
 }
 
 #[cfg(test)]
@@ -418,7 +423,8 @@ mod tests {
     #[test]
     fn pair_tokens_take_one_count_per_pair_and_sum_them() {
         assert_eq!(pair_tokens(&[8, 57], 2).unwrap(), 65);
-        assert_eq!(pair_tokens(&[u64::MAX, 1], 2).unwrap(), u64::MAX, "the sum saturates");
+        let e = pair_tokens(&[u64::MAX, 1], 2).unwrap_err();
+        assert_eq!(e.code, TURBO_E_INTERNAL, "an overflowing sum is refused, never saturated");
         for got in [0, 1, 3] {
             let e = pair_tokens(&vec![8; got], 2).unwrap_err();
             assert_eq!(e.code, TURBO_E_INTERNAL);
