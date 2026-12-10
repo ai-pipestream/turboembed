@@ -483,3 +483,111 @@ fn manifest_open_package_on_loads_from_single_path_and_refuses_tamper_or_missing
     assert_eq!(tampered.code, turbo::status::BUNDLE_INVALID, "{tampered:?}");
     assert!(tampered.message.contains("encoder.layer.0.output.dense.bias"), "{tampered:?}");
 }
+
+/// Windows of several lengths as the rows of one run (#2915), on the
+/// device TURBO_TEST_DEVICE names, against the same windows one a run:
+/// every logit within the device bound. Two sessions each, so the second
+/// is made on the device too. The annotator's cut of a document into runs
+/// is held on the CPU (device_tests.rs).
+///
+/// The heads fixture's logits are small and every candidate is over the
+/// threshold of 0, so which of two overlapping candidates the decode keeps
+/// can turn on a difference far under the bound. The entities are
+/// therefore held to what the logits allow: the run's entities are a
+/// decode of the single windows' logits in which every candidate left out
+/// lost to a kept one that overlaps it and scored no lower, within twice
+/// the window's largest difference. Where no two overlapping candidates
+/// are that close, that is the same entities exactly.
+#[test]
+fn a_run_of_windows_scores_as_one_window_a_run() {
+    let o = options();
+    let open = |max_batch| {
+        let o = EncoderOptions { max_batch, ..o.clone() };
+        Model::open_on(&bundle(), &o, config(), &heads(), &spm(), identity()).unwrap().with_sessions(2).unwrap()
+    };
+    let (alone, together) = (open(0), open(4));
+    if let Some(b) = required() {
+        assert_eq!(together.execution().expect("the backend table").backend, b);
+    }
+    assert_eq!((alone.batch_limit(), together.batch_limit()), (1, 4));
+    assert_eq!(together.encoder_session_statuses().len(), 2);
+
+    let schema =
+        ExtractionSchema::new(vec!["person".into(), "location".into(), "date".into()], 0.0, Decode::Flat).unwrap();
+    let text = "Alice visited Paris in May and Bob met Carol near Lake Geneva before the long winter .".repeat(40);
+    let words: Vec<&str> = text.split_whitespace().collect();
+    // The most words that fit the encoder's longest sequence, then windows
+    // from that length down to a few words, so the rows of a run differ in
+    // length and the last run is a part of one.
+    let most = (1..=words.len()).rev().find(|&n| alone.pack(&words[..n], &schema).is_ok()).unwrap();
+    let cuts = [
+        (0, most),
+        (5, most * 3 / 4),
+        (11, most / 2),
+        (3, most),
+        (7, 9),
+        (2, most - 1),
+        (13, most / 3),
+        (1, 4),
+        (9, most),
+        (4, most * 2 / 3),
+    ];
+    // A cut that starts later may hold fewer words in the same sequence.
+    let pack = |&(at, n): &(usize, usize)| {
+        (1..=n).rev().find_map(|n| alone.pack(&words[at..at + n], &schema).ok()).expect("a window that packs")
+    };
+    let packed: Vec<_> = cuts.iter().map(pack).collect();
+    let lengths: std::collections::BTreeSet<_> = packed.iter().map(|p| p.ids.len()).collect();
+    assert!(lengths.len() > 4, "windows of several lengths: {lengths:?}");
+    assert!(packed.len() > 8 && packed.len() % 4 > 1, "{} windows: full runs and a part of one", packed.len());
+
+    let single: Vec<_> = packed.iter().map(|p| alone.score_packed(p, &schema).unwrap()).collect();
+    let run = together.score_batch(&packed.iter().collect::<Vec<_>>(), &schema).unwrap();
+    assert_eq!(single.len(), run.len());
+    // The logits first, so a failure of the entities below is read beside
+    // the difference measured.
+    let mut worst = Vec::with_capacity(single.len());
+    for (w, (a, b)) in single.iter().zip(&run).enumerate() {
+        assert_eq!(a.len(), b.len(), "window {w}");
+        let scale = a.iter().map(|c| f64::from(c.logit.abs())).fold(0.0, f64::max);
+        // In f64, where the difference of two f32 logits is exact.
+        let mut d = 0f64;
+        for (a, b) in a.iter().zip(b) {
+            assert_eq!((a.start, a.end, a.label), (b.start, b.end, b.label), "window {w}");
+            d = d.max((f64::from(a.logit) - f64::from(b.logit)).abs());
+        }
+        assert!(
+            d < f64::from(BOUND) && d <= f64::from(RELATIVE) * scale,
+            "window {w}: logits differ by {d:e}, of logits up to {scale:e}"
+        );
+        worst.push(d);
+    }
+    let largest = worst.iter().copied().fold(0.0, f64::max);
+    println!("gliner windows, four a run against one a run: largest logit difference {largest:e}");
+
+    let mut same = 0;
+    for (w, ((a, b), &d)) in single.iter().zip(&run).zip(&worst).enumerate() {
+        let id = |c: &turbo_gliner::Candidate| (c.start, c.end, c.label);
+        let (alone, kept) = (decode(a.clone(), &schema), decode(b.clone(), &schema));
+        assert!(kept.len() > 1, "window {w}: entities to compare");
+        let kept: Vec<_> = kept.iter().map(id).collect();
+        if alone.iter().map(id).collect::<Vec<_>>() == kept {
+            same += 1;
+            continue;
+        }
+        // The single window's logit of each entity the run kept.
+        let logit = |k: &(usize, usize, usize)| f64::from(a.iter().find(|c| id(c) == *k).unwrap().logit);
+        let kept: Vec<_> = kept.iter().map(|k| (*k, logit(k))).collect();
+        for c in a.iter().filter(|c| !kept.iter().any(|(k, _)| *k == id(c))) {
+            let floor = f64::from(c.logit) - 2.0 * d;
+            let lost = kept.iter().any(|&((start, end, _), l)| c.start < end && start < c.end && l >= floor);
+            let within = 2.0 * d;
+            assert!(lost, "window {w}: {c:?} is left out of the run's entities, no entity over it within {within:e}");
+        }
+    }
+    println!(
+        "gliner windows: the same entities in {same} of {} windows; in the others each candidate left out lost to \
+         an entity over it within twice the window's logit difference",
+        single.len()
+    );
+}

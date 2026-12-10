@@ -168,6 +168,8 @@ async fn rerank_and_highlight_modes_calibration_offsets_and_c50_benchmark() {
                     stride: 0,
                     max_answer_tokens: 12,
                     qa_null_threshold: if hl_mode == RerankHighlightMode::ExtractiveQa { Some(100.0) } else { None },
+                    top_n: 0,
+                    highlight_min_score: None,
                 })
                 .await
                 .unwrap()
@@ -231,6 +233,8 @@ async fn rerank_and_highlight_modes_calibration_offsets_and_c50_benchmark() {
         stride: 0,
         max_answer_tokens: 10,
         qa_null_threshold: Some(100.0),
+        top_n: 0,
+        highlight_min_score: None,
     };
 
     // Warmup

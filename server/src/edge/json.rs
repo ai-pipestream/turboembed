@@ -197,6 +197,53 @@ impl<'a> Reader<'a> {
         Ok(value)
     }
 
+    /// `true` or `false`.
+    pub(crate) fn boolean(&mut self) -> Read<bool> {
+        self.peek();
+        for (word, value) in [("true", true), ("false", false)] {
+            if self.text[self.at..].starts_with(word) {
+                self.at += word.len();
+                return Ok(value);
+            }
+        }
+        self.bad("expected true or false")
+    }
+
+    /// A number: any JSON number a float64 holds.
+    pub(crate) fn number(&mut self) -> Read<f64> {
+        self.peek();
+        let rest = &self.text.as_bytes()[self.at..];
+        let digits = |from: usize| rest.get(from..).map_or(0, |r| r.iter().take_while(|b| b.is_ascii_digit()).count());
+        let mut end = usize::from(rest.first() == Some(&b'-'));
+        let whole = digits(end);
+        if whole == 0 || (whole > 1 && rest[end] == b'0') {
+            return self.bad("expected a number");
+        }
+        end += whole;
+        if rest.get(end) == Some(&b'.') {
+            let fraction = digits(end + 1);
+            if fraction == 0 {
+                return self.bad("expected a digit after the decimal point");
+            }
+            end += 1 + fraction;
+        }
+        if matches!(rest.get(end), Some(b'e' | b'E')) {
+            let sign = usize::from(matches!(rest.get(end + 1), Some(b'+' | b'-')));
+            let exponent = digits(end + 1 + sign);
+            if exponent == 0 {
+                return self.bad("expected a digit in the exponent");
+            }
+            end += 1 + sign + exponent;
+        }
+        match self.text[self.at..self.at + end].parse::<f64>() {
+            Ok(value) if value.is_finite() => {
+                self.at += end;
+                Ok(value)
+            }
+            _ => self.bad("the number is outside a float64"),
+        }
+    }
+
     /// Nothing but white space is left.
     pub(crate) fn end(&mut self) -> Read<()> {
         match self.peek() {
@@ -225,14 +272,26 @@ pub(crate) fn string(out: &mut String, text: &str) {
     out.push('"');
 }
 
+/// `value` when `finite`, as Rust prints it: the shortest decimal that
+/// reads back as the same float. Answers `finite`.
+fn number(out: &mut String, value: impl std::fmt::Display, finite: bool) -> bool {
+    if finite {
+        let _ = write!(out, "{value}");
+    }
+    finite
+}
+
 /// `value` as a JSON number: the shortest decimal that reads back as the
 /// same float32. False, and nothing written, for a value JSON has no
 /// number for (an infinity or a NaN).
 pub(crate) fn float(out: &mut String, value: f32) -> bool {
-    if value.is_finite() {
-        let _ = write!(out, "{value}");
-    }
-    value.is_finite()
+    number(out, value, value.is_finite())
+}
+
+/// `value` as a JSON number: the shortest decimal that reads back as the
+/// same float64. False, and nothing written, for an infinity or a NaN.
+pub(crate) fn double(out: &mut String, value: f64) -> bool {
+    number(out, value, value.is_finite())
 }
 
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -259,160 +318,5 @@ pub(crate) fn base64(out: &mut String, bytes: &[u8]) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn read_string(json: &str) -> Read<String> {
-        let mut r = Reader::new(json.as_bytes())?;
-        let s = r.string()?;
-        r.end()?;
-        Ok(s)
-    }
-
-    fn read_integer(json: &str) -> Read<i64> {
-        let mut r = Reader::new(json.as_bytes())?;
-        let n = r.integer()?;
-        r.end()?;
-        Ok(n)
-    }
-
-    #[test]
-    fn strings_resolve_every_escape_and_refuse_what_json_does_not_have() {
-        assert_eq!(read_string(r#""plain caf\u00e9 \u00E9""#).unwrap(), "plain caf\u{e9} \u{e9}");
-        assert_eq!(read_string(r#""\"\\\/\b\f\n\r\t""#).unwrap(), "\"\\/\u{8}\u{c}\n\r\t");
-        assert_eq!(read_string(r#""\ud83d\ude00 \uD83D\uDE00""#).unwrap(), "\u{1f600} \u{1f600}");
-        assert_eq!(read_string("\"\u{1f600}\u{e9}\"").unwrap(), "\u{1f600}\u{e9}");
-        assert_eq!(read_string(" \t\r\n\"\" \n").unwrap(), "");
-        for bad in [
-            r#""open"#,
-            r#""bad \x escape""#,
-            r#""\ud83d alone""#,
-            r#""\ud83d\u0041""#,
-            r#""\ude00""#,
-            r#""\u12g4""#,
-            r#""\u12"#,
-            "\"a\nb\"",
-            "\"a\u{1}b\"",
-            r#""a" "b""#,
-            "'single'",
-            r#""ends in a backslash\"#,
-        ] {
-            assert!(read_string(bad).is_err(), "{bad}");
-        }
-        assert_eq!(Reader::new(b"\"\xff\"").err(), Some(Bad("the body is not UTF-8 at byte 1".into())));
-    }
-
-    #[test]
-    fn integers_are_whole_json_numbers_within_an_int64() {
-        for (json, want) in [("0", 0), ("-0", 0), ("7", 7), ("-12", -12), (" 9223372036854775807 ", i64::MAX)] {
-            assert_eq!(read_integer(json), Ok(want), "{json}");
-        }
-        assert_eq!(read_integer("-9223372036854775808"), Ok(i64::MIN));
-        for bad in ["", "-", "01", "-01", "1.0", "1e3", "1E3", "+1", "9223372036854775808", "0x10", "1 2", "true"] {
-            assert!(read_integer(bad).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn objects_and_arrays_walk_their_members_and_refuse_bad_structure() {
-        let walk = |json: &str| -> Read<Vec<(String, Vec<i64>)>> {
-            let mut out = Vec::new();
-            let mut r = Reader::new(json.as_bytes())?;
-            r.object(|r, name| {
-                let mut items = Vec::new();
-                if !r.null() {
-                    r.array(|r| r.integer().map(|n| items.push(n)))?;
-                }
-                out.push((name.to_owned(), items));
-                Ok(())
-            })?;
-            r.end()?;
-            Ok(out)
-        };
-        assert_eq!(walk("{}").unwrap(), []);
-        assert_eq!(
-            walk(r#" { "a" : [ 1 , 2 ] , "b":[], "c": null } "#).unwrap(),
-            [("a".to_owned(), vec![1, 2]), ("b".to_owned(), vec![]), ("c".to_owned(), vec![])]
-        );
-        assert_eq!(walk(r#"{"a":[1],"a":[2]}"#), Err(Bad("byte 12: `a` is given twice".into())));
-        for bad in [
-            "",
-            "[]",
-            "{",
-            r#"{"a"}"#,
-            r#"{"a":}"#,
-            r#"{"a":[1,]}"#,
-            r#"{"a":[1 2]}"#,
-            r#"{"a":[1],}"#,
-            r#"{"a":[1] "b":[2]}"#,
-            r#"{a:[1]}"#,
-            r#"{"a":[1]} x"#,
-            r#"{"a":nul}"#,
-            r#"{"a":[1]"#,
-        ] {
-            assert!(walk(bad).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn written_strings_read_back_and_escape_what_they_must() {
-        let mut out = String::new();
-        string(&mut out, "a\"b\\c\nd\re\tf\u{1}\u{1f}\u{e9}\u{1f600}/");
-        assert_eq!(out, "\"a\\\"b\\\\c\\nd\\re\\tf\\u0001\\u001f\u{e9}\u{1f600}/\"");
-        assert_eq!(read_string(&out).unwrap(), "a\"b\\c\nd\re\tf\u{1}\u{1f}\u{e9}\u{1f600}/");
-    }
-
-    /// Every float32 written is a JSON number that reads back as the same
-    /// bits, through a float64 as a JSON client reads it.
-    #[test]
-    fn written_floats_read_back_bit_for_bit() {
-        let mut seed = 0x9E37_79B9u32;
-        let mut values = vec![0.0f32, -0.0, 1.0, -1.0, 0.1, f32::MIN_POSITIVE, f32::MAX, f32::MIN, 1e-45, 16777217.0];
-        for _ in 0..20_000 {
-            seed ^= seed << 13;
-            seed ^= seed >> 17;
-            seed ^= seed << 5;
-            values.push(f32::from_bits(seed));
-        }
-        for v in values.into_iter().filter(|v| v.is_finite()) {
-            let mut out = String::new();
-            assert!(float(&mut out, v));
-            let number = out.strip_prefix('-').unwrap_or(&out);
-            assert!(
-                number.bytes().all(|b| b.is_ascii_digit() || b == b'.')
-                    && number.as_bytes()[0].is_ascii_digit()
-                    && number.as_bytes()[number.len() - 1].is_ascii_digit()
-                    && (number.len() == 1 || !number.starts_with('0') || number.starts_with("0.")),
-                "{out} is not a JSON number"
-            );
-            let back = out.parse::<f64>().unwrap() as f32;
-            assert_eq!(back.to_bits(), v.to_bits(), "{out}");
-        }
-        for v in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-            let mut out = String::new();
-            assert!(!float(&mut out, v));
-            assert!(out.is_empty());
-        }
-    }
-
-    /// RFC 4648, section 10.
-    #[test]
-    fn base64_matches_the_rfc_vectors() {
-        for (bytes, want) in [
-            ("", ""),
-            ("f", "Zg=="),
-            ("fo", "Zm8="),
-            ("foo", "Zm9v"),
-            ("foob", "Zm9vYg=="),
-            ("fooba", "Zm9vYmE="),
-            ("foobar", "Zm9vYmFy"),
-        ] {
-            let mut out = String::new();
-            base64(&mut out, bytes.as_bytes());
-            assert_eq!(out, want);
-        }
-        let mut out = String::new();
-        base64(&mut out, &[0xfb, 0xff, 0xfe, 0x00, 0x3e, 0x3f]);
-        assert_eq!(out, "+//+AD4/");
-    }
-}
+#[path = "json_tests.rs"]
+mod tests;

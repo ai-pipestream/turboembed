@@ -376,7 +376,8 @@ pub fn measure(plan: &Plan, texts: Vec<String>) -> Result<Measured> {
     })
 }
 
-fn device(d: &turbo::turbo_device_info, backend: String, clock: Option<GpuClock>) -> Device {
+/// The device as a record names it.
+pub(crate) fn device(d: &turbo::turbo_device_info, backend: String, clock: Option<GpuClock>) -> Device {
     Device {
         backend,
         kind: crate::kind_name(d.kind).into(),
