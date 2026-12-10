@@ -73,39 +73,12 @@ fn query_model(query: &str) -> ModelQuery {
         };
         if k == "model" {
             return ModelQuery::Present(match v {
-                Some(v) if !v.is_empty() => percent_decode(v),
+                Some(v) if !v.is_empty() => crate::edge::models::percent_decode(v),
                 _ => None,
             });
         }
     }
     ModelQuery::Absent
-}
-
-fn percent_decode(raw: &str) -> Option<String> {
-    let bytes = raw.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            let hi = hex(bytes.get(i + 1).copied()?)?;
-            let lo = hex(bytes.get(i + 2).copied()?)?;
-            out.push((hi << 4) | lo);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).ok()
-}
-
-fn hex(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
 }
 
 #[cfg(test)]

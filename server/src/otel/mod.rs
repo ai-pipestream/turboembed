@@ -71,22 +71,38 @@ impl OtlpConfig {
         let Some(endpoint) = endpoint else {
             return Ok(None);
         };
-        if !endpoint.starts_with("http://") && !endpoint.starts_with("https://") {
-            return Err(format!("OTLP endpoint {endpoint:?} must start with http:// or https://"));
-        }
-        if !endpoint_has_host(&endpoint) {
-            return Err(format!("OTLP endpoint {endpoint:?} must include a host"));
-        }
         let protocol = protocol.unwrap_or(OtlpProtocol::HttpProtobuf);
-        if protocol == OtlpProtocol::HttpProtobuf && endpoint.starts_with("https://") && !cfg!(feature = "catalog-http")
-        {
-            return Err("OTLP HTTP export over https needs the catalog-http feature".into());
-        }
         let service_name = env("OTEL_SERVICE_NAME")
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "turbo-kserve".to_owned());
-        Ok(Some(Self { endpoint, protocol, service_name }))
+        let config = Self { endpoint, protocol, service_name };
+        config.validate()?;
+        Ok(Some(config))
+    }
+
+    /// Validates that the endpoint scheme, host, and wire protocol are
+    /// supported by this build.
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.endpoint.starts_with("http://") && !self.endpoint.starts_with("https://") {
+            return Err(format!("OTLP endpoint {:?} must start with http:// or https://", self.endpoint));
+        }
+        if !endpoint_has_host(&self.endpoint) {
+            return Err(format!("OTLP endpoint {:?} must include a host", self.endpoint));
+        }
+        if self.protocol == OtlpProtocol::Grpc && self.endpoint.starts_with("https://") {
+            return Err(
+                "OTLP gRPC export does not support https:// endpoints; use http:// for gRPC or --otlp-protocol http/protobuf for HTTPS"
+                    .into(),
+            );
+        }
+        if self.protocol == OtlpProtocol::HttpProtobuf
+            && self.endpoint.starts_with("https://")
+            && !cfg!(feature = "catalog-http")
+        {
+            return Err("OTLP HTTP export over https needs the catalog-http feature".into());
+        }
+        Ok(())
     }
 }
 
@@ -195,10 +211,11 @@ pub(crate) struct TracerHandle {
 }
 
 impl Tracer {
-    pub(crate) fn start(config: OtlpConfig) -> (Arc<Self>, TracerHandle) {
+    pub(crate) fn start(config: OtlpConfig) -> Result<(Arc<Self>, TracerHandle), String> {
+        let destination = export::Destination::new(&config)?;
         let (tx, rx) = mpsc::channel(1024);
-        let task = tokio::spawn(export::run_exporter(config, rx));
-        (Arc::new(Self { tx }), TracerHandle { task })
+        let task = tokio::spawn(export::run_exporter(destination, config.service_name, rx));
+        Ok((Arc::new(Self { tx }), TracerHandle { task }))
     }
 
     /// Begins a server span for one RPC, honoring an incoming `traceparent`.
@@ -438,6 +455,18 @@ mod tests {
         assert!(no_host.contains("host"), "{no_host}");
         let port_only = OtlpConfig::resolve(Some("http://:4318".into()), None, |_| None).unwrap_err();
         assert!(port_only.contains("host"), "{port_only}");
+
+        for portless in ["http://otel-collector", "http://[::1]"] {
+            let cfg = OtlpConfig::resolve(Some(portless.into()), None, |_| None).unwrap().unwrap();
+            assert_eq!(cfg.endpoint, portless);
+        }
+    }
+
+    #[test]
+    fn https_grpc_export_is_refused_at_startup() {
+        let err =
+            OtlpConfig::resolve(Some("https://otel-collector:4317".into()), Some("grpc".into()), |_| None).unwrap_err();
+        assert!(err.contains("http://") && err.contains("http/protobuf"), "{err}");
     }
 
     #[cfg(not(feature = "catalog-http"))]

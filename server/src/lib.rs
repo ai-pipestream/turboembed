@@ -212,7 +212,7 @@ impl Server {
         let policies = pii_policy::NamedPolicies::from_files(&serve.pii_policies, &resolver)?;
         let (tracer, tracer_handle) = match serve.otlp.clone() {
             Some(cfg) => {
-                let (t, h) = otel::Tracer::start(cfg);
+                let (t, h) = otel::Tracer::start(cfg)?;
                 (Some(t), Some(h))
             }
             None => (None, None),

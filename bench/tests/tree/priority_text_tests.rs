@@ -494,6 +494,57 @@ fn a_burst_value_that_differs_from_the_code_is_refused() {
     says(&found, "docs/grpc.md: the x-turbo-priority text no longer says \"`MAX_INTERACTIVE_BURST` (4)\"");
 }
 
+/// The outer forwarding call in `model_infer` that delegates session
+/// acquisition to `held_session`.
+const MODEL_INFER_HELD: &str = "held_session(&loaded, priority, &deadline, server_span.as_ref()).await?";
+
+fn with_kserve_edit(old: &str, new: &str) -> Result<Vec<String>, String> {
+    let t = tree();
+    let mut files = t.files.clone();
+    let kserve = files.iter_mut().find(|(p, _)| p == "server/src/kserve.rs").unwrap();
+    kserve.1 = replaced(&kserve.1, old, new);
+    check(&files, &t.changelog, Some(&t.grpc))
+}
+
+#[test]
+fn a_model_infer_held_session_call_defaulting_the_read_is_an_error() {
+    let defaulted = "held_session(&loaded, priority.or(Some(Priority::Bulk)), &deadline, server_span.as_ref()).await?";
+    let err = with_kserve_edit(MODEL_INFER_HELD, defaulted)
+        .expect_err("defaulting priority at the held_session call site passed as opt-in");
+    assert!(err.contains("model_infer"), "{err}");
+}
+
+#[test]
+fn a_model_infer_second_held_session_call_with_a_fixed_lane_is_an_error() {
+    let second = format!(
+        "if loaded.task == TURBO_TASK_EMBED {{ {MODEL_INFER_HELD} }} else {{ held_session(&loaded, Some(Priority::Bulk), &deadline, server_span.as_ref()).await? }}"
+    );
+    let err = with_kserve_edit(MODEL_INFER_HELD, &second)
+        .expect_err("a second held_session branch with a fixed lane passed as opt-in");
+    assert!(err.contains("model_infer"), "{err}");
+}
+
+#[test]
+fn a_model_infer_outer_body_taking_a_session_directly_is_an_error() {
+    let bare = format!("if loaded.task == TURBO_TASK_EMBED {{ {MODEL_INFER_HELD} }} else {{ loaded.take().unwrap() }}");
+    let err = with_kserve_edit(MODEL_INFER_HELD, &bare)
+        .expect_err("a bare loaded.take() inside model_infer passed as opt-in");
+    assert!(err.contains("model_infer"), "{err}");
+}
+
+#[test]
+fn held_session_calling_arbitrary_methods_on_priority_is_an_error() {
+    for bad in [
+        "if priority.or(Some(Priority::Bulk)).is_none()",
+        "let _ = priority.filter(|p| *p == Priority::Interactive); if priority.is_none()",
+        "if priority.is_none().then_some(Priority::Bulk).is_none()",
+    ] {
+        let err = with_kserve_edit("if priority.is_none()", bad)
+            .expect_err("an arbitrary method call on priority in held_session passed");
+        assert!(err.contains("model_infer"), "{bad}: {err}");
+    }
+}
+
 #[test]
 fn comments_and_literals_do_not_change_the_helper_lane() {
     let last = "Ok((priority, deadline))";

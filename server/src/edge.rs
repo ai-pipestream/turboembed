@@ -25,7 +25,7 @@ mod embeddings;
 mod error;
 mod json;
 mod listen;
-mod models;
+pub(crate) mod models;
 mod rerank;
 
 use std::convert::Infallible;

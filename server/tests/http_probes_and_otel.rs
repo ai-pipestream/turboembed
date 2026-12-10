@@ -1,23 +1,24 @@
 //! Integration tests for HTTP liveness/readiness probes (`/livez`, `/readyz`)
 //! and optional OpenTelemetry OTLP trace export (issue #3524).
 
+#[path = "http_probes_and_otel/collectors.rs"]
+mod collectors;
 mod common;
 
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use prost::Message;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpStream;
 use turbo_kserve::AuthConfig;
 use turbo_kserve::config::{BatchingConfig, DEFAULT_MAX_MESSAGE_BYTES as MAX, Device, ModelConfig};
-use turbo_kserve::otel::proto::{ExportTraceServiceRequest, Span, any_value};
+use turbo_kserve::otel::proto::{Span, any_value};
 use turbo_kserve::otel::{OtlpConfig, OtlpProtocol};
 use turbo_kserve::proto::model_infer_request::InferInputTensor;
 use turbo_kserve::proto::{InferTensorContents, ModelInferRequest, ModelReadyRequest, ServerReadyRequest};
 use turbo_kserve::{Serve, Server};
 
+use collectors::{start_otlp_grpc_collector, start_otlp_http_collector};
 use common::{NAME, cpu, kserve, texts_req, tiny};
 
 fn model_cfg() -> ModelConfig {
@@ -121,59 +122,6 @@ async fn livez_and_readyz_match_grpc_readiness_on_both_listeners_without_auth() 
     }
 
     s.stop().await;
-}
-
-/// Minimal in-process OTLP/HTTP protobuf collector stand-in.
-async fn start_otlp_http_collector() -> (SocketAddr, Arc<Mutex<Vec<Span>>>, tokio::task::JoinHandle<()>) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let collected: Arc<Mutex<Vec<Span>>> = Arc::new(Mutex::new(Vec::new()));
-    let store = Arc::clone(&collected);
-    let task = tokio::spawn(async move {
-        while let Ok((mut stream, _)) = listener.accept().await {
-            let store = Arc::clone(&store);
-            tokio::spawn(async move {
-                let mut raw = Vec::new();
-                let mut buf = [0u8; 4096];
-                let mut content_len = None;
-                let mut body_start = None;
-                loop {
-                    let n = match stream.read(&mut buf).await {
-                        Ok(n) if n > 0 => n,
-                        _ => break,
-                    };
-                    raw.extend_from_slice(&buf[..n]);
-                    if body_start.is_none()
-                        && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
-                    {
-                        let head = std::str::from_utf8(&raw[..pos]).unwrap_or("");
-                        for line in head.lines().skip(1) {
-                            if let Some((k, v)) = line.split_once(':')
-                                && k.trim().eq_ignore_ascii_case("content-length")
-                            {
-                                content_len = v.trim().parse::<usize>().ok();
-                            }
-                        }
-                        body_start = Some(pos + 4);
-                    }
-                    if let (Some(start), Some(len)) = (body_start, content_len)
-                        && raw.len() >= start + len
-                    {
-                        let req = ExportTraceServiceRequest::decode(&raw[start..start + len]).unwrap();
-                        let mut guard = store.lock().unwrap();
-                        for rs in req.resource_spans {
-                            for ss in rs.scope_spans {
-                                guard.extend(ss.spans);
-                            }
-                        }
-                        break;
-                    }
-                }
-                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
-            });
-        }
-    });
-    (addr, collected, task)
 }
 
 fn span_attr_str<'a>(span: &'a Span, key: &str) -> Option<&'a str> {
@@ -476,4 +424,83 @@ async fn batched_embed_and_rerank_export_child_spans_and_unsampled_is_dropped() 
     assert!(queue.end_time_unix_nano - queue.start_time_unix_nano >= 1_000_000, "batched queue wait was not timed");
     assert_phase_spans(&spans, server_by_trace(&spans, rerank_trace), 1);
     assert!(spans.iter().all(|sp| sp.trace_id != trace_bytes(dropped_trace)), "unsampled trace was exported");
+}
+
+async fn http_post_json(addr: SocketAddr, path: &str, traceparent: &str, json_body: &str) -> u16 {
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let req = format!(
+        "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\ntraceparent: {traceparent}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{json_body}",
+        json_body.len()
+    );
+    stream.write_all(req.as_bytes()).await.unwrap();
+    let mut raw = Vec::new();
+    stream.read_to_end(&mut raw).await.unwrap();
+    let text = String::from_utf8(raw).unwrap();
+    text.lines().next().unwrap().split_whitespace().nth(1).unwrap().parse().unwrap()
+}
+
+#[tokio::test]
+async fn otlp_grpc_exports_spans_and_http_listen_propagates_traceparent() {
+    let https_grpc = OtlpConfig {
+        endpoint: "https://127.0.0.1:4317".into(),
+        protocol: OtlpProtocol::Grpc,
+        service_name: "turbo-kserve-test".into(),
+    };
+    let refused = match Server::start(
+        "127.0.0.1:0".parse().unwrap(),
+        vec![model_cfg()],
+        MAX,
+        Serve { otlp: Some(https_grpc), ..Serve::default() },
+    )
+    .await
+    {
+        Ok(_) => panic!("expected https:// OTLP/gRPC to be refused at startup"),
+        Err(err) => err,
+    };
+    assert!(refused.contains("http://") && refused.contains("http/protobuf"), "{refused}");
+
+    let (collector_addr, collected, collector_task) = start_otlp_grpc_collector().await;
+    let otlp = OtlpConfig {
+        endpoint: format!("http://{collector_addr}"),
+        protocol: OtlpProtocol::Grpc,
+        service_name: "turbo-kserve-grpc-test".into(),
+    };
+    let serve = Serve { otlp: Some(otlp), http_listen: Some("127.0.0.1:0".parse().unwrap()), ..Serve::default() };
+    let s = Server::start("127.0.0.1:0".parse().unwrap(), vec![model_cfg()], MAX, serve).await.unwrap();
+    s.load().await.unwrap();
+    let http_addr = s.http_addr().unwrap();
+    let mut c = kserve(&s).await;
+
+    let sentinel = "SENTINEL_GRPC_AND_HTTP_3524";
+    let grpc_trace = "77777777777777777777777777777777";
+    let grpc_parent = "8888888888888888";
+    let mut req = tonic::Request::new(texts_req(NAME, &[sentinel.as_bytes()]));
+    req.metadata_mut().insert("traceparent", format!("00-{grpc_trace}-{grpc_parent}-01").parse().unwrap());
+    c.model_infer(req).await.unwrap();
+
+    let http_trace = "99999999999999999999999999999999";
+    let http_parent = "aaaaaaaaaaaaaaaa";
+    let body = format!("{{\"model\":\"{NAME}\",\"input\":\"{sentinel}\"}}");
+    let status =
+        http_post_json(http_addr, turbo_kserve::edge::EMBEDDINGS, &format!("00-{http_trace}-{http_parent}-01"), &body)
+            .await;
+    assert_eq!(status, 200);
+
+    s.stop().await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    collector_task.abort();
+
+    let spans = collected.lock().unwrap().clone();
+    for (trace_hex, parent_hex) in [(grpc_trace, grpc_parent), (http_trace, http_parent)] {
+        let server = server_by_trace(&spans, trace_hex);
+        assert_eq!(server.parent_span_id, trace_bytes(parent_hex));
+        assert_phase_spans(&spans, server, 1);
+    }
+    for span in &spans {
+        for kv in &span.attributes {
+            if let Some(any_value::Value::StringValue(v)) = kv.value.as_ref().and_then(|v| v.value.as_ref()) {
+                assert!(!v.contains(sentinel), "sentinel leaked in attr {}: {v}", kv.key);
+            }
+        }
+    }
 }
