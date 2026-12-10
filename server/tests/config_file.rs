@@ -67,6 +67,9 @@ async fn config_file_serves_identical_answers_to_cli_flags() {
     .await
     .unwrap();
     s_file.load().await.unwrap();
+    // The file is an argument, not a request. Replacing it must not change
+    // a later ModelMetadata or ModelInfer.
+    std::fs::write(&cfg_path, "not json").unwrap();
     let s_flag = Server::start(
         flag_args.listen,
         flag_args.models,

@@ -400,7 +400,7 @@ impl Args {
         let mut batching = batching::resolve(batching, &env)?;
         let config_file = from_env(config_file, ENV_CONFIG).map(PathBuf::from);
         if let Some(path) = &config_file {
-            let loaded = file::load(path)?;
+            let loaded = file::load(path, max_message_bytes)?;
             file::merge_into(loaded, &mut models, &mut batching)?;
         }
         if let Some(dir) = &bundle_dir {
