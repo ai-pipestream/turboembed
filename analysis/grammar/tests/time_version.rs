@@ -166,6 +166,19 @@ fn a_change_in_any_directory_of_the_sources_moves_the_fingerprint() {
     // The same file one directory up is another source tree.
     fs::rename(&points, root.join("time").join("points.rs")).unwrap();
     assert_ne!(with(&roots), base);
+
+    // Identical twins: moving one twin to a new directory changes only its
+    // path, never the basename or the bytes, so the digest must move.
+    for dir in ["d1", "d2"] {
+        let dir = root.join(dir);
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("x.rs"), "twin\n").unwrap();
+    }
+    let twins = with(&roots);
+    let d3 = root.join("d3");
+    fs::create_dir(&d3).unwrap();
+    fs::rename(root.join("d2").join("x.rs"), d3.join("x.rs")).unwrap();
+    assert_ne!(with(&roots), twins, "moving a twin file must move the fingerprint");
 }
 
 #[test]
