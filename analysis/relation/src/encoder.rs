@@ -281,12 +281,12 @@ impl EncoderStates for DebertaEncoder {
             DebertaEncoder::Cpu(e) => return EncoderStates::states(&**e, ids, at, out),
             DebertaEncoder::Table(t) => t,
         };
+        if ids.len() > t.config.max_sequence {
+            return Err(format!("DeBERTa encoder bundle: {} tokens over max_seq {}", ids.len(), t.config.max_sequence));
+        }
         if at.is_empty() {
             out.clear();
             return Ok(());
-        }
-        if ids.len() > t.config.max_sequence {
-            return Err(format!("DeBERTa encoder bundle: {} tokens over max_seq {}", ids.len(), t.config.max_sequence));
         }
         t.runs.with_run(|run| {
             let ids: Vec<i32> = ids.iter().map(|&i| i as i32).collect();

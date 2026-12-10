@@ -166,6 +166,8 @@ impl Table {
                 if p.ids.len() > stride {
                     return Err(format!("gliner encoder bundle: {} tokens over max_seq {stride}", p.ids.len()));
                 }
+            }
+            for p in packed {
                 ids.clear();
                 ids.extend(p.ids.iter().map(|&i| i as i32));
                 let row = run.rows.push(&[&ids]);
