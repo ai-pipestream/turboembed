@@ -29,30 +29,9 @@ use turbo_tokenize::uax29::UntypedWordTokenizer;
 
 const ORIGINAL_ROLE: i32 = SearchQualityViewRole::Original as i32;
 const REWRITTEN_ROLE: i32 = SearchQualityViewRole::Rewritten as i32;
-const KINDS: [i32; 3] = [NOISE, ARTIFACTS, TEXT_QUALITY];
 
 fn holds(m: &SearchDocumentProjection, needle: &str) -> bool {
     m.encode_to_vec().windows(needle.len()).any(|w| w == needle.as_bytes())
-}
-
-/// The three figures of view `id`: (noise score, noise chars), artifact
-/// count, text quality metrics.
-fn figures(p: &SearchDocumentProjection, id: u32) -> ((Option<f64>, Option<i64>), Option<i64>, String) {
-    let n = one(p, id, NOISE);
-    (
-        (n.worst_noise_score, n.union_noise_chars),
-        one(p, id, ARTIFACTS).artifact_count,
-        format!("{:?}", one(p, id, TEXT_QUALITY).metrics),
-    )
-}
-
-/// The (state, instance) of each kind on view `id`.
-fn states(p: &SearchDocumentProjection, id: u32) -> Vec<(i32, Option<&str>)> {
-    KINDS.iter().map(|&kind| one(p, id, kind)).map(|m| (m.state, instance(m))).collect()
-}
-
-fn all(state: i32, name: Option<&'static str>) -> Vec<(i32, Option<&'static str>)> {
-    vec![(state, name); 3]
 }
 
 // Acceptance 1: one document, two independent measurements whose values

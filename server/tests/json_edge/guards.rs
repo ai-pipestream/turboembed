@@ -62,25 +62,30 @@ async fn bearer_tokens_gate_the_routes_as_they_gate_grpc() {
         let embed = post_with(addr, EMBEDDINGS, &headers, &hello()).await;
         let list = call(addr, "GET", MODELS, &headers, None).await;
         let unknown = call(addr, "GET", "/v1/nothing", &headers, None).await;
+        let unsupported = post_with(addr, "/v1/chat/completions", &headers, &hello()).await;
+        let audio = post_with(addr, "/v1/audio/transcriptions", &headers, &hello()).await;
         let wrong_method = call(addr, "GET", EMBEDDINGS, &headers, None).await;
         if opens {
-            assert_eq!((embed.status, list.status, unknown.status, wrong_method.status), (200, 200, 404, 405));
+            assert_eq!(
+                (embed.status, list.status, unknown.status, unsupported.status, audio.status, wrong_method.status),
+                (200, 200, 404, 501, 501, 405)
+            );
             continue;
         }
         let status = grpc.unwrap_err();
         assert_eq!(status.code(), Code::Unauthenticated);
-        for reply in [&embed, &list, &unknown, &wrong_method] {
+        for reply in [&embed, &list, &unknown, &unsupported, &audio, &wrong_method] {
             assert_eq!(refused_as(reply), says(401, "authentication_error", "UNAUTHENTICATED"), "{token:?}");
             assert_eq!(reply.header("www-authenticate"), Some("Bearer"));
             assert_eq!(reply.error().2, status.message());
         }
     }
     assert_eq!(counted(&s, MODEL_INFER, "UNAUTHENTICATED"), 4, "two over gRPC, two over JSON");
-    assert_eq!(
-        counted(&s, "_OTHER", "UNAUTHENTICATED"),
-        4,
-        "unknown path and wrong method over JSON, per closed token"
-    );
+    // A request that makes no gRPC call is counted under the fixed label:
+    // the unknown path, the two refused OpenAI routes and the wrong method.
+    assert_eq!(counted(&s, "_OTHER", "UNAUTHENTICATED"), 8, "four requests per closed token");
+    assert_eq!(counted(&s, "_OTHER", "NOT_FOUND"), 2, "the unknown path, per open token");
+    assert_eq!(counted(&s, "_OTHER", "UNIMPLEMENTED"), 6, "two 501 routes and the 405, per open token");
     s.stop().await;
 }
 
@@ -326,5 +331,85 @@ async fn a_slow_request_head_is_closed_within_the_timer() {
 
     // The listener remains healthy for subsequent requests.
     assert_eq!(get(addr, MODELS).await.status, 200);
+    s.stop().await;
+}
+
+/// Unsupported OpenAI generation and media routes return 501 Not Implemented
+/// with an OpenAI-shaped error body pointing to the scope docs, while
+/// unknown paths stay 404 and generation-only fields on `/v1/embeddings`
+/// keep the named-field 400 refusal.
+#[tokio::test]
+async fn unsupported_openai_routes_return_501_and_unknown_paths_stay_404() {
+    let (s, _c, addr) = tiny_edge(1).await;
+    let payload = json!({ "model": NAME, "messages": [{ "role": "user", "content": "hi" }] });
+    let assert_501 = |reply: &Reply, path: &str| {
+        assert_eq!(refused_as(reply), says(501, "server_error", "UNIMPLEMENTED"), "{path}");
+        let msg = reply.error().2;
+        assert!(msg.contains("not served"), "{path}: {msg}");
+        assert!(msg.contains("README.md"), "{path}: {msg}");
+        assert!(msg.contains("Scope and non-goals"), "{path}: {msg}");
+        assert!(msg.contains("docs/http-json.md"), "{path}: {msg}");
+        for route in ["/v1/embeddings", "/v1/rerank", "/v1/chunks", "/v1/models"] {
+            assert!(msg.contains(route), "{path}: {msg}");
+        }
+    };
+    for path in [
+        "/v1/chat/completions",
+        "/v1/completions",
+        "/v1/responses",
+        "/v1/audio/transcriptions",
+        "/v1/audio/speech",
+        "/v1/audio/translations",
+        "/v1/images/generations",
+        "/v1/images/edits",
+        "/v1/images/variations",
+    ] {
+        assert_501(&post(addr, path, &payload).await, path);
+        assert_501(&get(addr, path).await, path);
+    }
+    // A query string is not part of the path, so the route still refuses.
+    assert_501(&get(addr, "/v1/chat/completions?stream=true").await, "query");
+    assert_501(&post(addr, "/v1/images/generations?n=1", &payload).await, "query post");
+    // The refusal is the route, not the media type, and the body is not parsed.
+    let plain = call(addr, "POST", "/v1/completions", &[("content-type", "text/plain")], Some(b"not json")).await;
+    assert_501(&plain, "text/plain");
+    // Larger than the socket will buffer if the server never reads it: a
+    // write-then-read client must still receive the 501, and no model runs.
+    let big = vec![b'x'; 8 * 1024 * 1024];
+    let big_reply =
+        tokio::time::timeout(Duration::from_secs(5), call(addr, "POST", "/v1/chat/completions", &[JSON], Some(&big)))
+            .await
+            .expect("POST with a body on a refused route hung");
+    assert_501(&big_reply, "8MiB body");
+    assert_eq!(counted(&s, MODEL_INFER, "OK"), 0);
+    assert_eq!(counted(&s, MODEL_INFER, "INVALID_ARGUMENT"), 0);
+    for path in [
+        "/v1/unknown",
+        "/v1/audio/",
+        "/v1/images/",
+        "/v1/audiox",
+        "/v1/imagesx",
+        "/v1/chat/completion",
+        "/v1/completion",
+        "/v1/response",
+        "/v1/completions/extra",
+        "/v1/responses/extra",
+        "/v1/chat/completions/extra",
+    ] {
+        let reply = post(addr, path, &payload).await;
+        assert_eq!(refused_as(&reply), says(404, "invalid_request_error", "NOT_FOUND"), "{path}");
+    }
+    assert_eq!(post(addr, EMBEDDINGS, &hello()).await.status, 200);
+    let embed_get = get(addr, EMBEDDINGS).await;
+    assert_eq!((embed_get.status, embed_get.header("allow")), (405, Some("POST")));
+    for (body, field) in [
+        (r#"{"model":"tiny-bert-bundle","input":"a","temperature":0.7}"#, "field `temperature`"),
+        (r#"{"model":"tiny-bert-bundle","input":"a","max_tokens":16}"#, "field `max_tokens`"),
+        (r#"{"model":"tiny-bert-bundle","input":"a","stream":true}"#, "field `stream`"),
+    ] {
+        let reply = call(addr, "POST", EMBEDDINGS, &[JSON], Some(body.as_bytes())).await;
+        assert_eq!(refused_as(&reply), says(400, "invalid_request_error", "INVALID_ARGUMENT"), "{body}");
+        assert!(reply.error().2.contains(field), "{body}: {:?}", reply.error());
+    }
     s.stop().await;
 }

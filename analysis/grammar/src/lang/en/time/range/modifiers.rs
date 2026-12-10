@@ -1,4 +1,5 @@
 use crate::engine::Grammar;
+use crate::time::duration::Unit;
 
 use super::*;
 
@@ -55,6 +56,38 @@ pub(in crate::lang) fn b_next_unit(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 pub(in crate::lang) fn b_within(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit(c, TimeValue::range(Range::Within { length: duration_of(c, v.last()?)? }))
+}
+
+/// Keep the explicit conjunction in one range so resolution can reject the mixed units.
+/// A paragraph break leaves the two durations as separate mentions. A clock
+/// length that already holds three parts cannot grow, so one clock unit stands
+/// in for it: the match still covers the whole conjunction and still fails.
+pub(in crate::lang) fn b_within_clock_working_days(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if c.has_paragraph_break() {
+        return None;
+    }
+    let [.., clock, days] = v else { return None };
+    let clock = duration_of(c, clock)?;
+    let days = duration_of(c, days)?;
+    if !clock.parts().iter().all(|(unit, _)| unit.is_clock())
+        || !matches!(days.parts(), [(Unit::BusinessDay | Unit::Weekday, _)])
+    {
+        return None;
+    }
+    let length = clock.plus(&days).or_else(|| {
+        let (unit, n) = *clock.parts().iter().find(|(unit, _)| unit.is_clock())?;
+        Duration::of(unit, n).plus(&days)
+    })?;
+    emit(c, TimeValue::range(Range::Within { length }))
+}
+
+/// `within the next hour and 2 days`: the bare unit is one of itself.
+pub(in crate::lang) fn b_within_unit_dur(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if c.has_paragraph_break() {
+        return None;
+    }
+    let d = length(i64::from(MILLI), &v[0])?.plus(&duration_of(c, &v[1])?)?;
+    emit(c, TimeValue::range(Range::Within { length: d }))
 }
 
 /// `2 weeks starting May 20th`, `for 3 days from today`.

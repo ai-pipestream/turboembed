@@ -48,6 +48,19 @@ These routes are an edge, not a second API ([AGENTS.md](../AGENTS.md)).
 | `POST /v1/rerank` | `turbo.result.v1.AnalysisService/RerankAndHighlight` ([grpc-analysis.md](grpc-analysis.md), Rerank and highlight) |
 | `POST /v1/chunks` | `turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive` ([grpc-analysis.md](grpc-analysis.md)) |
 
+### Unsupported OpenAI routes
+
+Text generation, chat completions and media endpoints are out of scope
+for `turbo-kserve` ([README.md](../README.md), Scope and non-goals;
+[integration.md](integration.md)). Requests to `/v1/chat/completions`,
+`/v1/completions`, `/v1/responses`, `/v1/audio/*` and `/v1/images/*`
+answer `501 Not Implemented` with an OpenAI error object
+(`type: "server_error"`, `code: "UNIMPLEMENTED"`) stating that
+generation is not served and pointing to the scope documentation.
+Unknown paths still answer `404 Not Found`. Sending a generation-only
+field (such as `temperature`, `max_tokens` or `stream`) to
+`POST /v1/embeddings` is refused by name with `400 Bad Request`.
+
 ## POST /v1/embeddings
 
 The request is an OpenAI embeddings request. It must be sent as
@@ -194,7 +207,7 @@ curl -s http://127.0.0.1:8080/v1/chunks \
 
 | Field | Meaning | In the `AnalyzeDocumentProgressive` request |
 |---|---|---|
-| `model` | Required. The served embedding model's name. Its tokenizer counts the budget, and it embeds the chunks. | `model` |
+| `model` | Required. Name a served embedding model. An empty or whitespace-only name returns HTTP 400. The model's tokenizer counts the budget, and the model embeds the chunks. | `model` |
 | `text` | Required. The document, as plain text or Markdown. | `text` |
 | `max_tokens` | The most tokens of the model's one chunk may hold. Left out or 0, the model's window. | `chunk_budget.max_tokens` |
 | `target_tokens` | The size the chunker aims for. Left out or 0, half of `max_tokens`. | `chunk_budget.target_tokens` |
@@ -319,6 +332,7 @@ cannot mend is a 4xx.
 | 415 | `invalid_request_error` | The body was not sent as `application/json` |
 | 429 | `rate_limit_error` | `TURBO_E_BUSY`: every session is held, or the model's queue is full. Sent with `Retry-After: 1`. gRPC answers it `UNAVAILABLE`. |
 | 500 | `server_error` | `INTERNAL`, `UNKNOWN`, `DATA_LOSS` |
+| 501 | `server_error` | `UNIMPLEMENTED`: unsupported OpenAI generation or media routes (`/v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/audio/*`, `/v1/images/*`) |
 | 503 | `server_error` | `FAILED_PRECONDITION` and `UNAVAILABLE`: the model is not loaded yet, a device is away, or the server is still starting |
 | 504 | `server_error` | `DEADLINE_EXCEEDED`: the request's `grpc-timeout` passed |
 
@@ -334,9 +348,10 @@ request one `turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive`
 call. The per-model series count a JSON embeddings request as they
 count any `ModelInfer`.
 
-A request that matches no route is counted under the fixed
+A request that makes no gRPC call is counted under the fixed
 `rpc_method="_OTHER"` label: `NOT_FOUND` for an unknown path,
-`UNIMPLEMENTED` for a known path with the wrong method, and
-`UNAUTHENTICATED` when that unrouted request has no token. Invented
-paths do not grow series cardinality. A missing or wrong token on a
+`UNIMPLEMENTED` for a known path with the wrong method and for the
+refused OpenAI generation and media routes (the 501s), and
+`UNAUTHENTICATED` when such a request has no token or a wrong one.
+Invented paths do not grow series cardinality. A missing or wrong token on a
 route that does match is counted as that route's gRPC call, as over gRPC.

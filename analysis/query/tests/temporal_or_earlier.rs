@@ -85,11 +85,11 @@ fn a_bare_hour_or_later_mirrors_or_earlier() {
     let plan = analyzer.analyze("6 or later").unwrap();
     assert!(!plan.filters.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))));
 
-    // A word after the bound names what is bounded (#3360): the bound stays.
+    // A word after the suffix leaves the plain hour, as `3pm or later appointments` does.
     let plan = analyzer.analyze("at 6 or later appointments").unwrap();
     let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
-    assert_eq!(filter.surface, "at 6 or later");
-    assert_eq!(filter.comparison, QueryComparisonOp::Gte);
+    assert_eq!(filter.surface, "6");
+    assert_eq!(filter.comparison, QueryComparisonOp::Range);
 
     let plan = analyzer.analyze("at 6 or later; appointments").unwrap();
     let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
@@ -122,25 +122,37 @@ fn now_or_earlier_mirrors_now_or_later() {
 }
 
 #[test]
-/// A word after `or later` names what is bounded, as for `3pm or later`
-/// (#3360), so the lower bound stays before it as before a semicolon.
-fn bare_clock_or_later_stays_a_lower_bound_before_a_word() {
+/// A word after `or later` leaves the plain clock. Punctuation keeps the bound.
+fn a_word_after_or_later_leaves_the_plain_clock() {
     let analyzer =
         OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
-    for (clock, start) in [("today at 6", 1_784_008_800), ("at six thirty", 23_400), ("at 6.30", 23_400)] {
+    for (clock, plain, start, end) in [
+        ("today at 6", "today at 6", 1_784_008_800, 1_784_012_400),
+        ("at six thirty", "six thirty", 23_400, 23_460),
+        ("at 6.30", "at 6.30", 23_400, 23_460),
+    ] {
+        let word = format!("{clock} or later appointments");
+        let plan = analyzer.analyze(&word).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{word}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(time) = &filter.payload else { panic!("{filter:?}") };
+        assert_eq!(
+            (filter.surface.as_str(), filter.comparison, time.start_epoch_seconds, time.end_epoch_seconds),
+            (plain, QueryComparisonOp::Range, Some(start), Some(end)),
+            "{word}",
+        );
+        assert!(time.start_inclusive, "{word}");
+
+        let marked = format!("{clock} or later; appointments");
         let bound = format!("{clock} or later");
-        for query in [format!("{bound} appointments"), format!("{bound}; appointments")] {
-            let (surface, op, expected_end) = (bound.as_str(), QueryComparisonOp::Gte, None);
-            let plan = analyzer.analyze(&query).unwrap();
-            let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
-            let StructuredFilterPayload::Temporal(time) = &filter.payload else { panic!("{filter:?}") };
-            assert_eq!(
-                (filter.surface.as_str(), filter.comparison, time.start_epoch_seconds, time.end_epoch_seconds),
-                (surface, op, Some(start), expected_end),
-                "{query}",
-            );
-            assert!(time.start_inclusive, "{query}");
-        }
+        let plan = analyzer.analyze(&marked).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{marked}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(time) = &filter.payload else { panic!("{filter:?}") };
+        assert_eq!(
+            (filter.surface.as_str(), filter.comparison, time.start_epoch_seconds, time.end_epoch_seconds),
+            (bound.as_str(), QueryComparisonOp::Gte, Some(start), None),
+            "{marked}",
+        );
+        assert!(time.start_inclusive, "{marked}");
     }
 }
 
