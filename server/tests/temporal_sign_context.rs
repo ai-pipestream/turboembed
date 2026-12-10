@@ -56,6 +56,12 @@ async fn temporal_signs_in_original_source() {
         ("en", "> = 2019", &[("> = 2019", Since, "gte")]),
         ("en", "< =2019", &[("< =2019", Until, "lt")]),
         ("en", "mail\n>=2016", &[(">=2016", Since, "gte")]),
+        // A glued `>=` that starts a later line is one rule for a year, a
+        // day and a timestamp, in both paths (#3430).
+        ("en", "mail\n>= 2016", &[(">= 2016", Since, "gte")]),
+        ("es", "mensaje\n>=el lunes", &[(">=el lunes", Since, "gte")]),
+        ("en", "mail\n>=2026-07-14T15:00", &[(">=2026-07-14T15:00", Since, "gte")]),
+        ("en", "> = 2026-07-14T15:00", &[("> = 2026-07-14T15:00", Since, "gte")]),
         ("en", "<2016> =2017", &[("<2016", Before, "lt"), ("> =2017", Since, "gte")]),
         ("en", "<2016/x> = 2019", &[("<2016", Before, "lt"), ("> = 2019", Since, "gte")]),
         ("en", "<tomorrow> = 2019", &[("<tomorrow", Before, "lt"), ("2019", Plain, "range")]),
@@ -71,6 +77,15 @@ async fn temporal_signs_in_original_source() {
         ("es", "x > = el lunes", &[("> = el lunes", Since, "gte")]),
         ("en", "mail\n> = 2019", &[("2019", Plain, "range")]),
         ("en", "!>= 2016", &[("2016", Plain, "range")]),
+        ("en", "<<= 2016", &[("2016", Plain, "range")]),
+        // English reads `=2016` as a year, so a second `=` after a whole
+        // sign is the year's own. The bound holds whichever word starts
+        // the query's time window (#3432).
+        ("en", ">= =2016", &[(">= =2016", Since, "gte")]),
+        ("en", "a >= =2016", &[(">= =2016", Since, "gte")]),
+        ("en", "a <= = 2016", &[("<= = 2016", Until, "lt")]),
+        ("en", "2015 > = =2016", &[("2015", Plain, "range"), ("> = =2016", Since, "gte")]),
+        ("en", "a !>= =2016", &[("=2016", Plain, "range")]),
         ("en", "< =2016>", &[("< =2016", Until, "lt")]),
         ("en", "status > http://x.example/y 2016", &[("2016", Plain, "range")]),
         ("es", "<td class=\"c 5\">el lunes</td>", &[("lunes", Plain, "range")]),

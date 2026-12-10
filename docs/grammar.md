@@ -314,6 +314,9 @@ where they choose a reading:
   the time or its slash field opens a comparison instead of closing a
   bracket: `<=2016>` is
   up to and in 2016, and `<2016> = 2019` is before 2016 and from 2019 on.
+  English reads `=2016` as the year 2016, so a second `=` after a whole
+  sign is the year's own: `>= =2016` is from 2016 on, in a document and
+  in a query whichever word starts its time window (`a >= =2016`).
   A bracket of several words closes only around one whole time of at
   most 64 bytes (`<14 July 2026> 2017` leaves both times unsigned), so
   prose between two signs (`limit <2016 and count> 2017`) keeps both
@@ -885,6 +888,14 @@ resolve to a date range.
 `next`, `past`, and `within` expressions that mix business days or
 weekday amounts with clock units, such as
 `within the next 2 business days and 1 hour`, do not resolve to a range.
+A clock-first within expression such as `within one hour and two business days`
+also produces no time annotation or time filter. A comma joins the same way
+(`within one hour, two business days`). `or` does not: the hour range stays,
+and so does a calendar range in the same sentence. A paragraph break keeps
+both durations. Spanish declines `dentro de una hora y 2 días hábiles`,
+`dentro de una hora y 1 día laborable`, and `dentro de una hora y 1 hábil`.
+`dentro de una hora y un hábil` keeps the one-hour range, because a bare
+hábil after a word is an adjective.
 
 ### Specification status
 

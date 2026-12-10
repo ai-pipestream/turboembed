@@ -557,7 +557,11 @@ request, per loaded bundle:
 | Field | Meaning |
 |---|---|
 | `name` | The name requests use. |
-| `model` | The bundle's identity: model id, revision, and the manifest's sha256, the contract the load was made against. |
+| `model.id` | The model identifier from the bundle manifest. Requests use the served `name`, which can be an alias. |
+| `model.revision` | The bundle revision (`manifest.model.revision`). Repackaging the same upstream commit can change this value. |
+| `model.sha256` | SHA-256 of the loaded bundle manifest, or the package identity digest for GLiNER and relation packages. |
+| `source.repository` | The upstream repository URL or identifier recorded in `manifest.model.source.repository`. |
+| `source.commit` | The upstream checkpoint revision recorded in `manifest.model.source.commit`. |
 | `task` | The task it serves, the header constant's name (`TASK_EMBED`, `TASK_RERANK`, or `TASK_EXTRACTIVE_QA`). |
 | `roles` | The prompt roles it takes: `PROMPT_QUERY` for a non-empty `prefix_query`, `PROMPT_DOCUMENT` for a non-empty `prefix_document`, `PROMPT_NONE` when it carries neither. |
 | `widths` | `dim` first, then the `output_dims` a request may name by `output_dim`, ascending. |
@@ -570,6 +574,13 @@ request, per loaded bundle:
 | `truncate_limit` | `TASK_EMBED` only: the default token budget of one embedding text row (vectors and vector codes), specials and any prompt prefix included, used when the request names no `max_tokens`. It is the bundle's own length, not the session's: `static_embedding.max_length` for a static model (512 for the potion models, whose `context_limit` is 8192), else `embed.max_seq`. A longer text is cut to it under `TRUNCATE_MODEL`, `TRUNCATE_RIGHT` or `TRUNCATE_LEFT`, and is `TURBO_E_CAPACITY` naming `max_tokens` under `TRUNCATE_NONE`. A request's own `max_tokens` replaces the budget, up to `context_limit`. A row of this budget still over `context_limit`, on a fixed-shape artifact or a server started with a smaller `max_seq`, is `TURBO_E_CAPACITY`, not cut again. Sparse terms, token vectors, and multires vectors use `context_limit` as the default window budget. A value of 0 for `truncate_limit` means the embedding text-row budget does not apply to that task. |
 | `checkpoint_sha256` | `TASK_OPEN_SPAN` only: the SHA-256 of the GLiNER package's encoder `weights_sha256` and `heads_sha256`, joined by `:`, the source weights the load checked. A sealed copy, an alias and another runtime build of one checkpoint share it; a separately tuned head or encoder does not. `open_span.ensemble` counts voters by it. Empty for other tasks. |
 | `sparse_embeddings` | `TASK_EMBED` only: whether the loaded model has the masked-language head that learned sparse terms need. Unset for other tasks. |
+
+`LoadBundle` and `Capabilities` report the same source until the model is
+unloaded. GLiNER and GLiNER2 relation packages use the encoder package's
+`source_repository` and `source_revision` for both the source and the
+`ModelRef` id and revision. For a standard bundle, use `source.commit`
+to identify the upstream checkpoint and `ModelRef.revision` to identify
+the bundle revision.
 
 For `TASK_RELATION`, zero in `schema.max_text_bytes` and `schema.max_words`
 means that no separate limit is advertised for either field. Relation

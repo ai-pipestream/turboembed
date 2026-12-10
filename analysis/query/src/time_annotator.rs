@@ -401,14 +401,22 @@ impl Annotator for QueryTimeAnnotator {
 /// field or a markup tag (`ago> 2017` of `<2 days ago> 2017`, `5">2016`
 /// of `<td class="c 5">2016`) shows the grammar the closing sign without
 /// its opening one.
+///
+/// The mention holds one sign: a `<` or `>` with its own `=`, glued or
+/// spaced, or a Unicode sign. After an ASCII sign, a second `=` belongs
+/// to the operand: English reads `=2016` as a year, so `>= =2016` is
+/// `>=` before that year, and the whole text is asked about the sign
+/// before `=2016`.
 fn refused_sign_operand(text: &str, start: u32, end: u32) -> Option<u32> {
     let surface = &text[start as usize..end as usize];
-    if !surface.starts_with(['<', '>', '\u{2264}', '\u{2265}', '\u{2a7d}', '\u{2a7e}']) {
-        return None;
+    let mut rest = surface.chars();
+    let sign = rest.next().filter(|c| matches!(c, '<' | '>' | '\u{2264}' | '\u{2265}' | '\u{2a7d}' | '\u{2a7e}'))?;
+    let mut operand = rest.as_str().trim_start();
+    if matches!(sign, '<' | '>')
+        && let Some(after_equals) = operand.strip_prefix('=')
+    {
+        operand = after_equals.trim_start();
     }
-    let operand = surface.trim_start_matches(|c: char| {
-        matches!(c, '<' | '>' | '=' | '\u{2264}' | '\u{2265}' | '\u{2a7d}' | '\u{2a7e}') || c.is_whitespace()
-    });
     let operand = end - operand.len() as u32;
     let sign = turbo_grammar::time::comparison_sign(text, operand as usize, end as usize);
     sign.is_none_or(|(at, _)| at != start as usize).then_some(operand)

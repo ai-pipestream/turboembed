@@ -54,6 +54,8 @@ async fn serve_package(
     assert_eq!(capabilities.schema.unwrap().max_entity_types, 32);
     let listed = client.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
     assert_eq!(listed.bundles.len(), 1);
+    assert_eq!(capabilities.source, Some(common::package_source(&path)));
+    assert_eq!(listed.bundles[0].source, capabilities.source);
     assert_eq!(listed.bundles[0].task, "TASK_OPEN_SPAN");
     // Open-span takes no truncation: a prompt over context_limit is
     // refused, so there is no default text budget (#2905).
@@ -63,6 +65,34 @@ async fn serve_package(
 
 async fn serve() -> (Server, AnalysisServiceClient<tonic::transport::Channel>, BundleCapabilities) {
     serve_package(package()).await
+}
+
+#[tokio::test]
+async fn gliner_and_an_embedding_bundle_keep_separate_sources() {
+    let (server, mut client, gliner_caps) = serve().await;
+    let tiny = common::tiny();
+    let embedding = client
+        .load_bundle(common::load_req("embed", tiny.to_str().unwrap(), 1, 0))
+        .await
+        .unwrap()
+        .into_inner()
+        .capabilities
+        .unwrap();
+    let manifest = common::manifest();
+    let embed_source = embedding.source.as_ref().unwrap();
+    assert_eq!(embed_source.repository, manifest["model"]["source"]["repository"].as_str().unwrap());
+    assert_eq!(embed_source.commit, manifest["model"]["source"]["commit"].as_str().unwrap());
+    assert_ne!(embedding.source, gliner_caps.source);
+    assert_eq!(gliner_caps.source, Some(common::package_source(&package())));
+    let list = client.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
+    assert_eq!(list.bundles.len(), 2);
+    let by_name = |name: &str| list.bundles.iter().find(|b| b.name == name).unwrap();
+    assert_eq!(by_name("gliner").source, gliner_caps.source);
+    assert_eq!(by_name("gliner").task, "TASK_OPEN_SPAN");
+    assert_eq!(by_name("embed").source, embedding.source);
+    assert_eq!(by_name("embed").task, "TASK_EMBED");
+    assert_ne!(by_name("embed").model.as_ref().unwrap().revision, by_name("embed").source.as_ref().unwrap().commit);
+    server.stop().await;
 }
 
 #[tokio::test]
