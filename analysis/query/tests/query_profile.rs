@@ -89,9 +89,10 @@ fn extracts_relative_and_absolute_temporal_filters_with_ranges() {
     assert_eq!(temp4[0].0.surface, "from May to Oct 2020");
     assert_eq!(temp4[0].0.evidence.layer_id, "turbo:times");
     let may_start = DateTime::midnight(Date::new(2020, 5, 1).unwrap()).local_seconds();
-    let oct_start = DateTime::midnight(Date::new(2020, 10, 1).unwrap()).local_seconds();
+    let nov_start = DateTime::midnight(Date::new(2020, 11, 1).unwrap()).local_seconds();
     assert_eq!(temp4[0].1.start_epoch_seconds, Some(may_start));
-    assert_eq!(temp4[0].1.end_epoch_seconds, Some(oct_start));
+    assert_eq!(temp4[0].1.end_epoch_seconds, Some(nov_start));
+    assert_eq!(temp4[0].1.duration_ms, Some((nov_start - may_start) * 1_000));
 }
 
 #[test]

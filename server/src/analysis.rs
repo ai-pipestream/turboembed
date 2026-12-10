@@ -10,9 +10,7 @@ use std::sync::Arc;
 use tonic::{Request, Response, Status};
 
 use crate::api::{Failure, TURBO_E_INTERNAL, TURBO_E_INVALID_STATE, TURBO_E_UNSUPPORTED};
-use crate::capabilities::{
-    bundle_capabilities, gliner_capabilities, load_config, relation_capabilities, result_limits, server_limits,
-};
+use crate::capabilities::{bundle_capabilities, gliner_capabilities, load_config, relation_capabilities};
 use crate::kserve::Reply;
 use crate::progressive;
 use crate::proto::result::analysis_service_server::AnalysisService;
@@ -84,37 +82,7 @@ impl AnalysisService for Analysis {
     type AnalyzeDocumentProgressiveStream = progressive::ProgressiveStream;
 
     async fn capabilities(&self, _: Request<CapabilitiesRequest>) -> Reply<CapabilitiesResponse> {
-        let mut bundles = Vec::new();
-        for m in self.state.listing() {
-            if let Some(loaded) = m.loaded.get() {
-                bundles.push(bundle_capabilities(&m.name, loaded).map_err(plain)?);
-            } else if let Some(model) = m.gliner.get() {
-                bundles.push(gliner_capabilities(
-                    &m.name,
-                    model,
-                    &m.vocabulary,
-                    m.placement.get().map(|p| p.execution.clone()),
-                ));
-            } else if let Some(model) = m.relations.get() {
-                bundles.push(relation_capabilities(
-                    &m.name,
-                    model,
-                    &m.vocabulary,
-                    m.placement.get().map(|p| p.execution.clone()),
-                ));
-            }
-        }
-        // No runtime yet, before the first load: nothing was logged.
-        let (runtime_warnings, runtime_warnings_dropped) =
-            self.state.runtime.get().map(|rt| rt.log().warnings()).unwrap_or_default();
-        Ok(Response::new(CapabilitiesResponse {
-            bundles,
-            limits: Some(result_limits()),
-            server: Some(server_limits()),
-            profiles: progressive::profile_capabilities(),
-            runtime_warnings,
-            runtime_warnings_dropped,
-        }))
+        crate::capabilities::listing(&self.state).map(Response::new).map_err(plain)
     }
 
     async fn load_bundle(&self, req: Request<LoadBundleRequest>) -> Reply<LoadBundleResponse> {

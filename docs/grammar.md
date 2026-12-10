@@ -268,26 +268,35 @@ where they choose a reading:
   hyphen or slash goes on to another number. `Task 123:30 hours`,
   `v2:30 hours` and `3:12/25/2024` keep their duration or date.
   `TimeAnnotator` version 8 marks this reading.
-- In Spanish, `a las 14 horas` gives the time of day `T14`, for hours 0
-  to 23 after `a la` or `a las`. `dura 14 horas` and `a las 24 horas`
+- In Spanish, `a las 14 horas`, `a las 14 h` and `a las 14h` give the time of day
+  `T14`, for hours 0 to 23 after `a la` or `a las`. A Spanish query
+  keeps the abbreviation with the clock in `el martes a las 14 h` and
+  `a las 14 h del martes`. Without a clock cue, `14h` is a duration in a
+  query, as is `2h` in `a las 2h de la cirugía`. A line break or address separates the hour
+  from the abbreviation. `dura 14 horas` and `a las 24 horas`
   give the durations `PT14H` and `PT24H`. Hours counted relative to an
   event, per day or in a row stay durations. Examples include `a las 2
   horas de nacer`, `del ingreso`, `tras la dosis`, `desde`, `contadas`,
   `transcurridas`, `diarias`, `seguidas`, `luego de la cirugía`,
-  `posteriores al ingreso`, `antes del despegue`, `antes` at the end of
+  `posteriores al ingreso`, `anteriores a la cirugía`, `siguientes al parto`,
+  `antes del despegue`, `antes` at the end of
   a phrase (`a las 6 horas antes.`) and a number said in words after `de`
   (`a las 6 horas de una cirugía`). A day part or a date after `de` still
   makes one clock: `a las 8 horas de la mañana` is `T08`, `a las 14
   horas del viernes` is Friday at 14:00 and `a las 14 horas del dos de
-  mayo` is 2 May at 14:00. (`TimeAnnotator` version 9.)
+  mayo` is 2 May at 14:00. An elapsed zero, as in `a las 0 horas de
+  nacer`, produces no time filter. Without an event or rate, `a las 0 h`
+  names midnight.
 - Business-day shifts skip Saturdays and Sundays, and weekday amounts
   count the same working days: `2 weekdays after today` reads as
   `2 business days after today` does, keeping the `WD` TIMEX letters.
   With a Friday reference, `2 business days after today` names the
   following Tuesday. `next` or `following` (with an optional leading
   `the`) before `business day` or `working day` resolves as
-  `1 business day after today`. Recurrences such as `every weekday` name
-  the days themselves and do not count. A window of business days holds that many working days, counting its
+  `1 business day after today`. From Friday, `next business day at 3pm`
+  names Monday at 15:00, and `next business day morning` names Monday
+  from 08:00 to noon. Recurrences such as `every weekday` name the days
+  themselves and do not count. A window of business days holds that many working days, counting its
   first day when that is a weekday, and ends the day after the last:
   `within 3 business days` from a Wednesday ends on Saturday and from a
   Saturday on Thursday, and `5 business days starting` a Monday ends on
@@ -302,7 +311,8 @@ where they choose a reading:
   time after it is unsigned; a glued `>=` there still compares. A `<` and
   a bare `>` around the time (`<2016>`, `<tomorrow/release>`) leave it
   unsigned too, but `<=` keeps its bound and a `>=` or `> =` right after
-  the time opens a comparison instead of closing a bracket: `<=2016>` is
+  the time or its slash field opens a comparison instead of closing a
+  bracket: `<=2016>` is
   up to and in 2016, and `<2016> = 2019` is before 2016 and from 2019 on.
   A bracket of several words closes only around one whole time of at
   most 64 bytes (`<14 July 2026> 2017` leaves both times unsigned), so
@@ -335,6 +345,12 @@ where they choose a reading:
   `> 2026-07-14T15:00:00.123Z` is after 15:00:00. The TIMEX keeps
   the fraction and uses a dot as its separator. A fractional minute
   is truncated to whole seconds, so `2026-07-14T09:30,5Z` is 09:30:30.
+- In queries, a WORD JOINER (U+2060) or BOM (U+FEFF) between `no` or
+  `not` and a relation word has the same effect as a space. English
+  `earlier-than 3pm` excludes 15:00, while `no-earlier-than 3pm`
+  includes 15:00 and later times. Both sides of the hyphen must touch
+  their words. Spanish `no-más de 3 días` includes up to three days,
+  and `no-menos de 3 días` includes three days or more.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
@@ -367,35 +383,60 @@ where they choose a reading:
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second, with second grain, so a query filter for it covers
   that one second (`TimeAnnotator` version 15).
-- `TimeAnnotator::with_inclusive_end_day` makes a range that ends on a
-  named day run to the midnight after it, in the numeric end and the
-  duration; the TIMEX still names the endpoints. `QueryTimeAnnotator`
-  turns it on, so `monday to friday` filters Monday through Friday and
-  `November 18-19 2026` ends at 20 November. A range that ends at a
-  period (`from july 1 to next week`) or is stated as a duration keeps
-  its bounds. (`TimeAnnotator` version 35.)
+- `TimeAnnotator::with_inclusive_end_day` includes the final named day,
+  numbered week, calendar month or year. Query filters use the following
+  midnight as the exclusive end and measure the duration between the
+  numeric bounds. The TIMEX names the endpoints. For example, `monday to
+  friday` includes Friday and `from may to july` ends on August 1.
+  Explicit boundaries (`to the start of july`), relative periods (`to
+  next week`) and ranges stated as a duration keep their resolved bounds.
 - A day said after `end of the day` or `eod` is the day that ends: `end
   of the day tomorrow`, `eod on monday` and `the end of the day july 20`
   each give that day's last second, as `end of tomorrow` does. A week or
   month after it stays a mention of its own. `late` before a day is the
   day's second half, 12:00 to midnight, as `later` is: `late tomorrow`
   is not `end of tomorrow`. `late` before a longer period keeps its end
-  portion (`late july`). Spanish `fin de semana` is the weekend, never
-  the end of this week; `fin de mes` and `fin de la semana` stay ends.
+  portion (`late july`). Spanish `fin de semana` and `el fin de semana`
+  cover Saturday and Sunday of the reference week, including when the
+  reference falls on the weekend. `Fin de mes` and `fin de la semana`
+  give the end portion of the month and week respectively.
   (`TimeAnnotator` version 29.)
+- Spanish `al final del día de mañana` and Dutch `aan het einde van de
+  dag morgen` name the last second of tomorrow. Spanish `el día de
+  mañana` and `del día de mañana` refer to tomorrow, while `de la
+  mañana` names the morning.
 - `early`, `mid` and `late` split a year into four-month thirds (`mid
   1989` is May to August), and a decade into 4, 3 and 3 years (`the late
   eighties` is 1987 to 1989), a split the specifications do not test.
+- In `every Monday at 3pm and Friday at noon`, both days recur and
+  each keeps its own clock. In `every Monday at 3pm and Thursday`,
+  Thursday recurs without a stated hour. A named calendar date or a
+  relative day such as `next Thursday` stays a separate date.
 - A date moved by days, weeks, months or years is one day, with day
   grain: `2 weeks after today` and `a year from Feb 29 2028` each name
   one day. A moved clock keeps the grain of the duration's finest unit:
   `3 hours from now` is one hour. `TimeAnnotator` version 14 marks this
   reading.
+- `weekly on Friday` and `each week on Friday` name the same recurring
+  weekday as `every Friday`. A part of day belongs to its weekday, so
+  `weekly on Monday morning` gives one set (`XXXX-WXX-1TMO`). Weekdays
+  joined with `and` each give a set. A calendar date keeps its weekday,
+  so `weekly on Tuesday, March 5` gives the interval `P1W` and the date
+  `XXXX-03-05`. A clock belongs to the schedule, so `every
+  week on Tuesday at 3pm` gives one set (`XXXX-WXX-2T15`) without an
+  occurrence date. A line break or address between the weekday and
+  the clock keeps them separate. A multiweek interval keeps its count separately.
+- `the day after next Monday` is the Tuesday that follows it. For a
+  period, `the day after next month` means the first day of the following
+  month and `the day before next week` means the preceding Sunday.
+  A fixed holiday without a year keeps the year open in TIMEX3:
+  `the day after Christmas` gives `XXXX-12-26`.
 - `every other Friday` and `every second Thursday` are sets with the
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
 - `the <unit> after next` (`the day after next`, `the month after next`,
-  `the year after next`) resolves two units ahead; a bare `the week after`
+  `the year after next`) resolves two units ahead. `Day after next` also
+  means two days from today. A bare `the week after`
   does not resolve to this week. In queries, `< the month after next`
   ends before that month starts, and `<= the month after next` includes the
   named month up to its exclusive end. `>` starts at that exclusive end, and
@@ -416,6 +457,12 @@ week`) is written with its kind and grain and with no start, no end and
 an empty timex; `2016-11-07`, `at 5` and `3 hours` resolve as usual. The
 preferred reading is written, and `ambiguous` says whether there was
 more than one.
+
+English, Spanish and Dutch query filters use the grammar's reference
+dependence to set their origin. A bare weekday such as `Friday` or
+`el viernes` is relative, while `2026-07-17` is absolute. Each
+`TimeMention` carries its `relative` flag through phrase caching,
+view projection and export, even without a reference date.
 
 ## Dutch
 
@@ -654,7 +701,13 @@ categories and builders, with Spanish words and orders: day before month
 lunes que viene`, `la semana pasada`), `a las` before an hour, `y media`
 and `menos cuarto`, `de la tarde`. A clock range with `a las` in the
 middle wants its start said alike (`de las 5 a las 7`), so `martes 4 a
-las siete` is a day and a time. After `<`, `>`, `<=` or `>=` an article
+las siete` is a day and a time. Both bounds can name the hour unit.
+`De las 9 horas a las 14 horas`, `desde las 9 horas hasta las 14 horas`
+and `entre las 9 horas y las 14 horas` each give one five-hour range.
+In `pasó de las 9 horas a las 14 horas de espera`, the numbers measure
+waiting time and give two durations. A numbered day after `del` can stand
+alone or date a clock. `A las 14:00 del día 3 de mayo` is a single
+mention at 14:00 on May 3. After `<`, `>`, `<=` or `>=` an article
 may come before a day or a clock (`< el lunes`, `> las 3 de la tarde`).
 Before a bare number it may be only `la` or `las`, and only where the
 clause ends: `lunes > las 3` and `lunes > las 3 y < las 5` bound the
@@ -760,6 +813,11 @@ selection and when writing the result. Part-of-day expressions keep their
 local TIMEX3 value and source span: `this morning CST` keeps `this morning`
 and its resolved range rather than consuming the unresolved abbreviation.
 
+A repeating clock keeps its full span and its set pattern. For example,
+`every Monday at 9am PDT` yields `XXXX-WXX-1T09-07:00` with no start or
+end instant. A city zone on a repeating clock leaves the TIMEX3 value
+empty because each occurrence can have a different offset.
+
 Outside a clock, a regional abbreviation needs an adjacent time-zone designation,
 as in `CST time zone`, `Time zone: CST`, `Zona horaria: CST` or `Tijdzone: CST`.
 The label can wrap across a line within the same paragraph. A bare word
@@ -771,7 +829,9 @@ It replaces a time mention it contains: `Central European Summer Time` is
 one `timezone` row, where the zone-free grammar reads the season.
 
 UTC/GMT accept signed hours, HHMM or HH:MM, within -14:00..+14:00.
-Malformed offsets are refused as a whole. Standard/daylight abbreviations
+A zone ends at a word boundary. For example, `3pm PST2` keeps the local
+clock because `PST` is part of a longer identifier. Malformed offsets are
+refused as a whole. Standard/daylight abbreviations
 have fixed offsets: EST/EDT, PST/PDT, MST/MDT, CET/CEST, EET/EEST and CDT.
 `CST` needs `NorthAmerica` (-06:00) or `China` (+08:00); `IST` needs `India`
 (+05:30) or `Ireland` (+01:00); `PT` needs `NorthAmerica` (-08:00).

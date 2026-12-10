@@ -15,6 +15,9 @@ __pycache__/
 /providers/metal/.build/
 /native/*/build/
 /bindings/java/**/target/
+# Gradle output of the Java clients (clients/) and the Android harness under them.
+/clients/**/.gradle/
+/clients/**/build/
 /bindings/swift/.build/
 /.libs/
 /bindings/swift/.build/

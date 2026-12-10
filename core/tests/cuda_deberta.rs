@@ -37,7 +37,7 @@ fn required() -> bool {
     std::env::var("TURBO_TEST_REQUIRE_CUDA").is_ok_and(|v| !v.is_empty() && v != "0")
 }
 
-/// The cuda device TURBO_TEST_DEVICE asks for, or None after saying the
+/// The CUDA ordinal TURBO_TEST_DEVICE asks for, or None after saying the
 /// test is skipped.
 fn device(test: &str) -> Option<u32> {
     match std::env::var("TURBO_TEST_DEVICE").as_deref() {
@@ -51,7 +51,7 @@ fn device(test: &str) -> Option<u32> {
     }
     let mut rt = ptr::null_mut();
     assert_eq!(unsafe { turbo_runtime_create(ptr::null(), &mut rt, &mut new_error()) }, 0);
-    let d = first_of(rt, "cuda");
+    let d = first_of(rt, "cuda").map(|index| cuda_ordinal(rt, index));
     unsafe { turbo_runtime_release(rt) };
     if d.is_none() {
         assert!(
@@ -66,12 +66,16 @@ fn device(test: &str) -> Option<u32> {
 /// The bundle on the cuda device, checked to be one.
 fn on_gpu(f: &Fixture) -> Loaded {
     let l = f.load_on(|rt| first_of(rt, "cuda").expect("a cuda device")).unwrap_or_else(|e| panic!("{e:?}"));
+    cuda_ordinal(l.rt, first_of(l.rt, "cuda").unwrap());
+    l
+}
+
+fn cuda_ordinal(rt: *mut turbo_runtime, index: u32) -> u32 {
     let mut info: turbo_device_info = unsafe { std::mem::zeroed() };
     info.struct_size = size_of::<turbo_device_info>() as u32;
-    let at = first_of(l.rt, "cuda").unwrap();
-    assert_eq!(unsafe { turbo_runtime_device_info(l.rt, at, &mut info, ptr::null_mut()) }, 0);
+    assert_eq!(unsafe { turbo_runtime_device_info(rt, index, &mut info, ptr::null_mut()) }, 0);
     assert_eq!(field(&info.backend), "cuda", "the session runs on the cuda backend");
-    l
+    info.ordinal
 }
 
 /// Token ids from the place, inside the vocabulary and clear of the
@@ -366,12 +370,28 @@ fn a_fallback_to_the_general_kernel_is_logged() {
     println!("a_fallback_to_the_general_kernel_is_logged: {line}");
 }
 
-/// FASTEST is refused, naming the precision and the family, and so is TF32
-/// at MODEL; neither runs in F32 in its place.
+/// Query the runtime independently of the backend's precision selection.
+fn compute_capability_major(ordinal: u32) -> i32 {
+    unsafe extern "system" {
+        fn cudaDeviceGetAttribute(value: *mut i32, attribute: i32, device: i32) -> i32;
+    }
+    // cudaDevAttrComputeCapabilityMajor in the CUDA runtime API.
+    const COMPUTE_CAPABILITY_MAJOR: i32 = 75;
+    let mut major = 0;
+    let rc = unsafe { cudaDeviceGetAttribute(&mut major, COMPUTE_CAPABILITY_MAJOR, ordinal.try_into().unwrap()) };
+    assert_eq!(rc, 0, "cannot query compute capability on cuda:{ordinal}");
+    assert!(major > 0, "invalid compute capability on cuda:{ordinal}");
+    major
+}
+
+/// FASTEST is always refused. MODEL selects TF32 when requested on
+/// compute capability 8 and above, and stays in F32 on earlier devices.
 #[test]
 fn fastest_is_refused_on_a_deberta_model() {
     let _t = turn();
-    let Some(_) = device("fastest_is_refused_on_a_deberta_model") else { return };
+    let Some(ordinal) = device("fastest_is_refused_on_a_deberta_model") else { return };
+    let major = compute_capability_major(ordinal);
+    println!("cuda:{ordinal} compute capability major {major}");
     let f = fixture("cu-deberta-fastest", &TINY);
     let g = on_gpu(&f);
     turbo::cuda::use_tf32(Some(true));
@@ -385,10 +405,19 @@ fn fastest_is_refused_on_a_deberta_model() {
     assert_eq!((e.code, e.field), (status::UNSUPPORTED_OPTION, 3), "{e:?}");
     assert!(e.is(status::UNSUPPORTED_OPTION, "FASTEST on FAMILY_DEBERTA_V2"), "{e:?}");
     assert!(e.message.ends_with("ask for EXACT, or MODEL when TF32 is disabled"), "{e:?}");
-    let e = model_with_tf32.err().unwrap();
-    assert!(e.is(status::UNSUPPORTED_OPTION, "TF32 on FAMILY_DEBERTA_V2"), "{e:?}");
+    let assert_f32_model = |info: turbo_session_info| {
+        assert_eq!(info.precision, TURBO_PRECISION_MODEL);
+        assert_eq!(info.compute_dtype, TURBO_DTYPE_F32);
+        assert!(!field(&info.choices).contains("/tf32"));
+    };
+    if major >= 8 {
+        let e = model_with_tf32.err().expect("DeBERTa must refuse TF32 on sm_80 and above");
+        assert!(e.is(status::UNSUPPORTED_OPTION, "TF32 on FAMILY_DEBERTA_V2"), "{e:?}");
+    } else {
+        assert_f32_model(model_with_tf32.unwrap().info());
+    }
     assert_eq!(exact.unwrap().info().compute_dtype, TURBO_DTYPE_F32);
-    assert_eq!(model.unwrap().info().compute_dtype, TURBO_DTYPE_F32);
+    assert_f32_model(model.unwrap().info());
 }
 
 /// FASTEST's refusal names EXACT, with MODEL as an option for F32 weights

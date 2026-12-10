@@ -5,8 +5,8 @@
 
 use crate::engine::{Dim, Entry};
 use crate::lang::en::time::lexicon::{
-    BUSINESS_DAY, CHRISTMAS, CHRISTMAS_EVE, DAY, EASTER, HOUR, MINUTE, MONTH_U, NEW_YEARS_EVE, NIGHT, SECOND, WEEK,
-    WEEKEND, YEAR, every, rel, unit,
+    CHRISTMAS, CHRISTMAS_EVE, DAY, EASTER, HOUR, MINUTE, MONTH_U, NEW_YEARS_EVE, NIGHT, SECOND, WEEK, WEEKEND, YEAR,
+    every, rel, unit,
 };
 
 use super::{
@@ -161,7 +161,6 @@ pub const ENTRIES: &[Entry] = &[
     e("segundos", UNIT, unit(SECOND, 1), PLURAL),
     e("seg", UNIT, unit(SECOND, 1), 0),
     e("segs", UNIT, unit(SECOND, 1), PLURAL),
-    e("habil", UNIT, unit(BUSINESS_DAY, 1), 0),
     // Parts of the day, by `Part` index: `la tarde` runs to the evening.
     e("mañana", PART, 0, 0),
     e("mañanas", PART, 0, PLURAL),

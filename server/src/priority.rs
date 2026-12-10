@@ -13,8 +13,13 @@ use tonic::metadata::MetadataMap;
 
 use crate::api::{self, Failure, TURBO_E_BUSY, TURBO_E_INVALID_STATE};
 use crate::deadline::Deadline;
-use crate::metrics::Metrics;
-use crate::state::{Loaded, Slot};
+use crate::metrics::{Lane, Refusal};
+use crate::state::Loaded;
+
+mod held;
+
+pub use self::held::Held;
+pub(crate) use self::held::check_before_exec;
 
 /// gRPC metadata header selecting interactive or bulk device scheduling.
 pub const PRIORITY_HEADER: &str = "x-turbo-priority";
@@ -211,7 +216,7 @@ impl Drop for TicketGuard<'_> {
         g.remove_ticket(self.priority, self.ticket);
         g.wake_next(Instant::now());
         drop(g);
-        self.loaded.metrics.record_cancelled_before_exec();
+        self.loaded.cancelled(self.priority.into());
     }
 }
 
@@ -243,39 +248,10 @@ impl SessionPool {
         (g.interactive_q.len(), g.bulk_q.len())
     }
 
-    fn release(&self, index: usize) {
+    pub(super) fn release(&self, index: usize) {
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         g.idle.push(index);
         g.wake_next(Instant::now());
-    }
-}
-
-/// Checks `deadline` right before device execution or session acquisition; when
-/// expired, increments `cancelled_before_exec` and aborts without touching the
-/// device.
-pub(crate) fn check_before_exec(deadline: &Deadline, metrics: &Metrics) -> api::Result<()> {
-    if deadline.is_expired() {
-        metrics.record_cancelled_before_exec();
-        return Err(Failure::new(TURBO_E_INVALID_STATE, 0, "gRPC deadline exceeded"));
-    }
-    Ok(())
-}
-
-/// A session taken from its model's pool, returned when this is dropped.
-pub struct Held {
-    pub(crate) loaded: Arc<Loaded>,
-    pub(crate) index: usize,
-}
-
-impl Held {
-    pub(crate) fn slot(&self) -> &Slot {
-        &self.loaded.slots[self.index]
-    }
-}
-
-impl Drop for Held {
-    fn drop(&mut self) {
-        self.loaded.pool.release(self.index);
     }
 }
 
@@ -295,13 +271,16 @@ impl Loaded {
     /// every session is held or priority waiters are already queued.
     pub(crate) fn take(self: &Arc<Loaded>) -> api::Result<Held> {
         let mut g = self.pool.inner.lock().unwrap_or_else(|e| e.into_inner());
-        if !g.interactive_q.is_empty() || !g.bulk_q.is_empty() {
-            return Err(Failure::new(TURBO_E_BUSY, 0, "priority waiters are queued for this model"));
-        }
-        let index = g.idle.pop().ok_or_else(|| {
-            Failure::new(TURBO_E_BUSY, 0, format!("all {} sessions of the model are held", self.slots.len()))
-        })?;
-        Ok(Held { loaded: self.clone(), index })
+        let busy = if !g.interactive_q.is_empty() || !g.bulk_q.is_empty() {
+            "priority waiters are queued for this model".to_owned()
+        } else if let Some(index) = g.idle.pop() {
+            return Ok(self.grant(index, Lane::Direct, Some(Duration::ZERO)));
+        } else {
+            format!("all {} sessions of the model are held", self.slots.len())
+        };
+        drop(g);
+        self.series.refused(Lane::Direct, Refusal::Busy);
+        Err(Failure::new(TURBO_E_BUSY, 0, busy))
     }
 
     /// Non-blocking bulk acquisition for `AnalyzeStream`: yields to queued
@@ -324,7 +303,9 @@ impl Loaded {
         let index = g.idle.pop().expect("checked non-empty");
         g.interactive_streak = 0;
         g.bulk_deferred_until = None;
-        Ok(Held { loaded: self.clone(), index })
+        // The stream reports the batch's wait itself, from its oldest
+        // document's current attempt; a busy answer here is one poll of many.
+        Ok(self.grant(index, Lane::Bulk, None))
     }
 
     /// Acquires a session immediately when `priority` is `None`, or through the
@@ -337,7 +318,7 @@ impl Loaded {
         match priority {
             Some(p) => self.acquire_async(p, deadline).await,
             None => {
-                check_before_exec(deadline, &self.metrics)?;
+                self.alive_before_exec(deadline, Lane::Direct)?;
                 self.take()
             }
         }
@@ -351,14 +332,32 @@ impl Loaded {
         priority: Priority,
         deadline: &Deadline,
     ) -> api::Result<Held> {
-        check_before_exec(deadline, &self.metrics)?;
+        self.acquire_counted(priority, deadline, true).await
+    }
+
+    /// [`Self::acquire_async`] for a batch of calls (`crate::batching`):
+    /// it waits as long as it takes, and the batcher reports each call's
+    /// wait itself, from the call's arrival.
+    pub(crate) async fn acquire_for_batch(self: &Arc<Loaded>, priority: Priority) -> api::Result<Held> {
+        self.acquire_counted(priority, &Deadline::none(), false).await
+    }
+
+    async fn acquire_counted(
+        self: &Arc<Loaded>,
+        priority: Priority,
+        deadline: &Deadline,
+        own_wait: bool,
+    ) -> api::Result<Held> {
+        let (lane, asked) = (Lane::from(priority), Instant::now());
+        let waited = || own_wait.then(|| asked.elapsed());
+        self.alive_before_exec(deadline, lane)?;
         let notify = Arc::new(Notify::new());
         let (ticket, mut guard) = {
             let mut g = self.pool.inner.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(index) = g.try_grant_immediate(priority, Instant::now()) {
-                return Ok(Held { loaded: self.clone(), index });
+                return Ok(self.grant(index, lane, waited()));
             }
-            let ticket = g.enqueue(priority, Wake::Async(Arc::clone(&notify)))?;
+            let ticket = g.enqueue(priority, Wake::Async(Arc::clone(&notify))).inspect_err(|_| self.busy(lane))?;
             (ticket, TicketGuard { loaded: self, priority, ticket, active: true })
         };
 
@@ -370,14 +369,14 @@ impl Loaded {
                     guard.disarm();
                     g.wake_next(Instant::now());
                     drop(g);
-                    self.metrics.record_cancelled_before_exec();
+                    self.cancelled(lane);
                     return Err(Failure::new(TURBO_E_INVALID_STATE, 0, "gRPC deadline exceeded"));
                 }
 
                 let now = Instant::now();
                 if let Some(index) = g.try_grant_queued(priority, ticket, now) {
                     guard.disarm();
-                    return Ok(Held { loaded: self.clone(), index });
+                    return Ok(self.grant(index, lane, waited()));
                 }
 
                 let mut dur = match deadline.stop_at() {
@@ -415,18 +414,19 @@ impl Loaded {
         priority: Priority,
         cancel: Option<&AtomicBool>,
     ) -> api::Result<Held> {
+        let (lane, asked) = (Lane::from(priority), Instant::now());
         let is_cancelled = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
         if is_cancelled() {
-            self.metrics.record_cancelled_before_exec();
+            self.cancelled(lane);
             return Err(Failure::new(TURBO_E_INVALID_STATE, 0, "the client cancelled the stream"));
         }
         let pair = Arc::new((Mutex::new(false), Condvar::new()));
         let (ticket, mut guard) = {
             let mut g = self.pool.inner.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(index) = g.try_grant_immediate(priority, Instant::now()) {
-                return Ok(Held { loaded: self.clone(), index });
+                return Ok(self.grant(index, lane, Some(asked.elapsed())));
             }
-            let ticket = g.enqueue(priority, Wake::Sync(Arc::clone(&pair)))?;
+            let ticket = g.enqueue(priority, Wake::Sync(Arc::clone(&pair))).inspect_err(|_| self.busy(lane))?;
             (ticket, TicketGuard { loaded: self, priority, ticket, active: true })
         };
 
@@ -438,13 +438,13 @@ impl Loaded {
                     guard.disarm();
                     g.wake_next(Instant::now());
                     drop(g);
-                    self.metrics.record_cancelled_before_exec();
+                    self.cancelled(lane);
                     return Err(Failure::new(TURBO_E_INVALID_STATE, 0, "the client cancelled the stream"));
                 }
                 let now = Instant::now();
                 if let Some(index) = g.try_grant_queued(priority, ticket, now) {
                     guard.disarm();
-                    return Ok(Held { loaded: self.clone(), index });
+                    return Ok(self.grant(index, lane, Some(asked.elapsed())));
                 }
                 *pair.0.lock().unwrap_or_else(|e| e.into_inner()) = false;
                 let mut dur = WAIT_SLICE;
