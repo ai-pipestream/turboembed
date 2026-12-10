@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.pipestream.turboembed.TurboSession;
@@ -14,6 +15,8 @@ import inference.OpenInferenceGrpc.ModelInferRequest;
 import inference.OpenInferenceGrpc.ModelInferRequest.InferInputTensor;
 import inference.OpenInferenceGrpc.ModelInferResponse;
 import inference.OpenInferenceGrpc.ModelInferResponse.InferOutputTensor;
+import io.grpc.ManagedChannel;
+import io.grpc.ManagedChannelBuilder;
 import io.grpc.Metadata;
 import io.grpc.Server;
 import io.grpc.ServerCall;
@@ -45,6 +48,7 @@ import turbo.result.v1.TurboAnalysis.AnalyzePipelineRequest;
 import turbo.result.v1.TurboAnalysis.AnalyzeProgressiveEvent;
 import turbo.result.v1.TurboAnalysis.DocumentGraphResponse;
 import turbo.result.v1.TurboTypedAnnotations.ChunkAnnotation;
+import turbo.result.v1.TurboTypedAnnotations.LayerWireStatus;
 import turbo.result.v1.TurboTypedAnnotations.SpanFragment;
 import turbo.result.v1.TurboTypedAnnotations.TypedAnnotation;
 import turbo.result.v1.TurboTypedAnnotations.TypedDocumentResult;
@@ -173,6 +177,111 @@ class TurboEmbedSpringAiTest {
     }
 
     @Test
+    void inProcessChunkerHardSplitsOversizedRun() {
+        Path tinyBundle = repoRoot().resolve("testdata/tiny-bert-bundle");
+        contextRunner
+                .withPropertyValues(
+                        "spring.ai.turboembed.bundle-path=" + tinyBundle,
+                        "spring.ai.turboembed.max-chunk-chars=20")
+                .run(context -> {
+                    TurboEmbedDocumentChunker chunker = context.getBean(TurboEmbedDocumentChunker.class);
+
+                    String longText = "a".repeat(55);
+                    List<Document> chunks = chunker.chunk(new Document(longText, Map.of()));
+                    assertEquals(3, chunks.size());
+                    StringBuilder joined = new StringBuilder();
+                    for (Document chunk : chunks) {
+                        assertTrue(chunk.getText().length() <= 20, "chunk over the limit: " + chunk.getText().length());
+                        joined.append(chunk.getText());
+                    }
+                    assertEquals(longText, joined.toString());
+
+                    String emojiText = "a".repeat(19) + "\uD83D\uDE00" + "b".repeat(10);
+                    List<Document> emojiChunks = chunker.chunk(new Document(emojiText, Map.of()));
+                    assertEquals("a".repeat(19), emojiChunks.get(0).getText());
+                    StringBuilder joinedEmoji = new StringBuilder();
+                    for (Document chunk : emojiChunks) {
+                        assertTrue(chunk.getText().length() <= 20, "chunk over the limit: " + chunk.getText().length());
+                        joinedEmoji.append(chunk.getText());
+                    }
+                    assertEquals(emojiText, joinedEmoji.toString());
+                });
+    }
+
+    @Test
+    void remoteEmbedRejectsBatchAndDimensionMismatch() throws Exception {
+        FakeInferenceService fake = new FakeInferenceService();
+        fake.embedRows = 1;
+        Server server = NettyServerBuilder.forAddress(new InetSocketAddress("127.0.0.1", 0))
+                .addService(fake)
+                .build()
+                .start();
+        ManagedChannel channel = ManagedChannelBuilder.forAddress("127.0.0.1", server.getPort())
+                .usePlaintext()
+                .build();
+        try {
+            TurboEmbedEmbeddingModel model = TurboEmbedEmbeddingModel.remote(
+                    GRPCInferenceServiceGrpc.newBlockingStub(channel), channel, "tiny-embed", 2);
+            assertThrows(
+                    IllegalStateException.class,
+                    () -> model.call(new EmbeddingRequest(List.of("a", "b", "c"), null)));
+
+            fake.embedRows = 2;
+            EmbeddingResponse ok = model.call(new EmbeddingRequest(List.of("a", "b"), null));
+            assertEquals(2, ok.getResults().size());
+            assertEquals(2, model.dimensions());
+
+            TurboEmbedEmbeddingModel wrongDim = TurboEmbedEmbeddingModel.remote(
+                    GRPCInferenceServiceGrpc.newBlockingStub(channel), null, "tiny-embed", 7);
+            assertThrows(
+                    IllegalStateException.class,
+                    () -> wrongDim.call(new EmbeddingRequest(List.of("a", "b"), null)));
+            wrongDim.close();
+            model.close();
+        } finally {
+            channel.shutdownNow();
+            server.shutdownNow();
+            server.awaitTermination(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    void remoteChunkRejectsOutOfRangeAndSurrogateSplitSpans() throws Exception {
+        FakeAnalysisService fake = new FakeAnalysisService();
+        Server server = NettyServerBuilder.forAddress(new InetSocketAddress("127.0.0.1", 0))
+                .addService(fake)
+                .build()
+                .start();
+        ManagedChannel channel = ManagedChannelBuilder.forAddress("127.0.0.1", server.getPort())
+                .usePlaintext()
+                .build();
+        try {
+            TurboEmbedDocumentChunker chunker = TurboEmbedDocumentChunker.remote(
+                    AnalysisServiceGrpc.newBlockingStub(channel), "tiny-embed");
+
+            fake.chunkSpans = List.of(new int[] {0, 9999});
+            assertThrows(
+                    IllegalStateException.class,
+                    () -> chunker.chunk(new Document("Alpha sentence. Beta sentence.", Map.of())));
+
+            fake.chunkSpans = List.of(new int[] {2, 3});
+            assertThrows(
+                    IllegalStateException.class,
+                    () -> chunker.chunk(new Document("a\uD83D\uDE00b", Map.of())));
+
+            fake.chunkSpans = List.of(new int[] {0, 15});
+            List<Document> ok = chunker.chunk(new Document("Alpha sentence. Beta sentence.", Map.of()));
+            assertEquals(1, ok.size());
+            assertEquals("Alpha sentence.", ok.get(0).getText());
+            chunker.close();
+        } finally {
+            channel.shutdownNow();
+            server.shutdownNow();
+            server.awaitTermination(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
     void disabledPropertyRegistersNoBeans() {
         contextRunner
                 .withPropertyValues("spring.ai.turboembed.enabled=false")
@@ -184,6 +293,8 @@ class TurboEmbedSpringAiTest {
     }
 
     private static final class FakeInferenceService extends GRPCInferenceServiceGrpc.GRPCInferenceServiceImplBase {
+        private int embedRows = 2;
+        private int embedDim = 2;
         /** What the real turbo-kserve refuses, so this fake holds the client to that contract. */
         private static String rerankWireError(ModelInferRequest request) {
             InferInputTensor query = null;
@@ -253,14 +364,23 @@ class TurboEmbedSpringAiTest {
                         io.grpc.Status.INVALID_ARGUMENT.withDescription(embedWireError).asRuntimeException());
                 return;
             }
-            byte[] bytes = floatsToLittleEndian(1.0f, -0.5f, 0.25f, 0.75f);
+            float[] floats;
+            if (embedRows == 2 && embedDim == 2) {
+                floats = new float[] {1.0f, -0.5f, 0.25f, 0.75f};
+            } else {
+                floats = new float[embedRows * embedDim];
+                for (int i = 0; i < floats.length; i++) {
+                    floats[i] = i * 0.25f;
+                }
+            }
+            byte[] bytes = floatsToLittleEndian(floats);
             ModelInferResponse resp = ModelInferResponse.newBuilder()
                     .setModelName(request.getModelName())
                     .addOutputs(InferOutputTensor.newBuilder()
                             .setName("vectors")
                             .setDatatype("FP32")
-                            .addShape(2)
-                            .addShape(2)
+                            .addShape(embedRows)
+                            .addShape(embedDim)
                             .build())
                     .addRawOutputContents(ByteString.copyFrom(bytes))
                     .putParameters("input_tokens", InferParameter.newBuilder().setInt64Param(7).build())
@@ -279,20 +399,21 @@ class TurboEmbedSpringAiTest {
     }
 
     private static final class FakeAnalysisService extends AnalysisServiceGrpc.AnalysisServiceImplBase {
+        private List<int[]> chunkSpans = List.of(new int[] {0, 15}, new int[] {16, 30});
+
         @Override
         public void analyzeDocumentProgressive(
                 AnalyzePipelineRequest request, StreamObserver<AnalyzeProgressiveEvent> responseObserver) {
-            TypedLayer chunks = TypedLayer.newBuilder()
+            TypedLayer.Builder chunksBuilder = TypedLayer.newBuilder()
                     .setId("turbo:chunks")
-                    .addAnnotations(TypedAnnotation.newBuilder()
-                            .addSpans(SpanFragment.newBuilder().setStart(0).setEnd(15).build())
-                            .setChunk(ChunkAnnotation.newBuilder().setLevel(0).build())
-                            .build())
-                    .addAnnotations(TypedAnnotation.newBuilder()
-                            .addSpans(SpanFragment.newBuilder().setStart(16).setEnd(30).build())
-                            .setChunk(ChunkAnnotation.newBuilder().setLevel(0).build())
-                            .build())
-                    .build();
+                    .setStatus(LayerWireStatus.LAYER_WIRE_STATUS_OK);
+            for (int[] span : chunkSpans) {
+                chunksBuilder.addAnnotations(TypedAnnotation.newBuilder()
+                        .addSpans(SpanFragment.newBuilder().setStart(span[0]).setEnd(span[1]).build())
+                        .setChunk(ChunkAnnotation.newBuilder().setLevel(0).build())
+                        .build());
+            }
+            TypedLayer chunks = chunksBuilder.build();
             TypedDocumentResult typed = TypedDocumentResult.newBuilder()
                     .setRawText(request.getText())
                     .addLayers(chunks)

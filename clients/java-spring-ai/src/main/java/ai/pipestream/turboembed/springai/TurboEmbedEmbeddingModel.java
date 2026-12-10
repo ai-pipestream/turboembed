@@ -85,6 +85,10 @@ public final class TurboEmbedEmbeddingModel extends AbstractEmbeddingModel imple
         }
         if (session != null) {
             float[][] rows = session.embed(inputs, options);
+            if (rows.length != inputs.size()) {
+                throw new IllegalStateException(
+                        "Embedding session returned " + rows.length + " rows for " + inputs.size() + " inputs");
+            }
             List<Embedding> out = new ArrayList<>(rows.length);
             for (int i = 0; i < rows.length; i++) {
                 out.add(new Embedding(rows[i], i));
@@ -162,6 +166,14 @@ public final class TurboEmbedEmbeddingModel extends AbstractEmbeddingModel imple
         }
         int batch = Math.toIntExact(outTensor.getShape(0));
         int dim = Math.toIntExact(outTensor.getShape(1));
+        if (batch != inputs.size()) {
+            throw new IllegalStateException(
+                    "ModelInfer returned batch " + batch + " for " + inputs.size() + " inputs");
+        }
+        if (knownDimension > 0 && dim != knownDimension) {
+            throw new IllegalStateException(
+                    "ModelInfer returned dimension " + dim + " but the configured dimension is " + knownDimension);
+        }
         byte[] raw = resp.getRawOutputContents(0).toByteArray();
         if (raw.length != batch * dim * Float.BYTES) {
             throw new IllegalStateException(
