@@ -51,6 +51,7 @@ mod tests {
             let cases = [
                 format!("--model bundle=/b/a,device=0,sessions=1 --listen {s}"),
                 format!("{BASE} --metrics-listen {s}"),
+                format!("{BASE} --http-listen {s}"),
                 format!("{BASE} --max-message-bytes {s}"),
                 format!("{BASE} --max-stream-bytes={s}"),
                 format!("{BASE} --catalog-dir /z --catalog-prefetch {s}"),

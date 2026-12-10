@@ -3919,6 +3919,32 @@ const turbo_backend turbo_cuda_backend = {
     buffer_quantize,
 };
 
+/* Test the depth change with a live graph but no replacement bins. This
+ * leaves eviction as the only operation that can take capture_lock(). */
+int32_t turbo_cuda_cut_eviction_check(int ordinal) {
+    return guarded(nullptr, [&]() -> int32_t {
+        turbo_error *err = nullptr;
+        Context ctx;
+        ctx.ordinal = ordinal;
+        Model model;
+        model.desc.layers = 3;
+        Session s;
+        s.ctx = &ctx;
+        s.model = &model;
+        s.cut_captured = 1;
+        s.choices.bins = 0;
+        ON_DEVICE(ordinal);
+        TRY_CUDA(cudaGraphCreate(&s.cut_graphs[0].graph, 0), "cudaGraphCreate");
+        const int32_t rc = capture_cut(s, 2, err);
+        if (s.cut_graphs[0].graph) {
+            drop_graphs_locked(s.cut_graphs);
+            return rc == TURBO_OK ? TURBO_E_INTERNAL : rc;
+        }
+        if (rc != TURBO_OK) return rc;
+        return s.cut_captured == 2 && s.depth == model.desc.layers ? TURBO_OK : TURBO_E_INTERNAL;
+    });
+}
+
 /* Every allocation this backend has made in the process, host and device,
  * for the tests that hold a warm run to none. */
 

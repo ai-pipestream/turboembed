@@ -347,7 +347,7 @@ async fn mixed_business_clock_range_does_not_leave_a_duration_filter() {
         ("2026-07-17", "on Monday; allow 1 hour", vec!["on Monday", "1 hour"]),
         ("2026-07-17", "next 2 business days; allow 1 hour", vec!["next 2 business days", "1 hour"]),
         ("2026-07-17", "next 2 business days. 1 hour", vec!["next 2 business days", "1 hour"]),
-        ("2026-07-17", "next 2 business days\r\n\r\n1 hour", vec!["1 hour"]),
+        ("2026-07-17", "next 2 business days\r\n\r\n1 hour", vec!["next 2 business days", "1 hour"]),
         ("2026-07-17", "next 2 business days and 1 hour. 1 hour", vec!["1 hour"]),
         ("2026-07-17", "next 2 business days and meet at 3pm", vec!["next 2 business days", "3pm"]),
     ] {
@@ -378,12 +378,6 @@ async fn mixed_business_clock_range_does_not_leave_a_duration_filter() {
                         if surface == "2 business days and 1 hour" {
                             assert_eq!(time.value_text, "P2BDT1H");
                         }
-                    }
-                    // After a paragraph break, the hour stays a plain measure
-                    // that nothing rejected.
-                    Some(Payload::Quantity(measure)) => {
-                        assert!(query.contains("\r\n\r\n"), "{query}: {f:?}");
-                        assert_eq!((measure.written_decimal_text.as_str(), surface), ("1", "1 hour"), "{query}");
                     }
                     _ => panic!("unexpected filter for {query}: {f:?}"),
                 }

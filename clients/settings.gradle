@@ -1,0 +1,44 @@
+// The Java clients' Gradle build (issue #2451). Each project carries the
+// published artifact id; the module directories keep their names.
+// Plugins (protobuf-gradle) come from the Gradle Plugin Portal alone. Their
+// marker artifacts exist only there, and with Maven Central listed first a
+// rate-limited Central (HTTP 429, as GitHub-hosted runners get) failed the
+// marker lookup outright instead of falling through to the portal.
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+    }
+}
+
+// Every module resolves its dependencies from these repositories alone.
+// CI puts a mirror of Maven Central ahead of them with
+// gradle/central-mirror.init.gradle.
+dependencyResolutionManagement {
+    repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
+    repositories {
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'turboembed-java'
+
+include 'turboembed-api'
+project(':turboembed-api').projectDir = file('java-api')
+
+include 'turboembed-conformance'
+project(':turboembed-conformance').projectDir = file('java-conformance')
+
+include 'turboembed-jni'
+project(':turboembed-jni').projectDir = file('java-jni')
+
+include 'turboembed-grpc'
+project(':turboembed-grpc').projectDir = file('java')
+
+// The Panama bridge compiles against Java 25's Foreign Function and Memory
+// API, so it joins the build only when Gradle runs on Java 25 or newer, as
+// the old Maven reactor's JDK-activated profile did. CI runs the JNI tests
+// on Java 21 and the Panama tests on Java 25.
+if (JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_25)) {
+    include 'turboembed-panama'
+    project(':turboembed-panama').projectDir = file('java-panama')
+}

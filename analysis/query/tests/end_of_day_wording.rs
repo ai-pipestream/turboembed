@@ -85,13 +85,30 @@ fn late_before_a_day_is_its_second_half() {
 #[test]
 fn spanish_portion_words_reach_the_grammar() {
     let tomorrow = last_second("2026-07-15", "2026-07-16");
-    for query in ["al final de mañana", "a finales de mañana", "final de mañana", "fin de mañana"] {
+    for query in [
+        "al final de mañana",
+        "a final de mañana",
+        "del final de mañana",
+        "a finales de mañana",
+        "final de mañana",
+        "fin de mañana",
+    ] {
         assert_eq!(row("es", query), tomorrow, "{query}");
     }
+    for query in ["al final del día de mañana", "al final del dia mañana"] {
+        assert_eq!(row("es", query), tomorrow, "{query}");
+    }
+    assert_eq!(row("es", "al final del día de hoy"), last_second("2026-07-14", "2026-07-15"));
     assert_eq!(row("es", "al final de hoy"), last_second("2026-07-14", "2026-07-15"));
     assert_eq!(row("es", "al final del lunes"), last_second("2026-07-20", "2026-07-21"));
     for (query, start, end) in [
         ("al final de julio", "2026-07-16T00:00", "2026-08-01T00:00"),
+        ("a final de julio", "2026-07-16T00:00", "2026-08-01T00:00"),
+        ("del final de julio", "2026-07-16T00:00", "2026-08-01T00:00"),
+        ("reuniones a final de julio", "2026-07-16T00:00", "2026-08-01T00:00"),
+        ("informe del final de julio", "2026-07-16T00:00", "2026-08-01T00:00"),
+        ("a final de mes", "2026-07-16T00:00", "2026-08-01T00:00"),
+        ("del final de mes", "2026-07-16T00:00", "2026-08-01T00:00"),
         ("a finales de julio", "2026-07-16T00:00", "2026-08-01T00:00"),
         ("a principios de julio", "2026-07-01T00:00", "2026-07-16T00:00"),
         ("al inicio de julio", "2026-07-01T00:00", "2026-07-16T00:00"),
@@ -100,6 +117,9 @@ fn spanish_portion_words_reach_the_grammar() {
     ] {
         assert_eq!(row("es", query), span(start, end), "{query}");
     }
+    let aug = Some(local("2026-08-01T00:00"));
+    assert_eq!(row("es", "antes del final de julio"), (QueryComparisonOp::Lt, None, aug, None));
+    assert_eq!(row("es", "después del final de julio"), (QueryComparisonOp::Gte, aug, None, None));
     // The day and the month alone are whole.
     assert_eq!(row("es", "mañana"), span("2026-07-15T00:00", "2026-07-16T00:00"));
     assert_eq!(row("es", "julio"), span("2026-07-01T00:00", "2026-08-01T00:00"));
@@ -116,14 +136,15 @@ fn deadline_prefixes_keep_the_named_day_bound() {
 
 #[test]
 fn spanish_adjectival_final_stays_in_the_search_text() {
-    let query = "informe final de julio";
-    assert_eq!(row("es", query), span("2026-07-01T00:00", "2026-08-01T00:00"));
     let analyzer = OnePassQueryAnalyzer::builder()
         .with_default_language("es")
         .with_reference_date(Date::new(2026, 7, 14).unwrap())
         .build()
         .unwrap();
-    assert!(analyzer.analyze(query).unwrap().free_text.split_whitespace().any(|word| word == "final"));
+    for query in ["informe final de julio", "la final de julio"] {
+        assert_eq!(row("es", query), span("2026-07-01T00:00", "2026-08-01T00:00"), "{query}");
+        assert!(analyzer.analyze(query).unwrap().free_text.split_whitespace().any(|word| word == "final"), "{query}");
+    }
 }
 
 #[test]
@@ -132,22 +153,58 @@ fn before_the_eod_uses_the_named_day() {
     assert_eq!(row("en", "before the eod tomorrow"), (QueryComparisonOp::Lt, None, midnight, None));
 }
 
-/// `fin de semana` is the weekend. With `fin` in the query window it must
-/// not become the end of this week, Thursday to Sunday.
 #[test]
-fn fin_de_semana_is_no_end_of_the_week() {
-    let analyzer = OnePassQueryAnalyzer::builder()
-        .with_default_language("es")
-        .with_reference_date(Date::new(2026, 7, 14).unwrap())
-        .build()
-        .unwrap();
-    let saturday = local("2026-07-18T00:00");
-    for query in ["fin de semana", "el fin de semana", "fin de semana que viene", "el fin de semana que viene"] {
-        for filter in &analyzer.analyze(query).unwrap().filters {
-            let StructuredFilterPayload::Temporal(temporal) = &filter.payload else { continue };
-            assert!(temporal.start_epoch_seconds.is_none_or(|s| s >= saturday), "{query}: {filter:?}");
-        }
+fn fin_de_semana_covers_saturday_and_sunday() {
+    for query in ["fin de semana", "el fin de semana", "este fin de semana"] {
+        assert_eq!(row("es", query), span("2026-07-18T00:00", "2026-07-20T00:00"), "{query}");
     }
-    assert_eq!(row("es", "este fin de semana"), span("2026-07-18T00:00", "2026-07-20T00:00"));
+    for query in ["fin de semana que viene", "el fin de semana que viene"] {
+        assert_eq!(row("es", query), span("2026-07-25T00:00", "2026-07-27T00:00"), "{query}");
+    }
     assert_eq!(row("es", "fin de mes"), span("2026-07-16T00:00", "2026-08-01T00:00"));
+}
+
+#[test]
+fn a_part_of_day_after_end_of_the_day_keeps_its_day() {
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    let today_end = last_second("2026-07-14", "2026-07-15");
+    for (query, want_surfaces, want_second) in [
+        (
+            "end of the day on monday morning",
+            ["end of the day", "on monday morning"],
+            span("2026-07-20T08:00", "2026-07-20T12:00"),
+        ),
+        (
+            "end of the day tomorrow evening",
+            ["end of the day", "tomorrow evening"],
+            span("2026-07-15T16:00", "2026-07-15T20:00"),
+        ),
+        (
+            "end of the day on monday in the morning",
+            ["end of the day", "on monday in the morning"],
+            span("2026-07-20T08:00", "2026-07-20T12:00"),
+        ),
+        ("eod tomorrow at night", ["eod", "tomorrow at night"], span("2026-07-15T20:00", "2026-07-16T00:00")),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let got: Vec<(String, Row)> = plan
+            .filters
+            .iter()
+            .map(|f| {
+                let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{f:?}") };
+                (f.surface.clone(), (f.comparison, t.start_epoch_seconds, t.end_epoch_seconds, t.duration_ms))
+            })
+            .collect();
+        assert_eq!(
+            got,
+            vec![(want_surfaces[0].to_owned(), today_end), (want_surfaces[1].to_owned(), want_second)],
+            "{query}"
+        );
+    }
+    // Without a following part of day (or separated by punctuation), the day ends.
+    assert_eq!(row("en", "end of the day on monday"), last_second("2026-07-20", "2026-07-21"));
+    let plan = analyzer.analyze("end of the day on monday, morning").unwrap();
+    let surfaces: Vec<_> = plan.filters.iter().map(|f| f.surface.as_str()).collect();
+    assert_eq!(surfaces, ["end of the day on monday", "morning"]);
 }
