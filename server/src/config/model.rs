@@ -49,6 +49,14 @@ pub struct ModelConfig {
     pub sessions: u32,
 }
 
+pub(super) fn parse_precision(ctx: &str, v: &str) -> Result<u32, String> {
+    names::PRECISION
+        .iter()
+        .find(|(_, n)| *n == v)
+        .map(|(p, _)| *p)
+        .ok_or_else(|| refused(ctx, v, "PRECISION_MODEL, PRECISION_FASTEST or PRECISION_EXACT"))
+}
+
 impl ModelConfig {
     /// The model name: the `name` setting, or the last component of the
     /// bundle path, exactly as it is spelled. None for a path whose last
@@ -78,12 +86,7 @@ impl ModelConfig {
                     name.replace(v.to_string()).is_some()
                 }
                 "device" => device.replace(Device::parse(v)?).is_some(),
-                "precision" => {
-                    let p = names::PRECISION.iter().find(|(_, n)| *n == v).map(|(p, _)| *p).ok_or_else(|| {
-                        refused("--model precision", v, "PRECISION_MODEL, PRECISION_FASTEST or PRECISION_EXACT")
-                    })?;
-                    precision.replace(p).is_some()
-                }
+                "precision" => precision.replace(parse_precision("--model precision", v)?).is_some(),
                 "max_batch" => max_batch.replace(number(k, v)?).is_some(),
                 "max_seq" => max_seq.replace(number(k, v)?).is_some(),
                 "sessions" => sessions.replace(number(k, v)?).is_some(),
