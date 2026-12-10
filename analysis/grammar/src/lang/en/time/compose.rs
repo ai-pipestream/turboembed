@@ -51,6 +51,30 @@ pub(crate) fn b_date_clock(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     at(c, day_of(c, &v[0])?, clock_of(c, v.last()?)?)
 }
 
+/// `July 14 around 3pm`: the clock sits on that day, and `around` stays
+/// approx. The plain `at` connector would drop the relation `circa` keeps.
+fn at_approx(c: &Ctx<'_>, date: DateSpec, k: Clock) -> Option<Value> {
+    emit(
+        c,
+        TimeValue::Point {
+            point: Point { date, time: TimeOfDay::Clock(k), shift: Duration::ZERO },
+            modifier: Modifier::relation(Relation::Approx),
+            clip: false,
+        },
+    )
+}
+
+pub(crate) fn b_date_around(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
+    at_approx(c, day_of(c, &v[0])?, clock_of(c, v.last()?)?)
+}
+
+pub(crate) fn b_dtp_around(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let (date, p) = day_part_of(c, &v[0])?;
+    let k = clock_of(c, v.last()?)?;
+    at_approx(c, date, k.with(p.meridiem(k.hour)))
+}
+
 pub(crate) fn b_clock_date(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     at(c, day_of(c, v.last()?)?, clock_of(c, &v[0])?)
 }
@@ -306,8 +330,8 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_date_clock", DT, &[node(DATE), opt_word(","), node(CLOCK)], b_date_clock),
     rr("dt_date_at_clock", DT, &[node(DATE), opt_word(","), word("at"), node(CLOCK)], b_date_clock),
     rr("dt_date_at_bare", DT, &[node(DATE), opt_word(","), word("at"), node(BARE)], b_date_clock),
-    rr("dt_date_around_clock", DT, &[node(DATE), word("around"), node(CLOCK)], b_date_clock),
-    rr("dt_date_around_bare", DT, &[node(DATE), word("around"), node(BARE)], b_date_clock),
+    rr("dt_date_around_clock", DT, &[node(DATE), word("around"), node(CLOCK)], b_date_around),
+    rr("dt_date_around_bare", DT, &[node(DATE), word("around"), node(BARE)], b_date_around),
     rr("dt_date_for_clock", DT, &[node(DATE), word("for"), node(CLOCK)], b_date_clock),
     rr("dt_date_sign_clock", DT, &[node(DATE), word("@"), node(CLOCK)], b_date_clock),
     rr("dt_date_dash_clock", DT, &[node(DATE), word("-"), node(CLOCK)], b_date_clock),
@@ -317,7 +341,7 @@ pub(super) static RULES: &[Rule] = &[
     // A clock in a day's part.
     rr("dt_dtp_clock", DT, &[node(DTP), opt_word("at"), node(CLOCK)], b_dtp_clock),
     rr("dt_dtp_at_bare", DT, &[node(DTP), word("at"), node(BARE)], b_dtp_clock),
-    rr("dt_dtp_around_bare", DT, &[node(DTP), word("around"), node(BARE)], b_dtp_clock),
+    rr("dt_dtp_around_bare", DT, &[node(DTP), word("around"), node(BARE)], b_dtp_around),
     rr("dt_clock_dtp", DT, &[node(CLOCK), opt_word(","), node(DTP)], b_clock_dtp),
     rr("dt_bare_dtp", DT, &[node(BARE), opt_word(","), node(DTP)], b_bare_dtp),
     // A day and a part of it.

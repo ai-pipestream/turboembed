@@ -201,6 +201,18 @@ fn modifiers() {
     assert_eq!(one("since the end of 1989"), "since the end of 1989|daterange|1989|since-end");
     assert_eq!(one("around 1pm"), "around 1pm|time|T13|approx");
     assert_eq!(one("before around 2pm"), "before around 2pm|timerange|T14|before-approx");
+    // `around` between a date and a clock keeps approx, as `circa` does.
+    // `at` names the same instant with no relation. `about` is not a cue.
+    let body = |row: &str| row.split_once('|').unwrap().1.to_owned();
+    let around_day = body(&one("July 14 around 3pm"));
+    assert_eq!(around_day, body(&one("July 14 circa 3pm")));
+    assert!(around_day.ends_with("|approx"), "{around_day}");
+    assert_eq!(body(&one("July 14 at 3pm")), around_day.trim_end_matches("approx"));
+    assert_eq!(found("tonight around 8", "2016-11-07T16:12:00"), ["tonight around 8|datetime|2016-11-07T20|approx"]);
+    assert_eq!(one("July 14 around 3:30"), "July 14 around 3:30|datetime|XXXX-07-14T03:30|approx");
+    let about = found("July 14 about 3pm", "2016-11-07T16:12:00");
+    assert!(about.len() > 1, "{about:?}");
+    assert!(about.iter().all(|row| !row.ends_with("|approx")), "{about:?}");
     assert_eq!(one("today before 4pm"), "today before 4pm|datetimerange|2016-11-07T16|before");
     assert_eq!(one("2018 or later"), "2018 or later|daterange|2018|since");
     assert_eq!(one("3pm or earlier"), "3pm or earlier|timerange|T15|until");
