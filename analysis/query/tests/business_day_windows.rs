@@ -149,6 +149,9 @@ fn within_clock_first_working_day_conjunctions_do_not_become_filters() {
         ("es", "dentro de una hora y 2 días laborables", "dentro de 2 días y 1 hora"),
         ("es", "dentro de una hora y 1 hábil", "dentro de 2 días y 1 hora"),
         ("es", "dentro de una hora y un día hábil", "dentro de 2 días y 1 hora"),
+        ("es", "dentro de una hora y un dia habil", "dentro de 2 días y 1 hora"),
+        ("es", "dentro de una hora y 1 habil", "dentro de 2 días y 1 hora"),
+        ("es", "dentro de una hora y dos días hábiles", "dentro de 2 días y 1 hora"),
     ] {
         assert_eq!(temporal_filters(language, mixed), [], "{mixed}");
         let filters = temporal_filters(language, control);
