@@ -375,13 +375,13 @@ directories with a top-level `manifest.json`, which they do not have.
 
 | Key | Behavior for GLiNER and GLiNER2 packages |
 |---|---|
-| `bundle` | Required path to the converted package directory (`gliner.json` or GLiNER2 directory). |
-| `name` | Optional logical model name; defaults to the package directory basename. |
+| `bundle` | Required. The converted package directory: a GLiNER package (`gliner.json`) or a GLiNER2 package. |
+| `name` | Optional. The model name requests use; defaults to the last component of the `bundle` path. |
 | `device` | Required target: `cpu`, `cuda[:N]`, `levelzero[:N]`, `metal[:N]`, `hailo[:N]`, `select`, or a runtime device index. |
 | `precision` | `PRECISION_MODEL` (default) or `PRECISION_EXACT` on CPU, CUDA, Level Zero and Metal. Hailo takes `PRECISION_MODEL` (the HEF's I8) and refuses `PRECISION_EXACT`. `PRECISION_FASTEST` is refused with `TURBO_E_UNSUPPORTED_OPTION`. |
 | `max_batch` | Rows one GLiNER run takes. `0` is one row, not the model's limit. GLiNER2 refuses a value over 1. `fixed_batch` is the frame the backend runs, not a second cap. |
-| `max_seq` | Longest encoder sequence. `0` uses the sequence the model reports. `fixed_seq`, when set, lowers that sequence, and a `max_seq` over it is refused. |
-| `sessions` | How many encoder sessions a core bundle keeps. `--model` requires an integer `>= 1`. The open makes one session; a count of 0 leaves that session open. |
+| `max_seq` | Longest encoder sequence. `0` uses the sequence the model reports. `fixed_seq`, when set, lowers that sequence, and a `max_seq` over it is refused; give `max_seq` explicitly for such a package (see [Sessions and limits in the server](#sessions-and-limits-in-the-server)). |
+| `sessions` | Required, at least 1. How many encoder sessions the package keeps. |
 
 When `encoder-bundle/` (or `encoder-seal.json`) is present:
 
@@ -537,9 +537,10 @@ a run, not the model's limit:
   longest sequence: the windows are packed to it, and it is the
   `context_limit` that `Capabilities` reports. 0 is that reported
   sequence. `fixed_seq`, when set, lowers the report to the smaller of
-  the package limit and `fixed_seq`. At 0 with `fixed_seq` set, a package
-  whose reported limit exceeds `max_batch` times the lowered sequence
-  refuses to load; set `max_seq` explicitly in that case.
+  the package limit and `fixed_seq`. For such a package give `max_seq`
+  explicitly, at most `fixed_seq`: left at 0, the load can be refused
+  with `TURBO_E_UNSUPPORTED_OPTION` when the package's own sequence is
+  longer than `fixed_seq`.
 
 A `max_batch` over the model's `max_batch`, or a `max_seq` over the
 sequence the model reports, refuses the load with
