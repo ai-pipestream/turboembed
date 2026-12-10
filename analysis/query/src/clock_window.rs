@@ -148,3 +148,47 @@ pub(crate) fn extend_clock_head(text: &str, starts: &[u32], ends: &[u32], lo: us
         && span.any(|j| token_is(text, starts, ends, j, "punto"));
     if new_lo < lo && anchored { new_lo } else { lo }
 }
+
+/// Use the day as a trigger so the window can reach both the clock
+/// article and the whole date in `a las 6 del treinta y uno de mayo`.
+/// A bare `de` needs a month, since `de dos dosis` is a count.
+pub(crate) fn spelled_day_after_clock(text: &str, starts: &[u32], ends: &[u32], day: usize) -> bool {
+    use crate::lang_model::{is_es_day_number, is_es_month};
+    use crate::spanish_clock::horizontal_gaps;
+
+    let is = |i, word| token_is(text, starts, ends, i, word);
+    if day < 3 || !(is(day - 1, "del") || is(day - 1, "de")) {
+        return false;
+    }
+    // The tokenizer splits `6:30` into the hour and minute.
+    let last = day - 2;
+    let colon = &text[ends[last - 1] as usize..starts[last] as usize] == ":";
+    let hour = last - usize::from(colon);
+    if hour == 0
+        || !(is(hour - 1, "las") || is(hour - 1, "la"))
+        || !(token_has_digit(text, starts, ends, hour) || token_is_spelled_hour(text, starts, ends, hour))
+        || !horizontal_gaps(text, starts, ends, hour - 1..hour)
+        || !(with_lowercase(token_at(text, starts, ends, day), is_es_day_number)
+            || is(day, "primero")
+            || is(day, "una"))
+    {
+        return false;
+    }
+    let mut end = day;
+    if day + 2 < starts.len() && is(day, "treinta") && is(day + 1, "y") {
+        if is(day + 2, "uno") {
+            end += 2;
+        } else if with_lowercase(token_at(text, starts, ends, day + 2), is_es_day_number) {
+            return false;
+        }
+    }
+    if end + 2 < starts.len()
+        && is(end + 1, "de")
+        && with_lowercase(token_at(text, starts, ends, end + 2), |w| is_es_month(w, false))
+    {
+        end += 2;
+    } else if !is(day - 1, "del") {
+        return false;
+    }
+    horizontal_gaps(text, starts, ends, last..end)
+}
