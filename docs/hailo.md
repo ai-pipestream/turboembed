@@ -396,10 +396,17 @@ used 512 frames for training, 64 for selection and 64 for the test. It
 selected epoch three on validation span agreement and matched 52 of 59 CPU
 spans on the test frames.
 
-To repeat the workbench comparison, point the following variables at the
-installed packages. Set `backend=hailo` for the two small encoders and use
-`backend=cpu` for the control. The recurrent layers and scoring heads run
-on the CPU in both cases.
+The packages and packed inputs are external artifacts. Set `small21` and
+`small25` to the installed GLiNER small v2.1 and v2.5 package directories,
+`multi` to GLiNER multilingual v2.1 and `relations` to GLiNER2 base v1.
+Set `backend=hailo` for the small encoders and `backend=cpu` for the control.
+The recurrent layers and scoring heads run on the CPU in both cases.
+
+Compare the small checkpoints with `execution.graph_models` in the
+[run data](receipts/gliner-small-v25-hailo10h-chapter.json) using the
+`model_sha256` for the selected backend. For the v2.5 fit,
+`small_v2_5.fit_files_sha256` identifies the corpus rows, packed frames,
+positions and CPU states. The capture records one device state digest.
 
 ```sh
 turbo-kserve --listen 127.0.0.1:50051 \
@@ -425,8 +432,10 @@ consensus entities.
 
 Times are medians of three warm runs from Analyze to receipt of the
 inspected graph in the browser. Both small encoders were resident on the
-same device. Multilingual v2.1 and GLiNER2 used CPU. Each graph reopened
-in the workbench and exported with identical bytes.
+same device. Multilingual v2.1 and GLiNER2 used CPU. To verify the two
+saved graphs without a device, run `cargo test --locked -p turbo-kserve
+--test offsets chapter_graphs`. The test imports and exports each graph,
+compares the bytes and checks both SHA-256 digests in `graph_round_trip`.
 
 The relationship model made the same predictions on both backends,
 including a wrong `spouse of` edge from Jane to Lizzy. For the two small

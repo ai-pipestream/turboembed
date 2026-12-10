@@ -1,4 +1,14 @@
 {
+  "graph_round_trip": {
+    "cpu-chapter-i.graph": {
+      "saved_sha256": "1e79a19007d9ab5e7802373ffa8d691531b1ed7b3112f58f45fad0ddbfd5f6c9",
+      "reexported_sha256": "1e79a19007d9ab5e7802373ffa8d691531b1ed7b3112f58f45fad0ddbfd5f6c9"
+    },
+    "hailo-chapter-i.graph": {
+      "saved_sha256": "a9d1b0bbcbdf6780f3d6256e69967b9c717d1859143beff6a1fd3efa263465ac",
+      "reexported_sha256": "a9d1b0bbcbdf6780f3d6256e69967b9c717d1859143beff6a1fd3efa263465ac"
+    }
+  },
   "sample": "Pride and Prejudice, Chapter I",
   "source_sha256": "a28d11d0a51026a9377f51bf90887a028b24ef686379ce80ff4d8cd4170a768b",
   "offsets": "UTF-16, half-open in the original chapter",
@@ -90,6 +100,12 @@
     }
   },
   "small_v2_5": {
+    "fit_files_sha256": {
+      "all.jsonl": "9dee51f5addb4e1daf5cb7b1d0118837d464c8b454acda98561940d519da676d",
+      "frames.npz": "5f1827521544d9c536279d098f17288bb4a30a3d71bb662d51669d9a0458ca1d",
+      "positions.json": "e2500bc9f68917550502efbb64597a528939a73a23c49e3b3c879780d2b95234",
+      "teacher.npy": "2b3ee6428fe55037002be196505b385a0ca1100f8e2f493abbb474c93bce9979"
+    },
     "revision": "f227d3cd637bd4e6757ae143935316d062393341",
     "native_weights_sha256": "d4b9a4c9500b5940bbd63a6d569c3dfe50a68c1d186770e3a4302d3f61e96356",
     "source_heads_sha256": "bd0a0e40db4d84a74f7f8d5c9a467dd82b6b476af06eac005d2cd139d8a3a566",
