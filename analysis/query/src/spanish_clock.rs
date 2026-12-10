@@ -5,6 +5,14 @@
 
 use crate::lang_model::signed_window_start;
 
+/// Each adjoining pair of tokens must share a line with only space between them.
+pub(crate) fn horizontal_gaps(text: &str, starts: &[u32], ends: &[u32], mut gaps: std::ops::Range<usize>) -> bool {
+    gaps.all(|j| {
+        let gap = &text[ends[j] as usize..starts[j + 1] as usize];
+        !gap.is_empty() && gap.chars().all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
+    })
+}
+
 /// An abbreviated hour in a clock range, as in `entre las 9 h y las 14 h`.
 pub(crate) fn range_hour(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
     let token = |j: usize| &text[starts[j] as usize..ends[j] as usize];
@@ -16,11 +24,7 @@ pub(crate) fn range_hour(text: &str, starts: &[u32], ends: &[u32], i: usize) -> 
         && digits.bytes().all(|b| b.is_ascii_digit())
         && (token(hour - 1).eq_ignore_ascii_case("la") || token(hour - 1).eq_ignore_ascii_case("las"))
         && ["de", "desde", "entre", "hasta", "y"].iter().any(|w| token(hour - 2).eq_ignore_ascii_case(w))
-        && (hour - 2..i).all(|j| {
-            let gap = &text[ends[j] as usize..starts[j + 1] as usize];
-            !gap.is_empty()
-                && gap.chars().all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
-        })
+        && horizontal_gaps(text, starts, ends, hour - 2..i)
 }
 
 pub(crate) fn clock_article_sign(text: &str, start: usize, end: usize) -> Option<usize> {
@@ -121,9 +125,5 @@ pub(crate) fn hour_abbreviation(text: &str, starts: &[u32], ends: &[u32], i: usi
     let article = token(hour - 1);
     (article.eq_ignore_ascii_case("la") || article.eq_ignore_ascii_case("las"))
         && token(hour - 2).eq_ignore_ascii_case("a")
-        && (hour - 2..i).all(|j| {
-            let gap = &text[ends[j] as usize..starts[j + 1] as usize];
-            !gap.is_empty()
-                && gap.chars().all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
-        })
+        && horizontal_gaps(text, starts, ends, hour - 2..i)
 }

@@ -39,6 +39,36 @@ fn token_is_spelled_hour(text: &str, starts: &[u32], ends: &[u32], k: usize) -> 
     })
 }
 
+/// A spelled clock after a date trigger opens its own window. This keeps
+/// the day and the minutes together in `hoy a las dos y media`. A number
+/// followed by ordinary prose can be a count (`hoy a las dos personas`).
+pub(crate) fn spelled_clock_after_day(text: &str, starts: &[u32], ends: &[u32], triggers: &[bool], i: usize) -> bool {
+    if i < 3
+        || !triggers[i - 3]
+        || !token_is(text, starts, ends, i - 2, "a")
+        || !(token_is(text, starts, ends, i - 1, "la") || token_is(text, starts, ends, i - 1, "las"))
+        || !token_is_spelled_hour(text, starts, ends, i)
+    {
+        return false;
+    }
+    let after_day = &text[ends[i - 3] as usize..starts[i - 2] as usize];
+    let gap = after_day.strip_prefix(',').unwrap_or(after_day);
+    if !gap.chars().all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
+        || !crate::spanish_clock::horizontal_gaps(text, starts, ends, i - 2..i)
+    {
+        return false;
+    }
+    let mut next = i + 1;
+    if i + 2 < starts.len() && (token_is(text, starts, ends, next, "y") || token_is(text, starts, ends, next, "menos"))
+    {
+        next += 2;
+    }
+    next == starts.len()
+        || text[ends[next - 1] as usize..starts[next] as usize].contains([',', '.', ';', ':', '!', '?'])
+        || crate::lang_model::is_time_ctx(text, starts[next] as usize, ends[next] as usize, false)
+        || is_clock_qualifier_ctx(text, starts, ends, next, true)
+}
+
 /// Whether an hour, in digits or spelled, sits in the five tokens before
 /// `k`, close enough to be the hour a qualifier at `k` belongs to (`3 y
 /// media p. m.`, `las tres p. m.`).

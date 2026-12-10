@@ -130,6 +130,7 @@ impl Annotator for QueryTimeAnnotator {
                         && starts_colon_clock(&text[s..])
                         && preceding_clock_sign(text, starts, ends, idx)
                             .is_some_and(|sign| standalone_clock_sign(text, sign, s)))
+                    || crate::clock_window::spelled_clock_after_day(text, starts, ends, is_trig, idx)
                     || (tok.ends_with(['h', 'H']) && crate::spanish_clock::hour_abbreviation(text, starts, ends, idx))
             } else {
                 num_time || is_en_time_trigger(tok)
