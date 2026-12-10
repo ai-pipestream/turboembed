@@ -228,3 +228,48 @@ fn bare_24_without_a_unit_stays_midnight() {
         round_trip(text, reference);
     }
 }
+
+/// A dated range that ends at hour 24 keeps the start's date on its end
+/// (`WXX-1T24` is Tuesday 00:00); one that runs past midnight to another
+/// hour still moves its end to the next day.
+#[test]
+fn dated_range_ending_at_24_names_the_same_day() {
+    let reference = Some(DateTime::parse("2026-05-10T12:00").unwrap());
+    let at = |s: &str| Some(DateTime::parse(s).unwrap().local_seconds());
+    for (text, timex, start, end) in [
+        (
+            "de las 22h a las 24h del lunes",
+            "(XXXX-WXX-1T22,XXXX-WXX-1T24,PT2H)",
+            "2026-05-11T22:00",
+            "2026-05-12T00:00",
+        ),
+        (
+            "entre las 22h y las 24h del lunes",
+            "(XXXX-WXX-1T22,XXXX-WXX-1T24,PT2H)",
+            "2026-05-11T22:00",
+            "2026-05-12T00:00",
+        ),
+        (
+            "de las 22h a las 24h del 15 de mayo de 2026",
+            "(2026-05-15T22,2026-05-15T24,PT2H)",
+            "2026-05-15T22:00",
+            "2026-05-16T00:00",
+        ),
+        ("de las 22h a las 2h del lunes", "(XXXX-WXX-1T22,XXXX-WXX-2T02,PT4H)", "2026-05-11T22:00", "2026-05-12T02:00"),
+    ] {
+        assert_eq!(
+            rows(text, reference),
+            [(text.to_string(), TimeKind::DateTimeRange, timex.to_string(), at(start), at(end))],
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn hour_24_takes_at_most_two_digits() {
+    let reference = Some(DateTime::parse("2026-05-10T12:00").unwrap());
+    for text in ["a las 024h del lunes", "a las 024 horas del lunes"] {
+        let got = rows(text, reference);
+        assert!(got.iter().all(|(_, _, t, _, _)| !t.ends_with("T24")), "{text}: {got:?}");
+    }
+}

@@ -316,7 +316,9 @@ fn clock_range(start: &Point, end: &Point, now: DateTime) -> Option<(TimeKind, T
         let (day, _) = d.span?;
         for (k, &(st, et, sh, eh)) in pairs.iter().enumerate() {
             let (a, b) = (at(day, st)?, at(day, et)?);
-            let end_date = if b.date() != day { next_day(dt, b.date()) } else { dt };
+            // Hour 24 already names the next midnight on the start's date
+            // (`WXX-1T24`); moving its date too would name a day later.
+            let end_date = if b.date() != day && eh != 24 { next_day(dt, b.date()) } else { dt };
             let sp = if present(start) {
                 point_timex(TimexDate::Present, TimexTime::None)
             } else {

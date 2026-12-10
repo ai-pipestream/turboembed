@@ -43,10 +43,19 @@ fn b_bare_dig(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
             return None;
         }
         if unit_follows_digit(c) {
-            return emit_clock(c, Clock::new(24, 0, 0, Shown::Hour, Meridiem::Day)?);
+            return end_of_day(v, c);
         }
     }
     en::b_bare_dig(v, c)
+}
+
+/// The end-of-day clock `T24` for hour 24 in one or two digits; `024h` is
+/// no hour, as `014h` is none.
+fn end_of_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if en::dig_len(&v[0]) > 2 {
+        return None;
+    }
+    emit_clock(c, Clock::new(24, 0, 0, Shown::Hour, Meridiem::Day)?)
 }
 
 /// The hour unit (`h`, `hora`, `horas`) right after the digit at `c.start`,
@@ -150,7 +159,7 @@ fn b_hour_word(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         if !hour_24_follows(c) {
             return None;
         }
-        return emit_clock(c, Clock::new(24, 0, 0, Shown::Hour, Meridiem::Day)?);
+        return end_of_day(v, c);
     }
     en::b_bare_dig(v, c)
 }
