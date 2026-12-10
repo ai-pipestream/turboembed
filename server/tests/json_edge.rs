@@ -4,6 +4,8 @@
 //! limits, lanes and deadlines. The listener is off unless asked for.
 
 // The fixtures' fingerprint helpers are for the release tests.
+#[path = "json_edge/bounds.rs"]
+mod bounds;
 #[allow(dead_code)]
 #[path = "pii_release/certs.rs"]
 mod certs;
@@ -17,6 +19,8 @@ mod guards;
 mod http;
 #[path = "kserve/mod.rs"]
 mod kserve;
+#[path = "json_edge/lanes.rs"]
+mod lanes;
 #[path = "json_edge/parity.rs"]
 mod parity;
 #[path = "json_edge/rerank.rs"]
