@@ -152,21 +152,25 @@ impl Table {
 
     /// The states of each of `packed`'s prompts then its words into `out`,
     /// one input after another, [prompts + words, hidden] each, from one
-    /// run of a row an input. At most `max_batch` inputs.
+    /// run of a row an input. At most `max_batch` inputs. A row longer
+    /// than the session stride is an error before this call changes the
+    /// run or `out`.
     pub(crate) fn states(&self, packed: &[&PackedInput], out: &mut Vec<f32>) -> Result<(), String> {
         if packed.len() > self.max_batch {
             return Err(format!("gliner encoder bundle: {} rows over max_batch {}", packed.len(), self.max_batch));
         }
         self.runs.with_run(|run| {
-            run.rows.clear();
-            run.ranges.clear();
-            let mut ids: Vec<i32> = Vec::new();
+            // `Rows::push` panics only when a row is longer than its stride,
+            // so a row of exactly that length is accepted.
             let stride = run.encoder.info().max_seq as usize;
             for p in packed {
                 if p.ids.len() > stride {
                     return Err(format!("gliner encoder bundle: {} tokens over max_seq {stride}", p.ids.len()));
                 }
             }
+            run.rows.clear();
+            run.ranges.clear();
+            let mut ids: Vec<i32> = Vec::new();
             for p in packed {
                 ids.clear();
                 ids.extend(p.ids.iter().map(|&i| i as i32));
