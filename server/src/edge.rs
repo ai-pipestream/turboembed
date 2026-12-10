@@ -162,10 +162,16 @@ impl Edge {
             Route::Embeddings => self.embeddings(&parts.headers, body, &mut gone).await,
             Route::Models => self.capabilities().map(|caps| models::list(&caps)),
             Route::Model(id) => self.capabilities().and_then(|caps| models::one(&caps, &id)),
-            Route::UnsupportedOpenAi => Err(Refusal::not_implemented(format!(
-                "{} is not implemented: text generation, chat completions and media endpoints are not served by turbo-kserve (see README.md, Scope and non-goals, and docs/http-json.md); supported routes are POST {EMBEDDINGS} and GET {MODELS}",
-                parts.uri.path()
-            ))),
+            Route::UnsupportedOpenAi => {
+                let message = format!(
+                    "{} is not implemented: text generation, chat completions and media endpoints are not served by turbo-kserve (see README.md, Scope and non-goals, and docs/http-json.md); supported routes are POST {EMBEDDINGS} and GET {MODELS}",
+                    parts.uri.path()
+                );
+                // Read the body first. A client that sends it before reading
+                // otherwise gets a reset once the unread bytes pass the
+                // socket buffer, and never sees this 501.
+                self.discard_body(body).await.and(Err(Refusal::not_implemented(message)))
+            }
             Route::WrongMethod(takes) => Err(Refusal::method(takes)),
             Route::Unknown => Err(Refusal::not_found(format!(
                 "no route {} {}; the routes are POST {EMBEDDINGS} and GET {MODELS}",
@@ -252,6 +258,31 @@ impl Edge {
             None => answered.await,
         };
         out.map(tonic::Response::into_inner).map_err(refused)
+    }
+
+    /// Discards a refused route's body, up to the message limit. The bytes
+    /// are not parsed and no model is called. They have to be read so a
+    /// client that writes the body before it reads can still receive the
+    /// answer; leaving them unread resets the connection once they pass
+    /// what the socket has buffered.
+    async fn discard_body(&self, mut body: Body) -> Result<(), Refusal> {
+        let limit = self.max_request_bytes;
+        let mut seen = 0usize;
+        loop {
+            let frame = std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx));
+            match tokio::time::timeout(BODY_IDLE, frame).await {
+                Err(_) => return Err(Refusal::body_timeout()),
+                Ok(None) => return Ok(()),
+                Ok(Some(Err(e))) => return Err(Refusal::bad_request(format!("the request body was cut short: {e}"))),
+                Ok(Some(Ok(frame))) => {
+                    let Ok(data) = frame.into_data() else { continue };
+                    if seen.saturating_add(data.len()) > limit {
+                        return Err(Refusal::too_large("the request body", limit));
+                    }
+                    seen += data.len();
+                }
+            }
+        }
     }
 
     /// The whole request body, refused once it passes the request limit.
