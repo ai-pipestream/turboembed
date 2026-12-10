@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 use turbo_kserve::AuthConfig;
 
-use crate::http::{call, post, post_with};
+use crate::http::{JSON, call, post, post_with};
 use crate::kserve::*;
 use crate::{COHERE_EMBED, certs, int_param, serve_edge, tiny_edge};
 
@@ -173,11 +173,14 @@ async fn truncate_policies_and_output_dimension_match_model_infer() {
     let (s, mut c, addr) = tiny_edge(1).await;
     let long = "hello ".repeat(80);
 
-    // truncate: NONE over the token limit fails and names the row.
+    // truncate: NONE over the token limit is the call's refusal and names the row.
+    let mut none = texts(&[&long]);
+    none.parameters.insert("truncate".into(), string_param("TRUNCATE_NONE"));
+    let grpc_none = refused(&mut c, none).await;
     let reply = post(addr, COHERE_EMBED, &json!({ "model": NAME, "texts": [&long], "truncate": "NONE" })).await;
-    assert_ne!(reply.status, 200);
-    let (_, _, msg) = reply.error();
-    assert!(msg.contains("row 0") || msg.contains("token"), "{msg}");
+    assert_eq!(reply.status, 400, "{}", String::from_utf8_lossy(&reply.body));
+    assert_eq!(reply.error().2, grpc_none.message());
+    assert!(grpc_none.message().contains("texts[0]"), "{}", grpc_none.message());
 
     // START -> TRUNCATE_LEFT, END -> TRUNCATE_RIGHT.
     for (cohere, kserve) in [("START", "TRUNCATE_LEFT"), ("END", "TRUNCATE_RIGHT")] {
@@ -192,9 +195,117 @@ async fn truncate_policies_and_output_dimension_match_model_infer() {
         assert!(body["meta"]["truncated_rows"].as_i64().unwrap() >= 1);
     }
 
-    // Invalid output_dimension is refused as ModelInfer refuses output_dim.
-    let reply = post(addr, COHERE_EMBED, &json!({ "model": NAME, "texts": ["hello"], "output_dimension": 9999 })).await;
-    assert_eq!(reply.status, 400);
+    s.stop().await;
+}
+
+fn i64_param(n: i64) -> InferParameter {
+    InferParameter { parameter_choice: Some(ParameterChoice::Int64Param(n)) }
+}
+
+fn with_output_dim(mut req: ModelInferRequest, dim: i64) -> ModelInferRequest {
+    req.parameters.insert("output_dim".into(), i64_param(dim));
+    req
+}
+
+/// Signed JSON integers as the two's-complement bytes ModelInfer returns.
+fn signed_rows(answer: &Value, key: &str) -> Vec<Vec<u8>> {
+    answer["embeddings"][key]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row.as_array().unwrap().iter().map(|v| v.as_i64().unwrap() as i8 as u8).collect())
+        .collect()
+}
+
+fn raw_rows(resp: &ModelInferResponse, width: usize) -> Vec<Vec<u8>> {
+    resp.raw_output_contents[0].chunks_exact(width).map(<[u8]>::to_vec).collect()
+}
+
+/// `output_dimension` 0 and the model's own width match ModelInfer, including
+/// the int8 codes that pass asks for. A width over the model is that call's
+/// refusal, for float and for int8 with the same unit-sphere ranges.
+#[tokio::test]
+async fn output_dimension_zero_equal_and_over_match_model_infer() {
+    let (s, mut c, addr) = tiny_edge(1).await;
+    let inputs = ["hello world"];
+    let full = c.model_infer(texts(&inputs)).await.unwrap().into_inner();
+    let dim = full.outputs[0].shape[1];
+    assert!(dim > 0);
+
+    for asked in [0, dim] {
+        let grpc_f = c.model_infer(with_output_dim(texts(&inputs), asked)).await.unwrap().into_inner();
+        let grpc_i =
+            c.model_infer(with_int8(with_output_dim(texts(&inputs), asked), dim as usize)).await.unwrap().into_inner();
+        let reply = post(
+            addr,
+            COHERE_EMBED,
+            &json!({
+                "model": NAME,
+                "texts": inputs,
+                "output_dimension": asked,
+                "embedding_types": ["float", "int8"]
+            }),
+        )
+        .await;
+        assert_eq!(reply.status, 200, "output_dimension {asked}: {}", String::from_utf8_lossy(&reply.body));
+        let body = reply.json();
+        assert_eq!(float_rows(&body), vectors(&grpc_f), "output_dimension {asked}");
+        assert_eq!(signed_rows(&body, "int8"), raw_rows(&grpc_i, dim as usize), "output_dimension {asked}");
+        assert_eq!(body["meta"]["billed_units"]["input_tokens"], int_param(&grpc_f, "input_tokens"));
+    }
+
+    let over = dim + 1;
+    let grpc_over = refused(&mut c, with_output_dim(texts(&inputs), over)).await;
+    let reply = post(addr, COHERE_EMBED, &json!({ "model": NAME, "texts": inputs, "output_dimension": over })).await;
+    assert_eq!(reply.status, 400, "{}", String::from_utf8_lossy(&reply.body));
+    assert_eq!(reply.error().2, grpc_over.message());
+
+    let grpc_i8 = refused(&mut c, with_int8(with_output_dim(texts(&inputs), over), over as usize)).await;
+    let reply = post(
+        addr,
+        COHERE_EMBED,
+        &json!({ "model": NAME, "texts": inputs, "output_dimension": over, "embedding_types": ["int8"] }),
+    )
+    .await;
+    assert_eq!(reply.status, 400, "{}", String::from_utf8_lossy(&reply.body));
+    assert_eq!(reply.error().2, grpc_i8.message());
+
+    s.stop().await;
+}
+
+/// Empty texts, a missing model, an unknown input_type, an unknown embedding
+/// type, and a truncate value outside NONE, START, and END are a 400 that
+/// names the field. A batch over the session limit is ModelInfer's refusal.
+#[tokio::test]
+async fn bad_fields_are_400_and_a_batch_over_the_limit_is_the_calls() {
+    let (s, mut c, addr) = tiny_edge(1).await;
+
+    for (body, says) in [
+        (r#"{"texts":["a"]}"#, "`model` is required"),
+        (r#"{"model":"tiny-bert-bundle"}"#, "`texts` is required"),
+        (r#"{"model":"tiny-bert-bundle","texts":[]}"#, "empty array"),
+        (r#"{"model":"tiny-bert-bundle","texts":["a"],"input_type":"image"}"#, "input_type `image`"),
+        (r#"{"model":"tiny-bert-bundle","texts":["a"],"embedding_types":["half"]}"#, "entry `half`"),
+        (r#"{"model":"tiny-bert-bundle","texts":["a"],"truncate":"MIDDLE"}"#, "truncate `MIDDLE`"),
+        (r#"{"model":"tiny-bert-bundle","texts":["a"],"truncate":"none"}"#, "truncate `none`"),
+        (r#"{"model":"tiny-bert-bundle","texts":["a"],"truncate":"LEFT"}"#, "truncate `LEFT`"),
+    ] {
+        let reply = call(addr, "POST", COHERE_EMBED, &[JSON], Some(body.as_bytes())).await;
+        assert_eq!(reply.status, 400, "{body}");
+        let (kind, code, msg) = reply.error();
+        assert_eq!((kind.as_str(), code.as_str()), ("invalid_request_error", "INVALID_ARGUMENT"), "{body}: {msg}");
+        assert!(msg.contains(says), "{body}: {msg}");
+    }
+
+    let many = vec!["a"; 65];
+    let grpc = refused(&mut c, texts(&many)).await;
+    let reply = post(addr, COHERE_EMBED, &json!({ "model": NAME, "texts": many })).await;
+    assert_eq!(reply.status, 400, "{}", String::from_utf8_lossy(&reply.body));
+    let (kind, code, msg) = reply.error();
+    assert_eq!(
+        (kind.as_str(), code.as_str(), msg.as_str()),
+        ("invalid_request_error", "TURBO_E_CAPACITY", grpc.message())
+    );
 
     s.stop().await;
 }
@@ -203,7 +314,7 @@ async fn truncate_policies_and_output_dimension_match_model_infer() {
 async fn cohere_embed_enforces_auth_method_and_size_limits() {
     let auth = AuthConfig::from_tokens(["read-token"], ["admin-token"]).unwrap();
     let serve = Serve { auth: Some(auth), ..Serve::default() };
-    let (s, _c, addr) = serve_edge(vec![model(&tiny(), 1)], 4096, serve).await;
+    let (s, mut c, addr) = serve_edge(vec![model(&tiny(), 1)], 4096, serve).await;
     let payload = json!({ "model": NAME, "texts": ["hello world"] });
 
     // Missing token -> 401.
@@ -218,10 +329,18 @@ async fn cohere_embed_enforces_auth_method_and_size_limits() {
     let ok = post_with(addr, COHERE_EMBED, &[("authorization", "Bearer read-token")], &payload).await;
     assert_eq!(ok.status, 200);
 
-    // Body over message ceiling -> 413.
-    let big = json!({ "model": NAME, "texts": ["a ".repeat(4096)] });
+    // Body over message ceiling -> the call's RESOURCE_EXHAUSTED, 413.
+    let big_text = "a ".repeat(4096);
+    let mut grpc_req = tonic::Request::new(texts(&[&big_text]));
+    grpc_req.metadata_mut().insert("authorization", "Bearer read-token".parse().unwrap());
+    let grpc = c.model_infer(grpc_req).await.expect_err("a message over the limit");
+    assert_eq!(grpc.code(), Code::ResourceExhausted);
+    let big = json!({ "model": NAME, "texts": [big_text] });
     let too_large = post_with(addr, COHERE_EMBED, &[("authorization", "Bearer read-token")], &big).await;
-    assert_eq!(too_large.status, 413);
+    assert_eq!(too_large.status, 413, "{}", String::from_utf8_lossy(&too_large.body));
+    let (kind, code, msg) = too_large.error();
+    assert_eq!((kind.as_str(), code.as_str()), ("invalid_request_error", "RESOURCE_EXHAUSTED"));
+    assert!(msg.contains("4096"), "{msg}");
 
     s.stop().await;
 }

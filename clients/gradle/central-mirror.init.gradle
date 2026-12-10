@@ -1,14 +1,22 @@
-// CI only (.github/workflows/ci.yml, java-jni). Maven Central answers the
+// CI only (ci.yml and release.yml, #2478). Maven Central answers the
 // shared addresses of GitHub-hosted runners with HTTP 429 at times, and a
 // cold Gradle cache asks it for every dependency; Gradle's own retries (three
 // attempts, one and two seconds apart) do not outlast such a block. This
-// puts Google's mirror of Maven Central ahead of Central for dependencies.
-// An artifact the mirror lacks (404) still comes from Central itself.
-// Plugins come from the Gradle Plugin Portal (settings.gradle). Local builds
-// do not use this script.
+// puts Google's mirror of Maven Central ahead of the build's repositories:
+// - for dependencies, ahead of Maven Central;
+// - for plugins, ahead of the Gradle Plugin Portal, which redirects to
+//   Central for the plugins' own dependencies that live there
+//   (osdetector-gradle-plugin, os-maven-plugin). The mirror answers 404 for
+//   the plugin markers, so those still come from the portal.
+// An artifact the mirror lacks (404) comes from the next repository. Local
+// builds do not use this script.
 gradle.beforeSettings { settings ->
-    settings.dependencyResolutionManagement.repositories.maven {
-        name = 'mavenCentralMirror'
-        url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+    def mirror = { repositories ->
+        repositories.maven {
+            name = 'mavenCentralMirror'
+            url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+        }
     }
+    mirror(settings.pluginManagement.repositories)
+    mirror(settings.dependencyResolutionManagement.repositories)
 }

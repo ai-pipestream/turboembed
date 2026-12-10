@@ -7,8 +7,12 @@
 #[allow(dead_code)]
 #[path = "pii_release/certs.rs"]
 mod certs;
+#[path = "json_edge/chunks.rs"]
+mod chunks;
 #[path = "json_edge/cohere_embed.rs"]
 mod cohere_embed;
+#[path = "common/mod.rs"]
+mod common;
 #[path = "json_edge/guards.rs"]
 mod guards;
 #[path = "json_edge/http.rs"]
@@ -17,6 +21,8 @@ mod http;
 mod kserve;
 #[path = "json_edge/parity.rs"]
 mod parity;
+#[path = "json_edge/rerank.rs"]
+mod rerank;
 #[path = "json_edge/secure.rs"]
 mod secure;
 
@@ -27,6 +33,14 @@ use kserve::*;
 pub const EMBEDDINGS: &str = turbo_kserve::edge::EMBEDDINGS;
 pub const COHERE_EMBED: &str = turbo_kserve::edge::COHERE_EMBED;
 pub const MODELS: &str = turbo_kserve::edge::MODELS;
+pub const RERANK: &str = turbo_kserve::edge::RERANK;
+pub const CHUNKS: &str = turbo_kserve::edge::CHUNKS;
+
+/// The analysis service's client, connected where `s` answers gRPC.
+pub async fn analysis(s: &Server) -> common::Analysis {
+    let c = common::Analysis::connect(format!("http://{}", s.local_addr())).await.unwrap();
+    c.max_decoding_message_size(MAX)
+}
 
 /// `serve` with the edge listening on a free loopback port.
 pub fn edge(serve: Serve) -> Serve {

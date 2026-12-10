@@ -2,7 +2,10 @@
 //! docs/http-json.md): third-party wire formats for callers outside the
 //! system, each route a thin adapter over one gRPC call the server
 //! already answers. `POST /v1/embeddings` is ModelInfer and
-//! `GET /v1/models` is Capabilities, in the OpenAI spelling.
+//! `GET /v1/models` is Capabilities, in the OpenAI spelling;
+//! `POST /v1/rerank` is RerankAndHighlight in the Cohere and Jina
+//! spelling; `POST /v1/chunks` is AnalyzeDocumentProgressive over the
+//! chunking steps. `POST /v2/embed` is ModelInfer in the Cohere v2 spelling.
 //!
 //! The rules (AGENTS.md): the gRPC API comes first, so a route adds no
 //! feature and computes nothing, and what it needs from a call is in the
@@ -16,36 +19,34 @@
 //! `x-turbo-priority` lanes and `grpc-timeout` deadlines, and it is
 //! counted in the metrics as that call.
 
+mod calls;
+mod chunks;
 mod cohere_embed;
 mod embeddings;
 mod error;
 mod json;
 mod listen;
 mod models;
+mod rerank;
 
 use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::http::{HeaderMap, Method, Request, Response, StatusCode, header};
 use http_body::Body as _;
-use prost::Message;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tonic::Code;
-use tonic::metadata::MetadataMap;
 
 use self::error::Refusal;
+use crate::analysis::Analysis;
 use crate::auth::AuthConfig;
-use crate::deadline::{Deadline, GRPC_TIMEOUT_HEADER, deadline_status};
-use crate::kserve::Inference;
-use crate::priority::PRIORITY_HEADER;
-use crate::proto::grpc_inference_service_server::GrpcInferenceService;
-use crate::proto::{ModelInferRequest, ModelInferResponse};
+use crate::deadline::Deadline;
 use crate::state::State;
 use crate::tls::TlsConfig;
 
@@ -59,14 +60,24 @@ pub const COHERE_EMBED: &str = "/v2/embed";
 /// under it answers that one model.
 pub const MODELS: &str = "/v1/models";
 
+/// `POST`: a Cohere or Jina rerank request, answered by
+/// RerankAndHighlight.
+pub const RERANK: &str = "/v1/rerank";
+
+/// `POST`: a text to cut into chunks and embed, answered by
+/// AnalyzeDocumentProgressive.
+pub const CHUNKS: &str = "/v1/chunks";
+
 /// Every route the edge answers. The tree check that nothing in the
 /// workspace calls the edge reads this list.
-pub const ROUTES: [&str; 3] = [EMBEDDINGS, COHERE_EMBED, MODELS];
+pub const ROUTES: [&str; 5] = [EMBEDDINGS, COHERE_EMBED, MODELS, RERANK, CHUNKS];
 
 /// The gRPC calls the routes make: what a request's bearer token is
 /// checked for, and what it is counted as.
 const MODEL_INFER: &str = "/inference.GRPCInferenceService/ModelInfer";
 const CAPABILITIES: &str = "/turbo.result.v1.AnalysisService/Capabilities";
+const RERANK_AND_HIGHLIGHT: &str = "/turbo.result.v1.AnalysisService/RerankAndHighlight";
+const ANALYZE_PROGRESSIVE: &str = "/turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive";
 
 pub(crate) const JSON: &str = "application/json";
 
@@ -77,6 +88,8 @@ const BODY_IDLE: Duration = Duration::from_secs(30);
 enum Route {
     Embeddings,
     CohereEmbed,
+    Rerank,
+    Chunks,
     Models,
     /// The percent-decoded name under `/v1/models/`.
     Model(String),
@@ -91,6 +104,8 @@ impl Route {
         let (route, takes) = match (path, model) {
             (EMBEDDINGS, _) => (Route::Embeddings, Method::POST),
             (COHERE_EMBED, _) => (Route::CohereEmbed, Method::POST),
+            (RERANK, _) => (Route::Rerank, Method::POST),
+            (CHUNKS, _) => (Route::Chunks, Method::POST),
             (MODELS, _) => (Route::Models, Method::GET),
             (_, Some(id)) => match models::percent_decode(id) {
                 Some(id) => (Route::Model(id), Method::GET),
@@ -113,6 +128,8 @@ impl Route {
     fn grpc_path(&self) -> &'static str {
         match self {
             Route::Embeddings | Route::CohereEmbed => MODEL_INFER,
+            Route::Rerank => RERANK_AND_HIGHLIGHT,
+            Route::Chunks => ANALYZE_PROGRESSIVE,
             Route::Models | Route::Model(_) => CAPABILITIES,
             Route::WrongMethod(_) | Route::Unknown => "",
         }
@@ -126,8 +143,11 @@ pub(crate) struct Edge {
     /// The most bytes a request body, and the ModelInfer message made of
     /// it, may be: gRPC's message limit, under the stream ceiling.
     max_request_bytes: usize,
-    /// The most bytes the ModelInfer answer may be, as gRPC would send it.
+    /// The most bytes a call's answer message may be, as gRPC would send it.
     max_reply_bytes: usize,
+    /// The analysis service's handler, which the server makes after this
+    /// listener is bound; until then its routes answer UNAVAILABLE.
+    analysis: OnceLock<Arc<Analysis>>,
 }
 
 impl Edge {
@@ -137,6 +157,7 @@ impl Edge {
             auth,
             max_request_bytes: max_message_bytes.min(usize::try_from(ceiling).unwrap_or(usize::MAX)),
             max_reply_bytes: crate::config::max_reply_bytes(max_message_bytes),
+            analysis: OnceLock::new(),
         }
     }
 
@@ -154,11 +175,13 @@ impl Edge {
         let out = match route {
             Route::Embeddings => self.embeddings(&parts.headers, body, &mut gone).await,
             Route::CohereEmbed => self.cohere_embed(&parts.headers, body, &mut gone).await,
+            Route::Rerank => self.rerank(&parts.headers, body, &mut gone).await,
+            Route::Chunks => self.chunks(&parts.headers, body, &mut gone).await,
             Route::Models => self.capabilities().map(|caps| models::list(&caps)),
             Route::Model(id) => self.capabilities().and_then(|caps| models::one(&caps, &id)),
             Route::WrongMethod(takes) => Err(Refusal::method(takes)),
             Route::Unknown => Err(Refusal::not_found(format!(
-                "no route {} {}; the routes are POST {EMBEDDINGS}, POST {COHERE_EMBED} and GET {MODELS}",
+                "no route {} {}; the routes are POST {EMBEDDINGS}, POST {COHERE_EMBED}, POST {RERANK}, POST {CHUNKS} and GET {MODELS}",
                 parts.method,
                 parts.uri.path()
             ))),
@@ -182,95 +205,6 @@ impl Edge {
 
     fn capabilities(&self) -> Result<crate::proto::result::CapabilitiesResponse, Refusal> {
         crate::capabilities::listing(&self.state).map_err(|f| Refusal::from_status(&crate::status::to_status(&f, &[])))
-    }
-
-    async fn embeddings(&self, headers: &HeaderMap, body: Body, gone: &mut Gone<'_>) -> Result<String, Refusal> {
-        let body = self.read_body(headers, body).await?;
-        let request = embeddings::parse(&body)?;
-        drop(body);
-        let encoding = request.encoding;
-        let infer = request.into_infer();
-        if infer.encoded_len() > self.max_request_bytes {
-            return Err(Refusal::too_large("the request as a ModelInfer message", self.max_request_bytes));
-        }
-        let answer = self.model_infer(headers, infer, gone).await?;
-        if answer.encoded_len() > self.max_reply_bytes {
-            return Err(Refusal::reply_too_large(self.max_reply_bytes));
-        }
-        // Writing a large batch's numbers takes a while: off the async workers.
-        tokio::task::spawn_blocking(move || embeddings::render(&answer, encoding))
-            .await
-            .map_err(|e| Refusal::internal(format!("the answer's task failed: {e}")))?
-    }
-
-    async fn cohere_embed(&self, headers: &HeaderMap, body: Body, gone: &mut Gone<'_>) -> Result<String, Refusal> {
-        let body = self.read_body(headers, body).await?;
-        let request = cohere_embed::parse(&body)?;
-        drop(body);
-        let caps = self.capabilities().ok();
-        let bundle = caps.as_ref().and_then(|c| c.bundles.iter().find(|b| b.name == request.model));
-        let warning = cohere_embed::input_type_warning(request.input_type, bundle.map(|b| b.roles.as_slice()));
-        let int8_width = match request.output_dimension {
-            Some(d) if d > 0 => usize::try_from(d).ok(),
-            _ => bundle.and_then(|b| b.widths.first().copied()).map(|w| w as usize),
-        };
-        let mut answers = Vec::new();
-        for mode in request.quant_modes() {
-            let infer = request.to_infer(mode, int8_width);
-            if infer.encoded_len() > self.max_request_bytes {
-                return Err(Refusal::too_large("the request as a ModelInfer message", self.max_request_bytes));
-            }
-            let answer = self.model_infer(headers, infer, gone).await?;
-            if answer.encoded_len() > self.max_reply_bytes {
-                return Err(Refusal::reply_too_large(self.max_reply_bytes));
-            }
-            answers.push(cohere_embed::extract_pass(mode, &answer)?);
-            drop(answer);
-        }
-        tokio::task::spawn_blocking(move || cohere_embed::render(&request, &answers, warning.as_deref()))
-            .await
-            .map_err(|e| Refusal::internal(format!("the answer's task failed: {e}")))?
-    }
-
-    /// One ModelInfer, made as the gRPC handler is called over the wire:
-    /// the request's `x-turbo-priority` as its metadata, and its
-    /// `grpc-timeout` as the deadline the handler reads and the call is
-    /// cut at.
-    async fn model_infer(
-        &self,
-        headers: &HeaderMap,
-        infer: ModelInferRequest,
-        gone: &mut Gone<'_>,
-    ) -> Result<ModelInferResponse, Refusal> {
-        let refused = |status: tonic::Status| Refusal::from_status(&status);
-        let mut metadata = HeaderMap::new();
-        for name in [PRIORITY_HEADER, GRPC_TIMEOUT_HEADER] {
-            if let Some(value) = headers.get(name) {
-                metadata.insert(name, value.clone());
-            }
-        }
-        let deadline = Deadline::from_headers(&metadata).map_err(refused)?;
-        if deadline.is_expired() {
-            self.state.metrics.record_cancelled_before_exec();
-            return Err(refused(deadline_status()));
-        }
-        gone.deadline = Some(deadline.clone());
-        let mut call = tonic::Request::from_parts(MetadataMap::from_headers(metadata), Default::default(), infer);
-        call.extensions_mut().insert(deadline.clone());
-        let inference = Inference { state: self.state.clone() };
-        let answered = inference.model_infer(call);
-        let out = match deadline.hard_at() {
-            Some(at) => tokio::select! {
-                biased;
-                out = answered => out,
-                () = tokio::time::sleep_until(at) => {
-                    deadline.trip();
-                    Err(deadline_status())
-                }
-            },
-            None => answered.await,
-        };
-        out.map(tonic::Response::into_inner).map_err(refused)
     }
 
     /// The whole request body, refused once it passes the request limit.
@@ -342,6 +276,7 @@ fn ok(json: String) -> Response<Body> {
 /// The edge's listener while it serves.
 pub(crate) struct Listener {
     pub(crate) addr: SocketAddr,
+    edge: Arc<Edge>,
     stop: Option<oneshot::Sender<()>>,
     task: JoinHandle<()>,
 }
@@ -352,18 +287,25 @@ pub(crate) async fn start(listen: SocketAddr, edge: Edge, tls: Option<&TlsConfig
     let tcp = TcpListener::bind(listen).await.map_err(|e| format!("HTTP listen on {listen}: {e}"))?;
     let addr = tcp.local_addr().map_err(|e| format!("HTTP listen on {listen}: {e}"))?;
     let edge = Arc::new(edge);
+    let answering = edge.clone();
     let router = axum::Router::new().fallback_service(tower::service_fn(move |req: Request<Body>| {
-        let edge = edge.clone();
+        let edge = answering.clone();
         async move { Ok::<_, Infallible>(edge.answer(req).await) }
     }));
     let (stop, stopped) = oneshot::channel::<()>();
     let task = listen::spawn(tcp, tls, router, async move {
         let _ = stopped.await;
     })?;
-    Ok(Listener { addr, stop: Some(stop), task })
+    Ok(Listener { addr, edge, stop: Some(stop), task })
 }
 
 impl Listener {
+    /// Gives the routes the analysis service's handler, once the server
+    /// has made it.
+    pub(crate) fn serve_analysis(&self, analysis: Arc<Analysis>) {
+        let _ = self.edge.analysis.set(analysis);
+    }
+
     /// Stops accepting; requests in flight go on.
     pub(crate) fn close(&mut self) {
         if let Some(stop) = self.stop.take() {
