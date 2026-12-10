@@ -229,7 +229,6 @@ fn build_pipeline(
         ),
     };
     let open_span = config::open_span(req.open_span.as_ref()).map_err(plain)?;
-    let relations = config::relations(req.relations.as_ref());
     compile_analyzer_with_state(
         initial_doc,
         &step_names,
@@ -241,9 +240,10 @@ fn build_pipeline(
             redaction: redaction.as_ref(),
             open_span,
             ensemble: req.open_span.as_ref().and_then(|s| s.ensemble.as_ref()),
-            relations,
+            relations: config::relations(req.relations.as_ref()),
             relation_model: &req.relation_model,
             vocabulary: req.vocabulary.as_ref(),
+            chunk_budget: req.chunk_budget.as_ref(),
             scope,
         },
     )

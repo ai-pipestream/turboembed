@@ -212,4 +212,4 @@ impl Drop for DocGuard {
 }
 
 #[cfg(test)]
-mod package_tests;
+pub(crate) mod package_tests;

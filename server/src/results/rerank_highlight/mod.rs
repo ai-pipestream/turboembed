@@ -93,6 +93,9 @@ pub(crate) async fn rerank_and_highlight(
     if req.candidates.len() as u64 > MAX_RERANK_ITEMS {
         return Err(over("max_rerank_items", "candidates", req.candidates.len() as u64));
     }
+    if req.highlight_min_score.is_some_and(|s| !s.is_finite()) {
+        return Err(bad("highlight_min_score must be finite"));
+    }
 
     let (_, rerank_loaded) = state.ready(rerank_name, "")?;
     if rerank_loaded.task != TURBO_TASK_RERANK {
@@ -155,6 +158,9 @@ pub(crate) async fn rerank_and_highlight(
                 .then_with(|| b.raw_logit.total_cmp(&a.raw_logit))
                 .then_with(|| a.input_index.cmp(&b.input_index))
         });
+        if req_c.top_n > 0 {
+            results.truncate(req_c.top_n as usize);
+        }
         Ok(results)
     })
     .await
@@ -180,6 +186,11 @@ pub(crate) async fn rerank_and_highlight(
         )
         .await?
     };
+    if let Some(least) = req.highlight_min_score {
+        for result in &mut results {
+            result.highlights.retain(|h| h.score >= least);
+        }
+    }
 
     Ok(RerankAndHighlightResponse {
         query: req.query.clone(),

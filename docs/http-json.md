@@ -3,8 +3,9 @@
 `turbo-kserve` is a gRPC server. For callers outside the system that
 speak a third-party HTTP/JSON wire format and cannot be changed (RAG
 frameworks, evaluation harnesses, editors, anything written against the
-OpenAI embeddings API), it can also answer a small set of HTTP/JSON
-routes on a separate listener. The listener is off unless
+OpenAI embeddings API or the Cohere and Jina rerank API), and for
+outside adopters who want chunking without a gRPC client, it can also
+answer a small set of HTTP/JSON routes on a separate listener. The listener is off unless
 `--http-listen ADDR:PORT` (`TURBO_KSERVE_HTTP_LISTEN`) is given.
 
 ```sh
@@ -44,6 +45,8 @@ These routes are an edge, not a second API ([AGENTS.md](../AGENTS.md)).
 |---|---|
 | `POST /v1/embeddings` | `inference.GRPCInferenceService/ModelInfer` ([kserve.md](kserve.md)) |
 | `GET /v1/models`, `GET /v1/models/{name}` | `turbo.result.v1.AnalysisService/Capabilities` ([grpc-analysis.md](grpc-analysis.md)) |
+| `POST /v1/rerank` | `turbo.result.v1.AnalysisService/RerankAndHighlight` ([grpc-analysis.md](grpc-analysis.md), Rerank and highlight) |
+| `POST /v1/chunks` | `turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive` ([grpc-analysis.md](grpc-analysis.md)) |
 
 ## POST /v1/embeddings
 
@@ -114,6 +117,141 @@ is still loading is not listed. `GET /v1/models/{name}` answers the one
 model object, or a 404 for a name the list does not have. A name with a
 `/` in it may be written as it is or with `%2F`.
 
+## POST /v1/rerank
+
+The request is a Cohere v2 rerank request, which is also Jina's. It must
+be sent as `Content-Type: application/json`.
+
+```sh
+curl -s http://127.0.0.1:8080/v1/rerank \
+  -H 'Content-Type: application/json' \
+  -d '{"model": "bge-reranker-base", "query": "reset a password",
+       "documents": ["Open Settings to reset it.", "Tomatoes need sun."],
+       "top_n": 1, "relevant_spans": {"mode": "enabled"}}'
+```
+
+| Field | Meaning | In the `RerankAndHighlight` request |
+|---|---|---|
+| `model` | Required. The served rerank model's name, as `GET /v1/models` lists it. | `rerank_model` |
+| `query` | Required. The query every document is scored against. | `query` |
+| `documents` | Required. An array of strings, or of objects with a `text` string. The two may be mixed. | `candidates`, one per document, each its `text` |
+| `top_n` | The most results answered, best first. Left out or 0, every document is answered. | `top_n` |
+| `return_documents` | `true` answers each result with its `document`. `false` is the default, as in Cohere's API; a Jina client that wants the text back sets it. | Not sent: the text is the request's own. |
+| `relevant_spans` | An object. `mode` (required) is `"enabled"` or `"disabled"`. Enabled, each result is answered with the spans of its text that carry the match. `max_spans` is the most spans per result (2 when left out). `threshold` leaves out a span scoring under it. | `highlight_mode` `AUTO` (else `NONE`), `highlight_top_k` the number of documents, `max_snippets_per_candidate`, `highlight_min_score`, and `offsets` `OFFSET_MODE_CODE_POINT` |
+
+Any other field is refused by name with a 400. That includes Cohere's
+`max_tokens_per_doc` and `priority` and Jina's `max_chunks_per_doc` and
+`rank_fields` with a value: the call has no option they would set, and
+a document longer than the model's window is scored as the call scores
+it. `null` for one of them, or for an optional field, is the field left
+out. Use the `x-turbo-priority` header for the lane a request waits in.
+
+```json
+{
+  "model": "bge-reranker-base",
+  "results": [
+    {
+      "index": 0,
+      "relevance_score": 0.9731,
+      "relevant_spans": [{"start": 0, "end": 26, "score": 0.81}]
+    }
+  ]
+}
+```
+
+`results` is the call's `results` in the call's order: best first by
+calibrated probability, then by raw score, then by input order. `index`
+is the document's place in the request (`input_index`).
+`relevance_score` is the call's `calibrated_probability`, a number from
+0 to 1: the model's score through the calibration its bundle ships
+(`calibration.tcal`), or through the plain logistic function when the
+bundle ships none. Each number is the shortest decimal that reads back
+as the same float64. `document` is `{"text": ...}`, present only with
+`return_documents`. `relevant_spans` is present only when the request
+enabled it, and may be empty; each entry is one of the call's
+`highlights`: `start` and `end` are offsets into the document's text in
+Unicode code points (`end` exclusive), and `score` is the highlight's
+score on the highlight mode's own scale, which is not the scale of
+`relevance_score`. The answer has no `id`, `meta` or `usage`: the call
+answers none of them.
+
+A calibration sent with the request, an embedding or extractive QA
+model for the highlights, sentence spans given by the caller, offsets
+in UTF-8 or UTF-16 and the conformal p-value are on the gRPC call.
+
+## POST /v1/chunks
+
+This route is turboembed's own, for an outside adopter who wants a text
+cut into chunks sized for a model, with each chunk's vector, in one
+request. It must be sent as `Content-Type: application/json`.
+
+```sh
+curl -s http://127.0.0.1:8080/v1/chunks \
+  -H 'Content-Type: application/json' \
+  -d '{"model": "all-minilm-l6-v2", "max_tokens": 128,
+       "text": "# Notes\n\nA first paragraph. A second sentence.\n\n## More\n\nAnother paragraph."}'
+```
+
+| Field | Meaning | In the `AnalyzeDocumentProgressive` request |
+|---|---|---|
+| `model` | Required. The served embedding model's name. Its tokenizer counts the budget, and it embeds the chunks. | `model` |
+| `text` | Required. The document, as plain text or Markdown. | `text` |
+| `max_tokens` | The most tokens of the model's one chunk may hold. Left out or 0, the model's window. | `chunk_budget.max_tokens` |
+| `target_tokens` | The size the chunker aims for. Left out or 0, half of `max_tokens`. | `chunk_budget.target_tokens` |
+| `offsets` | The unit of `start` and `end`: `"utf8"` (bytes, the default), `"utf16"` (code units) or `"code_point"`. | `offsets`, and `typed_result.offsets` |
+| `return_embeddings` | `false` leaves the vectors out and does not compute them. `true` is the default. | Whether `steps` ends in `turbo:chunk-vectors` |
+
+The call runs the steps `turbo-structure:blocks`,
+`turbo-sentdetect:rules`, `turbo-tokenize:uax29-untyped`,
+`turbo:structure-boundaries`, `turbo:subwords`, `turbo:chunker` and,
+unless `return_embeddings` is `false`, `turbo:chunk-vectors`, and asks
+for the typed projection of the source view (`typed_result`). Any other
+field is refused by name with a 400, and `null` for an optional field
+is the field left out.
+
+```json
+{
+  "object": "list",
+  "model": "all-minilm-l6-v2",
+  "offsets": "utf8",
+  "data": [
+    {"object": "chunk", "index": 0, "start": 0, "end": 78, "level": 1, "parent": null,
+     "tokens": 21, "over_budget": false, "embedding": [0.0123, -0.0456]},
+    {"object": "chunk", "index": 1, "start": 0, "end": 49, "level": 0, "parent": 0,
+     "tokens": 13, "over_budget": false, "embedding": [0.0789, 0.0012]}
+  ]
+}
+```
+
+`data` is the `turbo:chunks` layer of the call's typed projection, row
+for row in the layer's order. `start` and `end` are the row's span of
+`text` in the request's `offsets` (`end` exclusive): the text of a
+chunk is that slice of the text sent, and the answer does not repeat
+it. `level` 0 is a chunk to index. In a text with headings, each
+top-level section is also answered as a `level` 1 row placed before the
+chunks cut from it; those chunks name it in `parent` (its `index`), and
+a row with no section above it has `parent` `null`. `tokens` is the
+row's count of the model's tokens (`model_tokens`), and `over_budget`
+is `true` for a row that holds more than `max_tokens`: a section row
+may, and a chunk does only when one unit the chunker never cuts, such
+as a single sentence, is over the budget alone. `embedding` is the
+row's entry in the `turbo:embeddings<turbo:chunks>` layer: the vector
+pooled over the row's tokens from one encoder pass over each window of
+the text (late pooling), not from a pass per chunk, as float32 numbers
+in their shortest exact decimal, or `null` for a row with no token of
+the model's. With `return_embeddings` `false` the key is
+absent. An empty `text` answers an empty `data`.
+
+A `max_tokens` over the model's window, one that leaves no room for
+text beside the model's special tokens, and a `target_tokens` over
+`max_tokens` are the call's `TURBO_E_INVALID_ARGUMENT`, a 400. A step
+that fails ends the request with that step's failure (the first
+`step_failed` event of the call) under its own status, and no chunks.
+
+Named profiles, the other layers of the projection (sentences, tokens,
+structure, entities), a structure seed from a parser, PII output and
+the events of the stream as they happen are on the gRPC call.
+
 ## Headers
 
 | Header | Meaning |
@@ -133,8 +271,9 @@ terminates TLS, since a bearer token sent in plaintext can be read on
 the way.
 
 A request body may be as large as one gRPC message
-(`--max-message-bytes`, 64 MiB by default), and so may the `ModelInfer`
-message it becomes. The answer may be as large as a gRPC reply.
+(`--max-message-bytes`, 64 MiB by default), and so may the gRPC
+message it becomes. The answer may be as large as a gRPC reply; for
+`POST /v1/chunks` that limit holds each event of the call's stream.
 
 Cross-origin browser calls are not served: there is no CORS answer, and
 a body that is not sent as `application/json` is refused with a 415
@@ -170,7 +309,7 @@ cannot mend is a 4xx.
 
 | HTTP | `type` | When |
 |---|---|---|
-| 400 | `invalid_request_error` | The body is not the JSON the route takes; `INVALID_ARGUMENT`; `TURBO_E_CAPACITY` (too many rows, or a row too long); `TURBO_E_UNSUPPORTED_OPTION` (a `dimensions` the model does not declare), which gRPC answers `UNIMPLEMENTED`; an answer over the reply limit |
+| 400 | `invalid_request_error` | The body is not the JSON the route takes; `INVALID_ARGUMENT`; `TURBO_E_CAPACITY` (too many rows, or a row too long); `TURBO_E_UNSUPPORTED_OPTION` (a `dimensions` the model does not declare, or a model whose task is not the route's, such as an embedding model sent to `POST /v1/rerank`), which gRPC answers `UNIMPLEMENTED`; an answer over the reply limit |
 | 401 | `authentication_error` | `UNAUTHENTICATED`: no bearer token, or a wrong one. Sent with `WWW-Authenticate: Bearer`. |
 | 403 | `permission_error` | `PERMISSION_DENIED` |
 | 404 | `invalid_request_error` | No such route; `NOT_FOUND`: no served model of that name |
@@ -180,7 +319,7 @@ cannot mend is a 4xx.
 | 415 | `invalid_request_error` | The body was not sent as `application/json` |
 | 429 | `rate_limit_error` | `TURBO_E_BUSY`: every session is held, or the model's queue is full. Sent with `Retry-After: 1`. gRPC answers it `UNAVAILABLE`. |
 | 500 | `server_error` | `INTERNAL`, `UNKNOWN`, `DATA_LOSS` |
-| 503 | `server_error` | `FAILED_PRECONDITION` and `UNAVAILABLE`: the model is not loaded yet, or a device is away |
+| 503 | `server_error` | `FAILED_PRECONDITION` and `UNAVAILABLE`: the model is not loaded yet, a device is away, or the server is still starting |
 | 504 | `server_error` | `DEADLINE_EXCEEDED`: the request's `grpc-timeout` passed |
 
 ## Metrics
@@ -189,10 +328,15 @@ A request to a route is counted in `turbo_kserve_rpc_requests_total`
 and its latency histogram as the gRPC call the route makes, under the
 gRPC status code its answer stands for ([metrics.md](metrics.md)): a
 JSON embeddings request is one `inference.GRPCInferenceService/ModelInfer`
-call. The per-model series count it as they count any `ModelInfer`.
+call, a rerank request one
+`turbo.result.v1.AnalysisService/RerankAndHighlight` call and a chunks
+request one `turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive`
+call. The per-model series count a JSON embeddings request as they
+count any `ModelInfer`.
 
-A request that matches no route (404 for an unknown path, 405 for a
-known path with the wrong method, or 401 before routing) is counted
-under the fixed `rpc_method="_OTHER"` label (`NOT_FOUND`,
-`UNIMPLEMENTED`, or `UNAUTHENTICATED`), so scans show up in metrics
-without growing series cardinality with invented paths.
+A request that matches no route is counted under the fixed
+`rpc_method="_OTHER"` label: `NOT_FOUND` for an unknown path,
+`UNIMPLEMENTED` for a known path with the wrong method, and
+`UNAUTHENTICATED` when that unrouted request has no token. Invented
+paths do not grow series cardinality. A missing or wrong token on a
+route that does match is counted as that route's gRPC call, as over gRPC.

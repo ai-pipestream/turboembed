@@ -5,7 +5,7 @@
 use super::refused;
 use crate::proto::result::OffsetMode;
 use crate::results::disclosure::Disclosure;
-use crate::sink::{DEFAULT_SINK_QUEUE_BYTES, DEFAULT_SINK_QUEUE_ITEMS, SinkConfig, SinkTyped};
+use crate::sink::{DEFAULT_SINK_QUEUE_BYTES, DEFAULT_SINK_QUEUE_ITEMS, SinkConfig, SinkSearch, SinkTyped};
 
 pub const ENV_SINK_ENDPOINT: &str = "TURBO_KSERVE_SINK_ENDPOINT";
 pub const ENV_SINK_QUEUE_ITEMS: &str = "TURBO_KSERVE_SINK_QUEUE_ITEMS";
@@ -15,6 +15,7 @@ pub const ENV_SINK_TYPED_OFFSETS: &str = "TURBO_KSERVE_SINK_TYPED_OFFSETS";
 pub const ENV_SINK_TYPED_VIEW: &str = "TURBO_KSERVE_SINK_TYPED_VIEW";
 pub const ENV_SINK_PII_OUTPUT: &str = "TURBO_KSERVE_SINK_PII_OUTPUT";
 pub const ENV_SINK_SEARCH_PROJECTION: &str = "TURBO_KSERVE_SINK_SEARCH_PROJECTION";
+pub const ENV_SINK_SEARCH_QUALITY: &str = "TURBO_KSERVE_SINK_SEARCH_QUALITY";
 
 /// The sink flags as given on the command line, before their variables.
 #[derive(Default)]
@@ -24,6 +25,7 @@ pub(super) struct SinkFlags {
     bytes: Option<String>,
     documents: Option<bool>,
     search_projection: Option<bool>,
+    search_quality: Option<bool>,
     typed_offsets: Option<String>,
     typed_view: Option<String>,
     pii_output: Option<String>,
@@ -52,6 +54,12 @@ impl SinkFlags {
                 }
                 return Ok(true);
             }
+            "--sink-search-quality" => {
+                if inline || self.search_quality.replace(true).is_some() {
+                    return Err("--sink-search-quality takes no value and may be given once".into());
+                }
+                return Ok(true);
+            }
             "--sink-endpoint" => &mut self.endpoint,
             "--sink-queue-items" => &mut self.items,
             "--sink-queue-bytes" => &mut self.bytes,
@@ -68,7 +76,7 @@ impl SinkFlags {
     pub(super) fn resolve(
         self,
         env: impl Fn(&str) -> Option<String>,
-    ) -> Result<(Option<SinkConfig>, Option<SinkTyped>), String> {
+    ) -> Result<(Option<SinkConfig>, Option<SinkSearch>), String> {
         let from_env = |slot: Option<String>, k: &str| slot.or_else(|| env(k).filter(|v| !v.is_empty()));
         let items = from_env(self.items, ENV_SINK_QUEUE_ITEMS);
         let bytes = from_env(self.bytes, ENV_SINK_QUEUE_BYTES);
@@ -88,6 +96,10 @@ impl SinkFlags {
         };
         let documents = parse_bool(self.documents, ENV_SINK_DOCUMENTS)?;
         let search_projection = parse_bool(self.search_projection, ENV_SINK_SEARCH_PROJECTION)?;
+        let measure_quality = parse_bool(self.search_quality, ENV_SINK_SEARCH_QUALITY)?;
+        if measure_quality && !search_projection {
+            return Err("--sink-search-quality needs --sink-search-projection".into());
+        }
         let Some(endpoint) = from_env(self.endpoint, ENV_SINK_ENDPOINT) else {
             if items.is_some() || bytes.is_some() {
                 return Err("--sink-queue-items and --sink-queue-bytes need --sink-endpoint".into());
@@ -115,7 +127,10 @@ impl SinkFlags {
             (None, Some(_)) => return Err("--sink-typed-view needs --sink-typed-offsets".into()),
             (Some(offsets), view) => Some(SinkTyped { view: typed_view_of(view)?, offsets: offset_mode(&offsets)? }),
         };
-        let sp = search_projection.then(|| typed.unwrap_or(SinkTyped { view: 0, offsets: OffsetMode::Utf8 }));
+        let sp = search_projection.then(|| SinkSearch {
+            on: typed.unwrap_or(SinkTyped { view: 0, offsets: OffsetMode::Utf8 }),
+            measure_quality,
+        });
         Ok((
             Some(SinkConfig {
                 endpoint,
@@ -148,5 +163,51 @@ fn typed_view_of(v: Option<String>) -> Result<u32, String> {
     match v.parse::<u16>() {
         Ok(n) => Ok(u32::from(n)),
         Err(_) => Err(refused("--sink-typed-view", &v, "a view index from 0 to 65535")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Args, ENV_SINK_ENDPOINT};
+    use super::*;
+
+    #[test]
+    fn the_sink_search_quality_switch_needs_the_search_projection() {
+        let base = "--listen 127.0.0.1:0 --model bundle=/b/a,device=0,sessions=1 --sink-endpoint http://s:1";
+        let args = |s: &str| Args::parse_with(s.split_whitespace().map(String::from), |_| None);
+        let search = |s: &str| args(&format!("{base} {s}")).map(|a| a.sink_search_projection);
+        let on = SinkTyped { view: 0, offsets: OffsetMode::Utf8 };
+        assert_eq!(search("").unwrap(), None);
+        assert_eq!(search("--sink-search-projection").unwrap(), Some(SinkSearch { on, measure_quality: false }));
+        let both = search("--sink-search-projection --sink-search-quality").unwrap();
+        assert_eq!(both, Some(SinkSearch { on, measure_quality: true }));
+        let on = SinkTyped { view: 1, offsets: OffsetMode::Utf16 };
+        let typed = "--sink-typed-offsets utf16 --sink-typed-view 1 --sink-search-quality --sink-search-projection";
+        assert_eq!(search(typed).unwrap(), Some(SinkSearch { on, measure_quality: true }));
+        for bad in [
+            "--sink-search-quality",
+            "--sink-search-projection --sink-search-quality --sink-search-quality",
+            "--sink-search-projection --sink-search-quality=yes",
+        ] {
+            assert!(search(bad).is_err(), "{bad}");
+        }
+        let e = search("--sink-search-quality").unwrap_err();
+        assert!(e.contains("--sink-search-quality needs --sink-search-projection"), "{e}");
+        let alone = "--listen 127.0.0.1:0 --model bundle=/b/a,device=0,sessions=1";
+        let e = args(&format!("{alone} --sink-search-projection --sink-search-quality")).unwrap_err();
+        assert!(e.contains("need --sink-endpoint"), "{e}");
+        let env = |quality: &'static str| {
+            move |k: &str| match k {
+                ENV_SINK_ENDPOINT => Some("http://env:9".to_string()),
+                ENV_SINK_SEARCH_PROJECTION => Some("true".to_string()),
+                ENV_SINK_SEARCH_QUALITY => Some(quality.to_string()),
+                _ => None,
+            }
+        };
+        let parsed = |quality| Args::parse_with(alone.split_whitespace().map(String::from), env(quality));
+        assert!(parsed("1").unwrap().sink_search_projection.unwrap().measure_quality);
+        assert!(!parsed("0").unwrap().sink_search_projection.unwrap().measure_quality);
+        assert!(!parsed("").unwrap().sink_search_projection.unwrap().measure_quality);
+        assert!(parsed("maybe").is_err());
     }
 }
