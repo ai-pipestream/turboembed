@@ -40,12 +40,22 @@ fn check(grammar: &TimeAnnotator, language: &str, rows: &[Row<'_>]) {
         if query != want {
             misses.push(format!("query {text:?}: got {query:?}, want {want:?}"));
         }
-        // A time without a relation is a plain range filter.
+        // A time without a relation is a plain range filter. The filter
+        // span is the same bytes as its surface on the source text, which
+        // a non-ASCII sign or weekday makes observable.
         for filter in &plan.filters {
             if let StructuredFilterPayload::Temporal(t) = &filter.payload {
                 let plain = t.modifier.relation == Plain;
                 if plain != (filter.comparison == QueryComparisonOp::Range) {
                     misses.push(format!("query {text:?}: {:?} with {:?}", filter.comparison, t.modifier.relation));
+                }
+                if text.get(filter.span.range()) != Some(filter.surface.as_str()) {
+                    misses.push(format!(
+                        "query {text:?}: span {:?} is {:?}, surface {:?}",
+                        filter.span.range(),
+                        text.get(filter.span.range()),
+                        filter.surface
+                    ));
                 }
             }
         }
@@ -178,4 +188,156 @@ fn a_quote_marker_a_bracket_and_a_sign_at_a_line_end_compare_nothing() {
             ("mail\nlimit > 2016", &[("> 2016", After)]),
         ],
     );
+}
+
+/// A weekday the grammar accepts stays bound after every sign, glued or
+/// spaced. A line break or punctuation between the sign and the weekday
+/// leaves the day plain, and a sign that ends another operator (`->`,
+/// `=>`, `!>`, `<>`) does not take the day.
+#[test]
+fn a_real_weekday_stays_bound_unless_the_sign_cannot_reach_it() {
+    check(
+        &TimeAnnotator::english(),
+        "en",
+        &[
+            ("status \u{2265} monday", &[("\u{2265} monday", Since)]),
+            ("status\u{2265}monday", &[("\u{2265}monday", Since)]),
+            ("status <=monday", &[("<=monday", Until)]),
+            ("status >= monday", &[(">= monday", Since)]),
+            ("status > monday", &[("> monday", After)]),
+            ("status < monday", &[("< monday", Before)]),
+            ("status \u{2264}\nmonday", &[("monday", Plain)]),
+            ("status >=\nmonday", &[("monday", Plain)]),
+            ("status >\r\nmonday", &[("monday", Plain)]),
+            ("status >, monday", &[("monday", Plain)]),
+            ("status \u{2265}, monday", &[("monday", Plain)]),
+            ("-> monday", &[("monday", Plain)]),
+            ("=>monday", &[("monday", Plain)]),
+            ("!> monday", &[("monday", Plain)]),
+            ("<>monday", &[("monday", Plain)]),
+            ("monday \u{2265} 3pm", &[("monday \u{2265} 3pm", Since)]),
+            (">= monday and <= friday", &[(">= monday", Since), ("<= friday", Until)]),
+        ],
+    );
+    check(
+        &TimeAnnotator::spanish(),
+        "es",
+        &[
+            ("fecha \u{2265} el lunes", &[("\u{2265} el lunes", Since)]),
+            ("fecha \u{2265}el lunes", &[("\u{2265}el lunes", Since)]),
+            ("fecha <=el lunes", &[("<=el lunes", Until)]),
+            ("fecha >= el lunes", &[(">= el lunes", Since)]),
+            ("fecha > el lunes", &[("> el lunes", After)]),
+            ("fecha < el lunes", &[("< el lunes", Before)]),
+            ("fecha \u{2264} el lunes", &[("\u{2264} el lunes", Until)]),
+            ("fecha \u{2a7d} el lunes", &[("\u{2a7d} el lunes", Until)]),
+            ("fecha \u{2a7e} el lunes", &[("\u{2a7e} el lunes", Since)]),
+            ("fecha \u{2265} el mi\u{00e9}rcoles", &[("\u{2265} el mi\u{00e9}rcoles", Since)]),
+            ("fecha \u{2264} el s\u{00e1}bado", &[("\u{2264} el s\u{00e1}bado", Until)]),
+            ("fecha \u{2265}\nel lunes", &[("lunes", Plain)]),
+            ("fecha >=\nel lunes", &[("lunes", Plain)]),
+            ("fecha >\r\nel lunes", &[("lunes", Plain)]),
+            ("fecha \u{2265}, el lunes", &[("lunes", Plain)]),
+            ("fecha >, el lunes", &[("lunes", Plain)]),
+            ("-> el lunes", &[("lunes", Plain)]),
+            ("->lunes", &[("lunes", Plain)]),
+            ("=> el lunes", &[("lunes", Plain)]),
+            ("<>lunes", &[("lunes", Plain)]),
+            ("reuni\u{00f3}n el lunes \u{2264} las 3 km", &[("lunes", Plain)]),
+            ("no, \u{2265} el lunes", &[("\u{2265} el lunes", Since)]),
+            ("fecha (\u{2264} el lunes)", &[("\u{2264} el lunes", Until)]),
+            ("> el lunes y \u{2265} las 3 km", &[("> el lunes", After)]),
+            ("lunes \u{2265} las 3 km y \u{2264} el martes", &[("lunes", Plain), ("\u{2264} el martes", Until)]),
+        ],
+    );
+}
+
+/// A window that begins at an earlier sign, a bracket or a quote still
+/// keeps a later sign's bound, and does not read that later sign when it
+/// is glued to the closing mark.
+#[test]
+fn an_earlier_window_keeps_a_second_sign_and_adds_no_bound() {
+    check(
+        &TimeAnnotator::english(),
+        "en",
+        &[
+            ("<td class=\"c 5\"> \u{2265} monday", &[("\u{2265} monday", Since)]),
+            ("<td class=\"c 5\">\u{2265}monday", &[("monday", Plain)]),
+            ("<2 days ago> \u{2265} monday", &[("2 days ago", Plain), ("\u{2265} monday", Since)]),
+            ("<2 days ago>\u{2265} monday", &[("2 days ago", Plain), ("monday", Plain)]),
+            ("mail\n> \u{2265} monday", &[("\u{2265} monday", Since)]),
+            ("mail\n>\u{2265} monday", &[("monday", Plain)]),
+            ("seen 5\"> \u{2265} monday", &[("\u{2265} monday", Since)]),
+            ("limit <2016 and count> \u{2265} monday", &[("<2016", Before), ("\u{2265} monday", Since)]),
+        ],
+    );
+    check(
+        &TimeAnnotator::spanish(),
+        "es",
+        &[
+            ("<td class=\"c 5\"> \u{2265} el lunes", &[("\u{2265} el lunes", Since)]),
+            ("<td class=\"c 5\">\u{2265} el lunes", &[("lunes", Plain)]),
+            ("mail\n> \u{2265} el lunes", &[("\u{2265} el lunes", Since)]),
+            ("mail\n>\u{2265} el lunes", &[("lunes", Plain)]),
+            ("visto 5\"> \u{2265} el lunes", &[("\u{2265} el lunes", Since)]),
+            ("informe <resumen> lunes \u{2265} las 3", &[("lunes \u{2265} las 3", Since)]),
+            ("no avance del lunes \u{2265} las 3 km", &[("lunes", Plain)]),
+            ("no el lunes \u{2265} las 3 km", &[("lunes", Plain)]),
+        ],
+    );
+}
+
+/// `no` or `not` flips one signed weekday and keeps that day in the same
+/// filter. It does not add a second bound.
+#[test]
+fn negation_flips_one_signed_weekday_and_keeps_the_day() {
+    let reference = DateTime::midnight(Date::new(2026, 7, 14).unwrap());
+    let spanish = TimeAnnotator::spanish();
+    let english = TimeAnnotator::english();
+    let es = OnePassQueryAnalyzer::builder()
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .with_default_language("es")
+        .build()
+        .unwrap();
+    let en = OnePassQueryAnalyzer::builder()
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .with_default_language("en")
+        .build()
+        .unwrap();
+    let mut misses = Vec::new();
+    for (grammar, analyzer, text, surface, relation) in [
+        (&spanish, &es, "no \u{2265} el lunes", "no \u{2265} el lunes", Before),
+        (&spanish, &es, "no > el lunes", "no > el lunes", Before),
+        (&spanish, &es, "no >= el lunes", "no >= el lunes", Before),
+        (&spanish, &es, "no \u{2264} el lunes", "no \u{2264} el lunes", Since),
+        (&spanish, &es, "no\u{2265}el lunes", "no\u{2265}el lunes", Before),
+        (&english, &en, "not >= monday", "not >= monday", Before),
+        (&english, &en, "not > monday", "not > monday", Before),
+        (&english, &en, "not \u{2264} monday", "not \u{2264} monday", Since),
+    ] {
+        let times = grammar.find(text, ViewId::SOURCE, Some(reference));
+        let day = if text.contains("lunes") { "lunes" } else { "monday" };
+        let document: Vec<_> =
+            times.spans.iter().map(|(ix, span)| (&text[span.range()], times.get(ix).modifier.relation)).collect();
+        if !document.iter().any(|(span, _)| span.contains(day)) {
+            misses.push(format!("document {text:?} dropped {day}: {document:?}"));
+        }
+        let plan = analyzer.analyze(text).unwrap();
+        let query: Vec<_> = plan
+            .filters
+            .iter()
+            .filter_map(|filter| match &filter.payload {
+                StructuredFilterPayload::Temporal(t) => {
+                    let round_trip = text.get(filter.span.range()) == Some(filter.surface.as_str());
+                    Some((filter.surface.as_str(), t.modifier.relation, round_trip))
+                }
+                _ => None,
+            })
+            .collect();
+        let want = vec![(surface, relation, true)];
+        if query != want {
+            misses.push(format!("query {text:?}: got {query:?}, want {want:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
