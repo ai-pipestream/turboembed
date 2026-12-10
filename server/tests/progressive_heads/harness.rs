@@ -71,6 +71,7 @@ pub fn request(text: &str, profile: &str, steps: &[&str]) -> AnalyzePipelineRequ
         relation_model: String::new(),
         vocabulary: None,
         typed_result: None,
+        chunk_budget: None,
         query: None,
     }
 }

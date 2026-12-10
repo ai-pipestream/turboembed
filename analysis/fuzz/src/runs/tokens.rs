@@ -5,6 +5,7 @@
 
 use turbo_analysis::{Analyzer, Annotator, Document, Key, Provenance, View};
 use turbo_analysis_layers::{Confidence, Tokens};
+use turbo_goldens::expect::upstream::SIMPLE_KEEP_NEW_LINES;
 use turbo_goldens::expect::{JvmSpan, joined_me_spans, jvm_token_spans, simple_newline_spans, whole_character_spans};
 use turbo_goldens::{Golden, Tolerance, matches_golden};
 use turbo_tokenize::lattice::Scratch as LatticeScratch;
@@ -204,8 +205,10 @@ impl Run for Plain {
         let outcome = match &golden.header.error {
             Some(e) if is_recorded_simple_throw(text, &corrected, &e.class, &e.message) => {
                 Outcome::Documented(format!(
-                    "SimpleTokenizer with keepNewLines, as the fixture records it, threw {}: {}; the port gives the plain spans and a token for each line break",
-                    e.class, e.message
+                    "{}: SimpleTokenizer with keepNewLines, as the fixture records it, threw {}: {}; the port gives the plain spans and a token for each line break",
+                    SIMPLE_KEEP_NEW_LINES.tag(),
+                    e.class,
+                    e.message
                 ))
             }
             Some(e) => Outcome::Divergence(format!(

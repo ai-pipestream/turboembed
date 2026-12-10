@@ -120,7 +120,7 @@ pub struct Serve {
     /// one minute when `None`.
     pub upload_idle: Option<std::time::Duration>,
     pub sink: Option<SinkConfig>,
-    pub sink_search_projection: Option<sink::SinkTyped>,
+    pub sink_search_projection: Option<sink::SinkSearch>,
     pub sink_receiver: Option<SinkReceiver>,
     /// What a request's PiiOutputOptions may turn on
     /// (`--pii-output-allow`, docs/grpc-analysis.md, PII output).
@@ -272,16 +272,21 @@ impl Server {
         if let Some(s) = &sink {
             state.metrics.bind_sink(s.clone());
         }
-        let analysis = AnalysisServiceServer::new(analysis::Analysis {
+        let analysis = Arc::new(analysis::Analysis {
             state: state.clone(),
             admin: serve.admin,
             sink: sink.clone(),
             catalog: serve.catalog.clone(),
             pii_policy: serve.pii_output,
             release,
-        })
-        .max_decoding_message_size(max_message_bytes)
-        .max_encoding_message_size(max_reply_bytes);
+        });
+        // The edge's routes over the analysis calls answer from here on.
+        if let Some(edge) = &http {
+            edge.serve_analysis(analysis.clone());
+        }
+        let analysis = AnalysisServiceServer::from_arc(analysis)
+            .max_decoding_message_size(max_message_bytes)
+            .max_encoding_message_size(max_reply_bytes);
         let receiver = serve.sink_receiver.map(|r| {
             TurboSinkServiceServer::new(r)
                 .max_decoding_message_size(max_message_bytes)

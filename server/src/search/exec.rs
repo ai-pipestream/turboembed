@@ -383,7 +383,8 @@ pub(crate) async fn run_search(
             &passages,
             &opts,
             &deadline,
-        )?;
+        )?
+        .logits;
         drop(held);
         let ix = ix_lock.read().unwrap_or_else(|e| e.into_inner());
         apply_rerank_scores(&ix, &req.rerank_bundle, &mut ranked, &logits);

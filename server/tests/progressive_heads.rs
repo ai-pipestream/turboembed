@@ -105,6 +105,7 @@ fn request(doc_id: &str, profile: &str, steps: &[&str]) -> AnalyzePipelineReques
         relation_model: String::new(),
         vocabulary: None,
         typed_result: None,
+        chunk_budget: None,
         query: None,
     }
 }

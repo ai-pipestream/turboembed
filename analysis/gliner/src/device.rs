@@ -4,11 +4,17 @@
 //! each entity marker and each word's first subword, through the range
 //! write, as SaT reads its tokens. A range of one token is that token's
 //! state, unnormalized.
+//!
+//! The bundle is loaded once and may carry several sessions, a run each
+//! (`sessions`): calls at the same time take a session each, and a call
+//! waits only when every session is taken. A session takes up to
+//! `max_batch` rows a run, so the windows of a long document go through
+//! the encoder together.
 
 use turbo::bundle::{BundleSnapshot, VerifiedWeights};
 use turbo::manifest::Family;
 use turbo::turbo_token_range;
-use turbo_analysis_embed::encoder::{SessionRun, SessionRunStatus};
+use turbo_analysis_embed::encoder::{SessionRunStatus, SessionRuns};
 use turbo_analysis_embed::{Encoder, EncoderOptions, Rows, SessionPlacement};
 
 use crate::{
@@ -16,10 +22,13 @@ use crate::{
     schema::{MAX_LABELS, MAX_TOKENS},
 };
 
-/// One session on the bundle, its row and ranges kept between calls.
+/// The sessions on the bundle, each with its rows and ranges kept between
+/// calls.
 pub(crate) struct Table {
-    run: SessionRun<Run>,
+    runs: SessionRuns<Run>,
     width: usize,
+    /// Rows a session takes in one run.
+    max_batch: usize,
     pub(crate) artifact_sha256: String,
     /// Model/package declared max sequence length before session overrides.
     pub(crate) model_max_seq: usize,
@@ -42,16 +51,40 @@ struct Run {
 impl Table {
     #[cfg(feature = "_test-session-run")]
     pub(crate) fn with_encoder_run_for_test(&self, execute: impl FnOnce()) {
-        self.run.with_run(|_| execute());
+        self.runs.with_run(|_| execute());
     }
 
     pub(crate) fn session_status(&self) -> SessionRunStatus {
-        self.run.status()
+        self.runs.status()
     }
 
-    /// The captured bundle on the device `o` names, one row a run of up to
-    /// the bundle's max_seq tokens, and the encoder's shape as the CPU
-    /// encoder takes it, its longest sequence the session's.
+    pub(crate) fn session_statuses(&self) -> Vec<SessionRunStatus> {
+        self.runs.statuses().collect()
+    }
+
+    /// Rows a session takes in one run: the windows one call encodes
+    /// together.
+    pub(crate) fn max_batch(&self) -> usize {
+        self.max_batch
+    }
+
+    /// Sessions on the bundle, so that `sessions` calls encode at the same
+    /// time: each one more is a session on the loaded model, made as the
+    /// first was. A failure leaves the sessions made so far.
+    pub(crate) fn open_sessions(&mut self, sessions: u32) -> Result<(), turbo::status::Error> {
+        while self.runs.len() < sessions as usize {
+            let encoder = self.runs.with_run(|run| run.encoder.sibling())?;
+            let rows = Rows::new(encoder.info().max_seq, 0);
+            self.runs.push(Run { encoder, rows, ranges: Vec::new() });
+        }
+        Ok(())
+    }
+
+    /// The captured bundle on the device `o` names, a run of up to
+    /// `o.max_batch` rows (0 is one row) of up to `o.max_seq` tokens (0 is
+    /// the bundle's), and the encoder's shape as the CPU encoder takes it,
+    /// its longest sequence the session's. The core refuses a `max_batch`
+    /// or `max_seq` over the bundle's.
     pub(crate) fn open(
         snapshot: &BundleSnapshot,
         o: &EncoderOptions,
@@ -66,14 +99,14 @@ impl Table {
             return Err(invalid("gliner encoder bundle: the family is not FAMILY_DEBERTA_V2"));
         };
         let mut eo = o.clone();
-        eo.max_batch = 1;
-        // A range a prompt or word, each a token of the one row: at most
-        // the row's tokens.
+        eo.max_batch = o.max_batch.max(1);
         let seq = match (o.max_seq, &bundle.manifest.embed) {
             (0, Some(e)) => e.max_seq,
             (s, _) => s,
         };
-        eo.max_ranges = ((MAX_LABELS + MAX_TOKENS) as u32).min(seq.max(1));
+        // A range a prompt or word, each a token of its row: at most the
+        // row's tokens, for each row of a run.
+        eo.max_ranges = ((MAX_LABELS + MAX_TOKENS) as u32).min(seq.max(1)).saturating_mul(eo.max_batch);
         let encoder = Encoder::open_package_from_bundle(snapshot, &eo, verified)?;
         let info = encoder.info().clone();
         let artifact_sha256 = turbo::backend::cstr(&encoder.model_info().artifact_sha256);
@@ -103,9 +136,10 @@ impl Table {
         let model_max_seq = info.model_max_seq.min(a.max_positions) as usize;
         Ok((
             Table {
-                run: SessionRun::new(run),
+                runs: SessionRuns::new(run),
                 artifact_sha256,
                 width: config.hidden,
+                max_batch: info.max_batch.max(1) as usize,
                 model_max_seq,
                 execution,
                 placement,
@@ -116,16 +150,24 @@ impl Table {
         ))
     }
 
-    /// The states of `p`'s prompts then its words into `out`, [prompts +
-    /// words, hidden], in that order.
-    pub(crate) fn states(&self, p: &PackedInput, out: &mut Vec<f32>) -> Result<(), String> {
-        self.run.with_run(|run| {
-            let ids: Vec<i32> = p.ids.iter().map(|&i| i as i32).collect();
+    /// The states of each of `packed`'s prompts then its words into `out`,
+    /// one input after another, [prompts + words, hidden] each, from one
+    /// run of a row an input. At most `max_batch` inputs.
+    pub(crate) fn states(&self, packed: &[&PackedInput], out: &mut Vec<f32>) -> Result<(), String> {
+        if packed.len() > self.max_batch {
+            return Err(format!("gliner encoder bundle: {} rows over max_batch {}", packed.len(), self.max_batch));
+        }
+        self.runs.with_run(|run| {
             run.rows.clear();
-            let row = run.rows.push(&[&ids]);
             run.ranges.clear();
-            for &at in p.prompts.iter().chain(&p.words) {
-                run.ranges.push(turbo_token_range { row, start: at as u32, end: at as u32 + 1 });
+            let mut ids: Vec<i32> = Vec::new();
+            for p in packed {
+                ids.clear();
+                ids.extend(p.ids.iter().map(|&i| i as i32));
+                let row = run.rows.push(&[&ids]);
+                for &at in p.prompts.iter().chain(&p.words) {
+                    run.ranges.push(turbo_token_range { row, start: at as u32, end: at as u32 + 1 });
+                }
             }
             run.encoder.run_ranges(&run.rows, &run.ranges, out).map_err(|e| e.message)?;
             if out.len() != run.ranges.len() * self.width {
@@ -135,3 +177,7 @@ impl Table {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "device_tests.rs"]
+mod tests;

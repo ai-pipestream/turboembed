@@ -230,6 +230,7 @@ impl Annotator for RerankStep {
                 &Deadline::none(),
             )
             .map_err(|f| failure(RERANK_STEP, f.message))?
+            .logits
         };
         let order = best_first(&scores);
         let out = Reranked {

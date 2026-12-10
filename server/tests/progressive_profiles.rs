@@ -162,6 +162,7 @@ async fn each_named_profile_runs_from_single_request_and_produces_exact_listed_l
             relation_model: String::new(),
             vocabulary: None,
             typed_result: None,
+            chunk_budget: None,
             query: None,
         };
         let mut stream = client.analyze_document_progressive(req).await.unwrap().into_inner();
@@ -234,6 +235,7 @@ async fn missing_bundle_for_profile_is_refused_naming_the_missing_bundle() {
             relation_model: String::new(),
             vocabulary: None,
             typed_result: None,
+            chunk_budget: None,
             query: None,
         })
         .await
@@ -264,6 +266,7 @@ async fn missing_bundle_for_profile_is_refused_naming_the_missing_bundle() {
             relation_model: String::new(),
             vocabulary: None,
             typed_result: None,
+            chunk_budget: None,
             query: None,
         })
         .await
@@ -292,6 +295,7 @@ async fn missing_bundle_for_profile_is_refused_naming_the_missing_bundle() {
             relation_model: String::new(),
             vocabulary: None,
             typed_result: None,
+            chunk_budget: None,
             query: None,
         })
         .await
@@ -356,6 +360,7 @@ async fn end_to_end_normalize_tokenize_subwords_chunk_embed_projects_bidirection
         relation_model: String::new(),
         vocabulary: None,
         typed_result: None,
+        chunk_budget: None,
         query: None,
     };
 

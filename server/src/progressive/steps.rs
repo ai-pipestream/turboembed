@@ -29,7 +29,7 @@ mod relations;
 
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
 use crate::pii_policy::Redaction;
-use crate::proto::result::{PipelineQuery, VocabularyBinding};
+use crate::proto::result::{ChunkBudget, PipelineQuery, VocabularyBinding};
 use crate::state::State;
 use crate::vocabulary::ResolvedVocabulary;
 
@@ -184,6 +184,8 @@ pub(crate) struct StepOptions<'a> {
     pub(crate) relations: Option<ZeroShotRelationConfig>,
     pub(crate) relation_model: &'a str,
     pub(crate) vocabulary: Option<&'a VocabularyBinding>,
+    /// The turbo:chunker step's budget, when the request gives one.
+    pub(crate) chunk_budget: Option<&'a ChunkBudget>,
     /// The query, and the models, of the query steps (#3523).
     pub(crate) query: Option<&'a PipelineQuery>,
     pub(crate) scope: super::cache::CallScope,
@@ -217,7 +219,17 @@ pub(crate) fn compile_analyzer_with_state(
     required_bundles: &[&str],
     options: StepOptions<'_>,
 ) -> Result<Analyzer, Failure> {
-    let StepOptions { redaction, open_span, ensemble, relations, relation_model, vocabulary, query, scope } = options;
+    let StepOptions {
+        redaction,
+        open_span,
+        ensemble,
+        relations,
+        relation_model,
+        vocabulary,
+        chunk_budget,
+        query,
+        scope,
+    } = options;
     let redacts = step_names.iter().any(|&s| block5::is_redact_step(s));
     if redaction.is_some() && !redacts {
         return Err(bad("pii_redaction is set but the steps do not include turbo-pii:redact"));
@@ -225,6 +237,9 @@ pub(crate) fn compile_analyzer_with_state(
     // A step named by a legacy layer id runs as the step its current id names.
     let canonical: Vec<_> = step_names.iter().map(|&s| turbo_analysis::ids::canonical_layer_name(s)).collect();
     let step_vec: Vec<&str> = canonical.iter().map(|s| s.as_ref()).collect();
+    if chunk_budget.is_some() && !step_vec.iter().any(|&s| embed::is_chunker_step(s)) {
+        return Err(embed::bad_budget("chunk_budget is set but the steps do not include turbo:chunker"));
+    }
     let query = query::resolve(state, &step_vec, query, scope.clone())?;
     let wants_gliner = step_vec.contains(&"turbo:gliner");
     let gliner = if wants_gliner {
@@ -264,7 +279,7 @@ pub(crate) fn compile_analyzer_with_state(
         vocabulary,
     )?;
     let models = Steps { embed_cx, gliner, voters, relation, query };
-    compile_pipeline_with(initial_doc, step_names, models, profile_name, redaction, &vocab)
+    compile_pipeline_with(initial_doc, step_names, models, (profile_name, redaction, chunk_budget), &vocab)
 }
 
 /// What the model steps of a call run on.
@@ -286,15 +301,14 @@ pub(crate) fn compile_pipeline(
     vocabulary: &ResolvedVocabulary,
 ) -> Result<Analyzer, Failure> {
     let models = Steps { embed_cx, ..Steps::default() };
-    compile_pipeline_with(initial_doc, step_names, models, profile_name, redaction, vocabulary)
+    compile_pipeline_with(initial_doc, step_names, models, (profile_name, redaction, None), vocabulary)
 }
 
 fn compile_pipeline_with(
     initial_doc: &Document,
     step_names: &[&str],
     models: Steps,
-    profile_name: &str,
-    redaction: Option<&Redaction>,
+    (profile_name, redaction, chunk_budget): (&str, Option<&Redaction>, Option<&ChunkBudget>),
     vocabulary: &ResolvedVocabulary,
 ) -> Result<Analyzer, Failure> {
     let Steps { embed_cx, gliner, voters, relation, query } = models;
@@ -412,7 +426,9 @@ fn compile_pipeline_with(
         };
         let (next_builder, handled) = match handled {
             true => (next_builder, true),
-            false => embed::add_step(next_builder, name, embed_cx.as_ref(), active_norm_view, gliner.as_ref())?,
+            false => {
+                embed::add_step(next_builder, name, embed_cx.as_ref(), active_norm_view, gliner.as_ref(), chunk_budget)?
+            }
         };
         builder = next_builder;
         if handled {

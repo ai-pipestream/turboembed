@@ -16,10 +16,47 @@ use super::super::cache::{CallScope, ScopedAnnotator};
 use super::super::normalize::NormalizedSubwordsStep;
 use super::heads::{self, HeadGroup, HeadStep};
 use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT};
+use crate::proto::result::ChunkBudget;
 use crate::state::{Loaded, Served, State};
 
 /// `AnalyzePipelineRequest.model`, the field a refusal of the model names.
 const MODEL_FIELD: u32 = 7;
+
+/// `AnalyzePipelineRequest.chunk_budget`, the field a refusal of it names.
+const CHUNK_BUDGET_FIELD: u32 = 19;
+
+pub(super) fn is_chunker_step(name: &str) -> bool {
+    matches!(name, "turbo:chunker" | "turbo:chunks")
+}
+
+pub(super) fn bad_budget(message: impl Into<String>) -> Failure {
+    Failure::new(TURBO_E_INVALID_ARGUMENT, CHUNK_BUDGET_FIELD, message)
+}
+
+/// The chunker's budget: what the request asks for, over the defaults of
+/// the embedding model whose tokens it counts. `model` is the most
+/// tokens one window of that model holds and the tokens every row
+/// carries besides its text; none without an embedding model.
+pub(super) fn chunk_budget(model: Option<(u32, u32)>, asked: Option<&ChunkBudget>) -> Result<Budget, Failure> {
+    let (window, overhead) = model.unwrap_or((256, 0));
+    let (max_tokens, target_tokens) = asked.map_or((0, 0), |b| (b.max_tokens, b.target_tokens));
+    let max = if max_tokens == 0 { window } else { max_tokens };
+    if model.is_some() && max > window {
+        return Err(bad_budget(format!(
+            "chunk_budget.max_tokens {max} is over the {window} tokens one window of the model holds"
+        )));
+    }
+    if max_tokens != 0 && max <= overhead {
+        return Err(bad_budget(format!(
+            "chunk_budget.max_tokens {max} leaves no room for text: every row carries {overhead} tokens besides it"
+        )));
+    }
+    if target_tokens > max {
+        return Err(bad_budget(format!("chunk_budget.target_tokens {target_tokens} is over max_tokens {max}")));
+    }
+    let target = if target_tokens == 0 { (max / 2).max(1) } else { target_tokens };
+    Ok(Budget { max, target, size_weight: target.saturating_mul(2), overhead })
+}
 
 /// The encoder options a progressive call over `loaded` opens its
 /// encoders with: the loaded session's device, precision and shape.
@@ -83,6 +120,7 @@ pub(super) fn add_step(
     embed_cx: Option<&EmbedContext>,
     active_norm_view: Option<&'static str>,
     gliner: Option<&(super::gliner::GlinerTarget, ExtractionSchema)>,
+    budget: Option<&ChunkBudget>,
 ) -> Result<(Builder, bool), Failure> {
     let builder = match name {
         "turbo:subwords" | "subwords" => {
@@ -103,16 +141,15 @@ pub(super) fn add_step(
                 }
             }
         }
-        "turbo:chunker" | "turbo:chunks" => {
-            let budget = if let Some(cx) = embed_cx {
-                let va = cx.vector_annotator()?;
-                let max = va.width();
-                let target = (max / 2).max(1);
-                Budget { max, target, size_weight: target.saturating_mul(2), overhead: va.overhead() }
-            } else {
-                Budget { max: 256, target: 128, size_weight: 256, overhead: 0 }
+        name if is_chunker_step(name) => {
+            let model = match embed_cx {
+                Some(cx) => {
+                    let va = cx.vector_annotator()?;
+                    Some((va.width(), va.overhead()))
+                }
+                None => None,
             };
-            builder.add(Chunker { budget })
+            builder.add(Chunker { budget: chunk_budget(model, budget)? })
         }
         "turbo:sentence-vectors" | "sentence_vectors" => {
             let cx = embed_cx.expect("embed context resolved");
@@ -324,5 +361,44 @@ mod tests {
         for model in ["", "tiny"] {
             assert_eq!(unserved(model, &vectors, false), Some((TURBO_E_BUNDLE_NOT_FOUND, 0, message.clone())));
         }
+    }
+
+    /// The budget is the model's defaults until the request asks: one
+    /// window at most, half of it aimed at, and what is asked is held to
+    /// the window and to the room a row has for text.
+    #[test]
+    fn the_chunk_budget_is_the_requests_over_the_models_defaults() {
+        let ask = |max_tokens, target_tokens| ChunkBudget { max_tokens, target_tokens };
+        let of =
+            |model, asked: Option<ChunkBudget>| chunk_budget(model, asked.as_ref()).map_err(|f| (f.field, f.message));
+        let budget = |max, target, overhead| Ok(Budget { max, target, size_weight: target * 2, overhead });
+        // Unasked, and asked with every field 0: as before the field was there.
+        assert_eq!(of(Some((510, 2)), None), budget(510, 255, 2));
+        assert_eq!(of(Some((510, 2)), Some(ask(0, 0))), budget(510, 255, 2));
+        assert_eq!(of(None, None), budget(256, 128, 0));
+        assert_eq!(of(Some((1, 2)), None), budget(1, 1, 2));
+        // Asked.
+        assert_eq!(of(Some((510, 2)), Some(ask(64, 0))), budget(64, 32, 2));
+        assert_eq!(of(Some((510, 2)), Some(ask(64, 48))), budget(64, 48, 2));
+        assert_eq!(of(Some((510, 2)), Some(ask(0, 100))), budget(510, 100, 2));
+        assert_eq!(of(Some((510, 2)), Some(ask(510, 510))), budget(510, 510, 2));
+        assert_eq!(of(Some((510, 2)), Some(ask(3, 0))), budget(3, 1, 2));
+        // No embedding model has no window to hold the budget to.
+        assert_eq!(of(None, Some(ask(1000, 0))), budget(1000, 500, 0));
+        assert_eq!(of(None, Some(ask(1, 0))), budget(1, 1, 0));
+        // Refused, naming the field.
+        for (asked, says) in [
+            (ask(511, 0), "max_tokens 511 is over the 510 tokens one window"),
+            (ask(2, 0), "max_tokens 2 leaves no room for text: every row carries 2 tokens"),
+            (ask(1, 0), "max_tokens 1 leaves no room for text"),
+            (ask(64, 65), "target_tokens 65 is over max_tokens 64"),
+            (ask(0, 511), "target_tokens 511 is over max_tokens 510"),
+        ] {
+            let (field, message) = of(Some((510, 2)), Some(asked)).unwrap_err();
+            assert_eq!(field, CHUNK_BUDGET_FIELD, "{message}");
+            assert!(message.contains(says), "{message}");
+        }
+        let (_, message) = of(None, Some(ask(8, 9))).unwrap_err();
+        assert!(message.contains("target_tokens 9 is over max_tokens 8"), "{message}");
     }
 }
