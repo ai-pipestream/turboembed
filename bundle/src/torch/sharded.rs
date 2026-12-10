@@ -1,18 +1,18 @@
 //! Reads sharded checkpoints described by a Hugging Face `*.index.json`
 //! file (`model.safetensors.index.json` or `pytorch_model.bin.index.json`)
 //! and merges every tensor into one canonical sorted safetensors buffer.
-//! Each shard path is a relative name inside the index directory. The
-//! opened file's real path has to stay under that directory, so a symlink
-//! cannot point the read at another directory.
+//! Each shard path is a relative name inside the index directory
+//! (`check_rel`). Symlinks are followed: the Hugging Face cache keeps every
+//! file of a snapshot as a symlink into the repository's `blobs/`
+//! directory, outside the snapshot directory the index sits in.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
 use serde::Deserialize;
-use serde_json::{Value, json};
 
-use super::Dtype;
+use super::Tensor;
 use crate::{Result, check_rel};
 
 #[derive(Deserialize)]
@@ -61,16 +61,11 @@ where
     deserializer.deserialize_map(Visitor)
 }
 
-struct OwnedTensor {
-    dtype: Dtype,
-    shape: Vec<usize>,
-    data: Vec<u8>,
-}
-
 /// Reads a sharded checkpoint index at `index_path`, validates every
 /// shard path relative to the index directory, loads each shard once
-/// (safetensors or PyTorch zip, F32/F16/BF16), and writes all tensors
-/// into one canonical sorted safetensors byte buffer.
+/// (safetensors or PyTorch zip), and writes all tensors into one canonical
+/// sorted safetensors byte buffer with each tensor's dtype and bytes as the
+/// shard holds them.
 pub fn read_sharded_to_safetensors(index_path: &Path) -> Result<Vec<u8>> {
     let dir = index_path.parent().ok_or_else(|| format!("{}: no parent directory", index_path.display()))?;
     let raw = fs::read(index_path).map_err(|e| format!("{}: {e}", index_path.display()))?;
@@ -79,31 +74,28 @@ pub fn read_sharded_to_safetensors(index_path: &Path) -> Result<Vec<u8>> {
         return Err(format!("{}: weight_map is empty", index_path.display()));
     }
 
-    let mut by_shard: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut by_shard: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     for (tensor_name, shard_rel) in &index.weight_map {
         check_rel(shard_rel).map_err(|e| format!("sharded index {tensor_name}: {e}"))?;
-        by_shard.entry(shard_rel.clone()).or_default().push(tensor_name.clone());
+        by_shard.entry(shard_rel.as_str()).or_default().insert(tensor_name.as_str());
     }
+    // Every shard stays in memory until the merged file is written, so the
+    // tensors borrow their bytes instead of copying them.
+    let shards = by_shard.keys().map(|shard_rel| read_shard_bytes(dir, shard_rel)).collect::<Result<Vec<_>>>()?;
 
-    let mut merged: BTreeMap<String, OwnedTensor> = BTreeMap::new();
-    for (shard_rel, expected_names) in by_shard {
-        let shard_bytes = read_shard_bytes(dir, &shard_rel)?;
-        let wanted: BTreeSet<&str> = expected_names.iter().map(String::as_str).collect();
-        let shard_tensors = load_shard(&shard_rel, &shard_bytes, &wanted)?;
-        for name in expected_names {
-            let Some(tensor) = shard_tensors.get(&name) else {
-                return Err(format!("sharded index: tensor {name:?} missing from shard {shard_rel}"));
-            };
-            if merged
-                .insert(
-                    name.clone(),
-                    OwnedTensor { dtype: tensor.dtype, shape: tensor.shape.clone(), data: tensor.data.clone() },
-                )
-                .is_some()
-            {
-                return Err(format!("sharded index: duplicate tensor {name:?}"));
-            }
+    let mut merged: BTreeMap<String, Tensor<'_>> = BTreeMap::new();
+    for ((shard_rel, wanted), bytes) in by_shard.iter().zip(&shards) {
+        let tensors = load_shard(shard_rel, bytes)?;
+        // A stale index paired with newer shards must not silently drop or
+        // invent tensors: the shard holds exactly the names the index gives it.
+        let unmapped: Vec<&String> = tensors.keys().filter(|name| !wanted.contains(name.as_str())).collect();
+        if !unmapped.is_empty() {
+            return Err(format!("{shard_rel}: tensors not in the sharded index: {unmapped:?}"));
         }
+        if let Some(name) = wanted.iter().find(|name| !tensors.contains_key(**name)) {
+            return Err(format!("sharded index: tensor {name:?} missing from shard {shard_rel}"));
+        }
+        merged.extend(tensors);
     }
 
     if let Some(total) = index.metadata.and_then(|m| m.total_size) {
@@ -116,99 +108,39 @@ pub fn read_sharded_to_safetensors(index_path: &Path) -> Result<Vec<u8>> {
         }
     }
 
-    Ok(encode_safetensors(&merged))
+    Ok(super::to_safetensors(&merged, |k| Some(k.to_owned())))
 }
 
-/// Reads `shard_rel` from `dir` only when the file's real path stays inside
-/// that directory. `check_rel` has already rejected `..`, absolute paths,
-/// and Windows drive prefixes. This still resolves symlinks: a name that
-/// looks local can point at another directory.
+/// Reads `shard_rel` from `dir`. `check_rel` has already rejected `..`,
+/// absolute paths and Windows drive prefixes.
 fn read_shard_bytes(dir: &Path, shard_rel: &str) -> Result<Vec<u8>> {
-    let root = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
-    let root = root.canonicalize().map_err(|e| format!("{}: {e}", root.display()))?;
-    let joined = root.join(shard_rel);
-    let canon = joined.canonicalize().map_err(|e| format!("{}: {e}", joined.display()))?;
-    if !canon.starts_with(&root) {
-        return Err(format!("sharded index: {shard_rel} resolves outside the checkpoint directory"));
-    }
-    if !canon.is_file() {
+    let path = dir.join(shard_rel);
+    let meta = fs::metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if !meta.is_file() {
         return Err(format!("sharded index: {shard_rel} is not a regular file"));
     }
-    fs::read(&canon).map_err(|e| format!("{}: {e}", canon.display()))
+    fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Refuses a shard whose tensor set is not exactly the set the index
-/// assigns to it: stale-index/newer-shard pairings must not silently drop
-/// or invent tensors.
-fn check_shard_set(shard_rel: &str, present: impl Iterator<Item = String>, wanted: &BTreeSet<&str>) -> Result<()> {
-    let unmapped: Vec<String> = present.filter(|name| !wanted.contains(name.as_str())).collect();
-    if !unmapped.is_empty() {
-        return Err(format!("{shard_rel}: tensors not in the sharded index: {unmapped:?}"));
-    }
-    Ok(())
-}
-
-fn load_shard(shard_rel: &str, bytes: &[u8], wanted: &BTreeSet<&str>) -> Result<BTreeMap<String, OwnedTensor>> {
+/// Every tensor of one shard, a PyTorch zip or a safetensors file.
+fn load_shard<'a>(shard_rel: &str, bytes: &'a [u8]) -> Result<BTreeMap<String, Tensor<'a>>> {
     if bytes.starts_with(b"PK\x03\x04") {
-        let tensors = super::read(bytes).map_err(|e| format!("{shard_rel}: {e}"))?;
-        check_shard_set(shard_rel, tensors.keys().cloned(), wanted)?;
-        let mut out = BTreeMap::new();
-        for (k, t) in tensors {
-            if wanted.contains(k.as_str()) {
-                out.insert(k, OwnedTensor { dtype: t.dtype, shape: t.shape, data: t.data.to_vec() });
-            }
-        }
-        return Ok(out);
+        return super::read(bytes).map_err(|e| format!("{shard_rel}: {e}"));
     }
-    if shard_rel.ends_with(".safetensors") {
-        return read_safetensors_shard(shard_rel, bytes, wanted);
+    if !shard_rel.ends_with(".safetensors") {
+        return Err(format!("{shard_rel}: unsupported shard format (expected .safetensors or PyTorch zip)"));
     }
-    Err(format!("{shard_rel}: unsupported shard format (expected .safetensors or PyTorch zip)"))
-}
-
-fn read_safetensors_shard(
-    shard_rel: &str,
-    bytes: &[u8],
-    wanted: &BTreeSet<&str>,
-) -> Result<BTreeMap<String, OwnedTensor>> {
     let file = turbo::safetensors::File::parse(shard_rel, bytes).map_err(|e| format!("{shard_rel}: {}", e.message))?;
-    check_shard_set(shard_rel, file.iter().map(|(name, _)| name.to_owned()), wanted)?;
     let mut out = BTreeMap::new();
-    for name in wanted {
-        let Some(entry) = file.tensor(name) else {
-            continue;
-        };
-        let dtype = match entry.dtype {
-            turbo::safetensors::Dtype::F32 => Dtype::F32,
-            turbo::safetensors::Dtype::F16 => Dtype::F16,
-            turbo::safetensors::Dtype::Bf16 => Dtype::Bf16,
-            other => return Err(format!("{shard_rel}: tensor {name:?} has unsupported dtype {other:?}")),
-        };
-        let shape = entry.shape.iter().map(|&d| d as usize).collect();
-        out.insert((*name).to_owned(), OwnedTensor { dtype, shape, data: entry.data.to_vec() });
+    for (name, entry) in file.iter() {
+        // The parser checks a tensor's byte length against its shape only for
+        // a dtype whose width it knows; any other dtype is refused here.
+        if entry.dtype.size().is_none() {
+            return Err(format!("{shard_rel}: tensor {name:?} has unsupported dtype {}", entry.dtype_name));
+        }
+        let shape = entry.shape.iter().map(|&d| usize::try_from(d)).collect::<std::result::Result<_, _>>();
+        let shape = shape.map_err(|_| format!("{shard_rel}: tensor {name:?} has a dimension past usize"))?;
+        out.insert(name.to_owned(), Tensor { dtype: entry.dtype, shape, data: entry.data });
     }
     Ok(out)
-}
-
-fn encode_safetensors(tensors: &BTreeMap<String, OwnedTensor>) -> Vec<u8> {
-    let mut header = BTreeMap::<String, Value>::new();
-    let mut values = Vec::new();
-    for (name, t) in tensors {
-        let start = values.len();
-        values.extend_from_slice(&t.data);
-        header.insert(
-            name.clone(),
-            json!({
-                "dtype": t.dtype.safetensors_name(),
-                "shape": t.shape,
-                "data_offsets": [start, values.len()],
-            }),
-        );
-    }
-    let mut h = serde_json::to_vec(&header).expect("a JSON map of strings and numbers");
-    h.resize(h.len().next_multiple_of(8), b' ');
-    let mut out = (h.len() as u64).to_le_bytes().to_vec();
-    out.extend(h);
-    out.extend(values);
-    out
 }

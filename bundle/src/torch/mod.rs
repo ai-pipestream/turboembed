@@ -18,31 +18,7 @@ use crate::Result;
 
 pub use pickle::TensorRef;
 pub use sharded::read_sharded_to_safetensors;
-
-/// Supported floating-point element dtypes for PyTorch and sharded checkpoints.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Dtype {
-    F32,
-    F16,
-    Bf16,
-}
-
-impl Dtype {
-    pub fn byte_width(self) -> usize {
-        match self {
-            Self::F32 => 4,
-            Self::F16 | Self::Bf16 => 2,
-        }
-    }
-
-    pub fn safetensors_name(self) -> &'static str {
-        match self {
-            Self::F32 => "F32",
-            Self::F16 => "F16",
-            Self::Bf16 => "BF16",
-        }
-    }
-}
+pub use turbo::safetensors::Dtype;
 
 /// One tensor of a checkpoint, its values still in the archive.
 pub struct Tensor<'a> {
@@ -72,14 +48,10 @@ pub fn read(bytes: &[u8]) -> Result<BTreeMap<String, Tensor<'_>>> {
     let mut out = BTreeMap::new();
     for (name, t) in pickle::state_dict(pkl.data)? {
         let storage = file(&format!("data/{}", t.key)).ok_or_else(|| format!("torch: {name}: no storage {}", t.key))?;
-        let elem = t.dtype.byte_width();
+        let elem =
+            t.dtype.size().ok_or_else(|| format!("torch: {name}: dtype {} has no element width", t.dtype.name()))?;
         if Some(storage.len() as u64) != t.numel.checked_mul(elem as u64) {
-            return Err(format!(
-                "torch: {name}: storage {} is not {} {} values",
-                t.key,
-                t.numel,
-                t.dtype.safetensors_name()
-            ));
+            return Err(format!("torch: {name}: storage {} is not {} {} values", t.key, t.numel, t.dtype.name()));
         }
         if t.size.len() != t.stride.len() {
             return Err(format!("torch: {name}: size and stride differ in rank"));
@@ -112,10 +84,7 @@ pub fn to_safetensors(tensors: &BTreeMap<String, Tensor<'_>>, keep: impl Fn(&str
     for (name, t) in picked {
         let start = values.len();
         values.extend_from_slice(t.data);
-        header.insert(
-            name,
-            json!({"dtype": t.dtype.safetensors_name(), "shape": t.shape, "data_offsets": [start, values.len()]}),
-        );
+        header.insert(name, json!({"dtype": t.dtype.name(), "shape": t.shape, "data_offsets": [start, values.len()]}));
     }
     let mut h = serde_json::to_vec(&header).expect("a JSON map of strings and numbers");
     h.resize(h.len().next_multiple_of(8), b' ');

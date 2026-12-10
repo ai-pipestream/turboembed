@@ -276,7 +276,7 @@ fn f16_and_bf16_torch_checkpoints_read_and_convert_to_safetensors() {
     let view = parsed.get("encoder.w32", turbo::safetensors::Dtype::F32, 1).unwrap();
     assert_eq!(view.shape, [3]);
     assert_eq!(view.data, f32_bytes.as_slice());
-    assert_eq!(view.data.len(), 3 * Dtype::F32.byte_width());
+    assert_eq!(view.data.len(), 3 * Dtype::F32.size().unwrap());
 
     let f16_bytes: Vec<u8> = [0x3c00u16, 0x4000, 0xc200].into_iter().flat_map(u16::to_le_bytes).collect();
     let f16_pt = single_tensor_checkpoint("encoder.w16", "HalfStorage", 3, 3, &f16_bytes);
@@ -290,7 +290,7 @@ fn f16_and_bf16_torch_checkpoints_read_and_convert_to_safetensors() {
     let view = parsed.get("encoder.w16", turbo::safetensors::Dtype::F16, 1).unwrap();
     assert_eq!(view.shape, [3]);
     assert_eq!(view.data, f16_bytes.as_slice());
-    assert_eq!(view.data.len(), 3 * Dtype::F16.byte_width());
+    assert_eq!(view.data.len(), 3 * Dtype::F16.size().unwrap());
 
     let bf16_bytes: Vec<u8> = [0x3f80u16, 0x4000, 0xbf80, 0x0000].into_iter().flat_map(u16::to_le_bytes).collect();
     let bf16_pt = single_tensor_checkpoint("encoder.wbf16", "BFloat16Storage", 4, 4, &bf16_bytes);
@@ -304,7 +304,7 @@ fn f16_and_bf16_torch_checkpoints_read_and_convert_to_safetensors() {
     let view = parsed.get("encoder.wbf16", turbo::safetensors::Dtype::Bf16, 1).unwrap();
     assert_eq!(view.shape, [4]);
     assert_eq!(view.data, bf16_bytes.as_slice());
-    assert_eq!(view.data.len(), 4 * Dtype::Bf16.byte_width());
+    assert_eq!(view.data.len(), 4 * Dtype::Bf16.size().unwrap());
 }
 
 #[test]
@@ -434,7 +434,7 @@ fn sharded_safetensors_and_torch_indexes_merge_and_reject_invalid_indexes() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A safetensors file whose header shape does not match its data bytes.
+/// A safetensors file of this header and data, the header padded as writers pad it.
 fn safetensors_with(header: &str, data: &[u8]) -> Vec<u8> {
     let mut h = header.as_bytes().to_vec();
     h.resize(h.len().next_multiple_of(8), b' ');
@@ -445,7 +445,7 @@ fn safetensors_with(header: &str, data: &[u8]) -> Vec<u8> {
 }
 
 #[test]
-fn sharded_index_refuses_symlink_escape_and_shape_disagreement() {
+fn sharded_index_refuses_shape_disagreement_and_reads_a_hugging_face_cache_snapshot() {
     let dir =
         turbo_scratch::Scratch::at(std::env::temp_dir().join(format!("turbo-sharded-escape-{}", std::process::id())));
     std::fs::create_dir_all(&dir).unwrap();
@@ -465,35 +465,30 @@ fn sharded_index_refuses_symlink_escape_and_shape_disagreement() {
     let err = read_sharded_to_safetensors(&index_path).unwrap_err();
     assert!(err.contains("does not match"), "{err}");
 
-    let good = single_tensor_checkpoint("c.w32", "FloatStorage", 1, 1, &1.0f32.to_le_bytes());
-    let good_st = to_safetensors(&read(&good).unwrap(), |k| Some(k.to_owned()));
-    std::fs::write(dir.join("local.safetensors"), &good_st).unwrap();
-
+    // The Hugging Face cache keeps a snapshot's files as symlinks into the
+    // repository's blobs/ directory, outside the snapshot directory.
     #[cfg(unix)]
     {
-        let outside = turbo_scratch::Scratch::at(
-            std::env::temp_dir().join(format!("turbo-sharded-outside-{}", std::process::id())),
-        );
-        std::fs::create_dir_all(&outside).unwrap();
-        let secret = outside.join("secret.safetensors");
-        std::fs::write(&secret, &good_st).unwrap();
-        std::os::unix::fs::symlink(&secret, dir.join("via-link.safetensors")).unwrap();
-        std::fs::write(&index_path, br#"{"weight_map":{"c.w32":"via-link.safetensors"}}"#).unwrap();
-        let err = read_sharded_to_safetensors(&index_path).unwrap_err();
-        assert!(err.contains("resolves outside"), "{err}");
-
-        std::os::unix::fs::symlink(&*outside, dir.join("linked-dir")).unwrap();
-        std::fs::write(&index_path, br#"{"weight_map":{"c.w32":"linked-dir/secret.safetensors"}}"#).unwrap();
-        let err = read_sharded_to_safetensors(&index_path).unwrap_err();
-        assert!(err.contains("resolves outside"), "{err}");
-
-        std::os::unix::fs::symlink(dir.join("local.safetensors"), dir.join("inside-link.safetensors")).unwrap();
-        std::fs::write(&index_path, br#"{"weight_map":{"c.w32":"inside-link.safetensors"}}"#).unwrap();
-        let merged = read_sharded_to_safetensors(&index_path).unwrap();
-        let parsed = turbo::safetensors::File::parse("inside", &merged).unwrap();
-        assert_eq!(
-            parsed.get("c.w32", turbo::safetensors::Dtype::F32, 1).unwrap().data,
-            1.0f32.to_le_bytes().as_slice()
-        );
+        let blobs = dir.join("blobs");
+        let snapshot = dir.join("snapshots").join("rev");
+        std::fs::create_dir_all(&blobs).unwrap();
+        std::fs::create_dir_all(&snapshot).unwrap();
+        let ids: Vec<u8> = [0i64, 1, 2].into_iter().flat_map(i64::to_le_bytes).collect();
+        let shard = safetensors_with(r#"{"ids":{"dtype":"I64","shape":[3],"data_offsets":[0,24]}}"#, &ids);
+        std::fs::write(blobs.join("shard-blob"), &shard).unwrap();
+        std::fs::write(blobs.join("index-blob"), br#"{"weight_map":{"ids":"model-00001-of-00001.safetensors"}}"#)
+            .unwrap();
+        std::os::unix::fs::symlink("../../blobs/shard-blob", snapshot.join("model-00001-of-00001.safetensors"))
+            .unwrap();
+        std::os::unix::fs::symlink("../../blobs/index-blob", snapshot.join("model.safetensors.index.json")).unwrap();
+        let merged = read_sharded_to_safetensors(&snapshot.join("model.safetensors.index.json")).unwrap();
+        let parsed = turbo::safetensors::File::parse("snapshot", &merged).unwrap();
+        assert_eq!(parsed.get("ids", turbo::safetensors::Dtype::I64, 1).unwrap().data, ids.as_slice());
     }
+
+    let odd = safetensors_with(r#"{"w":{"dtype":"U4","shape":[2],"data_offsets":[0,1]}}"#, &[0]);
+    std::fs::write(dir.join("odd.safetensors"), &odd).unwrap();
+    std::fs::write(&index_path, br#"{"weight_map":{"w":"odd.safetensors"}}"#).unwrap();
+    let err = read_sharded_to_safetensors(&index_path).unwrap_err();
+    assert!(err.contains("unsupported dtype U4"), "{err}");
 }
