@@ -224,6 +224,10 @@ fn modifiers() {
     assert_eq!(one("today at 3pm or earlier"), "today at 3pm or earlier|datetimerange|2016-11-07T15|until");
     assert_eq!(one("at 6 or earlier"), "at 6 or earlier|timerange|T06|until");
     none("6 or earlier");
+    assert_eq!(one("at 6 or later"), "at 6 or later|timerange|T06|since");
+    assert_eq!(one("at 6 or later; appointments"), "at 6 or later|timerange|T06|since");
+    assert_eq!(one("at 6 or later appointments"), "6|time|T06|");
+    none("6 or later");
     // `now` is an instant, as a clock is, so it takes the suffix as it
     // takes `or later`.
     assert_eq!(one("now or later"), "now or later|datetimerange|PRESENT_REF|since");
@@ -231,6 +235,14 @@ fn modifiers() {
     assert_eq!(
         found("3pm or earlier today", "2016-11-07T16:12:00"),
         ["3pm|time|T15|", "earlier today|datetimerange|2016-11-07|start"],
+    );
+    assert_eq!(
+        found("3pm or later today", "2016-11-07T16:12:00"),
+        ["3pm|time|T15|", "later today|datetimerange|2016-11-07|end"],
+    );
+    assert_eq!(
+        found("at 6 or later today", "2016-11-07T16:12:00"),
+        ["6|time|T06|", "later today|datetimerange|2016-11-07|end"],
     );
     assert_eq!(one("later this week"), "later this week|daterange|2016-W45|");
     assert_eq!(one("mid-November"), "mid-November|daterange|XXXX-11|mid");

@@ -173,6 +173,9 @@ impl Annotator for QueryTimeAnnotator {
                         && k + 2 < n
                         && (word(k - 1, "la") || word(k - 1, "las"))
                         && is_clock_en_punto(k + 2))
+                    || self.is_spanish
+                        && k > 0
+                        && crate::lang_model::is_es_business_day_qualifier(token(k - 1), token(k))
             };
             while lo > 0
                 && i - lo < 4

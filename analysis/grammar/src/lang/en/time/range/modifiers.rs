@@ -160,20 +160,35 @@ fn starts_earlier_phrase(c: &Ctx<'_>, at: usize) -> bool {
     }
 }
 
-pub(super) fn b_or_earlier(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+fn b_or_bound(v: &[Value], c: &Ctx<'_>, relation: Relation) -> Option<Value> {
     // Check before building the node so a parent cannot consume the suffix
-    // when `earlier` starts its own expression, as in `earlier today`.
-    if c.after().is_some_and(|a| starts_earlier_phrase(c, a)) {
+    // when it starts its own expression, as in `earlier today` or `later
+    // today`. For `or earlier`, yield only when `earlier` starts a temporal
+    // phrase; for `or later` on a bare hour (`at 3 or later`), only
+    // punctuation or a coordinating `and`/`or` ends the bound.
+    let blocked = match relation {
+        Relation::Until => c.after().is_some_and(|a| starts_earlier_phrase(c, a)),
+        _ => c.after().is_some_and(|a| c.lexeme(a).kind != Kind::Punct && !matches!(c.word(a), "and" | "or")),
+    };
+    if blocked {
         return None;
     }
     // Keep a leading `before` so `before 3pm or earlier` stays `< 15:00`
     // instead of letting the longer suffix replace it with `<= 15:00`.
-    if c.before().is_some_and(|p| c.word(p) == "before") {
+    if relation == Relation::Until && c.before().is_some_and(|p| c.word(p) == "before") {
         return None;
     }
     let point = plain(c, &v[0])?;
     // An instant only: a clock or `now`, as `now or later` is one.
-    matches!(point.time, TimeOfDay::Clock(_) | TimeOfDay::Now).then(|| relate(c, &v[0], Relation::Until))?
+    matches!(point.time, TimeOfDay::Clock(_) | TimeOfDay::Now).then(|| relate(c, &v[0], relation))?
+}
+
+pub(super) fn b_or_earlier(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    b_or_bound(v, c, Relation::Until)
+}
+
+pub(super) fn b_or_later(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    b_or_bound(v, c, Relation::Since)
 }
 
 pub(in crate::lang) fn b_since_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
