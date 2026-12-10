@@ -206,3 +206,47 @@ fn check_list_refuses_what_the_reader_refuses() {
     let split = ProfileConfig { steps: vec![redact("a"), redact("b")], ..good };
     assert!(check_list(&[split]).unwrap_err().contains("profiles[0].steps[1].policy"));
 }
+
+/// `--max-message-bytes` still bounds a profiles file, a CLI `--model`
+/// still wins a name clash with the file, and the profiles `parse` stored
+/// do not follow a later edit of the file. A request serves that snapshot.
+#[test]
+fn flags_still_win_and_parsed_profiles_do_not_follow_a_later_edit() {
+    let dir = std::env::temp_dir().join(format!("turbo-kserve-profiles-flags-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.json");
+    let body = concat!(
+        r#"{"models":[{"bundle":"/b/from-file","device":"cpu","sessions":1}],"#,
+        r#""profiles":[{"name":"p","version":"1","steps":["turbo:tokens"],"required_bundles":["TASK_EMBED"]}]}"#,
+    );
+    assert!(body.len() > 32, "the file has to exceed the byte cap");
+    std::fs::write(&path, body).unwrap();
+    let p = path.to_str().unwrap();
+    let args = |extra: &[&str]| {
+        let mut v = vec!["--listen".to_string(), "127.0.0.1:0".to_string()];
+        v.extend(extra.iter().map(|s| s.to_string()));
+        v.push("--config".into());
+        v.push(p.to_string());
+        Args::parse_with(v, |_| None)
+    };
+
+    let over = args(&["--max-message-bytes", "32"]).unwrap_err();
+    assert!(over.contains("over the limit of 32 bytes"), "{over}");
+
+    let clash =
+        args(&["--model", "bundle=/b/from-file,device=cpu,sessions=1", "--max-message-bytes", "1048576"]).unwrap_err();
+    assert!(clash.contains("also given by --model"), "{clash}");
+
+    let kept =
+        args(&["--max-message-bytes", "1048576", "--model", "bundle=/b/from-flag,device=cpu,sessions=1"]).unwrap();
+    let names: Vec<_> = kept.models.iter().filter_map(|m| m.name()).collect();
+    assert_eq!(names, ["from-flag", "from-file"]);
+    assert_eq!(kept.profiles[0].name, "p");
+    assert_eq!(kept.profiles[0].steps[0].step, "turbo:tokens");
+    assert_eq!(kept.profiles[0].required_bundles, ["TASK_EMBED"]);
+
+    std::fs::write(&path, r#"{"profiles":[{"name":"replaced","version":"9","steps":["turbo:sentences"]}]}"#).unwrap();
+    assert_eq!(kept.profiles[0].name, "p", "a later edit of the file does not reload into the parsed profiles");
+    assert_eq!(kept.profiles[0].steps[0].step, "turbo:tokens");
+    let _ = std::fs::remove_dir_all(&dir);
+}

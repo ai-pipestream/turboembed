@@ -12,6 +12,7 @@ use common::*;
 use tokio_stream::StreamExt as _;
 use tonic::Code;
 use turbo_analysis::export::{DocumentGraph, import};
+use turbo_analysis::{Key, Span, View, ViewId};
 use turbo_analysis_embed::{Answers, Question, Reranked};
 use turbo_analysis_layers::Chunks;
 use turbo_kserve::api::{TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT};
@@ -319,4 +320,163 @@ async fn a_query_step_with_no_model_of_its_task_is_refused() {
     assert_eq!(refusal(&e).1, TURBO_E_BUNDLE_NOT_FOUND, "{e:?}");
     assert!(e.message().contains("requires bundle 'TASK_EXTRACTIVE_QA', which is not loaded"), "{e:?}");
     s.stop().await;
+}
+
+/// Steps that normalize, then cut the source into the chunks rerank scores.
+const NORM_CHUNK_STEPS: &[&str] = &[
+    "turbo:normalize",
+    "turbo-structure:blocks",
+    "turbo-sentdetect:rules",
+    "turbo-tokenize:uax29-untyped",
+    "turbo:structure-boundaries",
+    "turbo:subwords",
+    "turbo:chunker",
+];
+
+/// A normalizer writes a child view and projects chunk spans back to the
+/// source view. Rerank and QA keep those spans there: the span text is the
+/// source slice, the span projects to the child view and back, and the
+/// view's `OffsetTable` converts it among UTF-8 bytes, UTF-16 code units
+/// and code points. Earlier steps still run, in file order.
+#[tokio::test]
+async fn a_normalizer_keeps_rerank_and_qa_spans_on_the_source_view() {
+    let (_s, mut a, mut k, _bundles) = serve(cpu()).await;
+    // U+FB01 and U+00A0 change under NFKC. The passages add a chunk whose
+    // UTF-16 length differs from its byte length.
+    let text = format!("The \u{FB01}le\u{00A0}is here.\n\n{}", PASSAGES.join("\n\n"));
+    let question = "What is France?";
+    let mut steps = NORM_CHUNK_STEPS.to_vec();
+    steps.extend(["turbo:rerank", "turbo:extractive-qa"]);
+    let (started, doc) = run(&mut a, request(&text, &steps, query(question, "rerank", "qa"))).await;
+
+    let at = |id: &str| started.iter().position(|s| s == id).unwrap_or_else(|| panic!("{id} missing from {started:?}"));
+    // The chain normalizer answers as turbo:normalize:chain, the annotator id.
+    for id in NORM_CHUNK_STEPS {
+        let present = match *id {
+            "turbo:normalize" => started.iter().any(|s| s == "turbo:normalize" || s == "turbo:normalize:chain"),
+            other => started.iter().any(|s| s == other),
+        };
+        assert!(present, "{id} was dropped from {started:?}");
+    }
+    let normalize_at =
+        started.iter().position(|s| s == "turbo:normalize" || s == "turbo:normalize:chain").expect("normalize missing");
+    assert!(normalize_at < at("turbo:chunker"), "normalize runs before the chunker: {started:?}");
+    assert!(at("turbo:chunker") < at("turbo:rerank"), "rerank does not skip the chunker: {started:?}");
+    assert!(at("turbo:question") < at("turbo:rerank"), "the question is available to rerank: {started:?}");
+    assert!(started.iter().any(|s| s == "turbo:extractive-qa"), "{started:?}");
+
+    let child = doc.get_key(&Key::<View>::named("normalized")).expect("the normalizer writes a child view");
+    assert_eq!(child.parent(), Some(ViewId::SOURCE));
+    let source = doc.text(ViewId::SOURCE);
+    assert_ne!(child.text(), source, "NFKC changes the ligature and the no-break space");
+    assert!(source.contains('\u{FB01}') && source.contains('\u{00A0}'));
+    assert!(!child.text().contains('\u{FB01}') && !child.text().contains('\u{00A0}'));
+
+    let chunks = doc.get::<Chunks>().unwrap();
+    assert_eq!(chunks.spans.view(), ViewId::SOURCE, "chunks are projected back to the source view");
+    let mut saw_multibyte = false;
+    let mut saw_normalized = false;
+    for (_, span) in chunks.spans.iter() {
+        let (bytes, units, points) = assert_span_tracks(&doc, ViewId::SOURCE, child.id(), span);
+        saw_multibyte |= bytes != units || bytes != points;
+        let slice = &source[span.start as usize..span.end as usize];
+        if slice.contains('\u{FB01}') || slice.contains('\u{00A0}') {
+            let projected = doc.map_span(ViewId::SOURCE, child.id(), span).unwrap();
+            let child_slice = &child.text()[projected.start as usize..projected.end as usize];
+            if slice.contains('\u{FB01}') {
+                assert!(child_slice.contains("fi") && !child_slice.contains('\u{FB01}'), "{child_slice:?}");
+            }
+            if slice.contains('\u{00A0}') {
+                assert!(!child_slice.contains('\u{00A0}'), "{child_slice:?}");
+            }
+            saw_normalized = true;
+        }
+    }
+    assert!(saw_multibyte, "a chunk span needs a UTF-16 or code point length other than its byte length");
+    assert!(saw_normalized, "a chunk must cover the ligature or the no-break space");
+
+    let level0: Vec<u32> = (0..chunks.level.len() as u32).filter(|&i| chunks.level[i as usize] == 0).collect();
+    assert!(level0.len() >= 2, "the text cuts into several chunks: {level0:?}");
+    let passages: Vec<String> = level0
+        .iter()
+        .map(|&i| {
+            let sp = chunks.spans.get(turbo_analysis::Ix::new(i));
+            source[sp.start as usize..sp.end as usize].to_owned()
+        })
+        .collect();
+    let want = standalone_scores(&mut a, question, &passages).await;
+    let reranked = doc.get::<Reranked<Chunks>>().unwrap();
+    assert_eq!(reranked.items.len(), level0.len(), "every level 0 chunk is scored once");
+    for (item, score) in reranked.items.iter().zip(&reranked.scores) {
+        let at = level0.iter().position(|&i| i == item.get() as u32).expect("a level 0 chunk");
+        assert_eq!(score.to_bits(), want[at].to_bits(), "chunk {at} scored something other than its source slice");
+    }
+
+    let answers = doc.get::<Answers>().unwrap();
+    assert_eq!(answers.spans.view(), ViewId::SOURCE);
+    for (_, span) in answers.spans.iter() {
+        assert_span_tracks(&doc, ViewId::SOURCE, child.id(), span);
+    }
+
+    // A recorded QA context whose text NFKC leaves unchanged, so the step's
+    // source-view spans still match ModelInfer, and é is not one byte.
+    let mut answered = 0;
+    for (question, context) in QA_CASES {
+        let (_, qa_doc) =
+            run(&mut a, request(context, &["turbo:normalize", "turbo:extractive-qa"], query(question, "", ""))).await;
+        let qa_child = qa_doc.get_key(&Key::<View>::named("normalized")).unwrap();
+        assert_eq!(answers_of(&qa_doc), standalone_answer(&mut k, question, context).await, "{question:?}");
+        let layer = qa_doc.get::<Answers>().unwrap();
+        answered += usize::from(!layer.spans.is_empty());
+        for (_, span) in layer.spans.iter() {
+            let slice = &qa_doc.text(ViewId::SOURCE)[span.start as usize..span.end as usize];
+            let (bytes, units, _) = assert_span_tracks(&qa_doc, ViewId::SOURCE, qa_child.id(), span);
+            if !slice.is_ascii() {
+                assert_ne!(bytes, units, "answer {slice:?} must exercise UTF-16 conversion");
+            }
+        }
+    }
+    assert!(answered > 0, "a normalized document still answers, so the answer spans are checked");
+}
+
+/// The span's text is `view`'s slice. It projects to `child` and back, and
+/// its endpoints round-trip through UTF-16 and code points. Returns the
+/// span's length in bytes, UTF-16 units and code points.
+fn assert_span_tracks(doc: &turbo_analysis::Document, view: ViewId, child: ViewId, span: Span) -> (u32, u32, u32) {
+    let text = doc.text(view);
+    assert!(
+        text.is_char_boundary(span.start as usize) && text.is_char_boundary(span.end as usize),
+        "span {span:?} splits a code point"
+    );
+    let slice = &text[span.start as usize..span.end as usize];
+    assert_eq!(slice, text.get(span.start as usize..span.end as usize).unwrap());
+    assert!(!slice.is_empty(), "a span is nonempty");
+
+    let projected = doc.map_span(view, child, span).unwrap();
+    let back = doc.map_span(child, view, projected).unwrap();
+    assert_eq!((back.start, back.end), (span.start, span.end), "projection does not round-trip {slice:?}");
+    let child_text = doc.text(child);
+    assert!(
+        child_text.is_char_boundary(projected.start as usize) && child_text.is_char_boundary(projected.end as usize),
+        "projected span {projected:?} splits a code point"
+    );
+    let _child_slice = &child_text[projected.start as usize..projected.end as usize];
+
+    let (bytes, units, points) = offset_lengths(doc, view, span);
+    let _ = offset_lengths(doc, child, projected);
+    (bytes, units, points)
+}
+
+/// Length of `span` in bytes, UTF-16 code units and code points, after
+/// each conversion round-trips through the view's `OffsetTable`.
+fn offset_lengths(doc: &turbo_analysis::Document, view: ViewId, span: Span) -> (u32, u32, u32) {
+    let text = doc.text(view);
+    let table = doc.offsets(view);
+    let utf16 = table.span_to_utf16_typed(text, span);
+    let from_utf16 = table.span_from_utf16(text, utf16).unwrap();
+    assert_eq!((from_utf16.start, from_utf16.end), (span.start, span.end));
+    let points = table.span_to_code_point_typed(text, span);
+    let from_points = table.span_from_code_point(text, points).unwrap();
+    assert_eq!((from_points.start, from_points.end), (span.start, span.end));
+    (span.end - span.start, utf16.end.0 - utf16.start.0, points.end.0 - points.start.0)
 }

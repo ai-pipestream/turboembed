@@ -399,7 +399,7 @@ fn compile_pipeline_with(
             continue;
         }
 
-        let (builder_q, handled_q) = query::add_step(builder, name, query.as_ref(), active_norm_view);
+        let (builder_q, handled_q) = query::add_step(builder, name, query.as_ref());
         builder = builder_q;
         if handled_q {
             continue;

@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use turbo::{TURBO_TASK_EXTRACTIVE_QA, TURBO_TASK_RERANK, turbo_rerank_options};
 use turbo_analysis::analyzer::Builder;
-use turbo_analysis::{Annotator, Bound, Error, Ix, Key, ModelRef, Refs, View};
+use turbo_analysis::{Annotator, Error, Ix, Key, ModelRef, Refs, View};
 use turbo_analysis_embed::{Answers, Question, Reranked};
 use turbo_analysis_layers::Chunks;
 
@@ -129,24 +129,20 @@ pub(super) fn with_question(steps: &mut Vec<&str>, plan: Option<&QueryPlan>) {
     }
 }
 
-/// Adds the query step `name` names; false when it names none. The
-/// rerank step reads the chunks' view: `view` names it.
-pub(super) fn add_step(
-    builder: Builder,
-    name: &str,
-    plan: Option<&QueryPlan>,
-    view: Option<&'static str>,
-) -> (Builder, bool) {
+/// Adds the query step `name` names; false when it names none.
+///
+/// `turbo:rerank` reads the source view. A normalizer projects chunk
+/// spans back to `ViewId::SOURCE`, so the passage is that view's slice
+/// and the span still converts to the child view. Binding the read to
+/// the child view refuses those spans.
+pub(super) fn add_step(builder: Builder, name: &str, plan: Option<&QueryPlan>) -> (Builder, bool) {
     let Some(plan) = plan.filter(|_| matches!(name, QUESTION_STEP | RERANK_STEP | QA_STEP)) else {
         return (builder, false);
     };
     let scope = || plan.scope.clone();
     let builder = match (name, &plan.rerank, &plan.qa) {
         (QUESTION_STEP, _, _) => builder.add(QuestionStep { text: plan.text.clone() }),
-        (RERANK_STEP, Some(t), _) => {
-            let step = ScopedAnnotator::new(RerankStep { target: t.clone() }, scope());
-            builder.step(Bound::new(step).read(0, view.unwrap_or("")))
-        }
+        (RERANK_STEP, Some(t), _) => builder.add(ScopedAnnotator::new(RerankStep { target: t.clone() }, scope())),
         (QA_STEP, _, Some(t)) => builder.add(ScopedAnnotator::new(QaStep { target: t.clone() }, scope())),
         _ => unreachable!("the plan resolves a model for every model step it lists"),
     };
