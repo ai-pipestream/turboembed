@@ -40,6 +40,7 @@ import turbo.result.v1.TurboAnalysis.AnalyzePipelineRequest;
 import turbo.result.v1.TurboAnalysis.AnalyzeProgressiveEvent;
 import turbo.result.v1.TurboAnalysis.DocumentGraphResponse;
 import turbo.result.v1.TurboTypedAnnotations.ChunkAnnotation;
+import turbo.result.v1.TurboTypedAnnotations.LayerWireStatus;
 import turbo.result.v1.TurboTypedAnnotations.SpanFragment;
 import turbo.result.v1.TurboTypedAnnotations.TypedAnnotation;
 import turbo.result.v1.TurboTypedAnnotations.TypedDocumentResult;
@@ -161,6 +162,98 @@ class TurboEmbedLangChain4jTest {
         assertThrows(NullPointerException.class, () -> TurboEmbedEmbeddingModel.inProcess(null));
         assertThrows(NullPointerException.class, () -> TurboEmbedScoringModel.inProcess(null));
         assertThrows(NullPointerException.class, () -> TurboEmbedDocumentSplitter.inProcess(null, 100, 0, false));
+        ManagedChannel channel =
+                NettyChannelBuilder.forAddress(new InetSocketAddress("127.0.0.1", 1)).usePlaintext().build();
+        try {
+            var stub = GRPCInferenceServiceGrpc.newBlockingStub(channel);
+            assertThrows(IllegalArgumentException.class, () -> TurboEmbedEmbeddingModel.remote(stub, "m", 0));
+            assertThrows(IllegalArgumentException.class, () -> TurboEmbedEmbeddingModel.remote(stub, "m", -3));
+        } finally {
+            channel.shutdownNow();
+        }
+    }
+
+    @Test
+    void remoteEmbedRejectsRowCountMismatch() throws Exception {
+        Server server = NettyServerBuilder.forAddress(new InetSocketAddress("127.0.0.1", 0))
+                .addService(new FakeInferenceService(1))
+                .build()
+                .start();
+        ManagedChannel channel = NettyChannelBuilder.forAddress("127.0.0.1", server.getPort())
+                .usePlaintext()
+                .build();
+        try {
+            var embedder = TurboEmbedEmbeddingModel.remote(GRPCInferenceServiceGrpc.newBlockingStub(channel), "tiny-embed", 2);
+            assertThrows(
+                    IllegalStateException.class,
+                    () -> embedder.embedAll(List.of(
+                            TextSegment.from("one"), TextSegment.from("two"), TextSegment.from("three"))));
+        } finally {
+            channel.shutdownNow();
+            channel.awaitTermination(5, TimeUnit.SECONDS);
+            server.shutdownNow();
+            server.awaitTermination(5, TimeUnit.SECONDS);
+        }
+    }
+
+    private static TypedLayer chunksLayer(int start, int end) {
+        return TypedLayer.newBuilder()
+                .setId("turbo:chunks")
+                .setStatus(LayerWireStatus.LAYER_WIRE_STATUS_OK)
+                .addAnnotations(TypedAnnotation.newBuilder()
+                        .addSpans(SpanFragment.newBuilder().setStart(start).setEnd(end).build())
+                        .setChunk(ChunkAnnotation.newBuilder().setLevel(0).build())
+                        .build())
+                .build();
+    }
+
+    @Test
+    void remoteSplitterUsesOnlyTheChunksLayerAndRejectsBadSpans() throws Exception {
+        TypedLayer other = TypedLayer.newBuilder()
+                .setId("turbo:other")
+                .setStatus(LayerWireStatus.LAYER_WIRE_STATUS_OK)
+                .addAnnotations(TypedAnnotation.newBuilder()
+                        .addSpans(SpanFragment.newBuilder().setStart(0).setEnd(5).build())
+                        .setChunk(ChunkAnnotation.newBuilder().setLevel(0).build())
+                        .build())
+                .build();
+        Server server = NettyServerBuilder.forAddress(new InetSocketAddress("127.0.0.1", 0))
+                .addService(new FakeAnalysisService(List.of(chunksLayer(0, 5), other)))
+                .build()
+                .start();
+        ManagedChannel channel = NettyChannelBuilder.forAddress("127.0.0.1", server.getPort())
+                .usePlaintext()
+                .build();
+        try {
+            var splitter = TurboEmbedDocumentSplitter.remote(
+                    AnalysisServiceGrpc.newBlockingStub(channel), "tiny-embed");
+            List<TextSegment> chunks = splitter.split(Document.from("Alpha beta."));
+            assertEquals(1, chunks.size());
+            assertEquals("Alpha", chunks.get(0).text());
+        } finally {
+            channel.shutdownNow();
+            channel.awaitTermination(5, TimeUnit.SECONDS);
+            server.shutdownNow();
+            server.awaitTermination(5, TimeUnit.SECONDS);
+        }
+
+        Server badServer = NettyServerBuilder.forAddress(new InetSocketAddress("127.0.0.1", 0))
+                .addService(new FakeAnalysisService(List.of(chunksLayer(0, 9999))))
+                .build()
+                .start();
+        ManagedChannel badChannel = NettyChannelBuilder.forAddress("127.0.0.1", badServer.getPort())
+                .usePlaintext()
+                .build();
+        try {
+            var splitter = TurboEmbedDocumentSplitter.remote(
+                    AnalysisServiceGrpc.newBlockingStub(badChannel), "tiny-embed");
+            assertThrows(IllegalStateException.class, () -> splitter.split(Document.from("Alpha beta.")));
+        } finally {
+            badChannel.shutdownNow();
+            badChannel.awaitTermination(5, TimeUnit.SECONDS);
+            badServer.shutdownNow();
+            badServer.awaitTermination(5, TimeUnit.SECONDS);
+        }
     }
 
     private static final class StubRerankSession implements TurboSession {
@@ -203,6 +296,15 @@ class TurboEmbedLangChain4jTest {
     }
 
     private static final class FakeInferenceService extends GRPCInferenceServiceGrpc.GRPCInferenceServiceImplBase {
+        private final int embedRows;
+
+        FakeInferenceService() {
+            this(-1);
+        }
+
+        FakeInferenceService(int embedRows) {
+            this.embedRows = embedRows;
+        }
         /** What the real turbo-kserve refuses, so this fake holds the client to that contract. */
         private static String rerankWireError(ModelInferRequest request) {
             InferInputTensor query = null;
@@ -272,13 +374,19 @@ class TurboEmbedLangChain4jTest {
                         io.grpc.Status.INVALID_ARGUMENT.withDescription(embedWireError).asRuntimeException());
                 return;
             }
-            byte[] bytes = floatsToLittleEndian(1.0f, -0.5f, 0.25f, 0.75f);
+            int rows = embedRows >= 0 ? embedRows : Math.toIntExact(request.getInputs(0).getShape(0));
+            float[] values = new float[rows * 2];
+            for (int r = 0; r < rows; r++) {
+                values[r * 2] = r % 2 == 0 ? 1.0f : 0.25f;
+                values[r * 2 + 1] = r % 2 == 0 ? -0.5f : 0.75f;
+            }
+            byte[] bytes = floatsToLittleEndian(values);
             ModelInferResponse resp = ModelInferResponse.newBuilder()
                     .setModelName(request.getModelName())
                     .addOutputs(InferOutputTensor.newBuilder()
                             .setName("vectors")
                             .setDatatype("FP32")
-                            .addShape(2)
+                            .addShape(rows)
                             .addShape(2)
                             .build())
                     .addRawOutputContents(ByteString.copyFrom(bytes))
@@ -298,24 +406,43 @@ class TurboEmbedLangChain4jTest {
     }
 
     private static final class FakeAnalysisService extends AnalysisServiceGrpc.AnalysisServiceImplBase {
+        private final List<TypedLayer> customLayers;
+
+        FakeAnalysisService() {
+            this(null);
+        }
+
+        FakeAnalysisService(List<TypedLayer> customLayers) {
+            this.customLayers = customLayers;
+        }
+
         @Override
         public void analyzeDocumentProgressive(
                 AnalyzePipelineRequest request, StreamObserver<AnalyzeProgressiveEvent> responseObserver) {
-            TypedLayer chunks = TypedLayer.newBuilder()
-                    .setId("turbo:chunks")
-                    .addAnnotations(TypedAnnotation.newBuilder()
-                            .addSpans(SpanFragment.newBuilder().setStart(0).setEnd(15).build())
-                            .setChunk(ChunkAnnotation.newBuilder().setLevel(0).build())
-                            .build())
-                    .addAnnotations(TypedAnnotation.newBuilder()
-                            .addSpans(SpanFragment.newBuilder().setStart(16).setEnd(30).build())
-                            .setChunk(ChunkAnnotation.newBuilder().setLevel(0).build())
-                            .build())
-                    .build();
-            TypedDocumentResult typed = TypedDocumentResult.newBuilder()
-                    .setRawText(request.getText())
-                    .addLayers(chunks)
-                    .build();
+            TypedDocumentResult typed;
+            if (customLayers != null) {
+                typed = TypedDocumentResult.newBuilder()
+                        .setRawText(request.getText())
+                        .addAllLayers(customLayers)
+                        .build();
+            } else {
+                TypedLayer chunks = TypedLayer.newBuilder()
+                        .setId("turbo:chunks")
+                        .setStatus(LayerWireStatus.LAYER_WIRE_STATUS_OK)
+                        .addAnnotations(TypedAnnotation.newBuilder()
+                                .addSpans(SpanFragment.newBuilder().setStart(0).setEnd(15).build())
+                                .setChunk(ChunkAnnotation.newBuilder().setLevel(0).build())
+                                .build())
+                        .addAnnotations(TypedAnnotation.newBuilder()
+                                .addSpans(SpanFragment.newBuilder().setStart(16).setEnd(30).build())
+                                .setChunk(ChunkAnnotation.newBuilder().setLevel(0).build())
+                                .build())
+                        .build();
+                typed = TypedDocumentResult.newBuilder()
+                        .setRawText(request.getText())
+                        .addLayers(chunks)
+                        .build();
+            }
             AnalyzeProgressiveEvent complete = AnalyzeProgressiveEvent.newBuilder()
                     .setSequence(1)
                     .setComplete(DocumentGraphResponse.newBuilder().setTyped(typed).build())

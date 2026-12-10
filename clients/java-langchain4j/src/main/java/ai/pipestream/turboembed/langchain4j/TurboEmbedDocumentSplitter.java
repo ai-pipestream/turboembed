@@ -14,6 +14,7 @@ import turbo.result.v1.AnalysisServiceGrpc.AnalysisServiceBlockingStub;
 import turbo.result.v1.TurboAnalysis.AnalyzePipelineRequest;
 import turbo.result.v1.TurboAnalysis.AnalyzeProgressiveEvent;
 import turbo.result.v1.TurboAnalysis.TypedResultOptions;
+import turbo.result.v1.TurboTypedAnnotations.LayerWireStatus;
 import turbo.result.v1.TurboTypedAnnotations.OffsetMode;
 import turbo.result.v1.TurboTypedAnnotations.SpanFragment;
 import turbo.result.v1.TurboTypedAnnotations.TypedAnnotation;
@@ -78,7 +79,7 @@ public final class TurboEmbedDocumentSplitter implements DocumentSplitter, AutoC
     public List<TextSegment> split(Document document) {
         Objects.requireNonNull(document, "document");
         String text = document.text();
-        if (text == null || text.isEmpty()) {
+        if (text == null || text.isBlank()) {
             return List.of();
         }
         return analyzer != null ? splitInProcess(document, text) : splitRemote(document, text);
@@ -142,25 +143,42 @@ public final class TurboEmbedDocumentSplitter implements DocumentSplitter, AutoC
         if (typed == null) {
             throw new IllegalStateException("AnalyzeDocumentProgressive returned no typed result");
         }
-        List<TextSegment> out = new ArrayList<>();
+        TypedLayer chunks = null;
         for (TypedLayer layer : typed.getLayersList()) {
-            for (TypedAnnotation ann : layer.getAnnotationsList()) {
-                if (!ann.hasChunk() || ann.getSpansCount() == 0) {
-                    continue;
-                }
-                SpanFragment first = ann.getSpans(0);
-                SpanFragment last = ann.getSpans(ann.getSpansCount() - 1);
-                int start = first.getStart();
-                int end = last.getEnd();
-                if (start >= 0 && end >= start && end <= text.length()) {
-                    out.add(segmentOf(document, text.substring(start, end), out.size(), start, end));
-                }
+            if ("turbo:chunks".equals(layer.getId())) {
+                chunks = layer;
+                break;
             }
+        }
+        if (chunks == null) {
+            throw new IllegalStateException("AnalyzeDocumentProgressive returned no turbo:chunks layer");
+        }
+        if (chunks.getStatus() != LayerWireStatus.LAYER_WIRE_STATUS_OK) {
+            throw new IllegalStateException("turbo:chunks layer status is " + chunks.getStatus());
+        }
+        List<TextSegment> out = new ArrayList<>();
+        for (TypedAnnotation ann : chunks.getAnnotationsList()) {
+            if (!ann.hasChunk() || ann.getSpansCount() == 0) {
+                throw new IllegalStateException("turbo:chunks annotation has no chunk span");
+            }
+            SpanFragment first = ann.getSpans(0);
+            SpanFragment last = ann.getSpans(ann.getSpansCount() - 1);
+            int start = first.getStart();
+            int end = last.getEnd();
+            if (start < 0 || end <= start || end > text.length()) {
+                throw new IllegalStateException(
+                        "turbo:chunks span [" + start + ", " + end + ") is empty or out of range for text length "
+                                + text.length());
+            }
+            out.add(segmentOf(document, text.substring(start, end), out.size(), start, end));
         }
         return out;
     }
 
     private static TextSegment segmentOf(Document document, String slice, int index, int start, int end) {
+        if (slice.isEmpty()) {
+            throw new IllegalStateException("empty chunk span [" + start + ", " + end + ")");
+        }
         Metadata metadata = document.metadata() == null ? new Metadata() : document.metadata().copy();
         metadata.put(META_CHUNK_INDEX, index);
         metadata.put(META_CHUNK_START, start);

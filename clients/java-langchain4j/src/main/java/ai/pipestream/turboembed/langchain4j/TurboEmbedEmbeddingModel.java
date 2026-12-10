@@ -77,6 +77,9 @@ public final class TurboEmbedEmbeddingModel implements EmbeddingModel, AutoClose
         if (modelName == null || modelName.isBlank()) {
             throw new IllegalArgumentException("modelName must be non-blank");
         }
+        if (dimension != null && dimension <= 0) {
+            throw new IllegalArgumentException("dimension must be positive when given");
+        }
         return new TurboEmbedEmbeddingModel(null, null, false, stub, modelName, dimension);
     }
 
@@ -93,6 +96,10 @@ public final class TurboEmbedEmbeddingModel implements EmbeddingModel, AutoClose
         }
         if (session != null) {
             float[][] rows = session.embed(texts, options);
+            if (rows.length != texts.size()) {
+                throw new IllegalStateException(
+                        "session returned " + rows.length + " embedding rows for " + texts.size() + " texts");
+            }
             List<Embedding> embeddings = new ArrayList<>(rows.length);
             for (float[] row : rows) {
                 embeddings.add(Embedding.from(row));
@@ -166,6 +173,10 @@ public final class TurboEmbedEmbeddingModel implements EmbeddingModel, AutoClose
         }
         int batch = Math.toIntExact(outTensor.getShape(0));
         int dim = Math.toIntExact(outTensor.getShape(1));
+        if (batch != texts.size()) {
+            throw new IllegalStateException(
+                    "ModelInfer returned batch " + batch + " for " + texts.size() + " texts");
+        }
         byte[] raw = resp.getRawOutputContents(0).toByteArray();
         if (raw.length != batch * dim * Float.BYTES) {
             throw new IllegalStateException(
