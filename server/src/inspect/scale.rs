@@ -1,4 +1,5 @@
-//! Count index entries and lookups on the synchronous ProjectChunks path.
+//! Count token-index and chunk-end lookups in ProjectChunks' term stacks and
+//! drift curve. Work outside those two sites is not counted.
 //! Each test thread measures only the projection it runs.
 use std::cell::Cell;
 
@@ -74,9 +75,17 @@ fn term_stacks_scale_with_the_document_not_its_square() {
         // binary search implementations.
         let search = |entries: usize| 2 * (entries.ilog2() as usize + 1);
         // Index each token once and read it for its chunk and the document.
-        // Each span needs a logarithmic search and at most one lookahead.
-        let token_limit = 3 * n + (groups + 1) * (search(n) + 1);
-        assert!((3 * n..=token_limit).contains(&tokens), "{n} tokens: {tokens} visits, limit {token_limit}");
+        // Each lookup (one per chunk, one for the document) probes the index
+        // at least once, so a start search that skips the counted reads
+        // falls below the floor. It needs at most a logarithmic search and
+        // one lookahead.
+        let lookups = groups + 1;
+        let token_floor = 3 * n + lookups;
+        let token_limit = 3 * n + lookups * (search(n) + 1);
+        assert!(
+            (token_floor..=token_limit).contains(&tokens),
+            "{n} tokens: {tokens} visits, expected {token_floor}..={token_limit}"
+        );
         // Index each chunk once and search the sorted ends once per sentence.
         let chunk_limit = groups * (1 + search(groups));
         assert!((2 * groups..=chunk_limit).contains(&chunks), "{groups} chunks: {chunks} visits, limit {chunk_limit}");
