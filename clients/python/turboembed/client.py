@@ -20,6 +20,7 @@ from ._channel import (
     DEFAULT_MAX_MESSAGE_BYTES,
     PRIORITY_HEADER,
     Tls,
+    check_call_timeout,
     check_priority,
     check_token_transport,
     open_channel,
@@ -45,8 +46,10 @@ class Client:
     client identity. ``token`` is sent as ``authorization: Bearer``, and
     only over TLS or to a loopback address. ``priority`` is the device
     lane every call asks for (``interactive`` or ``bulk``), and ``timeout``
-    the deadline in seconds of every call that sets none. Every call made
-    through the client, raw stubs included, carries these.
+    the deadline in seconds of every call that sets none. A per-call
+    timeout of 0 is refused: gRPC does not expire it. A negative per-call
+    timeout is already spent and ends with ``DEADLINE_EXCEEDED``. Every
+    call made through the client, raw stubs included, carries these.
 
     A refused call raises :class:`TurboError` from the typed methods; the
     raw stubs raise ``grpc.RpcError`` as generated stubs do. A bad
@@ -109,6 +112,7 @@ class Client:
             raise ValueError("client is closed")
 
     def _call(self, method, request, timeout, metadata=None):
+        check_call_timeout(timeout)
         try:
             return method(request, timeout=timeout, metadata=metadata)
         except grpc.RpcError as err:
@@ -177,6 +181,7 @@ class Client:
         the client's lane for this call, ``bulk`` for indexing.
         """
         self._check_open()
+        check_call_timeout(timeout)
         args.name(model, "model")
         rows = args.texts(texts, "texts")
         template = kserve.ModelInferRequest(model_name=model)
@@ -306,6 +311,7 @@ class Client:
         other steps finished as its ``document``.
         """
         self._check_open()
+        check_call_timeout(timeout)
         args.name(text, "text")
         args.name(doc_id, "doc_id")
         request = analysis.AnalyzePipelineRequest(

@@ -125,10 +125,22 @@ def check_local_refusals() -> None:
         local_refusal(lambda: c.analyze("text", profile=1), TypeError)
         empty = c.embed(EMBED, [])
         assert len(empty) == 0 and empty.raw == b"" and list(empty) == [], "an empty batch is no call"
+        # 0 is not a deadline gRPC expires: a fast server still answers.
+        # Negative is already spent and is left for the channel to expire.
+        local_refusal(lambda: c.embed(EMBED, ["x"], timeout=0))
+        local_refusal(lambda: c.embed(EMBED, ["x"], timeout=0.0))
+        local_refusal(lambda: c.embed(EMBED, [], timeout=0))
+        local_refusal(lambda: c.rerank("q", ["a"], model=RERANK, timeout=0))
+        local_refusal(lambda: c.analyze("text", timeout=0))
+        local_refusal(lambda: c.ready(timeout=0))
+        local_refusal(lambda: c.inference.ServerReady(kserve.ServerReadyRequest(), timeout=0))
+        local_refusal(lambda: c.analysis.Capabilities(analysis.CapabilitiesRequest(), timeout=0))
         local_refusal(lambda: c.embed(EMBED, [], role="title"))
         local_refusal(lambda: c.embed(EMBED, [], dim=-1))
         local_refusal(lambda: c.embed(EMBED, [], batch_size=0))
         local_refusal(lambda: c.embed(EMBED, [], priority="urgent"))
+    for name in ("chat", "complete", "completion", "completions"):
+        assert not hasattr(Client, name), f"the client has a {name} method"
     closed = Client("127.0.0.1:1")
     closed.close()
     local_refusal(lambda: closed.ready())
@@ -165,6 +177,15 @@ def _embed_response(arm: str):
     response.outputs.add(name="vectors", datatype="FP32", shape=[1, 2])
     response.raw_output_contents.append(b"\x00\x00\x00\x00" * 2)
     setattr(response.parameters["input_tokens"], arm, "many" if arm == "string_param" else 3)
+    return response
+
+
+def _tensor(name: str, datatype: str, shape: list[int], raw: bytes | None):
+    """One ModelInfer answer, or none of its raw bytes when `raw` is None."""
+    response = kserve.ModelInferResponse(model_name=EMBED)
+    response.outputs.add(name=name, datatype=datatype, shape=shape)
+    if raw is not None:
+        response.raw_output_contents.append(raw)
     return response
 
 
@@ -206,6 +227,59 @@ def check_malformed_responses() -> None:
         client.analysis = _FakeAnalysis(events=[complete, receipt])
         document = client.analyze("hello")
         assert document.receipt is not None, "a complete stream with its receipt still answers"
+
+        # Embed answers that are not FP32 `vectors` of shape [batch, dim],
+        # dim > 0. A width of 2 named `scores` is class logits.
+        float_row = struct.pack("<2f", 1.0, 2.0)
+        client.inference = _FakeInference(_tensor("scores", "FP32", [1, 2], float_row))
+        try:
+            client.embed(EMBED, ["x"])
+        except TurboError as err:
+            assert "scores" in str(err), err
+        else:
+            raise AssertionError("class logits named scores were returned as vectors")
+        for bad in [
+            _tensor("scores", "FP32", [1, 2], float_row),
+            _tensor("scores", "FP32", [1, 1], struct.pack("<f", 0.5)),
+            _tensor("vectors", "FP64", [1, 2], float_row),
+            _tensor("vectors", "FP32", [1], float_row),
+            _tensor("vectors", "FP32", [2, 2], float_row + float_row),
+            _tensor("vectors", "FP32", [1, 0], b""),
+            _tensor("vectors", "FP32", [1, 2], b"\x00\x00\x00\x00"),
+            _tensor("vectors", "FP32", [1, 2], None),
+        ]:
+            client.inference = _FakeInference(bad)
+            local_refusal(lambda: client.embed(EMBED, ["x"]), TurboError)
+        two = _tensor("vectors", "FP32", [1, 2], float_row)
+        two.outputs.add(name="scores", datatype="FP32", shape=[1, 2])
+        client.inference = _FakeInference(two)
+        local_refusal(lambda: client.embed(EMBED, ["x"]), TurboError)
+
+        class _Capture:
+            def __init__(self) -> None:
+                self.requests = []
+                self.timeouts = []
+
+            def ModelInfer(self, request, timeout=None, metadata=None):
+                self.requests.append(request)
+                self.timeouts.append(timeout)
+                n = len(request.inputs[0].contents.bytes_contents)
+                response = kserve.ModelInferResponse(model_name=EMBED)
+                response.outputs.add(name="vectors", datatype="FP32", shape=[n, 2])
+                response.raw_output_contents.append(struct.pack("<2f", 1.0, -1.0) * n)
+                return response
+
+        client.inference = cap = _Capture()
+        one = client.embed(EMBED, "")
+        assert len(one) == 1 and one[0] == [1.0, -1.0], "an empty string is one text"
+        assert cap.requests[0].inputs[0].contents.bytes_contents == [b""]
+        pair = client.embed(EMBED, ["", "a"], batch_size=2)
+        assert len(pair) == 2 and cap.requests[1].inputs[0].contents.bytes_contents == [b"", b"a"]
+        assert client.embed(EMBED, ["x"], timeout=-1)[0] == [1.0, -1.0]
+        assert cap.timeouts[-1] == -1, "a negative timeout is left for gRPC to expire"
+        sent = len(cap.requests)
+        local_refusal(lambda: client.embed(EMBED, ["x"], timeout=0))
+        assert len(cap.requests) == sent, "timeout 0 was sent"
 
 
 def check_result_types() -> None:

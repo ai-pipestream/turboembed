@@ -9,18 +9,30 @@ from ._errors import TurboError
 from .results import Document, Highlight, Reranked
 
 CODE_POINT = typed.OFFSET_MODE_CODE_POINT
+# The embedding model's one output (server/src/kserve/respond.rs). A tensor
+# named anything else, including rerank `scores`, is not these vectors.
+VECTORS = "vectors"
 
 
 def vectors(response, rows: int) -> tuple[bytes, int]:
-    """The float32 rows of a ModelInfer answer, checked against its shape."""
+    """The float32 rows of a ModelInfer answer.
+
+    The one output must be named ``vectors``, datatype ``FP32``, shape
+    ``[rows, dim]`` with ``dim > 0``, and that many little-endian bytes.
+    A ``scores`` tensor, including class logits of width 2, is refused.
+    """
     if len(response.outputs) != 1 or len(response.raw_output_contents) != 1:
         raise TurboError(f"expected one output tensor, got {len(response.outputs)}")
     out = response.outputs[0]
-    if out.datatype != "FP32" or len(out.shape) != 2 or out.shape[0] != rows:
-        raise TurboError(f"expected FP32 [{rows}, dim] vectors, got {out.datatype} {list(out.shape)}")
-    dim = out.shape[1]
+    shape = list(out.shape)
+    dim = shape[1] if len(shape) == 2 else -1
+    if out.name != VECTORS or out.datatype != "FP32" or len(shape) != 2 or shape[0] != rows or dim <= 0:
+        raise TurboError(
+            f"expected FP32 vectors named {VECTORS!r} shaped [{rows}, dim] with dim > 0, "
+            f"got {out.name!r} {out.datatype} {shape}"
+        )
     raw = response.raw_output_contents[0]
-    if dim <= 0 or len(raw) != rows * dim * 4:
+    if len(raw) != rows * dim * 4:
         raise TurboError(f"{len(raw)} vector bytes for {rows} rows of {dim} values")
     return raw, dim
 

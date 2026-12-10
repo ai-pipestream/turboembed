@@ -65,7 +65,7 @@ with Client("localhost:8081") as client:
 | `token` | Sent as `authorization: Bearer <token>` on every call. The client refuses to send it in plaintext to anything but a loopback address, as the Rust client does. |
 | `tls` | `Tls(root_certificates=..., certificate_chain=..., private_key=..., server_name=...)`, PEM bytes. Turns on TLS for a bare `host:port`; the system roots verify the server when `root_certificates` is not given; a client certificate and key make it mutual TLS; `server_name` checks the server's certificate for that name. |
 | `priority` | `interactive` (the default) or `bulk`: the device lane every call asks for (`x-turbo-priority`). `embed` takes its own for one call. |
-| `timeout` | The deadline in seconds of every call that sets none. Each method also takes `timeout=`. |
+| `timeout` | The deadline in seconds of every call that sets none. Each method also takes `timeout=`. A per-call `0` is refused, because gRPC does not expire it; a negative per-call timeout is already spent and ends with `DEADLINE_EXCEEDED`. |
 | `max_message_bytes` | The largest message sent or received, 64 MiB by default, the server's default request cap. |
 
 The token, lane and deadline are on the channel, so the raw stubs carry
@@ -76,8 +76,12 @@ other generated stub, such as the vocabulary or search services.
 ### Embeddings
 
 `client.embed(model, texts, ...)` calls `ModelInfer` and answers an
-`Embeddings`: one vector a text, in the texts' order. Each row is a list
-of floats; `raw` is the bytes the server sent (little-endian float32,
+`Embeddings`: one vector a text, in the texts' order, including an empty
+string, which is one text. The output must be the one `FP32` tensor
+named `vectors`, shaped `[batch, dim]` with `dim > 0`. A tensor named
+`scores`, including class logits of width 2, or any other shape is
+refused with `TurboError`. Each row is a list of floats; `raw` is the bytes
+the server sent (little-endian float32,
 row-major), for `numpy.frombuffer(e.raw, "<f4").reshape(-1, e.dim)`
 without a copy. `input_tokens` and `truncated_rows` are the server's
 counts for the whole call.

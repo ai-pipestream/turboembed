@@ -114,6 +114,20 @@ def check_priority(priority: str) -> str:
     return priority
 
 
+def check_call_timeout(timeout) -> None:
+    """Refuse a per-call timeout of exactly 0.
+
+    grpcio treats 0 as a deadline of now and still returns the response when
+    the server answers immediately, so 0 does not expire. ``None`` keeps the
+    client's own deadline. A negative timeout is already spent and the call
+    ends with ``DEADLINE_EXCEEDED``.
+    """
+    if timeout == 0:
+        raise ValueError(
+            "timeout of 0 does not expire a call; pass a positive number of seconds, or a negative one to expire"
+        )
+
+
 class _CallDetails(
     collections.namedtuple(
         "_CallDetails", ("method", "timeout", "metadata", "credentials", "wait_for_ready", "compression")
@@ -154,6 +168,9 @@ class _Defaults(
         present = {k.lower() for k, _ in metadata}
         metadata.extend((k, v) for k, v in self._headers if k not in present)
         timeout = d.timeout if d.timeout is not None else self._timeout
+        # A raw stub sets its deadline here, the same place the token and
+        # the lane are added, so timeout=0 cannot skip this refusal.
+        check_call_timeout(timeout)
         return _CallDetails(d.method, timeout, metadata, d.credentials, d.wait_for_ready, d.compression)
 
     def intercept_unary_unary(self, continuation, details, request):
