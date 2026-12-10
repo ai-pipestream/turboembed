@@ -43,16 +43,25 @@ use std::path::Path;
 
 pub type Result<T> = std::result::Result<T, String>;
 
-/// A bundle or upstream path: relative, `/`-separated, no `..`.
+/// A bundle or upstream path: relative, `/`-separated, no `..`, and no
+/// Windows drive prefix (`C:` or `C:/...`, including after another
+/// component). A drive prefix is absolute on Windows, where `Path::join`
+/// replaces the directory with it.
 pub fn check_rel(path: &str) -> Result<()> {
     if path.is_empty()
         || path.starts_with('/')
         || path.contains('\\')
-        || path.split('/').any(|p| p.is_empty() || p == "." || p == "..")
+        || path.split('/').any(|p| p.is_empty() || p == "." || p == ".." || drive_prefix(p))
     {
         return Err(format!("{path:?} is not a relative path inside the directory"));
     }
     Ok(())
+}
+
+/// `C:` at the start of a component, the form Windows treats as a drive.
+fn drive_prefix(component: &str) -> bool {
+    let b = component.as_bytes();
+    b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':'
 }
 
 /// Make a bundle from upstream files already fetched: stage, reference,
@@ -83,7 +92,20 @@ mod tests {
         assert!(check_rel("model.safetensors").is_ok());
         assert!(check_rel("onnx/model.onnx").is_ok());
         assert!(check_rel("reference/cases.json").is_ok());
-        for bad in ["", "/abs/path", "a//b", "./file", "a/./b", "../escape", "a/../b", "dir\\file.bin", "..\\escape"] {
+        for bad in [
+            "",
+            "/abs/path",
+            "a//b",
+            "./file",
+            "a/./b",
+            "../escape",
+            "a/../b",
+            "dir\\file.bin",
+            "..\\escape",
+            "C:/abs.bin",
+            "C:rel.bin",
+            "nested/D:/out.bin",
+        ] {
             assert!(check_rel(bad).is_err(), "expected {bad:?} to be rejected");
         }
     }

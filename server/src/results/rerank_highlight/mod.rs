@@ -117,6 +117,7 @@ pub(crate) async fn rerank_and_highlight(
             highlight_model: None,
             offsets: req.offsets,
             results: Vec::new(),
+            rerank_input_tokens: 0,
         });
     }
 
@@ -125,7 +126,7 @@ pub(crate) async fn rerank_and_highlight(
     let loaded_c = Arc::clone(&rerank_loaded);
     let req_c = Arc::clone(&req);
     let deadline_c = deadline.clone();
-    let mut results = tokio::task::spawn_blocking(move || {
+    let (mut results, rerank_input_tokens) = tokio::task::spawn_blocking(move || {
         let rerank_opts = turbo_rerank_options {
             struct_size: std::mem::size_of::<turbo_rerank_options>() as u32,
             query_tokens: req_c.query_tokens,
@@ -134,12 +135,12 @@ pub(crate) async fn rerank_and_highlight(
         };
         let _docs = loaded_c.metrics.track_docs(req_c.candidates.len(), Some(loaded_c.device_label));
         let passages: Vec<&str> = req_c.candidates.iter().map(|c| c.text.as_str()).collect();
-        let logits =
+        let scored =
             score_rerank_batches(&state_c, &loaded_c, held.slot(), &req_c.query, &passages, &rerank_opts, &deadline_c)?;
         drop(held);
 
         let mut results = Vec::with_capacity(req_c.candidates.len());
-        for (idx, (cand, &raw_logit)) in req_c.candidates.iter().zip(&logits).enumerate() {
+        for (idx, (cand, &raw_logit)) in req_c.candidates.iter().zip(&scored.logits).enumerate() {
             let cal = calibrator.score(raw_logit)?;
             results.push(RerankedCandidateProto {
                 input_index: idx as u32,
@@ -161,7 +162,7 @@ pub(crate) async fn rerank_and_highlight(
         if req_c.top_n > 0 {
             results.truncate(req_c.top_n as usize);
         }
-        Ok(results)
+        Ok((results, scored.tokens))
     })
     .await
     .map_err(|e| Failure::new(TURBO_E_INTERNAL, 0, format!("rerank_and_highlight task failed: {e}")))??;
@@ -198,5 +199,6 @@ pub(crate) async fn rerank_and_highlight(
         highlight_model: highlight_model.as_ref().map(model_to_proto),
         offsets: req.offsets,
         results,
+        rerank_input_tokens,
     })
 }

@@ -25,6 +25,26 @@ that builds four things:
 The embedding library, its backends, precision tiers and design are
 described in [docs/embeddings.md](docs/embeddings.md).
 
+## Scope and non-goals
+
+TurboEmbed serves encoder-side workloads: dense embeddings
+(`TURBO_TASK_EMBED`), sparse terms (SPLADE), per-token vectors, passage
+reranking (`TURBO_TASK_RERANK`), extractive question answering
+(`TURBO_TASK_EXTRACTIVE_QA`), and the document analysis and NLP layers.
+
+Autoregressive text generation and chat completions are out of scope.
+Generation requires a KV cache manager, sampling, long-lived streaming
+sessions and continuous batching that do not fit a sealed
+bidirectional-encoder runtime. Image and audio endpoints are not served
+either while multimodal encoder and audio directions remain separate
+research tracks. In a retrieval-augmented stack, pair a dedicated
+generation server for answers with TurboEmbed for retrieval, reranking,
+extraction and document analysis.
+
+Revisit rule: this boundary would only be reopened for a dedicated
+bidirectional-to-decoder family, such as small sequence-to-sequence
+models for query rewriting or structured extraction.
+
 ## Inference library
 
 The C API has three tasks:
