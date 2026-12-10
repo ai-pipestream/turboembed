@@ -116,3 +116,21 @@ fn following_working_day_filters_are_relative() {
         assert_eq!(temporal.origin, Origin::Relative, "{query}");
     }
 }
+
+#[test]
+fn bare_weekday_ends_resolve_from_the_next_business_day() {
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 17).unwrap()).build().unwrap();
+    for phrase in ["from next business day until Friday", "from next Monday until Friday"] {
+        let text = format!("café {phrase}");
+        let plan = analyzer.analyze(&text).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{text}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{filter:?}") };
+        assert_eq!((&text[filter.span.range()], filter.comparison), (phrase, QueryComparisonOp::Range));
+        assert_eq!(t.start_epoch_seconds, DateTime::parse("2026-07-20T00:00").map(DateTime::local_seconds));
+        assert_eq!(t.value_text, "(2026-07-20,2026-07-24,P4D)");
+        // Query ranges include the final named day, up to the next midnight.
+        assert_eq!(t.end_epoch_seconds, DateTime::parse("2026-07-25T00:00").map(DateTime::local_seconds));
+        assert!(t.start_inclusive && !t.end_inclusive);
+    }
+}

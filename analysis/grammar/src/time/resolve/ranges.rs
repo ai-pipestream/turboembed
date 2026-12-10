@@ -128,7 +128,21 @@ fn between(
     if !start.shift.is_zero() || !end.shift.is_zero() {
         return clock_range(start, end, now);
     }
-    if let (Some(cs), Some(ce)) = (date_choice(start, now), date_choice(end, now)) {
+    // A bare weekday follows the resolved business day. On Friday the
+    // next business day is Monday, so "until Friday" means the Friday
+    // after that Monday. Explicit dates keep their own reference.
+    let end_choice = |cs: &Choice| {
+        let anchor = match (start.date, end.date) {
+            (DateSpec::NextBusinessDay, DateSpec::Cal { year: YearRef::Any, month: 0, day: 0, weekday: 1..=7 }) => {
+                DateTime::midnight(cs.future.span?.0)
+            }
+            _ => now,
+        };
+        date_choice(end, anchor)
+    };
+    if let Some(cs) = date_choice(start, now)
+        && let Some(ce) = end_choice(&cs)
+    {
         let gs = if start.time == TimeOfDay::Now { TimeGrain::Day } else { start.date.grain()? };
         let ge = if end.time == TimeOfDay::Now { TimeGrain::Day } else { end.date.grain()? };
         return date_range(&cs, se, gs, &ce, ee, ge).map(|ms| (TimeKind::DateRange, gs.min(ge), ms));

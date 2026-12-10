@@ -159,3 +159,29 @@ fn next_business_day_composes_with_clock_and_morning() {
         assert_eq!(mentions, [(text, kind, timex, seconds(start), end.and_then(seconds))], "{text}");
     }
 }
+
+#[test]
+fn bare_weekday_ends_resolve_from_the_next_business_day() {
+    let annotator = TimeAnnotator::english();
+    let seconds = |text: &str| DateTime::parse(text).map(DateTime::local_seconds);
+    for (reference, phrase, start, end, days) in [
+        ("2026-07-17T09:00", "from next business day until Friday", "2026-07-20", "2026-07-24", 4),
+        ("2026-07-18T09:00", "from the following working day to Friday", "2026-07-20", "2026-07-24", 4),
+        ("2026-07-19T09:00", "from next working day until Sunday", "2026-07-20", "2026-07-26", 6),
+        ("2026-07-14T09:00", "from next business day until Friday", "2026-07-15", "2026-07-17", 2),
+        ("2026-07-14T09:00", "from next business day until Monday", "2026-07-15", "2026-07-20", 5),
+        ("2027-12-31T19:00", "from next business day until Friday", "2028-01-03", "2028-01-07", 4),
+        ("2026-07-14T09:00", "from next business day until next Friday", "2026-07-15", "2026-07-24", 9),
+    ] {
+        let text = format!("réunion 📅 {phrase}.");
+        let rows = annotator.find(&text, ViewId::SOURCE, DateTime::parse(reference));
+        let mut spans = rows.spans.iter();
+        let (i, span) = spans.next().unwrap_or_else(|| panic!("{reference} {phrase}"));
+        assert!(spans.next().is_none(), "{text}");
+        let row = rows.get(i);
+        assert_eq!((&text[span.range()], row.kind, row.grain), (phrase, TimeKind::DateRange, TimeGrain::Day));
+        assert_eq!(row.timex, format!("({start},{end},P{days}D)"), "{reference} {phrase}");
+        assert_eq!(row.start, seconds(&format!("{start}T00:00")));
+        assert_eq!(row.end, seconds(&format!("{end}T00:00")));
+    }
+}
