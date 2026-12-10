@@ -5,6 +5,8 @@
 
 mod common;
 
+type SourceEdit = fn(&mut serde_json::Map<String, serde_json::Value>);
+
 use std::sync::Arc;
 
 use tonic::Code;
@@ -169,7 +171,7 @@ async fn capabilities_pin_the_loaded_source_across_manifest_changes() {
 async fn a_bundle_without_source_metadata_is_never_advertised() {
     let (server, mut client) = serve().await;
     let want = manifest();
-    let cases: &[(&str, fn(&mut serde_json::Map<String, serde_json::Value>))] = &[
+    let cases: &[(&str, SourceEdit)] = &[
         ("absent", |source| {
             let _ = source;
         }),
