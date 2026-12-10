@@ -314,3 +314,21 @@ async fn a_stopping_listener_refuses_new_connections_while_it_drains() {
     assert_eq!(reply.status, 200, "the request in flight is answered");
     stopping.await.unwrap();
 }
+
+/// Stopping does not wait out an idle keep-alive connection. The listener
+/// closes it at once, not when its head timer would fire.
+#[tokio::test]
+async fn a_stopping_listener_closes_an_idle_kept_alive_connection_at_once() {
+    let (s, _c, addr) = tiny_edge(1).await;
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    stream.write_all(models_head("\r\n").as_bytes()).await.unwrap();
+    stream.flush().await.unwrap();
+    assert_eq!(read_one(&mut stream).await.status, 200);
+
+    let started = std::time::Instant::now();
+    s.stop().await;
+    assert!(started.elapsed() < Duration::from_secs(3), "stop waited {:?} on an idle connection", started.elapsed());
+    let mut rest = Vec::new();
+    let closed = tokio::time::timeout(Duration::from_secs(3), stream.read_to_end(&mut rest)).await;
+    assert!(matches!(closed, Ok(Ok(0))), "the idle connection stayed open: {closed:?}");
+}
