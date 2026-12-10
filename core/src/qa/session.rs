@@ -196,6 +196,23 @@ pub unsafe fn run_window_batch(
     head: &Head,
     ws: &[QaWindow],
 ) -> Result<(Vec<WindowLogits>, turbo_result_info)> {
+    unsafe { run_window_batch_observed(session, fill, head, ws, |_, _| {}) }
+}
+
+/// Runs a QA window batch and reports the elapsed time and success of the
+/// forward call. Input preparation and output validation are outside the
+/// observation. A batch rejected before the forward call is never observed.
+///
+/// # Safety
+/// The session must meet the requirements of [`run_window_batch`]. The
+/// observer must leave the session and its input and output buffers untouched.
+pub unsafe fn run_window_batch_observed(
+    session: *mut turbo_session,
+    fill: i32,
+    head: &Head,
+    ws: &[QaWindow],
+    observe: impl FnOnce(std::time::Duration, bool),
+) -> Result<(Vec<WindowLogits>, turbo_result_info)> {
     let seq = ws.iter().map(|w| w.ids.len()).max().unwrap_or(0) as u32;
     let rows = ws.len();
     let (mut ids, mut types, mut mask) = (Vec::new(), Vec::new(), Vec::new());
@@ -234,7 +251,12 @@ pub unsafe fn run_window_batch(
     let mut result = Owned(ptr::null_mut());
     unsafe {
         check(turbo_embed_write_ranges(session, &batch, ranges.as_ptr(), n, &opts, &mut e), &e)?;
-        check(turbo_session_run(session, &mut result.0, &mut e), &e)?;
+        let started = std::time::Instant::now();
+        let status = turbo_session_run(session, &mut result.0, &mut e);
+        let elapsed = started.elapsed();
+        let run = check(status, &e);
+        observe(elapsed, run.is_ok());
+        run?;
         let mut info: turbo_result_info = std::mem::zeroed();
         info.struct_size = size_of::<turbo_result_info>() as u32;
         check(turbo_result_get_info(result.0, &mut info, &mut e), &e)?;

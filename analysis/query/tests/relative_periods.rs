@@ -73,6 +73,8 @@ fn after_next_and_que_viene_queries_resolve_expected_periods() {
             local("2026-07-17T00:00"),
             RelNone,
         ),
+        ("day after next", "day after next", Range, local("2026-07-16T00:00"), local("2026-07-17T00:00"), RelNone),
+        ("updates before day after next", "before day after next", Lt, None, local("2026-07-16T00:00"), Before),
         ("the day after", "the day after", Range, local("2026-07-15T00:00"), local("2026-07-16T00:00"), RelNone),
         ("< the month after next", "< the month after next", Lt, None, local("2026-09-01T00:00"), Before),
         ("<= the month after next", "<= the month after next", Lt, None, local("2026-10-01T00:00"), Until),
@@ -179,14 +181,40 @@ fn fin_de_semana_que_viene_is_next_weekend() {
             ("el fin de semana que viene", "el fin de semana que viene", Range, sat, mon, RelNone),
             ("<= el fin de semana que viene", "<= el fin de semana que viene", Lt, None, mon, Until),
             ("el próximo fin de semana", "el próximo fin de semana", Range, sat, mon, RelNone),
+            ("fin de semana", "fin de semana", Range, this_sat, this_mon, RelNone),
+            ("el fin de semana", "el fin de semana", Range, this_sat, this_mon, RelNone),
+            ("<= el fin de semana", "<= el fin de semana", Lt, None, this_mon, Until),
             ("este fin de semana", "este fin de semana", Range, this_sat, this_mon, RelNone),
             ("la semana que viene", "la semana que viene", Range, this_mon, mon, RelNone),
         ],
     );
-    // The grammar has no plural weekend, nor a bare one yet: no filter
-    // beats next week or the end of this week.
-    for query in ["fines de semana que viene", "fin de semana", "el fin de semana"] {
+    // A plural weekend cannot supply the singular unit in `que viene`.
+    for query in ["fines de semana que viene", "fines de semana"] {
         let plan = es.analyze(query).unwrap();
         assert!(plan.filters.is_empty(), "{query}: {:?}", plan.filters);
+    }
+}
+
+#[test]
+fn adjacent_days_produce_a_single_query_filter() {
+    use QueryComparisonOp::{Lt, Range};
+    let analyzer = analyzer();
+    for (text, op, start, end) in [
+        ("the day after next monday", Range, local("2026-07-21T00:00"), local("2026-07-22T00:00")),
+        ("the day after christmas", Range, local("2026-12-26T00:00"), local("2026-12-27T00:00")),
+        ("the day after next monday at 3pm", Range, local("2026-07-21T15:00"), local("2026-07-21T16:00")),
+        ("the day before next monday", Range, local("2026-07-19T00:00"), local("2026-07-20T00:00")),
+        ("on the day after next week", Range, local("2026-07-27T00:00"), local("2026-07-28T00:00")),
+        ("by the day after next month", Lt, None, local("2026-09-01T00:00")),
+        ("the day before March 1 2028", Range, local("2028-02-29T00:00"), local("2028-03-01T00:00")),
+    ] {
+        let (surface, comparison, lower, upper, _) = row(&analyzer, &format!("📅 {text}"));
+        assert_eq!((surface.as_str(), comparison, lower, upper), (text, op, start, end), "{text}");
+    }
+    for gap in ["\n", "\u{2029}", " https://example.org/ "] {
+        let text = format!("the day after{gap}next Monday");
+        let plan = analyzer.analyze(&text).unwrap();
+        let rows: Vec<_> = plan.filters.iter().map(|f| (f.surface.as_str(), f.comparison)).collect();
+        assert_eq!(rows, [("the day after", Range), ("next Monday", Range)], "{text}");
     }
 }

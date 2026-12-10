@@ -65,7 +65,9 @@ async fn a_message_over_the_limit_names_the_limit_not_a_cancel() {
     drop(stream.tx);
     let m = s.metrics();
     assert!(
-        m.contains(r#"method="AnalyzeStream",code="RESOURCE_EXHAUSTED"} 1"#),
+        m.contains(
+            r#"rpc_method="turbo.result.v1.AnalysisService/AnalyzeStream",rpc_status_code="RESOURCE_EXHAUSTED"} 1"#
+        ),
         "the metric records the status the client saw: {m}"
     );
     s.stop().await;

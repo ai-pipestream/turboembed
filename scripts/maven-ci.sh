@@ -24,8 +24,10 @@ resolve() {
     exit 2
   fi
   local surefire_version
+  # clients/java/pom.xml is the one Maven build left (the stub packaging,
+  # until #2478 moves it to the clients' Gradle build).
   surefire_version="$(sed -n '/<artifactId>maven-surefire-plugin<\/artifactId>/{n;s|.*<version>\(.*\)</version>.*|\1|p;}' \
-    "$ROOT/clients/java-api/pom.xml")"
+    "$ROOT/clients/java/pom.xml")"
   if [[ ! "$surefire_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "error: could not read the pinned Surefire version" >&2
     exit 2

@@ -46,6 +46,18 @@ fn spaced_signs_addresses_and_the_equals_of_a_refused_sign() {
         mentions(&TimeAnnotator::spanish(), "fecha > http://x.example/y el lunes"),
         [("lunes".to_owned(), Plain)]
     );
+    for grammar in [TimeAnnotator::english(), TimeAnnotator::dutch()] {
+        for (text, surface) in [
+            ("=2019", "=2019"),
+            ("café = 2019", "= 2019"),
+            ("mail\n> = 2019", "2019"),
+            ("!>=2019", "2019"),
+            ("!=2019", "2019"),
+            ("=\u{2003}2019", "=\u{2003}2019"),
+        ] {
+            assert_eq!(mentions(&grammar, text), [(surface.to_owned(), Plain)], "{text:?}");
+        }
+    }
     for (prefix, want) in [
         ("> = ", Some((0, Since))),
         ("x < \t= ", Some((2, Until))),

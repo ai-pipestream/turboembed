@@ -112,8 +112,8 @@ and `TURBO_TEST_DEVICE=levelzero` set.
 
 | Tier | Computes in | Notes |
 |---|---|---|
-| MODEL | F32 | A model stored in F16 or BF16 is refused. |
-| FASTEST | F16 on the matrix engines (XMX) | When the hidden and intermediate widths are multiples of 32 and no finite linear weight rounds to F16 infinity; otherwise F32 (with a warning if a weight rounds to infinity), which `turbo_session_get_info` reports. |
+| MODEL | F32 | A model stored in F16 or BF16 is refused (`TURBO_E_UNSUPPORTED_OPTION`, field 3). |
+| FASTEST | F16 on the matrix engines (XMX) | When the hidden and intermediate widths are multiples of 32 and no finite linear weight rounds to F16 infinity; otherwise F32 (with a warning if a weight rounds to infinity), which `turbo_session_get_info` reports. DeBERTa-v2 refuses FASTEST (`TURBO_E_UNSUPPORTED_OPTION`, field 3); a DeBERTa-v2 model stored in F16 or BF16 runs at EXACT only. |
 | EXACT | F32 | |
 
 With oneDNN, a row's bits depend on the rows batched with it, since

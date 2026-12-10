@@ -45,3 +45,74 @@ fn next_and_past_business_day_ranges_require_whole_counts() {
         assert_eq!(temporal.end_epoch_seconds, DateTime::parse(end).map(DateTime::local_seconds));
     }
 }
+
+#[test]
+fn mixed_business_day_and_clock_within_ranges_emit_no_temporal_filter() {
+    let reference = Date::new(2026, 7, 17).unwrap();
+    let english = OnePassQueryAnalyzer::builder().with_reference_date(reference).build().unwrap();
+    let dutch =
+        OnePassQueryAnalyzer::builder().with_default_language("nl").with_reference_date(reference).build().unwrap();
+    let spanish =
+        OnePassQueryAnalyzer::builder().with_default_language("es").with_reference_date(reference).build().unwrap();
+
+    for (analyzer, query) in [
+        (&english, "within 2 business days and 1 hour"),
+        (&english, "reports due within 2 business days and 1 hour"),
+        (&english, "within the next 2 business days and 1 hour"),
+        (&english, "within 2 working days and 1 hour"),
+        (&english, "within 2 weekdays and 1 hour"),
+        (&dutch, "binnen 2 werkdagen en 1 uur"),
+        (&dutch, "binnen de komende 2 werkdagen en 1 uur"),
+        (&dutch, "binnen 2 weekdagen en 1 uur"),
+        (&spanish, "dentro de 1 habil y 1 hora"),
+        (&spanish, "dentro de 1 hábil y 1 hora"),
+        (&spanish, "dentro de 1 ha\u{0301}bil y 1 hora"),
+        (&spanish, "dentro de proximo 1 habil y 1 hora"),
+        (&spanish, "dentro de próximo 1 hábil y 1 hora"),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        assert!(
+            !plan.filters.iter().any(|filter| matches!(&filter.payload, StructuredFilterPayload::Temporal(_))),
+            "{query}: {:?}",
+            plan.filters
+        );
+    }
+
+    for (analyzer, query, start, end) in [
+        (&english, "within 2 business days", "2026-07-17T00:00", "2026-07-21T00:00"),
+        (&english, "within 2 days and 1 hour", "2026-07-17T00:00", "2026-07-19T01:00"),
+        (&dutch, "binnen 2 werkdagen", "2026-07-17T00:00", "2026-07-21T00:00"),
+        (&dutch, "binnen 2 dagen en 1 uur", "2026-07-17T00:00", "2026-07-19T01:00"),
+        (&spanish, "dentro de 1 habil", "2026-07-17T00:00", "2026-07-18T00:00"),
+        (&spanish, "dentro de 1 hábil", "2026-07-17T00:00", "2026-07-18T00:00"),
+        (&spanish, "dentro de 1 ha\u{0301}bil", "2026-07-17T00:00", "2026-07-18T00:00"),
+        (&spanish, "dentro de 2 días y 1 hora", "2026-07-17T00:00", "2026-07-19T01:00"),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(temporal) = &filter.payload else { panic!("{filter:?}") };
+        assert_eq!(filter.span.range(), 0..query.len(), "{query}");
+        assert_eq!((filter.surface.as_str(), filter.comparison), (query, QueryComparisonOp::Range), "{query}");
+        assert_eq!(temporal.start_epoch_seconds, DateTime::parse(start).map(DateTime::local_seconds), "{query}");
+        assert_eq!(temporal.end_epoch_seconds, DateTime::parse(end).map(DateTime::local_seconds), "{query}");
+    }
+}
+
+#[test]
+fn following_working_day_filters_are_relative() {
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 17).unwrap()).build().unwrap();
+    let monday = DateTime::parse("2026-07-20T00:00").map(DateTime::local_seconds);
+    let tuesday = DateTime::parse("2026-07-21T00:00").map(DateTime::local_seconds);
+    for (query, comparison, start, end) in [
+        ("the following working day", QueryComparisonOp::Range, monday, tuesday),
+        ("before the following working day", QueryComparisonOp::Lt, None, monday),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(temporal) = &filter.payload else { panic!("{filter:?}") };
+        assert_eq!((filter.surface.as_str(), filter.comparison), (query, comparison));
+        assert_eq!((temporal.start_epoch_seconds, temporal.end_epoch_seconds), (start, end));
+        assert_eq!(temporal.origin, Origin::Relative, "{query}");
+    }
+}
