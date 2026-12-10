@@ -198,3 +198,52 @@ fn a_counted_noun_does_not_attach_a_bare_hour_to_a_date() {
         ]
     );
 }
+
+#[test]
+fn counted_compounds_and_ranges_emit_neither_a_clock_nor_a_partial_bound() {
+    let reader = TimeAnnotator::spanish();
+    let reference = turbo_analysis_layers::DateTime::parse("2026-07-14T12:00");
+    let rows = |text: &str| {
+        let times = reader.find(text, ViewId::SOURCE, reference);
+        times.spans.iter().map(|(i, s)| (text[s.range()].to_owned(), times.get(i).timex.to_owned())).collect::<Vec<_>>()
+    };
+    let mut leaks = Vec::new();
+    for text in [
+        "a las dos y media personas",
+        "a las dos y cuarto personas",
+        "a las dos y veinte personas",
+        "a las dos y treinta y cinco personas",
+        "a las dos menos veintidós personas",
+        "a las dos y media\u{a0}personas",
+        "a las dos menos diez personas",
+        "a las dos menos cuarto personas",
+        "entre las 9 y las 14 personas",
+        "desde las 2 hasta las 3 personas",
+        "entre las 2 y las 3 personas",
+        "entre las dos y las tres personas",
+        "de las 2 a las 3 personas",
+        "hasta las tres familias",
+        "desde las cuatro personas",
+    ] {
+        let found = rows(text);
+        if !found.is_empty() {
+            leaks.push((text, found));
+        }
+    }
+    assert!(leaks.is_empty(), "{leaks:?}");
+    for anchor in ["hoy", "cada día", "mañana por la tarde"] {
+        let alone = rows(anchor);
+        assert!(!alone.is_empty());
+        assert_eq!(rows(&format!("{anchor} a las dos y media personas")), alone, "{anchor}");
+    }
+    for phrase in ["a las dos y media", "a las dos menos diez", "entre las 2 y las 3", "desde las 2 hasta las 3"] {
+        let plain = rows(phrase);
+        assert!(!plain.is_empty(), "{phrase}");
+        assert_eq!(rows(&format!("{phrase}, personas")), plain);
+    }
+    for explicit in ["entre las 9 y las 14.45", "desde las 2 hasta las 3:00"] {
+        let plain = rows(explicit);
+        assert!(!plain.is_empty(), "{explicit}");
+        assert_eq!(rows(&format!("{explicit} personas")), plain);
+    }
+}

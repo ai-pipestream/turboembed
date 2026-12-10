@@ -87,13 +87,22 @@ pub(crate) fn starts_colon_clock(text: &str) -> bool {
 /// a dotted clock (`14.45`) are already explicit and stay put. When the
 /// hour is the last token, a following `%` is still included.
 pub(crate) fn bare_hour_follower_end(text: &str, starts: &[u32], ends: &[u32], tok_hi: usize) -> Option<usize> {
-    let hour = tok_hi.checked_sub(1)?;
-    let article = hour.checked_sub(1)?;
     let word = |i: usize| &text[starts[i] as usize..ends[i] as usize];
-    if !word(article).eq_ignore_ascii_case("la") && !word(article).eq_ignore_ascii_case("las") {
-        return None;
+    let is = |i: usize, w: &str| word(i).eq_ignore_ascii_case(w);
+    // A window can stop on the hour or inside `dos menos diez` or
+    // `dos y treinta y cinco`. Include the word after the minutes.
+    let hour = (tok_hi.saturating_sub(5)..tok_hi)
+        .rev()
+        .find(|&h| h > 0 && (is(h - 1, "la") || is(h - 1, "las")) && is_bare_hour_token(word(h)))?;
+    let link = hour + 1;
+    if link < ends.len() && (is(link, "menos") || is(link, "y")) {
+        let long = link + 3 < ends.len()
+            && ["treinta", "cuarenta", "cincuenta"].iter().any(|t| is(link + 1, t))
+            && is(link + 2, "y");
+        let noun = link + if long { 4 } else { 2 };
+        return (noun >= tok_hi).then(|| ends.get(noun).map_or(text.len(), |&e| e as usize));
     }
-    if !is_bare_hour_token(word(hour)) {
+    if link != tok_hi {
         return None;
     }
     if let Some(end) = ends.get(tok_hi) {

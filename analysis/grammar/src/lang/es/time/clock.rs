@@ -14,6 +14,45 @@ use crate::value::Value;
 use super::super::{INT, NUMERAL};
 use super::{AMPM, ART, BARE, CLOCK, DE, DIG, OF_PART, PART, PARTD, after_article, counted_clock};
 
+/// Reject the bare hour before it can form a clock, a dated clock or a
+/// range. Rejecting only the full match would leave its first hour behind.
+fn starts_count(c: &Ctx<'_>) -> bool {
+    use crate::time::comparison::horizontal_gaps;
+
+    let Some(next) = c.after() else { return false };
+    if !after_article(c) {
+        return false;
+    }
+    let followed_by_noun = |end| {
+        end < c.lexed.len()
+            && super::counted_noun_follows(&Ctx { end, ..*c })
+            && horizontal_gaps(&Ctx { end: end + 1, ..*c }, c.start)
+    };
+    if followed_by_noun(next) {
+        return true;
+    }
+    let link = c.word(next);
+    if next + 2 >= c.lexed.len() {
+        return false;
+    }
+    let tail = c.word(next + 1);
+    if matches!(link, "y" | "menos") && (matches!(tail, "media" | "cuarto") || super::counted_number(c, next + 1)) {
+        let minutes = next + 1;
+        let long = matches!(tail, "treinta" | "cuarenta" | "cincuenta")
+            && minutes + 3 < c.lexed.len()
+            && c.word(minutes + 1) == "y"
+            && super::counted_number(c, minutes + 2);
+        return followed_by_noun(minutes + if long { 3 } else { 1 });
+    }
+    // In a range the noun after the second number also qualifies the first.
+    let Some(head) = c.start.checked_sub(2) else { return false };
+    let bound = next + 2;
+    matches!((c.word(head), link), ("entre", "y" | "a" | "hasta") | ("de" | "desde", "a" | "hasta"))
+        && matches!(tail, "la" | "las")
+        && (c.raw(bound).bytes().all(|b| b.is_ascii_digit()) || super::counted_number(c, bound))
+        && followed_by_noun(bound + 1)
+}
+
 /// An hour in one or two digits; `00` alone names no hour.
 fn b_bare_dig(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     // A zero amount makes no duration to outrank a bare `0`. Leave the
@@ -138,8 +177,8 @@ pub(super) static RULES: &[Rule] = &[
     // Digits.
     rr("dig", DIG, &[node(NUMERAL)], en::b_dig),
     // Hours that need `las` before them.
-    rr("bare_dig", BARE, &[node(DIG)], b_bare_dig),
-    rr("bare_word", BARE, &[node(INT)], en::b_bare_word),
+    rr("bare_dig", BARE, &[node(DIG)], |v, c| (!starts_count(c)).then(|| b_bare_dig(v, c))?),
+    rr("bare_word", BARE, &[node(INT)], |v, c| (!starts_count(c)).then(|| en::b_bare_word(v, c))?),
     rr("bare_dot", BARE, &[node(NUMERAL)], en::b_bare_dot),
     // Clock times.
     rr("clock_hm", CLOCK, &[node(DIG), glued_word(":"), glued(DIG)], en::b_hm),

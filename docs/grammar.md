@@ -714,8 +714,10 @@ clause ends: `lunes > las 3` and `lunes > las 3 y < las 5` bound the
 hours, while in `ventas del lunes > el 3%` and `lunes > las 3 personas`
 Monday stays a plain day and the number a quantity or a count.
 In ordinary text, a known noun after `la` or `las` and a number indicates
-a count, as in `a las dos personas` and `a la una persona`. A date or a
-set in front of that hour keeps the date or the set and drops the hour
+a count, as in `a las dos personas` and `a la una persona`. This also
+applies to compound numbers and both ends of a range. Neither
+`a las dos y media personas` nor `entre las 2 y las 3 personas` names
+a time. A preceding date or set keeps its meaning and drops the hour
 (`hoy a las dos personas`, `cada día a las 2 personas`). The grammar keeps
 the hour before unrecognized words, so a verb ending in `s` can start a
 clause, and a noun that is not on the list can still leave a clock
