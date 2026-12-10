@@ -527,10 +527,11 @@ a run, not the model's limit:
   count no higher than the sessions already open, leaves those sessions
   open. `--model` refuses 0 before load. A `turbo:gliner` or
   `turbo:zero-shot-relations` step takes an idle session for its encoder
-  run and gives it back, so that many steps encode at the same time. A
-  step that finds every session taken waits for one; it is not refused.
-  Each session holds its own device memory for `max_batch` rows of
-  `max_seq` tokens.
+  run and gives it back, so that many steps encode at the same time when
+  the backend runs those sessions together. A backend that locks the
+  model for a run still runs one of them at a time. A step that finds
+  every session taken waits for one; it is not refused. Each session
+  holds its own device memory for `max_batch` rows of `max_seq` tokens.
 - `max_batch` is the rows a GLiNER session takes in one run. The windows
   of a long document go through the encoder that many at a time, and the
   heads read each window's rows apart, so a window's entities do not
