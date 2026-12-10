@@ -372,6 +372,11 @@ fn a_counted_y_media_opens_no_clock() {
         ("hasta las 2horas y media de la cirug\u{00ed}a", "hasta las 2horas y media", 9_000_000),
         ("123h y media", "123h y media", 123 * 3_600_000 + 1_800_000),
         ("a las 123horas y media", "123horas y media", 123 * 3_600_000 + 1_800_000),
+        // Every hour abbreviation the Spanish grammar knows keeps its half.
+        ("2hr y media", "2hr y media", 9_000_000),
+        ("2hrs y media de espera", "2hrs y media", 9_000_000),
+        ("2hra y media", "2hra y media", 9_000_000),
+        ("2hras y media", "2hras y media", 9_000_000),
     ] {
         let plan = analyzer.analyze(query).unwrap();
         let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
