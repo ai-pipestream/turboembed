@@ -368,7 +368,10 @@ where they choose a reading:
   above `las 15:00` and `> las 3 horas de espera` bound nothing.
 - A clock or `now` followed by `or earlier` sets an inclusive upper
   bound unless `earlier` starts a following temporal expression (such
-  as `earlier today` or `earlier this week`). This includes contextual
+  as `earlier today` or `earlier this week`). A following `tomorrow`
+  stays its own date (`3pm or earlier tomorrow`). A possessive on that
+  day (`tomorrow's`, with a straight, curly, or fullwidth apostrophe,
+  or an `s` carrying a combining mark) does not take `earlier`. This includes contextual
   hours such as `at 6 or earlier`, dated
   clocks such as `today at 3pm or earlier`, and `now or earlier`, the
   mirror of `now or later`. AnalyzeQuery returns one temporal

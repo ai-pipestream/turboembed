@@ -261,3 +261,107 @@ fn suffix_lookahead_cannot_emit_a_time_from_the_next_token() {
         assert!(plan.free_text.contains(tail), "{query}: {:?}", plan.free_text);
     }
 }
+
+#[test]
+fn or_earlier_tomorrow_stays_a_bound_and_a_day() {
+    use turbo_analysis::{Key, View, ViewId};
+    use turbo_analysis_layers::Times;
+    use turbo_query::QueryAnalysisProfile;
+
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    let tomorrow = analyzer.analyze("tomorrow").unwrap();
+    let [day] = tomorrow.filters.as_slice() else { panic!("{:?}", tomorrow.filters) };
+    let StructuredFilterPayload::Temporal(day_time) = &day.payload else { panic!("{day:?}") };
+
+    let plan = analyzer.analyze("3pm or earlier tomorrow").unwrap();
+    let [clock, date] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    let StructuredFilterPayload::Temporal(time) = &clock.payload else { panic!("{clock:?}") };
+    assert_eq!(
+        (
+            clock.surface.as_str(),
+            clock.comparison,
+            time.start_epoch_seconds,
+            time.end_epoch_seconds,
+            time.modifier.relation,
+        ),
+        ("3pm or earlier", QueryComparisonOp::Lte, None, Some(54_000), Relation::Until),
+    );
+    let StructuredFilterPayload::Temporal(date_time) = &date.payload else { panic!("{date:?}") };
+    assert_eq!(
+        (date.surface.as_str(), date.comparison, date_time.start_epoch_seconds, date_time.end_epoch_seconds),
+        ("tomorrow", day.comparison, day_time.start_epoch_seconds, day_time.end_epoch_seconds),
+    );
+    assert!(!plan.free_text.contains("tomorrow"), "{:?}", plan.free_text);
+
+    for mark in ["'", "\u{2019}", "\u{2018}", "\u{FF07}"] {
+        let query = format!("3pm or earlier tomorrow{mark}s notes");
+        let plan = analyzer.analyze(&query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(time) = &filter.payload else { panic!("{filter:?}") };
+        assert_eq!(
+            (
+                filter.surface.as_str(),
+                filter.comparison,
+                time.start_epoch_seconds,
+                time.end_epoch_seconds,
+                time.modifier.relation,
+            ),
+            ("3pm or earlier", QueryComparisonOp::Lte, None, Some(54_000), Relation::Until),
+            "{query}",
+        );
+        assert!(plan.free_text.contains("notes"), "{query}: {:?}", plan.free_text);
+        assert!(!plan.free_text.contains("earlier"), "{query}: {:?}", plan.free_text);
+        assert!(!filter.surface.contains("notes"), "{query}");
+    }
+
+    let plan = analyzer.analyze("3pm or earlier widgets").unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    assert_eq!((filter.surface.as_str(), filter.comparison), ("3pm or earlier", QueryComparisonOp::Lte));
+    assert!(plan.free_text.contains("widgets"), "{:?}", plan.free_text);
+
+    let plan = analyzer.analyze("3pm or earlier 5pm").unwrap();
+    let surfaces: Vec<_> = plan.filters.iter().map(|f| (f.surface.as_str(), f.comparison)).collect();
+    assert_eq!(surfaces, [("3pm or earlier", QueryComparisonOp::Lte), ("5pm", QueryComparisonOp::Range)],);
+    let plan = analyzer.analyze("3pm or earlier Friday").unwrap();
+    let surfaces: Vec<_> = plan.filters.iter().map(|f| f.surface.as_str()).collect();
+    assert_eq!(surfaces, ["3pm or earlier", "Friday"]);
+    let plan = analyzer.analyze("3pm or earlier 2 hours").unwrap();
+    let surfaces: Vec<_> = plan.filters.iter().map(|f| f.surface.as_str()).collect();
+    assert_eq!(surfaces, ["3pm or earlier", "2 hours"]);
+
+    let profile = QueryAnalysisProfile::with_reference_date(Date::new(2026, 7, 14).unwrap());
+    for query in [
+        "caf\u{e9} 3pm or earlier tomorrow",
+        "cafe\u{0301} 3pm or earlier notes",
+        "3pm or earlier tomorrow\u{2018}s notes",
+        "3pm or earlier tomorrow\u{FF07}s notes",
+        "3pm or earlier tomorrow'\u{0301}s notes",
+    ] {
+        let (doc, plan) = profile.analyze_document(query).unwrap();
+        let times = doc.get::<Times>().unwrap();
+        let view = times.spans.view();
+        assert!(!times.spans.is_empty(), "{query}");
+        for (_, span) in times.spans.iter() {
+            let source = doc.to_source(view, span);
+            assert_eq!(&query[source.range()], &query[span.range()], "{query}");
+            let utf16 = doc.view_to_source_utf16(view, span).unwrap();
+            assert_eq!(doc.source_utf16_to_view(view, utf16).unwrap(), span, "{query}");
+            let points = doc.view_to_source_code_point(view, span).unwrap();
+            assert_eq!(doc.source_code_point_to_view(view, points).unwrap(), span, "{query}");
+            let src_utf16 = doc.view_span_to_utf16(ViewId::SOURCE, source).unwrap();
+            assert_eq!(doc.view_span_from_utf16(ViewId::SOURCE, src_utf16).unwrap(), source, "{query}");
+            let src_points = doc.view_span_to_code_point(ViewId::SOURCE, source).unwrap();
+            assert_eq!(doc.view_span_from_code_point(ViewId::SOURCE, src_points).unwrap(), source, "{query}");
+        }
+        if let Some(clean) = doc.get_key(&Key::<View>::named("invisible_clean")) {
+            for filter in &plan.filters {
+                let child = clean.alignment().span_to_child(filter.span);
+                assert_eq!(clean.alignment().span_to_parent(child), filter.span, "{query}");
+            }
+        }
+        for filter in &plan.filters {
+            assert_eq!(&query[filter.span.range()], filter.surface, "{query}");
+        }
+    }
+}

@@ -370,3 +370,58 @@ fn clocked_schedules_end_at_a_qualified_weekday() {
         assert!(rows.iter().all(|row| !row.contains("|set|") || !row.contains(gap)), "{rows:?}");
     }
 }
+
+/// `3pm or earlier tomorrow` keeps the upper bound and the day. A possessive
+/// on `tomorrow` does not take `earlier`, including a curly or fullwidth
+/// apostrophe and an `s` with a combining mark.
+#[test]
+fn or_earlier_keeps_tomorrow_and_ignores_a_possessive() {
+    let at = "2016-11-07T16:12:00";
+    let bound_and_day = ["3pm or earlier|timerange|T15|until", "tomorrow|date|2016-11-08|"];
+    assert_eq!(found("3pm or earlier tomorrow", at), bound_and_day);
+    assert_eq!(found("earlier tomorrow", at), ["earlier tomorrow|datetimerange|2016-11-08|start"]);
+    assert_eq!(found("6 or earlier tomorrow", at), ["earlier tomorrow|datetimerange|2016-11-08|start"]);
+    assert_eq!(
+        found("at 6 or earlier tomorrow", at),
+        ["at 6 or earlier|timerange|T06|until", "tomorrow|date|2016-11-08|"],
+    );
+    assert_eq!(
+        found("now or earlier tomorrow", at),
+        ["now or earlier|datetimerange|PRESENT_REF|until", "tomorrow|date|2016-11-08|"],
+    );
+    assert_eq!(
+        found("15:00 or earlier tomorrow", at),
+        ["15:00 or earlier|timerange|T15:00|until", "tomorrow|date|2016-11-08|"],
+    );
+    assert_eq!(
+        found("noon or earlier tomorrow", at),
+        ["noon or earlier|timerange|T12|until", "tomorrow|date|2016-11-08|"],
+    );
+    assert_eq!(
+        found("3 p.m. or earlier tomorrow", at),
+        ["3 p.m. or earlier|timerange|T15|until", "tomorrow|date|2016-11-08|"],
+    );
+    assert_eq!(
+        found("3 o'clock or earlier tomorrow", at),
+        ["3 o'clock or earlier|timerange|T03|until", "tomorrow|date|2016-11-08|"],
+    );
+    for mark in ["'", "\u{2019}", "\u{2018}", "\u{FF07}"] {
+        let text = format!("3pm or earlier tomorrow{mark}s notes");
+        assert_eq!(found(&text, at), bound_and_day, "{text}");
+        let bare = format!("earlier tomorrow{mark}s notes");
+        assert_eq!(found(&bare, at), ["tomorrow|date|2016-11-08|"], "{bare}");
+    }
+    assert_eq!(found("3pm or earlier tomorrow'\u{0301}s notes", at), bound_and_day);
+    assert_eq!(found("earlier tomorrow'\u{0301}s notes", at), ["tomorrow|date|2016-11-08|"]);
+    assert_eq!(found("3pm or earlier than 5pm", at), ["3pm|time|T15|", "earlier than 5pm|timerange|T17|before"],);
+    assert_eq!(found("earlier today", at), ["earlier today|datetimerange|2016-11-07|start"]);
+    assert_eq!(found("earlier this week", at), ["earlier this week|daterange|2016-W45|"]);
+    assert_eq!(found("earlier in the week", at), ["earlier in the week|daterange|2016-W45|"]);
+    assert_eq!(found("3pm or earlier this week", at), ["3pm|time|T15|", "earlier this week|daterange|2016-W45|"],);
+    assert_eq!(found("3pm or earlier notes", at), ["3pm or earlier|timerange|T15|until"]);
+    assert_eq!(found("cafe\u{0301} 3pm or earlier notes", at), ["3pm or earlier|timerange|T15|until"]);
+    assert_eq!(found("3pm or earlier 5pm", at), ["3pm or earlier|timerange|T15|until", "5pm|time|T17|"],);
+    assert_eq!(found("3pm or earlier Friday", at), ["3pm or earlier|timerange|T15|until", "Friday|date|XXXX-WXX-5|"],);
+    assert_eq!(found("3pm or earlier 2 hours", at), ["3pm or earlier|timerange|T15|until", "2 hours|duration|PT2H|"],);
+    assert_eq!(found("Friday 3pm or earlier", at), ["Friday 3pm or earlier|datetimerange|XXXX-WXX-5T15|until"],);
+}
