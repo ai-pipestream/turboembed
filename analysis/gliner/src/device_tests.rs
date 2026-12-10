@@ -181,3 +181,116 @@ fn a_long_documents_windows_go_through_the_encoder_together() {
     assert_eq!(last_runs(&alone), [1], "one row a run");
     assert_eq!(last_runs(&together), [last as u32], "the last run took the windows left over, together");
 }
+
+/// A document of `text`'s words, a token each, split at spaces.
+fn words(text: &str) -> (Document, Tokens) {
+    let doc = Document::new(text);
+    let view = doc.require(&Key::<View>::DEFAULT).unwrap();
+    let mut spans = Spans::new(view.id());
+    let mut at = 0u32;
+    for word in text.split(' ') {
+        spans.push(Span::new(at, at + word.len() as u32));
+        at += word.len() as u32 + 1;
+    }
+    (doc, Tokens { spans, sentence: None })
+}
+
+#[test]
+fn the_windows_of_several_documents_go_through_the_encoder_together() {
+    // Four short documents of one window each, of different lengths, so
+    // every row of the run but the longest is padded.
+    let texts = [
+        "Alice visited Paris in May .",
+        "Bob met Carol near Lake Geneva before the long winter and the spring after it .",
+        "Dana .",
+        "Erin flew from Oslo to Rome with Frank and Grace in June .",
+    ];
+    let docs: Vec<_> = texts.iter().map(|t| words(t)).collect();
+    let schema = ExtractionSchema::new(vec!["person".into(), "place".into()], 0.0, Decode::Flat).unwrap();
+    let (alone, together) = (Arc::new(model(0, 1)), Arc::new(model(4, 1)));
+    let inputs: Vec<_> = docs.iter().map(|(d, t)| (d.require(&Key::<View>::DEFAULT).unwrap(), t, None)).collect();
+    for &(view, tokens, _) in &inputs {
+        let windows = crate::window::pack_windows(&alone, &schema, view, tokens, None).map_err(String::from).unwrap();
+        assert_eq!(windows.len(), 1, "one window a document");
+    }
+
+    let want: Vec<_> = {
+        let one = GlinerAnnotator::new(Arc::clone(&alone), schema.clone());
+        inputs.iter().map(|&i| one.annotate(i).unwrap()).collect()
+    };
+    let got = GlinerAnnotator::new(Arc::clone(&together), schema).annotate_batch(inputs);
+    assert_eq!(last_runs(&together), [4], "the four documents' windows were the rows of one run");
+    assert_eq!(got.len(), want.len());
+    let mut found = 0;
+    for (d, (got, (want, want_logits))) in got.into_iter().zip(&want).enumerate() {
+        let (got, got_logits) = got.unwrap();
+        // The logits first, so a difference in the entities is read
+        // beside the difference measured.
+        assert_eq!(got_logits.logits.len(), want_logits.logits.len(), "document {d}");
+        for (a, b) in want_logits.logits.iter().zip(&got_logits.logits) {
+            assert!((a - b).abs() < 1e-4, "document {d}: logit {a} alone, {b} in a run of documents");
+        }
+        assert_eq!(
+            (want.spans.columns(), &want.tokens, &want.kind),
+            (got.spans.columns(), &got.tokens, &got.kind),
+            "document {d}"
+        );
+        found += want.tokens.len();
+    }
+    assert!(found > 0, "entities to compare");
+}
+
+#[test]
+fn a_document_that_does_not_pack_fails_alone_in_a_run_of_documents() {
+    let (good, tokens) = words("Alice visited Paris in May .");
+    let view = good.require(&Key::<View>::DEFAULT).unwrap();
+    let (other, other_tokens) = words("Bob met Carol near Lake Geneva .");
+    let other_view = other.require(&Key::<View>::DEFAULT).unwrap();
+    // Tokens of another view do not pack.
+    let bad = Tokens { spans: Spans::new(turbo_analysis::ViewId(99)), sentence: None };
+    let schema = ExtractionSchema::new(vec!["person".into(), "place".into()], 0.0, Decode::Flat).unwrap();
+    let together = Arc::new(model(4, 1));
+    let annotator = GlinerAnnotator::new(Arc::clone(&together), schema);
+    let want = [
+        annotator.annotate((view, &tokens, None)).unwrap(),
+        annotator.annotate((other_view, &other_tokens, None)).unwrap(),
+    ];
+
+    let mut got =
+        annotator.annotate_batch(vec![(view, &tokens, None), (view, &bad, None), (other_view, &other_tokens, None)]);
+    let refused = got.remove(1).err().expect("tokens of another view are refused");
+    assert!(refused.to_string().contains("input view"), "{refused}");
+    assert_eq!(last_runs(&together), [2], "the two documents that packed were one run");
+    for (d, (got, (want, want_logits))) in got.into_iter().zip(&want).enumerate() {
+        let (got, got_logits) = got.unwrap();
+        for (a, b) in want_logits.logits.iter().zip(&got_logits.logits) {
+            assert!((a - b).abs() < 1e-4, "document {d}: logit {a} alone, {b} in a run of documents");
+        }
+        assert_eq!((want.spans.columns(), &want.kind), (got.spans.columns(), &got.kind), "document {d}");
+    }
+}
+
+#[test]
+fn an_analyzer_over_several_documents_runs_their_windows_together() {
+    use turbo_analysis::{Analyzer, Bound, Provenance};
+    use turbo_analysis_layers::Entities;
+    let texts = ["Alice visited Paris in May .", "Bob met Carol near Lake Geneva .", "Dana .", "Erin flew to Rome ."];
+    let mut docs: Vec<Document> = texts
+        .iter()
+        .map(|t| {
+            let (mut doc, tokens) = words(t);
+            doc.add(&Key::DEFAULT, tokens, Provenance::by("fixture:tokens")).unwrap();
+            doc
+        })
+        .collect();
+    let schema = ExtractionSchema::new(vec!["person".into(), "place".into()], 0.0, Decode::Flat).unwrap();
+    let together = Arc::new(model(4, 1));
+    let analyzer = Analyzer::builder()
+        .given(Key::<Tokens>::DEFAULT)
+        .step(Bound::new(GlinerAnnotator::new(Arc::clone(&together), schema)))
+        .build()
+        .unwrap();
+    assert!(analyzer.run(&mut docs).iter().all(Result::is_ok));
+    assert_eq!(last_runs(&together), [4], "the analyzer handed the step the four documents at once");
+    assert!(docs.iter().all(|d| d.get::<Entities>().is_some()));
+}

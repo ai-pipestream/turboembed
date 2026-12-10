@@ -1,4 +1,8 @@
-use crate::{ExtractionSchema, Model, OpenSpanModel, schema::MAX_TOKENS, window::Refusal};
+use crate::{
+    Candidate, ExtractionSchema, Model, OpenSpanModel, PackedInput,
+    schema::MAX_TOKENS,
+    window::{Refusal, Window},
+};
 use std::path::Path;
 use std::sync::Arc;
 use turbo_analysis::{
@@ -191,40 +195,71 @@ impl Annotator for GlinerAnnotator {
             .finish()
     }
     fn annotate(&self, input: Refs<'_, Self>) -> Result<Self::Writes, Error> {
-        self.annotate_with_work(input, &mut crate::heads::Work::default())
+        self.annotate_batch(vec![input]).pop().expect("one result for one document")
     }
 
+    /// Every document's windows go through the encoder together: a run
+    /// takes up to the model's `batch_limit` windows, across documents
+    /// (#3696), and each document's entities are decoded from its own
+    /// windows. A document that does not pack keeps its own error.
     fn annotate_batch<'d>(&self, inputs: Vec<Refs<'d, Self>>) -> Vec<Result<Self::Writes, Error>> {
+        let fail = |detail: String| Error::Annotator { annotator: Self::ID, detail };
+        let model = match &self.engine {
+            Engine::Deberta(m) => m,
+            Engine::OpenSpan { model, label_states } => {
+                return inputs
+                    .into_iter()
+                    .map(|(view, tokens, sentences)| {
+                        let sentences = if self.schema.token_windows { None } else { sentences };
+                        model
+                            .annotate_tokens(&self.schema, label_states, view, tokens, sentences, &self.kinds)
+                            .map_err(fail)
+                    })
+                    .collect();
+            }
+        };
+        let windows: Vec<_> = inputs.iter().map(|&input| self.windows(model, input)).collect();
+        let packed: Vec<Vec<&PackedInput>> =
+            windows.iter().map(|w| w.iter().flatten().map(|w| &w.packed).collect()).collect();
         let mut work = crate::heads::Work::default();
-        inputs.into_iter().map(|i| self.annotate_with_work(i, &mut work)).collect()
+        let scored = crate::runs::score_documents(&packed, model.batch_limit(), |run| {
+            model.score_batch_with_work(run, &self.schema, &mut work)
+        });
+        inputs
+            .iter()
+            .zip(windows)
+            .zip(scored)
+            .map(|((&(view, tokens, _), windows), scored)| {
+                Ok(self.entities(view, tokens, &windows?, scored.map_err(fail)?))
+            })
+            .collect()
     }
 }
 
 impl GlinerAnnotator {
-    fn annotate_with_work(
-        &self,
-        (view, tokens, sentences): Refs<'_, Self>,
-        work: &mut crate::heads::Work,
-    ) -> Result<(Entities, Decisions), Error> {
-        let fail = |detail: String| Error::Annotator { annotator: Self::ID, detail };
+    /// One document's windows, or why it has none.
+    fn windows(&self, model: &Model, (view, tokens, sentences): Refs<'_, Self>) -> Result<Vec<Window>, Error> {
         let sentences = if self.schema.token_windows { None } else { sentences };
-        let model = match &self.engine {
-            Engine::Deberta(m) => m,
-            Engine::OpenSpan { model, label_states } => {
-                return model
-                    .annotate_tokens(&self.schema, label_states, view, tokens, sentences, &self.kinds)
-                    .map_err(fail);
-            }
-        };
         // An input over a limit goes on as the limit and two counts, which
         // a server may pass to its caller; any other refusal is a detail.
         let refused = |r: Refusal| match r {
             Refusal::Tokens { got } => Error::over_limit(Self::ID, "max_tokens", MAX_TOKENS, got),
             Refusal::Sequence { max, got } => Error::over_limit(Self::ID, "encoder max_sequence", max, got),
             Refusal::Prompt { max, got } => Error::over_limit(Self::ID, "label prompt max_sequence", max, got),
-            Refusal::Other(detail) => fail(detail),
+            Refusal::Other(detail) => Error::Annotator { annotator: Self::ID, detail },
         };
-        let windows = crate::window::pack_windows(model, &self.schema, view, tokens, sentences).map_err(refused)?;
+        crate::window::pack_windows(model, &self.schema, view, tokens, sentences).map_err(refused)
+    }
+
+    /// One document's entities, decoded from each of its windows'
+    /// candidates in window order.
+    fn entities(
+        &self,
+        view: &View,
+        tokens: &Tokens,
+        windows: &[Window],
+        scored: Vec<Vec<Candidate>>,
+    ) -> (Entities, Decisions) {
         let (starts, ends) = tokens.spans.columns();
         let mut entities = Entities {
             spans: Spans::new(view.id()),
@@ -234,24 +269,18 @@ impl GlinerAnnotator {
             score: Vec::new(),
         };
         let mut decisions = Decisions { logits: Vec::new(), threshold: self.schema.threshold() };
-        // A run of windows goes through the encoder together, as many as
-        // the model's session takes rows.
-        for run in windows.chunks(model.batch_limit().max(1)) {
-            let packed: Vec<&crate::PackedInput> = run.iter().map(|w| &w.packed).collect();
-            let scored = model.score_batch_with_work(&packed, &self.schema, work).map_err(fail)?;
-            for (window, candidates) in run.iter().zip(scored) {
-                for c in crate::decode(candidates, &self.schema) {
-                    let start = window.tokens.start + c.start;
-                    let end = window.tokens.start + c.end;
-                    entities.spans.push(Span::new(starts[start], ends[end - 1]));
-                    entities.tokens.push(IxRange::new(start as u32, end as u32));
-                    entities.kind.push(Tag(c.label as u16));
-                    entities.score.push(c.score as f64);
-                    decisions.logits.push(c.logit);
-                }
+        for (window, candidates) in windows.iter().zip(scored) {
+            for c in crate::decode(candidates, &self.schema) {
+                let start = window.tokens.start + c.start;
+                let end = window.tokens.start + c.end;
+                entities.spans.push(Span::new(starts[start], ends[end - 1]));
+                entities.tokens.push(IxRange::new(start as u32, end as u32));
+                entities.kind.push(Tag(c.label as u16));
+                entities.score.push(c.score as f64);
+                decisions.logits.push(c.logit);
             }
         }
-        Ok((entities, decisions))
+        (entities, decisions)
     }
 }
 
