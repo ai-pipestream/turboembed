@@ -225,6 +225,7 @@ curl -s http://127.0.0.1:8080/v1/chunks \
 | `target_tokens` | The size the chunker aims for. Left out or 0, half of `max_tokens`. | `chunk_budget.target_tokens` |
 | `offsets` | The unit of `start` and `end`: `"utf8"` (bytes, the default), `"utf16"` (code units) or `"code_point"`. | `offsets`, and `typed_result.offsets` |
 | `return_embeddings` | `false` leaves the vectors out and does not compute them. `true` is the default. | Whether `steps` ends in `turbo:chunk-vectors` |
+| `return_text` | `true` answers each row's `text`. `false` is the default. | `typed_result.chunk_text` |
 
 The call runs the steps `turbo-structure:blocks`,
 `turbo-sentdetect:rules`, `turbo-tokenize:uax29-untyped`,
@@ -251,8 +252,12 @@ is the field left out.
 `data` is the `turbo:chunks` layer of the call's typed projection, row
 for row in the layer's order. `start` and `end` are the row's span of
 `text` in the request's `offsets` (`end` exclusive): the text of a
-chunk is that slice of the text sent, and the answer does not repeat
-it. `level` 0 is a chunk to index. In a text with headings, each
+chunk is that slice of the text sent. With `return_text` `true`, each
+row also has `text`, written before `embedding`: the call's
+`ChunkAnnotation.text`, that same slice as a JSON string, so a caller
+need not slice by UTF-8 bytes or UTF-16 units itself. Left out or
+`false`, the row has no `text` key and the answer is as it was before
+the field existed. `level` 0 is a chunk to index. In a text with headings, each
 top-level section is also answered as a `level` 1 row placed before the
 chunks cut from it; those chunks name it in `parent` (its `index`), and
 a row with no section above it has `parent` `null`. `tokens` is the

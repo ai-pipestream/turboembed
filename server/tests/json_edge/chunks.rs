@@ -1,5 +1,5 @@
 //! `POST /v1/chunks` is AnalyzeDocumentProgressive over the chunking
-//! steps: the same cuts, token counts and vectors as the typed
+//! steps: the same cuts, token counts, texts and vectors as the typed
 //! projection that call completes with, for every field the route
 //! takes, and the call's own refusals, step failures, tokens and counts.
 
@@ -63,7 +63,7 @@ fn grpc_request(
         offsets: offsets as i32,
         steps: steps.into_iter().map(String::from).collect(),
         chunk_budget: (budget != (0, 0)).then_some(ChunkBudget { max_tokens: budget.0, target_tokens: budget.1 }),
-        typed_result: Some(TypedResultOptions { view: 0, offsets: offsets as i32 }),
+        typed_result: Some(TypedResultOptions { view: 0, offsets: offsets as i32, chunk_text: false }),
         ..Default::default()
     }
 }
@@ -86,7 +86,7 @@ async fn progressive(
 }
 
 /// One row of the call's chunk layer: its span, level, parent, tokens,
-/// over-budget mark and vector.
+/// over-budget mark, and its text and vector when asked for.
 #[derive(Debug, Clone, PartialEq)]
 struct Chunk {
     start: u32,
@@ -95,6 +95,7 @@ struct Chunk {
     parent: Option<u32>,
     tokens: u32,
     over_budget: bool,
+    text: Option<String>,
     vector: Option<Vec<f32>>,
 }
 
@@ -125,6 +126,7 @@ fn chunks_of(typed: &TypedDocumentResult) -> Vec<Chunk> {
                 parent: chunk.parent_index,
                 tokens: chunk.model_tokens,
                 over_budget: chunk.over_budget,
+                text: None,
                 vector,
             }
         })
@@ -144,6 +146,9 @@ fn body_of(chunks: &[Chunk], offsets: &str) -> String {
                  \"tokens\":{},\"over_budget\":{}",
                 c.start, c.end, c.level, c.tokens, c.over_budget
             );
+            if let Some(text) = &c.text {
+                out += &format!(",\"text\":{}", Value::from(text.as_str()));
+            }
             if let Some(vector) = &c.vector {
                 let values: Vec<String> = vector.iter().map(f32::to_string).collect();
                 out += &format!(",\"embedding\":[{}]", values.join(","));
@@ -238,6 +243,62 @@ async fn the_chunks_are_the_progressive_calls_typed_projection() {
     let none = chunks_of(&typed.unwrap());
     assert!(none.is_empty(), "{none:?}");
     answers(addr, &json!({ "model": NAME, "text": "" }), &body_of(&none, "utf8")).await;
+    s.stop().await;
+}
+
+/// `return_text` (#3692) is the call's `typed_result.chunk_text`: each
+/// row's `text` is the text the call gives its chunk, the slice of the
+/// text sent at the row's span, in every unit. Left out or `false`, the
+/// call is asked for none and the answer is the one without it.
+#[tokio::test]
+async fn return_text_is_the_calls_chunk_text() {
+    let (s, _c, addr) = tiny_edge(1).await;
+    let mut c = analysis(&s).await;
+    for (name, offsets) in
+        [("utf8", OffsetMode::Utf8), ("utf16", OffsetMode::Utf16), ("code_point", OffsetMode::CodePoint)]
+    {
+        let mut asked = grpc_request(NAME, TEXT, offsets, (0, 0), false);
+        asked.typed_result.as_mut().unwrap().chunk_text = true;
+        let (typed, failures) = progressive(&mut c, asked).await;
+        assert!(failures.is_empty(), "{failures:?}");
+        let typed = typed.expect("the typed projection");
+        let layer = typed.layers.iter().find(|l| l.id == "turbo:chunks" && l.instance.is_empty()).unwrap();
+        let mut chunks = chunks_of(&typed);
+        for (chunk, annotation) in chunks.iter_mut().zip(&layer.annotations) {
+            let Some(Typed::Chunk(asked)) = &annotation.value else { panic!("{annotation:?}") };
+            assert_eq!(asked.text, slice(TEXT, offsets, chunk.start, chunk.end), "{name}");
+            chunk.text = Some(asked.text.clone());
+        }
+        let request = json!({ "model": NAME, "text": TEXT, "offsets": name, "return_text": true,
+            "return_embeddings": false });
+        let answer = answers(addr, &request, &body_of(&chunks, name)).await;
+        let data = answer["data"].as_array().unwrap();
+        assert!(data.len() >= 3 && data.iter().all(|d| d.as_object().unwrap().len() == 9), "{answer}");
+        assert!(data.iter().any(|d| d["text"].as_str().unwrap().contains('\u{1F680}')), "{answer}");
+        // Unasked, no row has a text, as before.
+        let (plain, _) = progressive(&mut c, grpc_request(NAME, TEXT, offsets, (0, 0), false)).await;
+        let plain = chunks_of(&plain.unwrap());
+        chunks.iter_mut().for_each(|c| c.text = None);
+        assert_eq!(plain, chunks);
+        for unasked in [json!(false), Value::Null] {
+            let request = json!({ "model": NAME, "text": TEXT, "offsets": name, "return_text": unasked,
+                "return_embeddings": false });
+            answers(addr, &request, &body_of(&plain, name)).await;
+        }
+    }
+    // An empty document, asked for text, is still the call's empty list.
+    // Nothing is invented at the edge.
+    let mut empty_req = grpc_request(NAME, "", OffsetMode::Utf8, (0, 0), false);
+    empty_req.typed_result.as_mut().unwrap().chunk_text = true;
+    let (empty_typed, empty_failures) = progressive(&mut c, empty_req).await;
+    assert!(empty_failures.is_empty(), "{empty_failures:?}");
+    let empty_typed = empty_typed.expect("the typed projection");
+    let layer = empty_typed.layers.iter().find(|l| l.id == "turbo:chunks" && l.instance.is_empty()).unwrap();
+    assert!(layer.annotations.is_empty(), "{layer:?}");
+    let none = chunks_of(&empty_typed);
+    let request = json!({ "model": NAME, "text": "", "return_text": true, "return_embeddings": false });
+    let answer = answers(addr, &request, &body_of(&none, "utf8")).await;
+    assert!(answer["data"].as_array().unwrap().is_empty(), "{answer}");
     s.stop().await;
 }
 
