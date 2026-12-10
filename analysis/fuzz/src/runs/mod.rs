@@ -8,12 +8,15 @@
 //! `turbo_goldens::expect` where the port differs from the JVM by design
 //! (a tokenizer split inside a surrogate pair, the keep new lines defects
 //! of the plain tokenizers, WordPiece spans over stripped marks, edits
-//! reconstructed by a diff). Each difference comes back as an `Outcome`:
+//! reconstructed by a diff). A difference that waits on a fix in OpenNLP
+//! names its entry of `turbo_goldens::expect::upstream` (#2479) in its
+//! note. Each difference comes back as an `Outcome`:
 //! a match, a documented difference, a divergence to look into, or a
 //! golden that cannot be compared.
 
 mod catalog;
 mod confusables_17;
+mod intended;
 mod normalize;
 mod numeric;
 mod pii;

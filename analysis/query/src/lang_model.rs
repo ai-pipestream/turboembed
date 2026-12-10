@@ -2,8 +2,6 @@
 
 use turbo_analysis::{Annotator, Bound, Error, ModelRef, Refs, View};
 use turbo_analysis_layers::{Language, LanguageSpans, Money, Numbers, Ordinals, Quantities, Sentences, Tokens};
-use turbo_grammar::engine::lexer::is_word_char;
-use turbo_grammar::lang::en::VERB_CUES;
 use turbo_grammar::{GRAMMAR, GrammarAnnotator};
 use turbo_langspan::{NgramDetector, ScriptDetector};
 
@@ -148,6 +146,13 @@ pub(crate) fn is_en_time_trigger(tok: &str) -> bool {
     })
 }
 
+const DESPUES_NFD: &str = "despue\u{0301}s";
+
+/// Accepted spellings on lowercased tokens. Keep the original bytes for spans.
+pub(crate) fn is_despues(lower: &str) -> bool {
+    matches!(lower, "después" | "despues" | DESPUES_NFD)
+}
+
 /// Whether a token starts a Spanish time window. The relation words
 /// (`antes`, `después`, `desde`, `hasta`, `partir`, `posterior`) start one
 /// too: a year or clock after them is no Spanish trigger (`desde 2016`,
@@ -156,7 +161,7 @@ pub(crate) fn is_en_time_trigger(tok: &str) -> bool {
 #[rustfmt::skip]
 pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
     !tok.bytes().any(|b| b.is_ascii_digit()) && (2..=16).contains(&tok.len()) && with_lowercase(tok, |l| {
-        matches!(
+        l == DESPUES_NFD || matches!(
             l,
             "abr" | "abril" | "actual" | "agosto" | "ahora" | "anoche" | "anos" | "anteayer" | "anterior" | "anteriores" | "antes" | "antier"
                 | "anual" | "anuales" | "anualmente" | "ayer" | "año" | "años" | "bimensual" | "bimensuales" | "bimensualmente" | "calendario"
@@ -229,10 +234,10 @@ pub(crate) fn is_numeric_time_token(text: &str, s: usize, e: usize) -> bool {
 /// change the meaning (`before tomorrow` is not `tomorrow`).
 #[rustfmt::skip]
 pub(crate) fn is_time_modifier(lower: &str) -> bool {
-    matches!(
+    is_despues(lower) || matches!(
         lower,
         "after" | "ago" | "antes" | "before" | "beginning" | "between" | "by" | "comienzos" | "dentro" | "desde"
-            | "después" | "despues" | "during" | "earlier" | "early" | "end" | "entre" | "eod" | "fin" | "final"
+            | "during" | "earlier" | "early" | "end" | "entre" | "eod" | "fin" | "final"
             | "finales" | "fines" | "from" | "hace" | "hasta" | "hence" | "inicio" | "inicios" | "late" | "later"
             | "mediados" | "mid" | "middle"
             | "past" | "principios" | "prior" | "que" | "since" | "start" | "starting" | "through" | "till" | "to" | "until" | "viene"
@@ -258,6 +263,9 @@ pub(crate) fn joined_negation(token: &str) -> Option<usize> {
 
 pub(crate) fn is_negatable_relation(word: &str) -> bool {
     with_lowercase(word, |word| {
+        if is_despues(word) {
+            return true;
+        }
         matches!(
             word,
             "after"
@@ -281,8 +289,6 @@ pub(crate) fn is_negatable_relation(word: &str) -> bool {
                 | "antes"
                 | "anterior"
                 | "desde"
-                | "después"
-                | "despues"
                 | "hasta"
                 | "más"
                 | "mas"
@@ -290,36 +296,6 @@ pub(crate) fn is_negatable_relation(word: &str) -> bool {
                 | "posterior"
         )
     })
-}
-
-/// The auxiliaries `not` may follow and still leave `last` a verb: `will
-/// not last`, `does not last`.
-const NOT_AUXILIARIES: &[&str] =
-    &["will", "would", "should", "shall", "can", "could", "may", "might", "must", "do", "does", "did"];
-
-/// Whether `tok` can precede `last` as a verb cue (`will last`, `shouldn't
-/// last`). `before` is the token in front of `tok`, when there is one.
-///
-/// The cues are the English time grammar's, less the ones a query uses
-/// another way. A bare `do`, `does` or `did` is the main verb or opens a
-/// question about a past range (`what did we do last 2 weeks`, `did last 2
-/// weeks beat forecast`), and a bare `not` negates one (`not last 2 days`),
-/// so those keep the range. `not` is a cue only after an auxiliary.
-///
-/// The grammar sees the last word the time lexer cuts from the token: one
-/// UAX #29 token such as `can't`, `x.t` or `re:it` ends in the word `t` or
-/// `it`. U+02BC is a letter, so `shouldnʼt` stays one word and is no cue.
-pub(crate) fn is_last_verb_cue(tok: &str, before: Option<&str>) -> bool {
-    with_lowercase(last_lexer_word(tok), |lower| match lower {
-        "do" | "does" | "did" => false,
-        "not" => before.is_some_and(|b| with_lowercase(last_lexer_word(b), |aux| NOT_AUXILIARIES.contains(&aux))),
-        _ => VERB_CUES.contains(&lower),
-    })
-}
-
-/// The last word the time lexer cuts from one query token.
-fn last_lexer_word(tok: &str) -> &str {
-    tok.rsplit(|c| !is_word_char(c)).next().unwrap_or(tok)
 }
 
 /// Whether a lowercased Spanish token is an article, a demonstrative,
@@ -338,8 +314,10 @@ pub(crate) fn is_es_determiner(lower: &str) -> bool {
 
 pub(crate) fn is_es_business_day_qualifier(day: &str, qualifier: &str) -> bool {
     with_lowercase(qualifier, |qualifier| match qualifier {
-        "habil" | "hábil" | "laborable" | "laboral" => with_lowercase(day, |day| matches!(day, "día" | "dia")),
-        "habiles" | "hábiles" | "laborables" | "laborales" => {
+        "habil" | "hábil" | "ha\u{0301}bil" | "laborable" | "laboral" => {
+            with_lowercase(day, |day| matches!(day, "día" | "dia"))
+        }
+        "habiles" | "hábiles" | "ha\u{0301}biles" | "laborables" | "laborales" => {
             with_lowercase(day, |day| matches!(day, "días" | "dias"))
         }
         _ => false,
@@ -361,6 +339,9 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
         || tok.chars().all(|c| {
             matches!(c, ':' | '/' | '-' | '.' | ',' | '<' | '>' | '=' | '\u{2264}' | '\u{2265}' | '\u{2a7d}' | '\u{2a7e}')
         })
+        // `lás` and `la` plus a combining acute are the same articles the
+        // time grammar folds before it reads a signed clock.
+        || crate::spanish_clock::is_signed_article(tok)
     {
         return true;
     }
@@ -376,9 +357,17 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "comienzos" | "eod" | "fin" | "final" | "finales" | "fines" | "inicio" | "inicios" | "mediados" | "principios"
                 | "until" | "viene" | "within" | "working" | "y"
         ) || is_grammar_trigger(lower)
+            || glued_bound_suffix(lower)
             || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))
             || (is_es_number_word(lower) && !spelled_clock_hour(text, s, e))
     })
+}
+
+/// `later's` and `earlier's` are one UAX #29 token. The grammar still
+/// reads the suffix and treats the apostrophe as clause punctuation.
+pub(crate) fn glued_bound_suffix(lower: &str) -> bool {
+    let Some(at) = lower.find(['\'', '\u{2019}']) else { return false };
+    matches!(&lower[..at], "later" | "earlier") && matches!(&lower[at..], "'" | "'s" | "\u{2019}" | "\u{2019}s")
 }
 
 /// Spanish cardinal number words, for durations (`dos horas`, `tres días`).

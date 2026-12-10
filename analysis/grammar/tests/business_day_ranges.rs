@@ -159,3 +159,26 @@ fn next_business_day_composes_with_clock_and_morning() {
         assert_eq!(mentions, [(text, kind, timex, seconds(start), end.and_then(seconds))], "{text}");
     }
 }
+
+#[test]
+fn next_business_day_range_ends_on_a_weekday_of_its_week() {
+    let annotator = TimeAnnotator::english();
+    let friday = DateTime::parse("2026-07-17T09:00");
+    let seconds = |text| DateTime::parse(text).map(DateTime::local_seconds);
+    for (text, timex, end) in [
+        ("from next business day until Friday", "(2026-07-20,2026-07-24,P4D)", "2026-07-24T00:00"),
+        ("between next business day and Friday", "(2026-07-20,2026-07-24,P4D)", "2026-07-24T00:00"),
+        ("from the next business day until Thursday", "(2026-07-20,2026-07-23,P3D)", "2026-07-23T00:00"),
+    ] {
+        let rows = annotator.find(text, ViewId::SOURCE, friday);
+        let mentions: Vec<_> = rows
+            .spans
+            .iter()
+            .map(|(i, span)| {
+                let row = rows.get(i);
+                (&text[span.range()], row.kind, row.timex, row.start, row.end)
+            })
+            .collect();
+        assert_eq!(mentions, [(text, TimeKind::DateRange, timex, seconds("2026-07-20T00:00"), seconds(end))], "{text}");
+    }
+}

@@ -455,4 +455,5 @@ fn a_mutated_model_is_refused_or_works() {
     assert!(loaded > 0 && refused > 0, "{loaded} loaded, {refused} refused");
 }
 
-include!("sentencepiece/variants.rs");
+#[path = "sentencepiece/variants.rs"]
+mod variants;

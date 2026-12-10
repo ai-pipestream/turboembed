@@ -2,6 +2,7 @@
 //! formula in f64, its two biases added separately, on the real-weight
 //! head slice: one sequence of 1, 2 and 40 projected words.
 use super::{Dense, Heads, Mlp, SpanHead, Work};
+use turbo::head::sigmoid_f64 as sigmoid;
 use turbo::safetensors::{Dtype, File};
 
 fn token_heads() -> Heads {
@@ -54,10 +55,6 @@ fn token_spans_use_the_running_inside_minimum() {
 }
 
 const HEADS: &[u8] = include_bytes!("../tests/fixtures/heads.safetensors");
-
-fn sigmoid(x: f64) -> f64 {
-    1.0 / (1.0 + (-x).exp())
-}
 
 /// One direction of `torch.nn.LSTM` over `x` [n, k], states in row order.
 fn torch(x: &[Vec<f64>], suffix: &str) -> Vec<Vec<f64>> {

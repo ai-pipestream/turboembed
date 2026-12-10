@@ -40,6 +40,27 @@ message ProjectSearchDocumentRequest
 
   // Optional 32-byte SHA-256 digest of the caller's analyzer/bundle config.
   bytes analyzer_config_digest = 7;
+
+  // Measures the quality of the source view and of the target view for
+  // SearchQualitySummary.views (#2416), where the document holds no
+  // measurement of that view alone. False, the default, measures nothing:
+  // the answer lists the instances the document already holds.
+  //
+  // Each view is measured from its own text, sentences and tokens, as
+  // turbo:noise, turbo:artifacts and turbo:text_quality instances named
+  // `search:original` (view 0) and `search:rewritten` (any other target
+  // view). An instance already measured on the view alone is reused, in
+  // any state, and that kind is not measured again. A view with no
+  // sentences or tokens of its own is split by the rule sentence detector
+  // and the UAX #29 word tokenizer first. The cost is one pass of each
+  // missing step over each of the two texts; a document measured on both
+  // views pays nothing. The instances exist for this answer only: they are
+  // not in the graph the result identity names and are stored nowhere.
+  //
+  // This grants nothing. A view whose text may not leave under pii_output
+  // is not measured, and every measurement passes the same disclosure
+  // gate as one the document held.
+  bool measure_quality = 8;
 }
 
 // Assessment state of a quality or NLP measurement layer (#1905).

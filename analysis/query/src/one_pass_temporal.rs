@@ -4,7 +4,7 @@
 use turbo_analysis::Span;
 use turbo_analysis_layers::{Date, Relation, TimeKind};
 
-use crate::lang_model::{is_negatable_relation, joined_negation, with_lowercase};
+use crate::lang_model::{is_despues, is_negatable_relation, joined_negation, with_lowercase};
 use crate::model::TemporalFilter;
 use crate::one_pass_filters::{prev_tokens, widen_numeric_cue};
 use crate::one_pass_types::QueryComparisonOp;
@@ -53,7 +53,8 @@ fn shifted_threshold(src: &str, toks: &[Span], span: Span) -> Option<Span> {
         [.., last] => (
             words,
             with_lowercase(word(last), |w| match w {
-                "ago" | "later" | "después" | "despues" => Some(1),
+                "ago" | "later" => Some(1),
+                _ if is_despues(w) => Some(1),
                 "now" => Some(2),
                 "ahora" => Some(4),
                 _ => None,
@@ -109,7 +110,11 @@ fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
         return false;
     }
     if gap == "-" {
-        let word = phrase.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+        // A decomposed accent belongs to the relation word.
+        let word = phrase
+            .split(|c: char| !c.is_alphabetic() && !turbo_unicode::category::general_category(c).is_mark())
+            .next()
+            .unwrap_or_default();
         return is_negatable_relation(word);
     }
     gap.chars().all(|c| c.is_whitespace() || matches!(c, '\u{200b}' | '\u{2060}' | '\u{feff}'))
@@ -178,7 +183,7 @@ enum BoundaryKind {
     After,
 }
 
-pub(crate) fn existing_temporal_op(src: &str, val_span: Span, t: &TemporalFilter) -> Option<QueryComparisonOp> {
+pub(crate) fn existing_temporal_op(t: &TemporalFilter) -> Option<QueryComparisonOp> {
     match (t.start_epoch_seconds, t.end_epoch_seconds, t.modifier.relation) {
         (_, _, Relation::After) if t.start_inclusive => Some(QueryComparisonOp::Gte),
         (_, _, Relation::After | Relation::More) => Some(QueryComparisonOp::Gt),
@@ -186,10 +191,6 @@ pub(crate) fn existing_temporal_op(src: &str, val_span: Span, t: &TemporalFilter
         (_, _, Relation::Before | Relation::Less) => Some(QueryComparisonOp::Lt),
         (_, _, Relation::Until) if t.end_inclusive => Some(QueryComparisonOp::Lte),
         (_, _, Relation::Until) => Some(QueryComparisonOp::Lt),
-        (Some(_), None, _) => {
-            let low = src[val_span.range()].to_ascii_lowercase();
-            Some(if low.starts_with("after ") { QueryComparisonOp::Gt } else { QueryComparisonOp::Gte })
-        }
         (None, Some(_), _) => Some(QueryComparisonOp::Lt),
         _ => None,
     }
@@ -230,7 +231,7 @@ fn relate_temporal(
     val_span: Span,
     mut t: TemporalFilter,
 ) -> (Span, QueryComparisonOp, TemporalFilter) {
-    if let Some(op) = existing_temporal_op(src, val_span, &t) {
+    if let Some(op) = existing_temporal_op(&t) {
         return (val_span, op, t);
     }
     if t.kind == TimeKind::Duration && t.duration_ms.is_some() {
@@ -389,12 +390,8 @@ fn match_directional_cue(src: &str, prefix: &[Span], anchor: u32, val_end: u32) 
         }
         let two = match (w2.as_str(), w1.as_str()) {
             ("prior", "to") | ("earlier", "than") | ("antes", "de") | ("antes", "del") => Some(BoundaryKind::Before),
-            ("later", "than")
-            | ("después", "de")
-            | ("despues", "de")
-            | ("después", "del")
-            | ("despues", "del")
-            | ("posterior", "a") => Some(BoundaryKind::After),
+            ("later", "than") | ("posterior", "a") => Some(BoundaryKind::After),
+            (cue, "de" | "del") if is_despues(cue) => Some(BoundaryKind::After),
             _ => None,
         };
         if let Some(kind) = two {

@@ -96,10 +96,11 @@ itself.
 | `--admin-bearer-token TOKEN` | Constant-time SHA-256 bearer token authorizing both read/inference and state-mutating admin RPCs; repeat for multiple tokens. | Off. |
 | `--admin-bearer-token-file PATH` | File holding an admin bearer token authorizing both read/inference and state-mutating admin RPCs (trimmed); repeat for multiple files. | Off. |
 | `--metrics-listen ADDR:PORT` | Serve metrics on `GET /metrics` over HTTP, in the Prometheus text format (`0.0.4`) or OpenMetrics as the scraper asks ([metrics.md](metrics.md)). | Off. |
-| `--http-listen ADDR:PORT` | Answer the HTTP/JSON routes for outside callers, `POST /v1/embeddings` and `GET /v1/models` in the OpenAI spelling, each an adapter over a gRPC call, under this server's TLS and bearer tokens ([http-json.md](http-json.md)). | Off. |
+| `--http-listen ADDR:PORT` | Answer the HTTP/JSON routes for outside callers, `POST /v1/embeddings` and `GET /v1/models` in the OpenAI spelling, `POST /v1/rerank` in the Cohere and Jina spelling and `POST /v1/chunks`, each an adapter over a gRPC call, under this server's TLS and bearer tokens ([http-json.md](http-json.md)). | Off. |
 | `--batching SETTINGS` | Gather concurrent `ModelInfer` calls of a model into one device batch: `[model=NAME,]max_queue_delay_us=N[,preferred_batch_sizes=A:B:C][,max_queued_rows=N]`; repeat for more models (Request batching). | Off: every call takes its own session. |
-| `--model SETTINGS` | One served model; repeat for more. | At least one model (from `--model` or `--bundle-dir`) is required unless `--admin` or `--zoo` is set. |
-| `--bundle-dir DIR` | Discover immediate child directories containing `manifest.json` and serve each on `--bundle-device` with 1 session unless overridden by an explicit `--model` of the same name. | Off. |
+| `--config FILE` | Declarative JSON file listing served models (`models` array with `bundle`, `device`, `sessions`, optional `name`, `precision`, `max_batch`, `max_seq`, `batching`) and optional default `batching`. Read once at startup, and not again for a request. Refused when missing, not a regular file, not JSON, or larger than `--max-message-bytes`. Unknown keys, and a model or batching target also given by `--model` or `--batching`, are refused. A flag that does not name that model leaves the file's values in place. Replaces `TURBO_KSERVE_CONFIG`. | Off. |
+| `--model SETTINGS` | One served model; repeat for more. | At least one model (from `--config`, `--model`, or `--bundle-dir`) is required unless `--admin` or `--zoo` is set. |
+| `--bundle-dir DIR` | Discover immediate child directories containing `manifest.json` and serve each on `--bundle-device` with 1 session unless overridden by an explicit `--model` or `--config` model of the same name. | Off. |
 | `--bundle-device DEVICE` | The device `--bundle-dir` serves on, as `device` takes it (`cpu`, `cuda:0`, ...). Needs `--bundle-dir`. | Runtime device 0, refused when its number has moved (Device names and indices). |
 | `--max-message-bytes N` | The largest request message read; a larger one is refused with `RESOURCE_EXHAUSTED` before it is read. | 64 MiB. |
 | `--max-stream-bytes N` | The most bytes one call's request carries in all, every frame and its five-byte prefix counted; the frame that passes it ends the call with `RESOURCE_EXHAUSTED`. At least `--max-message-bytes`. | 2 GiB. |
@@ -139,6 +140,10 @@ itself.
 | `precision` | The tier every session of this model runs at: `PRECISION_MODEL`, `PRECISION_FASTEST` or `PRECISION_EXACT` (docs/autotune.md). | `PRECISION_MODEL`. |
 | `max_batch` | The sessions' batch limit. | 0, the model's. |
 | `max_seq` | The sessions' sequence limit. | 0, the model's. |
+
+A GLiNER or GLiNER2 package takes the same settings
+([gliner.md](gliner.md#sessions-and-limits-in-the-server)). Its
+`max_batch` of 0 is one row a run, not the bundle's limit.
 
 A bundle path may not contain a comma. Two models may not share a name.
 `--listen`, `--max-message-bytes` and `--max-stream-bytes` are refused
@@ -226,6 +231,7 @@ twice; `TURBO_KSERVE_MODELS` lists every model in one.
 | `TURBO_KSERVE_ADMIN_BEARER_TOKENS` | `--admin-bearer-token` (comma-separated tokens) |
 | `TURBO_KSERVE_METRICS_LISTEN` | `--metrics-listen` |
 | `TURBO_KSERVE_HTTP_LISTEN` | `--http-listen` |
+| `TURBO_KSERVE_CONFIG` | `--config` |
 | `TURBO_KSERVE_MODELS` | `--model`, one or more values separated by `;` |
 | `TURBO_KSERVE_BATCHING` | `--batching`, one or more values separated by `;` |
 | `TURBO_KSERVE_BUNDLE_DIR` | `--bundle-dir` |
@@ -241,6 +247,8 @@ twice; `TURBO_KSERVE_MODELS` lists every model in one.
 | `TURBO_KSERVE_SINK_DOCUMENTS` | `--sink-documents` (`1`, `true`, `yes`, `0`, `false`, `no`) |
 | `TURBO_KSERVE_SINK_TYPED_OFFSETS` | `--sink-typed-offsets` |
 | `TURBO_KSERVE_SINK_TYPED_VIEW` | `--sink-typed-view` |
+| `TURBO_KSERVE_SINK_SEARCH_PROJECTION` | `--sink-search-projection` (a switch, as `--sink-documents`) |
+| `TURBO_KSERVE_SINK_SEARCH_QUALITY` | `--sink-search-quality` (a switch, as `--sink-documents`) |
 | `TURBO_KSERVE_CATALOG_DIR` | `--catalog-dir` |
 | `TURBO_KSERVE_CATALOG_INDEX` | `--catalog-index` |
 | `TURBO_KSERVE_CATALOG_STORE` | `--catalog-store` |
@@ -373,7 +381,8 @@ session apart from the device time of each forward pass.
 
 Pass `--http-listen ADDR:PORT` (`TURBO_KSERVE_HTTP_LISTEN`) to answer
 the HTTP/JSON routes of [http-json.md](http-json.md) on another
-listener, for outside callers that speak the OpenAI embeddings API.
+listener, for outside callers that speak the OpenAI embeddings API or
+the Cohere and Jina rerank API, or want chunks over HTTP.
 Each route is an adapter over a gRPC call and is held to that call's
 bearer tokens, limits, lanes and deadlines; the listener serves TLS, and
 asks for client certificates, when the gRPC listener does. Services
@@ -463,6 +472,8 @@ The rules a batch keeps:
   falls inside the delay ends the wait: its batch asks for a session at
   once. A call that runs out of time while queued is refused on time and
   never reaches the device.
+  The global and per-lane counters include each cancelled call once,
+  before a reader can see the space it freed in the queue.
 - **A lane is never held for another.** `interactive` calls batch only
   with `interactive` calls, and their batch asks for its session in the
   `interactive` lane, ahead of queued `bulk` batches under the same
@@ -528,14 +539,21 @@ docs/release.md):
   `licenses/NOTICE`.
 - **Java Maven stub artifact**: `ai.pipestream:turboembed-grpc:<version>`
   (`turboembed-grpc-<version>.jar`, `turboembed-grpc-<version>-sources.jar`,
-  `turboembed-grpc-<version>.pom`, and `.sha256`), generated by
-  `clients/java/pom.xml` with pinned `com.google.protobuf:protoc:4.36.2`
-  and `io.grpc:protoc-gen-grpc-java:1.85.1` (`clients/java/src/test/java/ai/pipestream/turboembed/ClientSmoke.java`).
+  `turboembed-grpc-<version>.pom`, and `.sha256`), built by the clients'
+  Gradle build (`clients/java/build.gradle`) with pinned
+  `com.google.protobuf:protoc:4.36.2` and
+  `io.grpc:protoc-gen-grpc-java:1.85.1` from
+  `clients/gradle/libs.versions.toml` (`clients/java/src/test/java/ai/pipestream/turboembed/ClientSmoke.java`).
 - **Python wheel stub package**: `turboembed_proto-<version>-py3-none-any.whl`
   (plus `.sha256`), generated by `clients/python/build_wheel.py` with pinned
   `grpcio-tools==1.85.0` and `protobuf==7.36.2`; it requires
   `grpcio>=1.85.0` and `protobuf>=7.35.1,<8` on Python 3.10 or newer
   (`clients/python/smoke_test.py`).
+- **Python client library**: `turboembed-<version>-py3-none-any.whl`
+  (plus `.sha256`), the typed client over these stubs
+  (`clients/python/turboembed`, [README](../clients/python/README.md)),
+  requiring `turboembed-proto==<version>`
+  (`clients/python/client_test.py`).
 
 The server build compiles `server/proto/*.proto` with a Rust protobuf
 compiler, so building the server needs no external `protoc`.
