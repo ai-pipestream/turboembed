@@ -1,7 +1,8 @@
 # Releases
 
 A tag `v<version>` on `main` makes five binary archives, a proto archive,
-and generated Java and Python client stub artifacts through
+generated Java and Python client stub artifacts and the Python client
+library through
 `.github/workflows/release.yml` and publishes them as one GitHub release,
 each with its SHA-256:
 
@@ -30,6 +31,12 @@ each with its SHA-256:
   protobuf gencode version that grpcio-tools 1.85.0 bundles), and the
   smoke test installs the wheel on Python 3.10 with its dependencies
   resolved to exactly those floors before calling the server.
+- `turboembed-<version>-py3-none-any.whl`: the Python client library over
+  the gRPC API (`turboembed`, `clients/python/turboembed`): embeddings,
+  reranking and document analysis with tokens, TLS, priority lanes and
+  deadlines. It requires `turboembed-proto==<version>` and the same
+  `grpcio` and `protobuf` floors, and is tested from the installed wheel
+  against real servers (`server/tests/python_client.rs`).
 
 The generator pins live in `clients/java/pom.xml` (`protobuf.version`,
 `grpc.version`), which the stub packaging still builds with Maven, and
