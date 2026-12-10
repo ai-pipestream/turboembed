@@ -29,17 +29,6 @@ fn holds(m: &SearchDocumentProjection, needle: &str) -> bool {
     m.encode_to_vec().windows(needle.len()).any(|w| w == needle.as_bytes())
 }
 
-/// The three figures of view `id`: (noise score, noise chars), artifact
-/// count, text quality metrics.
-fn figures(p: &SearchDocumentProjection, id: u32) -> ((Option<f64>, Option<i64>), Option<i64>, String) {
-    let n = one(p, id, NOISE);
-    (
-        (n.worst_noise_score, n.union_noise_chars),
-        one(p, id, ARTIFACTS).artifact_count,
-        format!("{:?}", one(p, id, TEXT_QUALITY).metrics),
-    )
-}
-
 #[test]
 fn an_authorized_answer_gives_both_views_each_under_its_own_label() {
     let doc = analyzed(OTHER, Measure::Both);

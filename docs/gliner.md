@@ -16,9 +16,10 @@ registered checkpoints from their publisher after the user accepts the dataset
 page's terms, and never bundles them (decision 2026-10-28). See `docs/licences.md`.
 No encoder attention or matrix-multiplication loop is changed here.
 
-`turbo-kserve` loads GLiNER and GLiNER2 packages on CPU, CUDA and Level Zero
-from a single `bundle=` path using the package's embedded `encoder-bundle/`
-subdirectory; see [Device and precision in the server](#device-and-precision-in-the-server)
+`turbo-kserve` loads GLiNER and GLiNER2 packages on CPU, CUDA, Level Zero,
+Metal and Hailo from a single `bundle=` path using the package's embedded
+`encoder-bundle/` subdirectory; see
+[Device and precision in the server](#device-and-precision-in-the-server)
 and [Progressive serving](#progressive-serving). Legacy packages without
 `encoder-bundle/` continue to run on the CPU encoder only.
 
@@ -94,7 +95,12 @@ entities alike but for candidates within that of the threshold) and times
 `encoder-bundle/` on the device with eight rows a run and with one, and
 holds nine inputs of several lengths scored eight a run to the same
 inputs scored one a run: every logit within 1e-4 and the decoded
-entities the same, with the same allowance at the threshold.
+entities the same, with the same allowance at the threshold. Two more
+take short documents of one window each: one holds `annotate_batch` at
+eight rows a run across documents to `annotate` on each document at one
+row a run, with the same bounds, and one times a batch of `GLINER_DOCS`
+such documents (64 when unset) through `annotate_batch` at one row a run
+and at eight, interleaved.
 
 Receipts of 2026-10-26, at commit `beb41c4369022f7a05b59060095f904fde21210f`,
 release builds, the converted package against the same package over the
@@ -357,31 +363,128 @@ long-document windows, and schema refusals without downloading a checkpoint.
 
 ### Device and precision in the server
 
-`turbo-kserve` serves GLiNER and GLiNER2 packages from a single `--model`
-`bundle=` path across CPU, CUDA and Level Zero when the package carries its
-sealed `encoder-bundle/` subdirectory. Name a package with `--model`, for
-example `--model bundle=/models/gliner,device=cuda:0,sessions=1`,
+`turbo-kserve` serves GLiNER (`gliner.json`) and GLiNER2 (`added_tokens.json`
+with `deberta.json` under `encoder/`) packages from a single `--model`
+`bundle=` path
+across CPU, CUDA, Level Zero, Metal and Hailo when the package carries its
+sealed `encoder-bundle/` subdirectory. GLiREL packages are library-only and
+are not loaded by `turbo-kserve`
+([glirel-relations.md](glirel-relations.md#on-a-device-library-only)). Name a
+package with `--model`, for example
+`--model bundle=/models/gliner,device=cuda:0,sessions=1`,
 `--model bundle=/models/gliner,device=select,sessions=1`, or load it with
 `LoadBundle`. `--bundle-dir` does not find these packages: it serves only
 directories with a top-level `manifest.json`, which they do not have.
+
+#### `--model` configuration keys
+
+| Key | Behavior for GLiNER and GLiNER2 packages |
+|---|---|
+| `bundle` | Required. The converted package directory: a GLiNER package (`gliner.json`) or a GLiNER2 package. |
+| `name` | Optional. The model name requests use; defaults to the last component of the `bundle` path. |
+| `device` | Required target: `cpu`, `cuda[:N]`, `levelzero[:N]`, `metal[:N]`, `hailo[:N]`, `select`, or a runtime device index. |
+| `precision` | `PRECISION_MODEL` (default) or `PRECISION_EXACT` on CPU, CUDA, Level Zero and Metal. Hailo takes `PRECISION_MODEL` (the HEF's I8) and refuses `PRECISION_EXACT`. `PRECISION_FASTEST` is refused with `TURBO_E_UNSUPPORTED_OPTION`. |
+| `max_batch` | Rows one GLiNER run takes. `0` is one row, not the model's limit. GLiNER2 refuses a value over 1. `fixed_batch` is the frame the backend runs, not a second cap. |
+| `max_seq` | Longest encoder sequence. `0` uses the sequence the model reports. `fixed_seq`, when set, lowers that sequence, and a `max_seq` over it is refused; give `max_seq` explicitly for such a package (see [Sessions and limits in the server](#sessions-and-limits-in-the-server)). |
+| `sessions` | Required, at least 1. How many encoder sessions the package keeps. |
 
 When `encoder-bundle/` (or `encoder-seal.json`) is present:
 
 - `device=cpu`, `device=cuda[:N]`, `device=levelzero[:N]`, `device=metal[:N]`
   and `device=select` open the embedded `encoder-bundle/` through the
-  backend table at `PRECISION_MODEL` or `PRECISION_EXACT`, checking
-  the required `encoder-seal.json` and matching encoder configuration and
-  weights against `encoder/`. A missing seal refuses the load.
-- `device=select` picks the best linked backend with a matching sealed
-  artifact and device, falling back to CPU only when no listed accelerator
-  has both a device and an artifact (never on weight-tamper or seal
-  integrity failures).
+  backend table at `PRECISION_MODEL` or `PRECISION_EXACT`. `device=hailo[:N]`
+  opens it at `PRECISION_MODEL` (the HEF's I8). `PRECISION_EXACT` on Hailo is
+  refused with `TURBO_E_UNSUPPORTED_OPTION` because a HEF does not compute in
+  F32. Each of these checks the required `encoder-seal.json` and matches
+  encoder configuration and weights against `encoder/`. A missing seal
+  refuses the load.
+- `device=select` ranks all non-CPU devices that advertise embedding support
+  at the requested precision and picks the first whose backend has a matching
+  sealed artifact, falling back to CPU only when no listed accelerator has both
+  a device and an artifact (never on weight-tamper or seal integrity failures).
 - Requesting a named device whose backend has no sealed artifact in the
   package refuses with `TURBO_E_UNSUPPORTED_OPTION` naming that backend.
+- Requesting `device=npu[:N]` is refused with `TURBO_E_UNSUPPORTED_OPTION`
+  because the Intel NPU backend does not have a `FAMILY_DEBERTA_V2` encoder
+  yet.
 
 Legacy packages without `encoder-bundle/` or `encoder-seal.json` continue
 to load on the CPU encoder at F32 (`device=cpu` or `device=select`), and
 refuse any listed non-CPU device with `TURBO_E_UNSUPPORTED_OPTION`.
+
+#### What runs where
+
+| Backend | Encoder precision | DeBERTa-v3 encoder | GLiNER BiLSTM | Heads and decoding |
+|---|---|---|---|---|
+| `cpu` | F32 | Host CPU | Host CPU | Host CPU |
+| `cuda` | F32 | CUDA GPU | CUDA GPU | Host CPU |
+| `levelzero` | F32 | Intel GPU (Level Zero) | Intel GPU (Level Zero) | Host CPU |
+| `metal` | F32 | Apple GPU (Metal) | Apple GPU (Metal) | Host CPU |
+| `hailo` | I8 HEF | Hailo-10H (sealed HEF in `encoder-bundle/`) | Host CPU | Host CPU |
+| `npu` | Unsupported | Refused (`TURBO_E_UNSUPPORTED_OPTION`) | Not loaded | Not loaded |
+
+The BiLSTM column is GLiNER's word-level layer. GLiNER2's count layer and
+its heads stay on the host, and a GLiNER2 run is one row. An `npu` request
+is refused at load, so its BiLSTM and heads do not run.
+
+#### Serving examples
+
+First convert and verify a package (see [Conversion and loading](#conversion-and-loading) below):
+
+```sh
+turbo-bundle gliner-convert config.json gliner_config.json pytorch_model.bin spm.model \
+    urchade/gliner_small-v2.1 4e091416cf7c3481db542c2a3d26156916f3a47f Apache-2.0 /models/gliner
+turbo-bundle gliner-verify /models/gliner
+```
+
+Start `turbo-kserve` with the feature flag and `--model` device for the target
+backend (use `device=select` to pick the highest-ranked accelerator with a
+matching artifact and fall back to CPU):
+
+```sh
+# CPU
+cargo run --release -p turbo-kserve -- \
+    --listen 127.0.0.1:8081 --model bundle=/models/gliner,device=cpu,sessions=1
+
+# CUDA
+cargo run --release -p turbo-kserve --features cuda -- \
+    --listen 127.0.0.1:8081 --model bundle=/models/gliner,device=cuda:0,sessions=1
+
+# Intel GPU (Level Zero)
+cargo run --release -p turbo-kserve --features levelzero -- \
+    --listen 127.0.0.1:8081 --model bundle=/models/gliner,device=levelzero:0,sessions=1
+
+# Apple Metal
+cargo run --release -p turbo-kserve --features metal -- \
+    --listen 127.0.0.1:8081 --model bundle=/models/gliner,device=metal:0,sessions=1
+
+# Hailo-10H (requires a sealed Hailo HEF artifact in encoder-bundle/)
+cargo run --release -p turbo-kserve --features hailo -- \
+    --listen 127.0.0.1:8081 --model bundle=/models/gliner,device=hailo:0,sessions=1,max_seq=128
+```
+
+Send one `AnalyzeDocumentProgressive` request with `turbo:gliner` and inspect
+resolved placement from `Capabilities`:
+
+```sh
+grpcurl -plaintext -import-path server/proto -proto turbo_analysis.proto \
+    -d '{"doc_id": "d1",
+         "text": "Ada Lovelace worked on the Analytical Engine in London.",
+         "model": "gliner",
+         "steps": ["turbo-tokenize:gliner-words", "turbo:gliner"],
+         "open_span": {"labels": ["person", "location"], "threshold": 0.5}}' \
+    127.0.0.1:8081 turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive
+
+grpcurl -plaintext -import-path server/proto -proto turbo_analysis.proto \
+    -d '{}' \
+    127.0.0.1:8081 turbo.result.v1.AnalysisService/Capabilities
+```
+
+`Capabilities` reports the active backend, device name, precision and
+`compute_dtype` under `bundles[].execution`, and the encoder, recurrent
+layer and heads under `bundles[].execution.parts`, for the served `gliner`
+model. `turbo:gliner` reads tokens, so the request names
+`turbo-tokenize:gliner-words` ahead of it.
 
 GLiNER head-only tuning keeps the encoder unchanged and copies an existing
 embedded bundle and seal. The export checks the copied native weights and,
@@ -397,10 +500,13 @@ the embedded bundle from the merged encoder using
 `core/src/deberta/seal.rs`), or re-run `turbo_bundle::gliner::convert_files` /
 `gliner-convert`.
 
-`PRECISION_MODEL` and `PRECISION_EXACT` both compute on the encoder's
-F32 (CPU) or selected device dtype. `PRECISION_FASTEST` is refused with
-`TURBO_E_UNSUPPORTED_OPTION` (`precision PRECISION_FASTEST: GLiNER packages
-run at PRECISION_MODEL or PRECISION_EXACT on the <backend>`).
+On CPU, CUDA, Level Zero and Metal, `PRECISION_MODEL` and `PRECISION_EXACT`
+both compute the DeBERTa encoder in F32. Hailo `PRECISION_MODEL` computes
+in the HEF's I8, and Hailo `PRECISION_EXACT` is refused with
+`TURBO_E_UNSUPPORTED_OPTION`. `PRECISION_FASTEST` is refused for every
+GLiNER package with `TURBO_E_UNSUPPORTED_OPTION` (`precision
+PRECISION_FASTEST: GLiNER packages run at PRECISION_MODEL or
+PRECISION_EXACT`).
 
 As for any other bundle, a precision name `--model` does not know stops
 startup, a `LoadBundle` precision value outside the enum is
@@ -411,15 +517,21 @@ index whose number has moved, is `TURBO_E_DEVICE_NOT_FOUND`
 ### Sessions and limits in the server
 
 A package with `encoder-bundle/` is loaded once, and `sessions`, `max_batch`
-and `max_seq` shape its core encoder sessions as they shape any other
-bundle's ([grpc.md](grpc.md), Flags):
+and `max_seq` shape its core encoder sessions
+([grpc.md](grpc.md), Flags). For this package, `max_batch` 0 is one row
+a run, not the model's limit:
 
 - `sessions` is how many encoder sessions the package has, all on the one
-  loaded bundle. A `turbo:gliner` or `turbo:zero-shot-relations` step takes
-  an idle session for its encoder run and gives it back, so that many
-  steps encode at the same time. A step that finds every session taken
-  waits for one; it is not refused. Each session holds its own device
-  memory for `max_batch` rows of `max_seq` tokens.
+  loaded bundle. The open makes one session. `with_sessions` adds
+  sessions until there are at least that many, and a count of 0, or any
+  count no higher than the sessions already open, leaves those sessions
+  open. `--model` refuses 0 before load. A `turbo:gliner` or
+  `turbo:zero-shot-relations` step takes an idle session for its encoder
+  run and gives it back, so that many steps encode at the same time when
+  the backend runs those sessions together. A backend that locks the
+  model for a run still runs one of them at a time. A step that finds
+  every session taken waits for one; it is not refused. Each session
+  holds its own device memory for `max_batch` rows of `max_seq` tokens.
 - `max_batch` is the rows a GLiNER session takes in one run. The windows
   of a long document go through the encoder that many at a time, and the
   heads read each window's rows apart, so a window's entities do not
@@ -427,16 +539,37 @@ bundle's ([grpc.md](grpc.md), Flags):
   not the bundle's limit. A GLiNER2 relation call is one text and one
   row, so a GLiNER2 package refuses a `max_batch` over 1 with
   `TURBO_E_UNSUPPORTED_OPTION`.
-- `max_seq` below the bundle's is the sessions' longest sequence: the
-  windows are packed to it, and it is the `context_limit` that
-  `Capabilities` reports. 0 is the bundle's.
+- Across documents, `max_batch` counts windows, not documents. When
+  `GlinerAnnotator::annotate_batch` is handed several documents, it lays their windows out one document after another and cuts them into
+  runs of `max_batch`, so eight documents of one window each are one run
+  of eight rows, as the eight windows of one long document are, and each
+  document's entities are decoded from its own windows. A document that
+  does not pack (tokens of another view, a sentence over a limit) keeps
+  its own error and takes no rows. A run of several documents' windows
+  that fails is run again a document at a time, so its failure falls on
+  the document that causes it. The analyzer hands a step every document
+  of `Analyzer::run` at once, so a library caller that analyzes a slice
+  of documents gets these runs. The server's `turbo:gliner` step is
+  reached only through the progressive call, which analyzes one document
+  a call, so in the server `max_batch` fills a run from that document's
+  windows alone.
+- `max_seq` at or below the sequence the model reports is the sessions'
+  longest sequence: the windows are packed to it, and it is the
+  `context_limit` that `Capabilities` reports. 0 is that reported
+  sequence. `fixed_seq`, when set, lowers the report to the smaller of
+  the package limit and `fixed_seq`. For such a package give `max_seq`
+  explicitly, at most `fixed_seq`: left at 0, the load can be refused
+  with `TURBO_E_UNSUPPORTED_OPTION` when the package's own sequence is
+  longer than `fixed_seq`.
 
-A `max_batch` or `max_seq` over the bundle's refuses the load with
-`TURBO_E_UNSUPPORTED_OPTION`, naming the limit and the bundle's value.
+A `max_batch` over the model's `max_batch`, or a `max_seq` over the
+sequence the model reports, refuses the load with
+`TURBO_E_UNSUPPORTED_OPTION`, naming the limit and the model's value.
 `Capabilities` reports the sessions' rows as `batch_limit`, and
-`ModelMetadata` as `session_info.max_batch`. On a backend with a compiled
-shape the bundle's limit is the batch its artifact was compiled for, so a
-larger `max_batch` is refused there in the same way.
+`ModelMetadata` as `session_info.max_batch`. `fixed_batch` is the frame
+the backend runs, not a second cap on `max_batch`. A session may ask for
+more rows than one frame, and the backend runs as many frames as that
+batch needs.
 
 What the settings buy depends on where a call's time goes. In the session
 records on an RTX 4080 SUPER under `benchmarks/records/sessions/`
@@ -474,7 +607,10 @@ and `sessions`, `max_batch` and `max_seq` change nothing for it.
 
 In the library, `EncoderOptions::max_batch` and `max_seq` are the same two
 limits, and `Model::with_sessions` (GLiNER) or
-`Gliner2Relations::with_sessions` (GLiNER2) opens the sessions.
+`Gliner2Relations::with_sessions` (GLiNER2) opens further sessions on the
+core bundle. The open makes one session first. A count of 0, or any
+count no higher than the sessions already open, leaves those sessions
+open.
 
 ## Long documents
 

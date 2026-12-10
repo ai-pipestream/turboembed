@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Packages the versioned turbo.*.v1 proto archive, generated Java Maven
-# artifact, and generated Python wheel with SHA-256 sums, and optionally runs
-# minimal Java and Python clients compiled only against the packaged stubs
-# against a live turbo-kserve endpoint (issue #1297).
+# artifact, generated Python wheel and the Python client library wheel over
+# it with SHA-256 sums, and optionally runs minimal Java and Python clients
+# compiled only against the packaged stubs against a live turbo-kserve
+# endpoint (issues #1297, #2443).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -94,12 +95,23 @@ WHEEL_PATH="$("$VENV_DIR/bin/python" "$ROOT/clients/python/build_wheel.py" \
 WHEEL_NAME="$(basename "$WHEEL_PATH")"
 (cd "$OUT_DIR" && sha256sum "$WHEEL_NAME" > "${WHEEL_NAME}.sha256")
 
+# 3b. The client library over those stubs: turboembed-<version>-py3-none-any.whl
+# (clients/python/turboembed), requiring the stub wheel of the same version.
+CLIENT_WHEEL_PATH="$("$VENV_DIR/bin/python" "$ROOT/clients/python/build_wheel.py" \
+  --proto-dir "$ROOT/server/proto" \
+  --out-dir "$OUT_DIR" \
+  --version "$VERSION" \
+  --client)"
+CLIENT_WHEEL_NAME="$(basename "$CLIENT_WHEEL_PATH")"
+(cd "$OUT_DIR" && sha256sum "$CLIENT_WHEEL_NAME" > "${CLIENT_WHEEL_NAME}.sha256")
+
 # 4. Write release BUILD metadata
 {
   echo "turboembed proto and client stubs ${CLEAN_TAG}, commit ${GITHUB_SHA:-local}"
   echo "proto archive: ${PROTO_ARCHIVE_DIR}.tar.gz"
   echo "java maven artifact: ai.pipestream:turboembed-grpc:${VERSION} (protoc ${PROTOC_VERSION}, grpc-java ${GRPC_JAVA_VERSION})"
   echo "python wheel: ${WHEEL_NAME} (grpcio-tools ${GRPCIO_PYTHON_VERSION}, protobuf ${PROTOBUF_PYTHON_VERSION}; requires $(unzip -p "$OUT_DIR/$WHEEL_NAME" '*.dist-info/METADATA' | sed -n 's/^Requires-Dist: //p' | paste -sd ' '))"
+  echo "python client library: ${CLIENT_WHEEL_NAME} (requires $(unzip -p "$OUT_DIR/$CLIENT_WHEEL_NAME" '*.dist-info/METADATA' | sed -n 's/^Requires-Dist: //p' | paste -sd ' '))"
 } > "$OUT_DIR/proto-stubs.BUILD"
 
 # 5. Optional checks: the Java artifact against its package contract, and
@@ -140,26 +152,39 @@ if [[ -n "$SMOKE_ADDR" ]]; then
     ai.pipestream.turboembed.examples.DoclingClient "$SMOKE_ADDR" \
     "$DOCLING_DATA/report.seed.graph" "$DOCLING_DATA/report.server.expected.txt"
 
-  # 5b. Install the packaged wheel into a fresh venv on the oldest Python it
-  # declares, its dependencies resolved to the lowest versions its
-  # Requires-Dist allows, and run the Python client outside the repo. A
-  # floor below what the generated code checks at import fails here.
+  # 5b. Install the packaged wheels into a fresh venv on the oldest Python
+  # they declare, their dependencies resolved to the lowest versions their
+  # Requires-Dist allows, and run the Python clients outside the repo. A
+  # floor below what the generated code checks at import fails here, and
+  # so does a client wheel that does not pin the stub wheel beside it.
   SMOKE_VENV_DIR="$WORK_DIR/py-smoke-venv"
   uv venv --quiet --python "$SMOKE_PYTHON_VERSION" "$SMOKE_VENV_DIR"
-  uv pip install --quiet --python "$SMOKE_VENV_DIR/bin/python" --resolution lowest "$OUT_DIR/$WHEEL_NAME"
+  uv pip install --quiet --python "$SMOKE_VENV_DIR/bin/python" --resolution lowest \
+    "$OUT_DIR/$WHEEL_NAME" "$OUT_DIR/$CLIENT_WHEEL_NAME"
   "$SMOKE_VENV_DIR/bin/python" -I - <<'PY'
 import importlib.metadata as md
-for req in md.requires("turboembed-proto"):
-    name, spec = req.split(">=", 1)
-    floor = spec.split(",", 1)[0]
-    have = md.version(name)
-    print(f"{name} {have} (floor {floor})")
-    if have != floor:
-        raise SystemExit(f"{name} resolved to {have}, not its declared floor {floor}")
+for dist in ("turboembed-proto", "turboembed"):
+    for req in md.requires(dist):
+        if "==" in req:
+            name, floor = req.split("==", 1)
+        else:
+            name, spec = req.split(">=", 1)
+            floor = spec.split(",", 1)[0]
+        have = md.version(name)
+        print(f"{dist}: {name} {have} (floor {floor})")
+        if have != floor:
+            raise SystemExit(f"{name} resolved to {have}, not the floor {floor} that {dist} declares")
 PY
   (cd "$WORK_DIR" && "$SMOKE_VENV_DIR/bin/python" "$ROOT/clients/python/smoke_test.py" "$SMOKE_ADDR")
   (cd "$WORK_DIR" && "$SMOKE_VENV_DIR/bin/python" "$ROOT/clients/python/document_smoke.py" "$SMOKE_ADDR")
   (cd "$WORK_DIR" && "$SMOKE_VENV_DIR/bin/python" "$ROOT/clients/python/quickstart_smoke.py" "$SMOKE_ADDR" "tiny-bert-bundle")
   (cd "$WORK_DIR" && "$SMOKE_VENV_DIR/bin/python" "$ROOT/examples/docling/clients/python/docling_client.py" \
     "$SMOKE_ADDR" "$DOCLING_DATA/report.seed.graph" "$DOCLING_DATA/report.server.expected.txt")
+
+  # The client library from its wheel against servers the test starts
+  # itself: a bearer token, priority lanes, a rerank model and mutual TLS
+  # (server/tests/python_client.rs, clients/python/client_test.py).
+  TURBO_PYTHON_CLIENT="$SMOKE_VENV_DIR/bin/python" \
+    cargo test --locked --manifest-path "$ROOT/Cargo.toml" -p turbo-kserve \
+      --test python_client -- --ignored
 fi

@@ -8,16 +8,12 @@ pub(super) const PAST: Value = Value::Term { value: -1, flags: rel::PAST };
 pub(super) const UPCOMING: Value = Value::Term { value: 1, flags: rel::UPCOMING };
 
 pub(super) fn b_next_business_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    use crate::time::duration::{Duration, MILLI, Unit};
     if term(v.last()?) != (words::unit(words::BUSINESS_DAY, 1), 0) {
         return None;
     }
-    let point = crate::time::spec::Point {
-        date: crate::lang::en::time::compose::today(),
-        shift: Duration::of(Unit::BusinessDay, MILLI),
-        ..Default::default()
-    };
-    crate::lang::en::time::emit_point(c, point)
+    // A shifted today resolves alone and then fails every rule that asks
+    // for a date (`a las 3 de la tarde`, `por la mañana`). This is that date.
+    emit_date(c, DateSpec::NextBusinessDay)
 }
 
 /// An abbreviation with its period: `sept.`, `sáb.`.

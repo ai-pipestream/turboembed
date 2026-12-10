@@ -223,7 +223,7 @@ include!(concat!(env!("OUT_DIR"), "/grpc_methods.rs"));
 
 /// What `rpc_method` reads for a path the protos do not define, as the
 /// OpenTelemetry RPC conventions name it.
-pub(super) const OTHER_METHOD: &str = "_OTHER";
+pub(crate) const OTHER_METHOD: &str = "_OTHER";
 
 /// The `rpc_method` label of a gRPC path: the fully-qualified
 /// `package.Service/Method` of a method the protos define, else

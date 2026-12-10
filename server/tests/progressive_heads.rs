@@ -106,6 +106,7 @@ fn request(doc_id: &str, profile: &str, steps: &[&str]) -> AnalyzePipelineReques
         vocabulary: None,
         typed_result: None,
         chunk_budget: None,
+        query: None,
     }
 }
 

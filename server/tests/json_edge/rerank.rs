@@ -62,7 +62,8 @@ fn grpc_request(documents: &[&str], top_n: u32, spans: Option<(u32, Option<f64>)
 }
 
 /// The body the route answers for `grpc`: its results in its order, each
-/// number the shortest decimal that reads back as the call's float64.
+/// number the shortest decimal that reads back as the call's float64,
+/// then its `rerank_input_tokens` in Cohere's `meta` and Jina's `usage`.
 fn body_of(grpc: &RerankAndHighlightResponse, documents: Option<&[&str]>, spans: bool) -> String {
     let results: Vec<String> = grpc
         .results
@@ -83,7 +84,10 @@ fn body_of(grpc: &RerankAndHighlightResponse, documents: Option<&[&str]>, spans:
             out + "}"
         })
         .collect();
-    format!("{{\"model\":\"rerank\",\"results\":[{}]}}", results.join(","))
+    let tokens = grpc.rerank_input_tokens;
+    let meta = format!("\"meta\":{{\"tokens\":{{\"input_tokens\":{tokens}}}}}");
+    let usage = format!("\"usage\":{{\"total_tokens\":{tokens}}}");
+    format!("{{\"model\":\"rerank\",\"results\":[{}],{meta},{usage}}}", results.join(","))
 }
 
 async fn rerank(c: &mut Analysis, request: RerankAndHighlightRequest) -> RerankAndHighlightResponse {
@@ -136,8 +140,42 @@ async fn the_results_are_the_rerank_and_highlight_answer() {
     let none = rerank(&mut c, grpc_request(&[], 0, None)).await;
     assert!(none.results.is_empty());
     let empty = json!({ "model": "rerank", "query": QUERY, "documents": [] });
-    answers(addr, empty, r#"{"model":"rerank","results":[]}"#).await;
+    assert_eq!(none.rerank_input_tokens, 0);
+    let answer = answers(addr, empty, &body_of(&none, None, false)).await;
+    assert_eq!((&answer["meta"]["tokens"]["input_tokens"], &answer["usage"]["total_tokens"]), (&json!(0), &json!(0)));
     assert_eq!(counted(&s, RERANK_AND_HIGHLIGHT, "OK"), 14, "seven over gRPC, seven over JSON");
+    s.stop().await;
+}
+
+/// `meta.tokens.input_tokens` and `usage.total_tokens` are the call's
+/// `rerank_input_tokens` (#3693): every window the rerank model ran for
+/// every document, counted alike whatever `top_n` and `relevant_spans`
+/// ask, so a document longer than the window counts each of its windows.
+#[tokio::test]
+async fn usage_is_the_calls_token_count() {
+    let (s, mut c, addr, bundle) = serve_rerank(Serve::default()).await;
+    let long = "passage ".repeat(45);
+    let documents = [DOCUMENTS[3], long.as_str()];
+    // The bundle's own budgets, as the route sends none: the query kept
+    // to 8 tokens, 32 to a window.
+    let tokenizer = turbo::tokenizer::Tokenizer::load(&turbo::bundle::Bundle::open(&bundle.0).unwrap()).unwrap();
+    let windows: Vec<Vec<u64>> = documents
+        .iter()
+        .map(|d| tokenizer.encode_pair(QUERY, d, 0, 0, 0).unwrap().iter().map(|w| w.ids.len() as u64).collect())
+        .collect();
+    assert_eq!((windows[0].len(), windows[1].len()), (1, 2), "{windows:?}");
+    let want: u64 = windows.iter().flatten().sum();
+    for (top_n, spans) in [(0, None), (1, None), (0, Some((0, None)))] {
+        let grpc = rerank(&mut c, grpc_request(&documents, top_n, spans)).await;
+        assert_eq!(grpc.rerank_input_tokens, want, "top_n {top_n}, spans {spans:?}");
+        let mut request = json!({ "model": "rerank", "query": QUERY, "documents": documents, "top_n": top_n });
+        if spans.is_some() {
+            request["relevant_spans"] = json!({ "mode": "enabled" });
+        }
+        let answer = answers(addr, request, &body_of(&grpc, None, spans.is_some())).await;
+        assert_eq!(answer["meta"], json!({ "tokens": { "input_tokens": want } }));
+        assert_eq!(answer["usage"], json!({ "total_tokens": want }));
+    }
     s.stop().await;
 }
 

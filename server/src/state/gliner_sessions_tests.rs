@@ -55,12 +55,17 @@ async fn client(server: SocketAddr) -> AnalysisServiceClient<tonic::transport::C
     AnalysisServiceClient::connect(format!("http://{server}")).await.unwrap()
 }
 
-/// One `turbo:gliner` call over `text`: whether the step completed.
+/// One `turbo:gliner` call over `text` on the model named `package`.
 async fn gliner_step(server: SocketAddr, text: &str) -> bool {
+    gliner_step_named(server, "package", text).await
+}
+
+/// One `turbo:gliner` call over `text` on `model`: whether the step completed.
+async fn gliner_step_named(server: SocketAddr, model: &str, text: &str) -> bool {
     let request = AnalyzePipelineRequest {
         doc_id: "sessions".into(),
         text: text.into(),
-        model: "package".into(),
+        model: model.into(),
         steps: vec![
             "turbo-sentdetect:rules".into(),
             "turbo-tokenize:uax29-untyped".into(),
@@ -174,4 +179,54 @@ async fn max_batch_and_max_seq_are_the_sessions_limits_or_refuse_the_load() {
     server.stop().await;
     let refusal = serve_gliner2(Limits { sessions: 1, max_batch: 2, max_seq: 0 }).await.err().expect("two rows");
     assert!(refusal.contains("max_batch 2: a GLiNER2 relation call is one row"), "{refusal}");
+
+    let server = serve_gliner2(Limits { sessions: 2, max_batch: 0, max_seq: 16 }).await.unwrap();
+    assert_eq!(limits_reported(&server).await, (1, 16), "a lower max_seq is the relation session");
+    assert!(sessions_line(&server, "idle_sessions").ends_with(" 2"));
+    server.stop().await;
+    let refusal =
+        serve_gliner2(Limits { sessions: 1, max_batch: 0, max_seq: 129 }).await.err().expect("over the bundle");
+    assert!(refusal.contains("max_seq 129 is over the model's"), "{refusal}");
+}
+
+/// A package with no core bundle stays on the CPU encoder: `sessions`,
+/// `max_batch` and `max_seq` do not open sessions or change its limits.
+#[tokio::test]
+async fn a_package_without_a_core_bundle_keeps_its_own_limits() {
+    let server = serve(gliner::package(), Limits { sessions: 4, max_batch: 8, max_seq: 8 }).await.unwrap();
+    assert_eq!(limits_reported(&server).await, (1, 32));
+    assert!(sessions_line(&server, "idle_sessions").ends_with(" 0"), "{}", server.metrics());
+    assert!(gliner_step(server.local_addr(), "Ann met Bob in Paris.").await);
+    server.stop().await;
+}
+
+/// Two packages on one device add their sessions. Neither count is the
+/// other's, and neither is one.
+#[tokio::test]
+async fn two_packages_on_one_device_add_their_sessions() {
+    let runtime = crate::api::Runtime::create().unwrap();
+    let cpu = (0..runtime.device_count().unwrap())
+        .find(|&index| crate::api::field(&runtime.device_info(index).unwrap().backend) == "cpu")
+        .unwrap();
+    let model = |name: &str, bundle: std::path::PathBuf, sessions: u32| ModelConfig {
+        name: Some(name.into()),
+        bundle: bundle.to_str().unwrap().into(),
+        device: Device::Index(cpu),
+        precision: turbo::TURBO_PRECISION_MODEL,
+        max_batch: 0,
+        max_seq: 0,
+        sessions,
+    };
+    let server = Server::start(
+        "127.0.0.1:0".parse().unwrap(),
+        vec![model("gliner", gliner::package_with_core(), 2), model("gliner2", gliner2::package_with_core(), 3)],
+        MAX,
+        Serve::default(),
+    )
+    .await
+    .unwrap();
+    server.load().await.expect("both packages load");
+    assert!(sessions_line(&server, "idle_sessions").ends_with(" 5"), "{}", server.metrics());
+    assert!(gliner_step_named(server.local_addr(), "gliner", "Ann met Bob in Paris.").await);
+    server.stop().await;
 }
