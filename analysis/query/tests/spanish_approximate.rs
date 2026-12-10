@@ -66,3 +66,60 @@ fn proximity_and_detached_cues_do_not_modify_times() {
         }
     }
 }
+
+/// A cue before a count, a choice of hours or the second clock of a range
+/// stays a word: the grammar would read it onto a bare clock, giving a
+/// clock for a count, or two filters with no time in common.
+#[test]
+fn counts_choices_and_range_bounds_keep_the_reading_without_the_cue() {
+    let analyzer = analyzer();
+    for (query, expected, free) in [
+        ("cerca de las dos semanas", &[("dos semanas", TimeKind::Duration)][..], "cerca"),
+        ("cerca de las 3 horas de espera", &[("3 horas", TimeKind::Duration)], "cerca espera"),
+        ("cerca de las 15 horas", &[("15 horas", TimeKind::Duration)], "cerca"),
+        ("cerca de las 15 h", &[("15 h", TimeKind::Duration)], "cerca"),
+        ("cerca de los dos días", &[("dos días", TimeKind::Duration)], "cerca"),
+        ("entre las 2 y alrededor de las 4", &[], "2 alrededor 4"),
+        ("entre las 2 y cerca de las 4", &[], "2 cerca 4"),
+        ("de las 2 a alrededor de las 4", &[], "2 alrededor 4"),
+        ("entre las 2 de la tarde y alrededor de las 4", &[("2 de la tarde", TimeKind::Time)], "alrededor 4"),
+        ("alrededor de las 3 o 4 de la tarde", &[("4 de la tarde", TimeKind::Time)], "alrededor 3"),
+        ("alrededor de las 3 o las 4", &[], "alrededor 3 4"),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let rows: Vec<_> = plan
+            .filters
+            .iter()
+            .map(|f| {
+                let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+                (f.surface.as_str(), t.kind, t.modifier.relation)
+            })
+            .collect();
+        let expected: Vec<_> = expected.iter().map(|&(surface, kind)| (surface, kind, Relation::None)).collect();
+        assert_eq!(rows, expected, "{query}");
+        assert_eq!(plan.free_text, free, "{query}");
+    }
+}
+
+/// The guard leaves the cue where the filters can meet: a date and a
+/// clock, and a clock with a bound after it.
+#[test]
+fn a_cue_after_a_date_or_before_a_bound_still_approximates() {
+    let analyzer = analyzer();
+    for (query, surface) in [
+        ("el lunes y alrededor de las 3", "alrededor de las 3"),
+        ("cerca de las 3 de la tarde o antes", "cerca de las 3 de la tarde"),
+        ("cerca de la próxima semana", "cerca de la próxima semana"),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let approximate: Vec<_> = plan
+            .filters
+            .iter()
+            .filter(|f| {
+                matches!(&f.payload, StructuredFilterPayload::Temporal(t) if t.modifier.relation == Relation::Approx)
+            })
+            .map(|f| f.surface.as_str())
+            .collect();
+        assert_eq!(approximate, [surface], "{query}");
+    }
+}
