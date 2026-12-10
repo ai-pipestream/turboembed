@@ -443,7 +443,10 @@ fn find_directional_suffix(src: &str, toks: &[Span], val_span: Span, time: TimeK
     let clause_end = |end: u32, after: Option<Span>, allow_conj: bool| match after {
         None => true,
         Some(tok) => {
-            !src[end as usize..tok.start as usize].chars().all(char::is_whitespace)
+            // A hyphen joins the word to the next one (`later-than 5pm`),
+            // which then belongs to the following mention.
+            let gap = &src[end as usize..tok.start as usize];
+            (gap != "-" && !gap.chars().all(char::is_whitespace))
                 || (allow_conj && with_lowercase(&src[tok.range()], |w| matches!(w, "and" | "or")))
         }
     };

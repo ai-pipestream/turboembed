@@ -141,6 +141,47 @@ fn trailing_iso_timestamp_relations_stop_at_clause_boundaries() {
     }
 }
 
+/// A line break before `or` keeps the relation off the value, for a clock
+/// as for a timestamp. One inside `or later` leaves the two words the
+/// suffix of a clock. A hyphen joins `later` to the next word, so the
+/// timestamp or clock before it stays plain and no filter overlaps another.
+#[test]
+fn trailing_relations_at_line_breaks_and_hyphens() {
+    use QueryComparisonOp::{Gt, Gte, Lte, Range};
+    use Relation::{None as Plain, Since};
+    let analyzer = on_2026_07_14();
+    let (three, four, five) = (Some(54_000), Some(57_600), Some(61_200));
+    for query in ["3pm\nor later", "3pm\r\nor later", "3pm\nor\nlater"] {
+        assert_eq!(row(&analyzer, query), ("3pm".to_owned(), Range, three, four, Plain), "{query:?}");
+    }
+    for query in ["3pm or\nlater", "3pm or\r\nlater"] {
+        assert_eq!(row(&analyzer, query), (query.to_owned(), Gte, three, None, Since), "{query:?}");
+    }
+    let stamp = (Range, local("2026-07-14T15:00"), local("2026-07-14T15:01"));
+    for (query, first, first_row) in [
+        ("3pm or later-than 5pm", "3pm", (Range, three, four)),
+        ("2026-07-14T15:00 or later-than 5pm", "2026-07-14T15:00", stamp),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let rows: Vec<_> = plan
+            .filters
+            .iter()
+            .map(|f| {
+                let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+                (f.surface.as_str(), (f.comparison, t.start_epoch_seconds, t.end_epoch_seconds))
+            })
+            .collect();
+        assert_eq!(rows, [(first, first_row), ("later-than 5pm", (Gt, five, None))], "{query}");
+    }
+    // `or earlier` ends its clause before `and` or `or`, as it does after a clock.
+    for query in ["2026-07-14T15:00 or earlier and 2026-07-15", "2026-07-14T15:00 or earlier or 2026-07-15"] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [bound, day] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        assert_eq!((bound.surface.as_str(), bound.comparison), ("2026-07-14T15:00 or earlier", Lte), "{query}");
+        assert_eq!((day.surface.as_str(), day.comparison), ("2026-07-15", Range), "{query}");
+    }
+}
+
 /// A full ISO instant takes the same relation a clock does, including a
 /// combining accent on `más`, and a bare date keeps its year.
 #[test]
