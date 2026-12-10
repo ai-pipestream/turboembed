@@ -317,7 +317,7 @@ async fn probes_are_not_model_calls_and_need_no_token() {
         metric_samples(&after, "turbo_kserve_model_session_requests_total")
     );
     // The API path still demands a token. The probes above did not send one.
-    let (st, _, _) = http_raw(http, "POST", "/v1/embeddings").await;
+    let (st, _, _) = http_raw(http, "POST", turbo_kserve::edge::EMBEDDINGS).await;
     assert_eq!(st, 401);
     s.stop().await;
 }
