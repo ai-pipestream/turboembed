@@ -2,6 +2,7 @@
 //! formula in f64, its two biases added separately, on the real-weight
 //! head slice: one sequence of 1, 2 and 40 projected words.
 use super::{Dense, Heads, Mlp, SpanHead, Work};
+use turbo::head::sigmoid_f64 as sigmoid;
 use turbo::safetensors::{Dtype, File};
 
 fn token_heads() -> Heads {
@@ -73,9 +74,8 @@ fn torch(x: &[Vec<f64>], suffix: &str) -> Vec<Vec<f64>> {
         let dot = |w: &[f64], v: &[f64], r: usize, n: usize| (0..n).map(|c| w[r * n + c] * v[c]).sum::<f64>();
         let gate: Vec<f64> = (0..g).map(|r| dot(&wi, &x[i], r, k) + bi[r] + dot(&wh, &state, r, h) + bh[r]).collect();
         for j in 0..h {
-            cell[j] = turbo::head::sigmoid_f64(gate[h + j]) * cell[j]
-                + turbo::head::sigmoid_f64(gate[j]) * gate[2 * h + j].tanh();
-            state[j] = turbo::head::sigmoid_f64(gate[3 * h + j]) * cell[j].tanh();
+            cell[j] = sigmoid(gate[h + j]) * cell[j] + sigmoid(gate[j]) * gate[2 * h + j].tanh();
+            state[j] = sigmoid(gate[3 * h + j]) * cell[j].tanh();
         }
         out[i] = state.clone();
     }
