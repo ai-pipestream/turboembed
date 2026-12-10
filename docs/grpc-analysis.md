@@ -185,7 +185,7 @@ reports as `raw_logit`, with no calibration and no highlights. Chunk
 spans stay on the source view after a normalizer, so the passage is
 the source slice. A span converts to the normalized child view and
 back, and among UTF-8 bytes, UTF-16 code units and code points, through
-that view's alignment and the source `OffsetTable`.
+that view's alignment and the source view's offset table.
 `turbo:extractive-qa` answers the query over the source view's text with
 the model's default decoding (`max_answer_tokens` 30, `top_k` 5,
 `null_threshold` 0, non-overlapping spans), as a `ModelInfer` without
