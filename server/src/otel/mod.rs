@@ -9,7 +9,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use axum::http::HeaderMap;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tonic::metadata::MetadataMap;
@@ -142,11 +141,6 @@ pub(crate) fn from_metadata(md: &MetadataMap) -> Option<TraceContext> {
     md.get(TRACEPARENT_HEADER).and_then(|v| v.to_str().ok()).and_then(parse_traceparent)
 }
 
-#[allow(dead_code)]
-pub(crate) fn from_headers(headers: &HeaderMap) -> Option<TraceContext> {
-    headers.get(TRACEPARENT_HEADER).and_then(|v| v.to_str().ok()).and_then(parse_traceparent)
-}
-
 fn decode_hex<const N: usize>(s: &str) -> Option<[u8; N]> {
     let bytes = s.as_bytes();
     if bytes.len() != N * 2 {
@@ -173,8 +167,6 @@ fn hex_nibble(b: u8) -> Option<u8> {
 pub(crate) enum AttrVal {
     Str(String),
     Int(i64),
-    #[allow(dead_code)]
-    Bool(bool),
 }
 
 #[derive(Debug, Clone)]

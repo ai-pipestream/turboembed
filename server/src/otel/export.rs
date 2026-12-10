@@ -6,6 +6,7 @@ use prost::Message;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
+use tonic::transport::{Channel, Endpoint};
 
 use super::proto::{
     AnyValue, ExportTraceServiceRequest, ExportTraceServiceResponse, InstrumentationScope, KeyValue, Resource,
@@ -18,7 +19,42 @@ const FLUSH_INTERVAL: Duration = Duration::from_millis(200);
 const MAX_BATCH: usize = 64;
 const OTLP_GRPC_PATH: &str = "/opentelemetry.proto.collector.trace.v1.TraceService/Export";
 
+/// Where finished batches go. The gRPC channel is built once and
+/// reconnects on its own, so a steady stream of flushes rides one HTTP/2
+/// connection instead of dialing the collector on every flush.
+enum Destination {
+    Grpc(Channel),
+    Http(String),
+}
+
+impl Destination {
+    fn new(config: &OtlpConfig) -> Result<Self, String> {
+        match config.protocol {
+            OtlpProtocol::Grpc => Endpoint::from_shared(config.endpoint.clone())
+                .map(|endpoint| Self::Grpc(endpoint.connect_lazy()))
+                .map_err(|e| format!("OTLP gRPC endpoint {:?}: {e}", config.endpoint)),
+            OtlpProtocol::HttpProtobuf => Ok(Self::Http(http_traces_url(&config.endpoint))),
+        }
+    }
+
+    async fn send(&self, req: ExportTraceServiceRequest) -> Result<(), String> {
+        match self {
+            Self::Grpc(channel) => send_grpc(channel.clone(), req).await,
+            Self::Http(url) => send_http(url, req).await,
+        }
+    }
+}
+
 pub(super) async fn run_exporter(config: OtlpConfig, mut rx: mpsc::Receiver<SpanRecord>) {
+    let destination = match Destination::new(&config) {
+        Ok(destination) => destination,
+        Err(e) => {
+            // Dropping the receiver makes every later span a counted drop.
+            eprintln!("turbo-kserve: OTLP export disabled: {e}");
+            return;
+        }
+    };
+    let service_name = config.service_name.as_str();
     let mut batch = Vec::with_capacity(MAX_BATCH);
     let mut ticker = tokio::time::interval(FLUSH_INTERVAL);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -34,32 +70,26 @@ pub(super) async fn run_exporter(config: OtlpConfig, mut rx: mpsc::Receiver<Span
                         }
                     }
                     if batch.len() >= MAX_BATCH {
-                        flush(&config, &mut batch).await;
+                        flush(&destination, service_name, &mut batch).await;
                     }
                 }
                 None => {
                     if !batch.is_empty() {
-                        flush(&config, &mut batch).await;
+                        flush(&destination, service_name, &mut batch).await;
                     }
                     break;
                 }
             },
             _ = ticker.tick(), if !batch.is_empty() => {
-                flush(&config, &mut batch).await;
+                flush(&destination, service_name, &mut batch).await;
             }
         }
     }
 }
 
-async fn flush(config: &OtlpConfig, batch: &mut Vec<SpanRecord>) {
-    let req = build_request(&config.service_name, std::mem::take(batch));
-    let result = tokio::time::timeout(EXPORT_TIMEOUT, async {
-        match config.protocol {
-            OtlpProtocol::Grpc => send_grpc(&config.endpoint, req).await,
-            OtlpProtocol::HttpProtobuf => send_http(&config.endpoint, req).await,
-        }
-    })
-    .await;
+async fn flush(destination: &Destination, service_name: &str, batch: &mut Vec<SpanRecord>) {
+    let req = build_request(service_name, std::mem::take(batch));
+    let result = tokio::time::timeout(EXPORT_TIMEOUT, destination.send(req)).await;
     match result {
         Ok(Ok(())) => {}
         Ok(Err(e)) => eprintln!("turbo-kserve: OTLP export failed: {e}"),
@@ -100,14 +130,11 @@ fn kv(key: &str, val: AttrVal) -> KeyValue {
     let value = match val {
         AttrVal::Str(s) => any_value::Value::StringValue(s),
         AttrVal::Int(i) => any_value::Value::IntValue(i),
-        AttrVal::Bool(b) => any_value::Value::BoolValue(b),
     };
     KeyValue { key: key.to_owned(), value: Some(AnyValue { value: Some(value) }) }
 }
 
-async fn send_grpc(endpoint: &str, req: ExportTraceServiceRequest) -> Result<(), String> {
-    let ep = tonic::transport::Endpoint::from_shared(endpoint.to_owned()).map_err(|e| e.to_string())?;
-    let channel = ep.connect().await.map_err(|e| e.to_string())?;
+async fn send_grpc(channel: Channel, req: ExportTraceServiceRequest) -> Result<(), String> {
     let mut client = tonic::client::Grpc::new(channel);
     client.ready().await.map_err(|e| e.to_string())?;
     let codec = tonic_prost::ProstCodec::<ExportTraceServiceRequest, ExportTraceServiceResponse>::default();
@@ -115,15 +142,15 @@ async fn send_grpc(endpoint: &str, req: ExportTraceServiceRequest) -> Result<(),
     client.unary(tonic::Request::new(req), path, codec).await.map(|_| ()).map_err(|e| e.to_string())
 }
 
-async fn send_http(endpoint: &str, req: ExportTraceServiceRequest) -> Result<(), String> {
-    let url = http_traces_url(endpoint);
+/// Posts one batch to `url`, the collector's full `/v1/traces` URL.
+async fn send_http(url: &str, req: ExportTraceServiceRequest) -> Result<(), String> {
     let body = req.encode_to_vec();
     if let Some(rest) = url.strip_prefix("http://") {
         return post_plain_http(rest, &body).await;
     }
     #[cfg(feature = "catalog-http")]
     if url.starts_with("https://") {
-        let url_owned = url.clone();
+        let url_owned = url.to_owned();
         return tokio::task::spawn_blocking(move || {
             ureq::post(&url_owned)
                 .header("content-type", "application/x-protobuf")
@@ -172,6 +199,8 @@ async fn post_plain_http(host_and_path: &str, body: &[u8]) -> Result<(), String>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::net::TcpListener;
 
     async fn http_answer(status: &str) -> Result<(), String> {
@@ -184,10 +213,13 @@ mod tests {
             let _ = socket.read(&mut request).await.unwrap();
             socket.write_all(response.as_bytes()).await.unwrap();
         });
-        let result =
-            send_http(&format!("http://{addr}"), ExportTraceServiceRequest { resource_spans: Vec::new() }).await;
+        let result = send_http(&http_traces_url(&format!("http://{addr}")), empty_request()).await;
         server.await.unwrap();
         result
+    }
+
+    fn empty_request() -> ExportTraceServiceRequest {
+        ExportTraceServiceRequest { resource_spans: Vec::new() }
     }
 
     #[tokio::test]
@@ -195,5 +227,33 @@ mod tests {
         let error = http_answer("500 Internal Server Error").await.unwrap_err();
         assert!(error.contains("500"), "{error}");
         http_answer("200 OK").await.unwrap();
+    }
+
+    /// A collector stand-in that accepts and holds connections without
+    /// answering: every export times out, and the accept count says how
+    /// many connections the exporter dialed.
+    #[tokio::test]
+    async fn grpc_export_dials_the_collector_once_across_flushes() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&accepted);
+        let server = tokio::spawn(async move {
+            let mut held = Vec::new();
+            loop {
+                let (socket, _) = listener.accept().await.unwrap();
+                counter.fetch_add(1, Ordering::SeqCst);
+                held.push(socket);
+            }
+        });
+        let config =
+            OtlpConfig { endpoint: format!("http://{addr}"), protocol: OtlpProtocol::Grpc, service_name: "t".into() };
+        let destination = Destination::new(&config).unwrap();
+        for _ in 0..3 {
+            let sent = tokio::time::timeout(Duration::from_millis(200), destination.send(empty_request())).await;
+            assert!(sent.is_err(), "a silent collector cannot answer");
+        }
+        server.abort();
+        assert_eq!(accepted.load(Ordering::SeqCst), 1, "each flush dialed a new connection");
     }
 }
