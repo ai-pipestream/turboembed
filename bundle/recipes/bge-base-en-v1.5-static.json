@@ -125,6 +125,8 @@
       ]
     }
   },
+  "notice": "This model was fine-tuned on data that includes MS MARCO, whose terms allow non-commercial use only; check them before using the model commercially.",
+  "notice_terms": "https://microsoft.github.io/msmarco/",
   "upstream": [],
   "local": [
     {

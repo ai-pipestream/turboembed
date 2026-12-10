@@ -136,3 +136,87 @@ fn weekday_amounts_keep_whole_count_and_set_readings() {
         assert_eq!(mentions(&annotator, text, "2026-07-17T00:00"), expected, "{text}");
     }
 }
+
+#[test]
+fn weekly_schedules_keep_parts_and_distinguish_calendar_dates() {
+    use TimeKind::{Date, Set};
+    let en = TimeAnnotator::english();
+    let check = |text: &str, expected: &[(&str, TimeKind, &str)]| {
+        let text = format!("📆 {text}");
+        let rows = en.find(&text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+        let found: Vec<_> = rows
+            .spans
+            .iter()
+            .map(|(ix, span)| {
+                let row = rows.get(ix);
+                if row.kind == Set {
+                    assert_eq!((row.start, row.end), (None, None), "{text}");
+                }
+                (&text[span.range()], row.kind, row.timex)
+            })
+            .collect();
+        assert_eq!(found, expected, "{text}");
+    };
+    for (schedule, timex) in [
+        ("weekly on Monday morning", "XXXX-WXX-1TMO"),
+        ("every Monday morning", "XXXX-WXX-1TMO"),
+        ("every Monday evening at 6", "XXXX-WXX-1T18"),
+        ("each week on Friday\u{a0}afternoon", "XXXX-WXX-5TAF"),
+        ("weekly on Sunday\tnight", "XXXX-WXX-7TNI"),
+    ] {
+        check(&format!("updated {schedule}"), &[(schedule, Set, timex)]);
+    }
+    for date in ["Tuesday, March 5", "Tuesday 5 March", "Tuesday, Mar 5"] {
+        check(&format!("weekly on {date}"), &[("weekly", Set, "P1W"), (date, Date, "XXXX-03-05")]);
+    }
+    check(
+        "weekly on Tuesday and Thursday",
+        &[("weekly on Tuesday", Set, "XXXX-WXX-2"), ("Thursday", Set, "XXXX-WXX-4")],
+    );
+    check(
+        "weekly on Tuesday and Thursday, March 5",
+        &[("weekly on Tuesday", Set, "XXXX-WXX-2"), ("Thursday, March 5", Date, "XXXX-03-05")],
+    );
+    check("Tuesday and Thursday", &[("Tuesday", Date, "XXXX-WXX-2"), ("Thursday", Date, "XXXX-WXX-4")]);
+    check("weekly on Tuesday, March 35", &[("weekly on Tuesday", Set, "XXXX-WXX-2")]);
+
+    for schedule in ["each Monday", "every Monday", "once a week on Monday", "every week on Monday", "weekly on Monday"]
+    {
+        let first = format!("{schedule} morning");
+        check(
+            &format!("{first} and Thursday evening and Saturday"),
+            &[
+                (&first, Set, "XXXX-WXX-1TMO"),
+                ("Thursday evening", Set, "XXXX-WXX-4TEV"),
+                ("Saturday", Set, "XXXX-WXX-6"),
+            ],
+        );
+    }
+    check(
+        "every other week on Tuesday and Thursday",
+        &[("every other week", Set, "P2W"), ("Tuesday", Date, "XXXX-WXX-2"), ("Thursday", Date, "XXXX-WXX-4")],
+    );
+    check(
+        "weekly on Tuesday and next Thursday",
+        &[("weekly on Tuesday", Set, "XXXX-WXX-2"), ("next Thursday", Date, "2026-07-23")],
+    );
+    check(
+        "weekly on Tuesday, May 2027",
+        &[("weekly on Tuesday", Set, "XXXX-WXX-2"), ("May 2027", TimeKind::DateRange, "2027-05")],
+    );
+    for gap in ["\n", "\r\n", "\u{2028}", " https://example.org/ "] {
+        for schedule in ["weekly on Monday", "every Monday"] {
+            check(
+                &format!("{schedule}{gap}morning"),
+                &[(schedule, Set, "XXXX-WXX-1"), ("morning", TimeKind::TimeRange, "TMO")],
+            );
+        }
+        for text in [format!("weekly on Tuesday{gap}and Thursday"), format!("weekly on Tuesday and{gap}Thursday")] {
+            check(&text, &[("weekly on Tuesday", Set, "XXXX-WXX-2"), ("Thursday", Date, "XXXX-WXX-4")]);
+        }
+        check(
+            &format!("weekly on Tuesday,{gap}March 5 2028"),
+            &[("weekly on Tuesday", Set, "XXXX-WXX-2"), ("March 5 2028", Date, "2028-03-05")],
+        );
+    }
+}

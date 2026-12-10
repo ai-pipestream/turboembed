@@ -83,17 +83,20 @@ callbacks remain on its concrete result type, outside this API.
 
 ## Build and migration
 
+The Java clients build with Gradle through the wrapper in `clients/`:
+
 ```sh
 cargo build --locked -p turbo
+cd clients
 # Java 21+: API tests, conformance, JNI tests
-mvn -f clients/pom.xml -pl java-jni -am test
-# Java 25+: all four modules and both native suites
-mvn -f clients/pom.xml test
+./gradlew :turboembed-api:test :turboembed-conformance:test :turboembed-jni:test
+# Java 25+: every module and both native suites
+./gradlew check
 ```
 
 Use `-Dturbo.library.path=...` for a library outside the standard discovery
-locations. `mvn -f clients/pom.xml -pl java-api -am test` needs no native
-library or bridge. On Java 21 the reactor does not load the Panama module.
+locations. `./gradlew :turboembed-api:test` needs no native library or
+bridge. On Java 21 the build does not include the Panama module.
 
 Replace bridge-local imports of `TurboSpanData`, `TurboLayerKind`,
 `TurboPiiConfidence` and `TurboException` with the shared package. Replace

@@ -132,6 +132,9 @@ pub(crate) fn b_dur_the_hour(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 pub(crate) fn b_dur_sum(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if c.has_paragraph_break() {
+        return None;
+    }
     let (a, b) = (duration_of(c, &v[0])?, duration_of(c, &v[1])?);
     // Largest unit first: `1 hour and 30 minutes`, not `30 minutes 1 hour`.
     if a.finest()? >= b.parts().first()?.0 {
@@ -156,6 +159,7 @@ pub(crate) fn b_dur_and_quarter(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 pub(crate) fn modified(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value> {
+    crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
     emit_duration(c, duration_of(c, v)?, Modifier::relation(relation))
 }
 

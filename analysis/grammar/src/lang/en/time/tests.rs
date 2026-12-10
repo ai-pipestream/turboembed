@@ -136,6 +136,52 @@ fn sets() {
 }
 
 #[test]
+fn weekly_schedules_keep_their_weekday_and_clock() {
+    for (text, expected) in [
+        ("every week on Tuesday at 3pm", "XXXX-WXX-2T15"),
+        ("weekly on Tuesday\u{a0}at\t3pm", "XXXX-WXX-2T15"),
+        ("weekly on Friday at noon", "XXXX-WXX-5T12"),
+        ("each week on Monday", "XXXX-WXX-1"),
+        ("once a week on Sunday", "XXXX-WXX-7"),
+        ("weekly on Wednesdays", "XXXX-WXX-3"),
+    ] {
+        assert_eq!(one(text), format!("{text}|set|{expected}|"));
+    }
+    for gap in ["\n", "\r\n", "\u{2028}", " https://x.example/ "] {
+        for (day, tail) in [
+            ("Tuesday", "at 3pm"),
+            ("Tuesdays", "at 3:30pm"),
+            ("Tuesday", "14:30"),
+            ("Tuesday", "3.45"),
+            ("Tuesday", "nine thirty"),
+            ("Tuesday", "3:30pm"),
+        ] {
+            let text = format!("weekly on {day}{gap}{tail}");
+            let rows = found(&text, "2024-01-08T12:00");
+            assert_eq!(rows[0], format!("weekly on {day}|set|XXXX-WXX-2|"), "{text:?}: {rows:?}");
+            assert!(rows.iter().all(|row| !row.contains(gap)), "{text:?}: {rows:?}");
+        }
+        for day in ["Tuesday", "Tuesdays"] {
+            let text = format!("weekly on {day} at{gap}3pm");
+            assert_eq!(
+                found(&text, "2024-01-08T12:00"),
+                [format!("weekly on {day}|set|XXXX-WXX-2|"), "3pm|time|T15|".to_owned()]
+            );
+        }
+    }
+    for text in ["weekly\non Tuesday", "weekly on https://example.org/ Tuesday"] {
+        assert_eq!(found(text, "2024-01-08T12:00"), ["weekly|set|P1W|", "Tuesday|date|XXXX-WXX-2|"]);
+    }
+    for (period, timex) in [("every other week", "P2W"), ("every month", "P1M"), ("daily", "P1D")] {
+        let text = format!("{period} on Tuesday");
+        assert_eq!(
+            found(&text, "2024-01-08T12:00"),
+            [format!("{period}|set|{timex}|"), "Tuesday|date|XXXX-WXX-2|".to_owned()]
+        );
+    }
+}
+
+#[test]
 fn ranges() {
     assert_eq!(one("from 2014 to 2018"), "from 2014 to 2018|daterange|(2014-01-01,2018-01-01,P4Y)|");
     assert_eq!(one("from May to Oct 2020"), "from May to Oct 2020|daterange|(2020-05-01,2020-10-01,P5M)|");
@@ -159,6 +205,15 @@ fn modifiers() {
     assert_eq!(one("2018 or later"), "2018 or later|daterange|2018|since");
     assert_eq!(one("3pm or earlier"), "3pm or earlier|timerange|T15|until");
     assert_eq!(one("3pm or earlier; appointments"), "3pm or earlier|timerange|T15|until");
+    assert_eq!(one("before 3pm or earlier"), "before 3pm|timerange|T15|before");
+    assert_eq!(
+        found("3pm or earlier and 5pm or later", "2016-11-07T16:12:00"),
+        ["3pm or earlier|timerange|T15|until", "5pm or later|timerange|T17|since"],
+    );
+    assert_eq!(
+        found("3pm or earlier or 5pm or later", "2016-11-07T16:12:00"),
+        ["3pm or earlier|timerange|T15|until", "5pm or later|timerange|T17|since"],
+    );
     assert_eq!(one("3pm or earlier appointments"), "3pm|time|T15|");
     assert_eq!(one("today 3pm or earlier appointments"), "today 3pm|datetime|2016-11-07T15|");
     assert_eq!(one("today at 3pm or earlier"), "today at 3pm or earlier|datetimerange|2016-11-07T15|until");
@@ -194,6 +249,23 @@ fn the_end_and_the_late_part_of_a_named_day() {
     assert_eq!(
         found("end of the day next week", "2016-11-07T16:12:00"),
         ["end of the day|datetime|2016-11-07T23:59:59|", "next week|daterange|2016-W46|"],
+    );
+    // A part of the day keeps its day instead of being stranded without one.
+    assert_eq!(
+        found("end of the day on monday morning", "2026-07-14T00:00:00"),
+        ["end of the day|datetime|2026-07-14T23:59:59|", "monday morning|datetimerange|XXXX-WXX-1TMO|"],
+    );
+    assert_eq!(
+        found("end of the day tomorrow evening", "2026-07-14T00:00:00"),
+        ["end of the day|datetime|2026-07-14T23:59:59|", "tomorrow evening|datetimerange|2026-07-15TEV|"],
+    );
+    assert_eq!(
+        found("eod tomorrow in the morning", "2026-07-14T00:00:00"),
+        ["eod|datetime|2026-07-14T23:59:59|", "tomorrow in the morning|datetimerange|2026-07-15TMO|"],
+    );
+    assert_eq!(
+        found("end of the day on monday, morning", "2026-07-14T00:00:00"),
+        ["end of the day on monday|datetime|XXXX-WXX-1T23:59:59|", "morning|timerange|TMO|"],
     );
     assert_eq!(one("late tomorrow"), "late tomorrow|datetimerange|2016-11-08|end");
     assert_eq!(one("the late monday"), "late monday|datetimerange|XXXX-WXX-1|end");
@@ -236,4 +308,48 @@ fn hyphenated_cues_add_no_rule_that_opens_on_no_or_later() {
     };
     assert_eq!(opening("no"), ["moded_no_later_than"]);
     assert_eq!(opening("later"), ["moded_later_than", "moded_later_in", "moded_later", "moded_later_in_the"]);
+}
+
+#[test]
+fn clocked_schedules_link_only_selected_weekdays_in_this_parse() {
+    let text = "weekly on Monday at 3pm and Thursday at 4pm";
+    let mut parser = Parser::new(&ENGLISH_TIMES);
+    parser.parse(text);
+    let mut out = Vec::new();
+    parser.select(text, Output::Time, &mut out);
+    let [first, second] = out.as_slice() else { panic!("{out:?}") };
+    let pair = [*first, *second];
+    for m in pair {
+        let node = &parser.chart().nodes[m.node as usize];
+        let lexemes = &parser.lexed().lexemes[node.start as usize..node.end as usize];
+        assert_eq!((m.start, m.end), (lexemes[0].start, lexemes.last().unwrap().end));
+        assert!(matches!(parser.times().get(&m.value), Some(TimeValue::Set(_))));
+    }
+    // Appending another selection cannot connect its first mention to a
+    // previous output buffer or change the original matched nodes.
+    parser.select(text, Output::Time, &mut out);
+    assert_eq!(&out[..2], &pair);
+    assert_eq!(&out[2..], &pair);
+    assert!(matches!(
+        parser.times().get(&parser.chart().nodes[pair[1].node as usize].value),
+        Some(TimeValue::Point { .. })
+    ));
+    let unrelated = "Thursday and Saturday";
+    parser.parse(unrelated);
+    parser.select(unrelated, Output::Time, &mut out);
+    assert_eq!(out.len(), 6);
+    assert!(out[4..].iter().all(|m| matches!(parser.times().get(&m.value), Some(TimeValue::Point { .. }))));
+}
+
+#[test]
+fn clocked_schedules_end_at_a_qualified_weekday() {
+    assert_eq!(
+        found("every Monday at 3pm and next Thursday and Friday", "2026-07-14T00:00"),
+        ["every Monday at 3pm|set|XXXX-WXX-1T15|", "next Thursday|date|2026-07-23|", "Friday|date|XXXX-WXX-5|"]
+    );
+    for gap in ["\n", " https://example.org/ "] {
+        let text = format!("every Monday at 3pm and Thursday{gap}morning");
+        let rows = found(&text, "2026-07-14T00:00");
+        assert!(rows.iter().all(|row| !row.contains("|set|") || !row.contains(gap)), "{rows:?}");
+    }
 }

@@ -40,7 +40,9 @@ pub struct FilterEvidence {
 /// UTC offset.
 ///
 /// Ordinary ranges include the start and exclude the end. A range ending on
-/// a named day extends through that day to the following midnight. Use the
+/// a named day, numbered week, calendar month or year extends through
+/// that period to the following midnight. An explicit start or end of a
+/// period selects that boundary directly. Use the
 /// numeric bounds for filtering. The TIMEX in `value_text` describes the
 /// named endpoints.
 ///

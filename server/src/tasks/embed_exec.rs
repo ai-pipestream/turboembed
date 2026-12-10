@@ -260,9 +260,8 @@ pub(crate) fn run_ranges_on_slot(
         }
     })?;
     check_alive(dead)?;
-    shared.metrics.record_batch_size(rows.len() as usize);
     shared.runs.fetch_add(1, Ordering::Relaxed);
-    let result = slot.session.run()?;
+    let result = slot.run(rows.len() as usize)?;
     check_alive(dead)?;
     let info = result.info()?;
     if info.dtype != TURBO_DTYPE_F32 {
@@ -330,9 +329,8 @@ pub(crate) fn embed_f32_batches<S: AsRef<str>>(
             .collect();
         slot.session.write_text(&views, opts)?;
         check_before_exec(deadline, &loaded.metrics)?;
-        loaded.metrics.record_batch_size(views.len());
         state.stream.runs.fetch_add(1, Ordering::Relaxed);
-        let result = slot.session.run()?;
+        let result = slot.run(views.len())?;
         let (dim, dtype, bytes) = read_output(&result, views.len())?;
         drop(result);
         let dim = dim as usize;

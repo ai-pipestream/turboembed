@@ -161,3 +161,117 @@ fn starting_today_keeps_its_inclusive_lower_bound() {
         assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds), (Some(start), end));
     }
 }
+
+#[test]
+fn a_weekly_schedule_keeps_one_recurring_filter() {
+    let analyzer = on_2026_07_14();
+    for (schedule, timex) in [
+        ("every week on Tuesday at 3pm", "XXXX-WXX-2T15"),
+        ("weekly on Tuesday\u{a0}at\t3pm", "XXXX-WXX-2T15"),
+        ("weekly on Friday at noon", "XXXX-WXX-5T12"),
+        ("each week on Monday", "XXXX-WXX-1"),
+        ("once a week on Sunday", "XXXX-WXX-7"),
+    ] {
+        let query = format!("réunion: {schedule}");
+        let plan = analyzer.analyze(&query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{filter:?}") };
+        assert_eq!(&query[filter.span.range()], schedule);
+        assert_eq!(filter.surface, schedule);
+        assert_eq!(t.kind, turbo_analysis_layers::TimeKind::Set);
+        assert_eq!(t.value_text, timex);
+        assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds, t.duration_ms), (None, None, None));
+    }
+}
+
+#[test]
+fn a_line_break_or_address_separates_a_clock_from_a_schedule() {
+    let analyzer = on_2026_07_14();
+    for gap in ["\n", "\r\n", "\u{2028}", " https://x.example/ "] {
+        for (day, tail) in [
+            ("Tuesday", format!("{gap}at 3pm")),
+            ("Tuesday", format!(" at{gap}3pm")),
+            ("Tuesdays", format!("{gap}at 3pm")),
+            ("Tuesdays", format!(" at{gap}3pm")),
+        ] {
+            let schedule = format!("weekly on {day}");
+            let query = format!("{schedule}{tail}");
+            let plan = analyzer.analyze(&query).unwrap();
+            let times: Vec<_> = plan
+                .filters
+                .iter()
+                .filter_map(|filter| {
+                    let StructuredFilterPayload::Temporal(t) = &filter.payload else { return None };
+                    Some((filter.surface.as_str(), t.value_text.as_str()))
+                })
+                .collect();
+            assert_eq!(times, [(schedule.as_str(), "XXXX-WXX-2"), ("3pm", "T15")], "{query:?}");
+        }
+    }
+}
+
+#[test]
+fn weekly_schedules_produce_a_filter_for_each_set() {
+    use turbo_analysis_layers::TimeKind::{Date, Set};
+    let analyzer = on_2026_07_14();
+    let check = |text: &str, expected: &[(&str, turbo_analysis_layers::TimeKind, &str)]| {
+        let query = format!("réunion 📅 {text}");
+        let plan = analyzer.analyze(&query).unwrap();
+        let rows: Vec<_> = plan
+            .filters
+            .iter()
+            .map(|f| {
+                let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{f:?}") };
+                assert_eq!(&query[f.span.range()], f.surface);
+                if t.kind == Set {
+                    assert_eq!(f.comparison, QueryComparisonOp::Eq);
+                    assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds, t.duration_ms), (None, None, None));
+                } else {
+                    assert_eq!(f.comparison, QueryComparisonOp::Range);
+                    assert_eq!(
+                        (t.start_epoch_seconds, t.end_epoch_seconds),
+                        (Some(local("2027-03-05T00:00")), Some(local("2027-03-06T00:00")))
+                    );
+                }
+                (f.surface.as_str(), t.kind, t.value_text.as_str())
+            })
+            .collect();
+        assert_eq!(rows, expected, "{query}");
+    };
+    check("updated weekly on Monday morning", &[("weekly on Monday morning", Set, "XXXX-WXX-1TMO")]);
+    check("every Monday morning", &[("every Monday morning", Set, "XXXX-WXX-1TMO")]);
+    check("weekly on Tuesday, March 5", &[("weekly", Set, "P1W"), ("on Tuesday, March 5", Date, "XXXX-03-05")]);
+    check(
+        "weekly on Tuesday and Thursday",
+        &[("weekly on Tuesday", Set, "XXXX-WXX-2"), ("Thursday", Set, "XXXX-WXX-4")],
+    );
+
+    check(
+        "every week on Thursday and Friday at noon",
+        &[("every week on Thursday", Set, "XXXX-WXX-4"), ("Friday at noon", Set, "XXXX-WXX-5T12")],
+    );
+}
+
+#[test]
+fn weekly_schedules_stop_at_line_breaks_and_skipped_addresses() {
+    use turbo_analysis_layers::TimeKind::{Date, Set, TimeRange};
+    let analyzer = on_2026_07_14();
+    for gap in ["\n", "\r\n", "\u{2029}", " https://example.org/ "] {
+        for (text, tail, kind) in [
+            (format!("weekly on Monday{gap}morning"), "morning", TimeRange),
+            (format!("weekly on Monday and{gap}Thursday"), "Thursday", Date),
+            (format!("weekly on Monday,{gap}March 5"), "March 5", Date),
+        ] {
+            let plan = analyzer.analyze(&text).unwrap();
+            let rows: Vec<_> = plan
+                .filters
+                .iter()
+                .map(|f| {
+                    let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{f:?}") };
+                    (&text[f.span.range()], t.kind)
+                })
+                .collect();
+            assert_eq!(rows, [("weekly on Monday", Set), (tail, kind)], "{text}");
+        }
+    }
+}

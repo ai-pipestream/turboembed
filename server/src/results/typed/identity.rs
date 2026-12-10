@@ -101,6 +101,50 @@ fn layer_ref(key: KeyId) -> LayerInstanceRef {
     LayerInstanceRef { layer: key.layer.to_string(), instance: key.name.to_owned() }
 }
 
+/// The provenance entry of the instance `key` of `doc`: what it read and
+/// was made on, and, with `digests`, its three digests. Each chains the
+/// source text digest, so `digests` is false when the source may not
+/// leave. `model_ref` and `codec_schema` are the caller's: the first is
+/// local to its message, the second read from the document's export.
+pub(crate) fn layer_provenance(
+    doc: &Document,
+    key: KeyId,
+    model_ref: String,
+    codec_schema: u32,
+    digests: bool,
+) -> LayerProvenance {
+    let (reads, on) = match doc.provenance(key) {
+        Some(p) => (p.reads.iter().copied().map(layer_ref).collect(), p.on.iter().copied().map(layer_ref).collect()),
+        None => (Vec::new(), Vec::new()),
+    };
+    let provenance_digest = doc.provenance_digest(key).filter(|_| digests);
+    // Computed from the read layers' content digests here, not read
+    // from the entry, so a document and its re-imported graph agree.
+    let input_snapshot_digest = if !digests || key == Key::<View>::DEFAULT.id() {
+        None
+    } else {
+        doc.provenance(key).and_then(|p| doc.compute_upstream_content_hash(&p.reads))
+    };
+    LayerProvenance {
+        layer: key.layer.to_string(),
+        instance: key.name.to_owned(),
+        model_ref,
+        provenance_digest: provenance_digest.map(|d| d.as_bytes().to_vec()).unwrap_or_default(),
+        content_digest: doc.content_digest(key).filter(|_| digests).map(|d| d.as_bytes().to_vec()),
+        input_snapshot_digest: input_snapshot_digest.map(|d| d.as_bytes().to_vec()),
+        codec_schema,
+        reads,
+        on,
+    }
+}
+
+/// The codec schema `graph`, the export of a document, wrote the layer
+/// instance `key` in; 0 for an instance it holds no bytes of.
+pub(crate) fn codec_schema(graph: &DocumentGraph, key: KeyId) -> u32 {
+    let layer = key.layer.to_string();
+    graph.layers.iter().find(|l| l.instance == key.name && l.layer == layer).map_or(0, |l| u32::from(l.schema))
+}
+
 /// The provenance of every view and layer instance on `cx.doc`, in
 /// document order, with model references registered on `cx` and each
 /// layer's codec schema read from `graph`, the document's export. With
@@ -117,37 +161,13 @@ pub(crate) fn layer_provenances(
     let mut out = Vec::new();
     for key in doc.layers() {
         let model_ref = doc.provenance(key).map(|p| cx.register_provenance(p)).unwrap_or_default();
-        let (reads, on) = match doc.provenance(key) {
-            Some(p) => {
-                (p.reads.iter().copied().map(layer_ref).collect(), p.on.iter().copied().map(layer_ref).collect())
-            }
-            None => (Vec::new(), Vec::new()),
-        };
         let layer = key.layer.to_string();
         let codec_schema = if key.ty == TypeId::of::<View>() {
             u32::from(<View as Layer>::SCHEMA)
         } else {
             schemas.get(&(layer.as_str(), key.name)).copied().map(u32::from).unwrap_or_default()
         };
-        let provenance_digest = doc.provenance_digest(key).filter(|_| digests);
-        // Computed from the read layers' content digests here, not read
-        // from the entry, so a document and its re-imported graph agree.
-        let input_snapshot_digest = if !digests || key == Key::<View>::DEFAULT.id() {
-            None
-        } else {
-            doc.provenance(key).and_then(|p| doc.compute_upstream_content_hash(&p.reads))
-        };
-        out.push(LayerProvenance {
-            layer,
-            instance: key.name.to_owned(),
-            model_ref,
-            provenance_digest: provenance_digest.map(|d| d.as_bytes().to_vec()).unwrap_or_default(),
-            content_digest: doc.content_digest(key).filter(|_| digests).map(|d| d.as_bytes().to_vec()),
-            input_snapshot_digest: input_snapshot_digest.map(|d| d.as_bytes().to_vec()),
-            codec_schema,
-            reads,
-            on,
-        });
+        out.push(layer_provenance(doc, key, model_ref, codec_schema, digests));
     }
     out
 }

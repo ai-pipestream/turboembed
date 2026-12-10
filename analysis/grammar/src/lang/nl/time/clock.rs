@@ -10,7 +10,7 @@ use crate::time::spec::{Clock, Meridiem, Part, Shown};
 use crate::value::Value;
 
 use super::super::{INT, NUMERAL};
-use super::{APOS, BARE, CLOCK, DIG, GENITIVE, HALF, OF_PART, PART, PARTD};
+use super::{AMBIG, APOS, BARE, CLOCK, DIG, GENITIVE, HALF, OF_PART, PART, PARTD, PLURAL};
 
 /// The clock `delta` minutes from an hour or a half hour: `kwart over
 /// acht` is 8:15, `half acht` 7:30, `10 voor half negen` 8:20.
@@ -63,14 +63,31 @@ fn b_same(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     Some(v[0])
 }
 
+/// A part of the day standing alone: `avond`, `'s avonds` without the
+/// `'s` (`avonds`). Rejects plurals (in `en::b_part`) and `morgen`, which
+/// alone means tomorrow.
+fn b_part(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    (term(&v[0]).1 & AMBIG == 0).then(|| en::b_part(v, c))?
+}
+
 /// A part of the day after `'s`, in its `-s` form: `'s avonds`.
 fn b_genitive_part(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (term(v.last()?).1 & GENITIVE != 0).then(|| en::b_part_any(v, c))?
 }
 
-/// A part of the day in its plain form: `in de ochtend`.
+/// A part of the day in its plain form after `in de`: `in de ochtend`,
+/// `in de morgen`.
 fn b_plain_part(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (term(v.last()?).1 == 0).then(|| en::b_part_any(v, c))?
+    (term(v.last()?).1 & (PLURAL | GENITIVE) == 0).then(|| en::b_part_any(v, c))?
+}
+
+/// A part of the day after `tijdens`: `morgen` requires the article (`de`).
+fn b_during_part(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let flags = term(v.last()?).1;
+    if flags & GENITIVE != 0 || (flags & AMBIG != 0 && !(c.end - c.start == 3 && c.word(c.start + 1) == "de")) {
+        return None;
+    }
+    en::b_part_any(v, c)
 }
 
 /// A meal said with its article: `het ontbijt`, `de lunch`.
@@ -123,13 +140,13 @@ fn b_noon(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// The rest of a part's rules: `in de vroege ochtend`, `laat in de
-/// avond`.
+/// avond`, `in de vroege morgen`.
 fn b_early(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (term(v.last()?).1 == 0).then(|| en::b_early_part(v, c))?
+    (term(v.last()?).1 & (PLURAL | GENITIVE) == 0).then(|| en::b_early_part(v, c))?
 }
 
 fn b_late(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (term(v.last()?).1 == 0).then(|| en::b_late_part(v, c))?
+    (term(v.last()?).1 & (PLURAL | GENITIVE) == 0).then(|| en::b_late_part(v, c))?
 }
 
 /// `het middaguur`, `rond de middag`: noon.
@@ -198,11 +215,11 @@ pub(super) static RULES: &[Rule] = &[
     // Parts of the day.
     rr("of_part_apos", OF_PART, &[node(APOS), node(PART)], b_genitive_part),
     rr("of_part_in", OF_PART, &[word("in"), word("de"), node(PART)], b_plain_part),
-    rr("partd", PARTD, &[node(PART)], en::b_part),
+    rr("partd", PARTD, &[node(PART)], b_part),
     rr("partd_of", PARTD, &[node(OF_PART)], b_same),
     rr("partd_meal", PARTD, &[word("het"), node(PART)], b_meal),
     rr("partd_meal_de", PARTD, &[word("de"), node(PART)], b_meal),
-    rr("partd_during", PARTD, &[word("tijdens"), opt_word("de"), opt_word("het"), node(PART)], en::b_part_any),
+    rr("partd_during", PARTD, &[word("tijdens"), opt_word("de"), opt_word("het"), node(PART)], b_during_part),
     rr("partd_early_in", PARTD, &[word("in"), word("de"), word("vroege"), node(PART)], b_early),
     rr("partd_early", PARTD, &[word("vroeg"), word("in"), word("de"), node(PART)], b_early),
     rr("partd_late_in", PARTD, &[word("in"), word("de"), word("late"), node(PART)], b_late),
