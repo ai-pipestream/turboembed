@@ -14,8 +14,8 @@ import java.util.Objects;
 
 /**
  * Builds a miniature repository root the conformance suite's {@code Testdata} locator accepts:
- * the two sealed bundles under {@code testdata/} and a stub
- * {@code clients/java-conformance/pom.xml}. Used by the Android instrumented harness (assets to
+ * the sealed bundles under {@code testdata/} and a stub
+ * {@code clients/java-conformance/build.gradle}. Used by the Android instrumented harness (assets to
  * the application files directory) and by a host unit test over the real {@code testdata} tree.
  *
  * <p>This class does not load {@code libturbo} and does not talk to ART.
@@ -49,20 +49,14 @@ public final class RepoRootStaging {
                             "reference/reference.safetensors"));
 
     /** Marker file {@code Testdata.looksLikeRepoRoot} requires beside the bundles. */
-    public static final String CONFORMANCE_POM = "clients/java-conformance/pom.xml";
+    public static final String CONFORMANCE_MARKER = "clients/java-conformance/build.gradle";
 
     private static final String TINY_BERT = "tiny-bert-bundle";
     private static final String TINY_BERT_HEADS = "tiny-bert-heads-bundle";
     private static final String TINY_BERT_SEGMENT = "tiny-bert-segment-bundle";
-    private static final String STUB_POM =
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                    + "<project xmlns=\"http://maven.apache.org/POM/4.0.0\">\n"
-                    + "  <modelVersion>4.0.0</modelVersion>\n"
-                    + "  <groupId>ai.pipestream</groupId>\n"
-                    + "  <artifactId>turboembed-conformance-android-stub</artifactId>\n"
-                    + "  <version>0.0.0</version>\n"
-                    + "  <packaging>pom</packaging>\n"
-                    + "</project>\n";
+    private static final String STUB_MARKER =
+            "// Staged stand-in for the conformance module's build file: marks this directory as the\n"
+                    + "// repository root for Testdata.looksLikeRepoRoot. Nothing builds it.\n";
 
     /** Opens one relative path under a bundle or other staged prefix. */
     @FunctionalInterface
@@ -80,7 +74,7 @@ public final class RepoRootStaging {
     private RepoRootStaging() {}
 
     /**
-     * Writes both sealed bundles and the stub pom under {@code destinationRoot}.
+     * Writes the sealed bundles and the stub marker under {@code destinationRoot}.
      *
      * @param destinationRoot directory that becomes {@code turbo.repo.root}
      * @param source opens files relative to a root that contains {@code testdata/...}
@@ -95,9 +89,9 @@ public final class RepoRootStaging {
         copyBundle(root, source, TINY_BERT, TINY_BERT_FILES);
         copyBundle(root, source, TINY_BERT_HEADS, TINY_BERT_HEADS_FILES);
         copyBundle(root, source, TINY_BERT_SEGMENT, TINY_BERT_SEGMENT_FILES);
-        Path pom = root.resolve(CONFORMANCE_POM);
-        Files.createDirectories(pom.getParent());
-        Files.write(pom, STUB_POM.getBytes(StandardCharsets.UTF_8));
+        Path marker = root.resolve(CONFORMANCE_MARKER);
+        Files.createDirectories(marker.getParent());
+        Files.write(marker, STUB_MARKER.getBytes(StandardCharsets.UTF_8));
         if (!looksLikeRepoRoot(root)) {
             throw new IOException("staged root is incomplete: " + root);
         }
@@ -128,13 +122,13 @@ public final class RepoRootStaging {
      * Returns whether {@code dir} matches the conformance suite's repository-root check.
      *
      * @param dir candidate root
-     * @return true when both bundles and the stub pom are present
+     * @return true when the bundles and the stub marker are present
      */
     public static boolean looksLikeRepoRoot(Path dir) {
         return Files.isDirectory(dir.resolve("testdata").resolve(TINY_BERT))
                 && Files.isDirectory(dir.resolve("testdata").resolve(TINY_BERT_HEADS))
                 && Files.isDirectory(dir.resolve("testdata").resolve(TINY_BERT_SEGMENT))
-                && Files.isRegularFile(dir.resolve(CONFORMANCE_POM));
+                && Files.isRegularFile(dir.resolve(CONFORMANCE_MARKER));
     }
 
     private static void copyBundle(Path root, FileSource source, String bundle, List<String> files)

@@ -219,6 +219,10 @@ fn modifiers() {
     assert_eq!(one("today at 3pm or earlier"), "today at 3pm or earlier|datetimerange|2016-11-07T15|until");
     assert_eq!(one("at 6 or earlier"), "at 6 or earlier|timerange|T06|until");
     none("6 or earlier");
+    assert_eq!(one("at 6 or later"), "at 6 or later|timerange|T06|since");
+    assert_eq!(one("at 6 or later; appointments"), "at 6 or later|timerange|T06|since");
+    assert_eq!(one("at 6 or later appointments"), "6|time|T06|");
+    none("6 or later");
     // `now` is an instant, as a clock is, so it takes the suffix as it
     // takes `or later`.
     assert_eq!(one("now or later"), "now or later|datetimerange|PRESENT_REF|since");
@@ -226,6 +230,14 @@ fn modifiers() {
     assert_eq!(
         found("3pm or earlier today", "2016-11-07T16:12:00"),
         ["3pm|time|T15|", "earlier today|datetimerange|2016-11-07|start"],
+    );
+    assert_eq!(
+        found("3pm or later today", "2016-11-07T16:12:00"),
+        ["3pm|time|T15|", "later today|datetimerange|2016-11-07|end"],
+    );
+    assert_eq!(
+        found("at 6 or later today", "2016-11-07T16:12:00"),
+        ["6|time|T06|", "later today|datetimerange|2016-11-07|end"],
     );
     assert_eq!(one("later this week"), "later this week|daterange|2016-W45|");
     assert_eq!(one("mid-November"), "mid-November|daterange|XXXX-11|mid");
@@ -308,4 +320,48 @@ fn hyphenated_cues_add_no_rule_that_opens_on_no_or_later() {
     };
     assert_eq!(opening("no"), ["moded_no_later_than"]);
     assert_eq!(opening("later"), ["moded_later_than", "moded_later_in", "moded_later", "moded_later_in_the"]);
+}
+
+#[test]
+fn clocked_schedules_link_only_selected_weekdays_in_this_parse() {
+    let text = "weekly on Monday at 3pm and Thursday at 4pm";
+    let mut parser = Parser::new(&ENGLISH_TIMES);
+    parser.parse(text);
+    let mut out = Vec::new();
+    parser.select(text, Output::Time, &mut out);
+    let [first, second] = out.as_slice() else { panic!("{out:?}") };
+    let pair = [*first, *second];
+    for m in pair {
+        let node = &parser.chart().nodes[m.node as usize];
+        let lexemes = &parser.lexed().lexemes[node.start as usize..node.end as usize];
+        assert_eq!((m.start, m.end), (lexemes[0].start, lexemes.last().unwrap().end));
+        assert!(matches!(parser.times().get(&m.value), Some(TimeValue::Set(_))));
+    }
+    // Appending another selection cannot connect its first mention to a
+    // previous output buffer or change the original matched nodes.
+    parser.select(text, Output::Time, &mut out);
+    assert_eq!(&out[..2], &pair);
+    assert_eq!(&out[2..], &pair);
+    assert!(matches!(
+        parser.times().get(&parser.chart().nodes[pair[1].node as usize].value),
+        Some(TimeValue::Point { .. })
+    ));
+    let unrelated = "Thursday and Saturday";
+    parser.parse(unrelated);
+    parser.select(unrelated, Output::Time, &mut out);
+    assert_eq!(out.len(), 6);
+    assert!(out[4..].iter().all(|m| matches!(parser.times().get(&m.value), Some(TimeValue::Point { .. }))));
+}
+
+#[test]
+fn clocked_schedules_end_at_a_qualified_weekday() {
+    assert_eq!(
+        found("every Monday at 3pm and next Thursday and Friday", "2026-07-14T00:00"),
+        ["every Monday at 3pm|set|XXXX-WXX-1T15|", "next Thursday|date|2026-07-23|", "Friday|date|XXXX-WXX-5|"]
+    );
+    for gap in ["\n", " https://example.org/ "] {
+        let text = format!("every Monday at 3pm and Thursday{gap}morning");
+        let rows = found(&text, "2026-07-14T00:00");
+        assert!(rows.iter().all(|row| !row.contains("|set|") || !row.contains(gap)), "{rows:?}");
+    }
 }

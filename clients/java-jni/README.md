@@ -26,11 +26,13 @@ seeded heads cover correctness and lifecycle, not accuracy.
 
 ## Requirements
 
-Build the native library first, then run Maven with a Java 21 or newer JDK:
+Build the native library first, then run the tests with a Java 21 or newer
+JDK through the Gradle Wrapper in `clients/`:
 
 ```sh
 cargo build -p turbo --locked
-mvn -f clients/pom.xml -pl java-jni -am test
+cd clients
+./gradlew :turboembed-jni:test
 ```
 
 No `--enable-native-access` flag is needed. Library discovery, in order:

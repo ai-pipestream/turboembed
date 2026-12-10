@@ -1,0 +1,12 @@
+description = 'Pure Java contracts, values, adapters and runtime selection for libturbo bridges.'
+
+dependencies {
+    testImplementation libs.junit.jupiter.api
+    testRuntimeOnly libs.junit.jupiter.engine
+    testRuntimeOnly libs.junit.platform.launcher
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.compilerArgs += ['-Xlint:all', '-Werror']
+}

@@ -279,6 +279,11 @@ fn spaced_h_after_an_hour_takes_the_same_clock_context_as_horas() {
     for (text, span, kind, timex) in [
         ("a las 14 h", "14 h", TimeKind::Time, "T14"),
         ("a las 14h", "14h", TimeKind::Time, "T14"),
+        ("a las 00h", "00h", TimeKind::Time, "T00"),
+        ("a las 2h de la cirugía", "2h", TimeKind::Duration, "PT2H"),
+        ("a las 14h diarias", "14h", TimeKind::Duration, "PT14H"),
+        ("a las 24h", "24h", TimeKind::Duration, "PT24H"),
+        ("a las 14h del martes", "14h del martes", TimeKind::DateTime, "XXXX-WXX-2T14"),
         ("a las 00 h.", "00 h", TimeKind::Time, "T00"),
         ("a la 1 h", "1 h", TimeKind::Time, "T01"),
         ("a las 23\u{a0}h", "23\u{a0}h", TimeKind::Time, "T23"),
@@ -307,4 +312,20 @@ fn a_skipped_address_or_line_break_cannot_join_an_hour_to_its_unit() {
         }
     }
     assert_mention(&annotator, "a las 14\th", "14\th", TimeKind::Time, "T14");
+}
+
+/// A clock and the date on the next line are one date and time.
+#[test]
+fn spanish_clock_takes_the_date_on_the_next_line() {
+    let annotator = TimeAnnotator::spanish();
+    let reference = Some(DateTime::parse("2016-11-07T00:00").unwrap());
+    for (text, span, timex) in [
+        ("a las 9:30\ndel 5 de mayo", "9:30\ndel 5 de mayo", "XXXX-05-05T09:30"),
+        ("a las 9:30 del\n5 de mayo", "9:30 del\n5 de mayo", "XXXX-05-05T09:30"),
+        ("a las 23 horas\ndel 5 de mayo", "23 horas\ndel 5 de mayo", "XXXX-05-05T23"),
+        ("a las 20 h de la noche de\n05/05/2026", "20 h de la noche de\n05/05/2026", "2026-05-05T20"),
+        ("a las 14h\ndel martes", "14h\ndel martes", "XXXX-WXX-2T14"),
+    ] {
+        assert_mention_at(&annotator, reference, text, span, TimeKind::DateTime, timex);
+    }
 }
