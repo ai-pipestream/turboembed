@@ -766,8 +766,9 @@ jobs:
         run: cargo clippy --locked -p turbo --features metal --all-targets -- -D warnings
 
   # Both Java bridges consume the same pure API and conformance modules.
-  # JNI runs on Java 21, then Panama on Java 25, against the same native
-  # library. The clients build with Gradle through clients/gradlew (#2451).
+  # JNI runs on Java 21 and again on Java 25, and Panama runs on Java 25,
+  # against the same native library. The clients build with Gradle through
+  # clients/gradlew (#2451).
   java-jni:
     needs: changes
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'java')

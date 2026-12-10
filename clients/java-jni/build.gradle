@@ -8,27 +8,156 @@ dependencies {
     testRuntimeOnly libs.junit.platform.launcher
 }
 
+// Host-only probe. Not a main or test source, so the Android harness does not compile it.
+sourceSets {
+    jep472Probe
+}
+
+dependencies {
+    jep472ProbeImplementation libs.junit.jupiter.api
+    jep472ProbeRuntimeOnly libs.junit.jupiter.engine
+    jep472ProbeRuntimeOnly libs.junit.platform.launcher
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.release = 21
     options.compilerArgs += ['-Xlint:all', '-Werror']
 }
 
-tasks.named('test', Test) {
-    // JEP 472 warns on JNI System.load without native access on Java 24+.
-    if (JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_24)) {
-        jvmArgs '--enable-native-access=ALL-UNNAMED'
-    }
-    def nativeAccessWarning = false
-    onOutput { descriptor, event ->
-        if (event.message.contains('WARNING: A restricted method')) {
-            nativeAccessWarning = true
+// JEP 472 (Java 24+) warns on System.load and on binding a native method.
+// Java 21 through 23 do not warn, and the test task must not pass the flag.
+def nativeAccessRequired = { JavaVersion version ->
+    version.isCompatibleWith(JavaVersion.VERSION_24)
+}
+
+def jep472Warning = { String text ->
+    text.contains('WARNING: A restricted method in ') ||
+            text.contains('WARNING: A native method in ') ||
+            text.contains('WARNING: Restricted methods will be blocked in a future release unless native access is enabled')
+}
+
+// The JDK writes that warning with VM.initialErr(), the stderr captured at
+// startup. Test.onOutput only sees System.err after Gradle replaces it, so
+// the warning never arrives there. The task error listener sees the original
+// stream. A short tail joins a warning split across callbacks.
+def watchJep472 = { Task task, java.util.concurrent.atomic.AtomicBoolean seen ->
+    def pending = new StringBuilder()
+    task.logging.addStandardErrorListener { text ->
+        synchronized (pending) {
+            pending.append(text.toString())
+            if (jep472Warning(pending.toString())) {
+                seen.set(true)
+            }
+            if (pending.length() > 1024) {
+                pending.delete(0, pending.length() - 1024)
+            }
         }
     }
+}
+
+def require = { boolean condition, String message ->
+    if (!condition) {
+        throw new GradleException(message)
+    }
+}
+
+tasks.register('jep472Detector', Test) {
+    group = 'verification'
+    description = 'Checks the Java 24+ native-access gate against the real JVM warning.'
+    testClassesDirs = sourceSets.jep472Probe.output.classesDirs
+    classpath = sourceSets.jep472Probe.runtimeClasspath
+    // No --enable-native-access here. Java 24+ must warn; Java 21 through 23 must not.
+    def seen = new java.util.concurrent.atomic.AtomicBoolean(false)
+    watchJep472(it, seen)
     doLast {
-        if (nativeAccessWarning) {
+        def gate = [
+                (JavaVersion.VERSION_21): false,
+                (JavaVersion.VERSION_22): false,
+                (JavaVersion.VERSION_23): false,
+                (JavaVersion.VERSION_24): true,
+                (JavaVersion.VERSION_25): true,
+        ]
+        gate.each { version, needed ->
+            require(nativeAccessRequired(version) == needed,
+                    "native-access gate for Java ${version} should be ${needed}")
+        }
+
+        def flag = '--enable-native-access=ALL-UNNAMED'
+        def currentNeedsFlag = nativeAccessRequired(JavaVersion.current())
+        def ownArgs = jvmArgs ?: []
+        require(!ownArgs.any { String arg -> arg.contains('enable-native-access') },
+                "jep472Detector must run without ${flag} so a missing warning is visible, args: ${ownArgs}")
+
+        def testArgs = tasks.named('test', Test).get().jvmArgs ?: []
+        if (currentNeedsFlag) {
+            require(testArgs.contains(flag),
+                    "Java ${JavaVersion.current()} JNI tests must pass ${flag}, args: ${testArgs}")
+        } else {
+            require(!testArgs.any { String arg -> arg.contains('enable-native-access') },
+                    "Java ${JavaVersion.current()} JNI tests must not pass --enable-native-access, args: ${testArgs}")
+        }
+
+        def restricted = '''\
+WARNING: A restricted method in java.lang.System has been called
+WARNING: java.lang.System::load has been called by ai.pipestream.turboembed.jni.TurboLibrary in an unnamed module
+WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+'''
+        def bound = '''\
+WARNING: A native method in java.lang.Object has been bound
+WARNING: java.lang.Object::wait is declared in an unnamed module
+WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for native methods declared in this module
+WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+'''
+        require(jep472Warning(restricted), 'the System.load JEP 472 warning must fail the test task')
+        require(jep472Warning(bound), 'the native-method JEP 472 warning must fail the test task')
+        def head = 'WARNING: A restricted meth'
+        def tail = 'od in java.lang.System has been called'
+        require(!jep472Warning(head) && !jep472Warning(tail), 'a split warning fragment must not match by itself')
+        require(jep472Warning(head + tail), 'a JEP 472 warning split across output callbacks must still match')
+        [
+                'WARNING: A terminally deprecated method in java.lang.System has been called',
+                'WARNING: sun.misc.Unsafe::objectFieldOffset has been called by example.Lib in an unnamed module',
+                'WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module',
+                'An executable jar can carry Enable-Native-Access: ALL-UNNAMED in its MANIFEST.MF.',
+                'note: restricted method calls are expected in this test',
+        ].each { unrelated ->
+            require(!jep472Warning(unrelated), "unrelated output must not count as a JEP 472 warning: ${unrelated}")
+        }
+
+        def readme = file('README.md').text
+        require(readme.contains('Java 21 through 23'), 'README must name the Java 21 through 23 cutoff')
+        require(readme.contains('on Android'), 'README must keep the Android exemption')
+        require(readme.contains('--enable-native-access=ALL-UNNAMED'), 'README must document the flag')
+        require(readme.contains('An executable jar can'), 'README must describe the manifest attribute as optional')
+        require(readme.contains('Enable-Native-Access: ALL-UNNAMED'), 'README must name the manifest attribute')
+        tasks.withType(Jar).each { jar ->
+            require(!jar.manifest.attributes.containsKey('Enable-Native-Access'),
+                    "${jar.name} writes Enable-Native-Access, but the README only says an executable jar can carry it")
+        }
+
+        if (currentNeedsFlag) {
+            require(seen.get(),
+                    'Java 24+ detector JVM did not emit a JEP 472 warning; the error listener missed it')
+        } else {
+            require(!seen.get(),
+                    'Java 21 through 23 detector JVM emitted a JEP 472 warning')
+        }
+    }
+}
+
+tasks.named('test', Test) {
+    dependsOn 'jep472Detector'
+    if (nativeAccessRequired(JavaVersion.current())) {
+        jvmArgs '--enable-native-access=ALL-UNNAMED'
+    }
+    def seen = new java.util.concurrent.atomic.AtomicBoolean(false)
+    watchJep472(it, seen)
+    doLast {
+        if (seen.get()) {
             throw new GradleException(
                     'JNI test JVM emitted a JEP 472 restricted-method warning; ' +
-                    'pass --enable-native-access=ALL-UNNAMED on Java 24+')
+                            'pass --enable-native-access=ALL-UNNAMED on Java 24+')
         }
     }
     rootProject.bridgeTestProperties(it, 'jni')
