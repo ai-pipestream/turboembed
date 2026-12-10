@@ -316,3 +316,150 @@ async fn chunk_text_is_withheld_with_the_text_it_is_cut_from() {
     assert!(!format!("{withheld:?}").contains("ana.chunk"), "{withheld:?}");
     s.stop().await;
 }
+
+/// Every chunk row: its span, level, token count, cost, and text.
+fn chunk_facts(typed: &TypedDocumentResult) -> Vec<(u32, u32, u32, u32, i64, String)> {
+    let Some(layer) = typed.layers.iter().find(|l| l.id == "turbo:chunks" && l.instance.is_empty()) else {
+        return Vec::new();
+    };
+    layer
+        .annotations
+        .iter()
+        .map(|a| match (&a.value, &a.spans[..]) {
+            (Some(Typed::Chunk(chunk)), [span]) => {
+                (span.start, span.end, chunk.level, chunk.model_tokens, chunk.cost, chunk.text.clone())
+            }
+            other => panic!("{other:?}"),
+        })
+        .collect()
+}
+
+fn any_chunk_text(typed: &TypedDocumentResult) -> bool {
+    typed
+        .layers
+        .iter()
+        .any(|l| l.annotations.iter().any(|a| matches!(&a.value, Some(Typed::Chunk(chunk)) if !chunk.text.is_empty())))
+}
+
+/// An empty document and a profile that cuts no chunks gain no text when
+/// `chunk_text` is set. On a plain text the flag adds no row the unasked
+/// call did not already have, and it does not move spans, token counts,
+/// or the chunk cost.
+#[tokio::test]
+async fn chunk_text_invents_no_row_on_an_empty_or_unchunked_document() {
+    let (s, mut c) = serve().await;
+    let full_text = Some(PiiOutputOptions { full_text: true, ..Default::default() });
+    let mut empty = chunked(OffsetMode::CodePoint, true, full_text);
+    empty.text.clear();
+    let typed = complete(&mut c, empty).await.typed.expect("the projection");
+    assert!(typed.raw_text.is_empty(), "{typed:?}");
+    assert!(chunk_facts(&typed).is_empty(), "{typed:?}");
+    assert!(!any_chunk_text(&typed), "{typed:?}");
+
+    // minimal-v1 stops at tokens: there is no chunk layer to fill.
+    let plain = AnalyzePipelineRequest {
+        doc_id: "doc-no-chunks".into(),
+        text: "Caf\u{e9} stands alone \u{1F680}.".into(),
+        offsets: OffsetMode::Utf16 as i32,
+        profile: "minimal-v1".into(),
+        typed_result: Some(TypedResultOptions { view: 0, offsets: OffsetMode::Utf16 as i32, chunk_text: true }),
+        ..Default::default()
+    };
+    let typed = complete(&mut c, plain).await.typed.expect("the projection");
+    assert_eq!(typed.raw_text, "Caf\u{e9} stands alone \u{1F680}.");
+    assert!(typed.layers.iter().all(|l| l.id != "turbo:chunks"), "{typed:?}");
+    assert!(!any_chunk_text(&typed), "{typed:?}");
+
+    // No markdown heading. The chunker may still answer a level-1 parent
+    // over the chunk; the flag must not add one the unasked call lacks,
+    // and each row's text is the source slice of its span.
+    let text = "Caf\u{e9} opens the page \u{1F680}. A second sentence follows it.";
+    let ask = |chunk_text| AnalyzePipelineRequest {
+        doc_id: "doc-plain".into(),
+        text: text.into(),
+        offsets: OffsetMode::Utf16 as i32,
+        steps: [
+            "turbo-structure:blocks",
+            "turbo-sentdetect:rules",
+            "turbo-tokenize:uax29-untyped",
+            "turbo:structure-boundaries",
+            "turbo:subwords",
+            "turbo:chunker",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect(),
+        typed_result: Some(TypedResultOptions { view: 0, offsets: OffsetMode::Utf16 as i32, chunk_text }),
+        ..Default::default()
+    };
+    let asked = complete(&mut c, ask(true)).await.typed.expect("the projection");
+    let mut plain_rows = chunk_facts(&asked);
+    assert!(!plain_rows.is_empty(), "{asked:?}");
+    for (start, end, _, _, _, chunk_text) in &plain_rows {
+        assert_eq!(chunk_text, &slice(text, OffsetMode::Utf16, *start, *end), "{start}..{end}");
+    }
+    let unasked = complete(&mut c, ask(false)).await.typed.expect("the projection");
+    assert!(chunk_facts(&unasked).iter().all(|row| row.5.is_empty()));
+    for row in &mut plain_rows {
+        row.5.clear();
+    }
+    assert_eq!(chunk_facts(&unasked), plain_rows, "bounds, cost, or token counts moved");
+    s.stop().await;
+}
+
+/// Chunks cut on the source, projected onto the masked view: with
+/// `chunk_text` each row's text is that view's own slice in the asked
+/// unit, never the source address the mask removed.
+#[tokio::test]
+async fn chunk_text_on_the_masked_view_is_that_views_slice() {
+    let (s, mut c) = serve().await;
+    let text = "Caf\u{e9} notes \u{1F680}. Write to ana.view@example.com today.";
+    let steps = [
+        "turbo-structure:blocks",
+        "turbo-sentdetect:rules",
+        "turbo-tokenize:uax29-untyped",
+        "turbo:structure-boundaries",
+        "turbo:subwords",
+        "turbo:chunker",
+        "turbo-pii:pii",
+        "turbo-pii:masked",
+    ];
+    let pii_output = Some(PiiOutputOptions { full_text: true, rewritten_text: true, ..Default::default() });
+    let req = |view, chunk_text| AnalyzePipelineRequest {
+        doc_id: "doc-masked-text".into(),
+        text: text.into(),
+        offsets: OffsetMode::Utf16 as i32,
+        steps: steps.iter().map(|s| (*s).to_owned()).collect(),
+        pii_output,
+        typed_result: Some(TypedResultOptions { view, offsets: OffsetMode::Utf16 as i32, chunk_text }),
+        ..Default::default()
+    };
+    let source = complete(&mut c, req(0, true)).await.typed.expect("the source projection");
+    assert!(source.raw_text.contains("ana.view@example.com"), "{}", source.raw_text);
+    let source_rows = chunk_facts(&source);
+    assert!(source_rows.iter().any(|row| row.5.contains("ana.view@example.com")), "{source_rows:?}");
+    for (start, end, _, _, _, chunk_text) in &source_rows {
+        assert_eq!(chunk_text, &slice(&source.raw_text, OffsetMode::Utf16, *start, *end));
+    }
+    let masked_view =
+        source.views.iter().position(|v| v.annotator.starts_with("turbo-pii:")).expect("a masked view") as u32;
+    assert_ne!(masked_view, 0);
+
+    let masked = complete(&mut c, req(masked_view, true)).await.typed.expect("the masked projection");
+    assert!(!masked.raw_text.contains("ana.view"), "{}", masked.raw_text);
+    assert_ne!(masked.raw_text, source.raw_text);
+    let masked_rows = chunk_facts(&masked);
+    assert!(!masked_rows.is_empty(), "the masked view dropped the chunks: {masked:?}");
+    for (start, end, _, _, _, chunk_text) in &masked_rows {
+        assert_eq!(chunk_text, &slice(&masked.raw_text, OffsetMode::Utf16, *start, *end), "{start}..{end}");
+        assert!(!chunk_text.contains("ana.view"), "{chunk_text}");
+    }
+    let bare = complete(&mut c, req(masked_view, false)).await.typed.expect("the masked projection");
+    assert!(chunk_facts(&bare).iter().all(|row| row.5.is_empty()));
+    let mut cleared = masked_rows;
+    for row in &mut cleared {
+        row.5.clear();
+    }
+    assert_eq!(chunk_facts(&bare), cleared, "the flag moved bounds, cost, or token counts on the child view");
+    s.stop().await;
+}

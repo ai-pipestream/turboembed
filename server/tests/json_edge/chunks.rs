@@ -286,6 +286,19 @@ async fn return_text_is_the_calls_chunk_text() {
             answers(addr, &request, &body_of(&plain, name)).await;
         }
     }
+    // An empty document, asked for text, is still the call's empty list.
+    // Nothing is invented at the edge.
+    let mut empty_req = grpc_request(NAME, "", OffsetMode::Utf8, (0, 0), false);
+    empty_req.typed_result.as_mut().unwrap().chunk_text = true;
+    let (empty_typed, empty_failures) = progressive(&mut c, empty_req).await;
+    assert!(empty_failures.is_empty(), "{empty_failures:?}");
+    let empty_typed = empty_typed.expect("the typed projection");
+    let layer = empty_typed.layers.iter().find(|l| l.id == "turbo:chunks" && l.instance.is_empty()).unwrap();
+    assert!(layer.annotations.is_empty(), "{layer:?}");
+    let none = chunks_of(&empty_typed);
+    let request = json!({ "model": NAME, "text": "", "return_text": true, "return_embeddings": false });
+    let answer = answers(addr, &request, &body_of(&none, "utf8")).await;
+    assert!(answer["data"].as_array().unwrap().is_empty(), "{answer}");
     s.stop().await;
 }
 
