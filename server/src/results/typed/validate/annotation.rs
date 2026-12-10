@@ -218,6 +218,11 @@ pub(super) fn validate_annotation(ctx: &LayerCtx, i: usize, ann: &TypedAnnotatio
             }
             check_parent("chunk", lid, i, ch.parent_index)?;
             shared::citation_fields(ctx, i, ch.page_start, ch.page_end, &ch.page_boxes)?;
+            // Its text, when given, is the text from its first span to its last (#3692).
+            let hull = spans.first().zip(spans.last()).and_then(|(f, l)| text.get(f.start as usize..l.end as usize));
+            if !ch.text.is_empty() && hull != Some(ch.text.as_str()) {
+                return Err(bad(format!("{lid}[{i}] chunk text is not the text at its spans")));
+            }
         }
         Value::LevelUnit(lv) => {
             check_parent("level", lid, i, lv.parent_index)?;
