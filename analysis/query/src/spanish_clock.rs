@@ -25,11 +25,84 @@ pub(crate) fn range_hour(text: &str, starts: &[u32], ends: &[u32], i: usize) -> 
 }
 
 fn is_clock_article(word: &str) -> bool {
-    word.eq_ignore_ascii_case("la") || word.eq_ignore_ascii_case("las")
+    matches!(folded_article(word), Some("la" | "las"))
 }
 
-fn is_signed_article(word: &str) -> bool {
-    is_clock_article(word) || word.eq_ignore_ascii_case("el") || word.eq_ignore_ascii_case("los")
+/// `la`, `las`, `el`, or `los`, including the forms the Spanish time lexer
+/// folds: a combining mark is dropped and a precomposed accent becomes the
+/// plain letter (`la` + U+0301 + `s` and `lás` are both `las`).
+pub(crate) fn is_signed_article(word: &str) -> bool {
+    folded_article(word).is_some()
+}
+
+fn folded_article(word: &str) -> Option<&'static str> {
+    take_article(word, false).map(|(name, _)| name)
+}
+
+/// The article glued to a clock (`las15:00`, `la` + U+0301 + `s15.00`) and
+/// the clock text after it.
+fn glued_article(text: &str) -> Option<(&'static str, &str)> {
+    take_article(text, true).map(|(name, at)| (name, &text[at..]))
+}
+
+fn take_article(text: &str, stop_at_digit: bool) -> Option<(&'static str, usize)> {
+    let mut buf = [0u8; 3];
+    let mut n = 0usize;
+    for (i, c) in text.char_indices() {
+        if stop_at_digit && c.is_ascii_digit() {
+            return article_name(&buf[..n]).map(|name| (name, i));
+        }
+        match fold_article_byte(c) {
+            Fold::Drop => {}
+            Fold::Letter(b) => {
+                if n == 3 {
+                    return None;
+                }
+                buf[n] = b;
+                n += 1;
+            }
+            Fold::Stop => return None,
+        }
+    }
+    if stop_at_digit { None } else { article_name(&buf[..n]).map(|name| (name, text.len())) }
+}
+
+fn article_name(folded: &[u8]) -> Option<&'static str> {
+    match folded {
+        b"las" => Some("las"),
+        b"los" => Some("los"),
+        b"la" => Some("la"),
+        b"el" => Some("el"),
+        _ => None,
+    }
+}
+
+enum Fold {
+    Drop,
+    Letter(u8),
+    Stop,
+}
+
+/// One letter of an article, folded as the Spanish time lexer folds a word.
+/// Combining accents in U+0300..U+036F drop out.
+fn fold_article_byte(c: char) -> Fold {
+    if ('\u{300}'..='\u{36f}').contains(&c) {
+        return Fold::Drop;
+    }
+    let lower = if c.is_ascii() {
+        if !c.is_ascii_alphabetic() {
+            return Fold::Stop;
+        }
+        c.to_ascii_lowercase()
+    } else {
+        let mut lowered = c.to_lowercase();
+        let Some(first) = lowered.next() else { return Fold::Stop };
+        if lowered.next().is_some() {
+            return Fold::Stop;
+        }
+        turbo_grammar::engine::fold(first)
+    };
+    if lower.is_ascii_lowercase() { Fold::Letter(lower as u8) } else { Fold::Stop }
 }
 
 pub(crate) fn clock_article_sign(text: &str, start: usize, end: usize) -> Option<usize> {
@@ -40,22 +113,10 @@ pub(crate) fn clock_article_sign(text: &str, start: usize, end: usize) -> Option
     (sign < start).then_some(sign)
 }
 
-fn signed_article_prefix(text: &str) -> Option<(&str, &str)> {
-    for prefix in ["las", "los", "la", "el"] {
-        if text.len() > prefix.len()
-            && text.is_char_boundary(prefix.len())
-            && text[..prefix.len()].eq_ignore_ascii_case(prefix)
-        {
-            return Some(text.split_at(prefix.len()));
-        }
-    }
-    None
-}
-
 fn signed_clock_article(text: &str, start: usize, end: usize) -> bool {
     let word = &text[start..end];
     let matched = is_signed_article(word)
-        || signed_article_prefix(&text[start..]).is_some_and(|(art, rest)| clock_matches_article(art, rest));
+        || glued_article(&text[start..]).is_some_and(|(art, rest)| clock_matches_article(art, rest));
     matched && signed_window_start(text, start) < start
 }
 
@@ -138,7 +199,7 @@ pub(crate) fn is_standalone_signed_clock(text: &str, starts: &[u32], ends: &[u32
             return true;
         }
     }
-    if let Some((art, rest)) = signed_article_prefix(tail) {
+    if let Some((art, rest)) = glued_article(tail) {
         let sign = signed_window_start(text, s);
         if sign < s && standalone_clock_sign(text, sign, s) && clock_matches_article(art, rest) {
             return true;

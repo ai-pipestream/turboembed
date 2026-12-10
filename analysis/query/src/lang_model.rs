@@ -329,6 +329,9 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
         || tok.chars().all(|c| {
             matches!(c, ':' | '/' | '-' | '.' | ',' | '<' | '>' | '=' | '\u{2264}' | '\u{2265}' | '\u{2a7d}' | '\u{2a7e}')
         })
+        // `lás` and `la` plus a combining acute are the same articles the
+        // time grammar folds before it reads a signed clock.
+        || crate::spanish_clock::is_signed_article(tok)
     {
         return true;
     }
