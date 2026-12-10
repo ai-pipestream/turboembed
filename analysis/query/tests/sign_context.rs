@@ -245,7 +245,6 @@ fn a_sign_keeps_one_bound_on_a_year_and_on_a_timestamp() {
             misses.push(format!("{text:?}: query {in_query:?}, document {in_document:?}, want {want:?}"));
         }
     };
-    drop(add);
     for (text, want) in rows {
         check(text, want);
     }
@@ -254,7 +253,6 @@ fn a_sign_keeps_one_bound_on_a_year_and_on_a_timestamp() {
             want.iter().map(|(surface, relation, op)| (surface.as_str(), *relation, *op)).collect();
         check(text, &borrowed);
     }
-    drop(check);
     // Negation flips the one signed bound and keeps the year in the span.
     let not_stamp = format!("not >{stamp}");
     let plain_stamp = format!(">{stamp}");
