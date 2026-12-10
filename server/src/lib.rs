@@ -152,6 +152,10 @@ pub struct Serve {
     /// dictionary references through the vocabulary store, and a bad
     /// reference fails start.
     pub pii_policies: pii_policy::PolicyFiles,
+    /// The operator's analysis profiles (the config file's `profiles`,
+    /// #3523), served by `AnalyzeDocumentProgressive` by name once `load`
+    /// has checked each against the loaded models.
+    pub profiles: Vec<config::ProfileConfig>,
 }
 
 impl Server {
@@ -178,6 +182,7 @@ impl Server {
         }
         let names = config::names_with(&models, serve.admin || serve.zoo)?;
         config::distinct_batching(&serve.batching)?;
+        config::check_profiles(&serve.profiles)?;
         let builder = tls::configure_server(tonic::transport::Server::builder(), serve.tls.as_ref())?;
         let listener = TcpListener::bind(listen).await.map_err(|e| format!("listen on {listen}: {e}"))?;
         let addr = listener.local_addr().map_err(|e| format!("listen on {listen}: {e}"))?;
@@ -210,6 +215,7 @@ impl Server {
                 .with_vocabulary(store.clone())
                 .with_batching(serve.batching.clone()),
         );
+        state.profiles.set_pending(serve.profiles);
         let ceiling = serve.max_stream_bytes.unwrap_or(config::DEFAULT_MAX_STREAM_BYTES);
         let max_reply_bytes = config::max_reply_bytes(max_message_bytes);
         let kserve = GrpcInferenceServiceServer::new(kserve::Inference { state: state.clone() })
@@ -393,11 +399,30 @@ impl Server {
         self.state.metrics.render(&self.state, metrics::Format::Text)
     }
 
-    /// Loads every model and makes its sessions. The error names the model,
-    /// the call, its status, the field and the library's message.
+    /// Loads every model and makes its sessions, then checks the
+    /// configured analysis profiles against them. The error names the
+    /// model, the call, its status, the field and the library's message,
+    /// or the profile and what its check refused.
     pub async fn load(&self) -> std::result::Result<(), String> {
         let state = self.state.clone();
-        tokio::task::spawn_blocking(move || state.load()).await.map_err(|e| format!("loading failed: {e}"))?
+        tokio::task::spawn_blocking(move || {
+            state.load()?;
+            state.profiles.check_pending(&state)
+        })
+        .await
+        .map_err(|e| format!("loading failed: {e}"))?
+    }
+
+    /// Serves `profiles` in place of the configured analysis profiles
+    /// (#3523) when each passes its check against the loaded models and
+    /// none changes the definition of a served profile without a new
+    /// version. A refusal names the profile and keeps every profile served
+    /// before it.
+    pub async fn reload_profiles(&self, profiles: Vec<config::ProfileConfig>) -> std::result::Result<(), String> {
+        let state = self.state.clone();
+        tokio::task::spawn_blocking(move || state.profiles.reload(&state, &profiles))
+            .await
+            .map_err(|e| format!("reloading the profiles failed: {e}"))?
     }
 
     /// Takes an idle session of `model` from its pool as a ModelInfer does,
