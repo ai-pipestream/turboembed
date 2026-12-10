@@ -29,6 +29,13 @@ import java.util.Objects;
  * ({@code libturbo} via JNI or Panama) or a remote {@code turbo-kserve} gRPC stub.
  */
 public final class TurboEmbedEmbeddingModel implements EmbeddingModel, AutoCloseable {
+    private static final String INPUT_TEXTS = "texts";
+    private static final String OUTPUT_VECTORS = "vectors";
+    private static final String DATATYPE_BYTES = "BYTES";
+    private static final String DATATYPE_FP32 = "FP32";
+    private static final String PARAM_OUTPUT_DIM = "output_dim";
+    private static final String PARAM_INPUT_TOKENS = "input_tokens";
+
     private final TurboSession session;
     private final TurboEmbedOptions options;
     private final boolean ownsSession;
@@ -72,9 +79,9 @@ public final class TurboEmbedEmbeddingModel implements EmbeddingModel, AutoClose
 
     /**
      * Creates a remote embedding model calling {@code ModelInfer} on {@code stub}. A non-null
-     * {@code dimension} is sent on every call as the {@code output_dim} parameter, which truncates
-     * the vectors of a model that supports it to that width, and {@link #dimension()} returns it
-     * without a probe call. A null {@code dimension} leaves the model's native width.
+     * {@code dimension} must be positive; it is sent on every call as the {@code output_dim}
+     * parameter, verified against the response shape, and returned by {@link #dimension()} without
+     * a probe call. A null {@code dimension} uses the model's native width.
      */
     public static TurboEmbedEmbeddingModel remote(
             GRPCInferenceServiceBlockingStub stub, String modelName, Integer dimension) {
@@ -154,17 +161,17 @@ public final class TurboEmbedEmbeddingModel implements EmbeddingModel, AutoClose
             contents.addBytesContents(ByteString.copyFrom(text, StandardCharsets.UTF_8));
         }
         InferInputTensor input = InferInputTensor.newBuilder()
-                .setName("texts")
-                .setDatatype("BYTES")
+                .setName(INPUT_TEXTS)
+                .setDatatype(DATATYPE_BYTES)
                 .addShape(texts.size())
                 .setContents(contents)
                 .build();
         ModelInferRequest.Builder req = ModelInferRequest.newBuilder()
                 .setModelName(modelName)
                 .addInputs(input);
-        if (knownDimension != null && knownDimension > 0) {
+        if (knownDimension != null) {
             req.putParameters(
-                    "output_dim",
+                    PARAM_OUTPUT_DIM,
                     InferParameter.newBuilder().setInt64Param(knownDimension).build());
         }
         ModelInferResponse resp = stub.modelInfer(req.build());
@@ -172,27 +179,35 @@ public final class TurboEmbedEmbeddingModel implements EmbeddingModel, AutoClose
             throw new IllegalStateException("ModelInfer response contained no output tensor");
         }
         InferOutputTensor outTensor = resp.getOutputs(0);
-        if (!"vectors".equals(outTensor.getName())
-                || !"FP32".equals(outTensor.getDatatype())
+        if (!OUTPUT_VECTORS.equals(outTensor.getName())
+                || !DATATYPE_FP32.equals(outTensor.getDatatype())
                 || outTensor.getShapeCount() != 2) {
             throw new IllegalStateException("Unexpected ModelInfer output: " + outTensor.getName() + " "
                     + outTensor.getDatatype() + " " + outTensor.getShapeList());
         }
-        int batch = Math.toIntExact(outTensor.getShape(0));
-        int dim = Math.toIntExact(outTensor.getShape(1));
-        if (dim <= 0) {
-            throw new IllegalStateException("ModelInfer output dimension must be positive");
+        long rawBatch = outTensor.getShape(0);
+        long rawDim = outTensor.getShape(1);
+        if (rawDim <= 0 || rawDim > Integer.MAX_VALUE) {
+            throw new IllegalStateException("ModelInfer output dimension out of range: " + rawDim);
         }
-        if (batch != texts.size()) {
+        if (rawBatch != texts.size()) {
             throw new IllegalStateException(
-                    "ModelInfer returned batch " + batch + " for " + texts.size() + " texts");
+                    "ModelInfer returned batch " + rawBatch + " for " + texts.size() + " texts");
         }
-        byte[] raw = resp.getRawOutputContents(0).toByteArray();
-        if (raw.length != batch * dim * Float.BYTES) {
+        int batch = texts.size();
+        int dim = (int) rawDim;
+        if (knownDimension != null && dim != knownDimension) {
             throw new IllegalStateException(
-                    "Unexpected ModelInfer raw byte length " + raw.length + " for shape [" + batch + ", " + dim + "]");
+                    "ModelInfer returned dimension " + dim + " but the configured dimension is " + knownDimension);
         }
-        ByteBuffer buf = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+        ByteString rawOutput = resp.getRawOutputContents(0);
+        int rawLength = rawOutput.size();
+        // Compare element counts in long so batch * dim * Float.BYTES cannot wrap 32-bit int.
+        if (rawLength % Float.BYTES != 0 || rawLength / Float.BYTES != (long) batch * dim) {
+            throw new IllegalStateException(
+                    "Unexpected ModelInfer raw byte length " + rawLength + " for shape [" + batch + ", " + dim + "]");
+        }
+        ByteBuffer buf = rawOutput.asReadOnlyByteBuffer().order(ByteOrder.LITTLE_ENDIAN);
         List<Embedding> embeddings = new ArrayList<>(batch);
         for (int row = 0; row < batch; row++) {
             float[] vector = new float[dim];
@@ -201,10 +216,13 @@ public final class TurboEmbedEmbeddingModel implements EmbeddingModel, AutoClose
             }
             embeddings.add(Embedding.from(vector));
         }
-        InferParameter tokensParam = resp.getParametersMap().get("input_tokens");
+        InferParameter tokensParam = resp.getParametersMap().get(PARAM_INPUT_TOKENS);
         if (tokensParam != null && tokensParam.hasInt64Param()) {
-            int tokens = Math.toIntExact(tokensParam.getInt64Param());
-            return Response.from(embeddings, new TokenUsage(tokens));
+            long rawTokens = tokensParam.getInt64Param();
+            if (rawTokens < 0 || rawTokens > Integer.MAX_VALUE) {
+                throw new IllegalStateException("ModelInfer input_tokens out of range: " + rawTokens);
+            }
+            return Response.from(embeddings, new TokenUsage((int) rawTokens));
         }
         return Response.from(embeddings);
     }

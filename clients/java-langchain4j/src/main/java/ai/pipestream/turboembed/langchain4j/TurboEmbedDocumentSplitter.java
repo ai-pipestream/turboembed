@@ -38,6 +38,8 @@ public final class TurboEmbedDocumentSplitter implements DocumentSplitter, AutoC
     public static final String META_CHUNK_START = "chunk_start";
     public static final String META_CHUNK_END = "chunk_end";
 
+    private static final String CHUNKS_LAYER_ID = "turbo:chunks";
+
     /**
      * Writers for the layers {@code turbo:chunker} requires, plus document structure. The chunker
      * requires sentences, subwords and boundary costs. Rule sentences, {@code turbo:subwords} and
@@ -173,7 +175,7 @@ public final class TurboEmbedDocumentSplitter implements DocumentSplitter, AutoC
         }
         TypedLayer chunks = null;
         for (TypedLayer layer : typed.getLayersList()) {
-            if ("turbo:chunks".equals(layer.getId())) {
+            if (CHUNKS_LAYER_ID.equals(layer.getId())) {
                 chunks = layer;
                 break;
             }
@@ -196,18 +198,9 @@ public final class TurboEmbedDocumentSplitter implements DocumentSplitter, AutoC
                 parents++;
                 continue;
             }
-            if (ann.getSpansCount() == 0) {
-                throw new IllegalStateException("turbo:chunks annotation has no chunk span");
-            }
-            SpanFragment first = ann.getSpans(0);
-            SpanFragment last = ann.getSpans(ann.getSpansCount() - 1);
-            int start = first.getStart();
-            int end = last.getEnd();
-            if (start < 0 || end <= start || end > text.length()) {
-                throw new IllegalStateException(
-                        "turbo:chunks span [" + start + ", " + end + ") is empty or out of range for text length "
-                                + text.length());
-            }
+            int[] bounds = validatedChunkBounds(ann, text);
+            int start = bounds[0];
+            int end = bounds[1];
             out.add(segmentOf(document, text.substring(start, end), out.size(), start, end));
         }
         if (out.isEmpty() && parents > 0) {
@@ -216,9 +209,40 @@ public final class TurboEmbedDocumentSplitter implements DocumentSplitter, AutoC
         return out;
     }
 
+    private static int[] validatedChunkBounds(TypedAnnotation ann, String text) {
+        if (ann.getSpansCount() == 0) {
+            throw new IllegalStateException("turbo:chunks annotation without spans");
+        }
+        int prevEnd = -1;
+        for (SpanFragment span : ann.getSpansList()) {
+            int spanStart = span.getStart();
+            int spanEnd = span.getEnd();
+            if (spanStart < 0 || spanEnd < spanStart || spanEnd > text.length() || spanStart < prevEnd) {
+                throw new IllegalStateException(
+                        "turbo:chunks span " + spanStart + ".." + spanEnd + " outside " + text.length()
+                                + " units or out of order");
+            }
+            if (!onBoundary(text, spanStart) || !onBoundary(text, spanEnd)) {
+                throw new IllegalStateException(
+                        "turbo:chunks span " + spanStart + ".." + spanEnd + " splits a surrogate pair");
+            }
+            prevEnd = spanEnd;
+        }
+        int start = ann.getSpans(0).getStart();
+        int end = ann.getSpans(ann.getSpansCount() - 1).getEnd();
+        if (end <= start) {
+            throw new IllegalStateException("turbo:chunks span " + start + ".." + end + " is empty");
+        }
+        return new int[] {start, end};
+    }
+
+    private static boolean onBoundary(String text, int at) {
+        return at == 0 || at == text.length() || !Character.isLowSurrogate(text.charAt(at));
+    }
+
     private static TextSegment segmentOf(Document document, String slice, int index, int start, int end) {
-        if (slice.isEmpty()) {
-            throw new IllegalStateException("empty chunk span [" + start + ", " + end + ")");
+        if (slice.isBlank()) {
+            throw new IllegalStateException("blank chunk span [" + start + ", " + end + ")");
         }
         Metadata metadata = document.metadata() == null ? new Metadata() : document.metadata().copy();
         metadata.put(META_CHUNK_INDEX, index);
