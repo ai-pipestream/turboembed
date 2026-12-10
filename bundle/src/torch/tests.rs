@@ -331,13 +331,50 @@ fn sharded_safetensors_and_torch_indexes_merge_and_reject_invalid_indexes() {
     for (bad_map, want) in [
         (serde_json::json!({"weight_map": {"x": "../escape.safetensors"}}), "relative path"),
         (serde_json::json!({"weight_map": {"x": "missing.safetensors"}}), "missing.safetensors"),
-        (serde_json::json!({"weight_map": {"absent": "shard-00001.bin"}}), "missing from shard"),
+        (
+            serde_json::json!({"weight_map": {"a.w16": "shard-00001.bin", "absent": "shard-00001.bin"}}),
+            "missing from shard",
+        ),
         (serde_json::json!({"weight_map": {}}), "empty"),
     ] {
         std::fs::write(&index_path, serde_json::to_vec(&bad_map).unwrap()).unwrap();
         let err = read_sharded_to_safetensors(&index_path).unwrap_err();
         assert!(err.contains(want), "expected {want:?} in {err:?}");
     }
+
+    // Duplicate weight_map key: refused instead of silently last-wins.
+    std::fs::write(&index_path, br#"{"weight_map":{"a.w16":"shard-00001.bin","a.w16":"shard-00002.bin"}}"#).unwrap();
+    let err = read_sharded_to_safetensors(&index_path).unwrap_err();
+    assert!(err.contains("duplicate weight_map key"), "{err}");
+
+    // A shard tensor the index does not assign is refused, both formats.
+    std::fs::write(&index_path, br#"{"weight_map":{"a.w16":"shard-00002.bin"}}"#).unwrap();
+    let err = read_sharded_to_safetensors(&index_path).unwrap_err();
+    assert!(err.contains("not in the sharded index"), "{err}");
+
+    let mut both = read(&shard1).unwrap();
+    both.extend(read(&shard2).unwrap());
+    std::fs::write(dir.join("shard-extra.safetensors"), to_safetensors(&both, |k| Some(k.to_owned()))).unwrap();
+    std::fs::write(
+        &index_path,
+        serde_json::to_vec(&serde_json::json!({"weight_map": {"a.w16": "shard-extra.safetensors"}})).unwrap(),
+    )
+    .unwrap();
+    let err = read_sharded_to_safetensors(&index_path).unwrap_err();
+    assert!(err.contains("not in the sharded index"), "{err}");
+
+    // metadata.total_size, when present, must match the merged tensor bytes.
+    let bad_total = serde_json::json!({
+        "metadata": {"total_size": 999},
+        "weight_map": {
+            "a.w16": "shard-00001.bin",
+            "b.wbf16": "shard-00002.bin",
+            "c.w32": "shard-00003.safetensors",
+        }
+    });
+    std::fs::write(&index_path, serde_json::to_vec(&bad_total).unwrap()).unwrap();
+    let err = read_sharded_to_safetensors(&index_path).unwrap_err();
+    assert!(err.contains("total_size"), "{err}");
 
     std::fs::remove_dir_all(&dir).unwrap();
 }

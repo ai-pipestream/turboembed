@@ -14,7 +14,48 @@ use crate::{Result, check_rel};
 
 #[derive(Deserialize)]
 struct ShardIndex {
+    #[serde(deserialize_with = "de_weight_map")]
     weight_map: BTreeMap<String, String>,
+    #[serde(default)]
+    metadata: Option<IndexMetadata>,
+}
+
+#[derive(Deserialize)]
+struct IndexMetadata {
+    #[serde(default)]
+    total_size: Option<u64>,
+}
+
+/// Deserializes the weight map refusing a repeated tensor key instead of
+/// silently keeping the last shard named for it (serde's map would).
+fn de_weight_map<'de, D>(deserializer: D) -> std::result::Result<BTreeMap<String, String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct Visitor;
+
+    impl<'de> serde::de::Visitor<'de> for Visitor {
+        type Value = BTreeMap<String, String>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a map of tensor names to shard files")
+        }
+
+        fn visit_map<A>(self, mut access: A) -> std::result::Result<BTreeMap<String, String>, A::Error>
+        where
+            A: serde::de::MapAccess<'de>,
+        {
+            let mut map = BTreeMap::new();
+            while let Some((name, shard)) = access.next_entry::<String, String>()? {
+                if map.insert(name.clone(), shard).is_some() {
+                    return Err(serde::de::Error::custom(format!("duplicate weight_map key {name:?}")));
+                }
+            }
+            Ok(map)
+        }
+    }
+
+    deserializer.deserialize_map(Visitor)
 }
 
 struct OwnedTensor {
@@ -63,12 +104,34 @@ pub fn read_sharded_to_safetensors(index_path: &Path) -> Result<Vec<u8>> {
         }
     }
 
+    if let Some(total) = index.metadata.and_then(|m| m.total_size) {
+        let actual: u64 = merged.values().map(|t| t.data.len() as u64).sum();
+        if actual != total {
+            return Err(format!(
+                "{}: metadata total_size {total} does not match merged tensor bytes {actual}",
+                index_path.display()
+            ));
+        }
+    }
+
     Ok(encode_safetensors(&merged))
+}
+
+/// Refuses a shard whose tensor set is not exactly the set the index
+/// assigns to it: stale-index/newer-shard pairings must not silently drop
+/// or invent tensors.
+fn check_shard_set(shard_rel: &str, present: impl Iterator<Item = String>, wanted: &BTreeSet<&str>) -> Result<()> {
+    let unmapped: Vec<String> = present.filter(|name| !wanted.contains(name.as_str())).collect();
+    if !unmapped.is_empty() {
+        return Err(format!("{shard_rel}: tensors not in the sharded index: {unmapped:?}"));
+    }
+    Ok(())
 }
 
 fn load_shard(shard_rel: &str, bytes: &[u8], wanted: &BTreeSet<&str>) -> Result<BTreeMap<String, OwnedTensor>> {
     if bytes.starts_with(b"PK\x03\x04") {
         let tensors = super::read(bytes).map_err(|e| format!("{shard_rel}: {e}"))?;
+        check_shard_set(shard_rel, tensors.keys().cloned(), wanted)?;
         let mut out = BTreeMap::new();
         for (k, t) in tensors {
             if wanted.contains(k.as_str()) {
@@ -89,6 +152,7 @@ fn read_safetensors_shard(
     wanted: &BTreeSet<&str>,
 ) -> Result<BTreeMap<String, OwnedTensor>> {
     let file = turbo::safetensors::File::parse(shard_rel, bytes).map_err(|e| format!("{shard_rel}: {}", e.message))?;
+    check_shard_set(shard_rel, file.iter().map(|(name, _)| name.to_owned()), wanted)?;
     let mut out = BTreeMap::new();
     for name in wanted {
         let Some(entry) = file.tensor(name) else {
