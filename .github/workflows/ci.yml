@@ -811,7 +811,13 @@ jobs:
           java-version: "25"
       - name: shared API, conformance, JNI and Panama tests on Java 25
         working-directory: clients
-        run: ./gradlew --console=plain -I gradle/central-mirror.init.gradle :turboembed-api:test :turboembed-conformance:test :turboembed-jni:test :turboembed-panama:test
+        run: |
+          set -o pipefail
+          ./gradlew --console=plain -I gradle/central-mirror.init.gradle :turboembed-api:test :turboembed-conformance:test :turboembed-jni:test :turboembed-panama:test 2>&1 | tee gradle-java25.log
+          if grep -q 'WARNING: A restricted method' gradle-java25.log; then
+            echo "::error::JEP 472 restricted-method warning emitted on the console; --enable-native-access is missing or not reaching the test JVM"
+            exit 1
+          fi
       - name: the Android targets compile
         run: |
           rustup target add aarch64-linux-android x86_64-linux-android
