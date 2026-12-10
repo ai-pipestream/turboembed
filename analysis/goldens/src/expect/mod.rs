@@ -18,9 +18,14 @@
 //! - A normalizer golden made by a diff of source and result has edits at
 //!   the diff's granularity; two edit lists that change the same stretches
 //!   into the same text are equivalent (`view_edits_equivalent`).
+//!
+//! The differences that exist only because the port fixes an OpenNLP bug
+//! still open upstream are listed in [`upstream`], with the goldens that
+//! hold the old output and the checks that waive them (#2479).
 
 #[cfg(test)]
 mod tests;
+pub mod upstream;
 
 use turbo_analysis::{OffsetTable, Utf16Offset};
 use turbo_unicode::GeneralCategory;

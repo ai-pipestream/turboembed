@@ -2641,6 +2641,8 @@ dependencies = [
  "bytes",
  "h2",
  "http-body",
+ "hyper",
+ "hyper-util",
  "libc",
  "prost",
  "prost-reflect",

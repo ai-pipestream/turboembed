@@ -30,7 +30,7 @@ use turbo_kserve::results::search_projection::{
     columns::union_span_chars, document_to_search_projection, document_to_search_projection_bound,
     validate_search_projection,
 };
-use turbo_kserve::sink::{SinkConfig, SinkReceiver, SinkTyped};
+use turbo_kserve::sink::{SinkConfig, SinkReceiver, SinkSearch, SinkTyped};
 use turbo_kserve::{Serve, Server};
 use turbo_normalize_layers::{Artifacts, Noise};
 
@@ -216,7 +216,10 @@ async fn grpc_project_roundtrip_and_sink_stream_search_projection() {
         MAX,
         Serve {
             sink: Some(cfg),
-            sink_search_projection: Some(SinkTyped { view: 0, offsets: ProtoOffsetMode::Utf16 }),
+            sink_search_projection: Some(SinkSearch {
+                on: SinkTyped { view: 0, offsets: ProtoOffsetMode::Utf16 },
+                measure_quality: false,
+            }),
             ..Serve::default()
         },
     )
@@ -233,6 +236,7 @@ async fn grpc_project_roundtrip_and_sink_stream_search_projection() {
             pii_output: None,
             binding: None,
             analyzer_config_digest: Vec::new(),
+            measure_quality: false,
         })
         .await
         .unwrap()

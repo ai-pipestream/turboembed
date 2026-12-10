@@ -293,6 +293,12 @@ commit before them must be regenerated where a line says
   calls per second with batching off and on (docs/grpc.md, Request
   batching) (#3585).
 
+- `turbo-bench sessions` records the server's `AnalyzeDocumentProgressive`
+  documents per second and latency with a `turbo:gliner` step under 1, 2
+  and 4 concurrent streams, a GLiNER package served with one encoder
+  session and with several, with the device memory each load took and
+  the host's load (docs/benchmarks.md, "Session records") (#3684).
+
 - HTTP/JSON routes for outside callers: `--http-listen ADDR:PORT` (or
   `TURBO_KSERVE_HTTP_LISTEN`) answers OpenAI-style `POST /v1/embeddings`
   (text or token input, `float` or `base64` vectors, `dimensions`) and
@@ -302,6 +308,41 @@ commit before them must be regenerated where a line says
   certificates, bearer tokens, message limits, `x-turbo-priority` lanes
   and `grpc-timeout` deadlines. Off unless set; services inside the
   system call gRPC (docs/http-json.md) (#3663).
+
+- HTTP/JSON routes `POST /v1/rerank` (the Cohere v2 and Jina rerank
+  request: `query`, `documents`, `top_n`, `return_documents`,
+  `relevant_spans`) and `POST /v1/chunks` (a text cut into chunks sized
+  for a model, with exact offsets in UTF-8, UTF-16 or code points, token
+  counts and each chunk's vector) on the `--http-listen` listener. Each
+  is an adapter over a gRPC call (`RerankAndHighlight`,
+  `AnalyzeDocumentProgressive`) and answers that call's scores, spans,
+  offsets and vectors exactly, under the same TLS, tokens, limits,
+  priority lanes and deadlines (docs/http-json.md) (#3691).
+
+- `RerankAndHighlightRequest` gains `top_n` (answer only the best
+  results) and `highlight_min_score` (leave out highlights scoring under
+  a floor), and `AnalyzePipelineRequest` gains `chunk_budget`
+  (`ChunkBudget`: `max_tokens`, `target_tokens`) to size the chunks
+  `turbo:chunker` cuts under listed steps or a profile. All three are
+  additive: unset, each call answers as before (docs/grpc-analysis.md)
+  (#3691).
+
+- `RerankAndHighlightResponse.rerank_input_tokens` (field 6): the tokens
+  the candidates gave the rerank model, every window of every candidate
+  scored, from the pair encoding the call makes; highlight passes are
+  not counted. `POST /v1/rerank` answers it as `meta.tokens.input_tokens`
+  and `usage.total_tokens`. The C API gains `turbo_session_pair_tokens`,
+  the per-pair counts after `turbo_rerank_write_pairs`. Both additive
+  (docs/grpc-analysis.md, docs/reranking.md) (#3745).
+
+- `TypedResultOptions.chunk_text` (field 3) asks the progressive typed
+  projection to fill `ChunkAnnotation.text` (field 12) on every chunk:
+  `raw_text` from the chunk's first span to its last, so a client need
+  not slice by UTF-16 or code point offsets itself. A projection whose
+  text is withheld for PII has no chunk to fill. `POST /v1/chunks`
+  takes `return_text` and answers each row's `text` from it. Both
+  additive: unset, the answers are as before (docs/grpc-analysis.md,
+  docs/http-json.md) (#3692).
 
 - `ModelInfer` answers a `TASK_EMBED` request with an `input_tokens`
   response parameter: the tokens its rows gave the model, from the
@@ -704,6 +745,14 @@ In what a release holds:
   the Java Maven stub artifact and the Python wheel, generated with
   pinned `protoc`, gRPC and protobuf versions (docs/release.md); this is
   the first tag to carry them (#1345, #1366).
+- `turboembed-<version>-py3-none-any.whl`, the Python client library
+  over the gRPC API (`clients/python/turboembed`): typed embeddings
+  (`ModelInfer`, split at the model's `max_batch`), reranking with
+  highlights (`RerankAndHighlight`) and document analysis
+  (`AnalyzeDocumentProgressive`, spans in code points), with bearer
+  tokens, TLS and mutual TLS, priority lanes and deadlines on every call.
+  It requires `turboembed-proto` of the same version and runs no model in
+  the Python process (#3733).
 - The model zoo image, `server/Dockerfile.zoo`, with its docker compose
   file and RustFS, built from the tree; the release does not publish it
   (docs/zoo-container.md) (#1685, #1692).
@@ -726,6 +775,18 @@ In what a release holds:
   source text; under `rewritten_text` alone they are `WITHHELD`. Fields
   1 to 9 of the summary keep their meaning (docs/grpc-analysis.md)
   (#3662).
+- `ProjectSearchDocumentRequest.measure_quality`: the projection
+  measures the source view and the target view for
+  `SearchQualitySummary.views` where the document holds no measurement
+  of that view alone, as `turbo:noise`, `turbo:artifacts` and
+  `turbo:text_quality` instances named `search:original` and
+  `search:rewritten`, each from its own view's text, sentences and
+  tokens. Off by default; a view whose text may not leave is not
+  measured, and asking grants nothing. `--sink-search-quality`
+  (`TURBO_KSERVE_SINK_SEARCH_QUALITY`) asks the same of the sink's
+  search projection, and `Serve::sink_search_projection` is now a
+  `SinkSearch` (docs/grpc-analysis.md, docs/quality-consumers.md)
+  (#3690).
 
 ### Changed
 
@@ -815,9 +876,27 @@ In what a release holds:
   device index still opens one (#2600).
 - `turbo-kserve` on stop waits at most 5 seconds for open calls, then
   cuts them, so a stream nobody closes no longer holds the stop (#2352).
+- `turbo-kserve`: a GLiNER or GLiNER2 package with a core encoder
+  bundle opens the model's `sessions` encoder sessions and a call takes
+  an idle one, where every call used to wait on a single session.
+  `max_batch` on a GLiNER package encodes that many windows of a long
+  document in one run (0 and 1 keep one window a run), and `max_seq`
+  below the bundle's becomes the package's `context_limit`; a value
+  over the bundle's, or `max_batch` over 1 on a GLiNER2 package, is
+  refused at load with `TURBO_E_UNSUPPORTED_OPTION`. `Capabilities`
+  `batch_limit` and `ModelMetadata` `session_info.max_batch` report the
+  session's limit, and the device session gauges count each session
+  (#3684).
 
 ### Fixed
 
+- `ProjectSearchDocument` assigns model references in the same order
+  for a document and its exported graph, so direct projections, RPC
+  replies and sink items agree byte for byte. References now follow
+  full layer name and instance name, not the order the steps ran, so
+  a document can number its `m0`, `m1`, ... differently than before;
+  match rows to models by reference within one answer. The graph
+  digest and result ID stay the same (#3783).
 - `AnalyzeDocumentProgressive`: the rule sentence step of the built-in
   profiles (`turbo-sentdetect:rules`) keeps an English abbreviation
   inside its sentence. It was built for the tag `eng`, which selects no

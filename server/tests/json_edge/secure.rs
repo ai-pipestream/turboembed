@@ -4,8 +4,10 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::json;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::rustls::crypto::ring;
@@ -48,15 +50,9 @@ impl Drop for Pems {
     }
 }
 
-/// One request over TLS to `addr`, trusting the test server CA and
+/// Connects a TLS stream to `addr`, trusting the test server CA and
 /// presenting the test client certificate when `identity` says so.
-async fn https(
-    addr: SocketAddr,
-    identity: bool,
-    method: &str,
-    path: &str,
-    body: Option<&[u8]>,
-) -> std::io::Result<Reply> {
+async fn connect_tls(addr: SocketAddr, identity: bool) -> std::io::Result<tokio_rustls::client::TlsStream<TcpStream>> {
     let mut roots = RootCertStore::empty();
     roots.add(CertificateDer::from_pem_slice(SERVER_CA_PEM.as_bytes()).unwrap()).unwrap();
     let builder = ClientConfig::builder_with_provider(Arc::new(ring::default_provider()))
@@ -72,7 +68,19 @@ async fn https(
     };
     let tcp = TcpStream::connect(addr).await?;
     let name = ServerName::try_from("localhost").unwrap();
-    let stream = TlsConnector::from(Arc::new(config)).connect(name, tcp).await?;
+    TlsConnector::from(Arc::new(config)).connect(name, tcp).await
+}
+
+/// One request over TLS to `addr`, trusting the test server CA and
+/// presenting the test client certificate when `identity` says so.
+async fn https(
+    addr: SocketAddr,
+    identity: bool,
+    method: &str,
+    path: &str,
+    body: Option<&[u8]>,
+) -> std::io::Result<Reply> {
+    let stream = connect_tls(addr, identity).await?;
     send(stream, method, path, &[JSON], body).await
 }
 
@@ -110,6 +118,111 @@ async fn a_client_ca_asks_json_callers_for_a_certificate_too() {
     for (method, path, body) in [("GET", MODELS, None), ("POST", EMBEDDINGS, Some(body.as_bytes()))] {
         let anonymous = https(addr, false, method, path, body).await;
         assert!(anonymous.is_err(), "{anonymous:?}");
+    }
+    s.stop().await;
+}
+
+/// A TLS client that completes the handshake and sends only half a
+/// request head is closed by the listener once the head-read timer fires.
+#[tokio::test(start_paused = true)]
+async fn a_slow_request_head_over_tls_is_closed_within_the_timer() {
+    let pems = Pems::write("slow-head");
+    let (s, addr) = serve_tls(pems.config(false)).await;
+    let mut stream = connect_tls(addr, false).await.unwrap();
+    stream.write_all(b"GET /v1/models HTTP/1.1\r\nHost: loc").await.unwrap();
+    stream.flush().await.unwrap();
+
+    for _ in 0..50 {
+        tokio::task::yield_now().await;
+    }
+    assert!(tls_still_open(&mut stream), "TLS head closed before the 10 second timer");
+    tokio::time::advance(Duration::from_secs(11)).await;
+
+    let mut buf = Vec::new();
+    let closed = tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut buf))
+        .await
+        .expect("TLS listener did not close stalled head connection");
+    // Dropping the server's TlsStream closes the socket (EOF or UnexpectedEof).
+    if let Err(e) = &closed {
+        assert_eq!(e.kind(), std::io::ErrorKind::UnexpectedEof, "unexpected TLS close error: {e:?}");
+    }
+    assert!(buf.is_empty(), "expected no HTTP response body, got {} bytes", buf.len());
+
+    assert_eq!(https(addr, false, "GET", MODELS, None).await.unwrap().status, 200);
+    s.stop().await;
+}
+
+/// Pending means the listener has neither answered nor closed. One poll
+/// with a noop waker, so a paused runtime is not parked on the head timer.
+fn tls_still_open(stream: &mut tokio_rustls::client::TlsStream<TcpStream>) -> bool {
+    let waker = std::task::Waker::noop();
+    let mut cx = std::task::Context::from_waker(waker);
+    let mut buf = [0u8; 64];
+    let mut read = tokio::io::ReadBuf::new(&mut buf);
+    std::pin::Pin::new(stream).poll_read(&mut cx, &mut read).is_pending()
+}
+
+/// A TLS head that is still unfinished at 9 seconds is open, and one
+/// that then finishes is served. Real time resumes for the rest of the
+/// head so the IO driver can deliver it before the paused clock jumps
+/// the remaining second onto the timer. The plain listener covers the
+/// close after 10 seconds with the same builder.
+#[tokio::test]
+async fn a_request_head_inside_the_window_is_served_over_tls() {
+    let pems = Pems::write("inside-head");
+    let (s, addr) = serve_tls(pems.config(false)).await;
+    tokio::time::pause();
+    let mut stream = connect_tls(addr, false).await.unwrap();
+    stream.write_all(b"GET /v1/models HTTP/1.1\r\nHost: ").await.unwrap();
+    stream.flush().await.unwrap();
+    for _ in 0..50 {
+        tokio::task::yield_now().await;
+    }
+    tokio::time::advance(Duration::from_secs(9)).await;
+    assert!(tls_still_open(&mut stream), "TLS head closed before 10 seconds");
+    tokio::time::resume();
+    stream.write_all(b"127.0.0.1\r\n\r\n").await.unwrap();
+    stream.flush().await.unwrap();
+    let reply = crate::timeouts::read_one(&mut stream).await;
+    assert_eq!(reply.status, 200, "a TLS head completed inside 10 seconds is served");
+    s.stop().await;
+}
+
+/// Idle keep-alive on TLS is the same 10 second head timer as plain TCP.
+#[tokio::test]
+async fn a_second_kept_alive_request_works_over_tls_until_the_idle_timer() {
+    let pems = Pems::write("keep-alive");
+    let (s, addr) = serve_tls(pems.config(false)).await;
+    tokio::time::pause();
+    let mut stream = connect_tls(addr, false).await.unwrap();
+    let head = b"GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
+    stream.write_all(head).await.unwrap();
+    stream.flush().await.unwrap();
+    let first = crate::timeouts::read_one(&mut stream).await;
+    assert_eq!(first.status, 200);
+    for _ in 0..50 {
+        tokio::task::yield_now().await;
+    }
+    tokio::time::advance(Duration::from_secs(9)).await;
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+    stream.write_all(head).await.unwrap();
+    stream.flush().await.unwrap();
+    let second = crate::timeouts::read_one(&mut stream).await;
+    assert_eq!(second.status, 200, "a second TLS request inside the idle window is served");
+    for _ in 0..50 {
+        tokio::task::yield_now().await;
+    }
+    tokio::time::advance(Duration::from_secs(11)).await;
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+    let mut buf = [0u8; 32];
+    match stream.read(&mut buf).await {
+        Ok(0) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {}
+        other => panic!("expected the TLS listener to close the idle connection, got {other:?}"),
     }
     s.stop().await;
 }

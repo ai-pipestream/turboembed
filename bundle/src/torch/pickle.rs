@@ -1,10 +1,12 @@
 //! The pickled state dict of a `torch.save` checkpoint, read by a small
 //! stack machine that knows only the opcodes and globals such a state dict
-//! uses. Nothing is imported or called: a global is one of three names
-//! (`collections.OrderedDict`, `torch.FloatStorage`,
-//! `torch._utils._rebuild_tensor_v2`), and `REDUCE` and `BINPERSID` build
-//! data from them. Any other opcode or global is an error.
+//! uses. Nothing is imported or called: a global is one of five names
+//! (`collections.OrderedDict`, `torch.FloatStorage`, `torch.HalfStorage`,
+//! `torch.BFloat16Storage`, `torch._utils._rebuild_tensor_v2`), and
+//! `REDUCE` and `BINPERSID` build data from them. Any other opcode or
+//! global is an error.
 
+use super::Dtype;
 use crate::Result;
 
 /// A tensor the pickle describes: where its values are and how they lie.
@@ -12,6 +14,8 @@ use crate::Result;
 pub struct TensorRef {
     /// The storage's file under `data/` in the archive.
     pub key: String,
+    /// Element dtype of the storage.
+    pub dtype: Dtype,
     /// The storage's length in values.
     pub numel: u64,
     pub offset: u64,
@@ -23,6 +27,8 @@ pub struct TensorRef {
 enum Global {
     OrderedDict,
     FloatStorage,
+    HalfStorage,
+    BFloat16Storage,
     RebuildTensor,
 }
 
@@ -36,7 +42,7 @@ enum Value {
     Tuple(Vec<Value>, Size),
     Dict(Vec<(Value, Value)>),
     Global(Global),
-    Storage { key: String, numel: u64 },
+    Storage { key: String, dtype: Dtype, numel: u64 },
     Tensor(TensorRef),
 }
 
@@ -157,7 +163,7 @@ fn reduce(callable: Value, args: Value) -> Result<Value> {
         (Value::Global(Global::RebuildTensor), [storage, offset, size, stride, Value::Bool(_), hooks, rest @ ..])
             if rest.len() <= 1 =>
         {
-            let Value::Storage { key, numel } = storage else {
+            let Value::Storage { key, dtype, numel } = storage else {
                 return Err("pickle: a tensor without a storage".into());
             };
             if !matches!(hooks, Value::Dict(h) if h.is_empty()) {
@@ -165,6 +171,7 @@ fn reduce(callable: Value, args: Value) -> Result<Value> {
             }
             Ok(Value::Tensor(TensorRef {
                 key: key.clone(),
+                dtype: *dtype,
                 numel: *numel,
                 offset: nat(offset, "a storage offset")?,
                 size: nats(size, "a tensor size")?,
@@ -175,19 +182,23 @@ fn reduce(callable: Value, args: Value) -> Result<Value> {
     }
 }
 
-/// A persistent id: `("storage", torch.FloatStorage, key, location, numel)`.
+/// A persistent id: `("storage", torch.<Float|Half|BFloat16>Storage, key, location, numel)`.
 fn persistent(pid: Value) -> Result<Value> {
     match pid {
         Value::Tuple(t, _) => match t.as_slice() {
-            [Value::Str(kind), Value::Global(Global::FloatStorage), Value::Str(key), Value::Str(_), numel]
-                if kind == "storage" =>
-            {
+            [Value::Str(kind), Value::Global(storage), Value::Str(key), Value::Str(_), numel] if kind == "storage" => {
+                let dtype = match storage {
+                    Global::FloatStorage => Dtype::F32,
+                    Global::HalfStorage => Dtype::F16,
+                    Global::BFloat16Storage => Dtype::Bf16,
+                    _ => return Err("pickle: a persistent id other than an F32, F16, or BF16 storage".into()),
+                };
                 if key.is_empty() || !key.bytes().all(|c| c.is_ascii_alphanumeric()) {
                     return Err(format!("pickle: storage key {key:?}"));
                 }
-                Ok(Value::Storage { key: key.clone(), numel: nat(numel, "a storage length")? })
+                Ok(Value::Storage { key: key.clone(), dtype, numel: nat(numel, "a storage length")? })
             }
-            _ => Err("pickle: a persistent id other than an F32 storage".into()),
+            _ => Err("pickle: a persistent id other than an F32, F16, or BF16 storage".into()),
         },
         _ => Err("pickle: a persistent id that is not a tuple".into()),
     }
@@ -224,6 +235,8 @@ pub fn state_dict(bytes: &[u8]) -> Result<Vec<(String, TensorRef)>> {
                 stack.push(Value::Global(match (module.as_str(), name) {
                     ("collections", "OrderedDict") => Global::OrderedDict,
                     ("torch", "FloatStorage") => Global::FloatStorage,
+                    ("torch", "HalfStorage") => Global::HalfStorage,
+                    ("torch", "BFloat16Storage") => Global::BFloat16Storage,
                     ("torch._utils", "_rebuild_tensor_v2") => Global::RebuildTensor,
                     _ => return Err(format!("pickle: global {module}.{name} is not read")),
                 }));
