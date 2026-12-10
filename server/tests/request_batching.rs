@@ -180,7 +180,7 @@ async fn a_deadline_shorter_than_the_window_runs_at_once() {
     assert!(pressed.is_ok(), "answered inside its deadline, not held for the window: {pressed:?}");
     assert!(took < window, "pressed call waited for the window: {took:?}");
     let pressed_wait = model_metric(&s, "turbo_kserve_model_queue_wait_seconds_sum", ",priority=\"bulk\"");
-    assert!(pressed_wait < window.as_secs_f64(), "pressed call spent the window in the queue: {pressed_wait}");
+    assert!(pressed_wait < deadline.as_secs_f64(), "pressed call spent its deadline in the queue: {pressed_wait}");
 
     let started = Instant::now();
     let patient = call(k.clone(), embed("patient", &["no hurry"], &[]), None, None).await;
