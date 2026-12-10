@@ -82,6 +82,38 @@ pub(crate) fn starts_colon_clock(text: &str) -> bool {
     hour_len > 0 && matches!(text.as_bytes().get(hour_len..), Some([b':', b'0'..=b'9', ..]))
 }
 
+/// The token after a bare `la` or `las` hour, so a query window can show
+/// the grammar `2 personas` and `2, personas`. A colon clock (`2:00`) and
+/// a dotted clock (`14.45`) are already explicit and stay put. When the
+/// hour is the last token, a following `%` is still included.
+pub(crate) fn bare_hour_follower_end(text: &str, starts: &[u32], ends: &[u32], tok_hi: usize) -> Option<usize> {
+    let hour = tok_hi.checked_sub(1)?;
+    let article = hour.checked_sub(1)?;
+    let word = |i: usize| &text[starts[i] as usize..ends[i] as usize];
+    if !word(article).eq_ignore_ascii_case("la") && !word(article).eq_ignore_ascii_case("las") {
+        return None;
+    }
+    if !is_bare_hour_token(word(hour)) {
+        return None;
+    }
+    if let Some(end) = ends.get(tok_hi) {
+        return Some(*end as usize);
+    }
+    let rest = &text[ends[hour] as usize..];
+    let trimmed = rest.trim_start();
+    trimmed.starts_with('%').then(|| text.len() - trimmed.len() + 1)
+}
+
+/// A bare hour in digits (`2`, `14`) or words (`dos`, `doce`).
+fn is_bare_hour_token(tok: &str) -> bool {
+    if tok.bytes().all(|b| b.is_ascii_digit()) {
+        return (1..=2).contains(&tok.len()) && tok.parse::<u16>().is_ok_and(|h| h <= 23);
+    }
+    ["una", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce"]
+        .iter()
+        .any(|hour| tok.eq_ignore_ascii_case(hour))
+}
+
 /// Include the first following word and intervening punctuation so the
 /// grammar can tell a clause boundary from a noun following the hour.
 pub(crate) fn spanish_signed_window_end(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> usize {

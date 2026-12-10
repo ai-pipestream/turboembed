@@ -24,8 +24,24 @@ fn a_number_before_a_counted_noun_is_no_clock() {
         "A LAS DOS NIÑAS",
         "Se lo entregó a las dos empresas.",
         "a las 2\u{a0}organizaciones",
+        "a las\u{a0}2 personas",
+        "a las 2\u{202f}personas",
         "a las 3 por ciento",
         "a las 3%",
+        "a la una persona",
+        "a la 1 persona",
+        "Se lo di a la una persona",
+        "a las dos persona",
+        "a la una personas",
+        "A LA UNA PERSONA",
+        "a las dos pa\u{0301}ginas",
+        "a las dos nin\u{0303}as",
+        "a la una pa\u{0301}gina",
+        "A LAS DOS PA\u{0301}GINAS",
+        "a los dos personas",
+        "los dos personas",
+        "el 2 personas",
+        "a el dos personas",
     ] {
         let times = annotator.find(text, ViewId::SOURCE, None);
         assert!(times.kind.is_empty(), "{text}: {:?}", times.kind);
@@ -49,6 +65,22 @@ fn bare_hours_keep_clock_endings_and_explicit_times() {
         ("a las 2 UTC+2", "2 UTC+2", "T02+02:00"),
         ("a las dos zona horaria del Pacífico", "dos zona horaria del Pacífico", "T02-08:00"),
         ("a las dos EST", "dos EST", "T02-05:00"),
+        ("a las 2:00 personas", "2:00", "T02:00"),
+        ("a las 2.00 personas", "2.00", "T02:00"),
+        ("a las 14.45 personas", "14.45", "T14:45"),
+        ("A las dos, personas salen.", "dos", "T02"),
+        ("A las dos. Personas llegaron.", "dos", "T02"),
+        ("a las 2. personas", "2", "T02"),
+        ("a las dos,personas", "dos", "T02"),
+        ("a las dos llamas", "dos", "T02"),
+        ("a las tres sales", "tres", "T03"),
+        ("a las dos gatas", "dos", "T02"),
+        ("a las dos EST personas", "dos EST", "T02-05:00"),
+        ("a las 2 UTC+2 personas", "2 UTC+2", "T02+02:00"),
+        ("a la una", "una", "T01"),
+        ("a la una en punto", "una en punto", "T01"),
+        ("a la una de la tarde", "una de la tarde", "T13"),
+        ("a la una puedes llamarme", "una", "T01"),
     ] {
         let times = annotator.find(text, ViewId::SOURCE, None);
         let rows: Vec<_> =
@@ -99,4 +131,61 @@ fn a_new_phrase_after_a_clock_keeps_the_hour() {
     let rows: Vec<_> =
         times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex)).collect();
     assert_eq!(rows, [("3", TimeKind::Time, "T03"), ("cada día", TimeKind::Set, "P1D")]);
+}
+
+fn rows(text: &str) -> Vec<(String, TimeKind, String)> {
+    let reference = turbo_analysis_layers::DateTime::parse("2026-07-14T12:00");
+    let annotator = TimeAnnotator::spanish().with_time_zones(Region::Unspecified);
+    let times = annotator.find(text, ViewId::SOURCE, reference);
+    times
+        .spans
+        .iter()
+        .map(|(i, s)| (text[s.range()].to_owned(), times.get(i).kind, times.get(i).timex.to_owned()))
+        .collect()
+}
+
+/// A date, a part of the day, or a set in front of the hour must not keep
+/// the clock when the number counts a known noun. The hour stays when the
+/// next word is not that noun, and an explicit clock stays either way.
+#[test]
+fn a_counted_noun_does_not_attach_a_bare_hour_to_a_date() {
+    for (with_noun, alone) in [
+        ("hoy a las dos personas", "hoy"),
+        ("hoy a las 2 personas", "hoy"),
+        ("hoy a la una persona", "hoy"),
+        ("mañana a las 3 niñas", "mañana"),
+        ("el lunes a las dos empresas", "el lunes"),
+        ("hoy a las 3%", "hoy"),
+        ("hoy a las 3 por ciento", "hoy"),
+        ("esta tarde a las dos personas", "esta tarde"),
+        ("cada día a las 2 personas", "cada día"),
+        ("lunes a las dos personas", "lunes"),
+    ] {
+        assert_eq!(rows(with_noun), rows(alone), "{with_noun}");
+    }
+    assert_eq!(rows("hoy a las dos"), [("hoy a las dos".to_owned(), TimeKind::DateTime, "2026-07-14T02".to_owned())]);
+    assert_eq!(
+        rows("hoy a las dos puedes llamarme"),
+        [("hoy a las dos".to_owned(), TimeKind::DateTime, "2026-07-14T02".to_owned())]
+    );
+    assert_eq!(
+        rows("hoy a las 2:00 personas"),
+        [("hoy a las 2:00".to_owned(), TimeKind::DateTime, "2026-07-14T02:00".to_owned())]
+    );
+    assert_eq!(
+        rows("hoy a las 14.45 personas"),
+        [("hoy a las 14.45".to_owned(), TimeKind::DateTime, "2026-07-14T14:45".to_owned())]
+    );
+    assert_eq!(
+        rows("hoy a las 2 EST personas"),
+        [("hoy a las 2 EST".to_owned(), TimeKind::DateTime, "2026-07-14T02-05:00".to_owned())]
+    );
+    assert_eq!(rows("a las dos personas a las tres"), [("tres".to_owned(), TimeKind::Time, "T03".to_owned())]);
+    assert_eq!(
+        rows("hoy a las dos personas a las tres"),
+        [
+            ("hoy".to_owned(), TimeKind::Date, "2026-07-14".to_owned()),
+            ("tres".to_owned(), TimeKind::Time, "T03".to_owned()),
+        ]
+    );
 }
