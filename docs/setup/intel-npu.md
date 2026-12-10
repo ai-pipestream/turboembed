@@ -120,4 +120,6 @@ had, not as switches.
 `cargo build --release -p turbo-kserve --features npu`, then
 [../grpc.md](../grpc.md). Set each model's `max_seq` to the IR's
 `fixed_seq`, and have clients send `max_tokens` when texts may be
-longer.
+longer. GLiNER and GLiNER2 (`FAMILY_DEBERTA_V2`) packages are not yet
+supported on the NPU backend; see
+[../gliner.md#device-and-precision-in-the-server](../gliner.md#device-and-precision-in-the-server).
