@@ -308,7 +308,10 @@ where they choose a reading:
   `the`) before `business day` or `working day` resolves as
   `1 business day after today`. From Friday, `next business day at 3pm`
   names Monday at 15:00, and `next business day morning` names Monday
-  from 08:00 to noon. Recurrences such as `every weekday` name the days
+  from 08:00 to noon. A bare weekday at the end of a range is relative
+  to that business day. On Friday, `from next business day until Friday`
+  runs from Monday to the Friday of that new week.
+  Recurrences such as `every weekday` name the days
   themselves and do not count. A window of business days holds that many working days, counting its
   first day when that is a weekday, and ends the day after the last:
   `within 3 business days` from a Wednesday ends on Saturday and from a
