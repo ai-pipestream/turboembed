@@ -273,6 +273,11 @@ fn push(
         if let Timex::Range(_, _, d) = alt.timex {
             duration_ms = Some(d.millis());
         }
+        // With no date, a start at hour 24 (`T24`) is midnight, second 0 of
+        // the day. An end at hour 24 stays 86400, the end of the day.
+        if r.kind.is_time_of_day() && start == Some(DAY_SECONDS) {
+            start = Some(0);
+        }
         if let (Some((date, edge)), Some(s), Some(e)) = (range_end, start, end) {
             let exclusive = if edge == Edge::Start { exclusive_end(date, e)? } else { e };
             end = Some(exclusive);
