@@ -419,46 +419,15 @@ fn is_es_number_word(lower: &str) -> bool {
 
 /// A Spanish cardinal from one through thirty. The clock window also
 /// recognizes the multiword day `treinta y uno`.
+#[rustfmt::skip]
 pub(crate) fn is_es_day_number(lower: &str) -> bool {
-    matches!(
-        lower,
-        "uno"
-            | "dos"
-            | "tres"
-            | "cuatro"
-            | "cinco"
-            | "seis"
-            | "siete"
-            | "ocho"
-            | "nueve"
-            | "diez"
-            | "once"
-            | "doce"
-            | "trece"
-            | "catorce"
-            | "quince"
-            | "dieciseis"
-            | "dieciséis"
-            | "diecisiete"
-            | "dieciocho"
-            | "diecinueve"
-            | "veinte"
-            | "veintiun"
-            | "veintiún"
-            | "veintiuno"
-            | "veintiuna"
-            | "veintidos"
-            | "veintidós"
-            | "veintitres"
-            | "veintitrés"
-            | "veinticuatro"
-            | "veinticinco"
-            | "veintiseis"
-            | "veintiséis"
-            | "veintisiete"
-            | "veintiocho"
-            | "veintinueve"
-            | "treinta"
+    matches!(lower,
+        "uno" | "dos" | "tres" | "cuatro" | "cinco" | "seis" | "siete" | "ocho" | "nueve" | "diez"
+            | "once" | "doce" | "trece" | "catorce" | "quince" | "dieciseis" | "dieciséis"
+            | "diecisiete" | "dieciocho" | "diecinueve" | "veinte" | "veintiun" | "veintiún"
+            | "veintiuno" | "veintiuna" | "veintidos" | "veintidós" | "veintitres" | "veintitrés"
+            | "veinticuatro" | "veinticinco" | "veintiseis" | "veintiséis" | "veintisiete"
+            | "veintiocho" | "veintinueve" | "treinta"
     )
 }
 
