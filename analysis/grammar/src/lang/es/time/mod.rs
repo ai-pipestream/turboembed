@@ -85,13 +85,16 @@ const TIME_OUTPUT: [Dim; 17] =
 
 /// The Spanish time grammar.
 pub struct SpanishTimes {
-    lexicon: OnceLock<Lexicon>,
+    query: bool,
 }
 
-/// The one instance; its lexicon and rules are put together on first use.
-pub static SPANISH_TIMES: SpanishTimes = SpanishTimes { lexicon: OnceLock::new() };
+/// The document grammar preserves the Recognizers-Text modifier names.
+pub static SPANISH_TIMES: SpanishTimes = SpanishTimes { query: false };
+pub(crate) static SPANISH_QUERY_TIMES: SpanishTimes = SpanishTimes { query: true };
 
+static LEXICON: OnceLock<Lexicon> = OnceLock::new();
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
+static QUERY_RULES: OnceLock<Vec<Rule>> = OnceLock::new();
 
 impl WordForms for SpanishTimes {
     fn folds(&self) -> bool {
@@ -105,17 +108,29 @@ impl WordForms for SpanishTimes {
 
 impl Grammar for SpanishTimes {
     fn name(&self) -> &'static str {
-        "es-times"
+        if self.query { "es-query-times" } else { "es-times" }
     }
 
     fn lexicon(&self) -> &Lexicon {
-        crate::lang::concat_lexicon(&self.lexicon, super::lexicon::ENTRIES, || lexicon::ENTRIES.to_vec())
+        crate::lang::concat_lexicon(&LEXICON, super::lexicon::ENTRIES, || lexicon::ENTRIES.to_vec())
     }
 
     fn rules(&self) -> &'static [Rule] {
+        let [before, starting, after] = range::rule_parts(self.query);
+        let cell = if self.query { &QUERY_RULES } else { &RULES };
         crate::lang::concat_rules(
-            &RULES,
-            &[SPANISH.rules(), clock::RULES, date::RULES, compose::RULES, duration::RULES, set::RULES, range::RULES],
+            cell,
+            &[
+                SPANISH.rules(),
+                clock::RULES,
+                date::RULES,
+                compose::RULES,
+                duration::RULES,
+                set::RULES,
+                before,
+                starting,
+                after,
+            ],
         )
     }
 

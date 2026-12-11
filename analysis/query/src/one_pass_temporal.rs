@@ -191,6 +191,8 @@ pub(crate) fn existing_temporal_op(t: &TemporalFilter) -> Option<QueryComparison
         (_, _, Relation::Before | Relation::Less) => Some(QueryComparisonOp::Lt),
         (_, _, Relation::Until) if t.end_inclusive => Some(QueryComparisonOp::Lte),
         (_, _, Relation::Until) => Some(QueryComparisonOp::Lt),
+        (Some(_), Some(_), Relation::Approx) => Some(QueryComparisonOp::Range),
+        (_, _, Relation::Approx) => Some(QueryComparisonOp::Eq),
         (None, Some(_), _) => Some(QueryComparisonOp::Lt),
         _ => None,
     }
