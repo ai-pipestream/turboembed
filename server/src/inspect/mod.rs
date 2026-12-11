@@ -8,6 +8,8 @@ pub mod pairwise;
 pub mod pca;
 pub mod project;
 pub(crate) mod query;
+#[cfg(test)]
+mod scale;
 pub mod stacks;
 mod strategy;
 #[cfg(feature = "full")]
