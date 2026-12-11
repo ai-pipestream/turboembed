@@ -31,6 +31,7 @@ pub(crate) fn infer_rerank(
     req: ModelInferRequest,
     held: Held,
     deadline: &Deadline,
+    parent_span: Option<&crate::otel::SpanParent>,
 ) -> Result<ModelInferResponse> {
     let (pairs, opts) = rerank_request(&req)?;
     let max_batch = loaded.slots[0].info.max_batch as usize;
@@ -45,10 +46,19 @@ pub(crate) fn infer_rerank(
     let _docs = loaded.metrics.track_docs(pairs.len().max(1), Some(loaded.device_label));
     check_before_exec(deadline, &loaded.metrics)?;
     let slot = held.slot();
+    let tok = parent_span.map(|p| p.child("tokenization"));
     slot.session.write_pairs(&pairs, &opts)?;
     let query = check_query_tokens(&slot.session.row_tokens(pairs.len())?, pairs.len())?;
+    drop(tok);
     check_before_exec(deadline, &loaded.metrics)?;
+    let mut exec = parent_span.map(|p| p.child("device_execution"));
+    if let Some(span) = &mut exec {
+        span.attr_str("device.backend", loaded.device_label.backend);
+        span.attr_str("device.name", loaded.device_label.device.to_string());
+        span.attr_int("batch.size", pairs.len() as i64);
+    }
     let result = slot.run(pairs.len())?;
+    drop(exec);
     deadline.check_alive()?;
     let first = result.info()?;
     let data = match first.placement {
@@ -61,7 +71,10 @@ pub(crate) fn infer_rerank(
     };
     let info = result.info()?;
     let vectors = Vectors { data, _result: result, _held: held };
-    scores_response(served, loaded, req.id, &info, &query, Bytes::from_owner(vectors))
+    let enc = parent_span.map(|p| p.child("result_encoding"));
+    let out = scores_response(served, loaded, req.id, &info, &query, Bytes::from_owner(vectors));
+    drop(enc);
+    out
 }
 
 /// What a rerank request asks for: its requested output checked, its

@@ -18,13 +18,12 @@ use crate::state::{Held, Loaded, Served, Slot};
 pub(super) fn batch(served: &Served, loaded: &Arc<Loaded>, held: Held, members: Vec<Member>) {
     let rows: usize = members.iter().map(|m| m.rows).sum();
     let docs = loaded.metrics.track_docs(rows.max(1), Some(loaded.device_label));
-    let reqs: Vec<&ModelInferRequest> = members.iter().map(|m| &m.req).collect();
-    let answers: Vec<Answer> = match pass(served, loaded, held.slot(), &reqs) {
+    let answers: Vec<Answer> = match pass(served, loaded, held.slot(), &members) {
         Ok(all) => all.into_iter().map(Ok).collect(),
         Err(f) if members.len() == 1 => vec![Err(f)],
         Err(_) => members.iter().map(|m| alone(served, loaded, held.slot(), m)).collect(),
     };
-    drop((reqs, docs, held));
+    drop((docs, held));
     for (m, answer) in members.into_iter().zip(answers) {
         let _ = m.reply.send(answer);
     }
@@ -36,21 +35,23 @@ fn alone(served: &Served, loaded: &Loaded, slot: &Slot, m: &Member) -> Answer {
         loaded.metrics.record_cancelled_before_exec();
         return Err(Failure::new(TURBO_E_INVALID_STATE, 0, "gRPC deadline exceeded"));
     }
-    let mut one = pass(served, loaded, slot, &[&m.req])?;
+    let mut one = pass(served, loaded, slot, std::slice::from_ref(m))?;
     one.pop().ok_or_else(|| Failure::new(TURBO_E_INTERNAL, 0, "a batch of one call answered none"))
 }
 
-fn pass(served: &Served, loaded: &Loaded, slot: &Slot, reqs: &[&ModelInferRequest]) -> Result<Vec<ModelInferResponse>> {
+fn pass(served: &Served, loaded: &Loaded, slot: &Slot, members: &[Member]) -> Result<Vec<ModelInferResponse>> {
+    let reqs: Vec<&ModelInferRequest> = members.iter().map(|m| &m.req).collect();
+    let parents: Vec<Option<crate::otel::SpanParent>> = members.iter().map(|m| m.span.clone()).collect();
     let answers = match loaded.task {
-        TURBO_TASK_EMBED => crate::kserve::embed_members(served, loaded, slot, reqs)?,
-        TURBO_TASK_RERANK => crate::tasks::rerank_members(served, loaded, slot, reqs)?,
+        TURBO_TASK_EMBED => crate::kserve::embed_members(served, loaded, slot, &reqs, &parents)?,
+        TURBO_TASK_RERANK => crate::tasks::rerank_members(served, loaded, slot, &reqs, &parents)?,
         other => return Err(Failure::new(TURBO_E_UNSUPPORTED_TASK, 0, format!("task {other} is not batched"))),
     };
-    if answers.len() != reqs.len() {
+    if answers.len() != members.len() {
         return Err(Failure::new(
             TURBO_E_INTERNAL,
             0,
-            format!("{} answers for a batch of {} calls", answers.len(), reqs.len()),
+            format!("{} answers for a batch of {} calls", answers.len(), members.len()),
         ));
     }
     Ok(answers)

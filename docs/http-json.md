@@ -332,7 +332,8 @@ the events of the stream as they happen are on the gRPC call.
 
 | Header | Meaning |
 |---|---|
-| `Authorization: Bearer TOKEN` | Required when the server has bearer tokens (`--bearer-token`, `--admin-bearer-token`): the tokens that open the route's gRPC call open the route. A missing or wrong token is a 401 on every path of the listener. |
+| `Authorization: Bearer TOKEN` | Required when the server has bearer tokens (`--bearer-token`, `--admin-bearer-token`): the tokens that open the route's gRPC call open the route. A missing or wrong token is a 401 on every API path of the listener. `GET /livez` and `GET /readyz` (and `GET /readyz?model=NAME`) are exempt and answer plain text with no model data. |
+| `traceparent` | Optional W3C trace context forwarded to `ModelInfer` when OTLP trace export is enabled ([grpc.md](grpc.md)). |
 | `x-turbo-priority: interactive` or `bulk` | The priority lane the request waits in for a session, as on gRPC ([grpc.md](grpc.md)). With the header absent, `POST /v1/embeddings` does not wait: a model with every session busy answers 429 at once (on a model with request batching it waits with the `bulk` calls instead). `POST /v1/rerank` and `POST /v1/chunks`, when they wait for a session, queue as `interactive`, as `RerankAndHighlight` and `AnalyzeDocumentProgressive` do; a rerank with no documents and chunks with `return_embeddings: false` take no session and do not wait. |
 | `grpc-timeout` | The request's deadline, in gRPC's own spelling (`500m` is 500 milliseconds, `2S` two seconds). A request still waiting or running when it passes is cut and answered 504. |
 

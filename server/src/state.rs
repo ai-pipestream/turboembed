@@ -158,6 +158,8 @@ pub(crate) struct State {
     pub(crate) profiles: crate::progressive::configured::Profiles,
     /// The `--batching` settings a model's load reads its own from.
     batching: Vec<crate::config::BatchingConfig>,
+    /// Optional OTLP trace exporter (`None` when tracing is off).
+    pub(crate) tracer: Option<Arc<crate::otel::Tracer>>,
     /// The gRPC methods this server answers (`capabilities::methods`),
     /// which the capability listing reports.
     pub(crate) methods: Vec<String>,
@@ -218,8 +220,15 @@ impl State {
             #[cfg(feature = "full")]
             profiles: Default::default(),
             batching: Vec::new(),
+            tracer: None,
             methods: Vec::new(),
         }
+    }
+
+    /// Attaches an OTLP trace exporter when tracing is enabled.
+    pub(crate) fn with_tracer(mut self, tracer: Option<Arc<crate::otel::Tracer>>) -> Self {
+        self.tracer = tracer;
+        self
     }
 
     /// This state batching ModelInfer calls as `batching` says.

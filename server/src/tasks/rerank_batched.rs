@@ -19,6 +19,7 @@ pub(crate) fn rerank_members(
     loaded: &Loaded,
     slot: &Slot,
     reqs: &[&ModelInferRequest],
+    parents: &[Option<crate::otel::SpanParent>],
 ) -> Result<Vec<ModelInferResponse>> {
     let mut pairs: Vec<turbo_text_pair> = Vec::new();
     let mut spans = Vec::with_capacity(reqs.len());
@@ -30,16 +31,29 @@ pub(crate) fn rerank_members(
         opts.get_or_insert(o);
     }
     let opts = opts.ok_or_else(|| Failure::new(TURBO_E_INTERNAL, 0, "a batch of no requests"))?;
+    let tok = crate::otel::SpanParent::open_all(parents, "tokenization");
     slot.session.write_pairs(&pairs, &opts)?;
     let query = check_query_tokens(&slot.session.row_tokens(pairs.len())?, pairs.len())?;
+    drop(tok);
+    let mut exec = crate::otel::SpanParent::open_all(parents, "device_execution");
+    for span in &mut exec {
+        span.attr_str("device.backend", loaded.device_label.backend);
+        span.attr_str("device.name", loaded.device_label.device.to_string());
+        span.attr_int("batch.size", pairs.len() as i64);
+    }
     let result = slot.run(pairs.len())?;
+    drop(exec);
     let (info, data) = respond::read_all(&result)?;
     drop(result);
-    reqs.iter()
+    let enc = crate::otel::SpanParent::open_all(parents, "result_encoding");
+    let answers: Result<Vec<_>> = reqs
+        .iter()
         .zip(spans)
         .map(|(req, span)| {
             let (info, data) = respond::rows_of(&info, &data, span.clone())?;
             scores_response(served, loaded, req.id.clone(), &info, &query[span], data)
         })
-        .collect()
+        .collect();
+    drop(enc);
+    answers
 }

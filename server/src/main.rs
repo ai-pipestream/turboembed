@@ -170,6 +170,7 @@ async fn main() -> ExitCode {
         metrics_listen: args.metrics_listen,
         http_listen: args.http_listen,
         batching: args.batching,
+        otlp: args.otlp,
         #[cfg(feature = "full")]
         profiles: args.profiles,
         ..Serve::default()

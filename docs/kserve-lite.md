@@ -91,6 +91,11 @@ the light build cannot keep a setting that would silently do nothing:
 --vocabulary-dir: the kserve-lite build does not serve this; it needs the full turbo-kserve (docs/kserve-lite.md)
 ```
 
+Operational settings stay: `--otlp-endpoint`, `--otlp-protocol` and the
+`OTEL_EXPORTER_OTLP_*` and `OTEL_SERVICE_NAME` variables export traces as
+in the full build, and `--metrics-listen` and `--http-listen` answer the
+`GET /livez` and `GET /readyz` probes ([grpc.md](grpc.md)).
+
 A `--config` file's `models` and `batching` are read as in the full
 build. Its `profiles` key defines analysis profiles for
 `AnalyzeDocumentProgressive`, which the light build does not serve, so a
