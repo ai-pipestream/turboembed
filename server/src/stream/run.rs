@@ -9,12 +9,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tokio::sync::OwnedSemaphorePermit;
-use turbo::{
-    TURBO_DTYPE_F32, TURBO_DTYPE_I8, TURBO_DTYPE_U8, TURBO_PLACE_HOST, TURBO_PLACE_PINNED, TURBO_PLACE_SHARED,
-    turbo_embed_options, turbo_text,
-};
+use turbo::{TURBO_DTYPE_F32, TURBO_DTYPE_I8, TURBO_DTYPE_U8, turbo_embed_options, turbo_text};
 
-use crate::api::{Failure, Output, Result, TURBO_E_INTERNAL, TURBO_E_INVALID_STATE, TURBO_E_INVALID_UTF8};
+use crate::api::{Failure, Result, TURBO_E_INTERNAL, TURBO_E_INVALID_STATE, TURBO_E_INVALID_UTF8};
 use crate::offsets::OffsetMode;
 use crate::proto::result::analyze_stream_response::Outcome as ProtoOutcome;
 use crate::proto::result::{AnalyzeOutput, AnalyzeVectors, InputBinding, InputTokens, VectorCodesResult};
@@ -22,6 +19,7 @@ use crate::results::disclosure::Disclosure;
 use crate::results::document::export_document_response;
 use crate::results::multires::MultiResRequestOptions;
 use crate::state::{Held, Loaded};
+pub(crate) use crate::stream::output::{input_tokens, read_output};
 use crate::stream::{BatchKey, Room, Shared};
 use crate::vocabulary::ResolvedVocabulary;
 
@@ -201,7 +199,7 @@ pub(crate) fn run(
         return fail(Failure::new(TURBO_E_INVALID_STATE, 0, "the client cancelled the stream"), docs, permits);
     }
     drop(texts);
-    let (dim, dtype, data) = match read(&result, docs.len()) {
+    let (dim, dtype, data) = match read_output(&result, docs.len()) {
         Ok(v) => v,
         Err(f) => return fail(f, docs, permits),
     };
@@ -231,18 +229,6 @@ pub(crate) fn run(
         })
         .collect();
     Outcome { model, version, dim, quantization, rows: Ok(rows) }
-}
-
-/// Validates one `turbo_row_tokens` entry against the `turbo.h` contract and
-/// converts it to wire `InputTokens`.
-pub(crate) fn input_tokens(t: &turbo::turbo_row_tokens) -> Result<InputTokens> {
-    let (seen, truncated) = match (t.seen_known, t.truncated) {
-        (0, 1) if t.seen == 0 => (None, true),
-        (1, 0) if t.kept == t.seen => (Some(t.seen), false),
-        (1, 1) if t.kept < t.seen => (Some(t.seen), true),
-        _ => return Err(Failure::new(TURBO_E_INTERNAL, 0, "row token counts disagree")),
-    };
-    Ok(InputTokens { kept: t.kept, seen, truncated })
 }
 
 /// Validates that `rows` carries one canonical `turbo_row_tokens` entry per
@@ -394,40 +380,6 @@ pub(crate) fn run_document_graph(
         })
         .collect();
     Outcome { model, version, dim: 0, quantization: 0, rows: Ok(rows) }
-}
-
-/// The result's whole bytes and dim, read the way the single-document
-/// call reads them, whatever placement the backend produced.
-pub(crate) fn read_output(result: &Output, want_rows: usize) -> Result<(u32, u32, Vec<u8>)> {
-    read(result, want_rows)
-}
-
-fn read(result: &Output, want_rows: usize) -> Result<(u32, u32, Vec<u8>)> {
-    let first = result.info()?;
-    let data = match first.placement {
-        TURBO_PLACE_HOST | TURBO_PLACE_PINNED | TURBO_PLACE_SHARED => {
-            let buffer = result.buffer()?;
-            let ptr = buffer.host_ptr()?;
-            let bytes = first.bytes as usize;
-            if bytes == 0 {
-                Vec::new()
-            } else {
-                let v = unsafe { std::slice::from_raw_parts(ptr.cast::<u8>(), bytes) }.to_vec();
-                drop(buffer);
-                v
-            }
-        }
-        _ => result.read(first.bytes)?,
-    };
-    let info = result.info()?;
-    if info.batch as usize != want_rows {
-        return Err(Failure::new(
-            TURBO_E_INTERNAL,
-            0,
-            format!("the result carries {} rows for {} documents", info.batch, want_rows),
-        ));
-    }
-    Ok((info.dim, info.dtype, data))
 }
 
 /// `data` as `n` rows of a result of `dtype` and `dim`, one slice each:

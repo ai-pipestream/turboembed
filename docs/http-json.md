@@ -51,6 +51,11 @@ These routes are an edge, not a second API ([AGENTS.md](../AGENTS.md)).
 | `POST /v1/rerank` | `turbo.result.v1.AnalysisService/RerankAndHighlight` ([grpc-analysis.md](grpc-analysis.md), Rerank and highlight) |
 | `POST /v1/chunks` | `turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive` ([grpc-analysis.md](grpc-analysis.md)) |
 
+The light build ([kserve-lite.md](kserve-lite.md)) does not serve
+`RerankAndHighlight` or `AnalyzeDocumentProgressive`, so its
+`POST /v1/rerank` and `POST /v1/chunks` answer what those calls answer
+there: `UNIMPLEMENTED`, a 501 whose message names the build.
+
 ### Unsupported OpenAI routes
 
 Text generation, chat completions and media endpoints are out of scope

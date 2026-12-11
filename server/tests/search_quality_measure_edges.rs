@@ -4,6 +4,8 @@
 //! a sentence split reused instead of made again, and offset conversion
 //! of the rows the document already held.
 
+#![cfg(feature = "full")]
+
 #[path = "search_quality/fixture.rs"]
 mod fixture;
 

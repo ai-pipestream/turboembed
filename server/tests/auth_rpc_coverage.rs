@@ -2,6 +2,8 @@
 //! (`TurboSearchService`, `TurboCatalogService`, `TurboTrainingService`, and
 //! `AnalysisService` admin calls) for `#2346`.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use tonic::metadata::MetadataValue;

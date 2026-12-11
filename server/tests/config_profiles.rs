@@ -4,6 +4,8 @@
 //! models when the server loads them, and keeps its definition within a
 //! version across a reload.
 
+#![cfg(feature = "full")]
+
 mod common;
 #[path = "pii_policy/common.rs"]
 mod pii;

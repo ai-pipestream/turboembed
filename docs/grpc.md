@@ -44,6 +44,10 @@ build. The cpu backend is always in. The binary is
 `target/release/turbo-kserve` and links the library statically: it
 needs nothing beside it.
 
+`--no-default-features --features kserve-lite` builds the light server:
+KServe v2, health, the catalog and `ProjectChunks`, with every other
+method `UNIMPLEMENTED` ([kserve-lite.md](kserve-lite.md)).
+
 ## Starting it
 
 ```

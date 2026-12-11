@@ -1,5 +1,7 @@
 //! Per-mention policy selection survives a same-kind overlap.
 
+#![cfg(feature = "full")]
+
 #[path = "pii_policy/common.rs"]
 mod common;
 

@@ -5,6 +5,8 @@
 //! 0) per document, and a codes document never batches with a vectors
 //! document of the same quantization.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use turbo::quantize::{self, Quantization};

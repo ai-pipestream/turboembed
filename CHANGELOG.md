@@ -269,6 +269,23 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- A light build of `turbo-kserve`: `cargo build -p turbo-kserve
+  --no-default-features --features kserve-lite` serves KServe v2
+  (`ModelInfer` and the rest of `GRPCInferenceService`), health, the
+  catalog and, of the analysis service, `Capabilities` and
+  `ProjectChunks`, and links none of the crates only the other services
+  use. Every other method answers `UNIMPLEMENTED`, and a flag or
+  variable of a service it does not serve (`--sink-*`, `--pii-*` except
+  `--pii-output-allow`, `--search-snapshot-sync`, `--training-dir`,
+  `--vocabulary-dir`) is refused at start by name. The default build is
+  the full server, behind the new default cargo feature `full`; a build
+  that passed `--no-default-features` to get the full server without
+  `catalog-http` and `tls` now adds `--features full`
+  (docs/kserve-lite.md, #2428).
+- `CapabilitiesResponse.methods` (field 7): the full gRPC path of every
+  method the server answers, sorted, so a client can tell a light build
+  from a full one and a server with a sink receiver from one without;
+  a method that is not listed answers `UNIMPLEMENTED` (#2428).
 - `/metrics` serves per-model series: session asks by priority lane and
   outcome (`turbo_kserve_model_session_requests_total`), the wait for a
   session (`turbo_kserve_model_queue_wait_seconds`) apart from each

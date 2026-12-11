@@ -1,6 +1,8 @@
 //! Wire projection and validation tests for `turbo:token-graph` (#2340)
 //! across `Utf8`, `Utf16`, and `CodePoint` offset modes and derived views.
 
+#![cfg(feature = "full")]
+
 use turbo_analysis::export::{export, import};
 use turbo_analysis::{Analyzer, Bound, Document, Key, Provenance, Span, ViewId};
 use turbo_analysis_layers::{TokenArcKind, TokenGraph};

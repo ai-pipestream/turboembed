@@ -3,6 +3,8 @@
 //! the answer the request handler gives, hold the original back the same
 //! way, and survive the generated client and the wire unchanged.
 
+#![cfg(feature = "full")]
+
 mod common;
 #[path = "search_quality/fixture.rs"]
 mod fixture;

@@ -13,8 +13,7 @@ use tokio_stream::StreamExt as _;
 use tonic::metadata::MetadataMap;
 
 use super::error::Refusal;
-use super::{Edge, Gone, chunks, cohere_embed, embeddings, rerank};
-use crate::analysis::Analysis;
+use super::{Analysis, Edge, Gone, chunks, cohere_embed, embeddings, rerank};
 use crate::api::Failure;
 use crate::deadline::{Deadline, GRPC_TIMEOUT_HEADER, deadline_status};
 use crate::kserve::Inference;

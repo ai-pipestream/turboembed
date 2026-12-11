@@ -3,6 +3,8 @@
 //! the redact step writes ages over 89 as `90+` with edits that record
 //! `PII_STRATEGY_AGE_SAFE_HARBOR` on the wire.
 
+#![cfg(feature = "full")]
+
 #[path = "pii_policy/common.rs"]
 mod common;
 #[path = "pii_redact/fixture.rs"]

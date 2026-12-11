@@ -1,3 +1,5 @@
+#![cfg(feature = "full")]
+
 #[allow(dead_code)]
 #[path = "inspect_safety/common.rs"]
 mod common;

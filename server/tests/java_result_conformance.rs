@@ -1,5 +1,7 @@
 //! The generated Java client against a Rust mTLS server and audit service.
 
+#![cfg(feature = "full")]
+
 #[allow(dead_code)]
 #[path = "pii_release/certs.rs"]
 mod certs;

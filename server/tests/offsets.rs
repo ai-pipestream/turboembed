@@ -3,6 +3,8 @@
 //! Utf8, Utf16, and CodePoint modes, with Java UTF-16 indices as
 //! the independent oracle, plus malformed-offset refusals.
 
+#![cfg(feature = "full")]
+
 use std::marker::PhantomData;
 
 use turbo_analysis::export::{DocumentGraph, export, import};

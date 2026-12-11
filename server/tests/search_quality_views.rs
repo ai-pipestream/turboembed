@@ -6,6 +6,8 @@
 //! nothing else of them. Not measured, withheld, failed and measured
 //! clean are four different answers, and a zero is always a measured zero.
 
+#![cfg(feature = "full")]
+
 #[path = "search_quality/fixture.rs"]
 mod fixture;
 

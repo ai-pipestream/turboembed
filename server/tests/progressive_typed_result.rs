@@ -3,6 +3,8 @@
 //! answer was only DocumentGraph bytes, which a proto client could read
 //! only by sending them back through InspectDocumentGraph.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use tokio_stream::StreamExt as _;

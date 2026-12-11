@@ -2,6 +2,8 @@
 //! streams complete to another serving the sink, and the sink checks each
 //! item and answers with its counts.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::net::SocketAddr;

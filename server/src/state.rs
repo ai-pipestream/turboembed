@@ -3,7 +3,16 @@
 //! and remove entries, and every listing reads the current list.
 
 mod error;
+#[cfg(feature = "full")]
 pub(crate) mod gliner;
+/// The light build serves no GLiNER or relation package: a registration
+/// is loaded when its bundle is.
+#[cfg(not(feature = "full"))]
+pub(crate) mod gliner {
+    pub(crate) fn is_loaded(m: &super::Served) -> bool {
+        m.loaded.get().is_some()
+    }
+}
 mod lifecycle;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -24,6 +33,14 @@ use crate::results::over;
 use crate::status::SESSION_DESC;
 use crate::stream;
 pub(crate) use error::LoadError;
+
+/// The stored vocabulary artifacts a registration binds; nothing in the
+/// light build, which has no vocabulary store.
+#[cfg(feature = "full")]
+pub(crate) type BoundVocabulary = crate::vocabulary::ResolvedVocabulary;
+#[cfg(not(feature = "full"))]
+#[derive(Clone, Default)]
+pub(crate) struct BoundVocabulary;
 
 /// One session of a model, with its three I32 buffers for raw token rows,
 /// each [max_batch, max_seq], placed by token_input_placement. Fields are
@@ -62,6 +79,7 @@ pub(crate) struct Loaded {
     pub(crate) model_info: turbo_model_info,
     pub(crate) embed: OnceLock<api::Result<crate::tasks::EmbedModel>>,
     pub(crate) qa: Option<crate::tasks::QaModel>,
+    #[cfg(feature = "full")]
     pub(crate) rerank_calibration: crate::results::rerank_highlight::BundleCalibration,
     pub(crate) model: Model,
     pub(crate) task: u32,
@@ -73,9 +91,10 @@ pub(crate) struct Loaded {
     /// tasks (`tasks::truncate_seq`).
     pub(crate) truncate_limit: u32,
     /// The head steps the bundle provides (`progressive::heads::available`).
+    #[cfg(feature = "full")]
     pub(crate) head_steps: Vec<String>,
     /// Stored vocabulary artifacts bound to this bundle at LoadBundle (#2013).
-    pub(crate) vocabulary: crate::vocabulary::ResolvedVocabulary,
+    pub(crate) vocabulary: BoundVocabulary,
     pub(crate) pool: SessionPool,
     pub(crate) metrics: Arc<Metrics>,
     /// This model's own series, under its served name (#3240).
@@ -90,11 +109,14 @@ pub(crate) struct Loaded {
 pub(crate) struct Served {
     pub(crate) name: String,
     pub(crate) config: ModelConfig,
-    pub(crate) vocabulary: crate::vocabulary::ResolvedVocabulary,
+    pub(crate) vocabulary: BoundVocabulary,
     pub(crate) loaded: OnceLock<Arc<Loaded>>,
+    #[cfg(feature = "full")]
     pub(crate) gliner: OnceLock<Arc<turbo_gliner::Model>>,
+    #[cfg(feature = "full")]
     pub(crate) relations: OnceLock<Arc<turbo_relation::Gliner2Relations>>,
     pub(crate) placement: OnceLock<crate::capabilities::Placement>,
+    #[cfg(feature = "full")]
     pub(crate) progressive: crate::progressive::cache::ProgressiveCache,
 }
 
@@ -120,19 +142,27 @@ pub(crate) struct State {
     /// never load the same new model twice.
     loading: Mutex<()>,
     /// The redaction policies loaded and converted at start, by id.
+    #[cfg(feature = "full")]
     pub(crate) pii_policies: crate::pii_policy::NamedPolicies,
     /// What an inline policy's key references resolve through.
+    #[cfg(feature = "full")]
     pub(crate) pii_resolver: Arc<crate::pii_policy::ServerResolver>,
     /// Digest-pinned resolver and cache over the vocabulary store (#2013).
+    #[cfg(feature = "full")]
     pub(crate) vocabulary_resolver: Arc<crate::vocabulary::VocabularyResolver>,
     /// The analyzers AnalyzeQuery has built, by profile.
+    #[cfg(feature = "full")]
     pub(crate) query_analyzers: crate::results::analyze_query::AnalyzerCache,
     /// The operator's analysis profiles from the config file (#3523).
+    #[cfg(feature = "full")]
     pub(crate) profiles: crate::progressive::configured::Profiles,
     /// The `--batching` settings a model's load reads its own from.
     batching: Vec<crate::config::BatchingConfig>,
     /// Optional OTLP trace exporter (`None` when tracing is off).
     pub(crate) tracer: Option<Arc<crate::otel::Tracer>>,
+    /// The gRPC methods this server answers (`capabilities::methods`),
+    /// which the capability listing reports.
+    pub(crate) methods: Vec<String>,
 }
 
 pub(crate) fn not_found(name: &str) -> Failure {
@@ -140,15 +170,18 @@ pub(crate) fn not_found(name: &str) -> Failure {
 }
 
 impl Served {
-    fn new(name: String, config: ModelConfig, vocabulary: crate::vocabulary::ResolvedVocabulary) -> Arc<Self> {
+    fn new(name: String, config: ModelConfig, vocabulary: BoundVocabulary) -> Arc<Self> {
         Arc::new(Self {
             name,
             config,
             vocabulary,
             loaded: OnceLock::new(),
+            #[cfg(feature = "full")]
             gliner: OnceLock::new(),
+            #[cfg(feature = "full")]
             relations: OnceLock::new(),
             placement: OnceLock::new(),
+            #[cfg(feature = "full")]
             progressive: Default::default(),
         })
     }
@@ -176,13 +209,19 @@ impl State {
             stopping: AtomicBool::new(false),
             health_tx,
             loading: Mutex::new(()),
+            #[cfg(feature = "full")]
             pii_policies: crate::pii_policy::NamedPolicies::default(),
+            #[cfg(feature = "full")]
             pii_resolver: Arc::default(),
+            #[cfg(feature = "full")]
             vocabulary_resolver: Arc::default(),
+            #[cfg(feature = "full")]
             query_analyzers: Default::default(),
+            #[cfg(feature = "full")]
             profiles: Default::default(),
             batching: Vec::new(),
             tracer: None,
+            methods: Vec::new(),
         }
     }
 
@@ -198,13 +237,21 @@ impl State {
         self
     }
 
+    /// This state listing `methods` as the calls its server answers.
+    pub(crate) fn with_methods(mut self, methods: Vec<String>) -> Self {
+        self.methods = methods;
+        self
+    }
+
     /// This state resolving vocabulary artifacts against `store`.
+    #[cfg(feature = "full")]
     pub(crate) fn with_vocabulary(mut self, store: Option<Arc<crate::vocabulary::Store>>) -> Self {
         self.vocabulary_resolver = Arc::new(crate::vocabulary::VocabularyResolver::new(store));
         self
     }
 
     /// This state serving `policies` by name.
+    #[cfg(feature = "full")]
     pub(crate) fn with_pii_policies(
         mut self,
         policies: crate::pii_policy::NamedPolicies,
@@ -264,7 +311,7 @@ impl State {
         &self,
         name: String,
         config: ModelConfig,
-        vocabulary: crate::vocabulary::ResolvedVocabulary,
+        vocabulary: BoundVocabulary,
     ) -> api::Result<Arc<Served>> {
         let mut models = self.models.write().unwrap_or_else(|e| e.into_inner());
         if models.iter().any(|m| m.name == name) {
@@ -356,6 +403,7 @@ impl State {
     }
 
     fn load_model_inner(&self, m: &Arc<Served>) -> std::result::Result<(), LoadError> {
+        #[cfg(feature = "full")]
         if gliner::load(self, m)? {
             return Ok(());
         }
@@ -431,8 +479,10 @@ impl State {
                 session,
             });
         }
+        #[cfg(feature = "full")]
         let head_steps = crate::progressive::heads::available(&c.bundle).map_err(fail("turbo_model_load", &[]))?;
         let truncate_limit = crate::tasks::truncate_seq(&c.bundle, &info).map_err(fail("turbo_model_load", &[]))?;
+        #[cfg(feature = "full")]
         let rerank_calibration =
             crate::results::rerank_highlight::BundleCalibration::load_for_task(info.task, &c.bundle, &info);
         let placement = crate::capabilities::Placement::from_runtime(
@@ -452,6 +502,7 @@ impl State {
             model_info: info,
             embed: OnceLock::new(),
             qa,
+            #[cfg(feature = "full")]
             rerank_calibration,
             model,
             task: info.task,
@@ -460,6 +511,7 @@ impl State {
             device_info,
             revision: api::field(&info.revision),
             truncate_limit,
+            #[cfg(feature = "full")]
             head_steps,
             vocabulary: m.vocabulary.clone(),
             pool,

@@ -318,26 +318,7 @@ impl AnalysisService for Analysis {
     }
 
     async fn project_chunks(&self, req: Request<ProjectChunksRequest>) -> Reply<ProjectChunksResponse> {
-        let priority =
-            crate::priority::Priority::from_metadata(req.metadata())?.unwrap_or(crate::priority::Priority::Interactive);
-        let deadline = crate::deadline::Deadline::from_request(&req)?;
-        if deadline.is_expired() {
-            self.state.metrics.record_cancelled_before_exec();
-            return Err(crate::deadline::deadline_status());
-        }
-        let req = req.into_inner();
-        let out = crate::inspect::query::project_chunks_served(
-            self.state.clone(),
-            req,
-            self.pii_policy,
-            priority,
-            deadline.clone(),
-        )
-        .await;
-        if deadline.is_expired() {
-            return Err(crate::deadline::deadline_status());
-        }
-        Ok(Response::new(out.map_err(plain)?))
+        crate::inspect::query::project_chunks(&self.state, self.pii_policy, req).await
     }
 
     async fn list_output_formats(&self, req: Request<ListOutputFormatsRequest>) -> Reply<ListOutputFormatsResponse> {

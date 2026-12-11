@@ -15,7 +15,9 @@ turbo = { path = "../../core" }
 turbo-analysis = { path = "../../analysis/core" }
 turbo-analysis-layers = { path = "../../analysis/layers" }
 turbo-analysis-embed = { path = "../../analysis/embed" }
-turbo-kserve = { path = "../../server", default-features = false }
+# `full`: the example calls RerankAndHighlight, which the light build
+# (turbo-kserve without its default features) does not serve.
+turbo-kserve = { path = "../../server", default-features = false, features = ["full"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

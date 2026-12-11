@@ -45,9 +45,14 @@ use tokio::task::JoinHandle;
 use tonic::Code;
 
 use self::error::Refusal;
+#[cfg(feature = "full")]
 use crate::analysis::Analysis;
 use crate::auth::AuthConfig;
 use crate::deadline::Deadline;
+// The light build's handler answers the calls of the rerank and chunks
+// routes UNIMPLEMENTED, naming the build, and so do the routes.
+#[cfg(not(feature = "full"))]
+use crate::lite::Analysis;
 use crate::state::State;
 use crate::tls::TlsConfig;
 

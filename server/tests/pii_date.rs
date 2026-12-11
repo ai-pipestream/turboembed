@@ -3,6 +3,8 @@
 //! date rule turns the opt-in date pack on, and the redact step reduces
 //! dates with edits that record the mode's `PiiStrategy` on the wire.
 
+#![cfg(feature = "full")]
+
 #[path = "pii_policy/common.rs"]
 mod common;
 #[path = "pii_redact/fixture.rs"]

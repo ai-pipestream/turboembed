@@ -4,6 +4,8 @@
 //! view carries the source's words, so it is left out unless its whole
 //! lineage may leave. Layers made from the masked view are kept.
 
+#![cfg(feature = "full")]
+
 use prost::Message;
 use turbo_analysis::{
     Analyzer, Bound, Document, IxRange, Key, KeyId, Provenance, Span, Spans, Tag, TagSet, View, ViewId,
