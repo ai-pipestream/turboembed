@@ -1254,6 +1254,118 @@ The name is
 machine, backend, mode, subject and commit:
 `x86-64.cpu.throughput.lattice.ipadic.<commit12>.json`.
 
+## Serving records
+
+`turbo-bench serving` (built with `--features serving`) records what
+request batching (docs/grpc.md, "Request batching") does to the gRPC
+server's `ModelInfer` under concurrent callers: calls per second and
+latency for 1, 8 and 64 clients (`--clients`), with batching off and
+on. It is not an embed record and backs no capability cell, so it goes
+to `benchmarks/records/serving/`, which `core/build.rs` and the embed
+record tests do not read; `bench/tests/tree.rs` checks each file there
+against its name and `turbo_bench::serving::check`. The provenance is
+the embed record's: a clean, pushed commit the tool was built from,
+checked before and after the run, and a build with Cargo opt-level 0
+refuses before anything is loaded.
+
+The tool starts one `turbo-kserve` server in its own process on a
+loopback port and loads `--bundle`, an embedding bundle, twice on
+`--device`: as the model `plain`, which does not batch, and as the
+model `batched`, which has the `--batching` settings the command
+names (`--max-queue-delay-us`, default 2000;
+`--preferred-batch-sizes`; `--max-queued-rows`). Both sides so share
+the library, the device, the build and the session settings
+(`--sessions`, default 1; `--max-batch`, default the bundle's own).
+The clients are closed loops in the same process, each on its own
+connection: one text a call, the next call when the answer is back,
+every call with `x-turbo-priority: bulk`, the lane in which a call
+waits for a session on the model that does not batch. The texts are
+the non-empty lines of the `en` and `multi` goldens inputs
+(`analysis/goldens/data/inputs`) in name order, the same on every
+machine; the record carries their count, bytes and SHA-256.
+
+For each client count the two sides run in turn for `--rounds` rounds
+(default 3), the side that goes first alternating. A round is
+`--warm-seconds` (default 2) of calls that are not counted and then a
+window of `--seconds` (default 10). A call counts when it began and
+was answered inside the window. Each run of the record
+(`bench/src/serving/mod.rs`, `ServingRecord`) is its side's median
+round by calls per second and holds the calls, the window as
+measured, calls per second, the latency a client saw (mean, p50 and
+p99 in milliseconds), and the forward passes and rows the model ran
+in the window. At each boundary the tool reads the count (passes)
+and sum (rows) from the same `turbo_kserve_batch_size` histogram
+(docs/metrics.md). The server renders both under one model lock, so
+each pass contributes to both totals together. The tool divides
+the change in rows by the change in passes to get rows per pass. A
+record with a failed call, or with a client count measured on one
+side only, is refused. The clients and the server share the
+process's cores, so on the CPU device the figures include the
+clients' own work. The name is machine, backend, mode, model and
+commit: `x86-64.cuda.serving.batching.<model>-<manifest8>.<commit12>.json`.
+
+## Session records
+
+`turbo-bench sessions` (built with `--features serving`) records what a
+GLiNER package's `sessions` setting (docs/gliner.md, "Sessions and limits
+in the server") does to the gRPC server's `AnalyzeDocumentProgressive`
+under concurrent streams: documents per second and latency for 1, 2 and
+4 streams (`--streams`), the package served with 1 encoder session and
+with 4 (`--sessions`, two or more counts). Like a serving record it
+backs no capability cell; it goes to `benchmarks/records/sessions/`,
+and `bench/tests/tree.rs` checks each file there against its name and
+`turbo_bench::sessions::check`. The provenance is the embed record's: a
+clean, pushed commit the tool was built from, checked before and after
+the run, and a build with Cargo opt-level 0 refuses before anything is
+loaded.
+
+`--package` is a GLiNER package with a sealed `encoder-bundle/`; a
+package without one runs on the CPU encoder with no sessions to count
+and is refused. The tool first loads each side alone, in a server of its
+own, and reads the memory in use on `--device` before the load and
+after it: the two readings of a side (`sides`), from which the memory a
+further session takes follows. They count every process on the device,
+and are absent where the backend does not report free memory. It then
+starts one `turbo-kserve` server in its own process on a loopback port
+with the package loaded once for each session count, so every side
+shares the library, the device, the build and the session limits
+(`--max-batch`, default 0, one window an encoder run; `--max-seq`,
+default the encoder bundle's own). The record carries the limits the
+server's ModelMetadata reports, and names the package three ways: the
+SHA-256 of its `gliner.json` (`package_sha256`, its `package` pin in
+`analysis/pins/models.txt`), the digest the server gives the package as
+served (`served_sha256`), and the encoder bundle's manifest
+(`encoder.manifest_sha256`, its `bundle` pin). `analysis/pins/tests/tree.rs`
+holds a committed record to both pins.
+
+A stream is a closed loop in the same process on its own connection:
+one document a call with the steps `turbo-sentdetect:rules`,
+`turbo-tokenize:uax29-untyped`, `turbo:subwords` and `turbo:gliner` and
+the labels of `--labels` (default `person,animal,place`), the next call
+when the stream of the one before has ended. The documents are cut from
+`demo/static/samples/texts/alice_in_wonderland.txt` between the lines
+that open and close the book: whole paragraphs in order, a document
+ending with the paragraph that takes it to 6,000 bytes, so each is
+several GLiNER windows long. They are the same on every machine; the
+record carries their count, bytes and SHA-256.
+
+For each stream count the sides run in turn for `--rounds` rounds
+(default 3), the side that goes first rotating. A round is
+`--warm-seconds` (default 5) of documents that are not counted and then
+a window of `--seconds` (default 30). A document counts when its call
+began and its stream completed inside the window. Each run of the
+record (`bench/src/sessions/mod.rs`, `SessionsRecord`) is its side's
+median round by documents per second and holds the documents, the
+window as measured, documents per second and the latency a stream saw
+(mean, p50 and p99 in milliseconds). `host` holds the machine's logical
+CPUs and its load averages read before the first round and after the
+last, so a run on a machine doing other work shows it. A record with a
+failed call, or with a stream count not measured on every side, is
+refused. The streams and the server share the process's cores. The name
+is machine, backend, mode, the sessions' `max_batch`, model and commit,
+so records of one package at two batch limits lie side by side:
+`x86-64.cuda.sessions.gliner-sessions.b<max_batch>.<model>-<package8>.<commit12>.json`.
+
 ## Tests
 
 `bench/tests/` runs without docker or a GPU:

@@ -45,6 +45,28 @@ usage:
       the number, quantity, money and temporal goldens inputs;
       write the record to <repo>/benchmarks/records/throughput
       (needs --features grammar)
+  turbo-bench serving --bundle <dir> [--device <d>] [--sessions <n>]
+                     [--max-batch <n>] [--clients <n,n,...>] [--seconds <n>]
+                     [--warm-seconds <n>] [--rounds <n>]
+                     [--max-queue-delay-us <n>]
+                     [--preferred-batch-sizes <a:b:c>]
+                     [--max-queued-rows <n>] [--repo <dir>] [--out <dir>]
+      the gRPC server's ModelInfer calls per second and latency under
+      1, 8 and 64 concurrent clients (--clients), with request batching
+      off and on, against one server in the tool's process; write the
+      record to <repo>/benchmarks/records/serving (needs --features
+      serving)
+  turbo-bench sessions --package <dir> [--device <d>]
+                     [--sessions <n,n,...>] [--max-batch <n>] [--max-seq <n>]
+                     [--streams <n,n,...>] [--labels <a,b,...>]
+                     [--seconds <n>] [--warm-seconds <n>] [--rounds <n>]
+                     [--repo <dir>] [--out <dir>]
+      the gRPC server's AnalyzeDocumentProgressive documents per second
+      and latency with a turbo:gliner step under 1, 2 and 4 concurrent
+      streams (--streams), a GLiNER package served with 1 and with 4
+      encoder sessions (--sessions), against one server in the tool's
+      process; write the record to <repo>/benchmarks/records/sessions
+      (needs --features serving)
   turbo-bench qa --bundle <dir> --questions <squad.json> [--device <d>]
                  [--precision <p>] [--batch <n>] [--max-batch <n>]
                  [--per-bin <n>] [--warmup <n>] [--iterations <n>]

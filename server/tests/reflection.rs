@@ -277,13 +277,13 @@ async fn reflection_v1_and_v1alpha_list_and_describe_mounted_services() {
 fn assert_reflection_metrics(s: &Server) {
     let rendered = s.metrics();
     for expected in [
-        "turbo_kserve_rpc_requests_total{service=\"grpc.reflection.v1.ServerReflection\",method=\"ServerReflectionInfo\",code=\"OK\"} 13",
-        "turbo_kserve_rpc_requests_total{service=\"grpc.reflection.v1.ServerReflection\",method=\"ServerReflectionInfo\",code=\"NOT_FOUND\"} 1",
-        "turbo_kserve_rpc_requests_total{service=\"grpc.reflection.v1alpha.ServerReflection\",method=\"ServerReflectionInfo\",code=\"OK\"} 2",
+        "turbo_kserve_rpc_requests_total{rpc_system_name=\"grpc\",rpc_method=\"grpc.reflection.v1.ServerReflection/ServerReflectionInfo\",rpc_status_code=\"OK\"} 13",
+        "turbo_kserve_rpc_requests_total{rpc_system_name=\"grpc\",rpc_method=\"grpc.reflection.v1.ServerReflection/ServerReflectionInfo\",rpc_status_code=\"NOT_FOUND\"} 1",
+        "turbo_kserve_rpc_requests_total{rpc_system_name=\"grpc\",rpc_method=\"grpc.reflection.v1alpha.ServerReflection/ServerReflectionInfo\",rpc_status_code=\"OK\"} 2",
     ] {
         assert!(rendered.contains(expected), "expected metric line {expected:?} in:\n{rendered}");
     }
-    assert!(!rendered.contains("service=\"unknown\""), "unexpected unknown service in:\n{rendered}");
+    assert!(!rendered.contains("rpc_method=\"_OTHER\""), "unexpected unknown method in:\n{rendered}");
 }
 
 #[tokio::test]

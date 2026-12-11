@@ -164,9 +164,8 @@ pub(super) async fn encode_dense_targets(
             let raw_text = [turbo_text { ptr: text.as_ptr().cast(), len: text.len() as u64 }];
             write_dense_query_with(mi.normalize, |opts| slot.session.write_text(&raw_text, opts))?;
             check_before_exec(&deadline_c, &loaded.metrics)?;
-            state_c.stream.metrics.record_batch_size(1);
             state_c.stream.runs.fetch_add(1, Ordering::Relaxed);
-            let result = slot.session.run()?;
+            let result = slot.run(1)?;
             let (dim, dtype, bytes) = read_output(&result, 1)?;
             drop(result);
             drop(held);

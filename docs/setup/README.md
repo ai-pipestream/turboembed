@@ -104,8 +104,8 @@ What each tier computes in, per setup:
 | Setup | MODEL | FASTEST | EXACT |
 |---|---|---|---|
 | CPU | F32 | F32 | F32 |
-| CUDA | F32 (TF32 with `TURBO_CUDA_TF32=1`) | F16 (on the tensor cores from sm_80) | F32 |
-| Intel GPU | F32 | F16 on the matrix engines when the hidden and intermediate widths are multiples of 32, else F32 | F32 |
+| CUDA | F32 (TF32 with `TURBO_CUDA_TF32=1` on sm_80 and newer; DeBERTa-v2 refuses MODEL when TF32 is selected, `TURBO_E_UNSUPPORTED_OPTION`, field 3) | F16 (on the tensor cores from sm_80). DeBERTa-v2 refuses FASTEST (`TURBO_E_UNSUPPORTED_OPTION`, field 3). | F32 |
+| Intel GPU | F32 | F16 on the matrix engines when the hidden and intermediate widths are multiples of 32, else F32. DeBERTa-v2 refuses FASTEST (`TURBO_E_UNSUPPORTED_OPTION`, field 3). | F32 |
 | Intel NPU | F16, the graph's | F16, the graph's | refused |
 | Apple Metal | F32 | F16 operands with F32 sums in eligible linear layers and in their attention score and value products for head widths up to 128. DeBERTa-v2 refuses FASTEST. | F32 |
 | Hailo | I8 | I8 | refused |
@@ -113,11 +113,13 @@ What each tier computes in, per setup:
 `turbo_session_get_info` reports the dtype a session resolved to. On
 CPU, CUDA, Intel GPU and Metal a model whose weights are stored in F16
 or BF16 is refused at MODEL (`TURBO_E_UNSUPPORTED_OPTION`, field 3) and
-computes from a widened copy at FASTEST and EXACT. Metal's FASTEST then
-computes such a model as it computes an F32 one: an encoder layer runs in
-F32 if any finite linear weight overflows when converted to F16 (which
-can happen with BF16 weights), and when no layer is eligible the session
-runs and reports F32.
+computes from a widened copy at EXACT, and at FASTEST except for
+DeBERTa-v2 on CUDA, Intel GPU and Metal (where FASTEST is refused with
+`TURBO_E_UNSUPPORTED_OPTION`, field 3, so such a model runs at EXACT
+only). Metal's FASTEST then computes an eligible model as it computes an
+F32 one: an encoder layer runs in F32 if any finite linear weight
+overflows when converted to F16 (which can happen with BF16 weights),
+and when no layer is eligible the session runs and reports F32.
 
 What each dtype costs in accuracy is the bound the conformance test
 holds it to, against the bundle's reference vectors (fp32, upstream

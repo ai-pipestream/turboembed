@@ -124,6 +124,8 @@ pub enum DateSpec {
         grain: TimeGrain,
         n: i16,
     },
+    /// The first Monday through Friday strictly after the reference day.
+    NextBusinessDay,
     /// Two weeks from the reference week's Monday, moved by `n` of them.
     Fortnight {
         n: i8,
@@ -141,6 +143,13 @@ pub enum DateSpec {
     Week {
         year: YearRef,
         week: u8,
+    },
+    /// A day in an ISO week, such as `2026-W29-2`. The week must exist
+    /// in the given year, and the weekday is 1 (Monday) through 7 (Sunday).
+    WeekDay {
+        year: YearRef,
+        week: u8,
+        weekday: u8,
     },
     /// Week `week` of a month, 0 for its last, counting the weeks that
     /// hold the month's Thursdays: `the last week of July`.
@@ -266,6 +275,7 @@ impl DateSpec {
                 }
             }
             DateSpec::WeekdayDay { .. }
+            | DateSpec::WeekDay { .. }
             | DateSpec::WeekdayRel { .. }
             | DateSpec::WeekdayPast { .. }
             | DateSpec::NthWeekday { .. }
@@ -273,6 +283,7 @@ impl DateSpec {
             | DateSpec::HolidayNear { .. }
             | DateSpec::RelMonthDay { .. }
             | DateSpec::CurrentDate
+            | DateSpec::NextBusinessDay
             | DateSpec::ShiftedWeekday { .. } => TimeGrain::Day,
             DateSpec::Rel { grain, .. } | DateSpec::Undefined { grain } => grain,
             DateSpec::Fortnight { .. }

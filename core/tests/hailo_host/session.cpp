@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0
  * A host fixture for the real Session::create/write/run/release path.
  * The SDK job's callback is delivered at a point chosen by the test. */
-#include "embed.h"
+#include "backend.cpp"
 #include "frame_reservations.h"
 
 #include <algorithm>
@@ -146,7 +146,10 @@ hailo_status AsyncInferJob::wait(std::chrono::milliseconds timeout) {
 }
 } // namespace hailort
 
+namespace fixture {
 using namespace turbo_hailo;
+using turbo_hailo::Model;
+using turbo_hailo::Session;
 static FrameReservations device_frames(128, size_t{96} << 20);
 
 static std::unique_ptr<Model> open_model(bool direct, bool finish_at_shutdown,
@@ -354,7 +357,12 @@ static void deberta_query_mask() {
         row.seq = row.row_stride = 3;
         assert(!session->write(row));
         auto &slot = *session->slots_.front();
-        session->fill(slot, 0);
+        session->fill(slot, 0, nullptr);
+        for (unsigned i = 0; i < 4; ++i) assert(slot.buffers->rows.data()[i] == 1);
+        // The suffix consumes every prefix state, including the padded token.
+        const float previous[] = {2.f, 3.f, 4.f, 5.f};
+        session->fill(slot, 0, previous);
+        for (unsigned i = 0; i < 4; ++i) assert(slot.buffers->rows.data()[i] == 2 + i);
         for (unsigned i = 0; i < 16; ++i) {
             const auto *data = slot.buffers->live.data();
             const auto value = bytes == 1 ? data[i] : reinterpret_cast<const uint16_t *>(data)[i];
@@ -399,7 +407,7 @@ static void refused_submissions() {
     assert(run_row(*standard, true).expired() && frames.retired() == 2);
 }
 
-int main() {
+void run_tests() {
     deberta_query_mask();
     auto direct = open_model(true, true);
     assert(run_row(*direct, true).expired());
@@ -484,4 +492,65 @@ int main() {
     assert(run_row(*reopened, true).expired());
     assert(dispatches == before + 129 && device_frames.retired() == 127);
     refused_submissions();
+}
+
+} // namespace fixture
+
+static void pair_session() {
+    Model pair{};
+    pair.hef = fixture::open_model(false, false);
+    pair.tail = fixture::open_model(false, false);
+    for (auto *part : {pair.hef.get(), pair.tail.get()}) {
+        part->desc_.seq = 2;
+        part->rows_.frame_bytes = part->hidden_.frame_bytes = 2;
+        part->bias_.frame_bytes = 4;
+    }
+    pair.hef->hidden_.scale = 0.5f;
+    pair.hef->hidden_.zero_point = 2;
+    turbo_error err{};
+    void *session = nullptr;
+    uint32_t dtype = 0;
+    auto open = [&](unsigned batch) {
+        return session_create(&pair, TURBO_TASK_EMBED, batch, 2, TURBO_PRECISION_MODEL, &dtype, &session, &err);
+    };
+    assert(open(2) == TURBO_E_UNSUPPORTED_OPTION && !session);
+    assert(std::string_view(err.message) == "two-part DeBERTa requires batch one");
+    assert(open(1) == TURBO_OK);
+    turbo_backend_run result{};
+    auto no_input = [&] {
+        assert(session_run(session, &result, &err) == TURBO_E_INVALID_STATE);
+        assert(std::string_view(err.message) == "two-part encoder has no input");
+    };
+    no_input();
+    const int32_t id = 0, mask = 1;
+    turbo_backend_embed_rows rows{};
+    rows.batch = rows.seq = rows.row_stride = rows.output_dim = 1;
+    rows.ids = &id;
+    rows.mask = &mask;
+    rows.pooling = TURBO_POOLING_MEAN;
+    assert(embed_write(session, &rows, &err) == TURBO_OK);
+    rows.types = &mask;
+    assert(embed_write(session, &rows, &err) == TURBO_E_UNSUPPORTED_OPTION);
+    no_input();
+    rows.types = nullptr;
+    assert(embed_write(session, &rows, &err) == TURBO_OK);
+    finish_in_run = true;
+    script = {{{6, 14}}, {{11, 15}}};
+    script_index = 0;
+    assert(session_run(session, &result, &err) == TURBO_OK && script_index == 2);
+    script.clear();
+    // Dequantize both prefix states, even the padding. Only the suffix pools.
+    auto *s = static_cast<Session *>(session);
+    assert(s->middle == std::vector<float>({2.f, 6.f}));
+    const auto *input = s->tail->slots_.front()->buffers->rows.data();
+    assert(input[0] == 2 && input[1] == 6);
+    assert(*static_cast<const float *>(result.host) == 11.f);
+    assert(result.h2d_bytes == 12 && result.d2h_bytes == 4);
+    no_input();
+    session_release(session);
+}
+
+int main() {
+    pair_session();
+    fixture::run_tests();
 }

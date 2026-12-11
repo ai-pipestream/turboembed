@@ -39,8 +39,14 @@ pub struct FilterEvidence {
 /// date-free bounds to absolute timestamps requires a date and a known
 /// UTC offset.
 ///
-/// Ordinary ranges include the start and exclude the end. For relational
-/// expressions, use the filter's `modifier` and `start_inclusive` or the
+/// Ordinary ranges include the start and exclude the end. A range ending on
+/// a named day, numbered week, calendar month or year extends through
+/// that period to the following midnight. An explicit start or end of a
+/// period selects that boundary directly. Use the
+/// numeric bounds for filtering. The TIMEX in `value_text` describes the
+/// named endpoints.
+///
+/// For relational expressions, use the filter's `modifier` and bound inclusivity or the
 /// structured plan's comparison operator to interpret the bound.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TemporalFilter {
@@ -53,6 +59,10 @@ pub struct TemporalFilter {
     /// on); one at an instant (`after 3pm`) is not, nor is a `more than`
     /// duration's. Every `since` bound and every range start is in.
     pub start_inclusive: bool,
+    /// Whether the upper bound is in the filter. For example, `<= 3pm`
+    /// includes 15:00, while `<= tomorrow` ends before the following
+    /// midnight and `<= 2016` ends before midnight on January 1, 2017.
+    pub end_inclusive: bool,
     /// Duration in milliseconds when the expression denotes a duration or range.
     pub duration_ms: Option<i64>,
     /// Normalized ISO-8601 or TIMEX3 representation of the temporal value.

@@ -37,12 +37,16 @@ async fn ensemble_preserves_named_predictions_and_native_votes() {
             Some(EntityEnsemble { additional_models: vec![second.into()], min_votes });
         req
     };
-    for (member, votes) in [("second", 0), ("second", 3), ("alias", 2), ("sealed", 2), ("gliner", 1), ("absent", 1)] {
-        let error = match client.analyze_document_progressive(make(member, votes)).await {
-            Err(err) => err,
-            Ok(reply) => reply.into_inner().message().await.unwrap_err(),
-        };
-        assert!(matches!(error.code(), tonic::Code::InvalidArgument | tonic::Code::NotFound), "{error}");
+    for (member, votes, code, expected) in [
+        ("second", 0, tonic::Code::InvalidArgument, "min_votes must be between one and the number of models"),
+        ("second", 3, tonic::Code::InvalidArgument, "min_votes must be between one and the number of models"),
+        ("alias", 2, tonic::Code::InvalidArgument, "duplicate entity voter: alias"),
+        ("sealed", 2, tonic::Code::InvalidArgument, "duplicate entity voter: sealed"),
+        ("gliner", 1, tonic::Code::InvalidArgument, "duplicate entity voter: gliner"),
+        ("absent", 1, tonic::Code::NotFound, "no model absent is served here"),
+    ] {
+        let message = refusal_with(&mut client, make(member, votes), code).await;
+        assert!(message.contains(expected), "{member} ({votes}): expected {expected:?} in {message:?}");
     }
     let result = analyze(&mut client, make("second", 2)).await;
     let doc = import(&DocumentGraph::from_bytes(&result.graph).unwrap(), codecs()).unwrap();
@@ -75,14 +79,23 @@ const VOTERS: [&str; 8] = [
     "ner-voter-8",
 ];
 
-/// The request's refusal, whether at the call or on the stream.
-async fn refusal(client: &mut AnalysisServiceClient<tonic::transport::Channel>, req: AnalyzePipelineRequest) -> String {
+/// The request's refusal, whether at the call or on the stream, pinning its gRPC status code.
+async fn refusal_with(
+    client: &mut AnalysisServiceClient<tonic::transport::Channel>,
+    req: AnalyzePipelineRequest,
+    code: tonic::Code,
+) -> String {
     let status = match client.analyze_document_progressive(req).await {
         Err(err) => err,
         Ok(reply) => reply.into_inner().message().await.unwrap_err(),
     };
-    assert_eq!(status.code(), tonic::Code::InvalidArgument, "{status}");
+    assert_eq!(status.code(), code, "{status}");
     status.message().to_owned()
+}
+
+/// The request's `InvalidArgument` refusal, whether at the call or on the stream.
+async fn refusal(client: &mut AnalysisServiceClient<tonic::transport::Channel>, req: AnalyzePipelineRequest) -> String {
+    refusal_with(client, req, tonic::Code::InvalidArgument).await
 }
 
 #[tokio::test]
@@ -132,13 +145,14 @@ async fn two_to_eight_checkpoints_vote_and_the_quorum_drops_lone_mentions() {
 
     // Each consensus mention has at least min_votes distinct voters behind it.
     let mut consensus = Vec::new();
-    for (others, min_votes) in [(&voters[..1], 1), (&voters[..1], 2), (&voters[..], 8)] {
+    for (others, min_votes) in [(&voters[..1], 1), (&voters[..1], 2), (&voters[..2], 2), (&voters[..], 8)] {
         let result = analyze(&mut client, make(others, min_votes)).await;
         let doc = import(&DocumentGraph::from_bytes(&result.graph).unwrap(), codecs()).unwrap();
         for name in VOTERS.into_iter().take(others.len() + 1) {
             doc.require(&Key::<Entities>::named(name)).unwrap();
         }
         let evidence = doc.require(&Key::<Evidence<Entities>>::DEFAULT).unwrap();
+        evidence.verify(&doc).unwrap();
         let entities = doc.require(&Key::<Entities>::DEFAULT).unwrap();
         let votes: Vec<usize> = (0..entities.len())
             .map(|i| evidence.support_of(i).iter().map(|s| s.layer).collect::<std::collections::BTreeSet<_>>().len())
@@ -149,4 +163,7 @@ async fn two_to_eight_checkpoints_vote_and_the_quorum_drops_lone_mentions() {
     // The two voters disagree, so one vote keeps a mention that two drop.
     assert!(consensus[0].contains(&1), "{:?}", consensus[0]);
     assert!(consensus[1].len() < consensus[0].len(), "{consensus:?}");
+    // With three voters (gliner, negated, head-1) and min_votes = 2, a non-unanimous
+    // quorum keeps mentions backed by two voters rather than requiring all three.
+    assert!(consensus[2].contains(&2), "{:?}", consensus[2]);
 }

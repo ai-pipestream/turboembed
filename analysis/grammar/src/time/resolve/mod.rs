@@ -211,6 +211,7 @@ fn date_depends(d: DateSpec) -> bool {
         DateSpec::None | DateSpec::Century { .. } => false,
         DateSpec::Cal { year, .. }
         | DateSpec::Week { year, .. }
+        | DateSpec::WeekDay { year, .. }
         | DateSpec::Quarter { year, .. }
         | DateSpec::Half { year, .. }
         | DateSpec::Season { year, .. }

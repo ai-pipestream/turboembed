@@ -399,12 +399,44 @@ fn hailo_projection_requires_both_digests_and_verified_contents() {
     fs::write(&mp, serde_json::to_vec(&manifest).unwrap()).unwrap();
     let b = turbo::bundle::Bundle::open(&dir).unwrap();
     let load = |backend: &str, encoder: &str, base: &[u8]| crate::hailo_projection::read(&b, backend, encoder, base);
-    assert_eq!(load("hailo", &hef, heads).unwrap().unwrap(), data);
+    assert_eq!(
+        load("hailo", &hef, heads).unwrap().unwrap(),
+        (data.to_vec(), crate::hailo_projection::WindowPolicy::Direct)
+    );
     assert!(load("cpu", &hef, heads).unwrap().is_none());
     // The bundle carries projections, so a mismatch refuses rather than
     // silently running with the uncalibrated projection.
     assert!(load("hailo", &digest(b"other encoder"), heads).is_err());
     assert!(load("hailo", &hef, b"other heads").is_err());
+    let centered = path.replace(".safetensors", ".centered-v1.safetensors");
+    fs::write(dir.join(&centered), data).unwrap();
+    manifest["files"].as_array_mut().unwrap().push(serde_json::json!({
+        "path": centered, "sha256": digest(data), "size": data.len()
+    }));
+    fs::write(&mp, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    let reopened = || turbo::bundle::Bundle::open(&dir).unwrap();
+    assert!(crate::hailo_projection::read(&reopened(), "hailo", &hef, heads).is_err());
+    manifest["files"].as_array_mut().unwrap().retain(|f| f["path"] != path);
+    fs::write(&mp, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    assert_eq!(
+        crate::hailo_projection::read(&reopened(), "hailo", &hef, heads).unwrap().unwrap(),
+        (data.to_vec(), crate::hailo_projection::WindowPolicy::Centered)
+    );
+    let confirmed = path.replace(".safetensors", ".centered-confirm-v2.safetensors");
+    fs::write(dir.join(&confirmed), data).unwrap();
+    manifest["files"].as_array_mut().unwrap().push(serde_json::json!({
+        "path": confirmed, "sha256": digest(data), "size": data.len()
+    }));
+    fs::write(&mp, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    assert!(crate::hailo_projection::read(&reopened(), "hailo", &hef, heads).is_err());
+    manifest["files"].as_array_mut().unwrap().retain(|f| f["path"] != centered);
+    fs::write(&mp, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    assert_eq!(
+        crate::hailo_projection::read(&reopened(), "hailo", &hef, heads).unwrap().unwrap(),
+        (data.to_vec(), crate::hailo_projection::WindowPolicy::ConfirmTies)
+    );
+    fs::write(dir.join(&confirmed), b"wrong blob bytes").unwrap();
+    assert!(crate::hailo_projection::read(&reopened(), "hailo", &hef, heads).is_err());
     fs::write(dir.join(path), b"wrong blob bytes").unwrap();
     assert!(load("hailo", &hef, heads).is_err());
 }

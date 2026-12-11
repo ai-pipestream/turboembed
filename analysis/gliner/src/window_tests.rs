@@ -269,3 +269,163 @@ fn incremental_cache_distinguishes_effective_encoder_and_projection() {
     assert_eq!(fitted.analyze_incremental(&mut doc).unwrap().stages_run, 1);
     assert_eq!(fitted.analyze_incremental(&mut doc).unwrap().stages_skipped, 1);
 }
+
+#[test]
+fn centered_windows_keep_single_window_predictions_and_source_coordinates() {
+    let plain = boundaries::model();
+    let mut centered = boundaries::model();
+    std::sync::Arc::get_mut(&mut centered).unwrap().window_policy = crate::hailo_projection::WindowPolicy::Centered;
+    let mut confirmed = boundaries::model();
+    std::sync::Arc::get_mut(&mut confirmed).unwrap().window_policy = crate::hailo_projection::WindowPolicy::ConfirmTies;
+    let words: Vec<_> = ["Zoë", "🙂", "a", "b"].into_iter().cycle().take(80).collect();
+    for mode in [Decode::Flat, Decode::Nested] {
+        for (count, threshold) in [(0, 0.0), (4, 0.0), (80, 0.0), (80, 1.0)] {
+            let s = ExtractionSchema::new(vec!["person".into(), "place".into()], threshold, mode).unwrap();
+            let direct = GlinerAnnotator::new(plain.clone(), s.clone().with_token_windows(true));
+            let rescore = GlinerAnnotator::new(centered.clone(), s.clone().with_token_windows(true));
+            let tied = GlinerAnnotator::new(confirmed.clone(), s.clone().with_token_windows(true));
+            assert_ne!(tied.config_hash(), rescore.config_hash());
+            assert_ne!(tied.config_hash(), direct.config_hash());
+            assert_ne!(direct.config_hash(), rescore.config_hash());
+            assert_eq!(direct.model(), rescore.model());
+            assert_eq!(
+                GlinerAnnotator::new(plain.clone(), s.clone()).config_hash(),
+                GlinerAnnotator::new(centered.clone(), s).config_hash()
+            );
+            let doc = document(&words[..count], None);
+            let view = doc.get::<View>().unwrap();
+            let tokens = doc.get::<Tokens>().unwrap();
+            let run = |a: &GlinerAnnotator| a.annotate((view, tokens, None)).unwrap();
+            let (entities, decisions) = run(&rescore);
+            if count <= 4 {
+                let (standard, original) = run(&direct);
+                let (same, same_decisions) = run(&tied);
+                assert_eq!(same.content_hash(), standard.content_hash());
+                assert_eq!(same_decisions.logits, original.logits);
+                assert_eq!(entities.content_hash(), standard.content_hash());
+                assert_eq!(decisions.logits, original.logits);
+            }
+            if count > 0 && threshold == 0.0 {
+                assert!(!entities.score.is_empty());
+            }
+            if threshold == 1.0 {
+                assert!(entities.score.is_empty());
+            }
+            assert_eq!(entities.score.len(), decisions.logits.len());
+            let (start, end) = tokens.spans.columns();
+            let (a, b) = entities.spans.columns();
+            let mut seen = std::collections::BTreeSet::new();
+            for (i, span) in entities.tokens.iter().enumerate() {
+                let (lo, hi) = (span.start.get(), span.end.get());
+                assert_eq!((a[i], b[i]), (start[lo], end[hi - 1]));
+                assert!(seen.insert((lo, hi)));
+                assert!(entities.score[i] >= f64::from(threshold));
+                assert!(view.text().get(a[i] as usize..b[i] as usize).is_some());
+            }
+        }
+    }
+}
+
+#[test]
+fn verifying_only_selected_windows_agrees_with_full_document_decoding() {
+    use crate::{hailo_projection::WindowPolicy, heads::Work, output::predict};
+    let doc = document(&vec!["Zoë"; 64], None);
+    let view = doc.get::<View>().unwrap();
+    let tokens = doc.get::<Tokens>().unwrap();
+    for policy in [WindowPolicy::Direct, WindowPolicy::Centered, WindowPolicy::ConfirmTies] {
+        for mode in [Decode::Flat, Decode::Nested] {
+            let mut model = std::sync::Arc::try_unwrap(boundaries::model()).ok().unwrap();
+            model.window_policy = policy;
+            let schema = schema(mode).with_token_windows(true);
+            let windows = pack_windows(&model, &schema, view, tokens, None).unwrap();
+            assert!(windows.len() >= 3);
+            let selected: Vec<_> = (0..windows.len()).map(|i| i % 2 == 1).collect();
+            let mut work = Work::default();
+            let full = predict(&model, &schema, &windows, &mut work, None).unwrap();
+            let expected: Vec<_> =
+                full.into_iter().filter(|c| selected[windows.partition_point(|w| w.tokens.end <= c.start)]).collect();
+            assert!(!expected.is_empty());
+            assert_eq!(predict(&model, &schema, &windows, &mut work, Some(&selected)).unwrap(), expected);
+        }
+    }
+}
+
+#[test]
+fn verification_accepts_overlapping_source_offsets_and_has_its_own_cache_key() {
+    let model = boundaries::model();
+    let original = ExtractionSchema::new(vec!["person".into(), "location".into()], 0.0, Decode::Nested)
+        .unwrap()
+        .with_token_windows(true);
+    let checked =
+        GlinerAnnotator::new(model.clone(), original.clone().with_english_mention_verification(true).unwrap());
+    let plain = GlinerAnnotator::new(model, original);
+    assert_ne!(checked.config_hash(), plain.config_hash());
+    let doc = Document::new("I");
+    let view = doc.get::<View>().unwrap();
+    let mut spans = Spans::new(view.id());
+    for _ in 0..2 {
+        spans.push(Span::new(0, 1));
+    }
+    let tokens = Tokens { spans, sentence: None };
+    let (all, _) = plain.annotate((view, &tokens, None)).unwrap();
+    assert!(all.tokens.iter().any(|t| t.start.get() == 1));
+    let (verified, decisions) = checked.annotate((view, &tokens, None)).unwrap();
+    assert_eq!(verified.len(), decisions.len());
+}
+
+fn fixture_mentions(
+    words: &[&str],
+    size: usize,
+    policy: crate::hailo_projection::WindowPolicy,
+    verify: bool,
+) -> Vec<(usize, usize, String, f64)> {
+    let doc = document(words, None);
+    let mut m = std::sync::Arc::try_unwrap(boundaries::model_with_sequence(size)).ok().unwrap();
+    m.window_policy = policy;
+    let schema = ExtractionSchema::new(vec!["person".into(), "location".into()], 0.4, Decode::Flat)
+        .unwrap()
+        .with_token_windows(true)
+        .with_english_mention_verification(verify)
+        .unwrap();
+    let a = GlinerAnnotator::new(std::sync::Arc::new(m), schema);
+    let (e, decisions) = a.annotate((doc.get::<View>().unwrap(), doc.get::<Tokens>().unwrap(), None)).unwrap();
+    assert_eq!(e.len(), decisions.len());
+    e.tokens
+        .iter()
+        .enumerate()
+        .map(|(i, t)| (t.start.get(), t.end.get(), e.kinds.label(e.kind[i]).to_string(), e.score[i]))
+        .collect()
+}
+
+#[test]
+fn confirming_tied_windows_changes_the_decoded_tail() {
+    use crate::hailo_projection::WindowPolicy::{Centered, ConfirmTies};
+    // Four words fit. At the right boundary the tied alternative gives
+    // each final word a stronger score than the owner's two-word span.
+    let words = ["a"; 6];
+    let owner = fixture_mentions(&words, 17, Centered, false);
+    let confirmed = fixture_mentions(&words, 17, ConfirmTies, false);
+    let tail = |mentions: &[(usize, usize, String, f64)]| {
+        mentions.iter().filter(|m| m.0 >= 4).map(|m| (m.0, m.1)).collect::<Vec<_>>()
+    };
+    assert_eq!(tail(&owner), [(4, 6)]);
+    assert_eq!(tail(&confirmed), [(4, 5), (5, 6)]);
+    assert_eq!(&owner[..4], &confirmed[..4]);
+}
+
+#[test]
+fn english_verification_withdraws_only_challenged_mentions() {
+    use crate::hailo_projection::WindowPolicy::Direct;
+    // The tiny checkpoint proposes the same positions in each sentence.
+    // Change the cues, and check every retained label, span and score.
+    for (words, withdrawn) in
+        [(["I", "met", "Ada", "in", "Paris"], (0, 1)), (["Ada", "arrived", "before", "Easter", "Sunday"], (3, 5))]
+    {
+        let mut expected = fixture_mentions(&words, 19, Direct, false);
+        for span in [(0, 1), (2, 3), (3, 5)] {
+            assert!(expected.iter().any(|m| (m.0, m.1) == span && m.2 == "person"));
+        }
+        expected.retain(|m| (m.0, m.1) != withdrawn);
+        assert_eq!(fixture_mentions(&words, 19, Direct, true), expected);
+    }
+}

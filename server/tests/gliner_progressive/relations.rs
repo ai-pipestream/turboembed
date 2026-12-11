@@ -13,7 +13,7 @@ async fn serve_relation_models(
         .unwrap()
         .max_decoding_message_size(MAX)
         .max_encoding_message_size(MAX);
-    for (name, path) in [("gliner", entity_package), ("relations", relation_package)] {
+    for (name, path) in [("gliner", &entity_package), ("relations", &relation_package)] {
         client
             .load_bundle(LoadBundleRequest {
                 name: name.into(),
@@ -33,6 +33,10 @@ async fn serve_relation_models(
     }
     let listed = client.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
     assert_eq!(listed.bundles.len(), 2);
+    for (name, path) in [("gliner", entity_package), ("relations", relation_package)] {
+        let bundle = listed.bundles.iter().find(|b| b.name == name).unwrap();
+        assert_eq!(bundle.source, Some(common::package_source(&path)), "{name}");
+    }
     (server, client, listed.bundles)
 }
 
@@ -62,6 +66,7 @@ async fn entities_and_neural_relations_share_one_graph() {
                 nested: false,
                 prompts: Vec::new(),
                 token_windows: false,
+                verify_english_mentions: false,
                 ensemble: None,
             }),
             relations: Some(OpenRelationSchema {

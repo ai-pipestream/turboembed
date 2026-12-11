@@ -148,6 +148,29 @@ test("Relationships retries inspection and keeps the graph when a later import f
   }
 });
 
+test("grouped chapter mentions keep their links and both endpoint offsets", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.goto(BASE + "/#relationships");
+    await page.locator("#relationships-file").setInputFiles("docs/receipts/gliner-multi-v21-hailo8/wider-centered-chapter-i.graph");
+    const view = page.locator("#relationships-slot");
+    const loop = view.locator("g.edge").filter({ has: page.locator("title", { hasText: "he spouse of he" }) });
+    assert.match(await loop.locator("path").getAttribute("d") ?? "", / C/);
+    await view.locator("details.tables > summary").click();
+    const links = view.locator("table").filter({ has: page.getByRole("columnheader", { name: "relation", exact: true }) });
+    const rows = await links.locator("tr:has(td)").evaluateAll(rs => rs.map(r => Array.from((r as HTMLTableRowElement).cells, c => c.textContent)));
+    assert.equal(rows.reduce((sum, cs) => sum + Number(cs[4]), 0), 7);
+    assert.ok(rows.some(cs => cs[0] === "he" && cs[1] === "spouse of" && cs[2] === "he" && cs[4] === "2"));
+    await view.getByText("Relations between mentions grouped under one name", { exact: true }).click();
+    const raw = view.locator("table").filter({ has: page.getByRole("columnheader", { name: "subject (UTF-16 span)", exact: true }) });
+    const spans = await raw.locator("tr:has(td)").evaluateAll(rs => rs.map(r => [r.children[0].textContent, r.children[2].textContent]));
+    assert.deepEqual(spans, [["he [1767, 1769)", "he [1851, 1853)"], ["he [1851, 1853)", "he [1767, 1769)"]]);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("the sample picker loads an excerpt, Chapter I and the full book", async () => {
   const browser = await chromium.launch();
   try {

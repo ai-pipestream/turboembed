@@ -8,7 +8,8 @@ import unittest
 
 import numpy as np
 
-from capture_deberta import run_frame
+from capture_deberta import capture_pair, run_frame
+from unittest.mock import patch
 from gliner_calibration_binding import capture_receipt, captured_hef
 
 
@@ -60,6 +61,36 @@ class CaptureTest(unittest.TestCase):
             np.save(states, np.zeros((1, 2, 3), dtype=np.float32))
             with self.assertRaisesRegex(ValueError, "states digest"):
                 captured_hef(states)
+
+
+class PairCaptureTest(unittest.TestCase):
+    def test_suffix_consumes_prefix_output_and_failures_publish_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            inputs = np.zeros((3, 32, 768), dtype=np.float32)
+            mask = np.ones((3, 32), dtype=np.uint8)
+            def fake(hef, rows, seen_mask, output):
+                np.testing.assert_array_equal(mask, seen_mask)
+                np.testing.assert_array_equal(rows, inputs if hef == "prefix" else inputs + 1)
+                if hef == "failed":
+                    raise RuntimeError("device error")
+                np.save(output, rows + 1)
+                capture_receipt(output).write_text(json.dumps({
+                    "hef_sha256": hashlib.sha256(hef.encode()).hexdigest(),
+                    "states_sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
+                }))
+            with patch("capture_deberta.capture", side_effect=fake):
+                destination = root / "states.npy"
+                with self.assertRaisesRegex(RuntimeError, "device error"):
+                    capture_pair("prefix", "failed", inputs, mask, destination)
+                self.assertFalse(destination.exists())
+                self.assertFalse(capture_receipt(destination).exists())
+                capture_pair("prefix", "suffix", inputs, mask, destination)
+                np.testing.assert_array_equal(np.load(destination), inputs + 2)
+                parts = [hashlib.sha256(key.encode()).hexdigest() for key in ["prefix", "suffix"]]
+                self.assertEqual(captured_hef(destination), hashlib.sha256("".join(parts).encode()).hexdigest())
+                with self.assertRaises(FileExistsError):
+                    capture_pair("prefix", "suffix", inputs, mask, destination)
 
 
 if __name__ == "__main__":

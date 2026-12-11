@@ -70,6 +70,7 @@ fn mirrored_constants_match_the_header() {
         ("TURBO_FORMAT_SAFETENSORS", turbo::backend::TURBO_FORMAT_SAFETENSORS.into()),
         ("TURBO_FORMAT_OPENVINO_IR", turbo::backend::TURBO_FORMAT_OPENVINO_IR.into()),
         ("TURBO_FORMAT_HEF", turbo::backend::TURBO_FORMAT_HEF.into()),
+        ("TURBO_FORMAT_HEF_PAIR", turbo::backend::TURBO_FORMAT_HEF_PAIR.into()),
         ("TURBO_FORMAT_GGUF", turbo::backend::TURBO_FORMAT_GGUF.into()),
         ("TURBO_FORMAT_ONNX", turbo::backend::TURBO_FORMAT_ONNX.into()),
         (

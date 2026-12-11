@@ -31,7 +31,7 @@ class RelativeScore(nn.Module):
         cosine, sine = phase.cos(), phase.sin()
         basis = torch.cat([cosine, sine], dim=1) * (2.0 / offsets)
         basis[:, 0] *= 0.5  # DC occurs once in the real Fourier series.
-        basis = basis.float()
+        basis = basis.to(weight.dtype)
 
         def projection(table):
             linear = nn.Linear(hidden, heads * self.length)
@@ -42,7 +42,7 @@ class RelativeScore(nn.Module):
         self.cos_coeff = projection(basis[:, :self.length])
         self.sin_coeff = projection(basis[:, self.length:])
         for name, values in (("cos", cosine), ("sin", sine)):
-            at_key = values[:self.length].float()
+            at_key = values[:self.length].to(weight.dtype)
             self.register_buffer(name + "_shift", at_key.flip(0).repeat(1, heads)[None, :, :])
             if transposed:
                 self.register_buffer(name + "_phase", at_key.repeat(1, heads)[None, :, :])

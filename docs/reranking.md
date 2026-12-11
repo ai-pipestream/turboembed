@@ -41,7 +41,12 @@ an empty score vector with the model identity.
 
 The C API in `include/turbo/turbo.h` provides `turbo_rerank_write_pairs`, followed
 by the existing session run and result-read calls. The result is F32 with
-shape `[pair_count, 1]`. `turbo_tokenizer_encode_pair` exposes the first window's
+shape `[pair_count, 1]`. After the write, `turbo_session_row_tokens` answers
+what each pair's query kept, and `turbo_session_pair_tokens` the tokens each
+pair gave the encoder: every window's, the query and the template's special
+tokens once per window, so a pair cut into three windows counts them three
+times. That is the count `RerankAndHighlight` answers as `rerank_input_tokens`
+([grpc-analysis.md](grpc-analysis.md)). `turbo_tokenizer_encode_pair` exposes the first window's
 joint IDs and segment IDs for inspection. `turbo_model_info` reports the task,
 query budget, and pair-template constant; both previous structure sizes
 remain accepted. Rerank sessions report tokenization, encoding, head, and
@@ -73,12 +78,20 @@ program uses upstream Transformers FP32 CPU inference. Conversion only
 rewrites safetensors alignment, retaining all tensor values. Runtime inference
 does not use Transformers, ONNX, or Python.
 
+Both models were fine-tuned on data that includes MS MARCO, whose terms allow
+non-commercial use only, and `bge-reranker-base` also on cMedQA2 (non-commercial
+research only), so each recipe carries a notice and `make` asks for
+`--accept-terms` (docs/licences.md). The zoo lists the MiniLM cross-encoder as
+`cross-encoder-ms-marco-minilm-l6-v2` (`COMPONENT_RERANKER`, local-only), so
+`Index::find("en", Component::Reranker)` finds it, and MS MARCO's terms accepted
+with `turbo-zoo accept` cover its `make` too.
+
 From the repository root, with a worktree-local target directory:
 
 ```sh
 export CARGO_TARGET_DIR="$PWD/target"
-cargo run --locked -p turbo-bundle -- make cross-encoder/ms-marco-MiniLM-L6-v2 target/rerank-minilm/upstream target/rerank-minilm/bundle
-cargo run --locked -p turbo-bundle -- make BAAI/bge-reranker-base target/rerank-bge/upstream target/rerank-bge/bundle
+cargo run --locked -p turbo-bundle -- make --accept-terms cross-encoder/ms-marco-MiniLM-L6-v2 target/rerank-minilm/upstream target/rerank-minilm/bundle
+cargo run --locked -p turbo-bundle -- make --accept-terms BAAI/bge-reranker-base target/rerank-bge/upstream target/rerank-bge/bundle
 cargo run --release --locked -p turbo --example rerank -- target/rerank-minilm/bundle 1
 cargo run --release --locked -p turbo --example rerank -- target/rerank-bge/bundle 1
 ```

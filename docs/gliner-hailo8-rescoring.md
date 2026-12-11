@@ -1,0 +1,259 @@
+# Multilingual GLiNER rescoring on Hailo-8
+
+Two Hailo-8 boards ran *Pride and Prejudice*, Chapter I, from the browser.
+Each checkpoint cast one vote. The three encoders were GLiNER small v2.1
+at 64 positions, small v2.5 at 32 and multilingual v2.1 at 32. GLiNER's
+recurrent layer and span heads, the vote and GLiNER2 base v1 relation
+extraction (128 positions) ran on the Pi CPU. The graph records each
+encoder's placement. No encoder fell back to the CPU.
+
+The workbench used `person, location`, a two-of-three quorum and a 0.50
+NER cutoff. Relation labels were `sibling of, spouse of, lives in` with a
+0.50 cutoff. Comparisons use the complete UTF-16 span and type of each
+mention and the ordered subject, predicate and object of each edge.
+The CPU output is a model prediction. It is not a human annotation.
+
+## Chapter I
+
+Both boards recovered `man → lives in → neighbourhood`. The first mention
+of “man” is at 171–174 and the first “neighbourhood” at 206–219. Small
+v2.5 voted 0.507 and 0.885. Multilingual voted 0.680 and 0.535. Small
+v2.1 abstained on both. GLiNER2 scored the relationship at 0.998.
+The [Relationships table](receipts/gliner-multi-v21-hailo8/confirmed-relations.png)
+shows the six predictions. The [run data](receipts/gliner-multi-v21-hailo8/chapter-i.json)
+include every measured click, the individual votes and the graph differences. Download the [Pi 5 graph](receipts/gliner-multi-v21-hailo8/pi5-confirmed-chapter-i.graph)
+or [Compute Module 5 graph](receipts/gliner-multi-v21-hailo8/cm5-confirmed-chapter-i.graph)
+and open it in the workbench's graph inspector.
+
+| Run | Mentions | Directed edges | Warm click to graph |
+| --- | ---: | ---: | ---: |
+| CPU, original 32/32/32 windows, Pi 5 rerun | 54 | 6 | 17.12 s |
+| CPU, matched 64/32/32 windows, Pi 5 / Compute Module 5 | 49 | 7 | 16.68 / 16.61 s |
+| Hailo-10H, matched windows | 42 | 6 | 22.51 s |
+| Hailo-8, confirmed ties and centered small v2.5, Pi 5 / Compute Module 5 | 36 | 6 | 40.74 / 41.00 s |
+
+Each timing is the median of three browser clicks after one warm-up.
+Each board's two saved graphs for confirmed ties have the same SHA-256.
+The run data record the digest for each attempt.
+The first runs took 40.92 and 40.98 s. The earlier original-window CPU
+run took 17.64 s, and the 10H timing is from its saved run.
+The boards agreed on all 36 mentions and all six directed edges. Eleven
+mentions had two votes and 25 had three. The workbench opened both saved
+graphs. The files can differ in device and execution metadata.
+
+All six edges match the original CPU graph and the 10H graph. The
+matched-window CPU also found `Mr. Bennet → spouse of → wife`.
+Against the original CPU there were 33 exact mentions and three extra
+typed spans. “Michaelmas” (1214–1224) was labeled as a location. The CPU
+labeled it as a person. Two additional mentions were “I” at 2480–2481
+and 2494–2495. Against the matched CPU there were 32 exact mentions,
+with “woman” (4355–4360) also additional.
+The [individual votes](receipts/gliner-multi-v21-hailo8/english-mention-checks.json)
+under `originalVotes` show that the two small Hailo-8 models alone met the
+quorum for “Michaelmas” as a location (0.594 and 0.877). The second
+“neighbourhood” is a separate mention. Matching the CPU graph measures
+agreement with another model. For example, both predict that Jane and
+Lizzy are spouses, which is incorrect in the novel.
+
+## Why the Hailo-8 voters chose Michaelmas and the two pronouns
+
+In “take possession before Michaelmas”, Michaelmas names a holiday. With
+only `person, location` requested, the appropriate result here is no
+entity. The CPU ensemble called it a person. All three Hailo-8 encoders
+called it a location. To isolate the causes we held token IDs, position,
+mask and span heads fixed, then compared the CPU encoder, the Hailo-8
+encoder with the checkpoint projection, and the same Hailo-8 output with
+the fitted projection. These are scores before span decoding.
+
+| Checkpoint and span | Window | CPU | Hailo-8, checkpoint projection | Hailo-8, fitted projection |
+| --- | --- | ---: | ---: | ---: |
+| Small v2.1, Michaelmas as location | original | 0.107 | 0.263 | 0.594 |
+| Small v2.5, Michaelmas as location | original | 0.362 | 0.773 | 0.730 |
+| Small v2.5, Michaelmas as location | centered | 0.720 | 0.832 | 0.877 |
+| Small v2.5, first “I” as person | original and centered | 0.075 | 0.108 | 0.516 |
+| Small v2.5, second “I” as person | centered | 0.664 | 0.322 | 0.523 |
+
+For small v2.1 the fitted projection pushed Michaelmas above 0.50.
+For small v2.5 the encoder already crossed 0.50 in the original
+window. Shifting the surrounding words also changed the CPU reading.
+In a separate run with a holiday label, both small checkpoints identified
+Michaelmas as a holiday.
+
+At 2480–2481 both small v2.5 (0.516) and multilingual v2.1 (0.687)
+selected the first “I”. At 2494–2495 small v2.5 selected “I” (0.523),
+while multilingual selected “I assure you” at 2494–2506 (0.509).
+The ensemble allows overlapping spans with the same label, so these
+predictions supported one consensus mention. Small v2.1 abstained on
+both pronouns.
+
+In **Analyze**, enable **Verify ambiguous English person and location
+mentions** with token windows and the two plain labels. A model checks
+a person mention starting with a personal pronoun by reversing the two
+label prompts. For a person or location immediately after “before”,
+“after”, “since”, “during” or “until”, it adds `date` to the prompts.
+The same model must predict the original span and label again at the
+requested cutoff. If it does, it retains its original score and one
+vote. The check cannot introduce a date, a second voter or a longer
+span. It only scores the source windows needed for these checks.
+
+On both boards the checked graph has 33 consensus mentions. The only
+changes from the 36-mention run were the removal of Michaelmas and the
+two “I” mentions. Small v2.5 still cast one vote at 2494. All six directed
+edges and their scores were unchanged. The median warm time to display
+the graph rose from 40.74 to 57.08 s on the Pi 5 and from 41.00 to
+57.40 s on the Compute Module 5 (three clicks after one warm-up).
+
+All 33 mentions occur in the original CPU graph. Against the CPU graph
+using the same window sizes, 32 of 33 match and the CPU has one more
+edge. Against the 10H graph, 32 of 33 mentions and all six edges match.
+These CPU and 10H comparisons use the saved reference graphs above.
+
+Open the [Pi 5 graph](receipts/gliner-multi-v21-hailo8/pi5-verified-chapter-i.graph)
+or the [Compute Module 5 graph](receipts/gliner-multi-v21-hailo8/cm5-verified-chapter-i.graph)
+in the workbench. The [Relationships screenshot](receipts/gliner-multi-v21-hailo8/verified-relations.png)
+shows the six edges, and the [measurements](receipts/gliner-multi-v21-hailo8/english-mention-checks.json)
+include the votes, alternate-window scores, artifact hashes and browser times.
+
+The option is off by default. These English cues can also precede a
+real person or place, and changing a prompt can make a good prediction
+disappear. The chapter was used to select these checks. Agreement on
+this chapter does not establish accuracy on other books or languages.
+
+A separate passage tests “before Queen Victoria”, “before Christmas” and
+“after Easter”. With the checks on and off, the ensemble kept the same
+11 mentions, including Queen Victoria as a person. It did not label
+either holiday as a person or location.
+
+## What changed the vote
+
+The accelerator runs all 12 multilingual transformer blocks in two
+ordered HEF files. Blocks 1 through 6 return their hidden states to host
+memory and blocks 7 through 12 take those states on the same board. The
+pair and the original GLiNER heads are bound to the fitted projection
+by SHA-256. The model zoo's automatic selection is unchanged.
+
+The ordinary centered policy chooses the earliest window when two
+contain the same number of whole words on the shorter side of a span.
+For “man” the two tied windows scored 0.404 and 0.682. The original
+window scored 0.680. The experimental `--confirm-ties` policy allows
+the later window to confirm the original prediction for exactly the
+same span and label. The confirming window must differ from the
+original. Its score is capped at the original score. The earliest
+balanced window still supplies its own candidate. For the same span and
+label, decoding keeps the higher of that candidate and the capped
+confirmation, subject to the normal threshold and overlap rules. If the
+earliest balanced window is the original, confirmation cannot lower its
+score. There is still only one multilingual voter. A Hailo-8 package
+must opt in.
+
+With both small checkpoints held fixed, the [earliest-window
+control](receipts/gliner-multi-v21-hailo8/matched-centered-chapter-i.graph)
+scored the same chapter without the new confirmation rule. It produced 35
+mentions and five of the six original CPU edges on the Pi 5 in 38.00 s.
+It missed the relationship at offsets 171 and 206. The confirmed run took
+40.92 s and reduced the number of additional typed spans from four to
+three compared with the original CPU run.
+
+The chapter informed the comparison of window policies. No chapter
+tokens were used to fit the projection. On book-disjoint LitBank
+training, validation and test splits of 1,024, 128 and 128 packed
+frames, the multilingual projection matched 54 of 109 CPU spans and
+produced 88 spans on the held-out books (F1 0.548). Keep the variant
+experimental. The restored production MiniLM service was checked with
+repeated single requests and batches of 32 on each board.
+
+## Wider feed-forward layers
+
+Both versions keep all 12 transformer blocks on the Hailo-8. On the
+same held-out calibration test of 51 CPU mentions, the ordinary pair
+matched 12 with 34 predictions (F1 0.282). Using 16-bit weights and
+activations for the feed-forward projections in blocks 1 through 6
+matched 22 with 33 predictions (F1 0.524). Widening these projections
+in all 12 blocks matched 37 with 48 predictions (F1 0.747). This is
+a different test set from the book-disjoint LitBank test above.
+
+The wider model's earliest centered window gave “man” a vote but
+missed “neighbourhood” at 206–219 on Chapter I. The Pi 5 took 46.71 s
+and the Compute Module 5 took 47.10 s. Both returned 42 mentions and
+matched 5 of the 6 original CPU edges. Each had 4 additional typed spans
+against the original CPU. The wider model also predicted
+`spouse of` in both directions between “he” at 1767–1769 and 1851–1853.
+The workbench used to hide these edges because the display groups both
+mentions into one node. The graph now draws a loop. Open **As tables**
+to [inspect both directed mention pairs and their scores](receipts/gliner-multi-v21-hailo8/grouped-mentions.png)
+in the [saved wider-model graph](receipts/gliner-multi-v21-hailo8/wider-centered-chapter-i.graph).
+Keep the ordinary pair with confirmed ties for the six-edge comparison.
+
+## Chapter I launch settings
+
+For the 36-mention runs, set the four bundle paths to the small v2.1,
+centered small v2.5, confirmed multilingual and CPU GLiNER2 bundles.
+Run the following processes separately. The browser used local port
+39767 forwarded to workbench port 18886.
+
+```sh
+turbo-kserve --listen 127.0.0.1:38772 \
+  --model "name=small21,bundle=$SMALL21,device=hailo,sessions=1,max_batch=1,max_seq=64" \
+  --model "name=small25,bundle=$SMALL25,device=hailo,sessions=1,max_batch=1,max_seq=32" \
+  --model "name=multi,bundle=$MULTI,device=hailo,sessions=1,max_batch=1,max_seq=32" \
+  --model "name=gliner2-cpu,bundle=$GLINER2,device=cpu,sessions=1,max_batch=1,max_seq=128"
+
+turbo-kserve-demo --listen 127.0.0.1:18886 --server http://127.0.0.1:38772
+
+VOTER_BACKENDS=hailo,hailo,hailo VOTE=small25,multi RELATION_MODEL=gliner2-cpu \
+  node chapter.cjs http://127.0.0.1:39767 small21 hailo result 4
+```
+
+The final command records the invocation of the archived browser driver.
+The driver is outside this repository. The [run data](receipts/gliner-multi-v21-hailo8/chapter-i.json)
+identify the archived binaries, driver and board revisions under `execution`.
+The archive lacks firmware versions, exact source commits and hashes taken
+on the boards. The MiniLM checks cover two calls per model and batch size
+after restoring the service.
+
+## Reproduce the encoder
+
+The standard FP32 export gate still fails for multilingual v2.1. The
+experimental recipe checks the lowered model against the checkpoint
+in double precision and records ordinary FP32 component failures. On
+128 calibration frames the split graph's worst relative row error was
+0.000088. The suffix still had 942 components outside the standard
+FP32 tolerance. Both DFC-native floating stages passed the existing
+component comparison against their respective references with absolute and
+relative tolerances of 0.001. The [split measurements](receipts/gliner-multi-v21-hailo8/chapter-i.json)
+under `split_validation` distinguish FP32 export drift from the two
+DFC-native comparisons.
+
+Use the trained checkpoint's sealed encoder bundle and a JSONL file of
+packed token IDs. Keep a separate directory for each command's output.
+
+```sh
+python export_multilingual_trial.py ENCODER_BUNDLE calibration.jsonl trial
+python split_deberta_h8.py trial/encoder.onnx trial/precise.npz split
+python compile_deberta.py split/prefix/encoder.onnx split/prefix/frames.npz hailo8 prefix-build --experimental-hailo8-segment prefix
+python compile_deberta.py split/suffix/encoder.onnx split/suffix/frames.npz hailo8 suffix-build --experimental-hailo8-segment suffix
+python package_deberta_segments.py SOURCE_GLINER_PACKAGE prefix-build/model.hef suffix-build/model.hef device
+```
+
+Use DFC 3.34 for Hailo-8 compilation. The final attention softmax
+subtraction in the suffix needs 16-bit precision. On a board with
+HailoRT 4.23, capture the two stages using the same rows and masks as
+the CPU teacher. Each hardware frame must repeat exactly in both stages.
+
+```sh
+python capture_deberta.py prefix.hef rows.npy mask.npy chip.npy --suffix suffix.hef
+```
+
+Fit the projection with `calibrate_gliner_projection.py` and
+`refine_gliner_projection.py`, keeping calibration, validation and test
+examples separate. Package the selected projection for the verified pair.
+
+```sh
+python package_gliner_projection.py device hef-hailo8-s32-pair selected.safetensors confirmed --confirm-ties
+```
+
+Load this package explicitly with `device=hailo,sessions=1,max_batch=1,max_seq=32`.
+Load the other two NER checkpoints with `device=hailo` and GLiNER2 with
+`device=cpu`. Choose the chapter, enable long-sentence token windows and
+set the quorum and thresholds above. To compare saved graphs locally, run
+`cargo run -p turbo-kserve --example compare_ner_graphs -- REFERENCE.graph CANDIDATE.graph`.

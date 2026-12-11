@@ -13,7 +13,7 @@ from threading import Event
 
 import numpy as np
 
-from gliner_calibration_binding import capture_receipt, digest
+from gliner_calibration_binding import capture_receipt, captured_hef, digest, ordered_digest
 
 
 def run_frame(configured, bindings, output):
@@ -101,10 +101,38 @@ def capture(hef, rows, mask, destination):
             raise
 
 
+def capture_pair(prefix, suffix, rows, mask, destination):
+    """Execute both HEFs with verified replays and preserve the intermediate digest."""
+    receipt = capture_receipt(destination)
+    for path in (destination, receipt):
+        if path.exists():
+            raise FileExistsError(path)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as stage:
+        mid, end = (Path(stage) / name for name in ("mid.npy", "end.npy"))
+        capture(prefix, rows, mask, mid)
+        capture(suffix, np.load(mid, mmap_mode="r", allow_pickle=False), mask, end)
+        parts = [captured_hef(mid), captured_hef(end)]
+        meta = {"component_hef_sha256": parts, "hef_sha256": ordered_digest(parts),
+                "intermediate_states_sha256": digest(mid), "states_sha256": digest(end)}
+        record = Path(stage) / "pair.json"
+        record.write_text(json.dumps(meta))
+        os.link(record, receipt)
+        try:
+            os.link(end, destination)
+        except OSError:
+            receipt.unlink()
+            raise
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("hef", "rows", "mask", "output"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--suffix", type=Path, help="run the remaining six Hailo-8 blocks on the first HEF's states")
     args = parser.parse_args()
-    capture(args.hef, np.load(args.rows, mmap_mode="r", allow_pickle=False),
-            np.load(args.mask, mmap_mode="r", allow_pickle=False), args.output)
+    rows = np.load(args.rows, mmap_mode="r", allow_pickle=False)
+    mask = np.load(args.mask, mmap_mode="r", allow_pickle=False)
+    if args.suffix:
+        capture_pair(args.hef, args.suffix, rows, mask, args.output)
+    else:
+        capture(args.hef, rows, mask, args.output)

@@ -13,7 +13,7 @@ use turbo::{
 use crate::api::{Failure, Result, TURBO_E_CAPACITY, TURBO_E_INTERNAL, TURBO_E_INVALID_ARGUMENT};
 use crate::deadline::Deadline;
 use crate::infer::{EMPTY, bad, bad_shape, has_contents, kind, only, shape, split_bytes, view};
-use crate::kserve::{Data, Vectors, datatype, result_parameters};
+use crate::kserve::{Data, Vectors, result_parameters};
 use crate::priority::{Held, check_before_exec};
 use crate::proto::infer_parameter::ParameterChoice;
 use crate::proto::model_infer_response::InferOutputTensor;
@@ -32,20 +32,7 @@ pub(crate) fn infer_rerank(
     held: Held,
     deadline: &Deadline,
 ) -> Result<ModelInferResponse> {
-    for o in &req.outputs {
-        if o.name != "scores" {
-            return Err(bad(format!("requested output `{}`: the rerank model's output is `scores`", o.name)));
-        }
-        if !o.parameters.is_empty() {
-            return Err(bad(format!("requested output `{}` has parameters; none are defined", o.name)));
-        }
-    }
-    if req.outputs.len() > 1 {
-        return Err(bad("requested output is named more than once"));
-    }
-
-    let pairs = rerank_pairs(&req)?;
-    let opts = rerank_options(&req.parameters)?;
+    let (pairs, opts) = rerank_request(&req)?;
     let max_batch = loaded.slots[0].info.max_batch as usize;
     if pairs.len() > max_batch {
         return Err(Failure::new(
@@ -61,8 +48,7 @@ pub(crate) fn infer_rerank(
     slot.session.write_pairs(&pairs, &opts)?;
     let query = check_query_tokens(&slot.session.row_tokens(pairs.len())?, pairs.len())?;
     check_before_exec(deadline, &loaded.metrics)?;
-    loaded.metrics.record_batch_size(pairs.len());
-    let result = slot.session.run()?;
+    let result = slot.run(pairs.len())?;
     deadline.check_alive()?;
     let first = result.info()?;
     let data = match first.placement {
@@ -74,17 +60,44 @@ pub(crate) fn infer_rerank(
         _ => Data::Read(result.read(first.bytes)?),
     };
     let info = result.info()?;
-    let dt = datatype(info.dtype).ok_or_else(|| {
-        Failure::new(TURBO_E_INTERNAL, 0, format!("the result's dtype {} has no datatype in the protocol", info.dtype))
-    })?;
     let vectors = Vectors { data, _result: result, _held: held };
-    let mut parameters = result_parameters(&info);
-    query_parameters(&query, &mut parameters);
+    scores_response(served, loaded, req.id, &info, &query, Bytes::from_owner(vectors))
+}
 
+/// What a rerank request asks for: its requested output checked, its
+/// pairs pointing into the request, and its options.
+pub(crate) fn rerank_request(req: &ModelInferRequest) -> Result<(Vec<turbo_text_pair>, turbo_rerank_options)> {
+    for o in &req.outputs {
+        if o.name != "scores" {
+            return Err(bad(format!("requested output `{}`: the rerank model's output is `scores`", o.name)));
+        }
+        if !o.parameters.is_empty() {
+            return Err(bad(format!("requested output `{}` has parameters; none are defined", o.name)));
+        }
+    }
+    if req.outputs.len() > 1 {
+        return Err(bad("requested output is named more than once"));
+    }
+    Ok((rerank_pairs(req)?, rerank_options(&req.parameters)?))
+}
+
+/// A rerank answer: `data` holds `info.batch` rows of scores, and `query`
+/// each pair's query token counts.
+pub(crate) fn scores_response(
+    served: &Served,
+    loaded: &Loaded,
+    id: String,
+    info: &turbo::turbo_result_info,
+    query: &[InputTokens],
+    data: Bytes,
+) -> Result<ModelInferResponse> {
+    let dt = crate::kserve::respond::datatype_of(info)?;
+    let mut parameters = result_parameters(info);
+    query_parameters(query, &mut parameters);
     Ok(ModelInferResponse {
         model_name: served.name.clone(),
         model_version: loaded.revision.clone(),
-        id: req.id,
+        id,
         parameters,
         outputs: vec![InferOutputTensor {
             name: "scores".to_string(),
@@ -93,13 +106,13 @@ pub(crate) fn infer_rerank(
             parameters: HashMap::new(),
             contents: None,
         }],
-        raw_output_contents: vec![Bytes::from_owner(vectors)],
+        raw_output_contents: vec![data],
     })
 }
 
 /// Validates that `turbo_session_row_tokens` returned one canonical query-count
 /// row per scored pair.
-fn check_query_tokens(rows: &[turbo::turbo_row_tokens], pairs_len: usize) -> Result<Vec<InputTokens>> {
+pub(crate) fn check_query_tokens(rows: &[turbo::turbo_row_tokens], pairs_len: usize) -> Result<Vec<InputTokens>> {
     if rows.len() != pairs_len {
         return Err(Failure::new(
             TURBO_E_INTERNAL,
@@ -280,9 +293,19 @@ pub fn rerank_options(params: &HashMap<String, InferParameter>) -> Result<turbo_
     })
 }
 
+/// What [`score_rerank_batches`] answers.
+pub(crate) struct Scored {
+    /// One raw logit per candidate, in input order.
+    pub(crate) logits: Vec<f32>,
+    /// The tokens the pairs gave the rerank model: every window of every
+    /// pair, special tokens and the query once per window
+    /// (turbo_session_pair_tokens, #3693).
+    pub(crate) tokens: u64,
+}
+
 /// Scores `(query, passage)` pairs across `max_batch`-sized chunks on `slot`,
 /// checking `deadline` before each write and run and returning one raw logit per
-/// candidate in input order (`#2609`).
+/// candidate in input order (`#2609`), with the tokens the writes counted.
 pub(crate) fn score_rerank_batches<P: AsRef<str>>(
     state: &State,
     loaded: &Loaded,
@@ -291,13 +314,14 @@ pub(crate) fn score_rerank_batches<P: AsRef<str>>(
     passages: &[P],
     opts: &turbo_rerank_options,
     deadline: &Deadline,
-) -> Result<Vec<f32>> {
+) -> Result<Scored> {
     let max_batch = (slot.info.max_batch as usize).max(1);
     if max_batch > MAX_RERANK_ITEMS as usize {
         return Err(Failure::new(TURBO_E_CAPACITY, 0, "invalid session max_batch"));
     }
     let q_view = turbo_text { ptr: query.as_ptr().cast(), len: query.len() as u64 };
     let mut logits = Vec::with_capacity(passages.len());
+    let mut tokens = 0u64;
     for chunk in passages.chunks(max_batch) {
         check_before_exec(deadline, &loaded.metrics)?;
         let pairs: Vec<turbo_text_pair> = chunk
@@ -311,10 +335,12 @@ pub(crate) fn score_rerank_batches<P: AsRef<str>>(
             })
             .collect();
         slot.session.write_pairs(&pairs, opts)?;
+        tokens = tokens
+            .checked_add(pair_tokens(&slot.session.pair_tokens(pairs.len())?, pairs.len())?)
+            .ok_or_else(|| Failure::new(TURBO_E_INTERNAL, 0, "rerank token total overflows".to_string()))?;
         check_before_exec(deadline, &loaded.metrics)?;
-        loaded.metrics.record_batch_size(pairs.len());
         state.stream.runs.fetch_add(1, Ordering::Relaxed);
-        let output = slot.session.run()?;
+        let output = slot.run(pairs.len())?;
         let (dim, dtype, bytes) = read_output(&output, pairs.len())?;
         drop(output);
         if dtype != TURBO_DTYPE_F32 || (dim != 1 && dim != 2) {
@@ -333,7 +359,22 @@ pub(crate) fn score_rerank_batches<P: AsRef<str>>(
             }
         }
     }
-    Ok(logits)
+    Ok(Scored { logits, tokens })
+}
+
+/// The sum of one write's per-pair counts, which must be one per pair.
+fn pair_tokens(counts: &[u64], pairs_len: usize) -> Result<u64> {
+    if counts.len() != pairs_len {
+        return Err(Failure::new(
+            TURBO_E_INTERNAL,
+            0,
+            format!("rerank write returned {} pair token counts for {pairs_len} pairs", counts.len()),
+        ));
+    }
+    counts
+        .iter()
+        .try_fold(0u64, |sum, &n| sum.checked_add(n))
+        .ok_or_else(|| Failure::new(TURBO_E_INTERNAL, 0, "rerank pair token counts overflow".to_string()))
 }
 
 #[cfg(test)]
@@ -377,6 +418,18 @@ mod tests {
                 InputTokens { kept: 4, seen: Some(20), truncated: true },
             ]
         );
+    }
+
+    #[test]
+    fn pair_tokens_take_one_count_per_pair_and_sum_them() {
+        assert_eq!(pair_tokens(&[8, 57], 2).unwrap(), 65);
+        let e = pair_tokens(&[u64::MAX, 1], 2).unwrap_err();
+        assert_eq!(e.code, TURBO_E_INTERNAL, "an overflowing sum is refused, never saturated");
+        for got in [0, 1, 3] {
+            let e = pair_tokens(&vec![8; got], 2).unwrap_err();
+            assert_eq!(e.code, TURBO_E_INTERNAL);
+            assert!(e.message.contains(&format!("{got} pair token counts for 2 pairs")), "{}", e.message);
+        }
     }
 
     #[test]

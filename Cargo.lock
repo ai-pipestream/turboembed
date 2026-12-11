@@ -2166,11 +2166,14 @@ dependencies = [
  "protox-parse",
  "serde",
  "serde_json",
+ "tokio",
+ "tonic",
  "turbo",
  "turbo-analysis",
  "turbo-analysis-layers",
  "turbo-bundle",
  "turbo-grammar",
+ "turbo-kserve",
  "turbo-markdown-parser",
  "turbo-pins",
  "turbo-postag",
@@ -2592,9 +2595,12 @@ dependencies = [
 name = "turbo-kserve"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "bytes",
  "h2",
  "http-body",
+ "hyper",
+ "hyper-util",
  "libc",
  "prost",
  "prost-reflect",

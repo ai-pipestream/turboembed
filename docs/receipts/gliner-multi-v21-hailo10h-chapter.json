@@ -1,0 +1,904 @@
+{
+  "sample": "Pride and Prejudice, Chapter I",
+  "source_sha256": "a28d11d0a51026a9377f51bf90887a028b24ef686379ce80ff4d8cd4170a768b",
+  "offsets": "UTF-16, half-open in the original chapter",
+  "labels": [
+    "person",
+    "location"
+  ],
+  "threshold": 0.5,
+  "token_windows": true,
+  "quorum": 2,
+  "relations": {
+    "model": "fastino/gliner2-base-v1",
+    "device": "cpu",
+    "labels": [
+      "sibling of",
+      "spouse of",
+      "lives in"
+    ],
+    "threshold": 0.5,
+    "window": 128
+  },
+  "ner_window": 32,
+  "execution": {
+    "board": "Raspberry Pi 5 Model B Rev 1.1",
+    "accelerator": "Hailo-10H",
+    "firmware": "5.1.1",
+    "hailort": "5.1.1",
+    "workbench_sha256": "1f215dae53dbd58e05d4a43d2a8b3e7a8bfbd74f050a7493e0c488c3b07320a8",
+    "host_stages": [
+      "tokenization",
+      "LSTM",
+      "span scoring",
+      "voting",
+      "relation extraction"
+    ],
+    "server_source": "9466fcf8daa19dc56d2b4b4db0454bd4576164a6",
+    "server_sha256": "97d4a6e5cb558d1360cf5af631495bd7c776e896e14b313561766ba3db957791"
+  },
+  "multilingual": {
+    "status": "Experimental. Standard FP32 parity failed before quantization. No automatic selection.",
+    "revision": "443d26d654e0324125a96bebd8e796c14ff2efe6",
+    "source_weights_sha256": "9d5d19039ebf6bedd5f39df1c53028efded99c3a6b3c8b9a65b62b33e905a8f3",
+    "dfc": "5.4.0",
+    "contexts": 25,
+    "a16_w16": [
+      "24 feed-forward projections",
+      "ew_sub_softmax12"
+    ],
+    "fp32_failed_frames": 116,
+    "fp32_frames": 131,
+    "fp32_max_abs": 0.0007498264312744141,
+    "exploratory_fp64_max_abs": 4.873211e-06,
+    "exploratory_ort_max_relative_row_l2": 8.79836589e-05,
+    "exploratory_ort_max_abs": 0.000659942627,
+    "hef_sha256": "bc52879a869662d5e8c25d961e4e6d38a299b909d55a8bdb2c2c988f23153e9b",
+    "states_sha256": "fad2ec86027c0b588ceda615c3824b31663403b22bc5d9dab75a7fa995f78dea",
+    "identical_repeats": 640,
+    "projection_sha256": "d73a567dc3abf5c0b7169124b2d89e06fa4826a50a8e1c9785df19e78e590d7f",
+    "projection_train_validation_test": [
+      512,
+      64,
+      64
+    ],
+    "projection_cpu_span_agreement": {
+      "original": {
+        "common": 0,
+        "found": 0,
+        "reference": 40,
+        "f1": 0.0
+      },
+      "validation": [
+        {
+          "common": 26,
+          "found": 28,
+          "reference": 40,
+          "f1": 0.7647058823529411
+        },
+        {
+          "common": 31,
+          "found": 35,
+          "reference": 40,
+          "f1": 0.8266666666666667
+        },
+        {
+          "common": 32,
+          "found": 36,
+          "reference": 40,
+          "f1": 0.8421052631578947
+        },
+        {
+          "common": 32,
+          "found": 36,
+          "reference": 40,
+          "f1": 0.8421052631578947
+        },
+        {
+          "common": 32,
+          "found": 36,
+          "reference": 40,
+          "f1": 0.8421052631578947
+        }
+      ],
+      "selected_from": "epoch-2",
+      "selected": {
+        "common": 32,
+        "found": 36,
+        "reference": 40,
+        "f1": 0.8421052631578947
+      },
+      "test": {
+        "common": 37,
+        "found": 43,
+        "reference": 51,
+        "f1": 0.7872340425531915
+      }
+    }
+  },
+  "timing": "Browser click through graph response, milliseconds. First call included in arrays and excluded from medians.",
+  "multi": {
+    "spans": {
+      "cpu": 57,
+      "hailo": 57,
+      "common": 47,
+      "cpu_only": [
+        [
+          206,
+          219,
+          "location",
+          "neighbourhood"
+        ],
+        [
+          581,
+          585,
+          "location",
+          "here"
+        ],
+        [
+          697,
+          705,
+          "person",
+          "his wife"
+        ],
+        [
+          1037,
+          1039,
+          "person",
+          "he"
+        ],
+        [
+          1214,
+          1224,
+          "person",
+          "Michaelmas"
+        ],
+        [
+          1557,
+          1565,
+          "person",
+          "his wife"
+        ],
+        [
+          2320,
+          2327,
+          "person",
+          "a woman"
+        ],
+        [
+          2799,
+          2802,
+          "person",
+          "you"
+        ],
+        [
+          3829,
+          3832,
+          "person",
+          "you"
+        ],
+        [
+          3920,
+          3933,
+          "location",
+          "neighbourhood"
+        ]
+      ],
+      "hailo_only": [
+        [
+          803,
+          805,
+          "person",
+          "He"
+        ],
+        [
+          1214,
+          1224,
+          "location",
+          "Michaelmas"
+        ],
+        [
+          1864,
+          1865,
+          "person",
+          "I"
+        ],
+        [
+          2095,
+          2098,
+          "person",
+          "you"
+        ],
+        [
+          2322,
+          2327,
+          "person",
+          "woman"
+        ],
+        [
+          2996,
+          2998,
+          "person",
+          "he"
+        ],
+        [
+          3028,
+          3029,
+          "person",
+          "I"
+        ],
+        [
+          3353,
+          3355,
+          "person",
+          "he"
+        ],
+        [
+          3561,
+          3563,
+          "person",
+          "me"
+        ],
+        [
+          3635,
+          3636,
+          "person",
+          "I"
+        ]
+      ],
+      "agreement_f1": 0.82456
+    },
+    "browser": {
+      "cpu": {
+        "ms": [
+          5493.24,
+          5454.75,
+          5552.11,
+          5432.15
+        ],
+        "warm_median_ms": 5454.75
+      },
+      "hailo": {
+        "ms": [
+          4585.33,
+          4407.7,
+          4658.74,
+          4565.85
+        ],
+        "warm_median_ms": 4565.85
+      }
+    },
+    "gliner": {
+      "cpu": {
+        "ms": [
+          5332.69,
+          5336.05,
+          5432.97,
+          5311.14
+        ],
+        "warm_median_ms": 5336.05
+      },
+      "hailo": {
+        "ms": [
+          4453.51,
+          4291.27,
+          4561.27,
+          4470.64
+        ],
+        "warm_median_ms": 4470.64
+      }
+    }
+  },
+  "ensemble": {
+    "spans": {
+      "cpu": 54,
+      "hailo": 50,
+      "common": 47,
+      "cpu_only": [
+        [
+          206,
+          219,
+          "location",
+          "neighbourhood"
+        ],
+        [
+          1214,
+          1224,
+          "person",
+          "Michaelmas"
+        ],
+        [
+          2251,
+          2254,
+          "person",
+          "she"
+        ],
+        [
+          2799,
+          2802,
+          "person",
+          "you"
+        ],
+        [
+          3565,
+          3568,
+          "person",
+          "You"
+        ],
+        [
+          3829,
+          3832,
+          "person",
+          "you"
+        ],
+        [
+          3920,
+          3933,
+          "location",
+          "neighbourhood"
+        ]
+      ],
+      "hailo_only": [
+        [
+          749,
+          750,
+          "person",
+          "I"
+        ],
+        [
+          1864,
+          1865,
+          "person",
+          "I"
+        ],
+        [
+          2996,
+          2998,
+          "person",
+          "he"
+        ]
+      ],
+      "agreement_f1": 0.90385
+    },
+    "browser": {
+      "cpu": {
+        "ms": [
+          17677.55,
+          17450.35,
+          17603.24,
+          17394.73
+        ],
+        "warm_median_ms": 17450.35
+      },
+      "hailo": {
+        "ms": [
+          10300.32,
+          10035.7,
+          10026.05,
+          10004.55
+        ],
+        "warm_median_ms": 10026.05
+      }
+    },
+    "relationships": {
+      "cpu": 6,
+      "hailo": 5,
+      "common": 5,
+      "cpu_only": [
+        [
+          [
+            171,
+            174,
+            "man"
+          ],
+          "lives in",
+          [
+            206,
+            219,
+            "neighbourhood"
+          ]
+        ]
+      ],
+      "hailo_only": [],
+      "agreement_f1": 0.90909
+    },
+    "matched_edges": [
+      [
+        [
+          389,
+          399,
+          "Mr. Bennet"
+        ],
+        "lives in",
+        [
+          453,
+          469,
+          "Netherfield Park"
+        ]
+      ],
+      [
+        [
+          2618,
+          2628,
+          "Lady Lucas"
+        ],
+        "spouse of",
+        [
+          2602,
+          2613,
+          "Sir William"
+        ]
+      ],
+      [
+        [
+          3116,
+          3121,
+          "Lizzy"
+        ],
+        "sibling of",
+        [
+          3204,
+          3208,
+          "Jane"
+        ]
+      ],
+      [
+        [
+          3116,
+          3121,
+          "Lizzy"
+        ],
+        "sibling of",
+        [
+          3239,
+          3244,
+          "Lydia"
+        ]
+      ],
+      [
+        [
+          3204,
+          3208,
+          "Jane"
+        ],
+        "spouse of",
+        [
+          3116,
+          3121,
+          "Lizzy"
+        ]
+      ]
+    ],
+    "by_voter": {
+      "urchade/gliner_small-v2.1": {
+        "cpu": 58,
+        "hailo": 57,
+        "common": 54,
+        "cpu_only": [
+          [
+            381,
+            399,
+            "person"
+          ],
+          [
+            1014,
+            1030,
+            "location"
+          ],
+          [
+            3358,
+            3362,
+            "person"
+          ],
+          [
+            3565,
+            3568,
+            "person"
+          ]
+        ],
+        "hailo_only": [
+          [
+            389,
+            399,
+            "person"
+          ],
+          [
+            749,
+            750,
+            "person"
+          ],
+          [
+            2996,
+            2998,
+            "person"
+          ]
+        ],
+        "agreement_f1": 0.93913
+      },
+      "gliner-community/gliner_small-v2.5": {
+        "cpu": 48,
+        "hailo": 44,
+        "common": 44,
+        "cpu_only": [
+          [
+            206,
+            219,
+            "location"
+          ],
+          [
+            1214,
+            1224,
+            "person"
+          ],
+          [
+            2251,
+            2254,
+            "person"
+          ],
+          [
+            3920,
+            3933,
+            "location"
+          ]
+        ],
+        "hailo_only": [],
+        "agreement_f1": 0.95652
+      },
+      "urchade/gliner_multi-v2.1": {
+        "cpu": 57,
+        "hailo": 57,
+        "common": 47,
+        "cpu_only": [
+          [
+            206,
+            219,
+            "location"
+          ],
+          [
+            581,
+            585,
+            "location"
+          ],
+          [
+            697,
+            705,
+            "person"
+          ],
+          [
+            1037,
+            1039,
+            "person"
+          ],
+          [
+            1214,
+            1224,
+            "person"
+          ],
+          [
+            1557,
+            1565,
+            "person"
+          ],
+          [
+            2320,
+            2327,
+            "person"
+          ],
+          [
+            2799,
+            2802,
+            "person"
+          ],
+          [
+            3829,
+            3832,
+            "person"
+          ],
+          [
+            3920,
+            3933,
+            "location"
+          ]
+        ],
+        "hailo_only": [
+          [
+            803,
+            805,
+            "person"
+          ],
+          [
+            1214,
+            1224,
+            "location"
+          ],
+          [
+            1864,
+            1865,
+            "person"
+          ],
+          [
+            2095,
+            2098,
+            "person"
+          ],
+          [
+            2322,
+            2327,
+            "person"
+          ],
+          [
+            2996,
+            2998,
+            "person"
+          ],
+          [
+            3028,
+            3029,
+            "person"
+          ],
+          [
+            3353,
+            3355,
+            "person"
+          ],
+          [
+            3561,
+            3563,
+            "person"
+          ],
+          [
+            3635,
+            3636,
+            "person"
+          ]
+        ],
+        "agreement_f1": 0.82456
+      }
+    }
+  },
+  "languages": {
+    "spans": {
+      "cpu": 6,
+      "hailo": 6,
+      "common": 6,
+      "cpu_only": [],
+      "hailo_only": [],
+      "agreement_f1": 1.0
+    },
+    "matches": [
+      [
+        0,
+        12,
+        "person",
+        "María García"
+      ],
+      [
+        24,
+        30,
+        "location",
+        "Madrid"
+      ],
+      [
+        32,
+        45,
+        "person",
+        "Angela Merkel"
+      ],
+      [
+        55,
+        61,
+        "location",
+        "Berlin"
+      ],
+      [
+        63,
+        68,
+        "person",
+        "Павел"
+      ],
+      [
+        77,
+        83,
+        "location",
+        "Москве"
+      ]
+    ]
+  },
+  "jobs": {
+    "spans": {
+      "cpu": 2,
+      "hailo": 2,
+      "common": 2,
+      "cpu_only": [],
+      "hailo_only": [],
+      "agreement_f1": 1.0
+    },
+    "matches": [
+      [
+        0,
+        10,
+        "person",
+        "Steve Jobs"
+      ],
+      [
+        19,
+        24,
+        "organization",
+        "Apple"
+      ]
+    ]
+  },
+  "states_all": {
+    "live_tokens": 18850,
+    "cosine_min": 0.1237936022825624,
+    "cosine_median": 0.868965723328549,
+    "cosine_mean": 0.8467871220518163
+  },
+  "states_test": {
+    "live_tokens": 1884,
+    "cosine_min": 0.2691265774141631,
+    "cosine_median": 0.8650031491844343,
+    "cosine_mean": 0.843392127517317
+  },
+  "runs": {
+    "cpu": {
+      "graph_sha256": "cf9263c9afd6a1bb37e02841c2ca9b9661f0ddb8679cd8bea7db2cf1d6ee869a",
+      "encoders": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "sha": "de009e9f90145e7ab10fa43e3f9e5ca77799f741c018b710582a7107fec5779b",
+          "backend": "cpu",
+          "device": "Raspberry Pi 5 Model B Rev 1.1",
+          "precision": "f32 (model)"
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "sha": "d83135bbc85f5327414869f8584d750b066ebca2991ddb2144afd50da3d82c98",
+          "backend": "cpu",
+          "device": "Raspberry Pi 5 Model B Rev 1.1",
+          "precision": "f32 (model)"
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "sha": "72c833135ee5575a87059ed5c2d3109b3a57d7a73575987518e290b0208b40e2",
+          "backend": "cpu",
+          "device": "Raspberry Pi 5 Model B Rev 1.1",
+          "precision": "f32 (model)"
+        }
+      ],
+      "browser": {
+        "ms": [
+          17677.55,
+          17450.35,
+          17603.24,
+          17394.73
+        ],
+        "warm_median_ms": 17450.35
+      },
+      "distinct_voters_per_mention": {
+        "two": 19,
+        "three": 35
+      }
+    },
+    "mixed": {
+      "graph_sha256": "48b78357a4e605ade677abead8d0626816de5f23ebcb9ca211d9409e9cc94c72",
+      "encoders": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "sha": "de009e9f90145e7ab10fa43e3f9e5ca77799f741c018b710582a7107fec5779b",
+          "backend": "hailo",
+          "device": "Hailo-10H",
+          "precision": "i8 (model)"
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "sha": "daed2ef02f8294aaa08e8afb534c00e828a392f5f809ee283a5929d6637681f3",
+          "backend": "hailo",
+          "device": "Hailo-10H",
+          "precision": "i8 (model)"
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "sha": "72c833135ee5575a87059ed5c2d3109b3a57d7a73575987518e290b0208b40e2",
+          "backend": "cpu",
+          "device": "Raspberry Pi 5 Model B Rev 1.1",
+          "precision": "f32 (model)"
+        }
+      ],
+      "browser": {
+        "ms": [
+          13606.04,
+          13469.64,
+          13503.4,
+          13656.53
+        ],
+        "warm_median_ms": 13503.4
+      },
+      "spans_vs_cpu": {
+        "cpu": 54,
+        "common": 51,
+        "cpu_only": [
+          [
+            1214,
+            1224,
+            "person",
+            "Michaelmas"
+          ],
+          [
+            2251,
+            2254,
+            "person",
+            "she"
+          ],
+          [
+            3565,
+            3568,
+            "person",
+            "You"
+          ]
+        ],
+        "agreement_f1": 0.96226,
+        "mixed": 52,
+        "mixed_only": [
+          [
+            749,
+            750,
+            "person",
+            "I"
+          ]
+        ]
+      },
+      "relationships_vs_cpu": {
+        "cpu": 6,
+        "common": 6,
+        "cpu_only": [],
+        "agreement_f1": 1.0,
+        "mixed": 6,
+        "mixed_only": []
+      },
+      "distinct_voters_per_mention": {
+        "two": 20,
+        "three": 32
+      }
+    },
+    "hailo": {
+      "graph_sha256": "76389a859716bb65a83a428441f5aa96ea2e40aa2e246516daa9dc394ef51663",
+      "encoders": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "sha": "de009e9f90145e7ab10fa43e3f9e5ca77799f741c018b710582a7107fec5779b",
+          "backend": "hailo",
+          "device": "Hailo-10H",
+          "precision": "i8 (model)"
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "sha": "daed2ef02f8294aaa08e8afb534c00e828a392f5f809ee283a5929d6637681f3",
+          "backend": "hailo",
+          "device": "Hailo-10H",
+          "precision": "i8 (model)"
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "sha": "a23a125ccd461f127cd01cf0448ae6cdf733daa80893bba716a97165d6d34b34",
+          "backend": "hailo",
+          "device": "Hailo-10H",
+          "precision": "i8 (model)"
+        }
+      ],
+      "browser": {
+        "ms": [
+          10300.32,
+          10035.7,
+          10026.05,
+          10004.55
+        ],
+        "warm_median_ms": 10026.05
+      },
+      "distinct_voters_per_mention": {
+        "two": 20,
+        "three": 30
+      }
+    }
+  }
+}

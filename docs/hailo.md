@@ -9,9 +9,9 @@ core reaches it only through its `turbo_backend` table
 feature of the `turbo` crate links it, and `turbo_version()` then names
 `hailo`.
 
-It loads `FORMAT_HEF` artifacts alone (docs/bundle.md): a bundle needs a
-HEF compiled for the device's architecture, and a bundle of raw weights
-alone has no artifact for it (`TURBO_E_BUNDLE_NO_ARTIFACT`).
+It loads a single `FORMAT_HEF` or an ordered `FORMAT_HEF_PAIR` compiled
+for the device's architecture. A bundle with only raw weights has no
+artifact for it (`TURBO_E_BUNDLE_NO_ARTIFACT`).
 
 ## Requirements
 
@@ -67,7 +67,11 @@ device.
   `TURBO_HANDLE_HOST_PTR`. `PINNED`, `DEVICE` and `SHARED` are
   `TURBO_E_UNSUPPORTED`: the device's memory is HailoRT's, reached only
   through the frames it sends.
-- **Models.** A `FORMAT_HEF` artifact from `INPUT_EMBEDDINGS` to
+- **Paired models.** The experimental `FORMAT_HEF_PAIR` runs a 12-layer
+  DeBERTa encoder at sequence length 32, batch size 1, hidden width 768
+  and 12 heads. The first HEF supplies intermediate states to the second
+  on the same device. See [multilingual GLiNER rescoring](gliner-hailo8-rescoring.md).
+- **Single models.** A `FORMAT_HEF` artifact from `INPUT_EMBEDDINGS` to
   `OUTPUT_HIDDEN_STATES`, `compute_dtype` `DTYPE_I8`, `fixed_seq` and
   `fixed_batch` given, `fixed_batch` 1, with an F32 `word_embeddings`
   table in its `host_weights`. Anything else is refused, naming what.
@@ -445,6 +449,154 @@ include each latency, the differing spans, the predicted edges and the
 model digests. To inspect the two-voter graphs, download the [CPU graph](receipts/gliner-small-v25-hailo10h/cpu-chapter-i.graph)
 or [10H graph](receipts/gliner-small-v25-hailo10h/hailo-chapter-i.graph),
 open it in Analyze under Graph wire inspector, and select Relationships.
+
+### Multilingual v2.1 as the third 10H voter (experimental)
+
+Keep multilingual v2.1 on CPU when broad mention agreement matters.
+The opt-in [second pass](#rechecking-uncertain-mentions-on-the-10h) also
+recovers the missing relationship on the 10H, with a latency and recall cost.
+With both small encoders already on the 10H, moving multilingual to the
+10H saved another 3.48 seconds but dropped one of six predicted edges.
+The missing edge was `man` → `lives in` → `neighbourhood`. The location
+lost quorum. All three runs also predicted the incorrect relationship
+`Jane` → `spouse of` → `Lizzy`. Agreement measures reproducibility here.
+
+| Chapter I, two votes required | Warm browser median | Mentions | Exact matches to CPU | Matching CPU edges |
+| --- | ---: | ---: | ---: | ---: |
+| [CPU](receipts/gliner-multi-v21-hailo10h/cpu-chapter-i.graph) | 17.45 s | 54 | 54 | 6/6 |
+| [Both small encoders on 10H](receipts/gliner-multi-v21-hailo10h/mixed-chapter-i.graph) | 13.50 s | 52 | 51 | 6/6 |
+| [All three encoders on 10H](receipts/gliner-multi-v21-hailo10h/hailo-chapter-i.graph) | 10.03 s | 50 | 47 | 5/6 |
+
+Open a linked graph in Analyze under Graph wire inspector, then select
+Relationships. The [measurements](receipts/gliner-multi-v21-hailo10h-chapter.json)
+use the same chapter and labels as above, with **all three** NER windows
+set to 32 positions, including multilingual on CPU. GLiNER2 used 128
+positions on CPU throughout. Timing covers the Analyze click through the
+graph response, taking the median of three runs after one warm-up.
+The recurrent layers, scoring and voting also ran on CPU. The saved
+10H graph contains 20 mentions with two distinct voters and 30 with three.
+Voting accepts overlapping mentions of the same type, such as “wife”
+and “his wife”. The comparison requires identical boundaries and labels.
+
+The twelve-block multilingual encoder needs 24 feed-forward projections
+at 16 bits. With DFC 5.4.0, the subtraction in the final attention softmax
+needed a nine-bit shift. The 10H compiler option `--feed-forward-16`
+also selects the decomposed subtraction for 16-bit execution on this
+encoder. The six-block recipe stays unchanged.
+
+The standard FP32 export check failed on 116 of 131 frames, with maximum
+absolute error 0.000750. For this separate experiment we compared the
+lowered encoder with a double-precision reference (maximum error
+0.00000488) and checked ONNX output against that reference by relative
+L2 error per token (maximum 0.000088). These diagnostics do not satisfy
+the normal component-wise check. The normal exporter still rejects this
+candidate. The experimental HEF repeated all 640 frames byte for byte,
+but median cosine against CPU was only 0.869 across live tokens. After
+fitting the projection on 512 frames and selecting on 64, it matched 37
+of 51 CPU spans on the remaining 64 frames. Multilingual alone matched
+47 of 57 CPU spans in Chapter I. Keep this build out of automatic selection.
+
+#### Why the 10H graph lost an edge
+
+The 10H run had four fewer mentions overall. Seven CPU mentions disappeared
+and three appeared only on the device. The missing spans were both instances
+of “neighbourhood”, “Michaelmas”, “she” and three instances of “you”.
+The new spans were two instances of “I” and one of “he”.
+
+The first “neighbourhood” starts at UTF-16 offset 206. All three CPU
+voters called it a location. On the 10H, small v2.1 scored the location
+0.5735, small v2.5 scored it 0.4665, and multilingual returned a person
+prediction at 0.1906 in a diagnostic run at 0.10. Only one location vote
+cleared 0.50. GLiNER2 therefore had no endpoint for the missing edge.
+The [individual votes](receipts/gliner-multi-v21-hailo10h-diagnostics.json)
+include the other nine differences. The lower diagnostic threshold
+retained the labels, boundaries and scores of all original voter predictions.
+
+Changing only the NER threshold to 0.45 in the workbench recovered all
+six CPU edges. The [0.45 graph](receipts/gliner-multi-v21-hailo10h/threshold-045-chapter-i.graph)
+has 56 mentions, with 51 exact CPU matches and five extra mentions. The
+CPU reference remains at 0.50. The relation threshold stays at 0.50.
+
+A [second calibration](receipts/gliner-multi-v21-hailo10h/larger-fit-chapter-i.graph)
+used 2,048 training frames and separate 192-frame validation and test
+splits from *Alice in Wonderland* and the US Constitution. The 10H
+repeated all 2,432 frames byte for byte. No projection blend in the
+validation sweep beat the refined projection. It recovered 63 of 89 CPU
+spans on the test split, versus 64 for the prior projection, which had
+sampled from both books without the same regional split. Neither fit
+used Chapter I. At 0.50 the new ensemble matched 46 CPU mentions and
+five edges in 9.98 s (warm median). Keep the prior projection for trials.
+
+The 0.45 setting is a Chapter I experiment. Replaying the prior multilingual
+head alone on the 192 test frames at 0.45 recovered two more CPU spans
+but added four more unmatched spans. Agreement F1 fell from 0.757 to 0.754.
+For the larger fit, validation selected 0.40. On those same test frames
+it matched 71 of 89 CPU spans and returned 26 unmatched spans (F1 0.763).
+These comparisons measure agreement with CPU predictions. They do not
+establish accuracy against human annotations or justify a new default.
+
+#### Rechecking uncertain mentions on the 10H
+
+An experimental S32 package can rescore uncertain spans in a second
+encoder window. Use the original sealed device bundle and its matching
+calibrated heads to build the package.
+
+```sh
+python bundle/hailo/package_gliner_projection.py \
+  SOURCE_PACKAGE hef-hailo10h-s32 CALIBRATED_HEADS NEW_PACKAGE --centered-rescore
+```
+
+Load the new package on the 10H, select it as the multilingual voter in
+Analyze and enable **Allow NER windows to split long sentences**. The
+changed policy applies only to token windows. CPU, sentence-aligned
+windows and existing packages keep their usual scoring. The package
+binds the policy to the digests of the HEF and the source heads. An
+older runtime refuses this projection. The checkpoint still has one vote.
+
+At the 0.50 cutoff the first pass keeps decoded mentions scoring at
+least 0.875. Any span scoring at least 0.125 for some label can be
+rechecked if it is compatible with those mentions. The second pass
+scores every requested label in one window per proposed span, choosing
+the most whole words on the shorter side and the earliest start on a
+tie. Only a score passing the original 0.50 cutoff can produce a new
+mention. Spans that cross an original window boundary are never
+proposed. Both passes use the 10H encoder and the same projection.
+
+On Chapter I, small v2.1 at 64 positions, small v2.5 at 32 and centered
+multilingual at 32 recovered the first “neighbourhood” (UTF-16 units
+206–219). Small v2.1 scored it 0.612 and multilingual scored it 0.766.
+Small v2.5 abstained. GLiNER2 then scored `man → lives in → neighbourhood`
+at 0.998. With its usual window, multilingual scored the location at
+0.144. The balanced window moved from source units 171–261 to 169–255.
+
+The [saved 10H graph](receipts/gliner-multi-v21-hailo10h/centered-s64-chapter-i.graph)
+has 42 mentions, each present in the original 54-mention CPU reference,
+and all six directed edges. Eighteen mentions received two votes and 24
+received three. Four browser runs produced the same mentions and edges.
+Warm click-to-graph medians were 22.51 s on the 10H and 17.64 s on the
+original CPU configuration. [See the Relationships tab](receipts/gliner-multi-v21-hailo10h/centered-s64-workbench.png)
+or [its six predictions](receipts/gliner-multi-v21-hailo10h/centered-s64-relations.png).
+The second “neighbourhood”, at 3920–3933, is still missing.
+
+Keeping all three windows at 32 recovers [all six edges](receipts/gliner-multi-v21-hailo10h/centered-s32-chapter-i.graph)
+and 47 exact CPU mentions in 23.25 s. It returns two additional mentions
+(“I” at 749 and “he” at 2996), both already present in the ordinary 10H
+graph. The extra “I” at 1864 disappears.
+
+CPU itself changes when small v2.1 moves to 64 positions. That reference
+has 49 mentions and seven edges in 17.08 s. The 64/32/32 10H graph matches 40 of those
+mentions and six edges. “You” at 3565 and “woman” at 4355 occur only on
+the device in this comparison. The additional CPU edge is
+`Mr. Bennet → spouse of → wife`. The sample guided this experiment and
+the twelve-block HEF still fails the normal FP32 check. Keep automatic
+selection unchanged. Open the [matched CPU graph](receipts/gliner-multi-v21-hailo10h/cpu-s64-chapter-i.graph)
+or inspect the [timings, per-model votes and exact differences](receipts/gliner-multi-v21-hailo10h/centered-window-comparison.json).
+Reproduce either comparison locally with
+`cargo run -p turbo-kserve --example compare_ner_graphs -- REFERENCE.graph CANDIDATE.graph`.
+
+The [Hailo-8 workbench comparison](gliner-hailo8-rescoring.md) uses the
+same chapter, two-vote ensemble and 0.50 cutoffs on two physical boards.
+It includes the saved graphs and the CPU work that remains in the pipeline.
 
 ## Device or CPU
 

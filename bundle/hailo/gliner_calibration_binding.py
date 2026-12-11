@@ -11,6 +11,12 @@ def digest(path):
     return sha.hexdigest()
 
 
+def ordered_digest(parts):
+    if len(parts) != 2 or len(set(parts)) != 2:
+        raise ValueError("expected two distinct HEF digests")
+    return hashlib.sha256("".join(parts).encode("ascii")).hexdigest()
+
+
 def capture_receipt(path):
     return path.with_suffix(path.suffix + ".json")
 

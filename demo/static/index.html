@@ -127,6 +127,8 @@ The engine was never built, but her notes describe how it could compute Bernoull
         <label>Open-span labels <input id="analyze-labels" value="person, organization, location" /></label>
         <label>Threshold <input id="analyze-threshold" type="number" min="0" max="1" step="0.05" value="0.5" /></label>
         <label><input id="analyze-token-windows" type="checkbox" checked /> Allow NER windows to split long sentences</label>
+        <label><input id="analyze-verify-english" type="checkbox" /> Verify ambiguous English person and location mentions</label>
+        <small>For GLiNER with token windows, the person and location labels, and no custom prompts. Each model rechecks its own predictions before voting.</small>
         <label><input id="analyze-nested" type="checkbox" /> Nested spans</label>
         <label>Guidelines (optional, one label=prompt per line) <textarea id="analyze-guidelines" rows="2" placeholder="VisualWork=visual artwork"></textarea></label>
       </div>

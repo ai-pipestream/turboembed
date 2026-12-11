@@ -1,7 +1,7 @@
-//! Tower gRPC metrics/deadline middleware and HTTP `/metrics` listener.
+//! Tower gRPC metrics/deadline middleware. The call labels follow the
+//! OpenTelemetry RPC semantic conventions (docs/metrics.md).
 
 use std::future::Future;
-use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -9,16 +9,11 @@ use std::time::Instant;
 
 use bytes::Bytes;
 use http_body::{Body, Frame, SizeHint};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
-use tokio::sync::oneshot;
-use tokio::task::JoinHandle;
 use tonic::Code;
 use tonic::codegen::http::{HeaderMap, Request, Response};
 
 use super::Metrics;
 use crate::deadline::{Deadline, deadline_status};
-use crate::state::State;
 
 /// Tower layer instrumenting every gRPC request with Prometheus metrics and
 /// `grpc-timeout` deadline propagation.
@@ -63,19 +58,19 @@ where
 
     fn call(&mut self, mut req: Request<ReqBody>) -> Self::Future {
         let start = Instant::now();
-        let (service, method) = split_grpc_path(req.uri().path());
+        let method = rpc_method(req.uri().path());
         let metrics = Arc::clone(&self.metrics);
 
         let deadline = match Deadline::from_headers(req.headers()) {
             Ok(d) => d,
             Err(status) => {
-                let res = status_response(status, Arc::clone(&metrics), service, method, start);
+                let res = status_response(status, Arc::clone(&metrics), method, start);
                 return Box::pin(async move { Ok(res) });
             }
         };
         if deadline.is_expired() {
             metrics.record_cancelled_before_exec();
-            let res = status_response(deadline_status(), Arc::clone(&metrics), service, method, start);
+            let res = status_response(deadline_status(), Arc::clone(&metrics), method, start);
             return Box::pin(async move { Ok(res) });
         }
         req.extensions_mut().insert(deadline.clone());
@@ -86,8 +81,7 @@ where
             let mut cancel_guard = CallCancelGuard {
                 metrics: Arc::clone(&metrics),
                 deadline: deadline.clone(),
-                service: service.clone(),
-                method: method.clone(),
+                method,
                 start,
                 disarmed: false,
             };
@@ -98,7 +92,7 @@ where
                     () = tokio::time::sleep_until(at) => {
                         deadline.trip();
                         cancel_guard.disarmed = true;
-                        return Ok(status_response(deadline_status(), metrics, service, method, start));
+                        return Ok(status_response(deadline_status(), metrics, method, start));
                     }
                 },
                 None => fut.await,
@@ -110,7 +104,7 @@ where
                 }
                 Err(e) => {
                     cancel_guard.disarmed = true;
-                    metrics.record_rpc(&service, &method, Code::Unknown, start.elapsed());
+                    metrics.record_rpc(method, Code::Unknown, start.elapsed());
                     return Err(e);
                 }
             };
@@ -119,7 +113,6 @@ where
             Ok(res.map(|body| MetricsBody {
                 inner: Box::pin(body),
                 metrics,
-                service,
                 method,
                 start,
                 code: initial_code,
@@ -132,8 +125,7 @@ where
 struct CallCancelGuard {
     metrics: Arc<Metrics>,
     deadline: Deadline,
-    service: String,
-    method: String,
+    method: &'static str,
     start: Instant,
     disarmed: bool,
 }
@@ -142,7 +134,7 @@ impl Drop for CallCancelGuard {
     fn drop(&mut self) {
         if !self.disarmed {
             self.deadline.trip();
-            self.metrics.record_rpc(&self.service, &self.method, Code::Cancelled, self.start.elapsed());
+            self.metrics.record_rpc(self.method, Code::Cancelled, self.start.elapsed());
         }
     }
 }
@@ -150,22 +142,13 @@ impl Drop for CallCancelGuard {
 fn status_response<B: Default>(
     status: tonic::Status,
     metrics: Arc<Metrics>,
-    service: String,
-    method: String,
+    method: &'static str,
     start: Instant,
 ) -> Response<MetricsBody<B>> {
     let code = status.code();
     let http_res: Response<B> = status.into_http();
-    metrics.record_rpc(&service, &method, code, start.elapsed());
-    http_res.map(|body| MetricsBody {
-        inner: Box::pin(body),
-        metrics,
-        service,
-        method,
-        start,
-        code: Some(code),
-        recorded: true,
-    })
+    metrics.record_rpc(method, code, start.elapsed());
+    http_res.map(|body| MetricsBody { inner: Box::pin(body), metrics, method, start, code: Some(code), recorded: true })
 }
 
 /// Response body wrapper that inspects gRPC trailers and records RPC count and
@@ -173,8 +156,7 @@ fn status_response<B: Default>(
 pub(crate) struct MetricsBody<B> {
     inner: Pin<Box<B>>,
     metrics: Arc<Metrics>,
-    service: String,
-    method: String,
+    method: &'static str,
     start: Instant,
     code: Option<Code>,
     recorded: bool,
@@ -185,7 +167,7 @@ impl<B> MetricsBody<B> {
         if !self.recorded {
             self.recorded = true;
             let code = self.code.unwrap_or(default_code);
-            self.metrics.record_rpc(&self.service, &self.method, code, self.start.elapsed());
+            self.metrics.record_rpc(self.method, code, self.start.elapsed());
         }
     }
 }
@@ -239,14 +221,17 @@ impl<B: Body<Data = Bytes>> Body for MetricsBody<B> {
 
 include!(concat!(env!("OUT_DIR"), "/grpc_methods.rs"));
 
-/// The service and method labels of a gRPC path: those of a method the
-/// protos define, else `unknown` for both, so a client cannot add series
-/// by sending junk paths.
-fn split_grpc_path(path: &str) -> (String, String) {
-    let known = GRPC_METHODS.binary_search(&path).is_ok();
-    match path.trim_start_matches('/').split_once('/') {
-        Some((svc, method)) if known => (svc.to_owned(), method.to_owned()),
-        _ => ("unknown".to_owned(), "unknown".to_owned()),
+/// What `rpc_method` reads for a path the protos do not define, as the
+/// OpenTelemetry RPC conventions name it.
+pub(crate) const OTHER_METHOD: &str = "_OTHER";
+
+/// The `rpc_method` label of a gRPC path: the fully-qualified
+/// `package.Service/Method` of a method the protos define, else
+/// `_OTHER`, so a client cannot add series by sending junk paths.
+fn rpc_method(path: &str) -> &'static str {
+    match GRPC_METHODS.binary_search(&path) {
+        Ok(i) => &GRPC_METHODS[i][1..],
+        Err(_) => OTHER_METHOD,
     }
 }
 
@@ -256,7 +241,7 @@ fn parse_grpc_status(headers: &HeaderMap) -> Option<Code> {
     Some(Code::from_i32(n))
 }
 
-pub(super) fn code_name(code: Code) -> &'static str {
+pub(crate) fn code_name(code: Code) -> &'static str {
     match code {
         Code::Ok => "OK",
         Code::Cancelled => "CANCELLED",
@@ -278,79 +263,21 @@ pub(super) fn code_name(code: Code) -> &'static str {
     }
 }
 
-/// Starts the HTTP `/metrics` listener on `listen`, returning the bound address,
-/// shutdown sender, and server task handle.
-pub(crate) async fn start_http_listener(
-    listen: SocketAddr,
-    state: Arc<State>,
-) -> Result<(SocketAddr, oneshot::Sender<()>, JoinHandle<()>), String> {
-    let listener = TcpListener::bind(listen).await.map_err(|e| format!("metrics listen on {listen}: {e}"))?;
-    let addr = listener.local_addr().map_err(|e| format!("metrics listen on {listen}: {e}"))?;
-    let (stop_tx, mut stop_rx) = oneshot::channel::<()>();
-    let handle = tokio::spawn(async move {
-        loop {
-            tokio::select! {
-                _ = &mut stop_rx => break,
-                accepted = listener.accept() => {
-                    let Ok((mut stream, _)) = accepted else { continue };
-                    let state = Arc::clone(&state);
-                    tokio::spawn(async move {
-                        let mut buf = [0u8; 1024];
-                        let n = stream.read(&mut buf).await.unwrap_or(0);
-                        if n == 0 {
-                            return;
-                        }
-                        let req = String::from_utf8_lossy(&buf[..n]);
-                        let first_line = req.lines().next().unwrap_or("");
-                        let mut parts = first_line.split_whitespace();
-                        let method = parts.next().unwrap_or("");
-                        let path = parts.next().unwrap_or("");
-                        let path_only = path.split('?').next().unwrap_or(path);
-                        let (status, content_type, body) = if method != "GET" && method != "HEAD" {
-                            ("405 Method Not Allowed", "text/plain; charset=utf-8", "method not allowed\n".to_owned())
-                        } else if path_only == "/metrics" {
-                            ("200 OK", "text/plain; version=0.0.4; charset=utf-8", state.metrics.render(&state))
-                        } else {
-                            ("404 Not Found", "text/plain; charset=utf-8", "not found\n".to_owned())
-                        };
-                        let head = format!(
-                            "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                            body.len()
-                        );
-                        let _ = stream.write_all(head.as_bytes()).await;
-                        if method != "HEAD" {
-                            let _ = stream.write_all(body.as_bytes()).await;
-                        }
-                        let _ = stream.shutdown().await;
-                    });
-                }
-            }
-        }
-    });
-    Ok((addr, stop_tx, handle))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn only_defined_methods_get_their_own_labels() {
+    fn only_defined_methods_get_their_own_label() {
         assert!(GRPC_METHODS.windows(2).all(|w| w[0] < w[1]), "binary search needs the list sorted");
-        let named = |s: &str, m: &str| (s.to_owned(), m.to_owned());
-        assert_eq!(
-            split_grpc_path("/inference.GRPCInferenceService/ServerReady"),
-            named("inference.GRPCInferenceService", "ServerReady")
-        );
-        assert_eq!(split_grpc_path("/grpc.health.v1.Health/Check"), named("grpc.health.v1.Health", "Check"));
-        assert_eq!(
-            split_grpc_path("/grpc.reflection.v1.ServerReflection/ServerReflectionInfo"),
-            named("grpc.reflection.v1.ServerReflection", "ServerReflectionInfo")
-        );
-        assert_eq!(
-            split_grpc_path("/grpc.reflection.v1alpha.ServerReflection/ServerReflectionInfo"),
-            named("grpc.reflection.v1alpha.ServerReflection", "ServerReflectionInfo")
-        );
+        for path in [
+            "/inference.GRPCInferenceService/ServerReady",
+            "/grpc.health.v1.Health/Check",
+            "/grpc.reflection.v1.ServerReflection/ServerReflectionInfo",
+            "/grpc.reflection.v1alpha.ServerReflection/ServerReflectionInfo",
+        ] {
+            assert_eq!(rpc_method(path), &path[1..]);
+        }
         for junk in [
             "/inference.GRPCInferenceService/Nope",
             "/junk.Svc/x",
@@ -359,7 +286,7 @@ mod tests {
             "/a/b/c",
             "inference.GRPCInferenceService/ServerReady",
         ] {
-            assert_eq!(split_grpc_path(junk), named("unknown", "unknown"), "{junk:?}");
+            assert_eq!(rpc_method(junk), OTHER_METHOD, "{junk:?}");
         }
     }
 }

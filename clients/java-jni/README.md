@@ -26,14 +26,23 @@ seeded heads cover correctness and lifecycle, not accuracy.
 
 ## Requirements
 
-Build the native library first, then run Maven with a Java 21 or newer JDK:
+Build the native library first, then run the tests with a Java 21 or newer
+JDK through the Gradle Wrapper in `clients/`:
 
 ```sh
 cargo build -p turbo --locked
-mvn -f clients/pom.xml -pl java-jni -am test
+cd clients
+./gradlew :turboembed-jni:test
 ```
 
-No `--enable-native-access` flag is needed. Library discovery, in order:
+On Java 21 through 23 and on Android, no `--enable-native-access` flag is
+needed. On Java 24 and newer (JEP 472), pass
+`--enable-native-access=ALL-UNNAMED` (or `--enable-native-access=<module>`
+once the jar has a module name) so loading `libturbo` does not emit a
+restricted-method warning that a future JDK will block. An executable jar can
+carry `Enable-Native-Access: ALL-UNNAMED` in its `MANIFEST.MF`.
+
+Library discovery, in order:
 
 1. `turbo.library.path` system property or `TURBO_LIBRARY_PATH`: a shared
    library file or a directory containing it. A configured missing path is

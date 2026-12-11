@@ -84,6 +84,13 @@ impl Runtime {
         Ok(Runtime(rt, log))
     }
 
+    #[cfg(all(test, feature = "npu"))]
+    pub(crate) unsafe fn with_test_backends(backends: &[&'static turbo::backend::turbo_backend]) -> Result<Runtime> {
+        let rt = unsafe { turbo::runtime_with_test_backends(backends) }
+            .map_err(|e| Failure::new(e.code, e.field, e.message))?;
+        Ok(Runtime(rt, crate::runtime_log::RuntimeLog::new()))
+    }
+
     /// What the library logged on this runtime.
     pub fn log(&self) -> &Log {
         &self.1
@@ -111,6 +118,23 @@ impl Runtime {
         let mut out = 0;
         check(|e| unsafe { turbo_runtime_select(self.0, task, &mut out, ptr::null_mut(), 0, e) })?;
         Ok(out)
+    }
+
+    pub fn probe_failure(&self, backend: &str) -> Result<Option<String>> {
+        unsafe { turbo::runtime_probe_failure(self.0, backend) }.map_err(|e| Failure {
+            code: e.code,
+            field: e.field,
+            message: e.message,
+        })
+    }
+
+    pub(crate) fn device_identity(&self, index: u32) -> Result<(&'static str, u32)> {
+        unsafe { turbo::runtime_device_identity(self.0, index) }.map_err(|e| Failure::new(e.code, e.field, e.message))
+    }
+
+    pub(crate) fn device_probe_failure(&self, backend: &str, ordinal: u32) -> Result<Option<String>> {
+        unsafe { turbo::runtime_device_probe_failure(self.0, backend, ordinal) }
+            .map_err(|e| Failure::new(e.code, e.field, e.message))
     }
 
     pub fn context(&self, device: u32) -> Result<Context> {
@@ -250,6 +274,18 @@ impl Session {
         let cap =
             u32::try_from(rows).map_err(|_| Failure::new(TURBO_E_INVALID_SHAPE, 0, "more rows than a uint32_t"))?;
         check(|e| unsafe { turbo_session_row_tokens(self.as_ptr(), out.as_mut_ptr(), cap, &mut n, e) })?;
+        out.truncate(n as usize);
+        Ok(out)
+    }
+
+    /// The tokens each pair of the last pair write gave the encoder,
+    /// every window's (turbo_session_pair_tokens).
+    pub fn pair_tokens(&self, pairs: usize) -> Result<Vec<u64>> {
+        let mut out = vec![0u64; pairs];
+        let mut n = 0u32;
+        let cap =
+            u32::try_from(pairs).map_err(|_| Failure::new(TURBO_E_INVALID_SHAPE, 0, "more pairs than a uint32_t"))?;
+        check(|e| unsafe { turbo_session_pair_tokens(self.as_ptr(), out.as_mut_ptr(), cap, &mut n, e) })?;
         out.truncate(n as usize);
         Ok(out)
     }

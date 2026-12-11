@@ -26,7 +26,7 @@ impl Manifest {
         }
         if let Some(art) = self.artifacts.iter().find(|art| {
             art.format != Format::Safetensors
-                && !(art.format == Format::Hef
+                && !(matches!(art.format, Format::Hef | Format::HefPair)
                     && art.graph_input == GraphInput::Embeddings
                     && art.graph_output == GraphOutput::HiddenStates)
         }) {

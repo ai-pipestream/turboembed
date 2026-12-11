@@ -32,6 +32,35 @@ fn real_time_expressions_keep_the_zone_in_aligned_timex() {
     }
 }
 #[test]
+fn a_zone_must_end_at_a_word_boundary() {
+    let reader = TimeAnnotator::english().with_time_zones(Region::NorthAmerica);
+    for suffix in
+        ["PST2", "CST9", "GMT1", "Pacific time_zone", "UTC+05:00é", "GMT-0330東京", "UTC+05:00９", "UTC+02\u{301}"]
+    {
+        for region in [Region::Unspecified, Region::NorthAmerica] {
+            assert_eq!(zone::at(suffix, 0, region), None, "{suffix}");
+        }
+        assert!(reader.find(suffix, ViewId::SOURCE, None).is_empty(), "{suffix}");
+        let text = format!("📅 3pm {suffix}");
+        let times = reader.find(&text, ViewId::SOURCE, None);
+        assert_eq!(times.check(), Ok(()));
+        assert_eq!(times.len(), 1, "{text}");
+        let (i, span) = times.spans.iter().next().unwrap();
+        assert_eq!((&text[span.range()], times.get(i).timex), ("3pm", "T15"), "{text}");
+    }
+    // The bounded lexer sees the first 128 characters through "time".
+    let truncated = format!("Pacific{}timer", " ".repeat(117));
+    assert_eq!(zone::at(&truncated, 0, Region::NorthAmerica), None);
+    for (suffix, expected) in [("PST", "T15-08:00"), ("Pacific time", "T15-08:00"), ("UTC+05:00", "T15+05:00")] {
+        let text = format!("3pm {suffix}, please");
+        let times = reader.find(&text, ViewId::SOURCE, None);
+        assert_eq!(times.len(), 1, "{text}");
+        let (i, span) = times.spans.iter().next().unwrap();
+        assert_eq!((&text[span.range()], times.get(i).timex), (&text[..4 + suffix.len()], expected), "{text}");
+    }
+}
+
+#[test]
 fn offsets_and_regions_are_validated_without_partial_numeric_matches() {
     for (s, n) in [("UTC", 0), ("GMT-03:30", -210), ("UTC+0545", 345), ("UTC+14:00", 840), ("PST", -480)] {
         let found = zone::at(s, 0, Region::Unspecified).unwrap();

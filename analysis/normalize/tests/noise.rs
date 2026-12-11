@@ -397,6 +397,67 @@ fn manual_example_without_a_dictionary() {
     assert_eq!(severities(&score(MANUAL)), [Gibberish]);
 }
 
+// ---------------------------------------------------------------------------
+// Shapes measured as false positives over Universal Dependencies test
+// sets: digit runs, acronyms and dotted abbreviations without vowels,
+// and Welsh words where `w` is the vowel. Long compounds with seven
+// consonants and letter elongation keep their verdict: a dictionary,
+// not a rule, tells `Durchschnitt` from consonant garbage of the same
+// shape, and `seeeehr` from a stuck key.
+
+#[test]
+fn digit_runs_are_numbers_not_repeats() {
+    for token in ["10000", "400000", "30000", "2500000", "15000-20000"] {
+        assert_eq!(score(&format!("before {token} after")), vec![], "{token}");
+    }
+    // Letter and punctuation repeats still count.
+    assert_eq!(severities(&score("aaaab")), [Damaged]);
+    assert_eq!(severities(&score("------")), [Damaged]);
+}
+
+#[test]
+fn acronym_runs_raise_no_vowel_signal() {
+    for token in ["HTTPS", "CNCDP", "KHTML", "BCDFGH", "cHTML", "ccTLD"] {
+        assert_eq!(score(&format!("before {token} after")), vec![], "{token}");
+    }
+    // The same letters without the capital shape are still vowelless,
+    // and seven capitals pass the acronym length and meet the
+    // consonant run.
+    assert_eq!(severities(&score("bcdfg")), [Damaged]);
+    assert_eq!(severities(&score("Bcdfg")), [Damaged]);
+    assert_eq!(score("BCDFGHJ"), [f(0, 7, Gibberish, 0.5)]);
+}
+
+#[test]
+fn vowel_signals_are_judged_per_letter_run() {
+    for token in ["PSDB-RS", "SMS/MMS", "bcd.fg"] {
+        assert_eq!(score(&format!("before {token} after")), vec![], "{token}");
+    }
+    // One vowelless run of five still raises the signal, dotted or not:
+    // a lowercase abbreviation of that shape is a dictionary word or
+    // garbage, and the rules cannot tell which.
+    assert_eq!(severities(&score("bcdfg.hjk")), [Damaged]);
+    assert_eq!(severities(&score("plkst")), [Damaged]);
+    assert_eq!(severities(&score("plkst.10")), [Damaged]);
+}
+
+#[test]
+fn welsh_w_is_the_vowel_of_a_vowelless_run() {
+    for token in ["rhwng", "hwnnw", "ddrwg", "sgwrs", "crwth", "cwm"] {
+        assert_eq!(score(&format!("before {token} after")), vec![], "{token}");
+    }
+    // A long consonant string whose only vowel would be one `w` still
+    // meets the consonant run, where `w` stays a consonant.
+    assert_eq!(score("bcdfwghjkl"), [f(0, 10, Damaged, 0.5)]);
+}
+
+#[test]
+fn compounds_and_elongation_keep_their_verdict_without_a_dictionary() {
+    assert_eq!(severities(&score("Durchschnitt")), [Damaged]);
+    assert_eq!(severities(&score("seeeehr")), [Damaged]);
+    assert_eq!(words(&["durchschnitt"]).score("Durchschnitt", &[]).unwrap(), vec![]);
+}
+
 // testDocumentExample, testStandaloneDocumentExample
 #[test]
 fn manual_document_example() {

@@ -262,7 +262,7 @@ this form before it is written or loaded.
 | `heads[]` | message[] | no | Task heads read on the host from the encoder's final-layer states, at most 32; see "Heads" below. Requires an encoder `architecture`. |
 | `head_provenance[]` | message[] | no | Provenance and corpus attribution recorded for heads assembled from `turbo-trainer` receipts: `head` (matching an entry in `heads[]`), `commit`, `encoder_manifest_sha256`, `corpus_id`, `corpus_name`, `license`, `spdx`, `terms`, `attribution`, `corpus_sha256`, `recorded`, optional `recipe_only`, `best_epoch`, `metric`, `dev_score`, `test_score`, and `baseline_score`. |
 | `artifacts[].name` | string | yes | Unique; referenced by `from` and `host_weights`. |
-| `artifacts[].format` | enum | yes | `FORMAT_SAFETENSORS`, `FORMAT_OPENVINO_IR`, `FORMAT_HEF`, `FORMAT_ONNX`. (`FORMAT_GGUF` is a header and manifest name only; no backend loads it.) |
+| `artifacts[].format` | enum | yes | `FORMAT_SAFETENSORS`, `FORMAT_OPENVINO_IR`, `FORMAT_HEF`, `FORMAT_HEF_PAIR`, `FORMAT_ONNX`. (`FORMAT_GGUF` is a header and manifest name only; no backend loads it.) |
 | `artifacts[].files` | path[] | yes | Each listed in `files`. A `FORMAT_HEF` artifact is one file. A `FORMAT_OPENVINO_IR` artifact is two: the xml, then its weights. A `FORMAT_ONNX` artifact's first file is the graph; any others are its external data, beside it in the same directory, as the exporter wrote them. |
 | `artifacts[].backends` | string[] | yes | `turbo_device_info.backend` values that load it. Empty: nothing loads it, as for an ONNX file carried only for the reference programs and the converters. |
 | `artifacts[].target` | string | compiled artifacts | The device architecture label the artifact was compiled for. Matched against `turbo_device_info.arch`. |
@@ -279,6 +279,14 @@ this form before it is written or loaded.
 | `reference.cases[]` | text, prompt_role | yes | The exact bytes the core is handed. If a service normalizes text upstream, these are post-normalization. One case is longer than `max_seq`, so truncation is checked too. |
 | `reference.produced_by` | message | yes | The upstream pipeline, fp32 on CPU, in a pinned container. |
 | `files[]` | path, uint64, hex | yes | Every file in the directory except the manifest, with size and SHA-256. |
+
+The experimental Hailo-8 multilingual DeBERTa encoder can use
+`FORMAT_HEF_PAIR` at 32 positions and batch one. Its two files are
+ordered. The first runs blocks 1 through 6 and the second runs blocks 7
+through 12 on the same device. The host transfers the hidden states
+between them. Both files and their order contribute to the artifact
+digest used by the GLiNER projection. A backend that does not advertise
+this format cannot select the pair.
 
 ## Declared widths
 
@@ -693,6 +701,25 @@ beside it: it reads a file kept next to the recipe, it is a second
 build of a catalogued model, or its training data puts it behind the
 zoo's acceptance step. A test fails when a recipe file is in neither
 list.
+
+The GLiNER, GLiNER2 and GLiREL encoder recipes pin files that no
+repository serves: `bundle/reference/gliner_encoder.py` writes their
+upstream directory in the reference container from the zoo's
+checkpoints, under the names the upstream repository uses. Each names
+that script in its top-level `upstream_written_by`, and `fetch` and
+`make` refuse such a recipe before any request, naming the script and
+`turbo-bundle reference`, which makes the bundle from the written
+directory. A test checks that every recipe without the field pins the
+bytes the zoo pins at each address both fetch.
+
+Being in the catalogue says nothing about the licence class: a model
+whose training data the zoo keeps local-only is made by name too, and
+its recipe's `notice` makes `fetch` and `make` ask first. The BGE v1.5
+encoders and the MS MARCO reranker carry MS MARCO's notice with
+`notice_terms`, so an acceptance made with `turbo-zoo accept` covers
+them. BGE-M3 and `bge-reranker-base` carry a notice for MS MARCO and
+cMedQA2 (non-commercial research only) with no single terms address,
+so each of their fetches takes `--accept-terms` (docs/licences.md).
 
 ## Decisions taken with the design
 

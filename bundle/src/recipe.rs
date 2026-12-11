@@ -21,6 +21,13 @@ pub struct Recipe {
     /// zoo's acceptance file under `LicenseRef-RestrictedPublic`.
     #[serde(default)]
     pub notice_terms: Option<String>,
+    /// When present, the upstream directory is written locally by this
+    /// repository script rather than fetched from `model.source` (for
+    /// example an encoder extracted from a full checkpoint). `fetch` and
+    /// `make` refuse the recipe and point callers to this script and
+    /// `turbo-bundle reference`.
+    #[serde(default)]
+    pub upstream_written_by: Option<String>,
     /// Files fetched from `model.source` at its commit.
     pub upstream: Vec<Upstream>,
     /// Files that come with the recipe rather than from upstream: a
@@ -117,6 +124,9 @@ impl Recipe {
         // Every path the manifest names, and every conversion, before
         // anything is fetched.
         crate::licence::notice_requirement(&r)?;
+        if let Some(script) = &r.upstream_written_by {
+            check_rel(script)?;
+        }
         crate::seal::named_paths(&r.manifest)?;
         crate::convert::conversions(&r)?;
         for l in &r.local {

@@ -163,6 +163,10 @@ impl Grammar for EnglishTimes {
         dim == LRANGE
     }
 
+    fn link_times(&self, text: &str, parser: &crate::engine::Parser, mentions: &mut [crate::engine::Mention]) {
+        set::link_clocked_weekdays(text, parser, mentions);
+    }
+
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
         output == Output::Time && keep(self.rules(), node, ctx)
     }
@@ -200,6 +204,9 @@ fn rule_name(rules: &[Rule], node: &Node) -> &'static str {
 
 /// Whether a candidate stands as a mention in its context.
 fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
+    if ctx.has_paragraph_break() {
+        return false;
+    }
     let before = ctx.before().map(|p| ctx.word(p));
     let after = ctx.after().map(|a| ctx.word(a));
     // Not inside a run of numbers joined by hyphens or slashes: a phone
@@ -235,6 +242,16 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     {
         return false;
     }
+    // A shorter reading inside `the day after next Monday` must not
+    // reconnect a phrase split by a line break or skipped address.
+    let day = if ctx.word(ctx.start) == "the" { ctx.start + 1 } else { ctx.start };
+    let comparison = |word: &str| matches!(word, "after" | "before");
+    let begins_day = day + 1 < ctx.end && ctx.word(day) == "day" && comparison(ctx.word(day + 1));
+    let follows_day = before == Some("day") && comparison(ctx.word(ctx.start))
+        || ctx.start >= 2 && before.is_some_and(comparison) && ctx.word(ctx.start - 2) == "day";
+    if (begins_day || follows_day) && !crate::time::comparison::horizontal_gaps(ctx, ctx.start) {
+        return false;
+    }
     match rule_name(rules, node) {
         // `at 6`, `at 6.45`, never `6.45 percent`.
         _ if node.dim == BARE => before == Some("at") && !matches!(after, Some("%" | "percent" | "per")),
@@ -259,6 +276,13 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
                 && !(before == Some("easter") && matches!(ctx.word(ctx.start), "monday" | "sunday"))
         }
         "dt_date_at_clock" => !(before == Some("easter") && matches!(ctx.word(ctx.start), "monday" | "sunday")),
+        // A competing date reading must respect schedule boundaries too.
+        "dtp_date_part" | "date_weekday_md" | "date_weekday_date"
+            if matches!(before, Some("every" | "each" | "on" | "and")) =>
+        {
+            crate::time::comparison::horizontal_gaps(ctx, ctx.start)
+        }
+        "set_every_weekday" | "set_each_weekday" => crate::time::comparison::horizontal_gaps(ctx, ctx.start),
         // `lunch` alone is a meal, `at lunch` a time.
         "partd" => before != Some("good") && !matches!(ctx.word(ctx.start), "lunch" | "dinner" | "breakfast"),
         // `in the year 2008` names `year 2008`; `before the year 2019`
@@ -271,7 +295,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "clock_at_dot" | "clock_at_dot_ampm" => !matches!(after, Some("%" | "percent" | "per")),
         // `30 minutes later`, but `30 minutes` and `later this week`.
         "dt_later" => !matches!(after, Some("this" | "next" | "last" | "in" | "today" | "tomorrow")),
-        // `2018 or later`, a bound that ends the clause.
+        // A suffix bound such as `2018 or later` ends the clause.
         "moded_or_later" | "moded_and_later" | "moded_and_after" | "moded_or_after" | "moded_and_greater" => {
             ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
         }
@@ -289,12 +313,27 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "range_next_n" | "range_next_dur" | "range_next_unit" if ctx.word(ctx.start) == "last" => {
             !before.is_some_and(|b| VERB_CUES.contains(&b))
         }
-        // `the year of 2008` is the year 2008.
-        "period_the_unit" => after != Some("of"),
+        // `the year of 2008` is the year 2008; `the week after` is not this week.
+        "period_the_unit" => !matches!(after, Some("of" | "after")),
         // A year in words needs `in`: `in nineteen ninety six`.
         "period_year_spelled" => before == Some("in"),
         _ => true,
     }
+}
+
+/// Whether a mention's leading `<` or `>` is the end of another operator
+/// (`->`, `=>`, `<>`, `!>`, `>>`, `|>`) or the `>` that closes a markup
+/// tag (`<td>`, `</b>`, `<br>`), which compares nothing.
+pub(crate) fn sign_in_operator(ctx: &Ctx<'_>) -> bool {
+    (ctx.lexeme(ctx.start).glued
+        && ctx.before().and_then(|p| ctx.punct(p)).is_some_and(crate::time::iso::operator_char))
+        || closes_tag(ctx, ctx.start)
+}
+
+/// Whether the lexeme at `sign` is the `>` that closes a markup tag, as
+/// [`crate::time::comparison_prefix`] reads it for a timestamp.
+pub(crate) fn closes_tag(ctx: &Ctx<'_>, sign: usize) -> bool {
+    ctx.is_punct(sign, '>') && crate::time::iso::closes_tag(&ctx.text[..ctx.lexeme(sign).start as usize])
 }
 
 fn is_currency(c: char) -> bool {

@@ -78,11 +78,21 @@ function constellation(v: Seen, info: HTMLElement, light: (e: number | null) => 
     const da = Math.max(1, Math.hypot(cx - ax, cy - ay)), db = Math.max(1, Math.hypot(cx - bx, cy - by));
     const x1 = ax + (cx - ax) * ra / da, y1 = ay + (cy - ay) * ra / da;
     const x2 = bx + (cx - bx) * rb / db, y2 = by + (cy - by) * rb / db;
+    let path = `M${n(x1)},${n(y1)} Q${n(cx)},${n(cy)} ${n(x2)},${n(y2)}`;
+    let tx = (x1 + 2 * cx + x2) / 4, ty = (y1 + 2 * cy + y2) / 4 - 4;
+    if (e.from === e.to) {
+      // Different mentions with one displayed name. Draw inside the view box.
+      const sign = ax < W / 2 ? 1 : -1, lift = ay < H / 2 ? 1 : -1;
+      const radius = ra + 14 + 10 * lane;
+      path = `M${n(ax + sign * ra)},${n(ay)} C${n(ax + sign * radius * 2)},${n(ay)} ${n(ax + sign * radius)},${n(ay + lift * radius * 2)} ${n(ax)},${n(ay + lift * rb)}`;
+      tx = ax + sign * radius;
+      ty = ay + lift * (radius + 7);
+    }
     const g = s(
       "g",
       { class: "edge" },
-      s("path", { d: `M${n(x1)},${n(y1)} Q${n(cx)},${n(cy)} ${n(x2)},${n(y2)}`, "marker-end": "url(#arrow)" }),
-      s("text", { x: n((x1 + 2 * cx + x2) / 4), y: n((y1 + 2 * cy + y2) / 4 - 4), class: "edge-name", "text-anchor": "middle" }, e.kind),
+      s("path", { d: path, "marker-end": "url(#arrow)" }),
+      s("text", { x: n(tx), y: n(ty), class: "edge-name", "text-anchor": "middle" }, e.kind),
       s("title", {}, `${v.entities[e.from].name} ${e.kind} ${v.entities[e.to].name}${e.score === undefined ? "" : `, score ${e.score.toFixed(3)}`}${e.support > 1 ? `, found ${e.support} times` : ""}`),
     );
     svg.append(g);
@@ -187,7 +197,10 @@ function show(r: TypedDocumentResult): void {
     return { start, end, kind: e?.kind || "entity", canonical: e?.canonical ?? "", text: r.rawText.slice(start, end) };
   });
   const all = gather(mentions);
-  const edgesAll = link(relationsOf(r, layer), all.of);
+  const relations = relationsOf(r, layer);
+  const edgesAll = link(relations, all.of);
+  const sameName = relations.filter(e => e.subject !== e.object && mentions[e.subject] && mentions[e.object] && all.of[e.subject] === all.of[e.object]);
+  const span = (m: Mention) => `${m.text} [${m.start}, ${m.end})`;
   // The most mentioned entities are drawn; the rest stay in the table.
   const entities = all.entities.slice(0, MOST);
   const edges = edgesAll.filter((e) => e.from < MOST && e.to < MOST);
@@ -229,6 +242,8 @@ function show(r: TypedDocumentResult): void {
       table(["entity", "kind", "mentions", "at"], all.entities.map((e) => [e.name, e.kind, String(e.mentions.length), e.mentions.map((i) => String(mentions[i].start)).join(", ")])),
       take("Entities", () => [["entity", "kind", "mentions", "starts"], ...all.entities.map((e) => [e.name, e.kind, String(e.mentions.length), e.mentions.map((i) => String(mentions[i].start)).join(" ")])]),
       edgesAll.length ? table(["subject", "relation", "object", "score", "found"], edgesAll.map((e) => [all.entities[e.from].name, e.kind, all.entities[e.to].name, e.score === undefined ? "" : e.score.toFixed(3), String(e.support)])) : "",
+      sameName.length ? el("details", {}, el("summary", { text: "Relations between mentions grouped under one name" }),
+        table(["subject (UTF-16 span)", "predicate", "object (UTF-16 span)", "score"], sameName.map(e => [span(mentions[e.subject]), e.kind, span(mentions[e.object]), e.score?.toFixed(3) ?? ""]))) : "",
     ),
   );
 }

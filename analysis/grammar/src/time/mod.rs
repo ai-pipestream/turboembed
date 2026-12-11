@@ -4,6 +4,7 @@
 
 pub mod calendar;
 pub mod clock;
+pub(crate) mod comparison;
 pub mod duration;
 pub(crate) mod iso;
 pub mod resolve;
@@ -11,7 +12,9 @@ pub mod spec;
 pub mod timex;
 pub mod zone;
 
+pub use comparison::{comparison_sign, comparison_suffix_len, year_equality_prefix};
 pub use duration::{Duration, Unit};
+pub use iso::{comparison_prefix, meridiem_suffix_len};
 pub use resolve::{Alternative, Instant, Resolution, Resolved, depends_on_reference, resolve};
 pub use spec::TimeValue;
 pub use timex::Timex;
