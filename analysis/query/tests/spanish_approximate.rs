@@ -123,3 +123,68 @@ fn a_cue_after_a_date_or_before_a_bound_still_approximates() {
         assert_eq!(approximate, [surface], "{query}");
     }
 }
+
+/// A date before `cerca de` or `alrededor de` must not let the window
+/// reach a count of nouns; only a qualified clock stays approximate.
+#[test]
+fn dated_cue_before_a_count_does_not_approximate_nouns() {
+    let analyzer = analyzer();
+    let monday = DateTime::parse("2026-07-20T00:00").unwrap().local_seconds();
+    let today = DateTime::parse("2026-07-14T00:00").unwrap().local_seconds();
+    let friday = DateTime::parse("2026-07-17T00:00").unwrap().local_seconds();
+    for (query, expected, free) in [
+        (
+            "lunes cerca de las 10 personas",
+            &[("lunes", TimeKind::Date, Relation::None, Some(monday), Some(monday + 86400))][..],
+            "cerca 10 personas",
+        ),
+        (
+            "el lunes cerca de las dos personas",
+            &[("lunes", TimeKind::Date, Relation::None, Some(monday), Some(monday + 86400))],
+            "cerca dos personas",
+        ),
+        (
+            "hoy cerca de las 3 personas",
+            &[("hoy", TimeKind::Date, Relation::None, Some(today), Some(today + 86400))],
+            "cerca 3 personas",
+        ),
+        (
+            "el lunes alrededor de las 3 mesas",
+            &[("lunes", TimeKind::Date, Relation::None, Some(monday), Some(monday + 86400))],
+            "alrededor 3 mesas",
+        ),
+        (
+            "el viernes cerca de las tres y media personas",
+            &[
+                ("viernes", TimeKind::Date, Relation::None, Some(friday), Some(friday + 86400)),
+                ("tres y media", TimeKind::Time, Relation::None, Some(12600), Some(12660)),
+            ],
+            "cerca personas",
+        ),
+        (
+            "el lunes cerca de las 10 de la mañana personas",
+            &[(
+                "lunes cerca de las 10 de la mañana",
+                TimeKind::DateTime,
+                Relation::Approx,
+                Some(monday + 10 * 3600),
+                Some(monday + 11 * 3600),
+            )],
+            "personas",
+        ),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let rows: Vec<_> = plan
+            .filters
+            .iter()
+            .map(|f| {
+                let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+                assert_eq!(&query[f.span.range()], f.surface, "{query}");
+                assert_eq!(f.comparison, QueryComparisonOp::Range, "{query}");
+                (f.surface.as_str(), t.kind, t.modifier.relation, t.start_epoch_seconds, t.end_epoch_seconds)
+            })
+            .collect();
+        assert_eq!(rows, expected, "{query}");
+        assert_eq!(plan.free_text, free, "{query}");
+    }
+}
