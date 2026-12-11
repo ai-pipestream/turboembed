@@ -215,7 +215,20 @@ catalogued BGE recipe with the HEFs and the calibration texts added, so
 that a BGE bundle made by name still needs no compiler image. The two BGE
 recipes carry only the Hailo-8 and Hailo-8L HEFs: the 5.4.0 compiler
 cannot allocate the BGE graph for the Hailo-10H at 128 tokens, at either
-optimization. The compiler is not the
+optimization. A 12-layer BERT feeds one attention bias to every layer, and the
+compiler's first partition can place that input's reshape after a layer
+that reads it (`Context-Partition topology error`). `hef_compile.py`
+then compiles once more with the layer-bucket context partition that
+`compile_deberta.py` uses, and the HEF's report lists the extra
+`context_switch_param` line. `bundle/recipes/dslim-bert-base-ner-hailo.json`
+is a second build of `dslim/bert-base-NER` with a Hailo-10H HEF made this
+way. Its upstream ONNX export ends in the token classifier, so
+`hef_compile.py` cuts the export at the classifier's input, the last
+layer's hidden states, and the report says `output=classifier_input`. The
+classifier runs on the host from `weights-f32`, as it does for every
+other backend. Its calibration texts are 180 sentences with names from
+the public-domain workbench samples
+(`bundle/recipes/dslim-bert-base-ner.hailo-calibration.jsonl`). The compiler is not the
 same for every chip: the Hailo-10H's is the 5.x line
 (`bundle/hailo/Dockerfile`, image `turbo-hailo-dfc`), the Hailo-8's and
 Hailo-8L's the 3.x line on Python 3.10 (`bundle/hailo/Dockerfile.hailo8`,

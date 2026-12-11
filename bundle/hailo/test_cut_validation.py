@@ -9,7 +9,9 @@ import onnx
 from onnx import TensorProto, helper, numpy_helper
 from tokenizers import Tokenizer, models
 
-from hef_compile import check_cut
+import onnxruntime as ort
+
+from hef_compile import check_cut, classifier_input, hidden_output
 
 
 def graph(path, values, cut):
@@ -88,6 +90,75 @@ class CutValidation(unittest.TestCase):
             self.compare([[[3e38, 2, 3]]], [[[-3e38, 2, 3]]])
         self.assertIn("over", str(refusal.exception))
         self.assertNotIn("inf", str(refusal.exception))
+
+
+def tagger(labels, bias_first=False, extra_output=False):
+    """An encoder layer (MatMul, Relu) and a token classifier over it, as a
+    token-classification export ends: Add of a bias and a MatMul by a
+    [hidden, labels] table."""
+    hidden = 4
+    rng = np.random.default_rng(7)
+    inits = [
+        numpy_helper.from_array(rng.standard_normal((hidden, hidden)).astype(np.float32), "encoder.w"),
+        numpy_helper.from_array(rng.standard_normal((hidden, labels)).astype(np.float32), "classifier.w"),
+        numpy_helper.from_array(rng.standard_normal(labels).astype(np.float32), "classifier.b"),
+    ]
+    add = ["classifier.b", "scores"] if bias_first else ["scores", "classifier.b"]
+    nodes = [
+        helper.make_node("MatMul", ["x", "encoder.w"], ["pre"]),
+        helper.make_node("Relu", ["pre"], ["states"]),
+        helper.make_node("MatMul", ["states", "classifier.w"], ["scores"]),
+        helper.make_node("Add", add, ["logits"]),
+    ]
+    outputs = [helper.make_tensor_value_info("logits", TensorProto.FLOAT, [1, 2, labels])]
+    if extra_output:
+        outputs.append(helper.make_tensor_value_info("states", TensorProto.FLOAT, [1, 2, hidden]))
+    model = helper.make_model(helper.make_graph(
+        nodes, "tagger", [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 2, hidden])], outputs, inits),
+        opset_imports=[helper.make_opsetid("", 17)])
+    model.ir_version = 9
+    onnx.checker.check_model(model)
+    return model
+
+
+class ClassifierOutput(unittest.TestCase):
+    def test_a_classifier_export_gives_its_classifier_input(self):
+        self.assertEqual(classifier_input(tagger(9).graph, 4), "states")
+        self.assertEqual(classifier_input(tagger(9, bias_first=True).graph, 4), "states")
+
+    def test_an_encoder_export_is_left_alone(self):
+        model = tagger(9)
+        model.graph.output[0].name = "states"
+        del model.graph.output[0].type.tensor_type.shape.dim[2]
+        self.assertIsNone(classifier_input(model.graph, 4))
+
+    def test_a_square_projection_is_not_taken_for_a_classifier(self):
+        self.assertIsNone(classifier_input(tagger(4).graph, 4))
+
+    def test_a_table_of_another_width_is_not_this_encoders_classifier(self):
+        self.assertIsNone(classifier_input(tagger(9).graph, 8))
+
+    def test_two_outputs_refuse(self):
+        with self.assertRaises(SystemExit):
+            classifier_input(tagger(9, extra_output=True).graph, 4)
+
+    def test_the_rerouted_export_gives_the_states_and_drops_the_classifier(self):
+        model = tagger(9)
+        x = np.random.default_rng(3).standard_normal((1, 2, 4)).astype(np.float32)
+        with tempfile.TemporaryDirectory() as directory:
+            full, part = str(Path(directory) / "full.onnx"), str(Path(directory) / "states.onnx")
+            onnx.save(model, full)
+            onnx.save(hidden_output(tagger(9), "states", 4), part)
+            onnx.checker.check_model(part)
+            (logits,) = ort.InferenceSession(full, providers=["CPUExecutionProvider"]).run(None, {"x": x})
+            states = ort.InferenceSession(part, providers=["CPUExecutionProvider"]).run(None, {"x": x})
+            kept = onnx.load(part)
+        self.assertEqual(len(states), 1)
+        expected = np.maximum(x @ numpy_helper.to_array(model.graph.initializer[0]), 0)
+        np.testing.assert_array_equal(states[0], expected)
+        self.assertEqual(logits.shape, (1, 2, 9))
+        self.assertEqual([n.op_type for n in kept.graph.node], ["MatMul", "Relu"])
+        self.assertEqual([t.name for t in kept.graph.initializer], ["encoder.w"])
 
 
 if __name__ == "__main__":
