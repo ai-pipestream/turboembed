@@ -7,6 +7,8 @@
 //! The poisoned bundle is the tiny static bundle with one token's table
 //! row set to NaN, so any text holding that token pools to NaN.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::path::{Path, PathBuf};

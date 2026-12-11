@@ -5,6 +5,8 @@
 //! event id while a retry is still one event, and an edit naming a rule
 //! with no policy digest refuses the release before any audit call.
 
+#![cfg(feature = "full")]
+
 #[path = "pii_release/certs.rs"]
 mod certs;
 mod common;

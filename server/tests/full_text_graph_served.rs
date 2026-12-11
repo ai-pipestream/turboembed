@@ -21,6 +21,8 @@
 //!     --test full_text_graph_served -- --ignored
 //! ```
 
+#![cfg(feature = "full")]
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 

@@ -51,6 +51,7 @@ fn the_binary_prints_what_the_runtime_logs() {
 /// unwind out of the extern "C" callback, so the first runtime line after
 /// the reader went away aborted the process. The runtime is made by the
 /// first load, whose device listing says an info line on stderr.
+#[cfg(feature = "full")]
 #[cfg(unix)]
 #[tokio::test]
 async fn a_closed_stderr_does_not_abort_the_server() {

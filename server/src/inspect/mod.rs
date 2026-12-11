@@ -2,6 +2,7 @@
 //! (`InspectDocumentWindow` and `ProjectChunks`, issue #1220).
 
 mod bindings;
+#[cfg(feature = "full")]
 pub mod heatmap;
 pub mod pairwise;
 pub mod pca;
@@ -11,7 +12,9 @@ pub(crate) mod query;
 mod scale;
 pub mod stacks;
 mod strategy;
+#[cfg(feature = "full")]
 pub mod window;
+#[cfg(feature = "full")]
 pub mod xray;
 
 pub use project::project_chunks;
@@ -23,11 +26,15 @@ use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
 use crate::offsets::{OffsetMode, Offsetter};
 use crate::proto::result::{DocumentShapeSummaryProto, DocumentWindowRequest, DocumentWindowResponse};
 use crate::results::disclosure::{Disclosure, PiiOutputPolicy};
+#[cfg(feature = "full")]
 use crate::results::document::{codecs, layer_info, view_info};
 use crate::results::{MAX_GRAPH_BYTES, over};
 
+#[cfg(feature = "full")]
 use heatmap::build_heatmap_lanes;
+#[cfg(feature = "full")]
 use window::{combined_segments, compute_window, document_chips};
+#[cfg(feature = "full")]
 use xray::{compute_xray, resolve_views};
 
 fn bad(message: impl Into<String>) -> Failure {
@@ -39,6 +46,7 @@ fn bad(message: impl Into<String>) -> Failure {
 /// elementary segments, document-level chips, multi-lane heatmaps, and
 /// optional [`NormalizationXrayProto`] in the requested [`OffsetMode`],
 /// under [`PiiOutputPolicy::ALL`].
+#[cfg(feature = "full")]
 pub fn inspect_document_window(req: &DocumentWindowRequest) -> Result<DocumentWindowResponse, Failure> {
     inspect_document_window_under(req, PiiOutputPolicy::ALL)
 }
@@ -46,6 +54,7 @@ pub fn inspect_document_window(req: &DocumentWindowRequest) -> Result<DocumentWi
 /// [`inspect_document_window`] under the server's `policy`: a window of a
 /// document holding PII carries view text, so it needs that text disclosed
 /// for `view` and any x-ray target (#1904).
+#[cfg(feature = "full")]
 pub fn inspect_document_window_under(
     req: &DocumentWindowRequest,
     policy: PiiOutputPolicy,

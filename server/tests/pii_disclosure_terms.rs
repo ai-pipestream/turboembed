@@ -5,6 +5,8 @@
 //! vocabulary is shown to be the disclosed view's own; with `full_text`
 //! they come back.
 
+#![cfg(feature = "full")]
+
 use prost::Message;
 use turbo_analysis::{Analyzer, Annotator, Document, Key, KeyId, Provenance, Span, Spans, View, ViewId};
 use turbo_analysis_layers::{Strs, Tokens};

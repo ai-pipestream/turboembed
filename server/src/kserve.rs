@@ -303,9 +303,9 @@ impl GrpcInferenceService for Inference {
     async fn model_ready(&self, req: Request<ModelReadyRequest>) -> Reply<ModelReadyResponse> {
         let req = req.into_inner();
         let (served, loaded) = self.state.peek(&req.name).map_err(plain)?;
-        let revision = loaded
-            .as_ref()
-            .map(|l| l.revision.as_str())
+        let revision = loaded.as_ref().map(|l| l.revision.as_str());
+        #[cfg(feature = "full")]
+        let revision = revision
             .or_else(|| served.gliner.get().map(|g| g.identity().revision.as_str()))
             .or_else(|| served.relations.get().map(|r| r.model().revision.as_str()));
         let Some(revision) = revision else {

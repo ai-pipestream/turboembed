@@ -4,6 +4,8 @@
 //! uploads refused with nothing stored, and the store's files surviving a
 //! restart.
 
+#![cfg(feature = "full")]
+
 mod vocab;
 
 use tonic::Code;

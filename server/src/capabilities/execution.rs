@@ -172,6 +172,7 @@ impl Placement {
 
     /// Reads back placement for a loaded GLiNER package from its opened session
     /// and BiLSTM placement (`model.session_placement()`, `model.lstm_device()`).
+    #[cfg(feature = "full")]
     pub(crate) fn from_gliner(
         rt: &crate::api::Runtime,
         model: &turbo_gliner::Model,

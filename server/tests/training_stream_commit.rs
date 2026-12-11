@@ -5,6 +5,8 @@
 //! vocabulary another call learned, before the job or while it runs, is
 //! not the job's to remove.
 
+#![cfg(feature = "full")]
+
 mod common;
 #[path = "training_stream/fixture.rs"]
 mod fixture;

@@ -1,4 +1,7 @@
 //! Edge cases of projecting layers onto another view (#1219).
+
+#![cfg(feature = "full")]
+
 mod common;
 
 use turbo_analysis::export::export;

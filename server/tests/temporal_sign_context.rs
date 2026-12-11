@@ -1,4 +1,7 @@
 //! Document annotation and AnalyzeQuery retain the same original punctuation context.
+
+#![cfg(feature = "full")]
+
 use turbo_analysis::ViewId;
 use turbo_analysis_layers::{DateTime, Relation};
 use turbo_grammar::TimeAnnotator;

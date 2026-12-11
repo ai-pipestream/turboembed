@@ -10,6 +10,8 @@
 //! - `UnloadBundle` drops cached progressive state, and a subsequent
 //!   `LoadBundle` serves the replacement bundle's weights and provenance.
 
+#![cfg(feature = "full")]
+
 mod common;
 #[path = "progressive_heads/bundle.rs"]
 mod head_bundle;

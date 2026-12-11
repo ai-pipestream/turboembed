@@ -3,6 +3,8 @@
 //! the cased view: the normalizer chain with the fold steps left out.
 //! Tokens and the other lexical stages still read the folded view.
 
+#![cfg(feature = "full")]
+
 use turbo_analysis::{Document, Key, Layer, View};
 use turbo_analysis_layers::{Sentences, Tokens};
 use turbo_kserve::progressive::compile_analyzer;

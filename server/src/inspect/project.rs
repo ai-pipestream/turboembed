@@ -20,8 +20,8 @@ use crate::proto::result::{
     BoundaryDriftCurveProto, DriftGapPointProto, ProjectChunksRequest, ProjectChunksResponse, QueryPointProto,
     VectorProjectionProto,
 };
+use crate::results::codecs::codecs;
 use crate::results::disclosure::{Disclosure, PiiOutputPolicy};
-use crate::results::document::codecs;
 use crate::results::{MAX_CHUNKS, MAX_GRAPH_BYTES, MAX_SPARSE_ENTRIES, over};
 
 const DEFAULT_PCA_DIMS: u32 = 2;

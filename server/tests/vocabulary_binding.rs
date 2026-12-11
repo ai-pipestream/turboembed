@@ -2,6 +2,8 @@
 //! into `AnalyzeStream`, `AnalyzeDocumentProgressive`, and `LoadBundle`
 //! without a restart (issue `#2013`).
 
+#![cfg(feature = "full")]
+
 #[path = "gliner_progressive/fixture.rs"]
 mod gliner_fixture;
 mod vocab;

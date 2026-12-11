@@ -2,6 +2,8 @@
 //! end of its own, ends when the server stops, and a call its caller never
 //! closes holds the stop no longer than the grace given.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::time::{Duration, Instant};

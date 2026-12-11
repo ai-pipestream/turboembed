@@ -87,6 +87,7 @@ impl Metrics {
                 entry.idle += idle;
             } else if crate::state::gliner::is_loaded(&served) {
                 loaded_count += 1;
+                #[cfg(feature = "full")]
                 if let Some(p) = served.placement.get() {
                     let entry = device_stats.entry(p.label).or_default();
                     // Each core session of the package counts, as each
@@ -123,6 +124,7 @@ impl Metrics {
         out.sample("turbo_kserve_cancelled_before_exec_total", "", self.cancelled_before_exec.load(Ordering::Relaxed));
 
         self.outcomes.render(&mut out);
+        #[cfg(feature = "full")]
         if let Some(sink) = self.sink.get() {
             crate::sink::render(&mut out, &sink.stats());
         }

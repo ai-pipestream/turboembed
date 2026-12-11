@@ -10,21 +10,35 @@ use turbo_analysis::ModelRef;
 use crate::api::{Failure, TURBO_E_CAPACITY, TURBO_E_INVALID_ARGUMENT};
 use crate::proto::result as proto;
 
+#[cfg(feature = "full")]
 pub mod analyze_query;
+pub mod codecs;
 pub mod disclosure;
+#[cfg(feature = "full")]
 pub mod document;
+#[cfg(feature = "full")]
 pub mod extraction;
+#[cfg(feature = "full")]
 pub mod layers;
+#[cfg(feature = "full")]
 pub mod multires;
+#[cfg(feature = "full")]
 pub mod receipt;
+#[cfg(feature = "full")]
 pub mod records;
+#[cfg(feature = "full")]
 pub mod rerank;
+#[cfg(feature = "full")]
 pub mod rerank_highlight;
+#[cfg(feature = "full")]
 pub mod search_projection;
 pub mod sparse;
 pub mod tokens;
+#[cfg(feature = "full")]
 pub mod typed;
+#[cfg(feature = "full")]
 pub(crate) mod wire_names;
+#[cfg(feature = "full")]
 pub mod withheld_identity;
 
 /// The most a result message may carry; the capability listing shows

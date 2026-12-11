@@ -9,7 +9,7 @@ use turbo_analysis_layers::{Chunks, Cut, Sentences, Tokens};
 
 use super::project_chunks;
 use crate::proto::result::{OffsetMode, ProjectChunksRequest};
-use crate::results::document::codecs;
+use crate::results::codecs::codecs;
 
 thread_local! {
     static TOKENS: Cell<usize> = const { Cell::new(0) };

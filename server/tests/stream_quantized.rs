@@ -5,6 +5,8 @@
 //! of the wrong width or a quantized non-vector output is the document's
 //! own refusal by field.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use turbo::quantize::{self, Quantization};

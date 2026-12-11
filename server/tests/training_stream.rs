@@ -5,6 +5,8 @@
 //! job it refuses; the stream's own rules; and an upload that is
 //! abandoned or goes idle leaving nothing, with the slot free.
 
+#![cfg(feature = "full")]
+
 mod common;
 #[path = "training_stream/fixture.rs"]
 mod fixture;

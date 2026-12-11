@@ -7,6 +7,8 @@
 //! views to its input identity: the source view carries the input's own
 //! digest when the source is shown and none when it is withheld.
 
+#![cfg(feature = "full")]
+
 use turbo_analysis::{Analyzer, Document, ViewId};
 use turbo_kserve::offsets::OffsetMode;
 use turbo_kserve::proto::result::analyze_progressive_event::Event;

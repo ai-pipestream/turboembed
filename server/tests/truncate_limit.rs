@@ -5,6 +5,8 @@
 //! and for a server started with a smaller `max_seq` is longer than the
 //! session takes. Real bundles, a real server, a real client.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::path::{Path, PathBuf};

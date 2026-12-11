@@ -1,4 +1,7 @@
 //! Projected nested entity evidence must remain valid typed wire input.
+
+#![cfg(feature = "full")]
+
 mod common;
 
 use turbo_analysis::export::export;

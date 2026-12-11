@@ -4,6 +4,8 @@
 //! the address) carries the source's words, so it is listed bare, and the
 //! result still validates. With `full_text` the lemmas come back.
 
+#![cfg(feature = "full")]
+
 use prost::Message;
 use turbo_analysis::{Analyzer, Document, Key, Provenance, Span, Spans, ViewId};
 use turbo_analysis_layers::{Lemmas, Strs, Tokens};
