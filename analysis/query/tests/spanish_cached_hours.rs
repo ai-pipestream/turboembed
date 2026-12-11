@@ -47,6 +47,7 @@ fn counts_and_detached_clocks_leave_the_day_intact() {
         "hoy a las dos personas",
         "hoy a las dos y media personas",
         "hoy a las dos menos diez personas",
+        "hoy a las tres y media personas",
         "hoy a la una persona",
         "hoy a las doce mesas",
         "hoy a las trece",

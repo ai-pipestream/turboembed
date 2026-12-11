@@ -69,6 +69,20 @@ pub(crate) fn spelled_clock_after_day(text: &str, starts: &[u32], ends: &[u32], 
         || is_clock_qualifier_ctx(text, starts, ends, next, true)
 }
 
+/// The `media` of `hoy a las dos y media personas`, where `dos` was refused as
+/// a clock after the day because the number counts people. Without this, the
+/// bare `media` trigger would pull the day, the number and `y media` into one
+/// clock window.
+pub(crate) fn media_of_counted_hour(text: &str, starts: &[u32], ends: &[u32], triggers: &[bool], i: usize) -> bool {
+    i >= 5
+        && token_is(text, starts, ends, i - 1, "y")
+        && token_is_spelled_hour(text, starts, ends, i - 2)
+        && !triggers[i - 2]
+        && triggers[i - 5]
+        && token_is(text, starts, ends, i - 4, "a")
+        && (token_is(text, starts, ends, i - 3, "la") || token_is(text, starts, ends, i - 3, "las"))
+}
+
 /// Whether an hour, in digits or spelled, sits in the five tokens before
 /// `k`, close enough to be the hour a qualifier at `k` belongs to (`3 y
 /// media p. m.`, `las tres p. m.`).
