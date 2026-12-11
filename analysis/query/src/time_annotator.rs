@@ -121,6 +121,7 @@ impl Annotator for QueryTimeAnnotator {
                 if i + 3 < n && (word(i + 3, "y") || word(i + 3, "o") || word(i + 3, "menos")) { i + 5 } else { i + 3 };
             after >= n
                 || !(word(i + 1, "la") || word(i + 1, "las"))
+                || is_es_time_trigger(&text[starts[i + 2] as usize..ends[i + 2] as usize], sole_english)
                 || is_time_ctx(text, starts[after] as usize, ends[after] as usize, false)
                 || is_clock_qualifier_ctx(text, starts, ends, after, true)
         };
@@ -185,7 +186,7 @@ impl Annotator for QueryTimeAnnotator {
                 // (`a las tres en punto de la tarde`).
                 is_time_ctx(text, starts[k] as usize, ends[k] as usize, is_trig[k])
                     || is_clock_qualifier_ctx(text, starts, ends, k, self.is_spanish)
-                    || approximate(k)
+                    || (approximate(k) && approximate_time(k + 1))
                     || after_signed_article(k)
                     || (self.is_spanish && k > 0 && word(k, "mismo") && word(k - 1, "ahora"))
                     || (self.is_spanish
