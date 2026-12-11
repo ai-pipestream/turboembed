@@ -128,6 +128,7 @@ impl Annotator for QueryTimeAnnotator {
                     || crate::spanish_clock::spaced_hour(text, starts, ends, idx)
                     || crate::spanish_clock::joined_hour(tok)
                     || crate::spanish_clock::hour_unit_half(text, starts, ends, idx)
+                    || crate::spanish_clock::clock_half(text, starts, ends, idx, sole_english)
                     || crate::spanish_clock::range_hour(text, starts, ends, idx)
                     || is_clock_en_punto(idx)
                     || (has_digit && is_standalone_signed_clock(text, starts, ends, idx))

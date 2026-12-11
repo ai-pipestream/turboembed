@@ -263,6 +263,44 @@ pub(crate) fn hour_unit_half(text: &str, starts: &[u32], ends: &[u32], i: usize)
     i >= 2 && folded_word_eq(token(i), "media") && token(i - 1).eq_ignore_ascii_case("y") && hour_unit(token(i - 2))
 }
 
+/// The `media` of a half past said without an hour unit: `a las 9 y media`,
+/// `nueve y media de la noche`. After `la` or `las` the hour is a clock
+/// whatever word follows (`a las tres y media puedes llamar`). With no
+/// article the number can count what follows: ordinary prose after it
+/// opens nothing (`dos y media personas`), and a `de` has to lead on to a
+/// date or a part of the day (`de la tarde`, not `de azúcar`). A `%`
+/// after it makes a share of something. Whether an hour stands before
+/// `y` is the grammar's to say.
+pub(crate) fn clock_half(text: &str, starts: &[u32], ends: &[u32], i: usize, sole_english: bool) -> bool {
+    use crate::lang_model::{is_es_time_trigger, is_time_ctx};
+    let token = |k: usize| text.get(starts[k] as usize..ends[k] as usize).unwrap_or("");
+    if i == 0 || !folded_word_eq(token(i), "media") || !token(i - 1).eq_ignore_ascii_case("y") {
+        return false;
+    }
+    let after = text[ends[i] as usize..]
+        .trim_start_matches(|c: char| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32));
+    if after.starts_with('%') {
+        return false;
+    }
+    let next = i + 1;
+    // The clause ends here, at a line break or a mark: nothing is left
+    // for the number to count.
+    if next >= starts.len() || !after.starts_with(token(next)) {
+        return true;
+    }
+    if i >= 3 && is_clock_article(token(i - 3)) {
+        return true;
+    }
+    if token(next).eq_ignore_ascii_case("de") || token(next).eq_ignore_ascii_case("del") {
+        let noun = next + 1 + usize::from(next + 1 < starts.len() && is_signed_article(token(next + 1)));
+        return noun < starts.len()
+            && (token(noun).bytes().any(|b| b.is_ascii_digit()) || is_es_time_trigger(token(noun), sole_english));
+    }
+    is_es_time_trigger(token(next), sole_english)
+        || is_time_ctx(text, starts[next] as usize, ends[next] as usize, false)
+        || crate::clock_window::is_clock_qualifier_ctx(text, starts, ends, next, true)
+}
+
 /// Exclusive token index through the noun of `de` / `de la` after an
 /// hour-unit `y media`. `de la cirugía` has to reach the grammar or the
 /// cut-off `de la` is read as a day part and the hours become a clock.

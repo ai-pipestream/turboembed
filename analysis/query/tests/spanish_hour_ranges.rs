@@ -316,16 +316,18 @@ fn half_past_cues_joined_ranges_and_line_breaks() {
     }
 
     // After `que` the hours are a clock, not a length of two and a half
-    // hours. The comparison before `que` is not pinned here.
-    for (query, surface) in
-        [("m\u{00e1}s tarde que las 2 h y media", "2 h y media"), ("antes que las 2 horas y media", "2 horas y media")]
-    {
-        let plan = analyzer.analyze(query).unwrap();
-        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
-        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
-        assert_eq!(f.surface, surface, "{query}");
-        assert_eq!((t.kind, t.start_epoch_seconds), (TimeKind::Time, Some(half)), "{query}");
-    }
+    // hours. `más tarde que` keeps its comparison; `antes que` does not
+    // yet, and gives the plain minute.
+    let plan = analyzer.analyze("m\u{00e1}s tarde que las 2 h y media").unwrap();
+    let [f] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{f:?}") };
+    assert_eq!((f.surface.as_str(), f.comparison), ("m\u{00e1}s tarde que las 2 h y media", QueryComparisonOp::Gt));
+    assert_eq!((t.kind, t.start_epoch_seconds, t.end_epoch_seconds), (TimeKind::TimeRange, Some(half), None));
+    let plan = analyzer.analyze("antes que las 2 horas y media").unwrap();
+    let [f] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{f:?}") };
+    assert_eq!((f.surface.as_str(), f.comparison), ("2 horas y media", Range));
+    assert_eq!((t.kind, t.start_epoch_seconds), (TimeKind::Time, Some(half)));
 
     // A line break ends the clock: `y media` on the next line adds no
     // half hour and the bound stays at two.
@@ -342,29 +344,15 @@ fn half_past_cues_joined_ranges_and_line_breaks() {
     }
 }
 
-/// `media` opens a query window only as the half of an hour unit. After a
-/// spelled or bare number it may count something else, so it opens no
-/// clock, and a day beside the count stays a whole day.
+/// A number with no article before it may count what follows `y media`,
+/// so it opens no clock (`spanish_half_past.rs` has the clocks). After an
+/// hour unit the half hour belongs to the unit.
 #[test]
 fn a_counted_y_media_opens_no_clock() {
     let analyzer = analyzer();
-    for query in [
-        "dos y media personas",
-        "tres y media kilos",
-        "a las dos y media personas",
-        "a las 2 y media personas",
-        "a las seis y media de una cirug\u{00ed}a",
-    ] {
+    for query in ["dos y media personas", "tres y media kilos"] {
         let plan = analyzer.analyze(query).unwrap();
         assert!(plan.filters.is_empty(), "{query}: {:?}", plan.filters);
-    }
-    for (query, day) in
-        [("hoy a las dos y media personas", "hoy"), ("ma\u{00f1}ana a las tres y media personas", "ma\u{00f1}ana")]
-    {
-        let plan = analyzer.analyze(query).unwrap();
-        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
-        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
-        assert_eq!((f.surface.as_str(), t.kind, t.duration_ms), (day, TimeKind::Date, Some(86_400_000)), "{query}");
     }
     // The unit may be joined to its digits, with any count of digits, and
     // a noun after the joined unit counts hours as it does after a spaced one.
