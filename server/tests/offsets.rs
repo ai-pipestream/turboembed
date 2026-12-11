@@ -140,6 +140,24 @@ fn graph_bytes() -> (Vec<u8>, DocumentGraph) {
     (graph.to_bytes().unwrap(), graph)
 }
 
+/// The CPU and Hailo exports include overlapping entity votes and directed
+/// relations. Reopening either graph must preserve every byte.
+#[test]
+fn chapter_graphs_match_the_saved_and_reexported_digests() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/receipts");
+    let receipt: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root.join("gliner-small-v25-hailo10h-chapter.json")).unwrap()).unwrap();
+    for name in ["cpu-chapter-i.graph", "hailo-chapter-i.graph"] {
+        let bytes = std::fs::read(root.join("gliner-small-v25-hailo10h").join(name)).unwrap();
+        let hashes = &receipt["graph_round_trip"][name];
+        assert_eq!(hashes["saved_sha256"], turbo_sha256::sha256(&bytes).to_hex(), "{name}");
+        let request = DocumentGraphRequest { graph: bytes.into(), pii_output: None };
+        let out = round_trip_document(&request).unwrap();
+        assert_eq!(hashes["reexported_sha256"], turbo_sha256::sha256(&out.graph).to_hex(), "{name}");
+        assert!(out.graph == request.graph, "{name} changed during import and export");
+    }
+}
+
 #[test]
 fn document_graph_round_trips_with_layer_listing() {
     let (bytes, graph) = graph_bytes();

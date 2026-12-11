@@ -1,0 +1,658 @@
+{
+  "graph_round_trip": {
+    "cpu-chapter-i.graph": {
+      "saved_sha256": "1e79a19007d9ab5e7802373ffa8d691531b1ed7b3112f58f45fad0ddbfd5f6c9",
+      "reexported_sha256": "1e79a19007d9ab5e7802373ffa8d691531b1ed7b3112f58f45fad0ddbfd5f6c9"
+    },
+    "hailo-chapter-i.graph": {
+      "saved_sha256": "a9d1b0bbcbdf6780f3d6256e69967b9c717d1859143beff6a1fd3efa263465ac",
+      "reexported_sha256": "a9d1b0bbcbdf6780f3d6256e69967b9c717d1859143beff6a1fd3efa263465ac"
+    }
+  },
+  "sample": "Pride and Prejudice, Chapter I",
+  "source_sha256": "a28d11d0a51026a9377f51bf90887a028b24ef686379ce80ff4d8cd4170a768b",
+  "offsets": "UTF-16, half-open in the original chapter",
+  "labels": [
+    "person",
+    "location"
+  ],
+  "threshold": 0.5,
+  "token_windows": true,
+  "small_model_window": 32,
+  "quorum": 2,
+  "relations": {
+    "model": "fastino/gliner2-base-v1",
+    "device": "cpu",
+    "labels": [
+      "sibling of",
+      "spouse of",
+      "lives in"
+    ],
+    "threshold": 0.5
+  },
+  "execution": {
+    "board": "Raspberry Pi 5 Model B Rev 1.1",
+    "accelerator": "Hailo-10H",
+    "firmware": "5.1.1",
+    "hailort": "5.1.1",
+    "server_source": "4f2bd5bc8d52fe3ca46a69ea8ab0ca31308b26ad",
+    "server_sha256": "e7aee62b2d1c71c9f7ccb9418fb18fd3ffee605b036f78bdf2cd6041996e2f7d",
+    "workbench_sha256": "1f215dae53dbd58e05d4a43d2a8b3e7a8bfbd74f050a7493e0c488c3b07320a8",
+    "hailo_models": [
+      "urchade/gliner_small-v2.1",
+      "gliner-community/gliner_small-v2.5"
+    ],
+    "other_voter_on_cpu": "urchade/gliner_multi-v2.1",
+    "host_stages": [
+      "tokenization",
+      "LSTM",
+      "span scoring",
+      "voting",
+      "relation extraction"
+    ],
+    "graph_models": {
+      "cpu": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "model_sha256": "de009e9f90145e7ab10fa43e3f9e5ca77799f741c018b710582a7107fec5779b",
+          "backend": "cpu",
+          "device": "Raspberry Pi 5 Model B Rev 1.1",
+          "precision": "f32 (model)"
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "model_sha256": "d83135bbc85f5327414869f8584d750b066ebca2991ddb2144afd50da3d82c98",
+          "backend": "cpu",
+          "device": "Raspberry Pi 5 Model B Rev 1.1",
+          "precision": "f32 (model)"
+        }
+      ],
+      "hailo": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "model_sha256": "de009e9f90145e7ab10fa43e3f9e5ca77799f741c018b710582a7107fec5779b",
+          "backend": "hailo",
+          "device": "Hailo-10H",
+          "precision": "i8 (model)"
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "model_sha256": "daed2ef02f8294aaa08e8afb534c00e828a392f5f809ee283a5929d6637681f3",
+          "backend": "hailo",
+          "device": "Hailo-10H",
+          "precision": "i8 (model)"
+        }
+      ]
+    },
+    "server_placement": {
+      "cpu": {
+        "small21": "backend=cpu kind=cpu ordinal=0 precision=PRECISION_MODEL dtype=DTYPE_F32 device=Raspberry Pi 5 Model B Rev 1.1 encoder=cpu:0 recurrent=cpu:0 heads=cpu:0",
+        "small25": "backend=cpu kind=cpu ordinal=0 precision=PRECISION_MODEL dtype=DTYPE_F32 device=Raspberry Pi 5 Model B Rev 1.1 encoder=cpu:0 recurrent=cpu:0 heads=cpu:0",
+        "multi": "backend=cpu kind=cpu ordinal=0 precision=PRECISION_MODEL dtype=DTYPE_F32 device=Raspberry Pi 5 Model B Rev 1.1 encoder=cpu:0 recurrent=cpu:0 heads=cpu:0",
+        "gliner2-cpu": "backend=cpu kind=cpu ordinal=0 precision=PRECISION_MODEL dtype=DTYPE_F32 device=Raspberry Pi 5 Model B Rev 1.1 encoder=cpu:0 recurrent=cpu:0 heads=cpu:0"
+      },
+      "hailo": {
+        "small21": "backend=hailo kind=npu ordinal=0 precision=PRECISION_MODEL dtype=DTYPE_I8 device=Hailo-10H encoder=hailo:0 recurrent=cpu:0 heads=cpu:0",
+        "small25": "backend=hailo kind=npu ordinal=0 precision=PRECISION_MODEL dtype=DTYPE_I8 device=Hailo-10H encoder=hailo:0 recurrent=cpu:0 heads=cpu:0",
+        "multi": "backend=cpu kind=cpu ordinal=0 precision=PRECISION_MODEL dtype=DTYPE_F32 device=Raspberry Pi 5 Model B Rev 1.1 encoder=cpu:0 recurrent=cpu:0 heads=cpu:0",
+        "gliner2-cpu": "backend=cpu kind=cpu ordinal=0 precision=PRECISION_MODEL dtype=DTYPE_F32 device=Raspberry Pi 5 Model B Rev 1.1 encoder=cpu:0 recurrent=cpu:0 heads=cpu:0"
+      }
+    }
+  },
+  "small_v2_5": {
+    "fit_files_sha256": {
+      "all.jsonl": "9dee51f5addb4e1daf5cb7b1d0118837d464c8b454acda98561940d519da676d",
+      "frames.npz": "5f1827521544d9c536279d098f17288bb4a30a3d71bb662d51669d9a0458ca1d",
+      "positions.json": "e2500bc9f68917550502efbb64597a528939a73a23c49e3b3c879780d2b95234",
+      "teacher.npy": "2b3ee6428fe55037002be196505b385a0ca1100f8e2f493abbb474c93bce9979"
+    },
+    "revision": "f227d3cd637bd4e6757ae143935316d062393341",
+    "native_weights_sha256": "d4b9a4c9500b5940bbd63a6d569c3dfe50a68c1d186770e3a4302d3f61e96356",
+    "source_heads_sha256": "bd0a0e40db4d84a74f7f8d5c9a467dd82b6b476af06eac005d2cd139d8a3a566",
+    "hef_sha256": "4f167c3620efde9d6743245ccf4ae3b00770c5c6077dd823513fdd475c9f1e17",
+    "compiler": "DFC 5.4.0, Hailo-10H, six blocks, feed-forward projections at 16 bits",
+    "compiler_image_sha256": "771fb6b949b03ccab346d625e3e294bed943c8c4814a7dde776e63cbd9bac871",
+    "onnx_sha256": "c53997e2262a6ccc0620e60458f4e285c4563e925ec0a6680be60f50f6fb7e80",
+    "compiler_calibration_jsonl_sha256": "7436a28a5b1804a15d27579c0779506581a89761adf2da92069c48d49bc5fbef",
+    "export_max_abs_error": 3.31402e-05,
+    "fit_corpus": [
+      "Alice in Wonderland",
+      "US Constitution"
+    ],
+    "fit_validation_test_frames": [
+      512,
+      64,
+      64
+    ],
+    "capture": {
+      "hef_sha256": "4f167c3620efde9d6743245ccf4ae3b00770c5c6077dd823513fdd475c9f1e17",
+      "states_sha256": "1cd9dcecdb60ff327c0bf42f801ac719ef232b80f3d91973959683ecdf0e87da"
+    },
+    "selection": {
+      "original": {
+        "common": 47,
+        "found": 47,
+        "reference": 51,
+        "f1": 0.9591836734693877
+      },
+      "validation": [
+        {
+          "common": 47,
+          "found": 48,
+          "reference": 51,
+          "f1": 0.9494949494949495
+        },
+        {
+          "common": 48,
+          "found": 50,
+          "reference": 51,
+          "f1": 0.9504950495049505
+        },
+        {
+          "common": 48,
+          "found": 50,
+          "reference": 51,
+          "f1": 0.9504950495049505
+        },
+        {
+          "common": 48,
+          "found": 49,
+          "reference": 51,
+          "f1": 0.96
+        },
+        {
+          "common": 48,
+          "found": 49,
+          "reference": 51,
+          "f1": 0.96
+        }
+      ],
+      "selected_from": "epoch-3",
+      "selected": {
+        "common": 48,
+        "found": 49,
+        "reference": 51,
+        "f1": 0.96
+      },
+      "test": {
+        "common": 52,
+        "found": 54,
+        "reference": 59,
+        "f1": 0.9203539823008849
+      }
+    },
+    "physical_hidden_state_probes": [
+      {
+        "frame": 0,
+        "cos_chip_cpu": 0.9816508293151855,
+        "cos_chip_emulator": 0.9770656228065491,
+        "max_abs_chip_emulator": 2.9472994804382324
+      },
+      {
+        "frame": 127,
+        "cos_chip_cpu": 0.9830102920532227,
+        "cos_chip_emulator": 0.9752585887908936,
+        "max_abs_chip_emulator": 2.7999346256256104
+      },
+      {
+        "frame": 512,
+        "cos_chip_cpu": 0.9828827381134033,
+        "cos_chip_emulator": 0.9754307866096497,
+        "max_abs_chip_emulator": 3.0946645736694336
+      },
+      {
+        "frame": 639,
+        "cos_chip_cpu": 0.9834439158439636,
+        "cos_chip_emulator": 0.9778444170951843,
+        "max_abs_chip_emulator": 2.9472994804382324
+      }
+    ],
+    "sealed_manifest_sha256": "2c20acc8afe355dcb58b791fe50fdd3235936ebd50d0dbcc757e8b85c6fd693a",
+    "hef_contexts": 15,
+    "calibration_source": "87d99339dfb731aedfb6d2004049d6cbb704b259",
+    "fit_parameters": {
+      "ridge": 100,
+      "prompt_weight": 1,
+      "calibration_sample_seed": 33721,
+      "aligned_token_ids_sha256": "9dee51f5addb4e1daf5cb7b1d0118837d464c8b454acda98561940d519da676d",
+      "prompt_and_word_positions_sha256": "e2500bc9f68917550502efbb64597a528939a73a23c49e3b3c879780d2b95234",
+      "selected_projection_file_sha256": "4f18bbdecc2af62fce08d5fbcbc302904a13773480b8f68ea7db681526822098"
+    },
+    "smoke": {
+      "cpu": [
+        [
+          "Steve Jobs",
+          "person"
+        ],
+        [
+          "Apple",
+          "organization"
+        ]
+      ],
+      "hailo": [
+        [
+          "Steve Jobs",
+          "person"
+        ],
+        [
+          "Apple",
+          "organization"
+        ]
+      ]
+    }
+  },
+  "timing": "Four consecutive workbench runs per configuration. Timings in ms, first run followed by three warm runs. Browser time is from clicking Analyze to decoding the inspected graph. The timed pair ran after the concurrent compiler exited. Both models were loaded together. The model stage times exclude voting and relation extraction.",
+  "measurements": {
+    "small_v2_5": {
+      "spans": {
+        "cpu": 48,
+        "hailo": 44,
+        "exact": 44,
+        "agreement_f1": 0.9565,
+        "cpu_only": [
+          [
+            206,
+            219,
+            "location",
+            "neighbourhood"
+          ],
+          [
+            1214,
+            1224,
+            "person",
+            "Michaelmas"
+          ],
+          [
+            2251,
+            2254,
+            "person",
+            "she"
+          ],
+          [
+            3920,
+            3933,
+            "location",
+            "neighbourhood"
+          ]
+        ],
+        "hailo_only": []
+      },
+      "browser_ms": {
+        "cpu": [
+          4672.21,
+          4479.85,
+          4519.31,
+          4490.63
+        ],
+        "hailo": [
+          4192.71,
+          4445.05,
+          4149.65,
+          4196.24
+        ],
+        "cpu_median_warm": 4490.63,
+        "hailo_median_warm": 4196.24
+      },
+      "gliner_ms": {
+        "cpu": [
+          4555.44,
+          4383.6,
+          4429.01,
+          4386.76
+        ],
+        "hailo": [
+          4064.04,
+          4043.43,
+          4042.81,
+          4070.44
+        ],
+        "cpu_median_warm": 4386.76,
+        "hailo_median_warm": 4043.43
+      }
+    },
+    "small_v2_1": {
+      "spans": {
+        "cpu": 58,
+        "hailo": 57,
+        "exact": 54,
+        "agreement_f1": 0.9391,
+        "cpu_only": [
+          [
+            381,
+            399,
+            "person",
+            "My dear Mr. Bennet"
+          ],
+          [
+            1014,
+            1030,
+            "location",
+            "north of England"
+          ],
+          [
+            3358,
+            3362,
+            "person",
+            "they"
+          ],
+          [
+            3565,
+            3568,
+            "person",
+            "You"
+          ]
+        ],
+        "hailo_only": [
+          [
+            389,
+            399,
+            "person",
+            "Mr. Bennet"
+          ],
+          [
+            749,
+            750,
+            "person",
+            "I"
+          ],
+          [
+            2996,
+            2998,
+            "person",
+            "he"
+          ]
+        ]
+      },
+      "browser_ms": {
+        "cpu": [
+          2975.61,
+          3136.46,
+          3020.83,
+          3117.56
+        ],
+        "hailo": [
+          2708.09,
+          2710.55,
+          2678.17,
+          2691.95
+        ],
+        "cpu_median_warm": 3117.56,
+        "hailo_median_warm": 2691.95
+      },
+      "gliner_ms": {
+        "cpu": [
+          2868.76,
+          3035.36,
+          2908.65,
+          3034.61
+        ],
+        "hailo": [
+          2543.1,
+          2526.65,
+          2546.77,
+          2546.66
+        ],
+        "cpu_median_warm": 3034.61,
+        "hailo_median_warm": 2546.66
+      }
+    },
+    "both_small_2_of_2": {
+      "spans": {
+        "cpu": 40,
+        "hailo": 37,
+        "exact": 36,
+        "agreement_f1": 0.9351,
+        "cpu_only": [
+          [
+            206,
+            219,
+            "location",
+            "neighbourhood"
+          ],
+          [
+            1014,
+            1030,
+            "location",
+            "north of England"
+          ],
+          [
+            2251,
+            2254,
+            "person",
+            "she"
+          ],
+          [
+            3920,
+            3933,
+            "location",
+            "neighbourhood"
+          ]
+        ],
+        "hailo_only": [
+          [
+            749,
+            750,
+            "person",
+            "I"
+          ]
+        ]
+      },
+      "browser_ms": {
+        "cpu": [
+          10707.92,
+          10458.63,
+          10478.28,
+          10416.68
+        ],
+        "hailo": [
+          7928.68,
+          7946.04,
+          7982,
+          7928.79
+        ],
+        "cpu_median_warm": 10458.63,
+        "hailo_median_warm": 7946.04
+      },
+      "directed_edges": {
+        "cpu": 4,
+        "hailo": 4,
+        "both": 4,
+        "cpu_only": [],
+        "hailo_only": [],
+        "predictions": [
+          {
+            "subject": [
+              389,
+              399,
+              "Mr. Bennet"
+            ],
+            "predicate": "lives in",
+            "object": [
+              453,
+              469,
+              "Netherfield Park"
+            ]
+          },
+          {
+            "subject": [
+              3116,
+              3121,
+              "Lizzy"
+            ],
+            "predicate": "sibling of",
+            "object": [
+              3204,
+              3208,
+              "Jane"
+            ]
+          },
+          {
+            "subject": [
+              3116,
+              3121,
+              "Lizzy"
+            ],
+            "predicate": "sibling of",
+            "object": [
+              3239,
+              3244,
+              "Lydia"
+            ]
+          },
+          {
+            "subject": [
+              3204,
+              3208,
+              "Jane"
+            ],
+            "predicate": "spouse of",
+            "object": [
+              3116,
+              3121,
+              "Lizzy"
+            ]
+          }
+        ]
+      }
+    },
+    "both_small_and_multilingual_2_of_3": {
+      "spans": {
+        "cpu": 42,
+        "hailo": 40,
+        "exact": 39,
+        "agreement_f1": 0.9512,
+        "cpu_only": [
+          [
+            206,
+            219,
+            "location",
+            "neighbourhood"
+          ],
+          [
+            1014,
+            1030,
+            "location",
+            "north of England"
+          ],
+          [
+            2251,
+            2254,
+            "person",
+            "she"
+          ]
+        ],
+        "hailo_only": [
+          [
+            749,
+            750,
+            "person",
+            "I"
+          ]
+        ]
+      },
+      "browser_ms": {
+        "cpu": [
+          16023.23,
+          16047.19,
+          15934.11,
+          16014.02
+        ],
+        "hailo": [
+          12273.58,
+          12014.3,
+          12178.13,
+          12102.17
+        ],
+        "cpu_median_warm": 16014.02,
+        "hailo_median_warm": 12102.17
+      },
+      "directed_edges": {
+        "cpu": 6,
+        "hailo": 6,
+        "both": 6,
+        "cpu_only": [],
+        "hailo_only": [],
+        "predictions": [
+          {
+            "subject": [
+              389,
+              399,
+              "Mr. Bennet"
+            ],
+            "predicate": "lives in",
+            "object": [
+              453,
+              469,
+              "Netherfield Park"
+            ]
+          },
+          {
+            "subject": [
+              2411,
+              2422,
+              "Mr. Bingley"
+            ],
+            "predicate": "lives in",
+            "object": [
+              2446,
+              2459,
+              "neighbourhood"
+            ]
+          },
+          {
+            "subject": [
+              2618,
+              2628,
+              "Lady Lucas"
+            ],
+            "predicate": "spouse of",
+            "object": [
+              2602,
+              2613,
+              "Sir William"
+            ]
+          },
+          {
+            "subject": [
+              3116,
+              3121,
+              "Lizzy"
+            ],
+            "predicate": "sibling of",
+            "object": [
+              3204,
+              3208,
+              "Jane"
+            ]
+          },
+          {
+            "subject": [
+              3116,
+              3121,
+              "Lizzy"
+            ],
+            "predicate": "sibling of",
+            "object": [
+              3239,
+              3244,
+              "Lydia"
+            ]
+          },
+          {
+            "subject": [
+              3204,
+              3208,
+              "Jane"
+            ],
+            "predicate": "spouse of",
+            "object": [
+              3116,
+              3121,
+              "Lizzy"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}
