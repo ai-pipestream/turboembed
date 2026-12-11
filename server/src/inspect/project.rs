@@ -298,13 +298,21 @@ fn build_drift_curve(
     // Where level-0 chunks end, once, rather than a scan of every chunk
     // per sentence.
     let mut chunk_ends: Vec<u32> = chunks.map_or_else(Vec::new, |c| {
+        #[cfg(test)]
+        super::scale::visit_chunks(c.spans.len());
         (0..c.spans.len()).filter(|&ci| c.level[ci] == 0).map(|ci| c.spans.get(Ix::new(ci as u32)).end).collect()
     });
     chunk_ends.sort_unstable();
     for i in 0..n {
         let sent_end = sentences.spans.get(Ix::new(i as u32)).end;
         let gap_offset = offsetter.to_wire(text, Span::new(sent_end, sent_end)).0;
-        let is_chunk_cut = chunk_ends.binary_search(&sent_end).is_ok();
+        let is_chunk_cut = chunk_ends
+            .binary_search_by(|end| {
+                #[cfg(test)]
+                super::scale::visit_chunks(1);
+                end.cmp(&sent_end)
+            })
+            .is_ok();
         gaps.push(DriftGapPointProto {
             sentence: i as u32,
             gap_offset,

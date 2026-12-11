@@ -155,6 +155,20 @@ fn punctuation_still_separates_a_negation_from_the_clock_relation() {
     );
 }
 
+/// A combining accent on the relation word after the hyphen belongs to
+/// that word: `no-después de 2016` negates `después de 2016` as the
+/// spaced form does.
+#[test]
+fn hyphen_negation_keeps_a_combining_accent_on_the_relation_word() {
+    let analyzer = on_2026_07_14();
+    let query = "no-despue\u{0301}s de 2016";
+    assert_eq!(
+        row(&analyzer, query),
+        ("no-despue\u{0301}s de 2016".into(), QueryComparisonOp::Lt, None, local("2017-01-01T00:00"), Relation::Before),
+        "{query:?}"
+    );
+}
+
 #[test]
 fn hyphen_does_not_attach_negation_to_a_temporal_operand() {
     let analyzer = on_2026_07_14();
@@ -192,6 +206,7 @@ fn a_separator_joins_the_cue_to_each_leading_relation_word() {
         "no anterior a 2016",
         "no desde 2016",
         "no después de 2016",
+        "no despue\u{0301}s de 2016",
         "no DESPUÉS de 2016",
         "no despues de 2016",
         "no hasta 2016",

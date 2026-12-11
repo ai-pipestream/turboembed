@@ -5,6 +5,7 @@
 //! (`chain`) and scoped references (`scoped`).
 
 pub mod chain;
+mod chunk_text;
 mod entry;
 pub mod identity;
 mod layers_context;
@@ -47,6 +48,7 @@ use crate::proto::result::{
     TypedDocumentResult, TypedLayer, ViewInfo, mapping_payload,
 };
 
+pub use chunk_text::fill_chunk_text;
 pub use entry::{
     document_to_typed, document_to_typed_with, inspect_document_graph, inspect_document_graph_under,
     round_trip_typed_document,

@@ -85,13 +85,16 @@ const TIME_OUTPUT: [Dim; 17] =
 
 /// The Spanish time grammar.
 pub struct SpanishTimes {
-    lexicon: OnceLock<Lexicon>,
+    query: bool,
 }
 
-/// The one instance; its lexicon and rules are put together on first use.
-pub static SPANISH_TIMES: SpanishTimes = SpanishTimes { lexicon: OnceLock::new() };
+/// The document grammar preserves the Recognizers-Text modifier names.
+pub static SPANISH_TIMES: SpanishTimes = SpanishTimes { query: false };
+pub(crate) static SPANISH_QUERY_TIMES: SpanishTimes = SpanishTimes { query: true };
 
+static LEXICON: OnceLock<Lexicon> = OnceLock::new();
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
+static QUERY_RULES: OnceLock<Vec<Rule>> = OnceLock::new();
 
 impl WordForms for SpanishTimes {
     fn folds(&self) -> bool {
@@ -105,17 +108,29 @@ impl WordForms for SpanishTimes {
 
 impl Grammar for SpanishTimes {
     fn name(&self) -> &'static str {
-        "es-times"
+        if self.query { "es-query-times" } else { "es-times" }
     }
 
     fn lexicon(&self) -> &Lexicon {
-        crate::lang::concat_lexicon(&self.lexicon, super::lexicon::ENTRIES, || lexicon::ENTRIES.to_vec())
+        crate::lang::concat_lexicon(&LEXICON, super::lexicon::ENTRIES, || lexicon::ENTRIES.to_vec())
     }
 
     fn rules(&self) -> &'static [Rule] {
+        let [before, starting, after] = range::rule_parts(self.query);
+        let cell = if self.query { &QUERY_RULES } else { &RULES };
         crate::lang::concat_rules(
-            &RULES,
-            &[SPANISH.rules(), clock::RULES, date::RULES, compose::RULES, duration::RULES, set::RULES, range::RULES],
+            cell,
+            &[
+                SPANISH.rules(),
+                clock::RULES,
+                date::RULES,
+                compose::RULES,
+                duration::RULES,
+                set::RULES,
+                before,
+                starting,
+                after,
+            ],
         )
     }
 
@@ -446,42 +461,21 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         // `a las 2 horas de nacer` counts hours; a day part or a date after
         // `de` makes a longer clock first (`a las 8 horas de la mañana`).
         // The rule's builder refuses most counted clocks already.
-        "clock_hour_word"
-        | "clock_hours_word"
-        | "clock_spaced_h"
-        | "clock_hour_y_media"
-        | "clock_hours_y_media"
-        | "clock_spaced_h_y_media"
-        | "clock_glued_h_y_media" => !counts_hours(ctx),
-        "clock_bare_h" if ctx.start >= 2 && ctx.word(ctx.start - 2) == "a" && after_article(ctx) => !counts_hours(ctx),
+        "clock_hour_word" | "clock_hours_word" | "clock_spaced_h" => clock::keep_hour_word(node, ctx),
+        "clock_hour_y_media" | "clock_hours_y_media" | "clock_spaced_h_y_media" | "clock_glued_h_y_media" => {
+            !counts_hours(ctx)
+        }
+        "clock_bare_h" if ctx.start >= 2 && ctx.word(ctx.start - 2) == "a" && after_article(ctx) => {
+            clock::keep_hour_word(node, ctx)
+        }
         // `el año`, `la semana`: the reference's own.
         "period_the_unit" => matches!(before, Some("el" | "la" | "del")) && after != Some("hasta"),
-        // `y después de las 6` starts another mention.
-        "moded_y_despues" | "moded_o_despues" => !matches!(after, Some("de" | "del")),
-        "moded_gt"
-        | "moded_gt_art"
-        | "moded_gt_art_bare"
-        | "moded_lt"
-        | "moded_lt_art"
-        | "moded_lt_art_bare"
-        | "moded_ge"
-        | "moded_ge_art"
-        | "moded_ge_art_bare"
-        | "moded_ge_sym"
-        | "moded_ge_sym_art"
-        | "moded_ge_sym_art_bare"
-        | "moded_ge_slant"
-        | "moded_ge_slant_art"
-        | "moded_ge_slant_art_bare"
-        | "moded_le"
-        | "moded_le_art"
-        | "moded_le_art_bare"
-        | "moded_le_sym"
-        | "moded_le_sym_art"
-        | "moded_le_sym_art_bare"
-        | "moded_le_slant"
-        | "moded_le_slant_art"
-        | "moded_le_slant_art_bare" => crate::time::comparison::is_time_comparison(ctx),
+        // A trailing relation stays on one line and ends the clause.
+        // `y después de` and `o posterior a` open the next mention.
+        "moded_y_mas_tarde" | "moded_o_mas_tarde" | "moded_y_despues" | "moded_o_despues" | "moded_o_posterior" => {
+            crate::time::comparison::horizontal_gaps(ctx, ctx.start)
+                && ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
+        }
         _ => true,
     }
 }

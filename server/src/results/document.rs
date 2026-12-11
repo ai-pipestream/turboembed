@@ -41,6 +41,10 @@ pub fn codecs() -> &'static Codecs {
         turbo_schema_extract::export::register_codecs(&mut c);
         turbo_stopword_layers::export::register_codecs(&mut c);
         turbo_tokenize_layers::export::register_codecs(&mut c);
+        // The query steps' layers (#3523): the question, the answers and
+        // the chunks reranked.
+        turbo_analysis_embed::export::register_codecs(&mut c);
+        c.register::<turbo_analysis_embed::Reranked<turbo_analysis_layers::Chunks>>();
         c
     })
 }

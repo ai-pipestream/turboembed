@@ -11,6 +11,8 @@ mod bounds;
 mod certs;
 #[path = "json_edge/chunks.rs"]
 mod chunks;
+#[path = "json_edge/cohere_embed.rs"]
+mod cohere_embed;
 #[path = "common/mod.rs"]
 mod common;
 #[path = "json_edge/guards.rs"]
@@ -27,12 +29,15 @@ mod parity;
 mod rerank;
 #[path = "json_edge/secure.rs"]
 mod secure;
+#[path = "json_edge/timeouts.rs"]
+mod timeouts;
 
 use std::net::SocketAddr;
 
 use kserve::*;
 
 pub const EMBEDDINGS: &str = turbo_kserve::edge::EMBEDDINGS;
+pub const COHERE_EMBED: &str = turbo_kserve::edge::COHERE_EMBED;
 pub const MODELS: &str = turbo_kserve::edge::MODELS;
 pub const RERANK: &str = turbo_kserve::edge::RERANK;
 pub const CHUNKS: &str = turbo_kserve::edge::CHUNKS;

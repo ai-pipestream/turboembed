@@ -23,12 +23,14 @@ bearer tokens when the server has any.
 
 These routes are an edge, not a second API ([AGENTS.md](../AGENTS.md)).
 
-- **gRPC first.** Each route is a thin adapter over one gRPC call the
-  server already answers. It computes nothing and adds no feature: what
-  a route needs is first in the gRPC call's own answer. The vectors of
-  `POST /v1/embeddings` are the bytes `ModelInfer` answers for the same
-  rows, and `server/tests/json_edge/parity.rs` holds them to that bit
-  for bit.
+- **gRPC first.** Each route is a thin adapter over a gRPC call the
+  server already answers (one call per request, except `POST /v2/embed`,
+  which runs one `ModelInfer` per distinct quantization requested, up to
+  three passes over the same texts). It computes nothing and adds no
+  feature: what a route needs is first in the gRPC call's own answer. The
+  vectors of `POST /v1/embeddings` are the bytes `ModelInfer` answers for
+  the same rows, and `server/tests/json_edge/parity.rs` holds them to
+  that bit for bit.
 - **Outside callers only.** Services inside the system call the gRPC
   API. Nothing in this repository calls a route:
   `bench/tests/tree/json_edge.rs` fails the build when a crate, client,
@@ -44,6 +46,7 @@ These routes are an edge, not a second API ([AGENTS.md](../AGENTS.md)).
 | Route | gRPC call it makes |
 |---|---|
 | `POST /v1/embeddings` | `inference.GRPCInferenceService/ModelInfer` ([kserve.md](kserve.md)) |
+| `POST /v2/embed` | `inference.GRPCInferenceService/ModelInfer` ([kserve.md](kserve.md)), one pass per distinct quantization (up to three) |
 | `GET /v1/models`, `GET /v1/models/{name}` | `turbo.result.v1.AnalysisService/Capabilities` ([grpc-analysis.md](grpc-analysis.md)) |
 | `POST /v1/rerank` | `turbo.result.v1.AnalysisService/RerankAndHighlight` ([grpc-analysis.md](grpc-analysis.md), Rerank and highlight) |
 | `POST /v1/chunks` | `turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive` ([grpc-analysis.md](grpc-analysis.md)) |
@@ -108,6 +111,44 @@ gathers these requests with its gRPC ones.
 
 The route serves float32 answers. Quantized vectors, prompt roles,
 pooling and the other `ModelInfer` parameters are on the gRPC call.
+
+## POST /v2/embed
+
+The request is a Cohere v2 embed request (`Content-Type: application/json`).
+
+| Field | Meaning | In the `ModelInfer` request |
+|---|---|---|
+| `model` | Required. The served model's name, as `GET /v1/models` lists it. | `model_name` |
+| `texts` | Required. Non-empty array of strings. | `texts` |
+| `input_type` | Optional: `"search_document"`, `"search_query"`, `"classification"`, or `"clustering"`. | `prompt_role` (`PROMPT_DOCUMENT`, `PROMPT_QUERY`, or `PROMPT_NONE`). Never invents a prefix; if the bundle declares no matching prefix, the field is ignored and `meta.warnings` says so. |
+| `embedding_types` | Optional non-empty array of `"float"`, `"int8"`, `"uint8"`, `"binary"`, `"ubinary"`, `"base64"`. Defaults to `["float"]`. | `quantization`: `QUANTIZE_NONE` (`float`, `base64`), `QUANTIZE_INT8` with `[-1.0, 1.0]` `int8_ranges` (`int8`, and `uint8` as `byte ^ 0x80`), `QUANTIZE_UBINARY` (`ubinary`, and `binary` as `ubinary - 128`, i.e. `(byte ^ 0x80) as i8`, matching `uint8` and sentence-transformers `quantize_embeddings`). |
+| `truncate` | Optional: `"NONE"`, `"START"`, or `"END"`. | `truncate`: `TRUNCATE_NONE`, `TRUNCATE_LEFT`, or `TRUNCATE_RIGHT` (absent uses `TRUNCATE_MODEL`). |
+| `output_dimension` | Optional integer Matryoshka width declared by the model. | `output_dim` |
+
+Any other field is refused by name with a 400. The route runs one
+`ModelInfer` pass per distinct quantization group in `embedding_types`
+(`float`/`base64`, `int8`/`uint8`, `ubinary`/`binary`): up to three
+encoder runs over the same texts, all held to one `grpc-timeout`
+deadline and counted once as a `ModelInfer` RPC. The answer carries `id`,
+`embeddings` keyed by each requested type, `texts`, and `meta`
+(`api_version`, `billed_units.input_tokens`, `truncated_rows`, and `warnings`
+when `input_type` was ignored):
+
+```json
+{
+  "id": "embed-1",
+  "embeddings": {
+    "float": [[0.0123, -0.0456]],
+    "int8": [[1, -6]]
+  },
+  "texts": ["first text"],
+  "meta": {
+    "api_version": {"version": "2"},
+    "billed_units": {"input_tokens": 4},
+    "truncated_rows": 0
+  }
+}
+```
 
 ## GET /v1/models
 
@@ -225,6 +266,7 @@ curl -s http://127.0.0.1:8080/v1/chunks \
 | `target_tokens` | The size the chunker aims for. Left out or 0, half of `max_tokens`. | `chunk_budget.target_tokens` |
 | `offsets` | The unit of `start` and `end`: `"utf8"` (bytes, the default), `"utf16"` (code units) or `"code_point"`. | `offsets`, and `typed_result.offsets` |
 | `return_embeddings` | `false` leaves the vectors out and does not compute them. `true` is the default. | Whether `steps` ends in `turbo:chunk-vectors` |
+| `return_text` | `true` answers each row's `text`. `false` is the default. | `typed_result.chunk_text` |
 
 The call runs the steps `turbo-structure:blocks`,
 `turbo-sentdetect:rules`, `turbo-tokenize:uax29-untyped`,
@@ -251,8 +293,12 @@ is the field left out.
 `data` is the `turbo:chunks` layer of the call's typed projection, row
 for row in the layer's order. `start` and `end` are the row's span of
 `text` in the request's `offsets` (`end` exclusive): the text of a
-chunk is that slice of the text sent, and the answer does not repeat
-it. `level` 0 is a chunk to index. In a text with headings, each
+chunk is that slice of the text sent. With `return_text` `true`, each
+row also has `text`, written before `embedding`: the call's
+`ChunkAnnotation.text`, that same slice as a JSON string, so a caller
+need not slice by UTF-8 bytes or UTF-16 units itself. Left out or
+`false`, the row has no `text` key and the answer is as it was before
+the field existed. `level` 0 is a chunk to index. In a text with headings, each
 top-level section is also answered as a `level` 1 row placed before the
 chunks cut from it; those chunks name it in `parent` (its `index`), and
 a row with no section above it has `parent` `null`. `tokens` is the
@@ -304,6 +350,20 @@ Cross-origin browser calls are not served: there is no CORS answer, and
 a body that is not sent as `application/json` is refused with a 415
 before it is read.
 
+Connection and read timers bound slow or idle clients:
+
+- **TLS handshake:** 10 seconds, run off the accept loop; a stalled
+  handshake closes only its own connection.
+- **Request head and idle keep-alive:** 10 seconds to send a complete
+  HTTP/1.1 request line and headers on a new connection or between
+  keep-alive requests, or the listener closes the connection.
+- **Request body:** 30 seconds without a byte arriving (`408`).
+
+Open connections are not capped separately by the listener beyond the
+process file-descriptor limit, matching the gRPC listener; put a reverse
+proxy in front when exposing the listener beyond loopback or a trusted
+network.
+
 ## Errors
 
 A refusal is the OpenAI error object, with the status of the gRPC call
@@ -339,9 +399,20 @@ cannot mend is a 4xx.
 A request to a route is counted in `turbo_kserve_rpc_requests_total`
 and its latency histogram as the gRPC call the route makes, under the
 gRPC status code its answer stands for ([metrics.md](metrics.md)): a
-JSON embeddings request is one `inference.GRPCInferenceService/ModelInfer`
-call, a rerank request one
+`POST /v1/embeddings` request is one `inference.GRPCInferenceService/ModelInfer`
+call, a `POST /v2/embed` request is also counted once as
+`inference.GRPCInferenceService/ModelInfer` even when `embedding_types`
+runs up to three `ModelInfer` quantization passes over the same texts, a
+rerank request is one
 `turbo.result.v1.AnalysisService/RerankAndHighlight` call and a chunks
-request one `turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive`
-call. The per-model series count a JSON embeddings request as they
-count any `ModelInfer`.
+request is one `turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive`
+call. The per-model inference series count each underlying `ModelInfer`
+pass.
+
+A request that makes no gRPC call is counted under the fixed
+`rpc_method="_OTHER"` label: `NOT_FOUND` for an unknown path,
+`UNIMPLEMENTED` for a known path with the wrong method and for the
+refused OpenAI generation and media routes (the 501s), and
+`UNAUTHENTICATED` when such a request has no token or a wrong one.
+Invented paths do not grow series cardinality. A missing or wrong token on a
+route that does match is counted as that route's gRPC call, as over gRPC.
