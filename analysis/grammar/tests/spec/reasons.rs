@@ -112,7 +112,7 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
             Some("non-standard fused fraction spelling 'cientocincoavos' (standard Spanish is 'ciento cincoavos')")
         }
 
-        // Spanish DateTime (706 / 744)
+        // Spanish DateTime (705 / 744)
         ("Spanish", "DateTimeModel.json", 1) => {
             Some("two-letter abbreviation 'sa' without a period or weekday cue is too ambiguous in running text")
         }
@@ -163,6 +163,9 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
         ("Spanish", "DateTimeModel.json", 626) => {
             Some("span inconsistency: upstream includes 'a las' in 'a las 8.30 de la noche hoy'")
         }
+        ("Spanish", "DateTimeModel.json", 697) => Some(
+            "upstream inconsistency: 'mañana alrededor de las 10 de la mañana' has no 'approx' Mod, but #292 ('alrededor de mañana a las 10 de la mañana') does",
+        ),
         ("Spanish", "DateTimeModel.json", 701) => {
             Some("upstream uses 22:00:00 instead of 21:59:59 for 'mas tarde en la noche' start")
         }

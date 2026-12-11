@@ -92,6 +92,12 @@ fn b_ago(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_ago(&v[v.len() - 1..], c)
 }
 
+/// `mañana alrededor de las 10 de la mañana`: the date and clock, said
+/// approximately, as `cerca de` is through `moded_date`.
+fn b_date_around(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    crate::lang::en::time::range::b_approx(&[en::b_date_clock(v, c)?], c)
+}
+
 const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item], build: crate::engine::Build) -> Rule {
     r(name, dim, 0, items, build)
 }
@@ -101,8 +107,8 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_date_clock", DT, &[node(DATE), opt_word(","), node(CLOCK)], en::b_date_clock),
     rr("dt_date_a_clock", DT, &[node(DATE), opt_word(","), word("a"), node(ART), node(CLOCK)], en::b_date_clock),
     rr("dt_date_a_bare", DT, &[node(DATE), opt_word(","), word("a"), node(ART), node(BARE)], en::b_date_clock),
-    rr("dt_date_around", DT, &[node(DATE), word("alrededor"), node(DE), node(ART), node(CLOCK)], en::b_date_clock),
-    rr("dt_date_around_bare", DT, &[node(DATE), word("alrededor"), node(DE), node(ART), node(BARE)], en::b_date_clock),
+    rr("dt_date_around", DT, &[node(DATE), word("alrededor"), node(DE), node(ART), node(CLOCK)], b_date_around),
+    rr("dt_date_around_bare", DT, &[node(DATE), word("alrededor"), node(DE), node(ART), node(BARE)], b_date_around),
     rr("dt_clock_date", DT, &[node(CLOCK), opt_word(","), node(DATE)], en::b_clock_date),
     rr("dt_clock_de_date", DT, &[node(CLOCK), node(DE), node(DATE)], |v, c| b_clock_de_date(v, c, false)),
     rr("dt_bare_de_date", DT, &[node(BARE), node(DE), node(DATE)], |v, c| b_clock_de_date(v, c, true)),
