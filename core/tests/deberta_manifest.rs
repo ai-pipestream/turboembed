@@ -123,9 +123,10 @@ fn two_hailo_files_are_an_ordered_s32_multilingual_encoder() {
     a["heads"] = 12.into();
     a["intermediate"] = 3072.into();
     m["embed"]["dim"] = 768.into();
-    for name in ["prefix.hef", "suffix.hef"] {
+    for (name, digit) in [("prefix.hef", "a"), ("suffix.hef", "b")] {
         let mut file = m["files"][0].clone();
         file["path"] = name.into();
+        file["sha256"] = digit.repeat(64).into();
         m["files"].as_array_mut().unwrap().push(file);
     }
     m["artifacts"].as_array_mut().unwrap().push(json!({
@@ -135,6 +136,10 @@ fn two_hailo_files_are_an_ordered_s32_multilingual_encoder() {
         "graph_output": "OUTPUT_HIDDEN_STATES", "host_weights": "weights-f32"
     }));
     Manifest::parse(&serde_json::to_vec(&m).unwrap()).unwrap();
+    let mut duplicate = m.clone();
+    let suffix = duplicate["files"].as_array_mut().unwrap().last_mut().unwrap();
+    suffix["sha256"] = "a".repeat(64).into();
+    assert!(refusal(&duplicate).contains("two distinct ordered Hailo-8 HEFs"));
     for (key, value) in [
         ("files", json!(["prefix.hef"])),
         ("files", json!(["prefix.hef", "prefix.hef"])),

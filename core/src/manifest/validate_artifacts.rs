@@ -28,7 +28,7 @@ impl Manifest {
                 }
                 if a.format == Format::HefPair {
                     if a.files.len() != 2
-                        || a.files[0] == a.files[1]
+                        || self.file(&a.files[0]).sha256 == self.file(&a.files[1]).sha256
                         || a.target != "hailo8"
                         || self.architecture.as_ref().map(|c| (c.family, c.layers, c.hidden, c.heads))
                             != Some((Family::DebertaV2, 12, 768, 12))
