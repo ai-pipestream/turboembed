@@ -113,7 +113,7 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                     (_, Some(e)) => Some(e),
                     (Some(s), None)
                         if !matches!(m.kind, TimeKind::Duration | TimeKind::Set)
-                            && m.modifier.relation == Relation::None =>
+                            && matches!(m.modifier.relation, Relation::None | Relation::Approx) =>
                     {
                         Some(point_end_from_grain(s, m.grain))
                     }
@@ -186,7 +186,7 @@ fn negate_one_sided_bounds(doc: &Document, filters: &mut [QueryFilter]) {
             continue;
         };
         if t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some()
-            && let Some(op) = existing_temporal_op(src, filter.span, t)
+            && let Some(op) = existing_temporal_op(t)
         {
             let (span, _, negated) = negate_temporal(src, &toks, filter.span, op, t.clone());
             if span != filter.span && span.start >= prev_end {

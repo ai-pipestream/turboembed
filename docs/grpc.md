@@ -98,8 +98,9 @@ itself.
 | `--metrics-listen ADDR:PORT` | Serve metrics on `GET /metrics` over HTTP, in the Prometheus text format (`0.0.4`) or OpenMetrics as the scraper asks ([metrics.md](metrics.md)). | Off. |
 | `--http-listen ADDR:PORT` | Answer the HTTP/JSON routes for outside callers, `POST /v1/embeddings` and `GET /v1/models` in the OpenAI spelling, `POST /v1/rerank` in the Cohere and Jina spelling and `POST /v1/chunks`, each an adapter over a gRPC call, under this server's TLS and bearer tokens ([http-json.md](http-json.md)). | Off. |
 | `--batching SETTINGS` | Gather concurrent `ModelInfer` calls of a model into one device batch: `[model=NAME,]max_queue_delay_us=N[,preferred_batch_sizes=A:B:C][,max_queued_rows=N]`; repeat for more models (Request batching). | Off: every call takes its own session. |
-| `--model SETTINGS` | One served model; repeat for more. | At least one model (from `--model` or `--bundle-dir`) is required unless `--admin` or `--zoo` is set. |
-| `--bundle-dir DIR` | Discover immediate child directories containing `manifest.json` and serve each on `--bundle-device` with 1 session unless overridden by an explicit `--model` of the same name. | Off. |
+| `--config FILE` | Declarative JSON file listing served models (`models` array with `bundle`, `device`, `sessions`, optional `name`, `precision`, `max_batch`, `max_seq`, `batching`), an optional default `batching`, and optional analysis `profiles` ([grpc-analysis.md](grpc-analysis.md), Configured profiles; a file of profiles alone serves the models the flags name). Read once at startup, and not again for a request. Refused when missing, not a regular file, not JSON, or larger than `--max-message-bytes`. Unknown keys, and a model or batching target also given by `--model` or `--batching`, are refused. A flag that does not name that model leaves the file's values in place. Replaces `TURBO_KSERVE_CONFIG`. | Off. |
+| `--model SETTINGS` | One served model; repeat for more. | At least one model (from `--config`, `--model`, or `--bundle-dir`) is required unless `--admin` or `--zoo` is set. |
+| `--bundle-dir DIR` | Discover immediate child directories containing `manifest.json` and serve each on `--bundle-device` with 1 session unless overridden by an explicit `--model` or `--config` model of the same name. | Off. |
 | `--bundle-device DEVICE` | The device `--bundle-dir` serves on, as `device` takes it (`cpu`, `cuda:0`, ...). Needs `--bundle-dir`. | Runtime device 0, refused when its number has moved (Device names and indices). |
 | `--max-message-bytes N` | The largest request message read; a larger one is refused with `RESOURCE_EXHAUSTED` before it is read. | 64 MiB. |
 | `--max-stream-bytes N` | The most bytes one call's request carries in all, every frame and its five-byte prefix counted; the frame that passes it ends the call with `RESOURCE_EXHAUSTED`. At least `--max-message-bytes`. | 2 GiB. |
@@ -230,6 +231,7 @@ twice; `TURBO_KSERVE_MODELS` lists every model in one.
 | `TURBO_KSERVE_ADMIN_BEARER_TOKENS` | `--admin-bearer-token` (comma-separated tokens) |
 | `TURBO_KSERVE_METRICS_LISTEN` | `--metrics-listen` |
 | `TURBO_KSERVE_HTTP_LISTEN` | `--http-listen` |
+| `TURBO_KSERVE_CONFIG` | `--config` |
 | `TURBO_KSERVE_MODELS` | `--model`, one or more values separated by `;` |
 | `TURBO_KSERVE_BATCHING` | `--batching`, one or more values separated by `;` |
 | `TURBO_KSERVE_BUNDLE_DIR` | `--bundle-dir` |
@@ -470,6 +472,8 @@ The rules a batch keeps:
   falls inside the delay ends the wait: its batch asks for a session at
   once. A call that runs out of time while queued is refused on time and
   never reaches the device.
+  The global and per-lane counters include each cancelled call once,
+  before a reader can see the space it freed in the queue.
 - **A lane is never held for another.** `interactive` calls batch only
   with `interactive` calls, and their batch asks for its session in the
   `interactive` lane, ahead of queued `bulk` batches under the same
@@ -545,6 +549,11 @@ docs/release.md):
   `grpcio-tools==1.85.0` and `protobuf==7.36.2`; it requires
   `grpcio>=1.85.0` and `protobuf>=7.35.1,<8` on Python 3.10 or newer
   (`clients/python/smoke_test.py`).
+- **Python client library**: `turboembed-<version>-py3-none-any.whl`
+  (plus `.sha256`), the typed client over these stubs
+  (`clients/python/turboembed`, [README](../clients/python/README.md)),
+  requiring `turboembed-proto==<version>`
+  (`clients/python/client_test.py`).
 
 The server build compiles `server/proto/*.proto` with a Rust protobuf
 compiler, so building the server needs no external `protoc`.

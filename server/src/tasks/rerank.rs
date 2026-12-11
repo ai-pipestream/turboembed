@@ -20,7 +20,7 @@ use crate::proto::model_infer_response::InferOutputTensor;
 use crate::proto::result::InputTokens;
 use crate::proto::{InferParameter, ModelInferRequest, ModelInferResponse};
 use crate::results::{MAX_RERANK_ITEMS, f32s};
-use crate::state::{Loaded, Served, Slot, State};
+use crate::state::{Loaded, Served, Slot};
 use crate::status::RERANK_OPTIONS;
 use crate::stream::run::{input_tokens, read_output};
 
@@ -293,24 +293,37 @@ pub fn rerank_options(params: &HashMap<String, InferParameter>) -> Result<turbo_
     })
 }
 
+/// What [`score_rerank_batches`] answers.
+pub(crate) struct Scored {
+    /// One raw logit per candidate, in input order.
+    pub(crate) logits: Vec<f32>,
+    /// The tokens the pairs gave the rerank model: every window of every
+    /// pair, special tokens and the query once per window
+    /// (turbo_session_pair_tokens, #3693).
+    pub(crate) tokens: u64,
+}
+
 /// Scores `(query, passage)` pairs across `max_batch`-sized chunks on `slot`,
-/// checking `deadline` before each write and run and returning one raw logit per
-/// candidate in input order (`#2609`).
+/// checking `deadline` before each write and run, counting each run in
+/// `runs` (the server's model executions), and returning one raw logit
+/// per candidate in input order (`#2609`), with the tokens the writes
+/// counted.
 pub(crate) fn score_rerank_batches<P: AsRef<str>>(
-    state: &State,
+    runs: &std::sync::atomic::AtomicU64,
     loaded: &Loaded,
     slot: &Slot,
     query: &str,
     passages: &[P],
     opts: &turbo_rerank_options,
     deadline: &Deadline,
-) -> Result<Vec<f32>> {
+) -> Result<Scored> {
     let max_batch = (slot.info.max_batch as usize).max(1);
     if max_batch > MAX_RERANK_ITEMS as usize {
         return Err(Failure::new(TURBO_E_CAPACITY, 0, "invalid session max_batch"));
     }
     let q_view = turbo_text { ptr: query.as_ptr().cast(), len: query.len() as u64 };
     let mut logits = Vec::with_capacity(passages.len());
+    let mut tokens = 0u64;
     for chunk in passages.chunks(max_batch) {
         check_before_exec(deadline, &loaded.metrics)?;
         let pairs: Vec<turbo_text_pair> = chunk
@@ -324,8 +337,11 @@ pub(crate) fn score_rerank_batches<P: AsRef<str>>(
             })
             .collect();
         slot.session.write_pairs(&pairs, opts)?;
+        tokens = tokens
+            .checked_add(pair_tokens(&slot.session.pair_tokens(pairs.len())?, pairs.len())?)
+            .ok_or_else(|| Failure::new(TURBO_E_INTERNAL, 0, "rerank token total overflows".to_string()))?;
         check_before_exec(deadline, &loaded.metrics)?;
-        state.stream.runs.fetch_add(1, Ordering::Relaxed);
+        runs.fetch_add(1, Ordering::Relaxed);
         let output = slot.run(pairs.len())?;
         let (dim, dtype, bytes) = read_output(&output, pairs.len())?;
         drop(output);
@@ -345,7 +361,22 @@ pub(crate) fn score_rerank_batches<P: AsRef<str>>(
             }
         }
     }
-    Ok(logits)
+    Ok(Scored { logits, tokens })
+}
+
+/// The sum of one write's per-pair counts, which must be one per pair.
+fn pair_tokens(counts: &[u64], pairs_len: usize) -> Result<u64> {
+    if counts.len() != pairs_len {
+        return Err(Failure::new(
+            TURBO_E_INTERNAL,
+            0,
+            format!("rerank write returned {} pair token counts for {pairs_len} pairs", counts.len()),
+        ));
+    }
+    counts
+        .iter()
+        .try_fold(0u64, |sum, &n| sum.checked_add(n))
+        .ok_or_else(|| Failure::new(TURBO_E_INTERNAL, 0, "rerank pair token counts overflow".to_string()))
 }
 
 #[cfg(test)]
@@ -389,6 +420,18 @@ mod tests {
                 InputTokens { kept: 4, seen: Some(20), truncated: true },
             ]
         );
+    }
+
+    #[test]
+    fn pair_tokens_take_one_count_per_pair_and_sum_them() {
+        assert_eq!(pair_tokens(&[8, 57], 2).unwrap(), 65);
+        let e = pair_tokens(&[u64::MAX, 1], 2).unwrap_err();
+        assert_eq!(e.code, TURBO_E_INTERNAL, "an overflowing sum is refused, never saturated");
+        for got in [0, 1, 3] {
+            let e = pair_tokens(&vec![8; got], 2).unwrap_err();
+            assert_eq!(e.code, TURBO_E_INTERNAL);
+            assert!(e.message.contains(&format!("{got} pair token counts for 2 pairs")), "{}", e.message);
+        }
     }
 
     #[test]

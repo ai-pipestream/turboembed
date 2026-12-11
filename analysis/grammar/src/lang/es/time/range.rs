@@ -8,7 +8,7 @@ use turbo_analysis_layers::{Portion, TimeGrain};
 
 use crate::engine::{Ctx, Item, Rule, node, opt_word, word};
 use crate::lang::en::time::date::unit_grain;
-use crate::lang::en::time::range as en;
+use crate::lang::en::time::range::{self as en, signed_bound};
 use crate::lang::en::time::{date_of, emit_clock, r, term};
 use crate::time::spec::{Clock, DateSpec, Meridiem, Shown, YearRef};
 use crate::value::Value;
@@ -72,6 +72,7 @@ fn b_hour_bound(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         || term(&v[1]).0 > 23
         || c.lexeme(c.end - 1).glued
         || part_follows(c)
+        || super::same_line_half_past(c, c.end - 1)
     {
         return None;
     }
@@ -106,6 +107,11 @@ fn unit_follows(c: &Ctx<'_>) -> bool {
     // `las 2 h de la tarde` is read by the clock rules, as on its own.
     if part_at(c, unit + 1) {
         return false;
+    }
+    // `2h y media` is one half-past clock, or a duration when the hours
+    // are counted. A bare `hasta las 2` must not outrank that reading.
+    if super::same_line_half_past(c, unit) {
+        return true;
     }
     // Only digits can be a bound with its unit, and only an hour is one
     // (`b_hour_bound`).
@@ -226,10 +232,8 @@ fn b_later_or_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// only where the clause ends (see [`super::symbolic_bare_allowed`]), so
 /// `> las 3 en stock` and `> el 3%` compare nothing.
 fn signed_bare(v: &[Value], c: &Ctx<'_>, article: usize, bound: crate::engine::Build) -> Option<Value> {
-    if !super::symbolic_bare_allowed(c, c.start + article) {
-        return None;
-    }
-    bound(v, c)
+    super::symbolic_bare_allowed(c, c.start + article).then_some(())?;
+    signed_bound(v, c, bound)
 }
 
 const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item], build: crate::engine::Build) -> Rule {
@@ -323,6 +327,30 @@ pub(super) static RULES: &[Rule] = &[
     rr("range_next_unit", RANGE, &[node(RELW), node(UNIT)], en::b_next_unit),
     rr("range_within", RANGE, &[word("dentro"), word("de"), node(DUR)], en::b_within),
     rr("range_within_next", RANGE, &[word("dentro"), word("de"), node(RELW), node(DUR)], en::b_within),
+    rr(
+        "range_within_clock_working_days",
+        RANGE,
+        &[word("dentro"), word("de"), node(DUR), opt_word(","), word("y"), node(DUR)],
+        en::b_within_clock_working_days,
+    ),
+    rr(
+        "range_within_clock_working_days_comma",
+        RANGE,
+        &[word("dentro"), word("de"), node(DUR), word(","), node(DUR)],
+        en::b_within_clock_working_days,
+    ),
+    rr(
+        "range_within_next_clock_working_days",
+        RANGE,
+        &[word("dentro"), word("de"), node(RELW), node(DUR), opt_word(","), word("y"), node(DUR)],
+        en::b_within_clock_working_days,
+    ),
+    rr(
+        "range_within_next_clock_working_days_comma",
+        RANGE,
+        &[word("dentro"), word("de"), node(RELW), node(DUR), word(","), node(DUR)],
+        en::b_within_clock_working_days,
+    ),
     // Bounded and modified points.
     rr("moded_antes", MODED, &[word("antes"), node(DE), node(ADPOINT)], en::b_before),
     rr("moded_anterior", MODED, &[word("anterior"), node(DE), node(ADPOINT)], en::b_before),
@@ -352,22 +380,26 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_tan_tarde", MODED, &[word("tan"), word("tarde"), word("como"), node(ADPOINT)], en::b_until),
     rr("moded_comenzando", MODED, &[word("comenzando"), opt_word("el"), node(ADPOINT)], en::b_after),
     rr("moded_empezando", MODED, &[word("empezando"), opt_word("el"), node(ADPOINT)], en::b_after),
-    rr("moded_ge", MODED, &[word(">"), word("="), node(DPOINT)], en::b_since),
-    rr("moded_ge_art", MODED, &[word(">"), word("="), node(ART), node(DPOINT)], en::b_since),
-    rr("moded_ge_sym", MODED, &[word("\u{2265}"), node(DPOINT)], en::b_since),
-    rr("moded_ge_sym_art", MODED, &[word("\u{2265}"), node(ART), node(DPOINT)], en::b_since),
-    rr("moded_ge_slant", MODED, &[word("\u{2a7e}"), node(DPOINT)], en::b_since),
-    rr("moded_ge_slant_art", MODED, &[word("\u{2a7e}"), node(ART), node(DPOINT)], en::b_since),
-    rr("moded_le", MODED, &[word("<"), word("="), node(DPOINT)], en::b_until),
-    rr("moded_le_art", MODED, &[word("<"), word("="), node(ART), node(DPOINT)], en::b_until),
-    rr("moded_le_sym", MODED, &[word("\u{2264}"), node(DPOINT)], en::b_until),
-    rr("moded_le_sym_art", MODED, &[word("\u{2264}"), node(ART), node(DPOINT)], en::b_until),
-    rr("moded_le_slant", MODED, &[word("\u{2a7d}"), node(DPOINT)], en::b_until),
-    rr("moded_le_slant_art", MODED, &[word("\u{2a7d}"), node(ART), node(DPOINT)], en::b_until),
-    rr("moded_gt", MODED, &[word(">"), node(DPOINT)], en::b_after),
-    rr("moded_gt_art", MODED, &[word(">"), node(ART), node(DPOINT)], en::b_after),
-    rr("moded_lt", MODED, &[word("<"), node(DPOINT)], en::b_before),
-    rr("moded_lt_art", MODED, &[word("<"), node(ART), node(DPOINT)], en::b_before),
+    rr("moded_ge", MODED, &[word(">"), word("="), node(DPOINT)], |v, c| signed_bound(v, c, en::b_since)),
+    rr("moded_ge_art", MODED, &[word(">"), word("="), node(ART), node(DPOINT)], |v, c| signed_bound(v, c, en::b_since)),
+    rr("moded_ge_sym", MODED, &[word("\u{2265}"), node(DPOINT)], |v, c| signed_bound(v, c, en::b_since)),
+    rr("moded_ge_sym_art", MODED, &[word("\u{2265}"), node(ART), node(DPOINT)], |v, c| signed_bound(v, c, en::b_since)),
+    rr("moded_ge_slant", MODED, &[word("\u{2a7e}"), node(DPOINT)], |v, c| signed_bound(v, c, en::b_since)),
+    rr("moded_ge_slant_art", MODED, &[word("\u{2a7e}"), node(ART), node(DPOINT)], |v, c| {
+        signed_bound(v, c, en::b_since)
+    }),
+    rr("moded_le", MODED, &[word("<"), word("="), node(DPOINT)], |v, c| signed_bound(v, c, en::b_until)),
+    rr("moded_le_art", MODED, &[word("<"), word("="), node(ART), node(DPOINT)], |v, c| signed_bound(v, c, en::b_until)),
+    rr("moded_le_sym", MODED, &[word("\u{2264}"), node(DPOINT)], |v, c| signed_bound(v, c, en::b_until)),
+    rr("moded_le_sym_art", MODED, &[word("\u{2264}"), node(ART), node(DPOINT)], |v, c| signed_bound(v, c, en::b_until)),
+    rr("moded_le_slant", MODED, &[word("\u{2a7d}"), node(DPOINT)], |v, c| signed_bound(v, c, en::b_until)),
+    rr("moded_le_slant_art", MODED, &[word("\u{2a7d}"), node(ART), node(DPOINT)], |v, c| {
+        signed_bound(v, c, en::b_until)
+    }),
+    rr("moded_gt", MODED, &[word(">"), node(DPOINT)], |v, c| signed_bound(v, c, en::b_after)),
+    rr("moded_gt_art", MODED, &[word(">"), node(ART), node(DPOINT)], |v, c| signed_bound(v, c, en::b_after)),
+    rr("moded_lt", MODED, &[word("<"), node(DPOINT)], |v, c| signed_bound(v, c, en::b_before)),
+    rr("moded_lt_art", MODED, &[word("<"), node(ART), node(DPOINT)], |v, c| signed_bound(v, c, en::b_before)),
     rr("moded_ge_art_bare", MODED, &[word(">"), word("="), node(ART), node(BARE)], |v, c| {
         signed_bare(v, c, 2, en::b_since)
     }),
