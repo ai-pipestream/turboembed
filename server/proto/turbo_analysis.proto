@@ -1357,6 +1357,11 @@ message AnalyzePipelineRequest
   // the selected model's default. Refused when the steps do not include
   // turbo:chunker.
   optional ChunkBudget chunk_budget = 19;
+
+  // The query the turbo:rerank and turbo:extractive-qa steps read, and
+  // the models they run on (#3523). Required by either step; refused
+  // when the steps include neither and no turbo:question.
+  optional PipelineQuery query = 20;
 }
 
 // The token budget of the turbo:chunker step, in the tokens of the model
@@ -1373,6 +1378,23 @@ message ChunkBudget
   // The size the chunker aims at; 0 is half of max_tokens. More than
   // max_tokens is TURBO_E_INVALID_ARGUMENT.
   uint32 target_tokens = 2;
+}
+
+// What the query steps of a pipeline read: the text, written to the
+// document as the turbo:question layer by the turbo:question step, and
+// the served models the steps score and answer with.
+message PipelineQuery
+{
+  // The query turbo:rerank scores the chunks against and the question
+  // turbo:extractive-qa answers. Must not be empty.
+  string text = 1;
+  // A served TASK_RERANK model for turbo:rerank; empty selects the first
+  // served one. Refused when the steps do not include turbo:rerank.
+  string rerank_model = 2;
+  // A served TASK_EXTRACTIVE_QA model for turbo:extractive-qa; empty
+  // selects the first served one. Refused when the steps do not include
+  // turbo:extractive-qa.
+  string qa_model = 3;
 }
 
 // Which view and offsets the progressive Complete event's typed

@@ -31,13 +31,18 @@ fn a_number_before_a_counted_noun_is_no_clock() {
         "a la una persona",
         "a la 1 persona",
         "Se lo di a la una persona",
-        "a las dos persona",
-        "a la una personas",
         "A LA UNA PERSONA",
         "a las dos pa\u{0301}ginas",
         "a las dos nin\u{0303}as",
         "a la una pa\u{0301}gina",
         "A LAS DOS PA\u{0301}GINAS",
+        "a las 10 reuniones",
+        "a las dos oficinas",
+        "a las 3 casas",
+        "a las dos escuelas",
+        "a las 2 tareas",
+        "a las 0 personas",
+        "a las 00 personas",
         "a los dos personas",
         "los dos personas",
         "el 2 personas",
@@ -81,6 +86,22 @@ fn bare_hours_keep_clock_endings_and_explicit_times() {
         ("a la una en punto", "una en punto", "T01"),
         ("a la una de la tarde", "una de la tarde", "T13"),
         ("a la una puedes llamarme", "una", "T01"),
+        ("a las 10 reunión de equipo", "10", "T10"),
+        ("a las 9 oficina", "9", "T09"),
+        ("a las 8 escuela", "8", "T08"),
+        ("a la una reunión", "una", "T01"),
+        ("a la 1 reunión", "1", "T01"),
+        ("a la una oficina", "una", "T01"),
+        ("a la una escuela", "una", "T01"),
+        ("a la una tarea", "una", "T01"),
+        ("a la una casa", "una", "T01"),
+        ("a las 10 y media reunión", "10 y media", "T10:30"),
+        ("a la una y media reunión", "una y media", "T01:30"),
+        ("a las diez menos diez reunión", "diez menos diez", "T09:50"),
+        ("a las 10 cita con Ana", "10", "T10"),
+        ("a las dos persona", "dos", "T02"),
+        ("a la una personas", "una", "T01"),
+        ("a las 1 personas", "1", "T01"),
     ] {
         let times = annotator.find(text, ViewId::SOURCE, None);
         let rows: Vec<_> =
@@ -93,38 +114,54 @@ fn bare_hours_keep_clock_endings_and_explicit_times() {
 fn a_new_phrase_after_a_clock_keeps_the_hour() {
     let annotator = TimeAnnotator::spanish();
     let reference = turbo_analysis_layers::DateTime::parse("2026-07-14T12:00");
-    for (text, span, timex) in [
-        ("a las 3 con ana", "3", "T03"),
-        ("reunión a las 3 con ana", "3", "T03"),
-        ("a las 3 para la reunión", "3", "T03"),
-        ("a las 3 porque", "3", "T03"),
-        ("a las 15 pm", "15", "T15"),
-        ("a las 15 p. m.", "15", "T15"),
-        ("a la una con Ana", "una", "T01"),
-        ("a las tres nos vemos", "tres", "T03"),
-        ("a las tres salimos", "tres", "T03"),
-        ("a las 3 nosotros vamos", "3", "T03"),
-        ("a las tres puedes llamarme", "tres", "T03"),
-        ("a las tres tienes que salir", "tres", "T03"),
-        ("a las 3 vas a la oficina", "3", "T03"),
-        ("a las tres llegas a casa", "tres", "T03"),
-        ("a las tres sales del trabajo", "tres", "T03"),
-        ("a las 3 debes estar allí", "3", "T03"),
-        ("a las 3 vienes a buscarme", "3", "T03"),
-        ("a las 3 llamas a Ana", "3", "T03"),
-        ("a las 3 preguntas por Ana", "3", "T03"),
-        ("a las tres podrás entrar", "tres", "T03"),
-        ("a las 3 llegáis al hotel", "3", "T03"),
-        ("a las 3 llegan", "3", "T03"),
-        ("a las 3 antes de comer", "3", "T03"),
-        ("a las 3 más tarde", "3", "T03"),
-        ("a las tres después", "tres", "T03"),
+    for (text, span, kind, timex) in [
+        ("a las 3 con ana", "3", TimeKind::Time, "T03"),
+        ("reunión a las 3 con ana", "3", TimeKind::Time, "T03"),
+        ("a las 3 para la reunión", "3", TimeKind::Time, "T03"),
+        ("a las 3 porque", "3", TimeKind::Time, "T03"),
+        ("a las 15 pm", "15", TimeKind::Time, "T15"),
+        ("a las 15 p. m.", "15", TimeKind::Time, "T15"),
+        ("a la una con Ana", "una", TimeKind::Time, "T01"),
+        ("a las tres nos vemos", "tres", TimeKind::Time, "T03"),
+        ("a las tres salimos", "tres", TimeKind::Time, "T03"),
+        ("a las 3 nosotros vamos", "3", TimeKind::Time, "T03"),
+        ("a las tres puedes llamarme", "tres", TimeKind::Time, "T03"),
+        ("a las tres tienes que salir", "tres", TimeKind::Time, "T03"),
+        ("a las 3 vas a la oficina", "3", TimeKind::Time, "T03"),
+        ("a las tres llegas a casa", "tres", TimeKind::Time, "T03"),
+        ("a las tres sales del trabajo", "tres", TimeKind::Time, "T03"),
+        ("a las 3 debes estar allí", "3", TimeKind::Time, "T03"),
+        ("a las 3 vienes a buscarme", "3", TimeKind::Time, "T03"),
+        ("a las 3 llamas a Ana", "3", TimeKind::Time, "T03"),
+        ("a las 3 preguntas por Ana", "3", TimeKind::Time, "T03"),
+        ("a las tres podrás entrar", "tres", TimeKind::Time, "T03"),
+        ("a las 3 llegáis al hotel", "3", TimeKind::Time, "T03"),
+        ("a las 3 llegan", "3", TimeKind::Time, "T03"),
+        ("a las 3 antes de comer", "3", TimeKind::Time, "T03"),
+        ("a las 3 más tarde", "3", TimeKind::Time, "T03"),
+        ("a las tres después", "tres", TimeKind::Time, "T03"),
+        ("mañana a las 10 reunión con Ana", "mañana a las 10", TimeKind::DateTime, "2026-07-15T10"),
+        ("lunes a las 3 reunión", "lunes a las 3", TimeKind::DateTime, "XXXX-WXX-1T03"),
+        ("hoy a las 5 casa de Ana", "hoy a las 5", TimeKind::DateTime, "2026-07-14T05"),
+        ("hoy a la una reunión", "hoy a la una", TimeKind::DateTime, "2026-07-14T01"),
+        ("hoy a la 1 reunión", "hoy a la 1", TimeKind::DateTime, "2026-07-14T01"),
+        ("hoy a las dos persona", "hoy a las dos", TimeKind::DateTime, "2026-07-14T02"),
+        ("hoy a la una personas", "hoy a la una", TimeKind::DateTime, "2026-07-14T01"),
     ] {
         let times = annotator.find(text, ViewId::SOURCE, reference);
         let rows: Vec<_> =
             times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex)).collect();
-        assert_eq!(rows, [(span, TimeKind::Time, timex)], "{text}");
+        assert_eq!(rows, [(span, kind, timex)], "{text}");
     }
+
+    let text = "Martes: a las 9 reunión, a las 11 tarea";
+    let times = annotator.find(text, ViewId::SOURCE, reference);
+    let rows: Vec<_> =
+        times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex)).collect();
+    assert_eq!(
+        rows,
+        [("Martes", TimeKind::Date, "XXXX-WXX-2"), ("9", TimeKind::Time, "T09"), ("11", TimeKind::Time, "T11"),]
+    );
 
     let text = "a las 3 cada día";
     let times = annotator.find(text, ViewId::SOURCE, reference);
@@ -154,6 +191,8 @@ fn a_counted_noun_does_not_attach_a_bare_hour_to_a_date() {
         ("hoy a las 2 personas", "hoy"),
         ("hoy a la una persona", "hoy"),
         ("mañana a las 3 niñas", "mañana"),
+        ("mañana a las 10 reuniones con Ana", "mañana"),
+        ("hoy a las 5 casas de Ana", "hoy"),
         ("el lunes a las dos empresas", "el lunes"),
         ("hoy a las 3%", "hoy"),
         ("hoy a las 3 por ciento", "hoy"),
@@ -224,6 +263,10 @@ fn counted_compounds_and_ranges_emit_neither_a_clock_nor_a_partial_bound() {
         "de las 2 a las 3 personas",
         "entre las dos y las tres y media personas",
         "de las 2 a las 3 y cuarto personas",
+        "de la una a las tres personas",
+        "entre la una y las tres personas",
+        "entre las 9 y las 14 reuniones",
+        "a la una y media persona",
         "hasta las tres familias",
         "desde las cuatro personas",
     ] {
@@ -242,6 +285,13 @@ fn counted_compounds_and_ranges_emit_neither_a_clock_nor_a_partial_bound() {
         let plain = rows(phrase);
         assert!(!plain.is_empty(), "{phrase}");
         assert_eq!(rows(&format!("{phrase}, personas")), plain);
+    }
+    for (range, noun) in
+        [("entre las 9 y las 11", "reunión"), ("de la una a las tres", "reunión"), ("entre las 2 y las 3", "persona")]
+    {
+        let plain = rows(range);
+        assert!(!plain.is_empty(), "{range}");
+        assert_eq!(rows(&format!("{range} {noun}")), plain, "{range} {noun}");
     }
     for explicit in ["entre las 9 y las 14.45", "desde las 2 hasta las 3:00"] {
         let plain = rows(explicit);

@@ -236,12 +236,12 @@ pub(crate) fn is_numeric_time_token(text: &str, s: usize, e: usize) -> bool {
 pub(crate) fn is_time_modifier(lower: &str) -> bool {
     is_despues(lower) || matches!(
         lower,
-        "after" | "ago" | "antes" | "before" | "beginning" | "between" | "by" | "comienzos" | "dentro" | "desde"
-            | "during" | "earlier" | "early" | "end" | "entre" | "eod" | "fin" | "final"
-            | "finales" | "fines" | "from" | "hace" | "hasta" | "hence" | "inicio" | "inicios" | "late" | "later"
-            | "mediados" | "mid" | "middle"
-            | "past" | "principios" | "prior" | "que" | "since" | "start" | "starting" | "through" | "till" | "to" | "until" | "viene"
-            | "within"
+        "after" | "ago" | "antes" | "around" | "before" | "beginning" | "between" | "by" | "circa" | "comenzando"
+            | "comienzos" | "como" | "dentro" | "desde" | "during" | "earlier" | "early"
+            | "empezando" | "end" | "entre" | "eod" | "fin" | "final" | "finales" | "fines" | "from" | "greater"
+            | "hace" | "hasta" | "hence" | "inicio" | "inicios" | "late" | "later" | "mas" | "más" | "mediados"
+            | "mid" | "middle" | "past" | "principios" | "prior" | "pronto" | "que" | "since" | "start" | "starting"
+            | "tan" | "temprano" | "through" | "till" | "to" | "until" | "viene" | "within"
     )
 }
 
@@ -312,15 +312,39 @@ pub(crate) fn is_es_determiner(lower: &str) -> bool {
     )
 }
 
+/// Whether `qualifier` is the business-day adjective of `day`.
+///
+/// Singular stays with singular (`día hábil`, `día laborable`, `día
+/// laboral`) and plural with plural. A written count may be glued to the
+/// day (`2días hábiles`). Combining accents are the same words as the
+/// precomposed and plain spellings.
 pub(crate) fn is_es_business_day_qualifier(day: &str, qualifier: &str) -> bool {
-    with_lowercase(qualifier, |qualifier| match qualifier {
-        "habil" | "hábil" | "ha\u{0301}bil" | "laborable" | "laboral" => {
-            with_lowercase(day, |day| matches!(day, "día" | "dia"))
-        }
-        "habiles" | "hábiles" | "ha\u{0301}biles" | "laborables" | "laborales" => {
-            with_lowercase(day, |day| matches!(day, "días" | "dias"))
-        }
+    match (es_day_token(day), es_business_qualifier(qualifier)) {
+        (Some(day_plural), Some(qualifier_plural)) => day_plural == qualifier_plural,
         _ => false,
+    }
+}
+
+/// `Some(plural)` when `token` is `día` or `días`, or that word with a
+/// leading digit run glued on (`2días`).
+fn es_day_token(token: &str) -> Option<bool> {
+    let rest = token.trim_start_matches(|c: char| c.is_ascii_digit());
+    if rest.is_empty() {
+        return None;
+    }
+    with_lowercase(rest, |rest| match rest {
+        "dia" | "día" | "di\u{0301}a" => Some(false),
+        "dias" | "días" | "di\u{0301}as" => Some(true),
+        _ => None,
+    })
+}
+
+/// `Some(plural)` when `token` is a Spanish business-day adjective.
+fn es_business_qualifier(token: &str) -> Option<bool> {
+    with_lowercase(token, |token| match token {
+        "habil" | "hábil" | "ha\u{0301}bil" | "laborable" | "laboral" => Some(false),
+        "habiles" | "hábiles" | "ha\u{0301}biles" | "laborables" | "laborales" => Some(true),
+        _ => None,
     })
 }
 
@@ -348,11 +372,14 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
     with_lowercase(tok, |lower| {
         matches!(
             lower,
-            "a" | "after" | "ago" | "al" | "an" | "and" | "as" | "at" | "before" | "beginning" | "between" | "business" | "by" | "con" | "cuarto" | "de" | "del"
-                | "dentro" | "desde" | "during" | "each" | "earlier" | "early" | "el" | "en" | "end" | "entre" | "esta" | "este" | "for" | "from"
-                | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las" | "late" | "later" | "less" | "los" | "mas" | "media" | "menos" | "mid" | "middle" | "more" | "más"
-                | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "prior" | "que" | "since" | "start" | "starting" | "than" | "the" | "through" | "till" | "to"
-                | "un" | "una" | "unas" | "unos"
+            "a" | "after" | "ago" | "al" | "an" | "and" | "around" | "as" | "at" | "before" | "beginning" | "between"
+                | "business" | "by" | "circa" | "comenzando" | "como" | "con" | "cuarto" | "de" | "del" | "dentro"
+                | "desde" | "during" | "each" | "earlier" | "early" | "el" | "empezando" | "en" | "end" | "entre" | "esta"
+                | "este" | "for" | "from" | "greater" | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las"
+                | "late" | "later" | "less" | "los" | "mas" | "más" | "media" | "menos" | "mid" | "middle" | "more"
+                | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "prior" | "pronto" | "que" | "since"
+                | "start" | "starting" | "tan" | "temprano" | "than" | "the" | "through" | "till" | "to" | "un" | "una"
+                | "unas" | "unos"
                 // The part of a period: `eod tomorrow`, `al final de mañana`, `a principios de julio`.
                 | "comienzos" | "eod" | "fin" | "final" | "finales" | "fines" | "inicio" | "inicios" | "mediados" | "principios"
                 | "until" | "viene" | "within" | "working" | "y"

@@ -85,13 +85,16 @@ const TIME_OUTPUT: [Dim; 17] =
 
 /// The Spanish time grammar.
 pub struct SpanishTimes {
-    lexicon: OnceLock<Lexicon>,
+    query: bool,
 }
 
-/// The one instance; its lexicon and rules are put together on first use.
-pub static SPANISH_TIMES: SpanishTimes = SpanishTimes { lexicon: OnceLock::new() };
+/// The document grammar preserves the Recognizers-Text modifier names.
+pub static SPANISH_TIMES: SpanishTimes = SpanishTimes { query: false };
+pub(crate) static SPANISH_QUERY_TIMES: SpanishTimes = SpanishTimes { query: true };
 
+static LEXICON: OnceLock<Lexicon> = OnceLock::new();
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
+static QUERY_RULES: OnceLock<Vec<Rule>> = OnceLock::new();
 
 impl WordForms for SpanishTimes {
     fn folds(&self) -> bool {
@@ -105,17 +108,29 @@ impl WordForms for SpanishTimes {
 
 impl Grammar for SpanishTimes {
     fn name(&self) -> &'static str {
-        "es-times"
+        if self.query { "es-query-times" } else { "es-times" }
     }
 
     fn lexicon(&self) -> &Lexicon {
-        crate::lang::concat_lexicon(&self.lexicon, super::lexicon::ENTRIES, || lexicon::ENTRIES.to_vec())
+        crate::lang::concat_lexicon(&LEXICON, super::lexicon::ENTRIES, || lexicon::ENTRIES.to_vec())
     }
 
     fn rules(&self) -> &'static [Rule] {
+        let [before, starting, after] = range::rule_parts(self.query);
+        let cell = if self.query { &QUERY_RULES } else { &RULES };
         crate::lang::concat_rules(
-            &RULES,
-            &[SPANISH.rules(), clock::RULES, date::RULES, compose::RULES, duration::RULES, set::RULES, range::RULES],
+            cell,
+            &[
+                SPANISH.rules(),
+                clock::RULES,
+                date::RULES,
+                compose::RULES,
+                duration::RULES,
+                set::RULES,
+                before,
+                starting,
+                after,
+            ],
         )
     }
 
@@ -158,17 +173,48 @@ pub(crate) fn after_article(ctx: &Ctx<'_>) -> bool {
     ctx.before().is_some_and(|p| matches!(ctx.word(p), "las" | "la"))
 }
 
-/// `Las dos personas` and `la una persona` count. An unfamiliar word can
-/// start a clause, as in `a las tres puedes llamarme`, so keep the hour
-/// by default.
-fn counted_noun_follows(ctx: &Ctx<'_>) -> bool {
+/// Whether the hour at `hour` (after `la` or `las` at `hour - 1`) is the
+/// number one.
+fn is_hour_one(ctx: &Ctx<'_>, hour: usize) -> bool {
+    match ctx.lexeme(hour).kind {
+        Kind::Numeral => {
+            let raw = ctx.raw(hour);
+            raw.bytes().all(|b| b.is_ascii_digit()) && raw.parse::<u16>().is_ok_and(|h| h == 1)
+        }
+        Kind::Word => matches!(ctx.word(hour), "un" | "uno" | "una"),
+        _ => false,
+    }
+}
+
+/// Whether the hour at `hour` is written as `una` or `1` (the singular
+/// hour form after `la`).
+fn is_singular_one(ctx: &Ctx<'_>, hour: usize) -> bool {
+    match ctx.lexeme(hour).kind {
+        Kind::Numeral => ctx.raw(hour) == "1",
+        Kind::Word => ctx.word(hour) == "una",
+        _ => false,
+    }
+}
+
+/// `Las dos personas` and `la una persona` count when the hour and noun
+/// agree in number. An unfamiliar or disagreeing word can start a clause or
+/// agenda entry (`a las tres puedes llamarme`, `a las 10 reunión`), so keep
+/// the hour by default.
+pub(super) fn counted_noun_at(ctx: &Ctx<'_>, hour: usize, noun: usize) -> bool {
     use crate::time::zone;
 
-    let Some(i) = ctx.after() else { return false };
-    match ctx.word(i) {
+    if hour == 0 || noun >= ctx.lexed.len() {
+        return false;
+    }
+    let word = ctx.word(noun);
+    if word == "zona" {
         // A complete zone name such as `zona horaria del Pacífico` qualifies the clock.
-        "zona" => zone::on_line(ctx.text, ctx.lexeme(i - 1).end as usize, zone::Region::Unspecified).is_none(),
-        word => lexicon::COUNTED_NOUNS.contains(&word),
+        return zone::on_line(ctx.text, ctx.lexeme(noun - 1).end as usize, zone::Region::Unspecified).is_none();
+    }
+    match ctx.word(hour - 1) {
+        "las" => !is_hour_one(ctx, hour) && lexicon::PLURAL_COUNTED_NOUNS.contains(&word),
+        "la" => is_singular_one(ctx, hour) && lexicon::SINGULAR_COUNTED_NOUNS.contains(&word),
+        _ => false,
     }
 }
 
@@ -191,8 +237,11 @@ fn ends_in_bare_hour(ctx: &Ctx<'_>) -> bool {
 /// when nothing counts it: `hoy a las dos`, not `hoy a las dos personas`
 /// or `hoy a las 3 por ciento`.
 fn bare_hour_stands(ctx: &Ctx<'_>) -> bool {
-    !ends_in_bare_hour(ctx)
-        || !(matches!(ctx.after().map(|a| ctx.word(a)), Some("%" | "por")) || counted_noun_follows(ctx))
+    if !ends_in_bare_hour(ctx) {
+        return true;
+    }
+    let Some(noun) = ctx.after() else { return true };
+    !(matches!(ctx.word(noun), "%" | "por") || counted_noun_at(ctx, ctx.end - 1, noun))
 }
 
 /// After a comparison sign, an unqualified hour needs a clock article and
@@ -450,7 +499,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         name if node.dim == BARE => {
             after_article(ctx)
                 && !matches!(after, Some("%" | "por"))
-                && (name == "bare_dot" || !counted_noun_follows(ctx))
+                && (name == "bare_dot" || !ctx.after().is_some_and(|noun| counted_noun_at(ctx, ctx.start, noun)))
                 && symbolic_bare_allowed(ctx, ctx.start - 1)
         }
         // `el día 18`, `el 4.º`.
@@ -495,18 +544,21 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         // `a las 2 horas de nacer` counts hours; a day part or a date after
         // `de` makes a longer clock first (`a las 8 horas de la mañana`).
         // The rule's builder refuses most counted clocks already.
-        "clock_hour_word"
-        | "clock_hours_word"
-        | "clock_spaced_h"
-        | "clock_hour_y_media"
-        | "clock_hours_y_media"
-        | "clock_spaced_h_y_media"
-        | "clock_glued_h_y_media" => !counts_hours(ctx),
-        "clock_bare_h" if ctx.start >= 2 && ctx.word(ctx.start - 2) == "a" && after_article(ctx) => !counts_hours(ctx),
+        "clock_hour_word" | "clock_hours_word" | "clock_spaced_h" => clock::keep_hour_word(node, ctx),
+        "clock_hour_y_media" | "clock_hours_y_media" | "clock_spaced_h_y_media" | "clock_glued_h_y_media" => {
+            !counts_hours(ctx)
+        }
+        "clock_bare_h" if ctx.start >= 2 && ctx.word(ctx.start - 2) == "a" && after_article(ctx) => {
+            clock::keep_hour_word(node, ctx)
+        }
         // `el año`, `la semana`: the reference's own.
         "period_the_unit" => matches!(before, Some("el" | "la" | "del")) && after != Some("hasta"),
-        // `y después de las 6` starts another mention.
-        "moded_y_despues" | "moded_o_despues" => !matches!(after, Some("de" | "del")),
+        // A trailing relation stays on one line and ends the clause.
+        // `y después de` and `o posterior a` open the next mention.
+        "moded_y_mas_tarde" | "moded_o_mas_tarde" | "moded_y_despues" | "moded_o_despues" | "moded_o_posterior" => {
+            crate::time::comparison::horizontal_gaps(ctx, ctx.start)
+                && ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
+        }
         _ => true,
     }
 }

@@ -42,12 +42,19 @@ fn a_query_counted_noun_does_not_keep_the_bare_hour() {
     same("hoy de las 2 a las 3 personas", "hoy");
     same("mañana desde las 2 hasta las 3 personas", "mañana");
     same("desde las 2 a las 3 personas", "personas");
+    same("hoy a las 2 reuniones", "hoy");
+    same("lunes a las 3 oficinas", "lunes");
+    same("hoy entre las 2 y las 3 reuniones", "hoy");
+    same("hoy de la una a las 3 personas", "hoy");
     same("hoy a las 3%", "hoy");
     same("hoy a las 3 por ciento", "hoy");
 
     let keeps_clock = |query: &str| {
         let got = surfaces(&analyzer, query);
-        assert!(got.iter().any(|s| s.contains("las") || s.contains(':') || s.contains('.')), "{query}: {got:?}");
+        assert!(
+            got.iter().any(|s| s.contains("las") || s.contains("la ") || s.contains(':') || s.contains('.')),
+            "{query}: {got:?}"
+        );
     };
     keeps_clock("hoy a las 2");
     keeps_clock("lunes a las dos");
@@ -59,11 +66,22 @@ fn a_query_counted_noun_does_not_keep_the_bare_hour() {
     keeps_clock("hoy a las 2 puedes llamarme");
     keeps_clock("hoy a las 2 gatas");
     keeps_clock("hoy a las 2 llamas");
+    keeps_clock("mañana a las 10 reunión con Ana");
+    keeps_clock("lunes a las 3 reunión");
+    keeps_clock("hoy a las 5 casa de Ana");
+    keeps_clock("lunes a la una reunión");
+    keeps_clock("hoy a la 1 reunión");
+    keeps_clock("lunes a las dos persona");
+    keeps_clock("lunes a la una personas");
+    keeps_clock("hoy a las 10 y media reunión");
+    keeps_clock("lunes a las 10 y media reunión");
+    assert_eq!(surfaces(&analyzer, "Martes: a las 9 reunión, a las 11 tarea"), ["Martes", "9"]);
     keeps_clock("lunes a las 2:00 personas");
     keeps_clock("hoy a las 14.45 personas");
     keeps_clock("hoy a las 2, personas");
     keeps_clock("lunes a las 2 EST");
     assert_eq!(surfaces(&analyzer, "hoy entre las 2 y las 3"), ["hoy entre las 2 y las 3"]);
+    assert_eq!(surfaces(&analyzer, "hoy entre las 2 y las 3 reunión"), ["hoy entre las 2 y las 3"]);
 
     assert_eq!(surfaces(&analyzer, "lunes > las 3 personas"), surfaces(&analyzer, "lunes"));
 }
