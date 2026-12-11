@@ -6,7 +6,7 @@
 
 use turbo_analysis_layers::{Portion, Relation, TimeGrain};
 
-use crate::engine::{Ctx, Item, Rule, node, opt_word, word};
+use crate::engine::{Build, Ctx, Item, Rule, node, opt_word, word};
 use crate::lang::en::time::date::unit_grain;
 use crate::lang::en::time::range::{self as en, signed_bound};
 use crate::lang::en::time::{date_of, emit_clock, r, term, tval};
@@ -259,7 +259,22 @@ const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item],
     r(name, dim, 0, items, build)
 }
 
-pub(super) static RULES: &[Rule] = &[
+const COMENZANDO: &[Item] = &[word("comenzando"), opt_word("el"), node(ADPOINT)];
+const EMPEZANDO: &[Item] = &[word("empezando"), opt_word("el"), node(ADPOINT)];
+
+const fn starting_rules(build: Build) -> [Rule; 2] {
+    [rr("moded_comenzando", MODED, COMENZANDO, build), rr("moded_empezando", MODED, EMPEZANDO, build)]
+}
+
+const COMPAT_STARTING: [Rule; 2] = starting_rules(en::b_after);
+const QUERY_STARTING: [Rule; 2] = starting_rules(en::b_since);
+
+/// Keep rule order identical for both consumers; only the starting builders differ.
+pub(super) fn rule_parts(query: bool) -> [&'static [Rule]; 3] {
+    [BEFORE_STARTING, if query { &QUERY_STARTING } else { &COMPAT_STARTING }, AFTER_STARTING]
+}
+
+static BEFORE_STARTING: &[Rule] = &[
     rr("to_a", TO, &[word("a")], en::b_empty),
     rr("to_al", TO, &[word("al")], en::b_empty),
     rr("to_hasta", TO, &[word("hasta")], en::b_empty),
@@ -387,6 +402,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_posterior_al", MODED, &[word("posterior"), word("al"), node(ADPOINT)], en::b_after),
     rr("moded_anterior_al", MODED, &[word("anterior"), word("al"), node(ADPOINT)], en::b_before),
     rr("moded_mas_tarde_de", MODED, &[word("mas"), word("tarde"), node(DE), node(ADPOINT)], b_later_or_after),
+    rr("moded_mas_tarde_que", MODED, &[word("mas"), word("tarde"), word("que"), node(ADPOINT)], en::b_after),
     rr("moded_desde", MODED, &[word("desde"), node(ADPOINT)], en::b_since),
     rr("moded_a_partir", MODED, &[word("a"), word("partir"), node(DE), node(ADPOINT)], en::b_since),
     rr("moded_tan_pronto", MODED, &[word("tan"), word("pronto"), word("como"), node(ADPOINT)], en::b_since),
@@ -397,8 +413,9 @@ pub(super) static RULES: &[Rule] = &[
         en::b_since,
     ),
     rr("moded_tan_tarde", MODED, &[word("tan"), word("tarde"), word("como"), node(ADPOINT)], en::b_until),
-    rr("moded_comenzando", MODED, &[word("comenzando"), opt_word("el"), node(ADPOINT)], en::b_after),
-    rr("moded_empezando", MODED, &[word("empezando"), opt_word("el"), node(ADPOINT)], en::b_after),
+];
+
+static AFTER_STARTING: &[Rule] = &[
     rr("moded_ge", MODED, &[word(">"), word("="), node(DPOINT)], |v, c| signed_bound(v, c, en::b_since)),
     rr("moded_ge_art", MODED, &[word(">"), word("="), node(ART), node(DPOINT)], |v, c| signed_bound(v, c, en::b_since)),
     rr("moded_ge_sym", MODED, &[word("\u{2265}"), node(DPOINT)], |v, c| signed_bound(v, c, en::b_since)),

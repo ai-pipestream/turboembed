@@ -31,6 +31,31 @@ const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item],
     r(name, dim, 0, items, build)
 }
 
+/// `24h01` and `24 h 30` are an hour with minutes, not 24 hours. A minute
+/// unit still sums: `24 horas 30 minutos`, `24 horas y 30 minutos`.
+fn minutes_after_hour_24(c: &Ctx<'_>) -> bool {
+    if c.raw(c.start) != "24" {
+        return false;
+    }
+    let Some(a) = c.after() else { return false };
+    if c.lexeme(a).kind != Kind::Numeral {
+        return false;
+    }
+    let next = a + 1;
+    next >= c.lexed.len() || !matches!(c.word(next), "minuto" | "minutos" | "min" | "m")
+}
+
+fn b_dur(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    (!minutes_after_hour_24(c)).then(|| en::b_dur(v, c))?
+}
+
+fn b_dur_h(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if minutes_after_hour_24(c) || !crate::time::comparison::horizontal_gaps(c, c.end - 2) {
+        return None;
+    }
+    en::b_dur_letter(v, c)
+}
+
 pub(super) static RULES: &[Rule] = &[
     rr("unit_dia_habil", UNIT, &[word("dia"), word("habil")], b_business_day),
     rr("unit_habil", UNIT, &[word("habil")], b_bare_business_day),
@@ -49,10 +74,8 @@ pub(super) static RULES: &[Rule] = &[
     rr("amount_varias", AMOUNT, &[word("varias")], en::b_amount_three),
     rr("amount_par", AMOUNT, &[word("un"), word("par"), word("de")], en::b_amount_two),
     rr("amount_media", AMOUNT, &[word("media")], |_, _| term_value(i64::from(MILLI / 2), en::ARTICLE_AMOUNT)),
-    rr("dur", DUR, &[node(AMOUNT), node(UNIT)], en::b_dur),
-    rr("dur_letter_h", DUR, &[node(AMOUNT), word("h")], |v, c| {
-        crate::time::comparison::horizontal_gaps(c, c.end - 2).then(|| en::b_dur_letter(v, c))?
-    }),
+    rr("dur", DUR, &[node(AMOUNT), node(UNIT)], b_dur),
+    rr("dur_letter_h", DUR, &[node(AMOUNT), word("h")], b_dur_h),
     rr("dur_todo_el", DUR, &[word("todo"), word("el"), node(UNIT)], en::b_dur_one),
     rr("dur_toda_la", DUR, &[word("toda"), word("la"), node(UNIT)], en::b_dur_one),
     rr("dur_otro", DUR, &[word("otro"), node(UNIT)], en::b_dur_one),

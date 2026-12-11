@@ -22,6 +22,7 @@ pub mod annotators;
 mod clock_window;
 mod extract;
 mod lang_model;
+mod last_verb;
 pub mod model;
 pub mod one_pass;
 mod one_pass_filters;
