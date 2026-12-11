@@ -273,9 +273,20 @@ where they choose a reading:
   keeps the abbreviation with the clock in `el martes a las 14 h` and
   `a las 14 h del martes`. Without a clock cue, `14h` is a duration in a
   query, as is `2h` in `a las 2h de la cirugía`. A line break or address separates the hour
-  from the abbreviation. `dura 14 horas` and `a las 24 horas`
-  give the durations `PT14H` and `PT24H`. Hours counted relative to an
-  event, per day or in a row stay durations. Examples include `a las 2
+  from the abbreviation. `dura 14 horas` and a bare `a las 24 horas`
+  give the durations `PT14H` and `PT24H`, while `a las 24h`, `a las 24 h`
+  and `a las 24 horas` before a date or part of the day (`del 15 de mayo
+  de 2026`, `del lunes`, `de la noche`) read as `T24` (the end of that
+  day, next day's `00:00`). `hasta las 24h` and `hasta las 24 horas` are
+  that same end of day, and `desde las 9h hasta las 24h` runs from `T09`
+  to `T24`. With no date, an end at `T24` is 86400 seconds from midnight
+  (the only value past 86399 a time of day takes), and a start at `T24`
+  is midnight, second 0: `a las 24 horas de la noche` starts at 0, as
+  `desde las 24h` does. Exact `24:00` and `24:00:00` keep the midnight
+  reading `T00:00` (second 0), alone, after a sign (`> las 24:00`) and
+  before a date. `24:01`, `24:00:01`, `24h01` and `24 h 30` are neither a clock
+  nor a duration; a date after one of them stays the date. Hours counted
+  relative to an event, per day or in a row stay durations. Examples include `a las 2
   horas de nacer`, `del ingreso`, `tras la dosis`, `desde`, `contadas`,
   `transcurridas`, `diarias`, `seguidas`, `luego de la cirugía`,
   `posteriores al ingreso`, `anteriores a la cirugía`, `siguientes al parto`,
@@ -285,8 +296,10 @@ where they choose a reading:
   makes one clock: `a las 8 horas de la mañana` is `T08`, `a las 14
   horas del viernes` is Friday at 14:00 and `a las 14 horas del dos de
   mayo` is 2 May at 14:00. An elapsed zero, as in `a las 0 horas de
-  nacer`, produces no time filter. Without an event or rate, `a las 0 h`
-  names midnight.
+  nacer`, produces no time filter. Without an event or rate, or before a
+  month, holiday or season (`a las 0h de mayo`, `de navidad`, `de verano`,
+  `a las 00 de enero de 2027`),
+  `a las 0 h`, `a las 0h`, `a las 0 horas` and `a las 00` name midnight (`T00`).
 - Business-day shifts skip Saturdays and Sundays, and weekday amounts
   count the same working days: `2 weekdays after today` reads as
   `2 business days after today` does, keeping the `WD` TIMEX letters.
@@ -295,7 +308,10 @@ where they choose a reading:
   `the`) before `business day` or `working day` resolves as
   `1 business day after today`. From Friday, `next business day at 3pm`
   names Monday at 15:00, and `next business day morning` names Monday
-  from 08:00 to noon. Recurrences such as `every weekday` name the days
+  from 08:00 to noon. A bare weekday at the end of a range is relative
+  to that business day. On Friday, `from next business day until Friday`
+  runs from Monday to the Friday of that new week.
+  Recurrences such as `every weekday` name the days
   themselves and do not count. A window of business days holds that many working days, counting its
   first day when that is a weekday, and ends the day after the last:
   `within 3 business days` from a Wednesday ends on Saturday and from a

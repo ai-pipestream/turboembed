@@ -7,9 +7,10 @@ use std::collections::HashMap;
 
 use super::error::Refusal;
 use super::json::{self, Bad, Read, Reader};
+use crate::kserve;
 use crate::proto::infer_parameter::ParameterChoice;
 use crate::proto::model_infer_request::InferInputTensor;
-use crate::proto::{InferParameter, InferTensorContents, ModelInferRequest, ModelInferResponse};
+use crate::proto::{InferTensorContents, ModelInferRequest, ModelInferResponse};
 
 /// The request's `input`.
 #[derive(Debug, PartialEq, Eq)]
@@ -116,7 +117,7 @@ fn token(r: &mut Reader<'_>) -> Read<i32> {
     i32::try_from(id).map_err(|_| Bad(format!("token id {id} is outside an int32")))
 }
 
-fn tensor(name: &str, datatype: &str, shape: &[usize], contents: InferTensorContents) -> InferInputTensor {
+pub(super) fn tensor(name: &str, datatype: &str, shape: &[usize], contents: InferTensorContents) -> InferInputTensor {
     InferInputTensor {
         name: name.into(),
         datatype: datatype.into(),
@@ -151,13 +152,7 @@ impl EmbeddingsRequest {
                 vec![tensor("ids", "INT32", &shape, ints(ids)), tensor("mask", "INT32", &shape, ints(mask))]
             }
         };
-        let parameters = self
-            .dimensions
-            .map(|d| {
-                ("output_dim".to_owned(), InferParameter { parameter_choice: Some(ParameterChoice::Int64Param(d)) })
-            })
-            .into_iter()
-            .collect();
+        let parameters = self.dimensions.map(|d| ("output_dim".to_owned(), kserve::int(d))).into_iter().collect();
         ModelInferRequest {
             model_name: self.model,
             model_version: String::new(),
@@ -170,8 +165,44 @@ impl EmbeddingsRequest {
     }
 }
 
-fn odd(what: impl std::fmt::Display) -> Refusal {
+pub(super) fn odd(what: impl std::fmt::Display) -> Refusal {
     Refusal::internal(format!("the ModelInfer answer is not one this route can write: {what}"))
+}
+
+pub(super) fn read_int_param(resp: &ModelInferResponse, name: &str) -> Result<i64, Refusal> {
+    match resp.parameters.get(name).and_then(|p| p.parameter_choice.as_ref()) {
+        Some(ParameterChoice::Int64Param(n)) => Ok(*n),
+        _ => Err(odd(format_args!("it has no {name}"))),
+    }
+}
+
+/// Checks that `shape` is `[batch, cols]` with `cols > 0` and
+/// `batch * cols * elem_bytes == data_len`.
+pub(super) fn check_matrix_shape(shape: &[i64], data_len: usize, elem_bytes: usize) -> Result<(usize, usize), Refusal> {
+    let [batch, cols] = shape[..] else {
+        return Err(odd(format_args!("its shape is {shape:?}")));
+    };
+    let (batch, cols) = (batch as usize, cols as usize);
+    if cols == 0 || batch.checked_mul(cols).and_then(|n| n.checked_mul(elem_bytes)) != Some(data_len) {
+        return Err(odd(format_args!("{data_len} bytes for shape [{batch}, {cols}]")));
+    }
+    Ok((batch, cols))
+}
+
+/// Writes one row of little-endian float32 bytes as a JSON number array,
+/// refusing non-finite values with `base64_hint`.
+pub(super) fn write_float_row(out: &mut String, row: &[u8], index: usize, base64_hint: &str) -> Result<(), Refusal> {
+    out.push('[');
+    for (k, value) in row.as_chunks::<4>().0.iter().enumerate() {
+        if k > 0 {
+            out.push(',');
+        }
+        if !json::float(out, f32::from_le_bytes(*value)) {
+            return Err(odd(format_args!("row {index} holds a value JSON has no number for; ask for {base64_hint}")));
+        }
+    }
+    out.push(']');
+    Ok(())
 }
 
 /// The answer in the OpenAI spelling: the call's rows in order, the
@@ -183,17 +214,8 @@ pub(crate) fn render(resp: &ModelInferResponse, encoding: Encoding) -> Result<St
     if output.name != "vectors" || output.datatype != "FP32" {
         return Err(odd(format_args!("its output is {} {}, not FP32 vectors", output.datatype, output.name)));
     }
-    let [batch, dim] = output.shape[..] else {
-        return Err(odd(format_args!("its shape is {:?}", output.shape)));
-    };
-    let (batch, dim) = (batch as usize, dim as usize);
-    if dim == 0 || batch.checked_mul(dim).and_then(|n| n.checked_mul(4)) != Some(data.len()) {
-        return Err(odd(format_args!("{} bytes for shape [{batch}, {dim}]", data.len())));
-    }
-    let tokens = match resp.parameters.get("input_tokens").and_then(|p| p.parameter_choice.as_ref()) {
-        Some(ParameterChoice::Int64Param(n)) => *n,
-        _ => return Err(odd("it has no input_tokens")),
-    };
+    let (batch, dim) = check_matrix_shape(&output.shape, data.len(), 4)?;
+    let tokens = read_int_param(resp, "input_tokens")?;
     // A float32 is at most 9 significant digits; most are fewer.
     let per_value = if encoding == Encoding::Float { 12 } else { 6 };
     let mut out = String::with_capacity(128 + batch * (64 + dim * per_value));
@@ -211,20 +233,7 @@ pub(crate) fn render(resp: &ModelInferResponse, encoding: Encoding) -> Result<St
                 json::base64(&mut out, row);
                 out.push('"');
             }
-            Encoding::Float => {
-                out.push('[');
-                for (k, value) in row.as_chunks::<4>().0.iter().enumerate() {
-                    if k > 0 {
-                        out.push(',');
-                    }
-                    if !json::float(&mut out, f32::from_le_bytes(*value)) {
-                        return Err(odd(format_args!(
-                            "row {index} holds a value JSON has no number for; ask for encoding_format base64"
-                        )));
-                    }
-                }
-                out.push(']');
-            }
+            Encoding::Float => write_float_row(&mut out, row, index, "encoding_format base64")?,
         }
         out.push('}');
     }
@@ -337,12 +346,11 @@ mod tests {
 
     fn answer(dim: i64, values: &[f32]) -> ModelInferResponse {
         use crate::proto::model_infer_response::InferOutputTensor;
-        let tokens = InferParameter { parameter_choice: Some(ParameterChoice::Int64Param(9)) };
         ModelInferResponse {
             model_name: "tiny \"m\"".into(),
             model_version: "1".into(),
             id: String::new(),
-            parameters: HashMap::from([("input_tokens".to_owned(), tokens)]),
+            parameters: HashMap::from([("input_tokens".to_owned(), kserve::int(9))]),
             outputs: vec![InferOutputTensor {
                 name: "vectors".into(),
                 datatype: "FP32".into(),
