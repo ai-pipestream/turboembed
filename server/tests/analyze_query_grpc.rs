@@ -319,7 +319,7 @@ async fn mixed_business_clock_range_does_not_leave_a_duration_filter() {
     let mut client = AnalysisServiceClient::connect(format!("http://{}", server.local_addr())).await.unwrap();
     for (day, query, expected) in [
         ("2026-07-17", "next 2 business days and 1 hour", vec![]),
-        ("2026-07-17", "will last 2 business days and 1 hour", vec!["1 hour"]),
+        ("2026-07-17", "will last 2 business days and 1 hour", vec!["2 business days and 1 hour"]),
         ("2026-07-17", "within the next 2 business days and 1 hour", vec![]),
         ("2026-07-17", "within 2 business days and 1 hour", vec![]),
         ("2026-07-17", "next2 business days and 1 hour", vec![]),
@@ -375,12 +375,9 @@ async fn mixed_business_clock_range_does_not_leave_a_duration_filter() {
                         if surface == "next 2 business days" {
                             assert_eq!(time.value_text, "(2026-07-20,2026-07-22,P2BD)");
                         }
-                    }
-                    // After a verb cue, the hour stays a plain measure that
-                    // nothing rejected.
-                    Some(Payload::Quantity(measure)) => {
-                        assert!(query.starts_with("will last"), "{query}: {f:?}");
-                        assert_eq!((measure.written_decimal_text.as_str(), surface), ("1", "1 hour"), "{query}");
+                        if surface == "2 business days and 1 hour" {
+                            assert_eq!(time.value_text, "P2BDT1H");
+                        }
                     }
                     _ => panic!("unexpected filter for {query}: {f:?}"),
                 }

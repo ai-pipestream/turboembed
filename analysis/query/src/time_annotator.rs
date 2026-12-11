@@ -10,6 +10,7 @@ use crate::lang_model::{
     is_es_determiner, is_es_time_trigger, is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation,
     signed_window_start, splits_weekend, with_lowercase,
 };
+use crate::last_verb::is_last_verb_cue;
 use crate::spanish_clock::{
     clock_article_sign, is_standalone_signed_clock, preceding_clock_sign, spanish_signed_window_end,
 };
@@ -216,6 +217,15 @@ impl Annotator for QueryTimeAnnotator {
                         break;
                     }
                 }
+                // Keep a verb cue in front of a leading `last` (`will last 2 hours`,
+                // `shouldn't last 2 days`) so the grammar reads a duration, not a past range.
+                if lo > 0
+                    && token(lo).eq_ignore_ascii_case("last")
+                    && is_last_verb_cue(token(lo - 1), lo.checked_sub(2).map(token))
+                    && text[ends[lo - 1] as usize..starts[lo] as usize].chars().all(char::is_whitespace)
+                {
+                    lo -= 1;
+                }
             }
             // A window never ends on a signed article: the grammar must see
             // the hour and the word after it to tell `> las 5` at the end
@@ -293,6 +303,11 @@ impl Annotator for QueryTimeAnnotator {
                                         || with_lowercase(w, is_time_modifier)
                                         // `la mañana` is the morning, not the cached tomorrow.
                                         || self.is_spanish && k + 1 == trig_lo && with_lowercase(w, is_es_determiner)
+                                        // `will last ...` is a verb + duration, not a cached past range.
+                                        || (!self.is_spanish
+                                            && k + 1 == trig_lo
+                                            && token(trig_lo).eq_ignore_ascii_case("last")
+                                            && is_last_verb_cue(w, k.checked_sub(1).map(token)))
                                 });
                             (!outer_matters).then(|| {
                                 let (t_lo, t_hi) = (starts[trig_lo] as usize, ends[trig_hi - 1] as usize);

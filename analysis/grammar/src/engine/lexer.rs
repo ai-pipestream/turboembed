@@ -112,8 +112,9 @@ fn is_accent_mark(c: char) -> bool {
     ('\u{300}'..='\u{36f}').contains(&c)
 }
 
-/// Whether `c` belongs in a word.
-fn is_word_char(c: char) -> bool {
+/// Whether `c` belongs in a word lexeme. Any other character ends the word,
+/// so `can't` is the words `can` and `t`.
+pub fn is_word_char(c: char) -> bool {
     turbo_unicode::props::alphabetic(c) || turbo_unicode::category::general_category(c).is_mark()
 }
 
