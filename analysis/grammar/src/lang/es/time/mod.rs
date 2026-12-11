@@ -470,8 +470,12 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         }
         // `el año`, `la semana`: the reference's own.
         "period_the_unit" => matches!(before, Some("el" | "la" | "del")) && after != Some("hasta"),
-        // `y después de las 6` starts another mention.
-        "moded_y_despues" | "moded_o_despues" => !matches!(after, Some("de" | "del")),
+        // A trailing relation stays on one line and ends the clause.
+        // `y después de` and `o posterior a` open the next mention.
+        "moded_y_mas_tarde" | "moded_o_mas_tarde" | "moded_y_despues" | "moded_o_despues" | "moded_o_posterior" => {
+            crate::time::comparison::horizontal_gaps(ctx, ctx.start)
+                && ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
+        }
         _ => true,
     }
 }

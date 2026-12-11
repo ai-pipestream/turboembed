@@ -264,6 +264,11 @@ impl Annotator for QueryTimeAnnotator {
         for (tok_lo, tok_hi, trig_lo, trig_hi) in windows {
             let start = starts[tok_lo] as usize;
             let mut byte_lo = signed_window_start(text, start);
+            // `o más tarde` sits four tokens after the month, so the window
+            // opens on `05` of `2026-05-15` and the year is left behind.
+            if byte_lo == start {
+                byte_lo = include_iso_year(text, byte_lo);
+            }
             // English reads an equals sign as part of a year. An equals
             // sign belonging to a refused comparison stays outside.
             if !self.is_spanish
@@ -460,6 +465,34 @@ fn refused_sign_operand(text: &str, start: u32, end: u32) -> Option<u32> {
     let operand = end - operand.len() as u32;
     let sign = turbo_grammar::time::comparison_sign(text, operand as usize, end as usize);
     sign.is_none_or(|(at, _)| at != start as usize).then_some(operand)
+}
+
+/// The year of an ISO calendar date when `start` is its month or day.
+/// A window that opens on `05` of `2026-05-15 o más tarde` would otherwise
+/// read `05-15` and leave `2026` out of the mention.
+fn include_iso_year(text: &str, start: usize) -> usize {
+    let bytes = text.as_bytes();
+    let mut at = start;
+    for _ in 0..2 {
+        if at == 0 || bytes.get(at - 1) != Some(&b'-') {
+            return start;
+        }
+        let field_end = at - 1;
+        let mut field_start = field_end;
+        while field_start > 0 && bytes[field_start - 1].is_ascii_digit() {
+            field_start -= 1;
+        }
+        match field_end - field_start {
+            4 => {
+                let boundary = field_start == 0
+                    || (!bytes[field_start - 1].is_ascii_alphanumeric() && bytes[field_start - 1] != b'_');
+                return if boundary { field_start } else { start };
+            }
+            2 => at = field_start,
+            _ => return start,
+        }
+    }
+    start
 }
 
 /// Splits a window before a relation cue that follows a day range
