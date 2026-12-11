@@ -247,6 +247,60 @@ pub(crate) fn joined_hour(token: &str) -> bool {
     matches!(token.as_bytes(), [b'0'..=b'9', b'h' | b'H'] | [b'0'..=b'9', b'0'..=b'9', b'h' | b'H'])
 }
 
+/// An hour unit as the query tokenizer gives it: `h`, an hour word or
+/// abbreviation of the Spanish grammar (`hora`, `hr`, `hrs`, `hras`), or the
+/// unit joined to its digits (`2h`, `2horas`, `2hrs`).
+pub(crate) fn hour_unit(token: &str) -> bool {
+    let unit = token.trim_start_matches(|c: char| c.is_ascii_digit());
+    ["h", "hora", "horas", "hr", "hrs", "hra", "hras"].iter().any(|u| unit.eq_ignore_ascii_case(u))
+}
+
+/// The `media` of a half past said with an hour unit: `2 h y media`,
+/// `2h y media`, `2 horas y media`. A `media` after a spelled or bare
+/// number opens nothing by itself: `dos y media personas` counts people.
+pub(crate) fn hour_unit_half(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    let token = |k: usize| text.get(starts[k] as usize..ends[k] as usize).unwrap_or("");
+    i >= 2 && folded_word_eq(token(i), "media") && token(i - 1).eq_ignore_ascii_case("y") && hour_unit(token(i - 2))
+}
+
+/// The `media` of a half past said without an hour unit: `a las 9 y media`,
+/// `nueve y media de la noche`. After `la` or `las` the hour is a clock
+/// whatever word follows (`a las tres y media puedes llamar`). With no
+/// article the number can count what follows: ordinary prose after it
+/// opens nothing (`dos y media personas`), and a `de` has to lead on to a
+/// date or a part of the day (`de la tarde`, not `de azúcar`). A `%`
+/// after it makes a share of something. Whether an hour stands before
+/// `y` is the grammar's to say.
+pub(crate) fn clock_half(text: &str, starts: &[u32], ends: &[u32], i: usize, sole_english: bool) -> bool {
+    use crate::lang_model::{is_es_time_trigger, is_time_ctx};
+    let token = |k: usize| text.get(starts[k] as usize..ends[k] as usize).unwrap_or("");
+    if i == 0 || !folded_word_eq(token(i), "media") || !token(i - 1).eq_ignore_ascii_case("y") {
+        return false;
+    }
+    let after = text[ends[i] as usize..]
+        .trim_start_matches(|c: char| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32));
+    if after.starts_with('%') {
+        return false;
+    }
+    let next = i + 1;
+    // The clause ends here, at a line break or a mark: nothing is left
+    // for the number to count.
+    if next >= starts.len() || !after.starts_with(token(next)) {
+        return true;
+    }
+    if i >= 3 && is_clock_article(token(i - 3)) {
+        return true;
+    }
+    if token(next).eq_ignore_ascii_case("de") || token(next).eq_ignore_ascii_case("del") {
+        let noun = next + 1 + usize::from(next + 1 < starts.len() && is_signed_article(token(next + 1)));
+        return noun < starts.len()
+            && (token(noun).bytes().any(|b| b.is_ascii_digit()) || is_es_time_trigger(token(noun), sole_english));
+    }
+    is_es_time_trigger(token(next), sole_english)
+        || is_time_ctx(text, starts[next] as usize, ends[next] as usize, false)
+        || crate::clock_window::is_clock_qualifier_ctx(text, starts, ends, next, true)
+}
+
 /// Exclusive token index through the noun of `de` / `de la` after an
 /// hour-unit `y media`. `de la cirugía` has to reach the grammar or the
 /// cut-off `de la` is read as a day part and the hours become a clock.
@@ -264,17 +318,7 @@ pub(crate) fn hour_half_noun_end(text: &str, starts: &[u32], ends: &[u32], lo: u
     let Some(media) = (lo..hi).rev().find(|&k| folded_word_eq(token(k), "media")) else {
         return hi;
     };
-    let unit = media.checked_sub(2);
-    if media < lo + 2
-        || !token(media - 1).eq_ignore_ascii_case("y")
-        || !unit.is_some_and(|u| {
-            let t = token(u);
-            t.eq_ignore_ascii_case("h")
-                || t.eq_ignore_ascii_case("hora")
-                || t.eq_ignore_ascii_case("horas")
-                || joined_hour(t)
-        })
-    {
+    if media < lo + 2 || !token(media - 1).eq_ignore_ascii_case("y") || !hour_unit(token(media - 2)) {
         return hi;
     }
     let mut k = media + 1;

@@ -386,6 +386,14 @@ where they choose a reading:
   period (`<= los próximos 3 días`, `> el lunes`), but before a Spanish
   clock or amount this reading decides: `> los 15:00`, a `>` on the line
   above `las 15:00` and `> las 3 horas de espera` bound nothing.
+- In a Spanish query, a half past said without an hour unit is a clock
+  after `la` or `las`, whatever word follows: `a las 9 y media`, `a las
+  tres y media puedes llamar`. With no article the number may count the
+  next word, so `dos y media personas` and `dos y media de azúcar` give
+  no time, while `nueve y media de la noche` and `nueve y media del
+  lunes` are clocks. Hours said with their unit are counted where an
+  event follows: `a las 2 h y media de la cirugía` is two and a half
+  hours.
 - A clock or `now` followed by `or earlier` sets an inclusive upper
   bound unless `earlier` starts a following temporal expression:
   `earlier today`, `earlier yesterday`, `this`, `next` or `last` with a

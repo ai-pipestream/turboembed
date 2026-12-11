@@ -291,3 +291,88 @@ fn glued_half_past_clocks_and_counted_tails() {
     assert_eq!(f.comparison, QueryComparisonOp::Gt);
     assert_eq!((t.kind, t.start_epoch_seconds, t.end_epoch_seconds), (TimeKind::TimeRange, Some(half), None));
 }
+
+/// One row per branch of the half-past reading that nothing above holds:
+/// `desde`, `entre` and `que` as the cue, a joined `9h` opening the
+/// window, and a line break before `y media`.
+#[test]
+fn half_past_cues_joined_ranges_and_line_breaks() {
+    use QueryComparisonOp::{Gte, Lt, Range};
+    let analyzer = analyzer();
+    let (half, nine_thirty, fourteen) = (2 * 3600 + 30 * 60, 9 * 3600 + 30 * 60, 14 * 3600);
+    for (query, comparison, start, end) in [
+        ("desde las 9 h y media", Gte, Some(nine_thirty), None),
+        ("desde las 9 horas y media", Gte, Some(nine_thirty), None),
+        ("desde las 9 h y media hasta las 14 h", Range, Some(nine_thirty), Some(fourteen)),
+        ("entre las 9 h y media y las 14 h", Range, Some(nine_thirty), Some(fourteen)),
+        ("entre las 9 horas y media y las 14 horas", Range, Some(nine_thirty), Some(fourteen)),
+        ("de 9h a 14h", Range, Some(9 * 3600), Some(fourteen)),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+        assert_eq!((f.surface.as_str(), f.comparison), (query, comparison), "{query}");
+        assert_eq!((t.kind, t.start_epoch_seconds, t.end_epoch_seconds), (TimeKind::TimeRange, start, end), "{query}");
+    }
+
+    // After `que` the hours are a clock, not a length of two and a half
+    // hours. `más tarde que` keeps its comparison; `antes que` does not
+    // yet, and gives the plain minute.
+    let plan = analyzer.analyze("m\u{00e1}s tarde que las 2 h y media").unwrap();
+    let [f] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{f:?}") };
+    assert_eq!((f.surface.as_str(), f.comparison), ("m\u{00e1}s tarde que las 2 h y media", QueryComparisonOp::Gt));
+    assert_eq!((t.kind, t.start_epoch_seconds, t.end_epoch_seconds), (TimeKind::TimeRange, Some(half), None));
+    let plan = analyzer.analyze("antes que las 2 horas y media").unwrap();
+    let [f] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{f:?}") };
+    assert_eq!((f.surface.as_str(), f.comparison), ("2 horas y media", Range));
+    assert_eq!((t.kind, t.start_epoch_seconds), (TimeKind::Time, Some(half)));
+
+    // A line break ends the clock: `y media` on the next line adds no
+    // half hour and the bound stays at two.
+    for query in ["hasta las 2h\ny media", "hasta las 2h y\nmedia"] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query:?}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query:?}: {f:?}") };
+        assert_eq!((f.surface.as_str(), f.comparison), ("hasta las 2h", Lt), "{query:?}");
+        assert_eq!(
+            (t.kind, t.start_epoch_seconds, t.end_epoch_seconds),
+            (TimeKind::TimeRange, None, Some(2 * 3600)),
+            "{query:?}"
+        );
+    }
+}
+
+/// A number with no article before it may count what follows `y media`,
+/// so it opens no clock (`spanish_half_past.rs` has the clocks). After an
+/// hour unit the half hour belongs to the unit.
+#[test]
+fn a_counted_y_media_opens_no_clock() {
+    let analyzer = analyzer();
+    for query in ["dos y media personas", "tres y media kilos"] {
+        let plan = analyzer.analyze(query).unwrap();
+        assert!(plan.filters.is_empty(), "{query}: {:?}", plan.filters);
+    }
+    // The unit may be joined to its digits, with any count of digits, and
+    // a noun after the joined unit counts hours as it does after a spaced one.
+    for (query, surface, duration_ms) in [
+        ("hasta las 2horas y media de la cirug\u{00ed}a", "hasta las 2horas y media", 9_000_000),
+        ("123h y media", "123h y media", 123 * 3_600_000 + 1_800_000),
+        ("a las 123horas y media", "123horas y media", 123 * 3_600_000 + 1_800_000),
+        // Every hour abbreviation the Spanish grammar knows keeps its half.
+        ("2hr y media", "2hr y media", 9_000_000),
+        ("2hrs y media de espera", "2hrs y media", 9_000_000),
+        ("2hra y media", "2hra y media", 9_000_000),
+        ("2hras y media", "2hras y media", 9_000_000),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+        assert_eq!(
+            (f.surface.as_str(), t.kind, t.duration_ms),
+            (surface, TimeKind::Duration, Some(duration_ms)),
+            "{query}"
+        );
+    }
+}
