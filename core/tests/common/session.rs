@@ -1,3 +1,5 @@
+use super::*;
+
 /// A session's desc with tuning OFF, so a developer with TURBO_AUTOTUNE set
 /// in their shell still tests the defaults; TURBO_TEST_TUNING=1 turns it
 /// ON instead, for a second pass of the suite with tuned sessions.

@@ -1,0 +1,27 @@
+description = 'Spring AI EmbeddingModel, reranker, document chunker, and Spring Boot auto-configuration over in-process libturbo and remote turbo-kserve.'
+
+dependencies {
+    api project(':turboembed-api')
+    api project(':turboembed-grpc')
+    api libs.spring.ai.model
+    api libs.spring.boot.autoconfigure
+    implementation libs.grpc.netty.shaded
+    testImplementation project(':turboembed-jni')
+    testImplementation libs.spring.boot.test
+    testImplementation libs.assertj.core
+    testImplementation libs.junit.jupiter.api
+    testRuntimeOnly libs.junit.jupiter.engine
+    testRuntimeOnly libs.junit.platform.launcher
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.compilerArgs += ['-Xlint:all', '-Werror']
+}
+
+tasks.named('test', Test) {
+    if (JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_24)) {
+        jvmArgs '--enable-native-access=ALL-UNNAMED'
+    }
+    rootProject.bridgeTestProperties(it, 'jni')
+}

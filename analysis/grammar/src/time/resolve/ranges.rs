@@ -4,6 +4,7 @@
 
 use turbo_analysis_layers::{Date, DateTime, Modifier, TimeGrain, TimeKind};
 
+use super::super::calendar::weekday_of_week;
 use super::super::duration::{Duration, MILLI, Unit};
 use super::super::spec::{Clock, DateSpec, Edge, Meridiem, Point, Range, Shown, TimeOfDay, YearRef};
 use super::super::timex::{Timex, TimexDate, TimexPoint, TimexTime, TimexYear};
@@ -160,6 +161,8 @@ fn date_range(cs: &Choice, se: Edge, gs: TimeGrain, ce: &Choice, ee: Edge, ge: T
     // reading in the past and the start's earlier one in the future.
     let [past, future] = if let Some(pairs) = yearless::pairs(cs, se, ce, ee) {
         pairs
+    } else if let Some(pairs) = weekday_in_start_week(cs, se, gs, ce, ee, ge) {
+        pairs
     } else {
         [
             if pe < ps { (ps, bound(&ce.future, ee, ge)?) } else { (ps, pe) },
@@ -176,6 +179,37 @@ fn date_range(cs: &Choice, se: Edge, gs: TimeGrain, ce: &Choice, ee: Edge, ge: T
         out.push(Moment { timex, span, future: is_future, first: true });
     }
     Some(out)
+}
+
+/// A bare weekday whose own readings both fall before a concrete start
+/// belongs to the start's week: `desde el próximo día hábil hasta el
+/// viernes` ends on that Monday's Friday, as `hasta el viernes` does
+/// after `próximo lunes`. A weekday that still has a reading on or after
+/// the start keeps that reading.
+fn weekday_in_start_week(
+    cs: &Choice,
+    se: Edge,
+    gs: TimeGrain,
+    ce: &Choice,
+    ee: Edge,
+    ge: TimeGrain,
+) -> Option<[(Date, Date); 2]> {
+    let DateTimex::Date(TimexDate::Weekday(wd)) = ce.past.timex else { return None };
+    if !(1..=7).contains(&wd) {
+        return None;
+    }
+    let start = edge_of(cs.future.span?, se, gs)?;
+    if edge_of(cs.past.span?, se, gs)? != start {
+        return None;
+    }
+    let end_past = edge_of(ce.past.span?, ee, ge)?;
+    let end_future = edge_of(ce.future.span?, ee, ge)?;
+    if end_past >= start || end_future >= start {
+        return None;
+    }
+    let end_day = weekday_of_week(start, wd)?;
+    let end = edge_of((end_day, end_day.plus_days(1)?), ee, ge)?;
+    (end >= start).then_some([(start, end), (start, end)])
 }
 
 /// Whether a clock says which half of the day it is in.
@@ -214,8 +248,14 @@ fn clock_pairs(s: &Clock, e: &Clock) -> Vec<(u32, u32, u8, u8)> {
         (false, true) => {
             let eh = e.hours().0[0];
             let et = secs(e, eh);
-            let pick =
-                sh[..sn].iter().copied().filter(|&h| secs(s, h) < et).max_by_key(|&h| secs(s, h)).unwrap_or(sh[0]);
+            // Hour 24 is the end of the day, so every reading of an open
+            // start falls before it. Keep the first reading: `9h` to `24h`
+            // is 09:00 to 24:00.
+            let pick = if eh == 24 {
+                sh[0]
+            } else {
+                sh[..sn].iter().copied().filter(|&h| secs(s, h) < et).max_by_key(|&h| secs(s, h)).unwrap_or(sh[0])
+            };
             let st = secs(s, pick);
             vec![(st, if et <= st { et + 86_400 } else { et }, pick, eh)]
         }
@@ -296,7 +336,10 @@ fn clock_range(start: &Point, end: &Point, now: DateTime) -> Option<(TimeKind, T
                 TimexPoint { date: TimexDate::None, time: clock_timex(eh, &e) },
                 length(st, et)?,
             );
-            let span = Some(Span::Range(Some(Instant::Time(st)), Some(Instant::Time(et % 86_400))));
+            // Hour 24 is 86400s, the next midnight. Folding that to 0 would
+            // name the start of the same day.
+            let end = if eh == 24 { 86_400 } else { et % 86_400 };
+            let span = Some(Span::Range(Some(Instant::Time(st)), Some(Instant::Time(end))));
             out.push(Moment { timex, span, future: true, first: k == 0 });
         }
         return Some((TimeKind::TimeRange, grain, out));
@@ -307,7 +350,9 @@ fn clock_range(start: &Point, end: &Point, now: DateTime) -> Option<(TimeKind, T
         let (day, _) = d.span?;
         for (k, &(st, et, sh, eh)) in pairs.iter().enumerate() {
             let (a, b) = (at(day, st)?, at(day, et)?);
-            let end_date = if b.date() != day { next_day(dt, b.date()) } else { dt };
+            // Hour 24 already names the next midnight on the start's date
+            // (`WXX-1T24`); moving its date too would name a day later.
+            let end_date = if b.date() != day && eh != 24 { next_day(dt, b.date()) } else { dt };
             let sp = if present(start) {
                 point_timex(TimexDate::Present, TimexTime::None)
             } else {

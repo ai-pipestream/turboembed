@@ -6,12 +6,13 @@ use turbo_grammar::TimeAnnotator;
 
 use crate::clock_window::{extend_clock_head, extend_clock_tail, is_clock_qualifier_ctx};
 use crate::lang_model::{
-    COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, is_en_time_trigger, is_es_determiner, is_es_time_trigger,
-    is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation, signed_window_start, splits_weekend,
-    with_lowercase,
+    COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, glued_bound_suffix, is_despues, is_en_time_trigger,
+    is_es_determiner, is_es_time_trigger, is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation,
+    signed_window_start, splits_weekend, with_lowercase,
 };
+use crate::last_verb::is_last_verb_cue;
 use crate::spanish_clock::{
-    clock_article_sign, preceding_clock_sign, spanish_signed_window_end, standalone_clock_sign, starts_colon_clock,
+    clock_article_sign, is_standalone_signed_clock, preceding_clock_sign, spanish_signed_window_end,
 };
 
 fn build_common_phrases(
@@ -47,11 +48,11 @@ pub struct QueryTimeAnnotator {
 
 impl QueryTimeAnnotator {
     pub fn english(reference: Option<DateTime>) -> Self {
-        Self::build(TimeAnnotator::english(), reference, COMMON_EN_TIME_PHRASES, false)
+        Self::build(TimeAnnotator::english_for_queries(), reference, COMMON_EN_TIME_PHRASES, false)
     }
 
     pub fn spanish(reference: Option<DateTime>) -> Self {
-        Self::build(TimeAnnotator::spanish(), reference, COMMON_ES_TIME_PHRASES, true)
+        Self::build(TimeAnnotator::spanish_for_queries(), reference, COMMON_ES_TIME_PHRASES, true)
     }
 
     fn build(
@@ -125,12 +126,12 @@ impl Annotator for QueryTimeAnnotator {
                 is_es_time_trigger(tok, sole_english)
                     || crate::clock_window::spelled_day_after_clock(text, starts, ends, idx, sole_english)
                     || joined_negation(tok).is_some_and(|at| is_es_time_trigger(&tok[at..], sole_english))
+                    || crate::spanish_clock::spaced_hour(text, starts, ends, idx)
+                    || crate::spanish_clock::joined_hour(tok)
+                    || crate::spanish_clock::folded_word_eq(tok, "media")
                     || crate::spanish_clock::range_hour(text, starts, ends, idx)
                     || is_clock_en_punto(idx)
-                    || (has_digit
-                        && starts_colon_clock(&text[s..])
-                        && preceding_clock_sign(text, starts, ends, idx)
-                            .is_some_and(|sign| standalone_clock_sign(text, sign, s)))
+                    || (has_digit && is_standalone_signed_clock(text, starts, ends, idx))
                     || (tok.ends_with(['h', 'H']) && crate::spanish_clock::hour_abbreviation(text, starts, ends, idx))
             } else {
                 num_time || is_en_time_trigger(tok)
@@ -217,6 +218,15 @@ impl Annotator for QueryTimeAnnotator {
                         break;
                     }
                 }
+                // Keep a verb cue in front of a leading `last` (`will last 2 hours`,
+                // `shouldn't last 2 days`) so the grammar reads a duration, not a past range.
+                if lo > 0
+                    && token(lo).eq_ignore_ascii_case("last")
+                    && is_last_verb_cue(token(lo - 1), lo.checked_sub(2).map(token))
+                    && text[ends[lo - 1] as usize..starts[lo] as usize].chars().all(char::is_whitespace)
+                {
+                    lo -= 1;
+                }
             }
             // A window never ends on a signed article: the grammar must see
             // the hour and the word after it to tell `> las 5` at the end
@@ -255,6 +265,11 @@ impl Annotator for QueryTimeAnnotator {
         for (tok_lo, tok_hi, trig_lo, trig_hi) in windows {
             let start = starts[tok_lo] as usize;
             let mut byte_lo = signed_window_start(text, start);
+            // `o más tarde` sits four tokens after the month, so the window
+            // opens on `05` of `2026-05-15` and the year is left behind.
+            if byte_lo == start {
+                byte_lo = include_iso_year(text, byte_lo);
+            }
             // English reads an equals sign as part of a year. An equals
             // sign belonging to a refused comparison stays outside.
             if !self.is_spanish
@@ -294,6 +309,11 @@ impl Annotator for QueryTimeAnnotator {
                                         || with_lowercase(w, is_time_modifier)
                                         // `la mañana` is the morning, not the cached tomorrow.
                                         || self.is_spanish && k + 1 == trig_lo && with_lowercase(w, is_es_determiner)
+                                        // `will last ...` is a verb + duration, not a cached past range.
+                                        || (!self.is_spanish
+                                            && k + 1 == trig_lo
+                                            && token(trig_lo).eq_ignore_ascii_case("last")
+                                            && is_last_verb_cue(w, k.checked_sub(1).map(token)))
                                 });
                             (!outer_matters).then(|| {
                                 let (t_lo, t_hi) = (starts[trig_lo] as usize, ends[trig_hi - 1] as usize);
@@ -336,23 +356,48 @@ impl Annotator for QueryTimeAnnotator {
                         && (word(i - 1, "h") || word(i - 1, "hora") || word(i - 1, "horas"))
                 });
             // A signed Spanish window is parsed a word past its end, and
-            // the suffix rule needs the original right boundary when the
-            // window stops at a token outside the time vocabulary.
+            // a guarded `or earlier` / `or later` suffix lets the grammar
+            // check the source token after it.
             let ends_in_h = word(tok_hi - 1, "h") || crate::spanish_clock::joined_hour(token(tok_hi - 1));
-            let parse_end = if self.is_spanish && ends_in_h {
+            let half_tail = if tok_hi > tok_lo + 1 && (word(tok_hi - 1, "de") || word(tok_hi - 1, "del")) {
+                tok_hi - 1
+            } else {
+                tok_hi
+            };
+            let hour_unit = |k: usize| {
+                word(k, "h") || word(k, "hora") || word(k, "horas") || crate::spanish_clock::joined_hour(token(k))
+            };
+            let ends_in_hour_half = half_tail >= tok_lo + 3
+                && crate::spanish_clock::folded_word_eq(token(half_tail - 1), "media")
+                && word(half_tail - 2, "y")
+                && hour_unit(half_tail - 3);
+            let half_noun = if self.is_spanish {
+                crate::spanish_clock::hour_half_noun_end(text, starts, ends, tok_lo, tok_hi)
+            } else {
+                tok_hi
+            };
+            let parse_end = if half_noun > tok_hi {
+                // `de la cirugía` is outside the time vocabulary. Show it to
+                // the grammar without letting it open a filter of its own.
+                ends[half_noun - 1] as usize
+            } else if self.is_spanish && (ends_in_h || ends_in_hour_half) {
                 // The next two words can make this a duration: `tras la
                 // dosis`, `diarias` or `luego de`. Keep the original window
                 // for emission so the extra context cannot add a filter.
                 ends.get(tok_hi + 1).map_or(text.len(), |&end| end as usize)
-            } else if self.is_spanish && sub_text.contains(['<', '>']) {
+            } else if self.is_spanish && sub_text.contains(['<', '>', '\u{2264}', '\u{2265}', '\u{2a7d}', '\u{2a7e}']) {
+                // `≤`, `≥`, `⩽` and `⩾` sign an article as `<` and `>` do.
                 spanish_signed_window_end(text, starts, ends, tok_lo, tok_hi)
             } else if event_anchor || self.is_spanish && (word(tok_hi - 1, "hora") || word(tok_hi - 1, "horas")) {
                 ends.get(tok_hi + 1).map_or(text.len(), |&end| end as usize)
             } else if !self.is_spanish
                 && tok_hi < n
                 && tok_hi >= tok_lo + 2
-                && text[starts[tok_hi - 2] as usize..ends[tok_hi - 2] as usize].eq_ignore_ascii_case("or")
-                && text[starts[tok_hi - 1] as usize..byte_hi].eq_ignore_ascii_case("earlier")
+                && with_lowercase(token(tok_hi - 2), |connector| {
+                    with_lowercase(token(tok_hi - 1), |suffix| {
+                        connector == "or" && (matches!(suffix, "earlier" | "later") || glued_bound_suffix(suffix))
+                    })
+                })
             {
                 ends[tok_hi] as usize
             } else {
@@ -402,17 +447,53 @@ impl Annotator for QueryTimeAnnotator {
 /// field or a markup tag (`ago> 2017` of `<2 days ago> 2017`, `5">2016`
 /// of `<td class="c 5">2016`) shows the grammar the closing sign without
 /// its opening one.
+///
+/// The mention holds one sign: a `<` or `>` with its own `=`, glued or
+/// spaced, or a Unicode sign. After an ASCII sign, a second `=` belongs
+/// to the operand: English reads `=2016` as a year, so `>= =2016` is
+/// `>=` before that year, and the whole text is asked about the sign
+/// before `=2016`.
 fn refused_sign_operand(text: &str, start: u32, end: u32) -> Option<u32> {
     let surface = &text[start as usize..end as usize];
-    if !surface.starts_with(['<', '>', '\u{2264}', '\u{2265}', '\u{2a7d}', '\u{2a7e}']) {
-        return None;
+    let mut rest = surface.chars();
+    let sign = rest.next().filter(|c| matches!(c, '<' | '>' | '\u{2264}' | '\u{2265}' | '\u{2a7d}' | '\u{2a7e}'))?;
+    let mut operand = rest.as_str().trim_start();
+    if matches!(sign, '<' | '>')
+        && let Some(after_equals) = operand.strip_prefix('=')
+    {
+        operand = after_equals.trim_start();
     }
-    let operand = surface.trim_start_matches(|c: char| {
-        matches!(c, '<' | '>' | '=' | '\u{2264}' | '\u{2265}' | '\u{2a7d}' | '\u{2a7e}') || c.is_whitespace()
-    });
     let operand = end - operand.len() as u32;
     let sign = turbo_grammar::time::comparison_sign(text, operand as usize, end as usize);
     sign.is_none_or(|(at, _)| at != start as usize).then_some(operand)
+}
+
+/// The year of an ISO calendar date when `start` is its month or day.
+/// A window that opens on `05` of `2026-05-15 o más tarde` would otherwise
+/// read `05-15` and leave `2026` out of the mention.
+fn include_iso_year(text: &str, start: usize) -> usize {
+    let bytes = text.as_bytes();
+    let mut at = start;
+    for _ in 0..2 {
+        if at == 0 || bytes.get(at - 1) != Some(&b'-') {
+            return start;
+        }
+        let field_end = at - 1;
+        let mut field_start = field_end;
+        while field_start > 0 && bytes[field_start - 1].is_ascii_digit() {
+            field_start -= 1;
+        }
+        match field_end - field_start {
+            4 => {
+                let boundary = field_start == 0
+                    || (!bytes[field_start - 1].is_ascii_alphanumeric() && bytes[field_start - 1] != b'_');
+                return if boundary { field_start } else { start };
+            }
+            2 => at = field_start,
+            _ => return start,
+        }
+    }
+    start
 }
 
 /// Splits a window before a relation cue that follows a day range
@@ -433,7 +514,9 @@ fn split_before_cues<'t>(
         if spanish {
             is(k, &["posterior"])
                 || is(k, &["a"]) && k + 1 < hi && is(k + 1, &["partir"])
-                || is(k, &["antes", "después", "despues"]) && k + 1 < hi && is(k + 1, &["de", "del"])
+                || with_lowercase(token(k), |w| w == "antes" || is_despues(w))
+                    && k + 1 < hi
+                    && is(k + 1, &["de", "del"])
         } else {
             is(k, &["as"]) && k + 2 < hi && is(k + 1, &["late", "early"]) && is(k + 2, &["as"])
         }

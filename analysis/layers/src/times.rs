@@ -12,7 +12,10 @@
 //! since 1970-01-01T00:00 on the text's own clock (no time zone, no leap
 //! seconds); for [`TimeKind::Time`] and [`TimeKind::TimeRange`], which
 //! name no date, seconds since midnight, so a time range that crosses
-//! midnight ends below its start. A point has its start and no end. An
+//! midnight ends below its start. A start is a second of the day, 0 to
+//! 86399. An end may also be [`DAY_SECONDS`], the end of the day: `hasta
+//! las 24h` ends there and `desde las 9h hasta las 24h` runs from 32400
+//! to 86400. A point has its start and no end. An
 //! open range (`after 2016`) has one of the two. A mention that names a
 //! date relative to a reference (`tomorrow`, `next week`) found no
 //! reference when it has neither and an empty timex: the kind and grain
@@ -284,10 +287,10 @@ impl Times {
     fn check_item(&self, i: usize) -> Result<(), String> {
         let (kind, start, end) = (self.kind[i], self.start[i], self.end[i]);
         if kind.is_time_of_day() {
-            for s in [start, end].into_iter().flatten() {
-                if !(0..DAY_SECONDS).contains(&s) {
-                    return Err(format!("time mention {i} has {s}, not a second of the day"));
-                }
+            // An end may be 24:00, the end of the day; a start may not.
+            let late = start.filter(|s| !(0..DAY_SECONDS).contains(s));
+            if let Some(s) = late.or(end.filter(|e| !(0..=DAY_SECONDS).contains(e))) {
+                return Err(format!("time mention {i} has {s}, not a second of the day"));
             }
         } else if let (Some(s), Some(e)) = (start, end)
             && e < s
@@ -399,6 +402,22 @@ mod tests {
         let mut t = Times::new(ViewId::SOURCE);
         t.push(TimeMention { start: Some(77_400), end: Some(27_000), ..m(0, 4, TimeKind::TimeRange, "x") });
         assert_eq!(t.check(), Ok(()), "a time range may cross midnight");
+        // An end may be 24:00, the end of the day. A start may not, and
+        // one second more is no clock.
+        for (kind, start, end, ok) in [
+            (TimeKind::TimeRange, Some(32_400), Some(DAY_SECONDS), true),
+            (TimeKind::TimeRange, None, Some(DAY_SECONDS), true),
+            (TimeKind::Time, Some(DAY_SECONDS - 1), None, true),
+            (TimeKind::Time, Some(DAY_SECONDS), None, false),
+            (TimeKind::TimeRange, Some(DAY_SECONDS), None, false),
+            (TimeKind::TimeRange, Some(32_400), Some(DAY_SECONDS + 1), false),
+            (TimeKind::TimeRange, None, Some(-1), false),
+            (TimeKind::Time, Some(-1), None, false),
+        ] {
+            let mut t = Times::new(ViewId::SOURCE);
+            t.push(TimeMention { start, end, ..m(0, 4, kind, "T24") });
+            assert_eq!(t.check().is_ok(), ok, "{kind:?} {start:?} {end:?}");
+        }
     }
 
     #[test]

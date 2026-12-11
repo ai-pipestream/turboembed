@@ -25,6 +25,68 @@ that builds four things:
 The embedding library, its backends, precision tiers and design are
 described in [docs/embeddings.md](docs/embeddings.md).
 
+## Performance
+
+Every number below is taken from a committed `turbo-bench` receipt under
+`benchmarks/` ([docs/benchmarks.md](docs/benchmarks.md)). Reproduce batch
+embedding measurements with
+`cargo run --release -p turbo-bench -- record --bundle <bundle-dir> --device <backend>`
+and single-pass range measurements with
+`cargo run --release -p turbo-bench -- ranges --bundle <bundle-dir> --device <backend>`.
+
+### Batch embedding (`sentence-transformers/all-MiniLM-L6-v2`, 32 mixed rows, max seq 256, 1,353 live tokens)
+
+| Hardware | Backend / dtype | TurboEmbed p50 (p99) | Throughput | Reference on same rows | Min cosine | Receipt |
+|---|---|---|---|---|---|---|
+| NVIDIA RTX 4080 SUPER | CUDA F16 | 0.556 ms (0.676 ms) | 57,202 rows/s | TEI 1.8.3 F16: 2.428 ms (12,831 rows/s); TensorRT 11.2.1 F16: 2.264 ms (13,941 rows/s) | 0.999994 | [rtx4080super](benchmarks/records/rtx4080super.cuda.embed.fastest.all-minilm-l6-v2-0f17adc4.4f703b073aec.json) (`4f703b073aec`) |
+| Intel Arc Pro B70 | Level Zero F16 | 0.858 ms (0.994 ms) | 37,006 rows/s | OpenVINO 2026.4.0 GPU: 4.44 ms (6,576 rows/s) | 0.999999 | [b70](benchmarks/records/b70.levelzero.embed.fastest.all-minilm-l6-v2-0f17adc4.63c64065f42f.json) (`63c64065f42f`) |
+| Apple M2 | Metal F16 | 18.51 ms (21.10 ms) | 1,707 rows/s | TEI 1.8.3 F16: 657.48 ms (38.7 rows/s) | 1.000000 | [m2](benchmarks/records/m2.metal.embed.fastest.all-minilm-l6-v2-3c305237.ca4c817ffc18.json) (`ca4c817ffc18`) |
+| AMD Ryzen 9 9950X (16 threads) | CPU F32 | 18.73 ms (19.01 ms) | 1,709 rows/s | TEI 1.9.4 F32 (same 16 CPUs): 146.67 ms (229.6 rows/s) | 1.000000 | [x86-64](benchmarks/records/x86-64-4d6f19dd.cpu.embed.model.all-minilm-l6-v2-0f17adc4.9048085a78b8.json) (`9048085a78b8`) |
+
+References are not like-for-like timings: TEI figures are end-to-end HTTP round trips (POST /embed including serialization), TensorRT/OpenVINO figures are padded-batch kernel timings over 8,192 padded tokens where TurboEmbed computes 1,353 packed live tokens, and TurboEmbed figures are in-process library calls. Throughput is mean-walled (rows × iterations / total time), shown beside p50 latency.
+
+### Single-pass chunk vectors (`turbo_embed_write_ranges` vs separate chunk-then-embed, `all-MiniLM-L6-v2`)
+
+| Hardware | Shape | Single-pass ranges p50 | Separate chunk rows p50 | Speedup | Chunk min cosine | Receipt |
+|---|---|---|---|---|---|---|
+| NVIDIA RTX 4080 SUPER (CUDA F16) | 32 x 256 -> 4 x 64-token chunks | 1.603 ms | 1.870 ms | 1.17x | 0.69 | [rtx4080super ranges](benchmarks/ranges/rtx4080super.cuda.ranges.fastest.all-minilm-l6-v2-0f17adc4.0dbcc9b44977.json) (`0dbcc9b44977`) |
+| Intel Arc Pro B70 (Level Zero F16) | 32 x 256 -> 4 x 64-token chunks | 3.277 ms | 3.693 ms | 1.13x | 0.69 | [b70 ranges](benchmarks/ranges/b70.levelzero.ranges.fastest.all-minilm-l6-v2-0f17adc4.68eda0efc041.json) (`68eda0efc041`) |
+| Intel AI Boost (NPU F16) | 1 x 128 -> 2 x 64-token chunks | 3.918 ms | 7.774 ms | 1.98x | 0.79 | [arl-npu ranges](benchmarks/ranges/arl-npu.npu.ranges.fastest.all-minilm-l6-v2-da08a0f9.db0514120b6a.json) (`db0514120b6a`) |
+| Hailo-10H (INT8) | 32 x 128 -> 2 x 64-token chunks | 42.27 ms | 68.46 ms | 1.62x | 0.76 | [hailo10h ranges](benchmarks/ranges/hailo10h.hailo.ranges.fastest.all-minilm-l6-v2-e57c4f36.89e6a6ae0150.json) (`89e6a6ae0150`) |
+
+Range chunk vectors are pooled from the full-row forward pass and differ from standalone chunk embeddings (min cosine shown); the speedup is for range-pooled vectors, not identical outputs. Whole-row ranges match exactly (`whole_row_max_abs_diff: 0.0` in the receipts). The B70 ranges row has extreme outliers (p99 47.2 ms, mean 10.8 ms against the 3.28 ms p50); see its receipt.
+
+## Runnable examples
+
+Examples under `examples/` (the vector-store recipes are payload-generation
+smoke tests against `testdata/tiny-bert-bundle` with no external credentials
+and no live server; see each README):
+
+- [examples/docling](examples/docling/Cargo.toml): docling JSON to DP chunks, vectors, entities and exact offsets ([docs/integration.md](docs/integration.md))
+- [examples/pgvector](examples/pgvector/README.md): DP chunking, single-pass range vectors and SPLADE sparse terms (`SparseAnnotator`) for PostgreSQL `pgvector` hybrid RRF
+- [examples/qdrant](examples/qdrant/README.md): direct passage dense vectors and calibrated `u8`-quantized SPLADE sparse impacts (`SparseAnnotator` + `ImpactQuantizer`) for Qdrant hybrid prefetch + RRF
+- [examples/opensearch](examples/opensearch/README.md): BM25 + SPLADE `rank_features` + `knn_vector` hybrid projection paired with a live in-process `turbo-kserve` `RerankAndHighlight` gRPC call
+
+## Scope and non-goals
+
+TurboEmbed serves encoder-side workloads: dense embeddings
+(`TURBO_TASK_EMBED`), sparse terms (SPLADE), per-token vectors, passage
+reranking (`TURBO_TASK_RERANK`), extractive question answering
+(`TURBO_TASK_EXTRACTIVE_QA`), and the document analysis and NLP layers.
+
+Autoregressive text generation and chat completions are out of scope.
+Generation requires a KV cache manager, sampling, long-lived streaming
+sessions and continuous batching that do not fit a sealed
+bidirectional-encoder runtime. Image and audio endpoints are not served
+either while multimodal encoder and audio directions remain separate
+research tracks. In a retrieval-augmented stack, pair a dedicated
+generation server for answers with TurboEmbed for retrieval, reranking,
+extraction and document analysis.
+
+Revisit rule: this boundary would only be reopened for a dedicated
+bidirectional-to-decoder family, such as small sequence-to-sequence
+models for query rewriting or structured extraction.
+
 ## Inference library
 
 The C API has three tasks:
@@ -391,7 +453,7 @@ release.md.
 | Path | What it is |
 |---|---|
 | `clients/rust` | `turbo-client`, unified Rust thick client combining in-process lexical/NLP analysis, local `libturbo` sessions, and pooled `turbo-kserve` gRPC offload ([README](clients/rust/README.md)) |
-| `clients/python` | `turboembed-proto`, generated Python gRPC stubs for every service ([README](clients/python/README.md)) |
+| `clients/python` | `turboembed`, the Python client library over the gRPC API (embeddings, reranking, document analysis), and `turboembed-proto`, generated Python gRPC stubs for every service ([README](clients/python/README.md)) |
 | `clients/java` | `ai.pipestream:turboembed-grpc`, generated Java gRPC stubs |
 | `clients/java-api` | `ai.pipestream:turboembed-api`, the in-process Java API (Java 21+) shared by both native bridges ([README](clients/java-api/README.md)) |
 | `clients/java-panama` | `ai.pipestream:turboembed-panama`, the `libturbo` binding through the Foreign Function and Memory API (Java 25+) ([README](clients/java-panama/README.md)) |
@@ -417,7 +479,7 @@ Clients in other languages are generated from `server/proto`
 | `demo/` | `turbo-kserve-demo` |
 | `clients/` | Python and Java gRPC stubs and the Java in-process bindings (Client libraries, above) |
 | `zoo-remote/` | `turbo-zoo-remote`, remote model sources for the zoo |
-| `examples/` | example programs (`examples/docling`) |
+| `examples/` | example programs (`examples/docling`, `examples/pgvector`, `examples/qdrant`, `examples/opensearch`) |
 | `scripts/` | machine setup (`scripts/setup/`), web build and end-to-end scripts, and stub packaging |
 | `analysis/core`, `analysis/layers` | the document model, views, alignments and shared layer types |
 | `analysis/unicode`, `analysis/encoding`, `analysis/zstd`, `analysis/normalize` | text input and normalization |

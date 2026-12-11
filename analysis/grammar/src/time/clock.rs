@@ -26,7 +26,7 @@ pub enum Shown {
 /// A time of day as written.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Clock {
-    /// 0 to 23 for a 24-hour time, 1 to 12 (or 0) otherwise.
+    /// 0 to 24 for a 24-hour time (24 only at 24:00:00), 1 to 12 (or 0) otherwise.
     pub hour: u8,
     pub minute: u8,
     pub second: u8,
@@ -37,13 +37,24 @@ pub struct Clock {
 impl Clock {
     pub fn new(hour: u8, minute: u8, second: u8, shown: Shown, meridiem: Meridiem) -> Option<Clock> {
         let max_hour = if matches!(meridiem, Meridiem::Am | Meridiem::Pm) { 12 } else { 24 };
-        (hour <= max_hour && minute < 60 && second < 60).then_some(Clock { hour, minute, second, shown, meridiem })
+        let valid_24 = hour < 24 || (minute == 0 && second == 0);
+        (hour <= max_hour && valid_24 && minute < 60 && second < 60).then_some(Clock {
+            hour,
+            minute,
+            second,
+            shown,
+            meridiem,
+        })
     }
 
-    /// The hours of the day, 0 to 23, the clock reads as: one, or two when
+    /// The hours of the day, 0 to 24, the clock reads as: one, or two when
     /// the half of the day is open (`5` is 5 and 17, `12` is 12 and 0).
+    /// Hour 24 stays 24 so a dated clock resolves to the end of that day.
     pub fn hours(self) -> ([u8; 2], usize) {
-        let h = self.hour % 24;
+        if self.hour == 24 {
+            return ([24, 24], 1);
+        }
+        let h = self.hour;
         match self.meridiem {
             Meridiem::Day => ([h, h], 1),
             Meridiem::Am => ([h % 12, 0], 1),
@@ -159,6 +170,11 @@ mod tests {
         assert_eq!(c(17, Meridiem::Day).with(Meridiem::Am).hours().0[0], 17);
         assert!(Clock::new(13, 0, 0, Shown::Hour, Meridiem::Pm).is_none());
         assert!(Clock::new(9, 60, 0, Shown::Minute, Meridiem::Day).is_none());
+        assert!(Clock::new(24, 1, 0, Shown::Minute, Meridiem::Day).is_none());
+        assert!(Clock::new(24, 0, 1, Shown::Second, Meridiem::Day).is_none());
+        assert!(Clock::new(24, 0, 0, Shown::Hour, Meridiem::Day).is_some());
+        assert_eq!(c(24, Meridiem::Day).hours(), ([24, 24], 1));
+        assert_eq!(c(24, Meridiem::Day).seconds_at(24), 86_400);
         assert_eq!(c(7, Meridiem::Day).seconds_at(7), 25_200);
     }
 }

@@ -1,4 +1,4 @@
-use turbo_analysis::ViewId;
+use turbo_analysis::{Layer, ViewId};
 use turbo_analysis_layers::{DateTime, TimeKind};
 use turbo_grammar::TimeAnnotator;
 
@@ -15,9 +15,16 @@ fn assert_mention_at(
     timex: &str,
 ) {
     let times = annotator.find(text, ViewId::SOURCE, reference);
+    assert_eq!(times.check(), Ok(()), "{text}");
     let rows: Vec<_> =
         times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex)).collect();
     assert_eq!(rows, [(span, kind, timex)], "{text}");
+    // The surface match is the first copy of that text, so a repeated word
+    // (`a la una de una cirugía`) cannot hide a span on the second copy.
+    let start = text.find(span).unwrap_or_else(|| panic!("span missing from {text}"));
+    let mut ranges = times.spans.iter().map(|(_, s)| s.range());
+    assert_eq!(ranges.next(), Some(start..start + span.len()), "{text}");
+    assert_eq!(ranges.next(), None, "{text}");
 }
 
 #[test]
@@ -272,6 +279,99 @@ fn spanish_hour_words_before_a_number_in_words_stay_durations() {
     }
 }
 
+/// Without a month, a spelled cardinal after a bare `de` (`a las 6 de una
+/// cirugía`) is not a day of the month, while digits (`a las siete del 15`),
+/// ordinals (`a las 6 del primero`), spelled days after `del` (`a las seis
+/// del quince`) and month-qualified dates (`a las 6 del dos de mayo`) still
+/// date the clock.
+#[test]
+fn spanish_clocks_before_spelled_cardinals_do_not_become_days() {
+    let annotator = TimeAnnotator::spanish();
+    let reference = Some(DateTime::parse("2024-01-01T12:00").unwrap());
+    for (text, span, kind, timex) in [
+        ("a las 6 de una cirugía", "6", TimeKind::Time, "T06"),
+        ("a las 6 de un paciente", "6", TimeKind::Time, "T06"),
+        ("a las 6 de dos dosis", "6", TimeKind::Time, "T06"),
+        ("a las 6:30 de una cirugía", "6:30", TimeKind::Time, "T06:30"),
+        ("a las 6:30 de dos dosis", "6:30", TimeKind::Time, "T06:30"),
+        ("a las siete del 15", "siete del 15", TimeKind::DateTime, "XXXX-XX-15T07"),
+        ("a las 6:30 del 15", "6:30 del 15", TimeKind::DateTime, "XXXX-XX-15T06:30"),
+        ("a las 6 del primero", "6 del primero", TimeKind::DateTime, "XXXX-XX-01T06"),
+        ("a las 6:30 del primero", "6:30 del primero", TimeKind::DateTime, "XXXX-XX-01T06:30"),
+        ("a las 6 del dos de mayo", "6 del dos de mayo", TimeKind::DateTime, "XXXX-05-02T06"),
+        ("a las 6:30 del dos de mayo", "6:30 del dos de mayo", TimeKind::DateTime, "XXXX-05-02T06:30"),
+        ("a las seis del quince", "seis del quince", TimeKind::DateTime, "XXXX-XX-15T06"),
+        ("a las 6:30 del veinte", "6:30 del veinte", TimeKind::DateTime, "XXXX-XX-20T06:30"),
+        ("a las 7 del treinta y uno", "7 del treinta y uno", TimeKind::DateTime, "XXXX-XX-31T07"),
+    ] {
+        assert_mention_at(&annotator, reference, text, span, kind, timex);
+    }
+}
+
+/// Boundaries around the spelled-cardinal refusal: the rest of the cardinals
+/// the number grammar spells through 31, feminine and masculine nouns, a
+/// following verb, `de` against `del`, a month after the spelled day, the
+/// spelled day `uno`, and combining accents. The span is the hour's own bytes.
+#[test]
+fn spanish_spelled_day_boundaries_keep_the_hour_bytes() {
+    let annotator = TimeAnnotator::spanish();
+    let reference = Some(DateTime::parse("2024-01-01T12:00").unwrap());
+    for (cardinal, noun) in [
+        ("tres", "pacientes"),
+        ("tres", "enfermeras"),
+        ("cuatro", "cajas"),
+        ("diez", "dosis"),
+        ("quince", "dosis"),
+        ("dieciséis", "dosis"),
+        ("diecisiete", "casos"),
+        ("veinte", "dosis"),
+        ("veintiún", "pacientes"),
+        ("veintiuna", "dosis"),
+        ("veintidós", "dosis"),
+        ("veintitrés", "casos"),
+        ("veintiséis", "dosis"),
+        ("treinta", "dosis"),
+        ("treinta y un", "pacientes"),
+        ("treinta y una", "cirugías"),
+    ] {
+        let text = format!("a las 6 de {cardinal} {noun}");
+        assert_mention_at(&annotator, reference, &text, "6", TimeKind::Time, "T06");
+    }
+    for (text, span, kind, timex) in [
+        ("a las 6 de tres", "6", TimeKind::Time, "T06"),
+        ("a las 6 de treinta y uno", "6", TimeKind::Time, "T06"),
+        ("a las seis de una cirugía", "seis", TimeKind::Time, "T06"),
+        ("a las seis y media de una cirugía", "seis y media", TimeKind::Time, "T06:30"),
+        ("a las 6:30 de tres dosis", "6:30", TimeKind::Time, "T06:30"),
+        ("a la una de una cirugía", "una", TimeKind::Time, "T01"),
+        ("a las dos de dos dosis", "dos", TimeKind::Time, "T02"),
+        ("a las 6 de una empieza", "6", TimeKind::Time, "T06"),
+        ("a las 6 de dos comienza la cirugía", "6", TimeKind::Time, "T06"),
+        ("a las 6 DE una cirugía", "6", TimeKind::Time, "T06"),
+        ("a las 6 de una cirugi\u{301}a", "6", TimeKind::Time, "T06"),
+        ("a las 6 de diecise\u{301}is dosis", "6", TimeKind::Time, "T06"),
+        ("a las 6 de veintiu\u{301}n pacientes", "6", TimeKind::Time, "T06"),
+        ("a las 6 de treinta y u\u{301}na cirugías", "6", TimeKind::Time, "T06"),
+        ("a las 6 de dos de mayo", "6 de dos de mayo", TimeKind::DateTime, "XXXX-05-02T06"),
+        ("a las 6 de uno de mayo", "6 de uno de mayo", TimeKind::DateTime, "XXXX-05-01T06"),
+        ("a las 6 de primero", "6", TimeKind::Time, "T06"),
+        ("a las 6 de 15 dosis", "6", TimeKind::Time, "T06"),
+        ("a las 6 de primera dosis", "6", TimeKind::Time, "T06"),
+        ("a las 6 de 1ª dosis", "6", TimeKind::Time, "T06"),
+        ("a las 6 de 1º", "6", TimeKind::Time, "T06"),
+        ("a las 6 de la tarde de 2º turno", "6 de la tarde", TimeKind::Time, "T18"),
+        ("a las 6 del 1º", "6 del 1º", TimeKind::DateTime, "XXXX-XX-01T06"),
+        ("a las 6 de la tarde del 2º", "6 de la tarde del 2º", TimeKind::DateTime, "XXXX-XX-02T18"),
+        ("a las 6 de 1º de mayo", "6 de 1º de mayo", TimeKind::DateTime, "XXXX-05-01T06"),
+        ("a las 6 del uno", "6 del uno", TimeKind::DateTime, "XXXX-XX-01T06"),
+        ("a las seis del uno", "seis del uno", TimeKind::DateTime, "XXXX-XX-01T06"),
+        ("a las 6 DEL quince", "6 DEL quince", TimeKind::DateTime, "XXXX-XX-15T06"),
+        ("a las 6 del diecise\u{301}is", "6 del diecise\u{301}is", TimeKind::DateTime, "XXXX-XX-16T06"),
+    ] {
+        assert_mention_at(&annotator, reference, text, span, kind, timex);
+    }
+}
+
 #[test]
 fn spaced_h_after_an_hour_takes_the_same_clock_context_as_horas() {
     let annotator = TimeAnnotator::spanish();
@@ -327,5 +427,82 @@ fn spanish_clock_takes_the_date_on_the_next_line() {
         ("a las 14h\ndel martes", "14h\ndel martes", "XXXX-WXX-2T14"),
     ] {
         assert_mention_at(&annotator, reference, text, span, TimeKind::DateTime, timex);
+    }
+}
+
+/// `a las 24h` / `24 h` / `24 horas` before a date or part of the day is
+/// the end of that day (`T24`, next day's `00:00`; midnight, second 0,
+/// with no date), while bare `a las 24h` or counted 24 hours stay `PT24H`.
+#[test]
+fn spanish_hour_24_is_end_of_day_before_a_date_or_day_part() {
+    let annotator = TimeAnnotator::spanish();
+    let reference = Some(DateTime::parse("2026-05-10T12:00").unwrap());
+    let may_16 = DateTime::parse("2026-05-16T00:00").unwrap().local_seconds();
+    let tuesday = DateTime::parse("2026-05-12T00:00").unwrap().local_seconds();
+    for unit in ["h", " h", " horas"] {
+        let bare = format!("a las 24{unit}");
+        assert_mention_at(&annotator, reference, &bare, &format!("24{unit}"), TimeKind::Duration, "PT24H");
+
+        for (tail, kind, timex, expected_start) in [
+            ("del 15 de mayo de 2026", TimeKind::DateTime, "2026-05-15T24", Some(may_16)),
+            ("del lunes", TimeKind::DateTime, "XXXX-WXX-1T24", Some(tuesday)),
+            // With no date, the start at hour 24 is midnight, second 0.
+            ("de la noche", TimeKind::Time, "T24", Some(0)),
+        ] {
+            let text = format!("a las 24{unit} {tail}");
+            let expected_span = format!("24{unit} {tail}");
+            let times = annotator.find(&text, ViewId::SOURCE, reference);
+            assert_eq!(times.check(), Ok(()), "{text}");
+            let rows: Vec<_> = times
+                .spans
+                .iter()
+                .map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex, times.get(i).start))
+                .collect();
+            assert_eq!(rows, [(expected_span.as_str(), kind, timex, expected_start)], "{text}");
+        }
+
+        // Counted or non-date tails keep the 24-hour duration.
+        for tail in ["del ingreso", "de la cirugía", "diarias", "en la sala"] {
+            let text = format!("a las 24{unit} {tail}");
+            assert_mention_at(&annotator, reference, &text, &format!("24{unit}"), TimeKind::Duration, "PT24H");
+        }
+    }
+}
+
+/// `a las 0h` / `0 h` / `0 horas` before a month, holiday or season keeps
+/// midnight (`T00`) beside the calendar mention, while elapsed zero hours
+/// before an event still emit no time mention.
+#[test]
+fn spanish_hour_0_keeps_midnight_before_a_month_holiday_or_season() {
+    let annotator = TimeAnnotator::spanish();
+    let reference = Some(DateTime::parse("2026-05-10T12:00").unwrap());
+    for zero in ["0", "00"] {
+        for unit in ["h", " h", " horas"] {
+            let clock_span = format!("{zero}{unit}");
+            for (tail, date_span, date_kind, date_timex) in [
+                ("de mayo", "mayo", TimeKind::DateRange, "XXXX-05"),
+                ("de navidad", "navidad", TimeKind::Date, "XXXX-12-25"),
+                ("de verano", "verano", TimeKind::DateRange, "SU"),
+                ("de enero de 2027", "enero de 2027", TimeKind::DateRange, "2027-01"),
+            ] {
+                let text = format!("a las {clock_span} {tail}");
+                let times = annotator.find(&text, ViewId::SOURCE, reference);
+                let rows: Vec<_> = times
+                    .spans
+                    .iter()
+                    .map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex))
+                    .collect();
+                assert_eq!(
+                    rows,
+                    [(clock_span.as_str(), TimeKind::Time, "T00"), (date_span, date_kind, date_timex)],
+                    "{text}"
+                );
+            }
+            for event in ["de nacer", "de la cirugía", "de este tratamiento", "del alta"] {
+                let text = format!("a las {clock_span} {event}");
+                let times = annotator.find(&text, ViewId::SOURCE, reference);
+                assert!(times.kind.is_empty(), "{text}: {:?}", times.kind);
+            }
+        }
     }
 }

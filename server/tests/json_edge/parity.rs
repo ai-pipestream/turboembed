@@ -99,9 +99,10 @@ async fn token_inputs_answer_the_vectors_and_tokens_of_model_infer() {
 }
 
 /// The tiny bundle declaring Matryoshka widths 8 and 16 under its own 32.
-fn matryoshka() -> PathBuf {
+/// `tag` keeps the directories of tests that run side by side apart.
+pub(crate) fn matryoshka(tag: &str) -> PathBuf {
     let dir =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../target/json-edge-tests/mrl-{}", std::process::id()));
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../target/json-edge-tests/{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     for f in ["tokenizer.json", "reference/reference.safetensors", "weights/model.safetensors"] {
         std::fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
@@ -118,7 +119,7 @@ fn matryoshka() -> PathBuf {
 /// not declare is the call's refusal, a 400 a client does not retry.
 #[tokio::test]
 async fn dimensions_is_the_output_dim_of_model_infer() {
-    let bundle = matryoshka();
+    let bundle = matryoshka("mrl");
     let (s, mut c, addr) = serve_edge(vec![model(&bundle, 1)], MAX, Serve::default()).await;
     let name = bundle.file_name().unwrap().to_str().unwrap().to_owned();
     let infer = |dim: i64| {

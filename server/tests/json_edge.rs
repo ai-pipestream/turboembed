@@ -4,11 +4,15 @@
 //! limits, lanes and deadlines. The listener is off unless asked for.
 
 // The fixtures' fingerprint helpers are for the release tests.
+#[path = "json_edge/bounds.rs"]
+mod bounds;
 #[allow(dead_code)]
 #[path = "pii_release/certs.rs"]
 mod certs;
 #[path = "json_edge/chunks.rs"]
 mod chunks;
+#[path = "json_edge/cohere_embed.rs"]
+mod cohere_embed;
 #[path = "common/mod.rs"]
 mod common;
 #[path = "json_edge/guards.rs"]
@@ -17,18 +21,23 @@ mod guards;
 mod http;
 #[path = "kserve/mod.rs"]
 mod kserve;
+#[path = "json_edge/lanes.rs"]
+mod lanes;
 #[path = "json_edge/parity.rs"]
 mod parity;
 #[path = "json_edge/rerank.rs"]
 mod rerank;
 #[path = "json_edge/secure.rs"]
 mod secure;
+#[path = "json_edge/timeouts.rs"]
+mod timeouts;
 
 use std::net::SocketAddr;
 
 use kserve::*;
 
 pub const EMBEDDINGS: &str = turbo_kserve::edge::EMBEDDINGS;
+pub const COHERE_EMBED: &str = turbo_kserve::edge::COHERE_EMBED;
 pub const MODELS: &str = turbo_kserve::edge::MODELS;
 pub const RERANK: &str = turbo_kserve::edge::RERANK;
 pub const CHUNKS: &str = turbo_kserve::edge::CHUNKS;

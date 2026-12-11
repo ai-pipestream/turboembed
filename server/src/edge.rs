@@ -1,11 +1,13 @@
 //! The external HTTP/JSON edge (`--http-listen`, off by default;
 //! docs/http-json.md): third-party wire formats for callers outside the
-//! system, each route a thin adapter over one gRPC call the server
-//! already answers. `POST /v1/embeddings` is ModelInfer and
-//! `GET /v1/models` is Capabilities, in the OpenAI spelling;
-//! `POST /v1/rerank` is RerankAndHighlight in the Cohere and Jina
-//! spelling; `POST /v1/chunks` is AnalyzeDocumentProgressive over the
-//! chunking steps.
+//! system, each route a thin adapter over a gRPC call the server already
+//! answers. `POST /v1/embeddings` is ModelInfer and `GET /v1/models` is
+//! Capabilities, in the OpenAI spelling; `POST /v1/rerank` is
+//! RerankAndHighlight in the Cohere and Jina spelling; `POST /v1/chunks` is
+//! AnalyzeDocumentProgressive over the chunking steps. `POST /v2/embed` is
+//! ModelInfer in the Cohere v2 spelling, running one ModelInfer pass per
+//! distinct quantization requested (up to three encoder runs over the same
+//! texts), all under one shared deadline and counted once in the RPC metrics.
 //!
 //! The rules (AGENTS.md): the gRPC API comes first, so a route adds no
 //! feature and computes nothing, and what it needs from a call is in the
@@ -21,14 +23,14 @@
 
 mod calls;
 mod chunks;
+mod cohere_embed;
 mod embeddings;
 mod error;
-mod json;
+pub(crate) mod json;
 mod listen;
 mod models;
 mod rerank;
 
-use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
@@ -52,6 +54,10 @@ use crate::tls::TlsConfig;
 /// `POST`: an OpenAI embeddings request, answered by ModelInfer.
 pub const EMBEDDINGS: &str = "/v1/embeddings";
 
+/// `POST`: a Cohere v2 embed request, answered by one ModelInfer per distinct
+/// quantization requested (up to three passes).
+pub const COHERE_EMBED: &str = "/v2/embed";
+
 /// `GET`: the OpenAI model list, read from Capabilities. `GET` of a name
 /// under it answers that one model.
 pub const MODELS: &str = "/v1/models";
@@ -66,7 +72,7 @@ pub const CHUNKS: &str = "/v1/chunks";
 
 /// Every route the edge answers. The tree check that nothing in the
 /// workspace calls the edge reads this list.
-pub const ROUTES: [&str; 4] = [EMBEDDINGS, MODELS, RERANK, CHUNKS];
+pub const ROUTES: [&str; 5] = [EMBEDDINGS, COHERE_EMBED, MODELS, RERANK, CHUNKS];
 
 /// The gRPC calls the routes make: what a request's bearer token is
 /// checked for, and what it is counted as.
@@ -83,21 +89,36 @@ const BODY_IDLE: Duration = Duration::from_secs(30);
 /// What a request asks for.
 enum Route {
     Embeddings,
+    CohereEmbed,
     Rerank,
     Chunks,
     Models,
     /// The percent-decoded name under `/v1/models/`.
     Model(String),
+    /// An OpenAI generation or media route this server does not serve
+    /// (`/v1/chat/completions`, `/v1/completions`, `/v1/responses`,
+    /// `/v1/audio/*`, `/v1/images/*`).
+    UnsupportedOpenAi,
     /// A route's path with a method it does not take, and the one it does.
     WrongMethod(&'static str),
     Unknown,
 }
 
+fn is_unsupported_openai(path: &str) -> bool {
+    matches!(path, "/v1/chat/completions" | "/v1/completions" | "/v1/responses")
+        || path.strip_prefix("/v1/audio/").is_some_and(|rest| !rest.is_empty())
+        || path.strip_prefix("/v1/images/").is_some_and(|rest| !rest.is_empty())
+}
+
 impl Route {
     fn of(method: &Method, path: &str) -> Route {
+        if is_unsupported_openai(path) {
+            return Route::UnsupportedOpenAi;
+        }
         let model = path.strip_prefix(MODELS).and_then(|rest| rest.strip_prefix('/')).filter(|id| !id.is_empty());
         let (route, takes) = match (path, model) {
             (EMBEDDINGS, _) => (Route::Embeddings, Method::POST),
+            (COHERE_EMBED, _) => (Route::CohereEmbed, Method::POST),
             (RERANK, _) => (Route::Rerank, Method::POST),
             (CHUNKS, _) => (Route::Chunks, Method::POST),
             (MODELS, _) => (Route::Models, Method::GET),
@@ -121,11 +142,11 @@ impl Route {
     /// server has any.
     fn grpc_path(&self) -> &'static str {
         match self {
-            Route::Embeddings => MODEL_INFER,
+            Route::Embeddings | Route::CohereEmbed => MODEL_INFER,
             Route::Rerank => RERANK_AND_HIGHLIGHT,
             Route::Chunks => ANALYZE_PROGRESSIVE,
             Route::Models | Route::Model(_) => CAPABILITIES,
-            Route::WrongMethod(_) | Route::Unknown => "",
+            Route::UnsupportedOpenAi | Route::WrongMethod(_) | Route::Unknown => "",
         }
     }
 }
@@ -155,7 +176,7 @@ impl Edge {
         }
     }
 
-    async fn answer(&self, req: Request<Body>) -> Response<Body> {
+    pub(super) async fn answer(&self, req: Request<Body>) -> Response<Body> {
         let (parts, body) = req.into_parts();
         let route = Route::of(&parts.method, parts.uri.path());
         let call = route.grpc_path();
@@ -168,13 +189,24 @@ impl Edge {
         let mut gone = Gone { edge: self, call, start, deadline: None, answered: false };
         let out = match route {
             Route::Embeddings => self.embeddings(&parts.headers, body, &mut gone).await,
+            Route::CohereEmbed => self.cohere_embed(&parts.headers, body, &mut gone).await,
             Route::Rerank => self.rerank(&parts.headers, body, &mut gone).await,
             Route::Chunks => self.chunks(&parts.headers, body, &mut gone).await,
             Route::Models => self.capabilities().map(|caps| models::list(&caps)),
             Route::Model(id) => self.capabilities().and_then(|caps| models::one(&caps, &id)),
+            Route::UnsupportedOpenAi => {
+                let message = format!(
+                    "{} is not implemented: text generation, chat completions and media endpoints are not served by turbo-kserve (see README.md, Scope and non-goals, and docs/http-json.md); supported routes are POST {EMBEDDINGS}, POST {RERANK}, POST {CHUNKS} and GET {MODELS}",
+                    parts.uri.path()
+                );
+                // Read the body first. A client that sends it before reading
+                // otherwise gets a reset once the unread bytes pass the
+                // socket buffer, and never sees this 501.
+                self.discard_body(body).await.and(Err(Refusal::not_implemented(message)))
+            }
             Route::WrongMethod(takes) => Err(Refusal::method(takes)),
             Route::Unknown => Err(Refusal::not_found(format!(
-                "no route {} {}; the routes are POST {EMBEDDINGS}, POST {RERANK}, POST {CHUNKS} and GET {MODELS}",
+                "no route {} {}; the routes are POST {EMBEDDINGS}, POST {COHERE_EMBED}, POST {RERANK}, POST {CHUNKS} and GET {MODELS}",
                 parts.method,
                 parts.uri.path()
             ))),
@@ -183,21 +215,44 @@ impl Edge {
         self.counted(call, start, out)
     }
 
-    /// The response of `out`, counted as one `call` when the request was
-    /// for a route.
+    /// The response of `out`, counted as one `call`, or `_OTHER` when the
+    /// request matched no route.
     fn counted(&self, call: &'static str, start: Instant, out: Result<String, Refusal>) -> Response<Body> {
         let (code, response) = match out {
             Ok(json) => (Code::Ok, ok(json)),
             Err(refusal) => (refusal.grpc, refusal.response()),
         };
-        if !call.is_empty() {
-            self.state.metrics.record_rpc(&call[1..], code, start.elapsed());
-        }
+        self.state.metrics.record_rpc(metric_method(call), code, start.elapsed());
         response
     }
 
     fn capabilities(&self) -> Result<crate::proto::result::CapabilitiesResponse, Refusal> {
         crate::capabilities::listing(&self.state).map_err(|f| Refusal::from_status(&crate::status::to_status(&f, &[])))
+    }
+
+    /// Discards a refused route's body, up to the message limit. The bytes
+    /// are not parsed and no model is called. They have to be read so a
+    /// client that writes the body before it reads can still receive the
+    /// answer; leaving them unread resets the connection once they pass
+    /// what the socket has buffered.
+    async fn discard_body(&self, mut body: Body) -> Result<(), Refusal> {
+        let limit = self.max_request_bytes;
+        let mut seen = 0usize;
+        loop {
+            let frame = std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx));
+            match tokio::time::timeout(BODY_IDLE, frame).await {
+                Err(_) => return Err(Refusal::body_timeout()),
+                Ok(None) => return Ok(()),
+                Ok(Some(Err(e))) => return Err(Refusal::bad_request(format!("the request body was cut short: {e}"))),
+                Ok(Some(Ok(frame))) => {
+                    let Ok(data) = frame.into_data() else { continue };
+                    if seen.saturating_add(data.len()) > limit {
+                        return Err(Refusal::too_large("the request body", limit));
+                    }
+                    seen += data.len();
+                }
+            }
+        }
     }
 
     /// The whole request body, refused once it passes the request limit.
@@ -252,10 +307,15 @@ impl Drop for Gone<'_> {
         if let Some(deadline) = &self.deadline {
             deadline.trip();
         }
-        if !self.call.is_empty() {
-            self.edge.state.metrics.record_rpc(&self.call[1..], Code::Cancelled, self.start.elapsed());
-        }
+        self.edge.state.metrics.record_rpc(metric_method(self.call), Code::Cancelled, self.start.elapsed());
     }
+}
+
+/// The `rpc_method` label for an edge request: the gRPC method without its
+/// leading slash, or `_OTHER` for an unrouted request so invented paths
+/// cannot grow metric cardinality.
+fn metric_method(call: &'static str) -> &'static str {
+    call.strip_prefix('/').unwrap_or(crate::metrics::OTHER_METHOD)
 }
 
 fn ok(json: String) -> Response<Body> {
@@ -280,13 +340,8 @@ pub(crate) async fn start(listen: SocketAddr, edge: Edge, tls: Option<&TlsConfig
     let tcp = TcpListener::bind(listen).await.map_err(|e| format!("HTTP listen on {listen}: {e}"))?;
     let addr = tcp.local_addr().map_err(|e| format!("HTTP listen on {listen}: {e}"))?;
     let edge = Arc::new(edge);
-    let answering = edge.clone();
-    let router = axum::Router::new().fallback_service(tower::service_fn(move |req: Request<Body>| {
-        let edge = answering.clone();
-        async move { Ok::<_, Infallible>(edge.answer(req).await) }
-    }));
     let (stop, stopped) = oneshot::channel::<()>();
-    let task = listen::spawn(tcp, tls, router, async move {
+    let task = listen::spawn(tcp, tls, edge.clone(), async move {
         let _ = stopped.await;
     })?;
     Ok(Listener { addr, edge, stop: Some(stop), task })

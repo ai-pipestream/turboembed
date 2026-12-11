@@ -115,28 +115,38 @@ const TIME_OUTPUT: [Dim; 17] =
 
 /// The English time grammar.
 pub struct EnglishTimes {
-    lexicon: OnceLock<Lexicon>,
+    query: bool,
 }
 
-/// The one instance; its lexicon and rules are put together on first use.
-pub static ENGLISH_TIMES: EnglishTimes = EnglishTimes { lexicon: OnceLock::new() };
+/// The document grammar keeps the Recognizers-Text readings; its lexicon
+/// and rules are put together on first use.
+pub static ENGLISH_TIMES: EnglishTimes = EnglishTimes { query: false };
+/// The query grammar: the same rules in the same order, with the builders
+/// [`compose::query_rule`] swaps.
+pub(crate) static ENGLISH_QUERY_TIMES: EnglishTimes = EnglishTimes { query: true };
 
+static LEXICON: OnceLock<Lexicon> = OnceLock::new();
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
+static QUERY_RULES: OnceLock<Vec<Rule>> = OnceLock::new();
 
 impl Grammar for EnglishTimes {
     fn name(&self) -> &'static str {
-        "en-times"
+        if self.query { "en-query-times" } else { "en-times" }
     }
 
     fn lexicon(&self) -> &Lexicon {
-        crate::lang::concat_lexicon(&self.lexicon, super::lexicon::ENTRIES, || lexicon::ENTRIES.to_vec())
+        crate::lang::concat_lexicon(&LEXICON, super::lexicon::ENTRIES, || lexicon::ENTRIES.to_vec())
     }
 
     fn rules(&self) -> &'static [Rule] {
-        crate::lang::concat_rules(
+        let document = crate::lang::concat_rules(
             &RULES,
             &[ENGLISH.rules(), clock::RULES, date::RULES, compose::RULES, duration::RULES, set::RULES, range::RULES],
-        )
+        );
+        if !self.query {
+            return document;
+        }
+        QUERY_RULES.get_or_init(|| document.iter().map(compose::query_rule).collect())
     }
 
     fn dims(&self) -> u16 {
@@ -193,7 +203,7 @@ fn starts_ambiguous(ctx: &Ctx<'_>, dim: Dim) -> bool {
 }
 
 /// Words before which `last` is a verb: `will last`, `shouldn't last`.
-const VERB_CUES: &[&str] = &[
+pub const VERB_CUES: &[&str] = &[
     "will", "would", "should", "shall", "can", "could", "may", "might", "must", "to", "t", "not", "does", "did", "do",
     "it", "they", "which", "that",
 ];
@@ -295,12 +305,13 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "clock_at_dot" | "clock_at_dot_ampm" => !matches!(after, Some("%" | "percent" | "per")),
         // `30 minutes later`, but `30 minutes` and `later this week`.
         "dt_later" => !matches!(after, Some("this" | "next" | "last" | "in" | "today" | "tomorrow")),
-        // A suffix bound such as `2018 or later` ends the clause.
+        // A suffix bound such as `2018 or later` ends the clause, and it
+        // does not cross a line break to reach `or later`. A break inside
+        // the two words (`3pm or\nlater`) still leaves them the suffix.
         "moded_or_later" | "moded_and_later" | "moded_and_after" | "moded_or_after" | "moded_and_greater" => {
-            ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
+            crate::time::comparison::horizontal_gaps(&Ctx { end: ctx.end - 1, ..*ctx }, ctx.start)
+                && ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
         }
-        "moded_gt" | "moded_lt" | "moded_ge" | "moded_ge_sym" | "moded_ge_slant" | "moded_le" | "moded_le_sym"
-        | "moded_le_slant" => crate::time::comparison::is_time_comparison(ctx),
         // `at the end of 2000` is `the end of 2000` without its article.
         "moded_end_of_the" | "moded_beginning_of_the" | "moded_middle_of_the" | "moded_start_of_the" => {
             !matches!(before, Some("at" | "from")) && !(before == Some("by") && ctx.word(ctx.end - 1) == "week")

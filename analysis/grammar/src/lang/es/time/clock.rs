@@ -5,20 +5,27 @@
 
 use turbo_analysis_layers::Modifier;
 
-use crate::engine::{Ctx, Item, Rule, glued, glued_word, node, opt_word, word};
+use crate::engine::{Ctx, Grammar, Item, Kind, Node, Rule, glued, glued_word, node, opt_word, word};
 use crate::lang::en::time::clock as en;
 use crate::lang::en::time::{clock_of, emit_clock, r, term};
 use crate::time::spec::{Clock, Meridiem, Part, Shown};
 use crate::value::Value;
 
 use super::super::{INT, NUMERAL};
-use super::{AMPM, ART, BARE, CLOCK, DE, DIG, OF_PART, PART, PARTD, after_article, counted_clock};
+use super::{
+    AMBIG, AMPM, ART, BARE, CLOCK, DE, DIG, HOLIDAY, MONTH, OF_PART, PART, PARTD, SEASON, SPANISH_TIMES, after_article,
+    counted_clock, counts_hours,
+};
 
-/// An hour in one or two digits; `00` alone names no hour.
+/// An hour in one or two digits. `00` with no clock article names no hour.
+/// Hour 24 with its unit (`24h`, `24 h`, `24 horas`) stays 24 (`T24`, end
+/// of day); a bare `24` keeps the upstream midnight reading (`T00`). A
+/// colon after it (`24:00`, `24:01`) is not this hour: the colon rules
+/// read exact `24:00` and refuse the rest.
 fn b_bare_dig(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     // A zero amount makes no duration to outrank a bare `0`. Leave the
     // entire phrase to the hour rule so a date can still take midnight.
-    if c.raw(c.start) == "0"
+    if matches!(c.raw(c.start), "0" | "00")
         && after_article(c)
         && let Some(unit) = c.after()
         && matches!(c.word(unit), "hora" | "horas" | "h")
@@ -28,22 +35,198 @@ fn b_bare_dig(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
             return None;
         }
     }
-    (c.raw(c.start) != "00").then(|| en::b_bare_dig(v, c))?
+    if c.raw(c.start) == "00" && !after_article(c) {
+        return None;
+    }
+    if term(&v[0]).0 == 24 {
+        if hour_24_with_minutes(c) {
+            return None;
+        }
+        if unit_follows_digit(c) {
+            return end_of_day(v, c);
+        }
+    }
+    en::b_bare_dig(v, c)
 }
 
-/// A whole hour from 0 to 23 said with `h`, `hora` or `horas` after `a la` or
-/// `a las`: `a las 14 horas` is 14:00, but `a las 24 horas` counts a day.
+/// The end-of-day clock `T24` for hour 24 in one or two digits; `024h` is
+/// no hour, as `014h` is none.
+fn end_of_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if en::dig_len(&v[0]) > 2 {
+        return None;
+    }
+    emit_clock(c, Clock::new(24, 0, 0, Shown::Hour, Meridiem::Day)?)
+}
+
+/// The hour unit (`h`, `hora`, `horas`) right after the digit at `c.start`,
+/// glued or spaced: end-of-day hour 24 is the reading of the unit forms.
+fn unit_follows_digit(c: &Ctx<'_>) -> bool {
+    c.start + 1 < c.lexed.len() && matches!(c.word(c.start + 1), "h" | "hora" | "horas")
+}
+
+/// Hour 24 written with minutes or seconds: `24:00`, `24:01`, `24h01`,
+/// `24 h 30`. A minute unit still counts (`24 horas 30 minutos`).
+fn hour_24_with_minutes(c: &Ctx<'_>) -> bool {
+    let colon = c.start + 1;
+    if colon < c.lexed.len() && c.lexeme(colon).glued && c.is_punct(colon, ':') {
+        return true;
+    }
+    let mut i = c.start + 1;
+    if i < c.lexed.len() && matches!(c.word(i), "h" | "hora" | "horas") {
+        i += 1;
+    }
+    if i >= c.lexed.len() || c.lexeme(i).kind != Kind::Numeral {
+        return false;
+    }
+    let next = i + 1;
+    next >= c.lexed.len() || !matches!(c.word(next), "minuto" | "minutos" | "min" | "m")
+}
+
+/// Whether a date or part of the day may follow `a las 24h` / `24 h` / `24 horas`.
+/// A following numeral is minutes (`24h01`, `24 h 30`), not a date.
+fn hour_24_follows(c: &Ctx<'_>) -> bool {
+    let Some(a) = c.after() else { return false };
+    if c.lexeme(a).kind == Kind::Numeral {
+        return false;
+    }
+    matches!(c.word(a), "de" | "del" | "el" | "a" | ",") || !SPANISH_TIMES.lexicon().lookup(c.word(a)).is_empty()
+}
+
+/// Colon clocks. Exact `24:00` and `24:00:00` keep the upstream midnight
+/// reading (`T00:00`), which signed query bounds rely on (`> las 24:00`).
+/// Hour 24 with a minute or second past zero (`24:01`, `24:00:01`) is
+/// refused: the English builder would fold it to `00:01`. `24:00` is no
+/// clock inside `24:00:01` either.
+fn b_colon(v: &[Value], c: &Ctx<'_>, shown: Shown) -> Option<Value> {
+    let hour: u8 = en::digits(c, c.start)?.parse().ok()?;
+    let zero = |i: usize| en::digits(c, i).is_some_and(|d| d == "00");
+    let glued = |i: usize| i < c.lexed.len() && c.lexeme(i).glued;
+    let seconds_follow = glued(c.start + 3) && c.is_punct(c.start + 3, ':') && glued(c.start + 4);
+    let midnight = match shown {
+        Shown::Second => zero(c.start + 2) && zero(c.start + 4),
+        _ => zero(c.start + 2) && !seconds_follow,
+    };
+    if hour == 24 && !midnight {
+        return None;
+    }
+    match shown {
+        Shown::Second => en::b_hms(v, c),
+        _ => en::b_hm(v, c),
+    }
+}
+
+/// Whether `de` or `del` after an hour names a month, holiday or season
+/// (`de mayo`, `de navidad`, `de verano`, `de enero de 2027`), which stays
+/// beside the clock rather than counting elapsed hours from an event.
+fn de_calendar_period(c: &Ctx<'_>) -> bool {
+    let Some(a) = c.after() else { return false };
+    if !matches!(c.word(a), "de" | "del") {
+        return false;
+    }
+    let mut i = a + 1;
+    if i < c.lexed.len() && matches!(c.word(i), "el" | "la" | "los" | "las") {
+        i += 1;
+    }
+    if i >= c.lexed.len() {
+        return false;
+    }
+    if c.word(i) == "año" && i + 1 < c.lexed.len() && c.word(i + 1) == "nuevo" {
+        return true;
+    }
+    SPANISH_TIMES
+        .lexicon()
+        .lookup(c.word(i))
+        .iter()
+        .any(|e| matches!(e.dim, MONTH | HOLIDAY | SEASON) && e.flags & AMBIG == 0)
+}
+
+/// Whether an hour-word clock stands on its own: hour 24 must combine with a
+/// date or day part, and counted hours stay durations unless `de` introduces
+/// a month, holiday or season.
+pub(super) fn keep_hour_word(node: &Node, c: &Ctx<'_>) -> bool {
+    if clock_of(c, &node.value).is_some_and(|k| k.hour == 24) {
+        return false;
+    }
+    !counts_hours(c) || de_calendar_period(c)
+}
+
+/// A whole hour from 0 to 23 said with `h`, `hora` or `horas` after `a la`
+/// or `a las`: `a las 14 horas` and `y las 14 h` are 14:00, while
+/// `a las 24 horas` alone counts a day. Hour 24 still builds a clock
+/// (`T24`, end of day) when a date or part of the day may follow; `keep`
+/// drops a standalone hour 24. The spaced `h` form also follows a
+/// comparison sign (`<= las 3 h`); `hora`/`horas` after a sign stay on the
+/// bare path, which keeps the signed quantity readings (`>= las 3 horas de
+/// espera` counts hours) and the bare surface.
 /// Where an event or a rate follows (`a las 2 horas de nacer`) the hours
 /// are counted and no clock is made, unless a date, a day part or a
-/// reading before `a las` could take it in; the grammar's `keep` then
+/// reading before the cue could take it in; the grammar's `keep` then
 /// drops the clock alone.
-fn b_hour_word(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+fn b_hour_word(v: &[Value], c: &Ctx<'_>, signed_spaced_h: bool) -> Option<Value> {
     let i = c.start;
-    if i < 2 || c.word(i - 2) != "a" || !matches!(c.word(i - 1), "la" | "las") || term(&v[0]).0 > 23 || counted_clock(c)
+    let h = term(&v[0]).0;
+    let cue_ok = i >= 2
+        && (matches!(c.word(i - 2), "a" | "y")
+            || (signed_spaced_h
+                && matches!(c.word(i - 2), "<" | ">" | "=" | "\u{2264}" | "\u{2265}" | "\u{2a7d}" | "\u{2a7e}")));
+    if i < 2 || !cue_ok || !matches!(c.word(i - 1), "la" | "las") || h > 24 || counted_clock(c) {
+        return None;
+    }
+    if h == 24 {
+        if !hour_24_follows(c) {
+            return None;
+        }
+        return end_of_day(v, c);
+    }
+    en::b_bare_dig(v, c)
+}
+
+/// A half-past clock with an hour unit after a clock cue and article, as in
+/// `hasta las 2 h y media` or `a las 2 horas y media`. `dura 2 h y media`
+/// and `durante las 2 horas y media` stay durations.
+fn b_hour_unit_half(v: &[Value], c: &Ctx<'_>, spaced_h: bool) -> Option<Value> {
+    let i = c.start;
+    if i < 2
+        || !matches!(c.word(i - 1), "la" | "las")
+        || !half_past_cue(c, i - 2)
+        || term(&v[0]).0 > 23
+        || (spaced_h && c.lexeme(i + 1).glued)
+        || !crate::time::comparison::horizontal_gaps(c, i - 1)
+        || counted_clock(c)
     {
         return None;
     }
-    en::b_bare_dig(v, c)
+    let hour = en::b_bare_dig(v, c)?;
+    after(c, &hour, 30)
+}
+
+/// The clock cue at `cue` before `la`/`las` in a half-past clock. `de` is a
+/// cue after a comparison (`antes de`, `después de`, `más tarde de`, `a
+/// partir de`) or as the start of a range (`de las 2 h y media a las 4 h`);
+/// `espera de las 2 h y media` counts hours.
+fn half_past_cue(c: &Ctx<'_>, cue: usize) -> bool {
+    match c.word(cue) {
+        "de" => {
+            cue.checked_sub(1).is_some_and(|w| matches!(c.word(w), "antes" | "despues" | "tarde" | "partir"))
+                || (c.end < c.lexed.len() && matches!(c.word(c.end), "a" | "hasta"))
+        }
+        w => matches!(
+            w,
+            "a" | "desde"
+                | "hasta"
+                | "entre"
+                | "y"
+                | "que"
+                | "como"
+                | "<"
+                | ">"
+                | "="
+                | "\u{2264}"
+                | "\u{2265}"
+                | "\u{2a7d}"
+                | "\u{2a7e}"
+        ),
+    }
 }
 
 /// A spelled count of minutes, 1 to 59.
@@ -142,14 +325,21 @@ pub(super) static RULES: &[Rule] = &[
     rr("bare_word", BARE, &[node(INT)], en::b_bare_word),
     rr("bare_dot", BARE, &[node(NUMERAL)], en::b_bare_dot),
     // Clock times.
-    rr("clock_hm", CLOCK, &[node(DIG), glued_word(":"), glued(DIG)], en::b_hm),
-    rr("clock_hms", CLOCK, &[node(DIG), glued_word(":"), glued(DIG), glued_word(":"), glued(DIG)], en::b_hms),
+    rr("clock_hm", CLOCK, &[node(DIG), glued_word(":"), glued(DIG)], |v, c| b_colon(v, c, Shown::Minute)),
+    rr("clock_hms", CLOCK, &[node(DIG), glued_word(":"), glued(DIG), glued_word(":"), glued(DIG)], |v, c| {
+        b_colon(v, c, Shown::Second)
+    }),
     rr("clock_hhmm", CLOCK, &[node(DIG)], en::b_hhmm_zero),
     rr("clock_bare_ampm", CLOCK, &[node(BARE), node(AMPM)], en::b_clock_ampm),
     rr("clock_ampm", CLOCK, &[node(CLOCK), node(AMPM)], en::b_clock_ampm),
     rr("clock_bare_h", CLOCK, &[node(DIG), glued_word("h")], |v, c| {
+        // `2h y media` belongs to the half-past rule, including when that
+        // rule leaves a counted duration (`hasta las 2h y media de viaje`).
+        if super::same_line_half_past(c, c.end - 1) {
+            return None;
+        }
         if c.start >= 2 && c.word(c.start - 2) == "a" && after_article(c) {
-            crate::time::comparison::horizontal_gaps(c, c.start - 2).then(|| b_hour_word(v, c))?
+            crate::time::comparison::horizontal_gaps(c, c.start - 2).then(|| b_hour_word(v, c, false))?
         } else {
             b_bare_dig(v, c)
         }
@@ -158,13 +348,25 @@ pub(super) static RULES: &[Rule] = &[
         crate::time::comparison::horizontal_gaps(c, c.end - 2).then_some(v[0])
     }),
     // In an explicit clock context, prefer the clock over an equal-span duration.
-    r("clock_hour_word", CLOCK, 3, &[node(DIG), word("hora")], b_hour_word),
-    r("clock_hours_word", CLOCK, 3, &[node(DIG), word("horas")], b_hour_word),
+    r("clock_hour_word", CLOCK, 3, &[node(DIG), word("hora")], |v, c| b_hour_word(v, c, false)),
+    r("clock_hours_word", CLOCK, 3, &[node(DIG), word("horas")], |v, c| b_hour_word(v, c, false)),
     r("clock_spaced_h", CLOCK, 3, &[node(DIG), word("h")], |v, c| {
         if c.lexeme(c.end - 1).glued || !crate::time::comparison::horizontal_gaps(c, c.start.checked_sub(2)?) {
             return None;
         }
-        b_hour_word(v, c)
+        b_hour_word(v, c, true)
+    }),
+    r("clock_hour_y_media", CLOCK, 3, &[node(DIG), word("hora"), word("y"), word("media")], |v, c| {
+        b_hour_unit_half(v, c, false)
+    }),
+    r("clock_hours_y_media", CLOCK, 3, &[node(DIG), word("horas"), word("y"), word("media")], |v, c| {
+        b_hour_unit_half(v, c, false)
+    }),
+    r("clock_spaced_h_y_media", CLOCK, 3, &[node(DIG), word("h"), word("y"), word("media")], |v, c| {
+        b_hour_unit_half(v, c, true)
+    }),
+    r("clock_glued_h_y_media", CLOCK, 3, &[node(DIG), glued_word("h"), word("y"), word("media")], |v, c| {
+        b_hour_unit_half(v, c, false)
     }),
     rr("clock_en_punto", CLOCK, &[node(BARE), word("en"), word("punto")], en::b_same_clock),
     rr("clock_y_media", CLOCK, &[node(BARE), word("y"), word("media")], b_half),

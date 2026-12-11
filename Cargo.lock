@@ -2424,6 +2424,48 @@ dependencies = [
 ]
 
 [[package]]
+name = "turbo-example-opensearch"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tokio",
+ "tonic",
+ "turbo",
+ "turbo-analysis",
+ "turbo-analysis-embed",
+ "turbo-analysis-layers",
+ "turbo-kserve",
+ "turbo-scratch",
+]
+
+[[package]]
+name = "turbo-example-pgvector"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "turbo",
+ "turbo-analysis",
+ "turbo-analysis-embed",
+ "turbo-analysis-layers",
+ "turbo-chunker",
+ "turbo-scratch",
+ "turbo-sentdetect",
+ "turbo-tokenize",
+]
+
+[[package]]
+name = "turbo-example-qdrant"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "turbo",
+ "turbo-analysis",
+ "turbo-analysis-embed",
+ "turbo-analysis-layers",
+ "turbo-scratch",
+]
+
+[[package]]
 name = "turbo-formats"
 version = "0.1.0"
 dependencies = [
@@ -2599,6 +2641,8 @@ dependencies = [
  "bytes",
  "h2",
  "http-body",
+ "hyper",
+ "hyper-util",
  "libc",
  "prost",
  "prost-reflect",
