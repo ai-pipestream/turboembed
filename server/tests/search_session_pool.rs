@@ -2,6 +2,8 @@
 //! rerank batch chunking across `Search`, `IndexDocuments`, and
 //! `ProjectChunks` (`#2609`).
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::collections::HashMap;

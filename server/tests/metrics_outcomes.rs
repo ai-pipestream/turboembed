@@ -3,6 +3,8 @@
 //! (issue #2517 F11). Each answered document is counted by outcome and
 //! turbo status.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use common::*;

@@ -3,6 +3,8 @@
 //! the operation key and gets a new attempt id; and no receipt or layer
 //! error carries a planted value or source text.
 
+#![cfg(feature = "full")]
+
 use prost::Message as _;
 use turbo_analysis::export::export;
 use turbo_analysis::{Document, Error, Key, Provenance, Span, Spans, ViewId};

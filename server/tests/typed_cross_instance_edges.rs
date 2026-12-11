@@ -2,6 +2,9 @@
 //! makes them, round-trip through the typed projection: a layer that names
 //! two instances of a type is refused only where it reads that type's
 //! length.
+
+#![cfg(feature = "full")]
+
 mod common;
 #[path = "typed_document/fixture.rs"]
 mod fixture;

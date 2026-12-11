@@ -4,6 +4,8 @@
 //! lengths and in nothing else, and its reader accepts what its writer
 //! makes and refuses each half of it.
 
+#![cfg(feature = "full")]
+
 use prost::Message;
 use turbo_analysis::export::graph_content_digest;
 use turbo_analysis::{Analyzer, Document, View, ViewId, ViewTextDigest};

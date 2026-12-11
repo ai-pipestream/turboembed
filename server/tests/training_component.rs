@@ -7,6 +7,8 @@
 //! upload or the training, stopping and freeing its slot; and samples
 //! past the 256 MiB a training holds refused.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::time::Duration;

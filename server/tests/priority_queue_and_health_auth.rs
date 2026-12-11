@@ -4,6 +4,8 @@
 //! - Plain `ModelInfer` without `x-turbo-priority` never jumping ahead of queued priority work
 //! - `AnalyzeQuery` / `RerankAndHighlight` `x-turbo-priority` validation
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::time::Duration;

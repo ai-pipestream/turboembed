@@ -7,6 +7,8 @@
 //! here; the served RPC and the sink are held to the same answers in
 //! `pii_disclosure_search_quality_served.rs`.
 
+#![cfg(feature = "full")]
+
 #[path = "search_quality/fixture.rs"]
 mod fixture;
 

@@ -4,7 +4,7 @@
 //! repeated only when it is a near-miss of a known flag; lowercase hex key
 //! material has the same character set as a flag name (#2133).
 
-const KNOWN_FLAGS: &[&str] = &[
+pub(super) const KNOWN_FLAGS: &[&str] = &[
     "--admin",
     "--admin-bearer-token",
     "--admin-bearer-token-file",

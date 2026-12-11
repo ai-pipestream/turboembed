@@ -1,4 +1,7 @@
 //! Term stacks over layers bound to another view.
+
+#![cfg(feature = "full")]
+
 #[path = "inspect_safety/common.rs"]
 #[allow(dead_code)]
 mod common;

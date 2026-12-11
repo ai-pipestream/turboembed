@@ -22,7 +22,7 @@ use crate::proto::{InferParameter, ModelInferRequest, ModelInferResponse};
 use crate::results::{MAX_RERANK_ITEMS, f32s};
 use crate::state::{Loaded, Served, Slot};
 use crate::status::RERANK_OPTIONS;
-use crate::stream::run::{input_tokens, read_output};
+use crate::stream::output::{input_tokens, read_output};
 
 /// Executes a `TASK_RERANK` `ModelInfer` call.
 pub(crate) fn infer_rerank(

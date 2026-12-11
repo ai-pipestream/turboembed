@@ -783,6 +783,19 @@ empty before it. `Capabilities` is not an admin call, and a message can
 name a file on the server (a kernel or tuning cache path), so any caller
 that may list capabilities reads those paths.
 
+`CapabilitiesResponse.methods` (field 7) lists the full gRPC path of
+every method this server answers, sorted, such as
+`/turbo.result.v1.AnalysisService/ProjectChunks`: the methods of each
+service it mounts, with the sink receiver's only when one is mounted. A
+method that is not listed answers `UNIMPLEMENTED` whatever the request; a
+listed one can still refuse a call by how the server was started, as an
+admin call does without `--admin`. The full build lists
+every method of this page; the light build
+([kserve-lite.md](kserve-lite.md)) lists `Capabilities` and
+`ProjectChunks` of this service beside the KServe v2, health, catalog
+and reflection methods, and a client reads the list to tell which build
+it reached.
+
 ### Load GLiNER packages
 
 Start `turbo-kserve` with `--admin`. Point `bundle` to the converted

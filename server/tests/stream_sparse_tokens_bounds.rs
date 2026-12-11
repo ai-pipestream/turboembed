@@ -1,6 +1,8 @@
 //! Bounds, option-validation, and mid-document cancellation regression tests for
 //! `ANALYZE_OUTPUT_SPARSE_TERMS` and `ANALYZE_OUTPUT_TOKEN_VECTORS` (`#917`).
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::fs;

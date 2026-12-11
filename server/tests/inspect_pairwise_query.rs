@@ -17,7 +17,7 @@ use turbo_kserve::proto::result::analysis_service_client::AnalysisServiceClient;
 use turbo_kserve::proto::result::{
     CapabilitiesRequest, OffsetMode, PairwiseCosinesSpec, ProjectChunksRequest, ProjectChunksResponse,
 };
-use turbo_kserve::results::document::codecs;
+use turbo_kserve::results::codecs::codecs;
 
 type Analysis = AnalysisServiceClient<tonic::transport::Channel>;
 

@@ -1,4 +1,7 @@
 //! Native quotations may have legal discontinuous content, including raw context.
+
+#![cfg(feature = "full")]
+
 mod common;
 use turbo_analysis::{Document, Key, Provenance, Span, Spans, View, ViewBuilder, ViewId, export::export};
 use turbo_analysis_layers::{Quotation, Quotations, QuoteKind};

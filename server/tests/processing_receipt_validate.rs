@@ -5,6 +5,8 @@
 //! sorted, disjoint and in bounds. The builder normalizes what producers
 //! report into that shape.
 
+#![cfg(feature = "full")]
+
 use turbo_analysis::{Document, Key, Provenance, Span, Spans, ViewId};
 use turbo_analysis_layers::{Pii, Sentences};
 use turbo_kserve::offsets::OffsetMode;

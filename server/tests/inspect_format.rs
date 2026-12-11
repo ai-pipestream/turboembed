@@ -1,6 +1,9 @@
 //! End-to-end gRPC integration tests for `InspectDocumentWindow`,
 //! `ProjectChunks`, `ListOutputFormats`, and `FormatDocument` on
 //! `AnalysisService` (issue #1220).
+
+#![cfg(feature = "full")]
+
 use std::sync::Arc;
 use tonic::Code;
 use turbo_analysis::export::{export, import};

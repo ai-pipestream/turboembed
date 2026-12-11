@@ -2,6 +2,8 @@
 //! step keeps an English title, a month and "e.g." inside their sentence,
 //! and what is built on the sentences follows.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use common::*;

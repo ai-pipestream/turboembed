@@ -2,6 +2,8 @@
 //! end-to-end `normalize -> tokenize -> subwords -> chunker -> embed`
 //! progressive pipeline with bi-directional cross-view offset tracking (`#1325`).
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::fs;

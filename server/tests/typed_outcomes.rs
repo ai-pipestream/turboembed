@@ -6,6 +6,8 @@
 //! `WireChain` alone, outcomes stay on the right view with two derived
 //! views, and the validator refuses an outcome that lies.
 
+#![cfg(feature = "full")]
+
 #[path = "typed_envelope/fixtures.rs"]
 mod fixtures;
 

@@ -1,3 +1,5 @@
+#![cfg(feature = "full")]
+
 #[path = "inspect_safety/common.rs"]
 mod common;
 use common::*;

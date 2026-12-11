@@ -3,11 +3,13 @@
 
 mod zoo;
 
+#[cfg(feature = "full")]
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use turbo_kserve::catalog::Catalog;
 use turbo_kserve::config::{Args, USAGE};
+#[cfg(feature = "full")]
 use turbo_kserve::pii_policy::PolicyFiles;
 use turbo_kserve::probe::{self, HEALTH_USAGE, Probe};
 use turbo_kserve::proto::health::health_check_response::ServingStatus;
@@ -81,6 +83,7 @@ async fn health(args: impl Iterator<Item = String>) -> ExitCode {
 /// Reads every `--pii-policy` file; an error names the file by its
 /// position among the flags, never by its path or contents. The server
 /// converts them at start.
+#[cfg(feature = "full")]
 fn read_pii_policies(paths: &[PathBuf]) -> Result<PolicyFiles, String> {
     let files = paths
         .iter()
@@ -128,6 +131,7 @@ async fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    #[cfg(feature = "full")]
     let pii_policies = match read_pii_policies(&args.pii_policies) {
         Ok(p) => p,
         Err(e) => {
@@ -135,20 +139,30 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // The light build's `Serve` has no field this leaves to its default.
+    #[cfg_attr(not(feature = "full"), allow(clippy::needless_update))]
     let serve = Serve {
+        #[cfg(feature = "full")]
         pii_policies,
         admin: args.admin,
+        #[cfg(feature = "full")]
         search_snapshot_sync: args.search_snapshot_sync,
         drive,
         zoo: args.zoo,
         prefetch: args.catalog_prefetch,
+        #[cfg(feature = "full")]
         vocabulary: args.vocabulary_dir.map(PathBuf::from),
         catalog,
+        #[cfg(feature = "full")]
         training: args.training_dir.map(PathBuf::from),
+        #[cfg(feature = "full")]
         sink: args.sink,
+        #[cfg(feature = "full")]
         sink_search_projection: args.sink_search_projection,
         pii_output: args.pii_output,
+        #[cfg(feature = "full")]
         pii_release: args.pii_release,
+        #[cfg(feature = "full")]
         pii_encryption_keys: args.pii_encryption_keys,
         max_stream_bytes: Some(args.max_stream_bytes),
         tls: args.tls,
@@ -156,6 +170,7 @@ async fn main() -> ExitCode {
         metrics_listen: args.metrics_listen,
         http_listen: args.http_listen,
         batching: args.batching,
+        #[cfg(feature = "full")]
         profiles: args.profiles,
         ..Serve::default()
     };
@@ -193,6 +208,7 @@ async fn main() -> ExitCode {
     }
     // The sink leg's last word: a document a client was answered for and
     // no sink is known to hold is said here, not only counted (#2513).
+    #[cfg(feature = "full")]
     if let Some(sink) = &stopped.sink {
         eprintln!("turbo-kserve: sink: {sink}");
         if sink.undelivered() > 0 {

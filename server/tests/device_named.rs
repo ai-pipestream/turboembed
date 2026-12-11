@@ -7,6 +7,8 @@
 //! with DEVICE_NOT_FOUND, and a typed index is refused when a linked
 //! backend ahead of its device lists none, as its number has moved.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use common::*;

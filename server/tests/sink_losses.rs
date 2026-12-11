@@ -4,6 +4,8 @@
 //! client answered OK is never the only record of a document the sink
 //! did not get.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::net::SocketAddr;

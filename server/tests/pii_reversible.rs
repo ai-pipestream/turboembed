@@ -4,6 +4,8 @@
 //! the redact step writes values a holder of the key decrypts. Without it
 //! the server does not know either arm.
 
+#![cfg(feature = "full")]
+
 #[path = "pii_policy/common.rs"]
 mod common;
 #[path = "pii_redact/fixture.rs"]

@@ -10,6 +10,8 @@
 //! streams at once on a runtime of several threads, where both orders
 //! happen.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::future::poll_fn;

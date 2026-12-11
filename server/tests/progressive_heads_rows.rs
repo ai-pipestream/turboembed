@@ -7,6 +7,8 @@
 //!
 //! One test in its own binary: the count is the process's.
 
+#![cfg(feature = "full")]
+
 #[path = "progressive_heads/bundle.rs"]
 mod bundle;
 mod common;

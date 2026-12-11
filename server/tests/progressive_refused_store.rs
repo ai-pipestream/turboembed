@@ -3,6 +3,8 @@
 //! step that declined. The document is a real one whose tokens arrive
 //! skipped; no test annotators or fault hooks are used.
 
+#![cfg(feature = "full")]
+
 use tokio_stream::StreamExt;
 use turbo_analysis::export::export;
 use turbo_analysis::{Document, Key, Provenance};

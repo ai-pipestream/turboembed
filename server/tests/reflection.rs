@@ -3,6 +3,8 @@
 //! conditional `TurboSinkService` advertising, TLS/mTLS, bearer auth,
 //! and Prometheus metrics labeling (`#2900`).
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::path::PathBuf;

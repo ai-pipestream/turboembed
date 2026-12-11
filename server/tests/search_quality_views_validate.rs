@@ -4,6 +4,8 @@
 //! digest without the source text, relabels a measurement, or lets a zero
 //! stand in for a figure that is withheld, failed or absent.
 
+#![cfg(feature = "full")]
+
 #[path = "search_quality/fixture.rs"]
 mod fixture;
 

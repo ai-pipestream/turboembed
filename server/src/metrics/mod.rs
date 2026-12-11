@@ -25,7 +25,7 @@ use tonic::Code;
 pub(crate) use self::device_queue::DeviceQueue;
 pub(crate) use self::expo::{Expo, Format, Kind};
 use self::hist::{BatchHist, LatencyHist};
-pub(crate) use self::http::{MetricsLayer, OTHER_METHOD, code_name};
+pub(crate) use self::http::{GRPC_METHODS, MetricsLayer, OTHER_METHOD, code_name};
 pub(crate) use self::model::{Lane, ModelMetrics, Refusal};
 pub(crate) use self::outcomes::{StepOutcome, StepTally, failure_code};
 pub(crate) use self::scrape::start_http_listener;
@@ -57,6 +57,7 @@ pub struct Metrics {
     outcomes: outcomes::Outcomes,
     /// The forwarder to the downstream sink, when the server has one:
     /// its counts are part of every scrape (issue #2513).
+    #[cfg(feature = "full")]
     sink: std::sync::OnceLock<Arc<crate::sink::SinkForwarder>>,
 }
 
@@ -67,6 +68,7 @@ impl Metrics {
     }
 
     /// Makes the sink forwarder's counts part of every scrape.
+    #[cfg(feature = "full")]
     pub(crate) fn bind_sink(&self, sink: Arc<crate::sink::SinkForwarder>) {
         let _ = self.sink.set(sink);
     }
@@ -211,5 +213,5 @@ impl Drop for DocGuard {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "full"))]
 pub(crate) mod package_tests;

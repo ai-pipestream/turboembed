@@ -1,4 +1,7 @@
 //! Event arguments retain valid projected emptiness and strict wire boundaries.
+
+#![cfg(feature = "full")]
+
 mod common;
 use turbo_analysis::{Document, Key, Provenance, Span, Spans, View, ViewBuilder, ViewId, export::export};
 use turbo_analysis_layers::{AnchoredLayerKind, ArgumentRole, EventArgument, EventFrame, Events, Sentences};

@@ -7,6 +7,8 @@
 //! - `AnalyzeStream` documents with `ANALYZE_OUTPUT_DOCUMENT_GRAPH` naming a model do not count
 //!   against that model's device queue gauge. Graph batches respect the load identity and batch limit.
 
+#![cfg(feature = "full")]
+
 mod common;
 #[path = "gliner_progressive/fixture.rs"]
 mod gliner;

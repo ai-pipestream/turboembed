@@ -4,6 +4,8 @@
 //! parameters answers, on the recorded rerank and QA fixture texts, and a
 //! request that asks for them wrongly is refused with `query` named.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::collections::HashMap;
