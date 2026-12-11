@@ -43,8 +43,20 @@ impl TimeAnnotator {
         TimeAnnotator::new(&ENGLISH_TIMES)
     }
 
+    /// In queries, `around` between a day and a clock stays approx. The
+    /// document annotator keeps the Recognizers-Text plain datetime.
+    pub fn english_for_queries() -> TimeAnnotator {
+        TimeAnnotator::new(&crate::lang::en::time::ENGLISH_QUERY_TIMES)
+    }
+
     pub fn spanish() -> TimeAnnotator {
         TimeAnnotator::new(&crate::lang::es::SPANISH_TIMES)
+    }
+
+    /// In queries, Spanish "starting" cues include the start of the named time.
+    /// The document annotator retains the Recognizers-Text `after` modifier.
+    pub fn spanish_for_queries() -> TimeAnnotator {
+        TimeAnnotator::new(&crate::lang::es::time::SPANISH_QUERY_TIMES)
     }
 
     pub fn dutch() -> TimeAnnotator {
@@ -260,6 +272,11 @@ fn push(
         }
         if let Timex::Range(_, _, d) = alt.timex {
             duration_ms = Some(d.millis());
+        }
+        // With no date, a start at hour 24 (`T24`) is midnight, second 0 of
+        // the day. An end at hour 24 stays 86400, the end of the day.
+        if r.kind.is_time_of_day() && start == Some(DAY_SECONDS) {
+            start = Some(0);
         }
         if let (Some((date, edge)), Some(s), Some(e)) = (range_end, start, end) {
             let exclusive = if edge == Edge::Start { exclusive_end(date, e)? } else { e };

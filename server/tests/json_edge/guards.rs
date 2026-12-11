@@ -168,9 +168,12 @@ async fn refusals_are_the_calls_own_under_the_http_status_of_the_page() {
 
     let reply = get(addr, EMBEDDINGS).await;
     assert_eq!((reply.status, reply.header("allow")), (405, Some("POST")));
+    let reply = get(addr, crate::COHERE_EMBED).await;
+    assert_eq!((reply.status, reply.header("allow")), (405, Some("POST")));
     let reply = post(addr, MODELS, &hello()).await;
     assert_eq!((reply.status, reply.header("allow")), (405, Some("GET")));
-    for path in ["/", "/v1", "/v1/models/", "/v1/embeddings/", "/v1/modelsx", "/v2/embed", "/metrics", "/v1/models/%zz"]
+    for path in
+        ["/", "/v1", "/v1/models/", "/v1/embeddings/", "/v1/modelsx", "/v2/unknown", "/metrics", "/v1/models/%zz"]
     {
         let reply = get(addr, path).await;
         assert_eq!(refused_as(&reply), says(404, "invalid_request_error", "NOT_FOUND"), "{path}");
