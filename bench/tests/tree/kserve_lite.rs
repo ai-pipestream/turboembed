@@ -78,8 +78,8 @@ fn linked(root: &Path, features: &[&str]) -> BTreeSet<String> {
     text.lines().filter_map(|line| line.split_whitespace().next()).map(str::to_owned).collect()
 }
 
-/// The workspace's own package names and the server's feature table.
-fn workspace(root: &Path) -> (BTreeSet<String>, serde_json::Value) {
+/// The workspace's packages, as their manifests declare them.
+fn packages(root: &Path) -> Vec<serde_json::Value> {
     let out = Command::new(env!("CARGO"))
         .current_dir(root)
         .args(["metadata", "--offline", "--no-deps", "--format-version", "1"])
@@ -87,7 +87,12 @@ fn workspace(root: &Path) -> (BTreeSet<String>, serde_json::Value) {
         .expect("Cargo reads workspace manifests");
     assert!(out.status.success(), "Cargo metadata: {}", String::from_utf8_lossy(&out.stderr));
     let metadata: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    let packages = metadata["packages"].as_array().unwrap();
+    metadata["packages"].as_array().unwrap().clone()
+}
+
+/// The workspace's own package names and the server's feature table.
+fn workspace(root: &Path) -> (BTreeSet<String>, serde_json::Value) {
+    let packages = packages(root);
     let names = packages.iter().map(|p| p["name"].as_str().unwrap().to_owned()).collect();
     let server = packages.iter().find(|p| p["name"] == "turbo-kserve").expect("the server is a workspace package");
     (names, server["features"].clone())
@@ -139,6 +144,31 @@ fn the_default_server_build_is_the_full_one() {
     assert_eq!(default, ["full", "catalog-http", "tls"]);
     let lite = names(&features, "kserve-lite");
     assert_eq!(lite, ["catalog-http", "tls"]);
+}
+
+/// A crate that takes the server without its default features gets the
+/// light build unless it names `full`, and then every call but KServe,
+/// the catalog and ProjectChunks answers UNIMPLEMENTED under it. So such
+/// a dependency says which build it means.
+#[test]
+fn a_crate_that_drops_the_server_defaults_names_its_build() {
+    let mut dropped = 0;
+    for package in packages(&crate::common::workspace()) {
+        for dep in package["dependencies"].as_array().unwrap() {
+            if dep["name"] != "turbo-kserve" || dep["uses_default_features"] != false {
+                continue;
+            }
+            dropped += 1;
+            let named = dep["features"].as_array().unwrap();
+            assert!(
+                named.iter().any(|f| f == "full" || f == "kserve-lite"),
+                "{} takes turbo-kserve with `default-features = false` and features {named:?}: that is the \
+                 light build, so name `full` (every service) or `kserve-lite` in its features",
+                package["name"]
+            );
+        }
+    }
+    assert!(dropped >= 2, "the bench and an example drop the server's defaults: found {dropped}");
 }
 
 /// Where the light build lists the variables it refuses at start.
