@@ -39,12 +39,79 @@ fn token_is_spelled_hour(text: &str, starts: &[u32], ends: &[u32], k: usize) -> 
     })
 }
 
-/// A spelled clock after a date trigger opens its own window. This keeps
-/// the day and the minutes together in `hoy a las dos y media`. A number
-/// followed by ordinary prose can be a count (`hoy a las dos personas`).
-pub(crate) fn spelled_clock_after_day(text: &str, starts: &[u32], ends: &[u32], triggers: &[bool], i: usize) -> bool {
+fn is_common_es_phrase(slice: &str) -> bool {
+    with_lowercase(slice, |lower| crate::lang_model::COMMON_ES_TIME_PHRASES.binary_search(&lower).is_ok())
+}
+
+/// Whether `day` ends a Spanish phrase from `COMMON_ES_TIME_PHRASES` that
+/// `QueryTimeAnnotator` would cache on its own.
+fn cached_day_phrase_at(text: &str, starts: &[u32], ends: &[u32], triggers: &[bool], day: usize) -> bool {
+    if !triggers[day] {
+        return false;
+    }
+    let phrase_start =
+        if day >= 1 && triggers[day - 1] && is_common_es_phrase(&text[starts[day - 1] as usize..ends[day] as usize]) {
+            day - 1
+        } else if is_common_es_phrase(&text[starts[day] as usize..ends[day] as usize]) {
+            day
+        } else {
+            return false;
+        };
+    let in_window_ctx = |k: usize| {
+        let (s, e) = (starts[k] as usize, ends[k] as usize);
+        crate::lang_model::is_time_ctx(text, s, e, triggers[k]) || is_clock_qualifier_ctx(text, starts, ends, k, true)
+    };
+    let mut lo = phrase_start;
+    while lo > 0
+        && phrase_start - lo < 4
+        && (in_window_ctx(lo - 1)
+            || (lo == phrase_start
+                && with_lowercase(token_at(text, starts, ends, lo - 1), crate::lang_model::is_es_determiner)
+                && with_lowercase(token_at(text, starts, ends, phrase_start), |w| w == "mañana")))
+    {
+        lo -= 1;
+    }
+    if lo > 0
+        && phrase_start - lo == 4
+        && with_lowercase(token_at(text, starts, ends, lo - 1), |w| {
+            crate::lang_model::is_time_modifier(w) && (w != "final" || in_window_ctx(lo - 1))
+        })
+    {
+        lo -= 1;
+    }
+    let sign_before = |k: usize| {
+        let s = starts[k] as usize;
+        let sign = crate::lang_model::signed_window_start(text, s);
+        sign < s && (k == lo || sign >= ends[k - 1] as usize)
+    };
+    let outer_matters = (lo..=phrase_start).any(sign_before)
+        || (lo..phrase_start).any(|k| {
+            triggers[k]
+                || token_has_digit(text, starts, ends, k)
+                || with_lowercase(token_at(text, starts, ends, k), crate::lang_model::is_time_modifier)
+                || (k + 1 == phrase_start
+                    && with_lowercase(token_at(text, starts, ends, k), crate::lang_model::is_es_determiner))
+        });
+    if outer_matters {
+        return false;
+    }
+    let bridge_floor = lo.saturating_sub(5);
+    for k in (bridge_floor..lo).rev() {
+        if triggers[k] {
+            return false;
+        }
+        if !in_window_ctx(k) {
+            break;
+        }
+    }
+    true
+}
+
+/// Whether `i` is a spelled hour after `<cached day phrase> a la(s)` on one
+/// line, with an optional comma hugging the day phrase.
+fn spelled_clock_shape(text: &str, starts: &[u32], ends: &[u32], triggers: &[bool], i: usize) -> bool {
     if i < 3
-        || !triggers[i - 3]
+        || !cached_day_phrase_at(text, starts, ends, triggers, i - 3)
         || !token_is(text, starts, ends, i - 2, "a")
         || !(token_is(text, starts, ends, i - 1, "la") || token_is(text, starts, ends, i - 1, "las"))
         || !token_is_spelled_hour(text, starts, ends, i)
@@ -53,11 +120,13 @@ pub(crate) fn spelled_clock_after_day(text: &str, starts: &[u32], ends: &[u32], 
     }
     let after_day = &text[ends[i - 3] as usize..starts[i - 2] as usize];
     let gap = after_day.strip_prefix(',').unwrap_or(after_day);
-    if !gap.chars().all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
-        || !crate::spanish_clock::horizontal_gaps(text, starts, ends, i - 2..i)
-    {
-        return false;
-    }
+    gap.chars().all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
+        && crate::spanish_clock::horizontal_gaps(text, starts, ends, i - 2..i)
+}
+
+/// Whether the tokens after spelled hour `i` continue a clock rather than
+/// counting ordinary items (`personas`, `mesas`).
+fn spelled_clock_continues(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
     let mut next = i + 1;
     if i + 2 < starts.len() && (token_is(text, starts, ends, next, "y") || token_is(text, starts, ends, next, "menos"))
     {
@@ -69,18 +138,23 @@ pub(crate) fn spelled_clock_after_day(text: &str, starts: &[u32], ends: &[u32], 
         || is_clock_qualifier_ctx(text, starts, ends, next, true)
 }
 
-/// The `media` of `hoy a las dos y media personas`, where `dos` was refused as
-/// a clock after the day because the number counts people. Without this, the
-/// bare `media` trigger would pull the day, the number and `y media` into one
-/// clock window.
+/// A spelled clock after a cached day phrase opens its own window. This keeps
+/// the day and the minutes together in `hoy a las dos y media`. A number
+/// followed by ordinary prose can be a count (`hoy a las dos personas`).
+pub(crate) fn spelled_clock_after_day(text: &str, starts: &[u32], ends: &[u32], triggers: &[bool], i: usize) -> bool {
+    spelled_clock_shape(text, starts, ends, triggers, i) && spelled_clock_continues(text, starts, ends, i)
+}
+
+/// The `media` of `hoy a las dos y media personas`, where `dos` matched the
+/// cached-day clock shape and was refused only by the count check. Without
+/// this, the bare `media` trigger would pull the cached day, the number and
+/// `y media` into one clock window.
 pub(crate) fn media_of_counted_hour(text: &str, starts: &[u32], ends: &[u32], triggers: &[bool], i: usize) -> bool {
     i >= 5
         && token_is(text, starts, ends, i - 1, "y")
-        && token_is_spelled_hour(text, starts, ends, i - 2)
         && !triggers[i - 2]
-        && triggers[i - 5]
-        && token_is(text, starts, ends, i - 4, "a")
-        && (token_is(text, starts, ends, i - 3, "la") || token_is(text, starts, ends, i - 3, "las"))
+        && spelled_clock_shape(text, starts, ends, triggers, i - 2)
+        && !spelled_clock_continues(text, starts, ends, i - 2)
 }
 
 /// Whether an hour, in digits or spelled, sits in the five tokens before
