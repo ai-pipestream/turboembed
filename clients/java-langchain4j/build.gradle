@@ -5,6 +5,7 @@ dependencies {
     api project(':turboembed-grpc')
     api libs.langchain4j.core
     testImplementation project(':turboembed-jni')
+    testImplementation libs.langchain4j
     testImplementation libs.grpc.netty.shaded
     testImplementation libs.junit.jupiter.api
     testRuntimeOnly libs.junit.jupiter.engine

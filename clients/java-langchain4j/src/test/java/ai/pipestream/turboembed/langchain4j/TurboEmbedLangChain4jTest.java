@@ -18,10 +18,10 @@ import ai.pipestream.turboembed.TurboEmbedOptions;
 import ai.pipestream.turboembed.TurboException;
 import ai.pipestream.turboembed.TurboRerankOptions;
 import ai.pipestream.turboembed.TurboSession;
+import ai.pipestream.turboembed.langchain4j.LangChain4jTestSupport.FakeInferenceService;
 import ai.pipestream.turboembed.langchain4j.LangChain4jTestSupport.LoopbackGrpc;
 import ai.pipestream.turboembed.langchain4j.LangChain4jTestSupport.RefusingAnalysisService;
 import ai.pipestream.turboembed.langchain4j.LangChain4jTestSupport.StubRerankSession;
-import com.google.protobuf.ByteString;
 import dev.langchain4j.data.document.Document;
 import dev.langchain4j.data.document.Metadata;
 import dev.langchain4j.data.embedding.Embedding;
@@ -30,9 +30,7 @@ import dev.langchain4j.model.output.Response;
 import inference.GRPCInferenceServiceGrpc;
 import inference.OpenInferenceGrpc.InferParameter;
 import inference.OpenInferenceGrpc.ModelInferRequest;
-import inference.OpenInferenceGrpc.ModelInferRequest.InferInputTensor;
 import inference.OpenInferenceGrpc.ModelInferResponse;
-import inference.OpenInferenceGrpc.ModelInferResponse.InferOutputTensor;
 import io.grpc.BindableService;
 import io.grpc.ManagedChannel;
 import io.grpc.Status;
@@ -40,9 +38,6 @@ import io.grpc.StatusRuntimeException;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
 import io.grpc.stub.StreamObserver;
 import java.net.InetSocketAddress;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -179,6 +174,10 @@ class TurboEmbedLangChain4jTest {
             var stub = GRPCInferenceServiceGrpc.newBlockingStub(channel);
             assertThrows(IllegalArgumentException.class, () -> TurboEmbedEmbeddingModel.remote(stub, "m", 0));
             assertThrows(IllegalArgumentException.class, () -> TurboEmbedEmbeddingModel.remote(stub, "m", -3));
+            assertThrows(IllegalArgumentException.class, () -> TurboEmbedEmbeddingModel.remote(stub, "m", 2, 0));
+            assertThrows(IllegalArgumentException.class, () -> TurboEmbedEmbeddingModel.remote(stub, "m", 2, -2));
+            assertThrows(IllegalArgumentException.class, () -> TurboEmbedScoringModel.remote(stub, "m", 0));
+            assertThrows(IllegalArgumentException.class, () -> TurboEmbedScoringModel.remote(stub, "m", -4));
         } finally {
             channel.shutdownNow();
         }
@@ -244,10 +243,10 @@ class TurboEmbedLangChain4jTest {
 
             try (TurboEmbedEmbeddingModel mismatch = TurboEmbedEmbeddingModel.remote(stub, "tiny-embed", 7)) {
                 assertEquals(7, mismatch.dimension());
-                assertNull(fake.seenOutputDim);
+                assertNull(fake.seenOutputDim());
                 IllegalStateException ex =
                         assertThrows(IllegalStateException.class, () -> mismatch.embedAll(two));
-                assertEquals(7L, fake.seenOutputDim);
+                assertEquals(7L, fake.seenOutputDim());
                 assertTrue(ex.getMessage().contains("2") && ex.getMessage().contains("7"), ex.getMessage());
 
                 fake.scriptEmbedResponse(2, 7, new byte[2 * 7 * Float.BYTES]);
@@ -259,7 +258,7 @@ class TurboEmbedLangChain4jTest {
             fake.clearScriptedResponse();
             try (TurboEmbedEmbeddingModel unpinned = TurboEmbedEmbeddingModel.remote(stub, "tiny-embed")) {
                 Response<List<Embedding>> resp = unpinned.embedAll(two);
-                assertNull(fake.seenOutputDim);
+                assertNull(fake.seenOutputDim());
                 assertEquals(2, resp.content().get(0).dimension());
                 assertEquals(2, unpinned.dimension());
             }
@@ -564,267 +563,6 @@ class TurboEmbedLangChain4jTest {
             assertThrows(
                     IllegalStateException.class,
                     () -> scorer.scoreAll(List.of(TextSegment.from("alpha"), TextSegment.from("beta")), "query"));
-        }
-    }
-
-    private static class FakeInferenceService extends GRPCInferenceServiceGrpc.GRPCInferenceServiceImplBase {
-        private final int embedRows;
-        private final float[][] fixedRows;
-        private final List<String> expectedTexts;
-        private long scriptedShapeRows = -1;
-        private long scriptedShapeDim = -1;
-        private byte[] scriptedRawBytes;
-        private Long seenOutputDim;
-
-        FakeInferenceService() {
-            this(-1, null, null);
-        }
-
-        FakeInferenceService(int embedRows) {
-            this(embedRows, null, null);
-        }
-
-        /** Answers embed with {@code rows}, and only for {@code texts} in that order. */
-        FakeInferenceService(List<String> texts, float[][] rows) {
-            this(-1, rows, texts);
-        }
-
-        private FakeInferenceService(int embedRows, float[][] fixedRows, List<String> expectedTexts) {
-            this.embedRows = embedRows;
-            this.fixedRows = fixedRows;
-            this.expectedTexts = expectedTexts;
-        }
-
-        void scriptEmbedResponse(long shapeRows, long shapeDim, byte[] rawBytes) {
-            this.scriptedShapeRows = shapeRows;
-            this.scriptedShapeDim = shapeDim;
-            this.scriptedRawBytes = rawBytes;
-        }
-
-        void clearScriptedResponse() {
-            this.scriptedShapeRows = -1;
-            this.scriptedShapeDim = -1;
-            this.scriptedRawBytes = null;
-        }
-
-        /** What the real turbo-kserve refuses, so this fake holds the client to that contract. */
-        private static String rerankWireError(ModelInferRequest request) {
-            if (!request.getParametersMap().isEmpty()) {
-                return "unexpected rerank parameters: " + request.getParametersMap().keySet();
-            }
-            InferInputTensor query = null;
-            InferInputTensor passages = null;
-            for (InferInputTensor input : request.getInputsList()) {
-                if (!"BYTES".equals(input.getDatatype())) {
-                    return "input `" + input.getName() + "` is " + input.getDatatype() + "; it takes BYTES";
-                }
-                if (input.getShapeCount() != 1) {
-                    return "input `" + input.getName() + "` has rank " + input.getShapeCount() + "; it takes rank 1";
-                }
-                switch (input.getName()) {
-                    case "query" -> {
-                        if (query != null) {
-                            return "input `query` is given more than once";
-                        }
-                        query = input;
-                    }
-                    case "passages" -> {
-                        if (passages != null) {
-                            return "input `passages` is given more than once";
-                        }
-                        passages = input;
-                    }
-                    default -> {
-                        return "input `" + input.getName() + "`: rerank inputs are `query` + `passages`";
-                    }
-                }
-            }
-            if (query == null || passages == null) {
-                return "rerank request requires `query` + `passages`";
-            }
-            if (query.getShape(0) != 1 || query.getContents().getBytesContentsCount() != 1) {
-                return "input `query` must have 1 row";
-            }
-            if (passages.getShape(0) <= 0 || passages.getContents().getBytesContentsCount() != passages.getShape(0)) {
-                return "input `passages` is shaped [" + passages.getShape(0) + "] and has "
-                        + passages.getContents().getBytesContentsCount() + " elements";
-            }
-            return null;
-        }
-
-        /** What the real turbo-kserve's embed task refuses, so this fake holds the client to that contract. */
-        private static String embedWireError(ModelInferRequest request) {
-            if (request.getInputsCount() != 1 || !"texts".equals(request.getInputs(0).getName())) {
-                return "embed requests give one `texts` input";
-            }
-            InferInputTensor texts = request.getInputs(0);
-            if (!"BYTES".equals(texts.getDatatype())) {
-                return "input `texts` is " + texts.getDatatype() + "; it takes BYTES";
-            }
-            if (texts.getShapeCount() != 1) {
-                return "input `texts` has rank " + texts.getShapeCount() + "; it takes rank 1";
-            }
-            if (texts.getShape(0) < 0 || texts.getContents().getBytesContentsCount() != texts.getShape(0)) {
-                return "input `texts` is shaped [" + texts.getShape(0) + "] and has "
-                        + texts.getContents().getBytesContentsCount() + " elements";
-            }
-            for (var entry : request.getParametersMap().entrySet()) {
-                if (!"output_dim".equals(entry.getKey())) {
-                    return "parameter `" + entry.getKey() + "` is not supported by this embed fake";
-                }
-                InferParameter param = entry.getValue();
-                if (!param.hasInt64Param()
-                        || param.getInt64Param() <= 0
-                        || param.getInt64Param() > Integer.MAX_VALUE) {
-                    return "parameter `output_dim` takes a positive int64_param";
-                }
-            }
-            return null;
-        }
-
-        @Override
-        public void modelInfer(ModelInferRequest request, StreamObserver<ModelInferResponse> responseObserver) {
-            if ("tiny-rerank".equals(request.getModelName())) {
-                handleRerank(request, responseObserver);
-                return;
-            }
-            handleEmbed(request, responseObserver);
-        }
-
-        private static void handleRerank(
-                ModelInferRequest request, StreamObserver<ModelInferResponse> responseObserver) {
-            String wireError = rerankWireError(request);
-            if (wireError != null) {
-                responseObserver.onError(Status.INVALID_ARGUMENT.withDescription(wireError).asRuntimeException());
-                return;
-            }
-            InferInputTensor query = null;
-            InferInputTensor passages = null;
-            for (InferInputTensor input : request.getInputsList()) {
-                if ("query".equals(input.getName())) {
-                    query = input;
-                } else if ("passages".equals(input.getName())) {
-                    passages = input;
-                }
-            }
-            if (query.getContents().getBytesContents(0).isEmpty()) {
-                responseObserver.onError(
-                        Status.INVALID_ARGUMENT.withDescription("query cannot be empty").asRuntimeException());
-                return;
-            }
-            int passageCount = passages.getContents().getBytesContentsCount();
-            for (ByteString passage : passages.getContents().getBytesContentsList()) {
-                if ("refuse".equals(passage.toStringUtf8())) {
-                    responseObserver.onError(Status.INVALID_ARGUMENT
-                            .withDescription("candidate list refused")
-                            .asRuntimeException());
-                    return;
-                }
-            }
-            if (passageCount != 2) {
-                responseObserver.onError(Status.INVALID_ARGUMENT
-                        .withDescription("this fake scores two passages")
-                        .asRuntimeException());
-                return;
-            }
-            byte[] bytes = floatsToLittleEndian(0.125f, 0.875f);
-            ModelInferResponse resp = ModelInferResponse.newBuilder()
-                    .setModelName("tiny-rerank")
-                    .addOutputs(InferOutputTensor.newBuilder()
-                            .setName("scores")
-                            .setDatatype("FP32")
-                            .addShape(passageCount)
-                            .addShape(1)
-                            .build())
-                    .addRawOutputContents(ByteString.copyFrom(bytes))
-                    .putParameters("query_tokens", InferParameter.newBuilder().setInt64Param(5).build())
-                    .build();
-            responseObserver.onNext(resp);
-            responseObserver.onCompleted();
-        }
-
-        private void handleEmbed(ModelInferRequest request, StreamObserver<ModelInferResponse> responseObserver) {
-            String embedWireError = embedWireError(request);
-            if (embedWireError != null) {
-                responseObserver.onError(Status.INVALID_ARGUMENT.withDescription(embedWireError).asRuntimeException());
-                return;
-            }
-            InferParameter outputDimParam = request.getParametersMap().get("output_dim");
-            seenOutputDim = outputDimParam != null ? outputDimParam.getInt64Param() : null;
-            if (scriptedRawBytes != null) {
-                ModelInferResponse scripted = ModelInferResponse.newBuilder()
-                        .setModelName(request.getModelName())
-                        .addOutputs(InferOutputTensor.newBuilder()
-                                .setName("vectors")
-                                .setDatatype("FP32")
-                                .addShape(scriptedShapeRows)
-                                .addShape(scriptedShapeDim)
-                                .build())
-                        .addRawOutputContents(ByteString.copyFrom(scriptedRawBytes))
-                        .putParameters("input_tokens", InferParameter.newBuilder().setInt64Param(7).build())
-                        .build();
-                responseObserver.onNext(scripted);
-                responseObserver.onCompleted();
-                return;
-            }
-            int rows;
-            int dim;
-            float[] values;
-            if (fixedRows != null) {
-                if (expectedTexts.size() != request.getInputs(0).getContents().getBytesContentsCount()) {
-                    responseObserver.onError(Status.INVALID_ARGUMENT
-                            .withDescription("texts row count does not match the fixture")
-                            .asRuntimeException());
-                    return;
-                }
-                for (int i = 0; i < expectedTexts.size(); i++) {
-                    String got = request.getInputs(0)
-                            .getContents()
-                            .getBytesContents(i)
-                            .toString(StandardCharsets.UTF_8);
-                    if (!expectedTexts.get(i).equals(got)) {
-                        responseObserver.onError(Status.INVALID_ARGUMENT
-                                .withDescription("texts[" + i + "] is not the fixture")
-                                .asRuntimeException());
-                        return;
-                    }
-                }
-                rows = fixedRows.length;
-                dim = fixedRows[0].length;
-                values = new float[rows * dim];
-                for (int r = 0; r < rows; r++) {
-                    System.arraycopy(fixedRows[r], 0, values, r * dim, dim);
-                }
-            } else {
-                rows = embedRows >= 0 ? embedRows : Math.toIntExact(request.getInputs(0).getShape(0));
-                dim = 2;
-                values = new float[rows * dim];
-                for (int r = 0; r < rows; r++) {
-                    values[r * dim] = r % 2 == 0 ? 1.0f : 0.25f;
-                    values[r * dim + 1] = r % 2 == 0 ? -0.5f : 0.75f;
-                }
-            }
-            ModelInferResponse resp = ModelInferResponse.newBuilder()
-                    .setModelName(request.getModelName())
-                    .addOutputs(InferOutputTensor.newBuilder()
-                            .setName("vectors")
-                            .setDatatype("FP32")
-                            .addShape(rows)
-                            .addShape(dim)
-                            .build())
-                    .addRawOutputContents(ByteString.copyFrom(floatsToLittleEndian(values)))
-                    .putParameters("input_tokens", InferParameter.newBuilder().setInt64Param(7).build())
-                    .build();
-            responseObserver.onNext(resp);
-            responseObserver.onCompleted();
-        }
-
-        private static byte[] floatsToLittleEndian(float... values) {
-            ByteBuffer buf = ByteBuffer.allocate(values.length * Float.BYTES).order(ByteOrder.LITTLE_ENDIAN);
-            for (float v : values) {
-                buf.putFloat(v);
-            }
-            return buf.array();
         }
     }
 

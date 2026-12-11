@@ -9,11 +9,16 @@ This module implements LangChain4j's `EmbeddingModel`, `ScoringModel`, and
 
 - `TurboEmbedEmbeddingModel`: implements `EmbeddingModel` (`embedAll`,
   `dimension`) and provides `embedDocument(Document, DocumentSplitter)` for
-  one-pass document splitting and batched embedding. On remote models, a
-  non-null `dimension` is sent as `output_dim` and checked against the
-  returned `vectors` tensor width.
+  document splitting and batched embedding. Calls larger than the model's
+  `max_batch` (`session.modelInfo().maxBatch()` in-process, or `ModelMetadata`
+  `session_info.max_batch` / `model_info.max_batch` or explicit `maxBatch` on
+  `remote(...)`) are split into bounded batches in input order with
+  `input_tokens` summed into `TokenUsage`. On remote models, a non-null
+  `dimension` is sent as `output_dim` and checked against the returned
+  `vectors` tensor width.
 - `TurboEmbedScoringModel`: implements `ScoringModel` (`scoreAll`) for
-  cross-encoder passage reranking.
+  cross-encoder passage reranking, splitting passage lists past `max_batch`
+  into bounded batches in input order.
 - `TurboEmbedDocumentSplitter`: implements `DocumentSplitter` using either
   remote `AnalyzeDocumentProgressive` (structure, rule sentences, subwords,
   structural boundaries, then `turbo:chunker`, with UTF-16 offsets). The
