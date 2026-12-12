@@ -26,10 +26,12 @@ fn a_spelled_hour_after_a_cached_day_keeps_its_clock() {
         ("hoy a las dos de la tarde", "hoy a las dos de la tarde", "2026-07-14T14:00", 3600, ""),
         ("hoy a las dos con Ana", "hoy a las dos", "2026-07-14T02:00", 3600, "Ana"),
         ("hoy a las dos, reunión", "hoy a las dos", "2026-07-14T02:00", 3600, "reunión"),
-        ("lunes a las tres y media personas", "lunes a las tres y media", "2026-07-20T03:30", 60, "personas"),
-        ("lunes a las 3 y media personas", "lunes a las 3 y media", "2026-07-20T03:30", 60, "personas"),
-        ("el lunes a las dos y media personas", "lunes a las dos y media", "2026-07-20T02:30", 60, "personas"),
-        ("viernes a las once y media mesas", "viernes a las once y media", "2026-07-17T11:30", 60, "mesas"),
+        // A day that is not cached keeps its clock before a word that
+        // counts nothing: a singular after a plural hour, or a noun the
+        // grammar does not list.
+        ("lunes a las tres y media reunión", "lunes a las tres y media", "2026-07-20T03:30", 60, "reunión"),
+        ("lunes a las 3 y media persona", "lunes a las 3 y media", "2026-07-20T03:30", 60, "persona"),
+        ("viernes a las once y media citas", "viernes a las once y media", "2026-07-17T11:30", 60, "citas"),
     ] {
         let plan = analyzer.analyze(query).unwrap();
         let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
@@ -68,6 +70,12 @@ fn counts_and_detached_clocks_leave_the_day_intact() {
     }
     for (query, surface, start, end, kind) in [
         ("mañana a las dos y media personas", "mañana", "2026-07-15T00:00", "2026-07-16T00:00", TimeKind::Date),
+        // After a day that is not cached the grammar sees the noun: a
+        // listed plural after the minutes counts, and the day stands alone.
+        ("lunes a las tres y media personas", "lunes", "2026-07-20T00:00", "2026-07-21T00:00", TimeKind::Date),
+        ("lunes a las 3 y media personas", "lunes", "2026-07-20T00:00", "2026-07-21T00:00", TimeKind::Date),
+        ("el lunes a las dos y media personas", "lunes", "2026-07-20T00:00", "2026-07-21T00:00", TimeKind::Date),
+        ("viernes a las once y media mesas", "viernes", "2026-07-17T00:00", "2026-07-18T00:00", TimeKind::Date),
         (
             "esta noche a las siete y media personas",
             "esta noche",
