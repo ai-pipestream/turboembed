@@ -1,0 +1,25 @@
+description = 'LangChain4j EmbeddingModel, ScoringModel, and DocumentSplitter adapters over in-process libturbo and remote turbo-kserve.'
+
+dependencies {
+    api project(':turboembed-api')
+    api project(':turboembed-grpc')
+    api libs.langchain4j.core
+    testImplementation project(':turboembed-jni')
+    testImplementation libs.langchain4j
+    testImplementation libs.grpc.netty.shaded
+    testImplementation libs.junit.jupiter.api
+    testRuntimeOnly libs.junit.jupiter.engine
+    testRuntimeOnly libs.junit.platform.launcher
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.compilerArgs += ['-Xlint:all', '-Werror']
+}
+
+tasks.named('test', Test) {
+    if (JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_24)) {
+        jvmArgs '--enable-native-access=ALL-UNNAMED'
+    }
+    rootProject.bridgeTestProperties(it, 'jni')
+}
