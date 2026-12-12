@@ -12,7 +12,8 @@ use crate::lang_model::{
 };
 use crate::last_verb::is_last_verb_cue;
 use crate::spanish_clock::{
-    clock_article_sign, is_standalone_signed_clock, preceding_clock_sign, spanish_signed_window_end,
+    bare_hour_follower_end, clock_article_sign, is_standalone_signed_clock, preceding_clock_sign,
+    spanish_signed_window_end,
 };
 
 fn build_common_phrases(
@@ -397,6 +398,13 @@ impl Annotator for QueryTimeAnnotator {
                 })
             {
                 ends[tok_hi] as usize
+            } else if self.is_spanish
+                && let Some(end) = bare_hour_follower_end(text, starts, ends, tok_hi)
+            {
+                // The grammar decides `a las 2 personas` from the next word.
+                // Emit only inside the original window, so that word cannot
+                // become its own filter.
+                end
             } else {
                 byte_hi
             };

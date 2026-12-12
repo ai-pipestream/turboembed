@@ -752,6 +752,26 @@ Before a bare number it may be only `la` or `las`, and only where the
 clause ends: `lunes > las 3` and `lunes > las 3 y < las 5` bound the
 hours, while in `ventas del lunes > el 3%` and `lunes > las 3 personas`
 Monday stays a plain day and the number a quantity or a count.
+In ordinary text, a known noun that agrees in number after `la` or
+`las` and a bare hour indicates a count: plural nouns after `las` with
+an hour other than one (`a las dos personas`), and singular countable
+nouns after `la una` or `la 1` (`a la una persona`). Agenda event and
+place nouns such as `reunión`, `oficina`, `escuela`, `tarea` and `casa`
+keep the clock even after `a la una` and after plural hours
+(`a las 10 reunión de equipo`, `a la una reunión`). Number agreement also
+applies to compound numbers and both ends of a range. Neither
+`a las dos y media personas` nor `entre las 2 y las 3 personas` names
+a time. A preceding date or set keeps its meaning and drops the hour
+(`hoy a las dos personas`, `cada día a las 2 personas`). The grammar keeps
+the hour before unrecognized or disagreeing words, so a verb ending in
+`s` can start a clause, and a noun that is not on the list can still leave
+a clock (`a las dos gatas`, `a las dos llamas`, `a las dos persona`).
+`A las dos con Ana`, `a las dos puedes llamarme` and `a las dos UTC`
+name times. An explicit clock still names a time when a noun follows
+(`a las 2:00 personas`, `a las 14.45`), and keeps the day and sign before
+it: `lunes > las 15:00 personas` is one bound over Monday, while
+`lunes > las 3 personas` is Monday alone.
+
 `El próximo día hábil` and `el siguiente día laborable` name the first
 weekday after the reference date. With a Friday reference they name
 Monday. These phrases skip Saturday and Sunday. A clock or `por la
