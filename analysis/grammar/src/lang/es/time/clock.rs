@@ -17,6 +17,57 @@ use super::{
     counted_clock, counts_hours,
 };
 
+/// Reject the bare hour before it can form a clock, a dated clock or a
+/// range. Rejecting only the full match would leave its first hour behind.
+fn starts_count(c: &Ctx<'_>) -> bool {
+    let Some(next) = c.after() else { return false };
+    if !after_article(c) {
+        return false;
+    }
+    if counted_after(c, c.start, next) {
+        return true;
+    }
+    // In a range the noun after the second number also qualifies the first.
+    let Some(head) = c.start.checked_sub(2) else { return false };
+    let bound = next + 2;
+    bound < c.lexed.len()
+        && matches!((c.word(head), c.word(next)), ("entre", "y" | "a" | "hasta") | ("de" | "desde", "a" | "hasta"))
+        && matches!(c.word(next + 1), "la" | "las")
+        && (c.raw(bound).bytes().all(|b| b.is_ascii_digit()) || super::counted_number(c, bound))
+        && counted_after(c, bound, bound + 1)
+}
+
+/// Whether a counted noun agreeing with the hour at `hour` starts at
+/// `next`, the lexeme after that hour, or after its minutes: `dos
+/// personas`, `dos y media personas`, `dos y treinta y cinco personas`.
+fn counted_after(c: &Ctx<'_>, hour: usize, next: usize) -> bool {
+    use crate::time::comparison::horizontal_gaps;
+
+    let followed_by_noun = |noun| {
+        noun < c.lexed.len()
+            && super::counted_noun_at(c, hour, noun)
+            && horizontal_gaps(&Ctx { end: noun + 1, ..*c }, c.start)
+    };
+    if followed_by_noun(next) {
+        return true;
+    }
+    if next + 2 >= c.lexed.len() {
+        return false;
+    }
+    let minutes = next + 1;
+    let tail = c.word(minutes);
+    if !matches!(c.word(next), "y" | "menos")
+        || !(matches!(tail, "media" | "cuarto") || super::counted_number(c, minutes))
+    {
+        return false;
+    }
+    let long = matches!(tail, "treinta" | "cuarenta" | "cincuenta")
+        && minutes + 3 < c.lexed.len()
+        && c.word(minutes + 1) == "y"
+        && super::counted_number(c, minutes + 2);
+    followed_by_noun(minutes + if long { 3 } else { 1 })
+}
+
 /// An hour in one or two digits. `00` with no clock article names no hour.
 /// Hour 24 with its unit (`24h`, `24 h`, `24 horas`) stays 24 (`T24`, end
 /// of day); a bare `24` keeps the upstream midnight reading (`T00`). A
@@ -321,8 +372,8 @@ pub(super) static RULES: &[Rule] = &[
     // Digits.
     rr("dig", DIG, &[node(NUMERAL)], en::b_dig),
     // Hours that need `las` before them.
-    rr("bare_dig", BARE, &[node(DIG)], b_bare_dig),
-    rr("bare_word", BARE, &[node(INT)], en::b_bare_word),
+    rr("bare_dig", BARE, &[node(DIG)], |v, c| (!starts_count(c)).then(|| b_bare_dig(v, c))?),
+    rr("bare_word", BARE, &[node(INT)], |v, c| (!starts_count(c)).then(|| en::b_bare_word(v, c))?),
     rr("bare_dot", BARE, &[node(NUMERAL)], en::b_bare_dot),
     // Clock times.
     rr("clock_hm", CLOCK, &[node(DIG), glued_word(":"), glued(DIG)], |v, c| b_colon(v, c, Shown::Minute)),

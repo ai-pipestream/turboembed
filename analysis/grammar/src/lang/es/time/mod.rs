@@ -173,6 +173,77 @@ pub(crate) fn after_article(ctx: &Ctx<'_>) -> bool {
     ctx.before().is_some_and(|p| matches!(ctx.word(p), "las" | "la"))
 }
 
+/// Whether the hour at `hour` (after `la` or `las` at `hour - 1`) is the
+/// number one.
+fn is_hour_one(ctx: &Ctx<'_>, hour: usize) -> bool {
+    match ctx.lexeme(hour).kind {
+        Kind::Numeral => {
+            let raw = ctx.raw(hour);
+            raw.bytes().all(|b| b.is_ascii_digit()) && raw.parse::<u16>().is_ok_and(|h| h == 1)
+        }
+        Kind::Word => matches!(ctx.word(hour), "un" | "uno" | "una"),
+        _ => false,
+    }
+}
+
+/// Whether the hour at `hour` is written as `una` or `1` (the singular
+/// hour form after `la`).
+fn is_singular_one(ctx: &Ctx<'_>, hour: usize) -> bool {
+    match ctx.lexeme(hour).kind {
+        Kind::Numeral => ctx.raw(hour) == "1",
+        Kind::Word => ctx.word(hour) == "una",
+        _ => false,
+    }
+}
+
+/// `Las dos personas` and `la una persona` count when the hour and noun
+/// agree in number. An unfamiliar or disagreeing word can start a clause or
+/// agenda entry (`a las tres puedes llamarme`, `a las 10 reunión`), so keep
+/// the hour by default.
+pub(super) fn counted_noun_at(ctx: &Ctx<'_>, hour: usize, noun: usize) -> bool {
+    use crate::time::zone;
+
+    if hour == 0 || noun >= ctx.lexed.len() {
+        return false;
+    }
+    let word = ctx.word(noun);
+    if word == "zona" {
+        // A complete zone name such as `zona horaria del Pacífico` qualifies the clock.
+        return zone::on_line(ctx.text, ctx.lexeme(noun - 1).end as usize, zone::Region::Unspecified).is_none();
+    }
+    match ctx.word(hour - 1) {
+        "las" => !is_hour_one(ctx, hour) && lexicon::PLURAL_COUNTED_NOUNS.contains(&word),
+        "la" => is_singular_one(ctx, hour) && lexicon::SINGULAR_COUNTED_NOUNS.contains(&word),
+        _ => false,
+    }
+}
+
+/// Whether the match ends in a bare hour after its article: `las 2`, `la
+/// una`. A written clock (`15:00`, `14.45`, `15h`, `3 pm`, `3 de la
+/// tarde`) or a date ends in something else, and a noun after one of
+/// those does not take it back.
+fn ends_in_bare_hour(ctx: &Ctx<'_>) -> bool {
+    let Some(i) = ctx.end.checked_sub(1).filter(|&i| i >= 1) else { return false };
+    let raw = ctx.raw(i);
+    let hour = match ctx.lexeme(i).kind {
+        Kind::Numeral => raw.len() <= 2 && raw.bytes().all(|b| b.is_ascii_digit()),
+        Kind::Word => SPANISH_TIMES.lexicon().lookup(ctx.word(i)).iter().any(|e| e.dim.0 < NUMBER_DIMS),
+        _ => false,
+    };
+    hour && matches!(ctx.word(i - 1), "la" | "las")
+}
+
+/// A bare hour at the end of a date, a part of the day, or a set stands
+/// when nothing counts it: `hoy a las dos`, not `hoy a las dos personas`
+/// or `hoy a las 3 por ciento`.
+fn bare_hour_stands(ctx: &Ctx<'_>) -> bool {
+    if !ends_in_bare_hour(ctx) {
+        return true;
+    }
+    let Some(noun) = ctx.after() else { return true };
+    !(matches!(ctx.word(noun), "%" | "por") || counted_noun_at(ctx, ctx.end - 1, noun))
+}
+
 /// After a comparison sign, an unqualified hour needs a clock article and
 /// a clause boundary. Otherwise the number can belong to a following noun.
 /// A sign that ends another operator (`->`, `=>`) or closes a markup tag
@@ -425,8 +496,11 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         return false;
     }
     match rule_name(rules, node) {
-        _ if node.dim == BARE => {
-            after_article(ctx) && !matches!(after, Some("%" | "por")) && symbolic_bare_allowed(ctx, ctx.start - 1)
+        name if node.dim == BARE => {
+            after_article(ctx)
+                && !matches!(after, Some("%" | "por"))
+                && (name == "bare_dot" || !ctx.after().is_some_and(|noun| counted_noun_at(ctx, ctx.start, noun)))
+                && symbolic_bare_allowed(ctx, ctx.start - 1)
         }
         // `el día 18`, `el 4.º`.
         "dom_ordinal" | "date_dom" => before == Some("el"),
@@ -458,6 +532,15 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "range_art_next_n" => matches!(ctx.word(ctx.end - 1), "decadas" | "decenios"),
         "moded_ultimos" => before == Some("los"),
         "dt_clock_date" => !matches!(ctx.word(ctx.start), "de" | "del" | "a"),
+        // `hoy a las dos personas` is the day, not 02:00. The bare hour
+        // alone is already refused; these rules would still attach it.
+        "dt_date_a_bare"
+        | "dt_dtp_a_bare"
+        | "dt_date_around_bare"
+        | "set_bare"
+        | "moded_alrededor"
+        | "moded_cerca"
+        | "moded_date" => bare_hour_stands(ctx),
         // `a las 2 horas de nacer` counts hours; a day part or a date after
         // `de` makes a longer clock first (`a las 8 horas de la mañana`).
         // The rule's builder refuses most counted clocks already.
