@@ -411,6 +411,9 @@ where they choose a reading:
   the end is 54000 local seconds from midnight. For a dated clock, the
   end includes its date.
 - In Spanish queries, bare `mañana` selects all of tomorrow.
+  The hour in `hoy a las dos` selects 02:00 to 03:00 today just as
+  `hoy a las 2` does. In `hoy a las dos personas`, the number counts
+  people and the filter covers the whole day.
   `Por la mañana` and `en la mañana` select 08:00 to 12:00 without
   a date, and `mañana por la mañana` selects those hours tomorrow.
   On their own, `la mañana`, `de la mañana`, `esa mañana` and `esa
