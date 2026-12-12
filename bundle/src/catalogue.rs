@@ -42,6 +42,11 @@ pub const BY_PATH: &[(&str, &str)] = &[
     ("bge-m3-8192.json", "a second build of BAAI/bge-m3, whose id the catalogue gives bge-m3.json"),
     ("roberta-base-squad2.json", "trained on SQuAD 2.0 (CC BY-SA 4.0); the zoo fetches it after acceptance"),
     ("dslim-bert-base-ner.json", "trained on CoNLL-2003, whose text is not under an open licence"),
+    (
+        "dslim-bert-base-ner-hailo.json",
+        "a second build of dslim/bert-base-NER with the Hailo-10H HEF; trained on CoNLL-2003, whose text is not under an \
+         open licence",
+    ),
     ("sat-1l-sm.json", "trained on UD treebanks of several licences, some share-alike"),
     ("sat-3l.json", "a sentence segmenter, not an embedding; the zoo fetches it as segment-any-text-sat-3l"),
     (
