@@ -91,14 +91,26 @@ pub(in crate::lang) fn b_within_unit_dur(v: &[Value], c: &Ctx<'_>) -> Option<Val
     emit(c, TimeValue::range(Range::Within { length: d }))
 }
 
-/// `2 weeks starting May 20th`, `for 3 days from today`.
+/// `2 weeks starting May 20th`, `for 3 days from today`, and `for 2
+/// hours starting tomorrow`, which runs from tomorrow's 00:00.
 pub(in crate::lang) fn b_for(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let length = duration_of(c, &v[0])?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
     if !modifier.is_none() || !point.shift.is_zero() {
         return None;
     }
-    emit(c, TimeValue::range(Range::For { start: point, length }))
+    emit(c, TimeValue::range(Range::For { start: length_start(point, &length)?, length }))
+}
+
+/// Where a length from `point` starts. A length in hours, minutes or
+/// seconds from a whole day runs from that day's 00:00; any other start
+/// is the point itself.
+fn length_start(point: Point, length: &Duration) -> Option<Point> {
+    if point.time != TimeOfDay::None || !point.date.is_day() || !length.parts().iter().any(|(unit, _)| unit.is_clock())
+    {
+        return Some(point);
+    }
+    Some(Point { time: TimeOfDay::Clock(Clock::new(0, 0, 0, Shown::Hour, Meridiem::Day)?), ..point })
 }
 
 // Modifiers.
@@ -477,9 +489,9 @@ pub(in crate::lang) fn b_eoy(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 /// `more than 2 weeks before today`: before the shifted day; `less than
 /// 3 days after tomorrow`: the days between. A length in hours, minutes
-/// or seconds runs from the start of the day, the instant `more than 3
-/// hours after today` moves from: `less than 3 hours after today` is
-/// today from 00:00 to 03:00.
+/// or seconds runs from the start of the day (`length_start`), the
+/// instant `more than 3 hours after today` moves from: `less than 3 hours
+/// after today` is today from 00:00 to 03:00.
 pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Value> {
     let d = duration_of(c, &v[0])?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
@@ -495,12 +507,7 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
     if !after {
         return None;
     }
-    let start = if d.parts().iter().any(|(unit, _)| unit.is_clock()) {
-        Point { time: TimeOfDay::Clock(Clock::new(0, 0, 0, Shown::Hour, Meridiem::Day)?), ..point }
-    } else {
-        point
-    };
-    emit(c, TimeValue::range(Range::For { start, length: d }))
+    emit(c, TimeValue::range(Range::For { start: length_start(point, &d)?, length: d }))
 }
 
 pub(in crate::lang) fn b_more_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
