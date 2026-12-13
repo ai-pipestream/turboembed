@@ -242,9 +242,10 @@ impl Batcher {
 
 /// Whether `req` may join a batch of `loaded`'s, and then its key and its
 /// row count. Text rows and rerank pairs join; token rows and a request
-/// with its own `int8_ranges` table run alone as they always have, and so
-/// does a request the unbatched path would refuse, so it is refused there
-/// in the same words.
+/// with its own `int8_ranges` table run alone as they always have, as do
+/// a request naming a code output (coded from an F32 run of its own) and
+/// a request the unbatched path would refuse, so it is refused there in
+/// the same words.
 pub(crate) fn admits(loaded: &Loaded, req: &ModelInferRequest, priority: Option<Priority>) -> Option<(Key, usize)> {
     let batcher = loaded.batcher.as_ref()?;
     let (opts, rows) = match loaded.task {

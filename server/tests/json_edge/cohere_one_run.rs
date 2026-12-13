@@ -5,12 +5,13 @@
 use std::time::Duration;
 
 use serde_json::json;
+use turbo_kserve::config::BatchingConfig;
 
 use crate::cohere_embed::{float_rows, signed_rows, string_param, with_int8};
 use crate::guards::counted;
 use crate::http::{post, post_with};
 use crate::kserve::*;
-use crate::{COHERE_EMBED, int_param, tiny_edge};
+use crate::{COHERE_EMBED, int_param, serve_edge, tiny_edge};
 
 /// Forward passes of the tiny model so far.
 fn passes(s: &Server) -> u64 {
@@ -92,5 +93,33 @@ async fn an_absent_truncate_cuts_as_cohere_end() {
         assert_eq!(float_rows(&answer), vectors(&right), "{body}");
         assert_eq!(answer["meta"]["truncated_rows"], 1, "{body}");
     }
+    s.stop().await;
+}
+
+/// Types in one group make the plain call a gRPC caller sends for that
+/// group (`ubinary` alone is `QUANTIZE_UBINARY`), so on a model with
+/// request batching the route's call joins a batch with that gRPC call:
+/// two calls, one encoder run, and each answers as it would alone.
+#[tokio::test]
+async fn one_group_alone_batches_with_the_grpc_call_it_is() {
+    let batching = BatchingConfig { max_queue_delay_us: 1_500_000, ..BatchingConfig::default() };
+    let serve = Serve { batching: vec![batching], ..Serve::default() };
+    let (s, mut c, addr) = serve_edge(vec![model(&tiny(), 1)], MAX, serve).await;
+    let ubinary = |text: &str| {
+        let mut r = texts(&[text]);
+        r.parameters.insert("quantization".into(), string_param("QUANTIZE_UBINARY"));
+        r.parameters.insert("truncate".into(), string_param("TRUNCATE_RIGHT"));
+        r
+    };
+    let body = json!({ "model": NAME, "texts": ["second document"], "embedding_types": ["ubinary", "binary"] });
+    let before = passes(&s);
+    let mut other = c.clone();
+    let (grpc, reply) = tokio::join!(other.model_infer(ubinary("first document")), post(addr, COHERE_EMBED, &body));
+    assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+    assert_eq!(grpc.unwrap().into_inner().outputs[0].datatype, "UINT8");
+    assert_eq!(passes(&s) - before, 1, "the route's call and the gRPC call shared one run");
+    let alone = c.model_infer(ubinary("second document")).await.unwrap().into_inner();
+    let dim = alone.outputs[0].shape[1] as usize;
+    assert_eq!(signed_rows(&reply.json(), "ubinary"), output_rows(&alone, "vectors", dim));
     s.stop().await;
 }

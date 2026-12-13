@@ -215,3 +215,32 @@ async fn coded_refusals_name_their_field() {
     }
     s.stop().await;
 }
+
+/// Where a coded request's table is checked (docs/kserve.md, Several
+/// outputs from one run): its width before the write, its presence and
+/// values after the write's own checks, and both before the run. So with
+/// a second fault the write finds (`max_tokens` 1 leaves no room, field
+/// 2), a missing or stray table is refused for that fault, where the
+/// `QUANTIZE_INT8` call names field 8 from among its options; a narrow
+/// table is still field 8. Nothing runs the encoder.
+#[tokio::test]
+async fn a_coded_table_is_checked_after_the_write_and_before_the_run() {
+    let (s, mut c) = serve(1).await;
+    let ranges = ranges_of(&embed(&mut c, texts(&TEXTS)).await);
+    let tight = |r: ModelInferRequest| with(r, "max_tokens", int(1));
+    let before = passes(&s);
+    let e = refused(&mut c, tight(with(texts(&TEXTS), "quantization", st("QUANTIZE_INT8")))).await;
+    assert_eq!(refusal(&e), (Code::InvalidArgument, 256, 8), "the library's table check: {}", e.message());
+    let missing = tight(asking(texts(&TEXTS), &["vectors", "vectors_int8"]));
+    let stray = tight(with_ranges(asking(texts(&TEXTS), &["vectors", "vectors_ubinary"]), &ranges, false));
+    for r in [missing, stray] {
+        let e = refused(&mut c, r).await;
+        assert_eq!(refusal(&e), (Code::InvalidArgument, 256, 2), "the write's own check: {}", e.message());
+        assert!(e.message().contains("max_tokens 1"), "{}", e.message());
+    }
+    let narrow = tight(with_ranges(asking(texts(&TEXTS), &["vectors", "vectors_int8"]), &ranges[..16], false));
+    let e = refused(&mut c, narrow).await;
+    assert_eq!(refusal(&e), (Code::InvalidArgument, 256, 8), "the width, before the write: {}", e.message());
+    assert_eq!(passes(&s), before, "no refused request ran the encoder");
+    s.stop().await;
+}

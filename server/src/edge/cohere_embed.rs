@@ -77,24 +77,36 @@ impl EmbeddingType {
     }
 }
 
-/// Which ModelInfer output serves a group of embedding types.
+/// Which ModelInfer codes serve a group of embedding types. A group
+/// asked alone is the plain call with its `quantization`, as gRPC sends
+/// it (so it batches as gRPC's does); groups asked together are one call
+/// naming an output each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum QuantMode {
-    /// `vectors`: FP32 (serves `float` and `base64`).
+    /// FP32 (serves `float` and `base64`).
     Float,
-    /// `vectors_int8` with `[-1.0, 1.0]` ranges: INT8 (serves `int8` and `uint8`).
+    /// INT8 by `[-1.0, 1.0]` ranges (serves `int8` and `uint8`).
     Int8,
-    /// `vectors_ubinary`: packed sign bits (serves `ubinary` and `binary`).
+    /// Packed sign bits (serves `ubinary` and `binary`).
     UBinary,
 }
 
 impl QuantMode {
-    /// The ModelInfer output it is.
+    /// Its output when several groups share one call.
     pub(crate) fn output(self) -> &'static str {
         match self {
             Self::Float => VECTORS,
             Self::Int8 => VECTORS_INT8,
             Self::UBinary => VECTORS_UBINARY,
+        }
+    }
+
+    /// Its `quantization` when it is asked alone.
+    fn quantization(self) -> Option<&'static str> {
+        match self {
+            Self::Float => None,
+            Self::Int8 => Some("QUANTIZE_INT8"),
+            Self::UBinary => Some("QUANTIZE_UBINARY"),
         }
     }
 }
@@ -250,9 +262,16 @@ impl CohereEmbedRequest {
         modes
     }
 
-    /// The one ModelInfer request: an output per distinct mode, named
-    /// only when a code output is among them (float alone is the plain
-    /// call, which batches with gRPC's).
+    /// Whether the call names an output per group: only when two or
+    /// more groups are asked. One group is the plain call.
+    pub(crate) fn names_outputs(&self) -> bool {
+        self.quant_modes().len() > 1
+    }
+
+    /// The one ModelInfer request. One group alone is the plain call with
+    /// that group's `quantization`, the request gRPC callers send, so it
+    /// joins their batches; two or more name an output each, in
+    /// first-seen order, from one F32 run.
     ///
     /// With `QuantMode::Int8`, attaches `[-1.0, 1.0]` per-dimension ranges
     /// (`[2, width]`) only when `int8_width` was validated against the
@@ -290,7 +309,12 @@ impl CohereEmbedRequest {
             ));
         }
         let outputs = match modes[..] {
-            [QuantMode::Float] => Vec::new(),
+            [one] => {
+                if let Some(q) = one.quantization() {
+                    parameters.insert("quantization".into(), string(q));
+                }
+                Vec::new()
+            }
             _ => modes
                 .iter()
                 .map(|m| InferRequestedOutputTensor { name: m.output().into(), parameters: HashMap::new() })
@@ -370,7 +394,8 @@ pub(crate) fn render(
             out.push(',');
         }
         let _ = write!(out, "\"{}\":[", et.as_str());
-        write_embedding_rows(&mut out, et, answer)?;
+        let name = if req.names_outputs() { et.quant_mode().output() } else { VECTORS };
+        write_embedding_rows(&mut out, et, name, answer)?;
         out.push(']');
     }
     out.push_str("},\"texts\":[");
@@ -394,8 +419,13 @@ pub(crate) fn render(
     Ok(out)
 }
 
-fn write_embedding_rows(out: &mut String, et: EmbeddingType, answer: &ModelInferResponse) -> Result<(), Refusal> {
-    let name = et.quant_mode().output();
+/// Writes `et`'s rows from the answer's output `name`.
+fn write_embedding_rows(
+    out: &mut String,
+    et: EmbeddingType,
+    name: &str,
+    answer: &ModelInferResponse,
+) -> Result<(), Refusal> {
     match et {
         EmbeddingType::Float => {
             let (_, dim, data) = output_bytes(answer, name, "FP32", 4)?;

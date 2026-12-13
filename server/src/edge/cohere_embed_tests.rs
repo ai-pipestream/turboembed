@@ -93,8 +93,8 @@ fn int8_width_accepts_only_declared_bundle_widths() {
 }
 
 /// One request for every type: an output per distinct group, in the
-/// order the types first ask for it, and `truncate` as Cohere's
-/// default when the field is absent.
+/// order the types first ask for it, when two or more groups are asked;
+/// and `truncate` as Cohere's default when the field is absent.
 #[test]
 fn one_request_names_an_output_per_group_and_truncates_at_the_end_by_default() {
     let names = |body: &str| {
@@ -115,6 +115,19 @@ fn one_request_names_an_output_per_group_and_truncates_at_the_end_by_default() {
     assert_eq!(inputs, ["texts", "int8_ranges"]);
     assert_eq!(params["truncate"], string("TRUNCATE_LEFT"));
     assert!(!params.contains_key("quantization"), "each output names its own codes");
-    let (outputs, inputs, _) = names(r#"{"model":"m","texts":["x"],"embedding_types":["ubinary"]}"#);
-    assert_eq!((outputs, inputs), (vec!["vectors_ubinary".to_string()], vec!["texts".to_string()]));
+    // One code group alone is the plain quantized call gRPC sends, so it
+    // batches as that call does.
+    for (body, quantization, want_inputs) in [
+        (r#"{"model":"m","texts":["x"],"embedding_types":["ubinary","binary"]}"#, "QUANTIZE_UBINARY", &["texts"][..]),
+        (
+            r#"{"model":"m","texts":["x"],"embedding_types":["uint8","int8"]}"#,
+            "QUANTIZE_INT8",
+            &["texts", "int8_ranges"],
+        ),
+    ] {
+        let (outputs, inputs, params) = names(body);
+        assert!(outputs.is_empty(), "{body}: one group names no output: {outputs:?}");
+        assert_eq!(inputs, want_inputs, "{body}");
+        assert_eq!(params["quantization"], string(quantization), "{body}");
+    }
 }
