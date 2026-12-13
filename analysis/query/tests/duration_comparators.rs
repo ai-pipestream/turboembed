@@ -54,6 +54,30 @@ fn english_and_spanish_duration_comparators_are_preserved() {
     }
 }
 
+/// `a maximum of` and `a minimum of` head a duration as `max` and
+/// `minimum` do, with or without the article and in Spanish.
+#[test]
+fn a_maximum_of_and_a_minimum_of_bound_a_duration() {
+    use QueryComparisonOp::{Gte, Lte};
+    for (query, want_op, want_ms) in [
+        ("a maximum of 3 days", Lte, 3 * DAY_MS),
+        ("a maximum of 2 hours", Lte, 2 * HOUR_MS),
+        ("a minimum of 3 days", Gte, 3 * DAY_MS),
+        ("maximum of 3 days", Lte, 3 * DAY_MS),
+        ("minimum of 2 hours", Gte, 2 * HOUR_MS),
+        ("a max of 3 days", Lte, 3 * DAY_MS),
+        ("min of 3 days", Gte, 3 * DAY_MS),
+        ("A Maximum Of 3 Days", Lte, 3 * DAY_MS),
+        ("un máximo de 3 días", Lte, 3 * DAY_MS),
+        ("un mínimo de 3 horas", Gte, 3 * HOUR_MS),
+        ("máximo de 3 días", Lte, 3 * DAY_MS),
+        ("minimo de 3 dias", Gte, 3 * DAY_MS),
+    ] {
+        let want = (query.to_owned(), want_op, Some(want_ms), Relation::None, true);
+        assert_eq!(duration_row(query), want, "{query}");
+    }
+}
+
 #[test]
 fn non_adjacent_negation_leaves_duration_comparator_unchanged() {
     let plan = analyzer().analyze("no meetings more than 4 days").unwrap();
