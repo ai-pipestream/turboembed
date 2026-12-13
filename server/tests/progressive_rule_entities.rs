@@ -471,7 +471,8 @@ async fn refuses_missing_tokens_or_duplicate_step_and_coexists_with_explicit_rul
         assert_eq!(entity_rows(text, doc.get::<Entities>().unwrap()), expected, "steps={steps:?}");
     }
 
-    // 4. An initial_graph that already carries Tokens allows turbo-namefind:rule-entities without a tokenizer step.
+    // 4. An initial_graph that already carries Tokens allows turbo-namefind:rule-entities without a tokenizer step,
+    //    while an initial_graph that already carries default turbo:entities is refused cleanly as ambiguous output.
     let mut seeded = Document::new(text);
     let view = seeded.get::<turbo_analysis::View>().unwrap().clone();
     let (toks,) = turbo_analysis::Annotator::annotate(&UntypedWordTokenizer::default(), (&view, None)).unwrap();
@@ -481,6 +482,12 @@ async fn refuses_missing_tokens_or_duplicate_step_and_coexists_with_explicit_rul
     let (_, seeded_complete) = run_progressive(&mut client, seeded_req).await;
     let seeded_doc = import_doc(&seeded_complete.graph);
     assert_eq!(entity_rows(text, seeded_doc.get::<Entities>().unwrap()), expected);
+
+    let mut clash_req = pipeline_req("initial-entities-clash", "", &[RULE_ENTITIES_STEP]);
+    clash_req.initial_graph = seeded_complete.graph.to_vec();
+    let clash_err = client.analyze_document_progressive(clash_req).await.unwrap_err();
+    assert_eq!(common::refusal(&clash_err), (Code::InvalidArgument, TURBO_E_INVALID_ARGUMENT));
+    assert!(clash_err.message().contains("ambiguous output"), "unexpected message: {}", clash_err.message());
 
     server.stop().await;
 }

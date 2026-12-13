@@ -2,9 +2,10 @@
 //! splitter for `"turbo-namefind:rule-entities"`.
 
 use std::any::{Any, TypeId};
+use std::ops::Range;
 
 use turbo_analysis::annotate::{AnchorUse, Step};
-use turbo_analysis::{Annotator, Document, Error, IxRange, Key, KeyId, Span, View, ViewId};
+use turbo_analysis::{Annotator, Document, Error, Ix, Key, KeyId, Span, View, ViewId};
 use turbo_analysis_layers::{DateTime, DocumentDate, Temporals, TimeKind, Times, Tokens};
 use turbo_grammar::TimeAnnotator;
 use turbo_namefind::span_token_range;
@@ -114,6 +115,19 @@ fn map_between(doc: &Document, from: ViewId, to: ViewId, span: Span) -> Result<S
     if from == to { Ok(span) } else { doc.map_span(from, to, span) }
 }
 
+/// Binary-searches the sorted `Temporals` spans for the contiguous index range
+/// overlapping `span` in `O(log M)` time with zero allocations.
+#[inline]
+fn overlapping_temporals(temp: &Temporals, span: Span) -> Range<usize> {
+    if span.start >= span.end {
+        return 0..0;
+    }
+    let ts = temp.spans.text_spans();
+    let first = ts.end.partition_point(|&e| e <= span.start);
+    let end = ts.start.partition_point(|&s| s < span.end);
+    first..end.max(first)
+}
+
 /// Extracts pure clock-time mentions from `times`, splitting composite
 /// `DateTime` / `DateTimeRange` grammar mentions (such as
 /// `"March 15, 2026 at 3:30 PM"`) around overlapping `temporals` date spans so
@@ -129,7 +143,7 @@ pub(super) fn resolved_clock_times<'a>(
     };
     let needs_split = times.spans.iter().any(|(ix, span)| {
         matches!(times.kind[ix.get()], TimeKind::DateTime | TimeKind::DateTimeRange)
-            && temp.spans.iter().any(|(_, d)| d.start < span.end && span.start < d.end)
+            && !overlapping_temporals(temp, span).is_empty()
     });
     if !needs_split {
         return Ok(ClockTimes::Borrowed(times));
@@ -138,12 +152,12 @@ pub(super) fn resolved_clock_times<'a>(
     let time_view = time_extraction_view(doc)?;
     let vid = time_view.id();
     let src = tokens.spans.view();
+    let tok_ts = tokens.spans.text_spans();
     let reference = doc.get::<DocumentDate>().and_then(|d| d.date).map(DateTime::midnight);
     let annotator = TimeAnnotator::english();
-    let date_ranges: Vec<IxRange<Tokens>> =
-        temp.spans.iter().filter_map(|(_, d)| span_token_range(tokens, d)).collect();
 
     let mut out = Times::new(src);
+    let mut gaps: Vec<(u32, u32)> = Vec::with_capacity(4);
     let mut last_end = 0u32;
     for (ix, span) in times.spans.iter() {
         let m = times.get(ix);
@@ -157,16 +171,16 @@ pub(super) fn resolved_clock_times<'a>(
         if !matches!(m.kind, TimeKind::DateTime | TimeKind::DateTimeRange) {
             continue;
         }
-        let overlaps: Vec<Span> =
-            temp.spans.iter().map(|(_, d)| d).filter(|d| d.start < span.end && span.start < d.end).collect();
-        if overlaps.is_empty() {
+        let ov = overlapping_temporals(temp, span);
+        if ov.is_empty() {
             continue;
         }
         let m_v = map_between(doc, src, vid, span)?;
-        let mut gaps = Vec::new();
+        gaps.clear();
         let mut cur = m_v.start;
-        for d in &overlaps {
-            let d_v = map_between(doc, src, vid, *d)?;
+        for d_idx in ov.clone() {
+            let d = temp.spans.get(Ix::new(d_idx as u32));
+            let d_v = map_between(doc, src, vid, d)?;
             if cur < d_v.start {
                 gaps.push((cur, d_v.start.min(m_v.end)));
             }
@@ -175,7 +189,7 @@ pub(super) fn resolved_clock_times<'a>(
         if cur < m_v.end {
             gaps.push((cur, m_v.end));
         }
-        for (g_start, g_end) in gaps {
+        for &(g_start, g_end) in &gaps {
             let Some(sub_text) = time_view.text().get(g_start as usize..g_end as usize) else { continue };
             let sub_times = annotator.find(sub_text, vid, reference);
             for (sub_ix, rel) in sub_times.spans.iter() {
@@ -184,10 +198,16 @@ pub(super) fn resolved_clock_times<'a>(
                     continue;
                 }
                 let src_span = map_between(doc, vid, src, Span::new(g_start + rel.start, g_start + rel.end))?;
-                let byte_clash = overlaps.iter().any(|d| src_span.start < d.end && d.start < src_span.end);
+                if !overlapping_temporals(temp, src_span).is_empty() {
+                    continue;
+                }
                 let Some(tok_range) = span_token_range(tokens, src_span) else { continue };
-                let tok_clash = date_ranges.iter().any(|r| tok_range.start < r.end && r.start < tok_range.end);
-                if !byte_clash && !tok_clash && src_span.start >= last_end {
+                let tok_envelope = Span::new(tok_ts.start[tok_range.start.get()], tok_ts.end[tok_range.end.get() - 1]);
+                let tok_clash = overlapping_temporals(temp, tok_envelope).any(|d_idx| {
+                    span_token_range(tokens, temp.spans.get(Ix::new(d_idx as u32)))
+                        .is_some_and(|r| tok_range.start < r.end && r.start < tok_range.end)
+                });
+                if !tok_clash && src_span.start >= last_end {
                     last_end = src_span.end;
                     sub_m.span = src_span;
                     out.push(sub_m);

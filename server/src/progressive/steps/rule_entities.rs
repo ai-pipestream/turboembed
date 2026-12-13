@@ -349,6 +349,12 @@ impl Plan {
                 Entities::ID
             )));
         }
+        if initial_doc.present(Key::<Entities>::DEFAULT.id()) {
+            return Err(bad(format!(
+                "ambiguous output: initial_graph and {RULE_ENTITIES_STEP} both write {}",
+                Entities::ID
+            )));
+        }
         let has_tokens =
             initial_doc.present(Key::<Tokens>::DEFAULT.id()) || step_names.iter().copied().any(is_tokenizer_step);
         if !has_tokens {
