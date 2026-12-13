@@ -251,7 +251,9 @@ pub(crate) fn admits(loaded: &Loaded, req: &ModelInferRequest, priority: Option<
         TURBO_TASK_EMBED => {
             let plan = infer::plan(req).ok()?;
             let Rows::Texts(texts, _) = &plan.rows else { return None };
-            if plan.int8_ranges.is_some() {
+            // A table of its own, or outputs coded from an F32 run of
+            // its own: such a call runs alone.
+            if plan.int8_ranges.is_some() || plan.coded.is_some() {
                 return None;
             }
             // `layers` and `layer_alone` are 0 in every ModelInfer write.

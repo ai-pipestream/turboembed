@@ -325,7 +325,10 @@ answers one `vectors` tensor (FP32, `[batch, dim]`) in
 `raw_output_contents[0]`, little-endian, row-major, as the library gives
 it. Its request parameters are the embedding options by their header
 names: `truncate`, `max_tokens`, `prompt_role`, `normalize`, `pooling`,
-`output_dim`; one left out is what the bundle says. A batch is one run:
+`output_dim`; one left out is what the bundle says. A request that names
+the outputs `vectors_int8` or `vectors_ubinary` (with or without
+`vectors`) gets each of them from the same one run (kserve.md, Several
+outputs from one run). A batch is one run:
 to embed many texts at once, send them in one request, up to the
 model's `session_info.max_batch`.
 
@@ -491,7 +494,8 @@ turbo-kserve --listen 0.0.0.0:8001 --model bundle=/models/e5,device=cuda:0,sessi
 What joins a batch: embedding calls that give `texts`, and rerank
 calls, on the same model, in the same priority lane, with the same
 parameters. Calls with token rows (`ids` and `mask`), calls with their
-own `int8_ranges`, extractive QA and every other RPC run as they do
+own `int8_ranges`, calls that name a code output (`vectors_int8`,
+`vectors_ubinary`), extractive QA and every other RPC run as they do
 without batching. A model whose sessions take one row is never batched,
 and no batch holds more rows than the session's `max_batch`. That is the
 bound on a fixed-shape device (the NPU, Hailo) too: its session takes
