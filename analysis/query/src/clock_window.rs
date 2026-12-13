@@ -1,8 +1,11 @@
 //! Clock qualifiers at a query time window's edges: a meridiem or Spanish
 //! `en punto` next to its hour joins the window, and a window stopped by its
-//! reach in the middle of a clock takes the rest of that clock.
+//! reach in the middle of a clock takes the rest of that clock. The window
+//! text itself is shaped here too: an ISO date's year is pulled into the
+//! window's start, and a window is split before a relation cue so a day
+//! range and its cue each keep their own filter.
 
-use crate::lang_model::with_lowercase;
+use crate::lang_model::{is_despues, with_lowercase};
 
 fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a str {
     text.get(starts[k] as usize..ends[k] as usize).unwrap_or_default()
@@ -252,6 +255,79 @@ pub(crate) fn extend_clock_head(text: &str, starts: &[u32], ends: &[u32], lo: us
     let anchored = span.clone().any(|j| token_has_digit(text, starts, ends, j))
         && span.any(|j| token_is(text, starts, ends, j, "punto"));
     if new_lo < lo && anchored { new_lo } else { lo }
+}
+
+/// The year of an ISO calendar date when `start` is its month or day.
+/// A window that opens on `05` of `2026-05-15 o más tarde` would otherwise
+/// read `05-15` and leave `2026` out of the mention.
+pub(crate) fn include_iso_year(text: &str, start: usize) -> usize {
+    let bytes = text.as_bytes();
+    let mut at = start;
+    for _ in 0..2 {
+        if at == 0 || bytes.get(at - 1) != Some(&b'-') {
+            return start;
+        }
+        let field_end = at - 1;
+        let mut field_start = field_end;
+        while field_start > 0 && bytes[field_start - 1].is_ascii_digit() {
+            field_start -= 1;
+        }
+        match field_end - field_start {
+            4 => {
+                let boundary = field_start == 0
+                    || (!bytes[field_start - 1].is_ascii_alphanumeric() && bytes[field_start - 1] != b'_');
+                return if boundary { field_start } else { start };
+            }
+            2 => at = field_start,
+            _ => return start,
+        }
+    }
+    start
+}
+
+/// Splits a window before a relation cue that follows a day range
+/// (`monday to friday as late as 3pm`, `del lunes al viernes a partir de
+/// las 3`), so the range and the cue each get a filter, as `no later than`
+/// does. In one window the grammar reads the range's last day with the cue
+/// (`friday as late as 3pm`) and leaves the range's start alone (`from
+/// monday`): two filters that no instant satisfies.
+pub(crate) fn split_before_cues<'t>(
+    windows: Vec<(usize, usize, usize, usize)>,
+    token: impl Fn(usize) -> &'t str,
+    is_trig: &[bool],
+    spanish: bool,
+) -> Vec<(usize, usize, usize, usize)> {
+    let is = |k: usize, words: &[&str]| with_lowercase(token(k), |w| words.contains(&w));
+    let timeish = |k: usize| is_trig[k] || token(k).bytes().any(|b| b.is_ascii_digit());
+    let cue_at = |k: usize, hi: usize| {
+        if spanish {
+            is(k, &["posterior"])
+                || is(k, &["a"]) && k + 1 < hi && is(k + 1, &["partir"])
+                || with_lowercase(token(k), |w| w == "antes" || is_despues(w))
+                    && k + 1 < hi
+                    && is(k + 1, &["de", "del"])
+        } else {
+            is(k, &["as"]) && k + 2 < hi && is(k + 1, &["late", "early"]) && is(k + 2, &["as"])
+        }
+    };
+    let connectors: &[&str] = if spanish { &["al", "a", "hasta"] } else { &["to", "through", "thru", "till", "until"] };
+    let triggers = |lo: usize, hi: usize| {
+        let first = (lo..hi).find(|&x| is_trig[x]).unwrap_or(lo);
+        (first, (lo..hi).rev().find(|&x| is_trig[x]).map_or(first + 1, |x| x + 1))
+    };
+    let mut out = Vec::with_capacity(windows.len());
+    for (lo, hi, trig_lo, trig_hi) in windows {
+        let cut = (lo + 1..hi).find(|&k| {
+            cue_at(k, hi) && (lo + 1..k).any(|j| is(j, connectors) && (lo..j).any(timeish) && (j + 1..k).any(timeish))
+        });
+        if let Some(k) = cut {
+            let ((a_lo, a_hi), (b_lo, b_hi)) = (triggers(lo, k), triggers(k, hi));
+            out.extend([(lo, k, a_lo, a_hi), (k, hi, b_lo, b_hi)]);
+        } else {
+            out.push((lo, hi, trig_lo, trig_hi));
+        }
+    }
+    out
 }
 
 /// Use the day as a trigger so the window can reach both the clock
