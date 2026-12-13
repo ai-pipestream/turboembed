@@ -7,11 +7,12 @@ use turbo_analysis::{Ix, Layer, OffsetTable, Span, Spans, ViewId, ViewTextDigest
 use turbo_analysis_layers::{Block, Boilerplate, BoilerplateKind, KeyValuePairs, LayoutBoxes, Structure, Tables};
 
 use super::convert_graph::emit_kv_item;
-use super::convert_kv::{emit_field_item, walk_field_children, walk_plain_children};
+use super::convert_kv::{emit_field_item, emit_field_region, walk_plain_children};
 use super::convert_plan::{GraphPlan, build_graph_plan};
 use super::convert_tables::trim_ws;
-use super::locate::{MediaTimeRange, SeededItem};
-use super::prov::{ResolvedProv, extract_media_time, furniture_kind, record_prov_layout_boxes, resolve_own_prov};
+pub(super) use super::convert_tables::{Container, LeafSpec, WalkContext};
+use super::locate::SeededItem;
+use super::prov::{extract_media_time, furniture_kind, record_prov_layout_boxes};
 use super::types::{DocItemLabel, RawDocument};
 use super::validate::{RefTarget, ValidationIndex, all_arena_targets, bad, children_of, ref_name, resolve_item_ref};
 use super::validate_arenas::validate_document;
@@ -19,32 +20,6 @@ use super::{PipestreamError, PipestreamSeed};
 
 /// Maximum UTF-8 bytes emitted into a single laid-out document view during conversion.
 const MAX_LAID_OUT_TEXT_BYTES: usize = 128 << 20;
-
-pub(super) struct LeafSpec<'a> {
-    pub(super) self_ref: &'a str,
-    pub(super) container_ref: Option<&'a str>,
-    pub(super) label: &'static str,
-    pub(super) raw_text: &'a str,
-    pub(super) kind: Block,
-    pub(super) depth: u8,
-    pub(super) prov: &'a ResolvedProv,
-}
-
-#[derive(Copy, Clone)]
-pub(super) struct WalkContext<'a> {
-    pub(super) page: Option<u32>,
-    pub(super) media_time: Option<&'a MediaTimeRange>,
-    pub(super) furniture: Option<BoilerplateKind>,
-}
-
-pub(super) struct Container {
-    pub(super) kind: Block,
-    pub(super) depth: u8,
-    pub(super) block_ix: Option<usize>,
-    pub(super) items_laid: usize,
-    pub(super) implicit: bool,
-    pub(super) furniture: Option<BoilerplateKind>,
-}
 
 pub(super) struct Builder<'a> {
     pub(super) doc: &'a RawDocument,
@@ -99,11 +74,7 @@ impl<'a> Builder<'a> {
         }
     }
 
-    pub(super) fn is_visited(&self, target: RefTarget) -> bool {
-        self.visited[self.index.slot(target)] != 0
-    }
-
-    pub(super) fn claim_target_boxes(&mut self, target: RefTarget) -> bool {
+    pub(super) fn claim_node_box(&mut self, target: RefTarget) -> bool {
         let slot = self.index.slot(target);
         std::mem::replace(&mut self.box_emitted[slot], 1) == 0
     }
@@ -325,25 +296,38 @@ impl<'a> Builder<'a> {
         if self.active[slot] != 0 {
             return Err(bad(raw_ref, "cycle detected in document reference walk"));
         }
-        if self.visited[slot] != 0 {
+        if std::mem::replace(&mut self.visited[slot], 1) != 0 {
             return Err(bad(raw_ref, "duplicate DAG reference; target already visited"));
         }
-        self.visited[slot] = 1;
         Ok(())
     }
 
-    pub(super) fn mark_subtree_visited(&mut self, raw_ref: &str, target: RefTarget) -> Result<(), PipestreamError> {
+    pub(super) fn mark_subtree_visited(
+        &mut self,
+        raw_ref: &str,
+        target: RefTarget,
+        mut newly_visited: Option<&mut BTreeSet<RefTarget>>,
+    ) -> Result<(), PipestreamError> {
         if self.active_depth >= 128 {
             return Err(bad(raw_ref, "reference nesting exceeds maximum depth 128"));
         }
-        self.mark_visited(raw_ref, target)?;
         let slot = self.index.slot(target);
+        if let Some(set) = newly_visited.as_deref_mut() {
+            if self.active[slot] != 0 {
+                return Err(bad(raw_ref, "cycle detected in document reference walk"));
+            }
+            if std::mem::replace(&mut self.visited[slot], 1) == 0 {
+                set.insert(target);
+            }
+        } else {
+            self.mark_visited(raw_ref, target)?;
+        }
         self.active[slot] = 1;
         self.active_depth += 1;
         let doc = self.doc;
         for c in children_of(doc, target) {
             let ct = resolve_item_ref(doc, raw_ref, c)?;
-            self.mark_subtree_visited(c, ct)?;
+            self.mark_subtree_visited(c, ct, newly_visited.as_deref_mut())?;
         }
         self.active_depth -= 1;
         self.active[slot] = 0;
@@ -374,14 +358,7 @@ impl<'a> Builder<'a> {
             RefTarget::Picture(i) => self.visit_picture(target, &self.doc.pictures[i], cx),
             RefTarget::KeyValue(i) => emit_kv_item(self, target, &self.doc.key_value_items[i], "key_value_region", cx),
             RefTarget::Form(i) => emit_kv_item(self, target, &self.doc.form_items[i], "form", cx),
-            RefTarget::FieldRegion(i) => {
-                let reg = &self.doc.field_regions[i];
-                let furn = furniture_kind(cx.furniture, reg.content_layer, reg.label);
-                let own_prov = resolve_own_prov(&self.doc.pages, &reg.prov, cx.page);
-                let time = extract_media_time(&reg.track_sources, &reg.prov, cx.media_time);
-                let child_cx = WalkContext { page: own_prov.page, media_time: time.as_ref(), furniture: furn };
-                walk_field_children(self, &reg.self_ref, None, &reg.children, &BTreeSet::new(), child_cx)
-            }
+            RefTarget::FieldRegion(i) => emit_field_region(self, &self.doc.field_regions[i], cx),
             RefTarget::FieldItem(i) => emit_field_item(self, &self.doc.field_items[i], cx),
             RefTarget::Track(i) => self.visit_track(&self.doc.tracks[i], cx),
         };

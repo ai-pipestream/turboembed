@@ -10,6 +10,7 @@ mod regressions;
 mod round3;
 mod round4;
 mod round5;
+mod round6;
 mod wire_enc;
 
 use turbo_analysis::{Key, Span};

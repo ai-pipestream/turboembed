@@ -15,7 +15,7 @@ use super::prov::{
     ResolvedProv, effective_text_and_orig, extract_media_time, furniture_kind, record_prov_layout_boxes,
     resolve_own_prov, resolve_text_prov,
 };
-use super::types::{ContentLayer, DocItemLabel, FieldItem, RawDocument, TextVariant};
+use super::types::{ContentLayer, DocItemLabel, FieldItem, FieldRegionItem, RawDocument, TextVariant};
 use super::validate::{RefTarget, ValidationIndex, resolve_item_ref};
 
 pub(super) struct KvEmit<'a> {
@@ -168,8 +168,8 @@ fn emit_paired_leaves(b: &mut Builder<'_>, pair: LeafPair<'_>, cx: WalkContext<'
     let ((k_raw, kt, ki), (v_raw, vt, vi)) = (pair.key, pair.val);
     b.mark_visited(k_raw, kt)?;
     b.mark_visited(v_raw, vt)?;
-    let _ = b.claim_target_boxes(kt);
-    let _ = b.claim_target_boxes(vt);
+    let _ = b.claim_node_box(kt);
+    let _ = b.claim_node_box(vt);
     let doc = b.doc;
     let kb = doc.texts[ki].variant.as_ref().expect("validated").base();
     let vb = doc.texts[vi].variant.as_ref().expect("validated").base();
@@ -288,7 +288,7 @@ fn emit_field_with_child_val(
     let NamedFieldVal { field: f, label, key_str, fallback_val, val_child, own_prov } = spec;
     let (v_raw, vt, vi) = val_child;
     b.mark_visited(v_raw, vt)?;
-    let _ = b.claim_target_boxes(vt);
+    let _ = b.claim_node_box(vt);
     let vb = b.doc.texts[vi].variant.as_ref().expect("validated").base();
     let (own_val, v_orig) = effective_text_and_orig(&vb.text, &vb.orig);
     let mut v_prov = resolve_text_prov(&b.doc.pages, &vb.prov, own_val, v_orig, child_cx.page);
@@ -333,6 +333,18 @@ fn emit_field_with_child_val(
         &vb.footnotes,
         WalkContext { page: v_prov.page, ..child_cx },
     )
+}
+
+pub(super) fn emit_field_region(
+    b: &mut Builder<'_>,
+    reg: &FieldRegionItem,
+    cx: WalkContext<'_>,
+) -> Result<(), PipestreamError> {
+    let furn = furniture_kind(cx.furniture, reg.content_layer, reg.label);
+    let own_prov = resolve_own_prov(&b.doc.pages, &reg.prov, cx.page);
+    let time = extract_media_time(&reg.track_sources, &reg.prov, cx.media_time);
+    let child_cx = WalkContext { page: own_prov.page, media_time: time.as_ref(), furniture: furn };
+    walk_field_children(b, &reg.self_ref, None, &reg.children, &BTreeSet::new(), child_cx)
 }
 
 pub(super) fn emit_field_item(b: &mut Builder<'_>, f: &FieldItem, cx: WalkContext<'_>) -> Result<(), PipestreamError> {

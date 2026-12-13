@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use super::PipestreamError;
 use super::convert_graph::collect_graph_pairs;
 use super::convert_kv::{as_field_key_leaf, as_field_val_leaf, checkbox_state_text};
+use super::convert_tables::trim_ws;
 use super::prov::effective_text_and_orig;
 use super::types::{ContentLayer, DocItemLabel, GraphCell, GraphData, GroupLabel, RawDocument, TextVariant};
 use super::validate::{RefTarget, ValidationIndex, children_of, collect_cell_target_text, ref_name, resolve_item_ref};
@@ -114,6 +115,22 @@ fn push_attachments(
     Ok(())
 }
 
+fn push_graph_targets(
+    doc: &RawDocument,
+    owner_ref: &str,
+    graph: Option<&GraphData>,
+    stack: &mut Vec<RefTarget>,
+) -> Result<(), PipestreamError> {
+    if let Some(g) = graph {
+        for cell in &g.cells {
+            if let Some(r) = cell.item_ref.as_deref().filter(|s| !s.is_empty()) {
+                stack.push(resolve_item_ref(doc, owner_ref, r)?);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn collect_reachable_nodes(doc: &RawDocument, index: &ValidationIndex) -> Result<Vec<bool>, PipestreamError> {
     let mut reachable = vec![false; index.total_slots()];
     let mut stack = Vec::new();
@@ -151,10 +168,12 @@ fn collect_reachable_nodes(doc: &RawDocument, index: &ValidationIndex) -> Result
             RefTarget::KeyValue(i) => {
                 let kv = &doc.key_value_items[i];
                 push_attachments(doc, owner_ref, &kv.captions, &kv.footnotes, &mut stack)?;
+                push_graph_targets(doc, owner_ref, kv.graph.as_ref(), &mut stack)?;
             }
             RefTarget::Form(i) => {
                 let fm = &doc.form_items[i];
                 push_attachments(doc, owner_ref, &fm.captions, &fm.footnotes, &mut stack)?;
+                push_graph_targets(doc, owner_ref, fm.graph.as_ref(), &mut stack)?;
             }
             RefTarget::Track(i) => {
                 push_attachments(doc, owner_ref, &doc.tracks[i].captions, &doc.tracks[i].footnotes, &mut stack)?;
@@ -180,12 +199,17 @@ fn mark_subtree(
     Ok(())
 }
 
-fn inspect_plan_cell(
-    doc: &RawDocument,
-    owner_ref: &str,
-    cell: &GraphCell,
-) -> Result<(Option<RefTarget>, bool), PipestreamError> {
+#[derive(Copy, Clone)]
+struct PlanCell {
+    target: Option<RefTarget>,
+    has_text: bool,
+    has_override: bool,
+}
+
+fn inspect_plan_cell(doc: &RawDocument, owner_ref: &str, cell: &GraphCell) -> Result<PlanCell, PipestreamError> {
     let (inline_raw, _) = effective_text_and_orig(&cell.text, &cell.orig);
+    let inline_trimmed = trim_ws(inline_raw);
+    let has_inline_text = !inline_trimmed.is_empty();
     if let Some(r) = cell.item_ref.as_deref().filter(|s| !s.is_empty()) {
         let (rt, txt) = collect_cell_target_text(doc, owner_ref, r)?;
         let has_cb = txt.is_empty()
@@ -197,9 +221,10 @@ fn inspect_plan_cell(
                         .as_ref()
                         .is_some_and(|v| v.base().children.is_empty() && checkbox_state_text(v.base().label).is_some())
             );
-        Ok((Some(rt), !inline_raw.is_empty() || !txt.is_empty() || has_cb))
+        let has_override = cell.prov.is_some() || (has_inline_text && inline_trimmed != txt);
+        Ok(PlanCell { target: Some(rt), has_text: has_inline_text || !txt.is_empty() || has_cb, has_override })
     } else {
-        Ok((None, !inline_raw.is_empty()))
+        Ok(PlanCell { target: None, has_text: has_inline_text, has_override: has_inline_text || cell.prov.is_some() })
     }
 }
 
@@ -207,6 +232,7 @@ fn inspect_plan_cell(
 struct LinkSurvey {
     degree: HashMap<RefTarget, usize>,
     ext_pairs: HashSet<(RefTarget, RefTarget)>,
+    overridden_ext_pairs: HashSet<(RefTarget, RefTarget)>,
     ext_links: Vec<(Option<RefTarget>, Option<RefTarget>)>,
     non_leaf_targets: HashSet<RefTarget>,
 }
@@ -221,34 +247,52 @@ fn survey_graph(
 ) -> Result<(), PipestreamError> {
     let mut cells = Vec::with_capacity(graph.cells.len());
     for cell in &graph.cells {
-        cells.push(inspect_plan_cell(doc, owner_ref, cell)?);
+        let pc = inspect_plan_cell(doc, owner_ref, cell)?;
+        if let Some(rt) = pc.target
+            && index.is_graph_cell_owner(owner_target, rt)
+            && !is_leaf_text(doc, rt)
+        {
+            mark_subtree(doc, owner_ref, rt, &mut survey.non_leaf_targets)?;
+        }
+        cells.push(pc);
     }
     for (ki, vi) in collect_graph_pairs(graph) {
-        let (kt, k_has_text) = cells[ki];
-        if !k_has_text {
+        let kc = cells[ki];
+        if !kc.has_text {
             continue;
         }
-        let (vt, _) = cells[vi];
-        let k_owned = kt.is_some_and(|rt| index.is_graph_cell_owner(owner_target, rt));
-        let v_owned = vt.is_some_and(|rt| index.is_graph_cell_owner(owner_target, rt));
-        let k_ext = kt.filter(|_| !k_owned);
-        let v_ext = vt.filter(|_| !v_owned);
+        let vc = cells[vi];
+        let k_owned = kc.target.is_some_and(|rt| index.is_graph_cell_owner(owner_target, rt));
+        let v_owned = vc.target.is_some_and(|rt| index.is_graph_cell_owner(owner_target, rt));
+        let k_ext = kc.target.filter(|_| !k_owned);
+        let v_ext = vc.target.filter(|_| !v_owned);
         for ext_rt in [k_ext, v_ext].into_iter().flatten() {
             if !is_leaf_text(doc, ext_rt) {
                 mark_subtree(doc, owner_ref, ext_rt, &mut survey.non_leaf_targets)?;
             }
         }
+        let pair_overridden = kc.has_override || vc.has_override;
         if let (Some(k_rt), Some(v_rt)) = (k_ext, v_ext) {
-            if survey.ext_pairs.insert((k_rt, v_rt)) {
+            if !pair_overridden && !survey.overridden_ext_pairs.contains(&(k_rt, v_rt)) {
+                if survey.ext_pairs.insert((k_rt, v_rt)) {
+                    *survey.degree.entry(k_rt).or_insert(0) += 1;
+                    *survey.degree.entry(v_rt).or_insert(0) += 1;
+                    survey.ext_links.push((Some(k_rt), Some(v_rt)));
+                }
+            } else {
+                let was_pure = survey.ext_pairs.remove(&(k_rt, v_rt));
+                survey.overridden_ext_pairs.insert((k_rt, v_rt));
                 *survey.degree.entry(k_rt).or_insert(0) += 1;
                 *survey.degree.entry(v_rt).or_insert(0) += 1;
-                survey.ext_links.push((Some(k_rt), Some(v_rt)));
+                if !was_pure {
+                    survey.ext_links.push((Some(k_rt), Some(v_rt)));
+                }
             }
         } else {
-            if let Some(rt) = kt {
+            if let Some(rt) = kc.target {
                 *survey.degree.entry(rt).or_insert(0) += 1;
             }
-            if let Some(rt) = vt {
+            if let Some(rt) = vc.target {
                 *survey.degree.entry(rt).or_insert(0) += 1;
             }
             if k_ext.is_some() || v_ext.is_some() {

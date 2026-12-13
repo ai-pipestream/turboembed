@@ -119,7 +119,7 @@ impl<'a> Builder<'a> {
         let furn = furniture_kind(cx.furniture, base.content_layer, base.label);
         let (raw_txt, eff_orig) = effective_text_and_orig(&base.text, &base.orig);
         let own_prov = resolve_text_prov(&self.doc.pages, &base.prov, raw_txt, eff_orig, cx.page);
-        let _ = self.claim_target_boxes(target);
+        let _ = self.claim_node_box(target);
         let time = extract_media_time(&base.track_sources, &base.prov, cx.media_time);
         let child_cx = WalkContext { page: own_prov.page, media_time: time.as_ref(), furniture: furn };
 

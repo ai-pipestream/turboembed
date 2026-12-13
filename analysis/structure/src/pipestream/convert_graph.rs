@@ -14,7 +14,7 @@ use super::prov::{
     ResolvedProv, effective_text_and_orig, extract_media_time, furniture_kind, resolve_cell_target_prov,
     resolve_own_prov, resolve_text_prov,
 };
-use super::types::{DocItemLabel, GraphCell, GraphData, GraphLinkLabel, KeyValueItem};
+use super::types::{DocItemLabel, GraphCell, GraphData, GraphLinkLabel, KeyValueItem, ProvenanceItem};
 use super::validate::{RefTarget, collect_cell_target_text, resolve_item_ref};
 
 struct ResolvedGraphCell<'a> {
@@ -23,6 +23,7 @@ struct ResolvedGraphCell<'a> {
     owned_target: bool,
     delegated_target: bool,
     has_cell_prov: bool,
+    has_override: bool,
     raw_text: Cow<'a, str>,
     prov: ResolvedProv,
 }
@@ -77,6 +78,7 @@ fn resolve_graph_cell<'a>(
     } else {
         Cow::Borrowed("")
     };
+    let inline_overrides_target = has_inline && ref_info.as_ref().is_none_or(|(_, _, txt)| trim_ws(inline_raw) != txt);
     let prov = if let Some(p) = &cell.prov {
         let mut rp = if has_inline {
             resolve_text_prov(&doc.pages, std::slice::from_ref(p), inline_raw, inline_orig, base_page)
@@ -89,7 +91,7 @@ fn resolve_graph_cell<'a>(
         rp
     } else if let Some((_, rt, _)) = &ref_info {
         let mut target_prov = resolve_cell_target_prov(doc, *rt, base_page);
-        if has_inline || strip_cs {
+        if inline_overrides_target || strip_cs {
             target_prov.strip_charspans();
         }
         target_prov
@@ -102,6 +104,7 @@ fn resolve_graph_cell<'a>(
         owned_target,
         delegated_target,
         has_cell_prov: cell.prov.is_some(),
+        has_override: inline_overrides_target || cell.prov.is_some(),
         raw_text,
         prov,
     })
@@ -135,16 +138,17 @@ fn mark_cell_visited(
     idx: usize,
     cell_visited: &mut [bool],
     rendered_refs: &mut BTreeSet<RefTarget>,
-    attachments_todo: &mut Vec<RefTarget>,
+    attachments_todo: &mut Vec<(RefTarget, BTreeSet<RefTarget>)>,
 ) -> Result<(), PipestreamError> {
     if !cell_visited[idx] {
         cell_visited[idx] = true;
         if cell.is_graph_rendered_target()
             && let (Some(r), Some(rt)) = (cell.raw_ref, cell.target)
         {
-            if !b.is_visited(rt) {
-                b.mark_subtree_visited(r, rt)?;
-                attachments_todo.push(rt);
+            let mut newly_visited = BTreeSet::new();
+            b.mark_subtree_visited(r, rt, Some(&mut newly_visited))?;
+            if !newly_visited.is_empty() {
+                attachments_todo.push((rt, newly_visited));
             }
             if cell.owned_target {
                 rendered_refs.insert(rt);
@@ -154,33 +158,63 @@ fn mark_cell_visited(
     Ok(())
 }
 
-fn walk_cell_subtree_attachments(
+fn claim_subtree_boxes(
     b: &mut Builder<'_>,
     target: RefTarget,
-    cx: WalkContext<'_>,
-) -> Result<(), PipestreamError> {
+    active: &mut BTreeSet<RefTarget>,
+    all_fresh: &mut bool,
+    mut unclaimed_provs: Option<&mut Vec<ProvenanceItem>>,
+) {
+    if !active.insert(target) || active.len() > 128 {
+        active.remove(&target);
+        return;
+    }
+    let fresh = b.claim_node_box(target);
+    if !fresh {
+        *all_fresh = false;
+    }
+    let doc = b.doc;
     match target {
         RefTarget::Text(i) => {
-            if let Some(v) = &b.doc.texts[i].variant {
+            if let Some(v) = &doc.texts[i].variant {
                 let base = v.base();
-                let own_prov = resolve_own_prov(&b.doc.pages, &base.prov, cx.page);
-                let sub_cx = WalkContext { page: own_prov.page, ..cx };
-                b.walk_unparented_attachments(&base.self_ref, &base.captions, &base.footnotes, sub_cx)?;
+                if fresh && let Some(out) = unclaimed_provs.as_deref_mut() {
+                    for p in &base.prov {
+                        let mut stripped = p.clone();
+                        stripped.charspan = None;
+                        out.push(stripped);
+                    }
+                }
                 for c in &base.children {
-                    let ct = resolve_item_ref(b.doc, &base.self_ref, c)?;
-                    walk_cell_subtree_attachments(b, ct, sub_cx)?;
+                    if let Ok(ct) = resolve_item_ref(doc, &base.self_ref, c) {
+                        claim_subtree_boxes(b, ct, active, all_fresh, unclaimed_provs.as_deref_mut());
+                    }
                 }
             }
         }
         RefTarget::Group(i) => {
-            for c in &b.doc.groups[i].children {
-                let ct = resolve_item_ref(b.doc, &b.doc.groups[i].self_ref, c)?;
-                walk_cell_subtree_attachments(b, ct, cx)?;
+            let g = &doc.groups[i];
+            for c in &g.children {
+                if let Ok(ct) = resolve_item_ref(doc, &g.self_ref, c) {
+                    claim_subtree_boxes(b, ct, active, all_fresh, unclaimed_provs.as_deref_mut());
+                }
             }
         }
         _ => {}
     }
-    Ok(())
+    active.remove(&target);
+}
+
+impl Builder<'_> {
+    /// Claims `LayoutBoxes` emission across every node in `target`'s subtree so
+    /// overlapping `Group` and descendant `Text` cell references never emit the
+    /// same bounding box twice.
+    pub(super) fn claim_target_boxes(&mut self, target: RefTarget) -> bool {
+        let mut active = BTreeSet::new();
+        let mut all_fresh = true;
+        claim_subtree_boxes(self, target, &mut active, &mut all_fresh, None);
+        all_fresh
+    }
 }
 
 fn select_cell_prov<'p>(
@@ -190,20 +224,31 @@ fn select_cell_prov<'p>(
     cell_box_claimed: &mut [bool],
     stripped_slot: &'p mut ResolvedProv,
 ) -> &'p ResolvedProv {
-    let first_cell_use = !std::mem::replace(&mut cell_box_claimed[idx], true);
-    let first_target_use = match (cell.has_cell_prov, cell.target) {
-        (false, Some(rt)) => b.claim_target_boxes(rt),
+    if std::mem::replace(&mut cell_box_claimed[idx], true) {
+        *stripped_slot = ResolvedProv::page_only(cell.prov.page);
+        return stripped_slot;
+    }
+    match (cell.has_cell_prov, cell.target) {
+        (false, Some(rt)) => {
+            let mut active = BTreeSet::new();
+            let mut all_fresh = true;
+            let mut unclaimed = Vec::new();
+            claim_subtree_boxes(b, rt, &mut active, &mut all_fresh, Some(&mut unclaimed));
+            if all_fresh {
+                return &cell.prov;
+            }
+            if !unclaimed.is_empty() {
+                *stripped_slot = resolve_own_prov(&b.doc.pages, &unclaimed, cell.prov.page);
+            } else {
+                *stripped_slot = ResolvedProv::page_only(cell.prov.page);
+            }
+            stripped_slot
+        }
         (true, Some(rt)) => {
             let _ = b.claim_target_boxes(rt);
-            true
+            &cell.prov
         }
-        (_, None) => true,
-    };
-    if first_cell_use && first_target_use {
-        &cell.prov
-    } else {
-        *stripped_slot = ResolvedProv::page_only(cell.prov.page);
-        stripped_slot
+        (_, None) => &cell.prov,
     }
 }
 
@@ -238,7 +283,8 @@ fn emit_graph_data(
         if kc.has_external_target()
             && vc.has_external_target()
             && let (Some(kt), Some(vt)) = (kc.target, vc.target)
-            && (b.plan.is_hierarchy_pair(kt, vt) || !b.claim_ext_graph_pair(kt, vt))
+            && (b.plan.is_hierarchy_pair(kt, vt)
+                || (!kc.has_override && !vc.has_override && !b.claim_ext_graph_pair(kt, vt)))
         {
             continue;
         }
@@ -263,8 +309,8 @@ fn emit_graph_data(
                 furniture: cx.furniture,
             },
         )?;
-        for rt in attachments {
-            walk_cell_subtree_attachments(b, rt, cx)?;
+        for (rt, newly_visited) in attachments {
+            b.walk_cell_subtree_attachments(rt, cx, Some(&newly_visited))?;
         }
     }
 
@@ -291,8 +337,8 @@ fn emit_graph_data(
                 WalkContext { page: c_prov.page, ..cx },
             )?;
         }
-        for rt in attachments {
-            walk_cell_subtree_attachments(b, rt, cx)?;
+        for (rt, newly_visited) in attachments {
+            b.walk_cell_subtree_attachments(rt, cx, Some(&newly_visited))?;
         }
     }
     Ok(rendered_refs)

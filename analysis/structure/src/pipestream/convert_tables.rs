@@ -7,12 +7,41 @@ use turbo_analysis::Span;
 use turbo_analysis_layers::{Block, BoilerplateKind, ColumnAlign, TableCell};
 
 use super::PipestreamError;
-use super::convert::{Builder, LeafSpec, WalkContext};
+use super::convert::Builder;
 use super::locate::{CellCoord, MediaTimeRange, SeededItem};
-use super::prov::{ResolvedProv, normalize_bbox, record_prov_layout_boxes, resolve_cell_target_prov};
-use super::types::{BoundingBox, ProvenanceItem, TableData};
-use super::validate::{RefTarget, validate_bbox};
+use super::prov::{
+    ResolvedProv, extract_media_time, furniture_kind, normalize_bbox, record_prov_layout_boxes,
+    resolve_cell_target_prov, resolve_own_prov,
+};
+use super::types::{BoundingBox, DocItemLabel, ProvenanceItem, TableData};
+use super::validate::{RefTarget, resolve_item_ref, validate_bbox};
 use super::validate_tables::{PlacedCell, ResolvedTable, UnplacedCell, first_prov_page, map_align};
+
+pub(super) struct LeafSpec<'a> {
+    pub(super) self_ref: &'a str,
+    pub(super) container_ref: Option<&'a str>,
+    pub(super) label: &'static str,
+    pub(super) raw_text: &'a str,
+    pub(super) kind: Block,
+    pub(super) depth: u8,
+    pub(super) prov: &'a ResolvedProv,
+}
+
+#[derive(Copy, Clone)]
+pub(super) struct WalkContext<'a> {
+    pub(super) page: Option<u32>,
+    pub(super) media_time: Option<&'a MediaTimeRange>,
+    pub(super) furniture: Option<BoilerplateKind>,
+}
+
+pub(super) struct Container {
+    pub(super) kind: Block,
+    pub(super) depth: u8,
+    pub(super) block_ix: Option<usize>,
+    pub(super) items_laid: usize,
+    pub(super) implicit: bool,
+    pub(super) furniture: Option<BoilerplateKind>,
+}
 
 pub(super) fn trim_ws(s: &str) -> &str {
     if let (Some(&first), Some(&last)) = (s.as_bytes().first(), s.as_bytes().last())
@@ -261,6 +290,51 @@ fn emit_unplaced_cells(
     Ok(())
 }
 
+impl<'a> Builder<'a> {
+    /// Walks unparented `captions` and `footnotes` across a `TableCell.ref` or
+    /// `GraphCell.item_ref` subtree (`Text` or recursive `Group`), optionally
+    /// restricting emission to nodes in `only` when overlapping `GraphData`
+    /// targets share descendants.
+    pub(super) fn walk_cell_subtree_attachments(
+        &mut self,
+        target: RefTarget,
+        cx: WalkContext<'_>,
+        only: Option<&BTreeSet<RefTarget>>,
+    ) -> Result<(), PipestreamError> {
+        let doc = self.doc;
+        match target {
+            RefTarget::Text(i) => {
+                if let Some(v) = &doc.texts[i].variant {
+                    let base = v.base();
+                    let furn = furniture_kind(cx.furniture, base.content_layer, base.label);
+                    let own_prov = resolve_own_prov(&doc.pages, &base.prov, cx.page);
+                    let time = extract_media_time(&base.track_sources, &base.prov, cx.media_time);
+                    let sub_cx = WalkContext { page: own_prov.page, media_time: time.as_ref(), furniture: furn };
+                    if only.is_none_or(|set| set.contains(&target)) {
+                        self.walk_unparented_attachments(&base.self_ref, &base.captions, &base.footnotes, sub_cx)?;
+                    }
+                    for c in &base.children {
+                        let ct = resolve_item_ref(doc, &base.self_ref, c)?;
+                        self.walk_cell_subtree_attachments(ct, sub_cx, only)?;
+                    }
+                }
+            }
+            RefTarget::Group(i) => {
+                let g = &doc.groups[i];
+                let furn = furniture_kind(cx.furniture, g.content_layer, DocItemLabel::Unspecified);
+                let time = extract_media_time(&g.track_sources, &[], cx.media_time);
+                let sub_cx = WalkContext { page: cx.page, media_time: time.as_ref(), furniture: furn };
+                for c in &g.children {
+                    let ct = resolve_item_ref(doc, &g.self_ref, c)?;
+                    self.walk_cell_subtree_attachments(ct, sub_cx, only)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
 pub(super) fn emit_resolved_table(
     b: &mut Builder<'_>,
     spec: TableEmit<'_>,
@@ -270,12 +344,16 @@ pub(super) fn emit_resolved_table(
 
     let mut visited_refs = BTreeSet::new();
     for (&target, ref_str) in &resolved.refs {
-        b.mark_subtree_visited(ref_str, target)?;
+        b.mark_subtree_visited(ref_str, target, None)?;
         visited_refs.insert(target);
     }
     if !resolved.placed.is_empty() {
         emit_placed_grid(b, self_ref, label, data, &resolved, owner_page, cx)?;
     }
     emit_unplaced_cells(b, self_ref, label, &resolved.unplaced, owner_page, cx)?;
+    let attach_cx = WalkContext { page: owner_page, ..cx };
+    for &target in &visited_refs {
+        b.walk_cell_subtree_attachments(target, attach_cx, None)?;
+    }
     Ok(visited_refs)
 }
