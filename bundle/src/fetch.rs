@@ -314,7 +314,7 @@ mod tests {
         let c = default_agent().config();
         assert_eq!((c.timeouts().resolve, c.timeouts().connect), (Some(CONNECT_TIMEOUT), Some(CONNECT_TIMEOUT)));
         assert_eq!(c.timeout_per_read(), Some(READ_TIMEOUT));
-        assert_eq!(c.timeouts().per_call, None);
+        assert_eq!((c.timeouts().global, c.timeouts().per_call, c.timeouts().recv_body), (None, None, None));
         assert!(c.https_only());
         assert_eq!(c.max_redirects(), 10);
     }

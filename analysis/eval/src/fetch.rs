@@ -183,7 +183,7 @@ mod tests {
         let c = default_agent().config();
         assert_eq!((c.timeouts().resolve, c.timeouts().connect), (Some(CONNECT_TIMEOUT), Some(CONNECT_TIMEOUT)));
         assert_eq!(c.timeout_per_read(), Some(READ_TIMEOUT));
-        assert_eq!(c.timeouts().per_call, None);
+        assert_eq!((c.timeouts().global, c.timeouts().per_call, c.timeouts().recv_body), (None, None, None));
         assert_eq!(c.max_redirects(), 10);
     }
 
@@ -192,8 +192,10 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/file.bin", listener.local_addr().unwrap());
         std::thread::spawn(move || {
-            let (conn, _) = listener.accept().unwrap();
+            let (mut conn, _) = listener.accept().unwrap();
             read_request(&conn);
+            conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\nabc").unwrap();
+            conn.flush().unwrap();
             std::thread::sleep(std::time::Duration::from_secs(2));
             drop(conn);
         });
