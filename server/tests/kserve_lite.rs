@@ -330,9 +330,17 @@ mod light {
     async fn a_package_of_a_full_only_head_is_refused_naming_the_build() {
         let gliner = package("gliner", &["gliner.json"]);
         let gliner2 = package("gliner2", &["added_tokens.json", "encoder/deberta.json"]);
-        for dir in [&gliner, &gliner2] {
+        let hybrid = package("hybrid", &["manifest.json", "gliner.json"]);
+        let cases: [(&turbo_scratch::Scratch, &str, &str); 3] = [
+            (&gliner, "a GLiNER package", "a GLiNER2 package"),
+            (&gliner2, "a GLiNER2 package", "a GLiNER package"),
+            (&hybrid, "a GLiNER package", "a GLiNER2 package"),
+        ];
+        for (dir, kind, other) in cases {
             let e = load_error(dir.path()).await;
+            assert!(e.contains("TURBO_E_UNSUPPORTED_TASK"), "{e}");
             assert!(e.contains("the kserve-lite build does not serve this; it needs the full turbo-kserve"), "{e}");
+            assert!(e.contains(kind) && !e.contains(other), "expected {kind} and not {other}: {e}");
             assert!(e.contains(dir.path().to_str().unwrap()), "{e}");
         }
         // Half a GLiNER2 package is no package, and nothing is no bundle.
