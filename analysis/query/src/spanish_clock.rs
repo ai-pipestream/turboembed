@@ -306,11 +306,16 @@ pub(crate) fn joined_hour(token: &str) -> bool {
 }
 
 /// An hour unit as the query tokenizer gives it: `h`, an hour word or
-/// abbreviation of the Spanish grammar (`hora`, `hr`, `hrs`, `hras`), or the
-/// unit joined to its digits (`2h`, `2horas`, `2hrs`).
+/// abbreviation of the Spanish grammar (`hora`, `hr`, `hrs`, `hs`, `hras`),
+/// or the unit joined to its digits (`2h`, `2horas`, `2hrs`, `2hs`).
 pub(crate) fn hour_unit(token: &str) -> bool {
     let unit = token.trim_start_matches(|c: char| c.is_ascii_digit());
-    ["h", "hora", "horas", "hr", "hrs", "hra", "hras"].iter().any(|u| unit.eq_ignore_ascii_case(u))
+    ["h", "hora", "horas", "hr", "hrs", "hs", "hra", "hras"].iter().any(|u| unit.eq_ignore_ascii_case(u))
+}
+
+/// An hour unit glued to its count in one query token: `15hs`, `2horas`.
+pub(crate) fn glued_hour_unit(token: &str) -> bool {
+    token.starts_with(|c: char| c.is_ascii_digit()) && hour_unit(token)
 }
 
 /// The `media` of a half past said with an hour unit: `2 h y media`,
