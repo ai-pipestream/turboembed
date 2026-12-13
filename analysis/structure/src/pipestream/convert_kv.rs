@@ -41,6 +41,7 @@ fn push_kv_item(b: &mut Builder<'_>, kv: &KvEmit<'_>, self_ref: &str, span: Span
         pages: prov.pages.clone(),
         bbox: prov.bbox,
         bboxes: prov.bboxes.clone(),
+        charspans: prov.charspans.clone(),
         cell: None,
         media_time: kv.media_time.cloned(),
         furniture: kv.furniture.is_some(),
@@ -175,12 +176,12 @@ fn emit_paired_leaves(b: &mut Builder<'_>, pair: LeafPair<'_>, cx: WalkContext<'
     let vb = doc.texts[vi].variant.as_ref().expect("validated").base();
     let (k_txt, k_orig) = effective_text_and_orig(&kb.text, &kb.orig);
     let (own_val, v_orig) = effective_text_and_orig(&vb.text, &vb.orig);
-    let k_prov = resolve_text_prov(&doc.pages, &kb.prov, k_txt, k_orig, cx.page);
-    let mut v_prov = resolve_text_prov(&doc.pages, &vb.prov, own_val, v_orig, cx.page);
+    let k_prov = resolve_text_prov(&doc.pages, &kb.prov, k_txt, k_orig);
+    let mut v_prov = resolve_text_prov(&doc.pages, &vb.prov, own_val, v_orig);
     let v_txt = if !own_val.is_empty() {
         own_val
     } else if let Some(state_fb) = checkbox_state_text(vb.label) {
-        v_prov.entries.clear();
+        v_prov.strip_entries_and_charspans();
         pair.owner_field.and_then(|f| f.value.as_deref()).map(trim_ws).filter(|s| !s.is_empty()).unwrap_or(state_fb)
     } else {
         own_val
@@ -203,8 +204,18 @@ fn emit_paired_leaves(b: &mut Builder<'_>, pair: LeafPair<'_>, cx: WalkContext<'
             furniture: furn,
         },
     )?;
-    b.walk_unparented_attachments(&kb.self_ref, &kb.captions, &kb.footnotes, WalkContext { page: k_prov.page, ..cx })?;
-    b.walk_unparented_attachments(&vb.self_ref, &vb.captions, &vb.footnotes, WalkContext { page: v_prov.page, ..cx })
+    b.walk_unparented_attachments(
+        &kb.self_ref,
+        &kb.captions,
+        &kb.footnotes,
+        WalkContext { page: k_prov.page.or(cx.page), ..cx },
+    )?;
+    b.walk_unparented_attachments(
+        &vb.self_ref,
+        &vb.captions,
+        &vb.footnotes,
+        WalkContext { page: v_prov.page.or(cx.page), ..cx },
+    )
 }
 
 pub(super) fn walk_plain_children(
@@ -291,24 +302,17 @@ fn emit_field_with_child_val(
     let _ = b.claim_node_box(vt);
     let vb = b.doc.texts[vi].variant.as_ref().expect("validated").base();
     let (own_val, v_orig) = effective_text_and_orig(&vb.text, &vb.orig);
-    let mut v_prov = resolve_text_prov(&b.doc.pages, &vb.prov, own_val, v_orig, child_cx.page);
+    let mut v_prov = resolve_text_prov(&b.doc.pages, &vb.prov, own_val, v_orig);
     let v_txt = if !own_val.is_empty() {
         own_val
     } else if !fallback_val.is_empty() {
-        v_prov.entries.clear();
+        v_prov.strip_entries_and_charspans();
         fallback_val
     } else if let Some(state_fb) = checkbox_state_text(vb.label) {
-        v_prov.entries.clear();
+        v_prov.strip_entries_and_charspans();
         state_fb
     } else {
         ""
-    };
-    let k_fallback;
-    let key_prov = if own_prov.page.is_none() && v_prov.page.is_some() {
-        k_fallback = ResolvedProv::page_only(v_prov.page);
-        &k_fallback
-    } else {
-        own_prov
     };
     let furn = furniture_kind(child_cx.furniture, vb.content_layer, vb.label);
     let time = extract_media_time(&vb.track_sources, &vb.prov, child_cx.media_time);
@@ -321,7 +325,7 @@ fn emit_field_with_child_val(
             label,
             key_text: key_str,
             val_text: v_txt,
-            key_prov,
+            key_prov: own_prov,
             val_prov: &v_prov,
             media_time: time.as_ref(),
             furniture: furn,
@@ -331,7 +335,7 @@ fn emit_field_with_child_val(
         &vb.self_ref,
         &vb.captions,
         &vb.footnotes,
-        WalkContext { page: v_prov.page, ..child_cx },
+        WalkContext { page: v_prov.page.or(child_cx.page), ..child_cx },
     )
 }
 
@@ -341,19 +345,19 @@ pub(super) fn emit_field_region(
     cx: WalkContext<'_>,
 ) -> Result<(), PipestreamError> {
     let furn = furniture_kind(cx.furniture, reg.content_layer, reg.label);
-    let own_prov = resolve_own_prov(&b.doc.pages, &reg.prov, cx.page);
+    let own_prov = resolve_own_prov(&b.doc.pages, &reg.prov);
     let time = extract_media_time(&reg.track_sources, &reg.prov, cx.media_time);
-    let child_cx = WalkContext { page: own_prov.page, media_time: time.as_ref(), furniture: furn };
+    let child_cx = WalkContext { page: own_prov.page.or(cx.page), media_time: time.as_ref(), furniture: furn };
     walk_field_children(b, &reg.self_ref, None, &reg.children, &BTreeSet::new(), child_cx)
 }
 
 pub(super) fn emit_field_item(b: &mut Builder<'_>, f: &FieldItem, cx: WalkContext<'_>) -> Result<(), PipestreamError> {
     let label = if f.label == DocItemLabel::Unspecified { "field_item" } else { f.label.as_str() };
     let furn = furniture_kind(cx.furniture, f.content_layer, f.label);
-    let mut own_prov = resolve_own_prov(&b.doc.pages, &f.prov, cx.page);
-    own_prov.entries.clear();
+    let mut own_prov = resolve_own_prov(&b.doc.pages, &f.prov);
+    own_prov.strip_entries_and_charspans();
     let time = extract_media_time(&f.track_sources, &f.prov, cx.media_time);
-    let child_cx = WalkContext { page: own_prov.page, media_time: time.as_ref(), furniture: furn };
+    let child_cx = WalkContext { page: own_prov.page.or(cx.page), media_time: time.as_ref(), furniture: furn };
 
     let raw_val = f
         .value

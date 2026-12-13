@@ -44,50 +44,68 @@ pub(super) struct BoxSpanEntry {
 }
 
 /// Multi-entry provenance resolved for one item or cell without inheriting
-/// ancestor bounding boxes.
+/// ancestor pages or bounding boxes.
 #[derive(Clone, Debug, Default)]
 pub(super) struct ResolvedProv {
     pub(super) page: Option<u32>,
     pub(super) pages: Vec<u32>,
     pub(super) bbox: Option<PageBoundingBox>,
     pub(super) bboxes: Vec<PageBoundingBox>,
+    pub(super) charspans: Vec<(u32, u32)>,
     pub(super) entries: Vec<BoxSpanEntry>,
 }
 
 impl ResolvedProv {
-    pub(super) fn page_only(page: Option<u32>) -> Self {
-        Self { page, pages: page.into_iter().collect(), bbox: None, bboxes: Vec::new(), entries: Vec::new() }
-    }
-
     pub(super) fn single_box(pbox: PageBoundingBox) -> Self {
         Self {
             page: Some(pbox.page),
             pages: vec![pbox.page],
             bbox: Some(pbox),
             bboxes: vec![pbox],
+            charspans: Vec::new(),
             entries: vec![BoxSpanEntry { bbox: pbox, charspan: None }],
         }
     }
 
+    pub(super) fn without_boxes(&self) -> Self {
+        Self {
+            page: self.page,
+            pages: self.pages.clone(),
+            bbox: None,
+            bboxes: Vec::new(),
+            charspans: self.charspans.clone(),
+            entries: Vec::new(),
+        }
+    }
+
     pub(super) fn strip_charspans(&mut self) {
+        self.charspans.clear();
         for e in &mut self.entries {
             e.charspan = None;
         }
     }
+
+    pub(super) fn strip_entries_and_charspans(&mut self) {
+        self.charspans.clear();
+        self.entries.clear();
+    }
 }
 
 /// Resolves all [`ProvenanceItem`] entries declared on an item, preserving
-/// every distinct page and normalized [`PageBoundingBox`] in order while
-/// inheriting at most `inherited_page` (never an ancestor's bounding box).
-pub(super) fn resolve_own_prov(
-    pages: &BTreeMap<i32, PageItem>,
-    prov: &[ProvenanceItem],
-    inherited_page: Option<u32>,
-) -> ResolvedProv {
+/// every distinct page, normalized [`PageBoundingBox`], and declared `charspan`
+/// in order without inheriting ancestor pages or bounding boxes.
+pub(super) fn resolve_own_prov(pages: &BTreeMap<i32, PageItem>, prov: &[ProvenanceItem]) -> ResolvedProv {
     let mut out_pages = Vec::new();
     let mut bboxes = Vec::new();
+    let mut charspans = Vec::new();
     let mut entries = Vec::new();
     for p in prov {
+        if let Some((s, e)) = p.charspan
+            && s >= 0
+            && e >= s
+        {
+            charspans.push((s as u32, e as u32));
+        }
         if p.has_page_no && p.page_no >= 1 {
             let pno = p.page_no as u32;
             if !out_pages.contains(&pno) {
@@ -100,17 +118,12 @@ pub(super) fn resolve_own_prov(
             }
         }
     }
-    if out_pages.is_empty()
-        && let Some(inh) = inherited_page
-    {
-        out_pages.push(inh);
-    }
     let page = out_pages.first().copied();
     let bbox = bboxes
         .first()
         .copied()
         .map(|first| bboxes[1..].iter().copied().filter(|b| b.page == first.page).fold(first, PageBoundingBox::union));
-    ResolvedProv { page, pages: out_pages, bbox, bboxes, entries }
+    ResolvedProv { page, pages: out_pages, bbox, bboxes, charspans, entries }
 }
 
 /// Selects the effective raw display string and aligned `orig` reference for an
@@ -126,7 +139,7 @@ pub(super) fn effective_text_and_orig<'a>(text: &'a str, orig: &'a str) -> (&'a 
     }
 }
 
-fn remap_orig_charspans(display: &str, orig: &str, entries: &mut Vec<BoxSpanEntry>) {
+fn remap_orig_charspans(display: &str, orig: &str, entries: &mut [BoxSpanEntry]) {
     let disp_clean = trim_ws(display);
     if entries.is_empty() || disp_clean.is_empty() || orig.is_empty() || orig == display {
         return;
@@ -146,24 +159,22 @@ fn remap_orig_charspans(display: &str, orig: &str, entries: &mut Vec<BoxSpanEntr
         if entries.len() == 1 && disp_chars < orig_chars && entries[0].charspan == Some((0, disp_chars as i32)) {
             return;
         }
-        entries.retain_mut(|e| {
-            let Some((s, end)) = e.charspan else { return true };
+        for e in entries {
+            let Some((s, end)) = e.charspan else { continue };
             if s < 0 || end < s {
-                return true;
+                continue;
             }
             if s == end {
                 e.charspan = Some((0, 0));
-                return true;
+                continue;
             }
-            let ns = ((s as usize).saturating_sub(prefix_chars)).min(span_chars) + lead_offset;
-            let ne = ((end as usize).saturating_sub(prefix_chars)).min(span_chars) + lead_offset;
-            if ns < ne {
-                e.charspan = Some((ns as i32, ne as i32));
-                true
-            } else {
-                false
-            }
-        });
+            let ns = (s as usize).saturating_sub(prefix_chars);
+            let raw_ne = (end as usize).saturating_sub(prefix_chars);
+            // `orig_no_tail` ends with `display`/`disp_clean`, so any slice past
+            // `prefix_chars + span_chars` is trailing whitespace on `orig`.
+            let ne = raw_ne.min(span_chars);
+            e.charspan = if ns < ne { Some(((ns + lead_offset) as i32, (ne + lead_offset) as i32)) } else { None };
+        }
     } else {
         for e in entries {
             e.charspan = None;
@@ -179,13 +190,12 @@ pub(super) fn resolve_text_prov(
     prov: &[ProvenanceItem],
     text: &str,
     orig: &str,
-    inherited_page: Option<u32>,
 ) -> ResolvedProv {
     if prov.is_empty() {
-        return ResolvedProv::page_only(inherited_page);
+        return ResolvedProv::default();
     }
     let (eff_text, eff_orig) = effective_text_and_orig(text, orig);
-    let mut resolved = resolve_own_prov(pages, prov, inherited_page);
+    let mut resolved = resolve_own_prov(pages, prov);
     remap_orig_charspans(eff_text, eff_orig, &mut resolved.entries);
     resolved
 }
@@ -257,11 +267,7 @@ fn remap_leaf_charspans(raw_txt: &str, trimmed: &str, entries: &mut [BoxSpanEntr
 }
 
 /// Resolves provenance across a rich cell target (`Text` or recursive `Group`).
-pub(super) fn resolve_cell_target_prov(
-    doc: &RawDocument,
-    target: RefTarget,
-    inherited_page: Option<u32>,
-) -> ResolvedProv {
+pub(super) fn resolve_cell_target_prov(doc: &RawDocument, target: RefTarget) -> ResolvedProv {
     if let RefTarget::Text(i) = target
         && let Some(v) = &doc.texts[i].variant
         && v.base().children.is_empty()
@@ -269,7 +275,7 @@ pub(super) fn resolve_cell_target_prov(
         let base = v.base();
         let (raw_txt, eff_orig) = effective_text_and_orig(&base.text, &base.orig);
         let trimmed = trim_ws(raw_txt);
-        let mut resolved = resolve_text_prov(&doc.pages, &base.prov, raw_txt, eff_orig, inherited_page);
+        let mut resolved = resolve_text_prov(&doc.pages, &base.prov, raw_txt, eff_orig);
         if !resolved.entries.is_empty() {
             remap_leaf_charspans(raw_txt, trimmed, &mut resolved.entries);
         }
@@ -278,7 +284,7 @@ pub(super) fn resolve_cell_target_prov(
     let mut active = BTreeSet::new();
     let mut flat = Vec::new();
     gather_subtree_provs(doc, target, &mut active, &mut flat);
-    resolve_own_prov(&doc.pages, &flat, inherited_page)
+    resolve_own_prov(&doc.pages, &flat)
 }
 
 fn project_charspan_boxes(

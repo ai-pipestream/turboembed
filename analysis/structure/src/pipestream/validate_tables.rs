@@ -69,6 +69,36 @@ pub(super) fn first_prov_page(prov: &[ProvenanceItem]) -> Option<i32> {
     prov.iter().find(|p| p.has_page_no && p.page_no >= 1).map(|p| p.page_no)
 }
 
+fn target_prov_page(doc: &RawDocument, target: RefTarget) -> Option<i32> {
+    let prov: &[ProvenanceItem] = match target {
+        RefTarget::Text(i) => doc.texts[i].variant.as_ref().map_or(&[], |v| &v.base().prov),
+        RefTarget::Table(i) => &doc.tables[i].prov,
+        RefTarget::Picture(i) => &doc.pictures[i].prov,
+        RefTarget::KeyValue(i) => &doc.key_value_items[i].prov,
+        RefTarget::Form(i) => &doc.form_items[i].prov,
+        RefTarget::FieldRegion(i) => &doc.field_regions[i].prov,
+        RefTarget::FieldItem(i) => &doc.field_items[i].prov,
+        RefTarget::Track(i) => &doc.tracks[i].prov,
+        RefTarget::Body | RefTarget::Furniture | RefTarget::Group(_) => &[],
+    };
+    first_prov_page(prov)
+}
+
+fn ancestor_page(doc: &RawDocument, index: &ValidationIndex, start: RefTarget) -> Option<i32> {
+    let mut seen = BTreeSet::from([start]);
+    let mut cur = index.child_owner_of(start);
+    while let Some(parent) = cur {
+        if !seen.insert(parent) || seen.len() > 128 {
+            break;
+        }
+        if let Some(p) = target_prov_page(doc, parent) {
+            return Some(p);
+        }
+        cur = index.child_owner_of(parent);
+    }
+    None
+}
+
 fn first_target_page(doc: &RawDocument, target: RefTarget, active: &mut BTreeSet<RefTarget>) -> Option<i32> {
     if !active.insert(target) || active.len() > 128 {
         active.remove(&target);
@@ -413,8 +443,9 @@ fn resolve_unplaced_cells(
     for raw in &pcx.data.unplaced_cells {
         let (ref_str, ref_target, text, inline_override) = resolve_cell_ref_and_text(pcx, raw, refs, claimed)?;
         if let Some(b) = &raw.bbox {
-            let cell_page =
-                ref_target.and_then(|rt| first_target_page(pcx.doc, rt, &mut BTreeSet::new())).or(pcx.owner_page);
+            let cell_page = pcx
+                .owner_page
+                .or_else(|| ref_target.and_then(|rt| first_target_page(pcx.doc, rt, &mut BTreeSet::new())));
             validate_bbox(&pcx.doc.pages, pcx.self_ref, cell_page, b)?;
         }
         if !text.is_empty() {
@@ -443,7 +474,8 @@ pub(super) fn resolve_table_data(
     let TableResolveSpec { self_ref, owner_target, owner_prov, data } = spec;
     let (num_rows, num_cols, slots, has_wire_cells) = validate_table_dims(self_ref, data, budget)?;
     validate_prov(&doc.pages, self_ref, &data.row_prov, None)?;
-    let pcx = TablePlaceCx { doc, self_ref, owner_target, data, owner_page: first_prov_page(owner_prov), index };
+    let owner_page = first_prov_page(owner_prov).or_else(|| ancestor_page(doc, index, owner_target));
+    let pcx = TablePlaceCx { doc, self_ref, owner_target, data, owner_page, index };
     let mut refs = BTreeMap::new();
     let (placed, covered_bits) = if slots > 0 && has_wire_cells {
         resolve_placed_grid(pcx, slots, usize::from(num_cols), budget, &mut refs, claimed)?

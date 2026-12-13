@@ -43,7 +43,6 @@ fn resolve_graph_cell<'a>(
     owner_ref: &str,
     owner_target: RefTarget,
     cell: &'a GraphCell,
-    base_page: Option<u32>,
 ) -> Result<ResolvedGraphCell<'a>, PipestreamError> {
     let doc = b.doc;
     let (inline_raw, inline_orig) = effective_text_and_orig(&cell.text, &cell.orig);
@@ -81,22 +80,22 @@ fn resolve_graph_cell<'a>(
     let inline_overrides_target = has_inline && ref_info.as_ref().is_none_or(|(_, _, txt)| trim_ws(inline_raw) != txt);
     let prov = if let Some(p) = &cell.prov {
         let mut rp = if has_inline {
-            resolve_text_prov(&doc.pages, std::slice::from_ref(p), inline_raw, inline_orig, base_page)
+            resolve_text_prov(&doc.pages, std::slice::from_ref(p), inline_raw, inline_orig)
         } else {
-            resolve_text_prov(&doc.pages, std::slice::from_ref(p), &raw_text, "", base_page)
+            resolve_text_prov(&doc.pages, std::slice::from_ref(p), &raw_text, "")
         };
         if strip_cs {
             rp.strip_charspans();
         }
         rp
     } else if let Some((_, rt, _)) = &ref_info {
-        let mut target_prov = resolve_cell_target_prov(doc, *rt, base_page);
+        let mut target_prov = resolve_cell_target_prov(doc, *rt);
         if inline_overrides_target || strip_cs {
             target_prov.strip_charspans();
         }
         target_prov
     } else {
-        ResolvedProv::page_only(base_page)
+        ResolvedProv::default()
     };
     Ok(ResolvedGraphCell {
         raw_ref: ref_info.as_ref().map(|(r, _, _)| *r),
@@ -225,7 +224,7 @@ fn select_cell_prov<'p>(
     stripped_slot: &'p mut ResolvedProv,
 ) -> &'p ResolvedProv {
     if std::mem::replace(&mut cell_box_claimed[idx], true) {
-        *stripped_slot = ResolvedProv::page_only(cell.prov.page);
+        *stripped_slot = cell.prov.without_boxes();
         return stripped_slot;
     }
     match (cell.has_cell_prov, cell.target) {
@@ -238,9 +237,9 @@ fn select_cell_prov<'p>(
                 return &cell.prov;
             }
             if !unclaimed.is_empty() {
-                *stripped_slot = resolve_own_prov(&b.doc.pages, &unclaimed, cell.prov.page);
+                *stripped_slot = resolve_own_prov(&b.doc.pages, &unclaimed);
             } else {
-                *stripped_slot = ResolvedProv::page_only(cell.prov.page);
+                *stripped_slot = cell.prov.without_boxes();
             }
             stripped_slot
         }
@@ -264,7 +263,7 @@ fn emit_graph_data(
     let cells: Vec<ResolvedGraphCell<'_>> = graph
         .cells
         .iter()
-        .map(|cell| resolve_graph_cell(b, owner_ref, owner_target, cell, cx.page))
+        .map(|cell| resolve_graph_cell(b, owner_ref, owner_target, cell))
         .collect::<Result<Vec<_>, _>>()?;
     let pairs = collect_graph_pairs(graph);
     let mut used = vec![false; cells.len()];
@@ -334,7 +333,7 @@ fn emit_graph_data(
                     depth: 0,
                     prov: c_prov,
                 },
-                WalkContext { page: c_prov.page, ..cx },
+                WalkContext { page: c_prov.page.or(cx.page), ..cx },
             )?;
         }
         for (rt, newly_visited) in attachments {
@@ -353,11 +352,11 @@ pub(super) fn emit_kv_item(
 ) -> Result<(), PipestreamError> {
     let label = if kv.label == DocItemLabel::Unspecified { default_label } else { kv.label.as_str() };
     let furn = furniture_kind(cx.furniture, kv.content_layer, kv.label);
-    let own_prov = resolve_own_prov(&b.doc.pages, &kv.prov, cx.page);
+    let own_prov = resolve_own_prov(&b.doc.pages, &kv.prov);
     let time = extract_media_time(&kv.track_sources, &kv.prov, cx.media_time);
     let child_targets: BTreeSet<RefTarget> =
         kv.children.iter().filter_map(|r| resolve_item_ref(b.doc, &kv.self_ref, r).ok()).collect();
-    let child_cx = WalkContext { page: own_prov.page, media_time: time.as_ref(), furniture: furn };
+    let child_cx = WalkContext { page: own_prov.page.or(cx.page), media_time: time.as_ref(), furniture: furn };
     let rendered = match &kv.graph {
         Some(g) => emit_graph_data(b, &kv.self_ref, owner_target, label, g, child_cx, &child_targets)?,
         None => BTreeSet::new(),

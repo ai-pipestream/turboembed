@@ -284,6 +284,7 @@ impl<'a> Builder<'a> {
             pages: prov.pages.clone(),
             bbox: prov.bbox,
             bboxes: prov.bboxes.clone(),
+            charspans: prov.charspans.clone(),
             cell: None,
             media_time: media_time.cloned(),
             furniture: furniture.is_some(),

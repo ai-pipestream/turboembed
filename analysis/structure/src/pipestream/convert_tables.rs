@@ -71,21 +71,21 @@ fn resolve_cell_prov(
     fallback_page: Option<u32>,
 ) -> Result<ResolvedProv, PipestreamError> {
     if let Some(bb) = cell_bbox {
-        let pno = fallback_page.or_else(|| ref_target.and_then(|rt| resolve_cell_target_prov(b.doc, rt, None).page));
+        let pno = fallback_page.or_else(|| ref_target.and_then(|rt| resolve_cell_target_prov(b.doc, rt).page));
         validate_bbox(&b.doc.pages, self_ref, pno.map(|p| p as i32), bb)?;
         return Ok(match pno {
             Some(page) => ResolvedProv::single_box(normalize_bbox(&b.doc.pages, page, bb)),
-            None => ResolvedProv::page_only(None),
+            None => ResolvedProv::default(),
         });
     }
     if let Some(rt) = ref_target {
-        let mut target_prov = resolve_cell_target_prov(b.doc, rt, fallback_page);
+        let mut target_prov = resolve_cell_target_prov(b.doc, rt);
         if inline_override {
             target_prov.strip_charspans();
         }
         return Ok(target_prov);
     }
-    Ok(ResolvedProv::page_only(fallback_page))
+    Ok(ResolvedProv::default())
 }
 
 #[derive(Copy, Clone)]
@@ -128,6 +128,7 @@ fn emit_placed_cell(b: &mut Builder<'_>, rcx: GridRowCtx<'_>, cell: &PlacedCell)
             pages: c_prov.pages,
             bbox: c_prov.bbox,
             bboxes: c_prov.bboxes,
+            charspans: c_prov.charspans,
             cell: Some(CellCoord {
                 table_id: rcx.table_id,
                 row: cell.row_ix,
@@ -284,7 +285,7 @@ fn emit_unplaced_cells(
                 depth: 0,
                 prov: &u_prov,
             },
-            WalkContext { page: u_prov.page, ..cx },
+            WalkContext { page: u_prov.page.or(cx.page), ..cx },
         )?;
     }
     Ok(())
@@ -307,9 +308,10 @@ impl<'a> Builder<'a> {
                 if let Some(v) = &doc.texts[i].variant {
                     let base = v.base();
                     let furn = furniture_kind(cx.furniture, base.content_layer, base.label);
-                    let own_prov = resolve_own_prov(&doc.pages, &base.prov, cx.page);
+                    let own_prov = resolve_own_prov(&doc.pages, &base.prov);
                     let time = extract_media_time(&base.track_sources, &base.prov, cx.media_time);
-                    let sub_cx = WalkContext { page: own_prov.page, media_time: time.as_ref(), furniture: furn };
+                    let sub_cx =
+                        WalkContext { page: own_prov.page.or(cx.page), media_time: time.as_ref(), furniture: furn };
                     if only.is_none_or(|set| set.contains(&target)) {
                         self.walk_unparented_attachments(&base.self_ref, &base.captions, &base.footnotes, sub_cx)?;
                     }

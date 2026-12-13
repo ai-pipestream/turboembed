@@ -340,6 +340,9 @@ pub(super) fn validate_prov(
     text_char_len: Option<usize>,
 ) -> Result<(), PipestreamError> {
     for p in prov {
+        if let Some(kind) = p.unsupported_locator {
+            return Err(bad(self_ref, format!("unsupported provenance locator '{kind}'")));
+        }
         if p.page_no < 0 {
             return Err(bad(self_ref, format!("provenance page_no {} must be >= 1", p.page_no)));
         }
@@ -360,7 +363,7 @@ pub(super) fn validate_prov(
                 ));
             }
         }
-        if !has_valid_page && !p.has_non_page_locator && p.charspan.is_none() {
+        if !has_valid_page && p.charspan.is_none() && p.time.is_none() {
             return Err(bad(self_ref, "provenance entry has page_no <= 0 and no non-page locator"));
         }
         if let Some(b) = &p.bbox {

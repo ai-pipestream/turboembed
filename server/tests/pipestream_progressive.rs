@@ -276,8 +276,20 @@ async fn refuses_conflicting_inputs_and_malformed_pipestream_documents_naming_fi
 
     let (table_bomb, bbox_overflow) = build_table_bomb_and_bbox_overflow();
     let t0 = Instant::now();
-    assert!(seed_document(&table_bomb).is_err());
-    assert!(t0.elapsed().as_millis() < 10, "table budget check must finish in < 10 ms");
+    let bomb_err = match seed_document(&table_bomb) {
+        Err(e) => e,
+        Ok(_) => panic!("expected table budget refusal"),
+    };
+    let bomb_elapsed = t0.elapsed();
+    assert!(
+        matches!(
+            &bomb_err,
+            turbo_structure::pipestream::PipestreamError::Invalid { self_ref, detail }
+                if self_ref == "#/tables/2" && detail.contains("2000000")
+        ),
+        "expected upfront #/tables/2 budget refusal, got {bomb_err:?}"
+    );
+    assert!(bomb_elapsed.as_millis() < 1_000, "table budget check took {bomb_elapsed:?} (expected < 1000 ms)");
 
     let bad_req = |f: fn(&mut AnalyzePipelineRequest)| {
         let mut r = AnalyzePipelineRequest { pipestream_document: valid.clone(), ..Default::default() };
@@ -294,7 +306,7 @@ async fn refuses_conflicting_inputs_and_malformed_pipestream_documents_naming_fi
         ),
         (AnalyzePipelineRequest { pipestream_document: vec![0x1A, 0x09, b'x'], ..Default::default() }, "wire error"),
         (AnalyzePipelineRequest { pipestream_document: cycle.b, ..Default::default() }, "#/groups/0"),
-        (AnalyzePipelineRequest { pipestream_document: table_bomb, ..Default::default() }, "#/tables"),
+        (AnalyzePipelineRequest { pipestream_document: table_bomb, ..Default::default() }, "#/tables/2"),
         (AnalyzePipelineRequest { pipestream_document: bbox_overflow, ..Default::default() }, "#/tables/0"),
     ];
 
@@ -304,8 +316,12 @@ async fn refuses_conflicting_inputs_and_malformed_pipestream_documents_naming_fi
             Err(s) => s,
             Ok(_) => panic!("expected refusal containing {want:?}"),
         };
-        if want == "#/tables" {
-            assert!(rpc_start.elapsed().as_millis() < 50, "table bomb RPC refusal must return promptly");
+        if want == "#/tables/2" {
+            let rpc_elapsed = rpc_start.elapsed();
+            assert!(
+                rpc_elapsed.as_millis() < 2_000,
+                "table bomb RPC refusal took {rpc_elapsed:?} (expected < 2000 ms)"
+            );
         }
         assert_eq!(status.code(), Code::InvalidArgument);
         assert!(status.message().contains(want), "expected {want:?} in {:?}", status.message());

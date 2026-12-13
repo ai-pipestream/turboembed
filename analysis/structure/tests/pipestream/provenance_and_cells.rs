@@ -278,9 +278,11 @@ fn multi_entry_provenance_unions_same_page_projects_charspans_and_accepts_charsp
     assert_eq!(i2.bboxes.len(), 2);
     assert_eq!(boxes.overlapping(i2.span).count(), 1);
 
-    // Charspan-only item has no page and no LayoutBoxes entry.
+    // Charspan-only item has no page and no LayoutBoxes entry, while preserving its declared charspan.
     let i3 = locator.items_for_ref("#/texts/3")[0];
     assert_eq!((i3.page, i3.bbox), (None, None));
+    assert!(i3.pages.is_empty());
+    assert_eq!(i3.charspans, vec![(2, 9)]);
     assert_eq!(boxes.overlapping(i3.span).count(), 0);
 
     // Project Structure + LayoutBoxes across Whitespace normalizer to ensure charspan sub-boxes project cleanly.
@@ -403,10 +405,13 @@ fn bbox_less_children_cells_captions_and_kv_fields_never_inherit_parent_bbox() {
     for item in &locator.items {
         let slice = &doc.source()[item.span.range()];
         if slice == "Parent Heading" || slice == "BoxedCell" {
+            assert_eq!(item.page, Some(1), "expected own/box page 1 on {slice:?}");
+            assert_eq!(item.pages, vec![1], "expected own/box pages on {slice:?}");
             assert!(item.bbox.is_some(), "expected bbox on {slice:?}");
             assert_eq!(boxes.overlapping(item.span).count(), 1);
         } else {
-            assert_eq!(item.page, Some(1), "expected inherited page context on {slice:?}");
+            assert_eq!(item.page, None, "pageless item must not inherit parent page on {slice:?}");
+            assert!(item.pages.is_empty(), "pageless item must have empty pages on {slice:?}");
             assert_eq!(item.bbox, None, "unexpected inherited bbox on {slice:?}");
             assert!(item.bboxes.is_empty(), "unexpected bboxes on {slice:?}");
             assert_eq!(boxes.overlapping(item.span).count(), 0, "unexpected LayoutBox on {slice:?}");

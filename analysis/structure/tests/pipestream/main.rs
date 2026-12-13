@@ -5,6 +5,7 @@
 mod merge_from;
 mod pipeline_chunk;
 mod provenance_and_cells;
+mod provenance_cases;
 mod refusals;
 mod regressions;
 mod round3;

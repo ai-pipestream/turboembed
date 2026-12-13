@@ -314,7 +314,8 @@ pub struct ProvenanceItem {
     /// Half-open `[start, end)` Unicode code-point span within the item's text (`IntSpan`, field 3).
     pub charspan: Option<(i32, i32)>,
     pub time: Option<TimeSpan>,
-    pub has_non_page_locator: bool,
+    /// Unsupported non-page locator field name (`"byte_range"`, `"grid"`, or `"line_range"`), if decoded.
+    pub unsupported_locator: Option<&'static str>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

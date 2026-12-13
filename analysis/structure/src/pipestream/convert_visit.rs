@@ -118,10 +118,10 @@ impl<'a> Builder<'a> {
         let base = variant.base();
         let furn = furniture_kind(cx.furniture, base.content_layer, base.label);
         let (raw_txt, eff_orig) = effective_text_and_orig(&base.text, &base.orig);
-        let own_prov = resolve_text_prov(&self.doc.pages, &base.prov, raw_txt, eff_orig, cx.page);
+        let own_prov = resolve_text_prov(&self.doc.pages, &base.prov, raw_txt, eff_orig);
         let _ = self.claim_node_box(target);
         let time = extract_media_time(&base.track_sources, &base.prov, cx.media_time);
-        let child_cx = WalkContext { page: own_prov.page, media_time: time.as_ref(), furniture: furn };
+        let child_cx = WalkContext { page: own_prov.page.or(cx.page), media_time: time.as_ref(), furniture: furn };
 
         let is_caption = self.index.is_caption(target) || base.label == DocItemLabel::Caption;
         let is_footnote = self.index.is_footnote(target) || base.label == DocItemLabel::Footnote;
@@ -225,9 +225,9 @@ impl<'a> Builder<'a> {
     ) -> Result<(), PipestreamError> {
         let label = if t.label == DocItemLabel::Unspecified { "table" } else { t.label.as_str() };
         let furn = furniture_kind(cx.furniture, t.content_layer, t.label);
-        let own_prov = resolve_own_prov(&self.doc.pages, &t.prov, cx.page);
+        let own_prov = resolve_own_prov(&self.doc.pages, &t.prov);
         let time = extract_media_time(&t.track_sources, &t.prov, cx.media_time);
-        let child_cx = WalkContext { page: own_prov.page, media_time: time.as_ref(), furniture: furn };
+        let child_cx = WalkContext { page: own_prov.page.or(cx.page), media_time: time.as_ref(), furniture: furn };
         let table_cx = WalkContext { page: cx.page, media_time: time.as_ref(), furniture: furn };
 
         let cell_refs = match (&t.data, self.index.resolved_tables.remove(&target)) {
@@ -239,7 +239,7 @@ impl<'a> Builder<'a> {
         };
         if let Some(desc) = t.description.as_deref() {
             let mut stripped = own_prov.clone();
-            stripped.entries.clear();
+            stripped.strip_entries_and_charspans();
             let _ = self.emit_leaf_block(
                 LeafSpec {
                     self_ref: &t.self_ref,
@@ -271,7 +271,7 @@ impl<'a> Builder<'a> {
         table_cx: WalkContext<'_>,
     ) -> Result<BTreeSet<RefTarget>, PipestreamError> {
         let alt = p.alt_text.as_deref().or(p.accessibility_title.as_deref()).map(trim_ws).unwrap_or("");
-        let child_cx = WalkContext { page: own_prov.page, ..table_cx };
+        let child_cx = WalkContext { page: own_prov.page.or(table_cx.page), ..table_cx };
         if let Some(title) = chart
             .title
             .as_deref()
@@ -308,10 +308,10 @@ impl<'a> Builder<'a> {
     ) -> Result<(), PipestreamError> {
         let label = if p.label == DocItemLabel::Unspecified { "picture" } else { p.label.as_str() };
         let furn = furniture_kind(cx.furniture, p.content_layer, p.label);
-        let mut own_prov = resolve_own_prov(&self.doc.pages, &p.prov, cx.page);
-        own_prov.entries.clear();
+        let mut own_prov = resolve_own_prov(&self.doc.pages, &p.prov);
+        own_prov.strip_entries_and_charspans();
         let time = extract_media_time(&p.track_sources, &p.prov, cx.media_time);
-        let child_cx = WalkContext { page: own_prov.page, media_time: time.as_ref(), furniture: furn };
+        let child_cx = WalkContext { page: own_prov.page.or(cx.page), media_time: time.as_ref(), furniture: furn };
         let table_cx = WalkContext { page: cx.page, media_time: time.as_ref(), furniture: furn };
 
         let alt = p.alt_text.as_deref().or(p.accessibility_title.as_deref()).map(trim_ws).unwrap_or("");
@@ -372,10 +372,10 @@ impl<'a> Builder<'a> {
 
     pub(super) fn visit_track(&mut self, tr: &TrackItem, cx: WalkContext<'_>) -> Result<(), PipestreamError> {
         let furn = furniture_kind(cx.furniture, tr.content_layer, tr.label);
-        let mut own_prov = resolve_own_prov(&self.doc.pages, &tr.prov, cx.page);
-        own_prov.entries.clear();
+        let mut own_prov = resolve_own_prov(&self.doc.pages, &tr.prov);
+        own_prov.strip_entries_and_charspans();
         let time = extract_media_time(&tr.track_sources, &tr.prov, cx.media_time);
-        let child_cx = WalkContext { page: own_prov.page, media_time: time.as_ref(), furniture: furn };
+        let child_cx = WalkContext { page: own_prov.page.or(cx.page), media_time: time.as_ref(), furniture: furn };
 
         if let Some(desc) = tr.description.as_deref() {
             let _ = self.emit_leaf_block(

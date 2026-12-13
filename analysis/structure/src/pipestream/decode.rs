@@ -243,16 +243,16 @@ pub(super) fn decode_prov_into(out: &mut ProvenanceItem, r: &mut WireReader<'_>)
                 out.has_page_no = true;
             }
             2 => decode_bbox_into(out.bbox.get_or_insert_with(Default::default), &mut r.read_nested(wt, field)?)?,
-            3 => {
-                decode_int_span_into(out.charspan.get_or_insert((0, 0)), &mut r.read_nested(wt, field)?)?;
-                out.has_non_page_locator = true;
-            }
-            4 => {
-                decode_time_span_into(out.time.get_or_insert_with(Default::default), &mut r.read_nested(wt, field)?)?;
-                out.has_non_page_locator = true;
-            }
+            3 => decode_int_span_into(out.charspan.get_or_insert((0, 0)), &mut r.read_nested(wt, field)?)?,
+            4 => decode_time_span_into(out.time.get_or_insert_with(Default::default), &mut r.read_nested(wt, field)?)?,
             5 | 6 | 8 => {
-                out.has_non_page_locator = true;
+                let kind = match field {
+                    5 => "byte_range",
+                    6 => "grid",
+                    8 => "line_range",
+                    _ => unreachable!(),
+                };
+                out.unsupported_locator.get_or_insert(kind);
                 skip_all(&mut r.read_nested(wt, field)?)?;
             }
             _ => r.skip_field(wt, field)?,
