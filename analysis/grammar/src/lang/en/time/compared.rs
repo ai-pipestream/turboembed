@@ -20,11 +20,18 @@ use super::duration::duration_of;
 use super::{DT, DUR, MODED, emit, r, tval};
 
 /// The cue said by the `n` words at `at`, when the table reads all of
-/// them as one head.
+/// them as one head. The negated Spanish link `no más de` (`no menos
+/// de`) reads as the table reads `no more than` (`no less than`), as the
+/// duration rules read `más de` as `more than`.
 fn cue_at(c: &Ctx<'_>, at: usize, n: usize) -> Option<ComparisonCue> {
     let mut words = [""; 3];
     for (k, w) in words.iter_mut().enumerate().take(n) {
         *w = c.word(at + k);
+    }
+    match words {
+        ["no", "mas", "de"] => words = ["no", "more", "than"],
+        ["no", "menos", "de"] => words = ["no", "less", "than"],
+        _ => {}
     }
     match comparison_cue(&words[..n])? {
         (taken, cue) if taken == n => Some(cue),
@@ -164,3 +171,16 @@ pub(super) static RULES: &[Rule] = english_heads!(before);
 
 /// `in at most 3 days`: a head after `in`.
 pub(super) static IN: &[Rule] = english_heads!(after, "in", false);
+
+/// `in no more than 3 days`: a negated head over the `than` link after
+/// `in`. Before a moved point the duration rules read `more than 3
+/// days`, and the negation before it folds over that reading, so these
+/// heads are read after the move word only.
+pub(super) static IN_NEGATED: &[Rule] = after!(
+    "in",
+    false,
+    ["no", "more", "than"],
+    ["not", "more", "than"],
+    ["no", "less", "than"],
+    ["not", "less", "than"],
+);

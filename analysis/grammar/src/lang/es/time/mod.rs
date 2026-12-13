@@ -128,6 +128,8 @@ impl Grammar for SpanishTimes {
                 compose::HEADS,
                 compose::HACE,
                 compose::EN,
+                compose::HACE_NEGATED,
+                compose::EN_NEGATED,
                 duration::RULES,
                 set::RULES,
                 before,
