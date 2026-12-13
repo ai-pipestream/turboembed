@@ -443,7 +443,11 @@ open it in Analyze under Graph wire inspector, and select Relationships.
 
 ### Multilingual v2.1 as the third 10H voter (experimental)
 
-Keep multilingual v2.1 on CPU when broad mention agreement matters.
+In the 10H configuration, place the two small encoders on the 10H and
+keep multilingual v2.1 on the CPU. That placement kept all six CPU edges
+and took 13.50 s against 17.45 s on the CPU in the table below. Every
+measured configuration with multilingual on the 10H either drops an edge
+or is slower than the CPU.
 The opt-in [second pass](#rechecking-uncertain-mentions-on-the-10h) also
 recovers the missing relationship on the 10H, with a latency and recall cost.
 With both small encoders already on the 10H, moving multilingual to the
@@ -565,7 +569,8 @@ has 42 mentions, each present in the original 54-mention CPU reference,
 and all six directed edges. Eighteen mentions received two votes and 24
 received three. Four browser runs produced the same mentions and edges.
 Warm click-to-graph medians were 22.51 s on the 10H and 17.64 s on the
-original CPU configuration. [See the Relationships tab](receipts/gliner-multi-v21-hailo10h/centered-s64-workbench.png)
+original CPU configuration, so this placement is slower than the CPU on
+the same board. [See the Relationships tab](receipts/gliner-multi-v21-hailo10h/centered-s64-workbench.png)
 or [its six predictions](receipts/gliner-multi-v21-hailo10h/centered-s64-relations.png).
 The second “neighbourhood”, at 3920–3933, is still missing.
 

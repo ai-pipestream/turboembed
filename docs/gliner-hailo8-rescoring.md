@@ -37,6 +37,14 @@ Each board's two saved graphs for confirmed ties have the same SHA-256.
 The run data record the digest for each attempt.
 The first runs took 40.92 and 40.98 s. The earlier original-window CPU
 run took 17.64 s, and the 10H timing is from its saved run.
+
+At these windows every device placement in the table is slower than the
+same three voters on the Pi CPU: 22.51 s on the Hailo-10H and 40.74 s on
+the Hailo-8, against 16.68 s for the matched CPU run. These runs measure
+agreement and reproducibility on the device, not a speedup. Keep
+multilingual v2.1 on the CPU. On a Hailo-10H, place only the two small
+encoders on the device, as in the
+[10H configuration](hailo.md#multilingual-v21-as-the-third-10h-voter-experimental).
 The boards agreed on all 36 mentions and all six directed edges. Eleven
 mentions had two votes and 25 had three. The workbench opened both saved
 graphs. The files can differ in device and execution metadata.
@@ -186,6 +194,9 @@ Keep the ordinary pair with confirmed ties for the six-edge comparison.
 
 ## Chapter I launch settings
 
+These commands reproduce the measured 36-mention runs. They are not a
+recommended configuration: with all three encoders on the Hailo-8 the
+chapter takes 2.4 times as long as on the Pi CPU (see the table above).
 For the 36-mention runs, set the four bundle paths to the small v2.1,
 centered small v2.5, confirmed multilingual and CPU GLiNER2 bundles.
 Run the following processes separately. The browser used local port
