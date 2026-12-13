@@ -495,8 +495,16 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
     if !after {
         return None;
     }
+    // The midnight the span runs from is shown to the finest unit of
+    // the length, so a length in minutes or seconds reports that
+    // grain, as the moved point of `more than` does from its shift.
+    let shown = match d.finest() {
+        Some(Unit::Minute) => Shown::Minute,
+        Some(Unit::Second) => Shown::Second,
+        _ => Shown::Hour,
+    };
     let start = if d.parts().iter().any(|(unit, _)| unit.is_clock()) {
-        Point { time: TimeOfDay::Clock(Clock::new(0, 0, 0, Shown::Hour, Meridiem::Day)?), ..point }
+        Point { time: TimeOfDay::Clock(Clock::new(0, 0, 0, shown, Meridiem::Day)?), ..point }
     } else {
         point
     };
