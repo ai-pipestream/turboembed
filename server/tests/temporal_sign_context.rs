@@ -113,6 +113,24 @@ async fn temporal_signs_in_original_source() {
         ("en", "status > the\n2016", &[("2016", Plain, "range")]),
         ("es", "fecha > http://x.example/y el lunes", &[("lunes", Plain, "range")]),
         ("en", "status \u{2265} http://x.example/y 2016", &[("2016", Plain, "range")]),
+        // A skipped address chunk does not bridge two times into one
+        // mention; the controls without a skipped chunk keep their rows
+        // (#3870).
+        (
+            "en",
+            "meet at 3pm https://x.example/a?b=2016 tomorrow",
+            &[("3pm", Plain, "range"), ("tomorrow", Plain, "range")],
+        ),
+        (
+            "en",
+            "meet at 3pm x.example/a?b=2016 tomorrow",
+            &[("3pm", Plain, "range"), ("=2016", Plain, "range"), ("tomorrow", Plain, "range")],
+        ),
+        (
+            "en",
+            "meet at 3pm gap 2016 tomorrow",
+            &[("3pm", Plain, "range"), ("2016", Plain, "range"), ("tomorrow", Plain, "range")],
+        ),
         // After a one-character sign too, an article and a quantity leave
         // the weekday plain, and a clock that ends the clause bounds it.
         ("es", "avance del lunes \u{2264} las 3 km", &[("lunes", Plain, "range")]),
