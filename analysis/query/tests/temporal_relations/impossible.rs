@@ -42,3 +42,26 @@ fn relations_on_a_valid_date_keep_their_bound() {
     assert_eq!(row(&spanish, "2026-02-28 o posterior"), ("2026-02-28 o posterior".to_owned(), Gte, day, None, Since));
     assert_eq!(row(&spanish, "antes de 2026-02-28"), ("antes de 2026-02-28".to_owned(), Lt, None, day, Before));
 }
+
+/// A recurrence carries no epoch bound by nature, so a relation the
+/// grammar reads on it stays: `after 5pm every day` is not `5pm every day`.
+#[test]
+fn relations_on_a_recurrence_keep_their_cue() {
+    use QueryComparisonOp::{Gt, Gte, Lt};
+    use Relation::{After, Before, Since};
+    let spanish = OnePassQueryAnalyzer::builder()
+        .with_default_language("es")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    let english = on_2026_07_14();
+    for (analyzer, query, comparison, relation) in [
+        (&english, "after 5pm every day", Gt, After),
+        (&english, "before every monday", Lt, Before),
+        (&english, "since every monday", Gte, Since),
+        (&spanish, "después de cada lunes", Gt, After),
+        (&spanish, "antes de cada lunes", Lt, Before),
+    ] {
+        assert_eq!(row(analyzer, query), (query.to_owned(), comparison, None, None, relation), "{query}");
+    }
+}
