@@ -165,10 +165,14 @@ impl<'t> Zoo<'t> {
             make_dirs(&self.cache, a.id.as_str(), f.path.as_str())?;
             let cached = matches!(local_file(a, f, &local)?, Local::Verified);
             if !cached {
-                let bytes = self
-                    .transport
-                    .get_file(a, f)
-                    .map_err(|message| ZooError::Transport { url: f.url.to_string(), message })?;
+                let bytes = self.transport.get_file(a, f).map_err(|message| {
+                    // A joined multi-location error starts with the file's
+                    // own address, which this wrap names at the front, so
+                    // that exact prefix comes off before it is added again.
+                    let own = format!("{}: ", f.url);
+                    let message = message.strip_prefix(&own).map(str::to_owned).unwrap_or(message);
+                    ZooError::Transport { url: f.url.to_string(), message }
+                })?;
                 let bytes = unpack(a, f, bytes)?;
                 verify(a, f, &bytes)?;
                 write_atomic(&local, &bytes)?;

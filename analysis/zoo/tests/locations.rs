@@ -132,6 +132,13 @@ fn a_second_location_serving_other_bytes_is_refused_and_nothing_is_kept() {
 
 #[test]
 fn when_every_location_fails_each_address_is_named_once_and_the_first_at_the_front() {
+    let direct = Hosts::new(&[]);
+    let index = permissive(&also(&[SECOND, THIRD]));
+    let artifact = index.get("hello").unwrap();
+    assert_eq!(
+        direct.get_file(artifact, &artifact.files[0]).unwrap_err(),
+        format!("{FIRST}: connection refused; {SECOND}: connection refused; {THIRD}: connection refused")
+    );
     let hosts = Hosts::new(&[]);
     let (got, kept) = fetch("every-location", permissive(&also(&[SECOND, THIRD])), &hosts);
     assert_eq!(
@@ -143,14 +150,25 @@ fn when_every_location_fails_each_address_is_named_once_and_the_first_at_the_fro
 }
 
 #[test]
-fn through_a_source_list_each_address_is_still_named_once() {
+fn a_source_lists_own_error_names_every_location_once() {
     let sources = Sources::new().then("only", Hosts::new(&[]));
-    let (got, _) = fetch("sources-once", permissive(&also(&[SECOND])), &sources);
-    assert_eq!(got.unwrap_err(), format!("GET {FIRST}: only: connection refused; {SECOND}: connection refused"));
+    let index = permissive(&also(&[SECOND]));
+    let artifact = index.get("hello").unwrap();
+    assert_eq!(
+        sources.get_file(artifact, &artifact.files[0]).unwrap_err(),
+        format!("only: {FIRST}: connection refused; {SECOND}: connection refused")
+    );
 }
 
 #[test]
 fn through_a_mirror_each_indexed_address_is_named_once_when_every_location_fails() {
+    let direct = Mirror::new("https://mirror.example.org/zoo", Hosts::new(&[])).unwrap();
+    let index = permissive(&also(&[SECOND]));
+    let artifact = index.get("hello").unwrap();
+    assert_eq!(
+        direct.get_file(artifact, &artifact.files[0]).unwrap_err(),
+        format!("{FIRST}: connection refused; {SECOND}: connection refused")
+    );
     let mirror = Mirror::new("https://mirror.example.org/zoo", Hosts::new(&[])).unwrap();
     let (got, _) = fetch("mirror-once", permissive(&also(&[SECOND])), &mirror);
     assert_eq!(got.unwrap_err(), format!("GET {FIRST}: connection refused; {SECOND}: connection refused"));

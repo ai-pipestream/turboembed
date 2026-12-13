@@ -46,23 +46,20 @@ pub trait Transport {
     /// of the file's address, at most [`most_bytes`] of it. For a file
     /// with further locations ([`File::locations`]), each is asked in
     /// order and the first whose bytes verify as the file is handed over,
-    /// unpacked; when none does, the error names what each one said. The
-    /// first location is the file's own address, which the zoo names
-    /// when it wraps the error, so that failure is joined bare and each
-    /// further location carries its own address.
+    /// unpacked; when none does, the error names each location and
+    /// what it said, the file's own address first.
     fn get_file(&self, artifact: &Artifact, file: &File) -> Result<Vec<u8>, String> {
         if file.also.is_empty() {
             return self.get(&file.url, most_bytes(file));
         }
         let mut failed = Vec::new();
-        for (at, url) in file.locations().enumerate() {
+        for url in file.locations() {
             let held = self.get(url, most_bytes(file)).and_then(|bytes| {
                 let bytes = unpack(artifact, file, bytes).map_err(|e| e.to_string())?;
                 verify(artifact, file, &bytes).map(|()| bytes).map_err(|e| e.to_string())
             });
             match held {
                 Ok(bytes) => return Ok(bytes),
-                Err(e) if at == 0 => failed.push(e),
                 Err(e) => failed.push(format!("{url}: {e}")),
             }
         }
@@ -581,6 +578,10 @@ czkEzHeFhYU=\n\
         assert!(err.starts_with(&format!("GET {first}: ")), "{err}");
         assert!(err.contains(&format!("; {second}: ")), "{err}");
         assert_eq!(err.matches("500").count(), 2, "{err}");
+        let direct_index = index(&format!(r#", "also": ["{second}"]"#));
+        let artifact = direct_index.get("hello").unwrap();
+        let direct = routed.get_file(artifact, &artifact.files[0]).unwrap_err();
+        assert_eq!(direct, format!("{first}: http status: 500; {second}: http status: 500"));
         let inner = routed.get(&Url::from_str(first).unwrap(), HELLO.len() as u64).unwrap_err();
         let err = fetch("one-location", index("")).unwrap_err();
         assert_eq!(err, format!("GET {first}: {inner}"));
