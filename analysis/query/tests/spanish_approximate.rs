@@ -155,11 +155,39 @@ fn dated_cue_before_a_count_does_not_approximate_nouns() {
         ),
         (
             "el viernes cerca de las tres y media personas",
+            &[("viernes", TimeKind::Date, Relation::None, Some(friday), Some(friday + 86400))],
+            "cerca tres media personas",
+        ),
+        (
+            "viernes cerca de las 3 y media personas",
+            &[("viernes", TimeKind::Date, Relation::None, Some(friday), Some(friday + 86400))],
+            "cerca 3 media personas",
+        ),
+        (
+            "hoy cerca de las tres y media personas",
+            &[("hoy", TimeKind::Date, Relation::None, Some(today), Some(today + 86400))],
+            "cerca tres media personas",
+        ),
+        (
+            "el lunes cerca de las diez y media personas",
+            &[("lunes", TimeKind::Date, Relation::None, Some(monday), Some(monday + 86400))],
+            "cerca diez media personas",
+        ),
+        (
+            "el lunes cerca de las tres y media reunión",
             &[
-                ("viernes", TimeKind::Date, Relation::None, Some(friday), Some(friday + 86400)),
+                ("lunes", TimeKind::Date, Relation::None, Some(monday), Some(monday + 86400)),
                 ("tres y media", TimeKind::Time, Relation::None, Some(12600), Some(12660)),
             ],
-            "cerca personas",
+            "cerca reunión",
+        ),
+        (
+            "el lunes cerca de las tres y media citas",
+            &[
+                ("lunes", TimeKind::Date, Relation::None, Some(monday), Some(monday + 86400)),
+                ("tres y media", TimeKind::Time, Relation::None, Some(12600), Some(12660)),
+            ],
+            "cerca citas",
         ),
         (
             "el lunes cerca de las 10 de la mañana personas",
