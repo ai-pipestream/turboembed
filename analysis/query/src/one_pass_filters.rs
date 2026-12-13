@@ -9,14 +9,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use turbo_analysis::{Annotator, Document, Error, Ix, Key, Layer, Span, View};
-use turbo_analysis_layers::{Currency, Date, DecimalRef, Entities, Quantities, Relation, Sentences, Tokens};
+use turbo_analysis_layers::{Currency, Date, DecimalRef, Entities, Quantities, Relation, Sentences, TimeKind, Tokens};
 use turbo_entity_linker::EntityLinker;
 use turbo_geo::{GeoBoundingBox, Locations};
 use turbo_grammar::GRAMMAR_PERCENTS;
 use turbo_numeric::money::{Decimal, EcbRates, FxRates};
 
 use crate::extract::{DICT_ENTITIES, REGEX_ENTITIES};
-use crate::model::{FilterKind, PlaceFilter, QuantityFilter, QueryAnalysis};
+use crate::model::{FilterKind, PlaceFilter, QuantityFilter, QueryAnalysis, QueryFilter};
 use crate::one_pass_temporal::enrich_temporal;
 use crate::one_pass_types::{ConvertedMoneyValue, QueryComparisonOp, StructuredFilterPayload, StructuredFilterPlan};
 pub(crate) use joined_cue::{
@@ -37,96 +37,37 @@ pub(crate) fn build_structured_filters(
     let src = doc.source();
     let src_tokens = source_word_spans(doc);
     let linked_by_span = link_entity_spans(doc, cfg.entity_linker)?;
-    let mut out = Vec::with_capacity(base.filters.len());
+    let mut order: Vec<&QueryFilter> = base.filters.iter().collect();
+    order.sort_by_key(|f| (f.span.start, f.span.end));
+    let mut out: Vec<StructuredFilterPlan> = Vec::with_capacity(order.len());
 
-    for f in &base.filters {
-        let value_span = f.span;
-        match &f.kind {
-            FilterKind::Temporal(t) => {
-                let free = places::cue_start(src, &src_tokens, base, value_span);
-                let (span, value_span, comparison, adjusted) = if f.evidence.instance.as_deref()
-                    == Some(crate::extract::ES_TIMES)
-                    && crate::one_pass_temporal::recovered_day(doc, value_span, t)
-                {
-                    (value_span, value_span, QueryComparisonOp::Range, t.clone())
-                } else {
-                    let Some(bound) = enrich_temporal(src, &src_tokens[free..], value_span, t.clone()) else {
-                        continue;
-                    };
-                    bound
-                };
-                out.push(StructuredFilterPlan {
-                    span,
-                    value_span,
-                    surface: src[span.range()].to_owned(),
-                    comparison,
-                    evidence: f.evidence.clone(),
-                    payload: StructuredFilterPayload::Temporal(adjusted),
-                });
-            }
-            FilterKind::Money(m) => {
-                let (span, comparison) = widen_numeric_cue(src, &src_tokens, value_span);
-                let amount_f64 = m.decimal_text.parse::<f64>().unwrap_or(0.0);
-                let ecb_converted = convert_money_ecb(m, amount_f64, cfg.ecb);
-                out.push(StructuredFilterPlan {
-                    span,
-                    value_span,
-                    surface: src[span.range()].to_owned(),
-                    comparison,
-                    evidence: f.evidence.clone(),
-                    payload: StructuredFilterPayload::Money { raw: m.clone(), amount_f64, ecb_converted },
-                });
-            }
-            FilterKind::Quantity(q) => {
-                let (span, comparison) = widen_numeric_cue(src, &src_tokens, value_span);
-                let (si_base_unit, si_plain_value, si_value_f64) = lookup_si_quantity(doc, value_span, q);
-                out.push(StructuredFilterPlan {
-                    span,
-                    value_span,
-                    surface: src[span.range()].to_owned(),
-                    comparison,
-                    evidence: f.evidence.clone(),
-                    payload: StructuredFilterPayload::Quantity {
-                        raw: q.clone(),
-                        si_base_unit,
-                        si_plain_value,
-                        si_value_f64,
-                    },
-                });
-            }
-            FilterKind::Place(p) => {
-                let span = places::widen_place_preposition(src, &src_tokens, value_span);
-                let (bbox, spine_path) = lookup_place_geo(doc, value_span, p);
-                out.push(StructuredFilterPlan {
-                    span,
-                    value_span,
-                    surface: src[span.range()].to_owned(),
-                    comparison: QueryComparisonOp::Eq,
-                    evidence: f.evidence.clone(),
-                    payload: StructuredFilterPayload::Place { raw: p.clone(), bbox, spine_path },
-                });
-            }
-            FilterKind::Glossary(g) => {
-                out.push(StructuredFilterPlan {
-                    span: value_span,
-                    value_span,
-                    surface: f.surface.clone(),
-                    comparison: QueryComparisonOp::Eq,
-                    evidence: f.evidence.clone(),
-                    payload: StructuredFilterPayload::Glossary(g.clone()),
-                });
-            }
-            FilterKind::Entity(e) => {
-                let (kb_id, provider_id, canonical_name) =
-                    linked_by_span.get(&(value_span.start, value_span.end)).cloned().unwrap_or((None, None, None));
-                out.push(StructuredFilterPlan {
-                    span: value_span,
-                    value_span,
-                    surface: f.surface.clone(),
-                    comparison: QueryComparisonOp::Eq,
-                    evidence: f.evidence.clone(),
-                    payload: StructuredFilterPayload::Entity { raw: e.clone(), kb_id, provider_id, canonical_name },
-                });
+    for f in order {
+        let unit = article_unit_word(src, &src_tokens, out.last());
+        let Some(plan) = plan_filter(doc, f, &src_tokens, base, &linked_by_span, cfg, unit) else { continue };
+        // A cue word can already be the last word of the filter before
+        // it (`a min 3 days`, `3 min 5 kg`). Only one of them keeps it.
+        // A place, glossary or entity mention owns nothing here: a cue
+        // may still read across it (`Como mínimo 3 días`).
+        let Some(prev) = out.last().filter(|p| {
+            plan.span.start < p.span.end
+                && p.span.end <= f.span.start
+                && matches!(
+                    p.payload,
+                    StructuredFilterPayload::Temporal(_)
+                        | StructuredFilterPayload::Money { .. }
+                        | StructuredFilterPayload::Quantity { .. }
+                )
+        }) else {
+            out.push(plan);
+            continue;
+        };
+        if article_unit(src, &src_tokens, prev, plan.span.start) {
+            out.pop();
+            out.push(plan);
+        } else {
+            let after = src_tokens.partition_point(|t| t.start < prev.span.end);
+            if let Some(replanned) = plan_filter(doc, f, &src_tokens[after..], base, &linked_by_span, cfg, None) {
+                out.push(replanned);
             }
         }
     }
@@ -146,6 +87,136 @@ pub(crate) fn build_structured_filters(
     }
     out.sort_by_key(|f| (f.span.start, f.span.end));
     Ok(out)
+}
+
+/// The unit word of the last planned filter when that filter is an
+/// article unit (`a min`, `un min`): one duration spelled as an article
+/// and one word, kept as a plain Eq unit. Its word is only its
+/// article's count, so it may head this filter's comparison instead.
+fn article_unit_word(src: &str, toks: &[Span], prev: Option<&StructuredFilterPlan>) -> Option<Span> {
+    let prev = prev?;
+    let StructuredFilterPayload::Temporal(t) = &prev.payload else { return None };
+    if t.kind != TimeKind::Duration || prev.comparison != QueryComparisonOp::Eq {
+        return None;
+    }
+    let [_, unit] = places::article_span(src, toks, prev.span)?;
+    Some(unit)
+}
+
+/// Whether `prev` is an article and one unit word (`a min`, `un min`)
+/// whose unit word starts at `cue`. Read alone it is one unit, but the
+/// count it has is only its article, so the word it shares with the
+/// next filter is that filter's comparator head (`a min 3 days`). A
+/// counted unit (`3 min`) keeps its word instead.
+fn article_unit(src: &str, toks: &[Span], prev: &StructuredFilterPlan, cue: u32) -> bool {
+    let StructuredFilterPayload::Temporal(t) = &prev.payload else { return false };
+    let Some([article, unit]) = places::article_span(src, toks, prev.span) else { return false };
+    t.kind == TimeKind::Duration
+        && prev.comparison == QueryComparisonOp::Eq
+        && article.start == prev.span.start
+        && unit.start == cue
+}
+
+/// One query filter with its comparison cue, its preposition and its
+/// resolved value. Cue words are read from `toks` only, so replanning
+/// on the tokens after a previous filter cannot see that filter's words.
+/// `unit` is the article-unit word planned just before this filter, if
+/// that is what the previous filter is; it admits the `min of` head
+/// only this filter can take (see [`widen_numeric_cue`]).
+fn plan_filter(
+    doc: &Document,
+    f: &QueryFilter,
+    toks: &[Span],
+    base: &QueryAnalysis,
+    linked_by_span: &LinkedSpanMap,
+    cfg: &FilterEnricherConfig<'_>,
+    unit: Option<Span>,
+) -> Option<StructuredFilterPlan> {
+    let src = doc.source();
+    let value_span = f.span;
+    match &f.kind {
+        FilterKind::Temporal(t) => {
+            let free = places::cue_start(src, toks, base, value_span);
+            let (span, value_span, comparison, adjusted) = if f.evidence.instance.as_deref()
+                == Some(crate::extract::ES_TIMES)
+                && crate::one_pass_temporal::recovered_day(doc, value_span, t)
+            {
+                (value_span, value_span, QueryComparisonOp::Range, t.clone())
+            } else {
+                enrich_temporal(src, &toks[free..], value_span, t.clone(), unit)?
+            };
+            Some(StructuredFilterPlan {
+                span,
+                value_span,
+                surface: src[span.range()].to_owned(),
+                comparison,
+                evidence: f.evidence.clone(),
+                payload: StructuredFilterPayload::Temporal(adjusted),
+            })
+        }
+        FilterKind::Money(m) => {
+            let (span, comparison) = widen_numeric_cue(src, toks, value_span, unit);
+            let amount_f64 = m.decimal_text.parse::<f64>().unwrap_or(0.0);
+            let ecb_converted = convert_money_ecb(m, amount_f64, cfg.ecb);
+            Some(StructuredFilterPlan {
+                span,
+                value_span,
+                surface: src[span.range()].to_owned(),
+                comparison,
+                evidence: f.evidence.clone(),
+                payload: StructuredFilterPayload::Money { raw: m.clone(), amount_f64, ecb_converted },
+            })
+        }
+        FilterKind::Quantity(q) => {
+            let (span, comparison) = widen_numeric_cue(src, toks, value_span, unit);
+            let (si_base_unit, si_plain_value, si_value_f64) = lookup_si_quantity(doc, value_span, q);
+            Some(StructuredFilterPlan {
+                span,
+                value_span,
+                surface: src[span.range()].to_owned(),
+                comparison,
+                evidence: f.evidence.clone(),
+                payload: StructuredFilterPayload::Quantity {
+                    raw: q.clone(),
+                    si_base_unit,
+                    si_plain_value,
+                    si_value_f64,
+                },
+            })
+        }
+        FilterKind::Place(p) => {
+            let span = places::widen_place_preposition(src, toks, value_span);
+            let (bbox, spine_path) = lookup_place_geo(doc, value_span, p);
+            Some(StructuredFilterPlan {
+                span,
+                value_span,
+                surface: src[span.range()].to_owned(),
+                comparison: QueryComparisonOp::Eq,
+                evidence: f.evidence.clone(),
+                payload: StructuredFilterPayload::Place { raw: p.clone(), bbox, spine_path },
+            })
+        }
+        FilterKind::Glossary(g) => Some(StructuredFilterPlan {
+            span: value_span,
+            value_span,
+            surface: f.surface.clone(),
+            comparison: QueryComparisonOp::Eq,
+            evidence: f.evidence.clone(),
+            payload: StructuredFilterPayload::Glossary(g.clone()),
+        }),
+        FilterKind::Entity(e) => {
+            let (kb_id, provider_id, canonical_name) =
+                linked_by_span.get(&(value_span.start, value_span.end)).cloned().unwrap_or((None, None, None));
+            Some(StructuredFilterPlan {
+                span: value_span,
+                value_span,
+                surface: f.surface.clone(),
+                comparison: QueryComparisonOp::Eq,
+                evidence: f.evidence.clone(),
+                payload: StructuredFilterPayload::Entity { raw: e.clone(), kb_id, provider_id, canonical_name },
+            })
+        }
+    }
 }
 
 pub(crate) fn source_word_spans(doc: &Document) -> Vec<Span> {
@@ -291,7 +362,19 @@ fn widen_negated_cue(src: &str, toks: &[Span], val_span: Span) -> Option<(Span, 
     Some((Span::new(words[first].0, val_span.end), cue_op(cue)))
 }
 
-pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Span, QueryComparisonOp) {
+/// Where the operand starts when a comparison head widens a numeric or
+/// temporal value. `unit` is the word of an article unit planned just
+/// before the value (`a min`): it admits the shared `min of` head
+/// (`a min of 3 days` is `min of 3 days` Gte). The shared cue table
+/// leaves `min of` to `minimum of` so a counted `5 min of 3 hours`
+/// keeps its minute, so the pair is admitted here, only behind that
+/// exact unit word and only from the yield path.
+pub(crate) fn widen_numeric_cue(
+    src: &str,
+    toks: &[Span],
+    val_span: Span,
+    unit: Option<Span>,
+) -> (Span, QueryComparisonOp) {
     if let Some(negated) = widen_negated_cue(src, toks, val_span) {
         return negated;
     }
@@ -313,6 +396,15 @@ pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Sp
         && let Some((sp, _)) = prev.get(prev.len() - taken)
     {
         return (Span::new(sp.start, val_span.end), cue_op(cue));
+    }
+    if let Some(unit) = unit
+        && prev.len() >= 2
+        && let Some((sp, word)) = prev.get(prev.len() - 2)
+        && word == "min"
+        && sp.start == unit.start
+        && prev.last().is_some_and(|(_, w)| w == "of")
+    {
+        return (Span::new(sp.start, val_span.end), QueryComparisonOp::Gte);
     }
     // A head joined with its value into one token (`over<U+2060>3`)
     // keeps its cue in the token the value starts, which prev_tokens

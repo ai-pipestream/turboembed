@@ -62,8 +62,7 @@ fn a_counted_unit_keeps_its_word() {
     use QueryComparisonOp::Eq;
     for language in ["en", "es"] {
         let a = analyzer(language);
-        for (query, first, ms) in [("3 min 3 days", "3 min", 3 * MINUTE_MS), ("one min 3 days", "one min", MINUTE_MS)]
-        {
+        for (query, first, ms) in [("3 min 3 days", "3 min", 3 * MINUTE_MS), ("one min 3 days", "one min", MINUTE_MS)] {
             assert_eq!(durations(&a, query), [row(first, Eq, ms), row("3 days", Eq, 3 * DAY_MS)], "{language} {query}");
         }
     }
