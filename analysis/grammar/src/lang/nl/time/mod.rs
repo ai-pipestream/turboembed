@@ -243,6 +243,11 @@ fn is_currency(c: char) -> bool {
 
 /// Whether a candidate stands as a mention in its context.
 fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
+    // Two times on either side of a paragraph break are no single
+    // mention, as in the English and Spanish keeps.
+    if ctx.has_paragraph_break() {
+        return false;
+    }
     // The lexeme stream hides a skipped web-address chunk, but a match
     // spanning it would surface the address, so it joins no two times.
     if ctx.has_skipped_address() {

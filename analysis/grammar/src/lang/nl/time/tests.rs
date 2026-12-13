@@ -280,3 +280,34 @@ fn a_skipped_address_chunk_does_not_bridge_two_times() {
         ("dinsdag om zeven uur", &["dinsdag om zeven uur|datetime|XXXX-WXX-2T07|"][..]),
     ]);
 }
+
+/// A paragraph break joins no two times, as in the English and Spanish
+/// keeps: across a blank line or U+2029 a day and its part, a moved day
+/// and its clock, and a part and its day each read alone, while one line
+/// break or an ordinary space still composes. Skipped-address rows are
+/// pinned with the sibling guard.
+#[test]
+fn a_paragraph_break_does_not_bridge_two_times() {
+    let at = "2021-06-15T10:00:00";
+    for (text, want) in [
+        ("dinsdag\n\nin de morgen", &["dinsdag|date|XXXX-WXX-2|", "in de morgen|timerange|TMO|"][..]),
+        ("dinsdag\u{2029}in de morgen", &["dinsdag|date|XXXX-WXX-2|", "in de morgen|timerange|TMO|"][..]),
+        ("Morgenochtend\n\nom zeven uur", &["Morgenochtend|datetimerange|2021-06-16TMO|", "zeven uur|time|T07|"][..]),
+        (
+            "Morgenochtend\u{2029}om zeven uur",
+            &["Morgenochtend|datetimerange|2021-06-16TMO|", "zeven uur|time|T07|"][..],
+        ),
+        ("morgen\n\nin de morgen", &["morgen|date|2021-06-16|", "in de morgen|timerange|TMO|"][..]),
+        ("vandaag\n\nin de avond", &["vandaag|date|2021-06-15|", "in de avond|timerange|TEV|"][..]),
+        ("woensdag\n\nom drie uur", &["woensdag|date|XXXX-WXX-3|", "drie uur|time|T03|"][..]),
+        ("dinsdag\r\n\r\nin de morgen", &["dinsdag|date|XXXX-WXX-2|", "in de morgen|timerange|TMO|"][..]),
+        ("dinsdag\n \nin de morgen", &["dinsdag|date|XXXX-WXX-2|", "in de morgen|timerange|TMO|"][..]),
+        ("in de morgen\n\ndinsdag", &["in de morgen|timerange|TMO|", "dinsdag|date|XXXX-WXX-2|"][..]),
+        ("dinsdag\nin de morgen", &["dinsdag\nin de morgen|datetimerange|XXXX-WXX-2TMO|"][..]),
+        ("dinsdag in de morgen", &["dinsdag in de morgen|datetimerange|XXXX-WXX-2TMO|"][..]),
+        ("Morgenochtend\nom zeven uur", &["Morgenochtend\nom zeven uur|datetime|2021-06-16T07|"][..]),
+    ] {
+        let want: Vec<String> = want.iter().map(|row| row.to_string()).collect();
+        assert_eq!(found(text, at), want, "{text:?}");
+    }
+}
