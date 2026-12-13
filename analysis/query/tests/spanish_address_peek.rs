@@ -4,7 +4,7 @@
 //! dos https://x.example/personas` survives; the query tokenizer cuts the
 //! chunk into tokens, and a window that showed the grammar one of them
 //! lost the clock. The window now stops before the chunk, and a spelled
-//! hour before it counts as standing at the clause end. Issue #3874.
+//! hour before it counts as standing at the clause end.
 
 use turbo_analysis::ViewId;
 use turbo_grammar::TimeAnnotator;
@@ -122,4 +122,26 @@ fn an_unanchored_bare_hour_before_an_address_opens_no_query_window() {
     ] {
         assert_eq!(document_mentions(row), mentions, "{row}");
     }
+}
+
+/// A clock kept before a chunk carries the checked bounds, in naive
+/// seconds on the reference day, and a span that slices back to its
+/// surface without naming the chunk.
+#[test]
+fn a_clock_kept_before_a_chunk_carries_the_reference_day_bounds() {
+    let analyzer = on_2026_07_14();
+    let row = "hoy a las dos https://x.example/personas";
+    let plan = analyzer.analyze(row).unwrap();
+    let clocks: Vec<_> =
+        plan.filters.iter().filter(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))).collect();
+    assert_eq!(clocks.len(), 1, "{row}: {clocks:?}");
+    let f = clocks[0];
+    let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{f:?}") };
+    assert_eq!(&row[f.span.range()], f.surface, "{row}");
+    assert!(!f.surface.contains("x.example"), "{row}: {}", f.surface);
+    assert_eq!(
+        (t.start_epoch_seconds, t.end_epoch_seconds, t.start_inclusive, t.end_inclusive),
+        (Some(1_783_994_400), Some(1_783_998_000), true, false),
+        "{row}: {t:?}"
+    );
 }
