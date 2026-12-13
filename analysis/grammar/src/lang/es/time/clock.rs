@@ -369,6 +369,9 @@ pub(super) static RULES: &[Rule] = &[
     rr("ampm_pm", AMPM, &[word("pm")], en::b_pm),
     rr("ampm_a_m", AMPM, &[word("a"), word("."), word("m"), opt_word(".")], en::b_am),
     rr("ampm_p_m", AMPM, &[word("p"), word("."), word("m"), opt_word(".")], en::b_pm),
+    // The undotted spaced form, as in `las 3 p m` and `las tres a m`.
+    rr("ampm_a_m_words", AMPM, &[word("a"), word("m")], en::b_am),
+    rr("ampm_p_m_words", AMPM, &[word("p"), word("m")], en::b_pm),
     // Digits.
     rr("dig", DIG, &[node(NUMERAL)], en::b_dig),
     // Hours that need `las` before them.

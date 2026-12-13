@@ -58,6 +58,12 @@ fn unsigned_spanish_meridiem_stays_with_its_hour() {
         ("lunes a las 3 p. m.", "lunes a las 3 p. m", Range, mon_3pm, mon_4pm, Relation::None),
         ("lunes a las 3 p.m.", "lunes a las 3 p.m", Range, mon_3pm, mon_4pm, Relation::None),
         ("lunes a las 3 a. m.", "lunes a las 3 a. m", Range, mon_3am, mon_4am, Relation::None),
+        // The undotted spaced meridiem stays with its hour, as the glued
+        // and dotted forms do.
+        ("lunes a las 3 p m", "lunes a las 3 p m", Range, mon_3pm, mon_4pm, Relation::None),
+        ("lunes a las 3 a m", "lunes a las 3 a m", Range, mon_3am, mon_4am, Relation::None),
+        ("lunes a las 3 pm", "lunes a las 3 pm", Range, mon_3pm, mon_4pm, Relation::None),
+        ("lunes a las 3 am", "lunes a las 3 am", Range, mon_3am, mon_4am, Relation::None),
     ]);
 }
 

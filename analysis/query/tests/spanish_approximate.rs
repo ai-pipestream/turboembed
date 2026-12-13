@@ -41,6 +41,39 @@ fn approximate_clocks_keep_the_cue_date_and_grain() {
     }
 }
 
+/// An undotted spaced meridiem after the hour stays in the approximate
+/// window: the clock reads it like the glued and dotted forms instead of
+/// stopping at the hour twelve hours early and orphaning the letters.
+#[test]
+fn approximate_meridiem_clocks_keep_the_spaced_form() {
+    let analyzer = analyzer();
+    let monday = DateTime::parse("2026-07-20T15:00").unwrap().local_seconds();
+    for (prefix, surface, kind, start, seconds, free) in [
+        ("", "cerca de las 3 p m", TimeKind::Time, 15 * 3600, 3600, ""),
+        ("reunión ", "CERCA de las 10 p m", TimeKind::Time, 22 * 3600, 3600, "reunión"),
+        ("", "cerca de las 3 a m", TimeKind::Time, 3 * 3600, 3600, ""),
+        ("", "cerca de las 10 a m", TimeKind::Time, 10 * 3600, 3600, ""),
+        ("el ", "lunes alrededor de las 3 p m", TimeKind::DateTime, monday, 3600, ""),
+        // Glued and dotted forms keep the reading they had.
+        ("", "cerca de las 3 pm", TimeKind::Time, 15 * 3600, 3600, ""),
+        ("", "cerca de las 3 am", TimeKind::Time, 3 * 3600, 3600, ""),
+        ("", "cerca de las 3 p. m", TimeKind::Time, 15 * 3600, 3600, ""),
+        ("", "cerca de las 3 a. m", TimeKind::Time, 3 * 3600, 3600, ""),
+    ] {
+        let query = format!("{prefix}{surface}");
+        let plan = analyzer.analyze(&query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+        assert_eq!(f.surface, surface, "{query}");
+        assert_eq!(&query[f.span.range()], surface, "{query}");
+        assert_eq!(t.kind, kind, "{query}");
+        assert_eq!(t.modifier.relation, Relation::Approx, "{query}");
+        assert_eq!(f.comparison, QueryComparisonOp::Range, "{query}");
+        assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds), (Some(start), Some(start + seconds)), "{query}");
+        assert_eq!(plan.free_text, free, "{query}");
+    }
+}
+
 #[test]
 fn proximity_and_detached_cues_do_not_modify_times() {
     let analyzer = analyzer();
