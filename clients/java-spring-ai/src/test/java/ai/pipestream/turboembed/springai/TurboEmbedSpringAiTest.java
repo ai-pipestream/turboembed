@@ -24,6 +24,8 @@ import inference.OpenInferenceGrpc.ModelInferRequest;
 import inference.OpenInferenceGrpc.ModelInferRequest.InferInputTensor;
 import inference.OpenInferenceGrpc.ModelInferResponse;
 import inference.OpenInferenceGrpc.ModelInferResponse.InferOutputTensor;
+import inference.OpenInferenceGrpc.ModelMetadataRequest;
+import inference.OpenInferenceGrpc.ModelMetadataResponse;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.Metadata;
@@ -736,6 +738,16 @@ class TurboEmbedSpringAiTest {
                         + texts.getContents().getBytesContentsCount() + " elements";
             }
             return null;
+        }
+
+        @Override
+        public void modelMetadata(ModelMetadataRequest request, StreamObserver<ModelMetadataResponse> observer) {
+            observer.onNext(ModelMetadataResponse.newBuilder()
+                    .setName(request.getName())
+                    .putProperties("session_info.max_batch", "64")
+                    .putProperties("model_info.max_batch", "64")
+                    .build());
+            observer.onCompleted();
         }
 
         @Override

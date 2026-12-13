@@ -118,7 +118,8 @@ final class BatchSupport {
                 meta = stub.modelMetadata(ModelMetadataRequest.newBuilder().setName(modelName).build());
             } catch (StatusRuntimeException e) {
                 if (e.getStatus().getCode() == Status.Code.UNIMPLEMENTED) {
-                    return Integer.MAX_VALUE;
+                    throw new IllegalStateException(
+                            "ModelMetadata of model " + modelName + " is not implemented, so its max_batch is unknown", e);
                 }
                 throw e;
             }
@@ -126,7 +127,9 @@ final class BatchSupport {
             String key = properties.containsKey(SESSION_MAX_BATCH) ? SESSION_MAX_BATCH : MODEL_MAX_BATCH;
             String raw = properties.get(key);
             if (raw == null) {
-                return Integer.MAX_VALUE;
+                throw new IllegalStateException(
+                        "ModelMetadata of model " + modelName + " carries neither " + SESSION_MAX_BATCH + " nor "
+                                + MODEL_MAX_BATCH + ", so its max_batch is unknown");
             }
             int parsed;
             try {

@@ -131,16 +131,26 @@ class TurboEmbedSpringAiBatchLimitTest {
             // The session's limit is what the server enforces; the model's is only a fallback.
             assertBatches(session, Map.of("session_info.max_batch", "2", "model_info.max_batch", "64"), 5, List.of(2, 2, 1));
             assertBatches(session, Map.of("model_info.max_batch", "2"), 5, List.of(2, 2, 1));
-            assertBatches(session, Map.of(), 3, List.of(3));
+            assertBatches(session, Map.of("session_info.max_batch", "2"), 2, List.of(2));
+            SessionBackedInference noLimit = new SessionBackedInference(session, null).withMetadataProperties(Map.of());
+            try (LoopbackGrpc grpc = LoopbackGrpc.start(noLimit);
+                    TurboEmbedEmbeddingModel model = remote(grpc)) {
+                IllegalStateException e = assertThrows(
+                        IllegalStateException.class, () -> model.call(new EmbeddingRequest(numbered("n", 3), null)));
+                assertTrue(e.getMessage().contains("max_batch is unknown"), e.getMessage());
+                assertEquals(List.of(), noLimit.embedBatches());
+            }
 
             SessionBackedInference unimplemented =
                     new SessionBackedInference(session, null).withMetadataFailure(Status.UNIMPLEMENTED);
             try (LoopbackGrpc grpc = LoopbackGrpc.start(unimplemented);
                     TurboEmbedEmbeddingModel model = remote(grpc)) {
-                model.call(new EmbeddingRequest(numbered("u", 3), null));
-                model.call(new EmbeddingRequest(numbered("u", 3), null));
-                assertEquals(List.of(3, 3), unimplemented.embedBatches());
-                assertEquals(1, unimplemented.metadataCalls());
+                assertThrows(
+                        IllegalStateException.class, () -> model.call(new EmbeddingRequest(numbered("u", 3), null)));
+                assertThrows(
+                        IllegalStateException.class, () -> model.call(new EmbeddingRequest(numbered("u", 3), null)));
+                assertEquals(List.of(), unimplemented.embedBatches());
+                assertEquals(2, unimplemented.metadataCalls());
             }
 
             SessionBackedInference missing =

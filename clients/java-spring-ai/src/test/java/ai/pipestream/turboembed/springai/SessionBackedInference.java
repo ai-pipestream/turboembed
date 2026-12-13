@@ -140,8 +140,8 @@ class SessionBackedInference extends GRPCInferenceServiceGrpc.GRPCInferenceServi
             throw invalid("unexpected embed parameters " + request.getParametersMap().keySet());
         }
         List<String> texts = rows(request.getInputs(0));
-        float[][] vectors = embedSession.embed(texts);
         embedBatches.add(texts.size());
+        float[][] vectors = embedSession.embed(texts);
         int dim = vectors[0].length;
         ByteBuffer buf = ByteBuffer.allocate(texts.size() * dim * Float.BYTES).order(ByteOrder.LITTLE_ENDIAN);
         for (float[] row : vectors) {
@@ -175,8 +175,8 @@ class SessionBackedInference extends GRPCInferenceServiceGrpc.GRPCInferenceServi
             throw invalid("input `query` must have 1 row");
         }
         List<String> passages = rows(request.getInputs(1));
-        float[] scores = rerankSession.rerank(query.get(0), passages);
         rerankBatches.add(passages.size());
+        float[] scores = rerankSession.rerank(query.get(0), passages);
         ByteBuffer buf = ByteBuffer.allocate(scores.length * Float.BYTES).order(ByteOrder.LITTLE_ENDIAN);
         for (float s : scores) {
             buf.putFloat(s);
