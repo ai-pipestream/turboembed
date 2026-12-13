@@ -93,3 +93,39 @@ fn other_heads_and_unmoved_points_keep_their_reading() {
     let christmas = one("christmas", "", Some("2026-12-25T00:00"), None);
     assert_eq!(rows(&english, "at least christmas"), christmas);
 }
+
+/// A head after the move word bounds the move as the same head before
+/// the moved point does: `in at most 3 days` reads as `at most 3 days
+/// from now`, `hace al menos 3 días` as `al menos hace 3 días`.
+#[test]
+fn a_head_after_the_move_word_bounds_the_moved_point() {
+    let english = TimeAnnotator::english();
+    let ahead3 = Some("2026-07-17T00:00");
+    let back3 = Some("2026-07-11T00:00");
+    for (text, modifier, start, end) in [
+        // The reading these follow.
+        ("in more than 3 days", "after", ahead3, None),
+        ("in at most 3 days", "until", None, ahead3),
+        ("in up to 3 days", "until", None, ahead3),
+        ("in at least 3 days", "since", ahead3, None),
+        ("in over 3 days", "after", ahead3, None),
+        ("in under 3 days", "before", None, ahead3),
+        ("in a maximum of 2 weeks", "until", None, Some("2026-07-28T00:00")),
+        ("IN AT MOST 3 DAYS", "until", None, ahead3),
+    ] {
+        assert_eq!(rows(&english, text), one(text, modifier, start, end), "{text}");
+    }
+    let spanish = TimeAnnotator::spanish();
+    for (text, modifier, start, end) in [
+        // The reading these follow.
+        ("hace más de 3 días", "before", None, back3),
+        ("hace al menos 3 días", "until", None, back3),
+        ("hace por lo menos 3 días", "until", None, back3),
+        ("hace como máximo 3 días", "since", back3, None),
+        ("en al menos 3 días", "since", ahead3, None),
+        ("en un máximo de 3 días", "until", None, ahead3),
+        ("Hace Al Menos 3 Días", "until", None, back3),
+    ] {
+        assert_eq!(rows(&spanish, text), one(text, modifier, start, end), "{text}");
+    }
+}

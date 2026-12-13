@@ -135,3 +135,25 @@ fn a_separated_head_leaves_the_moved_day_alone() {
         }
     }
 }
+
+/// A head after the move word bounds the move the way the same head
+/// before the moved point does, and the move word stays in the filter.
+#[test]
+fn a_comparator_head_after_the_move_word_bounds_the_moved_point() {
+    use QueryComparisonOp::{Gte, Lt};
+    let ahead3 = Some("2026-07-17T00:00");
+    let after_ahead3 = Some("2026-07-18T00:00");
+    check(&[
+        // The reading these follow.
+        ("hace más de 3 días", "3 días", Lt, None, Some("2026-07-11T00:00")),
+        ("in more than 3 days", "3 days", Gte, after_ahead3, None),
+        // At least three days back is that day or earlier.
+        ("hace al menos 3 días", "3 días", Lt, None, Some("2026-07-12T00:00")),
+        // At least three days on is that day or later.
+        ("en al menos 3 días", "3 días", Gte, ahead3, None),
+        ("in at least 3 days", "3 days", Gte, ahead3, None),
+        // At most three days on is that day or earlier.
+        ("in at most 3 days", "3 days", Lt, None, after_ahead3),
+        ("hace como máximo 3 días", "3 días", Gte, Some("2026-07-11T00:00"), None),
+    ]);
+}
