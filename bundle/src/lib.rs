@@ -24,6 +24,7 @@ pub mod convert;
 pub mod deberta;
 pub mod distill;
 pub mod fetch;
+pub mod from_recipe;
 pub mod gliner2;
 pub mod glirel;
 pub mod import;
