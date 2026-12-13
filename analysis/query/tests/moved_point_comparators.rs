@@ -157,3 +157,43 @@ fn a_comparator_head_after_the_move_word_bounds_the_moved_point() {
         ("hace como máximo 3 días", "3 días", Gte, Some("2026-07-11T00:00"), None),
     ]);
 }
+
+/// The query window reaches the move word before a head of any length,
+/// so a three-word head after the move word reads as the grammar reads
+/// it, with the move word kept in the filter.
+#[test]
+fn the_window_keeps_the_move_word_before_a_three_word_head() {
+    use QueryComparisonOp::{Gte, Lt};
+    let ahead3 = Some("2026-07-17T00:00");
+    let after_ahead3 = Some("2026-07-18T00:00");
+    check(&[
+        // A two-word head already fits the window.
+        ("en al menos 3 días", "3 días", Gte, ahead3, None),
+        ("hace por lo menos 3 días", "3 días", Lt, None, Some("2026-07-12T00:00")),
+        ("en por lo menos 3 días", "3 días", Gte, ahead3, None),
+        ("en un máximo de 2 semanas", "2 semanas", Lt, None, Some("2026-07-29T00:00")),
+        ("en un mínimo de 2 semanas", "2 semanas", Gte, Some("2026-07-28T00:00"), None),
+        ("En Por Lo Menos 3 Días", "3 Días", Gte, ahead3, None),
+        ("en por lo menos tres días", "tres días", Gte, ahead3, None),
+        ("hace un máximo de 2 semanas", "2 semanas", Gte, Some("2026-06-30T00:00"), None),
+        ("in a maximum of 3 days", "3 days", Lt, None, after_ahead3),
+        ("in a minimum of 3 days", "3 days", Gte, ahead3, None),
+    ]);
+}
+
+/// A line break or a comma between the move word and a head keeps the
+/// move word out, whatever the head's length.
+#[test]
+fn a_separated_move_word_stays_out_of_a_long_head() {
+    for language in ["en", "es"] {
+        for query in ["en\nal menos 3 días", "en, al menos 3 días", "en\npor lo menos 3 días", "en, por lo menos 3 días"] {
+            let (surface, value, op, start, end, _) = row(language, query);
+            let head = query[2..].trim_start_matches([',', '\n', ' ']);
+            assert_eq!(
+                (surface.as_str(), value.as_str(), op, start, end),
+                (head, "3 días", QueryComparisonOp::Gte, None, None),
+                "{language} {query:?}"
+            );
+        }
+    }
+}
