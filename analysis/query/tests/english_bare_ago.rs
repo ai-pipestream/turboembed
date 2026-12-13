@@ -166,3 +166,50 @@ fn und_as_english_changes_the_config_hash() {
     assert_ne!(plain, QueryTimeAnnotator::spanish(None).with_und_as_english().config_hash());
     assert_eq!(plain, QueryTimeAnnotator::spanish(None).config_hash());
 }
+
+/// A neighbouring Spanish trigger opens a window, but the window may not
+/// carry a bare English `ago` to the Spanish grammar: `ago` stays free
+/// text in every shape, while the neighbour keeps its own filter.
+#[test]
+fn a_bare_ago_in_a_neighbour_window_stays_free_text() {
+    let en = en_analyzer();
+    for (query, want) in [
+        ("it happened long ago in may", &["in may"][..]),
+        ("emails from ago in may", &["in may"][..]),
+        ("within one hour ago in may", &["within one hour", "in may"][..]),
+        ("may ago", &["may"][..]),
+        ("ago lunes", &["lunes"][..]),
+        ("hoy ago", &["hoy"][..]),
+        ("ago hoy", &["hoy"][..]),
+        ("ago enero", &["enero"][..]),
+        ("ago mar", &["mar"][..]),
+        ("feb ago", &["feb"][..]),
+        ("ago. in may", &["in may"][..]),
+        ("since ago may", &["may"][..]),
+        ("ago, lunes, hoy", &["lunes", "hoy"][..]),
+        // The control: `june` opens no Spanish window.
+        ("long ago in june", &["in june"][..]),
+    ] {
+        let want: Vec<String> = want.iter().map(|s| s.to_string()).collect();
+        assert_eq!(temporal_surfaces(&en, query), want, "{query}");
+    }
+}
+
+/// A spelled Spanish number word holds `ago` as a date exactly where a
+/// digit does, in an English-default profile.
+#[test]
+fn a_spelled_number_holds_ago_as_a_spanish_date() {
+    let en = en_analyzer();
+    for (query, value) in [
+        ("cinco ago", "XXXX-08-05"),
+        ("quince de ago", "XXXX-08-15"),
+        ("ago quince", "XXXX-08-15"),
+        ("dos ago", "XXXX-08-02"),
+    ] {
+        assert_eq!(temporal_values(&en, query), [value], "{query}");
+    }
+    // The duration and digit controls are unchanged.
+    assert_eq!(temporal_surfaces(&en, "years ago"), Vec::<String>::new());
+    assert_eq!(temporal_values(&en, "15 de ago"), ["XXXX-08-15"]);
+    assert_eq!(temporal_surfaces(&en, "within one hour ago"), ["within one hour"]);
+}

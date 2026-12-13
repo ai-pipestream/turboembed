@@ -114,6 +114,15 @@ impl Annotator for QueryTimeAnnotator {
         }
         let sole_english = self.is_spanish && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "eng");
         let english_ago = self.und_as_english && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "und");
+        // A bare `ago` on und text in an English-default profile is the
+        // English duration cursor, not the agosto abbreviation, unless a
+        // number holds it as a date (`15 de ago`, `quince de ago`). It
+        // opens no window and joins no neighbour's window.
+        let ago_is_english_at = |idx: usize| {
+            english_ago
+                && with_lowercase(&text[starts[idx] as usize..ends[idx] as usize], |l| l == "ago")
+                && !crate::clock_window::beside_number(text, starts, ends, idx)
+        };
         let doc_ref = doc_date.and_then(|d| d.date).map(DateTime::midnight);
         let r = doc_ref.or(self.reference);
 
@@ -159,9 +168,7 @@ impl Annotator for QueryTimeAnnotator {
             let is_currency_num = has_digit && text.as_bytes().get(s.wrapping_sub(1)) == Some(&b'$');
             let num_time =
                 !self.is_spanish && !is_currency_num && (is_numeric_time_token(text, s, e) || (n <= 6 && has_digit));
-            let ago_is_english = english_ago
-                && with_lowercase(tok, |l| l == "ago")
-                && !crate::clock_window::beside_number(text, starts, ends, idx);
+            let ago_is_english = ago_is_english_at(idx);
             // A token inside a web address opens no window, as the document lexer reads none there.
             let trig = !turbo_grammar::engine::lexer::in_address(text, s, e)
                 && if self.is_spanish {
@@ -202,6 +209,11 @@ impl Annotator for QueryTimeAnnotator {
             let token = |k: usize| &text[starts[k] as usize..ends[k] as usize];
             let in_time_context = |k: usize| {
                 if turbo_grammar::engine::lexer::in_address(text, starts[k] as usize, ends[k] as usize) {
+                    return false;
+                }
+                // A bare English ago stays free text: no neighbour's
+                // window may carry it to the Spanish grammar.
+                if ago_is_english_at(k) {
                     return false;
                 }
                 // Bare `final de ...` can start a time phrase. Within a
