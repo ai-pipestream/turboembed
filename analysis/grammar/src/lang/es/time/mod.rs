@@ -430,6 +430,12 @@ fn counted_number(ctx: &Ctx<'_>, i: usize) -> bool {
         || i + 1 < ctx.lexed.len() && matches!(ctx.word(i + 1), "de" | "del") && month_or_digits(i + 2))
 }
 
+/// Whether lexeme `i` is a number, in digits or in words (`5`, `cinco`).
+fn number_at(ctx: &Ctx<'_>, i: usize) -> bool {
+    ctx.lexeme(i).kind == Kind::Numeral
+        || SPANISH_TIMES.lexicon().lookup(ctx.word(i)).iter().any(|e| e.dim.0 < NUMBER_DIMS)
+}
+
 /// Whether lexeme `i` is a number, a punctuation mark or a word of the
 /// lexicon.
 fn time_word(ctx: &Ctx<'_>, i: usize) -> bool {
@@ -542,6 +548,13 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "range_art_next_n" => matches!(ctx.word(ctx.end - 1), "decadas" | "decenios"),
         "moded_ultimos" => before == Some("los"),
         "dt_clock_date" => !matches!(ctx.word(ctx.start), "de" | "del" | "a"),
+        // `más de 3 días después de las 5` counts from the clock after it,
+        // as `more than 3 days after 5pm` does, and not from today.
+        "dt_later" if matches!(ctx.word(ctx.start), "mas" | "menos") && after == Some("de") => {
+            !(ctx.end + 2 < ctx.lexed.len()
+                && matches!(ctx.word(ctx.end + 1), "la" | "las")
+                && number_at(ctx, ctx.end + 2))
+        }
         // `hoy a las dos personas` is the day, not 02:00. The bare hour
         // alone is already refused; these rules would still attach it.
         "dt_date_a_bare"

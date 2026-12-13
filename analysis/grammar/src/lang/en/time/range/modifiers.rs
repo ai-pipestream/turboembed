@@ -113,6 +113,30 @@ fn length_start(point: Point, length: &Duration) -> Option<Point> {
     Some(Point { time: TimeOfDay::Clock(Clock::new(0, 0, 0, Shown::Hour, Meridiem::Day)?), ..point })
 }
 
+/// `point` moved by `d`, or `None` when the move has no start. A day,
+/// one already moved by whole days (`2 days ago`) included, moves from its
+/// 00:00 when `d` counts hours, minutes or seconds (`length_start`); a
+/// clock or `now` moves from itself. A clock with no date moves only by
+/// clock units: `3 days after 5pm` names no day.
+pub(in crate::lang) fn moved_point(point: Point, d: &Duration) -> Option<Point> {
+    let clock_length = d.parts().iter().any(|(unit, _)| unit.is_clock());
+    let start = match point.time {
+        TimeOfDay::None if point.date.is_day() && point.shift.parts().iter().all(|(unit, _)| !unit.is_clock()) => {
+            length_start(point, d)?
+        }
+        TimeOfDay::None if point.date != DateSpec::None && point.shift.is_zero() && !clock_length => point,
+        TimeOfDay::Clock(_) if point.date == DateSpec::None => {
+            if !point.shift.is_zero() || !d.parts().iter().all(|(unit, _)| unit.is_clock()) {
+                return None;
+            }
+            point
+        }
+        TimeOfDay::Clock(_) | TimeOfDay::Now => point,
+        TimeOfDay::None | TimeOfDay::Part(_) => return None,
+    };
+    Some(Point { shift: point.shift.then(d)?, ..start })
+}
+
 // Modifiers.
 
 fn relate(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value> {
@@ -488,18 +512,18 @@ pub(in crate::lang) fn b_eoy(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// `more than 2 weeks before today`: before the shifted day; `less than
-/// 3 days after tomorrow`: the days between. A length in hours, minutes
-/// or seconds runs from the start of the day (`length_start`), the
-/// instant `more than 3 hours after today` moves from: `less than 3 hours
-/// after today` is today from 00:00 to 03:00.
+/// 3 days after tomorrow`: the days between. The point is a day, a day
+/// already moved (`2 days ago`) or a clock, and moves as `moved_point`
+/// moves it: `more than 3 hours after today` is after 03:00 today, `less
+/// than 3 hours after today` is today from 00:00 to 03:00, and `more
+/// than 3 hours after 5pm` is after 20:00.
 pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Value> {
     let d = duration_of(c, &v[0])?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
-    if !modifier.is_none() || !point.shift.is_zero() || !point.date.is_day() || point.time != TimeOfDay::None {
+    if !modifier.is_none() || (point.time == TimeOfDay::None && !point.date.is_day()) {
         return None;
     }
-    let shift = if after { d } else { d.negated() };
-    let moved = Point { shift, ..point };
+    let moved = moved_point(point, &if after { d } else { d.negated() })?;
     if more {
         let relation = if after { Relation::After } else { Relation::Before };
         return emit(c, TimeValue::Point { point: moved, modifier: Modifier::relation(relation), clip: false });

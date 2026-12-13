@@ -389,6 +389,20 @@ where they choose a reading:
   `for N hours from <day>` also run from that day's 00:00: with today
   2026-07-14, `for 2 hours starting tomorrow` is 2026-07-15 00:00 to
   02:00. `2 weeks starting tomorrow` still covers whole days.
+- `N <unit> after <point>` and `before <point>`, bare or with `more
+  than` or `less than`, and Spanish `N <unidad> después de <punto>`
+  and `antes de <punto>` read every point the same way. A move in
+  hours, minutes or seconds from a day (`today`, `tomorrow`,
+  `christmas`, `july 20`) starts at that day's 00:00, and a day already
+  moved (`2 days ago`, `hace 2 días`) is a day. With today 2026-07-14,
+  `3 hours after today` is 2026-07-14 03:00, `3 days after 2 days ago`
+  is 2026-07-15, and `less than 3 hours after 2 days ago` is 2026-07-12
+  00:00 to 03:00. A move from a clock starts at the clock and stays a
+  time of day: `3 hours after 5pm` is 20:00, `3 hours after 10pm` is
+  01:00, and `3 horas después de las 5` is 08:00, as `después de las 5`
+  is after 05:00. Days from a clock with no date name no day, so `3 days
+  after 5pm` and `más de 3 días después de las 5` stay a length and a
+  bound. `N minutes from <day>` keeps its two mentions.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a

@@ -12,6 +12,7 @@ use super::dates::{Choice, DateTimex, Dated, dates, plus, relative};
 use super::points::{at, point_timex, shift};
 use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
+mod moved;
 mod yearless;
 
 pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Resolved> {
@@ -397,6 +398,9 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
         return None;
     }
     let grain = super::points::grain(start)?;
+    if !start.shift.is_zero() {
+        return moved::moved_for(start, length, grain, now);
+    }
     match (start.date, start.time) {
         (DateSpec::None, TimeOfDay::Clock(c)) => {
             let (hours, n) = c.hours();
