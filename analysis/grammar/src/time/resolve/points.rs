@@ -37,18 +37,25 @@ pub(super) fn at(d: Date, seconds: u32) -> Option<DateTime> {
     DateTime::midnight(d).plus_seconds(i64::from(seconds))
 }
 
-/// `t` moved by `length`, calendar units first.
+/// `t` moved by `length`, calendar units first. Bounds are whole
+/// seconds, so a clock amount that comes to no whole number of seconds
+/// (`1.5 seconds`) is refused rather than truncated.
 pub(super) fn shift(t: DateTime, length: &Duration) -> Option<DateTime> {
     let mut out = t;
     for &(unit, milli) in length.parts() {
         out = if unit.is_clock() {
-            out.plus_seconds(unit.seconds().checked_mul(i64::from(milli))? / 1000)?
+            out.plus_seconds(whole_seconds(unit.seconds().checked_mul(i64::from(milli))?)?)?
         } else {
             let d = plus(out.date(), &Duration::of(unit, milli))?;
             DateTime::at(d, out.second_of_day())?
         };
     }
     Some(out)
+}
+
+/// `millis` in whole seconds, or `None` when it holds a fraction of one.
+pub(super) fn whole_seconds(millis: i64) -> Option<i64> {
+    (millis % 1000 == 0).then_some(millis / 1000)
 }
 
 fn moment(timex: Timex, span: Option<Span>, future: bool, first: bool) -> Moment {
