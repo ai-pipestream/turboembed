@@ -200,17 +200,22 @@ pub(crate) fn today() -> DateSpec {
     DateSpec::Rel { grain: TimeGrain::Day, n: 0 }
 }
 
+/// The point `length` away into the past or the future. A clock
+/// measures from now, a calendar duration from today.
+pub(crate) fn moved_from_now(length: Duration, past: bool) -> Point {
+    let shift = if past { length.negated() } else { length };
+    if shift.parts().iter().any(|(u, _)| u.is_clock()) {
+        Point { time: TimeOfDay::Now, shift, ..Point::default() }
+    } else {
+        Point { date: today(), shift, ..Point::default() }
+    }
+}
+
 /// A comparison on elapsed time reverses direction for a past shift.
-/// A clock measures from now, a calendar duration from today.
 fn from_now(c: &Ctx<'_>, value: &Value, past: bool) -> Option<Value> {
     let TimeValue::Duration { length, modifier } = tval(c, value)? else { return None };
-    let d = if past { length.negated() } else { length };
-    let clock = d.parts().iter().any(|(u, _)| u.is_clock());
-    let point = if clock {
-        Point { time: TimeOfDay::Now, shift: d, ..Point::default() }
-    } else {
-        Point { date: today(), shift: d, ..Point::default() }
-    };
+    let point = moved_from_now(length, past);
+    let clock = point.time == TimeOfDay::Now;
     if modifier.is_none() {
         return emit_point(c, point);
     }

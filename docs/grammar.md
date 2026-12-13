@@ -480,7 +480,10 @@ where they choose a reading:
   into the past reads as `less than 3 hours ago` does. `greater than`
   before a point compares the point, and `min` alone is not read as a
   head here. A line break or a comma between the head and the point
-  keeps them apart.
+  keeps them apart. The same head after the move word bounds the move
+  the same way: `in at most 3 days` is on or before the day three days
+  on, `hace al menos 3 días` on or before the day three days back, and
+  `en al menos 3 días` that day or later.
 - `weekly on Friday` and `each week on Friday` name the same recurring
   weekday as `every Friday`. A part of day belongs to its weekday, so
   `weekly on Monday morning` gives one set (`XXXX-WXX-1TMO`). Weekdays

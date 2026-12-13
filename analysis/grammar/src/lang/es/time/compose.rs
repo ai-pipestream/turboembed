@@ -7,7 +7,7 @@
 use turbo_analysis_layers::{Modifier, TimeGrain};
 
 use crate::engine::{Ctx, Item, Rule, node, opt_word, word};
-use crate::lang::en::time::compared::{head, head2, head3};
+use crate::lang::en::time::compared::{after, before};
 use crate::lang::en::time::compose as en;
 use crate::lang::en::time::{clock_of, date_of, r, term};
 use crate::time::spec::{DateSpec, Part, YearRef};
@@ -158,13 +158,29 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_in_since", DT, &[word("en"), node(DUR), word("desde"), node(ADPOINT)], |v, c| {
         en::b_after(&[v[0], *v.last()?], c)
     }),
-    // A comparator head bounds the move: `al menos 3 días después de hoy`.
-    head!("moded_al_menos_dt", head2, "al", "menos"),
-    head!("moded_como_minimo_dt", head2, "como", "minimo"),
-    head!("moded_como_maximo_dt", head2, "como", "maximo"),
-    head!("moded_maximo_de_dt", head2, "maximo", "de"),
-    head!("moded_minimo_de_dt", head2, "minimo", "de"),
-    head!("moded_por_lo_menos_dt", head3, "por", "lo", "menos"),
-    head!("moded_un_maximo_de_dt", head3, "un", "maximo", "de"),
-    head!("moded_un_minimo_de_dt", head3, "un", "minimo", "de"),
 ];
+
+/// The Spanish heads of the cue table, by the words the grammar reads
+/// them as.
+macro_rules! spanish_heads {
+    ($rules:ident $(, $arg:literal)*) => {
+        $rules!(
+            $($arg,)*
+            ["al", "menos"],
+            ["como", "minimo"],
+            ["como", "maximo"],
+            ["maximo", "de"],
+            ["minimo", "de"],
+            ["por", "lo", "menos"],
+            ["un", "maximo", "de"],
+            ["un", "minimo", "de"],
+        )
+    };
+}
+
+/// A comparator head bounds the move: `al menos 3 días después de hoy`.
+pub(super) static HEADS: &[Rule] = spanish_heads!(before);
+/// `hace al menos 3 días`: a head after `hace`.
+pub(super) static HACE: &[Rule] = spanish_heads!(after, "hace", true);
+/// `en al menos 3 días`: a head after `en`.
+pub(super) static EN: &[Rule] = spanish_heads!(after, "en", false);
