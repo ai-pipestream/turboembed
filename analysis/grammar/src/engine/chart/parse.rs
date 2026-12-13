@@ -138,6 +138,11 @@ impl Parser {
             if self.cycle_guard[usize::from(r)] && words == 0 && kids_len == 1 && repeats(&self.chart, kids[0], r) {
                 continue;
             }
+            // A skipped web address is a break: no reading joins the
+            // lexemes on its two sides, so no span covers its bytes.
+            if self.lexed.crosses_address(s, end as usize) {
+                continue;
+            }
             debug_assert_eq!(self.values.len(), kids.len());
             // At most u32::MAX nonempty children fit in the input, so these
             // wider totals cannot overflow even when every child is maximal.

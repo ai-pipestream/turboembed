@@ -15,7 +15,8 @@
 //!   hold `%` or `½`.
 //!
 //! A whitespace-delimited chunk that holds `://` or starts with `www.`
-//! is a web address and yields no lexemes at all.
+//! is a web address and yields no lexemes at all. The lexeme after one
+//! is marked, so no match can join the text on its two sides.
 //!
 //! A grammar can ask for two more things through [`WordForms`]: that the
 //! lowercase form of a word drop its accents (`miércoles` is looked up as
@@ -44,6 +45,9 @@ pub struct Lexeme {
     /// No whitespace (and no skipped web address) between this lexeme and
     /// the one before it.
     pub glued: bool,
+    /// A skipped web address stands between this lexeme and the one
+    /// before it, or before this lexeme when it is the first.
+    pub address_before: bool,
     /// The lowercase form's range in [`Lexed::lower`].
     pub low: (u32, u32),
     /// For a numeral, its index in [`Lexed::numerals`].
@@ -67,6 +71,8 @@ pub struct Lexed {
     pub lower: String,
     /// The value of every numeral lexeme, in order.
     pub numerals: Vec<Dec>,
+    /// Per lexeme, how many skipped web addresses stand at or before it.
+    skipped: Vec<u32>,
     digits: Vec<u8>,
     /// For the word being read: the offset in [`Lexed::lower`] and in the
     /// text where each of its characters starts.
@@ -196,9 +202,11 @@ impl Lexed {
         self.lexemes.clear();
         self.lower.clear();
         self.numerals.clear();
+        self.skipped.clear();
         let b = text.as_bytes();
         let mut i = 0;
         let mut glued = false;
+        let mut address_before = false;
         // The end of a chain whose digit runs are read one by one.
         let mut plain_until = 0;
         while i < b.len() {
@@ -212,6 +220,7 @@ impl Lexed {
                 let end = chunk_end(text, i);
                 if is_address(&text[i..end]) {
                     i = end;
+                    address_before = true;
                     continue;
                 }
             }
@@ -219,7 +228,7 @@ impl Lexed {
             if c.is_ascii_digit() {
                 if i < plain_until {
                     i = digits_end(b, i);
-                    self.push_numeral(text, start, i, Dec::from_digits(&b[start..i], b""), glued);
+                    self.push_numeral(text, start, i, Dec::from_digits(&b[start..i], b""), glued, address_before);
                 } else {
                     while i >= limit {
                         limit = breaks.next().unwrap_or(text.len());
@@ -227,12 +236,19 @@ impl Lexed {
                     match style.read(&text[..limit], i, &mut self.digits) {
                         Reading::One { end, value } => {
                             i = end;
-                            self.push_numeral(text, start, end, value, glued);
+                            self.push_numeral(text, start, end, value, glued, address_before);
                         }
                         Reading::List { end } => {
                             plain_until = end;
                             i = digits_end(b, i);
-                            self.push_numeral(text, start, i, Dec::from_digits(&b[start..i], b""), glued);
+                            self.push_numeral(
+                                text,
+                                start,
+                                i,
+                                Dec::from_digits(&b[start..i], b""),
+                                glued,
+                                address_before,
+                            );
                         }
                     }
                 }
@@ -244,7 +260,7 @@ impl Lexed {
             } {
                 i = digits_end(b, i + 1);
                 let value = Dec::from_digits(b"", &b[start + 1..i]);
-                self.push_numeral(text, start, i, value, glued);
+                self.push_numeral(text, start, i, value, glued, address_before);
             } else if is_word_char(c) {
                 let low_start = self.lower.len();
                 self.bounds.clear();
@@ -276,26 +292,42 @@ impl Lexed {
                         self.lower.extend(c.to_lowercase().map(fold));
                     }
                 }
-                self.push_word(start, i, glued, low_start, words);
+                self.push_word(start, i, glued, address_before, low_start, words);
             } else {
                 let low_start = self.lower.len();
                 self.lower.extend(c.to_lowercase());
                 i += c.len_utf8();
-                self.push(start, i, Kind::Punct, glued, low_start, u32::MAX);
+                self.push(start, i, Kind::Punct, glued, address_before, low_start, u32::MAX);
             }
             glued = true;
+            address_before = false;
         }
     }
 
+    /// Appends one lexeme and its count of skipped web addresses.
+    fn push_lexeme(&mut self, lexeme: Lexeme) {
+        let skipped = self.skipped.last().copied().unwrap_or(0) + u32::from(lexeme.address_before);
+        self.skipped.push(skipped);
+        self.lexemes.push(lexeme);
+    }
+
     /// Pushes the word `start..end`, cut where `words` says.
-    fn push_word(&mut self, start: usize, end: usize, glued: bool, low_start: usize, words: &dyn WordForms) {
+    fn push_word(
+        &mut self,
+        start: usize,
+        end: usize,
+        glued: bool,
+        address_before: bool,
+        low_start: usize,
+        words: &dyn WordForms,
+    ) {
         self.cuts.clear();
         words.split(&self.lower[low_start..], &mut self.cuts);
         if self.cuts.is_empty() {
-            self.push(start, end, Kind::Word, glued, low_start, u32::MAX);
+            self.push(start, end, Kind::Word, glued, address_before, low_start, u32::MAX);
             return;
         }
-        let (mut text_at, mut low_at, mut glue) = (start, low_start, glued);
+        let (mut text_at, mut low_at, mut glue, mut address) = (start, low_start, glued, address_before);
         for k in 0..self.cuts.len() {
             let low_cut = low_start + self.cuts[k] as usize;
             // A dropped accent shares its offset with the next letter; the
@@ -305,40 +337,53 @@ impl Lexed {
             if low_cut <= low_at || text_cut <= text_at {
                 continue;
             }
-            self.lexemes.push(Lexeme {
+            self.push_lexeme(Lexeme {
                 start: text_at as u32,
                 end: text_cut as u32,
                 kind: Kind::Word,
                 glued: glue,
+                address_before: address,
                 low: (low_at as u32, low_cut as u32),
                 numeral: u32::MAX,
             });
-            (text_at, low_at, glue) = (text_cut, low_cut, true);
+            (text_at, low_at, glue, address) = (text_cut, low_cut, true, false);
         }
-        self.lexemes.push(Lexeme {
+        self.push_lexeme(Lexeme {
             start: text_at as u32,
             end: end as u32,
             kind: Kind::Word,
             glued: glue,
+            address_before: address,
             low: (low_at as u32, self.lower.len() as u32),
             numeral: u32::MAX,
         });
     }
 
-    fn push_numeral(&mut self, text: &str, start: usize, end: usize, value: Dec, glued: bool) {
+    fn push_numeral(&mut self, text: &str, start: usize, end: usize, value: Dec, glued: bool, address_before: bool) {
         let low_start = self.lower.len();
         self.lower.push_str(&text[start..end]);
         let ix = self.numerals.len() as u32;
         self.numerals.push(value);
-        self.push(start, end, Kind::Numeral, glued, low_start, ix);
+        self.push(start, end, Kind::Numeral, glued, address_before, low_start, ix);
     }
 
-    fn push(&mut self, start: usize, end: usize, kind: Kind, glued: bool, low_start: usize, numeral: u32) {
-        self.lexemes.push(Lexeme {
+    #[allow(clippy::too_many_arguments)]
+    fn push(
+        &mut self,
+        start: usize,
+        end: usize,
+        kind: Kind,
+        glued: bool,
+        address_before: bool,
+        low_start: usize,
+        numeral: u32,
+    ) {
+        self.push_lexeme(Lexeme {
             start: start as u32,
             end: end as u32,
             kind,
             glued,
+            address_before,
             low: (low_start as u32, self.lower.len() as u32),
             numeral,
         });
@@ -346,6 +391,12 @@ impl Lexed {
 
     pub fn len(&self) -> usize {
         self.lexemes.len()
+    }
+
+    /// Whether a skipped web address stands between lexemes `start`
+    /// and `end`, so a match over `start..end` would cover its bytes.
+    pub fn crosses_address(&self, start: usize, end: usize) -> bool {
+        end > start + 1 && self.skipped[end - 1] > self.skipped[start]
     }
 
     pub fn is_empty(&self) -> bool {
@@ -440,6 +491,17 @@ mod tests {
         assert_eq!(words("www. 5"), ["www", ".", "5"]);
         let l = lex("a http://x b");
         assert!(!l[1].2, "the lexeme after an address is not glued");
+        let mut marked = Lexed::default();
+        marked.lex("a http://x b www.example.com c", &EN);
+        let flags: Vec<bool> = marked.lexemes.iter().map(|x| x.address_before).collect();
+        assert_eq!(flags, [false, true, true]);
+        assert!(marked.crosses_address(0, 2));
+        assert!(marked.crosses_address(0, 3));
+        assert!(!marked.crosses_address(0, 1));
+        assert!(!marked.crosses_address(1, 2));
+        let mut plain = Lexed::default();
+        plain.lex("a b c", &EN);
+        assert!(!plain.crosses_address(0, 3));
     }
 
     /// Folds accents and cuts `dosmil` after `dos`.

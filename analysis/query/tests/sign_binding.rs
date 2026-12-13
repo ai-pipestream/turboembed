@@ -358,6 +358,34 @@ fn a_time_inside_an_address_opens_no_filter() {
     );
 }
 
+/// Two times on the two sides of a skipped address stay two times, as
+/// a document and as a query. The words that would join them across a
+/// plain space cannot join them across the address, and no surface
+/// covers its bytes.
+#[test]
+fn two_times_across_an_address_stay_two_times() {
+    check(
+        &TimeAnnotator::english(),
+        "en",
+        &[
+            ("meet at 3pm https://x.example/a?b=2016 tomorrow", &[("3pm", Plain), ("tomorrow", Plain)]),
+            ("meet at 3pm www.x.example/a?b=2016 tomorrow", &[("3pm", Plain), ("tomorrow", Plain)]),
+            ("3pm on https://x.example tomorrow", &[("3pm", Plain), ("tomorrow", Plain)]),
+            ("tomorrow at https://x.example 3pm", &[("tomorrow", Plain), ("3pm", Plain)]),
+            ("3 https://x.example hours", &[]),
+            ("meet at 3pm gap 2016 tomorrow", &[("3pm", Plain), ("2016", Plain), ("tomorrow", Plain)]),
+        ],
+    );
+    check(
+        &TimeAnnotator::spanish(),
+        "es",
+        &[
+            ("mañana https://x.example/a?b=2016 el lunes", &[("mañana", Plain), ("lunes", Plain)]),
+            ("de 3 a https://x.example 4 de la tarde", &[("4 de la tarde", Plain)]),
+        ],
+    );
+}
+
 /// A duration comparison whose cue words sit inside an address stays a
 /// plain duration, as the document reads it.
 #[test]

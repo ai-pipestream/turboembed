@@ -1,5 +1,5 @@
 //! Public language rules keep calendar and numeric limits after the module split.
-use turbo_analysis::{Annotator, ViewId};
+use turbo_analysis::{Annotator, Layer, ViewId};
 use turbo_analysis_layers::{Date, DateTime};
 use turbo_grammar::time::{Resolution, resolve};
 use turbo_grammar::{
@@ -347,4 +347,95 @@ fn adjacent_days_use_the_named_calendar_boundary() {
             assert!(times.spans.iter().all(|(_, span)| !text[span.range()].contains(separator)), "{text}");
         }
     }
+}
+
+#[test]
+fn a_skipped_web_address_never_joins_two_times() {
+    use turbo_analysis_layers::TimeKind;
+    let reference = DateTime::midnight(Date::new(2026, 7, 14).unwrap());
+    let found = |reader: &TimeAnnotator, text: &str| {
+        let times = reader.find(text, ViewId::SOURCE, Some(reference));
+        assert_eq!(times.check(), Ok(()), "{text}");
+        times
+            .spans
+            .iter()
+            .map(|(ix, span)| (text[span.range()].to_owned(), times.get(ix).kind, times.get(ix).timex.to_owned()))
+            .collect::<Vec<_>>()
+    };
+    let en = TimeAnnotator::english();
+    // The two sides of a skipped address read on their own, and no
+    // surface covers the address bytes.
+    for (text, want) in [
+        ("meet at 3pm https://x.example/a?b=2016 tomorrow", &[("3pm", "T15"), ("tomorrow", "2026-07-15")][..]),
+        ("meet at 3pm www.x.example/a?b=2016 tomorrow", &[("3pm", "T15"), ("tomorrow", "2026-07-15")]),
+        ("meet at 3pm WWW.X.EXAMPLE tomorrow", &[("3pm", "T15"), ("tomorrow", "2026-07-15")]),
+        ("3pm on https://x.example tomorrow", &[("3pm", "T15"), ("tomorrow", "2026-07-15")]),
+        ("tomorrow https://x.example 3pm", &[("tomorrow", "2026-07-15"), ("3pm", "T15")]),
+        ("tomorrow at https://x.example 3pm", &[("tomorrow", "2026-07-15"), ("3pm", "T15")]),
+        ("from 3pm https://x.example to 4pm", &[("3pm", "T15"), ("4pm", "T16")]),
+        ("from 3pm to https://x.example 4pm", &[("3pm", "T15"), ("4pm", "T16")]),
+        ("between 3pm and https://x.example 4pm", &[("3pm", "T15"), ("4pm", "T16")]),
+        ("3 days after https://x.example tomorrow", &[("3 days", "P3D"), ("tomorrow", "2026-07-15")]),
+        ("2 days https://x.example 1 hour", &[("2 days", "P2D"), ("1 hour", "PT1H")]),
+        ("tomorrow https://x.example night", &[("tomorrow", "2026-07-15"), ("night", "TNI")]),
+        ("tonight at https://x.example 1am", &[("tonight", "2026-07-14TNI"), ("1am", "T01")]),
+        ("July 14 https://x.example 2026", &[("July 14", "XXXX-07-14"), ("2026", "2026")]),
+        ("3 https://x.example hours", &[]),
+        ("in 5 https://x.example minutes", &[]),
+        // Controls: a gap that is not a skipped address reads as before,
+        // and joining still works when no address stands in between.
+        ("meet at 3pm x.example/a?b=2016 tomorrow", &[("3pm", "T15"), ("=2016", "2016"), ("tomorrow", "2026-07-15")]),
+        ("meet at 3pm gap 2016 tomorrow", &[("3pm", "T15"), ("2016", "2016"), ("tomorrow", "2026-07-15")]),
+        ("3pm tomorrow", &[("3pm tomorrow", "2026-07-15T15")]),
+        ("from 3pm to 4pm", &[("from 3pm to 4pm", "(T15,T16,PT1H)")]),
+        ("3 hours", &[("3 hours", "PT3H")]),
+    ] {
+        let rows = found(&en, text);
+        let got: Vec<_> = rows.iter().map(|(surface, _, timex)| (surface.as_str(), timex.as_str())).collect();
+        assert_eq!(got, want, "{text}");
+        assert!(got.iter().all(|(surface, _)| !surface.contains("://")), "{text}");
+    }
+    // The split mentions keep their own spans and resolved bounds.
+    let text = "meet at 3pm https://x.example/a?b=2016 tomorrow";
+    let times = en.find(text, ViewId::SOURCE, Some(reference));
+    let rows: Vec<_> = times.spans.iter().map(|(ix, span)| (span.start, span.end, times.get(ix))).collect();
+    assert_eq!(rows.len(), 2, "{text}");
+    assert_eq!((rows[0].0, rows[0].1, rows[0].2.kind, rows[0].2.start), (8, 11, TimeKind::Time, Some(54_000)));
+    assert_eq!(
+        (rows[1].0, rows[1].1, rows[1].2.kind, rows[1].2.start),
+        (39, 47, TimeKind::Date, Some(DateTime::parse("2026-07-15T00:00").unwrap().local_seconds()))
+    );
+    let es = TimeAnnotator::spanish();
+    for (text, want) in [
+        ("a las 15 https://x.example/a?b=2016 mañana", &[("15", "T15"), ("mañana", "2026-07-15")][..]),
+        ("de 3 a https://x.example 4 de la tarde", &[("4 de la tarde", "T16")]),
+        ("el lunes https://x.example a las 15", &[("lunes", "XXXX-WXX-1"), ("15", "T15")]),
+        ("3 https://x.example horas", &[]),
+        ("dentro de 5 https://x.example minutos", &[]),
+    ] {
+        let rows = found(&es, text);
+        let got: Vec<_> = rows.iter().map(|(surface, _, timex)| (surface.as_str(), timex.as_str())).collect();
+        assert_eq!(got, want, "{text}");
+    }
+    let nl = TimeAnnotator::dutch();
+    for (text, want) in [
+        ("morgen https://x.example om 15 uur", &[("morgen", "2026-07-15"), ("15 uur", "T15")][..]),
+        ("3 https://x.example uur", &[]),
+    ] {
+        let rows = found(&nl, text);
+        let got: Vec<_> = rows.iter().map(|(surface, _, timex)| (surface.as_str(), timex.as_str())).collect();
+        assert_eq!(got, want, "{text}");
+    }
+    // The break holds for every output of the shared chart, not only
+    // for times: a number and its scale or unit stay apart as well.
+    fn surfaces<'t>(grammar: &'static dyn Grammar, output: Output, text: &'t str) -> Vec<&'t str> {
+        let mut parser = Parser::new(grammar);
+        parser.parse(text);
+        let mut mentions = Vec::new();
+        parser.select(text, output, &mut mentions);
+        mentions.iter().map(|m| &text[m.start as usize..m.end as usize]).collect()
+    }
+    assert_eq!(surfaces(&ENGLISH, Output::Number, "two https://x.example thousand"), ["two"]);
+    assert_eq!(surfaces(&ENGLISH, Output::Number, "two thousand"), ["two thousand"]);
+    assert_eq!(surfaces(&ENGLISH_UNITS, Output::Quantity, "5 https://x.example euros"), ["euros"]);
 }
