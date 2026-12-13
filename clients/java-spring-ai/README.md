@@ -66,7 +66,9 @@ server's still fails. The LangChain4j module batches the same way.
 
 A session you open yourself with `TurboSessionOptions.withShape` takes
 its `maxBatch` through the `inProcess(..., maxBatch)` factories, since
-`TurboSession.modelInfo()` reports the model's limit.
+`TurboSession.modelInfo()` reports the model's limit: the factory refuses
+a non-positive value and one over the session's `sessionMaxBatch()` (or
+the model's) at construction.
 
 ## Testing
 

@@ -63,7 +63,10 @@ call; `embedCodes` returns int8 codes or packed sign bits
 (`withInt8(ranges)`, `withBinary()`), one byte array a text.
 `rerank(query, passages, TurboRerankOptions)` sets the query budget,
 pair budget and stride, and `modelInfo()` reports the bundle's task, dims,
-limits, prefixes and digests and the session's device.
+limits, prefixes and digests and the session's device. `sessionMaxBatch()`
+reports the rows one run of this session may take, which a `withShape`
+session may have opened narrower than the model's `maxBatch`; a run over
+it is refused, so adapters that split runs read `sessionMaxBatch()`.
 
 ## Ownership and coordinates
 
