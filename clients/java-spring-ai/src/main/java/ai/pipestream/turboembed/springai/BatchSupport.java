@@ -132,6 +132,7 @@ final class BatchSupport {
         /** Forgets the cached limit and reads {@code ModelMetadata} again. */
         int reread() {
             synchronized (this) {
+                limit = 0;
                 limit = read();
                 return limit;
             }

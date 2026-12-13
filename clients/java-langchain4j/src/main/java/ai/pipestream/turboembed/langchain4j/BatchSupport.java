@@ -101,6 +101,7 @@ final class BatchSupport {
         /** Forgets the cached remote limit and reads {@code ModelMetadata} again. */
         int rereadMaxBatch() {
             synchronized (this) {
+                resolvedMaxBatch = 0;
                 int limit = readRemoteMaxBatch();
                 resolvedMaxBatch = limit;
                 return limit;

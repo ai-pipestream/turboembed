@@ -19,6 +19,14 @@ This module implements LangChain4j's `EmbeddingModel`, `ScoringModel`, and
 - `TurboEmbedScoringModel`: implements `ScoringModel` (`scoreAll`) for
   cross-encoder passage reranking, splitting passage lists past `max_batch`
   into bounded batches in input order.
+- `TurboEmbedDocumentSplitter`: implements `DocumentSplitter` using either
+  remote `AnalyzeDocumentProgressive` (structure, rule sentences, subwords,
+  structural boundaries, then `turbo:chunker`, with UTF-16 offsets). The
+  remote splitter returns the chunker's level-0 cuts. An in-process
+  `TurboAnalyzer` sentence-boundary packer is the other path; its
+  `maxChunkChars` is a packing target, so one sentence longer than it stays
+  a single chunk. Both preserve document metadata and add `chunk_index`,
+  `chunk_start`, and `chunk_end` (UTF-16 offsets).
 
 For both remote models, when no explicit `maxBatch` is given the limit is
 read from `ModelMetadata` on the first call of more than one input and
@@ -33,14 +41,6 @@ forgets the cached limit, reads `ModelMetadata` once more, and retries
 that run cut to the new limit. A second capacity refusal after that
 re-read reaches the caller. An explicit `maxBatch` is never re-read and
 never retried.
-- `TurboEmbedDocumentSplitter`: implements `DocumentSplitter` using either
-  remote `AnalyzeDocumentProgressive` (structure, rule sentences, subwords,
-  structural boundaries, then `turbo:chunker`, with UTF-16 offsets). The
-  remote splitter returns the chunker's level-0 cuts. An in-process
-  `TurboAnalyzer` sentence-boundary packer is the other path; its
-  `maxChunkChars` is a packing target, so one sentence longer than it stays
-  a single chunk. Both preserve document metadata and add `chunk_index`,
-  `chunk_start`, and `chunk_end` (UTF-16 offsets).
 
 ## Testing
 
