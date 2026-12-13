@@ -65,3 +65,38 @@ fn relations_on_a_recurrence_keep_their_cue() {
         assert_eq!(row(analyzer, query), (query.to_owned(), comparison, None, None, relation), "{query}");
     }
 }
+
+/// A plain impossible date, and one with a suffix relation the grammar
+/// leaves outside the mention (`or earlier`, `onwards`), names no day:
+/// no filter stands and the whole query stays free text (`#3890`).
+#[test]
+fn a_plain_impossible_date_leaves_free_text() {
+    let english = on_2026_07_14();
+    let spanish = OnePassQueryAnalyzer::builder()
+        .with_default_language("es")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    for (analyzer, query, free) in [
+        (&english, "2026-02-30", "2026 02 30"),
+        (&english, "2026-02-30 or earlier", "2026 02 30 earlier"),
+        (&english, "2026-02-30 onwards", "2026 02 30 onwards"),
+        (&english, "2026-02-30 to 2026-03-02", "2026 02 30 2026 03 02"),
+        (&spanish, "30 de febrero de 2026", "30 febrero 2026"),
+        (&spanish, "2026-02-30 o anterior", "2026 02 30 anterior"),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        assert!(plan.filters.is_empty(), "{query}: {:?}", plan.filters);
+        assert_eq!(plan.free_text, free, "{query}");
+    }
+}
+
+/// A recurrence and a duration carry no epoch bound by nature and keep
+/// their plain filter.
+#[test]
+fn a_plain_recurrence_or_duration_keeps_its_filter() {
+    use QueryComparisonOp::Eq;
+    let english = on_2026_07_14();
+    assert_eq!(row(&english, "every monday"), ("every monday".to_owned(), Eq, None, None, Relation::None));
+    assert_eq!(row(&english, "3 days"), ("3 days".to_owned(), Eq, None, None, Relation::None));
+}

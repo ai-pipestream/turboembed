@@ -254,6 +254,14 @@ fn relate_temporal(
     {
         return None;
     }
+    // Nor does a calendar mention stand on its own without a bound: a
+    // plain `2026-02-30` names no day, and an `Eq` filter with neither
+    // bound would match everything or nothing.
+    if unanchored
+        && matches!(t.kind, TimeKind::Date | TimeKind::DateTime | TimeKind::DateRange | TimeKind::DateTimeRange)
+    {
+        return None;
+    }
     if let Some(op) = existing_temporal_op(&t) {
         return Some((val_span, op, t));
     }
