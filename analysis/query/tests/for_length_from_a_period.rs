@@ -104,11 +104,9 @@ fn a_start_with_no_dates_reads_as_its_words() {
     let mut failures = Vec::new();
     for language in ["en", "es"] {
         let analyzer = analyzer(language);
-        for (length, rest) in [
-            ("2 hours", "starting next summer"),
-            ("2 weeks", "starting summer 2027"),
-            ("2 weeks", "starting FY2027"),
-        ] {
+        for (length, rest) in
+            [("2 hours", "starting next summer"), ("2 weeks", "starting summer 2027"), ("2 weeks", "starting FY2027")]
+        {
             let query = format!("{length} {rest}");
             let mut want = rows(&analyzer, length).0;
             want.extend(rows(&analyzer, rest).0);
