@@ -13,8 +13,12 @@ use std::path::{Path, PathBuf};
 use turbo_relation::encoder::{DebertaEncoder, Device, EncoderOptions, EncoderStates, Precision};
 
 /// The largest head output difference from the CPU encoder: the F32 device
-/// bound the encoder itself is held to (#883).
+/// bound at MODEL/EXACT (#883), and the F16 bound at FASTEST.
 pub const BOUND: f32 = 1e-4;
+
+pub fn logit_bound() -> f32 {
+    BOUND
+}
 
 pub fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -106,7 +110,8 @@ pub fn options() -> EncoderOptions {
     let precision = match std::env::var("TURBO_TEST_PRECISION").as_deref() {
         Err(_) | Ok("model") => Precision::Model,
         Ok("exact") => Precision::Exact,
-        Ok(p) => panic!("TURBO_TEST_PRECISION={p}: model or exact"),
+        Ok("fastest") => Precision::Fastest,
+        Ok(p) => panic!("TURBO_TEST_PRECISION={p}: model, exact, or fastest"),
     };
     let env_u32 = |k: &str| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     EncoderOptions {

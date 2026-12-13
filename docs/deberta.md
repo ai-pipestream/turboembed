@@ -40,10 +40,13 @@ Every masked position has the same hidden state: zero after the embedding,
 then a uniform attention row over all positions, from upstream's finite mask
 minimum. One shared row is computed for all of them. Per head, c2c, c2p and
 p2c are products against keys and against only the relative rows the
-sequence's distances reach, gathered by bucket. The shared-key relative
-projections depend on weights alone. They are made once at load when all
-layers fit in 1 GiB, and otherwise per call for the reached rows, with the
-same bits. Device backends remain later work.
+sequence's distances reach, gathered by bucket. The shared-key relative projections depend on weights alone. They are made once
+at load when all layers fit in 1 GiB, and otherwise per call for the reached
+rows, with the same bits. Sealed `FAMILY_DEBERTA_V2` core bundles also run on
+the CUDA, Level Zero, and Metal device backends (`docs/cuda.md`,
+`docs/levelzero.md`, `docs/metal.md`), including F16 linear projections at
+`TURBO_PRECISION_FASTEST` on CUDA and Level Zero with F32 accumulation,
+LayerNorm, softmax, and relative-position terms.
 
 ## Threads and batches
 

@@ -43,6 +43,7 @@ fn reps() -> usize {
 
 #[test]
 fn gliner2_relations_score_as_on_the_cpu_encoder() {
+    let bnd = logit_bound();
     let (cpu, on) = (gliner2_on(cpu()), gliner2_on(device()));
     let labels = ["founded", "located in", "works for"];
     let (mut largest, mut held, mut found) = (0f32, Vec::new(), 0);
@@ -54,7 +55,7 @@ fn gliner2_relations_score_as_on_the_cpu_encoder() {
             for (l, (a, b)) in want.labels.iter().zip(&got.labels).enumerate() {
                 assert_eq!(a.count, b.count, "{text}: label {l}: instance count");
                 let d = worst(&a.logits, &b.logits, text);
-                assert!(d <= BOUND, "{text}: label {l}: span logits {d}");
+                assert!(d <= bnd, "{text}: label {l}: span logits {d}");
                 largest = largest.max(d);
             }
             // Each query's best span: the decisions the heads make.
@@ -65,7 +66,7 @@ fn gliner2_relations_score_as_on_the_cpu_encoder() {
             let (a, b): (Vec<&[f32]>, Vec<&[f32]>) =
                 (a.iter().map(Vec::as_slice).collect(), b.iter().map(Vec::as_slice).collect());
             if a.len() > 1 {
-                held.extend(same_decisions(&a, &b, BOUND, text));
+                held.extend(same_decisions(&a, &b, bnd, text));
             }
             // Extraction at a threshold half of the spans pass.
             let t = midpoint(a.iter().flat_map(|r| r.iter().map(|&x| sigmoid(x))).collect());
@@ -104,12 +105,13 @@ fn same_extractions(
     x: (&[gliner2::Extracted], &[gliner2::Extracted]),
     text: &str,
 ) -> usize {
-    let held = decisions(a, BOUND);
+    let bnd = logit_bound();
+    let held = decisions(a, bnd);
     let at_t = (t / (1.0 - t)).ln();
     let top = |r: &[f32]| r.iter().copied().filter(|v| v.is_finite()).fold(f32::NEG_INFINITY, f32::max);
     // Whether `decode` extracts from the row: a span at or over `t`.
     let over = |r: &[f32]| r.iter().any(|&v| v.is_finite() && sigmoid(v) >= t);
-    let clear = |r: &[f32]| (top(r) - at_t).abs() > 2.0 * BOUND * top(r).abs().max(1.0);
+    let clear = |r: &[f32]| (top(r) - at_t).abs() > 2.0 * bnd * top(r).abs().max(1.0);
     let ends = |e: &gliner2::Extracted| (e.label, e.head.start, e.head.end, e.tail.start, e.tail.end);
     let (mut xs, mut ys) = (x.0.iter(), x.1.iter());
     let (mut row, mut compared) = (0, 0);
@@ -131,6 +133,7 @@ fn same_extractions(
 
 #[test]
 fn glirel_scores_as_on_the_cpu_encoder() {
+    let bnd = logit_bound();
     let (cpu, on) = (glirel_on(cpu()), glirel_on(device()));
     let labels = ["founded", "located in", "works for", "born in", "married to"];
     let (mut largest, mut held) = (0f32, Vec::new());
@@ -147,7 +150,7 @@ fn glirel_scores_as_on_the_cpu_encoder() {
                 (0..n).flat_map(|a| (0..n).filter(move |&b| b != a).map(move |b| (a, b))).collect();
             let (a, b) = (cpu.logits(&want, &entities, &pairs).unwrap(), on.logits(&got, &entities, &pairs).unwrap());
             let d = worst(&a, &b, text);
-            assert!(d <= BOUND, "{text}: relation logits {d}");
+            assert!(d <= bnd, "{text}: relation logits {d}");
             largest = largest.max(d);
             // Each label's best pair: which relation the scorer ranks first
             // for it. (Each pair's best label is the same label everywhere
@@ -158,7 +161,7 @@ fn glirel_scores_as_on_the_cpu_encoder() {
                 ((0..m).map(|l| column(&a, l)).collect(), (0..m).map(|l| column(&b, l)).collect());
             let (x, y): (Vec<&[f32]>, Vec<&[f32]>) =
                 (x.iter().map(Vec::as_slice).collect(), y.iter().map(Vec::as_slice).collect());
-            held.extend(same_decisions(&x, &y, BOUND, text));
+            held.extend(same_decisions(&x, &y, bnd, text));
         }
     }
     varied(&held, "glirel best pairs");
@@ -280,7 +283,7 @@ fn a_glirel_package_opens_by_the_real_tests_paths() {
     let pairs: Vec<(usize, usize)> = (1..n).map(|i| (0, i)).collect();
     let entities: Vec<(usize, usize)> = (0..n).map(|i| (i, i)).collect();
     let (x, y) = (cpu.logits(&a, &entities, &pairs).unwrap(), on.logits(&b, &entities, &pairs).unwrap());
-    assert!(worst(&x, &y, text) <= BOUND);
+    assert!(worst(&x, &y, text) <= logit_bound());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -36,17 +36,27 @@ fn failure(served: &Served, call: &'static str, code: i32, field: u32, message: 
     LoadError { model: served.name.clone(), call, failure: Failure::new(code, field, message), fields: &[] }
 }
 
-fn check_precision(served: &Served, call: &'static str) -> Result<Precision, LoadError> {
+fn check_precision(served: &Served, call: &'static str, has_core: bool) -> Result<Precision, LoadError> {
     match served.config.precision {
         turbo::TURBO_PRECISION_MODEL => Ok(Precision::Model),
         turbo::TURBO_PRECISION_EXACT => Ok(Precision::Exact),
+        turbo::TURBO_PRECISION_FASTEST if has_core => Ok(Precision::Fastest),
+        turbo::TURBO_PRECISION_FASTEST => Err(failure(
+            served,
+            call,
+            TURBO_E_UNSUPPORTED_OPTION,
+            3,
+            "precision PRECISION_FASTEST: GLiNER packages without encoder-bundle run on the CPU encoder at \
+             PRECISION_MODEL or PRECISION_EXACT"
+                .into(),
+        )),
         other => Err(failure(
             served,
             call,
             TURBO_E_UNSUPPORTED_OPTION,
-            0,
+            3,
             format!(
-                "precision {}: GLiNER packages run at PRECISION_MODEL or PRECISION_EXACT",
+                "precision {}: GLiNER packages run at PRECISION_MODEL, PRECISION_EXACT, or PRECISION_FASTEST",
                 crate::api::names::precision(other)
             ),
         )),
@@ -155,6 +165,18 @@ fn load_on_device(
         fields: &[],
     })?;
     let backend = crate::api::field(&info.backend);
+    if t.precision == Precision::Fastest && !matches!(backend.as_str(), "cuda" | "levelzero") {
+        return Err(failure(
+            served,
+            t.call,
+            TURBO_E_UNSUPPORTED_OPTION,
+            3,
+            format!(
+                "device {asked} ({backend}): precision PRECISION_FASTEST: GLiNER packages run at PRECISION_FASTEST \
+                 on cuda and levelzero; {backend} runs DeBERTa-v2 in F32 (use PRECISION_MODEL or PRECISION_EXACT)"
+            ),
+        ));
+    }
     let loaded = if t.has_core {
         let options = EncoderOptions {
             device: turbo_analysis_embed::Device::Index(index),
@@ -251,13 +273,8 @@ pub(super) fn load(state: &State, served: &Arc<Served>) -> Result<bool, LoadErro
     } else {
         return Ok(false);
     };
-    let target = Target {
-        path,
-        kind,
-        call,
-        has_core: path.join(CORE_BUNDLE_SUBDIR).exists() || path.join(ENCODER_SEAL_FILE).is_file(),
-        precision: check_precision(served, call)?,
-    };
+    let has_core = path.join(CORE_BUNDLE_SUBDIR).exists() || path.join(ENCODER_SEAL_FILE).is_file();
+    let target = Target { path, kind, call, has_core, precision: check_precision(served, call, has_core)? };
     check_max_batch(served, &target)?;
     let rt = state.runtime().map_err(|f| LoadError {
         model: served.name.clone(),

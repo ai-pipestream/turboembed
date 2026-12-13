@@ -275,6 +275,9 @@ struct Shape {
      * of this GatedKind. */
     bool rope = false;
     int gated = GATED_NONE;
+    /* DeBERTa-v2 (deberta.h): FASTEST GEMMs keep F32 sums, and attention is
+     * deberta_attention rather than BERT's mma attention. */
+    bool deberta = false;
 };
 
 /* Whether a GEMM of the shape runs on the tensor cores. */

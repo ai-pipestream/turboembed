@@ -17,10 +17,11 @@ use turbo_analysis_layers::{Entities, Sentences, Tokens};
 use turbo_gliner::{Candidate, Decode, ExtractionSchema, GlinerAnnotator, Model, decode, package::Manifest};
 
 /// The largest difference from the CPU path of a logit and of an encoder
-/// row the heads read: the F32 device bound, as tests/device.rs and the
-/// core's device tests hold it.
-const BOUND: f32 = 1e-4;
-const ROW_BOUND: f32 = 1e-4;
+/// row the heads read, and the lowest row cosine: F32 device bounds at
+/// MODEL/EXACT, F16 bounds at FASTEST.
+fn bounds(p: Precision) -> (f32, f32, f64) {
+    if p == Precision::Fastest { (3e-2, 2.5e-2, 0.99999) } else { (1e-4, 1e-4, 0.9999) }
+}
 
 /// The backend a TURBO_TEST_REQUIRE_* variable requires, if any.
 fn required() -> Option<&'static str> {
@@ -91,7 +92,8 @@ fn options() -> EncoderOptions {
     let precision = match std::env::var("TURBO_TEST_PRECISION").as_deref() {
         Err(_) | Ok("model") => Precision::Model,
         Ok("exact") => Precision::Exact,
-        Ok(p) => panic!("TURBO_TEST_PRECISION={p}: model or exact"),
+        Ok("fastest") => Precision::Fastest,
+        Ok(p) => panic!("TURBO_TEST_PRECISION={p}: model, exact, or fastest"),
     };
     EncoderOptions { device, precision, ..EncoderOptions::default() }
 }
@@ -149,10 +151,12 @@ fn words(n: usize) -> Vec<&'static str> {
 #[test]
 #[ignore = "needs GLINER_PACKAGE and GLINER_ENCODER_BUNDLE; see docs/gliner.md"]
 fn the_real_checkpoint_on_the_backend_table_scores_as_its_package() {
+    let prec = options().precision;
+    let (bound, row_bound, min_cos) = bounds(prec);
     let (cpu, device) = models();
     let execution = device.execution().unwrap().clone();
     let sentence: Vec<&str> = SENTENCE.split(' ').collect();
-    let (mut worst, mut row_worst, mut lowest) = (0f32, 0f32, 1f64);
+    let (mut worst, mut prob_worst, mut row_worst, mut lowest) = (0f32, 0f32, 0f32, 1f64);
     for (text, labels) in [(sentence.clone(), 4), (sentence, 32), (words(128), 4), (words(384), 32)] {
         let s = schema(labels);
         let p = cpu.pack(&text, &s).unwrap();
@@ -169,25 +173,57 @@ fn the_real_checkpoint_on_the_backend_table_scores_as_its_package() {
         }
         let (want, got) = (cpu.score_packed(&p, &s).unwrap(), device.score_packed(&p, &s).unwrap());
         assert_eq!(want.len(), got.len());
+        let mut case_worst = 0f32;
         for (a, b) in want.iter().zip(&got) {
             assert_eq!((a.start, a.end, a.label), (b.start, b.end, b.label));
-            worst = worst.max((a.logit - b.logit).abs());
+            let d = (a.logit - b.logit).abs();
+            case_worst = case_worst.max(d);
+            worst = worst.max(d);
+            prob_worst = prob_worst.max((a.score - b.score).abs());
         }
-        // Decoded entities alike, but for a candidate within the bound of
-        // the threshold on either side.
-        let near = |c: &Candidate| (c.score - s.threshold()).abs() < BOUND;
-        let keep = |v: Vec<Candidate>| -> Vec<(usize, usize, usize)> {
-            decode(v, &s).iter().filter(|c| !near(c)).map(|c| (c.start, c.end, c.label)).collect()
-        };
-        assert_eq!(keep(want), keep(got), "{} words, {labels} labels: decoded entities", text.len());
+        // Decoded entities alike, except candidates within `bound` of the
+        // threshold (or at FASTEST, an overlapping greedy-NMS tie whose
+        // competing spans are within `2 * case_worst` in CPU logit).
+        let near = |c: &Candidate| (c.score - s.threshold()).abs() < bound;
+        let id = |c: &Candidate| (c.start, c.end, c.label);
+        let (dec_w, dec_g) = (decode(want.clone(), &s), decode(got, &s));
+        let kw: Vec<_> = dec_w.iter().filter(|c| !near(c)).map(id).collect();
+        let kg: Vec<_> = dec_g.iter().filter(|c| !near(c)).map(id).collect();
+        if prec != Precision::Fastest || kw == kg {
+            assert_eq!(kw, kg, "{} words, {labels} labels: decoded entities", text.len());
+        } else {
+            let cpu_logit = |k: (usize, usize, usize)| want.iter().find(|c| id(c) == k).unwrap().logit;
+            for c in dec_w.iter().filter(|c| !near(c) && !kg.contains(&id(c))) {
+                let winner = dec_g
+                    .iter()
+                    .find(|g| c.start < g.end && g.start < c.end && cpu_logit(id(g)) >= c.logit - 2.0 * case_worst);
+                let g = winner.unwrap_or_else(|| {
+                    panic!(
+                        "{} words, {labels} labels: CPU entity {c:?} missing with no NMS tie within {}",
+                        text.len(),
+                        2.0 * case_worst
+                    )
+                });
+                println!(
+                    "gliner_small-v2.1 NMS tie ({} words, {labels} labels): CPU {:?} (logit {:.5}) vs device {:?} (CPU logit {:.5}, diff {:.5} <= {:.5})",
+                    text.len(),
+                    id(c),
+                    c.logit,
+                    id(g),
+                    cpu_logit(id(g)),
+                    (c.logit - cpu_logit(id(g))).abs(),
+                    2.0 * case_worst
+                );
+            }
+        }
     }
     println!(
         "gliner_small-v2.1 on {} {} ({}): marker and first-subword rows: largest difference {row_worst:e}, \
-         lowest cosine {lowest:.9}; largest logit difference {worst:e}",
+         lowest cosine {lowest:.9}; largest logit difference {worst:e}, largest probability difference {prob_worst:e}",
         execution.backend, execution.device, execution.precision
     );
-    assert!(row_worst < ROW_BOUND && lowest >= 0.9999, "rows: {row_worst:e}, cosine {lowest}");
-    assert!(worst < BOUND, "largest logit difference {worst:e}");
+    assert!(row_worst < row_bound && lowest >= min_cos, "rows: {row_worst:e}, cosine {lowest}");
+    assert!(worst < bound, "largest logit difference {worst:e}");
 }
 
 /// The real checkpoint's windows as the rows of one run (#2915): the
@@ -199,6 +235,7 @@ fn the_real_checkpoint_on_the_backend_table_scores_as_its_package() {
 #[ignore = "needs GLINER_PACKAGE with an encoder-bundle; see docs/gliner.md"]
 fn the_real_checkpoint_scores_a_run_of_windows_as_one_window_a_run() {
     let (package, o) = (env_path("GLINER_PACKAGE"), options());
+    let (bound, _, _) = bounds(o.precision);
     let open = |max_batch| Manifest::open_package_on(&package, &EncoderOptions { max_batch, ..o.clone() }).unwrap();
     let (alone, together) = (open(0), open(8));
     let execution = together.execution().expect("the backend table").clone();
@@ -235,9 +272,9 @@ fn the_real_checkpoint_scores_a_run_of_windows_as_one_window_a_run() {
         execution.precision,
         single.len()
     );
-    assert!(worst < BOUND, "largest logit difference {worst:e}");
+    assert!(worst < bound, "largest logit difference {worst:e}");
     for (w, (a, b)) in single.into_iter().zip(run).enumerate() {
-        let near = |c: &Candidate| (c.score - s.threshold()).abs() < BOUND;
+        let near = |c: &Candidate| (c.score - s.threshold()).abs() < bound;
         let keep = |v: Vec<Candidate>| -> Vec<(usize, usize, usize)> {
             decode(v, &s).iter().filter(|c| !near(c)).map(|c| (c.start, c.end, c.label)).collect()
         };
@@ -295,6 +332,7 @@ fn inputs(docs: &[(Document, Tokens)]) -> Vec<(&View, &Tokens, Option<&Sentences
 #[ignore = "needs GLINER_PACKAGE with an encoder-bundle; see docs/gliner.md"]
 fn the_real_checkpoint_annotates_short_documents_eight_a_run_as_one_a_run() {
     let (package, o) = (env_path("GLINER_PACKAGE"), options());
+    let (bound, _, _) = bounds(o.precision);
     let open =
         |max_batch| Arc::new(Manifest::open_package_on(&package, &EncoderOptions { max_batch, ..o.clone() }).unwrap());
     let (alone, together) = (open(0), open(8));
@@ -314,7 +352,7 @@ fn the_real_checkpoint_annotates_short_documents_eight_a_run_as_one_a_run() {
         // An entity whose score is within the bound of the threshold may
         // be kept on one side only; every other is on both, its logit
         // within the bound.
-        let near = |score: f64| (score - f64::from(s.threshold())).abs() < f64::from(BOUND);
+        let near = |score: f64| (score - f64::from(s.threshold())).abs() < f64::from(bound);
         let far = |e: &Entities, logits: &[f32]| -> Vec<(u32, u32, u16, f32)> {
             let (starts, ends) = e.spans.columns();
             (0..e.score.len())
@@ -339,7 +377,7 @@ fn the_real_checkpoint_annotates_short_documents_eight_a_run_as_one_a_run() {
         execution.precision,
         docs.len()
     );
-    assert!(worst < BOUND, "largest logit difference {worst:e}");
+    assert!(worst < bound, "largest logit difference {worst:e}");
     assert!(kept.iter().filter(|&&n| n > 0).count() > docs.len() / 2, "entities in most documents: {kept:?}");
 }
 

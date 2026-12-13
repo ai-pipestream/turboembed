@@ -392,9 +392,16 @@ a layer: own <ms> ms, onednn <ms> ms)`.
 
 ### DeBERTa-v2
 
-A `FAMILY_DEBERTA_V2` model runs in F32. MODEL requires weights stored in F32.
-EXACT accepts F32, F16, and BF16 weights and computes in F32.
-FASTEST returns `TURBO_E_UNSUPPORTED_OPTION` on field 3.
+A `FAMILY_DEBERTA_V2` model runs in F32 at MODEL and EXACT, and in F16 at
+FASTEST when `hidden` and `intermediate` are multiples of 32 and no finite
+linear weight rounds to F16 infinity (falling back to F32 otherwise). MODEL
+requires weights stored in F32; EXACT and FASTEST accept F32, F16, and BF16
+weights. At FASTEST on XMX (`compute_dtype` `TURBO_DTYPE_F16`), all four linear
+projections per layer run in F16 on XMX or oneDNN with F32 sums and F32
+LayerNorms, while the relative-position table, relative projections, and
+disentangled attention (`deberta_attention_half`,
+`deberta_attention_{32,64,128}_half`) compute scores, softmax, and value sums
+in F32 between F16 QKV and F16 context tensors.
 The CPU encoder (`core/src/deberta`) is the reference. The first
 session makes, beside the fused projections, the relative table
 LayerNormed and each layer's query, key and value projection of it
@@ -419,8 +426,8 @@ they fit (GLiNER-small's 256 buckets over 512 positions reach 95 of the
 95 at width 64), the general one otherwise. For any other width it is
 `deberta_attention`, a group per query, head and
 row, reading every key and relative row from global memory. The linear
-layers, LayerNorms and pooling are the BERT encoder's in F32, with
-oneDNN's linear layers where they run.
+layers, LayerNorms and pooling are the BERT encoder's (F32 at MODEL and
+EXACT, F16 XMX at FASTEST), with oneDNN's linear layers where they run.
 
 `core/tests/levelzero_deberta.rs` holds the device to the CPU on the same
 bundle at MODEL, within 1e-4 of every value, on the kernel a session
