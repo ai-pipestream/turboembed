@@ -287,7 +287,7 @@ fn a_sealed_bundle_that_is_not_the_one_the_recipe_makes_is_refused_at_the_recipe
     turbo_bundle::seal::verify(&bert).unwrap();
     copy_dir(&bert, &root.join(key(&recipe)));
     let e = resolve(&recipe).unwrap_err();
-    assert!(e.contains("manifest.model.id is not what the recipe says") && e.contains("remove it"), "{e}");
+    assert!(e.contains("manifest.model.id is not what sealing the recipe writes") && e.contains("remove it"), "{e}");
     // This recipe's own bundle at the key of a recipe that says the same
     // manifest but pins other weights.
     std::fs::remove_dir_all(&root).unwrap();
@@ -370,7 +370,57 @@ fn a_bundle_renamed_into_place_while_sealing_is_held_to_the_recipe_too() {
     let planting = PlantFirst { online: &online, plant: std::sync::Mutex::new(Some(plant)) };
     let cat = catalog(&home, Index::builtin(), Unreachable::default());
     let e = by(&cat, &recipes, &planting, None, false).resolve(MODEL).unwrap_err();
-    assert!(e.contains("manifest.model.id is not what the recipe says"), "{e}");
+    assert!(e.contains("manifest.model.id is not what sealing the recipe writes"), "{e}");
     assert_eq!(server.gets(), 3, "this start sealed its own, then found the planted one at the key");
     assert_eq!(names(&home.join(BUNDLES)), vec![key(&recipe)], "its own working directory is gone");
+}
+
+#[test]
+fn a_setting_added_to_the_cached_manifest_is_refused_by_name() {
+    let home = home("added");
+    let (files, recipe) = repository(|_| {});
+    let recipes = [(MODEL, recipe.as_str())];
+    let server = Loopback::serve(files);
+    let online = ToLoopback::new(HF, &server);
+    let cat = catalog(&home, Index::builtin(), Unreachable::default());
+    let dir = by(&cat, &recipes, &online, None, false).resolve(MODEL).unwrap();
+    let path = dir.join("manifest.json");
+    let sealed = std::fs::read(&path).unwrap();
+    let edit = |key: &str, value: serde_json::Value| {
+        let mut m: serde_json::Value = serde_json::from_slice(&sealed).unwrap();
+        m["embed"][key] = value;
+        std::fs::write(&path, serde_json::to_vec_pretty(&m).unwrap()).unwrap();
+    };
+    // A setting the core loads and applies that sealing never writes for
+    // this recipe, and that the bundle's own reference does not catch: the
+    // output widths a caller may ask for.
+    edit("output_dims", serde_json::json!([8]));
+    turbo_bundle::seal::verify(&dir).unwrap();
+    let e = by(&cat, &recipes, &online, None, false).resolve(MODEL).unwrap_err();
+    assert!(e.contains("manifest.embed.output_dims is not what sealing the recipe writes"), "{e}");
+    // Prefixes change every vector of their role; refused too (here the
+    // reference, which has cases of both roles, already catches them).
+    for key in ["prefix_document", "prefix_query"] {
+        edit(key, serde_json::json!("poison "));
+        let e = by(&cat, &recipes, &online, None, false).resolve(MODEL).unwrap_err();
+        assert!(e.contains("does not verify") && e.contains("remove it to seal it again"), "{key}: {e}");
+    }
+    // A field written at its default value, as another version of the
+    // core's serializer may write it, says nothing new: still served.
+    edit("prefix_query", serde_json::json!(""));
+    assert_eq!(by(&cat, &recipes, &online, None, false).resolve(MODEL).unwrap(), dir);
+    // A file the manifest does not name, listed and present.
+    let mut m: serde_json::Value = serde_json::from_slice(&sealed).unwrap();
+    let extra = b"not named by any setting";
+    let entry = serde_json::json!({"path": "extra.bin", "size": extra.len(), "sha256": turbo_zoo::Sha256::of(extra).to_string()});
+    m["files"].as_array_mut().unwrap().push(entry);
+    std::fs::write(&path, serde_json::to_vec_pretty(&m).unwrap()).unwrap();
+    std::fs::write(dir.join("extra.bin"), extra).unwrap();
+    turbo_bundle::seal::verify(&dir).unwrap();
+    let e = by(&cat, &recipes, &online, None, false).resolve(MODEL).unwrap_err();
+    assert!(e.contains("manifest.files lists other paths than the manifest names"), "{e}");
+    std::fs::remove_file(dir.join("extra.bin")).unwrap();
+    std::fs::write(&path, &sealed).unwrap();
+    assert_eq!(by(&cat, &recipes, &online, None, false).resolve(MODEL).unwrap(), dir);
+    assert_eq!(server.gets(), 3, "a refused cache is not fetched over");
 }
