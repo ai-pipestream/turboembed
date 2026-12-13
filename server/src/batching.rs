@@ -56,8 +56,12 @@ pub(crate) struct Member {
     pub(crate) req: ModelInferRequest,
     rows: usize,
     arrived: Instant,
+    /// Wall time of `arrived`, so the dispatcher can close the queue span
+    /// at the moment the session grant starts.
+    arrived_unix_ns: u64,
     deadline: Deadline,
     reply: oneshot::Sender<Answer>,
+    span: Option<crate::otel::SpanParent>,
 }
 
 impl Member {
@@ -238,16 +242,19 @@ impl Batcher {
 
 /// Whether `req` may join a batch of `loaded`'s, and then its key and its
 /// row count. Text rows and rerank pairs join; token rows and a request
-/// with its own `int8_ranges` table run alone as they always have, and so
-/// does a request the unbatched path would refuse, so it is refused there
-/// in the same words.
+/// with its own `int8_ranges` table run alone as they always have, as do
+/// a request naming a code output (coded from an F32 run of its own) and
+/// a request the unbatched path would refuse, so it is refused there in
+/// the same words.
 pub(crate) fn admits(loaded: &Loaded, req: &ModelInferRequest, priority: Option<Priority>) -> Option<(Key, usize)> {
     let batcher = loaded.batcher.as_ref()?;
     let (opts, rows) = match loaded.task {
         TURBO_TASK_EMBED => {
             let plan = infer::plan(req).ok()?;
             let Rows::Texts(texts, _) = &plan.rows else { return None };
-            if plan.int8_ranges.is_some() {
+            // A table of its own, or outputs coded from an F32 run of
+            // its own: such a call runs alone.
+            if plan.int8_ranges.is_some() || plan.coded.is_some() {
                 return None;
             }
             // `layers` and `layer_alone` are 0 in every ModelInfer write.
@@ -273,12 +280,21 @@ pub(crate) async fn submit(
     (key, rows): (Key, usize),
     req: ModelInferRequest,
     deadline: &Deadline,
+    span: Option<crate::otel::SpanParent>,
 ) -> Answer {
     let batcher =
         loaded.batcher.as_ref().ok_or_else(|| Failure::new(TURBO_E_INTERNAL, 0, "the model has no batcher"))?;
     let lane = Lane::from(key.priority());
     let (reply, answer) = oneshot::channel();
-    let member = Member { req, rows, arrived: Instant::now(), deadline: deadline.clone(), reply };
+    let member = Member {
+        req,
+        rows,
+        arrived: Instant::now(),
+        arrived_unix_ns: crate::otel::now_unix_ns(),
+        deadline: deadline.clone(),
+        reply,
+        span,
+    };
     match batcher.push(&key, member, |lane| loaded.cancelled(lane)) {
         Pushed::New(wake) => drop(tokio::spawn(dispatch(served.clone(), loaded.clone(), key, wake))),
         Pushed::Joined => {}
@@ -299,6 +315,19 @@ pub(crate) async fn submit(
             answer.unwrap_or_else(|_| Err(Failure::new(TURBO_E_INTERNAL, 0, "the call's batch ended with no answer")))
         }
         _ = expired => Err(Failure::new(TURBO_E_INVALID_STATE, 0, "gRPC deadline exceeded")),
+    }
+}
+
+/// Queue wait runs from arrival until the session grant starts. The grant
+/// itself is the session span. A call that arrived during the grant has
+/// no queue time of its own.
+fn note_batch_waits(members: &[Member], session_start_ns: u64, session_end_ns: u64) {
+    for member in members {
+        let Some(span) = &member.span else { continue };
+        let queue_end = session_start_ns.max(member.arrived_unix_ns);
+        span.record("priority_queue_wait", member.arrived_unix_ns, queue_end);
+        let grant_start = session_start_ns.max(member.arrived_unix_ns);
+        span.record("session_acquire", grant_start, session_end_ns.max(grant_start));
     }
 }
 
@@ -323,8 +352,11 @@ async fn dispatch(served: Arc<Served>, loaded: Arc<Loaded>, key: Key, wake: Arc<
         }
         // Calls that join while the batch waits for its session ride
         // along: the batch is sealed only once it has one.
+        let session_start_ns = crate::otel::now_unix_ns();
         let held = loaded.acquire_for_batch(key.priority()).await;
+        let session_end_ns = crate::otel::now_unix_ns();
         let members = batcher.seal(&key, |lane| loaded.cancelled(lane));
+        note_batch_waits(&members, session_start_ns, session_end_ns);
         let held = match held {
             Ok(held) => held,
             Err(f) => {

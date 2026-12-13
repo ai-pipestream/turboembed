@@ -27,6 +27,7 @@ pub mod format;
 mod full;
 mod health;
 mod infer;
+mod infer_outputs;
 mod infer_ranges;
 pub mod inspect;
 mod kserve;
@@ -34,10 +35,12 @@ mod kserve;
 mod lite;
 pub mod metrics;
 pub mod offsets;
+pub mod otel;
 #[cfg(feature = "full")]
 pub mod pii_policy;
 pub mod priority;
 pub mod probe;
+mod probes;
 #[cfg(feature = "full")]
 pub mod progressive;
 mod reflection;
@@ -119,6 +122,7 @@ pub struct Server {
     http: Option<edge::Listener>,
     #[cfg(feature = "full")]
     sink: Option<Arc<SinkForwarder>>,
+    tracer: Option<otel::TracerHandle>,
 }
 
 /// What the server serves beyond inference and analysis. `admin` is the
@@ -196,6 +200,8 @@ pub struct Serve {
     /// reference fails start.
     #[cfg(feature = "full")]
     pub pii_policies: pii_policy::PolicyFiles,
+    /// Optional OTLP trace export (`--otlp-endpoint` or `OTEL_EXPORTER_OTLP_*`); off when `None`.
+    pub otlp: Option<otel::OtlpConfig>,
     /// The operator's analysis profiles (the config file's `profiles`,
     /// #3523), served by `AnalyzeDocumentProgressive` by name once `load`
     /// has checked each against the loaded models.
@@ -263,9 +269,11 @@ impl Server {
         let sink_served = serve.sink_receiver.is_some();
         #[cfg(not(feature = "full"))]
         let sink_served = false;
+        let (tracer, tracer_handle) = otel::Tracer::start_configured(serve.otlp.clone())?;
         let state = State::new(names, models)
             .with_batching(serve.batching.clone())
-            .with_methods(capabilities::methods(sink_served));
+            .with_methods(capabilities::methods(sink_served))
+            .with_tracer(tracer);
         #[cfg(feature = "full")]
         let state = state
             .with_pii_policies(
@@ -432,6 +440,7 @@ impl Server {
             http,
             #[cfg(feature = "full")]
             sink,
+            tracer: tracer_handle,
         })
     }
 
@@ -564,6 +573,7 @@ impl Server {
         }
         #[cfg(feature = "full")]
         let sink = self.close_sink(std::time::Duration::from_secs(10)).await;
+        otel::TracerHandle::finish_after(self.tracer.take(), self).await;
         Stopped {
             clean,
             #[cfg(feature = "full")]

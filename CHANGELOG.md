@@ -269,6 +269,19 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- `turbo-kserve --model id=ID,device=...,sessions=N` (and `id` in a
+  `--config` model or `TURBO_KSERVE_MODELS`) serves a model by its zoo
+  id, model id or that id's last component: a zoo encoder bundle is
+  fetched into the zoo cache with every file checked by size, SHA-256
+  and SHA-512, and a catalogue recipe of a static model is fetched at its
+  pinned commit and sealed once under `bundles/` in the catalog
+  directory, else the zoo home; a second start fetches nothing, and
+  holds the cached bundle to its recipe (the exact manifest sealing
+  writes and the pinned files), so a valid bundle of another model, or
+  an edited setting, at the key is refused. A model whose licence or terms need acceptance is refused
+  before any fetch, on every start, unless `$USER` accepted them in the
+  catalog's acceptance file, or the new `--accept-terms` flag records it
+  (docs/kserve.md, Serving a model by id, #2444).
 - A light build of `turbo-kserve`: `cargo build -p turbo-kserve
   --no-default-features --features kserve-lite` serves KServe v2
   (`ModelInfer` and the rest of `GRPCInferenceService`), health, the
@@ -365,6 +378,18 @@ commit before them must be regenerated where a line says
   response parameter: the tokens its rows gave the model, from the
   tokenizer pass for text rows and from the mask for token rows
   (docs/kserve.md, Response parameters) (#3663).
+
+- `ModelInfer` answers several outputs of one encoder run: a
+  `TASK_EMBED` request may name `vectors`, `vectors_int8` (with its
+  `int8_ranges`) and `vectors_ubinary` in `outputs`, and gets each one,
+  in the order it names them, from one F32 run. Each code output is byte
+  for byte what a request with that `quantization` answers, made by the
+  core's own quantizer; model metadata lists the two code outputs.
+  Additive: a request that names neither answers as before. `POST
+  /v2/embed` now makes one such call for all its `embedding_types`
+  instead of one `ModelInfer` per quantization, and reads an absent
+  `truncate` as Cohere's `END` (docs/kserve.md, Several outputs from one
+  run; docs/http-json.md) (#3840).
 
 - Experimental Hailo-10H scheduling (#3191). The default burst is 32.
   Set `TURBO_HAILO10H_SCHEDULER_BURST` to 1, 32 or direct before opening
@@ -907,6 +932,12 @@ In what a release holds:
 
 ### Fixed
 
+- The zoo's HTTP transport (`turbo-zoo fetch`, `InstallModel`, a
+  server start that fetches a model by id) no longer waits without end
+  on a host that accepts and then stops sending: resolving and
+  connecting time out after 30 seconds, a read that waits 60 seconds
+  for bytes fails naming the timeout, and a slow host that keeps
+  sending is not cut off (docs/zoo.md, fetch rule 4, #3842).
 - `ProjectSearchDocument` assigns model references in the same order
   for a document and its exported graph, so direct projections, RPC
   replies and sink items agree byte for byte. References now follow

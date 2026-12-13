@@ -47,8 +47,8 @@ pub(crate) fn one(caps: &CapabilitiesResponse, id: &str) -> Result<String, Refus
     Ok(out)
 }
 
-/// A URL path segment with its percent escapes resolved, or `None` when
-/// an escape is malformed or the bytes are not UTF-8.
+/// A URL path segment or query value with its percent escapes resolved, or
+/// `None` when an escape is malformed or the bytes are not UTF-8.
 pub(crate) fn percent_decode(segment: &str) -> Option<String> {
     let mut bytes = Vec::with_capacity(segment.len());
     let mut rest = segment.as_bytes();

@@ -5,9 +5,8 @@
 //! Capabilities, in the OpenAI spelling; `POST /v1/rerank` is
 //! RerankAndHighlight in the Cohere and Jina spelling; `POST /v1/chunks` is
 //! AnalyzeDocumentProgressive over the chunking steps. `POST /v2/embed` is
-//! ModelInfer in the Cohere v2 spelling, running one ModelInfer pass per
-//! distinct quantization requested (up to three encoder runs over the same
-//! texts), all under one shared deadline and counted once in the RPC metrics.
+//! ModelInfer in the Cohere v2 spelling: one call, all from one encoder
+//! run, naming an output per quantization when the types need several.
 //!
 //! The rules (AGENTS.md): the gRPC API comes first, so a route adds no
 //! feature and computes nothing, and what it needs from a call is in the
@@ -28,7 +27,7 @@ mod embeddings;
 mod error;
 pub(crate) mod json;
 mod listen;
-mod models;
+pub(crate) mod models;
 mod rerank;
 
 use std::net::SocketAddr;
@@ -59,8 +58,8 @@ use crate::tls::TlsConfig;
 /// `POST`: an OpenAI embeddings request, answered by ModelInfer.
 pub const EMBEDDINGS: &str = "/v1/embeddings";
 
-/// `POST`: a Cohere v2 embed request, answered by one ModelInfer per distinct
-/// quantization requested (up to three passes).
+/// `POST`: a Cohere v2 embed request, answered by one ModelInfer: the plain
+/// call for one quantization, else naming an output per quantization.
 pub const COHERE_EMBED: &str = "/v2/embed";
 
 /// `GET`: the OpenAI model list, read from Capabilities. `GET` of a name
@@ -183,6 +182,9 @@ impl Edge {
 
     pub(super) async fn answer(&self, req: Request<Body>) -> Response<Body> {
         let (parts, body) = req.into_parts();
+        if let Some(probe) = crate::probes::check(&self.state, parts.uri.path(), parts.uri.query()) {
+            return probe_response(&parts.method, probe);
+        }
         let route = Route::of(&parts.method, parts.uri.path());
         let call = route.grpc_path();
         if let Some(auth) = &self.auth
@@ -328,6 +330,26 @@ fn ok(json: String) -> Response<Body> {
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, JSON)
         .body(Body::from(json))
+        .expect("static header names and values")
+}
+
+fn probe_response(method: &Method, probe: crate::probes::ProbeReply) -> Response<Body> {
+    if *method != Method::GET && *method != Method::HEAD {
+        return Response::builder()
+            .status(StatusCode::METHOD_NOT_ALLOWED)
+            .header(header::CONTENT_TYPE, crate::probes::PLAIN)
+            .header(header::ALLOW, "GET, HEAD")
+            .body(Body::from("method not allowed\n"))
+            .expect("static header names and values");
+    }
+    // HEAD carries the GET body's length and no bytes, same as the metrics listener.
+    let len = probe.body.len();
+    let body = if *method == Method::HEAD { Body::empty() } else { Body::from(probe.body) };
+    Response::builder()
+        .status(StatusCode::from_u16(probe.status).expect("valid probe status"))
+        .header(header::CONTENT_TYPE, crate::probes::PLAIN)
+        .header(header::CONTENT_LENGTH, len)
+        .body(body)
         .expect("static header names and values")
 }
 

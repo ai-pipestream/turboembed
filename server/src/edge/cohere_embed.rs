@@ -1,5 +1,6 @@
-//! `POST /v2/embed` in the Cohere v2 spelling, as the ModelInfer call(s)
-//! it makes (docs/http-json.md). Vectors and quantized codes come directly
+//! `POST /v2/embed` in the Cohere v2 spelling, as the one ModelInfer call
+//! it makes (docs/http-json.md): one output per quantization the requested
+//! types need, all from one encoder run. Vectors and codes come directly
 //! from ModelInfer; no quantization math lives in the HTTP layer.
 
 use std::collections::HashMap;
@@ -9,7 +10,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::embeddings::{check_matrix_shape, odd, read_int_param, tensor, write_float_row};
 use super::error::Refusal;
 use super::json::{self, Bad, Read, Reader};
+use crate::infer_outputs::{VECTORS, VECTORS_INT8, VECTORS_UBINARY};
 use crate::kserve::{int, string};
+use crate::proto::model_infer_request::InferRequestedOutputTensor;
 use crate::proto::{InferTensorContents, ModelInferRequest, ModelInferResponse};
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -74,18 +77,41 @@ impl EmbeddingType {
     }
 }
 
-/// Which ModelInfer quantization pass produces a group of embedding types.
+/// Which ModelInfer codes serve a group of embedding types. A group
+/// asked alone is the plain call with its `quantization`, as gRPC sends
+/// it (so it batches as gRPC's does); groups asked together are one call
+/// naming an output each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum QuantMode {
-    /// `QUANTIZE_NONE`: FP32 output (serves `float` and `base64`).
+    /// FP32 (serves `float` and `base64`).
     Float,
-    /// `QUANTIZE_INT8` with `[-1.0, 1.0]` ranges: INT8 output (serves `int8` and `uint8`).
+    /// INT8 by `[-1.0, 1.0]` ranges (serves `int8` and `uint8`).
     Int8,
-    /// `QUANTIZE_UBINARY`: packed sign bits (serves `ubinary` and `binary`).
+    /// Packed sign bits (serves `ubinary` and `binary`).
     UBinary,
 }
 
-/// The request's `truncate` policy.
+impl QuantMode {
+    /// Its output when several groups share one call.
+    pub(crate) fn output(self) -> &'static str {
+        match self {
+            Self::Float => VECTORS,
+            Self::Int8 => VECTORS_INT8,
+            Self::UBinary => VECTORS_UBINARY,
+        }
+    }
+
+    /// Its `quantization` when it is asked alone.
+    fn quantization(self) -> Option<&'static str> {
+        match self {
+            Self::Float => None,
+            Self::Int8 => Some("QUANTIZE_INT8"),
+            Self::UBinary => Some("QUANTIZE_UBINARY"),
+        }
+    }
+}
+
+/// The request's `truncate` policy. Cohere's default is `END`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Truncate {
     None,
@@ -110,7 +136,8 @@ pub(crate) struct CohereEmbedRequest {
     pub(crate) texts: Vec<String>,
     pub(crate) input_type: Option<InputType>,
     pub(crate) embedding_types: Vec<EmbeddingType>,
-    pub(crate) truncate: Option<Truncate>,
+    /// `END` when the field is absent or null, as Cohere reads it.
+    pub(crate) truncate: Truncate,
     pub(crate) output_dimension: Option<i64>,
 }
 
@@ -150,6 +177,7 @@ pub(crate) fn parse(body: &[u8]) -> Read<CohereEmbedRequest> {
     let model = model.ok_or_else(|| Bad("field `model` is required".into()))?;
     let texts = texts.ok_or_else(|| Bad("field `texts` is required".into()))?;
     let embedding_types = embedding_types.unwrap_or_else(|| vec![EmbeddingType::Float]);
+    let truncate = truncate.unwrap_or(Truncate::End);
     Ok(CohereEmbedRequest { model, texts, input_type, embedding_types, truncate, output_dimension })
 }
 
@@ -221,8 +249,8 @@ fn read_truncate(r: &mut Reader<'_>) -> Read<Truncate> {
 }
 
 impl CohereEmbedRequest {
-    /// Distinct ModelInfer quantization passes needed to satisfy `embedding_types`,
-    /// in first-seen order.
+    /// The distinct ModelInfer outputs `embedding_types` needs, in
+    /// first-seen order.
     pub(crate) fn quant_modes(&self) -> Vec<QuantMode> {
         let mut modes = Vec::with_capacity(3);
         for &et in &self.embedding_types {
@@ -234,13 +262,22 @@ impl CohereEmbedRequest {
         modes
     }
 
-    /// Builds the ModelInfer request for one quantization pass.
+    /// Whether the call names an output per group: only when two or
+    /// more groups are asked. One group is the plain call.
+    pub(crate) fn names_outputs(&self) -> bool {
+        self.quant_modes().len() > 1
+    }
+
+    /// The one ModelInfer request. One group alone is the plain call with
+    /// that group's `quantization`, the request gRPC callers send, so it
+    /// joins their batches; two or more name an output each, in
+    /// first-seen order, from one F32 run.
     ///
-    /// For `QuantMode::Int8`, attaches `[-1.0, 1.0]` per-dimension ranges
+    /// With `QuantMode::Int8`, attaches `[-1.0, 1.0]` per-dimension ranges
     /// (`[2, width]`) only when `int8_width` was validated against the
     /// bundle's declared `widths`, leaving invalid or unknown requests to
     /// ModelInfer's own refusal with no untrusted allocation.
-    pub(crate) fn to_infer(&self, mode: QuantMode, int8_width: Option<u32>) -> ModelInferRequest {
+    pub(crate) fn to_infer(&self, int8_width: Option<u32>) -> ModelInferRequest {
         let shape = [self.texts.len()];
         let bytes_contents = self.texts.iter().map(|s| s.as_bytes().to_vec()).collect();
         let mut inputs =
@@ -252,41 +289,44 @@ impl CohereEmbedRequest {
                 parameters.insert("prompt_role".into(), string(role));
             }
         }
-        if let Some(t) = self.truncate {
-            parameters.insert("truncate".into(), string(t.as_param()));
-        }
+        parameters.insert("truncate".into(), string(self.truncate.as_param()));
         if let Some(dim) = self.output_dimension {
             parameters.insert("output_dim".into(), int(dim));
         }
-        match mode {
-            QuantMode::Float => {}
-            QuantMode::Int8 => {
-                parameters.insert("quantization".into(), string("QUANTIZE_INT8"));
-                if let Some(width) = int8_width.map(|w| w as usize).filter(|&w| w > 0)
-                    && let Some(len) = width.checked_mul(2)
-                {
-                    let mut ranges = Vec::with_capacity(len);
-                    ranges.resize(width, -1.0f32);
-                    ranges.resize(len, 1.0f32);
-                    inputs.push(tensor(
-                        "int8_ranges",
-                        "FP32",
-                        &[2, width],
-                        InferTensorContents { fp32_contents: ranges, ..Default::default() },
-                    ));
-                }
-            }
-            QuantMode::UBinary => {
-                parameters.insert("quantization".into(), string("QUANTIZE_UBINARY"));
-            }
+        let modes = self.quant_modes();
+        if modes.contains(&QuantMode::Int8)
+            && let Some(width) = int8_width.map(|w| w as usize).filter(|&w| w > 0)
+            && let Some(len) = width.checked_mul(2)
+        {
+            let mut ranges = Vec::with_capacity(len);
+            ranges.resize(width, -1.0f32);
+            ranges.resize(len, 1.0f32);
+            inputs.push(tensor(
+                "int8_ranges",
+                "FP32",
+                &[2, width],
+                InferTensorContents { fp32_contents: ranges, ..Default::default() },
+            ));
         }
+        let outputs = match modes[..] {
+            [one] => {
+                if let Some(q) = one.quantization() {
+                    parameters.insert("quantization".into(), string(q));
+                }
+                Vec::new()
+            }
+            _ => modes
+                .iter()
+                .map(|m| InferRequestedOutputTensor { name: m.output().into(), parameters: HashMap::new() })
+                .collect(),
+        };
         ModelInferRequest {
             model_name: self.model.clone(),
             model_version: String::new(),
             id: String::new(),
             parameters,
             inputs,
-            outputs: Vec::new(),
+            outputs,
             raw_input_contents: Vec::new(),
         }
     }
@@ -317,59 +357,34 @@ pub(crate) fn input_type_warning(input_type: Option<InputType>, roles: &[String]
     Some(format!("input_type `{}` ignored: {detail}", it.as_str()))
 }
 
-/// Owned output extracted from one ModelInferResponse so the response's
-/// zero-copy session hold can be dropped before any subsequent pass.
-pub(crate) struct PassOutput {
-    pub(crate) mode: QuantMode,
-    pub(crate) datatype: String,
-    pub(crate) shape: Vec<i64>,
-    pub(crate) data: Vec<u8>,
-    pub(crate) input_tokens: i64,
-    pub(crate) truncated_rows: i64,
-}
-
-/// Copies the output tensor and metadata out of `resp` so `resp` (and its
-/// held session slot) can be released immediately.
-pub(crate) fn extract_pass(mode: QuantMode, resp: &ModelInferResponse) -> Result<PassOutput, Refusal> {
-    let (Some(output), Some(data)) = (resp.outputs.first(), resp.raw_output_contents.first()) else {
-        return Err(odd("it has no output"));
-    };
-    if output.name != "vectors" {
-        return Err(odd(format_args!("its output is {} {}, not vectors", output.datatype, output.name)));
-    }
-    Ok(PassOutput {
-        mode,
-        datatype: output.datatype.clone(),
-        shape: output.shape.clone(),
-        data: data.to_vec(),
-        input_tokens: read_int_param(resp, "input_tokens")?,
-        truncated_rows: read_int_param(resp, "truncated_rows")?,
-    })
-}
-
+/// The bytes of the answer's output `name`, which must be `want_dtype`
+/// rows, with its row count and columns.
 fn output_bytes<'a>(
-    pass: &'a PassOutput,
+    resp: &'a ModelInferResponse,
+    name: &str,
     want_dtype: &str,
     elem_bytes: usize,
 ) -> Result<(usize, usize, &'a [u8]), Refusal> {
-    if pass.datatype != want_dtype {
-        return Err(odd(format_args!("its output is {} vectors, not {want_dtype} vectors", pass.datatype)));
+    let at = resp.outputs.iter().position(|o| o.name == name);
+    let (Some(output), Some(data)) = (at.map(|k| &resp.outputs[k]), at.and_then(|k| resp.raw_output_contents.get(k)))
+    else {
+        return Err(odd(format_args!("it has no {name} output")));
+    };
+    if output.datatype != want_dtype {
+        return Err(odd(format_args!("its {name} output is {}, not {want_dtype}", output.datatype)));
     }
-    let (batch, cols) = check_matrix_shape(&pass.shape, pass.data.len(), elem_bytes)?;
-    Ok((batch, cols, &pass.data))
+    let (batch, cols) = check_matrix_shape(&output.shape, data.len(), elem_bytes)?;
+    Ok((batch, cols, data))
 }
 
-/// Renders the Cohere v2 embed response from one or more ModelInfer passes.
+/// Renders the Cohere v2 embed response from the one ModelInfer answer.
 pub(crate) fn render(
     req: &CohereEmbedRequest,
-    answers: &[PassOutput],
+    answer: &ModelInferResponse,
     warning: Option<&str>,
 ) -> Result<String, Refusal> {
-    let first = answers.first().ok_or_else(|| odd("no ModelInfer answer"))?;
-    let tokens = first.input_tokens;
-    let truncated_rows = first.truncated_rows;
-    let find =
-        |mode: QuantMode| answers.iter().find(|p| p.mode == mode).ok_or_else(|| odd("missing quantization answer"));
+    let tokens = read_int_param(answer, "input_tokens")?;
+    let truncated_rows = read_int_param(answer, "truncated_rows")?;
 
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let mut out = String::with_capacity(256 + req.texts.len() * 128);
@@ -379,8 +394,8 @@ pub(crate) fn render(
             out.push(',');
         }
         let _ = write!(out, "\"{}\":[", et.as_str());
-        let pass = find(et.quant_mode())?;
-        write_embedding_rows(&mut out, et, pass)?;
+        let name = if req.names_outputs() { et.quant_mode().output() } else { VECTORS };
+        write_embedding_rows(&mut out, et, name, answer)?;
         out.push(']');
     }
     out.push_str("},\"texts\":[");
@@ -404,10 +419,16 @@ pub(crate) fn render(
     Ok(out)
 }
 
-fn write_embedding_rows(out: &mut String, et: EmbeddingType, pass: &PassOutput) -> Result<(), Refusal> {
+/// Writes `et`'s rows from the answer's output `name`.
+fn write_embedding_rows(
+    out: &mut String,
+    et: EmbeddingType,
+    name: &str,
+    answer: &ModelInferResponse,
+) -> Result<(), Refusal> {
     match et {
         EmbeddingType::Float => {
-            let (_, dim, data) = output_bytes(pass, "FP32", 4)?;
+            let (_, dim, data) = output_bytes(answer, name, "FP32", 4)?;
             for (r, row) in data.chunks_exact(dim * 4).enumerate() {
                 if r > 0 {
                     out.push(',');
@@ -416,7 +437,7 @@ fn write_embedding_rows(out: &mut String, et: EmbeddingType, pass: &PassOutput) 
             }
         }
         EmbeddingType::Base64 => {
-            let (_, dim, data) = output_bytes(pass, "FP32", 4)?;
+            let (_, dim, data) = output_bytes(answer, name, "FP32", 4)?;
             for (r, row) in data.chunks_exact(dim * 4).enumerate() {
                 if r > 0 {
                     out.push(',');
@@ -427,20 +448,20 @@ fn write_embedding_rows(out: &mut String, et: EmbeddingType, pass: &PassOutput) 
             }
         }
         EmbeddingType::Int8 => {
-            let (_, dim, data) = output_bytes(pass, "INT8", 1)?;
+            let (_, dim, data) = output_bytes(answer, name, "INT8", 1)?;
             write_byte_rows(out, data, dim, |out, b| {
                 let _ = write!(out, "{}", b as i8);
             });
         }
         EmbeddingType::Uint8 => {
             // core/src/quantize.rs stores (q - 128) as i8; flipping bit 7 recovers q in 0..=255.
-            let (_, dim, data) = output_bytes(pass, "INT8", 1)?;
+            let (_, dim, data) = output_bytes(answer, name, "INT8", 1)?;
             write_byte_rows(out, data, dim, |out, b| {
                 let _ = write!(out, "{}", b ^ 0x80);
             });
         }
         EmbeddingType::UBinary => {
-            let (_, cols, data) = output_bytes(pass, "UINT8", 1)?;
+            let (_, cols, data) = output_bytes(answer, name, "UINT8", 1)?;
             write_byte_rows(out, data, cols, |out, b| {
                 let _ = write!(out, "{b}");
             });
@@ -448,7 +469,7 @@ fn write_embedding_rows(out: &mut String, et: EmbeddingType, pass: &PassOutput) 
         EmbeddingType::Binary => {
             // sentence-transformers / Cohere define binary as ubinary - 128;
             // flipping bit 7 maps unsigned 0..=255 to signed -128..=127.
-            let (_, cols, data) = output_bytes(pass, "UINT8", 1)?;
+            let (_, cols, data) = output_bytes(answer, name, "UINT8", 1)?;
             write_byte_rows(out, data, cols, |out, b| {
                 let _ = write!(out, "{}", (b ^ 0x80) as i8);
             });
@@ -474,97 +495,5 @@ fn write_byte_rows(out: &mut String, data: &[u8], cols: usize, mut write_elem: i
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_all_fields_and_defaults() {
-        let r = parse(br#"{"model":"m","texts":["a","b"]}"#).unwrap();
-        assert_eq!(
-            r,
-            CohereEmbedRequest {
-                model: "m".into(),
-                texts: vec!["a".into(), "b".into()],
-                input_type: None,
-                embedding_types: vec![EmbeddingType::Float],
-                truncate: None,
-                output_dimension: None,
-            }
-        );
-        let r = parse(
-            br#"{"model":"m","texts":["x"],"input_type":"search_query","embedding_types":["float","int8","uint8","binary","ubinary","base64","float"],"truncate":"START","output_dimension":64}"#,
-        )
-        .unwrap();
-        assert_eq!(r.input_type, Some(InputType::SearchQuery));
-        assert_eq!(
-            r.embedding_types,
-            [
-                EmbeddingType::Float,
-                EmbeddingType::Int8,
-                EmbeddingType::Uint8,
-                EmbeddingType::Binary,
-                EmbeddingType::UBinary,
-                EmbeddingType::Base64,
-            ]
-        );
-        assert_eq!(r.truncate, Some(Truncate::Start));
-        assert_eq!(r.output_dimension, Some(64));
-        assert_eq!(r.quant_modes(), [QuantMode::Float, QuantMode::Int8, QuantMode::UBinary]);
-    }
-
-    #[test]
-    fn refuses_invalid_requests_by_name() {
-        for (body, says) in [
-            (r#"{"texts":["a"]}"#, "`model` is required"),
-            (r#"{"model":"m"}"#, "`texts` is required"),
-            (r#"{"model":"m","texts":[]}"#, "empty array"),
-            (r#"{"model":"m","texts":"a"}"#, "`texts` takes an array of strings"),
-            (r#"{"model":"m","texts":["a"],"input_type":"other"}"#, "input_type `other`"),
-            (r#"{"model":"m","texts":["a"],"embedding_types":[]}"#, "empty array"),
-            (r#"{"model":"m","texts":["a"],"embedding_types":["fp16"]}"#, "entry `fp16`"),
-            (r#"{"model":"m","texts":["a"],"truncate":"MIDDLE"}"#, "truncate `MIDDLE`"),
-            (r#"{"model":"m","texts":["a"],"output_dimension":"8"}"#, "`output_dimension` takes an integer"),
-            (r#"{"model":"m","texts":["a"],"extra":1}"#, "field `extra` is not one this route takes"),
-        ] {
-            let err = parse(body.as_bytes()).expect_err(body);
-            assert!(err.0.contains(says), "{body}: {}", err.0);
-        }
-    }
-
-    #[test]
-    fn warns_only_when_input_type_has_no_matching_prefix() {
-        let query_only = vec!["PROMPT_QUERY".to_string()];
-        assert_eq!(input_type_warning(None, &query_only), None);
-        assert_eq!(input_type_warning(Some(InputType::SearchQuery), &query_only), None);
-        assert!(input_type_warning(Some(InputType::SearchDocument), &query_only).unwrap().contains("ignored"));
-        assert!(input_type_warning(Some(InputType::Classification), &query_only).unwrap().contains("ignored"));
-        assert!(input_type_warning(Some(InputType::SearchQuery), &["PROMPT_NONE".into()]).is_some());
-    }
-
-    #[test]
-    fn int8_width_accepts_only_declared_bundle_widths() {
-        let widths = [768, 256, 64];
-        assert_eq!(int8_width(None, &widths), Some(768));
-        assert_eq!(int8_width(Some(0), &widths), Some(768));
-        assert_eq!(int8_width(Some(768), &widths), Some(768));
-        assert_eq!(int8_width(Some(256), &widths), Some(256));
-        assert_eq!(int8_width(Some(64), &widths), Some(64));
-        for invalid in [-1, 128, 769, 10_000_000_000, i64::MAX, i64::MIN] {
-            assert_eq!(int8_width(Some(invalid), &widths), None, "{invalid}");
-        }
-        assert_eq!(int8_width(None, &[]), None);
-        assert_eq!(int8_width(Some(0), &[]), None);
-        assert_eq!(int8_width(Some(64), &[]), None);
-
-        let r =
-            parse(br#"{"model":"m","texts":["x"],"embedding_types":["int8"],"output_dimension":9223372036854775807}"#)
-                .unwrap();
-        let unvalidated = r.to_infer(QuantMode::Int8, None);
-        assert_eq!(unvalidated.inputs.len(), 1);
-        assert_eq!(unvalidated.inputs[0].name, "texts");
-        let validated = r.to_infer(QuantMode::Int8, Some(64));
-        assert_eq!(validated.inputs.len(), 2);
-        assert_eq!(validated.inputs[1].name, "int8_ranges");
-        assert_eq!(validated.inputs[1].shape, [2, 64]);
-    }
-}
+#[path = "cohere_embed_tests.rs"]
+mod tests;

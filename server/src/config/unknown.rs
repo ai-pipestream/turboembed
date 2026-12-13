@@ -5,6 +5,7 @@
 //! material has the same character set as a flag name (#2133).
 
 pub(super) const KNOWN_FLAGS: &[&str] = &[
+    "--accept-terms",
     "--admin",
     "--admin-bearer-token",
     "--admin-bearer-token-file",
@@ -25,6 +26,8 @@ pub(super) const KNOWN_FLAGS: &[&str] = &[
     "--max-stream-bytes",
     "--metrics-listen",
     "--model",
+    "--otlp-endpoint",
+    "--otlp-protocol",
     "--pii-audit-endpoint",
     "--pii-audit-timeout-ms",
     "--pii-encryption-key",

@@ -411,6 +411,9 @@ where they choose a reading:
   the end is 54000 local seconds from midnight. For a dated clock, the
   end includes its date.
 - In Spanish queries, bare `mañana` selects all of tomorrow.
+  The hour in `hoy a las dos` selects 02:00 to 03:00 today just as
+  `hoy a las 2` does. In `hoy a las dos personas`, the number counts
+  people and the filter covers the whole day.
   `Por la mañana` and `en la mañana` select 08:00 to 12:00 without
   a date, and `mañana por la mañana` selects those hours tomorrow.
   On their own, `la mañana`, `de la mañana`, `esa mañana` and `esa
@@ -745,7 +748,9 @@ las siete` is a day and a time. Both bounds can name the hour unit.
 and `entre las 9 horas y las 14 horas` each give one five-hour range.
 In `pasó de las 9 horas a las 14 horas de espera`, the numbers measure
 waiting time and give two durations. A numbered day after `del` can stand
-alone or date a clock. `A las 14:00 del día 3 de mayo` is a single
+alone or date a clock. In queries, `a las 6 del quince` names 06:00 on
+the fifteenth. Both `a las 6 de dos de mayo` and `a las 6 del dos de mayo`
+name 06:00 on May 2. `A las 14:00 del día 3 de mayo` is a single
 mention at 14:00 on May 3. After `<`, `>`, `<=` or `>=` an article
 may come before a day or a clock (`< el lunes`, `> las 3 de la tarde`).
 Before a bare number it may be only `la` or `las`, and only where the

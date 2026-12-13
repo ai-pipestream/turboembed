@@ -24,9 +24,7 @@ bearer tokens when the server has any.
 These routes are an edge, not a second API ([AGENTS.md](../AGENTS.md)).
 
 - **gRPC first.** Each route is a thin adapter over a gRPC call the
-  server already answers (one call per request, except `POST /v2/embed`,
-  which runs one `ModelInfer` per distinct quantization requested, up to
-  three passes over the same texts). It computes nothing and adds no
+  server already answers, one call per request. It computes nothing and adds no
   feature: what a route needs is first in the gRPC call's own answer. The
   vectors of `POST /v1/embeddings` are the bytes `ModelInfer` answers for
   the same rows, and `server/tests/json_edge/parity.rs` holds them to
@@ -46,7 +44,7 @@ These routes are an edge, not a second API ([AGENTS.md](../AGENTS.md)).
 | Route | gRPC call it makes |
 |---|---|
 | `POST /v1/embeddings` | `inference.GRPCInferenceService/ModelInfer` ([kserve.md](kserve.md)) |
-| `POST /v2/embed` | `inference.GRPCInferenceService/ModelInfer` ([kserve.md](kserve.md)), one pass per distinct quantization (up to three) |
+| `POST /v2/embed` | `inference.GRPCInferenceService/ModelInfer` ([kserve.md](kserve.md)), once: the plain call for one group of types, else naming an output per group |
 | `GET /v1/models`, `GET /v1/models/{name}` | `turbo.result.v1.AnalysisService/Capabilities` ([grpc-analysis.md](grpc-analysis.md)) |
 | `POST /v1/rerank` | `turbo.result.v1.AnalysisService/RerankAndHighlight` ([grpc-analysis.md](grpc-analysis.md), Rerank and highlight) |
 | `POST /v1/chunks` | `turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive` ([grpc-analysis.md](grpc-analysis.md)) |
@@ -126,15 +124,18 @@ The request is a Cohere v2 embed request (`Content-Type: application/json`).
 | `model` | Required. The served model's name, as `GET /v1/models` lists it. | `model_name` |
 | `texts` | Required. Non-empty array of strings. | `texts` |
 | `input_type` | Optional: `"search_document"`, `"search_query"`, `"classification"`, or `"clustering"`. | `prompt_role` (`PROMPT_DOCUMENT`, `PROMPT_QUERY`, or `PROMPT_NONE`). Never invents a prefix; if the bundle declares no matching prefix, the field is ignored and `meta.warnings` says so. |
-| `embedding_types` | Optional non-empty array of `"float"`, `"int8"`, `"uint8"`, `"binary"`, `"ubinary"`, `"base64"`. Defaults to `["float"]`. | `quantization`: `QUANTIZE_NONE` (`float`, `base64`), `QUANTIZE_INT8` with `[-1.0, 1.0]` `int8_ranges` (`int8`, and `uint8` as `byte ^ 0x80`), `QUANTIZE_UBINARY` (`ubinary`, and `binary` as `ubinary - 128`, i.e. `(byte ^ 0x80) as i8`, matching `uint8` and sentence-transformers `quantize_embeddings`). |
-| `truncate` | Optional: `"NONE"`, `"START"`, or `"END"`. | `truncate`: `TRUNCATE_NONE`, `TRUNCATE_LEFT`, or `TRUNCATE_RIGHT` (absent uses `TRUNCATE_MODEL`). |
+| `embedding_types` | Optional non-empty array of `"float"`, `"int8"`, `"uint8"`, `"binary"`, `"ubinary"`, `"base64"`. Defaults to `["float"]`. | The requested outputs: `vectors` (`float`, `base64`), `vectors_int8` with `[-1.0, 1.0]` `int8_ranges` (`int8`, and `uint8` as `byte ^ 0x80`), `vectors_ubinary` (`ubinary`, and `binary` as `ubinary - 128`, i.e. `(byte ^ 0x80) as i8`, matching `uint8` and sentence-transformers `quantize_embeddings`). One group alone names none: it is the plain call, with `quantization` `QUANTIZE_INT8` or `QUANTIZE_UBINARY` for a code group, as a gRPC caller sends it. |
+| `truncate` | Optional: `"NONE"`, `"START"`, or `"END"`; absent or null is `"END"`, Cohere's default. | `truncate`: `TRUNCATE_NONE`, `TRUNCATE_LEFT`, or `TRUNCATE_RIGHT`. The route always sends it, so a request that leaves it out is cut at the end as Cohere cuts it, whatever the bundle's own `tokenizer.truncation` says. |
 | `output_dimension` | Optional integer Matryoshka width declared by the model. | `output_dim` |
 
-Any other field is refused by name with a 400. The route runs one
-`ModelInfer` pass per distinct quantization group in `embedding_types`
-(`float`/`base64`, `int8`/`uint8`, `ubinary`/`binary`): up to three
-encoder runs over the same texts, all held to one `grpc-timeout`
-deadline and counted once as a `ModelInfer` RPC. The answer carries `id`,
+Any other field is refused by name with a 400. The route makes one
+`ModelInfer`, so every type comes from one encoder run under the
+client's `grpc-timeout`. A request whose types fall in one group
+(`float`/`base64`, `int8`/`uint8`, `ubinary`/`binary`) makes the plain
+call for that group, which joins a batch as the same gRPC call does
+(grpc.md, Request batching). Types in two or more groups make one call
+naming one output per group (kserve.md, Several outputs from one run),
+which runs alone. The answer carries `id`,
 `embeddings` keyed by each requested type, `texts`, and `meta`
 (`api_version`, `billed_units.input_tokens`, `truncated_rows`, and `warnings`
 when `input_type` was ignored):
@@ -154,6 +155,14 @@ when `input_type` was ignored):
   }
 }
 ```
+
+The `int8` and `uint8` codes use the fixed `[-1.0, 1.0]` range in every
+dimension, not ranges calibrated on the model's vectors as Cohere's
+are. For a normalized vector most values lie near 0, so most codes land
+in a few buckets around 0 (the example's `[1, -6]`): the codes are there
+for wire compatibility, not for retrieval quality. For quantized
+retrieval, use `ubinary`, or ModelInfer's `vectors_int8` with ranges
+measured on your own corpus.
 
 ## GET /v1/models
 
@@ -332,7 +341,8 @@ the events of the stream as they happen are on the gRPC call.
 
 | Header | Meaning |
 |---|---|
-| `Authorization: Bearer TOKEN` | Required when the server has bearer tokens (`--bearer-token`, `--admin-bearer-token`): the tokens that open the route's gRPC call open the route. A missing or wrong token is a 401 on every path of the listener. |
+| `Authorization: Bearer TOKEN` | Required when the server has bearer tokens (`--bearer-token`, `--admin-bearer-token`): the tokens that open the route's gRPC call open the route. A missing or wrong token is a 401 on every API path of the listener. `GET /livez` and `GET /readyz` (and `GET /readyz?model=NAME`) are exempt and answer plain text with no model data. |
+| `traceparent` | Optional W3C trace context forwarded to `ModelInfer` when OTLP trace export is enabled ([grpc.md](grpc.md)). |
 | `x-turbo-priority: interactive` or `bulk` | The priority lane the request waits in for a session, as on gRPC ([grpc.md](grpc.md)). With the header absent, `POST /v1/embeddings` does not wait: a model with every session busy answers 429 at once (on a model with request batching it waits with the `bulk` calls instead). `POST /v1/rerank` and `POST /v1/chunks`, when they wait for a session, queue as `interactive`, as `RerankAndHighlight` and `AnalyzeDocumentProgressive` do; a rerank with no documents and chunks with `return_embeddings: false` take no session and do not wait. |
 | `grpc-timeout` | The request's deadline, in gRPC's own spelling (`500m` is 500 milliseconds, `2S` two seconds). A request still waiting or running when it passes is cut and answered 504. |
 
@@ -404,15 +414,12 @@ cannot mend is a 4xx.
 A request to a route is counted in `turbo_kserve_rpc_requests_total`
 and its latency histogram as the gRPC call the route makes, under the
 gRPC status code its answer stands for ([metrics.md](metrics.md)): a
-`POST /v1/embeddings` request is one `inference.GRPCInferenceService/ModelInfer`
-call, a `POST /v2/embed` request is also counted once as
-`inference.GRPCInferenceService/ModelInfer` even when `embedding_types`
-runs up to three `ModelInfer` quantization passes over the same texts, a
-rerank request is one
-`turbo.result.v1.AnalysisService/RerankAndHighlight` call and a chunks
-request is one `turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive`
-call. The per-model inference series count each underlying `ModelInfer`
-pass.
+`POST /v1/embeddings` or `POST /v2/embed` request is one
+`inference.GRPCInferenceService/ModelInfer` call (one forward pass in the
+per-model series, whatever `embedding_types` asks for), a rerank request
+is one `turbo.result.v1.AnalysisService/RerankAndHighlight` call and a
+chunks request is one
+`turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive` call.
 
 A request that makes no gRPC call is counted under the fixed
 `rpc_method="_OTHER"` label: `NOT_FOUND` for an unknown path,

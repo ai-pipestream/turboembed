@@ -364,7 +364,9 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
                 }
                 prev_d = k;
             }
-            if crate::lang_model::is_temporal_cursor_token(tok) {
+            if crate::lang_model::is_temporal_cursor_token(tok)
+                && !turbo_grammar::engine::lexer::in_address(text, s as usize, e as usize)
+            {
                 ft.get_or_insert(k);
                 lt = k;
             }
@@ -467,7 +469,9 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
             for (ix, sp) in sub.spans.iter() {
                 let mut m = sub.get(ix);
                 m.span = Span::new(sp.start + off, sp.end + off);
-                temporals.push(m);
+                if !turbo_grammar::engine::lexer::in_address(text, m.span.start as usize, m.span.end as usize) {
+                    temporals.push(m);
+                }
             }
         }
         Ok((money, quantities, temporals))

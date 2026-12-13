@@ -99,11 +99,14 @@ itself.
 | `--bearer-token-file PATH` | File holding a bearer token authorizing read/inference RPCs (trimmed); repeat for multiple files. | Off. |
 | `--admin-bearer-token TOKEN` | Constant-time SHA-256 bearer token authorizing both read/inference and state-mutating admin RPCs; repeat for multiple tokens. | Off. |
 | `--admin-bearer-token-file PATH` | File holding an admin bearer token authorizing both read/inference and state-mutating admin RPCs (trimmed); repeat for multiple files. | Off. |
-| `--metrics-listen ADDR:PORT` | Serve metrics on `GET /metrics` over HTTP, in the Prometheus text format (`0.0.4`) or OpenMetrics as the scraper asks ([metrics.md](metrics.md)). | Off. |
-| `--http-listen ADDR:PORT` | Answer the HTTP/JSON routes for outside callers, `POST /v1/embeddings` and `GET /v1/models` in the OpenAI spelling, `POST /v1/rerank` in the Cohere and Jina spelling and `POST /v1/chunks`, each an adapter over a gRPC call, under this server's TLS and bearer tokens ([http-json.md](http-json.md)). | Off. |
+| `--metrics-listen ADDR:PORT` | Serve metrics on `GET /metrics` over HTTP, in the Prometheus text format (`0.0.4`) or OpenMetrics as the scraper asks ([metrics.md](metrics.md)), plus plain-text HTTP probes on `GET /livez` and `GET /readyz`. | Off. |
+| `--http-listen ADDR:PORT` | Answer the HTTP/JSON routes for outside callers, `POST /v1/embeddings` and `GET /v1/models` in the OpenAI spelling, `POST /v1/rerank` in the Cohere and Jina spelling and `POST /v1/chunks`, each an adapter over a gRPC call, under this server's TLS and bearer tokens ([http-json.md](http-json.md)), plus unauthenticated `GET /livez` and `GET /readyz` probes. | Off. |
+| `--otlp-endpoint URL` | Export OpenTelemetry traces over OTLP to `URL` (`http://`, or `https://` with `http/protobuf`), or set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` / `OTEL_EXPORTER_OTLP_ENDPOINT`. | Off. |
+| `--otlp-protocol PROTO` | OTLP wire protocol: `http/protobuf` (default) or `grpc` (`http://` only), or set `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` / `OTEL_EXPORTER_OTLP_PROTOCOL`. | `http/protobuf`. |
 | `--batching SETTINGS` | Gather concurrent `ModelInfer` calls of a model into one device batch: `[model=NAME,]max_queue_delay_us=N[,preferred_batch_sizes=A:B:C][,max_queued_rows=N]`; repeat for more models (Request batching). | Off: every call takes its own session. |
-| `--config FILE` | Declarative JSON file listing served models (`models` array with `bundle`, `device`, `sessions`, optional `name`, `precision`, `max_batch`, `max_seq`, `batching`), an optional default `batching`, and optional analysis `profiles` ([grpc-analysis.md](grpc-analysis.md), Configured profiles; a file of profiles alone serves the models the flags name). Read once at startup, and not again for a request. Refused when missing, not a regular file, not JSON, or larger than `--max-message-bytes`. Unknown keys, and a model or batching target also given by `--model` or `--batching`, are refused. A flag that does not name that model leaves the file's values in place. Replaces `TURBO_KSERVE_CONFIG`. | Off. |
-| `--model SETTINGS` | One served model; repeat for more. | At least one model (from `--config`, `--model`, or `--bundle-dir`) is required unless `--admin` or `--zoo` is set. |
+| `--config FILE` | Declarative JSON file listing served models (`models` array with `bundle` or `id`, `device`, `sessions`, optional `name`, `precision`, `max_batch`, `max_seq`, `batching`), an optional default `batching`, and optional analysis `profiles` ([grpc-analysis.md](grpc-analysis.md), Configured profiles; a file of profiles alone serves the models the flags name). Read once at startup, and not again for a request. Refused when missing, not a regular file, not JSON, or larger than `--max-message-bytes`. Unknown keys, and a model or batching target also given by `--model` or `--batching`, are refused. A flag that does not name that model leaves the file's values in place. Replaces `TURBO_KSERVE_CONFIG`. | Off. |
+| `--model SETTINGS` | One served model; repeat for more. Its `id` setting, in place of `bundle`, names a zoo encoder bundle or a catalogue recipe the server fetches or seals before it starts (docs/kserve.md, Serving a model by id). | At least one model (from `--config`, `--model`, or `--bundle-dir`) is required unless `--admin` or `--zoo` is set. |
+| `--accept-terms` | A model named by `id` whose licence or terms need acceptance is accepted for `$USER` in the catalog's acceptance file, as `turbo-bundle --accept-terms` records it, instead of refused (docs/kserve.md, Serving a model by id). It has no variable. | Off: such a model is served only once accepted. |
 | `--bundle-dir DIR` | Discover immediate child directories containing `manifest.json` and serve each on `--bundle-device` with 1 session unless overridden by an explicit `--model` or `--config` model of the same name. | Off. |
 | `--bundle-device DEVICE` | The device `--bundle-dir` serves on, as `device` takes it (`cpu`, `cuda:0`, ...). Needs `--bundle-dir`. | Runtime device 0, refused when its number has moved (Device names and indices). |
 | `--max-message-bytes N` | The largest request message read; a larger one is refused with `RESOURCE_EXHAUSTED` before it is read. | 64 MiB. |
@@ -323,7 +326,10 @@ answers one `vectors` tensor (FP32, `[batch, dim]`) in
 `raw_output_contents[0]`, little-endian, row-major, as the library gives
 it. Its request parameters are the embedding options by their header
 names: `truncate`, `max_tokens`, `prompt_role`, `normalize`, `pooling`,
-`output_dim`; one left out is what the bundle says. A batch is one run:
+`output_dim`; one left out is what the bundle says. A request that names
+the outputs `vectors_int8` or `vectors_ubinary` (with or without
+`vectors`) gets each of them from the same one run (kserve.md, Several
+outputs from one run). A batch is one run:
 to embed many texts at once, send them in one request, up to the
 model's `session_info.max_batch`.
 
@@ -382,6 +388,40 @@ Bind it to loopback or a trusted internal interface. Every family, its
 labels, and the convention they follow are in [metrics.md](metrics.md):
 gRPC calls by method and status, and per served model the wait for a
 session apart from the device time of each forward pass.
+
+Both `--metrics-listen` and `--http-listen` also serve unauthenticated,
+plain-text HTTP health probes with no model data in the response:
+`GET /livez` returns `200 OK` (`ok`) while the process is up;
+`GET /readyz` returns `200 OK` (`ready`) under the same truth as
+`ServerReady` (not draining and every configured model loaded) and
+`503 Service Unavailable` (`not ready`) while loading or draining;
+`GET /readyz?model=NAME` answers the same truth as `ModelReady` for one
+served model.
+
+Optional OpenTelemetry trace export over OTLP is off by default and
+enabled with `--otlp-endpoint URL` (or
+`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` / `OTEL_EXPORTER_OTLP_ENDPOINT`)
+and `--otlp-protocol http/protobuf|grpc` (or
+`OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` / `OTEL_EXPORTER_OTLP_PROTOCOL`;
+service name from `OTEL_SERVICE_NAME`, default `turbo-kserve`). The
+endpoint must include a host. A protocol with no endpoint leaves export
+off, and an unknown protocol is refused. gRPC export takes `http://`
+endpoints only; startup refuses `https://` with `grpc`. HTTP export to
+an `https://` endpoint needs the `catalog-http` feature; without it
+startup refuses the configuration. Incoming W3C `traceparent` metadata
+(gRPC) and
+headers (HTTP) are honored so a caller's trace continues through the
+server. A `traceparent` whose sampled flag is unset is not recorded.
+Each `ModelInfer` call
+emits a server span (`inference.GRPCInferenceService/ModelInfer`) with
+child spans for `priority_queue_wait`, `session_acquire`,
+`tokenization`, `device_execution` (carrying `device.backend`,
+`device.name`, and `batch.size`), and `result_encoding`. Span attributes
+carry `model.name`, `model.revision`, `device.backend`, `device.name`,
+`device.precision`, and `turbo.code` on failure; they never carry
+request text or vectors. Spans are encoded directly with `prost` and
+exported asynchronously over `tonic` (gRPC) or HTTP/protobuf with no
+additional external crates.
 
 Pass `--http-listen ADDR:PORT` (`TURBO_KSERVE_HTTP_LISTEN`) to answer
 the HTTP/JSON routes of [http-json.md](http-json.md) on another
@@ -455,7 +495,8 @@ turbo-kserve --listen 0.0.0.0:8001 --model bundle=/models/e5,device=cuda:0,sessi
 What joins a batch: embedding calls that give `texts`, and rerank
 calls, on the same model, in the same priority lane, with the same
 parameters. Calls with token rows (`ids` and `mask`), calls with their
-own `int8_ranges`, extractive QA and every other RPC run as they do
+own `int8_ranges`, calls that name a code output (`vectors_int8`,
+`vectors_ubinary`), extractive QA and every other RPC run as they do
 without batching. A model whose sessions take one row is never batched,
 and no batch holds more rows than the session's `max_batch`. That is the
 bound on a fixed-shape device (the NPU, Hailo) too: its session takes
