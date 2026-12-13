@@ -44,6 +44,7 @@ pub struct QueryTimeAnnotator {
     phrase_ranges: Box<[(u32, u32)]>,
     common_phrases: Times,
     is_spanish: bool,
+    und_as_english: bool,
     config_hash: u64,
 }
 
@@ -56,6 +57,13 @@ impl QueryTimeAnnotator {
         Self::build(TimeAnnotator::spanish_for_queries(), reference, COMMON_ES_TIME_PHRASES, true)
     }
 
+    pub fn with_und_as_english(mut self) -> Self {
+        if !self.und_as_english {
+            self.config_hash ^= 0x0075_6e64_5f65_6e67;
+        }
+        self.und_as_english = true;
+        self
+    }
     fn build(
         mut inner: TimeAnnotator,
         reference: Option<DateTime>,
@@ -69,7 +77,16 @@ impl QueryTimeAnnotator {
         let (phrase_ranges, common_phrases) = build_common_phrases(&inner, phrases, reference);
         let salt = (phrases.len() as u64) | if is_spanish { 0x8000 } else { 0 };
         let config_hash = inner.config_hash() ^ salt.wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        Self { inner, reference, phrases, phrase_ranges, common_phrases, is_spanish, config_hash }
+        Self {
+            inner,
+            reference,
+            phrases,
+            phrase_ranges,
+            common_phrases,
+            is_spanish,
+            und_as_english: false,
+            config_hash,
+        }
     }
 }
 
@@ -96,6 +113,16 @@ impl Annotator for QueryTimeAnnotator {
             return Ok((Times::new(view.id()),));
         }
         let sole_english = self.is_spanish && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "eng");
+        let english_ago = self.und_as_english && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "und");
+        // A bare `ago` on und text in an English-default profile is the
+        // English duration cursor, not the agosto abbreviation, unless a
+        // number holds it as a date (`15 de ago`, `quince de ago`). It
+        // opens no window and joins no neighbour's window.
+        let ago_is_english_at = |idx: usize| {
+            english_ago
+                && with_lowercase(&text[starts[idx] as usize..ends[idx] as usize], |l| l == "ago")
+                && !crate::clock_window::beside_number(text, starts, ends, idx)
+        };
         let doc_ref = doc_date.and_then(|d| d.date).map(DateTime::midnight);
         let r = doc_ref.or(self.reference);
 
@@ -141,12 +168,14 @@ impl Annotator for QueryTimeAnnotator {
             let is_currency_num = has_digit && text.as_bytes().get(s.wrapping_sub(1)) == Some(&b'$');
             let num_time =
                 !self.is_spanish && !is_currency_num && (is_numeric_time_token(text, s, e) || (n <= 6 && has_digit));
+            let ago_is_english = ago_is_english_at(idx);
             // A token inside a web address opens no window, as the document lexer reads none there.
             let trig = !turbo_grammar::engine::lexer::in_address(text, s, e)
                 && if self.is_spanish {
-                    is_es_time_trigger(tok, sole_english)
-                        || crate::clock_window::spelled_day_after_clock(text, starts, ends, idx, sole_english)
-                        || joined_negation(tok).is_some_and(|at| is_es_time_trigger(&tok[at..], sole_english))
+                    (!ago_is_english
+                        && (is_es_time_trigger(tok, sole_english)
+                            || crate::clock_window::spelled_day_after_clock(text, starts, ends, idx, sole_english)
+                            || joined_negation(tok).is_some_and(|at| is_es_time_trigger(&tok[at..], sole_english))))
                         || crate::spanish_clock::spaced_hour(text, starts, ends, idx)
                         || crate::spanish_clock::joined_hour(tok)
                         || crate::spanish_clock::glued_hour_unit(tok)
@@ -180,6 +209,11 @@ impl Annotator for QueryTimeAnnotator {
             let token = |k: usize| &text[starts[k] as usize..ends[k] as usize];
             let in_time_context = |k: usize| {
                 if turbo_grammar::engine::lexer::in_address(text, starts[k] as usize, ends[k] as usize) {
+                    return false;
+                }
+                // A bare English ago stays free text: no neighbour's
+                // window may carry it to the Spanish grammar.
+                if ago_is_english_at(k) {
                     return false;
                 }
                 // Bare `final de ...` can start a time phrase. Within a

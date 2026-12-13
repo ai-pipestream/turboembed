@@ -380,6 +380,19 @@ pub(crate) fn spelled_day_after_clock(
     horizontal_gaps(text, starts, ends, last..end)
 }
 
+/// Whether a token with a digit or a spelled Spanish number word holds
+/// token `i`, directly or across a hyphen, slash, dot or `de`:
+/// `15 de ago`, `quince de ago`, `ago 2025`, `01-ago-2025`.
+pub(crate) fn beside_number(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    let tok = |k: usize| &text[starts[k] as usize..ends[k] as usize];
+    let joiner = |k: usize| matches!(tok(k), "-" | "/" | ".") || with_lowercase(tok(k), |w| w == "de" || w == "del");
+    let number = |k: usize| {
+        tok(k).bytes().any(|b| b.is_ascii_digit()) || with_lowercase(tok(k), crate::lang_model::is_es_day_number)
+    };
+    (0..i).rev().find(|&k| !joiner(k)).is_some_and(number)
+        || (i + 1..starts.len()).find(|&k| !joiner(k)).is_some_and(number)
+}
+
 #[cfg(test)]
 mod tests {
     use super::spelled_day_after_clock;
