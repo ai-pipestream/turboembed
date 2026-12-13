@@ -256,6 +256,7 @@ twice; `TURBO_KSERVE_MODELS` lists every model in one.
 | `TURBO_KSERVE_SINK_TYPED_VIEW` | `--sink-typed-view` |
 | `TURBO_KSERVE_SINK_SEARCH_PROJECTION` | `--sink-search-projection` (a switch, as `--sink-documents`) |
 | `TURBO_KSERVE_SINK_SEARCH_QUALITY` | `--sink-search-quality` (a switch, as `--sink-documents`) |
+| `TURBO_KSERVE_SINK_SEARCH_QUALITY_LANGUAGE` | `--sink-search-quality-language` |
 | `TURBO_KSERVE_CATALOG_DIR` | `--catalog-dir` |
 | `TURBO_KSERVE_CATALOG_INDEX` | `--catalog-index` |
 | `TURBO_KSERVE_CATALOG_STORE` | `--catalog-store` |

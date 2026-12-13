@@ -90,19 +90,23 @@ accuracy or hardware speed.
 ## Original and rewritten quality in a search projection
 
 `ProjectSearchDocument` answers the quality of a document per view, in
-`SearchDocumentProjection.quality.views`: the noise, artifact and text
-quality figures of the source text under the label `ORIGINAL`, and
-those of every view made from it (a normalization, a PII rewrite) under
-`REWRITTEN`. A consumer reads a figure together with its label, its
-`view_id` and its `lineage_views`, and never infers the measured text
-from the view the answer is on.
+`SearchDocumentProjection.quality.views`: the noise, artifact, whole-view
+text quality and per-region span quality (`SPAN_QUALITY`) figures of the
+source text under the label `ORIGINAL`, and those of every view made
+from it (a normalization, a PII rewrite) under `REWRITTEN`. Each
+`SearchSpanQualityRow` states `[span_start, span_end)` in the measured
+view's own coordinates (`SearchViewQuality.view_id`, bounded by
+`SearchViewQuality.text_len`) and the requested `OffsetMode`, never
+mapped onto `target_view`. A consumer reads a figure or region row
+together with its label, its `view_id` and its `lineage_views`, and
+never infers the measured text from the view the answer is on.
 
 The two are two measurements. Redacting a value changes character
-ratios, readability, lexical diversity and the noise and artifact
-counts, so a rewritten figure says nothing about the original document
-and an original figure says nothing about what an index of the rewrite
-holds. Both are heuristic signals about their own text. Neither is a
-calibrated accuracy measure.
+ratios, readability, lexical diversity, region boundaries and the noise
+and artifact counts, so a rewritten figure says nothing about the
+original document and an original figure says nothing about what an
+index of the rewrite holds. Both are heuristic signals about their own
+text. Neither is a calibrated accuracy measure.
 
 Where the figures come from:
 
@@ -128,13 +132,21 @@ Where the figures come from:
   `SearchProjectionAsk::measure_quality` in process,
   `--sink-search-quality` on the sink) measures the source view and the
   view the answer is on, where the document holds no measurement made
-  from that view alone. It writes instances named `search:original` and
-  `search:rewritten` on a copy of the document that lives for the one
-  answer. It reuses what the pipeline measured, in any state, and reuses
-  a view's own complete sentences and tokens. A view without them is
-  split by the rule sentence detector and the UAX #29 word tokenizer.
-  That is at most five linear passes over each of the two texts, and
-  none for a document measured on both views.
+  from that view alone. It writes `turbo:noise`, `turbo:artifacts`,
+  `turbo:text_quality` and `turbo:span_quality` instances named
+  `search:original` and `search:rewritten` on a copy of the document
+  that lives for the one answer. It reuses what the pipeline measured,
+  in any state, and reuses a view's own complete sentences and tokens.
+  A view without them is split by the rule sentence detector and the
+  UAX #29 word tokenizer. The fallback rule sentence detector chooses
+  its language from a complete `turbo:language` layer on the measured
+  view or on an ancestor view up to the source, then the request's
+  `quality_language` (`SearchProjectionAsk::quality_language`,
+  `--sink-search-quality-language`), then `"en"`; a valid language code
+  with no dedicated rule set falls back to the root rules (`und`), and
+  `ModelProvenance.config_hash` records which rules ran. That is at most
+  five linear passes over each of the two texts, and none for a document
+  measured on both views.
 
 What a consumer may read follows the PII disclosure of the answer, not
 the request for measuring. On a document holding PII the original's

@@ -43,7 +43,7 @@ use crate::proto::result::{
 };
 use crate::results::{MAX_GRAPH_BYTES, Wire, over};
 
-pub use validate::validate_search_projection;
+pub use validate::{validate_search_projection, validate_search_projection_on_doc};
 
 pub(crate) fn bad(message: impl Into<String>) -> Failure {
     Failure::new(TURBO_E_INVALID_ARGUMENT, 0, message)
@@ -216,6 +216,7 @@ pub fn document_to_search_projection_bound(
         analyzer_config_digest,
         disclosure,
         measure_quality: false,
+        quality_language: "",
     };
     document_to_search_projection_asked(doc_id, doc, &ask)
 }
@@ -236,6 +237,11 @@ pub struct SearchProjectionAsk<'a> {
     /// view alone ([`measure`], `#2416`). It grants nothing: `disclosure`
     /// gates what was measured here like anything else.
     pub measure_quality: bool,
+    /// Optional BCP 47 or ISO 639 language tag for the fallback rule
+    /// sentence detector when `measure_quality` splits a view with no
+    /// sentences and tokens of its own and `doc` carries no `turbo:language`
+    /// layer on that view or an ancestor view. Empty uses `"en"`.
+    pub quality_language: &'a str,
 }
 
 /// Projects `doc` as `ask` says. The direct call, the request handler and
@@ -245,8 +251,16 @@ pub fn document_to_search_projection_asked(
     doc: &Document,
     ask: &SearchProjectionAsk<'_>,
 ) -> Result<SearchDocumentProjection, Failure> {
-    let SearchProjectionAsk { target_view, offsets, binding, analyzer_config_digest, disclosure, measure_quality } =
-        *ask;
+    let SearchProjectionAsk {
+        target_view,
+        offsets,
+        binding,
+        analyzer_config_digest,
+        disclosure,
+        measure_quality,
+        quality_language,
+    } = *ask;
+    let fallback_language = measure::check_quality_language(quality_language).map_err(bad)?;
     check_binding(binding, "binding")?;
     if !analyzer_config_digest.is_empty() && analyzer_config_digest.len() != 32 {
         return Err(bad(format!(
@@ -267,7 +281,11 @@ pub fn document_to_search_projection_asked(
     let graph_bytes = exported.to_bytes().map_err(|e| bad(format!("document graph encode: {e}")))?;
     let (input, result) = identity::identities(doc, binding, &graph_bytes, disclosure);
     let views = identity::views(doc, disclosure);
-    let measured = if measure_quality { measure::measured(doc, target_view, disclosure) } else { Cow::Borrowed(doc) };
+    let measured = if measure_quality {
+        measure::measured(doc, target_view, disclosure, fallback_language)
+    } else {
+        Cow::Borrowed(doc)
+    };
     let doc: &Document = &measured;
 
     let target_text = view_ref.text();
@@ -317,7 +335,7 @@ pub fn document_to_search_projection_asked(
         entities: Some(entities),
         document_sketch,
     };
-    debug_assert!(validate_search_projection(&out).is_ok());
+    debug_assert!(validate_search_projection_on_doc(&out, doc).is_ok());
     Ok(out)
 }
 
@@ -410,6 +428,7 @@ pub fn project_search_document_under(
         analyzer_config_digest: &req.analyzer_config_digest,
         disclosure: &disclosure,
         measure_quality: req.measure_quality,
+        quality_language: &req.quality_language,
     };
     document_to_search_projection_asked(&req.doc_id, &doc, &ask)
 }

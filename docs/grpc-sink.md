@@ -50,8 +50,14 @@ in original source coordinates without decoding the binary graph. With
 and the projection's view are measured for `quality.views` where the
 document holds no measurement of them, under the sink's
 `--sink-pii-output` like everything else on the item
-(docs/grpc-analysis.md). The switch needs `--sink-search-projection`
-and costs the forwarding thread the passes that document describes.
+(docs/grpc-analysis.md), with `--sink-search-quality-language TAG`
+(`TURBO_KSERVE_SINK_SEARCH_QUALITY_LANGUAGE`,
+`SinkSearch::quality_language`) setting `quality_language` for the
+fallback rule sentence split when the document carries no
+`turbo:language` layer. `--sink-search-quality` needs
+`--sink-search-projection`, `--sink-search-quality-language` needs
+`--sink-search-quality`, and measuring costs the forwarding thread the
+passes that document describes.
 
 ## Forwarding
 

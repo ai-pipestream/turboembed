@@ -5,12 +5,12 @@
 //! The projection reads layer instances; it does not write to the
 //! caller's document. So the measuring is done on a copy of the document
 //! (a clone shares every layer), which gains `turbo:noise`,
-//! `turbo:artifacts` and `turbo:text_quality` instances named
-//! [`ORIGINAL`] on the source view and [`REWRITTEN`] on the target view.
-//! Each is written by its ordinary annotator, bound to the view it
-//! measures, so it has the provenance, lineage and status of any other
-//! instance and passes the same disclosure gate. Nothing is relabelled and
-//! no span is projected from one view to another.
+//! `turbo:artifacts`, `turbo:text_quality` and `turbo:span_quality`
+//! instances named [`ORIGINAL`] on the source view and [`REWRITTEN`] on
+//! the target view. Each is written by its ordinary annotator, bound to
+//! the view it measures, so it has the provenance, lineage and status of
+//! any other instance and passes the same disclosure gate. Nothing is
+//! relabelled and no span is projected from one view to another.
 //!
 //! What is measured, per view and kind:
 //!
@@ -20,12 +20,13 @@
 //!   failed) and not measured again. An instance on the view that was made
 //!   with another view's layers (a projected copy) is not a measurement of
 //!   this view's text, so the kind is measured beside it.
-//! - Text quality reads sentences and tokens. The view's own are used
-//!   when it has them (complete, on the view, made from it alone): the
-//!   first tokens in document order with the sentences they index, else
-//!   the first sentences. Otherwise the view is split by the rule
-//!   sentence detector and the UAX #29 word tokenizer, the steps
-//!   `turbo:sentences` and `turbo:tokens` run by default. Placeholders and
+//! - Text and span quality read sentences and tokens. The view's own are
+//!   used when it has them (complete, on the view, made from it alone):
+//!   the first tokens in document order with the sentences they index,
+//!   else the first sentences. Otherwise the view is split by the rule
+//!   sentence detector (for the language of the view's or an ancestor
+//!   view's `turbo:language` layer, else the request's `quality_language`,
+//!   else `"en"`) and the UAX #29 word tokenizer. Placeholders and
 //!   structure are read under the same rule and never made here.
 //!
 //! The cost is one pass over the view's text for each step that runs, on
@@ -40,7 +41,7 @@ use std::any::TypeId;
 use std::borrow::Cow;
 
 use turbo_analysis::{Bound, Document, Key, KeyId, Layer, Status, Step, View, ViewId};
-use turbo_analysis_layers::{Sentences, Structure, TextQuality, Tokens};
+use turbo_analysis_layers::{Language, Sentences, SpanQuality, Structure, TextQuality, Tokens};
 use turbo_normalize::artifacts::ArtifactDetector;
 use turbo_normalize::noise::NoiseScorer;
 use turbo_normalize_layers::{Artifacts, Noise, Placeholders, TextQualityAnnotator};
@@ -55,6 +56,44 @@ pub const ORIGINAL: &str = "search:original";
 /// The instance name of every layer measured here on a target view that
 /// is not the source.
 pub const REWRITTEN: &str = "search:rewritten";
+/// The fallback rule sentence detector language when neither the document
+/// nor the request names one.
+pub const DEFAULT_QUALITY_LANGUAGE: &str = "en";
+/// Maximum byte length of a caller-supplied language tag.
+pub const MAX_QUALITY_LANGUAGE_BYTES: usize = 64;
+
+/// Checks whether `tag` has the shape of a BCP 47 or ISO 639 language tag:
+/// a 2-to-8-letter ASCII primary subtag followed by optional `-` or `_`
+/// separated 1-to-8-character ASCII alphanumeric subtags.
+pub(crate) fn is_valid_language_tag(tag: &str) -> bool {
+    if tag.is_empty() || tag.len() > MAX_QUALITY_LANGUAGE_BYTES {
+        return false;
+    }
+    let mut parts = tag.split(['-', '_']);
+    let Some(primary) = parts.next() else { return false };
+    (2..=8).contains(&primary.len())
+        && primary.bytes().all(|b| b.is_ascii_alphabetic())
+        && parts.all(|p| (1..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric()))
+}
+
+/// Validates a caller-supplied `quality_language` field: empty means unset
+/// (`Ok(None)`), while malformed or control-character strings are refused.
+pub(crate) fn check_quality_language(raw: &str) -> Result<Option<&str>, String> {
+    if raw.is_empty() {
+        return Ok(None);
+    }
+    if raw.len() > MAX_QUALITY_LANGUAGE_BYTES || raw.chars().any(char::is_control) {
+        return Err(format!(
+            "quality_language ({} bytes) must be at most {MAX_QUALITY_LANGUAGE_BYTES} bytes without control characters",
+            raw.len()
+        ));
+    }
+    let tag = raw.trim();
+    if tag != raw || !is_valid_language_tag(tag) {
+        return Err(format!("quality_language ({} bytes) is not a valid BCP 47 or ISO 639 language tag", raw.len()));
+    }
+    Ok(Some(tag))
+}
 
 /// One view of a document, and how to tell what was made from it alone.
 struct Site<'a> {
@@ -95,6 +134,46 @@ impl Site<'_> {
         let made_on = self.doc.made_on(Key::<Tokens>::named(tokens).id());
         made_on.iter().find(|k| k.ty == TypeId::of::<Sentences>()).map(|k| k.name)
     }
+
+    /// Resolves the language for the fallback rule sentence detector on
+    /// `self.view`: a complete `turbo:language` layer on `self.view` or on
+    /// an ancestor view up to `ViewId::SOURCE` (preferring the default
+    /// instance on each view), then `fallback`, then `"en"`.
+    fn language<'b>(&'b self, fallback: Option<&'b str>) -> &'b str {
+        let best_of = |k: KeyId| -> Option<&'b str> {
+            if !matches!(self.doc.status(k), Some(Status::Complete)) {
+                return None;
+            }
+            let (code, _) = self.doc.get_key(&Key::<Language>::named(k.name))?.best()?;
+            let trimmed = code.trim();
+            is_valid_language_tag(trimmed).then_some(trimmed)
+        };
+        let mut cur = Some(self.view);
+        while let Some(v) = cur {
+            let def = Key::<Language>::DEFAULT.id();
+            if self.doc.present(def)
+                && self.gate.measured(self.doc, def).view == v
+                && let Some(code) = best_of(def)
+            {
+                return code;
+            }
+            for k in self.doc.layers().filter(|k| k.ty == TypeId::of::<Language>() && !k.name.is_empty()) {
+                if self.gate.measured(self.doc, k).view == v
+                    && let Some(code) = best_of(k)
+                {
+                    return code;
+                }
+            }
+            cur = view_of(self.doc, v).and_then(View::parent);
+        }
+        fallback.unwrap_or(DEFAULT_QUALITY_LANGUAGE)
+    }
+}
+
+fn view_of(doc: &Document, view: ViewId) -> Option<&View> {
+    doc.layers()
+        .filter(|k| k.ty == TypeId::of::<View>())
+        .find_map(|k| doc.get_key(&Key::<View>::named(k.name)).filter(|v| v.id() == view))
 }
 
 /// The instance name of the view `view` of `doc`.
@@ -110,7 +189,12 @@ fn view_name(doc: &Document, view: ViewId) -> Option<&'static str> {
 /// `doc` holds none made from that view alone and `disclosure` lets the
 /// view's text leave. A step that fails leaves its instance failed on
 /// the copy, with its error, like a failed pipeline step.
-pub(super) fn measured<'a>(doc: &'a Document, target: ViewId, disclosure: &Disclosure) -> Cow<'a, Document> {
+pub(super) fn measured<'a>(
+    doc: &'a Document,
+    target: ViewId,
+    disclosure: &Disclosure,
+    fallback_language: Option<&str>,
+) -> Cow<'a, Document> {
     let mut out = Cow::Borrowed(doc);
     if doc.layers().any(|k| k.name == ORIGINAL || k.name == REWRITTEN) {
         return out;
@@ -131,11 +215,13 @@ pub(super) fn measured<'a>(doc: &'a Document, target: ViewId, disclosure: &Discl
         if !site.holds::<Artifacts>() {
             let _ = Bound::new(ArtifactDetector::default()).read(0, text).write(0, name).run_one(out.to_mut());
         }
-        if !site.holds::<TextQuality>() {
+        let (need_text, need_span) = (!site.holds::<TextQuality>(), !site.holds::<SpanQuality>());
+        if need_text || need_span {
             let held = site.own::<Tokens>();
             let paired = held.and_then(|tokens| site.sentences_of(tokens));
             let sentences = paired.or_else(|| site.own::<Sentences>()).unwrap_or_else(|| {
-                let _ = Bound::new(RuleSentenceDetector::new("en")).read(0, text).write(0, name).run_one(out.to_mut());
+                let lang = site.language(fallback_language);
+                let _ = Bound::new(RuleSentenceDetector::new(lang)).read(0, text).write(0, name).run_one(out.to_mut());
                 name
             });
             let tokens = held.unwrap_or_else(|| {
@@ -152,6 +238,12 @@ pub(super) fn measured<'a>(doc: &'a Document, target: ViewId, disclosure: &Discl
                 .write(0, name)
                 .write(1, name);
             let _ = step.run_one(out.to_mut());
+            if !need_text {
+                out.to_mut().remove(Key::<TextQuality>::named(name).id());
+            }
+            if !need_span {
+                out.to_mut().remove(Key::<SpanQuality>::named(name).id());
+            }
         }
     }
     out
