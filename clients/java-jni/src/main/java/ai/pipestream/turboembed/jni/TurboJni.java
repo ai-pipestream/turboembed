@@ -81,5 +81,7 @@ final class TurboJni {
 
     static native byte[][] sessionInfoText(long session);
 
+    static native int sessionMaxBatch(long session);
+
     static native void sessionRelease(long session);
 }

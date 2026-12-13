@@ -501,6 +501,55 @@ class TurboEmbedSpringAiTest {
     }
 
     @Test
+    void inProcessEmbedSplitsByTheSessionLimitWithNoMaxBatchArgument() {
+        Path tinyBundle = repoRoot().resolve("testdata/tiny-bert-bundle");
+        List<String> inputs = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            inputs.add("text number " + i);
+        }
+        try (TurboSession session = TurboSession.open(tinyBundle, TurboSessionOptions.DEFAULT.withShape(8, 0));
+                TurboEmbedEmbeddingModel model =
+                        TurboEmbedEmbeddingModel.inProcess(session, TurboEmbedOptions.DEFAULT, false)) {
+            assertEquals(8, session.sessionMaxBatch());
+            assertEquals(64, session.modelInfo().maxBatch());
+            EmbeddingResponse resp = model.call(new EmbeddingRequest(inputs, null));
+            assertEquals(20, resp.getResults().size());
+            for (int i = 0; i < inputs.size(); i++) {
+                float[] alone = session.embed(List.of(inputs.get(i)))[0];
+                assertArrayEquals(alone, resp.getResults().get(i).getOutput(), 0.0f, "index " + i);
+                assertEquals(i, resp.getResults().get(i).getIndex());
+            }
+        }
+    }
+
+    @Test
+    void inProcessRerankSplitsByTheSessionLimitAndRecordsRuns() {
+        RecordingSession recording = new RecordingSession(8);
+        List<String> passages = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            passages.add("passage-" + i);
+        }
+        try (TurboEmbedReranker reranker = TurboEmbedReranker.inProcess(recording, TurboRerankOptions.DEFAULT, true)) {
+            assertEquals(64, recording.modelInfo().maxBatch());
+            assertEquals(8, recording.sessionMaxBatch());
+            float[] scores = reranker.rerank("query", passages);
+            assertEquals(List.of(8, 8, 4), recording.observedRerankBatches());
+            assertEquals(20, scores.length);
+            for (int i = 0; i < 20; i++) {
+                assertEquals(i, scores[i], 0.0f, "index " + i);
+            }
+        }
+        // An explicit limit a caller passes caps the runs instead of the session limit.
+        RecordingSession explicit = new RecordingSession(8);
+        try (TurboEmbedReranker reranker =
+                TurboEmbedReranker.inProcess(explicit, TurboRerankOptions.DEFAULT, true, 5)) {
+            float[] scores = reranker.rerank("query", passages);
+            assertEquals(List.of(5, 5, 5, 5), explicit.observedRerankBatches());
+            assertEquals(20, scores.length);
+        }
+    }
+
+    @Test
     void inProcessRerankRejectsAShortScoreVector() {
         try (TurboEmbedReranker reranker = TurboEmbedReranker.inProcess(
                 new StubSession(new float[] {0.5f}), TurboRerankOptions.DEFAULT, true)) {
@@ -682,6 +731,88 @@ class TurboEmbedSpringAiTest {
                     List.of(),
                     0,
                     0);
+        }
+
+        @Override
+        public int sessionMaxBatch() {
+            return 8;
+        }
+
+        @Override
+        public boolean isClosed() {
+            return closed;
+        }
+
+        @Override
+        public void close() {
+            closed = true;
+        }
+    }
+
+    /** A session whose model allows 64 rows and whose own limit is narrower. It refuses and records wide runs. */
+    private static final class RecordingSession implements TurboSession {
+        private final int limit;
+        private final List<Integer> observed = new ArrayList<>();
+        private boolean closed;
+
+        RecordingSession(int limit) {
+            this.limit = limit;
+        }
+
+        List<Integer> observedRerankBatches() {
+            return List.copyOf(observed);
+        }
+
+        @Override
+        public float[][] embed(List<String> texts, TurboEmbedOptions options) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public byte[][] embedCodes(List<String> texts, TurboEmbedOptions options) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public float[] rerank(String query, List<String> passages, TurboRerankOptions options) {
+            if (passages.size() > limit) {
+                throw new IllegalStateException(
+                        "TURBO_E_CAPACITY: pair count " + passages.size() + " exceeds max_batch " + limit);
+            }
+            observed.add(passages.size());
+            float[] scores = new float[passages.size()];
+            for (int i = 0; i < passages.size(); i++) {
+                scores[i] = Float.parseFloat(passages.get(i).substring("passage-".length()));
+            }
+            return scores;
+        }
+
+        @Override
+        public TurboModelInfo modelInfo() {
+            return new TurboModelInfo(
+                    0,
+                    TurboSessionOptions.Task.RERANK,
+                    4,
+                    TurboEmbedOptions.Pooling.MODEL,
+                    TurboEmbedOptions.Normalize.MODEL,
+                    64,
+                    64,
+                    0,
+                    "stub",
+                    "1",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    List.of(),
+                    0,
+                    0);
+        }
+
+        @Override
+        public int sessionMaxBatch() {
+            return limit;
         }
 
         @Override

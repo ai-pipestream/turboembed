@@ -57,6 +57,14 @@ public interface TurboSession extends AutoCloseable {
     /** What the model is and the device the session runs on. */
     TurboModelInfo modelInfo();
 
+    /**
+     * Rows one run on this session may take, as {@code turbo_session_get_info} reports it. This
+     * is the limit a run is held to, so it may be smaller than {@link TurboModelInfo#maxBatch()}
+     * when the session was opened narrower. A failure to read it is thrown, never replaced by the
+     * model's limit.
+     */
+    int sessionMaxBatch();
+
     /** Returns whether this session has released its native handles. */
     boolean isClosed();
 

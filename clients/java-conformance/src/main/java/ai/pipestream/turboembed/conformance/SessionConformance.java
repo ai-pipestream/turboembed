@@ -104,6 +104,19 @@ public abstract class SessionConformance {
     }
 
     @Test
+    public void sessionMaxBatchIsTheSessionsShape() {
+        try (TurboSession session = binding().openSession(
+                Testdata.tinyBertBundle(), TurboSessionOptions.DEFAULT.withShape(8, 0))) {
+            assertEquals(8, session.sessionMaxBatch());
+            assertEquals(64, session.modelInfo().maxBatch());
+        }
+        try (TurboSession session = binding().openSession(Testdata.tinyBertBundle())) {
+            assertEquals(64, session.sessionMaxBatch());
+            assertEquals(64, session.modelInfo().maxBatch());
+        }
+    }
+
+    @Test
     public void embedOptionsReachTheNativeWrite() {
         List<String> texts = List.of("hello world", "Café 🚀 東京");
         try (TurboSession session = binding().openSession(Testdata.tinyBertBundle())) {

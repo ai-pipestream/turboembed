@@ -276,7 +276,13 @@ final class LangChain4jTestSupport {
 
         @Override
         public TurboModelInfo modelInfo() {
-            return stubModelInfo(TurboSessionOptions.Task.RERANK, maxBatch);
+            // The model allows 64 rows. This session holds a run to maxBatch, as rerank enforces.
+            return stubModelInfo(TurboSessionOptions.Task.RERANK, 64);
+        }
+
+        @Override
+        public int sessionMaxBatch() {
+            return maxBatch;
         }
 
         @Override

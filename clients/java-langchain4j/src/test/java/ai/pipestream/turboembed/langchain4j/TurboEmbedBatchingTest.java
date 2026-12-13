@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ai.pipestream.turboembed.TurboAnalyzer;
 import ai.pipestream.turboembed.TurboRerankOptions;
 import ai.pipestream.turboembed.TurboSession;
+import ai.pipestream.turboembed.TurboSessionOptions;
 import ai.pipestream.turboembed.langchain4j.LangChain4jTestSupport.FakeInferenceService;
 import ai.pipestream.turboembed.langchain4j.LangChain4jTestSupport.LoopbackGrpc;
 import ai.pipestream.turboembed.langchain4j.LangChain4jTestSupport.StubRerankSession;
@@ -89,6 +90,49 @@ class TurboEmbedBatchingTest {
             for (int i = 0; i < docEmbedded.size(); i++) {
                 assertEquals(i, docEmbedded.get(i).segment().metadata().getInteger(TurboEmbedDocumentSplitter.META_CHUNK_INDEX));
                 assertEquals(model.dimension(), docEmbedded.get(i).embedding().dimension());
+            }
+        }
+    }
+
+    @Test
+    void inProcessEmbedAndScoreSplitByTheSessionLimitNotTheModelLimit(@TempDir Path tempDir) throws Exception {
+        Path tinyBundle = repoRoot().resolve("testdata/tiny-bert-bundle");
+        List<String> texts = new ArrayList<>();
+        List<TextSegment> segments = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            String text = "text number " + i;
+            texts.add(text);
+            segments.add(TextSegment.from(text));
+        }
+        try (TurboSession session = TurboSession.open(tinyBundle, TurboSessionOptions.DEFAULT.withShape(8, 0));
+                TurboEmbedEmbeddingModel model = TurboEmbedEmbeddingModel.inProcess(session)) {
+            assertEquals(8, session.sessionMaxBatch());
+            assertEquals(64, session.modelInfo().maxBatch());
+            Response<List<Embedding>> resp = model.embedAll(segments);
+            assertEquals(20, resp.content().size());
+            for (int i = 0; i < texts.size(); i++) {
+                float[] alone = session.embed(List.of(texts.get(i)))[0];
+                assertArrayEquals(alone, resp.content().get(i).vector(), 0.0f, "index " + i);
+            }
+        }
+
+        Path rerankBundle = createTempRerankBundle(tempDir.resolve("rerank-wide-bundle"), 64);
+        List<String> passages = new ArrayList<>();
+        List<TextSegment> passageSegments = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            String passage = "Candidate passage number " + i + " about Paris in France.";
+            passages.add(passage);
+            passageSegments.add(TextSegment.from(passage));
+        }
+        try (TurboSession session = TurboSession.open(rerankBundle, TurboSessionOptions.DEFAULT.withShape(8, 0));
+                TurboEmbedScoringModel scorer = TurboEmbedScoringModel.inProcess(session)) {
+            assertEquals(8, session.sessionMaxBatch());
+            assertEquals(64, session.modelInfo().maxBatch());
+            Response<List<Double>> resp = scorer.scoreAll(passageSegments, "What is France?");
+            assertEquals(20, resp.content().size());
+            for (int i = 0; i < passages.size(); i++) {
+                float alone = session.rerank("What is France?", List.of(passages.get(i)))[0];
+                assertEquals(alone, resp.content().get(i), 1e-6, "index " + i);
             }
         }
     }

@@ -1,6 +1,5 @@
 package ai.pipestream.turboembed.langchain4j;
 
-import ai.pipestream.turboembed.TurboModelInfo;
 import ai.pipestream.turboembed.TurboSession;
 import inference.GRPCInferenceServiceGrpc.GRPCInferenceServiceBlockingStub;
 import inference.OpenInferenceGrpc.ModelMetadataRequest;
@@ -82,13 +81,11 @@ final class BatchSupport {
         }
 
         private int readInProcessMaxBatch() {
-            TurboModelInfo info = session.modelInfo();
-            if (info == null || info.maxBatch() <= 0) {
-                throw new IllegalStateException(
-                        "session modelInfo maxBatch must be positive, got "
-                                + (info == null ? "null" : info.maxBatch()));
+            int limit = session.sessionMaxBatch();
+            if (limit <= 0) {
+                throw new IllegalStateException("session sessionMaxBatch must be positive, got " + limit);
             }
-            return info.maxBatch();
+            return limit;
         }
 
         private int readRemoteMaxBatch() {

@@ -22,25 +22,40 @@ public final class TurboEmbedReranker implements AutoCloseable {
     private final boolean ownsSession;
     private final GRPCInferenceServiceBlockingStub stub;
     private final String modelName;
+    private final Integer maxBatch;
 
     private TurboEmbedReranker(
             TurboSession session,
             TurboRerankOptions options,
             boolean ownsSession,
             GRPCInferenceServiceBlockingStub stub,
-            String modelName) {
+            String modelName,
+            Integer maxBatch) {
         this.session = session;
         this.options = options;
         this.ownsSession = ownsSession;
         this.stub = stub;
         this.modelName = modelName;
+        this.maxBatch = maxBatch;
     }
 
     public static TurboEmbedReranker inProcess(
             TurboSession session, TurboRerankOptions options, boolean ownsSession) {
+        return inProcess(session, options, ownsSession, null);
+    }
+
+    /**
+     * Creates an in-process reranker over {@code session}. A non-null {@code maxBatch} must be
+     * positive and caps each run, and a null one reads the limit from the session.
+     */
+    public static TurboEmbedReranker inProcess(
+            TurboSession session, TurboRerankOptions options, boolean ownsSession, Integer maxBatch) {
         Objects.requireNonNull(session, "session");
         Objects.requireNonNull(options, "options");
-        return new TurboEmbedReranker(session, options, ownsSession, null, null);
+        if (maxBatch != null && maxBatch <= 0) {
+            throw new IllegalArgumentException("maxBatch must be positive when given");
+        }
+        return new TurboEmbedReranker(session, options, ownsSession, null, null, maxBatch);
     }
 
     public static TurboEmbedReranker remote(GRPCInferenceServiceBlockingStub stub, String modelName) {
@@ -48,7 +63,18 @@ public final class TurboEmbedReranker implements AutoCloseable {
         if (modelName == null || modelName.isBlank()) {
             throw new IllegalArgumentException("modelName must be non-blank");
         }
-        return new TurboEmbedReranker(null, null, false, stub, modelName);
+        return new TurboEmbedReranker(null, null, false, stub, modelName, null);
+    }
+
+    private int inProcessMaxBatch() {
+        if (maxBatch != null) {
+            return maxBatch;
+        }
+        int limit = session.sessionMaxBatch();
+        if (limit <= 0) {
+            throw new IllegalStateException("session sessionMaxBatch must be positive, got " + limit);
+        }
+        return limit;
     }
 
     /** Scores {@code passages} against {@code query}, returning one float score per passage. */
@@ -59,11 +85,17 @@ public final class TurboEmbedReranker implements AutoCloseable {
             return new float[0];
         }
         if (session != null) {
-            float[] scores = session.rerank(query, passages, options);
-            if (scores == null || scores.length != passages.size()) {
-                throw new IllegalStateException(
-                        "session returned " + (scores == null ? "no" : scores.length) + " scores for " + passages.size()
-                                + " passages");
+            int limit = inProcessMaxBatch();
+            float[] scores = new float[passages.size()];
+            for (int start = 0; start < passages.size(); start += limit) {
+                List<String> batch = passages.subList(start, Math.min(start + limit, passages.size()));
+                float[] batchScores = session.rerank(query, batch, options);
+                if (batchScores == null || batchScores.length != batch.size()) {
+                    throw new IllegalStateException(
+                            "session returned " + (batchScores == null ? "no" : batchScores.length) + " scores for "
+                                    + batch.size() + " passages");
+                }
+                System.arraycopy(batchScores, 0, scores, start, batchScores.length);
             }
             return scores;
         }

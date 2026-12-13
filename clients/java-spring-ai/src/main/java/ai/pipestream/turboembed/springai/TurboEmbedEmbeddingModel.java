@@ -38,6 +38,7 @@ public final class TurboEmbedEmbeddingModel extends AbstractEmbeddingModel imple
     private final ManagedChannel ownedChannel;
     private final String modelName;
     private final int knownDimension;
+    private final Integer maxBatch;
     private volatile boolean closed;
 
     private TurboEmbedEmbeddingModel(
@@ -47,7 +48,8 @@ public final class TurboEmbedEmbeddingModel extends AbstractEmbeddingModel imple
             GRPCInferenceServiceBlockingStub stub,
             ManagedChannel ownedChannel,
             String modelName,
-            int knownDimension) {
+            int knownDimension,
+            Integer maxBatch) {
         this.session = session;
         this.options = options;
         this.ownsSession = ownsSession;
@@ -55,15 +57,29 @@ public final class TurboEmbedEmbeddingModel extends AbstractEmbeddingModel imple
         this.ownedChannel = ownedChannel;
         this.modelName = modelName;
         this.knownDimension = knownDimension;
+        this.maxBatch = maxBatch;
     }
 
     /** Creates an in-process embedding model over {@code session}. */
     public static TurboEmbedEmbeddingModel inProcess(
             TurboSession session, TurboEmbedOptions options, boolean ownsSession) {
+        return inProcess(session, options, ownsSession, null);
+    }
+
+    /**
+     * Creates an in-process embedding model over {@code session}. A non-null {@code maxBatch}
+     * must be positive and caps each run, and a null one reads the limit from the session.
+     */
+    public static TurboEmbedEmbeddingModel inProcess(
+            TurboSession session, TurboEmbedOptions options, boolean ownsSession, Integer maxBatch) {
         Objects.requireNonNull(session, "session");
         Objects.requireNonNull(options, "options");
+        if (maxBatch != null && maxBatch <= 0) {
+            throw new IllegalArgumentException("maxBatch must be positive when given");
+        }
         int dim = options.outputDim() > 0 ? options.outputDim() : session.modelInfo().dim();
-        return new TurboEmbedEmbeddingModel(session, options, ownsSession, null, null, session.modelInfo().modelId(), dim);
+        return new TurboEmbedEmbeddingModel(
+                session, options, ownsSession, null, null, session.modelInfo().modelId(), dim, maxBatch);
     }
 
     /** Creates a remote embedding model calling {@code ModelInfer} on {@code stub}. */
@@ -73,7 +89,18 @@ public final class TurboEmbedEmbeddingModel extends AbstractEmbeddingModel imple
         if (modelName == null || modelName.isBlank()) {
             throw new IllegalArgumentException("modelName must be non-blank");
         }
-        return new TurboEmbedEmbeddingModel(null, null, false, stub, ownedChannel, modelName, dimension);
+        return new TurboEmbedEmbeddingModel(null, null, false, stub, ownedChannel, modelName, dimension, null);
+    }
+
+    private int inProcessMaxBatch() {
+        if (maxBatch != null) {
+            return maxBatch;
+        }
+        int limit = session.sessionMaxBatch();
+        if (limit <= 0) {
+            throw new IllegalStateException("session sessionMaxBatch must be positive, got " + limit);
+        }
+        return limit;
     }
 
     @Override
@@ -84,14 +111,19 @@ public final class TurboEmbedEmbeddingModel extends AbstractEmbeddingModel imple
             return new EmbeddingResponse(List.of(), new EmbeddingResponseMetadata(modelName, new DefaultUsage(0, 0, 0)));
         }
         if (session != null) {
-            float[][] rows = session.embed(inputs, options);
-            if (rows.length != inputs.size()) {
-                throw new IllegalStateException(
-                        "Embedding session returned " + rows.length + " rows for " + inputs.size() + " inputs");
-            }
-            List<Embedding> out = new ArrayList<>(rows.length);
-            for (int i = 0; i < rows.length; i++) {
-                out.add(new Embedding(rows[i], i));
+            int limit = inProcessMaxBatch();
+            List<Embedding> out = new ArrayList<>(inputs.size());
+            for (int start = 0; start < inputs.size(); start += limit) {
+                List<String> batch = inputs.subList(start, Math.min(start + limit, inputs.size()));
+                float[][] rows = session.embed(batch, options);
+                if (rows == null || rows.length != batch.size()) {
+                    throw new IllegalStateException(
+                            "Embedding session returned " + (rows == null ? "no" : rows.length) + " rows for "
+                                    + batch.size() + " inputs");
+                }
+                for (float[] row : rows) {
+                    out.add(new Embedding(row, out.size()));
+                }
             }
             return new EmbeddingResponse(out, new EmbeddingResponseMetadata(modelName, new DefaultUsage(0, 0, 0)));
         }
