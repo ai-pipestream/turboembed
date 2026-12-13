@@ -46,19 +46,23 @@ pub trait Transport {
     /// of the file's address, at most [`most_bytes`] of it. For a file
     /// with further locations ([`File::locations`]), each is asked in
     /// order and the first whose bytes verify as the file is handed over,
-    /// unpacked; when none does, the error names what each one said.
+    /// unpacked; when none does, the error names what each one said. The
+    /// first location is the file's own address, which the zoo names
+    /// when it wraps the error, so that failure is joined bare and each
+    /// further location carries its own address.
     fn get_file(&self, artifact: &Artifact, file: &File) -> Result<Vec<u8>, String> {
         if file.also.is_empty() {
             return self.get(&file.url, most_bytes(file));
         }
         let mut failed = Vec::new();
-        for url in file.locations() {
+        for (at, url) in file.locations().enumerate() {
             let held = self.get(url, most_bytes(file)).and_then(|bytes| {
                 let bytes = unpack(artifact, file, bytes).map_err(|e| e.to_string())?;
                 verify(artifact, file, &bytes).map(|()| bytes).map_err(|e| e.to_string())
             });
             match held {
                 Ok(bytes) => return Ok(bytes),
+                Err(e) if at == 0 => failed.push(e),
                 Err(e) => failed.push(format!("{url}: {e}")),
             }
         }
@@ -512,5 +516,73 @@ czkEzHeFhYU=\n\
         assert!(Mirror::new("https://mirror.internal/zoo#tenant=x", super::Offline).is_err());
         assert!(Mirror::new("https://mirror.internal/zoo#", super::Offline).is_err());
         assert!(Mirror::new("https://mirror.internal/zoo%3Ftenant=x%23part", super::Offline).is_ok());
+    }
+
+    /// Answers every request with `status` and no body, on its own thread.
+    fn serve_status(status: &'static str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for conn in listener.incoming() {
+                let Ok(mut conn) = conn else { continue };
+                for line in BufReader::new(conn.try_clone().unwrap()).lines() {
+                    if line.map_or(true, |l| l.is_empty()) {
+                        break;
+                    }
+                }
+                let _ = conn.write_all(
+                    format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes(),
+                );
+            }
+        });
+        addr
+    }
+
+    /// The production agent's settings over plain HTTP to the local
+    /// address paired with each indexed one.
+    struct Routed(ureq::Agent, Vec<(&'static str, String)>);
+
+    impl Transport for Routed {
+        fn get(&self, url: &Url, size: u64) -> Result<Vec<u8>, String> {
+            read(&self.0, &self.1.iter().find(|(at, _)| *at == url.as_str()).unwrap().1, size)
+        }
+    }
+
+    #[test]
+    fn a_fetch_failing_at_every_location_names_each_address_once() {
+        let first = "https://first.example.org/hello.txt";
+        let second = "https://second.example.org/copies/hello.txt";
+        let base = serve_status("500 Internal Server Error");
+        let routed =
+            Routed(config().build().into(), vec![(first, format!("{base}/one")), (second, format!("{base}/two"))]);
+        let index = |rest: &str| {
+            let json = format!(
+                r#"{{"zoo_version": 1, "artifacts": [{{"id": "hello", "kind": "KIND_LEXICON", "format": "FORMAT_TEXT",
+                  "version": "1", "license": "Apache-2.0", "license_terms": "https://first.example.org/LICENSE",
+                  "trained_on": [], "class": "CLASS_PERMISSIVE", "attribution": "Example attribution.",
+                  "files": [{{"path": "hello.txt", "url": "{first}"{rest}, "size": {}, "sha256": "{}", "sha512": "{}"}}]}}]}}"#,
+                HELLO.len(),
+                Sha256::of(HELLO),
+                Sha512::of(HELLO)
+            );
+            Index::parse(json.as_bytes()).unwrap()
+        };
+        let user: UserId = "alice".parse().unwrap();
+        let fetch = |name: &str, index: Index| {
+            let dir = turbo_scratch::Scratch::at(
+                std::env::temp_dir().join(format!("turbo-zoo-{name}-{}", std::process::id())),
+            );
+            let zoo = Zoo::new(index, dir.to_path_buf(), Policy::default(), &routed);
+            zoo.fetch("hello", &user, &Acceptances::default()).map(|_| ()).map_err(|e| e.to_string())
+        };
+        let err = fetch("every-location", index(&format!(r#", "also": ["{second}"]"#))).unwrap_err();
+        assert_eq!(err.matches(first).count(), 1, "{err}");
+        assert_eq!(err.matches(second).count(), 1, "{err}");
+        assert!(err.starts_with(&format!("GET {first}: ")), "{err}");
+        assert!(err.contains(&format!("; {second}: ")), "{err}");
+        assert_eq!(err.matches("500").count(), 2, "{err}");
+        let inner = routed.get(&Url::from_str(first).unwrap(), HELLO.len() as u64).unwrap_err();
+        let err = fetch("one-location", index("")).unwrap_err();
+        assert_eq!(err, format!("GET {first}: {inner}"));
     }
 }

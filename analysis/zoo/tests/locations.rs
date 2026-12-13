@@ -7,7 +7,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use turbo_zoo::{Acceptances, Index, LicenceClass, Mirror, Policy, Sha256, Sha512, Transport, Url, UserId, Zoo};
+use turbo_zoo::{
+    Acceptances, Index, LicenceClass, Mirror, Policy, Sha256, Sha512, Sources, Transport, Url, UserId, Zoo,
+};
 
 const TEXT: &[u8] = b"hello hello hello\n";
 const OTHER: &[u8] = b"hello hello HELLO\n";
@@ -123,7 +125,35 @@ fn a_second_location_serving_other_bytes_is_refused_and_nothing_is_kept() {
     let e = got.unwrap_err();
     assert!(e.contains(&format!("{FIRST}: connection refused")), "{e}");
     assert!(e.contains(SECOND) && e.contains("SHA-256"), "{e}");
+    assert_eq!(e.matches(FIRST).count(), 1, "{e}");
+    assert_eq!(e.matches(SECOND).count(), 1, "{e}");
     assert!(!kept);
+}
+
+#[test]
+fn when_every_location_fails_each_address_is_named_once_and_the_first_at_the_front() {
+    let hosts = Hosts::new(&[]);
+    let (got, kept) = fetch("every-location", permissive(&also(&[SECOND, THIRD])), &hosts);
+    assert_eq!(
+        got.unwrap_err(),
+        format!("GET {FIRST}: connection refused; {SECOND}: connection refused; {THIRD}: connection refused")
+    );
+    assert!(!kept);
+    assert_eq!(hosts.asked(), [FIRST, SECOND, THIRD]);
+}
+
+#[test]
+fn through_a_source_list_each_address_is_still_named_once() {
+    let sources = Sources::new().then("only", Hosts::new(&[]));
+    let (got, _) = fetch("sources-once", permissive(&also(&[SECOND])), &sources);
+    assert_eq!(got.unwrap_err(), format!("GET {FIRST}: only: connection refused; {SECOND}: connection refused"));
+}
+
+#[test]
+fn through_a_mirror_each_indexed_address_is_named_once_when_every_location_fails() {
+    let mirror = Mirror::new("https://mirror.example.org/zoo", Hosts::new(&[])).unwrap();
+    let (got, _) = fetch("mirror-once", permissive(&also(&[SECOND])), &mirror);
+    assert_eq!(got.unwrap_err(), format!("GET {FIRST}: connection refused; {SECOND}: connection refused"));
 }
 
 #[test]
