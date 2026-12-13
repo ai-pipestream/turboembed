@@ -473,6 +473,11 @@ fn starts_ambiguous(ctx: &Ctx<'_>, dim: Dim) -> bool {
 
 /// Whether a candidate stands as a mention in its context.
 fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
+    // The lexeme stream hides a skipped web-address chunk, but a match
+    // spanning it would surface the address, so it joins no two times.
+    if ctx.has_skipped_address() {
+        return false;
+    }
     let before = ctx.before().map(|p| ctx.word(p));
     let after = ctx.after().map(|a| ctx.word(a));
     // Not inside a run of numbers joined by hyphens or slashes: a phone
