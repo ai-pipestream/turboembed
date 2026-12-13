@@ -129,11 +129,17 @@ size, SHA-256 and SHA-512 before it is written, into the zoo cache at
 
 The server seals a catalogue recipe itself only for a static model (the
 potion models), whose reference the bundle tool computes in Rust with no
-container. Its upstream files are fetched over HTTPS from the recipe's
-own address at the commit it pins (not through the catalog's store or
-transport), each held to the SHA-256 the recipe pins, then staged,
-referenced, sealed and verified as `turbo-bundle make` does, in a
-working directory of its own beside the cache (`.partial.<pid>.<n>`,
+container. When `--catalog-store` is set and the recipe's licence class
+allows redistribution, each pinned upstream file is read from
+`blobs/sha256/<hex>` in that store first and held to the SHA-256 the
+recipe pins; only a store miss or a blob that fails the check goes over
+HTTPS to the recipe's own address at the commit it pins, and a verified
+download is then kept in the store under `blobs/sha256/<hex>`. A
+`CLASS_LOCAL_ONLY` recipe (non-commercial terms or a restricted-terms
+notice) never reads or writes the store and fetches from its upstream
+address directly. Once every upstream file is verified, the bundle is
+staged, referenced, sealed and verified as `turbo-bundle make` does, in
+a working directory of its own beside the cache (`.partial.<pid>.<n>`,
 removed after), and renamed whole to `bundles/<model>-<sha256>` under the
 catalog directory, else the zoo home. While it works the start holds a
 lock on `.partial.<pid>.<n>.lock`; a start killed mid-seal leaves its

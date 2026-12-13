@@ -80,7 +80,7 @@ pub fn fetch_with(recipe: &Recipe, dir: &Path, consent: &Consent) -> Result<()> 
     let class = crate::licence::check_fetch_with(&recipe.manifest, consent)?;
     crate::licence::check_notice_with(recipe, consent)?;
     let mut files = serde_json::Map::new();
-    for (path, hash) in download(recipe, dir, &get)? {
+    for (path, hash) in download(recipe, dir, &|u| get(&u.url))? {
         println!("{hash}  {path}");
         files.insert(path, hash.into());
     }
@@ -98,12 +98,17 @@ pub fn fetch_with(recipe: &Recipe, dir: &Path, consent: &Consent) -> Result<()> 
 }
 
 /// Every upstream file of `recipe` into `dir` at its upstream path, each
-/// asked of `get` by its address, with each path's SHA-256 in recipe
-/// order. Checks no licence: the caller has. A file already there is kept
-/// only when its hash is pinned and matches; an unpinned one is fetched
-/// again, so a directory left from another commit is never used. Fetched
-/// bytes that are not the pinned ones are refused before they are written.
-pub fn download(recipe: &Recipe, dir: &Path, get: &dyn Fn(&str) -> Result<Vec<u8>>) -> Result<Vec<(String, String)>> {
+/// asked of `get` by its fetch plan entry, with each path's SHA-256 in
+/// recipe order. Checks no licence: the caller has. A file already there is
+/// kept only when its hash is pinned and matches; an unpinned one is
+/// fetched again, so a directory left from another commit is never used.
+/// Fetched bytes that are not the pinned ones are refused before they are
+/// written.
+pub fn download(
+    recipe: &Recipe,
+    dir: &Path,
+    get: &dyn Fn(&FetchFile) -> Result<Vec<u8>>,
+) -> Result<Vec<(String, String)>> {
     let mut files = Vec::new();
     for u in plan(recipe)? {
         let dest = dir.join(&u.path);
@@ -111,7 +116,7 @@ pub fn download(recipe: &Recipe, dir: &Path, get: &dyn Fn(&str) -> Result<Vec<u8
         let hash = match (&have, &u.sha256) {
             (Some(h), Some(want)) if h == want => h.clone(),
             _ => {
-                let bytes = get(&u.url)?;
+                let bytes = get(&u)?;
                 let h = sha256_hex(&bytes);
                 if let Some(want) = &u.sha256
                     && &h != want
@@ -334,7 +339,7 @@ mod tests {
         let agent = test_agent();
         let d = dir("stalled");
         let started = std::time::Instant::now();
-        let e = download(&recipe_at(&base), &d, &|u| get_with(&agent, u)).unwrap_err();
+        let e = download(&recipe_at(&base), &d, &|u| get_with(&agent, &u.url)).unwrap_err();
         assert!(started.elapsed() < std::time::Duration::from_millis(1500), "waited {:?}: {e}", started.elapsed());
         assert!(e.contains(&want_url), "{e}");
         assert!(e.to_ascii_lowercase().contains("timeout"), "{e}");
@@ -364,7 +369,7 @@ mod tests {
         let agent = test_agent();
         let d = dir("trickle");
         let started = std::time::Instant::now();
-        let files = download(&recipe_at(&base), &d, &|u| get_with(&agent, u)).unwrap();
+        let files = download(&recipe_at(&base), &d, &|u| get_with(&agent, &u.url)).unwrap();
         server.join().unwrap();
         assert!(started.elapsed() > std::time::Duration::from_millis(400), "took {:?}", started.elapsed());
         assert_eq!(files, vec![("file.bin".to_string(), sha256_hex(&payload))]);

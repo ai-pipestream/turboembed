@@ -17,7 +17,7 @@ use crate::index::{Artifact, File, Url};
 const DEFAULT_REGION: &str = "us-east-1";
 
 /// An S3 bucket, or a prefix in one, on AWS or any S3-compatible store
-/// (RustFS). The bucket holds files the way [`turbo_zoo::Blobs`]
+/// (RustFS). The bucket holds files the way [`crate::Blobs`]
 /// does, so a store copied there (`aws s3 sync <root> s3://bucket/zoo`)
 /// serves as is.
 #[derive(Clone)]
@@ -156,9 +156,30 @@ impl S3Bucket {
         req.send(bytes).map_err(|e| format!("{url}: {e}"))?;
         Ok(sha256)
     }
+
+    /// The blob under `sha256`, unpacked, as the store keeps it, at most
+    /// `max_bytes` and one byte more so the caller's size check fails on a
+    /// longer object.
+    pub fn get_blob(&self, sha256: &Sha256, max_bytes: u64) -> Result<Vec<u8>, String> {
+        let (url, headers) = self.request("GET", &sha256.to_string(), EMPTY_SHA256)?;
+        let mut req = self.agent.get(&url);
+        for (name, value) in headers {
+            req = req.header(name, value);
+        }
+        let mut resp = req.call().map_err(|e| format!("{url}: {e}"))?;
+        resp.body_mut()
+            .with_config()
+            .limit(max_bytes.saturating_add(1))
+            .read_to_vec()
+            .map_err(|e| format!("{url}: {e}"))
+    }
 }
 
 impl Keep for S3Bucket {
+    fn get_blob(&self, sha256: &Sha256, max_bytes: u64) -> Result<Vec<u8>, String> {
+        S3Bucket::get_blob(self, sha256, max_bytes)
+    }
+
     fn keep(&self, bytes: &[u8]) -> Result<(), String> {
         self.put(bytes).map(|_| ())
     }
@@ -172,17 +193,7 @@ impl Transport for S3Bucket {
     /// The file, unpacked, as the store keeps it, at most its size and one
     /// byte more so the zoo's size check fails on a longer one.
     fn get_file(&self, _artifact: &Artifact, file: &File) -> Result<Vec<u8>, String> {
-        let (url, headers) = self.request("GET", &file.sha256.to_string(), EMPTY_SHA256)?;
-        let mut req = self.agent.get(&url);
-        for (name, value) in headers {
-            req = req.header(name, value);
-        }
-        let mut resp = req.call().map_err(|e| format!("{url}: {e}"))?;
-        resp.body_mut()
-            .with_config()
-            .limit(file.size.saturating_add(1))
-            .read_to_vec()
-            .map_err(|e| format!("{url}: {e}"))
+        self.get_blob(&file.sha256, file.size)
     }
 }
 

@@ -288,6 +288,11 @@ fn the_keeping_store_neither_serves_nor_keeps_a_local_only_file() {
         .then("origin", Always(NC.to_vec(), AtomicUsize::new(0)));
     assert_eq!(fresh.get_file(a, f).unwrap(), NC);
     assert!(!Blobs::new(&empty.0).path(&f.sha256).exists(), "no copy of a local-only file");
+    assert!(fresh.keeper(turbo_zoo::LicenceClass::Permissive).is_some());
+    assert!(fresh.keeper(turbo_zoo::LicenceClass::ShareAlike).is_some());
+    assert!(fresh.keeper(turbo_zoo::LicenceClass::LocalOnly).is_none());
+    assert!(fresh.keeper(turbo_zoo::LicenceClass::Refused).is_none());
+    assert!(Sources::new().then("store", Blobs::new(&empty.0)).keeper(turbo_zoo::LicenceClass::Permissive).is_none());
 }
 
 #[cfg(unix)]
