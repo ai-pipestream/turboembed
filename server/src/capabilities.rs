@@ -235,10 +235,11 @@ pub(crate) fn gliner_capabilities(
 #[cfg(feature = "full")]
 pub(crate) fn relation_capabilities(
     name: &str,
-    model: &turbo_relation::Gliner2Relations,
+    model: &crate::state::RelationPackage,
     vocabulary: &crate::vocabulary::ResolvedVocabulary,
     execution: Option<BundleExecution>,
 ) -> BundleCapabilities {
+    use turbo_relation::RelationScorer as _;
     let identity = model.model();
     let limit = model.context_limit() as u32;
     BundleCapabilities {
@@ -260,12 +261,12 @@ pub(crate) fn relation_capabilities(
         schema: Some(SchemaLimits {
             max_entity_types: 0,
             max_classification_tasks: 0,
-            max_labels_per_task: 64,
+            max_labels_per_task: model.max_labels() as u32,
             max_structures: 0,
             max_fields_per_structure: 0,
             max_text_bytes: 0,
             max_prompt_subwords: limit,
-            max_words: 0,
+            max_words: model.max_words(),
         }),
         head_steps: vec!["turbo:zero-shot-relations".into()],
         vocabulary: vocabulary.to_proto(),

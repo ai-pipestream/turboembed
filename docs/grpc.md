@@ -117,6 +117,7 @@ itself.
 | `--catalog-index FILE` | The zoo index the catalog serves. Needs `--catalog-dir`. | The built-in index. |
 | `--catalog-store URL` | The store installs read first and fill: `file:///dir` or `s3://bucket/prefix` (docs/grpc-catalog.md). Needs `--catalog-dir`. | No store: each file is fetched from its address. |
 | `--catalog-data DIR` | A persistent data directory several servers may share, in place of `--catalog-store`: the store, with a `public/` side clients may read directly, and the licence acceptances (docs/grpc-catalog.md, The data directory). Needs `--catalog-dir`. | No data directory. |
+| `--catalog-user USER` | Catalog user checked for startup `--model`, `--config` and `--bundle-dir` loads whose licence requires acceptance (such as `CC-BY-NC-SA-4.0` GLiREL packages). Needs `--catalog-dir`. | No startup user: accept-first loads at startup are refused. |
 | `--zoo` | Zoo mode (docs/grpc-catalog.md, Zoo mode): any caller records an acceptance and installs, a `ReadModelFile` of a permitted artifact not yet installed fetches it first, and the server may start with zero models. Needs `--catalog-dir`. | Off. |
 | `--catalog-prefetch permissive` | Install every permissive artifact in the background at start (docs/grpc-catalog.md, Prefetch). Needs `--catalog-dir`. | Off. |
 | `--training-dir PATH` | The directory static models are trained into, one sealed bundle per child, made when it does not exist (docs/grpc-training.md). | No training directory: every training call but `ListTeachers`, `TrainComponent` and a `StreamingTraining` component job refuses with `UNIMPLEMENTED`. |
@@ -147,7 +148,7 @@ itself.
 | `max_batch` | The sessions' batch limit. | 0, the model's. |
 | `max_seq` | The sessions' sequence limit. | 0, the model's. |
 
-A GLiNER or GLiNER2 package takes the same settings
+A GLiNER, GLiNER2 or GLiREL package takes the same settings
 ([gliner.md](gliner.md#sessions-and-limits-in-the-server)). Its
 `max_batch` of 0 is one row a run, not the bundle's limit.
 
@@ -177,7 +178,7 @@ A refusal at startup stops the server from starting.
 `LoadBundle` takes the same choice as `device_name`, a backend
 (`DEVICE_BACKEND_*`) and an ordinal. The CPU device has ordinal 0.
 
-Loading a sealed GLiNER or GLiNER2 relation package on a listed device
+Loading a sealed GLiNER, GLiNER2 or GLiREL package on a listed device
 requires a matching encoder artifact. A missing artifact returns
 `TURBO_E_UNSUPPORTED_OPTION`. With a matching artifact, integrity and
 runtime errors can still stop the load. A package with neither
@@ -259,6 +260,7 @@ twice; `TURBO_KSERVE_MODELS` lists every model in one.
 | `TURBO_KSERVE_CATALOG_INDEX` | `--catalog-index` |
 | `TURBO_KSERVE_CATALOG_STORE` | `--catalog-store` |
 | `TURBO_KSERVE_CATALOG_DATA` | `--catalog-data` |
+| `TURBO_KSERVE_CATALOG_USER` | `--catalog-user` |
 | `TURBO_KSERVE_CATALOG_PREFETCH` | `--catalog-prefetch` |
 | `TURBO_KSERVE_ZOO` | `--zoo` (`1`, `true`, `yes`, `0`, `false`, `no`) |
 | `TURBO_KSERVE_TRAINING_DIR` | `--training-dir` |

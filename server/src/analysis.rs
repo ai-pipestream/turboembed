@@ -91,13 +91,12 @@ impl AnalysisService for Analysis {
         }
         let req = req.into_inner();
         let (name, config) = load_config(&req).map_err(plain)?;
-        if let Some(catalog) = self.catalog.clone() {
-            let (bundle, user) = (req.bundle.clone(), req.user.clone());
-            tokio::task::spawn_blocking(move || crate::catalog::check_load(&catalog, &bundle, &user, 12))
-                .await
-                .map_err(|e| plain(Failure::new(TURBO_E_INTERNAL, 0, format!("the licence check failed: {e}"))))?
-                .map_err(plain)?;
-        }
+        let catalog = self.catalog.clone();
+        let (bundle, user) = (req.bundle.clone(), req.user.clone());
+        tokio::task::spawn_blocking(move || crate::catalog::check_bundle_load(catalog.as_ref(), &bundle, &user, 12))
+            .await
+            .map_err(|e| plain(Failure::new(TURBO_E_INTERNAL, 0, format!("the licence check failed: {e}"))))?
+            .map_err(plain)?;
         let vocabulary = match req.vocabulary.clone() {
             Some(v) => {
                 let resolver = self.state.vocabulary_resolver.clone();
@@ -111,7 +110,8 @@ impl AnalysisService for Analysis {
         // The registration this request owns, by identity, through
         // loading, the answer, and rollback: a same-named replacement is
         // a different Arc and is never touched.
-        let registered = self.state.add_with_vocabulary(name, config, vocabulary).map_err(plain)?;
+        let registered =
+            self.state.add_with_user_and_vocabulary(name, config, Some(req.user), vocabulary).map_err(plain)?;
         let state = self.state.clone();
         let loading = registered.clone();
         let loaded = tokio::task::spawn_blocking(move || state.load_one(&loading)).await;

@@ -9,6 +9,10 @@ pub use crate::auth::AuthConfig;
 pub use crate::tls::TlsConfig;
 pub use auth::{ENV_ADMIN_BEARER_TOKENS, ENV_BEARER_TOKENS};
 pub use batching::{BatchingConfig, DEFAULT_MAX_QUEUED_ROWS, ENV_BATCHING, distinct as distinct_batching};
+pub use catalog::{
+    ENV_CATALOG_DATA, ENV_CATALOG_DIR, ENV_CATALOG_INDEX, ENV_CATALOG_PREFETCH, ENV_CATALOG_STORE, ENV_CATALOG_USER,
+    ENV_ZOO,
+};
 pub use file::{ENV_CONFIG, FileConfig};
 #[cfg(not(feature = "full"))]
 use lite::profiles;
@@ -74,6 +78,9 @@ pub struct Args {
     /// `--catalog-prefetch permissive`: install every permissive artifact
     /// in the background at start.
     pub catalog_prefetch: bool,
+    /// Optional user whose recorded catalog licence acceptances govern
+    /// startup models (`--catalog-user USER`).
+    pub catalog_user: Option<String>,
     /// The directory static models are trained into, made when absent.
     pub training_dir: Option<String>,
     /// Optional TLS and mutual-TLS (mTLS) certificates for the gRPC listener.
@@ -123,12 +130,6 @@ pub fn max_reply_bytes(max_message_bytes: usize) -> usize {
 /// The variable `--admin` reads when absent.
 pub const ENV_ADMIN: &str = "TURBO_KSERVE_ADMIN";
 
-/// The variable `--catalog-prefetch` reads when absent.
-pub const ENV_CATALOG_PREFETCH: &str = "TURBO_KSERVE_CATALOG_PREFETCH";
-
-/// The variable `--zoo` reads when absent.
-pub const ENV_ZOO: &str = "TURBO_KSERVE_ZOO";
-
 /// The variable `--bundle-dir` reads when absent.
 pub const ENV_BUNDLE_DIR: &str = "TURBO_KSERVE_BUNDLE_DIR";
 
@@ -144,10 +145,6 @@ pub const ENV_MAX_MESSAGE_BYTES: &str = "TURBO_KSERVE_MAX_MESSAGE_BYTES";
 pub const ENV_MAX_STREAM_BYTES: &str = "TURBO_KSERVE_MAX_STREAM_BYTES";
 pub const ENV_SEARCH_SNAPSHOT_SYNC: &str = "TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC";
 pub const ENV_VOCABULARY_DIR: &str = "TURBO_KSERVE_VOCABULARY_DIR";
-pub const ENV_CATALOG_DIR: &str = "TURBO_KSERVE_CATALOG_DIR";
-pub const ENV_CATALOG_INDEX: &str = "TURBO_KSERVE_CATALOG_INDEX";
-pub const ENV_CATALOG_STORE: &str = "TURBO_KSERVE_CATALOG_STORE";
-pub const ENV_CATALOG_DATA: &str = "TURBO_KSERVE_CATALOG_DATA";
 pub const ENV_TRAINING_DIR: &str = "TURBO_KSERVE_TRAINING_DIR";
 pub use pii::ENV_PII_OUTPUT_ALLOW;
 #[cfg(feature = "full")]
@@ -168,7 +165,7 @@ pub const ENV_HTTP_LISTEN: &str = "TURBO_KSERVE_HTTP_LISTEN";
 
 pub const USAGE: &str = "usage: turbo-kserve --listen ADDR:PORT [--config FILE] [--model bundle=PATH,device=cpu|BACKEND:N|INDEX|select,sessions=N\
 [,name=NAME][,precision=PRECISION_MODEL|PRECISION_FASTEST|PRECISION_EXACT][,max_batch=N][,max_seq=N] ...] \
-[--bundle-dir DIR [--bundle-device DEVICE]] [--max-message-bytes N] [--max-stream-bytes N] [--admin] [--search-snapshot-sync true|false] [--vocabulary-dir PATH] [--catalog-dir PATH [--catalog-index FILE] [--catalog-store URL | --catalog-data DIR] [--catalog-prefetch permissive] [--zoo]] \
+[--bundle-dir DIR [--bundle-device DEVICE]] [--max-message-bytes N] [--max-stream-bytes N] [--admin] [--search-snapshot-sync true|false] [--vocabulary-dir PATH] [--catalog-dir PATH [--catalog-index FILE] [--catalog-store URL | --catalog-data DIR] [--catalog-prefetch permissive] [--catalog-user USER] [--zoo]] \
 [--training-dir PATH] [--sink-endpoint URI [--sink-queue-items N] [--sink-queue-bytes N] [--sink-documents] [--sink-search-projection [--sink-search-quality]] \
 [--sink-typed-offsets utf8|utf16|code-point [--sink-typed-view N]] [--sink-pii-output LIST]] \
 [--pii-output-allow none|rewritten-text,full-text,detail] \
@@ -176,7 +173,7 @@ pub const USAGE: &str = "usage: turbo-kserve --listen ADDR:PORT [--config FILE] 
 [--batching [model=NAME,]max_queue_delay_us=N[,preferred_batch_sizes=A:B:C][,max_queued_rows=N] ...]\n\
 environment: TURBO_KSERVE_LISTEN, TURBO_KSERVE_CONFIG, TURBO_KSERVE_MODELS (--model values separated by `;`), \
 TURBO_KSERVE_BUNDLE_DIR, TURBO_KSERVE_BUNDLE_DEVICE, TURBO_KSERVE_MAX_MESSAGE_BYTES, TURBO_KSERVE_MAX_STREAM_BYTES, TURBO_KSERVE_ADMIN, TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC, TURBO_KSERVE_VOCABULARY_DIR, \
-TURBO_KSERVE_CATALOG_DIR, TURBO_KSERVE_CATALOG_INDEX, TURBO_KSERVE_CATALOG_STORE, TURBO_KSERVE_CATALOG_DATA, TURBO_KSERVE_CATALOG_PREFETCH, TURBO_KSERVE_ZOO, TURBO_KSERVE_TRAINING_DIR, TURBO_KSERVE_SINK_ENDPOINT, TURBO_KSERVE_SINK_QUEUE_ITEMS, \
+TURBO_KSERVE_CATALOG_DIR, TURBO_KSERVE_CATALOG_INDEX, TURBO_KSERVE_CATALOG_STORE, TURBO_KSERVE_CATALOG_DATA, TURBO_KSERVE_CATALOG_PREFETCH, TURBO_KSERVE_CATALOG_USER, TURBO_KSERVE_ZOO, TURBO_KSERVE_TRAINING_DIR, TURBO_KSERVE_SINK_ENDPOINT, TURBO_KSERVE_SINK_QUEUE_ITEMS, \
 TURBO_KSERVE_SINK_QUEUE_BYTES, TURBO_KSERVE_SINK_DOCUMENTS, TURBO_KSERVE_SINK_TYPED_OFFSETS, \
 TURBO_KSERVE_SINK_TYPED_VIEW, TURBO_KSERVE_SINK_PII_OUTPUT, TURBO_KSERVE_PII_OUTPUT_ALLOW, TURBO_KSERVE_TLS_CERT, TURBO_KSERVE_TLS_KEY, TURBO_KSERVE_TLS_CLIENT_CA, \
 TURBO_KSERVE_METRICS_LISTEN, TURBO_KSERVE_HTTP_LISTEN, TURBO_KSERVE_BATCHING (--batching values separated by `;`); \
@@ -221,13 +218,13 @@ impl Args {
         let (mut listen, mut metrics_listen, mut http_listen) = (None, None, None);
         let (mut otlp_endpoint, mut otlp_protocol) = (None, None);
         let (mut max_message_bytes, mut max_stream_bytes) = (None, None);
-        let (mut admin, mut zoo, mut search_snapshot_sync) = (None, None, None);
+        let (mut admin, mut search_snapshot_sync) = (None, None);
         let (mut vocabulary_dir, mut training_dir, mut bundle_dir) = (None, None, None);
         #[cfg(feature = "full")]
         let (mut sink_flags, mut release_flags) = (sink::SinkFlags::default(), release::ReleaseFlags::default());
         let mut auth_flags = auth::AuthFlags::default();
-        let (mut catalog_dir, mut catalog_index, mut catalog_store, mut catalog_data) = (None, None, None, None);
-        let (mut catalog_prefetch, mut pii_output_allow) = (None, None);
+        let mut catalog_flags = catalog::CatalogFlags::default();
+        let mut pii_output_allow = None;
         let (mut tls_cert, mut tls_key, mut tls_client_ca) = (None, None, None);
         let (mut models, mut pii_policies, mut bundle_device) = (Vec::new(), Vec::new(), None);
         let mut config_file = None;
@@ -247,7 +244,7 @@ impl Args {
             {
                 continue;
             }
-            if auth_flags.take(&flag, &mut value)? {
+            if auth_flags.take(&flag, &mut value)? || catalog_flags.take(&flag, inline.is_some(), &mut value)? {
                 continue;
             }
             match flag.as_str() {
@@ -282,17 +279,7 @@ impl Args {
                         return Err("--search-snapshot-sync given twice".into());
                     }
                 }
-                "--zoo" => {
-                    if inline.is_some() || zoo.replace(true).is_some() {
-                        return Err("--zoo takes no value and may be given once".into());
-                    }
-                }
                 "--vocabulary-dir" => path_once(&flag, value()?, &mut vocabulary_dir)?,
-                "--catalog-dir" => path_once(&flag, value()?, &mut catalog_dir)?,
-                "--catalog-index" => path_once(&flag, value()?, &mut catalog_index)?,
-                "--catalog-store" => once(&flag, value()?, &mut catalog_store)?,
-                "--catalog-data" => path_once(&flag, value()?, &mut catalog_data)?,
-                "--catalog-prefetch" => once(&flag, value()?, &mut catalog_prefetch)?,
                 "--training-dir" => path_once(&flag, value()?, &mut training_dir)?,
                 "--pii-output-allow" => once(&flag, value()?, &mut pii_output_allow)?,
                 "--tls-cert" => path_once(&flag, value()?, &mut tls_cert)?,
@@ -368,32 +355,11 @@ impl Args {
             None => env(k).filter(|v| !v.is_empty()).map(|v| switch_value(k, &v)).transpose(),
         };
         let admin = switch(admin, ENV_ADMIN)?.unwrap_or(false);
-        let zoo = switch(zoo, ENV_ZOO)?.unwrap_or(false);
         let search_snapshot_sync = switch(search_snapshot_sync, ENV_SEARCH_SNAPSHOT_SYNC)?;
         vocabulary_dir = from_env(vocabulary_dir, ENV_VOCABULARY_DIR);
-        catalog_dir = from_env(catalog_dir, ENV_CATALOG_DIR);
-        catalog_index = from_env(catalog_index, ENV_CATALOG_INDEX);
         training_dir = from_env(training_dir, ENV_TRAINING_DIR);
-        catalog_store = from_env(catalog_store, ENV_CATALOG_STORE);
-        catalog_data = from_env(catalog_data, ENV_CATALOG_DATA);
-        let catalog_prefetch = match from_env(catalog_prefetch, ENV_CATALOG_PREFETCH) {
-            None => false,
-            Some(v) if v == "permissive" => true,
-            Some(v) => return Err(refused("--catalog-prefetch", &v, "permissive, the one mode")),
-        };
-        let needs_dir = [
-            ("--catalog-index", catalog_index.is_some()),
-            ("--catalog-store", catalog_store.is_some()),
-            ("--catalog-data", catalog_data.is_some()),
-            ("--catalog-prefetch", catalog_prefetch),
-            ("--zoo", zoo),
-        ];
-        if let Some((flag, _)) = needs_dir.iter().find(|(_, set)| *set && catalog_dir.is_none()) {
-            return Err(format!("{flag} needs --catalog-dir"));
-        }
-        if catalog_store.is_some() && catalog_data.is_some() {
-            return Err("--catalog-store and --catalog-data are two stores; give one".into());
-        }
+        let cat = catalog_flags.resolve(&env)?;
+        let zoo = cat.zoo;
         #[cfg(feature = "full")]
         let (sink, sink_search_projection) = sink_flags.resolve(&env)?;
         let pii_output = pii::resolve(pii_output_allow, &env)?;
@@ -469,12 +435,13 @@ impl Args {
             pii_release,
             #[cfg(feature = "full")]
             pii_encryption_keys,
-            catalog_dir,
-            catalog_index,
-            catalog_store,
-            catalog_data,
+            catalog_dir: cat.dir,
+            catalog_index: cat.index,
+            catalog_store: cat.store,
+            catalog_data: cat.data,
             zoo,
-            catalog_prefetch,
+            catalog_prefetch: cat.prefetch,
+            catalog_user: cat.user,
             training_dir,
             tls,
             auth,
@@ -493,6 +460,7 @@ impl Args {
 mod auth;
 mod batching;
 mod bundles;
+mod catalog;
 pub mod file;
 #[cfg(not(feature = "full"))]
 mod lite;

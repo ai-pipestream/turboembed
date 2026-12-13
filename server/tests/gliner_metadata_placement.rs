@@ -10,6 +10,8 @@ mod common;
 mod gliner2_fixture;
 #[path = "gliner_progressive/fixture.rs"]
 mod gliner_fixture;
+#[path = "glirel_progressive/fixture.rs"]
+mod glirel_fixture;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -193,6 +195,19 @@ async fn model_metadata_and_placement_on_cpu_and_cuda_devices() {
     })
     .await;
 
+    check_package_placement(PackageExpectation {
+        name: "glirel-cpu-core",
+        pkg_path: &glirel_fixture::package_with_core(),
+        device_name: cpu_part,
+        select: false,
+        want_backend: DeviceBackend::Cpu,
+        want_kind: DeviceKind::Cpu,
+        want_device_name: &cpu_name,
+        want_parts: cpu_parts,
+        want_task: "TASK_RELATION",
+    })
+    .await;
+
     let req_cuda = std::env::var("TURBO_TEST_REQUIRE_CUDA").is_ok_and(|v| !v.is_empty() && v != "0");
     if let Some((_, ord, cuda_name)) = device_available("cuda") {
         let cuda_part = Some(DeviceName { backend: DeviceBackend::Cuda as i32, ordinal: ord });
@@ -213,6 +228,19 @@ async fn model_metadata_and_placement_on_cpu_and_cuda_devices() {
         check_package_placement(PackageExpectation {
             name: "gliner2-cuda",
             pkg_path: &gliner2_fixture::package_with_core(),
+            device_name: cuda_part,
+            select: false,
+            want_backend: DeviceBackend::Cuda,
+            want_kind: DeviceKind::Gpu,
+            want_device_name: &cuda_name,
+            want_parts: ExecutionParts { encoder: cuda_part, recurrent: cpu_part, heads: cpu_part },
+            want_task: "TASK_RELATION",
+        })
+        .await;
+        // GLiREL: encoder on CUDA, word BiLSTM and span-marker/pair heads on CPU.
+        check_package_placement(PackageExpectation {
+            name: "glirel-cuda",
+            pkg_path: &glirel_fixture::package_with_core(),
             device_name: cuda_part,
             select: false,
             want_backend: DeviceBackend::Cuda,

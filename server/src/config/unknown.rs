@@ -18,6 +18,7 @@ pub(super) const KNOWN_FLAGS: &[&str] = &[
     "--catalog-index",
     "--catalog-prefetch",
     "--catalog-store",
+    "--catalog-user",
     "--config",
     "--http-listen",
     "--listen",
@@ -143,9 +144,13 @@ mod tests {
         // every flag the parser matches is in KNOWN_FLAGS so a near-miss
         // typo of it is named.
         let mut parsed_flags = Vec::new();
-        for src in
-            [include_str!("../config.rs"), include_str!("auth.rs"), include_str!("sink.rs"), include_str!("release.rs")]
-        {
+        for src in [
+            include_str!("../config.rs"),
+            include_str!("auth.rs"),
+            include_str!("catalog.rs"),
+            include_str!("sink.rs"),
+            include_str!("release.rs"),
+        ] {
             for line in src.lines() {
                 if let Some((quoted, _)) = line.trim().split_once("=>")
                     && let Some(flag) = quoted.trim().strip_prefix("\"--").and_then(|s| s.strip_suffix('"'))

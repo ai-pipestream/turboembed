@@ -18,7 +18,7 @@ mod sources;
 mod through;
 
 pub use data::{ByClass, DataDir};
-pub(crate) use gate::check_load;
+pub(crate) use gate::{check_bundle_load, check_glirel, check_load};
 pub use read::READ_CHUNK_BYTES;
 pub use sources::{DriveSignIn, ENV_DRIVE_CLIENT_ID, ENV_DRIVE_CLIENT_SECRET, ENV_DRIVE_REDIRECT, SIGN_IN_SECONDS};
 

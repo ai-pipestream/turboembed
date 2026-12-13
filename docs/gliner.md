@@ -353,8 +353,9 @@ SentencePiece tokenizer, including fused byte fallback and source-safe piece
 offsets, so `turbo:chunker` needs no second embedding bundle. Case folding is
 available as `turbo:normalize:case-fold` with source-projected layers.
 
-`relation_model` can independently name a GLiNER2 package for
-`turbo:zero-shot-relations`; see [relation.md](relation.md). The demo exposes
+`relation_model` can independently name a GLiNER2 or GLiREL package for
+`turbo:zero-shot-relations`; see [relation.md](relation.md) and
+[glirel-relations.md](glirel-relations.md). The demo exposes
 both model selectors and their label controls. Direct gRPC and binary protobuf
 Connect are tested against the same real two-model graph, including model
 digests, evidence, source offsets, deterministic output, and graph re-import.
@@ -363,13 +364,15 @@ long-document windows, and schema refusals without downloading a checkpoint.
 
 ### Device and precision in the server
 
-`turbo-kserve` serves GLiNER (`gliner.json`) and GLiNER2 (`added_tokens.json`
-with `deberta.json` under `encoder/`) packages from a single `--model`
-`bundle=` path
+`turbo-kserve` serves GLiNER (`gliner.json`), GLiNER2 (`added_tokens.json`
+with `deberta.json` under `encoder/`) and GLiREL (`glirel.json`) packages from
+a single `--model` `bundle=` path
 across CPU, CUDA, Level Zero, Metal and Hailo when the package carries its
-sealed `encoder-bundle/` subdirectory. GLiREL packages are library-only and
-are not loaded by `turbo-kserve`
-([glirel-relations.md](glirel-relations.md#on-a-device-library-only)). Name a
+sealed `encoder-bundle/` subdirectory
+([glirel-relations.md](glirel-relations.md#on-a-device-and-in-the-server)).
+Accept-first GLiREL packages (`CC-BY-NC-SA-4.0`) require `--catalog-dir` and a
+user with recorded licence acceptance (`--catalog-user` at startup or
+`LoadBundleRequest.user` on `LoadBundle`). Name a
 package with `--model`, for example
 `--model bundle=/models/gliner,device=cuda:0,sessions=1`,
 `--model bundle=/models/gliner,device=select,sessions=1`, or load it with
@@ -378,13 +381,13 @@ directories with a top-level `manifest.json`, which they do not have.
 
 #### `--model` configuration keys
 
-| Key | Behavior for GLiNER and GLiNER2 packages |
+| Key | Behavior for GLiNER, GLiNER2 and GLiREL packages |
 |---|---|
-| `bundle` | Required. The converted package directory: a GLiNER package (`gliner.json`) or a GLiNER2 package. |
+| `bundle` | Required. The converted package directory: a GLiNER (`gliner.json`), GLiNER2 or GLiREL (`glirel.json`) package. |
 | `name` | Optional. The model name requests use; defaults to the last component of the `bundle` path. |
 | `device` | Required target: `cpu`, `cuda[:N]`, `levelzero[:N]`, `metal[:N]`, `hailo[:N]`, `select`, or a runtime device index. |
 | `precision` | `PRECISION_MODEL` (default) or `PRECISION_EXACT` on CPU, CUDA, Level Zero and Metal. Hailo takes `PRECISION_MODEL` (the HEF's I8) and refuses `PRECISION_EXACT`. `PRECISION_FASTEST` is refused with `TURBO_E_UNSUPPORTED_OPTION`. |
-| `max_batch` | Rows one GLiNER run takes. `0` is one row, not the model's limit. GLiNER2 refuses a value over 1. `fixed_batch` is the frame the backend runs, not a second cap. |
+| `max_batch` | Rows one GLiNER run takes. `0` is one row, not the model's limit. GLiNER2 and GLiREL refuse a value over 1. `fixed_batch` is the frame the backend runs, not a second cap. |
 | `max_seq` | Longest encoder sequence. `0` uses the sequence the model reports. `fixed_seq`, when set, lowers that sequence, and a `max_seq` over it is refused; give `max_seq` explicitly for such a package (see [Sessions and limits in the server](#sessions-and-limits-in-the-server)). |
 | `sessions` | Required, at least 1. How many encoder sessions the package keeps. |
 
@@ -423,8 +426,9 @@ refuse any listed non-CPU device with `TURBO_E_UNSUPPORTED_OPTION`.
 | `hailo` | I8 HEF | Hailo-10H (sealed HEF in `encoder-bundle/`) | Host CPU | Host CPU |
 | `npu` | Unsupported | Refused (`TURBO_E_UNSUPPORTED_OPTION`) | Not loaded | Not loaded |
 
-The BiLSTM column is GLiNER's word-level layer. GLiNER2's count layer and
-its heads stay on the host, and a GLiNER2 run is one row. An `npu` request
+The BiLSTM column is GLiNER's word-level layer. GLiNER2's count layer,
+GLiREL's word BiLSTM, and both relation scorers' heads stay on the host, and a
+relation run is one row. An `npu` request
 is refused at load, so its BiLSTM and heads do not run.
 
 #### Serving examples
@@ -536,8 +540,8 @@ a run, not the model's limit:
   of a long document go through the encoder that many at a time, and the
   heads read each window's rows apart, so a window's entities do not
   depend on the windows it ran beside. 0 is one row a run, as before, and
-  not the bundle's limit. A GLiNER2 relation call is one text and one
-  row, so a GLiNER2 package refuses a `max_batch` over 1 with
+  not the bundle's limit. A GLiNER2 or GLiREL relation call is one text and
+  one row, so a relation package refuses a `max_batch` over 1 with
   `TURBO_E_UNSUPPORTED_OPTION`.
 - Across documents, `max_batch` counts windows, not documents. When
   `GlinerAnnotator::annotate_batch` is handed several documents, it lays their windows out one document after another and cuts them into

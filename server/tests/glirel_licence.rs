@@ -1,0 +1,240 @@
+//! Licence acceptance gates for GLiREL packages (`CC-BY-NC-SA-4.0`,
+//! `CC-BY-ND-4.0`, and permissive `Apache-2.0`) at `LoadBundle` and at server
+//! startup (`Server::start` + `server.load()`).
+
+#![cfg(feature = "full")]
+
+#[path = "common/mod.rs"]
+mod common;
+#[path = "glirel_progressive/fixture.rs"]
+mod fixture;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use tonic::Code;
+use turbo_kserve::api::{TURBO_E_BUNDLE_INVALID, TURBO_E_INVALID_STATE};
+use turbo_kserve::catalog::Catalog;
+use turbo_kserve::config::{self, DEFAULT_MAX_MESSAGE_BYTES as MAX, Device, ModelConfig};
+use turbo_kserve::proto::grpc_inference_service_client::GrpcInferenceServiceClient;
+use turbo_kserve::proto::result::analysis_service_client::AnalysisServiceClient;
+use turbo_kserve::proto::result::{CapabilitiesRequest, DeviceBackend, DeviceName, LoadBundleRequest};
+use turbo_kserve::proto::training::RecordLicenceAcceptanceRequest;
+use turbo_kserve::proto::training::turbo_catalog_service_client::TurboCatalogServiceClient;
+use turbo_kserve::proto::{ModelReadyRequest, ServerReadyRequest};
+use turbo_kserve::{Serve, Server};
+use turbo_scratch::Scratch;
+use turbo_zoo::{Acceptances, Index, Licence, Offline};
+
+fn test_catalog(home: PathBuf) -> Catalog {
+    Catalog { home, index: Arc::new(Index::builtin()), transport: Arc::new(Offline), data: None }
+}
+
+fn load_request(name: &str, bundle: &std::path::Path, user: &str) -> LoadBundleRequest {
+    LoadBundleRequest {
+        name: name.into(),
+        bundle: bundle.to_string_lossy().into_owned(),
+        device: 0,
+        sessions: 1,
+        precision: 0,
+        max_batch: 0,
+        max_seq: 0,
+        select_device: false,
+        device_name: Some(DeviceName { backend: DeviceBackend::Cpu as i32, ordinal: 0 }),
+        user: user.into(),
+        vocabulary: None,
+    }
+}
+
+#[tokio::test]
+async fn load_bundle_gates_non_commercial_glirel_packages_and_allows_accepted_or_permissive() {
+    let scratch = Scratch::at(std::env::temp_dir().join(format!("turbo-glirel-licence-rpc-{}", std::process::id())));
+    let nc_pkg = scratch.join("nc-glirel");
+    fixture::write_sealed(&nc_pkg, "CC-BY-NC-SA-4.0", 128, 512);
+    let nd_pkg = scratch.join("nd-glirel");
+    fixture::write_unsealed(&nd_pkg, "CC-BY-ND-4.0", 128, 512);
+
+    // 1. Server without a catalog: permissive GLiREL loads, CC-BY-NC-SA-4.0 refuses.
+    let no_cat_server =
+        Server::start("127.0.0.1:0".parse().unwrap(), Vec::new(), MAX, Serve { admin: true, ..Serve::default() })
+            .await
+            .unwrap();
+    let mut analysis = AnalysisServiceClient::connect(format!("http://{}", no_cat_server.local_addr())).await.unwrap();
+
+    let permissive =
+        analysis.load_bundle(load_request("permissive", &fixture::package_with_core(), "")).await.unwrap().into_inner();
+    assert_eq!(permissive.capabilities.unwrap().task, "TASK_RELATION");
+
+    let err = analysis.load_bundle(load_request("nc", &nc_pkg, "alice")).await.unwrap_err();
+    assert_eq!(common::refusal(&err), (Code::FailedPrecondition, TURBO_E_INVALID_STATE));
+    assert!(err.message().contains("CC-BY-NC-SA-4.0") && err.message().contains("--catalog-dir"), "{err:?}");
+    let listed = analysis.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
+    assert_eq!(listed.bundles.len(), 1, "refused CC-BY-NC-SA-4.0 package must not register");
+    no_cat_server.stop().await;
+
+    // 2. Server with an isolated catalog: requires user + recorded acceptance.
+    let home = scratch.join("zoo-home");
+    let catalog = test_catalog(home);
+    let server = Server::start(
+        "127.0.0.1:0".parse().unwrap(),
+        Vec::new(),
+        MAX,
+        Serve { admin: true, catalog: Some(catalog), ..Serve::default() },
+    )
+    .await
+    .unwrap();
+    let addr = format!("http://{}", server.local_addr());
+    let mut analysis = AnalysisServiceClient::connect(addr.clone()).await.unwrap();
+    let mut cat_client = TurboCatalogServiceClient::connect(addr.clone()).await.unwrap();
+    let mut kserve = GrpcInferenceServiceClient::connect(addr).await.unwrap();
+
+    // Missing user refuses on field 12.
+    let no_user = analysis.load_bundle(load_request("nc", &nc_pkg, "")).await.unwrap_err();
+    assert_eq!(common::refusal(&no_user), (Code::FailedPrecondition, TURBO_E_INVALID_STATE));
+    assert_eq!(no_user.metadata().get("turbo-field").unwrap().to_str().unwrap(), "12");
+
+    // Unaccepted user refuses.
+    let bob_err = analysis.load_bundle(load_request("nc", &nc_pkg, "bob")).await.unwrap_err();
+    assert_eq!(common::refusal(&bob_err), (Code::FailedPrecondition, TURBO_E_INVALID_STATE));
+    assert!(bob_err.message().contains("bob has not accepted it"), "{bob_err:?}");
+
+    // Refused class (CC-BY-ND-4.0) cannot be served at all.
+    let nd_err = analysis.load_bundle(load_request("nd", &nd_pkg, "alice")).await.unwrap_err();
+    assert_eq!(common::refusal(&nd_err), (Code::FailedPrecondition, TURBO_E_INVALID_STATE));
+    assert!(nd_err.message().contains("CLASS_REFUSED"), "{nd_err:?}");
+
+    // Record CC-BY-NC-SA-4.0 acceptance for alice; alice now loads, bob still refuses.
+    cat_client
+        .record_licence_acceptance(RecordLicenceAcceptanceRequest {
+            user: "alice".into(),
+            licence: "CC-BY-NC-SA-4.0".into(),
+            terms: String::new(),
+            artifact_id: String::new(),
+            text_sha256: String::new(),
+        })
+        .await
+        .unwrap();
+
+    let loaded = analysis.load_bundle(load_request("nc-alice", &nc_pkg, "alice")).await.unwrap().into_inner();
+    assert_eq!(loaded.capabilities.unwrap().task, "TASK_RELATION");
+    let ready = kserve
+        .model_ready(ModelReadyRequest { name: "nc-alice".into(), version: String::new() })
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(ready.ready);
+
+    let still_refused = analysis.load_bundle(load_request("nc-bob", &nc_pkg, "bob")).await.unwrap_err();
+    assert_eq!(common::refusal(&still_refused), (Code::FailedPrecondition, TURBO_E_INVALID_STATE));
+
+    // 3. Anti-tamper: rewriting glirel.json to Apache-2.0 while encoder/deberta.json
+    // and encoder-bundle/manifest.json carry CC-BY-NC-SA-4.0 still refuses bob,
+    // and an unknown licence string refuses with TURBO_E_BUNDLE_INVALID.
+    let tampered = scratch.join("tampered-glirel");
+    fixture::write_sealed(&tampered, "CC-BY-NC-SA-4.0", 128, 512);
+    let mut glirel_meta: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(tampered.join("glirel.json")).unwrap()).unwrap();
+    glirel_meta["license"] = serde_json::json!("Apache-2.0");
+    std::fs::write(tampered.join("glirel.json"), serde_json::to_vec(&glirel_meta).unwrap()).unwrap();
+
+    let tamper_err = analysis.load_bundle(load_request("tampered", &tampered, "bob")).await.unwrap_err();
+    assert_eq!(common::refusal(&tamper_err), (Code::FailedPrecondition, TURBO_E_INVALID_STATE));
+
+    glirel_meta["license"] = serde_json::json!("Not-An-SPDX-Licence");
+    std::fs::write(tampered.join("glirel.json"), serde_json::to_vec(&glirel_meta).unwrap()).unwrap();
+    let invalid_lic = analysis.load_bundle(load_request("bad-lic", &tampered, "alice")).await.unwrap_err();
+    assert_eq!(common::refusal(&invalid_lic), (Code::FailedPrecondition, TURBO_E_BUNDLE_INVALID));
+
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn startup_gates_non_commercial_glirel_packages_on_catalog_and_catalog_user() {
+    let scratch = Scratch::at(std::env::temp_dir().join(format!("turbo-glirel-licence-start-{}", std::process::id())));
+    let nc_pkg = scratch.join("nc-glirel");
+    fixture::write_sealed(&nc_pkg, "CC-BY-NC-SA-4.0", 128, 512);
+
+    let cpu_idx = common::cpu();
+    let model_cfg = |path: &std::path::Path| ModelConfig {
+        name: Some("glirel".into()),
+        bundle: path.to_string_lossy().into_owned(),
+        device: Device::Index(cpu_idx),
+        precision: turbo::TURBO_PRECISION_MODEL,
+        max_batch: 0,
+        max_seq: 0,
+        sessions: 1,
+    };
+
+    // 1. Permissive GLiREL package loads at startup without a catalog.
+    let permissive_server = Server::start(
+        "127.0.0.1:0".parse().unwrap(),
+        vec![model_cfg(&fixture::package_with_core())],
+        MAX,
+        Serve::default(),
+    )
+    .await
+    .unwrap();
+    permissive_server.load().await.expect("Apache-2.0 GLiREL loads without catalog");
+    permissive_server.stop().await;
+
+    // 2. CC-BY-NC-SA-4.0 at startup without a catalog fails load.
+    let no_cat =
+        Server::start("127.0.0.1:0".parse().unwrap(), vec![model_cfg(&nc_pkg)], MAX, Serve::default()).await.unwrap();
+    let err = no_cat.load().await.expect_err("CC-BY-NC-SA-4.0 without catalog must refuse startup load");
+    assert!(err.contains("CC-BY-NC-SA-4.0") && err.contains("--catalog-dir"), "{err}");
+    no_cat.stop().await;
+
+    // 3. With catalog, missing catalog_user fails load naming --catalog-user.
+    let home = scratch.join("zoo-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut acceptances = Acceptances::default();
+    acceptances.accept(&"alice".parse().unwrap(), Licence::CcByNcSa40, 1_700_000_000).unwrap();
+    acceptances.save(&home.join("acceptances.json")).unwrap();
+
+    let no_user = Server::start(
+        "127.0.0.1:0".parse().unwrap(),
+        vec![model_cfg(&nc_pkg)],
+        MAX,
+        Serve { catalog: Some(test_catalog(home.clone())), catalog_user: None, ..Serve::default() },
+    )
+    .await
+    .unwrap();
+    let err = no_user.load().await.expect_err("missing catalog_user must refuse startup load");
+    assert!(err.contains("--catalog-user"), "{err}");
+    no_user.stop().await;
+
+    // 4. With catalog, unaccepted catalog_user ("bob") fails load.
+    let unaccepted = Server::start(
+        "127.0.0.1:0".parse().unwrap(),
+        vec![model_cfg(&nc_pkg)],
+        MAX,
+        Serve { catalog: Some(test_catalog(home.clone())), catalog_user: Some("bob".into()), ..Serve::default() },
+    )
+    .await
+    .unwrap();
+    let err = unaccepted.load().await.expect_err("unaccepted catalog_user must refuse startup load");
+    assert!(err.contains("bob has not accepted it"), "{err}");
+    unaccepted.stop().await;
+
+    // 5. With catalog and accepted catalog_user ("alice"), startup load succeeds and serves.
+    let accepted = Server::start(
+        "127.0.0.1:0".parse().unwrap(),
+        vec![model_cfg(&nc_pkg)],
+        MAX,
+        Serve { catalog: Some(test_catalog(home)), catalog_user: Some("alice".into()), ..Serve::default() },
+    )
+    .await
+    .unwrap();
+    accepted.load().await.expect("accepted catalog_user loads CC-BY-NC-SA-4.0 GLiREL at startup");
+    let mut kserve = GrpcInferenceServiceClient::connect(format!("http://{}", accepted.local_addr())).await.unwrap();
+    assert!(kserve.server_ready(ServerReadyRequest {}).await.unwrap().into_inner().ready);
+    accepted.stop().await;
+
+    // 6. CLI config validation: --catalog-user needs --catalog-dir.
+    let cli_err = config::Args::parse_with(
+        ["--listen", "127.0.0.1:0", "--admin", "--catalog-user", "alice"].map(String::from),
+        |_| None,
+    )
+    .unwrap_err();
+    assert!(cli_err.contains("--catalog-user needs --catalog-dir"), "{cli_err}");
+}

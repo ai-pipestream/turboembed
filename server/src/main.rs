@@ -150,6 +150,7 @@ async fn main() -> ExitCode {
         drive,
         zoo: args.zoo,
         prefetch: args.catalog_prefetch,
+        catalog_user: args.catalog_user,
         #[cfg(feature = "full")]
         vocabulary: args.vocabulary_dir.map(PathBuf::from),
         catalog,

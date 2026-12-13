@@ -1,35 +1,51 @@
-//! LoadBundle's licence check: a bundle whose licence needs acceptance
-//! (docs/zoo.md, licence classes) loads only for a user who accepted it
-//! in the catalog's acceptance file, the one the turbo-zoo command, the
-//! turbo-bundle tool and RecordLicenceAcceptance keep.
+//! Bundle and package licence checks: a bundle or GLiREL package whose
+//! licence needs acceptance (docs/zoo.md, licence classes) loads only for
+//! a user who accepted it in the catalog's acceptance file, the one the
+//! turbo-zoo command, the turbo-bundle tool and RecordLicenceAcceptance keep.
 
 use std::path::Path;
 
+use turbo::deberta::package::{CORE_BUNDLE_SUBDIR, ENCODER_SUBDIR};
 use turbo::manifest::Manifest;
-use turbo_zoo::{Licence, Policy, Requirement, UserId};
+use turbo_zoo::{Licence, LicenceClass, Policy, Requirement, UserId};
 
 use super::Catalog;
-use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT, TURBO_E_INVALID_STATE};
+use crate::api::{Failure, TURBO_E_BUNDLE_INVALID, TURBO_E_INVALID_ARGUMENT, TURBO_E_INVALID_STATE};
 
-/// Refuse loading the bundle at `bundle` for `user` when its manifest
-/// names a licence the zoo fetches only after acceptance and `user` has
-/// not accepted it. A bundle whose manifest cannot be read, or whose
-/// licence the zoo does not know, is left to the loader, which refuses
-/// or loads it as before. `field` is the request's user field.
-pub(crate) fn check_load(catalog: &Catalog, bundle: &str, user: &str, field: u32) -> Result<(), Failure> {
-    let Ok(bytes) = std::fs::read(Path::new(bundle).join("manifest.json")) else { return Ok(()) };
-    let Ok(manifest) = Manifest::parse(&bytes) else { return Ok(()) };
-    let Ok(licence) = manifest.model.license.parse::<Licence>() else { return Ok(()) };
+const MAX_METADATA_BYTES: usize = 65_536;
+
+fn check_licence(
+    catalog: Option<&Catalog>,
+    bundle: &str,
+    licence: Licence,
+    user: &str,
+    field: u32,
+) -> Result<(), Failure> {
     let class = licence.class();
+    if class == LicenceClass::Refused {
+        return Err(Failure::new(
+            TURBO_E_INVALID_STATE,
+            0,
+            format!("{bundle}: {licence} is {class} and cannot be served"),
+        ));
+    }
     if !class.needs_acceptance(Policy::default()) {
         return Ok(());
     }
     let terms = Requirement::of(licence).map_or_else(|| "its host's terms".to_owned(), |r| r.text);
+    let Some(catalog) = catalog else {
+        return Err(Failure::new(
+            TURBO_E_INVALID_STATE,
+            0,
+            format!("{bundle}: {licence} is {class}; start the server with --catalog-dir and accept {terms}"),
+        ));
+    };
     if user.is_empty() {
+        let how = if field == 0 { "pass --catalog-user naming" } else { "name" };
         return Err(Failure::new(
             TURBO_E_INVALID_STATE,
             field,
-            format!("{bundle}: {licence} is {class}; name the user who accepted {terms}"),
+            format!("{bundle}: {licence} is {class}; {how} the user who accepted {terms}"),
         ));
     }
     let who: UserId = user.parse().map_err(|e: String| Failure::new(TURBO_E_INVALID_ARGUMENT, field, e))?;
@@ -48,4 +64,106 @@ pub(crate) fn check_load(catalog: &Catalog, bundle: &str, user: &str, field: u32
         0,
         format!("{bundle}: {licence} is {class}, and {who} has not accepted it: read {terms}, then accept it"),
     ))
+}
+
+/// Refuse loading the bundle at `bundle` for `user` when its manifest
+/// names a licence the zoo fetches only after acceptance and `user` has
+/// not accepted it. A bundle whose manifest cannot be read, or whose
+/// licence the zoo does not know, is left to the loader, which refuses
+/// or loads it as before. `field` is the request's user field.
+pub(crate) fn check_load(catalog: &Catalog, bundle: &str, user: &str, field: u32) -> Result<(), Failure> {
+    let Ok(bytes) = std::fs::read(Path::new(bundle).join("manifest.json")) else { return Ok(()) };
+    let Ok(manifest) = Manifest::parse(&bytes) else { return Ok(()) };
+    let Ok(licence) = manifest.model.license.parse::<Licence>() else { return Ok(()) };
+    check_licence(Some(catalog), bundle, licence, user, field)
+}
+
+fn read_json_string(path: &Path, target: &str) -> Result<Option<String>, Failure> {
+    let bytes =
+        std::fs::read(path).map_err(|e| Failure::new(TURBO_E_BUNDLE_INVALID, 0, format!("{}: {e}", path.display())))?;
+    if bytes.len() > MAX_METADATA_BYTES {
+        return Err(Failure::new(
+            TURBO_E_BUNDLE_INVALID,
+            0,
+            format!("{}: metadata exceeds {MAX_METADATA_BYTES} bytes", path.display()),
+        ));
+    }
+    let mut reader = crate::edge::json::Reader::new(&bytes)
+        .map_err(|e| Failure::new(TURBO_E_BUNDLE_INVALID, 0, format!("{}: {}", path.display(), e.0)))?;
+    let mut found = None;
+    reader
+        .object(|r, key| {
+            if key == target {
+                found = Some(r.string()?);
+                Ok(())
+            } else {
+                r.skip(16)
+            }
+        })
+        .and_then(|()| reader.end())
+        .map_err(|e| Failure::new(TURBO_E_BUNDLE_INVALID, 0, format!("{}: {}", path.display(), e.0)))?;
+    Ok(found)
+}
+
+fn parse_package_licence(path: &Path, key: &str, raw: &str) -> Result<Licence, Failure> {
+    raw.parse::<Licence>()
+        .map_err(|e| Failure::new(TURBO_E_BUNDLE_INVALID, 0, format!("{} ({key}): {e}", path.display())))
+}
+
+/// Refuse loading the GLiREL package at `bundle` unless every declared
+/// licence in `glirel.json`, `encoder/deberta.json` and
+/// `encoder-bundle/manifest.json` is either permissive or accepted by `user`
+/// in `catalog`. Unlike standard bundles, an accept-first GLiREL package
+/// (`CC-BY-NC-SA-4.0`) refuses to load when no catalog is configured.
+pub(crate) fn check_glirel(catalog: Option<&Catalog>, bundle: &str, user: &str, field: u32) -> Result<(), Failure> {
+    let root = Path::new(bundle);
+    let glirel_json = root.join("glirel.json");
+    let raw = read_json_string(&glirel_json, "license")?
+        .ok_or_else(|| Failure::new(TURBO_E_BUNDLE_INVALID, 0, "glirel.json: no license"))?;
+    let mut licences = vec![parse_package_licence(&glirel_json, "license", &raw)?];
+
+    let deberta_json = root.join(ENCODER_SUBDIR).join("deberta.json");
+    if deberta_json.is_file()
+        && let Some(enc_raw) = read_json_string(&deberta_json, "source_license")?
+    {
+        let enc_lic = parse_package_licence(&deberta_json, "source_license", &enc_raw)?;
+        if !licences.contains(&enc_lic) {
+            licences.push(enc_lic);
+        }
+    }
+
+    let core_manifest = root.join(CORE_BUNDLE_SUBDIR).join("manifest.json");
+    if core_manifest.is_file() {
+        let bytes = std::fs::read(&core_manifest)
+            .map_err(|e| Failure::new(TURBO_E_BUNDLE_INVALID, 0, format!("{}: {e}", core_manifest.display())))?;
+        let manifest = Manifest::parse(&bytes).map_err(|e| {
+            Failure::new(TURBO_E_BUNDLE_INVALID, 0, format!("{}: {}", core_manifest.display(), e.message))
+        })?;
+        let core_lic = parse_package_licence(&core_manifest, "model.license", &manifest.model.license)?;
+        if !licences.contains(&core_lic) {
+            licences.push(core_lic);
+        }
+    }
+
+    for licence in licences {
+        check_licence(catalog, bundle, licence, user, field)?;
+    }
+    Ok(())
+}
+
+/// Checks `LoadBundle`'s licence gate across both GLiREL packages and
+/// standard manifest-backed bundles.
+pub(crate) fn check_bundle_load(
+    catalog: Option<&Catalog>,
+    bundle: &str,
+    user: &str,
+    field: u32,
+) -> Result<(), Failure> {
+    if Path::new(bundle).join("glirel.json").is_file() {
+        return check_glirel(catalog, bundle, user, field);
+    }
+    if let Some(catalog) = catalog {
+        return check_load(catalog, bundle, user, field);
+    }
+    Ok(())
 }

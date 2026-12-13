@@ -177,6 +177,16 @@ impl GlirelRelations {
         self.encoder.config().max_sequence
     }
 
+    /// The model/package's declared maximum sequence length before session overrides.
+    pub fn model_max_seq(&self) -> usize {
+        self.encoder.model_max_seq()
+    }
+
+    /// The longest text GLiREL reads, in words (its `max_len`).
+    pub fn max_words(&self) -> usize {
+        self.max_words
+    }
+
     /// Where the encoder runs: None for the CPU encoder itself.
     pub fn execution(&self) -> Option<&turbo_analysis::Execution> {
         self.encoder.execution()
@@ -185,6 +195,33 @@ impl GlirelRelations {
     /// Session compute dtype (`TURBO_DTYPE_*`), or None for the CPU encoder.
     pub fn compute_dtype(&self) -> Option<u32> {
         self.encoder.compute_dtype()
+    }
+
+    #[cfg(feature = "_test-session-run")]
+    #[doc(hidden)]
+    pub fn with_encoder_run_for_test(&self, execute: impl FnOnce()) {
+        self.encoder.with_encoder_run_for_test(execute);
+    }
+
+    /// Activity and poison state of the core encoder sessions as one, when
+    /// present: active when any session runs, poisoned when any is.
+    pub fn encoder_session_status(&self) -> Option<turbo_analysis_embed::encoder::SessionRunStatus> {
+        self.encoder.session_status()
+    }
+
+    /// Activity and poison state of each core encoder session; none for
+    /// the CPU encoder itself.
+    pub fn encoder_session_statuses(&self) -> Vec<turbo_analysis_embed::encoder::SessionRunStatus> {
+        self.encoder.session_statuses()
+    }
+
+    /// The same model with `sessions` encoder sessions on its core bundle,
+    /// so that many calls encode at the same time
+    /// ([`DebertaEncoder::open_sessions`]). A relation call is one row, so
+    /// a session takes one row a run.
+    pub fn with_sessions(mut self, sessions: u32) -> Result<Self, Error> {
+        self.encoder.open_sessions(sessions)?;
+        Ok(self)
     }
 
     /// Full runtime and session placement read back after opening the encoder.
@@ -359,6 +396,10 @@ pub fn words_of(words: &[Word], span: Span) -> Option<(usize, usize)> {
 }
 
 impl RelationScorer for GlirelRelations {
+    fn execution(&self) -> Option<turbo_analysis::Execution> {
+        GlirelRelations::execution(self).cloned()
+    }
+
     fn model_ref(&self) -> Option<ModelRef> {
         Some(self.model.clone())
     }

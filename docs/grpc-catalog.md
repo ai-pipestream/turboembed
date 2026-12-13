@@ -11,7 +11,11 @@ The catalog directory is a zoo home, laid out as the `turbo-zoo` command
 keeps it: the cache under `artifacts/<id>/` and the acceptance file
 `acceptances.json`. A server and the command pointed at one home see
 the same cache and the same acceptances. `--catalog-index FILE` serves
-that index instead of the built-in one.
+that index instead of the built-in one. `--catalog-user USER` (or
+`TURBO_KSERVE_CATALOG_USER`) names the catalog user checked when startup
+`--model`, `--config` or `--bundle-dir` entries carry an accept-first licence
+(such as a `CC-BY-NC-SA-4.0` GLiREL package); without it, startup loads that
+need acceptance refuse with `TURBO_E_INVALID_STATE`.
 
 `--catalog-store URL` puts a content-addressed store in front of the
 index's own addresses: `file:///dir` (a directory) or
