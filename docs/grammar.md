@@ -478,8 +478,12 @@ where they choose a reading:
   3 días después de hoy` are that day or later, `at most 2 weeks from
   today` is that day or earlier. A strict upper bound on a clock move
   into the past reads as `less than 3 hours ago` does. `greater than`
-  before a point compares the point, and `min` alone is not read as a
-  head here. A line break or a comma between the head and the point
+  and `higher than` are heads here as `more than` is: `greater than 3
+  days ago` is before the day three days back, and `no greater than 3
+  days ago` is that day or later. Before a point no duration moved,
+  `greater than` compares the point (`greater than 2016` is from 2017
+  on), as `later than` and the `>` sign do before any point. `min`
+  alone is not read as a head here. A line break or a comma between the head and the point
   keeps them apart.
 - `weekly on Friday` and `each week on Friday` name the same recurring
   weekday as `every Friday`. A part of day belongs to its weekday, so

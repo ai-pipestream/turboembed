@@ -85,10 +85,13 @@ fn other_heads_and_unmoved_points_keep_their_reading() {
     for text in ["at most\n3 days ago", "at most, 3 days ago", "min 3 days ago"] {
         assert_eq!(rows(&english, text), day("3 days ago"), "{text}");
     }
-    // `greater than` before a point compares the point itself.
+    // `greater than` before a point no duration moved compares the point
+    // itself; before a moved point it bounds the distance, as `more than`
+    // does.
+    assert_eq!(rows(&english, "greater than 2016"), one("greater than 2016", "after", Some("2017-01-01T00:00"), None));
     assert_eq!(
         rows(&english, "greater than 3 days ago"),
-        one("greater than 3 days ago", "after", Some("2026-07-11T00:00"), None)
+        one("greater than 3 days ago", "before", None, Some("2026-07-11T00:00"))
     );
     let christmas = one("christmas", "", Some("2026-12-25T00:00"), None);
     assert_eq!(rows(&english, "at least christmas"), christmas);

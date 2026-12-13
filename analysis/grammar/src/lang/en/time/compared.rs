@@ -10,7 +10,7 @@
 use turbo_analysis_layers::{Modifier, Relation};
 
 use crate::engine::{Ctx, Rule, node, word};
-use crate::time::spec::DateSpec;
+use crate::time::spec::{DateSpec, Point};
 use crate::time::{ComparisonCue, TimeValue, comparison_cue};
 use crate::value::Value;
 
@@ -37,12 +37,26 @@ fn compared(v: &[Value], c: &Ctx<'_>, n: usize) -> Option<Value> {
     if taken != n {
         return None;
     }
-    let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
+    let (point, past) = moved(c, v.last()?)?;
+    let clock = point.shift.parts().iter().any(|(u, _)| u.is_clock());
+    let relation = match (cue, past) {
+        (ComparisonCue::Gt, true) | (ComparisonCue::Lt, false) => Relation::Before,
+        (ComparisonCue::Gt, false) => Relation::After,
+        (ComparisonCue::Lt, true) if clock => Relation::After,
+        (ComparisonCue::Lt | ComparisonCue::Lte, true) | (ComparisonCue::Gte, false) => Relation::Since,
+        (ComparisonCue::Gte, true) | (ComparisonCue::Lte, false) => Relation::Until,
+    };
+    emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip: false })
+}
+
+/// The plain point of `v` and whether it was moved into the past, when
+/// a duration moved it one way. A point no duration moved, or one moved
+/// both ways, has no distance for a head to bound.
+fn moved(c: &Ctx<'_>, v: &Value) -> Option<(Point, bool)> {
+    let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
     if !modifier.is_none() || matches!(point.date, DateSpec::ShiftedWeekday { .. }) {
         return None;
     }
-    // A point no duration moved, or one moved both ways, has no
-    // distance for the head to bound.
     let parts = point.shift.parts();
     let past = if parts.is_empty() {
         return None;
@@ -53,15 +67,17 @@ fn compared(v: &[Value], c: &Ctx<'_>, n: usize) -> Option<Value> {
     } else {
         return None;
     };
-    let clock = parts.iter().any(|(u, _)| u.is_clock());
-    let relation = match (cue, past) {
-        (ComparisonCue::Gt, true) | (ComparisonCue::Lt, false) => Relation::Before,
-        (ComparisonCue::Gt, false) => Relation::After,
-        (ComparisonCue::Lt, true) if clock => Relation::After,
-        (ComparisonCue::Lt | ComparisonCue::Lte, true) | (ComparisonCue::Gte, false) => Relation::Since,
-        (ComparisonCue::Gte, true) | (ComparisonCue::Lte, false) => Relation::Until,
-    };
-    emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip: false })
+    Some((point, past))
+}
+
+/// `greater than 2016`, `greater than 3pm`: after the point. A point
+/// moved by a duration is left to the heads here, so `greater than 3
+/// days ago` bounds the distance as `more than 3 days ago` does.
+pub(crate) fn b_greater_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if moved(c, v.last()?).is_some() {
+        return None;
+    }
+    super::range::b_after(v, c)
 }
 
 /// A one word head: `over`, `max`.
@@ -90,11 +106,14 @@ macro_rules! head {
 pub(crate) use head;
 
 /// The English heads. `more than` and `less than` bound the duration
-/// itself and reach a moved point through it. `greater than`, `later
-/// than` and `earlier than` before a point compare the point (`greater
-/// than 3 days ago` is after that day), so they are not heads here, nor
-/// is `higher than` beside them. `min` alone also reads as a minute
-/// (`a min`), so only `min of` is a head here.
+/// itself and reach a moved point through it. `greater than` and
+/// `higher than` state the same inequality as `more than`, so they bound
+/// the distance moved too (`greater than 3 days ago` is before that
+/// day); before a point no duration moved, `greater than` compares the
+/// point ([`b_greater_than`]). `later than` and `earlier than` compare
+/// the point even when it was moved, so they are not heads here. `min`
+/// alone also reads as a minute (`a min`), so only `min of` is a head
+/// here.
 pub(super) static RULES: &[Rule] = &[
     head!("moded_over_dt", head1, "over"),
     head!("moded_above_dt", head1, "above"),
@@ -110,6 +129,8 @@ pub(super) static RULES: &[Rule] = &[
     head!("moded_no_less_dt", head2, "no", "less"),
     head!("moded_no_more_dt", head2, "no", "more"),
     head!("moded_fewer_than_dt", head2, "fewer", "than"),
+    head!("moded_greater_than_dt", head2, "greater", "than"),
+    head!("moded_higher_than_dt", head2, "higher", "than"),
     head!("moded_lower_than_dt", head2, "lower", "than"),
     head!("moded_no_over_dt", head2, "no", "over"),
     head!("moded_not_over_dt", head2, "not", "over"),
@@ -127,6 +148,10 @@ pub(super) static RULES: &[Rule] = &[
     head!("moded_minimum_of_dt", head2, "minimum", "of"),
     head!("moded_no_fewer_than_dt", head3, "no", "fewer", "than"),
     head!("moded_not_fewer_than_dt", head3, "not", "fewer", "than"),
+    head!("moded_no_greater_than_dt", head3, "no", "greater", "than"),
+    head!("moded_not_greater_than_dt", head3, "not", "greater", "than"),
+    head!("moded_no_higher_than_dt", head3, "no", "higher", "than"),
+    head!("moded_not_higher_than_dt", head3, "not", "higher", "than"),
     head!("moded_no_lower_than_dt", head3, "no", "lower", "than"),
     head!("moded_not_lower_than_dt", head3, "not", "lower", "than"),
     head!("moded_a_max_of_dt", head3, "a", "max", "of"),
