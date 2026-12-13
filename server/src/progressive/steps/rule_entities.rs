@@ -3,6 +3,7 @@
 //! multi-producer [`ConsensusEntityMerger`] fallback merging when other entity
 //! recognizers run in the same `AnalyzeDocumentProgressive` request.
 
+mod split;
 mod times;
 
 use std::any::Any;
@@ -21,7 +22,7 @@ use turbo_numeric::money::MoneyExtractor;
 use turbo_numeric::quantity::QuantityExtractor;
 use turbo_numeric::temporal::TemporalExtractor;
 
-use self::times::{ClockTimes, NormalizedTimesStep, resolved_clock_times};
+use self::times::{NormalizedTimesStep, ResolvedTimes, resolved_rule_times};
 use super::super::normalize::{NormalizedSourceStep, check_required_inputs};
 use super::heads::{HeadStep, SPANS_INSTANCE};
 use super::{PLACES, bad};
@@ -36,14 +37,18 @@ pub(super) const RULE_MONEY_INSTANCE: &str = "rule-money";
 pub(super) const RULE_PERCENT_INSTANCE: &str = "rule-percent";
 /// Named `Entities` instance for rule-projected calendar date mentions in consensus mode.
 pub(super) const RULE_TEMPORAL_INSTANCE: &str = "rule-temporal";
-/// Named `Entities` instance for rule-projected clock time mentions in consensus mode.
+/// Named `Entities` instance for rule-projected `Times` mentions in consensus mode.
 pub(super) const RULE_TIMES_INSTANCE: &str = "rule-times";
 /// Named `Entities` instance for `turbo:gliner` when merged with rule entities.
 pub(super) const GLINER_ENTITIES_INSTANCE: &str = "gliner";
 /// Named `Entities` instance for `turbo-tagger:entities` when merged with rule entities.
 pub(super) const TAGGER_ENTITIES_INSTANCE: &str = "tagger";
 
-const CLOCK_PROJECTOR_CONFIG_SALT: u64 = 0x5449_4d45_434c_4b31;
+const TIMES_PROJECTOR_CONFIG_SALT: u64 = 0x5449_4d45_434c_4b32;
+
+fn times_config_hash() -> u64 {
+    Fnv1a::new().u64(TimeEntityFilter::DatesAndTimes.code()).u64(TIMES_PROJECTOR_CONFIG_SALT).finish()
+}
 
 pub(super) fn is_rule_entities_step(name: &str) -> bool {
     name == RULE_ENTITIES_STEP
@@ -194,7 +199,7 @@ impl Step for StandaloneRuleEntitiesStep {
     }
 
     fn config_hash(&self) -> u64 {
-        Fnv1a::new().u64(TimeEntityFilter::ClockTimesOnly.code()).u64(CLOCK_PROJECTOR_CONFIG_SALT).finish()
+        times_config_hash()
     }
 
     fn compute(&self, docs: &[Document]) -> Box<dyn Any + Send> {
@@ -203,14 +208,14 @@ impl Step for StandaloneRuleEntitiesStep {
             let tokens = doc.require(&Key::<Tokens>::DEFAULT)?;
             let temporals = doc.get::<Temporals>();
             let times = doc.get::<Times>();
-            let clock = times.map(|t| resolved_clock_times(doc, tokens, temporals, t)).transpose()?;
+            let resolved = times.map(|t| resolved_rule_times(doc, tokens.spans.view(), temporals, t)).transpose()?;
             rule_entities(
                 tokens,
                 temporals,
-                clock.as_ref().map(ClockTimes::as_times),
+                resolved.as_ref().map(ResolvedTimes::as_times),
                 doc.get::<Money>(),
                 doc.get::<Quantities>(),
-                TimeEntityFilter::ClockTimesOnly,
+                TimeEntityFilter::DatesAndTimes,
             )
             .map_err(|detail| Error::Annotator { annotator: RULE_ENTITIES_STEP, detail })
         })
@@ -234,14 +239,15 @@ impl Step for StandaloneRuleEntitiesStep {
     }
 }
 
-/// Projects clock-time mentions from `Key::<Times>::DEFAULT` into
+/// Projects non-overlapping calendar dates, clock times, and split composite
+/// `DateTime` mentions from `Key::<Times>::DEFAULT` into
 /// `Key::<Entities>::named(RULE_TIMES_INSTANCE)` while preserving the upstream
 /// `turbo-grammar:times` provenance for [`ConsensusEntityMerger`].
 struct ClockTimeEntityProjector;
 
 impl ClockTimeEntityProjector {
     fn source() -> RuleEntitySource {
-        RuleEntitySource::Times(Key::DEFAULT, TimeEntityFilter::ClockTimesOnly)
+        RuleEntitySource::Times(Key::DEFAULT, TimeEntityFilter::DatesAndTimes)
     }
 
     fn provenance(&self, doc: &Document) -> Provenance {
@@ -301,7 +307,7 @@ impl Step for ClockTimeEntityProjector {
     }
 
     fn config_hash(&self) -> u64 {
-        Fnv1a::new().u64(TimeEntityFilter::ClockTimesOnly.code()).u64(CLOCK_PROJECTOR_CONFIG_SALT).finish()
+        times_config_hash()
     }
 
     fn expected_provenance(&self, doc: &Document) -> Provenance {
@@ -313,8 +319,8 @@ impl Step for ClockTimeEntityProjector {
         compute_entities_batch(docs, &req, |doc| {
             let times = doc.require(&Key::<Times>::DEFAULT)?;
             let tokens = doc.require(&Key::<Tokens>::DEFAULT)?;
-            let clock = resolved_clock_times(doc, tokens, doc.get::<Temporals>(), times)?;
-            times_to_entities_with(clock.as_times(), tokens, TimeEntityFilter::ClockTimesOnly)
+            let resolved = resolved_rule_times(doc, tokens.spans.view(), doc.get::<Temporals>(), times)?;
+            times_to_entities_with(resolved.as_times(), tokens, TimeEntityFilter::DatesAndTimes)
                 .map_err(|detail| Error::Annotator { annotator: Self::source().step_id(), detail })
         })
     }

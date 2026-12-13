@@ -391,10 +391,13 @@ not already listed in `steps` or present on `initial_graph`,
 `turbo-namefind:rule-entities` schedules the missing deterministic extractor
 automatically; listing any of those steps explicitly in the same request
 reuses the single producer without duplicate-writer collisions. Composite
-date-and-clock mentions in `turbo:times` (such as `March 15, 2026 at 3:30 PM`)
-are split around overlapping `turbo:temporal` date spans so both `date` and
-`time` entities project cleanly without duplicate `date` spans, while
-non-percentage unit quantities (`80 kg`) and durations (`2 hours`) are excluded.
+date-and-clock mentions in `turbo:times` (such as
+`March 15, 2026 at 3:30 PM`, `2026-03-15T15:30:00Z`, and
+`tomorrow at 3:30 PM`) are split around overlapping `turbo:temporal` date
+spans or into separate `date` and `time` spans when unpaired, and grammar
+dates without a `turbo:temporal` twin (such as `tomorrow` and
+`next Friday`) are kept as `date`, while non-percentage unit quantities
+(`80 kg`) and durations (`2 hours`) are excluded.
 
 - **Standalone**: when no other entity recognizer runs in the request,
   `turbo-namefind:rule-entities` writes the default `Entities` layer directly

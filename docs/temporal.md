@@ -145,9 +145,12 @@ deterministic rules in `turbo-numeric` and `turbo-grammar`, projected by
     project only time-of-day mentions to `"time"` when `"date"` spans are
     already supplied by `Temporals`. In `AnalyzeDocumentProgressive`
     ([grpc-analysis.md](grpc-analysis.md)), `turbo-namefind:rule-entities`
-    also splits composite `DateTime` / `DateTimeRange` mentions around
-    overlapping `Temporals` date spans so both `"date"` and `"time"` entities
-    project without overlap.
+    retains `Times` date mentions with no overlapping `Temporals` twin (such
+    as `tomorrow` or `next Friday`) and splits composite `DateTime` /
+    `DateTimeRange` mentions (around overlapping `Temporals` spans, across
+    ISO `T`-joined timestamps such as `2026-03-15T15:30:00Z`, or into separate
+    date and clock spans when unpaired such as `tomorrow at 3:30 PM`) so both
+    `"date"` and `"time"` entities project cleanly.
   - `TimeEntityFilter::DatesOnly` projects only `TimeKind::Date` and
     `TimeKind::DateRange` to `"date"`.
 - `RuleEntityProjector` preserves the upstream layer's provenance

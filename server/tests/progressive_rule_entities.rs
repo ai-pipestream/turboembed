@@ -11,6 +11,8 @@ mod common;
 mod gliner_fixture;
 #[path = "progressive_rule_entities/support.rs"]
 mod support;
+#[path = "progressive_rule_entities/times_split.rs"]
+mod times_split;
 
 use serde_json::json;
 use support::*;
