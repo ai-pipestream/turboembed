@@ -405,6 +405,10 @@ fn a_setting_added_to_the_cached_manifest_is_refused_by_name() {
         let e = by(&cat, &recipes, &online, None, false).resolve(MODEL).unwrap_err();
         assert!(e.contains("does not verify") && e.contains("remove it to seal it again"), "{key}: {e}");
     }
+    // A field written at its default value, as another version of the
+    // core's serializer may write it, says nothing new: still served.
+    edit("prefix_query", serde_json::json!(""));
+    assert_eq!(by(&cat, &recipes, &online, None, false).resolve(MODEL).unwrap(), dir);
     // A file the manifest does not name, listed and present.
     let mut m: serde_json::Value = serde_json::from_slice(&sealed).unwrap();
     let extra = b"not named by any setting";

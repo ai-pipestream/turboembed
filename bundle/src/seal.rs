@@ -8,7 +8,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 use turbo::bundle::{Bundle, sha256_hex};
 use turbo::head::Head;
-use turbo::manifest::{ClassifierKind, Manifest, Normalize};
+use turbo::manifest::{ClassifierKind, Normalize};
 use turbo::mlm::MlmHead;
 use turbo::safetensors::{self, Dtype};
 use turbo::tokenizer::Tokenizer;
@@ -422,23 +422,18 @@ pub fn seal_manifest(m: Value, bundle: &Path) -> Result<()> {
 /// yet, listed as empty: a static bundle's reference, which the tool
 /// computes with the bundle's tokenizer, loaded through this manifest.
 pub fn write_manifest(m: &Value, bundle: &Path, unwritten: Option<&str>) -> Result<()> {
-    let mut m = m.clone();
-    crate::added_tokens::fill(&mut m, bundle)?;
-    m["model"]["license_class"] = serde_json::to_value(crate::licence::manifest_class(&m)?).unwrap();
-    let mut files = Vec::new();
-    for p in named_paths(&m)? {
-        let bytes = if unwritten == Some(p.as_str()) {
-            Vec::new()
-        } else {
-            fs::read(bundle.join(&p)).map_err(|e| format!("{p}: {e}"))?
-        };
-        files.push(json!({ "path": p, "size": bytes.len(), "sha256": sha256_hex(&bytes) }));
-    }
-    m["files"] = Value::Array(files);
-    // Through the core's own parser: the tool writes only what the loader accepts, in its canonical form.
-    let parsed = Manifest::parse(&serde_json::to_vec(&m).unwrap()).map_err(|e| e.message)?;
-    let mut bytes = serde_json::to_vec_pretty(&parsed).unwrap();
-    bytes.push(b'\n');
+    let bytes = crate::render::manifest(m, bundle, |m| {
+        let mut files = Vec::new();
+        for p in named_paths(m)? {
+            let bytes = if unwritten == Some(p.as_str()) {
+                Vec::new()
+            } else {
+                fs::read(bundle.join(&p)).map_err(|e| format!("{p}: {e}"))?
+            };
+            files.push(json!({ "path": p, "size": bytes.len(), "sha256": sha256_hex(&bytes) }));
+        }
+        Ok(Value::Array(files))
+    })?;
     crate::fetch::write_atomic(&bundle.join("manifest.json"), &bytes)
 }
 

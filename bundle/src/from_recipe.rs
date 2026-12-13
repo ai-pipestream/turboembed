@@ -12,15 +12,14 @@ use std::fs;
 use std::path::Path;
 
 use serde_json::Value;
-use turbo::manifest::Manifest;
 
 use crate::Result;
 use crate::recipe::Recipe;
 
 /// Whether `bundle` is a bundle `recipe` makes: a directory itself, not a
-/// link to one; sealed (`seal::verify`); its manifest the one sealing
-/// writes from the recipe ([`expected`]), key for key, with nothing added
-/// or changed; its `files` naming exactly the paths that manifest names;
+/// link to one; sealed (`seal::verify`); its manifest, in the core's
+/// canonical form, the one sealing writes from the recipe (`expected`),
+/// key for key, with nothing added or changed; its `files` naming exactly the paths that manifest names;
 /// and each upstream file the recipe carries into the bundle at its `to`
 /// path listed with the SHA-256 the recipe pins. Files the seal computes
 /// (the reference outputs) are held to the manifest by `seal::verify`
@@ -40,7 +39,11 @@ pub fn check(recipe: &Recipe, bundle: &Path) -> Result<()> {
         return Err(format!("{}: {at} is not what sealing the recipe writes", bundle.display()));
     }
     let (want, named) = expected(recipe, bundle, &manifest)?;
-    if let Some(at) = differs(&want, &manifest, "manifest") {
+    // The stored side in the same canonical form, so a field a newer core
+    // writes by default compares equal to equal; a setting added by hand
+    // survives the parse and is still compared.
+    let stored: Value = serde_json::from_slice(&crate::render::canonical(&manifest)?).map_err(|e| e.to_string())?;
+    if let Some(at) = differs(&want, &stored, "manifest") {
         return Err(format!("{}: {at} is not what sealing the recipe writes", bundle.display()));
     }
     let files = manifest["files"].as_array().map(Vec::as_slice).unwrap_or_default();
@@ -58,9 +61,8 @@ pub fn check(recipe: &Recipe, bundle: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The manifest sealing `recipe` writes into `bundle`, as
-/// `seal::write_manifest` writes it (added tokens from the bundle's
-/// tokenizer file, the licence class, the core's canonical form), with
+/// The manifest sealing `recipe` writes into `bundle`
+/// (`render::manifest`, as `seal::write_manifest` renders it), with
 /// the run records and file list of `stored` (each `produced_by`, and
 /// `files`), which the recipe cannot say; and the paths that manifest
 /// names, which `files` must list.
@@ -76,13 +78,12 @@ fn expected(recipe: &Recipe, bundle: &Path, stored: &Value) -> Result<(Value, BT
             }
         }
     }
-    crate::added_tokens::fill(&mut m, bundle)?;
-    m["model"]["license_class"] = serde_json::to_value(crate::licence::manifest_class(&m)?).unwrap();
-    let named = crate::seal::named_paths(&m)?;
-    m["files"] = stored["files"].clone();
-    let parsed = Manifest::parse(&serde_json::to_vec(&m).unwrap()).map_err(|e| e.message)?;
-    let canonical = serde_json::to_vec(&parsed).unwrap();
-    Ok((serde_json::from_slice(&canonical).map_err(|e| e.to_string())?, named))
+    let mut named = BTreeSet::new();
+    let bytes = crate::render::manifest(&m, bundle, |m| {
+        named = crate::seal::named_paths(m)?;
+        Ok(stored["files"].clone())
+    })?;
+    Ok((serde_json::from_slice(&bytes).map_err(|e| e.to_string())?, named))
 }
 
 /// The first place, as a path such as `manifest.model.id`, where `got`
