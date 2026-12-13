@@ -299,7 +299,9 @@ kill -HUP "$(pidof turbo-kserve)"
   `max_batch`, `max_seq`, or the batching it takes), or whose `bundle`
   path now resolves to another directory (a link pointed at a new
   bundle), is replaced. A model the file no longer lists stops serving.
-  Every other model keeps its load, untouched.
+  Every other model keeps its load, untouched. A bundle rewritten in
+  place, in the same directory, is not a change: give the new bundle a
+  directory of its own and point the file, or a link, at it.
 - **Load, warm, swap.** Each new load is made beside what serves, and
   each of its sessions runs one short pass, so first-run setup happens
   before any request and a bundle that loads but cannot run is refused.
@@ -312,9 +314,12 @@ kill -HUP "$(pidof turbo-kserve)"
   relation packages are loaded, not warmed.
 - **All or nothing.** A file that does not read, a failed load or warm, a
   profile that does not pass against the models the file would serve
-  (grpc-analysis.md, Configured profiles), or a file that leaves no model
-  on a server started without `--admin` or `--zoo` changes nothing: the
-  old loads keep serving. SIGHUP logs `turbo-kserve: reload refused,
+  (grpc-analysis.md, Configured profiles), or a served list that a
+  `LoadBundle` or `UnloadBundle` call moved while the reload loaded
+  (`TURBO_E_INVALID_STATE`; reload again) changes nothing: the old loads
+  keep serving. A file that would leave no model on a server started
+  without `--admin` or `--zoo`, or more models than `max_loaded_models`
+  (`TURBO_E_CAPACITY`), is refused by its count before anything loads. SIGHUP logs `turbo-kserve: reload refused,
   nothing changed: ` and the reason; `ReloadConfig` answers with its
   `turbo-code` (docs/kserve.md, Errors), such as `TURBO_E_BUNDLE_NOT_FOUND`
   for a bundle that is not there and `TURBO_E_INVALID_ARGUMENT` for a file
@@ -333,8 +338,15 @@ kill -HUP "$(pidof turbo-kserve)"
 - **One at a time.** Reloads run one after another, and one asked for
   while the start still loads its models is refused with
   `TURBO_E_INVALID_STATE`; a SIGHUP then is taken once the start is done.
-  While a replacement loads, the model is held twice, so leave room on
-  the device for the largest model a reload replaces.
+- **Device room.** Every model a reload adds or replaces is loaded and
+  warmed beside what serves before the one swap, so until it lands the
+  devices hold every served model and every new load of the file. Leave
+  room for both. `max_loaded_models` counts the served list after the
+  swap, not those loads.
+- **A stop wins.** Once SIGTERM or SIGINT starts the stop, a reload loads
+  nothing more and never swaps in (`TURBO_E_INVALID_STATE`, the server is
+  stopping). A load already under way finishes first, since the library
+  has no way to stop a load part way, and the process exits after it.
 
 Without `--config` the server does not handle SIGHUP, which then ends the
 process as it would any program. Windows has no SIGHUP: there

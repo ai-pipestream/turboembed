@@ -60,7 +60,9 @@ type Hangups = std::convert::Infallible;
 
 /// Serves until a stop signal, reloading the config file on each SIGHUP
 /// (docs/grpc.md, Reloading the config file), and answers the stop
-/// signal's name. A stop during a reload stops at once.
+/// signal's name. A stop during a reload ends this loop at once; the
+/// reload, off the runtime, loads nothing more and never swaps in once the
+/// server drains.
 async fn serve_until_stopped(
     server: &Server,
     stop: tokio::task::JoinHandle<&'static str>,

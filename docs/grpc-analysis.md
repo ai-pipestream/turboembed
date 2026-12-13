@@ -745,7 +745,10 @@ against the models the file would serve answers with its `turbo-code`
 (`TURBO_E_BUNDLE_NOT_FOUND`, `TURBO_E_INVALID_ARGUMENT` and the rest,
 docs/kserve.md, Errors) and changes nothing. A server started without
 `--config` answers `TURBO_E_INVALID_STATE` (`FAILED_PRECONDITION`), as
-does a reload asked for while the start still loads its models. The
+does a reload asked for while the start still loads its models, one that
+finds the served list moved by another `LoadBundle` or `UnloadBundle`
+while it loaded, and one the server's stop overtook. A file over
+`max_loaded_models` is `TURBO_E_CAPACITY`, refused before anything loads. The
 light build answers `UNIMPLEMENTED` and reloads on SIGHUP.
 
 Load, unload and reload are admin calls, and the server does not serve them by

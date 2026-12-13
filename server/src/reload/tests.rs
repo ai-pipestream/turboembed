@@ -1,12 +1,12 @@
 //! Reloads of a real config file over the tiny bundle: a swap while a
-//! session is held, a failed load, additions, removals, batching, and a
-//! reload before the start load finished.
+//! session is held, a failed load, additions, removals, batching, a reload
+//! before the start load finished, two reloads at once, the cap and a stop.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::*;
-use crate::api::{TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT, TURBO_E_INVALID_STATE};
+use crate::api::{TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_CAPACITY, TURBO_E_INVALID_ARGUMENT, TURBO_E_INVALID_STATE};
 use crate::config::Args;
 use crate::state::Loaded;
 
@@ -239,4 +239,77 @@ fn copy_dir(from: &Path, to: &Path) {
             std::fs::copy(entry.path(), target).unwrap();
         }
     }
+}
+
+#[test]
+fn two_reloads_at_once_apply_the_file_once() {
+    let file = File::new("twice");
+    file.write(&[("m", TINY, 1, "")]);
+    let state = Arc::new(file.start(&[]));
+    file.write(&[("m", TINY, 2, "")]);
+    let gate = Arc::new(std::sync::Barrier::new(2));
+    let runs: Vec<_> = (0..2)
+        .map(|_| {
+            let (state, gate) = (Arc::clone(&state), Arc::clone(&gate));
+            std::thread::spawn(move || {
+                gate.wait();
+                state.reloader.as_ref().unwrap().reload(&state)
+            })
+        })
+        .collect();
+    let mut got: Vec<Reloaded> = runs.into_iter().map(|t| t.join().unwrap().expect("both reloads serve")).collect();
+    got.sort_by_key(|r| r.replaced.is_empty());
+    assert_eq!(
+        (got[0].replaced.as_slice(), got[1].unchanged.as_slice()),
+        (["m".to_owned()].as_slice(), ["m".to_owned()].as_slice())
+    );
+    assert_eq!(loaded(&state, "m").slots.len(), 2);
+}
+
+#[test]
+fn an_added_model_beside_a_failed_replacement_is_never_listed() {
+    let file = File::new("beside");
+    file.write(&[("m", TINY, 1, "")]);
+    let state = file.start(&[]);
+    let m = state.peek("m").unwrap().0;
+    let missing = file.dir.path().join("no-such-bundle");
+    // n loads first, then m's replacement fails.
+    file.write(&[("n", TINY, 1, ""), ("m", missing.to_str().unwrap(), 1, "")]);
+    let e = load_error(state.reloader.as_ref().unwrap().reload(&state));
+    assert_eq!((e.model.as_str(), e.failure.code), ("m", TURBO_E_BUNDLE_NOT_FOUND), "{e}");
+    let now = state.listing();
+    assert_eq!(now.len(), 1, "n is not listed");
+    assert!(Arc::ptr_eq(&now[0], &m), "m keeps its registration");
+}
+
+#[test]
+fn a_file_over_the_served_models_cap_is_refused_before_anything_loads() {
+    let file = File::new("cap");
+    file.write(&[("m", TINY, 1, "")]);
+    let state = file.start(&[]);
+    let missing = file.dir.path().join("no-such-bundle");
+    let names: Vec<String> = (0..crate::state::MAX_LOADED_MODELS).map(|k| format!("x{k}")).collect();
+    let mut models = vec![("m", TINY, 1, "")];
+    models.extend(names.iter().map(|n| (n.as_str(), missing.to_str().unwrap(), 1, "")));
+    file.write(&models);
+    // A load would fail on the missing bundle; the count refuses first.
+    let f = refusal(state.reloader.as_ref().unwrap().reload(&state));
+    assert_eq!(f.code, TURBO_E_CAPACITY, "{f:?}");
+    assert!(f.message.contains("max_loaded_models"), "{f:?}");
+    assert_eq!(state.listing().len(), 1);
+}
+
+#[test]
+fn a_reload_after_the_server_began_to_stop_loads_nothing() {
+    let file = File::new("stop");
+    file.write(&[("m", TINY, 1, "")]);
+    let state = file.start(&[]);
+    let m = state.peek("m").unwrap().0;
+    file.write(&[("m", TINY, 2, "")]);
+    state.drain();
+    let passes = crate::state::warm::PASSES.with(|p| p.get());
+    let f = refusal(state.reloader.as_ref().unwrap().reload(&state));
+    assert_eq!((f.code, f.message.as_str()), (TURBO_E_INVALID_STATE, crate::state::swap::STOPPING));
+    assert_eq!(crate::state::warm::PASSES.with(|p| p.get()), passes, "nothing was loaded or warmed");
+    assert!(Arc::ptr_eq(&state.peek("m").unwrap().0, &m));
 }

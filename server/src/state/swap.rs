@@ -14,6 +14,9 @@ use crate::config::{BatchingConfig, ModelConfig};
 use crate::metrics::ModelMetrics;
 use crate::results::over;
 
+/// Why a reload that would land while the server stops changes nothing.
+pub(crate) const STOPPING: &str = "the server is stopping; the reload changed nothing";
+
 /// What a reload settled for a registration before it loads it.
 #[derive(Default)]
 pub(crate) struct Staged {
@@ -65,10 +68,17 @@ fn planned(models: &[Arc<Served>], plan: &Plan) -> api::Result<Vec<Arc<Served>>>
         }
         next.push(Arc::clone(add));
     }
-    if next.len() > MAX_LOADED_MODELS {
-        return Err(over("max_loaded_models", "served models", next.len() as u64));
-    }
+    within_cap(next.len())?;
     Ok(next)
+}
+
+/// Refuses a served list of `count` models over the cap, so a reload can
+/// refuse a file by its count before it loads anything.
+pub(crate) fn within_cap(count: usize) -> api::Result<()> {
+    if count > MAX_LOADED_MODELS {
+        return Err(over("max_loaded_models", "served models", count as u64));
+    }
+    Ok(())
 }
 
 impl State {
@@ -78,11 +88,21 @@ impl State {
     }
 
     /// Applies `plan` in one write of the list, and makes `batching` the
-    /// settings later loads read. Refused as [`Self::planned`] refuses when
-    /// the list moved since the plan was made, and then changes nothing.
-    pub(crate) fn apply(&self, plan: &Plan, batching: Vec<BatchingConfig>) -> api::Result<()> {
+    /// settings later loads read. `expect` is the list [`Self::planned`]
+    /// gave when the reload checked it (its profiles were checked against
+    /// it): if any call moved the list since, or the server began to stop,
+    /// this is refused and changes nothing.
+    pub(crate) fn apply(&self, plan: &Plan, expect: &[Arc<Served>], batching: Vec<BatchingConfig>) -> api::Result<()> {
         let mut models = self.models.write().unwrap_or_else(|e| e.into_inner());
+        if self.is_draining() {
+            return Err(Failure::new(TURBO_E_INVALID_STATE, 0, STOPPING));
+        }
         let next = planned(&models, plan)?;
+        if next.len() != expect.len() || next.iter().zip(expect).any(|(a, b)| !Arc::ptr_eq(a, b)) {
+            let msg =
+                "the served models changed while the reload loaded (a LoadBundle or UnloadBundle call); reload again";
+            return Err(Failure::new(TURBO_E_INVALID_STATE, 0, msg));
+        }
         let unloaded = models.iter().filter(|m| !next.iter().any(|n| Arc::ptr_eq(m, n))).count();
         *models = next;
         drop(models);

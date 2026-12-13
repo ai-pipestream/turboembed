@@ -125,6 +125,9 @@ impl Refusal {
     }
 }
 
+/// Why a reload that would leave no model is refused.
+const EMPTY: &str = "the file would leave the server with no model; start it with --admin or --zoo to allow that";
+
 fn refused(code: i32, message: impl Into<String>) -> Refusal {
     Refusal::Refused(Failure::new(code, 0, message))
 }
@@ -165,7 +168,15 @@ impl Reloader {
                 config.name().ok_or_else(|| bad(format!("bundle {}: the path names no bundle", config.bundle)))?;
             wanted.push((name.to_owned(), Settings::of(config, &file.by_id, &all)));
         }
-        let decided = diff::decide(&applied, &state.listing(), wanted).map_err(bad)?;
+        let listing = state.listing();
+        let decided = diff::decide(&applied, &listing, wanted).map_err(bad)?;
+        // What the count alone refuses is refused before anything loads.
+        let adds = decided.models.iter().filter(|w| matches!(w.change, diff::Change::Add)).count();
+        let after = listing.len() - decided.removed.len() + adds;
+        crate::state::swap::within_cap(after).map_err(Refusal::Refused)?;
+        if after == 0 && !self.source.empty_ok {
+            return Err(refused(TURBO_E_INVALID_ARGUMENT, EMPTY));
+        }
         let mut plan = Plan { remove: decided.removed.clone(), ..Plan::default() };
         let mut out =
             Reloaded { removed: decided.removed.iter().map(|m| m.name.clone()).collect(), ..Reloaded::default() };
@@ -180,6 +191,9 @@ impl Reloader {
                 diff::Change::Add => None,
                 diff::Change::Replace(m) => Some(m),
             };
+            if state.is_draining() {
+                return Err(refused(TURBO_E_INVALID_STATE, crate::state::swap::STOPPING));
+            }
             let m = self.load(state, w, old)?;
             serving.push(Arc::clone(&m));
             match old {
@@ -195,16 +209,15 @@ impl Reloader {
         }
         let next = state.planned(&plan).map_err(Refusal::Refused)?;
         if next.is_empty() && !self.source.empty_ok {
-            let msg = "the file would leave the server with no model; start it with --admin or --zoo to allow that";
-            return Err(refused(TURBO_E_INVALID_ARGUMENT, msg));
+            return Err(refused(TURBO_E_INVALID_ARGUMENT, EMPTY));
         }
         #[cfg(feature = "full")]
         let (_one, checked) = {
             let one = state.profiles.serial();
-            let checked = state.profiles.prepare(&state.staged_view(next), &file.profiles).map_err(bad)?;
+            let checked = state.profiles.prepare(&state.staged_view(next.clone()), &file.profiles).map_err(bad)?;
             (one, checked)
         };
-        state.apply(&plan, all).map_err(Refusal::Refused)?;
+        state.apply(&plan, &next, all).map_err(Refusal::Refused)?;
         #[cfg(feature = "full")]
         {
             out.profiles = state.profiles.install(checked);
