@@ -287,6 +287,48 @@ fn an_earlier_window_keeps_a_second_sign_and_adds_no_bound() {
     );
 }
 
+/// A time inside a web address opens no filter, in a path, in a query
+/// string or as a whole timestamp. A year outside the address still reads,
+/// and a chunk the document lexer does not treat as an address still reads.
+#[test]
+fn a_time_inside_an_address_opens_no_filter() {
+    check(
+        &TimeAnnotator::english(),
+        "en",
+        &[
+            ("status > https://x.example/a?b=2016 tomorrow", &[("tomorrow", Plain)]),
+            ("a  https://x.example/a?b=2016 tomorrow", &[("tomorrow", Plain)]),
+            ("a www.x.example/2016 tomorrow", &[("tomorrow", Plain)]),
+            ("a WWW.X.EXAMPLE/2016 tomorrow", &[("tomorrow", Plain)]),
+            ("a ftp://x.example/2016 tomorrow", &[("tomorrow", Plain)]),
+            ("a https://x.example/2016/07/14 tomorrow", &[("tomorrow", Plain)]),
+            ("a https://x.example/a?t=2026-07-14T15:00 tomorrow", &[("tomorrow", Plain)]),
+            ("a https://x.example/3pm tomorrow", &[("tomorrow", Plain)]),
+            ("https://x.example/a?b=2016 tomorrow", &[("tomorrow", Plain)]),
+            ("tomorrow https://x.example/a?b=2016", &[("tomorrow", Plain)]),
+            ("a https://x.example/a?b=2016, tomorrow", &[("tomorrow", Plain)]),
+            ("a https://x.example/a?b=2016 https://y.example/c?d=2017 tomorrow", &[("tomorrow", Plain)]),
+            ("a https://x.example/a?b=2016 2017", &[("2017", Plain)]),
+            ("2017 https://x.example/a?b=2016", &[("2017", Plain)]),
+            ("status > https://x.example/a?b=2016 2017 tomorrow", &[("2017", Plain), ("tomorrow", Plain)]),
+            ("a https://x.example/2016-07-14 x", &[]),
+            ("see www.x.example/2016-07-14 end", &[]),
+            ("2017 https://x.example/2016-07-14", &[("2017", Plain)]),
+            ("a (https://x.example/a?b=2016) tomorrow", &[("tomorrow", Plain)]),
+            ("a x.example/2016 tomorrow", &[("2016", Plain), ("tomorrow", Plain)]),
+            ("a www. 2016 tomorrow", &[("2016", Plain), ("tomorrow", Plain)]),
+        ],
+    );
+    check(
+        &TimeAnnotator::spanish(),
+        "es",
+        &[
+            ("fecha  https://x.example/a?b=2016 mañana", &[("mañana", Plain)]),
+            ("fecha www.x.example/2016 mañana", &[("mañana", Plain)]),
+        ],
+    );
+}
+
 /// `no` or `not` flips one signed weekday and keeps that day in the same
 /// filter. It does not add a second bound.
 #[test]
