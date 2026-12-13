@@ -468,6 +468,19 @@ where they choose a reading:
   one day. A moved clock keeps the grain of the duration's finest unit:
   `3 hours from now` is one hour. `TimeAnnotator` version 14 marks this
   reading.
+- A comparator head from the shared cue table before a moved point
+  bounds the distance moved, as `more than 3 days ago` does. Into the
+  past a longer move is earlier: `over 3 days ago` is before the day
+  three days back, `at most 3 days ago` and `up to 3 days ago` are that
+  day or later, `at least 3 days ago` is that day or earlier. Into the
+  future a longer move is later: `over 3 days after christmas` is after
+  the day it lands on, `at least 3 days after christmas` and `al menos
+  3 días después de hoy` are that day or later, `at most 2 weeks from
+  today` is that day or earlier. A strict upper bound on a clock move
+  into the past reads as `less than 3 hours ago` does. `greater than`
+  before a point compares the point, and `min` alone is not read as a
+  head here. A line break or a comma between the head and the point
+  keeps them apart.
 - `weekly on Friday` and `each week on Friday` name the same recurring
   weekday as `every Friday`. A part of day belongs to its weekday, so
   `weekly on Monday morning` gives one set (`XXXX-WXX-1TMO`). Weekdays

@@ -14,6 +14,7 @@
 //! what they read.
 
 pub(crate) mod clock;
+pub(crate) mod compared;
 pub(crate) mod compose;
 mod context;
 pub(crate) mod date;
@@ -141,7 +142,16 @@ impl Grammar for EnglishTimes {
     fn rules(&self) -> &'static [Rule] {
         let document = crate::lang::concat_rules(
             &RULES,
-            &[ENGLISH.rules(), clock::RULES, date::RULES, compose::RULES, duration::RULES, set::RULES, range::RULES],
+            &[
+                ENGLISH.rules(),
+                clock::RULES,
+                date::RULES,
+                compose::RULES,
+                compared::RULES,
+                duration::RULES,
+                set::RULES,
+                range::RULES,
+            ],
         );
         if !self.query {
             return document;

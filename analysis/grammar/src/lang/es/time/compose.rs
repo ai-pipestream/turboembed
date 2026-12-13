@@ -7,13 +7,16 @@
 use turbo_analysis_layers::{Modifier, TimeGrain};
 
 use crate::engine::{Ctx, Item, Rule, node, opt_word, word};
+use crate::lang::en::time::compared::{head, head2, head3};
 use crate::lang::en::time::compose as en;
 use crate::lang::en::time::{clock_of, date_of, r, term};
 use crate::time::spec::{DateSpec, Part, YearRef};
 use crate::value::Value;
 
 use super::lexicon::LAST_NIGHT;
-use super::{ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, DUR, HOL, MDAY, PART, PARTD, RELW, after_article};
+use super::{
+    ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, DUR, HOL, MDAY, MODED, PART, PARTD, RELW, after_article,
+};
 
 /// A clock said with `las` or `la` before it, which an hour needs.
 fn clock_said(c: &Ctx<'_>, v: &Value, bare_first: bool) -> Option<()> {
@@ -155,4 +158,13 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_in_since", DT, &[word("en"), node(DUR), word("desde"), node(ADPOINT)], |v, c| {
         en::b_after(&[v[0], *v.last()?], c)
     }),
+    // A comparator head bounds the move: `al menos 3 días después de hoy`.
+    head!("moded_al_menos_dt", head2, "al", "menos"),
+    head!("moded_como_minimo_dt", head2, "como", "minimo"),
+    head!("moded_como_maximo_dt", head2, "como", "maximo"),
+    head!("moded_maximo_de_dt", head2, "maximo", "de"),
+    head!("moded_minimo_de_dt", head2, "minimo", "de"),
+    head!("moded_por_lo_menos_dt", head3, "por", "lo", "menos"),
+    head!("moded_un_maximo_de_dt", head3, "un", "maximo", "de"),
+    head!("moded_un_minimo_de_dt", head3, "un", "minimo", "de"),
 ];

@@ -30,8 +30,11 @@ pub(crate) fn enrich_temporal(
     if already_bounded {
         // The query profile already folded a leading negation cue into the
         // mention; the value span starts after it, as for an unnegated bound.
+        // A negated head of the cue table (`not over`, `no more`) is one
+        // head on its own, so the whole mention is tried first.
+        let whole = value_span;
         value_span.start = after_negation_cue(src, value_span);
-        if let Some(inner) = shifted_threshold(src, toks, value_span) {
+        if let Some(inner) = shifted_threshold(src, toks, whole).or_else(|| shifted_threshold(src, toks, value_span)) {
             value_span = inner;
             t.origin = turbo_analysis_layers::Origin::Relative;
         }
@@ -41,7 +44,7 @@ pub(crate) fn enrich_temporal(
     (span, value_span, op, t)
 }
 
-/// Strip the anchor and two-word comparison from a resolved shift.
+/// Strip the anchor and the comparator head from a resolved shift.
 /// Only bounded shifts reach here, so bare durations retain their own spans.
 fn shifted_threshold(src: &str, toks: &[Span], span: Span) -> Option<Span> {
     let first = toks.partition_point(|t| t.end <= span.start);
@@ -62,12 +65,20 @@ fn shifted_threshold(src: &str, toks: &[Span], span: Span) -> Option<Span> {
         ),
         _ => return None,
     };
-    let [cue, link, value @ ..] = comparison else { return None };
-    if !with_lowercase(word(cue), |w| matches!(w, "more" | "less" | "más" | "mas" | "menos"))
-        || !with_lowercase(word(link), |w| matches!(w, "than" | "de"))
-    {
-        return None;
-    }
+    // The head is a cue from the shared table (`at most`, `over`, `al
+    // menos`), longest first, or the `more than` and `más de` link the
+    // duration rules read.
+    let lower: Vec<String> = comparison.iter().take(3).map(|t| word(t).to_lowercase()).collect();
+    let heads: Vec<&str> = lower.iter().map(String::as_str).collect();
+    let taken = (1..=heads.len())
+        .rev()
+        .find(|&k| matches!(turbo_grammar::time::comparison_cue(&heads[..k]), Some((n, _)) if n == k))
+        .or_else(|| {
+            matches!(heads.as_slice(), [cue, link, ..]
+                if matches!(*cue, "more" | "less" | "más" | "mas" | "menos") && matches!(*link, "than" | "de"))
+            .then_some(2)
+        })?;
+    let value = &comparison[taken..];
     let inner = value.get(..value.len().checked_sub(tail)?)?;
     Some(Span::new(inner.first()?.start, inner.last()?.end))
 }

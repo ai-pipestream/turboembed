@@ -11,6 +11,9 @@ fn local(s: &str) -> i64 {
 
 type Row = (String, String, QueryComparisonOp, Option<i64>, Option<i64>, String);
 
+/// A query, its value span, its comparison, and its bounds as local times.
+type Want<'a> = (&'a str, &'a str, QueryComparisonOp, Option<&'a str>, Option<&'a str>);
+
 /// The one temporal filter of `query` and the free text left over.
 fn row(language: &str, query: &str) -> Row {
     let analyzer = OnePassQueryAnalyzer::builder()
@@ -32,7 +35,7 @@ fn row(language: &str, query: &str) -> Row {
 }
 
 /// Each query, its value span, and the bound it reads, in both profiles.
-fn check(rows: &[(&str, &str, QueryComparisonOp, Option<&str>, Option<&str>)]) {
+fn check(rows: &[Want<'_>]) {
     let mut failures = Vec::new();
     for language in ["en", "es"] {
         for &(query, value, op, start, end) in rows {
@@ -80,4 +83,55 @@ fn a_comparator_head_bounds_a_point_moved_into_the_future() {
         // At most two weeks on is that day or earlier.
         ("at most 2 weeks from today", "at most 2 weeks from today", Lt, None, Some("2026-07-29T00:00")),
     ]);
+}
+
+#[test]
+fn other_heads_units_and_spanish_heads_read_the_same_way() {
+    use QueryComparisonOp::{Gt, Gte, Lt};
+    check(&[
+        ("AT MOST 3 DAYS AGO", "3 DAYS", Gte, Some("2026-07-11T00:00"), None),
+        ("not over 3 days ago", "3 days", Gte, Some("2026-07-11T00:00"), None),
+        ("a maximum of 3 days ago", "3 days", Gte, Some("2026-07-11T00:00"), None),
+        ("at most 3 hours ago", "3 hours", Gte, Some("2026-07-13T21:00"), None),
+        // A strict upper bound on a clock move reads as `less than` does.
+        ("less than 3 hours ago", "3 hours", Gt, Some("2026-07-13T21:00"), None),
+        ("under 3 hours ago", "3 hours", Gt, Some("2026-07-13T21:00"), None),
+        ("under 2 weeks from today", "under 2 weeks from today", Lt, None, Some("2026-07-28T00:00")),
+        ("at least 3 days before christmas", "at least 3 days before christmas", Lt, None, Some("2026-12-23T00:00")),
+        (
+            "por lo menos 3 días después de hoy",
+            "por lo menos 3 días después de hoy",
+            Gte,
+            Some("2026-07-17T00:00"),
+            None,
+        ),
+        (
+            "un máximo de 3 días antes de navidad",
+            "un máximo de 3 días antes de navidad",
+            Gte,
+            Some("2026-12-22T00:00"),
+            None,
+        ),
+        ("como mínimo hace 3 días", "como mínimo hace 3 días", Lt, None, Some("2026-07-12T00:00")),
+    ]);
+}
+
+/// A head cut off by a line break or a comma does not bound the point.
+#[test]
+fn a_separated_head_leaves_the_moved_day_alone() {
+    for language in ["en", "es"] {
+        for query in ["at most\n3 days ago", "at most, 3 days ago"] {
+            let (surface, _, op, start, end, _) = row(language, query);
+            assert_eq!(
+                (surface.as_str(), op, start, end),
+                (
+                    "3 days ago",
+                    QueryComparisonOp::Range,
+                    Some(local("2026-07-11T00:00")),
+                    Some(local("2026-07-12T00:00"))
+                ),
+                "{language} {query:?}"
+            );
+        }
+    }
 }
