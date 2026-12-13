@@ -10,12 +10,6 @@ pub const ENV_CATALOG_PREFETCH: &str = "TURBO_KSERVE_CATALOG_PREFETCH";
 /// The variable `--zoo` reads when absent.
 pub const ENV_ZOO: &str = "TURBO_KSERVE_ZOO";
 
-/// The variable `--bundle-dir` reads when absent.
-pub const ENV_BUNDLE_DIR: &str = "TURBO_KSERVE_BUNDLE_DIR";
-
-/// The variable `--bundle-device` reads when absent.
-pub const ENV_BUNDLE_DEVICE: &str = "TURBO_KSERVE_BUNDLE_DEVICE";
-
 /// The environment variables, each what the flag of the same name is when
 /// the flag is absent. `TURBO_KSERVE_MODELS` holds `--model` values
 /// separated by `;`, and is read only when no `--model` is given.

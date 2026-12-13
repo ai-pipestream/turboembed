@@ -141,6 +141,14 @@ pub use sink::{
 };
 pub use vars::*;
 
+/// The variable `--bundle-dir` reads when absent. The bundle variables stay
+/// here, in the file the model-pin tree check exempts as the server's own
+/// configuration of the bundles it serves.
+pub const ENV_BUNDLE_DIR: &str = "TURBO_KSERVE_BUNDLE_DIR";
+
+/// The variable `--bundle-device` reads when absent.
+pub const ENV_BUNDLE_DEVICE: &str = "TURBO_KSERVE_BUNDLE_DEVICE";
+
 /// Sets a path flag's value, given once and not empty.
 fn path_once(flag: &str, v: String, slot: &mut Option<String>) -> Result<(), String> {
     if v.is_empty() || slot.replace(v).is_some() {
