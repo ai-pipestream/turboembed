@@ -129,6 +129,75 @@ class TurboEmbedSpringAiBatchLimitTest {
     }
 
     @Test
+    void explicitMaxBatchOverTheSessionShapeIsRefusedAtTheFactory(@TempDir Path tempDir) throws Exception {
+        // Embedding: the tiny model takes 64 rows, but this session was opened with withShape(8, 0).
+        try (TurboSession narrow = TurboSession.open(tinyBundle(), TurboSessionOptions.DEFAULT.withShape(8, 0))) {
+            assertEquals(64, narrow.modelInfo().maxBatch());
+            assertEquals(8, narrow.sessionMaxBatch());
+
+            // Explicit 64 is exactly the model's limit but over the session's own 8: the factory
+            // refuses it rather than accepting it and failing the first wide call with TURBO_E_CAPACITY.
+            IllegalArgumentException wide = assertThrows(
+                    IllegalArgumentException.class,
+                    () -> TurboEmbedEmbeddingModel.inProcess(narrow, TurboEmbedOptions.DEFAULT, false, 64));
+            assertTrue(wide.getMessage().contains("over the session's max_batch 8"), wide.getMessage());
+            for (Integer bad : new Integer[] {0, -2}) {
+                IllegalArgumentException nonPositive = assertThrows(
+                        IllegalArgumentException.class,
+                        () -> TurboEmbedEmbeddingModel.inProcess(narrow, TurboEmbedOptions.DEFAULT, false, bad),
+                        "maxBatch " + bad);
+                assertTrue(nonPositive.getMessage().contains("must be positive"), nonPositive.getMessage());
+            }
+
+            // Within the session's shape: explicit 8 and 4 cut runs, and null takes the session's 8.
+            try (TurboEmbedEmbeddingModel exact =
+                            TurboEmbedEmbeddingModel.inProcess(narrow, TurboEmbedOptions.DEFAULT, false, 8);
+                    TurboEmbedEmbeddingModel smaller =
+                            TurboEmbedEmbeddingModel.inProcess(narrow, TurboEmbedOptions.DEFAULT, false, 4);
+                    TurboEmbedEmbeddingModel bySession =
+                            TurboEmbedEmbeddingModel.inProcess(narrow, TurboEmbedOptions.DEFAULT, false)) {
+                assertEquals(8, exact.batchLimit(20));
+                assertEquals(4, smaller.batchLimit(20));
+                assertEquals(8, bySession.batchLimit(20));
+                List<String> inputs = numbered("Shaped input ", 20);
+                assertRunsAndAlone(narrow, inputs, 8, exact.call(new EmbeddingRequest(inputs, null)).getResults());
+                assertRunsAndAlone(narrow, inputs, 4, smaller.call(new EmbeddingRequest(inputs, null)).getResults());
+                assertRunsAndAlone(narrow, inputs, 8, bySession.call(new EmbeddingRequest(inputs, null)).getResults());
+            }
+        }
+
+        // Reranker: a 64-row rerank model opened with withShape(8, 0), the same probe as the embedder.
+        Path bundle = createRerankBundle(tempDir.resolve("rerank"), 64);
+        try (TurboSession narrow = TurboSession.open(bundle, TurboSessionOptions.DEFAULT.withShape(8, 0))) {
+            assertEquals(64, narrow.modelInfo().maxBatch());
+            assertEquals(8, narrow.sessionMaxBatch());
+
+            IllegalArgumentException wide = assertThrows(
+                    IllegalArgumentException.class,
+                    () -> TurboEmbedReranker.inProcess(narrow, TurboRerankOptions.DEFAULT, false, 64));
+            assertTrue(wide.getMessage().contains("over the session's max_batch 8"), wide.getMessage());
+            for (Integer bad : new Integer[] {0, -2}) {
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () -> TurboEmbedReranker.inProcess(narrow, TurboRerankOptions.DEFAULT, false, bad),
+                        "maxBatch " + bad);
+            }
+
+            try (TurboEmbedReranker exact = TurboEmbedReranker.inProcess(narrow, TurboRerankOptions.DEFAULT, false, 8);
+                    TurboEmbedReranker smaller = TurboEmbedReranker.inProcess(narrow, TurboRerankOptions.DEFAULT, false, 4);
+                    TurboEmbedReranker bySession = TurboEmbedReranker.inProcess(narrow, TurboRerankOptions.DEFAULT, false)) {
+                assertEquals(8, exact.batchLimit(9));
+                assertEquals(4, smaller.batchLimit(9));
+                assertEquals(8, bySession.batchLimit(9));
+                List<String> passages = numbered("Shaped passage ", 9);
+                assertRerankRunsAndAlone(narrow, passages, 8, exact.rerank("What is France?", passages));
+                assertRerankRunsAndAlone(narrow, passages, 4, smaller.rerank("What is France?", passages));
+                assertRerankRunsAndAlone(narrow, passages, 8, bySession.rerank("What is France?", passages));
+            }
+        }
+    }
+
+    @Test
     void serverMetadataPrefersTheSessionLimitAndRefusesBadValues() throws Exception {
         try (TurboSession session = TurboSession.open(tinyBundle())) {
             // The session's limit is what the server enforces; the model's is only a fallback.
