@@ -96,6 +96,21 @@ fn unambiguous_spanish_months_keep_reading_in_english_default_profile() {
 }
 
 #[test]
+fn ago_inside_an_address_opens_no_august_filter() {
+    let en = en_analyzer();
+    // The address skip (#3862) already silences every token the document
+    // lexer reads as an address, so an `ago` in a path or query string
+    // stays free text where the Spanish month reading could apply.
+    for query in ["notes https://x.example/ago", "https://x.example/ago notes", "see https://x.example/a?b=ago end"] {
+        let plan = en.analyze(query).unwrap();
+        assert!(
+            plan.filters.iter().all(|f| !matches!(f.payload, StructuredFilterPayload::Temporal(_))),
+            "{query}: unexpected temporal filter in {plan:?}"
+        );
+    }
+}
+
+#[test]
 fn spanish_default_profile_keeps_ago_as_august() {
     let es = es_analyzer();
     assert_eq!(temporal_surfaces(&es, "agosto"), ["agosto"]);
