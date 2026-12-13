@@ -213,7 +213,9 @@ layer (`analysis/layers/src/times.rs`). The code is in two parts:
   `5 to 6pm`, `next 3 days`, `within 9 months`, `before 2018`, `since the
   end of 1989`, `mid-November`). `lexicon.rs` holds the words and
   `analysis/grammar/src/lang/en/time/mod.rs` the checks that drop a
-  candidate in its context.
+  candidate in its context, among them that no match may span a
+  web-address chunk the lexer skipped: it joins no two times, so `3pm
+  https://x.example/a tomorrow` reads as `3pm` and `tomorrow`.
 
 Time values are interned in the parse, so a rule's value is a small id.
 
