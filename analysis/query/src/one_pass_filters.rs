@@ -36,7 +36,12 @@ pub(crate) fn build_structured_filters(
         let value_span = f.span;
         match &f.kind {
             FilterKind::Temporal(t) => {
-                let (span, value_span, comparison, adjusted) = enrich_temporal(src, &src_tokens, value_span, t.clone());
+                // A cue word inside an earlier mention (`3 horas después`
+                // before `de hoy`) belongs to it and cues nothing here.
+                let floor = base.filters.iter().map(|o| o.span.end).filter(|&end| end <= value_span.start).max();
+                let free = floor.map_or(0, |floor| src_tokens.partition_point(|token| token.start < floor));
+                let (span, value_span, comparison, adjusted) =
+                    enrich_temporal(src, &src_tokens[free..], value_span, t.clone());
                 out.push(StructuredFilterPlan {
                     span,
                     value_span,
