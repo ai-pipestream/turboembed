@@ -125,8 +125,72 @@ the recipe.
 | `turbo-bundle reference <recipe> <upstream-dir> <bundle-dir>` | Everything `make` does after the fetch: the offline path, for an upstream directory filled another way. |
 | `turbo-bundle seal <recipe> <upstream-dir> <bundle-dir>` | Stage and seal with no container, from a reference and conversion reports a container already wrote into the bundle directory (see [../../bundle/README.md](../../bundle/README.md)). |
 | `turbo-bundle verify <bundle-dir>` | Check a bundle as the library loads it. |
+| `turbo-bundle import <checkpoint-dir> <bundle-dir>` | Make a bundle from a fine-tuned checkpoint directory with no recipe and no container (below). |
 
 `fetch` and `make` are the only commands that use the network.
+
+### Importing a checkpoint
+
+`turbo-bundle import` makes a bundle from a checkpoint directory as
+transformers' `save_pretrained` or sentence-transformers' `save` writes
+one, such as a model fine-tuned in-house, with no hand-written recipe:
+
+```
+cargo run --release -p turbo-bundle -- import --license Apache-2.0 \
+    models/checkpoints/my-encoder models/bundles/my-encoder
+```
+
+The families are the ones the core runs: BERT, RoBERTa and XLM-RoBERTa,
+ModernBERT and nomic-bert. Every manifest field comes from a file, and a
+value no file states and no flag gives is an error naming it:
+
+- `architecture` from `config.json`, read as the seal reads a recipe's:
+  a key whose value no kernel computes (another activation, a relative
+  position scheme, a bias ModernBERT does not have) is refused by name.
+  Task heads (`...ForSequenceClassification` and the like) and decoders
+  are refused; DeBERTa-v2 points to `turbo-bundle deberta-convert`.
+- `tokenizer` from `tokenizer.json` (the fast tokenizer's file; a
+  checkpoint without one is refused), the role tokens from
+  `tokenizer_config.json`, `special_tokens_map.json` and `config.json`'s
+  `pad_token_id`, each under the id and flags `tokenizer.json` gives it.
+  `--mask-token` names a mask token no file names (xlm-roberta-base).
+- `embed` from the sentence-transformers files: `modules.json` must be
+  Transformer, Pooling and optionally Normalize (a Dense or other module
+  is refused), one pooling mode of `cls`, `mean` or `lasttoken`,
+  `max_seq_length`, and the `query` and `document` prompts of
+  `config_sentence_transformers.json`. Without `modules.json`,
+  `--pooling` and `--normalize` are required. A flag that contradicts a
+  file is refused. `max_seq` falls back to the tokenizer's
+  `model_max_length` and then the position table; `max_batch` is
+  `65536 / max_seq`, at most 64, unless `--max-batch` gives it.
+- the weights from `model.safetensors`, a sharded
+  `model.safetensors.index.json`, `pytorch_model.bin` or a sharded
+  `pytorch_model.bin.index.json`, read as data (pickles run no code).
+  A single F32 safetensors file with a padded header is carried
+  unchanged; anything else is written again as one F32 file, F16 and
+  BF16 widened exactly, and its `produced_by` names the source. The
+  tensor names are found from the word embedding table, under any
+  prefix a task class adds (`bert.`, `roberta.`, `model.`).
+- the licence from `--license`, or the model card's (`README.md` front
+  matter) when the zoo knows it. A refused licence is refused. An
+  unknown or unstated one makes the bundle `LicenseRef-RestrictedPublic`:
+  local-only, never redistributed, and the import says so.
+
+The reference is this library's own answer on its CPU device at F32,
+for the standard cases and one longer than `max_seq`, and its
+`produced_by` says so (`tool` `turbo-bundle import`, `reproducible`
+false): it guards the bundle against drift on other devices, but it is
+not the upstream framework's answer, which only `make` writes. The
+bundle is staged beside `<bundle-dir>` and moved there once it seals
+and verifies, so a refused import writes nothing; `<bundle-dir>` must
+be absent or empty. The derived recipe, with the SHA-256 of every file
+read, is written to `<bundle-dir>.recipe.json`.
+
+On the small BERT, ModernBERT and nomic-bert checkpoints in testdata
+the import gives the hand-sealed bundles' manifests, with vectors
+within 1e-5 of the upstream pipeline's, and the registered encoders'
+checkpoint files give their recipes' manifests field by field
+(`bundle/tests/import.rs`).
 
 ## Recipes
 

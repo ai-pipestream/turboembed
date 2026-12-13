@@ -99,16 +99,29 @@ pub fn read_sharded_to_safetensors(index_path: &Path) -> Result<Vec<u8>> {
     }
 
     if let Some(total) = index.metadata.and_then(|m| m.total_size) {
-        let actual: u64 = merged.values().map(|t| t.data.len() as u64).sum();
-        if actual != total {
+        let (distinct, every) = counted_bytes(&merged);
+        if total != distinct && total != every {
+            let shared =
+                if distinct == every { String::new() } else { format!(" ({every} counting shared storage twice)") };
             return Err(format!(
-                "{}: metadata total_size {total} does not match merged tensor bytes {actual}",
+                "{}: metadata total_size {total} does not match merged tensor bytes {distinct}{shared}",
                 index_path.display()
             ));
         }
     }
 
     Ok(super::to_safetensors(&merged, |k| Some(k.to_owned())))
+}
+
+/// The merged tensors' bytes counted two ways: each distinct slice once,
+/// as `huggingface_hub` and `transformers` write `total_size` (tied
+/// weights, two keys over one torch storage, borrow the same bytes and
+/// count once), and every tensor's own bytes, as older writers did.
+/// Safetensors shards never share bytes, so for them both agree.
+fn counted_bytes(merged: &BTreeMap<String, Tensor<'_>>) -> (u64, u64) {
+    let slices: BTreeSet<(usize, usize)> = merged.values().map(|t| (t.data.as_ptr() as usize, t.data.len())).collect();
+    let distinct = slices.iter().map(|&(_, len)| len as u64).sum();
+    (distinct, merged.values().map(|t| t.data.len() as u64).sum())
 }
 
 /// Reads `shard_rel` from `dir`. `check_rel` has already rejected `..`,
