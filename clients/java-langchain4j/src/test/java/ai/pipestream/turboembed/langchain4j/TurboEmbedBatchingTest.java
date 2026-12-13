@@ -10,8 +10,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.pipestream.turboembed.TurboAnalyzer;
+import ai.pipestream.turboembed.TurboEmbedOptions;
 import ai.pipestream.turboembed.TurboRerankOptions;
 import ai.pipestream.turboembed.TurboSession;
+import ai.pipestream.turboembed.TurboSessionOptions;
 import ai.pipestream.turboembed.langchain4j.LangChain4jTestSupport.FakeInferenceService;
 import ai.pipestream.turboembed.langchain4j.LangChain4jTestSupport.LoopbackGrpc;
 import ai.pipestream.turboembed.langchain4j.LangChain4jTestSupport.StubRerankSession;
@@ -89,6 +91,64 @@ class TurboEmbedBatchingTest {
             for (int i = 0; i < docEmbedded.size(); i++) {
                 assertEquals(i, docEmbedded.get(i).segment().metadata().getInteger(TurboEmbedDocumentSplitter.META_CHUNK_INDEX));
                 assertEquals(model.dimension(), docEmbedded.get(i).embedding().dimension());
+            }
+        }
+    }
+
+    @Test
+    void inProcessEmbedAndScoreSplitByTheSessionShapeOpenedNarrow(@TempDir Path tempDir) throws Exception {
+        int shapedMaxBatch = 8;
+        int total = 20;
+        List<String> texts = new ArrayList<>(total);
+        List<TextSegment> segments = new ArrayList<>(total);
+        for (int i = 0; i < total; i++) {
+            String text = "Narrow session sentence " + i + " asks for run splitting.";
+            texts.add(text);
+            segments.add(TextSegment.from(text));
+        }
+
+        // Embeds over the embedding bundle opened at withShape(8, 0).
+        Path tinyBundle = repoRoot().resolve("testdata/tiny-bert-bundle");
+        try (TurboSession session = TurboSession.open(
+                        tinyBundle, TurboSessionOptions.DEFAULT.withShape(shapedMaxBatch, 0));
+                TurboEmbedEmbeddingModel embedder =
+                        TurboEmbedEmbeddingModel.inProcess(session, TurboEmbedOptions.DEFAULT, false)) {
+            assertEquals(shapedMaxBatch, session.sessionMaxBatch());
+            assertEquals(64, session.modelInfo().maxBatch());
+            assertThrows(RuntimeException.class, () -> session.embed(texts.subList(0, shapedMaxBatch + 1)));
+
+            Response<List<Embedding>> resp = embedder.embedAll(segments);
+            assertEquals(total, resp.content().size());
+            assertNull(resp.tokenUsage());
+            for (int i = 0; i < total; i++) {
+                float[] expected = session.embed(List.of(texts.get(i)))[0];
+                assertArrayEquals(expected, resp.content().get(i).vector(), 0.0f, "index " + i);
+            }
+        }
+
+        // Scores over a rerank session opened just as narrow: runs of 8, 8, 4.
+        Path rerankBundle = createTempRerankBundle(tempDir.resolve("rerank-bundle"), 64);
+        try (TurboSession session =
+                        TurboSession.open(rerankBundle, TurboSessionOptions.DEFAULT.withShape(shapedMaxBatch, 0));
+                TurboEmbedScoringModel scorer = TurboEmbedScoringModel.inProcess(session)) {
+            assertEquals(shapedMaxBatch, session.sessionMaxBatch());
+            assertEquals(64, session.modelInfo().maxBatch());
+            String query = "What is France?";
+            List<String> passages = new ArrayList<>(total);
+            List<TextSegment> passageSegments = new ArrayList<>(total);
+            for (int i = 0; i < total; i++) {
+                String passage = "Candidate passage number " + i + " about Paris in France.";
+                passages.add(passage);
+                passageSegments.add(TextSegment.from(passage));
+            }
+            assertThrows(RuntimeException.class, () -> session.rerank(query, passages));
+
+            Response<List<Double>> resp = scorer.scoreAll(passageSegments, query);
+            assertEquals(total, resp.content().size());
+            assertNull(resp.tokenUsage());
+            for (int i = 0; i < total; i++) {
+                float[] expected = session.rerank(query, List.of(passages.get(i)));
+                assertEquals(expected[0], resp.content().get(i), 1e-6, "index " + i);
             }
         }
     }
@@ -237,6 +297,21 @@ class TurboEmbedBatchingTest {
             for (int i = 0; i < 9; i++) {
                 assertEquals((double) i, resp.content().get(i), 1e-6);
             }
+        }
+    }
+
+    @Test
+    void inProcessScoringRefusesANonPositiveSessionMaxBatch() {
+        // The JNI and Panama bridges refuse a non-positive turbo_session_get_info max_batch with
+        // an IllegalStateException naming the native call; a stub standing in for that native
+        // answer must fail the run the same way instead of splitting on a bogus limit.
+        StubRerankSession stubSession = new StubRerankSession(null, 0);
+        try (TurboEmbedScoringModel scorer =
+                TurboEmbedScoringModel.inProcess(stubSession, TurboRerankOptions.DEFAULT, true)) {
+            List<TextSegment> two = List.of(TextSegment.from("passage-0"), TextSegment.from("passage-1"));
+            IllegalStateException thrown =
+                    assertThrows(IllegalStateException.class, () -> scorer.scoreAll(two, "query"));
+            assertTrue(thrown.getMessage().contains("sessionMaxBatch must be positive"));
         }
     }
 

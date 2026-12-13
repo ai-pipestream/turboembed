@@ -9,7 +9,7 @@
 
 use std::ffi::c_char;
 
-use super::sys::{JNIEnv, jbyteArray, jclass, jfloatArray, jintArray, jlong, jobjectArray};
+use super::sys::{JNIEnv, jbyteArray, jclass, jfloatArray, jint, jintArray, jlong, jobjectArray};
 use super::{check, count, error, handle, java_array, run, split, text};
 use crate::status::{Error, INTERNAL, INVALID_ARGUMENT, INVALID_HANDLE, Result};
 use crate::{
@@ -18,7 +18,8 @@ use crate::{
     turbo_model_info, turbo_model_load, turbo_model_release, turbo_rerank_options, turbo_rerank_write_pairs,
     turbo_result, turbo_result_get_info, turbo_result_info, turbo_result_read, turbo_result_release, turbo_runtime,
     turbo_runtime_create, turbo_runtime_release, turbo_runtime_select, turbo_session, turbo_session_create,
-    turbo_session_desc, turbo_session_release, turbo_session_run, turbo_text_pair,
+    turbo_session_desc, turbo_session_get_info, turbo_session_info, turbo_session_release, turbo_session_run,
+    turbo_text_pair,
 };
 
 /// The handles behind one Java `TurboSession`, released in reverse order,
@@ -251,6 +252,28 @@ pub extern "system" fn Java_ai_pipestream_turboembed_jni_TurboJni_sessionInfo(
         let dims = &i.output_dims[..(i.output_dims_count as usize).min(i.output_dims.len())];
         let values: Vec<i32> = head.iter().chain(dims).map(|&v| v as i32).collect();
         java_array(env.new_int_array(&values), "model info")
+    })
+}
+
+/// `static native int sessionMaxBatch(long session)`: `turbo_session_get_info`'s
+/// `max_batch`, the run limit this session enforces. A session opened with a
+/// narrower `TurboSessionOptions.withShape` reports a value below the model's
+/// own `turbo_model_get_info` `max_batch` that `sessionInfo` returns.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_ai_pipestream_turboembed_jni_TurboJni_sessionMaxBatch(
+    env: *mut JNIEnv,
+    _class: jclass,
+    s: jlong,
+) -> jint {
+    run(env, 0, |_| {
+        let s = session(s)?;
+        let mut e = error();
+        unsafe {
+            let mut info: turbo_session_info = std::mem::zeroed();
+            info.struct_size = size_of::<turbo_session_info>() as u32;
+            check(turbo_session_get_info(s.session, &mut info, &mut e), &e)?;
+            Ok(info.max_batch as jint)
+        }
     })
 }
 

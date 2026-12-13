@@ -10,7 +10,7 @@ This module implements LangChain4j's `EmbeddingModel`, `ScoringModel`, and
 - `TurboEmbedEmbeddingModel`: implements `EmbeddingModel` (`embedAll`,
   `dimension`) and provides `embedDocument(Document, DocumentSplitter)` for
   document splitting and batched embedding. Calls larger than the model's
-  `max_batch` (`session.modelInfo().maxBatch()` in-process, or `ModelMetadata`
+  `max_batch` (`session.sessionMaxBatch()` in-process, or `ModelMetadata`
   `session_info.max_batch` / `model_info.max_batch` or explicit `maxBatch` on
   `remote(...)`) are split into bounded batches in input order with
   `input_tokens` summed into `TokenUsage`. On remote models, a non-null

@@ -12,7 +12,7 @@
 //! version is refused.
 
 use std::any::TypeId;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use turbo_analysis::{Document, View};
 
@@ -59,15 +59,31 @@ struct Inner {
 
 /// The server's configured profiles.
 #[derive(Default)]
-pub(crate) struct Profiles(RwLock<Inner>);
+pub(crate) struct Profiles {
+    inner: RwLock<Inner>,
+    /// Held through each reload, so a config reload's check and its
+    /// commit see no other reload between them.
+    serial: Mutex<()>,
+}
+
+/// Profiles that passed their check, ready to serve.
+pub(crate) struct Checked {
+    configs: Vec<ProfileConfig>,
+    served: Vec<Arc<ServedProfile>>,
+}
 
 impl Profiles {
     fn read(&self) -> std::sync::RwLockReadGuard<'_, Inner> {
-        self.0.read().unwrap_or_else(|e| e.into_inner())
+        self.inner.read().unwrap_or_else(|e| e.into_inner())
     }
 
     fn write(&self) -> std::sync::RwLockWriteGuard<'_, Inner> {
-        self.0.write().unwrap_or_else(|e| e.into_inner())
+        self.inner.write().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Holds off every other reload until the guard drops.
+    pub(crate) fn serial(&self) -> MutexGuard<'_, ()> {
+        self.serial.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Holds `configs` until the first check.
@@ -78,14 +94,26 @@ impl Profiles {
     /// Checks the profiles given at start against the loaded models and
     /// serves them; a refusal leaves them unserved.
     pub(crate) fn check_pending(&self, state: &State) -> Result<(), String> {
+        self.check_pending_with(state, || {})
+    }
+
+    /// [`Self::check_pending`], running `between` after the check and
+    /// before the commit, where a reload can land.
+    fn check_pending_with(&self, state: &State, between: impl FnOnce()) -> Result<(), String> {
         let pending = self.read().pending.clone();
         if pending.is_empty() {
             return Ok(());
         }
         let served = check_all(state, &pending)?;
+        between();
         let mut inner = self.write();
-        inner.pending.clear();
-        inner.served = served;
+        // A reload that landed during the check served what it was given
+        // and cleared the pending list: the older start-up list must not
+        // overwrite it.
+        if inner.pending == pending {
+            inner.pending.clear();
+            inner.served = served;
+        }
         Ok(())
     }
 
@@ -93,16 +121,33 @@ impl Profiles {
     /// its check and none changes a served profile's definition under
     /// the same version; otherwise refuses and changes nothing.
     pub(crate) fn reload(&self, state: &State, configs: &[ProfileConfig]) -> Result<(), String> {
+        let _one = self.serial();
+        let checked = self.prepare(state, configs)?;
+        let mut inner = self.write();
+        // A start-up check may have landed during this one.
+        pinned_versions(&inner.served, configs)?;
+        inner.pending.clear();
+        inner.served = checked.served;
+        Ok(())
+    }
+
+    /// Checks `configs` against the models `state` lists, as a reload
+    /// does, without serving them: [`Self::install`] serves them. The
+    /// caller holds [`Self::serial`] from here to the install.
+    pub(crate) fn prepare(&self, state: &State, configs: &[ProfileConfig]) -> Result<Checked, String> {
         crate::config::check_profiles(configs)?;
         // Before the check, so a refused definition opens no model.
         pinned_versions(&self.read().served, configs)?;
-        let served = check_all(state, configs)?;
+        Ok(Checked { configs: configs.to_vec(), served: check_all(state, configs)? })
+    }
+
+    /// Serves profiles [`Self::prepare`] checked, under the same
+    /// [`Self::serial`] guard, and answers their names.
+    pub(crate) fn install(&self, checked: Checked) -> Vec<String> {
         let mut inner = self.write();
-        // Another reload may have landed during the check.
-        pinned_versions(&inner.served, configs)?;
         inner.pending.clear();
-        inner.served = served;
-        Ok(())
+        inner.served = checked.served;
+        checked.configs.into_iter().map(|p| p.name).collect()
     }
 
     /// The served profile of `name`; a profile given at start and not yet
@@ -268,3 +313,7 @@ pub(crate) fn pin<'a>(
     };
     Ok(Pinned { model, relation_model, redaction, query })
 }
+
+#[cfg(test)]
+#[path = "configured_tests.rs"]
+mod tests;

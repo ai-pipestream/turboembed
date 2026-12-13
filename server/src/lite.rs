@@ -16,9 +16,9 @@ use crate::proto::result::{
     DocumentGraphResponse, DocumentWindowRequest, DocumentWindowResponse, ExtractionResult, FormatDocumentRequest,
     FormatDocumentResponse, InspectDocumentGraphRequest, ListOutputFormatsRequest, ListOutputFormatsResponse,
     LoadBundleRequest, LoadBundleResponse, MultiResVectorsResult, ProjectChunksRequest, ProjectChunksResponse,
-    ProjectSearchDocumentRequest, RecordsResult, RerankAndHighlightRequest, RerankAndHighlightResponse,
-    RerankScoresResult, SearchDocumentProjection, SparseTermsResult, TokenVectorsResult, TypedDocumentResult,
-    UnloadBundleRequest, UnloadBundleResponse,
+    ProjectSearchDocumentRequest, RecordsResult, ReloadConfigRequest, ReloadConfigResponse, RerankAndHighlightRequest,
+    RerankAndHighlightResponse, RerankScoresResult, SearchDocumentProjection, SparseTermsResult, TokenVectorsResult,
+    TypedDocumentResult, UnloadBundleRequest, UnloadBundleResponse,
 };
 use crate::results::disclosure::PiiOutputPolicy;
 use crate::state::State;
@@ -57,6 +57,11 @@ impl AnalysisService for Analysis {
 
     async fn unload_bundle(&self, _: Request<UnloadBundleRequest>) -> Reply<UnloadBundleResponse> {
         full_only("UnloadBundle")
+    }
+
+    /// The light build reloads its config file on SIGHUP only.
+    async fn reload_config(&self, _: Request<ReloadConfigRequest>) -> Reply<ReloadConfigResponse> {
+        full_only("ReloadConfig")
     }
 
     async fn round_trip_sparse_terms(&self, _: Request<SparseTermsResult>) -> Reply<SparseTermsResult> {

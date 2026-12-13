@@ -269,6 +269,33 @@ public final class TurboSession implements ai.pipestream.turboembed.TurboSession
         }
     }
 
+    @Override
+    public int sessionMaxBatch() {
+        invocationLock.lock();
+        try {
+            MemorySegment s = requireOpen();
+            try (Arena arena = Arena.ofConfined()) {
+                MemorySegment err = TurboLibrary.allocateError(arena);
+                MemorySegment info = arena.allocate(TurboLibrary.TURBO_SESSION_INFO_SIZE, 4L);
+                info.set(ValueLayout.JAVA_INT, 0L, TurboLibrary.TURBO_SESSION_INFO_SIZE);
+                int code;
+                try {
+                    code = (int) TurboLibrary.TURBO_SESSION_GET_INFO.invokeExact(s, info, err);
+                } catch (Throwable t) {
+                    throw new IllegalStateException("turbo_session_get_info failed", t);
+                }
+                TurboLibrary.checkStatus(code, err);
+                int limit = info.get(ValueLayout.JAVA_INT, 4L);
+                if (limit <= 0) {
+                    throw new IllegalStateException("turbo_session_get_info returned max_batch " + limit);
+                }
+                return limit;
+            }
+        } finally {
+            invocationLock.unlock();
+        }
+    }
+
     /** The UTF-8 string in {@code field} up to its first NUL. */
     private static String cString(MemorySegment field) {
         int n = 0;

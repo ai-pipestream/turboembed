@@ -280,6 +280,11 @@ final class LangChain4jTestSupport {
         }
 
         @Override
+        public int sessionMaxBatch() {
+            return maxBatch;
+        }
+
+        @Override
         public boolean isClosed() {
             return closed;
         }
