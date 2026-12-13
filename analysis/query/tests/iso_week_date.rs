@@ -103,3 +103,33 @@ fn dutch_query_applies_the_sign_to_the_week() {
     assert_eq!(time.start_epoch_seconds, Some(local("2026-07-20T00:00")));
     assert_eq!(time.end_epoch_seconds, None);
 }
+
+/// A number counted by the unit after it is no week number: `end of the
+/// week 3 days from today` filters on this week's end and on the day
+/// three days on, with no ISO week 3 and nothing left over (#3893).
+#[test]
+fn a_counted_unit_after_the_week_is_no_week_number() {
+    use QueryComparisonOp::Range;
+    for query in ["end of the week 3 days from today", "the week 3 days from today"] {
+        let plan = analyzer().analyze(query).unwrap();
+        let got: Vec<_> = plan
+            .filters
+            .iter()
+            .map(|f| {
+                let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+                (f.surface.as_str(), f.comparison, t.start_epoch_seconds, t.end_epoch_seconds)
+            })
+            .collect();
+        let week_start = if query.starts_with("end") { "2026-07-16T00:00" } else { "2026-07-13T00:00" };
+        let week = &query[..query.find(" 3").unwrap()];
+        assert_eq!(
+            got,
+            [
+                (week, Range, Some(local(week_start)), Some(local("2026-07-20T00:00"))),
+                ("3 days from today", Range, Some(local("2026-07-17T00:00")), Some(local("2026-07-18T00:00"))),
+            ],
+            "{query}"
+        );
+        assert_eq!(plan.free_text, "", "{query}");
+    }
+}

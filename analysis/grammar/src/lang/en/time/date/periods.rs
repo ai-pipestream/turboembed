@@ -119,6 +119,34 @@ pub(in crate::lang) fn b_week_n(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     ((1..=53).contains(&w)).then(|| emit_date(c, DateSpec::Week { year, week: w as u8 }))?
 }
 
+/// `week 3`, `the week 3`: that week of the year, read by `b_week_n`.
+/// A number that a time unit follows, also across a hyphen, counts that
+/// unit instead (`the week 3 days from today`, `semana 3 días`) and names
+/// no week. `is_unit` tells the language's unit words.
+pub(in crate::lang) fn week_number(v: &[Value], c: &Ctx<'_>, is_unit: impl Fn(&str) -> bool) -> Option<Value> {
+    if let Some(mut i) = c.after() {
+        if c.is_punct(i, '-') && i + 1 < c.lexed.len() {
+            i += 1;
+        }
+        if is_unit(c.word(i)) {
+            return None;
+        }
+    }
+    b_week_n(v, c)
+}
+
+/// [`week_number`] with the English unit words. `business` and `working`
+/// start a unit of their own (`3 business days`).
+pub(in crate::lang) fn b_week_number(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    week_number(v, c, |w| {
+        matches!(w, "business" | "working")
+            || crate::engine::Grammar::lexicon(&crate::lang::en::time::ENGLISH_TIMES)
+                .lookup(w)
+                .iter()
+                .any(|e| e.dim == UNIT)
+    })
+}
+
 pub(super) fn week_of(c: &Ctx<'_>, n: u8, of: &Value) -> Option<Value> {
     if let Some(year) = year_of(c, of) {
         return emit_date(c, DateSpec::Week { year, week: n });

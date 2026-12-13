@@ -298,7 +298,9 @@ pub(super) static RULES: &[Rule] = &[
     rr("period_same_het", PERIOD, &[word("hetzelfde"), node(UNIT)], en::b_undefined),
     rr("period_that", PERIOD, &[word("dat"), node(UNIT)], en::b_undefined),
     rr("period_that_die", PERIOD, &[word("die"), node(UNIT)], en::b_undefined),
-    rr("period_week_n", PERIOD, &[word("week"), node(DIG)], en::b_week_n),
+    rr("period_week_n", PERIOD, &[word("week"), node(DIG)], |v, c| {
+        en::week_number(v, c, |w| super::DUTCH_TIMES.lexicon().lookup(w).iter().any(|e| e.dim == UNIT))
+    }),
     rr("period_week_n_of", PERIOD, &[word("week"), node(DIG), word("van"), node(PERIOD)], en::b_week_n),
     rr("period_decade", PERIOD, &[word("jaren"), node(DIG)], b_decade),
     rr("period_decade_de", PERIOD, &[word("de"), word("jaren"), node(DIG)], b_decade),
