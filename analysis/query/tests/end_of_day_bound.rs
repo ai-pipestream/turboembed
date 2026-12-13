@@ -21,6 +21,11 @@ fn surfaces(query: &str) -> Vec<String> {
     analyzer().analyze(query).unwrap().filters.iter().map(|f| f.surface.clone()).collect()
 }
 
+/// The comparisons of the query's filters, in surface order.
+fn comparisons(query: &str) -> Vec<QueryComparisonOp> {
+    analyzer().analyze(query).unwrap().filters.iter().map(|f| f.comparison).collect()
+}
+
 /// The comparison, bounds and duration of the query's one temporal filter.
 fn row(query: &str) -> (QueryComparisonOp, Option<i64>, Option<i64>, Option<i64>) {
     let plan = analyzer().analyze(query).unwrap();
@@ -98,6 +103,86 @@ fn late_and_compared_rows_keep_their_reading_in_a_query() {
         ["less than 3 days".to_string(), "after the end of the day".to_string()]
     );
     assert_eq!(surfaces("within 3 days from the end of the day")[0], "within 3 days");
+    assert_eq!(surfaces("within the next 3 days from the end of the day")[0], "within the next 3 days");
+    assert_eq!(surfaces("within next 3 days from the end of the day")[0], "within next 3 days");
+    // Every other head the shared cue table accepts stays on its own
+    // duration filter with its inequality, and the day end stays on
+    // its own filter. The `than` and `de` heads the duration rules
+    // accept are here too.
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
+    for (head, op) in [
+        ("over", Gt),
+        ("above", Gt),
+        ("exceeding", Gt),
+        ("under", Lt),
+        ("below", Lt),
+        ("min", Gte),
+        ("minimum", Gte),
+        ("max", Lte),
+        ("maximum", Lte),
+        ("at least", Gte),
+        ("at most", Lte),
+        ("up to", Lte),
+        ("no less", Gte),
+        ("no more", Lte),
+        ("greater than", Gt),
+        ("higher than", Gt),
+        ("fewer than", Lt),
+        ("lower than", Lt),
+        ("longer than", Gt),
+        ("shorter than", Lt),
+        ("earlier than", Lt),
+        ("later than", Gt),
+        ("no more than", Lte),
+        ("not more than", Lte),
+        ("no less than", Gte),
+        ("not less than", Gte),
+        ("no fewer than", Gte),
+        ("not fewer than", Gte),
+        ("no greater than", Lte),
+        ("not greater than", Lte),
+        ("no higher than", Lte),
+        ("not higher than", Lte),
+        ("no lower than", Gte),
+        ("not lower than", Gte),
+        ("not over", Lte),
+        ("no over", Lte),
+        ("not above", Lte),
+        ("no above", Lte),
+        ("not exceeding", Lte),
+        ("no exceeding", Lte),
+        ("not under", Gte),
+        ("no under", Gte),
+        ("not below", Gte),
+        ("no below", Gte),
+        ("no-less", Gte),
+        ("no-more", Lte),
+        ("not-over", Lte),
+        ("not\u{200b}over", Lte),
+        ("al menos", Gte),
+        ("por lo menos", Gte),
+        ("más de", Gt),
+        ("mas de", Gt),
+        ("menos de", Lt),
+    ] {
+        let query = format!("{head} 3 days after the end of the day");
+        assert_eq!(surfaces(&query), [format!("{head} 3 days"), "after the end of the day".to_string()], "{query}");
+        assert_eq!(comparisons(&query)[0], op, "{query}");
+    }
+    for head in ["over", "at least", "at most"] {
+        let query = format!("{head} 3 days from the end of the day");
+        assert_eq!(surfaces(&query), [format!("{head} 3 days"), "from the end of the day".to_string()], "{query}");
+    }
+    assert_eq!(
+        surfaces("3 days or more after the end of the day"),
+        ["3 days or more".to_string(), "after the end of the day".to_string()]
+    );
+    assert_eq!(comparisons("3 days or more after the end of the day")[0], Gte);
+    assert_eq!(
+        surfaces("3 days or less after the end of the day"),
+        ["3 days or less".to_string(), "after the end of the day".to_string()]
+    );
+    assert_eq!(comparisons("3 days or less after the end of the day")[0], Lte);
 }
 
 #[test]

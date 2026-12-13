@@ -222,6 +222,43 @@ impl Annotator for QueryTimeAnnotator {
                         break;
                     }
                 }
+                // `no less` and `no more` without `than` head a duration
+                // as one cue, and the grammar needs the `no` to see it.
+                // The two words can be spaced or joined by a hyphen or
+                // an invisible separator, in one token or in three.
+                // Other negated heads end in a word the grammar already
+                // sees, and `no` and `not` stay outside the window there.
+                if lo > 0 {
+                    let is_sep =
+                        |k: usize| token(k).chars().all(|c| matches!(c, '-' | '\u{200b}' | '\u{2060}' | '\u{feff}'));
+                    let word_at = if with_lowercase(token(lo), |w| matches!(w, "less" | "more")) {
+                        Some(lo)
+                    } else if is_sep(lo)
+                        && lo + 1 < n
+                        && with_lowercase(token(lo + 1), |w| matches!(w, "less" | "more"))
+                    {
+                        Some(lo + 1)
+                    } else {
+                        None
+                    };
+                    let spaced_no = word_at.is_some_and(|w| {
+                        (w + 1 >= n || !token(w + 1).eq_ignore_ascii_case("than"))
+                            && token(lo - 1)
+                                .trim_end_matches(['-', '\u{200b}', '\u{2060}', '\u{feff}'])
+                                .eq_ignore_ascii_case("no")
+                            && text[ends[lo - 1] as usize..starts[lo] as usize]
+                                .chars()
+                                .all(|c| c.is_whitespace() || matches!(c, '-' | '\u{200b}' | '\u{2060}' | '\u{feff}'))
+                    });
+                    let joined_no = with_lowercase(token(lo - 1), |w| {
+                        let parts: Vec<&str> =
+                            w.split(['-', '\u{200b}', '\u{2060}', '\u{feff}']).filter(|p| !p.is_empty()).collect();
+                        matches!(parts.as_slice(), ["no", "less" | "more"])
+                    });
+                    if spaced_no || joined_no {
+                        lo -= 1;
+                    }
+                }
                 // Keep a verb cue in front of a leading `last` (`will last 2 hours`,
                 // `shouldn't last 2 days`) so the grammar reads a duration, not a past range.
                 if lo > 0

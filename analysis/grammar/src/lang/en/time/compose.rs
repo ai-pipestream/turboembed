@@ -236,6 +236,51 @@ pub(crate) fn b_ago(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     from_now(c, &v[0], true)
 }
 
+/// Whether a comparator heads the duration this match starts with.
+/// The words just before the match, oldest first, go through the one
+/// cue table the query filter step uses, so every head it would carry
+/// as an inequality on the duration is seen here too: a one word head
+/// (`over`), a multi word head (`at least`, `no more than`, also with
+/// a hyphen or an invisible separator between its words), and a head
+/// that ends in the comparator link `than` or Spanish `de`, which the
+/// duration rules also accept (`longer than`, `mas de` with its
+/// accent). `within` with its optional `the next` is a range head of
+/// its own. Sign lexemes are not words, so a sign before the duration
+/// never reads as a word cue here: the signed bound rules state that
+/// bound on the moved point itself.
+fn compared_duration(c: &Ctx<'_>) -> bool {
+    let mut words: Vec<&str> = Vec::new();
+    let mut i = c.start;
+    while i > 0 && words.len() < 3 {
+        i -= 1;
+        if c.lexeme(i).is_alnum() {
+            let w = c.word(i);
+            if w.chars().next().is_some_and(char::is_alphabetic) {
+                words.push(w);
+                continue;
+            }
+            break;
+        }
+        // A hyphen or an invisible separator can join the words of a
+        // head. Any other punctuation ends the head.
+        if !matches!(c.punct(i), Some('-' | '\u{200b}' | '\u{2060}' | '\u{feff}')) {
+            break;
+        }
+    }
+    words.reverse();
+    if crate::time::comparison_cue(&words).is_some() {
+        return true;
+    }
+    matches!(
+        words.as_slice(),
+        [.., "than"]
+            | [.., "within"]
+            | [.., "within", "next"]
+            | [.., "within", "the", "next"]
+            | [.., "más" | "mas" | "menos", "de"]
+    )
+}
+
 /// A point moved from another: `3 days after January 12th`, `two weeks
 /// before Christmas`.
 pub(crate) fn shifted(c: &Ctx<'_>, d: Duration, base: &Value) -> Option<Value> {
@@ -260,9 +305,10 @@ pub(crate) fn shifted(c: &Ctx<'_>, d: Duration, base: &Value) -> Option<Value> {
         && p.time == TimeOfDay::None
         && !clock;
     // A comparator heading the duration (`more than 3 days after`,
-    // `within 3 days from`) bounds elapsed time. It is not a plain
-    // moved end, so this rule leaves those words to their own mentions.
-    let compared = c.before().is_some_and(|b| matches!(c.word(b), "than" | "within"));
+    // `over 3 days after`, `at least 3 days after`, `within 3 days
+    // from`) bounds elapsed time. It is not a plain moved end, so
+    // this rule leaves those words to their own mentions.
+    let compared = compared_duration(c);
     if !keep_end || compared {
         return None;
     }
