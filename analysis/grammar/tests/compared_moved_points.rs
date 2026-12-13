@@ -164,3 +164,25 @@ fn a_negated_head_after_the_move_word_bounds_the_moved_point() {
         assert_eq!(rows(&spanish, text), one(text, modifier, start, end), "{text}");
     }
 }
+
+/// An `ago` tail after the duration moves the point into the past, so
+/// a negated head after `in` does not bound a future move there. The
+/// moved point keeps its past reading, as it does under the twin
+/// heads.
+#[test]
+fn an_ago_tail_after_in_keeps_the_past_reading() {
+    let english = TimeAnnotator::english();
+    let back3 = Some("2026-07-11T00:00");
+    let back3h = Some("2026-07-13T21:00");
+    for (text, surface, modifier, start, end) in [
+        ("in no more than 3 days ago", "more than 3 days ago", "before", None, back3),
+        ("in at most 3 days ago", "at most 3 days ago", "since", back3, None),
+        ("in no less than 3 days ago", "less than 3 days ago", "since", back3, None),
+        ("in at least 3 days ago", "at least 3 days ago", "until", None, back3),
+        ("in no more than 3 hours ago", "more than 3 hours ago", "before", None, back3h),
+        ("in at most 3 hours ago", "at most 3 hours ago", "since", back3h, None),
+    ] {
+        let want = vec![(surface.to_string(), modifier.to_string(), start.map(local), end.map(local))];
+        assert_eq!(rows(&english, text), want, "{text}");
+    }
+}

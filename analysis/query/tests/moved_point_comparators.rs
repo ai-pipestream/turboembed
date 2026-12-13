@@ -199,3 +199,37 @@ fn a_negated_head_after_the_move_word_bounds_the_moved_point() {
         ("hace no menos de 3 días", "3 días", Lt, None, Some("2026-07-12T00:00")),
     ]);
 }
+
+/// An `ago` tail after the duration moves the point into the past, so
+/// a negated head after `in` does not bound a future move there. The
+/// one filter keeps the past reading of the twin head, and no second
+/// filter reads the tail on its own. The `in` before the head is free
+/// text in the Spanish profile and a stopword in the English one.
+#[test]
+fn an_ago_tail_after_in_keeps_the_past_reading() {
+    use QueryComparisonOp::{Gte, Lt, Lte};
+    let back3 = Some("2026-07-11T00:00");
+    let back3h = Some("2026-07-13T21:00");
+    let rows = [
+        ("in no more than 3 days ago", "no more than 3 days ago", "3 days", Gte, back3, None),
+        ("in at most 3 days ago", "at most 3 days ago", "3 days", Gte, back3, None),
+        ("in no less than 3 days ago", "no less than 3 days ago", "3 days", Lt, None, back3),
+        ("in at least 3 days ago", "at least 3 days ago", "3 days", Lt, None, Some("2026-07-12T00:00")),
+        ("in no more than 3 hours ago", "no more than 3 hours ago", "3 hours", Gte, back3h, None),
+        ("in at most 3 hours ago", "at most 3 hours ago", "3 hours", Gte, back3h, None),
+        ("in no less than 3 hours ago", "no less than 3 hours ago", "3 hours", Lte, None, back3h),
+        ("in at least 3 hours ago", "at least 3 hours ago", "3 hours", Lte, None, back3h),
+    ];
+    let mut failures = Vec::new();
+    for language in ["en", "es"] {
+        let free = if language == "es" { "in" } else { "" };
+        for &(query, surface, value, op, start, end) in &rows {
+            let want = (surface.to_owned(), value.to_owned(), op, start.map(local), end.map(local), free.to_owned());
+            let got = row(language, query);
+            if got != want {
+                failures.push(format!("{language} {query}:\n   got {got:?}\n  want {want:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

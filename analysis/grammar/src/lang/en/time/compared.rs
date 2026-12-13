@@ -90,6 +90,11 @@ pub(crate) fn head_before(v: &[Value], c: &Ctx<'_>, n: usize) -> Option<Value> {
 /// head bounds the move as it does before the moved point.
 pub(crate) fn head_after(v: &[Value], c: &Ctx<'_>, n: usize, past: bool) -> Option<Value> {
     crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
+    // An `ago` tail moves the point into the past, so the future
+    // move after `in` does not hold when `ago` follows the duration.
+    if !past && c.word(c.start) == "in" && c.after().is_some_and(|a| c.word(a) == "ago") {
+        return None;
+    }
     let cue = cue_at(c, c.start + 1, n)?;
     bound(c, cue, moved_from_now(duration_of(c, v.last()?)?, past))
 }
