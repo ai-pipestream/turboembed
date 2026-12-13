@@ -151,7 +151,7 @@ const INVISIBLE_CUE_SEPARATORS: [char; 3] = ['\u{200b}', '\u{2060}', '\u{feff}']
 /// Up to three cue words before the value, oldest first, paired with their
 /// source starts. Invisible separators can join cue words inside a token
 /// or attach the last cue word to the value in the same token.
-fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, String)> {
+pub(crate) fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, String)> {
     let idx = toks.partition_point(|s| s.end <= before_start);
     let cue_prefix = toks.get(idx).filter(|s| s.start < before_start).and_then(|s| {
         src[s.start as usize..before_start as usize]
@@ -224,56 +224,55 @@ fn widen_negated_cue(src: &str, toks: &[Span], val_span: Span) -> Option<(Span, 
     None
 }
 
+/// The comparison cue at the end of `words`, with how many words it
+/// takes. The words are the lowercase words before a value, oldest
+/// first, at most three of them. The filter step and the stranded head
+/// guard read cues from this one table.
+pub(crate) fn comparison_cue(words: &[&str]) -> Option<(usize, QueryComparisonOp)> {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
+    if let [.., w3, w2, w1] = words {
+        let three = match (*w3, *w2, *w1) {
+            ("no" | "not", "less" | "fewer" | "lower", "than") | ("por", "lo", "menos") => Some(Gte),
+            ("no" | "not", "more" | "greater" | "higher", "than") => Some(Lte),
+            _ => None,
+        };
+        if let Some(op) = three {
+            return Some((3, op));
+        }
+    }
+    if let [.., w2, w1] = words {
+        let two = match (*w2, *w1) {
+            ("no" | "not", "over" | "above" | "exceeding") => Some(Lte),
+            ("no" | "not", "under" | "below") => Some(Gte),
+            ("more" | "greater" | "higher", "than") => Some(Gt),
+            ("less" | "fewer" | "lower", "than") => Some(Lt),
+            ("at", "least") | ("no", "less") | ("al", "menos") | ("como", "mínimo" | "minimo") => Some(Gte),
+            ("at", "most") | ("up", "to") | ("no", "more") | ("como", "máximo" | "maximo") => Some(Lte),
+            _ => None,
+        };
+        if let Some(op) = two {
+            return Some((2, op));
+        }
+    }
+    let one = match *words.last()? {
+        "over" | "above" | "exceeding" | ">" => Some(Gt),
+        "min" | "minimum" | ">=" | "\u{2265}" | "\u{2a7e}" => Some(Gte),
+        "under" | "below" | "<" => Some(Lt),
+        "max" | "maximum" | "<=" | "\u{2264}" | "\u{2a7d}" => Some(Lte),
+        _ => None,
+    };
+    one.map(|op| (1, op))
+}
+
 pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Span, QueryComparisonOp) {
     if let Some(negated) = widen_negated_cue(src, toks, val_span) {
         return negated;
     }
     let (p1, p2, p3) = prev_tokens(src, toks, val_span.start);
-    if let (Some((_, w1)), Some((_, w2)), Some((sp3, w3))) = (p1, p2, p3) {
-        let l1 = w1.to_lowercase();
-        let l2 = w2.to_lowercase();
-        let l3 = w3.to_lowercase();
-        let three_word = match (l3.as_str(), l2.as_str(), l1.as_str()) {
-            ("no" | "not", "less" | "fewer" | "lower", "than") | ("por", "lo", "menos") => Some(QueryComparisonOp::Gte),
-            ("no" | "not", "more" | "greater" | "higher", "than") => Some(QueryComparisonOp::Lte),
-            _ => None,
-        };
-        if let Some(op) = three_word {
-            return (Span::new(sp3.start, val_span.end), op);
-        }
-    }
-    if let (Some((_, w1)), Some((sp2, w2))) = (p1, p2) {
-        let l1 = w1.to_lowercase();
-        let l2 = w2.to_lowercase();
-        let two_word = match (l2.as_str(), l1.as_str()) {
-            ("no" | "not", "over" | "above" | "exceeding") => Some(QueryComparisonOp::Lte),
-            ("no" | "not", "under" | "below") => Some(QueryComparisonOp::Gte),
-            ("more" | "greater" | "higher", "than") => Some(QueryComparisonOp::Gt),
-            ("less" | "fewer" | "lower", "than") => Some(QueryComparisonOp::Lt),
-            ("at", "least") | ("no", "less") | ("al", "menos") | ("como", "mínimo" | "minimo") => {
-                Some(QueryComparisonOp::Gte)
-            }
-            ("at", "most") | ("up", "to") | ("no", "more") | ("como", "máximo" | "maximo") => {
-                Some(QueryComparisonOp::Lte)
-            }
-            _ => None,
-        };
-        if let Some(op) = two_word {
-            return (Span::new(sp2.start, val_span.end), op);
-        }
-    }
-    if let Some((sp1, w1)) = p1 {
-        let l1 = w1.to_ascii_lowercase();
-        let one_word = match l1.as_str() {
-            "over" | "above" | "exceeding" | ">" => Some(QueryComparisonOp::Gt),
-            "min" | "minimum" | ">=" | "\u{2265}" | "\u{2a7e}" => Some(QueryComparisonOp::Gte),
-            "under" | "below" | "<" => Some(QueryComparisonOp::Lt),
-            "max" | "maximum" | "<=" | "\u{2264}" | "\u{2a7d}" => Some(QueryComparisonOp::Lte),
-            _ => None,
-        };
-        if let Some(op) = one_word {
-            return (Span::new(sp1.start, val_span.end), op);
-        }
+    let near: Vec<(Span, String)> = [p3, p2, p1].into_iter().flatten().map(|(sp, w)| (sp, w.to_lowercase())).collect();
+    let words: Vec<&str> = near.iter().map(|(_, w)| w.as_str()).collect();
+    if let Some((taken, op)) = comparison_cue(&words) {
+        return (Span::new(near[near.len() - taken].0.start, val_span.end), op);
     }
     let idx = toks.partition_point(|s| s.end <= val_span.start);
     let floor = toks[..idx].last().map_or(0, |s| s.end as usize);
