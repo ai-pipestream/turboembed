@@ -3,6 +3,8 @@
 //! Spaces and tabs on one line join `no` or `not` to the relation and flip
 //! it. A gap with a line or paragraph break (a newline, a blank line,
 //! U+2028 or U+2029) does not join, so the relation stays as written.
+//! The same rule holds between a negation and a duration, money or
+//! quantity cue word, and between a negation and a comparison sign.
 //! A combining accent in that gap is not whitespace, so the relation stays.
 //! English and Spanish share that check. The mark on `no` itself stays in
 //! the cue token, which is then not `no`.
@@ -106,4 +108,91 @@ fn a_combining_accent_does_not_join_the_negation() {
     ] {
         assert_eq!(row(&analyzer, query), (surface.to_owned(), op, start, end, relation), "{query:?}");
     }
+}
+
+/// The surface and comparison of the query's one filter of any kind.
+fn plain_row(analyzer: &OnePassQueryAnalyzer, query: &str) -> (String, QueryComparisonOp) {
+    let plan = analyzer.analyze(query).unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+    assert_eq!(&query[filter.span.range()], filter.surface, "{query:?}");
+    (filter.surface.clone(), filter.comparison)
+}
+
+fn check_plain(cases: &[(&str, &str, QueryComparisonOp)]) {
+    let analyzer = on_2026_07_14();
+    let misses: Vec<String> = cases
+        .iter()
+        .filter_map(|&(query, surface, comparison)| {
+            let got = plain_row(&analyzer, query);
+            let want = (surface.to_owned(), comparison);
+            (got != want).then(|| format!("{query:?}: got {got:?}, want {want:?}"))
+        })
+        .collect();
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+#[test]
+fn a_line_or_paragraph_break_does_not_flip_a_duration_cue() {
+    use QueryComparisonOp::{Eq, Gt, Lt};
+    check_plain(&[
+        ("not\nover 2 weeks", "over 2 weeks", Gt),
+        ("not\r\nover 2 weeks", "over 2 weeks", Gt),
+        ("not\n\nover 2 weeks", "over 2 weeks", Gt),
+        ("not\u{2028}over 2 weeks", "over 2 weeks", Gt),
+        ("not\u{2029}over 2 weeks", "over 2 weeks", Gt),
+        ("not\nunder 2 weeks", "under 2 weeks", Lt),
+        ("not\u{2029}under 2 weeks", "under 2 weeks", Lt),
+        ("not\nabove 2 weeks", "above 2 weeks", Gt),
+        ("not\nbelow 2 weeks", "below 2 weeks", Lt),
+        ("not\nexceeding 2 weeks", "exceeding 2 weeks", Gt),
+        ("not\n\nexceeding 2 weeks", "exceeding 2 weeks", Gt),
+        ("no\nmore 5 days", "5 days", Eq),
+        ("no\nless 5 days", "5 days", Eq),
+        ("no\nfewer than 3 hours", "fewer than 3 hours", Lt),
+        ("not\ngreater than 4 days", "greater than 4 days", Gt),
+        ("not\nhigher than 4 days", "higher than 4 days", Gt),
+        ("not\nlower than 4 days", "lower than 4 days", Lt),
+        ("not\u{2029}\u{2029}greater than 4 days", "greater than 4 days", Gt),
+        ("no\nmore than 4 days", "more than 4 days", Gt),
+    ]);
+}
+
+#[test]
+fn a_line_or_paragraph_break_does_not_flip_a_money_or_quantity_cue() {
+    use QueryComparisonOp::{Eq, Gt, Lt};
+    check_plain(&[
+        ("laptops no\nmore than $50", "more than $50", Gt),
+        ("laptops no\n\nmore than $50", "more than $50", Gt),
+        ("laptops no\u{2029}more than $50", "more than $50", Gt),
+        ("laptops not\nover $50", "over $50", Gt),
+        ("laptops not\nunder $50", "under $50", Lt),
+        ("laptops no\nmore $50", "$50", Eq),
+        ("laptops no\nless $50", "$50", Eq),
+        ("not\nover 10 kg", "over 10 kg", Gt),
+        ("no\nmore than 10 kg", "more than 10 kg", Gt),
+        ("not\n< $50", "< $50", Lt),
+        ("not\n\n< $50", "< $50", Lt),
+    ]);
+}
+
+#[test]
+fn same_line_duration_and_money_cues_still_flip() {
+    use QueryComparisonOp::{Eq, Gte, Lte};
+    check_plain(&[
+        ("not over 2 weeks", "not over 2 weeks", Lte),
+        ("not\tover 2 weeks", "not\tover 2 weeks", Lte),
+        ("not-over 2 weeks", "not-over 2 weeks", Lte),
+        ("not\u{200b}over 2 weeks", "not\u{200b}over 2 weeks", Lte),
+        ("not\u{2060}over 2 weeks", "not\u{2060}over 2 weeks", Lte),
+        ("not under 2 weeks", "not under 2 weeks", Gte),
+        ("no more than 4 days", "no more than 4 days", Lte),
+        ("laptops no more than $50", "no more than $50", Lte),
+        ("laptops no\tmore than $50", "no\tmore than $50", Lte),
+        ("laptops no-more than $50", "no-more than $50", Lte),
+        ("laptops no\u{200b}more than $50", "no\u{200b}more than $50", Lte),
+        ("laptops no\u{2060}more than $50", "no\u{2060}more than $50", Lte),
+        ("laptops no \u{2060} more than $50", "no \u{2060} more than $50", Lte),
+        ("not < $50", "$50", Eq),
+        ("not\t< $50", "$50", Eq),
+    ]);
 }

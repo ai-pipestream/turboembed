@@ -202,22 +202,31 @@ fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, Stri
     words
 }
 
+/// Whether the gap between a negation word and the cue or sign after it
+/// joins them: a hyphen, or same-line whitespace and invisible
+/// separators. A gap with a line or paragraph break does not join.
+fn negation_gap_joins(src: &str, negation: (u32, &str), cue_start: u32) -> bool {
+    let gap = &src[negation.0 as usize + negation.1.len()..cue_start as usize];
+    gap == "-" || gap.chars().all(|c| same_line_gap_char(c) || INVISIBLE_CUE_SEPARATORS.contains(&c))
+}
+
 /// A negated bound (`no more than`, `not over`) joined by a hyphen, an
-/// invisible separator, or whitespace of any width. A separator can
-/// also join the negation and its cue inside a single token.
+/// invisible separator, or same-line whitespace between the negation
+/// and its cue. A separator can also join the negation and its cue
+/// inside a single token.
 fn widen_negated_cue(src: &str, toks: &[Span], val_span: Span) -> Option<(Span, QueryComparisonOp)> {
     let words = prev_cue_words(src, toks, val_span.start);
-    if let [(sp3, w3), (_, w2), (_, w1)] = words.as_slice() {
+    if let [(sp3, w3), (sp2, w2), (_, w1)] = words.as_slice() {
         let op = match (w3.as_str(), w2.as_str(), w1.as_str()) {
             ("no" | "not", "less" | "fewer" | "lower", "than") => Some(QueryComparisonOp::Gte),
             ("no" | "not", "more" | "greater" | "higher", "than") => Some(QueryComparisonOp::Lte),
             _ => None,
         };
-        if let Some(op) = op {
+        if let Some(op) = op.filter(|_| negation_gap_joins(src, (*sp3, w3), *sp2)) {
             return Some((Span::new(*sp3, val_span.end), op));
         }
     }
-    if let [(sp2, w2), (_, w1)] = &words[words.len().saturating_sub(2)..] {
+    if let [(sp2, w2), (sp1, w1)] = &words[words.len().saturating_sub(2)..] {
         let op = match (w2.as_str(), w1.as_str()) {
             ("no" | "not", "over" | "above" | "exceeding") => Some(QueryComparisonOp::Lte),
             ("no" | "not", "under" | "below") => Some(QueryComparisonOp::Gte),
@@ -225,7 +234,7 @@ fn widen_negated_cue(src: &str, toks: &[Span], val_span: Span) -> Option<(Span, 
             ("no", "more") => Some(QueryComparisonOp::Lte),
             _ => None,
         };
-        if let Some(op) = op {
+        if let Some(op) = op.filter(|_| negation_gap_joins(src, (*sp2, w2), *sp1)) {
             return Some((Span::new(*sp2, val_span.end), op));
         }
     }
@@ -295,6 +304,7 @@ pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Sp
             let w = &src[t.range()];
             !turbo_grammar::engine::lexer::in_address(src, t.start as usize, t.end as usize)
                 && (w.eq_ignore_ascii_case("no") || w.eq_ignore_ascii_case("not"))
+                && negation_gap_joins(src, (t.start, w), at as u32)
         })
     {
         let op = match relation {
