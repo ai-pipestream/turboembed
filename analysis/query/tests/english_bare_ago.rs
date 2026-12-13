@@ -1,4 +1,4 @@
-//! Regression tests for #3794: a bare English `ago` must not become an
+//! Regression tests for the bare-English-ago fix: a bare English `ago` must not become an
 //! August filter through the Spanish month abbreviation. In a profile whose
 //! default language is English, text the script detector tags `und` reads as
 //! English-only, so the ambiguous Spanish abbreviation `ago` stays free text
@@ -98,7 +98,7 @@ fn unambiguous_spanish_months_keep_reading_in_english_default_profile() {
 #[test]
 fn ago_inside_an_address_opens_no_august_filter() {
     let en = en_analyzer();
-    // The address skip (#3862) already silences every token the document
+    // The document grammar's address skip already silences every token the document
     // lexer reads as an address, so an `ago` in a path or query string
     // stays free text where the Spanish month reading could apply.
     for query in ["notes https://x.example/ago", "https://x.example/ago notes", "see https://x.example/a?b=ago end"] {

@@ -199,7 +199,7 @@ impl QueryProfileBuilder {
 
         // Trigger-gated grammar and time chart parsers (English + Spanish).
         // The Spanish annotator only treats an `und` language layer like
-        // English-only when the profile default is English (#3794); other
+        // English-only when the profile default is English; other
         // defaults keep the pure-Spanish reading of ambiguous abbreviations.
         let default_english =
             !matches!(self.default_language.as_str(), "es" | "spa" | "nl" | "nld" | "it" | "ita" | "pt" | "por");
