@@ -15,40 +15,78 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Objects;
 
-/** Cross-encoder passage reranker bean backed by in-process {@link TurboSession} or remote {@code turbo-kserve}. */
+/**
+ * Cross-encoder passage reranker bean backed by in-process {@link TurboSession} or remote
+ * {@code turbo-kserve}. More passages than the model's {@code max_batch} are scored in runs the
+ * model takes, and the scores come back in passage order.
+ */
 public final class TurboEmbedReranker implements AutoCloseable {
     private final TurboSession session;
     private final TurboRerankOptions options;
     private final boolean ownsSession;
     private final GRPCInferenceServiceBlockingStub stub;
     private final String modelName;
+    private final int inProcessLimit;
+    private final BatchSupport.RemoteLimit remoteLimit;
 
     private TurboEmbedReranker(
             TurboSession session,
             TurboRerankOptions options,
             boolean ownsSession,
             GRPCInferenceServiceBlockingStub stub,
-            String modelName) {
+            String modelName,
+            int inProcessLimit,
+            BatchSupport.RemoteLimit remoteLimit) {
         this.session = session;
         this.options = options;
         this.ownsSession = ownsSession;
         this.stub = stub;
         this.modelName = modelName;
+        this.inProcessLimit = inProcessLimit;
+        this.remoteLimit = remoteLimit;
     }
 
+    /** Creates an in-process reranker over {@code session}, opened at the model's shape. */
     public static TurboEmbedReranker inProcess(
             TurboSession session, TurboRerankOptions options, boolean ownsSession) {
-        Objects.requireNonNull(session, "session");
-        Objects.requireNonNull(options, "options");
-        return new TurboEmbedReranker(session, options, ownsSession, null, null);
+        return inProcess(session, options, ownsSession, null);
     }
 
+    /**
+     * Creates an in-process reranker over {@code session}. A non-null {@code maxBatch} is the
+     * {@code maxBatch} the session was opened with, positive and at most the model's. Null means
+     * the model's.
+     */
+    public static TurboEmbedReranker inProcess(
+            TurboSession session, TurboRerankOptions options, boolean ownsSession, Integer maxBatch) {
+        Objects.requireNonNull(session, "session");
+        Objects.requireNonNull(options, "options");
+        int limit = BatchSupport.inProcessLimit(session.modelInfo(), maxBatch);
+        return new TurboEmbedReranker(session, options, ownsSession, null, null, limit, null);
+    }
+
+    /** Creates a remote reranker; the model's {@code max_batch} is read from {@code ModelMetadata} once. */
     public static TurboEmbedReranker remote(GRPCInferenceServiceBlockingStub stub, String modelName) {
+        return remote(stub, modelName, null);
+    }
+
+    /**
+     * Creates a remote reranker. A non-null {@code maxBatch} must be positive; each
+     * {@code ModelInfer} carries at most that many passages and {@code ModelMetadata} is not called.
+     */
+    public static TurboEmbedReranker remote(
+            GRPCInferenceServiceBlockingStub stub, String modelName, Integer maxBatch) {
         Objects.requireNonNull(stub, "stub");
         if (modelName == null || modelName.isBlank()) {
             throw new IllegalArgumentException("modelName must be non-blank");
         }
-        return new TurboEmbedReranker(null, null, false, stub, modelName);
+        BatchSupport.RemoteLimit limit = new BatchSupport.RemoteLimit(stub, modelName, maxBatch);
+        return new TurboEmbedReranker(null, null, false, stub, modelName, 0, limit);
+    }
+
+    /** The most passages one run carries; a remote model may read it from the server. */
+    int batchLimit(int passages) {
+        return session != null ? inProcessLimit : remoteLimit.forRows(passages);
     }
 
     /** Scores {@code passages} against {@code query}, returning one float score per passage. */
@@ -58,15 +96,21 @@ public final class TurboEmbedReranker implements AutoCloseable {
         if (passages.isEmpty()) {
             return new float[0];
         }
-        if (session != null) {
-            float[] scores = session.rerank(query, passages, options);
-            if (scores == null || scores.length != passages.size()) {
-                throw new IllegalStateException(
-                        "session returned " + (scores == null ? "no" : scores.length) + " scores for " + passages.size()
-                                + " passages");
+        float[] scores = new float[passages.size()];
+        int filled = 0;
+        for (List<String> run : BatchSupport.runs(passages, batchLimit(passages.size()))) {
+            float[] runScores = session != null ? session.rerank(query, run, options) : rerankRemote(query, run);
+            if (runScores == null || runScores.length != run.size()) {
+                throw new IllegalStateException("rerank returned " + (runScores == null ? "no" : runScores.length)
+                        + " scores for " + run.size() + " passages");
             }
-            return scores;
+            System.arraycopy(runScores, 0, scores, filled, runScores.length);
+            filled += runScores.length;
         }
+        return scores;
+    }
+
+    private float[] rerankRemote(String query, List<String> passages) {
         // The rerank task takes one `query` row and one `passages` row per
         // document; the server broadcasts the query across the passages.
         InferTensorContents.Builder queryContents = InferTensorContents.newBuilder()
