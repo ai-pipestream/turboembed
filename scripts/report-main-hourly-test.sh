@@ -178,14 +178,26 @@ JSON
         echo 'gh: the issue lookup must request number with --json' >&2
         return 1
       fi
+      # The search also matches an issue that only mentions the phrase;
+      # it is not tracked by the reporter and is never touched.
       if [ -n "${OPEN_ISSUE:-}" ]; then
         jq -nc --argjson n "$OPEN_ISSUE" '[
+          {number: 3300, title: "docs: what to do when main hourly CI failed"},
           {number: $n, title: "main hourly CI failed at 5b46acb87abc"},
           {number: 3100, title: "main hourly CI failed at 0d119556fabc"}
         ]'
       else
-        echo '[]'
+        echo '[{"number": 3300, "title": "docs: what to do when main hourly CI failed"}]'
       fi | jq -r "$filter"
+      ;;
+    'issue close')
+      # Closes are recorded with their comment so a run can check them.
+      if [ "$3" != "${OPEN_ISSUE:-}" ] && [ "$3" != 3100 ]; then
+        echo "gh: closed #$3, which is not a tracked hourly issue" >&2
+        return 1
+      fi
+      while [ "$1" != --comment ]; do shift; done
+      printf 'closing comment: %s\n' "$2"
       ;;
     'issue comment')
       if [ -z "${OPEN_ISSUE:-}" ] || [ "$3" != "$OPEN_ISSUE" ]; then
@@ -219,7 +231,7 @@ expect_lanes() {
     if [ -n "$open" ]; then
       heading="A later hourly run failed at \`${GITHUB_SHA}\`."
     fi
-    report="$(FIXTURE="$fixture" OPEN_ISSUE="$open" bash "$here/report-main-hourly.sh")"
+    report="$(FIXTURE="$fixture" OPEN_ISSUE="$open" bash "$here/report-main-hourly.sh" failure)"
     if ! grep -Fxq -- "$heading" <<<"$report" || ! grep -Fx -- "$expected" <<<"$report"; then
       printf 'fixture %s, open issue %s: expected the lines:\n%s\n%s\nreported:\n%s\n' \
         "$fixture" "${open:-none}" "$heading" "$expected" "$report" >&2
@@ -230,7 +242,7 @@ expect_lanes() {
 
 expect_fail() {
   local fixture="$1" why="$2"
-  if FIXTURE="$fixture" bash "$here/report-main-hourly.sh" >/dev/null 2>&1; then
+  if FIXTURE="$fixture" bash "$here/report-main-hourly.sh" failure >/dev/null 2>&1; then
     echo "expected the reporter to fail when $why" >&2
     exit 1
   fi
@@ -256,6 +268,43 @@ expect_lanes empty '- Failed lanes: (see the run; the check aggregator failed)'
 expect_fail api-fail 'the jobs API fails'
 expect_fail second-page-fail 'the jobs API fails on page two'
 expect_fail annotations-fail 'the annotations API fails'
+
+# A green run closes every tracked issue with the run as evidence, reads
+# no jobs (FIXTURE is unset, so any jobs call fails), and leaves the
+# issue that only mentions the phrase open (its close would fail).
+report="$(OPEN_ISSUE=3248 bash "$here/report-main-hourly.sh" success)"
+for n in 3248 3100; do
+  if ! grep -Fxq "closed #$n" <<<"$report"; then
+    printf 'a green run did not close #%s:\n%s\n' "$n" "$report" >&2
+    exit 1
+  fi
+done
+if [ "$(grep -Fc "closing comment: The hourly CI run on main passed at \`${GITHUB_SHA}\`" <<<"$report")" != 2 ] ||
+  [ "$(grep -Fxc -- '- Run: https://github.com/ai-pipestream/turboembed/actions/runs/1' <<<"$report")" != 2 ]; then
+  printf 'a green run closed without its run and head as evidence:\n%s\n' "$report" >&2
+  exit 1
+fi
+# A green run with no tracked issue open closes, comments and opens nothing.
+report="$(bash "$here/report-main-hourly.sh" success)"
+if [ "$report" != 'no open hourly CI issue' ]; then
+  printf 'a green run with no open issue reported:\n%s\n' "$report" >&2
+  exit 1
+fi
+# The reporter refuses a result it does not know, and a missing one.
+for result in cancelled skipped ''; do
+  if OPEN_ISSUE=3248 bash "$here/report-main-hourly.sh" $result >/dev/null 2>&1; then
+    echo "expected the reporter to refuse the result '${result}'" >&2
+    exit 1
+  fi
+done
+
+# The job runs on both aggregate results and hands the result over.
+awk '$0 == "  report-main-hourly:" { job = 1 }
+     job && index($0, "(needs.check.result == '"'failure'"' || needs.check.result == '"'success'"')") { cond = 1 }
+     job && $0 == "          CHECK_RESULT: ${{ needs.check.result }}" { env = 1 }
+     job && $0 == "        run: scripts/report-main-hourly.sh \"$CHECK_RESULT\"" { run = 1 }
+     job && /^  [a-z]/ && $0 != "  report-main-hourly:" { exit }
+     END { exit !(cond && env && run) }' "$here/../.github/workflows/ci.yml"
 
 # The GITHUB_TOKEN needs this scope to read check-run annotations.
 awk '$0 == "  report-main-hourly:" { job = 1 }
