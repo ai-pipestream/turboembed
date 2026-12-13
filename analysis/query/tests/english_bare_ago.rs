@@ -107,3 +107,47 @@ fn spanish_default_profile_keeps_ago_as_august() {
     assert_eq!(t.kind, TimeKind::DateRange);
     assert_eq!(t.value_text, "XXXX-08");
 }
+
+/// The value text of each temporal filter in `query`.
+fn temporal_values(analyzer: &OnePassQueryAnalyzer, query: &str) -> Vec<String> {
+    let plan = analyzer.analyze(query).unwrap();
+    plan.filters
+        .iter()
+        .filter_map(|f| match &f.payload {
+            StructuredFilterPayload::Temporal(t) => Some(t.value_text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// An `ago` held by a number is a Spanish date, not an English cursor: the
+/// English default profile keeps its day and month, as for `sep`.
+#[test]
+fn ago_next_to_a_number_stays_a_spanish_date() {
+    let en = en_analyzer();
+    for (query, value) in [
+        ("15 de ago", "XXXX-08-15"),
+        ("15 ago", "XXXX-08-15"),
+        ("ago 15", "XXXX-08-15"),
+        ("ago 2025", "2025-08"),
+        ("ago de 2025", "2025-08"),
+        ("ago-2025", "2025-08"),
+        ("01-ago-2025", "2025-08-01"),
+        ("01-AGO-2025", "2025-08-01"),
+    ] {
+        assert_eq!(temporal_values(&en, query), [value], "{query}");
+    }
+    // A duration before `ago` is not a number held by it.
+    assert_eq!(temporal_surfaces(&en, "years ago"), Vec::<String>::new());
+}
+
+/// The `und` reading changes the annotator's output, so it changes its
+/// configuration fingerprint.
+#[test]
+fn und_as_english_changes_the_config_hash() {
+    use turbo_analysis::Annotator;
+    use turbo_query::QueryTimeAnnotator;
+    let plain = QueryTimeAnnotator::spanish(None).config_hash();
+    assert_ne!(plain, QueryTimeAnnotator::spanish(None).with_und_as_english().config_hash());
+    assert_eq!(plain, QueryTimeAnnotator::spanish(None).config_hash());
+}

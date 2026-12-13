@@ -44,7 +44,6 @@ pub struct QueryTimeAnnotator {
     phrase_ranges: Box<[(u32, u32)]>,
     common_phrases: Times,
     is_spanish: bool,
-    /// `und` text reads like English-only so a lone `ago` is the duration cursor, not agosto (#3794).
     und_as_english: bool,
     config_hash: u64,
 }
@@ -58,12 +57,13 @@ impl QueryTimeAnnotator {
         Self::build(TimeAnnotator::spanish_for_queries(), reference, COMMON_ES_TIME_PHRASES, true)
     }
 
-    /// Enables the English reading of a lone `ago` on `und` text for English-default profiles (#3794).
     pub fn with_und_as_english(mut self) -> Self {
+        if !self.und_as_english {
+            self.config_hash ^= 0x0075_6e64_5f65_6e67;
+        }
         self.und_as_english = true;
         self
     }
-
     fn build(
         mut inner: TimeAnnotator,
         reference: Option<DateTime>,
@@ -112,7 +112,6 @@ impl Annotator for QueryTimeAnnotator {
         if n == 0 {
             return Ok((Times::new(view.id()),));
         }
-        // English-default profiles read a lone `ago` as the duration cursor on `und` text (#3794).
         let sole_english = self.is_spanish && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "eng");
         let english_ago = self.und_as_english && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "und");
         let doc_ref = doc_date.and_then(|d| d.date).map(DateTime::midnight);
@@ -160,7 +159,9 @@ impl Annotator for QueryTimeAnnotator {
             let is_currency_num = has_digit && text.as_bytes().get(s.wrapping_sub(1)) == Some(&b'$');
             let num_time =
                 !self.is_spanish && !is_currency_num && (is_numeric_time_token(text, s, e) || (n <= 6 && has_digit));
-            let ago_is_english = english_ago && with_lowercase(tok, |l| l == "ago");
+            let ago_is_english = english_ago
+                && with_lowercase(tok, |l| l == "ago")
+                && !crate::clock_window::beside_number(text, starts, ends, idx);
             // A token inside a web address opens no window, as the document lexer reads none there.
             let trig = !turbo_grammar::engine::lexer::in_address(text, s, e)
                 && if self.is_spanish {
