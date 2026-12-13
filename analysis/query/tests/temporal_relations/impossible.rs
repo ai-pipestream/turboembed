@@ -1,0 +1,44 @@
+use super::*;
+
+/// An impossible date never resolves to an epoch bound, and a prefix or
+/// suffix relation around it binds nothing: no filter stands and the whole
+/// query stays free text, as for `2026-13-45` (`#3800`).
+#[test]
+fn relations_on_an_impossible_date_leave_free_text() {
+    let english = on_2026_07_14();
+    let spanish = OnePassQueryAnalyzer::builder()
+        .with_default_language("es")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    for (analyzer, query, free) in [
+        (&english, "2026-02-30 or later", "2026 02 30 later"),
+        (&english, "after 2026-02-30", "2026 02 30"),
+        (&spanish, "2026-02-30 o posterior", "2026 02 30 posterior"),
+        (&spanish, "antes de 2026-02-30", "2026 02 30"),
+        (&english, "2026-13-45", "2026 13 45"),
+        (&spanish, "2026-13-45", "2026 13 45"),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        assert!(plan.filters.is_empty(), "{query}: {:?}", plan.filters);
+        assert_eq!(plan.free_text, free, "{query}");
+    }
+}
+
+/// A relation on a resolvable date is unchanged: comparison, bound,
+/// relation and exact span stay, in English and in Spanish.
+#[test]
+fn relations_on_a_valid_date_keep_their_bound() {
+    use QueryComparisonOp::{Gte, Lt};
+    use Relation::{After, Before, Since};
+    let day = local("2026-02-28T00:00");
+    let next_day = local("2026-03-01T00:00");
+    check(&[("2026-02-28 or later", Gte, day, None, Since), ("after 2026-02-28", Gte, next_day, None, After)]);
+    let spanish = OnePassQueryAnalyzer::builder()
+        .with_default_language("es")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    assert_eq!(row(&spanish, "2026-02-28 o posterior"), ("2026-02-28 o posterior".to_owned(), Gte, day, None, Since));
+    assert_eq!(row(&spanish, "antes de 2026-02-28"), ("antes de 2026-02-28".to_owned(), Lt, None, day, Before));
+}
