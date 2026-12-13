@@ -7,6 +7,7 @@ mod pipeline_chunk;
 mod provenance_and_cells;
 mod refusals;
 mod regressions;
+mod round3;
 mod wire_enc;
 
 use turbo_analysis::{Key, Span};
@@ -18,9 +19,7 @@ use wire_enc::{
     enc_ref, enc_source_track, enc_wrapped_text,
 };
 
-#[allow(clippy::too_many_lines)]
-pub(crate) fn build_rich_wire_document() -> Vec<u8> {
-    let mut doc = ProtoBuf::new();
+fn append_rich_doc_headers_and_roots(doc: &mut ProtoBuf) {
     doc.str_val(1, "DoclingDocument").str_val(2, "1.9.0").str_val(3, "quarterly-report.pdf");
     doc.msg(4, |o| {
         o.str_val(1, "application/pdf")
@@ -28,8 +27,6 @@ pub(crate) fn build_rich_wire_document() -> Vec<u8> {
             .str_val(3, "quarterly-report.pdf")
             .str_val(4, "s3://bucket/quarterly-report.pdf");
     });
-
-    // Pages map: page 1 has size (612 x 800) for bottom-left flip; page 2 has no size.
     doc.msg(12, |entry| {
         entry.int32(1, 1).msg(2, |pg| {
             pg.msg(1, |sz| {
@@ -43,9 +40,6 @@ pub(crate) fn build_rich_wire_document() -> Vec<u8> {
             pg.int32(3, 2);
         });
     });
-
-    // SourceMeta (field 16), ParseIdentity (field 29), legacy/reserved field 30, warnings (field 31),
-    // and unknown wire types (varint, fixed64, fixed32, group) to verify clean skipping.
     doc.msg(16, |sm| {
         sm.str_val(1, "Quarterly Financial & Media Report").str_val(5, "en");
     });
@@ -59,8 +53,6 @@ pub(crate) fn build_rich_wire_document() -> Vec<u8> {
     doc.uint64(90, 999).f64_val(91, 42.5).fixed32(92, 0xDEAD_BEEF).group(93, |g| {
         g.str_val(1, "skipped-group-payload");
     });
-
-    // Body (#/body) and Furniture (#/furniture).
     doc.raw_bytes(
         5,
         &enc_group(
@@ -87,27 +79,19 @@ pub(crate) fn build_rich_wire_document() -> Vec<u8> {
         ),
     );
     doc.raw_bytes(13, &enc_group("#/furniture", 0, 2, &["#/texts/14", "#/texts/15"]));
-
-    // #/groups/0: OrderedList containing #/texts/3 and #/texts/4 (which nests #/groups/1).
     doc.raw_bytes(6, &enc_group("#/groups/0", 2, 1, &["#/texts/3", "#/texts/4"]));
     doc.raw_bytes(6, &enc_group("#/groups/1", 1, 1, &["#/texts/16"]));
+}
 
-    let p1_bl = enc_prov_page(1, Some(&enc_bbox(72.0, 750.0, 540.0, 720.0, 2))); // bottom-left on height 800 -> y in [50, 80]
-    let p1_tl = enc_prov_page(1, Some(&enc_bbox(72.0, 100.0, 540.0, 140.0, 1))); // top-left -> y in [100, 140]
-    let p2_tl_no_sz = enc_prov_page(2, Some(&enc_bbox(50.0, 260.0, 400.0, 300.0, 1))); // top-left on size-less page 2 -> y in [260, 300]
+fn append_rich_doc_primary_texts(doc: &mut ProtoBuf, p1_bl: &[u8], p1_tl: &[u8], p2_tl_no_sz: &[u8]) {
+    let p1_bl_arr = [p1_bl.to_vec()];
+    let p1_tl_arr = [p1_tl.to_vec()];
+    let p2_arr = [p2_tl_no_sz.to_vec()];
 
-    // #/texts/0: Title (bottom-left page 1)
-    let t0 = TextBaseSpec {
-        prov: std::slice::from_ref(&p1_bl),
-        ..TextBaseSpec::simple("#/texts/0", 23, "Café 🚀 東京 Report")
-    };
+    let t0 = TextBaseSpec { prov: &p1_bl_arr, ..TextBaseSpec::simple("#/texts/0", 23, "Café 🚀 東京 Report") };
     doc.raw_bytes(7, &enc_wrapped_text(1, &t0, |_| {}));
 
-    // #/texts/1: SectionHeader level 1 (top-left page 1)
-    let t1 = TextBaseSpec {
-        prov: std::slice::from_ref(&p1_tl),
-        ..TextBaseSpec::simple("#/texts/1", 20, "1. Architecture Overview")
-    };
+    let t1 = TextBaseSpec { prov: &p1_tl_arr, ..TextBaseSpec::simple("#/texts/1", 20, "1. Architecture Overview") };
     doc.raw_bytes(
         7,
         &enc_wrapped_text(2, &t1, |m| {
@@ -115,14 +99,12 @@ pub(crate) fn build_rich_wire_document() -> Vec<u8> {
         }),
     );
 
-    // #/texts/2: Paragraph
     let t2 = TextBaseSpec {
-        prov: std::slice::from_ref(&p1_tl),
+        prov: &p1_tl_arr,
         ..TextBaseSpec::simple("#/texts/2", 17, "Zürich cluster latency dropped below two milliseconds.")
     };
     doc.raw_bytes(7, &enc_wrapped_text(6, &t2, |_| {}));
 
-    // #/texts/3: ListItem 1
     let t3 = TextBaseSpec::simple("#/texts/3", 14, "Zero-copy binary wire framing.");
     doc.raw_bytes(
         7,
@@ -131,7 +113,6 @@ pub(crate) fn build_rich_wire_document() -> Vec<u8> {
         }),
     );
 
-    // #/texts/4: ListItem 2 with nested sublist #/groups/1
     let t4 = TextBaseSpec {
         children: &["#/groups/1"],
         ..TextBaseSpec::simple("#/texts/4", 14, "Bidirectional offset tables.")
@@ -143,102 +124,78 @@ pub(crate) fn build_rich_wire_document() -> Vec<u8> {
         }),
     );
 
-    // #/texts/5: CodeItem (inlined wire tags)
-    doc.raw_bytes(
-        7,
-        &enc_code_text(
-            "#/texts/5",
-            "fn sum(a: i32, b: i32) -> i32 { a + b }",
-            "rust",
-            std::slice::from_ref(&p1_tl),
-            &[],
-        ),
-    );
+    doc.raw_bytes(7, &enc_code_text("#/texts/5", "fn sum(a: i32, b: i32) -> i32 { a + b }", "rust", &p1_tl_arr, &[]));
+    doc.raw_bytes(7, &enc_wrapped_text(5, &TextBaseSpec::simple("#/texts/6", 10, "E = m c^2"), |_| {}));
 
-    // #/texts/6: FormulaItem
-    let t6 = TextBaseSpec::simple("#/texts/6", 10, "E = m c^2");
-    doc.raw_bytes(7, &enc_wrapped_text(5, &t6, |_| {}));
-
-    // #/texts/7: Admonition / Quote paragraph
     let t7 = TextBaseSpec {
         admonition: Some("warning"),
         ..TextBaseSpec::simple("#/texts/7", 34, "Keep every view offset reversible.")
     };
     doc.raw_bytes(7, &enc_wrapped_text(6, &t7, |_| {}));
 
-    // #/texts/8: SectionHeader level 2 (page 2 top-left without page size)
-    let t8 = TextBaseSpec {
-        prov: std::slice::from_ref(&p2_tl_no_sz),
-        ..TextBaseSpec::simple("#/texts/8", 20, "1.1 Regional Revenue")
-    };
+    let t8 = TextBaseSpec { prov: &p2_arr, ..TextBaseSpec::simple("#/texts/8", 20, "1.1 Regional Revenue") };
     doc.raw_bytes(
         7,
         &enc_wrapped_text(2, &t8, |m| {
             m.int32(2, 2);
         }),
     );
+}
 
-    // #/texts/9: Table caption (unparented, attached via TableItem.captions)
-    let t9 = TextBaseSpec::simple("#/texts/9", 1, "Table 1: Regional metrics.");
-    doc.raw_bytes(7, &enc_wrapped_text(6, &t9, |_| {}));
-
-    // #/texts/10: Table footnote (unparented, attached via TableItem.footnotes)
-    let t10 = TextBaseSpec::simple("#/texts/10", 8, "Note: values audited in EUR.");
-    doc.raw_bytes(7, &enc_wrapped_text(6, &t10, |_| {}));
-
-    // #/texts/11 & #/texts/12: Paired FieldHeading + FieldValue inside #/field_regions/0
-    let t11 = TextBaseSpec::simple("#/texts/11", 25, "Reviewer");
+fn append_rich_doc_secondary_texts(doc: &mut ProtoBuf) {
+    doc.raw_bytes(7, &enc_wrapped_text(6, &TextBaseSpec::simple("#/texts/9", 1, "Table 1: Regional metrics."), |_| {}));
     doc.raw_bytes(
         7,
-        &enc_wrapped_text(7, &t11, |m| {
+        &enc_wrapped_text(6, &TextBaseSpec::simple("#/texts/10", 8, "Note: values audited in EUR."), |_| {}),
+    );
+    doc.raw_bytes(
+        7,
+        &enc_wrapped_text(7, &TextBaseSpec::simple("#/texts/11", 25, "Reviewer"), |m| {
             m.int32(2, 1);
         }),
     );
-    let t12 = TextBaseSpec::simple("#/texts/12", 28, "Ada Lovelace");
     doc.raw_bytes(
         7,
-        &enc_wrapped_text(8, &t12, |m| {
+        &enc_wrapped_text(8, &TextBaseSpec::simple("#/texts/12", 28, "Ada Lovelace"), |m| {
             m.str_val(2, "text");
         }),
     );
+    doc.raw_bytes(
+        7,
+        &enc_wrapped_text(6, &TextBaseSpec::simple("#/texts/13", 1, "Figure 1: Throughput curve."), |_| {}),
+    );
 
-    // #/texts/13: Picture caption
-    let t13 = TextBaseSpec::simple("#/texts/13", 1, "Figure 1: Throughput curve.");
-    doc.raw_bytes(7, &enc_wrapped_text(6, &t13, |_| {}));
-
-    // #/texts/14 & #/texts/15: Furniture PageHeader & PageFooter
     let t14 = TextBaseSpec { layer: 2, ..TextBaseSpec::simple("#/texts/14", 16, "CONFIDENTIAL HEADER") };
     doc.raw_bytes(7, &enc_wrapped_text(6, &t14, |_| {}));
     let t15 = TextBaseSpec { layer: 2, ..TextBaseSpec::simple("#/texts/15", 15, "Page 1 of 2") };
     doc.raw_bytes(7, &enc_wrapped_text(6, &t15, |_| {}));
+    doc.raw_bytes(
+        7,
+        &enc_wrapped_text(3, &TextBaseSpec::simple("#/texts/16", 14, "UTF-8, UTF-16, and scalar views."), |_| {}),
+    );
 
-    // #/texts/16: Nested sublist item under #/groups/1
-    let t16 = TextBaseSpec::simple("#/texts/16", 14, "UTF-8, UTF-16, and scalar views.");
-    doc.raw_bytes(7, &enc_wrapped_text(3, &t16, |_| {}));
-
-    // #/texts/17 & #/texts/18: Media track cue items (TrackSource seconds + ProvenanceItem.time ms)
-    let cue1_src = enc_source_track(Some(1.5), Some(4.25), Some("Host"));
-    let t17 = TextBaseSpec {
-        sources: &[cue1_src],
-        ..TextBaseSpec::simple("#/texts/17", 17, "Welcome to the quarterly call.")
-    };
+    let cue1_src = [enc_source_track(Some(1.5), Some(4.25), Some("Host"))];
+    let t17 =
+        TextBaseSpec { sources: &cue1_src, ..TextBaseSpec::simple("#/texts/17", 17, "Welcome to the quarterly call.") };
     doc.raw_bytes(7, &enc_wrapped_text(6, &t17, |_| {}));
-    let cue2_prov = enc_prov_time(4500.0, 8750.0, Some("CFO"));
-    let t18 =
-        TextBaseSpec { prov: &[cue2_prov], ..TextBaseSpec::simple("#/texts/18", 17, "Revenue grew twenty percent.") };
-    doc.raw_bytes(7, &enc_wrapped_text(6, &t18, |_| {}));
 
-    // #/tables/0: 3x3 table with column headers and a 2-col span in row 2
+    let cue2_prov = [enc_prov_time(4500.0, 8750.0, Some("CFO"))];
+    let t18 =
+        TextBaseSpec { prov: &cue2_prov, ..TextBaseSpec::simple("#/texts/18", 17, "Revenue grew twenty percent.") };
+    doc.raw_bytes(7, &enc_wrapped_text(6, &t18, |_| {}));
+}
+
+fn append_rich_doc_structured_arenas(doc: &mut ProtoBuf, p2_tl_no_sz: &[u8]) {
     doc.msg(9, |tbl| {
         tbl.str_val(1, "#/tables/0")
             .int32(4, 1)
             .int32(6, 21)
-            .raw_bytes(7, &p2_tl_no_sz)
+            .raw_bytes(7, p2_tl_no_sz)
             .raw_bytes(8, &enc_ref("#/texts/9"))
             .raw_bytes(10, &enc_ref("#/texts/10"))
             .msg(12, |d| {
                 d.int32(2, 3).int32(3, 3);
-                let cells = [
+                for cs in [
                     CellSpec::new(0, 0, 1, 1, "Region", true, false, 1),
                     CellSpec::new(0, 1, 1, 1, "Q1 EUR", true, false, 3),
                     CellSpec::new(0, 2, 1, 1, "Q2 EUR", true, false, 3),
@@ -247,14 +204,11 @@ pub(crate) fn build_rich_wire_document() -> Vec<u8> {
                     CellSpec::new(1, 2, 1, 1, "145", false, false, 3),
                     CellSpec::new(2, 0, 1, 1, "APAC", false, true, 1),
                     CellSpec::new(2, 1, 1, 2, "310 combined", false, false, 2),
-                ];
-                for cs in &cells {
-                    d.raw_bytes(1, &enc_cell(cs));
+                ] {
+                    d.raw_bytes(1, &enc_cell(&cs));
                 }
             });
     });
-
-    // #/key_value_items/0: GraphData with ToValue link
     doc.msg(10, |kv| {
         kv.str_val(1, "#/key_value_items/0").int32(4, 1).int32(6, 13).msg(12, |g| {
             g.msg(1, |c| {
@@ -268,8 +222,6 @@ pub(crate) fn build_rich_wire_document() -> Vec<u8> {
             });
         });
     });
-
-    // #/form_items/0: GraphData with ToKey link (reversed direction)
     doc.msg(11, |fm| {
         fm.str_val(1, "#/form_items/0").int32(4, 1).int32(6, 9).msg(12, |g| {
             g.msg(1, |c| {
@@ -283,8 +235,9 @@ pub(crate) fn build_rich_wire_document() -> Vec<u8> {
             });
         });
     });
+}
 
-    // #/field_regions/0 containing #/texts/11 + #/texts/12
+fn append_rich_doc_fields_picture_and_track(doc: &mut ProtoBuf, p2_tl_no_sz: &[u8]) {
     doc.msg(14, |fr| {
         fr.str_val(1, "#/field_regions/0")
             .raw_bytes(3, &enc_ref("#/texts/11"))
@@ -292,8 +245,6 @@ pub(crate) fn build_rich_wire_document() -> Vec<u8> {
             .int32(4, 1)
             .int32(6, 24);
     });
-
-    // #/field_items/0: FieldItem with options + selected_index
     doc.msg(15, |fi| {
         fi.str_val(1, "#/field_items/0")
             .int32(4, 1)
@@ -303,13 +254,11 @@ pub(crate) fn build_rich_wire_document() -> Vec<u8> {
             .str_val(11, "EUR")
             .int32(12, 1);
     });
-
-    // #/pictures/0: PictureItem with alt_text, VLM description, tabular_chart, and caption #/texts/13
     doc.msg(8, |pic| {
         pic.str_val(1, "#/pictures/0")
             .int32(4, 1)
             .int32(6, 2)
-            .raw_bytes(7, &p2_tl_no_sz)
+            .raw_bytes(7, p2_tl_no_sz)
             .raw_bytes(8, &enc_ref("#/texts/13"))
             .msg(5, |meta| {
                 meta.msg(2, |d| {
@@ -331,8 +280,6 @@ pub(crate) fn build_rich_wire_document() -> Vec<u8> {
                 .str_val(13, "Throughput line chart");
             });
     });
-
-    // #/tracks/0: Audio TrackItem with MediaRef and child cues #/texts/17, #/texts/18
     doc.msg(33, |tr| {
         tr.str_val(1, "#/tracks/0")
             .raw_bytes(3, &enc_ref("#/texts/17"))
@@ -344,7 +291,18 @@ pub(crate) fn build_rich_wire_document() -> Vec<u8> {
                 m.int32(1, 1).str_val(2, "https://cdn.example.com/call.mp3");
             });
     });
+}
 
+pub(crate) fn build_rich_wire_document() -> Vec<u8> {
+    let mut doc = ProtoBuf::new();
+    append_rich_doc_headers_and_roots(&mut doc);
+    let p1_bl = enc_prov_page(1, Some(&enc_bbox(72.0, 750.0, 540.0, 720.0, 2)));
+    let p1_tl = enc_prov_page(1, Some(&enc_bbox(72.0, 100.0, 540.0, 140.0, 1)));
+    let p2_tl_no_sz = enc_prov_page(2, Some(&enc_bbox(50.0, 260.0, 400.0, 300.0, 1)));
+    append_rich_doc_primary_texts(&mut doc, &p1_bl, &p1_tl, &p2_tl_no_sz);
+    append_rich_doc_secondary_texts(&mut doc);
+    append_rich_doc_structured_arenas(&mut doc, &p2_tl_no_sz);
+    append_rich_doc_fields_picture_and_track(&mut doc, &p2_tl_no_sz);
     doc.into_bytes()
 }
 

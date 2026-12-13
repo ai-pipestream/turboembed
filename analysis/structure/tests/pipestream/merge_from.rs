@@ -6,10 +6,7 @@ use turbo_structure::pipestream::{decode_document, seed_document};
 
 use crate::wire_enc::{CellSpec, ProtoBuf, TextBaseSpec, enc_bbox, enc_cell, enc_prov_page, enc_ref, enc_wrapped_text};
 
-#[test]
-fn merges_repeated_singular_submessage_tags_per_protobuf_merge_from() {
-    // Chunk 1 of concatenated Document wire payload.
-    let mut part1 = ProtoBuf::new();
+fn build_part1_head_and_texts(part1: &mut ProtoBuf) {
     part1.str_val(1, "DoclingDocument").str_val(3, "split-wire.pdf");
     part1.msg(4, |o| {
         o.str_val(1, "application/pdf").uint64(2, 0xABCD_EF01);
@@ -20,7 +17,6 @@ fn merges_repeated_singular_submessage_tags_per_protobuf_merge_from() {
     part1.msg(29, |pi| {
         pi.str_val(1, "grparse").str_val(2, "opt-part-1");
     });
-    // PagesEntry with PageItem and Size split across two tags inside the entry.
     part1.msg(12, |entry| {
         entry
             .int32(1, 1)
@@ -42,8 +38,6 @@ fn merges_repeated_singular_submessage_tags_per_protobuf_merge_from() {
     part1.msg(13, |furn| {
         furn.str_val(1, "#/furniture");
     });
-
-    // BaseTextItem (#/texts/0) splitting TextItem (tag 6), TextItem.base (tag 1), and SourceType.track (tag 1).
     part1.msg(7, |bt| {
         bt.msg(6, |ti| {
             ti.msg(1, |base| {
@@ -66,14 +60,13 @@ fn merges_repeated_singular_submessage_tags_per_protobuf_merge_from() {
             });
         });
     });
-
-    // Furniture item (#/texts/1).
     part1.raw_bytes(
         7,
         &enc_wrapped_text(6, &TextBaseSpec { layer: 2, ..TextBaseSpec::simple("#/texts/1", 16, "HDR") }, |_| {}),
     );
+}
 
-    // TableItem (#/tables/0) splitting TableItem.meta (tag 5), TableItem.data (tag 12), and TableCell.bbox (tag 1).
+fn build_part1_table_and_picture(part1: &mut ProtoBuf) {
     part1.msg(9, |tbl| {
         tbl.str_val(1, "#/tables/0")
             .int32(4, 1)
@@ -110,8 +103,6 @@ fn merges_repeated_singular_submessage_tags_per_protobuf_merge_from() {
                 d.raw_bytes(12, &enc_cell(&CellSpec::new(0, 0, 1, 1, "Merged unplaced cell", false, false, 0)));
             });
     });
-
-    // PictureItem (#/pictures/0) splitting PictureItem.meta (tag 5) and TabularChartMetaField.chart_data (tag 4).
     part1.msg(8, |pic| {
         pic.str_val(1, "#/pictures/0")
             .int32(4, 1)
@@ -133,8 +124,9 @@ fn merges_repeated_singular_submessage_tags_per_protobuf_merge_from() {
                 });
             });
     });
+}
 
-    // KeyValueItem (#/key_value_items/0) splitting GraphData (tag 12) and GraphCell.prov (tag 5).
+fn build_part1_kv_and_track(part1: &mut ProtoBuf) {
     part1.msg(10, |kv| {
         kv.str_val(1, "#/key_value_items/0")
             .int32(4, 1)
@@ -161,8 +153,6 @@ fn merges_repeated_singular_submessage_tags_per_protobuf_merge_from() {
                 });
             });
     });
-
-    // TrackItem (#/tracks/0) splitting TrackItem.meta (tag 5) and TrackItem.audio (tag 15).
     part1.msg(33, |tr| {
         tr.str_val(1, "#/tracks/0")
             .int32(4, 1)
@@ -184,8 +174,15 @@ fn merges_repeated_singular_submessage_tags_per_protobuf_merge_from() {
                 media.str_val(2, "https://cdn.example.com/merged.mp3");
             });
     });
+}
 
-    // Chunk 2 of concatenated Document wire payload appending origin, parse, source_meta, body.children, furniture.children.
+#[test]
+fn merges_repeated_singular_submessage_tags_per_protobuf_merge_from() {
+    let mut part1 = ProtoBuf::new();
+    build_part1_head_and_texts(&mut part1);
+    build_part1_table_and_picture(&mut part1);
+    build_part1_kv_and_track(&mut part1);
+
     let mut part2 = ProtoBuf::new();
     part2.msg(4, |o| {
         o.str_val(3, "split-wire.pdf").str_val(4, "s3://docs/split-wire.pdf");

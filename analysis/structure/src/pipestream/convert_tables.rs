@@ -32,6 +32,7 @@ fn resolve_cell_prov(
     self_ref: &str,
     cell_bbox: Option<&BoundingBox>,
     ref_target: Option<RefTarget>,
+    inline_override: bool,
     fallback_page: Option<u32>,
 ) -> Result<ResolvedProv, PipestreamError> {
     if let Some(bb) = cell_bbox {
@@ -43,7 +44,11 @@ fn resolve_cell_prov(
         });
     }
     if let Some(rt) = ref_target {
-        return Ok(resolve_cell_target_prov(b.doc, rt, fallback_page));
+        let mut target_prov = resolve_cell_target_prov(b.doc, rt, fallback_page);
+        if inline_override {
+            target_prov.strip_charspans();
+        }
+        return Ok(target_prov);
     }
     Ok(ResolvedProv::page_only(fallback_page))
 }
@@ -70,8 +75,15 @@ fn emit_placed_cell(b: &mut Builder<'_>, rcx: GridRowCtx<'_>, cell: &PlacedCell)
     if !c_span.is_empty() {
         let _ = b.push_block(c_start, Block::TableCell, 0, Some(rcx.row_block), rcx.furniture);
         b.finish_last_block(c_end);
-        let c_prov = resolve_cell_prov(b, rcx.self_ref, cell.bbox.as_ref(), cell.ref_target, rcx.row_page)?;
-        record_prov_layout_boxes(&mut b.layout_boxes, c_span, &cell.text, &cell.text, &c_prov);
+        let c_prov = resolve_cell_prov(
+            b,
+            rcx.self_ref,
+            cell.bbox.as_ref(),
+            cell.ref_target,
+            cell.inline_override,
+            rcx.row_page,
+        )?;
+        record_prov_layout_boxes(&mut b.layout_boxes, rcx.self_ref, c_span, &cell.text, &cell.text, &c_prov)?;
         b.items.push(SeededItem {
             self_ref: cell.ref_str.clone().unwrap_or_else(|| rcx.self_ref.to_owned()),
             container_ref: cell.ref_str.as_ref().map(|_| rcx.self_ref.to_owned()),
@@ -152,7 +164,7 @@ fn emit_placed_grid(
     b.close_implicit_list();
     b.separate_block()?;
     let table_start = b.pos();
-    let parent = b.materialize_containers(table_start, cx.furniture);
+    let parent = b.materialize_containers(table_start);
     let table_block = b.push_block(table_start, Block::Table, 0, parent, cx.furniture);
 
     let mut cell_cursor = 0usize;
@@ -224,7 +236,8 @@ fn emit_unplaced_cells(
     cx: WalkContext<'_>,
 ) -> Result<(), PipestreamError> {
     for ucell in unplaced {
-        let u_prov = resolve_cell_prov(b, self_ref, ucell.bbox.as_ref(), ucell.ref_target, owner_page)?;
+        let u_prov =
+            resolve_cell_prov(b, self_ref, ucell.bbox.as_ref(), ucell.ref_target, ucell.inline_override, owner_page)?;
         let item_ref = ucell.ref_str.as_deref().unwrap_or(self_ref);
         let _ = b.emit_leaf_block(
             LeafSpec {

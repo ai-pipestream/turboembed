@@ -132,7 +132,8 @@ fn validate_table_arena(
     validate_prov(&doc.pages, &t.self_ref, &t.prov, None)?;
     validate_track_sources(&t.self_ref, &t.track_sources)?;
     if let Some(d) = &t.data {
-        let resolved = resolve_table_data(doc, &t.self_ref, target, &t.prov, d, budget)?;
+        let resolved =
+            resolve_table_data(doc, &t.self_ref, target, &t.prov, d, budget, &mut index.claimed_cell_targets)?;
         index.resolved_tables.insert(target, resolved);
     }
     validate_links(
@@ -164,7 +165,8 @@ fn validate_picture_arena(
     if let Some(chart) = &p.tabular_chart
         && let Some(data) = &chart.chart_data
     {
-        let resolved = resolve_table_data(doc, &p.self_ref, target, &p.prov, data, budget)?;
+        let resolved =
+            resolve_table_data(doc, &p.self_ref, target, &p.prov, data, budget, &mut index.claimed_cell_targets)?;
         index.resolved_tables.insert(target, resolved);
     }
     validate_links(
@@ -194,7 +196,7 @@ fn validate_kv_arena(
     validate_prov(&doc.pages, &kv.self_ref, &kv.prov, None)?;
     validate_track_sources(&kv.self_ref, &kv.track_sources)?;
     if let Some(g) = &kv.graph {
-        validate_graph(doc, &kv.self_ref, target, g)?;
+        validate_graph(doc, &kv.self_ref, target, g, &mut index.claimed_cell_targets)?;
     }
     validate_links(
         doc,

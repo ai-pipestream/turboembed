@@ -7,10 +7,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use turbo_analysis::Span;
 use turbo_analysis_layers::{BoilerplateKind, LayoutBoxes, PageBoundingBox};
 
+use super::PipestreamError;
 use super::convert_tables::trim_ws;
 use super::locate::MediaTimeRange;
 use super::types::{BoundingBox, ContentLayer, DocItemLabel, PageItem, ProvenanceItem, RawDocument, TrackSource};
-use super::validate::{RefTarget, is_bottom_left, resolve_item_ref};
+use super::validate::{RefTarget, bad, is_bottom_left, resolve_item_ref};
 
 fn clean_zero(v: f32) -> f32 {
     if v == 0.0 { 0.0 } else { v }
@@ -39,7 +40,7 @@ pub(super) fn normalize_bbox(pages: &BTreeMap<i32, PageItem>, page: u32, b: &Bou
 #[derive(Copy, Clone, Debug)]
 pub(super) struct BoxSpanEntry {
     pub(super) bbox: PageBoundingBox,
-    pub(super) charspan: Option<(u32, u32)>,
+    pub(super) charspan: Option<(i32, i32)>,
 }
 
 /// Multi-entry provenance resolved for one item or cell without inheriting
@@ -67,6 +68,12 @@ impl ResolvedProv {
             entries: vec![BoxSpanEntry { bbox: pbox, charspan: None }],
         }
     }
+
+    pub(super) fn strip_charspans(&mut self) {
+        for e in &mut self.entries {
+            e.charspan = None;
+        }
+    }
 }
 
 /// Resolves all [`ProvenanceItem`] entries declared on an item, preserving
@@ -89,8 +96,7 @@ pub(super) fn resolve_own_prov(
             if let Some(bb) = &p.bbox {
                 let norm = normalize_bbox(pages, pno, bb);
                 bboxes.push(norm);
-                let cs = p.charspan.and_then(|(s, e)| (s >= 0 && e >= s).then_some((s as u32, e as u32)));
-                entries.push(BoxSpanEntry { bbox: norm, charspan: cs });
+                entries.push(BoxSpanEntry { bbox: norm, charspan: p.charspan });
             }
         }
     }
@@ -145,6 +151,29 @@ fn gather_subtree_provs(
     active.remove(&target);
 }
 
+fn remap_leaf_charspans(raw_txt: &str, trimmed: &str, entries: &mut [BoxSpanEntry]) {
+    let mut raw_cb: Vec<u32> = raw_txt.char_indices().map(|(b, _)| b as u32).collect();
+    raw_cb.push(raw_txt.len() as u32);
+    let raw_chars = raw_cb.len() - 1;
+    let trim_ptr = trimmed.as_ptr() as usize;
+    for e in entries {
+        let Some((cs_s, cs_e)) = e.charspan else { continue };
+        if cs_s < 0 || cs_e < cs_s || (cs_e as usize) > raw_chars {
+            continue;
+        }
+        let sub = &raw_txt[raw_cb[cs_s as usize] as usize..raw_cb[cs_e as usize] as usize];
+        let clean = trim_ws(sub);
+        if clean.is_empty() {
+            e.charspan = None;
+            continue;
+        }
+        let rel_byte = clean.as_ptr() as usize - trim_ptr;
+        let new_s = trimmed[..rel_byte].chars().count() as i32;
+        let new_e = new_s + clean.chars().count() as i32;
+        e.charspan = Some((new_s, new_e));
+    }
+}
+
 /// Resolves provenance across a rich cell target (`Text` or recursive `Group`).
 pub(super) fn resolve_cell_target_prov(
     doc: &RawDocument,
@@ -158,16 +187,9 @@ pub(super) fn resolve_cell_target_prov(
         let base = v.base();
         let raw_txt = if !base.text.is_empty() { &base.text } else { &base.orig };
         let trimmed = trim_ws(raw_txt);
-        let lead_bytes = trimmed.as_ptr() as usize - raw_txt.as_ptr() as usize;
-        let lead_chars = raw_txt[..lead_bytes].chars().count() as u32;
         let mut resolved = resolve_own_prov(&doc.pages, &base.prov, inherited_page);
-        if lead_chars > 0 {
-            for e in &mut resolved.entries {
-                if let Some((s, end)) = &mut e.charspan {
-                    *s = s.saturating_sub(lead_chars);
-                    *end = end.saturating_sub(lead_chars);
-                }
-            }
+        if !resolved.entries.is_empty() {
+            remap_leaf_charspans(raw_txt, trimmed, &mut resolved.entries);
         }
         return resolved;
     }
@@ -178,37 +200,48 @@ pub(super) fn resolve_cell_target_prov(
 }
 
 fn project_charspan_boxes(
+    self_ref: &str,
     span: Span,
     raw_text: &str,
     trimmed_text: &str,
     entries: &[BoxSpanEntry],
-) -> Option<Vec<(Span, PageBoundingBox)>> {
-    if entries.is_empty() || !entries.iter().all(|e| e.charspan.is_some_and(|(s, end)| s < end)) {
-        return None;
+) -> Result<Option<Vec<(Span, PageBoundingBox)>>, PipestreamError> {
+    if entries.is_empty() {
+        return Ok(None);
+    }
+    let mut char_bytes: Vec<u32> = raw_text.char_indices().map(|(b, _)| b as u32).collect();
+    char_bytes.push(raw_text.len() as u32);
+    let raw_chars = char_bytes.len() - 1;
+
+    for e in entries {
+        if let Some((cs_s, cs_e)) = e.charspan {
+            if cs_s < 0 || cs_e < cs_s {
+                return Err(bad(self_ref, format!("invalid provenance charspan [{cs_s}, {cs_e})")));
+            }
+            if (cs_e as usize) > raw_chars {
+                return Err(bad(
+                    self_ref,
+                    format!("provenance charspan [{cs_s}, {cs_e}) exceeds item text length {raw_chars}"),
+                ));
+            }
+        }
+    }
+    if !entries.iter().all(|e| e.charspan.is_some_and(|(s, end)| s < end)) {
+        return Ok(None);
     }
     let raw_start = raw_text.as_ptr() as usize;
     let trim_start = trimmed_text.as_ptr() as usize;
-    let lead_chars = if trim_start >= raw_start && trim_start + trimmed_text.len() <= raw_start + raw_text.len() {
-        raw_text[..trim_start - raw_start].chars().count()
-    } else {
-        0
-    };
-    let mut char_bytes: Vec<u32> = trimmed_text.char_indices().map(|(b, _)| b as u32).collect();
-    char_bytes.push(trimmed_text.len() as u32);
-    let trimmed_chars = char_bytes.len() - 1;
+    if trim_start < raw_start || trim_start + trimmed_text.len() > raw_start + raw_text.len() {
+        return Ok(None);
+    }
 
     let mut projected = Vec::with_capacity(entries.len());
     for e in entries {
-        let (cs_s, cs_e) = e.charspan?;
-        let a_cp = (cs_s as usize).saturating_sub(lead_chars).min(trimmed_chars);
-        let b_cp = (cs_e as usize).saturating_sub(lead_chars).min(trimmed_chars);
-        if a_cp >= b_cp {
-            return None;
-        }
-        let raw_sub = &trimmed_text[char_bytes[a_cp] as usize..char_bytes[b_cp] as usize];
+        let Some((cs_s, cs_e)) = e.charspan else { return Ok(None) };
+        let raw_sub = &raw_text[char_bytes[cs_s as usize] as usize..char_bytes[cs_e as usize] as usize];
         let clean_sub = trim_ws(raw_sub);
         if clean_sub.is_empty() {
-            return None;
+            return Ok(None);
         }
         let rel_start = (clean_sub.as_ptr() as usize - trim_start) as u32;
         let rel_end = rel_start + clean_sub.len() as u32;
@@ -223,34 +256,36 @@ fn project_charspan_boxes(
                 continue;
             }
             if s.start < prev_s.end {
-                return None;
+                return Ok(None);
             }
         }
         merged.push((s, bb));
     }
-    (!merged.is_empty()).then_some(merged)
+    Ok((!merged.is_empty()).then_some(merged))
 }
 
 /// Records non-overlapping [`LayoutBoxes`] entries for `span` when `prov`
 /// carries actual [`PageBoundingBox`] geometry, never fabricating `(0, 0, 0, 0)`
-/// boxes for page-only provenance.
+/// boxes for page-only provenance and refusing any out-of-range `charspan`.
 pub(super) fn record_prov_layout_boxes(
     layout_boxes: &mut LayoutBoxes,
+    self_ref: &str,
     span: Span,
     raw_text: &str,
     trimmed_text: &str,
     prov: &ResolvedProv,
-) {
+) -> Result<(), PipestreamError> {
     if span.is_empty() || prov.bboxes.is_empty() {
-        return;
+        return Ok(());
     }
-    if let Some(sub_boxes) = project_charspan_boxes(span, raw_text, trimmed_text, &prov.entries) {
+    if let Some(sub_boxes) = project_charspan_boxes(self_ref, span, raw_text, trimmed_text, &prov.entries)? {
         for (sub_span, b) in sub_boxes {
             let _ = layout_boxes.push(sub_span, b.page, b.x0, b.y0, b.x1, b.y1);
         }
     } else if let Some(b) = prov.bbox {
         let _ = layout_boxes.push(span, b.page, b.x0, b.y0, b.x1, b.y1);
     }
+    Ok(())
 }
 
 pub(super) fn extract_media_time(

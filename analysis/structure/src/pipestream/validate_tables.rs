@@ -1,7 +1,7 @@
 //! Single-pass table grid validation, document-wide cell-budget accounting,
 //! spanned-cell deduplication, and unplaced-cell resolution for `TableData`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use turbo_analysis_layers::ColumnAlign;
 
@@ -9,7 +9,7 @@ use super::PipestreamError;
 use super::convert_tables::trim_ws;
 use super::types::{Alignment, BoundingBox, ProvenanceItem, RawDocument, RawTableCell, TableData};
 use super::validate::{
-    MAX_DOCUMENT_TABLE_CELLS, MAX_SYNTHETIC_TABLE_CELLS, MAX_TABLE_CELLS, RefTarget, bad, collect_cell_target_text,
+    MAX_DOCUMENT_TABLE_CELLS, MAX_SYNTHETIC_TABLE_CELLS, MAX_TABLE_CELLS, RefTarget, bad, claim_cell_target_text,
     resolve_item_ref, validate_bbox, validate_prov,
 };
 
@@ -32,6 +32,7 @@ pub(super) struct PlacedCell {
     pub(super) bbox: Option<BoundingBox>,
     pub(super) ref_str: Option<String>,
     pub(super) ref_target: Option<RefTarget>,
+    pub(super) inline_override: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -40,6 +41,7 @@ pub(super) struct UnplacedCell {
     pub(super) bbox: Option<BoundingBox>,
     pub(super) ref_str: Option<String>,
     pub(super) ref_target: Option<RefTarget>,
+    pub(super) inline_override: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -200,17 +202,18 @@ fn resolve_cell_ref_and_text(
     pcx: TablePlaceCx<'_>,
     raw: &RawTableCell,
     refs: &mut BTreeMap<RefTarget, String>,
-) -> Result<(Option<String>, Option<RefTarget>, String), PipestreamError> {
+    claimed: &mut HashSet<RefTarget>,
+) -> Result<(Option<String>, Option<RefTarget>, String, bool), PipestreamError> {
     let inline = trim_ws(&raw.text);
     if let Some(r) = raw.ref_item.as_deref().filter(|s| !s.is_empty()) {
-        let (rt, ref_text) = collect_cell_target_text(pcx.doc, pcx.self_ref, pcx.owner_target, r)?;
-        if refs.insert(rt, r.to_owned()).is_some() {
-            return Err(bad(pcx.self_ref, format!("duplicate TableCell.ref '{r}' in table")));
-        }
-        let text = if !inline.is_empty() { inline.to_owned() } else { ref_text };
-        Ok((Some(r.to_owned()), Some(rt), text))
+        let (rt, ref_text) =
+            claim_cell_target_text(pcx.doc, pcx.self_ref, pcx.owner_target, r, "TableCell.ref", claimed)?;
+        refs.insert(rt, r.to_owned());
+        let has_override = !inline.is_empty();
+        let text = if has_override { inline.to_owned() } else { ref_text };
+        Ok((Some(r.to_owned()), Some(rt), text, has_override))
     } else {
-        Ok((None, None, inline.to_owned()))
+        Ok((None, None, inline.to_owned(), false))
     }
 }
 
@@ -226,6 +229,7 @@ fn place_raw_cell(
     fallback_pos: Option<(usize, usize)>,
     grid: &mut GridOccupancy,
     refs: &mut BTreeMap<RefTarget, String>,
+    claimed: &mut HashSet<RefTarget>,
 ) -> Result<(), PipestreamError> {
     let TablePlaceCx { doc, self_ref, data, .. } = cx;
     let (nr, nc) = (data.num_rows as usize, data.num_cols as usize);
@@ -260,7 +264,7 @@ fn place_raw_cell(
             format!("cell ({sr}, {sc}) span ({r_span}, {c_span}) exceeds table bounds ({nr}, {nc})"),
         ));
     }
-    let (ref_str, ref_target, text) = resolve_cell_ref_and_text(cx, raw, refs)?;
+    let (ref_str, ref_target, text, inline_override) = resolve_cell_ref_and_text(cx, raw, refs, claimed)?;
     if let Some(b) = &raw.bbox {
         let page =
             cx.row_page(sr_u).or_else(|| ref_target.and_then(|rt| first_target_page(doc, rt, &mut BTreeSet::new())));
@@ -290,6 +294,7 @@ fn place_raw_cell(
         bbox: raw.bbox.clone(),
         ref_str,
         ref_target,
+        inline_override,
     });
     Ok(())
 }
@@ -346,6 +351,7 @@ fn resolve_placed_grid(
     nc: usize,
     budget: &mut TableBudget,
     refs: &mut BTreeMap<RefTarget, String>,
+    claimed: &mut HashSet<RefTarget>,
 ) -> Result<(Vec<PlacedCell>, Vec<u64>), PipestreamError> {
     let data = pcx.data;
     let wire_cap =
@@ -357,7 +363,7 @@ fn resolve_placed_grid(
     };
     if !data.table_cells.is_empty() {
         for raw in &data.table_cells {
-            place_raw_cell(pcx, raw, None, &mut grid, refs)?;
+            place_raw_cell(pcx, raw, None, &mut grid, refs, claimed)?;
         }
     } else {
         for (r, row) in data.grid.iter().enumerate() {
@@ -368,7 +374,7 @@ fn resolve_placed_grid(
                 ));
             }
             for (c, raw) in row.iter().enumerate() {
-                place_raw_cell(pcx, raw, Some((r, c)), &mut grid, refs)?;
+                place_raw_cell(pcx, raw, Some((r, c)), &mut grid, refs, claimed)?;
             }
         }
     }
@@ -401,17 +407,18 @@ fn resolve_placed_grid(
 fn resolve_unplaced_cells(
     pcx: TablePlaceCx<'_>,
     refs: &mut BTreeMap<RefTarget, String>,
+    claimed: &mut HashSet<RefTarget>,
 ) -> Result<Vec<UnplacedCell>, PipestreamError> {
     let mut unplaced = Vec::with_capacity(pcx.data.unplaced_cells.len());
     for raw in &pcx.data.unplaced_cells {
-        let (ref_str, ref_target, text) = resolve_cell_ref_and_text(pcx, raw, refs)?;
+        let (ref_str, ref_target, text, inline_override) = resolve_cell_ref_and_text(pcx, raw, refs, claimed)?;
         if let Some(b) = &raw.bbox {
             let cell_page =
                 ref_target.and_then(|rt| first_target_page(pcx.doc, rt, &mut BTreeSet::new())).or(pcx.owner_page);
             validate_bbox(&pcx.doc.pages, pcx.self_ref, cell_page, b)?;
         }
         if !text.is_empty() {
-            unplaced.push(UnplacedCell { text, bbox: raw.bbox.clone(), ref_str, ref_target });
+            unplaced.push(UnplacedCell { text, bbox: raw.bbox.clone(), ref_str, ref_target, inline_override });
         }
     }
     Ok(unplaced)
@@ -426,16 +433,17 @@ pub(super) fn resolve_table_data(
     owner_prov: &[ProvenanceItem],
     data: &TableData,
     budget: &mut TableBudget,
+    claimed: &mut HashSet<RefTarget>,
 ) -> Result<ResolvedTable, PipestreamError> {
     let (num_rows, num_cols, slots, has_wire_cells) = validate_table_dims(self_ref, data, budget)?;
     validate_prov(&doc.pages, self_ref, &data.row_prov, None)?;
     let pcx = TablePlaceCx { doc, self_ref, owner_target, data, owner_page: first_prov_page(owner_prov) };
     let mut refs = BTreeMap::new();
     let (placed, covered_bits) = if slots > 0 && has_wire_cells {
-        resolve_placed_grid(pcx, slots, usize::from(num_cols), budget, &mut refs)?
+        resolve_placed_grid(pcx, slots, usize::from(num_cols), budget, &mut refs, claimed)?
     } else {
         (Vec::new(), Vec::new())
     };
-    let unplaced = resolve_unplaced_cells(pcx, &mut refs)?;
+    let unplaced = resolve_unplaced_cells(pcx, &mut refs, claimed)?;
     Ok(ResolvedTable { num_rows, num_cols, placed, covered_bits, unplaced, refs })
 }

@@ -3,7 +3,7 @@
 //! `FieldValue` children inside `FieldRegionItem` and form groups.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use turbo_analysis::Span;
 use turbo_analysis_layers::{Block, BoilerplateKind, KeyValuePair};
@@ -19,7 +19,7 @@ use super::prov::{
 use super::types::{
     DocItemLabel, FieldItem, GraphCell, GraphData, GraphLinkLabel, KeyValueItem, RawDocument, TextVariant,
 };
-use super::validate::{RefTarget, collect_cell_target_text, resolve_item_ref};
+use super::validate::{RefTarget, collect_cell_target_text, effective_graph_cell_text, resolve_item_ref};
 
 pub(super) struct KvEmit<'a> {
     pub(super) owner_ref: &'a str,
@@ -58,13 +58,13 @@ pub(super) fn emit_kv_pair(b: &mut Builder<'_>, kv: KvEmit<'_>) -> Result<(), Pi
     b.close_implicit_list();
     b.separate_block()?;
     let k_start = b.pos();
-    let parent = b.materialize_containers(k_start, kv.furniture);
+    let parent = b.materialize_containers(k_start);
     let block_ix = b.push_block(k_start, Block::Paragraph, 0, parent, kv.furniture);
 
     b.push_raw(key_text, kv.owner_ref)?;
     let k_end = b.pos();
     let k_span = Span::new(k_start, k_end);
-    record_prov_layout_boxes(&mut b.layout_boxes, k_span, kv.key_text, key_text, kv.key_prov);
+    record_prov_layout_boxes(&mut b.layout_boxes, kv.owner_ref, k_span, kv.key_text, key_text, kv.key_prov)?;
     b.items.push(SeededItem {
         self_ref: kv.key_ref.to_owned(),
         container_ref: (kv.key_ref != kv.owner_ref).then(|| kv.owner_ref.to_owned()),
@@ -88,7 +88,7 @@ pub(super) fn emit_kv_pair(b: &mut Builder<'_>, kv: KvEmit<'_>) -> Result<(), Pi
         b.push_raw(val_text, kv.owner_ref)?;
         let v_end = b.pos();
         let vs = Span::new(v_start, v_end);
-        record_prov_layout_boxes(&mut b.layout_boxes, vs, kv.val_text, val_text, kv.val_prov);
+        record_prov_layout_boxes(&mut b.layout_boxes, kv.owner_ref, vs, kv.val_text, val_text, kv.val_prov)?;
         b.items.push(SeededItem {
             self_ref: kv.val_ref.to_owned(),
             container_ref: (kv.val_ref != kv.owner_ref).then(|| kv.owner_ref.to_owned()),
@@ -132,7 +132,7 @@ fn resolve_graph_cell<'a>(
     base_page: Option<u32>,
 ) -> Result<ResolvedGraphCell<'a>, PipestreamError> {
     let inline_raw = if !cell.text.is_empty() { cell.text.as_str() } else { cell.orig.as_str() };
-    let inline_trimmed = trim_ws(inline_raw);
+    let has_inline = !trim_ws(inline_raw).is_empty();
     let ref_info = match cell.item_ref.as_deref().filter(|s| !s.is_empty()) {
         Some(r) => {
             let (rt, txt) = collect_cell_target_text(doc, owner_ref, owner_target, r)?;
@@ -140,17 +140,21 @@ fn resolve_graph_cell<'a>(
         }
         None => None,
     };
-    let raw_text = if !inline_trimmed.is_empty() {
+    let raw_text = if has_inline {
         Cow::Borrowed(inline_raw)
     } else if let Some((_, _, txt)) = &ref_info {
         Cow::Owned(txt.clone())
     } else {
-        Cow::Borrowed("")
+        Cow::Borrowed(effective_graph_cell_text(inline_raw, None))
     };
     let prov = if let Some(p) = &cell.prov {
         resolve_own_prov(&doc.pages, std::slice::from_ref(p), base_page)
     } else if let Some((_, rt, _)) = &ref_info {
-        resolve_cell_target_prov(doc, *rt, base_page)
+        let mut target_prov = resolve_cell_target_prov(doc, *rt, base_page);
+        if has_inline {
+            target_prov.strip_charspans();
+        }
+        target_prov
     } else {
         ResolvedProv::page_only(base_page)
     };
@@ -163,12 +167,12 @@ fn resolve_graph_cell<'a>(
 }
 
 fn collect_graph_pairs(graph: &GraphData) -> Vec<(usize, usize)> {
-    let mut id_to_idx = BTreeMap::new();
+    let mut id_to_idx = HashMap::with_capacity(graph.cells.len());
     for (idx, cell) in graph.cells.iter().enumerate() {
         id_to_idx.insert(cell.cell_id, idx);
     }
-    let mut pairs = Vec::new();
-    let mut seen_pairs = BTreeSet::new();
+    let mut pairs = Vec::with_capacity(graph.links.len());
+    let mut seen_pairs = HashSet::with_capacity(graph.links.len());
     for link in &graph.links {
         let pair = match link.label {
             GraphLinkLabel::ToValue => Some((id_to_idx[&link.source_cell_id], id_to_idx[&link.target_cell_id])),
@@ -184,6 +188,23 @@ fn collect_graph_pairs(graph: &GraphData) -> Vec<(usize, usize)> {
     pairs
 }
 
+fn mark_cell_visited(
+    b: &mut Builder<'_>,
+    cell: &ResolvedGraphCell<'_>,
+    idx: usize,
+    cell_visited: &mut [bool],
+    rendered_refs: &mut BTreeSet<RefTarget>,
+) -> Result<(), PipestreamError> {
+    if !cell_visited[idx] {
+        cell_visited[idx] = true;
+        if let (Some(r), Some(rt)) = (cell.raw_ref, cell.target) {
+            b.mark_subtree_visited(r, rt)?;
+            rendered_refs.insert(rt);
+        }
+    }
+    Ok(())
+}
+
 fn emit_graph_data(
     b: &mut Builder<'_>,
     owner_ref: &str,
@@ -193,28 +214,26 @@ fn emit_graph_data(
     cx: WalkContext<'_>,
     child_targets: &BTreeSet<RefTarget>,
 ) -> Result<BTreeSet<RefTarget>, PipestreamError> {
+    let cells: Vec<ResolvedGraphCell<'_>> = graph
+        .cells
+        .iter()
+        .map(|cell| resolve_graph_cell(b.doc, owner_ref, owner_target, cell, cx.page))
+        .collect::<Result<Vec<_>, _>>()?;
     let pairs = collect_graph_pairs(graph);
-    let mut used = vec![false; graph.cells.len()];
+    let mut used = vec![false; cells.len()];
+    let mut cell_visited = vec![false; cells.len()];
     let mut rendered_refs = BTreeSet::new();
 
     for (ki, vi) in pairs {
-        let kc = resolve_graph_cell(b.doc, owner_ref, owner_target, &graph.cells[ki], cx.page)?;
-        let vc = resolve_graph_cell(b.doc, owner_ref, owner_target, &graph.cells[vi], cx.page)?;
+        let kc = &cells[ki];
+        let vc = &cells[vi];
         if trim_ws(&kc.raw_text).is_empty() {
             continue;
         }
         used[ki] = true;
         used[vi] = true;
-        if let (Some(r), Some(rt)) = (kc.raw_ref, kc.target)
-            && rendered_refs.insert(rt)
-        {
-            b.mark_subtree_visited(r, rt)?;
-        }
-        if let (Some(r), Some(rt)) = (vc.raw_ref, vc.target)
-            && rendered_refs.insert(rt)
-        {
-            b.mark_subtree_visited(r, rt)?;
-        }
+        mark_cell_visited(b, kc, ki, &mut cell_visited, &mut rendered_refs)?;
+        mark_cell_visited(b, vc, vi, &mut cell_visited, &mut rendered_refs)?;
         emit_kv_pair(
             b,
             KvEmit {
@@ -232,21 +251,16 @@ fn emit_graph_data(
         )?;
     }
 
-    for (i, cell) in graph.cells.iter().enumerate() {
+    for (i, rc) in cells.iter().enumerate() {
         if used[i] {
             continue;
         }
-        let rc = resolve_graph_cell(b.doc, owner_ref, owner_target, cell, cx.page)?;
         if let Some(rt) = rc.target
             && child_targets.contains(&rt)
         {
             continue;
         }
-        if let (Some(r), Some(rt)) = (rc.raw_ref, rc.target)
-            && rendered_refs.insert(rt)
-        {
-            b.mark_subtree_visited(r, rt)?;
-        }
+        mark_cell_visited(b, rc, i, &mut cell_visited, &mut rendered_refs)?;
         if !trim_ws(&rc.raw_text).is_empty() {
             let c_ref = rc.raw_ref.unwrap_or(owner_ref);
             b.emit_leaf_block(

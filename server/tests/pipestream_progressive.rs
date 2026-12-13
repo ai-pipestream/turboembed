@@ -10,6 +10,8 @@ mod common;
 mod fixtures;
 #[path = "pipestream_progressive/round2.rs"]
 mod round2;
+#[path = "pipestream_progressive/round3.rs"]
+mod round3;
 
 use std::time::Instant;
 
@@ -80,6 +82,30 @@ async fn default_profile_derives_parse_identity_binding_and_honors_explicit_bind
     .await;
     assert_eq!(override_receipt.input.unwrap().binding, Some(explicit));
     server.stop().await;
+}
+
+fn assert_chunk_headers_and_locator(
+    graph_bytes: &[u8],
+    locator: &turbo_structure::pipestream::PipestreamLocator,
+    mode: OffsetMode,
+) {
+    let imported = import(&DocumentGraph::from_bytes(graph_bytes).unwrap(), codecs()).unwrap();
+    let chunks = imported.get::<Chunks>().unwrap();
+    let headers = imported.get::<ChunkTableHeaders>().unwrap();
+    let mut saw_table_header = false;
+    for (ix, c_span) in chunks.spans.iter() {
+        let hits = locator.locate(c_span);
+        assert!(!hits.is_empty(), "chunk {c_span:?} must map back to at least one self_ref");
+        if chunks.level[ix.get()] == 0
+            && hits.iter().any(|h| h.item.self_ref == "#/tables/0" && h.item.cell.is_some_and(|c| c.row >= 1))
+        {
+            for h in headers.for_chunk(ix.get() as u32) {
+                assert!(h.header_prefix.contains("Metric"), "{:?}", h.header_prefix);
+                saw_table_header = true;
+            }
+        }
+    }
+    assert!(saw_table_header, "expected ChunkTableHeaders on data-row chunk in {mode:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -169,53 +195,12 @@ async fn full_pipeline_round_trips_all_seeded_layers_and_offset_modes() {
             .find(|a| a.spans.first().is_some_and(|s| s.end - s.start == want_zurich_len))
             .unwrap_or_else(|| panic!("expected Zürich entity width {want_zurich_len} in {mode:?}"));
         assert_eq!(zurich.spans[0].end - zurich.spans[0].start, want_zurich_len);
-
-        // Import DocumentGraph and verify table header context + locator provenance on every chunk.
-        let imported = import(&DocumentGraph::from_bytes(&complete.graph).unwrap(), codecs()).unwrap();
-        let chunks = imported.get::<Chunks>().unwrap();
-        let headers = imported.get::<ChunkTableHeaders>().unwrap();
-        let mut saw_table_header = false;
-        for (ix, c_span) in chunks.spans.iter() {
-            let hits = locator.locate(c_span);
-            assert!(!hits.is_empty(), "chunk {c_span:?} must map back to at least one self_ref");
-            if chunks.level[ix.get()] == 0
-                && hits.iter().any(|h| h.item.self_ref == "#/tables/0" && h.item.cell.is_some_and(|c| c.row >= 1))
-            {
-                for h in headers.for_chunk(ix.get() as u32) {
-                    assert!(h.header_prefix.contains("Metric"), "{:?}", h.header_prefix);
-                    saw_table_header = true;
-                }
-            }
-        }
-        assert!(saw_table_header, "expected ChunkTableHeaders on data-row chunk in {mode:?}");
+        assert_chunk_headers_and_locator(&complete.graph, &locator, mode);
     }
     server.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn refuses_conflicting_inputs_and_malformed_pipestream_documents_naming_field_21() {
-    let (server, mut client) = common::serve().await;
-    let valid = sample_pipestream_document(false);
-
-    let seed = StructureSeed {
-        text: "hello".into(),
-        blocks: vec![StructureBlock {
-            kind: StructureBlockKind::Paragraph as i32,
-            start: 0,
-            end: 5,
-            level: 0,
-            parent: None,
-        }],
-    };
-    let mut cycle = Wire::default();
-    cycle.msg(5, |b| {
-        b.str_val(1, "#/body").bytes_val(3, &ref_msg("#/groups/0"));
-    });
-    cycle.msg(6, |g| {
-        g.str_val(1, "#/groups/0").bytes_val(3, &ref_msg("#/groups/0"));
-    });
-
-    // Multi-table cell-budget amplification payload: 100 empty 1000x1000 TableItems (100M declared cells).
+fn build_table_bomb_and_bbox_overflow() -> (Vec<u8>, Vec<u8>) {
     let mut table_bomb = Wire::default();
     table_bomb.msg(5, |b| {
         b.str_val(1, "#/body");
@@ -230,11 +215,6 @@ async fn refuses_conflicting_inputs_and_malformed_pipestream_documents_naming_fi
             });
         });
     }
-    let t0 = Instant::now();
-    assert!(seed_document(&table_bomb.b).is_err());
-    assert!(t0.elapsed().as_millis() < 10, "table budget check must finish in < 10 ms");
-
-    // Bottom-left TableCell.bbox overflowing f32 after page_height - y flip.
     let mut bbox_overflow = Wire::default();
     bbox_overflow.msg(12, |entry| {
         entry.int32(1, 1).msg(2, |pg| {
@@ -262,6 +242,36 @@ async fn refuses_conflicting_inputs_and_malformed_pipestream_documents_naming_fi
                 });
             });
     });
+    (table_bomb.b, bbox_overflow.b)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn refuses_conflicting_inputs_and_malformed_pipestream_documents_naming_field_21() {
+    let (server, mut client) = common::serve().await;
+    let valid = sample_pipestream_document(false);
+
+    let seed = StructureSeed {
+        text: "hello".into(),
+        blocks: vec![StructureBlock {
+            kind: StructureBlockKind::Paragraph as i32,
+            start: 0,
+            end: 5,
+            level: 0,
+            parent: None,
+        }],
+    };
+    let mut cycle = Wire::default();
+    cycle.msg(5, |b| {
+        b.str_val(1, "#/body").bytes_val(3, &ref_msg("#/groups/0"));
+    });
+    cycle.msg(6, |g| {
+        g.str_val(1, "#/groups/0").bytes_val(3, &ref_msg("#/groups/0"));
+    });
+
+    let (table_bomb, bbox_overflow) = build_table_bomb_and_bbox_overflow();
+    let t0 = Instant::now();
+    assert!(seed_document(&table_bomb).is_err());
+    assert!(t0.elapsed().as_millis() < 10, "table budget check must finish in < 10 ms");
 
     let bad_req = |f: fn(&mut AnalyzePipelineRequest)| {
         let mut r = AnalyzePipelineRequest { pipestream_document: valid.clone(), ..Default::default() };
@@ -278,8 +288,8 @@ async fn refuses_conflicting_inputs_and_malformed_pipestream_documents_naming_fi
         ),
         (AnalyzePipelineRequest { pipestream_document: vec![0x1A, 0x09, b'x'], ..Default::default() }, "wire error"),
         (AnalyzePipelineRequest { pipestream_document: cycle.b, ..Default::default() }, "#/groups/0"),
-        (AnalyzePipelineRequest { pipestream_document: table_bomb.b, ..Default::default() }, "#/tables"),
-        (AnalyzePipelineRequest { pipestream_document: bbox_overflow.b, ..Default::default() }, "#/tables/0"),
+        (AnalyzePipelineRequest { pipestream_document: table_bomb, ..Default::default() }, "#/tables"),
+        (AnalyzePipelineRequest { pipestream_document: bbox_overflow, ..Default::default() }, "#/tables/0"),
     ];
 
     for (req, want) in cases {
@@ -302,12 +312,7 @@ async fn refuses_conflicting_inputs_and_malformed_pipestream_documents_naming_fi
     server.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn concatenated_merge_from_payload_and_unplaced_table_cells_round_trip_progressive() {
-    let (server, mut client) = common::serve().await;
-
-    // Two concatenated Document wire chunks splitting Origin, ParseIdentity, body.children,
-    // TextItem.base, and TableItem.data (with placed cells + unplaced_cells carrying a bottom-left bbox).
+fn build_concatenated_unplaced_wire() -> Vec<u8> {
     let mut chunk_a = Wire::default();
     chunk_a.str_val(1, "DoclingDocument").str_val(3, "merged-progressive.pdf");
     chunk_a.msg(12, |entry| {
@@ -372,6 +377,13 @@ async fn concatenated_merge_from_payload_and_unplaced_table_cells_round_trip_pro
 
     let mut wire = chunk_a.b;
     wire.extend_from_slice(&chunk_b.b);
+    wire
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn concatenated_merge_from_payload_and_unplaced_table_cells_round_trip_progressive() {
+    let (server, mut client) = common::serve().await;
+    let wire = build_concatenated_unplaced_wire();
 
     let (seeded_doc, locator) = seed_document(&wire).expect("merged document seeds");
     let t0_items = locator.items_for_ref("#/tables/0");

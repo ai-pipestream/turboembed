@@ -114,70 +114,9 @@ pub(crate) fn text_item(
     w.b
 }
 
-pub(crate) fn sample_pipestream_document(with_parse: bool) -> Vec<u8> {
-    let mut doc = Wire::default();
-    doc.str_val(1, "DoclingDocument").str_val(2, "1.9.0").str_val(3, "zurich-audit.pdf");
-    doc.msg(12, |entry| {
-        entry.int32(1, 1).msg(2, |pg| {
-            pg.msg(1, |sz| {
-                sz.f64_val(1, 612.0).f64_val(2, 800.0);
-            })
-            .int32(3, 1);
-        });
-    });
-    if with_parse {
-        doc.msg(29, |pi| {
-            pi.str_val(1, "grparse").str_val(2, "opt-digest-a").str_val(3, "set-digest-b").str_val(4, "2026.12.0");
-        });
-    }
-    // Reserved/extension field 30 skipped cleanly on the wire.
-    doc.bytes_val(30, &[0x0A, 0x04, b's', b'k', b'i', b'p']);
-
-    doc.msg(5, |body| {
-        body.str_val(1, "#/body").int32(4, 1);
-        for r in [
-            "#/texts/0",
-            "#/texts/1",
-            "#/texts/2",
-            "#/tables/0",
-            "#/key_value_items/0",
-            "#/field_items/0",
-            "#/pictures/0",
-            "#/tracks/0",
-        ] {
-            body.bytes_val(3, &ref_msg(r));
-        }
-    });
-    doc.msg(13, |furn| {
-        furn.str_val(1, "#/furniture")
-            .int32(4, 2)
-            .bytes_val(3, &ref_msg("#/texts/4"))
-            .bytes_val(3, &ref_msg("#/texts/5"));
-    });
-
-    let p1_bl = prov_bbox(1, 50.0, 760.0, 520.0, 730.0, 2);
-    let p1_tl = prov_bbox(1, 50.0, 120.0, 520.0, 180.0, 1);
-
-    doc.bytes_val(7, &text_item(1, "#/texts/0", 23, 1, "Café 🚀 東京 Briefing", Some(&p1_bl), None));
-    doc.bytes_val(7, &text_item(2, "#/texts/1", 20, 1, "1. Operations", Some(&p1_tl), Some(1)));
-    doc.bytes_val(
-        7,
-        &text_item(
-            6,
-            "#/texts/2",
-            17,
-            1,
-            "Zürich engineering contact alice.planted@example.com confirmed readiness.",
-            Some(&p1_tl),
-            None,
-        ),
-    );
-    doc.bytes_val(7, &text_item(6, "#/texts/3", 17, 1, "Opening remarks from Zürich.", None, None));
-    doc.bytes_val(7, &text_item(6, "#/texts/4", 16, 2, "INTERNAL HEADER", None, None));
-    doc.bytes_val(7, &text_item(6, "#/texts/5", 15, 2, "Footer Page 1", None, None));
-
+fn append_sample_arenas(doc: &mut Wire, p1_tl: &[u8]) {
     doc.msg(9, |tbl| {
-        tbl.str_val(1, "#/tables/0").int32(4, 1).int32(6, 21).bytes_val(7, &p1_tl).msg(12, |d| {
+        tbl.str_val(1, "#/tables/0").int32(4, 1).int32(6, 21).bytes_val(7, p1_tl).msg(12, |d| {
             d.int32(2, 3).int32(3, 2);
             for (r, c, txt, hdr) in [
                 (0, 0, "Metric", true),
@@ -237,7 +176,69 @@ pub(crate) fn sample_pipestream_document(with_parse: bool) -> Vec<u8> {
                 media.int32(1, 1).str_val(2, "https://cdn.example.com/briefing.mp3");
             });
     });
+}
 
+pub(crate) fn sample_pipestream_document(with_parse: bool) -> Vec<u8> {
+    let mut doc = Wire::default();
+    doc.str_val(1, "DoclingDocument").str_val(2, "1.9.0").str_val(3, "zurich-audit.pdf");
+    doc.msg(12, |entry| {
+        entry.int32(1, 1).msg(2, |pg| {
+            pg.msg(1, |sz| {
+                sz.f64_val(1, 612.0).f64_val(2, 800.0);
+            })
+            .int32(3, 1);
+        });
+    });
+    if with_parse {
+        doc.msg(29, |pi| {
+            pi.str_val(1, "grparse").str_val(2, "opt-digest-a").str_val(3, "set-digest-b").str_val(4, "2026.12.0");
+        });
+    }
+    doc.bytes_val(30, &[0x0A, 0x04, b's', b'k', b'i', b'p']);
+
+    doc.msg(5, |body| {
+        body.str_val(1, "#/body").int32(4, 1);
+        for r in [
+            "#/texts/0",
+            "#/texts/1",
+            "#/texts/2",
+            "#/tables/0",
+            "#/key_value_items/0",
+            "#/field_items/0",
+            "#/pictures/0",
+            "#/tracks/0",
+        ] {
+            body.bytes_val(3, &ref_msg(r));
+        }
+    });
+    doc.msg(13, |furn| {
+        furn.str_val(1, "#/furniture")
+            .int32(4, 2)
+            .bytes_val(3, &ref_msg("#/texts/4"))
+            .bytes_val(3, &ref_msg("#/texts/5"));
+    });
+
+    let p1_bl = prov_bbox(1, 50.0, 760.0, 520.0, 730.0, 2);
+    let p1_tl = prov_bbox(1, 50.0, 120.0, 520.0, 180.0, 1);
+
+    doc.bytes_val(7, &text_item(1, "#/texts/0", 23, 1, "Café 🚀 東京 Briefing", Some(&p1_bl), None));
+    doc.bytes_val(7, &text_item(2, "#/texts/1", 20, 1, "1. Operations", Some(&p1_tl), Some(1)));
+    doc.bytes_val(
+        7,
+        &text_item(
+            6,
+            "#/texts/2",
+            17,
+            1,
+            "Zürich engineering contact alice.planted@example.com confirmed readiness.",
+            Some(&p1_tl),
+            None,
+        ),
+    );
+    doc.bytes_val(7, &text_item(6, "#/texts/3", 17, 1, "Opening remarks from Zürich.", None, None));
+    doc.bytes_val(7, &text_item(6, "#/texts/4", 16, 2, "INTERNAL HEADER", None, None));
+    doc.bytes_val(7, &text_item(6, "#/texts/5", 15, 2, "Footer Page 1", None, None));
+    append_sample_arenas(&mut doc, &p1_tl);
     doc.b
 }
 

@@ -29,6 +29,7 @@ use tokio::sync::mpsc;
 use tokio_stream::Stream;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
+use turbo_analysis::analyzer::StepEvent;
 use turbo_analysis::export::export;
 use turbo_analysis::{Analyzer, Document};
 
@@ -194,8 +195,139 @@ struct Answer {
     metrics: Arc<Metrics>,
 }
 
+fn build_step_message(
+    seq: u64,
+    ev: StepEvent<'_>,
+    snapshot_graphs: bool,
+) -> Result<(AnalyzeProgressiveEvent, bool), Failure> {
+    let current_doc = &ev.docs[0];
+    let snap_graph = export(current_doc, codecs())
+        .map_err(|e| Failure::new(TURBO_E_INTERNAL, 0, format!("step '{}' export failed: {e}", ev.timing.step_id)))?;
+    let written_names: HashSet<(String, String)> =
+        ev.timing.written.iter().map(|k| (k.layer.to_string(), k.name.to_owned())).collect();
+    let wrote_skipped =
+        ev.timing.written.iter().any(|&k| matches!(current_doc.status(k), Some(turbo_analysis::Status::Skipped(_))));
+
+    if let Some(err) = ev.failure {
+        let affected_layers = snap_graph
+            .layers
+            .iter()
+            .filter(|r| {
+                written_names.contains(&(r.layer.clone(), r.instance.clone()))
+                    || matches!(r.status, turbo_analysis::export::StatusRecord::Skipped(_))
+            })
+            .map(|r| layer_info(&snap_graph, r))
+            .collect();
+        let error = of_error(&err);
+        let kind = LayerErrorKind::try_from(error.kind).unwrap_or_default();
+        return Ok((
+            AnalyzeProgressiveEvent {
+                sequence: seq,
+                event: Some(Event::StepFailed(AnalysisStepFailure {
+                    step_id: ev.timing.step_id.to_owned(),
+                    stage: ev.timing.stage as u32,
+                    duration_us: ev.timing.duration_us,
+                    failure: Some(AnalyzeFailure {
+                        turbo_code: error.turbo_code,
+                        field: 0,
+                        message: failure::step_message(ev.timing.step_id, &err, kind),
+                    }),
+                    skipped_dependents: ev.skipped_dependents.into_iter().map(str::to_owned).collect(),
+                    layers: affected_layers,
+                    error: Some(error),
+                })),
+            },
+            wrote_skipped,
+        ));
+    }
+
+    let new_layers = snap_graph
+        .layers
+        .iter()
+        .filter(|r| written_names.contains(&(r.layer.clone(), r.instance.clone())))
+        .map(|r| layer_info(&snap_graph, r))
+        .collect();
+    let views = snap_graph.views.iter().map(|r| view_info(&snap_graph, r)).collect();
+    let graph_bytes = if !snapshot_graphs {
+        Vec::new()
+    } else {
+        snap_graph.to_bytes().map_err(|e| {
+            Failure::new(TURBO_E_INTERNAL, 0, format!("step '{}' encode failed: {e}", ev.timing.step_id))
+        })?
+    };
+    if graph_bytes.len() as u64 > MAX_GRAPH_BYTES {
+        return Err(Failure::new(
+            TURBO_E_CAPACITY,
+            0,
+            format!(
+                "step '{}' graph snapshot length {} exceeds max_graph_bytes ({MAX_GRAPH_BYTES})",
+                ev.timing.step_id,
+                graph_bytes.len()
+            ),
+        ));
+    }
+    Ok((
+        AnalyzeProgressiveEvent {
+            sequence: seq,
+            event: Some(Event::LayersReady(AnalysisLayerBatch {
+                completed_step: ev.timing.step_id.to_owned(),
+                stage: ev.timing.stage as u32,
+                duration_us: ev.timing.duration_us,
+                layers: new_layers,
+                views,
+                graph: graph_bytes,
+            })),
+        },
+        wrote_skipped,
+    ))
+}
+
+fn finish_progressive_stream(
+    doc: Document,
+    answer: &Answer,
+    op: &Operation,
+    mut seq: u64,
+    tx: &mpsc::Sender<std::result::Result<AnalyzeProgressiveEvent, Status>>,
+) -> Option<(DocumentGraphResponse, Document)> {
+    let Answer { doc_id, disclosure, binding, typed, .. } = answer;
+    let binding = binding.as_ref();
+    // The sink is offered the whole export and applies its own disclosure
+    // (docs/grpc-sink.md); the client is answered under the request's.
+    let full = export_document_response(&doc, &Disclosure::FULL);
+    let answered = if disclosure.graph(&doc) { full.clone() } else { export_document_response(&doc, disclosure) };
+    let projected = match (&full, *typed) {
+        (Ok(f), Some(t)) => typed::project(doc_id, &f.graph, t, binding, &op.key, disclosure).map(Some),
+        _ => Ok(None),
+    };
+    match full.and_then(|full| answered.and_then(|complete| projected.map(|t| (full, complete, t)))) {
+        Ok((full, mut complete, projected)) => {
+            complete.findings = complete.findings.map(|f| bound(f, binding));
+            complete.typed = projected;
+            seq += 1;
+            let digests = disclosure.graph(&doc);
+            let result = result_identity_with(&full.graph, digests);
+            let exported = DocumentGraphResponse {
+                graph: full.graph,
+                layers: full.layers,
+                views: full.views,
+                ..Default::default()
+            };
+            let event = AnalyzeProgressiveEvent { sequence: seq, event: Some(Event::Complete(complete)) };
+            if tx.blocking_send(Ok(event)).is_err() {
+                return None;
+            }
+            let _ = send_receipt(tx, seq + 1, (op, binding, digests), &doc, Some(result));
+            Some((exported, doc))
+        }
+        Err(f) => {
+            let _ = tx.blocking_send(Err(plain(f)));
+            None
+        }
+    }
+}
+
 fn run_progressive_task(
-    answer: Answer,
+    mut answer: Answer,
     mut doc: Document,
     analyzer: Analyzer,
     cancel: Arc<AtomicBool>,
@@ -203,22 +335,17 @@ fn run_progressive_task(
     tx: mpsc::Sender<std::result::Result<AnalyzeProgressiveEvent, Status>>,
     mut op: Operation,
 ) -> Option<(DocumentGraphResponse, Document)> {
-    let Answer { mut doc_id, offsets: proto_offsets, disclosure, binding, typed, metrics } = answer;
     // Whether snapshots may carry graph bytes is decided for the request
     // before anything streams: a pipeline that will write PII findings
     // withholds them from the first snapshot on, since the text is the
     // same before the PII step runs as after (#1904).
-    let snapshot_graphs = disclosure.full_text || !(holds_pii(&doc) || plans_pii(&analyzer));
-    // The terminal receipt follows the same decision: a pipeline that
-    // plans PII findings names no digest of its input or result, even
-    // when it is cancelled before the PII step wrote its layer (#2403).
+    let snapshot_graphs = answer.disclosure.full_text || !(holds_pii(&doc) || plans_pii(&analyzer));
     if deadline.is_expired() {
         let _ = tx.blocking_send(Err(deadline_status()));
         return None;
     }
     let mut seq = 1u64;
-    let c = codecs();
-    let initial_export = match export(&doc, c) {
+    let initial_export = match export(&doc, codecs()) {
         Ok(g) => g,
         Err(e) => {
             let _ = tx.blocking_send(Err(plain(Failure::new(
@@ -230,12 +357,13 @@ fn run_progressive_task(
         }
     };
 
+    let started_doc_id =
+        if answer.typed.is_some() { answer.doc_id.clone() } else { std::mem::take(&mut answer.doc_id) };
     let started = AnalyzeProgressiveEvent {
         sequence: seq,
         event: Some(Event::Started(AnalysisStarted {
-            // Kept only for a typed projection to name; moved otherwise.
-            doc_id: if typed.is_some() { doc_id.clone() } else { std::mem::take(&mut doc_id) },
-            offsets: proto_offsets,
+            doc_id: started_doc_id,
+            offsets: answer.offsets,
             step_ids: analyzer.step_ids().into_iter().map(str::to_owned).collect(),
             views: initial_export.views.iter().map(|r| view_info(&initial_export, r)).collect(),
         })),
@@ -252,118 +380,24 @@ fn run_progressive_task(
         }
         seq += 1;
         op.executed_steps.push(ev.timing.step_id.to_owned());
-        let current_doc = &ev.docs[0];
-        let snap_graph = match export(current_doc, c) {
-            Ok(g) => g,
-            Err(e) => {
-                let _ = tx.blocking_send(Err(plain(Failure::new(
-                    TURBO_E_INTERNAL,
-                    0,
-                    format!("step '{}' export failed: {e}", ev.timing.step_id),
-                ))));
-                cancel.store(true, Ordering::Relaxed);
-                return;
-            }
-        };
-
-        let written_names: HashSet<(String, String)> =
-            ev.timing.written.iter().map(|k| (k.layer.to_string(), k.name.to_owned())).collect();
-
-        let wrote_skipped = ev
-            .timing
-            .written
-            .iter()
-            .any(|&k| matches!(current_doc.status(k), Some(turbo_analysis::Status::Skipped(_))));
-        let msg = if let Some(err) = ev.failure {
-            let affected_layers = snap_graph
-                .layers
-                .iter()
-                .filter(|r| {
-                    written_names.contains(&(r.layer.clone(), r.instance.clone()))
-                        || matches!(r.status, turbo_analysis::export::StatusRecord::Skipped(_))
-                })
-                .map(|r| layer_info(&snap_graph, r))
-                .collect();
-            let error = of_error(&err);
-            let kind = LayerErrorKind::try_from(error.kind).unwrap_or_default();
-            AnalyzeProgressiveEvent {
-                sequence: seq,
-                event: Some(Event::StepFailed(AnalysisStepFailure {
-                    step_id: ev.timing.step_id.to_owned(),
-                    stage: ev.timing.stage as u32,
-                    duration_us: ev.timing.duration_us,
-                    failure: Some(AnalyzeFailure {
-                        turbo_code: error.turbo_code,
-                        field: 0,
-                        message: failure::step_message(ev.timing.step_id, &err, kind),
-                    }),
-                    skipped_dependents: ev.skipped_dependents.into_iter().map(str::to_owned).collect(),
-                    layers: affected_layers,
-                    error: Some(error),
-                })),
-            }
-        } else {
-            let new_layers = snap_graph
-                .layers
-                .iter()
-                .filter(|r| written_names.contains(&(r.layer.clone(), r.instance.clone())))
-                .map(|r| layer_info(&snap_graph, r))
-                .collect();
-            let views = snap_graph.views.iter().map(|r| view_info(&snap_graph, r)).collect();
-            let graph_bytes = if !snapshot_graphs {
-                Vec::new()
-            } else {
-                match snap_graph.to_bytes() {
-                    Ok(b) => b,
-                    Err(e) => {
-                        let _ = tx.blocking_send(Err(plain(Failure::new(
-                            TURBO_E_INTERNAL,
-                            0,
-                            format!("step '{}' encode failed: {e}", ev.timing.step_id),
-                        ))));
-                        cancel.store(true, Ordering::Relaxed);
-                        return;
-                    }
+        match build_step_message(seq, ev, snapshot_graphs) {
+            Ok((msg, wrote_skipped)) => {
+                tally.count(&answer.metrics, &msg, wrote_skipped);
+                if tx.blocking_send(Ok(msg)).is_err() {
+                    cancel.store(true, Ordering::Relaxed);
                 }
-            };
-            if graph_bytes.len() as u64 > MAX_GRAPH_BYTES {
-                let _ = tx.blocking_send(Err(plain(Failure::new(
-                    TURBO_E_CAPACITY,
-                    0,
-                    format!(
-                        "step '{}' graph snapshot length {} exceeds max_graph_bytes ({MAX_GRAPH_BYTES})",
-                        ev.timing.step_id,
-                        graph_bytes.len()
-                    ),
-                ))));
+            }
+            Err(f) => {
+                let _ = tx.blocking_send(Err(plain(f)));
                 cancel.store(true, Ordering::Relaxed);
-                return;
             }
-            AnalyzeProgressiveEvent {
-                sequence: seq,
-                event: Some(Event::LayersReady(AnalysisLayerBatch {
-                    completed_step: ev.timing.step_id.to_owned(),
-                    stage: ev.timing.stage as u32,
-                    duration_us: ev.timing.duration_us,
-                    layers: new_layers,
-                    views,
-                    graph: graph_bytes,
-                })),
-            }
-        };
-
-        tally.count(&metrics, &msg, wrote_skipped);
-        if tx.blocking_send(Ok(msg)).is_err() {
-            cancel.store(true, Ordering::Relaxed);
         }
     });
 
     doc = docs.pop().expect("single document");
     if deadline.is_expired() {
-        // The deadline cancelled the run: what ran is on the receipt, and
-        // no result was handed over.
         op.cancelled = true;
-        let _ = send_receipt(&tx, seq + 1, (&op, binding.as_ref(), snapshot_graphs), &doc, None);
+        let _ = send_receipt(&tx, seq + 1, (&op, answer.binding.as_ref(), snapshot_graphs), &doc, None);
         let _ = tx.blocking_send(Err(deadline_status()));
         return None;
     }
@@ -371,45 +405,5 @@ fn run_progressive_task(
         return None;
     }
 
-    // The sink is offered the whole export and applies its own disclosure
-    // (docs/grpc-sink.md); the client is answered under the request's.
-    let full = export_document_response(&doc, &Disclosure::FULL);
-    let answered = if disclosure.graph(&doc) { full.clone() } else { export_document_response(&doc, &disclosure) };
-    let projected = match (&full, typed) {
-        (Ok(f), Some(t)) => typed::project(&doc_id, &f.graph, t, binding.as_ref(), &op.key, &disclosure).map(Some),
-        // Unasked, or the export failed, which is the stream's answer.
-        _ => Ok(None),
-    };
-    match full.and_then(|full| answered.and_then(|complete| projected.map(|t| (full, complete, t)))) {
-        Ok((full, mut complete, projected)) => {
-            // The client's findings projection carries the request's binding.
-            complete.findings = complete.findings.map(|f| bound(f, binding.as_ref()));
-            complete.typed = projected;
-            seq += 1;
-            // The result is the complete graph; a client that was not
-            // handed its bytes is not handed their digest either (#2403).
-            let digests = disclosure.graph(&doc);
-            let result = result_identity_with(&full.graph, digests);
-            // What the sink is offered: the bytes, layers and views of the
-            // export, and the document they were exported from.
-            let exported = DocumentGraphResponse {
-                graph: full.graph,
-                layers: full.layers,
-                views: full.views,
-                ..Default::default()
-            };
-            let event = AnalyzeProgressiveEvent { sequence: seq, event: Some(Event::Complete(complete)) };
-            if tx.blocking_send(Ok(event)).is_err() {
-                return None;
-            }
-            // The terminal receipt; a client that left before it holds an
-            // incomplete stream, but it was handed the complete graph.
-            let _ = send_receipt(&tx, seq + 1, (&op, binding.as_ref(), digests), &doc, Some(result));
-            Some((exported, doc))
-        }
-        Err(f) => {
-            let _ = tx.blocking_send(Err(plain(f)));
-            None
-        }
-    }
+    finish_progressive_stream(doc, &answer, &op, seq, &tx)
 }

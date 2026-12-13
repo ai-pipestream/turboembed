@@ -1,24 +1,12 @@
 //! Built-in first-party [`turbo_analysis::Annotator`] step registration for
 //! `AnalyzeDocumentProgressive` (issues `#1218`, `#1302`, `#1325`).
 
-use std::marker::PhantomData;
-use std::sync::OnceLock;
-
-use turbo_analysis::{Analyzer, Bound, Document};
-use turbo_analysis_layers::{Entities, Tables};
-use turbo_geo::{BundledGazetteer, NameAnnotator, NameFinder};
+use turbo_analysis::{Analyzer, Document};
 use turbo_gliner::ExtractionSchema;
-use turbo_normalize::{CaseFold, Chain, Invisible, UnicodeForm, Whitespace};
 use turbo_relation::ZeroShotRelationConfig;
-use turbo_sentdetect::{LineBreaks, NewlineDetector, RuleSentenceDetector};
-use turbo_structure::{StructureAnnotator, Syntax};
-use turbo_tokenize::uax29::UntypedWordTokenizer;
-
-use super::normalize::{
-    NormalizedNameStep, NormalizedSourceStep, NormalizedStructureProjectStep, NormalizedTokensStep,
-};
 
 mod block5;
+mod builtin;
 pub mod heads;
 mod query;
 mod relations;
@@ -54,21 +42,8 @@ pub(crate) const CHUNKING_STEPS: &[&str] = &[
     "turbo:lexical-boundaries",
 ];
 
-const NORM_VIEWS: &[&str] = &["norm_1", "norm_2", "norm_3", "norm_4", "norm_5", "norm_6", "norm_7", "normalized"];
-const CASED_VIEWS: &[&str] = &["cased_1", "cased_2", "cased_3", "cased_4", "cased_5", "cased_6", "cased"];
-
-fn is_case_fold_step(name: &str) -> bool {
-    matches!(name, "turbo:normalize:case-fold" | "case_fold")
-}
-
 fn bad(msg: impl Into<String>) -> Failure {
     Failure::new(TURBO_E_INVALID_ARGUMENT, 0, msg)
-}
-
-fn bundled_name_finder() -> NameFinder<'static> {
-    static IMAGE: OnceLock<Vec<u8>> = OnceLock::new();
-    let bytes = IMAGE.get_or_init(|| BundledGazetteer::get().name_image().expect("bundled gazetteer name image"));
-    NameFinder::from_bytes(bytes).expect("valid bundled name image")
 }
 
 pub(super) fn is_normalizer_step(name: &str) -> bool {
@@ -120,10 +95,6 @@ pub(super) fn step_needs_embed(name: &str) -> bool {
                 | "turbo:level-vectors"
                 | "level_vectors"
         )
-}
-
-fn is_structure_project_step(name: &str) -> bool {
-    matches!(name, "turbo-structure:project" | "structure_project")
 }
 
 pub(super) fn is_structure_blocks_step(name: &str) -> bool {
@@ -284,46 +255,14 @@ fn compile_pipeline_with(
     let mut step_vec: Vec<&str> = canonical.iter().map(|s| s.as_ref()).collect();
     block5::append_bound_glossary(&mut step_vec, vocabulary);
     query::with_question(&mut step_vec, query.as_ref());
-    let step_names = step_vec.as_slice();
-    let step_names = &heads::expand(step_names, embed_cx.as_ref())?[..];
+    let expanded = heads::expand(step_vec.as_slice(), embed_cx.as_ref())?;
+    let step_names = expanded.as_slice();
     let who = if profile_name.is_empty() { "pipeline".to_string() } else { format!("profile '{profile_name}'") };
     let head_plan = heads::plan(embed_cx.as_ref(), step_names, &who)?;
-    let total_norms = step_names.iter().copied().filter(|&s| is_normalizer_step(s)).count();
-    if total_norms > NORM_VIEWS.len() {
-        return Err(bad(format!("pipeline exceeds maximum chained normalizer steps ({})", NORM_VIEWS.len())));
-    }
-    // The cased branch is built only for a step that reads cased text.
-    let has_cased_reader = step_names.iter().any(|&s| {
-        matches!(
-            s,
-            "turbo-sentdetect:rules"
-                | "turbo:sentences"
-                | "turbo-sentdetect:newline"
-                | "newline_sentences"
-                | "turbo-geo:names"
-                | "turbo:entities"
-        )
-    });
-    let post_fold_norms = step_names
-        .iter()
-        .copied()
-        .filter(|&s| is_normalizer_step(s))
-        .skip_while(|&s| !is_case_fold_step(s))
-        .filter(|&s| !is_case_fold_step(s))
-        .count();
-    let has_structure_project = step_names.iter().copied().any(is_structure_project_step);
-    let has_structure_blocks = step_names.iter().copied().any(is_structure_blocks_step);
+    let mut norms = builtin::NormTracker::new(step_names)?;
+    let learned_sentences = head_plan.as_ref().is_some_and(|p| p.learned_sentences);
 
     let mut builder = block5::register_given_layers(Analyzer::builder(), initial_doc);
-    let mut norm_index = 0usize;
-    let mut cased_index = 0usize;
-    let mut norm_chain: Vec<&'static str> = Vec::new();
-    let mut active_norm_view: Option<&'static str> = None;
-    // Rule sentences and place names read the cased view: the normalizer
-    // chain with the fold steps left out (None is the source).
-    let mut cased_norm_view: Option<&'static str> = None;
-    let mut folded = false;
-
     for &name in step_names {
         if name == "turbo:gliner" {
             let (target, schema) = gliner.as_ref().expect("GLiNER step resolved");
@@ -339,148 +278,38 @@ fn compile_pipeline_with(
             continue;
         }
         if is_normalizer_step(name) {
-            let read_v = if norm_index == 0 { "" } else { NORM_VIEWS[norm_index - 1] };
-            let write_v = if norm_index + 1 == total_norms { "normalized" } else { NORM_VIEWS[norm_index] };
-            norm_index += 1;
-            norm_chain.push(write_v);
-            active_norm_view = Some(write_v);
-            let cased = if is_case_fold_step(name) {
-                folded = true;
-                None
-            } else if !folded {
-                cased_norm_view = Some(write_v);
-                None
-            } else if !has_cased_reader {
-                None
-            } else {
-                let cased_read_v = cased_norm_view.unwrap_or("");
-                let cased_write_v = if cased_index + 1 == post_fold_norms { "cased" } else { CASED_VIEWS[cased_index] };
-                cased_index += 1;
-                cased_norm_view = Some(cased_write_v);
-                Some((cased_read_v, cased_write_v))
-            };
-            builder = match name {
-                "turbo:normalize" | "turbo:normalize:chain" | "normalize" => block5::add_norm(
-                    builder,
-                    Chain::new().then(Invisible).then(UnicodeForm::nfkc()).then(Whitespace::keep_line_breaks()),
-                    read_v,
-                    write_v,
-                    cased,
-                ),
-                "turbo:normalize:unicode-form" | "turbo:normalize:nfkc" | "unicode_normalize" => {
-                    block5::add_norm(builder, UnicodeForm::nfkc(), read_v, write_v, cased)
-                }
-                "turbo:normalize:nfc" => block5::add_norm(builder, UnicodeForm::nfc(), read_v, write_v, cased),
-                "turbo:normalize:case-fold" | "case_fold" => {
-                    block5::add_norm(builder, CaseFold::full(), read_v, write_v, cased)
-                }
-                "turbo:normalize:whitespace" | "whitespace" => {
-                    block5::add_norm(builder, Whitespace::keep_paragraphs(), read_v, write_v, cased)
-                }
-                "turbo:normalize:invisible" | "turbo:normalize:clean-text" | "clean_text" => {
-                    block5::add_norm(builder, Invisible, read_v, write_v, cased)
-                }
-                _ => unreachable!(),
-            };
+            builder = norms.add_normalizer(builder, name);
             continue;
         }
-
         let (builder_q, handled_q) = query::add_step(builder, name, query.as_ref());
-        builder = builder_q;
         if handled_q {
+            builder = builder_q;
             continue;
         }
         let (next_builder, handled) =
-            block5::add_step(builder, name, embed_cx.as_ref(), &norm_chain, step_names, redaction, vocabulary)?;
+            block5::add_step(builder_q, name, embed_cx.as_ref(), &norms.norm_chain, step_names, redaction, vocabulary)?;
         let (next_builder, handled) = match handled {
             true => (next_builder, true),
             false => heads::add_step(next_builder, name, head_plan.as_ref()),
         };
         let (next_builder, handled) = match handled {
             true => (next_builder, true),
-            false => {
-                embed::add_step(next_builder, name, embed_cx.as_ref(), active_norm_view, gliner.as_ref(), chunk_budget)?
-            }
+            false => embed::add_step(
+                next_builder,
+                name,
+                embed_cx.as_ref(),
+                norms.active_norm_view,
+                gliner.as_ref(),
+                chunk_budget,
+            )?,
         };
-        builder = next_builder;
         if handled {
+            builder = next_builder;
             continue;
         }
-
-        builder = match name {
-            "turbo-structure:blocks" | "turbo-structure:structure" | "turbo:structure" => {
-                let ann = StructureAnnotator::new(Syntax::Markdown);
-                if has_structure_project && total_norms > 0 {
-                    builder.step(Bound::new(ann).write(0, "source"))
-                } else if let Some(nv) = active_norm_view {
-                    builder.step(NormalizedSourceStep { annotator: ann, norm_view: nv, _marker: PhantomData })
-                } else {
-                    builder.add(ann)
-                }
-            }
-            "turbo-structure:project" | "structure_project" => {
-                if norm_chain.is_empty() {
-                    return Err(bad("turbo-structure:project requires a preceding normalizer step"));
-                }
-                let (src_name, dst_name) = if has_structure_blocks { ("source", "") } else { ("", "normalized") };
-                builder.step(NormalizedStructureProjectStep {
-                    norm_chain: norm_chain.clone(),
-                    source_name: src_name,
-                    target_name: dst_name,
-                })
-            }
-            "turbo-sentdetect:rules" | "turbo:sentences" => {
-                let mut ann = RuleSentenceDetector::new("en");
-                if cased_norm_view.is_some() && initial_doc.get::<Tables>().is_some_and(|t| !t.rows.is_empty()) {
-                    ann.splitter = ann.splitter.with_line_breaks(LineBreaks::Sentence);
-                }
-                if let Some(nv) = cased_norm_view {
-                    builder.step(NormalizedSourceStep { annotator: ann, norm_view: nv, _marker: PhantomData })
-                } else {
-                    builder.add(ann)
-                }
-            }
-            "turbo-sentdetect:newline" | "newline_sentences" => {
-                let ann = NewlineDetector;
-                if let Some(nv) = cased_norm_view {
-                    builder.step(NormalizedSourceStep { annotator: ann, norm_view: nv, _marker: PhantomData })
-                } else {
-                    builder.add(ann)
-                }
-            }
-            "turbo-tokenize:gliner-words" => {
-                let ann = turbo_tokenize::gliner::GlinerWordTokenizer;
-                if head_plan.as_ref().is_some_and(|p| p.learned_sentences) {
-                    builder.step(Bound::new(ann).read(1, heads::UNREAD_SENTENCES))
-                } else {
-                    builder.add(ann)
-                }
-            }
-            "turbo-tokenize:uax29-untyped" | "turbo:tokens" => {
-                let ann = UntypedWordTokenizer::default();
-                if head_plan.as_ref().is_some_and(|p| p.learned_sentences) {
-                    // The learned sentences read the tokens, not the other way.
-                    builder.step(Bound::new(ann).read(1, heads::UNREAD_SENTENCES))
-                } else if let Some(nv) = active_norm_view {
-                    builder.step(NormalizedTokensStep { annotator: ann, norm_view: nv })
-                } else {
-                    builder.add(ann)
-                }
-            }
-            "turbo-geo:names" | "turbo:entities" => {
-                // Place names are matched as written, like rule sentences.
-                // Beside GLiNER, which writes the default entities, they
-                // are the `places` instance.
-                let instance = if gliner.is_some() { PLACES } else { turbo_analysis::Key::<Entities>::DEFAULT.name };
-                let ann = NameAnnotator::new(bundled_name_finder());
-                if let Some(nv) = cased_norm_view {
-                    builder.step(NormalizedNameStep { annotator: ann, norm_view: nv, instance })
-                } else {
-                    builder.step(Bound::new(ann).write(0, instance))
-                }
-            }
-            unknown => return Err(bad(format!("unknown pipeline step '{unknown}'"))),
-        };
+        let text_cx =
+            builtin::BuiltinTextCx { initial_doc, norms: &norms, learned_sentences, has_gliner: gliner.is_some() };
+        builder = builtin::add_builtin_text_step(next_builder, name, &text_cx)?;
     }
 
     builder.build().map_err(|e| bad(format!("invalid pipeline DAG: {e}")))

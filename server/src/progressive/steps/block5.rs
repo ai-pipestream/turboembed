@@ -162,21 +162,13 @@ pub(super) fn resolve_vocabulary(
     }
 }
 
-/// Adds one block 5 or lexical step to `builder` when `name` names one.
-///
-/// Returns the builder and whether the step was handled here.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn add_step(
+fn add_lexical_or_boundary_step(
     builder: Builder,
     name: &str,
     embed_cx: Option<&EmbedContext>,
-    norm_chain: &[&'static str],
-    step_names: &[&str],
-    redaction: Option<&Redaction>,
+    has_weigh_layout: bool,
     vocabulary: &ResolvedVocabulary,
 ) -> Result<(Builder, bool), Failure> {
-    let has_weigh_layout =
-        step_names.iter().any(|&s| matches!(s, "turbo:weigh-layout-boundaries" | "weigh_layout_boundaries"));
     let builder = match name {
         _ if is_sat_step(name) => {
             let cx = embed_cx
@@ -215,6 +207,17 @@ pub(super) fn add_step(
         "turbo:lexical-boundaries" => builder.step(LexicalBoundaries::default().bound()),
         "turbo:term-indexer" | "turbo:term-index" => builder.add(TermIndexer),
         "turbo:level-builder" | "turbo:levels" => builder.add(LevelBuilder),
+        _ => return Ok((builder, false)),
+    };
+    Ok((builder, true))
+}
+
+fn add_pii_or_numeric_step(
+    builder: Builder,
+    name: &str,
+    redaction: Option<&Redaction>,
+) -> Result<(Builder, bool), Failure> {
+    let builder = match name {
         "turbo-pii:pii" | "turbo:pii" | "pii" => match redaction {
             None => builder.add(PiiDetector::pack(Pack::AllStructured)),
             Some(r) => builder.add(
@@ -241,6 +244,17 @@ pub(super) fn add_step(
         "turbo-numeric:quantities" | "turbo:quantities" | "quantities" => builder.add(QuantityExtractor::default()),
         "turbo-numeric:temporal" | "turbo:temporal" | "temporal" => builder.add(TemporalExtractor::new()),
         "turbo-numeric:document-date" | "turbo:document-date" | "document-date" => builder.add(DocumentDateSelector),
+        _ => return Ok((builder, false)),
+    };
+    Ok((builder, true))
+}
+
+fn add_layout_or_table_step(
+    builder: Builder,
+    name: &str,
+    norm_chain: &[&'static str],
+) -> Result<(Builder, bool), Failure> {
+    let builder = match name {
         "turbo-structure:project-layout" | "layout_project" => {
             if norm_chain.is_empty() {
                 return Err(Failure::new(
@@ -273,6 +287,33 @@ pub(super) fn add_step(
         _ => return Ok((builder, false)),
     };
     Ok((builder, true))
+}
+
+/// Adds one block 5, lexical, PII, numeric, layout, or table step to `builder`
+/// when `name` names one.
+///
+/// Returns the builder and whether the step was handled here.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn add_step(
+    builder: Builder,
+    name: &str,
+    embed_cx: Option<&EmbedContext>,
+    norm_chain: &[&'static str],
+    step_names: &[&str],
+    redaction: Option<&Redaction>,
+    vocabulary: &ResolvedVocabulary,
+) -> Result<(Builder, bool), Failure> {
+    let has_weigh_layout =
+        step_names.iter().any(|&s| matches!(s, "turbo:weigh-layout-boundaries" | "weigh_layout_boundaries"));
+    let (builder, handled) = add_lexical_or_boundary_step(builder, name, embed_cx, has_weigh_layout, vocabulary)?;
+    if handled {
+        return Ok((builder, true));
+    }
+    let (builder, handled) = add_pii_or_numeric_step(builder, name, redaction)?;
+    if handled {
+        return Ok((builder, true));
+    }
+    add_layout_or_table_step(builder, name, norm_chain)
 }
 
 struct NormalizedLayoutProjectStep {

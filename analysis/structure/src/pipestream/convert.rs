@@ -41,6 +41,7 @@ pub(super) struct Container {
     pub(super) block_ix: Option<usize>,
     pub(super) items_laid: usize,
     pub(super) implicit: bool,
+    pub(super) furniture: Option<BoilerplateKind>,
 }
 
 pub(super) struct Builder<'a> {
@@ -94,11 +95,36 @@ impl<'a> Builder<'a> {
         self.containers.push(c);
     }
 
+    pub(super) fn finish_list_item_container(&mut self, li_ix: Option<usize>) {
+        self.close_implicit_list();
+        let popped = self.containers.pop();
+        if li_ix.is_none() {
+            if popped.is_some_and(|c| c.block_ix.is_some()) {
+                if let Some(list_c) = self.containers.last_mut() {
+                    list_c.items_laid += 1;
+                }
+            } else if self.containers.last().is_some_and(|c| c.implicit && c.block_ix.is_none() && c.items_laid == 0) {
+                self.containers.pop();
+            }
+        }
+    }
+
     pub(super) fn pop_container(&mut self) {
         self.containers.pop();
     }
 
-    pub(super) fn current_list_depth(&self) -> u8 {
+    pub(super) fn ensure_list_container(&mut self, furniture: Option<BoilerplateKind>) -> u8 {
+        if !self.containers.last().is_some_and(|c| c.kind == Block::List) {
+            let depth = self.next_depth(Block::List);
+            self.containers.push(Container {
+                kind: Block::List,
+                depth,
+                block_ix: None,
+                items_laid: 0,
+                implicit: true,
+                furniture,
+            });
+        }
         self.containers.last().map_or(1, |c| c.depth)
     }
 
@@ -129,12 +155,12 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
-    fn separate_list_item(&mut self, self_ref: &str) -> Result<u8, PipestreamError> {
-        if !self.containers.last().is_some_and(|c| c.kind == Block::List) {
-            let depth = self.next_depth(Block::List);
-            self.containers.push(Container { kind: Block::List, depth, block_ix: None, items_laid: 0, implicit: true });
-        }
-        let list_depth = self.containers.last().map_or(1, |c| c.depth);
+    fn separate_list_item(
+        &mut self,
+        self_ref: &str,
+        list_furniture: Option<BoilerplateKind>,
+    ) -> Result<u8, PipestreamError> {
+        let list_depth = self.ensure_list_container(list_furniture);
         let has_prev = self.containers.last().is_some_and(|c| c.items_laid > 0);
         if !self.text.is_empty() {
             self.push_raw(if has_prev { "\n" } else { "\n\n" }, self_ref)?;
@@ -198,16 +224,16 @@ impl<'a> Builder<'a> {
         }
     }
 
-    pub(super) fn materialize_containers(&mut self, start: u32, furniture: Option<BoilerplateKind>) -> Option<usize> {
-        let mut parent =
-            if furniture.is_some() && self.containers.is_empty() { None } else { self.sections.last().copied() };
+    pub(super) fn materialize_containers(&mut self, start: u32) -> Option<usize> {
+        let mut parent = self.sections.last().copied();
         for i in 0..self.containers.len() {
             if let Some(ix) = self.containers[i].block_ix {
                 parent = Some(ix);
             } else {
                 let kind = self.containers[i].kind;
                 let depth = self.containers[i].depth;
-                let ix = self.push_block(start, kind, depth, parent, furniture);
+                let c_furn = self.containers[i].furniture;
+                let ix = self.push_block(start, kind, depth, parent, c_furn);
                 self.containers[i].block_ix = Some(ix);
                 parent = Some(ix);
             }
@@ -227,9 +253,9 @@ impl<'a> Builder<'a> {
             return Ok(None);
         }
         let (start, parent, eff_depth) = if kind == Block::ListItem {
-            let d = self.separate_list_item(self_ref)?;
+            let d = self.separate_list_item(self_ref, furniture)?;
             let s = self.pos();
-            let p = self.materialize_containers(s, furniture);
+            let p = self.materialize_containers(s);
             (s, p, d)
         } else {
             self.close_implicit_list();
@@ -241,7 +267,7 @@ impl<'a> Builder<'a> {
                 self.sections.push(sec);
                 Some(sec)
             } else {
-                self.materialize_containers(s, furniture)
+                self.materialize_containers(s)
             };
             (s, p, depth)
         };
@@ -252,7 +278,7 @@ impl<'a> Builder<'a> {
         self.extend_ancestors(parent, end);
 
         let span = Span::new(start, end);
-        record_prov_layout_boxes(&mut self.layout_boxes, span, raw_text, text, prov);
+        record_prov_layout_boxes(&mut self.layout_boxes, self_ref, span, raw_text, text, prov)?;
         self.items.push(SeededItem {
             self_ref: self_ref.to_owned(),
             container_ref: container_ref.map(str::to_owned),

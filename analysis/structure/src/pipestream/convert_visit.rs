@@ -31,6 +31,7 @@ impl<'a> Builder<'a> {
                     block_ix: None,
                     items_laid: 0,
                     implicit: false,
+                    furniture: furn,
                 });
                 for c in &g.children {
                     let ct = resolve_item_ref(self.doc, &g.self_ref, c)?;
@@ -49,6 +50,7 @@ impl<'a> Builder<'a> {
                     block_ix: None,
                     items_laid: 0,
                     implicit: false,
+                    furniture: furn,
                 });
                 for c in &g.children {
                     let ct = resolve_item_ref(self.doc, &g.self_ref, c)?;
@@ -116,6 +118,7 @@ impl<'a> Builder<'a> {
                 block_ix: None,
                 items_laid: 0,
                 implicit: false,
+                furniture: furn,
             });
             let _ = self.emit_leaf_block(
                 LeafSpec {
@@ -133,30 +136,11 @@ impl<'a> Builder<'a> {
             self.close_implicit_list();
             self.pop_container();
         } else if kind == Block::ListItem && !base.children.is_empty() {
-            let li_ix = self.emit_leaf_block(
-                LeafSpec {
-                    self_ref: &base.self_ref,
-                    container_ref: None,
-                    label,
-                    raw_text: raw_txt,
-                    kind: Block::ListItem,
-                    depth: 1,
-                    prov: &own_prov,
-                },
-                child_cx,
-            )?;
-            let li_depth = self.current_list_depth();
-            self.push_container(Container {
-                kind: Block::ListItem,
-                depth: li_depth,
-                block_ix: li_ix,
-                items_laid: usize::from(li_ix.is_some()),
-                implicit: false,
-            });
-            self.walk_children_slice(&base.self_ref, &base.children, child_cx)?;
-            self.close_implicit_list();
-            self.pop_container();
+            self.visit_list_item_container(&base.self_ref, label, raw_txt, &base.children, &own_prov, cx, child_cx)?;
         } else {
+            if kind == Block::ListItem && !trim_ws(raw_txt).is_empty() {
+                self.ensure_list_container(cx.furniture);
+            }
             let _ = self.emit_leaf_block(
                 LeafSpec {
                     self_ref: &base.self_ref,
@@ -172,6 +156,43 @@ impl<'a> Builder<'a> {
             self.walk_children_slice(&base.self_ref, &base.children, child_cx)?;
         }
         self.walk_unparented_attachments(&base.self_ref, &base.captions, &base.footnotes, child_cx)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn visit_list_item_container(
+        &mut self,
+        self_ref: &str,
+        label: &'static str,
+        raw_txt: &str,
+        children: &[String],
+        own_prov: &ResolvedProv,
+        parent_cx: WalkContext<'_>,
+        child_cx: WalkContext<'_>,
+    ) -> Result<(), PipestreamError> {
+        let li_depth = self.ensure_list_container(parent_cx.furniture);
+        let li_ix = self.emit_leaf_block(
+            LeafSpec {
+                self_ref,
+                container_ref: None,
+                label,
+                raw_text: raw_txt,
+                kind: Block::ListItem,
+                depth: li_depth,
+                prov: own_prov,
+            },
+            child_cx,
+        )?;
+        self.push_container(Container {
+            kind: Block::ListItem,
+            depth: li_depth,
+            block_ix: li_ix,
+            items_laid: usize::from(li_ix.is_some()),
+            implicit: false,
+            furniture: child_cx.furniture,
+        });
+        self.walk_children_slice(self_ref, children, child_cx)?;
+        self.finish_list_item_container(li_ix);
+        Ok(())
     }
 
     pub(super) fn visit_table(

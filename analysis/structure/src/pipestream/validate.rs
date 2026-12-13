@@ -1,7 +1,7 @@
 //! Upfront pointer, coordinate, graph, media, and provenance validators for
 //! `ai.pipestream.document.v1.Document`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use super::PipestreamError;
 use super::convert_tables::trim_ws;
@@ -42,6 +42,7 @@ pub(super) struct ValidationIndex {
     pub(super) caption_targets: BTreeSet<RefTarget>,
     pub(super) footnote_targets: BTreeSet<RefTarget>,
     pub(super) parented_targets: BTreeSet<RefTarget>,
+    pub(super) claimed_cell_targets: HashSet<RefTarget>,
     pub(super) duplicate_parents: Vec<(String, String)>,
     pub(super) resolved_tables: BTreeMap<RefTarget, ResolvedTable>,
 }
@@ -269,12 +270,19 @@ pub(super) fn validate_prov(
     Ok(())
 }
 
+struct CellClaim<'a> {
+    field_name: &'static str,
+    root_ref: &'a str,
+    claimed: &'a mut HashSet<RefTarget>,
+}
+
 fn collect_cell_subtree_parts(
     doc: &RawDocument,
     owner_ref: &str,
     raw_ref: &str,
     target: RefTarget,
     active: &mut BTreeSet<RefTarget>,
+    claim: &mut Option<CellClaim<'_>>,
     parts: &mut Vec<String>,
 ) -> Result<(), PipestreamError> {
     if !active.insert(target) {
@@ -283,6 +291,17 @@ fn collect_cell_subtree_parts(
     if active.len() > 128 {
         active.remove(&target);
         return Err(bad(raw_ref, "cell target group nesting exceeds maximum depth 128"));
+    }
+    if let Some(cl) = claim.as_mut()
+        && !cl.claimed.insert(target)
+    {
+        active.remove(&target);
+        let detail = if raw_ref == cl.root_ref {
+            format!("duplicate {} '{}'", cl.field_name, cl.root_ref)
+        } else {
+            format!("duplicate {} '{}' (target '{}' already claimed)", cl.field_name, cl.root_ref, raw_ref)
+        };
+        return Err(bad(owner_ref, detail));
     }
     let res = match target {
         RefTarget::Text(i) => {
@@ -297,7 +316,7 @@ fn collect_cell_subtree_parts(
             }
             for c in &base.children {
                 let ct = resolve_item_ref(doc, &base.self_ref, c)?;
-                collect_cell_subtree_parts(doc, owner_ref, c, ct, active, parts)?;
+                collect_cell_subtree_parts(doc, owner_ref, c, ct, active, claim, parts)?;
             }
             Ok(())
         }
@@ -305,7 +324,7 @@ fn collect_cell_subtree_parts(
             let g = &doc.groups[i];
             for c in &g.children {
                 let ct = resolve_item_ref(doc, &g.self_ref, c)?;
-                collect_cell_subtree_parts(doc, owner_ref, c, ct, active, parts)?;
+                collect_cell_subtree_parts(doc, owner_ref, c, ct, active, claim, parts)?;
             }
             Ok(())
         }
@@ -313,6 +332,26 @@ fn collect_cell_subtree_parts(
     };
     active.remove(&target);
     res
+}
+
+fn collect_cell_target_inner(
+    doc: &RawDocument,
+    owner_ref: &str,
+    owner_target: RefTarget,
+    raw_ref: &str,
+    mut claim: Option<CellClaim<'_>>,
+) -> Result<(RefTarget, String), PipestreamError> {
+    let target = resolve_item_ref(doc, owner_ref, raw_ref)?;
+    if let Some(p) = parent_of(doc, target).filter(|s| !s.is_empty()) {
+        let pt = resolve_ref(doc, raw_ref, p)?;
+        if pt != owner_target {
+            return Err(bad(raw_ref, format!("cell target '{raw_ref}' declares parent '{p}', expected '{owner_ref}'")));
+        }
+    }
+    let mut active = BTreeSet::new();
+    let mut parts = Vec::new();
+    collect_cell_subtree_parts(doc, owner_ref, raw_ref, target, &mut active, &mut claim, &mut parts)?;
+    Ok((target, parts.join(" ")))
 }
 
 /// Validates and recursively collects reading-order text across a `TableCell.ref`
@@ -324,17 +363,34 @@ pub(super) fn collect_cell_target_text(
     owner_target: RefTarget,
     raw_ref: &str,
 ) -> Result<(RefTarget, String), PipestreamError> {
-    let target = resolve_item_ref(doc, owner_ref, raw_ref)?;
-    if let Some(p) = parent_of(doc, target).filter(|s| !s.is_empty()) {
-        let pt = resolve_ref(doc, raw_ref, p)?;
-        if pt != owner_target {
-            return Err(bad(raw_ref, format!("cell target '{raw_ref}' declares parent '{p}', expected '{owner_ref}'")));
-        }
-    }
-    let mut active = BTreeSet::new();
-    let mut parts = Vec::new();
-    collect_cell_subtree_parts(doc, owner_ref, raw_ref, target, &mut active, &mut parts)?;
-    Ok((target, parts.join(" ")))
+    collect_cell_target_inner(doc, owner_ref, owner_target, raw_ref, None)
+}
+
+/// Validates, collects reading-order text, and claims every node in `raw_ref`'s
+/// subtree inside `claimed`, refusing duplicate cell target references naming
+/// `owner_ref` and the duplicate `$ref`.
+pub(super) fn claim_cell_target_text(
+    doc: &RawDocument,
+    owner_ref: &str,
+    owner_target: RefTarget,
+    raw_ref: &str,
+    field_name: &'static str,
+    claimed: &mut HashSet<RefTarget>,
+) -> Result<(RefTarget, String), PipestreamError> {
+    collect_cell_target_inner(
+        doc,
+        owner_ref,
+        owner_target,
+        raw_ref,
+        Some(CellClaim { field_name, root_ref: raw_ref, claimed }),
+    )
+}
+
+/// Selects the effective raw text of a [`super::types::GraphCell`] before outer
+/// whitespace trimming, keeping validation `charspan` bounds and conversion
+/// layout 100% consistent.
+pub(super) fn effective_graph_cell_text<'a>(inline_raw: &'a str, ref_text: Option<&'a str>) -> &'a str {
+    if !trim_ws(inline_raw).is_empty() { inline_raw } else { ref_text.unwrap_or_default() }
 }
 
 pub(super) fn validate_track_sources(self_ref: &str, sources: &[TrackSource]) -> Result<(), PipestreamError> {
@@ -360,28 +416,25 @@ pub(super) fn validate_graph(
     self_ref: &str,
     owner_target: RefTarget,
     graph: &GraphData,
+    claimed_cells: &mut HashSet<RefTarget>,
 ) -> Result<(), PipestreamError> {
-    let mut ids = BTreeSet::new();
+    let mut ids = HashSet::with_capacity(graph.cells.len());
     for cell in &graph.cells {
         if !ids.insert(cell.cell_id) {
             return Err(bad(self_ref, format!("duplicate GraphCell cell_id {}", cell.cell_id)));
         }
-        let inline_txt = if !cell.text.is_empty() { &cell.text } else { &cell.orig };
-        let has_ref = if let Some(r) = cell.item_ref.as_deref().filter(|s| !s.is_empty()) {
-            let _ = collect_cell_target_text(doc, self_ref, owner_target, r)?;
-            true
-        } else {
-            false
+        let inline_raw = if !cell.text.is_empty() { cell.text.as_str() } else { cell.orig.as_str() };
+        let ref_text = match cell.item_ref.as_deref().filter(|s| !s.is_empty()) {
+            Some(r) => {
+                let (_, txt) =
+                    claim_cell_target_text(doc, self_ref, owner_target, r, "GraphCell.item_ref", claimed_cells)?;
+                Some(txt)
+            }
+            None => None,
         };
-        let char_bound = if !inline_txt.is_empty() {
-            Some(inline_txt.chars().count())
-        } else if !has_ref {
-            Some(0)
-        } else {
-            None
-        };
+        let effective = effective_graph_cell_text(inline_raw, ref_text.as_deref());
         if let Some(p) = &cell.prov {
-            validate_prov(&doc.pages, self_ref, std::slice::from_ref(p), char_bound)?;
+            validate_prov(&doc.pages, self_ref, std::slice::from_ref(p), Some(effective.chars().count()))?;
         }
     }
     for link in &graph.links {
