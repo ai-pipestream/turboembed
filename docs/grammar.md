@@ -385,6 +385,16 @@ where they choose a reading:
   `less than 3 days before christmas` is 2026-12-22 up to christmas,
   without christmas itself, and `more than 3 days before christmas` is
   before 2026-12-22, so the two meet without sharing a day.
+- A negated `less than` before a moved point, `no less than` or `not
+  less than` (also hyphened, `no-less than`), Spanish `no menos de` and
+  Dutch `niet minder dan`, bounds the day the move lands on with that
+  day included, as `at least` does: `no less than 3 days after
+  christmas` is on or after 2026-12-28, and `no less than 3 days before
+  christmas` is on or before 2026-12-22. `no more than` before the same
+  point bounds the other side of the same day. In a query the window
+  keeps the `no` or `not` before `less` or `menos` when only spaces or a
+  hyphen part them, so the grammar reads the negation with the
+  comparison.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a

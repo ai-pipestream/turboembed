@@ -389,6 +389,18 @@ pub(super) static RULES: &[Rule] = &[
         &[word("minder"), word("dan"), node(DUR), word("voor"), node(DPOINT)],
         en::b_less_before,
     ),
+    rr(
+        "moded_no_less_after",
+        MODED,
+        &[word("niet"), word("minder"), word("dan"), node(DUR), word("na"), node(DPOINT)],
+        en::b_no_less_after,
+    ),
+    rr(
+        "moded_no_less_before",
+        MODED,
+        &[word("niet"), word("minder"), word("dan"), node(DUR), word("voor"), node(DPOINT)],
+        en::b_no_less_before,
+    ),
     // Portions.
     rr("moded_start", MODED, &[word("begin"), opt_word("van"), node(DPOINT)], en::b_start),
     rr("moded_the_start", MODED, &[word("het"), word("begin"), word("van"), node(DPOINT)], en::b_start),

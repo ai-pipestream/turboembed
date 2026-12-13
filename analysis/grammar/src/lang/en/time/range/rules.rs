@@ -228,6 +228,32 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         b_more_before,
     ),
     rr("moded_more_after", MODED, &[word("more"), word("than"), node(DUR), word("after"), node(DPOINT)], b_more_after),
+    // `no less than 3 days after christmas` is the day the move lands on
+    // or later, as `at least` is, not the `less than` span it contains.
+    rr(
+        "moded_no_less_after",
+        MODED,
+        &[word("no"), opt_glued_word("-"), word("less"), word("than"), node(DUR), word("after"), node(DPOINT)],
+        b_no_less_after,
+    ),
+    rr(
+        "moded_not_less_after",
+        MODED,
+        &[word("not"), opt_glued_word("-"), word("less"), word("than"), node(DUR), word("after"), node(DPOINT)],
+        b_no_less_after,
+    ),
+    rr(
+        "moded_no_less_before",
+        MODED,
+        &[word("no"), opt_glued_word("-"), word("less"), word("than"), node(DUR), word("before"), node(DPOINT)],
+        b_no_less_before,
+    ),
+    rr(
+        "moded_not_less_before",
+        MODED,
+        &[word("not"), opt_glued_word("-"), word("less"), word("than"), node(DUR), word("before"), node(DPOINT)],
+        b_no_less_before,
+    ),
     // Portions.
     rr("moded_early", MODED, &[word("early"), opt_word("-"), node(DPOINT)], b_start),
     rr("moded_the_early", MODED, &[word("the"), word("early"), node(DPOINT)], b_start),

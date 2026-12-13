@@ -475,11 +475,22 @@ pub(in crate::lang) fn b_eoy(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit(c, TimeValue::Point { point, modifier: Modifier::portion(Portion::End), clip: false })
 }
 
-/// `more than 2 weeks before today`: before the shifted day; `less than
-/// 3 days after tomorrow` and `less than 3 days before christmas`: the
-/// days between the point and the shifted day, the point's own day on the
-/// side it is on.
-pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Value> {
+/// What a cue before a moved point reads: `more than` bounds the shifted
+/// day without it, `no less than` bounds it with it, and `less than` is
+/// the span between the point and the shifted day.
+#[derive(Clone, Copy)]
+pub(super) enum Shift {
+    More,
+    NoLess,
+    Less,
+}
+
+/// `more than 2 weeks before today`: before the shifted day; `no less than
+/// 3 days after christmas`: the shifted day or later; `less than 3 days
+/// after tomorrow` and `less than 3 days before christmas`: the days
+/// between the point and the shifted day, the point's own day on the side
+/// it is on.
+pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], cue: Shift, after: bool) -> Option<Value> {
     let d = duration_of(c, &v[0])?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
     if !modifier.is_none() || !point.shift.is_zero() || !point.date.is_day() || point.time != TimeOfDay::None {
@@ -487,26 +498,39 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
     }
     let shift = if after { d } else { d.negated() };
     let moved = Point { shift, ..point };
-    if more {
-        let relation = if after { Relation::After } else { Relation::Before };
-        return emit(c, TimeValue::Point { point: moved, modifier: Modifier::relation(relation), clip: false });
-    }
-    let start = if after { point } else { moved };
-    emit(c, TimeValue::range(Range::For { start, length: d }))
+    let relation = match (cue, after) {
+        (Shift::More, true) => Relation::After,
+        (Shift::More, false) => Relation::Before,
+        (Shift::NoLess, true) => Relation::Since,
+        (Shift::NoLess, false) => Relation::Until,
+        (Shift::Less, _) => {
+            let start = if after { point } else { moved };
+            return emit(c, TimeValue::range(Range::For { start, length: d }));
+        }
+    };
+    emit(c, TimeValue::Point { point: moved, modifier: Modifier::relation(relation), clip: false })
 }
 
 pub(in crate::lang) fn b_more_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    shifted(c, v, true, false)
+    shifted(c, v, Shift::More, false)
 }
 
 pub(in crate::lang) fn b_more_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    shifted(c, v, true, true)
+    shifted(c, v, Shift::More, true)
+}
+
+pub(in crate::lang) fn b_no_less_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    shifted(c, v, Shift::NoLess, false)
+}
+
+pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    shifted(c, v, Shift::NoLess, true)
 }
 
 pub(in crate::lang) fn b_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    shifted(c, v, false, true)
+    shifted(c, v, Shift::Less, true)
 }
 
 pub(in crate::lang) fn b_less_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    shifted(c, v, false, false)
+    shifted(c, v, Shift::Less, false)
 }

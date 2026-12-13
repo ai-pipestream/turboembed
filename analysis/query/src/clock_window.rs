@@ -178,6 +178,20 @@ fn hour_before(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
 /// `a. m.`, whose pieces tokenize apart) or, in Spanish, the `punto` of
 /// `en punto`. On their own `p`, `m` and `punto` are ordinary words, so
 /// they stay out of a window with no hour before them.
+/// `no` or `not` before `less`, spaced on one line or hyphened, or `no`
+/// before `menos`: the window keeps the negation, which the grammar reads
+/// with the comparison (`no less than 3 days after christmas`).
+pub(crate) fn is_negated_less_ctx(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    k + 1 < starts.len()
+        && (&text[ends[k] as usize..starts[k + 1] as usize] == "-"
+            || crate::spanish_clock::horizontal_gaps(text, starts, ends, k..k + 1))
+        && with_lowercase(token_at(text, starts, ends, k), |cue| {
+            with_lowercase(token_at(text, starts, ends, k + 1), |next| {
+                matches!((cue, next), ("no" | "not", "less") | ("no", "menos"))
+            })
+        })
+}
+
 pub(crate) fn is_clock_qualifier_ctx(text: &str, starts: &[u32], ends: &[u32], k: usize, spanish: bool) -> bool {
     with_lowercase(token_at(text, starts, ends, k), |lower| match lower {
         "a.m" | "a.m." | "am" | "p.m" | "p.m." | "pm" => hour_before(text, starts, ends, k),
