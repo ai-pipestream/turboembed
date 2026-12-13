@@ -199,14 +199,54 @@ fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, Stri
     words
 }
 
+/// Whether `words`, lowercased and oldest first, are exactly one
+/// comparator head: one comparison cue in the shared cue table, with
+/// no word to spare, or a negated head over the `than` link the
+/// duration rules also accept. The window admission and the annotator
+/// exception both read a joined token through this one test, so the
+/// two cannot drift apart.
+pub(crate) fn words_form_cue(words: &[&str]) -> bool {
+    matches!(turbo_grammar::time::comparison_cue(words), Some((taken, _)) if taken == words.len())
+        || matches!(words, ["no" | "not", rel, "than"] if crate::lang_model::is_negatable_relation(rel))
+}
+
+/// The lowercased words of one joined token, by the same split the
+/// widening above reads.
+fn joined_words(token: &str) -> Vec<String> {
+    cue_parts(token).into_iter().map(|(_, p)| p.to_lowercase()).collect()
+}
+
 /// Whether the words of one joined token form a comparison cue on
-/// their own, by the same split and cue table the widening above
-/// reads. Such a token reaches the grammar whole instead of having
-/// its negation stripped like a joined time relation.
+/// their own. Such a token reaches the grammar whole instead of
+/// having its negation stripped like a joined time relation.
 pub(crate) fn joined_comparison(token: &str) -> bool {
-    let lower: Vec<String> = cue_parts(token).into_iter().map(|(_, p)| p.to_lowercase()).collect();
+    let lower = joined_words(token);
     let strs: Vec<&str> = lower.iter().map(String::as_str).collect();
-    turbo_grammar::time::comparison_cue(&strs).is_some()
+    words_form_cue(&strs)
+}
+
+/// Whether a joined token may enter a time window: its own words are
+/// a comparator head, or they become one with the negation just
+/// before the token or the `than` just after it, the two neighbours
+/// that can complete a negated head. The same [`words_form_cue`]
+/// test decides every form.
+pub(crate) fn joined_window_comparison(token: &str, before: Option<&str>, after: Option<&str>) -> bool {
+    let base = joined_words(token);
+    let neg = before.filter(|w| w.eq_ignore_ascii_case("no") || w.eq_ignore_ascii_case("not")).map(str::to_lowercase);
+    let than = after.filter(|w| w.eq_ignore_ascii_case("than")).map(str::to_lowercase);
+    let mut forms = vec![base.clone()];
+    if let Some(neg) = &neg {
+        forms.push(std::iter::once(neg.clone()).chain(base.iter().cloned()).collect());
+    }
+    if let Some(than) = &than {
+        forms.push(base.iter().cloned().chain(std::iter::once(than.clone())).collect());
+        if let Some(neg) = &neg {
+            forms.push(
+                std::iter::once(neg.clone()).chain(base.iter().cloned()).chain(std::iter::once(than.clone())).collect(),
+            );
+        }
+    }
+    forms.iter().any(|form| words_form_cue(&form.iter().map(String::as_str).collect::<Vec<_>>()))
 }
 
 fn cue_op(cue: turbo_grammar::time::ComparisonCue) -> QueryComparisonOp {
