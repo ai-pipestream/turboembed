@@ -11,7 +11,7 @@ fn spanish() -> OnePassQueryAnalyzer {
 
 /// An impossible date never resolves to an epoch bound, and `around`,
 /// `circa`, `alrededor de` or `cerca de` around it binds nothing: no
-/// filter stands and the whole query stays free text (`#3930`). The
+/// filter stands and the whole query stays free text. The
 /// non-leap `2026-02-29` never resolves either; `2028-02-29` does.
 #[test]
 fn approximation_of_an_impossible_date_leaves_free_text() {
