@@ -132,3 +132,23 @@ fn a_point_no_duration_moved_and_the_signs_still_compare_the_point() {
         }
     }
 }
+
+/// `year greater than` reads a moved point the same way, and its field
+/// word stays free text.
+#[test]
+fn year_greater_than_a_moved_point_bounds_the_distance() {
+    for language in ["en", "es"] {
+        let got = row(language, "year greater than 3 years ago");
+        assert_eq!(
+            (got.surface.as_str(), got.op, got.start.0, got.end.0, got.free.as_str()),
+            ("greater than 3 years ago", QueryComparisonOp::Lt, None, Some(local("2023-07-14T00:00")), "year"),
+            "{language}"
+        );
+        let point = row(language, "year greater than 2016");
+        assert_eq!(
+            (point.surface.as_str(), point.op, point.start.0),
+            ("year greater than 2016", QueryComparisonOp::Gte, Some(local("2017-01-01T00:00"))),
+            "{language}"
+        );
+    }
+}
