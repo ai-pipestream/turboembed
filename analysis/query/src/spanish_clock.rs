@@ -225,12 +225,31 @@ pub(crate) fn is_standalone_signed_clock(text: &str, starts: &[u32], ends: &[u32
     false
 }
 
+/// Whether token `i` lies in a whitespace chunk the document lexer skips
+/// as a web address. The query tokenizer cuts such a chunk into several
+/// tokens; the grammar never sees them.
+fn token_in_address(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    i < starts.len() && turbo_grammar::engine::lexer::in_address(text, starts[i] as usize, ends[i] as usize)
+}
+
+/// Where the whitespace chunk holding token `i` starts. A window that must
+/// not read into the chunk stops here, so the grammar keeps the clock the
+/// document reads with the chunk skipped.
+fn address_chunk_start(text: &str, starts: &[u32], i: usize) -> usize {
+    let at = starts[i] as usize;
+    text[..at]
+        .rfind(|c: char| turbo_unicode::whitespace::is_whitespace(c as u32))
+        .map_or(0, |ws| ws + text[ws..].chars().next().map_or(0, char::len_utf8))
+}
+
 /// The token after a bare `la` or `las` hour, so a query window can show
 /// the grammar `2 personas` and `2, personas`. A colon clock (`2:00`) and
 /// a dotted clock (`14.45`) are already explicit and stay put. When the
 /// hour is the last token, a following `%` is still included. In a range
 /// (`entre las 2 y las 3 personas`) the word after the last bound decides
-/// every bound, so the window reads through to it.
+/// every bound, so the window reads through to it. A follower inside a
+/// web-address chunk the document lexer skips binds nothing: the window
+/// stops before the chunk, as the document reads it.
 pub(crate) fn bare_hour_follower_end(text: &str, starts: &[u32], ends: &[u32], tok_hi: usize) -> Option<usize> {
     let word = |i: usize| &text[starts[i] as usize..ends[i] as usize];
     let is = |i: usize, w: &str| word(i).eq_ignore_ascii_case(w);
@@ -256,10 +275,19 @@ pub(crate) fn bare_hour_follower_end(text: &str, starts: &[u32], ends: &[u32], t
             && ["treinta", "cuarenta", "cincuenta"].iter().any(|t| is(link + 1, t))
             && is(link + 2, "y");
         let noun = link + if long { 4 } else { 2 };
-        return (noun >= tok_hi).then(|| ends.get(noun).map_or(text.len(), |&e| e as usize));
+        if noun < tok_hi {
+            return None;
+        }
+        if token_in_address(text, starts, ends, noun) {
+            return Some(address_chunk_start(text, starts, noun));
+        }
+        return Some(ends.get(noun).map_or(text.len(), |&e| e as usize));
     }
     if link < tok_hi {
         return None;
+    }
+    if token_in_address(text, starts, ends, link) {
+        return Some(address_chunk_start(text, starts, link));
     }
     if let Some(end) = ends.get(link) {
         return Some(*end as usize);
