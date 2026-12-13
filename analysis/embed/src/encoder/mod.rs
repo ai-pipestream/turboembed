@@ -287,6 +287,16 @@ impl Encoder {
         }
     }
 
+    /// Where the F32 span and relation head ops (`turbo::device::{gliner,
+    /// gliner2, glirel}`) run beside this session: on CUDA when this session
+    /// runs on CUDA, or on the CPU for backends without device head kernels.
+    pub fn device_heads_target(&self) -> turbo::device::Device {
+        match self.info.execution.backend.as_str() {
+            "cuda" => turbo::device::Device::Cuda(self.device.ordinal),
+            _ => turbo::device::Device::Cpu,
+        }
+    }
+
     /// The loaded model as `turbo_model_get_info` reports it: its id,
     /// revision and hashes among the rest.
     pub fn model_info(&self) -> &turbo_model_info {
