@@ -37,15 +37,16 @@ fn starts_count(c: &Ctx<'_>) -> bool {
         && counted_after(c, bound, bound + 1)
 }
 
-/// Whether a counted noun agreeing with the hour at `hour` starts at
-/// `next`, the lexeme after that hour, or after its minutes: `dos
-/// personas`, `dos y media personas`, `dos y treinta y cinco personas`.
+/// Whether a counted noun agreeing with the hour at `hour`, or a percent,
+/// starts at `next`, the lexeme after that hour, or after its minutes:
+/// `dos personas`, `dos y media personas`, `dos y treinta y cinco
+/// personas`, `tres por ciento`.
 fn counted_after(c: &Ctx<'_>, hour: usize, next: usize) -> bool {
     use crate::time::comparison::horizontal_gaps;
 
     let followed_by_noun = |noun| {
         noun < c.lexed.len()
-            && super::counted_noun_at(c, hour, noun)
+            && (super::counted_noun_at(c, hour, noun) || super::percent_at(c, noun))
             && horizontal_gaps(&Ctx { end: noun + 1, ..*c }, c.start)
     };
     if followed_by_noun(next) {
