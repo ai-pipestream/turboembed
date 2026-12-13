@@ -29,7 +29,7 @@ use crate::status::{EMBED_OPTIONS, QA_OPTIONS, RERANK_OPTIONS, to_status};
 mod batched;
 // A package's metadata is full-only, so the light build reaches only its
 // "not loaded yet" refusal.
-#[cfg_attr(not(feature = "full"), allow(dead_code, unused_imports, unused_variables))]
+#[cfg_attr(not(feature = "full"), allow(dead_code, unused_variables))]
 mod package_metadata;
 pub(crate) mod respond;
 mod row_tokens;
