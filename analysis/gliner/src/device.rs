@@ -160,25 +160,7 @@ impl Table {
             return Err(format!("gliner encoder bundle: {} rows over max_batch {}", packed.len(), self.max_batch));
         }
         self.runs.with_run(|run| {
-            // `Rows::push` panics only when a row is longer than its stride,
-            // so a row of exactly that length is accepted.
-            let stride = run.encoder.info().max_seq as usize;
-            for p in packed {
-                if p.ids.len() > stride {
-                    return Err(format!("gliner encoder bundle: {} tokens over max_seq {stride}", p.ids.len()));
-                }
-            }
-            run.rows.clear();
-            run.ranges.clear();
-            let mut ids: Vec<i32> = Vec::new();
-            for p in packed {
-                ids.clear();
-                ids.extend(p.ids.iter().map(|&i| i as i32));
-                let row = run.rows.push(&[&ids]);
-                for &at in p.prompts.iter().chain(&p.words) {
-                    run.ranges.push(turbo_token_range { row, start: at as u32, end: at as u32 + 1 });
-                }
-            }
+            fill(run, packed)?;
             run.encoder.run_ranges(&run.rows, &run.ranges, out).map_err(|e| e.message)?;
             if out.len() != run.ranges.len() * self.width {
                 return Err("gliner encoder bundle: the run returned the wrong number of states".into());
@@ -186,6 +168,43 @@ impl Table {
             Ok(())
         })
     }
+
+    /// One run of `p` on every session, each session once, a failed run
+    /// keeping the core's status: what a session sets up on its first run
+    /// happens here, before any call takes it.
+    pub(crate) fn warm(&self, p: &PackedInput) -> Result<(), turbo::status::Error> {
+        let mut out = Vec::new();
+        self.runs.with_every_run(|run| {
+            fill(run, &[p]).map_err(|m| turbo::status::Error::new(turbo::status::INTERNAL, m))?;
+            run.encoder.run_ranges(&run.rows, &run.ranges, &mut out)
+        })
+    }
+}
+
+/// `packed` as the rows and ranges of `run`, a row each: the prompts' and
+/// words' one-token ranges. A row longer than the session stride is an
+/// error before `run` changes.
+fn fill(run: &mut Run, packed: &[&PackedInput]) -> Result<(), String> {
+    // `Rows::push` panics only when a row is longer than its stride, so a
+    // row of exactly that length is accepted.
+    let stride = run.encoder.info().max_seq as usize;
+    for p in packed {
+        if p.ids.len() > stride {
+            return Err(format!("gliner encoder bundle: {} tokens over max_seq {stride}", p.ids.len()));
+        }
+    }
+    run.rows.clear();
+    run.ranges.clear();
+    let mut ids: Vec<i32> = Vec::new();
+    for p in packed {
+        ids.clear();
+        ids.extend(p.ids.iter().map(|&i| i as i32));
+        let row = run.rows.push(&[&ids]);
+        for &at in p.prompts.iter().chain(&p.words) {
+            run.ranges.push(turbo_token_range { row, start: at as u32, end: at as u32 + 1 });
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

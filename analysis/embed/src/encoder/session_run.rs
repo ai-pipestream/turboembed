@@ -102,6 +102,28 @@ impl<T> SessionRuns<T> {
         let _taken = Taken { runs: self, index };
         self.runs[index].with_run(execute)
     }
+
+    /// `execute` once on each run, stopping at the first error. Each run
+    /// stays taken until every run has had its turn, so no run is taken
+    /// twice: this is for warming runs nobody else takes yet. Two callers
+    /// of this at once on the same runs could each hold a share and wait
+    /// for the rest.
+    pub fn with_every_run<E>(&self, mut execute: impl FnMut(&mut T) -> Result<(), E>) -> Result<(), E> {
+        fn rest<T, E>(
+            runs: &SessionRuns<T>,
+            left: usize,
+            execute: &mut dyn FnMut(&mut T) -> Result<(), E>,
+        ) -> Result<(), E> {
+            if left == 0 {
+                return Ok(());
+            }
+            runs.with_run(|run| {
+                execute(run)?;
+                rest(runs, left - 1, execute)
+            })
+        }
+        rest(self, self.runs.len(), &mut execute)
+    }
 }
 
 /// A run's index out of the idle list, put back when dropped.
@@ -165,6 +187,51 @@ mod tests {
         let runs = SessionRuns::new(7u32);
         assert_eq!(beside_a_held_run(&runs, Duration::from_millis(300)), (7, None));
         assert_eq!(runs.with_run(|run| *run), 7, "the waiting caller took the run and gave it back");
+    }
+
+    /// Taking a run one call after another gives the same run each time;
+    /// every run once gives each run exactly once, and all are idle after.
+    #[test]
+    fn every_run_once_reaches_runs_one_call_after_another_never_does() {
+        let mut runs = SessionRuns::new(0u32);
+        runs.push(1);
+        runs.push(2);
+        let one_after_another: Vec<u32> = (0..3).map(|_| runs.with_run(|run| *run)).collect();
+        assert_eq!(one_after_another, [2, 2, 2], "sequential calls take the same idle run");
+        let mut seen = Vec::new();
+        runs.with_every_run(|run| {
+            seen.push(*run);
+            Ok::<(), ()>(())
+        })
+        .unwrap();
+        seen.sort_unstable();
+        assert_eq!(seen, [0, 1, 2]);
+        assert_eq!(runs.status(), SessionRunStatus { active: false, poisoned: false });
+        let (held, beside) = beside_a_held_run(&runs, Duration::from_secs(120));
+        assert_ne!(Some(held), beside, "every run is idle again");
+    }
+
+    /// The first error stops the turns: no run after it is taken, and the
+    /// runs taken so far are idle again.
+    #[test]
+    fn every_run_once_stops_at_the_first_error() {
+        let mut runs = SessionRuns::new(0u32);
+        runs.push(1);
+        runs.push(2);
+        let mut turns = 0;
+        let got = runs.with_every_run(|run| {
+            turns += 1;
+            if turns == 2 { Err(*run) } else { Ok(()) }
+        });
+        assert!(got.is_err());
+        assert_eq!(turns, 2, "the third run never had a turn");
+        let mut all = 0;
+        runs.with_every_run(|_| {
+            all += 1;
+            Ok::<(), ()>(())
+        })
+        .unwrap();
+        assert_eq!(all, 3, "every run is idle again after the error");
     }
 
     /// A run whose caller panicked is idle again, and reported poisoned.

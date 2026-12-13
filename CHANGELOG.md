@@ -279,6 +279,11 @@ commit before them must be regenerated where a line says
   or refused file changes nothing and `ReloadConfig` answers its
   `turbo-code`. The light build reloads on SIGHUP only (docs/grpc.md,
   Reloading the config file, #3520).
+- A config reload warms the GLiNER and GLiNER2 packages it adds or
+  replaces before the swap, as it warms bundles: each encoder session
+  runs one short input, then the encoder and heads run once, and a
+  package that loads but cannot run refuses the reload with its
+  `turbo-code` while the old load serves (#3909).
 - `turbo-kserve --model id=ID,device=...,sessions=N` (and `id` in a
   `--config` model or `TURBO_KSERVE_MODELS`) serves a model by its zoo
   id, model id or that id's last component: a zoo encoder bundle is

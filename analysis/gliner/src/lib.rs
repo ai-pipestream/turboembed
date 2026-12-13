@@ -347,6 +347,23 @@ impl Model {
         }
         Ok(scored)
     }
+
+    /// One short pass before any call reaches the model: a one-word input
+    /// on each encoder session once, then the encoder and the heads over
+    /// it as a call runs them. What a session sets up on its first run
+    /// happens here, and a model that loads but cannot run says so. A
+    /// failed session run keeps the core's status; any other failure is
+    /// `INTERNAL`, as a failed annotator is on the wire.
+    pub fn warm(&self) -> Result<(), turbo::status::Error> {
+        const WARM: &str = "warm";
+        let internal = |m: String| turbo::status::Error::new(turbo::status::INTERNAL, format!("gliner warm: {m}"));
+        let schema = ExtractionSchema::new(vec![WARM.into()], 0.5, Decode::Flat).map_err(internal)?;
+        let packed = self.pack(&[WARM], &schema).map_err(internal)?;
+        if let Backend::Table(table, _) = &self.encoder {
+            table.warm(&packed)?;
+        }
+        self.score_packed(&packed, &schema).map(drop).map_err(internal)
+    }
 }
 /// Stable logit-priority decoding. Nested mode allows containment but rejects
 /// crossing intervals and multiple labels on exactly the same interval.

@@ -240,6 +240,31 @@ impl Gliner2Relations {
         run(&self.encoder, &self.heads, prompt)
     }
 
+    /// One short pass before any call reaches the model: a one-word
+    /// prompt with one label on each encoder session once, then the
+    /// encoder and the heads over it as a call runs them. What a session
+    /// sets up on its first run happens here, and a model that loads but
+    /// cannot run says so. A failed session run keeps the core's status;
+    /// a prompt over the encoder's limit is `CAPACITY` and any other
+    /// failure `INTERNAL`, as on the wire.
+    pub fn warm(&self) -> Result<(), Error> {
+        const WARM: &str = "warm";
+        let wire = |e: RelationError| {
+            let code = match e {
+                RelationError::OverLimit { .. } => turbo::status::CAPACITY,
+                _ => turbo::status::INTERNAL,
+            };
+            Error::new(code, format!("GLiNER2 warm: {e}"))
+        };
+        let prompt = self.prompt(WARM, &[WARM]);
+        if prompt.ids.len() > self.context_limit() {
+            let (max, got) = (self.context_limit(), prompt.ids.len());
+            return Err(wire(RelationError::OverLimit { limit: "encoder max_sequence", max, got }));
+        }
+        self.encoder.warm(&prompt.ids)?;
+        self.pass_prompt(prompt).map(drop).map_err(wire)
+    }
+
     /// Relations as the reference extracts them, label by label in the
     /// order given, instance by instance.
     pub fn extract(&self, text: &str, labels: &[&str], threshold: f32) -> Result<Vec<Extracted>, RelationError> {

@@ -78,6 +78,18 @@ struct Run {
     ranges: Vec<turbo_token_range>,
 }
 
+impl Run {
+    /// `ids` as the run's one row and `at` as its one-token ranges. The
+    /// caller has checked `ids` against the session's longest sequence.
+    fn fill(&mut self, ids: &[u32], at: &[usize]) {
+        let ids: Vec<i32> = ids.iter().map(|&i| i as i32).collect();
+        self.rows.clear();
+        let row = self.rows.push(&[&ids]);
+        self.ranges.clear();
+        self.ranges.extend(at.iter().map(|&p| turbo_token_range { row, start: p as u32, end: p as u32 + 1 }));
+    }
+}
+
 impl DebertaEncoder {
     /// The FAMILY_DEBERTA_V2 core bundle at `dir` on the device `o` names,
     /// returning structured status errors.
@@ -230,6 +242,24 @@ impl DebertaEncoder {
         }
     }
 
+    /// One run of `ids`, its first token's state, on every session of a
+    /// core bundle, each session once, a failed run keeping the core's
+    /// status: what a session sets up on its first run happens here,
+    /// before any call takes it. Nothing for the CPU encoder itself, which
+    /// holds no session.
+    pub fn warm(&self, ids: &[u32]) -> Result<(), Error> {
+        let DebertaEncoder::Table(t) = self else { return Ok(()) };
+        if ids.is_empty() || ids.len() > t.config.max_sequence {
+            let msg = format!("DeBERTa encoder warm: {} tokens, 1..={}", ids.len(), t.config.max_sequence);
+            return Err(Error::new(turbo::status::INTERNAL, msg));
+        }
+        let mut out = Vec::new();
+        t.runs.with_every_run(|run| {
+            run.fill(ids, &[0]);
+            run.encoder.run_ranges(&run.rows, &run.ranges, &mut out)
+        })
+    }
+
     /// The model/package's declared maximum sequence length before session overrides.
     pub fn model_max_seq(&self) -> usize {
         match self {
@@ -289,11 +319,7 @@ impl EncoderStates for DebertaEncoder {
             return Ok(());
         }
         t.runs.with_run(|run| {
-            let ids: Vec<i32> = ids.iter().map(|&i| i as i32).collect();
-            run.rows.clear();
-            let row = run.rows.push(&[&ids]);
-            run.ranges.clear();
-            run.ranges.extend(at.iter().map(|&p| turbo_token_range { row, start: p as u32, end: p as u32 + 1 }));
+            run.fill(ids, at);
             run.encoder.run_ranges(&run.rows, &run.ranges, out).map_err(|e| e.message)?;
             if out.len() != at.len() * t.config.hidden {
                 return Err("DeBERTa encoder bundle: the run returned the wrong number of states".into());
