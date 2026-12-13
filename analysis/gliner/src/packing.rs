@@ -49,6 +49,11 @@ impl PackedInput {
         Ok(())
     }
 }
+impl AsRef<PackedInput> for PackedInput {
+    fn as_ref(&self) -> &PackedInput {
+        self
+    }
+}
 /// Reused normalization workspace for prompt labels and document words.
 pub(crate) struct Packer<'a> {
     sp: &'a SentencePiece,

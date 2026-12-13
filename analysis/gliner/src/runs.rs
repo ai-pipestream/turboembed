@@ -1,81 +1,305 @@
-//! The windows of several documents through the encoder together (#3696).
-//! A batch's windows are laid out one document after another and cut
-//! into runs of the model's `batch_limit`, so a run crosses document
-//! boundaries: a batch of short documents of one window each fills a run
-//! as the windows of one long document do. Each document is handed back
-//! its own windows' candidates, in its windows' order.
+//! Streaming cross-document encoder runs with bounded live windows and
+//! fast-fail device retry handling.
+//!
+//! Documents are packed lazily until at least `batch_limit` windows are queued
+//! (or all documents have been packed). Each run scores up to `batch_limit`
+//! windows together, immediately folds and drops each scored window, and
+//! finalizes every document whose windows have all completed before packing
+//! further documents.
+
+use std::collections::VecDeque;
 
 use crate::{Candidate, PackedInput};
 
-/// Each document's candidates, a list a window in the order of `docs[d]`,
-/// or the error of a run that held its windows.
-///
-/// The windows go through `score` in document order, `limit` at a time
-/// (at least one), and `score` returns one list a window it is handed. A
-/// run that fails and holds the windows of more than one document is run
-/// again a document at a time, so that its failure falls on the document
-/// that causes it and the others keep their candidates; a run that holds
-/// one document's windows fails that document. The windows of a document
-/// that failed take no more rows. A document with no windows takes no
-/// rows and is handed an empty list.
-pub(crate) fn score_documents(
-    docs: &[Vec<&PackedInput>],
-    limit: usize,
-    mut score: impl FnMut(&[&PackedInput]) -> Result<Vec<Vec<Candidate>>, String>,
-) -> Vec<Result<Vec<Vec<Candidate>>, String>> {
-    let limit = limit.max(1);
-    let mut out: Vec<Result<Vec<Vec<Candidate>>, String>> =
-        docs.iter().map(|d| Ok(Vec::with_capacity(d.len()))).collect();
-    let windows: Vec<(usize, &PackedInput)> =
-        docs.iter().enumerate().flat_map(|(d, own)| own.iter().map(move |&w| (d, w))).collect();
-    let (mut at, mut run) = (0, Vec::with_capacity(limit));
-    loop {
-        run.clear();
-        while run.len() < limit && at < windows.len() {
-            if out[windows[at].0].is_ok() {
-                run.push(windows[at]);
-            }
-            at += 1;
+/// Multi-document encoder runs that failed before falling back to per-document
+/// retries.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BatchRunTelemetry {
+    /// Count of failed runs that held windows from more than one document.
+    pub failed_runs: u64,
+    /// Initial error message from the first failed multi-document run, kept
+    /// even when per-document retries recover every document.
+    pub first_error: Option<String>,
+    /// Error message from the most recent failed multi-document run.
+    pub last_error: Option<String>,
+}
+
+impl BatchRunTelemetry {
+    /// Records one multi-document batch run failure message.
+    pub(crate) fn record(&mut self, error: &str) {
+        self.failed_runs += 1;
+        if self.first_error.is_none() {
+            self.first_error = Some(error.to_owned());
         }
-        if run.is_empty() {
-            return out;
-        }
-        let packed: Vec<&PackedInput> = run.iter().map(|&(_, w)| w).collect();
-        let error = match checked(&mut score, &packed) {
-            Ok(scored) => {
-                for (&(d, _), candidates) in run.iter().zip(scored) {
-                    out[d].as_mut().expect("a run takes no failed document").push(candidates);
-                }
-                continue;
-            }
-            Err(error) => error,
-        };
-        let first = run[0].0;
-        if run.iter().all(|&(d, _)| d == first) {
-            out[first] = Err(error);
-            continue;
-        }
-        for own in run.chunk_by(|a, b| a.0 == b.0) {
-            let d = own[0].0;
-            let packed: Vec<&PackedInput> = own.iter().map(|&(_, w)| w).collect();
-            match checked(&mut score, &packed) {
-                Ok(scored) => out[d].as_mut().expect("a run takes no failed document").extend(scored),
-                Err(error) => out[d] = Err(error),
-            }
-        }
+        self.last_error = Some(error.to_owned());
     }
 }
 
-/// `score` on `packed`, held to one list a window.
-fn checked(
-    score: &mut impl FnMut(&[&PackedInput]) -> Result<Vec<Vec<Candidate>>, String>,
-    packed: &[&PackedInput],
-) -> Result<Vec<Vec<Candidate>>, String> {
-    let scored = score(packed)?;
-    if scored.len() != packed.len() {
-        return Err(format!("gliner scored {} of a run of {} windows", scored.len(), packed.len()));
+/// Callbacks driving one lazy cross-document batch execution.
+pub(crate) trait BatchDriver {
+    type Window: AsRef<PackedInput>;
+    type Acc;
+    type Output;
+    type Error;
+
+    /// Total number of documents in the batch.
+    fn doc_count(&self) -> usize;
+
+    /// Maximum windows scored together in one encoder run (`0` is treated as `1`).
+    fn batch_limit(&self) -> usize;
+
+    /// Packs document `doc` into its windows, or returns its pack refusal.
+    fn pack(&mut self, doc: usize) -> Result<Vec<Self::Window>, Self::Error>;
+
+    /// Initializes the per-document accumulator once `doc` has packed into
+    /// `window_count` windows.
+    fn init(&mut self, doc: usize, window_count: usize) -> Self::Acc;
+
+    /// Folds one scored window's candidates into `acc`, consuming `window` so
+    /// its packed buffers drop immediately.
+    fn fold(&mut self, doc: usize, acc: &mut Self::Acc, window: Self::Window, candidates: Vec<Candidate>);
+
+    /// Produces `doc`'s final output once all of its windows have been folded.
+    fn finish(&mut self, doc: usize, acc: Self::Acc) -> Self::Output;
+
+    /// Scores a run of up to `batch_limit` packed windows, returning one
+    /// candidate vector per window.
+    fn score(&mut self, packed: &[&PackedInput]) -> Result<Vec<Vec<Candidate>>, String>;
+
+    /// Converts a scorer failure message into a document error.
+    fn score_error(&mut self, detail: String) -> Self::Error;
+
+    /// Reports whether the underlying encoder session is poisoned or dead.
+    fn is_poisoned(&self) -> bool {
+        false
     }
-    Ok(scored)
+
+    /// Records the initial failure of a multi-document run before retrying
+    /// individual documents.
+    fn record_batch_error(&mut self, _error: &str) {}
+}
+
+/// Executes `driver` across all of its documents, returning one result per
+/// document in input order.
+pub(crate) fn run_batch<D: BatchDriver>(driver: D) -> Vec<Result<D::Output, D::Error>> {
+    Runner::new(driver).run()
+}
+
+struct Runner<D: BatchDriver> {
+    driver: D,
+    limit: usize,
+    next_doc: usize,
+    pending: VecDeque<(usize, D::Window)>,
+    remaining: Vec<usize>,
+    acc: Vec<Option<D::Acc>>,
+    out: Vec<Option<Result<D::Output, D::Error>>>,
+}
+
+impl<D: BatchDriver> Runner<D> {
+    fn new(driver: D) -> Self {
+        let n = driver.doc_count();
+        let limit = driver.batch_limit().max(1);
+        Self {
+            driver,
+            limit,
+            next_doc: 0,
+            pending: VecDeque::with_capacity(limit),
+            remaining: vec![0; n],
+            acc: (0..n).map(|_| None).collect(),
+            out: (0..n).map(|_| None).collect(),
+        }
+    }
+
+    fn run(mut self) -> Vec<Result<D::Output, D::Error>> {
+        let mut current = Vec::with_capacity(self.limit);
+        loop {
+            self.fill_run(&mut current);
+            if current.is_empty() {
+                break;
+            }
+            let result = {
+                let packed: Vec<&PackedInput> = current.iter().map(|(_, w)| w.as_ref()).collect();
+                self.checked_score(&packed)
+            };
+            match result {
+                Ok(scored) => {
+                    for ((doc, window), candidates) in current.drain(..).zip(scored) {
+                        self.complete_window(doc, window, candidates);
+                    }
+                }
+                Err(batch_error) => {
+                    let failed = std::mem::take(&mut current);
+                    if self.retry_failed_run(failed, batch_error) {
+                        break;
+                    }
+                }
+            }
+        }
+        self.out.into_iter().map(|r| r.expect("every document finishes or fails")).collect()
+    }
+
+    /// Packs documents lazily until at least `limit` windows are queued (or no
+    /// documents remain), then pops up to `limit` windows for the next run.
+    fn fill_run(&mut self, run: &mut Vec<(usize, D::Window)>) {
+        while self.pending.len() < self.limit && self.next_doc < self.out.len() {
+            let doc = self.next_doc;
+            self.next_doc += 1;
+            match self.driver.pack(doc) {
+                Ok(windows) if windows.is_empty() => {
+                    let acc = self.driver.init(doc, 0);
+                    self.out[doc] = Some(Ok(self.driver.finish(doc, acc)));
+                }
+                Ok(windows) => {
+                    let count = windows.len();
+                    self.acc[doc] = Some(self.driver.init(doc, count));
+                    self.remaining[doc] = count;
+                    self.pending.extend(windows.into_iter().map(|w| (doc, w)));
+                }
+                Err(err) => {
+                    self.out[doc] = Some(Err(err));
+                }
+            }
+        }
+        run.clear();
+        while run.len() < self.limit {
+            let Some(item) = self.pending.pop_front() else { break };
+            debug_assert!(self.out[item.0].is_none(), "failed documents leave no pending windows");
+            run.push(item);
+        }
+    }
+
+    fn complete_window(&mut self, doc: usize, window: D::Window, candidates: Vec<Candidate>) {
+        let acc = self.acc[doc].as_mut().expect("in-flight document has an accumulator");
+        self.driver.fold(doc, acc, window, candidates);
+        self.remaining[doc] -= 1;
+        if self.remaining[doc] == 0 {
+            let finished = self.acc[doc].take().expect("completed document has an accumulator");
+            self.out[doc] = Some(Ok(self.driver.finish(doc, finished)));
+        }
+    }
+
+    fn fail_doc(&mut self, doc: usize, detail: String) {
+        self.acc[doc] = None;
+        self.remaining[doc] = 0;
+        self.pending.retain(|(d, _)| *d != doc);
+        self.out[doc] = Some(Err(self.driver.score_error(detail)));
+    }
+
+    fn abort_remaining(&mut self, detail: &str) {
+        self.pending.clear();
+        for doc in 0..self.out.len() {
+            if self.out[doc].is_none() {
+                self.acc[doc] = None;
+                self.remaining[doc] = 0;
+                self.out[doc] = Some(Err(self.driver.score_error(detail.to_owned())));
+            }
+        }
+    }
+
+    fn checked_score(&mut self, packed: &[&PackedInput]) -> Result<Vec<Vec<Candidate>>, String> {
+        let scored = self.driver.score(packed)?;
+        if scored.len() != packed.len() {
+            return Err(format!("gliner scored {} of a run of {} windows", scored.len(), packed.len()));
+        }
+        Ok(scored)
+    }
+
+    /// Handles a failed run, returning `true` when a poisoned session or
+    /// repeated first-retry failure aborts all remaining documents.
+    fn retry_failed_run(&mut self, run: Vec<(usize, D::Window)>, batch_error: String) -> bool {
+        let first_doc = run[0].0;
+        if run.iter().all(|&(d, _)| d == first_doc) {
+            drop(run);
+            if self.driver.is_poisoned() {
+                self.abort_remaining(&batch_error);
+                return true;
+            }
+            self.fail_doc(first_doc, batch_error);
+            return false;
+        }
+        self.driver.record_batch_error(&batch_error);
+        if self.driver.is_poisoned() {
+            drop(run);
+            self.abort_remaining(&batch_error);
+            return true;
+        }
+        let mut rest = run.into_iter().peekable();
+        let mut first_retry = true;
+        while let Some((doc, first_window)) = rest.next() {
+            let mut own = vec![first_window];
+            while let Some((_, w)) = rest.next_if(|(next_doc, _)| *next_doc == doc) {
+                own.push(w);
+            }
+            let result = {
+                let packed: Vec<&PackedInput> = own.iter().map(AsRef::as_ref).collect();
+                self.checked_score(&packed)
+            };
+            match result {
+                Ok(scored) => {
+                    for (window, candidates) in own.into_iter().zip(scored) {
+                        self.complete_window(doc, window, candidates);
+                    }
+                }
+                Err(retry_error) => {
+                    drop(own);
+                    if self.driver.is_poisoned() || (first_retry && retry_error == batch_error) {
+                        drop(rest);
+                        self.abort_remaining(&retry_error);
+                        return true;
+                    }
+                    self.fail_doc(doc, retry_error);
+                }
+            }
+            first_retry = false;
+        }
+        false
+    }
+}
+
+/// Convenience entry point over pre-packed slice references for unit tests.
+#[cfg(test)]
+pub(crate) fn score_documents(
+    docs: &[Vec<&PackedInput>],
+    limit: usize,
+    score: impl FnMut(&[&PackedInput]) -> Result<Vec<Vec<Candidate>>, String>,
+) -> Vec<Result<Vec<Vec<Candidate>>, String>> {
+    struct SliceBatch<'a, F> {
+        docs: &'a [Vec<&'a PackedInput>],
+        limit: usize,
+        score: F,
+    }
+    impl<'a, F: FnMut(&[&PackedInput]) -> Result<Vec<Vec<Candidate>>, String>> BatchDriver for SliceBatch<'a, F> {
+        type Window = &'a PackedInput;
+        type Acc = Vec<Vec<Candidate>>;
+        type Output = Vec<Vec<Candidate>>;
+        type Error = String;
+
+        fn doc_count(&self) -> usize {
+            self.docs.len()
+        }
+        fn batch_limit(&self) -> usize {
+            self.limit
+        }
+        fn pack(&mut self, doc: usize) -> Result<Vec<Self::Window>, String> {
+            Ok(self.docs[doc].clone())
+        }
+        fn init(&mut self, _doc: usize, window_count: usize) -> Self::Acc {
+            Vec::with_capacity(window_count)
+        }
+        fn fold(&mut self, _doc: usize, acc: &mut Self::Acc, _window: Self::Window, candidates: Vec<Candidate>) {
+            acc.push(candidates);
+        }
+        fn finish(&mut self, _doc: usize, acc: Self::Acc) -> Self::Output {
+            acc
+        }
+        fn score(&mut self, packed: &[&PackedInput]) -> Result<Vec<Vec<Candidate>>, String> {
+            (self.score)(packed)
+        }
+        fn score_error(&mut self, detail: String) -> String {
+            detail
+        }
+    }
+    run_batch(SliceBatch { docs, limit, score })
 }
 
 #[cfg(test)]

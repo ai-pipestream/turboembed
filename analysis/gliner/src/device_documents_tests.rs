@@ -377,3 +377,55 @@ fn a_row_of_the_stride_is_accepted_and_one_past_it_is_refused_before_push() {
     let status = model.encoder_session_status().unwrap();
     assert!(!status.active && !status.poisoned);
 }
+
+#[test]
+fn a_multi_run_batch_across_documents_matches_single_document_annotation() {
+    let schema = schema();
+    let (alone, together) = (Arc::new(model(1, 1)), Arc::new(model(3, 1)));
+    let long_text = "Zoë visited Paris 🙂 and Bob met Carol near Lake Geneva . ".repeat(24);
+    let (long_doc, long_tokens) = words(long_text.trim_end());
+    let long_view = long_doc.require(&Key::<View>::DEFAULT).unwrap();
+    let long_windows =
+        crate::window::pack_windows(&together, &schema, long_view, &long_tokens, None).map_err(String::from).unwrap();
+    assert!(long_windows.len() >= 4, "single document exceeds batch_limit 3: {}", long_windows.len());
+
+    let short_texts = [
+        "Alice visited Paris in May .",
+        "Bob met Carol near Lake Geneva .",
+        "Dana flew to Oslo .",
+        "Erin met Frank in Rome .",
+        "Grace visited Tokyo in June .",
+    ];
+    let shorts: Vec<_> = short_texts.iter().map(|t| words(t)).collect();
+    let (empty_doc, empty_tokens) = empty_document();
+    let (child_doc, child_tokens) = child_document("XZoë met Bob in Rome 🙂 .");
+    let empty_view = empty_doc.require(&Key::<View>::DEFAULT).unwrap();
+    let child_view = child_doc.require(&Key::<View>::named("child")).unwrap();
+    let bad_tokens = Tokens { spans: Spans::new(ViewId(77)), sentence: None };
+
+    let valid_inputs = vec![
+        (shorts[0].0.require(&Key::<View>::DEFAULT).unwrap(), &shorts[0].1, None),
+        (empty_view, &empty_tokens, None),
+        (long_view, &long_tokens, None),
+        (child_view, &child_tokens, None),
+        (shorts[1].0.require(&Key::<View>::DEFAULT).unwrap(), &shorts[1].1, None),
+        (shorts[2].0.require(&Key::<View>::DEFAULT).unwrap(), &shorts[2].1, None),
+        (shorts[3].0.require(&Key::<View>::DEFAULT).unwrap(), &shorts[3].1, None),
+        (shorts[4].0.require(&Key::<View>::DEFAULT).unwrap(), &shorts[4].1, None),
+    ];
+    let single = GlinerAnnotator::new(Arc::clone(&alone), schema.clone());
+    let want: Vec<_> = valid_inputs.iter().map(|&input| single.annotate(input).unwrap()).collect();
+
+    let mut batch_inputs = valid_inputs.clone();
+    batch_inputs.insert(4, (long_view, &bad_tokens, None));
+    let batch = GlinerAnnotator::new(Arc::clone(&together), schema);
+    let mut got = batch.annotate_batch(batch_inputs);
+    assert!(got.remove(4).is_err(), "mismatched token view fails its document alone");
+    assert_eq!(got.len(), want.len());
+    for (i, (got_doc, want_doc)) in got.into_iter().zip(&want).enumerate() {
+        let (entities, decisions) = got_doc.unwrap();
+        round_trip_offsets(valid_inputs[i].0, &entities);
+        same_entities((entities, decisions), want_doc, &format!("multi-run document {i}"));
+    }
+    assert_eq!(batch.batch_run_telemetry(), crate::BatchRunTelemetry::default());
+}
