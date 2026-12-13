@@ -163,25 +163,36 @@ pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
     !tok.bytes().any(|b| b.is_ascii_digit()) && (2..=16).contains(&tok.len()) && with_lowercase(tok, |l| {
         l == DESPUES_NFD || matches!(
             l,
-            "abr" | "abril" | "actual" | "agosto" | "ahora" | "anoche" | "anos" | "anteayer" | "anterior" | "anteriores" | "antes" | "antier"
+            "actual" | "ahora" | "anoche" | "anos" | "anteayer" | "anterior" | "anteriores" | "antes" | "antier"
                 | "anual" | "anuales" | "anualmente" | "ayer" | "año" | "años" | "bimensual" | "bimensuales" | "bimensualmente" | "calendario"
                 | "cada" | "decada" | "decadas" | "decenio" | "decenios" | "desde" | "despues" | "después" | "dia" | "diariamente" | "dias"
-                | "dic" | "diciembre" | "dom" | "domingo" | "domingos" | "día" | "días" | "ene" | "enero" | "escolar" | "esta" | "estas"
+                | "dom" | "domingo" | "domingos" | "día" | "días" | "escolar" | "esta" | "estas"
                 | "este" | "estos"
-                | "febrero" | "finde" | "findes" | "fiscal" | "habil" | "hábil" | "ha\u{0301}bil" | "hasta" | "hora" | "horas" | "hoy" | "hra" | "hras" | "invierno"
-                | "jue" | "jueves" | "julio" | "junio" | "lun" | "lunes" | "madrugada" | "madrugadas" | "martes" | "marzo" | "mayo"
+                | "finde" | "findes" | "fiscal" | "habil" | "hábil" | "ha\u{0301}bil" | "hasta" | "hora" | "horas" | "hoy" | "hra" | "hras" | "invierno"
+                | "jue" | "jueves" | "lun" | "lunes" | "madrugada" | "madrugadas" | "martes"
                 | "mañana" | "mañanas" | "medianoche" | "mediodia" | "mediodía" | "mensual" | "mensuales" | "mensualmente" | "mes" | "meses" | "mie" | "mier"
                 | "miercoles" | "minuto" | "minutos" | "miércoles" | "navidad" | "noche" | "nochebuena" | "noches"
-                | "nochevieja" | "noviembre" | "octubre" | "otoño" | "partir" | "pasada" | "pasadas" | "pasado" | "pasados" | "pascua" | "posterior"
+                | "nochevieja" | "otoño" | "partir" | "pasada" | "pasadas" | "pasado" | "pasados" | "pascua" | "posterior"
                 | "primavera" | "proxima" | "proximas" | "proximo" | "proximos" | "próxima" | "próximas" | "próximo" | "próximos"
                 | "quincena" | "quincenal" | "quincenales" | "quincenalmente" | "quincenas" | "sab" | "sabado" | "sabados" | "seg"
                 | "segundo" | "segundos" | "segs" | "semana" | "semanal" | "semanales" | "semanalmente" | "semanas" | "semestral"
-                | "semestrales" | "semestralmente" | "semestre" | "semestres" | "septiembre" | "set" | "setiembre"
+                | "semestrales" | "semestralmente" | "semestre" | "semestres"
                 | "siguiente" | "siguientes" | "sábado" | "sábados" | "tarde" | "tardes" | "trimestral" | "trimestrales" | "trimestralmente"
                 | "trimestre" | "trimestres" | "ultima" | "ultimas" | "ultimo" | "ultimos" | "verano" | "vie" | "viernes" | "última"
                 | "últimas" | "último" | "últimos"
-        ) || (!sole_english && matches!(l, "ago" | "feb" | "hr" | "hrs" | "jul" | "jun" | "mar" | "may" | "min" | "mins" | "nov" | "oct" | "sep" | "sept"))
+        ) || is_es_month(l, sole_english) || (!sole_english && matches!(l, "hr" | "hrs" | "min" | "mins"))
     })
+}
+
+/// A lowercase Spanish month name or abbreviation. When the text's only
+/// language is English, abbreviations spelled like English words or months
+/// (`mar`, `may`, `sep`) do not count.
+#[rustfmt::skip]
+pub(crate) fn is_es_month(lower: &str, sole_english: bool) -> bool {
+    matches!(lower,
+        "abr" | "abril" | "agosto" | "dic" | "diciembre" | "ene" | "enero" | "febrero" | "julio" | "junio"
+            | "marzo" | "mayo" | "noviembre" | "octubre" | "septiembre" | "set" | "setiembre"
+    ) || (!sole_english && matches!(lower, "ago" | "feb" | "jul" | "jun" | "mar" | "may" | "nov" | "oct" | "sep" | "sept"))
 }
 
 #[rustfmt::skip]
@@ -399,54 +410,24 @@ pub(crate) fn glued_bound_suffix(lower: &str) -> bool {
 
 /// Spanish cardinal number words, for durations (`dos horas`, `tres días`).
 fn is_es_number_word(lower: &str) -> bool {
-    matches!(
-        lower,
-        "cero"
-            | "uno"
-            | "dos"
-            | "tres"
-            | "cuatro"
-            | "cinco"
-            | "seis"
-            | "siete"
-            | "ocho"
-            | "nueve"
-            | "diez"
-            | "once"
-            | "doce"
-            | "trece"
-            | "catorce"
-            | "quince"
-            | "dieciseis"
-            | "dieciséis"
-            | "diecisiete"
-            | "dieciocho"
-            | "diecinueve"
-            | "veinte"
-            | "veintiun"
-            | "veintiún"
-            | "veintiuno"
-            | "veintiuna"
-            | "veintidos"
-            | "veintidós"
-            | "veintitres"
-            | "veintitrés"
-            | "veinticuatro"
-            | "veinticinco"
-            | "veintiseis"
-            | "veintiséis"
-            | "veintisiete"
-            | "veintiocho"
-            | "veintinueve"
-            | "treinta"
-            | "cuarenta"
-            | "cincuenta"
-            | "sesenta"
-            | "setenta"
-            | "ochenta"
-            | "noventa"
-            | "cien"
-            | "ciento"
+    is_es_day_number(lower)
+        || matches!(
+            lower,
+            "cero" | "cuarenta" | "cincuenta" | "sesenta" | "setenta" | "ochenta" | "noventa" | "cien" | "ciento"
+        )
+}
+
+/// A Spanish cardinal from one through thirty. The clock window also
+/// recognizes the multiword day `treinta y uno`.
+#[rustfmt::skip]
+pub(crate) fn is_es_day_number(lower: &str) -> bool {
+    matches!(lower,
+        "uno" | "dos" | "tres" | "cuatro" | "cinco" | "seis" | "siete" | "ocho" | "nueve" | "diez"
+            | "once" | "doce" | "trece" | "catorce" | "quince" | "dieciseis" | "dieciséis"
+            | "diecisiete" | "dieciocho" | "diecinueve" | "veinte" | "veintiun" | "veintiún"
+            | "veintiuno" | "veintiuna" | "veintidos" | "veintidós" | "veintitres" | "veintitrés"
+            | "veinticuatro" | "veinticinco" | "veintiseis" | "veintiséis" | "veintisiete"
+            | "veintiocho" | "veintinueve" | "treinta"
     )
 }
 
