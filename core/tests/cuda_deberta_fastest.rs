@@ -236,7 +236,7 @@ fn fmt_ms(mut ms: Vec<f64>) -> String {
 fn real_bundle_f16_vs_f32_parity_memory_and_speed() {
     let _t = turn();
     let Some(_) = device("real_bundle_f16_vs_f32_parity_memory_and_speed") else { return };
-    let bundle = PathBuf::from(std::env::var("TURBO_TEST_BUNDLE").expect("TURBO_TEST_BUNDLE"));
+    let bundle = turbo_pins::require(PathBuf::from(std::env::var("TURBO_TEST_BUNDLE").expect("TURBO_TEST_BUNDLE")));
     let reps: usize = std::env::var("TURBO_SPEED_RUNS").ok().and_then(|v| v.parse().ok()).unwrap_or(30);
 
     let rt = cuda_support::Rt::new();
