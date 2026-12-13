@@ -1,6 +1,7 @@
 //! A list of Spanish `N <unidad> a partir de <punto>` moves reads each
-//! conjunct as its own day (#3969). The `a` that opens `a partir de` is
-//! the cue itself, not the `a` of a range such as `de lunes a viernes`.
+//! conjunct as its own day (#3969). The `a` of a cue (`a partir de`,
+//! `posterior a`, `anterior al`) is not the `a` of a range such as `de
+//! lunes a viernes`.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -80,6 +81,14 @@ fn each_a_partir_move_in_a_list_is_its_own_day() {
         (
             "3 días después de hoy y 9 días a partir de hoy",
             vec![moved_day("3 días después de hoy", "2026-07-17", "2026-07-18"), nine()],
+        ),
+        (
+            "posterior a hoy y 9 días a partir de hoy",
+            vec![("posterior a hoy".to_owned(), QueryComparisonOp::Gte, Some(day("2026-07-15")), None), nine()],
+        ),
+        (
+            "anterior al lunes, 9 días a partir de hoy",
+            vec![("anterior al lunes".to_owned(), QueryComparisonOp::Lt, None, Some(day("2026-07-20"))), nine()],
         ),
         (
             "3 days from today and 2 days from monday",
