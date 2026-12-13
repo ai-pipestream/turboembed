@@ -89,6 +89,28 @@ fn a_zoo_artifact_that_is_no_encoder_bundle_is_refused() {
 }
 
 #[test]
+fn a_zoo_artifact_of_the_id_does_not_hide_the_model_the_id_names() {
+    // The built-in index's KIND_MODEL entry shares its id with a recipe's
+    // last component: the recipe is served.
+    let recipes = [("example/baai-bge-small-en-v1.5", "{}")];
+    match find("baai-bge-small-en-v1.5", &Index::builtin(), &recipes) {
+        Ok(Found::Recipe(m, _)) => assert_eq!(m, "example/baai-bge-small-en-v1.5"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn an_id_the_zoo_refuses_is_refused_naming_its_licence() {
+    let mut nd = entry("tiny-static-bundle", "tiny-nd");
+    nd.license = turbo_zoo::Licence::CcByNd40;
+    nd.class = turbo_zoo::LicenceClass::Refused;
+    let index = Index::parse(Index::to_canonical_json(&[nd]).as_bytes()).unwrap();
+    assert!(index.list().is_empty(), "the zoo does not list it");
+    let e = find("tiny-nd", &index, RECIPES).unwrap_err();
+    assert!(e.contains("tiny-nd: refused") && e.contains("CC-BY-ND-4.0"), "{e}");
+}
+
+#[test]
 fn an_id_that_names_nothing_is_not_repeated() {
     let hex = "9f3a6c1e0b7d42a8e5f19c3b6d0a7e2f4c8b1d5a9e3f6c20";
     for recipes in [RECIPES, &[]] {

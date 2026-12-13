@@ -105,8 +105,10 @@ bundle path, as does `id` in a `--config` file's model or in
 before it starts (`server/src/catalog/by_id.rs`). The device and
 sessions are still required. The id is, in this order:
 
-1. A zoo artifact id. It must be an encoder bundle entry
-   (`TYPE_ENCODER_BUNDLE`, docs/zoo.md); any other artifact is refused.
+1. A zoo artifact id of an encoder bundle entry (`TYPE_ENCODER_BUNDLE`,
+   docs/zoo.md). An artifact of the id that is not an encoder bundle is
+   refused when the id names no model as below, and an id the index
+   refuses is refused naming its licences.
 2. A model id, such as `BAAI/bge-small-en-v1.5`, or its last component,
    `bge-small-en-v1.5`: the zoo's encoder bundle of that model when the
    index has one, else the bundle tool's catalogue recipe of it
@@ -127,12 +129,17 @@ size, SHA-256 and SHA-512 before it is written, into the zoo cache at
 
 The server seals a catalogue recipe itself only for a static model (the
 potion models), whose reference the bundle tool computes in Rust with no
-container. Its upstream files are fetched over HTTPS at the commit the
-recipe pins, each held to the SHA-256 the recipe pins, then staged,
+container. Its upstream files are fetched over HTTPS from the recipe's
+own address at the commit it pins (not through the catalog's store or
+transport), each held to the SHA-256 the recipe pins, then staged,
 referenced, sealed and verified as `turbo-bundle make` does, in a
 working directory of its own beside the cache (`.partial.<pid>.<n>`,
 removed after), and renamed whole to `bundles/<model>-<sha256>` under the
-zoo home. `<sha256>` is the recipe's own: the recipe pins every file it
+catalog directory, else the zoo home. While it works the start holds a
+lock on `.partial.<pid>.<n>.lock`; a start killed mid-seal leaves its
+directory and an unheld lock, and the next seal removes both. Two starts
+sealing one recipe at once both serve the bundle renamed first.
+`<sha256>` is the recipe's own: the recipe pins every file it
 fetches, the weights among them, so other weights or another recipe
 never share a directory, and a recipe that leaves a file unpinned is
 refused. A start that finds the directory verifies it as `turbo-bundle

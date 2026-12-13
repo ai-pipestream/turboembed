@@ -4,19 +4,19 @@
 //! run in the reference container and is refused before anything is
 //! fetched, naming the bundle tool's command.
 //!
-//! The bundle is kept under the zoo home at `bundles/<model>-<sha256>`,
-//! where `<sha256>` is the recipe's SHA-256: the recipe pins the SHA-256
-//! of every file it fetches, the weights among them, so another recipe or
-//! other weights never share a directory. It is made in a directory of
-//! its own beside it (`.partial.<pid>.<n>`), the upstream files fetched
-//! there and checked against their pins, the bundle staged, referenced,
+//! The bundle is kept under the catalog directory, else the zoo home, at
+//! `bundles/<model>-<sha256>`, where `<sha256>` is the recipe's SHA-256:
+//! the recipe pins the SHA-256 of every file it fetches, the weights among
+//! them, so another recipe or other weights never share a directory. It is
+//! made in a directory of its own beside it (`.partial.<pid>.<n>`, see
+//! `work.rs`), the upstream files fetched there and checked against their
+//! pins, the bundle staged, referenced,
 //! sealed and verified, and only then renamed into place whole. A start
 //! that finds the directory verifies it with the bundle tool's own check
 //! and fetches nothing.
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use turbo_bundle::recipe::Recipe;
 use turbo_zoo::{LicenceClass, Policy, Requirement, Sha256, Url};
@@ -106,39 +106,21 @@ pub(super) fn key(id: &str, json: &str) -> String {
 
 /// Fetches, makes and verifies the bundle in a directory of its own under
 /// `root`, then renames it to `dir`. The directory is removed after,
-/// whether the seal succeeded or not.
+/// whether the seal succeeded or not; one a killed start left is removed
+/// by the next seal's sweep (`work.rs`).
 fn seal(by: &ById<'_>, r: &Recipe, root: &Path, dir: &Path) -> Result<(), String> {
     fs::create_dir_all(root).map_err(|e| format!("{}: {e}", root.display()))?;
-    let work = fresh(root)?;
-    let made = (|| {
-        let upstream = work.join("upstream");
-        let get = |url: &str| {
-            let at: Url = url.parse()?;
-            by.upstream.get(&at, u64::MAX).map_err(|e| format!("GET {url}: {e}"))
-        };
-        turbo_bundle::fetch::download(r, &upstream, &get)?;
-        let staged = work.join("bundle");
-        turbo_bundle::make(r, &upstream, &staged)?;
-        publish(&staged, dir)
-    })();
-    let _ = fs::remove_dir_all(&work);
-    made
-}
-
-/// A new, empty directory under `root` that is this seal's own: the next
-/// `n` when the name is taken, so a directory left by a killed start is
-/// neither used nor removed.
-fn fresh(root: &Path) -> Result<PathBuf, String> {
-    static SEALS: AtomicU64 = AtomicU64::new(0);
-    loop {
-        let n = SEALS.fetch_add(1, Ordering::Relaxed);
-        let work = root.join(format!(".partial.{}.{n}", std::process::id()));
-        match fs::create_dir(&work) {
-            Ok(()) => return Ok(work),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(format!("{}: {e}", work.display())),
-        }
-    }
+    super::work::sweep(root);
+    let work = super::work::Work::new(root)?;
+    let upstream = work.dir.join("upstream");
+    let get = |url: &str| {
+        let at: Url = url.parse()?;
+        by.upstream.get(&at, u64::MAX).map_err(|e| format!("GET {url}: {e}"))
+    };
+    turbo_bundle::fetch::download(r, &upstream, &get)?;
+    let staged = work.dir.join("bundle");
+    turbo_bundle::make(r, &upstream, &staged)?;
+    publish(&staged, dir)
 }
 
 /// Renames the sealed bundle to `dir`. When another start sealed the same

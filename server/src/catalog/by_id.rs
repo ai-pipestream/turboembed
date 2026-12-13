@@ -18,6 +18,8 @@
 
 #[cfg(feature = "full")]
 mod recipe;
+#[cfg(feature = "full")]
+mod work;
 
 #[cfg(feature = "full")]
 pub use recipe::BUNDLES;
@@ -128,20 +130,21 @@ impl ById<'_> {
     }
 }
 
-/// The model `id` names: a zoo artifact of that id, else the one model
-/// whose id is `id` or whose id's last component is `id`, as a zoo
+/// The model `id` names: a zoo encoder bundle of that id, else the one
+/// model whose id is `id` or whose id's last component is `id`, as a zoo
 /// encoder bundle when the index has one, else as a catalogue recipe. Two
 /// models of that last component, or two zoo bundles of one model, are
-/// refused by name; a zoo artifact that is not an encoder bundle is
-/// refused too. An id naming nothing is not repeated: it may be text
-/// pasted into the wrong flag (config/refused.rs).
+/// refused by name. A zoo artifact of that id that is not an encoder
+/// bundle is refused when no model is named by it, and an id the index
+/// refuses is refused naming its licences. An id naming nothing is not
+/// repeated: it may be text pasted into the wrong flag (config/refused.rs).
 pub fn find<'a>(id: &str, index: &'a Index, recipes: &[(&'a str, &'a str)]) -> Result<Found<'a>, String> {
-    if let Ok(a) = index.get(id) {
-        if a.model_type == ModelType::EncoderBundle {
-            return Ok(Found::Bundle(a));
-        }
-        return Err(format!("{id}: the zoo lists it as {} {}, not an encoder bundle to serve", a.kind, a.format));
-    }
+    let other = match index.get(id) {
+        Ok(a) if a.model_type == ModelType::EncoderBundle => return Ok(Found::Bundle(a)),
+        Ok(a) => Some(a),
+        Err(e @ turbo_zoo::ZooError::Refused { .. }) => return Err(e.to_string()),
+        Err(_) => None,
+    };
     let bundles: Vec<&'a Artifact> = index.list().iter().filter(|a| a.model_type == ModelType::EncoderBundle).collect();
     let model_of = |a: &'a Artifact| a.bundle.as_ref().map_or("", |b| b.model.as_str());
     let mut names: Vec<&'a str> = bundles.iter().map(|a| model_of(a)).chain(recipes.iter().map(|(m, _)| *m)).collect();
@@ -151,6 +154,12 @@ pub fn find<'a>(id: &str, index: &'a Index, recipes: &[(&'a str, &'a str)]) -> R
     let model = match names.as_slice() {
         [one] => *one,
         [] => {
+            if let Some(a) = other {
+                return Err(format!(
+                    "{id}: the zoo lists it as {} {}, not an encoder bundle to serve",
+                    a.kind, a.format
+                ));
+            }
             let build = if recipes.is_empty() { "; this build seals no catalogue recipe" } else { "" };
             return Err(format!(
                 "--model id ({} bytes, not shown) names no zoo encoder bundle and no catalogue recipe \

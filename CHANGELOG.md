@@ -274,8 +274,8 @@ commit before them must be regenerated where a line says
   id, model id or that id's last component: a zoo encoder bundle is
   fetched into the zoo cache with every file checked by size, SHA-256
   and SHA-512, and a catalogue recipe of a static model is fetched at its
-  pinned commit and sealed once under the zoo home's `bundles/`; a
-  second start fetches nothing. A model whose licence or terms need
+  pinned commit and sealed once under `bundles/` in the catalog
+  directory, else the zoo home; a second start fetches nothing. A model whose licence or terms need
   acceptance is refused before any fetch, on every start, unless `$USER`
   accepted them in the catalog's acceptance file, or the new
   `--accept-terms` flag records it (docs/kserve.md, Serving a model by

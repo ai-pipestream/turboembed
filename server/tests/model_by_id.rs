@@ -183,3 +183,78 @@ fn a_cached_bundle_that_no_longer_verifies_is_refused_by_name() {
     assert!(e.contains("does not verify") && e.contains("remove it to seal it again"), "{e}");
     assert_eq!(server.gets(), 3, "a bad cache is not fetched over");
 }
+
+/// The cache directory of the stand-in recipe `recipe`.
+fn key(recipe: &str) -> String {
+    format!("turbo-testdata-tiny-bert-static-16-{}", turbo_zoo::Sha256::of(recipe.as_bytes()))
+}
+
+#[test]
+fn a_seal_removes_what_a_killed_start_left_and_keeps_a_live_seals_directory() {
+    let home = home("sweep");
+    let (files, recipe) = repository(|_| {});
+    let recipes = [(MODEL, recipe.as_str())];
+    let root = home.join(BUNDLES);
+    std::fs::create_dir_all(&root).unwrap();
+    // A start killed mid-download: part of the weights, and a lock file
+    // nobody holds now that its process is gone.
+    let dead = root.join(".partial.4000000.0");
+    std::fs::create_dir_all(dead.join("upstream")).unwrap();
+    std::fs::write(dead.join("upstream/model.safetensors"), b"part of the weights").unwrap();
+    std::fs::write(root.join(".partial.4000000.0.lock"), b"").unwrap();
+    // One killed after removing its directory: the lock file alone.
+    std::fs::write(root.join(".partial.4000001.3.lock"), b"").unwrap();
+    // A seal still running in another start holds its lock.
+    std::fs::create_dir_all(root.join(".partial.4000002.0/upstream")).unwrap();
+    let held = std::fs::File::create(root.join(".partial.4000002.0.lock")).unwrap();
+    held.lock().unwrap();
+    // A name no seal makes is not a seal's, whatever it holds.
+    std::fs::create_dir_all(root.join(".partial.x")).unwrap();
+    std::fs::write(root.join(".partial.x.lock"), b"").unwrap();
+
+    let server = Loopback::serve(files);
+    let online = ToLoopback::new(HF, &server);
+    let cat = catalog(&home, Index::builtin(), Unreachable::default());
+    by(&cat, &recipes, &online, Some("alice"), false).resolve(MODEL).unwrap();
+    let want = [".partial.4000002.0", ".partial.4000002.0.lock", ".partial.x", ".partial.x.lock", &key(&recipe)];
+    assert_eq!(names(&root), want);
+    drop(held);
+}
+
+/// Holds the first two requests until both have come, so two starts are
+/// both past the cache check and both sealing when either fetches.
+struct BothSealing<'a> {
+    online: &'a ToLoopback,
+    asks: std::sync::atomic::AtomicUsize,
+    both: std::sync::Barrier,
+}
+
+impl turbo_zoo::Transport for BothSealing<'_> {
+    fn get(&self, url: &turbo_zoo::Url, size: u64) -> Result<Vec<u8>, String> {
+        if self.asks.fetch_add(1, Ordering::SeqCst) < 2 {
+            self.both.wait();
+        }
+        self.online.get(url, size)
+    }
+}
+
+#[test]
+fn two_starts_sealing_one_recipe_at_once_both_serve_the_bundle_that_was_renamed_first() {
+    let home = home("race");
+    let (files, recipe) = repository(|_| {});
+    let recipes = [(MODEL, recipe.as_str())];
+    let server = Loopback::serve(files);
+    let online = ToLoopback::new(HF, &server);
+    let gate = BothSealing { online: &online, asks: Default::default(), both: std::sync::Barrier::new(2) };
+    let cat = catalog(&home, Index::builtin(), Unreachable::default());
+    let [a, b] = std::thread::scope(|s| {
+        let start = || s.spawn(|| by(&cat, &recipes, &gate, Some("alice"), false).resolve(MODEL));
+        let (a, b) = (start(), start());
+        [a.join().unwrap(), b.join().unwrap()]
+    });
+    assert_eq!(server.gets(), 6, "each start fetched all three files: neither found the other's bundle");
+    let (a, b) = (a.unwrap(), b.unwrap());
+    assert_eq!(a, b);
+    assert_eq!(names(&home.join(BUNDLES)), vec![key(&recipe)], "one bundle, and both working directories are gone");
+    turbo_bundle::seal::verify(&a).unwrap();
+}
