@@ -24,8 +24,9 @@
 //!   used when it has them (complete, on the view, made from it alone):
 //!   the first tokens in document order with the sentences they index,
 //!   else the first sentences. Otherwise the view is split by the rule
-//!   sentence detector (for the language of the view's or an ancestor
-//!   view's `turbo:language` layer, else the request's `quality_language`,
+//!   sentence detector (for the language of a complete `turbo:language`
+//!   layer on the view or an ancestor view whose text and layer lineage
+//!   may leave under the disclosure, else the request's `quality_language`,
 //!   else `"en"`) and the UAX #29 word tokenizer. Placeholders and
 //!   structure are read under the same rule and never made here.
 //!
@@ -48,7 +49,9 @@ use turbo_normalize_layers::{Artifacts, Noise, Placeholders, TextQualityAnnotato
 use turbo_sentdetect::RuleSentenceDetector;
 use turbo_tokenize::uax29::UntypedWordTokenizer;
 
+use super::bad;
 use super::gate::Gate;
+use crate::api::Failure;
 use crate::results::disclosure::Disclosure;
 
 /// The instance name of every layer measured here on the source view.
@@ -76,29 +79,38 @@ pub(crate) fn is_valid_language_tag(tag: &str) -> bool {
         && parts.all(|p| (1..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
-/// Validates a caller-supplied `quality_language` field: empty means unset
-/// (`Ok(None)`), while malformed or control-character strings are refused.
-pub(crate) fn check_quality_language(raw: &str) -> Result<Option<&str>, String> {
+fn is_undetermined(tag: &str) -> bool {
+    tag.split(['-', '_']).next().is_some_and(|primary| primary.eq_ignore_ascii_case("und"))
+}
+
+fn check_language_tag<'a>(what: &str, raw: &'a str) -> Result<Option<&'a str>, String> {
     if raw.is_empty() {
         return Ok(None);
     }
     if raw.len() > MAX_QUALITY_LANGUAGE_BYTES || raw.chars().any(char::is_control) {
         return Err(format!(
-            "quality_language ({} bytes) must be at most {MAX_QUALITY_LANGUAGE_BYTES} bytes without control characters",
+            "{what} ({} bytes) must be at most {MAX_QUALITY_LANGUAGE_BYTES} bytes without control characters",
             raw.len()
         ));
     }
     let tag = raw.trim();
     if tag != raw || !is_valid_language_tag(tag) {
-        return Err(format!("quality_language ({} bytes) is not a valid BCP 47 or ISO 639 language tag", raw.len()));
+        return Err(format!("{what} ({} bytes) is not a valid BCP 47 or ISO 639 language tag", raw.len()));
     }
     Ok(Some(tag))
+}
+
+/// Validates a caller-supplied `quality_language` field: empty means unset
+/// (`Ok(None)`), while malformed or control-character strings are refused.
+pub(crate) fn check_quality_language(raw: &str) -> Result<Option<&str>, String> {
+    check_language_tag("quality_language", raw)
 }
 
 /// One view of a document, and how to tell what was made from it alone.
 struct Site<'a> {
     doc: &'a Document,
-    /// Under full disclosure: only its lineage walk is used.
+    /// Enforces the answer's PII disclosure when consulting `turbo:language`
+    /// and supplies the lineage walk for `holds` and `own`.
     gate: &'a Gate,
     view: ViewId,
 }
@@ -137,36 +149,54 @@ impl Site<'_> {
 
     /// Resolves the language for the fallback rule sentence detector on
     /// `self.view`: a complete `turbo:language` layer on `self.view` or on
-    /// an ancestor view up to `ViewId::SOURCE` (preferring the default
-    /// instance on each view), then `fallback`, then `"en"`.
-    fn language<'b>(&'b self, fallback: Option<&'b str>) -> &'b str {
-        let best_of = |k: KeyId| -> Option<&'b str> {
+    /// an ancestor view whose text and layer lineage may leave under the
+    /// disclosure (preferring the default instance on each view), treating
+    /// empty and undetermined (`und`) codes as absent and refusing malformed
+    /// tags; then `fallback`, then `"en"`.
+    fn language<'b>(&'b self, fallback: Option<&'b str>) -> Result<&'b str, Failure> {
+        let best_of = |k: KeyId| -> Result<Option<&'b str>, Failure> {
             if !matches!(self.doc.status(k), Some(Status::Complete)) {
-                return None;
+                return Ok(None);
             }
-            let (code, _) = self.doc.get_key(&Key::<Language>::named(k.name))?.best()?;
-            let trimmed = code.trim();
-            is_valid_language_tag(trimmed).then_some(trimmed)
+            let Some((code, _)) = self.doc.get_key(&Key::<Language>::named(k.name)).and_then(Language::best) else {
+                return Ok(None);
+            };
+            let what = if k.name.is_empty() {
+                Cow::Borrowed(Language::ID)
+            } else {
+                Cow::Owned(format!("{} instance {:?}", Language::ID, k.name))
+            };
+            match check_language_tag(&what, code).map_err(bad)? {
+                Some(tag) if !is_undetermined(tag) => Ok(Some(tag)),
+                _ => Ok(None),
+            }
         };
         let mut cur = Some(self.view);
         while let Some(v) = cur {
-            let def = Key::<Language>::DEFAULT.id();
-            if self.doc.present(def)
-                && self.gate.measured(self.doc, def).view == v
-                && let Some(code) = best_of(def)
-            {
-                return code;
-            }
-            for k in self.doc.layers().filter(|k| k.ty == TypeId::of::<Language>() && !k.name.is_empty()) {
-                if self.gate.measured(self.doc, k).view == v
-                    && let Some(code) = best_of(k)
-                {
-                    return code;
+            if self.gate.view_text(self.doc, v) {
+                let def = Key::<Language>::DEFAULT.id();
+                if self.doc.present(def) {
+                    let m = self.gate.measured(self.doc, def);
+                    if m.view == v
+                        && m.given
+                        && let Some(code) = best_of(def)?
+                    {
+                        return Ok(code);
+                    }
+                }
+                for k in self.doc.layers().filter(|k| k.ty == TypeId::of::<Language>() && !k.name.is_empty()) {
+                    let m = self.gate.measured(self.doc, k);
+                    if m.view == v
+                        && m.given
+                        && let Some(code) = best_of(k)?
+                    {
+                        return Ok(code);
+                    }
                 }
             }
             cur = view_of(self.doc, v).and_then(View::parent);
         }
-        fallback.unwrap_or(DEFAULT_QUALITY_LANGUAGE)
+        Ok(fallback.unwrap_or(DEFAULT_QUALITY_LANGUAGE))
     }
 }
 
@@ -194,12 +224,12 @@ pub(super) fn measured<'a>(
     target: ViewId,
     disclosure: &Disclosure,
     fallback_language: Option<&str>,
-) -> Cow<'a, Document> {
+) -> Result<Cow<'a, Document>, Failure> {
     let mut out = Cow::Borrowed(doc);
     if doc.layers().any(|k| k.name == ORIGINAL || k.name == REWRITTEN) {
-        return out;
+        return Ok(out);
     }
-    let gate = Gate::new(doc, &Disclosure::FULL);
+    let gate = Gate::new(doc, disclosure);
     let views = [Some(ViewId::SOURCE), Some(target).filter(|t| *t != ViewId::SOURCE)];
     for view in views.into_iter().flatten().filter(|v| disclosure.view_text(doc, *v)) {
         let Some(text) = view_name(doc, view) else { continue };
@@ -219,11 +249,15 @@ pub(super) fn measured<'a>(
         if need_text || need_span {
             let held = site.own::<Tokens>();
             let paired = held.and_then(|tokens| site.sentences_of(tokens));
-            let sentences = paired.or_else(|| site.own::<Sentences>()).unwrap_or_else(|| {
-                let lang = site.language(fallback_language);
-                let _ = Bound::new(RuleSentenceDetector::new(lang)).read(0, text).write(0, name).run_one(out.to_mut());
-                name
-            });
+            let sentences = match paired.or_else(|| site.own::<Sentences>()) {
+                Some(s) => s,
+                None => {
+                    let lang = site.language(fallback_language)?;
+                    let _ =
+                        Bound::new(RuleSentenceDetector::new(lang)).read(0, text).write(0, name).run_one(out.to_mut());
+                    name
+                }
+            };
             let tokens = held.unwrap_or_else(|| {
                 let step = Bound::new(UntypedWordTokenizer::default()).read(0, text).read(1, sentences).write(0, name);
                 let _ = step.run_one(out.to_mut());
@@ -246,5 +280,5 @@ pub(super) fn measured<'a>(
             }
         }
     }
-    out
+    Ok(out)
 }

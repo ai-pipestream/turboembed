@@ -239,8 +239,9 @@ pub struct SearchProjectionAsk<'a> {
     pub measure_quality: bool,
     /// Optional BCP 47 or ISO 639 language tag for the fallback rule
     /// sentence detector when `measure_quality` splits a view with no
-    /// sentences and tokens of its own and `doc` carries no `turbo:language`
-    /// layer on that view or an ancestor view. Empty uses `"en"`.
+    /// sentences and tokens of its own and `doc` carries no determined
+    /// `turbo:language` layer on that view or an ancestor view whose text
+    /// and layer lineage may leave under `disclosure`. Empty uses `"en"`.
     pub quality_language: &'a str,
 }
 
@@ -282,7 +283,7 @@ pub fn document_to_search_projection_asked(
     let (input, result) = identity::identities(doc, binding, &graph_bytes, disclosure);
     let views = identity::views(doc, disclosure);
     let measured = if measure_quality {
-        measure::measured(doc, target_view, disclosure, fallback_language)
+        measure::measured(doc, target_view, disclosure, fallback_language)?
     } else {
         Cow::Borrowed(doc)
     };

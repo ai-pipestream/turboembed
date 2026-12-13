@@ -95,8 +95,9 @@ export type ProjectSearchDocumentRequest = Message<"turbo.result.v1.ProjectSearc
    * other target view). An instance already measured on the view alone is
    * reused, in any state, and that kind is not measured again. A view with
    * no sentences or tokens of its own is split by the rule sentence detector
-   * (using the view's or an ancestor view's turbo:language layer, else
-   * `quality_language`, else `"en"`) and the UAX #29 word tokenizer first.
+   * (using a complete, determined `turbo:language` layer on that view or an
+   * ancestor view whose text and layer lineage may leave under `pii_output`,
+   * else `quality_language`, else `"en"`) and the UAX #29 word tokenizer first.
    * The cost is one pass of each missing step over each of the two texts; a
    * document measured on both views pays nothing. The instances exist for
    * this answer only: they are not in the graph the result identity names
@@ -113,8 +114,10 @@ export type ProjectSearchDocumentRequest = Message<"turbo.result.v1.ProjectSearc
   /**
    * Optional BCP 47 or ISO 639 language tag for the fallback rule sentence
    * split when `measure_quality` splits a view that holds no complete
-   * sentences and tokens of its own and the document holds no complete
-   * `turbo:language` layer on that view or an ancestor view. Empty uses `"en"`.
+   * sentences and tokens of its own and the document holds no complete,
+   * determined (non-empty, non-`und`) `turbo:language` layer on that view or
+   * an ancestor view whose text and layer lineage may leave under
+   * `pii_output`. Empty uses `"en"`.
    *
    * @generated from field: string quality_language = 9;
    */

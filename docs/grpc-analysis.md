@@ -1156,13 +1156,16 @@ instance measured on that view from that view alone:
   steps do, into instances of the same name. Sentences or tokens carried
   over from another view are never read: a figure made with them would
   be a figure of that other text. The fallback rule sentence detector
-  chooses its language in priority order: a complete `turbo:language`
-  layer on the measured view or on an ancestor view up to the source,
-  then `ProjectSearchDocumentRequest.quality_language` (refusing
-  malformed or control-character tags with `TURBO_E_INVALID_ARGUMENT`),
-  then `"en"`. A valid language code with no rule set falls back to the
-  root rules (`und`), and the sentence detector's
-  `ModelProvenance.config_hash` records which rules ran.
+  chooses its language in priority order: a complete, determined
+  (non-empty, non-`und`) `turbo:language` layer on the measured view or
+  on an ancestor view up to the source whose text and layer lineage may
+  leave under the disclosure (refusing malformed tags on consulted
+  layers with `TURBO_E_INVALID_ARGUMENT`), then
+  `ProjectSearchDocumentRequest.quality_language` (refusing malformed or
+  control-character tags with `TURBO_E_INVALID_ARGUMENT`), then `"en"`. A
+  valid language code with no rule set falls back to the root rules
+  (`und`), and the sentence detector's `ModelProvenance.config_hash`
+  records which rules ran.
 - An instance already measured on the view from the view alone is
   reused in whatever state it is in, and its kind is not measured
   again: a failed pipeline step stays the view's `FAILED` answer. A copy

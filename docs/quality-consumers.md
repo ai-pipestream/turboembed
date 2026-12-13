@@ -139,9 +139,11 @@ Where the figures come from:
   in any state, and reuses a view's own complete sentences and tokens.
   A view without them is split by the rule sentence detector and the
   UAX #29 word tokenizer. The fallback rule sentence detector chooses
-  its language from a complete `turbo:language` layer on the measured
-  view or on an ancestor view up to the source, then the request's
-  `quality_language` (`SearchProjectionAsk::quality_language`,
+  its language from a complete, determined (non-empty, non-`und`)
+  `turbo:language` layer on the measured view or on an ancestor view up
+  to the source whose text and layer lineage may leave under the
+  disclosure (refusing malformed tags on consulted layers), then the
+  request's `quality_language` (`SearchProjectionAsk::quality_language`,
   `--sink-search-quality-language`), then `"en"`; a valid language code
   with no dedicated rule set falls back to the root rules (`und`), and
   `ModelProvenance.config_hash` records which rules ran. That is at most

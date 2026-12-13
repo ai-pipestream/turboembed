@@ -8,12 +8,14 @@ mod fixture;
 
 use fixture::*;
 use prost::Message;
-use turbo_analysis::{Annotator, Bound, Document, Error, Key, Provenance, Span, View, ViewId};
+use turbo_analysis::export::{DocumentGraph, export, import};
+use turbo_analysis::{Annotator, Bound, Document, Error, Key, KeyId, Provenance, Span, View, ViewId};
 use turbo_analysis_layers::{Language, QualityMetrics, SpanQuality, Strs, TextQuality};
 use turbo_kserve::api::TURBO_E_INVALID_ARGUMENT;
 use turbo_kserve::offsets::{OffsetMode, Offsetter};
 use turbo_kserve::proto::result::SearchDocumentProjection;
 use turbo_kserve::results::disclosure::Disclosure;
+use turbo_kserve::results::document::codecs;
 use turbo_kserve::results::search_projection::measure::{ORIGINAL, REWRITTEN as REWRITTEN_NAME};
 use turbo_kserve::results::search_projection::{
     SearchProjectionAsk, document_to_search_projection_asked, project_search_document_under,
@@ -22,7 +24,7 @@ use turbo_kserve::results::search_projection::{
 use turbo_normalize::artifacts::ArtifactDetector;
 use turbo_normalize::noise::NoiseScorer;
 use turbo_normalize_layers::TextQualityAnnotator;
-use turbo_pii::rewrite::REDACTED;
+use turbo_pii::rewrite::{MASKED, REDACTED};
 use turbo_sentdetect::RuleSentenceDetector;
 use turbo_tokenize::uax29::UntypedWordTokenizer;
 
@@ -34,15 +36,25 @@ fn strs(items: &[&str]) -> Strs {
     out
 }
 
-fn add_language(doc: &mut Document, instance: &'static str, view_instance: &'static str, codes: &[&str]) {
-    let reads = vec![Key::<View>::named(view_instance).id()];
-    let scores = vec![0.99; codes.len()];
+fn add_language_scores(
+    doc: &mut Document,
+    instance: &'static str,
+    reads: Vec<KeyId>,
+    codes: &[&str],
+    scores: Vec<f64>,
+) {
     doc.add(
         &Key::<Language>::named(instance),
         Language { code: strs(codes), score: scores },
         Provenance { reads, ..Provenance::by("test:lang") },
     )
     .unwrap();
+}
+
+fn add_language(doc: &mut Document, instance: &'static str, view_instance: &'static str, codes: &[&str]) {
+    let reads = vec![Key::<View>::named(view_instance).id()];
+    let scores = vec![0.99; codes.len()];
+    add_language_scores(doc, instance, reads, codes, scores);
 }
 
 fn ask_with_lang(
@@ -236,16 +248,31 @@ fn fallback_sentence_split_follows_document_language_then_request_then_english()
         assert_ne!(sentdetect_hash(&p, 1), sentdetect_hash(&default_proj, 1), "{tag}");
     }
 
-    // Priority 1 > Priority 2: a Language layer on the document's source view
-    // ("deu", as turbo-langdetect writes it) overrides request quality_language.
+    // Priority 1 > Priority 2 when the view's text may leave: under Full
+    // disclosure a source Language layer ("deu") overrides request
+    // quality_language ("en") on both source and child rewrite views.
     let mut with_source_lang = base_doc.clone();
     add_language(&mut with_source_lang, "", "", &["deu", "eng"]);
-    let from_doc_lang = ask_with_lang(&with_source_lang, REWRITE, OffsetMode::Utf8, &REWRITTEN, "en");
-    assert_eq!(one(&from_doc_lang, 1, TEXT_QUALITY).metrics, one(&want_de, 0, TEXT_QUALITY).metrics);
-    assert_eq!(sentdetect_hash(&from_doc_lang, 1), RuleSentenceDetector::new("de").config_hash());
+    let from_full_doc_lang = ask_with_lang(&with_source_lang, REWRITE, OffsetMode::Utf8, &Disclosure::FULL, "en");
+    assert_eq!(sentdetect_hash(&from_full_doc_lang, 0), RuleSentenceDetector::new("de").config_hash());
+    assert_eq!(sentdetect_hash(&from_full_doc_lang, 1), RuleSentenceDetector::new("de").config_hash());
+    assert_eq!(one(&from_full_doc_lang, 1, TEXT_QUALITY).metrics, one(&want_de, 0, TEXT_QUALITY).metrics);
 
-    // View-scoped Language layer on the measured rewrite view overrides the
-    // source view's Language layer for that view alone.
+    // Under REWRITTEN_ONLY the source view is withheld, so a source Language
+    // layer must NOT shape the rewrite measurement; selection falls through to
+    // request quality_language or "en".
+    let rw_ignores_withheld_src = ask_with_lang(&with_source_lang, REWRITE, OffsetMode::Utf8, &REWRITTEN, "");
+    assert_eq!(sentdetect_hash(&rw_ignores_withheld_src, 1), RuleSentenceDetector::new("en").config_hash());
+    assert_eq!(one(&rw_ignores_withheld_src, 1, TEXT_QUALITY).metrics, one(&want_en, 0, TEXT_QUALITY).metrics);
+    let rw_uses_request_over_withheld_src =
+        ask_with_lang(&with_source_lang, REWRITE, OffsetMode::Utf8, &REWRITTEN, "en");
+    assert_eq!(sentdetect_hash(&rw_uses_request_over_withheld_src, 1), RuleSentenceDetector::new("en").config_hash());
+    let rw_uses_de_request = ask_with_lang(&with_source_lang, REWRITE, OffsetMode::Utf8, &REWRITTEN, "de");
+    assert_eq!(sentdetect_hash(&rw_uses_de_request, 1), RuleSentenceDetector::new("de").config_hash());
+
+    // View-scoped Language layer on the disclosed rewrite view overrides both
+    // the source view's Language layer and request quality_language, under both
+    // Full and REWRITTEN_ONLY disclosure.
     let pl_source = format!("Spotkali\u{15b}my np. Kowalskiego pod {EMAIL} dzisiaj. Potem poszli\u{15b}my.");
     let mut view_lang_doc = unmeasured_text(pl_source, false);
     add_language(&mut view_lang_doc, "", "", &["eng"]);
@@ -254,10 +281,149 @@ fn fallback_sentence_split_follows_document_language_then_request_then_english()
     let want_pl_as_en = standalone_measured(view_lang_doc.text(REWRITE), "en");
     assert_ne!(one(&want_pl, 0, TEXT_QUALITY).metrics, one(&want_pl_as_en, 0, TEXT_QUALITY).metrics);
 
-    let both = ask_with_lang(&view_lang_doc, REWRITE, OffsetMode::Utf8, &Disclosure::FULL, "de");
-    assert_eq!(sentdetect_hash(&both, 0), RuleSentenceDetector::new("en").config_hash());
-    assert_eq!(sentdetect_hash(&both, 1), RuleSentenceDetector::new("pl").config_hash());
-    assert_eq!(one(&both, 1, TEXT_QUALITY).metrics, one(&want_pl, 0, TEXT_QUALITY).metrics);
+    for disclosure in [Disclosure::FULL, REWRITTEN] {
+        let proj = ask_with_lang(&view_lang_doc, REWRITE, OffsetMode::Utf8, &disclosure, "de");
+        if disclosure == Disclosure::FULL {
+            assert_eq!(sentdetect_hash(&proj, 0), RuleSentenceDetector::new("en").config_hash());
+        }
+        assert_eq!(sentdetect_hash(&proj, 1), RuleSentenceDetector::new("pl").config_hash());
+        assert_eq!(one(&proj, 1, TEXT_QUALITY).metrics, one(&want_pl, 0, TEXT_QUALITY).metrics);
+    }
+
+    // A Language layer sitting on the rewrite view whose provenance also reads
+    // a withheld source layer is withheld under REWRITTEN_ONLY and ignored.
+    let mut derived_rw_lang = unmeasured_text(base_doc.text(ViewId::SOURCE).to_owned(), false);
+    add_language_scores(
+        &mut derived_rw_lang,
+        "copied_lang",
+        vec![REDACTED.id(), Key::<Language>::DEFAULT.id()],
+        &["deu"],
+        vec![0.99],
+    );
+    let rw_derived = ask_with_lang(&derived_rw_lang, REWRITE, OffsetMode::Utf8, &REWRITTEN, "en");
+    assert_eq!(sentdetect_hash(&rw_derived, 1), RuleSentenceDetector::new("en").config_hash());
+    assert_eq!(one(&rw_derived, 1, TEXT_QUALITY).metrics, one(&want_en, 0, TEXT_QUALITY).metrics);
+}
+
+#[test]
+fn withheld_source_language_does_not_shape_rewritten_only_projection() {
+    let make = |addr: &str, codes: &[&str]| {
+        let text = format!("Wir trafen uns am 12. Juni unter {addr} im B\u{fc}ro. Dann gingen wir.");
+        let mut doc = unmeasured_text(text, true);
+        add_language(&mut doc, "", "", codes);
+        doc
+    };
+    let doc_de = make("alice.planted@example.com", &["deu"]);
+    let doc_en = make("bobby.crafted@example.com", &["eng"]);
+    let doc_bad = make("carol.example@example.com", &["12345"]);
+    let masked = ViewId(2);
+    assert_eq!(doc_de.text(REWRITE), doc_en.text(REWRITE));
+    assert_eq!(doc_de.text(masked), doc_en.text(masked));
+    assert_eq!(doc_de.text(masked), doc_bad.text(masked));
+    assert_eq!(doc_de.get_key(&MASKED).unwrap().id(), masked);
+
+    let full_de = ask_with_lang(&doc_de, masked, OffsetMode::Utf8, &Disclosure::FULL, "");
+    let full_en = ask_with_lang(&doc_en, masked, OffsetMode::Utf8, &Disclosure::FULL, "");
+    assert_ne!(sentdetect_hash(&full_de, 2), sentdetect_hash(&full_en, 2));
+    assert_ne!(one(&full_de, 2, TEXT_QUALITY).metrics, one(&full_en, 2, TEXT_QUALITY).metrics);
+
+    for target in [REWRITE, masked] {
+        for req_lang in ["", "de", "en"] {
+            let expected_lang = if req_lang.is_empty() { "en" } else { req_lang };
+            let expected_hash = RuleSentenceDetector::new(expected_lang).config_hash();
+            let proj_de = ask_with_lang(&doc_de, target, OffsetMode::Utf8, &REWRITTEN, req_lang);
+            let proj_en = ask_with_lang(&doc_en, target, OffsetMode::Utf8, &REWRITTEN, req_lang);
+            let proj_bad = ask_with_lang(&doc_bad, target, OffsetMode::Utf8, &REWRITTEN, req_lang);
+
+            assert_eq!(proj_de.encode_to_vec(), proj_en.encode_to_vec(), "view {} lang {req_lang:?}", target.0);
+            assert_eq!(proj_de.encode_to_vec(), proj_bad.encode_to_vec(), "view {} lang {req_lang:?}", target.0);
+            assert_eq!(sentdetect_hash(&proj_de, u32::from(target.0)), expected_hash);
+            assert_eq!(one(&proj_de, u32::from(target.0), TEXT_QUALITY).lineage_views, [u32::from(target.0)]);
+
+            let mut req = request(&doc_de, true);
+            req.view = u32::from(target.0);
+            req.quality_language = req_lang.to_owned();
+            let rpc_de = project_search_document_under(&req, REWRITE_ONLY).unwrap();
+            req.graph = export(&doc_en, codecs()).unwrap().to_bytes().unwrap();
+            let rpc_en = project_search_document_under(&req, REWRITE_ONLY).unwrap();
+            assert_eq!(rpc_de.encode_to_vec(), rpc_en.encode_to_vec());
+            assert_eq!(rpc_de.encode_to_vec(), proj_de.encode_to_vec());
+        }
+    }
+}
+
+#[test]
+fn fallback_sentence_split_treats_undetermined_as_absent_and_refuses_malformed_stored_tags() {
+    let de_source = format!("Wir trafen uns am 12. Juni unter {EMAIL} im B\u{fc}ro. Dann gingen wir.");
+    let base_doc = unmeasured_text(de_source, false);
+    let rw_text = base_doc.text(REWRITE);
+    let want_de = standalone_measured(rw_text, "de");
+    let want_en = standalone_measured(rw_text, "en");
+    let und_hash = RuleSentenceDetector::new("und").config_hash();
+    let de_hash = RuleSentenceDetector::new("de").config_hash();
+    let en_hash = RuleSentenceDetector::new("en").config_hash();
+    assert_ne!(und_hash, de_hash);
+    assert_ne!(und_hash, en_hash);
+
+    // Undetermined (`und`, case-insensitive, at score 0.0 as written by
+    // turbo-langspan's ScriptDetector) and empty best codes are treated as
+    // absent, falling through to ancestor, request quality_language, then "en".
+    for tag in ["und", "UND", "und-Latn", ""] {
+        let mut src_und = base_doc.clone();
+        add_language_scores(&mut src_und, "", vec![Key::<View>::DEFAULT.id()], &[tag], vec![0.0]);
+
+        let with_req_de = ask_with_lang(&src_und, REWRITE, OffsetMode::Utf8, &Disclosure::FULL, "de");
+        assert_eq!(sentdetect_hash(&with_req_de, 1), de_hash, "{tag:?}");
+        assert_eq!(one(&with_req_de, 1, TEXT_QUALITY).metrics, one(&want_de, 0, TEXT_QUALITY).metrics, "{tag:?}");
+
+        let without_req = ask_with_lang(&src_und, REWRITE, OffsetMode::Utf8, &Disclosure::FULL, "");
+        assert_eq!(sentdetect_hash(&without_req, 1), en_hash, "{tag:?}");
+        assert_eq!(one(&without_req, 1, TEXT_QUALITY).metrics, one(&want_en, 0, TEXT_QUALITY).metrics, "{tag:?}");
+
+        // Child view with `und` falls through to disclosed ancestor language,
+        // or to request quality_language / "en" under REWRITTEN_ONLY.
+        let mut rw_und = base_doc.clone();
+        add_language(&mut rw_und, "", "", &["deu"]);
+        add_language_scores(&mut rw_und, "rw_lang", vec![REDACTED.id()], &[tag], vec![0.0]);
+        let from_ancestor = ask_with_lang(&rw_und, REWRITE, OffsetMode::Utf8, &Disclosure::FULL, "en");
+        assert_eq!(sentdetect_hash(&from_ancestor, 1), de_hash, "{tag:?}");
+
+        let rw_with_req = ask_with_lang(&rw_und, REWRITE, OffsetMode::Utf8, &REWRITTEN, "de");
+        assert_eq!(sentdetect_hash(&rw_with_req, 1), de_hash, "{tag:?}");
+        let rw_default = ask_with_lang(&rw_und, REWRITE, OffsetMode::Utf8, &REWRITTEN, "");
+        assert_eq!(sentdetect_hash(&rw_default, 1), en_hash, "{tag:?}");
+    }
+
+    // A malformed stored language tag on a consulted (disclosed) view is
+    // refused with TURBO_E_INVALID_ARGUMENT naming `turbo:language`, including
+    // through DocumentGraph import/projection.
+    for bad_stored in ["12345", "de\0", "   ", "de/AT", " de "] {
+        let mut bad_src = base_doc.clone();
+        add_language_scores(&mut bad_src, "", vec![Key::<View>::DEFAULT.id()], &[bad_stored], vec![0.99]);
+        let ask = SearchProjectionAsk {
+            target_view: REWRITE,
+            offsets: OffsetMode::Utf8,
+            binding: None,
+            analyzer_config_digest: &[],
+            disclosure: &Disclosure::FULL,
+            measure_quality: true,
+            quality_language: "",
+        };
+        let err = document_to_search_projection_asked("d", &bad_src, &ask).unwrap_err();
+        assert_eq!(err.code, TURBO_E_INVALID_ARGUMENT, "{bad_stored:?}: {err:?}");
+        assert!(err.message.contains("turbo:language"), "{bad_stored:?}: {}", err.message);
+
+        let mut bad_rw = base_doc.clone();
+        add_language_scores(&mut bad_rw, "rw_lang", vec![REDACTED.id()], &[bad_stored], vec![0.99]);
+        let bytes = export(&bad_rw, codecs()).unwrap().to_bytes().unwrap();
+        let imported = import(&DocumentGraph::from_bytes(&bytes).unwrap(), codecs()).unwrap();
+        let mut req = request(&imported, true);
+        req.graph = bytes;
+        let rpc_err = project_search_document_under(&req, REWRITE_ONLY).unwrap_err();
+        assert_eq!(rpc_err.code, TURBO_E_INVALID_ARGUMENT, "{bad_stored:?}: {rpc_err:?}");
+        assert!(rpc_err.message.contains("turbo:language"), "{bad_stored:?}: {}", rpc_err.message);
+        assert!(rpc_err.message.contains("rw_lang"), "{bad_stored:?}: {}", rpc_err.message);
+    }
 }
 
 #[test]

@@ -54,7 +54,7 @@ document holds no measurement of them, under the sink's
 (`TURBO_KSERVE_SINK_SEARCH_QUALITY_LANGUAGE`,
 `SinkSearch::quality_language`) setting `quality_language` for the
 fallback rule sentence split when the document carries no
-`turbo:language` layer. `--sink-search-quality` needs
+disclosed, determined `turbo:language` layer. `--sink-search-quality` needs
 `--sink-search-projection`, `--sink-search-quality-language` needs
 `--sink-search-quality`, and measuring costs the forwarding thread the
 passes that document describes.

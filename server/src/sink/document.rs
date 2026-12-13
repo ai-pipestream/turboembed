@@ -55,7 +55,7 @@ pub struct SinkSearch {
     /// (`--sink-search-quality-language`): fallback language tag
     /// for the rule sentence detector when a measured view has no
     /// sentences and tokens of its own and the document holds no
-    /// `turbo:language` layer; empty uses `"en"`.
+    /// disclosed, determined `turbo:language` layer; empty uses `"en"`.
     pub quality_language: String,
 }
 
