@@ -166,6 +166,7 @@ async fn each_named_profile_runs_from_single_request_and_produces_exact_listed_l
             typed_result: None,
             chunk_budget: None,
             query: None,
+            pipestream_document: Vec::new(),
         };
         let mut stream = client.analyze_document_progressive(req).await.unwrap().into_inner();
         let mut events = Vec::new();
@@ -239,6 +240,7 @@ async fn missing_bundle_for_profile_is_refused_naming_the_missing_bundle() {
             typed_result: None,
             chunk_budget: None,
             query: None,
+            pipestream_document: Vec::new(),
         })
         .await
         .unwrap_err();
@@ -270,6 +272,7 @@ async fn missing_bundle_for_profile_is_refused_naming_the_missing_bundle() {
             typed_result: None,
             chunk_budget: None,
             query: None,
+            pipestream_document: Vec::new(),
         })
         .await
         .unwrap_err();
@@ -299,6 +302,7 @@ async fn missing_bundle_for_profile_is_refused_naming_the_missing_bundle() {
             typed_result: None,
             chunk_budget: None,
             query: None,
+            pipestream_document: Vec::new(),
         })
         .await
         .unwrap_err();
@@ -364,6 +368,7 @@ async fn end_to_end_normalize_tokenize_subwords_chunk_embed_projects_bidirection
         typed_result: None,
         chunk_budget: None,
         query: None,
+        pipestream_document: Vec::new(),
     };
 
     let mut stream = client.analyze_document_progressive(req).await.unwrap().into_inner();

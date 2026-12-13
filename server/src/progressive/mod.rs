@@ -10,6 +10,7 @@ pub(crate) mod configured;
 #[cfg(test)]
 mod deadline_receipt_tests;
 mod failure;
+mod input;
 mod normalize;
 pub mod profiles;
 pub mod seed;
@@ -28,7 +29,7 @@ use tokio::sync::mpsc;
 use tokio_stream::Stream;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
-use turbo_analysis::export::{DocumentGraph, export, import};
+use turbo_analysis::export::export;
 use turbo_analysis::{Analyzer, Document};
 
 use crate::api::{Failure, TURBO_E_CAPACITY, TURBO_E_INTERNAL, TURBO_E_INVALID_ARGUMENT};
@@ -52,7 +53,6 @@ use crate::state::State;
 use crate::status::to_status;
 use crate::stream::guard::reply_on_panic;
 
-use crate::pii_policy;
 pub use profiles::{
     ANNOTATE_V1, AnalysisProfile, DEFAULT_V1, MINIMAL_V1, PROFILES, RETRIEVAL_V1, find_profile, profile_capabilities,
 };
@@ -111,7 +111,7 @@ pub(crate) async fn start_progressive(
     let deadline = Deadline::from_request(&req)?;
     deadline.check()?;
     let cancel = Arc::clone(deadline.cancel_flag());
-    let req = req.into_inner();
+    let mut req = req.into_inner();
     let offsets = OffsetMode::from_proto(req.offsets).map_err(plain)?;
     check_operation_key(&req.operation_key).map_err(plain)?;
     check_binding(req.binding.as_ref(), "binding").map_err(plain)?;
@@ -125,8 +125,11 @@ pub(crate) async fn start_progressive(
     // before opening the stream so constructor errors remain RPC refusals.
     let (req, doc, analyzer) = tokio::task::spawn_blocking(move || {
         planning_deadline.check()?;
-        let doc = build_initial_document(&req, offsets)?;
-        build_pipeline(&planning_state, &req, &doc, scope).map(|analyzer| (req, doc, analyzer))
+        let (doc, derived_binding) = input::build_initial_document(&req, offsets)?;
+        if req.binding.is_none() {
+            req.binding = derived_binding;
+        }
+        input::build_pipeline(&planning_state, &req, &doc, scope).map(|analyzer| (req, doc, analyzer))
     })
     .await
     .map_err(|e| plain(Failure::new(TURBO_E_INTERNAL, 0, format!("the progressive planning task failed: {e}"))))??;
@@ -161,115 +164,6 @@ pub(crate) async fn start_progressive(
         _stream_guard: stream_guard,
         _doc_guard: doc_guard,
     }))
-}
-
-fn check_graph_cap(what: &str, len: usize) -> Result<(), Status> {
-    if len as u64 > MAX_GRAPH_BYTES {
-        let msg = format!("{what} length {len} exceeds max_graph_bytes ({MAX_GRAPH_BYTES})");
-        return Err(plain(Failure::new(TURBO_E_CAPACITY, 0, msg)));
-    }
-    Ok(())
-}
-
-fn build_initial_document(req: &AnalyzePipelineRequest, offsets: OffsetMode) -> Result<Document, Status> {
-    if let Some(seed) = &req.structure_seed {
-        if !req.initial_graph.is_empty() || !req.source_bytes.is_empty() || !req.text.is_empty() {
-            return Err(plain(bad(
-                "structure_seed carries the text: leave text, source_bytes and initial_graph empty",
-            )));
-        }
-        check_graph_cap("structure_seed text", seed.text.len())?;
-        return seed::seed_document(seed, offsets).map_err(plain);
-    }
-
-    if !req.initial_graph.is_empty() {
-        check_graph_cap("initial_graph", req.initial_graph.len())?;
-        let graph = DocumentGraph::from_bytes(&req.initial_graph)
-            .map_err(|e| plain(bad(format!("initial_graph decode: {e}"))))?;
-        return import(&graph, codecs()).map_err(|e| plain(bad(format!("initial_graph import: {e}"))));
-    }
-
-    if !req.source_bytes.is_empty() {
-        check_graph_cap("source_bytes", req.source_bytes.len())?;
-        let text = std::str::from_utf8(&req.source_bytes)
-            .map_err(|e| plain(bad(format!("source_bytes is not valid UTF-8: {e}"))))?;
-        return Ok(Document::new(text));
-    }
-
-    check_graph_cap("text", req.text.len())?;
-    Ok(Document::new(req.text.as_str()))
-}
-fn build_pipeline(
-    state: &State,
-    req: &AnalyzePipelineRequest,
-    initial_doc: &Document,
-    scope: cache::CallScope,
-) -> Result<Analyzer, Status> {
-    // An operator's profile from the config file (#3523), when the request
-    // names one: its steps, requirements and the settings it fixes.
-    let configured = match req.steps.is_empty() && find_profile(&req.profile).is_none() {
-        true => state.profiles.find(&req.profile).map_err(plain)?,
-        false => None,
-    };
-    let pinned = configured.as_deref().map(|p| configured::pin(state, p, req)).transpose().map_err(plain)?;
-    let configured_required = configured.as_deref().map(|p| p.required_bundles()).unwrap_or_default();
-    let (step_names, profile_name, required_bundles): (Vec<&str>, &str, &[&str]) = if !req.steps.is_empty() {
-        (req.steps.iter().map(String::as_str).collect(), "", &[]) // The profile is overridden: a refusal names none.
-    } else if let Some(p) = find_profile(req.profile.as_str()) {
-        (p.steps.to_vec(), p.name, p.required_bundles)
-    } else if let Some(p) = configured.as_deref() {
-        (p.steps(), p.config.name.as_str(), &configured_required)
-    } else {
-        match req.profile.as_str() {
-            "" | "default" | "standard" => (DEFAULT_STEPS.to_vec(), req.profile.as_str(), &[]),
-            "minimal" => (MINIMAL_STEPS.to_vec(), req.profile.as_str(), &[]),
-            "chunking" => (CHUNKING_STEPS.to_vec(), req.profile.as_str(), &[]),
-            other => {
-                let names = state.profiles.names();
-                let configured = match names.is_empty() {
-                    true => String::new(),
-                    false => format!(", or a configured profile ('{}')", names.join("', '")),
-                };
-                return Err(plain(bad(format!(
-                    "unknown pipeline profile '{other}': expected 'default-v1', 'retrieval-v1', 'minimal-v1', 'annotate-v1', 'default', 'minimal', or 'chunking'{configured}"
-                ))));
-            }
-        }
-    };
-
-    let redaction = match (&req.pii_redaction, pinned.as_ref().and_then(|p| p.redaction.clone())) {
-        (_, Some(fixed)) => Some(fixed),
-        (None, None) => None,
-        (Some(sel), None) => Some(
-            pii_policy::select(sel, &state.pii_policies, &*state.pii_resolver)
-                .map_err(|e| plain(bad(e.to_string())))?,
-        ),
-    };
-    let (model, relation_model) = match &pinned {
-        Some(p) => (p.model, p.relation_model),
-        None => (req.model.as_str(), req.relation_model.as_str()),
-    };
-    let open_span = config::open_span(req.open_span.as_ref()).map_err(plain)?;
-    compile_analyzer_with_state(
-        initial_doc,
-        &step_names,
-        Some(state),
-        model,
-        profile_name,
-        required_bundles,
-        StepOptions {
-            redaction: redaction.as_ref(),
-            open_span,
-            ensemble: req.open_span.as_ref().and_then(|s| s.ensemble.as_ref()),
-            relations: config::relations(req.relations.as_ref()),
-            relation_model,
-            vocabulary: req.vocabulary.as_ref(),
-            chunk_budget: req.chunk_budget.as_ref(),
-            query: pinned.as_ref().and_then(|p| p.query.as_ref()).or(req.query.as_ref()),
-            scope,
-        },
-    )
-    .map_err(plain)
 }
 
 /// Sends the terminal receipt of `op` over `doc`: `result` is the

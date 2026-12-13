@@ -3109,6 +3109,8 @@ dependencies = [
  "turbo-chunker",
  "turbo-markdown-parser",
  "turbo-normalize",
+ "turbo-sha256",
+ "turbo-unicode",
 ]
 
 [[package]]

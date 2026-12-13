@@ -4,22 +4,18 @@
 use std::marker::PhantomData;
 use std::sync::OnceLock;
 
-use turbo_analysis::analyzer::Builder;
-use turbo_analysis::{Analyzer, Bound, Document, Key};
-use turbo_analysis_layers::{
-    Boundaries, Chunks, Entities, Levels, Sentences, Stems, Structure, Subwords, Terms, Tokens,
-};
+use turbo_analysis::{Analyzer, Bound, Document};
+use turbo_analysis_layers::{Entities, Tables};
 use turbo_geo::{BundledGazetteer, NameAnnotator, NameFinder};
 use turbo_gliner::ExtractionSchema;
-use turbo_normalize::{CaseFold, Chain, Invisible, NormalizeStep, Normalizer, UnicodeForm, Whitespace};
+use turbo_normalize::{CaseFold, Chain, Invisible, UnicodeForm, Whitespace};
 use turbo_relation::ZeroShotRelationConfig;
-use turbo_sentdetect::RuleSentenceDetector;
-use turbo_stopword_layers::Stopwords;
+use turbo_sentdetect::{LineBreaks, NewlineDetector, RuleSentenceDetector};
 use turbo_structure::{StructureAnnotator, Syntax};
 use turbo_tokenize::uax29::UntypedWordTokenizer;
 
 use super::normalize::{
-    CasedNormalizeStep, NormalizedNameStep, NormalizedSourceStep, NormalizedStructureProjectStep, NormalizedTokensStep,
+    NormalizedNameStep, NormalizedSourceStep, NormalizedStructureProjectStep, NormalizedTokensStep,
 };
 
 mod block5;
@@ -130,21 +126,8 @@ fn is_structure_project_step(name: &str) -> bool {
     matches!(name, "turbo-structure:project" | "structure_project")
 }
 
-fn is_structure_blocks_step(name: &str) -> bool {
+pub(super) fn is_structure_blocks_step(name: &str) -> bool {
     matches!(name, "turbo-structure:blocks" | "turbo-structure:structure" | "turbo:structure")
-}
-
-/// Registers any layers already present on `initial_doc` as `given` on `builder`.
-pub(super) fn register_given_layers(mut builder: Builder, initial_doc: &Document) -> Builder {
-    macro_rules! given {
-        ($($L:ty),+) => {
-            $(if initial_doc.present(Key::<$L>::DEFAULT.id()) {
-                builder = builder.given(Key::<$L>::DEFAULT);
-            })+
-        };
-    }
-    given!(Structure, Sentences, Tokens, Entities, Subwords, Terms, Stems, Stopwords, Boundaries, Chunks, Levels);
-    builder
 }
 
 mod embed;
@@ -156,25 +139,6 @@ pub use models::{Models, PLACES, compile_analyzer_with_models};
 
 pub(crate) use embed::{EmbedContext, served_encoder_options};
 use embed::{EmbedRequest, resolve_embed_context};
-
-fn add_norm<N: Normalizer>(
-    builder: Builder,
-    n: N,
-    read_view: &'static str,
-    write_view: &'static str,
-    cased: Option<(&'static str, &'static str)>,
-) -> Builder {
-    match cased {
-        None => builder.step(Bound::new(NormalizeStep::new(n)).read(0, read_view).write(0, write_view)),
-        Some((cased_read, cased_write)) => builder.step(
-            Bound::new(CasedNormalizeStep { normalizer: n })
-                .read(0, read_view)
-                .read(1, cased_read)
-                .write(0, write_view)
-                .write(1, cased_write),
-        ),
-    }
-}
 
 #[derive(Default)]
 pub(crate) struct StepOptions<'a> {
@@ -329,9 +293,17 @@ fn compile_pipeline_with(
         return Err(bad(format!("pipeline exceeds maximum chained normalizer steps ({})", NORM_VIEWS.len())));
     }
     // The cased branch is built only for a step that reads cased text.
-    let has_cased_reader = step_names
-        .iter()
-        .any(|&s| matches!(s, "turbo-sentdetect:rules" | "turbo:sentences" | "turbo-geo:names" | "turbo:entities"));
+    let has_cased_reader = step_names.iter().any(|&s| {
+        matches!(
+            s,
+            "turbo-sentdetect:rules"
+                | "turbo:sentences"
+                | "turbo-sentdetect:newline"
+                | "newline_sentences"
+                | "turbo-geo:names"
+                | "turbo:entities"
+        )
+    });
     let post_fold_norms = step_names
         .iter()
         .copied()
@@ -342,7 +314,7 @@ fn compile_pipeline_with(
     let has_structure_project = step_names.iter().copied().any(is_structure_project_step);
     let has_structure_blocks = step_names.iter().copied().any(is_structure_blocks_step);
 
-    let mut builder = register_given_layers(Analyzer::builder(), initial_doc);
+    let mut builder = block5::register_given_layers(Analyzer::builder(), initial_doc);
     let mut norm_index = 0usize;
     let mut cased_index = 0usize;
     let mut norm_chain: Vec<&'static str> = Vec::new();
@@ -388,7 +360,7 @@ fn compile_pipeline_with(
                 Some((cased_read_v, cased_write_v))
             };
             builder = match name {
-                "turbo:normalize" | "turbo:normalize:chain" | "normalize" => add_norm(
+                "turbo:normalize" | "turbo:normalize:chain" | "normalize" => block5::add_norm(
                     builder,
                     Chain::new().then(Invisible).then(UnicodeForm::nfkc()).then(Whitespace::keep_line_breaks()),
                     read_v,
@@ -396,17 +368,17 @@ fn compile_pipeline_with(
                     cased,
                 ),
                 "turbo:normalize:unicode-form" | "turbo:normalize:nfkc" | "unicode_normalize" => {
-                    add_norm(builder, UnicodeForm::nfkc(), read_v, write_v, cased)
+                    block5::add_norm(builder, UnicodeForm::nfkc(), read_v, write_v, cased)
                 }
-                "turbo:normalize:nfc" => add_norm(builder, UnicodeForm::nfc(), read_v, write_v, cased),
+                "turbo:normalize:nfc" => block5::add_norm(builder, UnicodeForm::nfc(), read_v, write_v, cased),
                 "turbo:normalize:case-fold" | "case_fold" => {
-                    add_norm(builder, CaseFold::full(), read_v, write_v, cased)
+                    block5::add_norm(builder, CaseFold::full(), read_v, write_v, cased)
                 }
                 "turbo:normalize:whitespace" | "whitespace" => {
-                    add_norm(builder, Whitespace::keep_paragraphs(), read_v, write_v, cased)
+                    block5::add_norm(builder, Whitespace::keep_paragraphs(), read_v, write_v, cased)
                 }
                 "turbo:normalize:invisible" | "turbo:normalize:clean-text" | "clean_text" => {
-                    add_norm(builder, Invisible, read_v, write_v, cased)
+                    block5::add_norm(builder, Invisible, read_v, write_v, cased)
                 }
                 _ => unreachable!(),
             };
@@ -458,7 +430,18 @@ fn compile_pipeline_with(
                 })
             }
             "turbo-sentdetect:rules" | "turbo:sentences" => {
-                let ann = RuleSentenceDetector::new("en");
+                let mut ann = RuleSentenceDetector::new("en");
+                if cased_norm_view.is_some() && initial_doc.get::<Tables>().is_some_and(|t| !t.rows.is_empty()) {
+                    ann.splitter = ann.splitter.with_line_breaks(LineBreaks::Sentence);
+                }
+                if let Some(nv) = cased_norm_view {
+                    builder.step(NormalizedSourceStep { annotator: ann, norm_view: nv, _marker: PhantomData })
+                } else {
+                    builder.add(ann)
+                }
+            }
+            "turbo-sentdetect:newline" | "newline_sentences" => {
+                let ann = NewlineDetector;
                 if let Some(nv) = cased_norm_view {
                     builder.step(NormalizedSourceStep { annotator: ann, norm_view: nv, _marker: PhantomData })
                 } else {
@@ -488,7 +471,7 @@ fn compile_pipeline_with(
                 // Place names are matched as written, like rule sentences.
                 // Beside GLiNER, which writes the default entities, they
                 // are the `places` instance.
-                let instance = if gliner.is_some() { PLACES } else { Key::<Entities>::DEFAULT.name };
+                let instance = if gliner.is_some() { PLACES } else { turbo_analysis::Key::<Entities>::DEFAULT.name };
                 let ann = NameAnnotator::new(bundled_name_finder());
                 if let Some(nv) = cased_norm_view {
                     builder.step(NormalizedNameStep { annotator: ann, norm_view: nv, instance })

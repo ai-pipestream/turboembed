@@ -14,14 +14,18 @@ use turbo_abbrev::AbbreviationAnnotator;
 use turbo_analysis::analyzer::Builder;
 use turbo_analysis::annotate::{AnchorUse, Step};
 use turbo_analysis::{Annotator, Bound, Document, Error, Key, KeyId, View, ViewId};
-use turbo_analysis_layers::LayoutBoxes;
+use turbo_analysis_layers::{
+    Boilerplate, Boundaries, ChunkTableHeaders, Chunks, Entities, KeyValuePairs, LayoutBoxes, Levels, Sentences, Stems,
+    Structure, Subwords, Tables, Terms, Tokens,
+};
 use turbo_chunker::levels::LevelBuilder;
 use turbo_chunker::terms::TermIndexer;
 use turbo_chunker::{
     ChunkCitationAnnotator, Costs, LayoutBoundaries, LexicalBoundaries, STRUCTURE, StructureBoundaries,
-    WeighLayoutBoundaries,
+    TableBoundaryAnnotator, TableHeaderAnnotator, WeighLayoutBoundaries,
 };
 use turbo_keywords::{Stopwords as KeywordStopwords, YakeAnnotator};
+use turbo_normalize::{NormalizeStep, Normalizer};
 use turbo_numeric::money::MoneyExtractor;
 use turbo_numeric::quantity::QuantityExtractor;
 use turbo_numeric::temporal::TemporalExtractor;
@@ -30,15 +34,65 @@ use turbo_pii::rewrite::MaskedView;
 use turbo_pii::{Pack, PiiDetector, PiiRiskScorer};
 use turbo_stem::{Algorithm, StemAnnotator, TermAnnotator};
 use turbo_stopword::{ListChoice, StopwordAnnotator, StopwordLanguage};
+use turbo_stopword_layers::Stopwords;
 use turbo_structure::LayoutProjector;
 
-use super::super::normalize::{check_required_inputs, store_single};
+use super::super::normalize::{CasedNormalizeStep, check_required_inputs, store_single};
 use super::EmbedContext;
 use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT};
 use crate::pii_policy::{REDACT_STEP, RedactStep, Redaction};
 use crate::proto::result::VocabularyBinding;
 use crate::state::State;
 use crate::vocabulary::{ResolvedVocabulary, VocabularyResolver};
+
+pub(super) fn add_norm<N: Normalizer>(
+    builder: Builder,
+    n: N,
+    read_view: &'static str,
+    write_view: &'static str,
+    cased: Option<(&'static str, &'static str)>,
+) -> Builder {
+    match cased {
+        None => builder.step(Bound::new(NormalizeStep::new(n)).read(0, read_view).write(0, write_view)),
+        Some((cased_read, cased_write)) => builder.step(
+            Bound::new(CasedNormalizeStep { normalizer: n })
+                .read(0, read_view)
+                .read(1, cased_read)
+                .write(0, write_view)
+                .write(1, cased_write),
+        ),
+    }
+}
+
+/// Registers any layers already present on `initial_doc` as `given` on `builder`.
+pub(super) fn register_given_layers(mut builder: Builder, initial_doc: &Document) -> Builder {
+    macro_rules! given {
+        ($($L:ty),+) => {
+            $(if initial_doc.present(Key::<$L>::DEFAULT.id()) {
+                builder = builder.given(Key::<$L>::DEFAULT);
+            })+
+        };
+    }
+    given!(
+        Structure,
+        Tables,
+        LayoutBoxes,
+        KeyValuePairs,
+        Boilerplate<Structure>,
+        Sentences,
+        Tokens,
+        Entities,
+        Subwords,
+        Terms,
+        Stems,
+        Stopwords,
+        Boundaries,
+        Chunks,
+        ChunkTableHeaders,
+        Levels
+    );
+    builder
+}
 
 /// Whether `name` selects the SaT sentence tier.
 pub(super) fn is_sat_step(name: &str) -> bool {
@@ -209,6 +263,12 @@ pub(super) fn add_step(
         }
         "turbo:chunk-citations" | "chunk_citations" => {
             builder.given(Key::<LayoutBoxes>::DEFAULT).add(ChunkCitationAnnotator)
+        }
+        "turbo:table-boundaries" | "table_boundaries" => {
+            builder.given(Key::<Tables>::DEFAULT).add(TableBoundaryAnnotator::default())
+        }
+        "turbo:table-headers" | "table_headers" | "turbo:chunk-table-headers" => {
+            builder.given(Key::<Tables>::DEFAULT).add(TableHeaderAnnotator)
         }
         _ => return Ok((builder, false)),
     };

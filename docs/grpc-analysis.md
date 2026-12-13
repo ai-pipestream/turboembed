@@ -595,14 +595,18 @@ Cohere and Jina spelling.
 ## Seeding structure from a parser
 
 A client that already has a document's headings, lists and tables
-(from docling, a Markdown or HTML parser, a PDF layout tool) sends them
-so the chunker cuts along them. `AnalyzePipelineRequest` takes them two
-ways, and both give the same document:
+(from docling, gRParse, a Markdown or HTML parser, a PDF layout tool) sends them
+so the chunker cuts along them. `AnalyzePipelineRequest` takes them three
+ways:
 
 - `initial_graph`: DocumentGraph bytes holding a `turbo:structure`
   layer, which needs the Rust DocumentGraph writer.
 - `structure_seed`: a `StructureSeed` message, the text plus one
   `StructureBlock` per block, which any language with protobuf builds.
+- `pipestream_document`: binary `ai.pipestream.document.v1.Document`
+  protobuf bytes from gRParse or a compatible parser, decoded directly on
+  the server into `turbo:structure`, `turbo:tables`, `turbo:layout-boxes`,
+  `turbo:key-value-pairs`, and `turbo:boilerplate`.
 
 A block names its `kind` (`StructureBlockKind`), its `start` and `end`
 in the request's `offsets` unit (UTF-8 bytes, UTF-16 units as Java
@@ -678,6 +682,56 @@ same structure sent as `initial_graph`, and every refusal above names
 its block. The Java and Python stub clients (`clients/java`,
 `clients/python/smoke_test.py`) send a heading and a list as a seed
 against the release binary and check an overlapping block is refused.
+
+### Seeding from an `ai.pipestream.document.v1.Document`
+
+`AnalyzePipelineRequest.pipestream_document` (field 21) accepts raw binary
+`ai.pipestream.document.v1.Document` protobuf bytes. It is mutually
+exclusive with `AnalyzePipelineRequest.text`,
+`AnalyzePipelineRequest.source_bytes`,
+`AnalyzePipelineRequest.initial_graph`, and
+`AnalyzePipelineRequest.structure_seed`; setting any of those alongside
+`pipestream_document` fails before streaming with `INVALID_ARGUMENT`
+(`TURBO_E_INVALID_ARGUMENT`, field 21) naming the conflicting fields.
+
+The server walks `#/body` and `#/furniture` in reading order, validates
+every `$ref` pointer, hierarchy edge, table grid, bounding box, page
+number, and media timestamp, and seeds five layers on the source view
+under annotator `turbo:pipestream-seed`:
+
+- `turbo:structure`: titles, nested section headers and sections,
+  paragraphs, lists and list items, code blocks, formulas, quotes and
+  admonitions, captions, footnotes, page headers, and page footers.
+- `turbo:tables`: full cell grids (`row_span`, `col_span`, column headers,
+  alignment, and row bounds) from table items and derendered chart
+  metadata so `turbo:chunker`, `turbo:table-boundaries`, and
+  `turbo:table-headers` (`turbo:chunk-table-headers`) preserve atomic rows
+  and governing headers.
+- `turbo:layout-boxes`: 1-indexed page numbers and top-left normalized 2D
+  bounding boxes (converting bottom-left coordinates against the declared
+  page height when present) in non-overlapping text order.
+- `turbo:key-value-pairs`: key/value spans extracted from key-value and
+  form graphs, form fields, and paired field headings and values.
+- `turbo:boilerplate`: header, footer, navigation, and template flags
+  aligned to `turbo:structure` for items from `#/furniture` or furniture
+  content layers.
+
+When a named profile (such as `default-v1`, `retrieval-v1`, `minimal-v1`,
+or `annotate-v1`) runs over a seeded document, `turbo-structure:blocks` is
+omitted automatically so the upstream `turbo:structure` layer is preserved.
+When the upstream payload carries a non-empty
+`ai.pipestream.document.v1.ParseIdentity` and
+`AnalyzePipelineRequest.binding` is unset, the server derives
+`InputBinding` deterministically (`InputBinding.parse_artifact_id` naming
+the producer and build, and `InputBinding.parse_artifact_digest` holding
+the 64-character lowercase hex SHA-256 over canonical
+`ai.pipestream.document.v1.ParseIdentity` fields); an explicit
+`AnalyzePipelineRequest.binding` supplied by the caller always takes
+precedence. Structural defects (reference cycles, duplicate DAG visits,
+unresolved `$ref` targets, out-of-bounds or overlapping table cells,
+non-finite bounding boxes, `page_no` below 1, inverted media time ranges,
+or corrupt protobuf wire bytes) refuse the call before streaming with
+`TURBO_E_INVALID_ARGUMENT` naming field 21 and the offending `self_ref`.
 
 ## Capabilities
 

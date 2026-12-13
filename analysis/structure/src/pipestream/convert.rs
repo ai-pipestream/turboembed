@@ -1,0 +1,420 @@
+//! Reading-order layout builder and `turbo-analysis-layers` assembly for
+//! `ai.pipestream.document.v1.Document`.
+
+use std::collections::BTreeSet;
+
+use turbo_analysis::{Ix, Layer, Span, Spans, ViewId};
+use turbo_analysis_layers::{
+    Block, Boilerplate, BoilerplateKind, KeyValuePairs, LayoutBoxes, PageBoundingBox, Structure, Tables,
+};
+
+use super::convert_kv::{emit_field_item, emit_kv_item, walk_field_children};
+use super::convert_tables::trim_ws;
+pub(super) use super::convert_visit::{extract_media_time, furniture_kind, normalize_bbox, normalize_prov_slice};
+use super::locate::{MediaTimeRange, SeededItem};
+use super::types::{DocItemLabel, RawDocument};
+use super::validate::{RefTarget, ValidationIndex, bad, resolve_item_ref};
+use super::validate_arenas::{children_of, validate_document};
+use super::{PipestreamError, PipestreamSeed};
+
+pub(super) struct LeafSpec<'a> {
+    pub(super) self_ref: &'a str,
+    pub(super) container_ref: Option<&'a str>,
+    pub(super) label: &'static str,
+    pub(super) raw_text: &'a str,
+    pub(super) kind: Block,
+    pub(super) depth: u8,
+}
+
+pub(super) type InheritedProv = (Option<u32>, Option<PageBoundingBox>);
+
+#[derive(Copy, Clone)]
+pub(super) struct WalkContext<'a> {
+    pub(super) prov: InheritedProv,
+    pub(super) media_time: Option<&'a MediaTimeRange>,
+    pub(super) furniture: Option<BoilerplateKind>,
+}
+
+pub(super) struct Container {
+    pub(super) kind: Block,
+    pub(super) depth: u8,
+    pub(super) block_ix: Option<usize>,
+    pub(super) items_laid: usize,
+    pub(super) implicit: bool,
+}
+
+pub(super) struct Builder<'a> {
+    pub(super) doc: &'a RawDocument,
+    pub(super) index: ValidationIndex,
+    pub(super) text: String,
+    pub(super) items: Vec<SeededItem>,
+    pub(super) spans: Vec<(u32, u32)>,
+    pub(super) kind: Vec<Block>,
+    pub(super) parent: Vec<Option<usize>>,
+    pub(super) depth: Vec<u8>,
+    pub(super) boilerplate_kind: Vec<Option<BoilerplateKind>>,
+    pub(super) boilerplate_score: Vec<f32>,
+    sections: Vec<usize>,
+    containers: Vec<Container>,
+    pub(super) tables: Tables,
+    pub(super) layout_boxes: LayoutBoxes,
+    pub(super) kv_pairs: KeyValuePairs,
+    visited: BTreeSet<RefTarget>,
+    active: BTreeSet<RefTarget>,
+}
+
+impl<'a> Builder<'a> {
+    fn new(doc: &'a RawDocument, index: ValidationIndex) -> Self {
+        Self {
+            doc,
+            index,
+            text: String::new(),
+            items: Vec::new(),
+            spans: Vec::new(),
+            kind: Vec::new(),
+            parent: Vec::new(),
+            depth: Vec::new(),
+            boilerplate_kind: Vec::new(),
+            boilerplate_score: Vec::new(),
+            sections: Vec::new(),
+            containers: Vec::new(),
+            tables: Tables::new(ViewId::SOURCE),
+            layout_boxes: LayoutBoxes::new(ViewId::SOURCE),
+            kv_pairs: KeyValuePairs::new(ViewId::SOURCE),
+            visited: BTreeSet::new(),
+            active: BTreeSet::new(),
+        }
+    }
+
+    pub(super) fn pos(&self) -> u32 {
+        self.text.len() as u32
+    }
+
+    pub(super) fn push_container(&mut self, c: Container) {
+        self.containers.push(c);
+    }
+
+    pub(super) fn pop_container(&mut self) {
+        self.containers.pop();
+    }
+
+    pub(super) fn current_list_depth(&self) -> u8 {
+        self.containers.last().map_or(1, |c| c.depth)
+    }
+
+    pub(super) fn push_raw(&mut self, s: &str, self_ref: &str) -> Result<(), PipestreamError> {
+        let next_len = self.text.len().saturating_add(s.len());
+        if u32::try_from(next_len).is_err() {
+            return Err(bad(self_ref, "laid-out document text exceeds u32::MAX bytes"));
+        }
+        self.text.push_str(s);
+        Ok(())
+    }
+
+    pub(super) fn separate_block(&mut self) -> Result<(), PipestreamError> {
+        if !self.text.is_empty() {
+            let sep = if self.containers.last().is_some_and(|c| c.kind == Block::List && c.items_laid > 0) {
+                "\n"
+            } else {
+                "\n\n"
+            };
+            self.push_raw(sep, "#/body")?;
+        }
+        if let Some(c) = self.containers.last_mut() {
+            c.items_laid += 1;
+        }
+        Ok(())
+    }
+
+    fn separate_list_item(&mut self, self_ref: &str) -> Result<u8, PipestreamError> {
+        if !self.containers.last().is_some_and(|c| c.kind == Block::List) {
+            let depth = self.next_depth(Block::List);
+            self.containers.push(Container { kind: Block::List, depth, block_ix: None, items_laid: 0, implicit: true });
+        }
+        let list_depth = self.containers.last().map_or(1, |c| c.depth);
+        let has_prev = self.containers.last().is_some_and(|c| c.items_laid > 0);
+        if !self.text.is_empty() {
+            self.push_raw(if has_prev { "\n" } else { "\n\n" }, self_ref)?;
+        }
+        if let Some(c) = self.containers.last_mut() {
+            c.items_laid += 1;
+        }
+        Ok(list_depth)
+    }
+
+    pub(super) fn close_implicit_list(&mut self) {
+        while self.containers.last().is_some_and(|c| c.implicit) {
+            self.containers.pop();
+        }
+    }
+
+    pub(super) fn next_depth(&self, target: Block) -> u8 {
+        let cur = self.containers.iter().rev().find(|c| c.kind == target).map_or(0u8, |c| c.depth);
+        cur.saturating_add(1).max(1)
+    }
+
+    fn close_sections(&mut self, min_depth: u8) {
+        while let Some(&top) = self.sections.last() {
+            if self.depth[top] < min_depth {
+                break;
+            }
+            self.sections.pop();
+        }
+    }
+
+    pub(super) fn push_block(
+        &mut self,
+        start: u32,
+        kind: Block,
+        depth: u8,
+        parent: Option<usize>,
+        furniture: Option<BoilerplateKind>,
+    ) -> usize {
+        self.spans.push((start, start));
+        self.kind.push(kind);
+        self.parent.push(parent);
+        self.depth.push(depth);
+        self.boilerplate_kind.push(furniture);
+        self.boilerplate_score.push(if furniture.is_some() { 1.0 } else { 0.0 });
+        self.spans.len() - 1
+    }
+
+    pub(super) fn set_block_end(&mut self, ix: usize, end: u32) {
+        self.spans[ix].1 = self.spans[ix].1.max(end);
+    }
+
+    pub(super) fn finish_last_block(&mut self, end: u32) {
+        let ix = self.spans.len() - 1;
+        self.set_block_end(ix, end);
+    }
+
+    pub(super) fn extend_ancestors(&mut self, mut cur: Option<usize>, end: u32) {
+        while let Some(ix) = cur {
+            self.spans[ix].1 = self.spans[ix].1.max(end);
+            cur = self.parent[ix];
+        }
+    }
+
+    pub(super) fn materialize_containers(&mut self, start: u32, furniture: Option<BoilerplateKind>) -> Option<usize> {
+        let mut parent =
+            if furniture.is_some() && self.containers.is_empty() { None } else { self.sections.last().copied() };
+        for i in 0..self.containers.len() {
+            if let Some(ix) = self.containers[i].block_ix {
+                parent = Some(ix);
+            } else {
+                let kind = self.containers[i].kind;
+                let depth = self.containers[i].depth;
+                let ix = self.push_block(start, kind, depth, parent, furniture);
+                self.containers[i].block_ix = Some(ix);
+                parent = Some(ix);
+            }
+        }
+        parent
+    }
+
+    pub(super) fn record_layout_box(&mut self, span: Span, page: Option<u32>, bbox: Option<PageBoundingBox>) {
+        if span.is_empty() {
+            return;
+        }
+        if let Some(b) = bbox {
+            let _ = self.layout_boxes.push(span, b.page, b.x0, b.y0, b.x1, b.y1);
+        } else if let Some(p) = page {
+            let _ = self.layout_boxes.push(span, p, 0.0, 0.0, 0.0, 0.0);
+        }
+    }
+
+    pub(super) fn emit_leaf_block(
+        &mut self,
+        spec: LeafSpec<'_>,
+        cx: WalkContext<'_>,
+    ) -> Result<Option<usize>, PipestreamError> {
+        let LeafSpec { self_ref, container_ref, label, raw_text, kind, depth } = spec;
+        let WalkContext { prov, media_time, furniture } = cx;
+        let text = trim_ws(raw_text);
+        if text.is_empty() {
+            return Ok(None);
+        }
+        let (start, parent, eff_depth) = if kind == Block::ListItem {
+            let d = self.separate_list_item(self_ref)?;
+            let s = self.pos();
+            let p = self.materialize_containers(s, furniture);
+            (s, p, d)
+        } else {
+            self.close_implicit_list();
+            self.separate_block()?;
+            let s = self.pos();
+            let p = if kind == Block::Heading && self.containers.is_empty() && furniture.is_none() {
+                self.close_sections(depth);
+                let sec = self.push_block(s, Block::Section, depth, self.sections.last().copied(), None);
+                self.sections.push(sec);
+                Some(sec)
+            } else {
+                self.materialize_containers(s, furniture)
+            };
+            (s, p, depth)
+        };
+        let b_ix = self.push_block(start, kind, eff_depth, parent, furniture);
+        self.push_raw(text, self_ref)?;
+        let end = self.pos();
+        self.set_block_end(b_ix, end);
+        self.extend_ancestors(parent, end);
+
+        let span = Span::new(start, end);
+        self.record_layout_box(span, prov.0, prov.1);
+        self.items.push(SeededItem {
+            self_ref: self_ref.to_owned(),
+            container_ref: container_ref.map(str::to_owned),
+            label,
+            span,
+            page: prov.0,
+            bbox: prov.1,
+            cell: None,
+            media_time: media_time.cloned(),
+            furniture: furniture.is_some(),
+        });
+        Ok(Some(b_ix))
+    }
+
+    pub(super) fn mark_visited(&mut self, raw_ref: &str, target: RefTarget) -> Result<(), PipestreamError> {
+        if self.active.contains(&target) {
+            return Err(bad(raw_ref, "cycle detected in document reference walk"));
+        }
+        if !self.visited.insert(target) {
+            return Err(bad(raw_ref, "duplicate DAG reference; target already visited"));
+        }
+        Ok(())
+    }
+
+    pub(super) fn mark_subtree_visited(&mut self, raw_ref: &str, target: RefTarget) -> Result<(), PipestreamError> {
+        self.mark_visited(raw_ref, target)?;
+        self.active.insert(target);
+        let children: Vec<String> = children_of(self.doc, target).to_vec();
+        for c in &children {
+            let ct = resolve_item_ref(self.doc, raw_ref, c)?;
+            self.mark_subtree_visited(c, ct)?;
+        }
+        self.active.remove(&target);
+        Ok(())
+    }
+
+    pub(super) fn walk_unparented_attachments(
+        &mut self,
+        owner_ref: &str,
+        captions: &[String],
+        footnotes: &[String],
+        cx: WalkContext<'_>,
+    ) -> Result<(), PipestreamError> {
+        for raw in captions.iter().chain(footnotes.iter()) {
+            let t = resolve_item_ref(self.doc, owner_ref, raw)?;
+            if !self.index.parented_targets.contains(&t) {
+                self.walk_target(raw, t, cx)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn walk_target(
+        &mut self,
+        raw_ref: &str,
+        target: RefTarget,
+        cx: WalkContext<'_>,
+    ) -> Result<(), PipestreamError> {
+        if self.active.len() >= 128 {
+            return Err(bad(raw_ref, "reference nesting exceeds maximum depth 128"));
+        }
+        self.mark_visited(raw_ref, target)?;
+        self.active.insert(target);
+        let res = match target {
+            RefTarget::Body | RefTarget::Furniture => Err(bad(raw_ref, "unexpected root reference inside walk")),
+            RefTarget::Group(i) => self.visit_group(&self.doc.groups[i], cx),
+            RefTarget::Text(i) => self.visit_text(target, i, cx),
+            RefTarget::Table(i) => self.visit_table(&self.doc.tables[i], cx),
+            RefTarget::Picture(i) => self.visit_picture(&self.doc.pictures[i], cx),
+            RefTarget::KeyValue(i) => emit_kv_item(self, &self.doc.key_value_items[i], "key_value_region", cx),
+            RefTarget::Form(i) => emit_kv_item(self, &self.doc.form_items[i], "form", cx),
+            RefTarget::FieldRegion(i) => {
+                let reg = &self.doc.field_regions[i];
+                let furn = furniture_kind(cx.furniture, reg.content_layer, reg.label);
+                let prov = normalize_prov_slice(&self.doc.pages, &reg.prov, cx.prov);
+                let time = extract_media_time(&reg.track_sources, &reg.prov, cx.media_time);
+                let child_cx = WalkContext { prov, media_time: time.as_ref(), furniture: furn };
+                walk_field_children(self, &reg.self_ref, &reg.children, &BTreeSet::new(), child_cx)
+            }
+            RefTarget::FieldItem(i) => emit_field_item(self, &self.doc.field_items[i], cx),
+            RefTarget::Track(i) => self.visit_track(&self.doc.tracks[i], cx),
+        };
+        self.active.remove(&target);
+        res
+    }
+}
+
+pub(super) fn convert_document(doc: RawDocument) -> Result<PipestreamSeed, PipestreamError> {
+    let index = validate_document(&doc)?;
+    let mut b = Builder::new(&doc, index);
+
+    if let Some(body) = &doc.body {
+        let furn = furniture_kind(None, body.content_layer, DocItemLabel::Unspecified);
+        let time = extract_media_time(&body.track_sources, &[], None);
+        let cx = WalkContext { prov: (None, None), media_time: time.as_ref(), furniture: furn };
+        for c in &body.children {
+            let ct = resolve_item_ref(&doc, "#/body", c)?;
+            b.walk_target(c, ct, cx)?;
+        }
+    }
+    b.close_implicit_list();
+    b.close_sections(0);
+
+    if let Some(furn_root) = &doc.furniture {
+        let time = extract_media_time(&furn_root.track_sources, &[], None);
+        let cx =
+            WalkContext { prov: (None, None), media_time: time.as_ref(), furniture: Some(BoilerplateKind::Template) };
+        for c in &furn_root.children {
+            let ct = resolve_item_ref(&doc, "#/furniture", c)?;
+            b.walk_target(c, ct, cx)?;
+        }
+        b.close_implicit_list();
+    }
+
+    let Builder {
+        text,
+        items,
+        spans: raw_spans,
+        kind,
+        parent: raw_parent,
+        depth,
+        boilerplate_kind,
+        boilerplate_score,
+        tables,
+        layout_boxes,
+        kv_pairs,
+        ..
+    } = b;
+    let mut spans = Spans::with_capacity(ViewId::SOURCE, raw_spans.len());
+    for &(s, e) in &raw_spans {
+        spans.push(Span::new(s, e));
+    }
+    let parent = raw_parent.into_iter().map(|p| p.map(|ix| Ix::new(ix as u32))).collect();
+    let structure = Structure { spans, kind, parent, depth };
+    let boilerplate = Boilerplate::<Structure>::new(boilerplate_kind, boilerplate_score);
+
+    structure.check().map_err(|e| PipestreamError::Layer { layer: Structure::ID, detail: e })?;
+    tables.check().map_err(|e| PipestreamError::Layer { layer: Tables::ID, detail: e })?;
+    layout_boxes.check().map_err(|e| PipestreamError::Layer { layer: LayoutBoxes::ID, detail: e })?;
+    kv_pairs.check().map_err(|e| PipestreamError::Layer { layer: KeyValuePairs::ID, detail: e })?;
+    boilerplate.check().map_err(|e| PipestreamError::Layer { layer: Boilerplate::<Structure>::ID, detail: e })?;
+
+    Ok(PipestreamSeed {
+        name: doc.name,
+        origin: doc.origin,
+        parse: doc.parse,
+        source_title: doc.source_title,
+        source_language: doc.source_language,
+        text,
+        items,
+        structure,
+        tables,
+        layout_boxes,
+        key_value_pairs: kv_pairs,
+        boilerplate,
+    })
+}
