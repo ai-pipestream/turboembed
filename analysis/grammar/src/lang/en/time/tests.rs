@@ -110,7 +110,7 @@ fn dates_with_times() {
 
 /// A web-address chunk the lexer skips joins no two times: the document
 /// grammar reads `3pm` and `tomorrow` apart, as the query grammar does,
-/// and no mention's surface spans the chunk (#3870). Years outside the
+/// and no mention's surface spans the chunk. Years outside the
 /// chunk keep their readings; a chunk without `://` and a plain gap are
 /// controls whose rows do not change, and a space, a comma or one line
 /// break still joins a clock and a day.

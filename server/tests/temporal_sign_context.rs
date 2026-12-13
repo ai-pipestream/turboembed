@@ -114,8 +114,7 @@ async fn temporal_signs_in_original_source() {
         ("es", "fecha > http://x.example/y el lunes", &[("lunes", Plain, "range")]),
         ("en", "status \u{2265} http://x.example/y 2016", &[("2016", Plain, "range")]),
         // A skipped address chunk does not bridge two times into one
-        // mention; the controls without a skipped chunk keep their rows
-        // (#3870).
+        // mention; the controls without a skipped chunk keep their rows.
         (
             "en",
             "meet at 3pm https://x.example/a?b=2016 tomorrow",

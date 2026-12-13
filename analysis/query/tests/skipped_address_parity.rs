@@ -1,6 +1,6 @@
 //! A web-address chunk the lexer skips does not join two times in the
 //! document grammar, and the one-pass query analyzer reads the same rows
-//! with the same spans (#3870). A chunk without `://` and a plain gap are
+//! with the same spans. A chunk without `://` and a plain gap are
 //! controls whose rows do not change, and a year outside the chunk keeps
 //! its reading.
 use turbo_analysis::ViewId;
