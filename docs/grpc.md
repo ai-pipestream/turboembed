@@ -561,12 +561,13 @@ turbo-kserve --listen 0.0.0.0:8001 --model bundle=/models/e5,device=cuda:0,sessi
 | `preferred_batch_sizes=A:B:C` | Row counts a batch of several calls is cut to: the batch runs as soon as it reaches the largest, and is cut to the largest size its whole calls come to. Rows left under the smallest size when the delay ends still run. A size over the session's `max_batch` is never formed. | Any size up to the session's `max_batch`. |
 | `max_queued_rows=N` | The most rows that wait at once, across the model's lanes. A call past it is refused at once with `UNAVAILABLE` (`TURBO_E_BUSY`), like a full session queue. Rows of a call nobody waits for any more (its deadline passed, or its caller went away) are given up before a call is refused for them. Never under one session's `max_batch`. | 1024. |
 
-What joins a batch: embedding calls that give `texts`, and rerank
-calls, on the same model, in the same priority lane, with the same
-parameters. Calls with token rows (`ids` and `mask`), calls with their
-own `int8_ranges`, calls that name a code output (`vectors_int8`,
-`vectors_ubinary`), extractive QA and every other RPC run as they do
-without batching. A model whose sessions take one row is never batched,
+What joins a batch: embedding calls that give `texts` (including calls
+that name `vectors_int8` or `vectors_ubinary`, which join the F32 batch
+of their options and code their own rows from the shared result), and
+rerank calls, on the same model, in the same priority lane, with the
+same parameters. Calls with token rows (`ids` and `mask`), single-output
+calls carrying `int8_ranges` (`QUANTIZE_INT8`), extractive QA and every
+other RPC run as they do without batching. A model whose sessions take one row is never batched,
 and no batch holds more rows than the session's `max_batch`. That is the
 bound on a fixed-shape device (the NPU, Hailo) too: its session takes
 the rows it was made for and no more, and `preferred_batch_sizes` names
