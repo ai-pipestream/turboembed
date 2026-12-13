@@ -62,6 +62,7 @@ fn less_than_a_fraction_of_days_after_a_day_is_the_span_from_its_start() {
     check(&[
         ("less than 1.5 days after today", Range, Some("2026-07-14T00:00"), Some("2026-07-15T12:00")),
         ("less than 0.5 days after today", Range, Some("2026-07-14T00:00"), Some("2026-07-14T12:00")),
+        ("less than half a day after today", Range, Some("2026-07-14T00:00"), Some("2026-07-14T12:00")),
         ("less than 1.25 days after tomorrow", Range, Some("2026-07-15T00:00"), Some("2026-07-16T06:00")),
         ("less than 1.5 days after christmas", Range, Some("2026-12-25T00:00"), Some("2026-12-26T12:00")),
         ("less than 2.5 weeks after today", Range, Some("2026-07-14T00:00"), Some("2026-07-31T12:00")),
