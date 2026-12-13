@@ -7,22 +7,25 @@
 //! under `bundles/<model>-<sha256 of the recipe>`) also needs the bundle to
 //! be the one that recipe makes: [`check`].
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
 use serde_json::Value;
+use turbo::manifest::Manifest;
 
 use crate::Result;
 use crate::recipe::Recipe;
 
 /// Whether `bundle` is a bundle `recipe` makes: a directory itself, not a
-/// link to one; sealed (`seal::verify`); its manifest saying everything the
-/// recipe's manifest says (the model id, revision, source repository and
-/// commit, licence, task, tokenizer and embedding settings among it), with
-/// only what sealing adds besides; and listing each upstream file the
-/// recipe carries into the bundle at its `to` path with the SHA-256 the
-/// recipe pins. Files the seal computes (the reference outputs) are held
-/// to the manifest by `seal::verify` only.
+/// link to one; sealed (`seal::verify`); its manifest the one sealing
+/// writes from the recipe ([`expected`]), key for key, with nothing added
+/// or changed; its `files` naming exactly the paths that manifest names;
+/// and each upstream file the recipe carries into the bundle at its `to`
+/// path listed with the SHA-256 the recipe pins. Files the seal computes
+/// (the reference outputs) are held to the manifest by `seal::verify`
+/// only, and what a run records of itself (`produced_by`) is taken as
+/// written.
 pub fn check(recipe: &Recipe, bundle: &Path) -> Result<()> {
     let meta = fs::symlink_metadata(bundle).map_err(|e| format!("{}: {e}", bundle.display()))?;
     if !meta.is_dir() {
@@ -33,11 +36,18 @@ pub fn check(recipe: &Recipe, bundle: &Path) -> Result<()> {
     let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let manifest: Value = serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     // The model first, so a bundle of another model is named as one.
-    let model = differs(&recipe.manifest["model"], &manifest["model"], "manifest.model");
-    if let Some(at) = model.or_else(|| differs(&recipe.manifest, &manifest, "manifest")) {
-        return Err(format!("{}: {at} is not what the recipe says", bundle.display()));
+    if let Some(at) = says(&recipe.manifest["model"], &manifest["model"], "manifest.model") {
+        return Err(format!("{}: {at} is not what sealing the recipe writes", bundle.display()));
+    }
+    let (want, named) = expected(recipe, bundle, &manifest)?;
+    if let Some(at) = differs(&want, &manifest, "manifest") {
+        return Err(format!("{}: {at} is not what sealing the recipe writes", bundle.display()));
     }
     let files = manifest["files"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let listed: Vec<&str> = files.iter().filter_map(|f| f["path"].as_str()).collect();
+    if !listed.iter().copied().eq(named.iter().map(String::as_str)) {
+        return Err(format!("{}: manifest.files lists other paths than the manifest names", bundle.display()));
+    }
     for u in &recipe.upstream {
         let (Some(to), Some(pin)) = (&u.to, &u.sha256) else { continue };
         let listed = files.iter().find(|f| f["path"] == to.as_str()).and_then(|f| f["sha256"].as_str());
@@ -48,17 +58,61 @@ pub fn check(recipe: &Recipe, bundle: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The first place, as a path such as `manifest.model.source.commit`, where
-/// `got` does not say what `want` says: each key of an object in `want`
-/// must be in `got` and agree, an array must be as long and agree element
-/// by element, and any other value must be equal. Keys `got` adds are not
-/// compared.
-fn differs(want: &Value, got: &Value, at: &str) -> Option<String> {
+/// The manifest sealing `recipe` writes into `bundle`, as
+/// `seal::write_manifest` writes it (added tokens from the bundle's
+/// tokenizer file, the licence class, the core's canonical form), with
+/// the run records and file list of `stored` (each `produced_by`, and
+/// `files`), which the recipe cannot say; and the paths that manifest
+/// names, which `files` must list.
+fn expected(recipe: &Recipe, bundle: &Path, stored: &Value) -> Result<(Value, BTreeSet<String>)> {
+    let mut m = recipe.manifest.clone();
+    if let Some(pb) = stored["reference"].get("produced_by") {
+        m["reference"]["produced_by"] = pb.clone();
+    }
+    if let (Some(want), Some(got)) = (m["artifacts"].as_array_mut(), stored["artifacts"].as_array()) {
+        for (w, g) in want.iter_mut().zip(got) {
+            if let Some(pb) = g.get("produced_by") {
+                w["produced_by"] = pb.clone();
+            }
+        }
+    }
+    crate::added_tokens::fill(&mut m, bundle)?;
+    m["model"]["license_class"] = serde_json::to_value(crate::licence::manifest_class(&m)?).unwrap();
+    let named = crate::seal::named_paths(&m)?;
+    m["files"] = stored["files"].clone();
+    let parsed = Manifest::parse(&serde_json::to_vec(&m).unwrap()).map_err(|e| e.message)?;
+    let canonical = serde_json::to_vec(&parsed).unwrap();
+    Ok((serde_json::from_slice(&canonical).map_err(|e| e.to_string())?, named))
+}
+
+/// The first place, as a path such as `manifest.model.id`, where `got`
+/// does not say what `want` says: each key of an object in `want` must be
+/// in `got` and agree, and any other value must be equal. Keys `got` adds
+/// are not compared here; [`differs`] compares them.
+fn says(want: &Value, got: &Value, at: &str) -> Option<String> {
     match (want, got) {
         (Value::Object(w), Value::Object(g)) => w.iter().find_map(|(k, v)| match g.get(k) {
-            Some(gv) => differs(v, gv, &format!("{at}.{k}")),
+            Some(gv) => says(v, gv, &format!("{at}.{k}")),
             None => Some(format!("{at}.{k}")),
         }),
+        _ if want == got => None,
+        _ => Some(at.to_owned()),
+    }
+}
+
+/// The first place, as a path such as `manifest.model.source.commit`, where
+/// `got` does not say exactly what `want` says: an object must have the
+/// same keys, each agreeing, an array must be as long and agree element by
+/// element, and any other value must be equal.
+fn differs(want: &Value, got: &Value, at: &str) -> Option<String> {
+    match (want, got) {
+        (Value::Object(w), Value::Object(g)) => {
+            let keys: BTreeSet<&String> = w.keys().chain(g.keys()).collect();
+            keys.into_iter().find_map(|k| match (w.get(k), g.get(k)) {
+                (Some(wv), Some(gv)) => differs(wv, gv, &format!("{at}.{k}")),
+                _ => Some(format!("{at}.{k}")),
+            })
+        }
         (Value::Array(w), Value::Array(g)) if w.len() == g.len() => {
             w.iter().zip(g).enumerate().find_map(|(i, (a, b))| differs(a, b, &format!("{at}[{i}]")))
         }
@@ -71,19 +125,27 @@ fn differs(want: &Value, got: &Value, at: &str) -> Option<String> {
 mod tests {
     use serde_json::json;
 
-    use super::differs;
+    use super::{differs, says};
 
     #[test]
-    fn a_manifest_may_add_to_what_the_recipe_says_but_not_change_or_drop_it() {
+    fn a_manifest_must_say_exactly_what_was_expected_neither_more_nor_less() {
         let want = json!({"model": {"id": "a/b", "source": {"commit": "c1"}}, "artifacts": [{"name": "x"}]});
-        let added = json!({"model": {"id": "a/b", "source": {"commit": "c1"}, "license_class": "P"},
-            "artifacts": [{"name": "x", "produced_by": {}}], "files": []});
-        assert_eq!(differs(&want, &added, "manifest"), None);
+        assert_eq!(differs(&want, &want.clone(), "manifest"), None);
+        let added = json!({"model": {"id": "a/b", "source": {"commit": "c1"}}, "artifacts": [{"name": "x"}],
+            "embed": {"prefix_document": "poison "}});
+        assert_eq!(differs(&want, &added, "manifest").as_deref(), Some("manifest.embed"));
         let other = json!({"model": {"id": "a/b", "source": {"commit": "c2"}}, "artifacts": [{"name": "x"}]});
         assert_eq!(differs(&want, &other, "manifest").as_deref(), Some("manifest.model.source.commit"));
         let dropped = json!({"model": {"id": "a/b"}, "artifacts": [{"name": "x"}]});
         assert_eq!(differs(&want, &dropped, "manifest").as_deref(), Some("manifest.model.source"));
         let longer = json!({"model": {"id": "a/b", "source": {"commit": "c1"}}, "artifacts": [{"name": "x"}, {}]});
         assert_eq!(differs(&want, &longer, "manifest").as_deref(), Some("manifest.artifacts"));
+        // `says` lets the other side add, and still names a change.
+        let model = json!({"id": "a/b", "source": {"commit": "c1"}, "license_class": "CLASS_PERMISSIVE"});
+        assert_eq!(says(&want["model"], &model, "manifest.model"), None);
+        assert_eq!(
+            says(&want["model"], &other["model"], "manifest.model").as_deref(),
+            Some("manifest.model.source.commit")
+        );
     }
 }
