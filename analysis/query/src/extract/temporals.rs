@@ -164,6 +164,7 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
     }
 
     let mut filters = select_non_overlapping(candidates);
+    super::refused_shifts::drop_refused_shifts(doc, &mut filters);
     negate_one_sided_bounds(doc, &mut filters);
     filters
 }
