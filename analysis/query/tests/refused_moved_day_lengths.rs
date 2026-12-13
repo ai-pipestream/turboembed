@@ -39,31 +39,13 @@ fn rows(analyzer: &OnePassQueryAnalyzer, query: &str) -> (Vec<Row>, String) {
     (rows, plan.free_text)
 }
 
-/// Each query has no filter, and its free text keeps both the length and
-/// the day, in both profiles.
-#[test]
-fn a_refused_length_leaves_the_whole_phrase_as_free_text() {
-    let want = [
-        ("less than 1.5 months after today", "1.5 months", "today"),
-        ("more than 1.5 months after today", "1.5 months", "today"),
-        ("less than 1.5 months after tomorrow", "1.5 months", "tomorrow"),
-        ("Less Than 1.5 Months After Today", "1.5 Months", "Today"),
-        ("less than 1.5 months after today.", "1.5 months", "today"),
-        ("less than 1.5 years after today", "1.5 years", "today"),
-        ("more than 1.5 years before today", "1.5 years", "today"),
-        ("less than 1.5 business days after today", "1.5 business days", "today"),
-        ("less than 0.001 days after today", "0.001 days", "today"),
-        ("more than 0.001 days after today", "0.001 days", "today"),
-        ("less than 1.5 months after 2026-07-01", "1.5 months", "2026-07-01"),
-        ("reports less than 1.5 months after today", "1.5 months", "today"),
-        ("menos de 1,5 meses después de hoy", "1,5 meses", "hoy"),
-        ("más de 1,5 meses después de hoy", "1,5 meses", "hoy"),
-        ("menos de 1,5 días hábiles después de hoy", "1,5 días hábiles", "hoy"),
-    ];
+/// Each query has no filter in any of `languages`, and its free text
+/// keeps both the length and the day.
+fn check_refused(languages: &[&str], want: &[(&str, &str, &str)]) {
     let mut failures = Vec::new();
-    for language in ["en", "es"] {
+    for language in languages {
         let analyzer = analyzer(language);
-        for (query, length, day) in want {
+        for &(query, length, day) in want {
             let (filters, free) = rows(&analyzer, query);
             if !filters.is_empty() || !free.contains(length) || !free.ends_with(day) {
                 failures.push(format!(
@@ -73,6 +55,46 @@ fn a_refused_length_leaves_the_whole_phrase_as_free_text() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_refused_length_leaves_the_whole_phrase_as_free_text() {
+    check_refused(
+        &["en", "es"],
+        &[
+            ("less than 1.5 months after today", "1.5 months", "today"),
+            ("more than 1.5 months after today", "1.5 months", "today"),
+            ("less than 1.5 months after tomorrow", "1.5 months", "tomorrow"),
+            ("Less Than 1.5 Months After Today", "1.5 Months", "Today"),
+            ("less than 1.5 months after today.", "1.5 months", "today"),
+            ("less than 1.5 years after today", "1.5 years", "today"),
+            ("more than 1.5 years before today", "1.5 years", "today"),
+            ("less than 1.5 business days after today", "1.5 business days", "today"),
+            ("less than 0.001 days after today", "0.001 days", "today"),
+            ("more than 0.001 days after today", "0.001 days", "today"),
+            // Free text splits a written date into its numbers.
+            ("less than 1.5 months after 2026-07-01", "1.5 months", "2026 07 01"),
+            ("less than 1.5 months after the 2026-07-01", "1.5 months", "2026 07 01"),
+            ("reports less than 1.5 months after today", "1.5 months", "today"),
+            ("menos de 1,5 meses después de hoy", "1,5 meses", "hoy"),
+            ("más de 1,5 meses después de hoy", "1,5 meses", "hoy"),
+            ("menos de 1,5 días hábiles después de hoy", "1,5 días hábiles", "hoy"),
+        ],
+    );
+}
+
+/// The Dutch profile reads `minder dan` and `meer dan` a length `na` or
+/// `voor` a day with the same rule, and refuses the same lengths.
+#[test]
+fn a_refused_dutch_length_leaves_the_whole_phrase_as_free_text() {
+    check_refused(
+        &["nl"],
+        &[
+            ("minder dan 1,5 maand na vandaag", "1,5 maand", "vandaag"),
+            ("meer dan 1,5 maand na vandaag", "1,5 maand", "vandaag"),
+            ("meer dan 1,5 jaar voor vandaag", "1,5 jaar", "vandaag"),
+        ],
+    );
 }
 
 /// A whole length still moves the day, a bare relation still bounds it,
@@ -104,10 +126,46 @@ fn neighbouring_forms_keep_their_filters() {
             ],
         ),
     ];
-    let mut failures = Vec::new();
+    check_rows(&["en", "es"], &want);
+}
+
+/// A line break ends the phrase, so the day on the next line still
+/// bounds the query.
+#[test]
+fn a_line_break_ends_the_refused_phrase() {
+    let want = vec![("after today".to_owned(), QueryComparisonOp::Gte, Some(local("2026-07-15T00:00")), None)];
     for language in ["en", "es"] {
+        let (filters, _) = rows(&analyzer(language), "less than 1.5 months\nafter today");
+        assert_eq!(filters, want, "{language}");
+    }
+}
+
+/// The Dutch whole lengths and bare relation next to the refused ones.
+#[test]
+fn neighbouring_dutch_forms_keep_their_filters() {
+    use QueryComparisonOp::{Gte, Range};
+    let want: [(&str, Vec<Row>); 2] = [
+        (
+            "minder dan 3 maanden na vandaag",
+            vec![(
+                "minder dan 3 maanden na vandaag".into(),
+                Range,
+                Some(local("2026-07-14T00:00")),
+                Some(local("2026-10-14T00:00")),
+            )],
+        ),
+        ("na vandaag", vec![("na vandaag".into(), Gte, Some(local("2026-07-15T00:00")), None)]),
+    ];
+    check_rows(&["nl"], &want);
+}
+
+/// Each query reads as the filters given, with no free text, in each of
+/// `languages`.
+fn check_rows(languages: &[&str], want: &[(&str, Vec<Row>)]) {
+    let mut failures = Vec::new();
+    for language in languages {
         let analyzer = analyzer(language);
-        for (query, rows_want) in &want {
+        for (query, rows_want) in want {
             let got = rows(&analyzer, query);
             if got != (rows_want.clone(), String::new()) {
                 failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want {rows_want:?}"));
