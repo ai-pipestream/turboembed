@@ -9,8 +9,8 @@ use super::PipestreamError;
 use super::convert_tables::trim_ws;
 use super::types::{Alignment, BoundingBox, ProvenanceItem, RawDocument, RawTableCell, TableData};
 use super::validate::{
-    MAX_DOCUMENT_TABLE_CELLS, MAX_SYNTHETIC_TABLE_CELLS, MAX_TABLE_CELLS, RefTarget, bad, claim_cell_target_text,
-    resolve_item_ref, validate_bbox, validate_prov,
+    MAX_DOCUMENT_TABLE_CELLS, MAX_SYNTHETIC_TABLE_CELLS, MAX_TABLE_CELLS, RefTarget, ValidationIndex, bad,
+    claim_table_cell_target, resolve_item_ref, validate_bbox, validate_prov,
 };
 
 #[derive(Default)]
@@ -186,6 +186,7 @@ struct TablePlaceCx<'a> {
     owner_target: RefTarget,
     data: &'a TableData,
     owner_page: Option<i32>,
+    index: &'a ValidationIndex,
 }
 
 impl TablePlaceCx<'_> {
@@ -206,8 +207,7 @@ fn resolve_cell_ref_and_text(
 ) -> Result<(Option<String>, Option<RefTarget>, String, bool), PipestreamError> {
     let inline = trim_ws(&raw.text);
     if let Some(r) = raw.ref_item.as_deref().filter(|s| !s.is_empty()) {
-        let (rt, ref_text) =
-            claim_cell_target_text(pcx.doc, pcx.self_ref, pcx.owner_target, r, "TableCell.ref", claimed)?;
+        let (rt, ref_text) = claim_table_cell_target(pcx.doc, pcx.self_ref, pcx.owner_target, r, pcx.index, claimed)?;
         refs.insert(rt, r.to_owned());
         let has_override = !inline.is_empty();
         let text = if has_override { inline.to_owned() } else { ref_text };
@@ -424,20 +424,26 @@ fn resolve_unplaced_cells(
     Ok(unplaced)
 }
 
-/// Validates and resolves `data` once into a [`ResolvedTable`] while charging
+pub(super) struct TableResolveSpec<'a> {
+    pub(super) self_ref: &'a str,
+    pub(super) owner_target: RefTarget,
+    pub(super) owner_prov: &'a [ProvenanceItem],
+    pub(super) data: &'a TableData,
+}
+
+/// Validates and resolves `spec.data` once into a [`ResolvedTable`] while charging
 /// `budget` against per-table and document-wide table cell caps.
 pub(super) fn resolve_table_data(
     doc: &RawDocument,
-    self_ref: &str,
-    owner_target: RefTarget,
-    owner_prov: &[ProvenanceItem],
-    data: &TableData,
+    spec: TableResolveSpec<'_>,
     budget: &mut TableBudget,
+    index: &ValidationIndex,
     claimed: &mut HashSet<RefTarget>,
 ) -> Result<ResolvedTable, PipestreamError> {
+    let TableResolveSpec { self_ref, owner_target, owner_prov, data } = spec;
     let (num_rows, num_cols, slots, has_wire_cells) = validate_table_dims(self_ref, data, budget)?;
     validate_prov(&doc.pages, self_ref, &data.row_prov, None)?;
-    let pcx = TablePlaceCx { doc, self_ref, owner_target, data, owner_page: first_prov_page(owner_prov) };
+    let pcx = TablePlaceCx { doc, self_ref, owner_target, data, owner_page: first_prov_page(owner_prov), index };
     let mut refs = BTreeMap::new();
     let (placed, covered_bits) = if slots > 0 && has_wire_cells {
         resolve_placed_grid(pcx, slots, usize::from(num_cols), budget, &mut refs, claimed)?

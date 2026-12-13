@@ -6,7 +6,8 @@ use std::collections::BTreeSet;
 use turbo_analysis::{Ix, Layer, OffsetTable, Span, Spans, ViewId, ViewTextDigest};
 use turbo_analysis_layers::{Block, Boilerplate, BoilerplateKind, KeyValuePairs, LayoutBoxes, Structure, Tables};
 
-use super::convert_kv::{emit_field_item, emit_kv_item, walk_field_children};
+use super::convert_graph::emit_kv_item;
+use super::convert_kv::{emit_field_item, walk_field_children, walk_plain_children};
 use super::convert_tables::trim_ws;
 use super::locate::{MediaTimeRange, SeededItem};
 use super::prov::{ResolvedProv, extract_media_time, furniture_kind, record_prov_layout_boxes, resolve_own_prov};
@@ -60,30 +61,34 @@ pub(super) struct Builder<'a> {
     pub(super) tables: Tables,
     pub(super) layout_boxes: LayoutBoxes,
     pub(super) kv_pairs: KeyValuePairs,
-    visited: BTreeSet<RefTarget>,
-    active: BTreeSet<RefTarget>,
+    visited: Vec<u8>,
+    active: Vec<u8>,
+    active_depth: usize,
 }
 
 impl<'a> Builder<'a> {
     fn new(doc: &'a RawDocument, index: ValidationIndex) -> Self {
+        let slots = index.total_slots();
+        let cap = slots.saturating_sub(2);
         Self {
             doc,
             index,
-            text: String::new(),
-            items: Vec::new(),
-            spans: Vec::new(),
-            kind: Vec::new(),
-            parent: Vec::new(),
-            depth: Vec::new(),
-            boilerplate_kind: Vec::new(),
-            boilerplate_score: Vec::new(),
+            text: String::with_capacity(cap.saturating_mul(16)),
+            items: Vec::with_capacity(cap),
+            spans: Vec::with_capacity(cap),
+            kind: Vec::with_capacity(cap),
+            parent: Vec::with_capacity(cap),
+            depth: Vec::with_capacity(cap),
+            boilerplate_kind: Vec::with_capacity(cap),
+            boilerplate_score: Vec::with_capacity(cap),
             sections: Vec::new(),
             containers: Vec::new(),
             tables: Tables::new(ViewId::SOURCE),
             layout_boxes: LayoutBoxes::new(ViewId::SOURCE),
             kv_pairs: KeyValuePairs::new(ViewId::SOURCE),
-            visited: BTreeSet::new(),
-            active: BTreeSet::new(),
+            visited: vec![0; slots],
+            active: vec![0; slots],
+            active_depth: 0,
         }
     }
 
@@ -296,27 +301,32 @@ impl<'a> Builder<'a> {
     }
 
     pub(super) fn mark_visited(&mut self, raw_ref: &str, target: RefTarget) -> Result<(), PipestreamError> {
-        if self.active.contains(&target) {
+        let slot = self.index.slot(target);
+        if self.active[slot] != 0 {
             return Err(bad(raw_ref, "cycle detected in document reference walk"));
         }
-        if !self.visited.insert(target) {
+        if self.visited[slot] != 0 {
             return Err(bad(raw_ref, "duplicate DAG reference; target already visited"));
         }
+        self.visited[slot] = 1;
         Ok(())
     }
 
     pub(super) fn mark_subtree_visited(&mut self, raw_ref: &str, target: RefTarget) -> Result<(), PipestreamError> {
-        if self.active.len() >= 128 {
+        if self.active_depth >= 128 {
             return Err(bad(raw_ref, "reference nesting exceeds maximum depth 128"));
         }
         self.mark_visited(raw_ref, target)?;
-        self.active.insert(target);
-        let children: Vec<String> = children_of(self.doc, target).to_vec();
-        for c in &children {
-            let ct = resolve_item_ref(self.doc, raw_ref, c)?;
+        let slot = self.index.slot(target);
+        self.active[slot] = 1;
+        self.active_depth += 1;
+        let doc = self.doc;
+        for c in children_of(doc, target) {
+            let ct = resolve_item_ref(doc, raw_ref, c)?;
             self.mark_subtree_visited(c, ct)?;
         }
-        self.active.remove(&target);
+        self.active_depth -= 1;
+        self.active[slot] = 0;
         Ok(())
     }
 
@@ -329,7 +339,7 @@ impl<'a> Builder<'a> {
     ) -> Result<(), PipestreamError> {
         for raw in captions.iter().chain(footnotes.iter()) {
             let t = resolve_item_ref(self.doc, owner_ref, raw)?;
-            if !self.index.parented_targets.contains(&t) {
+            if !self.index.is_parented(t) {
                 self.walk_target(raw, t, cx)?;
             }
         }
@@ -342,11 +352,13 @@ impl<'a> Builder<'a> {
         target: RefTarget,
         cx: WalkContext<'_>,
     ) -> Result<(), PipestreamError> {
-        if self.active.len() >= 128 {
+        if self.active_depth >= 128 {
             return Err(bad(raw_ref, "reference nesting exceeds maximum depth 128"));
         }
         self.mark_visited(raw_ref, target)?;
-        self.active.insert(target);
+        let slot = self.index.slot(target);
+        self.active[slot] = 1;
+        self.active_depth += 1;
         let res = match target {
             RefTarget::Body | RefTarget::Furniture => Err(bad(raw_ref, "unexpected root reference inside walk")),
             RefTarget::Group(i) => self.visit_group(&self.doc.groups[i], cx),
@@ -361,18 +373,19 @@ impl<'a> Builder<'a> {
                 let own_prov = resolve_own_prov(&self.doc.pages, &reg.prov, cx.page);
                 let time = extract_media_time(&reg.track_sources, &reg.prov, cx.media_time);
                 let child_cx = WalkContext { page: own_prov.page, media_time: time.as_ref(), furniture: furn };
-                walk_field_children(self, &reg.self_ref, &reg.children, &BTreeSet::new(), child_cx)
+                walk_field_children(self, &reg.self_ref, None, &reg.children, &BTreeSet::new(), child_cx)
             }
             RefTarget::FieldItem(i) => emit_field_item(self, &self.doc.field_items[i], cx),
             RefTarget::Track(i) => self.visit_track(&self.doc.tracks[i], cx),
         };
-        self.active.remove(&target);
+        self.active_depth -= 1;
+        self.active[slot] = 0;
         res
     }
 
     fn check_all_arenas_visited(&self) -> Result<(), PipestreamError> {
         for target in all_arena_targets(self.doc) {
-            if !self.visited.contains(&target) {
+            if self.visited[self.index.slot(target)] == 0 {
                 return Err(bad(
                     ref_name(self.doc, target),
                     "unreferenced arena item is not reachable from #/body or #/furniture",
@@ -391,10 +404,7 @@ pub(super) fn convert_document(doc: RawDocument) -> Result<PipestreamSeed, Pipes
         let furn = furniture_kind(None, body.content_layer, DocItemLabel::Unspecified);
         let time = extract_media_time(&body.track_sources, &[], None);
         let cx = WalkContext { page: None, media_time: time.as_ref(), furniture: furn };
-        for c in &body.children {
-            let ct = resolve_item_ref(&doc, "#/body", c)?;
-            b.walk_target(c, ct, cx)?;
-        }
+        walk_plain_children(&mut b, "#/body", &body.children, cx)?;
     }
     b.close_implicit_list();
     b.close_sections(0);
@@ -402,10 +412,7 @@ pub(super) fn convert_document(doc: RawDocument) -> Result<PipestreamSeed, Pipes
     if let Some(furn_root) = &doc.furniture {
         let time = extract_media_time(&furn_root.track_sources, &[], None);
         let cx = WalkContext { page: None, media_time: time.as_ref(), furniture: Some(BoilerplateKind::Template) };
-        for c in &furn_root.children {
-            let ct = resolve_item_ref(&doc, "#/furniture", c)?;
-            b.walk_target(c, ct, cx)?;
-        }
+        walk_plain_children(&mut b, "#/furniture", &furn_root.children, cx)?;
         b.close_implicit_list();
     }
 

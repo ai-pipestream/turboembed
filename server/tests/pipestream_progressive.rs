@@ -12,6 +12,8 @@ mod fixtures;
 mod round2;
 #[path = "pipestream_progressive/round3.rs"]
 mod round3;
+#[path = "pipestream_progressive/round4.rs"]
+mod round4;
 
 use std::time::Instant;
 

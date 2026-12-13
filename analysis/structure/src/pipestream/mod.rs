@@ -5,6 +5,7 @@
 //! provenance location backed by [`OffsetTable`].
 
 mod convert;
+mod convert_graph;
 mod convert_kv;
 mod convert_tables;
 mod convert_visit;
@@ -16,6 +17,7 @@ mod types;
 mod types_items;
 mod validate;
 mod validate_arenas;
+mod validate_cells;
 mod validate_tables;
 mod wire;
 

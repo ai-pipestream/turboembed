@@ -1,17 +1,48 @@
 //! Whole-document arena and hierarchy validation for `ai.pipestream.document.v1.Document`.
 
-use std::collections::BTreeSet;
-
 use super::PipestreamError;
 use super::types::{
-    BaseTextItem, DocItemLabel, FieldItem, FieldRegionItem, GroupItem, KeyValueItem, PictureItem, RawDocument,
-    TableItem, TextVariant, TrackItem,
+    BaseTextItem, DocItemLabel, FieldItem, FieldRegionItem, GroupItem, MediaRef, ProvenanceItem, RawDocument,
+    TextVariant, TrackItem, TrackSource,
 };
 use super::validate::{
-    RefTarget, ValidationIndex, all_arena_targets, bad, check_f32_finite, children_of, parent_of, ref_name,
-    resolve_item_ref, resolve_ref, validate_graph, validate_media_ref, validate_prov, validate_track_sources,
+    RefTarget, ValidationIndex, all_arena_targets, bad, check_f32_finite, children_of, parent_of,
+    parse_canonical_index, ref_name, resolve_item_ref, resolve_ref, validate_graph, validate_prov,
 };
-use super::validate_tables::{TableBudget, check_document_table_budget, resolve_table_data};
+use super::validate_tables::{TableBudget, TableResolveSpec, check_document_table_budget, resolve_table_data};
+
+fn validate_track_sources(self_ref: &str, sources: &[TrackSource]) -> Result<(), PipestreamError> {
+    for ts in sources {
+        match (ts.start_time, ts.end_time) {
+            (Some(s), Some(e)) => {
+                if !s.is_finite() || !e.is_finite() {
+                    return Err(bad(self_ref, "TrackSource has non-finite start_time or end_time"));
+                }
+                if e < s {
+                    return Err(bad(self_ref, format!("TrackSource is inverted: end_time {e} < start_time {s}")));
+                }
+            }
+            (None, None) => {}
+            _ => return Err(bad(self_ref, "TrackSource must set both start_time and end_time or neither")),
+        }
+    }
+    Ok(())
+}
+
+fn validate_media_ref(self_ref: &str, media: &MediaRef, is_video: bool) -> Result<(), PipestreamError> {
+    let valid_mime = if is_video { (9..=18).contains(&media.mimetype) } else { (1..=8).contains(&media.mimetype) };
+    if !valid_mime {
+        return Err(bad(self_ref, format!("invalid media mimetype {} (video={is_video})", media.mimetype)));
+    }
+    let loc = media.url.as_deref().or(media.file_path.as_deref()).unwrap_or("");
+    if loc.trim().is_empty() {
+        return Err(bad(self_ref, "MediaRef requires a non-empty url or file_path"));
+    }
+    if loc.trim_start().to_ascii_lowercase().starts_with("data:") {
+        return Err(bad(self_ref, "MediaRef forbids inline data: URIs"));
+    }
+    Ok(())
+}
 
 struct LinkSpec<'a> {
     self_ref: &'a str,
@@ -35,15 +66,17 @@ fn validate_links(doc: &RawDocument, index: &mut ValidationIndex, spec: LinkSpec
         if ct == spec.self_target {
             return Err(bad(spec.self_ref, format!("cycle in children: '{c}' points to itself")));
         }
-        if !index.parented_targets.insert(ct) {
+        if !index.record_child(spec.self_target, ct) {
             index.duplicate_parents.push((spec.self_ref.to_owned(), c.clone()));
         }
     }
     for cap in spec.captions {
-        index.caption_targets.insert(resolve_item_ref(doc, spec.self_ref, cap)?);
+        let ct = resolve_item_ref(doc, spec.self_ref, cap)?;
+        index.mark_caption(spec.self_target, ct);
     }
     for foot in spec.footnotes {
-        index.footnote_targets.insert(resolve_item_ref(doc, spec.self_ref, foot)?);
+        let ft = resolve_item_ref(doc, spec.self_ref, foot)?;
+        index.mark_footnote(spec.self_target, ft);
     }
     for r in spec.references {
         let _ = resolve_item_ref(doc, spec.self_ref, r)?;
@@ -51,14 +84,19 @@ fn validate_links(doc: &RawDocument, index: &mut ValidationIndex, spec: LinkSpec
     Ok(())
 }
 
-fn expect_self_ref(actual: &str, expected: &str) -> Result<(), PipestreamError> {
+fn expect_arena_ref(actual: &str, arena: &str, idx: usize) -> Result<(), PipestreamError> {
+    if let Some(rest) = actual.strip_prefix("#/")
+        && let Some((a, idx_str)) = rest.split_once('/')
+        && a == arena
+        && parse_canonical_index(idx_str) == Some(idx)
+    {
+        return Ok(());
+    }
+    let expected = format!("#/{arena}/{idx}");
     if actual.is_empty() {
-        return Err(bad(expected, format!("missing self_ref (expected '{expected}')")));
+        return Err(bad(&expected, format!("missing self_ref (expected '{expected}')")));
     }
-    if actual != expected {
-        return Err(bad(actual, format!("self_ref '{actual}' does not match arena slot '{expected}'")));
-    }
-    Ok(())
+    Err(bad(actual, format!("self_ref '{actual}' does not match arena slot '{expected}'")))
 }
 
 fn validate_text_item(
@@ -67,20 +105,19 @@ fn validate_text_item(
     i: usize,
     item: &BaseTextItem,
 ) -> Result<(), PipestreamError> {
-    let expected = format!("#/texts/{i}");
     let Some(variant) = &item.variant else {
-        return Err(bad(&expected, "BaseTextItem has no active item oneof variant"));
+        return Err(bad(&format!("#/texts/{i}"), "BaseTextItem has no active item oneof variant"));
     };
     let base = variant.base();
-    expect_self_ref(&base.self_ref, &expected)?;
+    expect_arena_ref(&base.self_ref, "texts", i)?;
     if let TextVariant::SectionHeader { level, .. } | TextVariant::FieldHeading { level, .. } = variant {
         let eff = if *level == 0 { 1 } else { *level };
         if *level < 0 || eff > 254 {
             return Err(bad(&base.self_ref, format!("heading level {level} is outside 0..=254")));
         }
     }
-    let raw_txt = if !base.text.is_empty() { &base.text } else { &base.orig };
-    validate_prov(&doc.pages, &base.self_ref, &base.prov, Some(raw_txt.chars().count()))?;
+    let max_chars = base.text.chars().count().max(base.orig.chars().count());
+    validate_prov(&doc.pages, &base.self_ref, &base.prov, Some(max_chars))?;
     validate_track_sources(&base.self_ref, &base.track_sources)?;
     validate_links(
         doc,
@@ -103,7 +140,7 @@ fn validate_group_arena(
     i: usize,
     g: &GroupItem,
 ) -> Result<(), PipestreamError> {
-    expect_self_ref(&g.self_ref, &format!("#/groups/{i}"))?;
+    expect_arena_ref(&g.self_ref, "groups", i)?;
     validate_track_sources(&g.self_ref, &g.track_sources)?;
     validate_links(
         doc,
@@ -120,97 +157,19 @@ fn validate_group_arena(
     )
 }
 
-fn validate_table_arena(
-    doc: &RawDocument,
-    index: &mut ValidationIndex,
-    budget: &mut TableBudget,
-    i: usize,
-    t: &TableItem,
-) -> Result<(), PipestreamError> {
-    let target = RefTarget::Table(i);
-    expect_self_ref(&t.self_ref, &format!("#/tables/{i}"))?;
-    validate_prov(&doc.pages, &t.self_ref, &t.prov, None)?;
-    validate_track_sources(&t.self_ref, &t.track_sources)?;
-    if let Some(d) = &t.data {
-        let resolved =
-            resolve_table_data(doc, &t.self_ref, target, &t.prov, d, budget, &mut index.claimed_cell_targets)?;
-        index.resolved_tables.insert(target, resolved);
-    }
-    validate_links(
-        doc,
-        index,
-        LinkSpec {
-            self_ref: &t.self_ref,
-            self_target: target,
-            parent: t.parent.as_deref(),
-            children: &t.children,
-            captions: &t.captions,
-            footnotes: &t.footnotes,
-            references: &t.references,
-        },
-    )
-}
-
-fn validate_picture_arena(
-    doc: &RawDocument,
-    index: &mut ValidationIndex,
-    budget: &mut TableBudget,
-    i: usize,
-    p: &PictureItem,
-) -> Result<(), PipestreamError> {
-    let target = RefTarget::Picture(i);
-    expect_self_ref(&p.self_ref, &format!("#/pictures/{i}"))?;
-    validate_prov(&doc.pages, &p.self_ref, &p.prov, None)?;
-    validate_track_sources(&p.self_ref, &p.track_sources)?;
-    if let Some(chart) = &p.tabular_chart
-        && let Some(data) = &chart.chart_data
-    {
-        let resolved =
-            resolve_table_data(doc, &p.self_ref, target, &p.prov, data, budget, &mut index.claimed_cell_targets)?;
-        index.resolved_tables.insert(target, resolved);
-    }
-    validate_links(
-        doc,
-        index,
-        LinkSpec {
-            self_ref: &p.self_ref,
-            self_target: target,
-            parent: p.parent.as_deref(),
-            children: &p.children,
-            captions: &p.captions,
-            footnotes: &p.footnotes,
-            references: &p.references,
-        },
-    )
-}
-
-fn validate_kv_arena(
+fn validate_item_meta(
     doc: &RawDocument,
     index: &mut ValidationIndex,
     arena: &str,
-    i: usize,
-    target: RefTarget,
-    kv: &KeyValueItem,
+    idx: usize,
+    prov: &[ProvenanceItem],
+    sources: &[TrackSource],
+    spec: LinkSpec<'_>,
 ) -> Result<(), PipestreamError> {
-    expect_self_ref(&kv.self_ref, &format!("#/{arena}/{i}"))?;
-    validate_prov(&doc.pages, &kv.self_ref, &kv.prov, None)?;
-    validate_track_sources(&kv.self_ref, &kv.track_sources)?;
-    if let Some(g) = &kv.graph {
-        validate_graph(doc, &kv.self_ref, target, g, &mut index.claimed_cell_targets)?;
-    }
-    validate_links(
-        doc,
-        index,
-        LinkSpec {
-            self_ref: &kv.self_ref,
-            self_target: target,
-            parent: kv.parent.as_deref(),
-            children: &kv.children,
-            captions: &kv.captions,
-            footnotes: &kv.footnotes,
-            references: &kv.references,
-        },
-    )
+    expect_arena_ref(spec.self_ref, arena, idx)?;
+    validate_prov(&doc.pages, spec.self_ref, prov, None)?;
+    validate_track_sources(spec.self_ref, sources)?;
+    validate_links(doc, index, spec)
 }
 
 fn validate_field_arenas(
@@ -220,114 +179,141 @@ fn validate_field_arenas(
     fields: &[FieldItem],
     tracks: &[TrackItem],
 ) -> Result<(), PipestreamError> {
-    for (i, reg) in regions.iter().enumerate() {
-        expect_self_ref(&reg.self_ref, &format!("#/field_regions/{i}"))?;
-        validate_prov(&doc.pages, &reg.self_ref, &reg.prov, None)?;
-        validate_track_sources(&reg.self_ref, &reg.track_sources)?;
-        validate_links(
-            doc,
-            index,
-            LinkSpec {
-                self_ref: &reg.self_ref,
-                self_target: RefTarget::FieldRegion(i),
-                parent: reg.parent.as_deref(),
-                children: &reg.children,
-                captions: &[],
-                footnotes: &[],
-                references: &[],
-            },
-        )?;
+    for (i, r) in regions.iter().enumerate() {
+        let spec = LinkSpec {
+            self_ref: &r.self_ref,
+            self_target: RefTarget::FieldRegion(i),
+            parent: r.parent.as_deref(),
+            children: &r.children,
+            captions: &[],
+            footnotes: &[],
+            references: &[],
+        };
+        validate_item_meta(doc, index, "field_regions", i, &r.prov, &r.track_sources, spec)?;
     }
     for (i, f) in fields.iter().enumerate() {
-        expect_self_ref(&f.self_ref, &format!("#/field_items/{i}"))?;
-        validate_prov(&doc.pages, &f.self_ref, &f.prov, None)?;
-        validate_track_sources(&f.self_ref, &f.track_sources)?;
+        let spec = LinkSpec {
+            self_ref: &f.self_ref,
+            self_target: RefTarget::FieldItem(i),
+            parent: f.parent.as_deref(),
+            children: &f.children,
+            captions: &[],
+            footnotes: &[],
+            references: &[],
+        };
+        validate_item_meta(doc, index, "field_items", i, &f.prov, &f.track_sources, spec)?;
         if let Some(sel) = f.selected_index
             && (sel < 0 || (sel as usize) >= f.options.len())
         {
             return Err(bad(&f.self_ref, format!("selected_index {sel} out of range for {} options", f.options.len())));
         }
-        validate_links(
-            doc,
-            index,
-            LinkSpec {
-                self_ref: &f.self_ref,
-                self_target: RefTarget::FieldItem(i),
-                parent: f.parent.as_deref(),
-                children: &f.children,
-                captions: &[],
-                footnotes: &[],
-                references: &[],
-            },
-        )?;
     }
     for (i, tr) in tracks.iter().enumerate() {
-        expect_self_ref(&tr.self_ref, &format!("#/tracks/{i}"))?;
+        let spec = LinkSpec {
+            self_ref: &tr.self_ref,
+            self_target: RefTarget::Track(i),
+            parent: tr.parent.as_deref(),
+            children: &tr.children,
+            captions: &tr.captions,
+            footnotes: &tr.footnotes,
+            references: &tr.references,
+        };
+        validate_item_meta(doc, index, "tracks", i, &tr.prov, &tr.track_sources, spec)?;
         if !matches!(tr.label, DocItemLabel::Unspecified | DocItemLabel::Track) {
             return Err(bad(&tr.self_ref, format!("TrackItem carries non-track label '{}'", tr.label.as_str())));
         }
-        validate_prov(&doc.pages, &tr.self_ref, &tr.prov, None)?;
-        validate_track_sources(&tr.self_ref, &tr.track_sources)?;
         if let Some(a) = &tr.audio {
             validate_media_ref(&tr.self_ref, a, false)?;
         }
         if let Some(v) = &tr.video {
             validate_media_ref(&tr.self_ref, v, true)?;
         }
-        validate_links(
-            doc,
-            index,
-            LinkSpec {
-                self_ref: &tr.self_ref,
-                self_target: RefTarget::Track(i),
-                parent: tr.parent.as_deref(),
-                children: &tr.children,
-                captions: &tr.captions,
-                footnotes: &tr.footnotes,
-                references: &tr.references,
-            },
-        )?;
     }
     Ok(())
 }
 
-fn parent_owns_child(
-    doc: &RawDocument,
-    index: &ValidationIndex,
-    parent: RefTarget,
-    child: RefTarget,
-    child_ref: &str,
-) -> bool {
-    if children_of(doc, parent).iter().any(|c| c == child_ref) {
-        return true;
+fn validate_floating_arenas(doc: &RawDocument, index: &mut ValidationIndex) -> Result<(), PipestreamError> {
+    for (i, t) in doc.tables.iter().enumerate() {
+        let spec = LinkSpec {
+            self_ref: &t.self_ref,
+            self_target: RefTarget::Table(i),
+            parent: t.parent.as_deref(),
+            children: &t.children,
+            captions: &t.captions,
+            footnotes: &t.footnotes,
+            references: &t.references,
+        };
+        validate_item_meta(doc, index, "tables", i, &t.prov, &t.track_sources, spec)?;
     }
-    let has_attachment = match parent {
-        RefTarget::Text(i) => doc.texts[i]
-            .variant
-            .as_ref()
-            .is_some_and(|v| v.base().captions.iter().chain(&v.base().footnotes).any(|c| c == child_ref)),
-        RefTarget::Picture(i) => {
-            doc.pictures[i].captions.iter().chain(&doc.pictures[i].footnotes).any(|c| c == child_ref)
-        }
-        RefTarget::Table(i) => doc.tables[i].captions.iter().chain(&doc.tables[i].footnotes).any(|c| c == child_ref),
-        RefTarget::KeyValue(i) => {
-            doc.key_value_items[i].captions.iter().chain(&doc.key_value_items[i].footnotes).any(|c| c == child_ref)
-        }
-        RefTarget::Form(i) => {
-            doc.form_items[i].captions.iter().chain(&doc.form_items[i].footnotes).any(|c| c == child_ref)
-        }
-        RefTarget::Track(i) => doc.tracks[i].captions.iter().chain(&doc.tracks[i].footnotes).any(|c| c == child_ref),
-        _ => false,
-    };
-    if has_attachment || index.resolved_tables.get(&parent).is_some_and(|rt| rt.refs.contains_key(&child)) {
-        return true;
+    for (i, p) in doc.pictures.iter().enumerate() {
+        let spec = LinkSpec {
+            self_ref: &p.self_ref,
+            self_target: RefTarget::Picture(i),
+            parent: p.parent.as_deref(),
+            children: &p.children,
+            captions: &p.captions,
+            footnotes: &p.footnotes,
+            references: &p.references,
+        };
+        validate_item_meta(doc, index, "pictures", i, &p.prov, &p.track_sources, spec)?;
     }
-    let graph = match parent {
-        RefTarget::KeyValue(i) => doc.key_value_items[i].graph.as_ref(),
-        RefTarget::Form(i) => doc.form_items[i].graph.as_ref(),
-        _ => None,
-    };
-    graph.is_some_and(|g| g.cells.iter().any(|c| c.item_ref.as_deref() == Some(child_ref)))
+    for (arena, items, ctor) in [
+        ("key_value_items", &doc.key_value_items, RefTarget::KeyValue as fn(usize) -> RefTarget),
+        ("form_items", &doc.form_items, RefTarget::Form as fn(usize) -> RefTarget),
+    ] {
+        for (i, kv) in items.iter().enumerate() {
+            let spec = LinkSpec {
+                self_ref: &kv.self_ref,
+                self_target: ctor(i),
+                parent: kv.parent.as_deref(),
+                children: &kv.children,
+                captions: &kv.captions,
+                footnotes: &kv.footnotes,
+                references: &kv.references,
+            };
+            validate_item_meta(doc, index, arena, i, &kv.prov, &kv.track_sources, spec)?;
+        }
+    }
+    Ok(())
+}
+
+fn resolve_tables_and_graphs(doc: &RawDocument, index: &mut ValidationIndex) -> Result<(), PipestreamError> {
+    let mut budget = TableBudget::default();
+    let mut claimed_table = std::mem::take(&mut index.claimed_table_targets);
+    for (i, t) in doc.tables.iter().enumerate() {
+        if let Some(data) = &t.data {
+            let owner_target = RefTarget::Table(i);
+            let spec = TableResolveSpec { self_ref: &t.self_ref, owner_target, owner_prov: &t.prov, data };
+            let resolved = resolve_table_data(doc, spec, &mut budget, index, &mut claimed_table)?;
+            for &rt in resolved.refs.keys() {
+                index.extra_owned_edges.insert((owner_target, rt));
+            }
+            index.resolved_tables.insert(owner_target, resolved);
+        }
+    }
+    for (i, p) in doc.pictures.iter().enumerate() {
+        if let Some(data) = p.tabular_chart.as_ref().and_then(|c| c.chart_data.as_ref()) {
+            let owner_target = RefTarget::Picture(i);
+            let spec = TableResolveSpec { self_ref: &p.self_ref, owner_target, owner_prov: &p.prov, data };
+            let resolved = resolve_table_data(doc, spec, &mut budget, index, &mut claimed_table)?;
+            for &rt in resolved.refs.keys() {
+                index.extra_owned_edges.insert((owner_target, rt));
+            }
+            index.resolved_tables.insert(owner_target, resolved);
+        }
+    }
+    index.claimed_table_targets = claimed_table;
+    for (i, kv) in doc.key_value_items.iter().enumerate() {
+        if let Some(g) = &kv.graph {
+            validate_graph(doc, &kv.self_ref, RefTarget::KeyValue(i), g, index)?;
+        }
+    }
+    for (i, f) in doc.form_items.iter().enumerate() {
+        if let Some(g) = &f.graph {
+            validate_graph(doc, &f.self_ref, RefTarget::Form(i), g, index)?;
+        }
+    }
+    Ok(())
 }
 
 fn validate_parent_symmetry(doc: &RawDocument, index: &ValidationIndex) -> Result<(), PipestreamError> {
@@ -335,7 +321,7 @@ fn validate_parent_symmetry(doc: &RawDocument, index: &ValidationIndex) -> Resul
         if let Some(parent_raw) = parent_of(doc, target).filter(|s| !s.is_empty()) {
             let self_ref = ref_name(doc, target);
             let pt = resolve_ref(doc, self_ref, parent_raw)?;
-            if !parent_owns_child(doc, index, pt, target, self_ref) {
+            if !index.owns_edge(pt, target) {
                 return Err(bad(
                     self_ref,
                     format!("declared parent '{parent_raw}' does not list '{self_ref}' in children or owned cells"),
@@ -348,23 +334,30 @@ fn validate_parent_symmetry(doc: &RawDocument, index: &ValidationIndex) -> Resul
 
 fn check_acyclic(
     doc: &RawDocument,
+    index: &ValidationIndex,
     t: RefTarget,
-    active: &mut BTreeSet<RefTarget>,
-    done: &mut BTreeSet<RefTarget>,
+    active: &mut [u8],
+    active_depth: &mut usize,
+    done: &mut [u8],
 ) -> Result<(), PipestreamError> {
-    if !active.insert(t) {
+    let slot = index.slot(t);
+    if active[slot] != 0 {
         return Err(bad(ref_name(doc, t), "cycle detected in document children hierarchy"));
     }
-    if active.len() > 128 {
+    if *active_depth >= 128 {
         return Err(bad(ref_name(doc, t), "document hierarchy depth exceeds maximum 128"));
     }
-    if done.insert(t) {
+    active[slot] = 1;
+    *active_depth += 1;
+    if done[slot] == 0 {
+        done[slot] = 1;
         for raw in children_of(doc, t) {
             let child = resolve_item_ref(doc, ref_name(doc, t), raw)?;
-            check_acyclic(doc, child, active, done)?;
+            check_acyclic(doc, index, child, active, active_depth, done)?;
         }
     }
-    active.remove(&t);
+    *active_depth -= 1;
+    active[slot] = 0;
     Ok(())
 }
 
@@ -418,8 +411,7 @@ fn validate_pages_and_roots(doc: &RawDocument, index: &mut ValidationIndex) -> R
 /// parent-child symmetry link, and hierarchy edge in `doc`.
 pub(super) fn validate_document(doc: &RawDocument) -> Result<ValidationIndex, PipestreamError> {
     check_document_table_budget(doc)?;
-    let mut index = ValidationIndex::default();
-    let mut table_budget = TableBudget::default();
+    let mut index = ValidationIndex::for_doc(doc);
     validate_pages_and_roots(doc, &mut index)?;
     for (i, g) in doc.groups.iter().enumerate() {
         validate_group_arena(doc, &mut index, i, g)?;
@@ -427,23 +419,14 @@ pub(super) fn validate_document(doc: &RawDocument) -> Result<ValidationIndex, Pi
     for (i, t) in doc.texts.iter().enumerate() {
         validate_text_item(doc, &mut index, i, t)?;
     }
-    for (i, t) in doc.tables.iter().enumerate() {
-        validate_table_arena(doc, &mut index, &mut table_budget, i, t)?;
-    }
-    for (i, p) in doc.pictures.iter().enumerate() {
-        validate_picture_arena(doc, &mut index, &mut table_budget, i, p)?;
-    }
-    for (i, kv) in doc.key_value_items.iter().enumerate() {
-        validate_kv_arena(doc, &mut index, "key_value_items", i, RefTarget::KeyValue(i), kv)?;
-    }
-    for (i, f) in doc.form_items.iter().enumerate() {
-        validate_kv_arena(doc, &mut index, "form_items", i, RefTarget::Form(i), f)?;
-    }
+    validate_floating_arenas(doc, &mut index)?;
     validate_field_arenas(doc, &mut index, &doc.field_regions, &doc.field_items, &doc.tracks)?;
+    resolve_tables_and_graphs(doc, &mut index)?;
     validate_parent_symmetry(doc, &index)?;
 
-    let mut active = BTreeSet::new();
-    let mut done = BTreeSet::new();
+    let mut active = vec![0u8; index.total_slots()];
+    let mut active_depth = 0usize;
+    let mut done = vec![0u8; index.total_slots()];
     let roots = doc
         .body
         .iter()
@@ -451,7 +434,7 @@ pub(super) fn validate_document(doc: &RawDocument) -> Result<ValidationIndex, Pi
         .chain(doc.furniture.iter().map(|_| RefTarget::Furniture))
         .chain(all_arena_targets(doc));
     for root in roots {
-        check_acyclic(doc, root, &mut active, &mut done)?;
+        check_acyclic(doc, &index, root, &mut active, &mut active_depth, &mut done)?;
     }
     if let Some((owner, dup)) = index.duplicate_parents.first() {
         return Err(bad(owner, format!("duplicate DAG reference to '{dup}' across children lists")));

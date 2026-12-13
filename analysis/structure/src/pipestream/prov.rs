@@ -113,6 +113,57 @@ pub(super) fn resolve_own_prov(
     ResolvedProv { page, pages: out_pages, bbox, bboxes, entries }
 }
 
+fn remap_orig_charspans(text: &str, orig: &str, entries: &mut Vec<BoxSpanEntry>) {
+    if entries.is_empty() || text.is_empty() || orig.is_empty() || orig == text {
+        return;
+    }
+    let orig_no_tail = orig.trim_end_matches(|c: char| turbo_unicode::whitespace::is_whitespace(c as u32));
+    if let Some(prefix) = orig.strip_suffix(text).or_else(|| orig_no_tail.strip_suffix(text)) {
+        let prefix_chars = prefix.chars().count();
+        let text_chars = text.chars().count();
+        if entries.len() == 1 && entries[0].charspan == Some((0, text_chars as i32)) {
+            return;
+        }
+        entries.retain_mut(|e| {
+            let Some((s, end)) = e.charspan else { return true };
+            if s < 0 || end < s {
+                return true;
+            }
+            if s == end {
+                e.charspan = Some((0, 0));
+                return true;
+            }
+            let ns = ((s as usize).saturating_sub(prefix_chars)).min(text_chars) as i32;
+            let ne = ((end as usize).saturating_sub(prefix_chars)).min(text_chars) as i32;
+            if ns < ne {
+                e.charspan = Some((ns, ne));
+                true
+            } else {
+                false
+            }
+        });
+    } else {
+        for e in entries {
+            e.charspan = None;
+        }
+    }
+}
+
+/// Resolves provenance on a text-bearing item or cell while translating
+/// `orig`-indexed `charspan` offsets onto `text` when `orig` carries a stripped
+/// prefix (such as `ListItem.marker`).
+pub(super) fn resolve_text_prov(
+    pages: &BTreeMap<i32, PageItem>,
+    prov: &[ProvenanceItem],
+    text: &str,
+    orig: &str,
+    inherited_page: Option<u32>,
+) -> ResolvedProv {
+    let mut resolved = resolve_own_prov(pages, prov, inherited_page);
+    remap_orig_charspans(text, orig, &mut resolved.entries);
+    resolved
+}
+
 fn gather_subtree_provs(
     doc: &RawDocument,
     target: RefTarget,
@@ -167,7 +218,12 @@ fn remap_leaf_charspans(raw_txt: &str, trimmed: &str, entries: &mut [BoxSpanEntr
             e.charspan = None;
             continue;
         }
-        let rel_byte = clean.as_ptr() as usize - trim_ptr;
+        let clean_ptr = clean.as_ptr() as usize;
+        if clean_ptr < trim_ptr || clean_ptr + clean.len() > trim_ptr + trimmed.len() {
+            e.charspan = None;
+            continue;
+        }
+        let rel_byte = clean_ptr - trim_ptr;
         let new_s = trimmed[..rel_byte].chars().count() as i32;
         let new_e = new_s + clean.chars().count() as i32;
         e.charspan = Some((new_s, new_e));
@@ -187,7 +243,7 @@ pub(super) fn resolve_cell_target_prov(
         let base = v.base();
         let raw_txt = if !base.text.is_empty() { &base.text } else { &base.orig };
         let trimmed = trim_ws(raw_txt);
-        let mut resolved = resolve_own_prov(&doc.pages, &base.prov, inherited_page);
+        let mut resolved = resolve_text_prov(&doc.pages, &base.prov, &base.text, &base.orig, inherited_page);
         if !resolved.entries.is_empty() {
             remap_leaf_charspans(raw_txt, trimmed, &mut resolved.entries);
         }
@@ -241,9 +297,13 @@ fn project_charspan_boxes(
         let raw_sub = &raw_text[char_bytes[cs_s as usize] as usize..char_bytes[cs_e as usize] as usize];
         let clean_sub = trim_ws(raw_sub);
         if clean_sub.is_empty() {
+            continue;
+        }
+        let sub_ptr = clean_sub.as_ptr() as usize;
+        if sub_ptr < trim_start || sub_ptr + clean_sub.len() > trim_start + trimmed_text.len() {
             return Ok(None);
         }
-        let rel_start = (clean_sub.as_ptr() as usize - trim_start) as u32;
+        let rel_start = (sub_ptr - trim_start) as u32;
         let rel_end = rel_start + clean_sub.len() as u32;
         projected.push((Span::new(span.start + rel_start, span.start + rel_end), e.bbox));
     }

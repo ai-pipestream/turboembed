@@ -7,9 +7,9 @@ use turbo_analysis_layers::Block;
 
 use super::PipestreamError;
 use super::convert::{Builder, Container, LeafSpec, WalkContext};
-use super::convert_kv::walk_field_children;
+use super::convert_kv::{walk_field_children, walk_plain_children};
 use super::convert_tables::{TableEmit, emit_resolved_table, trim_ws};
-use super::prov::{ResolvedProv, extract_media_time, furniture_kind, resolve_own_prov};
+use super::prov::{ResolvedProv, extract_media_time, furniture_kind, resolve_own_prov, resolve_text_prov};
 use super::types::{
     DocItemLabel, GroupItem, GroupLabel, PictureItem, TableItem, TabularChartMeta, TextVariant, TrackItem,
 };
@@ -61,13 +61,10 @@ impl<'a> Builder<'a> {
                 Ok(())
             }
             GroupLabel::FormArea | GroupLabel::KeyValueArea => {
-                walk_field_children(self, &g.self_ref, &g.children, &BTreeSet::new(), child_cx)
+                walk_field_children(self, &g.self_ref, None, &g.children, &BTreeSet::new(), child_cx)
             }
             _ => {
-                for c in &g.children {
-                    let ct = resolve_item_ref(self.doc, &g.self_ref, c)?;
-                    self.walk_target(c, ct, child_cx)?;
-                }
+                walk_plain_children(self, &g.self_ref, &g.children, child_cx)?;
                 self.close_implicit_list();
                 Ok(())
             }
@@ -96,13 +93,13 @@ impl<'a> Builder<'a> {
         let variant = self.doc.texts[i].variant.as_ref().expect("validated");
         let base = variant.base();
         let furn = furniture_kind(cx.furniture, base.content_layer, base.label);
-        let own_prov = resolve_own_prov(&self.doc.pages, &base.prov, cx.page);
+        let own_prov = resolve_text_prov(&self.doc.pages, &base.prov, &base.text, &base.orig, cx.page);
         let time = extract_media_time(&base.track_sources, &base.prov, cx.media_time);
         let child_cx = WalkContext { page: own_prov.page, media_time: time.as_ref(), furniture: furn };
         let raw_txt = if !base.text.is_empty() { &base.text } else { &base.orig };
 
-        let is_caption = self.index.caption_targets.contains(&target) || base.label == DocItemLabel::Caption;
-        let is_footnote = self.index.footnote_targets.contains(&target) || base.label == DocItemLabel::Footnote;
+        let is_caption = self.index.is_caption(target) || base.label == DocItemLabel::Caption;
+        let is_footnote = self.index.is_footnote(target) || base.label == DocItemLabel::Footnote;
         let is_quote = matches!(base.label, DocItemLabel::Quote | DocItemLabel::Aside)
             || base.admonition_kind.as_deref().is_some_and(|s| !s.is_empty())
             || base.admonition_kind_enum != 0;

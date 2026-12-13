@@ -8,6 +8,7 @@ mod provenance_and_cells;
 mod refusals;
 mod regressions;
 mod round3;
+mod round4;
 mod wire_enc;
 
 use turbo_analysis::{Key, Span};
