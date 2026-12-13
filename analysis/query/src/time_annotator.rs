@@ -377,9 +377,14 @@ impl Annotator for QueryTimeAnnotator {
                 byte_hi += turbo_grammar::time::meridiem_suffix_len(&text[byte_hi..]);
             }
             // UAX #29 keeps the cue and relation in one token. Give the
-            // grammar only the relation, as for a separate negation cue.
+            // grammar only the relation, as for a separate negation cue,
+            // unless the token's own words are a comparison cue: then
+            // the grammar needs the negation to see that cue at all.
             let joined_at = |idx: usize| joined_negation(token(idx)).map(|relation| starts[idx] as usize + relation);
-            let joined_lo = joined_at(tok_lo).or_else(|| tok_lo.checked_sub(1).and_then(joined_at));
+            let joined_idx =
+                [Some(tok_lo), tok_lo.checked_sub(1)].into_iter().flatten().find(|&i| joined_at(i).is_some());
+            let joined_lo =
+                joined_idx.filter(|&i| !crate::one_pass_filters::joined_comparison(token(i))).and_then(joined_at);
             let sub_text = &text[byte_lo..byte_hi];
             let cached = (doc_ref.is_none() && joined_lo.is_none())
                 .then(|| {
