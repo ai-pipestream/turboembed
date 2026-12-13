@@ -225,7 +225,7 @@ pub const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
 #[cfg(feature = "http")]
 pub const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// The agent settings every HTTP fetcher in the workspace starts from:
+/// The agent settings the zoo, bundle and eval fetchers start from:
 /// `ureq`'s defaults with at most 10 redirects followed, and
 /// [`CONNECT_TIMEOUT`] and [`READ_TIMEOUT`]. No whole-transfer limit is
 /// set, so a slow but steady transfer completes.

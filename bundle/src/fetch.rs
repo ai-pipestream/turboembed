@@ -291,6 +291,7 @@ mod tests {
         assert_eq!((c.timeouts().global, c.timeouts().per_call, c.timeouts().recv_body), (None, None, None));
         assert!(c.https_only());
         assert_eq!(c.max_redirects(), 10);
+        assert_eq!(format!("{:?}", c.accept_encoding()), "Default");
     }
 
     #[cfg(feature = "http")]
