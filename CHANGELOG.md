@@ -366,6 +366,18 @@ commit before them must be regenerated where a line says
   tokenizer pass for text rows and from the mask for token rows
   (docs/kserve.md, Response parameters) (#3663).
 
+- `ModelInfer` answers several outputs of one encoder run: a
+  `TASK_EMBED` request may name `vectors`, `vectors_int8` (with its
+  `int8_ranges`) and `vectors_ubinary` in `outputs`, and gets each one,
+  in the order it names them, from one F32 run. Each code output is byte
+  for byte what a request with that `quantization` answers, made by the
+  core's own quantizer; model metadata lists the two code outputs.
+  Additive: a request that names neither answers as before. `POST
+  /v2/embed` now makes one such call for all its `embedding_types`
+  instead of one `ModelInfer` per quantization, and reads an absent
+  `truncate` as Cohere's `END` (docs/kserve.md, Several outputs from one
+  run; docs/http-json.md) (#3840).
+
 - Experimental Hailo-10H scheduling (#3191). The default burst is 32.
   Set `TURBO_HAILO10H_SCHEDULER_BURST` to 1, 32 or direct before opening
   a device. All modes verify duplicate frames. The runtime excludes

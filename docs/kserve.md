@@ -166,7 +166,7 @@ listener settings. The build must enable the server's `tls` feature.
 | `versions` | One entry, the package revision for GLiNER and GLiNER2, or `turbo_model_info.revision` for other bundles. |
 | `platform` | Empty. The protocol's platform names are a fixed list of other frameworks' formats, and the header reports no artifact format. |
 | `inputs` | Empty for GLiNER and GLiNER2. For embedding models, `texts` BYTES `[-1]`; `ids` INT32 `[-1, -1]`; `mask` INT32 `[-1, -1]`; `types` INT32 `[-1, -1]`; `int8_ranges` FP32 `[2, -1]`. A request uses `texts` alone, or `ids` and `mask` with `types` optional, with `int8_ranges` beside either (Inference). |
-| `outputs` | Empty for GLiNER and GLiNER2. For embedding models, `vectors` FP32 `[-1, -1]`. The second extent is `dim`, or the request's `output_dim`: one of `model_info.output_dims`. A request's `quantization` makes it INT8 or UINT8 instead (Output); metadata names one datatype per tensor, so it lists the default. |
+| `outputs` | Empty for GLiNER and GLiNER2. For embedding models, `vectors` FP32 `[-1, -1]`, `vectors_int8` INT8 `[-1, -1]` and `vectors_ubinary` UINT8 `[-1, -1]`. The second extent is `dim`, or the request's `output_dim`: one of `model_info.output_dims` (for packed bits, its bytes). A request's `quantization` makes `vectors` INT8 or UINT8 instead; metadata names one datatype per tensor, so it lists the default. A request names any of the three to get them from one run (Output). |
 | `properties` | Below. |
 
 The properties are the header's facts about the model on its device,
@@ -233,7 +233,7 @@ names are the header's parameter and field names.
 |---|---|---|
 | `texts` | BYTES `[batch]` | `turbo_embed_write_text(s, texts, count = batch, opts)`, each element one `turbo_text` |
 | `ids`, `mask`, and optionally `types` | INT32 `[batch, seq]` each, the same shape | `turbo_embed_write_tokens(s, batch, opts)`, with `turbo_token_batch` `batch`, `seq`, `row_stride` 0, and `ids`, `mask`, `types` pointing at the tensors; `types` absent is `types` NULL, all zero |
-| `int8_ranges`, optional beside either set | FP32 `[2, width]` | `turbo_embed_options.int8_ranges` (field 8): each dimension's minimum, then each one's maximum, for `quantization` `QUANTIZE_INT8` (Parameters). The server copies it into memory of its own; its width must be the request's `output_dim`, or `dim` when that is 0, else `TURBO_E_INVALID_ARGUMENT` naming field 8 before the library reads it. Typed in `fp32_contents`, raw as little-endian f32, 8 × width bytes. Given without `QUANTIZE_INT8`, or absent with it, is the library's `TURBO_E_INVALID_ARGUMENT` naming field 8. |
+| `int8_ranges`, optional beside either set | FP32 `[2, width]` | `turbo_embed_options.int8_ranges` (field 8): each dimension's minimum, then each one's maximum, for `quantization` `QUANTIZE_INT8` (Parameters), or the requested output `vectors_int8` (Output). The server copies it into memory of its own; its width must be the request's `output_dim`, or `dim` when that is 0, else `TURBO_E_INVALID_ARGUMENT` naming field 8 before the library reads it. Typed in `fp32_contents`, raw as little-endian f32, 8 × width bytes. Given without `QUANTIZE_INT8`, or absent with it, is the library's `TURBO_E_INVALID_ARGUMENT` naming field 8. With requested outputs the server refuses it in the same words, but later: the width before the write, and presence and values once the write returns (Several outputs from one run). |
 
 Any other set of inputs, a name given twice, or another datatype (INT64
 ids, say) is `TURBO_E_INVALID_ARGUMENT`; nothing is converted. A shape
@@ -328,8 +328,45 @@ A float result holding a NaN or an infinity is never sent: the core
 refuses the run, and the call fails `TURBO_E_INTERNAL`, naming the first
 row and dimension that is not finite.
 
-`outputs` in the request may be empty, meaning every output, or name
-`vectors` once. Another name is `TURBO_E_INVALID_ARGUMENT`.
+`outputs` in the request may be empty, meaning `vectors`, or name each
+of `vectors`, `vectors_int8` and `vectors_ubinary` at most once, in any
+order. Another name, a name given twice, or a requested output with
+parameters is `TURBO_E_INVALID_ARGUMENT`.
+
+#### Several outputs from one run
+
+A request that names `vectors_int8` or `vectors_ubinary` gets every
+output it names from one encoder run, in the order it names them: an
+indexer that keeps packed bits for first-stage search and floats for
+rescoring pays one forward pass, not two.
+
+| Requested output | Datatype, shape | Bytes |
+|---|---|---|
+| `vectors` | FP32 `[batch, dim]` | the run's vectors, as for a request that names none |
+| `vectors_int8` | INT8 `[batch, dim]` | their int8 codes by the request's `int8_ranges`, as `QUANTIZE_INT8` gives them |
+| `vectors_ubinary` | UINT8 `[batch, (dim + 7) / 8]` | their packed sign bits, as `QUANTIZE_UBINARY` gives them |
+
+The write is F32, so the request's `quantization` is absent,
+`QUANTIZE_MODEL` or `QUANTIZE_NONE`; any other is
+`TURBO_E_INVALID_ARGUMENT` naming field 7. The server makes each code
+output from the run's F32 vectors with the core's own quantizer
+(`core/src/quantize.rs`): the function the session codes with on the
+host, and the one every backend's `buffer_quantize` kernel matches bit for
+bit. Each output is therefore byte for byte what a one-output request
+with that `quantization` answers, and `server/tests/infer_quantized.rs`
+holds it to that. `int8_ranges` is given exactly when `vectors_int8` is
+named, and is refused in the words used for `QUANTIZE_INT8` (Inputs), at
+a later point. The library checks its table among its options, before
+the write's own checks; the server checks the table's width before the
+write and its presence and values after the write returns, before the
+run. So a request with a second fault that the write finds (`max_tokens`
+leaving no room, field 2; more texts than `max_batch`; a text over
+`max_seq` with `TRUNCATE_NONE`; a text with no tokens) is refused for
+that fault, where the matching `QUANTIZE_INT8` request names field 8.
+The forward pass never runs for either. The response
+parameters are the F32 run's, as for `vectors` alone (`dtype` `DTYPE_F32`,
+`bytes` the F32 rows, `zero_rows` present). Such a request does not join a
+batch (grpc.md, Request batching).
 
 The response's `model_name` is the model name, `model_version` the
 revision, and `id` the request's `id`.

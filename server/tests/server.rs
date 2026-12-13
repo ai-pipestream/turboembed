@@ -92,7 +92,14 @@ async fn model_metadata() {
             st("int8_ranges", "FP32", &[2, -1])
         ]
     );
-    assert_eq!(t(&m.outputs), [st("vectors", "FP32", &[-1, -1])]);
+    assert_eq!(
+        t(&m.outputs),
+        [
+            st("vectors", "FP32", &[-1, -1]),
+            st("vectors_int8", "INT8", &[-1, -1]),
+            st("vectors_ubinary", "UINT8", &[-1, -1])
+        ]
+    );
 
     // Every key the doc lists, and no other.
     let mut keys: Vec<&str> = m.properties.keys().map(String::as_str).collect();

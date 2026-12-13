@@ -11,7 +11,7 @@ use crate::http::{JSON, call, post, post_with};
 use crate::kserve::*;
 use crate::{COHERE_EMBED, certs, int_param, serve_edge, tiny_edge};
 
-fn float_rows(answer: &Value) -> Vec<Vec<f32>> {
+pub(crate) fn float_rows(answer: &Value) -> Vec<Vec<f32>> {
     answer["embeddings"]["float"]
         .as_array()
         .unwrap()
@@ -27,11 +27,11 @@ fn int8_ranges_for(dim: usize) -> Vec<f32> {
     r
 }
 
-fn string_param(s: &str) -> InferParameter {
+pub(crate) fn string_param(s: &str) -> InferParameter {
     InferParameter { parameter_choice: Some(ParameterChoice::StringParam(s.into())) }
 }
 
-fn with_int8(mut req: ModelInferRequest, dim: usize) -> ModelInferRequest {
+pub(crate) fn with_int8(mut req: ModelInferRequest, dim: usize) -> ModelInferRequest {
     req.parameters.insert("quantization".into(), string_param("QUANTIZE_INT8"));
     req.inputs.push(InferInputTensor {
         name: "int8_ranges".into(),
@@ -223,7 +223,7 @@ fn with_output_dim(mut req: ModelInferRequest, dim: i64) -> ModelInferRequest {
 }
 
 /// Signed JSON integers as the two's-complement bytes ModelInfer returns.
-fn signed_rows(answer: &Value, key: &str) -> Vec<Vec<u8>> {
+pub(crate) fn signed_rows(answer: &Value, key: &str) -> Vec<Vec<u8>> {
     answer["embeddings"][key]
         .as_array()
         .unwrap()
@@ -402,8 +402,8 @@ async fn cohere_embed_enforces_auth_method_and_size_limits() {
     s.stop().await;
 }
 
-/// Multi-pass `/v2/embed` enforces one shared `grpc-timeout` deadline across
-/// passes, frees its priority lane on expiry, and counts once as ModelInfer.
+/// A multi-type `/v2/embed` is one ModelInfer: held to the client's
+/// `grpc-timeout`, it frees its priority lane on expiry and counts once.
 #[tokio::test]
 async fn multi_type_cohere_embed_enforces_single_deadline_and_counts_once() {
     const MODEL_INFER: &str = "inference.GRPCInferenceService/ModelInfer";
