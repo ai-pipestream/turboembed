@@ -152,7 +152,13 @@ impl OciRegistry {
             .filter(|(repository, resource)| repository.contains("/v2/") && matches!(*resource, "manifests" | "blobs"))
             .ok_or("not a manifest or a blob of a registry")?;
         let (repository, is_manifest) = (repository.to_owned(), resource == "manifests");
-        self.check_url(&target, "the registry target")?;
+        self.check_url(&target, "the registry target").map_err(|_| {
+            if self.allow_loopback_http {
+                "the registry target is not an https:// or loopback http:// address"
+            } else {
+                "the registry target is not a valid https:// address"
+            }
+        })?;
         let held = self.tokens.lock().unwrap().get(&repository).cloned();
         let mut resp = self.ask(&target, accept, held.as_deref()).map_err(|e| e.to_string())?;
         if resp.status().as_u16() == 401 {
@@ -242,7 +248,12 @@ impl OciRegistry {
         if !resp.status().is_success() {
             return Err(format!("the token service {realm}: answered {}", resp.status()));
         }
-        let body = resp.body_mut().with_config().limit(SMALL).read_to_vec().map_err(|e| e.to_string())?;
+        let body = resp
+            .body_mut()
+            .with_config()
+            .limit(SMALL)
+            .read_to_vec()
+            .map_err(|e| format!("the token service {realm}: {e}"))?;
         let v: serde_json::Value =
             serde_json::from_slice(&body).map_err(|e| format!("the token service {realm}: its reply: {e}"))?;
         let token = ["token", "access_token"].iter().find_map(|k| v.get(*k).and_then(|t| t.as_str()));
