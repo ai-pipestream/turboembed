@@ -47,8 +47,9 @@ in process, the bundle's `max_batch`; remote, the server's
 first call therefore makes a `ModelMetadata` RPC before its `ModelInfer`,
 and a metadata failure other than `UNIMPLEMENTED` (an unavailable server,
 a gateway that routes only `ModelInfer`) fails it; set `max-batch` (or
-`rerank-max-batch`) to skip the RPC. A server without `ModelMetadata`
-gets every input in one call. A session
+`rerank-max-batch`) to skip the RPC. A server without `ModelMetadata`,
+or whose metadata states no limit, refuses the call rather than sending
+it unsplit. A session
 you open yourself with `TurboSessionOptions.withShape` takes its
 `maxBatch` through the `inProcess(..., maxBatch)` factories, since
 `TurboSession.modelInfo()` reports the model's limit.

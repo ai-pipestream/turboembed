@@ -82,7 +82,7 @@ final class BatchSupport {
      * A remote model's {@code max_batch}: the configured one, or else what {@code ModelMetadata}
      * reports (the server's session limit, then the model's), read once on the first call of more
      * than one row and kept. A server without {@code ModelMetadata} or without either property
-     * gets every row in one call, as before.
+     * states no limit, so the call is refused rather than sent unsplit.
      */
     static final class RemoteLimit {
         private final GRPCInferenceServiceBlockingStub stub;
