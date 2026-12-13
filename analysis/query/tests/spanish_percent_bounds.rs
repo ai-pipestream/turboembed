@@ -134,6 +134,51 @@ fn bare_hour_percent_bounds_match_their_counted_noun_twins() {
 }
 
 #[test]
+fn spelled_minutes_keep_the_percent_refusal_after_them() {
+    let analyzer = analyzer();
+    let slots = [
+        "antes de las dos y cuarto",
+        "antes de las dos y veinte",
+        "antes de las dos y treinta y cinco",
+        "antes de las dos menos cuarto",
+        "antes de las dos menos diez",
+        "hasta las dos y cuarto",
+        "desde las dos y veinte",
+        "despues de las dos y veinte",
+        "antes de las 2 menos cinco",
+        "antes de las dos y media",
+    ];
+    for slot in slots {
+        assert!(!rows(&analyzer, slot).is_empty(), "{slot}");
+        let counted = rows(&analyzer, &format!("{slot} personas"));
+        for tail in ["%", "por ciento", "por cien"] {
+            assert_eq!(rows(&analyzer, &format!("{slot} {tail}")), counted, "{slot} {tail}");
+        }
+    }
+    let signed = "lunes > las dos y cuarto";
+    assert_eq!(rows(&analyzer, signed).len(), 1, "{signed}");
+    let counted = rows(&analyzer, &format!("{signed} personas"));
+    assert_eq!(counted, rows(&analyzer, "lunes"), "{signed} personas");
+    for tail in ["%", "por ciento", "por cien"] {
+        assert_eq!(rows(&analyzer, &format!("{signed} {tail}")), counted, "{signed} {tail}");
+    }
+    // The minutes can sit on the last bound of a range, or on a singular hour.
+    for slot in ["hoy entre las dos y las tres y cuarto", "desde las dos hasta las tres y veinte"] {
+        assert!(!rows(&analyzer, slot).is_empty(), "{slot}");
+        let counted = rows(&analyzer, &format!("{slot} personas"));
+        for tail in ["%", "por ciento", "por cien"] {
+            assert_eq!(rows(&analyzer, &format!("{slot} {tail}")), counted, "{slot} {tail}");
+        }
+    }
+    let singular = "antes de la una y cuarto";
+    assert!(!rows(&analyzer, singular).is_empty(), "{singular}");
+    let counted = rows(&analyzer, &format!("{singular} persona"));
+    for tail in ["%", "por ciento", "por cien"] {
+        assert_eq!(rows(&analyzer, &format!("{singular} {tail}")), counted, "{singular} {tail}");
+    }
+}
+
+#[test]
 fn a_signed_bare_hour_accepts_an_exact_por_favor_tail() {
     let analyzer = analyzer();
     for plain in ["lunes > las 3", "lunes >= las 3", "lunes < las 3", "lunes <= las 3"] {
@@ -157,4 +202,21 @@ fn readings_outside_the_percent_family_stay_as_they_are() {
     assert_eq!(rows(&analyzer, "hoy a las 3 por ciento"), rows(&analyzer, "hoy"));
     assert_eq!(rows(&analyzer, "50 % hoy a las 3"), rows(&analyzer, "hoy a las 3"));
     assert_eq!(rows(&analyzer, "hoy a las 3 con 50 % de descuento"), rows(&analyzer, "hoy a las 3"));
+}
+
+/// A skipped web-address chunk after the spelled minutes ends the window
+/// at the chunk: the bound keeps the clock before it and no percent after
+/// the chunk forms one, on the resolution that merged this window with
+/// the address check.
+#[test]
+fn spelled_minutes_beside_a_skipped_address_chunk_keep_their_window() {
+    let analyzer = analyzer();
+    assert_eq!(
+        rows(&analyzer, "antes de las dos y cuarto https://x.example/a por ciento"),
+        rows(&analyzer, "antes de las dos y cuarto")
+    );
+    assert_eq!(
+        rows(&analyzer, "lunes > las dos y cuarto https://x.example/a por ciento"),
+        rows(&analyzer, "lunes > las dos y cuarto")
+    );
 }

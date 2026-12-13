@@ -280,6 +280,14 @@ pub(crate) fn bare_hour_follower_end(text: &str, starts: &[u32], ends: &[u32], t
             && ["treinta", "cuarenta", "cincuenta"].iter().any(|t| is(link + 1, t))
             && is(link + 2, "y");
         let noun = link + if long { 4 } else { 2 };
+        // A spelled percent after the minutes is two tokens; show both.
+        if noun + 1 >= tok_hi
+            && noun + 1 < ends.len()
+            && is(noun, "por")
+            && (is(noun + 1, "ciento") || is(noun + 1, "cien"))
+        {
+            return Some(ends[noun + 1] as usize);
+        }
         if noun < tok_hi {
             return None;
         }
@@ -331,10 +339,11 @@ pub(crate) fn spanish_signed_window_end(text: &str, starts: &[u32], ends: &[u32]
             return starts.get(k + 3).map_or(text.len(), |&start| start as usize);
         }
     }
-    // A two-word qualifier (`en punto`, `p. m.`) can start at the window
-    // boundary.
+    // A two-word qualifier (`en punto`, `p. m.`) or a spelled percent
+    // (`por ciento`, `por cien`) can start at the window boundary.
     let two_words = (is_word(hi, "en") && is_word(hi + 1, "punto"))
-        || ((is_word(hi, "p") || is_word(hi, "a")) && is_word(hi + 1, "m"));
+        || ((is_word(hi, "p") || is_word(hi, "a")) && is_word(hi + 1, "m"))
+        || (is_word(hi, "por") && (is_word(hi + 1, "ciento") || is_word(hi + 1, "cien")));
     let extra = if two_words { 2 } else { 1 };
     starts.get(hi + extra).map_or(text.len(), |&start| start as usize)
 }

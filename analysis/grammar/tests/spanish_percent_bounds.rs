@@ -119,6 +119,50 @@ fn bare_hour_percent_bounds_match_their_counted_noun_twins() {
 }
 
 #[test]
+fn spelled_minutes_keep_the_percent_refusal_after_them() {
+    let slots = [
+        "antes de las dos y cuarto",
+        "antes de las dos y veinte",
+        "antes de las dos y treinta y cinco",
+        "antes de las dos menos cuarto",
+        "antes de las dos menos diez",
+        "hasta las dos y cuarto",
+        "desde las dos y veinte",
+        "despues de las dos y veinte",
+        "antes de las 2 menos cinco",
+        "antes de las dos y media",
+    ];
+    for slot in slots {
+        assert!(!rows(slot).is_empty(), "{slot}");
+        let counted = rows(&format!("{slot} personas"));
+        for tail in ["%", "por ciento", "por cien"] {
+            assert_eq!(rows(&format!("{slot} {tail}")), counted, "{slot} {tail}");
+        }
+    }
+    let signed = "lunes > las dos y cuarto";
+    assert_eq!(rows(signed).len(), 1, "{signed}");
+    let counted = rows(&format!("{signed} personas"));
+    assert_eq!(counted, rows("lunes"), "{signed} personas");
+    for tail in ["%", "por ciento", "por cien"] {
+        assert_eq!(rows(&format!("{signed} {tail}")), counted, "{signed} {tail}");
+    }
+    // The minutes can sit on the last bound of a range, or on a singular hour.
+    for slot in ["hoy entre las dos y las tres y cuarto", "desde las dos hasta las tres y veinte"] {
+        assert!(!rows(slot).is_empty(), "{slot}");
+        let counted = rows(&format!("{slot} personas"));
+        for tail in ["%", "por ciento", "por cien"] {
+            assert_eq!(rows(&format!("{slot} {tail}")), counted, "{slot} {tail}");
+        }
+    }
+    let singular = "antes de la una y cuarto";
+    assert!(!rows(singular).is_empty(), "{singular}");
+    let counted = rows(&format!("{singular} persona"));
+    for tail in ["%", "por ciento", "por cien"] {
+        assert_eq!(rows(&format!("{singular} {tail}")), counted, "{singular} {tail}");
+    }
+}
+
+#[test]
 fn a_signed_bare_hour_accepts_an_exact_por_favor_tail() {
     for plain in ["lunes > las 3", "lunes >= las 3", "lunes < las 3", "lunes <= las 3"] {
         let plain_rows = rows(plain);
