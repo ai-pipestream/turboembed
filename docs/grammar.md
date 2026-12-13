@@ -379,6 +379,12 @@ where they choose a reading:
   navidad` is before December 22. `menos de 3 días después de hoy` is
   the span from today to three days on, as `less than 3 days after
   christmas` is.
+- `less than N <unit> before <point>`, Spanish `menos de N <unidad>
+  antes de <punto>` and Dutch `minder dan N <eenheid> voor <punt>` are
+  the span that ends at the point, the mirror of `less than N after`:
+  `less than 3 days before christmas` is 2026-12-22 up to christmas,
+  without christmas itself, and `more than 3 days before christmas` is
+  before 2026-12-22, so the two meet without sharing a day.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a

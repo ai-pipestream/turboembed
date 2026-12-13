@@ -476,7 +476,9 @@ pub(in crate::lang) fn b_eoy(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// `more than 2 weeks before today`: before the shifted day; `less than
-/// 3 days after tomorrow`: the days between.
+/// 3 days after tomorrow` and `less than 3 days before christmas`: the
+/// days between the point and the shifted day, the point's own day on the
+/// side it is on.
 pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Value> {
     let d = duration_of(c, &v[0])?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
@@ -489,10 +491,8 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
         let relation = if after { Relation::After } else { Relation::Before };
         return emit(c, TimeValue::Point { point: moved, modifier: Modifier::relation(relation), clip: false });
     }
-    if !after {
-        return None;
-    }
-    emit(c, TimeValue::range(Range::For { start: point, length: d }))
+    let start = if after { point } else { moved };
+    emit(c, TimeValue::range(Range::For { start, length: d }))
 }
 
 pub(in crate::lang) fn b_more_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -505,4 +505,8 @@ pub(in crate::lang) fn b_more_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 pub(in crate::lang) fn b_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     shifted(c, v, false, true)
+}
+
+pub(in crate::lang) fn b_less_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    shifted(c, v, false, false)
 }

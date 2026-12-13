@@ -155,6 +155,12 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("trange_for_from", RANGE, &[word("for"), node(DUR), word("from"), node(TPOINT)], b_for_from_clock),
     rr("range_date_for", RANGE, &[node(DATE), node(RANGE)], b_date_trange),
     rr("range_less_after", RANGE, &[word("less"), word("than"), node(DUR), word("after"), node(DPOINT)], b_less_after),
+    rr(
+        "range_less_before",
+        RANGE,
+        &[word("less"), word("than"), node(DUR), word("before"), node(DPOINT)],
+        b_less_before,
+    ),
     // Bounded and modified points.
     rr("moded_before", MODED, &[word("before"), node(DPOINT)], b_before),
     rr("moded_prior_to", MODED, &[word("prior"), word("to"), node(DPOINT)], b_before),
