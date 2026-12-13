@@ -385,6 +385,10 @@ where they choose a reading:
   way. With today 2026-07-14, `less than 3 hours after today` is
   2026-07-14 00:00 to 03:00, and `less than 36 hours after today` ends at
   12:00 on 2026-07-15. A length in days still ends on a day boundary.
+- `N <hours, minutes or seconds> starting <day>`, `beginning <day>` and
+  `for N hours from <day>` also run from that day's 00:00: with today
+  2026-07-14, `for 2 hours starting tomorrow` is 2026-07-15 00:00 to
+  02:00. `2 weeks starting tomorrow` still covers whole days.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
