@@ -141,14 +141,20 @@ cargo run --release -p turbo-bundle -- import --license Apache-2.0 \
 ```
 
 The families are the ones the core runs: BERT, RoBERTa and XLM-RoBERTa,
-ModernBERT and nomic-bert. Every manifest field comes from a file, and a
-value no file states and no flag gives is an error naming it:
+ModernBERT, nomic-bert and DeBERTa-v2 (DeBERTa-v3's shared-key
+profile). Every manifest field comes from a file, and a value no file
+states and no flag gives is an error naming it:
 
 - `architecture` from `config.json`, read as the seal reads a recipe's:
   a key whose value no kernel computes (another activation, a relative
   position scheme, a bias ModernBERT does not have) is refused by name.
   Task heads (`...ForSequenceClassification` and the like) and decoders
-  are refused; DeBERTa-v2 points to `turbo-bundle deberta-convert`.
+  are refused. DeBERTa-v2 is read by the reader the seal checks a
+  DeBERTa recipe with, which refuses by name each switch the DeBERTa
+  kernels do not compute (`share_att_key`, `position_biased_input`,
+  `norm_rel_ebd`, `pos_att_type`, `conv_kernel_size` and the like).
+  `turbo-bundle deberta-convert` still makes the separate encoder
+  package GLiNER2 loads ([../deberta.md](../deberta.md)).
 - `tokenizer` from `tokenizer.json` (the fast tokenizer's file; a
   checkpoint without one is refused), the role tokens from
   `tokenizer_config.json`, `special_tokens_map.json` and `config.json`'s
@@ -171,7 +177,8 @@ value no file states and no flag gives is an error naming it:
   unchanged; anything else is written again as one F32 file, F16 and
   BF16 widened exactly, and its `produced_by` names the source. The
   tensor names are found from the word embedding table, under any
-  prefix a task class adds (`bert.`, `roberta.`, `model.`).
+  prefix a task class adds (`bert.`, `roberta.`, `model.`,
+  `deberta.`).
 - the licence from `--license`, or the model card's (`README.md` front
   matter) when the zoo knows it. A refused licence is refused. An
   unknown or unstated one makes the bundle `LicenseRef-RestrictedPublic`:

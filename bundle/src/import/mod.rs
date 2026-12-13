@@ -1,6 +1,6 @@
 //! `turbo-bundle import DIR OUT`: a checkpoint directory of a supported
-//! encoder family (BERT, RoBERTa and XLM-RoBERTa, ModernBERT, nomic-bert)
-//! made into a sealed bundle with no hand-written recipe
+//! encoder family (BERT, RoBERTa and XLM-RoBERTa, ModernBERT, nomic-bert,
+//! DeBERTa-v2) made into a sealed bundle with no hand-written recipe
 //! (docs/setup/bundles.md, "Importing a checkpoint").
 //!
 //! The recipe is derived from the files: the architecture from config.json
