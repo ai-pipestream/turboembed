@@ -14,7 +14,7 @@ use crate::Result;
 const GLOBAL: &str = "full_attention";
 const LOCAL: &str = "sliding_attention";
 
-pub(super) fn architecture(c: &Config) -> Result<Fields> {
+pub(crate) fn architecture(c: &Config) -> Result<Fields> {
     c.must("model_type", "modernbert".into())?;
     // `gelu` is transformers' GELUActivation, the erf form.
     c.default_is("hidden_activation", "gelu".into())?;

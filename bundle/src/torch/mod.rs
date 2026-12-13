@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use crate::Result;
 
 pub use pickle::TensorRef;
-pub use sharded::read_sharded_to_safetensors;
+pub use sharded::{merge_shards, read_sharded_to_safetensors};
 pub use turbo::safetensors::Dtype;
 
 /// One tensor of a checkpoint, its values still in the archive.

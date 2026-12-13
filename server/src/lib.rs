@@ -27,6 +27,7 @@ pub mod format;
 mod full;
 mod health;
 mod infer;
+mod infer_outputs;
 mod infer_ranges;
 pub mod inspect;
 mod kserve;
