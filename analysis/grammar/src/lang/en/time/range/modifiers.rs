@@ -479,9 +479,12 @@ pub(in crate::lang) fn b_eoy(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// 3 days after tomorrow`: the days between. A length in hours, minutes
 /// or seconds runs from the start of the day, the instant `more than 3
 /// hours after today` moves from: `less than 3 hours after today` is
-/// today from 00:00 to 03:00.
+/// today from 00:00 to 03:00. A fraction of a day or a week is that many
+/// hours ([`Duration::exact`]): `less than 1.5 days after today` is
+/// today from 00:00 to tomorrow at 12:00. A fraction of a month, a year
+/// or a working day has no exact length, so the rule refuses it.
 pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Value> {
-    let d = duration_of(c, &v[0])?;
+    let d = duration_of(c, &v[0])?.exact()?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
     if !modifier.is_none() || !point.shift.is_zero() || !point.date.is_day() || point.time != TimeOfDay::None {
         return None;

@@ -385,6 +385,12 @@ where they choose a reading:
   way. With today 2026-07-14, `less than 3 hours after today` is
   2026-07-14 00:00 to 03:00, and `less than 36 hours after today` ends at
   12:00 on 2026-07-15. A length in days still ends on a day boundary.
+- A fraction of a day or a week in `less than` or `more than N after`
+  or `before <day>` is that many hours: `less than 1.5 days after
+  today` reads as `less than 36 hours after today`, and `más de 1,5
+  días después de hoy` is after 12:00 on 2026-07-15. A fraction of a
+  month, a year or a working day has no exact length, and the rule
+  refuses it.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
