@@ -376,7 +376,7 @@ commit before them must be regenerated where a line says
   /v2/embed` now makes one such call for all its `embedding_types`
   instead of one `ModelInfer` per quantization, and reads an absent
   `truncate` as Cohere's `END` (docs/kserve.md, Several outputs from one
-  run; docs/http-json.md) (#PRNUM).
+  run; docs/http-json.md) (#3840).
 
 - Experimental Hailo-10H scheduling (#3191). The default burst is 32.
   Set `TURBO_HAILO10H_SCHEDULER_BURST` to 1, 32 or direct before opening
