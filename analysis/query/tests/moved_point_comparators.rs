@@ -157,3 +157,45 @@ fn a_comparator_head_after_the_move_word_bounds_the_moved_point() {
         ("hace como máximo 3 días", "3 días", Gte, Some("2026-07-11T00:00"), None),
     ]);
 }
+
+/// A negated head after the move word bounds the move the way the same
+/// negated head before the moved point does, and the move word and the
+/// negation stay in the filter.
+#[test]
+fn a_negated_head_after_the_move_word_bounds_the_moved_point() {
+    use QueryComparisonOp::{Gte, Lt};
+    let back3 = Some("2026-07-11T00:00");
+    let ahead3 = Some("2026-07-17T00:00");
+    let after_ahead3 = Some("2026-07-18T00:00");
+    check(&[
+        // The readings these follow.
+        ("not over 3 days from now", "3 days", Lt, None, after_ahead3),
+        ("no more than 3 days from now", "3 days", Lt, None, after_ahead3),
+        ("no fewer than 3 days from now", "3 days", Gte, ahead3, None),
+        ("no more than 3 days ago", "3 days", Gte, back3, None),
+        ("hace al menos 3 días", "3 días", Lt, None, Some("2026-07-12T00:00")),
+        // Not over three days on is that day or earlier.
+        ("in not over 3 days", "3 days", Lt, None, after_ahead3),
+        ("in no above 3 days", "3 days", Lt, None, after_ahead3),
+        ("in not exceeding 3 days", "3 days", Lt, None, after_ahead3),
+        ("in no more than 3 days", "3 days", Lt, None, after_ahead3),
+        ("in not more than 3 days", "3 days", Lt, None, after_ahead3),
+        ("in no more than 2 weeks", "2 weeks", Lt, None, Some("2026-07-29T00:00")),
+        ("IN NO MORE THAN 3 DAYS", "3 DAYS", Lt, None, after_ahead3),
+        ("en no más de 3 días", "3 días", Lt, None, after_ahead3),
+        // Not under three days on is that day or later.
+        ("in no under 3 days", "3 days", Gte, ahead3, None),
+        ("in not below 3 days", "3 days", Gte, ahead3, None),
+        ("in no less than 3 days", "3 days", Gte, ahead3, None),
+        ("in not less than 3 days", "3 days", Gte, ahead3, None),
+        ("in no fewer than 3 days", "3 days", Gte, ahead3, None),
+        ("in not lower than 3 days", "3 days", Gte, ahead3, None),
+        ("en no menos de 3 días", "3 días", Gte, ahead3, None),
+        // No more than three days back is that day or later.
+        ("hace no más de 3 días", "3 días", Gte, back3, None),
+        ("Hace No Más De 3 Días", "3 Días", Gte, back3, None),
+        // No less than three days back is that day or earlier, as at
+        // least three days back is.
+        ("hace no menos de 3 días", "3 días", Lt, None, Some("2026-07-12T00:00")),
+    ]);
+}
