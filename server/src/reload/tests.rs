@@ -2,7 +2,9 @@
 //! session is held, a failed load, additions, removals, batching, a reload
 //! before the start load finished, two reloads at once, the cap and a stop.
 
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::*;
