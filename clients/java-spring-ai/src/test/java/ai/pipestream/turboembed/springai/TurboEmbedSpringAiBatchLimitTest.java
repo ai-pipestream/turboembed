@@ -204,8 +204,7 @@ class TurboEmbedSpringAiBatchLimitTest {
                         int run = calls.incrementAndGet();
                         int rows = request.getInputs(0).getContents().getBytesContentsCount();
                         int dim = run == 1 ? 2 : 3;
-                        long tokens = run == 1 ? 4 : -4;
-                        observer.onNext(vectors(rows, dim, tokens));
+                        observer.onNext(vectors(rows, dim, 4));
                         observer.onCompleted();
                     }
                 };

@@ -43,8 +43,12 @@ token usage is the sum of its runs' `input_tokens`.
 The limit is, in order: `max-batch` (or `rerank-max-batch`) when set;
 in process, the bundle's `max_batch`; remote, the server's
 `session_info.max_batch` (else `model_info.max_batch`) from
-`ModelMetadata`, read once on the first call of more than one input. A
-server without `ModelMetadata` gets every input in one call. A session
+`ModelMetadata`, read once on the first call of more than one input. That
+first call therefore makes a `ModelMetadata` RPC before its `ModelInfer`,
+and a metadata failure other than `UNIMPLEMENTED` (an unavailable server,
+a gateway that routes only `ModelInfer`) fails it; set `max-batch` (or
+`rerank-max-batch`) to skip the RPC. A server without `ModelMetadata`
+gets every input in one call. A session
 you open yourself with `TurboSessionOptions.withShape` takes its
 `maxBatch` through the `inProcess(..., maxBatch)` factories, since
 `TurboSession.modelInfo()` reports the model's limit.

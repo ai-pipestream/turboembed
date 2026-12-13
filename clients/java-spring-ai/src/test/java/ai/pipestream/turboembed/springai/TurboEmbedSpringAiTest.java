@@ -1,5 +1,6 @@
 package ai.pipestream.turboembed.springai;
 
+import static ai.pipestream.turboembed.springai.SpringAiTestSupport.repoRoot;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -73,14 +74,6 @@ class TurboEmbedSpringAiTest {
 
     private final ApplicationContextRunner contextRunner =
             new ApplicationContextRunner().withConfiguration(AutoConfigurations.of(TurboEmbedAutoConfiguration.class));
-
-    private static Path repoRoot() {
-        String configured = System.getProperty("turbo.repo.root");
-        if (configured != null && !configured.isBlank()) {
-            return Path.of(configured);
-        }
-        return Path.of("..").toAbsolutePath().normalize();
-    }
 
     @Test
     void inProcessAutoConfigurationBindsEmbedsChunksAndClosesCleanly() {

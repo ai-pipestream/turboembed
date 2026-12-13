@@ -116,8 +116,10 @@ class SessionBackedInference extends GRPCInferenceServiceGrpc.GRPCInferenceServi
             }
             observer.onCompleted();
         } catch (TurboException e) {
+            // Only TURBO_E_CAPACITY maps as server/src/status.rs maps it; every other engine
+            // refusal becomes INVALID_ARGUMENT here, so no test may rely on those codes.
             Status status = "TURBO_E_CAPACITY".equals(e.statusName()) ? Status.OUT_OF_RANGE : Status.INVALID_ARGUMENT;
-            observer.onError(status.withDescription(e.statusName() + ": " + e.getMessage()).asRuntimeException());
+            observer.onError(status.withDescription(e.getMessage()).asRuntimeException());
         } catch (RuntimeException e) {
             observer.onError(e);
         }

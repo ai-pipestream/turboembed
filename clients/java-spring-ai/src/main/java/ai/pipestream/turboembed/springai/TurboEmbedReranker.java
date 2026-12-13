@@ -101,7 +101,7 @@ public final class TurboEmbedReranker implements AutoCloseable {
         for (List<String> run : BatchSupport.runs(passages, batchLimit(passages.size()))) {
             float[] runScores = session != null ? session.rerank(query, run, options) : rerankRemote(query, run);
             if (runScores == null || runScores.length != run.size()) {
-                throw new IllegalStateException("session returned " + (runScores == null ? "no" : runScores.length)
+                throw new IllegalStateException("rerank returned " + (runScores == null ? "no" : runScores.length)
                         + " scores for " + run.size() + " passages");
             }
             System.arraycopy(runScores, 0, scores, filled, runScores.length);
