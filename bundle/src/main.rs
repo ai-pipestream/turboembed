@@ -50,6 +50,14 @@ usage:
       --accept-terms, or for a licence $USER accepted before in the zoo's
       acceptance file ($TURBO_ZOO_HOME, docs/zoo.md), which the flag
       writes. A licence the zoo refuses is never fetched
+  turbo-bundle import [--license SPDX] [--pooling cls|mean|last] [--normalize l2|none] [flags] <checkpoint-dir> <bundle-dir>
+      derive a recipe from a BERT, RoBERTa, XLM-RoBERTa, ModernBERT or
+      nomic-bert checkpoint directory (config.json, tokenizer.json, the
+      sentence-transformers files, safetensors or PyTorch weights, sharded
+      or not), seal it with a reference this library computes on its cpu
+      device, and write the recipe to <bundle-dir>.recipe.json. Flags:
+      --id, --revision, --source URL --commit HEX, --max-seq, --max-batch,
+      --prefix-query, --prefix-document, --mask-token (docs/setup/bundles.md)
   turbo-bundle catalogue
       the models a model-id names, with their licences (docs/static.md)
   turbo-bundle reference <recipe.json> <upstream-dir> <bundle-dir>
@@ -171,6 +179,7 @@ fn run(args: &[&str]) -> Result<()> {
             seal::seal_staged(&mut r, Path::new(upstream), Path::new(bundle))
         }
         ["verify", bundle] => seal::verify(Path::new(bundle)),
+        ["import", rest @ ..] => turbo_bundle::import::cli(rest),
         ["catalogue"] => {
             for (id, _) in catalogue::MODELS {
                 let r = Recipe::load(Path::new(id))?;

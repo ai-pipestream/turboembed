@@ -26,6 +26,7 @@ pub mod distill;
 pub mod fetch;
 pub mod gliner2;
 pub mod glirel;
+pub mod import;
 pub mod licence;
 pub mod lookahead;
 pub mod matryoshka;
