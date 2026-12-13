@@ -10,6 +10,7 @@ use crate::engine::{Build, Ctx, Item, Rule, node, opt_word, word};
 use crate::lang::en::time::date::unit_grain;
 use crate::lang::en::time::range::{self as en, signed_bound};
 use crate::lang::en::time::{date_of, emit_clock, r, term, tval};
+use crate::engine::Node;
 use crate::time::spec::{Clock, DateSpec, Meridiem, Shown, TimeValue, YearRef};
 use crate::value::Value;
 
@@ -17,6 +18,49 @@ use super::{
     ADPOINT, AMOUNT, ART, ATPOINT, BARE, CLOCK, DATE, DE, DIG, DPOINT, DT, DTP, DUR, HOL, LRANGE, MDAY, MODED, MONTH,
     MONTHD, PARTD, PERIOD, RANGE, RELW, TO, TPOINT, TRANGE, UNIT, YEAR,
 };
+
+/// Whether an approximate cue fronts a range whose last operand is a
+/// fully invalid ISO date (`cerca de 2026-13-01`): month 13 or day 0
+/// never resolves, and keeping the coarser fallback would match a whole
+/// year. A valid date, a partial date, and a lenient day the calendar
+/// rolls (`2026-02-30`, kept as a day-grain date) are not this shape.
+pub(super) fn approx_invalid_iso(ctx: &Ctx<'_>, node: &Node) -> bool {
+    // The cue may sit right before the range or before its `de` connector
+    // (`cerca de 2026-13-01` composes as `de 2026-13-01` or `2026-13-01`).
+    let mut at = ctx.start;
+    let cue = loop {
+        if at == 0 {
+            break false;
+        }
+        let word = ctx.word(at - 1);
+        if word.eq_ignore_ascii_case("de") || word.eq_ignore_ascii_case("del") {
+            at -= 1;
+            continue;
+        }
+        break word.eq_ignore_ascii_case("cerca") || word.eq_ignore_ascii_case("alrededor");
+    };
+    if !cue {
+        return false;
+    }
+    if !matches!(tval(ctx, &node.value), Some(TimeValue::Range { .. })) {
+        return false;
+    }
+    let mut tail = String::new();
+    for i in (ctx.start..ctx.end).rev() {
+        let word = ctx.word(i);
+        if word.is_empty() || !word.bytes().all(|b| b.is_ascii_digit() || b == b'-') {
+            break;
+        }
+        tail.insert_str(0, word);
+    }
+    let mut fields = tail.split('-');
+    let full = matches!(
+        (fields.next(), fields.next(), fields.next(), fields.next()),
+        (Some(y), Some(m), Some(d), None)
+            if y.len() == 4 && y.bytes().chain(m.bytes()).chain(d.bytes()).all(|b| b.is_ascii_digit())
+    );
+    full && turbo_analysis_layers::Date::parse(&tail).is_none()
+}
 
 fn b_approx(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
