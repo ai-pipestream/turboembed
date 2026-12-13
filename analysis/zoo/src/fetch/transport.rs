@@ -301,6 +301,19 @@ mod tests {
         }
     }
 
+    /// A server that sends nothing and holds the connection open, with
+    /// the address a client asks it at.
+    fn silent_server() -> (String, std::thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = format!("http://{}/hello.txt", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            while matches!(conn.read(&mut buf), Ok(n) if n > 0) {}
+        });
+        (addr, server)
+    }
+
     #[test]
     fn a_file_a_server_gzip_encodes_anyway_is_kept_whether_or_not_the_transport_decodes_it() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -362,14 +375,7 @@ mod tests {
 
     #[test]
     fn a_server_that_sends_nothing_fails_within_the_read_limit_and_leaves_no_file() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = format!("http://{}/hello.txt", listener.local_addr().unwrap());
-        let server = std::thread::spawn(move || {
-            let (mut conn, _) = listener.accept().unwrap();
-            let mut buf = [0u8; 1024];
-            // Send nothing, and hold the connection until the client gives up.
-            while matches!(conn.read(&mut buf), Ok(n) if n > 0) {}
-        });
+        let (addr, server) = silent_server();
         let json = format!(
             r#"{{"zoo_version": 1, "artifacts": [{{"id": "hello", "kind": "KIND_LEXICON", "format": "FORMAT_TEXT",
               "version": "1", "license": "Apache-2.0", "license_terms": "https://example.org/LICENSE",
@@ -400,11 +406,35 @@ mod tests {
         server.join().unwrap();
         let err = got.unwrap_err();
         assert!(took < Duration::from_secs(5), "took {took:?}: {err}");
-        assert!(err.contains("https://example.org/hello.txt"), "{err}");
+        // The zoo names the index address once at the front. The address
+        // the inner read was asked at must not appear at all, because on
+        // the real path both addresses are the same string.
+        assert!(err.starts_with("GET https://example.org/hello.txt: "), "{err}");
         assert_eq!(err.matches("https://example.org/hello.txt").count(), 1, "{err}");
+        assert_eq!(err.matches(&addr).count(), 0, "{err}");
         assert!(err.contains("timeout"), "{err}");
         assert!(!dir.join("hello/hello.txt").exists());
         assert_eq!(std::fs::read_dir(dir.join("hello")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn read_from_a_silent_server_names_no_address_and_names_the_timeout() {
+        let (addr, server) = silent_server();
+        let at = addr.clone();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let agent = config_with_timeouts(Duration::from_secs(5), Duration::from_millis(200)).build().into();
+            let _ = tx.send(read(&agent, &at, HELLO.len() as u64));
+        });
+        let got = rx.recv_timeout(Duration::from_secs(10)).expect("the read ends within the test bound");
+        server.join().unwrap();
+        let err = got.unwrap_err();
+        // The zoo adds the address when it wraps this error, so the raw
+        // error must hold no part of the address it was asked at.
+        let authority = addr.strip_prefix("http://").unwrap().split('/').next().unwrap();
+        assert_eq!(err.matches(&addr).count(), 0, "{err}");
+        assert_eq!(err.matches(authority).count(), 0, "{err}");
+        assert!(err.contains("timeout"), "{err}");
     }
 
     #[test]
