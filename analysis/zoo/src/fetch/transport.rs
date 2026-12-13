@@ -241,6 +241,10 @@ impl<T: Transport> Transport for Mirror<T> {
     fn get(&self, url: &Url, size: u64) -> Result<Vec<u8>, String> {
         self.inner.get(&self.rewrite(url), size)
     }
+
+    fn keeper(&self, class: LicenceClass) -> Option<(&str, &(dyn Keep + Send + Sync))> {
+        self.inner.keeper(class)
+    }
 }
 
 /// One GET through `agent`, reading at most `size` and one byte more.

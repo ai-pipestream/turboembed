@@ -164,7 +164,9 @@ fn fetch_file(
     if got != want {
         return Err(format!("{store_err}; {}: SHA-256 is {got}, the recipe pins {want}", u.path));
     }
-    let _ = store.keep(&bytes);
+    if let Err(e) = store.keep(&bytes) {
+        eprintln!("turbo-kserve: {store_name}: {}: keeping the fetched file failed: {e}", u.path);
+    }
     Ok(bytes)
 }
 
