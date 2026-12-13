@@ -302,20 +302,25 @@ fn relate_temporal(
         }
     }
     // A directional word or sign, also across a determiner (`<= the 1990s`),
-    // makes a one-sided bound.
+    // makes a one-sided bound. An unanchored operand binds nothing: the cue
+    // reaches only as text, so no filter stands and the mention stays free
+    // text, as the folded-relation guard above already provides.
     if let Some((cue_start, kind)) = find_directional_cue(src, toks, val_span, t.kind) {
         if t.kind == TimeKind::Duration && t.duration_ms.is_none() {
             return Some((val_span, QueryComparisonOp::Eq, t));
         }
-        if !unanchored {
-            let op = apply_boundary(&mut t, kind);
-            return Some((Span::new(cue_start, val_span.end), op, t));
+        if unanchored {
+            return None;
         }
+        let op = apply_boundary(&mut t, kind);
+        return Some((Span::new(cue_start, val_span.end), op, t));
     }
-    if !unanchored
-        && t.kind != TimeKind::Duration
+    if t.kind != TimeKind::Duration
         && let Some((cue_end, kind)) = find_directional_suffix(src, toks, val_span, t.kind)
     {
+        if unanchored {
+            return None;
+        }
         let op = apply_boundary(&mut t, kind);
         return Some((Span::new(val_span.start, cue_end), op, t));
     }
