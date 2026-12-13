@@ -194,6 +194,11 @@ impl Annotator for QueryTimeAnnotator {
             {
                 lo -= 1;
             }
+            // The move word before a comparator head reads with it, though
+            // a long head puts it past the reach (`en por lo menos 3 días`).
+            if crate::move_head::move_word_before_head(token, lo, i) {
+                lo -= 1;
+            }
             // A Spanish window stopped by its reach in the middle of a
             // clock (`en punto de la tarde`) goes back to the clock's hour.
             if self.is_spanish && i - lo == 4 {

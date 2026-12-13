@@ -186,7 +186,9 @@ fn the_window_keeps_the_move_word_before_a_three_word_head() {
 #[test]
 fn a_separated_move_word_stays_out_of_a_long_head() {
     for language in ["en", "es"] {
-        for query in ["en\nal menos 3 días", "en, al menos 3 días", "en\npor lo menos 3 días", "en, por lo menos 3 días"] {
+        for query in
+            ["en\nal menos 3 días", "en, al menos 3 días", "en\npor lo menos 3 días", "en, por lo menos 3 días"]
+        {
             let (surface, value, op, start, end, _) = row(language, query);
             let head = query[2..].trim_start_matches([',', '\n', ' ']);
             assert_eq!(
