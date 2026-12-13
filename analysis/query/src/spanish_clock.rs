@@ -268,6 +268,10 @@ pub(crate) fn bare_hour_follower_end(text: &str, starts: &[u32], ends: &[u32], t
         hour += 3;
     }
     let link = hour + 1;
+    // A spelled percent is two tokens; the grammar needs both.
+    if link + 1 < ends.len() && is(link, "por") && (is(link + 1, "ciento") || is(link + 1, "cien")) {
+        return Some(ends[link + 1] as usize);
+    }
     if link + 1 < ends.len() && is(link, "por") && is(link + 1, "favor") {
         return Some(starts.get(link + 2).map_or(text.len(), |&start| start as usize));
     }
@@ -320,6 +324,13 @@ pub(crate) fn spanish_signed_window_end(text: &str, starts: &[u32], ends: &[u32]
     let is_word = |i: usize, word: &str| {
         starts.get(i).is_some_and(|&start| text[start as usize..ends[i] as usize].eq_ignore_ascii_case(word))
     };
+    // A `por favor` tail ends the clause only when nothing follows it, so
+    // show the grammar the word after `favor` as well.
+    for k in [hi.saturating_sub(1), hi] {
+        if is_word(k, "por") && is_word(k + 1, "favor") {
+            return starts.get(k + 3).map_or(text.len(), |&start| start as usize);
+        }
+    }
     // A two-word qualifier (`en punto`, `p. m.`) can start at the window
     // boundary.
     let two_words = (is_word(hi, "en") && is_word(hi + 1, "punto"))
