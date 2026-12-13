@@ -1,8 +1,9 @@
 //! `greater than` and `higher than` before a point moved by a duration
 //! bound the distance moved, as `more than` does there: `greater than 3
 //! days ago` is before the day three days back. Before a point no
-//! duration moved they still compare the point (`greater than 2016` is
-//! after that year), as the `>` sign does in both places.
+//! duration moved only `greater than` still compares the point
+//! (`greater than 2016` is after that year), as the `>` sign does in
+//! both places; `higher than` does not compare an unmoved point.
 
 use turbo_analysis_layers::{Relation, TimeKind};
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
