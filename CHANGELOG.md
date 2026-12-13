@@ -283,7 +283,7 @@ commit before them must be regenerated where a line says
   replaces before the swap, as it warms bundles: each encoder session
   runs one short input, then the encoder and heads run once, and a
   package that loads but cannot run refuses the reload with its
-  `turbo-code` while the old load serves (#3909).
+  `turbo-code` while the old load serves (#4017).
 - `turbo-kserve --model id=ID,device=...,sessions=N` (and `id` in a
   `--config` model or `TURBO_KSERVE_MODELS`) serves a model by its zoo
   id, model id or that id's last component: a zoo encoder bundle is
