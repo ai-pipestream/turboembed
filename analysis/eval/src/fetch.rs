@@ -55,37 +55,11 @@ pub fn fetch(set: &Set, cache: &Path) -> Result<()> {
     Ok(())
 }
 
-/// How long resolving a host and connecting to it may each take, TLS
-/// included.
-const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
-
-/// How long one read may wait for bytes. A host that stops sending fails
-/// after it; one that keeps sending, however slowly, does not.
-const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
-
-/// `ureq`'s defaults with at most 10 redirects followed and
-/// [`CONNECT_TIMEOUT`] and [`READ_TIMEOUT`], as the zoo's agent has. No
-/// whole-transfer limit is set, so a slow but steady transfer completes.
-fn config() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
-    config_with(CONNECT_TIMEOUT, READ_TIMEOUT)
-}
-
-/// [`config`] with other timeouts.
-fn config_with(
-    connect: std::time::Duration,
-    read: std::time::Duration,
-) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
-    ureq::Agent::config_builder()
-        .max_redirects(10)
-        .timeout_resolve(Some(connect))
-        .timeout_connect(Some(connect))
-        .timeout_per_read(Some(read))
-}
-
-/// The shared agent every fetch goes through: [`config`].
+/// The shared agent every fetch goes through: the workspace's
+/// [`turbo_zoo::fetch::agent_config`].
 fn default_agent() -> &'static ureq::Agent {
     static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
-    AGENT.get_or_init(|| config().build().into())
+    AGENT.get_or_init(|| turbo_zoo::fetch::agent_config().build().into())
 }
 
 fn fetch_file(set: &str, f: &RemoteFile, dir: &Path) -> Result<()> {
@@ -155,7 +129,9 @@ mod tests {
     use super::*;
 
     fn test_agent() -> ureq::Agent {
-        config_with(std::time::Duration::from_secs(5), std::time::Duration::from_millis(400)).build().into()
+        turbo_zoo::fetch::agent_config_with(std::time::Duration::from_secs(5), std::time::Duration::from_millis(400))
+            .build()
+            .into()
     }
 
     fn read_request(conn: &std::net::TcpStream) {
@@ -181,8 +157,11 @@ mod tests {
     #[test]
     fn the_fetch_agent_bounds_resolve_connect_and_each_read_without_a_whole_transfer_limit() {
         let c = default_agent().config();
-        assert_eq!((c.timeouts().resolve, c.timeouts().connect), (Some(CONNECT_TIMEOUT), Some(CONNECT_TIMEOUT)));
-        assert_eq!(c.timeout_per_read(), Some(READ_TIMEOUT));
+        assert_eq!(
+            (c.timeouts().resolve, c.timeouts().connect),
+            (Some(turbo_zoo::fetch::CONNECT_TIMEOUT), Some(turbo_zoo::fetch::CONNECT_TIMEOUT))
+        );
+        assert_eq!(c.timeout_per_read(), Some(turbo_zoo::fetch::READ_TIMEOUT));
         assert_eq!((c.timeouts().global, c.timeouts().per_call, c.timeouts().recv_body), (None, None, None));
         assert_eq!(c.max_redirects(), 10);
     }

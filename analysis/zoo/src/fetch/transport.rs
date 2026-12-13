@@ -225,25 +225,33 @@ pub const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
 #[cfg(feature = "http")]
 pub const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// `ureq`'s defaults with at most 10 redirects followed, the bytes asked
-/// for unencoded, and [`CONNECT_TIMEOUT`] and [`READ_TIMEOUT`].
+/// The agent settings every HTTP fetcher in the workspace starts from:
+/// `ureq`'s defaults with at most 10 redirects followed, and
+/// [`CONNECT_TIMEOUT`] and [`READ_TIMEOUT`]. No whole-transfer limit is
+/// set, so a slow but steady transfer completes.
 #[cfg(feature = "http")]
-fn config() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
-    config_with(CONNECT_TIMEOUT, READ_TIMEOUT)
+pub fn agent_config() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
+    agent_config_with(CONNECT_TIMEOUT, READ_TIMEOUT)
 }
 
-/// [`config`] with other timeouts.
+/// [`agent_config`] with other timeouts.
 #[cfg(feature = "http")]
-fn config_with(
+pub fn agent_config_with(
     connect: std::time::Duration,
     read: std::time::Duration,
 ) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
     ureq::Agent::config_builder()
         .max_redirects(10)
-        .accept_encoding("identity")
         .timeout_resolve(Some(connect))
         .timeout_connect(Some(connect))
         .timeout_per_read(Some(read))
+}
+
+/// The zoo's own settings: [`agent_config`] with the bytes asked for
+/// unencoded, since a file is checked against its digest as stored.
+#[cfg(feature = "http")]
+fn config() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
+    agent_config().accept_encoding("identity")
 }
 
 /// The default agent [`Http::new`] shares: [`config`], with every request
@@ -261,7 +269,9 @@ mod tests {
 
     use std::str::FromStr;
 
-    use super::{CONNECT_TIMEOUT, Http, Mirror, READ_TIMEOUT, Transport, config, config_with, default_agent, read};
+    use super::{
+        CONNECT_TIMEOUT, Http, Mirror, READ_TIMEOUT, Transport, agent_config_with, config, default_agent, read,
+    };
     use crate::fetch::Zoo;
     use crate::{Acceptances, Index, Policy, Sha256, Sha512, Url, UserId};
 
@@ -363,7 +373,10 @@ mod tests {
             drop(conn);
         });
         let agent: ureq::Agent =
-            config_with(std::time::Duration::from_secs(5), std::time::Duration::from_millis(300)).build().into();
+            agent_config_with(std::time::Duration::from_secs(5), std::time::Duration::from_millis(300))
+                .accept_encoding("identity")
+                .build()
+                .into();
         let started = std::time::Instant::now();
         let e = read(&agent, &addr, 10).unwrap_err();
         assert!(started.elapsed() < std::time::Duration::from_secs(5), "waited {:?}: {e}", started.elapsed());
