@@ -5,9 +5,10 @@
 //! the catalog and ProjectChunks, every other call UNIMPLEMENTED.
 
 // The light build compiles the modules both builds share whole, and what
-// only a full-only call reaches in them is unused there. The full build
-// keeps these lints, so nothing unused in both goes unseen.
-#![cfg_attr(not(feature = "full"), allow(dead_code, unused_imports, unused_variables))]
+// only a full-only call reaches in them is unused there. Each such module
+// carries an allow for the light build alone, so a module with no
+// full-only half (`lite`, `config`, `edge` and the rest) is linted in full
+// by the light lane, and the full build keeps these lints everywhere.
 
 #[cfg(feature = "full")]
 pub mod analysis;
@@ -51,6 +52,7 @@ mod reload;
 /// keeps of the release.
 #[cfg(not(feature = "full"))]
 pub mod release {
+    #[allow(dead_code)]
     pub mod caps;
 }
 pub mod results;
@@ -79,6 +81,7 @@ pub use crate::tls::TlsConfig;
 pub mod proto;
 
 use std::net::SocketAddr;
+#[cfg(feature = "full")]
 use std::path::PathBuf;
 use std::sync::Arc;
 

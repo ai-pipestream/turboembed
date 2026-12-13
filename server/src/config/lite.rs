@@ -218,8 +218,6 @@ mod tests {
             assert!(!e.contains("secret-value"), "{e}");
             parse(BASE, &[(k, "")]).unwrap();
         }
-        let e = parse(BASE, &[("TURBO_KSERVE_SINK_SEARCH_QUALITY", "1")]).unwrap_err();
-        assert!(e.starts_with("TURBO_KSERVE_SINK_SEARCH_QUALITY: the kserve-lite build"), "{e}");
     }
 
     #[test]

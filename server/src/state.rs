@@ -2,6 +2,9 @@
 //! while serving: the analysis service's LoadBundle and UnloadBundle add
 //! and remove entries, and every listing reads the current list.
 
+// The light build reaches only part of this module (lib.rs).
+#![cfg_attr(not(feature = "full"), allow(dead_code))]
+
 mod error;
 #[cfg(feature = "full")]
 pub(crate) mod gliner;
