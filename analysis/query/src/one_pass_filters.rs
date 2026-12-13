@@ -122,6 +122,16 @@ pub(crate) fn source_word_spans(doc: &Document) -> Vec<Span> {
     tokens.spans.iter().map(|(_, s)| doc.to_source(view, s)).collect()
 }
 
+/// Whether `c` can sit in a gap between two adjacent tokens on one line.
+pub(crate) fn same_line_gap_char(c: char) -> bool {
+    c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32)
+}
+
+/// Whether `gap` keeps two tokens adjacent on one line.
+pub(crate) fn same_line_whitespace_gap(gap: &str) -> bool {
+    gap.chars().all(same_line_gap_char)
+}
+
 pub(crate) type PrevToken<'a> = Option<(Span, &'a str)>;
 
 pub(crate) fn prev_tokens<'a>(
@@ -136,9 +146,7 @@ pub(crate) fn prev_tokens<'a>(
             return None;
         }
         let gap = &src[sp.end as usize..end as usize];
-        gap.chars()
-            .all(|ch| ch.is_whitespace() && !turbo_unicode::whitespace::is_line_break(ch as u32))
-            .then_some((sp, &src[sp.range()]))
+        same_line_whitespace_gap(gap).then_some((sp, &src[sp.range()]))
     };
     let p1 = preceding(1, before_start);
     let p2 = p1.and_then(|(sp, _)| preceding(2, sp.start));

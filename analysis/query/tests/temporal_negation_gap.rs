@@ -1,7 +1,8 @@
 //! Boundaries of the gap in `joins_temporal_negation`.
 //!
-//! A newline, a blank line, U+2028 and U+2029 are whitespace, so they join
-//! `no` or `not` to the relation and flip it, as a run of spaces does.
+//! Spaces and tabs on one line join `no` or `not` to the relation and flip
+//! it. A gap with a line or paragraph break (a newline, a blank line,
+//! U+2028 or U+2029) does not join, so the relation stays as written.
 //! A combining accent in that gap is not whitespace, so the relation stays.
 //! English and Spanish share that check. The mark on `no` itself stays in
 //! the cue token, which is then not `no`.
@@ -43,19 +44,38 @@ fn check(cases: &[Case]) {
 }
 
 #[test]
-fn a_line_or_paragraph_break_still_flips_the_relation() {
-    use QueryComparisonOp::{Gte, Lte};
-    use Relation::{Since, Until};
+fn same_line_whitespace_still_flips_the_relation() {
+    use QueryComparisonOp::Lte;
+    use Relation::Until;
     check(&[
         ("no later than 3pm", Lte, None, THREE_PM, Until),
-        ("no\nlater than 3pm", Lte, None, THREE_PM, Until),
-        ("no\r\nlater than 3pm", Lte, None, THREE_PM, Until),
-        ("no\n\nlater than 3pm", Lte, None, THREE_PM, Until),
-        ("no\u{2028}later than 3pm", Lte, None, THREE_PM, Until),
-        ("no\u{2029}later than 3pm", Lte, None, THREE_PM, Until),
-        ("no\u{2029}\u{2029}later than 3pm", Lte, None, THREE_PM, Until),
-        ("not\nbefore 3pm", Gte, THREE_PM, None, Since),
+        ("no\tlater than 3pm", Lte, None, THREE_PM, Until),
+        ("no \t later than 3pm", Lte, None, THREE_PM, Until),
     ]);
+}
+
+#[test]
+fn a_line_or_paragraph_break_does_not_flip_the_relation() {
+    let analyzer = on_2026_07_14();
+    for query in [
+        "no\nlater than 3pm",
+        "no\r\nlater than 3pm",
+        "no\n\nlater than 3pm",
+        "no\u{2028}later than 3pm",
+        "no\u{2029}later than 3pm",
+        "no\u{2029}\u{2029}later than 3pm",
+        "no\t\nlater than 3pm",
+    ] {
+        assert_eq!(
+            row(&analyzer, query),
+            ("later than 3pm".into(), QueryComparisonOp::Gt, THREE_PM, None, Relation::After),
+            "{query:?}"
+        );
+    }
+    assert_eq!(
+        row(&analyzer, "not\nbefore 3pm"),
+        ("before 3pm".into(), QueryComparisonOp::Lt, None, THREE_PM, Relation::Before)
+    );
 }
 
 #[test]
