@@ -51,8 +51,11 @@ pub fn check(recipe: &Recipe, bundle: &Path) -> Result<()> {
     let listed: Vec<&str> = files.iter().filter_map(|f| f["path"].as_str()).collect();
     // The same paths in another order are the same listing: sealing writes
     // sorted order, and nothing about a file rides on where it is listed.
-    // A path listed twice the loader refuses first (manifest.json validate).
-    if listed.iter().copied().collect::<BTreeSet<_>>() != named.iter().map(String::as_str).collect() {
+    // The count must still match, so a path listed twice is refused here
+    // and not only by the loader's own validation.
+    if listed.len() != named.len()
+        || listed.iter().copied().collect::<BTreeSet<_>>() != named.iter().map(String::as_str).collect()
+    {
         return Err(format!("{}: manifest.files lists other paths than the manifest names", bundle.display()));
     }
     for u in &recipe.upstream {
