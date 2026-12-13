@@ -432,8 +432,10 @@ mod tests {
         // The zoo adds the address when it wraps this error, so the raw
         // error must hold no part of the address it was asked at.
         let authority = addr.strip_prefix("http://").unwrap().split('/').next().unwrap();
+        let host = authority.split(':').next().unwrap();
         assert_eq!(err.matches(&addr).count(), 0, "{err}");
         assert_eq!(err.matches(authority).count(), 0, "{err}");
+        assert_eq!(err.matches(host).count(), 0, "{err}");
         assert!(err.contains("timeout"), "{err}");
     }
 
