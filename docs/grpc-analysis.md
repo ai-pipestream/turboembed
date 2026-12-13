@@ -14,6 +14,7 @@ own file; generate a client from it in any language with gRPC.
 | `Capabilities` | One entry per loaded bundle, and the result-message limits. |
 | `LoadBundle` | Serves a bundle under a name; answers with its new entry. |
 | `UnloadBundle` | Stops serving a name. |
+| `ReloadConfig` | Reads the `--config` file again and serves what it lists; answers the models it added, replaced, removed and kept, and the configured profiles served. |
 | `RoundTripSparseTerms` | The message, validated, unchanged. |
 | `RoundTripTokenVectors` | The message, validated, unchanged. |
 | `RoundTripRerankScores` | The message, validated, unchanged. |
@@ -183,7 +184,13 @@ pipeline writes.
 every profile in it passes the same checks; a definition that changes
 and keeps its `version` is refused, since a profile's output set never
 changes within a version. A refused reload names the profile and keeps
-every profile served before it.
+every profile served before it. A config reload (SIGHUP or
+`ReloadConfig`, docs/grpc.md, Reloading the config file) serves the
+file's `profiles` the same way, checked against the models the reload
+would serve, so a profile that needs a model the file drops refuses the
+whole reload. A `Server::reload_profiles` that lands while the start
+still checks its profiles is kept: the start's check serves its list only
+if no reload replaced it meanwhile.
 
 ### Query steps
 
@@ -728,10 +735,23 @@ truncated.
 
 The listing follows the bundles: `LoadBundle` serves one more and answers
 with its entry, `UnloadBundle` stops serving a name (requests holding its
-sessions finish; the name is then refused as never served), and the next
-`Capabilities` shows the change.
+sessions finish; the name is then refused as never served), `ReloadConfig`
+swaps in what the `--config` file lists now (docs/grpc.md, Reloading the
+config file), and the next `Capabilities` shows the change.
 
-Load and unload are admin calls, and the server does not serve them by
+`ReloadConfig` is all or nothing: a file that does not read, a load or
+warming pass that fails, or a configured profile that does not pass
+against the models the file would serve answers with its `turbo-code`
+(`TURBO_E_BUNDLE_NOT_FOUND`, `TURBO_E_INVALID_ARGUMENT` and the rest,
+docs/kserve.md, Errors) and changes nothing. A server started without
+`--config` answers `TURBO_E_INVALID_STATE` (`FAILED_PRECONDITION`), as
+does a reload asked for while the start still loads its models, one that
+finds the served list moved by another `LoadBundle` or `UnloadBundle`
+while it loaded, and one the server's stop overtook. A file over
+`max_loaded_models` is `TURBO_E_CAPACITY`, refused before anything loads. The
+light build answers `UNIMPLEMENTED` and reloads on SIGHUP.
+
+Load, unload and reload are admin calls, and the server does not serve them by
 default: start it with `--admin` (docs/grpc.md, Flags) to answer them
 (which also allows starting with zero pre-loaded models),
 and until then they refuse with `TURBO_E_UNSUPPORTED` (`UNIMPLEMENTED`).

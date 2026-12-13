@@ -1,9 +1,10 @@
 //! The AnalysisService rpcs (proto/turbo_analysis.proto,
-//! docs/grpc-analysis.md): the capability listing, LoadBundle and
-//! UnloadBundle, and the four result round trips. Load and unload are
-//! admin calls: the server serves them only when started with the
-//! admin flag (default off), and a request's registration is its own
-//! Arc identity from registration through loading and rollback.
+//! docs/grpc-analysis.md): the capability listing, LoadBundle,
+//! UnloadBundle and ReloadConfig, and the four result round trips. Load,
+//! unload and reload are admin calls: the server serves them only when
+//! started with the admin flag (default off), and a request's
+//! registration is its own Arc identity from registration through
+//! loading and rollback.
 
 use std::sync::Arc;
 
@@ -20,9 +21,9 @@ use crate::proto::result::{
     DocumentWindowResponse, ExtractionResult, FormatDocumentRequest, FormatDocumentResponse,
     InspectDocumentGraphRequest, ListOutputFormatsRequest, ListOutputFormatsResponse, LoadBundleRequest,
     LoadBundleResponse, MultiResVectorsResult, ProjectChunksRequest, ProjectChunksResponse,
-    ProjectSearchDocumentRequest, RecordsResult, RerankAndHighlightRequest, RerankAndHighlightResponse,
-    RerankScoresResult, SearchDocumentProjection, SparseTermsResult, TokenVectorsResult, TypedDocumentResult,
-    UnloadBundleRequest, UnloadBundleResponse,
+    ProjectSearchDocumentRequest, RecordsResult, ReloadConfigRequest, ReloadConfigResponse, RerankAndHighlightRequest,
+    RerankAndHighlightResponse, RerankScoresResult, SearchDocumentProjection, SparseTermsResult, TokenVectorsResult,
+    TypedDocumentResult, UnloadBundleRequest, UnloadBundleResponse,
 };
 use crate::results::Wire;
 use crate::results::{
@@ -154,6 +155,20 @@ impl AnalysisService for Analysis {
         let req = req.into_inner();
         self.state.remove(&req.name).map_err(plain)?;
         Ok(Response::new(UnloadBundleResponse {}))
+    }
+
+    async fn reload_config(&self, _: Request<ReloadConfigRequest>) -> Reply<ReloadConfigResponse> {
+        if !self.admin {
+            return Err(not_admin("ReloadConfig"));
+        }
+        let r = crate::reload::run(self.state.clone()).await.map_err(|r| r.to_status())?;
+        Ok(Response::new(ReloadConfigResponse {
+            added: r.added,
+            replaced: r.replaced,
+            removed: r.removed,
+            unchanged: r.unchanged,
+            profiles: r.profiles,
+        }))
     }
 
     async fn round_trip_sparse_terms(&self, req: Request<SparseTermsResult>) -> Reply<SparseTermsResult> {
