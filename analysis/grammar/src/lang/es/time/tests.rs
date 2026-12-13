@@ -192,3 +192,29 @@ fn a_skipped_address_chunk_does_not_bridge_two_times() {
         assert_eq!(found(text, at), want, "{text}");
     }
 }
+
+/// A paragraph break joins no two times, as in the English keep: across
+/// a blank line or U+2029 a moved day and its part of the day each read
+/// alone, while one line break or an ordinary space still composes and
+/// the skipped-address rows from the sibling guard are unchanged.
+#[test]
+fn a_paragraph_break_does_not_bridge_two_times() {
+    let at = "2026-07-14T00:00:00";
+    for (text, want) in [
+        ("mañana\n\npor la tarde", &["mañana|date|2026-07-15|", "por la tarde|timerange|TEV|"][..]),
+        ("mañana\u{2029}por la tarde", &["mañana|date|2026-07-15|", "por la tarde|timerange|TEV|"][..]),
+        ("el lunes\n\npor la mañana", &["lunes|date|XXXX-WXX-1|", "por la mañana|timerange|TMO|"][..]),
+        ("el lunes\u{2029}por la mañana", &["lunes|date|XXXX-WXX-1|", "por la mañana|timerange|TMO|"][..]),
+        ("hoy\n\npor la noche", &["hoy|date|2026-07-14|", "por la noche|timerange|TNI|"][..]),
+        ("mañana\r\n\r\npor la tarde", &["mañana|date|2026-07-15|", "por la tarde|timerange|TEV|"][..]),
+        ("mañana\n \npor la tarde", &["mañana|date|2026-07-15|", "por la tarde|timerange|TEV|"][..]),
+        ("por la tarde\n\nmañana", &["por la tarde|timerange|TEV|", "mañana|date|2026-07-15|"][..]),
+        ("mañana https://x.example/a por la tarde", &["mañana|date|2026-07-15|", "por la tarde|timerange|TEV|"][..]),
+        ("mañana\npor la tarde", &["mañana\npor la tarde|datetimerange|2026-07-15TEV|"][..]),
+        ("mañana por la tarde", &["mañana por la tarde|datetimerange|2026-07-15TEV|"][..]),
+        ("el lunes\npor la mañana", &["lunes\npor la mañana|datetimerange|XXXX-WXX-1TMO|"][..]),
+    ] {
+        let want: Vec<String> = want.iter().map(|row| row.to_string()).collect();
+        assert_eq!(found(text, at), want, "{text:?}");
+    }
+}
