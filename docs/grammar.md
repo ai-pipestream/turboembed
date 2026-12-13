@@ -389,6 +389,15 @@ where they choose a reading:
   `for N hours from <day>` also run from that day's 00:00: with today
   2026-07-14, `for 2 hours starting tomorrow` is 2026-07-15 00:00 to
   02:00. `2 weeks starting tomorrow` still covers whole days.
+- A length starting from a week, weekend, month, quarter, half or year
+  starts on that period's first day, and a length in hours, minutes or
+  seconds at that day's 00:00. With today 2026-07-14, `2 weeks starting
+  next month` is 2026-08-01 to 2026-08-15 and `2 hours starting 2027` is
+  2027-01-01 00:00 to 02:00. A month with no year counts in the
+  reference's year, as a day does (`2 weeks starting march` is
+  2026-03-01 to 03-15). A season or fiscal year has no dates to start on,
+  so the rule is refused and `2 weeks starting FY2027` reads as `2 weeks`
+  and `starting FY2027`.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a

@@ -415,6 +415,14 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
             }
             Some((TimeKind::TimeRange, grain, out))
         }
+        // A week, month, quarter or year starts on its first day, and
+        // runs from there as a length from that day does.
+        (date, _) if !date.is_day() => {
+            let first = dates(in_reference_year(date), now)?.future.span?.0;
+            let year = YearRef::Abs(i16::try_from(first.year()).ok()?);
+            let day = DateSpec::Cal { year, month: first.month(), day: first.day(), weekday: 0 };
+            for_length(&Point { date: day, ..*start }, length, now)
+        }
         (date, TimeOfDay::Clock(c)) => {
             let (hours, n) = c.hours();
             let clock_len = length.parts().iter().all(|(u, _)| u.is_clock());
@@ -442,15 +450,7 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
             Some((TimeKind::DateTimeRange, grain, out))
         }
         (date, TimeOfDay::None) if date.is_day() => {
-            // A day the text gives no year for counts in the reference's
-            // year: `2 weeks starting May 20th`.
-            let date = match date {
-                DateSpec::Cal { year: YearRef::Any, month, day, weekday } if month > 0 => {
-                    DateSpec::Cal { year: YearRef::Rel(0), month, day, weekday }
-                }
-                d => d,
-            };
-            let choice = dates(date, now)?;
+            let choice = dates(in_reference_year(date), now)?;
             let s = choice.future.span?.0;
             let e = window_end(s, length)?;
             if e < s {
@@ -461,6 +461,17 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
             Some((TimeKind::DateRange, TimeGrain::Day, vec![Moment { timex, span, future: true, first: true }]))
         }
         _ => None,
+    }
+}
+
+/// A date the text gives no year for counts in the reference's year:
+/// `2 weeks starting May 20th`, `2 weeks starting March`.
+fn in_reference_year(date: DateSpec) -> DateSpec {
+    match date {
+        DateSpec::Cal { year: YearRef::Any, month, day, weekday } if month > 0 => {
+            DateSpec::Cal { year: YearRef::Rel(0), month, day, weekday }
+        }
+        d => d,
     }
 }
 

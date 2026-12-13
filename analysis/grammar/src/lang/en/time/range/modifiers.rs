@@ -102,12 +102,20 @@ pub(in crate::lang) fn b_for(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit(c, TimeValue::range(Range::For { start: length_start(point, &length)?, length }))
 }
 
-/// Where a length from `point` starts. A length in hours, minutes or
-/// seconds from a whole day runs from that day's 00:00; any other start
+/// Where a length from `point` starts. A start with no time of day begins
+/// at its first instant: a week, month, quarter, year or any other period
+/// on its first day, and a length in hours, minutes or seconds at that
+/// day's 00:00. A season or a fiscal year has no dates to start on, so it
+/// is refused and its words read on their own. A start with a time of day
 /// is the point itself.
 fn length_start(point: Point, length: &Duration) -> Option<Point> {
-    if point.time != TimeOfDay::None || !point.date.is_day() || !length.parts().iter().any(|(unit, _)| unit.is_clock())
-    {
+    if point.time != TimeOfDay::None {
+        return Some(point);
+    }
+    if matches!(point.date, DateSpec::None | DateSpec::Season { .. } | DateSpec::OtherYear { .. }) {
+        return None;
+    }
+    if !length.parts().iter().any(|(unit, _)| unit.is_clock()) {
         return Some(point);
     }
     Some(Point { time: TimeOfDay::Clock(Clock::new(0, 0, 0, Shown::Hour, Meridiem::Day)?), ..point })
