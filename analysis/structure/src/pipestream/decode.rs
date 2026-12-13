@@ -20,8 +20,8 @@ pub(super) fn decode_raw_document(bytes: &[u8]) -> Result<RawDocument, Pipestrea
             1 => doc.schema_name = Some(r.read_string(wt, field)?),
             2 => doc.version = Some(r.read_string(wt, field)?),
             3 => doc.name = r.read_string(wt, field)?,
-            4 => doc.origin = Some(decode_origin(&mut r.read_nested(wt, field)?)?),
-            5 => doc.body = Some(decode_group(&mut r.read_nested(wt, field)?)?),
+            4 => decode_origin_into(doc.origin.get_or_insert_with(Default::default), &mut r.read_nested(wt, field)?)?,
+            5 => decode_group_into(doc.body.get_or_insert_with(Default::default), &mut r.read_nested(wt, field)?)?,
             6 => doc.groups.push(decode_group(&mut r.read_nested(wt, field)?)?),
             7 => doc.texts.push(decode_base_text(&mut r.read_nested(wt, field)?)?),
             8 => doc.pictures.push(decode_picture_item(&mut r.read_nested(wt, field)?)?),
@@ -32,11 +32,18 @@ pub(super) fn decode_raw_document(bytes: &[u8]) -> Result<RawDocument, Pipestrea
                 let (k, v) = decode_page_entry(&mut r.read_nested(wt, field)?)?;
                 doc.pages.insert(k, v);
             }
-            13 => doc.furniture = Some(decode_group(&mut r.read_nested(wt, field)?)?),
+            13 => {
+                decode_group_into(doc.furniture.get_or_insert_with(Default::default), &mut r.read_nested(wt, field)?)?;
+            }
             14 => doc.field_regions.push(decode_field_region(&mut r.read_nested(wt, field)?)?),
             15 => doc.field_items.push(decode_field_item(&mut r.read_nested(wt, field)?)?),
             16 => decode_source_meta(&mut r.read_nested(wt, field)?, &mut doc)?,
-            29 => doc.parse = Some(decode_parse_identity(&mut r.read_nested(wt, field)?)?),
+            29 => {
+                decode_parse_identity_into(
+                    doc.parse.get_or_insert_with(Default::default),
+                    &mut r.read_nested(wt, field)?,
+                )?;
+            }
             31 => {
                 skip_all(&mut r.read_nested(wt, field)?)?;
                 doc.warnings_count += 1;
@@ -56,14 +63,19 @@ pub(super) fn skip_all(r: &mut WireReader<'_>) -> Result<(), PipestreamError> {
     Ok(())
 }
 
-pub(super) fn decode_ref(r: &mut WireReader<'_>) -> Result<String, PipestreamError> {
-    let mut out = String::new();
+pub(super) fn decode_ref_into(out: &mut String, r: &mut WireReader<'_>) -> Result<(), PipestreamError> {
     while let Some((field, wt)) = r.next_tag()? {
         match field {
-            1 => out = r.read_string(wt, field)?,
+            1 => *out = r.read_string(wt, field)?,
             _ => r.skip_field(wt, field)?,
         }
     }
+    Ok(())
+}
+
+pub(super) fn decode_ref(r: &mut WireReader<'_>) -> Result<String, PipestreamError> {
+    let mut out = String::new();
+    decode_ref_into(&mut out, r)?;
     Ok(out)
 }
 
@@ -77,8 +89,7 @@ pub(super) fn decode_alignment(v: i32) -> Alignment {
     }
 }
 
-fn decode_origin(r: &mut WireReader<'_>) -> Result<DocumentOrigin, PipestreamError> {
-    let mut out = DocumentOrigin::default();
+fn decode_origin_into(out: &mut DocumentOrigin, r: &mut WireReader<'_>) -> Result<(), PipestreamError> {
     while let Some((field, wt)) = r.next_tag()? {
         match field {
             1 => out.mimetype = r.read_string(wt, field)?,
@@ -88,7 +99,7 @@ fn decode_origin(r: &mut WireReader<'_>) -> Result<DocumentOrigin, PipestreamErr
             _ => r.skip_field(wt, field)?,
         }
     }
-    Ok(out)
+    Ok(())
 }
 
 fn decode_source_meta(r: &mut WireReader<'_>, doc: &mut RawDocument) -> Result<(), PipestreamError> {
@@ -102,8 +113,7 @@ fn decode_source_meta(r: &mut WireReader<'_>, doc: &mut RawDocument) -> Result<(
     Ok(())
 }
 
-fn decode_parse_identity(r: &mut WireReader<'_>) -> Result<ParseIdentity, PipestreamError> {
-    let mut out = ParseIdentity::default();
+fn decode_parse_identity_into(out: &mut ParseIdentity, r: &mut WireReader<'_>) -> Result<(), PipestreamError> {
     while let Some((field, wt)) = r.next_tag()? {
         match field {
             1 => out.producer = r.read_string(wt, field)?,
@@ -113,7 +123,7 @@ fn decode_parse_identity(r: &mut WireReader<'_>) -> Result<ParseIdentity, Pipest
             _ => r.skip_field(wt, field)?,
         }
     }
-    Ok(out)
+    Ok(())
 }
 
 fn decode_page_entry(r: &mut WireReader<'_>) -> Result<(i32, PageItem), PipestreamError> {
@@ -122,27 +132,25 @@ fn decode_page_entry(r: &mut WireReader<'_>) -> Result<(i32, PageItem), Pipestre
     while let Some((field, wt)) = r.next_tag()? {
         match field {
             1 => key = r.read_int32(wt, field)?,
-            2 => val = decode_page_item(&mut r.read_nested(wt, field)?)?,
+            2 => decode_page_item_into(&mut val, &mut r.read_nested(wt, field)?)?,
             _ => r.skip_field(wt, field)?,
         }
     }
     Ok((key, val))
 }
 
-fn decode_page_item(r: &mut WireReader<'_>) -> Result<PageItem, PipestreamError> {
-    let mut out = PageItem::default();
+fn decode_page_item_into(out: &mut PageItem, r: &mut WireReader<'_>) -> Result<(), PipestreamError> {
     while let Some((field, wt)) = r.next_tag()? {
         match field {
-            1 => out.size = Some(decode_size(&mut r.read_nested(wt, field)?)?),
+            1 => decode_size_into(out.size.get_or_insert_with(Default::default), &mut r.read_nested(wt, field)?)?,
             3 => out.page_no = r.read_int32(wt, field)?,
             _ => r.skip_field(wt, field)?,
         }
     }
-    Ok(out)
+    Ok(())
 }
 
-fn decode_size(r: &mut WireReader<'_>) -> Result<Size, PipestreamError> {
-    let mut out = Size::default();
+fn decode_size_into(out: &mut Size, r: &mut WireReader<'_>) -> Result<(), PipestreamError> {
     while let Some((field, wt)) = r.next_tag()? {
         match field {
             1 => out.width = r.read_f64(wt, field)?,
@@ -150,21 +158,26 @@ fn decode_size(r: &mut WireReader<'_>) -> Result<Size, PipestreamError> {
             _ => r.skip_field(wt, field)?,
         }
     }
-    Ok(out)
+    Ok(())
 }
 
 pub(super) fn decode_source_into(r: &mut WireReader<'_>, tracks: &mut Vec<TrackSource>) -> Result<(), PipestreamError> {
+    let mut track = None;
     while let Some((field, wt)) = r.next_tag()? {
         match field {
-            1 => tracks.push(decode_track_source(&mut r.read_nested(wt, field)?)?),
+            1 => {
+                decode_track_source_into(track.get_or_insert_with(Default::default), &mut r.read_nested(wt, field)?)?;
+            }
             _ => r.skip_field(wt, field)?,
         }
+    }
+    if let Some(ts) = track {
+        tracks.push(ts);
     }
     Ok(())
 }
 
-fn decode_track_source(r: &mut WireReader<'_>) -> Result<TrackSource, PipestreamError> {
-    let mut out = TrackSource::default();
+fn decode_track_source_into(out: &mut TrackSource, r: &mut WireReader<'_>) -> Result<(), PipestreamError> {
     while let Some((field, wt)) = r.next_tag()? {
         match field {
             1 => out.start_time = Some(r.read_f64(wt, field)?),
@@ -174,11 +187,10 @@ fn decode_track_source(r: &mut WireReader<'_>) -> Result<TrackSource, Pipestream
             _ => r.skip_field(wt, field)?,
         }
     }
-    Ok(out)
+    Ok(())
 }
 
-pub(super) fn decode_bbox(r: &mut WireReader<'_>) -> Result<BoundingBox, PipestreamError> {
-    let mut out = BoundingBox::default();
+pub(super) fn decode_bbox_into(out: &mut BoundingBox, r: &mut WireReader<'_>) -> Result<(), PipestreamError> {
     while let Some((field, wt)) = r.next_tag()? {
         match field {
             1 => out.l = r.read_f64(wt, field)?,
@@ -196,11 +208,10 @@ pub(super) fn decode_bbox(r: &mut WireReader<'_>) -> Result<BoundingBox, Pipestr
             _ => r.skip_field(wt, field)?,
         }
     }
-    Ok(out)
+    Ok(())
 }
 
-fn decode_time_span(r: &mut WireReader<'_>) -> Result<TimeSpan, PipestreamError> {
-    let mut out = TimeSpan::default();
+fn decode_time_span_into(out: &mut TimeSpan, r: &mut WireReader<'_>) -> Result<(), PipestreamError> {
     while let Some((field, wt)) = r.next_tag()? {
         match field {
             1 => out.start_ms = r.read_f64(wt, field)?,
@@ -210,20 +221,19 @@ fn decode_time_span(r: &mut WireReader<'_>) -> Result<TimeSpan, PipestreamError>
             _ => r.skip_field(wt, field)?,
         }
     }
-    Ok(out)
+    Ok(())
 }
 
-pub(super) fn decode_prov(r: &mut WireReader<'_>) -> Result<ProvenanceItem, PipestreamError> {
-    let mut out = ProvenanceItem::default();
+pub(super) fn decode_prov_into(out: &mut ProvenanceItem, r: &mut WireReader<'_>) -> Result<(), PipestreamError> {
     while let Some((field, wt)) = r.next_tag()? {
         match field {
             1 => {
                 out.page_no = r.read_int32(wt, field)?;
                 out.has_page_no = true;
             }
-            2 => out.bbox = Some(decode_bbox(&mut r.read_nested(wt, field)?)?),
+            2 => decode_bbox_into(out.bbox.get_or_insert_with(Default::default), &mut r.read_nested(wt, field)?)?,
             4 => {
-                out.time = Some(decode_time_span(&mut r.read_nested(wt, field)?)?);
+                decode_time_span_into(out.time.get_or_insert_with(Default::default), &mut r.read_nested(wt, field)?)?;
                 out.has_non_page_locator = true;
             }
             5 | 6 | 8 => {
@@ -233,15 +243,20 @@ pub(super) fn decode_prov(r: &mut WireReader<'_>) -> Result<ProvenanceItem, Pipe
             _ => r.skip_field(wt, field)?,
         }
     }
+    Ok(())
+}
+
+pub(super) fn decode_prov(r: &mut WireReader<'_>) -> Result<ProvenanceItem, PipestreamError> {
+    let mut out = ProvenanceItem::default();
+    decode_prov_into(&mut out, r)?;
     Ok(out)
 }
 
-fn decode_group(r: &mut WireReader<'_>) -> Result<GroupItem, PipestreamError> {
-    let mut out = GroupItem::default();
+fn decode_group_into(out: &mut GroupItem, r: &mut WireReader<'_>) -> Result<(), PipestreamError> {
     while let Some((field, wt)) = r.next_tag()? {
         match field {
             1 => out.self_ref = r.read_string(wt, field)?,
-            2 => out.parent = Some(decode_ref(&mut r.read_nested(wt, field)?)?),
+            2 => decode_ref_into(out.parent.get_or_insert_with(String::new), &mut r.read_nested(wt, field)?)?,
             3 => out.children.push(decode_ref(&mut r.read_nested(wt, field)?)?),
             4 => out.content_layer = ContentLayer::from_wire(r.read_int32(wt, field)?),
             6 => out.name = Some(r.read_string(wt, field)?),
@@ -250,15 +265,20 @@ fn decode_group(r: &mut WireReader<'_>) -> Result<GroupItem, PipestreamError> {
             _ => r.skip_field(wt, field)?,
         }
     }
+    Ok(())
+}
+
+fn decode_group(r: &mut WireReader<'_>) -> Result<GroupItem, PipestreamError> {
+    let mut out = GroupItem::default();
+    decode_group_into(&mut out, r)?;
     Ok(out)
 }
 
-fn decode_text_base(r: &mut WireReader<'_>) -> Result<TextItemBase, PipestreamError> {
-    let mut out = TextItemBase::default();
+fn decode_text_base_into(out: &mut TextItemBase, r: &mut WireReader<'_>) -> Result<(), PipestreamError> {
     while let Some((field, wt)) = r.next_tag()? {
         match field {
             1 => out.self_ref = r.read_string(wt, field)?,
-            2 => out.parent = Some(decode_ref(&mut r.read_nested(wt, field)?)?),
+            2 => decode_ref_into(out.parent.get_or_insert_with(String::new), &mut r.read_nested(wt, field)?)?,
             3 => out.children.push(decode_ref(&mut r.read_nested(wt, field)?)?),
             4 => out.content_layer = ContentLayer::from_wire(r.read_int32(wt, field)?),
             6 => out.label = DocItemLabel::from_wire(r.read_int32(wt, field)?),
@@ -271,68 +291,75 @@ fn decode_text_base(r: &mut WireReader<'_>) -> Result<TextItemBase, PipestreamEr
             _ => r.skip_field(wt, field)?,
         }
     }
-    Ok(out)
+    Ok(())
 }
 
-fn decode_wrapped_base(r: &mut WireReader<'_>) -> Result<TextItemBase, PipestreamError> {
-    let mut base = TextItemBase::default();
+fn decode_wrapped_base_into(base: &mut TextItemBase, r: &mut WireReader<'_>) -> Result<(), PipestreamError> {
     while let Some((field, wt)) = r.next_tag()? {
         match field {
-            1 => base = decode_text_base(&mut r.read_nested(wt, field)?)?,
+            1 => decode_text_base_into(base, &mut r.read_nested(wt, field)?)?,
             _ => r.skip_field(wt, field)?,
         }
     }
-    Ok(base)
+    Ok(())
 }
 
-fn decode_leveled_base(r: &mut WireReader<'_>) -> Result<(TextItemBase, i32), PipestreamError> {
-    let mut base = TextItemBase::default();
-    let mut level = 0i32;
+fn decode_leveled_base_into(
+    base: &mut TextItemBase,
+    level: &mut i32,
+    r: &mut WireReader<'_>,
+) -> Result<(), PipestreamError> {
     while let Some((field, wt)) = r.next_tag()? {
         match field {
-            1 => base = decode_text_base(&mut r.read_nested(wt, field)?)?,
-            2 => level = r.read_int32(wt, field)?,
+            1 => decode_text_base_into(base, &mut r.read_nested(wt, field)?)?,
+            2 => *level = r.read_int32(wt, field)?,
             _ => r.skip_field(wt, field)?,
         }
     }
-    Ok((base, level))
+    Ok(())
 }
 
-fn decode_list_item(r: &mut WireReader<'_>) -> Result<TextVariant, PipestreamError> {
-    let mut base = TextItemBase::default();
-    let mut enumerated = false;
-    let mut marker = None;
+fn decode_list_item_into(
+    base: &mut TextItemBase,
+    enumerated: &mut bool,
+    marker: &mut Option<String>,
+    r: &mut WireReader<'_>,
+) -> Result<(), PipestreamError> {
     while let Some((field, wt)) = r.next_tag()? {
         match field {
-            1 => base = decode_text_base(&mut r.read_nested(wt, field)?)?,
-            2 => enumerated = r.read_bool(wt, field)?,
-            3 => marker = Some(r.read_string(wt, field)?),
+            1 => decode_text_base_into(base, &mut r.read_nested(wt, field)?)?,
+            2 => *enumerated = r.read_bool(wt, field)?,
+            3 => *marker = Some(r.read_string(wt, field)?),
             _ => r.skip_field(wt, field)?,
         }
     }
-    Ok(TextVariant::ListItem { base, enumerated, marker })
+    Ok(())
 }
 
-fn decode_field_value(r: &mut WireReader<'_>) -> Result<TextVariant, PipestreamError> {
-    let mut base = TextItemBase::default();
-    let mut kind = String::new();
+fn decode_field_value_into(
+    base: &mut TextItemBase,
+    kind: &mut String,
+    r: &mut WireReader<'_>,
+) -> Result<(), PipestreamError> {
     while let Some((field, wt)) = r.next_tag()? {
         match field {
-            1 => base = decode_text_base(&mut r.read_nested(wt, field)?)?,
-            2 => kind = r.read_string(wt, field)?,
+            1 => decode_text_base_into(base, &mut r.read_nested(wt, field)?)?,
+            2 => *kind = r.read_string(wt, field)?,
             _ => r.skip_field(wt, field)?,
         }
     }
-    Ok(TextVariant::FieldValue { base, kind })
+    Ok(())
 }
 
-fn decode_code_item(r: &mut WireReader<'_>) -> Result<TextVariant, PipestreamError> {
-    let mut base = TextItemBase::default();
-    let mut language_raw = None;
+fn decode_code_item_into(
+    base: &mut TextItemBase,
+    language_raw: &mut Option<String>,
+    r: &mut WireReader<'_>,
+) -> Result<(), PipestreamError> {
     while let Some((field, wt)) = r.next_tag()? {
         match field {
             1 => base.self_ref = r.read_string(wt, field)?,
-            2 => base.parent = Some(decode_ref(&mut r.read_nested(wt, field)?)?),
+            2 => decode_ref_into(base.parent.get_or_insert_with(String::new), &mut r.read_nested(wt, field)?)?,
             3 => base.children.push(decode_ref(&mut r.read_nested(wt, field)?)?),
             4 => base.content_layer = ContentLayer::from_wire(r.read_int32(wt, field)?),
             6 => base.label = DocItemLabel::from_wire(r.read_int32(wt, field)?),
@@ -343,36 +370,84 @@ fn decode_code_item(r: &mut WireReader<'_>) -> Result<TextVariant, PipestreamErr
             14 => base.captions.push(decode_ref(&mut r.read_nested(wt, field)?)?),
             15 => base.references.push(decode_ref(&mut r.read_nested(wt, field)?)?),
             16 => base.footnotes.push(decode_ref(&mut r.read_nested(wt, field)?)?),
-            19 => language_raw = Some(r.read_string(wt, field)?),
+            19 => *language_raw = Some(r.read_string(wt, field)?),
             _ => r.skip_field(wt, field)?,
         }
     }
-    Ok(TextVariant::Code { base, language_raw })
+    Ok(())
 }
 
 fn decode_base_text(r: &mut WireReader<'_>) -> Result<BaseTextItem, PipestreamError> {
     let mut variant = None;
     while let Some((field, wt)) = r.next_tag()? {
-        variant = Some(match field {
-            1 => TextVariant::Title(decode_wrapped_base(&mut r.read_nested(wt, field)?)?),
+        match field {
+            1 => {
+                if !matches!(variant, Some(TextVariant::Title(_))) {
+                    variant = Some(TextVariant::Title(TextItemBase::default()));
+                }
+                if let Some(TextVariant::Title(base)) = &mut variant {
+                    decode_wrapped_base_into(base, &mut r.read_nested(wt, field)?)?;
+                }
+            }
             2 => {
-                let (base, level) = decode_leveled_base(&mut r.read_nested(wt, field)?)?;
-                TextVariant::SectionHeader { base, level }
+                if !matches!(variant, Some(TextVariant::SectionHeader { .. })) {
+                    variant = Some(TextVariant::SectionHeader { base: TextItemBase::default(), level: 0 });
+                }
+                if let Some(TextVariant::SectionHeader { base, level }) = &mut variant {
+                    decode_leveled_base_into(base, level, &mut r.read_nested(wt, field)?)?;
+                }
             }
-            3 => decode_list_item(&mut r.read_nested(wt, field)?)?,
-            4 => decode_code_item(&mut r.read_nested(wt, field)?)?,
-            5 => TextVariant::Formula(decode_wrapped_base(&mut r.read_nested(wt, field)?)?),
-            6 => TextVariant::Text(decode_wrapped_base(&mut r.read_nested(wt, field)?)?),
+            3 => {
+                if !matches!(variant, Some(TextVariant::ListItem { .. })) {
+                    variant =
+                        Some(TextVariant::ListItem { base: TextItemBase::default(), enumerated: false, marker: None });
+                }
+                if let Some(TextVariant::ListItem { base, enumerated, marker }) = &mut variant {
+                    decode_list_item_into(base, enumerated, marker, &mut r.read_nested(wt, field)?)?;
+                }
+            }
+            4 => {
+                if !matches!(variant, Some(TextVariant::Code { .. })) {
+                    variant = Some(TextVariant::Code { base: TextItemBase::default(), language_raw: None });
+                }
+                if let Some(TextVariant::Code { base, language_raw }) = &mut variant {
+                    decode_code_item_into(base, language_raw, &mut r.read_nested(wt, field)?)?;
+                }
+            }
+            5 => {
+                if !matches!(variant, Some(TextVariant::Formula(_))) {
+                    variant = Some(TextVariant::Formula(TextItemBase::default()));
+                }
+                if let Some(TextVariant::Formula(base)) = &mut variant {
+                    decode_wrapped_base_into(base, &mut r.read_nested(wt, field)?)?;
+                }
+            }
+            6 => {
+                if !matches!(variant, Some(TextVariant::Text(_))) {
+                    variant = Some(TextVariant::Text(TextItemBase::default()));
+                }
+                if let Some(TextVariant::Text(base)) = &mut variant {
+                    decode_wrapped_base_into(base, &mut r.read_nested(wt, field)?)?;
+                }
+            }
             7 => {
-                let (base, level) = decode_leveled_base(&mut r.read_nested(wt, field)?)?;
-                TextVariant::FieldHeading { base, level }
+                if !matches!(variant, Some(TextVariant::FieldHeading { .. })) {
+                    variant = Some(TextVariant::FieldHeading { base: TextItemBase::default(), level: 0 });
+                }
+                if let Some(TextVariant::FieldHeading { base, level }) = &mut variant {
+                    decode_leveled_base_into(base, level, &mut r.read_nested(wt, field)?)?;
+                }
             }
-            8 => decode_field_value(&mut r.read_nested(wt, field)?)?,
-            _ => {
-                r.skip_field(wt, field)?;
-                continue;
+            8 => {
+                if !matches!(variant, Some(TextVariant::FieldValue { .. })) {
+                    variant = Some(TextVariant::FieldValue { base: TextItemBase::default(), kind: String::new() });
+                }
+                if let Some(TextVariant::FieldValue { base, kind }) = &mut variant {
+                    decode_field_value_into(base, kind, &mut r.read_nested(wt, field)?)?;
+                }
             }
-        });
+            _ => r.skip_field(wt, field)?,
+        }
     }
     Ok(BaseTextItem { variant })
 }

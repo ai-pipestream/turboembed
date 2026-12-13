@@ -2,7 +2,7 @@
 //! [`turbo_analysis::Document`] and typed `turbo-analysis-layers`
 //! ([`Structure`], [`Tables`], [`LayoutBoxes`], [`KeyValuePairs`], and
 //! [`Boilerplate<Structure>`]), with bidirectional [`ViewId::SOURCE`] item
-//! provenance location.
+//! provenance location backed by [`OffsetTable`].
 
 mod convert;
 mod convert_kv;
@@ -15,11 +15,12 @@ mod types;
 mod types_items;
 mod validate;
 mod validate_arenas;
+mod validate_tables;
 mod wire;
 
 use std::fmt;
 
-use turbo_analysis::{Document, Error, Key, Layer, Provenance, Span, ViewId};
+use turbo_analysis::{Document, Error, Key, Layer, OffsetTable, Provenance, Span, ViewId, ViewTextDigest};
 use turbo_analysis_layers::{Boilerplate, KeyValuePairs, LayoutBoxes, Structure, Tables};
 
 pub use locate::{CellCoord, LocatedItem, MediaTimeRange, SeededItem};
@@ -40,7 +41,7 @@ pub const SEED_ANNOTATOR: &str = "turbo:pipestream-seed";
 pub enum PipestreamError {
     /// Corrupt, truncated, or non-UTF-8 protobuf wire framing.
     Wire(String),
-    /// Structural, coordinate, grid, or `$ref` defect naming `self_ref`.
+    /// Structural, coordinate, grid, offset, or `$ref` defect naming `self_ref`.
     Invalid { self_ref: String, detail: String },
     /// Invariant failure while assembling or inserting a target analysis layer.
     Layer { layer: &'static str, detail: String },
@@ -58,8 +59,8 @@ impl fmt::Display for PipestreamError {
 
 impl std::error::Error for PipestreamError {}
 
-/// Retained source metadata and bidirectional `self_ref` locator for an ingested
-/// `ai.pipestream.document.v1.Document`.
+/// Retained source metadata, precomputed [`OffsetTable`], and bidirectional
+/// `self_ref` locator for an ingested `ai.pipestream.document.v1.Document`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PipestreamLocator {
     pub name: String,
@@ -69,20 +70,75 @@ pub struct PipestreamLocator {
     pub source_language: Option<String>,
     pub text: String,
     pub items: Vec<SeededItem>,
+    offsets: OffsetTable,
+    text_digest: ViewTextDigest,
 }
 
 impl PipestreamLocator {
-    /// Maps a [`ViewId::SOURCE`] UTF-8 byte `span` back to every overlapping
-    /// [`SeededItem`] in reading order, with exact UTF-8 byte, UTF-16 code-unit,
-    /// and Unicode scalar offsets within each item's own text.
-    pub fn locate(&self, span: Span) -> Vec<LocatedItem<'_>> {
-        locate::locate_items(&self.text, &self.items, span)
+    /// Precomputed [`OffsetTable`] over `self.text`.
+    pub fn offsets(&self) -> &OffsetTable {
+        &self.offsets
     }
 
-    /// Maps `span` in `view` back to [`ViewId::SOURCE`] via `doc.map_span` and
-    /// locates all overlapping [`SeededItem`]s.
+    /// Maps a validated [`ViewId::SOURCE`] UTF-8 byte `source` span back to every
+    /// overlapping [`SeededItem`] in reading order, refusing inverted,
+    /// out-of-bounds, or mid-codepoint spans without snapping.
+    pub fn try_locate(&self, source: Span) -> Result<Vec<LocatedItem<'_>>, PipestreamError> {
+        locate::try_locate_items(&self.text, &self.offsets, &self.items, source)
+    }
+
+    /// Maps a valid [`ViewId::SOURCE`] UTF-8 byte `span` back to every overlapping
+    /// [`SeededItem`] in reading order, with exact UTF-8 byte, UTF-16 code-unit,
+    /// and Unicode scalar offsets within each item's own text.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `span` is inverted, exceeds `self.text.len()`, or splits a
+    /// multi-byte UTF-8 scalar. Prefer [`Self::try_locate`] for untrusted offsets.
+    pub fn locate(&self, span: Span) -> Vec<LocatedItem<'_>> {
+        self.try_locate(span).unwrap_or_else(|e| panic!("invalid ViewId::SOURCE span {span:?}: {e}"))
+    }
+
+    /// Maps `span` in `view` (including [`ViewId::SOURCE`]) back to
+    /// [`ViewId::SOURCE`] via `doc.map_span` and locates all overlapping
+    /// [`SeededItem`]s.
     pub fn locate_in_view(&self, doc: &Document, view: ViewId, span: Span) -> Result<Vec<LocatedItem<'_>>, Error> {
-        locate::locate_in_view(doc, view, &self.text, &self.items, span)
+        locate::locate_in_view(doc, view, &self.text, &self.offsets, self.text_digest, &self.items, span)
+    }
+
+    /// Converts item-local UTF-8 byte offsets `[byte_start, byte_end)` within
+    /// `item` back into a [`ViewId::SOURCE`] [`Span`].
+    pub fn item_bytes_to_source(
+        &self,
+        item: &SeededItem,
+        byte_start: u32,
+        byte_end: u32,
+    ) -> Result<Span, PipestreamError> {
+        locate::item_bytes_to_source(&self.text, item, byte_start, byte_end)
+    }
+
+    /// Converts item-local UTF-16 code-unit offsets `[utf16_start, utf16_end)`
+    /// within `item` back into a [`ViewId::SOURCE`] [`Span`], refusing
+    /// out-of-range or unpaired surrogate boundaries.
+    pub fn item_utf16_to_source(
+        &self,
+        item: &SeededItem,
+        utf16_start: u32,
+        utf16_end: u32,
+    ) -> Result<Span, PipestreamError> {
+        locate::item_utf16_to_source(&self.text, &self.offsets, item, utf16_start, utf16_end)
+    }
+
+    /// Converts item-local Unicode scalar offsets `[char_start, char_end)`
+    /// within `item` back into a [`ViewId::SOURCE`] [`Span`], refusing
+    /// out-of-range offsets.
+    pub fn item_chars_to_source(
+        &self,
+        item: &SeededItem,
+        char_start: u32,
+        char_end: u32,
+    ) -> Result<Span, PipestreamError> {
+        locate::item_chars_to_source(&self.text, &self.offsets, item, char_start, char_end)
     }
 
     /// Returns every [`SeededItem`] recorded for `self_ref` (including cells or
@@ -101,6 +157,8 @@ pub struct PipestreamSeed {
     pub source_title: Option<String>,
     pub source_language: Option<String>,
     pub text: String,
+    offsets: OffsetTable,
+    text_digest: ViewTextDigest,
     pub items: Vec<SeededItem>,
     pub structure: Structure,
     pub tables: Tables,
@@ -110,16 +168,65 @@ pub struct PipestreamSeed {
 }
 
 impl PipestreamSeed {
-    /// Maps a [`ViewId::SOURCE`] UTF-8 byte `span` back to every overlapping
-    /// [`SeededItem`] in reading order.
-    pub fn locate(&self, span: Span) -> Vec<LocatedItem<'_>> {
-        locate::locate_items(&self.text, &self.items, span)
+    /// Precomputed [`OffsetTable`] over `self.text`.
+    pub fn offsets(&self) -> &OffsetTable {
+        &self.offsets
     }
 
-    /// Maps `span` in `view` back to [`ViewId::SOURCE`] via `doc.map_span` and
-    /// locates all overlapping [`SeededItem`]s.
+    /// Maps a validated [`ViewId::SOURCE`] UTF-8 byte `source` span back to every
+    /// overlapping [`SeededItem`] in reading order, refusing invalid spans.
+    pub fn try_locate(&self, source: Span) -> Result<Vec<LocatedItem<'_>>, PipestreamError> {
+        locate::try_locate_items(&self.text, &self.offsets, &self.items, source)
+    }
+
+    /// Maps a valid [`ViewId::SOURCE`] UTF-8 byte `span` back to every overlapping
+    /// [`SeededItem`] in reading order.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `span` is inverted, exceeds `self.text.len()`, or splits a
+    /// multi-byte UTF-8 scalar. Prefer [`Self::try_locate`] for untrusted offsets.
+    pub fn locate(&self, span: Span) -> Vec<LocatedItem<'_>> {
+        self.try_locate(span).unwrap_or_else(|e| panic!("invalid ViewId::SOURCE span {span:?}: {e}"))
+    }
+
+    /// Maps `span` in `view` (including [`ViewId::SOURCE`]) back to
+    /// [`ViewId::SOURCE`] via `doc.map_span` and locates all overlapping [`SeededItem`]s.
     pub fn locate_in_view(&self, doc: &Document, view: ViewId, span: Span) -> Result<Vec<LocatedItem<'_>>, Error> {
-        locate::locate_in_view(doc, view, &self.text, &self.items, span)
+        locate::locate_in_view(doc, view, &self.text, &self.offsets, self.text_digest, &self.items, span)
+    }
+
+    /// Converts item-local UTF-8 byte offsets `[byte_start, byte_end)` within
+    /// `item` back into a [`ViewId::SOURCE`] [`Span`].
+    pub fn item_bytes_to_source(
+        &self,
+        item: &SeededItem,
+        byte_start: u32,
+        byte_end: u32,
+    ) -> Result<Span, PipestreamError> {
+        locate::item_bytes_to_source(&self.text, item, byte_start, byte_end)
+    }
+
+    /// Converts item-local UTF-16 code-unit offsets `[utf16_start, utf16_end)`
+    /// within `item` back into a [`ViewId::SOURCE`] [`Span`].
+    pub fn item_utf16_to_source(
+        &self,
+        item: &SeededItem,
+        utf16_start: u32,
+        utf16_end: u32,
+    ) -> Result<Span, PipestreamError> {
+        locate::item_utf16_to_source(&self.text, &self.offsets, item, utf16_start, utf16_end)
+    }
+
+    /// Converts item-local Unicode scalar offsets `[char_start, char_end)`
+    /// within `item` back into a [`ViewId::SOURCE`] [`Span`].
+    pub fn item_chars_to_source(
+        &self,
+        item: &SeededItem,
+        char_start: u32,
+        char_end: u32,
+    ) -> Result<Span, PipestreamError> {
+        locate::item_chars_to_source(&self.text, &self.offsets, item, char_start, char_end)
     }
 
     /// Returns every [`SeededItem`] recorded for `self_ref`, in reading order.
@@ -150,6 +257,8 @@ impl PipestreamSeed {
             source_language: self.source_language,
             text: self.text,
             items: self.items,
+            offsets: self.offsets,
+            text_digest: self.text_digest,
         };
         Ok((doc, locator))
     }

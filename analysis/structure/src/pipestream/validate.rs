@@ -1,12 +1,22 @@
-//! Upfront pointer, coordinate, table, graph, and provenance validators for
+//! Upfront pointer, coordinate, graph, media, and provenance validators for
 //! `ai.pipestream.document.v1.Document`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::PipestreamError;
-use super::types::{
-    BoundingBox, CoordOrigin, GraphData, MediaRef, PageItem, ProvenanceItem, RawDocument, TableData, TrackSource,
-};
+use super::types::{BoundingBox, CoordOrigin, GraphData, MediaRef, PageItem, ProvenanceItem, RawDocument, TrackSource};
+use super::validate_tables::ResolvedTable;
+
+/// Maximum grid slots (`num_rows * num_cols`) allowed in a single table.
+pub(super) const MAX_TABLE_CELLS: usize = 1_000_000;
+
+/// Maximum total grid slots (`sum(num_rows * num_cols)`) across every declared
+/// table and picture tabular chart in a single document.
+pub(super) const MAX_DOCUMENT_TABLE_CELLS: usize = 2_000_000;
+
+/// Maximum total synthesized uncovered `1x1` sparse cells across all tables in
+/// a single document.
+pub(super) const MAX_SYNTHETIC_TABLE_CELLS: usize = 250_000;
 
 /// Resolved target of a local JSON-pointer `$ref` inside a [`RawDocument`].
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -24,13 +34,15 @@ pub(super) enum RefTarget {
     Track(usize),
 }
 
-/// Pre-validated reference classification sets computed before layout conversion.
+/// Pre-validated reference classification sets and single-pass resolved tables
+/// computed before layout conversion.
 #[derive(Default)]
 pub(super) struct ValidationIndex {
     pub(super) caption_targets: BTreeSet<RefTarget>,
     pub(super) footnote_targets: BTreeSet<RefTarget>,
     pub(super) parented_targets: BTreeSet<RefTarget>,
     pub(super) duplicate_parents: Vec<(String, String)>,
+    pub(super) resolved_tables: BTreeMap<RefTarget, ResolvedTable>,
 }
 
 pub(super) fn bad(self_ref: &str, detail: impl Into<String>) -> PipestreamError {
@@ -111,7 +123,7 @@ pub(super) fn validate_bbox(
         || bbox.coord_origin_raw.as_deref().is_some_and(|s| s.eq_ignore_ascii_case("BOTTOMLEFT"));
     if bottom_left
         && let Some(pno) = page_no
-        && let Some(h) = pages.get(&pno).and_then(|p| p.size.as_ref()).map(|s| s.height)
+        && let Some(h) = pages.get(&pno).and_then(|p| p.size.as_ref()).map(|s| s.height).filter(|&h| h > 0.0)
     {
         check_f32_finite(self_ref, "page-adjusted bbox.t", h - bbox.t)?;
         check_f32_finite(self_ref, "page-adjusted bbox.b", h - bbox.b)?;
@@ -167,45 +179,6 @@ pub(super) fn validate_track_sources(self_ref: &str, sources: &[TrackSource]) ->
             _ => return Err(bad(self_ref, "TrackSource must set both start_time and end_time or neither")),
         }
     }
-    Ok(())
-}
-
-pub(super) fn validate_table_data(doc: &RawDocument, self_ref: &str, data: &TableData) -> Result<(), PipestreamError> {
-    if data.num_rows < 0 || data.num_cols < 0 {
-        return Err(bad(self_ref, format!("negative table dimensions ({}, {})", data.num_rows, data.num_cols)));
-    }
-    if (data.num_rows == 0) != (data.num_cols == 0) {
-        return Err(bad(self_ref, format!("degenerate table dimensions ({}, {})", data.num_rows, data.num_cols)));
-    }
-    if data.num_rows == 0 {
-        if !data.table_cells.is_empty() || data.grid.iter().any(|r| !r.is_empty()) {
-            return Err(bad(self_ref, "table has cells with zero num_rows/num_cols"));
-        }
-        return Ok(());
-    }
-    if u16::try_from(data.num_rows).is_err() || u16::try_from(data.num_cols).is_err() {
-        return Err(bad(self_ref, format!("table dimensions ({}, {}) exceed u16 range", data.num_rows, data.num_cols)));
-    }
-    let slots = (data.num_rows as usize).saturating_mul(data.num_cols as usize);
-    if slots > 1_000_000 {
-        return Err(bad(self_ref, format!("table grid size {slots} exceeds 1,000,000 cell limit")));
-    }
-    validate_prov(&doc.pages, self_ref, &data.row_prov)?;
-    if !data.grid.is_empty() && data.grid.len() != data.num_rows as usize {
-        return Err(bad(
-            self_ref,
-            format!("table grid has {} rows, expected num_rows {}", data.grid.len(), data.num_rows),
-        ));
-    }
-    for cell in &data.unplaced_cells {
-        if let Some(b) = &cell.bbox {
-            validate_bbox(&doc.pages, self_ref, None, b)?;
-        }
-        if let Some(r) = cell.ref_item.as_deref().filter(|s| !s.is_empty()) {
-            let _ = resolve_item_ref(doc, self_ref, r)?;
-        }
-    }
-    let _ = super::convert_tables::resolve_table_cells(doc, self_ref, data)?;
     Ok(())
 }
 

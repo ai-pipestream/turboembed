@@ -6,266 +6,23 @@
 #![cfg(feature = "full")]
 
 mod common;
+#[path = "pipestream_progressive/fixtures.rs"]
+mod fixtures;
 
-use tokio_stream::StreamExt as _;
+use std::time::Instant;
+
 use tonic::Code;
 use turbo_analysis::export::{DocumentGraph, import};
-use turbo_analysis_layers::{ChunkTableHeaders, Chunks};
+use turbo_analysis_layers::{ChunkTableHeaders, Chunks, LayoutBoxes};
 use turbo_kserve::api::TURBO_E_INVALID_ARGUMENT;
-use turbo_kserve::proto::result::analyze_progressive_event::Event;
 use turbo_kserve::proto::result::{
-    AnalyzePipelineRequest, ChunkBudget, DocumentGraphRequest, DocumentGraphResponse, InputBinding,
-    InspectDocumentGraphRequest, OffsetMode, PiiOutputOptions, ProcessingReceipt, StructureBlock, StructureBlockKind,
-    StructureSeed, TypedResultOptions,
+    AnalyzePipelineRequest, ChunkBudget, DocumentGraphRequest, InputBinding, InspectDocumentGraphRequest, OffsetMode,
+    PiiOutputOptions, StructureBlock, StructureBlockKind, StructureSeed, TypedResultOptions,
 };
 use turbo_kserve::results::document::codecs;
 use turbo_structure::pipestream::{ParseIdentity, seed_document};
 
-#[derive(Default)]
-struct Wire {
-    b: Vec<u8>,
-}
-
-impl Wire {
-    fn varint(&mut self, mut v: u64) {
-        loop {
-            let mut byte = (v & 0x7F) as u8;
-            v >>= 7;
-            if v != 0 {
-                byte |= 0x80;
-            }
-            self.b.push(byte);
-            if v == 0 {
-                break;
-            }
-        }
-    }
-
-    fn tag(&mut self, field: u32, wt: u8) {
-        self.varint((u64::from(field) << 3) | u64::from(wt));
-    }
-
-    fn int32(&mut self, field: u32, v: i32) -> &mut Self {
-        self.tag(field, 0);
-        self.varint(v as i64 as u64);
-        self
-    }
-
-    fn bool_val(&mut self, field: u32, v: bool) -> &mut Self {
-        self.tag(field, 0);
-        self.varint(u64::from(v));
-        self
-    }
-
-    fn f64_val(&mut self, field: u32, v: f64) -> &mut Self {
-        self.tag(field, 1);
-        self.b.extend_from_slice(&v.to_le_bytes());
-        self
-    }
-
-    fn bytes_val(&mut self, field: u32, p: &[u8]) -> &mut Self {
-        self.tag(field, 2);
-        self.varint(p.len() as u64);
-        self.b.extend_from_slice(p);
-        self
-    }
-
-    fn str_val(&mut self, field: u32, s: &str) -> &mut Self {
-        self.bytes_val(field, s.as_bytes())
-    }
-
-    fn msg(&mut self, field: u32, f: impl FnOnce(&mut Wire)) -> &mut Self {
-        let mut sub = Wire::default();
-        f(&mut sub);
-        self.bytes_val(field, &sub.b)
-    }
-}
-
-fn ref_msg(r: &str) -> Vec<u8> {
-    let mut w = Wire::default();
-    w.str_val(1, r);
-    w.b
-}
-
-fn prov_bbox(page: i32, l: f64, t: f64, r: f64, b: f64, origin: i32) -> Vec<u8> {
-    let mut w = Wire::default();
-    if page != 0 {
-        w.int32(1, page);
-    }
-    w.msg(2, |bb| {
-        bb.f64_val(1, l).f64_val(2, t).f64_val(3, r).f64_val(4, b).int32(5, origin);
-    });
-    w.b
-}
-
-fn text_item(
-    oneof_tag: u32,
-    self_ref: &str,
-    label: i32,
-    layer: i32,
-    text: &str,
-    prov: Option<&[u8]>,
-    level: Option<i32>,
-) -> Vec<u8> {
-    let mut w = Wire::default();
-    w.msg(oneof_tag, |v| {
-        v.msg(1, |base| {
-            base.str_val(1, self_ref).int32(4, layer).int32(6, label).str_val(8, text).str_val(9, text);
-            if let Some(p) = prov {
-                base.bytes_val(7, p);
-            }
-        });
-        if let Some(lvl) = level {
-            v.int32(2, lvl);
-        }
-    });
-    w.b
-}
-
-fn sample_pipestream_document(with_parse: bool) -> Vec<u8> {
-    let mut doc = Wire::default();
-    doc.str_val(1, "DoclingDocument").str_val(2, "1.9.0").str_val(3, "zurich-audit.pdf");
-    doc.msg(12, |entry| {
-        entry.int32(1, 1).msg(2, |pg| {
-            pg.msg(1, |sz| {
-                sz.f64_val(1, 612.0).f64_val(2, 800.0);
-            })
-            .int32(3, 1);
-        });
-    });
-    if with_parse {
-        doc.msg(29, |pi| {
-            pi.str_val(1, "grparse").str_val(2, "opt-digest-a").str_val(3, "set-digest-b").str_val(4, "2026.12.0");
-        });
-    }
-    // Reserved/extension field 30 skipped cleanly on the wire.
-    doc.bytes_val(30, &[0x0A, 0x04, b's', b'k', b'i', b'p']);
-
-    doc.msg(5, |body| {
-        body.str_val(1, "#/body").int32(4, 1);
-        for r in [
-            "#/texts/0",
-            "#/texts/1",
-            "#/texts/2",
-            "#/tables/0",
-            "#/key_value_items/0",
-            "#/field_items/0",
-            "#/pictures/0",
-            "#/tracks/0",
-        ] {
-            body.bytes_val(3, &ref_msg(r));
-        }
-    });
-    doc.msg(13, |furn| {
-        furn.str_val(1, "#/furniture")
-            .int32(4, 2)
-            .bytes_val(3, &ref_msg("#/texts/4"))
-            .bytes_val(3, &ref_msg("#/texts/5"));
-    });
-
-    let p1_bl = prov_bbox(1, 50.0, 760.0, 520.0, 730.0, 2);
-    let p1_tl = prov_bbox(1, 50.0, 120.0, 520.0, 180.0, 1);
-
-    doc.bytes_val(7, &text_item(1, "#/texts/0", 23, 1, "Café 🚀 東京 Briefing", Some(&p1_bl), None));
-    doc.bytes_val(7, &text_item(2, "#/texts/1", 20, 1, "1. Operations", Some(&p1_tl), Some(1)));
-    doc.bytes_val(
-        7,
-        &text_item(
-            6,
-            "#/texts/2",
-            17,
-            1,
-            "Zürich engineering contact alice.planted@example.com confirmed readiness.",
-            Some(&p1_tl),
-            None,
-        ),
-    );
-    doc.bytes_val(7, &text_item(6, "#/texts/3", 17, 1, "Opening remarks from Zürich.", None, None));
-    doc.bytes_val(7, &text_item(6, "#/texts/4", 16, 2, "INTERNAL HEADER", None, None));
-    doc.bytes_val(7, &text_item(6, "#/texts/5", 15, 2, "Footer Page 1", None, None));
-
-    doc.msg(9, |tbl| {
-        tbl.str_val(1, "#/tables/0").int32(4, 1).int32(6, 21).bytes_val(7, &p1_tl).msg(12, |d| {
-            d.int32(2, 3).int32(3, 2);
-            for (r, c, txt, hdr) in [
-                (0, 0, "Metric", true),
-                (0, 1, "Q1 Value", true),
-                (1, 0, "Throughput", false),
-                (1, 1, "9400 rps", false),
-                (2, 0, "Availability", false),
-                (2, 1, "99.98 pct", false),
-            ] {
-                d.msg(1, |cell| {
-                    cell.int32(2, 1).int32(3, 1).int32(4, r).int32(6, c).str_val(8, txt);
-                    if hdr {
-                        cell.bool_val(9, true);
-                    }
-                });
-            }
-        });
-    });
-
-    doc.msg(10, |kv| {
-        kv.str_val(1, "#/key_value_items/0").int32(4, 1).int32(6, 13).msg(12, |g| {
-            g.msg(1, |c| {
-                c.int32(1, 1).int32(2, 1).str_val(3, "Owner");
-            });
-            g.msg(1, |c| {
-                c.int32(1, 2).int32(2, 2).str_val(3, "Platform Team");
-            });
-            g.msg(2, |l| {
-                l.int32(1, 1).int32(2, 1).int32(3, 2);
-            });
-        });
-    });
-
-    doc.msg(15, |fi| {
-        fi.str_val(1, "#/field_items/0").int32(4, 1).int32(6, 26).str_val(10, "Tier").str_val(16, "Production");
-    });
-
-    doc.msg(8, |pic| {
-        pic.str_val(1, "#/pictures/0").int32(4, 1).int32(6, 18).msg(5, |m| {
-            m.str_val(13, "System topology diagram").msg(2, |desc| {
-                desc.str_val(3, "Active-active replication across two zones.");
-            });
-        });
-    });
-
-    doc.msg(33, |tr| {
-        tr.str_val(1, "#/tracks/0")
-            .int32(4, 1)
-            .int32(6, 35)
-            .bytes_val(3, &ref_msg("#/texts/3"))
-            .msg(12, |src| {
-                src.msg(1, |ts| {
-                    ts.f64_val(1, 2.0).f64_val(2, 6.5).str_val(4, "Moderator");
-                });
-            })
-            .msg(15, |media| {
-                media.int32(1, 1).str_val(2, "https://cdn.example.com/briefing.mp3");
-            });
-    });
-
-    doc.b
-}
-
-async fn run_progressive(
-    client: &mut common::Analysis,
-    req: AnalyzePipelineRequest,
-) -> (DocumentGraphResponse, ProcessingReceipt) {
-    let mut stream = client.analyze_document_progressive(req).await.unwrap().into_inner();
-    let mut complete = None;
-    let mut receipt = None;
-    while let Some(ev) = stream.next().await {
-        match ev.unwrap().event.unwrap() {
-            Event::StepFailed(f) => panic!("step '{}' failed: {:?}", f.step_id, f.failure),
-            Event::Complete(c) => complete = Some(c),
-            Event::Receipt(r) => receipt = Some(r),
-            Event::Started(_) | Event::LayersReady(_) => {}
-        }
-    }
-    (complete.expect("Complete event"), receipt.expect("Receipt event"))
-}
+use fixtures::{Wire, bbox_msg, prov_bbox, ref_msg, run_progressive, sample_pipestream_document};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn default_profile_derives_parse_identity_binding_and_honors_explicit_binding() {
@@ -456,6 +213,54 @@ async fn refuses_conflicting_inputs_and_malformed_pipestream_documents_naming_fi
         g.str_val(1, "#/groups/0").bytes_val(3, &ref_msg("#/groups/0"));
     });
 
+    // Multi-table cell-budget amplification payload: 100 empty 1000x1000 TableItems (100M declared cells).
+    let mut table_bomb = Wire::default();
+    table_bomb.msg(5, |b| {
+        b.str_val(1, "#/body");
+        for i in 0..100 {
+            b.bytes_val(3, &ref_msg(&format!("#/tables/{i}")));
+        }
+    });
+    for i in 0..100 {
+        table_bomb.msg(9, |t| {
+            t.str_val(1, &format!("#/tables/{i}")).int32(6, 21).msg(12, |d| {
+                d.int32(2, 1000).int32(3, 1000);
+            });
+        });
+    }
+    let t0 = Instant::now();
+    assert!(seed_document(&table_bomb.b).is_err());
+    assert!(t0.elapsed().as_millis() < 10, "table budget check must finish in < 10 ms");
+
+    // Bottom-left TableCell.bbox overflowing f32 after page_height - y flip.
+    let mut bbox_overflow = Wire::default();
+    bbox_overflow.msg(12, |entry| {
+        entry.int32(1, 1).msg(2, |pg| {
+            pg.msg(1, |sz| {
+                sz.f64_val(1, 612.0).f64_val(2, 1.0e38);
+            })
+            .int32(3, 1);
+        });
+    });
+    bbox_overflow.msg(5, |b| {
+        b.str_val(1, "#/body").bytes_val(3, &ref_msg("#/tables/0"));
+    });
+    bbox_overflow.msg(9, |t| {
+        t.str_val(1, "#/tables/0")
+            .int32(6, 21)
+            .msg(7, |p| {
+                p.int32(1, 1);
+            })
+            .msg(12, |d| {
+                d.int32(2, 1).int32(3, 1).msg(1, |c| {
+                    c.int32(4, 0)
+                        .int32(6, 0)
+                        .str_val(8, "overflow")
+                        .bytes_val(1, &bbox_msg(10.0, -3.0e38, 100.0, 20.0, 2));
+                });
+            });
+    });
+
     let bad_req = |f: fn(&mut AnalyzePipelineRequest)| {
         let mut r = AnalyzePipelineRequest { pipestream_document: valid.clone(), ..Default::default() };
         f(&mut r);
@@ -471,13 +276,19 @@ async fn refuses_conflicting_inputs_and_malformed_pipestream_documents_naming_fi
         ),
         (AnalyzePipelineRequest { pipestream_document: vec![0x1A, 0x09, b'x'], ..Default::default() }, "wire error"),
         (AnalyzePipelineRequest { pipestream_document: cycle.b, ..Default::default() }, "#/groups/0"),
+        (AnalyzePipelineRequest { pipestream_document: table_bomb.b, ..Default::default() }, "#/tables"),
+        (AnalyzePipelineRequest { pipestream_document: bbox_overflow.b, ..Default::default() }, "#/tables/0"),
     ];
 
     for (req, want) in cases {
+        let rpc_start = Instant::now();
         let status = match client.analyze_document_progressive(req).await {
             Err(s) => s,
             Ok(_) => panic!("expected refusal containing {want:?}"),
         };
+        if want == "#/tables" {
+            assert!(rpc_start.elapsed().as_millis() < 50, "table bomb RPC refusal must return promptly");
+        }
         assert_eq!(status.code(), Code::InvalidArgument);
         assert!(status.message().contains(want), "expected {want:?} in {:?}", status.message());
         assert_eq!(
@@ -486,5 +297,132 @@ async fn refuses_conflicting_inputs_and_malformed_pipestream_documents_naming_fi
         );
         assert_eq!(status.metadata().get("turbo-field").and_then(|v| v.to_str().ok()), Some("21"));
     }
+    server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn concatenated_merge_from_payload_and_unplaced_table_cells_round_trip_progressive() {
+    let (server, mut client) = common::serve().await;
+
+    // Two concatenated Document wire chunks splitting Origin, ParseIdentity, body.children,
+    // TextItem.base, and TableItem.data (with placed cells + unplaced_cells carrying a bottom-left bbox).
+    let mut chunk_a = Wire::default();
+    chunk_a.str_val(1, "DoclingDocument").str_val(3, "merged-progressive.pdf");
+    chunk_a.msg(12, |entry| {
+        entry.int32(1, 1).msg(2, |pg| {
+            pg.msg(1, |sz| {
+                sz.f64_val(1, 612.0).f64_val(2, 800.0);
+            })
+            .int32(3, 1);
+        });
+    });
+    chunk_a.msg(4, |o| {
+        o.str_val(1, "application/pdf").uint64(2, 0x1122_3344);
+    });
+    chunk_a.msg(29, |pi| {
+        pi.str_val(1, "grparse").str_val(2, "opt-chunk-a");
+    });
+    chunk_a.msg(5, |body| {
+        body.str_val(1, "#/body").bytes_val(3, &ref_msg("#/texts/0"));
+    });
+    chunk_a.msg(7, |bt| {
+        bt.msg(6, |ti| {
+            ti.msg(1, |base| {
+                base.str_val(1, "#/texts/0").int32(4, 1).int32(6, 17);
+            })
+            .msg(1, |base| {
+                base.str_val(8, "Café 🚀 lead paragraph.").str_val(9, "Café 🚀 lead paragraph.");
+            });
+        });
+    });
+    chunk_a.msg(9, |tbl| {
+        tbl.str_val(1, "#/tables/0")
+            .int32(4, 1)
+            .int32(6, 21)
+            .bytes_val(7, &prov_bbox(1, 40.0, 100.0, 560.0, 260.0, 1))
+            .msg(12, |d| {
+                d.int32(2, 1);
+                d.msg(1, |c| {
+                    c.int32(4, 0).int32(6, 0).str_val(8, "ColAlpha").bool_val(9, true);
+                });
+            })
+            .msg(12, |d| {
+                d.int32(3, 2);
+                d.msg(1, |c| {
+                    c.int32(4, 0).int32(6, 1).str_val(8, "ColBeta").bool_val(9, true);
+                });
+                d.msg(12, |uc| {
+                    uc.str_val(8, "Unplaced audit 🚀 footnote").bytes_val(1, &bbox_msg(60.0, 720.0, 340.0, 700.0, 2));
+                });
+            });
+    });
+
+    let mut chunk_b = Wire::default();
+    chunk_b.msg(4, |o| {
+        o.str_val(3, "merged-progressive.pdf").str_val(4, "s3://bucket/merged-progressive.pdf");
+    });
+    chunk_b.msg(29, |pi| {
+        pi.str_val(3, "set-chunk-b").str_val(4, "2026.12.2");
+    });
+    chunk_b.msg(5, |body| {
+        body.int32(4, 1).bytes_val(3, &ref_msg("#/tables/0"));
+    });
+
+    let mut wire = chunk_a.b;
+    wire.extend_from_slice(&chunk_b.b);
+
+    let (seeded_doc, locator) = seed_document(&wire).expect("merged document seeds");
+    let t0_items = locator.items_for_ref("#/tables/0");
+    assert_eq!(t0_items.len(), 3, "expected 2 placed cells + 1 unplaced cell for #/tables/0");
+    let unplaced_item = t0_items[2];
+    assert_eq!(&seeded_doc.source()[unplaced_item.span.range()], "Unplaced audit 🚀 footnote");
+    assert_eq!(unplaced_item.container_ref.as_deref(), Some("#/tables/0"));
+    // Round-trip astral rocket inside unplaced cell via item_utf16_to_source.
+    let rocket_hit = locator
+        .try_locate(turbo_analysis::Span::new(
+            unplaced_item.span.start + "Unplaced audit ".len() as u32,
+            unplaced_item.span.start + "Unplaced audit 🚀".len() as u32,
+        ))
+        .unwrap();
+    assert_eq!(rocket_hit.len(), 1);
+    assert_eq!(
+        locator.item_utf16_to_source(unplaced_item, rocket_hit[0].utf16.0, rocket_hit[0].utf16.1).unwrap(),
+        rocket_hit[0].source_span,
+    );
+
+    let want_parse = ParseIdentity {
+        producer: "grparse".into(),
+        options_digest: "opt-chunk-a".into(),
+        settings_digest: "set-chunk-b".into(),
+        build: "2026.12.2".into(),
+    };
+
+    let (complete, receipt) = run_progressive(
+        &mut client,
+        AnalyzePipelineRequest {
+            doc_id: "pipestream-merged-unplaced".into(),
+            profile: "minimal-v1".into(),
+            pipestream_document: wire,
+            typed_result: Some(TypedResultOptions { view: 0, offsets: OffsetMode::Utf16 as i32, chunk_text: false }),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    let binding = receipt.input.unwrap().binding.expect("merged ParseIdentity binding");
+    assert_eq!(binding.parse_artifact_id, want_parse.artifact_id().unwrap());
+    assert_eq!(binding.parse_artifact_digest, want_parse.digest_hex().unwrap().into_bytes());
+
+    let typed = complete.typed.expect("typed projection");
+    assert!(typed.raw_text.contains("Café 🚀 lead paragraph."));
+    assert!(typed.raw_text.contains("ColAlpha"));
+    assert!(typed.raw_text.contains("ColBeta"));
+    assert!(typed.raw_text.contains("Unplaced audit 🚀 footnote"));
+
+    let imported = import(&DocumentGraph::from_bytes(&complete.graph).unwrap(), codecs()).unwrap();
+    let boxes = imported.get::<LayoutBoxes>().unwrap();
+    let u_box = boxes.covering_at(unplaced_item.span.start).expect("unplaced cell layout box");
+    assert_eq!((u_box.page, u_box.x0, u_box.y0, u_box.x1, u_box.y1), (1, 60.0, 80.0, 340.0, 100.0));
+
     server.stop().await;
 }

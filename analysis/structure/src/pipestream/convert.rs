@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use turbo_analysis::{Ix, Layer, Span, Spans, ViewId};
+use turbo_analysis::{Ix, Layer, OffsetTable, Span, Spans, ViewId, ViewTextDigest};
 use turbo_analysis_layers::{
     Block, Boilerplate, BoilerplateKind, KeyValuePairs, LayoutBoxes, PageBoundingBox, Structure, Tables,
 };
@@ -16,6 +16,9 @@ use super::types::{DocItemLabel, RawDocument};
 use super::validate::{RefTarget, ValidationIndex, bad, resolve_item_ref};
 use super::validate_arenas::{children_of, validate_document};
 use super::{PipestreamError, PipestreamSeed};
+
+/// Maximum UTF-8 bytes emitted into a single laid-out document view during conversion.
+const MAX_LAID_OUT_TEXT_BYTES: usize = 128 << 20;
 
 pub(super) struct LeafSpec<'a> {
     pub(super) self_ref: &'a str,
@@ -104,8 +107,11 @@ impl<'a> Builder<'a> {
 
     pub(super) fn push_raw(&mut self, s: &str, self_ref: &str) -> Result<(), PipestreamError> {
         let next_len = self.text.len().saturating_add(s.len());
-        if u32::try_from(next_len).is_err() {
-            return Err(bad(self_ref, "laid-out document text exceeds u32::MAX bytes"));
+        if next_len > MAX_LAID_OUT_TEXT_BYTES || u32::try_from(next_len).is_err() {
+            return Err(bad(
+                self_ref,
+                format!("laid-out document text length {next_len} exceeds {MAX_LAID_OUT_TEXT_BYTES} byte limit"),
+            ));
         }
         self.text.push_str(s);
         Ok(())
@@ -328,8 +334,8 @@ impl<'a> Builder<'a> {
             RefTarget::Body | RefTarget::Furniture => Err(bad(raw_ref, "unexpected root reference inside walk")),
             RefTarget::Group(i) => self.visit_group(&self.doc.groups[i], cx),
             RefTarget::Text(i) => self.visit_text(target, i, cx),
-            RefTarget::Table(i) => self.visit_table(&self.doc.tables[i], cx),
-            RefTarget::Picture(i) => self.visit_picture(&self.doc.pictures[i], cx),
+            RefTarget::Table(i) => self.visit_table(target, &self.doc.tables[i], cx),
+            RefTarget::Picture(i) => self.visit_picture(target, &self.doc.pictures[i], cx),
             RefTarget::KeyValue(i) => emit_kv_item(self, &self.doc.key_value_items[i], "key_value_region", cx),
             RefTarget::Form(i) => emit_kv_item(self, &self.doc.form_items[i], "form", cx),
             RefTarget::FieldRegion(i) => {
@@ -403,6 +409,9 @@ pub(super) fn convert_document(doc: RawDocument) -> Result<PipestreamSeed, Pipes
     kv_pairs.check().map_err(|e| PipestreamError::Layer { layer: KeyValuePairs::ID, detail: e })?;
     boilerplate.check().map_err(|e| PipestreamError::Layer { layer: Boilerplate::<Structure>::ID, detail: e })?;
 
+    let offsets = OffsetTable::build(&text);
+    let text_digest = ViewTextDigest(turbo_sha256::sha256(text.as_bytes()));
+
     Ok(PipestreamSeed {
         name: doc.name,
         origin: doc.origin,
@@ -410,6 +419,8 @@ pub(super) fn convert_document(doc: RawDocument) -> Result<PipestreamSeed, Pipes
         source_title: doc.source_title,
         source_language: doc.source_language,
         text,
+        offsets,
+        text_digest,
         items,
         structure,
         tables,

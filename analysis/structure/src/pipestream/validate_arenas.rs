@@ -9,8 +9,9 @@ use super::types::{
 };
 use super::validate::{
     RefTarget, ValidationIndex, bad, check_f32_finite, resolve_item_ref, resolve_ref, validate_graph,
-    validate_media_ref, validate_prov, validate_table_data, validate_track_sources,
+    validate_media_ref, validate_prov, validate_track_sources,
 };
+use super::validate_tables::{TableBudget, check_document_table_budget, resolve_table_data};
 
 struct LinkSpec<'a> {
     self_ref: &'a str,
@@ -122,6 +123,7 @@ fn validate_group_arena(
 fn validate_table_arena(
     doc: &RawDocument,
     index: &mut ValidationIndex,
+    budget: &mut TableBudget,
     i: usize,
     t: &TableItem,
 ) -> Result<(), PipestreamError> {
@@ -130,7 +132,8 @@ fn validate_table_arena(
     validate_prov(&doc.pages, &t.self_ref, &t.prov)?;
     validate_track_sources(&t.self_ref, &t.track_sources)?;
     if let Some(d) = &t.data {
-        validate_table_data(doc, &t.self_ref, d)?;
+        let resolved = resolve_table_data(doc, &t.self_ref, &t.prov, d, budget)?;
+        index.resolved_tables.insert(RefTarget::Table(i), resolved);
     }
     validate_links(
         doc,
@@ -150,6 +153,7 @@ fn validate_table_arena(
 fn validate_picture_arena(
     doc: &RawDocument,
     index: &mut ValidationIndex,
+    budget: &mut TableBudget,
     i: usize,
     p: &PictureItem,
 ) -> Result<(), PipestreamError> {
@@ -160,7 +164,8 @@ fn validate_picture_arena(
     if let Some(chart) = &p.tabular_chart
         && let Some(data) = &chart.chart_data
     {
-        validate_table_data(doc, &p.self_ref, data)?;
+        let resolved = resolve_table_data(doc, &p.self_ref, &p.prov, data, budget)?;
+        index.resolved_tables.insert(RefTarget::Picture(i), resolved);
     }
     validate_links(
         doc,
@@ -367,7 +372,9 @@ pub(super) fn validate_document(doc: &RawDocument) -> Result<ValidationIndex, Pi
     if doc.body.is_none() && doc.furniture.is_none() && has_items {
         return Err(bad("#/body", "document contains arena items without a body or furniture root"));
     }
+    check_document_table_budget(doc)?;
     let mut index = ValidationIndex::default();
+    let mut table_budget = TableBudget::default();
     if let Some(body) = &doc.body {
         if !body.self_ref.is_empty() && body.self_ref != "#/body" {
             return Err(bad(&body.self_ref, "body root self_ref must be '#/body'"));
@@ -412,11 +419,11 @@ pub(super) fn validate_document(doc: &RawDocument) -> Result<ValidationIndex, Pi
     for (i, t) in doc.texts.iter().enumerate() {
         validate_text_item(doc, &mut index, i, t)?;
     }
-    for (i, p) in doc.pictures.iter().enumerate() {
-        validate_picture_arena(doc, &mut index, i, p)?;
-    }
     for (i, t) in doc.tables.iter().enumerate() {
-        validate_table_arena(doc, &mut index, i, t)?;
+        validate_table_arena(doc, &mut index, &mut table_budget, i, t)?;
+    }
+    for (i, p) in doc.pictures.iter().enumerate() {
+        validate_picture_arena(doc, &mut index, &mut table_budget, i, p)?;
     }
     for (i, kv) in doc.key_value_items.iter().enumerate() {
         validate_kv_arena(doc, &mut index, "key_value_items", i, RefTarget::KeyValue(i), kv)?;
@@ -428,38 +435,22 @@ pub(super) fn validate_document(doc: &RawDocument) -> Result<ValidationIndex, Pi
 
     let mut active = BTreeSet::new();
     let mut done = BTreeSet::new();
-    if doc.body.is_some() {
-        check_acyclic(doc, RefTarget::Body, &mut active, &mut done)?;
-    }
-    if doc.furniture.is_some() {
-        check_acyclic(doc, RefTarget::Furniture, &mut active, &mut done)?;
-    }
-    for i in 0..doc.groups.len() {
-        check_acyclic(doc, RefTarget::Group(i), &mut active, &mut done)?;
-    }
-    for i in 0..doc.texts.len() {
-        check_acyclic(doc, RefTarget::Text(i), &mut active, &mut done)?;
-    }
-    for i in 0..doc.pictures.len() {
-        check_acyclic(doc, RefTarget::Picture(i), &mut active, &mut done)?;
-    }
-    for i in 0..doc.tables.len() {
-        check_acyclic(doc, RefTarget::Table(i), &mut active, &mut done)?;
-    }
-    for i in 0..doc.key_value_items.len() {
-        check_acyclic(doc, RefTarget::KeyValue(i), &mut active, &mut done)?;
-    }
-    for i in 0..doc.form_items.len() {
-        check_acyclic(doc, RefTarget::Form(i), &mut active, &mut done)?;
-    }
-    for i in 0..doc.field_regions.len() {
-        check_acyclic(doc, RefTarget::FieldRegion(i), &mut active, &mut done)?;
-    }
-    for i in 0..doc.field_items.len() {
-        check_acyclic(doc, RefTarget::FieldItem(i), &mut active, &mut done)?;
-    }
-    for i in 0..doc.tracks.len() {
-        check_acyclic(doc, RefTarget::Track(i), &mut active, &mut done)?;
+    let roots = doc
+        .body
+        .iter()
+        .map(|_| RefTarget::Body)
+        .chain(doc.furniture.iter().map(|_| RefTarget::Furniture))
+        .chain((0..doc.groups.len()).map(RefTarget::Group))
+        .chain((0..doc.texts.len()).map(RefTarget::Text))
+        .chain((0..doc.pictures.len()).map(RefTarget::Picture))
+        .chain((0..doc.tables.len()).map(RefTarget::Table))
+        .chain((0..doc.key_value_items.len()).map(RefTarget::KeyValue))
+        .chain((0..doc.form_items.len()).map(RefTarget::Form))
+        .chain((0..doc.field_regions.len()).map(RefTarget::FieldRegion))
+        .chain((0..doc.field_items.len()).map(RefTarget::FieldItem))
+        .chain((0..doc.tracks.len()).map(RefTarget::Track));
+    for root in roots {
+        check_acyclic(doc, root, &mut active, &mut done)?;
     }
     if let Some((owner, dup)) = index.duplicate_parents.first() {
         return Err(bad(owner, format!("duplicate DAG reference to '{dup}' across children lists")));

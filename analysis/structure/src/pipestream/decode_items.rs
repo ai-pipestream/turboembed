@@ -2,7 +2,9 @@
 //! `FormItem`, `FieldRegionItem`, `FieldItem`, and `TrackItem`.
 
 use super::PipestreamError;
-use super::decode::{decode_alignment, decode_bbox, decode_prov, decode_ref, decode_source_into};
+use super::decode::{
+    decode_alignment, decode_bbox_into, decode_prov, decode_prov_into, decode_ref, decode_ref_into, decode_source_into,
+};
 use super::types::{
     Alignment, ContentLayer, DocItemLabel, FieldItem, FieldRegionItem, GraphCell, GraphCellLabel, GraphData, GraphLink,
     GraphLinkLabel, KeyValueItem, MediaRef, PictureItem, RawTableCell, TableData, TableItem, TabularChartMeta,
@@ -10,32 +12,45 @@ use super::types::{
 };
 use super::wire::WireReader;
 
-fn decode_meta_text(r: &mut WireReader<'_>, text_tag: u32) -> Result<Option<String>, PipestreamError> {
-    let mut text = None;
+#[derive(Default)]
+struct FloatingMetaText {
+    summary: Option<String>,
+    description: Option<String>,
+}
+
+impl FloatingMetaText {
+    fn resolve(self, fallback: Option<String>) -> Option<String> {
+        self.description.or(self.summary).or(fallback)
+    }
+}
+
+fn decode_meta_text_into(
+    out: &mut Option<String>,
+    r: &mut WireReader<'_>,
+    text_tag: u32,
+) -> Result<(), PipestreamError> {
     while let Some((field, wt)) = r.next_tag()? {
         if field == text_tag {
             let s = r.read_string(wt, field)?;
             if !s.is_empty() {
-                text = Some(s);
+                *out = Some(s);
             }
         } else {
             r.skip_field(wt, field)?;
         }
     }
-    Ok(text)
+    Ok(())
 }
 
-fn decode_floating_description(r: &mut WireReader<'_>) -> Result<Option<String>, PipestreamError> {
-    let mut summary = None;
-    let mut desc = None;
+fn decode_floating_meta_into(out: &mut FloatingMetaText, r: &mut WireReader<'_>) -> Result<(), PipestreamError> {
     while let Some((field, wt)) = r.next_tag()? {
         match field {
-            1 => summary = decode_meta_text(&mut r.read_nested(wt, field)?, 3)?,
-            2 => desc = decode_meta_text(&mut r.read_nested(wt, field)?, 3)?,
+            1 => decode_meta_text_into(&mut out.summary, &mut r.read_nested(wt, field)?, 3)?,
+            2 => decode_meta_text_into(&mut out.description, &mut r.read_nested(wt, field)?, 3)?,
             _ => r.skip_field(wt, field)?,
         }
     }
-    Ok(desc.or(summary))
+    Ok(())
 }
 
 fn decode_column_schema_align(r: &mut WireReader<'_>) -> Result<Alignment, PipestreamError> {
@@ -53,7 +68,7 @@ pub(super) fn decode_table_cell(r: &mut WireReader<'_>) -> Result<RawTableCell, 
     let mut out = RawTableCell::default();
     while let Some((field, wt)) = r.next_tag()? {
         match field {
-            1 => out.bbox = Some(decode_bbox(&mut r.read_nested(wt, field)?)?),
+            1 => decode_bbox_into(out.bbox.get_or_insert_with(Default::default), &mut r.read_nested(wt, field)?)?,
             2 => {
                 out.row_span = r.read_int32(wt, field)?;
                 out.has_row_span = true;
@@ -75,7 +90,7 @@ pub(super) fn decode_table_cell(r: &mut WireReader<'_>) -> Result<RawTableCell, 
             8 => out.text = r.read_string(wt, field)?,
             9 => out.column_header = r.read_bool(wt, field)?,
             10 => out.row_header = r.read_bool(wt, field)?,
-            13 => out.ref_item = Some(decode_ref(&mut r.read_nested(wt, field)?)?),
+            13 => decode_ref_into(out.ref_item.get_or_insert_with(String::new), &mut r.read_nested(wt, field)?)?,
             16 => out.align = decode_alignment(r.read_int32(wt, field)?),
             _ => r.skip_field(wt, field)?,
         }
@@ -94,8 +109,7 @@ fn decode_table_row(r: &mut WireReader<'_>) -> Result<Vec<RawTableCell>, Pipestr
     Ok(cells)
 }
 
-pub(super) fn decode_table_data(r: &mut WireReader<'_>) -> Result<TableData, PipestreamError> {
-    let mut out = TableData::default();
+pub(super) fn decode_table_data_into(out: &mut TableData, r: &mut WireReader<'_>) -> Result<(), PipestreamError> {
     while let Some((field, wt)) = r.next_tag()? {
         match field {
             1 => out.table_cells.push(decode_table_cell(&mut r.read_nested(wt, field)?)?),
@@ -108,58 +122,57 @@ pub(super) fn decode_table_data(r: &mut WireReader<'_>) -> Result<TableData, Pip
             _ => r.skip_field(wt, field)?,
         }
     }
-    Ok(out)
+    Ok(())
 }
 
 fn decode_table_annotation(r: &mut WireReader<'_>, desc: &mut Option<String>) -> Result<(), PipestreamError> {
+    let mut candidate = None;
     while let Some((field, wt)) = r.next_tag()? {
         match field {
-            1 => {
-                if let Some(t) = decode_meta_text(&mut r.read_nested(wt, field)?, 2)?
-                    && desc.is_none()
-                {
-                    *desc = Some(t);
-                }
-            }
+            1 => decode_meta_text_into(&mut candidate, &mut r.read_nested(wt, field)?, 2)?,
             _ => r.skip_field(wt, field)?,
         }
+    }
+    if desc.is_none() {
+        *desc = candidate;
     }
     Ok(())
 }
 
 pub(super) fn decode_table_item(r: &mut WireReader<'_>) -> Result<TableItem, PipestreamError> {
     let mut out = TableItem::default();
+    let mut meta = FloatingMetaText::default();
+    let mut annot_desc = None;
     while let Some((field, wt)) = r.next_tag()? {
         match field {
             1 => out.self_ref = r.read_string(wt, field)?,
-            2 => out.parent = Some(decode_ref(&mut r.read_nested(wt, field)?)?),
+            2 => decode_ref_into(out.parent.get_or_insert_with(String::new), &mut r.read_nested(wt, field)?)?,
             3 => out.children.push(decode_ref(&mut r.read_nested(wt, field)?)?),
             4 => out.content_layer = ContentLayer::from_wire(r.read_int32(wt, field)?),
-            5 => {
-                if let Some(d) = decode_floating_description(&mut r.read_nested(wt, field)?)? {
-                    out.description = Some(d);
-                }
-            }
+            5 => decode_floating_meta_into(&mut meta, &mut r.read_nested(wt, field)?)?,
             6 => out.label = DocItemLabel::from_wire(r.read_int32(wt, field)?),
             7 => out.prov.push(decode_prov(&mut r.read_nested(wt, field)?)?),
             8 => out.captions.push(decode_ref(&mut r.read_nested(wt, field)?)?),
             9 => out.references.push(decode_ref(&mut r.read_nested(wt, field)?)?),
             10 => out.footnotes.push(decode_ref(&mut r.read_nested(wt, field)?)?),
-            12 => out.data = Some(decode_table_data(&mut r.read_nested(wt, field)?)?),
+            12 => {
+                decode_table_data_into(out.data.get_or_insert_with(Default::default), &mut r.read_nested(wt, field)?)?
+            }
             13 => decode_source_into(&mut r.read_nested(wt, field)?, &mut out.track_sources)?,
-            15 => decode_table_annotation(&mut r.read_nested(wt, field)?, &mut out.description)?,
+            15 => decode_table_annotation(&mut r.read_nested(wt, field)?, &mut annot_desc)?,
             _ => r.skip_field(wt, field)?,
         }
     }
+    out.description = meta.resolve(annot_desc);
     Ok(out)
 }
 
-fn decode_tabular_chart(
+fn decode_tabular_chart_into(
+    out: &mut TabularChartMeta,
     r: &mut WireReader<'_>,
     title_tag: u32,
     data_tag: u32,
-) -> Result<TabularChartMeta, PipestreamError> {
-    let mut out = TabularChartMeta::default();
+) -> Result<(), PipestreamError> {
     while let Some((field, wt)) = r.next_tag()? {
         if field == title_tag {
             let t = r.read_string(wt, field)?;
@@ -167,22 +180,34 @@ fn decode_tabular_chart(
                 out.title = Some(t);
             }
         } else if field == data_tag {
-            out.chart_data = Some(decode_table_data(&mut r.read_nested(wt, field)?)?);
+            decode_table_data_into(
+                out.chart_data.get_or_insert_with(Default::default),
+                &mut r.read_nested(wt, field)?,
+            )?;
         } else {
             r.skip_field(wt, field)?;
         }
     }
-    Ok(out)
+    Ok(())
 }
 
-fn decode_picture_meta(r: &mut WireReader<'_>, pic: &mut PictureItem) -> Result<(), PipestreamError> {
-    let mut summary = None;
+fn decode_picture_meta_into(
+    meta: &mut FloatingMetaText,
+    chart: &mut Option<TabularChartMeta>,
+    pic: &mut PictureItem,
+    r: &mut WireReader<'_>,
+) -> Result<(), PipestreamError> {
     while let Some((field, wt)) = r.next_tag()? {
         match field {
-            1 => summary = decode_meta_text(&mut r.read_nested(wt, field)?, 3)?,
-            2 => pic.description = decode_meta_text(&mut r.read_nested(wt, field)?, 3)?,
-            5 => pic.tabular_chart = Some(decode_tabular_chart(&mut r.read_nested(wt, field)?, 3, 4)?),
-            6 => pic.code_text = decode_meta_text(&mut r.read_nested(wt, field)?, 3)?,
+            1 => decode_meta_text_into(&mut meta.summary, &mut r.read_nested(wt, field)?, 3)?,
+            2 => decode_meta_text_into(&mut meta.description, &mut r.read_nested(wt, field)?, 3)?,
+            5 => decode_tabular_chart_into(
+                chart.get_or_insert_with(Default::default),
+                &mut r.read_nested(wt, field)?,
+                3,
+                4,
+            )?,
+            6 => decode_meta_text_into(&mut pic.code_text, &mut r.read_nested(wt, field)?, 3)?,
             12 => {
                 let s = r.read_string(wt, field)?;
                 if !s.is_empty() {
@@ -198,53 +223,62 @@ fn decode_picture_meta(r: &mut WireReader<'_>, pic: &mut PictureItem) -> Result<
             _ => r.skip_field(wt, field)?,
         }
     }
-    if pic.description.is_none() {
-        pic.description = summary;
-    }
     Ok(())
 }
 
-fn decode_picture_annotation(r: &mut WireReader<'_>, pic: &mut PictureItem) -> Result<(), PipestreamError> {
+fn decode_picture_annotation(
+    r: &mut WireReader<'_>,
+    annot_desc: &mut Option<String>,
+    annot_chart: &mut Option<TabularChartMeta>,
+) -> Result<(), PipestreamError> {
+    let mut desc = None;
+    let mut chart = None;
     while let Some((field, wt)) = r.next_tag()? {
         match field {
-            1 => {
-                if let Some(d) = decode_meta_text(&mut r.read_nested(wt, field)?, 2)?
-                    && pic.description.is_none()
-                {
-                    pic.description = Some(d);
-                }
-            }
-            5 => {
-                let chart = decode_tabular_chart(&mut r.read_nested(wt, field)?, 2, 3)?;
-                if pic.tabular_chart.is_none() {
-                    pic.tabular_chart = Some(chart);
-                }
-            }
+            1 => decode_meta_text_into(&mut desc, &mut r.read_nested(wt, field)?, 2)?,
+            5 => decode_tabular_chart_into(
+                chart.get_or_insert_with(Default::default),
+                &mut r.read_nested(wt, field)?,
+                2,
+                3,
+            )?,
             _ => r.skip_field(wt, field)?,
         }
+    }
+    if annot_desc.is_none() {
+        *annot_desc = desc;
+    }
+    if annot_chart.is_none() {
+        *annot_chart = chart;
     }
     Ok(())
 }
 
 pub(super) fn decode_picture_item(r: &mut WireReader<'_>) -> Result<PictureItem, PipestreamError> {
     let mut out = PictureItem::default();
+    let mut meta = FloatingMetaText::default();
+    let mut meta_chart = None;
+    let mut annot_desc = None;
+    let mut annot_chart = None;
     while let Some((field, wt)) = r.next_tag()? {
         match field {
             1 => out.self_ref = r.read_string(wt, field)?,
-            2 => out.parent = Some(decode_ref(&mut r.read_nested(wt, field)?)?),
+            2 => decode_ref_into(out.parent.get_or_insert_with(String::new), &mut r.read_nested(wt, field)?)?,
             3 => out.children.push(decode_ref(&mut r.read_nested(wt, field)?)?),
             4 => out.content_layer = ContentLayer::from_wire(r.read_int32(wt, field)?),
-            5 => decode_picture_meta(&mut r.read_nested(wt, field)?, &mut out)?,
+            5 => decode_picture_meta_into(&mut meta, &mut meta_chart, &mut out, &mut r.read_nested(wt, field)?)?,
             6 => out.label = DocItemLabel::from_wire(r.read_int32(wt, field)?),
             7 => out.prov.push(decode_prov(&mut r.read_nested(wt, field)?)?),
             8 => out.captions.push(decode_ref(&mut r.read_nested(wt, field)?)?),
             9 => out.references.push(decode_ref(&mut r.read_nested(wt, field)?)?),
             10 => out.footnotes.push(decode_ref(&mut r.read_nested(wt, field)?)?),
             12 => decode_source_into(&mut r.read_nested(wt, field)?, &mut out.track_sources)?,
-            14 => decode_picture_annotation(&mut r.read_nested(wt, field)?, &mut out)?,
+            14 => decode_picture_annotation(&mut r.read_nested(wt, field)?, &mut annot_desc, &mut annot_chart)?,
             _ => r.skip_field(wt, field)?,
         }
     }
+    out.description = meta.resolve(annot_desc);
+    out.tabular_chart = meta_chart.or(annot_chart);
     Ok(out)
 }
 
@@ -263,8 +297,8 @@ fn decode_graph_cell(r: &mut WireReader<'_>) -> Result<GraphCell, PipestreamErro
             2 => out.cell_id = r.read_int32(wt, field)?,
             3 => out.text = r.read_string(wt, field)?,
             4 => out.orig = r.read_string(wt, field)?,
-            5 => out.prov = Some(decode_prov(&mut r.read_nested(wt, field)?)?),
-            6 => out.item_ref = Some(decode_ref(&mut r.read_nested(wt, field)?)?),
+            5 => decode_prov_into(out.prov.get_or_insert_with(Default::default), &mut r.read_nested(wt, field)?)?,
+            6 => decode_ref_into(out.item_ref.get_or_insert_with(String::new), &mut r.read_nested(wt, field)?)?,
             _ => r.skip_field(wt, field)?,
         }
     }
@@ -292,8 +326,7 @@ fn decode_graph_link(r: &mut WireReader<'_>) -> Result<GraphLink, PipestreamErro
     Ok(out)
 }
 
-fn decode_graph_data(r: &mut WireReader<'_>) -> Result<GraphData, PipestreamError> {
-    let mut out = GraphData::default();
+fn decode_graph_data_into(out: &mut GraphData, r: &mut WireReader<'_>) -> Result<(), PipestreamError> {
     while let Some((field, wt)) = r.next_tag()? {
         match field {
             1 => out.cells.push(decode_graph_cell(&mut r.read_nested(wt, field)?)?),
@@ -301,7 +334,7 @@ fn decode_graph_data(r: &mut WireReader<'_>) -> Result<GraphData, PipestreamErro
             _ => r.skip_field(wt, field)?,
         }
     }
-    Ok(out)
+    Ok(())
 }
 
 pub(super) fn decode_kv_item(r: &mut WireReader<'_>) -> Result<KeyValueItem, PipestreamError> {
@@ -309,7 +342,7 @@ pub(super) fn decode_kv_item(r: &mut WireReader<'_>) -> Result<KeyValueItem, Pip
     while let Some((field, wt)) = r.next_tag()? {
         match field {
             1 => out.self_ref = r.read_string(wt, field)?,
-            2 => out.parent = Some(decode_ref(&mut r.read_nested(wt, field)?)?),
+            2 => decode_ref_into(out.parent.get_or_insert_with(String::new), &mut r.read_nested(wt, field)?)?,
             3 => out.children.push(decode_ref(&mut r.read_nested(wt, field)?)?),
             4 => out.content_layer = ContentLayer::from_wire(r.read_int32(wt, field)?),
             6 => out.label = DocItemLabel::from_wire(r.read_int32(wt, field)?),
@@ -317,7 +350,9 @@ pub(super) fn decode_kv_item(r: &mut WireReader<'_>) -> Result<KeyValueItem, Pip
             8 => out.captions.push(decode_ref(&mut r.read_nested(wt, field)?)?),
             9 => out.references.push(decode_ref(&mut r.read_nested(wt, field)?)?),
             10 => out.footnotes.push(decode_ref(&mut r.read_nested(wt, field)?)?),
-            12 => out.graph = Some(decode_graph_data(&mut r.read_nested(wt, field)?)?),
+            12 => {
+                decode_graph_data_into(out.graph.get_or_insert_with(Default::default), &mut r.read_nested(wt, field)?)?
+            }
             13 => decode_source_into(&mut r.read_nested(wt, field)?, &mut out.track_sources)?,
             _ => r.skip_field(wt, field)?,
         }
@@ -330,7 +365,7 @@ pub(super) fn decode_field_region(r: &mut WireReader<'_>) -> Result<FieldRegionI
     while let Some((field, wt)) = r.next_tag()? {
         match field {
             1 => out.self_ref = r.read_string(wt, field)?,
-            2 => out.parent = Some(decode_ref(&mut r.read_nested(wt, field)?)?),
+            2 => decode_ref_into(out.parent.get_or_insert_with(String::new), &mut r.read_nested(wt, field)?)?,
             3 => out.children.push(decode_ref(&mut r.read_nested(wt, field)?)?),
             4 => out.content_layer = ContentLayer::from_wire(r.read_int32(wt, field)?),
             6 => out.label = DocItemLabel::from_wire(r.read_int32(wt, field)?),
@@ -347,7 +382,7 @@ pub(super) fn decode_field_item(r: &mut WireReader<'_>) -> Result<FieldItem, Pip
     while let Some((field, wt)) = r.next_tag()? {
         match field {
             1 => out.self_ref = r.read_string(wt, field)?,
-            2 => out.parent = Some(decode_ref(&mut r.read_nested(wt, field)?)?),
+            2 => decode_ref_into(out.parent.get_or_insert_with(String::new), &mut r.read_nested(wt, field)?)?,
             3 => out.children.push(decode_ref(&mut r.read_nested(wt, field)?)?),
             4 => out.content_layer = ContentLayer::from_wire(r.read_int32(wt, field)?),
             6 => out.label = DocItemLabel::from_wire(r.read_int32(wt, field)?),
@@ -365,8 +400,7 @@ pub(super) fn decode_field_item(r: &mut WireReader<'_>) -> Result<FieldItem, Pip
     Ok(out)
 }
 
-fn decode_media_ref(r: &mut WireReader<'_>) -> Result<MediaRef, PipestreamError> {
-    let mut out = MediaRef::default();
+fn decode_media_ref_into(out: &mut MediaRef, r: &mut WireReader<'_>) -> Result<(), PipestreamError> {
     while let Some((field, wt)) = r.next_tag()? {
         match field {
             1 => out.mimetype = r.read_int32(wt, field)?,
@@ -381,28 +415,34 @@ fn decode_media_ref(r: &mut WireReader<'_>) -> Result<MediaRef, PipestreamError>
             _ => r.skip_field(wt, field)?,
         }
     }
-    Ok(out)
+    Ok(())
 }
 
 pub(super) fn decode_track_item(r: &mut WireReader<'_>) -> Result<TrackItem, PipestreamError> {
     let mut out = TrackItem::default();
+    let mut meta = FloatingMetaText::default();
     while let Some((field, wt)) = r.next_tag()? {
         match field {
             1 => out.self_ref = r.read_string(wt, field)?,
-            2 => out.parent = Some(decode_ref(&mut r.read_nested(wt, field)?)?),
+            2 => decode_ref_into(out.parent.get_or_insert_with(String::new), &mut r.read_nested(wt, field)?)?,
             3 => out.children.push(decode_ref(&mut r.read_nested(wt, field)?)?),
             4 => out.content_layer = ContentLayer::from_wire(r.read_int32(wt, field)?),
-            5 => out.description = decode_floating_description(&mut r.read_nested(wt, field)?)?,
+            5 => decode_floating_meta_into(&mut meta, &mut r.read_nested(wt, field)?)?,
             6 => out.label = DocItemLabel::from_wire(r.read_int32(wt, field)?),
             7 => out.prov.push(decode_prov(&mut r.read_nested(wt, field)?)?),
             8 => out.captions.push(decode_ref(&mut r.read_nested(wt, field)?)?),
             9 => out.references.push(decode_ref(&mut r.read_nested(wt, field)?)?),
             10 => out.footnotes.push(decode_ref(&mut r.read_nested(wt, field)?)?),
             12 => decode_source_into(&mut r.read_nested(wt, field)?, &mut out.track_sources)?,
-            15 => out.audio = Some(decode_media_ref(&mut r.read_nested(wt, field)?)?),
-            16 => out.video = Some(decode_media_ref(&mut r.read_nested(wt, field)?)?),
+            15 => {
+                decode_media_ref_into(out.audio.get_or_insert_with(Default::default), &mut r.read_nested(wt, field)?)?
+            }
+            16 => {
+                decode_media_ref_into(out.video.get_or_insert_with(Default::default), &mut r.read_nested(wt, field)?)?
+            }
             _ => r.skip_field(wt, field)?,
         }
     }
+    out.description = meta.resolve(None);
     Ok(out)
 }

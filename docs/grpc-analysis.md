@@ -706,7 +706,8 @@ under annotator `turbo:pipestream-seed`:
   alignment, and row bounds) from table items and derendered chart
   metadata so `turbo:chunker`, `turbo:table-boundaries`, and
   `turbo:table-headers` (`turbo:chunk-table-headers`) preserve atomic rows
-  and governing headers.
+  and governing headers, with any `unplaced_cells` emitted in reading order
+  immediately after the grid.
 - `turbo:layout-boxes`: 1-indexed page numbers and top-left normalized 2D
   bounding boxes (converting bottom-left coordinates against the declared
   page height when present) in non-overlapping text order.

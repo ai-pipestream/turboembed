@@ -8,7 +8,7 @@ use turbo_analysis_layers::{Block, BoilerplateKind, PageBoundingBox};
 use super::PipestreamError;
 use super::convert::{Builder, Container, InheritedProv, LeafSpec, WalkContext};
 use super::convert_kv::walk_field_children;
-use super::convert_tables::{emit_table_data, trim_ws};
+use super::convert_tables::{TableEmit, emit_resolved_table, trim_ws};
 use super::locate::MediaTimeRange;
 use super::types::{
     BoundingBox, ContentLayer, CoordOrigin, DocItemLabel, GroupItem, GroupLabel, PageItem, PictureItem, ProvenanceItem,
@@ -234,7 +234,12 @@ impl<'a> Builder<'a> {
         self.walk_unparented_attachments(&base.self_ref, &base.captions, &base.footnotes, child_cx)
     }
 
-    pub(super) fn visit_table(&mut self, t: &TableItem, cx: WalkContext<'_>) -> Result<(), PipestreamError> {
+    pub(super) fn visit_table(
+        &mut self,
+        target: RefTarget,
+        t: &TableItem,
+        cx: WalkContext<'_>,
+    ) -> Result<(), PipestreamError> {
         let label = if t.label == DocItemLabel::Unspecified { "table" } else { t.label.as_str() };
         let furn = furniture_kind(cx.furniture, t.content_layer, t.label);
         let prov = normalize_prov_slice(&self.doc.pages, &t.prov, cx.prov);
@@ -242,9 +247,12 @@ impl<'a> Builder<'a> {
         let child_cx = WalkContext { prov, media_time: time.as_ref(), furniture: furn };
         let table_cx = WalkContext { prov: cx.prov, media_time: time.as_ref(), furniture: furn };
 
-        let cell_refs = match &t.data {
-            Some(data) => emit_table_data(self, &t.self_ref, label, data, &t.prov, table_cx)?,
-            None => BTreeSet::new(),
+        let cell_refs = match (&t.data, self.index.resolved_tables.remove(&target)) {
+            (Some(data), Some(resolved)) => emit_resolved_table(
+                self,
+                TableEmit { self_ref: &t.self_ref, label, data, resolved, owner_prov: &t.prov, cx: table_cx },
+            )?,
+            _ => BTreeSet::new(),
         };
         if let Some(desc) = t.description.as_deref() {
             let _ = self.emit_leaf_block(
@@ -273,7 +281,12 @@ impl<'a> Builder<'a> {
         self.walk_unparented_attachments(&t.self_ref, &t.captions, &t.footnotes, child_cx)
     }
 
-    pub(super) fn visit_picture(&mut self, p: &PictureItem, cx: WalkContext<'_>) -> Result<(), PipestreamError> {
+    pub(super) fn visit_picture(
+        &mut self,
+        target: RefTarget,
+        p: &PictureItem,
+        cx: WalkContext<'_>,
+    ) -> Result<(), PipestreamError> {
         let label = if p.label == DocItemLabel::Unspecified { "picture" } else { p.label.as_str() };
         let furn = furniture_kind(cx.furniture, p.content_layer, p.label);
         let prov = normalize_prov_slice(&self.doc.pages, &p.prov, cx.prov);
@@ -321,6 +334,7 @@ impl<'a> Builder<'a> {
                 child_cx,
             )?;
         }
+        let mut chart_refs = BTreeSet::new();
         if let Some(chart) = &p.tabular_chart {
             if let Some(title) = chart
                 .title
@@ -340,13 +354,30 @@ impl<'a> Builder<'a> {
                     child_cx,
                 )?;
             }
-            if let Some(data) = &chart.chart_data {
-                let _ = emit_table_data(self, &p.self_ref, "chart", data, &p.prov, table_cx)?;
+            if let (Some(data), Some(resolved)) = (&chart.chart_data, self.index.resolved_tables.remove(&target)) {
+                chart_refs = emit_resolved_table(
+                    self,
+                    TableEmit {
+                        self_ref: &p.self_ref,
+                        label: "chart",
+                        data,
+                        resolved,
+                        owner_prov: &p.prov,
+                        cx: table_cx,
+                    },
+                )?;
             }
         }
         for c in &p.children {
             let ct = resolve_item_ref(self.doc, &p.self_ref, c)?;
-            self.walk_target(c, ct, child_cx)?;
+            if chart_refs.contains(&ct)
+                && !self.index.caption_targets.contains(&ct)
+                && !self.index.footnote_targets.contains(&ct)
+            {
+                self.mark_subtree_visited(c, ct)?;
+            } else {
+                self.walk_target(c, ct, child_cx)?;
+            }
         }
         self.walk_unparented_attachments(&p.self_ref, &p.captions, &p.footnotes, child_cx)
     }

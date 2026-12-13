@@ -2,8 +2,10 @@
 //! ingestion, normalizer projection, table-aware DP chunking, and bidirectional
 //! `locate()` offset tests for `turbo_structure::pipestream`.
 
+mod merge_from;
 mod pipeline_chunk;
 mod refusals;
+mod regressions;
 mod wire_enc;
 
 use turbo_analysis::{Key, Span};
