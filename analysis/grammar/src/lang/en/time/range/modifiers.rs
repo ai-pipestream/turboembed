@@ -529,6 +529,9 @@ pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value
 /// `more than 2 weeks before today`: before the shifted day; `less than
 /// 3 days after tomorrow` and `less than 3 days before christmas`: the
 /// days between the point and the shifted day, neither of them included.
+/// A length in hours, minutes or seconds runs from the start of the day,
+/// the instant `more than 3 hours after today` moves from: `less than 3
+/// hours after today` is today from 00:00 to 03:00.
 pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Value> {
     let (point, d) = day_move(c, v)?;
     let shift = if after { d } else { d.negated() };
@@ -537,13 +540,21 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
         let relation = if after { Relation::After } else { Relation::Before };
         return emit(c, TimeValue::Point { point: moved, modifier: Modifier::relation(relation), clip: false });
     }
-    // A window counts whole days, so a length with a clock part is no
-    // `less than` window and leaves the text to the readings beside it.
-    // Into the past the length runs the other way, so the moved day the
-    // window stops short of lands before the point, as `more than` puts it.
     if d.parts().iter().any(|(u, _)| u.is_clock()) {
-        return None;
+        // A clock length after a day runs from the start of that day; a
+        // clock length into the past runs the other way, so the day the
+        // span stops short of lands before the point, as `more than`
+        // puts it, and no window forms.
+        if !after {
+            return None;
+        }
+        let start = Point { time: TimeOfDay::Clock(Clock::new(0, 0, 0, Shown::Hour, Meridiem::Day)?), ..point };
+        return emit(c, TimeValue::range(Range::For { start, length: d }));
     }
+    // A window counts whole days: the days between the point and the
+    // shifted day, neither of them included. Into the past the length
+    // runs the other way, so the moved day the window stops short of
+    // lands before the point, as `more than` puts it.
     let length = if after { d } else { d.negated() };
     emit(c, TimeValue::range(Range::Toward { point, length }))
 }

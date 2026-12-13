@@ -397,6 +397,12 @@ where they choose a reading:
   navidad` is before December 22. `menos de 3 días después de hoy` is
   the span from today to three days on, as `less than 3 days after
   christmas` is.
+- `less than N <hours, minutes or seconds> after <day>` runs from the
+  start of that day, the instant `more than 3 hours after today` moves
+  from, and Spanish `menos de N horas después de <día>` reads the same
+  way. With today 2026-07-14, `less than 3 hours after today` is
+  2026-07-14 00:00 to 03:00, and `less than 36 hours after today` ends at
+  12:00 on 2026-07-15. A length in days still ends on a day boundary.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
