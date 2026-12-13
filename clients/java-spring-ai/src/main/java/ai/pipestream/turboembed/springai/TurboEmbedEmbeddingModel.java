@@ -12,6 +12,7 @@ import inference.OpenInferenceGrpc.ModelInferRequest.InferInputTensor;
 import inference.OpenInferenceGrpc.ModelInferResponse;
 import inference.OpenInferenceGrpc.ModelInferResponse.InferOutputTensor;
 import io.grpc.ManagedChannel;
+import io.grpc.StatusRuntimeException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -94,8 +95,8 @@ public final class TurboEmbedEmbeddingModel extends AbstractEmbeddingModel imple
 
     /**
      * Creates a remote embedding model calling {@code ModelInfer} on {@code stub}. A call of more
-     * than one input reads the model's {@code max_batch} from {@code ModelMetadata} once and cuts
-     * calls into runs of it.
+     * than one input reads the model's {@code max_batch} from {@code ModelMetadata} and cuts
+     * calls into runs of it. The limit is kept, and re-read once if a run meets a capacity refusal.
      */
     public static TurboEmbedEmbeddingModel remote(
             GRPCInferenceServiceBlockingStub stub, ManagedChannel ownedChannel, String modelName, int dimension) {
@@ -197,8 +198,27 @@ public final class TurboEmbedEmbeddingModel extends AbstractEmbeddingModel imple
         List<Embedding> embeddings = new ArrayList<>(inputs.size());
         long tokens = 0;
         int runDim = knownDimension;
-        for (List<String> run : BatchSupport.runs(inputs, remoteLimit.forRows(inputs.size()))) {
-            ModelInferResponse resp = stub.modelInfer(inferRequest(run));
+        int limit = remoteLimit.forRows(inputs.size());
+        boolean rereadDone = false;
+        for (int start = 0; start < inputs.size(); ) {
+            List<String> run = inputs.subList(start, Math.min(inputs.size(), start + limit));
+            ModelInferResponse resp;
+            try {
+                resp = stub.modelInfer(inferRequest(run));
+            } catch (StatusRuntimeException e) {
+                // A server-read limit may be stale after a narrower reload: re-read it once
+                // and retry this run cut to the new limit. A second refusal reaches the caller.
+                if (rereadDone || run.size() <= 1 || !remoteLimit.canReread() || !BatchSupport.isCapacityRefusal(e)) {
+                    throw e;
+                }
+                rereadDone = true;
+                int fresh = remoteLimit.reread();
+                if (fresh >= run.size()) {
+                    throw e;
+                }
+                limit = fresh;
+                continue;
+            }
             int dim = readVectors(resp, run.size(), embeddings);
             if (runDim > 0 && dim != runDim) {
                 throw new IllegalStateException(
@@ -206,6 +226,7 @@ public final class TurboEmbedEmbeddingModel extends AbstractEmbeddingModel imple
             }
             runDim = dim;
             tokens = BatchSupport.addInputTokens(tokens, resp);
+            start += run.size();
         }
         int total = (int) tokens;
         EmbeddingResponseMetadata metadata =
