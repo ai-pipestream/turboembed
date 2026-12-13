@@ -17,6 +17,8 @@ mod lifecycle;
 mod load;
 #[cfg(feature = "full")]
 pub(crate) mod relation_package;
+pub(crate) mod swap;
+pub(crate) mod warm;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -120,6 +122,9 @@ pub(crate) struct Served {
     pub(crate) placement: OnceLock<crate::capabilities::Placement>,
     #[cfg(feature = "full")]
     pub(crate) progressive: crate::progressive::cache::ProgressiveCache,
+    /// What a config reload settled before it loads this registration
+    /// off the list (`swap.rs`); None for every other registration.
+    pub(crate) staged: Option<swap::Staged>,
 }
 
 /// Dropped models first, then contexts, then the runtime.
@@ -158,11 +163,20 @@ pub(crate) struct State {
     /// The operator's analysis profiles from the config file (#3523).
     #[cfg(feature = "full")]
     pub(crate) profiles: crate::progressive::configured::Profiles,
-    /// The `--batching` settings a model's load reads its own from.
-    batching: Vec<crate::config::BatchingConfig>,
-    /// Optional catalog and startup user for licence-gated bundles and packages.
+    /// The `--batching` settings a model's load reads its own from; a
+    /// config reload replaces them with the file's new ones.
+    batching: RwLock<Vec<crate::config::BatchingConfig>>,
+    /// Set once `Server::load` has loaded the models given at start and
+    /// checked the profiles: a config reload waits for it.
+    started: AtomicBool,
+    /// Reads the `--config` file again (SIGHUP, ReloadConfig); None
+    /// without one.
+    pub(crate) reloader: Option<crate::reload::Reloader>,
+    /// Optional catalog, startup user, and `--accept-terms` for licence-gated
+    /// startup bundles and packages.
     pub(crate) catalog: Option<crate::catalog::Catalog>,
     pub(crate) catalog_user: Option<String>,
+    pub(crate) accept_terms: bool,
     /// Optional OTLP trace exporter (`None` when tracing is off).
     pub(crate) tracer: Option<Arc<crate::otel::Tracer>>,
     /// The gRPC methods this server answers (`capabilities::methods`),
@@ -189,6 +203,7 @@ impl Served {
             placement: OnceLock::new(),
             #[cfg(feature = "full")]
             progressive: Default::default(),
+            staged: None,
         })
     }
 }
@@ -225,9 +240,12 @@ impl State {
             query_analyzers: Default::default(),
             #[cfg(feature = "full")]
             profiles: Default::default(),
-            batching: Vec::new(),
+            batching: RwLock::default(),
+            started: AtomicBool::new(false),
+            reloader: None,
             catalog: None,
             catalog_user: None,
+            accept_terms: false,
             tracer: None,
             methods: Vec::new(),
         }
@@ -241,19 +259,46 @@ impl State {
 
     /// This state batching ModelInfer calls as `batching` says.
     pub(crate) fn with_batching(mut self, batching: Vec<crate::config::BatchingConfig>) -> Self {
-        self.batching = batching;
+        self.batching = RwLock::new(batching);
         self
     }
 
-    /// This state checking startup and package licences against `catalog` and `catalog_user`.
+    /// This state checking startup and package licences against `catalog` and
+    /// `catalog_user`, recording missing startup acceptances when `accept_terms`
+    /// is set.
     pub(crate) fn with_catalog(
         mut self,
         catalog: Option<crate::catalog::Catalog>,
         catalog_user: Option<String>,
+        accept_terms: bool,
     ) -> Self {
         self.catalog = catalog;
         self.catalog_user = catalog_user;
+        self.accept_terms = accept_terms;
         self
+    }
+
+    /// Resolves the catalog user for a startup accept-first load
+    /// (`m.load_user.is_none()`): `--catalog-user` wins when given; when
+    /// omitted, `$USER` / `$USERNAME` applies only when `--accept-terms` is
+    /// set so an ambient environment never satisfies a startup gate on its own.
+    pub(crate) fn startup_catalog_user(&self) -> Option<String> {
+        Self::startup_catalog_user_with(self.catalog_user.as_deref(), self.accept_terms, |k| std::env::var(k).ok())
+    }
+
+    pub(crate) fn startup_catalog_user_with(
+        catalog_user: Option<&str>,
+        accept_terms: bool,
+        env: impl Fn(&str) -> Option<String>,
+    ) -> Option<String> {
+        if let Some(user) = catalog_user {
+            return Some(user.to_owned());
+        }
+        if accept_terms {
+            let name = env("USER").filter(|v| !v.is_empty()).or_else(|| env("USERNAME").filter(|v| !v.is_empty()))?;
+            return name.parse::<turbo_zoo::UserId>().ok().map(|u| u.to_string());
+        }
+        None
     }
 
     /// This state listing `methods` as the calls its server answers.

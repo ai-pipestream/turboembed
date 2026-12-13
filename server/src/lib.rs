@@ -46,6 +46,7 @@ pub mod progressive;
 mod reflection;
 #[cfg(feature = "full")]
 pub mod release;
+mod reload;
 /// The value forms the disclosure decision names, all the light build
 /// keeps of the release.
 #[cfg(not(feature = "full"))]
@@ -71,6 +72,7 @@ pub mod vocabulary;
 
 pub use crate::auth::AuthConfig;
 pub use crate::priority::{MAX_INTERACTIVE_BURST, MAX_QUEUE_DEPTH, PRIORITY_HEADER, Priority};
+pub use crate::reload::Reloaded;
 pub use crate::server_ops::Stopped;
 pub use crate::state::Held;
 pub use crate::tls::TlsConfig;
@@ -154,6 +156,9 @@ pub struct Serve {
     /// Optional user whose recorded catalog licence acceptances govern
     /// startup models (`--catalog-user USER`).
     pub catalog_user: Option<String>,
+    /// Startup `--accept-terms`: records missing acceptable licences for
+    /// `--catalog-user`, else `$USER`, in the catalog's acceptance file.
+    pub accept_terms: bool,
     #[cfg(feature = "full")]
     pub vocabulary: Option<PathBuf>,
     pub catalog: Option<catalog::Catalog>,
@@ -212,6 +217,8 @@ pub struct Serve {
     /// has checked each against the loaded models.
     #[cfg(feature = "full")]
     pub profiles: Vec<config::ProfileConfig>,
+    /// The `--config` file a reload reads again (SIGHUP, ReloadConfig).
+    pub reload: Option<config::Reload>,
 }
 
 impl Server {
@@ -283,7 +290,8 @@ impl Server {
         let (tracer, tracer_handle) = otel::Tracer::start_configured(serve.otlp.clone())?;
         let state = State::new(names, models)
             .with_batching(serve.batching.clone())
-            .with_catalog(serve.catalog.clone(), serve.catalog_user.clone())
+            .with_catalog(serve.catalog.clone(), serve.catalog_user.clone(), serve.accept_terms)
+            .with_reload(serve.reload.clone(), serve.catalog.clone())
             .with_methods(capabilities::methods(sink_served))
             .with_tracer(tracer);
         #[cfg(feature = "full")]

@@ -5,6 +5,7 @@
 //! material has the same character set as a flag name (#2133).
 
 pub(super) const KNOWN_FLAGS: &[&str] = &[
+    "--accept-terms",
     "--admin",
     "--admin-bearer-token",
     "--admin-bearer-token-file",

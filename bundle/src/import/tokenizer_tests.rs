@@ -180,3 +180,40 @@ fn mask_token_flag_fills_a_missing_mask_and_must_match_a_named_one() {
         .to_string();
     assert!(err.contains("--mask-token \"<mask>\", but the tokenizer files name \"<s>\""), "{err}");
 }
+
+#[test]
+fn bos_and_eos_come_from_their_own_sides_of_text() {
+    let roles = |t: &Value| -> Vec<(String, String)> {
+        t["special_tokens"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| s["role"] == "SPECIAL_BOS" || s["role"] == "SPECIAL_EOS")
+            .map(|s| (s["role"].as_str().unwrap().to_owned(), s["content"].as_str().unwrap().to_owned()))
+            .collect()
+    };
+    let single = |ids: &[&str]| -> Value {
+        let parts: Vec<Value> = ids
+            .iter()
+            .map(|id| match *id {
+                "A" => json!({ "Sequence": { "id": "A", "type_id": 0 } }),
+                t => json!({ "SpecialToken": { "id": t, "type_id": 0 } }),
+            })
+            .collect();
+        json!({ "type": "TemplateProcessing", "single": parts })
+    };
+    let mut tok = bert();
+    // A leading special alone is BOS, never EOS too (#3853).
+    tok["post_processor"] = single(&["[CLS]", "A"]);
+    let t = tokenizer(&tok, Named::default()).unwrap();
+    assert_eq!(roles(&t), [("SPECIAL_BOS".to_owned(), "[CLS]".to_owned())]);
+    assert_eq!(t["template"], json!(["[CLS]", "$TEXT"]));
+    tok["post_processor"] = single(&["A", "[SEP]"]);
+    assert_eq!(roles(&tokenizer(&tok, Named::default()).unwrap()), [("SPECIAL_EOS".to_owned(), "[SEP]".to_owned())]);
+    // Two specials on one side name no single role.
+    tok["post_processor"] = single(&["[CLS]", "[MASK]", "A", "[SEP]"]);
+    let err = tokenizer(&tok, Named::default()).unwrap_err().to_string();
+    assert!(err.contains("has 2 special tokens before $TEXT; the manifest names one BOS"), "{err}");
+    tok["post_processor"] = single(&["[CLS]", "[SEP]"]);
+    assert!(tokenizer(&tok, Named::default()).unwrap_err().to_string().contains("has no $TEXT"));
+}

@@ -27,11 +27,22 @@ impl State {
             let model = m.name.clone();
             move |failure: Failure| LoadError { model, call, failure, fields }
         };
+        // Startup loads (`m.load_user.is_none()`) compose `--catalog-user`
+        // and `--accept-terms` against `self.catalog`: `--catalog-user` names
+        // whose recorded acceptances count; when `--accept-terms` is set,
+        // missing acceptable terms are recorded for `--catalog-user` (falling
+        // back to `$USER` / `$USERNAME` when `--catalog-user` is omitted).
+        // Without `--accept-terms`, an omitted `--catalog-user` checks an
+        // empty user so ambient `$USER` never satisfies the startup gate.
+        // `LoadBundle` RPCs (`m.load_user.is_some()`) are checked ahead of
+        // load against the request's `user` and never use `--accept-terms`.
         if let Some(catalog) = &self.catalog
             && m.load_user.is_none()
         {
-            let user = self.catalog_user.as_deref().unwrap_or("");
-            crate::catalog::check_load(catalog, &m.config.bundle, user, 0).map_err(fail("turbo_model_load", &[]))?;
+            let startup_user = self.startup_catalog_user();
+            let user = startup_user.as_deref().unwrap_or("");
+            crate::catalog::check_load(catalog, &m.config.bundle, user, 0, self.accept_terms)
+                .map_err(fail("turbo_model_load", &[]))?;
         }
         let rt = self.runtime().map_err(fail("turbo_runtime_create", &[]))?;
         let c = &m.config;
@@ -77,7 +88,8 @@ impl State {
             max_ranges,
         };
         let input_placement = token_input_placement(&api::field(&device_info.backend));
-        let series = Arc::<crate::metrics::ModelMetrics>::default();
+        // A reload's replacement keeps the series of the load it replaces.
+        let series = m.staged.as_ref().and_then(|s| s.series.clone()).unwrap_or_default();
         let mut slots = Vec::new();
         for _ in 0..c.sessions {
             let session = model.session(&desc).map_err(fail("turbo_session_create", &SESSION_DESC))?;
@@ -116,8 +128,13 @@ impl State {
         .map_err(fail("turbo_session_get_info", &[]))?;
         let device_label = placement.label;
         let pool = SessionPool::new(slots.len());
-        let batching = crate::config::BatchingConfig::for_model(&self.batching, &m.name);
+        let all = self.batching.read().unwrap_or_else(|e| e.into_inner());
+        let batching = match &m.staged {
+            Some(s) => s.batching.as_ref(),
+            None => crate::config::BatchingConfig::for_model(&all, &m.name),
+        };
         let batcher = crate::batching::Batcher::new(batching, slots[0].info.max_batch);
+        drop(all);
         let loaded = Loaded {
             slots,
             bundle: c.bundle.clone(),

@@ -41,6 +41,7 @@ impl Server {
             state.load()?;
             #[cfg(feature = "full")]
             state.profiles.check_pending(&state)?;
+            state.mark_started();
             Ok(())
         })
         .await

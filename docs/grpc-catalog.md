@@ -14,8 +14,12 @@ the same cache and the same acceptances. `--catalog-index FILE` serves
 that index instead of the built-in one. `--catalog-user USER` (or
 `TURBO_KSERVE_CATALOG_USER`) names the catalog user checked when startup
 `--model`, `--config` or `--bundle-dir` entries carry an accept-first licence
-(such as a `CC-BY-NC-SA-4.0` GLiREL package); without it, startup loads that
-need acceptance refuse with `TURBO_E_INVALID_STATE`.
+(such as a `CC-BY-NC-SA-4.0` GLiREL package); without it and without
+`--accept-terms`, startup loads that need acceptance refuse with
+`TURBO_E_INVALID_STATE`. When `--accept-terms` is passed at startup with
+`--catalog-dir`, missing acceptable terms are recorded for `--catalog-user`
+(falling back to `$USER` or `$USERNAME` when `--catalog-user` is omitted);
+refused-class licences and `LoadBundle` calls are never auto-accepted.
 
 `--catalog-store URL` puts a content-addressed store in front of the
 index's own addresses: `file:///dir` (a directory) or

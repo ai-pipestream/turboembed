@@ -2,13 +2,10 @@
 
 use super::{once, path_once, refused, switch_value};
 
-pub const ENV_CATALOG_DIR: &str = "TURBO_KSERVE_CATALOG_DIR";
-pub const ENV_CATALOG_INDEX: &str = "TURBO_KSERVE_CATALOG_INDEX";
-pub const ENV_CATALOG_STORE: &str = "TURBO_KSERVE_CATALOG_STORE";
-pub const ENV_CATALOG_DATA: &str = "TURBO_KSERVE_CATALOG_DATA";
-pub const ENV_CATALOG_PREFETCH: &str = "TURBO_KSERVE_CATALOG_PREFETCH";
-pub const ENV_CATALOG_USER: &str = "TURBO_KSERVE_CATALOG_USER";
-pub const ENV_ZOO: &str = "TURBO_KSERVE_ZOO";
+use super::vars::{
+    ENV_CATALOG_DATA, ENV_CATALOG_DIR, ENV_CATALOG_INDEX, ENV_CATALOG_PREFETCH, ENV_CATALOG_STORE, ENV_CATALOG_USER,
+    ENV_ZOO,
+};
 
 pub(super) struct ResolvedCatalog {
     pub(super) dir: Option<String>,

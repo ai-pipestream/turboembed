@@ -56,17 +56,15 @@ pub fn tokenizer(tok: &Value, files: Named<'_>) -> Result<Value> {
     };
     let template = template(&tok["post_processor"])?;
     let named = |key: &str| named(config, key).or_else(|| named(map, key));
-    let specials: Vec<&str> = template.iter().map(String::as_str).filter(|s| *s != "$TEXT").collect();
+    let (bos, eos) = ends(&template)?;
     let pad = named("pad_token").or_else(|| tok["padding"]["pad_token"].as_str().map(str::to_owned));
     let mut roles: Vec<(&str, Option<String>)> = vec![
         ("SPECIAL_UNK", unk.or_else(|| named("unk_token"))),
         ("SPECIAL_PAD", padding(tok, pad, files.model)?),
         ("SPECIAL_MASK", mask(named("mask_token"), files.mask)?),
     ];
-    if let [first, .., last] = specials.as_slice() {
-        roles.push(("SPECIAL_BOS", Some((*first).to_owned())));
-        roles.push(("SPECIAL_EOS", Some((*last).to_owned())));
-    }
+    roles.push(("SPECIAL_BOS", bos));
+    roles.push(("SPECIAL_EOS", eos));
     let mut out = Vec::new();
     for (role, content) in roles {
         let Some(content) = content else { continue };
@@ -77,6 +75,27 @@ pub fn tokenizer(tok: &Value, files: Named<'_>) -> Result<Value> {
     t.insert("template".into(), json!(template));
     t.insert("truncation".into(), truncation(tok, config)?.into());
     Ok(Value::Object(t))
+}
+
+/// BOS and EOS: the special token before `$TEXT` and the one after it,
+/// each only when the template has one on that side. The manifest names
+/// one of each, so a second special on a side is refused by the template.
+fn ends(template: &[String]) -> Result<(Option<String>, Option<String>)> {
+    let refused = |why: &str| format!("tokenizer.json: post_processor template {template:?} {why}");
+    let at = template.iter().position(|s| s == "$TEXT").ok_or_else(|| refused("has no $TEXT"))?;
+    let (before, after) = (&template[..at], &template[at + 1..]);
+    if after.iter().any(|s| s == "$TEXT") {
+        return Err(refused("has $TEXT twice"));
+    }
+    for (side, specials, role) in [("before", before, "BOS"), ("after", after, "EOS")] {
+        if specials.len() > 1 {
+            return Err(refused(&format!(
+                "has {} special tokens {side} $TEXT; the manifest names one {role}",
+                specials.len()
+            )));
+        }
+    }
+    Ok((before.first().cloned(), after.first().cloned()))
 }
 
 /// The padding token: the one a tokenizer file names, or the token

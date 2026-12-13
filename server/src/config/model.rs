@@ -33,6 +33,17 @@ impl Device {
     }
 }
 
+/// A model the configuration names by id (`id=ID`) rather than by its
+/// bundle path: `name` is its served name, the name of its entry among
+/// the configured models, whose `bundle` holds the id until the server
+/// resolves it to the cached bundle directory before it starts
+/// (catalog::by_id, docs/kserve.md, Serving a model by id).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelById {
+    pub name: String,
+    pub id: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelConfig {
     pub bundle: String,
@@ -69,9 +80,21 @@ impl ModelConfig {
         (!matches!(last, "" | "." | "..")).then_some(last)
     }
 
-    /// One `--model` value.
+    /// One `--model` value that names its bundle by path. A value naming
+    /// a model by id is refused: only the server's start resolves an id
+    /// ([`ModelConfig::parse_any`]).
     pub fn parse(s: &str) -> Result<ModelConfig, String> {
-        let (mut bundle, mut name, mut device, mut sessions) = (None, None, None, None);
+        match ModelConfig::parse_any(s)? {
+            (m, None) => Ok(m),
+            (_, Some(_)) => Err("--model: id names a model the server resolves at start; give bundle=PATH".into()),
+        }
+    }
+
+    /// One `--model` value, with the model id when it names its model by
+    /// `id` in place of `bundle`. The entry's `bundle` is then the id and
+    /// its name, when the value gives none, the id's last `/` component.
+    pub fn parse_any(s: &str) -> Result<(ModelConfig, Option<String>), String> {
+        let (mut bundle, mut id, mut name, mut device, mut sessions) = (None, None, None, None, None);
         let (mut precision, mut max_batch, mut max_seq) = (None, None, None);
         for part in s.split(',') {
             let (k, v) = part
@@ -79,6 +102,7 @@ impl ModelConfig {
                 .ok_or_else(|| format!("--model: a setting ({} bytes, not shown) is not key=value", part.len()))?;
             let seen = match k {
                 "bundle" => bundle.replace(v.to_string()).is_some(),
+                "id" => id.replace(model_id(v)?).is_some(),
                 "name" => {
                     if v.is_empty() {
                         return Err("--model: name is empty".into());
@@ -100,15 +124,39 @@ impl ModelConfig {
         if sessions == 0 {
             return Err("--model: sessions must be at least 1".into());
         }
-        Ok(ModelConfig {
-            bundle: bundle.ok_or("--model: bundle is required")?,
+        let bundle = match (bundle, &id) {
+            (Some(_), Some(_)) => return Err("--model: bundle and id each name the model; give one".into()),
+            (Some(b), None) => b,
+            (None, Some(i)) => {
+                name = name.or_else(|| i.rsplit('/').next().map(str::to_owned));
+                i.clone()
+            }
+            (None, None) => return Err("--model: bundle is required (or id)".into()),
+        };
+        let model = ModelConfig {
+            bundle,
             name,
             device: device.ok_or("--model: device is required")?,
             precision: precision.unwrap_or(0),
             max_batch: max_batch.unwrap_or(0),
             max_seq: max_seq.unwrap_or(0),
             sessions,
-        })
+        };
+        Ok((model, id))
+    }
+}
+
+/// A model id as `id=` takes it: a zoo artifact id, a model id such as
+/// `BAAI/bge-small-en-v1.5`, or its last component. ASCII letters, digits,
+/// `.`, `_` and `-` in components joined by single `/`, none of them `.`
+/// or `..`. The error never repeats the value (refused.rs).
+pub(super) fn model_id(v: &str) -> Result<String, String> {
+    let ok_char = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-');
+    let ok = v.len() <= 256 && v.split('/').all(|c| !c.is_empty() && c != "." && c != ".." && c.bytes().all(ok_char));
+    if ok {
+        Ok(v.to_owned())
+    } else {
+        Err(refused("--model id", v, "a model id: A-Z a-z 0-9 . _ - in components joined by /"))
     }
 }
 
@@ -138,3 +186,7 @@ pub fn names_with(models: &[ModelConfig], empty_ok: bool) -> Result<Vec<String>,
     }
     Ok(out)
 }
+
+#[cfg(test)]
+#[path = "model_tests.rs"]
+mod tests;

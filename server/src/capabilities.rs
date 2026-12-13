@@ -185,8 +185,9 @@ pub(crate) fn bundle_capabilities(name: &str, loaded: &Loaded) -> api::Result<Bu
     })
 }
 
-/// Both span and relation packages take their identity fields from
-/// the validated encoder manifest's source repository and revision.
+/// Both span and relation packages mirror their `ModelRef` `id` and
+/// `revision` into `source`: GLiNER and GLiNER2 read them from the encoder
+/// manifest, while GLiREL reads both from `glirel.json`.
 #[cfg(feature = "full")]
 fn package_source(identity: &turbo_analysis::ModelRef) -> ModelSource {
     ModelSource { repository: identity.id.clone(), commit: identity.revision.clone() }

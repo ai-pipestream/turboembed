@@ -59,13 +59,16 @@ fn cached_day_phrase_at(text: &str, starts: &[u32], ends: &[u32], triggers: &[bo
         };
     let in_window_ctx = |k: usize| {
         let (s, e) = (starts[k] as usize, ends[k] as usize);
-        crate::lang_model::is_time_ctx(text, s, e, triggers[k]) || is_clock_qualifier_ctx(text, starts, ends, k, true)
+        !turbo_grammar::engine::lexer::in_address(text, s, e)
+            && (crate::lang_model::is_time_ctx(text, s, e, triggers[k])
+                || is_clock_qualifier_ctx(text, starts, ends, k, true))
     };
     let mut lo = phrase_start;
     while lo > 0
         && phrase_start - lo < 4
         && (in_window_ctx(lo - 1)
             || (lo == phrase_start
+                && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
                 && with_lowercase(token_at(text, starts, ends, lo - 1), crate::lang_model::is_es_determiner)
                 && with_lowercase(token_at(text, starts, ends, phrase_start), |w| w == "mañana")))
     {
@@ -73,6 +76,7 @@ fn cached_day_phrase_at(text: &str, starts: &[u32], ends: &[u32], triggers: &[bo
     }
     if lo > 0
         && phrase_start - lo == 4
+        && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
         && with_lowercase(token_at(text, starts, ends, lo - 1), |w| {
             crate::lang_model::is_time_modifier(w) && (w != "final" || in_window_ctx(lo - 1))
         })
@@ -208,7 +212,9 @@ pub(crate) fn extend_clock_tail(
     }
     let mut new_hi = hi;
     for _ in 0..6 {
-        if new_hi >= starts.len() {
+        if new_hi >= starts.len()
+            || turbo_grammar::engine::lexer::in_address(text, starts[new_hi] as usize, ends[new_hi] as usize)
+        {
             break;
         }
         let tail = with_lowercase(token_at(text, starts, ends, new_hi), |l| {
@@ -243,6 +249,9 @@ pub(crate) fn extend_clock_head(text: &str, starts: &[u32], ends: &[u32], lo: us
             break;
         }
         let k = new_lo - 1;
+        if turbo_grammar::engine::lexer::in_address(text, starts[k] as usize, ends[k] as usize) {
+            break;
+        }
         let chain = token_has_digit(text, starts, ends, k)
             || with_lowercase(token_at(text, starts, ends, k), |l| {
                 matches!(l, "a" | "cuarto" | "en" | "la" | "las" | "media" | "menos" | "punto" | "y")
@@ -254,6 +263,7 @@ pub(crate) fn extend_clock_head(text: &str, starts: &[u32], ends: &[u32], lo: us
         new_lo -= 1;
     }
     if new_lo > 0
+        && !turbo_grammar::engine::lexer::in_address(text, starts[new_lo - 1] as usize, ends[new_lo - 1] as usize)
         && token_is(text, starts, ends, new_lo - 1, "entre")
         && (token_has_digit(text, starts, ends, new_lo)
             || token_is(text, starts, ends, new_lo, "la")

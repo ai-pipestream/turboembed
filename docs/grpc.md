@@ -104,8 +104,9 @@ itself.
 | `--otlp-endpoint URL` | Export OpenTelemetry traces over OTLP to `URL` (`http://`, or `https://` with `http/protobuf`), or set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` / `OTEL_EXPORTER_OTLP_ENDPOINT`. | Off. |
 | `--otlp-protocol PROTO` | OTLP wire protocol: `http/protobuf` (default) or `grpc` (`http://` only), or set `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` / `OTEL_EXPORTER_OTLP_PROTOCOL`. | `http/protobuf`. |
 | `--batching SETTINGS` | Gather concurrent `ModelInfer` calls of a model into one device batch: `[model=NAME,]max_queue_delay_us=N[,preferred_batch_sizes=A:B:C][,max_queued_rows=N]`; repeat for more models (Request batching). | Off: every call takes its own session. |
-| `--config FILE` | Declarative JSON file listing served models (`models` array with `bundle`, `device`, `sessions`, optional `name`, `precision`, `max_batch`, `max_seq`, `batching`), an optional default `batching`, and optional analysis `profiles` ([grpc-analysis.md](grpc-analysis.md), Configured profiles; a file of profiles alone serves the models the flags name). Read once at startup, and not again for a request. Refused when missing, not a regular file, not JSON, or larger than `--max-message-bytes`. Unknown keys, and a model or batching target also given by `--model` or `--batching`, are refused. A flag that does not name that model leaves the file's values in place. Replaces `TURBO_KSERVE_CONFIG`. | Off. |
-| `--model SETTINGS` | One served model; repeat for more. | At least one model (from `--config`, `--model`, or `--bundle-dir`) is required unless `--admin` or `--zoo` is set. |
+| `--config FILE` | Declarative JSON file listing served models (`models` array with `bundle` or `id`, `device`, `sessions`, optional `name`, `precision`, `max_batch`, `max_seq`, `batching`), an optional default `batching`, and optional analysis `profiles` ([grpc-analysis.md](grpc-analysis.md), Configured profiles; a file of profiles alone serves the models the flags name). Read at startup, and again on SIGHUP or an admin `ReloadConfig` call (Reloading the config file, below), never for a request. Refused when missing, not a regular file, not JSON, or larger than `--max-message-bytes`. Unknown keys, and a model or batching target also given by `--model` or `--batching`, are refused. A flag that does not name that model leaves the file's values in place. Replaces `TURBO_KSERVE_CONFIG`. | Off. |
+| `--model SETTINGS` | One served model; repeat for more. Its `id` setting, in place of `bundle`, names a zoo encoder bundle or a catalogue recipe the server fetches or seals before it starts (docs/kserve.md, Serving a model by id). | At least one model (from `--config`, `--model`, or `--bundle-dir`) is required unless `--admin` or `--zoo` is set. |
+| `--accept-terms` | Startup accept-first models (by `id`, or by `bundle` or package path when `--catalog-dir` is set) record missing acceptable terms for `--catalog-user`, else `$USER`, in the catalog's acceptance file instead of refusing (docs/kserve.md, Serving a model by id; docs/grpc-catalog.md). It has no variable; `LoadBundle` ignores it. | Off: such a model is served only once accepted. |
 | `--bundle-dir DIR` | Discover immediate child directories containing `manifest.json` and serve each on `--bundle-device` with 1 session unless overridden by an explicit `--model` or `--config` model of the same name. | Off. |
 | `--bundle-device DEVICE` | The device `--bundle-dir` serves on, as `device` takes it (`cpu`, `cuda:0`, ...). Needs `--bundle-dir`. | Runtime device 0, refused when its number has moved (Device names and indices). |
 | `--max-message-bytes N` | The largest request message read; a larger one is refused with `RESOURCE_EXHAUSTED` before it is read. | 64 MiB. |
@@ -117,7 +118,7 @@ itself.
 | `--catalog-index FILE` | The zoo index the catalog serves. Needs `--catalog-dir`. | The built-in index. |
 | `--catalog-store URL` | The store installs read first and fill: `file:///dir` or `s3://bucket/prefix` (docs/grpc-catalog.md). Needs `--catalog-dir`. | No store: each file is fetched from its address. |
 | `--catalog-data DIR` | A persistent data directory several servers may share, in place of `--catalog-store`: the store, with a `public/` side clients may read directly, and the licence acceptances (docs/grpc-catalog.md, The data directory). Needs `--catalog-dir`. | No data directory. |
-| `--catalog-user USER` | Catalog user checked for startup `--model`, `--config` and `--bundle-dir` loads whose licence requires acceptance (such as `CC-BY-NC-SA-4.0` GLiREL packages). Needs `--catalog-dir`. | No startup user: accept-first loads at startup are refused. |
+| `--catalog-user USER` | Catalog user checked for startup `--model`, `--config` and `--bundle-dir` loads whose licence requires acceptance (such as `CC-BY-NC-SA-4.0` GLiREL packages), and for `--model id=...` resolution when set. Needs `--catalog-dir`. Combined with `--accept-terms`, missing acceptances are recorded for `USER` instead of `$USER`. | No startup user: accept-first `bundle=` / package loads refuse unless `--accept-terms` is set; `--model id=...` uses `$USER`. |
 | `--zoo` | Zoo mode (docs/grpc-catalog.md, Zoo mode): any caller records an acceptance and installs, a `ReadModelFile` of a permitted artifact not yet installed fetches it first, and the server may start with zero models. Needs `--catalog-dir`. | Off. |
 | `--catalog-prefetch permissive` | Install every permissive artifact in the background at start (docs/grpc-catalog.md, Prefetch). Needs `--catalog-dir`. | Off. |
 | `--training-dir PATH` | The directory static models are trained into, one sealed bundle per child, made when it does not exist (docs/grpc-training.md). | No training directory: every training call but `ListTeachers`, `TrainComponent` and a `StreamingTraining` component job refuses with `UNIMPLEMENTED`. |
@@ -284,6 +285,75 @@ turbo-kserve
 The library's own variables apply as well: `TURBO_AUTOTUNE_CACHE`, the
 tuner's disk cache (docs/autotune.md), and each backend's (its page
 under `docs/`).
+
+### Reloading the config file
+
+A server started with `--config` reads the file again when it gets
+SIGHUP, or an admin `ReloadConfig` call (docs/grpc-analysis.md), and
+serves what the file lists now, with no request refused for it:
+
+```
+kill -HUP "$(pidof turbo-kserve)"
+```
+
+- **What changes.** A model the file adds is loaded. A model whose
+  settings changed (`bundle` or `id`, `device`, `sessions`, `precision`,
+  `max_batch`, `max_seq`, or the batching it takes), or whose `bundle`
+  path now resolves to another directory (a link pointed at a new
+  bundle), is replaced. A model the file no longer lists stops serving.
+  Every other model keeps its load, untouched. A bundle rewritten in
+  place, in the same directory, is not a change: give the new bundle a
+  directory of its own and point the file, or a link, at it.
+- **Load, warm, swap.** Each new load is made beside what serves, and
+  each of its sessions runs one short pass, so first-run setup happens
+  before any request and a bundle that loads but cannot run is refused.
+  Then every change is swapped in at once. A request that already holds
+  a replaced or dropped load, a batch it gathered included, finishes on
+  it, and its sessions are released after the last of them; requests
+  after the swap reach the new load. `ServerReady` and the health service
+  stay `SERVING` throughout, and a replaced model keeps its metrics
+  series ([metrics.md](metrics.md)), so its counters carry on. GLiNER and
+  relation packages are loaded, not warmed.
+- **All or nothing.** A file that does not read, a failed load or warm, a
+  profile that does not pass against the models the file would serve
+  (grpc-analysis.md, Configured profiles), or a served list that a
+  `LoadBundle` or `UnloadBundle` call moved while the reload loaded
+  (`TURBO_E_INVALID_STATE`; reload again) changes nothing: the old loads
+  keep serving. A file that would leave no model on a server started
+  without `--admin` or `--zoo`, or more models than `max_loaded_models`
+  (`TURBO_E_CAPACITY`), is refused by its count before anything loads. SIGHUP logs `turbo-kserve: reload refused,
+  nothing changed: ` and the reason; `ReloadConfig` answers with its
+  `turbo-code` (docs/kserve.md, Errors), such as `TURBO_E_BUNDLE_NOT_FOUND`
+  for a bundle that is not there and `TURBO_E_INVALID_ARGUMENT` for a file
+  that does not read. A reload that serves logs `turbo-kserve: reloaded:
+  added A; replaced B; removed C; unchanged D` (`none` for an empty list),
+  and `ReloadConfig` answers the same lists and the configured profiles
+  served.
+- **Only the file's models.** The flags are not read again: `--batching`
+  entries still join the file's, and a target both name is refused. A name
+  `--model` or `--bundle-dir` serves may not appear in the file. A file
+  model that `UnloadBundle` stopped is loaded again; one that a
+  `LoadBundle` registered again under its name is refused until it is
+  unloaded or renamed in the file. A changed default `batching` replaces
+  every file model that takes it; a model from the flags or `LoadBundle`
+  keeps its batcher until it is loaded again.
+- **One at a time.** Reloads run one after another, and one asked for
+  while the start still loads its models is refused with
+  `TURBO_E_INVALID_STATE`; a SIGHUP then is taken once the start is done.
+- **Device room.** Every model a reload adds or replaces is loaded and
+  warmed beside what serves before the one swap, so until it lands the
+  devices hold every served model and every new load of the file. Leave
+  room for both. `max_loaded_models` counts the served list after the
+  swap, not those loads.
+- **A stop wins.** Once SIGTERM or SIGINT starts the stop, a reload loads
+  nothing more and never swaps in (`TURBO_E_INVALID_STATE`, the server is
+  stopping). A load already under way finishes first, since the library
+  has no way to stop a load part way, and the process exits after it.
+
+Without `--config` the server does not handle SIGHUP, which then ends the
+process as it would any program. Windows has no SIGHUP: there
+`ReloadConfig` reloads. The light build (docs/kserve-lite.md) reloads on
+SIGHUP only.
 
 ## The service
 

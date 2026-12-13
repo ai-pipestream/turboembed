@@ -115,3 +115,23 @@ fn a_load_finishing_after_unload_cannot_publish_metrics() {
     removed.loaded.get().unwrap().series.ran(1, std::time::Duration::ZERO, false);
     assert!(scrape().lines().any(|line| line == "turbo_kserve_model_run_failures_total{model=\"x\"} 0"));
 }
+
+#[test]
+fn startup_catalog_user_composes_catalog_user_and_accept_terms() {
+    let env = |user: Option<&str>, username: Option<&str>| {
+        let (user, username) = (user.map(str::to_owned), username.map(str::to_owned));
+        move |k: &str| match k {
+            "USER" => user.clone(),
+            "USERNAME" => username.clone(),
+            _ => None,
+        }
+    };
+    // Explicit `--catalog-user` always wins, with or without `--accept-terms`.
+    assert_eq!(State::startup_catalog_user_with(Some("bob"), false, env(Some("alice"), None)).as_deref(), Some("bob"));
+    assert_eq!(State::startup_catalog_user_with(Some("bob"), true, env(Some("alice"), None)).as_deref(), Some("bob"));
+    // Without `--catalog-user`, `$USER` / `$USERNAME` applies only when `--accept-terms` is set.
+    assert_eq!(State::startup_catalog_user_with(None, false, env(Some("alice"), None)), None);
+    assert_eq!(State::startup_catalog_user_with(None, true, env(Some("alice"), None)).as_deref(), Some("alice"));
+    assert_eq!(State::startup_catalog_user_with(None, true, env(Some(""), Some("win"))).as_deref(), Some("win"));
+    assert_eq!(State::startup_catalog_user_with(None, true, env(None, None)), None);
+}

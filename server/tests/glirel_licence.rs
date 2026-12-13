@@ -238,3 +238,143 @@ async fn startup_gates_non_commercial_glirel_packages_on_catalog_and_catalog_use
     .unwrap_err();
     assert!(cli_err.contains("--catalog-user needs --catalog-dir"), "{cli_err}");
 }
+
+#[tokio::test]
+async fn startup_accept_terms_composes_with_catalog_user_for_glirel_and_bundles() {
+    let scratch = Scratch::at(std::env::temp_dir().join(format!("turbo-glirel-accept-terms-{}", std::process::id())));
+    let nc_pkg = scratch.join("nc-glirel");
+    fixture::write_sealed(&nc_pkg, "CC-BY-NC-SA-4.0", 128, 512);
+    let nd_pkg = scratch.join("nd-glirel");
+    fixture::write_unsealed(&nd_pkg, "CC-BY-ND-4.0", 128, 512);
+
+    // Copy tiny-bert-bundle and mark it CC-BY-SA-4.0 to exercise state/load.rs too.
+    let sa_bundle = scratch.join("sa-bundle");
+    std::fs::create_dir_all(sa_bundle.join("weights")).unwrap();
+    std::fs::create_dir_all(sa_bundle.join("reference")).unwrap();
+    let tiny = common::tiny();
+    for p in ["tokenizer.json", "weights/model.safetensors", "reference/reference.safetensors"] {
+        std::fs::copy(tiny.join(p), sa_bundle.join(p)).unwrap();
+    }
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(tiny.join("manifest.json")).unwrap()).unwrap();
+    manifest["model"]["license"] = "CC-BY-SA-4.0".into();
+    manifest["model"]["license_class"] = "CLASS_SHARE_ALIKE".into();
+    std::fs::write(sa_bundle.join("manifest.json"), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+
+    let cpu_idx = common::cpu();
+    let model_cfg = |name: &str, path: &std::path::Path| ModelConfig {
+        name: Some(name.into()),
+        bundle: path.to_string_lossy().into_owned(),
+        device: Device::Index(cpu_idx),
+        precision: turbo::TURBO_PRECISION_MODEL,
+        max_batch: 0,
+        max_seq: 0,
+        sessions: 1,
+    };
+
+    // 1. Even with --accept-terms, accept-first GLiREL still requires --catalog-dir.
+    let no_cat = Server::start(
+        "127.0.0.1:0".parse().unwrap(),
+        vec![model_cfg("glirel", &nc_pkg)],
+        MAX,
+        Serve { accept_terms: true, ..Serve::default() },
+    )
+    .await
+    .unwrap();
+    let err = no_cat.load().await.expect_err("accept_terms without catalog must refuse GLiREL");
+    assert!(err.contains("CC-BY-NC-SA-4.0") && err.contains("--catalog-dir"), "{err}");
+    no_cat.stop().await;
+
+    // 2. With --catalog-dir, --catalog-user alice, and --accept-terms, both an
+    //    accept-first GLiREL package and a CC-BY-SA-4.0 bundle record alice's
+    //    acceptances and load; LoadBundle for unaccepted bob still refuses.
+    let home = scratch.join("zoo-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let accepting = Server::start(
+        "127.0.0.1:0".parse().unwrap(),
+        vec![model_cfg("glirel", &nc_pkg), model_cfg("sa", &sa_bundle)],
+        MAX,
+        Serve {
+            admin: true,
+            catalog: Some(test_catalog(home.clone())),
+            catalog_user: Some("alice".into()),
+            accept_terms: true,
+            ..Serve::default()
+        },
+    )
+    .await
+    .unwrap();
+    accepting.load().await.expect("--accept-terms records acceptances for --catalog-user");
+    let acceptances = Acceptances::load(&home.join("acceptances.json")).unwrap();
+    let alice = "alice".parse().unwrap();
+    assert!(acceptances.has(&alice, &turbo_zoo::Requirement::of(Licence::CcByNcSa40).unwrap()));
+    assert!(acceptances.has(&alice, &turbo_zoo::Requirement::of(Licence::CcBySa40).unwrap()));
+
+    let mut analysis = AnalysisServiceClient::connect(format!("http://{}", accepting.local_addr())).await.unwrap();
+    let bob_rpc = analysis.load_bundle(load_request("nc-bob-rpc", &nc_pkg, "bob")).await.unwrap_err();
+    assert_eq!(common::refusal(&bob_rpc), (Code::FailedPrecondition, TURBO_E_INVALID_STATE));
+    assert!(bob_rpc.message().contains("bob has not accepted it"), "{bob_rpc:?}");
+    accepting.stop().await;
+
+    // 3. Subsequent startup without --accept-terms succeeds for alice, still refuses bob.
+    let next_alice = Server::start(
+        "127.0.0.1:0".parse().unwrap(),
+        vec![model_cfg("glirel", &nc_pkg), model_cfg("sa", &sa_bundle)],
+        MAX,
+        Serve { catalog: Some(test_catalog(home.clone())), catalog_user: Some("alice".into()), ..Serve::default() },
+    )
+    .await
+    .unwrap();
+    next_alice.load().await.expect("persisted acceptance allows restart without --accept-terms");
+    next_alice.stop().await;
+
+    let next_bob = Server::start(
+        "127.0.0.1:0".parse().unwrap(),
+        vec![model_cfg("sa", &sa_bundle)],
+        MAX,
+        Serve { catalog: Some(test_catalog(home.clone())), catalog_user: Some("bob".into()), ..Serve::default() },
+    )
+    .await
+    .unwrap();
+    let err = next_bob.load().await.expect_err("unaccepted catalog_user must refuse bundle load");
+    assert!(err.contains("bob has not accepted it"), "{err}");
+    next_bob.stop().await;
+
+    // 4. Refused licences (CC-BY-ND-4.0) are never accepted or loaded, even with --accept-terms.
+    let refused = Server::start(
+        "127.0.0.1:0".parse().unwrap(),
+        vec![model_cfg("nd", &nd_pkg)],
+        MAX,
+        Serve {
+            catalog: Some(test_catalog(home)),
+            catalog_user: Some("charlie".into()),
+            accept_terms: true,
+            ..Serve::default()
+        },
+    )
+    .await
+    .unwrap();
+    let err = refused.load().await.expect_err("CC-BY-ND-4.0 must refuse even with --accept-terms");
+    assert!(err.contains("CLASS_REFUSED"), "{err}");
+    refused.stop().await;
+
+    // 5. CLI flag parsing keeps --accept-terms and --catalog-user together.
+    let parsed = config::Args::parse_with(
+        [
+            "--listen",
+            "127.0.0.1:0",
+            "--model",
+            "id=tiny-bert-static-16,device=cpu,sessions=1",
+            "--catalog-dir",
+            "/z",
+            "--catalog-user",
+            "alice",
+            "--accept-terms",
+        ]
+        .map(String::from),
+        |_| None,
+    )
+    .unwrap();
+    assert!(parsed.accept_terms);
+    assert_eq!(parsed.catalog_user.as_deref(), Some("alice"));
+}

@@ -341,3 +341,110 @@ async fn glirel_package_cpu_and_cuda_parity_through_kserve() {
 
     server.stop().await;
 }
+
+#[tokio::test]
+async fn seeded_glirel_relations_preserve_multibyte_offsets_through_the_real_server() {
+    let pkg = fixture::package_with_core();
+    let server =
+        Server::start("127.0.0.1:0".parse().unwrap(), Vec::new(), MAX, Serve { admin: true, ..Serve::default() })
+            .await
+            .unwrap();
+    let mut client = AnalysisServiceClient::connect(format!("http://{}", server.local_addr()))
+        .await
+        .unwrap()
+        .max_decoding_message_size(MAX)
+        .max_encoding_message_size(MAX);
+    client
+        .load_bundle(LoadBundleRequest {
+            name: "glirel-mb".into(),
+            bundle: pkg.to_string_lossy().into_owned(),
+            sessions: 1,
+            device_name: Some(DeviceName { backend: DeviceBackend::Cpu as i32, ordinal: 0 }),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    // Multibyte prefix with both a 2-byte UTF-8 letter ('é') and a 4-byte
+    // astral emoji ('😀', 2 UTF-16 code units) before the English sentences.
+    let prefix = "Café 😀: ";
+    let shift = prefix.len() as u32;
+    let utf16_shift = prefix.encode_utf16().count() as u32;
+    let text = format!("{prefix}{TEXT}");
+    let prefix_tokens: Vec<(u32, u32)> = ["Café", "😀", ":"]
+        .into_iter()
+        .map(|w| {
+            let start = prefix.find(w).unwrap() as u32;
+            (start, start + w.len() as u32)
+        })
+        .collect();
+    let tok_shift = prefix_tokens.len() as u32;
+    let ascii_tokens =
+        [(0, 4), (5, 12), (13, 18), (19, 21), (22, 31), (31, 32), (33, 37), (38, 43), (44, 47), (48, 53), (53, 54)];
+    let mut tokens = prefix_tokens;
+    tokens.extend(ascii_tokens.into_iter().map(|(s, e)| (s + shift, e + shift)));
+    let mentions = [
+        (shift, shift + 4, tok_shift, tok_shift + 1, "PERSON"),
+        (shift + 13, shift + 18, tok_shift + 2, tok_shift + 3, "ORG"),
+        (shift + 22, shift + 31, tok_shift + 4, tok_shift + 5, "LOC"),
+        (shift + 33, shift + 37, tok_shift + 6, tok_shift + 7, "PERSON"),
+        (shift + 48, shift + 53, tok_shift + 9, tok_shift + 10, "ORG"),
+    ];
+    let mb_graph = graph(&text, &[(0, shift + 32), (shift + 33, text.len() as u32)], &tokens, &mentions);
+
+    let labels =
+        vec![label("founded", "PERSON", "ORG"), label("located in", "ORG", "LOC"), label("works for", "PERSON", "ORG")];
+    let (failures, complete) = run_relations(&mut client, "glirel-mb", mb_graph, labels, 0.0, true).await;
+    assert!(failures.is_empty(), "{failures:?}");
+    let (doc, rows) = extract_rows(&complete.graph);
+    assert_eq!(rows.len(), 5, "{rows:?}");
+    for (s, o, kind) in
+        [(0, 1, "founded"), (0, 1, "works for"), (1, 2, "located in"), (3, 4, "founded"), (3, 4, "works for")]
+    {
+        assert!(rows.iter().any(|r| (r.0, r.1, r.2.as_str()) == (s, o, kind)), "{rows:?}");
+    }
+
+    let entities = doc.get::<Entities>().unwrap();
+    let entity_slices: Vec<(u32, u32, &str)> =
+        entities.spans.iter().map(|(_, s)| (s.start, s.end, &text[s.start as usize..s.end as usize])).collect();
+    assert_eq!(
+        entity_slices,
+        [
+            (shift, shift + 4, "Jobs"),
+            (shift + 13, shift + 18, "Apple"),
+            (shift + 22, shift + 31, "Cupertino"),
+            (shift + 33, shift + 37, "Cook"),
+            (shift + 48, shift + 53, "Apple"),
+        ]
+    );
+    let relations = doc.get::<Relations>().unwrap();
+    for (ix, rel_span) in relations.spans.iter() {
+        let subj = entities.spans.get(relations.subject[ix.get()]);
+        let obj = entities.spans.get(relations.object[ix.get()]);
+        assert_eq!((rel_span.start, rel_span.end), (subj.start.min(obj.start), subj.end.max(obj.end)));
+    }
+    doc.get::<Evidence<Relations>>().unwrap().verify(&doc).unwrap();
+
+    // Verify UTF-8 byte offsets and UTF-16 code-unit offsets on the served layer.
+    let inspect_req = |mode: OffsetMode| InspectDocumentGraphRequest {
+        graph: complete.graph.to_vec(),
+        offsets: mode as i32,
+        ..Default::default()
+    };
+    let utf8 = client.inspect_document_graph(inspect_req(OffsetMode::Utf8)).await.unwrap().into_inner();
+    let utf16 = client.inspect_document_graph(inspect_req(OffsetMode::Utf16)).await.unwrap().into_inner();
+    fn rel_layer(resp: &TypedDocumentResult) -> &TypedLayer {
+        resp.layers.iter().find(|l| l.id == "turbo:relations").expect("turbo:relations layer")
+    }
+    let (l8, l16) = (rel_layer(&utf8), rel_layer(&utf16));
+    assert_eq!(l8.annotations.len(), 5);
+    assert_eq!(l16.annotations.len(), 5);
+    for (a8, a16) in l8.annotations.iter().zip(&l16.annotations) {
+        let s8 = &a8.spans[0];
+        let s16 = &a16.spans[0];
+        assert_eq!(s8.start - shift, s16.start - utf16_shift);
+        assert_eq!(s8.end - shift, s16.end - utf16_shift);
+    }
+
+    server.stop().await;
+}
