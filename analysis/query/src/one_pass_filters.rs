@@ -250,60 +250,10 @@ pub(crate) fn move_word_start(text: &str, starts: &[u32], ends: &[u32], lo: usiz
     }
     let words: Vec<String> = (neg..(neg + 3).min(starts.len())).map(|k| token(k).to_lowercase()).collect();
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
-    let Some(head) = (2..=words.len()).rev().find(|&k| negated_move_head(&words[..k])) else { return lo };
-    // An `ago` tail after the duration moves the point into the
-    // past, so the future move after `in` does not hold there and
-    // the window keeps its start.
-    if token(mover).eq_ignore_ascii_case("in") && ago_after_duration(text, starts, ends, neg + head) {
-        return lo;
+    match (2..=words.len()).any(|k| negated_move_head(&words[..k])) {
+        true => mover,
+        false => lo,
     }
-    mover
-}
-
-/// Whether `ago` follows the duration that starts at token `from`.
-/// The tail follows a duration unit within a short run of time words
-/// across horizontal space, as in `3 days ago`.
-fn ago_after_duration(text: &str, starts: &[u32], ends: &[u32], from: usize) -> bool {
-    let token = |k: usize| &text[starts[k] as usize..ends[k] as usize];
-    let spaced = |k: usize| {
-        text[ends[k] as usize..starts[k + 1] as usize]
-            .chars()
-            .all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
-    };
-    let unit = |k: usize| {
-        crate::lang_model::with_lowercase(token(k), |w| {
-            let w = if w == "centuries" { "century" } else { w.strip_suffix('s').unwrap_or(w) };
-            matches!(
-                w,
-                "sec"
-                    | "second"
-                    | "min"
-                    | "minute"
-                    | "hr"
-                    | "hour"
-                    | "day"
-                    | "night"
-                    | "week"
-                    | "fortnight"
-                    | "month"
-                    | "quarter"
-                    | "year"
-                    | "decade"
-                    | "century"
-            )
-        })
-    };
-    for k in from..(from + 6).min(starts.len()) {
-        if k > from && token(k).eq_ignore_ascii_case("ago") {
-            return unit(k - 1);
-        }
-        if (k > from && !spaced(k - 1))
-            || !crate::lang_model::is_time_ctx(text, starts[k] as usize, ends[k] as usize, false)
-        {
-            return false;
-        }
-    }
-    false
 }
 
 /// The lowercased words of one joined token, by the same split the
