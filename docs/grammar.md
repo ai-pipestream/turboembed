@@ -582,6 +582,11 @@ readings of their own are Dutch:
   up to 12:00. The explicit direction in `na rond 11 uur` sets a strict
   lower bound at 11:00.
 
+Like the English and Spanish keeps, the Dutch context checks drop a
+candidate that spans a web-address chunk the lexer skipped, so
+`Morgenochtend https://x.example/a om zeven uur` reads as `Morgenochtend`
+and `zeven uur`.
+
 The short forms of months and weekdays that are also words (`zo`, `di`,
 `jan`, `vrij`) need a cue before them (`op`, `van`, `tot`, `elke`) or an
 abbreviation dot.

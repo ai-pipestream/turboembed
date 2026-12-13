@@ -238,3 +238,45 @@ fn end_of_day_takes_the_named_day() {
         }
     }
 }
+
+/// A web-address chunk the lexer skips joins no two times: a candidate
+/// whose internal gap holds the chunk is dropped, so a moved day and its
+/// clock, and a weekday and its part of the day, each read alone, as the
+/// no-address controls with a visible word in the gap already do. The
+/// no-address rows still compose, a chunk without `://` and a plain word
+/// gap change nothing, and a weekday with a clock beside the chunk keeps
+/// its two readings.
+#[test]
+fn a_skipped_address_chunk_does_not_bridge_two_times() {
+    check(&[
+        (
+            "Morgenochtend https://x.example/a om zeven uur",
+            &["Morgenochtend|datetimerange|2021-06-16TMO|", "zeven uur|time|T07|"][..],
+        ),
+        ("dinsdag https://x.example/a in de morgen", &["dinsdag|date|XXXX-WXX-2|", "in de morgen|timerange|TMO|"][..]),
+        ("morgen https://x.example/a in de morgen", &["morgen|date|2021-06-16|", "in de morgen|timerange|TMO|"][..]),
+        ("vandaag https://x.example/a in de avond", &["vandaag|date|2021-06-15|", "in de avond|timerange|TEV|"][..]),
+        (
+            "morgenmiddag https://x.example/a om vijf uur",
+            &["morgenmiddag|datetimerange|2021-06-16TAF|", "vijf uur|time|T05|"][..],
+        ),
+        (
+            "dinsdagavond https://x.example/a om zes uur",
+            &["dinsdagavond|datetimerange|XXXX-WXX-2TEV|", "zes uur|time|T06|"][..],
+        ),
+        (
+            "volgende week maandag https://x.example/a in de ochtend",
+            &["volgende week maandag|date|2021-06-21|", "in de ochtend|timerange|TMO|"][..],
+        ),
+        ("woensdag https://x.example/a om drie uur", &["woensdag|date|XXXX-WXX-3|", "drie uur|time|T03|"][..]),
+        (
+            "Morgenochtend x.example/a om zeven uur",
+            &["Morgenochtend|datetimerange|2021-06-16TMO|", "zeven uur|time|T07|"][..],
+        ),
+        ("Morgenochtend gap om zeven uur", &["Morgenochtend|datetimerange|2021-06-16TMO|", "zeven uur|time|T07|"][..]),
+        ("Morgenochtend om zeven uur", &["Morgenochtend om zeven uur|datetime|2021-06-16T07|"][..]),
+        ("dinsdag in de morgen", &["dinsdag in de morgen|datetimerange|XXXX-WXX-2TMO|"][..]),
+        ("morgen in de morgen", &["morgen in de morgen|datetimerange|2021-06-16TMO|"][..]),
+        ("dinsdag om zeven uur", &["dinsdag om zeven uur|datetime|XXXX-WXX-2T07|"][..]),
+    ]);
+}
