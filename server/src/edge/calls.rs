@@ -73,7 +73,7 @@ impl Edge {
             return Err(refused(deadline_status()));
         }
         let mut metadata = HeaderMap::new();
-        for name in [PRIORITY_HEADER, GRPC_TIMEOUT_HEADER] {
+        for name in [PRIORITY_HEADER, GRPC_TIMEOUT_HEADER, crate::otel::TRACEPARENT_HEADER] {
             if let Some(value) = headers.get(name) {
                 metadata.insert(name, value.clone());
             }
@@ -296,5 +296,28 @@ mod tests {
         assert_eq!(gone.deadline.as_ref().and_then(Deadline::stop_at), Some(stop));
         let fresh = Deadline::from_headers(&headers).unwrap().stop_at().unwrap();
         assert!(fresh > stop + std::time::Duration::from_millis(20));
+    }
+
+    /// The trace context of the HTTP request rides on every gRPC call built
+    /// from it, next to the priority and the deadline.
+    #[tokio::test]
+    async fn a_built_call_carries_the_trace_context() {
+        let state = Arc::new(State::new(Vec::new(), Vec::new()));
+        let edge = Edge::new(state, None, 1 << 20, 1 << 20);
+        let mut headers = HeaderMap::new();
+        headers.insert(GRPC_TIMEOUT_HEADER, "5S".parse().unwrap());
+        let parent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+        headers.insert(crate::otel::TRACEPARENT_HEADER, parent.parse().unwrap());
+        let mut gone = Gone {
+            edge: &edge,
+            call: "/inference.GRPCInferenceService/ModelInfer",
+            start: std::time::Instant::now(),
+            deadline: None,
+            answered: true,
+        };
+        let started = edge.start_deadline(&headers, &mut gone).unwrap();
+        let call = edge.build_call("a ModelInfer", &headers, AnalyzePipelineRequest::default(), &started).unwrap();
+        let sent = call.metadata().get(crate::otel::TRACEPARENT_HEADER).and_then(|v| v.to_str().ok());
+        assert_eq!(sent, Some(parent));
     }
 }

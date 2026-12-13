@@ -99,8 +99,10 @@ itself.
 | `--bearer-token-file PATH` | File holding a bearer token authorizing read/inference RPCs (trimmed); repeat for multiple files. | Off. |
 | `--admin-bearer-token TOKEN` | Constant-time SHA-256 bearer token authorizing both read/inference and state-mutating admin RPCs; repeat for multiple tokens. | Off. |
 | `--admin-bearer-token-file PATH` | File holding an admin bearer token authorizing both read/inference and state-mutating admin RPCs (trimmed); repeat for multiple files. | Off. |
-| `--metrics-listen ADDR:PORT` | Serve metrics on `GET /metrics` over HTTP, in the Prometheus text format (`0.0.4`) or OpenMetrics as the scraper asks ([metrics.md](metrics.md)). | Off. |
-| `--http-listen ADDR:PORT` | Answer the HTTP/JSON routes for outside callers, `POST /v1/embeddings` and `GET /v1/models` in the OpenAI spelling, `POST /v1/rerank` in the Cohere and Jina spelling and `POST /v1/chunks`, each an adapter over a gRPC call, under this server's TLS and bearer tokens ([http-json.md](http-json.md)). | Off. |
+| `--metrics-listen ADDR:PORT` | Serve metrics on `GET /metrics` over HTTP, in the Prometheus text format (`0.0.4`) or OpenMetrics as the scraper asks ([metrics.md](metrics.md)), plus plain-text HTTP probes on `GET /livez` and `GET /readyz`. | Off. |
+| `--http-listen ADDR:PORT` | Answer the HTTP/JSON routes for outside callers, `POST /v1/embeddings` and `GET /v1/models` in the OpenAI spelling, `POST /v1/rerank` in the Cohere and Jina spelling and `POST /v1/chunks`, each an adapter over a gRPC call, under this server's TLS and bearer tokens ([http-json.md](http-json.md)), plus unauthenticated `GET /livez` and `GET /readyz` probes. | Off. |
+| `--otlp-endpoint URL` | Export OpenTelemetry traces over OTLP to `URL` (`http://`, or `https://` with `http/protobuf`), or set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` / `OTEL_EXPORTER_OTLP_ENDPOINT`. | Off. |
+| `--otlp-protocol PROTO` | OTLP wire protocol: `http/protobuf` (default) or `grpc` (`http://` only), or set `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` / `OTEL_EXPORTER_OTLP_PROTOCOL`. | `http/protobuf`. |
 | `--batching SETTINGS` | Gather concurrent `ModelInfer` calls of a model into one device batch: `[model=NAME,]max_queue_delay_us=N[,preferred_batch_sizes=A:B:C][,max_queued_rows=N]`; repeat for more models (Request batching). | Off: every call takes its own session. |
 | `--config FILE` | Declarative JSON file listing served models (`models` array with `bundle`, `device`, `sessions`, optional `name`, `precision`, `max_batch`, `max_seq`, `batching`), an optional default `batching`, and optional analysis `profiles` ([grpc-analysis.md](grpc-analysis.md), Configured profiles; a file of profiles alone serves the models the flags name). Read once at startup, and not again for a request. Refused when missing, not a regular file, not JSON, or larger than `--max-message-bytes`. Unknown keys, and a model or batching target also given by `--model` or `--batching`, are refused. A flag that does not name that model leaves the file's values in place. Replaces `TURBO_KSERVE_CONFIG`. | Off. |
 | `--model SETTINGS` | One served model; repeat for more. | At least one model (from `--config`, `--model`, or `--bundle-dir`) is required unless `--admin` or `--zoo` is set. |
@@ -382,6 +384,40 @@ Bind it to loopback or a trusted internal interface. Every family, its
 labels, and the convention they follow are in [metrics.md](metrics.md):
 gRPC calls by method and status, and per served model the wait for a
 session apart from the device time of each forward pass.
+
+Both `--metrics-listen` and `--http-listen` also serve unauthenticated,
+plain-text HTTP health probes with no model data in the response:
+`GET /livez` returns `200 OK` (`ok`) while the process is up;
+`GET /readyz` returns `200 OK` (`ready`) under the same truth as
+`ServerReady` (not draining and every configured model loaded) and
+`503 Service Unavailable` (`not ready`) while loading or draining;
+`GET /readyz?model=NAME` answers the same truth as `ModelReady` for one
+served model.
+
+Optional OpenTelemetry trace export over OTLP is off by default and
+enabled with `--otlp-endpoint URL` (or
+`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` / `OTEL_EXPORTER_OTLP_ENDPOINT`)
+and `--otlp-protocol http/protobuf|grpc` (or
+`OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` / `OTEL_EXPORTER_OTLP_PROTOCOL`;
+service name from `OTEL_SERVICE_NAME`, default `turbo-kserve`). The
+endpoint must include a host. A protocol with no endpoint leaves export
+off, and an unknown protocol is refused. gRPC export takes `http://`
+endpoints only; startup refuses `https://` with `grpc`. HTTP export to
+an `https://` endpoint needs the `catalog-http` feature; without it
+startup refuses the configuration. Incoming W3C `traceparent` metadata
+(gRPC) and
+headers (HTTP) are honored so a caller's trace continues through the
+server. A `traceparent` whose sampled flag is unset is not recorded.
+Each `ModelInfer` call
+emits a server span (`inference.GRPCInferenceService/ModelInfer`) with
+child spans for `priority_queue_wait`, `session_acquire`,
+`tokenization`, `device_execution` (carrying `device.backend`,
+`device.name`, and `batch.size`), and `result_encoding`. Span attributes
+carry `model.name`, `model.revision`, `device.backend`, `device.name`,
+`device.precision`, and `turbo.code` on failure; they never carry
+request text or vectors. Spans are encoded directly with `prost` and
+exported asynchronously over `tonic` (gRPC) or HTTP/protobuf with no
+additional external crates.
 
 Pass `--http-listen ADDR:PORT` (`TURBO_KSERVE_HTTP_LISTEN`) to answer
 the HTTP/JSON routes of [http-json.md](http-json.md) on another

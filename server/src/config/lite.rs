@@ -150,4 +150,18 @@ mod tests {
         assert_eq!(a.search_snapshot_sync, None);
         assert!(a.pii_policies.is_empty());
     }
+
+    /// Trace export is operational, not a service: the light build reads
+    /// the OTLP flags and variables as the full build does.
+    #[test]
+    fn the_light_build_keeps_otlp_trace_export() {
+        let a = parse(&format!("{BASE} --otlp-endpoint http://127.0.0.1:4317 --otlp-protocol grpc"), &[]).unwrap();
+        let otlp = a.otlp.unwrap();
+        assert_eq!((otlp.endpoint.as_str(), otlp.protocol), ("http://127.0.0.1:4317", crate::otel::OtlpProtocol::Grpc));
+        let a = parse(BASE, &[("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318"), ("OTEL_SERVICE_NAME", "lite")])
+            .unwrap();
+        let otlp = a.otlp.unwrap();
+        assert_eq!((otlp.endpoint.as_str(), otlp.service_name.as_str()), ("http://127.0.0.1:4318", "lite"));
+        assert!(refuse_flag("--otlp-endpoint").is_ok() && refuse_flag("--otlp-protocol").is_ok());
+    }
 }

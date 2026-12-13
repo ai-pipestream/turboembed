@@ -19,6 +19,7 @@ pub(crate) fn embed_members(
     loaded: &Loaded,
     slot: &Slot,
     reqs: &[&ModelInferRequest],
+    parents: &[Option<crate::otel::SpanParent>],
 ) -> Result<Vec<ModelInferResponse>> {
     let mut texts: Vec<turbo_text> = Vec::new();
     let mut spans = Vec::with_capacity(reqs.len());
@@ -33,9 +34,11 @@ pub(crate) fn embed_members(
         opts.get_or_insert(plan.opts);
     }
     let opts = opts.ok_or_else(|| Failure::new(TURBO_E_INTERNAL, 0, "a batch of no requests"))?;
+    let tok = crate::otel::SpanParent::open_all(parents, "tokenization");
     slot.session.write_text(&texts, &opts)?;
     // Read before the run, which holds the session's result.
     let tokens = slot.session.row_tokens(texts.len())?;
+    drop(tok);
     if tokens.len() != texts.len() {
         return Err(Failure::new(
             TURBO_E_INTERNAL,
@@ -43,15 +46,26 @@ pub(crate) fn embed_members(
             format!("{} row token counts for {} texts", tokens.len(), texts.len()),
         ));
     }
+    let mut exec = crate::otel::SpanParent::open_all(parents, "device_execution");
+    for span in &mut exec {
+        span.attr_str("device.backend", loaded.device_label.backend);
+        span.attr_str("device.name", loaded.device_label.device.to_string());
+        span.attr_int("batch.size", texts.len() as i64);
+    }
     let result = slot.run(texts.len())?;
+    drop(exec);
     let (info, data) = respond::read_all(&result)?;
     drop(result);
-    reqs.iter()
+    let enc = crate::otel::SpanParent::open_all(parents, "result_encoding");
+    let answers: Result<Vec<_>> = reqs
+        .iter()
         .zip(spans)
         .map(|(req, span)| {
             let counts = row_tokens::row_counts(&tokens[span.clone()], span.len())?;
             let (info, data) = respond::rows_of(&info, &data, span)?;
             respond::embed(served, loaded, req.id.clone(), &info, respond::Rows::Text(counts), data)
         })
-        .collect()
+        .collect();
+    drop(enc);
+    answers
 }

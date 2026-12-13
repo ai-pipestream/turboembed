@@ -28,7 +28,7 @@ mod embeddings;
 mod error;
 pub(crate) mod json;
 mod listen;
-mod models;
+pub(crate) mod models;
 mod rerank;
 
 use std::net::SocketAddr;
@@ -183,6 +183,9 @@ impl Edge {
 
     pub(super) async fn answer(&self, req: Request<Body>) -> Response<Body> {
         let (parts, body) = req.into_parts();
+        if let Some(probe) = crate::probes::check(&self.state, parts.uri.path(), parts.uri.query()) {
+            return probe_response(&parts.method, probe);
+        }
         let route = Route::of(&parts.method, parts.uri.path());
         let call = route.grpc_path();
         if let Some(auth) = &self.auth
@@ -328,6 +331,26 @@ fn ok(json: String) -> Response<Body> {
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, JSON)
         .body(Body::from(json))
+        .expect("static header names and values")
+}
+
+fn probe_response(method: &Method, probe: crate::probes::ProbeReply) -> Response<Body> {
+    if *method != Method::GET && *method != Method::HEAD {
+        return Response::builder()
+            .status(StatusCode::METHOD_NOT_ALLOWED)
+            .header(header::CONTENT_TYPE, crate::probes::PLAIN)
+            .header(header::ALLOW, "GET, HEAD")
+            .body(Body::from("method not allowed\n"))
+            .expect("static header names and values");
+    }
+    // HEAD carries the GET body's length and no bytes, same as the metrics listener.
+    let len = probe.body.len();
+    let body = if *method == Method::HEAD { Body::empty() } else { Body::from(probe.body) };
+    Response::builder()
+        .status(StatusCode::from_u16(probe.status).expect("valid probe status"))
+        .header(header::CONTENT_TYPE, crate::probes::PLAIN)
+        .header(header::CONTENT_LENGTH, len)
+        .body(body)
         .expect("static header names and values")
 }
 
