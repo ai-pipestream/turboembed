@@ -163,6 +163,39 @@ fn spelled_minutes_keep_the_percent_refusal_after_them() {
 }
 
 #[test]
+fn signed_long_spelled_minutes_read_the_full_minute_and_refuse_a_percent() {
+    let lunes = rows("lunes");
+    for (minutes, timex) in [
+        ("treinta y cinco", "XXXX-WXX-1T02:35"),
+        ("cuarenta y cinco", "XXXX-WXX-1T02:45"),
+        ("cincuenta y cinco", "XXXX-WXX-1T02:55"),
+    ] {
+        for (sign, modifier) in [(">", "after"), (">=", "since"), ("<", "before"), ("<=", "until")] {
+            let plain = format!("lunes {sign} las dos y {minutes}");
+            assert_eq!(
+                rows(&plain),
+                [(plain.clone(), TimeKind::DateTimeRange, timex.to_owned(), modifier.to_owned())],
+                "{plain}"
+            );
+            let counted = rows(&format!("{plain} personas"));
+            assert_eq!(counted, lunes, "{plain} personas");
+            for tail in ["%", "por ciento", "por cien"] {
+                assert_eq!(rows(&format!("{plain} {tail}")), counted, "{plain} {tail}");
+            }
+        }
+    }
+    // The same phrase on a digit hour and on the singular hour.
+    for plain in ["lunes > las 2 y treinta y cinco", "lunes > la una y treinta y cinco"] {
+        let plain_rows = rows(plain);
+        assert_eq!(plain_rows.len(), 1, "{plain}");
+        assert_eq!(plain_rows[0].0, plain, "{plain}");
+        for tail in ["%", "por ciento", "por cien"] {
+            assert_eq!(rows(&format!("{plain} {tail}")), lunes, "{plain} {tail}");
+        }
+    }
+}
+
+#[test]
 fn a_signed_bare_hour_accepts_an_exact_por_favor_tail() {
     for plain in ["lunes > las 3", "lunes >= las 3", "lunes < las 3", "lunes <= las 3"] {
         let plain_rows = rows(plain);
