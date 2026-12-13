@@ -12,9 +12,9 @@ use crate::one_pass_types::QueryComparisonOp;
 /// Resolves relational comparison cues (optionally across a determiner) and
 /// leading `no`/`not` negations around a temporal filter.
 ///
-/// Returns `None` when the operand resolved to no epoch bound and no
-/// duration: a relation around it binds no bound, so no filter can stand
-/// and the mention stays free text.
+/// Returns `None` when the operand anchors nothing while the row still
+/// claims a bound-style cue (a relation, an approximation, or a range):
+/// no filter can stand and the mention stays free text.
 pub(crate) fn enrich_temporal(
     src: &str,
     toks: &[Span],
@@ -234,27 +234,35 @@ fn duration_suffix(src: &str, toks: &[Span], span: Span) -> Option<(Span, QueryC
     Some((Span::new(span.start, cue.end), op))
 }
 
+/// Whether a temporal filter anchors nothing: no epoch bound, no
+/// duration, and not a recurrence, which has no epoch bound by nature.
+fn anchors_nothing(t: &TemporalFilter) -> bool {
+    let unbound = t.start_epoch_seconds.is_none() && t.end_epoch_seconds.is_none();
+    t.kind != TimeKind::Set && unbound && t.duration_ms.is_none()
+}
+
+/// Whether an unanchored filter must stand down because its row still
+/// claims a bound-style cue: a folded relation, an approximation, or a
+/// range kind. A plain unresolved date carries no cue and keeps its row.
+pub(crate) fn is_unanchored(t: &TemporalFilter) -> bool {
+    if !anchors_nothing(t) {
+        return false;
+    }
+    if t.kind == TimeKind::DateRange {
+        return true;
+    }
+    matches!(t.modifier.relation, Relation::Before | Relation::Until | Relation::Since | Relation::After)
+        || matches!(t.modifier.relation, Relation::More | Relation::Less | Relation::Approx)
+}
+
 fn relate_temporal(
     src: &str,
     toks: &[Span],
     val_span: Span,
     mut t: TemporalFilter,
 ) -> Option<(Span, QueryComparisonOp, TemporalFilter)> {
-    // An operand anchors a relation only with an epoch bound or a length.
-    // A date that never resolved, such as the impossible date 2026-02-30,
-    // has neither: a relation around it binds nothing, so no filter stands
-    // and the mention stays free text, as for 2026-13-45. A recurrence
-    // carries no epoch bound by nature and keeps its relation.
-    let unanchored = t.kind != TimeKind::Set
-        && t.start_epoch_seconds.is_none()
-        && t.end_epoch_seconds.is_none()
-        && t.duration_ms.is_none();
-    if unanchored
-        && matches!(
-            t.modifier.relation,
-            Relation::Before | Relation::Until | Relation::Since | Relation::After | Relation::More | Relation::Less
-        )
-    {
+    // A bound-style cue on an operand that anchors nothing binds nothing: the mention stays free text (is_unanchored).
+    if is_unanchored(&t) {
         return None;
     }
     if let Some(op) = existing_temporal_op(&t) {
@@ -302,14 +310,12 @@ fn relate_temporal(
         }
     }
     // A directional word or sign, also across a determiner (`<= the 1990s`),
-    // makes a one-sided bound. An unanchored operand binds nothing: the cue
-    // reaches only as text, so no filter stands and the mention stays free
-    // text, as the folded-relation guard above already provides.
+    // makes a one-sided bound; an operand that anchors nothing stands down.
     if let Some((cue_start, kind)) = find_directional_cue(src, toks, val_span, t.kind) {
         if t.kind == TimeKind::Duration && t.duration_ms.is_none() {
             return Some((val_span, QueryComparisonOp::Eq, t));
         }
-        if unanchored {
+        if anchors_nothing(&t) {
             return None;
         }
         let op = apply_boundary(&mut t, kind);
@@ -318,7 +324,7 @@ fn relate_temporal(
     if t.kind != TimeKind::Duration
         && let Some((cue_end, kind)) = find_directional_suffix(src, toks, val_span, t.kind)
     {
-        if unanchored {
+        if anchors_nothing(&t) {
             return None;
         }
         let op = apply_boundary(&mut t, kind);

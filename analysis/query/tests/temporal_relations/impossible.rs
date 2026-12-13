@@ -2,7 +2,7 @@ use super::*;
 
 /// An impossible date never resolves to an epoch bound, and a prefix or
 /// suffix relation around it binds nothing: no filter stands and the whole
-/// query stays free text, as for `2026-13-45` (`#3800`).
+/// query stays free text, as for `2026-13-45`.
 #[test]
 fn relations_on_an_impossible_date_leave_free_text() {
     let english = on_2026_07_14();
@@ -28,7 +28,7 @@ fn relations_on_an_impossible_date_leave_free_text() {
 /// A relation carries across a determiner to a resolvable date, but an
 /// impossible date binds nothing on either side of one: a word, two- or
 /// three-word cue, or a sign before `the`/`el`/`la` leaves no filter and
-/// the mention stays free text, in English and in Spanish (`#3800`).
+/// the mention stays free text, in English and in Spanish.
 #[test]
 fn prefix_relations_across_a_determiner_on_an_impossible_date_leave_free_text() {
     let english = on_2026_07_14();
@@ -76,7 +76,7 @@ fn prefix_relations_across_a_determiner_on_an_impossible_date_leave_free_text() 
 
 /// A trailing relation phrase binds nothing on an impossible date either,
 /// with or without a determiner before it: no filter stands and the whole
-/// query stays free text (`#3800`).
+/// query stays free text.
 #[test]
 fn suffix_relations_on_an_impossible_date_leave_free_text() {
     let english = on_2026_07_14();
@@ -103,7 +103,7 @@ fn suffix_relations_on_an_impossible_date_leave_free_text() {
 /// The same surfaces on a resolvable date, a duration anchor, a recurrence
 /// and a bare valid day keep their filter, comparison, bound and relation:
 /// the fix drops only the relation on an operand with no epoch bound and
-/// no duration (`#3800`).
+/// no duration.
 #[test]
 fn determiner_relations_on_resolvable_operands_keep_their_filter() {
     use QueryComparisonOp::{Gt, Gte, Lt, Range};
