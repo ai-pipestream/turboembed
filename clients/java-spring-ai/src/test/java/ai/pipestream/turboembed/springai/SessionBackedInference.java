@@ -41,6 +41,7 @@ class SessionBackedInference extends GRPCInferenceServiceGrpc.GRPCInferenceServi
     private final AtomicInteger metadataCalls = new AtomicInteger();
     private volatile Map<String, String> metadataProperties;
     private volatile Status metadataFailure;
+    private volatile Status inferFailure;
     private volatile LongUnaryOperator tokensForRows = rows -> rows * 3 + 1;
 
     SessionBackedInference(TurboSession embedSession, TurboSession rerankSession) {
@@ -57,6 +58,12 @@ class SessionBackedInference extends GRPCInferenceServiceGrpc.GRPCInferenceServi
     /** Fails every {@code ModelMetadata} call with {@code status}. */
     SessionBackedInference withMetadataFailure(Status status) {
         this.metadataFailure = status;
+        return this;
+    }
+
+    /** Fails embed {@code ModelInfer} calls with {@code status} after recording the run size; null clears it. */
+    SessionBackedInference withInferFailure(Status status) {
+        this.inferFailure = status;
         return this;
     }
 
@@ -141,6 +148,10 @@ class SessionBackedInference extends GRPCInferenceServiceGrpc.GRPCInferenceServi
         }
         List<String> texts = rows(request.getInputs(0));
         embedBatches.add(texts.size());
+        Status failure = inferFailure;
+        if (failure != null) {
+            throw failure.asRuntimeException();
+        }
         float[][] vectors = embedSession.embed(texts);
         int dim = vectors[0].length;
         ByteBuffer buf = ByteBuffer.allocate(texts.size() * dim * Float.BYTES).order(ByteOrder.LITTLE_ENDIAN);

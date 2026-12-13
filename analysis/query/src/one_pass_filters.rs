@@ -132,6 +132,9 @@ pub(crate) fn prev_tokens<'a>(
     let idx = toks.partition_point(|s| s.end <= before_start);
     let preceding = |offset: usize, end: u32| -> PrevToken<'a> {
         let sp = toks[idx.checked_sub(offset)?];
+        if turbo_grammar::engine::lexer::in_address(src, sp.start as usize, sp.end as usize) {
+            return None;
+        }
         let gap = &src[sp.end as usize..end as usize];
         gap.chars()
             .all(|ch| ch.is_whitespace() && !turbo_unicode::whitespace::is_line_break(ch as u32))
@@ -158,7 +161,7 @@ fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, Stri
     let mut words: Vec<(u32, String)> = Vec::new();
     let mut next_start = before_start;
     for sp in cue_prefix.into_iter().chain(toks[..idx].iter().rev().copied()) {
-        if words.len() >= 3 {
+        if words.len() >= 3 || turbo_grammar::engine::lexer::in_address(src, sp.start as usize, sp.end as usize) {
             break;
         }
         let gap = &src[sp.end as usize..next_start as usize];
@@ -277,11 +280,13 @@ pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Sp
     if let Some((at, relation)) =
         turbo_grammar::time::comparison_sign(src, val_span.start as usize, val_span.end as usize)
         && at >= floor
+        && !turbo_grammar::engine::lexer::in_address(src, at, val_span.start as usize)
         // A negated sign (`not < $50`) is left as a plain value, as a
         // negated word cue with no flip of its own is.
         && !toks[..toks.partition_point(|t| t.end as usize <= at)].last().is_some_and(|t| {
             let w = &src[t.range()];
-            w.eq_ignore_ascii_case("no") || w.eq_ignore_ascii_case("not")
+            !turbo_grammar::engine::lexer::in_address(src, t.start as usize, t.end as usize)
+                && (w.eq_ignore_ascii_case("no") || w.eq_ignore_ascii_case("not"))
         })
     {
         let op = match relation {
