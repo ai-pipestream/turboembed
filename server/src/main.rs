@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use turbo_kserve::catalog::Catalog;
-use turbo_kserve::config::{Args, USAGE};
+use turbo_kserve::config::{Args, ModelConfig, USAGE};
 #[cfg(feature = "full")]
 use turbo_kserve::pii_policy::PolicyFiles;
 use turbo_kserve::probe::{self, HEALTH_USAGE, Probe};
@@ -53,6 +53,35 @@ fn catalog(dir: &str, args: &Args) -> Result<Catalog, String> {
 #[cfg(not(feature = "catalog-http"))]
 fn catalog(_dir: &str, _args: &Args) -> Result<Catalog, String> {
     Err("this turbo-kserve was built without the catalog-http feature, so it cannot fetch models".into())
+}
+
+/// `models` with each model named by id given its cached bundle, fetched
+/// and sealed first when the cache lacks it, on a blocking thread
+/// (catalog::by_id).
+#[cfg(feature = "catalog-http")]
+async fn by_id(
+    catalog: Option<Catalog>,
+    mut models: Vec<ModelConfig>,
+    args: &Args,
+) -> Result<Vec<ModelConfig>, String> {
+    let (by_id, accept_terms) = (args.by_id.clone(), args.accept_terms);
+    tokio::task::spawn_blocking(move || {
+        turbo_kserve::catalog::by_id::resolve_at_start(catalog, &mut models, &by_id, accept_terms).map(|()| models)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// A server built without `catalog-http` fetches no model.
+#[cfg(not(feature = "catalog-http"))]
+async fn by_id(_catalog: Option<Catalog>, models: Vec<ModelConfig>, args: &Args) -> Result<Vec<ModelConfig>, String> {
+    match args.by_id.first() {
+        None => Ok(models),
+        Some(m) => Err(format!(
+            "model {}: this turbo-kserve was built without the catalog-http feature, so it cannot fetch a model named by id",
+            m.name
+        )),
+    }
 }
 
 /// `turbo-kserve health ...`: one health check against a running server.
@@ -107,7 +136,7 @@ async fn main() -> ExitCode {
         argv.next();
         return health(argv).await;
     }
-    let args = match Args::parse(argv) {
+    let mut args = match Args::parse(argv) {
         Ok(a) => a,
         Err(e) => {
             eprintln!("turbo-kserve: {e}\n{USAGE}");
@@ -123,6 +152,13 @@ async fn main() -> ExitCode {
             }
         },
         None => None,
+    };
+    let models = match by_id(catalog.clone(), std::mem::take(&mut args.models), &args).await {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("turbo-kserve: {e}");
+            return ExitCode::FAILURE;
+        }
     };
     let drive = match turbo_kserve::catalog::DriveSignIn::from_vars(|k| std::env::var(k).ok()) {
         Ok(d) => d,
@@ -175,7 +211,7 @@ async fn main() -> ExitCode {
         profiles: args.profiles,
         ..Serve::default()
     };
-    let server = match Server::start(args.listen, args.models, args.max_message_bytes, serve).await {
+    let server = match Server::start(args.listen, models, args.max_message_bytes, serve).await {
         Ok(s) => s,
         Err(e) => {
             eprintln!("turbo-kserve: {e}");

@@ -386,7 +386,12 @@ static BEFORE_STARTING: &[Rule] = &[
         en::b_within_clock_working_days,
     ),
     // Bounded and modified points.
-    rr("moded_antes", MODED, &[word("antes"), node(DE), node(ADPOINT)], en::b_before),
+    rr("moded_antes", MODED, &[word("antes"), node(DE), node(ADPOINT)], |v, c| {
+        if c.after().is_some_and(|noun| c.word(noun) == "%") {
+            return None;
+        }
+        en::b_before(v, c)
+    }),
     rr("moded_anterior", MODED, &[word("anterior"), node(DE), node(ADPOINT)], en::b_before),
     rr("moded_anterior_a", MODED, &[word("anterior"), word("a"), node(ADPOINT)], en::b_before),
     rr("moded_hasta", MODED, &[word("hasta"), node(ADPOINT)], en::b_before),

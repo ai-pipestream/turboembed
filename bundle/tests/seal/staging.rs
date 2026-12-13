@@ -241,6 +241,7 @@ fn staged_hefs_require_the_recipe_calibration_digest_for_every_target() {
         ("bge-small-en-v1.5-hailo", "hailo8l"),
         ("bge-base-en-v1.5-hailo", "hailo8"),
         ("bge-base-en-v1.5-hailo", "hailo8l"),
+        ("dslim-bert-base-ner-hailo", "hailo10h"),
     ] {
         let d = scratch(&format!("staged-{recipe_name}-{target}"));
         let (mut r, upstream, bundle) = staged_ir(&d);
@@ -263,16 +264,22 @@ fn staged_hefs_require_the_recipe_calibration_digest_for_every_target() {
             "container": artifact["produced_by"]["container"],
             "settings": [format!("hw_arch={target}"), "seq=128", "heads=4", "masked=-100.0", "seed=0",
                          format!("calibration_texts={rows}"), "cut_max_abs_diff=3e-6",
-                         format!("model_optimization_config(calibration, batch_size=8, calibset_size={rows})"),
-                         "performance_param(compiler_optimization_level=max)"]
+                         format!("model_optimization_config(calibration, batch_size=8, calibset_size={rows})")]
         });
+        let optimization = artifact["produced_by"]["compiler_optimization"].as_str().unwrap_or("default");
+        if optimization == "max" {
+            report["settings"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!("performance_param(compiler_optimization_level=max)"));
+        }
         let write = |report: &Value| fs::write(&path, serde_json::to_vec(report).unwrap()).unwrap();
         write(&report);
         let e = seal::seal_staged(&mut r, &upstream, &bundle).unwrap_err();
         assert!(e.contains("calibration_sha256"), "{e}");
         assert!(path.is_file());
         let settings = report["settings"].as_array_mut().unwrap();
-        settings.push(json!("compiler_optimization=max"));
+        settings.push(json!(format!("compiler_optimization={optimization}")));
         settings.push(json!(format!("calibration_sha256={}", "0".repeat(64))));
         write(&report);
         let e = seal::seal_staged(&mut r, &upstream, &bundle).unwrap_err();

@@ -80,12 +80,34 @@ pub fn fetch_with(recipe: &Recipe, dir: &Path, consent: &Consent) -> Result<()> 
     let class = crate::licence::check_fetch_with(&recipe.manifest, consent)?;
     crate::licence::check_notice_with(recipe, consent)?;
     let mut files = serde_json::Map::new();
+    for (path, hash) in download(recipe, dir, &get)? {
+        println!("{hash}  {path}");
+        files.insert(path, hash.into());
+    }
+    let provenance = serde_json::json!({
+        "repository": repository,
+        "revision": commit,
+        "license": license,
+        "notice": recipe.notice,
+        "license_class": class,
+        "terms_accepted": recipe.notice.is_some() || class != turbo::manifest::LicenseClass::Permissive,
+        "sha256": files,
+    });
+    let text = serde_json::to_vec_pretty(&provenance).map_err(|e| e.to_string())?;
+    write_atomic(&dir.join(PROVENANCE), &text)
+}
+
+/// Every upstream file of `recipe` into `dir` at its upstream path, each
+/// asked of `get` by its address, with each path's SHA-256 in recipe
+/// order. Checks no licence: the caller has. A file already there is kept
+/// only when its hash is pinned and matches; an unpinned one is fetched
+/// again, so a directory left from another commit is never used. Fetched
+/// bytes that are not the pinned ones are refused before they are written.
+pub fn download(recipe: &Recipe, dir: &Path, get: &dyn Fn(&str) -> Result<Vec<u8>>) -> Result<Vec<(String, String)>> {
+    let mut files = Vec::new();
     for u in plan(recipe)? {
         let dest = dir.join(&u.path);
         let have = fs::read(&dest).ok().map(|b| sha256_hex(&b));
-        // A file already there is kept only when its hash is pinned and
-        // matches; an unpinned one is fetched again, so a directory left
-        // from another commit is never used.
         let hash = match (&have, &u.sha256) {
             (Some(h), Some(want)) if h == want => h.clone(),
             _ => {
@@ -100,20 +122,9 @@ pub fn fetch_with(recipe: &Recipe, dir: &Path, consent: &Consent) -> Result<()> 
                 h
             }
         };
-        println!("{hash}  {}", u.path);
-        files.insert(u.path, hash.into());
+        files.push((u.path, hash));
     }
-    let provenance = serde_json::json!({
-        "repository": repository,
-        "revision": commit,
-        "license": license,
-        "notice": recipe.notice,
-        "license_class": class,
-        "terms_accepted": recipe.notice.is_some() || class != turbo::manifest::LicenseClass::Permissive,
-        "sha256": files,
-    });
-    let text = serde_json::to_vec_pretty(&provenance).map_err(|e| e.to_string())?;
-    write_atomic(&dir.join(PROVENANCE), &text)
+    Ok(files)
 }
 
 /// A GET through an agent that keeps every request and redirect on HTTPS

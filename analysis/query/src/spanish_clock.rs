@@ -249,6 +249,9 @@ pub(crate) fn bare_hour_follower_end(text: &str, starts: &[u32], ends: &[u32], t
         hour += 3;
     }
     let link = hour + 1;
+    if link + 1 < ends.len() && is(link, "por") && is(link + 1, "favor") {
+        return Some(starts.get(link + 2).map_or(text.len(), |&start| start as usize));
+    }
     if link < ends.len() && (is(link, "menos") || is(link, "y")) {
         let long = link + 3 < ends.len()
             && ["treinta", "cuarenta", "cincuenta"].iter().any(|t| is(link + 1, t))

@@ -111,16 +111,24 @@ pub(super) fn remove_rejected_suffixes(doc: &Document, filters: &mut Vec<QueryFi
     let mut rejected = Vec::new();
     let mut i = 0;
     while i < starts.len() {
-        if !business_day_cue(word(i)) {
+        if !business_day_cue(word(i))
+            || turbo_grammar::engine::lexer::in_address(text, starts[i] as usize, ends[i] as usize)
+        {
             i += 1;
             continue;
         }
         let mut lo = i;
-        while lo > 0 && grammar_token(word(lo - 1)) {
+        while lo > 0
+            && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
+            && grammar_token(word(lo - 1))
+        {
             lo -= 1;
         }
         i += 1;
-        while i < starts.len() && grammar_token(word(i)) {
+        while i < starts.len()
+            && !turbo_grammar::engine::lexer::in_address(text, starts[i] as usize, ends[i] as usize)
+            && grammar_token(word(i))
+        {
             i += 1;
         }
         if !(lo..i).any(|k| range_head(word(k))) {
@@ -128,7 +136,14 @@ pub(super) fn remove_rejected_suffixes(doc: &Document, filters: &mut Vec<QueryFi
         }
         // Keep grammar prefixes such as "within the" and one preceding token
         // outside the clause for contextual checks such as "will last".
-        let offset = starts[lo.saturating_sub(1)];
+        let before = lo.saturating_sub(1);
+        let offset = if before < lo
+            && turbo_grammar::engine::lexer::in_address(text, starts[before] as usize, ends[before] as usize)
+        {
+            starts[lo]
+        } else {
+            starts[before]
+        };
         let clause = &text[offset as usize..ends[i - 1] as usize];
         longest_clause = longest_clause.max(clause.len());
         let parser = parser.get_or_insert_with(take_parser);

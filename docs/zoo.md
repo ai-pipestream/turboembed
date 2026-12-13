@@ -290,7 +290,9 @@ SHA-256, and the entry lists no file but the manifest that it does not
 name. The entry's class comes from its licences by the table above, as
 for any artifact, so a bundle of a model trained on restricted data is
 `CLASS_LOCAL_ONLY` and fetched only under its `origin`. The artifact's
-directory in the cache is the bundle directory.
+directory in the cache is the bundle directory, and `turbo-kserve
+--model id=<id>` serves it from there (docs/kserve.md, Serving a model
+by id).
 
 ### Importing a sealed bundle
 
@@ -588,7 +590,12 @@ For `fetch(id, user)`:
    or the `origin` (a GitHub release redirects to another host), so the
    `origin` rule covers the addresses the index names, not every host a
    download passes through. Step 5 checks the bytes, so they are the
-   ones the index records wherever a redirect leads.
+   ones the index records wherever a redirect leads. The HTTP transport
+   gives up on resolving or connecting after 30 seconds and on a read
+   that waits 60 seconds for bytes (`CONNECT_TIMEOUT`, `READ_TIMEOUT`),
+   naming the timeout: a host that stops sending fails, one that keeps
+   sending slowly does not. `Http::with_call_limit` also bounds each
+   whole request.
 5. Fetched bytes are checked by size, then SHA-256, then SHA-512, before
    they are written. The first failure is `Integrity`, naming the
    artifact, the path, the check and both values; nothing is written.

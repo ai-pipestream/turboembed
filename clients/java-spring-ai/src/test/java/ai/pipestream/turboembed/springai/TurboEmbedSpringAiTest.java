@@ -1,5 +1,6 @@
 package ai.pipestream.turboembed.springai;
 
+import static ai.pipestream.turboembed.springai.SpringAiTestSupport.repoRoot;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -23,6 +24,8 @@ import inference.OpenInferenceGrpc.ModelInferRequest;
 import inference.OpenInferenceGrpc.ModelInferRequest.InferInputTensor;
 import inference.OpenInferenceGrpc.ModelInferResponse;
 import inference.OpenInferenceGrpc.ModelInferResponse.InferOutputTensor;
+import inference.OpenInferenceGrpc.ModelMetadataRequest;
+import inference.OpenInferenceGrpc.ModelMetadataResponse;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.Metadata;
@@ -73,14 +76,6 @@ class TurboEmbedSpringAiTest {
 
     private final ApplicationContextRunner contextRunner =
             new ApplicationContextRunner().withConfiguration(AutoConfigurations.of(TurboEmbedAutoConfiguration.class));
-
-    private static Path repoRoot() {
-        String configured = System.getProperty("turbo.repo.root");
-        if (configured != null && !configured.isBlank()) {
-            return Path.of(configured);
-        }
-        return Path.of("..").toAbsolutePath().normalize();
-    }
 
     @Test
     void inProcessAutoConfigurationBindsEmbedsChunksAndClosesCleanly() {
@@ -743,6 +738,16 @@ class TurboEmbedSpringAiTest {
                         + texts.getContents().getBytesContentsCount() + " elements";
             }
             return null;
+        }
+
+        @Override
+        public void modelMetadata(ModelMetadataRequest request, StreamObserver<ModelMetadataResponse> observer) {
+            observer.onNext(ModelMetadataResponse.newBuilder()
+                    .setName(request.getName())
+                    .putProperties("session_info.max_batch", "64")
+                    .putProperties("model_info.max_batch", "64")
+                    .build());
+            observer.onCompleted();
         }
 
         @Override

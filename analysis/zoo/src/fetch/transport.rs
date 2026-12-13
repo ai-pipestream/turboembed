@@ -128,6 +128,13 @@ impl Http {
         Http { agent: default_agent().clone() }
     }
 
+    /// As [`Http::new`], and each request, the body included, fails once
+    /// it has taken `limit`: for a caller that must not wait without end on
+    /// a host that keeps sending slowly (a server's start).
+    pub fn with_call_limit(limit: std::time::Duration) -> Http {
+        Http { agent: config().https_only(true).timeout_per_call(Some(limit)).build().into() }
+    }
+
     /// HTTPS trusting only the PEM-encoded certificates in `bundle`: the CA
     /// of a self-hosted artifact mirror, for example. Every
     /// `-----BEGIN CERTIFICATE-----` block must parse. The public roots are
@@ -208,11 +215,35 @@ fn read(agent: &ureq::Agent, url: &str, size: u64) -> Result<Vec<u8>, String> {
     resp.body_mut().with_config().limit(size.saturating_add(1)).read_to_vec().map_err(|e| e.to_string())
 }
 
-/// `ureq`'s defaults with at most 10 redirects followed and the bytes
-/// asked for unencoded.
+/// How long resolving a host and connecting to it may each take, TLS
+/// included.
+#[cfg(feature = "http")]
+pub const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// How long one read may wait for bytes. A host that stops sending fails
+/// after it; one that keeps sending, however slowly, does not.
+#[cfg(feature = "http")]
+pub const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// `ureq`'s defaults with at most 10 redirects followed, the bytes asked
+/// for unencoded, and [`CONNECT_TIMEOUT`] and [`READ_TIMEOUT`].
 #[cfg(feature = "http")]
 fn config() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
-    ureq::Agent::config_builder().max_redirects(10).accept_encoding("identity")
+    config_with(CONNECT_TIMEOUT, READ_TIMEOUT)
+}
+
+/// [`config`] with other timeouts.
+#[cfg(feature = "http")]
+fn config_with(
+    connect: std::time::Duration,
+    read: std::time::Duration,
+) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
+    ureq::Agent::config_builder()
+        .max_redirects(10)
+        .accept_encoding("identity")
+        .timeout_resolve(Some(connect))
+        .timeout_connect(Some(connect))
+        .timeout_per_read(Some(read))
 }
 
 /// The default agent [`Http::new`] shares: [`config`], with every request
@@ -230,7 +261,7 @@ mod tests {
 
     use std::str::FromStr;
 
-    use super::{Http, Mirror, Transport, config, default_agent, read};
+    use super::{CONNECT_TIMEOUT, Http, Mirror, READ_TIMEOUT, Transport, config, config_with, default_agent, read};
     use crate::fetch::Zoo;
     use crate::{Acceptances, Index, Policy, Sha256, Sha512, Url, UserId};
 
@@ -303,6 +334,40 @@ mod tests {
         assert!(default_agent().config().https_only());
         assert_eq!(default_agent().config().max_redirects(), 10);
         assert!(format!("{:?}", default_agent().config().accept_encoding()).contains("identity"));
+    }
+
+    #[test]
+    fn every_http_agent_times_out_connecting_and_reading_and_a_limited_one_each_call() {
+        let limited = Http::with_call_limit(std::time::Duration::from_secs(5));
+        for agent in [default_agent(), &limited.agent] {
+            let c = agent.config();
+            assert_eq!((c.timeouts().resolve, c.timeouts().connect), (Some(CONNECT_TIMEOUT), Some(CONNECT_TIMEOUT)));
+            assert_eq!(c.timeout_per_read(), Some(READ_TIMEOUT));
+            assert!(c.https_only());
+        }
+        assert_eq!(default_agent().config().timeouts().per_call, None);
+        assert_eq!(limited.agent.config().timeouts().per_call, Some(std::time::Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn a_host_that_accepts_and_then_sends_nothing_fails_at_the_read_timeout() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = format!("http://{}/stalled", listener.local_addr().unwrap());
+        // Reads the request, then holds the connection open without a reply
+        // for longer than the test allows. Not joined: it outlives the test.
+        std::thread::spawn(move || {
+            let (conn, _) = listener.accept().unwrap();
+            let mut lines = BufReader::new(conn.try_clone().unwrap()).lines();
+            while lines.next().is_some_and(|l| !l.unwrap().is_empty()) {}
+            std::thread::sleep(std::time::Duration::from_secs(10));
+            drop(conn);
+        });
+        let agent: ureq::Agent =
+            config_with(std::time::Duration::from_secs(5), std::time::Duration::from_millis(300)).build().into();
+        let started = std::time::Instant::now();
+        let e = read(&agent, &addr, 10).unwrap_err();
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "waited {:?}: {e}", started.elapsed());
+        assert!(e.to_ascii_lowercase().contains("timeout"), "{e}");
     }
 
     #[test]
