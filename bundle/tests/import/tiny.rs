@@ -119,3 +119,21 @@ fn the_small_nomic_bert_imports_as_its_hand_sealed_bundle() {
         "testdata/tiny-nomic-reference/reference.safetensors",
     );
 }
+
+#[test]
+fn a_template_with_only_a_leading_special_imports_with_bos_alone() {
+    // #3853: the special before $TEXT is BOS and nothing is EOS.
+    let d = scratch("bos-only").until_exit();
+    let ckpt = tiny_bert(&d);
+    let path = ckpt.join("tokenizer.json");
+    let mut tok = json(&path);
+    tok["post_processor"]["single"].as_array_mut().unwrap().truncate(2);
+    std::fs::write(&path, serde_json::to_vec(&tok).unwrap()).unwrap();
+    let out = d.join("bundle");
+    import::import(&ckpt, &out, &import::Options::default()).unwrap();
+    let m = json(&out.join("manifest.json"));
+    assert_eq!(m["tokenizer"]["template"], serde_json::json!(["[CLS]", "$TEXT"]));
+    let roles: Vec<&str> =
+        m["tokenizer"]["special_tokens"].as_array().unwrap().iter().map(|s| s["role"].as_str().unwrap()).collect();
+    assert!(roles.contains(&"SPECIAL_BOS") && !roles.contains(&"SPECIAL_EOS"), "{roles:?}");
+}
