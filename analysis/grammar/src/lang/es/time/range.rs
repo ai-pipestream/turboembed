@@ -434,6 +434,33 @@ static BEFORE_STARTING: &[Rule] = &[
         &[word("menos"), word("de"), node(SHIFT_LENGTH), word("a"), word("partir"), node(DE), node(ADPOINT)],
         en::b_less_after,
     ),
+    // `a partir de` moves the point forward as `después de` does. After a
+    // head, `desde` can only count the days since the point, so it moves
+    // it the same way: `más de 3 días desde hoy`.
+    rr(
+        "moded_more_from",
+        MODED,
+        &[word("mas"), word("de"), node(DUR), word("a"), word("partir"), node(DE), node(ADPOINT)],
+        en::b_more_after,
+    ),
+    rr(
+        "moded_more_since",
+        MODED,
+        &[word("mas"), word("de"), node(DUR), word("desde"), node(ADPOINT)],
+        en::b_more_after,
+    ),
+    rr(
+        "range_less_from",
+        RANGE,
+        &[word("menos"), word("de"), node(DUR), word("a"), word("partir"), node(DE), node(ADPOINT)],
+        en::b_less_after,
+    ),
+    rr(
+        "range_less_since",
+        RANGE,
+        &[word("menos"), word("de"), node(DUR), word("desde"), node(ADPOINT)],
+        en::b_less_after,
+    ),
     rr("moded_posterior", MODED, &[word("posterior"), node(DE), node(ADPOINT)], en::b_after),
     rr("moded_posterior_a", MODED, &[word("posterior"), word("a"), node(ADPOINT)], en::b_after),
     rr("moded_posterior_al", MODED, &[word("posterior"), word("al"), node(ADPOINT)], en::b_after),
