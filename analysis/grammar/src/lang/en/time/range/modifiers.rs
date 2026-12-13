@@ -103,14 +103,19 @@ pub(in crate::lang) fn b_for(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// Where a length from `point` starts. A length in hours, minutes or
-/// seconds from a whole day runs from that day's 00:00; any other start
-/// is the point itself.
+/// seconds from a whole day runs from that day's 00:00. Any length from a
+/// part of a day runs from the start of that part (`tomorrow morning` at
+/// 08:00, `tonight` at 20:00); a part of anything but a day is refused.
+/// Any other start is the point itself.
 fn length_start(point: Point, length: &Duration) -> Option<Point> {
-    if point.time != TimeOfDay::None || !point.date.is_day() || !length.parts().iter().any(|(unit, _)| unit.is_clock())
-    {
-        return Some(point);
-    }
-    Some(Point { time: TimeOfDay::Clock(Clock::new(0, 0, 0, Shown::Hour, Meridiem::Day)?), ..point })
+    let hour = match point.time {
+        TimeOfDay::Part(part) if point.date.is_day() || point.date == DateSpec::None => part.seconds().0 / 3600,
+        TimeOfDay::Part(_) => return None,
+        TimeOfDay::None if point.date.is_day() && length.parts().iter().any(|(unit, _)| unit.is_clock()) => 0,
+        _ => return Some(point),
+    };
+    let clock = Clock::new(u8::try_from(hour).ok()?, 0, 0, Shown::Hour, Meridiem::Day)?;
+    Some(Point { time: TimeOfDay::Clock(clock), ..point })
 }
 
 // Modifiers.

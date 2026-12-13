@@ -389,6 +389,12 @@ where they choose a reading:
   `for N hours from <day>` also run from that day's 00:00: with today
   2026-07-14, `for 2 hours starting tomorrow` is 2026-07-15 00:00 to
   02:00. `2 weeks starting tomorrow` still covers whole days.
+- A length of any unit starting at a part of a day runs from the start
+  of that part, at the hours the part has when it stands alone:
+  `for 2 hours starting tomorrow morning` is 2026-07-15 08:00 to 10:00,
+  `2 hours starting tonight` 2026-07-14 20:00 to 22:00 and `3 days
+  starting tomorrow morning` 2026-07-15 08:00 to 2026-07-18 08:00. A
+  part of a week, month or year is refused as a start.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
