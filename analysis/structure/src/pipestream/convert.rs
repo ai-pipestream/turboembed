@@ -1,13 +1,14 @@
 //! Reading-order layout builder and `turbo-analysis-layers` assembly for
 //! `ai.pipestream.document.v1.Document`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use turbo_analysis::{Ix, Layer, OffsetTable, Span, Spans, ViewId, ViewTextDigest};
 use turbo_analysis_layers::{Block, Boilerplate, BoilerplateKind, KeyValuePairs, LayoutBoxes, Structure, Tables};
 
 use super::convert_graph::emit_kv_item;
 use super::convert_kv::{emit_field_item, walk_field_children, walk_plain_children};
+use super::convert_plan::{GraphPlan, build_graph_plan};
 use super::convert_tables::trim_ws;
 use super::locate::{MediaTimeRange, SeededItem};
 use super::prov::{ResolvedProv, extract_media_time, furniture_kind, record_prov_layout_boxes, resolve_own_prov};
@@ -48,6 +49,7 @@ pub(super) struct Container {
 pub(super) struct Builder<'a> {
     pub(super) doc: &'a RawDocument,
     pub(super) index: ValidationIndex,
+    pub(super) plan: GraphPlan,
     pub(super) text: String,
     pub(super) items: Vec<SeededItem>,
     pub(super) spans: Vec<(u32, u32)>,
@@ -62,17 +64,20 @@ pub(super) struct Builder<'a> {
     pub(super) layout_boxes: LayoutBoxes,
     pub(super) kv_pairs: KeyValuePairs,
     visited: Vec<u8>,
+    box_emitted: Vec<u8>,
+    emitted_ext_pairs: HashSet<(RefTarget, RefTarget)>,
     active: Vec<u8>,
     active_depth: usize,
 }
 
 impl<'a> Builder<'a> {
-    fn new(doc: &'a RawDocument, index: ValidationIndex) -> Self {
+    fn new(doc: &'a RawDocument, index: ValidationIndex, plan: GraphPlan) -> Self {
         let slots = index.total_slots();
         let cap = slots.saturating_sub(2);
         Self {
             doc,
             index,
+            plan,
             text: String::with_capacity(cap.saturating_mul(16)),
             items: Vec::with_capacity(cap),
             spans: Vec::with_capacity(cap),
@@ -87,9 +92,24 @@ impl<'a> Builder<'a> {
             layout_boxes: LayoutBoxes::new(ViewId::SOURCE),
             kv_pairs: KeyValuePairs::new(ViewId::SOURCE),
             visited: vec![0; slots],
+            box_emitted: vec![0; slots],
+            emitted_ext_pairs: HashSet::new(),
             active: vec![0; slots],
             active_depth: 0,
         }
+    }
+
+    pub(super) fn is_visited(&self, target: RefTarget) -> bool {
+        self.visited[self.index.slot(target)] != 0
+    }
+
+    pub(super) fn claim_target_boxes(&mut self, target: RefTarget) -> bool {
+        let slot = self.index.slot(target);
+        std::mem::replace(&mut self.box_emitted[slot], 1) == 0
+    }
+
+    pub(super) fn claim_ext_graph_pair(&mut self, kt: RefTarget, vt: RefTarget) -> bool {
+        self.emitted_ext_pairs.insert((kt, vt))
     }
 
     pub(super) fn pos(&self) -> u32 {
@@ -330,28 +350,15 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
-    pub(super) fn walk_unparented_attachments(
-        &mut self,
-        owner_ref: &str,
-        captions: &[String],
-        footnotes: &[String],
-        cx: WalkContext<'_>,
-    ) -> Result<(), PipestreamError> {
-        for raw in captions.iter().chain(footnotes.iter()) {
-            let t = resolve_item_ref(self.doc, owner_ref, raw)?;
-            if !self.index.is_parented(t) {
-                self.walk_target(raw, t, cx)?;
-            }
-        }
-        Ok(())
-    }
-
     pub(super) fn walk_target(
         &mut self,
         raw_ref: &str,
         target: RefTarget,
         cx: WalkContext<'_>,
     ) -> Result<(), PipestreamError> {
+        if self.plan.is_delegated(target) {
+            return Ok(());
+        }
         if self.active_depth >= 128 {
             return Err(bad(raw_ref, "reference nesting exceeds maximum depth 128"));
         }
@@ -398,7 +405,8 @@ impl<'a> Builder<'a> {
 
 pub(super) fn convert_document(doc: RawDocument) -> Result<PipestreamSeed, PipestreamError> {
     let index = validate_document(&doc)?;
-    let mut b = Builder::new(&doc, index);
+    let plan = build_graph_plan(&doc, &index)?;
+    let mut b = Builder::new(&doc, index, plan);
 
     if let Some(body) = &doc.body {
         let furn = furniture_kind(None, body.content_layer, DocItemLabel::Unspecified);

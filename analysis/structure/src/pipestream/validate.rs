@@ -49,9 +49,9 @@ pub(super) struct ValidationIndex {
     pub(super) graph_owner: HashMap<RefTarget, RefTarget>,
     pub(super) extra_owned_edges: HashSet<(RefTarget, RefTarget)>,
     pub(super) claimed_table_targets: HashSet<RefTarget>,
-    pub(super) graph_kv_pairs: HashSet<(RefTarget, RefTarget)>,
     pub(super) duplicate_parents: Vec<(String, String)>,
     pub(super) resolved_tables: BTreeMap<RefTarget, ResolvedTable>,
+    pub(super) has_field_keys: bool,
 }
 
 impl ValidationIndex {
@@ -152,10 +152,18 @@ pub(super) fn bad(self_ref: &str, detail: impl Into<String>) -> PipestreamError 
 }
 
 pub(super) fn parse_canonical_index(s: &str) -> Option<usize> {
-    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) || (s.len() > 1 && s.starts_with('0')) {
+    let bytes = s.as_bytes();
+    if bytes.is_empty() || (bytes.len() > 1 && bytes[0] == b'0') {
         return None;
     }
-    s.parse::<usize>().ok()
+    let mut val = 0usize;
+    for &b in bytes {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        val = val.checked_mul(10)?.checked_add(usize::from(b - b'0'))?;
+    }
+    Some(val)
 }
 
 /// Resolves a `$ref` string against `doc`, refusing malformed or out-of-bounds pointers.

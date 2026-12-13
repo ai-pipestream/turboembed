@@ -9,7 +9,9 @@ use super::PipestreamError;
 use super::convert::{Builder, Container, LeafSpec, WalkContext};
 use super::convert_kv::{walk_field_children, walk_plain_children};
 use super::convert_tables::{TableEmit, emit_resolved_table, trim_ws};
-use super::prov::{ResolvedProv, extract_media_time, furniture_kind, resolve_own_prov, resolve_text_prov};
+use super::prov::{
+    ResolvedProv, effective_text_and_orig, extract_media_time, furniture_kind, resolve_own_prov, resolve_text_prov,
+};
 use super::types::{
     DocItemLabel, GroupItem, GroupLabel, PictureItem, TableItem, TabularChartMeta, TextVariant, TrackItem,
 };
@@ -77,9 +79,31 @@ impl<'a> Builder<'a> {
         children: &[String],
         cx: WalkContext<'_>,
     ) -> Result<(), PipestreamError> {
+        if children.is_empty() {
+            return Ok(());
+        }
         for c in children {
             let ct = resolve_item_ref(self.doc, owner_ref, c)?;
             self.walk_target(c, ct, cx)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn walk_unparented_attachments(
+        &mut self,
+        owner_ref: &str,
+        captions: &[String],
+        footnotes: &[String],
+        cx: WalkContext<'_>,
+    ) -> Result<(), PipestreamError> {
+        if captions.is_empty() && footnotes.is_empty() {
+            return Ok(());
+        }
+        for raw in captions.iter().chain(footnotes.iter()) {
+            let t = resolve_item_ref(self.doc, owner_ref, raw)?;
+            if !self.index.is_parented(t) {
+                self.walk_target(raw, t, cx)?;
+            }
         }
         Ok(())
     }
@@ -93,10 +117,11 @@ impl<'a> Builder<'a> {
         let variant = self.doc.texts[i].variant.as_ref().expect("validated");
         let base = variant.base();
         let furn = furniture_kind(cx.furniture, base.content_layer, base.label);
-        let own_prov = resolve_text_prov(&self.doc.pages, &base.prov, &base.text, &base.orig, cx.page);
+        let (raw_txt, eff_orig) = effective_text_and_orig(&base.text, &base.orig);
+        let own_prov = resolve_text_prov(&self.doc.pages, &base.prov, raw_txt, eff_orig, cx.page);
+        let _ = self.claim_target_boxes(target);
         let time = extract_media_time(&base.track_sources, &base.prov, cx.media_time);
         let child_cx = WalkContext { page: own_prov.page, media_time: time.as_ref(), furniture: furn };
-        let raw_txt = if !base.text.is_empty() { &base.text } else { &base.orig };
 
         let is_caption = self.index.is_caption(target) || base.label == DocItemLabel::Caption;
         let is_footnote = self.index.is_footnote(target) || base.label == DocItemLabel::Footnote;

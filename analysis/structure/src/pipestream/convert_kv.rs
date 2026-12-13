@@ -1,6 +1,6 @@
 //! Key-value and form field pairing into `turbo:key-value-pairs` (`KeyValuePairs`)
-//! from `FieldItem`, `FieldRegionItem`, and paired `FieldHeading` / `FieldValue`
-//! or checkbox/radio children.
+//! from `FieldItem`, `FieldRegionItem`, and paired `FieldHeading` / `FieldKey` /
+//! `FieldValue` or checkbox/radio children.
 
 use std::collections::BTreeSet;
 
@@ -12,10 +12,11 @@ use super::convert::{Builder, LeafSpec, WalkContext};
 use super::convert_tables::trim_ws;
 use super::locate::{MediaTimeRange, SeededItem};
 use super::prov::{
-    ResolvedProv, extract_media_time, furniture_kind, record_prov_layout_boxes, resolve_own_prov, resolve_text_prov,
+    ResolvedProv, effective_text_and_orig, extract_media_time, furniture_kind, record_prov_layout_boxes,
+    resolve_own_prov, resolve_text_prov,
 };
-use super::types::{DocItemLabel, FieldItem, TextVariant};
-use super::validate::{RefTarget, resolve_item_ref};
+use super::types::{ContentLayer, DocItemLabel, FieldItem, RawDocument, TextVariant};
+use super::validate::{RefTarget, ValidationIndex, resolve_item_ref};
 
 pub(super) struct KvEmit<'a> {
     pub(super) owner_ref: &'a str,
@@ -113,66 +114,36 @@ pub(super) fn checkbox_state_text(label: DocItemLabel) -> Option<&'static str> {
     }
 }
 
-fn plain_kv_leaf(b: &Builder<'_>, t: RefTarget) -> Option<usize> {
+pub(super) fn as_field_key_leaf(doc: &RawDocument, index: &ValidationIndex, t: RefTarget) -> Option<usize> {
     let RefTarget::Text(i) = t else { return None };
-    if b.index.is_caption(t) || b.index.is_footnote(t) {
+    if index.is_caption(t) || index.is_footnote(t) {
         return None;
     }
-    let v = b.doc.texts[i].variant.as_ref()?;
+    let v = doc.texts[i].variant.as_ref()?;
     let base = v.base();
     if !base.children.is_empty()
-        || base.admonition_kind.as_deref().is_some_and(|s| !s.is_empty())
-        || base.admonition_kind_enum != 0
+        || base.content_layer == ContentLayer::Notes
+        || matches!(base.label, DocItemLabel::FieldHint | DocItemLabel::Caption | DocItemLabel::Footnote)
     {
-        return None;
-    }
-    let ok = match v {
-        TextVariant::FieldHeading { level, .. } => *level <= 0,
-        TextVariant::FieldValue { .. } => true,
-        TextVariant::Text(_) => !matches!(
-            base.label,
-            DocItemLabel::Title
-                | DocItemLabel::SectionHeader
-                | DocItemLabel::ListItem
-                | DocItemLabel::Code
-                | DocItemLabel::Algorithm
-                | DocItemLabel::Formula
-                | DocItemLabel::Caption
-                | DocItemLabel::Footnote
-                | DocItemLabel::PageHeader
-                | DocItemLabel::PageFooter
-                | DocItemLabel::Quote
-                | DocItemLabel::Aside
-        ),
-        _ => false,
-    };
-    ok.then_some(i)
-}
-
-fn as_field_key_leaf(b: &Builder<'_>, t: RefTarget) -> Option<usize> {
-    let RefTarget::Text(i) = t else { return None };
-    if b.index.is_caption(t) || b.index.is_footnote(t) {
-        return None;
-    }
-    let v = b.doc.texts[i].variant.as_ref()?;
-    let base = v.base();
-    if !base.children.is_empty() {
         return None;
     }
     let is_key = matches!(v, TextVariant::FieldHeading { .. })
         || matches!(base.label, DocItemLabel::FieldHeading | DocItemLabel::FieldKey);
-    let txt = trim_ws(if !base.text.is_empty() { &base.text } else { &base.orig });
-    (is_key && !txt.is_empty()).then_some(i)
+    let (eff, _) = effective_text_and_orig(&base.text, &base.orig);
+    (is_key && !eff.is_empty()).then_some(i)
 }
 
-fn as_field_val_leaf(b: &Builder<'_>, t: RefTarget) -> Option<usize> {
+pub(super) fn as_field_val_leaf(doc: &RawDocument, index: &ValidationIndex, t: RefTarget) -> Option<usize> {
     let RefTarget::Text(i) = t else { return None };
-    if b.index.is_caption(t) || b.index.is_footnote(t) {
+    if index.is_caption(t) || index.is_footnote(t) {
         return None;
     }
-    let v = b.doc.texts[i].variant.as_ref()?;
+    let v = doc.texts[i].variant.as_ref()?;
     let base = v.base();
-    if !base.children.is_empty() {
+    if !base.children.is_empty()
+        || base.content_layer == ContentLayer::Notes
+        || matches!(base.label, DocItemLabel::FieldHint | DocItemLabel::Caption | DocItemLabel::Footnote)
+    {
         return None;
     }
     let is_val = matches!(v, TextVariant::FieldValue { .. })
@@ -197,14 +168,16 @@ fn emit_paired_leaves(b: &mut Builder<'_>, pair: LeafPair<'_>, cx: WalkContext<'
     let ((k_raw, kt, ki), (v_raw, vt, vi)) = (pair.key, pair.val);
     b.mark_visited(k_raw, kt)?;
     b.mark_visited(v_raw, vt)?;
+    let _ = b.claim_target_boxes(kt);
+    let _ = b.claim_target_boxes(vt);
     let doc = b.doc;
     let kb = doc.texts[ki].variant.as_ref().expect("validated").base();
     let vb = doc.texts[vi].variant.as_ref().expect("validated").base();
-    let k_txt = if !trim_ws(&kb.text).is_empty() { &kb.text } else { &kb.orig };
-    let own_val = if !trim_ws(&vb.text).is_empty() { &vb.text } else { &vb.orig };
-    let k_prov = resolve_text_prov(&doc.pages, &kb.prov, &kb.text, &kb.orig, cx.page);
-    let mut v_prov = resolve_text_prov(&doc.pages, &vb.prov, &vb.text, &vb.orig, cx.page);
-    let v_txt = if !trim_ws(own_val).is_empty() {
+    let (k_txt, k_orig) = effective_text_and_orig(&kb.text, &kb.orig);
+    let (own_val, v_orig) = effective_text_and_orig(&vb.text, &vb.orig);
+    let k_prov = resolve_text_prov(&doc.pages, &kb.prov, k_txt, k_orig, cx.page);
+    let mut v_prov = resolve_text_prov(&doc.pages, &vb.prov, own_val, v_orig, cx.page);
+    let v_txt = if !own_val.is_empty() {
         own_val
     } else if let Some(state_fb) = checkbox_state_text(vb.label) {
         v_prov.entries.clear();
@@ -234,15 +207,27 @@ fn emit_paired_leaves(b: &mut Builder<'_>, pair: LeafPair<'_>, cx: WalkContext<'
     b.walk_unparented_attachments(&vb.self_ref, &vb.captions, &vb.footnotes, WalkContext { page: v_prov.page, ..cx })
 }
 
-/// Walks a general container's children, pairing adjacent leaf text siblings
-/// only when a `GraphData` explicitly links them as `(key -> value)`.
 pub(super) fn walk_plain_children(
     b: &mut Builder<'_>,
     owner_ref: &str,
     children: &[String],
     cx: WalkContext<'_>,
 ) -> Result<(), PipestreamError> {
-    if b.index.graph_kv_pairs.is_empty() {
+    walk_field_children(b, owner_ref, None, children, &BTreeSet::new(), cx)
+}
+
+/// Walks a container's `children`, emitting pre-planned key-value leaf pairs
+/// (across optional intervening `FieldHint` or comment/footnote items) and
+/// skipping external targets delegated to `GraphData`.
+pub(super) fn walk_field_children(
+    b: &mut Builder<'_>,
+    owner_ref: &str,
+    owner_field: Option<&FieldItem>,
+    children: &[String],
+    skip_rendered: &BTreeSet<RefTarget>,
+    cx: WalkContext<'_>,
+) -> Result<(), PipestreamError> {
+    if skip_rendered.is_empty() && b.plan.is_empty() {
         for c in children {
             let ct = resolve_item_ref(b.doc, owner_ref, c)?;
             b.walk_target(c, ct, cx)?;
@@ -252,19 +237,32 @@ pub(super) fn walk_plain_children(
     let mut i = 0usize;
     while i < children.len() {
         let ct = resolve_item_ref(b.doc, owner_ref, &children[i])?;
-        if let Some(next_raw) = children.get(i + 1) {
-            let nt = resolve_item_ref(b.doc, owner_ref, next_raw)?;
-            if b.index.graph_kv_pairs.contains(&(ct, nt))
-                && let (Some(ki), Some(vi)) = (plain_kv_leaf(b, ct), plain_kv_leaf(b, nt))
-            {
-                let kb = b.doc.texts[ki].variant.as_ref().expect("validated").base();
-                if !trim_ws(&kb.text).is_empty() || !trim_ws(&kb.orig).is_empty() {
-                    let lp =
-                        LeafPair { owner_ref, owner_field: None, key: (&children[i], ct, ki), val: (next_raw, nt, vi) };
-                    emit_paired_leaves(b, lp, cx)?;
-                    i += 2;
-                    continue;
+        if skip_rendered.contains(&ct) || b.plan.is_delegated(ct) {
+            i += 1;
+            continue;
+        }
+        if let Some(&(vt, ki, vi)) = b.plan.in_place_pairs.get(&ct)
+            && !skip_rendered.contains(&vt)
+            && !b.plan.is_delegated(vt)
+        {
+            let mut found_j = None;
+            for (offset, cand_raw) in children[i + 1..].iter().enumerate() {
+                if resolve_item_ref(b.doc, owner_ref, cand_raw)? == vt {
+                    found_j = Some(i + 1 + offset);
+                    break;
                 }
+            }
+            if let Some(j) = found_j {
+                let lp = LeafPair { owner_ref, owner_field, key: (&children[i], ct, ki), val: (&children[j], vt, vi) };
+                emit_paired_leaves(b, lp, cx)?;
+                for raw_mid in &children[i + 1..j] {
+                    let mt = resolve_item_ref(b.doc, owner_ref, raw_mid)?;
+                    if !skip_rendered.contains(&mt) && !b.plan.is_delegated(mt) {
+                        b.walk_target(raw_mid, mt, cx)?;
+                    }
+                }
+                i = j + 1;
+                continue;
             }
         }
         b.walk_target(&children[i], ct, cx)?;
@@ -273,50 +271,68 @@ pub(super) fn walk_plain_children(
     Ok(())
 }
 
-/// Walks children of a `FieldRegionItem`, `FieldItem`, `FormArea`, `KeyValueArea`,
-/// `KeyValueItem`, or `FormItem`, pairing adjacent `(FieldHeading|FieldKey, FieldValue|Checkbox)`
-/// leaf siblings into `KeyValuePairs`.
-pub(super) fn walk_field_children(
+struct NamedFieldVal<'a> {
+    field: &'a FieldItem,
+    label: &'static str,
+    key_str: &'a str,
+    fallback_val: &'a str,
+    val_child: (&'a str, RefTarget, usize),
+    own_prov: &'a ResolvedProv,
+}
+
+fn emit_field_with_child_val(
     b: &mut Builder<'_>,
-    owner_ref: &str,
-    owner_field: Option<&FieldItem>,
-    children: &[String],
-    skip_rendered: &BTreeSet<RefTarget>,
-    cx: WalkContext<'_>,
+    spec: NamedFieldVal<'_>,
+    child_cx: WalkContext<'_>,
 ) -> Result<(), PipestreamError> {
-    let mut i = 0usize;
-    while i < children.len() {
-        let ct = resolve_item_ref(b.doc, owner_ref, &children[i])?;
-        if skip_rendered.contains(&ct) {
-            i += 1;
-            continue;
-        }
-        if let Some(next_raw) = children.get(i + 1) {
-            let nt = resolve_item_ref(b.doc, owner_ref, next_raw)?;
-            let pair = if !skip_rendered.contains(&nt) {
-                as_field_key_leaf(b, ct).zip(as_field_val_leaf(b, nt)).or_else(|| {
-                    b.index.graph_kv_pairs.contains(&(ct, nt)).then(|| {
-                        let ki = plain_kv_leaf(b, ct)?;
-                        let kb = b.doc.texts[ki].variant.as_ref()?.base();
-                        (!trim_ws(&kb.text).is_empty() || !trim_ws(&kb.orig).is_empty())
-                            .then(|| (ki, plain_kv_leaf(b, nt)))
-                            .and_then(|(k, v)| Some((k, v?)))
-                    })?
-                })
-            } else {
-                None
-            };
-            if let Some((ki, vi)) = pair {
-                let lp = LeafPair { owner_ref, owner_field, key: (&children[i], ct, ki), val: (next_raw, nt, vi) };
-                emit_paired_leaves(b, lp, cx)?;
-                i += 2;
-                continue;
-            }
-        }
-        b.walk_target(&children[i], ct, cx)?;
-        i += 1;
-    }
-    Ok(())
+    let NamedFieldVal { field: f, label, key_str, fallback_val, val_child, own_prov } = spec;
+    let (v_raw, vt, vi) = val_child;
+    b.mark_visited(v_raw, vt)?;
+    let _ = b.claim_target_boxes(vt);
+    let vb = b.doc.texts[vi].variant.as_ref().expect("validated").base();
+    let (own_val, v_orig) = effective_text_and_orig(&vb.text, &vb.orig);
+    let mut v_prov = resolve_text_prov(&b.doc.pages, &vb.prov, own_val, v_orig, child_cx.page);
+    let v_txt = if !own_val.is_empty() {
+        own_val
+    } else if !fallback_val.is_empty() {
+        v_prov.entries.clear();
+        fallback_val
+    } else if let Some(state_fb) = checkbox_state_text(vb.label) {
+        v_prov.entries.clear();
+        state_fb
+    } else {
+        ""
+    };
+    let k_fallback;
+    let key_prov = if own_prov.page.is_none() && v_prov.page.is_some() {
+        k_fallback = ResolvedProv::page_only(v_prov.page);
+        &k_fallback
+    } else {
+        own_prov
+    };
+    let furn = furniture_kind(child_cx.furniture, vb.content_layer, vb.label);
+    let time = extract_media_time(&vb.track_sources, &vb.prov, child_cx.media_time);
+    emit_kv_pair(
+        b,
+        KvEmit {
+            owner_ref: &f.self_ref,
+            key_ref: &f.self_ref,
+            val_ref: &vb.self_ref,
+            label,
+            key_text: key_str,
+            val_text: v_txt,
+            key_prov,
+            val_prov: &v_prov,
+            media_time: time.as_ref(),
+            furniture: furn,
+        },
+    )?;
+    b.walk_unparented_attachments(
+        &vb.self_ref,
+        &vb.captions,
+        &vb.footnotes,
+        WalkContext { page: v_prov.page, ..child_cx },
+    )
 }
 
 pub(super) fn emit_field_item(b: &mut Builder<'_>, f: &FieldItem, cx: WalkContext<'_>) -> Result<(), PipestreamError> {
@@ -336,28 +352,49 @@ pub(super) fn emit_field_item(b: &mut Builder<'_>, f: &FieldItem, cx: WalkContex
     let key_str = f.field_name.as_deref().map(trim_ws).unwrap_or("");
     let val_str = trim_ws(raw_val);
 
-    let child_has_key = f
-        .children
-        .iter()
-        .filter_map(|r| resolve_item_ref(b.doc, &f.self_ref, r).ok())
-        .any(|t| as_field_key_leaf(b, t).is_some());
+    let mut child_has_key = false;
+    let mut active_vals = Vec::new();
+    let mut delegated_vals = 0usize;
+    for raw in &f.children {
+        let ct = resolve_item_ref(b.doc, &f.self_ref, raw)?;
+        if as_field_key_leaf(b.doc, &b.index, ct).is_some() || b.plan.in_place_pairs.contains_key(&ct) {
+            child_has_key = true;
+        } else if let Some(vi) = as_field_val_leaf(b.doc, &b.index, ct) {
+            if b.plan.is_delegated(ct) {
+                delegated_vals += 1;
+            } else {
+                active_vals.push((raw.as_str(), ct, vi));
+            }
+        }
+    }
 
+    let mut skip = BTreeSet::new();
     if !key_str.is_empty() && !child_has_key {
-        emit_kv_pair(
-            b,
-            KvEmit {
-                owner_ref: &f.self_ref,
-                key_ref: &f.self_ref,
-                val_ref: &f.self_ref,
-                label,
-                key_text: key_str,
-                val_text: val_str,
-                key_prov: &own_prov,
-                val_prov: &own_prov,
-                media_time: time.as_ref(),
-                furniture: furn,
-            },
-        )?;
+        if active_vals.len() == 1 && delegated_vals == 0 {
+            let vc = active_vals[0];
+            emit_field_with_child_val(
+                b,
+                NamedFieldVal { field: f, label, key_str, fallback_val: val_str, val_child: vc, own_prov: &own_prov },
+                child_cx,
+            )?;
+            skip.insert(vc.1);
+        } else if delegated_vals == 0 || !active_vals.is_empty() {
+            emit_kv_pair(
+                b,
+                KvEmit {
+                    owner_ref: &f.self_ref,
+                    key_ref: &f.self_ref,
+                    val_ref: &f.self_ref,
+                    label,
+                    key_text: key_str,
+                    val_text: val_str,
+                    key_prov: &own_prov,
+                    val_prov: &own_prov,
+                    media_time: time.as_ref(),
+                    furniture: furn,
+                },
+            )?;
+        }
     } else if f.children.is_empty() && !val_str.is_empty() {
         b.emit_leaf_block(
             LeafSpec {
@@ -373,7 +410,7 @@ pub(super) fn emit_field_item(b: &mut Builder<'_>, f: &FieldItem, cx: WalkContex
         )?;
     }
     if !f.children.is_empty() {
-        walk_field_children(b, &f.self_ref, Some(f), &f.children, &BTreeSet::new(), child_cx)?;
+        walk_field_children(b, &f.self_ref, Some(f), &f.children, &skip, child_cx)?;
     } else if let Some(desc) =
         f.description.as_deref().map(trim_ws).filter(|d| !d.is_empty() && *d != key_str && *d != val_str)
     {

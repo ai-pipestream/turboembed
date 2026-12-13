@@ -5,7 +5,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::PipestreamError;
 use super::convert_tables::trim_ws;
-use super::types::{GraphData, GraphLinkLabel, RawDocument};
+use super::prov::effective_text_and_orig;
+use super::types::{GraphData, RawDocument};
 use super::validate::{
     RefTarget, ValidationIndex, bad, parent_of, ref_name, resolve_item_ref, resolve_ref, validate_prov,
 };
@@ -17,54 +18,65 @@ struct CellClaim<'a> {
     forbidden: Option<&'a HashSet<RefTarget>>,
 }
 
+struct CellWalk<'a> {
+    doc: &'a RawDocument,
+    owner_ref: &'a str,
+    active: BTreeSet<RefTarget>,
+    claim: Option<CellClaim<'a>>,
+    nodes: Vec<RefTarget>,
+    parts: Vec<String>,
+}
+
 fn collect_cell_subtree_parts(
-    doc: &RawDocument,
-    owner_ref: &str,
+    walk: &mut CellWalk<'_>,
     raw_ref: &str,
     target: RefTarget,
-    active: &mut BTreeSet<RefTarget>,
-    claim: &mut Option<CellClaim<'_>>,
-    parts: &mut Vec<String>,
 ) -> Result<(), PipestreamError> {
-    if !active.insert(target) {
-        return Err(bad(raw_ref, format!("cycle detected in cell target '{raw_ref}' referenced by '{owner_ref}'")));
+    if !walk.active.insert(target) {
+        return Err(bad(
+            raw_ref,
+            format!("cycle detected in cell target '{raw_ref}' referenced by '{}'", walk.owner_ref),
+        ));
     }
-    if active.len() > 128 {
-        active.remove(&target);
+    if walk.active.len() > 128 {
+        walk.active.remove(&target);
         return Err(bad(raw_ref, "cell target group nesting exceeds maximum depth 128"));
     }
-    if let Some(cl) = claim.as_mut() {
+    if let Some(cl) = walk.claim.as_mut() {
         if cl.forbidden.is_some_and(|f| f.contains(&target)) {
-            active.remove(&target);
+            walk.active.remove(&target);
             return Err(bad(
-                owner_ref,
-                format!("{} '{}' conflicts with TableCell.ref target '{}'", cl.field_name, cl.root_ref, raw_ref),
+                walk.owner_ref,
+                format!("{} '{}' conflicts with TableCell.ref target '{raw_ref}'", cl.field_name, cl.root_ref),
             ));
         }
         if !cl.claimed.insert(target) {
-            active.remove(&target);
+            walk.active.remove(&target);
             let detail = if raw_ref == cl.root_ref {
                 format!("duplicate {} '{}'", cl.field_name, cl.root_ref)
             } else {
-                format!("duplicate {} '{}' (target '{}' already claimed)", cl.field_name, cl.root_ref, raw_ref)
+                format!("duplicate {} '{}' (target '{raw_ref}' already claimed)", cl.field_name, cl.root_ref)
             };
-            return Err(bad(owner_ref, detail));
+            return Err(bad(walk.owner_ref, detail));
         }
     }
+    walk.nodes.push(target);
+    let doc = walk.doc;
     let res = match target {
         RefTarget::Text(i) => {
             let Some(v) = &doc.texts[i].variant else {
-                active.remove(&target);
+                walk.active.remove(&target);
                 return Err(bad(raw_ref, "BaseTextItem has no active item oneof variant"));
             };
             let base = v.base();
-            let s = trim_ws(if !base.text.is_empty() { &base.text } else { &base.orig });
+            let (eff_raw, _) = effective_text_and_orig(&base.text, &base.orig);
+            let s = trim_ws(eff_raw);
             if !s.is_empty() {
-                parts.push(s.to_owned());
+                walk.parts.push(s.to_owned());
             }
             for c in &base.children {
                 let ct = resolve_item_ref(doc, &base.self_ref, c)?;
-                collect_cell_subtree_parts(doc, owner_ref, c, ct, active, claim, parts)?;
+                collect_cell_subtree_parts(walk, c, ct)?;
             }
             Ok(())
         }
@@ -72,13 +84,15 @@ fn collect_cell_subtree_parts(
             let g = &doc.groups[i];
             for c in &g.children {
                 let ct = resolve_item_ref(doc, &g.self_ref, c)?;
-                collect_cell_subtree_parts(doc, owner_ref, c, ct, active, claim, parts)?;
+                collect_cell_subtree_parts(walk, c, ct)?;
             }
             Ok(())
         }
-        _ => Err(bad(raw_ref, format!("unsupported non-text/non-group cell target '{raw_ref}' in '{owner_ref}'"))),
+        _ => {
+            Err(bad(raw_ref, format!("unsupported non-text/non-group cell target '{raw_ref}' in '{}'", walk.owner_ref)))
+        }
     };
-    active.remove(&target);
+    walk.active.remove(&target);
     res
 }
 
@@ -86,13 +100,12 @@ fn collect_cell_target_with_claim(
     doc: &RawDocument,
     owner_ref: &str,
     raw_ref: &str,
-    mut claim: Option<CellClaim<'_>>,
-) -> Result<(RefTarget, String), PipestreamError> {
+    claim: Option<CellClaim<'_>>,
+) -> Result<(RefTarget, String, Vec<RefTarget>), PipestreamError> {
     let target = resolve_item_ref(doc, owner_ref, raw_ref)?;
-    let mut active = BTreeSet::new();
-    let mut parts = Vec::new();
-    collect_cell_subtree_parts(doc, owner_ref, raw_ref, target, &mut active, &mut claim, &mut parts)?;
-    Ok((target, parts.join(" ")))
+    let mut walk = CellWalk { doc, owner_ref, active: BTreeSet::new(), claim, nodes: Vec::new(), parts: Vec::new() };
+    collect_cell_subtree_parts(&mut walk, raw_ref, target)?;
+    Ok((target, walk.parts.join(" "), walk.nodes))
 }
 
 /// Collects reading-order text across a pre-validated `GraphCell.item_ref`
@@ -102,7 +115,8 @@ pub(super) fn collect_cell_target_text(
     owner_ref: &str,
     raw_ref: &str,
 ) -> Result<(RefTarget, String), PipestreamError> {
-    collect_cell_target_with_claim(doc, owner_ref, raw_ref, None)
+    let (target, text, _) = collect_cell_target_with_claim(doc, owner_ref, raw_ref, None)?;
+    Ok((target, text))
 }
 
 /// Validates `TableCell.ref` ownership (`target.parent == owner_target`),
@@ -130,12 +144,51 @@ pub(super) fn claim_table_cell_target(
             format!("cell target '{raw_ref}' belongs to '{}', expected '{owner_ref}'", ref_name(doc, co)),
         ));
     }
-    collect_cell_target_with_claim(
+    let (target, text, _) = collect_cell_target_with_claim(
         doc,
         owner_ref,
         raw_ref,
         Some(CellClaim { field_name: "TableCell.ref", root_ref: raw_ref, claimed, forbidden: None }),
-    )
+    )?;
+    Ok((target, text))
+}
+
+fn claim_unparented_graph_nodes(
+    doc: &RawDocument,
+    self_ref: &str,
+    owner_target: RefTarget,
+    raw_ref: &str,
+    rt: RefTarget,
+    nodes: &[RefTarget],
+    index: &mut ValidationIndex,
+) -> Result<(), PipestreamError> {
+    for &node in nodes {
+        if let Some(&prev) = index.graph_owner.get(&node)
+            && prev != owner_target
+        {
+            return Err(bad(
+                self_ref,
+                format!(
+                    "duplicate unparented GraphCell.item_ref '{raw_ref}' already claimed by '{}'",
+                    ref_name(doc, prev)
+                ),
+            ));
+        }
+    }
+    let unparented = !index.is_parented(rt) && !index.is_caption(rt) && !index.is_footnote(rt);
+    if unparented {
+        let matches_owner = match parent_of(doc, rt).filter(|s| !s.is_empty()) {
+            Some(p) => resolve_ref(doc, raw_ref, p)? == owner_target,
+            None => true,
+        };
+        if matches_owner {
+            for &node in nodes {
+                index.graph_owner.insert(node, owner_target);
+            }
+            index.extra_owned_edges.insert((owner_target, rt));
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn validate_graph(
@@ -156,17 +209,8 @@ pub(super) fn validate_graph(
                     claimed: &mut local_claimed,
                     forbidden: Some(&index.claimed_table_targets),
                 };
-                let (rt, txt) = collect_cell_target_with_claim(doc, self_ref, r, Some(claim))?;
-                let unparented = !index.is_parented(rt) && !index.is_caption(rt) && !index.is_footnote(rt);
-                if unparented {
-                    let matches_owner = match parent_of(doc, rt).filter(|s| !s.is_empty()) {
-                        Some(p) => resolve_ref(doc, r, p)? == owner_target,
-                        None => true,
-                    };
-                    if matches_owner && *index.graph_owner.entry(rt).or_insert(owner_target) == owner_target {
-                        index.extra_owned_edges.insert((owner_target, rt));
-                    }
-                }
+                let (rt, txt, nodes) = collect_cell_target_with_claim(doc, self_ref, r, Some(claim))?;
+                claim_unparented_graph_nodes(doc, self_ref, owner_target, r, rt, &nodes, index)?;
                 (Some(rt), Some(txt))
             }
             None => (None, None),
@@ -174,30 +218,24 @@ pub(super) fn validate_graph(
         if ids.insert(cell.cell_id, cell_target).is_some() {
             return Err(bad(self_ref, format!("duplicate GraphCell cell_id {}", cell.cell_id)));
         }
-        let has_inline = !trim_ws(&cell.text).is_empty() || !trim_ws(&cell.orig).is_empty();
-        let max_chars = if has_inline {
-            cell.text.chars().count().max(cell.orig.chars().count())
-        } else {
+        let (eff_text, eff_orig) = effective_text_and_orig(&cell.text, &cell.orig);
+        let max_chars = if !eff_text.is_empty() {
+            eff_text.chars().count().max(eff_orig.chars().count())
+        } else if cell_target.is_some() {
             ref_text.as_deref().unwrap_or_default().chars().count()
+        } else {
+            cell.text.chars().count().max(cell.orig.chars().count())
         };
         if let Some(p) = &cell.prov {
             validate_prov(&doc.pages, self_ref, std::slice::from_ref(p), Some(max_chars))?;
         }
     }
     for link in &graph.links {
-        let (Some(&src_t), Some(&dst_t)) = (ids.get(&link.source_cell_id), ids.get(&link.target_cell_id)) else {
+        if !ids.contains_key(&link.source_cell_id) || !ids.contains_key(&link.target_cell_id) {
             return Err(bad(
                 self_ref,
                 format!("GraphLink ({} -> {}) references unknown cell_id", link.source_cell_id, link.target_cell_id),
             ));
-        };
-        let pair = match link.label {
-            GraphLinkLabel::ToValue => src_t.zip(dst_t),
-            GraphLinkLabel::ToKey => dst_t.zip(src_t),
-            GraphLinkLabel::Unspecified | GraphLinkLabel::ToParent | GraphLinkLabel::ToChild => None,
-        };
-        if let Some(kv) = pair {
-            index.graph_kv_pairs.insert(kv);
         }
     }
     Ok(())

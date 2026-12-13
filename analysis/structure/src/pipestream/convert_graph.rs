@@ -11,7 +11,8 @@ use super::convert::{Builder, LeafSpec, WalkContext};
 use super::convert_kv::{KvEmit, checkbox_state_text, emit_kv_pair, walk_field_children};
 use super::convert_tables::trim_ws;
 use super::prov::{
-    ResolvedProv, extract_media_time, furniture_kind, resolve_cell_target_prov, resolve_own_prov, resolve_text_prov,
+    ResolvedProv, effective_text_and_orig, extract_media_time, furniture_kind, resolve_cell_target_prov,
+    resolve_own_prov, resolve_text_prov,
 };
 use super::types::{DocItemLabel, GraphCell, GraphData, GraphLinkLabel, KeyValueItem};
 use super::validate::{RefTarget, collect_cell_target_text, resolve_item_ref};
@@ -20,6 +21,8 @@ struct ResolvedGraphCell<'a> {
     raw_ref: Option<&'a str>,
     target: Option<RefTarget>,
     owned_target: bool,
+    delegated_target: bool,
+    has_cell_prov: bool,
     raw_text: Cow<'a, str>,
     prov: ResolvedProv,
 }
@@ -27,6 +30,10 @@ struct ResolvedGraphCell<'a> {
 impl ResolvedGraphCell<'_> {
     fn has_external_target(&self) -> bool {
         self.target.is_some() && !self.owned_target
+    }
+
+    fn is_graph_rendered_target(&self) -> bool {
+        self.owned_target || self.delegated_target
     }
 }
 
@@ -38,8 +45,8 @@ fn resolve_graph_cell<'a>(
     base_page: Option<u32>,
 ) -> Result<ResolvedGraphCell<'a>, PipestreamError> {
     let doc = b.doc;
-    let has_inline = !trim_ws(&cell.text).is_empty() || !trim_ws(&cell.orig).is_empty();
-    let inline_raw = if !trim_ws(&cell.text).is_empty() { cell.text.as_str() } else { cell.orig.as_str() };
+    let (inline_raw, inline_orig) = effective_text_and_orig(&cell.text, &cell.orig);
+    let has_inline = !inline_raw.is_empty();
     let ref_info = match cell.item_ref.as_deref().filter(|s| !s.is_empty()) {
         Some(r) => {
             let (rt, txt) = collect_cell_target_text(doc, owner_ref, r)?;
@@ -48,6 +55,7 @@ fn resolve_graph_cell<'a>(
         None => None,
     };
     let owned_target = ref_info.as_ref().is_some_and(|(_, rt, _)| b.index.is_graph_cell_owner(owner_target, *rt));
+    let delegated_target = ref_info.as_ref().is_some_and(|(_, rt, _)| !owned_target && b.plan.is_delegated(*rt));
     let mut strip_cs = false;
     let raw_text = if has_inline {
         Cow::Borrowed(inline_raw)
@@ -71,7 +79,7 @@ fn resolve_graph_cell<'a>(
     };
     let prov = if let Some(p) = &cell.prov {
         let mut rp = if has_inline {
-            resolve_text_prov(&doc.pages, std::slice::from_ref(p), &cell.text, &cell.orig, base_page)
+            resolve_text_prov(&doc.pages, std::slice::from_ref(p), inline_raw, inline_orig, base_page)
         } else {
             resolve_text_prov(&doc.pages, std::slice::from_ref(p), &raw_text, "", base_page)
         };
@@ -92,12 +100,14 @@ fn resolve_graph_cell<'a>(
         raw_ref: ref_info.as_ref().map(|(r, _, _)| *r),
         target: ref_info.as_ref().map(|(_, rt, _)| *rt),
         owned_target,
+        delegated_target,
+        has_cell_prov: cell.prov.is_some(),
         raw_text,
         prov,
     })
 }
 
-fn collect_graph_pairs(graph: &GraphData) -> Vec<(usize, usize)> {
+pub(super) fn collect_graph_pairs(graph: &GraphData) -> Vec<(usize, usize)> {
     let mut id_to_idx = HashMap::with_capacity(graph.cells.len());
     for (idx, cell) in graph.cells.iter().enumerate() {
         id_to_idx.insert(cell.cell_id, idx);
@@ -125,17 +135,76 @@ fn mark_cell_visited(
     idx: usize,
     cell_visited: &mut [bool],
     rendered_refs: &mut BTreeSet<RefTarget>,
+    attachments_todo: &mut Vec<RefTarget>,
 ) -> Result<(), PipestreamError> {
     if !cell_visited[idx] {
         cell_visited[idx] = true;
-        if cell.owned_target
+        if cell.is_graph_rendered_target()
             && let (Some(r), Some(rt)) = (cell.raw_ref, cell.target)
         {
-            b.mark_subtree_visited(r, rt)?;
-            rendered_refs.insert(rt);
+            if !b.is_visited(rt) {
+                b.mark_subtree_visited(r, rt)?;
+                attachments_todo.push(rt);
+            }
+            if cell.owned_target {
+                rendered_refs.insert(rt);
+            }
         }
     }
     Ok(())
+}
+
+fn walk_cell_subtree_attachments(
+    b: &mut Builder<'_>,
+    target: RefTarget,
+    cx: WalkContext<'_>,
+) -> Result<(), PipestreamError> {
+    match target {
+        RefTarget::Text(i) => {
+            if let Some(v) = &b.doc.texts[i].variant {
+                let base = v.base();
+                let own_prov = resolve_own_prov(&b.doc.pages, &base.prov, cx.page);
+                let sub_cx = WalkContext { page: own_prov.page, ..cx };
+                b.walk_unparented_attachments(&base.self_ref, &base.captions, &base.footnotes, sub_cx)?;
+                for c in &base.children {
+                    let ct = resolve_item_ref(b.doc, &base.self_ref, c)?;
+                    walk_cell_subtree_attachments(b, ct, sub_cx)?;
+                }
+            }
+        }
+        RefTarget::Group(i) => {
+            for c in &b.doc.groups[i].children {
+                let ct = resolve_item_ref(b.doc, &b.doc.groups[i].self_ref, c)?;
+                walk_cell_subtree_attachments(b, ct, cx)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn select_cell_prov<'p>(
+    b: &mut Builder<'_>,
+    cell: &'p ResolvedGraphCell<'_>,
+    idx: usize,
+    cell_box_claimed: &mut [bool],
+    stripped_slot: &'p mut ResolvedProv,
+) -> &'p ResolvedProv {
+    let first_cell_use = !std::mem::replace(&mut cell_box_claimed[idx], true);
+    let first_target_use = match (cell.has_cell_prov, cell.target) {
+        (false, Some(rt)) => b.claim_target_boxes(rt),
+        (true, Some(rt)) => {
+            let _ = b.claim_target_boxes(rt);
+            true
+        }
+        (_, None) => true,
+    };
+    if first_cell_use && first_target_use {
+        &cell.prov
+    } else {
+        *stripped_slot = ResolvedProv::page_only(cell.prov.page);
+        stripped_slot
+    }
 }
 
 fn emit_graph_data(
@@ -155,6 +224,7 @@ fn emit_graph_data(
     let pairs = collect_graph_pairs(graph);
     let mut used = vec![false; cells.len()];
     let mut cell_visited = vec![false; cells.len()];
+    let mut cell_box_claimed = vec![false; cells.len()];
     let mut rendered_refs = BTreeSet::new();
 
     for (ki, vi) in pairs {
@@ -165,35 +235,49 @@ fn emit_graph_data(
         }
         used[ki] = true;
         used[vi] = true;
-        if kc.has_external_target() && vc.has_external_target() {
+        if kc.has_external_target()
+            && vc.has_external_target()
+            && let (Some(kt), Some(vt)) = (kc.target, vc.target)
+            && (b.plan.is_hierarchy_pair(kt, vt) || !b.claim_ext_graph_pair(kt, vt))
+        {
             continue;
         }
-        mark_cell_visited(b, kc, ki, &mut cell_visited, &mut rendered_refs)?;
-        mark_cell_visited(b, vc, vi, &mut cell_visited, &mut rendered_refs)?;
+        let mut attachments = Vec::new();
+        mark_cell_visited(b, kc, ki, &mut cell_visited, &mut rendered_refs, &mut attachments)?;
+        mark_cell_visited(b, vc, vi, &mut cell_visited, &mut rendered_refs, &mut attachments)?;
+        let (mut k_stripped, mut v_stripped) = (ResolvedProv::default(), ResolvedProv::default());
+        let k_prov = select_cell_prov(b, kc, ki, &mut cell_box_claimed, &mut k_stripped);
+        let v_prov = select_cell_prov(b, vc, vi, &mut cell_box_claimed, &mut v_stripped);
         emit_kv_pair(
             b,
             KvEmit {
                 owner_ref,
-                key_ref: kc.raw_ref.filter(|_| kc.owned_target).unwrap_or(owner_ref),
-                val_ref: vc.raw_ref.filter(|_| vc.owned_target).unwrap_or(owner_ref),
+                key_ref: kc.raw_ref.filter(|_| kc.is_graph_rendered_target()).unwrap_or(owner_ref),
+                val_ref: vc.raw_ref.filter(|_| vc.is_graph_rendered_target()).unwrap_or(owner_ref),
                 label,
                 key_text: &kc.raw_text,
                 val_text: &vc.raw_text,
-                key_prov: &kc.prov,
-                val_prov: &vc.prov,
+                key_prov: k_prov,
+                val_prov: v_prov,
                 media_time: cx.media_time,
                 furniture: cx.furniture,
             },
         )?;
+        for rt in attachments {
+            walk_cell_subtree_attachments(b, rt, cx)?;
+        }
     }
 
     for (i, rc) in cells.iter().enumerate() {
         if used[i] || rc.has_external_target() || rc.target.is_some_and(|rt| child_targets.contains(&rt)) {
             continue;
         }
-        mark_cell_visited(b, rc, i, &mut cell_visited, &mut rendered_refs)?;
+        let mut attachments = Vec::new();
+        mark_cell_visited(b, rc, i, &mut cell_visited, &mut rendered_refs, &mut attachments)?;
         if !trim_ws(&rc.raw_text).is_empty() {
             let c_ref = rc.raw_ref.filter(|_| rc.owned_target).unwrap_or(owner_ref);
+            let mut stripped = ResolvedProv::default();
+            let c_prov = select_cell_prov(b, rc, i, &mut cell_box_claimed, &mut stripped);
             b.emit_leaf_block(
                 LeafSpec {
                     self_ref: c_ref,
@@ -202,10 +286,13 @@ fn emit_graph_data(
                     raw_text: &rc.raw_text,
                     kind: Block::Paragraph,
                     depth: 0,
-                    prov: &rc.prov,
+                    prov: c_prov,
                 },
-                WalkContext { page: rc.prov.page, ..cx },
+                WalkContext { page: c_prov.page, ..cx },
             )?;
+        }
+        for rt in attachments {
+            walk_cell_subtree_attachments(b, rt, cx)?;
         }
     }
     Ok(rendered_refs)

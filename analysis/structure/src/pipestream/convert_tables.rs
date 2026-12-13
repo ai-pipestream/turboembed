@@ -15,6 +15,12 @@ use super::validate::{RefTarget, validate_bbox};
 use super::validate_tables::{PlacedCell, ResolvedTable, UnplacedCell, first_prov_page, map_align};
 
 pub(super) fn trim_ws(s: &str) -> &str {
+    if let (Some(&first), Some(&last)) = (s.as_bytes().first(), s.as_bytes().last())
+        && (b'!'..=b'~').contains(&first)
+        && (b'!'..=b'~').contains(&last)
+    {
+        return s;
+    }
     s.trim_matches(|c: char| turbo_unicode::whitespace::is_whitespace(c as u32))
 }
 

@@ -7,6 +7,7 @@
 mod convert;
 mod convert_graph;
 mod convert_kv;
+mod convert_plan;
 mod convert_tables;
 mod convert_visit;
 mod decode;

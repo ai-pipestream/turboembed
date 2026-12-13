@@ -113,15 +113,37 @@ pub(super) fn resolve_own_prov(
     ResolvedProv { page, pages: out_pages, bbox, bboxes, entries }
 }
 
-fn remap_orig_charspans(text: &str, orig: &str, entries: &mut Vec<BoxSpanEntry>) {
-    if entries.is_empty() || text.is_empty() || orig.is_empty() || orig == text {
+/// Selects the effective raw display string and aligned `orig` reference for an
+/// item or cell, falling back to `(orig, orig)` whenever `text` is empty or
+/// whitespace-only so `orig`-indexed `charspan` offsets map without prefix drift.
+pub(super) fn effective_text_and_orig<'a>(text: &'a str, orig: &'a str) -> (&'a str, &'a str) {
+    if !trim_ws(text).is_empty() {
+        (text, orig)
+    } else if !trim_ws(orig).is_empty() {
+        (orig, orig)
+    } else {
+        ("", "")
+    }
+}
+
+fn remap_orig_charspans(display: &str, orig: &str, entries: &mut Vec<BoxSpanEntry>) {
+    let disp_clean = trim_ws(display);
+    if entries.is_empty() || disp_clean.is_empty() || orig.is_empty() || orig == display {
         return;
     }
+    let disp_lead_bytes = disp_clean.as_ptr() as usize - display.as_ptr() as usize;
+    let disp_lead_chars = display[..disp_lead_bytes].chars().count();
+    let clean_chars = disp_clean.chars().count();
+    let disp_chars = display.chars().count();
+    let orig_chars = orig.chars().count();
     let orig_no_tail = orig.trim_end_matches(|c: char| turbo_unicode::whitespace::is_whitespace(c as u32));
-    if let Some(prefix) = orig.strip_suffix(text).or_else(|| orig_no_tail.strip_suffix(text)) {
-        let prefix_chars = prefix.chars().count();
-        let text_chars = text.chars().count();
-        if entries.len() == 1 && entries[0].charspan == Some((0, text_chars as i32)) {
+    if let Some((prefix_chars, span_chars, lead_offset)) = orig
+        .strip_suffix(display)
+        .or_else(|| orig_no_tail.strip_suffix(display))
+        .map(|p| (p.chars().count(), disp_chars, 0usize))
+        .or_else(|| orig_no_tail.strip_suffix(disp_clean).map(|p| (p.chars().count(), clean_chars, disp_lead_chars)))
+    {
+        if entries.len() == 1 && disp_chars < orig_chars && entries[0].charspan == Some((0, disp_chars as i32)) {
             return;
         }
         entries.retain_mut(|e| {
@@ -133,10 +155,10 @@ fn remap_orig_charspans(text: &str, orig: &str, entries: &mut Vec<BoxSpanEntry>)
                 e.charspan = Some((0, 0));
                 return true;
             }
-            let ns = ((s as usize).saturating_sub(prefix_chars)).min(text_chars) as i32;
-            let ne = ((end as usize).saturating_sub(prefix_chars)).min(text_chars) as i32;
+            let ns = ((s as usize).saturating_sub(prefix_chars)).min(span_chars) + lead_offset;
+            let ne = ((end as usize).saturating_sub(prefix_chars)).min(span_chars) + lead_offset;
             if ns < ne {
-                e.charspan = Some((ns, ne));
+                e.charspan = Some((ns as i32, ne as i32));
                 true
             } else {
                 false
@@ -150,8 +172,8 @@ fn remap_orig_charspans(text: &str, orig: &str, entries: &mut Vec<BoxSpanEntry>)
 }
 
 /// Resolves provenance on a text-bearing item or cell while translating
-/// `orig`-indexed `charspan` offsets onto `text` when `orig` carries a stripped
-/// prefix (such as `ListItem.marker`).
+/// `orig`-indexed `charspan` offsets onto the effective display string when
+/// `orig` carries a stripped prefix (such as `ListItem.marker`).
 pub(super) fn resolve_text_prov(
     pages: &BTreeMap<i32, PageItem>,
     prov: &[ProvenanceItem],
@@ -159,8 +181,12 @@ pub(super) fn resolve_text_prov(
     orig: &str,
     inherited_page: Option<u32>,
 ) -> ResolvedProv {
+    if prov.is_empty() {
+        return ResolvedProv::page_only(inherited_page);
+    }
+    let (eff_text, eff_orig) = effective_text_and_orig(text, orig);
     let mut resolved = resolve_own_prov(pages, prov, inherited_page);
-    remap_orig_charspans(text, orig, &mut resolved.entries);
+    remap_orig_charspans(eff_text, eff_orig, &mut resolved.entries);
     resolved
 }
 
@@ -241,9 +267,9 @@ pub(super) fn resolve_cell_target_prov(
         && v.base().children.is_empty()
     {
         let base = v.base();
-        let raw_txt = if !base.text.is_empty() { &base.text } else { &base.orig };
+        let (raw_txt, eff_orig) = effective_text_and_orig(&base.text, &base.orig);
         let trimmed = trim_ws(raw_txt);
-        let mut resolved = resolve_text_prov(&doc.pages, &base.prov, &base.text, &base.orig, inherited_page);
+        let mut resolved = resolve_text_prov(&doc.pages, &base.prov, raw_txt, eff_orig, inherited_page);
         if !resolved.entries.is_empty() {
             remap_leaf_charspans(raw_txt, trimmed, &mut resolved.entries);
         }

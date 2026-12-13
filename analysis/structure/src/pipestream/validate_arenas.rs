@@ -1,6 +1,7 @@
 //! Whole-document arena and hierarchy validation for `ai.pipestream.document.v1.Document`.
 
 use super::PipestreamError;
+use super::prov::effective_text_and_orig;
 use super::types::{
     BaseTextItem, DocItemLabel, FieldItem, FieldRegionItem, GroupItem, MediaRef, ProvenanceItem, RawDocument,
     TextVariant, TrackItem, TrackSource,
@@ -109,6 +110,11 @@ fn validate_text_item(
         return Err(bad(&format!("#/texts/{i}"), "BaseTextItem has no active item oneof variant"));
     };
     let base = variant.base();
+    if matches!(variant, TextVariant::FieldHeading { .. })
+        || matches!(base.label, DocItemLabel::FieldHeading | DocItemLabel::FieldKey)
+    {
+        index.has_field_keys = true;
+    }
     expect_arena_ref(&base.self_ref, "texts", i)?;
     if let TextVariant::SectionHeader { level, .. } | TextVariant::FieldHeading { level, .. } = variant {
         let eff = if *level == 0 { 1 } else { *level };
@@ -116,8 +122,15 @@ fn validate_text_item(
             return Err(bad(&base.self_ref, format!("heading level {level} is outside 0..=254")));
         }
     }
-    let max_chars = base.text.chars().count().max(base.orig.chars().count());
-    validate_prov(&doc.pages, &base.self_ref, &base.prov, Some(max_chars))?;
+    if !base.prov.is_empty() {
+        let (eff_text, eff_orig) = effective_text_and_orig(&base.text, &base.orig);
+        let max_chars = if !eff_text.is_empty() {
+            eff_text.chars().count().max(eff_orig.chars().count())
+        } else {
+            base.text.chars().count().max(base.orig.chars().count())
+        };
+        validate_prov(&doc.pages, &base.self_ref, &base.prov, Some(max_chars))?;
+    }
     validate_track_sources(&base.self_ref, &base.track_sources)?;
     validate_links(
         doc,
