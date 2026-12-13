@@ -185,6 +185,72 @@ fn late_and_compared_rows_keep_their_reading_in_a_query() {
     assert_eq!(comparisons("3 days or less after the end of the day")[0], Lte);
 }
 
+/// A negated head joined inside one token, or with its `than` joined
+/// to it, keeps the split reading of its spaced form: the comparator
+/// stays on the duration and the day end stays on its own filter. The
+/// joins are a word joiner, a BOM, a zero width space and a hyphen, at
+/// either gap of a three word head and at both.
+#[test]
+fn joined_negated_heads_keep_their_reading_in_a_query() {
+    use QueryComparisonOp::{Eq, Gte, Lte};
+    let analyzer = analyzer();
+    let check = |query: &str, want: &[String], op: QueryComparisonOp| {
+        let plan = analyzer.analyze(query).unwrap();
+        let got: Vec<String> = plan.filters.iter().map(|f| f.surface.clone()).collect();
+        assert_eq!(got, want, "{query:?}");
+        assert_eq!(plan.filters[0].comparison, op, "{query:?}");
+    };
+    let mut heads: Vec<(String, QueryComparisonOp)> = Vec::new();
+    for sep in ["\u{2060}", "\u{feff}", "\u{200b}", "-"] {
+        heads.push((format!("no{sep}less"), Gte));
+        heads.push((format!("no{sep}more"), Lte));
+        for neg in ["no", "not"] {
+            for (rel, op) in [("over", Lte), ("above", Lte), ("exceeding", Lte), ("under", Gte), ("below", Gte)] {
+                heads.push((format!("{neg}{sep}{rel}"), op));
+            }
+            for (rel, op) in
+                [("less", Gte), ("fewer", Gte), ("lower", Gte), ("more", Lte), ("greater", Lte), ("higher", Lte)]
+            {
+                heads.push((format!("{neg}{sep}{rel} than"), op));
+                heads.push((format!("{neg} {rel}{sep}than"), op));
+                heads.push((format!("{neg}{sep}{rel}{sep}than"), op));
+            }
+        }
+    }
+    // A doubled separator joins in the same way.
+    heads.push(("no\u{2060}\u{2060}less".to_string(), Gte));
+    heads.push(("no\u{feff}\u{feff}more".to_string(), Lte));
+    // The other duration relations a negation can head, joined at the
+    // negation, flip their spaced reading.
+    for neg in ["no", "not"] {
+        for (rel, op) in [("longer", Lte), ("shorter", Gte), ("earlier", Gte), ("later", Lte)] {
+            heads.push((format!("{neg}\u{2060}{rel} than"), op));
+        }
+    }
+    for (head, op) in &heads {
+        for dir in ["after", "from"] {
+            let query = format!("{head} 3 days {dir} the end of the day");
+            check(&query, &[format!("{head} 3 days"), format!("{dir} the end of the day")], *op);
+        }
+    }
+    // With the join at `than` alone, those relations were a plain
+    // duration beside the day end, and they stay one.
+    for rel in ["longer", "shorter", "earlier", "later"] {
+        let query = format!("no {rel}\u{2060}than 3 days after the end of the day");
+        check(&query, &["3 days".to_string(), "after the end of the day".to_string()], Eq);
+    }
+    // Plain text with the same words is no time reading of its own:
+    // admitting a joined token does not pull it into one.
+    for query in [
+        "no meetings tomorrow",
+        "no more meetings tomorrow",
+        "no\u{2060}more meetings tomorrow",
+        "not\u{2060}above meetings tomorrow",
+    ] {
+        assert_eq!(surfaces(query), ["tomorrow".to_string()], "{query:?}");
+    }
+}
+
 #[test]
 fn after_the_end_of_a_day_includes_the_next_midnight() {
     for (query, midnight) in [

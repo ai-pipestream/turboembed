@@ -143,7 +143,24 @@ pub(crate) fn prev_tokens<'a>(
     (p1, p2, p3)
 }
 
-const INVISIBLE_CUE_SEPARATORS: [char; 3] = ['\u{200b}', '\u{2060}', '\u{feff}'];
+/// Invisible separators that can join the words of a cue inside one
+/// token or between two. The window admission and the filter widening
+/// split on these same characters, so the two cannot drift apart.
+pub(crate) const CUE_SEPARATORS: [char; 3] = ['\u{200b}', '\u{2060}', '\u{feff}'];
+
+/// The words inside a token joined by [`CUE_SEPARATORS`], each with its
+/// byte offset in the token. Empty parts at a doubled separator drop out.
+pub(crate) fn cue_parts(token: &str) -> Vec<(usize, &str)> {
+    let mut parts = Vec::new();
+    let mut offset = 0;
+    for part in token.split(CUE_SEPARATORS) {
+        if !part.is_empty() {
+            parts.push((offset, part));
+        }
+        offset += part.len() + token[offset + part.len()..].chars().next().map_or(0, char::len_utf8);
+    }
+    parts
+}
 
 /// Up to three cue words before the value, oldest first, paired with their
 /// source starts. Invisible separators can join cue words inside a token
@@ -152,7 +169,7 @@ fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, Stri
     let idx = toks.partition_point(|s| s.end <= before_start);
     let cue_prefix = toks.get(idx).filter(|s| s.start < before_start).and_then(|s| {
         src[s.start as usize..before_start as usize]
-            .ends_with(INVISIBLE_CUE_SEPARATORS)
+            .ends_with(CUE_SEPARATORS)
             .then_some(Span::new(s.start, before_start))
     });
     let mut words: Vec<(u32, String)> = Vec::new();
@@ -163,23 +180,14 @@ fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, Stri
         }
         let gap = &src[sp.end as usize..next_start as usize];
         // A hyphen joins two cue words, but never a cue word and the value.
-        if !(gap.chars().all(|c| c.is_whitespace() || INVISIBLE_CUE_SEPARATORS.contains(&c))
-            || (gap == "-" && !words.is_empty()))
+        if !(gap.chars().all(|c| c.is_whitespace() || CUE_SEPARATORS.contains(&c)) || (gap == "-" && !words.is_empty()))
         {
             break;
         }
-        let text = &src[sp.range()];
-        let mut parts: Vec<(u32, String)> = Vec::new();
-        let mut offset = 0usize;
-        for part in text.split(INVISIBLE_CUE_SEPARATORS) {
-            if !part.is_empty() {
-                parts.push((sp.start + offset as u32, part.to_ascii_lowercase()));
-            }
-            offset += part.len();
-            if offset < text.len() {
-                offset += text[offset..].chars().next().map_or(0, char::len_utf8);
-            }
-        }
+        let parts: Vec<(u32, String)> = cue_parts(&src[sp.range()])
+            .into_iter()
+            .map(|(at, p)| (sp.start + at as u32, p.to_ascii_lowercase()))
+            .collect();
         for part in parts.into_iter().rev() {
             if words.len() < 3 {
                 words.push(part);
@@ -189,6 +197,16 @@ fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, Stri
     }
     words.reverse();
     words
+}
+
+/// Whether the words of one joined token form a comparison cue on
+/// their own, by the same split and cue table the widening above
+/// reads. Such a token reaches the grammar whole instead of having
+/// its negation stripped like a joined time relation.
+pub(crate) fn joined_comparison(token: &str) -> bool {
+    let lower: Vec<String> = cue_parts(token).into_iter().map(|(_, p)| p.to_lowercase()).collect();
+    let strs: Vec<&str> = lower.iter().map(String::as_str).collect();
+    turbo_grammar::time::comparison_cue(&strs).is_some()
 }
 
 fn cue_op(cue: turbo_grammar::time::ComparisonCue) -> QueryComparisonOp {

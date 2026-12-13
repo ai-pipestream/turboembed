@@ -259,17 +259,15 @@ pub(crate) fn is_time_modifier(lower: &str) -> bool {
 /// Byte offset of the relation when UAX #29 retains a negation and
 /// its relation in one token across WORD JOINER or BOM characters.
 pub(crate) fn joined_negation(token: &str) -> Option<usize> {
-    let separators = ['\u{2060}', '\u{feff}'];
-    if !token.starts_with(['n', 'N']) {
+    if !token.contains(crate::one_pass_filters::CUE_SEPARATORS) {
         return None;
     }
-    let split = token.find(separators)?;
-    let cue = &token[..split];
-    if !(cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not")) {
-        return None;
+    match crate::one_pass_filters::cue_parts(token).as_slice() {
+        [(0, cue), (at, relation)] if cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not") => {
+            is_negatable_relation(relation).then_some(*at)
+        }
+        _ => None,
     }
-    let relation = token[split..].trim_start_matches(separators);
-    is_negatable_relation(relation).then_some(token.len() - relation.len())
 }
 
 pub(crate) fn is_negatable_relation(word: &str) -> bool {
@@ -379,6 +377,17 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
         || crate::spanish_clock::is_signed_article(tok)
     {
         return true;
+    }
+    // A head joined in one token admits as its words would apart, with
+    // a leading `no` or `not` kept on it, by the same split the filter
+    // widening reads: a joined negated head reaches the grammar whole.
+    let parts =
+        tok.contains(crate::one_pass_filters::CUE_SEPARATORS).then(|| crate::one_pass_filters::cue_parts(tok));
+    if let Some(parts) = parts.filter(|parts| parts.len() > 1) {
+        return parts.iter().enumerate().all(|(i, &(at, part))| {
+            (i == 0 && (part.eq_ignore_ascii_case("no") || part.eq_ignore_ascii_case("not")))
+                || is_time_ctx(text, s + at, s + at + part.len(), false)
+        });
     }
     with_lowercase(tok, |lower| {
         matches!(
