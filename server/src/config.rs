@@ -141,9 +141,7 @@ pub use sink::{
 };
 pub use vars::*;
 
-/// The variable `--bundle-dir` reads when absent. The bundle variables stay
-/// here, in the file the model-pin tree check exempts as the server's own
-/// configuration of the bundles it serves.
+/// The variable `--bundle-dir` reads when absent (kept here: the pin check exempts this file).
 pub const ENV_BUNDLE_DIR: &str = "TURBO_KSERVE_BUNDLE_DIR";
 
 /// The variable `--bundle-device` reads when absent.
