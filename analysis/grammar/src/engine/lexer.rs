@@ -150,12 +150,17 @@ pub fn is_address(chunk: &str) -> bool {
     (b.len() > 4 && b[..4].eq_ignore_ascii_case(b"www.")) || b.windows(3).any(|w| w == b"://")
 }
 
-/// Whether the byte span lies in a whitespace-delimited chunk that is a web address.
+/// Whether the byte span lies in a whitespace-delimited chunk that is a
+/// web address, or meets such a chunk at either end. A span that starts
+/// inside a chunk and ends outside it, or the reverse, still counts.
 pub fn in_address(text: &str, start: usize, end: usize) -> bool {
-    let ws = |c: char| turbo_unicode::whitespace::is_whitespace(c as u32);
-    let lo = text[..start].rfind(ws).map_or(0, |at| at + text[at..].chars().next().map_or(0, char::len_utf8));
-    let hi = chunk_end(text, lo);
-    end <= hi && is_address(&text[lo..hi])
+    let at = |pos: usize| {
+        let ws = |c: char| turbo_unicode::whitespace::is_whitespace(c as u32);
+        let lo = text[..pos].rfind(ws).map_or(0, |at| at + text[at..].chars().next().map_or(0, char::len_utf8));
+        let hi = chunk_end(text, lo);
+        is_address(&text[lo..hi])
+    };
+    at(start) || (end > start && at(end))
 }
 
 impl Lexed {

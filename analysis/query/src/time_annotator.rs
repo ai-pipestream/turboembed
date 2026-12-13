@@ -195,6 +195,11 @@ impl Annotator for QueryTimeAnnotator {
                     // A determiner before `mañana` starts `la mañana`, the morning.
                     || (self.is_spanish
                         && lo == i
+                        && !turbo_grammar::engine::lexer::in_address(
+                            text,
+                            starts[lo - 1] as usize,
+                            ends[lo - 1] as usize,
+                        )
                         && with_lowercase(token(lo - 1), is_es_determiner)
                         && with_lowercase(token(i), |word| word == "mañana")))
             {
@@ -208,6 +213,7 @@ impl Annotator for QueryTimeAnnotator {
             // Keep a relation attached to a time phrase at the window boundary.
             if lo > 0
                 && i - lo == 4
+                && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
                 && with_lowercase(token(lo - 1), |w| is_time_modifier(w) && (w != "final" || in_time_context(lo - 1)))
             {
                 lo -= 1;
@@ -216,6 +222,16 @@ impl Annotator for QueryTimeAnnotator {
                 // The connector can land inside the window or just before it.
                 for connector in [lo, lo.saturating_sub(1)] {
                     if connector > 0
+                        && !turbo_grammar::engine::lexer::in_address(
+                            text,
+                            starts[connector] as usize,
+                            ends[connector] as usize,
+                        )
+                        && !turbo_grammar::engine::lexer::in_address(
+                            text,
+                            starts[connector - 1] as usize,
+                            ends[connector - 1] as usize,
+                        )
                         && with_lowercase(token(connector), |w| match w {
                             "than" => {
                                 with_lowercase(token(connector - 1), |w| matches!(w, "earlier" | "later" | "greater"))
@@ -232,6 +248,7 @@ impl Annotator for QueryTimeAnnotator {
                 // `shouldn't last 2 days`) so the grammar reads a duration, not a past range.
                 if lo > 0
                     && token(lo).eq_ignore_ascii_case("last")
+                    && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
                     && is_last_verb_cue(token(lo - 1), lo.checked_sub(2).map(token))
                     && text[ends[lo - 1] as usize..starts[lo] as usize].chars().all(char::is_whitespace)
                 {
@@ -275,6 +292,9 @@ impl Annotator for QueryTimeAnnotator {
         for (tok_lo, tok_hi, trig_lo, trig_hi) in windows {
             let start = starts[tok_lo] as usize;
             let mut byte_lo = signed_window_start(text, start);
+            if byte_lo < start && turbo_grammar::engine::lexer::in_address(text, byte_lo, start) {
+                byte_lo = start;
+            }
             // `o más tarde` sits four tokens after the month, so the window
             // opens on `05` of `2026-05-15` and the year is left behind.
             if byte_lo == start {
@@ -287,6 +307,7 @@ impl Annotator for QueryTimeAnnotator {
                 && token(tok_lo).len() == 4
                 && token(tok_lo).bytes().all(|b| b.is_ascii_digit())
                 && let Some(equals) = turbo_grammar::time::year_equality_prefix(&text[..start])
+                && !turbo_grammar::engine::lexer::in_address(text, equals, start)
             {
                 byte_lo = equals;
             }
