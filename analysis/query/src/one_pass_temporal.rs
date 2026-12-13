@@ -240,8 +240,12 @@ fn relate_temporal(
     // An operand anchors a relation only with an epoch bound or a length.
     // A date that never resolved, such as the impossible date 2026-02-30,
     // has neither: a relation around it binds nothing, so no filter stands
-    // and the mention stays free text, as for 2026-13-45.
-    let unanchored = t.start_epoch_seconds.is_none() && t.end_epoch_seconds.is_none() && t.duration_ms.is_none();
+    // and the mention stays free text, as for 2026-13-45. A recurrence
+    // carries no epoch bound by nature and keeps its relation.
+    let unanchored = t.kind != TimeKind::Set
+        && t.start_epoch_seconds.is_none()
+        && t.end_epoch_seconds.is_none()
+        && t.duration_ms.is_none();
     if unanchored
         && matches!(
             t.modifier.relation,
