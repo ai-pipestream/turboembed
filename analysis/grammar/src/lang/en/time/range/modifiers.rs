@@ -476,7 +476,10 @@ pub(in crate::lang) fn b_eoy(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// `more than 2 weeks before today`: before the shifted day; `less than
-/// 3 days after tomorrow`: the days between.
+/// 3 days after tomorrow`: the days between. A length in hours, minutes
+/// or seconds runs from the start of the day, the instant `more than 3
+/// hours after today` moves from: `less than 3 hours after today` is
+/// today from 00:00 to 03:00.
 pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Value> {
     let d = duration_of(c, &v[0])?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
@@ -492,7 +495,12 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
     if !after {
         return None;
     }
-    emit(c, TimeValue::range(Range::For { start: point, length: d }))
+    let start = if d.parts().iter().any(|(unit, _)| unit.is_clock()) {
+        Point { time: TimeOfDay::Clock(Clock::new(0, 0, 0, Shown::Hour, Meridiem::Day)?), ..point }
+    } else {
+        point
+    };
+    emit(c, TimeValue::range(Range::For { start, length: d }))
 }
 
 pub(in crate::lang) fn b_more_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
