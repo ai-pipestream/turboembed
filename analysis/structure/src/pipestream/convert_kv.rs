@@ -2,21 +2,24 @@
 //! from `KeyValueItem`, `FormItem`, `FieldItem`, and paired `FieldHeading` /
 //! `FieldValue` children inside `FieldRegionItem` and form groups.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use turbo_analysis::Span;
 use turbo_analysis_layers::{Block, BoilerplateKind, KeyValuePair};
 
 use super::PipestreamError;
-use super::convert::{
-    Builder, InheritedProv, LeafSpec, WalkContext, extract_media_time, furniture_kind, normalize_prov_slice,
-};
+use super::convert::{Builder, LeafSpec, WalkContext};
 use super::convert_tables::trim_ws;
 use super::locate::{MediaTimeRange, SeededItem};
+use super::prov::{
+    ResolvedProv, extract_media_time, furniture_kind, record_prov_layout_boxes, resolve_cell_target_prov,
+    resolve_own_prov,
+};
 use super::types::{
     DocItemLabel, FieldItem, GraphCell, GraphData, GraphLinkLabel, KeyValueItem, RawDocument, TextVariant,
 };
-use super::validate::{RefTarget, resolve_item_ref};
+use super::validate::{RefTarget, collect_cell_target_text, resolve_item_ref};
 
 pub(super) struct KvEmit<'a> {
     pub(super) owner_ref: &'a str,
@@ -25,8 +28,8 @@ pub(super) struct KvEmit<'a> {
     pub(super) label: &'static str,
     pub(super) key_text: &'a str,
     pub(super) val_text: &'a str,
-    pub(super) key_prov: InheritedProv,
-    pub(super) val_prov: InheritedProv,
+    pub(super) key_prov: &'a ResolvedProv,
+    pub(super) val_prov: &'a ResolvedProv,
     pub(super) media_time: Option<&'a MediaTimeRange>,
     pub(super) furniture: Option<BoilerplateKind>,
 }
@@ -41,11 +44,12 @@ pub(super) fn emit_kv_pair(b: &mut Builder<'_>, kv: KvEmit<'_>) -> Result<(), Pi
                     self_ref: kv.val_ref,
                     container_ref: (kv.val_ref != kv.owner_ref).then_some(kv.owner_ref),
                     label: kv.label,
-                    raw_text: val_text,
+                    raw_text: kv.val_text,
                     kind: Block::Paragraph,
                     depth: 0,
+                    prov: kv.val_prov,
                 },
-                WalkContext { prov: kv.val_prov, media_time: kv.media_time, furniture: kv.furniture },
+                WalkContext { page: kv.val_prov.page, media_time: kv.media_time, furniture: kv.furniture },
             )?;
         }
         return Ok(());
@@ -60,14 +64,16 @@ pub(super) fn emit_kv_pair(b: &mut Builder<'_>, kv: KvEmit<'_>) -> Result<(), Pi
     b.push_raw(key_text, kv.owner_ref)?;
     let k_end = b.pos();
     let k_span = Span::new(k_start, k_end);
-    b.record_layout_box(k_span, kv.key_prov.0, kv.key_prov.1);
+    record_prov_layout_boxes(&mut b.layout_boxes, k_span, kv.key_text, key_text, kv.key_prov);
     b.items.push(SeededItem {
         self_ref: kv.key_ref.to_owned(),
         container_ref: (kv.key_ref != kv.owner_ref).then(|| kv.owner_ref.to_owned()),
         label: kv.label,
         span: k_span,
-        page: kv.key_prov.0,
-        bbox: kv.key_prov.1,
+        page: kv.key_prov.page,
+        pages: kv.key_prov.pages.clone(),
+        bbox: kv.key_prov.bbox,
+        bboxes: kv.key_prov.bboxes.clone(),
         cell: None,
         media_time: kv.media_time.cloned(),
         furniture: kv.furniture.is_some(),
@@ -82,14 +88,16 @@ pub(super) fn emit_kv_pair(b: &mut Builder<'_>, kv: KvEmit<'_>) -> Result<(), Pi
         b.push_raw(val_text, kv.owner_ref)?;
         let v_end = b.pos();
         let vs = Span::new(v_start, v_end);
-        b.record_layout_box(vs, kv.val_prov.0, kv.val_prov.1);
+        record_prov_layout_boxes(&mut b.layout_boxes, vs, kv.val_text, val_text, kv.val_prov);
         b.items.push(SeededItem {
             self_ref: kv.val_ref.to_owned(),
             container_ref: (kv.val_ref != kv.owner_ref).then(|| kv.owner_ref.to_owned()),
             label: kv.label,
             span: vs,
-            page: kv.val_prov.0,
-            bbox: kv.val_prov.1,
+            page: kv.val_prov.page,
+            pages: kv.val_prov.pages.clone(),
+            bbox: kv.val_prov.bbox,
+            bboxes: kv.val_prov.bboxes.clone(),
             cell: None,
             media_time: kv.media_time.cloned(),
             furniture: kv.furniture.is_some(),
@@ -109,35 +117,57 @@ pub(super) fn emit_kv_pair(b: &mut Builder<'_>, kv: KvEmit<'_>) -> Result<(), Pi
     Ok(())
 }
 
-fn graph_cell_text<'a>(doc: &'a RawDocument, owner_ref: &str, cell: &'a GraphCell) -> &'a str {
-    let direct = trim_ws(if !cell.text.is_empty() { &cell.text } else { &cell.orig });
-    if !direct.is_empty() {
-        return direct;
-    }
-    if let Some(r) = cell.item_ref.as_deref().filter(|s| !s.is_empty())
-        && let Ok(RefTarget::Text(ti)) = resolve_item_ref(doc, owner_ref, r)
-        && let Some(v) = &doc.texts[ti].variant
-    {
-        let base = v.base();
-        return trim_ws(if !base.text.is_empty() { &base.text } else { &base.orig });
-    }
-    ""
+struct ResolvedGraphCell<'a> {
+    raw_ref: Option<&'a str>,
+    target: Option<RefTarget>,
+    raw_text: Cow<'a, str>,
+    prov: ResolvedProv,
 }
 
-fn emit_graph_data(
-    b: &mut Builder<'_>,
+fn resolve_graph_cell<'a>(
+    doc: &'a RawDocument,
     owner_ref: &str,
-    label: &'static str,
-    graph: &GraphData,
-    cx: WalkContext<'_>,
-    child_targets: &BTreeSet<RefTarget>,
-) -> Result<BTreeSet<RefTarget>, PipestreamError> {
-    let WalkContext { prov: base_prov, media_time, furniture } = cx;
+    owner_target: RefTarget,
+    cell: &'a GraphCell,
+    base_page: Option<u32>,
+) -> Result<ResolvedGraphCell<'a>, PipestreamError> {
+    let inline_raw = if !cell.text.is_empty() { cell.text.as_str() } else { cell.orig.as_str() };
+    let inline_trimmed = trim_ws(inline_raw);
+    let ref_info = match cell.item_ref.as_deref().filter(|s| !s.is_empty()) {
+        Some(r) => {
+            let (rt, txt) = collect_cell_target_text(doc, owner_ref, owner_target, r)?;
+            Some((r, rt, txt))
+        }
+        None => None,
+    };
+    let raw_text = if !inline_trimmed.is_empty() {
+        Cow::Borrowed(inline_raw)
+    } else if let Some((_, _, txt)) = &ref_info {
+        Cow::Owned(txt.clone())
+    } else {
+        Cow::Borrowed("")
+    };
+    let prov = if let Some(p) = &cell.prov {
+        resolve_own_prov(&doc.pages, std::slice::from_ref(p), base_page)
+    } else if let Some((_, rt, _)) = &ref_info {
+        resolve_cell_target_prov(doc, *rt, base_page)
+    } else {
+        ResolvedProv::page_only(base_page)
+    };
+    Ok(ResolvedGraphCell {
+        raw_ref: ref_info.as_ref().map(|(r, _, _)| *r),
+        target: ref_info.as_ref().map(|(_, rt, _)| *rt),
+        raw_text,
+        prov,
+    })
+}
+
+fn collect_graph_pairs(graph: &GraphData) -> Vec<(usize, usize)> {
     let mut id_to_idx = BTreeMap::new();
     for (idx, cell) in graph.cells.iter().enumerate() {
         id_to_idx.insert(cell.cell_id, idx);
     }
-    let mut pairs: Vec<(usize, usize)> = Vec::new();
+    let mut pairs = Vec::new();
     let mut seen_pairs = BTreeSet::new();
     for link in &graph.links {
         let pair = match link.label {
@@ -151,50 +181,53 @@ fn emit_graph_data(
             pairs.push(p);
         }
     }
+    pairs
+}
 
+fn emit_graph_data(
+    b: &mut Builder<'_>,
+    owner_ref: &str,
+    owner_target: RefTarget,
+    label: &'static str,
+    graph: &GraphData,
+    cx: WalkContext<'_>,
+    child_targets: &BTreeSet<RefTarget>,
+) -> Result<BTreeSet<RefTarget>, PipestreamError> {
+    let pairs = collect_graph_pairs(graph);
     let mut used = vec![false; graph.cells.len()];
     let mut rendered_refs = BTreeSet::new();
+
     for (ki, vi) in pairs {
-        let kc = &graph.cells[ki];
-        let vc = &graph.cells[vi];
-        let k_text = graph_cell_text(b.doc, owner_ref, kc);
-        let v_text = graph_cell_text(b.doc, owner_ref, vc);
-        if k_text.is_empty() {
+        let kc = resolve_graph_cell(b.doc, owner_ref, owner_target, &graph.cells[ki], cx.page)?;
+        let vc = resolve_graph_cell(b.doc, owner_ref, owner_target, &graph.cells[vi], cx.page)?;
+        if trim_ws(&kc.raw_text).is_empty() {
             continue;
         }
         used[ki] = true;
         used[vi] = true;
-        let k_ref = kc.item_ref.as_deref().filter(|s| !s.is_empty()).unwrap_or(owner_ref);
-        let v_ref = vc.item_ref.as_deref().filter(|s| !s.is_empty()).unwrap_or(owner_ref);
-        if let Some(r) = kc.item_ref.as_deref().filter(|s| !s.is_empty()) {
-            rendered_refs.insert(resolve_item_ref(b.doc, owner_ref, r)?);
+        if let (Some(r), Some(rt)) = (kc.raw_ref, kc.target)
+            && rendered_refs.insert(rt)
+        {
+            b.mark_subtree_visited(r, rt)?;
         }
-        if let Some(r) = vc.item_ref.as_deref().filter(|s| !s.is_empty()) {
-            rendered_refs.insert(resolve_item_ref(b.doc, owner_ref, r)?);
+        if let (Some(r), Some(rt)) = (vc.raw_ref, vc.target)
+            && rendered_refs.insert(rt)
+        {
+            b.mark_subtree_visited(r, rt)?;
         }
-        let k_prov = kc
-            .prov
-            .as_ref()
-            .map(|p| normalize_prov_slice(&b.doc.pages, std::slice::from_ref(p), base_prov))
-            .unwrap_or(base_prov);
-        let v_prov = vc
-            .prov
-            .as_ref()
-            .map(|p| normalize_prov_slice(&b.doc.pages, std::slice::from_ref(p), base_prov))
-            .unwrap_or(base_prov);
         emit_kv_pair(
             b,
             KvEmit {
                 owner_ref,
-                key_ref: k_ref,
-                val_ref: v_ref,
+                key_ref: kc.raw_ref.unwrap_or(owner_ref),
+                val_ref: vc.raw_ref.unwrap_or(owner_ref),
                 label,
-                key_text: k_text,
-                val_text: v_text,
-                key_prov: k_prov,
-                val_prov: v_prov,
-                media_time,
-                furniture,
+                key_text: &kc.raw_text,
+                val_text: &vc.raw_text,
+                key_prov: &kc.prov,
+                val_prov: &vc.prov,
+                media_time: cx.media_time,
+                furniture: cx.furniture,
             },
         )?;
     }
@@ -203,30 +236,30 @@ fn emit_graph_data(
         if used[i] {
             continue;
         }
-        if let Some(r) = cell.item_ref.as_deref().filter(|s| !s.is_empty()) {
-            let rt = resolve_item_ref(b.doc, owner_ref, r)?;
-            if child_targets.contains(&rt) {
-                continue;
-            }
+        let rc = resolve_graph_cell(b.doc, owner_ref, owner_target, cell, cx.page)?;
+        if let Some(rt) = rc.target
+            && child_targets.contains(&rt)
+        {
+            continue;
         }
-        let txt = graph_cell_text(b.doc, owner_ref, cell);
-        if !txt.is_empty() {
-            let c_ref = cell.item_ref.as_deref().filter(|s| !s.is_empty()).unwrap_or(owner_ref);
-            let c_prov = cell
-                .prov
-                .as_ref()
-                .map(|p| normalize_prov_slice(&b.doc.pages, std::slice::from_ref(p), base_prov))
-                .unwrap_or(base_prov);
+        if let (Some(r), Some(rt)) = (rc.raw_ref, rc.target)
+            && rendered_refs.insert(rt)
+        {
+            b.mark_subtree_visited(r, rt)?;
+        }
+        if !trim_ws(&rc.raw_text).is_empty() {
+            let c_ref = rc.raw_ref.unwrap_or(owner_ref);
             b.emit_leaf_block(
                 LeafSpec {
                     self_ref: c_ref,
                     container_ref: (c_ref != owner_ref).then_some(owner_ref),
                     label,
-                    raw_text: txt,
+                    raw_text: &rc.raw_text,
                     kind: Block::Paragraph,
                     depth: 0,
+                    prov: &rc.prov,
                 },
-                WalkContext { prov: c_prov, media_time, furniture },
+                WalkContext { page: rc.prov.page, ..cx },
             )?;
         }
     }
@@ -235,19 +268,20 @@ fn emit_graph_data(
 
 pub(super) fn emit_kv_item(
     b: &mut Builder<'_>,
+    owner_target: RefTarget,
     kv: &KeyValueItem,
     default_label: &'static str,
     cx: WalkContext<'_>,
 ) -> Result<(), PipestreamError> {
     let label = if kv.label == DocItemLabel::Unspecified { default_label } else { kv.label.as_str() };
     let furn = furniture_kind(cx.furniture, kv.content_layer, kv.label);
-    let prov = normalize_prov_slice(&b.doc.pages, &kv.prov, cx.prov);
+    let own_prov = resolve_own_prov(&b.doc.pages, &kv.prov, cx.page);
     let time = extract_media_time(&kv.track_sources, &kv.prov, cx.media_time);
     let child_targets: BTreeSet<RefTarget> =
         kv.children.iter().filter_map(|r| resolve_item_ref(b.doc, &kv.self_ref, r).ok()).collect();
-    let child_cx = WalkContext { prov, media_time: time.as_ref(), furniture: furn };
+    let child_cx = WalkContext { page: own_prov.page, media_time: time.as_ref(), furniture: furn };
     let rendered = match &kv.graph {
-        Some(g) => emit_graph_data(b, &kv.self_ref, label, g, child_cx, &child_targets)?,
+        Some(g) => emit_graph_data(b, &kv.self_ref, owner_target, label, g, child_cx, &child_targets)?,
         None => BTreeSet::new(),
     };
     walk_field_children(b, &kv.self_ref, &kv.children, &rendered, child_cx)?;
@@ -299,7 +333,6 @@ pub(super) fn walk_field_children(
     while i < children.len() {
         let ct = resolve_item_ref(b.doc, owner_ref, &children[i])?;
         if skip_rendered.contains(&ct) {
-            b.mark_subtree_visited(&children[i], ct)?;
             i += 1;
             continue;
         }
@@ -316,8 +349,8 @@ pub(super) fn walk_field_children(
                 let v_txt = if !vb.text.is_empty() { &vb.text } else { &vb.orig };
                 let furn = furniture_kind(cx.furniture, kb.content_layer, kb.label)
                     .or_else(|| furniture_kind(cx.furniture, vb.content_layer, vb.label));
-                let k_prov = normalize_prov_slice(&b.doc.pages, &kb.prov, cx.prov);
-                let v_prov = normalize_prov_slice(&b.doc.pages, &vb.prov, cx.prov);
+                let k_prov = resolve_own_prov(&b.doc.pages, &kb.prov, cx.page);
+                let v_prov = resolve_own_prov(&b.doc.pages, &vb.prov, cx.page);
                 let time = extract_media_time(&kb.track_sources, &kb.prov, cx.media_time);
                 emit_kv_pair(
                     b,
@@ -328,12 +361,20 @@ pub(super) fn walk_field_children(
                         label: "field_item",
                         key_text: k_txt,
                         val_text: v_txt,
-                        key_prov: k_prov,
-                        val_prov: v_prov,
+                        key_prov: &k_prov,
+                        val_prov: &v_prov,
                         media_time: time.as_ref(),
                         furniture: furn,
                     },
                 )?;
+                let kb_ref = kb.self_ref.clone();
+                let kb_caps = kb.captions.clone();
+                let kb_foots = kb.footnotes.clone();
+                let vb_ref = vb.self_ref.clone();
+                let vb_caps = vb.captions.clone();
+                let vb_foots = vb.footnotes.clone();
+                b.walk_unparented_attachments(&kb_ref, &kb_caps, &kb_foots, WalkContext { page: k_prov.page, ..cx })?;
+                b.walk_unparented_attachments(&vb_ref, &vb_caps, &vb_foots, WalkContext { page: v_prov.page, ..cx })?;
                 i += 2;
                 continue;
             }
@@ -347,9 +388,10 @@ pub(super) fn walk_field_children(
 pub(super) fn emit_field_item(b: &mut Builder<'_>, f: &FieldItem, cx: WalkContext<'_>) -> Result<(), PipestreamError> {
     let label = if f.label == DocItemLabel::Unspecified { "field_item" } else { f.label.as_str() };
     let furn = furniture_kind(cx.furniture, f.content_layer, f.label);
-    let prov = normalize_prov_slice(&b.doc.pages, &f.prov, cx.prov);
+    let mut own_prov = resolve_own_prov(&b.doc.pages, &f.prov, cx.page);
+    own_prov.entries.clear();
     let time = extract_media_time(&f.track_sources, &f.prov, cx.media_time);
-    let child_cx = WalkContext { prov, media_time: time.as_ref(), furniture: furn };
+    let child_cx = WalkContext { page: own_prov.page, media_time: time.as_ref(), furniture: furn };
 
     let raw_val = f
         .value
@@ -376,8 +418,8 @@ pub(super) fn emit_field_item(b: &mut Builder<'_>, f: &FieldItem, cx: WalkContex
                 label,
                 key_text: key_str,
                 val_text: val_str,
-                key_prov: prov,
-                val_prov: prov,
+                key_prov: &own_prov,
+                val_prov: &own_prov,
                 media_time: time.as_ref(),
                 furniture: furn,
             },
@@ -391,6 +433,7 @@ pub(super) fn emit_field_item(b: &mut Builder<'_>, f: &FieldItem, cx: WalkContex
                 raw_text: val_str,
                 kind: Block::Paragraph,
                 depth: 0,
+                prov: &own_prov,
             },
             child_cx,
         )?;
@@ -408,6 +451,7 @@ pub(super) fn emit_field_item(b: &mut Builder<'_>, f: &FieldItem, cx: WalkContex
                 raw_text: desc,
                 kind: Block::Paragraph,
                 depth: 0,
+                prov: &own_prov,
             },
             child_cx,
         )?;

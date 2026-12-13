@@ -266,9 +266,9 @@ fn preserves_table_unplaced_cells_text_layout_boxes_and_locator_provenance() {
 
 #[test]
 fn refuses_bottom_left_table_cell_bbox_overflowing_f32_after_page_height_flip() {
-    // Page height 1.0e38 and bottom-left y = -3.0e38 are each finite in f32 alone,
-    // while height - y = 4.0e38 overflows f32::MAX (3.4028235e38).
-    let overflow_bl_bbox = enc_bbox(10.0, -3.0e38, 100.0, 20.0, 2);
+    // Page height 1.0e38 and bottom-left b = -3.0e38 (with t = -20.0 >= b) are each finite in f32 alone,
+    // while height - b = 4.0e38 overflows f32::MAX (3.4028235e38).
+    let overflow_bl_bbox = enc_bbox(10.0, -20.0, 100.0, -3.0e38, 2);
     let page_prov = enc_prov_page(1, None);
 
     // 1. Placed cell in TableData.table_cells with TableItem.prov page_no = 1.

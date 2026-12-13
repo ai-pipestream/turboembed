@@ -3,8 +3,8 @@
 use turbo_structure::pipestream::{PipestreamError, ingest};
 
 use crate::wire_enc::{
-    CellSpec, ProtoBuf, TextBaseSpec, enc_bbox, enc_cell, enc_group, enc_prov_page, enc_prov_time, enc_ref,
-    enc_source_track, enc_wrapped_text,
+    CellSpec, ProtoBuf, TextBaseSpec, enc_bbox, enc_cell, enc_group, enc_group_parent, enc_prov_charspan,
+    enc_prov_page, enc_prov_time, enc_ref, enc_source_track, enc_wrapped_text,
 };
 
 fn assert_invalid(bytes: &[u8], want_ref: &str, want_msg: &str) {
@@ -220,4 +220,206 @@ fn refuses_inverted_or_half_set_media_timestamps_and_bad_media_refs() {
         });
     });
     assert_invalid(&bad_track.into_bytes(), "#/tracks/0", "data:");
+}
+
+#[test]
+fn refuses_orphaned_arena_items_and_parent_child_mismatches() {
+    // 1. Unreferenced #/texts/1 omitted from #/body.children.
+    let mut orphan_txt = ProtoBuf::new();
+    orphan_txt.raw_bytes(5, &enc_group("#/body", 0, 1, &["#/texts/0"]));
+    orphan_txt.raw_bytes(7, &enc_wrapped_text(6, &TextBaseSpec::simple("#/texts/0", 17, "linked"), |_| {}));
+    orphan_txt.raw_bytes(7, &enc_wrapped_text(6, &TextBaseSpec::simple("#/texts/1", 17, "orphaned"), |_| {}));
+    assert_invalid(&orphan_txt.into_bytes(), "#/texts/1", "unreferenced");
+
+    // 2. Unreferenced #/tables/0 omitted from #/body.children.
+    let mut orphan_tbl = ProtoBuf::new();
+    orphan_tbl.raw_bytes(5, &enc_group("#/body", 0, 1, &["#/texts/0"]));
+    orphan_tbl.raw_bytes(7, &enc_wrapped_text(6, &TextBaseSpec::simple("#/texts/0", 17, "linked"), |_| {}));
+    orphan_tbl.msg(9, |t| {
+        t.str_val(1, "#/tables/0").int32(6, 21);
+    });
+    assert_invalid(&orphan_tbl.into_bytes(), "#/tables/0", "unreferenced");
+
+    // 3. Disconnected group->text island (#/groups/0 <-> #/texts/1) unreachable from #/body.
+    let mut island = ProtoBuf::new();
+    island.raw_bytes(5, &enc_group("#/body", 0, 1, &["#/texts/0"]));
+    island.raw_bytes(6, &enc_group("#/groups/0", 4, 1, &["#/texts/1"]));
+    island.raw_bytes(7, &enc_wrapped_text(6, &TextBaseSpec::simple("#/texts/0", 17, "body text"), |_| {}));
+    let island_t1 = TextBaseSpec { parent: Some("#/groups/0"), ..TextBaseSpec::simple("#/texts/1", 17, "island") };
+    island.raw_bytes(7, &enc_wrapped_text(6, &island_t1, |_| {}));
+    assert_invalid(&island.into_bytes(), "#/groups/0", "unreferenced");
+
+    // 4. Parent-child mismatch: #/texts/0 is in #/body.children, yet declares parent = "#/groups/0".
+    let mut bad_parent = ProtoBuf::new();
+    bad_parent.raw_bytes(5, &enc_group("#/body", 0, 1, &["#/groups/0", "#/texts/0"]));
+    bad_parent.raw_bytes(6, &enc_group_parent("#/groups/0", Some("#/body"), 4, 1, &[]));
+    let mismatched = TextBaseSpec { parent: Some("#/groups/0"), ..TextBaseSpec::simple("#/texts/0", 17, "wrong") };
+    bad_parent.raw_bytes(7, &enc_wrapped_text(6, &mismatched, |_| {}));
+    assert_invalid(&bad_parent.into_bytes(), "#/texts/0", "parent");
+
+    // 5. Root #/body cannot declare a parent.
+    let mut root_parent = ProtoBuf::new();
+    root_parent.raw_bytes(5, &enc_group_parent("#/body", Some("#/groups/0"), 0, 1, &[]));
+    root_parent.raw_bytes(6, &enc_group("#/groups/0", 4, 1, &[]));
+    assert_invalid(&root_parent.into_bytes(), "#/body", "parent");
+
+    // 6. Rich TableCell.ref target declaring wrong parent, plus duplicate TableCell.ref in one table.
+    let mut rich_not_owned = ProtoBuf::new();
+    rich_not_owned.raw_bytes(5, &enc_group("#/body", 0, 1, &["#/groups/0", "#/tables/0"]));
+    rich_not_owned.raw_bytes(6, &enc_group("#/groups/0", 4, 1, &[]));
+    let bad_cell_txt = TextBaseSpec { parent: Some("#/groups/0"), ..TextBaseSpec::simple("#/texts/0", 17, "cell") };
+    rich_not_owned.raw_bytes(7, &enc_wrapped_text(6, &bad_cell_txt, |_| {}));
+    rich_not_owned.msg(9, |t| {
+        t.str_val(1, "#/tables/0").int32(6, 21).msg(12, |d| {
+            d.int32(2, 1).int32(3, 1);
+            d.raw_bytes(
+                1,
+                &enc_cell(&CellSpec { ref_item: Some("#/texts/0"), ..CellSpec::new(0, 0, 1, 1, "", false, false, 0) }),
+            );
+        });
+    });
+    assert_invalid(&rich_not_owned.into_bytes(), "#/texts/0", "parent");
+
+    let mut dup_cell_ref = ProtoBuf::new();
+    dup_cell_ref.raw_bytes(5, &enc_group("#/body", 0, 1, &["#/tables/0"]));
+    dup_cell_ref.raw_bytes(7, &enc_wrapped_text(6, &TextBaseSpec::simple("#/texts/0", 17, "shared"), |_| {}));
+    dup_cell_ref.msg(9, |t| {
+        t.str_val(1, "#/tables/0").int32(6, 21).msg(12, |d| {
+            d.int32(2, 1).int32(3, 2);
+            for col in [0, 1] {
+                d.raw_bytes(
+                    1,
+                    &enc_cell(&CellSpec {
+                        ref_item: Some("#/texts/0"),
+                        ..CellSpec::new(0, col, 1, 1, "", false, false, 0)
+                    }),
+                );
+            }
+        });
+    });
+    assert_invalid(&dup_cell_ref.into_bytes(), "#/tables/0", "duplicate");
+}
+
+#[test]
+fn refuses_unsupported_non_text_or_group_targets_in_table_and_graph_cells() {
+    // 1. TableCell.ref targeting #/pictures/0 directly.
+    let mut tbl_pic = ProtoBuf::new();
+    tbl_pic.raw_bytes(5, &enc_group("#/body", 0, 1, &["#/tables/0"]));
+    tbl_pic.msg(8, |p| {
+        p.str_val(1, "#/pictures/0").int32(6, 18);
+    });
+    tbl_pic.msg(9, |t| {
+        t.str_val(1, "#/tables/0").int32(6, 21).msg(12, |d| {
+            d.int32(2, 1).int32(3, 1);
+            d.raw_bytes(
+                1,
+                &enc_cell(&CellSpec {
+                    ref_item: Some("#/pictures/0"),
+                    ..CellSpec::new(0, 0, 1, 1, "", false, false, 0)
+                }),
+            );
+        });
+    });
+    assert_invalid(&tbl_pic.into_bytes(), "#/pictures/0", "unsupported");
+
+    // 2. TableCell.ref targeting #/groups/0 which nests #/tables/1.
+    let mut nested_tbl = ProtoBuf::new();
+    nested_tbl.raw_bytes(5, &enc_group("#/body", 0, 1, &["#/tables/0"]));
+    nested_tbl.raw_bytes(6, &enc_group("#/groups/0", 4, 1, &["#/tables/1"]));
+    nested_tbl.msg(9, |t| {
+        t.str_val(1, "#/tables/0").int32(6, 21).msg(12, |d| {
+            d.int32(2, 1).int32(3, 1);
+            d.raw_bytes(
+                1,
+                &enc_cell(&CellSpec { ref_item: Some("#/groups/0"), ..CellSpec::new(0, 0, 1, 1, "", false, false, 0) }),
+            );
+        });
+    });
+    nested_tbl.msg(9, |t| {
+        t.str_val(1, "#/tables/1").int32(6, 21);
+    });
+    assert_invalid(&nested_tbl.into_bytes(), "#/tables/1", "unsupported");
+
+    // 3. GraphCell.item_ref targeting #/pictures/0.
+    let mut kv_pic = ProtoBuf::new();
+    kv_pic.raw_bytes(5, &enc_group("#/body", 0, 1, &["#/key_value_items/0"]));
+    kv_pic.msg(8, |p| {
+        p.str_val(1, "#/pictures/0").int32(6, 18);
+    });
+    kv_pic.msg(10, |kv| {
+        kv.str_val(1, "#/key_value_items/0").int32(6, 13).msg(12, |g| {
+            g.msg(1, |c| {
+                c.int32(1, 1).int32(2, 1).str_val(3, "Figure");
+            });
+            g.msg(1, |c| {
+                c.int32(1, 2).int32(2, 2).raw_bytes(6, &enc_ref("#/pictures/0"));
+            });
+            g.msg(2, |l| {
+                l.int32(1, 1).int32(2, 1).int32(3, 2);
+            });
+        });
+    });
+    assert_invalid(&kv_pic.into_bytes(), "#/pictures/0", "unsupported");
+}
+
+#[test]
+fn refuses_inverted_bboxes_bottom_left_without_page_height_and_bad_charspans() {
+    let build_single_text = |text: &str, prov: Vec<u8>, page_height: Option<f64>| {
+        let mut pb = ProtoBuf::new();
+        if let Some(h) = page_height {
+            pb.msg(12, |entry| {
+                entry.int32(1, 1).msg(2, |pg| {
+                    pg.msg(1, |sz| {
+                        sz.f64_val(1, 612.0).f64_val(2, h);
+                    })
+                    .int32(3, 1);
+                });
+            });
+        }
+        pb.raw_bytes(5, &enc_group("#/body", 0, 1, &["#/texts/0"]));
+        let spec = TextBaseSpec { prov: std::slice::from_ref(&prov), ..TextBaseSpec::simple("#/texts/0", 17, text) };
+        pb.raw_bytes(7, &enc_wrapped_text(6, &spec, |_| {}));
+        pb.into_bytes()
+    };
+
+    // Inverted l > r.
+    assert_invalid(
+        &build_single_text("hi", enc_prov_page(1, Some(&enc_bbox(200.0, 10.0, 100.0, 30.0, 1))), None),
+        "#/texts/0",
+        "inverted",
+    );
+    // TopLeft (origin=1) and Unspecified (origin=0) with t > b.
+    for origin in [0, 1] {
+        assert_invalid(
+            &build_single_text("hi", enc_prov_page(1, Some(&enc_bbox(10.0, 80.0, 100.0, 40.0, origin))), None),
+            "#/texts/0",
+            "inverted",
+        );
+    }
+    // BottomLeft (origin=2) with b > t (even when positive page height is present).
+    assert_invalid(
+        &build_single_text("hi", enc_prov_page(1, Some(&enc_bbox(10.0, 100.0, 200.0, 150.0, 2))), Some(800.0)),
+        "#/texts/0",
+        "inverted",
+    );
+    // BottomLeft without pages[1] entry or with zero page height.
+    assert_invalid(
+        &build_single_text("hi", enc_prov_page(1, Some(&enc_bbox(10.0, 700.0, 200.0, 680.0, 2))), None),
+        "#/texts/0",
+        "size.height > 0",
+    );
+    assert_invalid(
+        &build_single_text("hi", enc_prov_page(1, Some(&enc_bbox(10.0, 700.0, 200.0, 680.0, 2))), Some(0.0)),
+        "#/texts/0",
+        "size.height > 0",
+    );
+
+    // Invalid charspans: negative start, inverted end < start, and end exceeding scalar count (6 chars in "Café 🚀", 10 UTF-8 bytes).
+    for bad_cs in [(-1, 3), (4, 2), (0, 7)] {
+        assert_invalid(
+            &build_single_text("Café 🚀", enc_prov_charspan(None, None, Some(bad_cs)), None),
+            "#/texts/0",
+            "charspan",
+        );
+    }
 }

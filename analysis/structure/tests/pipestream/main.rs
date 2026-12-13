@@ -4,6 +4,7 @@
 
 mod merge_from;
 mod pipeline_chunk;
+mod provenance_and_cells;
 mod refusals;
 mod regressions;
 mod wire_enc;
@@ -93,7 +94,7 @@ pub(crate) fn build_rich_wire_document() -> Vec<u8> {
 
     let p1_bl = enc_prov_page(1, Some(&enc_bbox(72.0, 750.0, 540.0, 720.0, 2))); // bottom-left on height 800 -> y in [50, 80]
     let p1_tl = enc_prov_page(1, Some(&enc_bbox(72.0, 100.0, 540.0, 140.0, 1))); // top-left -> y in [100, 140]
-    let p2_bl_no_sz = enc_prov_page(2, Some(&enc_bbox(50.0, 300.0, 400.0, 260.0, 2))); // no height -> y in [260, 300]
+    let p2_tl_no_sz = enc_prov_page(2, Some(&enc_bbox(50.0, 260.0, 400.0, 300.0, 1))); // top-left on size-less page 2 -> y in [260, 300]
 
     // #/texts/0: Title (bottom-left page 1)
     let t0 = TextBaseSpec {
@@ -165,9 +166,9 @@ pub(crate) fn build_rich_wire_document() -> Vec<u8> {
     };
     doc.raw_bytes(7, &enc_wrapped_text(6, &t7, |_| {}));
 
-    // #/texts/8: SectionHeader level 2 (page 2 bottom-left without page size)
+    // #/texts/8: SectionHeader level 2 (page 2 top-left without page size)
     let t8 = TextBaseSpec {
-        prov: std::slice::from_ref(&p2_bl_no_sz),
+        prov: std::slice::from_ref(&p2_tl_no_sz),
         ..TextBaseSpec::simple("#/texts/8", 20, "1.1 Regional Revenue")
     };
     doc.raw_bytes(
@@ -232,7 +233,7 @@ pub(crate) fn build_rich_wire_document() -> Vec<u8> {
         tbl.str_val(1, "#/tables/0")
             .int32(4, 1)
             .int32(6, 21)
-            .raw_bytes(7, &p2_bl_no_sz)
+            .raw_bytes(7, &p2_tl_no_sz)
             .raw_bytes(8, &enc_ref("#/texts/9"))
             .raw_bytes(10, &enc_ref("#/texts/10"))
             .msg(12, |d| {
@@ -308,7 +309,7 @@ pub(crate) fn build_rich_wire_document() -> Vec<u8> {
         pic.str_val(1, "#/pictures/0")
             .int32(4, 1)
             .int32(6, 2)
-            .raw_bytes(7, &p2_bl_no_sz)
+            .raw_bytes(7, &p2_tl_no_sz)
             .raw_bytes(8, &enc_ref("#/texts/13"))
             .msg(5, |meta| {
                 meta.msg(2, |d| {
@@ -389,7 +390,7 @@ fn decodes_all_wire_fields_skips_tag_30_and_seeds_all_five_layers() {
     let t0_headers: Vec<&str> = tables.headers_for_table(0).map(|c| &doc.source()[c.span.range()]).collect();
     assert_eq!(t0_headers, vec!["Region", "Q1 EUR", "Q2 EUR"]);
 
-    // Verify LayoutBoxes: bottom-left page 1 flipped against height 800 -> y0=50, y1=80; page 2 unflipped -> y0=260, y1=300.
+    // Verify LayoutBoxes: bottom-left page 1 flipped against height 800 -> y0=50, y1=80; top-left page 2 -> y0=260, y1=300.
     let boxes = doc.get::<LayoutBoxes>().unwrap();
     let first_box = boxes.iter().next().unwrap();
     assert_eq!((first_box.page, first_box.x0, first_box.y0, first_box.x1, first_box.y1), (1, 72.0, 50.0, 540.0, 80.0));

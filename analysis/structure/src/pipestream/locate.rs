@@ -42,10 +42,14 @@ pub struct SeededItem {
     pub label: &'static str,
     /// Half-open UTF-8 byte span in [`ViewId::SOURCE`].
     pub span: Span,
-    /// 1-indexed physical page number, when present.
+    /// Primary 1-indexed physical page number (`pages.first()`), when present.
     pub page: Option<u32>,
-    /// Normalized top-left 2D bounding box on `page`, when present.
+    /// Distinct 1-indexed physical page numbers covered by this item, in reading order.
+    pub pages: Vec<u32>,
+    /// Primary normalized top-left 2D bounding box (union of boxes on the first boxed page).
     pub bbox: Option<PageBoundingBox>,
+    /// All normalized top-left 2D bounding boxes declared on this item's provenance, in order.
+    pub bboxes: Vec<PageBoundingBox>,
     /// Optional zero-based `(row, col)` table cell coordinate.
     pub cell: Option<CellCoord>,
     /// Optional media cue time range in seconds.

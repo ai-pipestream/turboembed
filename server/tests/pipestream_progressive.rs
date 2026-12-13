@@ -8,6 +8,8 @@
 mod common;
 #[path = "pipestream_progressive/fixtures.rs"]
 mod fixtures;
+#[path = "pipestream_progressive/round2.rs"]
+mod round2;
 
 use std::time::Instant;
 
@@ -256,7 +258,7 @@ async fn refuses_conflicting_inputs_and_malformed_pipestream_documents_naming_fi
                     c.int32(4, 0)
                         .int32(6, 0)
                         .str_val(8, "overflow")
-                        .bytes_val(1, &bbox_msg(10.0, -3.0e38, 100.0, 20.0, 2));
+                        .bytes_val(1, &bbox_msg(10.0, -20.0, 100.0, -3.0e38, 2));
                 });
             });
     });

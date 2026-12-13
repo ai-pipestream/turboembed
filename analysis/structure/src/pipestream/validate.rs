@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::PipestreamError;
+use super::convert_tables::trim_ws;
 use super::types::{BoundingBox, CoordOrigin, GraphData, MediaRef, PageItem, ProvenanceItem, RawDocument, TrackSource};
 use super::validate_tables::ResolvedTable;
 
@@ -103,6 +104,75 @@ pub(super) fn resolve_item_ref(doc: &RawDocument, owner_ref: &str, raw: &str) ->
     Ok(target)
 }
 
+pub(super) fn children_of(doc: &RawDocument, t: RefTarget) -> &[String] {
+    match t {
+        RefTarget::Body => doc.body.as_ref().map_or(&[], |g| &g.children),
+        RefTarget::Furniture => doc.furniture.as_ref().map_or(&[], |g| &g.children),
+        RefTarget::Group(i) => &doc.groups[i].children,
+        RefTarget::Text(i) => doc.texts[i].variant.as_ref().map_or(&[], |v| &v.base().children),
+        RefTarget::Picture(i) => &doc.pictures[i].children,
+        RefTarget::Table(i) => &doc.tables[i].children,
+        RefTarget::KeyValue(i) => &doc.key_value_items[i].children,
+        RefTarget::Form(i) => &doc.form_items[i].children,
+        RefTarget::FieldRegion(i) => &doc.field_regions[i].children,
+        RefTarget::FieldItem(i) => &doc.field_items[i].children,
+        RefTarget::Track(i) => &doc.tracks[i].children,
+    }
+}
+
+pub(super) fn parent_of(doc: &RawDocument, t: RefTarget) -> Option<&str> {
+    match t {
+        RefTarget::Body => doc.body.as_ref().and_then(|g| g.parent.as_deref()),
+        RefTarget::Furniture => doc.furniture.as_ref().and_then(|g| g.parent.as_deref()),
+        RefTarget::Group(i) => doc.groups[i].parent.as_deref(),
+        RefTarget::Text(i) => doc.texts[i].variant.as_ref().and_then(|v| v.base().parent.as_deref()),
+        RefTarget::Picture(i) => doc.pictures[i].parent.as_deref(),
+        RefTarget::Table(i) => doc.tables[i].parent.as_deref(),
+        RefTarget::KeyValue(i) => doc.key_value_items[i].parent.as_deref(),
+        RefTarget::Form(i) => doc.form_items[i].parent.as_deref(),
+        RefTarget::FieldRegion(i) => doc.field_regions[i].parent.as_deref(),
+        RefTarget::FieldItem(i) => doc.field_items[i].parent.as_deref(),
+        RefTarget::Track(i) => doc.tracks[i].parent.as_deref(),
+    }
+}
+
+pub(super) fn ref_name(doc: &RawDocument, t: RefTarget) -> &str {
+    match t {
+        RefTarget::Body => "#/body",
+        RefTarget::Furniture => "#/furniture",
+        RefTarget::Group(i) => &doc.groups[i].self_ref,
+        RefTarget::Text(i) => doc.texts[i].variant.as_ref().map_or("#/texts/?", |v| &v.base().self_ref),
+        RefTarget::Picture(i) => &doc.pictures[i].self_ref,
+        RefTarget::Table(i) => &doc.tables[i].self_ref,
+        RefTarget::KeyValue(i) => &doc.key_value_items[i].self_ref,
+        RefTarget::Form(i) => &doc.form_items[i].self_ref,
+        RefTarget::FieldRegion(i) => &doc.field_regions[i].self_ref,
+        RefTarget::FieldItem(i) => &doc.field_items[i].self_ref,
+        RefTarget::Track(i) => &doc.tracks[i].self_ref,
+    }
+}
+
+pub(super) fn all_arena_targets(doc: &RawDocument) -> impl Iterator<Item = RefTarget> {
+    (0..doc.groups.len())
+        .map(RefTarget::Group)
+        .chain((0..doc.texts.len()).map(RefTarget::Text))
+        .chain((0..doc.pictures.len()).map(RefTarget::Picture))
+        .chain((0..doc.tables.len()).map(RefTarget::Table))
+        .chain((0..doc.key_value_items.len()).map(RefTarget::KeyValue))
+        .chain((0..doc.form_items.len()).map(RefTarget::Form))
+        .chain((0..doc.field_regions.len()).map(RefTarget::FieldRegion))
+        .chain((0..doc.field_items.len()).map(RefTarget::FieldItem))
+        .chain((0..doc.tracks.len()).map(RefTarget::Track))
+}
+
+pub(super) fn is_bottom_left(bbox: &BoundingBox) -> bool {
+    bbox.coord_origin == CoordOrigin::BottomLeft
+        || (bbox.coord_origin != CoordOrigin::TopLeft
+            && bbox.coord_origin_raw.as_deref().is_some_and(|s| {
+                s.eq_ignore_ascii_case("BOTTOMLEFT") || s.eq_ignore_ascii_case("COORD_ORIGIN_BOTTOMLEFT")
+            }))
+}
+
 pub(super) fn check_f32_finite(self_ref: &str, what: &str, v: f64) -> Result<(), PipestreamError> {
     if !v.is_finite() || !(v as f32).is_finite() {
         return Err(bad(self_ref, format!("{what} coordinate {v} is not finite")));
@@ -119,14 +189,34 @@ pub(super) fn validate_bbox(
     for (name, v) in [("bbox.l", bbox.l), ("bbox.t", bbox.t), ("bbox.r", bbox.r), ("bbox.b", bbox.b)] {
         check_f32_finite(self_ref, name, v)?;
     }
-    let bottom_left = bbox.coord_origin == CoordOrigin::BottomLeft
-        || bbox.coord_origin_raw.as_deref().is_some_and(|s| s.eq_ignore_ascii_case("BOTTOMLEFT"));
-    if bottom_left
-        && let Some(pno) = page_no
-        && let Some(h) = pages.get(&pno).and_then(|p| p.size.as_ref()).map(|s| s.height).filter(|&h| h > 0.0)
-    {
+    if bbox.l > bbox.r {
+        return Err(bad(self_ref, format!("inverted bbox horizontal bounds: l ({}) > r ({})", bbox.l, bbox.r)));
+    }
+    if is_bottom_left(bbox) {
+        if bbox.b > bbox.t {
+            return Err(bad(
+                self_ref,
+                format!("inverted bottom-left bbox vertical bounds: b ({}) > t ({})", bbox.b, bbox.t),
+            ));
+        }
+        let Some(pno) = page_no.filter(|&p| p >= 1) else {
+            return Err(bad(
+                self_ref,
+                "bottom-left bbox requires page_no >= 1 with positive pages[page_no].size.height",
+            ));
+        };
+        let Some(h) =
+            pages.get(&pno).and_then(|p| p.size.as_ref()).map(|s| s.height).filter(|&h| h.is_finite() && h > 0.0)
+        else {
+            return Err(bad(
+                self_ref,
+                format!("bottom-left bbox on page_no {pno} requires pages[{pno}].size.height > 0"),
+            ));
+        };
         check_f32_finite(self_ref, "page-adjusted bbox.t", h - bbox.t)?;
         check_f32_finite(self_ref, "page-adjusted bbox.b", h - bbox.b)?;
+    } else if bbox.t > bbox.b {
+        return Err(bad(self_ref, format!("inverted top-left bbox vertical bounds: t ({}) > b ({})", bbox.t, bbox.b)));
     }
     Ok(())
 }
@@ -135,15 +225,30 @@ pub(super) fn validate_prov(
     pages: &BTreeMap<i32, PageItem>,
     self_ref: &str,
     prov: &[ProvenanceItem],
+    text_char_len: Option<usize>,
 ) -> Result<(), PipestreamError> {
     for p in prov {
-        if p.has_page_no && p.page_no < 1 {
+        if p.page_no < 0 {
             return Err(bad(self_ref, format!("provenance page_no {} must be >= 1", p.page_no)));
         }
-        if p.bbox.is_some() && (!p.has_page_no || p.page_no < 1) {
+        let has_valid_page = p.has_page_no && p.page_no >= 1;
+        if p.bbox.is_some() && !has_valid_page {
             return Err(bad(self_ref, format!("provenance bbox requires page_no >= 1 (got {})", p.page_no)));
         }
-        if !p.has_page_no && !p.has_non_page_locator {
+        if let Some((start, end)) = p.charspan {
+            if start < 0 || end < start {
+                return Err(bad(self_ref, format!("invalid provenance charspan [{start}, {end})")));
+            }
+            if let Some(max_chars) = text_char_len
+                && (end as usize) > max_chars
+            {
+                return Err(bad(
+                    self_ref,
+                    format!("provenance charspan [{start}, {end}) exceeds item text length {max_chars}"),
+                ));
+            }
+        }
+        if !has_valid_page && !p.has_non_page_locator && p.charspan.is_none() {
             return Err(bad(self_ref, "provenance entry has page_no <= 0 and no non-page locator"));
         }
         if let Some(b) = &p.bbox {
@@ -164,6 +269,74 @@ pub(super) fn validate_prov(
     Ok(())
 }
 
+fn collect_cell_subtree_parts(
+    doc: &RawDocument,
+    owner_ref: &str,
+    raw_ref: &str,
+    target: RefTarget,
+    active: &mut BTreeSet<RefTarget>,
+    parts: &mut Vec<String>,
+) -> Result<(), PipestreamError> {
+    if !active.insert(target) {
+        return Err(bad(raw_ref, format!("cycle detected in cell target '{raw_ref}' referenced by '{owner_ref}'")));
+    }
+    if active.len() > 128 {
+        active.remove(&target);
+        return Err(bad(raw_ref, "cell target group nesting exceeds maximum depth 128"));
+    }
+    let res = match target {
+        RefTarget::Text(i) => {
+            let Some(v) = &doc.texts[i].variant else {
+                active.remove(&target);
+                return Err(bad(raw_ref, "BaseTextItem has no active item oneof variant"));
+            };
+            let base = v.base();
+            let s = trim_ws(if !base.text.is_empty() { &base.text } else { &base.orig });
+            if !s.is_empty() {
+                parts.push(s.to_owned());
+            }
+            for c in &base.children {
+                let ct = resolve_item_ref(doc, &base.self_ref, c)?;
+                collect_cell_subtree_parts(doc, owner_ref, c, ct, active, parts)?;
+            }
+            Ok(())
+        }
+        RefTarget::Group(i) => {
+            let g = &doc.groups[i];
+            for c in &g.children {
+                let ct = resolve_item_ref(doc, &g.self_ref, c)?;
+                collect_cell_subtree_parts(doc, owner_ref, c, ct, active, parts)?;
+            }
+            Ok(())
+        }
+        _ => Err(bad(raw_ref, format!("unsupported non-text/non-group cell target '{raw_ref}' in '{owner_ref}'"))),
+    };
+    active.remove(&target);
+    res
+}
+
+/// Validates and recursively collects reading-order text across a `TableCell.ref`
+/// or `GraphCell.item_ref` target (`Text` or nested `Group` subtree), refusing
+/// unsupported item kinds or mismatched `parent` declarations.
+pub(super) fn collect_cell_target_text(
+    doc: &RawDocument,
+    owner_ref: &str,
+    owner_target: RefTarget,
+    raw_ref: &str,
+) -> Result<(RefTarget, String), PipestreamError> {
+    let target = resolve_item_ref(doc, owner_ref, raw_ref)?;
+    if let Some(p) = parent_of(doc, target).filter(|s| !s.is_empty()) {
+        let pt = resolve_ref(doc, raw_ref, p)?;
+        if pt != owner_target {
+            return Err(bad(raw_ref, format!("cell target '{raw_ref}' declares parent '{p}', expected '{owner_ref}'")));
+        }
+    }
+    let mut active = BTreeSet::new();
+    let mut parts = Vec::new();
+    collect_cell_subtree_parts(doc, owner_ref, raw_ref, target, &mut active, &mut parts)?;
+    Ok((target, parts.join(" ")))
+}
+
 pub(super) fn validate_track_sources(self_ref: &str, sources: &[TrackSource]) -> Result<(), PipestreamError> {
     for ts in sources {
         match (ts.start_time, ts.end_time) {
@@ -182,17 +355,33 @@ pub(super) fn validate_track_sources(self_ref: &str, sources: &[TrackSource]) ->
     Ok(())
 }
 
-pub(super) fn validate_graph(doc: &RawDocument, self_ref: &str, graph: &GraphData) -> Result<(), PipestreamError> {
+pub(super) fn validate_graph(
+    doc: &RawDocument,
+    self_ref: &str,
+    owner_target: RefTarget,
+    graph: &GraphData,
+) -> Result<(), PipestreamError> {
     let mut ids = BTreeSet::new();
     for cell in &graph.cells {
         if !ids.insert(cell.cell_id) {
             return Err(bad(self_ref, format!("duplicate GraphCell cell_id {}", cell.cell_id)));
         }
+        let inline_txt = if !cell.text.is_empty() { &cell.text } else { &cell.orig };
+        let has_ref = if let Some(r) = cell.item_ref.as_deref().filter(|s| !s.is_empty()) {
+            let _ = collect_cell_target_text(doc, self_ref, owner_target, r)?;
+            true
+        } else {
+            false
+        };
+        let char_bound = if !inline_txt.is_empty() {
+            Some(inline_txt.chars().count())
+        } else if !has_ref {
+            Some(0)
+        } else {
+            None
+        };
         if let Some(p) = &cell.prov {
-            validate_prov(&doc.pages, self_ref, std::slice::from_ref(p))?;
-        }
-        if let Some(r) = cell.item_ref.as_deref().filter(|s| !s.is_empty()) {
-            let _ = resolve_item_ref(doc, self_ref, r)?;
+            validate_prov(&doc.pages, self_ref, std::slice::from_ref(p), char_bound)?;
         }
     }
     for link in &graph.links {

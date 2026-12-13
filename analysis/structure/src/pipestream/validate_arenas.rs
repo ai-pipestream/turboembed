@@ -8,8 +8,8 @@ use super::types::{
     TableItem, TextVariant, TrackItem,
 };
 use super::validate::{
-    RefTarget, ValidationIndex, bad, check_f32_finite, resolve_item_ref, resolve_ref, validate_graph,
-    validate_media_ref, validate_prov, validate_track_sources,
+    RefTarget, ValidationIndex, all_arena_targets, bad, check_f32_finite, children_of, parent_of, ref_name,
+    resolve_item_ref, resolve_ref, validate_graph, validate_media_ref, validate_prov, validate_track_sources,
 };
 use super::validate_tables::{TableBudget, check_document_table_budget, resolve_table_data};
 
@@ -79,7 +79,8 @@ fn validate_text_item(
             return Err(bad(&base.self_ref, format!("heading level {level} is outside 0..=254")));
         }
     }
-    validate_prov(&doc.pages, &base.self_ref, &base.prov)?;
+    let raw_txt = if !base.text.is_empty() { &base.text } else { &base.orig };
+    validate_prov(&doc.pages, &base.self_ref, &base.prov, Some(raw_txt.chars().count()))?;
     validate_track_sources(&base.self_ref, &base.track_sources)?;
     validate_links(
         doc,
@@ -102,8 +103,7 @@ fn validate_group_arena(
     i: usize,
     g: &GroupItem,
 ) -> Result<(), PipestreamError> {
-    let expected = format!("#/groups/{i}");
-    expect_self_ref(&g.self_ref, &expected)?;
+    expect_self_ref(&g.self_ref, &format!("#/groups/{i}"))?;
     validate_track_sources(&g.self_ref, &g.track_sources)?;
     validate_links(
         doc,
@@ -127,20 +127,20 @@ fn validate_table_arena(
     i: usize,
     t: &TableItem,
 ) -> Result<(), PipestreamError> {
-    let expected = format!("#/tables/{i}");
-    expect_self_ref(&t.self_ref, &expected)?;
-    validate_prov(&doc.pages, &t.self_ref, &t.prov)?;
+    let target = RefTarget::Table(i);
+    expect_self_ref(&t.self_ref, &format!("#/tables/{i}"))?;
+    validate_prov(&doc.pages, &t.self_ref, &t.prov, None)?;
     validate_track_sources(&t.self_ref, &t.track_sources)?;
     if let Some(d) = &t.data {
-        let resolved = resolve_table_data(doc, &t.self_ref, &t.prov, d, budget)?;
-        index.resolved_tables.insert(RefTarget::Table(i), resolved);
+        let resolved = resolve_table_data(doc, &t.self_ref, target, &t.prov, d, budget)?;
+        index.resolved_tables.insert(target, resolved);
     }
     validate_links(
         doc,
         index,
         LinkSpec {
             self_ref: &t.self_ref,
-            self_target: RefTarget::Table(i),
+            self_target: target,
             parent: t.parent.as_deref(),
             children: &t.children,
             captions: &t.captions,
@@ -157,22 +157,22 @@ fn validate_picture_arena(
     i: usize,
     p: &PictureItem,
 ) -> Result<(), PipestreamError> {
-    let expected = format!("#/pictures/{i}");
-    expect_self_ref(&p.self_ref, &expected)?;
-    validate_prov(&doc.pages, &p.self_ref, &p.prov)?;
+    let target = RefTarget::Picture(i);
+    expect_self_ref(&p.self_ref, &format!("#/pictures/{i}"))?;
+    validate_prov(&doc.pages, &p.self_ref, &p.prov, None)?;
     validate_track_sources(&p.self_ref, &p.track_sources)?;
     if let Some(chart) = &p.tabular_chart
         && let Some(data) = &chart.chart_data
     {
-        let resolved = resolve_table_data(doc, &p.self_ref, &p.prov, data, budget)?;
-        index.resolved_tables.insert(RefTarget::Picture(i), resolved);
+        let resolved = resolve_table_data(doc, &p.self_ref, target, &p.prov, data, budget)?;
+        index.resolved_tables.insert(target, resolved);
     }
     validate_links(
         doc,
         index,
         LinkSpec {
             self_ref: &p.self_ref,
-            self_target: RefTarget::Picture(i),
+            self_target: target,
             parent: p.parent.as_deref(),
             children: &p.children,
             captions: &p.captions,
@@ -190,12 +190,11 @@ fn validate_kv_arena(
     target: RefTarget,
     kv: &KeyValueItem,
 ) -> Result<(), PipestreamError> {
-    let expected = format!("#/{arena}/{i}");
-    expect_self_ref(&kv.self_ref, &expected)?;
-    validate_prov(&doc.pages, &kv.self_ref, &kv.prov)?;
+    expect_self_ref(&kv.self_ref, &format!("#/{arena}/{i}"))?;
+    validate_prov(&doc.pages, &kv.self_ref, &kv.prov, None)?;
     validate_track_sources(&kv.self_ref, &kv.track_sources)?;
     if let Some(g) = &kv.graph {
-        validate_graph(doc, &kv.self_ref, g)?;
+        validate_graph(doc, &kv.self_ref, target, g)?;
     }
     validate_links(
         doc,
@@ -221,7 +220,7 @@ fn validate_field_arenas(
 ) -> Result<(), PipestreamError> {
     for (i, reg) in regions.iter().enumerate() {
         expect_self_ref(&reg.self_ref, &format!("#/field_regions/{i}"))?;
-        validate_prov(&doc.pages, &reg.self_ref, &reg.prov)?;
+        validate_prov(&doc.pages, &reg.self_ref, &reg.prov, None)?;
         validate_track_sources(&reg.self_ref, &reg.track_sources)?;
         validate_links(
             doc,
@@ -239,7 +238,7 @@ fn validate_field_arenas(
     }
     for (i, f) in fields.iter().enumerate() {
         expect_self_ref(&f.self_ref, &format!("#/field_items/{i}"))?;
-        validate_prov(&doc.pages, &f.self_ref, &f.prov)?;
+        validate_prov(&doc.pages, &f.self_ref, &f.prov, None)?;
         validate_track_sources(&f.self_ref, &f.track_sources)?;
         if let Some(sel) = f.selected_index
             && (sel < 0 || (sel as usize) >= f.options.len())
@@ -265,7 +264,7 @@ fn validate_field_arenas(
         if !matches!(tr.label, DocItemLabel::Unspecified | DocItemLabel::Track) {
             return Err(bad(&tr.self_ref, format!("TrackItem carries non-track label '{}'", tr.label.as_str())));
         }
-        validate_prov(&doc.pages, &tr.self_ref, &tr.prov)?;
+        validate_prov(&doc.pages, &tr.self_ref, &tr.prov, None)?;
         validate_track_sources(&tr.self_ref, &tr.track_sources)?;
         if let Some(a) = &tr.audio {
             validate_media_ref(&tr.self_ref, a, false)?;
@@ -290,36 +289,59 @@ fn validate_field_arenas(
     Ok(())
 }
 
-pub(super) fn children_of(doc: &RawDocument, t: RefTarget) -> &[String] {
-    match t {
-        RefTarget::Body => doc.body.as_ref().map_or(&[], |g| &g.children),
-        RefTarget::Furniture => doc.furniture.as_ref().map_or(&[], |g| &g.children),
-        RefTarget::Group(i) => &doc.groups[i].children,
-        RefTarget::Text(i) => doc.texts[i].variant.as_ref().map_or(&[], |v| &v.base().children),
-        RefTarget::Picture(i) => &doc.pictures[i].children,
-        RefTarget::Table(i) => &doc.tables[i].children,
-        RefTarget::KeyValue(i) => &doc.key_value_items[i].children,
-        RefTarget::Form(i) => &doc.form_items[i].children,
-        RefTarget::FieldRegion(i) => &doc.field_regions[i].children,
-        RefTarget::FieldItem(i) => &doc.field_items[i].children,
-        RefTarget::Track(i) => &doc.tracks[i].children,
+fn parent_owns_child(
+    doc: &RawDocument,
+    index: &ValidationIndex,
+    parent: RefTarget,
+    child: RefTarget,
+    child_ref: &str,
+) -> bool {
+    if children_of(doc, parent).iter().any(|c| c == child_ref) {
+        return true;
     }
+    let has_attachment = match parent {
+        RefTarget::Text(i) => doc.texts[i]
+            .variant
+            .as_ref()
+            .is_some_and(|v| v.base().captions.iter().chain(&v.base().footnotes).any(|c| c == child_ref)),
+        RefTarget::Picture(i) => {
+            doc.pictures[i].captions.iter().chain(&doc.pictures[i].footnotes).any(|c| c == child_ref)
+        }
+        RefTarget::Table(i) => doc.tables[i].captions.iter().chain(&doc.tables[i].footnotes).any(|c| c == child_ref),
+        RefTarget::KeyValue(i) => {
+            doc.key_value_items[i].captions.iter().chain(&doc.key_value_items[i].footnotes).any(|c| c == child_ref)
+        }
+        RefTarget::Form(i) => {
+            doc.form_items[i].captions.iter().chain(&doc.form_items[i].footnotes).any(|c| c == child_ref)
+        }
+        RefTarget::Track(i) => doc.tracks[i].captions.iter().chain(&doc.tracks[i].footnotes).any(|c| c == child_ref),
+        _ => false,
+    };
+    if has_attachment || index.resolved_tables.get(&parent).is_some_and(|rt| rt.refs.contains_key(&child)) {
+        return true;
+    }
+    let graph = match parent {
+        RefTarget::KeyValue(i) => doc.key_value_items[i].graph.as_ref(),
+        RefTarget::Form(i) => doc.form_items[i].graph.as_ref(),
+        _ => None,
+    };
+    graph.is_some_and(|g| g.cells.iter().any(|c| c.item_ref.as_deref() == Some(child_ref)))
 }
 
-pub(super) fn ref_name(doc: &RawDocument, t: RefTarget) -> &str {
-    match t {
-        RefTarget::Body => "#/body",
-        RefTarget::Furniture => "#/furniture",
-        RefTarget::Group(i) => &doc.groups[i].self_ref,
-        RefTarget::Text(i) => doc.texts[i].variant.as_ref().map_or("#/texts/?", |v| &v.base().self_ref),
-        RefTarget::Picture(i) => &doc.pictures[i].self_ref,
-        RefTarget::Table(i) => &doc.tables[i].self_ref,
-        RefTarget::KeyValue(i) => &doc.key_value_items[i].self_ref,
-        RefTarget::Form(i) => &doc.form_items[i].self_ref,
-        RefTarget::FieldRegion(i) => &doc.field_regions[i].self_ref,
-        RefTarget::FieldItem(i) => &doc.field_items[i].self_ref,
-        RefTarget::Track(i) => &doc.tracks[i].self_ref,
+fn validate_parent_symmetry(doc: &RawDocument, index: &ValidationIndex) -> Result<(), PipestreamError> {
+    for target in all_arena_targets(doc) {
+        if let Some(parent_raw) = parent_of(doc, target).filter(|s| !s.is_empty()) {
+            let self_ref = ref_name(doc, target);
+            let pt = resolve_ref(doc, self_ref, parent_raw)?;
+            if !parent_owns_child(doc, index, pt, target, self_ref) {
+                return Err(bad(
+                    self_ref,
+                    format!("declared parent '{parent_raw}' does not list '{self_ref}' in children or owned cells"),
+                ));
+            }
+        }
     }
+    Ok(())
 }
 
 fn check_acyclic(
@@ -344,9 +366,7 @@ fn check_acyclic(
     Ok(())
 }
 
-/// Validates every arena, root container, `$ref` pointer, coordinate, table grid,
-/// and hierarchy edge in `doc`.
-pub(super) fn validate_document(doc: &RawDocument) -> Result<ValidationIndex, PipestreamError> {
+fn validate_pages_and_roots(doc: &RawDocument, index: &mut ValidationIndex) -> Result<(), PipestreamError> {
     for (&k, page) in &doc.pages {
         let label = format!("pages[{k}]");
         if k < 1 || (page.page_no != 0 && page.page_no != k) {
@@ -360,59 +380,45 @@ pub(super) fn validate_document(doc: &RawDocument) -> Result<ValidationIndex, Pi
             }
         }
     }
-    let has_items = !doc.groups.is_empty()
-        || !doc.texts.is_empty()
-        || !doc.pictures.is_empty()
-        || !doc.tables.is_empty()
-        || !doc.key_value_items.is_empty()
-        || !doc.form_items.is_empty()
-        || !doc.field_regions.is_empty()
-        || !doc.field_items.is_empty()
-        || !doc.tracks.is_empty();
-    if doc.body.is_none() && doc.furniture.is_none() && has_items {
+    if doc.body.is_none() && doc.furniture.is_none() && all_arena_targets(doc).next().is_some() {
         return Err(bad("#/body", "document contains arena items without a body or furniture root"));
     }
+    for (root_opt, expected, root_target) in
+        [(doc.body.as_ref(), "#/body", RefTarget::Body), (doc.furniture.as_ref(), "#/furniture", RefTarget::Furniture)]
+    {
+        if let Some(root) = root_opt {
+            if !root.self_ref.is_empty() && root.self_ref != expected {
+                return Err(bad(&root.self_ref, format!("root self_ref must be '{expected}'")));
+            }
+            if root.parent.as_deref().is_some_and(|s| !s.is_empty()) {
+                return Err(bad(expected, format!("root container '{expected}' cannot declare a parent")));
+            }
+            validate_track_sources(expected, &root.track_sources)?;
+            validate_links(
+                doc,
+                index,
+                LinkSpec {
+                    self_ref: expected,
+                    self_target: root_target,
+                    parent: None,
+                    children: &root.children,
+                    captions: &[],
+                    footnotes: &[],
+                    references: &[],
+                },
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Validates every arena, root container, `$ref` pointer, coordinate, table grid,
+/// parent-child symmetry link, and hierarchy edge in `doc`.
+pub(super) fn validate_document(doc: &RawDocument) -> Result<ValidationIndex, PipestreamError> {
     check_document_table_budget(doc)?;
     let mut index = ValidationIndex::default();
     let mut table_budget = TableBudget::default();
-    if let Some(body) = &doc.body {
-        if !body.self_ref.is_empty() && body.self_ref != "#/body" {
-            return Err(bad(&body.self_ref, "body root self_ref must be '#/body'"));
-        }
-        validate_track_sources("#/body", &body.track_sources)?;
-        validate_links(
-            doc,
-            &mut index,
-            LinkSpec {
-                self_ref: "#/body",
-                self_target: RefTarget::Body,
-                parent: body.parent.as_deref(),
-                children: &body.children,
-                captions: &[],
-                footnotes: &[],
-                references: &[],
-            },
-        )?;
-    }
-    if let Some(furn) = &doc.furniture {
-        if !furn.self_ref.is_empty() && furn.self_ref != "#/furniture" {
-            return Err(bad(&furn.self_ref, "furniture root self_ref must be '#/furniture'"));
-        }
-        validate_track_sources("#/furniture", &furn.track_sources)?;
-        validate_links(
-            doc,
-            &mut index,
-            LinkSpec {
-                self_ref: "#/furniture",
-                self_target: RefTarget::Furniture,
-                parent: furn.parent.as_deref(),
-                children: &furn.children,
-                captions: &[],
-                footnotes: &[],
-                references: &[],
-            },
-        )?;
-    }
+    validate_pages_and_roots(doc, &mut index)?;
     for (i, g) in doc.groups.iter().enumerate() {
         validate_group_arena(doc, &mut index, i, g)?;
     }
@@ -432,6 +438,7 @@ pub(super) fn validate_document(doc: &RawDocument) -> Result<ValidationIndex, Pi
         validate_kv_arena(doc, &mut index, "form_items", i, RefTarget::Form(i), f)?;
     }
     validate_field_arenas(doc, &mut index, &doc.field_regions, &doc.field_items, &doc.tracks)?;
+    validate_parent_symmetry(doc, &index)?;
 
     let mut active = BTreeSet::new();
     let mut done = BTreeSet::new();
@@ -440,15 +447,7 @@ pub(super) fn validate_document(doc: &RawDocument) -> Result<ValidationIndex, Pi
         .iter()
         .map(|_| RefTarget::Body)
         .chain(doc.furniture.iter().map(|_| RefTarget::Furniture))
-        .chain((0..doc.groups.len()).map(RefTarget::Group))
-        .chain((0..doc.texts.len()).map(RefTarget::Text))
-        .chain((0..doc.pictures.len()).map(RefTarget::Picture))
-        .chain((0..doc.tables.len()).map(RefTarget::Table))
-        .chain((0..doc.key_value_items.len()).map(RefTarget::KeyValue))
-        .chain((0..doc.form_items.len()).map(RefTarget::Form))
-        .chain((0..doc.field_regions.len()).map(RefTarget::FieldRegion))
-        .chain((0..doc.field_items.len()).map(RefTarget::FieldItem))
-        .chain((0..doc.tracks.len()).map(RefTarget::Track));
+        .chain(all_arena_targets(doc));
     for root in roots {
         check_acyclic(doc, root, &mut active, &mut done)?;
     }

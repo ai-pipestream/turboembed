@@ -224,6 +224,17 @@ fn decode_time_span_into(out: &mut TimeSpan, r: &mut WireReader<'_>) -> Result<(
     Ok(())
 }
 
+fn decode_int_span_into(out: &mut (i32, i32), r: &mut WireReader<'_>) -> Result<(), PipestreamError> {
+    while let Some((field, wt)) = r.next_tag()? {
+        match field {
+            1 => out.0 = r.read_int32(wt, field)?,
+            2 => out.1 = r.read_int32(wt, field)?,
+            _ => r.skip_field(wt, field)?,
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn decode_prov_into(out: &mut ProvenanceItem, r: &mut WireReader<'_>) -> Result<(), PipestreamError> {
     while let Some((field, wt)) = r.next_tag()? {
         match field {
@@ -232,6 +243,10 @@ pub(super) fn decode_prov_into(out: &mut ProvenanceItem, r: &mut WireReader<'_>)
                 out.has_page_no = true;
             }
             2 => decode_bbox_into(out.bbox.get_or_insert_with(Default::default), &mut r.read_nested(wt, field)?)?,
+            3 => {
+                decode_int_span_into(out.charspan.get_or_insert((0, 0)), &mut r.read_nested(wt, field)?)?;
+                out.has_non_page_locator = true;
+            }
             4 => {
                 decode_time_span_into(out.time.get_or_insert_with(Default::default), &mut r.read_nested(wt, field)?)?;
                 out.has_non_page_locator = true;
@@ -380,13 +395,18 @@ fn decode_code_item_into(
 fn decode_base_text(r: &mut WireReader<'_>) -> Result<BaseTextItem, PipestreamError> {
     let mut variant = None;
     while let Some((field, wt)) = r.next_tag()? {
+        if !(1..=8).contains(&field) {
+            r.skip_field(wt, field)?;
+            continue;
+        }
+        let mut sub = r.read_nested(wt, field)?;
         match field {
             1 => {
                 if !matches!(variant, Some(TextVariant::Title(_))) {
                     variant = Some(TextVariant::Title(TextItemBase::default()));
                 }
                 if let Some(TextVariant::Title(base)) = &mut variant {
-                    decode_wrapped_base_into(base, &mut r.read_nested(wt, field)?)?;
+                    decode_wrapped_base_into(base, &mut sub)?;
                 }
             }
             2 => {
@@ -394,7 +414,7 @@ fn decode_base_text(r: &mut WireReader<'_>) -> Result<BaseTextItem, PipestreamEr
                     variant = Some(TextVariant::SectionHeader { base: TextItemBase::default(), level: 0 });
                 }
                 if let Some(TextVariant::SectionHeader { base, level }) = &mut variant {
-                    decode_leveled_base_into(base, level, &mut r.read_nested(wt, field)?)?;
+                    decode_leveled_base_into(base, level, &mut sub)?;
                 }
             }
             3 => {
@@ -403,7 +423,7 @@ fn decode_base_text(r: &mut WireReader<'_>) -> Result<BaseTextItem, PipestreamEr
                         Some(TextVariant::ListItem { base: TextItemBase::default(), enumerated: false, marker: None });
                 }
                 if let Some(TextVariant::ListItem { base, enumerated, marker }) = &mut variant {
-                    decode_list_item_into(base, enumerated, marker, &mut r.read_nested(wt, field)?)?;
+                    decode_list_item_into(base, enumerated, marker, &mut sub)?;
                 }
             }
             4 => {
@@ -411,7 +431,7 @@ fn decode_base_text(r: &mut WireReader<'_>) -> Result<BaseTextItem, PipestreamEr
                     variant = Some(TextVariant::Code { base: TextItemBase::default(), language_raw: None });
                 }
                 if let Some(TextVariant::Code { base, language_raw }) = &mut variant {
-                    decode_code_item_into(base, language_raw, &mut r.read_nested(wt, field)?)?;
+                    decode_code_item_into(base, language_raw, &mut sub)?;
                 }
             }
             5 => {
@@ -419,7 +439,7 @@ fn decode_base_text(r: &mut WireReader<'_>) -> Result<BaseTextItem, PipestreamEr
                     variant = Some(TextVariant::Formula(TextItemBase::default()));
                 }
                 if let Some(TextVariant::Formula(base)) = &mut variant {
-                    decode_wrapped_base_into(base, &mut r.read_nested(wt, field)?)?;
+                    decode_wrapped_base_into(base, &mut sub)?;
                 }
             }
             6 => {
@@ -427,7 +447,7 @@ fn decode_base_text(r: &mut WireReader<'_>) -> Result<BaseTextItem, PipestreamEr
                     variant = Some(TextVariant::Text(TextItemBase::default()));
                 }
                 if let Some(TextVariant::Text(base)) = &mut variant {
-                    decode_wrapped_base_into(base, &mut r.read_nested(wt, field)?)?;
+                    decode_wrapped_base_into(base, &mut sub)?;
                 }
             }
             7 => {
@@ -435,7 +455,7 @@ fn decode_base_text(r: &mut WireReader<'_>) -> Result<BaseTextItem, PipestreamEr
                     variant = Some(TextVariant::FieldHeading { base: TextItemBase::default(), level: 0 });
                 }
                 if let Some(TextVariant::FieldHeading { base, level }) = &mut variant {
-                    decode_leveled_base_into(base, level, &mut r.read_nested(wt, field)?)?;
+                    decode_leveled_base_into(base, level, &mut sub)?;
                 }
             }
             8 => {
@@ -443,10 +463,10 @@ fn decode_base_text(r: &mut WireReader<'_>) -> Result<BaseTextItem, PipestreamEr
                     variant = Some(TextVariant::FieldValue { base: TextItemBase::default(), kind: String::new() });
                 }
                 if let Some(TextVariant::FieldValue { base, kind }) = &mut variant {
-                    decode_field_value_into(base, kind, &mut r.read_nested(wt, field)?)?;
+                    decode_field_value_into(base, kind, &mut sub)?;
                 }
             }
-            _ => r.skip_field(wt, field)?,
+            _ => unreachable!(),
         }
     }
     Ok(BaseTextItem { variant })

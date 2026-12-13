@@ -110,6 +110,27 @@ pub fn enc_prov_page(page_no: i32, bbox: Option<&[u8]>) -> Vec<u8> {
     p.into_bytes()
 }
 
+pub fn enc_prov_charspan(page_no: Option<i32>, bbox: Option<&[u8]>, charspan: Option<(i32, i32)>) -> Vec<u8> {
+    let mut p = ProtoBuf::new();
+    if let Some(pg) = page_no {
+        p.int32(1, pg);
+    }
+    if let Some(bb) = bbox {
+        p.raw_bytes(2, bb);
+    }
+    if let Some((start, end)) = charspan {
+        p.msg(3, |cs| {
+            if start != 0 {
+                cs.int32(1, start);
+            }
+            if end != 0 {
+                cs.int32(2, end);
+            }
+        });
+    }
+    p.into_bytes()
+}
+
 pub fn enc_prov_time(start_ms: f64, end_ms: f64, speaker: Option<&str>) -> Vec<u8> {
     let mut p = ProtoBuf::new();
     p.msg(4, |ts| {
@@ -138,8 +159,15 @@ pub fn enc_source_track(start_s: Option<f64>, end_s: Option<f64>, voice: Option<
 }
 
 pub fn enc_group(self_ref: &str, label: i32, layer: i32, children: &[&str]) -> Vec<u8> {
+    enc_group_parent(self_ref, None, label, layer, children)
+}
+
+pub fn enc_group_parent(self_ref: &str, parent: Option<&str>, label: i32, layer: i32, children: &[&str]) -> Vec<u8> {
     let mut p = ProtoBuf::new();
     p.str_val(1, self_ref);
+    if let Some(pr) = parent {
+        p.raw_bytes(2, &enc_ref(pr));
+    }
     for c in children {
         p.raw_bytes(3, &enc_ref(c));
     }
@@ -154,6 +182,7 @@ pub fn enc_group(self_ref: &str, label: i32, layer: i32, children: &[&str]) -> V
 
 pub struct TextBaseSpec<'a> {
     pub self_ref: &'a str,
+    pub parent: Option<&'a str>,
     pub label: i32,
     pub layer: i32,
     pub text: &'a str,
@@ -165,13 +194,16 @@ pub struct TextBaseSpec<'a> {
 
 impl<'a> TextBaseSpec<'a> {
     pub fn simple(self_ref: &'a str, label: i32, text: &'a str) -> Self {
-        Self { self_ref, label, layer: 1, text, prov: &[], children: &[], sources: &[], admonition: None }
+        Self { self_ref, parent: None, label, layer: 1, text, prov: &[], children: &[], sources: &[], admonition: None }
     }
 }
 
 pub fn enc_text_base(spec: &TextBaseSpec<'_>) -> Vec<u8> {
     let mut p = ProtoBuf::new();
     p.str_val(1, spec.self_ref);
+    if let Some(pr) = spec.parent {
+        p.raw_bytes(2, &enc_ref(pr));
+    }
     for c in spec.children {
         p.raw_bytes(3, &enc_ref(c));
     }

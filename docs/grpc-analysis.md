@@ -710,7 +710,8 @@ under annotator `turbo:pipestream-seed`:
   immediately after the grid.
 - `turbo:layout-boxes`: 1-indexed page numbers and top-left normalized 2D
   bounding boxes (converting bottom-left coordinates against the declared
-  page height when present) in non-overlapping text order.
+  positive page height, unioning same-page multi-entry boxes, and projecting
+  disjoint `charspan` sub-ranges) in non-overlapping text order.
 - `turbo:key-value-pairs`: key/value spans extracted from key-value and
   form graphs, form fields, and paired field headings and values.
 - `turbo:boilerplate`: header, footer, navigation, and template flags
@@ -729,10 +730,13 @@ the 64-character lowercase hex SHA-256 over canonical
 `ai.pipestream.document.v1.ParseIdentity` fields); an explicit
 `AnalyzePipelineRequest.binding` supplied by the caller always takes
 precedence. Structural defects (reference cycles, duplicate DAG visits,
-unresolved `$ref` targets, out-of-bounds or overlapping table cells,
-non-finite bounding boxes, `page_no` below 1, inverted media time ranges,
-or corrupt protobuf wire bytes) refuse the call before streaming with
-`TURBO_E_INVALID_ARGUMENT` naming field 21 and the offending `self_ref`.
+unreferenced arena items, broken `parent`/`children` links, unresolved or
+unsupported `$ref` targets, out-of-bounds or overlapping table cells,
+non-finite or inverted bounding boxes, bottom-left boxes without a positive
+declared page height, `page_no` below 1, invalid `charspan` bounds, inverted
+media time ranges, or corrupt protobuf wire bytes) refuse the call before
+streaming with `TURBO_E_INVALID_ARGUMENT` naming field 21 and the offending
+`self_ref`.
 
 ## Capabilities
 

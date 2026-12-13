@@ -4,17 +4,15 @@
 use std::collections::BTreeSet;
 
 use turbo_analysis::{Ix, Layer, OffsetTable, Span, Spans, ViewId, ViewTextDigest};
-use turbo_analysis_layers::{
-    Block, Boilerplate, BoilerplateKind, KeyValuePairs, LayoutBoxes, PageBoundingBox, Structure, Tables,
-};
+use turbo_analysis_layers::{Block, Boilerplate, BoilerplateKind, KeyValuePairs, LayoutBoxes, Structure, Tables};
 
 use super::convert_kv::{emit_field_item, emit_kv_item, walk_field_children};
 use super::convert_tables::trim_ws;
-pub(super) use super::convert_visit::{extract_media_time, furniture_kind, normalize_bbox, normalize_prov_slice};
 use super::locate::{MediaTimeRange, SeededItem};
+use super::prov::{ResolvedProv, extract_media_time, furniture_kind, record_prov_layout_boxes, resolve_own_prov};
 use super::types::{DocItemLabel, RawDocument};
-use super::validate::{RefTarget, ValidationIndex, bad, resolve_item_ref};
-use super::validate_arenas::{children_of, validate_document};
+use super::validate::{RefTarget, ValidationIndex, all_arena_targets, bad, children_of, ref_name, resolve_item_ref};
+use super::validate_arenas::validate_document;
 use super::{PipestreamError, PipestreamSeed};
 
 /// Maximum UTF-8 bytes emitted into a single laid-out document view during conversion.
@@ -27,13 +25,12 @@ pub(super) struct LeafSpec<'a> {
     pub(super) raw_text: &'a str,
     pub(super) kind: Block,
     pub(super) depth: u8,
+    pub(super) prov: &'a ResolvedProv,
 }
-
-pub(super) type InheritedProv = (Option<u32>, Option<PageBoundingBox>);
 
 #[derive(Copy, Clone)]
 pub(super) struct WalkContext<'a> {
-    pub(super) prov: InheritedProv,
+    pub(super) page: Option<u32>,
     pub(super) media_time: Option<&'a MediaTimeRange>,
     pub(super) furniture: Option<BoilerplateKind>,
 }
@@ -218,24 +215,13 @@ impl<'a> Builder<'a> {
         parent
     }
 
-    pub(super) fn record_layout_box(&mut self, span: Span, page: Option<u32>, bbox: Option<PageBoundingBox>) {
-        if span.is_empty() {
-            return;
-        }
-        if let Some(b) = bbox {
-            let _ = self.layout_boxes.push(span, b.page, b.x0, b.y0, b.x1, b.y1);
-        } else if let Some(p) = page {
-            let _ = self.layout_boxes.push(span, p, 0.0, 0.0, 0.0, 0.0);
-        }
-    }
-
     pub(super) fn emit_leaf_block(
         &mut self,
         spec: LeafSpec<'_>,
         cx: WalkContext<'_>,
     ) -> Result<Option<usize>, PipestreamError> {
-        let LeafSpec { self_ref, container_ref, label, raw_text, kind, depth } = spec;
-        let WalkContext { prov, media_time, furniture } = cx;
+        let LeafSpec { self_ref, container_ref, label, raw_text, kind, depth, prov } = spec;
+        let WalkContext { media_time, furniture, .. } = cx;
         let text = trim_ws(raw_text);
         if text.is_empty() {
             return Ok(None);
@@ -266,14 +252,16 @@ impl<'a> Builder<'a> {
         self.extend_ancestors(parent, end);
 
         let span = Span::new(start, end);
-        self.record_layout_box(span, prov.0, prov.1);
+        record_prov_layout_boxes(&mut self.layout_boxes, span, raw_text, text, prov);
         self.items.push(SeededItem {
             self_ref: self_ref.to_owned(),
             container_ref: container_ref.map(str::to_owned),
             label,
             span,
-            page: prov.0,
-            bbox: prov.1,
+            page: prov.page,
+            pages: prov.pages.clone(),
+            bbox: prov.bbox,
+            bboxes: prov.bboxes.clone(),
             cell: None,
             media_time: media_time.cloned(),
             furniture: furniture.is_some(),
@@ -292,6 +280,9 @@ impl<'a> Builder<'a> {
     }
 
     pub(super) fn mark_subtree_visited(&mut self, raw_ref: &str, target: RefTarget) -> Result<(), PipestreamError> {
+        if self.active.len() >= 128 {
+            return Err(bad(raw_ref, "reference nesting exceeds maximum depth 128"));
+        }
         self.mark_visited(raw_ref, target)?;
         self.active.insert(target);
         let children: Vec<String> = children_of(self.doc, target).to_vec();
@@ -336,14 +327,14 @@ impl<'a> Builder<'a> {
             RefTarget::Text(i) => self.visit_text(target, i, cx),
             RefTarget::Table(i) => self.visit_table(target, &self.doc.tables[i], cx),
             RefTarget::Picture(i) => self.visit_picture(target, &self.doc.pictures[i], cx),
-            RefTarget::KeyValue(i) => emit_kv_item(self, &self.doc.key_value_items[i], "key_value_region", cx),
-            RefTarget::Form(i) => emit_kv_item(self, &self.doc.form_items[i], "form", cx),
+            RefTarget::KeyValue(i) => emit_kv_item(self, target, &self.doc.key_value_items[i], "key_value_region", cx),
+            RefTarget::Form(i) => emit_kv_item(self, target, &self.doc.form_items[i], "form", cx),
             RefTarget::FieldRegion(i) => {
                 let reg = &self.doc.field_regions[i];
                 let furn = furniture_kind(cx.furniture, reg.content_layer, reg.label);
-                let prov = normalize_prov_slice(&self.doc.pages, &reg.prov, cx.prov);
+                let own_prov = resolve_own_prov(&self.doc.pages, &reg.prov, cx.page);
                 let time = extract_media_time(&reg.track_sources, &reg.prov, cx.media_time);
-                let child_cx = WalkContext { prov, media_time: time.as_ref(), furniture: furn };
+                let child_cx = WalkContext { page: own_prov.page, media_time: time.as_ref(), furniture: furn };
                 walk_field_children(self, &reg.self_ref, &reg.children, &BTreeSet::new(), child_cx)
             }
             RefTarget::FieldItem(i) => emit_field_item(self, &self.doc.field_items[i], cx),
@@ -351,6 +342,18 @@ impl<'a> Builder<'a> {
         };
         self.active.remove(&target);
         res
+    }
+
+    fn check_all_arenas_visited(&self) -> Result<(), PipestreamError> {
+        for target in all_arena_targets(self.doc) {
+            if !self.visited.contains(&target) {
+                return Err(bad(
+                    ref_name(self.doc, target),
+                    "unreferenced arena item is not reachable from #/body or #/furniture",
+                ));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -361,7 +364,7 @@ pub(super) fn convert_document(doc: RawDocument) -> Result<PipestreamSeed, Pipes
     if let Some(body) = &doc.body {
         let furn = furniture_kind(None, body.content_layer, DocItemLabel::Unspecified);
         let time = extract_media_time(&body.track_sources, &[], None);
-        let cx = WalkContext { prov: (None, None), media_time: time.as_ref(), furniture: furn };
+        let cx = WalkContext { page: None, media_time: time.as_ref(), furniture: furn };
         for c in &body.children {
             let ct = resolve_item_ref(&doc, "#/body", c)?;
             b.walk_target(c, ct, cx)?;
@@ -372,14 +375,15 @@ pub(super) fn convert_document(doc: RawDocument) -> Result<PipestreamSeed, Pipes
 
     if let Some(furn_root) = &doc.furniture {
         let time = extract_media_time(&furn_root.track_sources, &[], None);
-        let cx =
-            WalkContext { prov: (None, None), media_time: time.as_ref(), furniture: Some(BoilerplateKind::Template) };
+        let cx = WalkContext { page: None, media_time: time.as_ref(), furniture: Some(BoilerplateKind::Template) };
         for c in &furn_root.children {
             let ct = resolve_item_ref(&doc, "#/furniture", c)?;
             b.walk_target(c, ct, cx)?;
         }
         b.close_implicit_list();
     }
+
+    b.check_all_arenas_visited()?;
 
     let Builder {
         text,

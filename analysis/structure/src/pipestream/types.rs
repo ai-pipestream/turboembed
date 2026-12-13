@@ -311,6 +311,8 @@ pub struct ProvenanceItem {
     pub page_no: i32,
     pub has_page_no: bool,
     pub bbox: Option<BoundingBox>,
+    /// Half-open `[start, end)` Unicode code-point span within the item's text (`IntSpan`, field 3).
+    pub charspan: Option<(i32, i32)>,
     pub time: Option<TimeSpan>,
     pub has_non_page_locator: bool,
 }

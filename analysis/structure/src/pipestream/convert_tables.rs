@@ -4,14 +4,15 @@
 use std::collections::BTreeSet;
 
 use turbo_analysis::Span;
-use turbo_analysis_layers::{Block, ColumnAlign, TableCell};
+use turbo_analysis_layers::{Block, BoilerplateKind, ColumnAlign, TableCell};
 
 use super::PipestreamError;
-use super::convert::{Builder, LeafSpec, WalkContext, normalize_bbox, normalize_prov_slice};
-use super::locate::{CellCoord, SeededItem};
-use super::types::{ProvenanceItem, TableData};
+use super::convert::{Builder, LeafSpec, WalkContext};
+use super::locate::{CellCoord, MediaTimeRange, SeededItem};
+use super::prov::{ResolvedProv, normalize_bbox, record_prov_layout_boxes, resolve_cell_target_prov};
+use super::types::{BoundingBox, ProvenanceItem, TableData};
 use super::validate::{RefTarget, validate_bbox};
-use super::validate_tables::{ResolvedTable, map_align};
+use super::validate_tables::{PlacedCell, ResolvedTable, UnplacedCell, first_prov_page, map_align};
 
 pub(super) fn trim_ws(s: &str) -> &str {
     s.trim_matches(|c: char| turbo_unicode::whitespace::is_whitespace(c as u32))
@@ -26,162 +27,204 @@ pub(super) struct TableEmit<'a> {
     pub(super) cx: WalkContext<'a>,
 }
 
-pub(super) fn emit_resolved_table(
+fn resolve_cell_prov(
+    b: &Builder<'_>,
+    self_ref: &str,
+    cell_bbox: Option<&BoundingBox>,
+    ref_target: Option<RefTarget>,
+    fallback_page: Option<u32>,
+) -> Result<ResolvedProv, PipestreamError> {
+    if let Some(bb) = cell_bbox {
+        let pno = fallback_page.or_else(|| ref_target.and_then(|rt| resolve_cell_target_prov(b.doc, rt, None).page));
+        validate_bbox(&b.doc.pages, self_ref, pno.map(|p| p as i32), bb)?;
+        return Ok(match pno {
+            Some(page) => ResolvedProv::single_box(normalize_bbox(&b.doc.pages, page, bb)),
+            None => ResolvedProv::page_only(None),
+        });
+    }
+    if let Some(rt) = ref_target {
+        return Ok(resolve_cell_target_prov(b.doc, rt, fallback_page));
+    }
+    Ok(ResolvedProv::page_only(fallback_page))
+}
+
+#[derive(Copy, Clone)]
+struct GridRowCtx<'a> {
+    self_ref: &'a str,
+    label: &'static str,
+    table_id: u32,
+    row_block: usize,
+    row_page: Option<u32>,
+    media_time: Option<&'a MediaTimeRange>,
+    furniture: Option<BoilerplateKind>,
+}
+
+fn emit_placed_cell(b: &mut Builder<'_>, rcx: GridRowCtx<'_>, cell: &PlacedCell) -> Result<(), PipestreamError> {
+    b.push_raw(" ", rcx.self_ref)?;
+    let c_start = b.pos();
+    if !cell.text.is_empty() {
+        b.push_raw(&cell.text, rcx.self_ref)?;
+    }
+    let c_end = b.pos();
+    let c_span = Span::new(c_start, c_end);
+    if !c_span.is_empty() {
+        let _ = b.push_block(c_start, Block::TableCell, 0, Some(rcx.row_block), rcx.furniture);
+        b.finish_last_block(c_end);
+        let c_prov = resolve_cell_prov(b, rcx.self_ref, cell.bbox.as_ref(), cell.ref_target, rcx.row_page)?;
+        record_prov_layout_boxes(&mut b.layout_boxes, c_span, &cell.text, &cell.text, &c_prov);
+        b.items.push(SeededItem {
+            self_ref: cell.ref_str.clone().unwrap_or_else(|| rcx.self_ref.to_owned()),
+            container_ref: cell.ref_str.as_ref().map(|_| rcx.self_ref.to_owned()),
+            label: rcx.label,
+            span: c_span,
+            page: c_prov.page,
+            pages: c_prov.pages,
+            bbox: c_prov.bbox,
+            bboxes: c_prov.bboxes,
+            cell: Some(CellCoord {
+                table_id: rcx.table_id,
+                row: cell.row_ix,
+                col: cell.col_ix,
+                row_span: cell.row_span,
+                col_span: cell.col_span,
+                column_header: cell.column_header,
+                row_header: cell.row_header,
+            }),
+            media_time: rcx.media_time.cloned(),
+            furniture: rcx.furniture.is_some(),
+        });
+        b.push_raw(" |", rcx.self_ref)?;
+    } else {
+        b.push_raw("|", rcx.self_ref)?;
+    }
+    let _ = b.tables.spans.push(c_span);
+    b.tables.cells.push(TableCell {
+        table_id: rcx.table_id,
+        row_ix: cell.row_ix,
+        col_ix: cell.col_ix,
+        row_span: cell.row_span,
+        col_span: cell.col_span,
+        is_header: cell.column_header,
+        align: cell.align,
+    });
+    Ok(())
+}
+
+fn emit_uncovered_slot(
     b: &mut Builder<'_>,
-    spec: TableEmit<'_>,
-) -> Result<BTreeSet<RefTarget>, PipestreamError> {
-    let TableEmit { self_ref, label, data, resolved, owner_prov, cx } = spec;
-    let WalkContext { prov: inherited_prov, media_time, furniture } = cx;
-    let base_prov = normalize_prov_slice(&b.doc.pages, owner_prov, inherited_prov);
+    self_ref: &str,
+    data: &TableData,
+    table_id: u32,
+    r: u16,
+    c: u16,
+) -> Result<(), PipestreamError> {
+    b.push_raw(" ", self_ref)?;
+    let c_pos = b.pos();
+    let c_span = Span::new(c_pos, c_pos);
+    b.push_raw("|", self_ref)?;
+    let align = data.column_aligns.get(usize::from(c)).copied().and_then(map_align).unwrap_or(ColumnAlign::None);
+    let _ = b.tables.spans.push(c_span);
+    b.tables.cells.push(TableCell {
+        table_id,
+        row_ix: r,
+        col_ix: c,
+        row_span: 1,
+        col_span: 1,
+        is_header: false,
+        align,
+    });
+    Ok(())
+}
 
-    if !resolved.placed.is_empty() {
-        let nr = resolved.num_rows;
-        let nc = resolved.num_cols;
-        let nc_usize = usize::from(nc);
-        let table_id = b.tables.table_bounds.len() as u32;
+fn emit_placed_grid(
+    b: &mut Builder<'_>,
+    self_ref: &str,
+    label: &'static str,
+    data: &TableData,
+    resolved: &ResolvedTable,
+    owner_page: Option<u32>,
+    cx: WalkContext<'_>,
+) -> Result<(), PipestreamError> {
+    let (nr, nc) = (resolved.num_rows, resolved.num_cols);
+    let nc_usize = usize::from(nc);
+    let table_id = b.tables.table_bounds.len() as u32;
 
-        b.close_implicit_list();
-        b.separate_block()?;
-        let table_start = b.pos();
-        let parent = b.materialize_containers(table_start, furniture);
-        let table_block = b.push_block(table_start, Block::Table, 0, parent, furniture);
+    b.close_implicit_list();
+    b.separate_block()?;
+    let table_start = b.pos();
+    let parent = b.materialize_containers(table_start, cx.furniture);
+    let table_block = b.push_block(table_start, Block::Table, 0, parent, cx.furniture);
 
-        let mut cell_cursor = 0usize;
-        let mut row_spans: Vec<(u32, u32)> = Vec::with_capacity(usize::from(nr));
+    let mut cell_cursor = 0usize;
+    let mut row_spans: Vec<(u32, u32)> = Vec::with_capacity(usize::from(nr));
 
-        for r in 0..nr {
-            if r > 0 {
-                b.push_raw("\n\n", self_ref)?;
-            }
-            let row_start = b.pos();
-            let row_block = b.push_block(row_start, Block::TableRow, 0, Some(table_block), furniture);
-            let row_prov = data
-                .row_prov
-                .get(usize::from(r))
-                .map(|p| normalize_prov_slice(&b.doc.pages, std::slice::from_ref(p), base_prov))
-                .unwrap_or(base_prov);
+    for r in 0..nr {
+        if r > 0 {
+            b.push_raw("\n\n", self_ref)?;
+        }
+        let row_start = b.pos();
+        let row_block = b.push_block(row_start, Block::TableRow, 0, Some(table_block), cx.furniture);
+        let row_page = data
+            .row_prov
+            .get(usize::from(r))
+            .and_then(|p| (p.has_page_no && p.page_no >= 1).then_some(p.page_no as u32))
+            .or(owner_page);
+        let rcx = GridRowCtx {
+            self_ref,
+            label,
+            table_id,
+            row_block,
+            row_page,
+            media_time: cx.media_time,
+            furniture: cx.furniture,
+        };
 
-            b.push_raw("|", self_ref)?;
-            let mut row_cells = 0usize;
-            for c in 0..nc {
-                if let Some(cell) = resolved.placed.get(cell_cursor).filter(|cell| cell.row_ix == r && cell.col_ix == c)
-                {
-                    cell_cursor += 1;
+        b.push_raw("|", self_ref)?;
+        let mut row_cells = 0usize;
+        for c in 0..nc {
+            if let Some(cell) = resolved.placed.get(cell_cursor).filter(|cell| cell.row_ix == r && cell.col_ix == c) {
+                cell_cursor += 1;
+                row_cells += 1;
+                emit_placed_cell(b, rcx, cell)?;
+            } else if !resolved.covered_bits.is_empty() {
+                let flat = usize::from(r) * nc_usize + usize::from(c);
+                if (resolved.covered_bits[flat / 64] >> (flat % 64)) & 1 == 0 {
                     row_cells += 1;
-                    b.push_raw(" ", self_ref)?;
-                    let c_start = b.pos();
-                    if !cell.text.is_empty() {
-                        b.push_raw(&cell.text, self_ref)?;
-                    }
-                    let c_end = b.pos();
-                    let c_span = Span::new(c_start, c_end);
-                    if !c_span.is_empty() {
-                        let _ = b.push_block(c_start, Block::TableCell, 0, Some(row_block), furniture);
-                        b.finish_last_block(c_end);
-                        let (c_page, c_bbox) = match (&cell.bbox, row_prov.0) {
-                            (Some(bb), Some(pno)) => {
-                                validate_bbox(&b.doc.pages, self_ref, Some(pno as i32), bb)?;
-                                (Some(pno), Some(normalize_bbox(&b.doc.pages, pno, bb)))
-                            }
-                            _ => row_prov,
-                        };
-                        b.record_layout_box(c_span, c_page, c_bbox);
-                        b.items.push(SeededItem {
-                            self_ref: cell.ref_str.clone().unwrap_or_else(|| self_ref.to_owned()),
-                            container_ref: cell.ref_str.as_ref().map(|_| self_ref.to_owned()),
-                            label,
-                            span: c_span,
-                            page: c_page,
-                            bbox: c_bbox,
-                            cell: Some(CellCoord {
-                                table_id,
-                                row: cell.row_ix,
-                                col: cell.col_ix,
-                                row_span: cell.row_span,
-                                col_span: cell.col_span,
-                                column_header: cell.column_header,
-                                row_header: cell.row_header,
-                            }),
-                            media_time: media_time.cloned(),
-                            furniture: furniture.is_some(),
-                        });
-                        b.push_raw(" |", self_ref)?;
-                    } else {
-                        b.push_raw("|", self_ref)?;
-                    }
-                    let _ = b.tables.spans.push(c_span);
-                    b.tables.cells.push(TableCell {
-                        table_id,
-                        row_ix: cell.row_ix,
-                        col_ix: cell.col_ix,
-                        row_span: cell.row_span,
-                        col_span: cell.col_span,
-                        is_header: cell.column_header,
-                        align: cell.align,
-                    });
-                } else if !resolved.covered_bits.is_empty() {
-                    let flat = usize::from(r) * nc_usize + usize::from(c);
-                    if (resolved.covered_bits[flat / 64] >> (flat % 64)) & 1 == 0 {
-                        row_cells += 1;
-                        b.push_raw(" ", self_ref)?;
-                        let c_pos = b.pos();
-                        let c_span = Span::new(c_pos, c_pos);
-                        b.push_raw("|", self_ref)?;
-                        let align = data
-                            .column_aligns
-                            .get(usize::from(c))
-                            .copied()
-                            .and_then(map_align)
-                            .unwrap_or(ColumnAlign::None);
-                        let _ = b.tables.spans.push(c_span);
-                        b.tables.cells.push(TableCell {
-                            table_id,
-                            row_ix: r,
-                            col_ix: c,
-                            row_span: 1,
-                            col_span: 1,
-                            is_header: false,
-                            align,
-                        });
-                    }
+                    emit_uncovered_slot(b, self_ref, data, table_id, r, c)?;
                 }
             }
-            if row_cells == 0 {
-                b.push_raw(" |", self_ref)?;
-            }
-            let row_end = b.pos();
-            b.set_block_end(row_block, row_end);
-            row_spans.push((row_start, row_end));
         }
-
-        let table_end = b.pos();
-        b.set_block_end(table_block, table_end);
-        b.extend_ancestors(parent, table_end);
-        let _ = b.tables.table_bounds.push(Span::new(table_start, table_end));
-        for (idx, &(rs, re)) in row_spans.iter().enumerate() {
-            let logical_end = row_spans.get(idx + 1).map_or(re, |&(next_start, _)| next_start);
-            let _ = b.tables.rows.push(Span::new(rs, logical_end));
-            b.tables.row_table.push(table_id);
-            b.tables.row_ix.push(idx as u16);
+        if row_cells == 0 {
+            b.push_raw(" |", self_ref)?;
         }
+        let row_end = b.pos();
+        b.set_block_end(row_block, row_end);
+        row_spans.push((row_start, row_end));
     }
 
-    for ucell in &resolved.unplaced {
-        let ref_prov = match ucell.ref_target {
-            Some(RefTarget::Text(ti)) => b.doc.texts[ti]
-                .variant
-                .as_ref()
-                .map(|v| normalize_prov_slice(&b.doc.pages, &v.base().prov, base_prov))
-                .unwrap_or(base_prov),
-            _ => base_prov,
-        };
-        let u_prov = match (&ucell.bbox, ref_prov.0) {
-            (Some(bb), Some(pno)) => {
-                validate_bbox(&b.doc.pages, self_ref, Some(pno as i32), bb)?;
-                (Some(pno), Some(normalize_bbox(&b.doc.pages, pno, bb)))
-            }
-            _ => ref_prov,
-        };
+    let table_end = b.pos();
+    b.set_block_end(table_block, table_end);
+    b.extend_ancestors(parent, table_end);
+    let _ = b.tables.table_bounds.push(Span::new(table_start, table_end));
+    for (idx, &(rs, re)) in row_spans.iter().enumerate() {
+        let logical_end = row_spans.get(idx + 1).map_or(re, |&(next_start, _)| next_start);
+        let _ = b.tables.rows.push(Span::new(rs, logical_end));
+        b.tables.row_table.push(table_id);
+        b.tables.row_ix.push(idx as u16);
+    }
+    Ok(())
+}
+
+fn emit_unplaced_cells(
+    b: &mut Builder<'_>,
+    self_ref: &str,
+    label: &'static str,
+    unplaced: &[UnplacedCell],
+    owner_page: Option<u32>,
+    cx: WalkContext<'_>,
+) -> Result<(), PipestreamError> {
+    for ucell in unplaced {
+        let u_prov = resolve_cell_prov(b, self_ref, ucell.bbox.as_ref(), ucell.ref_target, owner_page)?;
         let item_ref = ucell.ref_str.as_deref().unwrap_or(self_ref);
         let _ = b.emit_leaf_block(
             LeafSpec {
@@ -191,10 +234,29 @@ pub(super) fn emit_resolved_table(
                 raw_text: &ucell.text,
                 kind: Block::Paragraph,
                 depth: 0,
+                prov: &u_prov,
             },
-            WalkContext { prov: u_prov, media_time, furniture },
+            WalkContext { page: u_prov.page, ..cx },
         )?;
     }
+    Ok(())
+}
 
-    Ok(resolved.refs)
+pub(super) fn emit_resolved_table(
+    b: &mut Builder<'_>,
+    spec: TableEmit<'_>,
+) -> Result<BTreeSet<RefTarget>, PipestreamError> {
+    let TableEmit { self_ref, label, data, resolved, owner_prov, cx } = spec;
+    let owner_page = first_prov_page(owner_prov).map(|p| p as u32).or(cx.page);
+
+    let mut visited_refs = BTreeSet::new();
+    for (&target, ref_str) in &resolved.refs {
+        b.mark_subtree_visited(ref_str, target)?;
+        visited_refs.insert(target);
+    }
+    if !resolved.placed.is_empty() {
+        emit_placed_grid(b, self_ref, label, data, &resolved, owner_page, cx)?;
+    }
+    emit_unplaced_cells(b, self_ref, label, &resolved.unplaced, owner_page, cx)?;
+    Ok(visited_refs)
 }
