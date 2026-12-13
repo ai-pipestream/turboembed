@@ -119,3 +119,27 @@ fn whole_days_keep_their_readings() {
         ("last 2 days", Range, Some("2026-07-12T00:00"), Some("2026-07-14T00:00")),
     ]);
 }
+
+/// The Dutch profile moves a day and opens a window by a fraction of a
+/// day the same way.
+#[test]
+fn dutch_reads_a_fraction_of_days_as_hours() {
+    use QueryComparisonOp::Range;
+    let want = [
+        ("1,5 dag na vandaag", "2026-07-15T12:00", "2026-07-15T13:00"),
+        ("over 1,5 dag", "2026-07-15T12:00", "2026-07-15T13:00"),
+        ("1,5 dag geleden", "2026-07-12T12:00", "2026-07-12T13:00"),
+        ("komende 1,5 dag", "2026-07-15T00:00", "2026-07-16T12:00"),
+        ("binnen 1,5 dag", "2026-07-14T00:00", "2026-07-15T12:00"),
+    ];
+    let analyzer = analyzer("nl");
+    let mut failures = Vec::new();
+    for (query, start, end) in want {
+        let row = (query.to_owned(), Range, Some(local(start)), Some(local(end)));
+        let got = rows(&analyzer, query);
+        if got != (vec![row.clone()], String::new()) {
+            failures.push(format!("nl {query:?}:\n   got {got:?}\n  want [{row:?}]"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
