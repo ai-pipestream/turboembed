@@ -50,7 +50,7 @@ __device__ inline void load_pair_feature_chunk(const float *__restrict__ left, c
 }
 
 __device__ inline void load_query_feature_chunk(const float *__restrict__ queries, int32_t num_queries, int32_t F,
-                                                int32_t gq_load, int32_t k0, int load_r, int load_c, bool full_k,
+                                                int64_t gq_load, int32_t k0, int load_r, int load_c, bool full_k,
                                                 float (&qs)[32][33]) {
     if (full_k && gq_load < num_queries) {
         const float4 qv = *reinterpret_cast<const float4 *>(queries + (size_t)gq_load * F + k0 + load_c);
@@ -88,13 +88,13 @@ __global__ __launch_bounds__(256) void score_factored_pairs_kernel(
     const int load_r = tid >> 3;
     const int load_c = (tid & 7) << 2;
     const bool f_vec = (F & 3) == 0;
-    const int32_t q0 = (int32_t)blockIdx.x * 32;
-    const int32_t p_tiles = (num_pairs + 31) / 32;
+    const int64_t q0 = (int64_t)blockIdx.x * 32;
+    const int32_t p_tiles = (int32_t)(((int64_t)num_pairs + 31) / 32);
 
     for (int32_t pt = (int32_t)blockIdx.y; pt < p_tiles; pt += (int32_t)gridDim.y) {
-        const int32_t p0 = pt * 32;
+        const int64_t p0 = (int64_t)pt * 32;
         if (tid < 32) {
-            const int32_t gp = p0 + tid;
+            const int64_t gp = p0 + tid;
             pair_ab[tid] = gp < num_pairs ? make_int2(pairs[(size_t)gp * 2], pairs[(size_t)gp * 2 + 1])
                                           : make_int2(-1, -1);
         }
@@ -102,13 +102,14 @@ __global__ __launch_bounds__(256) void score_factored_pairs_kernel(
         float acc[4] = {qb, qb, qb, qb};
         __syncthreads();
 
-        for (int32_t k0 = 0; k0 < F; k0 += 32) {
+        for (int64_t k0 = 0; k0 < F; k0 += 32) {
+            const int32_t k0_i = (int32_t)k0;
             if (tid < 32) pb[tid] = (pair_bias && (k0 + tid) < F) ? pair_bias[k0 + tid] : 0.0f;
             __syncthreads();
 
             const bool full_k = f_vec && (k0 + 32 <= F);
-            load_pair_feature_chunk<APPLY_RELU>(left, right, pb, pair_ab[load_r], F, k0, load_r, load_c, full_k, sp);
-            load_query_feature_chunk(queries, num_queries, F, q0 + load_r, k0, load_r, load_c, full_k, qs);
+            load_pair_feature_chunk<APPLY_RELU>(left, right, pb, pair_ab[load_r], F, k0_i, load_r, load_c, full_k, sp);
+            load_query_feature_chunk(queries, num_queries, F, q0 + load_r, k0_i, load_r, load_c, full_k, qs);
             __syncthreads();
 
 #pragma unroll
@@ -122,15 +123,15 @@ __global__ __launch_bounds__(256) void score_factored_pairs_kernel(
             __syncthreads();
         }
 
-        const int32_t gq = q0 + tx;
+        const int64_t gq = q0 + tx;
         if (gq < num_queries) {
 #pragma unroll
             for (int i = 0; i < 4; i++) {
                 const int m = ty * 4 + i;
-                const int32_t gp = p0 + m;
+                const int64_t gp = p0 + m;
                 if (gp < num_pairs) {
-                    const size_t idx =
-                        QUERY_MAJOR ? ((size_t)gq * num_pairs + gp) : ((size_t)gp * num_queries + gq);
+                    const size_t idx = QUERY_MAJOR ? ((size_t)gq * (size_t)num_pairs + (size_t)gp)
+                                                   : ((size_t)gp * (size_t)num_queries + (size_t)gq);
                     if (pair_ab[m].y < 0) {
                         out_logits[idx] = -INFINITY;
                         if (WRITE_SCORES && out_scores) out_scores[idx] = 0.0f;
@@ -143,6 +144,7 @@ __global__ __launch_bounds__(256) void score_factored_pairs_kernel(
                 }
             }
         }
+        __syncthreads();
     }
 }
 
@@ -153,8 +155,8 @@ inline cudaError_t launch_score_factored_pairs(const float *left, const float *r
                                                float *out_logits, float *out_scores, uint32_t *bad_flag,
                                                uint32_t bad_bit, cudaStream_t st) {
     if (num_pairs <= 0 || num_queries <= 0) return cudaSuccess;
-    const unsigned gx = (unsigned)((num_queries + 31) / 32);
-    const unsigned gy = (unsigned)std::min<int32_t>((num_pairs + 31) / 32, 65535);
+    const unsigned gx = (unsigned)(((int64_t)num_queries + 31) / 32);
+    const unsigned gy = (unsigned)std::min<int64_t>(((int64_t)num_pairs + 31) / 32, 65535);
     score_factored_pairs_kernel<APPLY_RELU, WRITE_SCORES, QUERY_MAJOR><<<dim3(gx, gy), 256, 0, st>>>(
         left, right, pair_bias, pairs, num_pairs, queries, query_bias, num_queries, F, out_logits, out_scores, bad_flag,
         bad_bit);

@@ -3,6 +3,7 @@
 
 use std::ffi::c_int;
 
+pub(super) use super::span_common::{checked_add_i32, checked_mul_i32, to_i32};
 use crate::status::{DEVICE_NOT_FOUND, Error, INVALID_ARGUMENT, OUT_OF_MEMORY, RUNTIME, Result};
 
 const HEAD_NOT_FINITE: c_int = 1;
@@ -23,10 +24,6 @@ pub(super) fn decode_status(op: &str, non_finite_msg: &str, code: c_int, msg: &[
         HEAD_NO_MEMORY => Err(Error::new(OUT_OF_MEMORY, detail)),
         _ => Err(Error::new(RUNTIME, detail)),
     }
-}
-
-pub(super) fn to_i32(op: &str, field: &str, value: usize) -> Result<i32> {
-    i32::try_from(value).map_err(|_| Error::new(INVALID_ARGUMENT, format!("{op} on CUDA: {field} {value} exceeds i32")))
 }
 
 pub(super) fn to_ordinal(op: &str, ordinal: u32) -> Result<i32> {

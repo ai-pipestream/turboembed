@@ -3,9 +3,9 @@
 use std::ffi::{c_char, c_int};
 use std::ptr;
 
-use super::cuda_heads::{decode_status, to_i32, to_ordinal};
+use super::cuda_heads::{checked_add_i32, checked_mul_i32, decode_status, to_i32, to_ordinal};
 use super::gliner::CompactCandidate;
-use crate::status::Result;
+use crate::status::{Error, INVALID_SHAPE, Result};
 
 #[repr(C)]
 struct RawGliner {
@@ -126,6 +126,20 @@ pub(super) struct RunThreshold<'a> {
     pub compact_out: &'a mut [CompactCandidate],
 }
 
+fn check_ffi_dims(n_labels: usize, n_words: usize, pairs_len: usize) -> Result<(i32, i32, i32)> {
+    if !pairs_len.is_multiple_of(2) {
+        return Err(Error::new(INVALID_SHAPE, "gliner head: span pairs must be (start, end) pairs"));
+    }
+    let n_labels_i = to_i32("gliner", "labels", n_labels)?;
+    let n_words_i = to_i32("gliner", "words", n_words)?;
+    let num_spans = pairs_len / 2;
+    let num_spans_i = to_i32("gliner", "spans", num_spans)?;
+    let _ = checked_add_i32("gliner", "labels + words", n_labels, n_words)?;
+    let _ = checked_mul_i32("gliner", "words * labels", n_words, n_labels)?;
+    let _ = checked_mul_i32("gliner", "spans * labels", num_spans, n_labels)?;
+    Ok((n_labels_i, n_words_i, num_spans_i))
+}
+
 impl GlinerHead {
     pub(super) fn from_raw_desc(ordinal: u32, mut desc: RawGlinerDesc) -> Result<Self> {
         desc.ordinal = to_ordinal("gliner", ordinal)?;
@@ -135,9 +149,7 @@ impl GlinerHead {
     }
 
     pub(super) fn run_all(&self, req: RunAll<'_>, work: &mut Work) -> Result<()> {
-        let n_labels = to_i32("gliner", "labels", req.n_labels)?;
-        let n_words = to_i32("gliner", "words", req.n_words)?;
-        let num_spans = to_i32("gliner", "spans", req.pairs.len() / 2)?;
+        let (n_labels, n_words, num_spans) = check_ffi_dims(req.n_labels, req.n_words, req.pairs.len())?;
         let mut msg = [0u8; 256];
         let args = RawRunArgs {
             states: req.states.as_ptr(),
@@ -157,9 +169,7 @@ impl GlinerHead {
     }
 
     pub(super) fn run_threshold(&self, req: RunThreshold<'_>, work: &mut Work) -> Result<usize> {
-        let n_labels = to_i32("gliner", "labels", req.n_labels)?;
-        let n_words = to_i32("gliner", "words", req.n_words)?;
-        let num_spans = to_i32("gliner", "spans", req.pairs.len() / 2)?;
+        let (n_labels, n_words, num_spans) = check_ffi_dims(req.n_labels, req.n_words, req.pairs.len())?;
         let cap = u32::try_from(req.compact_out.len()).unwrap_or(u32::MAX);
         let (mut count, mut msg) = (0u32, [0u8; 256]);
         let args = RawRunArgs {

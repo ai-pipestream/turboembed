@@ -28,7 +28,8 @@ impl RawBiLstm {
 }
 
 fn pairs_to_i32(what: &str, items: &[(usize, usize)]) -> Result<Vec<i32>, String> {
-    let mut out = Vec::with_capacity(items.len() * 2);
+    let cap = items.len().checked_mul(2).ok_or_else(|| format!("GLiREL {what}: pair count overflows"))?;
+    let mut out = Vec::with_capacity(cap);
     for &(a, b) in items {
         let ai = i32::try_from(a).map_err(|_| format!("GLiREL {what}: index {a} exceeds i32"))?;
         let bi = i32::try_from(b).map_err(|_| format!("GLiREL {what}: index {b} exceeds i32"))?;
@@ -101,8 +102,10 @@ impl Heads {
         let Some((head, pool)) = &self.cuda else {
             return Ok(None);
         };
-        let mut out_lstm = vec![0.0f32; n_words * self.width];
-        let mut out_types = vec![0.0f32; n_labels * self.width];
+        let lstm_len = n_words.checked_mul(self.width).ok_or_else(|| "GLiREL LSTM buffer overflow".to_string())?;
+        let types_len = n_labels.checked_mul(self.width).ok_or_else(|| "GLiREL types buffer overflow".to_string())?;
+        let mut out_lstm = vec![0.0f32; lstm_len];
+        let mut out_types = vec![0.0f32; types_len];
         pool.with(|w| head.run_pass(rows, n_words, n_labels, &mut out_lstm, &mut out_types, w))
             .map_err(|e| e.message)?;
         Ok(Some((out_lstm, out_types)))
@@ -121,7 +124,8 @@ impl Heads {
         let n_labels = types.len() / self.width;
         let ent_i32 = pairs_to_i32("entity", entities)?;
         let pair_i32 = pairs_to_i32("pair", pairs)?;
-        let mut out_logits = vec![0.0f32; pairs.len() * n_labels];
+        let out_len = pairs.len().checked_mul(n_labels).ok_or_else(|| "GLiREL logits buffer overflow".to_string())?;
+        let mut out_logits = vec![0.0f32; out_len];
         pool.with(|w| head.run_pairs(lstm, types, &ent_i32, &pair_i32, &mut out_logits, w)).map_err(|e| e.message)?;
         Ok(Some(out_logits))
     }
@@ -139,7 +143,8 @@ impl Heads {
         };
         let ent_i32 = pairs_to_i32("entity", entities)?;
         let pair_i32 = pairs_to_i32("pair", pairs)?;
-        let mut out_logits = vec![0.0f32; pairs.len() * n_labels];
+        let out_len = pairs.len().checked_mul(n_labels).ok_or_else(|| "GLiREL logits buffer overflow".to_string())?;
+        let mut out_logits = vec![0.0f32; out_len];
         pool.with(|w| head.run_full(rows, n_words, n_labels, &ent_i32, &pair_i32, &mut out_logits, w))
             .map_err(|e| e.message)?;
         Ok(Some(out_logits))

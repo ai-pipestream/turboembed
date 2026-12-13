@@ -131,13 +131,14 @@ struct turbo_cuda_glirel_work {
     Buffer ent_a, ent_b, ent_hid, ent_rep, head_f, tail_f, folded_types, folded_bias, logits, flags;
 };
 
+extern "C" void turbo_cuda_glirel_work_free(turbo_cuda_glirel_work *w);
+
 static int ensure_glirel_work(const turbo_cuda_glirel *g, turbo_cuda_glirel_work **work, char *msg, size_t len) {
     turbo_cuda_glirel_work *w = *work;
     if (w && w->ordinal != g->ordinal) {
-        std::lock_guard<std::mutex> guard(turbo_cuda::capture_lock());
-        if (w->stream) cudaStreamDestroy(w->stream);
-        delete w;
+        turbo_cuda_glirel_work_free(w);
         w = *work = nullptr;
+        TURBO_HEAD_TRY(cudaSetDevice(g->ordinal), "cudaSetDevice");
     }
     if (!w) {
         w = new turbo_cuda_glirel_work();
@@ -246,17 +247,20 @@ int turbo_cuda_glirel_pass(const turbo_cuda_glirel *g, turbo_cuda_glirel_work **
 
     const int32_t E = g->enc_width, H = g->width, L = H / 2;
     const int32_t N = args->n_words, M = args->n_labels;
-    const int32_t total = N + 2 * M;
+    if (N < 0 || M < 0) return invalid_dim("GLiREL negative word or label count", msg, len);
+    const int64_t total64 = (int64_t)N + 2 * (int64_t)M;
+    if (total64 > INT32_MAX) return invalid_dim("GLiREL words + 2 * labels exceeds i32", msg, len);
+    const int32_t total = (int32_t)total64;
     const size_t f = sizeof(float);
 
-    TURBO_HEAD_TRY(fit_outside_capture(w->rows, (size_t)total * E * f), "allocating GLiREL rows");
-    TURBO_HEAD_TRY(fit_outside_capture(w->projected, (size_t)total * H * f), "allocating GLiREL projected");
-    TURBO_HEAD_TRY(fit_outside_capture(w->lstm_proj, (size_t)N * 8 * L * f), "allocating GLiREL LSTM proj");
-    TURBO_HEAD_TRY(fit_outside_capture(w->lstm_large, (size_t)6 * L * f), "allocating GLiREL LSTM state");
-    TURBO_HEAD_TRY(fit_outside_capture(w->lstm, (size_t)N * H * f), "allocating GLiREL LSTM out");
-    TURBO_HEAD_TRY(fit_outside_capture(w->means, (size_t)M * H * f), "allocating GLiREL label means");
-    TURBO_HEAD_TRY(fit_outside_capture(w->mid, (size_t)M * g->prompt_inter * f), "allocating GLiREL prompt mid");
-    TURBO_HEAD_TRY(fit_outside_capture(w->types, (size_t)M * H * f), "allocating GLiREL types");
+    TURBO_HEAD_TRY(fit_elems(w->rows, (size_t)total * E, f), "allocating GLiREL rows");
+    TURBO_HEAD_TRY(fit_elems(w->projected, (size_t)total * H, f), "allocating GLiREL projected");
+    TURBO_HEAD_TRY(fit_elems(w->lstm_proj, (size_t)N * 8 * L, f), "allocating GLiREL LSTM proj");
+    TURBO_HEAD_TRY(fit_elems(w->lstm_large, (size_t)6 * L, f), "allocating GLiREL LSTM state");
+    TURBO_HEAD_TRY(fit_elems(w->lstm, (size_t)N * H, f), "allocating GLiREL LSTM out");
+    TURBO_HEAD_TRY(fit_elems(w->means, (size_t)M * H, f), "allocating GLiREL label means");
+    TURBO_HEAD_TRY(fit_elems(w->mid, (size_t)M * g->prompt_inter, f), "allocating GLiREL prompt mid");
+    TURBO_HEAD_TRY(fit_elems(w->types, (size_t)M * H, f), "allocating GLiREL types");
     TURBO_HEAD_TRY(fit_outside_capture(w->flags, sizeof(uint32_t)), "allocating GLiREL flags");
 
     cudaStream_t st = w->stream;
@@ -312,30 +316,32 @@ static int fit_glirel_pairs_work(const turbo_cuda_glirel *g, turbo_cuda_glirel_w
     using namespace turbo_span_heads;
     const int32_t H = g->width, N = args->n_words, M = args->n_labels;
     const int32_t K = args->n_entities, P = args->n_pairs;
+    if (N < 0 || M < 0 || K < 0 || P < 0) return invalid_dim("GLiREL negative pairs dimension", msg, len);
+    if ((int64_t)P * (int64_t)M > INT32_MAX) return invalid_dim("GLiREL pairs * labels exceeds i32", msg, len);
     const int32_t EntF = g->ent_inter, PairF = g->pair_inter;
     const size_t f = sizeof(float);
     const size_t mid_cols = (size_t)std::max(g->start_inter, g->end_inter);
 
     if (!args->use_work_state) {
-        TURBO_HEAD_TRY(fit_outside_capture(w->lstm, (size_t)N * H * f), "allocating GLiREL LSTM in");
-        TURBO_HEAD_TRY(fit_outside_capture(w->types, (size_t)M * H * f), "allocating GLiREL types in");
+        TURBO_HEAD_TRY(fit_elems(w->lstm, (size_t)N * H, f), "allocating GLiREL LSTM in");
+        TURBO_HEAD_TRY(fit_elems(w->types, (size_t)M * H, f), "allocating GLiREL types in");
     }
-    TURBO_HEAD_TRY(fit_outside_capture(w->entities_idx, (size_t)K * 2 * sizeof(int32_t)), "allocating GLiREL entities");
-    TURBO_HEAD_TRY(fit_outside_capture(w->pairs_idx, (size_t)P * 2 * sizeof(int32_t)), "allocating GLiREL pairs");
-    TURBO_HEAD_TRY(fit_outside_capture(w->first_w, (size_t)K * H * f), "allocating GLiREL first_w");
-    TURBO_HEAD_TRY(fit_outside_capture(w->last_w, (size_t)K * H * f), "allocating GLiREL last_w");
-    TURBO_HEAD_TRY(fit_outside_capture(w->mid, (size_t)K * mid_cols * f), "allocating GLiREL entity mid");
-    TURBO_HEAD_TRY(fit_outside_capture(w->proj_s, (size_t)K * H * f), "allocating GLiREL proj_s");
-    TURBO_HEAD_TRY(fit_outside_capture(w->proj_e, (size_t)K * H * f), "allocating GLiREL proj_e");
-    TURBO_HEAD_TRY(fit_outside_capture(w->ent_a, (size_t)K * EntF * f), "allocating GLiREL ent_a");
-    TURBO_HEAD_TRY(fit_outside_capture(w->ent_b, (size_t)K * EntF * f), "allocating GLiREL ent_b");
-    TURBO_HEAD_TRY(fit_outside_capture(w->ent_hid, (size_t)K * EntF * f), "allocating GLiREL ent_hid");
-    TURBO_HEAD_TRY(fit_outside_capture(w->ent_rep, (size_t)K * H * f), "allocating GLiREL ent_rep");
-    TURBO_HEAD_TRY(fit_outside_capture(w->head_f, (size_t)K * PairF * f), "allocating GLiREL head_f");
-    TURBO_HEAD_TRY(fit_outside_capture(w->tail_f, (size_t)K * PairF * f), "allocating GLiREL tail_f");
-    TURBO_HEAD_TRY(fit_outside_capture(w->folded_types, (size_t)M * PairF * f), "allocating GLiREL folded_types");
-    TURBO_HEAD_TRY(fit_outside_capture(w->folded_bias, (size_t)M * f), "allocating GLiREL folded_bias");
-    TURBO_HEAD_TRY(fit_outside_capture(w->logits, (size_t)P * M * f), "allocating GLiREL logits");
+    TURBO_HEAD_TRY(fit_elems(w->entities_idx, (size_t)K * 2, sizeof(int32_t)), "allocating GLiREL entities");
+    TURBO_HEAD_TRY(fit_elems(w->pairs_idx, (size_t)P * 2, sizeof(int32_t)), "allocating GLiREL pairs");
+    TURBO_HEAD_TRY(fit_elems(w->first_w, (size_t)K * H, f), "allocating GLiREL first_w");
+    TURBO_HEAD_TRY(fit_elems(w->last_w, (size_t)K * H, f), "allocating GLiREL last_w");
+    TURBO_HEAD_TRY(fit_elems(w->mid, (size_t)K * mid_cols, f), "allocating GLiREL entity mid");
+    TURBO_HEAD_TRY(fit_elems(w->proj_s, (size_t)K * H, f), "allocating GLiREL proj_s");
+    TURBO_HEAD_TRY(fit_elems(w->proj_e, (size_t)K * H, f), "allocating GLiREL proj_e");
+    TURBO_HEAD_TRY(fit_elems(w->ent_a, (size_t)K * EntF, f), "allocating GLiREL ent_a");
+    TURBO_HEAD_TRY(fit_elems(w->ent_b, (size_t)K * EntF, f), "allocating GLiREL ent_b");
+    TURBO_HEAD_TRY(fit_elems(w->ent_hid, (size_t)K * EntF, f), "allocating GLiREL ent_hid");
+    TURBO_HEAD_TRY(fit_elems(w->ent_rep, (size_t)K * H, f), "allocating GLiREL ent_rep");
+    TURBO_HEAD_TRY(fit_elems(w->head_f, (size_t)K * PairF, f), "allocating GLiREL head_f");
+    TURBO_HEAD_TRY(fit_elems(w->tail_f, (size_t)K * PairF, f), "allocating GLiREL tail_f");
+    TURBO_HEAD_TRY(fit_elems(w->folded_types, (size_t)M * PairF, f), "allocating GLiREL folded_types");
+    TURBO_HEAD_TRY(fit_elems(w->folded_bias, (size_t)M, f), "allocating GLiREL folded_bias");
+    TURBO_HEAD_TRY(fit_elems(w->logits, (size_t)P * M, f), "allocating GLiREL logits");
     TURBO_HEAD_TRY(fit_outside_capture(w->flags, sizeof(uint32_t)), "allocating GLiREL flags");
     return HEAD_OK;
 }

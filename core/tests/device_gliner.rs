@@ -370,3 +370,66 @@ fn cuda_gliner_modes_edges_compaction_and_refusals_match_reference() {
         INVALID_ARGUMENT
     );
 }
+
+#[cfg(feature = "cuda")]
+#[test]
+fn cuda_gliner_grid_stride_pair_tiles_match_cpu_across_all_warps() {
+    let Some(dev) = cuda0_or_skip() else { return };
+    let fx = Fixture::make(8, 8, 16, 701);
+    let head = GlinerHead::new(dev, &fx.weights(true, 0)).unwrap();
+    let (n_labels, n_words) = (2usize, 24usize);
+    let states = Rng(702).vec((n_labels + n_words) * 8, 1.0);
+    let unique_pairs = span_pairs(n_words, n_words);
+    let n_unique = unique_pairs.len() / 2;
+    let (ref_l, ref_s) = fx.cpu_reference(true, 0, &states, n_labels, n_words, &unique_pairs);
+
+    // 2,100,037 pairs -> 65,627 pair tiles (> gridDim.y cap 65,535), forcing multi-tile grid-stride loops.
+    let num_pairs = 2_100_037usize;
+    let mut pairs = Vec::with_capacity(num_pairs * 2);
+    let mut map_idx = Vec::with_capacity(num_pairs);
+    for gp in 0..num_pairs {
+        let u = (gp * 131 + (gp / 32) * 17) % n_unique;
+        map_idx.push(u);
+        pairs.push(unique_pairs[u * 2]);
+        pairs.push(unique_pairs[u * 2 + 1]);
+    }
+    let (mut got_l, mut got_s) = (vec![0.0f32; num_pairs * n_labels], vec![0.0f32; num_pairs * n_labels]);
+    let mut work = Work::default();
+    head.score_all(&states, n_labels, n_words, &pairs, &mut got_l, &mut got_s, &mut work).unwrap();
+
+    let mut seen_second_iter_m = [0usize; 32];
+    let mut worst = 0.0f32;
+    for (gp, &u) in map_idx.iter().enumerate() {
+        if gp >= 65_535 * 32 {
+            seen_second_iter_m[gp & 31] += 1;
+        }
+        for l in 0..n_labels {
+            worst = worst.max((got_l[gp * n_labels + l] - ref_l[u * n_labels + l]).abs());
+            worst = worst.max((got_s[gp * n_labels + l] - ref_s[u * n_labels + l]).abs());
+        }
+    }
+    assert!(seen_second_iter_m.iter().all(|&c| c > 0), "all warp lanes m=0..31 must run in second pt iteration");
+    assert!(worst <= PARITY_BOUND, "grid-stride GLiNER max diff {worst:e} > {PARITY_BOUND:e}");
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+fn cuda_gliner_rejects_dimension_overflows_with_invalid_shape() {
+    let Some(dev) = cuda0_or_skip() else { return };
+    let fx = Fixture::make(1, 8, 16, 709);
+    let tok_head = GlinerHead::new(dev, &fx.weights(true, 2)).unwrap();
+    let mut work = Work::default();
+    let states = vec![0.05f32; 100_000];
+    assert_eq!(
+        tok_head.score_all(&states, 50_000, 50_000, &[], &mut [], &mut [], &mut work).unwrap_err().code,
+        INVALID_SHAPE
+    );
+    assert_eq!(tok_head.score_threshold(&states, 50_000, 50_000, &[], 0.5, &mut work).unwrap_err().code, INVALID_SHAPE);
+
+    let half_over = (i32::MAX as usize) / 2 + 2;
+    assert_eq!(
+        tok_head.score_all(&[], half_over, half_over, &[], &mut [], &mut [], &mut work).unwrap_err().code,
+        INVALID_SHAPE
+    );
+    assert_eq!(tok_head.score_threshold(&[], usize::MAX, 1, &[], 0.5, &mut work).unwrap_err().code, INVALID_SHAPE);
+}

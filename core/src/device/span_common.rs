@@ -27,6 +27,8 @@ impl LinearWeights<'_> {
         {
             return Err(Error::new(INVALID_SHAPE, format!("{what}: in_dim is {}, expected {wi}", self.in_dim)));
         }
+        let _ = to_i32(what, "out_dim", self.out_dim)?;
+        let _ = to_i32(what, "in_dim", self.in_dim)?;
         if Some(self.weight.len()) != self.out_dim.checked_mul(self.in_dim) || self.bias.len() != self.out_dim {
             return Err(Error::new(
                 INVALID_SHAPE,
@@ -42,6 +44,20 @@ impl LinearWeights<'_> {
         check_finite_slice(what, self.weight)?;
         check_finite_slice(what, self.bias)
     }
+}
+
+pub(super) fn to_i32(op: &str, field: &str, value: usize) -> Result<i32> {
+    i32::try_from(value).map_err(|_| Error::new(INVALID_SHAPE, format!("{op} head: {field} {value} exceeds i32")))
+}
+
+pub(super) fn checked_add_i32(op: &str, field: &str, a: usize, b: usize) -> Result<(usize, i32)> {
+    let sum = a.checked_add(b).ok_or_else(|| Error::new(INVALID_SHAPE, format!("{op} head: {field} overflows")))?;
+    Ok((sum, to_i32(op, field, sum)?))
+}
+
+pub(super) fn checked_mul_i32(op: &str, field: &str, a: usize, b: usize) -> Result<(usize, i32)> {
+    let prod = a.checked_mul(b).ok_or_else(|| Error::new(INVALID_SHAPE, format!("{op} head: {field} overflows")))?;
+    Ok((prod, to_i32(op, field, prod)?))
 }
 
 pub(super) fn check_finite_slice(what: &str, values: &[f32]) -> Result<()> {

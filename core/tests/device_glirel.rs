@@ -257,3 +257,73 @@ fn cuda_glirel_matches_cpu_reference_within_1e_4() {
         INVALID_ARGUMENT
     );
 }
+
+#[cfg(feature = "cuda")]
+#[test]
+fn cuda_glirel_grid_stride_pair_tiles_and_work_handoff_match_cpu() {
+    let gr = GlirelFx::make(8, 8, 901);
+    let head0 = match GlirelHead::new(Device::Cuda(0), &gr.weights()) {
+        Ok(h) => h,
+        Err(e) if e.code == DEVICE_NOT_FOUND => {
+            assert!(turbo_pins::device_skip_allowed("cuda"), "CUDA required: {}", e.message);
+            return;
+        }
+        Err(e) => panic!("unexpected CUDA error: {e}"),
+    };
+    let (n_words, n_ent, n_labels) = (16usize, 16usize, 2usize);
+    let rows = Rng(902).vec((n_words + 2 * n_labels) * 8, 1.0);
+    let entities: Vec<i32> = (0..n_ent).flat_map(|i| [i as i32, i as i32]).collect();
+    let unique_pairs: Vec<i32> = (0..n_ent).flat_map(|a| (0..n_ent).flat_map(move |b| [a as i32, b as i32])).collect();
+    let (_, _, ref_logits) = gr.cpu_ref(&rows, n_words, n_labels, &entities, &unique_pairs);
+
+    // 2,100,037 pairs -> 65,627 tiles (> 65,535), exercising multi-iteration pair_ab reads across warps 0..7.
+    let num_pairs = 2_100_037usize;
+    let mut pairs = Vec::with_capacity(num_pairs * 2);
+    let mut map_idx = Vec::with_capacity(num_pairs);
+    for gp in 0..num_pairs {
+        let u = (gp * 137 + (gp / 32) * 29) % (n_ent * n_ent);
+        map_idx.push(u);
+        pairs.push(unique_pairs[u * 2]);
+        pairs.push(unique_pairs[u * 2 + 1]);
+    }
+    let mut got = vec![0.0f32; num_pairs * n_labels];
+    let mut work = GlirelWork::default();
+    head0.run_full(&rows, n_words, n_labels, &entities, &pairs, &mut got, &mut work).unwrap();
+
+    let mut worst = 0.0f32;
+    for (gp, &u) in map_idx.iter().enumerate() {
+        for l in 0..n_labels {
+            worst = worst.max((got[gp * n_labels + l] - ref_logits[u * n_labels + l]).abs());
+        }
+    }
+    assert!(worst <= PARITY_BOUND, "grid-stride GLiREL max diff {worst:e} > {PARITY_BOUND:e}");
+
+    // If a second GPU is present, hand the live Work across ordinals 0 -> 1 -> 0 to exercise ensure_glirel_work cleanup.
+    if let Ok(head1) = GlirelHead::new(Device::Cuda(1), &gr.weights()) {
+        let mut small = [0.0f32; 2];
+        head1.run_full(&rows, n_words, n_labels, &entities[..2], &[0, 0], &mut small, &mut work).unwrap();
+        head0.run_full(&rows, n_words, n_labels, &entities[..2], &[0, 0], &mut small, &mut work).unwrap();
+    }
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+fn cuda_glirel_rejects_dimension_overflows_with_invalid_shape() {
+    let gr = GlirelFx::make(1, 8, 909);
+    let head = match GlirelHead::new(Device::Cuda(0), &gr.weights()) {
+        Ok(h) => h,
+        Err(e) if e.code == DEVICE_NOT_FOUND => {
+            assert!(turbo_pins::device_skip_allowed("cuda"), "CUDA required: {}", e.message);
+            return;
+        }
+        Err(e) => panic!("unexpected CUDA error: {e}"),
+    };
+    let mut work = GlirelWork::default();
+    for (n_words, n_labels) in [(1_500_000_000, 400_000_000), (1, 1_100_000_000), (usize::MAX, 1), (1, usize::MAX)] {
+        assert_eq!(head.run_pass(&[], n_words, n_labels, &mut [], &mut [], &mut work).unwrap_err().code, INVALID_SHAPE);
+        assert_eq!(
+            head.run_full(&[], n_words, n_labels, &[], &[], &mut [], &mut work).unwrap_err().code,
+            INVALID_SHAPE
+        );
+    }
+}

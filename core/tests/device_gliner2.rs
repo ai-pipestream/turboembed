@@ -355,3 +355,90 @@ fn cuda_gliner2_matches_cpu_reference_within_1e_4() {
     bad_words[7] = f32::NAN;
     assert_eq!(head2.run(&bad_words, 1, &specs[..1], &mut w2).unwrap_err().code, INVALID_ARGUMENT);
 }
+
+#[cfg(feature = "cuda")]
+#[test]
+fn cuda_gliner2_grid_stride_pair_tiles_with_sentinels_match_cpu() {
+    let mut fx = Gliner2Fx::make(8, 25, 811);
+    fx.c1.b = vec![-5.0, 9.0, -5.0, -5.0, -5.0];
+    let head = match Gliner2Head::new(Device::Cuda(0), &fx.weights()) {
+        Ok(h) => h,
+        Err(e) if e.code == DEVICE_NOT_FOUND => {
+            assert!(turbo_pins::device_skip_allowed("cuda"), "CUDA required: {}", e.message);
+            return;
+        }
+        Err(e) => panic!("unexpected CUDA error: {e}"),
+    };
+    let mut rng = Rng(812);
+    let base_words = rng.vec(32 * 8, 0.9);
+    let (p_row, fields) = (rng.vec(8, 0.7), rng.vec(2 * 8, 0.7));
+    let task = TaskSpec { p_row: &p_row, fields: &fields, n_fields: 2, max_instances: 1 };
+
+    // Reference on 57 periodic words covers every (i % 32, w < 25) valid span without boundary truncation.
+    let ref_words: Vec<f32> =
+        (0..57).flat_map(|i| base_words[(i % 32) * 8..(i % 32 + 1) * 8].iter().copied()).collect();
+    let (_, ref_inst, ref_logits) = fx.cpu_task(&ref_words, 57, &task);
+    assert_eq!(ref_inst, 1);
+
+    // 84,050 * 25 = 2,101,250 spans -> 65,665 tiles (> 65,535), with mixed valid and b < 0 sentinel pairs across m=0..31.
+    let n_words = 84_050usize;
+    let num_spans = n_words * 25;
+    let words: Vec<f32> =
+        (0..n_words).flat_map(|i| base_words[(i % 32) * 8..(i % 32 + 1) * 8].iter().copied()).collect();
+    let mut work = Gliner2Work::default();
+    let got = head.run(&words, n_words, &[task], &mut work).unwrap();
+    assert_eq!((got[0].instances, got[0].logits.len()), (1, 2 * num_spans));
+
+    let (mut valid_m, mut sentinel_m, mut worst) = ([0usize; 32], [0usize; 32], 0.0f32);
+    for gp in 0..num_spans {
+        let (i, w) = (gp / 25, gp % 25);
+        for q in 0..2 {
+            let actual = got[0].logits[q * num_spans + gp];
+            if i + w >= n_words {
+                assert_eq!(actual, f32::NEG_INFINITY, "sentinel pair gp={gp} q={q} must be -inf");
+                if gp >= 65_535 * 32 {
+                    sentinel_m[gp & 31] += 1;
+                }
+            } else {
+                let want = ref_logits[q * (57 * 25) + (i % 32) * 25 + w];
+                worst = worst.max((actual - want).abs());
+                if gp >= 65_535 * 32 {
+                    valid_m[gp & 31] += 1;
+                }
+            }
+        }
+    }
+    assert!(valid_m.iter().all(|&c| c > 0) && sentinel_m.iter().all(|&c| c > 0));
+    assert!(worst <= PARITY_BOUND, "grid-stride GLiNER2 max diff {worst:e} > {PARITY_BOUND:e}");
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+fn cuda_gliner2_rejects_dimension_overflows_with_invalid_shape() {
+    let wide_fx = Gliner2Fx::make(1, 100_000, 821);
+    let wide_head = match Gliner2Head::new(Device::Cuda(0), &wide_fx.weights()) {
+        Ok(h) => h,
+        Err(e) if e.code == DEVICE_NOT_FOUND => {
+            assert!(turbo_pins::device_skip_allowed("cuda"), "CUDA required: {}", e.message);
+            return;
+        }
+        Err(e) => panic!("unexpected CUDA error: {e}"),
+    };
+    let mut work = Gliner2Work::default();
+    let words_30k = vec![0.0f32; 30_000];
+    assert_eq!(wide_head.run(&words_30k, 30_000, &[], &mut work).unwrap_err().code, INVALID_SHAPE);
+    let zero_q = [TaskSpec { p_row: &[0.0], fields: &[0.0], n_fields: 1, max_instances: 0 }];
+    assert_eq!(wide_head.run(&words_30k, 30_000, &zero_q, &mut work).unwrap_err().code, INVALID_SHAPE);
+
+    let mut pos_fx = Gliner2Fx::make(1, 4, 822);
+    pos_fx.pos = vec![0.01f32; 100_000];
+    let pos_head = Gliner2Head::new(Device::Cuda(0), &pos_fx.weights()).unwrap();
+    let fields_30k = vec![0.0f32; 30_000];
+    let over_q = [TaskSpec { p_row: &[0.0], fields: &fields_30k, n_fields: 30_000, max_instances: 100_000 }];
+    assert_eq!(pos_head.run(&[], 0, &over_q, &mut work).unwrap_err().code, INVALID_SHAPE);
+
+    let shared_fields = vec![0.0f32; 32_000];
+    let over_fields =
+        vec![TaskSpec { p_row: &[0.0], fields: &shared_fields, n_fields: 32_000, max_instances: 0 }; 70_000];
+    assert_eq!(pos_head.run(&[], 0, &over_fields, &mut work).unwrap_err().code, INVALID_SHAPE);
+}

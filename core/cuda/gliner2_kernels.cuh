@@ -31,7 +31,7 @@ struct InstanceSpan {
 
 __global__ inline void argmax_counts_kernel(const float *__restrict__ logits, int32_t n_tasks, int32_t n_classes,
                                             int32_t max_pos, int32_t *__restrict__ out_counts) {
-    const int32_t t = (int32_t)blockIdx.x * blockDim.x + threadIdx.x;
+    const int64_t t = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
     if (t >= n_tasks) return;
     const float *row = logits + (size_t)t * n_classes;
     int32_t best = 0;
@@ -69,8 +69,8 @@ __global__ __launch_bounds__(256) inline void gru_fields_kernel(const FieldJob *
     __syncthreads();
 
     for (int32_t t = 0; t < job.k_steps; t++) {
-        const float *gi = pos_gi + (size_t)t * (3 * D);
-        const int32_t dst_row = job.out_base + t * job.n_fields + job.field_offset;
+        const float *gi = pos_gi + (size_t)t * (3 * (size_t)D);
+        const int64_t dst_row = (int64_t)job.out_base + (int64_t)t * job.n_fields + job.field_offset;
         float *y_row = step_y + (size_t)dst_row * D;
 
         for (int32_t j = warp; j < D; j += 8) {
@@ -121,13 +121,16 @@ __global__ __launch_bounds__(32) inline void instance_mha_kernel(const float *__
     const int hd = M_tr / ATTENTION_HEADS;
     const float scale = rsqrtf((float)hd);
 
-    for (int32_t inst = (int32_t)blockIdx.y; inst < num_inst; inst += (int32_t)gridDim.y) {
+    for (int64_t inst = (int64_t)blockIdx.y; inst < num_inst; inst += (int64_t)gridDim.y) {
         const InstanceSpan sp = spans[inst];
+        const size_t stride3 = (size_t)3 * (size_t)M_tr;
+        const size_t h_off = (size_t)head * (size_t)hd;
         for (int32_t i = 0; i < sp.n_fields; i++) {
-            const float *q_i = qkv + (size_t)(sp.q_start + i) * (3 * M_tr) + head * hd;
+            const size_t qi_row = (size_t)sp.q_start + (size_t)i;
+            const float *q_i = qkv + qi_row * stride3 + h_off;
             float top = -INFINITY;
             for (int32_t j = 0; j < sp.n_fields; j++) {
-                const float *k_j = qkv + (size_t)(sp.q_start + j) * (3 * M_tr) + M_tr + head * hd;
+                const float *k_j = qkv + ((size_t)sp.q_start + (size_t)j) * stride3 + (size_t)M_tr + h_off;
                 float dot = 0.0f;
                 for (int d = lane; d < hd; d += 32) dot = fmaf(q_i[d], k_j[d], dot);
                 for (int off = 16; off > 0; off >>= 1) dot += __shfl_down_sync(0xffffffffu, dot, off);
@@ -136,11 +139,12 @@ __global__ __launch_bounds__(32) inline void instance_mha_kernel(const float *__
             }
             float denom = 0.0f;
             for (int d = lane; d < hd; d += 32) {
-                ctx[(size_t)(sp.q_start + i) * M_tr + head * hd + d] = 0.0f;
+                ctx[qi_row * (size_t)M_tr + h_off + d] = 0.0f;
             }
             for (int32_t j = 0; j < sp.n_fields; j++) {
-                const float *k_j = qkv + (size_t)(sp.q_start + j) * (3 * M_tr) + M_tr + head * hd;
-                const float *v_j = qkv + (size_t)(sp.q_start + j) * (3 * M_tr) + 2 * M_tr + head * hd;
+                const size_t qj_base = ((size_t)sp.q_start + (size_t)j) * stride3;
+                const float *k_j = qkv + qj_base + (size_t)M_tr + h_off;
+                const float *v_j = qkv + qj_base + (size_t)2 * (size_t)M_tr + h_off;
                 float dot = 0.0f;
                 for (int d = lane; d < hd; d += 32) dot = fmaf(q_i[d], k_j[d], dot);
                 for (int off = 16; off > 0; off >>= 1) dot += __shfl_down_sync(0xffffffffu, dot, off);
@@ -148,12 +152,12 @@ __global__ __launch_bounds__(32) inline void instance_mha_kernel(const float *__
                 const float w = expf(s - top);
                 denom += w;
                 for (int d = lane; d < hd; d += 32) {
-                    ctx[(size_t)(sp.q_start + i) * M_tr + head * hd + d] += w * v_j[d];
+                    ctx[qi_row * (size_t)M_tr + h_off + d] += w * v_j[d];
                 }
             }
             const float inv = 1.0f / denom;
             for (int d = lane; d < hd; d += 32) {
-                ctx[(size_t)(sp.q_start + i) * M_tr + head * hd + d] *= inv;
+                ctx[qi_row * (size_t)M_tr + h_off + d] *= inv;
             }
         }
     }
@@ -176,7 +180,7 @@ __global__ __launch_bounds__(128) inline void residual_layernorm_f64(float *__re
     const int lane = tid & 31;
     const int warp = tid >> 5;
 
-    for (int32_t r = (int32_t)blockIdx.x; r < rows; r += (int32_t)gridDim.x) {
+    for (int64_t r = (int64_t)blockIdx.x; r < rows; r += (int64_t)gridDim.x) {
         float *row = x + (size_t)r * cols;
         const float *arow = add + (size_t)r * cols;
         double sum = 0.0;
@@ -224,24 +228,25 @@ __global__ __launch_bounds__(128) inline void residual_layernorm_f64(float *__re
 
 __global__ inline void concat_two_rows(const float *__restrict__ a, int32_t ca, const float *__restrict__ b, int32_t cb,
                                        float *__restrict__ dst, int32_t rows) {
-    const int32_t total_cols = ca + cb;
+    const size_t total_cols = (size_t)ca + (size_t)cb;
     const size_t total = (size_t)rows * total_cols;
     const size_t stride = (size_t)blockDim.x * gridDim.x;
     for (size_t idx = (size_t)blockIdx.x * blockDim.x + threadIdx.x; idx < total; idx += stride) {
-        const int32_t r = (int32_t)(idx / (size_t)total_cols);
-        const int32_t c = (int32_t)(idx % (size_t)total_cols);
-        dst[idx] = c < ca ? a[(size_t)r * ca + c] : b[(size_t)r * cb + (c - ca)];
+        const size_t r = idx / total_cols;
+        const int32_t c = (int32_t)(idx % total_cols);
+        dst[idx] = c < ca ? a[r * (size_t)ca + c] : b[r * (size_t)cb + (c - ca)];
     }
 }
 
 __global__ inline void build_gliner2_span_pairs(int32_t *__restrict__ pairs, int32_t n_words, int32_t max_width) {
-    const int32_t total = n_words * max_width;
-    const int32_t stride = (int32_t)blockDim.x * (int32_t)gridDim.x;
-    for (int32_t idx = (int32_t)blockIdx.x * (int32_t)blockDim.x + (int32_t)threadIdx.x; idx < total; idx += stride) {
-        const int32_t i = idx / max_width;
-        const int32_t w = idx % max_width;
-        pairs[(size_t)idx * 2] = i;
-        pairs[(size_t)idx * 2 + 1] = (i + w < n_words) ? (i + w) : -1;
+    const size_t mw = (size_t)max_width;
+    const size_t total = (size_t)n_words * mw;
+    const size_t stride = (size_t)blockDim.x * gridDim.x;
+    for (size_t idx = (size_t)blockIdx.x * blockDim.x + threadIdx.x; idx < total; idx += stride) {
+        const int32_t i = (int32_t)(idx / mw);
+        const int32_t w = (int32_t)(idx % mw);
+        pairs[idx * 2] = i;
+        pairs[idx * 2 + 1] = ((int64_t)i + w < n_words) ? (i + w) : -1;
     }
 }
 

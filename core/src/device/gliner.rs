@@ -7,6 +7,7 @@
 use super::Device;
 use super::lstm::Weights as LstmDirWeights;
 pub use super::span_common::LinearWeights;
+use super::span_common::{checked_add_i32, checked_mul_i32, to_i32};
 #[cfg(feature = "cuda")]
 use super::span_common::{concat_bilstm_dirs, split_two_columns, transpose_f32};
 use crate::cpu::lstm as cpu_lstm;
@@ -213,25 +214,8 @@ impl GlinerHead {
         self.hidden
     }
 
-    fn check_inputs(&self, states: &[f32], n_labels: usize, n_words: usize, pairs: &[i32]) -> Result<usize> {
-        let rows = n_labels
-            .checked_add(n_words)
-            .ok_or_else(|| Error::new(INVALID_SHAPE, "gliner head: label + word count overflows"))?;
-        if Some(states.len()) != rows.checked_mul(self.enc_hidden) {
-            return Err(Error::new(
-                INVALID_SHAPE,
-                format!("gliner head: {} state floats for {rows} rows of {}", states.len(), self.enc_hidden),
-            ));
-        }
-        if !pairs.len().is_multiple_of(2) {
-            return Err(Error::new(INVALID_SHAPE, "gliner head: span pairs must be (start, end) pairs"));
-        }
-        for &[s, e] in pairs.as_chunks::<2>().0 {
-            if s < 0 || e < s || (e as usize) >= n_words {
-                return Err(Error::new(INVALID_ARGUMENT, format!("gliner head: span {s}..={e} out of 0..{n_words}")));
-            }
-        }
-        Ok(pairs.len() / 2)
+    fn check_inputs(&self, states: &[f32], n_labels: usize, n_words: usize, pairs: &[i32]) -> Result<(usize, usize)> {
+        check_gliner_inputs(self.enc_hidden, states, n_labels, n_words, pairs)
     }
 
     /// Scores all `(span, label)` pairs on the device, writing `[num_spans, n_labels]`
@@ -247,10 +231,7 @@ impl GlinerHead {
         out_scores: &mut [f32],
         work: &mut Work,
     ) -> Result<()> {
-        let num_spans = self.check_inputs(states, n_labels, n_words, pairs)?;
-        let want = num_spans
-            .checked_mul(n_labels)
-            .ok_or_else(|| Error::new(INVALID_SHAPE, "gliner head: [spans, labels] overflows"))?;
+        let (_num_spans, want) = self.check_inputs(states, n_labels, n_words, pairs)?;
         if out_logits.len() != want || out_scores.len() != want {
             return Err(Error::new(INVALID_SHAPE, "gliner head: output buffer length mismatch"));
         }
@@ -283,10 +264,7 @@ impl GlinerHead {
         if !threshold.is_finite() || !(0.0..=1.0).contains(&threshold) {
             return Err(Error::new(INVALID_ARGUMENT, "gliner head: threshold must be finite and in [0, 1]"));
         }
-        let num_spans = self.check_inputs(states, n_labels, n_words, pairs)?;
-        let total = num_spans
-            .checked_mul(n_labels)
-            .ok_or_else(|| Error::new(INVALID_SHAPE, "gliner head: [spans, labels] overflows"))?;
+        let (_num_spans, total) = self.check_inputs(states, n_labels, n_words, pairs)?;
         #[cfg(feature = "cuda")]
         {
             if total == 0 {
@@ -331,6 +309,37 @@ impl GlinerHead {
             unreachable!("no non-CUDA GlinerHead backend exists")
         }
     }
+}
+
+fn check_gliner_inputs(
+    enc_hidden: usize,
+    states: &[f32],
+    n_labels: usize,
+    n_words: usize,
+    pairs: &[i32],
+) -> Result<(usize, usize)> {
+    let _ = to_i32("gliner", "labels", n_labels)?;
+    let _ = to_i32("gliner", "words", n_words)?;
+    let (rows, _) = checked_add_i32("gliner", "labels + words", n_labels, n_words)?;
+    let _ = checked_mul_i32("gliner", "words * labels", n_words, n_labels)?;
+    if !pairs.len().is_multiple_of(2) {
+        return Err(Error::new(INVALID_SHAPE, "gliner head: span pairs must be (start, end) pairs"));
+    }
+    let num_spans = pairs.len() / 2;
+    let _ = to_i32("gliner", "spans", num_spans)?;
+    let (want_out, _) = checked_mul_i32("gliner", "spans * labels", num_spans, n_labels)?;
+    if Some(states.len()) != rows.checked_mul(enc_hidden) {
+        return Err(Error::new(
+            INVALID_SHAPE,
+            format!("gliner head: {} state floats for {rows} rows of {enc_hidden}", states.len()),
+        ));
+    }
+    for &[s, e] in pairs.as_chunks::<2>().0 {
+        if s < 0 || e < s || (e as usize) >= n_words {
+            return Err(Error::new(INVALID_ARGUMENT, format!("gliner head: span {s}..={e} out of 0..{n_words}")));
+        }
+    }
+    Ok((num_spans, want_out))
 }
 
 #[cfg(feature = "cuda")]
@@ -383,5 +392,24 @@ fn fill_span_desc(
             desc.tok_mlp_b1 = out_last.bias.as_ptr();
             Ok(None)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_gliner_inputs;
+    use crate::status::INVALID_SHAPE;
+
+    #[test]
+    fn input_validation_rejects_word_label_and_row_overflows() {
+        let states_100k = vec![0.0f32; 100_000];
+        let err = check_gliner_inputs(1, &states_100k, 50_000, 50_000, &[]).unwrap_err();
+        assert_eq!(err.code, INVALID_SHAPE, "n_words * n_labels > i32::MAX with empty pairs: {err}");
+
+        let half_over = (i32::MAX as usize) / 2 + 2;
+        assert_eq!(check_gliner_inputs(1, &[], half_over, half_over, &[]).unwrap_err().code, INVALID_SHAPE);
+        assert_eq!(check_gliner_inputs(1, &[], usize::MAX, 1, &[]).unwrap_err().code, INVALID_SHAPE);
+        assert_eq!(check_gliner_inputs(1, &[], i32::MAX as usize + 1, 0, &[]).unwrap_err().code, INVALID_SHAPE);
+        assert_eq!(check_gliner_inputs(1, &[], 0, i32::MAX as usize + 1, &[]).unwrap_err().code, INVALID_SHAPE);
     }
 }

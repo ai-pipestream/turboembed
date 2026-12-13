@@ -27,17 +27,17 @@ struct CompactCandidate {
 
 __global__ void build_token_features(const float *__restrict__ tok, const float *__restrict__ lbl,
                                      float *__restrict__ out, int32_t n_words, int32_t n_labels, int32_t D) {
-    const int32_t rows = n_words * n_labels;
-    const int32_t width = 3 * D;
-    const size_t total = (size_t)rows * width;
+    const size_t rows = (size_t)n_words * (size_t)n_labels;
+    const size_t width = (size_t)3 * (size_t)D;
+    const size_t total = rows * width;
     const size_t stride = (size_t)blockDim.x * gridDim.x;
     for (size_t idx = (size_t)blockIdx.x * blockDim.x + threadIdx.x; idx < total; idx += stride) {
-        const int32_t row = (int32_t)(idx / (size_t)width);
-        const int32_t col = (int32_t)(idx % (size_t)width);
-        const int32_t w = row / n_labels;
-        const int32_t l = row % n_labels;
-        const float *t = tok + (size_t)w * (2 * D);
-        const float *p = lbl + (size_t)l * (2 * D);
+        const size_t row = idx / width;
+        const int32_t col = (int32_t)(idx % width);
+        const size_t w = row / (size_t)n_labels;
+        const size_t l = row % (size_t)n_labels;
+        const float *t = tok + w * (size_t)(2 * D);
+        const float *p = lbl + l * (size_t)(2 * D);
         float val;
         if (col < D) {
             val = t[col];
@@ -233,11 +233,17 @@ void turbo_cuda_gliner_work_free(turbo_cuda_gliner_work *w) {
 
 static int ensure_gliner_work_and_fit(const turbo_cuda_gliner *g, turbo_cuda_gliner_work **work,
                                       const turbo_cuda_gliner_run_args *args, bool do_compact, char *msg, size_t len) {
+    const int32_t L = args->n_labels, N = args->n_words, S = args->num_spans;
+    if (L < 0 || N < 0 || S < 0) return invalid_dim("GLiNER negative input dimension", msg, len);
+    const int64_t total_rows64 = (int64_t)L + (int64_t)N;
+    if (total_rows64 > INT32_MAX || (int64_t)N * (int64_t)L > INT32_MAX || (int64_t)S * (int64_t)L > INT32_MAX) {
+        return invalid_dim("GLiNER dimension sum or product exceeds i32", msg, len);
+    }
     turbo_cuda_gliner_work *w = *work;
     if (w && w->ordinal != g->ordinal) {
         turbo_cuda_gliner_work_free(w);
-        TURBO_HEAD_TRY(cudaSetDevice(g->ordinal), "cudaSetDevice");
         w = *work = nullptr;
+        TURBO_HEAD_TRY(cudaSetDevice(g->ordinal), "cudaSetDevice");
     }
     if (!w) {
         w = new turbo_cuda_gliner_work();
@@ -254,46 +260,43 @@ static int ensure_gliner_work_and_fit(const turbo_cuda_gliner *g, turbo_cuda_gli
         *work = w;
     }
 
-    const int32_t E = g->enc_hidden, D = g->hidden, H = D / 2;
-    const int32_t L = args->n_labels, N = args->n_words, S = args->num_spans;
-    const int32_t total_rows = L + N;
+    const int32_t E = g->enc_hidden, D = g->hidden, H = D / 2, total_rows = (int32_t)total_rows64;
     const size_t f = sizeof(float);
     const size_t mid_rows = (size_t)std::max(L, N);
     const size_t mid_cols = (size_t)std::max(g->prompt_inter, g->boundary_inter);
 
-    TURBO_HEAD_TRY(fit_outside_capture(w->states, (size_t)total_rows * E * f), "allocating GLiNER states");
-    TURBO_HEAD_TRY(fit_outside_capture(w->pairs, (size_t)S * 2 * sizeof(int32_t)), "allocating GLiNER pairs");
-    TURBO_HEAD_TRY(fit_outside_capture(w->projected, (size_t)total_rows * D * f), "allocating GLiNER projected");
-    TURBO_HEAD_TRY(fit_outside_capture(w->prompts, (size_t)L * D * f), "allocating GLiNER prompts");
-    TURBO_HEAD_TRY(fit_outside_capture(w->mid, mid_rows * std::max<size_t>(mid_cols, 1) * f), "allocating GLiNER mid");
-    TURBO_HEAD_TRY(fit_outside_capture(w->lstm_proj, (size_t)N * 8 * H * f), "allocating GLiNER LSTM proj");
-    TURBO_HEAD_TRY(fit_outside_capture(w->lstm_large, (size_t)6 * H * f), "allocating GLiNER LSTM state");
-    TURBO_HEAD_TRY(fit_outside_capture(w->words, (size_t)N * D * f), "allocating GLiNER words");
-    TURBO_HEAD_TRY(fit_outside_capture(w->logits, (size_t)S * L * f), "allocating GLiNER logits");
-    TURBO_HEAD_TRY(fit_outside_capture(w->scores, (size_t)S * L * f), "allocating GLiNER scores");
+    TURBO_HEAD_TRY(fit_elems(w->states, (size_t)total_rows * E, f), "allocating GLiNER states");
+    TURBO_HEAD_TRY(fit_elems(w->pairs, (size_t)S * 2, sizeof(int32_t)), "allocating GLiNER pairs");
+    TURBO_HEAD_TRY(fit_elems(w->projected, (size_t)total_rows * D, f), "allocating GLiNER projected");
+    TURBO_HEAD_TRY(fit_elems(w->prompts, (size_t)L * D, f), "allocating GLiNER prompts");
+    TURBO_HEAD_TRY(fit_elems(w->mid, mid_rows, std::max<size_t>(mid_cols, 1) * f), "allocating GLiNER mid");
+    TURBO_HEAD_TRY(fit_elems(w->lstm_proj, (size_t)N * 8 * H, f), "allocating GLiNER LSTM proj");
+    TURBO_HEAD_TRY(fit_elems(w->lstm_large, (size_t)6 * H, f), "allocating GLiNER LSTM state");
+    TURBO_HEAD_TRY(fit_elems(w->words, (size_t)N * D, f), "allocating GLiNER words");
+    TURBO_HEAD_TRY(fit_elems(w->logits, (size_t)S * L, f), "allocating GLiNER logits");
+    TURBO_HEAD_TRY(fit_elems(w->scores, (size_t)S * L, f), "allocating GLiNER scores");
     TURBO_HEAD_TRY(fit_outside_capture(w->flags, 2 * sizeof(uint32_t)), "allocating GLiNER flags");
 
     if (!g->token_level) {
         const size_t F_s = (size_t)g->span_inter;
-        TURBO_HEAD_TRY(fit_outside_capture(w->starts, (size_t)N * D * f), "allocating GLiNER starts");
-        TURBO_HEAD_TRY(fit_outside_capture(w->ends, (size_t)N * D * f), "allocating GLiNER ends");
-        TURBO_HEAD_TRY(fit_outside_capture(w->start_f, (size_t)N * F_s * f), "allocating GLiNER start_f");
-        TURBO_HEAD_TRY(fit_outside_capture(w->end_f, (size_t)N * F_s * f), "allocating GLiNER end_f");
+        TURBO_HEAD_TRY(fit_elems(w->starts, (size_t)N * D, f), "allocating GLiNER starts");
+        TURBO_HEAD_TRY(fit_elems(w->ends, (size_t)N * D, f), "allocating GLiNER ends");
+        TURBO_HEAD_TRY(fit_elems(w->start_f, (size_t)N * F_s, f), "allocating GLiNER start_f");
+        TURBO_HEAD_TRY(fit_elems(w->end_f, (size_t)N * F_s, f), "allocating GLiNER end_f");
         if (g->out_project_mlp) {
-            TURBO_HEAD_TRY(fit_outside_capture(w->folded_prompts, (size_t)L * F_s * f),
-                           "allocating GLiNER folded_prompts");
-            TURBO_HEAD_TRY(fit_outside_capture(w->folded_bias, (size_t)L * f), "allocating GLiNER folded_bias");
+            TURBO_HEAD_TRY(fit_elems(w->folded_prompts, (size_t)L * F_s, f), "allocating GLiNER folded_prompts");
+            TURBO_HEAD_TRY(fit_elems(w->folded_bias, (size_t)L, f), "allocating GLiNER folded_bias");
         }
     } else {
         const size_t NL = (size_t)N * L;
-        TURBO_HEAD_TRY(fit_outside_capture(w->starts, (size_t)N * 2 * D * f), "allocating GLiNER tok_proj");
-        TURBO_HEAD_TRY(fit_outside_capture(w->ends, (size_t)L * 2 * D * f), "allocating GLiNER lbl_proj");
-        TURBO_HEAD_TRY(fit_outside_capture(w->tok_feat, NL * 3 * D * f), "allocating GLiNER tok_feat");
-        TURBO_HEAD_TRY(fit_outside_capture(w->tok_mid, NL * 4 * D * f), "allocating GLiNER tok_mid");
-        TURBO_HEAD_TRY(fit_outside_capture(w->tok_logits3, NL * 3 * f), "allocating GLiNER tok_logits3");
+        TURBO_HEAD_TRY(fit_elems(w->starts, (size_t)N * 2 * D, f), "allocating GLiNER tok_proj");
+        TURBO_HEAD_TRY(fit_elems(w->ends, (size_t)L * 2 * D, f), "allocating GLiNER lbl_proj");
+        TURBO_HEAD_TRY(fit_elems(w->tok_feat, NL, (size_t)3 * D * f), "allocating GLiNER tok_feat");
+        TURBO_HEAD_TRY(fit_elems(w->tok_mid, NL, (size_t)4 * D * f), "allocating GLiNER tok_mid");
+        TURBO_HEAD_TRY(fit_elems(w->tok_logits3, NL, 3 * f), "allocating GLiNER tok_logits3");
     }
     if (do_compact) {
-        TURBO_HEAD_TRY(fit_outside_capture(w->compact, (size_t)args->compact_cap * sizeof(CompactCandidate)),
+        TURBO_HEAD_TRY(fit_elems(w->compact, (size_t)args->compact_cap, sizeof(CompactCandidate)),
                        "allocating GLiNER compact candidates");
     }
     return HEAD_OK;
@@ -354,8 +357,10 @@ static int run_gliner_marker_spans(const turbo_cuda_gliner *g, turbo_cuda_gliner
 static int run_gliner_token_spans(const turbo_cuda_gliner *g, turbo_cuda_gliner_work *w, const float *prompts_dev,
                                   int32_t L, int32_t N, int32_t S, uint32_t *bad_dev, char *msg, size_t len) {
     if (N <= 0 || L <= 0) return HEAD_OK;
+    const int64_t nl64 = (int64_t)N * (int64_t)L;
+    if (nl64 > INT32_MAX) return invalid_dim("GLiNER words * labels exceeds i32", msg, len);
     cudaStream_t st = w->stream;
-    const int32_t D = g->hidden, NL = N * L;
+    const int32_t D = g->hidden, NL = (int32_t)nl64;
     TURBO_HEAD_TRY(launch_gemm<false>(w->words.as<float>(), g->tok_proj_w.as<float>(), g->tok_proj_b.as<float>(),
                                       w->starts.as<float>(), N, 2 * D, D, bad_dev, BAD_ACTIVATION, st),
                    "launching GLiNER proj_token");
@@ -435,7 +440,7 @@ int turbo_cuda_gliner_run(const turbo_cuda_gliner *g, turbo_cuda_gliner_work **w
 
     const int32_t E = g->enc_hidden, D = g->hidden, H = D / 2;
     const int32_t L = args->n_labels, N = args->n_words, S = args->num_spans;
-    const int32_t total_rows = L + N;
+    const int32_t total_rows = (int32_t)((int64_t)L + (int64_t)N);
     cudaStream_t st = w->stream;
     uint32_t *bad_dev = w->flags.as<uint32_t>();
     TURBO_HEAD_TRY(cudaMemsetAsync(w->flags.p, 0, 2 * sizeof(uint32_t), st), "clearing GLiNER flags");

@@ -3,7 +3,7 @@
 
 use super::Device;
 use super::lstm::Weights as LstmDirWeights;
-use super::span_common::LinearWeights;
+use super::span_common::{LinearWeights, checked_add_i32, checked_mul_i32, to_i32};
 #[cfg(feature = "cuda")]
 use super::span_common::{concat_bilstm_dirs, split_two_columns, transpose_f32};
 use crate::cpu::lstm as cpu_lstm;
@@ -133,16 +133,7 @@ impl GlirelHead {
     }
 
     fn check_pass_rows(&self, rows: &[f32], n_words: usize, n_labels: usize) -> Result<()> {
-        let total = n_words
-            .checked_add(n_labels.checked_mul(2).ok_or_else(|| Error::new(INVALID_SHAPE, "glirel labels overflow"))?)
-            .ok_or_else(|| Error::new(INVALID_SHAPE, "glirel row count overflow"))?;
-        if Some(rows.len()) != total.checked_mul(self.enc_width) {
-            return Err(Error::new(
-                INVALID_SHAPE,
-                format!("glirel head: {} floats for {total} rows of {}", rows.len(), self.enc_width),
-            ));
-        }
-        Ok(())
+        check_glirel_pass_rows(self.enc_width, rows, n_words, n_labels)
     }
 
     fn check_entities_and_pairs(
@@ -153,27 +144,7 @@ impl GlirelHead {
         pairs: &[i32],
         out_logits: &[f32],
     ) -> Result<()> {
-        if !entities.len().is_multiple_of(2) || !pairs.len().is_multiple_of(2) {
-            return Err(Error::new(INVALID_SHAPE, "glirel head: entities and pairs must be index pairs"));
-        }
-        let n_ent = entities.len() / 2;
-        for &[e0, e1] in entities.as_chunks::<2>().0 {
-            if e0 < 0 || e1 < e0 || (e1 as usize) >= n_words {
-                return Err(Error::new(INVALID_ARGUMENT, "glirel head: entity range outside words"));
-            }
-        }
-        for &[p0, p1] in pairs.as_chunks::<2>().0 {
-            if p0 < 0 || p1 < 0 || (p0 as usize) >= n_ent || (p1 as usize) >= n_ent {
-                return Err(Error::new(INVALID_ARGUMENT, "glirel head: pair index outside entities"));
-            }
-        }
-        let want = (pairs.len() / 2)
-            .checked_mul(n_labels)
-            .ok_or_else(|| Error::new(INVALID_SHAPE, "glirel head: [pairs, labels] overflows"))?;
-        if out_logits.len() != want {
-            return Err(Error::new(INVALID_SHAPE, "glirel head: out_logits length mismatch"));
-        }
-        Ok(())
+        check_glirel_entities_and_pairs(n_words, n_labels, entities, pairs, out_logits)
     }
 
     /// Runs the entity-free pass (`projection` + `BiLSTM` + label mean + `prompt` MLP)
@@ -272,5 +243,75 @@ impl GlirelHead {
             let _ = work;
             unreachable!("no non-CUDA GlirelHead backend exists")
         }
+    }
+}
+
+fn check_glirel_pass_rows(enc_width: usize, rows: &[f32], n_words: usize, n_labels: usize) -> Result<()> {
+    let _ = to_i32("glirel", "words", n_words)?;
+    let _ = to_i32("glirel", "labels", n_labels)?;
+    let (two_m, _) = checked_mul_i32("glirel", "2 * labels", n_labels, 2)?;
+    let (total, _) = checked_add_i32("glirel", "words + 2 * labels", n_words, two_m)?;
+    if Some(rows.len()) != total.checked_mul(enc_width) {
+        return Err(Error::new(
+            INVALID_SHAPE,
+            format!("glirel head: {} floats for {total} rows of {enc_width}", rows.len()),
+        ));
+    }
+    Ok(())
+}
+
+fn check_glirel_entities_and_pairs(
+    n_words: usize,
+    n_labels: usize,
+    entities: &[i32],
+    pairs: &[i32],
+    out_logits: &[f32],
+) -> Result<()> {
+    let _ = to_i32("glirel", "words", n_words)?;
+    let _ = to_i32("glirel", "labels", n_labels)?;
+    if !entities.len().is_multiple_of(2) || !pairs.len().is_multiple_of(2) {
+        return Err(Error::new(INVALID_SHAPE, "glirel head: entities and pairs must be index pairs"));
+    }
+    let (n_ent, n_pairs) = (entities.len() / 2, pairs.len() / 2);
+    let _ = to_i32("glirel", "entities", n_ent)?;
+    let _ = to_i32("glirel", "pairs", n_pairs)?;
+    let (want, _) = checked_mul_i32("glirel", "pairs * labels", n_pairs, n_labels)?;
+    for &[e0, e1] in entities.as_chunks::<2>().0 {
+        if e0 < 0 || e1 < e0 || (e1 as usize) >= n_words {
+            return Err(Error::new(INVALID_ARGUMENT, "glirel head: entity range outside words"));
+        }
+    }
+    for &[p0, p1] in pairs.as_chunks::<2>().0 {
+        if p0 < 0 || p1 < 0 || (p0 as usize) >= n_ent || (p1 as usize) >= n_ent {
+            return Err(Error::new(INVALID_ARGUMENT, "glirel head: pair index outside entities"));
+        }
+    }
+    if out_logits.len() != want {
+        return Err(Error::new(INVALID_SHAPE, "glirel head: out_logits length mismatch"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{check_glirel_entities_and_pairs, check_glirel_pass_rows};
+    use crate::status::INVALID_SHAPE;
+
+    #[test]
+    fn pass_and_pair_validation_reject_row_and_label_overflows() {
+        for (n_words, n_labels) in [
+            (1_500_000_000, 400_000_000),
+            (1, 1_100_000_000),
+            (usize::MAX, 1),
+            (1, usize::MAX),
+            (i32::MAX as usize + 1, 0),
+        ] {
+            let err = check_glirel_pass_rows(1, &[], n_words, n_labels).unwrap_err();
+            assert_eq!(err.code, INVALID_SHAPE, "words={n_words} labels={n_labels}: {err}");
+        }
+        assert_eq!(
+            check_glirel_entities_and_pairs(1, i32::MAX as usize + 1, &[0, 0], &[0, 0], &[]).unwrap_err().code,
+            INVALID_SHAPE
+        );
     }
 }

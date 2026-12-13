@@ -2,7 +2,7 @@
 //! scorer on an accelerator [`Device`].
 
 use super::Device;
-use super::span_common::{LinearWeights, check_finite_slice};
+use super::span_common::{LinearWeights, check_finite_slice, checked_add_i32, checked_mul_i32, to_i32};
 #[cfg(feature = "cuda")]
 use super::span_common::{split_two_columns, transpose_f32};
 use crate::status::{Error, INVALID_SHAPE, Result, UNSUPPORTED};
@@ -65,7 +65,6 @@ pub struct Gliner2Head {
     device: Device,
     width: usize,
     max_width: usize,
-    #[allow(dead_code)]
     max_pos: usize,
     #[cfg(feature = "cuda")]
     cuda: super::cuda_gliner2::Gliner2Head,
@@ -98,9 +97,14 @@ impl Gliner2Weights<'_> {
         if d == 0 || d > 6144 || w == 0 {
             return Err(Error::new(INVALID_SHAPE, format!("gliner2 head: invalid width={d} max_width={w}")));
         }
+        let _ = to_i32("gliner2", "width", d)?;
+        let _ = to_i32("gliner2", "max_width", w)?;
         if self.positions.is_empty() || !self.positions.len().is_multiple_of(d) {
             return Err(Error::new(INVALID_SHAPE, "gliner2 head: positions must be non-empty rows of width"));
         }
+        let max_pos = self.positions.len() / d;
+        let _ = to_i32("gliner2", "max_pos", max_pos)?;
+        let _ = checked_mul_i32("gliner2", "max_pos * 3 * width", max_pos, 3 * d)?;
         check_finite_slice("gliner2 positions", self.positions)?;
         self.count_pred[0].validate("gliner2 count_pred.0", None, Some(d))?;
         self.count_pred[1].validate("gliner2 count_pred.2", None, Some(self.count_pred[0].out_dim))?;
@@ -111,6 +115,8 @@ impl Gliner2Weights<'_> {
         if !m.is_multiple_of(ATTENTION_HEADS) {
             return Err(Error::new(INVALID_SHAPE, "gliner2 head: transformer width not divisible by 4 heads"));
         }
+        let _ = checked_mul_i32("gliner2", "3 * tr_width", 3, m)?;
+        let _ = checked_add_i32("gliner2", "tr_width + width", m, d)?;
         let ffn = self.layers[0].linear1.out_dim;
         for (i, l) in self.layers.iter().enumerate() {
             l.in_proj.validate(&format!("gliner2 layer {i} in_proj"), Some(3 * m), Some(m))?;
@@ -134,7 +140,7 @@ impl Gliner2Weights<'_> {
         }
         self.span_first.validate("gliner2 span_first", None, Some(2 * d))?;
         self.span_last.validate("gliner2 span_last", Some(d), Some(self.span_first.out_dim))?;
-        Ok(self.positions.len() / d)
+        Ok(max_pos)
     }
 }
 
@@ -257,43 +263,24 @@ impl Gliner2Head {
         tasks: &[TaskSpec<'_>],
         work: &mut Work,
     ) -> Result<Vec<TaskOutput>> {
-        let d = self.width;
-        if Some(words.len()) != n_words.checked_mul(d) {
-            return Err(Error::new(INVALID_SHAPE, "gliner2 head: words length does not match n_words * width"));
-        }
-        for t in tasks {
-            if t.p_row.len() != d || Some(t.fields.len()) != t.n_fields.checked_mul(d) {
-                return Err(Error::new(INVALID_SHAPE, "gliner2 head: task p_row or fields width mismatch"));
-            }
-        }
+        let checked = check_gliner2_run(self.width, self.max_width, self.max_pos, words, n_words, tasks)?;
         if tasks.is_empty() {
             return Ok(Vec::new());
         }
         #[cfg(feature = "cuda")]
         {
-            use super::cuda_heads::to_i32;
-
             work.p_rows.clear();
             work.field_rows.clear();
             work.field_counts.clear();
             work.instance_caps.clear();
-            let mut total_fields = 0usize;
-            let mut max_queries = 0usize;
             for t in tasks {
                 work.p_rows.extend_from_slice(t.p_row);
                 work.field_rows.extend_from_slice(t.fields);
                 work.field_counts.push(to_i32("gliner2", "n_fields", t.n_fields)?);
                 let cap = t.max_instances.min(self.max_pos);
                 work.instance_caps.push(to_i32("gliner2", "max_instances", cap)?);
-                total_fields += t.n_fields;
-                max_queries += cap * t.n_fields;
             }
-            let num_spans = n_words
-                .checked_mul(self.max_width)
-                .ok_or_else(|| Error::new(INVALID_SHAPE, "gliner2 head: n_words * max_width overflows"))?;
-            let max_floats = max_queries
-                .checked_mul(num_spans)
-                .ok_or_else(|| Error::new(INVALID_SHAPE, "gliner2 head: [queries, spans] overflows"))?;
+            let (num_spans, max_floats) = (checked.num_spans, checked.max_floats);
             work.counts.resize(tasks.len(), 0);
             work.instances.resize(tasks.len(), 0);
             if work.logits.len() < max_floats {
@@ -303,6 +290,8 @@ impl Gliner2Head {
                 super::cuda_gliner2::RunReq {
                     words,
                     n_words,
+                    total_fields: checked.total_fields,
+                    max_queries: checked.max_queries,
                     p_rows: &work.p_rows,
                     field_rows: &work.field_rows,
                     task_field_counts: &work.field_counts,
@@ -311,16 +300,20 @@ impl Gliner2Head {
                     out_instances: &mut work.instances,
                     out_logits: &mut work.logits[..max_floats],
                 },
-                total_fields,
                 &mut work.cuda,
             )?;
 
             let mut out = Vec::with_capacity(tasks.len());
             let mut cursor = 0usize;
             for (idx, t) in tasks.iter().enumerate() {
-                let count = work.counts[idx] as usize;
-                let instances = work.instances[idx] as usize;
-                let len = instances * t.n_fields * num_spans;
+                let count = usize::try_from(work.counts[idx])
+                    .map_err(|_| Error::new(INVALID_SHAPE, "gliner2 head: negative count"))?;
+                let instances = usize::try_from(work.instances[idx])
+                    .map_err(|_| Error::new(INVALID_SHAPE, "gliner2 head: negative instances"))?;
+                let len = instances
+                    .checked_mul(t.n_fields)
+                    .and_then(|q| q.checked_mul(num_spans))
+                    .ok_or_else(|| Error::new(INVALID_SHAPE, "gliner2 head: task output length overflows"))?;
                 let logits = if len == 0 { Vec::new() } else { work.logits[cursor..cursor + len].to_vec() };
                 cursor += len;
                 out.push(TaskOutput { count, instances, logits });
@@ -329,8 +322,90 @@ impl Gliner2Head {
         }
         #[cfg(not(feature = "cuda"))]
         {
-            let _ = work;
+            let CheckedGliner2Run { num_spans, total_fields, max_queries, max_floats } = checked;
+            let _ = (num_spans, total_fields, max_queries, max_floats, work);
             unreachable!("no non-CUDA Gliner2Head backend exists")
         }
+    }
+}
+
+#[derive(Debug)]
+struct CheckedGliner2Run {
+    num_spans: usize,
+    total_fields: usize,
+    max_queries: usize,
+    max_floats: usize,
+}
+
+fn check_gliner2_run(
+    width: usize,
+    max_width: usize,
+    max_pos: usize,
+    words: &[f32],
+    n_words: usize,
+    tasks: &[TaskSpec<'_>],
+) -> Result<CheckedGliner2Run> {
+    let _ = to_i32("gliner2", "words", n_words)?;
+    let (num_spans, _) = checked_mul_i32("gliner2", "words * max_width", n_words, max_width)?;
+    if Some(words.len()) != n_words.checked_mul(width) {
+        return Err(Error::new(INVALID_SHAPE, "gliner2 head: words length does not match n_words * width"));
+    }
+    let _ = to_i32("gliner2", "tasks", tasks.len())?;
+    let _ = tasks
+        .len()
+        .checked_mul(width)
+        .ok_or_else(|| Error::new(INVALID_SHAPE, "gliner2 head: p_rows length overflows"))?;
+    let (mut total_fields, mut max_queries) = (0usize, 0usize);
+    for t in tasks {
+        let _ = to_i32("gliner2", "n_fields", t.n_fields)?;
+        if t.p_row.len() != width || Some(t.fields.len()) != t.n_fields.checked_mul(width) {
+            return Err(Error::new(INVALID_SHAPE, "gliner2 head: task p_row or fields width mismatch"));
+        }
+        let cap = t.max_instances.min(max_pos);
+        let _ = to_i32("gliner2", "max_instances", cap)?;
+        (total_fields, _) = checked_add_i32("gliner2", "total_fields", total_fields, t.n_fields)?;
+        let (task_q, _) = checked_mul_i32("gliner2", "task_queries", cap, t.n_fields)?;
+        (max_queries, _) = checked_add_i32("gliner2", "max_queries", max_queries, task_q)?;
+    }
+    let _ = total_fields
+        .checked_mul(width)
+        .ok_or_else(|| Error::new(INVALID_SHAPE, "gliner2 head: field_rows length overflows"))?;
+    let (max_floats, _) = checked_mul_i32("gliner2", "queries * spans", max_queries, num_spans)?;
+    Ok(CheckedGliner2Run { num_spans, total_fields, max_queries, max_floats })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{TaskSpec, check_gliner2_run};
+    use crate::status::INVALID_SHAPE;
+
+    #[test]
+    fn run_validation_rejects_span_field_and_query_overflows() {
+        let words_30k = vec![0.0f32; 30_000];
+        let zero_q_inst = [TaskSpec { p_row: &[0.0], fields: &[0.0], n_fields: 1, max_instances: 0 }];
+        let zero_q_fields = [TaskSpec { p_row: &[0.0], fields: &[], n_fields: 0, max_instances: 4 }];
+        for tasks in [&[][..], &zero_q_inst[..], &zero_q_fields[..]] {
+            let err = check_gliner2_run(1, 100_000, 6, &words_30k, 30_000, tasks).unwrap_err();
+            assert_eq!(err.code, INVALID_SHAPE, "n_words * max_width > i32::MAX: {err}");
+        }
+
+        let fields_30k = vec![0.0f32; 30_000];
+        let over_q = [TaskSpec { p_row: &[0.0], fields: &fields_30k, n_fields: 30_000, max_instances: 100_000 }];
+        assert_eq!(check_gliner2_run(1, 4, 100_000, &[], 0, &over_q).unwrap_err().code, INVALID_SHAPE);
+
+        let two_half_q = [
+            TaskSpec { p_row: &[0.0], fields: &fields_30k, n_fields: 30_000, max_instances: 50_000 },
+            TaskSpec { p_row: &[0.0], fields: &fields_30k, n_fields: 30_000, max_instances: 50_000 },
+        ];
+        assert_eq!(check_gliner2_run(1, 4, 100_000, &[], 0, &two_half_q).unwrap_err().code, INVALID_SHAPE);
+
+        let mul_overflow =
+            [TaskSpec { p_row: &[0.0], fields: &fields_30k, n_fields: 30_000, max_instances: usize::MAX }];
+        assert_eq!(check_gliner2_run(1, 4, usize::MAX, &[], 0, &mul_overflow).unwrap_err().code, INVALID_SHAPE);
+
+        let shared_fields = vec![0.0f32; 32_000];
+        let many_fields: Vec<TaskSpec<'_>> =
+            vec![TaskSpec { p_row: &[0.0], fields: &shared_fields, n_fields: 32_000, max_instances: 0 }; 70_000];
+        assert_eq!(check_gliner2_run(1, 4, 6, &[], 0, &many_fields).unwrap_err().code, INVALID_SHAPE);
     }
 }

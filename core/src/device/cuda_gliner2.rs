@@ -3,8 +3,8 @@
 use std::ffi::{c_char, c_int};
 use std::ptr;
 
-use super::cuda_heads::{decode_status, to_i32, to_ordinal};
-use crate::status::Result;
+use super::cuda_heads::{checked_mul_i32, decode_status, to_i32, to_ordinal};
+use crate::status::{Error, INVALID_SHAPE, Result};
 
 #[repr(C)]
 struct RawGliner2 {
@@ -113,7 +113,10 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
-pub(super) struct Gliner2Head(*mut RawGliner2);
+pub(super) struct Gliner2Head {
+    raw: *mut RawGliner2,
+    max_width: usize,
+}
 
 unsafe impl Send for Gliner2Head {}
 unsafe impl Sync for Gliner2Head {}
@@ -131,6 +134,8 @@ impl Default for Work {
 pub(super) struct RunReq<'a> {
     pub words: &'a [f32],
     pub n_words: usize,
+    pub total_fields: usize,
+    pub max_queries: usize,
     pub p_rows: &'a [f32],
     pub field_rows: &'a [f32],
     pub task_field_counts: &'a [i32],
@@ -143,12 +148,22 @@ pub(super) struct RunReq<'a> {
 impl Gliner2Head {
     pub(super) fn from_raw_desc(ordinal: u32, mut desc: RawGliner2Desc) -> Result<Self> {
         desc.ordinal = to_ordinal("gliner2", ordinal)?;
+        let max_width =
+            usize::try_from(desc.max_width).map_err(|_| Error::new(INVALID_SHAPE, "gliner2 head: bad max_width"))?;
         let (mut raw, mut msg) = (ptr::null_mut(), [0u8; 256]);
         let code = unsafe { turbo_cuda_gliner2_new(&desc, &mut raw, msg.as_mut_ptr().cast(), msg.len()) };
-        decode_status("gliner2", "gliner2 non-finite head activation or span score", code, &msg).map(|()| Self(raw))
+        decode_status("gliner2", "gliner2 non-finite head activation or span score", code, &msg)
+            .map(|()| Self { raw, max_width })
     }
 
-    pub(super) fn run(&self, req: RunReq<'_>, total_fields: usize, work: &mut Work) -> Result<()> {
+    pub(super) fn run(&self, req: RunReq<'_>, work: &mut Work) -> Result<()> {
+        let n_words = to_i32("gliner2", "words", req.n_words)?;
+        let (num_spans, _) = checked_mul_i32("gliner2", "words * max_width", req.n_words, self.max_width)?;
+        let n_tasks = to_i32("gliner2", "tasks", req.task_field_counts.len())?;
+        let total_fields = to_i32("gliner2", "total_fields", req.total_fields)?;
+        let _ = to_i32("gliner2", "max_queries", req.max_queries)?;
+        let _ = checked_mul_i32("gliner2", "queries * spans", req.max_queries, num_spans)?;
+        let logits_cap_floats = to_i32("gliner2", "logits_cap", req.out_logits.len())?;
         let args = RawRunArgs {
             words: req.words.as_ptr(),
             p_rows: req.p_rows.as_ptr(),
@@ -158,20 +173,20 @@ impl Gliner2Head {
             out_counts: req.out_counts.as_mut_ptr(),
             out_instances: req.out_instances.as_mut_ptr(),
             out_logits: req.out_logits.as_mut_ptr(),
-            n_words: to_i32("gliner2", "words", req.n_words)?,
-            n_tasks: to_i32("gliner2", "tasks", req.task_field_counts.len())?,
-            total_fields: to_i32("gliner2", "total_fields", total_fields)?,
-            logits_cap_floats: to_i32("gliner2", "logits_cap", req.out_logits.len())?,
+            n_words,
+            n_tasks,
+            total_fields,
+            logits_cap_floats,
         };
         let mut msg = [0u8; 256];
-        let code = unsafe { turbo_cuda_gliner2_run(self.0, &mut work.0, &args, msg.as_mut_ptr().cast(), msg.len()) };
+        let code = unsafe { turbo_cuda_gliner2_run(self.raw, &mut work.0, &args, msg.as_mut_ptr().cast(), msg.len()) };
         decode_status("gliner2", "gliner2 non-finite head activation or span score", code, &msg)
     }
 }
 
 impl Drop for Gliner2Head {
     fn drop(&mut self) {
-        unsafe { turbo_cuda_gliner2_free(self.0) }
+        unsafe { turbo_cuda_gliner2_free(self.raw) }
     }
 }
 

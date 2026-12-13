@@ -13,6 +13,7 @@
 #define TURBO_CUDA_SPAN_HEADS_CUH
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -101,11 +102,21 @@ struct Buffer {
     template <typename T> T *as() const { return static_cast<T *>(p); }
 };
 
+inline int invalid_dim(const char *detail, char *msg, size_t len) {
+    snprintf(msg, len, "%s", detail);
+    return HEAD_FAILED;
+}
+
 inline cudaError_t fit_outside_capture(Buffer &b, size_t want) {
     const size_t alloc_bytes = want ? want : 4;
     if (alloc_bytes <= b.bytes) return cudaSuccess;
     std::lock_guard<std::mutex> guard(turbo_cuda::capture_lock());
     return b.fit(alloc_bytes);
+}
+
+inline cudaError_t fit_elems(Buffer &b, size_t count, size_t elem_bytes) {
+    if (elem_bytes != 0 && count > SIZE_MAX / elem_bytes) return cudaErrorMemoryAllocation;
+    return fit_outside_capture(b, count * elem_bytes);
 }
 
 inline cudaError_t upload_sync(Buffer &dst, const void *src, size_t bytes) {
@@ -138,13 +149,13 @@ inline cudaError_t launch_check_finite(const float *data, size_t n, uint32_t *ba
 }
 
 template <int ROWS>
-__device__ inline void load_gemm_tile(const float *__restrict__ mat, int32_t row0, int32_t max_rows, int32_t K,
+__device__ inline void load_gemm_tile(const float *__restrict__ mat, int64_t row0, int32_t max_rows, int32_t K,
                                       int32_t k0, int load_r, int load_c, bool full_k, float (&smem)[32][ROWS + 1]) {
 #pragma unroll
     for (int w = 0; w < ROWS; w += 32) {
         const int r = w + load_r;
         if (r < ROWS) {
-            const int32_t gr = row0 + r;
+            const int64_t gr = row0 + r;
             if (full_k && gr < max_rows) {
                 const float4 v = *reinterpret_cast<const float4 *>(mat + (size_t)gr * K + k0 + load_c);
                 smem[load_c + 0][r] = v.x;
@@ -178,24 +189,25 @@ __global__ __launch_bounds__(256) void gemm_nt_f32(const float *__restrict__ a, 
     const int load_r = tid >> 3;
     const int load_c = (tid & 7) << 2;
     const bool k_vec = (K & 3) == 0;
-    const int32_t m_tiles = (M + BM - 1) / BM;
-    const int32_t n0 = (int32_t)blockIdx.x * BN;
+    const int32_t m_tiles = (int32_t)(((int64_t)M + BM - 1) / BM);
+    const int64_t n0 = (int64_t)blockIdx.x * BN;
 
     for (int32_t bm = (int32_t)blockIdx.y; bm < m_tiles; bm += (int32_t)gridDim.y) {
-        const int32_t m0 = bm * BM;
+        const int64_t m0 = (int64_t)bm * BM;
         float acc[TM][4];
 #pragma unroll
         for (int j = 0; j < 4; j++) {
-            const int32_t col = n0 + tx + j * 32;
+            const int64_t col = n0 + tx + j * 32;
             const float bval = (bias && col < N) ? bias[col] : 0.0f;
 #pragma unroll
             for (int i = 0; i < TM; i++) acc[i][j] = bval;
         }
 
-        for (int32_t k0 = 0; k0 < K; k0 += BK) {
+        for (int64_t k0 = 0; k0 < K; k0 += BK) {
+            const int32_t k0_i = (int32_t)k0;
             const bool full_k = k_vec && (k0 + BK <= K);
-            load_gemm_tile<BM>(a, m0, M, K, k0, load_r, load_c, full_k, as);
-            load_gemm_tile<BN>(b, n0, N, K, k0, load_r, load_c, full_k, bs);
+            load_gemm_tile<BM>(a, m0, M, K, k0_i, load_r, load_c, full_k, as);
+            load_gemm_tile<BN>(b, n0, N, K, k0_i, load_r, load_c, full_k, bs);
             __syncthreads();
 
 #pragma unroll
@@ -217,16 +229,16 @@ __global__ __launch_bounds__(256) void gemm_nt_f32(const float *__restrict__ a, 
 
 #pragma unroll
         for (int i = 0; i < TM; i++) {
-            const int32_t gm = m0 + ty * TM + i;
+            const int64_t gm = m0 + ty * TM + i;
             if (gm < M) {
 #pragma unroll
                 for (int j = 0; j < 4; j++) {
-                    const int32_t gn = n0 + tx + j * 32;
+                    const int64_t gn = n0 + tx + j * 32;
                     if (gn < N) {
                         float val = acc[i][j];
                         if (bad_flag && !isfinite(val)) atomicOr(bad_flag, bad_bit);
                         if (RELU) val = fmaxf(val, 0.0f);
-                        c[(size_t)gm * N + gn] = val;
+                        c[(size_t)gm * N + (size_t)gn] = val;
                     }
                 }
             }
@@ -238,15 +250,15 @@ template <bool RELU>
 inline cudaError_t launch_gemm(const float *a, const float *b, const float *bias, float *c, int32_t M, int32_t N,
                                int32_t K, uint32_t *bad_flag, uint32_t bad_bit, cudaStream_t st) {
     if (M <= 0 || N <= 0) return cudaSuccess;
-    const unsigned gx = (unsigned)((N + 127) / 128);
+    const unsigned gx = (unsigned)(((int64_t)N + 127) / 128);
     if (M <= 16) {
-        const unsigned gy = (unsigned)std::min<int32_t>((M + 15) / 16, 65535);
+        const unsigned gy = (unsigned)std::min<int64_t>(((int64_t)M + 15) / 16, 65535);
         gemm_nt_f32<16, 128, 32, 2, RELU><<<dim3(gx, gy), 256, 0, st>>>(a, b, bias, c, M, N, K, bad_flag, bad_bit);
     } else if (M <= 32) {
-        const unsigned gy = (unsigned)std::min<int32_t>((M + 31) / 32, 65535);
+        const unsigned gy = (unsigned)std::min<int64_t>(((int64_t)M + 31) / 32, 65535);
         gemm_nt_f32<32, 128, 32, 4, RELU><<<dim3(gx, gy), 256, 0, st>>>(a, b, bias, c, M, N, K, bad_flag, bad_bit);
     } else {
-        const unsigned gy = (unsigned)std::min<int32_t>((M + 63) / 64, 65535);
+        const unsigned gy = (unsigned)std::min<int64_t>(((int64_t)M + 63) / 64, 65535);
         gemm_nt_f32<64, 128, 32, 8, RELU><<<dim3(gx, gy), 256, 0, st>>>(a, b, bias, c, M, N, K, bad_flag, bad_bit);
     }
     return cudaGetLastError();

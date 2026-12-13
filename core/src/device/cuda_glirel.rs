@@ -3,8 +3,8 @@
 use std::ffi::{c_char, c_int};
 use std::ptr;
 
-use super::cuda_heads::{decode_status, to_i32, to_ordinal};
-use crate::status::Result;
+use super::cuda_heads::{checked_add_i32, checked_mul_i32, decode_status, to_i32, to_ordinal};
+use crate::status::{Error, INVALID_SHAPE, Result};
 
 #[repr(C)]
 struct RawGlirel {
@@ -144,6 +144,10 @@ impl GlirelHead {
         outputs: Option<(&mut [f32], &mut [f32])>,
         work: &mut Work,
     ) -> Result<()> {
+        let n_words_i = to_i32("glirel", "words", n_words)?;
+        let n_labels_i = to_i32("glirel", "labels", n_labels)?;
+        let (two_m, _) = checked_mul_i32("glirel", "2 * labels", n_labels, 2)?;
+        let _ = checked_add_i32("glirel", "words + 2 * labels", n_words, two_m)?;
         let (copy_outputs, out_lstm, out_types) = match outputs {
             Some((l, t)) => (1, l.as_mut_ptr(), t.as_mut_ptr()),
             None => (0, ptr::null_mut(), ptr::null_mut()),
@@ -152,8 +156,8 @@ impl GlirelHead {
             rows: rows.as_ptr(),
             out_lstm,
             out_types,
-            n_words: to_i32("glirel", "words", n_words)?,
-            n_labels: to_i32("glirel", "labels", n_labels)?,
+            n_words: n_words_i,
+            n_labels: n_labels_i,
             copy_outputs,
         };
         let mut msg = [0u8; 256];
@@ -162,6 +166,15 @@ impl GlirelHead {
     }
 
     pub(super) fn run_pairs(&self, req: PairsReq<'_>, work: &mut Work) -> Result<()> {
+        if !req.entities.len().is_multiple_of(2) || !req.pairs.len().is_multiple_of(2) {
+            return Err(Error::new(INVALID_SHAPE, "glirel head: entities and pairs must be index pairs"));
+        }
+        let n_words = to_i32("glirel", "words", req.n_words)?;
+        let n_labels = to_i32("glirel", "labels", req.n_labels)?;
+        let (n_ent, n_pairs_u) = (req.entities.len() / 2, req.pairs.len() / 2);
+        let n_entities = to_i32("glirel", "entities", n_ent)?;
+        let n_pairs = to_i32("glirel", "pairs", n_pairs_u)?;
+        let _ = checked_mul_i32("glirel", "pairs * labels", n_pairs_u, req.n_labels)?;
         let (use_work_state, host_lstm, host_types) = match req.host_states {
             Some((l, t)) => (0, l.as_ptr(), t.as_ptr()),
             None => (1, ptr::null(), ptr::null()),
@@ -172,10 +185,10 @@ impl GlirelHead {
             entities: req.entities.as_ptr(),
             pairs: req.pairs.as_ptr(),
             out_logits: req.out_logits.as_mut_ptr(),
-            n_words: to_i32("glirel", "words", req.n_words)?,
-            n_labels: to_i32("glirel", "labels", req.n_labels)?,
-            n_entities: to_i32("glirel", "entities", req.entities.len() / 2)?,
-            n_pairs: to_i32("glirel", "pairs", req.pairs.len() / 2)?,
+            n_words,
+            n_labels,
+            n_entities,
+            n_pairs,
             use_work_state,
         };
         let mut msg = [0u8; 256];

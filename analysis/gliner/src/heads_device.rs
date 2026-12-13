@@ -29,7 +29,7 @@ fn as_linear(d: &Dense) -> LinearWeights<'_> {
 fn fill_span_pairs(pairs_i32: &mut Vec<i32>, n_words: usize, max_width: usize) -> usize {
     pairs_i32.clear();
     for i in 0..n_words {
-        for j in i..n_words.min(i + max_width) {
+        for j in i..n_words.min(i.saturating_add(max_width)) {
             pairs_i32.push(i as i32);
             pairs_i32.push(j as i32);
         }
@@ -116,16 +116,22 @@ impl Heads {
         threshold: Option<f32>,
         w: &mut Work,
     ) -> Result<Vec<Candidate>, String> {
-        if width != self.projection.k || prompts.iter().chain(words).any(|&i| (i + 1) * width > states.len()) {
+        if width != self.projection.k
+            || prompts
+                .iter()
+                .chain(words)
+                .any(|&i| i.checked_add(1).and_then(|n| n.checked_mul(width)).is_none_or(|end| end > states.len()))
+        {
             return Err("gliner hidden state layout mismatch".into());
         }
         let (labels, n) = (prompts.len(), words.len());
-        let rows = labels + n;
-        let input_states: &[f32] = if contiguous_rows(prompts, words) && states.len() >= rows * width {
-            &states[..rows * width]
+        let rows = labels.checked_add(n).ok_or_else(|| "gliner row count overflow".to_string())?;
+        let need = rows.checked_mul(width).ok_or_else(|| "gliner state float count overflow".to_string())?;
+        let input_states: &[f32] = if contiguous_rows(prompts, words) && states.len() >= need {
+            &states[..need]
         } else {
             w.x.clear();
-            w.x.reserve(rows * width);
+            w.x.reserve(need);
             for &i in prompts.iter().chain(words) {
                 w.x.extend_from_slice(&states[i * width..(i + 1) * width]);
             }
@@ -149,7 +155,7 @@ impl Heads {
             });
         }
 
-        let total = num_spans * labels;
+        let total = num_spans.checked_mul(labels).ok_or_else(|| "gliner [spans, labels] overflow".to_string())?;
         size(&mut w.logits, num_spans, labels);
         size(&mut w.spans, num_spans, labels);
         self.with_device_work(|dw| {
@@ -158,7 +164,7 @@ impl Heads {
                 .map_err(|e| e.message)
         })?;
         let mut out = Vec::new();
-        out.try_reserve_exact(total).map_err(|_| memory(total * size_of::<Candidate>()))?;
+        out.try_reserve_exact(total).map_err(|_| memory(total.saturating_mul(size_of::<Candidate>())))?;
         if labels == 0 {
             return Ok(out);
         }
