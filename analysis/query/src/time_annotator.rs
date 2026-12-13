@@ -123,23 +123,26 @@ impl Annotator for QueryTimeAnnotator {
             let is_currency_num = has_digit && text.as_bytes().get(s.wrapping_sub(1)) == Some(&b'$');
             let num_time =
                 !self.is_spanish && !is_currency_num && (is_numeric_time_token(text, s, e) || (n <= 6 && has_digit));
-            let trig = if self.is_spanish {
-                is_es_time_trigger(tok, sole_english)
-                    || crate::clock_window::spelled_day_after_clock(text, starts, ends, idx, sole_english)
-                    || joined_negation(tok).is_some_and(|at| is_es_time_trigger(&tok[at..], sole_english))
-                    || crate::spanish_clock::spaced_hour(text, starts, ends, idx)
-                    || crate::spanish_clock::joined_hour(tok)
-                    || crate::spanish_clock::hour_unit_half(text, starts, ends, idx)
-                    || (crate::spanish_clock::clock_half(text, starts, ends, idx, sole_english)
-                        && !crate::clock_window::media_of_counted_hour(text, starts, ends, is_trig, idx))
-                    || crate::spanish_clock::range_hour(text, starts, ends, idx)
-                    || is_clock_en_punto(idx)
-                    || (has_digit && is_standalone_signed_clock(text, starts, ends, idx))
-                    || crate::clock_window::spelled_clock_after_day(text, starts, ends, is_trig, idx)
-                    || (tok.ends_with(['h', 'H']) && crate::spanish_clock::hour_abbreviation(text, starts, ends, idx))
-            } else {
-                num_time || is_en_time_trigger(tok)
-            };
+            // A token inside a web address opens no window, as the document lexer reads none there.
+            let trig = !turbo_grammar::engine::lexer::in_address(text, s, e)
+                && if self.is_spanish {
+                    is_es_time_trigger(tok, sole_english)
+                        || crate::clock_window::spelled_day_after_clock(text, starts, ends, idx, sole_english)
+                        || joined_negation(tok).is_some_and(|at| is_es_time_trigger(&tok[at..], sole_english))
+                        || crate::spanish_clock::spaced_hour(text, starts, ends, idx)
+                        || crate::spanish_clock::joined_hour(tok)
+                        || crate::spanish_clock::hour_unit_half(text, starts, ends, idx)
+                        || (crate::spanish_clock::clock_half(text, starts, ends, idx, sole_english)
+                            && !crate::clock_window::media_of_counted_hour(text, starts, ends, is_trig, idx))
+                        || crate::spanish_clock::range_hour(text, starts, ends, idx)
+                        || is_clock_en_punto(idx)
+                        || (has_digit && is_standalone_signed_clock(text, starts, ends, idx))
+                        || crate::clock_window::spelled_clock_after_day(text, starts, ends, is_trig, idx)
+                        || (tok.ends_with(['h', 'H'])
+                            && crate::spanish_clock::hour_abbreviation(text, starts, ends, idx))
+                } else {
+                    num_time || is_en_time_trigger(tok)
+                };
             any_trigger |= trig;
             is_trig[idx] = trig;
         }
@@ -157,6 +160,9 @@ impl Annotator for QueryTimeAnnotator {
             let (mut lo, mut hi) = (i, i + 1);
             let token = |k: usize| &text[starts[k] as usize..ends[k] as usize];
             let in_time_context = |k: usize| {
+                if turbo_grammar::engine::lexer::in_address(text, starts[k] as usize, ends[k] as usize) {
+                    return false;
+                }
                 // Bare `final de ...` can start a time phrase. Within a
                 // search, `a final`, `al final`, `del final`, or `el final`
                 // introduces the time noun.
@@ -189,6 +195,11 @@ impl Annotator for QueryTimeAnnotator {
                     // A determiner before `mañana` starts `la mañana`, the morning.
                     || (self.is_spanish
                         && lo == i
+                        && !turbo_grammar::engine::lexer::in_address(
+                            text,
+                            starts[lo - 1] as usize,
+                            ends[lo - 1] as usize,
+                        )
                         && with_lowercase(token(lo - 1), is_es_determiner)
                         && with_lowercase(token(i), |word| word == "mañana")))
             {
@@ -202,6 +213,7 @@ impl Annotator for QueryTimeAnnotator {
             // Keep a relation attached to a time phrase at the window boundary.
             if lo > 0
                 && i - lo == 4
+                && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
                 && with_lowercase(token(lo - 1), |w| is_time_modifier(w) && (w != "final" || in_time_context(lo - 1)))
             {
                 lo -= 1;
@@ -210,6 +222,16 @@ impl Annotator for QueryTimeAnnotator {
                 // The connector can land inside the window or just before it.
                 for connector in [lo, lo.saturating_sub(1)] {
                     if connector > 0
+                        && !turbo_grammar::engine::lexer::in_address(
+                            text,
+                            starts[connector] as usize,
+                            ends[connector] as usize,
+                        )
+                        && !turbo_grammar::engine::lexer::in_address(
+                            text,
+                            starts[connector - 1] as usize,
+                            ends[connector - 1] as usize,
+                        )
                         && with_lowercase(token(connector), |w| match w {
                             "than" => {
                                 with_lowercase(token(connector - 1), |w| matches!(w, "earlier" | "later" | "greater"))
@@ -226,6 +248,7 @@ impl Annotator for QueryTimeAnnotator {
                 // `shouldn't last 2 days`) so the grammar reads a duration, not a past range.
                 if lo > 0
                     && token(lo).eq_ignore_ascii_case("last")
+                    && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
                     && is_last_verb_cue(token(lo - 1), lo.checked_sub(2).map(token))
                     && text[ends[lo - 1] as usize..starts[lo] as usize].chars().all(char::is_whitespace)
                 {
@@ -269,6 +292,9 @@ impl Annotator for QueryTimeAnnotator {
         for (tok_lo, tok_hi, trig_lo, trig_hi) in windows {
             let start = starts[tok_lo] as usize;
             let mut byte_lo = signed_window_start(text, start);
+            if byte_lo < start && turbo_grammar::engine::lexer::in_address(text, byte_lo, start) {
+                byte_lo = start;
+            }
             // `o más tarde` sits four tokens after the month, so the window
             // opens on `05` of `2026-05-15` and the year is left behind.
             if byte_lo == start {
@@ -281,6 +307,7 @@ impl Annotator for QueryTimeAnnotator {
                 && token(tok_lo).len() == 4
                 && token(tok_lo).bytes().all(|b| b.is_ascii_digit())
                 && let Some(equals) = turbo_grammar::time::year_equality_prefix(&text[..start])
+                && !turbo_grammar::engine::lexer::in_address(text, equals, start)
             {
                 byte_lo = equals;
             }
