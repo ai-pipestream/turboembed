@@ -46,7 +46,7 @@ pub fn tokenizer(tok: &Value, files: Named<'_>) -> Result<Value> {
         "Unigram" => {
             t.insert("unigram".into(), unigram(tok)?);
             let id = model["unk_id"].as_u64().ok_or("tokenizer.json: model.unk_id is missing")?;
-            Some(content_of(tok, id)?)
+            Some(content_of(tok, id, "tokenizer.json model.unk_id")?)
         }
         "BPE" => {
             t.insert("bpe".into(), bpe(tok)?);
@@ -91,7 +91,7 @@ fn padding(tok: &Value, named: Option<String>, model: Option<&Value>) -> Result<
             _ => Ok(Some(p)),
         },
         (Some(p), None) => Ok(Some(p)),
-        (None, Some(id)) => content_of(tok, id).map(Some),
+        (None, Some(id)) => content_of(tok, id, "config.json pad_token_id").map(Some),
         (None, None) => Ok(None),
     }
 }
@@ -124,8 +124,9 @@ fn added(tok: &Value) -> impl Iterator<Item = &Value> {
     tok["added_tokens"].as_array().into_iter().flatten()
 }
 
-/// The text of the token with `id`: an added token, or the Unigram piece.
-fn content_of(tok: &Value, id: u64) -> Result<String> {
+/// The text of the token with `id`, which `what` names: an added token,
+/// or the Unigram piece.
+fn content_of(tok: &Value, id: u64, what: &str) -> Result<String> {
     if let Some(a) = added(tok).find(|a| a["id"] == id) {
         return a["content"]
             .as_str()
@@ -135,7 +136,7 @@ fn content_of(tok: &Value, id: u64) -> Result<String> {
     tok["model"]["vocab"][id as usize][0]
         .as_str()
         .map(str::to_owned)
-        .ok_or_else(|| format!("tokenizer.json: model.unk_id {id} names no piece"))
+        .ok_or_else(|| format!("{what} {id} is not one of tokenizer.json's added_tokens or Unigram pieces"))
 }
 
 /// The token a tokenizer_config.json or special_tokens_map.json key names:

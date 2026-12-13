@@ -160,7 +160,8 @@ value no file states and no flag gives is an error naming it:
   `max_seq_length`, and the `query` and `document` prompts of
   `config_sentence_transformers.json`. Without `modules.json`,
   `--pooling` and `--normalize` are required. A flag that contradicts a
-  file is refused. `max_seq` falls back to the tokenizer's
+  file is refused, a prefix flag included (a flag fills a prompt the
+  files leave out). `max_seq` falls back to the tokenizer's
   `model_max_length` and then the position table; `max_batch` is
   `65536 / max_seq`, at most 64, unless `--max-batch` gives it.
 - the weights from `model.safetensors`, a sharded
@@ -183,8 +184,9 @@ false): it guards the bundle against drift on other devices, but it is
 not the upstream framework's answer, which only `make` writes. The
 bundle is staged beside `<bundle-dir>` and moved there once it seals
 and verifies, so a refused import writes nothing; `<bundle-dir>` must
-be absent or empty. The derived recipe, with the SHA-256 of every file
-read, is written to `<bundle-dir>.recipe.json`.
+be absent or empty, and `<bundle-dir>.recipe.json` absent. The derived
+recipe, with the SHA-256 of every file read, is written to
+`<bundle-dir>.recipe.json` before the bundle moves into place.
 
 On the small BERT, ModernBERT and nomic-bert checkpoints in testdata
 the import gives the hand-sealed bundles' manifests, with vectors

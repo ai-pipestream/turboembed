@@ -88,9 +88,18 @@ fn bert(c: &Config, roberta: bool) -> Result<Fields> {
     let hidden = c.number(&["hidden_size"])?;
     let heads = c.number(&["num_attention_heads"])?;
     c.head_dim(&hidden, &heads)?;
+    let positions = c.number(&["max_position_embeddings"])?;
     let offset = if roberta {
         let pad = c.number(&["pad_token_id"])?;
         let pad = pad.as_u64().ok_or_else(|| format!("config.json: pad_token_id is {pad}, not a whole number"))?;
+        // RoBERTa counts positions from pad_token_id + 1, so the table must
+        // hold at least one row past it.
+        if positions.as_f64().is_none_or(|n| n <= (pad + 1) as f64) {
+            return Err(format!(
+                "config.json: pad_token_id {pad} leaves no position in max_position_embeddings {positions}: RoBERTa \
+                 counts positions from pad_token_id + 1"
+            ));
+        }
         pad + 1
     } else {
         0
@@ -103,7 +112,7 @@ fn bert(c: &Config, roberta: bool) -> Result<Fields> {
         ("/layers", Some(c.number(&["num_hidden_layers"])?)),
         ("/intermediate", Some(c.number(&["intermediate_size"])?)),
         ("/vocab_size", Some(c.number(&["vocab_size"])?)),
-        ("/max_positions", Some(c.number(&["max_position_embeddings"])?)),
+        ("/max_positions", Some(positions)),
         ("/layer_norm_eps", Some(c.number(&["layer_norm_eps"])?)),
         ("/token_types", Some(c.number(&["type_vocab_size"])?)),
         ("/position_offset", Some(offset.into())),
@@ -175,6 +184,9 @@ mod tests {
         cfg["pad_token_id"] = json!(1);
         let a = architecture(&cfg).unwrap();
         assert_eq!((a["family"].as_str(), a["position_offset"].as_u64()), (Some("FAMILY_ROBERTA"), Some(2)));
+        cfg["pad_token_id"] = json!(600);
+        let err = architecture(&cfg).unwrap_err();
+        assert!(err.contains("pad_token_id 600 leaves no position in max_position_embeddings 512"), "{err}");
         cfg.as_object_mut().unwrap().remove("pad_token_id");
         assert!(architecture(&cfg).unwrap_err().contains("pad_token_id"));
     }

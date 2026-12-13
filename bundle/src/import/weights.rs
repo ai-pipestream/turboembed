@@ -66,18 +66,11 @@ pub fn load(dir: &Dir) -> Result<Weights> {
         return written(source, &all);
     }
     if source.ends_with(".index.json") {
-        // The shards are read by torch/sharded.rs; their digests are taken
-        // here, so the provenance names every file the weights came from.
-        let index: Value = serde_json::from_slice(&raw).map_err(|e| format!("{source}: {e}"))?;
-        let mut shards: Vec<&str> =
-            index["weight_map"].as_object().into_iter().flatten().filter_map(|(_, v)| v.as_str()).collect();
-        shards.sort_unstable();
-        shards.dedup();
-        for s in shards {
-            crate::check_rel(s)?;
-            dir.bytes(s)?.ok_or_else(|| format!("{source}: shard {s} is missing"))?;
-        }
-        let merged = torch::read_sharded_to_safetensors(&dir.path(&source))?;
+        // Each shard is read once, through `dir`, so the provenance names
+        // the digest of exactly the bytes merged.
+        let merged = torch::merge_shards(&source, &raw, |s| {
+            dir.bytes(s)?.ok_or_else(|| format!("{source}: shard {s} is missing"))
+        })?;
         let file = safetensors::File::parse(&source, &merged).map_err(|e| e.message)?;
         let all = file
             .iter()

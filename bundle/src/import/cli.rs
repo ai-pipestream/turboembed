@@ -22,12 +22,17 @@ pub fn parse<'a>(args: &[&'a str]) -> Result<(Options, &'a str, &'a str)> {
     let mut o = Options::default();
     let mut paths = Vec::new();
     let mut commit = None;
+    let mut seen = Vec::new();
     let mut it = args.iter();
     while let Some(&a) = it.next() {
         if !a.starts_with("--") {
             paths.push(a);
             continue;
         }
+        if seen.contains(&a) {
+            return Err(format!("import: {a} is given twice"));
+        }
+        seen.push(a);
         let v = it.next().copied().ok_or_else(|| format!("import: {a} needs a value\nusage: {USAGE}"))?;
         let number =
             |v: &str| v.parse::<u32>().ok().filter(|&n| n > 0).ok_or_else(|| format!("{a} {v:?}: a positive number"));
@@ -100,6 +105,7 @@ mod tests {
             &["--source", "https://example.org/m", "a", "b"],
             &["--source", "http://x", "--commit", &"a".repeat(40), "a", "b"],
             &["--source", "https://x/m", "--commit", "ABC", "a", "b"],
+            &["--pooling", "mean", "--pooling", "cls", "a", "b"],
         ] {
             assert!(parse(bad).is_err(), "{bad:?}");
         }

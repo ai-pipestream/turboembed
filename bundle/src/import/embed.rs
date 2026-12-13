@@ -31,7 +31,11 @@ pub fn embed(dir: &Dir, opts: &Options, arch: &Value, tokenizer: &Value) -> Resu
         },
     };
     let positions = arch["max_positions"].as_u64().ok_or("architecture.max_positions: missing")?;
-    let limit = positions - arch["position_offset"].as_u64().unwrap_or(0);
+    let offset = arch["position_offset"].as_u64().unwrap_or(0);
+    let limit = positions
+        .checked_sub(offset)
+        .filter(|&n| n > 0)
+        .ok_or_else(|| format!("architecture.position_offset {offset} leaves no row of max_positions {positions}"))?;
     let st = dir.json("sentence_bert_config.json")?;
     if let Some(st) = &st
         && st["do_lower_case"] == true
@@ -63,9 +67,17 @@ pub fn embed(dir: &Dir, opts: &Options, arch: &Value, tokenizer: &Value) -> Resu
         "max_batch": max_batch,
     });
     let (query, document) = prompts(dir)?;
-    for (key, flag, file) in
-        [("prefix_query", &opts.prefix_query, query), ("prefix_document", &opts.prefix_document, document)]
-    {
+    for (key, name, flag, file) in [
+        ("prefix_query", "query", &opts.prefix_query, query),
+        ("prefix_document", "document", &opts.prefix_document, document),
+    ] {
+        // A flag fills a prompt the files leave out; it never replaces one.
+        if let (Some(f), Some(p)) = (flag, &file)
+            && f != p
+        {
+            let flag = format!("--{}", key.replace('_', "-"));
+            return Err(format!("{flag} {f:?}; config_sentence_transformers.json's {name} prompt is {p:?}"));
+        }
         if let Some(p) = flag.clone().or(file).filter(|p| !p.is_empty()) {
             e[key] = p.into();
         }

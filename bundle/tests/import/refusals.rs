@@ -49,6 +49,15 @@ fn a_family_or_head_the_core_does_not_run_is_refused() {
         edit(&c.join("config.json"), |v| v["architectures"] = json!(["BertForSequenceClassification"]))
     });
     assert_names(&err, "BertForSequenceClassification");
+    // RoBERTa counts positions from pad_token_id + 1: a pad id past the
+    // table is refused, not wrapped into a huge max_seq limit.
+    let err = refused("pad-past-table", &none, |c| {
+        edit(&c.join("config.json"), |v| {
+            v["model_type"] = "roberta".into();
+            v["pad_token_id"] = 600.into();
+        })
+    });
+    assert_names(&err, "pad_token_id 600 leaves no position in max_position_embeddings 512");
     let err = refused("relative", &none, |c| {
         edit(&c.join("config.json"), |v| v["position_embedding_type"] = "relative_key".into())
     });
@@ -102,6 +111,12 @@ fn without_sentence_transformers_files_pooling_and_normalization_are_asked_for()
     assert_names(&refused("contradicted", &cls, |_| {}), "--pooling");
     let long = Options { max_seq: Some(600), ..Options::default() };
     assert_names(&refused("too-long", &long, |_| {}), "600");
+    // The small BERT's files say the query prompt is "query: " and the
+    // document prompt is empty: a prefix flag fills neither differently.
+    let query = Options { prefix_query: Some("search: ".into()), ..Options::default() };
+    assert_names(&refused("prefix-query", &query, |_| {}), "--prefix-query \"search: \"");
+    let document = Options { prefix_document: Some("passage: ".into()), ..Options::default() };
+    assert_names(&refused("prefix-document", &document, |_| {}), "document prompt is \"\"");
 }
 
 #[test]
@@ -165,6 +180,13 @@ fn an_existing_bundle_directory_is_never_written_over() {
     assert_names(&err, "is not empty");
     assert_eq!(fs::read(out.join("keep.txt")).unwrap(), b"mine");
     assert!(!import::recipe_path(&out).exists());
+    // Nor is a recipe already beside it.
+    let fresh = d.join("fresh");
+    fs::write(import::recipe_path(&fresh), b"{}").unwrap();
+    let err = import::import(&ckpt, &fresh, &Options::default()).unwrap_err().to_string();
+    assert_names(&err, "fresh.recipe.json exists");
+    assert_eq!(fs::read(import::recipe_path(&fresh)).unwrap(), b"{}");
+    assert!(!fresh.exists());
     // An empty directory is fine: the import fills it.
     fs::remove_file(out.join("keep.txt")).unwrap();
     import::import(&ckpt, &out, &Options::default()).unwrap();

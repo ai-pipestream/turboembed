@@ -162,6 +162,10 @@ fn config_json_pad_token_id_names_the_pad_and_must_agree_with_the_files() {
         .unwrap_err()
         .to_string();
     assert!(err.contains("pad_token_id is 0; they must agree"), "{err}");
+    // An id that names no token says where it came from.
+    let missing = json!({ "pad_token_id": 9 });
+    let err = tokenizer(&unigram(), Named { model: Some(&missing), ..Named::default() }).unwrap_err().to_string();
+    assert!(err.starts_with("config.json pad_token_id 9 is not one of"), "{err}");
 }
 
 #[test]

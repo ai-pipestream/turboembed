@@ -96,6 +96,16 @@ impl Dir {
         serde_json::from_slice(&bytes).map(Some).map_err(|e| format!("{rel}: {e}"))
     }
 
+    /// The file's bytes read again, refused unless they are the bytes
+    /// whose digest the first read kept.
+    fn again(&self, rel: &str) -> Result<Vec<u8>> {
+        let bytes = fs::read(self.path(rel)).map_err(|e| format!("{rel}: {e}"))?;
+        if self.read.borrow().get(rel).map(String::as_str) != Some(sha256_hex(&bytes).as_str()) {
+            return Err(format!("{rel} changed while the import read it"));
+        }
+        Ok(bytes)
+    }
+
     /// Every file read so far and its SHA-256, by path.
     pub fn digests(&self) -> Vec<(String, String)> {
         self.read.borrow().iter().map(|(k, v)| (k.clone(), v.clone())).collect()
@@ -234,6 +244,10 @@ pub fn import(dir: &Path, out: &Path, opts: &Options) -> Result<()> {
     if out.join("manifest.json").exists() || fs::read_dir(out).is_ok_and(|mut d| d.next().is_some()) {
         return Err(format!("{} is not empty; import into a new directory", out.display()));
     }
+    let recipe_at = recipe_path(out);
+    if recipe_at.exists() {
+        return Err(format!("{} exists; import into a new directory", recipe_at.display()));
+    }
     let d = Dir::new(dir);
     let w = weights::load(&d)?;
     let mut m = derive(&d, &w.tensors, opts)?;
@@ -263,12 +277,16 @@ pub fn import(dir: &Path, out: &Path, opts: &Options) -> Result<()> {
         recipe_manifest["artifacts"][0]["produced_by"] = pb;
     }
     let stage = staging(out)?;
+    // The recipe is written before the bundle moves into place, so a
+    // failure leaves neither, and a bundle never stands without its recipe.
     let made = (|| {
-        crate::fetch::write_atomic(&stage.join("tokenizer.json"), &d.bytes("tokenizer.json")?.expect("read above"))?;
+        crate::fetch::write_atomic(&stage.join("tokenizer.json"), &d.again("tokenizer.json")?)?;
         crate::fetch::write_atomic(&stage.join("weights/model.safetensors"), &w.bytes)?;
         drop(w);
         reference::write(&mut m, &stage)?;
         crate::seal::seal_manifest(m.clone(), &stage)?;
+        recipe_manifest["reference"] = m["reference"].clone();
+        crate::fetch::write_atomic(&recipe_at, &recipe(recipe_manifest, &sources, carried))?;
         if out.is_dir() {
             fs::remove_dir(out).map_err(|e| format!("{}: {e}", out.display()))?;
         }
@@ -276,9 +294,16 @@ pub fn import(dir: &Path, out: &Path, opts: &Options) -> Result<()> {
     })();
     if made.is_err() {
         let _ = fs::remove_dir_all(&stage);
+        let _ = fs::remove_file(&recipe_at);
     }
     made?;
-    recipe_manifest["reference"] = m["reference"].clone();
+    println!("{}: verified; recipe {}", out.display(), recipe_at.display());
+    Ok(())
+}
+
+/// The derived recipe's JSON: its manifest, and every file read with its
+/// SHA-256, `to` naming where the bundle carries it unchanged.
+fn recipe(manifest: Value, sources: &[(String, String)], carried: bool) -> Vec<u8> {
     let upstream: Vec<Value> = sources
         .iter()
         .map(|(path, sha)| {
@@ -291,13 +316,9 @@ pub fn import(dir: &Path, out: &Path, opts: &Options) -> Result<()> {
             u
         })
         .collect();
-    let recipe = json!({ "manifest": recipe_manifest, "upstream": upstream });
-    let path = recipe_path(out);
-    let mut bytes = serde_json::to_vec_pretty(&recipe).expect("JSON");
+    let mut bytes = serde_json::to_vec_pretty(&json!({ "manifest": manifest, "upstream": upstream })).expect("JSON");
     bytes.push(b'\n');
-    crate::fetch::write_atomic(&path, &bytes)?;
-    println!("{}: verified; recipe {}", out.display(), path.display());
-    Ok(())
+    bytes
 }
 
 /// `OUT.recipe.json`, beside the bundle.
@@ -313,4 +334,24 @@ fn staging(out: &Path) -> Result<PathBuf> {
     let _ = fs::remove_dir_all(&stage);
     fs::create_dir_all(&stage).map_err(|e| format!("{}: {e}", stage.display()))?;
     Ok(stage)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_read_again_must_be_the_bytes_first_read() {
+        let root = std::env::temp_dir().join(format!("turbo-import-again-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("tokenizer.json"), b"{}").unwrap();
+        let d = Dir::new(&root);
+        d.bytes("tokenizer.json").unwrap();
+        assert_eq!(d.again("tokenizer.json").unwrap(), b"{}");
+        fs::write(root.join("tokenizer.json"), b"{ }").unwrap();
+        assert_eq!(d.again("tokenizer.json").unwrap_err(), "tokenizer.json changed while the import read it");
+        fs::remove_file(root.join("tokenizer.json")).unwrap();
+        assert!(d.again("tokenizer.json").is_err());
+        fs::remove_dir_all(&root).unwrap();
+    }
 }

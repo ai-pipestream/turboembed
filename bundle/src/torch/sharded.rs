@@ -69,9 +69,17 @@ where
 pub fn read_sharded_to_safetensors(index_path: &Path) -> Result<Vec<u8>> {
     let dir = index_path.parent().ok_or_else(|| format!("{}: no parent directory", index_path.display()))?;
     let raw = fs::read(index_path).map_err(|e| format!("{}: {e}", index_path.display()))?;
-    let index: ShardIndex = serde_json::from_slice(&raw).map_err(|e| format!("{}: {e}", index_path.display()))?;
+    merge_shards(&index_path.display().to_string(), &raw, |shard_rel| read_shard_bytes(dir, shard_rel))
+}
+
+/// `read_sharded_to_safetensors` for an index already read (`raw`, named
+/// `index_name` in messages), each shard's bytes from `read`, which is
+/// given every shard path once, after `check_rel` has passed it: a caller
+/// that must hash what it converts reads each file exactly once.
+pub fn merge_shards(index_name: &str, raw: &[u8], mut read: impl FnMut(&str) -> Result<Vec<u8>>) -> Result<Vec<u8>> {
+    let index: ShardIndex = serde_json::from_slice(raw).map_err(|e| format!("{index_name}: {e}"))?;
     if index.weight_map.is_empty() {
-        return Err(format!("{}: weight_map is empty", index_path.display()));
+        return Err(format!("{index_name}: weight_map is empty"));
     }
 
     let mut by_shard: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
@@ -81,7 +89,7 @@ pub fn read_sharded_to_safetensors(index_path: &Path) -> Result<Vec<u8>> {
     }
     // Every shard stays in memory until the merged file is written, so the
     // tensors borrow their bytes instead of copying them.
-    let shards = by_shard.keys().map(|shard_rel| read_shard_bytes(dir, shard_rel)).collect::<Result<Vec<_>>>()?;
+    let shards = by_shard.keys().map(|shard_rel| read(shard_rel)).collect::<Result<Vec<_>>>()?;
 
     let mut merged: BTreeMap<String, Tensor<'_>> = BTreeMap::new();
     for ((shard_rel, wanted), bytes) in by_shard.iter().zip(&shards) {
@@ -104,8 +112,7 @@ pub fn read_sharded_to_safetensors(index_path: &Path) -> Result<Vec<u8>> {
             let shared =
                 if distinct == every { String::new() } else { format!(" ({every} counting shared storage twice)") };
             return Err(format!(
-                "{}: metadata total_size {total} does not match merged tensor bytes {distinct}{shared}",
-                index_path.display()
+                "{index_name}: metadata total_size {total} does not match merged tensor bytes {distinct}{shared}"
             ));
         }
     }
