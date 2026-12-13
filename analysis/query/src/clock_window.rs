@@ -129,7 +129,10 @@ fn spelled_clock_shape(text: &str, starts: &[u32], ends: &[u32], triggers: &[boo
 }
 
 /// Whether the tokens after spelled hour `i` continue a clock rather than
-/// counting ordinary items (`personas`, `mesas`).
+/// counting ordinary items (`personas`, `mesas`). A following token inside
+/// a web-address chunk the document lexer skips continues nothing: with
+/// the chunk gone the hour stands at the clause end, as the document
+/// reads it.
 fn spelled_clock_continues(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
     let mut next = i + 1;
     if i + 2 < starts.len() && (token_is(text, starts, ends, next, "y") || token_is(text, starts, ends, next, "menos"))
@@ -140,6 +143,7 @@ fn spelled_clock_continues(text: &str, starts: &[u32], ends: &[u32], i: usize) -
         || text[ends[next - 1] as usize..starts[next] as usize].contains([',', '.', ';', ':', '!', '?'])
         || crate::lang_model::is_time_ctx(text, starts[next] as usize, ends[next] as usize, false)
         || is_clock_qualifier_ctx(text, starts, ends, next, true)
+        || turbo_grammar::engine::lexer::in_address(text, starts[next] as usize, ends[next] as usize)
 }
 
 /// A spelled clock after a cached day phrase opens its own window. This keeps
