@@ -460,7 +460,8 @@ pub(crate) fn approximate_cue(text: &str, starts: &[u32], ends: &[u32], i: usize
     // part of the day (`2 de la tarde`).
     let clock_end = |j: usize| {
         number(j)
-            || any(j, &["am", "pm"])
+            || any(j, &["am", "pm", "media", "cuarto", "punto"])
+            || (word(j, "m") && j >= 1 && any(j - 1, &["a", "p"]))
             || (j >= 2 && word(j - 1, "la") && word(j - 2, "de") && is_day_part(token(j)))
     };
     let second_bound = i >= 2 && any(i - 1, &["y", "a", "o"]) && clock_end(i - 2);
@@ -476,6 +477,7 @@ fn is_day_part(token: &str) -> bool {
 #[rustfmt::skip]
 const COUNT_UNITS: &[&str] = &[
     "segundo", "segundos", "seg", "segs", "minuto", "minutos", "min", "mins", "hora", "horas", "h", "hr", "hrs",
-    "hs", "hra", "hras", "dia", "dias", "semana", "semanas", "quincena", "quincenas", "mes", "meses", "trimestre",
-    "trimestres", "semestre", "semestres", "año", "años", "anos",
+    "hs", "hra", "hras", "dia", "dias", "noche", "noches", "finde", "findes", "semana", "semanas", "quincena",
+    "quincenas", "mes", "meses", "trimestre", "trimestres", "semestre", "semestres", "año", "años", "anos",
+    "decada", "decadas", "decenio", "decenios",
 ];
