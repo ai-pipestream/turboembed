@@ -16,6 +16,11 @@ fn analyzer() -> OnePassQueryAnalyzer {
     OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap()
 }
 
+/// The surfaces of the query's temporal filters.
+fn surfaces(query: &str) -> Vec<String> {
+    analyzer().analyze(query).unwrap().filters.iter().map(|f| f.surface.clone()).collect()
+}
+
 /// The comparison, bounds and duration of the query's one temporal filter.
 fn row(query: &str) -> (QueryComparisonOp, Option<i64>, Option<i64>, Option<i64>) {
     let plan = analyzer().analyze(query).unwrap();
@@ -39,6 +44,60 @@ fn end_of_tomorrow_covers_its_final_second() {
             "{query}"
         );
     }
+}
+
+/// The end of a day reached by a move is the same one second as the
+/// end of that day named directly, in one filter that covers the text.
+#[test]
+fn end_of_a_moved_day_covers_its_final_second() {
+    for (query, last_second, next_midnight) in [
+        ("end of friday", "2026-07-17T23:59:59", "2026-07-18T00:00"),
+        ("end of 3 days from today", "2026-07-17T23:59:59", "2026-07-18T00:00"),
+        ("end of the day 3 days from today", "2026-07-17T23:59:59", "2026-07-18T00:00"),
+        ("3 days from the end of the day", "2026-07-17T23:59:59", "2026-07-18T00:00"),
+        ("end of 2 weeks from today", "2026-07-28T23:59:59", "2026-07-29T00:00"),
+    ] {
+        assert_eq!(
+            row(query),
+            (QueryComparisonOp::Range, Some(local(last_second)), Some(local(next_midnight)), Some(1_000)),
+            "{query}"
+        );
+        assert_eq!(surfaces(query), [query.to_string()], "{query}");
+    }
+    // A bound on that end takes the exclusive midnight after the day.
+    assert_eq!(
+        row("by the end of 2 weeks from now"),
+        (QueryComparisonOp::Lt, None, Some(local("2026-07-29T00:00")), None)
+    );
+    assert_eq!(
+        row("after the end of 3 days from today"),
+        (QueryComparisonOp::Gte, Some(local("2026-07-18T00:00")), None, None)
+    );
+}
+
+/// The later part of a day stays its second half in a query, and a
+/// comparator on a duration before a day end stays on its own filter
+/// instead of becoming a plain moved end.
+#[test]
+fn late_and_compared_rows_keep_their_reading_in_a_query() {
+    assert_eq!(
+        row("late tomorrow"),
+        (QueryComparisonOp::Range, Some(local("2026-07-15T12:00")), Some(local("2026-07-16T00:00")), Some(43_200_000))
+    );
+    assert_eq!(
+        row("later today"),
+        (QueryComparisonOp::Range, Some(local("2026-07-14T12:00")), Some(local("2026-07-15T00:00")), Some(43_200_000))
+    );
+    assert_eq!(surfaces("3 days after late tomorrow"), ["3 days".to_string(), "after late tomorrow".to_string()]);
+    assert_eq!(
+        surfaces("more than 3 days after the end of the day"),
+        ["more than 3 days".to_string(), "after the end of the day".to_string()]
+    );
+    assert_eq!(
+        surfaces("less than 3 days after the end of the day"),
+        ["less than 3 days".to_string(), "after the end of the day".to_string()]
+    );
+    assert_eq!(surfaces("within 3 days from the end of the day")[0], "within 3 days");
 }
 
 #[test]

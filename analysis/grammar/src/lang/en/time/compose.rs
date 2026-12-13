@@ -15,8 +15,8 @@ use super::clock::{is_meal, part};
 use super::duration::duration_of;
 use super::lexicon::rel;
 use super::{
-    BARE, CLOCK, DATE, DAYWORD, DPOINT, DT, DTP, DUR, HOL, PART, PARTD, RELW, TONIGHT, WEEKDAY, clock_of, date_of,
-    emit, emit_point, plain, r, term, tval,
+    BARE, CLOCK, DATE, DAYWORD, DPOINT, DT, DTP, DUR, HOL, MODED, PART, PARTD, RELW, TONIGHT, WEEKDAY, clock_of,
+    date_of, emit, emit_point, plain, r, term, tval,
 };
 
 /// A child's date when it names one day: `tomorrow`, `May 5`, `Friday`.
@@ -239,14 +239,34 @@ pub(crate) fn b_ago(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// A point moved from another: `3 days after January 12th`, `two weeks
 /// before Christmas`.
 pub(crate) fn shifted(c: &Ctx<'_>, d: Duration, base: &Value) -> Option<Value> {
-    let p = plain(c, base)?;
+    let TimeValue::Point { point: p, modifier, clip } = tval(c, base)? else { return None };
     // A day moves by days or longer: `3 minutes from today` is two
     // mentions.
     let clock = d.parts().iter().any(|(u, _)| u.is_clock());
     if !p.shift.is_zero() || p.date == DateSpec::None || (clock && p.time == TimeOfDay::None) {
         return None;
     }
-    emit_point(c, Point { shift: d, ..p })
+    if modifier.is_none() && !clip {
+        return emit_point(c, Point { shift: d, ..p });
+    }
+    // Moving the end of a day keeps that end on the day it lands on:
+    // `3 days from the end of the day`. A clipped end portion is the
+    // second half of a day (`late tomorrow`), not its last second, so
+    // it does not move this way.
+    let keep_end = !clip
+        && modifier.relation == Relation::None
+        && modifier.portion == Portion::End
+        && p.date.is_day()
+        && p.time == TimeOfDay::None
+        && !clock;
+    // A comparator heading the duration (`more than 3 days after`,
+    // `within 3 days from`) bounds elapsed time. It is not a plain
+    // moved end, so this rule leaves those words to their own mentions.
+    let compared = c.before().is_some_and(|b| matches!(c.word(b), "than" | "within"));
+    if !keep_end || compared {
+        return None;
+    }
+    emit(c, TimeValue::Point { point: Point { shift: d, ..p }, modifier, clip: false })
 }
 
 /// Shifts count from the start of a period. Its preceding day is one
@@ -389,6 +409,8 @@ pub(super) static RULES: &[Rule] = &[
     }),
     rr("dt_after", DT, &[node(DUR), word("after"), node(DATE)], b_after),
     rr("dt_from", DT, &[node(DUR), word("from"), node(DATE)], b_after),
+    rr("dt_from_end", DT, &[node(DUR), word("from"), node(MODED)], b_after),
+    rr("dt_after_end", DT, &[node(DUR), word("after"), node(MODED)], b_after),
     rr("dt_before", DT, &[node(DUR), word("before"), node(DATE)], b_before),
     rr("dt_after_hol", DT, &[node(DUR), word("after"), node(HOL)], b_after),
     rr("dt_before_hol", DT, &[node(DUR), word("before"), node(HOL)], b_before),

@@ -33,6 +33,20 @@ fn expect(kind: TimeKind, grain: TimeGrain, modifier: &str, start: Option<&str>,
     (kind, grain, modifier.to_string(), start.map(local), end.map(local))
 }
 
+/// Every row in `text` with its surface, for phrases that stay apart.
+fn rows(text: &str) -> Vec<(String, Row)> {
+    let reference = DateTime::parse("2026-07-14T00:00:00").unwrap();
+    let rows = TimeAnnotator::english().find(text, ViewId::SOURCE, Some(reference));
+    assert_eq!(rows.check(), Ok(()), "{text}");
+    rows.spans
+        .iter()
+        .map(|(ix, span)| {
+            let r = rows.get(ix);
+            (text[span.range()].to_string(), (r.kind, r.grain, r.modifier.to_string(), r.start, r.end))
+        })
+        .collect()
+}
+
 #[test]
 fn a_moved_clock_keeps_the_grain_of_its_finest_unit() {
     use TimeGrain::{Hour, Minute, Second};
@@ -81,6 +95,16 @@ fn only_the_end_of_a_day_alone_has_second_grain() {
         ("end of tomorrow", "2026-07-15T23:59:59"),
         ("the end of the day", "2026-07-14T23:59:59"),
         ("end of monday", "2026-07-20T23:59:59"),
+        // Friday 17 July, and the same day reached by a move, end together.
+        ("end of friday", "2026-07-17T23:59:59"),
+        ("end of 3 days from today", "2026-07-17T23:59:59"),
+        ("the end of 3 days from today", "2026-07-17T23:59:59"),
+        ("end of the day 3 days from today", "2026-07-17T23:59:59"),
+        ("3 days from the end of the day", "2026-07-17T23:59:59"),
+        ("3 days after the end of the day", "2026-07-17T23:59:59"),
+        ("end of 2 weeks from today", "2026-07-28T23:59:59"),
+        ("end of the day 2 weeks from today", "2026-07-28T23:59:59"),
+        ("2 weeks from the end of the day", "2026-07-28T23:59:59"),
     ] {
         let alone = expect(TimeKind::DateTime, TimeGrain::Second, "", Some(last_second), None);
         assert_eq!(row(text), alone, "{text}");
@@ -94,9 +118,14 @@ fn only_the_end_of_a_day_alone_has_second_grain() {
         ("before the end of tomorrow", "before-end", None, midnight),
         ("until the end of tomorrow", "before-end", None, midnight),
         ("after the end of the day", "after-end", Some("2026-07-15T00:00"), None),
+        // The exclusive end of the moved day is the next midnight.
+        ("after the end of 3 days from today", "after-end", Some("2026-07-18T00:00"), None),
+        ("before the end of 3 days from today", "before-end", None, Some("2026-07-18T00:00")),
+        ("by the end of 2 weeks from now", "before-end", None, Some("2026-07-29T00:00")),
         // The later part of a day is its second half, not its last second.
         ("late tomorrow", "end", noon, midnight),
         ("later today", "end", Some("2026-07-14T12:00"), Some("2026-07-15T00:00")),
+        ("later tomorrow", "end", noon, midnight),
     ] {
         let ranged = expect(TimeKind::DateTimeRange, TimeGrain::Day, modifier, start, end);
         assert_eq!(row(text), ranged, "{text}");
@@ -116,4 +145,123 @@ fn a_period_cut_at_the_reference_keeps_its_grain() {
     ] {
         assert_eq!(row(text), expect(TimeKind::DateRange, grain, modifier, Some(start), Some(end)), "{text}");
     }
+}
+
+/// A clipped end portion stays apart from a move, because it is a
+/// second half and not a last second. Other portions of a moved day
+/// stay apart too. Each phrase reads as it did before moved ends.
+#[test]
+fn a_clipped_or_other_portion_of_a_moved_day_stays_apart() {
+    for text in
+        ["late 3 days from today", "later 3 days from today", "start of 3 days from today", "mid 3 days from today"]
+    {
+        let day = (
+            "3 days from today".to_string(),
+            expect(TimeKind::Date, TimeGrain::Day, "", Some("2026-07-17T00:00"), None),
+        );
+        assert_eq!(rows(text), [day], "{text}");
+    }
+    let dur = ("3 days".to_string(), expect(TimeKind::Duration, TimeGrain::Day, "", None, None));
+    assert_eq!(
+        rows("3 days after late tomorrow"),
+        [
+            dur.clone(),
+            (
+                "after late tomorrow".to_string(),
+                expect(TimeKind::DateTimeRange, TimeGrain::Day, "after-end", Some("2026-07-16T00:00"), None)
+            ),
+        ]
+    );
+    assert_eq!(
+        rows("3 days after later today"),
+        [
+            dur.clone(),
+            (
+                "after later today".to_string(),
+                expect(TimeKind::DateTimeRange, TimeGrain::Day, "after-end", Some("2026-07-15T00:00"), None)
+            ),
+        ]
+    );
+    assert_eq!(
+        rows("3 days from the start of the day"),
+        [
+            dur.clone(),
+            (
+                "start of the day".to_string(),
+                expect(
+                    TimeKind::DateTimeRange,
+                    TimeGrain::Day,
+                    "start",
+                    Some("2026-07-14T00:00"),
+                    Some("2026-07-14T12:00")
+                )
+            ),
+        ]
+    );
+    // A moved period and a week after a day end are not a moved day.
+    assert_eq!(
+        rows("end of the day after this month"),
+        [(
+            "the day after this month".to_string(),
+            expect(TimeKind::Date, TimeGrain::Day, "", Some("2026-08-01T00:00"), None)
+        )]
+    );
+    assert_eq!(
+        rows("3 days from the end of this week"),
+        [
+            dur,
+            (
+                "end of this week".to_string(),
+                expect(TimeKind::DateRange, TimeGrain::Week, "end", Some("2026-07-16T00:00"), Some("2026-07-20T00:00"))
+            ),
+        ]
+    );
+    assert_eq!(
+        rows("end of the day next week"),
+        [
+            (
+                "end of the day".to_string(),
+                expect(TimeKind::DateTime, TimeGrain::Second, "", Some("2026-07-14T23:59:59"), None)
+            ),
+            (
+                "next week".to_string(),
+                expect(TimeKind::DateRange, TimeGrain::Week, "", Some("2026-07-20T00:00"), Some("2026-07-27T00:00"))
+            ),
+        ]
+    );
+}
+
+/// A comparator on the duration bounds elapsed time and does not name
+/// a plain moved end. Those phrases keep the comparator on its own
+/// mention and the end on its own, as they did before moved ends.
+#[test]
+fn a_compared_duration_before_a_day_end_stays_apart() {
+    let after_end = (
+        "after the end of the day".to_string(),
+        expect(TimeKind::DateTimeRange, TimeGrain::Day, "after-end", Some("2026-07-15T00:00"), None),
+    );
+    assert_eq!(
+        rows("more than 3 days after the end of the day"),
+        [
+            ("more than 3 days".to_string(), expect(TimeKind::Duration, TimeGrain::Day, "more", None, None)),
+            after_end.clone()
+        ]
+    );
+    assert_eq!(
+        rows("less than 3 days after the end of the day"),
+        [("less than 3 days".to_string(), expect(TimeKind::Duration, TimeGrain::Day, "less", None, None)), after_end]
+    );
+    assert_eq!(
+        rows("within 3 days from the end of the day"),
+        [
+            (
+                "within 3 days".to_string(),
+                expect(TimeKind::DateRange, TimeGrain::Day, "", Some("2026-07-14T00:00"), Some("2026-07-17T00:00"))
+            ),
+            (
+                "the end of the day".to_string(),
+                expect(TimeKind::DateTime, TimeGrain::Second, "", Some("2026-07-14T23:59:59"), None)
+            ),
+        ]
+    );
 }
