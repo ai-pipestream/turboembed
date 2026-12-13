@@ -11,12 +11,16 @@ use crate::one_pass_types::QueryComparisonOp;
 
 /// Resolves relational comparison cues (optionally across a determiner) and
 /// leading `no`/`not` negations around a temporal filter.
+///
+/// Returns `None` when the operand resolved to no epoch bound and no
+/// duration: a relation around it binds no bound, so no filter can stand
+/// and the mention stays free text.
 pub(crate) fn enrich_temporal(
     src: &str,
     toks: &[Span],
     val_span: Span,
     t: TemporalFilter,
-) -> (Span, Span, QueryComparisonOp, TemporalFilter) {
+) -> Option<(Span, Span, QueryComparisonOp, TemporalFilter)> {
     let mut value_span = val_span;
     if t.kind == TimeKind::Duration && matches!(t.modifier.relation, Relation::More | Relation::Less) {
         let first = toks.partition_point(|token| token.end <= val_span.start);
@@ -26,7 +30,7 @@ pub(crate) fn enrich_temporal(
         }
     }
     let already_bounded = t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some();
-    let (span, op, mut t) = relate_temporal(src, toks, val_span, t);
+    let (span, op, mut t) = relate_temporal(src, toks, val_span, t)?;
     if already_bounded {
         // The query profile already folded a leading negation cue into the
         // mention; the value span starts after it, as for an unnegated bound.
@@ -35,10 +39,10 @@ pub(crate) fn enrich_temporal(
             value_span = inner;
             t.origin = turbo_analysis_layers::Origin::Relative;
         }
-        return (span, value_span, op, t);
+        return Some((span, value_span, op, t));
     }
     let (span, op, t) = negate_temporal(src, toks, span, op, t);
-    (span, value_span, op, t)
+    Some((span, value_span, op, t))
 }
 
 /// Strip the anchor and two-word comparison from a resolved shift.
@@ -235,9 +239,22 @@ fn relate_temporal(
     toks: &[Span],
     val_span: Span,
     mut t: TemporalFilter,
-) -> (Span, QueryComparisonOp, TemporalFilter) {
+) -> Option<(Span, QueryComparisonOp, TemporalFilter)> {
+    // An operand anchors a relation only with an epoch bound or a length.
+    // A date that never resolved, such as the impossible date 2026-02-30,
+    // has neither: a relation around it binds nothing, so no filter stands
+    // and the mention stays free text, as for 2026-13-45.
+    let unanchored = t.start_epoch_seconds.is_none() && t.end_epoch_seconds.is_none() && t.duration_ms.is_none();
+    if unanchored
+        && matches!(
+            t.modifier.relation,
+            Relation::Before | Relation::Until | Relation::Since | Relation::After | Relation::More | Relation::Less
+        )
+    {
+        return None;
+    }
     if let Some(op) = existing_temporal_op(&t) {
-        return (val_span, op, t);
+        return Some((val_span, op, t));
     }
     if t.kind == TimeKind::Duration && t.duration_ms.is_some() {
         // Resolve these cues after date parsing so a duration can still compose with `ago`.
@@ -255,7 +272,7 @@ fn relate_temporal(
             if let Some((relation, op)) = relation {
                 t.modifier.relation = relation;
                 t.start_inclusive = op != QueryComparisonOp::Gt;
-                return (Span::new(cue_span.start + offset as u32, val_span.end), op, t);
+                return Some((Span::new(cue_span.start + offset as u32, val_span.end), op, t));
             }
         }
         let (span, op) = widen_numeric_cue(src, toks, val_span);
@@ -273,27 +290,30 @@ fn relate_temporal(
             }
             t.start_inclusive = op != QueryComparisonOp::Gt;
             t.end_inclusive = op == QueryComparisonOp::Lte;
-            return (span, op, t);
+            return Some((span, op, t));
         }
         if let Some((span, op)) = duration_suffix(src, toks, val_span) {
             t.end_inclusive = op == QueryComparisonOp::Lte;
-            return (span, op, t);
+            return Some((span, op, t));
         }
     }
     // A directional word or sign, also across a determiner (`<= the 1990s`),
     // makes a one-sided bound.
     if let Some((cue_start, kind)) = find_directional_cue(src, toks, val_span, t.kind) {
         if t.kind == TimeKind::Duration && t.duration_ms.is_none() {
-            return (val_span, QueryComparisonOp::Eq, t);
+            return Some((val_span, QueryComparisonOp::Eq, t));
         }
-        let op = apply_boundary(&mut t, kind);
-        return (Span::new(cue_start, val_span.end), op, t);
+        if !unanchored {
+            let op = apply_boundary(&mut t, kind);
+            return Some((Span::new(cue_start, val_span.end), op, t));
+        }
     }
-    if t.kind != TimeKind::Duration
+    if !unanchored
+        && t.kind != TimeKind::Duration
         && let Some((cue_end, kind)) = find_directional_suffix(src, toks, val_span, t.kind)
     {
         let op = apply_boundary(&mut t, kind);
-        return (Span::new(val_span.start, cue_end), op, t);
+        return Some((Span::new(val_span.start, cue_end), op, t));
     }
     let mut span = val_span;
     if let (Some((sp1, w1)), _, _) = prev_tokens(src, toks, val_span.start)
@@ -313,7 +333,7 @@ fn relate_temporal(
     } else {
         QueryComparisonOp::Eq
     };
-    (span, cmp, t)
+    Some((span, cmp, t))
 }
 
 fn find_directional_cue(src: &str, toks: &[Span], val: Span, value: TimeKind) -> Option<(u32, BoundaryKind)> {
