@@ -142,9 +142,18 @@ sealing one recipe at once both serve the bundle renamed first.
 `<sha256>` is the recipe's own: the recipe pins every file it
 fetches, the weights among them, so other weights or another recipe
 never share a directory, and a recipe that leaves a file unpinned is
-refused. A start that finds the directory verifies it as `turbo-bundle
-verify` does and fetches nothing; a directory that does not verify is
-refused, naming it, and is not fetched over. A recipe whose reference
+refused. A recipe pins no file's size, so a start reads at most 1 GiB
+of one upstream file (twice the largest a catalogue recipe it seals
+fetches) and gives each request an hour, body included. A start that
+finds the directory, or loses the rename to another start, holds it to
+the recipe and fetches nothing (`turbo_bundle::from_recipe::check`): a
+directory itself, not a link; verified as `turbo-bundle verify` does;
+its manifest saying everything the recipe's manifest says (the model
+id, source commit, licence and settings), adding only what sealing
+writes; and listing each file the recipe carries at the SHA-256 the
+recipe pins. A directory that fails is refused, naming it and what
+failed, and is not fetched over: a valid bundle of another model at the
+key is not served. A recipe whose reference
 runs in the reference container (every dense encoder and reranker) is
 refused before anything is fetched, naming `turbo-bundle make`: make
 its bundle once and serve `bundle=PATH`, or import it into a zoo index

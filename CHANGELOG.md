@@ -275,11 +275,13 @@ commit before them must be regenerated where a line says
   fetched into the zoo cache with every file checked by size, SHA-256
   and SHA-512, and a catalogue recipe of a static model is fetched at its
   pinned commit and sealed once under `bundles/` in the catalog
-  directory, else the zoo home; a second start fetches nothing. A model whose licence or terms need
-  acceptance is refused before any fetch, on every start, unless `$USER`
-  accepted them in the catalog's acceptance file, or the new
-  `--accept-terms` flag records it (docs/kserve.md, Serving a model by
-  id, #2444).
+  directory, else the zoo home; a second start fetches nothing, and
+  holds the cached bundle to its recipe (model, source commit and
+  pinned files), so a valid bundle of another model at the key is
+  refused. A model whose licence or terms need acceptance is refused
+  before any fetch, on every start, unless `$USER` accepted them in the
+  catalog's acceptance file, or the new `--accept-terms` flag records it
+  (docs/kserve.md, Serving a model by id, #2444).
 - A light build of `turbo-kserve`: `cargo build -p turbo-kserve
   --no-default-features --features kserve-lite` serves KServe v2
   (`ModelInfer` and the rest of `GRPCInferenceService`), health, the
@@ -918,6 +920,12 @@ In what a release holds:
 
 ### Fixed
 
+- The zoo's HTTP transport (`turbo-zoo fetch`, `InstallModel`, a
+  server start that fetches a model by id) no longer waits without end
+  on a host that accepts and then stops sending: resolving and
+  connecting time out after 30 seconds, a read that waits 60 seconds
+  for bytes fails naming the timeout, and a slow host that keeps
+  sending is not cut off (docs/zoo.md, fetch rule 4, #3842).
 - `ProjectSearchDocument` assigns model references in the same order
   for a document and its exported graph, so direct projections, RPC
   replies and sink items agree byte for byte. References now follow

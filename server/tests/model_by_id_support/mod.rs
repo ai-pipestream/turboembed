@@ -186,7 +186,8 @@ pub fn by<'a>(
     accept_terms: bool,
 ) -> ById<'a> {
     let user = user.map(|u| u.parse::<UserId>().unwrap());
-    ById { catalog, recipes, upstream, user, accept_terms }
+    let upstream_cap = turbo_kserve::catalog::by_id::UPSTREAM_FILE_CAP;
+    ById { catalog, recipes, upstream, user, accept_terms, upstream_cap }
 }
 
 /// Starts the server the way `turbo-kserve --model id=ID,...` does:

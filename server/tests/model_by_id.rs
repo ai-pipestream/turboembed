@@ -258,3 +258,119 @@ fn two_starts_sealing_one_recipe_at_once_both_serve_the_bundle_that_was_renamed_
     assert_eq!(names(&home.join(BUNDLES)), vec![key(&recipe)], "one bundle, and both working directories are gone");
     turbo_bundle::seal::verify(&a).unwrap();
 }
+
+/// A copy of the directory `from` at `to`.
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        let (src, dst) = (e.path(), to.join(e.file_name()));
+        if e.file_type().unwrap().is_dir() {
+            copy_dir(&src, &dst)
+        } else {
+            std::fs::copy(&src, &dst).map(drop).unwrap()
+        }
+    }
+}
+
+#[test]
+fn a_sealed_bundle_that_is_not_the_one_the_recipe_makes_is_refused_at_the_recipes_key() {
+    let home = home("poison");
+    let (files, recipe) = repository(|_| {});
+    let root = home.join(BUNDLES);
+    let server = Loopback::serve(files);
+    let online = ToLoopback::new(HF, &server);
+    let cat = catalog(&home, Index::builtin(), Unreachable::default());
+    let resolve = |recipe: &str| by(&cat, &[(MODEL, recipe)], &online, None, false).resolve(MODEL);
+    // A valid bundle of another model planted at this recipe's key.
+    let bert = testdata("tiny-bert-bundle");
+    turbo_bundle::seal::verify(&bert).unwrap();
+    copy_dir(&bert, &root.join(key(&recipe)));
+    let e = resolve(&recipe).unwrap_err();
+    assert!(e.contains("manifest.model.id is not what the recipe says") && e.contains("remove it"), "{e}");
+    // This recipe's own bundle at the key of a recipe that says the same
+    // manifest but pins other weights.
+    std::fs::remove_dir_all(&root).unwrap();
+    let sealed = resolve(&recipe).unwrap();
+    let (_, other) = repository(|r| r["upstream"][1]["sha256"] = turbo_zoo::Sha256::of(b"other").to_string().into());
+    copy_dir(&sealed, &root.join(key(&other)));
+    let e = resolve(&other).unwrap_err();
+    assert!(e.contains("weights/static.safetensors is not the model.safetensors the recipe pins"), "{e}");
+    assert_eq!(server.gets(), 3, "only the one seal fetched; a refused cache is not fetched over");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_at_the_recipes_key_is_refused_even_to_the_bundle_the_recipe_makes() {
+    let (home, elsewhere) = (home("link"), home("link-target"));
+    let (files, recipe) = repository(|_| {});
+    let recipes = [(MODEL, recipe.as_str())];
+    let server = Loopback::serve(files);
+    let online = ToLoopback::new(HF, &server);
+    let there = catalog(&elsewhere, Index::builtin(), Unreachable::default());
+    let sealed = by(&there, &recipes, &online, None, false).resolve(MODEL).unwrap();
+    std::fs::create_dir_all(home.join(BUNDLES)).unwrap();
+    std::os::unix::fs::symlink(&sealed, home.join(BUNDLES).join(key(&recipe))).unwrap();
+    let cat = catalog(&home, Index::builtin(), Unreachable::default());
+    let e = by(&cat, &recipes, &online, None, false).resolve(MODEL).unwrap_err();
+    assert!(e.contains("not a directory but a link or a file"), "{e}");
+}
+
+/// Answers every request with a byte more than it was asked to read at
+/// most, as an upstream that ignores the limit would.
+struct Overlong(std::sync::Mutex<Vec<u64>>);
+
+impl turbo_zoo::Transport for Overlong {
+    fn get(&self, _url: &turbo_zoo::Url, size: u64) -> Result<Vec<u8>, String> {
+        self.0.lock().unwrap().push(size);
+        Ok(vec![b'x'; size.min(1 << 20) as usize + 1])
+    }
+}
+
+#[test]
+fn an_upstream_file_longer_than_the_cap_is_refused_and_nothing_is_kept() {
+    let home = home("cap");
+    let (_, recipe) = repository(|_| {});
+    let recipes = [(MODEL, recipe.as_str())];
+    let overlong = Overlong(Default::default());
+    let cat = catalog(&home, Index::builtin(), Unreachable::default());
+    let mut start = by(&cat, &recipes, &overlong, None, false);
+    start.upstream_cap = 64;
+    let e = start.resolve(MODEL).unwrap_err();
+    assert!(e.contains("tokenizer.json: more than 64 bytes, the most read of one file"), "{e}");
+    assert_eq!(*overlong.0.lock().unwrap(), vec![64], "asked for at most the cap, and stopped at the first file");
+    assert!(names(&home.join(BUNDLES)).is_empty(), "no bundle and no working directory is left");
+}
+
+/// Runs `plant` once, at the first request, then fetches from the loopback
+/// server: what another start renames into place while this one seals.
+struct PlantFirst<'a> {
+    online: &'a ToLoopback,
+    plant: std::sync::Mutex<Option<Box<dyn FnOnce() + Send + 'a>>>,
+}
+
+impl turbo_zoo::Transport for PlantFirst<'_> {
+    fn get(&self, url: &turbo_zoo::Url, size: u64) -> Result<Vec<u8>, String> {
+        if let Some(plant) = self.plant.lock().unwrap().take() {
+            plant();
+        }
+        self.online.get(url, size)
+    }
+}
+
+#[test]
+fn a_bundle_renamed_into_place_while_sealing_is_held_to_the_recipe_too() {
+    let home = home("planted");
+    let (files, recipe) = repository(|_| {});
+    let recipes = [(MODEL, recipe.as_str())];
+    let server = Loopback::serve(files);
+    let online = ToLoopback::new(HF, &server);
+    let at = home.join(BUNDLES).join(key(&recipe));
+    let plant = Box::new(|| copy_dir(&testdata("tiny-bert-bundle"), &at));
+    let planting = PlantFirst { online: &online, plant: std::sync::Mutex::new(Some(plant)) };
+    let cat = catalog(&home, Index::builtin(), Unreachable::default());
+    let e = by(&cat, &recipes, &planting, None, false).resolve(MODEL).unwrap_err();
+    assert!(e.contains("manifest.model.id is not what the recipe says"), "{e}");
+    assert_eq!(server.gets(), 3, "this start sealed its own, then found the planted one at the key");
+    assert_eq!(names(&home.join(BUNDLES)), vec![key(&recipe)], "its own working directory is gone");
+}

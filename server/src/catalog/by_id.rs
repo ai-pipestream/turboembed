@@ -52,7 +52,22 @@ pub struct ById<'a> {
     pub user: Option<UserId>,
     /// `--accept-terms`.
     pub accept_terms: bool,
+    /// The most bytes read of one upstream file: a recipe pins a file's
+    /// SHA-256 but not its size, so this bounds what a broken or hostile
+    /// upstream can make the start hold before the hash check
+    /// ([`UPSTREAM_FILE_CAP`]).
+    pub upstream_cap: u64,
 }
+
+/// The most bytes a start reads of one recipe upstream file: 1 GiB, twice
+/// the largest file a catalogue recipe the server seals fetches today
+/// (potion-multilingual-128M's 512 MB `model.safetensors`).
+pub const UPSTREAM_FILE_CAP: u64 = 1 << 30;
+
+/// The longest one upstream request of a start may take, the body
+/// included: an hour. A host that stops sending fails sooner, at the
+/// zoo transport's read timeout.
+pub const UPSTREAM_CALL_LIMIT: std::time::Duration = std::time::Duration::from_secs(3600);
 
 impl ById<'_> {
     /// Each model of `by_id` resolved, in order, its entry among `models`
@@ -210,9 +225,11 @@ pub fn resolve_at_start(
     let recipes = turbo_bundle::catalogue::MODELS;
     #[cfg(not(feature = "full"))]
     let recipes: &[(&str, &str)] = &[];
-    let upstream = turbo_zoo::Http::new();
+    let upstream = turbo_zoo::Http::with_call_limit(UPSTREAM_CALL_LIMIT);
     let user = UserId::from_env().ok();
-    ById { catalog: &catalog, recipes, upstream: &upstream, user, accept_terms }.resolve_all(models, by_id)
+    let upstream_cap = UPSTREAM_FILE_CAP;
+    ById { catalog: &catalog, recipes, upstream: &upstream, user, accept_terms, upstream_cap }
+        .resolve_all(models, by_id)
 }
 
 #[cfg(test)]

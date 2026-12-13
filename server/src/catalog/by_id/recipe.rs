@@ -36,8 +36,8 @@ pub(super) fn serve(by: &ById<'_>, id: &str, json: &str) -> Result<PathBuf, Stri
     by.admit(id, &needed, unrecorded.as_deref())?;
     let root = by.catalog.home.join(BUNDLES);
     let dir = root.join(key(id, json));
-    if fs::symlink_metadata(dir.join("manifest.json")).is_ok() {
-        turbo_bundle::seal::verify(&dir).map_err(|e| {
+    if fs::symlink_metadata(&dir).is_ok() {
+        turbo_bundle::from_recipe::check(&r, &dir).map_err(|e| {
             format!("{id}: the bundle sealed in {} does not verify ({e}); remove it to seal it again", dir.display())
         })?;
         return Ok(dir);
@@ -113,22 +113,30 @@ fn seal(by: &ById<'_>, r: &Recipe, root: &Path, dir: &Path) -> Result<(), String
     super::work::sweep(root);
     let work = super::work::Work::new(root)?;
     let upstream = work.dir.join("upstream");
+    let cap = by.upstream_cap;
     let get = |url: &str| {
         let at: Url = url.parse()?;
-        by.upstream.get(&at, u64::MAX).map_err(|e| format!("GET {url}: {e}"))
+        let bytes = by
+            .upstream
+            .get(&at, cap)
+            .map_err(|e| format!("GET {url}: {e} (at most {cap} bytes are read of one file)"))?;
+        match bytes.len() as u64 > cap {
+            true => Err(format!("GET {url}: more than {cap} bytes, the most read of one file")),
+            false => Ok(bytes),
+        }
     };
     turbo_bundle::fetch::download(r, &upstream, &get)?;
     let staged = work.dir.join("bundle");
     turbo_bundle::make(r, &upstream, &staged)?;
-    publish(&staged, dir)
+    publish(r, &staged, dir)
 }
 
 /// Renames the sealed bundle to `dir`. When another start sealed the same
-/// recipe first, its bundle stays, if it verifies.
-fn publish(staged: &Path, dir: &Path) -> Result<(), String> {
+/// recipe first, its bundle stays, if it is the one this recipe makes.
+fn publish(r: &Recipe, staged: &Path, dir: &Path) -> Result<(), String> {
     match fs::rename(staged, dir) {
         Ok(()) => Ok(()),
-        Err(_) if fs::symlink_metadata(dir.join("manifest.json")).is_ok() => turbo_bundle::seal::verify(dir),
+        Err(_) if fs::symlink_metadata(dir).is_ok() => turbo_bundle::from_recipe::check(r, dir),
         Err(e) => Err(format!("{}: {e}", dir.display())),
     }
 }
