@@ -26,12 +26,17 @@ const F16_BOUND: f64 = 1e-2;
 
 /// The largest probability difference allowed at i8 (a Hailo HEF
 /// quantized on calibration text), whose record bounds only the cosine,
-/// with word decoding. With piece decoding at i8 only the names and their
-/// types are compared: a piece inside a word, which the model was not
+/// with word decoding. With piece decoding at i8 the bound is
+/// I8_PIECE_BOUND: a piece inside a word, which the model was not
 /// trained to label, can carry a probability the CPU is unsure of too
 /// (0.946 on the CPU against 0.826 on the Hailo-10H for "ina Georgieva"),
 /// and quantization moves that one most.
 const I8_BOUND: f64 = 5e-2;
+
+/// The largest probability difference allowed at i8 with piece decoding,
+/// above the 1.2e-1 largest difference the Hailo-10H gave there (#3850).
+/// Every probability must also be finite and within [0, 1].
+const I8_PIECE_BOUND: f64 = 2e-1;
 
 const TEXTS: [&str; 6] = [
     "Angela Merkel met Emmanuel Macron and Kristalina Georgieva in Paris to discuss the European Union budget.",
@@ -86,7 +91,7 @@ fn a_device_finds_the_names_the_cpu_finds() {
         let bound = if execution.precision.starts_with("f32") {
             F32_BOUND
         } else if execution.precision.starts_with("i8") {
-            if decoding == Decoding::Piece { f64::INFINITY } else { I8_BOUND }
+            if decoding == Decoding::Piece { I8_PIECE_BOUND } else { I8_BOUND }
         } else {
             F16_BOUND
         };
@@ -105,6 +110,14 @@ fn a_device_finds_the_names_the_cpu_finds() {
             };
             assert_eq!(names(w), names(g), "{decoding:?} on {execution:?}: {text:?}");
             for (a, b) in w.iter().zip(g) {
+                for c in [a, b] {
+                    let p = c.probability;
+                    assert!(
+                        (0.0..=1.0).contains(&p),
+                        "{decoding:?} on {execution:?}: {text:?} {:?}: probability {p} is not in [0, 1]",
+                        &text[c.start..c.end]
+                    );
+                }
                 let diff = (a.probability - b.probability).abs();
                 assert!(diff <= bound, "{decoding:?}: {text:?} {:?}: {diff:e} over {bound}", &text[a.start..a.end]);
                 largest = largest.max(diff);

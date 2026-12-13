@@ -222,7 +222,7 @@ then compiles once more with the layer-bucket context partition that
 `compile_deberta.py` uses, and the HEF's report lists the extra
 `context_switch_param` line. `bundle/recipes/dslim-bert-base-ner-hailo.json`
 is a second build of `dslim/bert-base-NER` with a Hailo-10H HEF made this
-way. Its upstream ONNX export ends in the token classifier, so
+way. Its upstream ONNX export ends in the token classifier (the recipe's `onnx-f32`, which no backend runs and which is declared `OUTPUT_HIDDEN_STATES` because the manifest has no logits value, gives those logits), so
 `hef_compile.py` cuts the export at the classifier's input, the last
 layer's hidden states, and the report says `output=classifier_input`. The
 classifier runs on the host from `weights-f32`, as it does for every
