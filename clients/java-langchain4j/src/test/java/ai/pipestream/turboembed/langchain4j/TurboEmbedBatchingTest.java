@@ -154,6 +154,9 @@ class TurboEmbedBatchingTest {
                 StatusRuntimeException err =
                         assertThrows(StatusRuntimeException.class, () -> tooWide.embedAll(sixtyFive));
                 assertEquals(Status.Code.OUT_OF_RANGE, err.getStatus().getCode());
+                // A configured limit is the caller's: no metadata re-read and no retry.
+                assertEquals(1, fake.metadataCalls());
+                assertEquals(List.of(64, 1, 64, 1, 65), fake.embedBatchSizes());
             }
         }
     }
@@ -276,8 +279,154 @@ class TurboEmbedBatchingTest {
                 StatusRuntimeException err =
                         assertThrows(StatusRuntimeException.class, () -> tooWide.scoreAll(passages, "find match"));
                 assertEquals(Status.Code.OUT_OF_RANGE, err.getStatus().getCode());
+                // A configured limit is the caller's: no metadata re-read and no retry.
+                assertEquals(1, fake.metadataCalls());
+                assertEquals(List.of(64, 1, 16, 16, 16, 16, 1, 65), fake.rerankBatchSizes());
             }
         }
+    }
+
+    @Test
+    void remoteEmbedRereadsNarrowedServerLimitOnceAndRetriesTheRun() throws Exception {
+        FakeInferenceService fake = new FakeInferenceService()
+                .withMaxBatch(64)
+                .withEmbedEncoder(text -> {
+                    int index = Integer.parseInt(text.substring("seg-".length()));
+                    return new float[] {index, -index - 0.5f};
+                });
+        try (LoopbackGrpc grpc = LoopbackGrpc.start(fake);
+                TurboEmbedEmbeddingModel embedder = TurboEmbedEmbeddingModel.remote(
+                        GRPCInferenceServiceGrpc.newBlockingStub(grpc.channel()), "tiny-embed", 2)) {
+            assertEquals(2, embedder.embedAll(segments("seg-", 2)).content().size());
+            assertEquals(1, fake.metadataCalls());
+            assertEquals(List.of(2), fake.embedBatchSizes());
+
+            // The server reloads the model under the same name with a smaller limit.
+            fake.withMaxBatch(16);
+            Response<List<Embedding>> resp = embedder.embedAll(segments("seg-", 65));
+
+            assertEquals(2, fake.metadataCalls());
+            assertEquals(List.of(2, 64, 16, 16, 16, 16, 1), fake.embedBatchSizes());
+            assertEquals(65, resp.content().size());
+            for (int i = 0; i < 65; i++) {
+                assertArrayEquals(new float[] {i, -i - 0.5f}, resp.content().get(i).vector(), 0.0f, "index " + i);
+            }
+        }
+    }
+
+    @Test
+    void remoteScoringRereadsNarrowedServerLimitOnceAndRetriesTheRun() throws Exception {
+        FakeInferenceService fake = new FakeInferenceService()
+                .withMaxBatch(64)
+                .withRerankScoreEncoder(text -> Integer.parseInt(text.substring("p-".length())) * 0.5);
+        try (LoopbackGrpc grpc = LoopbackGrpc.start(fake);
+                TurboEmbedScoringModel scorer = TurboEmbedScoringModel.remote(
+                        GRPCInferenceServiceGrpc.newBlockingStub(grpc.channel()), "tiny-rerank")) {
+            assertEquals(2, scorer.scoreAll(segments("p-", 2), "find match").content().size());
+            assertEquals(1, fake.metadataCalls());
+            assertEquals(List.of(2), fake.rerankBatchSizes());
+
+            fake.withMaxBatch(16);
+            Response<List<Double>> resp = scorer.scoreAll(segments("p-", 65), "find match");
+
+            assertEquals(2, fake.metadataCalls());
+            assertEquals(List.of(2, 64, 16, 16, 16, 16, 1), fake.rerankBatchSizes());
+            assertEquals(65, resp.content().size());
+            for (int i = 0; i < 65; i++) {
+                assertEquals(i * 0.5, resp.content().get(i), 1e-6, "index " + i);
+            }
+        }
+    }
+
+    @Test
+    void secondCapacityRefusalAfterTheRereadReachesTheCaller() throws Exception {
+        FakeInferenceService fake = new FakeInferenceService().withMaxBatch(64);
+        try (LoopbackGrpc grpc = LoopbackGrpc.start(fake);
+                TurboEmbedEmbeddingModel embedder = TurboEmbedEmbeddingModel.remote(
+                        GRPCInferenceServiceGrpc.newBlockingStub(grpc.channel()), "tiny-embed", 2)) {
+            assertEquals(2, embedder.embedAll(segments("seg-", 2)).content().size());
+            assertEquals(1, fake.metadataCalls());
+
+            // The re-read states 32, but the reloaded model takes only 16.
+            fake.withMaxBatch(16)
+                    .withCustomMetadataProperties(
+                            Map.of("session_info.max_batch", "32", "model_info.max_batch", "32"));
+            StatusRuntimeException err =
+                    assertThrows(StatusRuntimeException.class, () -> embedder.embedAll(segments("seg-", 65)));
+            assertEquals(Status.Code.OUT_OF_RANGE, err.getStatus().getCode());
+            assertTrue(err.getStatus().getDescription().contains("TURBO_E_CAPACITY"), err.getMessage());
+            assertEquals(2, fake.metadataCalls());
+            assertEquals(List.of(2, 64, 32), fake.embedBatchSizes());
+        }
+    }
+
+    @Test
+    void remoteCallsRefuseLocallyWhenTheServerStatesNoLimit() throws Exception {
+        FakeInferenceService unimplemented = new FakeInferenceService().withMaxBatch(2).withUnimplementedMetadata(true);
+        try (LoopbackGrpc grpc = LoopbackGrpc.start(unimplemented)) {
+            var stub = GRPCInferenceServiceGrpc.newBlockingStub(grpc.channel());
+            try (TurboEmbedEmbeddingModel embedder = TurboEmbedEmbeddingModel.remote(stub, "tiny-embed", 2);
+                    TurboEmbedScoringModel scorer = TurboEmbedScoringModel.remote(stub, "tiny-rerank")) {
+                IllegalStateException e =
+                        assertThrows(IllegalStateException.class, () -> embedder.embedAll(segments("seg-", 3)));
+                assertTrue(e.getMessage().contains("max_batch is unknown"), e.getMessage());
+                assertThrows(IllegalStateException.class, () -> scorer.scoreAll(segments("p-", 3), "find match"));
+                assertEquals(List.of(), unimplemented.embedBatchSizes());
+                assertEquals(List.of(), unimplemented.rerankBatchSizes());
+                assertEquals(2, unimplemented.metadataCalls());
+
+                // Nothing was cached, so the same models work once a limit is stated.
+                unimplemented.withUnimplementedMetadata(false);
+                assertEquals(3, embedder.embedAll(segments("seg-", 3)).content().size());
+                assertEquals(3, scorer.scoreAll(segments("p-", 3), "find match").content().size());
+                assertEquals(List.of(2, 1), unimplemented.embedBatchSizes());
+                assertEquals(List.of(2, 1), unimplemented.rerankBatchSizes());
+                assertEquals(4, unimplemented.metadataCalls());
+            }
+        }
+
+        FakeInferenceService noProperty =
+                new FakeInferenceService().withMaxBatch(2).withCustomMetadataProperties(Map.of());
+        try (LoopbackGrpc grpc = LoopbackGrpc.start(noProperty);
+                TurboEmbedEmbeddingModel embedder = TurboEmbedEmbeddingModel.remote(
+                        GRPCInferenceServiceGrpc.newBlockingStub(grpc.channel()), "tiny-embed", 2)) {
+            IllegalStateException e =
+                    assertThrows(IllegalStateException.class, () -> embedder.embedAll(segments("seg-", 3)));
+            assertTrue(e.getMessage().contains("max_batch is unknown"), e.getMessage());
+            assertEquals(List.of(), noProperty.embedBatchSizes());
+            assertEquals(1, noProperty.metadataCalls());
+
+            noProperty.withCustomMetadataProperties(null);
+            assertEquals(3, embedder.embedAll(segments("seg-", 3)).content().size());
+            assertEquals(List.of(2, 1), noProperty.embedBatchSizes());
+            assertEquals(2, noProperty.metadataCalls());
+        }
+    }
+
+    @Test
+    void remoteNonCapacityRefusalIsNotRetriedAndDoesNotRereadTheLimit() throws Exception {
+        FakeInferenceService fake = new FakeInferenceService().withMaxBatch(64);
+        try (LoopbackGrpc grpc = LoopbackGrpc.start(fake);
+                TurboEmbedScoringModel scorer = TurboEmbedScoringModel.remote(
+                        GRPCInferenceServiceGrpc.newBlockingStub(grpc.channel()), "tiny-rerank")) {
+            assertEquals(2, scorer.scoreAll(segments("p-", 2), "find match").content().size());
+            assertEquals(1, fake.metadataCalls());
+
+            List<TextSegment> refused = List.of(TextSegment.from("p-0"), TextSegment.from("refuse"), TextSegment.from("p-2"));
+            StatusRuntimeException err =
+                    assertThrows(StatusRuntimeException.class, () -> scorer.scoreAll(refused, "find match"));
+            assertEquals(Status.Code.INVALID_ARGUMENT, err.getStatus().getCode());
+            assertEquals(1, fake.metadataCalls());
+            assertEquals(List.of(2, 3), fake.rerankBatchSizes());
+        }
+    }
+
+    private static List<TextSegment> segments(String prefix, int count) {
+        List<TextSegment> out = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            out.add(TextSegment.from(prefix + i));
+        }
+        return out;
     }
 
     @Test

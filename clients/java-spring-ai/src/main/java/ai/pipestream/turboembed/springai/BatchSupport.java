@@ -6,6 +6,7 @@ import inference.OpenInferenceGrpc.InferParameter;
 import inference.OpenInferenceGrpc.ModelInferResponse;
 import inference.OpenInferenceGrpc.ModelMetadataRequest;
 import inference.OpenInferenceGrpc.ModelMetadataResponse;
+import io.grpc.Metadata;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import java.util.ArrayList;
@@ -23,6 +24,28 @@ final class BatchSupport {
     private static final String INPUT_TOKENS = "input_tokens";
 
     private BatchSupport() {}
+
+    /**
+     * Whether {@code e} is the server's capacity refusal: {@code OUT_OF_RANGE} carrying
+     * {@code TURBO_E_CAPACITY} (turbo code 771), in its description or its {@code turbo-code}
+     * trailer. Any other failure is not a batch limit problem and is never retried.
+     */
+    static boolean isCapacityRefusal(StatusRuntimeException e) {
+        Status status = e.getStatus();
+        if (status.getCode() != Status.Code.OUT_OF_RANGE) {
+            return false;
+        }
+        String description = status.getDescription();
+        if (description != null && description.contains("TURBO_E_CAPACITY")) {
+            return true;
+        }
+        Metadata trailers = e.getTrailers();
+        if (trailers == null) {
+            return false;
+        }
+        String code = trailers.get(Metadata.Key.of("turbo-code", Metadata.ASCII_STRING_MARSHALLER));
+        return "771".equals(code);
+    }
 
     /** Refuses a given limit that is not positive. A null limit means "find it out". */
     static void requirePositiveWhenGiven(Integer value, String name) {
@@ -80,20 +103,38 @@ final class BatchSupport {
 
     /**
      * A remote model's {@code max_batch}: the configured one, or else what {@code ModelMetadata}
-     * reports (the server's session limit, then the model's), read once on the first call of more
-     * than one row and kept. A server without {@code ModelMetadata} or without either property
-     * states no limit, so the call is refused rather than sent unsplit.
+     * reports (the server's session limit, then the model's), read on the first call of more
+     * than one row and kept. A server-read limit can be re-read after a capacity refusal,
+     * because the server may have reloaded the model narrower under the same name. A configured
+     * limit is the caller's and is never re-read. A server without {@code ModelMetadata} or
+     * without either property states no limit, so the client refuses the call rather than
+     * sending it unsplit.
      */
     static final class RemoteLimit {
         private final GRPCInferenceServiceBlockingStub stub;
         private final String modelName;
+        private final boolean configured;
         private volatile int limit;
 
         RemoteLimit(GRPCInferenceServiceBlockingStub stub, String modelName, Integer configured) {
             requirePositiveWhenGiven(configured, "maxBatch");
             this.stub = stub;
             this.modelName = modelName;
+            this.configured = configured != null;
             this.limit = configured != null ? configured : 0;
+        }
+
+        /** Whether the limit came from the server, so a capacity refusal may re-read it. */
+        boolean canReread() {
+            return !configured;
+        }
+
+        /** Forgets the cached limit and reads {@code ModelMetadata} again. */
+        int reread() {
+            synchronized (this) {
+                limit = read();
+                return limit;
+            }
         }
 
         int forRows(int rows) {

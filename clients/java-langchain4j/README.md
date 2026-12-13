@@ -19,6 +19,20 @@ This module implements LangChain4j's `EmbeddingModel`, `ScoringModel`, and
 - `TurboEmbedScoringModel`: implements `ScoringModel` (`scoreAll`) for
   cross-encoder passage reranking, splitting passage lists past `max_batch`
   into bounded batches in input order.
+
+For both remote models, when no explicit `maxBatch` is given the limit is
+read from `ModelMetadata` on the first call of more than one input and
+kept; a single input never costs a `ModelMetadata` RPC. If the server
+states no limit, because `ModelMetadata` is `UNIMPLEMENTED` or because
+neither property is present, the client refuses the multi-input call
+locally with an `IllegalStateException` and sends no `ModelInfer`.
+Nothing is cached, so a later call can succeed once the server states a
+limit. If a run meets a capacity refusal (`OUT_OF_RANGE` carrying
+`TURBO_E_CAPACITY`) and the limit came from the server, the client
+forgets the cached limit, reads `ModelMetadata` once more, and retries
+that run cut to the new limit. A second capacity refusal after that
+re-read reaches the caller. An explicit `maxBatch` is never re-read and
+never retried.
 - `TurboEmbedDocumentSplitter`: implements `DocumentSplitter` using either
   remote `AnalyzeDocumentProgressive` (structure, rule sentences, subwords,
   structural boundaries, then `turbo:chunker`, with UTF-16 offsets). The
