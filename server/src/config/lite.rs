@@ -6,6 +6,40 @@
 /// The full-only flags outside the `--sink-` and `--pii-` families.
 const FLAGS: [&str; 3] = ["--search-snapshot-sync", "--training-dir", "--vocabulary-dir"];
 
+/// Every known flag the light build accepts, each with an effect there.
+/// With the refused ones it covers `KNOWN_FLAGS` exactly, so a new flag
+/// fails the light build's tests until it is placed on one side.
+const KEPT_FLAGS: [&str; 28] = [
+    "--accept-terms",
+    "--admin",
+    "--admin-bearer-token",
+    "--admin-bearer-token-file",
+    "--batching",
+    "--bearer-token",
+    "--bearer-token-file",
+    "--bundle-device",
+    "--bundle-dir",
+    "--catalog-data",
+    "--catalog-dir",
+    "--catalog-index",
+    "--catalog-prefetch",
+    "--catalog-store",
+    "--config",
+    "--http-listen",
+    "--listen",
+    "--max-message-bytes",
+    "--max-stream-bytes",
+    "--metrics-listen",
+    "--model",
+    "--otlp-endpoint",
+    "--otlp-protocol",
+    "--pii-output-allow",
+    "--tls-cert",
+    "--tls-client-ca",
+    "--tls-key",
+    "--zoo",
+];
+
 /// The variables of the full-only flags.
 const VARIABLES: [&str; 20] = [
     "TURBO_KSERVE_PII_AUDIT_ENDPOINT",
@@ -101,6 +135,49 @@ mod tests {
         }
         // The sink's nine, the release's eight, --pii-policy and FLAGS.
         assert_eq!(refused, 21);
+    }
+
+    /// The flags a known name is not refused for are the kept list, in
+    /// both directions: a new flag outside the refused families fails
+    /// here by name until it is placed on one side.
+    #[test]
+    fn every_known_flag_is_either_refused_or_kept_by_name() {
+        use std::collections::BTreeSet;
+        let accepted: BTreeSet<&str> =
+            super::super::unknown::KNOWN_FLAGS.iter().copied().filter(|f| !full_only(f)).collect();
+        let kept: BTreeSet<&str> = KEPT_FLAGS.into_iter().collect();
+        assert_eq!(kept.len(), KEPT_FLAGS.len(), "a flag is kept twice");
+        let unplaced: Vec<_> = accepted.difference(&kept).collect();
+        assert!(unplaced.is_empty(), "accepted by the light build but neither refused nor kept: {unplaced:?}");
+        let unknown: Vec<_> = kept.difference(&accepted).collect();
+        assert!(unknown.is_empty(), "kept but refused or not a known flag: {unknown:?}");
+    }
+
+    /// The `--flag` names a usage text mentions.
+    fn usage_flags(usage: &str) -> std::collections::BTreeSet<&str> {
+        usage
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+            .filter(|w| w.starts_with("--") && w.len() > 2)
+            .collect()
+    }
+
+    /// The light usage text lists what the light build accepts and
+    /// nothing it refuses, and names the build on its first line.
+    #[test]
+    fn the_light_usage_lists_exactly_the_kept_flags_and_no_refused_variable() {
+        let usage = super::super::USAGE;
+        let first = usage.lines().next().unwrap();
+        assert!(first.starts_with("usage: turbo-kserve (the kserve-lite build"), "{first}");
+        let listed = usage_flags(usage);
+        let kept: std::collections::BTreeSet<&str> = KEPT_FLAGS.into_iter().collect();
+        assert_eq!(listed, kept);
+        let words: Vec<&str> = usage.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).collect();
+        for k in VARIABLES {
+            assert!(!words.contains(&k), "{k} is refused by the light build but in its usage text");
+        }
+        for k in ["TURBO_KSERVE_LISTEN", "TURBO_KSERVE_BEARER_TOKENS", "TURBO_KSERVE_PII_OUTPUT_ALLOW"] {
+            assert!(words.contains(&k), "{k} is read by the light build but not in its usage text");
+        }
     }
 
     #[test]

@@ -91,6 +91,12 @@ the light build cannot keep a setting that would silently do nothing:
 --vocabulary-dir: the kserve-lite build does not serve this; it needs the full turbo-kserve (docs/kserve-lite.md)
 ```
 
+The usage text a light server prints after an argument error names the
+build on its first line and lists only the flags and variables it
+accepts. Every known flag is on one of two lists in
+`server/src/config/lite.rs`, refused or kept, and a test fails while a
+flag is on neither.
+
 Operational settings stay: `--otlp-endpoint`, `--otlp-protocol` and the
 `OTEL_EXPORTER_OTLP_*` and `OTEL_SERVICE_NAME` variables export traces as
 in the full build, and `--metrics-listen` and `--http-listen` answer the
