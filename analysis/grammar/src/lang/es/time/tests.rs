@@ -129,6 +129,32 @@ fn durations_shifts_and_sets() {
     none("Lo leí en el diario");
 }
 
+/// `hs` is the rioplatense hours abbreviation: it counts hours like `h`,
+/// `hr`, `hrs`, `hora` and `horas`, in digits and spelled, alone and after
+/// `las`, under an approximate cue and with `y media`. Only `h` and
+/// `horas` after `a las` still make a clock.
+#[test]
+fn hs_abbreviation_counts_hours() {
+    for (text, shown, timex) in [
+        ("15 hs", "15 hs", "PT15H"),
+        ("las 15 hs", "15 hs", "PT15H"),
+        ("cerca de 15 hs", "15 hs", "PT15H"),
+        ("las tres hs", "tres hs", "PT3H"),
+        ("tres hs", "tres hs", "PT3H"),
+        ("durante las 15 hs", "15 hs", "PT15H"),
+        ("15 hs y media", "15 hs y media", "PT15.5H"),
+        ("las 24 hs", "24 hs", "PT24H"),
+    ] {
+        assert_eq!(one(text), format!("{shown}|duration|{timex}|"));
+    }
+    assert_eq!(one("mas de 15 hs"), "mas de 15 hs|duration|PT15H|more");
+    // The articled clock readings of `h` and `horas` keep their clock.
+    assert_eq!(one("a las 15 h"), "15 h|time|T15|");
+    assert_eq!(one("a las 15 horas"), "15 horas|time|T15|");
+    // Like `hrs`, articl `hs` counts hours rather than making a clock.
+    assert_eq!(one("a las 15 hs"), "15 hs|duration|PT15H|");
+}
+
 /// `fin de semana` is the weekend, never the end of this week; `fin de
 /// mes` and `fin de la semana` stay ends.
 #[test]

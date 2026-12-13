@@ -111,6 +111,7 @@ fn counts_choices_and_range_bounds_keep_the_reading_without_the_cue() {
         ("cerca de las 3 horas de espera", &[("3 horas", TimeKind::Duration)], "cerca espera"),
         ("cerca de las 15 horas", &[("15 horas", TimeKind::Duration)], "cerca"),
         ("cerca de las 15 h", &[("15 h", TimeKind::Duration)], "cerca"),
+        ("cerca de las 15 hs", &[("15 hs", TimeKind::Duration)], "cerca"),
         ("cerca de los dos días", &[("dos días", TimeKind::Duration)], "cerca"),
         ("cerca de los dos decenios", &[("dos decenios", TimeKind::Duration)], "cerca"),
         ("alrededor de los 3 findes", &[("3 findes", TimeKind::Duration)], "alrededor"),
@@ -133,6 +134,46 @@ fn counts_choices_and_range_bounds_keep_the_reading_without_the_cue() {
             })
             .collect();
         let expected: Vec<_> = expected.iter().map(|&(surface, kind)| (surface, kind, Relation::None)).collect();
+        assert_eq!(rows, expected, "{query}");
+        assert_eq!(plan.free_text, free, "{query}");
+    }
+}
+
+/// `hs` is the rioplatense abbreviation for hours. The grammar reads it
+/// as a count of hours like `h`, `hr` and `hrs`, so the numeric forms
+/// filter as durations, with and without the approximate cue. Spelled
+/// hours after `las` keep the `las tres horas` reading of the `hrs`
+/// control, and the articled clocks of `h` and `horas` are unchanged.
+#[test]
+fn hs_counts_hours_like_the_other_abbreviations() {
+    let analyzer = analyzer();
+    for (query, expected, free) in [
+        ("las 15 hs", &[("15 hs", TimeKind::Duration)][..], ""),
+        ("15 hs", &[("15 hs", TimeKind::Duration)], ""),
+        ("cerca de 15 hs", &[("15 hs", TimeKind::Duration)], "cerca"),
+        ("cerca de las 15 hs", &[("15 hs", TimeKind::Duration)], "cerca"),
+        ("durante las tres hs", &[("tres hs", TimeKind::Duration)], ""),
+        ("a las 15 hs", &[("15 hs", TimeKind::Duration)], ""),
+        ("las tres hs", &[], "tres hs"),
+        ("cerca de las tres hs", &[], "cerca tres hs"),
+        ("las 15 h", &[("15 h", TimeKind::Duration)], ""),
+        ("las 15 hr", &[("15 hr", TimeKind::Duration)], ""),
+        ("las 15 hrs", &[("15 hrs", TimeKind::Duration)], ""),
+        ("cerca de las 15 h", &[("15 h", TimeKind::Duration)], "cerca"),
+        ("a las 15 h", &[("15 h", TimeKind::Time)], ""),
+        ("a las 15 horas", &[("15 horas", TimeKind::Time)], ""),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let rows: Vec<_> = plan
+            .filters
+            .iter()
+            .map(|f| {
+                let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+                assert_eq!(&query[f.span.range()], f.surface, "{query}");
+                (f.surface.as_str(), t.kind)
+            })
+            .collect();
+        let expected: Vec<_> = expected.iter().map(|&(surface, kind)| (surface, kind)).collect();
         assert_eq!(rows, expected, "{query}");
         assert_eq!(plan.free_text, free, "{query}");
     }
