@@ -221,3 +221,25 @@ fn no_two_filters_share_a_word() {
         }
     }
 }
+
+/// Dutch shares the `meer dan` and `minder dan` rules, so they move from a
+/// clock and from a moved day too. A bare `3 uur na vandaag` keeps its two
+/// mentions there.
+#[test]
+fn dutch_more_and_less_than_move_the_same_way() {
+    let analyzer = analyzer("nl");
+    let mut failures = Vec::new();
+    for (query, op, start, end) in [
+        ("meer dan 3 uur na vandaag", Gt, at("2026-07-14T03:00"), None),
+        ("meer dan 3 uur na 17:00", Gt, tod("20:00"), None),
+        ("minder dan 3 uur na 17:00", Range, tod("17:00"), tod("20:00")),
+        ("meer dan 3 dagen na 2 dagen geleden", Gte, at("2026-07-16T00:00"), None),
+    ] {
+        let want = (vec![(query.to_owned(), op, start, end)], String::new());
+        let got = rows(&analyzer, query);
+        if got != want {
+            failures.push(format!("nl {query:?}:\n   got {got:?}\n  want {want:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
