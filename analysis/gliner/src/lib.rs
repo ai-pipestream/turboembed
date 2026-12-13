@@ -16,6 +16,7 @@ mod precision_codec;
 mod precision_eval;
 mod precision_evidence;
 mod precision_rules;
+mod profile;
 mod projection;
 mod recurrent;
 mod runs;
@@ -31,6 +32,7 @@ pub use packing::PackedInput;
 pub use precision::{HybridPrecision, PrecisionCandidate, PrecisionCandidates, PrecisionDecision, PrecisionRejection};
 pub use precision_eval::{FalsePositive, PrecisionEvaluation, PrecisionMetrics};
 pub use precision_evidence::precision_evidence;
+pub use profile::StageProfile;
 pub use schema::{Decode, ExtractionSchema, MAX_LABELS};
 use std::path::Path;
 pub use subwords::GlinerSubwords;
@@ -128,11 +130,13 @@ impl Model {
             return Err("gliner package byte limit exceeded".into());
         }
         config.check(encoder.config())?;
-        let (lstm_device, lstm_precision) = match &encoder {
-            Backend::Cpu(_) => (turbo::device::Device::Cpu, turbo::device::Precision::Model),
-            Backend::Table(t, _) => t.lstm_target,
+        let ((lstm_device, lstm_precision), heads_device) = match &encoder {
+            Backend::Cpu(_) => {
+                ((turbo::device::Device::Cpu, turbo::device::Precision::Model), turbo::device::Device::Cpu)
+            }
+            Backend::Table(t, _) => (t.lstm_target, t.heads_target),
         };
-        let heads = heads::Heads::load_on(&config, encoder.config(), heads, lstm_device, lstm_precision)?;
+        let heads = heads::Heads::load_on(&config, encoder.config(), heads, lstm_device, lstm_precision, heads_device)?;
         let tokenizer = SentencePiece::parse(sentencepiece).map_err(|e| e.message)?;
         if tokenizer.len() > encoder.config().vocabulary {
             return Err("gliner tokenizer exceeds encoder vocabulary".into());
@@ -238,6 +242,10 @@ impl Model {
     pub fn lstm_precision(&self) -> turbo::device::Precision {
         self.heads.lstm_precision()
     }
+    /// Where the projection, boundary MLP, and span-scoring heads run.
+    pub fn heads_device(&self) -> turbo::device::Device {
+        self.heads.heads_device()
+    }
     pub(crate) fn encoder_config(&self) -> &turbo::deberta::Config {
         self.encoder.config()
     }
@@ -254,7 +262,8 @@ impl Model {
     }
     pub fn predict(&self, words: &[&str], schema: &ExtractionSchema) -> Result<Vec<Candidate>, String> {
         let p = self.pack(words, schema)?;
-        Ok(decode(self.score_packed(&p, schema)?, schema))
+        let cands = self.score_packed_for(&p, schema, Some(schema.threshold()), &mut heads::Work::default())?;
+        Ok(decode(cands, schema))
     }
     /// The encoder's states the heads read for `p`: each prompt's marker
     /// row, then each word's first-subword row, [prompts + words, hidden].
@@ -286,20 +295,37 @@ impl Model {
         schema: &ExtractionSchema,
         work: &mut heads::Work,
     ) -> Result<Vec<Candidate>, String> {
+        self.score_packed_for(p, schema, None, work)
+    }
+    pub(crate) fn score_packed_for(
+        &self,
+        p: &PackedInput,
+        schema: &ExtractionSchema,
+        threshold: Option<f32>,
+        work: &mut heads::Work,
+    ) -> Result<Vec<Candidate>, String> {
         p.check(&self.config, self.encoder.config(), schema.labels().len())?;
         let width = self.encoder.config().hidden;
         if self.lora.is_some() {
             let adapted = self.lora_forward(&p.ids)?;
             let adapted = adapted.last().ok_or("gliner LoRA needs an encoder layer")?;
-            return self.heads.score_with_work(&adapted.out, width, &p.prompts, &p.words, self.config.max_width, work);
+            return self.heads.score_for(
+                &adapted.out,
+                width,
+                &p.prompts,
+                &p.words,
+                self.config.max_width,
+                threshold,
+                work,
+            );
         }
         match &self.encoder {
             Backend::Cpu(e) => {
                 let h = e.encode(&p.ids, &vec![true; p.ids.len()]).map_err(|e| e.message)?;
-                self.heads.score_with_work(h.data(), h.width(), &p.prompts, &p.words, self.config.max_width, work)
+                self.heads.score_for(h.data(), h.width(), &p.prompts, &p.words, self.config.max_width, threshold, work)
             }
             Backend::Table(..) => {
-                let mut scored = self.score_batch_with_work(&[p], schema, work)?;
+                let mut scored = self.score_batch_for(&[p], schema, threshold, work)?;
                 Ok(scored.pop().unwrap_or_default())
             }
         }
@@ -322,9 +348,18 @@ impl Model {
         schema: &ExtractionSchema,
         work: &mut heads::Work,
     ) -> Result<Vec<Vec<Candidate>>, String> {
+        self.score_batch_for(packed, schema, None, work)
+    }
+    pub(crate) fn score_batch_for(
+        &self,
+        packed: &[&PackedInput],
+        schema: &ExtractionSchema,
+        threshold: Option<f32>,
+        work: &mut heads::Work,
+    ) -> Result<Vec<Vec<Candidate>>, String> {
         let table = match &self.encoder {
             Backend::Table(t, _) if self.lora.is_none() => t,
-            _ => return packed.iter().map(|p| self.score_packed_with_work(p, schema, work)).collect(),
+            _ => return packed.iter().map(|p| self.score_packed_for(p, schema, threshold, work)).collect(),
         };
         for p in packed {
             p.check(&self.config, self.encoder.config(), schema.labels().len())?;
@@ -339,7 +374,7 @@ impl Model {
             let mut at = 0;
             for p in run {
                 let n = p.prompts.len() + p.words.len();
-                scored.push(self.heads_over(p, &states[at * width..(at + n) * width], work)?);
+                scored.push(self.heads_over(p, &states[at * width..(at + n) * width], threshold, work)?);
                 at += n;
             }
         }
@@ -348,11 +383,17 @@ impl Model {
 
     /// The heads over one input's states, its prompts' rows then its
     /// words', as a core bundle's run gives them.
-    fn heads_over(&self, p: &PackedInput, own: &[f32], work: &mut heads::Work) -> Result<Vec<Candidate>, String> {
+    fn heads_over(
+        &self,
+        p: &PackedInput,
+        own: &[f32],
+        threshold: Option<f32>,
+        work: &mut heads::Work,
+    ) -> Result<Vec<Candidate>, String> {
         let (np, nw) = (p.prompts.len(), p.words.len());
         let (prompts, words): (Vec<usize>, Vec<usize>) = ((0..np).collect(), (np..np + nw).collect());
         let width = self.encoder.config().hidden;
-        self.heads.score_with_work(own, width, &prompts, &words, self.config.max_width, work)
+        self.heads.score_for(own, width, &prompts, &words, self.config.max_width, threshold, work)
     }
 
     /// One short pass before any call reaches the model: a one-word input
@@ -373,7 +414,7 @@ impl Model {
             Backend::Table(table, _) if self.lora.is_none() => {
                 packed.check(&self.config, self.encoder.config(), schema.labels().len()).map_err(internal)?;
                 let states = table.warm(&packed)?;
-                self.heads_over(&packed, &states, &mut heads::Work::default()).map(drop).map_err(internal)
+                self.heads_over(&packed, &states, None, &mut heads::Work::default()).map(drop).map_err(internal)
             }
             Backend::Table(table, _) => {
                 table.warm(&packed)?;

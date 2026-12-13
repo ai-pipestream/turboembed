@@ -53,10 +53,8 @@ pub fn check(recipe: &Recipe, bundle: &Path) -> Result<()> {
     // sorted order, and nothing about a file rides on where it is listed.
     // The count must still match, so a path listed twice is refused here
     // and not only by the loader's own validation.
-    if listed.len() != named.len()
-        || listed.iter().copied().collect::<BTreeSet<_>>() != named.iter().map(String::as_str).collect()
-    {
-        return Err(format!("{}: manifest.files lists other paths than the manifest names", bundle.display()));
+    if let Some(why) = files_diff(&listed, &named) {
+        return Err(format!("{}: manifest.files {why}", bundle.display()));
     }
     for u in &recipe.upstream {
         let (Some(to), Some(pin)) = (&u.to, &u.sha256) else { continue };
@@ -66,6 +64,42 @@ pub fn check(recipe: &Recipe, bundle: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Why `listed` is not the listing sealing writes, naming the difference:
+/// the listed paths the manifest does not name, the named paths it omits,
+/// and the paths it lists more than once, each in sorted order so the
+/// refusal reads the same however many paths differ. `None` when the
+/// listing matches; only the comparison sets are built on that path.
+fn files_diff(listed: &[&str], named: &BTreeSet<String>) -> Option<String> {
+    let listed_set: BTreeSet<&str> = listed.iter().copied().collect();
+    let named_set: BTreeSet<&str> = named.iter().map(String::as_str).collect();
+    if listed.len() == named.len() && listed_set == named_set {
+        return None;
+    }
+    let mut why = Vec::new();
+    let extra: Vec<&str> = listed_set.difference(&named_set).copied().collect();
+    if !extra.is_empty() {
+        let noun = if extra.len() == 1 { "path" } else { "paths" };
+        why.push(format!("lists {noun} the manifest does not name: {}", extra.join(", ")));
+    }
+    let missing: Vec<&str> = named_set.difference(&listed_set).copied().collect();
+    if !missing.is_empty() {
+        let noun = if missing.len() == 1 { "path" } else { "paths" };
+        why.push(format!("does not list {noun} the manifest names: {}", missing.join(", ")));
+    }
+    if listed.len() != named.len() {
+        let mut counts = std::collections::BTreeMap::new();
+        for &path in listed {
+            *counts.entry(path).or_insert(0usize) += 1;
+        }
+        let dupes: Vec<(&str, usize)> = counts.into_iter().filter(|&(_, n)| n > 1).collect();
+        if !dupes.is_empty() {
+            let detail = dupes.iter().map(|(path, n)| format!("{path} ({n} times)")).collect::<Vec<_>>().join(", ");
+            why.push(format!("lists a path more than once: {detail}"));
+        }
+    }
+    Some(why.join("; "))
 }
 
 /// The manifest sealing `recipe` writes into `bundle`
@@ -131,9 +165,60 @@ fn differs(want: &Value, got: &Value, at: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use serde_json::json;
 
-    use super::{differs, says};
+    use super::{differs, files_diff, says};
+
+    fn named(paths: &[&str]) -> BTreeSet<String> {
+        paths.iter().map(|p| p.to_string()).collect()
+    }
+
+    #[test]
+    fn a_files_listing_match_names_no_difference() {
+        // The same paths in another order are the same listing.
+        assert_eq!(files_diff(&["b.bin", "a.bin"], &named(&["a.bin", "b.bin"])), None);
+        assert_eq!(files_diff(&["a.bin"], &named(&["a.bin"])), None);
+        assert_eq!(files_diff(&[], &named(&[])), None);
+    }
+
+    #[test]
+    fn an_extra_listed_path_is_named() {
+        assert_eq!(
+            files_diff(&["a.bin", "extra.bin"], &named(&["a.bin"])).as_deref(),
+            Some("lists path the manifest does not name: extra.bin")
+        );
+    }
+
+    #[test]
+    fn a_missing_listed_path_is_named() {
+        assert_eq!(
+            files_diff(&["a.bin"], &named(&["a.bin", "weights.bin"])).as_deref(),
+            Some("does not list path the manifest names: weights.bin")
+        );
+    }
+
+    #[test]
+    fn several_differences_read_in_sorted_order() {
+        // Sorted whatever order the manifest and the listing name them.
+        assert_eq!(
+            files_diff(&["zz.bin", "b.bin", "a.bin"], &named(&["b.bin", "c.bin", "a.bin"])).as_deref(),
+            Some("lists path the manifest does not name: zz.bin; does not list path the manifest names: c.bin")
+        );
+    }
+
+    #[test]
+    fn a_path_listed_twice_is_named_with_its_count() {
+        assert_eq!(
+            files_diff(&["a.bin", "a.bin"], &named(&["a.bin"])).as_deref(),
+            Some("lists a path more than once: a.bin (2 times)")
+        );
+        assert_eq!(
+            files_diff(&["b.bin", "a.bin", "b.bin", "a.bin"], &named(&["a.bin", "b.bin"])).as_deref(),
+            Some("lists a path more than once: a.bin (2 times), b.bin (2 times)")
+        );
+    }
 
     #[test]
     fn a_manifest_must_say_exactly_what_was_expected_neither_more_nor_less() {

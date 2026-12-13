@@ -418,7 +418,7 @@ fn a_setting_added_to_the_cached_manifest_is_refused_by_name() {
     std::fs::write(dir.join("extra.bin"), extra).unwrap();
     turbo_bundle::seal::verify(&dir).unwrap();
     let e = by(&cat, &recipes, &online, None, false).resolve(MODEL).unwrap_err();
-    assert!(e.contains("manifest.files lists other paths than the manifest names"), "{e}");
+    assert!(e.contains("manifest.files lists path the manifest does not name: extra.bin"), "{e}");
     std::fs::remove_file(dir.join("extra.bin")).unwrap();
     std::fs::write(&path, &sealed).unwrap();
     assert_eq!(by(&cat, &recipes, &online, None, false).resolve(MODEL).unwrap(), dir);
