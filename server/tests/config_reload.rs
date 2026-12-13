@@ -1,4 +1,4 @@
-//! Reloading the `--config` file while serving (#3520; docs/grpc.md,
+//! Reloading the `--config` file while serving (docs/grpc.md,
 //! Reloading the config file): through `Server::reload_config`, which
 //! SIGHUP calls in both builds, and the admin `ReloadConfig` call of the
 //! full build. A swap under concurrent calls fails none of them and never
