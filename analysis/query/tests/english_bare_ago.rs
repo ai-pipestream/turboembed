@@ -1,0 +1,109 @@
+//! Regression tests for #3794: a bare English `ago` must not become an
+//! August filter through the Spanish month abbreviation. In a profile whose
+//! default language is English, text the script detector tags `und` reads as
+//! English-only, so the ambiguous Spanish abbreviation `ago` stays free text
+//! unless a duration precedes it. The Spanish reading of `ago`/`agosto` is
+//! unchanged when the profile default is Spanish.
+
+use turbo_analysis_layers::TimeKind;
+use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, StructuredFilterPayload};
+
+fn local(s: &str) -> i64 {
+    DateTime::parse(s).unwrap().local_seconds()
+}
+
+fn en_analyzer() -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 17).unwrap()).build().unwrap()
+}
+
+fn es_analyzer() -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder()
+        .with_default_language("es")
+        .with_reference_date(Date::new(2026, 7, 17).unwrap())
+        .build()
+        .unwrap()
+}
+
+fn temporal_surfaces(analyzer: &OnePassQueryAnalyzer, query: &str) -> Vec<String> {
+    analyzer
+        .analyze(query)
+        .unwrap()
+        .filters
+        .iter()
+        .filter(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_)))
+        .map(|f| f.surface.clone())
+        .collect()
+}
+
+#[test]
+fn bare_english_ago_stays_free_text() {
+    let en = en_analyzer();
+    // No amount precedes `ago`, so the English grammar reads nothing and the
+    // Spanish grammar must not claim it as the agosto abbreviation.
+    for query in ["ago", "notes ago", "Ago", "emails from ago"] {
+        let plan = en.analyze(query).unwrap();
+        assert!(
+            plan.filters.iter().all(|f| !matches!(f.payload, StructuredFilterPayload::Temporal(_))),
+            "{query}: unexpected temporal filter in {plan:?}"
+        );
+    }
+}
+
+#[test]
+fn within_one_hour_ago_keeps_only_the_english_duration() {
+    let en = en_analyzer();
+    let plan = en.analyze("within one hour ago").unwrap();
+    let temporals: Vec<_> = plan
+        .filters
+        .iter()
+        .filter_map(|f| match &f.payload {
+            StructuredFilterPayload::Temporal(t) => Some((f.surface.as_str(), t)),
+            _ => None,
+        })
+        .collect();
+    let [(surface, t)] = temporals.as_slice() else { panic!("within one hour ago: {temporals:?}") };
+    assert_eq!(*surface, "within one hour");
+    assert_eq!(t.kind, TimeKind::DateTimeRange);
+    assert_eq!(
+        (t.start_epoch_seconds, t.end_epoch_seconds),
+        (Some(local("2026-07-17T00:00")), Some(local("2026-07-17T01:00")))
+    );
+    // The trailing `ago` is not an August month filter.
+    assert!(!plan.filters.iter().any(|f| matches!(&f.payload, StructuredFilterPayload::Temporal(t) if t.kind == TimeKind::DateRange && t.value_text == "XXXX-08")));
+}
+
+#[test]
+fn english_duration_ago_still_resolves() {
+    let en = en_analyzer();
+    let plan = en.analyze("2 hours ago").unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("2 hours ago") };
+    assert_eq!(filter.surface, "2 hours ago");
+    let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("2 hours ago: {filter:?}") };
+    assert_eq!(t.kind, TimeKind::DateTime);
+    assert_eq!(
+        (t.start_epoch_seconds, t.end_epoch_seconds),
+        (Some(local("2026-07-16T22:00")), Some(local("2026-07-16T23:00")))
+    );
+}
+
+#[test]
+fn unambiguous_spanish_months_keep_reading_in_english_default_profile() {
+    let en = en_analyzer();
+    // `agosto` is not an English word, so it stays a Spanish month filter.
+    assert_eq!(temporal_surfaces(&en, "agosto"), ["agosto"]);
+    assert_eq!(temporal_surfaces(&en, "meetings lunes"), ["lunes"]);
+    assert_eq!(temporal_surfaces(&en, "a las 3h"), ["3h"]);
+}
+
+#[test]
+fn spanish_default_profile_keeps_ago_as_august() {
+    let es = es_analyzer();
+    assert_eq!(temporal_surfaces(&es, "agosto"), ["agosto"]);
+    assert_eq!(temporal_surfaces(&es, "ago"), ["ago"]);
+    assert_eq!(temporal_surfaces(&es, "notas de ago"), ["ago"]);
+    let plan = es.analyze("ago").unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("ago: {:?}", plan.filters) };
+    let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("ago: {filter:?}") };
+    assert_eq!(t.kind, TimeKind::DateRange);
+    assert_eq!(t.value_text, "XXXX-08");
+}
