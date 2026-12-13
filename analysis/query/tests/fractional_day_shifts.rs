@@ -1,0 +1,121 @@
+//! A fraction of a day or a week that moves a day or opens a window of
+//! days is that many hours (`Duration::exact`), counted from the day's
+//! 00:00: `1.5 days after today` and `in 1.5 days` are 12:00 tomorrow,
+//! as `in 36 hours` is from a reference at midnight, and `1.5 days ago`
+//! is 12:00 two days back. A window of days keeps the first day its
+//! whole-day form opens on and ends the exact length later: `next 1.5
+//! days` runs from tomorrow's 00:00 to the day after at 12:00, as `next
+//! 2 days` runs from tomorrow; `within 1.5 days` and `last 1.5 days`
+//! run from and to today's 00:00, as `within 2 days` and `last 2 days`
+//! do. Spanish reads the same way, and both default profiles read each
+//! query as one filter over the whole query.
+
+use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+
+fn local(s: &str) -> i64 {
+    DateTime::parse(s).unwrap().local_seconds()
+}
+
+fn analyzer(language: &str) -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder()
+        .with_default_language(language)
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap()
+}
+
+type Row = (String, QueryComparisonOp, Option<i64>, Option<i64>);
+
+/// Each filter of `query` as its surface, comparison and bounds, with
+/// the free text left over. A filter that is not temporal says so in its
+/// surface and has no bounds.
+fn rows(analyzer: &OnePassQueryAnalyzer, query: &str) -> (Vec<Row>, String) {
+    let plan = analyzer.analyze(query).unwrap();
+    let rows = plan
+        .filters
+        .iter()
+        .map(|filter| {
+            let StructuredFilterPayload::Temporal(t) = &filter.payload else {
+                return (format!("{} (not temporal)", filter.surface), filter.comparison, None, None);
+            };
+            (filter.surface.clone(), filter.comparison, t.start_epoch_seconds, t.end_epoch_seconds)
+        })
+        .collect();
+    (rows, plan.free_text)
+}
+
+/// Each query is one filter over the whole query, with the comparison
+/// and bounds given, in both profiles.
+fn check(want: &[(&str, QueryComparisonOp, Option<&str>, Option<&str>)]) {
+    let mut failures = Vec::new();
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for &(query, op, start, end) in want {
+            let row = (query.to_owned(), op, start.map(local), end.map(local));
+            let got = rows(&analyzer, query);
+            if got != (vec![row.clone()], String::new()) {
+                failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want [{row:?}]"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_fraction_of_days_moves_a_day_by_that_many_hours() {
+    use QueryComparisonOp::Range;
+    check(&[
+        ("1.5 days after today", Range, Some("2026-07-15T12:00"), Some("2026-07-15T13:00")),
+        ("1.5 days after tomorrow", Range, Some("2026-07-16T12:00"), Some("2026-07-16T13:00")),
+        ("1.5 days from today", Range, Some("2026-07-15T12:00"), Some("2026-07-15T13:00")),
+        ("1.5 days before christmas", Range, Some("2026-12-23T12:00"), Some("2026-12-23T13:00")),
+        ("2.5 weeks after today", Range, Some("2026-07-31T12:00"), Some("2026-07-31T13:00")),
+        ("1,5 días después de hoy", Range, Some("2026-07-15T12:00"), Some("2026-07-15T13:00")),
+        ("1,5 días antes de navidad", Range, Some("2026-12-23T12:00"), Some("2026-12-23T13:00")),
+    ]);
+}
+
+#[test]
+fn a_fraction_of_days_from_now_is_that_many_hours() {
+    use QueryComparisonOp::Range;
+    check(&[
+        ("in 1.5 days", Range, Some("2026-07-15T12:00"), Some("2026-07-15T13:00")),
+        ("in 2.5 weeks", Range, Some("2026-07-31T12:00"), Some("2026-07-31T13:00")),
+        ("1.5 days from now", Range, Some("2026-07-15T12:00"), Some("2026-07-15T13:00")),
+        ("1.5 days later", Range, Some("2026-07-15T12:00"), Some("2026-07-15T13:00")),
+        ("1.5 days ago", Range, Some("2026-07-12T12:00"), Some("2026-07-12T13:00")),
+        ("en 1,5 días", Range, Some("2026-07-15T12:00"), Some("2026-07-15T13:00")),
+        ("hace 1,5 días", Range, Some("2026-07-12T12:00"), Some("2026-07-12T13:00")),
+    ]);
+}
+
+#[test]
+fn a_window_of_a_fraction_of_days_ends_that_many_hours_on() {
+    use QueryComparisonOp::Range;
+    check(&[
+        ("next 1.5 days", Range, Some("2026-07-15T00:00"), Some("2026-07-16T12:00")),
+        ("next 2.5 weeks", Range, Some("2026-07-15T00:00"), Some("2026-08-01T12:00")),
+        ("within 1.5 days", Range, Some("2026-07-14T00:00"), Some("2026-07-15T12:00")),
+        ("last 1.5 days", Range, Some("2026-07-12T12:00"), Some("2026-07-14T00:00")),
+        ("past 1.5 days", Range, Some("2026-07-12T12:00"), Some("2026-07-14T00:00")),
+        ("próximos 1,5 días", Range, Some("2026-07-15T00:00"), Some("2026-07-16T12:00")),
+        ("dentro de 1,5 días", Range, Some("2026-07-14T00:00"), Some("2026-07-15T12:00")),
+        ("últimos 1,5 días", Range, Some("2026-07-12T12:00"), Some("2026-07-14T00:00")),
+    ]);
+}
+
+/// The whole-day forms next to them keep their readings.
+#[test]
+fn whole_days_keep_their_readings() {
+    use QueryComparisonOp::Range;
+    check(&[
+        ("2 days after today", Range, Some("2026-07-16T00:00"), Some("2026-07-17T00:00")),
+        ("in 2 days", Range, Some("2026-07-16T00:00"), Some("2026-07-17T00:00")),
+        ("2 days ago", Range, Some("2026-07-12T00:00"), Some("2026-07-13T00:00")),
+        ("in 36 hours", Range, Some("2026-07-15T12:00"), Some("2026-07-15T13:00")),
+        ("next 2 days", Range, Some("2026-07-15T00:00"), Some("2026-07-17T00:00")),
+        ("next 36 hours", Range, Some("2026-07-14T00:00"), Some("2026-07-15T12:00")),
+        ("within 2 days", Range, Some("2026-07-14T00:00"), Some("2026-07-16T00:00")),
+        ("last 2 days", Range, Some("2026-07-12T00:00"), Some("2026-07-14T00:00")),
+    ]);
+}
