@@ -128,41 +128,14 @@ fn spelled_clock_shape(text: &str, starts: &[u32], ends: &[u32], triggers: &[boo
         && crate::spanish_clock::horizontal_gaps(text, starts, ends, i - 2..i)
 }
 
-/// Whether the tokens after spelled hour `i` continue a clock rather than
-/// counting ordinary items (`personas`, `mesas`). A following token inside
-/// a web-address chunk the document lexer skips continues nothing: with
-/// the chunk gone the hour stands at the clause end, as the document
-/// reads it.
-fn spelled_clock_continues(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
-    let mut next = i + 1;
-    if i + 2 < starts.len() && (token_is(text, starts, ends, next, "y") || token_is(text, starts, ends, next, "menos"))
-    {
-        next += 2;
-    }
-    next == starts.len()
-        || text[ends[next - 1] as usize..starts[next] as usize].contains([',', '.', ';', ':', '!', '?'])
-        || crate::lang_model::is_time_ctx(text, starts[next] as usize, ends[next] as usize, false)
-        || is_clock_qualifier_ctx(text, starts, ends, next, true)
-        || turbo_grammar::engine::lexer::in_address(text, starts[next] as usize, ends[next] as usize)
-}
-
 /// A spelled clock after a cached day phrase opens its own window. This keeps
-/// the day and the minutes together in `hoy a las dos y media`. A number
-/// followed by ordinary prose can be a count (`hoy a las dos personas`).
+/// the day and the minutes together in `hoy a las dos y media`. Whether the
+/// hour counts what follows (`hoy a las dos personas`) or stands at a clause
+/// end before free prose (`hoy a las dos puedes llamarme`) is the grammar's
+/// call: the window shows it the word after the hour, as it already does for
+/// digits (`hoy a las 2 puedes llamarme`).
 pub(crate) fn spelled_clock_after_day(text: &str, starts: &[u32], ends: &[u32], triggers: &[bool], i: usize) -> bool {
-    spelled_clock_shape(text, starts, ends, triggers, i) && spelled_clock_continues(text, starts, ends, i)
-}
-
-/// The `media` of `hoy a las dos y media personas`, where `dos` matched the
-/// cached-day clock shape and was refused only by the count check. Without
-/// this, the bare `media` trigger would pull the cached day, the number and
-/// `y media` into one clock window.
-pub(crate) fn media_of_counted_hour(text: &str, starts: &[u32], ends: &[u32], triggers: &[bool], i: usize) -> bool {
-    i >= 5
-        && token_is(text, starts, ends, i - 1, "y")
-        && !triggers[i - 2]
-        && spelled_clock_shape(text, starts, ends, triggers, i - 2)
-        && !spelled_clock_continues(text, starts, ends, i - 2)
+    spelled_clock_shape(text, starts, ends, triggers, i)
 }
 
 /// Whether an hour, in digits or spelled, sits in the five tokens before
