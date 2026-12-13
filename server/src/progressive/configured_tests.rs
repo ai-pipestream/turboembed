@@ -1,5 +1,5 @@
-//! The start-up profile check against a reload that lands while it runs
-//! (#3782 item 1), and the split check and install a config reload uses.
+//! The start-up profile check against a reload that lands while it runs,
+//! and the split check and install a config reload uses.
 
 use super::*;
 use crate::config::ProfileStep;

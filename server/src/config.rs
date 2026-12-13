@@ -101,8 +101,7 @@ pub struct Args {
     pub otlp: Option<crate::otel::OtlpConfig>,
     /// Optional declarative JSON model configuration file (`--config FILE`).
     pub config_file: Option<PathBuf>,
-    /// That file as the start read it, which SIGHUP and `ReloadConfig`
-    /// read again (docs/grpc.md, Reloading the config file).
+    /// That file as the start read it, for SIGHUP and `ReloadConfig`.
     pub reload: Option<Reload>,
     /// The analysis profiles the config file defines (`profiles`, #3523),
     /// checked against the loaded models when the server loads them.
@@ -421,21 +420,12 @@ impl Args {
         };
         let mut batching = batching::resolve(batching, &env)?;
         let config_file = from_env(config_file, ENV_CONFIG).map(PathBuf::from);
+        let lists = (&mut models, &mut batching, &mut by_id);
+        let read =
+            config_file.as_deref().map(|p| Reload::read(p, max_message_bytes, accept_terms, admin || zoo, lists));
+        let (reload, profiles) = read.transpose()?.unzip();
         #[cfg(feature = "full")]
-        let mut profiles = Vec::new();
-        let mut reload = None;
-        if let Some(path) = &config_file {
-            let mut loaded = file::load(path, max_message_bytes)?;
-            #[cfg(feature = "full")]
-            {
-                profiles = std::mem::take(&mut loaded.profiles);
-            }
-            let (start, flag_batching) = (loaded.clone(), batching.clone());
-            by_id.append(&mut loaded.by_id);
-            file::merge_into(loaded, &mut models, &mut batching)?;
-            let (limit, empty_ok) = (max_message_bytes, admin || zoo);
-            reload = Some(Reload { path: path.clone(), limit, start, flag_batching, accept_terms, empty_ok });
-        }
+        let profiles = profiles.unwrap_or_default();
         if let Some(dir) = &bundle_dir {
             bundles::discover(dir, bundle_device, &mut models)?;
         }

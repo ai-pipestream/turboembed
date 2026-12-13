@@ -3,10 +3,16 @@
 //! again against: the file as the start read it, and the settings from
 //! elsewhere that every reading of it joins.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::batching::BatchingConfig;
 use super::file::{self, FileConfig};
+use super::profiles::ProfileConfig;
+use super::{ModelById, ModelConfig};
+
+/// The lists the flags and environment gave, which the file's models,
+/// batching and model ids join at start.
+pub(super) type Lists<'a> = (&'a mut Vec<ModelConfig>, &'a mut Vec<BatchingConfig>, &'a mut Vec<ModelById>);
 
 /// The `--config` file as the start read it, and what a reload joins a
 /// new reading of it with.
@@ -30,6 +36,26 @@ pub struct Reload {
 }
 
 impl Reload {
+    /// Reads the `--config` file at start: its models, batching and model
+    /// ids join `lists`, refused as [`file::merge_into`] refuses a name or
+    /// target both give, and the file as read is kept for a reload. Its
+    /// profiles are answered apart.
+    pub(super) fn read(
+        path: &Path,
+        limit: usize,
+        accept_terms: bool,
+        empty_ok: bool,
+        lists: Lists<'_>,
+    ) -> Result<(Reload, Vec<ProfileConfig>), String> {
+        let (models, batching, by_id) = lists;
+        let mut loaded = file::load(path, limit)?;
+        let profiles = std::mem::take(&mut loaded.profiles);
+        let (start, flag_batching) = (loaded.clone(), batching.clone());
+        by_id.append(&mut loaded.by_id);
+        file::merge_into(loaded, models, batching)?;
+        Ok((Reload { path: path.to_owned(), limit, start, flag_batching, accept_terms, empty_ok }, profiles))
+    }
+
     /// The batching settings every model loads with once the file gives
     /// `from_file`: the flags' entries and then the file's, refused as the
     /// start refuses them when both name one target.

@@ -1,4 +1,4 @@
-//! Reading the `--config` file again while serving (#3520; docs/grpc.md,
+//! Reading the `--config` file again while serving (docs/grpc.md,
 //! Reloading the config file): on SIGHUP and on the admin `ReloadConfig`
 //! call. The file is the truth for the models it lists, and only for
 //! those: a model it adds is loaded, one whose settings or resolved

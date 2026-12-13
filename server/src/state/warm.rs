@@ -1,4 +1,4 @@
-//! Warming a load a config reload is about to swap in (#3520): one
+//! Warming a load a config reload is about to swap in: one
 //! forward pass of one short row on every session, so what a session sets
 //! up on its first run (kernels, graphs, workspaces) happens before any
 //! request reaches it, and a bundle that loads but cannot run is refused

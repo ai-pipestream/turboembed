@@ -109,7 +109,7 @@ impl Profiles {
         let mut inner = self.write();
         // A reload that landed during the check served what it was given
         // and cleared the pending list: the older start-up list must not
-        // overwrite it (#3782).
+        // overwrite it.
         if inner.pending == pending {
             inner.pending.clear();
             inner.served = served;

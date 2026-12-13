@@ -42,11 +42,19 @@ pub(crate) async fn stop_signal() -> &'static str {
 
 /// SIGHUP, registered before the models load so a hangup while they do
 /// is held for after instead of ending the process; None without a
-/// config file to reload, or off Unix.
+/// config file to reload, or off Unix. A registration the system refuses
+/// is logged, and SIGHUP then keeps its default action of ending the
+/// process.
 fn hangups(config: bool) -> Option<Hangups> {
     #[cfg(unix)]
     if config {
-        return tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup()).ok();
+        return match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup()) {
+            Ok(s) => Some(s),
+            Err(e) => {
+                eprintln!("turbo-kserve: SIGHUP: cannot handle it ({e}), so a SIGHUP ends the process");
+                None
+            }
+        };
     }
     #[cfg(not(unix))]
     let _ = config;

@@ -1,4 +1,4 @@
-//! A config reload's swap (#3520, docs/grpc.md, Reloading the config
+//! A config reload's swap (docs/grpc.md, Reloading the config
 //! file): the registrations it loaded off the list go in, and the ones
 //! they replace or the file dropped come out, in one write of the list.
 //! A request that took a load before the write keeps it through its Arc
@@ -22,7 +22,7 @@ pub(crate) const STOPPING: &str = "the server is stopping; the reload changed no
 pub(crate) struct Staged {
     /// The batching settings the load takes, in place of the server's.
     pub(crate) batching: Option<BatchingConfig>,
-    /// The series of the load this one replaces, which it keeps (#3240).
+    /// The series of the load this one replaces, which it keeps.
     pub(crate) series: Option<Arc<ModelMetrics>>,
 }
 
