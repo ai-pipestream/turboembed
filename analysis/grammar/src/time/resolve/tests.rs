@@ -414,3 +414,39 @@ fn an_iso_weekday_outside_its_week_does_not_resolve() {
         assert!(at(week, weekday).is_none(), "week {week}, weekday {weekday}");
     }
 }
+
+#[test]
+fn a_fraction_of_days_counts_from_midnight_of_the_day() {
+    let n = now("2016-11-07T09:30:00");
+    let days = Duration::of(Unit::Day, 1500);
+    let moved =
+        TimeValue::Point { point: Point { shift: days, ..Point::date(day(0)) }, modifier: Modifier::NONE, clip: false };
+    let r = resolve(&moved, n).unwrap();
+    assert_eq!((r.kind, r.grain), (TimeKind::DateTime, TimeGrain::Hour));
+    assert_eq!(show(&r), ["2016-11-08T12:00:00 2016-11-08 12:00:00"]);
+    let next = TimeValue::range(Range::Next { length: days, align: TimeGrain::Day });
+    assert_eq!(
+        show(&resolve(&next, n).unwrap()),
+        ["(2016-11-08T00:00:00,2016-11-09T12:00:00,P1.5D) 2016-11-08 00:00:00..2016-11-09 12:00:00"]
+    );
+    let last = TimeValue::range(Range::Next { length: days.negated(), align: TimeGrain::Day });
+    assert_eq!(
+        show(&resolve(&last, n).unwrap()),
+        ["(2016-11-05T12:00:00,2016-11-07T00:00:00,P1.5D) 2016-11-05 12:00:00..2016-11-07 00:00:00"]
+    );
+    let within = TimeValue::range(Range::Within { length: days });
+    assert_eq!(
+        show(&resolve(&within, n).unwrap()),
+        ["(2016-11-07T00:00:00,2016-11-08T12:00:00,P1.5D) 2016-11-07 00:00:00..2016-11-08 12:00:00"]
+    );
+    // A fraction of a month has no exact length: refused, not rounded.
+    let months = Duration::of(Unit::Month, 1500);
+    let moved = TimeValue::Point {
+        point: Point { shift: months, ..Point::date(day(0)) },
+        modifier: Modifier::NONE,
+        clip: false,
+    };
+    assert!(resolve(&moved, n).is_none());
+    assert!(resolve(&TimeValue::range(Range::Next { length: months, align: TimeGrain::Month }), n).is_none());
+    assert!(resolve(&TimeValue::range(Range::Within { length: months }), n).is_none());
+}

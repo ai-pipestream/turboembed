@@ -391,6 +391,17 @@ where they choose a reading:
   días después de hoy` is after 12:00 on 2026-07-15. A fraction of a
   month, a year or a working day has no exact length, and the rule
   refuses it.
+- A fraction of a day or a week that moves a day or opens a window of
+  days is that many hours too, counted from 00:00 of the day: with today
+  2026-07-14, `1.5 days after today`, `in 1.5 days` and `en 1,5 días`
+  are 12:00 on 2026-07-15, and `1.5 days ago` is 12:00 on 2026-07-12. A
+  window opens on the day its whole-day form opens on and ends the exact
+  length later: `next 1.5 days` runs from 2026-07-15 00:00 to 2026-07-16
+  12:00, as `next 2 days` starts on 2026-07-15, and `within 1.5 days`
+  and `last 1.5 days` run from and up to 2026-07-14 00:00. The TIMEX
+  keeps the length as written (`P1.5D`). A length written in hours still
+  moves no day (`36 hours after today` is two mentions, as in
+  Recognizers-Text).
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
