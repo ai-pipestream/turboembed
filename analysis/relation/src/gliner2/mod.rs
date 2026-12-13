@@ -164,7 +164,7 @@ impl Gliner2Relations {
         if heads.width != encoder.config().hidden {
             return Err("GLiNER2 heads and encoder widths differ".into());
         }
-        if heads.heads_device() == turbo::device::Device::Cpu && encoder.heads_target() != turbo::device::Device::Cpu {
+        if heads.heads_device() != encoder.heads_target() {
             heads.place_on(encoder.heads_target())?;
         }
         Ok(Gliner2Relations { encoder, heads, tokenizer, specials, model, config: crate::neural::Config::default() })

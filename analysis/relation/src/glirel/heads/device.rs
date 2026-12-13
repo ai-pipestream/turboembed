@@ -57,39 +57,58 @@ impl Heads {
         self.cuda.is_some()
     }
 
+    pub(crate) fn lstm_target(&self) -> (Device, Precision) {
+        (self.lstm.device(), self.lstm.precision())
+    }
+
     /// Places the BiLSTM onto `lstm_target` and, when `heads_device` is a
     /// supported GPU (`Device::Cuda`), uploads all GLiREL head weights onto it.
     pub fn place_on(&mut self, lstm_target: (Device, Precision), heads_device: Device) -> Result<(), String> {
-        if (self.lstm.device(), self.lstm.precision()) != lstm_target {
+        let new_lstm = if self.lstm_target() != lstm_target {
             let h = self.width;
-            self.lstm = Lstm::new_at(lstm_target.0, lstm_target.1, h, h / 2, &self.raw_lstm.dirs())
-                .map_err(|e| format!("GLiREL recurrent: {}", e.message))?;
+            Some(
+                Lstm::new_at(lstm_target.0, lstm_target.1, h, h / 2, &self.raw_lstm.dirs())
+                    .map_err(|e| format!("GLiREL recurrent: {}", e.message))?,
+            )
+        } else {
+            None
+        };
+        enum HeadUpdate {
+            Keep,
+            Clear,
+            Set(GlirelHead),
+        }
+        let head_update = if heads_device == Device::Cpu {
+            HeadUpdate::Clear
+        } else if self.cuda.as_ref().is_some_and(|(h, _)| h.device() == heads_device) {
+            HeadUpdate::Keep
+        } else {
+            let [lstm_fwd, lstm_rev] = self.raw_lstm.dirs();
+            let weights = GlirelWeights {
+                enc_width: self.encoder_width,
+                width: self.width,
+                projection: self.projection.as_weights(),
+                lstm_fwd,
+                lstm_rev,
+                prompt: [self.prompt[0].as_weights(), self.prompt[1].as_weights()],
+                start: [self.start[0].as_weights(), self.start[1].as_weights()],
+                end: [self.end[0].as_weights(), self.end[1].as_weights()],
+                entity_first: linear_as_weights(&self.raw_entity_first),
+                entity_last: self.entity_last.as_weights(),
+                pair_first: linear_as_weights(&self.raw_pair_first),
+                pair_last: linear_as_weights(&self.pair_last),
+            };
+            HeadUpdate::Set(GlirelHead::new(heads_device, &weights).map_err(|e| e.message)?)
+        };
+        if let Some(lstm) = new_lstm {
+            self.lstm = lstm;
             self.lstm_pool.clear();
         }
-        if heads_device == Device::Cpu {
-            self.cuda = None;
-            return Ok(());
+        match head_update {
+            HeadUpdate::Keep => {}
+            HeadUpdate::Clear => self.cuda = None,
+            HeadUpdate::Set(head) => self.cuda = Some((head, WorkPool::<GlirelWork>::default())),
         }
-        if self.cuda.as_ref().is_some_and(|(h, _)| h.device() == heads_device) {
-            return Ok(());
-        }
-        let [lstm_fwd, lstm_rev] = self.raw_lstm.dirs();
-        let weights = GlirelWeights {
-            enc_width: self.encoder_width,
-            width: self.width,
-            projection: self.projection.as_weights(),
-            lstm_fwd,
-            lstm_rev,
-            prompt: [self.prompt[0].as_weights(), self.prompt[1].as_weights()],
-            start: [self.start[0].as_weights(), self.start[1].as_weights()],
-            end: [self.end[0].as_weights(), self.end[1].as_weights()],
-            entity_first: linear_as_weights(&self.raw_entity_first),
-            entity_last: self.entity_last.as_weights(),
-            pair_first: linear_as_weights(&self.raw_pair_first),
-            pair_last: linear_as_weights(&self.pair_last),
-        };
-        let head = GlirelHead::new(heads_device, &weights).map_err(|e| e.message)?;
-        self.cuda = Some((head, WorkPool::<GlirelWork>::default()));
         Ok(())
     }
 

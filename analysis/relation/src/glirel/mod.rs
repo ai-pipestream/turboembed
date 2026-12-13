@@ -161,12 +161,9 @@ impl GlirelRelations {
         if heads.encoder_width != encoder.config().hidden {
             return Err("GLiREL heads and encoder widths differ".into());
         }
-        if heads.recurrent_device() == turbo::device::Device::Cpu
-            && heads.heads_device() == turbo::device::Device::Cpu
-            && (encoder.lstm_target().0 != turbo::device::Device::Cpu
-                || encoder.heads_target() != turbo::device::Device::Cpu)
-        {
-            heads.place_on(encoder.lstm_target(), encoder.heads_target())?;
+        let (lstm_target, heads_target) = (encoder.lstm_target(), encoder.heads_target());
+        if heads.lstm_target() != lstm_target || heads.heads_device() != heads_target {
+            heads.place_on(lstm_target, heads_target)?;
         }
         Ok(GlirelRelations {
             encoder,
@@ -487,3 +484,7 @@ impl RelationScorer for GlirelRelations {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "mod_tests.rs"]
+mod tests;

@@ -213,7 +213,7 @@ impl Gliner2Extractor {
         if heads.width != encoder.config().hidden || classifier.first.in_dim != heads.width {
             return Err("GLiNER2 heads and encoder widths differ".into());
         }
-        if heads.heads_device() == turbo::device::Device::Cpu && encoder.heads_target() != turbo::device::Device::Cpu {
+        if heads.heads_device() != encoder.heads_target() {
             heads.place_on(encoder.heads_target())?;
         }
         Ok(Gliner2Extractor { encoder, heads, classifier, tokenizer, specials, model, limits })
