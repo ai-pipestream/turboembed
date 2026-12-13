@@ -12,6 +12,8 @@ pub use batching::{BatchingConfig, DEFAULT_MAX_QUEUED_ROWS, ENV_BATCHING, distin
 pub use file::{ENV_CONFIG, FileConfig};
 #[cfg(not(feature = "full"))]
 use lite::profiles;
+#[cfg(not(feature = "full"))]
+pub(crate) use lite::refusal as lite_refusal;
 pub use model::{Device, ModelById, ModelConfig, names, names_with};
 #[cfg(feature = "full")]
 pub(crate) use profiles::check_list as check_profiles;

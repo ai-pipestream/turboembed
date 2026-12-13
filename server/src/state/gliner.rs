@@ -13,11 +13,7 @@ use crate::api::{
 use crate::capabilities::Placement;
 use crate::config::Device;
 
-#[derive(Clone, Copy)]
-enum PackageKind {
-    Gliner,
-    Gliner2,
-}
+use super::PackageKind;
 
 enum LoadedPackage {
     Gliner(Arc<turbo_gliner::Model>),
@@ -244,12 +240,10 @@ pub(crate) fn is_loaded(served: &Served) -> bool {
 
 pub(super) fn load(state: &State, served: &Arc<Served>) -> Result<bool, LoadError> {
     let path = Path::new(&served.config.bundle);
-    let (kind, call) = if path.join("gliner.json").is_file() {
-        (PackageKind::Gliner, "gliner_load")
-    } else if path.join("added_tokens.json").is_file() && path.join("encoder/deberta.json").is_file() {
-        (PackageKind::Gliner2, "gliner2_load")
-    } else {
-        return Ok(false);
+    let (kind, call) = match PackageKind::at(path) {
+        Some(PackageKind::Gliner) => (PackageKind::Gliner, "gliner_load"),
+        Some(PackageKind::Gliner2) => (PackageKind::Gliner2, "gliner2_load"),
+        None => return Ok(false),
     };
     let target = Target {
         path,

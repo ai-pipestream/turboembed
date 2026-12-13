@@ -30,7 +30,8 @@ const VARIABLES: [&str; 20] = [
     "TURBO_KSERVE_VOCABULARY_DIR",
 ];
 
-fn refusal(name: &str) -> String {
+/// The refusal of `name`, a setting or a package, by the build's name.
+pub(crate) fn refusal(name: &str) -> String {
     format!("{name}: the kserve-lite build does not serve this; it needs the full turbo-kserve (docs/kserve-lite.md)")
 }
 
@@ -112,6 +113,15 @@ mod tests {
         let file = br#"{"models":[{"bundle":"/b/a","device":"cpu","sessions":1}]}"#;
         let read = super::super::file::parse(file).unwrap();
         assert_eq!((read.models.len(), read.profiles.len()), (1, 0));
+    }
+
+    /// The light build's config file messages name only the keys it reads.
+    #[test]
+    fn a_config_file_message_does_not_point_at_profiles() {
+        let e = super::super::file::parse(br#"{"batching":{"max_queue_delay_us":100}}"#).unwrap_err();
+        assert_eq!(e, "`models` is required");
+        let e = super::super::file::parse(br#"{"model":[]}"#).unwrap_err();
+        assert!(e.contains("unknown key `model` (expected `models` or `batching`)"), "{e}");
     }
 
     #[test]
