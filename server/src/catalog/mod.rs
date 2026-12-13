@@ -8,6 +8,7 @@
 //! every call refuses UNIMPLEMENTED.
 
 mod accept;
+pub mod by_id;
 mod data;
 mod disk;
 mod entry;

@@ -43,8 +43,9 @@ request:
 
 | Setting | Header | Absent |
 |---|---|---|
-| `bundle` | `bundle_path` of `turbo_model_load` | Required. |
-| `name` | The model name requests use; no header call. | The last component of `bundle`. |
+| `bundle` | `bundle_path` of `turbo_model_load` | Required, unless `id` is given. |
+| `id` | A model the server fetches or seals itself, in place of `bundle` (Serving a model by id) | `bundle` is given instead. |
+| `name` | The model name requests use; no header call. | The last component of `bundle`, or of `id`. |
 | `device` | the runtime device index for `turbo_context_create`, or `select` for the index `turbo_runtime_select` gives for the bundle's `TURBO_TASK_*` | Required. The header has no default device. For every task, `turbo_runtime_select` never picks a CPU, so on a host with no other device that runs the bundle's task `select` fails with `TURBO_E_DEVICE_NOT_FOUND` and the server exits; name the CPU's index explicitly to run on it. |
 | `precision` | `turbo_session_desc.precision`: `PRECISION_MODEL`, `PRECISION_FASTEST` or `PRECISION_EXACT` | 0, `TURBO_PRECISION_MODEL`. |
 | `max_batch` | `turbo_session_desc.max_batch` | 0, the model's. |
@@ -95,6 +96,72 @@ Each session also has three `TURBO_PLACE_PINNED` buffers of
 `turbo_session_create`, each shaped `[max_batch, max_seq]` from that
 session's `turbo_session_get_info`. They are the session's for its
 life and are released with it (Contents).
+
+## Serving a model by id
+
+`--model id=ID,device=...,sessions=N` names a model by id in place of a
+bundle path, as does `id` in a `--config` file's model or in
+`TURBO_KSERVE_MODELS`, and the server finds or makes the model's bundle
+before it starts (`server/src/catalog/by_id.rs`). The device and
+sessions are still required. The id is, in this order:
+
+1. A zoo artifact id. It must be an encoder bundle entry
+   (`TYPE_ENCODER_BUNDLE`, docs/zoo.md); any other artifact is refused.
+2. A model id, such as `BAAI/bge-small-en-v1.5`, or its last component,
+   `bge-small-en-v1.5`: the zoo's encoder bundle of that model when the
+   index has one, else the bundle tool's catalogue recipe of it
+   (`turbo-bundle catalogue`, docs/bundle.md). A last component two
+   models share, or a model the index has two bundles of, is refused,
+   naming each; give the whole id or the zoo id. An id that names
+   nothing is refused without being repeated, as any refused value is.
+
+The model's name, unless `name` is given, is the id's last component.
+
+The zoo index is the catalog's (`--catalog-dir`, `--catalog-index`),
+else the built-in index under the zoo home (`$TURBO_ZOO_HOME`, else
+`$XDG_DATA_HOME/turbo-zoo`, else `$HOME/.local/share/turbo-zoo`). A zoo
+bundle's files are fetched as `InstallModel` fetches them, through the
+catalog's store or data directory when it has one, each checked by
+size, SHA-256 and SHA-512 before it is written, into the zoo cache at
+`artifacts/<id>/`, which is the bundle directory.
+
+The server seals a catalogue recipe itself only for a static model (the
+potion models), whose reference the bundle tool computes in Rust with no
+container. Its upstream files are fetched over HTTPS at the commit the
+recipe pins, each held to the SHA-256 the recipe pins, then staged,
+referenced, sealed and verified as `turbo-bundle make` does, in a
+working directory of its own beside the cache (`.partial.<pid>.<n>`,
+removed after), and renamed whole to `bundles/<model>-<sha256>` under the
+zoo home. `<sha256>` is the recipe's own: the recipe pins every file it
+fetches, the weights among them, so other weights or another recipe
+never share a directory, and a recipe that leaves a file unpinned is
+refused. A start that finds the directory verifies it as `turbo-bundle
+verify` does and fetches nothing; a directory that does not verify is
+refused, naming it, and is not fetched over. A recipe whose reference
+runs in the reference container (every dense encoder and reranker) is
+refused before anything is fetched, naming `turbo-bundle make`: make
+its bundle once and serve `bundle=PATH`, or import it into a zoo index
+(`turbo-zoo import-bundle`) and serve that by id. The light build seals
+no recipe; it serves zoo bundles by id.
+
+Before anything is read or fetched, on every start, the model's
+licences and terms are checked as docs/licences.md and docs/zoo.md say,
+against the catalog's acceptance file (the zoo home's
+`acceptances.json`, or the `--catalog-data` directory's) for the user
+`$USER`, else `$USERNAME`, names. A permissive model needs nothing. A
+model whose licence, training data or recipe notice (`notice_terms`)
+needs acceptance is refused, naming each missing text, unless that user
+accepted it before: with `turbo-zoo accept`, the catalog's
+`RecordLicenceAcceptance` or `turbo-bundle --accept-terms`.
+`--accept-terms` records each missing acceptance for that user as
+`turbo-bundle --accept-terms` does, for an operator who has read the
+terms; it has no variable, so an inherited environment never accepts
+terms for anyone. A notice with no address to record is admitted only by
+`--accept-terms`, on each start. A refused licence is never fetched, and
+a revoked acceptance refuses the next start, cached files or not.
+
+Any failure stops the server before it listens. A second start of the
+same configuration finds every file in the cache and makes no request.
 
 ## RPCs
 

@@ -1,0 +1,185 @@
+//! `--model id=ID` for a catalogue recipe (catalog::by_id): a stand-in
+//! static model served over HTTP on loopback is fetched at its pinned
+//! commit, sealed once into the zoo home's `bundles/` and served; the
+//! second start serves the same bundle with no network at all. A model
+//! whose terms need acceptance is refused before any request unless the
+//! user accepted them in the catalog's acceptance file, on every start.
+//! Hugging Face itself is never reached: the stand-in's production
+//! addresses are sent to the loopback server.
+
+#![cfg(all(feature = "full", feature = "catalog-http"))]
+
+mod model_by_id_support;
+
+use std::sync::atomic::Ordering;
+
+use model_by_id_support::*;
+use turbo_kserve::catalog::by_id::BUNDLES;
+use turbo_zoo::{Acceptances, Index, Licence, Requirement, UserId};
+
+fn home(name: &str) -> turbo_scratch::Scratch {
+    let d = std::env::temp_dir().join(format!("turbo-kserve-by-id-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    turbo_scratch::Scratch::at(d)
+}
+
+const HF: &str = "https://huggingface.co";
+
+#[tokio::test]
+async fn a_static_model_named_by_id_is_sealed_once_then_served_offline() {
+    let home = home("seal");
+    let (files, recipe) = repository(|_| {});
+    let recipes = [(MODEL, recipe.as_str())];
+    let server = Loopback::serve(files);
+    let online = ToLoopback::new(HF, &server);
+    let cat = catalog(&home, Index::builtin(), Unreachable::default());
+    let (dir, first) = serve_and_embed(&by(&cat, &recipes, &online, Some("alice"), false), MODEL).await;
+    assert_eq!(server.gets(), 3, "tokenizer.json, model.safetensors and config.json, once each");
+    let sealed = home.join(BUNDLES);
+    let key = format!("turbo-testdata-tiny-bert-static-16-{}", turbo_zoo::Sha256::of(recipe.as_bytes()));
+    assert_eq!(dir, sealed.join(&key).to_string_lossy());
+    assert_eq!(names(&sealed), vec![key.clone()], "the working directory is gone, only the bundle stays");
+    turbo_bundle::seal::verify(&sealed.join(&key)).unwrap();
+    drop(server);
+
+    // The second start: the same bundle, and not one request.
+    let offline = Unreachable::default();
+    let (again, second) = serve_and_embed(&by(&cat, &recipes, &offline, Some("alice"), false), MODEL).await;
+    assert_eq!(offline.0.load(Ordering::SeqCst), 0);
+    assert_eq!((again, second), (dir, first));
+    // The short id names the same model.
+    let (short, _) = serve_and_embed(&by(&cat, &recipes, &offline, None, false), "tiny-bert-static-16").await;
+    assert_eq!(short, sealed.join(&key).to_string_lossy());
+}
+
+#[test]
+fn a_file_that_is_not_the_pinned_bytes_is_refused_and_nothing_is_kept() {
+    let home = home("integrity");
+    let (files, recipe) = repository(|_| {});
+    let recipes = [(MODEL, recipe.as_str())];
+    let server = Loopback::serve(files);
+    let path = format!("/turbo-testdata/tiny-bert-static-16/resolve/{COMMIT}/model.safetensors");
+    server.put(&path, b"not the weights".to_vec());
+    let online = ToLoopback::new(HF, &server);
+    let cat = catalog(&home, Index::builtin(), Unreachable::default());
+    let e = by(&cat, &recipes, &online, Some("alice"), false).resolve(MODEL).unwrap_err();
+    assert!(e.contains("model.safetensors: SHA-256 is") && e.contains("the recipe pins"), "{e}");
+    assert!(names(&home.join(BUNDLES)).is_empty(), "no bundle and no working directory is left");
+}
+
+/// The stand-in under a notice whose terms are at an address, as
+/// potion-retrieval-32M's MS MARCO notice is.
+fn with_notice(r: &mut serde_json::Value) {
+    r["notice"] = "Example terms beyond the licence.".into();
+    r["notice_terms"] = "https://example.org/terms".into();
+}
+
+fn terms() -> Requirement {
+    Requirement { licence: Licence::RestrictedPublic, text: "https://example.org/terms".into() }
+}
+
+fn accepted(home: &std::path::Path) -> Acceptances {
+    let p = home.join("acceptances.json");
+    if p.exists() { Acceptances::load(&p).unwrap() } else { Acceptances::default() }
+}
+
+#[test]
+fn terms_beyond_the_licence_are_refused_before_any_request_unless_accepted() {
+    let home = home("notice");
+    let (files, recipe) = repository(with_notice);
+    let recipes = [(MODEL, recipe.as_str())];
+    let server = Loopback::serve(files);
+    let online = ToLoopback::new(HF, &server);
+    let cat = catalog(&home, Index::builtin(), Unreachable::default());
+    let e = by(&cat, &recipes, &online, Some("alice"), false).resolve(MODEL).unwrap_err();
+    assert!(e.contains("alice has not accepted") && e.contains("https://example.org/terms"), "{e}");
+    assert!(e.contains("--accept-terms") && e.contains("turbo-zoo accept"), "{e}");
+    let e = by(&cat, &recipes, &online, None, false).resolve(MODEL).unwrap_err();
+    assert!(e.contains("no USER is set"), "{e}");
+    assert_eq!(server.gets(), 0, "refused before any request");
+    assert!(!home.join(BUNDLES).exists() && !home.join("acceptances.json").exists());
+
+    // An acceptance made elsewhere (turbo-zoo accept, the catalog) counts.
+    let alice: UserId = "alice".parse().unwrap();
+    let mut file = Acceptances::default();
+    file.accept_terms(&alice, &terms(), 1_792_000_000).unwrap();
+    file.save(&home.join("acceptances.json")).unwrap();
+    by(&cat, &recipes, &online, Some("alice"), false).resolve(MODEL).unwrap();
+    assert_eq!(server.gets(), 3);
+
+    // The check runs on every start, the bundle cached or not.
+    let offline = Unreachable::default();
+    let e = by(&cat, &recipes, &offline, Some("bob"), false).resolve(MODEL).unwrap_err();
+    assert!(e.contains("bob has not accepted"), "{e}");
+    file.revoke(&alice, &terms());
+    file.save(&home.join("acceptances.json")).unwrap();
+    let e = by(&cat, &recipes, &offline, Some("alice"), false).resolve(MODEL).unwrap_err();
+    assert!(e.contains("alice has not accepted"), "{e}");
+
+    // --accept-terms records the acceptance, for the user it names only.
+    by(&cat, &recipes, &offline, Some("bob"), true).resolve(MODEL).unwrap();
+    let bob: UserId = "bob".parse().unwrap();
+    assert!(accepted(&home).has(&bob, &terms()) && !accepted(&home).has(&alice, &terms()));
+    by(&cat, &recipes, &offline, Some("bob"), false).resolve(MODEL).unwrap();
+    assert_eq!(offline.0.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_licence_that_needs_acceptance_is_held_to_the_same_check() {
+    let home = home("licence");
+    let (files, recipe) = repository(|r| r["manifest"]["model"]["license"] = "CC-BY-NC-4.0".into());
+    let recipes = [(MODEL, recipe.as_str())];
+    let server = Loopback::serve(files);
+    let online = ToLoopback::new(HF, &server);
+    let cat = catalog(&home, Index::builtin(), Unreachable::default());
+    let e = by(&cat, &recipes, &online, Some("alice"), false).resolve(MODEL).unwrap_err();
+    assert!(e.contains("CC-BY-NC-4.0 (https://creativecommons.org/licenses/by-nc/4.0/legalcode)"), "{e}");
+    assert_eq!(server.gets(), 0);
+    let mut file = Acceptances::default();
+    file.accept(&"alice".parse().unwrap(), Licence::CcByNc40, 1_792_000_000).unwrap();
+    file.save(&home.join("acceptances.json")).unwrap();
+    let dir = by(&cat, &recipes, &online, Some("alice"), false).resolve(MODEL).unwrap();
+    assert_eq!(server.gets(), 3);
+    assert!(dir.join("manifest.json").is_file());
+
+    // A licence the zoo refuses is never fetched, accepted or not.
+    let (_, refused) = repository(|r| r["manifest"]["model"]["license"] = "CC-BY-ND-4.0".into());
+    let e = by(&cat, &[(MODEL, refused.as_str())], &online, Some("alice"), true).resolve(MODEL).unwrap_err();
+    assert!(e.contains("CC-BY-ND-4.0 is refused"), "{e}");
+    assert_eq!(server.gets(), 3);
+}
+
+#[test]
+fn a_recipe_the_server_cannot_seal_is_refused_before_any_request() {
+    let home = home("refused");
+    let cat = catalog(&home, Index::builtin(), Unreachable::default());
+    let net = Unreachable::default();
+    // A dense encoder needs its reference run in the reference container.
+    let e =
+        by(&cat, turbo_bundle::catalogue::MODELS, &net, Some("alice"), true).resolve("bge-small-en-v1.5").unwrap_err();
+    assert!(e.contains("turbo-bundle make BAAI/bge-small-en-v1.5") && e.contains("import-bundle"), "{e}");
+    // A static recipe that leaves a file unpinned would key its cache on
+    // weights it does not name.
+    let (_, unpinned) = repository(|r| {
+        r["upstream"][1].as_object_mut().unwrap().remove("sha256");
+    });
+    let e = by(&cat, &[(MODEL, unpinned.as_str())], &net, Some("alice"), true).resolve(MODEL).unwrap_err();
+    assert!(e.contains("does not pin model.safetensors by SHA-256"), "{e}");
+    assert_eq!(net.0.load(Ordering::SeqCst), 0);
+    assert!(!home.join(BUNDLES).exists() && !home.join("acceptances.json").exists());
+}
+
+#[test]
+fn a_cached_bundle_that_no_longer_verifies_is_refused_by_name() {
+    let home = home("tampered");
+    let (files, recipe) = repository(|_| {});
+    let recipes = [(MODEL, recipe.as_str())];
+    let server = Loopback::serve(files);
+    let online = ToLoopback::new(HF, &server);
+    let cat = catalog(&home, Index::builtin(), Unreachable::default());
+    let dir = by(&cat, &recipes, &online, None, false).resolve(MODEL).unwrap();
+    std::fs::write(dir.join("weights/static.safetensors"), b"changed on disk").unwrap();
+    let e = by(&cat, &recipes, &online, None, false).resolve(MODEL).unwrap_err();
+    assert!(e.contains("does not verify") && e.contains("remove it to seal it again"), "{e}");
+    assert_eq!(server.gets(), 3, "a bad cache is not fetched over");
+}

@@ -290,7 +290,9 @@ SHA-256, and the entry lists no file but the manifest that it does not
 name. The entry's class comes from its licences by the table above, as
 for any artifact, so a bundle of a model trained on restricted data is
 `CLASS_LOCAL_ONLY` and fetched only under its `origin`. The artifact's
-directory in the cache is the bundle directory.
+directory in the cache is the bundle directory, and `turbo-kserve
+--model id=<id>` serves it from there (docs/kserve.md, Serving a model
+by id).
 
 ### Importing a sealed bundle
 
