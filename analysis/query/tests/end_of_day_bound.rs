@@ -251,6 +251,64 @@ fn joined_negated_heads_keep_their_reading_in_a_query() {
     }
 }
 
+/// Words joined in one token that form no comparator cue keep the
+/// reading they have without the joined admission: the joined token
+/// does not pull its neighbours into one window. A word joiner and a
+/// BOM keep one token, so those rows read as they did before any
+/// joined token was admitted. A zero width space and a hyphen split
+/// the token instead, so their rows read as the spaced words do.
+#[test]
+fn joined_words_that_are_no_cue_keep_their_reading_in_a_query() {
+    let today =
+        (QueryComparisonOp::Range, Some(local("2026-07-14T00:00")), Some(local("2026-07-15T00:00")), Some(86_400_000));
+    let last_second =
+        (QueryComparisonOp::Range, Some(local("2026-07-14T23:59:59")), Some(local("2026-07-15T00:00")), Some(1_000));
+    for sep in ["\u{2060}", "\u{feff}"] {
+        for query in [format!("of{sep}the day"), format!("end of{sep}the day")] {
+            assert_eq!(surfaces(&query), Vec::<String>::new(), "{query:?}");
+        }
+        for query in [format!("the{sep}end of the day"), format!("after the{sep}end of the day")] {
+            assert_eq!(surfaces(&query), ["the day".to_string()], "{query:?}");
+            assert_eq!(row(&query), today, "{query:?}");
+        }
+        let query = format!("after the{sep}start of tomorrow");
+        assert_eq!(surfaces(&query), ["tomorrow".to_string()], "{query:?}");
+        assert_eq!(
+            row(&query),
+            (
+                QueryComparisonOp::Range,
+                Some(local("2026-07-15T00:00")),
+                Some(local("2026-07-16T00:00")),
+                Some(86_400_000)
+            ),
+            "{query:?}"
+        );
+        let query = format!("after{sep}the end of the day");
+        assert_eq!(surfaces(&query), ["end of the day".to_string()], "{query:?}");
+        assert_eq!(row(&query), last_second, "{query:?}");
+    }
+    for sep in ["\u{200b}", "-"] {
+        let query = format!("of{sep}the day");
+        assert_eq!(surfaces(&query), ["the day".to_string()], "{query:?}");
+        assert_eq!(row(&query), today, "{query:?}");
+        let query = format!("the{sep}end of the day");
+        assert_eq!(surfaces(&query), ["end of the day".to_string()], "{query:?}");
+        assert_eq!(row(&query), last_second, "{query:?}");
+        let query = format!("after the{sep}start of tomorrow");
+        assert_eq!(surfaces(&query), ["start of tomorrow".to_string()], "{query:?}");
+        assert_eq!(
+            row(&query),
+            (
+                QueryComparisonOp::Range,
+                Some(local("2026-07-15T00:00")),
+                Some(local("2026-07-15T12:00")),
+                Some(43_200_000)
+            ),
+            "{query:?}"
+        );
+    }
+}
+
 #[test]
 fn after_the_end_of_a_day_includes_the_next_midnight() {
     for (query, midnight) in [
