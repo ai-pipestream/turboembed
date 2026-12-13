@@ -411,14 +411,23 @@ where they choose a reading:
   the end is 54000 local seconds from midnight. For a dated clock, the
   end includes its date.
 - In Spanish queries, bare `mañana` selects all of tomorrow.
+  The hour in `hoy a las dos` selects 02:00 to 03:00 today just as
+  `hoy a las 2` does. In `hoy a las dos personas`, the number counts
+  people and the filter covers the whole day.
   `Por la mañana` and `en la mañana` select 08:00 to 12:00 without
   a date, and `mañana por la mañana` selects those hours tomorrow.
   On their own, `la mañana`, `de la mañana`, `esa mañana` and `esa
   misma mañana` yield no temporal filter.
-- `around` keeps the point and marks it approximate; `later this week`
-  is clipped at the reference and shows no modifier; `end of tomorrow` is
-  its last second, with second grain, so a query filter for it covers
-  that one second (`TimeAnnotator` version 15).
+- `around`, `alrededor de` and `cerca de` mark the point as approximate.
+  A query for `el lunes alrededor de las 3 de la tarde` covers the hour
+  starting at 15:00 on Monday, with the approximation on that interval.
+  A query cue before a count (`cerca de las dos semanas`, `cerca de las
+  15 horas`), a choice of hours (`alrededor de las 3 o 4 de la tarde`)
+  or the second clock of a range (`entre las 2 y alrededor de las 4`)
+  is left as a word, and the query keeps the reading it has without it.
+- `later this week` is clipped at the reference and shows no modifier;
+  `end of tomorrow` is its last second, with second grain, so a query
+  filter for it covers that one second (`TimeAnnotator` version 15).
 - `TimeAnnotator::with_inclusive_end_day` includes the final named day,
   numbered week, calendar month or year. Query filters use the following
   midnight as the exclusive end and measure the duration between the
@@ -745,7 +754,9 @@ las siete` is a day and a time. Both bounds can name the hour unit.
 and `entre las 9 horas y las 14 horas` each give one five-hour range.
 In `pasó de las 9 horas a las 14 horas de espera`, the numbers measure
 waiting time and give two durations. A numbered day after `del` can stand
-alone or date a clock. `A las 14:00 del día 3 de mayo` is a single
+alone or date a clock. In queries, `a las 6 del quince` names 06:00 on
+the fifteenth. Both `a las 6 de dos de mayo` and `a las 6 del dos de mayo`
+name 06:00 on May 2. `A las 14:00 del día 3 de mayo` is a single
 mention at 14:00 on May 3. After `<`, `>`, `<=` or `>=` an article
 may come before a day or a clock (`< el lunes`, `> las 3 de la tarde`).
 Before a bare number it may be only `la` or `las`, and only where the
@@ -786,10 +797,10 @@ dot. The pass lists are under `analysis/grammar/tests/data/pass/Spanish/`.
 | `NumberModel.json` | 206 | 204 |
 | `OrdinalModel.json` | 82 | 82 |
 | `PercentModel.json` | 66 | 66 |
-| `DateTimeModel.json` | 744 | 706 |
+| `DateTimeModel.json` | 744 | 705 |
 
 `DateTimeModel.json` by the first expected type: `date` 149 of 160,
-`daterange` 284 of 295, `datetime` 62 of 68, `datetimerange` 58 of 64,
+`daterange` 284 of 295, `datetime` 61 of 68, `datetimerange` 58 of 64,
 `duration` 29 of 29, `set` 18 of 18, `time` 33 of 33, `timerange` 20
 of 22, none 53 of 55.
 
@@ -957,7 +968,7 @@ hábil after a word is an adjective.
 ### Specification status
 
 Re-running the existing DateTimeModel suite gives 927/970 English,
-579/605 Dutch and 706/744 Spanish: **43, 26 and 38 failures** remain.
+579/605 Dutch and 705/744 Spanish: **43, 26 and 39 failures** remain.
 The English `timerange` row previously claimed 43 passing (893 total)
 in the table when the actual passing count on `main` was 42 of 47 (891
 total); no `timerange` pass-list entry was removed, and the 5 remaining

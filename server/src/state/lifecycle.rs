@@ -19,6 +19,17 @@ impl State {
         self.models.read().unwrap_or_else(|e| e.into_inner()).iter().all(|m| gliner::is_loaded(m))
     }
 
+    /// Records that the models given at start are loaded and the
+    /// profiles checked: a config reload may run from here on.
+    pub(crate) fn mark_started(&self) {
+        self.started.store(true, Ordering::Release);
+    }
+
+    /// True once [`Self::mark_started`] has run.
+    pub(crate) fn is_started(&self) -> bool {
+        self.started.load(Ordering::Acquire)
+    }
+
     /// True when the server is draining.
     pub(crate) fn is_draining(&self) -> bool {
         self.draining.load(Ordering::Acquire)

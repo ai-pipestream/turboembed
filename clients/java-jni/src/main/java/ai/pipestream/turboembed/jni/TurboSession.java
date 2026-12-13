@@ -153,6 +153,20 @@ public final class TurboSession implements ai.pipestream.turboembed.TurboSession
         }
     }
 
+    @Override
+    public int sessionMaxBatch() {
+        invocationLock.lock();
+        try {
+            int limit = TurboJni.sessionMaxBatch(requireOpen());
+            if (limit <= 0) {
+                throw new IllegalStateException("turbo_session_get_info returned max_batch " + limit);
+            }
+            return limit;
+        } finally {
+            invocationLock.unlock();
+        }
+    }
+
     /** Returns whether this session has released its native handles. */
     public boolean isClosed() {
         return closed.get();

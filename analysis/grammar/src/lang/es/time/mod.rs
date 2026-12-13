@@ -233,6 +233,10 @@ fn ends_in_bare_hour(ctx: &Ctx<'_>) -> bool {
     hour && matches!(ctx.word(i - 1), "la" | "las")
 }
 
+fn por_favor(ctx: &Ctx<'_>, noun: usize) -> bool {
+    noun + 1 < ctx.lexed.len() && ctx.word(noun) == "por" && ctx.word(noun + 1) == "favor"
+}
+
 /// A bare hour at the end of a date, a part of the day, or a set stands
 /// when nothing counts it: `hoy a las dos`, not `hoy a las dos personas`
 /// or `hoy a las 3 por ciento`.
@@ -241,7 +245,8 @@ fn bare_hour_stands(ctx: &Ctx<'_>) -> bool {
         return true;
     }
     let Some(noun) = ctx.after() else { return true };
-    !(matches!(ctx.word(noun), "%" | "por") || counted_noun_at(ctx, ctx.end - 1, noun))
+    let percent = matches!(ctx.word(noun), "%") || (ctx.word(noun) == "por" && !por_favor(ctx, noun));
+    !(percent || counted_noun_at(ctx, ctx.end - 1, noun))
 }
 
 /// After a comparison sign, an unqualified hour needs a clock article and
@@ -250,6 +255,9 @@ fn bare_hour_stands(ctx: &Ctx<'_>) -> bool {
 /// (`<td>`) compares nothing, as in
 /// [`crate::lang::en::time::sign_in_operator`].
 fn symbolic_bare_allowed(ctx: &Ctx<'_>, article: usize) -> bool {
+    if ctx.after().is_some_and(|noun| ctx.word(noun) == "%") {
+        return false;
+    }
     let Some(sign) = article.checked_sub(1) else { return true };
     let first = match ctx.word(sign) {
         "<" | ">" | "\u{2264}" | "\u{2265}" | "\u{2a7d}" | "\u{2a7e}" => sign,
@@ -498,7 +506,9 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     match rule_name(rules, node) {
         name if node.dim == BARE => {
             after_article(ctx)
-                && !matches!(after, Some("%" | "por"))
+                && !ctx.after().is_some_and(|noun| {
+                    matches!(ctx.word(noun), "%") || (ctx.word(noun) == "por" && !por_favor(ctx, noun))
+                })
                 && (name == "bare_dot" || !ctx.after().is_some_and(|noun| counted_noun_at(ctx, ctx.start, noun)))
                 && symbolic_bare_allowed(ctx, ctx.start - 1)
         }

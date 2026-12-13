@@ -45,7 +45,10 @@ unknown layer is.
 A light server does not load GLiNER or relation packages, bind
 vocabularies to a bundle, or serve analysis profiles. `LoadBundle` and
 `UnloadBundle` are full-only too: a light server serves the bundles it
-was started with.
+was started with, and the ones its `--config` file lists when it reloads
+the file on SIGHUP (docs/grpc.md, Reloading the config file). The
+`ReloadConfig` call is full-only; the reload itself is the same in both
+builds.
 
 ## Telling the builds apart
 
@@ -90,6 +93,16 @@ the light build cannot keep a setting that would silently do nothing:
 ```
 --vocabulary-dir: the kserve-lite build does not serve this; it needs the full turbo-kserve (docs/kserve-lite.md)
 ```
+
+Operational settings stay: `--otlp-endpoint`, `--otlp-protocol` and the
+`OTEL_EXPORTER_OTLP_*` and `OTEL_SERVICE_NAME` variables export traces as
+in the full build, and `--metrics-listen` and `--http-listen` answer the
+`GET /livez` and `GET /readyz` probes ([grpc.md](grpc.md)).
+
+A model named by id (`--model id=ID`, docs/kserve.md, Serving a model by
+id) is served when the zoo index has an encoder bundle of it; the light
+build seals no catalogue recipe, and an id naming only a recipe is
+refused saying so.
 
 A `--config` file's `models` and `batching` are read as in the full
 build. Its `profiles` key defines analysis profiles for

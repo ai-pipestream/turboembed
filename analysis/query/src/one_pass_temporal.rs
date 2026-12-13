@@ -150,6 +150,7 @@ pub(crate) fn negate_temporal(
     match preceding {
         Some(sp)
             if one_sided
+                && !turbo_grammar::engine::lexer::in_address(src, sp.start as usize, sp.end as usize)
                 && joins_temporal_negation(
                     &src[sp.range()],
                     &src[sp.end as usize..span.start as usize],
@@ -209,7 +210,9 @@ fn duration_suffix(src: &str, toks: &[Span], span: Span) -> Option<(Span, QueryC
                 .chars()
                 .all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
     };
-    if !adjacent(span, *link)
+    if turbo_grammar::engine::lexer::in_address(src, link.start as usize, link.end as usize)
+        || turbo_grammar::engine::lexer::in_address(src, cue.start as usize, cue.end as usize)
+        || !adjacent(span, *link)
         || !adjacent(*link, *cue)
         || rest
             .first()
@@ -321,6 +324,9 @@ fn find_directional_cue(src: &str, toks: &[Span], val: Span, value: TimeKind) ->
         return Some(found);
     }
     let det = prefix.last()?;
+    if turbo_grammar::engine::lexer::in_address(src, det.start as usize, det.end as usize) {
+        return None;
+    }
     if !src[det.end as usize..val_start as usize].chars().all(char::is_whitespace) {
         return None;
     }
@@ -354,6 +360,7 @@ fn match_directional_cue(src: &str, prefix: &[Span], anchor: u32, val_end: u32) 
     let floor = prefix.last().map_or(0, |s| s.end as usize);
     if let Some((at, relation)) = turbo_grammar::time::comparison_sign(src, anchor as usize, val_end as usize)
         && at >= floor
+        && !turbo_grammar::engine::lexer::in_address(src, at, anchor as usize)
     {
         let kind = match relation {
             Relation::Until => BoundaryKind::Until,
@@ -367,6 +374,9 @@ fn match_directional_cue(src: &str, prefix: &[Span], anchor: u32, val_end: u32) 
     let n = prefix.len();
     let tok_ws = |i: usize, next_start: u32| -> Option<(u32, String)> {
         let sp = prefix[i];
+        if turbo_grammar::engine::lexer::in_address(src, sp.start as usize, sp.end as usize) {
+            return None;
+        }
         src[sp.end as usize..next_start as usize].chars().all(char::is_whitespace).then(|| {
             let word = &src[sp.range()];
             let offset = joined_negation(word).unwrap_or(0);
@@ -378,6 +388,7 @@ fn match_directional_cue(src: &str, prefix: &[Span], anchor: u32, val_end: u32) 
     // to that date when a line break separates it from the next date.
     if matches!(w1.as_str(), "after" | "before")
         && n >= 2
+        && !turbo_grammar::engine::lexer::in_address(src, prefix[n - 2].start as usize, prefix[n - 2].end as usize)
         && src[prefix[n - 2].range()].eq_ignore_ascii_case("day")
         && src[prefix[n - 1].end as usize..anchor as usize]
             .chars()
@@ -441,7 +452,11 @@ fn find_directional_suffix(src: &str, toks: &[Span], val_span: Span, time: TimeK
                 .chars()
                 .all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
     };
-    if !same_line(val_span, *link) || !same_line(*link, *w1) {
+    if turbo_grammar::engine::lexer::in_address(src, link.start as usize, link.end as usize)
+        || turbo_grammar::engine::lexer::in_address(src, w1.start as usize, w1.end as usize)
+        || !same_line(val_span, *link)
+        || !same_line(*link, *w1)
+    {
         return None;
     }
     let clause_end = |end: u32, after: Option<Span>, allow_conj: bool| match after {
@@ -456,6 +471,7 @@ fn find_directional_suffix(src: &str, toks: &[Span], val_span: Span, time: TimeK
     };
     // Three-word Spanish suffixes: `o más tarde`, `y más tarde`.
     if let Some(&w2) = tail.first()
+        && !turbo_grammar::engine::lexer::in_address(src, w2.start as usize, w2.end as usize)
         && same_line(*w1, w2)
         && with_lowercase(&src[link.range()], |l| matches!(l, "o" | "y"))
         && with_lowercase(&src[w1.range()], |w| matches!(w, "más" | "mas" | "ma\u{0301}s"))
