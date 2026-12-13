@@ -140,6 +140,7 @@ fn spelled_clock_continues(text: &str, starts: &[u32], ends: &[u32], i: usize) -
         || text[ends[next - 1] as usize..starts[next] as usize].contains([',', '.', ';', ':', '!', '?'])
         || crate::lang_model::is_time_ctx(text, starts[next] as usize, ends[next] as usize, false)
         || is_clock_qualifier_ctx(text, starts, ends, next, true)
+        || crate::spanish_clock::is_zona_horaria(text, starts, ends, next)
 }
 
 /// A spelled clock after a cached day phrase opens its own window. This keeps

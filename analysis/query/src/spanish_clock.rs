@@ -256,10 +256,16 @@ pub(crate) fn bare_hour_follower_end(text: &str, starts: &[u32], ends: &[u32], t
             && ["treinta", "cuarenta", "cincuenta"].iter().any(|t| is(link + 1, t))
             && is(link + 2, "y");
         let noun = link + if long { 4 } else { 2 };
-        return (noun >= tok_hi).then(|| ends.get(noun).map_or(text.len(), |&e| e as usize));
+        let tail = if is_zona_horaria(text, starts, ends, noun) { noun + 3 } else { noun };
+        return (noun >= tok_hi).then(|| ends.get(tail).map_or(text.len(), |&e| e as usize));
     }
     if link < tok_hi {
         return None;
+    }
+    if is_zona_horaria(text, starts, ends, link)
+        && let Some(end) = ends.get(link + 3)
+    {
+        return Some(*end as usize);
     }
     if let Some(end) = ends.get(link) {
         return Some(*end as usize);
@@ -282,6 +288,15 @@ fn is_bare_hour_token(tok: &str) -> bool {
         .any(|hour| tok.eq_ignore_ascii_case(hour))
 }
 
+/// Whether the tokens from `i` spell the zone name the grammar reads
+/// after an hour. The grammar makes the exact check on the text shown.
+pub(crate) fn is_zona_horaria(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    let at = |j: usize, word: &str| {
+        starts.get(i + j).is_some_and(|&start| folded_word_eq(&text[start as usize..ends[i + j] as usize], word))
+    };
+    at(0, "zona") && at(1, "horaria") && at(2, "del") && at(3, "pacifico")
+}
+
 /// Include the first following word and intervening punctuation so the
 /// grammar can tell a clause boundary from a noun following the hour.
 pub(crate) fn spanish_signed_window_end(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> usize {
@@ -291,11 +306,13 @@ pub(crate) fn spanish_signed_window_end(text: &str, starts: &[u32], ends: &[u32]
     let is_word = |i: usize, word: &str| {
         starts.get(i).is_some_and(|&start| text[start as usize..ends[i] as usize].eq_ignore_ascii_case(word))
     };
-    // A two-word qualifier (`en punto`, `p. m.`) can start at the window
-    // boundary.
+    // A two-word qualifier (`en punto`, `p. m.`) or a zone name can start
+    // at the window boundary.
     let two_words = (is_word(hi, "en") && is_word(hi + 1, "punto"))
         || ((is_word(hi, "p") || is_word(hi, "a")) && is_word(hi + 1, "m"));
-    let extra = if two_words { 2 } else { 1 };
+    // The window can stop inside spelled minutes, just before the zone.
+    let zona = (0..=2).find(|&k| is_zona_horaria(text, starts, ends, hi + k)).map(|k| k + 4);
+    let extra = zona.unwrap_or(if two_words { 2 } else { 1 });
     starts.get(hi + extra).map_or(text.len(), |&start| start as usize)
 }
 
@@ -356,6 +373,7 @@ pub(crate) fn clock_half(text: &str, starts: &[u32], ends: &[u32], i: usize, sol
     is_es_time_trigger(token(next), sole_english)
         || is_time_ctx(text, starts[next] as usize, ends[next] as usize, false)
         || crate::clock_window::is_clock_qualifier_ctx(text, starts, ends, next, true)
+        || is_zona_horaria(text, starts, ends, next)
 }
 
 /// Exclusive token index through the noun of `de` / `de la` after an
