@@ -132,9 +132,9 @@ pub const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60)
 /// body without holding all of it. Asks for the bytes unencoded
 /// (`Accept-Encoding: identity`); a server that encodes them anyway may
 /// have them decoded on the way, and the zoo keeps those when they verify
-/// as the file ([`unpack`]). Connecting is bounded by
-/// [`CONNECT_TIMEOUT`] and each read by [`READ_TIMEOUT`], with no limit
-/// on a whole transfer.
+/// as the file ([`unpack`]). Resolving a host name and connecting are
+/// each bounded by [`CONNECT_TIMEOUT`] and each read by [`READ_TIMEOUT`],
+/// with no limit on a whole transfer.
 #[cfg(feature = "http")]
 pub struct Http {
     agent: ureq::Agent,
@@ -245,8 +245,8 @@ fn config() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
     config_with_timeouts(CONNECT_TIMEOUT, READ_TIMEOUT)
 }
 
-/// [`config`] with other timeouts: the bounds every fetch transport
-/// builds on, so a test can use short ones.
+/// [`config`] with other timeouts, so a test can use short ones. The other
+/// fetch transports build on it too, so they share the same bounds.
 #[cfg(feature = "http")]
 pub(super) fn config_with_timeouts(
     connect: std::time::Duration,
