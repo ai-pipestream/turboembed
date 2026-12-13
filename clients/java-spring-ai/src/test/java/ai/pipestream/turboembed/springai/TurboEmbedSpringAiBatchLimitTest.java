@@ -538,6 +538,12 @@ class TurboEmbedSpringAiBatchLimitTest {
             assertEquals(List.of(8, 1), embedBySession.embedBatches());
         }
 
+        RecordingSession rerankExact = new RecordingSession(8);
+        try (TurboEmbedReranker reranker =
+                TurboEmbedReranker.inProcess(rerankExact, TurboRerankOptions.DEFAULT, true, 8)) {
+            assertEquals(9, reranker.rerank("query", inputs).length);
+            assertEquals(List.of(8, 1), rerankExact.rerankBatches());
+        }
         RecordingSession rerankSmaller = new RecordingSession(8);
         try (TurboEmbedReranker reranker =
                 TurboEmbedReranker.inProcess(rerankSmaller, TurboRerankOptions.DEFAULT, true, 4)) {
