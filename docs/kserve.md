@@ -212,8 +212,11 @@ A model is ready only after `turbo_model_load` and every one of its
 state it needs. Before load the revision is unknown, so `ModelReady`
 with any version is false. A client polls `ModelReady` until it is true rather
 than retrying `ModelInfer` on that status. Once ready, a model stays
-ready until it is unloaded (`UnloadBundle`, admin-gated), the server
-starts draining, or the server stops. A GLiNER or GLiNER2 package is ready once loaded; its version is
+ready until it is unloaded (`UnloadBundle`, admin-gated), a config
+reload drops it, the server starts draining, or the server stops. A
+reload that replaces it keeps it ready: the new load is swapped in only
+once it is made and warmed, and `ModelMetadata` then names its revision
+(docs/grpc.md, Reloading the config file). A GLiNER or GLiNER2 package is ready once loaded; its version is
 its package revision. `ModelMetadata` returns that revision, the encoder
 sequence limit, and placement matching `Capabilities`. Its tensor lists
 are empty because these packages run through `AnalyzeDocumentProgressive`.
