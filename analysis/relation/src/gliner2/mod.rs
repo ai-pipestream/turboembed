@@ -39,7 +39,7 @@ use turbo::sentencepiece::SentencePiece;
 use turbo::status::{Error, invalid};
 use turbo_analysis::{ModelRef, Span};
 
-use crate::encoder::{DebertaEncoder, EncoderOptions, EncoderStates};
+use crate::encoder::{DebertaEncoder, EncoderOptions, EncoderStates, EverySession};
 use crate::zeroshot::{Mention, RelationError, RelationScorer};
 use heads::{Heads, sigmoid};
 use prompt::{Prompt, Specials};
@@ -241,12 +241,13 @@ impl Gliner2Relations {
     }
 
     /// One short pass before any call reaches the model: a one-word
-    /// prompt with one label on each encoder session once, then the
-    /// encoder and the heads over it as a call runs them. What a session
-    /// sets up on its first run happens here, and a model that loads but
-    /// cannot run says so. A failed session run keeps the core's status;
-    /// a prompt over the encoder's limit is `CAPACITY` and any other
-    /// failure `INTERNAL`, as on the wire.
+    /// prompt with one label, run as a call runs it, its encoder run on
+    /// each session once ([`EverySession`]) and the heads over the last
+    /// run's states. What a session sets up on its first run happens
+    /// here, and a model that loads but cannot run says so. A failed
+    /// session run keeps the core's status; a prompt over the encoder's
+    /// limit is `CAPACITY` and any other failure `INTERNAL`, as on the
+    /// wire.
     pub fn warm(&self) -> Result<(), Error> {
         const WARM: &str = "warm";
         let wire = |e: RelationError| {
@@ -261,8 +262,11 @@ impl Gliner2Relations {
             let (max, got) = (self.context_limit(), prompt.ids.len());
             return Err(wire(RelationError::OverLimit { limit: "encoder max_sequence", max, got }));
         }
-        self.encoder.warm(&prompt.ids)?;
-        self.pass_prompt(prompt).map(drop).map_err(wire)
+        // No other encoder run: one whose status the heads' errors
+        // flatten to a message cannot fail here.
+        let every = EverySession::new(&self.encoder);
+        let passed = run(&every, &self.heads, prompt).map(drop);
+        passed.map_err(|e| every.failed().unwrap_or_else(|| wire(e)))
     }
 
     /// Relations as the reference extracts them, label by label in the

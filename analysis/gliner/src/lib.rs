@@ -338,31 +338,49 @@ impl Model {
             table.states(run, &mut states)?;
             let mut at = 0;
             for p in run {
-                let (np, nw) = (p.prompts.len(), p.words.len());
-                let own = &states[at * width..(at + np + nw) * width];
-                at += np + nw;
-                let (prompts, words): (Vec<usize>, Vec<usize>) = ((0..np).collect(), (np..np + nw).collect());
-                scored.push(self.heads.score_with_work(own, width, &prompts, &words, self.config.max_width, work)?);
+                let n = p.prompts.len() + p.words.len();
+                scored.push(self.heads_over(p, &states[at * width..(at + n) * width], work)?);
+                at += n;
             }
         }
         Ok(scored)
     }
 
+    /// The heads over one input's states, its prompts' rows then its
+    /// words', as a core bundle's run gives them.
+    fn heads_over(&self, p: &PackedInput, own: &[f32], work: &mut heads::Work) -> Result<Vec<Candidate>, String> {
+        let (np, nw) = (p.prompts.len(), p.words.len());
+        let (prompts, words): (Vec<usize>, Vec<usize>) = ((0..np).collect(), (np..np + nw).collect());
+        let width = self.encoder.config().hidden;
+        self.heads.score_with_work(own, width, &prompts, &words, self.config.max_width, work)
+    }
+
     /// One short pass before any call reaches the model: a one-word input
-    /// on each encoder session once, then the encoder and the heads over
-    /// it as a call runs them. What a session sets up on its first run
-    /// happens here, and a model that loads but cannot run says so. A
-    /// failed session run keeps the core's status; any other failure is
-    /// `INTERNAL`, as a failed annotator is on the wire.
+    /// run as a call runs it, on a core bundle its encoder run on each
+    /// session once and the heads over the last run's states. What a
+    /// session sets up on its first run happens here, and a model that
+    /// loads but cannot run says so. A failed session run keeps the core's
+    /// status; any other failure is `INTERNAL`, as a failed annotator is
+    /// on the wire.
     pub fn warm(&self) -> Result<(), turbo::status::Error> {
         const WARM: &str = "warm";
         let internal = |m: String| turbo::status::Error::new(turbo::status::INTERNAL, format!("gliner warm: {m}"));
         let schema = ExtractionSchema::new(vec![WARM.into()], 0.5, Decode::Flat).map_err(internal)?;
         let packed = self.pack(&[WARM], &schema).map_err(internal)?;
-        if let Backend::Table(table, _) = &self.encoder {
-            table.warm(&packed)?;
+        match &self.encoder {
+            // No other encoder run: one whose status the heads' string
+            // errors flatten cannot fail here.
+            Backend::Table(table, _) if self.lora.is_none() => {
+                packed.check(&self.config, self.encoder.config(), schema.labels().len()).map_err(internal)?;
+                let states = table.warm(&packed)?;
+                self.heads_over(&packed, &states, &mut heads::Work::default()).map(drop).map_err(internal)
+            }
+            Backend::Table(table, _) => {
+                table.warm(&packed)?;
+                self.score_packed(&packed, &schema).map(drop).map_err(internal)
+            }
+            Backend::Cpu(_) => self.score_packed(&packed, &schema).map(drop).map_err(internal),
         }
-        self.score_packed(&packed, &schema).map(drop).map_err(internal)
     }
 }
 /// Stable logit-priority decoding. Nested mode allows containment but rejects

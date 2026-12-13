@@ -333,3 +333,36 @@ fn two_bundles_keep_their_own_sessions() {
 
 #[path = "device_documents_tests.rs"]
 mod documents;
+
+/// The model with `sessions` sessions, its encoder runs failing from the
+/// `runs`-th one on with `code`.
+fn failing(sessions: u32, runs: usize, code: i32) -> Model {
+    let model = model(1, sessions);
+    let crate::Backend::Table(table, _) = &model.encoder else { panic!("a core bundle") };
+    *table.fault.lock().unwrap() = Some((runs, code));
+    model
+}
+
+#[test]
+fn a_warm_run_reads_the_states_a_call_reads() {
+    let (table, _) = table(&options(2)).unwrap();
+    let p = input(3, 7);
+    assert_eq!(table.warm(&p).unwrap(), states(&table, &[&p]));
+}
+
+#[test]
+fn the_warm_pass_runs_the_encoder_once_a_session_and_never_after() {
+    // As many runs succeed as there are sessions: a further encoder run,
+    // one the heads' errors would flatten to INTERNAL, would fail it.
+    for sessions in [1, 2] {
+        failing(sessions, sessions as usize, turbo::status::DEVICE_UNAVAILABLE).warm().unwrap();
+    }
+}
+
+#[test]
+fn a_failed_warm_run_is_returned_with_the_cores_status() {
+    for (sessions, runs) in [(1, 0), (2, 0), (2, 1)] {
+        let err = failing(sessions, runs, turbo::status::DEVICE_UNAVAILABLE).warm().unwrap_err();
+        assert_eq!(err.code, turbo::status::DEVICE_UNAVAILABLE, "{sessions} sessions, run {runs} failed: {err:?}");
+    }
+}

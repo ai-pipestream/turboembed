@@ -26,6 +26,9 @@ use turbo_analysis_embed::Rows;
 use turbo_analysis_embed::encoder::{SessionRunStatus, SessionRuns};
 pub use turbo_analysis_embed::{Device, EncoderOptions, Precision, SessionPlacement};
 
+mod warm;
+pub(crate) use warm::EverySession;
+
 /// An encoder the heads read: its shape, and its output at positions.
 pub trait EncoderStates {
     fn config(&self) -> &Config;
@@ -70,6 +73,8 @@ pub struct Table {
     execution: turbo_analysis::Execution,
     placement: SessionPlacement,
     compute_dtype: u32,
+    #[cfg(test)]
+    fault: warm::Fault,
 }
 
 struct Run {
@@ -128,6 +133,8 @@ impl DebertaEncoder {
             execution,
             placement,
             compute_dtype,
+            #[cfg(test)]
+            fault: warm::Fault::default(),
         })))
     }
 
@@ -242,24 +249,6 @@ impl DebertaEncoder {
         }
     }
 
-    /// One run of `ids`, its first token's state, on every session of a
-    /// core bundle, each session once, a failed run keeping the core's
-    /// status: what a session sets up on its first run happens here,
-    /// before any call takes it. Nothing for the CPU encoder itself, which
-    /// holds no session.
-    pub fn warm(&self, ids: &[u32]) -> Result<(), Error> {
-        let DebertaEncoder::Table(t) = self else { return Ok(()) };
-        if ids.is_empty() || ids.len() > t.config.max_sequence {
-            let msg = format!("DeBERTa encoder warm: {} tokens, 1..={}", ids.len(), t.config.max_sequence);
-            return Err(Error::new(turbo::status::INTERNAL, msg));
-        }
-        let mut out = Vec::new();
-        t.runs.with_every_run(|run| {
-            run.fill(ids, &[0]);
-            run.encoder.run_ranges(&run.rows, &run.ranges, &mut out)
-        })
-    }
-
     /// The model/package's declared maximum sequence length before session overrides.
     pub fn model_max_seq(&self) -> usize {
         match self {
@@ -320,7 +309,7 @@ impl EncoderStates for DebertaEncoder {
         }
         t.runs.with_run(|run| {
             run.fill(ids, at);
-            run.encoder.run_ranges(&run.rows, &run.ranges, out).map_err(|e| e.message)?;
+            t.encode(run, out).map_err(|e| e.message)?;
             if out.len() != at.len() * t.config.hidden {
                 return Err("DeBERTa encoder bundle: the run returned the wrong number of states".into());
             }

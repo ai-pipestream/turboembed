@@ -40,6 +40,10 @@ pub(crate) struct Table {
     pub(crate) compute_dtype: u32,
     /// Placement and precision for the word-level BiLSTM beside this session.
     pub(crate) lstm_target: (turbo::device::Device, turbo::device::Precision),
+    /// Test only: how many more runs succeed before every later one fails
+    /// with a status.
+    #[cfg(test)]
+    fault: std::sync::Mutex<Option<(usize, i32)>>,
 }
 
 struct Run {
@@ -145,6 +149,8 @@ impl Table {
                 placement,
                 compute_dtype,
                 lstm_target,
+                #[cfg(test)]
+                fault: Default::default(),
             },
             config,
         ))
@@ -161,7 +167,7 @@ impl Table {
         }
         self.runs.with_run(|run| {
             fill(run, packed)?;
-            run.encoder.run_ranges(&run.rows, &run.ranges, out).map_err(|e| e.message)?;
+            self.encode(run, out).map_err(|e| e.message)?;
             if out.len() != run.ranges.len() * self.width {
                 return Err("gliner encoder bundle: the run returned the wrong number of states".into());
             }
@@ -169,15 +175,34 @@ impl Table {
         })
     }
 
-    /// One run of `p` on every session, each session once, a failed run
-    /// keeping the core's status: what a session sets up on its first run
-    /// happens here, before any call takes it.
-    pub(crate) fn warm(&self, p: &PackedInput) -> Result<(), turbo::status::Error> {
+    /// The states of `p`'s prompts then its words, as [`states`](Self::states)
+    /// gives them, from one run of `p` on every session, each session
+    /// once, a failed run keeping the core's status: what a session sets
+    /// up on its first run happens here, before any call takes it.
+    pub(crate) fn warm(&self, p: &PackedInput) -> Result<Vec<f32>, turbo::status::Error> {
+        use turbo::status::{Error, INTERNAL};
         let mut out = Vec::new();
         self.runs.with_every_run(|run| {
-            fill(run, &[p]).map_err(|m| turbo::status::Error::new(turbo::status::INTERNAL, m))?;
-            run.encoder.run_ranges(&run.rows, &run.ranges, &mut out)
-        })
+            fill(run, &[p]).map_err(|m| Error::new(INTERNAL, m))?;
+            self.encode(run, &mut out)?;
+            if out.len() != run.ranges.len() * self.width {
+                return Err(Error::new(INTERNAL, "gliner encoder bundle: the run returned the wrong number of states"));
+            }
+            Ok(())
+        })?;
+        Ok(out)
+    }
+
+    /// `run`'s rows and ranges through its session into `out`.
+    fn encode(&self, run: &mut Run, out: &mut Vec<f32>) -> Result<(), turbo::status::Error> {
+        #[cfg(test)]
+        if let Some((left, code)) = self.fault.lock().unwrap().as_mut() {
+            if *left == 0 {
+                return Err(turbo::status::Error::new(*code, "an injected run failure"));
+            }
+            *left -= 1;
+        }
+        run.encoder.run_ranges(&run.rows, &run.ranges, out)
     }
 }
 

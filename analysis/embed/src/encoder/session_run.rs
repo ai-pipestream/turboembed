@@ -50,11 +50,19 @@ pub struct SessionRuns<T> {
     /// caller that took its index here, so that lock never waits.
     idle: Mutex<Vec<usize>>,
     freed: Condvar,
+    /// Held by a caller of [`with_every_run`](Self::with_every_run), so a
+    /// second one waits before it takes any run.
+    every: Mutex<()>,
 }
 
 impl<T> SessionRuns<T> {
     pub fn new(first: T) -> Self {
-        Self { runs: vec![SessionRun::new(first)], idle: Mutex::new(vec![0]), freed: Condvar::new() }
+        Self {
+            runs: vec![SessionRun::new(first)],
+            idle: Mutex::new(vec![0]),
+            freed: Condvar::new(),
+            every: Mutex::new(()),
+        }
     }
 
     /// One more run, idle from the start.
@@ -105,9 +113,9 @@ impl<T> SessionRuns<T> {
 
     /// `execute` once on each run, stopping at the first error. Each run
     /// stays taken until every run has had its turn, so no run is taken
-    /// twice: this is for warming runs nobody else takes yet. Two callers
-    /// of this at once on the same runs could each hold a share and wait
-    /// for the rest.
+    /// twice. A [`with_run`](Self::with_run) caller meanwhile waits for a
+    /// run as it would for any; a second caller of this waits until the
+    /// first is done, so two never hold a share each and wait for the rest.
     pub fn with_every_run<E>(&self, mut execute: impl FnMut(&mut T) -> Result<(), E>) -> Result<(), E> {
         fn rest<T, E>(
             runs: &SessionRuns<T>,
@@ -122,6 +130,7 @@ impl<T> SessionRuns<T> {
                 rest(runs, left - 1, execute)
             })
         }
+        let _every = self.every.lock().unwrap_or_else(PoisonError::into_inner);
         rest(self, self.runs.len(), &mut execute)
     }
 }
@@ -232,6 +241,42 @@ mod tests {
         })
         .unwrap();
         assert_eq!(all, 3, "every run is idle again after the error");
+    }
+
+    /// Two callers of every run once at the same time both finish: each
+    /// holds its first run until the other holds one too or half a second
+    /// passes, and the second caller waits for the first instead of taking
+    /// a run, so neither holds one run and waits for the other's.
+    #[test]
+    fn two_callers_of_every_run_once_both_finish() {
+        let mut runs = SessionRuns::new(0u32);
+        runs.push(1);
+        let runs = std::sync::Arc::new(runs);
+        let holding = std::sync::Arc::new((Mutex::new(0), Condvar::new()));
+        let (done, finished) = mpsc::channel();
+        for _ in 0..2 {
+            let (runs, holding, done) = (runs.clone(), holding.clone(), done.clone());
+            // Not scoped: callers that never finish must not hang the test.
+            std::thread::spawn(move || {
+                let mut first = true;
+                let got = runs.with_every_run(|_| {
+                    if std::mem::take(&mut first) {
+                        let (count, changed) = &*holding;
+                        let mut n = count.lock().unwrap();
+                        *n += 1;
+                        changed.notify_all();
+                        let _ = changed.wait_timeout_while(n, Duration::from_millis(500), |n| *n < 2).unwrap();
+                    }
+                    Ok::<(), ()>(())
+                });
+                done.send(got).unwrap();
+            });
+        }
+        for _ in 0..2 {
+            let got = finished.recv_timeout(Duration::from_secs(30));
+            assert_eq!(got, Ok(Ok(())), "a caller of every run once never finished");
+        }
+        assert_eq!(runs.status(), SessionRunStatus { active: false, poisoned: false });
     }
 
     /// A run whose caller panicked is idle again, and reported poisoned.
