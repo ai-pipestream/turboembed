@@ -396,11 +396,28 @@ used 512 frames for training, 64 for selection and 64 for the test. It
 selected epoch three on validation span agreement and matched 52 of 59 CPU
 spans on the test frames.
 
-The packages and packed inputs are external artifacts. Set `small21` and
-`small25` to the installed GLiNER small v2.1 and v2.5 package directories,
-`multi` to GLiNER multilingual v2.1 and `relations` to GLiNER2 base v1.
-Set `backend=hailo` for the small encoders and `backend=cpu` for the control.
-The recurrent layers and scoring heads run on the CPU in both cases.
+The packages and packed inputs are external artifacts. All four checkpoints
+are local-only and accept-first (docs/licences.md): their Hailo packages and
+the fitted projection stay local and are never bundled.
+
+Set `small21` to the installed small v2.1 package, `small25cpu` to the plain
+GLiNER small v2.5 conversion with no HEF or fitted projection, and
+`small25hailo` to the sealed six-block HEF with the fitted projection. The
+archived receipt names these as `d83135bb` on CPU and `daed2ef0` on 10H. The
+current plain-conversion recipe below writes `e4ebd6b4`; package identity is
+not a backend setting. Set `multi` to GLiNER multilingual v2.1 and `relations`
+to GLiNER2 base v1. Set `backend=hailo` for the small encoders and
+`backend=cpu` for the control. The recurrent layers and scoring heads run on
+CPU in both cases.
+
+Build the plain CPU control with the zoo checkpoint at its pinned revision:
+
+```sh
+turbo-bundle gliner-convert config.json gliner_config.json pytorch_model.bin spm.model \
+  gliner-community/gliner_small-v2.5 f227d3cd637bd4e6757ae143935316d062393341 \
+  Apache-2.0 "$small25cpu"
+turbo-bundle gliner-verify "$small25cpu"
+```
 
 Compare the small checkpoints with `execution.graph_models` in the
 [run data](receipts/gliner-small-v25-hailo10h-chapter.json) using the
@@ -411,10 +428,12 @@ positions and CPU states. The capture records one device state digest.
 ```sh
 turbo-kserve --listen 127.0.0.1:50051 \
   --model "name=small21,bundle=$small21,device=$backend,sessions=1,max_batch=1,max_seq=32" \
-  --model "name=small25,bundle=$small25,device=$backend,sessions=1,max_batch=1,max_seq=32" \
+  --model "name=small25,bundle=$small25cpu,device=$backend,sessions=1,max_batch=1,max_seq=32" \
   --model "name=multi,bundle=$multi,device=cpu,sessions=1,max_batch=1,max_seq=512" \
   --model "name=gliner2-cpu,bundle=$relations,device=cpu,sessions=1,max_batch=1,max_seq=128"
 ```
+
+For the 10H run, use `bundle=$small25hailo` for `small25` instead.
 
 Load Chapter I of *Pride and Prejudice* in Analyze. Use `person, location`
 at 0.5 with token windows enabled. Pick small21 as the first voter, add
