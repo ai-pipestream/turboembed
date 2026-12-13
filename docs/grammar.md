@@ -372,6 +372,13 @@ where they choose a reading:
   includes 15:00 and later times. Both sides of the hyphen must touch
   their words. Spanish `no-más de 3 días` includes up to three days,
   and `no-menos de 3 días` includes three days or more.
+- In Spanish, `más de N <unidad> después de <punto>` and `antes de
+  <punto>` are one bound on the day the move lands on, as English `more
+  than 3 days after christmas` is: `más de 3 días después de hoy` is
+  after 2026-07-17 when today is 2026-07-14, and `más de 3 días antes de
+  navidad` is before December 22. `menos de 3 días después de hoy` is
+  the span from today to three days on, as `less than 3 days after
+  christmas` is.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a

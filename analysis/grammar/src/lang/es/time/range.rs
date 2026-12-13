@@ -402,6 +402,27 @@ static BEFORE_STARTING: &[Rule] = &[
         en::b_before,
     ),
     rr("moded_despues", MODED, &[word("despues"), node(DE), node(ADPOINT)], en::b_after),
+    // `más de 3 días después de hoy` bounds the day it lands on, and
+    // `menos de 3 días después de hoy` is the span from the point, as
+    // in English, so `más de 3 días después` does not read alone.
+    rr(
+        "moded_more_after",
+        MODED,
+        &[word("mas"), word("de"), node(DUR), word("despues"), node(DE), node(ADPOINT)],
+        en::b_more_after,
+    ),
+    rr(
+        "moded_more_before",
+        MODED,
+        &[word("mas"), word("de"), node(DUR), word("antes"), node(DE), node(ADPOINT)],
+        en::b_more_before,
+    ),
+    rr(
+        "range_less_after",
+        RANGE,
+        &[word("menos"), word("de"), node(DUR), word("despues"), node(DE), node(ADPOINT)],
+        en::b_less_after,
+    ),
     rr("moded_posterior", MODED, &[word("posterior"), node(DE), node(ADPOINT)], en::b_after),
     rr("moded_posterior_a", MODED, &[word("posterior"), word("a"), node(ADPOINT)], en::b_after),
     rr("moded_posterior_al", MODED, &[word("posterior"), word("al"), node(ADPOINT)], en::b_after),
