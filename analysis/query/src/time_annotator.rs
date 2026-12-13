@@ -230,6 +230,7 @@ impl Annotator for QueryTimeAnnotator {
                 // (`a las tres en punto de la tarde`).
                 is_time_ctx(text, starts[k] as usize, ends[k] as usize, is_trig[k])
                     || crate::holiday_window::in_phrase(text, starts, ends, k, self.is_spanish)
+                    || crate::clock_window::is_negated_less_ctx(text, starts, ends, k)
                     || (approximate(k) && approximate_time(k + 1))
                     || after_signed_article(k)
                     || (self.is_spanish && k > 0 && word(k, "mismo") && word(k - 1, "ahora"))
