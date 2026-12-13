@@ -276,9 +276,9 @@ commit before them must be regenerated where a line says
   and SHA-512, and a catalogue recipe of a static model is fetched at its
   pinned commit and sealed once under `bundles/` in the catalog
   directory, else the zoo home; a second start fetches nothing, and
-  holds the cached bundle to its recipe (model, source commit and
-  pinned files), so a valid bundle of another model at the key is
-  refused. A model whose licence or terms need acceptance is refused
+  holds the cached bundle to its recipe (the exact manifest sealing
+  writes and the pinned files), so a valid bundle of another model, or
+  an edited setting, at the key is refused. A model whose licence or terms need acceptance is refused
   before any fetch, on every start, unless `$USER` accepted them in the
   catalog's acceptance file, or the new `--accept-terms` flag records it
   (docs/kserve.md, Serving a model by id, #2444).

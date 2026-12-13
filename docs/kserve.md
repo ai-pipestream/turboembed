@@ -148,10 +148,11 @@ fetches) and gives each request an hour, body included. A start that
 finds the directory, or loses the rename to another start, holds it to
 the recipe and fetches nothing (`turbo_bundle::from_recipe::check`): a
 directory itself, not a link; verified as `turbo-bundle verify` does;
-its manifest saying everything the recipe's manifest says (the model
-id, source commit, licence and settings), adding only what sealing
-writes; and listing each file the recipe carries at the SHA-256 the
-recipe pins. A directory that fails is refused, naming it and what
+its manifest exactly the one sealing the recipe writes (the model id,
+source commit, licence and every setting; nothing added, changed or
+dropped, only the run records `produced_by` taken as written); its
+`files` naming exactly the paths that manifest names; and each file the
+recipe carries listed at the SHA-256 the recipe pins. A directory that fails is refused, naming it and what
 failed, and is not fetched over: a valid bundle of another model at the
 key is not served. A recipe whose reference
 runs in the reference container (every dense encoder and reranker) is
