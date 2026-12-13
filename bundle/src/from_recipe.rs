@@ -19,7 +19,8 @@ use crate::recipe::Recipe;
 /// Whether `bundle` is a bundle `recipe` makes: a directory itself, not a
 /// link to one; sealed (`seal::verify`); its manifest, in the core's
 /// canonical form, the one sealing writes from the recipe (`expected`),
-/// key for key, with nothing added or changed; its `files` naming exactly the paths that manifest names;
+/// key for key, with nothing added or changed; its `files` naming the paths
+/// that manifest names, each once, in any order;
 /// and each upstream file the recipe carries into the bundle at its `to`
 /// path listed with the SHA-256 the recipe pins. Files the seal computes
 /// (the reference outputs) are held to the manifest by `seal::verify`
@@ -48,7 +49,10 @@ pub fn check(recipe: &Recipe, bundle: &Path) -> Result<()> {
     }
     let files = manifest["files"].as_array().map(Vec::as_slice).unwrap_or_default();
     let listed: Vec<&str> = files.iter().filter_map(|f| f["path"].as_str()).collect();
-    if !listed.iter().copied().eq(named.iter().map(String::as_str)) {
+    // The same paths in another order are the same listing: sealing writes
+    // sorted order, and nothing about a file rides on where it is listed.
+    // A path listed twice the loader refuses first (manifest.json validate).
+    if listed.iter().copied().collect::<BTreeSet<_>>() != named.iter().map(String::as_str).collect() {
         return Err(format!("{}: manifest.files lists other paths than the manifest names", bundle.display()));
     }
     for u in &recipe.upstream {
