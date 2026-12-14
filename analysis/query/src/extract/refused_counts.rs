@@ -51,7 +51,7 @@ fn is_length_word(lower: &str) -> bool {
 
 /// The word between two counts: `1.5 to 3`, `1,5 a 3`, `1,5 tot 3`.
 fn is_connector(lower: &str) -> bool {
-    matches!(lower, "to" | "through" | "thru" | "-" | "a" | "al" | "hasta" | "tot")
+    matches!(lower, "to" | "through" | "thru" | "a" | "al" | "hasta" | "tot")
 }
 
 /// The word that opens a counted pair joined by `and`, `y` or `en`.
@@ -105,11 +105,10 @@ fn is_fractional(amount: &str) -> bool {
     has_fraction(amount) && amount.split_once(['.', ',']).is_some_and(|(_, f)| f.bytes().any(|b| b != b'0'))
 }
 
-/// Whether the counts `lower` and `upper`, in the length that runs to
-/// `unit`, have no exact length.
-fn inexact(src: &str, toks: &[Span], lower: usize, upper: usize, unit: usize) -> bool {
+/// Whether the counts, in the length from `upper` to `unit`, have no
+/// exact length.
+fn inexact(src: &str, toks: &[Span], counts: [&str; 2], upper: usize, unit: usize) -> bool {
     let word = |k: usize| &src[toks[k].range()];
-    let counts = [word(lower), word(upper)];
     if !counts.iter().any(|c| is_fractional(c)) {
         return false;
     }
@@ -120,28 +119,35 @@ fn inexact(src: &str, toks: &[Span], lower: usize, upper: usize, unit: usize) ->
     counts.iter().any(|c| splits_a_second(c, seconds))
 }
 
-/// Where the counted pair whose upper count is at `upper` starts: its
-/// opener (`from`, `between`, `de`, `entre`, `hace`) or its lower count.
-fn pair_start(src: &str, toks: &[Span], upper: usize) -> Option<(usize, usize)> {
-    let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
-    let link = upper.checked_sub(1)?;
-    let lower = link.checked_sub(1)?;
-    if !is_amount(&src[toks[lower].range()]) {
+/// The counted pair whose upper count is token `upper`, with where it
+/// starts: its opener (`from`, `between`, `de`, `entre`, `hace`) or its
+/// lower count. The counts are joined by a word (`1.5 to 3`, `between
+/// 1.5 and 3`) or by a hyphen, which is no token (`1.5-3`).
+fn pair_at<'s>(src: &'s str, toks: &[Span], upper: usize) -> Option<(usize, [&'s str; 2])> {
+    let word = |k: usize| &src[toks[k].range()];
+    let is = |k: usize, f: fn(&str) -> bool| with_lowercase(word(k), f);
+    if !is_amount(word(upper)) || upper == 0 {
         return None;
     }
-    let between = is(link, |w| matches!(w, "and" | "y" | "en"));
+    let hyphen = src[toks[upper - 1].end as usize..toks[upper].start as usize].trim() == "-";
+    let lower = if hyphen { upper - 1 } else { upper.checked_sub(2)? };
+    if !is_amount(word(lower)) {
+        return None;
+    }
+    let between = !hyphen && is(upper - 1, |w| matches!(w, "and" | "y" | "en"));
+    if !hyphen && !between && !is(upper - 1, is_connector) {
+        return None;
+    }
     let mut first = lower;
     if between {
-        first = lower.checked_sub(1).filter(|&k| is(k, is_between))?;
-    } else if !is(link, is_connector) {
-        return None;
-    } else if lower > 0 && is(lower - 1, is_opener) {
-        first = lower - 1;
+        first = first.checked_sub(1).filter(|&k| is(k, is_between))?;
+    } else if first > 0 && is(first - 1, is_opener) {
+        first -= 1;
     }
     if first > 0 && is(first - 1, |w| w == "hace") {
         first -= 1;
     }
-    Some((first, lower))
+    Some((first, [word(lower), word(upper)]))
 }
 
 /// Where the counted move whose upper count is at `upper` ends: the end of
@@ -181,12 +187,11 @@ pub(super) fn drop_refused_counted_moves(doc: &Document, filters: &mut Vec<Query
     let toks = source_word_spans(doc);
     let line_break = |c: char| turbo_unicode::whitespace::is_line_break(c as u32);
     let refused: Vec<Span> = (0..toks.len())
-        .filter(|&upper| is_amount(&src[toks[upper].range()]))
         .filter_map(|upper| {
-            let (first, lower) = pair_start(src, &toks, upper)?;
+            let (first, counts) = pair_at(src, &toks, upper)?;
             let (unit, end) = move_end(src, &toks, first, upper)?;
             let phrase = Span::new(toks[first].start, end);
-            (inexact(src, &toks, lower, upper, unit) && !src[phrase.range()].contains(line_break)).then_some(phrase)
+            (inexact(src, &toks, counts, upper, unit) && !src[phrase.range()].contains(line_break)).then_some(phrase)
         })
         .collect();
     filters.retain(|f| !refused.iter().any(|p| p.start < f.span.end && f.span.start < p.end));
