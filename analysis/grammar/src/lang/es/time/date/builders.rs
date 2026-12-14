@@ -129,9 +129,15 @@ pub(super) fn b_period_next(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// `el año`, `la semana`: the reference's own, a year, month or week.
+/// Before `de` or `del` it is the year, month or week of what follows
+/// (`el año de la pandemia`, `la semana de la moda`, `el mes de julio`),
+/// which a rule reads when the grammar knows it, as English refuses `the
+/// year` before `of`. A query window can end on the `de`.
 pub(super) fn b_period_the(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let unit = v.last()?;
-    if !matches!(en::unit_grain(unit)?, TimeGrain::Year | TimeGrain::Month | TimeGrain::Week) {
+    if !matches!(en::unit_grain(unit)?, TimeGrain::Year | TimeGrain::Month | TimeGrain::Week)
+        || c.after().is_some_and(|a| matches!(c.word(a), "de" | "del"))
+    {
         return None;
     }
     en::b_period_the(&[*unit], c)
