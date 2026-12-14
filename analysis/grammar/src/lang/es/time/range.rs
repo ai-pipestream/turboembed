@@ -250,6 +250,14 @@ static BEFORE_STARTING: &[Rule] = &[
     rr("range", RANGE, &[node(DPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_de", RANGE, &[word("de"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_desde", RANGE, &[word("desde"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
+    // `a partir de` opens a range as `desde` does: `a partir de hoy hasta el
+    // viernes`.
+    rr(
+        "range_a_partir",
+        RANGE,
+        &[word("a"), word("partir"), node(DE), node(ADPOINT), node(TO), node(ADPOINT)],
+        |v, c| b_range(&v[1..], c),
+    ),
     rr("range_entre", RANGE, &[word("entre"), node(ADPOINT), word("y"), node(ADPOINT)], b_range),
     rr("range_entre_to", RANGE, &[word("entre"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_days_of", RANGE, &[node(MDAY), node(TO), node(MDAY), node(DE), node(DPOINT)], days_of),
