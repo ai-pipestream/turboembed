@@ -14,8 +14,18 @@ fn analyzer(language: &str) -> OnePassQueryAnalyzer {
 fn day_numbers_stay_searchable_in_each_profile() {
     for language in ["es", "en", "nl"] {
         let a = analyzer(language);
-        for text in ["el 15-20", "desde el 15-20", "desde el 15 - 20", "El 15–20", "del 15-20", "al 15-20", "los 15-20"]
-        {
+        for text in [
+            "el 15-20",
+            "desde el 15-20",
+            "desde el 15 - 20",
+            "El 15–20",
+            "del 15-20",
+            "al 15-20",
+            "los 15-20",
+            "el 15-20 UTC_foo",
+            "el 15-20 h_1",
+            "el 15-20\nUTC",
+        ] {
             let plan = a.analyze(text).unwrap();
             assert!(plan.filters.is_empty(), "{language} {text}: {:?}", plan.filters);
             for number in ["15", "20"] {
@@ -30,10 +40,31 @@ fn day_numbers_stay_searchable_in_each_profile() {
 }
 
 #[test]
+fn a_separate_duration_keeps_its_own_number() {
+    let plan = analyzer("es").analyze("el 15-20 2h").unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    assert_eq!(filter.surface, "2h");
+    assert_eq!(plan.free_text, "15 20");
+}
+
+#[test]
 fn clock_or_calendar_evidence_survives() {
     for language in ["es", "en", "nl"] {
         let a = analyzer(language);
-        for text in ["15-20", "taller 15-20", "las 15-20", "desde las 15-20", "el 15:00-20:00", "el 15-20 UTC"] {
+        for text in [
+            "15-20",
+            "taller 15-20",
+            "las 15-20",
+            "desde las 15-20",
+            "el 15:00-20:00",
+            "el 15-20 UTC",
+            "el 15-20 GMT",
+            "el 15-20 CET",
+            "el 15-20 PST",
+            "el 15-20 h",
+            "el 15-20 horas",
+            "el 15-20 hrs",
+        ] {
             let plan = a.analyze(text).unwrap();
             let [filter] = plan.filters.as_slice() else { panic!("{language} {text}: {:?}", plan.filters) };
             assert_eq!(filter.comparison, QueryComparisonOp::Range, "{language} {text}");

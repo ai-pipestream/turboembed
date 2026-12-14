@@ -6,6 +6,7 @@ use turbo_analysis_layers::{
     DAY_SECONDS, Money, Origin, Portion, Quantities, Relation, Temporals, TimeGrain, TimeKind, TimeMention, Times,
     Tokens,
 };
+use turbo_grammar::time::zone::{self, Region};
 use turbo_grammar::{GRAMMAR_MONEY, GRAMMAR_PERCENTS};
 
 use super::{ES_TIMES, NL_TIMES, evidence_for, select_non_overlapping, source_span_and_surface};
@@ -53,19 +54,26 @@ fn spanish_day_numbers(src: &str, span: Span) -> bool {
         return false;
     }
 
-    // A zone can sit outside the clock span, as in `el 15-20 UTC`.
-    let suffix = src[span.end as usize..].trim_start_matches(horizontal);
-    let zone = suffix.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
-    if zone.eq_ignore_ascii_case("UTC") || zone.eq_ignore_ascii_case("GMT") {
-        return false;
-    }
+    let boundary =
+        |c: char| !c.is_alphanumeric() && c != '_' && !turbo_unicode::category::general_category(c).is_mark();
     let prefix = &src[..span.start as usize + first];
     let before = prefix.trim_end_matches(horizontal);
     if before.len() == prefix.len() {
         return false;
     }
-    let article = before.rsplit(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or_default();
-    ["el", "los", "al", "del"].iter().any(|word| article.eq_ignore_ascii_case(word))
+    let article = before.rsplit(boundary).next().unwrap_or_default();
+    if !["el", "los", "al", "del"].iter().any(|word| article.eq_ignore_ascii_case(word)) {
+        return false;
+    }
+
+    // A zone or unit can sit outside the clock span, as in `el 15-20 CET`.
+    let suffix = src[span.end as usize..].trim_start_matches(horizontal);
+    let unit = suffix.split(boundary).next().unwrap_or_default();
+    if unit.starts_with(|c: char| c.is_alphabetic()) && crate::spanish_clock::hour_unit(unit) {
+        return false;
+    }
+    zone::at(suffix, 0, Region::Unspecified)
+        .is_none_or(|z| suffix[..z.end].chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32)))
 }
 
 pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
