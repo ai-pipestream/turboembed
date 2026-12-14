@@ -1260,6 +1260,11 @@ language and direction:
   side of the point between them, with no day in both and none in
   neither: `analysis/query/tests/comparator_partition.rs` checks every
   pair the grammar reads.
+- In a query, Dutch `niet` negates the head after it as `no` and `not`
+  do, with whitespace between them and no hyphen: `niet meer dan 3
+  dagen geleden` is from 2026-07-11 on, as `not more than 3 days ago`
+  is, and `niet minder dan 3 dagen vanaf nu` from 2026-07-17 on.
+  `analysis/query/tests/dutch_negated_heads.rs` checks each Dutch pair.
 - Recognizers-Text starts `less than 3 days after tomorrow` (English
   case 170) and `minder dan 3 dagen na morgen` (Dutch case 148) on
   tomorrow. This grammar leaves tomorrow out, and

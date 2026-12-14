@@ -128,7 +128,7 @@ fn after_negation_cue(src: &str, span: Span) -> u32 {
     let text = &src[span.range()];
     let cue_len = text.find(|c: char| !c.is_alphabetic()).unwrap_or(text.len());
     let (cue, rest) = text.split_at(cue_len);
-    if !(cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not")) {
+    if !is_negation_cue(cue) {
         return span.start;
     }
     let mut words = rest.split_whitespace();
@@ -157,21 +157,28 @@ fn after_negation_cue(src: &str, span: Span) -> u32 {
     }
 }
 
+/// The words that negate the bound after them: English `no` and `not`,
+/// and Dutch `niet` (`niet meer dan 3 dagen geleden`).
+fn is_negation_cue(cue: &str) -> bool {
+    cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not") || cue.eq_ignore_ascii_case("niet")
+}
+
 /// A hyphen attaches `no` or `not` only to a leading relation word, a
 /// date relation (`not-before`) or a duration one (`no-more than`).
-/// A date or time can also start a phrase with a trailing relation.
-/// A separator between the cue and the hyphen reads as a space, so the
-/// hyphen is loose (`no<U+2060>-less` is `no -less`) and does not join.
+/// Dutch `niet` takes no hyphen. A date or time can also start a phrase
+/// with a trailing relation. A separator between the cue and the hyphen
+/// reads as a space, so the hyphen is loose (`no<U+2060>-less` is
+/// `no -less`) and does not join.
 pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
     // UAX #29 keeps a WORD JOINER or BOM right after the cue in its token.
     let trimmed = cue.trim_end_matches(['\u{2060}', '\u{feff}']);
     let separator_before_gap = trimmed.len() != cue.len();
     let cue = trimmed;
-    if !(cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not")) {
+    if !is_negation_cue(cue) {
         return false;
     }
     if gap == "-" {
-        if separator_before_gap {
+        if separator_before_gap || cue.eq_ignore_ascii_case("niet") {
             return false;
         }
         // A decomposed accent belongs to the relation word.
