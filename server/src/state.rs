@@ -2,6 +2,9 @@
 //! while serving: the analysis service's LoadBundle and UnloadBundle add
 //! and remove entries, and every listing reads the current list.
 
+// The light build reaches only part of this module (lib.rs).
+#![cfg_attr(not(feature = "full"), allow(dead_code))]
+
 mod error;
 #[cfg(feature = "full")]
 pub(crate) mod gliner;
@@ -429,9 +432,9 @@ impl State {
         Ok(())
     }
 
-    /// One model's load: its context, model, sessions and input buffers,
-    /// published on its entry. The loading mutex is held by the caller, so
-    /// this entry cannot load twice.
+    /// One model's load: context, model, sessions and buffers, published on
+    /// its entry. The caller holds the loading mutex: this entry cannot
+    /// load twice.
     fn load_model(&self, m: &Arc<Served>) -> std::result::Result<(), LoadError> {
         let res = self.load_model_inner(m);
         self.metrics.record_bundle_load(res.is_ok());
@@ -443,13 +446,11 @@ impl State {
 
     /// The server's runtime, created on first use.
     pub(crate) fn runtime(&self) -> crate::api::Result<&Runtime> {
-        match self.runtime.get() {
-            Some(rt) => Ok(rt),
-            None => {
-                let rt = Runtime::create()?;
-                Ok(self.runtime.get_or_init(|| rt))
-            }
+        if let Some(rt) = self.runtime.get() {
+            return Ok(rt);
         }
+        let rt = Runtime::create()?;
+        Ok(self.runtime.get_or_init(|| rt))
     }
 
     fn load_model_inner(&self, m: &Arc<Served>) -> std::result::Result<(), LoadError> {
@@ -586,9 +587,8 @@ impl State {
     }
 }
 
-/// The placement of a session's raw token buffers. The Intel NPU and
-/// Hailo allocators take TURBO_PLACE_HOST only; every other backend gets
-/// pinned host memory.
+/// The placement of a session's raw token buffers; the Intel NPU and Hailo
+/// allocators take TURBO_PLACE_HOST only, every other backend pinned.
 fn token_input_placement(backend: &str) -> u32 {
     if matches!(backend, "npu" | "hailo") { TURBO_PLACE_HOST } else { TURBO_PLACE_PINNED }
 }

@@ -1,6 +1,9 @@
 //! Document inspection and chunk projection RPC handlers
 //! (`InspectDocumentWindow` and `ProjectChunks`, issue #1220).
 
+// The light build reaches only part of this module (lib.rs).
+#![cfg_attr(not(feature = "full"), allow(unused_imports))]
+
 mod bindings;
 #[cfg(feature = "full")]
 pub mod heatmap;

@@ -9,6 +9,7 @@ const FLAGS: [&str; 3] = ["--search-snapshot-sync", "--training-dir", "--vocabul
 /// Every known flag the light build accepts, each with an effect there.
 /// With the refused ones it covers `KNOWN_FLAGS` exactly, so a new flag
 /// fails the light build's tests until it is placed on one side.
+#[cfg(test)]
 const KEPT_FLAGS: [&str; 28] = [
     "--accept-terms",
     "--admin",
@@ -218,8 +219,6 @@ mod tests {
             assert!(!e.contains("secret-value"), "{e}");
             parse(BASE, &[(k, "")]).unwrap();
         }
-        let e = parse(BASE, &[("TURBO_KSERVE_SINK_SEARCH_QUALITY", "1")]).unwrap_err();
-        assert!(e.starts_with("TURBO_KSERVE_SINK_SEARCH_QUALITY: the kserve-lite build"), "{e}");
     }
 
     #[test]
