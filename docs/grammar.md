@@ -765,7 +765,7 @@ values.
 When a day and a named month are joined by `de`, the grammar keeps
 the whole date even if it cannot resolve the day. Both query profiles
 leave `31 de abril de 2026` in free text. On its own, `abril de 2026`
-still selects the month. Spanish gives the impossible date priority
+still selects the month. Spanish queries give the impossible date priority
 over a longer relation or range so the other day in
 `2 de abril al 31 de abril` keeps its own filter. With a named February,
 `antes del 29 de febrero de 2026` leaves the date in free text. Without

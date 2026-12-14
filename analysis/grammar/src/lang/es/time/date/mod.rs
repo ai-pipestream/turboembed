@@ -23,7 +23,7 @@ use crate::lang::es::{INT, ORD, TENS};
 
 /// Keep the unresolved day whole so a relation or range cannot swallow
 /// it and hide a valid endpoint or expose a nested month or year.
-pub(super) fn impossible_day(value: &Value, ctx: &Ctx<'_>) -> bool {
+pub(super) fn impossible_day(value: &Value, ctx: &Ctx<'_>, query: bool) -> bool {
     let Some(DateSpec::Cal { year, month, day: day @ 29..=31, .. }) = crate::lang::en::time::date_of(ctx, value) else {
         return false;
     };
@@ -32,9 +32,11 @@ pub(super) fn impossible_day(value: &Value, ctx: &Ctx<'_>) -> bool {
     if month == 0 {
         return false;
     }
+    // The document grammar keeps a following clock in one unresolved
+    // datetime (Spanish DateTimeModel case 586).
     if day != 31 {
         let named = |i| super::SPANISH_TIMES.lexicon().lookup(ctx.word(i)).iter().any(|entry| entry.dim == MONTH);
-        if month != 2 || !(ctx.start..ctx.end).any(named) {
+        if !query || month != 2 || !(ctx.start..ctx.end).any(named) {
             return false;
         }
     }

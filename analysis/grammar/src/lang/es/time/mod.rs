@@ -163,7 +163,7 @@ impl Grammar for SpanishTimes {
     }
 
     fn select_time_first(&self, node: &Node, ctx: &Ctx<'_>) -> bool {
-        node.dim == DATE && date::impossible_day(&node.value, ctx)
+        node.dim == DATE && date::impossible_day(&node.value, ctx, self.query)
     }
 
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
