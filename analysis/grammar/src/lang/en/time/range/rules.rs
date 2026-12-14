@@ -290,7 +290,6 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("moded_through", MODED, &[word("through"), node(DPOINT)], b_query_only),
     rr("moded_thru", MODED, &[word("thru"), node(DPOINT)], b_query_only),
     rr("moded_up_to", MODED, &[word("up"), word("to"), node(DPOINT)], b_query_only),
-    rr("moded_to", MODED, &[word("to"), node(DPOINT)], b_query_only),
     rr("moded_after", MODED, &[word("after"), node(DPOINT)], b_after),
     rr("moded_later_than", MODED, &[word("later"), opt_glued_word("-"), word("than"), node(DPOINT)], b_later_than),
     rr(

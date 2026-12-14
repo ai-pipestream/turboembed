@@ -212,11 +212,14 @@ fn whole_date(c: &Ctx<'_>, v: &Value) -> Option<Option<bool>> {
         && modifier.portion == Portion::Whole
         && !clip;
     Some(whole.then(|| point.date.is_day() || !point.shift.is_zero()))
+}
 
-/// The query builder for `through`, `thru`, `up to`, `to` and Dutch `tot en
-/// met`: before a whole period named from the reference (`through next
-/// week`) they are an upper bound that takes in the period, as `until` is.
-/// Before any other point they read nothing, and the point reads alone.
+/// The query builder for `through`, `thru`, `up to` and Dutch `tot en met`:
+/// before a whole period named from the reference (`through next week`)
+/// they are an upper bound that takes in the period, as `until` is. Before
+/// any other point they read nothing, and the point reads alone. A bare
+/// `to` has no such rule: with no range start before it, it names a goal
+/// (`move the meeting to next week`), not the end of a range.
 pub(in crate::lang) fn b_through_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     whole_relative_period(c, v.last()?)?.then(|| relate(c, v.last()?, Relation::Until))?
 }
