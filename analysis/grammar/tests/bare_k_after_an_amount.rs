@@ -101,3 +101,17 @@ fn a_kelvin_amount_is_no_thousands() {
         assert!(!numbers.iter().any(|n| n.contains(" K = ")), "{}: {text} reads {numbers:?}", grammar.name());
     }
 }
+
+#[test]
+fn a_k_before_another_unit_stays_thousands_by_a_temperature_word() {
+    for (grammar, text, number) in [
+        (&SPANISH_UNITS as &dyn Grammar, "la temperatura cuesta 5 k€", "5 k = 5000"),
+        (&SPANISH_UNITS, "la temperatura cuesta 5 K de euros", "5 K = 5000"),
+        (&ITALIAN_UNITS, "la temperatura costa 5 K EUR", "5 K = 5000"),
+        (&PORTUGUESE_UNITS, "a temperatura custa 5 K euros", "5 K = 5000"),
+    ] {
+        assert_eq!(found(grammar, text, Output::Number), [number], "{}: {text}", grammar.name());
+        let money = found(grammar, text, Output::Quantity);
+        assert!(money.iter().any(|q| q.ends_with("= 5000 EUR")), "{}: {text} reads {money:?}", grammar.name());
+    }
+}

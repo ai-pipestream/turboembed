@@ -129,16 +129,41 @@ pub(crate) fn kelvin_fits<L: UnitWords>(lexicon: &Lexicon, ctx: &Ctx<'_>, contex
         .any(|i| ctx.word(i) == "°" || context.contains(&ctx.word(i)) || names(i, scale))
 }
 
+/// Whether a number that ends in a bare `k` is the amount of a kelvin
+/// quantity by [`kelvin_fits`] (`la temperatura es de 300 K`). The number
+/// output then reads the amount alone, not thousands. A `k` before
+/// another unit, right after it or after `de` or `di`, stays the thousands
+/// of that unit's amount (`5 k€`, `5 K de euros`, `200 K in`).
+pub(crate) fn kelvin_amount<L: UnitWords>(lexicon: &Lexicon, ctx: &Ctx<'_>, context: &[&str]) -> bool {
+    let unit = |i: usize| {
+        lexicon.lookup(ctx.word(i)).iter().any(|e| match e.dim {
+            RAW => L::WORDS.get(e.value as usize).is_some_and(|w| !matches!(w.unit, Unit::Temperature(_))),
+            CODE => CODES.get(e.value as usize).is_some_and(|(c, _)| code_fits(c, ctx.raw(i))),
+            _ => false,
+        })
+    };
+    let next = ctx.after().map(|i| if matches!(ctx.word(i), "de" | "di") { i + 1 } else { i });
+    ctx.end - ctx.start > 1
+        && ctx.word(ctx.end - 1) == "k"
+        && !next.is_some_and(|i| i < ctx.lexed.len() && unit(i))
+        && kelvin_fits::<L>(lexicon, ctx, context)
+}
+
 /// A currency code. Codes that are also common words are codes only in
 /// capitals.
 pub(crate) fn coded(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let code = CODES.get(v[0].term()?.0 as usize)?.0;
-    if matches!(code, "all" | "cop" | "dem" | "esp" | "las" | "mad" | "pen" | "son" | "try")
-        && ctx.raw(ctx.start).chars().any(turbo_unicode::props::lowercase)
-    {
+    if !code_fits(code, ctx.raw(ctx.start)) {
         return None;
     }
     Some(Value::Unit(code_unit(code)?))
+}
+
+/// Whether `written` may be the currency code `code`: one that is also a
+/// common word only in capitals.
+fn code_fits(code: &str, written: &str) -> bool {
+    !matches!(code, "all" | "cop" | "dem" | "esp" | "las" | "mad" | "pen" | "son" | "try")
+        || !written.chars().any(turbo_unicode::props::lowercase)
 }
 
 /// A length per second, minute or hour, or an amount of information per
