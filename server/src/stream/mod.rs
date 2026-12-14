@@ -7,6 +7,9 @@
 //! batch on one held session. Cancelling the stream drops what was
 //! queued, never what a session is already running.
 
+// The light build reaches only part of this module (lib.rs).
+#![cfg_attr(not(feature = "full"), allow(dead_code, unused_imports))]
+
 #[cfg(feature = "full")]
 mod engine;
 #[cfg(feature = "full")]

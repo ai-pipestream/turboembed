@@ -173,6 +173,21 @@ pub(in crate::lang) fn b_until(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::Until)
 }
 
+/// The query builder for `until`, `till`, `hasta` and `tot`: a whole period
+/// named from the reference (`until next week`, `hasta mañana`) is taken in
+/// up to its end, as a range ending there is. Any other point stays a bound
+/// at its start (`until july 20`, `until the start of next week`), as the
+/// document grammar reads every one of them.
+pub(in crate::lang) fn b_until_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let TimeValue::Point { point, modifier, clip } = tval(c, v.last()?)? else { return None };
+    let period = matches!(point.date, DateSpec::Rel { .. } | DateSpec::Fortnight { .. })
+        && point.time == TimeOfDay::None
+        && point.shift.is_zero()
+        && modifier.portion == Portion::Whole
+        && !clip;
+    relate(c, v.last()?, if period { Relation::Until } else { Relation::Before })
+}
+
 fn is_possessive_mark(c: char) -> bool {
     matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{FF07}')
 }
@@ -487,14 +502,26 @@ pub(in crate::lang) fn b_eoy(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit(c, TimeValue::Point { point, modifier: Modifier::portion(Portion::End), clip: false })
 }
 
-/// `more than 2 weeks before today`: before the shifted day; `less than
-/// 3 days after tomorrow`: the days between.
-pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Value> {
+fn day_move(c: &Ctx<'_>, v: &[Value]) -> Option<(Point, Duration)> {
     let d = duration_of(c, &v[0])?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
     if !modifier.is_none() || !point.shift.is_zero() || !point.date.is_day() || point.time != TimeOfDay::None {
         return None;
     }
+    Some((point, d))
+}
+
+pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    past_cue_hyphen(c, c.start)?;
+    let (point, shift) = day_move(c, v)?;
+    let point = Point { shift, ..point };
+    emit(c, TimeValue::Point { point, modifier: Modifier::relation(Relation::Since), clip: false })
+}
+
+/// `more than 2 weeks before today`: before the shifted day; `less than
+/// 3 days after tomorrow`: the days between.
+pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Value> {
+    let (point, d) = day_move(c, v)?;
     let shift = if after { d } else { d.negated() };
     let moved = Point { shift, ..point };
     if more {
