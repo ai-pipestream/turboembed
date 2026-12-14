@@ -212,6 +212,33 @@ fn whole_date(c: &Ctx<'_>, v: &Value) -> Option<Option<bool>> {
         && modifier.portion == Portion::Whole
         && !clip;
     Some(whole.then(|| point.date.is_day() || !point.shift.is_zero()))
+
+/// The query builder for `through`, `thru`, `up to`, `to` and Dutch `tot en
+/// met`: before a whole period named from the reference (`through next
+/// week`) they are an upper bound that takes in the period, as `until` is.
+/// Before any other point they read nothing, and the point reads alone.
+pub(in crate::lang) fn b_through_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    whole_relative_period(c, v.last()?)?.then(|| relate(c, v.last()?, Relation::Until))?
+}
+
+/// The document builder of the rules [`b_through_period`] reads in a
+/// query: the document grammar keeps the Recognizers-Text reading, which
+/// has no bound there.
+pub(in crate::lang) fn b_query_only(_: &[Value], _: &Ctx<'_>) -> Option<Value> {
+    None
+}
+
+/// Whether a point is a whole period named from the reference, with no
+/// clock, shift, edge or clip: `next week`, `tomorrow`, `next fortnight`.
+fn whole_relative_period(c: &Ctx<'_>, v: &Value) -> Option<bool> {
+    let TimeValue::Point { point, modifier, clip } = tval(c, v)? else { return None };
+    Some(
+        matches!(point.date, DateSpec::Rel { .. } | DateSpec::Fortnight { .. })
+            && point.time == TimeOfDay::None
+            && point.shift.is_zero()
+            && modifier.portion == Portion::Whole
+            && !clip,
+    )
 }
 
 fn is_possessive_mark(c: char) -> bool {

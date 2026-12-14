@@ -362,6 +362,9 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_before", MODED, &[word("voor"), node(DPOINT)], b_before),
     rr("moded_by", MODED, &[word("tegen"), node(DPOINT)], en::b_before),
     rr("moded_until", MODED, &[word("tot"), node(DPOINT)], en::b_before),
+    // A query reads this as `tot` before a period named from the
+    // reference; the document grammar has no bound for it.
+    rr("moded_until_including", MODED, &[word("tot"), word("en"), word("met"), node(DPOINT)], en::b_query_only),
     rr("moded_no_later_than", MODED, &[word("niet"), word("later"), word("dan"), node(DPOINT)], en::b_until),
     rr("moded_at_the_latest", MODED, &[word("uiterlijk"), node(DPOINT)], en::b_before),
     rr("moded_after", MODED, &[word("na"), node(DPOINT)], en::b_after),

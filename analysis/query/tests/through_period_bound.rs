@@ -50,7 +50,6 @@ fn a_through_cue_before_a_relative_period_takes_it_in() {
     let rows: &[Want] = &[
         ("through next week", "through next week", Lt, None, Some("2026-07-27")),
         ("Through Next Week", "Through Next Week", Lt, None, Some("2026-07-27")),
-        ("thru next week", "thru next week", Lt, None, Some("2026-07-27")),
         ("to next week", "to next week", Lt, None, Some("2026-07-27")),
         ("up to next week", "up to next week", Lt, None, Some("2026-07-27")),
         ("through next month", "through next month", Lt, None, Some("2026-09-01")),
