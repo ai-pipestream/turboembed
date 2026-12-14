@@ -94,6 +94,15 @@ struct LengthComparison {
     end: usize,
 }
 
+/// Whether adjacent tokens in `lo..=hi` sit on one line with no
+/// sentence-ending punctuation between them.
+fn inline_range(src: &str, toks: &[Span], lo: usize, hi: usize) -> bool {
+    (lo..hi).all(|k| {
+        let gap = &src[toks[k].end as usize..toks[k + 1].start as usize];
+        gap == "-" || gap.chars().all(crate::one_pass_filters::same_line_gap_char)
+    })
+}
+
 /// Each comparison head (`more than`, `no más de`, `minder dan`, `at
 /// most`) that stands right before a fractional length of time. `lower`
 /// holds the words of `toks` in lowercase.
@@ -103,11 +112,9 @@ fn length_comparisons(src: &str, toks: &[Span], lower: &[String]) -> Vec<LengthC
         let Some(end) = length_end(lower, length) else { continue };
         let words: Vec<&str> = lower[length.saturating_sub(3)..length].iter().map(String::as_str).collect();
         let Some(head) = head_len(&words).map(|n| length - n) else { continue };
-        let gaps_inline = (head..length).all(|k| {
-            let gap = &src[toks[k].end as usize..toks[k + 1].start as usize];
-            gap == "-" || gap.chars().all(crate::one_pass_filters::same_line_gap_char)
-        });
-        if gaps_inline && has_fraction(&src[toks[length].start as usize..toks[end].end as usize]) {
+        if inline_range(src, toks, head, length)
+            && has_fraction(&src[toks[length].start as usize..toks[end].end as usize])
+        {
             out.push(LengthComparison { head, length, end });
         }
     }
@@ -139,10 +146,34 @@ pub(crate) fn heads_of_refused_lengths(src: &str, toks: &[Span], filters: &[Span
         .collect()
 }
 
+/// The span of a comparison of a fractional length together with the
+/// move cue that shifts a time (`ago`, `later`, `from now`, `geleden`,
+/// `vanaf nu`, `después`, `a partir de ahora` after the length, or
+/// `hace`, `in`, `en`, `over` before the comparison).
+fn move_span(src: &str, toks: &[Span], lower: &[String], c: &LengthComparison) -> Option<Span> {
+    let phrase = Span::new(toks[c.head].start, toks[c.end].end);
+    let after: Vec<&str> = lower[c.end + 1..].iter().take(4).map(String::as_str).collect();
+    let suffix_words = match after.as_slice() {
+        ["a", "partir", "de", "ahora"] => 4,
+        ["from", "now", ..] | ["vanaf", "nu", ..] => 2,
+        ["ago" | "geleden" | "later" | "después" | "despues" | "despue\u{0301}s", ..] => 1,
+        _ => 0,
+    };
+    if suffix_words > 0 && inline_range(src, toks, c.end, c.end + suffix_words) {
+        return Some(Span::new(phrase.start, toks[c.end + suffix_words].end));
+    }
+    if c.head > 0
+        && matches!(lower[c.head - 1].as_str(), "hace" | "in" | "en" | "over")
+        && inline_range(src, toks, c.head - 1, c.head)
+    {
+        return Some(Span::new(toks[c.head - 1].start, phrase.end));
+    }
+    None
+}
+
 /// Drops the filters inside a comparison of a fractional length that
-/// moves a time back (`ago` or `geleden` after the length, `hace` before
-/// the comparison) when no filter reads the whole move: what is left are
-/// readings of its parts.
+/// moves a time (backward or forward) when no filter reads the whole
+/// move: what is left are readings of its parts.
 pub(crate) fn drop_refused_moves(doc: &Document, filters: &mut Vec<QueryFilter>) {
     let src = doc.source();
     if filters.is_empty() || !has_fraction(src) {
@@ -153,16 +184,9 @@ pub(crate) fn drop_refused_moves(doc: &Document, filters: &mut Vec<QueryFilter>)
     let refused: Vec<Span> = length_comparisons(src, &toks, &lower)
         .into_iter()
         .filter_map(|c| {
-            let phrase = Span::new(toks[c.head].start, toks[c.end].end);
-            let move_span = if lower.get(c.end + 1).is_some_and(|w| matches!(w.as_str(), "ago" | "geleden")) {
-                Span::new(phrase.start, toks[c.end + 1].end)
-            } else if c.head > 0 && lower[c.head - 1] == "hace" {
-                Span::new(toks[c.head - 1].start, phrase.end)
-            } else {
-                return None;
-            };
-            (!filters.iter().any(|f| f.span.contains(move_span))).then_some(phrase)
+            let span = move_span(src, &toks, &lower, &c)?;
+            (!filters.iter().any(|f| f.span.contains(span))).then_some(span)
         })
         .collect();
-    filters.retain(|f| !refused.iter().any(|phrase| phrase.contains(f.span)));
+    filters.retain(|f| !refused.iter().any(|span| span.contains(f.span)));
 }

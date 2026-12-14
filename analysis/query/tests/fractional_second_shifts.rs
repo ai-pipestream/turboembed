@@ -75,6 +75,8 @@ fn a_fraction_of_a_second_is_refused() {
             ("last 1.5 seconds", "1.5 seconds"),
             ("for 1.5 seconds from 5pm", "1.5 seconds"),
             ("in 1.001 minutes", "1.001 minutes"),
+            ("in 0.001 hours", "0.001 hours"),
+            ("0.001 hours ago", "0.001 hours"),
             ("hace 1,5 segundos", "1,5 segundos"),
             ("1.01 minutes and 1.5 seconds ago", "1.5 seconds"),
             ("hace 1,01 minutos y 1,5 segundos", "1,5 segundos"),
@@ -156,6 +158,11 @@ fn a_refused_comparison_stays_one_free_text_phrase() {
         ("en", "More Than 1.5 Seconds Ago", "More Than 1.5 Seconds Ago"),
         ("en", "reports more than 1.5 seconds ago", "reports more than 1.5 seconds ago"),
         ("en", "more than 1.01 minutes and 1.5 seconds ago", "more than 1.01 minutes 1.5 seconds ago"),
+        ("en", "more than 1.01 minutes and 1.5 seconds from now", "more than 1.01 minutes 1.5 seconds now"),
+        ("en", "in more than 1.01 minutes and 1.5 seconds", "more than 1.01 minutes 1.5 seconds"),
+        ("en", "more than 1.01 minutes and 1.5 seconds later", "more than 1.01 minutes 1.5 seconds later"),
+        ("en", "more than 1.5 seconds from now", "more than 1.5 seconds now"),
+        ("en", "more than 1.5 seconds later", "more than 1.5 seconds later"),
         ("en", "more than half a second ago", "more than half second ago"),
         ("en", "in more than 1.5 seconds", "more than 1.5 seconds"),
         ("en", "more than 1.5 months ago", "more than 1.5 months ago"),
@@ -163,8 +170,14 @@ fn a_refused_comparison_stays_one_free_text_phrase() {
         ("es", "hace menos de 1,5 segundos", "hace menos de 1,5 segundos"),
         ("es", "hace no más de 1,5 segundos", "hace no más de 1,5 segundos"),
         ("es", "hace más de 1,5 meses", "hace más de 1,5 meses"),
+        ("es", "en más de 1,01 minutos y 1,5 segundos", "más de 1,01 minutos 1,5 segundos"),
+        ("es", "más de 1,01 minutos y 1,5 segundos después", "más de 1,01 minutos 1,5 segundos después"),
+        ("es", "más de 1,01 minutos y 1,5 segundos a partir de ahora", "más de 1,01 minutos 1,5 segundos partir ahora"),
         ("nl", "meer dan 1,5 seconde geleden", "meer dan 1,5 seconde geleden"),
         ("nl", "minder dan 1,5 seconde geleden", "minder dan 1,5 seconde geleden"),
+        ("nl", "over meer dan 1,01 minuut en 1,5 seconde", "meer dan 1,01 minuut 1,5 seconde"),
+        ("nl", "meer dan 1,01 minuut en 1,5 seconde later", "meer dan 1,01 minuut 1,5 seconde later"),
+        ("nl", "meer dan 1,01 minuut en 1,5 seconde vanaf nu", "meer dan 1,01 minuut 1,5 seconde vanaf"),
     ] {
         let got = rows(&analyzer(language), query);
         if got != (Vec::new(), free.to_owned()) {
@@ -184,9 +197,17 @@ fn a_comparison_of_a_length_that_reads_keeps_its_filter() {
         ("en", "more than 2 seconds ago", Lt),
         ("en", "more than 1.5 minutes ago", Lt),
         ("en", "more than 1.01 minutes and 1.4 seconds ago", Lt),
+        ("en", "in more than 1.5 minutes", Gt),
+        ("en", "in more than 1.01 minutes and 1.4 seconds", Gt),
+        ("en", "more than 1.5 minutes from now", Gt),
+        ("en", "more than 1.01 minutes and 1.4 seconds from now", Gt),
+        ("en", "more than 1.01 minutes and 1.4 seconds later", Gt),
         ("en", "more than 1.5 seconds", Gt),
         ("es", "hace más de 2 segundos", Lt),
+        ("es", "en más de 1,01 minutos y 1,4 segundos", Gt),
         ("nl", "meer dan 2 seconden geleden", Lt),
+        ("nl", "over meer dan 1,01 minuut en 1,4 seconde", Gt),
+        ("nl", "meer dan 1,01 minuut en 1,4 seconde vanaf nu", Gt),
     ] {
         let (filters, free) = rows(&analyzer(language), query);
         let read: Vec<_> = filters.iter().map(|(surface, op, ..)| (surface.as_str(), *op)).collect();
