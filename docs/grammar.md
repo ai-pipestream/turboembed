@@ -998,8 +998,9 @@ hábil after a word is an adjective.
 
 A clock range needs a calendar date to count business days or weekdays.
 Without one, `from 9am for 2 business days` produces no annotation. The
-same applies when an hour and a working-day count are joined by `and` or
-a comma, regardless of which comes first. With a date, either
+same applies to mixed durations such as `1 hour 2 business days` and
+`1 hour and 1 week and 2 business days`, regardless of unit order.
+With a date, either
 `2026-07-17 from 9am for 2 business days and 1 hour` or
 `2026-07-17 from 9am for 1 hour and 2 business days` ends on July 21 at
 10:00. The shift counts the working days before adding the hour.

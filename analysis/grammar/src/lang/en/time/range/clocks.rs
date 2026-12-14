@@ -63,20 +63,27 @@ pub(in crate::lang) fn b_for_from_clock(v: &[Value], c: &Ctx<'_>) -> Option<Valu
     clock_for(c, &v[1], &v[0])
 }
 
-/// Keep `1 hour and 2 business days` together for clock ranges. The
-/// ordinary duration rule requires the largest unit first.
+/// Allow either unit order for a clock range that counts working days.
+/// Leave already ordered units to the ordinary duration rule.
 pub(super) fn b_clock_working_dur(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if c.has_paragraph_break() {
         return None;
     }
-    let clock = duration_of(c, &v[0])?;
-    let days = duration_of(c, &v[1])?;
-    if !clock.parts().iter().all(|(unit, _)| unit.is_clock())
-        || !matches!(days.parts().first()?, (Unit::BusinessDay | Unit::Weekday, _))
+    let mut length = Duration::ZERO;
+    let mut out_of_order = false;
+    for value in v {
+        let part = duration_of(c, value)?;
+        let first = part.parts().first()?.0;
+        out_of_order |= length.finest().is_some_and(|last| last >= first);
+        length = length.plus(&part)?;
+    }
+    if !out_of_order
+        || !length.parts().iter().any(|(unit, _)| unit.is_clock())
+        || !length.parts().iter().any(|(unit, _)| matches!(unit, Unit::BusinessDay | Unit::Weekday))
     {
         return None;
     }
-    emit_duration(c, clock.plus(&days)?, Modifier::NONE)
+    emit_duration(c, length, Modifier::NONE)
 }
 
 /// A clock range from a clock time for a duration.

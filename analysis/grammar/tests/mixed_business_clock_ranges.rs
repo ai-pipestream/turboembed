@@ -465,14 +465,66 @@ fn undated_clock_for_ranges_decline_working_days() {
 }
 
 #[test]
+fn clock_for_ranges_keep_mixed_durations_in_any_order() {
+    let english = TimeAnnotator::english();
+    let start = "2026-07-17T09:00:00";
+    let reference = DateTime::parse(start);
+    for (parts, end, duration) in [
+        (&["1 hour", "2 business days"][..], "2026-07-21T10:00:00", "P2BDT1H"),
+        (&["2 business days", "1 hour"][..], "2026-07-21T10:00:00", "P2BDT1H"),
+        (&["1 hour", "1 week", "2 business days"][..], "2026-07-28T10:00:00", "P1W2BDT1H"),
+        (&["1 hour", "2 business days", "1 week"][..], "2026-07-28T10:00:00", "P1W2BDT1H"),
+        (&["1 week", "1 hour", "2 business days"][..], "2026-07-28T10:00:00", "P1W2BDT1H"),
+        (&["1 week", "2 business days", "1 hour"][..], "2026-07-28T10:00:00", "P1W2BDT1H"),
+        (&["2 business days", "1 hour", "1 week"][..], "2026-07-28T10:00:00", "P1W2BDT1H"),
+        (&["2 business days", "1 week", "1 hour"][..], "2026-07-28T10:00:00", "P1W2BDT1H"),
+    ] {
+        for separator in [" and ", " ", ", ", ", and "] {
+            let text = format!("from 9am for {}", parts.join(separator));
+            for anchor in [None, reference] {
+                assert!(english.find(&text, ViewId::SOURCE, anchor).spans.is_empty(), "{text} @ {anchor:?}");
+            }
+
+            let text = format!("2026-07-17 {text}");
+            let timex = format!("({start},{end},{duration})");
+            let rows = english.find(&text, ViewId::SOURCE, None);
+            let mentions: Vec<_> = rows
+                .spans
+                .iter()
+                .map(|(i, span)| {
+                    let row = rows.get(i);
+                    (&text[span.range()], row.kind, row.timex, row.start, row.end)
+                })
+                .collect();
+            assert_eq!(
+                mentions,
+                [(
+                    text.as_str(),
+                    TimeKind::DateTimeRange,
+                    timex.as_str(),
+                    reference.map(DateTime::local_seconds),
+                    DateTime::parse(end).map(DateTime::local_seconds),
+                )],
+                "{text}"
+            );
+        }
+    }
+}
+
+#[test]
 fn clock_for_ranges_keep_separate_durations() {
     let english = TimeAnnotator::english();
-    for text in ["from 9am for 1 hour or 2 business days", "from 9am for 1 hour\n\nand 2 business days"] {
+    for (text, remainder, timex) in [
+        ("from 9am for 1 hour or 2 business days", "2 business days", "P2BD"),
+        ("from 9am for 1 hour\n\nand 2 business days", "2 business days", "P2BD"),
+        ("from 9am for 1 hour. 2 business days", "2 business days", "P2BD"),
+        ("from 9am for 1 hour and 1 week", "1 week", "P1W"),
+    ] {
         assert_eq!(
             timed(&english, text),
             [
                 ("from 9am for 1 hour".into(), TimeKind::TimeRange, "(T09,T10:00:00,PT1H)".into()),
-                ("2 business days".into(), TimeKind::Duration, "P2BD".into()),
+                (remainder.into(), TimeKind::Duration, timex.into()),
             ],
             "{text}"
         );

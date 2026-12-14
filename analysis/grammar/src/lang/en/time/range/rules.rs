@@ -154,12 +154,17 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("trange_from_for", RANGE, &[word("from"), node(TPOINT), word("for"), node(DUR)], b_from_clock_for),
     rr("trange_for_from", RANGE, &[word("for"), node(DUR), word("from"), node(TPOINT)], b_for_from_clock),
     rr(
-        "clock_working_dur_and",
+        "clock_working_dur_pair",
         CLOCK_WORKING_DUR,
-        &[node(DUR), opt_word(","), word("and"), node(DUR)],
+        &[node(DUR), opt_word(","), opt_word("and"), node(DUR)],
         b_clock_working_dur,
     ),
-    rr("clock_working_dur_comma", CLOCK_WORKING_DUR, &[node(DUR), word(","), node(DUR)], b_clock_working_dur),
+    rr(
+        "clock_working_dur_triple",
+        CLOCK_WORKING_DUR,
+        &[node(DUR), opt_word(","), opt_word("and"), node(DUR), opt_word(","), opt_word("and"), node(DUR)],
+        b_clock_working_dur,
+    ),
     rr(
         "trange_from_for_clock_working",
         RANGE,

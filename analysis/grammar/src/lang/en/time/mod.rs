@@ -90,7 +90,7 @@ pub(crate) const SET: Dim = Dim(NUMBER_DIMS + 35);
 pub(crate) const MODED: Dim = Dim(NUMBER_DIMS + 36);
 /// A separator inside a written date: `/`, `-`.
 pub(crate) const SEP: Dim = Dim(NUMBER_DIMS + 37);
-/// A clock duration followed by a working-day duration, used in clock ranges.
+/// A mixed clock and working-day duration written out of unit order.
 const CLOCK_WORKING_DUR: Dim = Dim(NUMBER_DIMS + 38);
 const DIMS: u16 = NUMBER_DIMS + 39;
 
