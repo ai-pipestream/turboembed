@@ -187,7 +187,7 @@ pub(crate) fn cue_parts(token: &str) -> Vec<(usize, &str)> {
 /// Up to three cue words before the value, oldest first, paired with their
 /// source starts. Invisible separators can join cue words inside a token
 /// or attach the last cue word to the value in the same token.
-fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, String)> {
+pub(crate) fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, String)> {
     let idx = toks.partition_point(|s| s.end <= before_start);
     let cue_prefix = toks.get(idx).filter(|s| s.start < before_start).and_then(|s| {
         src[s.start as usize..before_start as usize]
