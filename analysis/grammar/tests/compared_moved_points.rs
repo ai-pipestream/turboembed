@@ -59,7 +59,8 @@ fn an_english_head_bounds_the_moved_point() {
         ("over 3 days after christmas", "after", Some("2026-12-28T00:00"), None),
         ("at least 3 days after christmas", "since", Some("2026-12-28T00:00"), None),
         ("at most 2 weeks from today", "until", None, Some("2026-07-28T00:00")),
-        ("under 2 weeks from today", "before", None, Some("2026-07-28T00:00")),
+        ("under 2 weeks from today", "", Some("2026-07-15T00:00"), Some("2026-07-28T00:00")),
+        ("under 3 days ago", "after", Some("2026-07-12T00:00"), Some("2026-07-15T00:00")),
         ("at most 3 days before christmas", "since", Some("2026-12-22T00:00"), None),
         ("AT MOST 3 DAYS AGO", "since", back3, None),
     ] {

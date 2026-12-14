@@ -51,13 +51,13 @@ fn check(rows: &[Want<'_>]) {
 
 #[test]
 fn a_comparator_head_bounds_a_point_moved_into_the_past() {
-    use QueryComparisonOp::{Gte, Lt};
+    use QueryComparisonOp::{Gte, Lt, Range};
     let back3 = Some("2026-07-11T00:00");
     let after_back3 = Some("2026-07-12T00:00");
     check(&[
         // The reading these follow.
         ("more than 3 days ago", "3 days", Lt, None, back3),
-        ("less than 3 days ago", "3 days", Gte, back3, None),
+        ("less than 3 days ago", "3 days", Range, after_back3, Some("2026-07-15T00:00")),
         // At most three days back is that day or later.
         ("at most 3 days ago", "3 days", Gte, back3, None),
         ("up to 3 days ago", "3 days", Gte, back3, None),
@@ -87,16 +87,24 @@ fn a_comparator_head_bounds_a_point_moved_into_the_future() {
 
 #[test]
 fn other_heads_units_and_spanish_heads_read_the_same_way() {
-    use QueryComparisonOp::{Gt, Gte, Lt};
+    use QueryComparisonOp::{Gte, Lt, Range};
     check(&[
         ("AT MOST 3 DAYS AGO", "3 DAYS", Gte, Some("2026-07-11T00:00"), None),
         ("not over 3 days ago", "3 days", Gte, Some("2026-07-11T00:00"), None),
         ("a maximum of 3 days ago", "3 days", Gte, Some("2026-07-11T00:00"), None),
         ("at most 3 hours ago", "3 hours", Gte, Some("2026-07-13T21:00"), None),
-        // A strict upper bound on a clock move reads as `less than` does.
-        ("less than 3 hours ago", "3 hours", Gt, Some("2026-07-13T21:00"), None),
-        ("under 3 hours ago", "3 hours", Gt, Some("2026-07-13T21:00"), None),
-        ("under 2 weeks from today", "under 2 weeks from today", Lt, None, Some("2026-07-28T00:00")),
+        // A strict upper head is the window `less than` reads: up to now
+        // for a clock move, and between today and the moved day, neither
+        // included, for a calendar move from a named day.
+        ("less than 3 hours ago", "3 hours", Range, Some("2026-07-13T21:00"), Some("2026-07-14T00:00")),
+        ("under 3 hours ago", "3 hours", Range, Some("2026-07-13T21:00"), Some("2026-07-14T00:00")),
+        (
+            "under 2 weeks from today",
+            "under 2 weeks from today",
+            Range,
+            Some("2026-07-15T00:00"),
+            Some("2026-07-28T00:00"),
+        ),
         ("at least 3 days before christmas", "at least 3 days before christmas", Lt, None, Some("2026-12-23T00:00")),
         (
             "por lo menos 3 días después de hoy",

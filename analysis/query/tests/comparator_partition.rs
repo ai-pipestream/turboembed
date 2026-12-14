@@ -212,3 +212,68 @@ fn a_strict_clock_window_runs_up_to_now_or_from_now() {
         }
     }
 }
+
+/// `under`, `below`, `fewer than` and `lower than` are strict upper heads
+/// as `less than` is: each reads the window `less than` reads, and with
+/// `not` before it splits the days or instants on its side of the point
+/// with that negation, which takes the moved one.
+#[test]
+fn every_strict_upper_head_reads_the_window_and_splits_with_its_negation() {
+    use QueryComparisonOp::Range;
+    let noon = |s: &str| at(s) + 12 * HOUR;
+    let now = at("2026-07-14T00:00:00");
+    let day = |s: &str| Some(at(&format!("{s}T00:00:00")));
+    let window = |s: &str, e: &str| (Range, day(s), day(e), true, false);
+    let past = days("2026-05-01T00:00:00", "2026-07-14T00:00:00");
+    let future = days("2026-07-14T00:00:00", "2026-09-30T00:00:00");
+    let after_today = days("2026-07-15T00:00:00", "2026-09-30T00:00:00");
+    let tails = [
+        ("3 days ago", window("2026-07-12", "2026-07-15"), noon("2026-07-11T00:00:00"), &past),
+        ("2 weeks ago", window("2026-07-01", "2026-07-15"), noon("2026-06-30T00:00:00"), &past),
+        ("3 days from now", window("2026-07-14", "2026-07-17"), noon("2026-07-17T00:00:00"), &future),
+        ("3 days later", window("2026-07-14", "2026-07-17"), noon("2026-07-17T00:00:00"), &future),
+        ("3 days from today", window("2026-07-15", "2026-07-17"), noon("2026-07-17T00:00:00"), &after_today),
+        ("3 days after today", window("2026-07-15", "2026-07-17"), noon("2026-07-17T00:00:00"), &after_today),
+        (
+            "3 days after christmas",
+            window("2026-12-26", "2026-12-28"),
+            noon("2026-12-28T00:00:00"),
+            &days("2026-12-26T00:00:00", "2027-02-28T00:00:00"),
+        ),
+        (
+            "3 days before christmas",
+            window("2026-12-23", "2026-12-25"),
+            noon("2026-12-22T00:00:00"),
+            &days("2026-11-01T00:00:00", "2026-12-24T00:00:00"),
+        ),
+        (
+            "3 hours ago",
+            (Range, Some(now - 3 * HOUR), Some(now), false, true),
+            now - 3 * HOUR,
+            &quarters("2026-07-12T00:00:00", "2026-07-14T00:00:00"),
+        ),
+        (
+            "3 hours from now",
+            (Range, Some(now), Some(now + 3 * HOUR), true, false),
+            now + 3 * HOUR,
+            &quarters("2026-07-14T00:00:00", "2026-07-15T00:00:00"),
+        ),
+    ];
+    let mut failures = Vec::new();
+    for lang in LANGS {
+        let analyzer = analyzer(lang);
+        for (tail, want, moved, side) in &tails {
+            for head in ["under", "below", "fewer than", "lower than"] {
+                let (query, negation) = (format!("{head} {tail}"), format!("not {head} {tail}"));
+                let (h, n) = (bounds(&analyzer, lang, &query), bounds(&analyzer, lang, &negation));
+                if h != *want {
+                    failures.push(format!("{lang} `{query}`: {h:?}, want {want:?}"));
+                }
+                if side.iter().any(|&t| holds(&h, t) == holds(&n, t)) || holds(&h, *moved) || !holds(&n, *moved) {
+                    failures.push(format!("{lang} `{query}` / `{negation}`: no exact split ({h:?} / {n:?})"));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
