@@ -42,6 +42,9 @@ fn an_english_head_bounds_the_moved_point() {
         ("more than 3 days ago", "before", None, back3),
         ("over 3 days ago", "before", None, back3),
         ("at most 3 days ago", "since", back3, None),
+        ("at most the day before christmas", "until", None, Some("2026-12-24T00:00")),
+        ("at most 0 days ago", "since", Some("2026-07-14T00:00"), None),
+        ("at most 1 week and 0 days ago", "since", Some("2026-07-07T00:00"), None),
         ("up to 3 days ago", "since", back3, None),
         ("max 3 days ago", "since", back3, None),
         ("a maximum of 3 days ago", "since", back3, None),
@@ -72,6 +75,7 @@ fn a_spanish_head_bounds_the_moved_point() {
         ("por lo menos 3 días después de hoy", "since", Some("2026-07-17T00:00"), None),
         ("como máximo 2 semanas después de hoy", "until", None, Some("2026-07-28T00:00")),
         ("un máximo de 3 días antes de navidad", "since", Some("2026-12-22T00:00"), None),
+        ("como mínimo hace 0 días", "until", None, Some("2026-07-14T00:00")),
         ("como mínimo hace 3 días", "until", None, Some("2026-07-11T00:00")),
         ("Al Menos 3 Dias Despues De Hoy", "since", Some("2026-07-17T00:00"), None),
     ] {
@@ -93,6 +97,10 @@ fn other_heads_and_unmoved_points_keep_their_reading() {
         rows(&english, "greater than 3 days ago"),
         one("greater than 3 days ago", "after", Some("2026-07-11T00:00"), None)
     );
+    // A zero shift does not grant zero-length bare durations or recurrences.
+    for text in ["0 days", "every 0 days"] {
+        assert!(rows(&english, text).is_empty(), "{text}");
+    }
     let christmas = one("christmas", "", Some("2026-12-25T00:00"), None);
     assert_eq!(rows(&english, "at least christmas"), christmas);
 }

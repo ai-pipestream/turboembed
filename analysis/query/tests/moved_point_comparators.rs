@@ -161,3 +161,35 @@ fn negated_distance_heads_include_the_threshold() {
         ("not at least 3 days ago", "3 days", Gte, Some("2026-07-12T00:00"), None),
     ]);
 }
+
+#[test]
+fn an_adjacent_day_is_a_date_but_an_explicit_day_is_a_distance() {
+    use QueryComparisonOp::{Gte, Lt};
+    let eve = "at most the day before christmas";
+    let earliest = "at least the day before christmas";
+    let distance = "at most a day before christmas";
+    let after = "at most the day after christmas";
+    check(&[
+        (eve, eve, Lt, None, Some("2026-12-25T00:00")),
+        (earliest, earliest, Gte, Some("2026-12-24T00:00"), None),
+        (distance, distance, Gte, Some("2026-12-24T00:00"), None),
+        (after, after, Lt, None, Some("2026-12-27T00:00")),
+    ]);
+}
+
+#[test]
+fn a_zero_distance_keeps_its_direction_and_comparator() {
+    use QueryComparisonOp::{Gte, Lt};
+    let before = "at least 0 days before christmas";
+    let after = "at most 0 days after christmas";
+    check(&[
+        ("at most 0 days ago", "0 days", Gte, Some("2026-07-14T00:00"), None),
+        ("at most 0 hours ago", "0 hours", Gte, Some("2026-07-14T00:00"), None),
+        ("at most 0 days 2 hours ago", "0 days 2 hours", Gte, Some("2026-07-13T22:00"), None),
+        ("over 0 days ago", "0 days", Lt, None, Some("2026-07-14T00:00")),
+        (before, before, Lt, None, Some("2026-12-26T00:00")),
+        (after, after, Lt, None, Some("2026-12-26T00:00")),
+        ("at most 1 week and 0 days ago", "1 week and 0 days", Gte, Some("2026-07-07T00:00"), None),
+        ("como mínimo hace 0 días", "como mínimo hace 0 días", Lt, None, Some("2026-07-15T00:00")),
+    ]);
+}

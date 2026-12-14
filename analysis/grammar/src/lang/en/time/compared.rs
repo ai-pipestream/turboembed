@@ -41,14 +41,24 @@ fn compared(v: &[Value], c: &Ctx<'_>, n: usize) -> Option<Value> {
     if !modifier.is_none() || matches!(point.date, DateSpec::ShiftedWeekday { .. }) {
         return None;
     }
-    // A point no duration moved, or one moved both ways, has no
-    // distance for the head to bound.
     let parts = point.shift.parts();
+    let first = c.start + n;
+    // `the day before Christmas` names a date. Its internal one-day
+    // shift computes the date, so compare the date directly.
+    let adjacent = first + 2 < c.end
+        && c.word(first) == "the"
+        && c.word(first + 1) == "day"
+        && matches!(c.word(first + 2), "before" | "after");
     let past = if parts.is_empty() {
         return None;
-    } else if parts.iter().all(|&(_, k)| k < 0) {
+    } else if adjacent {
+        false
+    } else if parts.iter().all(|&(_, k)| k == 0) {
+        // Zero has no sign. Its direction comes from the move word.
+        (first..c.end).any(|i| matches!(c.word(i), "ago" | "before" | "hace" | "antes"))
+    } else if parts.iter().all(|&(_, k)| k <= 0) {
         true
-    } else if parts.iter().all(|&(_, k)| k > 0) {
+    } else if parts.iter().all(|&(_, k)| k >= 0) {
         false
     } else {
         return None;

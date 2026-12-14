@@ -491,6 +491,12 @@ where they choose a reading:
   before a point compares the point, and `min` alone is not read as a
   head here. A line break or a comma between the head and the point
   keeps them apart.
+  In `at most the day before Christmas`, the head bounds a date, so the
+  cutoff is December 24 inclusive. In `at most a day before Christmas`,
+  it bounds the distance and includes December 24 and later dates.
+  A written zero can be part of a move, including `1 week and 0 days
+  ago`. In `at most 0 days ago`, the word `ago` supplies the direction
+  and the bound starts today.
 - `weekly on Friday` and `each week on Friday` name the same recurring
   weekday as `every Friday`. A part of day belongs to its weekday, so
   `weekly on Monday morning` gives one set (`XXXX-WXX-1TMO`). Weekdays

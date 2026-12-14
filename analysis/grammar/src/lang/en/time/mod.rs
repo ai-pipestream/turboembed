@@ -91,7 +91,8 @@ pub(crate) const SET: Dim = Dim(NUMBER_DIMS + 35);
 pub(crate) const MODED: Dim = Dim(NUMBER_DIMS + 36);
 /// A separator inside a written date: `/`, `-`.
 pub(crate) const SEP: Dim = Dim(NUMBER_DIMS + 37);
-const DIMS: u16 = NUMBER_DIMS + 38;
+pub(crate) const SHIFT_LENGTH: Dim = Dim(NUMBER_DIMS + 38);
+const DIMS: u16 = NUMBER_DIMS + 39;
 
 // Flags on lexicon terms and pieces.
 /// An abbreviation (`Sept`), which may take a period.
