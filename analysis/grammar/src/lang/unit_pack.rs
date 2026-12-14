@@ -4,7 +4,7 @@
 //! tables ([`UnitWords`]).
 
 use crate::dec::Dec;
-use crate::engine::{Ctx, Dim, Entry};
+use crate::engine::{Ctx, Dim, Entry, Lexicon};
 use crate::unit::{
     CurrencyUnit, Generic, Information, Length, Per, Rate, Speed, Temperature, Unit, Volume, Weight,
     currency::{CODES, code},
@@ -101,6 +101,32 @@ pub(crate) fn raw<L: UnitWords>(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
         };
     }
     Some(Value::Unit(unit))
+}
+
+/// Whether a kelvin quantity may stand: one that ends in a bare `k` right
+/// after its amount (`300 K`) needs a temperature word within five words
+/// before it or three after it: one of `context`, a degree sign, or a
+/// scale word of `L` other than `k` (`convertir 200 K en fahrenheit`).
+/// Without one the `k` is the thousands of the number grammar (`5K`), as
+/// in English. A `k` after a degree (`5 °K`, `5 grados K`) is kelvin
+/// anywhere.
+pub(crate) fn kelvin_fits<L: UnitWords>(lexicon: &Lexicon, ctx: &Ctx<'_>, context: &[&str]) -> bool {
+    let last = ctx.end - 1;
+    if ctx.word(last) != "k" {
+        return true;
+    }
+    let names = |i: usize, unit: fn(&Word) -> bool| {
+        lexicon.lookup(ctx.word(i)).iter().any(|e| e.dim == RAW && L::WORDS.get(e.value as usize).is_some_and(unit))
+    };
+    if last > ctx.start && names(last - 1, |w| w.unit == Unit::Temperature(Temperature::Degree)) {
+        return true;
+    }
+    let scale = |w: &Word| {
+        w.word != "k"
+            && matches!(w.unit, Unit::Temperature(Temperature::Celsius | Temperature::Fahrenheit | Temperature::Kelvin))
+    };
+    (ctx.start.saturating_sub(5)..(ctx.end + 3).min(ctx.lexed.len()))
+        .any(|i| ctx.word(i) == "°" || context.contains(&ctx.word(i)) || names(i, scale))
 }
 
 /// A currency code. Codes that are also common words are codes only in
