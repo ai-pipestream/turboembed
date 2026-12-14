@@ -12,6 +12,7 @@
 //! phrase stays free text.
 
 use turbo_analysis::{Document, Span};
+use turbo_grammar::engine::paragraph_break_in;
 
 use crate::lang_model::with_lowercase;
 use crate::model::{FilterKind, QueryFilter};
@@ -47,17 +48,15 @@ fn is_vulgar(c: char) -> bool {
     matches!(c, '\u{BC}'..='\u{BE}' | '\u{2150}'..='\u{215E}')
 }
 
-fn is_inline_space(c: char) -> bool {
-    c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32)
-}
-
-/// Spaces on one line, and at least one.
+/// Whitespace, at least one character, with no paragraph break: words of
+/// one amount may sit on either side of a line break, as in a grammar
+/// mention.
 fn is_space(gap: &str) -> bool {
-    !gap.is_empty() && gap.chars().all(is_inline_space)
+    !gap.is_empty() && gap.chars().all(char::is_whitespace) && !paragraph_break_in(gap)
 }
 
-/// The amount that ends just before word `unit`, with only spaces after
-/// it.
+/// The amount that ends just before word `unit`, with only whitespace and
+/// no paragraph break after it.
 pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amount> {
     let word = |k: usize| &src[toks[k].range()];
     let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
@@ -65,8 +64,11 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
     let prev = unit.checked_sub(1);
     let tail_start = prev.map_or(0, |p| toks[p].end as usize);
     let tail = &src[tail_start..toks[unit].start as usize];
-    let lead = tail.len() - tail.trim_start_matches(is_inline_space).len();
-    let mark = tail[lead..].trim_end_matches(is_inline_space);
+    if paragraph_break_in(tail) {
+        return None;
+    }
+    let lead = tail.len() - tail.trim_start().len();
+    let mark = tail[lead..].trim_end();
     if !mark.is_empty() {
         let mut chars = mark.chars();
         let (Some(c), None) = (chars.next(), chars.next()) else { return None };
@@ -120,7 +122,7 @@ fn is_number_word(lower: &str) -> bool {
 
 /// The unit a half follows when the words that end at word `last` are
 /// `and a half`, `and half`, `y medio`, `y media`, `en een half` or `en
-/// half` on one line: the word before them.
+/// half`, with no paragraph break among them: the word before them.
 pub(super) fn unit_before_half(src: &str, toks: &[Span], last: usize) -> Option<usize> {
     let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);

@@ -19,6 +19,7 @@
 
 use turbo_analysis::{Document, Span};
 use turbo_analysis_layers::{Portion, TimeGrain, TimeKind};
+use turbo_grammar::engine::paragraph_break_in;
 use turbo_grammar::{DUTCH, DUTCH_TIMES, ENGLISH, ENGLISH_TIMES, Grammar, SPANISH, SPANISH_TIMES};
 
 use crate::lang_model::{is_despues, with_lowercase};
@@ -128,8 +129,9 @@ fn is_plain_day(filter: &QueryFilter, t: &TemporalFilter) -> bool {
 }
 
 /// Where the phrase moving the day at `start` starts, when the words
-/// before it read a length ending in a unit and the relation, all on one
-/// line, and either a comparison the grammar has a rule for before the
+/// before it read a length ending in a unit and the relation, with no
+/// paragraph break among them (one line break is part of the phrase, as
+/// in a grammar mention), and either a comparison the grammar has a rule for before the
 /// length or a written fraction of a day unit with no comparison.
 fn phrase_before(src: &str, toks: &[Span], start: u32) -> Option<u32> {
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
@@ -157,8 +159,7 @@ fn phrase_before(src: &str, toks: &[Span], start: u32) -> Option<u32> {
     }
     let first = comparison_before(src, toks, relation)
         .or_else(|| bare_length_before(src, toks, unit, relation, halved.is_some()))?;
-    let line_break = |c: char| turbo_unicode::whitespace::is_line_break(c as u32);
-    (!src[first as usize..start as usize].contains(line_break)).then_some(first)
+    (!paragraph_break_in(&src[first as usize..start as usize])).then_some(first)
 }
 
 /// Where the comparison starts when the words before the length ending
@@ -212,11 +213,15 @@ fn bare_length_before(src: &str, toks: &[Span], unit: usize, relation: usize, ha
     first.filter(|_| fraction)
 }
 
-/// Whether the filter is a length with a relation word right after it on
-/// one line: `1,5 week` in `1,5 week na vandaag`.
+/// Whether the filter is a length with a relation word right after it and
+/// no paragraph break between them: `1,5 week` in `1,5 week na vandaag`.
 fn may_precede_relation(src: &str, filter: &QueryFilter) -> bool {
     let FilterKind::Temporal(t) = &filter.kind else { return false };
-    let after = src[filter.span.end as usize..].trim_start_matches([' ', '\t']);
+    let rest = &src[filter.span.end as usize..];
+    let after = rest.trim_start();
+    if paragraph_break_in(&rest[..rest.len() - after.len()]) {
+        return false;
+    }
     let word = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
     t.kind == TimeKind::Duration && with_lowercase(word, has_bare_rule)
 }
@@ -231,7 +236,7 @@ fn is_time_word(lower: &str) -> bool {
 
 /// Where the day starts that the length `filter` moves through the
 /// relation right after it, when a time grammar has a word for that day
-/// and no filter reads it, all on one line: `vandaag` in `1,5 week na
+/// and no filter reads it, with no paragraph break: `vandaag` in `1,5 week na
 /// vandaag`, which a profile without the Dutch grammar does not read and
 /// the Dutch grammar refuses as a whole.
 fn unread_day_after(src: &str, toks: &[Span], filters: &[QueryFilter], filter: &QueryFilter) -> Option<u32> {
@@ -242,9 +247,8 @@ fn unread_day_after(src: &str, toks: &[Span], filters: &[QueryFilter], filter: &
         day += 1;
     }
     let word = *toks.get(day)?;
-    let line_break = |c: char| turbo_unicode::whitespace::is_line_break(c as u32);
     let read = filters.iter().any(|f| f.span.overlaps(word));
-    (is(day, is_time_word) && !read && !src[filter.span.end as usize..word.start as usize].contains(line_break))
+    (is(day, is_time_word) && !read && !paragraph_break_in(&src[filter.span.end as usize..word.start as usize]))
         .then_some(word.start)
 }
 
