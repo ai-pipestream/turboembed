@@ -1,9 +1,13 @@
 """Check mixed-precision placement on the DFC's DeBERTa layer names."""
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import MagicMock, patch
+
+import numpy as np
 
 from compile_deberta import (
-    attention_script, block10_residual, check_position_operands, check_residual, compile_model,
+    attention_script, feed_forward_residual, check_position_operands, check_residual, compile_model,
     feed_forward_script, segment_script,
 )
 from hef_compile import MODEL_SCRIPT
@@ -88,7 +92,7 @@ class AttentionScriptTest(unittest.TestCase):
     def test_block10_residual_requires_wide_inputs(self):
         layers = {"encoder/ew_add5": {"type": "ew_add", "original_names": ["/layers.9/feed_forward/Add"]},
                   "encoder/ew_add6": {"type": "ew_add", "original_names": ["/layers.9/output/Add"]}}
-        name = block10_residual(layers)
+        name = feed_forward_residual(layers, 10)
         self.assertEqual(name, "encoder/ew_add5")
         for params in ({}, {"precision_mode": "a8_w8_a16"}):
             layers[name]["quantization_params"] = params
@@ -98,12 +102,61 @@ class AttentionScriptTest(unittest.TestCase):
         check_residual(layers, name)
         layers["encoder/ew_add7"] = layers[name]
         with self.assertRaisesRegex(ValueError, "one block 10"):
-            block10_residual(layers)
+            feed_forward_residual(layers, 10)
         with self.assertRaisesRegex(ValueError, "one block 10"):
-            block10_residual({})
+            feed_forward_residual({}, 10)
         for target, stage, wide in [("hailo8", "prefix", True), ("hailo10h", None, False)]:
             with self.assertRaisesRegex(ValueError, "requires wide"):
                 compile_model(None, None, target, None, wide, stage, residual_16=True)
+
+    def test_block12_residual_is_separate_from_block10(self):
+        layers = {"encoder/ew_add60": {"type": "ew_add", "original_names": ["/layers.9/feed_forward/Add"]},
+                  "encoder/ew_add89": {"type": "ew_add", "original_names": ["/layers.11/output/Add"]}}
+        with self.assertRaisesRegex(ValueError, "one block 12"):
+            feed_forward_residual(layers, 12)
+        layers["encoder/ew_add90"] = {"type": "ew_add", "original_names": ["/layers.11/feed_forward/Add"]}
+        self.assertEqual(feed_forward_residual(layers, 12), "encoder/ew_add90")
+        self.assertEqual(feed_forward_residual(layers, 10), "encoder/ew_add60")
+        for target, stage, wide in [("hailo8", "prefix", True), ("hailo10h", None, False)]:
+            with self.assertRaisesRegex(ValueError, "requires wide"):
+                compile_model(None, None, target, None, wide, stage, block12_residual_16=True)
+
+    def test_both_residuals_are_requested_and_checked_after_optimization(self):
+        with TemporaryDirectory() as tmp, patch("compile_deberta.translate") as translate:
+            root = Path(tmp)
+            zeros = np.zeros((1, 2, 4), dtype=np.float32)
+            np.savez(root / "frames.npz", word_rows=zeros, attn_bias=zeros.reshape(1, 2, 2, 2),
+                     token_live=zeros, reference=zeros)
+            for target, segment, layers, blocks in (
+                ("hailo10h", None, encoder(12), range(12)),
+                ("hailo8", "suffix", six_blocks(6), range(6, 12)),
+            ):
+                layers = {k.replace("conv", "dense"): v for k, v in layers.items()} | shifted(blocks)
+                for block in (10, 12):
+                    layers[f"encoder/add{block}"] = {
+                        "type": "ew_add", "original_names": [f"/layers.{block - 1}/feed_forward/Add"],
+                        "quantization_params": {"precision_mode": "a16_w16_a16"},
+                    }
+                for narrow in (10, 12, None):
+                    runner = translate.return_value = MagicMock()
+                    runner.infer.return_value = zeros[:, None]
+                    runner.get_hn_dict.return_value = {"layers": layers}
+                    runner.compile.return_value = b"test"
+                    out = root / f"{target}-{narrow}"
+                    args = (None, root / "frames.npz", target, out, True, segment)
+                    if narrow:
+                        params = layers[f"encoder/add{narrow}"]["quantization_params"]
+                        params["precision_mode"] = "a8_w8_a16"
+                        with self.assertRaisesRegex(ValueError, f"16-bit .*add{narrow}"):
+                            compile_model(*args, residual_16=True, block12_residual_16=True)
+                        runner.compile.assert_not_called()
+                        params["precision_mode"] = "a16_w16_a16"
+                    else:
+                        compile_model(*args, residual_16=True, block12_residual_16=True)
+                        runner.compile.assert_called_once()
+                    script = runner.load_model_script.call_args.args[0].splitlines()
+                    for block in (10, 12):
+                        self.assertEqual(script.count(f"quantization_param(add{block}, precision_mode=a16_w16)"), 1)
 
     def test_reject_ambiguous_or_missing_products(self):
         layers = shifted(range(6))

@@ -426,3 +426,43 @@ latency or voting result follows from them.
 The [attention measurements](receipts/gliner-multi-v21-hailo8/attention.json)
 include firmware, input and artifact hashes, simulator outputs by block,
 and the counts outside tolerance. The full encoder remains unqualified.
+
+### Conditioning the last block
+
+Block 11 ends in LayerNorm. Each output row has the form
+`x = beta + gamma * z`, with `sum(z) = 0` in real arithmetic.
+Its projection onto `1 / gamma` is constant. Rounding the row breaks
+that equality. On the calibration frames, the median absolute cosine
+between that direction and the effective key weight for a query was
+0.9980 to 0.9996 across the twelve heads. Block 12 amplifies small errors
+along that direction.
+
+The experimental exporter removes the component of the key weights
+along this direction and puts its constant contribution in the bias.
+It then subtracts a shared key center. This changes the content scores
+by a constant per query, which softmax discards. The position-to-content
+term needs the subtracted contribution back at each relative offset.
+The content-to-position table is centered separately within each head,
+excluding the unused padding lane.
+
+`--condition-block12 center` uses the key at the LayerNorm bias as
+the center. `--condition-block12 balance` uses the mean projected key
+from the calibration rows. It also changes the basis of each head.
+The query and key use inverse transpose transforms so their dot product
+is preserved. A factorization of their second moments balances the two
+operands, and an orthogonal Hadamard transform distributes high-amplitude
+directions across the lanes. Both relative tables absorb the corresponding
+inverse transforms. This adds no matrix products at inference.
+
+Both options require `--fixed-shifts`. For the balanced trial the compiler
+settings are `--feed-forward-16 --block10-residual-16 --block12-residual-16`
+on the full 10H graph or the Hailo-8 suffix. The Hailo-8 prefix keeps
+`--feed-forward-16` alone. Each requested residual must actually use
+16-bit inputs and output after optimization.
+
+**Neither trial qualifies for serving.** These identities hold in real
+arithmetic. They do not reproduce every rounding operation of the FP32
+checkpoint. The normal exporter rejects the balanced graph on the first
+calibration frame, with three components outside tolerance. The separate
+measurement graphs were built for diagnosis only. No reference states,
+tolerances or deployment defaults changed.
