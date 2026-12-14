@@ -167,7 +167,9 @@ Rules include `veintidós kilómetros`, `metros cuadrados`, `pies cúbicos`,
 `188 millas por hora`, `10 Mb/s`, `6 pies y 3 pulgadas`, `5 libras y 8 onzas`,
 `37ºC`, `trece euros y cuarenta y cinco céntimos`, `15 USD 50`,
 `2,38 mil millones de dólares`, `C$ 16,4 millones` and `20 dólares por hora`.
-`Mb` and `MB` remain distinct. `º` requires a temperature scale or temperature
+`Mb` and `MB` remain distinct. `Tm` and `tm`, the common abbreviation of
+*tonelada métrica*, are the metric tonne; `TM`, all in capitals, is the
+trademark sign and no unit. `º` requires a temperature scale or temperature
 context, so ordinary ordinal indicators such as `3º` are not quantities.
 Currency country qualifiers follow the name, as in `dólares canadienses` or
 `francos suizos`. Generic dollars retain the existing USD convention; the

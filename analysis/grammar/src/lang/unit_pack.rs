@@ -29,6 +29,8 @@ pub(crate) const BARE: u8 = 1;
 pub(crate) const PREFIX: u8 = 2;
 /// A unit only in lowercase (`m`, not the `M` of a million).
 pub(crate) const LOWER: u8 = 4;
+/// A unit only with a lowercase letter (`Tm`, not the trademark sign `TM`).
+pub(crate) const NOT_CAPS: u8 = 8;
 
 /// A unit word of a language's lexicon.
 pub(crate) struct Word {
@@ -92,12 +94,16 @@ pub(crate) fn tonne(_: &[Value], _: &Ctx<'_>) -> Option<Value> {
 }
 
 /// A unit word, read as bytes when written with a capital `B` (`MB`),
-/// `o`, `oc`, `of` and `ok` only after `º`, and a [`LOWER`] word only when
-/// written without a capital.
+/// `o`, `oc`, `of` and `ok` only after `º`, a [`LOWER`] word only when
+/// written without a capital, and a [`NOT_CAPS`] word only when written
+/// with a lowercase letter.
 pub(crate) fn raw<L: UnitWords>(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let (i, flags) = v[0].term()?;
     let entry = L::WORDS.get(i as usize)?;
     if flags & LOWER != 0 && ctx.raw(ctx.start).chars().any(char::is_uppercase) {
+        return None;
+    }
+    if flags & NOT_CAPS != 0 && !ctx.raw(ctx.start).chars().any(char::is_lowercase) {
         return None;
     }
     if matches!(entry.word, "o" | "oc" | "of" | "ok") && !ctx.raw(ctx.start).starts_with('º') {

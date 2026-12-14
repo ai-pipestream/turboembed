@@ -71,6 +71,7 @@ pub(super) const WORDS: &[Word] = &[
     g("miligramo", Weight::Milligram),
     g("miligramos", Weight::Milligram),
     w("t", Unit::Weight(Weight::MetricTon), LOWER),
+    w("tm", Unit::Weight(Weight::MetricTon), NOT_CAPS),
     g("tonelada", Weight::MetricTon),
     g("toneladas", Weight::MetricTon),
     g("libra", Weight::Pound),
