@@ -107,6 +107,22 @@ by length in bytes, then score, fewer rule applications, earlier start
 and lower rule index, and taken greedily when they overlap none taken
 before. The result is the same for the same text and grammar.
 
+Before time candidates are sorted, a longer candidate that reads a day
+range's last day with a time of day gives that day back to the range: in
+`de lunes a viernes a las 5 de la tarde` and `monday to friday at 5 in
+the afternoon`, the reading `viernes a las 5 de la tarde` would otherwise
+win on length and leave the range its first day only. That candidate
+then starts at the first lexeme after the range and reads only its time
+(`a las 5 de la tarde`, 17:00 on no date), so the range and the time are
+two mentions. The last day may be moved to a week of its own (`monday to
+next friday`, `de lunes a este viernes`) while the candidate holds only
+its weekday. A candidate that carries the range's own end cue with its
+time (`hasta el viernes a las 5` in `desde el lunes hasta el viernes a
+las 5`) is dropped instead. A day with a clock and no range before it
+(`viernes a las 5 de la tarde`, `hasta el viernes a las 5`) is unchanged,
+and so is a range the grammar reserves (`reserve_time`), which settles
+the time after it itself.
+
 Because the outputs are chosen separately, the number of a percentage is
 also a number, and `forty two and a third` holds the ordinal `third` as
 well as the number 42.333…, as the Recognizers-Text models report them.
@@ -830,7 +846,14 @@ middle wants its start said alike (`de las 5 a las 7`), so `martes 4 a
 las siete` is a day and a time. Like the English keep, the context
 checks drop a candidate that spans a web-address chunk the lexer
 skipped, so `mañana https://x.example/a por la tarde` reads as `mañana`
-and `por la tarde`. Both bounds can name the hour unit.
+and `por la tarde`.
+
+When an article introduces a bare hour, it must be `la` or `las`, as in
+`hoy a la 1` and `cada día a las 15`. In `desde el 15` and `del 15 al 20`
+the numbers do not name hours. A named time can take its own article,
+so `desde el mediodía hasta las 15` runs from noon to 15:00.
+
+Both bounds can name the hour unit.
 `De las 9 horas a las 14 horas`, `desde las 9 horas hasta las 14 horas`
 and `entre las 9 horas y las 14 horas` each give one five-hour range.
 In `pasó de las 9 horas a las 14 horas de espera`, the numbers measure
