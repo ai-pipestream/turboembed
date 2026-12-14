@@ -90,7 +90,9 @@ impl OnePassQueryBuilder {
         self
     }
 
-    /// Sets the [`NumberNotation`] for money and quantity extraction.
+    /// Sets the one [`NumberNotation`] for money and quantity extraction, in
+    /// place of the language's default (`LatinEu` with a `LatinUs` second
+    /// reading for `es` and `nl`, `LatinUs` otherwise).
     pub fn with_number_notation(mut self, notation: NumberNotation) -> Self {
         self.profile_builder = self.profile_builder.with_number_notation(notation);
         self

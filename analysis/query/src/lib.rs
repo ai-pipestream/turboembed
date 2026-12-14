@@ -24,6 +24,7 @@ mod extract;
 mod lang_model;
 mod last_verb;
 pub mod model;
+mod notation_fallback;
 pub mod one_pass;
 mod one_pass_filters;
 mod one_pass_temporal;
@@ -320,6 +321,9 @@ impl SequentialBuilder {
 pub(crate) struct QueryCursorNumericAnnotator {
     pub(crate) money: turbo_numeric::MoneyExtractor,
     pub(crate) quantity: turbo_numeric::QuantityExtractor,
+    /// The notation for a numeral `money` and `quantity` do not read:
+    /// [`notation_fallback`].
+    pub(crate) secondary: Option<(turbo_numeric::MoneyExtractor, turbo_numeric::QuantityExtractor)>,
     pub(crate) temporal: turbo_numeric::TemporalExtractor,
 }
 
@@ -438,7 +442,7 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
             let mut m_cnt = 0usize;
             if money_cue {
                 let mut sm = turbo_analysis_layers::Money::new(view.id());
-                self.money.scan(sub_text, &mut sm);
+                notation_fallback::scan_money(&self.money, self.secondary.as_ref().map(|s| &s.0), sub_text, &mut sm);
                 m_cnt = sm.spans.len();
                 for (ix, sp) in sm.spans.iter() {
                     let m = sm.get(ix);
@@ -450,7 +454,8 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
             }
             if qty_cue && m_cnt < d_cnt {
                 let mut sq = turbo_analysis_layers::Quantities::new(view.id());
-                self.quantity.scan(sub_text, &mut sq);
+                let secondary = self.secondary.as_ref().map(|s| &s.1);
+                notation_fallback::scan_quantities(&self.quantity, secondary, sub_text, &mut sq);
                 for (ix, sp) in sq.spans.iter() {
                     let q = sq.get(ix);
                     quantities.push(turbo_analysis_layers::QuantityMention {
@@ -479,8 +484,10 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
     }
 
     fn config_hash(&self) -> u64 {
+        let secondary = self.secondary.as_ref().map_or([0, 0], |(m, q)| [m.config_hash(), q.config_hash()]);
         [self.money.config_hash(), self.quantity.config_hash(), self.temporal.config_hash()]
             .into_iter()
+            .chain(secondary)
             .fold(turbo_analysis::Fnv1a::new(), |mut h, v| {
                 h.u64(v);
                 h
