@@ -3,6 +3,7 @@
 //! `locate()` offset tests for `turbo_structure::pipestream`.
 
 mod declared_geometry;
+mod grid_and_cells;
 mod merge_from;
 mod pipeline_chunk;
 mod provenance_and_cells;

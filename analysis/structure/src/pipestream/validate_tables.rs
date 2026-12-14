@@ -130,6 +130,15 @@ fn resolve_span_dim(
     Ok(span_i32 as u8)
 }
 
+/// Resolves a cell's `(row_span, col_span)` from its declared spans and end offsets.
+fn cell_spans(self_ref: &str, raw: &RawTableCell) -> Result<(u8, u8), PipestreamError> {
+    let (sr, sc) = (raw.start_row_offset_idx, raw.start_col_offset_idx);
+    Ok((
+        resolve_span_dim(self_ref, "row", sr, raw.row_span, raw.has_row_span, raw.end_row_offset_idx, raw.has_end_row)?,
+        resolve_span_dim(self_ref, "col", sc, raw.col_span, raw.has_col_span, raw.end_col_offset_idx, raw.has_end_col)?,
+    ))
+}
+
 /// Pre-scans every declared table and picture tabular chart in `doc` so
 /// multi-table dimension amplification fails before allocating any grid buffers.
 pub(super) fn check_document_table_budget(doc: &RawDocument) -> Result<(), PipestreamError> {
@@ -268,10 +277,7 @@ fn place_raw_cell(
     if sr < 0 || sc < 0 {
         return Err(bad(self_ref, format!("negative cell coordinate ({sr}, {sc})")));
     }
-    let r_span =
-        resolve_span_dim(self_ref, "row", sr, raw.row_span, raw.has_row_span, raw.end_row_offset_idx, raw.has_end_row)?;
-    let c_span =
-        resolve_span_dim(self_ref, "col", sc, raw.col_span, raw.has_col_span, raw.end_col_offset_idx, raw.has_end_col)?;
+    let (r_span, c_span) = cell_spans(self_ref, raw)?;
     if let Some((gr, gc)) = fallback_pos {
         let existing = grid.occupied.get(gr * nc + gc).copied().unwrap_or(u32::MAX);
         if existing != u32::MAX {
@@ -376,6 +382,56 @@ fn validate_table_dims(
     Ok((num_rows, num_cols, slots, has_wire_cells))
 }
 
+/// With `table_cells` populated the cells are placed from that list, and each
+/// grid entry is read as a view of the cell covering its slot: its ref must
+/// resolve, and its coordinates, span, ref, text and bbox must match that
+/// cell. An uncovered slot may hold only an empty `1x1` entry. A grid entry
+/// is never a second cell source, so it claims no ref.
+fn check_grid_against_cells(pcx: TablePlaceCx<'_>, nc: usize, grid: &GridOccupancy) -> Result<(), PipestreamError> {
+    let self_ref = pcx.self_ref;
+    for (r, row) in pcx.data.grid.iter().enumerate() {
+        for (c, raw) in row.iter().enumerate() {
+            let raw_ref = raw.ref_item.as_deref().filter(|s| !s.is_empty());
+            if let Some(rf) = raw_ref {
+                resolve_item_ref(pcx.doc, self_ref, rf)?;
+            }
+            let (row_start, col_start) = (raw.start_row_offset_idx, raw.start_col_offset_idx);
+            let (r_span, c_span) = cell_spans(self_ref, raw)?;
+            // A default-positioned 1x1 entry sits at its grid slot, as in a grid-only table.
+            let slot = (r as i32, c as i32);
+            let start =
+                if (row_start, col_start, r_span, c_span) == (0, 0, 1, 1) { slot } else { (row_start, col_start) };
+            let declared = (start.0, start.1, r_span, c_span);
+            let covering = grid.occupied[r * nc + c];
+            if covering == u32::MAX {
+                if raw_ref.is_none()
+                    && trim_ws(&raw.text).is_empty()
+                    && raw.bbox.is_none()
+                    && declared == (slot.0, slot.1, 1, 1)
+                {
+                    continue;
+                }
+                return Err(bad(
+                    self_ref,
+                    format!("grid entry at ({r}, {c}) is not empty, but no table_cells cell covers that slot"),
+                ));
+            }
+            let anchor = &grid.placed[covering as usize];
+            if declared != (i32::from(anchor.row_ix), i32::from(anchor.col_ix), anchor.row_span, anchor.col_span) {
+                return Err(bad(
+                    self_ref,
+                    format!(
+                        "grid entry at ({r}, {c}) declares cell ({}, {}) span ({r_span}, {c_span}), but table_cells places cell ({}, {}) span ({}, {}) there",
+                        start.0, start.1, anchor.row_ix, anchor.col_ix, anchor.row_span, anchor.col_span
+                    ),
+                ));
+            }
+            check_grid_repeat(self_ref, (r, c), anchor, raw)?;
+        }
+    }
+    Ok(())
+}
+
 fn resolve_placed_grid(
     pcx: TablePlaceCx<'_>,
     slots: usize,
@@ -392,18 +448,21 @@ fn resolve_placed_grid(
         covered_slots: 0,
         placed: Vec::with_capacity(wire_cap.min(slots)),
     };
+    for (r, row) in data.grid.iter().enumerate() {
+        if row.len() > nc {
+            return Err(bad(
+                pcx.self_ref,
+                format!("table grid row {r} has {} cells, exceeding num_cols {nc}", row.len()),
+            ));
+        }
+    }
     if !data.table_cells.is_empty() {
         for raw in &data.table_cells {
             place_raw_cell(pcx, raw, None, &mut grid, refs, claimed)?;
         }
+        check_grid_against_cells(pcx, nc, &grid)?;
     } else {
         for (r, row) in data.grid.iter().enumerate() {
-            if row.len() > nc {
-                return Err(bad(
-                    pcx.self_ref,
-                    format!("table grid row {r} has {} cells, exceeding num_cols {nc}", row.len()),
-                ));
-            }
             for (c, raw) in row.iter().enumerate() {
                 place_raw_cell(pcx, raw, Some((r, c)), &mut grid, refs, claimed)?;
             }
