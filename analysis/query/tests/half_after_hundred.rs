@@ -20,8 +20,11 @@ fn analyzer(language: &str) -> OnePassQueryAnalyzer {
 /// milliseconds.
 type Row = (String, QueryComparisonOp, String);
 
+/// The filters and the free text of a query.
+type Reading = (Vec<Row>, String);
+
 /// Each filter of `query` with the free text left over.
-fn rows(language: &str, query: &str) -> (Vec<Row>, String) {
+fn rows(language: &str, query: &str) -> Reading {
     let plan = analyzer(language).analyze(query).unwrap();
     for pair in plan.filters.windows(2) {
         assert!(pair[0].span.end <= pair[1].span.start, "{query}: overlapping filters {:?}", plan.filters);
@@ -42,7 +45,7 @@ fn rows(language: &str, query: &str) -> (Vec<Row>, String) {
     (rows, plan.free_text)
 }
 
-fn check(cases: &[(&str, &str, (Vec<Row>, String))]) {
+fn check(cases: &[(&str, &str, Reading)]) {
     let mut failures = Vec::new();
     for (language, query, want) in cases {
         let got = rows(language, query);
@@ -53,11 +56,11 @@ fn check(cases: &[(&str, &str, (Vec<Row>, String))]) {
     assert!(failures.is_empty(), "{} wrong:\n{}", failures.len(), failures.join("\n"));
 }
 
-fn free(text: &str) -> (Vec<Row>, String) {
+fn free(text: &str) -> Reading {
     (Vec::new(), text.to_owned())
 }
 
-fn one(query: &str, op: QueryComparisonOp, amount: &str) -> (Vec<Row>, String) {
+fn one(query: &str, op: QueryComparisonOp, amount: &str) -> Reading {
     (vec![(query.to_owned(), op, amount.to_owned())], String::new())
 }
 
