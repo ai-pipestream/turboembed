@@ -4,12 +4,12 @@
 //! local-only, never redistributable, and the import says so.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use turbo_bundle::import::{self, Options};
 
-use crate::support::{json, scratch, tiny_bert};
+use crate::support::{json, scratch, tiny_bert, tiny_deberta};
 
 fn edit(path: &Path, f: impl FnOnce(&mut Value)) {
     let mut v = json(path);
@@ -20,15 +20,21 @@ fn edit(path: &Path, f: impl FnOnce(&mut Value)) {
 /// The small BERT's checkpoint changed by `change`, imported with
 /// `opts`: the error, once it is clear nothing was left behind.
 fn refused(name: &str, opts: &Options, change: impl FnOnce(&Path)) -> String {
+    refused_from(tiny_bert, name, opts, change)
+}
+
+/// [`refused`] with the checkpoint `ckpt` puts together.
+fn refused_from(ckpt: fn(&Path) -> PathBuf, name: &str, opts: &Options, change: impl FnOnce(&Path)) -> String {
     let d = scratch(&format!("refused-{name}")).until_exit();
-    let ckpt = tiny_bert(&d);
+    let ckpt = ckpt(&d);
     change(&ckpt);
     let out = d.join("bundle");
     let err = import::import(&ckpt, &out, opts).err().unwrap_or_else(|| panic!("{name}: imported"));
+    let kept = ckpt.file_name().unwrap();
     let left: Vec<String> = fs::read_dir(&d)
         .unwrap()
+        .filter(|e| e.as_ref().unwrap().file_name() != kept)
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|n| n != "tiny-bert")
         .collect();
     assert!(left.is_empty(), "{name}: a refused import left {left:?}");
     err.to_string()
@@ -43,8 +49,16 @@ fn a_family_or_head_the_core_does_not_run_is_refused() {
     let none = Options::default();
     let err = refused("gpt2", &none, |c| edit(&c.join("config.json"), |v| v["model_type"] = "gpt2".into()));
     assert_names(&err, "\"gpt2\"");
-    let err = refused("deberta", &none, |c| edit(&c.join("config.json"), |v| v["model_type"] = "deberta-v2".into()));
-    assert_names(&err, "turbo-bundle deberta-convert");
+    // A BERT config called DeBERTa-v2 states none of the switches the
+    // DeBERTa kernels compute; a DeBERTa that turns one off is refused by
+    // the switch's name, and neither writes anything.
+    let err =
+        refused("bert-as-deberta", &none, |c| edit(&c.join("config.json"), |v| v["model_type"] = "deberta-v2".into()));
+    assert_names(&err, "relative_attention");
+    let err = refused_from(tiny_deberta, "deberta-own-keys", &none, |c| {
+        edit(&c.join("config.json"), |v| v["share_att_key"] = false.into())
+    });
+    assert_names(&err, "share_att_key");
     let err = refused("classifier", &none, |c| {
         edit(&c.join("config.json"), |v| v["architectures"] = json!(["BertForSequenceClassification"]))
     });

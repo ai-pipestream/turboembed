@@ -2,6 +2,8 @@
 //! and containment spines, KB entity linking, and relational cue widening) for
 //! [`crate::OnePassQueryAnalyzer`] (`#2339`).
 
+mod places;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -37,7 +39,18 @@ pub(crate) fn build_structured_filters(
         let value_span = f.span;
         match &f.kind {
             FilterKind::Temporal(t) => {
-                let (span, value_span, comparison, adjusted) = enrich_temporal(src, &src_tokens, value_span, t.clone());
+                let free = places::cue_start(src, &src_tokens, base, value_span);
+                let (span, value_span, comparison, adjusted) = if f.evidence.instance.as_deref()
+                    == Some(crate::extract::ES_TIMES)
+                    && crate::one_pass_temporal::recovered_day(doc, value_span, t)
+                {
+                    (value_span, value_span, QueryComparisonOp::Range, t.clone())
+                } else {
+                    let Some(bound) = enrich_temporal(src, &src_tokens[free..], value_span, t.clone()) else {
+                        continue;
+                    };
+                    bound
+                };
                 out.push(StructuredFilterPlan {
                     span,
                     value_span,
@@ -78,7 +91,7 @@ pub(crate) fn build_structured_filters(
                 });
             }
             FilterKind::Place(p) => {
-                let span = widen_place_preposition(src, &src_tokens, value_span);
+                let span = places::widen_place_preposition(src, &src_tokens, value_span);
                 let (bbox, spine_path) = lookup_place_geo(doc, value_span, p);
                 out.push(StructuredFilterPlan {
                     span,
@@ -183,7 +196,7 @@ pub(crate) fn cue_parts(token: &str) -> Vec<(usize, &str)> {
 /// Up to three cue words before the value, oldest first, paired with their
 /// source starts. Invisible separators can join cue words inside a token
 /// or attach the last cue word to the value in the same token.
-fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, String)> {
+pub(crate) fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, String)> {
     let idx = toks.partition_point(|s| s.end <= before_start);
     let cue_prefix = toks.get(idx).filter(|s| s.start < before_start).and_then(|s| {
         src[s.start as usize..before_start as usize]
@@ -476,15 +489,6 @@ pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Sp
         return (Span::new(at as u32, val_span.end), op);
     }
     (val_span, QueryComparisonOp::Eq)
-}
-
-fn widen_place_preposition(src: &str, toks: &[Span], val_span: Span) -> Span {
-    if let (Some((sp1, w1)), _, _) = prev_tokens(src, toks, val_span.start)
-        && matches!(w1.to_ascii_lowercase().as_str(), "in" | "at" | "near" | "around" | "within")
-    {
-        return Span::new(sp1.start, val_span.end);
-    }
-    val_span
 }
 
 fn convert_money_ecb(

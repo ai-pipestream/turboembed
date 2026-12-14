@@ -301,4 +301,54 @@ mod light {
         assert_eq!(training.list_teachers(ListTeachersRequest {}).await.unwrap_err().code(), Code::Unimplemented);
         s.stop().await;
     }
+
+    /// A directory holding `files` and nothing else, removed when dropped.
+    fn package(name: &str, files: &[&str]) -> turbo_scratch::Scratch {
+        let dir = std::env::temp_dir().join(format!("turbo-light-package-{}-{name}", std::process::id()));
+        let dir = turbo_scratch::Scratch::at(dir);
+        std::fs::create_dir_all(dir.path()).unwrap();
+        for f in files {
+            let path = dir.path().join(f);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"{}").unwrap();
+        }
+        dir
+    }
+
+    /// The start error of a light server given `dir` as its one model.
+    async fn load_error(dir: &Path) -> String {
+        let s =
+            Server::start("127.0.0.1:0".parse().unwrap(), vec![model(dir, 1)], MAX, Default::default()).await.unwrap();
+        let e = s.load().await.unwrap_err();
+        s.stop().await;
+        e
+    }
+
+    /// A GLiNER or GLiNER2 package is refused by the build's name, as a
+    /// full-only flag is; a directory that is neither still has no bundle.
+    #[tokio::test]
+    async fn a_package_of_a_full_only_head_is_refused_naming_the_build() {
+        let gliner = package("gliner", &["gliner.json"]);
+        let gliner2 = package("gliner2", &["added_tokens.json", "encoder/deberta.json"]);
+        let hybrid = package("hybrid", &["manifest.json", "gliner.json"]);
+        let cases: [(&turbo_scratch::Scratch, &str, &str); 3] = [
+            (&gliner, "a GLiNER package", "a GLiNER2 package"),
+            (&gliner2, "a GLiNER2 package", "a GLiNER package"),
+            (&hybrid, "a GLiNER package", "a GLiNER2 package"),
+        ];
+        for (dir, kind, other) in cases {
+            let e = load_error(dir.path()).await;
+            assert!(e.contains("TURBO_E_UNSUPPORTED_TASK"), "{e}");
+            assert!(e.contains("the kserve-lite build does not serve this; it needs the full turbo-kserve"), "{e}");
+            assert!(e.contains(kind) && !e.contains(other), "expected {kind} and not {other}: {e}");
+            assert!(e.contains(dir.path().to_str().unwrap()), "{e}");
+        }
+        // Half a GLiNER2 package is no package, and nothing is no bundle.
+        for files in [&["encoder/deberta.json"][..], &[]] {
+            let dir = package(&format!("none-{}", files.len()), files);
+            let e = load_error(dir.path()).await;
+            assert!(e.contains("TURBO_E_BUNDLE_NOT_FOUND") && e.contains("no manifest.json"), "{e}");
+            assert!(!e.contains("kserve-lite"), "{e}");
+        }
+    }
 }
