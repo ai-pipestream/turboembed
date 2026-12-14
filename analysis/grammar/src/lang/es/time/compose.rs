@@ -161,4 +161,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_in_since", DT, &[word("en"), node(DUR), word("desde"), node(ADPOINT)], |v, c| {
         en::b_after(&[v[0], *v.last()?], c)
     }),
+    // `a partir de` moves a holiday forward as `después de` does: `3 días
+    // a partir de navidad`.
+    rr("dt_from_hol", DT, &[node(DUR), word("a"), word("partir"), node(DE), node(HOL)], en::b_after),
 ];
