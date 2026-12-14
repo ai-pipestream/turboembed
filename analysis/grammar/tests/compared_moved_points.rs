@@ -110,3 +110,10 @@ fn other_heads_and_unmoved_points_keep_their_reading() {
     let christmas = one("christmas", "", Some("2026-12-25T00:00"), None);
     assert_eq!(rows(&english, "at least christmas"), christmas);
 }
+
+#[test]
+fn explicit_zero_shifts_name_the_reference_date() {
+    let expected =
+        ["0 days ago", "in 0 years"].map(|s| (s.to_owned(), String::new(), Some(local("2026-07-14T00:00")), None));
+    assert_eq!(rows(&TimeAnnotator::english(), "0 days ago and in 0 years."), expected);
+}
