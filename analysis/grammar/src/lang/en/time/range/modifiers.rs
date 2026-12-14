@@ -521,7 +521,6 @@ fn day_move(c: &Ctx<'_>, v: &[Value]) -> Option<(Point, Duration)> {
 
 pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     past_cue_hyphen(c, c.start)?;
-    crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
     let (point, shift) = day_move(c, v)?;
     let point = Point { shift, ..point };
     emit(c, TimeValue::Point { point, modifier: Modifier::relation(Relation::Since), clip: false })
@@ -543,7 +542,10 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
     if after && d.parts().iter().all(|(u, _)| u.is_clock()) && d.millis() > 0 && d.millis() % 1000 == 0 {
         let midnight = Clock::new(0, 0, 0, Shown::Hour, Meridiem::Day)?;
         let start = Point { time: TimeOfDay::Clock(midnight), ..point };
-        return emit(c, TimeValue::range(Range::For { start, length: d }));
+        return emit(
+            c,
+            TimeValue::Range { range: Range::For { start, length: d }, modifier: Modifier::relation(Relation::Before) },
+        );
     }
     // Into the past the length runs the other way, so the moved day the
     // window stops short of lands before the point, as `more than` puts it.

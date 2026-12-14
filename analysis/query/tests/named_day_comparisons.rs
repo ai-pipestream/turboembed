@@ -98,3 +98,17 @@ fn an_empty_clock_window_does_not_expose_the_day_inside() {
         }
     }
 }
+
+#[test]
+fn a_joined_negation_before_a_day_includes_the_moved_day() {
+    for lang in ["en", "es"] {
+        let a = analyzer(lang);
+        for text in ["no less than 3 days before christmas", "no menos de 3 días antes de navidad"] {
+            let expected = (QueryComparisonOp::Lt, None, Some(at("2026-12-23T00:00")), true, false);
+            assert_eq!(bounds(&a, text), expected);
+            for sep in ["\u{2060}", "\u{feff}"] {
+                assert_eq!(bounds(&a, &text.replacen(' ', sep, 1)), expected);
+            }
+        }
+    }
+}

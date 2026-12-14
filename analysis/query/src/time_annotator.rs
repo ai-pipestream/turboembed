@@ -428,8 +428,10 @@ impl Annotator for QueryTimeAnnotator {
             if text.as_bytes().get(byte_hi) == Some(&b'.') && meridiem_ends_at(text, byte_hi) {
                 byte_hi += 1;
             }
-            // Joined time relations can be negated after parsing. A comparison
-            // needs its negation in the grammar to select the right window.
+            // UAX #29 keeps the cue and relation in one token. Give the
+            // grammar only the relation, as for a separate negation cue,
+            // unless the token's own words are a comparison cue: then
+            // the grammar needs the negation to see that cue at all.
             let joined_at = |idx: usize| joined_negation(token(idx)).map(|relation| starts[idx] as usize + relation);
             let joined_idx =
                 [Some(tok_lo), tok_lo.checked_sub(1)].into_iter().flatten().find(|&i| joined_at(i).is_some());
@@ -566,9 +568,7 @@ impl Annotator for QueryTimeAnnotator {
                 m.span = Span::new(start, end);
                 out.push(m);
             };
-            let sub = crate::move_head::find_comparisons(&text[offset as usize..parse_end], |input| {
-                self.inner.find(input, view.id(), r)
-            });
+            let sub = self.inner.find(&text[offset as usize..parse_end], view.id(), r);
             for (ix, span) in sub.spans.iter() {
                 let (start, end) = (span.start + offset, span.end + offset);
                 if let Some(operand) = crate::one_pass_filters::refused_sign_operand(text, start, end) {

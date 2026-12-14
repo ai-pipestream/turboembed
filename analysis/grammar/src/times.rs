@@ -33,7 +33,7 @@ pub struct TimeAnnotator {
     reference: Option<DateTime>,
     zones: Option<crate::time::zone::Region>,
     include_end_day: bool,
-    keep_empty_windows: bool,
+    query_windows: bool,
     pool: Mutex<Vec<Parser>>,
 }
 
@@ -44,13 +44,13 @@ impl TimeAnnotator {
             reference: None,
             zones: None,
             include_end_day: false,
-            keep_empty_windows: false,
+            query_windows: false,
             pool: Mutex::new(Vec::new()),
         }
     }
 
     fn for_queries(grammar: &'static dyn Grammar) -> Self {
-        Self { keep_empty_windows: true, ..Self::new(grammar) }
+        Self { query_windows: true, ..Self::new(grammar) }
     }
 
     pub fn english() -> TimeAnnotator {
@@ -200,11 +200,11 @@ impl TimeAnnotator {
             }
             let Some(value) = parser.times().get(&m.value) else { continue };
             let relative = depends_on_reference(&value);
-            let Some(r) = resolve(&value, now) else {
+            let Some(mut r) = resolve(&value, now) else {
                 // An empty strict window owns the whole query phrase. Otherwise
                 // a numeric layer could turn "less than 1 day from today" into
                 // the open-ended bound "from today".
-                if self.keep_empty_windows && matches!(value, TimeValue::Range { range: Range::Toward { .. }, .. }) {
+                if self.query_windows && matches!(value, TimeValue::Range { range: Range::Toward { .. }, .. }) {
                     times.push(TimeMention {
                         span: Span::new(m.start, m.end),
                         kind: TimeKind::DateRange,
@@ -220,6 +220,15 @@ impl TimeAnnotator {
                 }
                 continue;
             };
+            // A leading negation can be in a separate token. Keep the
+            // strict edge of a named-day window so it can be inverted
+            // just like a window measured from now.
+            if self.query_windows
+                && let TimeValue::Range { range: Range::Toward { length, .. }, .. } = value
+            {
+                let edge = if length.millis() < 0 { Relation::After } else { Relation::Before };
+                r.modifier = Modifier::relation(edge);
+            }
             // Match selection: only an explicit clock can consume a zone.
             let zone = self.zones.and_then(|region| crate::time::zone::for_clock(text, m.start, m.end, value, region));
             let offsets = zone.and_then(|z| crate::time::zone::Offsets::for_resolution(&r, z.zone, reference));
@@ -378,8 +387,8 @@ impl Annotator for TimeAnnotator {
         if self.zones.is_some() {
             hash.bytes(b"line-break-zones-and-refused-offset-fields");
         }
-        if self.keep_empty_windows {
-            hash.bytes(b"keep-empty-windows");
+        if self.query_windows {
+            hash.bytes(b"query-window-bounds");
         }
         if self.include_end_day {
             hash.bytes(b"inclusive-end-day");
