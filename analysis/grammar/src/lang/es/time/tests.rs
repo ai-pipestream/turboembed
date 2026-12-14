@@ -59,6 +59,8 @@ fn clock_times() {
 
 #[test]
 fn dates() {
+    assert_eq!(one("31 de set. de 2026"), "31 de set. de 2026|date|2026-09-31|");
+    assert_eq!(one("set. de 2026"), "set. de 2026|daterange|2026-09|");
     assert_eq!(one("31 de abril de 2026"), "31 de abril de 2026|date|2026-04-31|");
     assert_eq!(one("El 2 de febrero de 1990 nació"), "2 de febrero de 1990|date|1990-02-02|");
     assert_eq!(one("Vivo en la calle 5 de mayo"), "5 de mayo|date|XXXX-05-05|");

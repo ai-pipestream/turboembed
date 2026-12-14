@@ -32,12 +32,12 @@ pub(super) fn b_dm(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 /// With an explicit `de`, keep the whole date even when the calendar
 /// cannot resolve it. Otherwise `31 de abril de 2026` becomes April 2026.
-/// MDAY already bounds the day to 1..=31. Retain the shared word checks
+/// MDAY already bounds the day to 1..=31. Keep the spelled-day restriction
 /// for ambiguous abbreviations such as `mar`.
 pub(super) fn b_day_de_month(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let (month, flags) = term(&v[2]);
-    if flags & crate::lang::es::time::AMBIG != 0 {
-        return en::b_md_day_month(&[v[0], v[2]], c);
+    if flags & crate::lang::es::time::AMBIG != 0 && term(&v[0]).1 & crate::lang::en::time::SPELLED != 0 {
+        return None;
     }
     let month = u8::try_from(month).ok()?;
     let day = u8::try_from(term(&v[0]).0).ok()?;

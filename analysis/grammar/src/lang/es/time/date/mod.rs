@@ -21,6 +21,15 @@ use crate::lang::es::time::{
 };
 use crate::lang::es::{INT, ORD, TENS};
 
+/// Keep the unresolved day whole so a relation or range cannot swallow
+/// it and hide a valid endpoint or expose a nested month or year.
+pub(super) fn impossible_day(value: &Value, ctx: &Ctx<'_>) -> bool {
+    let Some(DateSpec::Cal { month, day: 31, .. }) = crate::lang::en::time::date_of(ctx, value) else {
+        return false;
+    };
+    month != 0 && en::cal(YearRef::Any, i64::from(month), 31, 0).is_none()
+}
+
 mod builders;
 use builders::*;
 
