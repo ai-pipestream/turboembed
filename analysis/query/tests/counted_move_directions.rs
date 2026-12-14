@@ -1,8 +1,9 @@
 //! Counted moves beyond whole days forward: a move back (`3 to 5 days
 //! before today`, `3 to 5 days ago`, `de 3 a 5 días antes de hoy`, `hace
 //! de 3 a 5 días`) is the mirror window, a move in clock units counts
-//! from the day's 00:00 or from the clock (`3 to 5 hours from today`,
-//! `3 to 5 hours from 5pm`), a reversed pair reads as the ordered one and
+//! from the day's 00:00 or from the clock (`3 to 5 hours from tomorrow`,
+//! `3 to 5 hours from 5pm`), and from now when the day is today (`3 to 5
+//! hours from today`), a reversed pair reads as the ordered one and
 //! a fraction of a day moves by its exact length. Each window ends at the
 //! end of the unit the farther count lands in, as a whole-day window ends
 //! at the end of its last day.
@@ -42,6 +43,19 @@ fn rows(analyzer: &OnePassQueryAnalyzer, query: &str) -> (Vec<Row>, String) {
 }
 
 fn check(cases: &[(&str, i64, i64)]) {
+    check_with(analyzer, cases);
+}
+
+/// The analyzer at 2026-07-14T15:20, where now and today's 00:00 differ.
+fn mid_day(lang: &str) -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder()
+        .with_default_language(lang)
+        .with_reference_datetime(DateTime::parse("2026-07-14T15:20:00").unwrap())
+        .build()
+        .unwrap()
+}
+
+fn check_with(analyzer: fn(&str) -> OnePassQueryAnalyzer, cases: &[(&str, i64, i64)]) {
     let mut wrong = Vec::new();
     for lang in ["en", "es"] {
         let analyzer = analyzer(lang);
@@ -92,6 +106,30 @@ fn a_counted_move_in_clock_units_counts_from_the_day_start_or_the_clock() {
         ("3 to 5 hours ago", at("2026-07-13T19:00"), at("2026-07-13T22:00")),
         ("hace de 3 a 5 horas", at("2026-07-13T19:00"), at("2026-07-13T22:00")),
     ]);
+}
+
+/// From today a move in clock units counts from now, as `3 to 5 hours
+/// ago` does, while any other day and a move in days keep their 00:00.
+#[test]
+fn a_counted_move_in_clock_units_from_today_counts_from_now() {
+    let (from_now, back) =
+        ((at("2026-07-14T18:20"), at("2026-07-14T21:20")), (at("2026-07-14T10:20"), at("2026-07-14T13:20")));
+    check_with(
+        mid_day,
+        &[
+            ("3 to 5 hours from today", from_now.0, from_now.1),
+            ("3 to 5 hours after today", from_now.0, from_now.1),
+            ("between 3 and 5 hours from today", from_now.0, from_now.1),
+            ("5 to 3 hours from today", from_now.0, from_now.1),
+            ("de 3 a 5 horas después de hoy", from_now.0, from_now.1),
+            ("entre 3 y 5 horas después de hoy", from_now.0, from_now.1),
+            ("3 to 5 minutes from today", at("2026-07-14T15:23"), at("2026-07-14T15:26")),
+            ("3 to 5 hours before today", back.0, back.1),
+            ("3 to 5 hours ago", back.0, back.1),
+            ("3 to 5 hours from tomorrow", at("2026-07-15T03:00"), at("2026-07-15T06:00")),
+            ("3 to 5 days from today", at("2026-07-17T00:00"), at("2026-07-20T00:00")),
+        ],
+    );
 }
 
 #[test]
