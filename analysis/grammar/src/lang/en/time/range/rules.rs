@@ -129,6 +129,32 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         &[word("between"), node(AMOUNT), word("and"), node(AMOUNT), node(UNIT), word("ago")],
         |v, c| counted_ago(c, &v[0], &v[1], &v[2]),
     ),
+    // A counted move opened by `from` is the same window, as `from monday
+    // to friday` is `monday to friday`: `from 3 to 5 days from today`.
+    rr(
+        "range_from_counts_after",
+        RANGE,
+        &[word("from"), node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("after"), node(DPOINT)],
+        |v, c| counted_move(c, &v[0], &v[2], &v[3], v.last()?, false),
+    ),
+    rr(
+        "range_from_counts_from",
+        RANGE,
+        &[word("from"), node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("from"), node(DPOINT)],
+        |v, c| counted_move(c, &v[0], &v[2], &v[3], v.last()?, false),
+    ),
+    rr(
+        "range_from_counts_before",
+        RANGE,
+        &[word("from"), node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("before"), node(DPOINT)],
+        |v, c| counted_move(c, &v[0], &v[2], &v[3], v.last()?, true),
+    ),
+    rr(
+        "range_from_counts_ago",
+        RANGE,
+        &[word("from"), node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("ago")],
+        |v, c| counted_ago(c, &v[0], &v[2], &v[3]),
+    ),
     // Clock ranges.
     rr("trange", TRANGE, &[node(TPOINT), node(TO), node(TPOINT)], b_trange),
     rr("trange_from", TRANGE, &[word("from"), node(TPOINT), node(TO), node(TPOINT)], b_trange),

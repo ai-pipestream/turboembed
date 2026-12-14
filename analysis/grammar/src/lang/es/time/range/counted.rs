@@ -1,5 +1,5 @@
-//! Counted moves: `de 3 a 5 días después de hoy`, `entre 3 y 5 días a
-//! partir de hoy`, `de 3 a 5 días antes de hoy`, `hace de 3 a 5 días`. The
+//! Counted moves: `de 3 a 5 días después de hoy`, `desde 3 a 5 días
+//! después de hoy`, `entre 3 y 5 días a partir de hoy`, `de 3 a 5 días antes de hoy`, `hace de 3 a 5 días`. The
 //! range runs from where the nearer count moves the point to the end of
 //! where the farther one does, or the mirror window for a move back.
 
@@ -13,10 +13,23 @@ pub(super) const COUNTS_DESPUES: &[Item] =
     &[node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("despues"), node(DE), node(ADPOINT)];
 pub(super) const DE_COUNTS_DESPUES: &[Item] =
     &[word("de"), node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("despues"), node(DE), node(ADPOINT)];
+pub(super) const DESDE_COUNTS_DESPUES: &[Item] =
+    &[word("desde"), node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("despues"), node(DE), node(ADPOINT)];
 pub(super) const COUNTS_A_PARTIR: &[Item] =
     &[node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("a"), word("partir"), node(DE), node(ADPOINT)];
 pub(super) const DE_COUNTS_A_PARTIR: &[Item] =
     &[word("de"), node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("a"), word("partir"), node(DE), node(ADPOINT)];
+pub(super) const DESDE_COUNTS_A_PARTIR: &[Item] = &[
+    word("desde"),
+    node(AMOUNT),
+    node(TO),
+    node(AMOUNT),
+    node(UNIT),
+    word("a"),
+    word("partir"),
+    node(DE),
+    node(ADPOINT),
+];
 pub(super) const ENTRE_COUNTS_DESPUES: &[Item] =
     &[word("entre"), node(AMOUNT), word("y"), node(AMOUNT), node(UNIT), word("despues"), node(DE), node(ADPOINT)];
 pub(super) const ENTRE_COUNTS_A_PARTIR: &[Item] = &[
@@ -35,6 +48,8 @@ pub(super) const COUNTS_ANTES: &[Item] =
     &[node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("antes"), node(DE), node(ADPOINT)];
 pub(super) const DE_COUNTS_ANTES: &[Item] =
     &[word("de"), node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("antes"), node(DE), node(ADPOINT)];
+pub(super) const DESDE_COUNTS_ANTES: &[Item] =
+    &[word("desde"), node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("antes"), node(DE), node(ADPOINT)];
 pub(super) const ENTRE_COUNTS_ANTES: &[Item] =
     &[word("entre"), node(AMOUNT), word("y"), node(AMOUNT), node(UNIT), word("antes"), node(DE), node(ADPOINT)];
 pub(super) const HACE_COUNTS: &[Item] = &[word("hace"), node(AMOUNT), node(TO), node(AMOUNT), node(UNIT)];

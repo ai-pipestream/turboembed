@@ -21,8 +21,9 @@ use super::{
 mod counted;
 use counted::{
     COUNTS_A_PARTIR, COUNTS_ANTES, COUNTS_DESPUES, DE_COUNTS_A_PARTIR, DE_COUNTS_ANTES, DE_COUNTS_DESPUES,
-    ENTRE_COUNTS_A_PARTIR, ENTRE_COUNTS_ANTES, ENTRE_COUNTS_DESPUES, HACE_COUNTS, HACE_DE_COUNTS, HACE_ENTRE_COUNTS,
-    counts, counts_back, entre_counts, entre_counts_back, hace_counts, hace_entre_counts,
+    DESDE_COUNTS_A_PARTIR, DESDE_COUNTS_ANTES, DESDE_COUNTS_DESPUES, ENTRE_COUNTS_A_PARTIR, ENTRE_COUNTS_ANTES,
+    ENTRE_COUNTS_DESPUES, HACE_COUNTS, HACE_DE_COUNTS, HACE_ENTRE_COUNTS, counts, counts_back, entre_counts,
+    entre_counts_back, hace_counts, hace_entre_counts,
 };
 
 mod invalid_iso;
@@ -344,12 +345,15 @@ static BEFORE_STARTING: &[Rule] = &[
     // A counted move: `de 3 a 5 días después de hoy`.
     rr("range_counts_despues", RANGE, COUNTS_DESPUES, counts),
     rr("range_de_counts_despues", RANGE, DE_COUNTS_DESPUES, counts),
+    rr("range_desde_counts_despues", RANGE, DESDE_COUNTS_DESPUES, counts),
     rr("range_counts_a_partir", RANGE, COUNTS_A_PARTIR, counts),
     rr("range_de_counts_a_partir", RANGE, DE_COUNTS_A_PARTIR, counts),
+    rr("range_desde_counts_a_partir", RANGE, DESDE_COUNTS_A_PARTIR, counts),
     rr("range_entre_counts_despues", RANGE, ENTRE_COUNTS_DESPUES, entre_counts),
     rr("range_entre_counts_a_partir", RANGE, ENTRE_COUNTS_A_PARTIR, entre_counts),
     rr("range_counts_antes", RANGE, COUNTS_ANTES, counts_back),
     rr("range_de_counts_antes", RANGE, DE_COUNTS_ANTES, counts_back),
+    rr("range_desde_counts_antes", RANGE, DESDE_COUNTS_ANTES, counts_back),
     rr("range_entre_counts_antes", RANGE, ENTRE_COUNTS_ANTES, entre_counts_back),
     rr("range_hace_counts", RANGE, HACE_COUNTS, hace_counts),
     rr("range_hace_de_counts", RANGE, HACE_DE_COUNTS, hace_counts),
