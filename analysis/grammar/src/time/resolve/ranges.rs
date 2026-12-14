@@ -119,6 +119,8 @@ fn coarse(g: TimeGrain) -> bool {
     matches!(g, TimeGrain::Month | TimeGrain::Quarter | TimeGrain::Half | TimeGrain::Year)
 }
 
+mod moved_days;
+
 fn between(
     start: &Point,
     se: Edge,
@@ -127,7 +129,7 @@ fn between(
     now: DateTime,
 ) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
     if !start.shift.is_zero() || !end.shift.is_zero() {
-        return clock_range(start, end, now);
+        return moved_days::moved_day_range(start, se, end, ee, now).or_else(|| clock_range(start, end, now));
     }
     if let (Some(cs), Some(ce)) = (date_choice(start, now), date_choice(end, now)) {
         let gs = if start.time == TimeOfDay::Now { TimeGrain::Day } else { start.date.grain()? };

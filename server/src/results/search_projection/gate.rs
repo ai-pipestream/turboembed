@@ -20,7 +20,7 @@ use std::collections::{HashMap, HashSet};
 use turbo_analysis::{Document, Key, KeyId, Layer, View, ViewId};
 use turbo_analysis_layers::{
     Aspects, Boilerplate, Categories, Chunks, Containment, Dependencies, DocumentDate, Entities, Lemmas, Modality,
-    Money, Pii, Quantities, Sentences, Stems, Temporals, TextQuality, Times, TokenGraph, Tokens,
+    Money, Pii, Quantities, Sentences, SpanQuality, Stems, Temporals, TextQuality, Times, TokenGraph, Tokens,
 };
 use turbo_entity_linker::LinkedEntities;
 use turbo_geo::Locations;
@@ -92,6 +92,7 @@ fn own_views(doc: &Document) -> HashMap<KeyId, ViewId> {
     own::<Noise>(doc, &mut views);
     own::<Artifacts>(doc, &mut views);
     own::<TextQuality>(doc, &mut views);
+    own::<SpanQuality>(doc, &mut views);
     views
 }
 

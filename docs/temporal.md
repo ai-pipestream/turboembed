@@ -131,7 +131,7 @@ deterministic rules in `turbo-numeric` and `turbo-grammar`, projected by
   mention in `Temporals` (`turbo:temporal`: `Day`, `Week`, `Month`, `Quarter`
   and `Year`, whether `Absolute` or `Relative`) to `"date"`, aligned to
   `Tokens`.
-- `times_to_entities`, `times_to_entities_with`, `times_to_entities_in_text`
+- `times_to_entities`, `times_to_entities_with`,
   and `RuleEntityProjector::times` project `Times` (`turbo:times`, written by
   `TimeAnnotator` in `analysis/grammar/src/times.rs`) according to
   `TimeEntityFilter`:
@@ -139,14 +139,18 @@ deterministic rules in `turbo-numeric` and `turbo-grammar`, projected by
     `TimeKind::DateRange` to `"date"`, `TimeKind::Time` and
     `TimeKind::TimeRange` to `"time"`, and `TimeKind::DateTime` and
     `TimeKind::DateTimeRange` to `"time"` (or `"date"` / skipped via
-    `DateTimeEntityKind`), while skipping `TimeKind::Duration` and
-    `TimeKind::Set`. When source text is available (`times_to_entities_in_text`
-    and `RuleEntityProjector::times`), composite `<date> at <time>`
-    `DateTime` / `DateTimeRange` spans (`2026-07-14 at 9:30am`) are split at
-    `" at "` into a `"date"` prefix and a `"time"` suffix.
+    `DateTimeEntityKind`), while skipping `TimeKind::Duration`,
+    `TimeKind::TimeZone`, and `TimeKind::Set`.
   - `TimeEntityFilter::TimesOnly` and `TimeEntityFilter::ClockTimesOnly`
     project only time-of-day mentions to `"time"` when `"date"` spans are
-    already supplied by `Temporals`.
+    already supplied by `Temporals`. In `AnalyzeDocumentProgressive`
+    ([grpc-analysis.md](grpc-analysis.md)), `turbo-namefind:rule-entities`
+    retains `Times` date mentions with no overlapping `Temporals` twin (such
+    as `tomorrow` or `next Friday`) and splits composite `DateTime` /
+    `DateTimeRange` mentions (around overlapping `Temporals` spans, across
+    ISO `T`-joined timestamps such as `2026-03-15T15:30:00Z`, or into separate
+    date and clock spans when unpaired such as `tomorrow at 3:30 PM`) so both
+    `"date"` and `"time"` entities project cleanly.
   - `TimeEntityFilter::DatesOnly` projects only `TimeKind::Date` and
     `TimeKind::DateRange` to `"date"`.
 - `RuleEntityProjector` preserves the upstream layer's provenance

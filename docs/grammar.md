@@ -107,6 +107,22 @@ by length in bytes, then score, fewer rule applications, earlier start
 and lower rule index, and taken greedily when they overlap none taken
 before. The result is the same for the same text and grammar.
 
+Before time candidates are sorted, a longer candidate that reads a day
+range's last day with a time of day gives that day back to the range: in
+`de lunes a viernes a las 5 de la tarde` and `monday to friday at 5 in
+the afternoon`, the reading `viernes a las 5 de la tarde` would otherwise
+win on length and leave the range its first day only. That candidate
+then starts at the first lexeme after the range and reads only its time
+(`a las 5 de la tarde`, 17:00 on no date), so the range and the time are
+two mentions. The last day may be moved to a week of its own (`monday to
+next friday`, `de lunes a este viernes`) while the candidate holds only
+its weekday. A candidate that carries the range's own end cue with its
+time (`hasta el viernes a las 5` in `desde el lunes hasta el viernes a
+las 5`) is dropped instead. A day with a clock and no range before it
+(`viernes a las 5 de la tarde`, `hasta el viernes a las 5`) is unchanged,
+and so is a range the grammar reserves (`reserve_time`), which settles
+the time after it itself.
+
 Because the outputs are chosen separately, the number of a percentage is
 also a number, and `forty two and a third` holds the ordinal `third` as
 well as the number 42.333…, as the Recognizers-Text models report them.
@@ -444,8 +460,34 @@ where they choose a reading:
   midnight as the exclusive end and measure the duration between the
   numeric bounds. The TIMEX names the endpoints. For example, `monday to
   friday` includes Friday and `from may to july` ends on August 1.
-  Explicit boundaries (`to the start of july`), relative periods (`to
-  next week`) and ranges stated as a duration keep their resolved bounds.
+  Explicit boundaries (`to the start of july`) and ranges stated as a
+  duration keep their resolved bounds.
+- A relative period that is the upper bound of a query range takes in the
+  whole period: the bound moves to the period's end, and the half-open
+  filter ends at the start of the following period. This holds for every
+  period unit the grammar reads from the reference (day, week, weekend,
+  fortnight, month, quarter, year and decade; a relative century such as
+  `this century` is not read yet) and for `to`, `until`, `through` and
+  `between ... and`
+  in English, Spanish and Dutch. With Tuesday 2026-07-14 as the reference
+  and ISO weeks from Monday, `from last week to next week` runs from
+  2026-07-06 up to 2026-07-27 (Monday 07-06 through Sunday 07-26),
+  `from july 1 to next week` ends on 07-27 and `from today to next month`
+  ends on 2026-09-01. As an open upper bound in a query, `until`, `till`,
+  `hasta` and `tot` before such a period include it too: `until next
+  week`, `hasta la próxima semana` and `tot volgende week` end before
+  07-27, and `until tomorrow` before 07-16. A lower bound stays at the
+  period's start (`from next week` and `since next week` start on 07-20),
+  `before next week`, `antes de la próxima semana` and `voor volgende
+  week` stay strictly before 07-20, and `next week` on its own is 07-20
+  up to 07-27. A named date or a clock after `until` (`until july 20`,
+  `until tomorrow 3pm`) and an explicit edge (`until the start of next
+  week`) keep their bound at the start. Document annotation keeps the
+  Recognizers-Text reading, where `until next week` is before the week
+  starts; the query grammars (`TimeAnnotator::english_for_queries`,
+  `spanish_for_queries` and `dutch_for_queries`) apply this rule. Search
+  engines round date math the same way: an upper bound up to the end of
+  its unit and a lower bound down to its start.
 - A day said after `end of the day` or `eod` is the day that ends: `end
   of the day tomorrow`, `eod on monday` and `the end of the day july 20`
   each give that day's last second, as `end of tomorrow` does. A week or
@@ -453,6 +495,15 @@ where they choose a reading:
   day's second half, 12:00 to midnight, as `later` is: `late tomorrow`
   is not `end of tomorrow`. `late` before a longer period keeps its end
   portion (`late july`).
+- A day moved by days, weeks, months or years can bound a day range:
+  `from today to 9 days from today`, `between 3 days ago and tomorrow`
+  and `de hoy a 9 días a partir de hoy` each run to the end of the last
+  day. A moved bound moves each reading of its day, so `from july 1 to 3
+  days after july 10` keeps one year on both sides. A range that ends
+  before it starts names nothing, as `from tomorrow to yesterday` does.
+  A move in hours, minutes or seconds is no day bound. In a Spanish
+  query, a cue after `<número> <unidad>` moves that duration, so it does
+  not split a range before it the way a cue after a day range does.
 - The end of a day reached by a move is that day's last second, with
   second grain: `end of 3 days from today`, `end of 2 weeks from
   today`, `end of the day 3 days from today` and `3 days from the end
@@ -795,7 +846,14 @@ middle wants its start said alike (`de las 5 a las 7`), so `martes 4 a
 las siete` is a day and a time. Like the English keep, the context
 checks drop a candidate that spans a web-address chunk the lexer
 skipped, so `mañana https://x.example/a por la tarde` reads as `mañana`
-and `por la tarde`. Both bounds can name the hour unit.
+and `por la tarde`.
+
+When an article introduces a bare hour, it must be `la` or `las`, as in
+`hoy a la 1` and `cada día a las 15`. In `desde el 15` and `del 15 al 20`
+the numbers do not name hours. A named time can take its own article,
+so `desde el mediodía hasta las 15` runs from noon to 15:00.
+
+Both bounds can name the hour unit.
 `De las 9 horas a las 14 horas`, `desde las 9 horas hasta las 14 horas`
 and `entre las 9 horas y las 14 horas` each give one five-hour range.
 `A partir de` opens a day range as `desde` does: `a partir de hoy hasta
