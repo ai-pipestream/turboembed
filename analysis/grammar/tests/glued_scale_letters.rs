@@ -1,8 +1,8 @@
-//! A capital `G` glued to its digits with no currency sign beside it is
-//! a name (`5G`, `4G`, the mobile networks, or `10G`, the Ethernet
-//! speed), not a billion, and like any digits glued to a word it reads no
-//! number. Spaced (`5 G`) or by a currency sign (`$5G`,
-//! `5G€`) it stays a billion. `K` and `M` keep their glued scale (`100K`,
+//! A capital `G` glued to a number below 10 with no currency sign beside
+//! it is a mobile network generation (`5G`, `4G`, `2.5G`), not a billion,
+//! and like any digits glued to a word it reads no number. Spaced (`5 G`),
+//! by a currency sign (`$5G`, `5G€`) or after 10 or more (`10G`, as the
+//! Recognizers-Text number specification reads it) it stays a billion. `K` and `M` keep their glued scale (`100K`,
 //! `5M`), the usual way to write a count of thousands or millions.
 
 use turbo_grammar::{
@@ -38,7 +38,7 @@ fn found(grammar: &'static dyn Grammar, text: &str, output: Output) -> Vec<Strin
 #[test]
 fn a_glued_g_alone_is_no_billion() {
     for (lang, grammar) in GRAMMARS {
-        for text in ["5G", "la rete 5G", "4G", "5G.", "(5G)", "LTE/5G", "10G", "2.5G"] {
+        for text in ["5G", "la rete 5G", "4G", "5G.", "(5G)", "LTE/5G", "2.5G", "6G"] {
             assert_eq!(found(grammar, text, Output::Number), Vec::<String>::new(), "{lang}: {text}");
             assert_eq!(found(grammar, text, Output::Quantity), Vec::<String>::new(), "{lang}: {text}");
         }
@@ -48,7 +48,12 @@ fn a_glued_g_alone_is_no_billion() {
 #[test]
 fn a_spaced_g_or_one_by_a_currency_sign_is_a_billion() {
     for (lang, grammar) in GRAMMARS {
-        for (text, number) in [("5 G", "5 G = 5000000000"), ("$5G", "5G = 5000000000"), ("5G€", "5G = 5000000000")] {
+        for (text, number) in [
+            ("5 G", "5 G = 5000000000"),
+            ("$5G", "5G = 5000000000"),
+            ("5G€", "5G = 5000000000"),
+            ("10G", "10G = 10000000000"),
+        ] {
             assert_eq!(found(grammar, text, Output::Number), [number], "{lang}: {text}");
         }
         for (text, quantity) in [
