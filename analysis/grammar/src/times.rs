@@ -521,7 +521,8 @@ mod tests {
             assert_eq!(bound(&query, text), (Relation::Until, None, day(27)), "{text}");
         }
         let query = TimeAnnotator::english_for_queries();
-        assert_eq!(bound(&query, "until july 20"), (Relation::Before, None, day(20)));
+        assert_eq!(bound(&query, "until july 20"), (Relation::Until, None, day(21)));
+        assert_eq!(bound(&TimeAnnotator::english(), "until july 20"), (Relation::Before, None, day(20)));
         assert_eq!(bound(&query, "until the start of next week"), (Relation::Before, None, day(20)));
     }
 

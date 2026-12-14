@@ -2,7 +2,9 @@
 //! `until`, `till`, `hasta` or `tot`, takes in the whole period: the
 //! filter ends at the start of the following period. A lower bound stays at
 //! the period's start, and `before`, `antes de` and `voor` stay strictly
-//! before it. Reference: Tuesday 2026-07-14, ISO weeks from Monday.
+//! before it. The same cues, and `by`, take in a named day, and the cues
+//! but not `by` a named month or year too, so `until X` and `to X` agree.
+//! Reference: Tuesday 2026-07-14, ISO weeks from Monday.
 
 use turbo_analysis_layers::Relation;
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
@@ -179,8 +181,8 @@ fn dutch_upper_bounds_take_in_the_whole_relative_period() {
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
-/// Lower bounds, `before`, a period on its own, an explicit start and a
-/// named date keep their readings.
+/// Lower bounds, `before`, `by` before a relative period, a period on its
+/// own, an explicit start and a clock keep their readings.
 #[test]
 fn lower_bounds_strict_bounds_and_lone_periods_are_unchanged() {
     for (lang, rows) in [
@@ -190,8 +192,9 @@ fn lower_bounds_strict_bounds_and_lone_periods_are_unchanged() {
                 ("before next week", "before next week", Lt, None, MON_20, Before),
                 ("by next week", "by next week", Lt, None, MON_20, Before),
                 ("until the start of next week", "until the start of next week", Lt, None, MON_20, Before),
-                ("until july 20", "until july 20", Lt, None, MON_20, Before),
-                ("until next friday", "until next friday", Lt, None, Some("2026-07-24T00:00"), Before),
+                ("until tomorrow 3pm", "until tomorrow 3pm", Lt, None, Some("2026-07-15T15:00"), Before),
+                ("by tomorrow", "by tomorrow", Lt, None, Some("2026-07-15T00:00"), Before),
+                ("before july 20", "before july 20", Lt, None, MON_20, Before),
                 ("from next week", "from next week", Gte, MON_20, None, Since),
                 ("since next week", "since next week", Gte, MON_20, None, Since),
                 ("next week", "next week", Range, MON_20, MON_27, Whole),
@@ -211,7 +214,7 @@ fn lower_bounds_strict_bounds_and_lone_periods_are_unchanged() {
                 ("antes de la próxima semana", "antes de la próxima semana", Lt, None, MON_20, Before),
                 ("desde la próxima semana", "desde la próxima semana", Gte, MON_20, None, Since),
                 ("la próxima semana", "la próxima semana", Range, MON_20, MON_27, Whole),
-                ("hasta julio", "hasta julio", Lt, None, JUL_01, Before),
+                ("antes del 20 de julio", "antes del 20 de julio", Lt, None, MON_20, Before),
             ][..],
         ),
         (
@@ -220,12 +223,82 @@ fn lower_bounds_strict_bounds_and_lone_periods_are_unchanged() {
                 ("voor volgende week", "voor volgende week", Lt, None, MON_20, Before),
                 ("vanaf volgende week", "vanaf volgende week", Gte, MON_20, None, Since),
                 ("volgende week", "volgende week", Range, MON_20, MON_27, Whole),
-                ("tot juli", "tot juli", Lt, None, JUL_01, Before),
-                ("tot augustus", "tot augustus", Lt, None, AUG_01, Before),
+                ("voor 20 juli", "voor 20 juli", Lt, None, MON_20, Before),
             ][..],
         ),
     ] {
         let misses = misses(lang, rows);
         assert!(misses.is_empty(), "{}", misses.join("\n"));
     }
+}
+
+const JUL_21: Option<&str> = Some("2026-07-21T00:00");
+const SAT_18: Option<&str> = Some("2026-07-18T00:00");
+const SAT_25: Option<&str> = Some("2026-07-25T00:00");
+const Y2028: Option<&str> = Some("2028-01-01T00:00");
+
+#[test]
+fn until_takes_in_a_named_day_month_or_year() {
+    let rows: &[Want] = &[
+        ("until july 20", "until july 20", Lt, None, JUL_21, Until),
+        ("till july 20", "till july 20", Lt, None, JUL_21, Until),
+        ("Until July 20", "Until July 20", Lt, None, JUL_21, Until),
+        ("until july 20th 2026", "until july 20th 2026", Lt, None, JUL_21, Until),
+        ("until july 20, please", "until july 20", Lt, None, JUL_21, Until),
+        ("until\njuly 20", "until\njuly 20", Lt, None, JUL_21, Until),
+        ("until friday", "until friday", Lt, None, SAT_18, Until),
+        ("until next friday", "until next friday", Lt, None, SAT_25, Until),
+        ("until july", "until july", Lt, None, AUG_01, Until),
+        ("until 2027", "until 2027", Lt, None, Y2028, Until),
+        ("until week 31", "until week 31", Lt, None, Some("2026-08-03T00:00"), Until),
+        ("by friday", "by friday", Lt, None, SAT_18, Until),
+        ("by july 20", "by july 20", Lt, None, JUL_21, Until),
+        ("By Next Friday", "By Next Friday", Lt, None, SAT_25, Until),
+    ];
+    let misses = misses("en", rows);
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+#[test]
+fn hasta_and_tot_take_in_a_named_day_month_or_year() {
+    let mut all = Vec::new();
+    for (lang, rows) in [
+        (
+            "es",
+            &[
+                ("hasta el 20 de julio", "hasta el 20 de julio", Lt, None, JUL_21, Until),
+                ("Hasta El 20 De Julio", "Hasta El 20 De Julio", Lt, None, JUL_21, Until),
+                ("hasta el viernes", "hasta el viernes", Lt, None, SAT_18, Until),
+                ("hasta julio", "hasta julio", Lt, None, AUG_01, Until),
+                ("hasta 2027", "hasta 2027", Lt, None, Y2028, Until),
+            ][..],
+        ),
+        (
+            "nl",
+            &[
+                ("tot 20 juli", "tot 20 juli", Lt, None, JUL_21, Until),
+                ("Tot 20 Juli", "Tot 20 Juli", Lt, None, JUL_21, Until),
+                ("tot vrijdag", "tot vrijdag", Lt, None, SAT_18, Until),
+                ("tot juli", "tot juli", Lt, None, AUG_01, Until),
+                ("tot augustus", "tot augustus", Lt, None, Some("2026-09-01T00:00"), Until),
+                ("tot 2027", "tot 2027", Lt, None, Y2028, Until),
+            ][..],
+        ),
+    ] {
+        all.extend(misses(lang, rows));
+    }
+    assert!(all.is_empty(), "{}", all.join("\n"));
+}
+
+/// `by` takes in a named day but not a named month or year, and stays
+/// strictly before a relative period.
+#[test]
+fn by_a_month_or_year_stays_before_it() {
+    let rows: &[Want] = &[
+        ("by july", "by july", Lt, None, JUL_01, Before),
+        ("by 2027", "by 2027", Lt, None, Some("2027-01-01T00:00"), Before),
+        ("by next week", "by next week", Lt, None, MON_20, Before),
+    ];
+    let misses = misses("en", rows);
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
