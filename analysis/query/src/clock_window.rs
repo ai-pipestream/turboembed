@@ -22,6 +22,35 @@ fn token_has_digit(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     token_at(text, starts, ends, k).bytes().any(|b| b.is_ascii_digit())
 }
 
+/// A negated lower bound must reach the grammar intact even when
+/// the count and its unit use the full look-back window. The negation
+/// can be spaced (`no less`), hyphen-joined (`no-less than`), or joined
+/// by an invisible separator (U+200B, U+2060, U+FEFF), which behaves
+/// like the whitespace it replaces.
+pub(crate) fn extend_less_than(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
+    let word = |i, w| token_is(text, starts, ends, i, w);
+    let less = if lo > 0 && word(lo, "than") { lo - 1 } else { lo };
+    if less == 0 || !word(less, "less") || less + 1 >= starts.len() || !word(less + 1, "than") {
+        return lo;
+    }
+    let neg = less - 1;
+    let gap = &text[ends[neg] as usize..starts[less] as usize];
+    let joined = gap == "-"
+        || (!gap.is_empty()
+            && gap.chars().all(|c| {
+                crate::one_pass_filters::CUE_SEPARATORS.contains(&c)
+                    || (c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
+            }));
+    if (word(neg, "no") || word(neg, "not"))
+        && joined
+        && !turbo_grammar::engine::lexer::in_address(text, starts[neg] as usize, ends[neg] as usize)
+    {
+        neg
+    } else {
+        lo
+    }
+}
+
 /// Keep `no menos de` together even when a spelled count leaves only
 /// `de` inside the four-token window before the unit.
 pub(crate) fn extend_menos_head(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {

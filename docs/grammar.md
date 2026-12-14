@@ -382,14 +382,18 @@ where they choose a reading:
   `> 2026-07-14T15:00:00.123Z` is after 15:00:00. The TIMEX keeps
   the fraction and uses a dot as its separator. A fractional minute
   is truncated to whole seconds, so `2026-07-14T09:30,5Z` is 09:30:30.
-- In queries, a WORD JOINER (U+2060) or BOM (U+FEFF) between `no` or
-  `not` and a relation word has the same effect as a space. English
-  `earlier-than 3pm` excludes 15:00, while `no-earlier-than 3pm`
-  includes 15:00 and later times. Both sides of the hyphen must touch
-  their words. Spanish `no-más de 3 días` includes up to three days,
-  and `no-menos de 3 días` includes three days or more. With a day
-  anchor, `no menos de 3 días después de hoy` and `no-menos de tres
-  días después de hoy` include July 17 and later when today is July 14.
+- In queries, a WORD JOINER (U+2060), BOM (U+FEFF) or ZERO WIDTH SPACE
+  (U+200B) between `no` or `not` and a relation word has the same effect
+  as a space. English `earlier-than 3pm` excludes 15:00, while
+  `no-earlier-than 3pm` includes 15:00 and later times. Both sides of the
+  hyphen must touch their words. Spanish `no-más de 3 días` includes up
+  to three days, and `no-menos de 3 días` includes three days or more.
+  With a day anchor, `no menos de 3 días después de hoy` and
+  `no-menos de tres días después de hoy` include July 17 and later when
+  today is July 14. The same separators read between `no` and `less` or
+  Spanish `menos` in a negated clock length: `no<U+2060>less than 3
+  hours after today` and `no menos-de 3 horas después de hoy` include
+  03:00 and later times when today is July 14.
 - In Spanish, `más de N <unidad> después de <punto>` and `antes de
   <punto>` are one bound on the day the move lands on, as English `more
   than 3 days after christmas` is: `más de 3 días después de hoy` is

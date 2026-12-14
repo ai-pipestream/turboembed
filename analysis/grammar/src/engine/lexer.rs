@@ -118,6 +118,18 @@ pub fn is_word_char(c: char) -> bool {
     turbo_unicode::props::alphabetic(c) || turbo_unicode::category::general_category(c).is_mark()
 }
 
+/// Whether the lexeme `start..end` of `kind` is one of the invisible
+/// separator characters U+200B, U+2060 or U+FEFF. The query tokenizer can
+/// keep such a character inside a word token, and the grammar lexer cuts
+/// it into a punctuation lexeme of its own; a rule may read it between a
+/// negation and its relation word, where it behaves like the whitespace
+/// it replaces (`no<U+2060>less` is `no less`).
+pub fn invisible_separator(text: &str, start: u32, end: u32, kind: Kind) -> bool {
+    kind == Kind::Punct
+        && end - start == 3
+        && matches!(&text[start as usize..end as usize], "\u{200b}" | "\u{2060}" | "\u{feff}")
+}
+
 /// The character at byte `i`, which is a character boundary.
 fn char_at(text: &str, i: usize) -> char {
     let b = text.as_bytes()[i];

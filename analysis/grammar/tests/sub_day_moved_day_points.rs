@@ -143,3 +143,39 @@ fn minute_and_second_lengths_report_their_own_grain() {
         );
     }
 }
+
+#[test]
+fn a_negated_clock_length_is_a_lower_bound() {
+    use turbo_analysis_layers::Relation;
+
+    for (annotator, text, start) in [
+        (TimeAnnotator::english(), "no less than 3 hours after today", "2026-07-14T03:00"),
+        (TimeAnnotator::english(), "no\u{2060}less than 3 hours after today", "2026-07-14T03:00"),
+        (TimeAnnotator::english(), "no\u{feff}less than 3 hours after today", "2026-07-14T03:00"),
+        (TimeAnnotator::english(), "no\u{200b}less than 3 hours after today", "2026-07-14T03:00"),
+        (TimeAnnotator::english(), "not\u{2060}less than 3 hours after today", "2026-07-14T03:00"),
+        (TimeAnnotator::english(), "not\u{200b}less than 3 hours after today", "2026-07-14T03:00"),
+        (TimeAnnotator::english(), "no less-than 3 hours after today", "2026-07-14T03:00"),
+        (TimeAnnotator::english(), "no-less-than 3 hours after today", "2026-07-14T03:00"),
+        (TimeAnnotator::english(), "not less-than 3 hours after today", "2026-07-14T03:00"),
+        (TimeAnnotator::english(), "not-less-than 3 hours after today", "2026-07-14T03:00"),
+        (TimeAnnotator::english(), "no less-than 3 days after today", "2026-07-17T00:00"),
+        (TimeAnnotator::spanish(), "no menos de 3 horas después de hoy", "2026-07-14T03:00"),
+        (TimeAnnotator::spanish(), "no\u{2060}menos de 3 horas después de hoy", "2026-07-14T03:00"),
+        (TimeAnnotator::spanish(), "no\u{feff}menos de 3 horas después de hoy", "2026-07-14T03:00"),
+        (TimeAnnotator::spanish(), "no\u{200b}menos de 3 horas después de hoy", "2026-07-14T03:00"),
+        (TimeAnnotator::spanish(), "no menos-de 3 horas después de hoy", "2026-07-14T03:00"),
+        (TimeAnnotator::spanish(), "no-menos-de 3 horas después de hoy", "2026-07-14T03:00"),
+        (TimeAnnotator::spanish(), "no menos-de tres horas después de hoy", "2026-07-14T03:00"),
+        (TimeAnnotator::dutch(), "niet minder dan 3 uur na vandaag", "2026-07-14T03:00"),
+    ] {
+        let rows = annotator.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+        let mut spans = rows.spans.iter();
+        let (i, span) = spans.next().unwrap();
+        assert!(spans.next().is_none(), "{text}");
+        let row = rows.get(i);
+        assert_eq!(&text[span.range()], text);
+        assert_eq!(row.modifier.relation, Relation::Since, "{text}");
+        assert_eq!(row.start, seconds(start), "{text}");
+    }
+}

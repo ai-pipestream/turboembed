@@ -406,6 +406,12 @@ pub(super) static RULES: &[Rule] = &[
         en::b_less_before,
     ),
     rr(
+        "moded_no_less_after",
+        MODED,
+        &[word("niet"), word("minder"), word("dan"), node(DUR), word("na"), node(DPOINT)],
+        en::b_no_less_after,
+    ),
+    rr(
         "range_less_after",
         RANGE,
         &[word("minder"), word("dan"), node(DUR), word("na"), node(DPOINT)],

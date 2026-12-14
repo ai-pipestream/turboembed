@@ -6,7 +6,7 @@
 
 use turbo_analysis_layers::{Portion, Relation, TimeGrain};
 
-use crate::engine::{Build, Ctx, Item, Node, Rule, node, opt_glued_word, opt_word, word};
+use crate::engine::{Build, Ctx, Item, Node, Rule, node, opt_glued_word, opt_separator, opt_word, word};
 use crate::lang::en::time::date::unit_grain;
 use crate::lang::en::time::range::{self as en, signed_bound};
 use crate::lang::en::time::{date_of, r, tval};
@@ -176,15 +176,12 @@ const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item],
     r(name, dim, 0, items, build)
 }
 
+// `no menos de 3 horas después de hoy` and its joinings: a separator or
+// hyphen in either gap.
+#[rustfmt::skip]
 const NO_LESS_AFTER: &[Item] = &[
-    word("no"),
-    opt_glued_word("-"),
-    word("menos"),
-    word("de"),
-    node(SHIFT_LENGTH),
-    word("despues"),
-    node(DE),
-    node(ADPOINT),
+    word("no"), opt_separator(), opt_glued_word("-"), word("menos"), opt_glued_word("-"), word("de"), node(SHIFT_LENGTH),
+    word("despues"), node(DE), node(ADPOINT),
 ];
 const MENOS_DE_ANTES: &[Item] =
     &[word("menos"), word("de"), node(SHIFT_LENGTH), word("antes"), node(DE), node(ADPOINT)];

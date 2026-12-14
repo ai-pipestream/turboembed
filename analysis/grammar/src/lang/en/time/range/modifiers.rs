@@ -135,13 +135,25 @@ pub(in crate::lang) fn b_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// The lexeme after the cue word at `at`, past a hyphen when one follows
-/// it. The rule's item takes only a hyphen glued to the cue word; the word
-/// after the hyphen must be glued to it too, so `later- than` is no cue.
+/// it and past any invisible separator lexemes (U+200B, U+2060, U+FEFF),
+/// which join a negation to its relation word like the hyphen does. The
+/// rule's item takes only a hyphen glued to the cue word or a separator;
+/// the word after a hyphen must be glued to it too, so `later- than` is
+/// no cue.
 fn past_cue_hyphen(c: &Ctx<'_>, at: usize) -> Option<usize> {
-    if !c.is_punct(at + 1, '-') {
-        return Some(at + 1);
+    let mut i = at + 1;
+    while c
+        .lexed
+        .lexemes
+        .get(i)
+        .is_some_and(|l| crate::engine::lexer::invisible_separator(c.text, l.start, l.end, l.kind))
+    {
+        i += 1;
     }
-    c.lexeme(at + 2).glued.then_some(at + 2)
+    if !c.is_punct(i, '-') {
+        return Some(i);
+    }
+    c.lexeme(i + 1).glued.then_some(i + 1)
 }
 
 /// `no later than 3pm`, `no-later-than 3pm`, `no later-than 3pm`.
@@ -519,8 +531,10 @@ fn day_move(c: &Ctx<'_>, v: &[Value]) -> Option<(Point, Duration)> {
     Some((point, d))
 }
 
+/// `no less than 3 hours after today`, `no-less-than 3 days after today`,
+/// `no menos de 3 horas después de hoy`, in every joining the rules admit.
 pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    past_cue_hyphen(c, c.start)?;
+    past_cue_hyphen(c, past_cue_hyphen(c, c.start)?)?;
     let (point, shift) = day_move(c, v)?;
     let point = Point { shift, ..point };
     emit(c, TimeValue::Point { point, modifier: Modifier::relation(Relation::Since), clip: false })

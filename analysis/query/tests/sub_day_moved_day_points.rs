@@ -91,3 +91,39 @@ fn less_than_days_after_a_day_stays_whole_days() {
         ("menos de 3 días después de hoy", Range, Some("2026-07-14T00:00"), Some("2026-07-17T00:00")),
     ]);
 }
+
+#[test]
+fn negated_less_than_includes_the_shifted_instant_and_later_times() {
+    use QueryComparisonOp::Gte;
+    check(&[
+        ("no less than 3 hours after today", Gte, Some("2026-07-14T03:00"), None),
+        ("no less than twenty five hours after today", Gte, Some("2026-07-15T01:00"), None),
+        ("no less than 3 business days after today", Gte, Some("2026-07-17T00:00"), None),
+        ("not less than 30 minutes after tomorrow", Gte, Some("2026-07-15T00:30"), None),
+        ("no-less than 90 seconds after today", Gte, Some("2026-07-14T00:01:30"), None),
+        // A WORD JOINER, BOM or ZERO WIDTH SPACE between the negation
+        // and `less` reads like the space it replaces.
+        ("no\u{2060}less than 3 hours after today", Gte, Some("2026-07-14T03:00"), None),
+        ("no\u{feff}less than 3 hours after today", Gte, Some("2026-07-14T03:00"), None),
+        ("no\u{200b}less than 3 hours after today", Gte, Some("2026-07-14T03:00"), None),
+        ("not\u{2060}less than 3 hours after today", Gte, Some("2026-07-14T03:00"), None),
+        ("not\u{200b}less than 3 hours after today", Gte, Some("2026-07-14T03:00"), None),
+        // A hyphen in the second gap, as in the first: `no less-than`,
+        // `no-less-than`.
+        ("no less-than 3 hours after today", Gte, Some("2026-07-14T03:00"), None),
+        ("no-less-than 3 hours after today", Gte, Some("2026-07-14T03:00"), None),
+        ("not less-than 3 hours after today", Gte, Some("2026-07-14T03:00"), None),
+        ("not-less-than 3 hours after today", Gte, Some("2026-07-14T03:00"), None),
+        ("no less-than 3 days after today", Gte, Some("2026-07-17T00:00"), None),
+        ("no menos de 3 horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
+        ("no menos de tres horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
+        ("no menos de 3 horas después de navidad", Gte, Some("2026-12-25T03:00"), None),
+        // The same joinings in Spanish: separators and the second hyphen.
+        ("no\u{2060}menos de 3 horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
+        ("no\u{feff}menos de 3 horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
+        ("no\u{200b}menos de 3 horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
+        ("no menos-de 3 horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
+        ("no-menos-de 3 horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
+        ("no menos-de tres horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
+    ]);
+}
