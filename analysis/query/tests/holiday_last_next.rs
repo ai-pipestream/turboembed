@@ -267,3 +267,31 @@ fn a_relative_word_makes_ano_nuevo_the_day() {
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
+
+#[test]
+fn dutch_past_and_coming_words_before_a_holiday() {
+    check(
+        &["nl"],
+        &[
+            ("afgelopen kerst", "afgelopen kerst", "2025-12-25", "2025-12-26"),
+            ("Afgelopen Kerst", "Afgelopen Kerst", "2025-12-25", "2025-12-26"),
+            ("afgelopen\nkerst", "afgelopen\nkerst", "2025-12-25", "2025-12-26"),
+            ("afgelopen pasen", "afgelopen pasen", "2026-04-05", "2026-04-06"),
+            ("komende kerst", "komende kerst", "2026-12-25", "2026-12-26"),
+            ("aankomende kerst", "aankomende kerst", "2026-12-25", "2026-12-26"),
+            ("aanstaande pasen", "aanstaande pasen", "2027-03-28", "2027-03-29"),
+        ],
+    );
+}
+
+#[test]
+fn english_past_and_coming_words_before_a_holiday() {
+    check(
+        &["en"],
+        &[
+            ("past christmas", "past christmas", "2025-12-25", "2025-12-26"),
+            ("coming christmas", "coming christmas", "2026-12-25", "2026-12-26"),
+            ("upcoming easter", "upcoming easter", "2027-03-28", "2027-03-29"),
+        ],
+    );
+}
