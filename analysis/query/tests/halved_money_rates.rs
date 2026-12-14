@@ -1,0 +1,126 @@
+//! Money with a half after its unit and a rate after the half (`5
+//! dollars and a half per hour`, `5 dollars and a half an hour`) reads
+//! as its decimal twin does (`5.5 dollars per hour`): in `en` one money
+//! filter of 5.5 dollars per hour over the whole query. In `es` and `nl`
+//! the twin reads no English rate, and neither does the half.
+
+use turbo_query::{Currency, Date, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+
+fn analyzer(language: &str) -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder()
+        .with_default_language(language)
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap()
+}
+
+/// The decimal, currency and rate of a money filter.
+type Money = Option<(String, Currency, Option<String>)>;
+
+/// A filter as its surface and comparison, and for money its decimal,
+/// currency and rate.
+type Row = (String, QueryComparisonOp, Money);
+
+/// Each filter of `query` with the free text left over.
+fn rows(analyzer: &OnePassQueryAnalyzer, query: &str) -> (Vec<Row>, String) {
+    let plan = analyzer.analyze(query).unwrap();
+    let rows = plan
+        .filters
+        .iter()
+        .map(|filter| {
+            let money = match &filter.payload {
+                StructuredFilterPayload::Money { raw, .. } => {
+                    Some((raw.decimal_text.clone(), raw.currency, raw.per.clone()))
+                }
+                _ => None,
+            };
+            (filter.surface.clone(), filter.comparison, money)
+        })
+        .collect();
+    (rows, plan.free_text)
+}
+
+/// The rows of `query` with each surface replaced by whether it is the
+/// whole query, so a query and its twin compare filter by filter.
+fn shape(query: &str, (rows, free): (Vec<Row>, String)) -> (Vec<(bool, QueryComparisonOp, Money)>, String) {
+    (rows.into_iter().map(|(surface, op, money)| (surface == query, op, money)).collect(), free)
+}
+
+/// In `en` each query is one money rate over all of it, 5.5 dollars per
+/// hour or per day, as its decimal twin is.
+#[test]
+fn a_rate_after_a_halved_money_amount_reads_as_its_decimal_twin() {
+    let usd = Currency::parse("USD").unwrap();
+    let analyzer = analyzer("en");
+    let mut failures = Vec::new();
+    for (query, twin, per) in [
+        ("5 dollars and a half per hour", "5.5 dollars per hour", "h"),
+        ("5 dollars and a half an hour", "5.5 dollars an hour", "h"),
+        ("5 dollars and half per hour", "5.5 dollars per hour", "h"),
+        ("5 Dollars And A Half Per Hour", "5.5 Dollars Per Hour", "h"),
+        ("5 dollars and a half a day", "5.5 dollars a day", "d"),
+        ("5 dollars and a half per day", "5.5 dollars per day", "d"),
+        ("3 USD and a half per hour", "3.5 USD per hour", "h"),
+    ] {
+        let want =
+            (vec![(true, QueryComparisonOp::Eq, Some((decimal(twin), usd, Some(per.to_owned()))))], String::new());
+        let got = shape(query, rows(&analyzer, query));
+        let twin_got = shape(twin, rows(&analyzer, twin));
+        if got != want || twin_got != want {
+            failures.push(format!("en {query:?}: got {got:?}; twin {twin:?} got {twin_got:?}; want {want:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The amount of a twin: its first word.
+fn decimal(twin: &str) -> String {
+    twin.split(' ').next().unwrap().to_owned()
+}
+
+/// In `es` and `nl` the rate words after the half stay free text, as
+/// they do after the decimal twin.
+#[test]
+fn a_rate_after_a_halved_money_amount_matches_its_twin_in_every_profile() {
+    let mut failures = Vec::new();
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for (query, twin) in [
+            ("5 dollars and a half per hour", "5.5 dollars per hour"),
+            ("more than 5 dollars and a half per hour", "more than 5.5 dollars per hour"),
+        ] {
+            let got = rows(&analyzer, query);
+            let twin_got = rows(&analyzer, twin);
+            let values = |(rows, free): &(Vec<Row>, String)| {
+                (rows.iter().map(|(_, op, money)| (*op, money.clone())).collect::<Vec<_>>(), free.clone())
+            };
+            if values(&got) != values(&twin_got) {
+                failures.push(format!("{language} {query:?}: got {got:?}; twin {twin:?} got {twin_got:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A half after a rate, a half after an amount that is no whole count,
+/// and a rate on the next line are unchanged: refused, or the rate words
+/// left as free text.
+#[test]
+fn neighbouring_forms_are_unchanged() {
+    let analyzer = analyzer("en");
+    let mut failures = Vec::new();
+    for (query, want_filters, want_free) in [
+        ("5 dollars per hour and a half", 0, "5 dollars per hour half"),
+        ("3.5 dollars and a half per hour", 0, "3.5 dollars half per hour"),
+        ("5 million dollars and a half per hour", 0, "5 million dollars half per hour"),
+        ("5 dollars and a half\nper hour", 1, "per hour"),
+    ] {
+        let (got, free) = rows(&analyzer, query);
+        if got.len() != want_filters || free != want_free {
+            failures.push(format!(
+                "en {query:?}: got {got:?}, free {free:?}; want {want_filters} filters, free {want_free:?}"
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
