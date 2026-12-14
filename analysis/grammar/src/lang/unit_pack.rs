@@ -110,10 +110,14 @@ pub(crate) fn raw<L: UnitWords>(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     Some(Value::Unit(unit))
 }
 
+fn is_temperature_scale(unit: Unit) -> bool {
+    matches!(unit, Unit::Temperature(Temperature::Celsius | Temperature::Fahrenheit | Temperature::Kelvin))
+}
+
 /// Whether a kelvin quantity may stand: one that ends in a bare `k` right
 /// after its amount (`300 K`) needs a temperature word within five words
 /// before it or three after it: one of `context`, a degree sign, or a
-/// scale word of `L` other than `k` (`convertir 200 K en fahrenheit`).
+/// scale of `L` such as `fahrenheit`, `º C`, or `grados K`.
 /// Without one the `k` is the thousands of the number grammar (`5K`), as
 /// in English. A `k` after a degree (`5 °K`, `5 grados K`) is kelvin
 /// anywhere.
@@ -127,15 +131,27 @@ pub(crate) fn kelvin_fits<L: UnitWords>(lexicon: &Lexicon, ctx: &Ctx<'_>, contex
             e.dim == RAW && L::WORDS.get(e.value as usize).is_some_and(|w| unit(w) && w.accepts_spelling(ctx.raw(i)))
         })
     };
-    if last > ctx.start && names(last - 1, |w| w.unit == Unit::Temperature(Temperature::Degree)) {
+    let degree = |w: &Word| w.unit == Unit::Temperature(Temperature::Degree);
+    if last > ctx.start && names(last - 1, degree) {
         return true;
     }
-    let scale = |w: &Word| {
-        w.word != "k"
-            && matches!(w.unit, Unit::Temperature(Temperature::Celsius | Temperature::Fahrenheit | Temperature::Kelvin))
+    let paired_scale = |i: usize| {
+        let next = i + 1;
+        next < ctx.lexed.len()
+            && names(i, degree)
+            && (lexicon.lookup(ctx.word(next)).iter().any(|e| e.dim == SCALE_WORD)
+                || names(next, |w| is_temperature_scale(w.unit)))
     };
-    (ctx.start.saturating_sub(5)..(ctx.end + 3).min(ctx.lexed.len()))
-        .any(|i| ctx.word(i) == "°" || context.contains(&ctx.word(i)) || names(i, scale))
+    let first = ctx.start.saturating_sub(5);
+    let end = (ctx.end + 3).min(ctx.lexed.len());
+    // A degree with its scale letter counts as one cue, even at a window edge.
+    first.checked_sub(1).is_some_and(paired_scale)
+        || (first..end).any(|i| {
+            ctx.word(i) == "°"
+                || context.contains(&ctx.word(i))
+                || names(i, |w| w.word != "k" && is_temperature_scale(w.unit))
+                || paired_scale(i)
+        })
 }
 
 /// A currency code. Codes that are also common words are codes only in
@@ -196,8 +212,7 @@ pub(crate) fn country<L: UnitWords>(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
 /// A degree and the temperature scale after it.
 pub(crate) fn scale(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     let u = v[1].unit()?;
-    matches!(u, Unit::Temperature(Temperature::Celsius | Temperature::Fahrenheit | Temperature::Kelvin))
-        .then_some(Value::Unit(u))
+    is_temperature_scale(u).then_some(Value::Unit(u))
 }
 
 /// A degree and the scale letter after it: `c` Celsius, `f` Fahrenheit.

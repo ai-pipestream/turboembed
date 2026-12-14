@@ -55,6 +55,17 @@ fn an_unmarked_scale_spelling_does_not_make_k_kelvin() {
             assert!(found(grammar, text, Output::Quantity).is_empty(), "{}: {text}", grammar.name());
             assert_eq!(found(grammar, text, Output::Number), ["300 K = 300000"], "{}: {text}", grammar.name());
         }
+        for text in ["300 K, 20º piso", "300 K, 20 o C"] {
+            assert!(found(grammar, text, Output::Quantity).is_empty(), "{}: {text}", grammar.name());
+        }
+        let text = "300 K o 400 K";
+        assert!(found(grammar, text, Output::Quantity).is_empty(), "{}: {text}", grammar.name());
+        assert_eq!(
+            found(grammar, text, Output::Number),
+            ["300 K = 300000", "400 K = 400000"],
+            "{}: {text}",
+            grammar.name()
+        );
     }
 }
 
@@ -85,6 +96,30 @@ fn a_bare_k_by_a_temperature_word_is_kelvin() {
                 "{}: {text}",
                 grammar.name()
             );
+        }
+    }
+}
+
+#[test]
+fn a_degree_and_scale_in_two_words_keep_nearby_kelvin() {
+    for (grammar, degree_word) in
+        [(&SPANISH_UNITS as &dyn Grammar, "grados"), (&ITALIAN_UNITS, "gradi"), (&PORTUGUESE_UNITS, "graus")]
+    {
+        for mark in ["º", "°", degree_word] {
+            for (letter, unit) in [("C", "°C"), ("F", "°F"), ("K", "K")] {
+                let scale = format!("20 {mark} {letter}");
+                let quantity = format!("{scale} = 20 {unit}");
+                let kelvin = "300 K = 300 K".to_owned();
+                for (text, expected) in [
+                    (format!("{scale}, 300 K"), [quantity.clone(), kelvin.clone()]),
+                    (format!("300 K, {scale}"), [kelvin, quantity]),
+                ] {
+                    assert_eq!(found(grammar, &text, Output::Quantity), expected, "{}: {text}", grammar.name());
+                }
+            }
+        }
+        for (text, count) in [("20 º C, a b d 300 K", 2), ("20 º C, a b d e 300 K", 1), ("300 K, a 20 º C", 1)] {
+            assert_eq!(found(grammar, text, Output::Quantity).len(), count, "{}: {text}", grammar.name());
         }
     }
 }
