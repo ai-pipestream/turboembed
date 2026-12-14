@@ -950,9 +950,10 @@ jobs:
         run: bash scripts/check-ci-lanes.sh "$RESULTS" "$GITHUB_EVENT_NAME"
 
   # On a failed hourly run on main, open or comment on a tracked issue.
-  # Failures are treated as real breaks, never as flakes.
+  # Failures are treated as real breaks, never as flakes. A green run
+  # closes the tracked issue with that run as its evidence.
   report-main-hourly:
-    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && needs.check.result == 'failure'
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && (needs.check.result == 'failure' || needs.check.result == 'success')
     needs: [check]
     runs-on: ubuntu-24.04
     permissions:
@@ -962,10 +963,11 @@ jobs:
       checks: read
     steps:
       - uses: actions/checkout@v7
-      - name: file or comment on a tracked issue
+      - name: file, comment on or close the tracked issue
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: scripts/report-main-hourly.sh
+          CHECK_RESULT: ${{ needs.check.result }}
+        run: scripts/report-main-hourly.sh "$CHECK_RESULT"
 
   # Windows, the host the Intel NPU machines run (#1011). The CPU backend
   # and the host-only NPU build: the CUDA, Metal, Level Zero and Hailo
