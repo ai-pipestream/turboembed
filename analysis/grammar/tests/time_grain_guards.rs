@@ -319,7 +319,6 @@ fn a_compared_duration_before_a_day_end_stays_apart() {
         "minimum of",
         "a max of",
         "max of",
-        "min of",
         "un máximo de",
         "un mínimo de",
         "máximo de",
@@ -379,4 +378,19 @@ fn a_compared_duration_before_a_day_end_stays_apart() {
             ),
         ]
     );
+}
+
+#[test]
+fn only_nonzero_components_set_the_grain_of_a_mixed_shift() {
+    for (mixed, simple) in [
+        ("at least 1 week and 0 hours ago", "at least 1 week ago"),
+        ("at most 1 week and 0 hours after christmas", "at most 1 week after christmas"),
+        ("at most 1 week and 0 hours before christmas", "at most 1 week before christmas"),
+        ("under 1 day and 0 minutes ago", "under 1 day ago"),
+        ("2 hours and 0 minutes from now", "2 hours from now"),
+        ("0 days and 2 hours ago", "2 hours ago"),
+    ] {
+        assert_eq!(row(mixed), row(simple), "{mixed}");
+    }
+    assert_eq!(row("0 hours ago").1, TimeGrain::Hour);
 }

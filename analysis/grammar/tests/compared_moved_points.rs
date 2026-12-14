@@ -42,12 +42,20 @@ fn an_english_head_bounds_the_moved_point() {
         ("more than 3 days ago", "before", None, back3),
         ("over 3 days ago", "before", None, back3),
         ("at most 3 days ago", "since", back3, None),
+        ("at most the day before christmas", "until", None, Some("2026-12-24T00:00")),
+        ("at most 0 days ago", "since", Some("2026-07-14T00:00"), None),
+        ("at most 1 week and 0 days ago", "since", Some("2026-07-07T00:00"), None),
         ("up to 3 days ago", "since", back3, None),
         ("max 3 days ago", "since", back3, None),
         ("a maximum of 3 days ago", "since", back3, None),
         ("not over 3 days ago", "since", back3, None),
         ("as late as 3 days ago", "until", None, back3),
         ("at least 3 days ago", "until", None, back3),
+        ("no fewer than 3 days ago", "until", None, back3),
+        ("no more than 3 days ago", "since", back3, None),
+        ("no less than 3 days ago", "until", None, back3),
+        ("not under 3 days ago", "until", None, back3),
+        ("no below 3 days before christmas", "until", None, Some("2026-12-22T00:00")),
         ("minimum 3 days ago", "until", None, back3),
         ("more than 3 days after christmas", "after", Some("2026-12-28T00:00"), None),
         ("over 3 days after christmas", "after", Some("2026-12-28T00:00"), None),
@@ -69,6 +77,7 @@ fn a_spanish_head_bounds_the_moved_point() {
         ("por lo menos 3 días después de hoy", "since", Some("2026-07-17T00:00"), None),
         ("como máximo 2 semanas después de hoy", "until", None, Some("2026-07-28T00:00")),
         ("un máximo de 3 días antes de navidad", "since", Some("2026-12-22T00:00"), None),
+        ("como mínimo hace 0 días", "until", None, Some("2026-07-14T00:00")),
         ("como mínimo hace 3 días", "until", None, Some("2026-07-11T00:00")),
         ("Al Menos 3 Dias Despues De Hoy", "since", Some("2026-07-17T00:00"), None),
     ] {
@@ -90,6 +99,10 @@ fn other_heads_and_unmoved_points_keep_their_reading() {
         rows(&english, "greater than 3 days ago"),
         one("greater than 3 days ago", "after", Some("2026-07-11T00:00"), None)
     );
+    // A zero shift does not grant zero-length bare durations or recurrences.
+    for text in ["0 days", "every 0 days"] {
+        assert!(rows(&english, text).is_empty(), "{text}");
+    }
     let christmas = one("christmas", "", Some("2026-12-25T00:00"), None);
     assert_eq!(rows(&english, "at least christmas"), christmas);
 }
@@ -175,11 +188,11 @@ fn an_ago_tail_after_in_keeps_the_past_reading() {
     let back3 = Some("2026-07-11T00:00");
     let back3h = Some("2026-07-13T21:00");
     for (text, surface, modifier, start, end) in [
-        ("in no more than 3 days ago", "more than 3 days ago", "before", None, back3),
+        ("in no more than 3 days ago", "no more than 3 days ago", "since", back3, None),
         ("in at most 3 days ago", "at most 3 days ago", "since", back3, None),
-        ("in no less than 3 days ago", "less than 3 days ago", "since", back3, None),
+        ("in no less than 3 days ago", "no less than 3 days ago", "until", None, back3),
         ("in at least 3 days ago", "at least 3 days ago", "until", None, back3),
-        ("in no more than 3 hours ago", "more than 3 hours ago", "before", None, back3h),
+        ("in no more than 3 hours ago", "no more than 3 hours ago", "since", back3h, None),
         ("in at most 3 hours ago", "at most 3 hours ago", "since", back3h, None),
     ] {
         let want = vec![(surface.to_string(), modifier.to_string(), start.map(local), end.map(local))];

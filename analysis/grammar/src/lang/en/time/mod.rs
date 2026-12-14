@@ -91,7 +91,8 @@ pub(crate) const SET: Dim = Dim(NUMBER_DIMS + 35);
 pub(crate) const MODED: Dim = Dim(NUMBER_DIMS + 36);
 /// A separator inside a written date: `/`, `-`.
 pub(crate) const SEP: Dim = Dim(NUMBER_DIMS + 37);
-const DIMS: u16 = NUMBER_DIMS + 38;
+pub(crate) const SHIFT_LENGTH: Dim = Dim(NUMBER_DIMS + 38);
+const DIMS: u16 = NUMBER_DIMS + 39;
 
 // Flags on lexicon terms and pieces.
 /// An abbreviation (`Sept`), which may take a period.
@@ -149,7 +150,6 @@ impl Grammar for EnglishTimes {
                 compose::RULES,
                 compared::RULES,
                 compared::IN,
-                compared::IN_NEGATED,
                 duration::RULES,
                 set::RULES,
                 range::RULES,
@@ -227,6 +227,11 @@ fn rule_name(rules: &[Rule], node: &Node) -> &'static str {
 /// Whether a candidate stands as a mention in its context.
 fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     if ctx.has_paragraph_break() {
+        return false;
+    }
+    // The lexeme stream hides a skipped web-address chunk, but a match
+    // spanning it would surface the address, so it joins no two times.
+    if ctx.has_skipped_address() {
         return false;
     }
     let before = ctx.before().map(|p| ctx.word(p));

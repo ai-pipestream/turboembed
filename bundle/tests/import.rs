@@ -1,0 +1,20 @@
+//! `turbo-bundle import DIR OUT` (docs/setup/bundles.md, "Importing a
+//! checkpoint"): checkpoint directories made into sealed bundles with no
+//! hand-written recipe. The small BERT, ModernBERT and nomic-bert
+//! checkpoints in testdata import as their hand-sealed bundles, with
+//! vectors that agree with the upstream pipeline's; the registered
+//! encoders' checkpoint files derive their recipes' manifests field by
+//! field; every weights form gives the same bundle; and what the import
+//! cannot state from the files is refused with nothing written.
+
+#[path = "import/support.rs"]
+mod support;
+
+#[path = "import/forms.rs"]
+mod forms;
+#[path = "import/refusals.rs"]
+mod refusals;
+#[path = "import/registered.rs"]
+mod registered;
+#[path = "import/tiny.rs"]
+mod tiny;

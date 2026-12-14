@@ -112,6 +112,20 @@ pub(crate) fn build_structured_filters(
             }
         }
     }
+    // Widening can turn a gazetteer hit into part of a comparison
+    // (`Como mínimo 3 días`). Use the actual cue span, so a separate
+    // clause (`Como. Mínimo 3 días`) keeps the city.
+    if out.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Place { .. })) {
+        let cues: Vec<_> = out
+            .iter()
+            .filter(|f| f.comparison != QueryComparisonOp::Eq && f.span.start < f.value_span.start)
+            .map(|f| Span::new(f.span.start, f.value_span.start))
+            .collect();
+        out.retain(|f| {
+            !matches!(f.payload, StructuredFilterPayload::Place { .. })
+                || !cues.iter().any(|cue| cue.start <= f.value_span.start && f.value_span.end <= cue.end)
+        });
+    }
     out.sort_by_key(|f| (f.span.start, f.span.end));
     Ok(out)
 }
@@ -132,6 +146,9 @@ pub(crate) fn prev_tokens<'a>(
     let idx = toks.partition_point(|s| s.end <= before_start);
     let preceding = |offset: usize, end: u32| -> PrevToken<'a> {
         let sp = toks[idx.checked_sub(offset)?];
+        if turbo_grammar::engine::lexer::in_address(src, sp.start as usize, sp.end as usize) {
+            return None;
+        }
         let gap = &src[sp.end as usize..end as usize];
         gap.chars()
             .all(|ch| ch.is_whitespace() && !turbo_unicode::whitespace::is_line_break(ch as u32))
@@ -175,7 +192,7 @@ fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, Stri
     let mut words: Vec<(u32, String)> = Vec::new();
     let mut next_start = before_start;
     for sp in cue_prefix.into_iter().chain(toks[..idx].iter().rev().copied()) {
-        if words.len() >= 3 {
+        if words.len() >= 3 || turbo_grammar::engine::lexer::in_address(src, sp.start as usize, sp.end as usize) {
             break;
         }
         let gap = &src[sp.end as usize..next_start as usize];
@@ -295,6 +312,32 @@ pub(crate) fn joined_window_comparison(token: &str, before: Option<&str>, after:
     forms.iter().any(|form| words_form_cue(&form.iter().map(String::as_str).collect::<Vec<_>>()))
 }
 
+/// Where the operand starts when a mention's leading `<` or `>` compares
+/// nothing in the whole text. A window that starts inside a bracketed
+/// field or a markup tag (`ago> 2017` of `<2 days ago> 2017`, `5">2016`
+/// of `<td class="c 5">2016`) shows the grammar the closing sign without
+/// its opening one.
+///
+/// The mention holds one sign: a `<` or `>` with its own `=`, glued or
+/// spaced, or a Unicode sign. After an ASCII sign, a second `=` belongs
+/// to the operand: English reads `=2016` as a year, so `>= =2016` is
+/// `>=` before that year, and the whole text is asked about the sign
+/// before `=2016`.
+pub(crate) fn refused_sign_operand(text: &str, start: u32, end: u32) -> Option<u32> {
+    let surface = &text[start as usize..end as usize];
+    let mut rest = surface.chars();
+    let sign = rest.next().filter(|c| matches!(c, '<' | '>' | '\u{2264}' | '\u{2265}' | '\u{2a7d}' | '\u{2a7e}'))?;
+    let mut operand = rest.as_str().trim_start();
+    if matches!(sign, '<' | '>')
+        && let Some(after_equals) = operand.strip_prefix('=')
+    {
+        operand = after_equals.trim_start();
+    }
+    let operand = end - operand.len() as u32;
+    let sign = turbo_grammar::time::comparison_sign(text, operand as usize, end as usize);
+    sign.is_none_or(|(at, _)| at != start as usize).then_some(operand)
+}
+
 fn cue_op(cue: turbo_grammar::time::ComparisonCue) -> QueryComparisonOp {
     use turbo_grammar::time::ComparisonCue::{Gt, Gte, Lt, Lte};
     match cue {
@@ -338,11 +381,13 @@ pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Sp
     if let Some((at, relation)) =
         turbo_grammar::time::comparison_sign(src, val_span.start as usize, val_span.end as usize)
         && at >= floor
+        && !turbo_grammar::engine::lexer::in_address(src, at, val_span.start as usize)
         // A negated sign (`not < $50`) is left as a plain value, as a
         // negated word cue with no flip of its own is.
         && !toks[..toks.partition_point(|t| t.end as usize <= at)].last().is_some_and(|t| {
             let w = &src[t.range()];
-            w.eq_ignore_ascii_case("no") || w.eq_ignore_ascii_case("not")
+            !turbo_grammar::engine::lexer::in_address(src, t.start as usize, t.end as usize)
+                && (w.eq_ignore_ascii_case("no") || w.eq_ignore_ascii_case("not"))
         })
     {
         let op = match relation {

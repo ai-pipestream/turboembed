@@ -17,7 +17,7 @@ use crate::value::Value;
 
 use super::compose::moved_from_now;
 use super::duration::duration_of;
-use super::{DT, DUR, MODED, emit, r, tval};
+use super::{DT, MODED, SHIFT_LENGTH, emit, r, tval};
 
 /// The cue said by the `n` words at `at`, when the table reads all of
 /// them as one head. The negated Spanish link `no más de` (`no menos
@@ -49,15 +49,26 @@ fn cue_at(c: &Ctx<'_>, at: usize, n: usize) -> Option<ComparisonCue> {
 /// strict upper bound on a move into the past reads as `less than 3 days
 /// ago` does: from that day for a calendar move, after that hour for a
 /// clock move.
-fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point) -> Option<Value> {
+fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point, first: usize) -> Option<Value> {
     // A point no duration moved, or one moved both ways, has no
     // distance for the head to bound.
     let parts = point.shift.parts();
+    // `the day before Christmas` names a date. Its internal one-day
+    // shift computes the date, so compare the date directly.
+    let adjacent = first + 2 < c.end
+        && c.word(first) == "the"
+        && c.word(first + 1) == "day"
+        && matches!(c.word(first + 2), "before" | "after");
     let past = if parts.is_empty() {
         return None;
-    } else if parts.iter().all(|&(_, k)| k < 0) {
+    } else if adjacent {
+        false
+    } else if parts.iter().all(|&(_, k)| k == 0) {
+        // Zero has no sign. Its direction comes from the move word.
+        (first..c.end).any(|i| matches!(c.word(i), "ago" | "before" | "hace" | "antes"))
+    } else if parts.iter().all(|&(_, k)| k <= 0) {
         true
-    } else if parts.iter().all(|&(_, k)| k > 0) {
+    } else if parts.iter().all(|&(_, k)| k >= 0) {
         false
     } else {
         return None;
@@ -82,7 +93,7 @@ pub(crate) fn head_before(v: &[Value], c: &Ctx<'_>, n: usize) -> Option<Value> {
     if !modifier.is_none() || matches!(point.date, DateSpec::ShiftedWeekday { .. }) {
         return None;
     }
-    bound(c, cue, point)
+    bound(c, cue, point, c.start + n)
 }
 
 /// A head of `n` words after the move word that starts the match, and
@@ -96,7 +107,7 @@ pub(crate) fn head_after(v: &[Value], c: &Ctx<'_>, n: usize, past: bool) -> Opti
         return None;
     }
     let cue = cue_at(c, c.start + 1, n)?;
-    bound(c, cue, moved_from_now(duration_of(c, v.last()?)?, past))
+    bound(c, cue, moved_from_now(duration_of(c, v.last()?)?, past), c.start)
 }
 
 /// The rules for a list of heads before a moved point. The builder
@@ -115,7 +126,7 @@ pub(crate) use before;
 /// moves into the past when `$past` is true.
 macro_rules! after {
     ($move:literal, $past:literal, $([$($w:literal),+]),+ $(,)?) => {
-        &[$(r(concat!("moded_", $move $(, "_", $w)+, "_dur"), MODED, 0, &[word($move), $(word($w),)+ node(DUR)], |v, c| {
+        &[$(r(concat!("moded_", $move $(, "_", $w)+, "_dur"), MODED, 0, &[word($move), $(word($w),)+ node(SHIFT_LENGTH)], |v, c| {
             $crate::lang::en::time::compared::head_after(v, c, [$($w),+].len(), $past)
         }),)+]
     };
@@ -127,7 +138,7 @@ pub(crate) use after;
 /// than` and `earlier than` before a point compare the point (`greater
 /// than 3 days ago` is after that day), so they are not heads here, nor
 /// is `higher than` beside them. `min` alone also reads as a minute
-/// (`a min`), so only `min of` is a head here.
+/// (`a min`), so use `minimum` or `minimum of` for the head.
 macro_rules! english_heads {
     ($rules:ident $(, $arg:literal)*) => {
         $rules!(
@@ -159,8 +170,11 @@ macro_rules! english_heads {
             ["not", "below"],
             ["max", "of"],
             ["maximum", "of"],
-            ["min", "of"],
             ["minimum", "of"],
+            ["no", "more", "than"],
+            ["not", "more", "than"],
+            ["no", "less", "than"],
+            ["not", "less", "than"],
             ["no", "fewer", "than"],
             ["not", "fewer", "than"],
             ["no", "lower", "than"],
@@ -176,16 +190,3 @@ pub(super) static RULES: &[Rule] = english_heads!(before);
 
 /// `in at most 3 days`: a head after `in`.
 pub(super) static IN: &[Rule] = english_heads!(after, "in", false);
-
-/// `in no more than 3 days`: a negated head over the `than` link after
-/// `in`. Before a moved point the duration rules read `more than 3
-/// days`, and the negation before it folds over that reading, so these
-/// heads are read after the move word only.
-pub(super) static IN_NEGATED: &[Rule] = after!(
-    "in",
-    false,
-    ["no", "more", "than"],
-    ["not", "more", "than"],
-    ["no", "less", "than"],
-    ["not", "less", "than"],
-);

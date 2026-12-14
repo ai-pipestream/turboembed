@@ -15,7 +15,8 @@ use crate::value::Value;
 
 use super::lexicon::LAST_NIGHT;
 use super::{
-    ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, DUR, HOL, MDAY, MODED, PART, PARTD, RELW, after_article,
+    ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, HOL, MDAY, MODED, PART, PARTD, RELW, SHIFT_LENGTH,
+    after_article,
 };
 
 /// A clock said with `las` or `la` before it, which an hour needs.
@@ -95,6 +96,12 @@ fn b_ago(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_ago(&v[v.len() - 1..], c)
 }
 
+/// `mañana alrededor de las 10 de la mañana`: the date and clock, said
+/// approximately, as `cerca de` is through `moded_date`.
+fn b_date_around(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    crate::lang::en::time::range::b_approx(&[en::b_date_clock(v, c)?], c)
+}
+
 const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item], build: crate::engine::Build) -> Rule {
     r(name, dim, 0, items, build)
 }
@@ -104,8 +111,8 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_date_clock", DT, &[node(DATE), opt_word(","), node(CLOCK)], en::b_date_clock),
     rr("dt_date_a_clock", DT, &[node(DATE), opt_word(","), word("a"), node(ART), node(CLOCK)], en::b_date_clock),
     rr("dt_date_a_bare", DT, &[node(DATE), opt_word(","), word("a"), node(ART), node(BARE)], en::b_date_clock),
-    rr("dt_date_around", DT, &[node(DATE), word("alrededor"), node(DE), node(ART), node(CLOCK)], en::b_date_clock),
-    rr("dt_date_around_bare", DT, &[node(DATE), word("alrededor"), node(DE), node(ART), node(BARE)], en::b_date_clock),
+    rr("dt_date_around", DT, &[node(DATE), word("alrededor"), node(DE), node(ART), node(CLOCK)], b_date_around),
+    rr("dt_date_around_bare", DT, &[node(DATE), word("alrededor"), node(DE), node(ART), node(BARE)], b_date_around),
     rr("dt_clock_date", DT, &[node(CLOCK), opt_word(","), node(DATE)], en::b_clock_date),
     rr("dt_clock_de_date", DT, &[node(CLOCK), node(DE), node(DATE)], |v, c| b_clock_de_date(v, c, false)),
     rr("dt_bare_de_date", DT, &[node(BARE), node(DE), node(DATE)], |v, c| b_clock_de_date(v, c, true)),
@@ -146,16 +153,16 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_now", DT, &[word("ahora")], en::b_now),
     rr("dt_right_now", DT, &[word("ahora"), word("mismo")], en::b_now),
     // Shifts.
-    rr("dt_in", DT, &[word("en"), node(DUR)], en::b_in),
-    rr("dt_ago", DT, &[word("hace"), node(DUR)], b_ago),
-    rr("dt_later", DT, &[node(DUR), word("despues")], en::b_later),
-    rr("dt_from_now", DT, &[node(DUR), word("a"), word("partir"), word("de"), word("ahora")], en::b_later),
-    rr("dt_after", DT, &[node(DUR), word("despues"), node(DE), node(DATE)], en::b_after),
-    rr("dt_from", DT, &[node(DUR), word("a"), word("partir"), node(DE), node(DATE)], en::b_after),
-    rr("dt_before", DT, &[node(DUR), word("antes"), node(DE), node(DATE)], en::b_before),
-    rr("dt_after_hol", DT, &[node(DUR), word("despues"), node(DE), node(HOL)], en::b_after),
-    rr("dt_before_hol", DT, &[node(DUR), word("antes"), node(DE), node(HOL)], en::b_before),
-    rr("dt_in_since", DT, &[word("en"), node(DUR), word("desde"), node(ADPOINT)], |v, c| {
+    rr("dt_in", DT, &[word("en"), node(SHIFT_LENGTH)], en::b_in),
+    rr("dt_ago", DT, &[word("hace"), node(SHIFT_LENGTH)], b_ago),
+    rr("dt_later", DT, &[node(SHIFT_LENGTH), word("despues")], en::b_later),
+    rr("dt_from_now", DT, &[node(SHIFT_LENGTH), word("a"), word("partir"), word("de"), word("ahora")], en::b_later),
+    rr("dt_after", DT, &[node(SHIFT_LENGTH), word("despues"), node(DE), node(DATE)], en::b_after),
+    rr("dt_from", DT, &[node(SHIFT_LENGTH), word("a"), word("partir"), node(DE), node(DATE)], en::b_after),
+    rr("dt_before", DT, &[node(SHIFT_LENGTH), word("antes"), node(DE), node(DATE)], en::b_before),
+    rr("dt_after_hol", DT, &[node(SHIFT_LENGTH), word("despues"), node(DE), node(HOL)], en::b_after),
+    rr("dt_before_hol", DT, &[node(SHIFT_LENGTH), word("antes"), node(DE), node(HOL)], en::b_before),
+    rr("dt_in_since", DT, &[word("en"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)], |v, c| {
         en::b_after(&[v[0], *v.last()?], c)
     }),
 ];

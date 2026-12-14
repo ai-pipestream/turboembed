@@ -202,6 +202,7 @@ pub const ENTRIES: &[Entry] = &[
     e("hras", UNIT, unit(HOUR, 1), PLURAL),
     e("hr", UNIT, unit(HOUR, 1), 0),
     e("hrs", UNIT, unit(HOUR, 1), PLURAL),
+    e("hs", UNIT, unit(HOUR, 1), PLURAL),
     e("minuto", UNIT, unit(MINUTE, 1), 0),
     e("minutos", UNIT, unit(MINUTE, 1), PLURAL),
     e("min", UNIT, unit(MINUTE, 1), 0),

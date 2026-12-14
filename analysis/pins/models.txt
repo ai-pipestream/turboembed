@@ -202,6 +202,7 @@ blobs/sha256/70107e6a4c5579f5379f496d6405ab3a1c1469cbe18377ddeb9d1d886c5698fc  p
 blobs/sha256/f8d9c9abc84d18e2b69b6d0ffd18a706176e121ea1b1250a7505a62b518f03b6  package  jackboyla/glirel-large-v0 encoder/ of that package (relations-1952 record)
 blobs/sha256/5e7f64fdadc68e8fd4710ca2b903213871a8e80f6496e6d8120294562a071b34  bundle  gliner-small-v2.1 encoder bundle (urchade/gliner_small-v2.1) (B70 machine)
 blobs/sha256/ee46883b4047b0bde705b37de0ed46a666247362f7e6e91e9856e63352ee49af  bundle  jackboyla/glirel-large-v0 embedded core encoder-bundle (analysis/relation/tests/device_real.rs)
+blobs/sha256/999c75957f18c63cc8026097ff63e61b68c999cb947788df88733a0806bca472  bundle  jackboyla/glirel-large-v0 embedded core encoder-bundle, max_batch 8 (analysis/relation/tests/device_real.rs)
 blobs/sha256/c3a0dbcc13b9f5eec8154563eb3403b8f859254e69fcb202204296f734bcb506  bundle  SaT 1l-sm, xlm-roberta tokenizer bundle (B70 machine)
 blobs/sha256/c6d7bff85891d6b8d36e2e0b2c8572fde5062f76457fbd35898120212f8421fb  bundle  SaT 3l, bge-m3 tokenizer bundle (4080 machine)
 blobs/sha256/b5285611dd564973d4b90ce148a5f62aef766ad11859cc62bcb801157309c146  bundle  sentence-transformers/all-MiniLM-L6-v2 static distillation, 256 dims (B70 machine)
@@ -235,5 +236,6 @@ blobs/sha256/3d885ff5da3bb79e6b975e421248e810d74bbf63ed4f1af753e36403e34de61a  b
 blobs/sha256/dd3ea37954bdac157b691b2e7157da45f0bf258badb52eb130b25c1df0dcbcba  bundle  minishlab/potion-science-32M static-rust build (B70 machine)
 blobs/sha256/111f32a50017d71e0974139c17903aa95d37a1dc9719ed4782723fcadddc1b97  bundle  sentence-transformers/all-MiniLM-L6-v2 NPU s256 / minilm-npu-token-ids-f16-s256-605aeb78e (first recorded in analysis/eval/records/v1-172/npu/turbo-chunker-254-200-hybrid/arguana.json)
 blobs/sha256/867431b1ddfd21d61f157948ee77d37311a4af74c95444f02cc64a00eace4d9c  bundle  dslim/bert-base-NER revision 1, source d1a3e8f1, from bundle/recipes/dslim-bert-base-ner.json, for the namefind-dl device test (B70 machine)
+blobs/sha256/d881cb60e4c6f300c76c21b28824b37f6a397dc52eb3aa1d21d9e41956238f04  bundle  dslim/bert-base-NER revision 1, source d1a3e8f1, from bundle/recipes/dslim-bert-base-ner-hailo.json, for the namefind-dl device test on the Hailo-10H
 blobs/sha256/dd73330bc8bef5bc0f1b9c7b6c004cfbf6713fa1dadcc03a6238a159b6ddc3b7  bundle  Nemotron-PII BIO PII head refitted with shared-name sentences (candidate turbo-en-nemotron-pii-modernbert-base-2, not released; corpus nemotron-pii-names, #2398), for analysis/tagger/tests/pii_places_person.rs and pii_shared_name_sentences.rs (4080 machine)
 blobs/sha256/4f56e01e6b5e60859a7391cd907a6f50eef3bad0cc64aaf4b12e0737c9a5dba9  bundle  sentence-transformers/all-MiniLM-L6-v2 Hailo-8 S128 long-passage calibration (#3236)

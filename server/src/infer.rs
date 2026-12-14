@@ -7,9 +7,11 @@ use std::collections::HashMap;
 use std::ffi::c_char;
 use std::marker::PhantomData;
 
+use turbo::quantize::Quantization;
 use turbo::{turbo_embed_options, turbo_text};
 
 use crate::api::{Failure, Result, TURBO_E_INVALID_ARGUMENT, TURBO_E_INVALID_ENUM, TURBO_E_INVALID_SHAPE, names};
+use crate::infer_outputs::{self, Coded};
 use crate::infer_ranges::{self, Int8Ranges};
 use crate::proto::infer_parameter::ParameterChoice;
 use crate::proto::model_infer_request::InferInputTensor;
@@ -33,7 +35,11 @@ pub struct Plan<'a> {
     /// int8_ranges is NULL here: the write points it at `int8_ranges`
     /// once the width is checked.
     pub opts: turbo_embed_options,
+    /// The table the library's write codes by, for `QUANTIZE_INT8`.
     pub int8_ranges: Option<Int8Ranges>,
+    /// The outputs a request names when it names a code output; the
+    /// write is then F32 and the server codes the run's vectors.
+    pub coded: Option<Coded>,
 }
 
 pub(crate) fn bad(message: impl Into<String>) -> Failure {
@@ -58,17 +64,7 @@ pub(crate) static EMPTY: InferTensorContents = InferTensorContents {
 
 /// What the request asks for, or the refusal.
 pub fn plan(req: &ModelInferRequest) -> Result<Plan<'_>> {
-    for o in &req.outputs {
-        if o.name != "vectors" {
-            return Err(bad(format!("requested output `{}`: the model's one output is `vectors`", o.name)));
-        }
-        if !o.parameters.is_empty() {
-            return Err(bad("requested output `vectors` has parameters; none are defined"));
-        }
-    }
-    if req.outputs.len() > 1 {
-        return Err(bad("requested output `vectors` is named more than once"));
-    }
+    let outputs = infer_outputs::requested(req)?;
     for i in &req.inputs {
         if !i.parameters.is_empty() {
             return Err(bad(format!("input `{}` has parameters; none are defined", i.name)));
@@ -149,7 +145,7 @@ pub fn plan(req: &ModelInferRequest) -> Result<Plan<'_>> {
         if views.len() as u64 != batch as u64 {
             return Err(bad_shape(format!("input `texts` is shaped [{batch}] and has {} elements", views.len())));
         }
-        return Ok(Plan { rows: Rows::Texts(views, PhantomData), opts: options(&req.parameters)?, int8_ranges });
+        return finish(Rows::Texts(views, PhantomData), &req.parameters, int8_ranges, outputs);
     }
 
     let (ids, mask) = (ids.unwrap(), mask.unwrap());
@@ -194,7 +190,26 @@ pub fn plan(req: &ModelInferRequest) -> Result<Plan<'_>> {
         };
         Rows::Typed { batch, seq, ids: ints(ids)?, mask: ints(mask)?, types: types.map(ints).transpose()? }
     };
-    Ok(Plan { rows, opts: options(&req.parameters)?, int8_ranges })
+    finish(rows, &req.parameters, int8_ranges, outputs)
+}
+
+/// The plan of `rows` under the request's parameters. A request naming a
+/// code output keeps its `int8_ranges` for the server's coding, away from
+/// the library's write.
+fn finish<'a>(
+    rows: Rows<'a>,
+    params: &HashMap<String, InferParameter>,
+    int8_ranges: Option<Int8Ranges>,
+    outputs: Option<Vec<(&'static str, Quantization)>>,
+) -> Result<Plan<'a>> {
+    let opts = options(params)?;
+    match outputs {
+        None => Ok(Plan { rows, opts, int8_ranges, coded: None }),
+        Some(outputs) => {
+            let coded = infer_outputs::coded(outputs, opts.quantization, int8_ranges)?;
+            Ok(Plan { rows, opts, int8_ranges: None, coded: Some(coded) })
+        }
+    }
 }
 
 /// The tensor's extents, each within a uint32_t.

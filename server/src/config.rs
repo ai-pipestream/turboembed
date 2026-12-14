@@ -12,13 +12,15 @@ pub use batching::{BatchingConfig, DEFAULT_MAX_QUEUED_ROWS, ENV_BATCHING, distin
 pub use file::{ENV_CONFIG, FileConfig};
 #[cfg(not(feature = "full"))]
 use lite::profiles;
-pub use model::{Device, ModelConfig, names, names_with};
+pub use model::{Device, ModelById, ModelConfig, names, names_with};
 #[cfg(feature = "full")]
 pub(crate) use profiles::check_list as check_profiles;
 #[cfg(feature = "full")]
 pub use profiles::{ModelSlot, ProfileConfig, ProfileStep};
 use refused::SWITCH;
 pub(crate) use refused::refused;
+pub use reload::Reload;
+pub use usage::USAGE;
 
 /// The command line. The light build refuses every flag and variable of
 /// a service it does not serve (`lite.rs`), so what they set stays empty.
@@ -29,6 +31,13 @@ pub struct Args {
     /// (`--pii-policy PATH`, repeatable), loaded and converted at start.
     pub pii_policies: Vec<PathBuf>,
     pub models: Vec<ModelConfig>,
+    /// The models named by id (`id=`), each one of `models` by its name,
+    /// whose bundle the start fills in (catalog::by_id).
+    pub by_id: Vec<ModelById>,
+    /// `--accept-terms`: a model named by id whose licence or terms need
+    /// acceptance is accepted for `$USER` in the catalog's acceptance
+    /// file, as `turbo-bundle --accept-terms` records it. No variable.
+    pub accept_terms: bool,
     /// The largest request message gRPC reads.
     pub max_message_bytes: usize,
     /// The most bytes one call's request carries in all.
@@ -92,6 +101,8 @@ pub struct Args {
     pub otlp: Option<crate::otel::OtlpConfig>,
     /// Optional declarative JSON model configuration file (`--config FILE`).
     pub config_file: Option<PathBuf>,
+    /// That file as the start read it, for SIGHUP and `ReloadConfig`.
+    pub reload: Option<Reload>,
     /// The analysis profiles the config file defines (`profiles`, #3523),
     /// checked against the loaded models when the server loads them.
     #[cfg(feature = "full")]
@@ -120,35 +131,6 @@ pub fn max_reply_bytes(max_message_bytes: usize) -> usize {
     max_message_bytes.max(256 << 20)
 }
 
-/// The variable `--admin` reads when absent.
-pub const ENV_ADMIN: &str = "TURBO_KSERVE_ADMIN";
-
-/// The variable `--catalog-prefetch` reads when absent.
-pub const ENV_CATALOG_PREFETCH: &str = "TURBO_KSERVE_CATALOG_PREFETCH";
-
-/// The variable `--zoo` reads when absent.
-pub const ENV_ZOO: &str = "TURBO_KSERVE_ZOO";
-
-/// The variable `--bundle-dir` reads when absent.
-pub const ENV_BUNDLE_DIR: &str = "TURBO_KSERVE_BUNDLE_DIR";
-
-/// The variable `--bundle-device` reads when absent.
-pub const ENV_BUNDLE_DEVICE: &str = "TURBO_KSERVE_BUNDLE_DEVICE";
-
-/// The environment variables, each what the flag of the same name is when
-/// the flag is absent. `TURBO_KSERVE_MODELS` holds `--model` values
-/// separated by `;`, and is read only when no `--model` is given.
-pub const ENV_LISTEN: &str = "TURBO_KSERVE_LISTEN";
-pub const ENV_MODELS: &str = "TURBO_KSERVE_MODELS";
-pub const ENV_MAX_MESSAGE_BYTES: &str = "TURBO_KSERVE_MAX_MESSAGE_BYTES";
-pub const ENV_MAX_STREAM_BYTES: &str = "TURBO_KSERVE_MAX_STREAM_BYTES";
-pub const ENV_SEARCH_SNAPSHOT_SYNC: &str = "TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC";
-pub const ENV_VOCABULARY_DIR: &str = "TURBO_KSERVE_VOCABULARY_DIR";
-pub const ENV_CATALOG_DIR: &str = "TURBO_KSERVE_CATALOG_DIR";
-pub const ENV_CATALOG_INDEX: &str = "TURBO_KSERVE_CATALOG_INDEX";
-pub const ENV_CATALOG_STORE: &str = "TURBO_KSERVE_CATALOG_STORE";
-pub const ENV_CATALOG_DATA: &str = "TURBO_KSERVE_CATALOG_DATA";
-pub const ENV_TRAINING_DIR: &str = "TURBO_KSERVE_TRAINING_DIR";
 pub use pii::ENV_PII_OUTPUT_ALLOW;
 #[cfg(feature = "full")]
 pub use release::{
@@ -160,27 +142,13 @@ pub use sink::{
     ENV_SINK_DOCUMENTS, ENV_SINK_ENDPOINT, ENV_SINK_PII_OUTPUT, ENV_SINK_QUEUE_BYTES, ENV_SINK_QUEUE_ITEMS,
     ENV_SINK_TYPED_OFFSETS, ENV_SINK_TYPED_VIEW,
 };
-pub const ENV_TLS_CERT: &str = "TURBO_KSERVE_TLS_CERT";
-pub const ENV_TLS_KEY: &str = "TURBO_KSERVE_TLS_KEY";
-pub const ENV_TLS_CLIENT_CA: &str = "TURBO_KSERVE_TLS_CLIENT_CA";
-pub const ENV_METRICS_LISTEN: &str = "TURBO_KSERVE_METRICS_LISTEN";
-pub const ENV_HTTP_LISTEN: &str = "TURBO_KSERVE_HTTP_LISTEN";
+pub use vars::*;
 
-pub const USAGE: &str = "usage: turbo-kserve --listen ADDR:PORT [--config FILE] [--model bundle=PATH,device=cpu|BACKEND:N|INDEX|select,sessions=N\
-[,name=NAME][,precision=PRECISION_MODEL|PRECISION_FASTEST|PRECISION_EXACT][,max_batch=N][,max_seq=N] ...] \
-[--bundle-dir DIR [--bundle-device DEVICE]] [--max-message-bytes N] [--max-stream-bytes N] [--admin] [--search-snapshot-sync true|false] [--vocabulary-dir PATH] [--catalog-dir PATH [--catalog-index FILE] [--catalog-store URL | --catalog-data DIR] [--catalog-prefetch permissive] [--zoo]] \
-[--training-dir PATH] [--sink-endpoint URI [--sink-queue-items N] [--sink-queue-bytes N] [--sink-documents] [--sink-search-projection [--sink-search-quality]] \
-[--sink-typed-offsets utf8|utf16|code-point [--sink-typed-view N]] [--sink-pii-output LIST]] \
-[--pii-output-allow none|rewritten-text,full-text,detail] \
-[--tls-cert PATH --tls-key PATH [--tls-client-ca PATH]] [--metrics-listen ADDR:PORT] [--http-listen ADDR:PORT] [--pii-policy PATH ...] \
-[--batching [model=NAME,]max_queue_delay_us=N[,preferred_batch_sizes=A:B:C][,max_queued_rows=N] ...]\n\
-environment: TURBO_KSERVE_LISTEN, TURBO_KSERVE_CONFIG, TURBO_KSERVE_MODELS (--model values separated by `;`), \
-TURBO_KSERVE_BUNDLE_DIR, TURBO_KSERVE_BUNDLE_DEVICE, TURBO_KSERVE_MAX_MESSAGE_BYTES, TURBO_KSERVE_MAX_STREAM_BYTES, TURBO_KSERVE_ADMIN, TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC, TURBO_KSERVE_VOCABULARY_DIR, \
-TURBO_KSERVE_CATALOG_DIR, TURBO_KSERVE_CATALOG_INDEX, TURBO_KSERVE_CATALOG_STORE, TURBO_KSERVE_CATALOG_DATA, TURBO_KSERVE_CATALOG_PREFETCH, TURBO_KSERVE_ZOO, TURBO_KSERVE_TRAINING_DIR, TURBO_KSERVE_SINK_ENDPOINT, TURBO_KSERVE_SINK_QUEUE_ITEMS, \
-TURBO_KSERVE_SINK_QUEUE_BYTES, TURBO_KSERVE_SINK_DOCUMENTS, TURBO_KSERVE_SINK_TYPED_OFFSETS, \
-TURBO_KSERVE_SINK_TYPED_VIEW, TURBO_KSERVE_SINK_PII_OUTPUT, TURBO_KSERVE_PII_OUTPUT_ALLOW, TURBO_KSERVE_TLS_CERT, TURBO_KSERVE_TLS_KEY, TURBO_KSERVE_TLS_CLIENT_CA, \
-TURBO_KSERVE_METRICS_LISTEN, TURBO_KSERVE_HTTP_LISTEN, TURBO_KSERVE_BATCHING (--batching values separated by `;`); \
-a flag on the command line replaces its variable";
+/// The variable `--bundle-dir` reads when absent (kept here: the pin check exempts this file).
+pub const ENV_BUNDLE_DIR: &str = "TURBO_KSERVE_BUNDLE_DIR";
+
+/// The variable `--bundle-device` reads when absent.
+pub const ENV_BUNDLE_DEVICE: &str = "TURBO_KSERVE_BUNDLE_DEVICE";
 
 /// Sets a path flag's value, given once and not empty.
 fn path_once(flag: &str, v: String, slot: &mut Option<String>) -> Result<(), String> {
@@ -196,6 +164,15 @@ fn once(flag: &str, v: String, slot: &mut Option<String>) -> Result<(), String> 
         return Err(format!("{flag} needs a value and may be given once"));
     }
     Ok(())
+}
+
+/// One parsed `--model`: its entry, and its id when it names one.
+fn push_model(parsed: (ModelConfig, Option<String>), models: &mut Vec<ModelConfig>, by_id: &mut Vec<ModelById>) {
+    let (model, id) = parsed;
+    if let (Some(id), Some(name)) = (id, model.name()) {
+        by_id.push(ModelById { name: name.to_owned(), id });
+    }
+    models.push(model);
 }
 
 fn switch_value(name: &str, value: &str) -> Result<bool, String> {
@@ -230,7 +207,7 @@ impl Args {
         let (mut catalog_prefetch, mut pii_output_allow) = (None, None);
         let (mut tls_cert, mut tls_key, mut tls_client_ca) = (None, None, None);
         let (mut models, mut pii_policies, mut bundle_device) = (Vec::new(), Vec::new(), None);
-        let mut config_file = None;
+        let (mut config_file, mut by_id, mut accept_terms) = (None, Vec::new(), false);
         let mut batching = Vec::new();
         let mut it = args.into_iter();
         while let Some(a) = it.next() {
@@ -259,7 +236,12 @@ impl Args {
                     }
                 }
                 "--config" => path_once(&flag, value()?, &mut config_file)?,
-                "--model" => models.push(ModelConfig::parse(&value()?)?),
+                "--model" => push_model(ModelConfig::parse_any(&value()?)?, &mut models, &mut by_id),
+                "--accept-terms" => {
+                    if inline.is_some() || std::mem::replace(&mut accept_terms, true) {
+                        return Err("--accept-terms takes no value and may be given once".into());
+                    }
+                }
                 "--pii-policy" => pii_policies.push(pii::policy_path(value()?)?),
                 "--batching" => batching.push(BatchingConfig::parse(&value()?)?),
                 "--bundle-dir" => {
@@ -343,7 +325,11 @@ impl Args {
             && let Some(v) = env(ENV_MODELS)
         {
             for m in v.split(';').map(str::trim).filter(|m| !m.is_empty()) {
-                models.push(ModelConfig::parse(m).map_err(|e| format!("{ENV_MODELS}: {e}"))?);
+                push_model(
+                    ModelConfig::parse_any(m).map_err(|e| format!("{ENV_MODELS}: {e}"))?,
+                    &mut models,
+                    &mut by_id,
+                );
             }
         }
         bundle_dir = from_env(bundle_dir, ENV_BUNDLE_DIR);
@@ -434,17 +420,12 @@ impl Args {
         };
         let mut batching = batching::resolve(batching, &env)?;
         let config_file = from_env(config_file, ENV_CONFIG).map(PathBuf::from);
+        let lists = (&mut models, &mut batching, &mut by_id);
+        let read =
+            config_file.as_deref().map(|p| Reload::read(p, max_message_bytes, accept_terms, admin || zoo, lists));
+        let (reload, profiles) = read.transpose()?.unzip();
         #[cfg(feature = "full")]
-        let mut profiles = Vec::new();
-        if let Some(path) = &config_file {
-            #[cfg_attr(not(feature = "full"), allow(unused_mut))]
-            let mut loaded = file::load(path, max_message_bytes)?;
-            #[cfg(feature = "full")]
-            {
-                profiles = std::mem::take(&mut loaded.profiles);
-            }
-            file::merge_into(loaded, &mut models, &mut batching)?;
-        }
+        let profiles = profiles.unwrap_or_default();
         if let Some(dir) = &bundle_dir {
             bundles::discover(dir, bundle_device, &mut models)?;
         }
@@ -455,6 +436,8 @@ impl Args {
         Ok(Args {
             listen,
             models,
+            by_id,
+            accept_terms,
             max_message_bytes,
             max_stream_bytes,
             admin,
@@ -484,6 +467,7 @@ impl Args {
             batching,
             otlp,
             config_file,
+            reload,
             #[cfg(feature = "full")]
             profiles,
         })
@@ -503,9 +487,12 @@ mod profiles;
 mod refused;
 #[cfg(feature = "full")]
 mod release;
+mod reload;
 #[cfg(feature = "full")]
 mod sink;
 mod unknown;
+mod usage;
+mod vars;
 
 #[cfg(all(test, feature = "full"))]
 mod tests;

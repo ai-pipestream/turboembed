@@ -7,7 +7,7 @@ use turbo_analysis_layers::Modifier;
 
 use crate::engine::{Ctx, Grammar, Item, Kind, Node, Rule, glued, glued_word, node, opt_word, word};
 use crate::lang::en::time::clock as en;
-use crate::lang::en::time::{clock_of, emit_clock, r, term};
+use crate::lang::en::time::{clock_of, emit_clock, r, term, tval};
 use crate::time::spec::{Clock, Meridiem, Part, Shown};
 use crate::value::Value;
 
@@ -37,15 +37,16 @@ fn starts_count(c: &Ctx<'_>) -> bool {
         && counted_after(c, bound, bound + 1)
 }
 
-/// Whether a counted noun agreeing with the hour at `hour` starts at
-/// `next`, the lexeme after that hour, or after its minutes: `dos
-/// personas`, `dos y media personas`, `dos y treinta y cinco personas`.
+/// Whether a counted noun agreeing with the hour at `hour`, or a percent,
+/// starts at `next`, the lexeme after that hour, or after its minutes:
+/// `dos personas`, `dos y media personas`, `dos y treinta y cinco
+/// personas`, `tres por ciento`.
 fn counted_after(c: &Ctx<'_>, hour: usize, next: usize) -> bool {
     use crate::time::comparison::horizontal_gaps;
 
     let followed_by_noun = |noun| {
         noun < c.lexed.len()
-            && super::counted_noun_at(c, hour, noun)
+            && (super::counted_noun_at(c, hour, noun) || super::percent_at(c, noun))
             && horizontal_gaps(&Ctx { end: noun + 1, ..*c }, c.start)
     };
     if followed_by_noun(next) {
@@ -332,6 +333,19 @@ fn b_less_minutes(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// A clock and a part of the day said after it: `5 de la tarde`.
+/// A clock in a `por la` part of the day: `a las 3 por la tarde` keeps
+/// its clock, as the `de la` sibling does. Only a plain part composes
+/// one; `mas tarde por la ...` and the other readings keep their own
+/// mentions.
+fn b_clock_por_part(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    use turbo_analysis_layers::Modifier;
+    match tval(c, v.last()?) {
+        Some(crate::time::spec::TimeValue::Point { modifier, clip: false, .. }) if modifier == Modifier::NONE => {}
+        _ => return None,
+    }
+    b_clock_of_part(&[v[0], *v.last()?], c)
+}
+
 fn b_clock_of_part(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let k = en::clock_in_part(c, &v[0], &v[1])?;
     if k.hour > 12 && k.meridiem != Meridiem::Day {
@@ -369,6 +383,9 @@ pub(super) static RULES: &[Rule] = &[
     rr("ampm_pm", AMPM, &[word("pm")], en::b_pm),
     rr("ampm_a_m", AMPM, &[word("a"), word("."), word("m"), opt_word(".")], en::b_am),
     rr("ampm_p_m", AMPM, &[word("p"), word("."), word("m"), opt_word(".")], en::b_pm),
+    // The undotted spaced form, as in `las 3 p m` and `las tres a m`.
+    rr("ampm_a_m_words", AMPM, &[word("a"), word("m")], en::b_am),
+    rr("ampm_p_m_words", AMPM, &[word("p"), word("m")], en::b_pm),
     // Digits.
     rr("dig", DIG, &[node(NUMERAL)], en::b_dig),
     // Hours that need `las` before them.
@@ -450,6 +467,10 @@ pub(super) static RULES: &[Rule] = &[
     // A clock in a part of the day.
     rr("clock_of_part", CLOCK, &[node(BARE), node(OF_PART)], b_clock_of_part),
     rr("clock_c_of_part", CLOCK, &[node(CLOCK), node(OF_PART)], b_clock_of_part),
+    // `a las 3 por la tarde` keeps its clock in the part of the day, as
+    // the `de la` sibling does; `por la` alone still stands apart.
+    rr("clock_por_part", CLOCK, &[node(BARE), node(PARTD)], b_clock_por_part),
+    rr("clock_c_por_part", CLOCK, &[node(CLOCK), node(PARTD)], b_clock_por_part),
     rr("clock_part_at", CLOCK, &[node(PARTD), word("a"), word("las"), node(CLOCK)], en::b_part_clock),
     rr("clock_part_at_bare", CLOCK, &[node(PARTD), word("a"), word("las"), node(BARE)], en::b_part_clock),
 ];

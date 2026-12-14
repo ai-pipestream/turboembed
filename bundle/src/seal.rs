@@ -8,7 +8,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 use turbo::bundle::{Bundle, sha256_hex};
 use turbo::head::Head;
-use turbo::manifest::{ClassifierKind, Manifest, Normalize};
+use turbo::manifest::{ClassifierKind, Normalize};
 use turbo::mlm::MlmHead;
 use turbo::safetensors::{self, Dtype};
 use turbo::tokenizer::Tokenizer;
@@ -264,13 +264,17 @@ fn require_hef_report(recipe: &Recipe, c: &crate::convert::Conversion, reported:
     let arg = |flag: &str| args.iter().find(|[key, _]| key == flag).map(|[_, value]| value.as_str());
     let list = reported.get("settings").unwrap_or(&reported["args"]);
     let fields = list.as_array().ok_or_else(|| refuse("compiler settings"))?;
-    for (key, expected) in [
+    let mut expected_rows: Vec<(&str, Option<&str>)> = vec![
         ("calibration_sha256", Some(calibration.sha256.as_str())),
         ("hw_arch", arg("--target")),
         ("seq", arg("--seq")),
         ("heads", arg("--heads")),
         ("compiler_optimization", Some(arg("--compiler-optimization").unwrap_or("default"))),
-    ] {
+    ];
+    if recipe.manifest.get("classifier").is_some_and(|v| !v.is_null()) {
+        expected_rows.push(("output", Some("classifier_input")));
+    }
+    for (key, expected) in expected_rows {
         let mut values =
             fields.iter().filter_map(|field| field.as_str()?.split_once('=')).filter(|(name, _)| *name == key);
         if expected.is_none() || values.next().map(|(_, value)| value) != expected || values.next().is_some() {
@@ -418,23 +422,18 @@ pub fn seal_manifest(m: Value, bundle: &Path) -> Result<()> {
 /// yet, listed as empty: a static bundle's reference, which the tool
 /// computes with the bundle's tokenizer, loaded through this manifest.
 pub fn write_manifest(m: &Value, bundle: &Path, unwritten: Option<&str>) -> Result<()> {
-    let mut m = m.clone();
-    crate::added_tokens::fill(&mut m, bundle)?;
-    m["model"]["license_class"] = serde_json::to_value(crate::licence::manifest_class(&m)?).unwrap();
-    let mut files = Vec::new();
-    for p in named_paths(&m)? {
-        let bytes = if unwritten == Some(p.as_str()) {
-            Vec::new()
-        } else {
-            fs::read(bundle.join(&p)).map_err(|e| format!("{p}: {e}"))?
-        };
-        files.push(json!({ "path": p, "size": bytes.len(), "sha256": sha256_hex(&bytes) }));
-    }
-    m["files"] = Value::Array(files);
-    // Through the core's own parser: the tool writes only what the loader accepts, in its canonical form.
-    let parsed = Manifest::parse(&serde_json::to_vec(&m).unwrap()).map_err(|e| e.message)?;
-    let mut bytes = serde_json::to_vec_pretty(&parsed).unwrap();
-    bytes.push(b'\n');
+    let bytes = crate::render::manifest(m, bundle, |m| {
+        let mut files = Vec::new();
+        for p in named_paths(m)? {
+            let bytes = if unwritten == Some(p.as_str()) {
+                Vec::new()
+            } else {
+                fs::read(bundle.join(&p)).map_err(|e| format!("{p}: {e}"))?
+            };
+            files.push(json!({ "path": p, "size": bytes.len(), "sha256": sha256_hex(&bytes) }));
+        }
+        Ok(Value::Array(files))
+    })?;
     crate::fetch::write_atomic(&bundle.join("manifest.json"), &bytes)
 }
 
@@ -530,4 +529,53 @@ fn walk(root: &Path, dir: &Path) -> Result<Vec<String>> {
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    fn dslim() -> (Recipe, crate::convert::Conversion) {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("recipes/dslim-bert-base-ner-hailo.json");
+        let recipe = Recipe::load(&path).unwrap();
+        let hef = crate::convert::conversions(&recipe)
+            .unwrap()
+            .into_iter()
+            .find(|c| c.script == crate::convert::HEF_COMPILE)
+            .unwrap();
+        (recipe, hef)
+    }
+
+    fn report(recipe: &Recipe, c: &crate::convert::Conversion, output: &str) -> Value {
+        let calibration = &recipe.local.iter().find(|l| l.to == c.inputs[0]).unwrap().sha256;
+        let (pairs, _) = c.args.as_chunks::<2>();
+        let arg = |flag: &str| pairs.iter().find(|[k, _]| k == flag).map(|[_, v]| v.as_str());
+        json!({
+            "tool": "hailo-dataflow-compiler",
+            "container": c.container,
+            "settings": [
+                format!("calibration_sha256={calibration}"),
+                format!("hw_arch={}", arg("--target").unwrap()),
+                format!("seq={}", arg("--seq").unwrap()),
+                format!("heads={}", arg("--heads").unwrap()),
+                format!("compiler_optimization={}", arg("--compiler-optimization").unwrap_or("default")),
+                format!("output={output}"),
+            ],
+        })
+    }
+
+    #[test]
+    fn a_classifier_hef_must_stop_at_the_classifier_input() {
+        let (recipe, hef) = dslim();
+        let refused = require_hef_report(&recipe, &hef, &report(&recipe, &hef, "export")).unwrap_err();
+        assert!(refused.contains("output"), "{refused}");
+        require_hef_report(&recipe, &hef, &report(&recipe, &hef, "classifier_input")).unwrap();
+    }
+
+    #[test]
+    fn a_hef_without_a_classifier_may_export() {
+        let (mut recipe, hef) = dslim();
+        recipe.manifest["classifier"] = Value::Null;
+        require_hef_report(&recipe, &hef, &report(&recipe, &hef, "export")).unwrap();
+    }
 }

@@ -169,7 +169,6 @@ fn late_and_compared_rows_keep_their_reading_in_a_query() {
         ("maximum of", Lte),
         ("minimum of", Gte),
         ("a max of", Lte),
-        ("min of", Gte),
         ("un máximo de", Lte),
         ("un mínimo de", Gte),
     ] {
