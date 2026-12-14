@@ -12,10 +12,12 @@
 //! from the comparison or the length to the day, the whole phrase is
 //! refused: its filters are dropped and it stays free text. Only a whole
 //! day with no time is moved: a length before the end of a day or before
-//! a day moved by its own length reads apart from it. A length whose unit
-//! one language shares with another (`week` is English and Dutch) can
-//! read alone when no filter reads the day it moves at all: `1,5 week na
-//! vandaag`. It is refused the same way.
+//! a day moved by its own length reads apart from it. The grammar moves
+//! no weekend, so a fraction moving one (`1.5 weeks after the weekend`)
+//! is refused as before a day, and a whole length reads apart from it. A
+//! length whose unit one language shares with another (`week` is English
+//! and Dutch) can read alone when no filter reads the day it moves at
+//! all: `1,5 week na vandaag`. It is refused the same way.
 
 use turbo_analysis::{Document, Span};
 use turbo_analysis_layers::{Portion, TimeGrain, TimeKind};
@@ -111,7 +113,7 @@ fn may_follow_relation(src: &str, filter: &QueryFilter) -> bool {
     let last = before.rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
     let first = filter.surface.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
     let ago = with_lowercase(first, |w| w == "ago");
-    ago || is_plain_day(filter, t)
+    ago || (is_plain_day(filter, t) || is_plain_weekend(t, &filter.surface))
         && (with_lowercase(last, |w| is_relation(w) || is_relation_link(w)) || with_lowercase(first, is_relation))
 }
 
@@ -127,11 +129,23 @@ fn is_plain_day(filter: &QueryFilter, t: &TemporalFilter) -> bool {
         && !filter.surface.split(|c: char| !c.is_alphabetic()).any(|w| with_lowercase(w, is_unit))
 }
 
+/// Whether the filter is a whole weekend with no length of its own: `after
+/// the weekend`, `na het weekend`, `después del fin de semana`. The
+/// grammar moves no weekend by a length, so only a fraction before one is
+/// refused, as it is before a day: a whole length reads apart from it.
+fn is_plain_weekend(t: &TemporalFilter, surface: &str) -> bool {
+    t.grain == TimeGrain::Weekend
+        && t.modifier.portion == Portion::Whole
+        && !surface.bytes().any(|b| b.is_ascii_digit())
+}
+
 /// Where the phrase moving the day at `start` starts, when the words
 /// before it read a length ending in a unit and the relation, all on one
 /// line, and either a comparison the grammar has a rule for before the
-/// length or a written fraction of a day unit with no comparison.
-fn phrase_before(src: &str, toks: &[Span], start: u32) -> Option<u32> {
+/// length or a written fraction of a day unit with no comparison. With
+/// `fraction_only`, the length must hold a written fraction of a day unit
+/// even after a comparison.
+fn phrase_before(src: &str, toks: &[Span], start: u32, fraction_only: bool) -> Option<u32> {
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
     let at = toks.partition_point(|t| t.end <= start);
     // The relation is in the filter (`after today`, `ago`) or just before
@@ -155,8 +169,8 @@ fn phrase_before(src: &str, toks: &[Span], start: u32) -> Option<u32> {
     if !is(unit, is_unit) {
         return None;
     }
-    let first = comparison_before(src, toks, relation)
-        .or_else(|| bare_length_before(src, toks, unit, relation, halved.is_some()))?;
+    let bare = bare_length_before(src, toks, unit, relation, halved.is_some());
+    let first = comparison_before(src, toks, relation).filter(|_| !fraction_only || bare.is_some()).or(bare)?;
     let line_break = |c: char| turbo_unicode::whitespace::is_line_break(c as u32);
     (!src[first as usize..start as usize].contains(line_break)).then_some(first)
 }
@@ -263,13 +277,14 @@ pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>
         .iter()
         .filter(|f| may_follow_relation(src, f))
         .filter_map(|f| {
-            let first = phrase_before(src, &toks, f.span.start)?;
+            let weekend = matches!(&f.kind, FilterKind::Temporal(t) if t.grain == TimeGrain::Weekend);
+            let first = phrase_before(src, &toks, f.span.start, weekend)?;
             (first < f.span.start).then(|| Span::new(first, f.span.end))
         })
         .collect();
     refused.extend(filters.iter().filter(|f| may_precede_relation(src, f)).filter_map(|f| {
         let day = unread_day_after(src, &toks, filters, f)?;
-        let first = phrase_before(src, &toks, day)?;
+        let first = phrase_before(src, &toks, day, false)?;
         Some(Span::new(first, day))
     }));
     filters.retain(|f| !refused.iter().any(|phrase| phrase.contains(f.span)));
