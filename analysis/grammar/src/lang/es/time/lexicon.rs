@@ -3,7 +3,7 @@
 //! holidays and set words. Values and flags are those of the English
 //! time words, so the shared builders read them alike.
 
-use crate::engine::{Dim, Entry};
+use crate::engine::{Ctx, Dim, Entry, Grammar};
 use crate::lang::en::time::lexicon::{
     CHRISTMAS, CHRISTMAS_EVE, DAY, EASTER, HOUR, MINUTE, MONTH_U, NEW_YEARS_EVE, NIGHT, SECOND, WEEK, WEEKEND, YEAR,
     every, rel, unit,
@@ -12,6 +12,10 @@ use crate::lang::en::time::lexicon::{
 use super::{
     ABBR, AMBIG, ART, DAYWORD, DE, HOLIDAY, KIND, MONTH, PART, PLURAL, RELW, SEASON, SETWORD, TONIGHT, UNIT, WEEKDAY,
 };
+
+pub(super) fn starts_ambiguous(ctx: &Ctx<'_>, dim: Dim) -> bool {
+    super::SPANISH_TIMES.lexicon().lookup(ctx.word(ctx.start)).iter().any(|e| e.dim == dim && e.flags & AMBIG != 0)
+}
 
 /// Plural nouns that take `las` and an hour other than one, in the lexer's
 /// folded form (`páginas` is `paginas`, `ñ` stays). Leave ambiguous forms
@@ -287,4 +291,22 @@ pub const ENTRIES: &[Entry] = &[
     e("la", ART, 0, 0),
     e("los", ART, 0, PLURAL),
     e("las", ART, 0, PLURAL),
+];
+
+/// Words after `a las 14 horas` that make the hours a count: from an event
+/// (`de nacer`, `del ingreso`, `tras la dosis`), per day (`diarias`) or in
+/// a row (`seguidas`).
+pub(super) const COUNTED_HOURS: &[&str] = &[
+    "de",
+    "del",
+    "tras",
+    "desde",
+    "anterior",
+    "anteriores",
+    "posterior",
+    "posteriores",
+    "contadas",
+    "transcurridas",
+    "diarias",
+    "seguidas",
 ];

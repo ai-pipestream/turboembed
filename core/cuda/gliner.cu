@@ -63,7 +63,7 @@ __global__ void reduce_token_spans(const float *__restrict__ tok_logits, const i
         const int32_t end = pairs[(size_t)s * 2 + 1];
         const float start_score = tok_logits[((size_t)start * n_labels + l) * 3];
         const float end_score = tok_logits[((size_t)end * n_labels + l) * 3 + 1];
-        float inside = INFINITY;
+        float inside = CUDART_INF_F;
         for (int32_t t = start; t <= end; t++) {
             const float v = tok_logits[((size_t)t * n_labels + l) * 3 + 2];
             if (!isfinite(v)) atomicOr(bad_flag, BAD_SCORE);
