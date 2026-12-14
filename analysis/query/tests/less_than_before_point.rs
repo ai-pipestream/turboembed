@@ -108,6 +108,37 @@ fn the_neighbouring_forms_keep_their_readings() {
     );
 }
 
+/// A day with no year moves from its next occurrence, as `more than`
+/// before it does, so the two meet at the moved day, which neither takes
+/// in.
+#[test]
+fn a_day_with_no_year_moves_from_its_next_occurrence() {
+    use QueryComparisonOp::{Lt, Range};
+    check(
+        &["en", "es"],
+        &[
+            ("less than 3 days before march 31", Range, Some("2027-03-29T00:00"), Some("2027-03-31T00:00")),
+            ("more than 3 days before march 31", Lt, None, Some("2027-03-28T00:00")),
+        ],
+    );
+}
+
+/// A length with a clock part makes no day window: the comparison stays
+/// on the duration and the point keeps its own bound.
+#[test]
+fn a_clock_length_leaves_the_point_its_own_bound() {
+    use QueryComparisonOp::Lt;
+    for (language, query, duration, bound) in [
+        ("en", "less than 3 days and 2 hours before christmas", "less than 3 days and 2 hours", "before christmas"),
+        ("es", "less than 3 days and 2 hours before christmas", "less than 3 days and 2 hours", "before christmas"),
+        ("es", "menos de 3 días y 2 horas antes de navidad", "menos de 3 días y 2 horas", "antes de navidad"),
+    ] {
+        let want =
+            vec![(duration.to_owned(), Lt, None, None), (bound.to_owned(), Lt, None, Some(local("2026-12-25T00:00")))];
+        assert_eq!(rows(&analyzer(language), query), (want, String::new()), "{language} {query:?}");
+    }
+}
+
 /// No two filters of these share a word, whatever the separator or the
 /// unit.
 #[test]
@@ -124,6 +155,7 @@ fn no_two_filters_share_a_word() {
         ("nl", "minder dan 3 dagen voor 25 december"),
     ] {
         let plan = analyzer(language).analyze(query).unwrap();
+        assert!(!plan.filters.is_empty(), "{language} {query:?}");
         for (i, a) in plan.filters.iter().enumerate() {
             for b in &plan.filters[i + 1..] {
                 let (a, b) = (a.span.range(), b.span.range());
