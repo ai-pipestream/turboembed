@@ -548,8 +548,8 @@ language and direction:
   clock move is strict at the instant: `less than 3 hours ago` is after
   21:00 the day before, and `no less than 3 hours ago` is at or before
   it.
-- `less than`, `fewer than` and `under` before a move from a named
-  point are the window between the point and the moved day, with
+- `less than` and the other strict upper heads (`fewer than`, `under`,
+  `below`, `lower than`) before a move from a named point are the window between the point and the moved day, with
   neither of them in it: `less than 3 days after christmas` is
   December 26 and 27, `less than 3 days after today` is July 15 and 16,
   and `less than 3 days before christmas` is December 23 and 24. Both
@@ -560,7 +560,11 @@ language and direction:
   leaves no day between the two (`less than 1 day after christmas`) has
   no such reading, and a length with a clock part (`less than 3 days and
   2 hours after christmas`) makes no window: the comparison stays on the
-  duration and `after christmas` keeps its own bound.
+  duration and `after christmas` keeps its own bound. A head that is a
+  single word or pair before the moved point (`under`, `fewer than`)
+  has no duration of its own to keep, so before a clock length or a
+  point that is no day it keeps its strict bound on the moved point,
+  which its negation (`not under`) meets on the other side.
 - With no named point (`ago`, `later`, `from now`, `in`, `hace`, `en`,
   `geleden`, `over`) the window runs between the moved day and now: a
   past calendar move up to the end of today (`less than 3 days ago` is

@@ -10,10 +10,11 @@
 use turbo_analysis_layers::{Modifier, Relation};
 
 use crate::engine::{Ctx, Rule, node, word};
-use crate::time::spec::DateSpec;
-use crate::time::{ComparisonCue, TimeValue, comparison_cue};
+use crate::time::spec::{DateSpec, Point, Range, TimeOfDay};
+use crate::time::{ComparisonCue, Duration, TimeValue, comparison_cue};
 use crate::value::Value;
 
+use super::compose::today;
 use super::{DT, MODED, emit, r, tval};
 
 /// The bound a head of the match's first `n` words puts on the moved
@@ -64,14 +65,44 @@ fn compared(v: &[Value], c: &Ctx<'_>, n: usize) -> Option<Value> {
         return None;
     };
     let clock = parts.iter().any(|(u, _)| u.is_clock());
+    if cue == ComparisonCue::Lt
+        && !adjacent
+        && let Some(window) = strict_window(c, first, point, past, clock)
+    {
+        return emit(c, window);
+    }
     let relation = match (cue, past) {
         (ComparisonCue::Gt, true) | (ComparisonCue::Lt, false) => Relation::Before,
-        (ComparisonCue::Gt, false) => Relation::After,
-        (ComparisonCue::Lt, true) if clock => Relation::After,
-        (ComparisonCue::Lt | ComparisonCue::Lte, true) | (ComparisonCue::Gte, false) => Relation::Since,
+        (ComparisonCue::Gt, false) | (ComparisonCue::Lt, true) => Relation::After,
+        (ComparisonCue::Lte, true) | (ComparisonCue::Gte, false) => Relation::Since,
         (ComparisonCue::Gte, true) | (ComparisonCue::Lte, false) => Relation::Until,
     };
     emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip: false })
+}
+
+/// The window a strict upper head reads, as `less than` does. A move from
+/// now (`under 3 days ago`, `under 3 hours from now`) is the window
+/// between the moved day or instant and now, the moved one left out. A
+/// calendar move from a named day (`under 3 days after christmas`, `under
+/// 2 weeks from today`) is the days strictly between the two. A clock move
+/// from a named point, or a move from a point that is no day, makes no
+/// day window, so the head keeps its strict bound on the moved point,
+/// which its negation meets.
+fn strict_window(c: &Ctx<'_>, first: usize, point: Point, past: bool, clock: bool) -> Option<TimeValue> {
+    let from_now = if clock {
+        point.time == TimeOfDay::Now && point.date == DateSpec::default()
+    } else {
+        point.time == TimeOfDay::None && point.date == today() && !(first..c.end).any(|i| c.word(i) == "today")
+    };
+    if from_now {
+        let relation = if past { Relation::After } else { Relation::Before };
+        return Some(TimeValue::Point { point, modifier: Modifier::relation(relation), clip: true });
+    }
+    if clock || point.time != TimeOfDay::None || !point.date.is_day() {
+        return None;
+    }
+    let length = point.shift;
+    Some(TimeValue::range(Range::Toward { point: Point { shift: Duration::ZERO, ..point }, length }))
 }
 
 /// A one word head: `over`, `max`.
