@@ -514,6 +514,9 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], cue: Shift, after: bool) -> Opti
         (Shift::More, false) => Relation::Before,
         (Shift::NoLess, true) => Relation::Since,
         (Shift::NoLess, false) => Relation::Until,
+        // A window counts whole days, so a length with a clock part is no
+        // `less than` window and leaves the text to the readings beside it.
+        (Shift::Less, _) if d.parts().iter().any(|(u, _)| u.is_clock()) => return None,
         (Shift::Less, _) => return emit(c, TimeValue::range(Range::Toward { point, length: shift })),
     };
     emit(c, TimeValue::Point { point: moved, modifier: Modifier::relation(relation), clip: false })
