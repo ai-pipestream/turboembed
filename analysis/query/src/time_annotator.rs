@@ -273,7 +273,9 @@ impl Annotator for QueryTimeAnnotator {
             {
                 lo -= 1;
             }
-            if !self.is_spanish {
+            if self.is_spanish {
+                lo = crate::clock_window::extend_menos_head(text, starts, ends, lo);
+            } else {
                 // The connector can land inside the window or just before it.
                 for connector in [lo, lo.saturating_sub(1)] {
                     if connector > 0
@@ -571,8 +573,7 @@ impl Annotator for QueryTimeAnnotator {
                 let (start, end) = (span.start + offset, span.end + offset);
                 if let Some(operand) = crate::one_pass_filters::refused_sign_operand(text, start, end) {
                     // Retry in place, before any later mentions. An unsigned
-                    // reading can omit an article ("el lunes" becomes "lunes").
-                    // Keep right context but emit only within the operand.
+                    // reading can omit an article ("el lunes" becomes "lunes"); keep right context but emit only within the operand.
                     let plain = self.inner.find(&text[operand as usize..parse_end], view.id(), r);
                     for (i, _) in plain.spans.iter().take_while(|(_, s)| s.end <= end - operand) {
                         emit(&plain, i, operand);
@@ -590,9 +591,8 @@ impl Annotator for QueryTimeAnnotator {
     }
 }
 
-/// Whether `text[..at]` ends in a meridiem through its m, spaced and
-/// dotted forms alike: `pm`, `p m`, `p.m.`, `p. m.`. The closing period
-/// of a dotted form is not part of it.
+/// Whether `text[..at]` ends in a meridiem through its m, spaced and dotted
+/// forms alike: `pm`, `p m`, `p.m.`, `p. m.`. The closing period of a dotted form is not part of it.
 fn meridiem_ends_at(text: &str, at: usize) -> bool {
     let Some(head) = text.get(..at).and_then(|h| h.strip_suffix(['m', 'M'])) else { return false };
     head.trim_end_matches(['.', ' ']).ends_with(['a', 'A', 'p', 'P'])

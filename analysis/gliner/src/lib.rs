@@ -373,24 +373,75 @@ impl Model {
             table.states(run, &mut states)?;
             let mut at = 0;
             for p in run {
-                let (np, nw) = (p.prompts.len(), p.words.len());
-                let own = &states[at * width..(at + np + nw) * width];
-                at += np + nw;
-                let (prompts, words): (Vec<usize>, Vec<usize>) = ((0..np).collect(), (np..np + nw).collect());
-                scored.push(self.heads.score_for(
-                    own,
-                    width,
-                    &prompts,
-                    &words,
-                    self.config.max_width,
-                    threshold,
-                    work,
-                )?);
+                let n = p.prompts.len() + p.words.len();
+                scored.push(self.heads_over(p, &states[at * width..(at + n) * width], threshold, work)?);
+                at += n;
             }
         }
         Ok(scored)
     }
+
+    /// The heads over one input's states, its prompts' rows then its
+    /// words', as a core bundle's run gives them.
+    fn heads_over(
+        &self,
+        p: &PackedInput,
+        own: &[f32],
+        threshold: Option<f32>,
+        work: &mut heads::Work,
+    ) -> Result<Vec<Candidate>, String> {
+        #[cfg(test)]
+        HEADS_THRESHOLD.with(|t| t.set(Some(threshold)));
+        let (np, nw) = (p.prompts.len(), p.words.len());
+        let (prompts, words): (Vec<usize>, Vec<usize>) = ((0..np).collect(), (np..np + nw).collect());
+        let width = self.encoder.config().hidden;
+        self.heads.score_for(own, width, &prompts, &words, self.config.max_width, threshold, work)
+    }
+
+    /// One short pass before any call reaches the model: a one-word input
+    /// run as a call runs it, on a core bundle its encoder run on each
+    /// session once and the heads over the last run's states. What a
+    /// session sets up on its first run happens here, and a model that
+    /// loads but cannot run says so, with the status a served call would
+    /// get: a failed session run keeps the core's, an input over a limit
+    /// is `CAPACITY`, and any other failure `INTERNAL`.
+    pub fn warm(&self) -> Result<(), turbo::status::Error> {
+        use turbo::status::{CAPACITY, Error, INTERNAL};
+        const WARM: &str = "warm";
+        let internal = |m: String| Error::new(INTERNAL, format!("gliner warm: {m}"));
+        let schema = ExtractionSchema::new(vec![WARM.into()], 0.5, Decode::Flat).map_err(internal)?;
+        // A limit the input is over is CAPACITY, as a served call's is.
+        let packed = packing::pack_refused(&self.tokenizer, &self.config, self.encoder.config(), &[WARM], &schema)
+            .map_err(|r| match r {
+                window::Refusal::Other(m) => internal(m),
+                over => Error::new(CAPACITY, format!("gliner warm: {}", String::from(over))),
+            })?;
+        // The heads get the threshold a served call gives them, which
+        // picks the device heads' compacting path.
+        let (threshold, work) = (Some(schema.threshold()), &mut heads::Work::default());
+        match &self.encoder {
+            // No other encoder run: one whose status the heads' string
+            // errors flatten cannot fail here.
+            Backend::Table(table, _) if self.lora.is_none() => {
+                packed.check(&self.config, self.encoder.config(), schema.labels().len()).map_err(internal)?;
+                let states = table.warm(&packed)?;
+                self.heads_over(&packed, &states, threshold, work).map(drop).map_err(internal)
+            }
+            Backend::Table(table, _) => {
+                table.warm(&packed)?;
+                self.score_packed_for(&packed, &schema, threshold, work).map(drop).map_err(internal)
+            }
+            Backend::Cpu(_) => self.score_packed_for(&packed, &schema, threshold, work).map(drop).map_err(internal),
+        }
+    }
 }
+#[cfg(test)]
+thread_local! {
+    /// Test only: the threshold this thread's last core-bundle heads call
+    /// was given.
+    pub(crate) static HEADS_THRESHOLD: std::cell::Cell<Option<Option<f32>>> = const { std::cell::Cell::new(None) };
+}
+
 /// Stable logit-priority decoding. Nested mode allows containment but rejects
 /// crossing intervals and multiple labels on exactly the same interval.
 pub fn decode(candidates: Vec<Candidate>, schema: &ExtractionSchema) -> Vec<Candidate> {
