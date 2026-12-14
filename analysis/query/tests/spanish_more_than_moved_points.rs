@@ -143,3 +143,22 @@ fn no_two_filters_share_a_word() {
         }
     }
 }
+
+#[test]
+fn no_menos_de_includes_the_day_the_move_lands_on() {
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, start) in [
+            ("no menos de 3 días después de hoy", "2026-07-17T00:00"),
+            ("no menos de 3 días después de navidad", "2026-12-28T00:00"),
+            ("no-menos de 3 días después de hoy", "2026-07-17T00:00"),
+            ("no menos de treinta y tres días después de hoy", "2026-08-16T00:00"),
+            ("no menos de 3 horas después de hoy", "2026-07-14T03:00"),
+            ("NO MENOS DE TRES DIAS DESPUES DE HOY", "2026-07-17T00:00"),
+        ] {
+            let value = query[3..].to_owned();
+            let row = (query.to_owned(), value, QueryComparisonOp::Gte, Some(local(start)), None);
+            assert_eq!(rows(&analyzer, query), (vec![row], String::new()), "{language} {query}");
+        }
+    }
+}

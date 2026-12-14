@@ -8,17 +8,29 @@ use std::process::Command;
 
 use super::{fail, object, run};
 
-const SOURCES: [&str; 7] = [
+const SOURCES: [&str; 10] = [
     "cuda/kernels.cu",
     "cuda/deberta.cu",
     "cuda/backend.cpp",
     "cuda/autotune.cpp",
     "cuda/lstm.cu",
     "cuda/mlm.cu",
+    "cuda/gliner.cu",
+    "cuda/gliner2.cu",
+    "cuda/glirel.cu",
     "cuda/rotary.cpp",
 ];
-const DEPENDS: [&str; 6] =
-    ["cuda/kernels.h", "cuda/deberta.h", "cuda/autotune.h", "cuda/rotary.h", "cuda/rotary.cuh", "cuda/portable.h"];
+const DEPENDS: [&str; 9] = [
+    "cuda/kernels.h",
+    "cuda/deberta.h",
+    "cuda/autotune.h",
+    "cuda/rotary.h",
+    "cuda/rotary.cuh",
+    "cuda/portable.h",
+    "cuda/span_heads.cuh",
+    "cuda/span_scorer.cuh",
+    "cuda/gliner2_kernels.cuh",
+];
 const API: [&str; 2] = ["../include/turbo/turbo.h", "../include/turbo/turbo_backend.h"];
 
 /// What differs between the Linux (gcc or clang) and Windows (MSVC) builds.
@@ -106,39 +118,7 @@ pub(crate) fn cuda() {
     )
     .unwrap();
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
-    let include = manifest.join("../include");
-    let cutlass = manifest.join("cuda/cutlass/include");
-    let mut objects = Vec::new();
-    for src in SOURCES {
-        let obj = object(&out, src);
-        let mut cmd = Command::new(&nvcc);
-        cmd.args(["-c", "-O3", "-std=c++17", "-Xcompiler", host.host_flags]);
-        if cublas {
-            cmd.arg("-DTURBO_CUDA_CUBLAS=1");
-        }
-        if msvc() {
-            // MSVC deprecates the standard fopen and getenv (C4996) in
-            // favour of its own _s functions; the standard ones stay.
-            cmd.arg("-D_CRT_SECURE_NO_WARNINGS");
-        }
-        cmd.arg("-I")
-            .arg(&include)
-            .arg("-isystem")
-            .arg(&cutlass)
-            .arg("-I")
-            .arg(&out)
-            .arg("-o")
-            .arg(&obj)
-            .arg(manifest.join(src));
-        if src.ends_with(".cu") {
-            for (i, a) in archs.iter().enumerate() {
-                let code = if i + 1 == archs.len() { format!("[sm_{a},compute_{a}]") } else { format!("sm_{a}") };
-                cmd.arg("-gencode").arg(format!("arch=compute_{a},code={code}"));
-            }
-        }
-        run(&mut cmd);
-        objects.push(obj);
-    }
+    let objects = compile_sources(&nvcc, &manifest, &out, &host, &archs, cublas);
     archive(&out, &objects);
 
     println!("cargo:rustc-link-search=native={}", out.display());
@@ -172,6 +152,50 @@ pub(crate) fn cuda() {
     if !msvc() {
         println!("cargo:rustc-link-lib=dylib=stdc++");
     }
+}
+
+fn compile_sources(
+    nvcc: &Path,
+    manifest: &Path,
+    out: &Path,
+    host: &Host,
+    archs: &[String],
+    cublas: bool,
+) -> Vec<PathBuf> {
+    let include = manifest.join("../include");
+    let cutlass = manifest.join("cuda/cutlass/include");
+    let mut objects = Vec::with_capacity(SOURCES.len());
+    for src in SOURCES {
+        let obj = object(out, src);
+        let mut cmd = Command::new(nvcc);
+        cmd.args(["-c", "-O3", "-std=c++17", "-Xcompiler", host.host_flags]);
+        if cublas {
+            cmd.arg("-DTURBO_CUDA_CUBLAS=1");
+        }
+        if msvc() {
+            // MSVC deprecates the standard fopen and getenv (C4996) in
+            // favour of its own _s functions; the standard ones stay.
+            cmd.arg("-D_CRT_SECURE_NO_WARNINGS");
+        }
+        cmd.arg("-I")
+            .arg(&include)
+            .arg("-isystem")
+            .arg(&cutlass)
+            .arg("-I")
+            .arg(out)
+            .arg("-o")
+            .arg(&obj)
+            .arg(manifest.join(src));
+        if src.ends_with(".cu") {
+            for (i, a) in archs.iter().enumerate() {
+                let code = if i + 1 == archs.len() { format!("[sm_{a},compute_{a}]") } else { format!("sm_{a}") };
+                cmd.arg("-gencode").arg(format!("arch=compute_{a},code={code}"));
+            }
+        }
+        run(&mut cmd);
+        objects.push(obj);
+    }
+    objects
 }
 
 /// The objects as one static library rustc links as `turbo_cuda`:

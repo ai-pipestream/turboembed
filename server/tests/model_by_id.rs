@@ -418,9 +418,84 @@ fn a_setting_added_to_the_cached_manifest_is_refused_by_name() {
     std::fs::write(dir.join("extra.bin"), extra).unwrap();
     turbo_bundle::seal::verify(&dir).unwrap();
     let e = by(&cat, &recipes, &online, None, false).resolve(MODEL).unwrap_err();
-    assert!(e.contains("manifest.files lists other paths than the manifest names"), "{e}");
+    assert!(e.contains("manifest.files lists path the manifest does not name: extra.bin"), "{e}");
     std::fs::remove_file(dir.join("extra.bin")).unwrap();
     std::fs::write(&path, &sealed).unwrap();
     assert_eq!(by(&cat, &recipes, &online, None, false).resolve(MODEL).unwrap(), dir);
+    assert_eq!(server.gets(), 3, "a refused cache is not fetched over");
+}
+
+#[test]
+fn a_cached_manifest_whose_files_are_listed_in_another_order_is_served() {
+    let home = home("reordered");
+    let (files, recipe) = repository(|_| {});
+    let recipes = [(MODEL, recipe.as_str())];
+    let server = Loopback::serve(files);
+    let online = ToLoopback::new(HF, &server);
+    let cat = catalog(&home, Index::builtin(), Unreachable::default());
+    let dir = by(&cat, &recipes, &online, None, false).resolve(MODEL).unwrap();
+    let path = dir.join("manifest.json");
+    let sealed = std::fs::read(&path).unwrap();
+    let mut m: serde_json::Value = serde_json::from_slice(&sealed).unwrap();
+    m["files"].as_array_mut().unwrap().reverse();
+    std::fs::write(&path, serde_json::to_vec_pretty(&m).unwrap()).unwrap();
+    // The same paths in another order are the same listing: sealing always
+    // writes sorted order, so nothing about a file rides on its place.
+    assert_eq!(by(&cat, &recipes, &online, None, false).resolve(MODEL).unwrap(), dir);
+    assert_eq!(server.gets(), 3, "a reordered cache is not fetched over");
+}
+
+#[test]
+fn a_cached_manifest_listing_one_file_twice_is_refused_by_name() {
+    let home = home("twice");
+    let (files, recipe) = repository(|_| {});
+    let recipes = [(MODEL, recipe.as_str())];
+    let server = Loopback::serve(files);
+    let online = ToLoopback::new(HF, &server);
+    let cat = catalog(&home, Index::builtin(), Unreachable::default());
+    let dir = by(&cat, &recipes, &online, None, false).resolve(MODEL).unwrap();
+    let path = dir.join("manifest.json");
+    let sealed = std::fs::read(&path).unwrap();
+    let mut m: serde_json::Value = serde_json::from_slice(&sealed).unwrap();
+    let dup = m["files"][0].clone();
+    let twice = dup["path"].as_str().unwrap().to_owned();
+    m["files"].as_array_mut().unwrap().push(dup);
+    std::fs::write(&path, serde_json::to_vec_pretty(&m).unwrap()).unwrap();
+    // The loader refuses a path listed twice, by name, before the cache
+    // check's own listings compare runs at all.
+    let e = by(&cat, &recipes, &online, None, false).resolve(MODEL).unwrap_err();
+    assert!(e.contains(&format!("{twice:?} is listed twice")), "{e}");
+    assert_eq!(server.gets(), 3, "a refused cache is not fetched over");
+}
+
+#[test]
+fn an_added_prefix_document_is_refused_by_the_exact_compare_when_no_case_has_the_document_role() {
+    let home = home("prefix-doc");
+    // A fixture whose reference has no document-role case: the bundle's own
+    // reference cannot catch an added prefix_document, so only the exact
+    // compare can refuse it.
+    let (files, recipe) = repository(|r| {
+        r["manifest"]["reference"]["cases"].as_array_mut().unwrap().retain(|c| c["prompt_role"] != "PROMPT_DOCUMENT");
+    });
+    let recipes = [(MODEL, recipe.as_str())];
+    let server = Loopback::serve(files);
+    let online = ToLoopback::new(HF, &server);
+    let cat = catalog(&home, Index::builtin(), Unreachable::default());
+    let dir = by(&cat, &recipes, &online, None, false).resolve(MODEL).unwrap();
+    let path = dir.join("manifest.json");
+    let sealed = std::fs::read(&path).unwrap();
+    let m: serde_json::Value = serde_json::from_slice(&sealed).unwrap();
+    assert!(
+        m["reference"]["cases"].as_array().unwrap().iter().all(|c| c["prompt_role"] != "PROMPT_DOCUMENT"),
+        "the fixture has no document-role reference case"
+    );
+    let mut m: serde_json::Value = serde_json::from_slice(&sealed).unwrap();
+    m["embed"]["prefix_document"] = serde_json::json!("poison ");
+    std::fs::write(&path, serde_json::to_vec_pretty(&m).unwrap()).unwrap();
+    // No case applies the document prefix, so verify does not catch it...
+    turbo_bundle::seal::verify(&dir).unwrap();
+    // ...and the exact compare does, naming the added setting.
+    let e = by(&cat, &recipes, &online, None, false).resolve(MODEL).unwrap_err();
+    assert!(e.contains("manifest.embed.prefix_document is not what sealing the recipe writes"), "{e}");
     assert_eq!(server.gets(), 3, "a refused cache is not fetched over");
 }
