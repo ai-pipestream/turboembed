@@ -2,8 +2,8 @@
 //! article forms as in the direct ones: `cerca de la 2026-13-01` names
 //! month 13, which never resolves, so both paths read nothing, as they
 //! do without the cue. The look-back reaches the cue through `de`/`del`
-//! and the articles. Valid dates, partial dates, lenient day-grain
-//! points, clocks, and the plain malformed readings are unchanged.
+//! and the articles. A well-formed but impossible day can still appear
+//! in the document. Its approximation cannot supply a query bound.
 
 use turbo_analysis::ViewId;
 use turbo_analysis_layers::{Date, DateTime};
@@ -48,6 +48,15 @@ fn an_approximate_cue_with_an_article_does_not_rescue_a_fully_invalid_iso_date()
 }
 
 #[test]
+fn an_impossible_february_day_leaves_the_approximation_in_free_text() {
+    let text = "cerca de 2026-02-30";
+    assert_eq!(document(text), [text]);
+    let (filters, free) = query(text);
+    assert!(filters.is_empty(), "{filters:?}");
+    assert_eq!(free, "cerca 2026 02 30");
+}
+
+#[test]
 fn approximate_article_controls_keep_their_readings() {
     for text in [
         "cerca de la 2026-12-01",
@@ -55,7 +64,6 @@ fn approximate_article_controls_keep_their_readings() {
         "cerca de el 15 de agosto",
         "alrededor del 15 de agosto",
         "cerca de 2026",
-        "cerca de 2026-02-30",
         "cerca de las 3",
     ] {
         let doc = document(text);

@@ -276,7 +276,9 @@ impl Annotator for QueryTimeAnnotator {
             {
                 lo -= 1;
             }
-            if !self.is_spanish {
+            if self.is_spanish {
+                lo = crate::clock_window::extend_menos_head(text, starts, ends, lo);
+            } else {
                 // The connector can land inside the window or just before it.
                 for connector in [lo, lo.saturating_sub(1)] {
                     if connector > 0
@@ -381,7 +383,7 @@ impl Annotator for QueryTimeAnnotator {
         }
 
         let token = |k: usize| text.get(starts[k] as usize..ends[k] as usize).unwrap_or_default();
-        let windows = crate::clock_window::split_before_cues(windows, token, is_trig, self.is_spanish);
+        let windows = crate::clock_window::split_before_cues(text, starts, ends, windows, is_trig, self.is_spanish);
 
         let mut out = Times::new(view.id());
         for (tok_lo, tok_hi, trig_lo, trig_hi) in windows {
