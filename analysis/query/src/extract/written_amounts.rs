@@ -7,7 +7,8 @@
 //! y medio`, `een maand en een half`.
 //!
 //! A quantity whose unit has a half after it is refused: `3 meter` is not
-//! the amount of `3 meter en een half`.
+//! the amount of `3 meter en een half`. Money reads the half as half of
+//! its unit: `5 dollars and a half` is 5.5 dollars.
 //!
 //! A temporal filter that starts inside such an amount reads only its
 //! last part as the length: `2 months ago` in `1 1/2 months ago`, `3/2
@@ -169,22 +170,68 @@ pub(super) fn drop_halved_quantities(doc: &Document, quantities: &mut Vec<QueryF
     }
     let src = doc.source();
     let toks = source_word_spans(doc);
-    let unit_after = |half: usize| {
-        toks.get(half + 1).is_some_and(|next| {
-            is_space(&src[toks[half].end as usize..next.start as usize])
-                && with_lowercase(&src[next.range()], is_unit_word)
-        })
-    };
     let halved: Vec<Span> = quantities
         .iter()
         .filter(|q| {
-            let Some(unit) = toks.iter().position(|t| t.end == q.span.end) else { return false };
-            let half = (unit + 1..toks.len().min(unit + 4)).find(|&k| unit_before_half(src, &toks, k) == Some(unit));
-            half.is_some_and(|half| !unit_after(half))
+            toks.iter().position(|t| t.end == q.span.end).is_some_and(|u| closing_half(src, &toks, u).is_some())
         })
         .map(|q| q.span)
         .collect();
     quantities.retain(|q| !halved.contains(&q.span));
+}
+
+/// The half after word `unit` on one line that closes it (`and a half`,
+/// `y medio`, `en een half`), when no unit follows the half: in `3 meter
+/// and a half liter` the half is the liter's.
+fn closing_half(src: &str, toks: &[Span], unit: usize) -> Option<usize> {
+    let half = (unit + 1..toks.len().min(unit + 4)).find(|&k| unit_before_half(src, toks, k) == Some(unit))?;
+    let unit_after = toks.get(half + 1).is_some_and(|next| {
+        is_space(&src[toks[half].end as usize..next.start as usize]) && with_lowercase(&src[next.range()], is_unit_word)
+    });
+    (!unit_after).then_some(half)
+}
+
+/// Reads a half that closes the unit of a money candidate as half of that
+/// unit: `5 dollars and a half` is 5.5 dollars, as `5.5 dollars` is, and
+/// `€3 and a half` is 3.5 euros. The candidate takes in the half's words
+/// unless a filter in `existing` reads one of them. The half has one
+/// reading only after a whole count of the unit right before it, so a
+/// candidate with a half after any other amount (`3.5 dollars and a
+/// half`, `5 million dollars and a half`) or after a rate (`5 dollars per
+/// hour and a half`) is refused with every candidate inside it, as is one
+/// that ends inside the half (`3 euro en een`, read as 3.01).
+pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candidates: &mut Vec<(u8, QueryFilter)>) {
+    if candidates.is_empty() {
+        return;
+    }
+    let src = doc.source();
+    let toks = source_word_spans(doc);
+    let mut refused = Vec::new();
+    candidates.retain_mut(|(_, filter)| {
+        let Some(last) = toks.iter().position(|t| t.end == filter.span.end) else { return true };
+        let first = toks.partition_point(|t| t.end <= filter.span.start);
+        if (first..last).any(|u| closing_half(src, &toks, u).is_some_and(|half| half > last)) {
+            return false;
+        }
+        let Some(half) = closing_half(src, &toks, last) else { return true };
+        let tail = Span::new(filter.span.end, toks[half].end);
+        if existing.iter().any(|f| f.span.overlaps(tail)) {
+            return true;
+        }
+        let FilterKind::Money(money) = &mut filter.kind else { return true };
+        let counted = is_whole(&src[toks[last].range()]) || halved_start(src, &toks, last) < toks[last].start;
+        if !counted || money.scale != 0 || money.per.is_some() {
+            refused.push(filter.span);
+            return false;
+        }
+        money.decimal_text.push_str(".5");
+        money.coefficient.push('5');
+        money.scale = 1;
+        filter.span = Span::new(filter.span.start, tail.end);
+        filter.surface = src[filter.span.range()].to_owned();
+        true
+    });
+    candidates.retain(|(_, filter)| !refused.iter().any(|r| r.contains(filter.span)));
 }
 
 /// A word the English, Spanish or Dutch unit grammar reads as a unit, a

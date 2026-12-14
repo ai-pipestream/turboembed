@@ -189,6 +189,7 @@ fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {
             }
         }
     }
+    written_amounts::read_halved_money(doc, existing, &mut candidates);
     select_non_overlapping(candidates)
 }
 

@@ -415,6 +415,12 @@ where they choose a reading:
   een half`, `2 miles and a half`, `een maand en een half na vandaag`)
   is refused, not read as its whole unit, so `een maand en een half na
   vandaag` stays free text as `1,5 maand na vandaag` does.
+  Money with a half after its unit or its amount on one line (`5
+  dollars and a half`, `5 euros y medio`, `3 euro en een half`, `€3 and
+  a half`) reads the half as half of its unit, as the decimal (5.5
+  dollars) does. A half after an amount that is no whole count of the
+  unit right before it (`3.5 dollars and a half`, `5 million dollars and
+  a half`) or after a rate is refused, and the phrase stays free text.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
