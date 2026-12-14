@@ -287,11 +287,12 @@ fn clock_of(p: &Point) -> Option<Clock> {
     }
 }
 
-/// The next day's form of a date's TIMEX3 value, for a range that ends
-/// after midnight.
+/// The form of a date's TIMEX3 value on the day a range ends, for a
+/// range that ends after midnight. The end may be more than one day
+/// on, so a weekday value takes the weekday of that day.
 fn next_day(t: TimexDate, d: Date) -> TimexDate {
     match t {
-        TimexDate::Weekday(w) => TimexDate::Weekday(w % 7 + 1),
+        TimexDate::Weekday(_) => TimexDate::Weekday(d.day_of_week()),
         TimexDate::Ymd { year: TimexYear::Any, .. } => {
             TimexDate::Ymd { year: TimexYear::Any, month: Some(d.month()), day: Some(d.day()) }
         }
