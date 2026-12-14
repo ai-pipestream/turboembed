@@ -58,7 +58,7 @@ pub(in crate::lang) fn b_mday_digits(v: &[Value], _: &Ctx<'_>) -> Option<Value> 
 }
 
 pub(in crate::lang) fn b_mday_ordinal(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
-    let d = v[0].ordinal()?.value;
+    let d = i64::from(nth(&v[0])?);
     (1..=31).contains(&d).then(|| term_value(d, ORDINAL))?
 }
 
