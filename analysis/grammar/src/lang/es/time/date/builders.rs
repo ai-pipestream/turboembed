@@ -177,7 +177,8 @@ pub(super) fn b_decade_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     }
 }
 
-/// `los años noventa`, `los años 90`.
+/// `los años noventa`, `los años 90`, and the teens that are round tens,
+/// `los años veinte`, `los años diez`; any other teen names no decade.
 pub(super) fn b_years_tens(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let n = term(v.last()?).0;
     (n % 10 == 0 && (10..100).contains(&n)).then(|| emit_date(c, DateSpec::Decade { year: YearRef::Short(n as u8) }))?
