@@ -62,9 +62,8 @@ impl Grammar for SpanishUnits {
         // `y media` before the unit is the half of an hour: `a las 9 y
         // media %`, `tres y media kilos`. A counted half follows its unit
         // and agrees with it: `tres kilos y medio`.
-        if matches!(output, Output::Quantity | Output::Percent)
-            && (ctx.start..ctx.end.saturating_sub(2)).any(|i| ctx.word(i) == "y" && ctx.word(i + 1) == "media")
-        {
+        let half_past = |i: usize| ctx.word(i) == "media" && i > 0 && ctx.word(i - 1) == "y";
+        if matches!(output, Output::Quantity | Output::Percent) && (ctx.start..ctx.end - 1).any(half_past) {
             return false;
         }
         if output != Output::Quantity {

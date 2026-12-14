@@ -193,9 +193,10 @@ pub(crate) fn kelvin_fits<L: UnitWords>(lexicon: &Lexicon, ctx: &Ctx<'_>, contex
         return true;
     }
     let names = |i: usize, unit: fn(&Word) -> bool| {
-        lexicon.lookup(ctx.word(i)).iter().any(|e| {
-            e.dim == RAW && L::WORDS.get(e.value as usize).is_some_and(|w| unit(w) && w.accepts_spelling(ctx.raw(i)))
-        })
+        lexicon
+            .lookup(ctx.word(i))
+            .iter()
+            .any(|e| e.dim == RAW && word::<L>(e.value).is_some_and(|w| unit(w) && w.accepts_spelling(ctx.raw(i))))
     };
     let degree = |w: &Word| w.unit == Unit::Temperature(Temperature::Degree);
     if last > ctx.start && names(last - 1, degree) {
