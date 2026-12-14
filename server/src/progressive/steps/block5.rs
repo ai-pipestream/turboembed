@@ -15,8 +15,8 @@ use turbo_analysis::analyzer::Builder;
 use turbo_analysis::annotate::{AnchorUse, Step};
 use turbo_analysis::{Annotator, Bound, Document, Error, Key, KeyId, View, ViewId};
 use turbo_analysis_layers::{
-    Boilerplate, Boundaries, ChunkTableHeaders, Chunks, Entities, KeyValuePairs, LayoutBoxes, Levels, Sentences, Stems,
-    Structure, Subwords, Tables, Terms, Tokens,
+    Boilerplate, Boundaries, ChunkTableHeaders, Chunks, DocumentDate, Entities, KeyValuePairs, LayoutBoxes, Levels,
+    Money, Quantities, Sentences, Stems, Structure, Subwords, Tables, Temporals, Terms, Times, Tokens,
 };
 use turbo_chunker::levels::LevelBuilder;
 use turbo_chunker::terms::TermIndexer;
@@ -25,10 +25,6 @@ use turbo_chunker::{
     TableBoundaryAnnotator, TableHeaderAnnotator, WeighLayoutBoundaries,
 };
 use turbo_keywords::{Stopwords as KeywordStopwords, YakeAnnotator};
-use turbo_normalize::{NormalizeStep, Normalizer};
-use turbo_numeric::money::MoneyExtractor;
-use turbo_numeric::quantity::QuantityExtractor;
-use turbo_numeric::temporal::TemporalExtractor;
 use turbo_numeric::{DocumentDateSelector, NumberScanner};
 use turbo_pii::rewrite::MaskedView;
 use turbo_pii::{Pack, PiiDetector, PiiRiskScorer};
@@ -37,32 +33,14 @@ use turbo_stopword::{ListChoice, StopwordAnnotator, StopwordLanguage};
 use turbo_stopword_layers::Stopwords;
 use turbo_structure::LayoutProjector;
 
-use super::super::normalize::{CasedNormalizeStep, check_required_inputs, store_single};
+use super::super::normalize::{check_required_inputs, store_single};
 use super::EmbedContext;
+use super::norm::NormState;
 use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT};
 use crate::pii_policy::{REDACT_STEP, RedactStep, Redaction};
 use crate::proto::result::VocabularyBinding;
 use crate::state::State;
 use crate::vocabulary::{ResolvedVocabulary, VocabularyResolver};
-
-pub(super) fn add_norm<N: Normalizer>(
-    builder: Builder,
-    n: N,
-    read_view: &'static str,
-    write_view: &'static str,
-    cased: Option<(&'static str, &'static str)>,
-) -> Builder {
-    match cased {
-        None => builder.step(Bound::new(NormalizeStep::new(n)).read(0, read_view).write(0, write_view)),
-        Some((cased_read, cased_write)) => builder.step(
-            Bound::new(CasedNormalizeStep { normalizer: n })
-                .read(0, read_view)
-                .read(1, cased_read)
-                .write(0, write_view)
-                .write(1, cased_write),
-        ),
-    }
-}
 
 /// Registers any layers already present on `initial_doc` as `given` on `builder`.
 pub(super) fn register_given_layers(mut builder: Builder, initial_doc: &Document) -> Builder {
@@ -89,7 +67,12 @@ pub(super) fn register_given_layers(mut builder: Builder, initial_doc: &Document
         Boundaries,
         Chunks,
         ChunkTableHeaders,
-        Levels
+        Levels,
+        Money,
+        Quantities,
+        Temporals,
+        Times,
+        DocumentDate
     );
     builder
 }
@@ -216,6 +199,7 @@ fn add_pii_or_numeric_step(
     builder: Builder,
     name: &str,
     redaction: Option<&Redaction>,
+    cased_norm_view: Option<&'static str>,
 ) -> Result<(Builder, bool), Failure> {
     let builder = match name {
         "turbo-pii:pii" | "turbo:pii" | "pii" => match redaction {
@@ -240,23 +224,24 @@ fn add_pii_or_numeric_step(
             if r.dry_run { builder.add(step.dry_run()) } else { builder.step(step.bound()) }
         }
         "turbo-numeric:numbers" | "turbo:numbers" | "numbers" => builder.add(NumberScanner::default()),
-        "turbo-numeric:money" | "turbo:money" | "money" => builder.add(MoneyExtractor::default()),
-        "turbo-numeric:quantities" | "turbo:quantities" | "quantities" => builder.add(QuantityExtractor::default()),
-        "turbo-numeric:temporal" | "turbo:temporal" | "temporal" => builder.add(TemporalExtractor::new()),
+        _ if super::rule_entities::is_money_step(name) => super::rule_entities::add_money(builder, cased_norm_view),
+        _ if super::rule_entities::is_quantities_step(name) => {
+            super::rule_entities::add_quantities(builder, cased_norm_view)
+        }
+        _ if super::rule_entities::is_temporal_step(name) => {
+            super::rule_entities::add_temporal(builder, cased_norm_view)
+        }
+        _ if super::rule_entities::is_times_step(name) => super::rule_entities::add_times(builder, cased_norm_view),
         "turbo-numeric:document-date" | "turbo:document-date" | "document-date" => builder.add(DocumentDateSelector),
         _ => return Ok((builder, false)),
     };
     Ok((builder, true))
 }
 
-fn add_layout_or_table_step(
-    builder: Builder,
-    name: &str,
-    norm_chain: &[&'static str],
-) -> Result<(Builder, bool), Failure> {
+fn add_layout_or_table_step(builder: Builder, name: &str, norm: &NormState) -> Result<(Builder, bool), Failure> {
     let builder = match name {
         "turbo-structure:project-layout" | "layout_project" => {
-            if norm_chain.is_empty() {
+            if norm.norm_chain.is_empty() {
                 return Err(Failure::new(
                     TURBO_E_INVALID_ARGUMENT,
                     0,
@@ -264,7 +249,7 @@ fn add_layout_or_table_step(
                 ));
             }
             builder.given(Key::<LayoutBoxes>::DEFAULT).step(NormalizedLayoutProjectStep {
-                norm_chain: norm_chain.to_vec(),
+                norm_chain: norm.norm_chain.clone(),
                 source_name: "",
                 target_name: "normalized",
             })
@@ -298,7 +283,7 @@ pub(super) fn add_step(
     builder: Builder,
     name: &str,
     embed_cx: Option<&EmbedContext>,
-    norm_chain: &[&'static str],
+    norm: &NormState,
     step_names: &[&str],
     redaction: Option<&Redaction>,
     vocabulary: &ResolvedVocabulary,
@@ -309,11 +294,11 @@ pub(super) fn add_step(
     if handled {
         return Ok((builder, true));
     }
-    let (builder, handled) = add_pii_or_numeric_step(builder, name, redaction)?;
+    let (builder, handled) = add_pii_or_numeric_step(builder, name, redaction, norm.cased_norm_view)?;
     if handled {
         return Ok((builder, true));
     }
-    add_layout_or_table_step(builder, name, norm_chain)
+    add_layout_or_table_step(builder, name, norm)
 }
 
 struct NormalizedLayoutProjectStep {

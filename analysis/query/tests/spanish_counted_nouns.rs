@@ -87,6 +87,51 @@ fn a_query_counted_noun_does_not_keep_the_bare_hour() {
     assert_eq!(surfaces(&analyzer, "lunes > las 3 personas"), surfaces(&analyzer, "lunes"));
 }
 
+/// The full zone name after a bare hour or spelled minutes keeps the
+/// clock the document grammar reads. A `zona` that does not complete
+/// that name counts as it does without the name.
+#[test]
+fn a_full_zone_name_after_a_bare_hour_keeps_the_clock() {
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .with_default_language("es")
+        .build()
+        .unwrap();
+    for (with_zone, plain) in [
+        ("lunes a las dos zona horaria del Pacífico", "lunes a las dos"),
+        ("lunes a las 2 zona horaria del Pacífico", "lunes a las 2"),
+        ("lunes a las dos y media zona horaria del Pacífico", "lunes a las dos y media"),
+        ("lunes a las dos y treinta y cinco zona horaria del Pacífico", "lunes a las dos y treinta y cinco"),
+        ("lunes a las dos menos diez zona horaria del Pacífico", "lunes a las dos menos diez"),
+        ("lunes a la una zona horaria del Pacífico", "lunes a la una"),
+        ("hoy a las dos zona horaria del Pacífico", "hoy a las dos"),
+        ("hoy a las dos y media zona horaria del Pacífico", "hoy a las dos y media"),
+        ("hoy a la una zona horaria del Pacífico", "hoy a la una"),
+        ("lunes entre las dos y las tres zona horaria del Pacífico", "lunes entre las dos y las tres"),
+        ("lunes > las tres y media zona horaria del Pacífico", "lunes > las tres y media"),
+        ("nueve y media zona horaria del Pacífico", "nueve y media"),
+    ] {
+        let plain_surfaces = surfaces(&analyzer, plain);
+        assert!(
+            plain_surfaces.iter().any(|s| s.contains("las") || s.contains("la ") || s.contains("media")),
+            "{plain}"
+        );
+        assert_eq!(surfaces(&analyzer, with_zone), plain_surfaces, "{with_zone}");
+    }
+    for (unrelated, alone) in [
+        ("lunes a las dos zona horaria", "lunes"),
+        ("lunes a las dos zona norte", "lunes"),
+        ("lunes a las dos zonas del norte", "lunes"),
+        ("lunes a las dos zona de juegos", "lunes"),
+        ("lunes a las dos zona horaria del Atlántico", "lunes"),
+        ("lunes a las dos zona horaria del Pacifico", "lunes"),
+        ("lunes a las dos y media zona horaria", "lunes"),
+        ("hoy a las dos zona norte", "hoy"),
+    ] {
+        assert_eq!(surfaces(&analyzer, unrelated), surfaces(&analyzer, alone), "{unrelated}");
+    }
+}
+
 /// Only a bare hour is taken back by a counted noun or a percentage. A
 /// written clock after a day and a sign stays one bound over the day with a
 /// noun, `por favor` or `%` after it, as it does with nothing after it.

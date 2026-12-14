@@ -8,8 +8,12 @@ use turbo_relation::ZeroShotRelationConfig;
 mod block5;
 mod builtin;
 pub mod heads;
+mod norm;
 mod query;
 mod relations;
+mod rule_entities;
+
+pub(super) use norm::is_normalizer_step;
 
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
 use crate::pii_policy::Redaction;
@@ -44,26 +48,6 @@ pub(crate) const CHUNKING_STEPS: &[&str] = &[
 
 fn bad(msg: impl Into<String>) -> Failure {
     Failure::new(TURBO_E_INVALID_ARGUMENT, 0, msg)
-}
-
-pub(super) fn is_normalizer_step(name: &str) -> bool {
-    matches!(
-        name,
-        "turbo:normalize"
-            | "turbo:normalize:chain"
-            | "normalize"
-            | "turbo:normalize:unicode-form"
-            | "turbo:normalize:nfkc"
-            | "unicode_normalize"
-            | "turbo:normalize:nfc"
-            | "turbo:normalize:case-fold"
-            | "case_fold"
-            | "turbo:normalize:whitespace"
-            | "whitespace"
-            | "turbo:normalize:invisible"
-            | "turbo:normalize:clean-text"
-            | "clean_text"
-    )
 }
 
 /// Whether `name` is the redact step, the one step a configured profile
@@ -259,16 +243,21 @@ fn compile_pipeline_with(
     let step_names = expanded.as_slice();
     let who = if profile_name.is_empty() { "pipeline".to_string() } else { format!("profile '{profile_name}'") };
     let head_plan = heads::plan(embed_cx.as_ref(), step_names, &who)?;
-    let mut norms = builtin::NormTracker::new(step_names)?;
+    let rule_plan = rule_entities::Plan::resolve(initial_doc, step_names)?;
+    // The cased branch is built only for a step that reads cased text.
+    let has_cased_reader =
+        step_names.iter().any(|&s| builtin::reads_cased_view(s) || rule_entities::reads_cased_view(s));
+    let mut norm = norm::NormState::new(step_names, has_cased_reader)?;
     let learned_sentences = head_plan.as_ref().is_some_and(|p| p.learned_sentences);
 
     let mut builder = block5::register_given_layers(Analyzer::builder(), initial_doc);
     for &name in step_names {
         if name == "turbo:gliner" {
             let (target, schema) = gliner.as_ref().expect("GLiNER step resolved");
+            let instance = rule_entities::Plan::gliner_instance(rule_plan.as_ref());
             builder = match &voters {
-                Some(voters) => voters.add(builder, schema),
-                None => builder.step(gliner::GlinerStep::new(target.clone(), schema.clone(), "")),
+                Some(voters) => voters.add(builder, schema, instance),
+                None => builder.step(gliner::GlinerStep::new(target.clone(), schema.clone(), instance)),
             };
             continue;
         }
@@ -277,8 +266,16 @@ fn compile_pipeline_with(
             builder = relations::add(builder, model.clone(), config.clone())?;
             continue;
         }
-        if is_normalizer_step(name) {
-            builder = norms.add_normalizer(builder, name);
+        match norm.add_step(builder, name) {
+            Ok(next) => {
+                builder = next;
+                continue;
+            }
+            Err(same) => builder = same,
+        }
+        if rule_entities::is_rule_entities_step(name) {
+            let plan = rule_plan.as_ref().expect("rule-entities plan resolved");
+            builder = plan.add_step(builder, norm.cased_norm_view);
             continue;
         }
         let (builder_q, handled_q) = query::add_step(builder, name, query.as_ref());
@@ -287,7 +284,7 @@ fn compile_pipeline_with(
             continue;
         }
         let (next_builder, handled) =
-            block5::add_step(builder_q, name, embed_cx.as_ref(), &norms.norm_chain, step_names, redaction, vocabulary)?;
+            block5::add_step(builder_q, name, embed_cx.as_ref(), &norm, step_names, redaction, vocabulary)?;
         let (next_builder, handled) = match handled {
             true => (next_builder, true),
             false => heads::add_step(next_builder, name, head_plan.as_ref()),
@@ -298,7 +295,7 @@ fn compile_pipeline_with(
                 next_builder,
                 name,
                 embed_cx.as_ref(),
-                norms.active_norm_view,
+                norm.active_norm_view,
                 gliner.as_ref(),
                 chunk_budget,
             )?,
@@ -307,8 +304,13 @@ fn compile_pipeline_with(
             builder = next_builder;
             continue;
         }
-        let text_cx =
-            builtin::BuiltinTextCx { initial_doc, norms: &norms, learned_sentences, has_gliner: gliner.is_some() };
+        let text_cx = builtin::BuiltinTextCx {
+            initial_doc,
+            norm: &norm,
+            step_names,
+            learned_sentences,
+            geo_instance: rule_entities::Plan::geo_instance(rule_plan.as_ref(), gliner.is_some()),
+        };
         builder = builtin::add_builtin_text_step(next_builder, name, &text_cx)?;
     }
 
