@@ -213,21 +213,26 @@ pub(crate) fn moved_from_now(length: Duration, past: bool) -> Point {
 }
 
 /// A comparison on elapsed time reverses direction for a past shift.
+/// A clock measures from now, a calendar duration from today. The day or
+/// instant the move lands on is never in a strict head's bound: `more
+/// than 3 days ago` is before it and `less than 3 days ago` after it.
+/// `less than` is the window between that bound and now, clipped at the
+/// reference: up to the end of today for a past calendar move, from
+/// today or from now for a future one.
 fn from_now(c: &Ctx<'_>, value: &Value, past: bool) -> Option<Value> {
     let TimeValue::Duration { length, modifier } = tval(c, value)? else { return None };
     let point = moved_from_now(length, past);
-    let clock = point.time == TimeOfDay::Now;
     if modifier.is_none() {
         return emit_point(c, point);
     }
     crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
     let relation = match (modifier.relation, past) {
         (Relation::More, true) | (Relation::Less, false) => Relation::Before,
-        (Relation::Less, true) if !clock => Relation::Since,
         (Relation::Less, true) | (Relation::More, false) => Relation::After,
         _ => return None,
     };
-    emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip: false })
+    let clip = modifier.relation == Relation::Less;
+    emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip })
 }
 
 pub(crate) fn b_in(v: &[Value], c: &Ctx<'_>) -> Option<Value> {

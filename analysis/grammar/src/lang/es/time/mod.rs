@@ -123,6 +123,8 @@ impl Grammar for SpanishTimes {
                 compose::HEADS,
                 compose::HACE,
                 compose::EN,
+                compose::HACE_STRICT,
+                compose::EN_STRICT,
                 compose::HACE_NEGATED,
                 compose::EN_NEGATED,
                 duration::RULES,
@@ -161,7 +163,6 @@ impl Grammar for SpanishTimes {
     fn time_zone_context(&self, dim: Dim) -> bool {
         dim == LRANGE
     }
-
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
         output == Output::Time && keep(self.rules(), node, ctx)
     }
@@ -236,7 +237,6 @@ fn ends_in_bare_hour(ctx: &Ctx<'_>) -> bool {
 fn por_favor(ctx: &Ctx<'_>, noun: usize) -> bool {
     noun + 1 < ctx.lexed.len() && ctx.word(noun) == "por" && ctx.word(noun + 1) == "favor"
 }
-
 /// Whether a percent starts at `at`: `%`, `por ciento` or `por cien`.
 pub(super) fn percent_at(ctx: &Ctx<'_>, at: usize) -> bool {
     at < ctx.lexed.len()

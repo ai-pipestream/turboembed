@@ -51,13 +51,13 @@ fn check(rows: &[Want<'_>]) {
 
 #[test]
 fn a_comparator_head_bounds_a_point_moved_into_the_past() {
-    use QueryComparisonOp::{Gte, Lt};
+    use QueryComparisonOp::{Gte, Lt, Range};
     let back3 = Some("2026-07-11T00:00");
     let after_back3 = Some("2026-07-12T00:00");
     check(&[
         // The reading these follow.
         ("more than 3 days ago", "3 days", Lt, None, back3),
-        ("less than 3 days ago", "3 days", Gte, back3, None),
+        ("less than 3 days ago", "3 days", Range, after_back3, Some("2026-07-15T00:00")),
         // At most three days back is that day or later.
         ("at most 3 days ago", "3 days", Gte, back3, None),
         ("up to 3 days ago", "3 days", Gte, back3, None),
@@ -87,16 +87,24 @@ fn a_comparator_head_bounds_a_point_moved_into_the_future() {
 
 #[test]
 fn other_heads_units_and_spanish_heads_read_the_same_way() {
-    use QueryComparisonOp::{Gt, Gte, Lt};
+    use QueryComparisonOp::{Gte, Lt, Range};
     check(&[
         ("AT MOST 3 DAYS AGO", "3 DAYS", Gte, Some("2026-07-11T00:00"), None),
         ("not over 3 days ago", "3 days", Gte, Some("2026-07-11T00:00"), None),
         ("a maximum of 3 days ago", "3 days", Gte, Some("2026-07-11T00:00"), None),
         ("at most 3 hours ago", "3 hours", Gte, Some("2026-07-13T21:00"), None),
-        // A strict upper bound on a clock move reads as `less than` does.
-        ("less than 3 hours ago", "3 hours", Gt, Some("2026-07-13T21:00"), None),
-        ("under 3 hours ago", "3 hours", Gt, Some("2026-07-13T21:00"), None),
-        ("under 2 weeks from today", "under 2 weeks from today", Lt, None, Some("2026-07-28T00:00")),
+        // A strict upper head is the window `less than` reads: up to now
+        // for a clock move, and between today and the moved day, neither
+        // included, for a calendar move from a named day.
+        ("less than 3 hours ago", "3 hours", Range, Some("2026-07-13T21:00"), Some("2026-07-14T00:00")),
+        ("under 3 hours ago", "3 hours", Range, Some("2026-07-13T21:00"), Some("2026-07-14T00:00")),
+        (
+            "under 2 weeks from today",
+            "under 2 weeks from today",
+            Range,
+            Some("2026-07-15T00:00"),
+            Some("2026-07-28T00:00"),
+        ),
         ("at least 3 days before christmas", "at least 3 days before christmas", Lt, None, Some("2026-12-23T00:00")),
         (
             "por lo menos 3 días después de hoy",
@@ -113,6 +121,65 @@ fn other_heads_units_and_spanish_heads_read_the_same_way() {
             None,
         ),
         ("como mínimo hace 3 días", "como mínimo hace 3 días", Lt, None, Some("2026-07-12T00:00")),
+    ]);
+}
+
+/// `less than` and `menos de` before a named point read the window
+/// `under` reads, in both directions, and their `no` negation keeps the
+/// moved day on its own side of the point, as `no fewer than` does.
+#[test]
+fn less_than_and_menos_de_read_the_window_before_a_named_point() {
+    use QueryComparisonOp::{Gte, Lt, Range};
+    check(&[
+        (
+            "less than 3 days before christmas",
+            "less than 3 days before christmas",
+            Range,
+            Some("2026-12-23T00:00"),
+            Some("2026-12-25T00:00"),
+        ),
+        (
+            "no less than 3 days before christmas",
+            "no less than 3 days before christmas",
+            Lt,
+            None,
+            Some("2026-12-23T00:00"),
+        ),
+        (
+            "not less than 3 days before christmas",
+            "not less than 3 days before christmas",
+            Lt,
+            None,
+            Some("2026-12-23T00:00"),
+        ),
+        (
+            "menos de 3 días antes de navidad",
+            "menos de 3 días antes de navidad",
+            Range,
+            Some("2026-12-23T00:00"),
+            Some("2026-12-25T00:00"),
+        ),
+        (
+            "menos de 3 días después de navidad",
+            "menos de 3 días después de navidad",
+            Range,
+            Some("2026-12-26T00:00"),
+            Some("2026-12-28T00:00"),
+        ),
+        (
+            "no menos de 3 días antes de navidad",
+            "no menos de 3 días antes de navidad",
+            Lt,
+            None,
+            Some("2026-12-23T00:00"),
+        ),
+        (
+            "no menos de 3 días después de navidad",
+            "no menos de 3 días después de navidad",
+            Gte,
+            Some("2026-12-28T00:00"),
+            None,
+        ),
     ]);
 }
 
@@ -155,6 +222,37 @@ fn a_comparator_head_after_the_move_word_bounds_the_moved_point() {
         // At most three days on is that day or earlier.
         ("in at most 3 days", "3 days", Lt, None, after_ahead3),
         ("hace como máximo 3 días", "3 días", Gte, Some("2026-07-11T00:00"), None),
+    ]);
+}
+
+/// A strict upper head after the move word is the window `less than`
+/// reads after the move word: the days between today and the moved day,
+/// neither included, into the future, and the days between the moved
+/// day and today into the past. Its `no` negation keeps the moved day,
+/// so the two split the side of the point.
+#[test]
+fn a_strict_upper_head_after_the_move_word_reads_the_window() {
+    use QueryComparisonOp::{Gte, Lt, Range};
+    let from_today = Some("2026-07-14T00:00");
+    let ahead3 = Some("2026-07-17T00:00");
+    let back_window_start = Some("2026-07-12T00:00");
+    let end_of_today = Some("2026-07-15T00:00");
+    check(&[
+        ("in under 3 days", "3 days", Range, from_today, ahead3),
+        ("in fewer than 3 days", "3 days", Range, from_today, ahead3),
+        ("in less than 3 days", "3 days", Range, from_today, ahead3),
+        ("hace under 3 días", "3 días", Range, back_window_start, end_of_today),
+        ("hace fewer than 3 días", "3 días", Range, back_window_start, end_of_today),
+        ("hace menos de 3 días", "3 días", Range, back_window_start, end_of_today),
+        ("en under 3 días", "3 días", Range, from_today, ahead3),
+        ("en menos de 3 días", "3 días", Range, from_today, ahead3),
+        // The negation meets the strict head on the moved day.
+        ("in no under 3 days", "3 days", Gte, ahead3, None),
+        ("in no fewer than 3 days", "3 days", Gte, ahead3, None),
+        ("in no less than 3 days", "3 days", Gte, ahead3, None),
+        ("hace no under 3 días", "3 días", Lt, None, back_window_start),
+        ("hace no fewer than 3 días", "3 días", Lt, None, back_window_start),
+        ("hace no menos de 3 días", "3 días", Lt, None, back_window_start),
     ]);
 }
 

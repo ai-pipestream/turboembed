@@ -174,6 +174,8 @@ macro_rules! spanish_heads {
         $rules!(
             $($arg,)*
             ["al", "menos"],
+            ["no", "menos"],
+            ["no", "menos", "de"],
             ["como", "minimo"],
             ["como", "maximo"],
             ["maximo", "de"],
@@ -191,6 +193,36 @@ pub(super) static HEADS: &[Rule] = spanish_heads!(before);
 pub(super) static HACE: &[Rule] = spanish_heads!(after, "hace", true);
 /// `en al menos 3 días`: a head after `en`.
 pub(super) static EN: &[Rule] = spanish_heads!(after, "en", false);
+
+/// The English strict upper heads of the cue table, after the Spanish
+/// move word: `hace under 3 días` reads the window `hace menos de
+/// 3 días` reads, and `no under` meets it on the moved day, as `no
+/// menos` does. The cue table states the inequality; the list only
+/// says which word sequences may start such a match.
+macro_rules! strict_uppers {
+    ($move:literal, $past:literal) => {
+        after!(
+            $move,
+            $past,
+            ["under"],
+            ["below"],
+            ["fewer", "than"],
+            ["lower", "than"],
+            ["no", "under"],
+            ["not", "under"],
+            ["no", "below"],
+            ["not", "below"],
+            ["no", "fewer", "than"],
+            ["not", "fewer", "than"],
+            ["no", "lower", "than"],
+            ["not", "lower", "than"],
+        )
+    };
+}
+/// `hace under 3 días`: a strict upper head after `hace`.
+pub(super) static HACE_STRICT: &[Rule] = strict_uppers!("hace", true);
+/// `en under 3 días`: a strict upper head after `en`.
+pub(super) static EN_STRICT: &[Rule] = strict_uppers!("en", false);
 
 /// `hace no más de 3 días`: the negated duration link after `hace`,
 /// read as the negated head it states. Before a moved point the

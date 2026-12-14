@@ -11,11 +11,11 @@
 use turbo_analysis_layers::{Modifier, Relation};
 
 use crate::engine::{Ctx, Rule, node, word};
-use crate::time::spec::{DateSpec, Point};
-use crate::time::{ComparisonCue, TimeValue, comparison_cue};
+use crate::time::spec::{DateSpec, Point, Range, TimeOfDay};
+use crate::time::{ComparisonCue, Duration, TimeValue, comparison_cue};
 use crate::value::Value;
 
-use super::compose::moved_from_now;
+use super::compose::{moved_from_now, today};
 use super::duration::duration_of;
 use super::{DT, MODED, SHIFT_LENGTH, emit, r, tval};
 
@@ -39,6 +39,16 @@ fn cue_at(c: &Ctx<'_>, at: usize, n: usize) -> Option<ComparisonCue> {
     }
 }
 
+/// `the day before Christmas` names a date. Its internal one-day shift
+/// computes the date, so a head compares the date directly, and the
+/// first word after the head is `the day before` or `the day after`.
+fn adjacent_date(c: &Ctx<'_>, first: usize) -> bool {
+    first + 2 < c.end
+        && c.word(first) == "the"
+        && c.word(first + 1) == "day"
+        && matches!(c.word(first + 2), "before" | "after")
+}
+
 /// The bound `cue` puts on `point`, a point moved by a duration.
 ///
 /// Into the past, a longer move is earlier: `over 3 days ago` is before
@@ -46,16 +56,21 @@ fn cue_at(c: &Ctx<'_>, at: usize, n: usize) -> Option<ComparisonCue> {
 /// `at least 3 days ago` is that day or earlier. Into the future, a
 /// longer move is later: `over 3 days after christmas` is after the day
 /// it lands on, `at most 2 weeks from today` is that day or earlier. A
-/// strict upper bound on a move into the past reads as `less than 3 days
-/// ago` does: from that day for a calendar move, after that hour for a
-/// clock move.
-fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point, past: bool) -> Option<Value> {
+/// strict upper bound reads the window `less than` reads, between the
+/// moved day and the point the move starts from ([`strict_window`]).
+fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point, past: bool, first: usize) -> Option<Value> {
     let clock = point.shift.parts().iter().any(|(u, _)| u.is_clock());
+    let adjacent = adjacent_date(c, first);
+    if cue == ComparisonCue::Lt
+        && !adjacent
+        && let Some(window) = strict_window(c, first, point, past, clock)
+    {
+        return emit(c, window);
+    }
     let relation = match (cue, past) {
         (ComparisonCue::Gt, true) | (ComparisonCue::Lt, false) => Relation::Before,
-        (ComparisonCue::Gt, false) => Relation::After,
-        (ComparisonCue::Lt, true) if clock => Relation::After,
-        (ComparisonCue::Lt | ComparisonCue::Lte, true) | (ComparisonCue::Gte, false) => Relation::Since,
+        (ComparisonCue::Gt, false) | (ComparisonCue::Lt, true) => Relation::After,
+        (ComparisonCue::Lte, true) | (ComparisonCue::Gte, false) => Relation::Since,
         (ComparisonCue::Gte, true) | (ComparisonCue::Lte, false) => Relation::Until,
     };
     emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip: false })
@@ -70,12 +85,7 @@ fn moved(c: &Ctx<'_>, v: &Value, first: usize) -> Option<(Point, bool)> {
         return None;
     }
     let parts = point.shift.parts();
-    // `the day before Christmas` names a date. Its internal one-day
-    // shift computes the date, so compare the date directly.
-    let adjacent = first + 2 < c.end
-        && c.word(first) == "the"
-        && c.word(first + 1) == "day"
-        && matches!(c.word(first + 2), "before" | "after");
+    let adjacent = adjacent_date(c, first);
     let past = if parts.is_empty() {
         return None;
     } else if adjacent {
@@ -104,13 +114,38 @@ pub(crate) fn b_greater_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     super::range::b_after(v, c)
 }
 
+/// The window a strict upper head reads, as `less than` does. A move from
+/// now (`under 3 days ago`, `under 3 hours from now`, `in under 3 days`)
+/// is the window between the moved day or instant and now, the moved one
+/// left out. A calendar move from a named day (`under 3 days after
+/// christmas`, `under 2 weeks from today`) is the days strictly between
+/// the two. A clock move from a named point, or a move from a point that
+/// is no day, makes no day window, so the head keeps its strict bound on
+/// the moved point, which its negation meets.
+fn strict_window(c: &Ctx<'_>, first: usize, point: Point, past: bool, clock: bool) -> Option<TimeValue> {
+    let from_now = if clock {
+        point.time == TimeOfDay::Now && point.date == DateSpec::default()
+    } else {
+        point.time == TimeOfDay::None && point.date == today() && !(first..c.end).any(|i| c.word(i) == "today")
+    };
+    if from_now {
+        let relation = if past { Relation::After } else { Relation::Before };
+        return Some(TimeValue::Point { point, modifier: Modifier::relation(relation), clip: true });
+    }
+    if clock || point.time != TimeOfDay::None || !point.date.is_day() {
+        return None;
+    }
+    let length = point.shift;
+    Some(TimeValue::range(Range::Toward { point: Point { shift: Duration::ZERO, ..point }, length }))
+}
+
 /// A head of `n` words before the moved point that ends the match:
 /// `at most 3 days ago`.
 pub(crate) fn head_before(v: &[Value], c: &Ctx<'_>, n: usize) -> Option<Value> {
     crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
     let cue = cue_at(c, c.start, n)?;
     let (point, past) = moved(c, v.last()?, c.start + n)?;
-    bound(c, cue, point, past)
+    bound(c, cue, point, past, c.start + n)
 }
 
 /// A head of `n` words after the move word that starts the match, and
@@ -124,7 +159,7 @@ pub(crate) fn head_after(v: &[Value], c: &Ctx<'_>, n: usize, past: bool) -> Opti
         return None;
     }
     let cue = cue_at(c, c.start + 1, n)?;
-    bound(c, cue, moved_from_now(duration_of(c, v.last()?)?, past), past)
+    bound(c, cue, moved_from_now(duration_of(c, v.last()?)?, past), past, c.start + 1 + n)
 }
 
 /// The rules for a list of heads before a moved point. The builder

@@ -64,11 +64,33 @@ fn an_english_head_bounds_the_moved_point() {
         ("over 3 days after christmas", "after", Some("2026-12-28T00:00"), None),
         ("at least 3 days after christmas", "since", Some("2026-12-28T00:00"), None),
         ("at most 2 weeks from today", "until", None, Some("2026-07-28T00:00")),
-        ("under 2 weeks from today", "before", None, Some("2026-07-28T00:00")),
+        ("under 2 weeks from today", "", Some("2026-07-15T00:00"), Some("2026-07-28T00:00")),
+        ("under 3 days ago", "after", back3, Some("2026-07-15T00:00")),
         ("at most 3 days before christmas", "since", Some("2026-12-22T00:00"), None),
         ("AT MOST 3 DAYS AGO", "since", back3, None),
+        // `less than` reaches a named point in both directions: the
+        // window lies between the point and the moved day, and `no less
+        // than` keeps the moved day on its side, as `no fewer than` does.
+        ("less than 3 days before christmas", "", Some("2026-12-23T00:00"), Some("2026-12-25T00:00")),
+        ("no less than 3 days before christmas", "until", None, Some("2026-12-22T00:00")),
+        ("not less than 3 days before christmas", "until", None, Some("2026-12-22T00:00")),
     ] {
         assert_eq!(rows(&english, text), one(text, modifier, start, end), "{text}");
+    }
+    // A clock length makes no window: the comparison stays on the
+    // duration and `before christmas` keeps its own bound.
+    let clock = rows(&english, "less than 3 days and 2 hours before christmas");
+    assert_eq!(
+        clock,
+        [
+            ("less than 3 days and 2 hours".to_string(), "less".to_string(), None, None),
+            ("before christmas".to_string(), "before".to_string(), None, Some(local("2026-12-25T00:00"))),
+        ]
+    );
+    // A length with no day between the point and the moved day has no
+    // window, in either direction.
+    for text in ["less than 1 day after christmas", "less than 1 day before christmas"] {
+        assert!(rows(&english, text).is_empty(), "{text}");
     }
 }
 
@@ -82,9 +104,37 @@ fn a_spanish_head_bounds_the_moved_point() {
         ("un máximo de 3 días antes de navidad", "since", Some("2026-12-22T00:00"), None),
         ("como mínimo hace 0 días", "until", None, Some("2026-07-14T00:00")),
         ("como mínimo hace 3 días", "until", None, Some("2026-07-11T00:00")),
+        // `menos de` reads the window `less than` reads, before and
+        // after a named point, and `no menos de` meets it on the moved
+        // day, as `al menos` bounds it.
+        ("menos de 3 días antes de navidad", "", Some("2026-12-23T00:00"), Some("2026-12-25T00:00")),
+        ("menos de 3 días después de navidad", "", Some("2026-12-26T00:00"), Some("2026-12-28T00:00")),
+        ("no menos de 3 días antes de navidad", "until", None, Some("2026-12-22T00:00")),
+        ("no menos de 3 días después de navidad", "since", Some("2026-12-28T00:00"), None),
         ("Al Menos 3 Dias Despues De Hoy", "since", Some("2026-07-17T00:00"), None),
     ] {
         assert_eq!(rows(&spanish, text), one(text, modifier, start, end), "{text}");
+    }
+    for text in ["menos de 1 día antes de navidad", "menos de 1 día después de navidad"] {
+        assert!(rows(&spanish, text).is_empty(), "{text}");
+    }
+}
+
+/// Dutch `minder dan` reads the same window before a named point that
+/// `na` reads after it, and the inclusive `meer dan` stays one-sided.
+#[test]
+fn a_dutch_head_bounds_the_moved_point() {
+    let dutch = TimeAnnotator::dutch();
+    for (text, modifier, start, end) in [
+        ("minder dan 3 dagen voor kerst", "", Some("2026-12-23T00:00"), Some("2026-12-25T00:00")),
+        ("minder dan 3 dagen na kerst", "", Some("2026-12-26T00:00"), Some("2026-12-28T00:00")),
+        ("meer dan 3 dagen voor kerst", "before", None, Some("2026-12-22T00:00")),
+        ("MINDER DAN 3 DAGEN VOOR KERST", "", Some("2026-12-23T00:00"), Some("2026-12-25T00:00")),
+    ] {
+        assert_eq!(rows(&dutch, text), one(text, modifier, start, end), "{text}");
+    }
+    for text in ["minder dan 1 dag voor kerst", "minder dan 1 dag na kerst"] {
+        assert!(rows(&dutch, text).is_empty(), "{text}");
     }
 }
 
@@ -115,12 +165,17 @@ fn other_heads_and_unmoved_points_keep_their_reading() {
 
 /// A head after the move word bounds the move as the same head before
 /// the moved point does: `in at most 3 days` reads as `at most 3 days
-/// from now`, `hace al menos 3 días` as `al menos hace 3 días`.
+/// from now`, `hace al menos 3 días` as `al menos hace 3 días`. A strict
+/// upper head reads the window it reads before the moved point: the days
+/// or hours between the move's start and the day or instant it lands on,
+/// the moved one left out.
 #[test]
 fn a_head_after_the_move_word_bounds_the_moved_point() {
     let english = TimeAnnotator::english();
     let ahead3 = Some("2026-07-17T00:00");
     let back3 = Some("2026-07-11T00:00");
+    let window3 = Some("2026-07-14T00:00");
+    let back_window3 = Some("2026-07-15T00:00");
     for (text, modifier, start, end) in [
         // The reading these follow.
         ("in more than 3 days", "after", ahead3, None),
@@ -128,7 +183,12 @@ fn a_head_after_the_move_word_bounds_the_moved_point() {
         ("in up to 3 days", "until", None, ahead3),
         ("in at least 3 days", "since", ahead3, None),
         ("in over 3 days", "after", ahead3, None),
-        ("in under 3 days", "before", None, ahead3),
+        // A strict upper head is the window `in less than 3 days` reads:
+        // from today up to the moved day, neither included.
+        ("in under 3 days", "before", window3, ahead3),
+        ("in fewer than 3 days", "before", window3, ahead3),
+        ("in less than 3 days", "before", window3, ahead3),
+        ("in under 3 hours", "before", Some("2026-07-14T00:00"), Some("2026-07-14T03:00")),
         ("in a maximum of 2 weeks", "until", None, Some("2026-07-28T00:00")),
         ("IN AT MOST 3 DAYS", "until", None, ahead3),
     ] {
@@ -143,6 +203,10 @@ fn a_head_after_the_move_word_bounds_the_moved_point() {
         ("hace como máximo 3 días", "since", back3, None),
         ("en al menos 3 días", "since", ahead3, None),
         ("en un máximo de 3 días", "until", None, ahead3),
+        // A strict upper head is the window `hace menos de 3 días`
+        // reads: from the day after the moved day through today.
+        ("hace menos de 3 días", "after", back3, back_window3),
+        ("hace under 3 días", "after", back3, back_window3),
         ("Hace Al Menos 3 Días", "until", None, back3),
     ] {
         assert_eq!(rows(&spanish, text), one(text, modifier, start, end), "{text}");

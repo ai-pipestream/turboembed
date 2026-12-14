@@ -330,17 +330,7 @@ impl Annotator for QueryTimeAnnotator {
                             w.split(['-', '\u{200b}', '\u{2060}', '\u{feff}']).filter(|p| !p.is_empty()).collect();
                         matches!(parts.as_slice(), ["no", "less" | "more"])
                     });
-                    // Negating the inner `under` reading after calendar rounding
-                    // would drop the threshold day. Keep the whole head.
-                    let prev = lo - 1;
-                    let distance = (word(prev, "no") || word(prev, "not"))
-                        && !turbo_grammar::engine::lexer::in_address(text, starts[prev] as usize, ends[prev] as usize)
-                        && crate::one_pass_temporal::distance_head(
-                            token(prev),
-                            token(lo),
-                            lo + 1 < n && word(lo + 1, "than"),
-                        );
-                    if spaced_no || joined_no || distance {
+                    if spaced_no || joined_no {
                         lo -= 1;
                     }
                 }
@@ -355,8 +345,18 @@ impl Annotator for QueryTimeAnnotator {
                     lo -= 1;
                 }
             }
+            // Keep the whole head; `no less than` and `no menos de` head a
+            // moved point as one cue, like `no fewer than` before them.
+            let link = lo + 1 < n && word(lo + 1, if self.is_spanish { "de" } else { "than" });
+            let distance = lo > 0
+                && (word(lo - 1, "no") || word(lo - 1, "not"))
+                && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
+                && crate::one_pass_temporal::distance_head(token(lo - 1), token(lo), link);
+            if distance {
+                lo -= 1;
+            }
             // A negated head after the move word is read with it.
-            lo = crate::one_pass_filters::move_word_start(text, starts, ends, lo);
+            lo = crate::move_head::move_word_start(text, starts, ends, lo);
             // A window never ends on a signed article: the grammar must see
             // the hour and the word after it to tell `> las 5` at the end
             // of a clause from `> las 5 personas`. It also crosses `y` or `o`
