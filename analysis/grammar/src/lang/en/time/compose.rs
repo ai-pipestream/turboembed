@@ -5,7 +5,7 @@
 
 use turbo_analysis_layers::{Modifier, Portion, Relation, TimeGrain};
 
-use crate::engine::{Ctx, Item, Rule, node, opt_word, word};
+use crate::engine::{Ctx, Item, Kind, Rule, node, opt_word, word};
 use crate::time::TimeValue;
 use crate::time::duration::{Duration, Unit};
 use crate::time::spec::{Clock, DateSpec, HolidayOrRel, Part, Point, Shown, TimeOfDay, YearRef};
@@ -360,6 +360,22 @@ pub(crate) fn shifted(c: &Ctx<'_>, d: Duration, base: &Value) -> Option<Value> {
     emit(c, TimeValue::Point { point: Point { shift: d, ..p }, modifier, clip: false })
 }
 
+/// Words before a bare `day` that count it or pick one of many: `every
+/// day before christmas` is each day until then, and `the last day before
+/// christmas` or `3 day before` is no day right next to the date.
+const PICKS_DAY: &[&str] = &[
+    "every", "each", "all", "per", "a", "an", "one", "that", "this", "same", "any", "full", "whole", "entire", "more",
+    "last", "first", "next", "previous", "final", "other", "another", "business", "work", "working", "school",
+    "single", "no", "some", "which", "what",
+];
+
+/// `day before christmas`, `day after labor day`: the day next to the
+/// date, as with `the`, unless a word before `day` counts or picks it.
+fn bare_adjacent_day(c: &Ctx<'_>, base: &Value, after: bool) -> Option<Value> {
+    let picked = c.before().is_some_and(|p| c.lexeme(p).kind == Kind::Numeral || PICKS_DAY.contains(&c.word(p)));
+    (!picked).then(|| adjacent_day(c, base, after))?
+}
+
 /// Shifts count from the start of a period. Its preceding day is one
 /// day back, and its following day starts one full calendar period ahead.
 fn adjacent_day(c: &Ctx<'_>, base: &Value, after: bool) -> Option<Value> {
@@ -497,6 +513,12 @@ pub(super) static RULES: &[Rule] = &[
     }),
     rr("dt_day_before_date", DT, &[word("the"), word("day"), word("before"), node(DPOINT)], |v, c| {
         adjacent_day(c, &v[0], false)
+    }),
+    rr("dt_bare_day_after_date", DT, &[word("day"), word("after"), node(DPOINT)], |v, c| {
+        bare_adjacent_day(c, &v[0], true)
+    }),
+    rr("dt_bare_day_before_date", DT, &[word("day"), word("before"), node(DPOINT)], |v, c| {
+        bare_adjacent_day(c, &v[0], false)
     }),
     rr("dt_after", DT, &[node(DUR), word("after"), node(DATE)], b_after),
     rr("dt_from", DT, &[node(DUR), word("from"), node(DATE)], b_after),

@@ -76,3 +76,33 @@ fn a_bare_day_before_a_date_is_that_one_day() {
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
+
+/// A word before `day` that counts or picks it keeps `day` out of the
+/// single day next to the date: `every day before christmas` is each day
+/// until christmas.
+#[test]
+fn a_counted_or_picked_day_before_a_date_is_no_single_day() {
+    let christmas = day("2026-12-25");
+    let mut misses = Vec::new();
+    for lang in ["en", "es", "nl"] {
+        let analyzer = analyzer(lang);
+        for set in ["every", "each"] {
+            let query = format!("{set} day before christmas");
+            let want = vec![
+                (format!("{set} day"), QueryComparisonOp::Eq, None, None),
+                ("before christmas".to_owned(), Lt, None, christmas),
+            ];
+            let got = temporal(&analyzer, &query);
+            if got != want {
+                misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
+            }
+        }
+        for query in ["the last day before christmas", "business day before christmas", "per day before christmas"] {
+            let got = temporal(&analyzer, query);
+            if got.iter().any(|row| row.0.contains("day before")) {
+                misses.push(format!("{lang} {query:?}: read as one day: {got:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
