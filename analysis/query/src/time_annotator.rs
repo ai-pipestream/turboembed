@@ -191,7 +191,9 @@ impl Annotator for QueryTimeAnnotator {
                         || (tok.ends_with(['h', 'H'])
                             && crate::spanish_clock::hour_abbreviation(text, starts, ends, idx))
                 } else {
-                    num_time || is_en_time_trigger(tok)
+                    num_time
+                        || is_en_time_trigger(tok)
+                        || crate::possessive::heads_counted_quarter(text, starts, ends, idx)
                 };
             any_trigger |= trig;
             is_trig[idx] = trig;
@@ -236,9 +238,7 @@ impl Annotator for QueryTimeAnnotator {
                     || (approximate(k) && approximate_time(k + 1))
                     || after_signed_article(k)
                     || (self.is_spanish && k > 0 && word(k, "mismo") && word(k - 1, "ahora"))
-                    || (!self.is_spanish
-                        && (crate::possessive::heads_counted_quarter(text, starts, ends, k)
-                            || crate::possessive::ends_counted_quarter(text, starts, ends, k)))
+                    || (!self.is_spanish && crate::possessive::ends_counted_quarter(text, starts, ends, k))
                     || (self.is_spanish
                         && k > 0
                         && k + 2 < n

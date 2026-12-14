@@ -85,8 +85,25 @@ fn a_possessive_year_heads_its_quarter() {
             ),
             // `the year` names no year, as in `the first quarter of the year`.
             ("the year's first quarter", vec![row("the year's first quarter", Range, q1)], ""),
+            ("the year's first quarter's results", vec![row("the year's first quarter", Range, q1)], "results"),
+            (
+                "the year\u{2019}s first quarter\u{2019}s results",
+                vec![row("the year\u{2019}s first quarter", Range, q1)],
+                "results",
+            ),
+            (
+                "the year's third quarter's results",
+                vec![row("the year's third quarter", Range, span("2026-07-01T00:00", "2026-10-01T00:00"))],
+                "results",
+            ),
+            (
+                "before the year's first quarter's results",
+                vec![row("before the year's first quarter", Lt, (None, q1.0))],
+                "results",
+            ),
             ("the first quarter of the year", vec![row("the first quarter of the year", Range, q1)], ""),
             // No counted quarter follows, so the possessive is no time.
+            ("year's first quarter's results", vec![], "year's first quarter's results"),
             ("today's news", vec![], "today's news"),
             ("next year's budget", vec![], "next year's budget"),
             ("next year's fifth quarter", vec![], "next year's fifth quarter"),
