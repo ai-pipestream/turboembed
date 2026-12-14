@@ -2,9 +2,13 @@
 //! trillion, not metres, grams or tonnes, in every unit grammar that has
 //! those symbols; the lowercase symbols keep their units.
 
-use turbo_grammar::{DUTCH_UNITS, ENGLISH_UNITS, Grammar, Output, Parser, SPANISH_UNITS, Value};
+use turbo_grammar::{
+    DUTCH_UNITS, ENGLISH_UNITS, Grammar, ITALIAN_UNITS, Output, PORTUGUESE_UNITS, Parser, SPANISH_UNITS, Value,
+};
 
 const GRAMMARS: [(&str, &dyn Grammar); 3] = [("en", &ENGLISH_UNITS), ("es", &SPANISH_UNITS), ("nl", &DUTCH_UNITS)];
+/// The unit grammars whose number grammar has no scale letters.
+const LETTERLESS: [(&str, &dyn Grammar); 2] = [("it", &ITALIAN_UNITS), ("pt", &PORTUGUESE_UNITS)];
 
 /// Each selected mention of `output` as `span = value symbol`, or `span = value` for a number.
 fn found(grammar: &'static dyn Grammar, text: &str, output: Output) -> Vec<String> {
@@ -37,8 +41,19 @@ fn a_capital_scale_letter_is_no_metric_unit() {
 }
 
 #[test]
+fn a_capital_scale_letter_is_no_metric_unit_without_scale_letters() {
+    for (lang, grammar) in LETTERLESS {
+        for text in ["5 M", "5M", "1,5 M", "5 M/s", "5 M2", "5 G", "5 T", "5 G di dati", "5 T de aço"] {
+            assert_eq!(found(grammar, text, Output::Quantity), Vec::<String>::new(), "{lang}: {text}");
+        }
+        let money = found(grammar, "5 M€", Output::Quantity);
+        assert!(!money.iter().any(|m| m.starts_with("5 M")), "{lang}: 5 M€ reads {money:?}");
+    }
+}
+
+#[test]
 fn the_lowercase_symbols_keep_their_units() {
-    for (lang, grammar) in GRAMMARS {
+    for (lang, grammar) in GRAMMARS.into_iter().chain(LETTERLESS) {
         for (text, quantity) in [
             ("5 m", "5 m = 5 m"),
             ("5 m2", "5 m2 = 5 m²"),
