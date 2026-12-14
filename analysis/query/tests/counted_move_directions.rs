@@ -1,0 +1,108 @@
+//! Counted moves beyond whole days forward: a move back (`3 to 5 days
+//! before today`, `3 to 5 days ago`, `de 3 a 5 días antes de hoy`, `hace
+//! de 3 a 5 días`) is the mirror window, a move in clock units counts
+//! from the day's 00:00 or from the clock (`3 to 5 hours from today`,
+//! `3 to 5 hours from 5pm`), a reversed pair reads as the ordered one and
+//! a fraction of a day moves by its exact length. Each window ends at the
+//! end of the unit the farther count lands in, as a whole-day window ends
+//! at the end of its last day.
+
+use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+
+const HOUR: i64 = 3_600;
+
+fn analyzer(lang: &str) -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder()
+        .with_default_language(lang)
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap()
+}
+
+fn at(s: &str) -> i64 {
+    DateTime::parse(s).unwrap().local_seconds()
+}
+
+type Row = (String, QueryComparisonOp, Option<i64>, Option<i64>);
+
+fn rows(analyzer: &OnePassQueryAnalyzer, query: &str) -> (Vec<Row>, String) {
+    let plan = analyzer.analyze(query).unwrap();
+    let mut last_end = 0;
+    let rows = plan
+        .filters
+        .iter()
+        .map(|f| {
+            assert!(f.span.start >= last_end, "{query}: overlapping filters {:?}", plan.filters);
+            last_end = f.span.end;
+            let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+            (f.surface.clone(), f.comparison, t.start_epoch_seconds, t.end_epoch_seconds)
+        })
+        .collect();
+    (rows, plan.free_text)
+}
+
+fn check(cases: &[(&str, i64, i64)]) {
+    let mut wrong = Vec::new();
+    for lang in ["en", "es"] {
+        let analyzer = analyzer(lang);
+        for &(query, start, end) in cases {
+            let got = rows(&analyzer, query);
+            let want = (vec![(query.to_owned(), QueryComparisonOp::Range, Some(start), Some(end))], String::new());
+            if got != want {
+                wrong.push(format!("{lang} {query:?}\n  got:  {got:?}\n  want: {want:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+fn a_counted_move_back_is_the_mirror_window() {
+    let (nine, twelve) = (at("2026-07-09T00:00"), at("2026-07-12T00:00"));
+    check(&[
+        ("3 to 5 days before today", nine, twelve),
+        ("3 to 5 days ago", nine, twelve),
+        ("between 3 and 5 days ago", nine, twelve),
+        ("de 3 a 5 días antes de hoy", nine, twelve),
+        ("hace de 3 a 5 días", nine, twelve),
+        ("hace 3 a 5 días", nine, twelve),
+        ("hace entre 3 y 5 días", nine, twelve),
+        ("between 3 and 5 days before christmas", at("2026-12-20T00:00"), at("2026-12-23T00:00")),
+        ("entre 3 y 5 días antes de navidad", at("2026-12-20T00:00"), at("2026-12-23T00:00")),
+        ("2 to 3 weeks before today", at("2026-06-23T00:00"), at("2026-07-01T00:00")),
+        ("de 3 a 5 días hábiles antes de hoy", at("2026-07-07T00:00"), at("2026-07-10T00:00")),
+    ]);
+}
+
+#[test]
+fn a_counted_move_in_clock_units_counts_from_the_day_start_or_the_clock() {
+    let (three, six) = (at("2026-07-14T03:00"), at("2026-07-14T06:00"));
+    check(&[
+        ("3 to 5 hours from today", three, six),
+        ("3 to 5 hours after today", three, six),
+        ("between 3 and 5 hours from today", three, six),
+        ("de 3 a 5 horas después de hoy", three, six),
+        ("entre 3 y 5 horas después de hoy", three, six),
+        ("3 to 5 minutes from today", at("2026-07-14T00:03"), at("2026-07-14T00:06")),
+        ("3 to 5 hours from tomorrow at 5pm", at("2026-07-15T20:00"), at("2026-07-15T23:00")),
+        ("3 to 5 hours from 5pm", 20 * HOUR, 23 * HOUR),
+        ("3 to 5 hours after 5pm", 20 * HOUR, 23 * HOUR),
+        ("de 3 a 5 horas después de las 5 de la tarde", 20 * HOUR, 23 * HOUR),
+        ("3 to 5 hours before 5pm", 12 * HOUR, 15 * HOUR),
+        ("3 to 5 hours ago", at("2026-07-13T19:00"), at("2026-07-13T22:00")),
+        ("hace de 3 a 5 horas", at("2026-07-13T19:00"), at("2026-07-13T22:00")),
+    ]);
+}
+
+#[test]
+fn a_reversed_or_fractional_count_reads_as_its_window() {
+    let (seventeen, twenty) = (at("2026-07-17T00:00"), at("2026-07-20T00:00"));
+    check(&[
+        ("5 to 3 days from today", seventeen, twenty),
+        ("de 5 a 3 días después de hoy", seventeen, twenty),
+        ("5 to 3 days before today", at("2026-07-09T00:00"), at("2026-07-12T00:00")),
+        ("1.5 to 3 days from today", at("2026-07-15T12:00"), at("2026-07-18T00:00")),
+        ("de 1.5 a 3 días después de hoy", at("2026-07-15T12:00"), at("2026-07-18T00:00")),
+        ("de 3 a 5 días hábiles después de hoy", seventeen, at("2026-07-22T00:00")),
+    ]);
+}
