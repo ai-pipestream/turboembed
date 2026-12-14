@@ -4,9 +4,9 @@
 //! noventa`, `el año fiscal 2008`, holidays and seasons. Days come before
 //! months in digits: `3/5/2018` is the third of May.
 
-use turbo_analysis_layers::TimeGrain;
+use turbo_analysis_layers::{Date, TimeGrain};
 
-use crate::engine::{Ctx, Item, Kind, Rule, glued, glued_word, node, opt_word, word};
+use crate::engine::{Ctx, Grammar, Item, Kind, Rule, glued, glued_word, node, opt_word, word};
 use crate::lang::en::time::clock::dig_len;
 use crate::lang::en::time::date as en;
 use crate::lang::en::time::lexicon::{self as words, rel};
@@ -24,10 +24,28 @@ use crate::lang::es::{INT, ORD, TENS};
 /// Keep the unresolved day whole so a relation or range cannot swallow
 /// it and hide a valid endpoint or expose a nested month or year.
 pub(super) fn impossible_day(value: &Value, ctx: &Ctx<'_>) -> bool {
-    let Some(DateSpec::Cal { month, day: 31, .. }) = crate::lang::en::time::date_of(ctx, value) else {
+    let Some(DateSpec::Cal { year, month, day: day @ 29..=31, .. }) = crate::lang::en::time::date_of(ctx, value) else {
         return false;
     };
-    month != 0 && en::cal(YearRef::Any, i64::from(month), 31, 0).is_none()
+    // Only named months need the extra February check. Numeric dates
+    // have their own rules for how much of a comparison to retain.
+    if month == 0 {
+        return false;
+    }
+    if day != 31 {
+        let named = |i| super::SPANISH_TIMES.lexicon().lookup(ctx.word(i)).iter().any(|entry| entry.dim == MONTH);
+        if month != 2 || !(ctx.start..ctx.end).any(named) {
+            return false;
+        }
+    }
+    // With no fixed year, test possibility in a leap year. Resolution
+    // chooses the actual occurrence of February 29 against the reference.
+    let year = match year {
+        YearRef::Abs(y) => i32::from(y),
+        YearRef::Short(y) => 2000 + i32::from(y),
+        YearRef::Any | YearRef::Rel(_) => 2000,
+    };
+    Date::new(year, month, day).is_none()
 }
 
 mod builders;
