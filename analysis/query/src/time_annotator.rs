@@ -409,6 +409,12 @@ impl Annotator for QueryTimeAnnotator {
             if text.as_bytes()[byte_hi - 1].is_ascii_digit() {
                 byte_hi += turbo_grammar::time::meridiem_suffix_len(&text[byte_hi..]);
             }
+            // The closing period of a dotted meridiem belongs to the
+            // clock, as the document span keeps it (`p. m.`); the window
+            // can end right after the m, so the period is added here.
+            if text.as_bytes().get(byte_hi) == Some(&b'.') && meridiem_ends_at(text, byte_hi) {
+                byte_hi += 1;
+            }
             // UAX #29 keeps the cue and relation in one token. Give the
             // grammar only the relation, as for a separate negation cue,
             // unless the token's own words are a comparison cue: then
@@ -571,4 +577,12 @@ impl Annotator for QueryTimeAnnotator {
     fn config_hash(&self) -> u64 {
         self.config_hash
     }
+}
+
+/// Whether `text[..at]` ends in a meridiem through its m, spaced and
+/// dotted forms alike: `pm`, `p m`, `p.m.`, `p. m.`. The closing period
+/// of a dotted form is not part of it.
+fn meridiem_ends_at(text: &str, at: usize) -> bool {
+    let Some(head) = text.get(..at).and_then(|h| h.strip_suffix(['m', 'M'])) else { return false };
+    head.trim_end_matches(['.', ' ']).ends_with(['a', 'A', 'p', 'P'])
 }
