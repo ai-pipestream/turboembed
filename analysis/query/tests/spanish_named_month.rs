@@ -18,6 +18,9 @@ fn impossible_day_keeps_the_month_and_year_in_free_text() {
         ("antes del 31 de abril de 2026", "31 abril 2026"),
         ("31 de set. de 2026", "31 set 2026"),
         ("31 de set de 2026", "31 set 2026"),
+        ("antes del 29 de febrero de 2026 a las 5", "29 febrero 2026 5"),
+        ("antes del 30 de febrero a las 5", "30 febrero 5"),
+        ("antes del 30 de febrero de 2026 a las 5", "30 febrero 2026 5"),
         ("antes del 30 de febrero de 2026", "30 febrero 2026"),
         ("antes del 29 de febrero de 2026", "29 febrero 2026"),
         ("después del 30 de febrero de 2028", "después 30 febrero 2028"),
@@ -70,7 +73,15 @@ fn mixed_ranges_keep_the_valid_day_and_valid_ranges_stay_whole() {
     let (one, doc) = profiles();
     let valid = "entre 30 de abril de 2026 y 1 de mayo de 2026";
     let leap_range = "entre 29 de febrero de 2028 y 1 de marzo de 2028";
+    let inherited = "del 29 de febrero al 1 de marzo de 2028";
+    let shared = "del 28 al 29 de febrero de 2028";
     for (query, surface, free, start, end) in [
+        ("del 29 de febrero al 1 de marzo de 2026", "1 de marzo de 2026", "29 febrero", "2026-03-01", "2026-03-02"),
+        ("del 28 al 30 de febrero de 2028", "28", "30 febrero 2028", "2028-02-28", "2028-02-29"),
+        ("del 28 al 29 de febrero de 2026", "28", "29 febrero 2026", "2026-02-28", "2026-03-01"),
+        ("del 30 al 28 de febrero de 2028", "28 de febrero de 2028", "30", "2028-02-28", "2028-02-29"),
+        (inherited, "29 de febrero al 1 de marzo de 2028", "", "2028-02-29", "2028-03-02"),
+        (shared, "28 al 29 de febrero de 2028", "", "2028-02-28", "2028-03-01"),
         (leap_range, leap_range, "", "2028-02-29", "2028-03-02"),
         (
             "entre 29 de febrero de 2026 y 1 de marzo de 2026",
@@ -123,9 +134,12 @@ fn mixed_ranges_keep_the_valid_day_and_valid_ranges_stay_whole() {
 #[test]
 fn before_a_leap_day_keeps_the_comparison_with_or_without_a_year() {
     let (one, doc) = profiles();
-    for (query, date) in [("antes del 29 de febrero de 2000", "2000-02-29"), ("antes del 29 de febrero", "2028-02-29")]
-    {
-        let end = Some(DateTime::midnight(Date::parse(date).unwrap()).local_seconds());
+    for (query, date) in [
+        ("antes del 29 de febrero de 2000", "2000-02-29T00:00:00"),
+        ("antes del 29 de febrero", "2028-02-29T00:00:00"),
+        ("antes del 29 de febrero a las 5", "2028-02-29T05:00:00"),
+    ] {
+        let end = Some(DateTime::parse(date).unwrap().local_seconds());
         let plan = one.analyze(query).unwrap();
         let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
         let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}: {filter:?}") };

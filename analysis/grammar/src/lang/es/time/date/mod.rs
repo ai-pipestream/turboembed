@@ -6,12 +6,12 @@
 
 use turbo_analysis_layers::{Date, TimeGrain};
 
-use crate::engine::{Ctx, Grammar, Item, Kind, Rule, glued, glued_word, node, opt_word, word};
+use crate::engine::{Ctx, Grammar, Item, Kind, Mention, Node, Parser, Rule, glued, glued_word, node, opt_word, word};
 use crate::lang::en::time::clock::dig_len;
 use crate::lang::en::time::date as en;
 use crate::lang::en::time::lexicon::{self as words, rel};
 use crate::lang::en::time::{emit_date, r, term, term_value, year_ref};
-use crate::time::spec::{DateSpec, YearKind, YearRef};
+use crate::time::spec::{DateSpec, Point, Range, TimeOfDay, TimeValue, YearKind, YearRef};
 use crate::value::Value;
 
 use crate::lang::en::time::lexicon::{BLACK_FRIDAY, EARTH, INDEPENDENCE, PATRICK, VALENTINE, WORKERS};
@@ -23,8 +23,17 @@ use crate::lang::es::{INT, ORD, TENS};
 
 /// Keep the unresolved day whole so a relation or range cannot swallow
 /// it and hide a valid endpoint or expose a nested month or year.
-pub(super) fn impossible_day(value: &Value, ctx: &Ctx<'_>, query: bool) -> bool {
-    let Some(DateSpec::Cal { year, month, day: day @ 29..=31, .. }) = crate::lang::en::time::date_of(ctx, value) else {
+pub(super) fn priority(node: &Node, ctx: &Ctx<'_>, query: bool) -> bool {
+    if query && node.dim == super::RANGE {
+        // Both days need the trailing month before they can be checked.
+        return super::rule_name(super::SPANISH_QUERY_TIMES.rules(), node).ends_with("_days_of")
+            && mixed_days(ctx.time_of(&node.value)).is_some();
+    }
+    if node.dim != DATE && !(query && node.dim == super::DT) {
+        return false;
+    }
+    let Some(point) = crate::lang::en::time::plain(ctx, &node.value) else { return false };
+    let DateSpec::Cal { month, day: day @ 29..=31, .. } = point.date else {
         return false;
     };
     // Only named months need the extra February check. Numeric dates
@@ -32,14 +41,19 @@ pub(super) fn impossible_day(value: &Value, ctx: &Ctx<'_>, query: bool) -> bool 
     if month == 0 {
         return false;
     }
-    // The document grammar keeps a following clock in one unresolved
-    // datetime (Spanish DateTimeModel case 586).
+    // A query needs the same priority for a date with a clock as for
+    // the date alone. Otherwise the clock becomes a separate filter.
     if day != 31 {
         let named = |i| super::SPANISH_TIMES.lexicon().lookup(ctx.word(i)).iter().any(|entry| entry.dim == MONTH);
         if !query || month != 2 || !(ctx.start..ctx.end).any(named) {
             return false;
         }
     }
+    impossible(point.date)
+}
+
+fn impossible(date: DateSpec) -> bool {
+    let DateSpec::Cal { year, month: month @ 1.., day: day @ 29..=31, .. } = date else { return false };
     // With no fixed year, test possibility in a leap year. Resolution
     // chooses the actual occurrence of February 29 against the reference.
     let year = match year {
@@ -48,6 +62,51 @@ pub(super) fn impossible_day(value: &Value, ctx: &Ctx<'_>, query: bool) -> bool 
         YearRef::Any | YearRef::Rel(_) => 2000,
     };
     Date::new(year, month, day).is_none()
+}
+
+fn mixed_days(value: Option<TimeValue>) -> Option<(Point, Point)> {
+    let TimeValue::Range { range: Range::Between { start, end, .. }, .. } = value? else { return None };
+    if !matches!(start.date, DateSpec::Cal { month: 2, .. }) {
+        return None;
+    }
+    let day = |p: Point| {
+        p.time == TimeOfDay::None && p.shift.is_zero() && matches!(p.date, DateSpec::Cal { month: 1.., day: 1.., .. })
+    };
+    (day(start) && day(end) && (impossible(start.date) || impossible(end.date))).then_some((start, end))
+}
+
+/// Use the calendar fields assigned by the range builder while keeping
+/// the source words of each day. A bare first day takes only its digits.
+pub(super) fn split_range(parser: &Parser, id: u32) -> Option<[Mention; 2]> {
+    let chart = parser.chart();
+    let node = &chart.nodes[id as usize];
+    if node.dim != super::RANGE {
+        return None;
+    }
+    let (start, end) = mixed_days(parser.times().get(&node.value))?;
+    let kids = chart.children(id);
+    let first = *kids.first()?;
+    let left = &chart.nodes[first as usize];
+    let second = if left.dim == MDAY {
+        // MDAY, [TO], MDAY, DE, DPOINT.
+        let [.., second, _, _] = kids else { return None };
+        *second
+    } else {
+        // The end supplied the year of a previously open leap day.
+        let TimeValue::Point { point, .. } = parser.times().get(&left.value)? else { return None };
+        if !matches!(point.date, DateSpec::Cal { year: YearRef::Any, month: 2, day: 29, .. }) {
+            return None;
+        }
+        *kids.last()?
+    };
+    let lex = &parser.lexed().lexemes;
+    let part = |node: u32, until: u32, point| Mention {
+        start: lex[chart.nodes[node as usize].start as usize].start,
+        end: lex[until as usize - 1].end,
+        node,
+        value: parser.times().intern(TimeValue::point(point)),
+    };
+    Some([part(first, left.end, start), part(second, node.end, end)])
 }
 
 mod builders;

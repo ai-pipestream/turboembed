@@ -159,7 +159,13 @@ impl Parser {
                 continue;
             }
             self.taken[span].fill(true);
-            out.push(Mention { start, end: lex[node.end as usize - 1].end, value: node.value, node: id });
+            if output == Output::Time
+                && let Some(parts) = self.grammar.split_time(self, id)
+            {
+                out.extend(parts);
+            } else {
+                out.push(Mention { start, end: lex[node.end as usize - 1].end, value: node.value, node: id });
+            }
         }
         let selected = &mut out[from..];
         selected.sort_by_key(|p| p.start);

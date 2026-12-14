@@ -292,3 +292,21 @@ pub const ENTRIES: &[Entry] = &[
     e("los", ART, 0, PLURAL),
     e("las", ART, 0, PLURAL),
 ];
+
+/// Words after `a las 14 horas` that make the hours a count: from an event
+/// (`de nacer`, `del ingreso`, `tras la dosis`), per day (`diarias`) or in
+/// a row (`seguidas`).
+pub(super) const COUNTED_HOURS: &[&str] = &[
+    "de",
+    "del",
+    "tras",
+    "desde",
+    "anterior",
+    "anteriores",
+    "posterior",
+    "posteriores",
+    "contadas",
+    "transcurridas",
+    "diarias",
+    "seguidas",
+];

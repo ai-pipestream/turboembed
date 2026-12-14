@@ -336,6 +336,12 @@ pub trait Grammar: Send + Sync + 'static {
         false
     }
 
+    /// A range can supply a missing month or year to one endpoint even
+    /// when the other fails. Return both readings within the chosen span.
+    fn split_time(&self, _parser: &super::Parser, _id: u32) -> Option<[super::Mention; 2]> {
+        None
+    }
+
     /// Interpret neighbouring time mentions after selection, in source order.
     /// A grammar may refine their values while preserving the matched nodes
     /// and source spans. The default leaves each reading independent.
