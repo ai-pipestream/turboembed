@@ -371,7 +371,16 @@ where they choose a reading:
   `earlier-than 3pm` excludes 15:00, while `no-earlier-than 3pm`
   includes 15:00 and later times. Both sides of the hyphen must touch
   their words. Spanish `no-más de 3 días` includes up to three days,
-  and `no-menos de 3 días` includes three days or more.
+  and `no-menos de 3 días` includes three days or more. With a day
+  anchor, `no menos de 3 días después de hoy` and `no-menos de tres
+  días después de hoy` include July 17 and later when today is July 14.
+- In Spanish, `más de N <unidad> después de <punto>` and `antes de
+  <punto>` are one bound on the day the move lands on, as English `more
+  than 3 days after christmas` is: `más de 3 días después de hoy` is
+  after 2026-07-17 when today is 2026-07-14, and `más de 3 días antes de
+  navidad` is before December 22. `menos de 3 días después de hoy` is
+  the span from today to three days on, as `less than 3 days after
+  christmas` is.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
@@ -718,7 +727,7 @@ way, with the lists in `analysis/grammar/tests/data/pass/Dutch/`:
 | File | Eligible | Passing |
 |---|---|---|
 | `NumberModel.json` | 161 | 159 |
-| `OrdinalModel.json` | 48 | 48 |
+| `OrdinalModel.json` | 48 | 47 |
 | `PercentModel.json` | 13 | 13 |
 | `DateTimeModel.json` | 605 | 579 |
 
@@ -736,7 +745,10 @@ way, with the lists in `analysis/grammar/tests/data/pass/Dutch/`:
 
 The two number cases that fail are `192.168.1.2`, which the
 specification reads as 192.168 and 1.2, and `1 234 567,89`, where the
-specification expects only `567,89`. The date-time cases that fail
+specification expects only `567,89`. The ordinal case that fails is
+`nulde`, which the specification reads as 0 from the start: an ordinal
+counted from the start is 1 or more, so no grammar reads a zero ordinal
+(`nulde`, `0e`, `zeroth`, `0th`, `0º`). The date-time cases that fail
 include `op` taken into some spans and not others, `voor` meaning for,
 and a few readings the specification gives in a form it does not give
 for the same words elsewhere (each listed in

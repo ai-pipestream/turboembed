@@ -268,6 +268,13 @@ pub(crate) fn bare_hour_follower_end(text: &str, starts: &[u32], ends: &[u32], t
         hour += 3;
     }
     let link = hour + 1;
+    let follower = spelled_minute_follower(text, starts, ends, hour);
+    let zone = follower.unwrap_or(link);
+    if let Some(end) = zone_end(text, starts, ends, zone)
+        && end >= ends[tok_hi - 1] as usize
+    {
+        return Some(end);
+    }
     // A spelled percent is two tokens; the grammar needs both.
     if link + 1 < ends.len() && is(link, "por") && (is(link + 1, "ciento") || is(link + 1, "cien")) {
         return Some(ends[link + 1] as usize);
@@ -275,7 +282,7 @@ pub(crate) fn bare_hour_follower_end(text: &str, starts: &[u32], ends: &[u32], t
     if link + 1 < ends.len() && is(link, "por") && is(link + 1, "favor") {
         return Some(starts.get(link + 2).map_or(text.len(), |&start| start as usize));
     }
-    if let Some(noun) = spelled_minute_follower(text, starts, ends, hour) {
+    if let Some(noun) = follower {
         // A spelled percent after the minutes is two tokens; show both.
         if noun + 1 >= tok_hi
             && noun + 1 < ends.len()
@@ -330,43 +337,26 @@ fn spelled_minute_follower(text: &str, starts: &[u32], ends: &[u32], hour: usize
 }
 
 /// A bare hour in digits (`2`, `14`) or words (`dos`, `doce`).
-/// A bare hour word a meridiem completes, in the clock-before-day order
-/// where the day cannot introduce the window: `dos pm`, `dos p. m.`,
-/// `dos p m`. The hour opens the window; the qualifier check carries the
-/// meridiem, and the grammar composes the clock with a day after it.
-pub(crate) fn spelled_meridiem_hour(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
-    let word = |k: usize| &text[starts[k] as usize..ends[k] as usize];
-    if i + 1 >= starts.len() || !is_bare_hour_token(word(i)) {
-        return false;
-    }
-    let mut seen = String::new();
-    for k in i + 1..(i + 5).min(starts.len()) {
-        let token = word(k);
-        if !token.bytes().all(|b| b.is_ascii_alphabetic() || b == b'.') {
-            break;
-        }
-        let letters: String = token.chars().filter(|c| c.is_ascii_alphabetic()).flat_map(char::to_lowercase).collect();
-        if letters.is_empty() {
-            continue;
-        }
-        seen.push_str(&letters);
-        if !("am".starts_with(&seen) || "pm".starts_with(&seen)) {
-            return false;
-        }
-        if seen == "am" || seen == "pm" {
-            return true;
-        }
-    }
-    false
-}
-
-fn is_bare_hour_token(tok: &str) -> bool {
+pub(crate) fn is_bare_hour_token(tok: &str) -> bool {
     if tok.bytes().all(|b| b.is_ascii_digit()) {
         return (1..=2).contains(&tok.len()) && tok.parse::<u16>().is_ok_and(|h| h <= 23);
     }
     ["una", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce"]
         .iter()
         .any(|hour| tok.eq_ignore_ascii_case(hour))
+}
+
+/// The zone can end inside a query token, as in `Pacífico:reunión`.
+/// Use the grammar's word boundary and preserve the source byte offset.
+fn zone_end(text: &str, starts: &[u32], ends: &[u32], i: usize) -> Option<usize> {
+    use turbo_grammar::time::zone::{self, Region};
+    let start = *starts.get(i)? as usize;
+    if !text[start..ends[i] as usize].eq_ignore_ascii_case("zona") || token_in_address(text, starts, ends, i) {
+        return None;
+    }
+    let from = ends[i.checked_sub(1)?] as usize;
+    let zone = zone::at(text, from, Region::Unspecified)?;
+    (!text[from..zone.end].chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32))).then_some(zone.end)
 }
 
 /// Include the first following word and intervening punctuation so the
@@ -400,6 +390,9 @@ pub(crate) fn spanish_signed_window_end(text: &str, starts: &[u32], ends: &[u32]
     let two_words = (is_word(hi, "en") && is_word(hi + 1, "punto"))
         || ((is_word(hi, "p") || is_word(hi, "a")) && is_word(hi + 1, "m"))
         || (is_word(hi, "por") && (is_word(hi + 1, "ciento") || is_word(hi + 1, "cien")));
+    if let Some(end) = zone_end(text, starts, ends, hi) {
+        return end;
+    }
     let extra = if two_words { 2 } else { 1 };
     starts.get(hi + extra).map_or(text.len(), |&start| start as usize)
 }
@@ -466,6 +459,7 @@ pub(crate) fn clock_half(text: &str, starts: &[u32], ends: &[u32], i: usize, sol
     is_es_time_trigger(token(next), sole_english)
         || is_time_ctx(text, starts[next] as usize, ends[next] as usize, false)
         || crate::clock_window::is_clock_qualifier_ctx(text, starts, ends, next, true)
+        || zone_end(text, starts, ends, next).is_some()
 }
 
 /// Exclusive token index through the noun of `de` / `de la` after an

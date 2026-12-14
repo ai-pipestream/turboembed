@@ -1,6 +1,9 @@
 //! Serving `TASK_EMBED` sparse/token-vector outputs, `TASK_RERANK`, and
 //! `TASK_EXTRACTIVE_QA` bundles over gRPC.
 
+// The light build reaches only part of this module (lib.rs).
+#![cfg_attr(not(feature = "full"), allow(dead_code, unused_imports))]
+
 pub(crate) mod embed;
 #[cfg(feature = "full")]
 mod multires;
