@@ -48,7 +48,8 @@ pub trait Transport {
     /// of the file's address, at most [`most_bytes`] of it. For a file
     /// with further locations ([`File::locations`]), each is asked in
     /// order and the first whose bytes verify as the file is handed over,
-    /// unpacked; when none does, the error names what each one said.
+    /// unpacked; when none does, the error names each location and
+    /// what it said, the file's own address first.
     fn get_file(&self, artifact: &Artifact, file: &File) -> Result<Vec<u8>, String> {
         if file.also.is_empty() {
             return self.get(&file.url, most_bytes(file));

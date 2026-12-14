@@ -266,3 +266,5 @@ fn the_mirror_rewrites_urls_under_one_base() {
     assert!(Mirror::new("https://mirror.internal/zoo#", super::Offline).is_err());
     assert!(Mirror::new("https://mirror.internal/zoo%3Ftenant=x%23part", super::Offline).is_ok());
 }
+
+mod every_location;

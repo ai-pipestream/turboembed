@@ -321,3 +321,32 @@ fn revised_grouping_has_a_distinct_identity_for_every_policy() {
         assert!(current.insert(identity), "policies or quorum counts collide for {policy:?}");
     }
 }
+
+#[test]
+fn priority_fallback_keeps_disjoint_sub_token_entities_on_straddling_token() {
+    let make = |span: Span, tok_start: u32, tok_end: u32, kind: &str| {
+        let mut spans = Spans::new(ViewId::SOURCE);
+        spans.push(span);
+        Entities {
+            spans,
+            tokens: vec![IxRange::new(tok_start, tok_end)],
+            kind: vec![Tag(0)],
+            kinds: TagSet::new("ner", &[kind]),
+            score: vec![0.0],
+        }
+    };
+    let date_layer = make(Span::new(0, 10), 0, 3, "date");
+    let time_layer = make(Span::new(11, 20), 2, 5, "time");
+    let c = consensus(&[&date_layer, &time_layer], EntityMergePolicy::PriorityFallback).unwrap();
+    assert_eq!(rows(&c.entities), [(0, 3, "date", 0.0), (2, 5, "time", 0.0)]);
+    assert_eq!(c.entities.spans.get(turbo_analysis::Ix::new(0)), Span::new(0, 10));
+    assert_eq!(c.entities.spans.get(turbo_analysis::Ix::new(1)), Span::new(11, 20));
+    assert_eq!(c.winner, [Vote { input: 0, entity: 0 }, Vote { input: 1, entity: 0 }]);
+
+    let single_tok_date = make(Span::new(0, 10), 0, 1, "date");
+    let single_tok_time = make(Span::new(11, 20), 0, 1, "time");
+    let c_single = consensus(&[&single_tok_date, &single_tok_time], EntityMergePolicy::PriorityFallback).unwrap();
+    assert_eq!(rows(&c_single.entities), [(0, 1, "date", 0.0), (0, 1, "time", 0.0)]);
+    assert_eq!(c_single.entities.spans.get(turbo_analysis::Ix::new(0)), Span::new(0, 10));
+    assert_eq!(c_single.entities.spans.get(turbo_analysis::Ix::new(1)), Span::new(11, 20));
+}

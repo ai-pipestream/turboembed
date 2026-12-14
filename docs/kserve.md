@@ -481,7 +481,7 @@ counter above the largest `int64_t` is clamped to it.
 | `bytes`, `h2d_bytes`, `d2h_bytes`, `host_allocs`, `device_allocs` | the same |
 | `backend`, `arch`, `runtime_version`, `manifest_sha256`, `artifact_sha256`, `tokenizer_sha256` | the same |
 | `stage_count` | the same |
-| `input_tokens` | `TASK_EMBED` only: the tokens the request's rows gave the model, in all. For a text request, the tokens each row kept after any cut at the token limit, template special tokens and any prompt prefix included (`turbo_session_row_tokens`); for a token request, the positions its `mask` keeps. Present in every successful `TASK_EMBED` response. The usage an HTTP/JSON embeddings answer reports ([http-json.md](http-json.md)). |
+| `input_tokens` | `TASK_EMBED` and `TASK_RERANK`: the tokens the request gave the model, in all. For a `TASK_EMBED` text request, the tokens each row kept after any cut at the token limit, template special tokens and any prompt prefix included (`turbo_session_row_tokens`); for a token request, the positions its `mask` keeps. For `TASK_RERANK`, the sum over the request's pairs of `turbo_session_pair_tokens`: every window of a pair, each holding the pair template's special tokens, the query as kept under `query_tokens` and a slice of the passage, so a passage longer than one window counts the query and the special tokens once in each window, and with a `stride` the overlapping tokens in each too. A request batched with others (Request batching) answers its own pairs' sum. Present in every successful `TASK_EMBED` and `TASK_RERANK` response. The usage an HTTP/JSON embeddings answer reports ([http-json.md](http-json.md)). |
 | `truncated_rows` | `TASK_EMBED` text requests only: how many rows were cut at the session's token limit (`turbo_session_row_tokens`); absent for token requests, whose rows are the caller's own |
 | `empty_rows` | Number of rows that retain zero tokens after tokenization, including any template special tokens in the token count. Present in every successful `TASK_EMBED` text response, including when the count is 0. Static models produce a zero vector for such rows before output quantization, even with `NORMALIZE_L2`. An encoder accepts a row with only special tokens and returns `INVALID_ARGUMENT` if a row retains zero tokens. Absent for token requests. |
 | `zero_rows` | Number of rows whose returned FP32 values are all zero, including either sign of zero. Present in every successful FP32 `TASK_EMBED` response for text or token inputs, including when the count is 0. On static models this includes rows with no retained tokens and rows made up of tokens with zero table vectors. Absent for `QUANTIZE_INT8` and `QUANTIZE_UBINARY`. |
@@ -665,7 +665,8 @@ other task is refused at startup (or on `LoadBundle`) with
   `query_tokens` (field 1), `max_tokens` (field 2), and `stride`
   (field 3), each an `int64_param`. Runs `turbo_rerank_write_pairs` and
   `turbo_session_run`, returning `[batch, 1]` FP32 relevance logits in
-  `raw_output_contents[0]` and `stage.RERANK_STAGE_*` placements.
+  `raw_output_contents[0]` and `stage.RERANK_STAGE_*` placements, with
+  `input_tokens` and the query counts (Response parameters).
 
 ### Extractive QA (`TURBO_TASK_EXTRACTIVE_QA`)
 

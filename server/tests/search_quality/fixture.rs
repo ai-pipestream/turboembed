@@ -10,7 +10,7 @@ use turbo_analysis::{Analyzer, Bound, Document, ViewId};
 use turbo_kserve::offsets::OffsetMode;
 use turbo_kserve::proto::result::{
     ProjectSearchDocumentRequest, SearchAssessmentState, SearchDocumentProjection, SearchQualityKind,
-    SearchQualityMeasurement, SearchViewQuality,
+    SearchQualityMeasurement, SearchSpanQualityRow, SearchViewQuality,
 };
 use turbo_kserve::results::disclosure::{Disclosure, PiiOutputPolicy};
 use turbo_kserve::results::document::codecs;
@@ -44,6 +44,7 @@ pub const WITHHELD: i32 = SearchAssessmentState::Withheld as i32;
 pub const NOISE: i32 = SearchQualityKind::Noise as i32;
 pub const ARTIFACTS: i32 = SearchQualityKind::Artifacts as i32;
 pub const TEXT_QUALITY: i32 = SearchQualityKind::TextQuality as i32;
+pub const SPAN_QUALITY: i32 = SearchQualityKind::SpanQuality as i32;
 
 /// Which views a fixture's quality steps measure.
 #[derive(Clone, Copy, PartialEq)]
@@ -135,6 +136,7 @@ pub fn asked_on(doc: &Document, view: ViewId, disclosure: &Disclosure) -> Search
         analyzer_config_digest: &[],
         disclosure,
         measure_quality: true,
+        quality_language: "",
     };
     let p = document_to_search_projection_asked("d", doc, &ask).unwrap();
     validate_search_projection(&p).unwrap();
@@ -204,8 +206,28 @@ pub fn instance(m: &SearchQualityMeasurement) -> Option<&str> {
     m.provenance.as_ref().map(|p| p.instance.as_str())
 }
 
-/// The three kinds every view summary holds, in wire order.
-pub const KINDS: [i32; 3] = [NOISE, ARTIFACTS, TEXT_QUALITY];
+/// The four kinds every view summary holds, in wire order.
+pub const KINDS: [i32; 4] = [NOISE, ARTIFACTS, TEXT_QUALITY, SPAN_QUALITY];
+
+/// The span quality rows of view `id`.
+pub fn span_rows(p: &SearchDocumentProjection, id: u32) -> &[SearchSpanQualityRow] {
+    &one(p, id, SPAN_QUALITY).spans
+}
+
+/// A view summary with its offset-dependent fields (`text_len` and `SPAN_QUALITY`
+/// wire offsets) normalized to zero so whole-view figures can be compared
+/// directly across `OffsetMode`s.
+pub fn whole_view_summary(v: &SearchViewQuality) -> SearchViewQuality {
+    let mut c = v.clone();
+    c.text_len = 0;
+    for m in &mut c.measurements {
+        for r in &mut m.spans {
+            r.span_start = 0;
+            r.span_end = 0;
+        }
+    }
+    c
+}
 
 /// The three figures of view `id`: (noise score, noise chars), artifact
 /// count, text quality metrics.
