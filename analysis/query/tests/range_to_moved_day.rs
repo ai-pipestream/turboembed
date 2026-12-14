@@ -89,7 +89,8 @@ fn a_day_range_before_a_cue_still_splits() {
 
 /// A decimal amount before a duration unit is a count, never a month and
 /// day, also as the lower end of a counted range: `1.5 to 3 days from
-/// today` does not start on January 5. A dotted date with no unit after it
+/// today` does not start on January 5. On its own, `1.5 days from today`
+/// moves today by 36 hours (#3971). A dotted date with no unit after it
 /// still is one.
 #[test]
 fn a_decimal_count_before_a_unit_is_no_date() {
@@ -101,12 +102,15 @@ fn a_decimal_count_before_a_unit_is_no_date() {
             "1.5 - 3 days from today",
             "between 1.5 and 3 days from today",
             "1.5 to three days from today",
-            "1.5 days from today",
         ] {
             let (got, free) = rows(&analyzer, query);
             let dated = got.iter().any(|r| r.0.contains("1.5") || r.2.is_some_and(|s| s < day("2026-07-14")));
             assert!(!dated && free.contains("1.5"), "{language} {query:?}: {got:?}, free {free:?}");
         }
+        let (got, free) = rows(&analyzer, "1.5 days from today");
+        let noon = day("2026-07-15") + 12 * 3600;
+        assert_eq!(got.len(), 1, "{language}: {got:?}");
+        assert_eq!((got[0].2, got[0].3, free.as_str()), (Some(noon), Some(noon + 3600), ""), "{language}: {got:?}");
         let (got, _) = rows(&analyzer, "from 1.5 to 1.10");
         assert_eq!(got.len(), 1, "{language}: {got:?}");
         assert_eq!(got[0].2, Some(day("2026-01-05")), "{language}: {got:?}");
