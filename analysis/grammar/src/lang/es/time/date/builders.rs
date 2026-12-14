@@ -328,6 +328,11 @@ pub(super) fn b_century_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 /// `siglo veintiuno`.
 pub(super) fn b_century_spelled(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    // `siglo treinta y uno`: `treinta` alone is only the head of the
+    // number, which the longer match reads whole.
+    if c.after().is_some_and(|i| c.word(i) == "y") {
+        return None;
+    }
     century(c, en::spelled(v.last()?)?)
 }
 

@@ -10,9 +10,8 @@ use crate::lang::en::time::lexicon::{
 };
 
 use super::{
-    ABBR, AMBIG, ART, DAYWORD, DE, HOLIDAY, HOUR_ART, KIND, MONTH, PART, PLURAL, RELW, ROMAN, SEASON, SETWORD,
-    TONIGHT, UNIT,
-    WEEKDAY,
+    ABBR, AMBIG, ART, DAYWORD, DE, HOLIDAY, HOUR_ART, KIND, MONTH, PART, PLURAL, RELW, ROMAN, SEASON, SETWORD, TONIGHT,
+    UNIT, WEEKDAY,
 };
 
 pub(super) fn starts_ambiguous(ctx: &Ctx<'_>, dim: Dim) -> bool {

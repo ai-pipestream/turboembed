@@ -82,6 +82,11 @@ fn a_spanish_century_reads_as_its_hundred_years() {
             ("el siglo XIIII", vec![]),
             ("el siglo XXXI", vec![]),
             ("el siglo 31", vec![]),
+            // A spelled number reads whole or not at all: its tens alone
+            // are no century.
+            ("el siglo treinta y uno", vec![]),
+            ("el siglo treinta y nueve", vec![]),
+            ("el siglo veinte y uno", vec![]),
             ("el siglo 021", vec![]),
             ("el siglo\n\nXXI", vec![]),
             ("el vigésimo primer siglo", vec![]),
