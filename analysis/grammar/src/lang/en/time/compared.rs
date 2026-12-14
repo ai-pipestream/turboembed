@@ -20,11 +20,18 @@ use super::duration::duration_of;
 use super::{DT, DUR, MODED, emit, r, tval};
 
 /// The cue said by the `n` words at `at`, when the table reads all of
-/// them as one head.
+/// them as one head. The negated Spanish link `no más de` (`no menos
+/// de`) reads as the table reads `no more than` (`no less than`), as the
+/// duration rules read `más de` as `more than`.
 fn cue_at(c: &Ctx<'_>, at: usize, n: usize) -> Option<ComparisonCue> {
     let mut words = [""; 3];
     for (k, w) in words.iter_mut().enumerate().take(n) {
         *w = c.word(at + k);
+    }
+    match words {
+        ["no", "mas", "de"] => words = ["no", "more", "than"],
+        ["no", "menos", "de"] => words = ["no", "less", "than"],
+        _ => {}
     }
     match comparison_cue(&words[..n])? {
         (taken, cue) if taken == n => Some(cue),
@@ -83,6 +90,11 @@ pub(crate) fn head_before(v: &[Value], c: &Ctx<'_>, n: usize) -> Option<Value> {
 /// head bounds the move as it does before the moved point.
 pub(crate) fn head_after(v: &[Value], c: &Ctx<'_>, n: usize, past: bool) -> Option<Value> {
     crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
+    // An `ago` tail moves the point into the past, so the future
+    // move after `in` does not hold when `ago` follows the duration.
+    if !past && c.word(c.start) == "in" && c.after().is_some_and(|a| c.word(a) == "ago") {
+        return None;
+    }
     let cue = cue_at(c, c.start + 1, n)?;
     bound(c, cue, moved_from_now(duration_of(c, v.last()?)?, past))
 }
@@ -164,3 +176,16 @@ pub(super) static RULES: &[Rule] = english_heads!(before);
 
 /// `in at most 3 days`: a head after `in`.
 pub(super) static IN: &[Rule] = english_heads!(after, "in", false);
+
+/// `in no more than 3 days`: a negated head over the `than` link after
+/// `in`. Before a moved point the duration rules read `more than 3
+/// days`, and the negation before it folds over that reading, so these
+/// heads are read after the move word only.
+pub(super) static IN_NEGATED: &[Rule] = after!(
+    "in",
+    false,
+    ["no", "more", "than"],
+    ["not", "more", "than"],
+    ["no", "less", "than"],
+    ["not", "less", "than"],
+);

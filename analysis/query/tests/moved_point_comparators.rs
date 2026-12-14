@@ -199,3 +199,79 @@ fn a_separated_move_word_stays_out_of_a_long_head() {
         }
     }
 }
+
+/// A negated head after the move word bounds the move the way the same
+/// negated head before the moved point does, and the move word and the
+/// negation stay in the filter.
+#[test]
+fn a_negated_head_after_the_move_word_bounds_the_moved_point() {
+    use QueryComparisonOp::{Gte, Lt};
+    let back3 = Some("2026-07-11T00:00");
+    let ahead3 = Some("2026-07-17T00:00");
+    let after_ahead3 = Some("2026-07-18T00:00");
+    check(&[
+        // The readings these follow.
+        ("not over 3 days from now", "3 days", Lt, None, after_ahead3),
+        ("no more than 3 days from now", "3 days", Lt, None, after_ahead3),
+        ("no fewer than 3 days from now", "3 days", Gte, ahead3, None),
+        ("no more than 3 days ago", "3 days", Gte, back3, None),
+        ("hace al menos 3 días", "3 días", Lt, None, Some("2026-07-12T00:00")),
+        // Not over three days on is that day or earlier.
+        ("in not over 3 days", "3 days", Lt, None, after_ahead3),
+        ("in no above 3 days", "3 days", Lt, None, after_ahead3),
+        ("in not exceeding 3 days", "3 days", Lt, None, after_ahead3),
+        ("in no more than 3 days", "3 days", Lt, None, after_ahead3),
+        ("in not more than 3 days", "3 days", Lt, None, after_ahead3),
+        ("in no more than 2 weeks", "2 weeks", Lt, None, Some("2026-07-29T00:00")),
+        ("IN NO MORE THAN 3 DAYS", "3 DAYS", Lt, None, after_ahead3),
+        ("en no más de 3 días", "3 días", Lt, None, after_ahead3),
+        // Not under three days on is that day or later.
+        ("in no under 3 days", "3 days", Gte, ahead3, None),
+        ("in not below 3 days", "3 days", Gte, ahead3, None),
+        ("in no less than 3 days", "3 days", Gte, ahead3, None),
+        ("in not less than 3 days", "3 days", Gte, ahead3, None),
+        ("in no fewer than 3 days", "3 days", Gte, ahead3, None),
+        ("in not lower than 3 days", "3 days", Gte, ahead3, None),
+        ("en no menos de 3 días", "3 días", Gte, ahead3, None),
+        // No more than three days back is that day or later.
+        ("hace no más de 3 días", "3 días", Gte, back3, None),
+        ("Hace No Más De 3 Días", "3 Días", Gte, back3, None),
+        // No less than three days back is that day or earlier, as at
+        // least three days back is.
+        ("hace no menos de 3 días", "3 días", Lt, None, Some("2026-07-12T00:00")),
+    ]);
+}
+
+/// An `ago` tail after the duration moves the point into the past, so
+/// a negated head after `in` does not bound a future move there. The
+/// one filter keeps the past reading of the twin head, and no second
+/// filter reads the tail on its own. The `in` before the head is free
+/// text in the Spanish profile and a stopword in the English one.
+#[test]
+fn an_ago_tail_after_in_keeps_the_past_reading() {
+    use QueryComparisonOp::{Gte, Lt, Lte};
+    let back3 = Some("2026-07-11T00:00");
+    let back3h = Some("2026-07-13T21:00");
+    let rows = [
+        ("in no more than 3 days ago", "no more than 3 days ago", "3 days", Gte, back3, None),
+        ("in at most 3 days ago", "at most 3 days ago", "3 days", Gte, back3, None),
+        ("in no less than 3 days ago", "no less than 3 days ago", "3 days", Lt, None, back3),
+        ("in at least 3 days ago", "at least 3 days ago", "3 days", Lt, None, Some("2026-07-12T00:00")),
+        ("in no more than 3 hours ago", "no more than 3 hours ago", "3 hours", Gte, back3h, None),
+        ("in at most 3 hours ago", "at most 3 hours ago", "3 hours", Gte, back3h, None),
+        ("in no less than 3 hours ago", "no less than 3 hours ago", "3 hours", Lte, None, back3h),
+        ("in at least 3 hours ago", "at least 3 hours ago", "3 hours", Lte, None, back3h),
+    ];
+    let mut failures = Vec::new();
+    for language in ["en", "es"] {
+        let free = if language == "es" { "in" } else { "" };
+        for &(query, surface, value, op, start, end) in &rows {
+            let want = (surface.to_owned(), value.to_owned(), op, start.map(local), end.map(local), free.to_owned());
+            let got = row(language, query);
+            if got != want {
+                failures.push(format!("{language} {query}:\n   got {got:?}\n  want {want:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

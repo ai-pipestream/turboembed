@@ -149,6 +149,7 @@ impl Grammar for EnglishTimes {
                 compose::RULES,
                 compared::RULES,
                 compared::IN,
+                compared::IN_NEGATED,
                 duration::RULES,
                 set::RULES,
                 range::RULES,

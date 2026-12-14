@@ -184,3 +184,11 @@ pub(super) static HEADS: &[Rule] = spanish_heads!(before);
 pub(super) static HACE: &[Rule] = spanish_heads!(after, "hace", true);
 /// `en al menos 3 días`: a head after `en`.
 pub(super) static EN: &[Rule] = spanish_heads!(after, "en", false);
+
+/// `hace no más de 3 días`: the negated duration link after `hace`,
+/// read as the negated head it states. Before a moved point the
+/// duration rules read `más de 3 días`, so the link is read after the
+/// move word only.
+pub(super) static HACE_NEGATED: &[Rule] = after!("hace", true, ["no", "mas", "de"], ["no", "menos", "de"]);
+/// `en no más de 3 días`: the negated link after `en`.
+pub(super) static EN_NEGATED: &[Rule] = after!("en", false, ["no", "mas", "de"], ["no", "menos", "de"]);

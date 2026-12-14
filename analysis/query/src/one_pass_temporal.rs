@@ -67,16 +67,17 @@ fn shifted_threshold(src: &str, toks: &[Span], span: Span) -> Option<Span> {
     };
     // The head is a cue from the shared table (`at most`, `over`, `al
     // menos`), longest first, or the `more than` and `más de` link the
-    // duration rules read.
+    // duration rules read, also negated (`no más de`).
     let lower: Vec<String> = comparison.iter().take(3).map(|t| word(t).to_lowercase()).collect();
     let heads: Vec<&str> = lower.iter().map(String::as_str).collect();
     let taken = (1..=heads.len())
         .rev()
         .find(|&k| matches!(turbo_grammar::time::comparison_cue(&heads[..k]), Some((n, _)) if n == k))
         .or_else(|| {
-            matches!(heads.as_slice(), [cue, link, ..]
+            let negated = usize::from(matches!(heads.first().copied(), Some("no" | "not")));
+            matches!(&heads[negated..], [cue, link, ..]
                 if matches!(*cue, "more" | "less" | "más" | "mas" | "menos") && matches!(*link, "than" | "de"))
-            .then_some(2)
+            .then_some(negated + 2)
         })?;
     let value = &comparison[taken..];
     let inner = value.get(..value.len().checked_sub(tail)?)?;

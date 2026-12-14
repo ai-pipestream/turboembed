@@ -129,3 +129,60 @@ fn a_head_after_the_move_word_bounds_the_moved_point() {
         assert_eq!(rows(&spanish, text), one(text, modifier, start, end), "{text}");
     }
 }
+
+/// A negated head after the move word bounds the move as the same
+/// negated head before the moved point does: `in no more than 3 days`
+/// reads as `no more than 3 days from now`.
+#[test]
+fn a_negated_head_after_the_move_word_bounds_the_moved_point() {
+    let english = TimeAnnotator::english();
+    let ahead3 = Some("2026-07-17T00:00");
+    let back3 = Some("2026-07-11T00:00");
+    for (text, modifier, start, end) in [
+        // The reading these follow.
+        ("not over 3 days from now", "until", None, ahead3),
+        ("in not over 3 days", "until", None, ahead3),
+        ("in no more than 3 days", "until", None, ahead3),
+        ("in not more than 3 days", "until", None, ahead3),
+        ("in no less than 3 days", "since", ahead3, None),
+        ("in not less than 3 days", "since", ahead3, None),
+        ("in no fewer than 3 days", "since", ahead3, None),
+        ("In No More Than 3 Days", "until", None, ahead3),
+    ] {
+        assert_eq!(rows(&english, text), one(text, modifier, start, end), "{text}");
+    }
+    let spanish = TimeAnnotator::spanish();
+    for (text, modifier, start, end) in [
+        // The reading these follow.
+        ("hace al menos 3 días", "until", None, back3),
+        ("en no más de 3 días", "until", None, ahead3),
+        ("en no menos de 3 días", "since", ahead3, None),
+        ("hace no más de 3 días", "since", back3, None),
+        ("hace no menos de 3 días", "until", None, back3),
+        ("HACE NO MAS DE 3 DIAS", "since", back3, None),
+    ] {
+        assert_eq!(rows(&spanish, text), one(text, modifier, start, end), "{text}");
+    }
+}
+
+/// An `ago` tail after the duration moves the point into the past, so
+/// a negated head after `in` does not bound a future move there. The
+/// moved point keeps its past reading, as it does under the twin
+/// heads.
+#[test]
+fn an_ago_tail_after_in_keeps_the_past_reading() {
+    let english = TimeAnnotator::english();
+    let back3 = Some("2026-07-11T00:00");
+    let back3h = Some("2026-07-13T21:00");
+    for (text, surface, modifier, start, end) in [
+        ("in no more than 3 days ago", "more than 3 days ago", "before", None, back3),
+        ("in at most 3 days ago", "at most 3 days ago", "since", back3, None),
+        ("in no less than 3 days ago", "less than 3 days ago", "since", back3, None),
+        ("in at least 3 days ago", "at least 3 days ago", "until", None, back3),
+        ("in no more than 3 hours ago", "more than 3 hours ago", "before", None, back3h),
+        ("in at most 3 hours ago", "at most 3 hours ago", "since", back3h, None),
+    ] {
+        let want = vec![(surface.to_string(), modifier.to_string(), start.map(local), end.map(local))];
+        assert_eq!(rows(&english, text), want, "{text}");
+    }
+}

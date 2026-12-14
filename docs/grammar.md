@@ -483,7 +483,11 @@ where they choose a reading:
   keeps them apart. The same head after the move word bounds the move
   the same way: `in at most 3 days` is on or before the day three days
   on, `hace al menos 3 días` on or before the day three days back, and
-  `en al menos 3 días` that day or later.
+  `en al menos 3 días` that day or later. A negated head after the move
+  word reads as it does before the moved point, including the negated
+  duration link: `in no more than 3 days` and `en no más de 3 días` are
+  on or before the day three days on, `hace no más de 3 días` that day
+  three days back or later.
 - `weekly on Friday` and `each week on Friday` name the same recurring
   weekday as `every Friday`. A part of day belongs to its weekday, so
   `weekly on Monday morning` gives one set (`XXXX-WXX-1TMO`). Weekdays

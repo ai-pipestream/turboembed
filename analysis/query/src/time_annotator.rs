@@ -274,6 +274,8 @@ impl Annotator for QueryTimeAnnotator {
                     lo -= 1;
                 }
             }
+            // A negated head after the move word is read with it.
+            lo = crate::one_pass_filters::move_word_start(text, starts, ends, lo);
             // A window never ends on a signed article: the grammar must see
             // the hour and the word after it to tell `> las 5` at the end
             // of a clause from `> las 5 personas`. It also crosses `y` or `o`
