@@ -417,8 +417,9 @@ where they choose a reading:
   ago` in `1 1/2 months ago`, `3/2 days after today` in `1 3/2 days after
   today`) is dropped, so a fraction that is no number (`1 1/0`) or an
   improper fraction after a whole number (`1 3/2`) stays free text.
-  A quantity whose unit has a half after it on one line (`3 meter en
-  een half`, `2 miles and a half`, `een maand en een half na vandaag`)
+  A quantity whose unit has a half after it with no paragraph break
+  between them (`3 meter en een half`, `3 meter` and `en een half` on
+  two lines, `2 miles and a half`, `een maand en een half na vandaag`)
   is refused, not read as its whole unit, so `een maand en een half na
   vandaag` stays free text as `1,5 maand na vandaag` does.
 - In Spanish, `posterior al` and `anterior al` bound a date as
