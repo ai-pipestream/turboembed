@@ -2,8 +2,11 @@
 //! dollars and a half per hour`, `5 dollars and a half an hour`) reads
 //! as its decimal twin does (`5.5 dollars per hour`): in `en` one money
 //! filter of 5.5 dollars per hour over the whole query, with the rate on
-//! the next line as the twin's is. In `es` and `nl` the twin reads no
-//! English rate, and neither does the half.
+//! the next line as the twin's is. In `es` and `nl` a rate in the
+//! profile's own words reads the same way (`5 euros y medio por hora`,
+//! `3 euro en een half per uur`), as it does after a written count in
+//! `en` (`three dollars and a half per hour`). The twin of an English
+//! rate reads no rate in `es` and `nl`, and neither does the half.
 
 use turbo_query::{Currency, Date, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -71,6 +74,36 @@ fn a_rate_after_a_halved_money_amount_reads_as_its_decimal_twin() {
         let twin_got = shape(twin, rows(&analyzer, twin));
         if got != want || twin_got != want {
             failures.push(format!("en {query:?}: got {got:?}; twin {twin:?} got {twin_got:?}; want {want:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// In `es` and `nl`, and after a written count in `en`, each query is one
+/// money rate over all of it, as its decimal twin is.
+#[test]
+fn a_rate_after_a_halved_money_amount_reads_as_its_twin_in_es_nl_and_after_a_written_count() {
+    let mut failures = Vec::new();
+    for (language, query, twin, amount, code) in [
+        ("es", "5 euros y medio por hora", "5,5 euros por hora", "5.5", "EUR"),
+        ("es", "cinco euros y medio por hora", "5,5 euros por hora", "5.5", "EUR"),
+        ("es", "treinta y cinco euros y medio por hora", "35,5 euros por hora", "35.5", "EUR"),
+        ("es", "5 dólares y medio por hora", "5,5 dólares por hora", "5.5", "USD"),
+        ("es", "5 Euros Y Medio Por Hora", "5,5 Euros Por Hora", "5.5", "EUR"),
+        ("nl", "3 euro en een half per uur", "3,5 euro per uur", "3.5", "EUR"),
+        ("nl", "3 euro en half per uur", "3,5 euro per uur", "3.5", "EUR"),
+        ("nl", "drie euro en een half per uur", "3,5 euro per uur", "3.5", "EUR"),
+        ("en", "three dollars and a half per hour", "3.5 dollars per hour", "3.5", "USD"),
+        ("en", "three dollars and a half an hour", "3.5 dollars an hour", "3.5", "USD"),
+        ("en", "twenty-five dollars and a half per hour", "25.5 dollars per hour", "25.5", "USD"),
+    ] {
+        let analyzer = analyzer(language);
+        let money = Some((amount.to_owned(), Currency::parse(code).unwrap(), Some("h".to_owned())));
+        let want = (vec![(true, QueryComparisonOp::Eq, money)], String::new());
+        let got = shape(query, rows(&analyzer, query));
+        let twin_got = shape(twin, rows(&analyzer, twin));
+        if got != want || twin_got != want {
+            failures.push(format!("{language} {query:?}: got {got:?}; twin {twin:?} got {twin_got:?}; want {want:?}"));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
