@@ -1,9 +1,5 @@
-//! Unanchored temporal rows refuse their bound-style cues in both public
-//! profiles: a relation, an approximation, or a range on an operand with
-//! no epoch bound and no duration stands as no filter, so the mention
-//! stays free text, while valid halves, valid rows, Set schedules and
-//! durations keep their exact filters. Plain unresolved dates carry no
-//! cue and keep their prior row, the class tracked separately.
+//! Both profiles leave impossible dates in free text even when the
+//! grammar parses a cue separately. Valid endpoints still bind.
 
 use turbo_analysis_layers::{Date, DateTime, Relation, TimeKind};
 use turbo_query::StructuredFilterPayload;
@@ -147,10 +143,7 @@ fn a_range_with_an_impossible_end_keeps_only_the_valid_half() {
     }
 }
 
-/// Dutch range words split the two ends on their own: each valid end
-/// keeps its exact day Range, no boundless filter stands, and the
-/// impossible end stays a plain unresolved date, the class tracked
-/// separately.
+/// Dutch range words split the two ends. Only the valid day binds.
 #[test]
 fn dutch_ranges_read_apart_with_the_valid_half_kept() {
     use QueryComparisonOp::Range;
@@ -164,12 +157,8 @@ fn dutch_ranges_read_apart_with_the_valid_half_kept() {
         ("van 2026-02-30 tot 2026-03-01", &[("2026-03-01", Range, mar_first, mar_second, Plain)][..]),
     ] {
         let (got, _) = rows(&dutch(), query);
-        let boundless = got.iter().filter(|r| r.2.is_none() && r.3.is_none()).count();
-        assert_eq!(boundless, 1, "{query}: one plain unresolved date stays, got {got:?}");
-        for want in want {
-            let want: Row = (want.0.to_owned(), want.1, want.2, want.3, want.4);
-            assert!(got.contains(&want), "{query}: {want:?} not in {got:?}");
-        }
+        let want: Vec<Row> = want.iter().map(|r| (r.0.to_owned(), r.1, r.2, r.3, r.4)).collect();
+        assert_eq!(got, want, "{query}");
     }
 }
 
@@ -180,13 +169,13 @@ fn valid_ranges_keep_their_exact_filter() {
     use Relation::None as Plain;
     let jan_first = local("2026-01-01T00:00");
     let mar_second = local("2026-03-02T00:00");
-    let feb_eighth = local("2026-02-28T00:00");
+    let feb_28 = local("2026-02-28T00:00");
     check(&[
         ("between 2026-01-01 and 2026-03-01", Range, jan_first, mar_second, Plain),
         ("from 2026-01-01 to 2026-03-01", Range, jan_first, mar_second, Plain),
         ("2026-01-01 to 2026-03-01", Range, jan_first, mar_second, Plain),
         ("2026-01-01 through 2026-03-01", Range, jan_first, mar_second, Plain),
-        ("from 2026-02-28 until 2026-02-28", Range, feb_eighth, local("2026-03-01T00:00"), Plain),
+        ("from 2026-02-28 until 2026-02-28", Range, feb_28, local("2026-03-01T00:00"), Plain),
     ]);
     assert_eq!(
         row(&spanish(), "desde 2026-01-01 hasta 2026-03-01"),
@@ -209,25 +198,6 @@ fn approximation_of_an_impossible_date_leaves_free_text() {
         let plan = analyzer.analyze(query).unwrap();
         assert!(plan.filters.is_empty(), "{query}: {:?}", plan.filters);
         assert_eq!(plan.free_text, free, "{query}");
-    }
-}
-
-/// Spanish reads the approximation cue apart from the date, so the cue
-/// stays free text and the boundless Approx row still binds nothing: no
-/// filter may carry the Approx relation.
-#[test]
-fn spanish_approximation_of_an_impossible_date_refuses_the_approx_row() {
-    for query in ["alrededor de 2026-02-30", "cerca de 2026-02-30", "alrededor de 2026-02-29"] {
-        let plan = spanish().analyze(query).unwrap();
-        assert!(
-            plan.filters.iter().all(|f| match &f.payload {
-                StructuredFilterPayload::Temporal(t) => t.modifier.relation != Relation::Approx,
-                _ => true,
-            }),
-            "{query}: {:?}",
-            plan.filters
-        );
-        assert!(plan.free_text.contains("alrededor") || plan.free_text.contains("cerca"), "{query}");
     }
 }
 
@@ -286,29 +256,9 @@ fn temporal_row(filter: &QueryFilter) -> Option<ProfileRow> {
     Some((filter.surface.clone(), t.kind, t.modifier.relation, t.start_epoch_seconds, t.end_epoch_seconds))
 }
 
-/// Whether a temporal row's cue binds nothing: no epoch bound, no
-/// duration, and a bound-style cue (a relation, an approximation, or a
-/// range kind). A plain unresolved date carries no cue and does not count.
+// These queries only contain calendar values. Every surviving date needs a bound.
 fn is_boundless(filter: &QueryFilter) -> bool {
-    let FilterKind::Temporal(t) = &filter.kind else { return false };
-    if t.kind == TimeKind::Set
-        || t.start_epoch_seconds.is_some()
-        || t.end_epoch_seconds.is_some()
-        || t.duration_ms.is_some()
-    {
-        return false;
-    }
-    t.kind == TimeKind::DateRange
-        || matches!(
-            t.modifier.relation,
-            Relation::Before
-                | Relation::Until
-                | Relation::Since
-                | Relation::After
-                | Relation::More
-                | Relation::Less
-                | Relation::Approx
-        )
+    matches!(&filter.kind, FilterKind::Temporal(t) if t.start_epoch_seconds.is_none() && t.end_epoch_seconds.is_none())
 }
 
 /// The second public profile runs the document pipeline through
@@ -390,5 +340,110 @@ fn the_document_profile_keeps_schedules_and_durations() {
         let temporal: Vec<_> = plan.filters.iter().filter_map(temporal_row).collect();
         assert_eq!(temporal.len(), 1, "{query}: {temporal:?}");
         assert_eq!(temporal[0].1, kind, "{query}");
+    }
+}
+
+#[test]
+fn impossible_calendar_values_stay_free_in_both_profiles() {
+    let english = on_2026_07_14();
+    let spanish = spanish();
+    let en = QueryAnalysisProfile::with_reference_date(Date::new(2026, 7, 14).unwrap());
+    let es = spanish_profile();
+    for (analyzer, profile, query, free) in [
+        (&english, &en, "2026-02-30", "2026 02 30"),
+        (&english, &en, "2026-02-30 or earlier", "2026 02 30 earlier"),
+        (&english, &en, "2026-02-30 onwards", "2026 02 30 onwards"),
+        (&english, &en, "before Feb 30", "Feb 30"),
+        (&english, &en, "between 2026-02-30 and 2026-02-31", "2026 02 30 2026 02 31"),
+        (&spanish, &es, "30 de febrero de 2026", "30 febrero 2026"),
+        (&spanish, &es, "2026-02-30 o anterior", "2026 02 30 anterior"),
+        (&spanish, &es, "alrededor de 2026-02-29", "alrededor 2026 02 29"),
+        (&spanish, &es, "alrededor de 2026-02-30", "alrededor 2026 02 30"),
+        (&spanish, &es, "cerca de 2026-02-30", "cerca 2026 02 30"),
+        (&spanish, &es, "desde 2026-02-30 hasta 2026-02-31", "2026 02 30 2026 02 31"),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        assert!(plan.filters.is_empty(), "{query}: {:?}", plan.filters);
+        assert_eq!(plan.free_text, free, "{query}");
+        let doc = profile.analyze(query).unwrap();
+        assert!(doc.filters.is_empty(), "{query}: {:?}", doc.filters);
+        assert_eq!(doc.free_text, free, "{query}");
+    }
+}
+
+#[test]
+fn valid_calendar_values_and_single_endpoints_bind_in_both_profiles() {
+    use QueryComparisonOp::{Eq, Lt, Range};
+    use Relation::{Approx, Before, None as Plain};
+    use TimeKind::{Date as Day, DateRange, Duration, Set};
+    let english = on_2026_07_14();
+    let spanish = spanish();
+    let en = QueryAnalysisProfile::with_reference_date(Date::new(2026, 7, 14).unwrap());
+    let es = spanish_profile();
+    let feb = local("2026-02-28T00:00");
+    let mar = local("2026-03-01T00:00");
+    let second = local("2026-03-02T00:00");
+    for (analyzer, profile, query, surface, free, op, kind, relation, start, end) in [
+        (
+            &english,
+            &en,
+            "between Feb 30 and Mar 1",
+            "Mar 1",
+            "Feb 30",
+            Range,
+            Day,
+            Plain,
+            local("2027-03-01T00:00"),
+            local("2027-03-02T00:00"),
+        ),
+        (
+            &english,
+            &en,
+            "2026-02-30 to 2026-03-02",
+            "2026-03-02",
+            "2026 02 30",
+            Range,
+            DateRange,
+            Plain,
+            second,
+            local("2026-03-03T00:00"),
+        ),
+        (&english, &en, "before Feb 28", "before Feb 28", "", Lt, DateRange, Before, None, local("2027-02-28T00:00")),
+        (
+            &english,
+            &en,
+            "between Feb 28 and Mar 1",
+            "between Feb 28 and Mar 1",
+            "",
+            Range,
+            DateRange,
+            Plain,
+            feb,
+            second,
+        ),
+        (&english, &en, "2026-02-28", "2026-02-28", "", Range, DateRange, Plain, feb, mar),
+        (&english, &en, "every monday", "every monday", "", Eq, Set, Plain, None, None),
+        (&english, &en, "3 days", "3 days", "", Eq, Duration, Plain, None, None),
+        (&spanish, &es, "cerca de 2026-02-28", "cerca de 2026-02-28", "", Range, Day, Approx, feb, mar),
+        (&spanish, &es, "alrededor de 2026-02-28", "alrededor de 2026-02-28", "", Range, Day, Approx, feb, mar),
+        (
+            &spanish,
+            &es,
+            "desde 2026-02-28 hasta 2026-03-01",
+            "desde 2026-02-28 hasta 2026-03-01",
+            "",
+            Range,
+            DateRange,
+            Plain,
+            feb,
+            second,
+        ),
+    ] {
+        let expected = vec![(surface.to_owned(), op, start, end, relation)];
+        assert_eq!(rows(analyzer, query), (expected, free.to_owned()), "{query}");
+        let doc = profile.analyze(query).unwrap();
+        let got: Vec<_> = doc.filters.iter().filter_map(temporal_row).collect();
+        assert_eq!(got, [(surface.to_owned(), kind, relation, start, end)], "{query}");
+        assert_eq!(doc.free_text, free, "{query}");
     }
 }

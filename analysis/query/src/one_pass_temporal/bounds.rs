@@ -27,14 +27,14 @@ pub(super) fn anchors_nothing(t: &TemporalFilter) -> bool {
     t.kind != TimeKind::Set && unbound && t.duration_ms.is_none()
 }
 
-/// Whether an unanchored filter must stand down because its row still
-/// claims a bound-style cue: a folded relation, an approximation, or a
-/// range kind. A plain unresolved date carries no cue and keeps its row.
+/// The grammar may leave a cue outside an impossible date. Reject the
+/// unresolved calendar value itself, even without a folded relation.
+/// Clocks and time zones can stand alone without an epoch bound.
 pub(crate) fn is_unanchored(t: &TemporalFilter) -> bool {
     if !anchors_nothing(t) {
         return false;
     }
-    if t.kind == TimeKind::DateRange {
+    if matches!(t.kind, TimeKind::Date | TimeKind::DateRange | TimeKind::DateTime | TimeKind::DateTimeRange) {
         return true;
     }
     matches!(t.modifier.relation, Relation::Before | Relation::Until | Relation::Since | Relation::After)

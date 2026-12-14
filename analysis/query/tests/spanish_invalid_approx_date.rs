@@ -52,8 +52,8 @@ fn an_impossible_february_day_leaves_the_approximation_in_free_text() {
     let text = "cerca de 2026-02-30";
     assert_eq!(document(text), [text]);
     let (filters, free) = query(text);
-    assert_eq!(filters, ["2026-02-30"]);
-    assert_eq!(free, "cerca");
+    assert!(filters.is_empty(), "{filters:?}");
+    assert_eq!(free, "cerca 2026 02 30");
 }
 
 #[test]

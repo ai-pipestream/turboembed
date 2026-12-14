@@ -16,9 +16,8 @@ use crate::one_pass_types::QueryComparisonOp;
 /// Resolves relational comparison cues (optionally across a determiner) and
 /// leading `no`/`not` negations around a temporal filter.
 ///
-/// Returns `None` when the operand anchors nothing while the row still
-/// claims a bound-style cue (a relation, an approximation, or a range):
-/// no filter can stand and the mention stays free text.
+/// Returns `None` for an unresolved calendar value or a comparison
+/// without an operand, leaving the mention in free text.
 pub(crate) fn enrich_temporal(
     src: &str,
     toks: &[Span],
@@ -242,7 +241,6 @@ fn relate_temporal(
     val_span: Span,
     mut t: TemporalFilter,
 ) -> Option<(Span, QueryComparisonOp, TemporalFilter)> {
-    // A bound-style cue on an operand that anchors nothing binds nothing: the mention stays free text (is_unanchored).
     if is_unanchored(&t) {
         return None;
     }

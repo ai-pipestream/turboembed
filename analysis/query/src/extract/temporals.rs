@@ -151,11 +151,10 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                     origin,
                     ambiguous: m.ambiguous,
                 };
-                // A relation, an approximation, or a range on an operand
-                // that resolved to no epoch bound and no duration binds
-                // nothing: no filter stands and the mention stays free
-                // text, as in the one-pass profile.
-                if is_unanchored(&filter) {
+                // Reject failed ranges early so a valid endpoint can still
+                // win. A single date must first mask nested readings such
+                // as the bare year inside "30 de febrero de 2026".
+                if m.kind != TimeKind::Date && is_unanchored(&filter) {
                     continue;
                 }
                 candidates.push((
@@ -167,6 +166,7 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
     }
 
     let mut filters = select_non_overlapping(candidates);
+    filters.retain(|f| !matches!(&f.kind, FilterKind::Temporal(t) if is_unanchored(t)));
     negate_one_sided_bounds(doc, &mut filters);
     filters
 }
