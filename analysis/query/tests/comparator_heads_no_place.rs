@@ -147,14 +147,21 @@ fn a_comparator_head_is_no_place_after_an_earlier_mention() {
 fn a_place_before_a_mention_ending_in_despues_keeps_its_filter() {
     // Leaving places out of the floor must not let a later point reach
     // back across the mention that owns the despues.
-    for (text, city) in [("Madrid 3 horas después de hoy", "Madrid"), ("Lima más de 3 días después de hoy", "Lima")]
-    {
+    for (text, city) in [("Madrid 3 horas después de hoy", "Madrid")] {
         assert_eq!(places(text), vec![city.to_owned()], "{text}");
         let rows = temporal(text);
         assert_eq!(rows.len(), 2, "{text}: {rows:?}");
         assert_eq!(rows[1].0, "hoy", "{text}: {rows:?}");
         assert!(!rows[0].0.contains(city), "{text}: {rows:?}");
     }
+    // Main reads `más de 3 días después de hoy` as one moved point, so the
+    // city keeps its filter and the mention after it is that one row.
+    let text = "Lima más de 3 días después de hoy";
+    assert_eq!(places(text), vec!["Lima".to_owned()], "{text}");
+    let rows = temporal(text);
+    assert_eq!(rows.len(), 1, "{text}: {rows:?}");
+    assert_eq!(rows[0].0, "más de 3 días después de hoy", "{text}: {rows:?}");
+    assert!(!rows[0].0.contains("Lima"), "{text}: {rows:?}");
 }
 
 #[test]
