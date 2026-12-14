@@ -1075,9 +1075,9 @@ where they choose a reading:
 - A counted move by a length with no exact span names no window, and a
   query refuses the whole phrase: `1.5 to 3 months from today`, `between
   1.5 and 3 years before today`, `1.5 to 3 working days from today`,
-  `0.001 to 3 days from today`, `de 1,5 a 3 meses después de hoy` and
-  `hace de 1,5 a 3 meses` stay free text, with no filter on the upper
-  count alone. Such a length is a fraction of a month, a year, a weekend
+  `0.001 to 3 days from today`, `de 1,5 a 3 meses después de hoy`,
+  `hace de 1,5 a 3 meses` and `1,5 tot 3 maanden geleden` stay free
+  text, with no filter on the upper count alone. Such a length is a fraction of a month, a year, a weekend
   or a working day, or days that come to no whole second. A count with a
   zero fraction is whole (`1.0 to 3 months from today` is a window), and
   a fraction of a day or a week with an exact length keeps its window

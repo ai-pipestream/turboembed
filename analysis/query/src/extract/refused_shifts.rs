@@ -38,9 +38,17 @@ use super::written_amounts::{Amount, amount_before, halved_amount, is_vulgar, jo
 const MAX_PART_WORDS: usize = 3;
 
 /// The word that moves a day by a length: `after today`, `después de
-/// hoy`, `na vandaag`, `3 months ago`.
+/// hoy`, `na vandaag`, `3 months ago`, `3 maanden geleden`.
 pub(super) fn is_relation(lower: &str) -> bool {
-    matches!(lower, "after" | "before" | "from" | "ago" | "antes" | "na" | "voor" | "vanaf") || is_despues(lower)
+    is_ago(lower)
+        || matches!(lower, "after" | "before" | "from" | "antes" | "na" | "voor" | "vanaf")
+        || is_despues(lower)
+}
+
+/// The relation that moves today back and takes no day after it: `3
+/// months ago`, `3 maanden geleden`.
+pub(super) fn is_ago(lower: &str) -> bool {
+    matches!(lower, "ago" | "geleden")
 }
 
 /// A word between a relation and its day: `después de hoy`, `after the
@@ -285,7 +293,8 @@ fn phrase_before(src: &str, toks: &[Span], start: u32, present: bool) -> Option<
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
     let at = toks.partition_point(|t| t.end <= start);
     // The relation is in the filter (`after today`, `ago`) or just before
-    // it. `ago` takes no day after it: `1.5 months ago today`.
+    // it. `ago` and `geleden` take no day after them: `1.5 months ago
+    // today`.
     let mut relation =
         if toks.get(at).is_some_and(|t| t.start == start) && is(at, is_relation) { at } else { at.checked_sub(1)? };
     for _ in 0..2 {
@@ -299,7 +308,7 @@ fn phrase_before(src: &str, toks: &[Span], start: u32, present: bool) -> Option<
     if !joins_phrase(&src[toks[relation.checked_sub(1)?].end as usize..toks[relation].start as usize]) {
         return None;
     }
-    let ago_before = relation < at && is(relation, |w| w == "ago");
+    let ago_before = relation < at && is(relation, is_ago);
     if ago_before || !is(relation, is_relation) {
         return None;
     }

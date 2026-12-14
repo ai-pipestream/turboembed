@@ -1,18 +1,19 @@
 //! A counted move by a length the grammar refuses: `1.5 to 3 months from
 //! today`, `between 1.5 and 3 years before today`, `de 1,5 a 3 meses
-//! después de hoy`, `hace de 1,5 a 3 meses`. The grammar reads a counted
-//! move as one window only when both counts have an exact length
-//! (`Duration::exact`): a fraction of a month, a year, a weekend or a
-//! working day has none, and neither has a fraction of a day or a week
-//! that comes to no whole second. Without the window, the upper count
-//! still reads as a single move (`3 months from today`) and leaves the
-//! lower count in free text. So the whole phrase is refused, as a single
-//! move by such a length is (`1.5 months after today`): every filter that
-//! touches it is dropped and it stays free text.
+//! después de hoy`, `hace de 1,5 a 3 meses`, `1,5 tot 3 maanden geleden`.
+//! The grammar reads a counted move as one window only when both counts
+//! have an exact length (`Duration::exact`): a fraction of a month, a
+//! year, a weekend or a working day has none, and neither has a fraction
+//! of a day or a week that comes to no whole second. Without the window,
+//! the upper count still reads as a single move (`3 months from today`)
+//! and leaves the lower count in free text. So the whole phrase is
+//! refused, as a single move by such a length is (`1.5 months after
+//! today`): every filter that touches it is dropped and it stays free
+//! text.
 
 use turbo_analysis::{Document, Span};
 
-use super::refused_shifts::{has_fraction, is_amount, is_relation, is_relation_link};
+use super::refused_shifts::{has_fraction, is_ago, is_amount, is_relation, is_relation_link};
 use crate::lang_model::with_lowercase;
 use crate::refused_comparison::is_length_word;
 use crate::model::QueryFilter;
@@ -133,7 +134,8 @@ fn pair_at<'s>(src: &'s str, toks: &[Span], upper: usize) -> Option<(usize, [&'s
 
 /// Where the counted move whose upper count is at `upper` ends: the end of
 /// the day after its relation (`from today`, `después de hoy`, `a partir
-/// de hoy`), the end of `ago`, or the end of the length after `hace`.
+/// de hoy`), the end of `ago` or `geleden`, or the end of the length after
+/// `hace`.
 fn move_end(src: &str, toks: &[Span], first: usize, upper: usize) -> Option<(usize, u32)> {
     let is = |k: usize, f: fn(&str) -> bool| toks.get(k).is_some_and(|t| with_lowercase(&src[t.range()], f));
     let length = (upper + 1..toks.len()).take(MAX_LENGTH_WORDS).take_while(|&k| is(k, is_count_length_word));
@@ -147,7 +149,7 @@ fn move_end(src: &str, toks: &[Span], first: usize, upper: usize) -> Option<(usi
     } else if !is(at, is_relation) {
         return None;
     }
-    if is(at, |w| w == "ago") {
+    if is(at, is_ago) {
         return Some((unit, toks[at].end));
     }
     for _ in 0..2 {
