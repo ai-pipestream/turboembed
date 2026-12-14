@@ -167,7 +167,9 @@ Rules include `veintidós kilómetros`, `metros cuadrados`, `pies cúbicos`,
 `188 millas por hora`, `10 Mb/s`, `6 pies y 3 pulgadas`, `5 libras y 8 onzas`,
 `37ºC`, `trece euros y cuarenta y cinco céntimos`, `15 USD 50`,
 `2,38 mil millones de dólares`, `C$ 16,4 millones` and `20 dólares por hora`.
-`Mb` and `MB` remain distinct. `º` requires a temperature scale or temperature
+`Mb` and `MB` remain distinct. A capital `T` after digits is 10^12,
+except a `T` before `métrica` or `métricas`, the tonne of `5 T. métrica`.
+`º` requires a temperature scale or temperature
 context, so ordinary ordinal indicators such as `3º` are not quantities.
 Currency country qualifiers follow the name, as in `dólares canadienses` or
 `francos suizos`. Generic dollars retain the existing USD convention; the

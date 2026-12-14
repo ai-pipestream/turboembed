@@ -110,11 +110,7 @@ fn large(v: &Value) -> bool {
 /// A capital `T` before the word for metric, glued period or not, is the
 /// tonne of `5 T. metrica`, not a trillion.
 fn trillions(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
-    let mut next = ctx.end;
-    if next < ctx.lexed.len() && ctx.is_punct(next, '.') && ctx.lexeme(next).start == ctx.lexeme(next - 1).end {
-        next += 1;
-    }
-    if next < ctx.lexed.len() && matches!(ctx.word(next), "metrica" | "metricas") {
+    if en::before_metric(ctx) {
         return None;
     }
     en::suffix(v, 12)

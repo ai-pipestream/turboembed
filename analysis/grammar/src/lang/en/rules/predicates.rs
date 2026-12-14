@@ -194,6 +194,17 @@ pub(in crate::lang) fn after_currency(ctx: &Ctx<'_>) -> bool {
     ctx.before().and_then(|p| ctx.punct(p)).is_some_and(|c| general_category(c) == GeneralCategory::Sc)
 }
 
+/// Whether the word for metric (es and pt `métrica`, `métricas`, it
+/// `metrica`, `metriche`) follows the match, past a glued period: the
+/// capital `T` of `5 T. métrica` is the tonne, not a trillion.
+pub(in crate::lang) fn before_metric(ctx: &Ctx<'_>) -> bool {
+    let mut next = ctx.end;
+    if next < ctx.lexed.len() && ctx.is_punct(next, '.') && ctx.lexeme(next).start == ctx.lexeme(next - 1).end {
+        next += 1;
+    }
+    next < ctx.lexed.len() && matches!(ctx.word(next), "metrica" | "metricas" | "metriche")
+}
+
 /// Whether a word follows the match that multiplies the number before it
 /// but could not multiply a sum ending in a part below `grain`. A sum
 /// that stops there would take that number from its multiplier: in `3
