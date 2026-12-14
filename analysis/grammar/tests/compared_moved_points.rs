@@ -207,3 +207,10 @@ fn an_ago_tail_after_in_keeps_the_past_reading() {
         assert_eq!(rows(&english, text), want, "{text}");
     }
 }
+
+#[test]
+fn explicit_zero_shifts_name_the_reference_date() {
+    let expected =
+        ["0 days ago", "in 0 years"].map(|s| (s.to_owned(), String::new(), Some(local("2026-07-14T00:00")), None));
+    assert_eq!(rows(&TimeAnnotator::english(), "0 days ago and in 0 years."), expected);
+}
