@@ -218,6 +218,10 @@ fn a_negated_head_after_the_move_word_bounds_the_moved_point() {
         ("hace al menos 3 días", "3 días", Lt, None, Some("2026-07-12T00:00")),
         // Not over three days on is that day or earlier.
         ("in not over 3 days", "3 days", Lt, None, after_ahead3),
+        ("in no greater than 3 days", "3 days", Lt, None, after_ahead3),
+        ("in not higher than 3 days", "3 days", Lt, None, after_ahead3),
+        ("in greater than 3 days", "3 days", Gte, after_ahead3, None),
+        ("in higher than 3 days", "3 days", Gte, after_ahead3, None),
         ("in not over 3 hours", "3 hours", Lte, None, Some("2026-07-14T03:00")),
         ("hace al menos 0 días", "0 días", Lt, None, Some("2026-07-15T00:00")),
         ("in at most 1 week and 0 hours", "1 week and 0 hours", Lt, None, Some("2026-07-22T00:00")),

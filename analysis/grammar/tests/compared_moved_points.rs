@@ -45,6 +45,9 @@ fn an_english_head_bounds_the_moved_point() {
         ("at most the day before christmas", "until", None, Some("2026-12-24T00:00")),
         ("at most 0 days ago", "since", Some("2026-07-14T00:00"), None),
         ("at most 1 week and 0 days ago", "since", Some("2026-07-07T00:00"), None),
+        ("greater than 0 days ago", "before", None, Some("2026-07-14T00:00")),
+        ("no higher than 0 days ago", "since", Some("2026-07-14T00:00"), None),
+        ("greater than the day before christmas", "after", Some("2026-12-24T00:00"), None),
         ("up to 3 days ago", "since", back3, None),
         ("max 3 days ago", "since", back3, None),
         ("a maximum of 3 days ago", "since", back3, None),
@@ -94,10 +97,13 @@ fn other_heads_and_unmoved_points_keep_their_reading() {
     for text in ["at most\n3 days ago", "at most, 3 days ago", "min 3 days ago"] {
         assert_eq!(rows(&english, text), day("3 days ago"), "{text}");
     }
-    // `greater than` before a point compares the point itself.
+    // `greater than` before a point no duration moved compares the point
+    // itself; before a moved point it bounds the distance, as `more than`
+    // does.
+    assert_eq!(rows(&english, "greater than 2016"), one("greater than 2016", "after", Some("2017-01-01T00:00"), None));
     assert_eq!(
         rows(&english, "greater than 3 days ago"),
-        one("greater than 3 days ago", "after", Some("2026-07-11T00:00"), None)
+        one("greater than 3 days ago", "before", None, Some("2026-07-11T00:00"))
     );
     // A zero shift does not grant zero-length bare durations or recurrences.
     for text in ["0 days", "every 0 days"] {

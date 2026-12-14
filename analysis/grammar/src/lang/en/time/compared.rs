@@ -49,9 +49,26 @@ fn cue_at(c: &Ctx<'_>, at: usize, n: usize) -> Option<ComparisonCue> {
 /// strict upper bound on a move into the past reads as `less than 3 days
 /// ago` does: from that day for a calendar move, after that hour for a
 /// clock move.
-fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point, first: usize) -> Option<Value> {
-    // A point no duration moved, or one moved both ways, has no
-    // distance for the head to bound.
+fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point, past: bool) -> Option<Value> {
+    let clock = point.shift.parts().iter().any(|(u, _)| u.is_clock());
+    let relation = match (cue, past) {
+        (ComparisonCue::Gt, true) | (ComparisonCue::Lt, false) => Relation::Before,
+        (ComparisonCue::Gt, false) => Relation::After,
+        (ComparisonCue::Lt, true) if clock => Relation::After,
+        (ComparisonCue::Lt | ComparisonCue::Lte, true) | (ComparisonCue::Gte, false) => Relation::Since,
+        (ComparisonCue::Gte, true) | (ComparisonCue::Lte, false) => Relation::Until,
+    };
+    emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip: false })
+}
+
+/// The plain point of `v` and whether it was moved into the past, when
+/// a duration moved it one way. A point no duration moved, or one moved
+/// both ways, has no distance for a head to bound.
+fn moved(c: &Ctx<'_>, v: &Value, first: usize) -> Option<(Point, bool)> {
+    let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
+    if !modifier.is_none() || matches!(point.date, DateSpec::ShiftedWeekday { .. }) {
+        return None;
+    }
     let parts = point.shift.parts();
     // `the day before Christmas` names a date. Its internal one-day
     // shift computes the date, so compare the date directly.
@@ -73,15 +90,18 @@ fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point, first: usize) -> Option<
     } else {
         return None;
     };
-    let clock = parts.iter().any(|(u, _)| u.is_clock());
-    let relation = match (cue, past) {
-        (ComparisonCue::Gt, true) | (ComparisonCue::Lt, false) => Relation::Before,
-        (ComparisonCue::Gt, false) => Relation::After,
-        (ComparisonCue::Lt, true) if clock => Relation::After,
-        (ComparisonCue::Lt | ComparisonCue::Lte, true) | (ComparisonCue::Gte, false) => Relation::Since,
-        (ComparisonCue::Gte, true) | (ComparisonCue::Lte, false) => Relation::Until,
-    };
-    emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip: false })
+    Some((point, past))
+}
+
+/// `greater than 2016`, `greater than 3pm`: after the point. A point
+/// moved by a duration is left to the heads here, so `greater than 3
+/// days ago` bounds the distance as `more than 3 days ago` does.
+pub(crate) fn b_greater_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let head_words = if c.word(c.start) == "year" { 3 } else { 2 };
+    if moved(c, v.last()?, c.start + head_words).is_some() {
+        return None;
+    }
+    super::range::b_after(v, c)
 }
 
 /// A head of `n` words before the moved point that ends the match:
@@ -89,11 +109,8 @@ fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point, first: usize) -> Option<
 pub(crate) fn head_before(v: &[Value], c: &Ctx<'_>, n: usize) -> Option<Value> {
     crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
     let cue = cue_at(c, c.start, n)?;
-    let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
-    if !modifier.is_none() || matches!(point.date, DateSpec::ShiftedWeekday { .. }) {
-        return None;
-    }
-    bound(c, cue, point, c.start + n)
+    let (point, past) = moved(c, v.last()?, c.start + n)?;
+    bound(c, cue, point, past)
 }
 
 /// A head of `n` words after the move word that starts the match, and
@@ -107,7 +124,7 @@ pub(crate) fn head_after(v: &[Value], c: &Ctx<'_>, n: usize, past: bool) -> Opti
         return None;
     }
     let cue = cue_at(c, c.start + 1, n)?;
-    bound(c, cue, moved_from_now(duration_of(c, v.last()?)?, past), c.start)
+    bound(c, cue, moved_from_now(duration_of(c, v.last()?)?, past), past)
 }
 
 /// The rules for a list of heads before a moved point. The builder
@@ -134,11 +151,13 @@ macro_rules! after {
 pub(crate) use after;
 
 /// The English heads. `more than` and `less than` bound the duration
-/// itself and reach a moved point through it. `greater than`, `later
-/// than` and `earlier than` before a point compare the point (`greater
-/// than 3 days ago` is after that day), so they are not heads here, nor
-/// is `higher than` beside them. `min` alone also reads as a minute
-/// (`a min`), so use `minimum` or `minimum of` for the head.
+/// itself and reach a moved point through it. `greater than` and
+/// `higher than` state the same inequality as `more than`, so they bound
+/// the distance moved too (`greater than 3 days ago` is before that
+/// day). With an unmoved point, `greater than` compares the point
+/// ([`b_greater_than`]). `later than` and `earlier than` compare the
+/// point even when it was moved. `min` also reads as a minute (`a min`),
+/// so use `minimum` or `minimum of` for the head.
 macro_rules! english_heads {
     ($rules:ident $(, $arg:literal)*) => {
         $rules!(
@@ -157,6 +176,8 @@ macro_rules! english_heads {
             ["no", "less"],
             ["no", "more"],
             ["fewer", "than"],
+            ["greater", "than"],
+            ["higher", "than"],
             ["lower", "than"],
             ["no", "over"],
             ["not", "over"],
@@ -177,7 +198,11 @@ macro_rules! english_heads {
             ["not", "less", "than"],
             ["no", "fewer", "than"],
             ["not", "fewer", "than"],
+            ["no", "greater", "than"],
+            ["no", "higher", "than"],
             ["no", "lower", "than"],
+            ["not", "greater", "than"],
+            ["not", "higher", "than"],
             ["not", "lower", "than"],
             ["a", "max", "of"],
             ["a", "maximum", "of"],
