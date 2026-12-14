@@ -371,7 +371,7 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value) -> Option<Value> {
     if d.parts().iter().any(|(unit, _)| unit.is_clock()) && super::range::part_of_day_follows(c) {
         return None;
     }
-    emit_point(c, super::range::moved_point(plain(c, base)?, &d)?)
+    emit_point(c, super::range::moved_point(plain(c, base)?, &d, &d)?)
 }
 
 /// Shifts count from the start of a period. Its preceding day is one
