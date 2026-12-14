@@ -331,11 +331,32 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         }
         // `de week van 10 april` is the week of a day, `de week 31` the
         // week numbered.
-        "period_the_unit" => after != Some("van") && ctx.after().is_none_or(|a| ctx.lexeme(a).kind != Kind::Numeral),
+        // Before `van` and a day word (`de week van morgen`) the week, month
+        // or year keeps its reading beside the day's.
+        "period_the_unit" => {
+            (after != Some("van") || unit_of_day_word(ctx))
+                && ctx.after().is_none_or(|a| ctx.lexeme(a).kind != Kind::Numeral)
+        }
         // A year in words needs `in`: `in tweeduizend twintig`.
         "period_year_spelled" => before == Some("in"),
         _ => true,
     }
+}
+
+/// `de week van morgen`: a week, month or year, then `van` and a day word
+/// that does not open a range (`de week van morgen tot vrijdag`).
+fn unit_of_day_word(ctx: &Ctx<'_>) -> bool {
+    let day = ctx.after().map(|a| a + 1).filter(|&d| d < ctx.lexed.len());
+    matches!(ctx.word(ctx.end - 1), "week" | "maand" | "jaar")
+        && day.is_some_and(|d| {
+            DUTCH_TIMES.lexicon().lookup(ctx.word(d)).iter().any(|e| e.dim == DAYWORD) && !opens_range_end(ctx, d + 1)
+        })
+}
+
+/// Whether lexeme `i` is `tot` or starts `t/m`, the end of a `van` range.
+pub(super) fn opens_range_end(ctx: &Ctx<'_>, i: usize) -> bool {
+    i < ctx.lexed.len()
+        && (ctx.word(i) == "tot" || ctx.word(i) == "t" && i + 1 < ctx.lexed.len() && ctx.word(i + 1) == "/")
 }
 
 #[cfg(test)]

@@ -73,6 +73,8 @@ fn the_week_of_today_is_this_week() {
             ("today", &[("today", "2026-07-14", "2026-07-15")]),
             ("the week of july 4", &[("the week of july 4", "2027-06-28", "2027-07-05")]),
             ("the year of 2008", &[("2008", "2008-01-01", "2009-01-01")]),
+            ("the week of today until friday", &[("today until friday", "2026-07-14", "2026-07-18")]),
+            ("the week of tomorrow to friday", &[("tomorrow to friday", "2026-07-15", "2026-07-18")]),
         ],
     );
 }
@@ -94,6 +96,9 @@ fn de_week_van_vandaag_is_this_week() {
             ("de week", &[("de week", WEEK.0, WEEK.1)]),
             ("vandaag", &[("vandaag", "2026-07-14", "2026-07-15")]),
             ("de week van 10 april", &[("de week van 10 april", "2027-04-05", "2027-04-12")]),
+            ("de week van vandaag tot vrijdag", &[("van vandaag tot vrijdag", "2026-07-14", "2026-07-18")]),
+            ("de maand van vandaag t/m vrijdag", &[("van vandaag t/m vrijdag", "2026-07-14", "2026-07-18")]),
+            ("de week van morgen tot vrijdag", &[("van morgen tot vrijdag", "2026-07-15", "2026-07-18")]),
         ],
     );
 }

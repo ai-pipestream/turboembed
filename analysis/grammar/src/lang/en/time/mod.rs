@@ -331,12 +331,30 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "range_next_n" | "range_next_dur" | "range_next_unit" if ctx.word(ctx.start) == "last" => {
             !before.is_some_and(|b| VERB_CUES.contains(&b))
         }
-        // `the year of 2008` is the year 2008; `the week after` is not this week.
-        "period_the_unit" => !matches!(after, Some("of" | "after")),
+        // `the year of 2008` is the year 2008; `the week after` is not this
+        // week. Before `of` and a day word (`the week of tomorrow`) the
+        // week, month or year keeps its reading beside the day's.
+        "period_the_unit" => !matches!(after, Some("of" | "after")) || after == Some("of") && unit_of_day_word(ctx),
         // A year in words needs `in`: `in nineteen ninety six`.
         "period_year_spelled" => before == Some("in"),
         _ => true,
     }
+}
+
+/// `the week of tomorrow`: a week, month or year, then `of` and a day
+/// word that does not start a range (`the week of today until friday`).
+fn unit_of_day_word(ctx: &Ctx<'_>) -> bool {
+    let day = ctx.after().map(|a| a + 1).filter(|&d| d < ctx.lexed.len());
+    matches!(ctx.word(ctx.end - 1), "week" | "month" | "year")
+        && day.is_some_and(|d| {
+            ENGLISH_TIMES.lexicon().lookup(ctx.word(d)).iter().any(|e| e.dim == DAYWORD) && !opens_range_end(ctx, d + 1)
+        })
+}
+
+/// Whether lexeme `i` is a word that ends a range: `to`, `until`, `-`.
+pub(crate) fn opens_range_end(ctx: &Ctx<'_>, i: usize) -> bool {
+    i < ctx.lexed.len()
+        && matches!(ctx.word(i), "to" | "till" | "til" | "until" | "through" | "thru" | "-" | "~" | "\u{2013}")
 }
 
 /// Whether a mention's leading `<` or `>` is the end of another operator
