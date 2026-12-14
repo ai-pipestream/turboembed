@@ -2,7 +2,9 @@
 //! session is held, a failed load, additions, removals, batching, a reload
 //! before the start load finished, two reloads at once, the cap and a stop.
 
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::*;
@@ -11,6 +13,10 @@ use crate::config::Args;
 use crate::state::Loaded;
 
 const TINY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/tiny-bert-bundle");
+
+#[cfg(feature = "full")]
+#[path = "package_tests.rs"]
+mod packages;
 
 /// A config file the test rewrites, in its own scratch directory.
 struct File {

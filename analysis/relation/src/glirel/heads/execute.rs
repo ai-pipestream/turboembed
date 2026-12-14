@@ -15,15 +15,26 @@ impl Heads {
 
     /// Bidirectional LSTM with reusable input products, states and outputs.
     pub fn lstm_into(&self, words: &[f32], n: usize, scratch: &mut Scratch, out: &mut Vec<f32>) {
-        let l = self.width / 2;
-        let (directions, work) = scratch.buffers.split_at_mut(2);
-        self.lstm[0].states_into(words, n, false, &mut work[..4], &mut directions[0]);
-        self.lstm[1].states_into(words, n, true, &mut work[..4], &mut directions[1]);
-        out.clear();
-        out.reserve(n * 2 * l);
-        for t in 0..n {
-            out.extend_from_slice(&directions[0][t * l..(t + 1) * l]);
-            out.extend_from_slice(&directions[1][t * l..(t + 1) * l]);
+        self.try_lstm_into(words, n, scratch, out).expect("finite GLiREL BiLSTM inputs");
+    }
+
+    pub(crate) fn try_lstm_into(
+        &self,
+        words: &[f32],
+        n: usize,
+        scratch: &mut Scratch,
+        out: &mut Vec<f32>,
+    ) -> Result<(), String> {
+        assert_eq!(Some(words.len()), n.checked_mul(self.width), "word rows of the head width");
+        if n == 0 {
+            out.clear();
+            return Ok(());
+        }
+        out.resize(n * self.width, 0.0);
+        if self.lstm.device() == turbo::device::Device::Cpu {
+            self.lstm.run(words, &[n], out, &mut scratch.lstm).map_err(|e| e.message)
+        } else {
+            self.lstm_pool.with(|w| self.lstm.run(words, &[n], out, w)).map_err(|e| e.message)
         }
     }
 
