@@ -100,3 +100,18 @@ fn genuine_como_references_keep_their_place() {
     // The city beside an ordinary sentence keeps its pre-existing reading.
     assert_eq!(places("Como estas hoy"), vec!["Como".to_owned()]);
 }
+
+#[test]
+fn a_separate_clause_or_missing_operand_keeps_the_city() {
+    for text in [
+        "hotel in Como. Minimo 3 days",
+        "travel to Como, minimo 3 days",
+        "travel to Como\nminimo 3 days",
+        "travel to Como, minimo",
+        "travel to Como minimo",
+    ] {
+        let found = places(text);
+        assert_eq!(found.len(), 1, "{text}: {found:?}");
+        assert!(found[0].ends_with("Como"), "{text}: {found:?}");
+    }
+}

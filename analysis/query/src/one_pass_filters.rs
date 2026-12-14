@@ -112,6 +112,20 @@ pub(crate) fn build_structured_filters(
             }
         }
     }
+    // Widening can turn a gazetteer hit into part of a comparison
+    // (`Como mínimo 3 días`). Use the actual cue span, so a separate
+    // clause (`Como. Mínimo 3 días`) keeps the city.
+    if out.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Place { .. })) {
+        let cues: Vec<_> = out
+            .iter()
+            .filter(|f| f.comparison != QueryComparisonOp::Eq && f.span.start < f.value_span.start)
+            .map(|f| Span::new(f.span.start, f.value_span.start))
+            .collect();
+        out.retain(|f| {
+            !matches!(f.payload, StructuredFilterPayload::Place { .. })
+                || !cues.iter().any(|cue| cue.start <= f.value_span.start && f.value_span.end <= cue.end)
+        });
+    }
     out.sort_by_key(|f| (f.span.start, f.span.end));
     Ok(out)
 }
