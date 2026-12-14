@@ -119,6 +119,37 @@ pub(super) fn b_period_the(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_period_the(&[*unit], c)
 }
 
+/// `el día` and `del día`: today. Before a number (`el día 15`, `el día
+/// quince`) the words name a day of the month, which `dom_el_dia` reads,
+/// never today.
+pub(super) fn b_the_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if term(&v[0]) != (words::unit(words::DAY, 1), 0) || c.after().is_some_and(|i| number_at(c, i)) {
+        return None;
+    }
+    en::day_rel(c, 0)
+}
+
+/// Whether lexeme `i` is a number in digits or in words.
+fn number_at(c: &Ctx<'_>, i: usize) -> bool {
+    use crate::engine::Grammar as _;
+    match c.lexeme(i).kind {
+        Kind::Numeral => true,
+        Kind::Word => {
+            crate::lang::es::SPANISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim.0 < crate::lang::es::DIMS)
+        }
+        Kind::Punct => false,
+    }
+}
+
+/// `el día 15`: a day of an open month. After `desde` or `hasta` it is
+/// no bound, as `desde el 15` is not: the month is missing.
+pub(super) fn b_dom_el_dia(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if c.before().is_some_and(|i| matches!(c.word(i), "desde" | "hasta")) {
+        return None;
+    }
+    en::b_dom(v, c)
+}
+
 /// `el día anterior`, `el día siguiente`.
 pub(super) fn b_day_rel(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let (n, kind) = term(v.last()?);

@@ -48,15 +48,16 @@ fn el_dia_and_a_number_with_no_month_is_no_bound() {
     for language in ["en", "es", "nl"] {
         let analyzer = analyzer(language);
         for (query, words) in [
-            ("desde el día 15", "día 15"),
-            ("hasta el día 15", "día 15"),
-            ("desde el dia 15", "dia 15"),
-            ("DESDE EL DÍA 15", "DÍA 15"),
-            ("desde el día 1", "día 1"),
-            ("desde el día 15 hasta el día 20", "día 15 día 20"),
+            ("desde el día 15", &["día 15"][..]),
+            ("hasta el día 15", &["día 15"]),
+            ("desde el dia 15", &["dia 15"]),
+            ("DESDE EL DÍA 15", &["DÍA 15"]),
+            ("desde el día 1", &["día 1"]),
+            ("desde el día quince", &["día quince"]),
+            ("desde el día 15 hasta el día 20", &["día 15", "día 20"]),
         ] {
             let (rows, free) = rows(&analyzer, query);
-            if !rows.is_empty() || !free.ends_with(words) {
+            if !rows.is_empty() || !words.iter().all(|w| free.contains(w)) {
                 wrong.push(format!("{language} {query:?}: {rows:?} free {free:?}"));
             }
         }
