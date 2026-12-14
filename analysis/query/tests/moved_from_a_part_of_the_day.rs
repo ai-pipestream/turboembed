@@ -95,6 +95,20 @@ fn more_than_after_or_before_a_part_of_a_day_moves_from_the_start_of_the_part() 
     );
 }
 
+/// Spanish reads a bare move through the same rule, so `3 horas después
+/// de mañana por la mañana` is the hour from 11:00, as `3 horas después de
+/// mañana` is the hour from 03:00, and `esta noche` starts at 20:00.
+#[test]
+fn spanish_moves_from_a_part_of_a_day_the_same_way() {
+    check(
+        &["en", "es"],
+        &[
+            ("3 horas después de mañana por la mañana", Range, at("2026-07-15T11:00"), at("2026-07-15T12:00")),
+            ("menos de 3 horas después de esta noche", Range, at("2026-07-14T20:00"), at("2026-07-14T23:00")),
+        ],
+    );
+}
+
 #[test]
 fn dutch_more_and_less_than_move_the_same_way() {
     check(
