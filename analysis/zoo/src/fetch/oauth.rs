@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
+use super::transport::{CONNECT_TIMEOUT, READ_TIMEOUT, config_with_timeouts};
+
 /// Google's consent page.
 pub const GOOGLE_AUTH_ENDPOINT: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 /// Google's token endpoint.
@@ -74,6 +76,19 @@ impl Default for Pkce {
     }
 }
 
+/// The token agent: the shared connect and per-read bounds, no
+/// redirects, the reply body read on error statuses, and the whole
+/// call under `global`.
+fn token_agent(https_only: bool, connect: Duration, per_read: Duration, global: Duration) -> ureq::Agent {
+    config_with_timeouts(connect, per_read)
+        .https_only(https_only)
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .timeout_global(Some(global))
+        .build()
+        .into()
+}
+
 impl GoogleOAuth {
     /// The client `client_id` against Google's own endpoints.
     pub fn new(client_id: &str, client_secret: Option<&str>) -> Result<GoogleOAuth, String> {
@@ -98,14 +113,11 @@ impl GoogleOAuth {
             }
         }
         // Errors come with a JSON body that names them; read it, not the
-        // status alone.
-        let agent = ureq::Agent::config_builder()
-            .https_only(token_endpoint.starts_with("https://"))
-            .http_status_as_error(false)
-            .max_redirects(0)
-            .timeout_global(Some(Duration::from_secs(30)))
-            .build()
-            .into();
+        // status alone. Resolving, connecting and each read are bounded
+        // like the other fetch transports, and the whole call keeps its
+        // own 30 s cap.
+        let agent =
+            token_agent(token_endpoint.starts_with("https://"), CONNECT_TIMEOUT, READ_TIMEOUT, Duration::from_secs(30));
         Ok(GoogleOAuth {
             client_id: client_id.to_owned(),
             client_secret: client_secret.map(str::to_owned),
@@ -355,7 +367,131 @@ fn random_bytes() -> [u8; 32] {
 
 #[cfg(test)]
 mod tests {
-    use super::{Pkce, base64url, decode};
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+    use std::time::{Duration, Instant};
+
+    use super::{
+        CONNECT_TIMEOUT, GOOGLE_TOKEN_ENDPOINT, GoogleOAuth, Pkce, READ_TIMEOUT, base64url, decode, token_agent,
+    };
+
+    /// A client against `token_endpoint` with short bounds, for the
+    /// loopback tests: the same non-timeout settings as
+    /// [`GoogleOAuth::with_endpoints`], the test connect and per-read
+    /// limits in place of the production ones.
+    fn test_oauth(token_endpoint: &str, connect: Duration, per_read: Duration) -> GoogleOAuth {
+        GoogleOAuth {
+            client_id: "test-client".into(),
+            client_secret: None,
+            auth_endpoint: "http://127.0.0.1:1/auth".into(),
+            token_endpoint: token_endpoint.to_owned(),
+            agent: token_agent(false, connect, per_read, Duration::from_secs(30)),
+        }
+    }
+
+    #[test]
+    fn the_token_agent_bounds_each_connect_and_read_and_keeps_the_global_cap() {
+        let oauth =
+            GoogleOAuth::with_endpoints("test-client", None, "https://accounts.example/auth", GOOGLE_TOKEN_ENDPOINT)
+                .unwrap();
+        let config = oauth.agent.config();
+        assert_eq!(config.timeouts().resolve, Some(CONNECT_TIMEOUT));
+        assert_eq!(config.timeouts().connect, Some(CONNECT_TIMEOUT));
+        assert_eq!(config.timeout_per_read(), Some(READ_TIMEOUT));
+        // The whole call keeps its own 30 s cap, so a steady trickle
+        // outruns it only past half a minute.
+        assert_eq!(config.timeouts().global, Some(Duration::from_secs(30)));
+        assert_eq!(config.max_redirects(), 0);
+        assert!(!config.http_status_as_error());
+        assert!(config.https_only());
+
+        let loopback =
+            GoogleOAuth::with_endpoints("test-client", None, "http://127.0.0.1:1/auth", "http://127.0.0.1:1/token")
+                .unwrap();
+        assert!(!loopback.agent.config().https_only());
+    }
+
+    #[test]
+    fn a_token_endpoint_that_sends_nothing_fails_within_the_read_limit() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = format!("http://{}/token", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            // Send nothing, and hold the connection until the client gives up.
+            while matches!(conn.read(&mut buf), Ok(n) if n > 0) {}
+        });
+        let oauth = test_oauth(&addr, Duration::from_secs(5), Duration::from_millis(200));
+        let start = Instant::now();
+        let err = oauth.refresh("dGVzdA").expect_err("a silent endpoint gives no token");
+        let took = start.elapsed();
+        server.join().unwrap();
+        assert!(took < Duration::from_secs(2), "took {took:?}: {err}");
+        assert_eq!(err.matches(addr.as_str()).count(), 1, "{err}");
+        assert!(err.contains("timeout: per read"), "{err}");
+    }
+
+    #[test]
+    fn a_token_endpoint_that_stalls_mid_body_fails_within_the_read_limit() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = format!("http://{}/token", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            for line in BufReader::new(conn.try_clone().unwrap()).lines() {
+                if line.unwrap().is_empty() {
+                    break;
+                }
+            }
+            conn.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100\r\nConnection: close\r\n\r\n{\"acc",
+            )
+            .unwrap();
+            let mut buf = [0u8; 1024];
+            while matches!(conn.read(&mut buf), Ok(n) if n > 0) {}
+        });
+        let oauth = test_oauth(&addr, Duration::from_secs(5), Duration::from_millis(200));
+        let start = Instant::now();
+        let err = oauth.refresh("dGVzdA").expect_err("a stalled body gives no token");
+        let took = start.elapsed();
+        server.join().unwrap();
+        assert!(took < Duration::from_secs(2), "took {took:?}: {err}");
+        assert_eq!(err.matches(addr.as_str()).count(), 1, "{err}");
+        assert!(err.contains("timeout: per read"), "{err}");
+    }
+
+    #[test]
+    fn a_slow_trickle_inside_the_read_limit_completes_within_the_global_cap() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = format!("http://{}/token", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            for line in BufReader::new(conn.try_clone().unwrap()).lines() {
+                if line.unwrap().is_empty() {
+                    break;
+                }
+            }
+            let body = br#"{"access_token":"trickled","expires_in":3600}"#;
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            conn.write_all(head.as_bytes()).unwrap();
+            // One byte every 25 ms: each gap is inside the 200 ms read
+            // limit, and the whole body takes far longer than it.
+            for byte in body {
+                conn.write_all(&[*byte]).unwrap();
+                std::thread::sleep(Duration::from_millis(25));
+            }
+        });
+        let oauth = test_oauth(&addr, Duration::from_secs(5), Duration::from_millis(200));
+        let start = Instant::now();
+        let grant = oauth.refresh("dGVzdA").unwrap();
+        let took = start.elapsed();
+        server.join().unwrap();
+        assert_eq!(grant.access_token, "trickled");
+        assert!(took > Duration::from_millis(1000), "took {took:?}");
+        assert!(took < Duration::from_secs(30), "took {took:?}: over the 30 s global cap");
+    }
 
     #[test]
     fn the_challenge_is_rfc_7636_appendix_b() {

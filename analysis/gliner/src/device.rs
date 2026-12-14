@@ -40,6 +40,8 @@ pub(crate) struct Table {
     pub(crate) compute_dtype: u32,
     /// Placement and precision for the word-level BiLSTM beside this session.
     pub(crate) lstm_target: (turbo::device::Device, turbo::device::Precision),
+    /// Placement for the GLiNER projection, boundary, and span-scoring heads.
+    pub(crate) heads_target: turbo::device::Device,
 }
 
 struct Run {
@@ -129,6 +131,7 @@ impl Table {
         }
         let rows = Rows::new(info.max_seq, 0);
         let lstm_target = encoder.device_lstm_target();
+        let heads_target = encoder.device_heads_target();
         let run = Run { encoder, rows, ranges: Vec::new() };
         let execution = info.execution;
         let placement = info.placement;
@@ -145,6 +148,7 @@ impl Table {
                 placement,
                 compute_dtype,
                 lstm_target,
+                heads_target,
             },
             config,
         ))

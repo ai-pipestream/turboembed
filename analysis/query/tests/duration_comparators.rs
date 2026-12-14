@@ -44,6 +44,9 @@ fn english_and_spanish_duration_comparators_are_preserved() {
         ("not shorter than 30 minutes", Gte, HOUR_MS / 2, RelNone),
         ("más de 4 días", Gt, 4 * DAY_MS, More),
         ("menos de 3 horas", Lt, 3 * HOUR_MS, Less),
+        ("más de 3 hs", Gt, 3 * HOUR_MS, More),
+        ("mas de 3 hs", Gt, 3 * HOUR_MS, More),
+        ("menos de 3 hs", Lt, 3 * HOUR_MS, Less),
         ("no más de 4 días", Lte, 4 * DAY_MS, RelNone),
         ("no menos de 3 horas", Gte, 3 * HOUR_MS, RelNone),
     ] {
@@ -82,22 +85,25 @@ fn a_duration_comparison_keeps_an_inner_value_span() {
 
 #[test]
 fn comparisons_on_relative_dates_reverse_for_past_shifts() {
-    use QueryComparisonOp::{Gte, Lt};
+    use QueryComparisonOp::{Gte, Lt, Range};
     let analyzer = analyzer();
     let july_10 = 1_783_641_600;
     let july_11 = july_10 + DAY_SECONDS;
+    let july_12 = july_10 + 2 * DAY_SECONDS;
+    let july_14 = july_10 + 4 * DAY_SECONDS;
+    let july_15 = july_10 + 5 * DAY_SECONDS;
     let july_18 = july_10 + 8 * DAY_SECONDS;
     let mut failures = Vec::new();
     for (phrase, value, op, start, end) in [
         ("more than 4 days ago", "4 days", Lt, None, Some(july_10)),
-        ("less than 3 days ago", "3 days", Gte, Some(july_11), None),
+        ("less than 3 days ago", "3 days", Range, Some(july_12), Some(july_15)),
         ("not more than 3 days ago", "3 days", Gte, Some(july_11), None),
-        ("less than 4 days later", "4 days", Lt, None, Some(july_18)),
+        ("less than 4 days later", "4 days", Range, Some(july_14), Some(july_18)),
         ("in more than 3 days", "3 days", Gte, Some(july_18), None),
         ("hace más de 4 días", "4 días", Lt, None, Some(july_10)),
-        ("hace menos de 3 días", "3 días", Gte, Some(july_11), None),
+        ("hace menos de 3 días", "3 días", Range, Some(july_12), Some(july_15)),
         ("más de 3 días despue\u{0301}s", "3 días", Gte, Some(july_10 + 8 * DAY_SECONDS), None),
-        ("in less than four days", "four days", Lt, None, Some(july_18)),
+        ("in less than four days", "four days", Range, Some(july_14), Some(july_18)),
         ("MORE THAN 3 DAYS LATER", "3 DAYS", Gte, Some(july_18), None),
     ] {
         let query = format!("café: {phrase}!");
@@ -240,14 +246,14 @@ fn duration_suffixes_do_not_cross_boundaries_or_steal_a_comparison() {
 
 #[test]
 fn shifted_clock_bounds_are_strict_at_the_instant() {
-    use QueryComparisonOp::{Gt, Lt};
+    use QueryComparisonOp::{Gt, Lt, Range};
     let july_14 = 1_783_641_600 + 4 * DAY_SECONDS;
     let analyzer = analyzer();
     for (phrase, op, start, end) in [
-        ("less than 2 hours ago", Gt, Some(july_14 - 7200), None),
+        ("less than 2 hours ago", Range, Some(july_14 - 7200), Some(july_14)),
         ("in more than 2 hours", Gt, Some(july_14 + 7200), None),
         ("more than 2 hours ago", Lt, None, Some(july_14 - 7200)),
-        ("less than 2 hours later", Lt, None, Some(july_14 + 7200)),
+        ("less than 2 hours later", Range, Some(july_14), Some(july_14 + 7200)),
     ] {
         let plan = analyzer.analyze(phrase).unwrap();
         let [f] = plan.filters.as_slice() else { panic!("{phrase}: {:?}", plan.filters) };
