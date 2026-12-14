@@ -292,8 +292,10 @@ service's load:
 
     gh variable set TURBO_DEVICE_LEVELZERO_IDLE_UTIL_PCT --body 60
 
-TURBO_DEVICE_CUDA_IDLE_UTIL_PCT is the same for the NVIDIA lane. A
-reading over the raised cap still counts as another job. Under it, the
+TURBO_DEVICE_CUDA_IDLE_UTIL_PCT is the same for the NVIDIA lane. Both
+caps are whole percents from 0 to 100; any other value stops the lane
+before its first reading. A reading over the raised cap still counts as
+another job. Under it, the
 suite shares the device with that service, so a test that fails only
 while the device is shared fails the lane instead of waiting for an idle
 device.
