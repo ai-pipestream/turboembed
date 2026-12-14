@@ -474,7 +474,7 @@ fn is_part_word(word: &str) -> bool {
 
 /// Whether a part of the day starts right after the match (`morning`,
 /// `at night`, `in the evening`, `early morning`, `late in the afternoon`).
-fn part_of_day_follows(c: &Ctx<'_>) -> bool {
+pub(in crate::lang) fn part_of_day_follows(c: &Ctx<'_>) -> bool {
     let Some(mut i) = c.after() else { return false };
     if matches!(c.word(i), "early" | "late" | "later") {
         i += 1;

@@ -88,10 +88,23 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_later", DT, &[node(DUR), word("later")], en::b_later),
     rr("dt_from_now", DT, &[node(DUR), word("vanaf"), word("nu")], en::b_later),
     rr("dt_ago", DT, &[node(DUR), word("geleden")], en::b_ago),
-    rr("dt_after", DT, &[node(DUR), word("na"), node(DATE)], en::b_after),
-    rr("dt_from", DT, &[node(DUR), word("vanaf"), node(DATE)], en::b_after),
-    rr("dt_counted_from", DT, &[node(DUR), word("gerekend"), word("vanaf"), node(DATE)], en::b_after),
-    rr("dt_before", DT, &[node(DUR), word("voor"), node(DATE)], en::b_before),
-    rr("dt_after_hol", DT, &[node(DUR), word("na"), node(HOL)], en::b_after),
-    rr("dt_before_hol", DT, &[node(DUR), word("voor"), node(HOL)], en::b_before),
+    rr("dt_after", DT, &[node(DUR), word("na"), node(DATE)], en::b_moved_after),
+    rr("dt_from", DT, &[node(DUR), word("vanaf"), node(DATE)], b_moved_from),
+    rr("dt_counted_from", DT, &[node(DUR), word("gerekend"), word("vanaf"), node(DATE)], b_moved_from),
+    rr("dt_before", DT, &[node(DUR), word("voor"), node(DATE)], en::b_moved_before),
+    rr("dt_after_hol", DT, &[node(DUR), word("na"), node(HOL)], en::b_moved_after),
+    rr("dt_before_hol", DT, &[node(DUR), word("voor"), node(HOL)], en::b_moved_before),
+    rr("dt_from_hol", DT, &[node(DUR), word("vanaf"), node(HOL)], b_moved_from),
+    rr("dt_after_dt", DT, &[node(DUR), word("na"), node(DT)], en::b_moved_after),
+    rr("dt_before_dt", DT, &[node(DUR), word("voor"), node(DT)], en::b_moved_before),
+    rr("dt_from_dt", DT, &[node(DUR), word("vanaf"), node(DT)], b_moved_from),
+    rr("dt_after_clock", DT, &[node(DUR), word("na"), node(CLOCK)], en::b_moved_after),
+    rr("dt_before_clock", DT, &[node(DUR), word("voor"), node(CLOCK)], en::b_moved_before),
+    rr("dt_from_clock", DT, &[node(DUR), word("vanaf"), node(CLOCK)], b_moved_from),
 ];
+
+/// `N vanaf <punt>` moves as `na` does, unless a range connector follows:
+/// `3 uur vanaf 17:00 tot 19:00` is a length and a range.
+fn b_moved_from(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    en::moved_from(v, c, &["tot", "t", "-", "\u{2013}", "~"])
+}
