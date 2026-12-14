@@ -104,7 +104,8 @@ fn dutch_niet_minder_dan_bounds_the_day_the_move_lands_on() {
 
 /// `no more than` before the same points bounds the other side of the same
 /// day, so `no less than` and `no more than` share exactly the day the
-/// move lands on; the un-negated forms keep their readings.
+/// move lands on. `less than` takes in neither the point nor that day
+/// (the B1/S2 rule of #3964), so it and `no less than` share no day.
 #[test]
 fn the_neighbouring_forms_keep_their_readings() {
     use QueryComparisonOp::{Gte, Lt, Range};
@@ -116,10 +117,10 @@ fn the_neighbouring_forms_keep_their_readings() {
             ("no más de 3 días después de navidad", Lt, None, Some("2026-12-29T00:00")),
             ("no más de 3 días antes de navidad", Gte, Some("2026-12-22T00:00"), None),
             ("more than 3 days after christmas", Gte, Some("2026-12-29T00:00"), None),
-            ("less than 3 days after christmas", Range, Some("2026-12-25T00:00"), Some("2026-12-28T00:00")),
-            ("less than 3 days before christmas", Range, Some("2026-12-22T00:00"), Some("2026-12-25T00:00")),
-            ("menos de 3 días después de navidad", Range, Some("2026-12-25T00:00"), Some("2026-12-28T00:00")),
-            ("menos de 3 días antes de navidad", Range, Some("2026-12-22T00:00"), Some("2026-12-25T00:00")),
+            ("less than 3 days after christmas", Range, Some("2026-12-26T00:00"), Some("2026-12-28T00:00")),
+            ("less than 3 days before christmas", Range, Some("2026-12-23T00:00"), Some("2026-12-25T00:00")),
+            ("menos de 3 días después de navidad", Range, Some("2026-12-26T00:00"), Some("2026-12-28T00:00")),
+            ("menos de 3 días antes de navidad", Range, Some("2026-12-23T00:00"), Some("2026-12-25T00:00")),
         ],
     );
 }
