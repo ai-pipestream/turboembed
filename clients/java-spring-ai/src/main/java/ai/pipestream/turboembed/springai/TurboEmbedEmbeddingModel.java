@@ -32,9 +32,9 @@ import org.springframework.ai.chat.metadata.DefaultUsage;
  * Spring AI {@link org.springframework.ai.embedding.EmbeddingModel} backed by either an in-process
  * {@link TurboSession} ({@code libturbo}) or a remote {@code turbo-kserve} gRPC stub.
  *
- * <p>A call of more inputs than the model's {@code max_batch} is cut into runs the model takes,
- * one {@code embed} or {@code ModelInfer} per run; the embeddings come back in input order with
- * their input index, and a remote call's token usage is the sum over its runs.
+ * <p>A call of more inputs than one run takes is cut into runs of the session's or the server's
+ * {@code max_batch}, one {@code embed} or {@code ModelInfer} per run; the embeddings come back in
+ * input order with their input index, and a remote call's token usage is the sum over its runs.
  */
 public final class TurboEmbedEmbeddingModel extends AbstractEmbeddingModel implements AutoCloseable {
     private final TurboSession session;
@@ -70,8 +70,9 @@ public final class TurboEmbedEmbeddingModel extends AbstractEmbeddingModel imple
     }
 
     /**
-     * Creates an in-process embedding model over {@code session}, opened at the model's shape: a
-     * call is cut into runs of the model's {@code max_batch}.
+     * Creates an in-process embedding model over {@code session}: a call is cut into runs of the
+     * session's own {@code sessionMaxBatch()}, which a {@code withShape} session may have opened
+     * narrower than the model's {@code max_batch}.
      */
     public static TurboEmbedEmbeddingModel inProcess(
             TurboSession session, TurboEmbedOptions options, boolean ownsSession) {
@@ -81,14 +82,16 @@ public final class TurboEmbedEmbeddingModel extends AbstractEmbeddingModel imple
     /**
      * Creates an in-process embedding model over {@code session}. A non-null {@code maxBatch} is
      * the {@code maxBatch} the session was opened with ({@code TurboSessionOptions.withShape}),
-     * positive and at most the model's; a call is cut into runs of it. Null means the model's.
+     * positive and at most the session's {@code sessionMaxBatch()} and the model's; a call is cut
+     * into runs of it. Null means the session's own {@code sessionMaxBatch()}, which a {@code
+     * withShape} session may have opened narrower than the model's.
      */
     public static TurboEmbedEmbeddingModel inProcess(
             TurboSession session, TurboEmbedOptions options, boolean ownsSession, Integer maxBatch) {
         Objects.requireNonNull(session, "session");
         Objects.requireNonNull(options, "options");
         TurboModelInfo info = session.modelInfo();
-        int limit = BatchSupport.inProcessLimit(info, maxBatch);
+        int limit = BatchSupport.inProcessLimit(info, session.sessionMaxBatch(), maxBatch);
         int dim = options.outputDim() > 0 ? options.outputDim() : info.dim();
         return new TurboEmbedEmbeddingModel(session, options, ownsSession, null, null, info.modelId(), dim, limit, null);
     }

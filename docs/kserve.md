@@ -151,8 +151,8 @@ directory itself, not a link; verified as `turbo-bundle verify` does;
 its manifest exactly the one sealing the recipe writes (the model id,
 source commit, licence and every setting; nothing added, changed or
 dropped, only the run records `produced_by` taken as written); its
-`files` naming exactly the paths that manifest names; and each file the
-recipe carries listed at the SHA-256 the recipe pins. A directory that fails is refused, naming it and what
+`files` naming the paths that manifest names, each once, in any order;
+and each file the recipe carries listed at the SHA-256 the recipe pins. A directory that fails is refused, naming it and what
 failed, and is not fetched over: a valid bundle of another model at the
 key is not served. A recipe whose reference
 runs in the reference container (every dense encoder and reranker) is
@@ -212,8 +212,11 @@ A model is ready only after `turbo_model_load` and every one of its
 state it needs. Before load the revision is unknown, so `ModelReady`
 with any version is false. A client polls `ModelReady` until it is true rather
 than retrying `ModelInfer` on that status. Once ready, a model stays
-ready until it is unloaded (`UnloadBundle`, admin-gated), the server
-starts draining, or the server stops. A GLiNER or GLiNER2 package is ready once loaded; its version is
+ready until it is unloaded (`UnloadBundle`, admin-gated), a config
+reload drops it, the server starts draining, or the server stops. A
+reload that replaces it keeps it ready: the new load is swapped in only
+once it is made and warmed, and `ModelMetadata` then names its revision
+(docs/grpc.md, Reloading the config file). A GLiNER or GLiNER2 package is ready once loaded; its version is
 its package revision. `ModelMetadata` returns that revision, the encoder
 sequence limit, and placement matching `Capabilities`. Its tensor lists
 are empty because these packages run through `AnalyzeDocumentProgressive`.
@@ -449,8 +452,9 @@ leaving no room, field 2; more texts than `max_batch`; a text over
 that fault, where the matching `QUANTIZE_INT8` request names field 8.
 The forward pass never runs for either. The response
 parameters are the F32 run's, as for `vectors` alone (`dtype` `DTYPE_F32`,
-`bytes` the F32 rows, `zero_rows` present). Such a request does not join a
-batch (grpc.md, Request batching).
+`bytes` the F32 rows, `zero_rows` present). On a model with request
+batching (grpc.md, Request batching), a text request joins the F32 batch
+of its options and codes only its own rows from the shared result.
 
 The response's `model_name` is the model name, `model_version` the
 revision, and `id` the request's `id`.

@@ -25,34 +25,41 @@ const REFERENCE_CASES: [&str; 4] = [
     "emoji 🙂 and tabs\tand\nnewlines",
 ];
 
+/// DeBERTa-v2's tensor roles and the names `deberta-convert` writes (and
+/// a bare `DebertaV2Model` saves) for them; the relative position table
+/// and its LayerNorm sit under the encoder.
+pub const TENSOR_ROLES: &[(&str, &str)] = &[
+    ("word_embeddings", "embeddings.word_embeddings.weight"),
+    ("embeddings_ln_weight", "embeddings.LayerNorm.weight"),
+    ("embeddings_ln_bias", "embeddings.LayerNorm.bias"),
+    ("q_weight", "encoder.layer.{layer}.attention.self.query_proj.weight"),
+    ("q_bias", "encoder.layer.{layer}.attention.self.query_proj.bias"),
+    ("k_weight", "encoder.layer.{layer}.attention.self.key_proj.weight"),
+    ("k_bias", "encoder.layer.{layer}.attention.self.key_proj.bias"),
+    ("v_weight", "encoder.layer.{layer}.attention.self.value_proj.weight"),
+    ("v_bias", "encoder.layer.{layer}.attention.self.value_proj.bias"),
+    ("attn_out_weight", "encoder.layer.{layer}.attention.output.dense.weight"),
+    ("attn_out_bias", "encoder.layer.{layer}.attention.output.dense.bias"),
+    ("attn_ln_weight", "encoder.layer.{layer}.attention.output.LayerNorm.weight"),
+    ("attn_ln_bias", "encoder.layer.{layer}.attention.output.LayerNorm.bias"),
+    ("ffn_in_weight", "encoder.layer.{layer}.intermediate.dense.weight"),
+    ("ffn_in_bias", "encoder.layer.{layer}.intermediate.dense.bias"),
+    ("ffn_out_weight", "encoder.layer.{layer}.output.dense.weight"),
+    ("ffn_out_bias", "encoder.layer.{layer}.output.dense.bias"),
+    ("ffn_ln_weight", "encoder.layer.{layer}.output.LayerNorm.weight"),
+    ("ffn_ln_bias", "encoder.layer.{layer}.output.LayerNorm.bias"),
+    ("relative_embeddings", "encoder.rel_embeddings.weight"),
+    ("relative_ln_weight", "encoder.LayerNorm.weight"),
+    ("relative_ln_bias", "encoder.LayerNorm.bias"),
+];
+
 fn tensor_names() -> Value {
-    json!({
-        "word_embeddings": "embeddings.word_embeddings.weight",
-        "embeddings_ln_weight": "embeddings.LayerNorm.weight",
-        "embeddings_ln_bias": "embeddings.LayerNorm.bias",
-        "relative_embeddings": "encoder.rel_embeddings.weight",
-        "relative_ln_weight": "encoder.LayerNorm.weight",
-        "relative_ln_bias": "encoder.LayerNorm.bias",
-        "q_weight": "encoder.layer.{layer}.attention.self.query_proj.weight",
-        "q_bias": "encoder.layer.{layer}.attention.self.query_proj.bias",
-        "k_weight": "encoder.layer.{layer}.attention.self.key_proj.weight",
-        "k_bias": "encoder.layer.{layer}.attention.self.key_proj.bias",
-        "v_weight": "encoder.layer.{layer}.attention.self.value_proj.weight",
-        "v_bias": "encoder.layer.{layer}.attention.self.value_proj.bias",
-        "attn_out_weight": "encoder.layer.{layer}.attention.output.dense.weight",
-        "attn_out_bias": "encoder.layer.{layer}.attention.output.dense.bias",
-        "attn_ln_weight": "encoder.layer.{layer}.attention.output.LayerNorm.weight",
-        "attn_ln_bias": "encoder.layer.{layer}.attention.output.LayerNorm.bias",
-        "ffn_in_weight": "encoder.layer.{layer}.intermediate.dense.weight",
-        "ffn_in_bias": "encoder.layer.{layer}.intermediate.dense.bias",
-        "ffn_out_weight": "encoder.layer.{layer}.output.dense.weight",
-        "ffn_out_bias": "encoder.layer.{layer}.output.dense.bias",
-        "ffn_ln_weight": "encoder.layer.{layer}.output.LayerNorm.weight",
-        "ffn_ln_bias": "encoder.layer.{layer}.output.LayerNorm.bias"
-    })
+    Value::Object(TENSOR_ROLES.iter().map(|(role, name)| ((*role).to_owned(), (*name).into())).collect())
 }
 
-fn tokenizer_manifest(sp: &SentencePiece) -> Result<Value> {
+/// The `tokenizer` block of a DeBERTa SentencePiece model, `spm.model`
+/// carried unchanged: its unknown, padding and `[CLS]`/`[SEP]` pieces.
+pub fn tokenizer_manifest(sp: &SentencePiece) -> Result<Value> {
     let algorithm = match sp.algorithm() {
         Algorithm::Unigram => "unigram",
         Algorithm::Bpe => "bpe",
@@ -114,23 +121,7 @@ fn build_manifest(
             "max_batch": 8
         },
         "tokenizer": tokenizer_manifest(sp)?,
-        "architecture": {
-            "family": "FAMILY_DEBERTA_V2",
-            "layers": config.layers,
-            "hidden": config.hidden,
-            "heads": config.heads,
-            "intermediate": config.intermediate,
-            "activation": "ACTIVATION_GELU_ERF",
-            "layer_norm_eps": config.layer_norm_eps,
-            "position_embedding": "POSITION_RELATIVE",
-            "max_positions": config.max_sequence,
-            "token_types": 0,
-            "vocab_size": config.vocabulary,
-            "relative": {
-                "position_buckets": config.position_buckets,
-                "max_relative_positions": config.max_relative_positions
-            }
-        },
+        "architecture": super::architecture(config),
         "artifacts": [{
             "name": "weights-f32",
             "format": "FORMAT_SAFETENSORS",

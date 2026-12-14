@@ -12,6 +12,8 @@ pub use batching::{BatchingConfig, DEFAULT_MAX_QUEUED_ROWS, ENV_BATCHING, distin
 pub use file::{ENV_CONFIG, FileConfig};
 #[cfg(not(feature = "full"))]
 use lite::profiles;
+#[cfg(not(feature = "full"))]
+pub(crate) use lite::refusal as lite_refusal;
 pub use model::{Device, ModelById, ModelConfig, names, names_with};
 #[cfg(feature = "full")]
 pub(crate) use profiles::check_list as check_profiles;
@@ -19,6 +21,7 @@ pub(crate) use profiles::check_list as check_profiles;
 pub use profiles::{ModelSlot, ProfileConfig, ProfileStep};
 use refused::SWITCH;
 pub(crate) use refused::refused;
+pub use reload::Reload;
 pub use usage::USAGE;
 
 /// The command line. The light build refuses every flag and variable of
@@ -100,6 +103,8 @@ pub struct Args {
     pub otlp: Option<crate::otel::OtlpConfig>,
     /// Optional declarative JSON model configuration file (`--config FILE`).
     pub config_file: Option<PathBuf>,
+    /// That file as the start read it, for SIGHUP and `ReloadConfig`.
+    pub reload: Option<Reload>,
     /// The analysis profiles the config file defines (`profiles`, #3523),
     /// checked against the loaded models when the server loads them.
     #[cfg(feature = "full")]
@@ -417,17 +422,14 @@ impl Args {
         };
         let mut batching = batching::resolve(batching, &env)?;
         let config_file = from_env(config_file, ENV_CONFIG).map(PathBuf::from);
+        let lists = (&mut models, &mut batching, &mut by_id);
+        let read =
+            config_file.as_deref().map(|p| Reload::read(p, max_message_bytes, accept_terms, admin || zoo, lists));
+        let (reload, profiles) = read.transpose()?.unzip();
         #[cfg(feature = "full")]
-        let mut profiles = Vec::new();
-        if let Some(path) = &config_file {
-            let mut loaded = file::load(path, max_message_bytes)?;
-            #[cfg(feature = "full")]
-            {
-                profiles = std::mem::take(&mut loaded.profiles);
-            }
-            by_id.append(&mut loaded.by_id);
-            file::merge_into(loaded, &mut models, &mut batching)?;
-        }
+        let profiles = profiles.unwrap_or_default();
+        #[cfg(not(feature = "full"))]
+        let _ = profiles;
         if let Some(dir) = &bundle_dir {
             bundles::discover(dir, bundle_device, &mut models)?;
         }
@@ -469,6 +471,7 @@ impl Args {
             batching,
             otlp,
             config_file,
+            reload,
             #[cfg(feature = "full")]
             profiles,
         })
@@ -488,6 +491,7 @@ mod profiles;
 mod refused;
 #[cfg(feature = "full")]
 mod release;
+mod reload;
 #[cfg(feature = "full")]
 mod sink;
 mod unknown;

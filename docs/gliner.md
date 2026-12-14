@@ -30,10 +30,14 @@ the backend table, on the device `EncoderOptions` names: cpu, cuda,
 levelzero or metal. One run a window, and only the rows the heads read
 come back: a one-token range at each `<<ENT>>` marker and each word's first
 subword, through the range write, unnormalized, as SaT reads its tokens. On
-CUDA, Level Zero and Metal the recurrent word-level BiLSTM runs on that GPU
-(`turbo::device::lstm`, `Model::lstm_device`), while linear projections,
-span scoring, packing and decoding stay on the host; the longest sequence is
-the session's, and `Model::execution` names where the encoder ran.
+CUDA the projection, prompt MLP, word-level BiLSTM, boundary MLPs, factored
+span scoring and threshold candidate compaction run on that GPU
+(`turbo::device::gliner`, `Model::heads_device`), leaving only packing and
+greedy interval resolution on the host. On Level Zero and Metal the recurrent
+word-level BiLSTM runs on that GPU (`turbo::device::lstm`,
+`Model::lstm_device`), while linear projections, span scoring, packing and
+decoding stay on the host; the longest sequence is the session's, and
+`Model::execution` names where the encoder ran.
 `analysis/gliner/tests/device.rs` holds a device to the CPU encoder on
 `testdata/tiny-deberta-bundle` (every logit within 1e-4, and 1e-3 of its
 input's largest, the packed ids and decoded entities the same): on the Arc
@@ -173,10 +177,28 @@ shared, loaded machine, not a quiet one.
 | 384, 4 (395) | 171.4 / 245.8 / 287.8 / 793.3 | 49.0 / 86.1 / 108.0 / 356.6 | 127.2 / 176.9 / 200.2 / 819.2 | 4.6 / 5.0 / 5.2 / 6.7 |
 | 384, 32 (451) | 197.8 / 229.4 / 240.0 / 340.9 | 61.0 / 80.2 / 83.4 / 123.8 | 130.7 / 160.2 / 158.8 / 209.1 | 4.9 / 5.2 / 5.4 / 6.5 |
 
-From 128 words up, the encoder is a small part of a call on both devices
-(on the B70, 6.0 to 55.1 ms of 82 to 230 ms at p50), and on the 4080 at
-every shape (1.7 to 5.2 ms of 22 to 177 ms): there the heads on the host
-bound it.
+From 128 words up, when the heads ran on the host, the encoder was a small
+part of a call on both devices (on the B70, 6.0 to 55.1 ms of 82 to 230 ms
+at p50, and on the 4080 1.7 to 5.2 ms of 22 to 177 ms). Moving GLiNER's
+projections, BiLSTM, boundary MLPs and factored span scoring onto CUDA
+(`turbo::device::gliner`, `docs/receipts/device-heads-2924/README.md`) brings
+every shape on the RTX 4080 SUPER back to encoder-bounded execution (50
+timed runs, min / p50 / mean / p99 ms):
+
+| Words, labels (tokens) | cuda call (device heads) | cuda encoder |
+| --- | ---: | ---: |
+| 64, 4 (75) | 2.9 / 3.0 / 3.0 / 3.8 | 1.6 / 1.6 / 1.7 / 1.9 |
+| 64, 32 (131) | 3.6 / 3.8 / 3.8 / 4.8 | 2.2 / 2.3 / 2.4 / 2.7 |
+| 128, 4 (139) | 3.8 / 3.9 / 4.0 / 4.3 | 2.3 / 2.4 / 2.4 / 2.9 |
+| 128, 32 (195) | 4.4 / 4.6 / 4.7 / 6.4 | 2.7 / 2.8 / 2.8 / 3.2 |
+| 384, 4 (395) | 7.1 / 7.3 / 7.4 / 8.6 | 4.5 / 4.5 / 4.6 / 5.4 |
+| 384, 32 (451) | 8.1 / 8.4 / 8.5 / 9.4 | 4.8 / 5.0 / 5.0 / 5.7 |
+
+On `real_checkpoint_short_documents_timing` (64 short documents, 20 timed
+batches, using device-side threshold compaction in `annotate_batch`), the
+RTX 4080 SUPER reaches 519.9 docs/s at 1 row/run (p50 123.2 ms) and 955.8
+docs/s at 8 rows/run (p50 66.9 ms), with largest logit difference 9.5e-5
+against the CPU package at both `model` and `exact`.
 
 Apple M2 (metal), at the head of the Metal DeBERTa-v2 change, the same
 command with `TURBO_TEST_DEVICE=metal`, `TURBO_TEST_REQUIRE_METAL=1` and
@@ -419,15 +441,18 @@ refuse any listed non-CPU device with `TURBO_E_UNSUPPORTED_OPTION`.
 | Backend | Encoder precision | DeBERTa-v3 encoder | GLiNER BiLSTM | Heads and decoding |
 |---|---|---|---|---|
 | `cpu` | F32 | Host CPU | Host CPU | Host CPU |
-| `cuda` | F32 (`MODEL`/`EXACT`), F16 (`FASTEST`) | CUDA GPU | CUDA GPU (F32 or F16) | Host CPU |
+| `cuda` | F32 (`MODEL`/`EXACT`), F16 (`FASTEST`) | CUDA GPU | CUDA GPU (F32 or F16) | CUDA GPU (heads and threshold filter; interval decode on host) |
 | `levelzero` | F32 (`MODEL`/`EXACT`), F16 (`FASTEST`) | Intel GPU (Level Zero) | Intel GPU (Level Zero) | Host CPU |
 | `metal` | F32 | Apple GPU (Metal) | Apple GPU (Metal) | Host CPU |
 | `hailo` | I8 HEF | Hailo-10H (sealed HEF in `encoder-bundle/`) | Host CPU | Host CPU |
 | `npu` | Unsupported | Refused (`TURBO_E_UNSUPPORTED_OPTION`) | Not loaded | Not loaded |
 
-The BiLSTM column is GLiNER's word-level layer. GLiNER2's count layer and
-its heads stay on the host, and a GLiNER2 run is one row. An `npu` request
-is refused at load, so its BiLSTM and heads do not run.
+The BiLSTM column is GLiNER's word-level layer. On `cuda`, GLiNER2's
+`count_lstm_v2` recurrent query generator and span heads also run on the
+CUDA GPU (`execution.parts` reports `cuda:N` for `encoder`, `recurrent` and
+`heads`), while on `levelzero`, `metal` and `hailo` GLiNER2's count layer
+and heads stay on the host; a GLiNER2 run is one row. An `npu` request is
+refused at load, so its BiLSTM and heads do not run.
 
 #### Serving examples
 

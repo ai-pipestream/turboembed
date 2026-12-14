@@ -1,6 +1,5 @@
 package ai.pipestream.turboembed.langchain4j;
 
-import ai.pipestream.turboembed.TurboModelInfo;
 import ai.pipestream.turboembed.TurboSession;
 import inference.GRPCInferenceServiceGrpc.GRPCInferenceServiceBlockingStub;
 import inference.OpenInferenceGrpc.ModelMetadataRequest;
@@ -86,6 +85,19 @@ final class BatchSupport {
                 String modelName,
                 Integer configuredMaxBatch) {
             requirePositiveWhenGiven(configuredMaxBatch, "maxBatch");
+            if (session != null) {
+                // The shape is known here, so a bad read or a stated limit wider than it
+                // refuses at construction instead of at the first wide call.
+                int sessionMaxBatch = session.sessionMaxBatch();
+                if (sessionMaxBatch <= 0) {
+                    throw new IllegalStateException(
+                            "session sessionMaxBatch must be positive, got " + sessionMaxBatch);
+                }
+                if (configuredMaxBatch != null && configuredMaxBatch > sessionMaxBatch) {
+                    throw new IllegalArgumentException(
+                            "maxBatch " + configuredMaxBatch + " is over the session's max_batch " + sessionMaxBatch);
+                }
+            }
             this.session = session;
             this.stub = stub;
             this.modelName = modelName;
@@ -127,13 +139,13 @@ final class BatchSupport {
         }
 
         private int readInProcessMaxBatch() {
-            TurboModelInfo info = session.modelInfo();
-            if (info == null || info.maxBatch() <= 0) {
-                throw new IllegalStateException(
-                        "session modelInfo maxBatch must be positive, got "
-                                + (info == null ? "null" : info.maxBatch()));
+            // The session's own shape is the limit a run is refused over; the model's
+            // maxBatch stays the answer for a session opened with the model's defaults.
+            int maxBatch = session.sessionMaxBatch();
+            if (maxBatch <= 0) {
+                throw new IllegalStateException("session sessionMaxBatch must be positive, got " + maxBatch);
             }
-            return info.maxBatch();
+            return maxBatch;
         }
 
         private int readRemoteMaxBatch() {

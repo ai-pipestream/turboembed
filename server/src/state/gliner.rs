@@ -13,11 +13,7 @@ use crate::api::{
 use crate::capabilities::Placement;
 use crate::config::Device;
 
-#[derive(Clone, Copy)]
-enum PackageKind {
-    Gliner,
-    Gliner2,
-}
+use super::PackageKind;
 
 enum LoadedPackage {
     Gliner(Arc<turbo_gliner::Model>),
@@ -202,9 +198,13 @@ fn load_on_device(
     };
     let read_back = match &loaded {
         LoadedPackage::Gliner(model) => Placement::from_gliner(rt, model, served.config.precision),
-        LoadedPackage::Gliner2(model) => {
-            Placement::from_relation(rt, model.session_placement(), served.config.precision)
-        }
+        LoadedPackage::Gliner2(model) => Placement::from_relation(
+            rt,
+            model.session_placement(),
+            model.recurrent_device(),
+            model.heads_device(),
+            served.config.precision,
+        ),
     };
     let placement = placement_result(&served.name, read_back)?;
     Ok((loaded, placement))
@@ -266,12 +266,10 @@ pub(crate) fn is_loaded(served: &Served) -> bool {
 
 pub(super) fn load(state: &State, served: &Arc<Served>) -> Result<bool, LoadError> {
     let path = Path::new(&served.config.bundle);
-    let (kind, call) = if path.join("gliner.json").is_file() {
-        (PackageKind::Gliner, "gliner_load")
-    } else if path.join("added_tokens.json").is_file() && path.join("encoder/deberta.json").is_file() {
-        (PackageKind::Gliner2, "gliner2_load")
-    } else {
-        return Ok(false);
+    let (kind, call) = match PackageKind::at(path) {
+        Some(PackageKind::Gliner) => (PackageKind::Gliner, "gliner_load"),
+        Some(PackageKind::Gliner2) => (PackageKind::Gliner2, "gliner2_load"),
+        None => return Ok(false),
     };
     let has_core = path.join(CORE_BUNDLE_SUBDIR).exists() || path.join(ENCODER_SEAL_FILE).is_file();
     let target = Target { path, kind, call, has_core, precision: check_precision(served, call, has_core)? };
@@ -336,7 +334,13 @@ mod tests {
             compute_dtype: turbo::TURBO_DTYPE_F32,
             max_seq: 32,
         };
-        let result = Placement::from_relation(&rt, Some(&session), session.precision);
+        let result = Placement::from_relation(
+            &rt,
+            Some(&session),
+            turbo::device::Device::Cpu,
+            turbo::device::Device::Cpu,
+            session.precision,
+        );
         let err = placement_result("fixture", result).unwrap_err();
         let rpc = err.to_status();
         assert_eq!(rpc.code(), tonic::Code::Internal);
