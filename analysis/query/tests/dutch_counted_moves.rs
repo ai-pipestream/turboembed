@@ -74,6 +74,7 @@ fn a_counted_move_forward_is_the_window_of_its_days() {
             ("3 tot 5 dagen vanaf vandaag", seventeen, twenty),
             ("tussen 3 en 5 dagen na vandaag", seventeen, twenty),
             ("tussen 3 en 5 dagen vanaf vandaag", seventeen, twenty),
+            ("3 tot 5 dagen gerekend vanaf vandaag", seventeen, twenty),
             ("3-5 dagen na vandaag", seventeen, twenty),
             ("3 - 5 dagen na vandaag", seventeen, twenty),
             ("drie tot vijf dagen na vandaag", seventeen, twenty),
