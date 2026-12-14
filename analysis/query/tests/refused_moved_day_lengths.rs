@@ -80,6 +80,12 @@ fn a_refused_length_leaves_the_whole_phrase_as_free_text() {
             ("menos de 1,5 meses después de hoy", "1,5 meses", "hoy"),
             ("más de 1,5 meses después de hoy", "1,5 meses", "hoy"),
             ("menos de 1,5 días hábiles después de hoy", "1,5 días hábiles", "hoy"),
+            ("less than 1.5 quarters after today", "1.5 quarters", "today"),
+            ("more than 1.5 quarters after today", "1.5 quarters", "today"),
+            ("less than three and a half months after today", "half months", "today"),
+            ("menos de 1,5 días laborables después de hoy", "1,5 días laborables", "hoy"),
+            ("más de 1,5 días laborables después de hoy", "1,5 días laborables", "hoy"),
+            ("menos de 1,5 trimestres después de hoy", "1,5 trimestres", "hoy"),
         ],
     );
 }
@@ -94,6 +100,10 @@ fn a_refused_dutch_length_leaves_the_whole_phrase_as_free_text() {
             ("minder dan 1,5 maand na vandaag", "1,5 maand", "vandaag"),
             ("meer dan 1,5 maand na vandaag", "1,5 maand", "vandaag"),
             ("meer dan 1,5 jaar voor vandaag", "1,5 jaar", "vandaag"),
+            ("minder dan 1,5 kwartaal na vandaag", "1,5 kwartaal", "vandaag"),
+            ("minder dan 1,5 weekdag na vandaag", "1,5 weekdag", "vandaag"),
+            ("minder dan 1,5 weekdagen na vandaag", "1,5 weekdagen", "vandaag"),
+            ("minder dan 1,5 weekenden na vandaag", "1,5 weekenden", "vandaag"),
         ],
     );
 }
@@ -141,6 +151,23 @@ fn neighbouring_forms_keep_their_filters() {
 /// The phrase may cross one line break, as a grammar mention may, and is
 /// refused as on one line. A paragraph break ends it, so the day after it
 /// still bounds the query.
+/// A comparison whose words before the relation are no length of time,
+/// though the last is a unit word, keeps the filters it has without the
+/// comparison: the set of weekends and the day after `after`.
+#[test]
+fn a_comparison_of_no_length_keeps_its_filters() {
+    let analyzer = analyzer("en");
+    for query in ["less than 5 reports on weekends after today", "less than 5 reports on weekend after today"] {
+        let (filters, _) = rows(&analyzer, query);
+        let (without, _) = rows(&analyzer, query.trim_start_matches("less than "));
+        assert_eq!(filters, without, "{query:?}");
+        let after_today = ("after today".to_owned(), QueryComparisonOp::Gte, Some(local("2026-07-15T00:00")), None);
+        assert!(filters.len() == 2 && filters.contains(&after_today), "{query:?}: {filters:?}");
+    }
+}
+
+/// A line break ends the phrase, so the day on the next line still
+/// bounds the query.
 #[test]
 fn a_paragraph_break_ends_the_refused_phrase() {
     let after_today = ("after today".to_owned(), QueryComparisonOp::Gte, Some(local("2026-07-15T00:00")), None);
