@@ -454,36 +454,6 @@ pub(crate) fn beside_number(text: &str, starts: &[u32], ends: &[u32], i: usize) 
         || (i + 1..starts.len()).find(|&k| !joiner(k)).is_some_and(number)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::spelled_day_after_clock;
-
-    /// Token spans for text whose tokens are separated by single spaces.
-    fn spans(text: &str) -> (Vec<u32>, Vec<u32>) {
-        let mut at = 0;
-        text.split(' ')
-            .map(|word| {
-                let start = at;
-                at += word.len() + 1;
-                (start as u32, (start + word.len()) as u32)
-            })
-            .unzip()
-    }
-
-    #[test]
-    fn an_english_shaped_month_dates_the_clock_only_in_spanish_text() {
-        let text = "a las 6 de dos de mar";
-        let (starts, ends) = spans(text);
-        assert!(spelled_day_after_clock(text, &starts, &ends, 4, false));
-        assert!(!spelled_day_after_clock(text, &starts, &ends, 4, true));
-
-        let text = "a las 6 de dos de marzo";
-        let (starts, ends) = spans(text);
-        assert!(spelled_day_after_clock(text, &starts, &ends, 4, false));
-        assert!(spelled_day_after_clock(text, &starts, &ends, 4, true));
-    }
-}
-
 /// Whether token `k` is a round ten from twenty after `los` (`los
 /// noventa`, `los 90`, `los veinte`), which may name a decade. It opens a
 /// window; the grammar decides from what follows whether it is the decade
@@ -530,4 +500,34 @@ pub(crate) fn bare_decade_end(text: &str, starts: &[u32], ends: &[u32], hi: usiz
     }
     let next = starts.get(hi).map_or(text.len(), |&s| s as usize);
     end + text[end..next].trim_end().len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::spelled_day_after_clock;
+
+    /// Token spans for text whose tokens are separated by single spaces.
+    fn spans(text: &str) -> (Vec<u32>, Vec<u32>) {
+        let mut at = 0;
+        text.split(' ')
+            .map(|word| {
+                let start = at;
+                at += word.len() + 1;
+                (start as u32, (start + word.len()) as u32)
+            })
+            .unzip()
+    }
+
+    #[test]
+    fn an_english_shaped_month_dates_the_clock_only_in_spanish_text() {
+        let text = "a las 6 de dos de mar";
+        let (starts, ends) = spans(text);
+        assert!(spelled_day_after_clock(text, &starts, &ends, 4, false));
+        assert!(!spelled_day_after_clock(text, &starts, &ends, 4, true));
+
+        let text = "a las 6 de dos de marzo";
+        let (starts, ends) = spans(text);
+        assert!(spelled_day_after_clock(text, &starts, &ends, 4, false));
+        assert!(spelled_day_after_clock(text, &starts, &ends, 4, true));
+    }
 }
