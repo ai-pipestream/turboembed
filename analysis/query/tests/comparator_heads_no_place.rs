@@ -44,6 +44,8 @@ fn a_comparator_head_is_no_place() {
         ("como máximo 3 días", "como máximo 3 días", Lte),
         ("Como minimo 3 days", "Como minimo 3 days", Gte),
         ("Como MÁXIMO 3 días", "Como MÁXIMO 3 días", Lte),
+        ("entrega en como mínimo 3 días", "como mínimo 3 días", Gte),
+        ("llega en como máximo 3 días", "como máximo 3 días", Lte),
     ] {
         let rows = temporal(text);
         assert!(!rows.is_empty(), "{text}: {rows:?}");

@@ -22,8 +22,6 @@ pub(super) fn cue_start(src: &str, toks: &[Span], base: &QueryAnalysis, value: S
 fn explicit_location(src: &str, toks: &[Span], place: Span) -> bool {
     let (Some((_, word)), prior, _) = prev_tokens(src, toks, place.start) else { return false };
     is_preposition(word)
-        || word.eq_ignore_ascii_case("en")
-        || word.eq_ignore_ascii_case("to")
         || word.eq_ignore_ascii_case("de") && prior.is_some_and(|(_, w)| w.eq_ignore_ascii_case("cerca"))
 }
 
