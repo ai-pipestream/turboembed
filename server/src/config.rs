@@ -428,6 +428,8 @@ impl Args {
         let (reload, profiles) = read.transpose()?.unzip();
         #[cfg(feature = "full")]
         let profiles = profiles.unwrap_or_default();
+        #[cfg(not(feature = "full"))]
+        let _ = profiles;
         if let Some(dir) = &bundle_dir {
             bundles::discover(dir, bundle_device, &mut models)?;
         }

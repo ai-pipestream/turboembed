@@ -43,6 +43,9 @@ fn a_comparator_head_is_no_place() {
         ("como mínimo 3 días", "como mínimo 3 días", Gte),
         ("como máximo 3 días", "como máximo 3 días", Lte),
         ("Como minimo 3 days", "Como minimo 3 days", Gte),
+        ("Como MÁXIMO 3 días", "Como MÁXIMO 3 días", Lte),
+        ("entrega en como mínimo 3 días", "como mínimo 3 días", Gte),
+        ("llega en como máximo 3 días", "como máximo 3 días", Lte),
     ] {
         let rows = temporal(text);
         assert!(!rows.is_empty(), "{text}: {rows:?}");
@@ -97,6 +100,9 @@ fn genuine_como_references_keep_their_place() {
     {
         assert_eq!(places(text), vec![place.to_owned()], "{text}");
     }
+    let rows = temporal("como minimo 3 days in Como");
+    assert_eq!(rows[0].0, "como minimo 3 days");
+    assert_eq!(rows[0].1, QueryComparisonOp::Gte);
     // The city beside an ordinary sentence keeps its pre-existing reading.
     assert_eq!(places("Como estas hoy"), vec!["Como".to_owned()]);
 }
@@ -148,5 +154,18 @@ fn a_place_before_a_mention_ending_in_despues_keeps_its_filter() {
         assert_eq!(rows.len(), 2, "{text}: {rows:?}");
         assert_eq!(rows[1].0, "hoy", "{text}: {rows:?}");
         assert!(!rows[0].0.contains(city), "{text}: {rows:?}");
+    }
+}
+
+#[test]
+fn a_location_phrase_protects_the_city_next_to_a_duration() {
+    for text in ["hotel near Como minimo 3 days", "hoteles cerca de Como mínimo 3 días", "hotel in Como minimo 3 days"]
+    {
+        let city = places(text);
+        assert_eq!(city.len(), 1, "{text}: {city:?}");
+        assert!(city[0].ends_with("Como"), "{text}: {city:?}");
+        let times = temporal(text);
+        assert_eq!(times.len(), 1, "{text}: {times:?}");
+        assert!(!times[0].0.contains("Como"), "{text}: {times:?}");
     }
 }
