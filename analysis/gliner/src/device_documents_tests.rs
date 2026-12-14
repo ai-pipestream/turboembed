@@ -178,6 +178,10 @@ fn same_entities(got: (Entities, crate::Decisions), want: &(Entities, crate::Dec
         (got.spans.columns(), &got.tokens, &got.kind),
         "{what}"
     );
+    assert_eq!(got.score.len(), want.score.len(), "{what}");
+    for (a, b) in want.score.iter().zip(&got.score) {
+        assert!((a - b).abs() < 1e-4, "{what}: score {a} alone, {b} in a run of documents");
+    }
 }
 
 /// The second window of a long document shares a run with the next

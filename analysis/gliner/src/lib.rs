@@ -238,7 +238,8 @@ impl Model {
         }
     }
 
-    /// Multi-document batch run failures recorded before per-document retry.
+    /// Multi-document batch run failures recorded before per-document retry,
+    /// counted since this model was loaded; nothing resets them.
     pub fn batch_run_telemetry(&self) -> BatchRunTelemetry {
         self.batch_telemetry.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }

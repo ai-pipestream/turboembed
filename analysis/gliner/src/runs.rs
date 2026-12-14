@@ -6,6 +6,13 @@
 //! windows together, immediately folds and drops each scored window, and
 //! finalizes every document whose windows have all completed before packing
 //! further documents.
+//!
+//! A failed run of several documents is retried a document at a time. The
+//! retries stop, and every unfinished document takes the error, only on a
+//! shared cause: the session became poisoned during this batch, or the
+//! first two documents retried both fail with the run's own error. One
+//! bad document whose error text repeats on its own retry is not enough,
+//! so the documents after it keep their results.
 
 use std::collections::VecDeque;
 
@@ -69,7 +76,9 @@ pub(crate) trait BatchDriver {
     /// Converts a scorer failure message into a document error.
     fn score_error(&mut self, detail: String) -> Self::Error;
 
-    /// Reports whether the underlying encoder session is poisoned or dead.
+    /// Reports whether the underlying encoder session is poisoned. The flag
+    /// may be sticky: the runner reads it before the batch and acts only on
+    /// a change during the batch.
     fn is_poisoned(&self) -> bool {
         false
     }
@@ -85,9 +94,15 @@ pub(crate) fn run_batch<D: BatchDriver>(driver: D) -> Vec<Result<D::Output, D::E
     Runner::new(driver).run()
 }
 
+/// Distinct documents whose own retry must fail with the run's error
+/// before the failure counts as shared rather than document-specific.
+const SHARED_FAILURE_DOCS: usize = 2;
+
 struct Runner<D: BatchDriver> {
     driver: D,
     limit: usize,
+    /// The session's poison flag before the first run of this batch.
+    poisoned_before: bool,
     next_doc: usize,
     pending: VecDeque<(usize, D::Window)>,
     remaining: Vec<usize>,
@@ -99,9 +114,11 @@ impl<D: BatchDriver> Runner<D> {
     fn new(driver: D) -> Self {
         let n = driver.doc_count();
         let limit = driver.batch_limit().max(1);
+        let poisoned_before = driver.is_poisoned();
         Self {
             driver,
             limit,
+            poisoned_before,
             next_doc: 0,
             pending: VecDeque::with_capacity(limit),
             remaining: vec![0; n],
@@ -196,6 +213,12 @@ impl<D: BatchDriver> Runner<D> {
         }
     }
 
+    /// Whether the session became poisoned during this batch. A flag that
+    /// was already set before the first run says nothing about this one.
+    fn newly_poisoned(&self) -> bool {
+        !self.poisoned_before && self.driver.is_poisoned()
+    }
+
     fn checked_score(&mut self, packed: &[&PackedInput]) -> Result<Vec<Vec<Candidate>>, String> {
         let scored = self.driver.score(packed)?;
         if scored.len() != packed.len() {
@@ -204,13 +227,14 @@ impl<D: BatchDriver> Runner<D> {
         Ok(scored)
     }
 
-    /// Handles a failed run, returning `true` when a poisoned session or
-    /// repeated first-retry failure aborts all remaining documents.
+    /// Handles a failed run, returning `true` when a newly poisoned session
+    /// or a run error that the first [`SHARED_FAILURE_DOCS`] retried
+    /// documents each repeat aborts all remaining documents.
     fn retry_failed_run(&mut self, run: Vec<(usize, D::Window)>, batch_error: String) -> bool {
         let first_doc = run[0].0;
         if run.iter().all(|&(d, _)| d == first_doc) {
             drop(run);
-            if self.driver.is_poisoned() {
+            if self.newly_poisoned() {
                 self.abort_remaining(&batch_error);
                 return true;
             }
@@ -218,13 +242,15 @@ impl<D: BatchDriver> Runner<D> {
             return false;
         }
         self.driver.record_batch_error(&batch_error);
-        if self.driver.is_poisoned() {
+        if self.newly_poisoned() {
             drop(run);
             self.abort_remaining(&batch_error);
             return true;
         }
         let mut rest = run.into_iter().peekable();
-        let mut first_retry = true;
+        // How many of the leading retries failed with the run's own error;
+        // `None` once one retry did not, so later failures stay per document.
+        let mut repeats = Some(0);
         while let Some((doc, first_window)) = rest.next() {
             let mut own = vec![first_window];
             while let Some((_, w)) = rest.next_if(|(next_doc, _)| *next_doc == doc) {
@@ -236,13 +262,15 @@ impl<D: BatchDriver> Runner<D> {
             };
             match result {
                 Ok(scored) => {
+                    repeats = None;
                     for (window, candidates) in own.into_iter().zip(scored) {
                         self.complete_window(doc, window, candidates);
                     }
                 }
                 Err(retry_error) => {
                     drop(own);
-                    if self.driver.is_poisoned() || (first_retry && retry_error == batch_error) {
+                    repeats = repeats.filter(|_| retry_error == batch_error).map(|n| n + 1);
+                    if self.newly_poisoned() || repeats == Some(SHARED_FAILURE_DOCS) {
                         drop(rest);
                         self.abort_remaining(&retry_error);
                         return true;
@@ -250,7 +278,6 @@ impl<D: BatchDriver> Runner<D> {
                     self.fail_doc(doc, retry_error);
                 }
             }
-            first_retry = false;
         }
         false
     }

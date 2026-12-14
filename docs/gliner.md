@@ -574,8 +574,11 @@ a run, not the model's limit:
   keeps its own error and takes no rows. A run of several documents'
   windows that fails is recorded on `batch_run_telemetry` and run again
   a document at a time so a document-specific failure falls on the
-  document that causes it, stopping if the session is poisoned or the
-  first retry fails with the same error. The analyzer hands a step
+  document that causes it. The retries stop, and every unfinished
+  document takes the error, only when the session became poisoned
+  during the call or the first two documents retried both fail with the
+  run's own error; one bad document whose error repeats on its own
+  retry leaves the others whole. The analyzer hands a step
   every document of `Analyzer::run` at once, so a library caller that
   analyzes a slice of documents gets these runs. The server's
   `turbo:gliner` step is reached only through the progressive call,

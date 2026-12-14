@@ -281,9 +281,10 @@ fn tracked_pack(sizes: &[u32]) -> impl FnMut(usize, &Rc<LiveCounter>) -> Result<
     }
 }
 
-fn eager_names(sizes: &[u32], limit: usize) -> Vec<Result<Vec<usize>, String>> {
-    let docs = documents(sizes);
-    score_documents(&refs(&docs), limit, |run| Ok(named(run))).iter().map(names).collect()
+/// Each document's window names when every window scores, built from
+/// `sizes` alone so the lazy runner is not checked against itself.
+fn window_names(sizes: &[u32]) -> Vec<Result<Vec<usize>, String>> {
+    documents(sizes).iter().map(|d| Ok(d.iter().map(|w| w.ids[0] as usize).collect())).collect()
 }
 
 #[test]
@@ -296,7 +297,7 @@ fn lazy_packing_bounds_peak_live_windows_and_finishes_documents_early() {
 
     let mut batch = ScriptedBatch::new(sizes.len(), limit, tracked_pack(&sizes), |run, _| Ok(named(run)));
     let got = run_batch(&mut batch);
-    assert_eq!(got, eager_names(&sizes, limit));
+    assert_eq!(got, window_names(&sizes));
     assert_eq!(batch.counter.alive.get(), 0, "all packed windows dropped");
     assert!(
         batch.counter.peak.get() <= limit + max_doc,
@@ -323,7 +324,7 @@ fn lazy_packing_handles_empty_batches_zero_window_documents_and_pack_refusals() 
     let max_doc = 4;
     let mut sparse = ScriptedBatch::new(sizes.len(), limit, tracked_pack(&sizes), |run, _| Ok(named(run)));
     let got = run_batch(&mut sparse);
-    assert_eq!(got, eager_names(&sizes, limit));
+    assert_eq!(got, window_names(&sizes));
     assert!(sparse.counter.peak.get() <= limit + max_doc);
     assert_eq!(sparse.counter.alive.get(), 0);
 
@@ -367,7 +368,7 @@ fn lazy_packing_streams_single_oversized_document_and_unit_batch_limit() {
         let max_doc = 11;
         let mut batch = ScriptedBatch::new(sizes.len(), limit, tracked_pack(sizes), |run, _| Ok(named(run)));
         let got = run_batch(&mut batch);
-        assert_eq!(got, eager_names(sizes, limit));
+        assert_eq!(got, window_names(sizes));
         assert!(batch.counter.peak.get() <= limit + max_doc);
         assert_eq!(batch.counter.alive.get(), 0);
     }
@@ -381,7 +382,7 @@ fn lazy_packing_streams_single_oversized_document_and_unit_batch_limit() {
             Ok(named(run))
         });
         let got = run_batch(&mut batch);
-        assert_eq!(got, eager_names(&sizes, 1));
+        assert_eq!(got, window_names(&sizes));
         assert_eq!(batch.counter.peak.get(), max_doc);
         assert!(batch.counter.peak.get() <= 1 + max_doc);
         assert_eq!(batch.counter.alive.get(), 0);
@@ -389,12 +390,12 @@ fn lazy_packing_streams_single_oversized_document_and_unit_batch_limit() {
 }
 
 #[test]
-fn an_always_failing_scorer_calls_the_batch_once_and_the_first_document_once() {
+fn an_always_failing_scorer_calls_the_batch_once_and_the_first_two_documents_once() {
     let sizes = [1, 2, 1, 1, 2, 1];
     let mut batch =
         ScriptedBatch::new(sizes.len(), 4, tracked_pack(&sizes), |_, _| Err("cuda device 0: device lost".into()));
     let got = run_batch(&mut batch);
-    assert_eq!(batch.score_calls, 2, "one multi-document call plus one first-document retry");
+    assert_eq!(batch.score_calls, 3, "one multi-document call plus two single-document retries");
     let scores: Vec<_> = batch
         .steps
         .iter()
@@ -403,7 +404,7 @@ fn an_always_failing_scorer_calls_the_batch_once_and_the_first_document_once() {
             _ => None,
         })
         .collect();
-    assert_eq!(scores, [vec![1, 2, 3, 4], vec![1]]);
+    assert_eq!(scores, [vec![1, 2, 3, 4], vec![1], vec![2, 3]]);
     assert!(!batch.steps.contains(&Step::Pack(3)), "later documents are not packed after device fast-fail");
     assert!(got.iter().all(|r| r == &Err("cuda device 0: device lost".into())));
     assert_eq!(
@@ -418,7 +419,7 @@ fn an_always_failing_scorer_calls_the_batch_once_and_the_first_document_once() {
         if run[0].ids[0] >= 4 { Err("device lost on run 2".into()) } else { Ok(named(run)) }
     });
     let got = run_batch(&mut later);
-    assert_eq!(later.score_calls, 3, "run 1 succeeded, run 2 failed once and retried once");
+    assert_eq!(later.score_calls, 4, "run 1 succeeded, run 2 failed once and retried twice");
     assert_eq!(got[0], Ok(vec![1]));
     assert_eq!(got[1], Ok(vec![2, 3]));
     assert!(got[2..].iter().all(|r| r == &Err("device lost on run 2".into())));
@@ -482,4 +483,61 @@ fn batch_only_and_single_bad_document_failures_record_telemetry_and_isolate_retr
     assert_eq!(isolated.telemetry.failed_runs, 1);
     assert_eq!(isolated.telemetry.first_error.as_deref(), Some("non-finite span logit"));
     assert_eq!(isolated.counter.alive.get(), 0);
+}
+
+/// Fails every run that holds window `bad` with one constant message, as
+/// a document-specific error such as a non-finite head score does.
+fn fails_with_window(bad: u32) -> impl FnMut(&[&PackedInput], &Cell<bool>) -> Result<Vec<Vec<Candidate>>, String> {
+    move |run, _| {
+        if run.iter().any(|p| p.ids[0] == bad) { Err("gliner non-finite span score".into()) } else { Ok(named(run)) }
+    }
+}
+
+#[test]
+fn a_bad_first_document_whose_error_repeats_on_retry_keeps_later_documents() {
+    let bad = || Err("gliner non-finite span score".to_owned());
+
+    let sizes = [1, 1, 1, 1];
+    let mut first_in_batch = ScriptedBatch::new(sizes.len(), 4, tracked_pack(&sizes), fails_with_window(1));
+    let got = run_batch(&mut first_in_batch);
+    assert_eq!(got, [bad(), Ok(vec![2]), Ok(vec![3]), Ok(vec![4])]);
+    assert_eq!(first_in_batch.score_calls, 5, "one run plus one retry per document");
+    assert_eq!(first_in_batch.counter.alive.get(), 0);
+
+    // The bad document opens the second run: the documents after that run
+    // are still packed and scored, not failed unpacked.
+    let sizes = [1, 1, 1, 1, 1, 1];
+    let mut first_in_later_run = ScriptedBatch::new(sizes.len(), 2, tracked_pack(&sizes), fails_with_window(3));
+    let got = run_batch(&mut first_in_later_run);
+    assert_eq!(got, [Ok(vec![1]), Ok(vec![2]), bad(), Ok(vec![4]), Ok(vec![5]), Ok(vec![6])]);
+    assert!(first_in_later_run.steps.contains(&Step::Pack(5)));
+    assert_eq!(first_in_later_run.counter.alive.get(), 0);
+
+    // An empty document beside the bad one keeps its own empty result.
+    let sizes = [1, 1, 0, 1];
+    let mut with_empty = ScriptedBatch::new(sizes.len(), 2, tracked_pack(&sizes), fails_with_window(1));
+    let got = run_batch(&mut with_empty);
+    assert_eq!(got, [bad(), Ok(vec![2]), Ok(Vec::new()), Ok(vec![3])]);
+}
+
+#[test]
+fn a_poison_flag_set_before_the_batch_does_not_abort_it() {
+    let sizes = [1, 1, 1, 1];
+    let mut isolated = ScriptedBatch::new(sizes.len(), 4, tracked_pack(&sizes), fails_with_window(2));
+    isolated.poisoned.set(true);
+    let got = run_batch(&mut isolated);
+    assert_eq!(got, [Ok(vec![1]), Err("gliner non-finite span score".into()), Ok(vec![3]), Ok(vec![4])]);
+
+    // A single-document run that fails keeps the error on that document.
+    let mut single = ScriptedBatch::new(sizes.len(), 1, tracked_pack(&sizes), fails_with_window(1));
+    single.poisoned.set(true);
+    let got = run_batch(&mut single);
+    assert_eq!(got, [Err("gliner non-finite span score".into()), Ok(vec![2]), Ok(vec![3]), Ok(vec![4])]);
+
+    // A dead device still stops after the first two document retries.
+    let mut dead = ScriptedBatch::new(sizes.len(), 4, tracked_pack(&sizes), |_, _| Err("device lost".into()));
+    dead.poisoned.set(true);
+    let got = run_batch(&mut dead);
+    assert_eq!(dead.score_calls, 3);
+    assert!(got.iter().all(|r| r == &Err("device lost".into())));
 }

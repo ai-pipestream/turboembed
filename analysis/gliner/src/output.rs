@@ -151,7 +151,10 @@ impl GlinerAnnotator {
         Ok(ev)
     }
 
-    /// Multi-document batch run failures recorded before per-document retry.
+    /// Multi-document batch run failures recorded before per-document retry,
+    /// counted over the model's whole life (shared by every annotator on the
+    /// same [`Model`]). An open-span engine runs no cross-document batches,
+    /// so it always reports the default.
     pub fn batch_run_telemetry(&self) -> BatchRunTelemetry {
         match &self.engine {
             Engine::Deberta(model) => model.batch_run_telemetry(),
@@ -272,7 +275,12 @@ impl BatchDriver for DebertaBatch<'_, '_> {
     }
 
     fn score(&mut self, packed: &[&PackedInput]) -> Result<Vec<Vec<Candidate>>, String> {
-        self.model.score_batch_for(packed, &self.annotator.schema, Some(self.annotator.schema.threshold()), &mut self.work)
+        self.model.score_batch_for(
+            packed,
+            &self.annotator.schema,
+            Some(self.annotator.schema.threshold()),
+            &mut self.work,
+        )
     }
 
     fn score_error(&mut self, detail: String) -> Error {
