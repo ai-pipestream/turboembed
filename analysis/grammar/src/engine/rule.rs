@@ -330,6 +330,12 @@ pub trait Grammar: Send + Sync + 'static {
         true
     }
 
+    /// Reserve an atomic mention before longer candidates can absorb it.
+    /// The usual longest-first ordering applies within each group.
+    fn select_time_first(&self, _node: &super::chart::Node, _ctx: &Ctx<'_>) -> bool {
+        false
+    }
+
     /// Interpret neighbouring time mentions after selection, in source order.
     /// A grammar may refine their values while preserving the matched nodes
     /// and source spans. The default leaves each reading independent.
