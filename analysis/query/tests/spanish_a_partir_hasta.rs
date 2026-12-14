@@ -86,3 +86,41 @@ fn a_partir_reads_as_desde_does() {
         }
     }
 }
+
+/// A full-date range with a clock after it stays whole: the surface starts
+/// at `a partir`, `partir` stays out of free text, and the bounds and free
+/// text match the `desde` reading.
+#[test]
+fn a_partir_de_a_date_until_a_date_with_a_clock_reads_as_desde_does() {
+    let mut wrong = Vec::new();
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (from, since) in [
+            (
+                "a partir del 1 de julio hasta el 3 de julio de 2027 a las 5",
+                "desde el 1 de julio hasta el 3 de julio de 2027 a las 5",
+            ),
+            (
+                "a partir del 1 de julio hasta el 3 de julio de 2027 a las 17h",
+                "desde el 1 de julio hasta el 3 de julio de 2027 a las 17h",
+            ),
+            (
+                "a partir del 30 de diciembre hasta el 2 de enero de 2027 a las 5",
+                "desde el 30 de diciembre hasta el 2 de enero de 2027 a las 5",
+            ),
+        ] {
+            let bounds = |query| {
+                let (rows, free) = rows(&analyzer, query);
+                (rows.iter().map(|r| (r.1, r.2, r.3)).collect::<Vec<_>>(), free, rows)
+            };
+            let (got, free, rows) = bounds(from);
+            let (want, want_free, _) = bounds(since);
+            if (&got, &free) != (&want, &want_free) || !rows.iter().any(|r| r.0.starts_with("a partir del")) {
+                wrong.push(format!(
+                    "{language} {from:?}\n  got:  {rows:?} free {free:?}\n  want: {want:?} free {want_free:?}"
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}

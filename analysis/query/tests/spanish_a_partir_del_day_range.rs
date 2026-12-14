@@ -89,3 +89,31 @@ fn a_partir_del_reads_as_desde_does() {
         }
     }
 }
+
+/// A clock after the range leaves the range whole: the surface starts at
+/// `a partir`, `partir` stays out of free text, and the bounds and free
+/// text match the `desde` reading.
+#[test]
+fn a_partir_del_a_day_range_with_a_clock_reads_as_desde_does() {
+    let mut wrong = Vec::new();
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (a_partir, desde) in [
+            ("a partir del 1 al 3 de julio a las 5", "desde 1 a 3 de julio a las 5"),
+            ("a partir del 1 al 3 de enero a las 17h", "desde 1 a 3 de enero a las 17h"),
+        ] {
+            let bounds = |query| {
+                let (rows, free) = rows(&analyzer, query);
+                (rows.iter().map(|r| (r.1, r.2, r.3)).collect::<Vec<_>>(), free, rows)
+            };
+            let (got, free, rows) = bounds(a_partir);
+            let (want, want_free, _) = bounds(desde);
+            if (&got, &free) != (&want, &want_free) || !rows.iter().any(|r| r.0.starts_with("a partir del")) {
+                wrong.push(format!(
+                    "{language} {a_partir:?}\n  got:  {rows:?} free {free:?}\n  want: {want:?} free {want_free:?}"
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
