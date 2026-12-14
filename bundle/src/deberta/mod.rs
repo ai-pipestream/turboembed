@@ -6,7 +6,7 @@ mod core_bundle;
 mod files;
 use crate::Result;
 pub use config::{agrees, architecture, check_profile, from_huggingface};
-pub use core_bundle::{TENSOR_ROLES, verify_core_package, write_core_bundle};
+pub use core_bundle::{TENSOR_ROLES, tokenizer_manifest, verify_core_package, write_core_bundle};
 pub use files::convert_files;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::Path};

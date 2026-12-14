@@ -160,6 +160,19 @@ states and no flag gives is an error naming it:
   `tokenizer_config.json`, `special_tokens_map.json` and `config.json`'s
   `pad_token_id`, each under the id and flags `tokenizer.json` gives it.
   `--mask-token` names a mask token no file names (xlm-roberta-base).
+- for DeBERTa-v2, `tokenizer` from `spm.model` whenever the checkpoint
+  has one, carried unchanged and run as SentencePiece runs it: the block
+  `turbo-bundle deberta-convert` writes. Published DeBERTa-v3
+  checkpoints ship only `spm.model`, and `save_pretrained` writes it
+  beside `tokenizer.json`, which is then never read: the `tokenizer.json`
+  transformers converts for DeBERTa-v3 strips the text before the
+  character map, an order SentencePiece does not run, and without
+  `spm.model` it is refused. What DeBERTa's tokenizer does besides
+  SentencePiece is refused by name: `do_lower_case` or `split_by_punct`
+  true, a role token that is not the model's piece, and an added token
+  that is not one of its pieces, except the mask token, which an
+  embedding never writes. As in SentencePiece, a special token written
+  in the text is its characters, not the token.
 - `embed` from the sentence-transformers files: `modules.json` must be
   Transformer, Pooling and optionally Normalize (a Dense or other module
   is refused), one pooling mode of `cls`, `mean` or `lasttoken`,
@@ -195,11 +208,14 @@ be absent or empty, and `<bundle-dir>.recipe.json` absent. The derived
 recipe, with the SHA-256 of every file read, is written to
 `<bundle-dir>.recipe.json` before the bundle moves into place.
 
-On the small BERT, ModernBERT and nomic-bert checkpoints in testdata
-the import gives the hand-sealed bundles' manifests, with vectors
-within 1e-5 of the upstream pipeline's, and the registered encoders'
-checkpoint files give their recipes' manifests field by field
-(`bundle/tests/import.rs`).
+On the small BERT, ModernBERT, nomic-bert and DeBERTa checkpoints in
+testdata the import gives the hand-sealed bundles' manifests, with
+vectors within 1e-5 of the upstream pipeline's, and the registered
+encoders' checkpoint files give their recipes' manifests field by field
+(`bundle/tests/import.rs`). The small DeBERTa's hand-sealed tokenizer is
+WordPiece; with a SentencePiece model in DeBERTa-v3's piece layout in
+its place, it imports with `deberta-convert`'s tokenizer block
+(`bundle/tests/import/spm.rs`).
 
 ## Recipes
 

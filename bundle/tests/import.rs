@@ -2,7 +2,8 @@
 //! checkpoint"): checkpoint directories made into sealed bundles with no
 //! hand-written recipe. The small BERT, ModernBERT, nomic-bert and
 //! DeBERTa-v2 checkpoints in testdata import as their hand-sealed
-//! bundles, with vectors that agree with the upstream pipeline's; the
+//! bundles, with vectors that agree with the upstream pipeline's, and a
+//! DeBERTa that ships spm.model imports from it; the
 //! registered encoders' checkpoint files derive their recipes' manifests
 //! field by field; every weights form gives the same bundle; and what the
 //! import cannot state from the files is refused with nothing written.
@@ -16,5 +17,7 @@ mod forms;
 mod refusals;
 #[path = "import/registered.rs"]
 mod registered;
+#[path = "import/spm.rs"]
+mod spm;
 #[path = "import/tiny.rs"]
 mod tiny;

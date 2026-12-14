@@ -57,7 +57,9 @@ fn tensor_names() -> Value {
     Value::Object(TENSOR_ROLES.iter().map(|(role, name)| ((*role).to_owned(), (*name).into())).collect())
 }
 
-fn tokenizer_manifest(sp: &SentencePiece) -> Result<Value> {
+/// The `tokenizer` block of a DeBERTa SentencePiece model, `spm.model`
+/// carried unchanged: its unknown, padding and `[CLS]`/`[SEP]` pieces.
+pub fn tokenizer_manifest(sp: &SentencePiece) -> Result<Value> {
     let algorithm = match sp.algorithm() {
         Algorithm::Unigram => "unigram",
         Algorithm::Bpe => "bpe",

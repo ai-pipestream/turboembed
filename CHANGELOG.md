@@ -526,7 +526,10 @@ commit before them must be regenerated where a line says
   by the reader the seal checks a DeBERTa recipe with, each switch the
   DeBERTa kernels do not compute refused by its key, and the tensor
   names from the weights, under a `deberta.` prefix when a task class
-  saved them; the small DeBERTa imports as `testdata/tiny-deberta-bundle`
+  saved them, and the tokenizer from `spm.model` when the checkpoint has
+  one (the SentencePiece model DeBERTa's own tokenizer runs, the only
+  tokenizer file published DeBERTa-v3 checkpoints ship); the small
+  DeBERTa imports as `testdata/tiny-deberta-bundle`
   (docs/setup/bundles.md, Importing a checkpoint, #3846).
 - The ModernBERT and nomic-bert families in the bundle format and
   `turbo_backend.h`: rotary positions, sliding-window attention, gated
