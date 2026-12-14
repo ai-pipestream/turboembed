@@ -6,11 +6,46 @@ mod error;
 #[cfg(feature = "full")]
 pub(crate) mod gliner;
 /// The light build serves no GLiNER or relation package: a registration
-/// is loaded when its bundle is.
+/// is loaded when its bundle is, and a package is refused by the build's
+/// name, as a full-only flag is.
 #[cfg(not(feature = "full"))]
 pub(crate) mod gliner {
-    pub(crate) fn is_loaded(m: &super::Served) -> bool {
+    use super::{Failure, LoadError, PackageKind, Served, TURBO_E_UNSUPPORTED_TASK};
+
+    pub(crate) fn is_loaded(m: &Served) -> bool {
         m.loaded.get().is_some()
+    }
+
+    pub(super) fn refuse(m: &Served) -> Result<(), LoadError> {
+        let kind = match PackageKind::at(std::path::Path::new(&m.config.bundle)) {
+            Some(PackageKind::Gliner) => "a GLiNER package",
+            Some(PackageKind::Gliner2) => "a GLiNER2 package",
+            None => return Ok(()),
+        };
+        let what = format!("{}: {kind}", m.config.bundle);
+        let failure = Failure::new(TURBO_E_UNSUPPORTED_TASK, 0, crate::config::lite_refusal(&what));
+        Err(LoadError { model: m.name.clone(), call: "turbo_model_load", failure, fields: &[] })
+    }
+}
+
+/// The head package a bundle directory holds, by the files that mark it:
+/// a GLiNER package's `gliner.json`, or a GLiNER2 package's tokens beside
+/// its DeBERTa encoder. Both builds read a directory the same way.
+#[derive(Clone, Copy)]
+pub(crate) enum PackageKind {
+    Gliner,
+    Gliner2,
+}
+
+impl PackageKind {
+    pub(crate) fn at(path: &std::path::Path) -> Option<Self> {
+        if path.join("gliner.json").is_file() {
+            Some(Self::Gliner)
+        } else if path.join("added_tokens.json").is_file() && path.join("encoder/deberta.json").is_file() {
+            Some(Self::Gliner2)
+        } else {
+            None
+        }
     }
 }
 mod lifecycle;
@@ -422,6 +457,8 @@ impl State {
         if gliner::load(self, m)? {
             return Ok(());
         }
+        #[cfg(not(feature = "full"))]
+        gliner::refuse(m)?;
         let fail = |call: &'static str, fields: &'static [&'static str]| {
             let model = m.name.clone();
             move |failure: Failure| LoadError { model, call, failure, fields }
