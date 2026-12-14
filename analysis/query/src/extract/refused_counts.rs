@@ -12,7 +12,9 @@
 
 use turbo_analysis::{Document, Span};
 
-use crate::lang_model::{is_despues, with_lowercase};
+use super::refused_shifts::{has_fraction, is_amount, is_relation, is_relation_link};
+use crate::lang_model::with_lowercase;
+use crate::refused_comparison::is_length_word;
 use crate::model::QueryFilter;
 use crate::one_pass_filters::source_word_spans;
 
@@ -20,33 +22,12 @@ use crate::one_pass_filters::source_word_spans;
 /// days`, `3 días hábiles`.
 const MAX_LENGTH_WORDS: usize = 4;
 
-/// A written amount: `3`, `1.5`, `0,001`.
-fn is_amount(word: &str) -> bool {
-    word.bytes().any(|b| b.is_ascii_digit()) && word.bytes().all(|b| b.is_ascii_digit() || b == b'.' || b == b',')
-}
-
-/// Whether the text holds a written fraction, a digit, a decimal mark
-/// and a digit: `1.5`, `0,001`.
-fn has_fraction(text: &str) -> bool {
-    text.as_bytes().windows(3).any(|w| w[0].is_ascii_digit() && matches!(w[1], b'.' | b',') && w[2].is_ascii_digit())
-}
-
-/// The word that moves the counted day: `from today`, `después de hoy`,
-/// `na vandaag`, `ago`.
-fn is_relation(lower: &str) -> bool {
-    matches!(lower, "after" | "before" | "from" | "ago" | "antes" | "na" | "voor" | "vanaf") || is_despues(lower)
-}
-
-/// A word between a relation and its day: `después de hoy`, `after the
-/// 2026-07-01`.
-fn is_relation_link(lower: &str) -> bool {
-    matches!(lower, "de" | "del" | "the" | "el" | "la" | "het")
-}
-
-/// A word of a length in days or longer: `3 working days`, `3 días
-/// hábiles`. A clock length is always exact, so it is no part of one.
-fn is_length_word(lower: &str) -> bool {
-    is_inexact_unit(lower) || day_unit_seconds(lower).is_some()
+/// A word of a length after its upper count: a word of a length that
+/// moves a day ([`is_length_word`]) or a unit whose fraction has no exact
+/// length (`3 trimestres`). A clock length is always exact, so the
+/// refusal never takes one.
+fn is_count_length_word(lower: &str) -> bool {
+    is_length_word(lower) || is_inexact_unit(lower)
 }
 
 /// The word between two counts: `1.5 to 3`, `1,5 a 3`, `1,5 tot 3`.
@@ -155,7 +136,7 @@ fn pair_at<'s>(src: &'s str, toks: &[Span], upper: usize) -> Option<(usize, [&'s
 /// de hoy`), the end of `ago`, or the end of the length after `hace`.
 fn move_end(src: &str, toks: &[Span], first: usize, upper: usize) -> Option<(usize, u32)> {
     let is = |k: usize, f: fn(&str) -> bool| toks.get(k).is_some_and(|t| with_lowercase(&src[t.range()], f));
-    let length = (upper + 1..toks.len()).take(MAX_LENGTH_WORDS).take_while(|&k| is(k, is_length_word));
+    let length = (upper + 1..toks.len()).take(MAX_LENGTH_WORDS).take_while(|&k| is(k, is_count_length_word));
     let unit = length.last()?;
     if is(first, |w| w == "hace") {
         return Some((unit, toks[unit].end));

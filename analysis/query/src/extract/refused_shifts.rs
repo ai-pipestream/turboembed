@@ -37,13 +37,15 @@ use super::written_amounts::{Amount, amount_before, halved_amount, is_vulgar, jo
 /// business days`, `1,5 días hábiles`.
 const MAX_PART_WORDS: usize = 3;
 
-fn is_relation(lower: &str) -> bool {
+/// The word that moves a day by a length: `after today`, `después de
+/// hoy`, `na vandaag`, `3 months ago`.
+pub(super) fn is_relation(lower: &str) -> bool {
     matches!(lower, "after" | "before" | "from" | "ago" | "antes" | "na" | "voor" | "vanaf") || is_despues(lower)
 }
 
 /// A word between a relation and its day: `después de hoy`, `after the
 /// 2026-07-01`, `después de la navidad`.
-fn is_relation_link(lower: &str) -> bool {
+pub(super) fn is_relation_link(lower: &str) -> bool {
     matches!(lower, "de" | "del" | "the" | "el" | "la" | "het")
 }
 
@@ -170,6 +172,18 @@ fn is_comparison(cue: &str, link: &str) -> bool {
         (cue, link),
         ("less" | "more", "than") | ("menos" | "más" | "mas", "de") | ("minder" | "meer" | "langer", "dan")
     )
+}
+
+/// A written amount: `3`, `1.5`, `0,001`.
+pub(super) fn is_amount(word: &str) -> bool {
+    word.bytes().any(|b| b.is_ascii_digit()) && word.bytes().all(|b| b.is_ascii_digit() || b == b'.' || b == b',')
+}
+
+/// Whether the text holds a written fraction, a digit, a decimal mark
+/// and a digit: `1.5`, `0,001`. A whole length moves a day exactly, so
+/// only a fraction can be refused.
+pub(super) fn has_fraction(text: &str) -> bool {
+    text.as_bytes().windows(3).any(|w| w[0].is_ascii_digit() && matches!(w[1], b'.' | b',') && w[2].is_ascii_digit())
 }
 
 /// Whether the grammar has a rule for the comparison `cue link` moving a
