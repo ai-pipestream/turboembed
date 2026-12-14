@@ -59,7 +59,7 @@ async fn a_zoo_bundle_named_by_id_is_fetched_verified_then_served_offline() {
     let online = catalog(&home, index.clone(), ToLoopback::new(BASE, &server));
     let (dir, first) = serve_and_embed(&by(&online, &[], &net, None, false), MODEL).await;
     assert_eq!(server.gets(), FILES.len(), "every file once");
-    assert_eq!(dir, home.join("artifacts/tiny-static").to_string_lossy());
+    assert_eq!(dir, home.join("artifacts").join("tiny-static").to_string_lossy());
     drop(server);
 
     // The second start reads the cache and verifies it, with no transport.
@@ -78,7 +78,7 @@ fn bytes_that_are_not_the_entrys_are_never_kept() {
     let cat = catalog(&home, index, ToLoopback::new(BASE, &server));
     let e = by(&cat, &[], &Unreachable::default(), None, false).resolve("tiny-static").unwrap_err();
     assert!(e.contains("tokenizer.json") && e.contains("size"), "{e}");
-    assert!(!home.join("artifacts/tiny-static/tokenizer.json").exists());
+    assert!(!home.join("artifacts").join("tiny-static").join("tokenizer.json").exists());
 }
 
 #[test]
