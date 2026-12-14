@@ -1,0 +1,117 @@
+//! A decade named through its noun reads as the decade: Spanish `la
+//! década de los 90`, `la década del noventa`, `el decenio de 1990`, and
+//! Dutch `het decennium 1990`, `het decennium van de jaren 90`. A year
+//! that names no decade keeps its year reading.
+
+use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+
+type Row = (String, QueryComparisonOp, Option<i64>, Option<i64>);
+
+fn analyzer(lang: &str) -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder()
+        .with_default_language(lang)
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap()
+}
+
+fn local(s: &str) -> i64 {
+    DateTime::parse(s).unwrap().local_seconds()
+}
+
+/// Every temporal filter of `query`, and the free text left over.
+fn temporal(analyzer: &OnePassQueryAnalyzer, query: &str) -> (Vec<Row>, String) {
+    let plan = analyzer.analyze(query).unwrap();
+    let rows = plan
+        .filters
+        .iter()
+        .filter_map(|f| match &f.payload {
+            StructuredFilterPayload::Temporal(t) => {
+                assert_eq!(&query[f.span.range()], f.surface, "{query}");
+                Some((f.surface.clone(), f.comparison, t.start_epoch_seconds, t.end_epoch_seconds))
+            }
+            _ => None,
+        })
+        .collect();
+    (rows, plan.free_text)
+}
+
+fn check(langs: &[&str], cases: &[(&str, &str, QueryComparisonOp, (Option<i64>, Option<i64>))]) {
+    let mut misses = Vec::new();
+    for lang in langs {
+        let analyzer = analyzer(lang);
+        for &(query, surface, op, (start, end)) in cases {
+            let want = vec![(surface.to_string(), op, start, end)];
+            let (got, free) = temporal(&analyzer, query);
+            if got != want {
+                misses.push(format!("{lang} {query:?}: got {got:?} free {free:?}, want {want:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "\n{}", misses.join("\n"));
+}
+
+fn nineties() -> (Option<i64>, Option<i64>) {
+    (Some(local("1990-01-01T00:00")), Some(local("2000-01-01T00:00")))
+}
+
+#[test]
+fn a_spanish_decade_through_its_noun_reads_as_the_decade() {
+    use QueryComparisonOp::{Gte, Lt, Range};
+    let n = nineties();
+    let eighties = (Some(local("1980-01-01T00:00")), Some(local("1990-01-01T00:00")));
+    check(
+        &["es", "en"],
+        &[
+            ("la década de los 90", "década de los 90", Range, n),
+            ("la década de los noventa", "década de los noventa", Range, n),
+            ("la década de los ochenta", "década de los ochenta", Range, eighties),
+            ("la década del 90", "década del 90", Range, n),
+            ("la década del noventa", "década del noventa", Range, n),
+            ("la década de 90", "década de 90", Range, n),
+            ("la decada de los 90", "decada de los 90", Range, n),
+            ("La Década De Los Noventa", "Década De Los Noventa", Range, n),
+            ("la década de los 90.", "década de los 90", Range, n),
+            ("la década de los\n90", "década de los\n90", Range, n),
+            ("el decenio de 1990", "decenio de 1990", Range, n),
+            ("el decenio de los 90", "decenio de los 90", Range, n),
+            ("el decenio de los noventa", "decenio de los noventa", Range, n),
+            ("el decenio del 80", "decenio del 80", Range, eighties),
+            ("antes de la década de los 90", "antes de la década de los 90", Lt, (None, n.0)),
+            ("desde el decenio de 1990", "desde el decenio de 1990", Gte, (n.0, None)),
+        ],
+    );
+}
+
+#[test]
+fn a_dutch_decade_through_its_noun_reads_as_the_decade() {
+    use QueryComparisonOp::Range;
+    let n = nineties();
+    check(
+        &["nl"],
+        &[
+            ("het decennium 1990", "het decennium 1990", Range, n),
+            ("het decennium van 1990", "het decennium van 1990", Range, n),
+            ("decennium 1990", "decennium 1990", Range, n),
+            ("Het Decennium 1990", "Het Decennium 1990", Range, n),
+            ("het decennium van de jaren 90", "het decennium van de jaren 90", Range, n),
+            ("het decennium van de jaren negentig", "het decennium van de jaren negentig", Range, n),
+            ("het decennium van de jaren '90", "het decennium van de jaren '90", Range, n),
+        ],
+    );
+}
+
+/// A year that names no decade, or a plural noun, keeps the year reading.
+#[test]
+fn a_year_that_names_no_decade_stays_a_year() {
+    use QueryComparisonOp::Range;
+    let y = |a: &str, b: &str| (Some(local(a)), Some(local(b)));
+    check(
+        &["es"],
+        &[
+            ("el decenio de 1995", "1995", Range, y("1995-01-01T00:00", "1996-01-01T00:00")),
+            ("las décadas de 1990", "1990", Range, y("1990-01-01T00:00", "1991-01-01T00:00")),
+            ("la década de los 1990", "1990", Range, y("1990-01-01T00:00", "1991-01-01T00:00")),
+        ],
+    );
+}
