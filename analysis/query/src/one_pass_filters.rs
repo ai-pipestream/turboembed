@@ -39,7 +39,15 @@ pub(crate) fn build_structured_filters(
             FilterKind::Temporal(t) => {
                 // A cue word inside an earlier mention (`3 horas después`
                 // before `de hoy`) belongs to it and cues nothing here.
-                let floor = base.filters.iter().map(|o| o.span.end).filter(|&end| end <= value_span.start).max();
+                // A place is no such mention: a cue may head it (`como
+                // minimo 3 days`), and the cue-span pass below drops it.
+                let floor = base
+                    .filters
+                    .iter()
+                    .filter(|o| !matches!(o.kind, FilterKind::Place(_)))
+                    .map(|o| o.span.end)
+                    .filter(|&end| end <= value_span.start)
+                    .max();
                 let free = floor.map_or(0, |floor| src_tokens.partition_point(|token| token.start < floor));
                 let (span, value_span, comparison, adjusted) =
                     enrich_temporal(src, &src_tokens[free..], value_span, t.clone());

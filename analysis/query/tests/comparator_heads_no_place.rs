@@ -115,3 +115,38 @@ fn a_separate_clause_or_missing_operand_keeps_the_city() {
         assert!(found[0].ends_with("Como"), "{text}: {found:?}");
     }
 }
+
+#[test]
+fn a_comparator_head_is_no_place_after_an_earlier_mention() {
+    // The cue floor from #3959 sits at the end of the nearest earlier
+    // mention. A place is no such mention, so the cue that heads Como
+    // still reaches its duration, also when a real mention comes first.
+    use QueryComparisonOp::{Gte, Lte};
+    for (text, surface, comparison) in [
+        ("Como minimo 3 days after the end of the day", "Como minimo 3 days", Gte),
+        ("Como maximo 3 days after the end of the day", "Como maximo 3 days", Lte),
+        ("hoy, como mínimo 3 días", "como mínimo 3 días", Gte),
+        ("today como maximo 3 days", "como maximo 3 days", Lte),
+    ] {
+        let rows = temporal(text);
+        let row = rows.iter().find(|row| row.3 == "P3D").unwrap_or_else(|| panic!("{text}: {rows:?}"));
+        assert_eq!(row.0, surface, "{text}: {rows:?}");
+        assert_eq!(row.1, comparison, "{text}: {rows:?}");
+        assert_eq!(row.2, TimeKind::Duration, "{text}: {rows:?}");
+        assert_eq!(places(text), Vec::<String>::new(), "{text}");
+    }
+}
+
+#[test]
+fn a_place_before_a_mention_ending_in_despues_keeps_its_filter() {
+    // Leaving places out of the floor must not let a later point reach
+    // back across the mention that owns the despues.
+    for (text, city) in [("Madrid 3 horas después de hoy", "Madrid"), ("Lima más de 3 días después de hoy", "Lima")]
+    {
+        assert_eq!(places(text), vec![city.to_owned()], "{text}");
+        let rows = temporal(text);
+        assert_eq!(rows.len(), 2, "{text}: {rows:?}");
+        assert_eq!(rows[1].0, "hoy", "{text}: {rows:?}");
+        assert!(!rows[0].0.contains(city), "{text}: {rows:?}");
+    }
+}
