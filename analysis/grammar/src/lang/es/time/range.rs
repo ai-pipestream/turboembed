@@ -6,7 +6,7 @@
 
 use turbo_analysis_layers::{Portion, Relation, TimeGrain};
 
-use crate::engine::{Build, Ctx, Item, Node, Rule, node, opt_word, word};
+use crate::engine::{Build, Ctx, Item, Node, Rule, node, opt_glued_word, opt_word, word};
 use crate::lang::en::time::date::unit_grain;
 use crate::lang::en::time::range::{self as en, signed_bound};
 use crate::lang::en::time::{date_of, emit_clock, r, term, tval};
@@ -316,6 +316,8 @@ const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item],
     r(name, dim, 0, items, build)
 }
 
+const NO_LESS_AFTER: &[Item] =
+    &[word("no"), opt_glued_word("-"), word("menos"), word("de"), node(DUR), word("despues"), node(DE), node(ADPOINT)];
 const COMENZANDO: &[Item] = &[word("comenzando"), opt_word("el"), node(ADPOINT)];
 const EMPEZANDO: &[Item] = &[word("empezando"), opt_word("el"), node(ADPOINT)];
 
@@ -455,7 +457,30 @@ static BEFORE_STARTING: &[Rule] = &[
         &[word("no"), word("mas"), word("tarde"), word("que"), node(ADPOINT)],
         en::b_before,
     ),
+    // Include the shifted day itself for `no menos de`.
+    rr("moded_no_less_after", MODED, NO_LESS_AFTER, en::b_no_less_after),
     rr("moded_despues", MODED, &[word("despues"), node(DE), node(ADPOINT)], en::b_after),
+    // `más de 3 días después de hoy` bounds the day it lands on, and
+    // `menos de 3 días después de hoy` is the span from the point, as
+    // in English, so `más de 3 días después` does not read alone.
+    rr(
+        "moded_more_after",
+        MODED,
+        &[word("mas"), word("de"), node(DUR), word("despues"), node(DE), node(ADPOINT)],
+        en::b_more_after,
+    ),
+    rr(
+        "moded_more_before",
+        MODED,
+        &[word("mas"), word("de"), node(DUR), word("antes"), node(DE), node(ADPOINT)],
+        en::b_more_before,
+    ),
+    rr(
+        "range_less_after",
+        RANGE,
+        &[word("menos"), word("de"), node(DUR), word("despues"), node(DE), node(ADPOINT)],
+        en::b_less_after,
+    ),
     rr("moded_posterior", MODED, &[word("posterior"), node(DE), node(ADPOINT)], en::b_after),
     rr("moded_posterior_a", MODED, &[word("posterior"), word("a"), node(ADPOINT)], en::b_after),
     rr("moded_posterior_al", MODED, &[word("posterior"), word("al"), node(ADPOINT)], en::b_after),
