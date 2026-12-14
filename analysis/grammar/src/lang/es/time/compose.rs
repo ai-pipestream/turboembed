@@ -7,7 +7,7 @@
 use turbo_analysis_layers::{Modifier, TimeGrain};
 
 use crate::engine::{Ctx, Item, Rule, node, opt_word, word};
-use crate::lang::en::time::compared::{head, head2, head3};
+use crate::lang::en::time::compared::{after, before};
 use crate::lang::en::time::compose as en;
 use crate::lang::en::time::{clock_of, date_of, r, term};
 use crate::time::spec::{DateSpec, Part, YearRef};
@@ -165,15 +165,69 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_in_since", DT, &[word("en"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)], |v, c| {
         en::b_after(&[v[0], *v.last()?], c)
     }),
-    // A comparator head bounds the move: `al menos 3 días después de hoy`.
-    head!("moded_al_menos_dt", head2, "al", "menos"),
-    head!("moded_no_menos_dt", head2, "no", "menos"),
-    head!("moded_no_menos_de_dt", head3, "no", "menos", "de"),
-    head!("moded_como_minimo_dt", head2, "como", "minimo"),
-    head!("moded_como_maximo_dt", head2, "como", "maximo"),
-    head!("moded_maximo_de_dt", head2, "maximo", "de"),
-    head!("moded_minimo_de_dt", head2, "minimo", "de"),
-    head!("moded_por_lo_menos_dt", head3, "por", "lo", "menos"),
-    head!("moded_un_maximo_de_dt", head3, "un", "maximo", "de"),
-    head!("moded_un_minimo_de_dt", head3, "un", "minimo", "de"),
 ];
+
+/// The Spanish heads of the cue table, by the words the grammar reads
+/// them as.
+macro_rules! spanish_heads {
+    ($rules:ident $(, $arg:literal)*) => {
+        $rules!(
+            $($arg,)*
+            ["al", "menos"],
+            ["no", "menos"],
+            ["no", "menos", "de"],
+            ["como", "minimo"],
+            ["como", "maximo"],
+            ["maximo", "de"],
+            ["minimo", "de"],
+            ["por", "lo", "menos"],
+            ["un", "maximo", "de"],
+            ["un", "minimo", "de"],
+        )
+    };
+}
+
+/// A comparator head bounds the move: `al menos 3 días después de hoy`.
+pub(super) static HEADS: &[Rule] = spanish_heads!(before);
+/// `hace al menos 3 días`: a head after `hace`.
+pub(super) static HACE: &[Rule] = spanish_heads!(after, "hace", true);
+/// `en al menos 3 días`: a head after `en`.
+pub(super) static EN: &[Rule] = spanish_heads!(after, "en", false);
+
+/// The English strict upper heads of the cue table, after the Spanish
+/// move word: `hace under 3 días` reads the window `hace menos de
+/// 3 días` reads, and `no under` meets it on the moved day, as `no
+/// menos` does. The cue table states the inequality; the list only
+/// says which word sequences may start such a match.
+macro_rules! strict_uppers {
+    ($move:literal, $past:literal) => {
+        after!(
+            $move,
+            $past,
+            ["under"],
+            ["below"],
+            ["fewer", "than"],
+            ["lower", "than"],
+            ["no", "under"],
+            ["not", "under"],
+            ["no", "below"],
+            ["not", "below"],
+            ["no", "fewer", "than"],
+            ["not", "fewer", "than"],
+            ["no", "lower", "than"],
+            ["not", "lower", "than"],
+        )
+    };
+}
+/// `hace under 3 días`: a strict upper head after `hace`.
+pub(super) static HACE_STRICT: &[Rule] = strict_uppers!("hace", true);
+/// `en under 3 días`: a strict upper head after `en`.
+pub(super) static EN_STRICT: &[Rule] = strict_uppers!("en", false);
+
+/// `hace no más de 3 días`: the negated duration link after `hace`,
+/// read as the negated head it states. Before a moved point the
+/// duration rules read `más de 3 días`, so the link is read after the
+/// move word only.
+pub(super) static HACE_NEGATED: &[Rule] = after!("hace", true, ["no", "mas", "de"], ["no", "menos", "de"]);
+/// `en no más de 3 días`: the negated link after `en`.
+pub(super) static EN_NEGATED: &[Rule] = after!("en", false, ["no", "mas", "de"], ["no", "menos", "de"]);

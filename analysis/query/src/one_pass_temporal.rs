@@ -54,7 +54,7 @@ fn shifted_threshold(src: &str, toks: &[Span], span: Span) -> Option<Span> {
     let words = toks.get(first..end)?;
     let word = |token: &Span| &src[token.range()];
     let (comparison, tail) = match words {
-        [head, rest @ ..] if with_lowercase(word(head), |w| matches!(w, "in" | "en" | "hace")) => (rest, 0),
+        [head, rest @ ..] if with_lowercase(word(head), crate::move_head::is_move_word) => (rest, 0),
         [.., last] => (
             words,
             with_lowercase(word(last), |w| match w {
@@ -69,16 +69,17 @@ fn shifted_threshold(src: &str, toks: &[Span], span: Span) -> Option<Span> {
     };
     // The head is a cue from the shared table (`at most`, `over`, `al
     // menos`), longest first, or the `more than` and `más de` link the
-    // duration rules read.
+    // duration rules read, also negated (`no más de`).
     let lower: Vec<String> = comparison.iter().take(3).map(|t| word(t).to_lowercase()).collect();
     let heads: Vec<&str> = lower.iter().map(String::as_str).collect();
     let taken = (1..=heads.len())
         .rev()
         .find(|&k| matches!(turbo_grammar::time::comparison_cue(&heads[..k]), Some((n, _)) if n == k))
         .or_else(|| {
-            matches!(heads.as_slice(), [cue, link, ..]
-                if matches!(*cue, "more" | "less" | "más" | "mas" | "menos") && matches!(*link, "than" | "de"))
-            .then_some(2)
+            let negated = usize::from(matches!(heads.first().copied(), Some("no" | "not")));
+            matches!(&heads[negated..], [cue, link, ..]
+                if (matches!(*cue, "more" | "less" | "menos") || crate::move_head::is_mas(cue)) && matches!(*link, "than" | "de"))
+            .then_some(negated + 2)
         })?;
     let value = &comparison[taken..];
     let inner = value.get(..value.len().checked_sub(tail)?)?;
@@ -92,8 +93,10 @@ pub(crate) fn distance_head(cue: &str, head: &str, than: bool) -> bool {
         if than {
             // `less` and `menos` join `fewer` and `lower`: the grammar
             // reads `no less than` and `no menos de` before a moved
-            // point as one head, as it does `no fewer than`.
-            return matches!(w, "fewer" | "lower" | "less" | "menos");
+            // point as one head, as it does `no fewer than`. `more`
+            // keeps a negated head after the move word whole
+            // (`in no more than 3 days`).
+            return matches!(w, "fewer" | "lower" | "less" | "more" | "menos");
         }
         with_lowercase(cue, |neg| crate::one_pass_filters::words_form_cue(&[neg, w]))
     })
@@ -492,7 +495,7 @@ fn find_directional_suffix(src: &str, toks: &[Span], val_span: Span, time: TimeK
         && !turbo_grammar::engine::lexer::in_address(src, w2.start as usize, w2.end as usize)
         && same_line(*w1, w2)
         && with_lowercase(&src[link.range()], |l| matches!(l, "o" | "y"))
-        && with_lowercase(&src[w1.range()], |w| matches!(w, "más" | "mas" | "ma\u{0301}s"))
+        && with_lowercase(&src[w1.range()], crate::move_head::is_mas)
         && with_lowercase(&src[w2.range()], |w| w == "tarde")
         && clause_end(w2.end, tail.get(1).copied(), false)
     {

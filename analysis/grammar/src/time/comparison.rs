@@ -126,6 +126,16 @@ pub enum ComparisonCue {
     Lte,
 }
 
+/// The Spanish grammar folds accents. Match the same extremes in raw
+/// query tokens without changing their source spans.
+fn extreme(word: &str) -> &str {
+    match word {
+        "máximo" | "ma\u{0301}ximo" => "maximo",
+        "mínimo" | "mi\u{0301}nimo" => "minimo",
+        _ => word,
+    }
+}
+
 /// The comparison cue at the end of `words`, with how many words it
 /// takes. The words are the lowercase words before a value, oldest
 /// first, at most three of them. The grammar and the query filter step
@@ -134,14 +144,14 @@ pub enum ComparisonCue {
 pub fn comparison_cue(words: &[&str]) -> Option<(usize, ComparisonCue)> {
     use ComparisonCue::{Gt, Gte, Lt, Lte};
     if let [.., w3, w2, w1] = words {
-        let three = match (*w3, *w2, *w1) {
+        let three = match (*w3, extreme(w2), *w1) {
             ("no" | "not", "less" | "fewer" | "lower", "than") | ("por", "lo", "menos") => Some(Gte),
             ("no", "menos", "de") => Some(Gte),
             ("no" | "not", "more" | "greater" | "higher", "than") => Some(Lte),
             // `a maximum of`, `un mínimo de`: the extreme with its article
             // and its link to the value.
-            ("a", "max" | "maximum", "of") | ("un", "máximo" | "maximo", "de") => Some(Lte),
-            ("a", "minimum", "of") | ("un", "mínimo" | "minimo", "de") => Some(Gte),
+            ("a", "max" | "maximum", "of") | ("un", "maximo", "de") => Some(Lte),
+            ("a", "minimum", "of") | ("un", "minimo", "de") => Some(Gte),
             _ => None,
         };
         if let Some(cue) = three {
@@ -149,18 +159,16 @@ pub fn comparison_cue(words: &[&str]) -> Option<(usize, ComparisonCue)> {
         }
     }
     if let [.., w2, w1] = words {
-        let two = match (*w2, *w1) {
+        let two = match (extreme(w2), extreme(w1)) {
             ("no" | "not", "over" | "above" | "exceeding") => Some(Lte),
             ("no" | "not", "under" | "below") => Some(Gte),
             ("more" | "greater" | "higher", "than") => Some(Gt),
             ("less" | "fewer" | "lower", "than") => Some(Lt),
-            ("at", "least") | ("no", "less") | ("no", "menos") | ("al", "menos") | ("como", "mínimo" | "minimo") => {
-                Some(Gte)
-            }
-            ("at", "most") | ("up", "to") | ("no", "more") | ("como", "máximo" | "maximo") => Some(Lte),
-            ("max" | "maximum", "of") | ("máximo" | "maximo", "de") => Some(Lte),
+            ("at", "least") | ("no", "less") | ("no", "menos") | ("al", "menos") | ("como", "minimo") => Some(Gte),
+            ("at", "most") | ("up", "to") | ("no", "more") | ("como", "maximo") => Some(Lte),
+            ("max" | "maximum", "of") | ("maximo", "de") => Some(Lte),
             // In `5 min of 3 hours`, `min` belongs to the first duration.
-            ("minimum", "of") | ("mínimo" | "minimo", "de") => Some(Gte),
+            ("minimum", "of") | ("minimo", "de") => Some(Gte),
             _ => None,
         };
         if let Some(cue) = two {

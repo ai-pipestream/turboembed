@@ -1,11 +1,6 @@
-//! Spanish dates, times, durations, ranges and sets, built on the Spanish
-//! number rules: `3 de enero del 2019`, `mañana a las 8:00 a.m.`, `de las
-//! 5 a las 6 de la tarde`, `los próximos tres días`, `cada lunes a las 4
-//! p.m.`, `a finales de 2000`.
-//!
-//! The categories, the values and most builders are those of the English
-//! time grammar ([`crate::lang::en::time`]): only the words and their
-//! order are Spanish. docs/grammar.md lists what the rules read.
+//! Spanish dates, times, durations, ranges and sets use the Spanish number rules
+//! and share categories, values and most builders with [`crate::lang::en::time`].
+//! See docs/grammar.md for examples.
 
 mod clock;
 mod compose;
@@ -125,6 +120,13 @@ impl Grammar for SpanishTimes {
                 clock::RULES,
                 date::RULES,
                 compose::RULES,
+                compose::HEADS,
+                compose::HACE,
+                compose::EN,
+                compose::HACE_STRICT,
+                compose::EN_STRICT,
+                compose::HACE_NEGATED,
+                compose::EN_NEGATED,
                 duration::RULES,
                 set::RULES,
                 before,
@@ -161,7 +163,6 @@ impl Grammar for SpanishTimes {
     fn time_zone_context(&self, dim: Dim) -> bool {
         dim == LRANGE
     }
-
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
         output == Output::Time && keep(self.rules(), node, ctx)
     }
@@ -236,7 +237,6 @@ fn ends_in_bare_hour(ctx: &Ctx<'_>) -> bool {
 fn por_favor(ctx: &Ctx<'_>, noun: usize) -> bool {
     noun + 1 < ctx.lexed.len() && ctx.word(noun) == "por" && ctx.word(noun + 1) == "favor"
 }
-
 /// Whether a percent starts at `at`: `%`, `por ciento` or `por cien`.
 pub(super) fn percent_at(ctx: &Ctx<'_>, at: usize) -> bool {
     at < ctx.lexed.len()

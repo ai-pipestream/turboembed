@@ -488,9 +488,25 @@ where they choose a reading:
   3 días después de hoy` are that day or later, `at most 2 weeks from
   today` is that day or earlier. A strict upper bound on a clock move
   into the past reads as `less than 3 hours ago` does. `greater than`
-  before a point compares the point, and `min` alone is not read as a
-  head here. A line break or a comma between the head and the point
-  keeps them apart.
+  and `higher than` are heads here as `more than` is: `greater than 3
+  days ago` is before the day three days back, and `no greater than 3
+  days ago` is that day or later. Before a point no duration moved,
+  `greater than` compares the point (`greater than 2016` is from 2017
+  on), as `later than` and the `>` sign do before any point. `min`
+  alone is not read as a head here. A line break or a comma between
+  the head and the point keeps them apart.
+  The same head after the move word bounds the move
+  the same way: `in at most 3 days` is on or before the day three days
+  on, `hace al menos 3 días` on or before the day three days back, and
+  `en al menos 3 días` that day or later. A strict upper head after the
+  move word reads the window it reads before the moved point: `in
+  under 3 days` is July 14 to 16 and `hace under 3 días` is July 12 to
+  14, seen from 2026-07-14, and `no under` after the move word meets
+  the window on the moved day. A negated head after the move
+  word reads as it does before the moved point, including the negated
+  duration link: `in no more than 3 days` and `en no más de 3 días` are
+  on or before the day three days on, `hace no más de 3 días` that day
+  three days back or later.
   In `at most the day before Christmas`, the head bounds a date, so the
   cutoff is December 24 inclusive. In `at most a day before Christmas`,
   it bounds the distance and includes December 24 and later dates.

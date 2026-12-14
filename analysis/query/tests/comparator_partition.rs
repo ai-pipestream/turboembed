@@ -116,6 +116,15 @@ fn pairs() -> Vec<(&'static str, &'static str, i64, Vec<i64>)> {
             at("2026-07-14T03:00:00"),
             quarters("2026-07-14T00:00:00", "2026-07-15T00:00:00"),
         ),
+        // A strict upper head after the move word splits its side of the
+        // point with its negation, as the same head before the moved
+        // point does.
+        ("in under 3 days", "in no under 3 days", noon("2026-07-17T00:00:00"), future()),
+        ("in fewer than 3 days", "in no fewer than 3 days", noon("2026-07-17T00:00:00"), future()),
+        ("in less than 3 days", "in no less than 3 days", noon("2026-07-17T00:00:00"), future()),
+        ("hace under 3 días", "hace no under 3 días", noon("2026-07-11T00:00:00"), past()),
+        ("hace fewer than 3 días", "hace no fewer than 3 días", noon("2026-07-11T00:00:00"), past()),
+        ("hace menos de 3 días", "hace no menos de 3 días", noon("2026-07-11T00:00:00"), past()),
     ]
 }
 
@@ -149,6 +158,13 @@ fn a_strict_upper_head_is_the_window_between_the_moved_day_and_the_point() {
         ("less than 2 weeks ago", "2026-07-01T00:00:00", "2026-07-15T00:00:00"),
         ("less than 3 days from now", "2026-07-14T00:00:00", "2026-07-17T00:00:00"),
         ("in less than 3 days", "2026-07-14T00:00:00", "2026-07-17T00:00:00"),
+        // A strict upper head after the move word reads the same window.
+        ("in under 3 days", "2026-07-14T00:00:00", "2026-07-17T00:00:00"),
+        ("in fewer than 3 days", "2026-07-14T00:00:00", "2026-07-17T00:00:00"),
+        ("in under 3 hours", "2026-07-14T00:00:00", "2026-07-14T03:00:00"),
+        ("hace under 3 días", "2026-07-12T00:00:00", "2026-07-15T00:00:00"),
+        ("hace fewer than 3 días", "2026-07-12T00:00:00", "2026-07-15T00:00:00"),
+        ("en under 3 días", "2026-07-14T00:00:00", "2026-07-17T00:00:00"),
         ("less than 3 days after christmas", "2026-12-26T00:00:00", "2026-12-28T00:00:00"),
         ("less than 3 days before christmas", "2026-12-23T00:00:00", "2026-12-25T00:00:00"),
         ("less than 3 days after today", "2026-07-15T00:00:00", "2026-07-17T00:00:00"),

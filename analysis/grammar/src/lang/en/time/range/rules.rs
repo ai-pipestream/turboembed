@@ -186,7 +186,12 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("moded_till", MODED, &[word("till"), node(DPOINT)], b_before),
     rr("moded_after", MODED, &[word("after"), node(DPOINT)], b_after),
     rr("moded_later_than", MODED, &[word("later"), opt_glued_word("-"), word("than"), node(DPOINT)], b_later_than),
-    rr("moded_greater_than", MODED, &[word("greater"), word("than"), node(DPOINT)], b_after),
+    rr(
+        "moded_greater_than",
+        MODED,
+        &[word("greater"), word("than"), node(DPOINT)],
+        crate::lang::en::time::compared::b_greater_than,
+    ),
     rr("moded_since", MODED, &[word("since"), node(DPOINT)], b_since),
     rr("moded_starting", MODED, &[word("starting"), opt_word("from"), opt_word("on"), node(DPOINT)], b_since),
     rr("moded_beginning", MODED, &[word("beginning"), opt_word("on"), node(DPOINT)], b_since),
@@ -300,6 +305,11 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         )
     }),
     rr("moded_end_of_unit", MODED, &[word("end"), word("of"), node(UNIT)], b_end_of_unit),
-    rr("moded_year_greater_than", MODED, &[word("year"), word("greater"), word("than"), node(DPOINT)], b_after),
+    rr(
+        "moded_year_greater_than",
+        MODED,
+        &[word("year"), word("greater"), word("than"), node(DPOINT)],
+        crate::lang::en::time::compared::b_greater_than,
+    ),
     rr("moded_eoy", MODED, &[word("eoy")], b_eoy),
 ];

@@ -114,10 +114,7 @@ impl Annotator for QueryTimeAnnotator {
         }
         let sole_english = self.is_spanish && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "eng");
         let english_ago = self.und_as_english && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "und");
-        // A bare `ago` on und text in an English-default profile is the
-        // English duration cursor, not the agosto abbreviation, unless a
-        // number holds it as a date (`15 de ago`, `quince de ago`). It
-        // opens no window and joins no neighbour's window.
+        // Keep bare `ago` out of Spanish windows in English-default und text, except in dates.
         let ago_is_english_at = |idx: usize| {
             english_ago
                 && with_lowercase(&text[starts[idx] as usize..ends[idx] as usize], |l| l == "ago")
@@ -136,9 +133,7 @@ impl Annotator for QueryTimeAnnotator {
         };
         let word = |i: usize, w: &str| text[starts[i] as usize..ends[i] as usize].eq_ignore_ascii_case(w);
         let approximate = |i: usize| self.is_spanish && crate::spanish_clock::approximate_cue(text, starts, ends, i);
-        // Start at the connector so the window reaches the end of
-        // `cerca de las dos y media`. An article and number before a noun
-        // (`cerca de las dos personas`) do not establish a clock.
+        // Keep `cerca de las dos y media`, but reject `cerca de las dos personas`.
         let approximate_time = |i: usize| {
             if !(i > 0 && approximate(i - 1)) {
                 return false;
@@ -261,6 +256,10 @@ impl Annotator for QueryTimeAnnotator {
             {
                 lo -= 1;
             }
+            // Keep the move before a long head (`en por lo menos 3 días`).
+            if crate::move_head::move_word_before_head(token, lo, i) {
+                lo -= 1;
+            }
             // A Spanish window stopped by its reach in the middle of a
             // clock (`en punto de la tarde`) goes back to the clock's hour.
             if self.is_spanish && i - lo == 4 {
@@ -356,6 +355,8 @@ impl Annotator for QueryTimeAnnotator {
             if distance {
                 lo -= 1;
             }
+            // A negated head after the move word is read with it.
+            lo = crate::move_head::move_word_start(text, starts, ends, lo);
             // A window never ends on a signed article: the grammar must see
             // the hour and the word after it to tell `> las 5` at the end
             // of a clause from `> las 5 personas`. It also crosses `y` or `o`

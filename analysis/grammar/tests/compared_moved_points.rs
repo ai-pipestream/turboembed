@@ -45,6 +45,9 @@ fn an_english_head_bounds_the_moved_point() {
         ("at most the day before christmas", "until", None, Some("2026-12-24T00:00")),
         ("at most 0 days ago", "since", Some("2026-07-14T00:00"), None),
         ("at most 1 week and 0 days ago", "since", Some("2026-07-07T00:00"), None),
+        ("greater than 0 days ago", "before", None, Some("2026-07-14T00:00")),
+        ("no higher than 0 days ago", "since", Some("2026-07-14T00:00"), None),
+        ("greater than the day before christmas", "after", Some("2026-12-24T00:00"), None),
         ("up to 3 days ago", "since", back3, None),
         ("max 3 days ago", "since", back3, None),
         ("a maximum of 3 days ago", "since", back3, None),
@@ -52,6 +55,8 @@ fn an_english_head_bounds_the_moved_point() {
         ("as late as 3 days ago", "until", None, back3),
         ("at least 3 days ago", "until", None, back3),
         ("no fewer than 3 days ago", "until", None, back3),
+        ("no more than 3 days ago", "since", back3, None),
+        ("no less than 3 days ago", "until", None, back3),
         ("not under 3 days ago", "until", None, back3),
         ("no below 3 days before christmas", "until", None, Some("2026-12-22T00:00")),
         ("minimum 3 days ago", "until", None, back3),
@@ -142,10 +147,13 @@ fn other_heads_and_unmoved_points_keep_their_reading() {
     for text in ["at most\n3 days ago", "at most, 3 days ago", "min 3 days ago"] {
         assert_eq!(rows(&english, text), day("3 days ago"), "{text}");
     }
-    // `greater than` before a point compares the point itself.
+    // `greater than` before a point no duration moved compares the point
+    // itself; before a moved point it bounds the distance, as `more than`
+    // does.
+    assert_eq!(rows(&english, "greater than 2016"), one("greater than 2016", "after", Some("2017-01-01T00:00"), None));
     assert_eq!(
         rows(&english, "greater than 3 days ago"),
-        one("greater than 3 days ago", "after", Some("2026-07-11T00:00"), None)
+        one("greater than 3 days ago", "before", None, Some("2026-07-11T00:00"))
     );
     // A zero shift does not grant zero-length bare durations or recurrences.
     for text in ["0 days", "every 0 days"] {
@@ -153,6 +161,115 @@ fn other_heads_and_unmoved_points_keep_their_reading() {
     }
     let christmas = one("christmas", "", Some("2026-12-25T00:00"), None);
     assert_eq!(rows(&english, "at least christmas"), christmas);
+}
+
+/// A head after the move word bounds the move as the same head before
+/// the moved point does: `in at most 3 days` reads as `at most 3 days
+/// from now`, `hace al menos 3 días` as `al menos hace 3 días`. A strict
+/// upper head reads the window it reads before the moved point: the days
+/// or hours between the move's start and the day or instant it lands on,
+/// the moved one left out.
+#[test]
+fn a_head_after_the_move_word_bounds_the_moved_point() {
+    let english = TimeAnnotator::english();
+    let ahead3 = Some("2026-07-17T00:00");
+    let back3 = Some("2026-07-11T00:00");
+    let window3 = Some("2026-07-14T00:00");
+    let back_window3 = Some("2026-07-15T00:00");
+    for (text, modifier, start, end) in [
+        // The reading these follow.
+        ("in more than 3 days", "after", ahead3, None),
+        ("in at most 3 days", "until", None, ahead3),
+        ("in up to 3 days", "until", None, ahead3),
+        ("in at least 3 days", "since", ahead3, None),
+        ("in over 3 days", "after", ahead3, None),
+        // A strict upper head is the window `in less than 3 days` reads:
+        // from today up to the moved day, neither included.
+        ("in under 3 days", "before", window3, ahead3),
+        ("in fewer than 3 days", "before", window3, ahead3),
+        ("in less than 3 days", "before", window3, ahead3),
+        ("in under 3 hours", "before", Some("2026-07-14T00:00"), Some("2026-07-14T03:00")),
+        ("in a maximum of 2 weeks", "until", None, Some("2026-07-28T00:00")),
+        ("IN AT MOST 3 DAYS", "until", None, ahead3),
+    ] {
+        assert_eq!(rows(&english, text), one(text, modifier, start, end), "{text}");
+    }
+    let spanish = TimeAnnotator::spanish();
+    for (text, modifier, start, end) in [
+        // The reading these follow.
+        ("hace más de 3 días", "before", None, back3),
+        ("hace al menos 3 días", "until", None, back3),
+        ("hace por lo menos 3 días", "until", None, back3),
+        ("hace como máximo 3 días", "since", back3, None),
+        ("en al menos 3 días", "since", ahead3, None),
+        ("en un máximo de 3 días", "until", None, ahead3),
+        // A strict upper head is the window `hace menos de 3 días`
+        // reads: from the day after the moved day through today.
+        ("hace menos de 3 días", "after", back3, back_window3),
+        ("hace under 3 días", "after", back3, back_window3),
+        ("Hace Al Menos 3 Días", "until", None, back3),
+    ] {
+        assert_eq!(rows(&spanish, text), one(text, modifier, start, end), "{text}");
+    }
+}
+
+/// A negated head after the move word bounds the move as the same
+/// negated head before the moved point does: `in no more than 3 days`
+/// reads as `no more than 3 days from now`.
+#[test]
+fn a_negated_head_after_the_move_word_bounds_the_moved_point() {
+    let english = TimeAnnotator::english();
+    let ahead3 = Some("2026-07-17T00:00");
+    let back3 = Some("2026-07-11T00:00");
+    for (text, modifier, start, end) in [
+        // The reading these follow.
+        ("not over 3 days from now", "until", None, ahead3),
+        ("in not over 3 days", "until", None, ahead3),
+        ("in no more than 3 days", "until", None, ahead3),
+        ("in not more than 3 days", "until", None, ahead3),
+        ("in no less than 3 days", "since", ahead3, None),
+        ("in not less than 3 days", "since", ahead3, None),
+        ("in no fewer than 3 days", "since", ahead3, None),
+        ("In No More Than 3 Days", "until", None, ahead3),
+    ] {
+        assert_eq!(rows(&english, text), one(text, modifier, start, end), "{text}");
+    }
+    let spanish = TimeAnnotator::spanish();
+    for (text, modifier, start, end) in [
+        // The reading these follow.
+        ("hace al menos 3 días", "until", None, back3),
+        ("en no más de 3 días", "until", None, ahead3),
+        ("en no ma\u{0301}s de 3 días", "until", None, ahead3),
+        ("en no menos de 3 días", "since", ahead3, None),
+        ("hace no más de 3 días", "since", back3, None),
+        ("hace no ma\u{0301}s de 3 días", "since", back3, None),
+        ("hace no menos de 3 días", "until", None, back3),
+        ("HACE NO MAS DE 3 DIAS", "since", back3, None),
+    ] {
+        assert_eq!(rows(&spanish, text), one(text, modifier, start, end), "{text}");
+    }
+}
+
+/// An `ago` tail after the duration moves the point into the past, so
+/// a negated head after `in` does not bound a future move there. The
+/// moved point keeps its past reading, as it does under the twin
+/// heads.
+#[test]
+fn an_ago_tail_after_in_keeps_the_past_reading() {
+    let english = TimeAnnotator::english();
+    let back3 = Some("2026-07-11T00:00");
+    let back3h = Some("2026-07-13T21:00");
+    for (text, surface, modifier, start, end) in [
+        ("in no more than 3 days ago", "no more than 3 days ago", "since", back3, None),
+        ("in at most 3 days ago", "at most 3 days ago", "since", back3, None),
+        ("in no less than 3 days ago", "no less than 3 days ago", "until", None, back3),
+        ("in at least 3 days ago", "at least 3 days ago", "until", None, back3),
+        ("in no more than 3 hours ago", "no more than 3 hours ago", "since", back3h, None),
+        ("in at most 3 hours ago", "at most 3 hours ago", "since", back3h, None),
+    ] {
+        let want = vec![(surface.to_string(), modifier.to_string(), start.map(local), end.map(local))];
+        assert_eq!(rows(&english, text), want, "{text}");
+    }
 }
 
 #[test]
