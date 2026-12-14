@@ -68,6 +68,16 @@ fn a_possessive_year_heads_its_quarter() {
                 "",
             ),
             ("next year's first quarter results", vec![row("next year's first quarter", Range, q1)], "results"),
+            // The quarter can take a possessive of its own, which the
+            // filter leaves out as the grammar does.
+            ("next year's first quarter's results", vec![row("next year's first quarter", Range, q1)], "results"),
+            (
+                "next year\u{2019}s first quarter\u{2019}s results",
+                vec![row("next year\u{2019}s first quarter", Range, q1)],
+                "results",
+            ),
+            ("2027's first quarter's results", vec![row("2027's first quarter", Range, q1)], "results"),
+            ("last year's 4th quarter's sales", vec![row("last year's 4th quarter", Range, q4_2025)], "sales"),
             (
                 "next year's first quarter, last year's fourth quarter",
                 vec![row("next year's first quarter", Range, q1), row("last year's fourth quarter", Range, q4_2025)],
@@ -82,6 +92,8 @@ fn a_possessive_year_heads_its_quarter() {
             ("next year's fifth quarter", vec![], "next year's fifth quarter"),
             ("company's first quarter", vec![], "company's first quarter"),
             ("next week's first quarter", vec![], "next week's first quarter"),
+            ("next week's first quarter's results", vec![], "next week's first quarter's results"),
+            ("next year's first quarters", vec![], "next year's first quarters"),
             // A blank line or a comma parts the possessive from the
             // quarter, and the possessive stays free text.
             ("next year's\n\nfirst quarter", vec![], "next year's first quarter"),

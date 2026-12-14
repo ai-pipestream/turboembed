@@ -7,8 +7,8 @@
 use crate::lang_model::with_lowercase;
 
 /// Whether token `k` is `year` with a possessive `'s` or `’s`
-/// followed by an ordinal and `quarter` on the same paragraph, so it
-/// belongs to the window.
+/// followed by an ordinal and `quarter` (or `quarter's`) on the same
+/// paragraph, so it belongs to the window.
 /// Any other possessive (`today's news`, `next year's budget`, `next
 /// week's first quarter`) stays out, as the grammar reads a possessive
 /// only from a year to a counted quarter.
@@ -18,8 +18,24 @@ pub(crate) fn heads_counted_quarter(text: &str, starts: &[u32], ends: &[u32], k:
         && (possessive_stem(token(k)).is_some_and(|stem| stem.eq_ignore_ascii_case("year"))
             || split_suffix(text, starts, ends, k))
         && is_ordinal(token(k + 1))
-        && token(k + 2).eq_ignore_ascii_case("quarter")
+        && is_quarter(token(k + 2))
         && (k..k + 2).all(|i| line_space(&text[ends[i] as usize..starts[i + 1] as usize]))
+}
+
+/// Whether token `k` is a possessive `quarter's` or `quarter’s` that
+/// ends a quarter a possessive year heads (`next year's first quarter's
+/// results`). UAX #29 keeps it in one token, which is no trigger, so the
+/// window takes it in here or stops before the quarter.
+pub(crate) fn ends_counted_quarter(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    k >= 2
+        && possessive_stem(&text[starts[k] as usize..ends[k] as usize])
+            .is_some_and(|stem| stem.eq_ignore_ascii_case("quarter"))
+        && heads_counted_quarter(text, starts, ends, k - 2)
+}
+
+/// `quarter`, or its possessive `quarter's`, in any case.
+fn is_quarter(tok: &str) -> bool {
+    possessive_stem(tok).unwrap_or(tok).eq_ignore_ascii_case("quarter")
 }
 
 /// Whitespace within a paragraph: a comma or a blank line between the
