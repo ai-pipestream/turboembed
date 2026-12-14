@@ -20,6 +20,10 @@ fn saint_patricks_day_is_one_mention() {
         ("plans for st patrick's day.", "st patrick's day", "XXXX-03-17"),
         ("st patrick's day 2027", "st patrick's day 2027", "2027-03-17"),
         ("St. Patrick's Day weekend", "St. Patrick's Day weekend", "2027-W11-WE"),
+        ("the weekend of st patrick's day", "the weekend of st patrick's day", "2027-W11-WE"),
+        ("last st patrick's day", "last st patrick's day", "2026-03-17"),
+        ("next saint patrick's day", "next saint patrick's day", "2027-03-17"),
+        ("st\npatrick's day", "st\npatrick's day", "XXXX-03-17"),
         // Neighbours keep their reading.
         ("st patrick", "st patrick", "XXXX-03-17"),
         ("patrick's day", "patrick's day", "XXXX-03-17"),
