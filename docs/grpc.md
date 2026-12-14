@@ -585,13 +585,13 @@ the sizes to form under that.
 The rules a batch keeps:
 
 - **The answer is the call's own.** Each call gets its rows of the
-  shared result, with its own `batch`, `bytes`, `truncated_rows`,
-  `empty_rows`, `zero_rows` and query token counts, and its vectors or
-  scores are bit for bit what the call gets alone on the same session.
-  Only `h2d_bytes`, `d2h_bytes`, `host_allocs` and `device_allocs`
-  describe the shared forward pass instead of the call. A batched answer
-  owns a copy of its bytes, so the session goes back to its pool as soon
-  as the pass is read.
+  shared result, with its own `batch`, `bytes`, `input_tokens`,
+  `truncated_rows`, `empty_rows`, `zero_rows` and query token counts,
+  and its vectors or scores are bit for bit what the call gets alone on
+  the same session. Only `h2d_bytes`, `d2h_bytes`, `host_allocs` and
+  `device_allocs` describe the shared forward pass instead of the call.
+  A batched answer owns a copy of its bytes, so the session goes back to
+  its pool as soon as the pass is read.
 - **A deadline wins over the delay.** A queued call whose `grpc-timeout`
   falls inside the delay ends the wait: its batch asks for a session at
   once. A call that runs out of time while queued is refused on time and

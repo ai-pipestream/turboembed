@@ -11,7 +11,9 @@
 use std::sync::Mutex;
 
 use turbo_analysis::{Annotator, Error, Refs, Span, View, ViewId};
-use turbo_analysis_layers::{DAY_SECONDS, Date, DateTime, DocumentDate, Modifier, TimeKind, TimeMention, Times};
+use turbo_analysis_layers::{
+    DAY_SECONDS, Date, DateTime, DocumentDate, Modifier, TimeGrain, TimeKind, TimeMention, Times,
+};
 
 use crate::engine::{Grammar, Output, Parser};
 use crate::lang::en::ENGLISH_TIMES;
@@ -63,6 +65,14 @@ impl TimeAnnotator {
         TimeAnnotator::new(&crate::lang::nl::DUTCH_TIMES)
     }
 
+    /// In queries, `tot` before a period named from the reference (`tot
+    /// volgende week`) takes in that whole period, as English `until` and
+    /// Spanish `hasta` do in their query grammars. The document annotator
+    /// bounds it at the period's start, as Recognizers-Text does.
+    pub fn dutch_for_queries() -> TimeAnnotator {
+        TimeAnnotator::new(&crate::lang::nl::time::DUTCH_QUERY_TIMES)
+    }
+
     /// The reference to resolve against when the pipeline has no document
     /// date.
     pub fn with_reference(mut self, reference: DateTime) -> TimeAnnotator {
@@ -81,9 +91,12 @@ impl TimeAnnotator {
     /// Include the final named day, numbered week, calendar month or year
     /// of a date range through the midnight after that period.
     ///
+    /// A period named from the reference (`to next week`, `to next month`)
+    /// ends the same way, at the start of the period after it.
+    ///
     /// The numeric end and duration reflect the half-open interval. The TIMEX
-    /// still represents the named endpoints. Explicit edges, relative
-    /// periods such as `next week` and lengths keep their resolved bounds.
+    /// still represents the named endpoints. Explicit edges (`to the start
+    /// of july`) and lengths keep their resolved bounds.
     pub fn with_inclusive_end_day(mut self) -> Self {
         self.include_end_day = true;
         self
@@ -227,8 +240,11 @@ struct Reading {
     unresolved: bool,
 }
 
-/// A bare named endpoint includes its whole calendar period. Use the
-/// resolved year for month lengths and leap days, including across New Year.
+/// A bare named endpoint, or a period named from the reference (`next
+/// week`, `this weekend`, `next fortnight`), includes its whole period: the
+/// end moves from the period's start to the start of the period after it.
+/// Use the resolved year for month lengths and leap days, including across
+/// New Year.
 fn exclusive_end(date: DateSpec, end: i64) -> Option<i64> {
     let day = || Date::from_epoch_day(end.div_euclid(DAY_SECONDS));
     let next = match date {
@@ -236,6 +252,18 @@ fn exclusive_end(date: DateSpec, end: i64) -> Option<i64> {
         DateSpec::Cal { month: 0, .. } => day()?.plus_years(1)?,
         DateSpec::Cal { .. } => day()?.plus_months(1)?,
         DateSpec::Week { .. } | DateSpec::MonthWeek { .. } => day()?.plus_weeks(1)?,
+        DateSpec::Fortnight { .. } => day()?.plus_weeks(2)?,
+        DateSpec::Rel { grain, .. } => match grain {
+            TimeGrain::Week => day()?.plus_weeks(1)?,
+            TimeGrain::Weekend => day()?.plus_days(2)?,
+            TimeGrain::Month => day()?.plus_months(1)?,
+            TimeGrain::Quarter => day()?.plus_months(3)?,
+            TimeGrain::Half => day()?.plus_months(6)?,
+            TimeGrain::Year => day()?.plus_years(1)?,
+            TimeGrain::Decade => day()?.plus_years(10)?,
+            TimeGrain::Century => day()?.plus_years(100)?,
+            _ => return Some(end),
+        },
         _ => return Some(end),
     };
     Some(DateTime::midnight(next).local_seconds())
@@ -329,7 +357,7 @@ impl Annotator for TimeAnnotator {
 #[cfg(test)]
 mod tests {
     use turbo_analysis::Layer;
-    use turbo_analysis_layers::{TimeGrain, TimeKind};
+    use turbo_analysis_layers::{Relation, TimeGrain, TimeKind};
 
     use super::*;
 
@@ -470,6 +498,31 @@ mod tests {
             (unresolved.start, unresolved.end, unresolved.duration_ms, unresolved.timex),
             (None, None, None, "")
         );
+    }
+
+    #[test]
+    fn until_takes_in_a_relative_period_only_in_the_query_grammars() {
+        let reference = Some(DateTime::midnight(Date::new(2026, 7, 14).unwrap()));
+        let bound = |annotator: &TimeAnnotator, text: &str| {
+            let rows = annotator.find(text, ViewId::SOURCE, reference);
+            assert_eq!(rows.len(), 1, "{text}");
+            let row = rows.get(rows.spans.iter().next().unwrap().0);
+            (row.modifier.relation, row.start, row.end)
+        };
+        let day = |d| Some(DateTime::midnight(Date::new(2026, 7, d).unwrap()).local_seconds());
+        for (document, query, text) in [
+            (TimeAnnotator::english(), TimeAnnotator::english_for_queries(), "until next week"),
+            (TimeAnnotator::english(), TimeAnnotator::english_for_queries(), "till next week"),
+            (TimeAnnotator::spanish(), TimeAnnotator::spanish_for_queries(), "hasta la próxima semana"),
+            (TimeAnnotator::dutch(), TimeAnnotator::dutch_for_queries(), "tot volgende week"),
+        ] {
+            assert_ne!(document.config_hash(), query.config_hash(), "{text}");
+            assert_eq!(bound(&document, text), (Relation::Before, None, day(20)), "{text}");
+            assert_eq!(bound(&query, text), (Relation::Until, None, day(27)), "{text}");
+        }
+        let query = TimeAnnotator::english_for_queries();
+        assert_eq!(bound(&query, "until july 20"), (Relation::Before, None, day(20)));
+        assert_eq!(bound(&query, "until the start of next week"), (Relation::Before, None, day(20)));
     }
 
     #[test]
