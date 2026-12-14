@@ -89,6 +89,14 @@ impl Grammar for SpanishUnits {
         {
             return false;
         }
+        // Business days are a span of time, never an age: `2 días hábiles`.
+        if matches!(unit, Unit::Age(_))
+            && ctx.after().is_some_and(|a| {
+                matches!(ctx.word(a), "habil" | "habiles" | "laborable" | "laborables" | "laboral" | "laborales")
+            })
+        {
+            return false;
+        }
         if matches!(unit, Unit::Temperature(Temperature::Degree) | Unit::Angle(Angle::Degree))
             && ctx.raw(ctx.end - 1) == "º"
             && !near(HEAT)
