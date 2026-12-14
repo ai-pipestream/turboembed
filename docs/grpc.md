@@ -307,14 +307,14 @@ kill -HUP "$(pidof turbo-kserve)"
 - **Load, warm, swap.** Each new load is made beside what serves, and
   each of its sessions runs one short pass, so first-run setup happens
   before any request and a model that loads but cannot run is refused. A
-  GLiNER or GLiNER2 package runs one short input as a call does, its
-  encoder on each of its encoder sessions once and its heads over the
-  last run's states; a failure names the call `gliner_warm` or
-  `gliner2_warm` and keeps the library's `turbo-code` for a failed
-  encoder run (a package whose `max_seq` holds no input is refused with
-  `TURBO_E_CAPACITY`, as a served call over that limit is). The heads get
-  the threshold a served call gives them, so a device's candidate
-  compaction is set up too.
+  GLiNER, GLiNER2 or GLiREL package runs one short input as a call does,
+  its encoder on each of its encoder sessions once and its heads over
+  the last run's states; a failure names the call `gliner_warm`,
+  `gliner2_warm` or `glirel_warm` and keeps the library's `turbo-code`
+  for a failed encoder run (a package whose `max_seq` holds no input is
+  refused with `TURBO_E_CAPACITY`, as a served call over that limit is).
+  The heads get the threshold a served call gives them, so a device's
+  candidate compaction is set up too.
   Then every change is swapped in at once. A request that already holds
   a replaced or dropped load, a batch it gathered included, finishes on
   it, and its sessions are released after the last of them; requests

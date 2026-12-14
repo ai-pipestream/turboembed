@@ -31,7 +31,7 @@ use turbo::sentencepiece::SentencePiece;
 use turbo::status::{Error, invalid};
 use turbo_analysis::{ModelRef, Span};
 
-use crate::encoder::{DebertaEncoder, EncoderOptions, EncoderStates};
+use crate::encoder::{DebertaEncoder, EncoderOptions, EncoderStates, EverySession};
 use crate::zeroshot::{Mention, RelationError, RelationScorer};
 use heads::Heads;
 use prompt::{Prompt, Specials};
@@ -255,6 +255,27 @@ impl GlirelRelations {
             return Err(RelationError::OverLimit { limit: "glirel max_len", max: self.max_words, got: p.words.len() });
         }
         Ok(p)
+    }
+
+    /// One short pass before any call reaches the model, as
+    /// `Gliner2Relations::warm` runs one: a one-word text with one label,
+    /// its encoder run on each session once (`EverySession`) and the heads
+    /// over the last run's states. A failed session run keeps the core's
+    /// status; a prompt over a limit is `CAPACITY` and any other failure
+    /// `INTERNAL`, as on the wire.
+    pub fn warm(&self) -> Result<(), Error> {
+        const WARM: &str = "warm";
+        let wire = |e: RelationError| {
+            let code = match e {
+                RelationError::OverLimit { .. } => turbo::status::CAPACITY,
+                _ => turbo::status::INTERNAL,
+            };
+            Error::new(code, format!("GLiREL warm: {e}"))
+        };
+        let prompt = self.prompt(WARM, &[WARM]).map_err(wire)?;
+        let every = EverySession::new(&self.encoder);
+        let passed = run(&every, &self.heads, prompt).map(drop);
+        passed.map_err(|e| every.failed().unwrap_or_else(|| wire(e)))
     }
 
     /// One encoder pass and the entity-free heads over `text` and `labels`.

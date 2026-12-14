@@ -73,11 +73,12 @@ impl RelationPackage {
         }
     }
 
-    /// The package's warming pass. GLiREL has none yet: it runs nothing.
+    /// The package's warming pass (`Gliner2Relations::warm`,
+    /// `GlirelRelations::warm`).
     pub(crate) fn warm(&self) -> Result<(), turbo::status::Error> {
         match self {
             Self::Gliner2(m) => m.warm(),
-            Self::Glirel(_) => Ok(()),
+            Self::Glirel(m) => m.warm(),
         }
     }
 
