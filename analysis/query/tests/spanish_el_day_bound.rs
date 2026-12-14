@@ -97,3 +97,20 @@ fn a_day_with_its_month_is_a_bound() {
         );
     }
 }
+
+#[test]
+fn noon_with_el_is_a_clock_range_endpoint() {
+    for language in ["es", "en", "nl"] {
+        let analyzer = analyzer(language);
+        for (query, start, end) in
+            [("desde el mediodía hasta las 15", 12, 15), ("desde las 9 hasta el mediodía", 9, 12)]
+        {
+            let (rows, free) = rows(&analyzer, query);
+            assert_eq!(
+                (rows, free.as_str()),
+                (vec![(query.to_owned(), QueryComparisonOp::Range, Some(clock(start)), Some(clock(end)))], ""),
+                "{language} {query}"
+            );
+        }
+    }
+}

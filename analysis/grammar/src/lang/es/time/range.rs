@@ -217,7 +217,12 @@ static BEFORE_STARTING: &[Rule] = &[
         (hour_article(c) && !unit_follows(c)).then(|| en::b_point(&v[1..], c))?
     }),
     rr("atpoint", ATPOINT, &[node(TPOINT)], en::b_tpoint),
-    rr("atpoint_art", ATPOINT, &[node(ART), node(TPOINT)], |v, c| hour_article(c).then(|| en::b_tpoint(&v[1..], c))?),
+    // A named clock can take a masculine article (el mediodía). Only a
+    // bare number needs la or las to identify it as an hour.
+    rr("atpoint_art_clock", ATPOINT, &[node(ART), node(CLOCK)], |v, c| en::b_tpoint(&v[1..], c)),
+    rr("atpoint_art_bare", ATPOINT, &[node(ART), node(BARE)], |v, c| {
+        (hour_article(c) && !unit_follows(c)).then(|| en::b_tpoint(&v[1..], c))?
+    }),
     rr("atpoint_hora", ATPOINT, &[node(ART), node(DIG), word("hora")], b_hour_bound),
     rr("atpoint_horas", ATPOINT, &[node(ART), node(DIG), word("horas")], b_hour_bound),
     rr("atpoint_h", ATPOINT, &[node(ART), node(DIG), word("h")], b_hour_bound),
