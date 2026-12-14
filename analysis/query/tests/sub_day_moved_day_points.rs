@@ -106,6 +106,113 @@ fn joined_heads_read_like_the_spaced_forms() {
     ]);
 }
 
+/// A hyphen must touch its link word on both sides. With a space after
+/// it (`less- than`, `menos- de`) or around it (`less - than`,
+/// `less -than`, `less--than`) the head does not form, in either
+/// profile: the length and the day read separately, as on main, and
+/// the cue words stay free.
+#[test]
+fn a_hyphen_off_its_link_word_leaves_the_head_unformed() {
+    use QueryComparisonOp::{Eq, Gte, Range};
+    let day_start = Some(local("2026-07-14T00:00"));
+    let day_end = Some(local("2026-07-15T00:00"));
+    let en_controls = [
+        "less- than 3 hours after today",
+        "less - than 3 hours after today",
+        "less -than 3 hours after today",
+        "less--than 3 hours after today",
+    ];
+    let es_controls = [
+        "menos- de 3 horas después de hoy",
+        "menos - de 3 horas después de hoy",
+        "menos -de 3 horas después de hoy",
+        "menos--de 3 horas después de hoy",
+    ];
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        let free = if language == "en" { "less" } else { "less than" };
+        for &query in &en_controls {
+            assert_eq!(
+                rows(&analyzer, query),
+                (
+                    vec![("3 hours".to_owned(), Eq, None, None), ("after today".to_owned(), Gte, day_end, None),],
+                    free.to_owned(),
+                ),
+                "{language} {query:?}"
+            );
+        }
+        let free = if language == "en" { "menos de de" } else { "menos" };
+        for &query in &es_controls {
+            assert_eq!(
+                rows(&analyzer, query),
+                (
+                    vec![
+                        (
+                            "3 horas después".to_owned(),
+                            Range,
+                            Some(local("2026-07-14T03:00")),
+                            Some(local("2026-07-14T04:00")),
+                        ),
+                        ("hoy".to_owned(), Range, day_start, day_end),
+                    ],
+                    free.to_owned(),
+                ),
+                "{language} {query:?}"
+            );
+        }
+    }
+}
+
+/// The negated rule already refuses a hyphen off its link word; with
+/// the plain rule now agreeing, the negation is not silently dropped
+/// into a day range it never grammatically formed: `no less- than` and
+/// `no menos- de` degrade to the same separate reading as the plain
+/// malformed heads, the reading main gives.
+#[test]
+fn a_negated_head_with_a_loose_hyphen_degrades_instead_of_bounding() {
+    use QueryComparisonOp::{Eq, Gte, Range};
+    let day_start = Some(local("2026-07-14T00:00"));
+    let day_end = Some(local("2026-07-15T00:00"));
+    let en_cases: &[(&str, &str, &str)] = &[
+        ("no less- than 3 hours after today", "less", "less than"),
+        ("not less- than 3 hours after today", "less", "not less than"),
+    ];
+    let es_cases: &[(&str, &str)] = &[("no menos- de 3 horas después de hoy", "menos")];
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for &(query, en_free, es_free) in en_cases {
+            let free = if language == "en" { en_free } else { es_free };
+            assert_eq!(
+                rows(&analyzer, query),
+                (
+                    vec![("3 hours".to_owned(), Eq, None, None), ("after today".to_owned(), Gte, day_end, None),],
+                    free.to_owned(),
+                ),
+                "{language} {query:?}"
+            );
+        }
+        let free = if language == "en" { "menos de de" } else { "menos" };
+        for &(query, _) in es_cases {
+            assert_eq!(
+                rows(&analyzer, query),
+                (
+                    vec![
+                        (
+                            "3 horas después".to_owned(),
+                            Range,
+                            Some(local("2026-07-14T03:00")),
+                            Some(local("2026-07-14T04:00")),
+                        ),
+                        ("hoy".to_owned(), Range, day_start, day_end),
+                    ],
+                    free.to_owned(),
+                ),
+                "{language} {query:?}"
+            );
+        }
+    }
+}
+
 /// A spelled count fills the look-back window, so a joined negation
 /// (`no-less`, `no<U+2060>less`, `no-menos`, `no<U+2060>menos`) must
 /// still reach the grammar: without it the plain head reads the
@@ -231,5 +338,21 @@ fn profile_reads_comparator_gap_joinings() {
         assert_eq!(t.start_epoch_seconds, Some(local(start)), "{query:?}");
         assert_eq!(t.end_epoch_seconds, None, "{query:?}");
         assert_eq!(t.modifier.relation, Relation::Since, "{query:?}");
+    }
+    // The plain joined heads are the day range through the profile API
+    // too, as one filter over the whole query.
+    for (query, start, end) in [
+        ("less-than 3 hours after today", "2026-07-14T00:00", "2026-07-14T03:00"),
+        ("less\u{2060}than 3 hours after today", "2026-07-14T00:00", "2026-07-14T03:00"),
+        ("menos-de 3 horas después de hoy", "2026-07-14T00:00", "2026-07-14T03:00"),
+        ("menos\u{2060}de 3 horas después de hoy", "2026-07-14T00:00", "2026-07-14T03:00"),
+    ] {
+        let analysis = profile.analyze(query).unwrap();
+        let temporals: Vec<_> = analysis.temporal_filters().collect();
+        let [(filter, t)] = temporals.as_slice() else { panic!("{query}: {temporals:?}") };
+        assert_eq!(&query[filter.span.range()], query, "{query:?}");
+        assert_eq!(filter.surface, query, "{query:?}");
+        assert_eq!(t.start_epoch_seconds, Some(local(start)), "{query:?}");
+        assert_eq!(t.end_epoch_seconds, Some(local(end)), "{query:?}");
     }
 }

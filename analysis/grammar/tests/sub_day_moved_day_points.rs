@@ -144,6 +144,98 @@ fn minute_and_second_lengths_report_their_own_grain() {
     }
 }
 
+/// One mention as its surface, kind, grain, timex and bounds.
+type Mention = (String, TimeKind, TimeGrain, String, Option<i64>, Option<i64>);
+
+/// Every mention of `text` as its surface, kind, grain, timex and
+/// bounds; the head that does not form leaves its pieces behind.
+fn mentions(annotator: &TimeAnnotator, text: &str) -> Vec<Mention> {
+    let rows = annotator.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+    rows.spans
+        .iter()
+        .map(|(i, span)| {
+            let row = rows.get(i);
+            (text[span.range()].to_owned(), row.kind, row.grain, row.timex.to_string(), row.start, row.end)
+        })
+        .collect()
+}
+
+/// A hyphen must touch its link word on both sides. With a space after
+/// it (`less- than`, `menos- de`) or around it (`less - than`,
+/// `less -than`, `less--than`) the plain head does not form, in the
+/// document grammar as in the query: English keeps the length and the
+/// day, Spanish the moved clock and the day, and a negated sibling
+/// degrades the same way, matching main. The joined heads (`less-than`,
+/// `menos-de`, an invisible separator in the gap) still read as one
+/// range over the whole text.
+#[test]
+fn a_hyphen_off_its_link_word_leaves_the_head_unformed() {
+    let english = TimeAnnotator::english();
+    let spanish = TimeAnnotator::spanish();
+    let en_degraded: Vec<Mention> = vec![
+        ("3 hours".to_owned(), TimeKind::Duration, TimeGrain::Hour, "PT3H".to_owned(), None, None),
+        (
+            "after today".to_owned(),
+            TimeKind::DateRange,
+            TimeGrain::Day,
+            "2026-07-14".to_owned(),
+            seconds("2026-07-14T00:00"),
+            None,
+        ),
+    ];
+    let es_degraded: Vec<Mention> = vec![
+        (
+            "3 horas después".to_owned(),
+            TimeKind::DateTime,
+            TimeGrain::Hour,
+            "2026-07-14T03:00:00".to_owned(),
+            seconds("2026-07-14T03:00"),
+            None,
+        ),
+        ("hoy".to_owned(), TimeKind::Date, TimeGrain::Day, "2026-07-14".to_owned(), seconds("2026-07-14T00:00"), None),
+    ];
+    for text in [
+        "less- than 3 hours after today",
+        "less - than 3 hours after today",
+        "less -than 3 hours after today",
+        "less--than 3 hours after today",
+        "no less- than 3 hours after today",
+        "not less- than 3 hours after today",
+    ] {
+        assert_eq!(mentions(&english, text), en_degraded, "{text}");
+        assert_eq!(mentions(&spanish, text), Vec::new(), "es {text}");
+    }
+    for text in [
+        "menos- de 3 horas después de hoy",
+        "menos - de 3 horas después de hoy",
+        "menos -de 3 horas después de hoy",
+        "menos--de 3 horas después de hoy",
+        "no menos- de 3 horas después de hoy",
+    ] {
+        assert_eq!(mentions(&spanish, text), es_degraded, "{text}");
+        assert_eq!(mentions(&english, text), Vec::new(), "en {text}");
+    }
+    // The joined heads still read as one range over the whole text.
+    for (annotator, text) in [
+        (&english, "less-than 3 hours after today"),
+        (&english, "less\u{2060}than 3 hours after today"),
+        (&spanish, "menos-de 3 horas después de hoy"),
+        (&spanish, "menos\u{2060}de 3 horas después de hoy"),
+    ] {
+        assert_eq!(
+            mention(annotator, text),
+            (
+                TimeKind::DateTimeRange,
+                TimeGrain::Hour,
+                "(2026-07-14T00,2026-07-14T03:00:00,PT3H)".to_owned(),
+                seconds("2026-07-14T00:00"),
+                seconds("2026-07-14T03:00"),
+            ),
+            "{text}",
+        );
+    }
+}
+
 #[test]
 fn a_negated_clock_length_is_a_lower_bound() {
     use turbo_analysis_layers::Relation;
