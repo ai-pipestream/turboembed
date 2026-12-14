@@ -830,7 +830,14 @@ middle wants its start said alike (`de las 5 a las 7`), so `martes 4 a
 las siete` is a day and a time. Like the English keep, the context
 checks drop a candidate that spans a web-address chunk the lexer
 skipped, so `mañana https://x.example/a por la tarde` reads as `mañana`
-and `por la tarde`. Both bounds can name the hour unit.
+and `por la tarde`.
+
+When an article introduces a bare hour, it must be `la` or `las`, as in
+`hoy a la 1` and `cada día a las 15`. In `desde el 15` and `del 15 al 20`
+the numbers do not name hours. A named time can take its own article,
+so `desde el mediodía hasta las 15` runs from noon to 15:00.
+
+Both bounds can name the hour unit.
 `De las 9 horas a las 14 horas`, `desde las 9 horas hasta las 14 horas`
 and `entre las 9 horas y las 14 horas` each give one five-hour range.
 In `pasó de las 9 horas a las 14 horas de espera`, the numbers measure
