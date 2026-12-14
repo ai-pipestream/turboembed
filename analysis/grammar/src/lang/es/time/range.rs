@@ -329,9 +329,13 @@ const fn starting_rules(build: Build) -> [Rule; 2] {
 const COMPAT_STARTING: [Rule; 2] = starting_rules(en::b_after);
 const QUERY_STARTING: [Rule; 2] = starting_rules(en::b_since);
 
-/// Keep rule order identical for both consumers; only the starting builders differ.
+/// Keep rule order identical for both consumers; only the starting builders and `hasta` differ.
 pub(super) fn rule_parts(query: bool) -> [&'static [Rule]; 3] {
-    [BEFORE_STARTING, if query { &QUERY_STARTING } else { &COMPAT_STARTING }, AFTER_STARTING]
+    static UNTIL: std::sync::OnceLock<Vec<Rule>> = std::sync::OnceLock::new();
+    let until = || crate::lang::rebuild_rules(&UNTIL, BEFORE_STARTING, &[("moded_hasta", en::b_until_period)]);
+    let (before, starting) =
+        if query { (until(), &QUERY_STARTING[..]) } else { (BEFORE_STARTING, &COMPAT_STARTING[..]) };
+    [before, starting, AFTER_STARTING]
 }
 
 static BEFORE_STARTING: &[Rule] = &[
