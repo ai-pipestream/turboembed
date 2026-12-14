@@ -3,8 +3,9 @@ use turbo_analysis::Span;
 
 impl Parser {
     /// Chooses the nodes for `output`: the candidates the grammar keeps
-    /// that do not cut a written token, longest first (then by score,
-    /// fewer applications, earlier start and lower rule index), each taken
+    /// that do not cut a written token, priority times first. Each group
+    /// ranks by length, score, fewer applications, earlier start and lower
+    /// rule index. Each candidate is taken
     /// when it overlaps none taken before. Appends them to `out` in text
     /// order. `text` must be the source passed to `parse`. An incompatible
     /// byte layout produces no mentions.
@@ -63,6 +64,7 @@ impl Parser {
         let n = self.lexed.len();
         let lex = &self.lexed.lexemes;
         self.cands.clear();
+        let mut first = 0;
         let boundary = self.grammar.word_boundary();
         for (id, node) in self.chart.nodes.iter().enumerate() {
             let needs_zone = self.grammar.output(node.dim) != Some(output);
@@ -113,6 +115,8 @@ impl Parser {
                 continue;
             }
             let Some(end) = suffix(&self.times, &node.value, lex[s].start, lex[e - 1].end) else { continue };
+            let reserved = if output == Output::Time { self.grammar.reserve_time(self, id as u32, &ctx) } else { None };
+            let end = end.max(reserved.unwrap_or(end));
             if end < lex[e - 1].end
                 || needs_zone && end == lex[e - 1].end
                 || end as usize > text.len()
@@ -121,18 +125,26 @@ impl Parser {
                 continue;
             }
             self.cands.push((id as u32, lex[s].start, end));
+            if reserved.is_some() {
+                let last = self.cands.len() - 1;
+                self.cands.swap(first, last);
+                first += 1;
+            }
         }
         let nodes = &self.chart.nodes;
-        self.cands.sort_by(|a, b| {
-            let (x, y) = (&nodes[a.0 as usize], &nodes[b.0 as usize]);
-            (b.2 - b.1)
-                .cmp(&(a.2 - a.1))
-                .then(y.score.cmp(&x.score))
-                .then(x.apps.cmp(&y.apps))
-                .then(a.1.cmp(&b.1))
-                .then(x.rule.cmp(&y.rule))
-                .then(a.0.cmp(&b.0))
-        });
+        let (priority, rest) = self.cands.split_at_mut(first);
+        for group in [priority, rest] {
+            group.sort_by(|a, b| {
+                let (x, y) = (&nodes[a.0 as usize], &nodes[b.0 as usize]);
+                (b.2 - b.1)
+                    .cmp(&(a.2 - a.1))
+                    .then(y.score.cmp(&x.score))
+                    .then(x.apps.cmp(&y.apps))
+                    .then(a.1.cmp(&b.1))
+                    .then(x.rule.cmp(&y.rule))
+                    .then(a.0.cmp(&b.0))
+            });
+        }
         self.taken.clear();
         self.taken.resize(n, false);
         for span in reserved {
@@ -149,7 +161,13 @@ impl Parser {
                 continue;
             }
             self.taken[span].fill(true);
-            out.push(Mention { start, end: lex[node.end as usize - 1].end, value: node.value, node: id });
+            if output == Output::Time
+                && let Some(parts) = self.grammar.split_time(self, id, end)
+            {
+                out.extend(parts);
+            } else {
+                out.push(Mention { start, end: lex[node.end as usize - 1].end, value: node.value, node: id });
+            }
         }
         let selected = &mut out[from..];
         selected.sort_by_key(|p| p.start);
