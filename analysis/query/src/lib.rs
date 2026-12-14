@@ -31,6 +31,7 @@ pub mod one_pass_types;
 mod possessive;
 pub mod profile;
 mod spanish_clock;
+mod stranded_head;
 mod time_annotator;
 mod units;
 

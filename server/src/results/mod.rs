@@ -5,6 +5,9 @@
 //! re-proves its own check, so a malformed message is refused the way the
 //! layer refuses a malformed column, never a panic.
 
+// The light build reaches only part of this module (lib.rs).
+#![cfg_attr(not(feature = "full"), allow(dead_code, unused_imports))]
+
 use turbo_analysis::ModelRef;
 
 use crate::api::{Failure, TURBO_E_CAPACITY, TURBO_E_INVALID_ARGUMENT};
