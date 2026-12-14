@@ -268,14 +268,22 @@ pub(crate) fn bare_hour_follower_end(text: &str, starts: &[u32], ends: &[u32], t
         hour += 3;
     }
     let link = hour + 1;
+    // A spelled percent is two tokens; the grammar needs both.
+    if link + 1 < ends.len() && is(link, "por") && (is(link + 1, "ciento") || is(link + 1, "cien")) {
+        return Some(ends[link + 1] as usize);
+    }
     if link + 1 < ends.len() && is(link, "por") && is(link + 1, "favor") {
         return Some(starts.get(link + 2).map_or(text.len(), |&start| start as usize));
     }
-    if link < ends.len() && (is(link, "menos") || is(link, "y")) {
-        let long = link + 3 < ends.len()
-            && ["treinta", "cuarenta", "cincuenta"].iter().any(|t| is(link + 1, t))
-            && is(link + 2, "y");
-        let noun = link + if long { 4 } else { 2 };
+    if let Some(noun) = spelled_minute_follower(text, starts, ends, hour) {
+        // A spelled percent after the minutes is two tokens; show both.
+        if noun + 1 >= tok_hi
+            && noun + 1 < ends.len()
+            && is(noun, "por")
+            && (is(noun + 1, "ciento") || is(noun + 1, "cien"))
+        {
+            return Some(ends[noun + 1] as usize);
+        }
         if noun < tok_hi {
             return None;
         }
@@ -301,7 +309,57 @@ pub(crate) fn bare_hour_follower_end(text: &str, starts: &[u32], ends: &[u32], t
     (hour > first).then_some(ends[hour] as usize)
 }
 
+/// The token index just past the spelled minutes after the bare hour
+/// at `hour`: `y` or `menos` plus one word (`y cuarto`, `menos diez`),
+/// or a tens word plus `y` plus a unit for the long forms (`y treinta
+/// y cinco`). The unsigned and signed windows both end a spelled
+/// minute phrase here, so a percent or counted noun after the minutes
+/// sits at the index this returns on either path.
+fn spelled_minute_follower(text: &str, starts: &[u32], ends: &[u32], hour: usize) -> Option<usize> {
+    let is = |i: usize, w: &str| {
+        starts.get(i).is_some_and(|&start| text[start as usize..ends[i] as usize].eq_ignore_ascii_case(w))
+    };
+    let link = hour + 1;
+    if link >= ends.len() || !(is(link, "menos") || is(link, "y")) {
+        return None;
+    }
+    let long = link + 3 < ends.len()
+        && ["treinta", "cuarenta", "cincuenta"].iter().any(|t| is(link + 1, t))
+        && is(link + 2, "y");
+    Some(link + if long { 4 } else { 2 })
+}
+
 /// A bare hour in digits (`2`, `14`) or words (`dos`, `doce`).
+/// A bare hour word a meridiem completes, in the clock-before-day order
+/// where the day cannot introduce the window: `dos pm`, `dos p. m.`,
+/// `dos p m`. The hour opens the window; the qualifier check carries the
+/// meridiem, and the grammar composes the clock with a day after it.
+pub(crate) fn spelled_meridiem_hour(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    let word = |k: usize| &text[starts[k] as usize..ends[k] as usize];
+    if i + 1 >= starts.len() || !is_bare_hour_token(word(i)) {
+        return false;
+    }
+    let mut seen = String::new();
+    for k in i + 1..(i + 5).min(starts.len()) {
+        let token = word(k);
+        if !token.bytes().all(|b| b.is_ascii_alphabetic() || b == b'.') {
+            break;
+        }
+        let letters: String = token.chars().filter(|c| c.is_ascii_alphabetic()).flat_map(char::to_lowercase).collect();
+        if letters.is_empty() {
+            continue;
+        }
+        seen.push_str(&letters);
+        if !("am".starts_with(&seen) || "pm".starts_with(&seen)) {
+            return false;
+        }
+        if seen == "am" || seen == "pm" {
+            return true;
+        }
+    }
+    false
+}
+
 fn is_bare_hour_token(tok: &str) -> bool {
     if tok.bytes().all(|b| b.is_ascii_digit()) {
         return (1..=2).contains(&tok.len()) && tok.parse::<u16>().is_ok_and(|h| h <= 23);
@@ -314,16 +372,34 @@ fn is_bare_hour_token(tok: &str) -> bool {
 /// Include the first following word and intervening punctuation so the
 /// grammar can tell a clause boundary from a noun following the hour.
 pub(crate) fn spanish_signed_window_end(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> usize {
-    if !(lo..hi).any(|i| signed_clock_article(text, starts[i] as usize, ends[i] as usize)) {
+    let Some(article) = (lo..hi).find(|&i| signed_clock_article(text, starts[i] as usize, ends[i] as usize)) else {
         return ends[hi - 1] as usize;
-    }
+    };
+    // The window can end inside a long spelled minute phrase, after
+    // its tens word. Move the boundary to the end of the whole phrase
+    // first, so the checks below see what follows the minutes and the
+    // grammar reads the full minute when nothing follows it.
+    let hour = article + 1;
+    let hi = if hour < ends.len() && is_bare_hour_token(&text[starts[hour] as usize..ends[hour] as usize]) {
+        spelled_minute_follower(text, starts, ends, hour).map_or(hi, |noun| hi.max(noun))
+    } else {
+        hi
+    };
     let is_word = |i: usize, word: &str| {
         starts.get(i).is_some_and(|&start| text[start as usize..ends[i] as usize].eq_ignore_ascii_case(word))
     };
-    // A two-word qualifier (`en punto`, `p. m.`) can start at the window
-    // boundary.
+    // A `por favor` tail ends the clause only when nothing follows it, so
+    // show the grammar the word after `favor` as well.
+    for k in [hi.saturating_sub(1), hi] {
+        if is_word(k, "por") && is_word(k + 1, "favor") {
+            return starts.get(k + 3).map_or(text.len(), |&start| start as usize);
+        }
+    }
+    // A two-word qualifier (`en punto`, `p. m.`) or a spelled percent
+    // (`por ciento`, `por cien`) can start at the window boundary.
     let two_words = (is_word(hi, "en") && is_word(hi + 1, "punto"))
-        || ((is_word(hi, "p") || is_word(hi, "a")) && is_word(hi + 1, "m"));
+        || ((is_word(hi, "p") || is_word(hi, "a")) && is_word(hi + 1, "m"))
+        || (is_word(hi, "por") && (is_word(hi + 1, "ciento") || is_word(hi + 1, "cien")));
     let extra = if two_words { 2 } else { 1 };
     starts.get(hi + extra).map_or(text.len(), |&start| start as usize)
 }

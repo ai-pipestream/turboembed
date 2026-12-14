@@ -20,11 +20,13 @@
 //! factors them: the first span layer splits into its start and end
 //! columns, applied once per word, and the last folds into each query.
 
+use turbo::device::Device;
+use turbo::device::gliner2::{Gliner2Head, Work as Gliner2Work};
 use turbo::head::Linear;
 use turbo::safetensors::{Dtype, File};
 
 use crate::dot::dot;
-use crate::projection::{Projection, Scratch, mlp_into, relu};
+use crate::projection::{Projection, Scratch, WorkPool, mlp_into, relu};
 
 /// Two linear layers with a ReLU between, as `create_mlp` and
 /// `create_projection_layer` build them.
@@ -138,10 +140,12 @@ pub struct Heads {
     first_start: Projection,
     first_end: Projection,
     first_bias: Vec<f32>,
+    raw_span_first: Linear,
     last: Linear,
     /// `last` folded into queries: its weights as a layer from the model
     /// width to the span hidden width, without bias.
     fold: Projection,
+    cuda: Option<(Gliner2Head, WorkPool<Gliner2Work>)>,
 }
 
 fn linear(f: &File, name: &str) -> Result<Linear, String> {
@@ -213,6 +217,12 @@ impl Heads {
     /// The heads from a checkpoint's tensors, unprefixed, every shape
     /// checked against the encoder width `width`.
     pub fn load(f: &File, width: usize, max_width: usize) -> Result<Heads, String> {
+        Self::load_on(f, width, max_width, Device::Cpu)
+    }
+
+    /// Loads and places these GLiNER2 heads on `device` (uploading weights
+    /// onto `Device::Cuda` when requested).
+    pub fn load_on(f: &File, width: usize, max_width: usize, device: Device) -> Result<Heads, String> {
         let span = "span_rep.span_rep_layer";
         let first = linear(f, &format!("{span}.out_project.0"))?;
         let (first_start, first_end) = columns(&first)?;
@@ -237,7 +247,7 @@ impl Heads {
             })
             .collect::<Result<Vec<_>, String>>()?;
         let last = linear(f, &format!("{span}.out_project.3"))?;
-        let heads = Heads {
+        let mut heads = Heads {
             width,
             max_width,
             count_pred: mlp(f, "count_pred", &[0, 2])?,
@@ -258,10 +268,13 @@ impl Heads {
             first_bias: first.bias().to_vec(),
             first_start: Projection::new(&first_start)?,
             first_end: Projection::new(&first_end)?,
+            raw_span_first: first,
             fold: fold(&last)?,
             last,
+            cuda: None,
         };
         heads.check(pos.shape[1] as usize)?;
+        heads.place_on(device)?;
         Ok(heads)
     }
 
@@ -314,6 +327,7 @@ impl Heads {
     }
 }
 
+mod device;
 mod execute;
 
 /// The span layer's hidden rows of one text.

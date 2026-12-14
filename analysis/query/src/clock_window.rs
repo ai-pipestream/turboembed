@@ -1,8 +1,11 @@
 //! Clock qualifiers at a query time window's edges: a meridiem or Spanish
 //! `en punto` next to its hour joins the window, and a window stopped by its
-//! reach in the middle of a clock takes the rest of that clock.
+//! reach in the middle of a clock takes the rest of that clock. The window
+//! text itself is shaped here too: an ISO date's year is pulled into the
+//! window's start, and a window is split before a relation cue so a day
+//! range and its cue each keep their own filter.
 
-use crate::lang_model::with_lowercase;
+use crate::lang_model::{is_despues, with_lowercase};
 
 fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a str {
     text.get(starts[k] as usize..ends[k] as usize).unwrap_or_default()
@@ -128,41 +131,14 @@ fn spelled_clock_shape(text: &str, starts: &[u32], ends: &[u32], triggers: &[boo
         && crate::spanish_clock::horizontal_gaps(text, starts, ends, i - 2..i)
 }
 
-/// Whether the tokens after spelled hour `i` continue a clock rather than
-/// counting ordinary items (`personas`, `mesas`). A following token inside
-/// a web-address chunk the document lexer skips continues nothing: with
-/// the chunk gone the hour stands at the clause end, as the document
-/// reads it.
-fn spelled_clock_continues(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
-    let mut next = i + 1;
-    if i + 2 < starts.len() && (token_is(text, starts, ends, next, "y") || token_is(text, starts, ends, next, "menos"))
-    {
-        next += 2;
-    }
-    next == starts.len()
-        || text[ends[next - 1] as usize..starts[next] as usize].contains([',', '.', ';', ':', '!', '?'])
-        || crate::lang_model::is_time_ctx(text, starts[next] as usize, ends[next] as usize, false)
-        || is_clock_qualifier_ctx(text, starts, ends, next, true)
-        || turbo_grammar::engine::lexer::in_address(text, starts[next] as usize, ends[next] as usize)
-}
-
 /// A spelled clock after a cached day phrase opens its own window. This keeps
-/// the day and the minutes together in `hoy a las dos y media`. A number
-/// followed by ordinary prose can be a count (`hoy a las dos personas`).
+/// the day and the minutes together in `hoy a las dos y media`. Whether the
+/// hour counts what follows (`hoy a las dos personas`) or stands at a clause
+/// end before free prose (`hoy a las dos puedes llamarme`) is the grammar's
+/// call: the window shows it the word after the hour, as it already does for
+/// digits (`hoy a las 2 puedes llamarme`).
 pub(crate) fn spelled_clock_after_day(text: &str, starts: &[u32], ends: &[u32], triggers: &[bool], i: usize) -> bool {
-    spelled_clock_shape(text, starts, ends, triggers, i) && spelled_clock_continues(text, starts, ends, i)
-}
-
-/// The `media` of `hoy a las dos y media personas`, where `dos` matched the
-/// cached-day clock shape and was refused only by the count check. Without
-/// this, the bare `media` trigger would pull the cached day, the number and
-/// `y media` into one clock window.
-pub(crate) fn media_of_counted_hour(text: &str, starts: &[u32], ends: &[u32], triggers: &[bool], i: usize) -> bool {
-    i >= 5
-        && token_is(text, starts, ends, i - 1, "y")
-        && !triggers[i - 2]
-        && spelled_clock_shape(text, starts, ends, triggers, i - 2)
-        && !spelled_clock_continues(text, starts, ends, i - 2)
+    spelled_clock_shape(text, starts, ends, triggers, i)
 }
 
 /// Whether an hour, in digits or spelled, sits in the five tokens before
@@ -281,6 +257,84 @@ pub(crate) fn extend_clock_head(text: &str, starts: &[u32], ends: &[u32], lo: us
     if new_lo < lo && anchored { new_lo } else { lo }
 }
 
+/// The year of an ISO calendar date when `start` is its month or day.
+/// A window that opens on `05` of `2026-05-15 o más tarde` would otherwise
+/// read `05-15` and leave `2026` out of the mention.
+pub(crate) fn include_iso_year(text: &str, start: usize) -> usize {
+    let bytes = text.as_bytes();
+    let mut at = start;
+    for _ in 0..2 {
+        if at == 0 || bytes.get(at - 1) != Some(&b'-') {
+            return start;
+        }
+        let field_end = at - 1;
+        let mut field_start = field_end;
+        while field_start > 0 && bytes[field_start - 1].is_ascii_digit() {
+            field_start -= 1;
+        }
+        match field_end - field_start {
+            4 => {
+                let boundary = field_start == 0
+                    || (!bytes[field_start - 1].is_ascii_alphanumeric() && bytes[field_start - 1] != b'_');
+                return if boundary { field_start } else { start };
+            }
+            2 => at = field_start,
+            _ => return start,
+        }
+    }
+    start
+}
+
+/// Splits a window before a relation cue that follows a day range
+/// (`monday to friday as late as 3pm`, `del lunes al viernes a partir de
+/// las 3`), so the range and the cue each get a filter, as `no later than`
+/// does. In one window the grammar reads the range's last day with the cue
+/// (`friday as late as 3pm`) and leaves the range's start alone (`from
+/// monday`): two filters that no instant satisfies.
+pub(crate) fn split_before_cues<'t>(
+    windows: Vec<(usize, usize, usize, usize)>,
+    token: impl Fn(usize) -> &'t str,
+    is_trig: &[bool],
+    spanish: bool,
+) -> Vec<(usize, usize, usize, usize)> {
+    let is = |k: usize, words: &[&str]| with_lowercase(token(k), |w| words.contains(&w));
+    let timeish = |k: usize| is_trig[k] || token(k).bytes().any(|b| b.is_ascii_digit());
+    let cue_at = |k: usize, hi: usize| {
+        if spanish {
+            is(k, &["posterior"])
+                || is(k, &["a"]) && k + 1 < hi && is(k + 1, &["partir"])
+                || with_lowercase(token(k), |w| w == "antes" || is_despues(w))
+                    && k + 1 < hi
+                    && is(k + 1, &["de", "del"])
+        } else {
+            is(k, &["as"]) && k + 2 < hi && is(k + 1, &["late", "early"]) && is(k + 2, &["as"])
+        }
+    };
+    let connectors: &[&str] = if spanish { &["al", "a", "hasta"] } else { &["to", "through", "thru", "till", "until"] };
+    // The `a` of a cue (`a partir de`, `posterior a`, `anterior al`) is
+    // not the `a` of a range.
+    let connector = |j: usize, hi: usize| {
+        is(j, connectors) && !cue_at(j, hi) && !(spanish && is(j - 1, &["posterior", "anterior"]))
+    };
+    let triggers = |lo: usize, hi: usize| {
+        let first = (lo..hi).find(|&x| is_trig[x]).unwrap_or(lo);
+        (first, (lo..hi).rev().find(|&x| is_trig[x]).map_or(first + 1, |x| x + 1))
+    };
+    let mut out = Vec::with_capacity(windows.len());
+    for (lo, hi, trig_lo, trig_hi) in windows {
+        let cut = (lo + 1..hi).find(|&k| {
+            cue_at(k, hi) && (lo + 1..k).any(|j| connector(j, hi) && (lo..j).any(timeish) && (j + 1..k).any(timeish))
+        });
+        if let Some(k) = cut {
+            let ((a_lo, a_hi), (b_lo, b_hi)) = (triggers(lo, k), triggers(k, hi));
+            out.extend([(lo, k, a_lo, a_hi), (k, hi, b_lo, b_hi)]);
+        } else {
+            out.push((lo, hi, trig_lo, trig_hi));
+        }
+    }
+    out
+}
+
 /// Use the day as a trigger so the window can reach both the clock
 /// article and the whole date in `a las 6 del treinta y uno de mayo`.
 /// A bare `de` needs a month, since `de dos dosis` is a count.
@@ -329,6 +383,19 @@ pub(crate) fn spelled_day_after_clock(
         return false;
     }
     horizontal_gaps(text, starts, ends, last..end)
+}
+
+/// Whether a token with a digit or a spelled Spanish number word holds
+/// token `i`, directly or across a hyphen, slash, dot or `de`:
+/// `15 de ago`, `quince de ago`, `ago 2025`, `01-ago-2025`.
+pub(crate) fn beside_number(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    let tok = |k: usize| &text[starts[k] as usize..ends[k] as usize];
+    let joiner = |k: usize| matches!(tok(k), "-" | "/" | ".") || with_lowercase(tok(k), |w| w == "de" || w == "del");
+    let number = |k: usize| {
+        tok(k).bytes().any(|b| b.is_ascii_digit()) || with_lowercase(tok(k), crate::lang_model::is_es_day_number)
+    };
+    (0..i).rev().find(|&k| !joiner(k)).is_some_and(number)
+        || (i + 1..starts.len()).find(|&k| !joiner(k)).is_some_and(number)
 }
 
 #[cfg(test)]

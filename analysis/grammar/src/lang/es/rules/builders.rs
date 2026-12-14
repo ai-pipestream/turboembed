@@ -8,6 +8,21 @@ pub(super) fn ordinal(value: i64, flags: u8) -> Option<Value> {
     Some(Value::Ordinal(Ordinal { value, flags }))
 }
 
+/// A percent whose base number is the minutes of a written clock is no
+/// percent: the query tokens of `15:30` split at the colon, and the
+/// clock, not a quantity, owns the minutes (`entre las 2 y las 15:30 por
+/// ciento`). The colon sits directly before the number and a digit
+/// before it refuses; a label's `1: 40` keeps its space after the colon
+/// and stays a percent, as a written clock never has one there.
+pub(super) fn b_percent_after_clock(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let first = c.lexeme(c.start);
+    let mut chars = c.text[..first.start as usize].chars();
+    if chars.next_back() == Some(':') && chars.next_back().is_some_and(|ch| ch.is_ascii_digit()) {
+        return None;
+    }
+    en::b_percent_after(v, c)
+}
+
 // Tests on children.
 
 pub(super) fn unit_1_to_9(v: &Value) -> bool {
