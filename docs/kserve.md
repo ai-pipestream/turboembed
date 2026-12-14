@@ -452,8 +452,9 @@ leaving no room, field 2; more texts than `max_batch`; a text over
 that fault, where the matching `QUANTIZE_INT8` request names field 8.
 The forward pass never runs for either. The response
 parameters are the F32 run's, as for `vectors` alone (`dtype` `DTYPE_F32`,
-`bytes` the F32 rows, `zero_rows` present). Such a request does not join a
-batch (grpc.md, Request batching).
+`bytes` the F32 rows, `zero_rows` present). On a model with request
+batching (grpc.md, Request batching), a text request joins the F32 batch
+of its options and codes only its own rows from the shared result.
 
 The response's `model_name` is the model name, `model_version` the
 revision, and `id` the request's `id`.
