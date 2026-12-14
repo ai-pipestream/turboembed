@@ -996,6 +996,13 @@ both durations. Spanish declines `dentro de una hora y 2 días hábiles`,
 `dentro de una hora y un hábil` keeps the one-hour range, because a bare
 hábil after a word is an adjective.
 
+An undated clock range for a duration containing business days or weekday
+amounts, such as `from 9am for 2 business days` or
+`from 9am for 2 business days and 1 hour`, also does not resolve because
+an undated clock has no calendar date to count working days from. A
+dated clock range (`2026-07-17 from 9am for 2 business days and 1 hour`)
+anchors the shift on that calendar date and skips weekends as usual.
+
 ### Specification status
 
 Re-running the existing DateTimeModel suite gives 927/970 English,

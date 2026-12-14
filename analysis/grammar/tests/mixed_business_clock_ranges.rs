@@ -352,3 +352,83 @@ fn clock_first_edges_keep_valid_mentions_and_exact_spans() {
         [("viernes".into(), TimeKind::Date, "XXXX-WXX-5".into(),)]
     );
 }
+
+#[test]
+fn undated_clock_for_ranges_decline_working_days() {
+    let english = TimeAnnotator::english();
+    let friday = DateTime::parse("2026-07-17T00:00");
+    for reference in [friday, None] {
+        for text in [
+            "from 9am for 2 business days and 1 hour",
+            "from 9am for 2 business days",
+            "from 9am for 2 working days and 1 hour",
+            "from 9am for 2 working days",
+            "from 9am for 2 weekdays and 1 hour",
+            "from 9am for 2 weekdays",
+            "for 2 business days from 9am",
+            "for 2 business days and 1 hour from 9am",
+            "from 9am for 1 business day and 30 minutes",
+            "from 9am for 1 business day and 30 seconds",
+            "from 9 for 2 business days and 1 hour",
+            "from 9 for 2 business days",
+            "2 business days starting 9am",
+            "2 business days and 1 hour starting 9am",
+        ] {
+            let rows = english.find(text, ViewId::SOURCE, reference);
+            let mentions: Vec<_> = rows.spans.iter().map(|(i, _)| rows.get(i).timex).collect();
+            assert!(mentions.is_empty(), "{text} @ {reference:?} produces {mentions:?}");
+        }
+    }
+
+    assert_eq!(
+        timed(&english, "from 9am for 2 business days and 1 hour. Call Friday."),
+        [("Friday".into(), TimeKind::Date, "XXXX-WXX-5".into())]
+    );
+
+    for (text, kind, timex, start, end) in [
+        ("from 9am for 2 hours", TimeKind::TimeRange, "(T09,T11:00:00,PT2H)", Some(32_400), Some(39_600)),
+        ("for 2 hours from 9am", TimeKind::TimeRange, "(T09,T11:00:00,PT2H)", Some(32_400), Some(39_600)),
+        (
+            "2026-07-17 from 9am for 2 business days",
+            TimeKind::DateTimeRange,
+            "(2026-07-17T09:00:00,2026-07-21T09:00:00,P2BD)",
+            DateTime::parse("2026-07-17T09:00").map(DateTime::local_seconds),
+            DateTime::parse("2026-07-21T09:00").map(DateTime::local_seconds),
+        ),
+        (
+            "2026-07-17 from 9am for 2 business days and 1 hour",
+            TimeKind::DateTimeRange,
+            "(2026-07-17T09:00:00,2026-07-21T10:00:00,P2BDT1H)",
+            DateTime::parse("2026-07-17T09:00").map(DateTime::local_seconds),
+            DateTime::parse("2026-07-21T10:00").map(DateTime::local_seconds),
+        ),
+        (
+            "2026-07-17 from 9am for 2 weekdays and 1 hour",
+            TimeKind::DateTimeRange,
+            "(2026-07-17T09:00:00,2026-07-21T10:00:00,P2WDT1H)",
+            DateTime::parse("2026-07-17T09:00").map(DateTime::local_seconds),
+            DateTime::parse("2026-07-21T10:00").map(DateTime::local_seconds),
+        ),
+        (
+            "Friday from 9am for 2 business days and 1 hour",
+            TimeKind::DateTimeRange,
+            "(XXXX-WXX-5T09:00:00,XXXX-WXX-2T10:00:00,P2BDT1H)",
+            DateTime::parse("2026-07-17T09:00").map(DateTime::local_seconds),
+            DateTime::parse("2026-07-21T10:00").map(DateTime::local_seconds),
+        ),
+    ] {
+        let rows = english.find(text, ViewId::SOURCE, friday);
+        let mentions: Vec<_> = rows
+            .spans
+            .iter()
+            .map(|(i, span)| {
+                let row = rows.get(i);
+                (&text[span.range()], row.kind, row.timex, row.start, row.end)
+            })
+            .collect();
+        assert_eq!(mentions, [(text, kind, timex, start, end)], "{text}");
+    }
+
+    let fractional = english.find("2026-07-17 from 9am for 1.5 business days", ViewId::SOURCE, friday);
+    assert!(fractional.spans.is_empty());
+}
