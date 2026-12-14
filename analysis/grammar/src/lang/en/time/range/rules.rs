@@ -156,7 +156,11 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("range_date_for", RANGE, &[node(DATE), node(RANGE)], b_date_trange),
     rr("range_less_after", RANGE, &[word("less"), word("than"), node(DUR), word("after"), node(DPOINT)], b_less_after),
     // `from` moves a day forward as `after` does: `less than 3 days from today`.
-    rr("range_less_from", RANGE, &[word("less"), word("than"), node(DUR), word("from"), node(DPOINT)], b_less_after),
+    // A length with a clock unit (`less than 3 hours from today`) gives the
+    // day no span, so it stays the plain `less than 3 hours` and `from today`.
+    rr("range_less_from", RANGE, &[word("less"), word("than"), node(DUR), word("from"), node(DPOINT)], |v, c| {
+        (duration_of(c, &v[0])?.finest()? <= crate::time::duration::Unit::Day).then(|| b_less_after(v, c))?
+    }),
     // Bounded and modified points.
     rr("moded_before", MODED, &[word("before"), node(DPOINT)], b_before),
     rr("moded_prior_to", MODED, &[word("prior"), word("to"), node(DPOINT)], b_before),

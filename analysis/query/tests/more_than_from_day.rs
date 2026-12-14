@@ -128,3 +128,78 @@ fn from_reads_as_after_does() {
         ("more than 3 days ago", "3 days", Lt, None, Some("2026-07-11T00:00"), ""),
     ]);
 }
+
+/// A length with a clock unit gives the day no span to fill, so `less than
+/// 3 hours from today` keeps the two filters it had before `from` was
+/// read: the length under its bound and the day it runs from.
+#[test]
+fn less_than_a_clock_length_from_a_day_keeps_the_length_and_the_day() {
+    use QueryComparisonOp::{Gte, Lt};
+    // Each query, its length and that length's value, then its day, that
+    // day's value and where the day starts.
+    let rows = [
+        ("less than 3 hours from today", "less than 3 hours", "PT3H", "from today", "2026-07-14", "2026-07-14T00:00"),
+        ("less than 3 hours from monday", "less than 3 hours", "PT3H", "from monday", "XXXX-WXX-1", "2026-07-20T00:00"),
+        (
+            "less than 3 hours from 2026-07-20",
+            "less than 3 hours",
+            "PT3H",
+            "from 2026-07-20",
+            "2026-07-20",
+            "2026-07-20T00:00",
+        ),
+        (
+            "less than 30 minutes from tomorrow",
+            "less than 30 minutes",
+            "PT30M",
+            "from tomorrow",
+            "2026-07-15",
+            "2026-07-15T00:00",
+        ),
+        (
+            "less than 3 hours from july 20, 2026",
+            "less than 3 hours",
+            "PT3H",
+            "from july 20, 2026",
+            "2026-07-20",
+            "2026-07-20T00:00",
+        ),
+        (
+            "less than 45 seconds from july 20, 2026",
+            "less than 45 seconds",
+            "PT45S",
+            "from july 20, 2026",
+            "2026-07-20",
+            "2026-07-20T00:00",
+        ),
+        (
+            "less than 1 day and 2 hours from july 20, 2026",
+            "less than 1 day and 2 hours",
+            "P1DT2H",
+            "from july 20, 2026",
+            "2026-07-20",
+            "2026-07-20T00:00",
+        ),
+    ];
+    for language in ["en", "es"] {
+        let analyzer = OnePassQueryAnalyzer::builder()
+            .with_default_language(language)
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        for (query, length, length_value, day, day_value, start) in rows {
+            let plan = analyzer.analyze(query).unwrap();
+            let got: Vec<_> = plan
+                .filters
+                .iter()
+                .map(|f| {
+                    let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{language} {query}: {f:?}") };
+                    (f.surface.as_str(), f.comparison, t.value_text.as_str(), t.start_epoch_seconds)
+                })
+                .collect();
+            let want = [(length, Lt, length_value, None), (day, Gte, day_value, Some(local(start)))];
+            assert_eq!(got, want, "{language} {query:?}");
+            assert_eq!(plan.free_text, "", "{language} {query:?}");
+        }
+    }
+}
