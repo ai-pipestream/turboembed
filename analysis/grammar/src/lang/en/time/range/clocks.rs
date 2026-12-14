@@ -1,3 +1,6 @@
+use crate::lang::en::time::duration::emit_duration;
+use crate::time::duration::Unit;
+
 use super::*;
 
 // Clock ranges.
@@ -58,6 +61,29 @@ pub(in crate::lang) fn b_from_clock_for(v: &[Value], c: &Ctx<'_>) -> Option<Valu
 
 pub(in crate::lang) fn b_for_from_clock(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     clock_for(c, &v[1], &v[0])
+}
+
+/// Allow either unit order for a clock range that counts working days.
+/// Leave already ordered units to the ordinary duration rule.
+pub(super) fn b_clock_working_dur(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if c.has_paragraph_break() {
+        return None;
+    }
+    let mut length = Duration::ZERO;
+    let mut out_of_order = false;
+    for value in v {
+        let part = duration_of(c, value)?;
+        let first = part.parts().first()?.0;
+        out_of_order |= length.finest().is_some_and(|last| last >= first);
+        length = length.plus(&part)?;
+    }
+    if !out_of_order
+        || !length.parts().iter().any(|(unit, _)| unit.is_clock())
+        || !length.parts().iter().any(|(unit, _)| matches!(unit, Unit::BusinessDay | Unit::Weekday))
+    {
+        return None;
+    }
+    emit_duration(c, length, Modifier::NONE)
 }
 
 /// A clock range from a clock time for a duration.

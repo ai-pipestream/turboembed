@@ -2,6 +2,9 @@
 //! `PRIORITY_BULK`, `#2346`) with bounded queue capacity, bounded starvation
 //! protection, and pre-execution deadline cancellation.
 
+// The light build reaches only part of this module (lib.rs).
+#![cfg_attr(not(feature = "full"), allow(dead_code))]
+
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
