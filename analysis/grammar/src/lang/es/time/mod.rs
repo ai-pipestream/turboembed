@@ -77,8 +77,8 @@ pub(crate) const KIND: Dim = Dim(NUMBER_DIMS + 40);
 /// febrero`.
 pub(crate) const ADPOINT: Dim = Dim(NUMBER_DIMS + 41);
 pub(crate) const ATPOINT: Dim = Dim(NUMBER_DIMS + 42);
-const DIMS: u16 = NUMBER_DIMS + 43;
-
+pub(crate) const SHIFT_LENGTH: Dim = Dim(NUMBER_DIMS + 43);
+const DIMS: u16 = NUMBER_DIMS + 44;
 /// The dims whose values are times.
 const TIME_OUTPUT: [Dim; 17] =
     [BARE, CLOCK, PARTD, DATE, HOL, MONTHD, PERIOD, DT, DTP, DUR, TRANGE, RANGE, SET, MODED, WD, DOM, MD];

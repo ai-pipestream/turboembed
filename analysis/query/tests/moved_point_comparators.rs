@@ -1,0 +1,279 @@
+//! A comparator head before a moved point bounds the distance moved, as
+//! `more than 3 days ago` does: `at most 3 days ago` is on or after the
+//! day three days back, `over 3 days after christmas` is after the day
+//! three days past it. The head reads the same in both default profiles.
+
+use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+
+fn local(s: &str) -> i64 {
+    DateTime::parse(s).unwrap().local_seconds()
+}
+
+type Row = (String, String, QueryComparisonOp, Option<i64>, Option<i64>, String);
+
+/// A query, its value span, its comparison, and its bounds as local times.
+type Want<'a> = (&'a str, &'a str, QueryComparisonOp, Option<&'a str>, Option<&'a str>);
+
+/// The one temporal filter of `query` and the free text left over.
+fn row(language: &str, query: &str) -> Row {
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_default_language(language)
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    let plan = analyzer.analyze(query).unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{language} {query}: {:?}", plan.filters) };
+    let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{language} {query}: {filter:?}") };
+    (
+        filter.surface.clone(),
+        query[filter.value_span.range()].to_owned(),
+        filter.comparison,
+        t.start_epoch_seconds,
+        t.end_epoch_seconds,
+        plan.free_text,
+    )
+}
+
+/// Each query, its value span, and the bound it reads, in both profiles.
+fn check(rows: &[Want<'_>]) {
+    let mut failures = Vec::new();
+    for language in ["en", "es"] {
+        for &(query, value, op, start, end) in rows {
+            let want = (query.to_owned(), value.to_owned(), op, start.map(local), end.map(local), String::new());
+            let got = row(language, query);
+            if got != want {
+                failures.push(format!("{language} {query}:\n   got {got:?}\n  want {want:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_comparator_head_bounds_a_point_moved_into_the_past() {
+    use QueryComparisonOp::{Gte, Lt, Range};
+    let back3 = Some("2026-07-11T00:00");
+    let after_back3 = Some("2026-07-12T00:00");
+    check(&[
+        // The reading these follow.
+        ("more than 3 days ago", "3 days", Lt, None, back3),
+        ("less than 3 days ago", "3 days", Range, after_back3, Some("2026-07-15T00:00")),
+        // At most three days back is that day or later.
+        ("at most 3 days ago", "3 days", Gte, back3, None),
+        ("up to 3 days ago", "3 days", Gte, back3, None),
+        ("max 3 days ago", "3 days", Gte, back3, None),
+        // Over three days back is before that day.
+        ("over 3 days ago", "3 days", Lt, None, back3),
+        // At least three days back is that day or earlier.
+        ("at least 3 days ago", "3 days", Lt, None, after_back3),
+    ]);
+}
+
+#[test]
+fn a_comparator_head_bounds_a_point_moved_into_the_future() {
+    use QueryComparisonOp::{Gte, Lt};
+    check(&[
+        // The reading these follow.
+        ("more than 3 days after christmas", "more than 3 days after christmas", Gte, Some("2026-12-29T00:00"), None),
+        // Over three days on is after the day it lands on.
+        ("over 3 days after christmas", "over 3 days after christmas", Gte, Some("2026-12-29T00:00"), None),
+        // At least three days on is that day or later.
+        ("at least 3 days after christmas", "at least 3 days after christmas", Gte, Some("2026-12-28T00:00"), None),
+        ("al menos 3 días después de hoy", "al menos 3 días después de hoy", Gte, Some("2026-07-17T00:00"), None),
+        // At most two weeks on is that day or earlier.
+        ("at most 2 weeks from today", "at most 2 weeks from today", Lt, None, Some("2026-07-29T00:00")),
+    ]);
+}
+
+#[test]
+fn other_heads_units_and_spanish_heads_read_the_same_way() {
+    use QueryComparisonOp::{Gte, Lt, Range};
+    check(&[
+        ("AT MOST 3 DAYS AGO", "3 DAYS", Gte, Some("2026-07-11T00:00"), None),
+        ("not over 3 days ago", "3 days", Gte, Some("2026-07-11T00:00"), None),
+        ("a maximum of 3 days ago", "3 days", Gte, Some("2026-07-11T00:00"), None),
+        ("at most 3 hours ago", "3 hours", Gte, Some("2026-07-13T21:00"), None),
+        // A strict upper head is the window `less than` reads: up to now
+        // for a clock move, and between today and the moved day, neither
+        // included, for a calendar move from a named day.
+        ("less than 3 hours ago", "3 hours", Range, Some("2026-07-13T21:00"), Some("2026-07-14T00:00")),
+        ("under 3 hours ago", "3 hours", Range, Some("2026-07-13T21:00"), Some("2026-07-14T00:00")),
+        (
+            "under 2 weeks from today",
+            "under 2 weeks from today",
+            Range,
+            Some("2026-07-15T00:00"),
+            Some("2026-07-28T00:00"),
+        ),
+        ("at least 3 days before christmas", "at least 3 days before christmas", Lt, None, Some("2026-12-23T00:00")),
+        (
+            "por lo menos 3 días después de hoy",
+            "por lo menos 3 días después de hoy",
+            Gte,
+            Some("2026-07-17T00:00"),
+            None,
+        ),
+        (
+            "un máximo de 3 días antes de navidad",
+            "un máximo de 3 días antes de navidad",
+            Gte,
+            Some("2026-12-22T00:00"),
+            None,
+        ),
+        ("como mínimo hace 3 días", "como mínimo hace 3 días", Lt, None, Some("2026-07-12T00:00")),
+    ]);
+}
+
+/// `less than` and `menos de` before a named point read the window
+/// `under` reads, in both directions, and their `no` negation keeps the
+/// moved day on its own side of the point, as `no fewer than` does.
+#[test]
+fn less_than_and_menos_de_read_the_window_before_a_named_point() {
+    use QueryComparisonOp::{Gte, Lt, Range};
+    check(&[
+        (
+            "less than 3 days before christmas",
+            "less than 3 days before christmas",
+            Range,
+            Some("2026-12-23T00:00"),
+            Some("2026-12-25T00:00"),
+        ),
+        (
+            "no less than 3 days before christmas",
+            "no less than 3 days before christmas",
+            Lt,
+            None,
+            Some("2026-12-23T00:00"),
+        ),
+        (
+            "not less than 3 days before christmas",
+            "not less than 3 days before christmas",
+            Lt,
+            None,
+            Some("2026-12-23T00:00"),
+        ),
+        (
+            "menos de 3 días antes de navidad",
+            "menos de 3 días antes de navidad",
+            Range,
+            Some("2026-12-23T00:00"),
+            Some("2026-12-25T00:00"),
+        ),
+        (
+            "menos de 3 días después de navidad",
+            "menos de 3 días después de navidad",
+            Range,
+            Some("2026-12-26T00:00"),
+            Some("2026-12-28T00:00"),
+        ),
+        (
+            "no menos de 3 días antes de navidad",
+            "no menos de 3 días antes de navidad",
+            Lt,
+            None,
+            Some("2026-12-23T00:00"),
+        ),
+        (
+            "no menos de 3 días después de navidad",
+            "no menos de 3 días después de navidad",
+            Gte,
+            Some("2026-12-28T00:00"),
+            None,
+        ),
+    ]);
+}
+
+/// A head cut off by a line break or a comma does not bound the point.
+#[test]
+fn a_separated_head_leaves_the_moved_day_alone() {
+    for language in ["en", "es"] {
+        for query in ["at most\n3 days ago", "at most, 3 days ago"] {
+            let (surface, _, op, start, end, _) = row(language, query);
+            assert_eq!(
+                (surface.as_str(), op, start, end),
+                (
+                    "3 days ago",
+                    QueryComparisonOp::Range,
+                    Some(local("2026-07-11T00:00")),
+                    Some(local("2026-07-12T00:00"))
+                ),
+                "{language} {query:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn negated_distance_heads_include_the_threshold() {
+    use QueryComparisonOp::{Gte, Lt, Lte};
+    for negation in ["no", "not"] {
+        for head in ["under", "below", "fewer than", "lower than"] {
+            let ago = format!("{negation} {head} 3 days ago");
+            let before = format!("{negation} {head} 3 days before christmas");
+            let after = format!("{negation} {head} 3 days after christmas");
+            let hours = format!("{negation} {head} 3 hours ago");
+            check(&[
+                (&ago, "3 days", Lt, None, Some("2026-07-12T00:00")),
+                (&before, &before, Lt, None, Some("2026-12-23T00:00")),
+                (&after, &after, Gte, Some("2026-12-28T00:00"), None),
+                (&hours, "3 hours", Lte, None, Some("2026-07-13T21:00")),
+            ]);
+        }
+    }
+    check(&[
+        ("no less 3 days before christmas", "no less 3 days before christmas", Lt, None, Some("2026-12-23T00:00")),
+        ("not over 3 days before christmas", "not over 3 days before christmas", Gte, Some("2026-12-22T00:00"), None),
+        ("a minimum of 3 days ago", "3 days", Lt, None, Some("2026-07-12T00:00")),
+        ("NOT UNDER 3 DAYS AGO", "3 DAYS", Lt, None, Some("2026-07-12T00:00")),
+        ("not at least 3 days ago", "3 days", Gte, Some("2026-07-12T00:00"), None),
+    ]);
+}
+
+#[test]
+fn an_adjacent_day_is_a_date_but_an_explicit_day_is_a_distance() {
+    use QueryComparisonOp::{Gte, Lt};
+    let eve = "at most the day before christmas";
+    let earliest = "at least the day before christmas";
+    let distance = "at most a day before christmas";
+    let after = "at most the day after christmas";
+    check(&[
+        (eve, eve, Lt, None, Some("2026-12-25T00:00")),
+        (earliest, earliest, Gte, Some("2026-12-24T00:00"), None),
+        (distance, distance, Gte, Some("2026-12-24T00:00"), None),
+        (after, after, Lt, None, Some("2026-12-27T00:00")),
+    ]);
+}
+
+#[test]
+fn a_zero_distance_keeps_its_direction_and_comparator() {
+    use QueryComparisonOp::{Gte, Lt};
+    let before = "at least 0 days before christmas";
+    let after = "at most 0 days after christmas";
+    check(&[
+        ("at most 0 days ago", "0 days", Gte, Some("2026-07-14T00:00"), None),
+        ("at most 0 hours ago", "0 hours", Gte, Some("2026-07-14T00:00"), None),
+        ("at most 0 days 2 hours ago", "0 days 2 hours", Gte, Some("2026-07-13T22:00"), None),
+        ("over 0 days ago", "0 days", Lt, None, Some("2026-07-14T00:00")),
+        (before, before, Lt, None, Some("2026-12-26T00:00")),
+        (after, after, Lt, None, Some("2026-12-26T00:00")),
+        ("at most 1 week and 0 days ago", "1 week and 0 days", Gte, Some("2026-07-07T00:00"), None),
+        ("como mínimo hace 0 días", "como mínimo hace 0 días", Lt, None, Some("2026-07-15T00:00")),
+    ]);
+}
+
+#[test]
+fn zero_clock_components_keep_calendar_bounds_and_written_spans() {
+    use QueryComparisonOp::{Gte, Lt, Lte};
+    let before = "at most 1 week and 0 hours before christmas";
+    let after = "at most 1 week and 0 hours after christmas";
+    let spanish = "como máximo 1 semana y 0 horas antes de navidad";
+    check(&[
+        ("at least 1 week and 0 hours ago", "1 week and 0 hours", Lt, None, Some("2026-07-08T00:00")),
+        ("at most 1 week and 0 hours later", "1 week and 0 hours", Lt, None, Some("2026-07-22T00:00")),
+        (before, before, Gte, Some("2026-12-18T00:00"), None),
+        (after, after, Lt, None, Some("2027-01-02T00:00")),
+        (spanish, spanish, Gte, Some("2026-12-18T00:00"), None),
+        ("at least 0 hours ago", "0 hours", Lte, None, Some("2026-07-14T00:00")),
+        ("at least 1 week and 2 hours ago", "1 week and 2 hours", Lte, None, Some("2026-07-06T22:00")),
+    ]);
+}

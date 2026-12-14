@@ -304,8 +304,6 @@ impl Annotator for QueryTimeAnnotator {
                 // as one cue, and the grammar needs the `no` to see it.
                 // The two words can be spaced or joined by a hyphen or
                 // an invisible separator, in one token or in three.
-                // Other negated heads end in a word the grammar already
-                // sees, and `no` and `not` stay outside the window there.
                 if lo > 0 {
                     let is_sep =
                         |k: usize| token(k).chars().all(|c| matches!(c, '-' | '\u{200b}' | '\u{2060}' | '\u{feff}'));
@@ -347,6 +345,16 @@ impl Annotator for QueryTimeAnnotator {
                 {
                     lo -= 1;
                 }
+            }
+            // Keep the whole head; `no less than` and `no menos de` head a
+            // moved point as one cue, like `no fewer than` before them.
+            let link = lo + 1 < n && word(lo + 1, if self.is_spanish { "de" } else { "than" });
+            let distance = lo > 0
+                && (word(lo - 1, "no") || word(lo - 1, "not"))
+                && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
+                && crate::one_pass_temporal::distance_head(token(lo - 1), token(lo), link);
+            if distance {
+                lo -= 1;
             }
             // A window never ends on a signed article: the grammar must see
             // the hour and the word after it to tell `> las 5` at the end

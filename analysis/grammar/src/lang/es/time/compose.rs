@@ -7,13 +7,17 @@
 use turbo_analysis_layers::{Modifier, TimeGrain};
 
 use crate::engine::{Ctx, Item, Rule, node, opt_word, word};
+use crate::lang::en::time::compared::{head, head2, head3};
 use crate::lang::en::time::compose as en;
 use crate::lang::en::time::{clock_of, date_of, r, term};
 use crate::time::spec::{DateSpec, Part, YearRef};
 use crate::value::Value;
 
 use super::lexicon::LAST_NIGHT;
-use super::{ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, DUR, HOL, MDAY, PART, PARTD, RELW, after_article};
+use super::{
+    ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, HOL, MDAY, MODED, PART, PARTD, RELW, SHIFT_LENGTH,
+    after_article,
+};
 
 /// A clock said with `las` or `la` before it, which an hour needs.
 fn clock_said(c: &Ctx<'_>, v: &Value, bare_first: bool) -> Option<()> {
@@ -149,16 +153,27 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_now", DT, &[word("ahora")], en::b_now),
     rr("dt_right_now", DT, &[word("ahora"), word("mismo")], en::b_now),
     // Shifts.
-    rr("dt_in", DT, &[word("en"), node(DUR)], en::b_in),
-    rr("dt_ago", DT, &[word("hace"), node(DUR)], b_ago),
-    rr("dt_later", DT, &[node(DUR), word("despues")], en::b_later),
-    rr("dt_from_now", DT, &[node(DUR), word("a"), word("partir"), word("de"), word("ahora")], en::b_later),
-    rr("dt_after", DT, &[node(DUR), word("despues"), node(DE), node(DATE)], en::b_after),
-    rr("dt_from", DT, &[node(DUR), word("a"), word("partir"), node(DE), node(DATE)], en::b_after),
-    rr("dt_before", DT, &[node(DUR), word("antes"), node(DE), node(DATE)], en::b_before),
-    rr("dt_after_hol", DT, &[node(DUR), word("despues"), node(DE), node(HOL)], en::b_after),
-    rr("dt_before_hol", DT, &[node(DUR), word("antes"), node(DE), node(HOL)], en::b_before),
-    rr("dt_in_since", DT, &[word("en"), node(DUR), word("desde"), node(ADPOINT)], |v, c| {
+    rr("dt_in", DT, &[word("en"), node(SHIFT_LENGTH)], en::b_in),
+    rr("dt_ago", DT, &[word("hace"), node(SHIFT_LENGTH)], b_ago),
+    rr("dt_later", DT, &[node(SHIFT_LENGTH), word("despues")], en::b_later),
+    rr("dt_from_now", DT, &[node(SHIFT_LENGTH), word("a"), word("partir"), word("de"), word("ahora")], en::b_later),
+    rr("dt_after", DT, &[node(SHIFT_LENGTH), word("despues"), node(DE), node(DATE)], en::b_after),
+    rr("dt_from", DT, &[node(SHIFT_LENGTH), word("a"), word("partir"), node(DE), node(DATE)], en::b_after),
+    rr("dt_before", DT, &[node(SHIFT_LENGTH), word("antes"), node(DE), node(DATE)], en::b_before),
+    rr("dt_after_hol", DT, &[node(SHIFT_LENGTH), word("despues"), node(DE), node(HOL)], en::b_after),
+    rr("dt_before_hol", DT, &[node(SHIFT_LENGTH), word("antes"), node(DE), node(HOL)], en::b_before),
+    rr("dt_in_since", DT, &[word("en"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)], |v, c| {
         en::b_after(&[v[0], *v.last()?], c)
     }),
+    // A comparator head bounds the move: `al menos 3 días después de hoy`.
+    head!("moded_al_menos_dt", head2, "al", "menos"),
+    head!("moded_no_menos_dt", head2, "no", "menos"),
+    head!("moded_no_menos_de_dt", head3, "no", "menos", "de"),
+    head!("moded_como_minimo_dt", head2, "como", "minimo"),
+    head!("moded_como_maximo_dt", head2, "como", "maximo"),
+    head!("moded_maximo_de_dt", head2, "maximo", "de"),
+    head!("moded_minimo_de_dt", head2, "minimo", "de"),
+    head!("moded_por_lo_menos_dt", head3, "por", "lo", "menos"),
+    head!("moded_un_maximo_de_dt", head3, "un", "maximo", "de"),
+    head!("moded_un_minimo_de_dt", head3, "un", "minimo", "de"),
 ];
