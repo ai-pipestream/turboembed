@@ -180,13 +180,11 @@ const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item],
 // hyphen in either gap.
 #[rustfmt::skip]
 const NO_LESS_AFTER: &[Item] = &[
-<<<<<<< HEAD
-    word("no"), opt_separator(), opt_glued_word("-"), word("menos"), opt_glued_word("-"), word("de"), node(SHIFT_LENGTH),
-=======
-    word("no"), opt_separator(), opt_glued_word("-"), word("menos"), opt_separator(), opt_glued_word("-"), word("de"), node(DUR),
->>>>>>> 64e527c0a3 (grammar(query): read separators in the comparator gap of negated less heads)
+    word("no"), opt_separator(), opt_glued_word("-"), word("menos"), opt_separator(), opt_glued_word("-"), word("de"), node(SHIFT_LENGTH),
     word("despues"), node(DE), node(ADPOINT),
 ];
+#[rustfmt::skip]
+const LESS_AFTER: &[Item] = &[word("menos"), opt_separator(), opt_glued_word("-"), word("de"), node(SHIFT_LENGTH), word("despues"), node(DE), node(ADPOINT)];
 const MENOS_DE_ANTES: &[Item] =
     &[word("menos"), word("de"), node(SHIFT_LENGTH), word("antes"), node(DE), node(ADPOINT)];
 const COMENZANDO: &[Item] = &[word("comenzando"), opt_word("el"), node(ADPOINT)];
@@ -365,12 +363,7 @@ static BEFORE_STARTING: &[Rule] = &[
         &[word("mas"), word("de"), node(SHIFT_LENGTH), word("antes"), node(DE), node(ADPOINT)],
         en::b_more_before,
     ),
-    rr(
-        "range_less_after",
-        RANGE,
-        &[word("menos"), word("de"), node(SHIFT_LENGTH), word("despues"), node(DE), node(ADPOINT)],
-        en::b_less_after,
-    ),
+    rr("range_less_after", RANGE, LESS_AFTER, en::b_less_after),
     rr(
         "range_less_from",
         RANGE,

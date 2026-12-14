@@ -167,6 +167,12 @@ fn a_negated_clock_length_is_a_lower_bound() {
         (TimeAnnotator::english(), "no-less\u{2060}than 3 hours after today", "2026-07-14T03:00"),
         (TimeAnnotator::english(), "not-less\u{2060}than 3 hours after today", "2026-07-14T03:00"),
         (TimeAnnotator::english(), "no\u{2060}less-than 3 hours after today", "2026-07-14T03:00"),
+        // Spelled counts fill the look-back, so the joined negation must
+        // still reach the grammar (the joined-negation gap).
+        (TimeAnnotator::english(), "no-less than twenty five hours after today", "2026-07-15T01:00"),
+        (TimeAnnotator::english(), "no\u{2060}less than twenty five hours after today", "2026-07-15T01:00"),
+        (TimeAnnotator::english(), "no less-than twenty five hours after today", "2026-07-15T01:00"),
+        (TimeAnnotator::english(), "no-less-than twenty five hours after today", "2026-07-15T01:00"),
         (TimeAnnotator::spanish(), "no menos de 3 horas después de hoy", "2026-07-14T03:00"),
         (TimeAnnotator::spanish(), "no\u{2060}menos de 3 horas después de hoy", "2026-07-14T03:00"),
         (TimeAnnotator::spanish(), "no\u{feff}menos de 3 horas después de hoy", "2026-07-14T03:00"),
@@ -174,6 +180,8 @@ fn a_negated_clock_length_is_a_lower_bound() {
         (TimeAnnotator::spanish(), "no menos-de 3 horas después de hoy", "2026-07-14T03:00"),
         (TimeAnnotator::spanish(), "no-menos-de 3 horas después de hoy", "2026-07-14T03:00"),
         (TimeAnnotator::spanish(), "no menos-de tres horas después de hoy", "2026-07-14T03:00"),
+        (TimeAnnotator::spanish(), "no-menos de tres horas después de hoy", "2026-07-14T03:00"),
+        (TimeAnnotator::spanish(), "no\u{2060}menos de tres horas después de hoy", "2026-07-14T03:00"),
         // The same comparator-gap joinings in Spanish.
         (TimeAnnotator::spanish(), "no\u{2060}menos\u{2060}de 3 horas después de hoy", "2026-07-14T03:00"),
         (TimeAnnotator::spanish(), "no\u{feff}menos\u{feff}de 3 horas después de hoy", "2026-07-14T03:00"),

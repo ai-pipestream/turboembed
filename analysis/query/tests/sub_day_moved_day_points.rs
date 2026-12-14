@@ -92,6 +92,47 @@ fn less_than_days_after_a_day_stays_whole_days() {
     ]);
 }
 
+/// A hyphen or an invisible separator inside the head reads like the
+/// whitespace it replaces, for the plain head too (`less-than`,
+/// `menos-de`, in either joining).
+#[test]
+fn joined_heads_read_like_the_spaced_forms() {
+    use QueryComparisonOp::Range;
+    check(&[
+        ("less-than 3 hours after today", Range, Some("2026-07-14T00:00"), Some("2026-07-14T03:00")),
+        ("less\u{2060}than 3 hours after today", Range, Some("2026-07-14T00:00"), Some("2026-07-14T03:00")),
+        ("menos-de 3 horas después de hoy", Range, Some("2026-07-14T00:00"), Some("2026-07-14T03:00")),
+        ("menos\u{2060}de 3 horas después de hoy", Range, Some("2026-07-14T00:00"), Some("2026-07-14T03:00")),
+    ]);
+}
+
+/// A spelled count fills the look-back window, so a joined negation
+/// (`no-less`, `no<U+2060>less`, `no-menos`, `no<U+2060>menos`) must
+/// still reach the grammar: without it the plain head reads the
+/// opposite bound.
+#[test]
+fn joined_negations_reach_the_grammar_with_spelled_counts() {
+    use QueryComparisonOp::Gte;
+    check(&[
+        ("no-less than twenty five hours after today", Gte, Some("2026-07-15T01:00"), None),
+        ("no\u{2060}less than twenty five hours after today", Gte, Some("2026-07-15T01:00"), None),
+        ("no less-than twenty five hours after today", Gte, Some("2026-07-15T01:00"), None),
+        ("no-less-than twenty five hours after today", Gte, Some("2026-07-15T01:00"), None),
+        ("no\u{2060}less\u{2060}than twenty five hours after today", Gte, Some("2026-07-15T01:00"), None),
+        ("no-less\u{2060}than twenty five hours after today", Gte, Some("2026-07-15T01:00"), None),
+        ("no\u{2060}less-than twenty five hours after today", Gte, Some("2026-07-15T01:00"), None),
+        ("not-less-than twenty five hours after today", Gte, Some("2026-07-15T01:00"), None),
+        ("not\u{2060}less than twenty five hours after today", Gte, Some("2026-07-15T01:00"), None),
+        ("no-menos de tres horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
+        ("no\u{2060}menos de tres horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
+        ("no menos-de tres horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
+        ("no-menos-de tres horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
+        ("no\u{2060}menos\u{2060}de tres horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
+        ("no-menos\u{2060}de tres horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
+        ("no\u{2060}menos-de tres horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
+    ]);
+}
+
 #[test]
 fn negated_less_than_includes_the_shifted_instant_and_later_times() {
     use QueryComparisonOp::Gte;

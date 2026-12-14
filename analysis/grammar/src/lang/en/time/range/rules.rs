@@ -252,7 +252,12 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         ],
         b_no_less_after,
     ),
-    rr("range_less_after", RANGE, &[word("less"), word("than"), node(DUR), word("after"), node(DPOINT)], b_less_after),
+    rr(
+        "range_less_after",
+        RANGE,
+        &[word("less"), opt_separator(), opt_glued_word("-"), word("than"), node(DUR), word("after"), node(DPOINT)],
+        b_less_after,
+    ),
     // Bounded and modified points.
     rr("moded_before", MODED, &[word("before"), node(DPOINT)], b_before),
     rr("moded_prior_to", MODED, &[word("prior"), word("to"), node(DPOINT)], b_before),
