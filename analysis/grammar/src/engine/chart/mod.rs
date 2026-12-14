@@ -113,7 +113,8 @@ pub struct Mention {
 }
 
 /// A candidate for selection: its node, its byte span, the lexeme it
-/// starts on and the value it is selected with.
+/// starts on, the value it is selected with and whether the grammar
+/// reserved it to be taken before all others ([`Grammar::reserve_time`]).
 #[derive(Copy, Clone, Debug)]
 struct Cand {
     id: u32,
@@ -121,6 +122,7 @@ struct Cand {
     end: u32,
     first: u32,
     value: Value,
+    reserved: bool,
 }
 
 /// Parses texts with one grammar, keeping its buffers between texts.

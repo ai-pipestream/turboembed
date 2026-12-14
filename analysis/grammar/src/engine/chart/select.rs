@@ -5,8 +5,9 @@ use turbo_analysis::Span;
 
 impl Parser {
     /// Chooses the nodes for `output`: the candidates the grammar keeps
-    /// that do not cut a written token, longest first (then by score,
-    /// fewer applications, earlier start and lower rule index), each taken
+    /// that do not cut a written token, priority times first. Each group
+    /// ranks by length, score, fewer applications, earlier start and lower
+    /// rule index. Each candidate is taken
     /// when it overlaps none taken before. Appends them to `out` in text
     /// order. `text` must be the source passed to `parse`. An incompatible
     /// byte layout produces no mentions.
@@ -115,6 +116,8 @@ impl Parser {
                 continue;
             }
             let Some(end) = suffix(&self.times, &node.value, lex[s].start, lex[e - 1].end) else { continue };
+            let reserved = if output == Output::Time { self.grammar.reserve_time(self, id as u32, &ctx) } else { None };
+            let end = end.max(reserved.unwrap_or(end));
             if end < lex[e - 1].end
                 || needs_zone && end == lex[e - 1].end
                 || end as usize > text.len()
@@ -122,16 +125,25 @@ impl Parser {
             {
                 continue;
             }
-            self.cands.push(Cand { id: id as u32, start: lex[s].start, end, first: s as u32, value: node.value });
+            self.cands.push(Cand {
+                id: id as u32,
+                start: lex[s].start,
+                end,
+                first: s as u32,
+                value: node.value,
+                reserved: reserved.is_some(),
+            });
         }
         if output == Output::Time {
             cut_range_tails(&self.chart.nodes, lex, &self.times, &mut self.cands);
         }
         let nodes = &self.chart.nodes;
+        // Reserved candidates are taken before all others.
         self.cands.sort_by(|a, b| {
             let (x, y) = (&nodes[a.id as usize], &nodes[b.id as usize]);
-            (b.end - b.start)
-                .cmp(&(a.end - a.start))
+            b.reserved
+                .cmp(&a.reserved)
+                .then((b.end - b.start).cmp(&(a.end - a.start)))
                 .then(y.score.cmp(&x.score))
                 .then(x.apps.cmp(&y.apps))
                 .then(a.start.cmp(&b.start))
@@ -154,12 +166,18 @@ impl Parser {
                 continue;
             }
             self.taken[span].fill(true);
-            out.push(Mention {
-                start: cand.start,
-                end: lex[node.end as usize - 1].end,
-                value: cand.value,
-                node: cand.id,
-            });
+            if output == Output::Time
+                && let Some(parts) = self.grammar.split_time(self, cand.id, cand.end)
+            {
+                out.extend(parts);
+            } else {
+                out.push(Mention {
+                    start: cand.start,
+                    end: lex[node.end as usize - 1].end,
+                    value: cand.value,
+                    node: cand.id,
+                });
+            }
         }
         let selected = &mut out[from..];
         selected.sort_by_key(|p| p.start);
@@ -174,7 +192,8 @@ impl Parser {
 /// (`viernes a las 5 de la tarde` in `de lunes a viernes a las 5 de la
 /// tarde`). That candidate then starts at the first word after the
 /// range and reads only its time, or is dropped when it is the range's
-/// own end bound ([`range_tail`]).
+/// own end bound ([`range_tail`]). A range the grammar reserved
+/// ([`Grammar::reserve_time`]) settles the time after it itself.
 fn cut_range_tails(nodes: &[Node], lex: &[Lexeme], times: &Interned, cands: &mut Vec<Cand>) {
     let mut dropped = false;
     for i in 0..cands.len() {
@@ -184,6 +203,9 @@ fn cut_range_tails(nodes: &[Node], lex: &[Lexeme], times: &Interned, cands: &mut
         let reading = &nodes[cands[i].id as usize];
         let Some(value) = times.get(&reading.value) else { continue };
         for j in 0..cands.len() {
+            if cands[j].reserved {
+                continue;
+            }
             let Some(range) = nodes.get(cands[j].id as usize) else { continue };
             if !(range.start < reading.start && reading.start < range.end && range.end < reading.end) {
                 continue;

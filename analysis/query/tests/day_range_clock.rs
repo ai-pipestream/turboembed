@@ -88,6 +88,9 @@ fn a_day_range_keeps_both_days_before_a_clock() {
     }
 }
 
+/// A Spanish date range reserves its own selection (`reserve_time`), so
+/// the clock after it is read alone, without its cue words, as `a las
+/// 17:00` and `a las 17h` read there.
 #[test]
 fn a_date_range_keeps_its_last_day_before_a_clock() {
     let query = "del 1 al 3 de julio a las 5 de la tarde";
@@ -102,7 +105,7 @@ fn a_date_range_keeps_its_last_day_before_a_clock() {
                     Some(local("2026-07-01T00:00")),
                     Some(local("2026-07-04T00:00"))
                 ),
-                clock("a las 5 de la tarde", 17 * HOUR, 18 * HOUR),
+                clock("5 de la tarde", 17 * HOUR, 18 * HOUR),
             ],
             "{lang}"
         );
