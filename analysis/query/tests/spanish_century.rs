@@ -68,7 +68,7 @@ fn a_spanish_century_reads_as_its_hundred_years() {
             ("antes del siglo XXI", vec![row("antes del siglo XXI", Lt, (None, c21.0))]),
             ("desde el siglo XXI", vec![row("desde el siglo XXI", Gte, (c21.0, None))]),
             ("después del siglo XX", vec![row("después del siglo XX", Gte, (c20.1, None))]),
-            ("hasta el siglo XIX", vec![row("hasta el siglo XIX", Lt, (None, c19.0))]),
+            ("hasta el siglo XIX", vec![row("hasta el siglo XIX", Lt, (None, c19.1))]),
             ("el siglo XXI y el siglo XX", vec![row("siglo XXI", Range, c21), row("siglo XX", Range, c20)]),
             (
                 "el siglo XXI, 2005",
