@@ -4,7 +4,7 @@ use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
 use turbo_analysis_layers::{DateTime, DocumentDate, Language, TimeGrain, Times, Tokens};
 use turbo_grammar::TimeAnnotator;
 
-use crate::clock_window::{extend_clock_head, extend_clock_tail, is_clock_qualifier_ctx};
+use crate::clock_window::{extend_clock_head, extend_clock_tail, extend_day_range_head, is_clock_qualifier_ctx};
 use crate::lang_model::{
     COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, glued_bound_suffix, is_en_time_trigger, is_es_determiner,
     is_es_time_trigger, is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation, signed_window_start,
@@ -264,7 +264,7 @@ impl Annotator for QueryTimeAnnotator {
             // A Spanish window stopped by its reach in the middle of a
             // clock (`en punto de la tarde`) goes back to the clock's hour.
             if self.is_spanish && i - lo == 4 {
-                lo = extend_clock_head(text, starts, ends, lo);
+                lo = extend_day_range_head(text, starts, ends, extend_clock_head(text, starts, ends, lo));
             }
             // Keep a relation attached to a time phrase at the window boundary.
             if lo > 0

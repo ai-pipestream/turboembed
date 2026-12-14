@@ -362,11 +362,13 @@ static BEFORE_STARTING: &[Rule] = &[
     // Date ranges.
     rr("range", RANGE, &[node(DPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_de", RANGE, &[word("de"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
+    rr("range_del", RANGE, &[word("del"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_desde", RANGE, &[word("desde"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_entre", RANGE, &[word("entre"), node(ADPOINT), word("y"), node(ADPOINT)], b_range),
     rr("range_entre_to", RANGE, &[word("entre"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_days_of", RANGE, &[node(MDAY), node(TO), node(MDAY), node(DE), node(DPOINT)], days_of),
     rr("range_de_days_of", RANGE, &[word("de"), node(MDAY), node(TO), node(MDAY), node(DE), node(DPOINT)], days_of),
+    rr("range_del_days_of", RANGE, &[word("del"), node(MDAY), node(TO), node(MDAY), node(DE), node(DPOINT)], days_of),
     rr(
         "range_desde_days_of",
         RANGE,

@@ -212,6 +212,22 @@ pub(crate) fn extend_clock_tail(
     if (hi..new_hi).any(|j| is_clock_qualifier_ctx(text, starts, ends, j, spanish)) { new_hi } else { hi }
 }
 
+/// Extends a Spanish window that stopped at its left reach on the first
+/// day of a day range (`1 al 3 de julio`) back to the `de` or `del` that
+/// opens the range, as `desde` and `entre` already reach it: the opener
+/// belongs to the range the grammar reads, not to the free text.
+pub(crate) fn extend_day_range_head(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
+    let day = token_has_digit(text, starts, ends, lo)
+        || with_lowercase(token_at(text, starts, ends, lo), crate::lang_model::is_es_day_number);
+    let opened = lo > 0
+        && lo + 1 < starts.len()
+        && day
+        && with_lowercase(token_at(text, starts, ends, lo - 1), |w| matches!(w, "de" | "del"))
+        && with_lowercase(token_at(text, starts, ends, lo + 1), |w| matches!(w, "a" | "al" | "hasta"))
+        && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize);
+    if opened { lo - 1 } else { lo }
+}
+
 /// Extends a Spanish window that stopped at its left reach in the middle
 /// of a clock (`en punto de la tarde` without its hour) back through the
 /// clock's own words to its hour and article, and through a second clock
