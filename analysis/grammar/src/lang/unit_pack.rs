@@ -4,7 +4,7 @@
 //! tables ([`UnitWords`]).
 
 use crate::dec::Dec;
-use crate::engine::{Ctx, Dim, Entry};
+use crate::engine::{Ctx, Dim, Entry, Kind, Lexicon};
 use crate::unit::{
     CurrencyUnit, Generic, Information, Length, Per, Rate, Speed, Temperature, Unit, Volume, Weight,
     currency::{CODES, code},
@@ -176,6 +176,50 @@ pub(crate) fn money_rate<L: UnitWords>(v: &[Value], _: &Ctx<'_>) -> Option<Value
     let Value::Quantity(q) = v[0] else { return None };
     let Unit::Currency(c) = q.unit() else { return None };
     quantity(q.value(), Unit::Rate(Rate::Currency(c, L::TIMES.get(v[1].term()?.0 as usize)?.1)))
+}
+
+/// The number dims, shared by the English, Spanish and Dutch number
+/// grammars, of the words that write a whole count below a hundred:
+/// `three`, `twenty`, `veinticinco`, `drie`.
+const COUNT_WORDS: [Dim; 3] = [Dim(0), Dim(1), Dim(2)];
+
+/// A whole amount of money in any currency, which half of its unit can
+/// follow: `5 dollars and a half`, `5 euros y medio`.
+pub(crate) fn whole_money(v: &Value) -> bool {
+    v.quantity().is_some_and(|q| matches!(q.unit(), Unit::Currency(_)) && q.value().is_integer())
+}
+
+/// `5 dollars and a half`, `5 euros y medio`, `3 euro en een half`: a
+/// whole count of a unit of money, the word `link` and half of that unit,
+/// read as its decimal (5.5 dollars) so a rate can follow. The count is
+/// right before the unit, a numeral of digits after an optional sign
+/// (`-3`) or words below a hundred (`three`, `twenty-five`, `treinta y
+/// cinco`), so a fraction (`3.5 dollars and a half`), a scale (`5
+/// million dollars and a half`) or a hundred has no such reading. The
+/// half stays on the money's line, and a half before another unit of
+/// `units` is that unit's: `3 dollars and a half liter`. A negative
+/// amount takes the half away from zero.
+pub(crate) fn money_and_half(v: &[Value], ctx: &Ctx<'_>, link: &str, units: &Lexicon) -> Option<Value> {
+    let major = v[0].quantity()?;
+    let at = if ctx.word(ctx.end - 2) == link { ctx.end - 2 } else { ctx.end - 3 };
+    let count = at.checked_sub(2).filter(|&c| c >= ctx.start)?;
+    let written = |i: usize| units.lookup(ctx.word(i)).iter().any(|e| COUNT_WORDS.contains(&e.dim));
+    let digits = ctx.lexeme(count).kind == Kind::Numeral && ctx.raw(count).bytes().all(|b| b.is_ascii_digit());
+    let words = written(count);
+    let lead =
+        (ctx.start..count).all(|i| ctx.lexeme(i).kind == Kind::Punct || words && (written(i) || ctx.word(i) == link));
+    let line_break = (count..ctx.end - 1).any(|i| {
+        let gap = &ctx.text[ctx.lexeme(i).end as usize..ctx.lexeme(i + 1).start as usize];
+        gap.chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32))
+    });
+    let unit_after = ctx.after().is_some_and(|a| {
+        ctx.lexeme(a).kind == Kind::Word && units.lookup(ctx.word(a)).iter().any(|e| e.dim.0 >= NUMBER_DIMS)
+    });
+    if !(digits || words) || !lead || line_break || unit_after {
+        return None;
+    }
+    let half = Dec::from_i64(if major.value().is_negative() { -5 } else { 5 }).shift(-1)?;
+    quantity(major.value().checked_add(half)?, major.unit())
 }
 
 #[cfg(test)]

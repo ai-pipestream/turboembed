@@ -199,12 +199,6 @@ pub(super) fn whole_major(v: &Value) -> bool {
     })
 }
 
-/// A whole amount of money, which a half of its unit can follow: `5
-/// dollars and a half`.
-pub(super) fn whole_money(v: &Value) -> bool {
-    v.quantity().is_some_and(|q| matches!(q.unit(), Unit::Currency(_)) && q.value().is_integer())
-}
-
 /// A yuan amount with a non-zero tenths digit (`one kuai and five mao`),
 /// before a bare fen digit (`one kuai and five mao five`).
 pub(super) fn cny_tenths(v: &Value) -> bool {

@@ -138,24 +138,36 @@ fn a_rate_after_a_halved_money_amount_matches_its_twin_in_every_profile() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// A half after a rate, a half after an amount that is no whole count,
-/// a half on the next line and a half before another unit are unchanged:
-/// refused, or the half and the rate words left apart from the money.
+/// A half after a rate, a half after an amount that is no whole count
+/// (a fraction, a scale or a hundred), a half on the next line and a half
+/// before another unit are unchanged: refused, or the half and the rate
+/// words left apart from the money.
 #[test]
 fn neighbouring_forms_are_unchanged() {
-    let analyzer = analyzer("en");
     let mut failures = Vec::new();
-    for (query, want_filters, want_free) in [
-        ("5 dollars per hour and a half", 0, "5 dollars per hour half"),
-        ("3.5 dollars and a half per hour", 0, "3.5 dollars half per hour"),
-        ("5 million dollars and a half per hour", 0, "5 million dollars half per hour"),
-        ("5 dollars\nand a half per hour", 1, "half per hour"),
-        ("3 dollars and a half liter per hour", 2, "per hour"),
+    for (language, query, want_filters, want_free) in [
+        ("en", "5 dollars per hour and a half", 0, "5 dollars per hour half"),
+        ("en", "3.5 dollars and a half per hour", 0, "3.5 dollars half per hour"),
+        ("en", "5 million dollars and a half per hour", 0, "5 million dollars half per hour"),
+        ("en", "three hundred dollars and a half per hour", 0, "three hundred dollars half per hour"),
+        ("en", "5 dollars\nand a half per hour", 1, "half per hour"),
+        ("en", "three dollars\nand a half per hour", 1, "half per hour"),
+        ("en", "3 dollars and a half liter per hour", 2, "per hour"),
+        ("es", "5 euros por hora y medio", 0, "5 euros hora medio"),
+        ("es", "5,5 euros y medio por hora", 0, "5,5 euros medio hora"),
+        ("es", "5 millones de euros y medio por hora", 0, "5 millones euros medio hora"),
+        ("es", "5 euros\ny medio por hora", 1, "medio hora"),
+        ("es", "5 euros y medio litro por hora", 2, "hora"),
+        ("nl", "3 euro per uur en een half", 0, "3 euro per uur half"),
+        ("nl", "3,5 euro en een half per uur", 0, "3,5 euro half per uur"),
+        ("nl", "3 miljoen euro en een half per uur", 0, "3 miljoen euro half per uur"),
+        ("nl", "honderd euro en een half per uur", 0, "honderd euro half per uur"),
+        ("nl", "3 euro en een half liter per uur", 2, "per uur"),
     ] {
-        let (got, free) = rows(&analyzer, query);
+        let (got, free) = rows(&analyzer(language), query);
         if got.len() != want_filters || free != want_free {
             failures.push(format!(
-                "en {query:?}: got {got:?}, free {free:?}; want {want_filters} filters, free {want_free:?}"
+                "{language} {query:?}: got {got:?}, free {free:?}; want {want_filters} filters, free {want_free:?}"
             ));
         }
     }

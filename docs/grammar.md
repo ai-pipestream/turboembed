@@ -423,10 +423,13 @@ where they choose a reading:
   dollars) does. A half after an amount that is no whole count of the
   unit right before it (`3.5 dollars and a half`, `5 million dollars and
   a half`) or after a rate is refused, and the phrase stays free text.
-  The English grammar reads a digit count of money and a half itself
-  (`5 dollars and a half`, `-3 dollars and a half`), so a rate after it
-  reads as after its decimal: `5 dollars and a half per hour` and `5
-  dollars and a half an hour` are 5.5 dollars per hour in `en`.
+  The English, Spanish and Dutch grammars read a count of money and a
+  half themselves (`5 dollars and a half`, `-3 dollars and a half`,
+  `three dollars and a half`, `5 euros y medio`, `3 euro en een half`),
+  where the count is digits or words below a hundred right before the
+  unit, so a rate after it reads as after its decimal: `5 dollars and a
+  half per hour`, `5 euros y medio por hora` and `3 euro en een half per
+  uur` are 5.5 dollars, 5.5 euros and 3.5 euros per hour.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a

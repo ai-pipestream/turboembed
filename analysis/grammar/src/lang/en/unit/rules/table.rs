@@ -148,7 +148,7 @@ pub static RULES: &[Rule] = &[
         "money_major_half",
         MONEY,
         1,
-        &[node_if(MONEY, whole_money), word("and"), opt_word("a"), word("half")],
+        &[node_if(MONEY, crate::lang::unit_pack::whole_money), word("and"), opt_word("a"), word("half")],
         b_major_half,
     ),
     r("money_rate_per", MONEY, 1, &[node(MONEY), word("per"), node_if(TIMEW, rate_time)], b_money_rate),
