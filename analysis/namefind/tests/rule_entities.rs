@@ -495,3 +495,40 @@ fn combined_rule_entities_annotator_runs_in_pipeline() {
     let c = consensus(&[ents], EntityMergePolicy::PriorityFallback).unwrap();
     assert_eq!(c.winner, [Vote { input: 0, entity: 0 }, Vote { input: 0, entity: 1 }, Vote { input: 0, entity: 2 }]);
 }
+
+#[test]
+fn iso_t_joined_date_and_time_survive_straddling_token() {
+    let text = "2026-03-15T15:30:00Z";
+    let straddling_toks = tokens_from(text, &["2026", "03", "15T15", "30", "00Z"]);
+    let whole_toks = tokens_from(text, &["2026-03-15T15:30:00Z"]);
+
+    let mut temporals = Temporals::new(ViewId::SOURCE);
+    temporals.push(TemporalMention {
+        span: Span::new(0, 10),
+        value: TemporalValue::Day(Date::new(2026, 3, 15).unwrap()),
+        origin: Origin::Absolute,
+    });
+    let mut times = Times::new(ViewId::SOURCE);
+    times.push(TimeMention {
+        span: Span::new(11, 20),
+        kind: TimeKind::Time,
+        grain: TimeGrain::Second,
+        modifier: Modifier::NONE,
+        timex: "T15:30:00Z",
+        start: Some(55_800),
+        end: None,
+        duration_ms: None,
+        ambiguous: false,
+        relative: false,
+    });
+
+    for (toks, d_end, t_start, t_end) in [(straddling_toks, 3, 2, 5), (whole_toks, 1, 0, 1)] {
+        let out =
+            rule_entities(&toks, Some(&temporals), Some(&times), None, None, TimeEntityFilter::DatesAndTimes).unwrap();
+        out.check().unwrap();
+        assert_eq!(
+            rows(text, &out),
+            [("2026-03-15", 0, d_end, DATE_ENTITY, 0.0), ("15:30:00Z", t_start, t_end, TIME_ENTITY, 0.0)]
+        );
+    }
+}

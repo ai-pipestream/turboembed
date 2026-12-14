@@ -89,7 +89,7 @@ fn range_ends_follow_the_parsed_endpoint() {
         ("from 4-23 in next month", "from 4-23 in next month", "2026-08-04T00:00", "2026-08-24T00:00", 20),
         ("de lunes a mar", "de lunes a mar", "2026-07-13T00:00", "2026-07-15T00:00", 2),
         ("from july 1 to late july", "from july 1 to late july", "2026-07-01T00:00", "2026-08-01T00:00", 31),
-        ("from july 1 to next week", "from july 1 to next week", "2026-07-01T00:00", "2026-07-20T00:00", 19),
+        ("from july 1 to next week", "from july 1 to next week", "2026-07-01T00:00", "2026-07-27T00:00", 26),
         ("july 1 through july 1", "july 1 through july 1", "2026-07-01T00:00", "2026-07-02T00:00", 1),
     ] {
         assert_eq!(

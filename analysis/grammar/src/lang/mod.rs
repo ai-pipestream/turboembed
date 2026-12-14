@@ -37,6 +37,22 @@ pub(crate) fn concat_rules(cell: &'static OnceLock<Vec<Rule>>, parts: &[&[Rule]]
     cell.get_or_init(|| parts.concat())
 }
 
+/// `rules` with each named rule built by the builder paired with its name,
+/// made once in `cell`: how a query grammar reads a document rule. A name
+/// that no rule has is a bug in the grammar, so it panics.
+pub(crate) fn rebuild_rules(
+    cell: &'static OnceLock<Vec<Rule>>,
+    rules: &[Rule],
+    builds: &[(&str, crate::engine::Build)],
+) -> &'static [Rule] {
+    cell.get_or_init(|| {
+        let missing = builds.iter().find(|(name, _)| !rules.iter().any(|r| r.name == *name));
+        assert!(missing.is_none(), "no rule named {:?} to rebuild", missing.map(|(name, _)| name));
+        let build_of = |r: &Rule| builds.iter().find(|(name, _)| *name == r.name).map(|&(_, build)| build);
+        rules.iter().map(|r| build_of(r).map_or(*r, |build| Rule { build, ..*r })).collect()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -51,6 +67,14 @@ mod tests {
         assert_eq!(lex.lookup("km").len(), 1);
         let again = concat_lexicon(&cell, &[], || unreachable!("made once"));
         assert!(std::ptr::eq(lex, again));
+    }
+
+    #[test]
+    #[should_panic(expected = "no rule named")]
+    fn rebuild_rules_refuses_a_name_no_rule_has() {
+        static CELL: OnceLock<Vec<Rule>> = OnceLock::new();
+        let rules = &crate::lang::cjk::RULES[..1];
+        rebuild_rules(&CELL, rules, &[("no such rule", rules[0].build)]);
     }
 
     #[test]
