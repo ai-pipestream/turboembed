@@ -7,8 +7,8 @@
 //! that comes to no whole second. Without the window, the upper count
 //! still reads as a single move (`3 months from today`) and leaves the
 //! lower count in free text. So the whole phrase is refused, as a single
-//! move by such a length is (#4065): every filter that touches it is
-//! dropped and it stays free text.
+//! move by such a length is (`1.5 months after today`): every filter that
+//! touches it is dropped and it stays free text.
 
 use turbo_analysis::{Document, Span};
 
