@@ -344,6 +344,9 @@ mod tests {
         let registry = OciRegistry::new();
         for agent in [&registry.signed, &registry.plain] {
             let config = agent.config();
+            assert!(
+                matches!(config.accept_encoding(), ureq::config::AutoHeaderValue::Provided(v) if v.as_str() == "identity")
+            );
             assert_eq!(config.timeouts().resolve, Some(CONNECT_TIMEOUT));
             assert_eq!(config.timeouts().connect, Some(CONNECT_TIMEOUT));
             assert_eq!(config.timeout_per_read(), Some(READ_TIMEOUT));

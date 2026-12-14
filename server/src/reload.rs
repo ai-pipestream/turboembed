@@ -8,6 +8,10 @@
 //! reload would serve, and then the list changes in one write
 //! (`state/swap.rs`). Any refusal or failed load changes nothing.
 
+// The light build reaches only part of this module: the refusal half the
+// analysis call's full-only reload path reads stays unseen there.
+#![cfg_attr(not(feature = "full"), allow(dead_code))]
+
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
 

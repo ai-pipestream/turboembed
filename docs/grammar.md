@@ -371,7 +371,16 @@ where they choose a reading:
   `earlier-than 3pm` excludes 15:00, while `no-earlier-than 3pm`
   includes 15:00 and later times. Both sides of the hyphen must touch
   their words. Spanish `no-más de 3 días` includes up to three days,
-  and `no-menos de 3 días` includes three days or more.
+  and `no-menos de 3 días` includes three days or more. With a day
+  anchor, `no menos de 3 días después de hoy` and `no-menos de tres
+  días después de hoy` include July 17 and later when today is July 14.
+- In Spanish, `más de N <unidad> después de <punto>` and `antes de
+  <punto>` are one bound on the day the move lands on, as English `more
+  than 3 days after christmas` is: `más de 3 días después de hoy` is
+  after 2026-07-17 when today is 2026-07-14, and `más de 3 días antes de
+  navidad` is before December 22. `menos de 3 días después de hoy` is
+  the span from today to three days on, as `less than 3 days after
+  christmas` is.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
@@ -435,8 +444,34 @@ where they choose a reading:
   midnight as the exclusive end and measure the duration between the
   numeric bounds. The TIMEX names the endpoints. For example, `monday to
   friday` includes Friday and `from may to july` ends on August 1.
-  Explicit boundaries (`to the start of july`), relative periods (`to
-  next week`) and ranges stated as a duration keep their resolved bounds.
+  Explicit boundaries (`to the start of july`) and ranges stated as a
+  duration keep their resolved bounds.
+- A relative period that is the upper bound of a query range takes in the
+  whole period: the bound moves to the period's end, and the half-open
+  filter ends at the start of the following period. This holds for every
+  period unit the grammar reads from the reference (day, week, weekend,
+  fortnight, month, quarter, year and decade; a relative century such as
+  `this century` is not read yet) and for `to`, `until`, `through` and
+  `between ... and`
+  in English, Spanish and Dutch. With Tuesday 2026-07-14 as the reference
+  and ISO weeks from Monday, `from last week to next week` runs from
+  2026-07-06 up to 2026-07-27 (Monday 07-06 through Sunday 07-26),
+  `from july 1 to next week` ends on 07-27 and `from today to next month`
+  ends on 2026-09-01. As an open upper bound in a query, `until`, `till`,
+  `hasta` and `tot` before such a period include it too: `until next
+  week`, `hasta la próxima semana` and `tot volgende week` end before
+  07-27, and `until tomorrow` before 07-16. A lower bound stays at the
+  period's start (`from next week` and `since next week` start on 07-20),
+  `before next week`, `antes de la próxima semana` and `voor volgende
+  week` stay strictly before 07-20, and `next week` on its own is 07-20
+  up to 07-27. A named date or a clock after `until` (`until july 20`,
+  `until tomorrow 3pm`) and an explicit edge (`until the start of next
+  week`) keep their bound at the start. Document annotation keeps the
+  Recognizers-Text reading, where `until next week` is before the week
+  starts; the query grammars (`TimeAnnotator::english_for_queries`,
+  `spanish_for_queries` and `dutch_for_queries`) apply this rule. Search
+  engines round date math the same way: an upper bound up to the end of
+  its unit and a lower bound down to its start.
 - A day said after `end of the day` or `eod` is the day that ends: `end
   of the day tomorrow`, `eod on monday` and `the end of the day july 20`
   each give that day's last second, as `end of tomorrow` does. A week or
@@ -444,6 +479,15 @@ where they choose a reading:
   day's second half, 12:00 to midnight, as `later` is: `late tomorrow`
   is not `end of tomorrow`. `late` before a longer period keeps its end
   portion (`late july`).
+- A day moved by days, weeks, months or years can bound a day range:
+  `from today to 9 days from today`, `between 3 days ago and tomorrow`
+  and `de hoy a 9 días a partir de hoy` each run to the end of the last
+  day. A moved bound moves each reading of its day, so `from july 1 to 3
+  days after july 10` keeps one year on both sides. A range that ends
+  before it starts names nothing, as `from tomorrow to yesterday` does.
+  A move in hours, minutes or seconds is no day bound. In a Spanish
+  query, a cue after `<número> <unidad>` moves that duration, so it does
+  not split a range before it the way a cue after a day range does.
 - The end of a day reached by a move is that day's last second, with
   second grain: `end of 3 days from today`, `end of 2 weeks from
   today`, `end of the day 3 days from today` and `3 days from the end
@@ -709,7 +753,7 @@ way, with the lists in `analysis/grammar/tests/data/pass/Dutch/`:
 | File | Eligible | Passing |
 |---|---|---|
 | `NumberModel.json` | 161 | 159 |
-| `OrdinalModel.json` | 48 | 48 |
+| `OrdinalModel.json` | 48 | 47 |
 | `PercentModel.json` | 13 | 13 |
 | `DateTimeModel.json` | 605 | 579 |
 
@@ -727,7 +771,10 @@ way, with the lists in `analysis/grammar/tests/data/pass/Dutch/`:
 
 The two number cases that fail are `192.168.1.2`, which the
 specification reads as 192.168 and 1.2, and `1 234 567,89`, where the
-specification expects only `567,89`. The date-time cases that fail
+specification expects only `567,89`. The ordinal case that fails is
+`nulde`, which the specification reads as 0 from the start: an ordinal
+counted from the start is 1 or more, so no grammar reads a zero ordinal
+(`nulde`, `0e`, `zeroth`, `0th`, `0º`). The date-time cases that fail
 include `op` taken into some spans and not others, `voor` meaning for,
 and a few readings the specification gives in a form it does not give
 for the same words elsewhere (each listed in
@@ -761,6 +808,18 @@ cinco`), ordinals in words and digits (`decimotercero`, `1.º`, `2da`),
 relative ordinals (`penúltimo`, `antes del último`) and percentages (`por
 ciento`, `por cien`, `%`). They reuse the English builders for the
 values.
+
+When a day and a named month are joined by `de`, the grammar keeps
+the whole date even if it cannot resolve the day. Both query profiles
+leave `31 de abril de 2026` in free text. On its own, `abril de 2026`
+still selects the month. Spanish queries give the impossible date priority
+over a longer relation or range so the other day in
+`2 de abril al 31 de abril` keeps its own filter. With a named February,
+`antes del 29 de febrero de 2026` leaves the date in free text. Without
+a year, `29 de febrero` can still resolve to a leap day. February 30
+is impossible in every year. A clock attached to an impossible date
+stays in free text with it. In `del 28 al 30 de febrero de 2028`, the
+first day borrows the month and year and keeps its filter over `28`.
 
 The time rules (`analysis/grammar/src/lang/es/time/`) have the English
 categories and builders, with Spanish words and orders: day before month
@@ -986,6 +1045,15 @@ both durations. Spanish declines `dentro de una hora y 2 días hábiles`,
 `dentro de una hora y 1 día laborable`, and `dentro de una hora y 1 hábil`.
 `dentro de una hora y un hábil` keeps the one-hour range, because a bare
 hábil after a word is an adjective.
+
+A clock range needs a calendar date to count business days or weekdays.
+Without one, `from 9am for 2 business days` produces no annotation. The
+same applies to mixed durations such as `1 hour 2 business days` and
+`1 hour and 1 week and 2 business days`, regardless of unit order.
+With a date, either
+`2026-07-17 from 9am for 2 business days and 1 hour` or
+`2026-07-17 from 9am for 1 hour and 2 business days` ends on July 21 at
+10:00. The shift counts the working days before adding the hour.
 
 ### Specification status
 
