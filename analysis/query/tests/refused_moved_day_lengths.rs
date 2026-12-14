@@ -86,6 +86,9 @@ fn a_refused_length_leaves_the_whole_phrase_as_free_text() {
             ("menos de 1,5 días laborables después de hoy", "1,5 días laborables", "hoy"),
             ("más de 1,5 días laborables después de hoy", "1,5 días laborables", "hoy"),
             ("menos de 1,5 trimestres después de hoy", "1,5 trimestres", "hoy"),
+            ("no less than 1.5 months after today", "1.5 months", "today"),
+            ("not less than 1.5 months after today", "1.5 months", "today"),
+            ("no menos de 1,5 meses después de hoy", "1,5 meses", "hoy"),
         ],
     );
 }
@@ -104,6 +107,7 @@ fn a_refused_dutch_length_leaves_the_whole_phrase_as_free_text() {
             ("minder dan 1,5 weekdag na vandaag", "1,5 weekdag", "vandaag"),
             ("minder dan 1,5 weekdagen na vandaag", "1,5 weekdagen", "vandaag"),
             ("minder dan 1,5 weekenden na vandaag", "1,5 weekenden", "vandaag"),
+            ("niet minder dan 1,5 maand na vandaag", "1,5 maand", "vandaag"),
         ],
     );
 }
@@ -225,6 +229,60 @@ fn a_long_exact_fraction_of_days_keeps_its_reading() {
         ),
     ];
     check_rows(&["en", "es", "nl"], &want);
+}
+
+/// A modified day (`end of the day`, `start of tomorrow`, `late tomorrow`)
+/// is never joined to a moved length by the grammar, so a fractional
+/// length before it keeps both its duration filter and the day bound.
+#[test]
+fn a_fractional_length_before_a_modified_day_keeps_both_filters() {
+    use QueryComparisonOp::{Gt, Gte, Lt};
+    let tomorrow = Some(local("2026-07-15T00:00"));
+    let want: [(&str, Vec<Row>); 6] = [
+        (
+            "less than 1.5 days after the end of the day",
+            vec![
+                ("less than 1.5 days".into(), Lt, None, None),
+                ("after the end of the day".into(), Gte, tomorrow, None),
+            ],
+        ),
+        (
+            "more than 1.5 days after the end of the day",
+            vec![
+                ("more than 1.5 days".into(), Gt, None, None),
+                ("after the end of the day".into(), Gte, tomorrow, None),
+            ],
+        ),
+        (
+            "less than 1.5 months after the end of the day",
+            vec![
+                ("less than 1.5 months".into(), Lt, None, None),
+                ("after the end of the day".into(), Gte, tomorrow, None),
+            ],
+        ),
+        (
+            "more than 1.5 months after the end of today",
+            vec![
+                ("more than 1.5 months".into(), Gt, None, None),
+                ("after the end of today".into(), Gte, tomorrow, None),
+            ],
+        ),
+        (
+            "less than 1.5 days after the start of tomorrow",
+            vec![
+                ("less than 1.5 days".into(), Lt, None, None),
+                ("after the start of tomorrow".into(), Gt, tomorrow, None),
+            ],
+        ),
+        (
+            "more than 1.5 months after late tomorrow",
+            vec![
+                ("more than 1.5 months".into(), Gt, None, None),
+                ("after late tomorrow".into(), Gte, Some(local("2026-07-16T00:00")), None),
+            ],
+        ),
+    ];
+    check_rows(&["en", "es"], &want);
 }
 
 /// Each query reads as the filters given, with no free text, in each of
