@@ -85,6 +85,45 @@ fn a_spanish_decade_through_its_noun_reads_as_the_decade() {
     );
 }
 
+/// `veinte` and `diez` are filed as teens, not tens, yet name a decade as
+/// `treinta` does. With no century they read as the digits do: the last
+/// such decade that starts by the reference, so the twenties are
+/// 2020..2030 on 2026-07-14, as `los años 20` and `the twenties` are.
+#[test]
+fn a_spanish_decade_in_teen_words_reads_as_the_decade() {
+    use QueryComparisonOp::{Gte, Lt, Range};
+    let twenties = (Some(local("2020-01-01T00:00")), Some(local("2030-01-01T00:00")));
+    let tens = (Some(local("2010-01-01T00:00")), Some(local("2020-01-01T00:00")));
+    check(
+        &["es", "en"],
+        &[
+            ("los años veinte", "los años veinte", Range, twenties),
+            ("los años 20", "los años 20", Range, twenties),
+            ("los anos veinte", "los anos veinte", Range, twenties),
+            ("Los Años Veinte", "Los Años Veinte", Range, twenties),
+            ("los años\nveinte.", "los años\nveinte", Range, twenties),
+            ("la década de los veinte", "década de los veinte", Range, twenties),
+            ("la década del veinte", "década del veinte", Range, twenties),
+            ("el decenio de los veinte", "decenio de los veinte", Range, twenties),
+            ("el decenio del veinte", "decenio del veinte", Range, twenties),
+            ("los años diez", "los años diez", Range, tens),
+            ("la década de los diez", "década de los diez", Range, tens),
+            ("desde los años veinte", "desde los años veinte", Gte, (twenties.0, None)),
+            ("antes de los años veinte", "antes de los años veinte", Lt, (None, twenties.0)),
+        ],
+    );
+}
+
+/// A teen that is not a round ten names no decade.
+#[test]
+fn a_teen_that_is_not_a_round_ten_names_no_decade() {
+    let analyzer = analyzer("es");
+    for query in ["los años once", "los años veintiuno", "los años veintidós", "la década de los quince"] {
+        let (got, _) = temporal(&analyzer, query);
+        assert_eq!(got, Vec::<Row>::new(), "{query}");
+    }
+}
+
 #[test]
 fn a_dutch_decade_through_its_noun_reads_as_the_decade() {
     use QueryComparisonOp::Range;
