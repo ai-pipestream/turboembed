@@ -6,6 +6,7 @@ use turbo_analysis_layers::{
     DAY_SECONDS, Money, Origin, Portion, Quantities, Relation, Temporals, TimeGrain, TimeKind, TimeMention, Times,
     Tokens,
 };
+use turbo_grammar::time::zone::{self, Region};
 use turbo_grammar::{GRAMMAR_MONEY, GRAMMAR_PERCENTS};
 
 use super::{ES_TIMES, NL_TIMES, evidence_for, select_non_overlapping, source_span_and_surface};
@@ -38,6 +39,45 @@ fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
         }
     }
     false
+}
+
+/// One language can read the digits of `el 15-20` as a clock range even
+/// when the Spanish grammar leaves them alone. Check the source before a
+/// leading cue such as `desde` can extend that candidate into a bound.
+fn spanish_day_numbers(src: &str, span: Span) -> bool {
+    let surface = &src[span.range()];
+    let Some(first) = surface.find(|c: char| c.is_ascii_digit()) else { return false };
+    let Some((left, right)) = surface[first..].split_once(turbo_unicode::props::dash) else { return false };
+    let horizontal = |c: char| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32);
+    let digits = |s: &str| (1..=2).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
+    if !digits(left.trim_end_matches(horizontal)) || !digits(right.trim_start_matches(horizontal)) {
+        return false;
+    }
+
+    let boundary =
+        |c: char| !c.is_alphanumeric() && c != '_' && !turbo_unicode::category::general_category(c).is_mark();
+    let prefix = &src[..span.start as usize + first];
+    let before = prefix.trim_end_matches(horizontal);
+    if before.len() == prefix.len() {
+        return false;
+    }
+    let article = before.rsplit(boundary).next().unwrap_or_default();
+    if !["el", "los", "al", "del"].iter().any(|word| article.eq_ignore_ascii_case(word)) {
+        return false;
+    }
+
+    // A zone or unit can sit outside the clock span, as in `el 15-20 CET`.
+    let suffix = src[span.end as usize..].trim_start_matches(horizontal);
+    let unit = suffix.split(boundary).next().unwrap_or_default();
+    if unit.starts_with(|c: char| c.is_alphabetic()) && crate::spanish_clock::hour_unit(unit) {
+        return false;
+    }
+    let Some(found) = zone::at(suffix, 0, Region::Unspecified) else { return true };
+    let name = &suffix[found.start..found.end];
+    // Without a region, require capitals for ambiguous abbreviations.
+    // In particular, lowercase pt after a number can mean points.
+    (found.zone == zone::Zone::Unresolved && !name.bytes().all(|b| b.is_ascii_uppercase()))
+        || suffix[..found.end].chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32))
 }
 
 pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
@@ -105,6 +145,9 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                     continue;
                 }
                 let (span, surface) = source_span_and_surface(doc, view, raw_span);
+                if m.kind == TimeKind::TimeRange && spanish_day_numbers(doc.source(), span) {
+                    continue;
+                }
                 if is_subspan_of_money_or_quantity(doc, span) {
                     continue;
                 }

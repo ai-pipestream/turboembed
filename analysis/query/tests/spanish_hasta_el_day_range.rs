@@ -85,3 +85,25 @@ fn hasta_el_reads_as_al_does() {
         }
     }
 }
+
+/// Only `hasta` takes the article `el` before the second day; `a el`,
+/// `al el`, `- el` and `~ el` do not form a day range.
+#[test]
+fn other_connectors_do_not_take_el() {
+    let queries = [
+        "desde 1 a el 3 de julio",
+        "del 1 a el 3 de julio",
+        "del 1 al el 3 de julio",
+        "del 1 - el 3 de julio",
+        "del 1 ~ el 3 de julio",
+    ];
+    let want =
+        vec![("3 de julio".to_owned(), QueryComparisonOp::Range, Some(day("2027-07-03")), Some(day("2027-07-04")))];
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for query in queries {
+            let (got, _) = rows(&analyzer, query);
+            assert_eq!(got, want, "{language} {query:?}");
+        }
+    }
+}
