@@ -179,7 +179,8 @@ fn committed(root: &Path) -> Vec<(String, String)> {
 
 #[test]
 fn every_committed_rust_file_is_under_the_line_limit() {
-    let root = crate::common::workspace();
+    // CI also runs this module directly with rustc before building the workspace.
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let files = committed(&root);
     assert!(files.len() > 1000, "only {} Rust files scanned", files.len());
     let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
