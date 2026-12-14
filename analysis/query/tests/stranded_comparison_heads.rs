@@ -106,7 +106,7 @@ fn a_comparison_head_no_filter_takes_stays_in_free_text() {
 
 #[test]
 fn a_stranded_head_keeps_its_own_words_and_marks_them_stopwords() {
-    let plan = analyzer("en").analyze("more than 3 days from today").unwrap();
+    let plan = analyzer("en").analyze("more than today").unwrap();
     let words: Vec<(&str, bool)> = plan.residual_terms.iter().map(|t| (t.surface.as_str(), t.is_stopword)).collect();
     assert_eq!(words, [("more", true), ("than", true)]);
     assert_eq!(plan.free_text, "more than");
