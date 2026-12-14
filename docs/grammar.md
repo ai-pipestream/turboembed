@@ -555,10 +555,11 @@ language and direction:
   leaves no day between the two (`less than 1 day after christmas`,
   `less than 1 business day after monday`) has no such reading, and the
   grammar refuses it explicitly: the whole phrase is one time mention
-  with no start, no end and an empty timex, and a query keeps it as one
-  temporal filter with no bounds and an empty value, so the caller sees
-  the refusal. No shorter reading inside the phrase (`after today`, the
-  moved day, the point itself) stands in for it, as
+  with no start, no end and an empty timex, and a query gives no
+  temporal filter for it and leaves the whole phrase in its free text,
+  as for any phrase the grammar refuses. No shorter reading inside the
+  phrase (`after today`, the moved day, the point itself) stands in for
+  it, as
   `analysis/query/tests/empty_less_than_window.rs` checks. A length
   with a clock part (`less than 3 days and 2 hours after christmas`)
   makes no window: the comparison stays on the duration and `after

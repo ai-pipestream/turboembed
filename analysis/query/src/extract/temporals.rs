@@ -169,6 +169,17 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
     filters
 }
 
+/// Whether the grammar refused this mention: one it keeps with no value
+/// (`less than 1 day after christmas`, an empty window), with no bound,
+/// no duration and an empty timex.
+pub(super) fn is_refused(f: &QueryFilter) -> bool {
+    matches!(&f.kind, FilterKind::Temporal(t)
+        if t.value_text.is_empty()
+            && t.start_epoch_seconds.is_none()
+            && t.end_epoch_seconds.is_none()
+            && t.duration_ms.is_none())
+}
+
 /// The comparison a `no` or `not` before this filter can flip: a
 /// one-sided bound, or a window between a moved point and now.
 fn negatable(t: &TemporalFilter) -> Option<QueryComparisonOp> {
