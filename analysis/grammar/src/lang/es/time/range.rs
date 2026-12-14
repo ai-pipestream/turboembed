@@ -1,8 +1,5 @@
-//! Ranges and modified readings: `de 2014 a 2018`, `entre el 1 de
-//! diciembre y el 4 de febrero`, `de 1 a 7 de mayo`, `de las 5 a las 6 de
-//! la tarde`, `lunes 8-9 a.m.`, `los próximos tres días`, `dentro de 9
-//! meses`, `antes de 2018`, `a partir de mañana`, `a finales de 2000`,
-//! `más tarde esta semana`, `alrededor de las 2 p.m.`.
+//! Spanish date, clock and duration ranges, counted moves, and modified
+//! readings such as `de 2014 a 2018` and `alrededor de las 2 p.m.`.
 
 use turbo_analysis_layers::{Portion, Relation, TimeGrain};
 
@@ -31,9 +28,9 @@ pub(super) use invalid_iso::cued_invalid_iso;
 
 mod counted;
 mod signed;
+#[rustfmt::skip]
 use counted::{
-    COUNTS_A_PARTIR, COUNTS_DESPUES, DE_COUNTS_A_PARTIR, DE_COUNTS_DESPUES, ENTRE_COUNTS_A_PARTIR,
-    ENTRE_COUNTS_DESPUES, counts, entre_counts,
+    COUNTS_A_PARTIR, COUNTS_ANTES, COUNTS_DESPUES, DE_COUNTS_A_PARTIR, DE_COUNTS_ANTES, DE_COUNTS_DESPUES, ENTRE_COUNTS_A_PARTIR, ENTRE_COUNTS_ANTES, ENTRE_COUNTS_DESPUES, HACE_COUNTS, HACE_DE_COUNTS, HACE_ENTRE_COUNTS, counts, counts_back, entre_counts, entre_counts_back, hace_counts, hace_entre_counts,
 };
 
 fn b_approx(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -374,6 +371,12 @@ static BEFORE_STARTING: &[Rule] = &[
     rr("range_de_counts_a_partir", RANGE, DE_COUNTS_A_PARTIR, counts),
     rr("range_entre_counts_despues", RANGE, ENTRE_COUNTS_DESPUES, entre_counts),
     rr("range_entre_counts_a_partir", RANGE, ENTRE_COUNTS_A_PARTIR, entre_counts),
+    rr("range_counts_antes", RANGE, COUNTS_ANTES, counts_back),
+    rr("range_de_counts_antes", RANGE, DE_COUNTS_ANTES, counts_back),
+    rr("range_entre_counts_antes", RANGE, ENTRE_COUNTS_ANTES, entre_counts_back),
+    rr("range_hace_counts", RANGE, HACE_COUNTS, hace_counts),
+    rr("range_hace_de_counts", RANGE, HACE_DE_COUNTS, hace_counts),
+    rr("range_hace_entre_counts", RANGE, HACE_ENTRE_COUNTS, hace_entre_counts),
     // Clock ranges.
     rr("trange", TRANGE, &[node(TPOINT), node(TO), node(ATPOINT)], b_trange),
     rr("trange_de", TRANGE, &[word("de"), node(ATPOINT), node(TO), node(ATPOINT)], b_trange),
