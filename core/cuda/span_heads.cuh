@@ -142,8 +142,8 @@ __global__ static void check_finite_f32(const float *__restrict__ data, size_t n
     }
 }
 
-inline cudaError_t launch_check_finite(const float *data, size_t n, uint32_t *bad_flag, uint32_t bit,
-                                       cudaStream_t st) {
+static inline cudaError_t launch_check_finite(const float *data, size_t n, uint32_t *bad_flag, uint32_t bit,
+                                              cudaStream_t st) {
     if (n == 0) return cudaSuccess;
     const unsigned blocks = (unsigned)std::min<size_t>((n + 255) / 256, 1024);
     check_finite_f32<<<blocks, 256, 0, st>>>(data, n, bad_flag, bit);
@@ -353,9 +353,9 @@ __global__ __launch_bounds__(256) static void bilstm_step_fast(const float *__re
     }
 }
 
-inline cudaError_t launch_bilstm_seq(const float *x, const float *w_ih, const float *u_hh, const float *bias,
-                                     float *proj_scratch, float *state_scratch, float *out, int32_t n, int32_t H,
-                                     uint32_t *bad_flag, uint32_t bad_bit, cudaStream_t st) {
+static inline cudaError_t launch_bilstm_seq(const float *x, const float *w_ih, const float *u_hh, const float *bias,
+                                            float *proj_scratch, float *state_scratch, float *out, int32_t n, int32_t H,
+                                            uint32_t *bad_flag, uint32_t bad_bit, cudaStream_t st) {
     if (n <= 0) return cudaSuccess;
     cudaError_t e = launch_gemm<false>(x, w_ih, bias, proj_scratch, n, 8 * H, 2 * H, bad_flag, bad_bit, st);
     if (e != cudaSuccess) return e;
