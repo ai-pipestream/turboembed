@@ -1,0 +1,63 @@
+//! Spanish `semana santa` is Holy Week, the eight days from Palm Sunday to
+//! Easter Sunday, not the reference's week with `santa` as free text.
+//! Reference date Tuesday 2026-07-14, so the next Holy Week runs from
+//! 2027-03-21 to Easter, 2027-03-28.
+
+use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, StructuredFilterPayload};
+
+fn analyzer(lang: &str) -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder()
+        .with_default_language(lang)
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap()
+}
+
+fn day(s: &str) -> Option<i64> {
+    Some(DateTime::parse(&format!("{s}T00:00")).unwrap().local_seconds())
+}
+
+/// The temporal filters of `query` as (surface, start, end), after checking
+/// that no two filters overlap and that each surface is its span's text.
+fn temporal(analyzer: &OnePassQueryAnalyzer, query: &str) -> Vec<(String, Option<i64>, Option<i64>)> {
+    let plan = analyzer.analyze(query).unwrap_or_else(|e| panic!("{query}: {e:?}"));
+    for pair in plan.filters.windows(2) {
+        assert!(pair[0].span.end <= pair[1].span.start, "{query}: overlapping filters {:?}", plan.filters);
+    }
+    plan.filters
+        .iter()
+        .filter_map(|f| {
+            assert_eq!(&query[f.span.range()], f.surface, "{query}");
+            let StructuredFilterPayload::Temporal(t) = &f.payload else { return None };
+            Some((f.surface.clone(), t.start_epoch_seconds, t.end_epoch_seconds))
+        })
+        .collect()
+}
+
+#[test]
+fn semana_santa_is_holy_week() {
+    let mut misses = Vec::new();
+    for lang in ["en", "es"] {
+        let analyzer = analyzer(lang);
+        for (query, surface, start, end) in [
+            ("la semana santa", "semana santa", "2027-03-21", "2027-03-29"),
+            ("semana santa", "semana santa", "2027-03-21", "2027-03-29"),
+            ("La Semana Santa", "Semana Santa", "2027-03-21", "2027-03-29"),
+            ("vacaciones de semana santa", "semana santa", "2027-03-21", "2027-03-29"),
+            ("viajes en la semana\nsanta", "semana\nsanta", "2027-03-21", "2027-03-29"),
+            ("semana santa 2026", "semana santa 2026", "2026-03-29", "2026-04-06"),
+            ("la semana santa de 2028", "semana santa de 2028", "2028-04-09", "2028-04-17"),
+            // Neighbours keep their reading.
+            ("viernes santo", "viernes santo", "2027-03-26", "2027-03-27"),
+            ("la semana", "semana", "2026-07-13", "2026-07-20"),
+            ("la semana pasada", "la semana pasada", "2026-07-06", "2026-07-13"),
+        ] {
+            let want = vec![(surface.to_owned(), day(start), day(end))];
+            let got = temporal(&analyzer, query);
+            if got != want {
+                misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
