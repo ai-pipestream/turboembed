@@ -241,9 +241,7 @@ impl Reloader {
         let series = old.and_then(|o| o.loaded.get()).map(|l| Arc::clone(&l.series));
         let m = Served::staged(w.name.clone(), config, Staged { batching: w.settings.batching.clone(), series });
         state.load_one(&m).map_err(Refusal::Load)?;
-        if let Some(loaded) = m.loaded.get() {
-            crate::state::warm::warm(&m.name, loaded).map_err(Refusal::Load)?;
-        }
+        crate::state::warm::warm(&m).map_err(Refusal::Load)?;
         Ok(m)
     }
 

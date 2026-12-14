@@ -1,15 +1,17 @@
 //! Warming a load a config reload is about to swap in: one
 //! forward pass of one short row on every session, so what a session sets
 //! up on its first run (kernels, graphs, workspaces) happens before any
-//! request reaches it, and a bundle that loads but cannot run is refused
-//! while the old load still serves. The passes are not counted in the
-//! model's series.
+//! request reaches it, and a model that loads but cannot run is refused
+//! while the old load still serves. A bundle's sessions each run one
+//! row; a GLiNER or GLiNER2 package's encoder sessions each run one
+//! input, and then its encoder and heads run once as a call does. The
+//! passes are not counted in the model's series.
 
 use std::collections::HashMap;
 
 use turbo::{TURBO_TASK_EMBED, TURBO_TASK_EXTRACTIVE_QA, TURBO_TASK_RERANK, turbo_text_pair};
 
-use super::{LoadError, Loaded, Slot};
+use super::{LoadError, Loaded, Served, Slot};
 use crate::api::{self, Failure};
 use crate::infer::view;
 
@@ -18,13 +20,45 @@ const WARM: &[u8] = b"warm";
 
 #[cfg(test)]
 thread_local! {
-    /// The passes `warm` ran on this thread, for the reload tests.
+    /// The passes `warm` ran on this thread, for the reload tests: one
+    /// a bundle's session, one a package.
     pub(crate) static PASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// One pass on each of `m`'s sessions, whichever kind of model it
+/// serves, the first failure named as a load failure of `m`.
+pub(crate) fn warm(m: &Served) -> Result<(), LoadError> {
+    if let Some(loaded) = m.loaded.get() {
+        return warm_loaded(&m.name, loaded);
+    }
+    #[cfg(feature = "full")]
+    warm_package(m)?;
+    Ok(())
+}
+
+/// A GLiNER or GLiNER2 package's own pass (`Model::warm`,
+/// `Gliner2Relations::warm`), its failure keeping the package's status.
+#[cfg(feature = "full")]
+fn warm_package(m: &Served) -> Result<(), LoadError> {
+    let (call, run) = match (m.gliner.get(), m.relations.get()) {
+        (Some(model), _) => ("gliner_warm", model.warm()),
+        (None, Some(model)) => ("gliner2_warm", model.warm()),
+        (None, None) => return Ok(()),
+    };
+    run.map_err(|e| LoadError {
+        model: m.name.clone(),
+        call,
+        failure: Failure::new(e.code, e.field, e.message),
+        fields: &[],
+    })?;
+    #[cfg(test)]
+    PASSES.with(|p| p.set(p.get() + 1));
+    Ok(())
 }
 
 /// One pass on each of `loaded`'s sessions, the first failure named as a
 /// load failure of `model`.
-pub(crate) fn warm(model: &str, loaded: &Loaded) -> Result<(), LoadError> {
+fn warm_loaded(model: &str, loaded: &Loaded) -> Result<(), LoadError> {
     for slot in &loaded.slots {
         warm_slot(loaded, slot).map_err(|(call, failure)| LoadError {
             model: model.to_owned(),

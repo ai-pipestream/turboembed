@@ -304,14 +304,22 @@ kill -HUP "$(pidof turbo-kserve)"
   directory of its own and point the file, or a link, at it.
 - **Load, warm, swap.** Each new load is made beside what serves, and
   each of its sessions runs one short pass, so first-run setup happens
-  before any request and a bundle that loads but cannot run is refused.
+  before any request and a model that loads but cannot run is refused. A
+  GLiNER or GLiNER2 package runs one short input as a call does, its
+  encoder on each of its encoder sessions once and its heads over the
+  last run's states; a failure names the call `gliner_warm` or
+  `gliner2_warm` and keeps the library's `turbo-code` for a failed
+  encoder run (a package whose `max_seq` holds no input is refused with
+  `TURBO_E_CAPACITY`, as a served call over that limit is). The heads get
+  the threshold a served call gives them, so a device's candidate
+  compaction is set up too.
   Then every change is swapped in at once. A request that already holds
   a replaced or dropped load, a batch it gathered included, finishes on
   it, and its sessions are released after the last of them; requests
   after the swap reach the new load. `ServerReady` and the health service
   stay `SERVING` throughout, and a replaced model keeps its metrics
-  series ([metrics.md](metrics.md)), so its counters carry on. GLiNER and
-  relation packages are loaded, not warmed.
+  series ([metrics.md](metrics.md)), so its counters carry on. The
+  warming passes are counted in no series.
 - **All or nothing.** A file that does not read, a failed load or warm, a
   profile that does not pass against the models the file would serve
   (grpc-analysis.md, Configured profiles), or a served list that a
