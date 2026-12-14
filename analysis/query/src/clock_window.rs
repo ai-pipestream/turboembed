@@ -19,6 +19,20 @@ fn token_has_digit(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     token_at(text, starts, ends, k).bytes().any(|b| b.is_ascii_digit())
 }
 
+/// Keep `no menos de` together even when a spelled count leaves only
+/// `de` inside the four-token window before the unit.
+pub(crate) fn extend_menos_head(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
+    let word = |i: usize, w: &str| {
+        let (s, e) = (starts[i] as usize, ends[i] as usize);
+        token_is(text, starts, ends, i, w) && !turbo_grammar::engine::lexer::in_address(text, s, e)
+    };
+    let head = if lo > 0 && word(lo, "de") { lo - 1 } else { lo };
+    if !word(head, "menos") {
+        return lo;
+    }
+    if head > 0 && word(head - 1, "no") { head - 1 } else { head }
+}
+
 /// Whether a Spanish hour is spelled out in token `k` (`tres` in `a las tres
 /// p. m.`).
 fn token_is_spelled_hour(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
