@@ -229,11 +229,6 @@ pub(crate) fn joined_comparison(token: &str) -> bool {
     words_form_cue(&strs)
 }
 
-/// Whether a joined token may enter a time window: its own words are
-/// a comparator head, or they become one with the negation just
-/// before the token or the `than` just after it, the two neighbours
-/// that can complete a negated head. The same [`words_form_cue`]
-/// test decides every form.
 /// Whether the words end in a comparative head the duration rules
 /// accept, the joined form a token's parts can spell.
 pub(crate) fn words_form_duration_head(words: &[&str]) -> bool {
@@ -260,13 +255,18 @@ pub(crate) fn joined_duration_head(
     if neg_before.is_some_and(|word| with_lowercase(word, |word| matches!(word, "no" | "not"))) {
         return None;
     }
-    let oldest: Vec<&str> = parts.iter().rev().map(|(_, part)| *part).collect();
-    if words_form_cue(&oldest) {
-        return None;
-    }
-    let ((_, connector), (start, cue)) = (parts.first()?, parts.get(1)?);
+    let [(_, connector), (start, cue), rest @ ..] = parts else { return None };
     let (relation, op) = with_lowercase(cue, |cue| {
-        with_lowercase(connector, |c| crate::one_pass_temporal::duration_head_relation(cue, c))
+        with_lowercase(connector, |link| {
+            // The shared table owns complete cues, including uppercase
+            // joined negations. Keep offsets in the original source.
+            let complete = match rest {
+                [] => words_form_cue(&[cue, link]),
+                [(_, first)] => with_lowercase(first, |first| words_form_cue(&[first, cue, link])),
+                _ => false,
+            };
+            if complete { None } else { crate::one_pass_temporal::duration_head_relation(cue, link) }
+        })
     })?;
     t.modifier.relation = relation;
     t.start_inclusive = op != QueryComparisonOp::Gt;
@@ -296,6 +296,11 @@ pub(crate) fn joined_duration_head_at_value(
     joined_duration_head(&parts, val_span, t, neg_before)
 }
 
+/// Whether a joined token may enter a time window: its own words are
+/// a comparator head, or they become one with the negation just
+/// before the token or the `than` just after it, the two neighbours
+/// that can complete a negated head. The same [`words_form_cue`]
+/// test decides every form.
 pub(crate) fn joined_window_comparison(token: &str, before: Option<&str>, after: Option<&str>) -> bool {
     let base = joined_words(token);
     let neg = before.filter(|w| w.eq_ignore_ascii_case("no") || w.eq_ignore_ascii_case("not")).map(str::to_lowercase);

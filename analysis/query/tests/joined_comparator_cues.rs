@@ -127,3 +127,16 @@ fn spaced_negated_prose_and_other_joins_keep_their_readings() {
     assert_eq!(plan.filters.len(), 1, "{:?}", plan.filters);
     assert_eq!(plan.filters[0].comparison, Eq, "{:?}", plan.filters);
 }
+
+#[test]
+fn a_joined_negation_keeps_its_polarity_and_source_case() {
+    use QueryComparisonOp::{Gte, Lte};
+    for join in ["\u{2060}", "\u{feff}"] {
+        for (words, comparison) in [(["NO", "LESS", "THAN"], Gte), (["No", "MoRe", "THAN"], Lte)] {
+            let head = words.join(join);
+            let surface = format!("{head} 3 days");
+            let text = format!("{surface} after the end of the day");
+            assert_eq!(temporal(&text).first(), Some(&(surface, comparison)), "{text}");
+        }
+    }
+}
