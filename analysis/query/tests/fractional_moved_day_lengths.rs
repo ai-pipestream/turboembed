@@ -83,3 +83,16 @@ fn more_than_a_fraction_of_days_moves_by_that_many_hours() {
         ("más de 1,5 días antes de hoy", Lt, None, Some("2026-07-12T12:00")),
     ]);
 }
+
+#[test]
+fn long_fractional_shifts_keep_every_second() {
+    use QueryComparisonOp::{Gte, Range};
+    check(&[
+        ("less than 25.01 days after today", Range, Some("2026-07-14T00:00"), Some("2026-08-08T00:14:24")),
+        ("less than 30.01 days after today", Range, Some("2026-07-14T00:00"), Some("2026-08-13T00:14:24")),
+        ("less than 2000.1 days after today", Range, Some("2026-07-14T00:00"), Some("2032-01-04T02:24:00")),
+        ("less than 213.3 weeks after today", Range, Some("2026-07-14T00:00"), Some("2030-08-15T02:24:00")),
+        ("no less than 1.5 days after today", Gte, Some("2026-07-15T12:00"), None),
+        ("no menos de 1,5 días después de hoy", Gte, Some("2026-07-15T12:00"), None),
+    ]);
+}

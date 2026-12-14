@@ -269,6 +269,7 @@ pub fn import(dir: &Path, out: &Path, opts: &Options) -> Result<()> {
     let d = Dir::new(dir);
     let w = weights::load(&d)?;
     let mut m = derive(&d, &w.tensors, opts)?;
+    let (w, left_out) = weights::untied(w, &m["artifacts"][0]["tensor_names"])?;
     if let (_, Some(note)) = licence(&d, opts)? {
         println!("import: {note}");
     }
@@ -281,6 +282,7 @@ pub fn import(dir: &Path, out: &Path, opts: &Options) -> Result<()> {
         if w.widened {
             args.push("dtype=float32".to_owned());
         }
+        args.extend(left_out.iter().map(|(alias, kept)| format!("tied: {alias} left out, {kept} kept")));
         m["artifacts"][0]["produced_by"] = json!({
             "tool": "turbo-bundle import",
             "tool_version": m["reference"]["produced_by"]["tool_version"],

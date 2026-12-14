@@ -143,3 +143,54 @@ fn dutch_reads_a_fraction_of_days_as_hours() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// A fraction whose exact length is whole seconds moves by those
+/// seconds however long it is: 30.01 days is 30 days and 864 seconds,
+/// past the count of thousandths of a second an `i32` holds.
+#[test]
+fn a_long_fraction_of_days_moves_by_its_exact_length() {
+    use QueryComparisonOp::Range;
+    check(&[
+        ("in 30.01 days", Range, Some("2026-08-13T00:14:24"), Some("2026-08-13T00:14:25")),
+        ("30.01 days after today", Range, Some("2026-08-13T00:14:24"), Some("2026-08-13T00:14:25")),
+        ("30.01 days ago", Range, Some("2026-06-13T23:45:36"), Some("2026-06-13T23:45:37")),
+        ("next 30.01 days", Range, Some("2026-07-15T00:00"), Some("2026-08-14T00:14:24")),
+        ("within 30.01 days", Range, Some("2026-07-14T00:00"), Some("2026-08-13T00:14:24")),
+    ]);
+}
+
+/// A weekday next to a fraction of days is its own filter, as it is next
+/// to `36 hours` and in Spanish: the weekday is picked in the week of a
+/// day moved by whole days, and a fraction moves by hours. A whole-day
+/// move keeps the weekday in its week.
+#[test]
+fn a_weekday_is_not_folded_into_a_fraction_of_days() {
+    use QueryComparisonOp::Range;
+    type Filter<'a> = (&'a str, (QueryComparisonOp, &'a str, &'a str));
+    let sunday = (Range, "2026-07-19T00:00", "2026-07-20T00:00");
+    let noon = (Range, "2026-07-15T12:00", "2026-07-15T13:00");
+    let want: [(&str, &[Filter]); 4] = [
+        ("Sunday 1.5 days after today", &[("Sunday", sunday), ("1.5 days after today", noon)]),
+        ("1.5 days after today on Sunday", &[("1.5 days after today", noon), ("on Sunday", sunday)]),
+        ("domingo 1,5 días después de hoy", &[("domingo", sunday), ("1,5 días después de hoy", noon)]),
+        (
+            "Sunday 2 days after today",
+            &[("Sunday 2 days after today", (Range, "2026-07-12T00:00", "2026-07-13T00:00"))],
+        ),
+    ];
+    let mut failures = Vec::new();
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, filters) in &want {
+            let want: Vec<Row> = filters
+                .iter()
+                .map(|&(surface, (op, start, end))| (surface.to_owned(), op, Some(local(start)), Some(local(end))))
+                .collect();
+            let got = rows(&analyzer, query);
+            if got != (want.clone(), String::new()) {
+                failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want {want:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
