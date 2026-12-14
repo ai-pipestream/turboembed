@@ -174,3 +174,42 @@ fn check_rows(languages: &[&str], want: &[(&str, Vec<Row>)]) {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// The grammar moves only a whole day by a length, so a length before the
+/// end of a day or before a day moved by its own length reads apart from
+/// it, whole or not: the length is a duration and the day bounds the
+/// query, as `more than 3 days after the end of the day` reads.
+#[test]
+fn a_length_before_a_day_the_grammar_does_not_move_keeps_its_filters() {
+    use QueryComparisonOp::{Eq, Gt, Gte, Lt, Range};
+    let end_of_today = ("after the end of the day".to_owned(), Gte, Some(local("2026-07-15T00:00")), None);
+    let after_two_days_ago = ("after 2 days ago".to_owned(), Gte, Some(local("2026-07-13T00:00")), None);
+    let want: [(&str, Vec<Row>); 5] = [
+        (
+            "more than 3 days after the end of the day",
+            vec![("more than 3 days".into(), Gt, None, None), end_of_today.clone()],
+        ),
+        (
+            "less than 3 days after the end of the day",
+            vec![("less than 3 days".into(), Lt, None, None), end_of_today.clone()],
+        ),
+        (
+            "more than 1.5 days after the end of the day",
+            vec![("more than 1.5 days".into(), Gt, None, None), end_of_today],
+        ),
+        (
+            "more than 3 days after 2 days ago",
+            vec![("more than 3 days".into(), Gt, None, None), after_two_days_ago.clone()],
+        ),
+        ("1.5 months after 2 days ago", vec![("1.5 months".into(), Eq, None, None), after_two_days_ago]),
+    ];
+    check_rows(&["en", "es", "nl"], &want);
+    let spanish = [(
+        "más de 3 días después de hace 2 días",
+        vec![
+            ("más de 3 días después".into(), Gte, Some(local("2026-07-18T00:00")), None),
+            ("hace 2 días".into(), Range, Some(local("2026-07-12T00:00")), Some(local("2026-07-13T00:00"))),
+        ],
+    )];
+    check_rows(&["es", "nl"], &spanish);
+}

@@ -28,8 +28,10 @@ This module implements LangChain4j's `EmbeddingModel`, `ScoringModel`, and
   a single chunk. Both preserve document metadata and add `chunk_index`,
   `chunk_start`, and `chunk_end` (UTF-16 offsets).
 
-For both remote models, when no explicit `maxBatch` is given the limit is
-read from `ModelMetadata` on the first call of more than one input and
+In process, both models cut runs at the session's own
+`sessionMaxBatch()`, and a non-positive read of it refuses when the model
+is created. For both remote models, when no explicit `maxBatch` is given
+the limit is read from `ModelMetadata` on the first call of more than one input and
 kept; a single input never costs a `ModelMetadata` RPC. If the server
 states no limit, because `ModelMetadata` is `UNIMPLEMENTED` or because
 neither property is present, the client refuses the multi-input call
