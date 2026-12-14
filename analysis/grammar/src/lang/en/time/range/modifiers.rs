@@ -177,7 +177,7 @@ fn is_possessive_mark(c: char) -> bool {
     matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{FF07}')
 }
 
-/// `s` alone, or `s` with combining marks (`'s`, `'\u{0301}s`, `'s\u{0301}`).
+/// `s` alone, or `s` with trailing combining marks (`'s`, `'s\u{0301}`).
 fn is_possessive_s(word: &str) -> bool {
     let mut saw_s = false;
     for c in word.chars() {
@@ -195,11 +195,14 @@ fn is_possessive_s(word: &str) -> bool {
 
 fn is_possessive_after(c: &Ctx<'_>, at: usize) -> bool {
     let n = c.lexed.len();
-    at + 2 < n
-        && c.lexeme(at + 1).glued
-        && c.punct(at + 1).is_some_and(is_possessive_mark)
-        && c.lexeme(at + 2).glued
-        && is_possessive_s(c.word(at + 2))
+    if !(at + 2 < n && c.lexeme(at + 1).glued && c.punct(at + 1).is_some_and(is_possessive_mark)) {
+        return false;
+    }
+    let mut s = at + 2;
+    while s < n && c.lexeme(s).glued && c.punct(s).is_some_and(|ch| ('\u{300}'..='\u{36f}').contains(&ch)) {
+        s += 1;
+    }
+    s < n && c.lexeme(s).glued && is_possessive_s(c.word(s))
 }
 
 /// A clock, `now`, or `at` plus a bare hour sits just before this `or`,

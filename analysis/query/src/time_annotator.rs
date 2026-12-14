@@ -519,9 +519,12 @@ impl Annotator for QueryTimeAnnotator {
                 // dosis`, `diarias` or `luego de`. Keep the original window
                 // for emission so the extra context cannot add a filter.
                 ends.get(tok_hi + 1).map_or(text.len(), |&end| end as usize)
-            } else if self.is_spanish && sub_text.contains(['<', '>', '\u{2264}', '\u{2265}', '\u{2a7d}', '\u{2a7e}']) {
+            } else if self.is_spanish
+                && sub_text.contains(['<', '>', '\u{2264}', '\u{2265}', '\u{2a7d}', '\u{2a7e}'])
+                && let Some(end) = spanish_signed_window_end(text, starts, ends, tok_lo, tok_hi)
+            {
                 // `≤`, `≥`, `⩽` and `⩾` sign an article as `<` and `>` do.
-                spanish_signed_window_end(text, starts, ends, tok_lo, tok_hi)
+                end
             } else if event_anchor || self.is_spanish && (word(tok_hi - 1, "hora") || word(tok_hi - 1, "horas")) {
                 ends.get(tok_hi + 1).map_or(text.len(), |&end| end as usize)
             } else if !self.is_spanish

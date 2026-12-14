@@ -5,8 +5,9 @@
 //! spans a grammar reports start and end on character boundaries that a
 //! tokenizer may not have cut at (`10k`, `twenty-one`, `4/5`).
 //!
-//! - A word is a run of alphabetic characters and marks. Its lowercase
-//!   form goes into one buffer shared by all lexemes.
+//! - A word begins with an alphabetic character and continues through
+//!   alphabetic characters and marks. Its lowercase form goes into one
+//!   buffer shared by all lexemes.
 //! - A numeral is a chain of ASCII digits with separators, read by the
 //!   grammar's [`NumeralStyle`]; a leading dot or comma after whitespace
 //!   or at the start of the text opens one too (`.25`).
@@ -245,7 +246,8 @@ impl Lexed {
                 i = digits_end(b, i + 1);
                 let value = Dec::from_digits(b"", &b[start + 1..i]);
                 self.push_numeral(text, start, i, value, glued);
-            } else if is_word_char(c) {
+            } else if turbo_unicode::props::alphabetic(c) {
+                // A leading mark with no base character stays punctuation, not a folded word.
                 let low_start = self.lower.len();
                 self.bounds.clear();
                 while i < b.len() {
@@ -500,5 +502,18 @@ mod tests {
     #[test]
     fn marks_stay_in_words() {
         assert_eq!(words("cafe\u{301} 5"), ["cafe\u{301}", "5"]);
+    }
+
+    #[test]
+    fn leading_mark_is_punctuation() {
+        let l = lex_folded("> \u{0301}las");
+        let got: Vec<(&str, Kind, bool)> =
+            (0..l.len()).map(|i| (l.word(i), l.lexemes[i].kind, l.lexemes[i].glued)).collect();
+        assert_eq!(got, [(">", Kind::Punct, false), ("\u{0301}", Kind::Punct, false), ("las", Kind::Word, true)]);
+        let accented = lex_folded("> la\u{0301}s");
+        let got_accented: Vec<(&str, Kind, bool)> = (0..accented.len())
+            .map(|i| (accented.word(i), accented.lexemes[i].kind, accented.lexemes[i].glued))
+            .collect();
+        assert_eq!(got_accented, [(">", Kind::Punct, false), ("las", Kind::Word, false)]);
     }
 }

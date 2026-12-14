@@ -32,8 +32,10 @@ The grammar reads the view's text, not the `Tokens` layer: a mention
 starts and ends on character boundaries a tokenizer may not cut at
 (`10k`, `twenty-one`, `4/5`). One pass cuts the text into lexemes:
 
-- a word: a run of alphabetic characters and marks, lowercased into one
-  buffer shared by the text's lexemes;
+- a word: begins with an alphabetic character and continues through
+  alphabetic characters and marks (a leading mark without a base letter
+  stays punctuation), lowercased into one buffer shared by the text's
+  lexemes;
 - a numeral: ASCII digits with separators, read by the numeral reader
   below; a dot or comma followed by digits after whitespace or at the
   start of the text opens one too (`.25`);
