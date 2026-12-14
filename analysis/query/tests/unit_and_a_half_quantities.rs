@@ -109,24 +109,35 @@ fn a_quantity_with_a_half_after_its_unit_is_not_cut() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// A half that starts another quantity, or sits on the next line, leaves
-/// the quantity before it whole.
+/// A half that starts another unit (`a half liter`, `medio litro`, `een
+/// half liter`), or sits on the next line, leaves the quantity before it
+/// whole: the half is not that quantity's own.
 #[test]
 fn a_quantity_before_another_half_keeps_its_unit() {
+    let mut failures = Vec::new();
     for language in LANGUAGES {
         let analyzer = analyzer(language);
-        for (query, first) in
-            [("3 meter", "3 meter"), ("3 meter en een halve liter", "3 meter"), ("3 meter\nen een half", "3 meter")]
-        {
+        for (query, first) in [
+            ("3 meter", "3 meter"),
+            ("3 meter en een halve liter", "3 meter"),
+            ("3 meter\nen een half", "3 meter"),
+            ("3 meter and a half liter", "3 meter"),
+            ("3 METER AND A HALF LITER", "3 METER"),
+            ("2 miles and a half liter", "2 miles"),
+            ("3 km y medio litro", "3 km"),
+            ("3 km y media libra", "3 km"),
+            ("3 meter en een half liter", "3 meter"),
+        ] {
             let (got, _) = rows(&analyzer, query);
-            assert_eq!(
-                got.first().map(|r| r.0.as_str()),
-                Some(&*format!("{first} (not temporal)")),
-                "{language} {query:?}"
-            );
+            if got.first().map(|r| r.0.as_str()) != Some(&*format!("{first} (not temporal)")) {
+                failures.push(format!("{language} {query:?}: got {got:?}; want {first:?} first"));
+            }
         }
     }
     let (got, _) = rows(&analyzer("en"), "3 meter and a half liter");
     let surfaces: Vec<&str> = got.iter().map(|r| r.0.as_str()).collect();
-    assert_eq!(surfaces, ["3 meter (not temporal)", "a half liter (not temporal)"]);
+    if surfaces != ["3 meter (not temporal)", "a half liter (not temporal)"] {
+        failures.push(format!("en \"3 meter and a half liter\": got {surfaces:?}"));
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
