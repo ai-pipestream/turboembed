@@ -29,6 +29,7 @@ mod one_pass_filters;
 mod one_pass_temporal;
 pub mod one_pass_types;
 pub mod profile;
+mod refused_comparison;
 mod spanish_clock;
 mod stranded_head;
 mod time_annotator;

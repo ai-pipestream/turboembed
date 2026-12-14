@@ -140,3 +140,60 @@ fn a_length_of_whole_seconds_moves_though_its_parts_are_not() {
     let row = (query.to_owned(), Range, Some(local("2026-07-13T23:58:58")), Some(local("2026-07-13T23:58:59")));
     assert_eq!(rows(&analyzer, query), (vec![row], String::new()), "nl {query:?}");
 }
+
+/// A comparison of a refused length is refused as a whole, like the
+/// length alone: no filter reads any part of it, and the free text keeps
+/// the comparison with the length, though `more`, `than`, `más`, `de`,
+/// `meer` and `dan` are stopwords. Without the comparison the caller
+/// would read a plain length where the user asked for a bound.
+#[test]
+fn a_refused_comparison_stays_one_free_text_phrase() {
+    let mut failures = Vec::new();
+    for (language, query, free) in [
+        ("en", "more than 1.5 seconds ago", "more than 1.5 seconds ago"),
+        ("en", "less than 1.5 seconds ago", "less than 1.5 seconds ago"),
+        ("en", "no more than 1.5 seconds ago", "no more than 1.5 seconds ago"),
+        ("en", "More Than 1.5 Seconds Ago", "More Than 1.5 Seconds Ago"),
+        ("en", "reports more than 1.5 seconds ago", "reports more than 1.5 seconds ago"),
+        ("en", "more than 1.01 minutes and 1.5 seconds ago", "more than 1.01 minutes 1.5 seconds ago"),
+        ("en", "more than half a second ago", "more than half second ago"),
+        ("en", "in more than 1.5 seconds", "more than 1.5 seconds"),
+        ("en", "more than 1.5 months ago", "more than 1.5 months ago"),
+        ("es", "hace más de 1,5 segundos", "hace más de 1,5 segundos"),
+        ("es", "hace menos de 1,5 segundos", "hace menos de 1,5 segundos"),
+        ("es", "hace no más de 1,5 segundos", "hace no más de 1,5 segundos"),
+        ("es", "hace más de 1,5 meses", "hace más de 1,5 meses"),
+        ("nl", "meer dan 1,5 seconde geleden", "meer dan 1,5 seconde geleden"),
+        ("nl", "minder dan 1,5 seconde geleden", "minder dan 1,5 seconde geleden"),
+    ] {
+        let got = rows(&analyzer(language), query);
+        if got != (Vec::new(), free.to_owned()) {
+            failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want no filter, free {free:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A comparison the grammar reads keeps its filter: a whole length, a
+/// fraction that comes to whole seconds, and a length that moves nothing.
+#[test]
+fn a_comparison_of_a_length_that_reads_keeps_its_filter() {
+    use QueryComparisonOp::{Gt, Lt};
+    let mut failures = Vec::new();
+    for (language, query, op) in [
+        ("en", "more than 2 seconds ago", Lt),
+        ("en", "more than 1.5 minutes ago", Lt),
+        ("en", "more than 1.01 minutes and 1.4 seconds ago", Lt),
+        ("en", "more than 1.5 seconds", Gt),
+        ("es", "hace más de 2 segundos", Lt),
+        ("nl", "meer dan 2 seconden geleden", Lt),
+    ] {
+        let (filters, free) = rows(&analyzer(language), query);
+        let read: Vec<_> = filters.iter().map(|(surface, op, ..)| (surface.as_str(), *op)).collect();
+        if read != [(query, op)] || !free.is_empty() {
+            let want = format!("want one {op:?} filter");
+            failures.push(format!("{language} {query:?}:\n   got {filters:?}, free {free:?}\n  {want}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
