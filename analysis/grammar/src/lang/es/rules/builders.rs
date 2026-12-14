@@ -11,14 +11,30 @@ pub(super) fn ordinal(value: i64, flags: u8) -> Option<Value> {
 /// A percent whose base number is the minutes of a written clock is no
 /// percent: the query tokens of `15:30` split at the colon, and the
 /// clock, not a quantity, owns the minutes (`entre las 2 y las 15:30 por
-/// ciento`). The colon sits directly before the number and a digit
-/// before it refuses; a label's `1: 40` keeps its space after the colon
-/// and stays a percent, as a written clock never has one there.
+/// ciento`, `entre las 2 y las 15.30 por ciento`). The colon sits
+/// directly before the number and a digit before it refuses; a label's
+/// `1: 40` keeps its space after the colon and stays a percent, as a
+/// written clock never has one there. A dotted `15.30` also has a
+/// decimal reading (`el 15.30 por ciento`), so the dotted shape refuses
+/// only where the grammar reads a clock: the number right after
+/// `la`/`las`, the keep's `after_article` admits it.
 pub(super) fn b_percent_after_clock(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let first = c.lexeme(c.start);
     let mut chars = c.text[..first.start as usize].chars();
     if chars.next_back() == Some(':') && chars.next_back().is_some_and(|ch| ch.is_ascii_digit()) {
         return None;
+    }
+    if crate::lang::es::time::after_article(c)
+        && let Some((h, m)) = c.raw(c.start).split_once('.')
+    {
+        let shape =
+            !h.is_empty() && h.len() <= 2 && m.len() == 2 && h.bytes().chain(m.bytes()).all(|b| b.is_ascii_digit());
+        if shape {
+            let (h, m): (i64, i64) = (h.parse().ok()?, m.parse().ok()?);
+            if h <= 23 && m <= 59 {
+                return None;
+            }
+        }
     }
     en::b_percent_after(v, c)
 }
