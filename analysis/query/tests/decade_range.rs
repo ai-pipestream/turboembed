@@ -82,6 +82,42 @@ fn a_spanish_range_between_two_decades_reads_forward_from_the_last_start() {
     );
 }
 
+/// A bare `los <round ten>` opens such a range as it ends one, when the
+/// range's end is a decade too.
+#[test]
+fn a_spanish_range_between_two_bare_decades_reads_forward_from_the_last_start() {
+    check(
+        &["es", "en"],
+        &[
+            ("desde los ochenta hasta los noventa", 1980, 2000),
+            ("desde los 80 hasta los 90", 1980, 2000),
+            ("de los 80 a los 90", 1980, 2000),
+            ("entre los ochenta y los noventa", 1980, 2000),
+            ("Desde Los Ochenta Hasta Los Noventa.", 1980, 2000),
+            ("desde los 80\nhasta los 90", 1980, 2000),
+            ("desde los 80 hasta los años 90", 1980, 2000),
+            ("desde los años 80 hasta los 90", 1980, 2000),
+            ("desde los veinte hasta los treinta", 2020, 2040),
+        ],
+    );
+}
+
+/// Where the end counts something, neither number is a decade.
+#[test]
+fn a_spanish_range_between_two_counts_names_no_decade() {
+    let mut misses = Vec::new();
+    for lang in ["es", "en"] {
+        let analyzer = analyzer(lang);
+        for query in ["de los 20 a los 30 años", "entre los 80 y los 90 minutos", "de los 80 a los 90 libros"] {
+            let (got, free) = temporal(&analyzer, query);
+            if got.iter().any(|(surface, ..)| surface.contains("los")) {
+                misses.push(format!("{lang} {query:?}: got {got:?} free {free:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "\n{}", misses.join("\n"));
+}
+
 #[test]
 fn a_dutch_range_between_two_decades_reads_forward_from_the_last_start() {
     check(
