@@ -21,6 +21,7 @@ use crate::api::{self, Failure, TURBO_E_BUSY, TURBO_E_INTERNAL, TURBO_E_INVALID_
 use crate::config::{BatchingConfig, DEFAULT_MAX_QUEUED_ROWS};
 use crate::deadline::Deadline;
 use crate::infer::{self, Rows};
+use crate::infer_outputs::Coded;
 use crate::metrics::{Lane, Refusal};
 use crate::priority::Priority;
 use crate::proto::{ModelInferRequest, ModelInferResponse};
@@ -54,6 +55,7 @@ impl Key {
 /// One queued call.
 pub(crate) struct Member {
     pub(crate) req: ModelInferRequest,
+    pub(crate) coded: Option<Coded>,
     rows: usize,
     arrived: Instant,
     /// Wall time of `arrived`, so the dispatcher can close the queue span
@@ -61,7 +63,7 @@ pub(crate) struct Member {
     arrived_unix_ns: u64,
     deadline: Deadline,
     reply: oneshot::Sender<Answer>,
-    span: Option<crate::otel::SpanParent>,
+    pub(crate) span: Option<crate::otel::SpanParent>,
 }
 
 impl Member {
@@ -240,36 +242,48 @@ impl Batcher {
     }
 }
 
-/// Whether `req` may join a batch of `loaded`'s, and then its key and its
-/// row count. Text rows and rerank pairs join; token rows and a request
-/// with its own `int8_ranges` table run alone as they always have, as do
-/// a request naming a code output (coded from an F32 run of its own) and
-/// a request the unbatched path would refuse, so it is refused there in
-/// the same words.
-pub(crate) fn admits(loaded: &Loaded, req: &ModelInferRequest, priority: Option<Priority>) -> Option<(Key, usize)> {
-    let batcher = loaded.batcher.as_ref()?;
-    let (opts, rows) = match loaded.task {
+/// What an admitted call brings to its batch: the group it joins, its row
+/// count, and any outputs coded from the shared F32 run.
+pub(crate) struct Joins {
+    key: Key,
+    rows: usize,
+    coded: Option<Coded>,
+}
+
+/// Whether `req` may join a batch of `loaded`'s, and then its group, its
+/// row count and any coded output layout. Text rows and rerank pairs
+/// join, requests naming `vectors_int8` or `vectors_ubinary` included:
+/// their run is F32, so they share a batch with plain F32 calls of the
+/// same options and code their own rows afterwards. Token rows, a
+/// single-output request carrying its own `int8_ranges` table for the
+/// write, and a request the unbatched path would refuse run alone so they
+/// are handled there in the same words.
+pub(crate) fn admits(loaded: &Loaded, req: &ModelInferRequest, priority: Option<Priority>) -> Option<Joins> {
+    admits_for(loaded.batcher.as_ref()?, loaded.task, req, priority)
+}
+
+fn admits_for(batcher: &Batcher, task: u32, req: &ModelInferRequest, priority: Option<Priority>) -> Option<Joins> {
+    let (opts, rows, coded) = match task {
         TURBO_TASK_EMBED => {
             let plan = infer::plan(req).ok()?;
             let Rows::Texts(texts, _) = &plan.rows else { return None };
-            // A table of its own, or outputs coded from an F32 run of
-            // its own: such a call runs alone.
-            if plan.int8_ranges.is_some() || plan.coded.is_some() {
+            // A single-output write carrying its own int8_ranges table runs alone.
+            if plan.int8_ranges.is_some() {
                 return None;
             }
             // `layers` and `layer_alone` are 0 in every ModelInfer write.
             let o = plan.opts;
             let opts = [o.truncate, o.max_tokens, o.prompt_role, o.normalize, o.pooling, o.output_dim, o.quantization];
-            (opts, texts.len())
+            (opts, texts.len(), plan.coded)
         }
         TURBO_TASK_RERANK => {
             let (pairs, o) = crate::tasks::rerank_request(req).ok()?;
-            ([o.query_tokens, o.max_tokens, o.stride, 0, 0, 0, 0], pairs.len())
+            ([o.query_tokens, o.max_tokens, o.stride, 0, 0, 0, 0], pairs.len(), None)
         }
         _ => return None,
     };
     let key = Key { interactive: priority == Some(Priority::Interactive), opts };
-    (1..=batcher.limit).contains(&rows).then_some((key, rows))
+    (1..=batcher.limit).contains(&rows).then_some(Joins { key, rows, coded })
 }
 
 /// Queues an admitted call and waits for its answer. A full queue
@@ -277,7 +291,7 @@ pub(crate) fn admits(loaded: &Loaded, req: &ModelInferRequest, priority: Option<
 pub(crate) async fn submit(
     served: &Arc<Served>,
     loaded: &Arc<Loaded>,
-    (key, rows): (Key, usize),
+    Joins { key, rows, coded }: Joins,
     req: ModelInferRequest,
     deadline: &Deadline,
     span: Option<crate::otel::SpanParent>,
@@ -288,6 +302,7 @@ pub(crate) async fn submit(
     let (reply, answer) = oneshot::channel();
     let member = Member {
         req,
+        coded,
         rows,
         arrived: Instant::now(),
         arrived_unix_ns: crate::otel::now_unix_ns(),

@@ -1,6 +1,9 @@
 //! Prometheus metrics collection, Tower gRPC instrumentation middleware, and
 //! HTTP `/metrics` exposition endpoint (issue `#1300`).
 
+// The light build reaches only part of this module (lib.rs).
+#![cfg_attr(not(feature = "full"), allow(dead_code, unused_imports))]
+
 mod device_queue;
 mod devices;
 mod expo;

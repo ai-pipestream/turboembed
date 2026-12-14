@@ -1,0 +1,13 @@
+{
+  "__version__": {
+    "sentence_transformers": "6.1.0",
+    "transformers": "5.17.0",
+    "pytorch": "2.14.0+cpu"
+  },
+  "prompts": {
+    "query": "",
+    "document": ""
+  },
+  "default_prompt_name": null,
+  "similarity_fn_name": "cosine"
+}
