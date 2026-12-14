@@ -6,11 +6,11 @@
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, StructuredFilterPayload};
 
 fn analyzer(lang: &str) -> OnePassQueryAnalyzer {
-    OnePassQueryAnalyzer::builder()
-        .with_default_language(lang)
-        .with_reference_date(Date::new(2026, 7, 14).unwrap())
-        .build()
-        .unwrap()
+    analyzer_at(lang, Date::new(2026, 7, 14).unwrap())
+}
+
+fn analyzer_at(lang: &str, reference: Date) -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder().with_default_language(lang).with_reference_date(reference).build().unwrap()
 }
 
 fn day(s: &str) -> Option<i64> {
@@ -47,6 +47,8 @@ fn semana_santa_is_holy_week() {
             ("viajes en la semana\nsanta", "semana\nsanta", "2027-03-21", "2027-03-29"),
             ("semana santa 2026", "semana santa 2026", "2026-03-29", "2026-04-06"),
             ("la semana santa de 2028", "semana santa de 2028", "2028-04-09", "2028-04-17"),
+            ("esta semana santa", "semana santa", "2027-03-21", "2027-03-29"),
+            ("la próxima semana santa", "semana santa", "2027-03-21", "2027-03-29"),
             // Neighbours keep their reading.
             ("viernes santo", "viernes santo", "2027-03-26", "2027-03-27"),
             ("la semana", "semana", "2026-07-13", "2026-07-20"),
@@ -56,6 +58,26 @@ fn semana_santa_is_holy_week() {
             let got = temporal(&analyzer, query);
             if got != want {
                 misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// While Holy Week lasts it is the one meant; once it is over, the next.
+#[test]
+fn semana_santa_under_way_is_this_one() {
+    let mut misses = Vec::new();
+    for lang in ["en", "es"] {
+        for (reference, start, end) in [
+            (Date::new(2027, 3, 21).unwrap(), "2027-03-21", "2027-03-29"),
+            (Date::new(2027, 3, 28).unwrap(), "2027-03-21", "2027-03-29"),
+            (Date::new(2027, 3, 29).unwrap(), "2028-04-09", "2028-04-17"),
+        ] {
+            let want = vec![("semana santa".to_owned(), day(start), day(end))];
+            let got = temporal(&analyzer_at(lang, reference), "semana santa");
+            if got != want {
+                misses.push(format!("{lang} at {reference:?}: got {got:?}, want {want:?}"));
             }
         }
     }
