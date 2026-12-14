@@ -119,3 +119,16 @@ fn a_separate_clause_or_missing_operand_keeps_the_city() {
         assert!(found[0].ends_with("Como"), "{text}: {found:?}");
     }
 }
+
+#[test]
+fn a_location_phrase_protects_the_city_next_to_a_duration() {
+    for text in ["hotel near Como minimo 3 days", "hoteles cerca de Como mínimo 3 días", "hotel in Como minimo 3 days"]
+    {
+        let city = places(text);
+        assert_eq!(city.len(), 1, "{text}: {city:?}");
+        assert!(city[0].ends_with("Como"), "{text}: {city:?}");
+        let times = temporal(text);
+        assert_eq!(times.len(), 1, "{text}: {times:?}");
+        assert!(!times[0].0.contains("Como"), "{text}: {times:?}");
+    }
+}
