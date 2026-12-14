@@ -4,8 +4,12 @@ use turbo_analysis::{Analyzer, Document, Ix, Layer};
 use turbo_analysis_layers::Ordinals;
 use turbo_grammar::annotator::GrammarAnnotator;
 
-/// Each text's ordinals as (surface, base, offset), or the step's error.
-fn ordinals(annotator: fn() -> GrammarAnnotator, texts: &[&str]) -> Vec<Result<Vec<(String, String, i64)>, String>> {
+/// A document's ordinals as (surface, base, offset), or the step's error.
+type Read = Result<Vec<(String, String, i64)>, String>;
+type Language = (fn() -> GrammarAnnotator, &'static [&'static str]);
+
+/// Each text's ordinals.
+fn ordinals(annotator: fn() -> GrammarAnnotator, texts: &[&str]) -> Vec<Read> {
     let analyzer = Analyzer::builder().step(annotator().bound()).build().unwrap();
     let mut docs: Vec<Document> = texts.iter().map(|t| Document::new(*t)).collect();
     let results = analyzer.run(&mut docs);
@@ -25,7 +29,7 @@ fn ordinals(annotator: fn() -> GrammarAnnotator, texts: &[&str]) -> Vec<Result<V
         .collect()
 }
 
-fn start(surface: &str, offset: i64) -> Result<Vec<(String, String, i64)>, String> {
+fn start(surface: &str, offset: i64) -> Read {
     Ok(vec![(surface.to_string(), "start".to_string(), offset)])
 }
 
@@ -63,7 +67,7 @@ fn dutch_zero_ordinals_are_refused_and_the_document_keeps_its_layers() {
 /// English, Spanish, Italian and Portuguese read no zero ordinal either.
 #[test]
 fn other_languages_read_no_zero_ordinal() {
-    let cases: [(fn() -> GrammarAnnotator, &[&str]); 4] = [
+    let cases: [Language; 4] = [
         (GrammarAnnotator::english, &["zeroth", "the zeroth time", "0th", "00th", "the 0th row"]),
         (GrammarAnnotator::spanish, &["cero", "0º", "0.º", "0ª", "0o", "el 0º lugar"]),
         (GrammarAnnotator::italian, &["0º", "0°", "0o", "0a"]),
