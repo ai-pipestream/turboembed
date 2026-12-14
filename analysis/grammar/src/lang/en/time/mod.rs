@@ -90,9 +90,11 @@ pub(crate) const SET: Dim = Dim(NUMBER_DIMS + 35);
 pub(crate) const MODED: Dim = Dim(NUMBER_DIMS + 36);
 /// A separator inside a written date: `/`, `-`.
 pub(crate) const SEP: Dim = Dim(NUMBER_DIMS + 37);
+/// A mixed clock and working-day duration written out of unit order.
+const CLOCK_WORKING_DUR: Dim = Dim(NUMBER_DIMS + 38);
 /// The `'s` of a possessive, with a straight or a curly apostrophe.
-pub(crate) const POSS: Dim = Dim(NUMBER_DIMS + 38);
-const DIMS: u16 = NUMBER_DIMS + 39;
+pub(crate) const POSS: Dim = Dim(NUMBER_DIMS + 39);
+const DIMS: u16 = NUMBER_DIMS + 40;
 
 // Flags on lexicon terms and pieces.
 /// An abbreviation (`Sept`), which may take a period.
