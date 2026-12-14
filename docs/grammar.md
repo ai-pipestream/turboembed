@@ -395,6 +395,11 @@ where they choose a reading:
   `2 hours starting tonight` 2026-07-14 20:00 to 22:00 and `3 days
   starting tomorrow morning` 2026-07-15 08:00 to 2026-07-18 08:00. A
   part of a week, month or year is refused as a start.
+- A length starting `now` runs from the reference instant: `2 hours
+  starting now` and `for 2 hours from now` are 2026-07-14 00:00 to 02:00
+  when the reference is 2026-07-14 00:00, and `3 days starting now` ends
+  2026-07-17 00:00. A length in working days is refused from `now`, so
+  `3 business days starting now` reads as a length and `starting now`.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a

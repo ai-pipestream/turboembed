@@ -398,6 +398,16 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
     }
     let grain = super::points::grain(start)?;
     match (start.date, start.time) {
+        (DateSpec::None, TimeOfDay::Now) => {
+            let end = shift_relative_clock_range(now, length)?;
+            if end < now {
+                return None;
+            }
+            let start = TimexPoint { date: TimexDate::Present, time: TimexTime::None };
+            let timex = Timex::Range(start, datetime_timex(end), *length);
+            let span = Some(Span::Range(Some(Instant::DateTime(now)), Some(Instant::DateTime(end))));
+            Some((TimeKind::DateTimeRange, grain, vec![Moment { timex, span, future: true, first: true }]))
+        }
         (DateSpec::None, TimeOfDay::Clock(c)) => {
             let (hours, n) = c.hours();
             let mut out = Vec::new();
