@@ -2,7 +2,8 @@
 import unittest
 from pathlib import Path
 
-from compile_deberta import compile_model, feed_forward_script, segment_script
+from compile_deberta import attention_script, check_position_operands, compile_model, feed_forward_script, segment_script
+from hef_compile import MODEL_SCRIPT
 
 
 # The six-block Hailo-10H script. A twelve-block encoder adds one subtraction
@@ -46,6 +47,54 @@ def six_blocks(start):
             "original_names": [f"/layers.{block}/Softmax"],
         }
     return layers
+
+
+def shifted(blocks):
+    layers = {}
+    for i in blocks:
+        root = f"/layers.{i}/"
+        operand = f"encoder/conv{i}"
+        layers[operand] = {"type": "conv", "original_names": [root + "p2c/MatMul_1"],
+                           "quantization_params": {"signed_output": True}}
+        layers[f"encoder/shift{i}"] = {"type": "conv", "original_names": [root + "p2c/shifts.0/MatMul"]}
+        for j, suffix in enumerate(("", "_1", "_2")):
+            layers[f"encoder/matmul{3*i+j}"] = {
+                "type": "matmul", "original_names": [root + "MatMul" + suffix],
+                "input": ["lhs", operand if not j else "rhs"],
+            }
+    return layers
+
+
+class AttentionScriptTest(unittest.TestCase):
+    def test_only_split_fixed_shifts_narrow_correction(self):
+        original = [line.format(calibset=128) for line in MODEL_SCRIPT]
+        for layers, stage in [(encoder(12), None), (six_blocks(6), "suffix"), (encoder(6), None)]:
+            self.assertEqual(attention_script(layers, stage, 128), (original, []))
+        self.assertEqual(attention_script(shifted(range(12)), None, 128)[0], original)
+        for stage, blocks in [("prefix", range(6)), ("suffix", range(6, 12))]:
+            layers = dict(reversed(list(shifted(blocks).items())))
+            lines, operands = attention_script(layers, stage, 128)
+            names = ", ".join(f"matmul{3*i+1}" for i in blocks)
+            self.assertEqual(lines, [line.replace("layers={matmul*}", f"layers=[{names}]") for line in original])
+            self.assertEqual(operands, [f"encoder/conv{i}" for i in blocks])
+            check_position_operands(layers, operands)
+            layers[operands[-1]]["quantization_params"]["signed_output"] = False
+            with self.assertRaisesRegex(ValueError, "signed"):
+                check_position_operands(layers, operands)
+
+    def test_reject_ambiguous_or_missing_products(self):
+        layers = shifted(range(6))
+        with self.assertRaisesRegex(ValueError, "position operand"):
+            attention_script(layers, "suffix", 128)
+        layers["encoder/duplicate"] = layers["encoder/matmul1"]
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            attention_script(layers, "prefix", 128)
+        del layers["encoder/duplicate"], layers["encoder/matmul1"]
+        with self.assertRaisesRegex(ValueError, "content scores"):
+            attention_script(layers, "prefix", 128)
+        layers["encoder/matmul0"]["input"].reverse()
+        with self.assertRaisesRegex(ValueError, "position operand"):
+            attention_script(layers, "prefix", 128)
 
 
 class FeedForwardTest(unittest.TestCase):

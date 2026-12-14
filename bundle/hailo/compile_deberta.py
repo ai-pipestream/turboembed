@@ -16,6 +16,54 @@ from onnxsim import simplify
 from hef_compile import MODEL_SCRIPT
 
 
+def attention_script(layers, segment, count):
+    """Keep DFC 3 from treating the signed relative scores as unsigned."""
+    lines = [line.format(calibset=count) for line in MODEL_SCRIPT]
+    if not any("/shifts." in source for layer in layers.values() for source in layer.get("original_names", ())):
+        return lines, []
+
+    # The fixed-shift export has three dynamic products per block: the
+    # positional transpose, content scores and value mixing, in that order.
+    products = {}
+    for name, layer in layers.items():
+        if layer["type"] != "matmul":
+            continue
+        for source in layer.get("original_names", ()):
+            if source in products:
+                raise ValueError(f"duplicate fixed-shift product {source}")
+            products[source] = name
+    blocks = {None: range(12), "prefix": range(6), "suffix": range(6, 12)}[segment]
+    content, operands = [], []
+    for block in blocks:
+        root = f"/layers.{block}/"
+        transpose = layers.get(products.get(root + "MatMul"), {})
+        inputs = transpose.get("input", ())
+        operand = layers.get(inputs[1], {}) if len(inputs) == 2 else {}
+        if root + "p2c/MatMul_1" not in operand.get("original_names", ()):
+            raise ValueError(f"missing fixed-shift position operand in block {block}")
+        operands.append(inputs[1])
+        query_key = products.get(root + "MatMul_1")
+        if not query_key or query_key in {products[root + "MatMul"], products.get(root + "MatMul_2")}:
+            raise ValueError(f"missing fixed-shift content scores in block {block}")
+        content.append(query_key.rsplit("/", 1)[-1])
+    if len(set(content)) != len(blocks) or len(set(operands)) != len(blocks):
+        raise ValueError("expected distinct fixed-shift products for each block")
+    if segment:
+        # The wildcard also corrects the identity product in DFC 3.34.
+        # Its unsigned input then clips at 127 before transposing.
+        wildcard = "layers={matmul*}"
+        if sum(line.count(wildcard) for line in lines) != 1:
+            raise ValueError("expected one matmul correction rule")
+        lines = [line.replace(wildcard, f"layers=[{', '.join(content)}]") for line in lines]
+    return lines, operands
+
+
+def check_position_operands(layers, operands):
+    for name in operands:
+        if not layers.get(name, {}).get("quantization_params", {}).get("signed_output"):
+            raise ValueError(f"expected signed fixed-shift position scores from {name}")
+
+
 def segment_script(stage, layers, wide=False):
     indices = set()
     final = []
@@ -151,16 +199,19 @@ def compile_model(model, frames_path, target, directory, feed_forward_16=False, 
     if actual.shape != (count, 1, seq, hidden):
         raise ValueError(f"unexpected DFC hidden-state shape {actual.shape}")
     np.testing.assert_allclose(actual[:, 0], frames["reference"], rtol=1e-3, atol=1e-3, equal_nan=False)
-    lines = [line.format(calibset=count) for line in MODEL_SCRIPT]
+    layers = runner.get_hn_dict()["layers"]
+    lines, operands = attention_script(layers, segment, count)
     if segment:
-        lines.extend(segment_script(segment, runner.get_hn_dict()["layers"], feed_forward_16))
+        lines.extend(segment_script(segment, layers, feed_forward_16))
     elif feed_forward_16:
-        lines.extend(feed_forward_script(runner.get_hn_dict()["layers"]))
+        lines.extend(feed_forward_script(layers))
     script = "\n".join(lines)
     (directory / "model.alls").write_text(script)
     runner.load_model_script(script)
     runner.optimize(inputs)
     runner.save_har(str(directory / "quantized.har"))
+    if operands:
+        check_position_operands(runner.get_hn_dict()["layers"], operands)
     hef = runner.compile()
     (directory / "model.hef").write_bytes(hef)
 

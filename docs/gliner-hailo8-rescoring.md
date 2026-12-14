@@ -268,3 +268,108 @@ Load the other two NER checkpoints with `device=hailo` and GLiNER2 with
 `device=cpu`. Choose the chapter, enable long-sentence token windows and
 set the quorum and thresholds above. To compare saved graphs locally, run
 `cargo run -p turbo-kserve --example compare_ner_graphs -- REFERENCE.graph CANDIDATE.graph`.
+
+## Fixed-shift attention trial
+
+The multilingual S32 checkpoint still fails FP32 qualification. Keep
+multilingual inference on CPU. This trial measures encoder states before
+projection, voting or rescoring. The Chapter I results above belong to
+the earlier experiment.
+
+The optional export computes the two positional dot products from the
+projected query and key. Five fixed shifts select the relative position
+within each head. A masked identity product forces the compiler to keep
+the position-to-content transpose. The default export still uses Fourier
+projections.
+
+```sh
+python export_deberta.py ENCODER_BUNDLE calibration.jsonl shifted.onnx --seq 32 --fixed-shifts --frames shifted.npz
+python compile_deberta.py shifted.onnx shifted.npz hailo10h trial-10h --feed-forward-16
+```
+
+The second command stops at the original ONNX comparison. In PyTorch,
+all 12 block outputs matched Transformers bit for bit on 640 packed
+frames. The export also passed the three boundary masks. The simplified
+ONNX graph was checked on the first 128 frames. Exposing the intermediate
+outputs left the final output bitwise unchanged. With absolute and relative
+tolerances of 0.0001, blocks 1 through 6 passed. Blocks 7 through 10 each
+missed one component in one frame. Block 11 passed. Block 12 missed 2,126
+components across 127 frames, with a peak absolute error of 0.000838.
+Giving ONNX block 12 the exact PyTorch input still failed on all 128
+frames. Giving PyTorch block 12 the ONNX input failed on 117.
+
+For the Hailo-8 diagnostic, use the existing split experiment. The row
+comparison is separate from the component test above.
+
+```sh
+python split_deberta_h8.py shifted.onnx shifted.npz shifted-split
+for stage in prefix suffix
+do
+  python compile_deberta.py "shifted-split/$stage/encoder.onnx" "shifted-split/$stage/frames.npz" hailo8 "shifted-$stage" --experimental-hailo8-segment "$stage" --feed-forward-16
+done
+```
+
+In DFC 3.34, applying zero-point correction to every matrix product made
+the positional operand unsigned in all 12 blocks. The block 1 zero point
+was 201 and the codes clipped at 127. Restricting correction to the
+query/key products kept the operand signed and raised block 1 positional
+cosine from -0.40103 to 0.99929. The compiler now checks the sign before
+building the HEF. DFC 5.4 already produced signed operands on Hailo-10H.
+
+The table reports median cosine over live tokens after each block on 16
+fixed probes. These measurements use the quantized SDK simulator with
+dequantized layer outputs. The Hailo-8 suffix consumes the simulated
+prefix output. The Hailo-10H diagnostic uses the same simplified graph
+that failed ONNX validation. Neither diagnostic qualifies a model.
+
+| Block | 10H Fourier | 10H shifts | 8 Fourier | 8 shifts, wildcard | 8 shifts, corrected |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.9924 | 0.9921 | 0.9922 | 0.9688 | 0.9919 |
+| 2 | 0.9865 | 0.9865 | 0.9859 | 0.9365 | 0.9859 |
+| 3 | 0.9846 | 0.9843 | 0.9832 | 0.8838 | 0.9829 |
+| 4 | 0.9824 | 0.9826 | 0.9801 | 0.8044 | 0.9800 |
+| 5 | 0.9802 | 0.9805 | 0.9768 | 0.7573 | 0.9770 |
+| 6 | 0.9786 | 0.9790 | 0.9738 | 0.6525 | 0.9737 |
+| 7 | 0.9821 | 0.9824 | 0.9756 | 0.6182 | 0.9762 |
+| 8 | 0.9808 | 0.9827 | 0.9741 | 0.5863 | 0.9759 |
+| 9 | 0.9834 | 0.9844 | 0.9771 | 0.6593 | 0.9786 |
+| 10 | 0.9082 | 0.9100 | 0.9007 | 0.6141 | 0.9038 |
+| 11 | 0.9538 | 0.9571 | 0.9477 | 0.7424 | 0.9522 |
+| 12 | 0.8595 | 0.8631 | 0.8409 | 0.5965 | 0.8480 |
+
+Two losses remain. On the 10H, handing the remaining computation to
+PyTorch after block 10 attention gave 0.9904 final cosine. Moving that
+boundary past the feed-forward step gave 0.9554. Both dense layers use
+16 bits, but the residual addition receives two 8-bit inputs. Replaying
+just the dense branch's measured quantization on exact inputs dropped
+block 10 cosine to 0.9314. Quantizing the skip input alone gave 0.9998.
+
+At block 12, the attention scores span roughly -10,045 to 8,678. One
+global 8-bit step is 73.4, versus a median gap of 0.80 between the two
+highest scores. The shifted 10H simulator gave 0.3044 median softmax
+cosine. DFC rejected a 16-bit query/key product. Widening only the last
+softmax subtraction cannot restore information already lost.
+
+### Isolating the final block on hardware
+
+For this test only, PyTorch supplied the input to block 12. Centering
+subtracts a fixed calibration mean from the content keys and each head's
+content-to-position table. Position-to-content still uses the original
+keys. The modified PyTorch graph already failed the original component
+test on 113 of 128 calibration inputs, so the centering experiment stays
+out of the exporter.
+
+Each cell gives the median cosine across all 18,850 live tokens in 640
+frames, followed by the median on the 512 frames outside calibration.
+Every frame was run twice. Both Hailo-8 boards returned identical bytes
+in each condition.
+
+| Block 12 only | Control | Centered |
+| --- | ---: | ---: |
+| Hailo-10H, signed | 0.9188 / 0.9191 | 0.9528 / 0.9526 |
+| Hailo-8, unsigned | 0.9285 / 0.9287 | 0.8887 / 0.8886 |
+| Hailo-8, signed | 0.9155 / 0.9159 | 0.9496 / 0.9494 |
+
+The signed operand improved centered attention on Hailo-8 and lowered
+the uncentered control. All six conditions still failed the component
+comparison on all 640 frames. Repeatability alone cannot establish parity.

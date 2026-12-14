@@ -59,9 +59,9 @@ def load(bundle):
 
 
 @torch.no_grad()
-def export(bundle, calibration, out, seq, frames=None):
+def export(bundle, calibration, out, seq, frames=None, *, fixed_shifts=False):
     model, tokenizer = load(bundle)
-    fixed = FixedEncoder(model, seq).eval()
+    fixed = FixedEncoder(model, seq, fixed_shifts=fixed_shifts).eval()
     tokenizer.enable_truncation(seq)
     captured = {k: [] for k in ("word_rows", "attn_bias", "token_live", "reference")} if frames else None
     count = 0
@@ -115,5 +115,7 @@ if __name__ == "__main__":
     parser.add_argument("out", type=Path)
     parser.add_argument("--seq", type=int, required=True)
     parser.add_argument("--frames", type=Path, help="write compiler calibration inputs and reference states (.npz)")
+    parser.add_argument("--fixed-shifts", action="store_true",
+                        help="experimental multilingual S32 relative scores with fixed shifts")
     args = parser.parse_args()
-    export(args.bundle, args.calibration, args.out, args.seq, args.frames)
+    export(args.bundle, args.calibration, args.out, args.seq, args.frames, fixed_shifts=args.fixed_shifts)
