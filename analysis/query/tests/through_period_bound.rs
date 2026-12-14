@@ -1,9 +1,10 @@
-//! `through`, `thru`, `up to` and `to` before a period named from the
-//! reference, and Dutch `tot en met`, are an open upper bound that takes in
-//! the whole period, as `until` and `tot` are under the range-end rule
-//! (#4191): `through next week` is before 2026-07-27. Before a named date
-//! these cues keep their reading, and a range keeps its own. Reference:
-//! Tuesday 2026-07-14, ISO weeks from Monday.
+//! `through`, `thru` and `up to` before a period named from the reference,
+//! and Dutch `tot en met`, are an open upper bound that takes in the whole
+//! period, as `until` and `tot` are under the range-end rule (#4191):
+//! `through next week` is before 2026-07-27. A bare `to` with no range
+//! start before it is a goal (`move the meeting to next week`), not a
+//! bound. Before a named date these cues keep their reading, and a range
+//! keeps its own. Reference: Tuesday 2026-07-14, ISO weeks from Monday.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -50,7 +51,6 @@ fn a_through_cue_before_a_relative_period_takes_it_in() {
     let rows: &[Want] = &[
         ("through next week", "through next week", Lt, None, Some("2026-07-27")),
         ("Through Next Week", "Through Next Week", Lt, None, Some("2026-07-27")),
-        ("to next week", "to next week", Lt, None, Some("2026-07-27")),
         ("up to next week", "up to next week", Lt, None, Some("2026-07-27")),
         ("through next month", "through next month", Lt, None, Some("2026-09-01")),
         ("through tomorrow", "through tomorrow", Lt, None, Some("2026-07-16")),
@@ -104,5 +104,24 @@ fn a_named_date_and_a_range_keep_their_reading() {
             ),
         ],
     ));
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A bare `to` before a period is a goal, not the end of a range, so the
+/// period reads alone as it does with no cue.
+#[test]
+fn a_bare_to_before_a_period_is_no_bound() {
+    let rows: &[Want] = &[
+        ("to next week", "next week", Range, Some("2026-07-20"), Some("2026-07-27")),
+        ("To Next Week", "Next Week", Range, Some("2026-07-20"), Some("2026-07-27")),
+        ("move the meeting to next week", "next week", Range, Some("2026-07-20"), Some("2026-07-27")),
+        ("move it to tomorrow", "tomorrow", Range, Some("2026-07-15"), Some("2026-07-16")),
+        ("push the deadline to next month", "next month", Range, Some("2026-08-01"), Some("2026-09-01")),
+        ("move the meeting\nto next week", "next week", Range, Some("2026-07-20"), Some("2026-07-27")),
+    ];
+    let mut wrong = Vec::new();
+    for lang in ["en", "es"] {
+        wrong.extend(misses(lang, rows));
+    }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
