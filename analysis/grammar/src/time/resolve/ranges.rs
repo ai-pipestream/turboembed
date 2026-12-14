@@ -12,6 +12,7 @@ use super::dates::{Choice, DateTimex, Dated, dates, plus, relative};
 use super::points::{at, point_timex, shift};
 use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
+mod day_windows;
 mod yearless;
 
 pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Resolved> {
@@ -504,6 +505,11 @@ fn next(length: &Duration, align: TimeGrain, now: DateTime) -> Option<(TimeKind,
     if forward.millis() < 0 {
         return None;
     }
+    if let Some(exact) = day_windows::fraction(&forward)? {
+        // `next 1.5 days` opens on tomorrow as `next 2 days` does.
+        let first = if back { now.date() } else { now.date().plus_days(1)? };
+        return day_windows::window(first, &forward, &exact, back);
+    }
     let grain = super::unit_grain(length.finest()?);
     let one = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true }];
     if length.parts().iter().any(|(u, _)| u.is_clock()) {
@@ -551,6 +557,9 @@ fn next(length: &Duration, align: TimeGrain, now: DateTime) -> Option<(TimeKind,
 fn within(length: &Duration, now: DateTime) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
     if length.millis() < 0 {
         return None;
+    }
+    if let Some(exact) = day_windows::fraction(length)? {
+        return day_windows::window(now.date(), length, &exact, false);
     }
     let grain = super::unit_grain(length.finest()?);
     let moment = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true }];
