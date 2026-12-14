@@ -111,6 +111,8 @@ fn counts_choices_and_range_bounds_keep_the_reading_without_the_cue() {
         ("cerca de las 3 horas de espera", &[("3 horas", TimeKind::Duration)], "cerca espera"),
         ("cerca de las 15 horas", &[("15 horas", TimeKind::Duration)], "cerca"),
         ("cerca de las 15 h", &[("15 h", TimeKind::Duration)], "cerca"),
+        ("cerca de las 15 hs", &[("15 hs", TimeKind::Duration)], "cerca"),
+        ("cerca de 15 hs", &[("15 hs", TimeKind::Duration)], "cerca"),
         ("cerca de los dos días", &[("dos días", TimeKind::Duration)], "cerca"),
         ("cerca de los dos decenios", &[("dos decenios", TimeKind::Duration)], "cerca"),
         ("alrededor de los 3 findes", &[("3 findes", TimeKind::Duration)], "alrededor"),
