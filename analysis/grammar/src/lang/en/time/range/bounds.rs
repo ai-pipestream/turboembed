@@ -228,8 +228,9 @@ fn counted(c: &Ctx<'_>, lower: &Value, upper: &Value, unit: &Value, point: Point
     // from now when the day is today. A count in days stays a move in
     // days even when its fraction comes to hours (`1.5 to 3 days`).
     let clock_unit = unit_of(unit)?.0.is_clock();
-    let at =
-        |shift: Duration| if clock_unit { super::moved_point(point, &shift) } else { Some(Point { shift, ..point }) };
+    let at = |shift: Duration| {
+        if clock_unit { super::moved_point(point, &shift, &shift) } else { Some(Point { shift, ..point }) }
+    };
     let (start, end) = (at(start)?, at(end)?);
     emit(c, TimeValue::range(Range::Between { start, start_edge: Edge::Start, end, end_edge: Edge::Start }))
 }
