@@ -144,6 +144,8 @@ fn a_strict_upper_head_is_the_window_between_the_moved_day_and_the_point() {
         ("less than 2 weeks before august 1", "2026-07-19T00:00:00", "2026-08-01T00:00:00"),
         ("menos de 3 días antes de navidad", "2026-12-23T00:00:00", "2026-12-25T00:00:00"),
         ("menos de 3 días después de navidad", "2026-12-26T00:00:00", "2026-12-28T00:00:00"),
+        ("less than 3 days after may 20", "2027-05-21T00:00:00", "2027-05-23T00:00:00"),
+        ("less than 3 days after march 31", "2027-04-01T00:00:00", "2027-04-03T00:00:00"),
         ("hace menos de 3 días", "2026-07-12T00:00:00", "2026-07-15T00:00:00"),
         ("en menos de 3 días", "2026-07-14T00:00:00", "2026-07-17T00:00:00"),
     ];
@@ -159,6 +161,43 @@ fn a_strict_upper_head_is_the_window_between_the_moved_day_and_the_point() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The window and `more than` move from the same occurrence of a day with
+/// no year, so they meet at the moved day, which neither takes in.
+#[test]
+fn a_window_and_more_than_move_from_the_same_occurrence() {
+    for lang in LANGS {
+        let analyzer = analyzer(lang);
+        for point in ["may 20", "march 31", "july 1", "christmas"] {
+            let (_, _, window_end, ..) = bounds(&analyzer, lang, &format!("less than 3 days after {point}"));
+            let (_, more_start, ..) = bounds(&analyzer, lang, &format!("more than 3 days after {point}"));
+            assert_eq!(window_end.map(|e| e + DAY_SECONDS), more_start, "{lang} {point}");
+        }
+    }
+}
+
+/// A length with a clock part makes no day window: the comparison stays
+/// on the duration and the point keeps its own bound, with no two filters
+/// on one word.
+#[test]
+fn a_clock_length_leaves_the_point_its_own_bound() {
+    use QueryComparisonOp::{Gte, Lt};
+    let query = "less than 3 days and 2 hours after christmas";
+    for lang in LANGS {
+        let plan = analyzer(lang).analyze(query).unwrap();
+        let got: Vec<_> = plan
+            .filters
+            .iter()
+            .map(|f| {
+                let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{lang}: {f:?}") };
+                (f.surface.as_str(), f.comparison, t.start_epoch_seconds)
+            })
+            .collect();
+        let want =
+            [("less than 3 days and 2 hours", Lt, None), ("after christmas", Gte, Some(at("2026-12-26T00:00:00")))];
+        assert_eq!(got, want, "{lang}");
+    }
 }
 
 #[test]
