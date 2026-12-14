@@ -310,7 +310,7 @@ mod light {
         let listed = c.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
 
         // The listing tells a client which build it reached: of the
-        // analysis service only these two, and no full-only service.
+        // analysis service only these five, and no full-only service.
         let analysis_methods: Vec<&str> = listed.methods.iter().filter_map(|m| m.strip_prefix(ANALYSIS)).collect();
         assert_eq!(analysis_methods, ["Capabilities", "LoadBundle", "ProjectChunks", "ReloadConfig", "UnloadBundle"]);
         for prefix in ["/turbo.search.v1.", "/turbo.vocabulary.v1.", "/turbo.sink.v1.", "/turbo.audit.v1."] {
