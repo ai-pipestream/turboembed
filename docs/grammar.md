@@ -531,7 +531,10 @@ where they choose a reading:
   the start. As an open upper bound in a query, `until`, `till`,
   `hasta` and `tot` before such a period include it too: `until next
   week`, `hasta la próxima semana` and `tot volgende week` end before
-  07-27, and `until tomorrow` before 07-16. A lower bound stays at the
+  07-27, and `until tomorrow` before 07-16. `through`, `up to`, `to` and
+  Dutch `tot en met` are the same bound before such a period (`through
+  next week`, `tot en met morgen`); before a named date they read
+  nothing, and the date reads alone. A lower bound stays at the
   period's start (`from next week` and `since next week` start on 07-20),
   `before next week`, `antes de la próxima semana` and `voor volgende
   week` stay strictly before 07-20, and `next week` on its own is 07-20
