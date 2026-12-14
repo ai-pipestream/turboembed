@@ -107,12 +107,13 @@ fn pairs() -> Vec<(&'static str, &'static str, i64, Vec<i64>)> {
     ]
 }
 
-#[test]
-fn each_head_and_its_negation_split_their_side_of_the_point() {
+/// Each pair, in each profile named, splits its side of the point, and
+/// the moved day or instant is the inclusive head's.
+fn check_pairs(langs: &[&str], pairs: Vec<(&'static str, &'static str, i64, Vec<i64>)>) {
     let mut failures = Vec::new();
-    for lang in LANGS {
+    for &lang in langs {
         let analyzer = analyzer(lang);
-        for (head, negation, moved, side) in pairs() {
+        for (head, negation, moved, side) in pairs.iter().cloned() {
             let (h, n) = (bounds(&analyzer, lang, head), bounds(&analyzer, lang, negation));
             for &t in &side {
                 if holds(&h, t) == holds(&n, t) {
@@ -127,6 +128,36 @@ fn each_head_and_its_negation_split_their_side_of_the_point() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn each_head_and_its_negation_split_their_side_of_the_point() {
+    check_pairs(&LANGS, pairs());
+}
+
+#[test]
+fn less_than_and_no_less_than_split_the_days_beside_a_named_point() {
+    let after = || days("2026-12-26T00:00:00", "2027-02-28T00:00:00");
+    let before = || days("2026-11-01T00:00:00", "2026-12-24T00:00:00");
+    let (dec28, dec22) = (at("2026-12-28T00:00:00") + 12 * HOUR, at("2026-12-22T00:00:00") + 12 * HOUR);
+    check_pairs(
+        &LANGS,
+        vec![
+            ("less than 3 days after christmas", "no less than 3 days after christmas", dec28, after()),
+            ("less than 3 days after christmas", "not less than 3 days after christmas", dec28, after()),
+            ("less than 3 days before christmas", "no less than 3 days before christmas", dec22, before()),
+            ("less than 3 days before christmas", "not less than 3 days before christmas", dec22, before()),
+            ("menos de 3 días después de navidad", "no menos de 3 días después de navidad", dec28, after()),
+            ("menos de 3 días antes de navidad", "no menos de 3 días antes de navidad", dec22, before()),
+        ],
+    );
+    check_pairs(
+        &["nl"],
+        vec![
+            ("minder dan 3 dagen na 25 december", "niet minder dan 3 dagen na 25 december", dec28, after()),
+            ("minder dan 3 dagen voor 25 december", "niet minder dan 3 dagen voor 25 december", dec22, before()),
+        ],
+    );
 }
 
 #[test]
