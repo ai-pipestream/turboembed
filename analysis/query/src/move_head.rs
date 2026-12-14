@@ -38,3 +38,8 @@ fn head_at<'t>(token: &impl Fn(usize) -> &'t str, lo: usize, end: usize, prefix:
             || head_at(token, lo, end, words)
     })
 }
+
+/// Match both accent encodings without changing source offsets.
+pub(crate) fn is_mas(lower: &str) -> bool {
+    matches!(lower, "mas" | "más" | "ma\u{0301}s")
+}

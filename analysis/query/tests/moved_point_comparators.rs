@@ -232,6 +232,7 @@ fn a_negated_head_after_the_move_word_bounds_the_moved_point() {
         ("in no more than 2 weeks", "2 weeks", Lt, None, Some("2026-07-29T00:00")),
         ("IN NO MORE THAN 3 DAYS", "3 DAYS", Lt, None, after_ahead3),
         ("en no más de 3 días", "3 días", Lt, None, after_ahead3),
+        ("en no ma\u{0301}s de 3 días", "3 días", Lt, None, after_ahead3),
         // Not under three days on is that day or later.
         ("in no under 3 days", "3 days", Gte, ahead3, None),
         ("in not below 3 days", "3 days", Gte, ahead3, None),
@@ -242,6 +243,7 @@ fn a_negated_head_after_the_move_word_bounds_the_moved_point() {
         ("en no menos de 3 días", "3 días", Gte, ahead3, None),
         // No more than three days back is that day or later.
         ("hace no más de 3 días", "3 días", Gte, back3, None),
+        ("hace no ma\u{0301}s de 3 días", "3 días", Gte, back3, None),
         ("Hace No Más De 3 Días", "3 Días", Gte, back3, None),
         // No less than three days back is that day or earlier, as at
         // least three days back is.

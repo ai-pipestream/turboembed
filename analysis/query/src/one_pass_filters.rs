@@ -234,7 +234,7 @@ pub(crate) fn words_form_cue(words: &[&str]) -> bool {
 pub(crate) fn negated_move_head(words: &[&str]) -> bool {
     matches!(words, ["no" | "not", ..])
         && (matches!(turbo_grammar::time::comparison_cue(words), Some((taken, _)) if taken == words.len())
-            || matches!(words, ["no", "más" | "mas" | "menos", "de"]))
+            || matches!(words, ["no", rel, "de"] if *rel == "menos" || crate::move_head::is_mas(rel)))
 }
 
 /// Where a time window starts once the move word before a negated head

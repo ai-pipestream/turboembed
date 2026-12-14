@@ -175,8 +175,10 @@ fn a_negated_head_after_the_move_word_bounds_the_moved_point() {
         // The reading these follow.
         ("hace al menos 3 días", "until", None, back3),
         ("en no más de 3 días", "until", None, ahead3),
+        ("en no ma\u{0301}s de 3 días", "until", None, ahead3),
         ("en no menos de 3 días", "since", ahead3, None),
         ("hace no más de 3 días", "since", back3, None),
+        ("hace no ma\u{0301}s de 3 días", "since", back3, None),
         ("hace no menos de 3 días", "until", None, back3),
         ("HACE NO MAS DE 3 DIAS", "since", back3, None),
     ] {

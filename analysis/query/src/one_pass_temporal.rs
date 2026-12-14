@@ -76,7 +76,7 @@ fn shifted_threshold(src: &str, toks: &[Span], span: Span) -> Option<Span> {
         .or_else(|| {
             let negated = usize::from(matches!(heads.first().copied(), Some("no" | "not")));
             matches!(&heads[negated..], [cue, link, ..]
-                if matches!(*cue, "more" | "less" | "más" | "mas" | "menos") && matches!(*link, "than" | "de"))
+                if (matches!(*cue, "more" | "less" | "menos") || crate::move_head::is_mas(cue)) && matches!(*link, "than" | "de"))
             .then_some(negated + 2)
         })?;
     let value = &comparison[taken..];
@@ -504,7 +504,7 @@ fn find_directional_suffix(src: &str, toks: &[Span], val_span: Span, time: TimeK
         && !turbo_grammar::engine::lexer::in_address(src, w2.start as usize, w2.end as usize)
         && same_line(*w1, w2)
         && with_lowercase(&src[link.range()], |l| matches!(l, "o" | "y"))
-        && with_lowercase(&src[w1.range()], |w| matches!(w, "más" | "mas" | "ma\u{0301}s"))
+        && with_lowercase(&src[w1.range()], crate::move_head::is_mas)
         && with_lowercase(&src[w2.range()], |w| w == "tarde")
         && clause_end(w2.end, tail.get(1).copied(), false)
     {
