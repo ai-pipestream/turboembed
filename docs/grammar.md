@@ -457,7 +457,11 @@ where they choose a reading:
   and ISO weeks from Monday, `from last week to next week` runs from
   2026-07-06 up to 2026-07-27 (Monday 07-06 through Sunday 07-26),
   `from july 1 to next week` ends on 07-27 and `from today to next month`
-  ends on 2026-09-01. As an open upper bound in a query, `until`, `till`,
+  ends on 2026-09-01. An upper period that already holds the start ends
+  the range with it: `from today to this week` runs from 07-14 up to
+  07-20, and `desde hoy hasta el próximo fin de semana` up to 07-27. A
+  period that ends by the start (`from today to last week`) gives no
+  range. As an open upper bound in a query, `until`, `till`,
   `hasta` and `tot` before such a period include it too: `until next
   week`, `hasta la próxima semana` and `tot volgende week` end before
   07-27, and `until tomorrow` before 07-16. A lower bound stays at the

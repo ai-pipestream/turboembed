@@ -491,11 +491,12 @@ fn de_semana_follows(text: &str, e: usize) -> bool {
 /// Whether the span `lo..hi` takes the `semana` of `fin de semana` or
 /// `fines de semana`. Unless the row reads a weekend, it is next week
 /// (`semana que viene`) or the end of this week, and the query named
-/// neither.
-pub(crate) fn splits_weekend(text: &str, starts: &[u32], ends: &[u32], lo: u32, hi: u32) -> bool {
+/// neither. A date `range` that holds the whole phrase ends on the weekend.
+pub(crate) fn splits_weekend(text: &str, starts: &[u32], ends: &[u32], lo: u32, hi: u32, range: bool) -> bool {
     let tok = |k: usize| &text[starts[k] as usize..ends[k] as usize];
     (starts.partition_point(|&s| s < lo)..ends.partition_point(|&e| e <= hi)).any(|k| {
         k >= 2
+            && !(range && starts[k - 2] >= lo)
             && tok(k).eq_ignore_ascii_case("semana")
             && tok(k - 1).eq_ignore_ascii_case("de")
             && (tok(k - 2).eq_ignore_ascii_case("fin") || tok(k - 2).eq_ignore_ascii_case("fines"))
