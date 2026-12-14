@@ -12,7 +12,7 @@ use std::sync::Mutex;
 
 use turbo_analysis::{Annotator, Error, Refs, Span, View, ViewId};
 use turbo_analysis_layers::{
-    DAY_SECONDS, Date, DateTime, DocumentDate, Modifier, TimeGrain, TimeKind, TimeMention, Times,
+    DAY_SECONDS, Date, DateTime, DocumentDate, Modifier, Relation, TimeGrain, TimeKind, TimeMention, Times,
 };
 
 use crate::engine::{Grammar, Output, Parser};
@@ -33,12 +33,24 @@ pub struct TimeAnnotator {
     reference: Option<DateTime>,
     zones: Option<crate::time::zone::Region>,
     include_end_day: bool,
+    keep_empty_windows: bool,
     pool: Mutex<Vec<Parser>>,
 }
 
 impl TimeAnnotator {
     pub fn new(grammar: &'static dyn Grammar) -> TimeAnnotator {
-        TimeAnnotator { grammar, reference: None, zones: None, include_end_day: false, pool: Mutex::new(Vec::new()) }
+        TimeAnnotator {
+            grammar,
+            reference: None,
+            zones: None,
+            include_end_day: false,
+            keep_empty_windows: false,
+            pool: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn for_queries(grammar: &'static dyn Grammar) -> Self {
+        Self { keep_empty_windows: true, ..Self::new(grammar) }
     }
 
     pub fn english() -> TimeAnnotator {
@@ -48,7 +60,7 @@ impl TimeAnnotator {
     /// In queries, `around` between a day and a clock stays approx. The
     /// document annotator keeps the Recognizers-Text plain datetime.
     pub fn english_for_queries() -> TimeAnnotator {
-        TimeAnnotator::new(&crate::lang::en::time::ENGLISH_QUERY_TIMES)
+        Self::for_queries(&crate::lang::en::time::ENGLISH_QUERY_TIMES)
     }
 
     pub fn spanish() -> TimeAnnotator {
@@ -58,7 +70,7 @@ impl TimeAnnotator {
     /// In queries, Spanish "starting" cues include the start of the named time.
     /// The document annotator retains the Recognizers-Text `after` modifier.
     pub fn spanish_for_queries() -> TimeAnnotator {
-        TimeAnnotator::new(&crate::lang::es::time::SPANISH_QUERY_TIMES)
+        Self::for_queries(&crate::lang::es::time::SPANISH_QUERY_TIMES)
     }
 
     pub fn dutch() -> TimeAnnotator {
@@ -70,7 +82,7 @@ impl TimeAnnotator {
     /// Spanish `hasta` do in their query grammars. The document annotator
     /// bounds it at the period's start, as Recognizers-Text does.
     pub fn dutch_for_queries() -> TimeAnnotator {
-        TimeAnnotator::new(&crate::lang::nl::time::DUTCH_QUERY_TIMES)
+        Self::for_queries(&crate::lang::nl::time::DUTCH_QUERY_TIMES)
     }
 
     /// The reference to resolve against when the pipeline has no document
@@ -188,7 +200,26 @@ impl TimeAnnotator {
             }
             let Some(value) = parser.times().get(&m.value) else { continue };
             let relative = depends_on_reference(&value);
-            let Some(r) = resolve(&value, now) else { continue };
+            let Some(r) = resolve(&value, now) else {
+                // An empty strict window owns the whole query phrase. Otherwise
+                // a numeric layer could turn "less than 1 day from today" into
+                // the open-ended bound "from today".
+                if self.keep_empty_windows && matches!(value, TimeValue::Range { range: Range::Toward { .. }, .. }) {
+                    times.push(TimeMention {
+                        span: Span::new(m.start, m.end),
+                        kind: TimeKind::DateRange,
+                        grain: TimeGrain::Day,
+                        modifier: Modifier::relation(Relation::Less),
+                        start: None,
+                        end: None,
+                        duration_ms: None,
+                        ambiguous: false,
+                        relative,
+                        timex: "",
+                    });
+                }
+                continue;
+            };
             // Match selection: only an explicit clock can consume a zone.
             let zone = self.zones.and_then(|region| crate::time::zone::for_clock(text, m.start, m.end, value, region));
             let offsets = zone.and_then(|z| crate::time::zone::Offsets::for_resolution(&r, z.zone, reference));
@@ -346,6 +377,9 @@ impl Annotator for TimeAnnotator {
         hash.bytes(self.grammar.name().as_bytes()).i64(fixed).u8(self.zones.map_or(0, |r| r as u8 + 1));
         if self.zones.is_some() {
             hash.bytes(b"line-break-zones-and-refused-offset-fields");
+        }
+        if self.keep_empty_windows {
+            hash.bytes(b"keep-empty-windows");
         }
         if self.include_end_day {
             hash.bytes(b"inclusive-end-day");
