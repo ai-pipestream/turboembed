@@ -113,14 +113,22 @@ fn length_start(point: Point, length: &Duration) -> Option<Point> {
     Some(Point { time: TimeOfDay::Clock(Clock::new(0, 0, 0, Shown::Hour, Meridiem::Day)?), ..point })
 }
 
-/// `point` moved by `d`, or `None` when the move has no start. A day,
-/// one already moved by whole days (`2 days ago`) included, moves from its
-/// 00:00 when `d` counts hours, minutes or seconds (`length_start`); a
-/// clock or `now` moves from itself. A clock with no date moves only by
-/// clock units: `3 days after 5pm` names no day.
+/// Whether `point` is the deictic today alone: `today`, `hoy`, `vandaag`.
+fn is_today(point: Point) -> bool {
+    point == Point::date(DateSpec::Rel { grain: TimeGrain::Day, n: 0 })
+}
+
+/// `point` moved by `d`, or `None` when the move has no start. A move in
+/// hours, minutes or seconds from today counts from now (`3 hours from
+/// today` is `3 hours from now`). Any other day, one already moved by
+/// whole days (`2 days ago`) included, moves from its 00:00 when `d`
+/// counts hours, minutes or seconds (`length_start`); a clock or `now`
+/// moves from itself. A clock with no date moves only by clock units:
+/// `3 days after 5pm` names no day.
 pub(in crate::lang) fn moved_point(point: Point, d: &Duration) -> Option<Point> {
     let clock_length = d.parts().iter().any(|(unit, _)| unit.is_clock());
     let start = match point.time {
+        TimeOfDay::None if clock_length && is_today(point) => Point::time(TimeOfDay::Now),
         TimeOfDay::None if point.date.is_day() && point.shift.parts().iter().all(|(unit, _)| !unit.is_clock()) => {
             length_start(point, d)?
         }
@@ -514,9 +522,12 @@ pub(in crate::lang) fn b_eoy(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// `more than 2 weeks before today`: before the shifted day; `less than
 /// 3 days after tomorrow`: the days between. The point is a day, a day
 /// already moved (`2 days ago`) or a clock, and moves as `moved_point`
-/// moves it: `more than 3 hours after today` is after 03:00 today, `less
-/// than 3 hours after today` is today from 00:00 to 03:00, and `more
-/// than 3 hours after 5pm` is after 20:00.
+/// moves it: `more than 3 hours after tomorrow` is after 03:00 tomorrow,
+/// `less than 3 hours after tomorrow` is tomorrow from 00:00 to 03:00,
+/// and `more than 3 hours after 5pm` is after 20:00. From today the
+/// moved side is now moved and the named side keeps today's 00:00: `more
+/// than 3 hours after today` is after now plus 3 hours, `less than 3
+/// hours after today` runs from today's 00:00 to now plus 3 hours.
 pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Value> {
     let d = duration_of(c, &v[0])?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
@@ -530,6 +541,10 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
     }
     if !after {
         return None;
+    }
+    if moved.time == TimeOfDay::Now && is_today(point) {
+        let window = Range::Between { start: point, start_edge: Edge::Start, end: moved, end_edge: Edge::Start };
+        return emit(c, TimeValue::range(window));
     }
     emit(c, TimeValue::range(Range::For { start: length_start(point, &d)?, length: d }))
 }

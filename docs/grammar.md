@@ -380,11 +380,13 @@ where they choose a reading:
   the span from today to three days on, as `less than 3 days after
   christmas` is.
 - `less than N <hours, minutes or seconds> after <day>` runs from the
-  start of that day, the instant `more than 3 hours after today` moves
-  from, and Spanish `menos de N horas después de <día>` reads the same
-  way. With today 2026-07-14, `less than 3 hours after today` is
-  2026-07-14 00:00 to 03:00, and `less than 36 hours after today` ends at
-  12:00 on 2026-07-15. A length in days still ends on a day boundary.
+  start of that day, the instant `more than 3 hours after tomorrow`
+  moves from, and Spanish `menos de N horas después de <día>` reads the
+  same way. With today 2026-07-14, `less than 3 hours after tomorrow` is
+  2026-07-15 00:00 to 03:00, and `less than 36 hours after tomorrow`
+  ends at 12:00 on 2026-07-16. A length in days still ends on a day
+  boundary. From today the window keeps today's 00:00 as its named side
+  and ends at now moved (see the today rule below).
 - `N <hours, minutes or seconds> starting <day>`, `beginning <day>` and
   `for N hours from <day>` also run from that day's 00:00: with today
   2026-07-14, `for 2 hours starting tomorrow` is 2026-07-15 00:00 to
@@ -392,10 +394,11 @@ where they choose a reading:
 - `N <unit> after <point>` and `before <point>`, bare or with `more
   than` or `less than`, and Spanish `N <unidad> después de <punto>`
   and `antes de <punto>` read every point the same way. A move in
-  hours, minutes or seconds from a day (`today`, `tomorrow`,
-  `christmas`, `july 20`) starts at that day's 00:00, and a day already
-  moved (`2 days ago`, `hace 2 días`) is a day. With today 2026-07-14,
-  `3 hours after today` is 2026-07-14 03:00, `3 days after 2 days ago`
+  hours, minutes or seconds from a day (`tomorrow`, `christmas`, `july
+  20`) starts at that day's 00:00, and a day already moved (`2 days
+  ago`, `hace 2 días`) is a day. Today moves from now instead (below).
+  With today 2026-07-14, `3 hours after tomorrow` is 2026-07-15 03:00,
+  `3 days after 2 days ago`
   is 2026-07-15, and `less than 3 hours after 2 days ago` is 2026-07-12
   00:00 to 03:00. A move from a clock starts at the clock and stays a
   time of day: `3 hours after 5pm` is 20:00, `3 hours after 10pm` is
@@ -404,8 +407,8 @@ where they choose a reading:
   after 5pm` and `más de 3 días después de las 5` stay a length and a
   bound. `N <unit> from <point>`, Spanish `a partir de <punto>` and
   `desde <punto>`, and Dutch `na`, `voor` and `vanaf` move the same way:
-  `3 minutes from today`, `3 minutos desde hoy` and `3 minuten vanaf
-  vandaag` are 2026-07-14 00:03, `15 minuten voor volgende maandag` is
+  `3 minutes from tomorrow`, `3 minutos desde mañana` and `3 minuten
+  vanaf morgen` are 2026-07-15 00:03, `15 minuten voor volgende maandag` is
   2026-07-19 23:45, and `3 uur na 17:00` is 20:00. Recognizers-Text
   cases English 173, Spanish 214 and Dutch 151, 210 and 374 expect a
   duration and a separate date there, so they are recorded as
@@ -413,6 +416,28 @@ where they choose a reading:
   hours from 5pm to 7pm` is a length and `from 5pm to 7pm`), and hours
   from a day with a part of it (`3 hours after tomorrow morning`) stay a
   length and a bound, since no move starts from a part.
+- Rule B, today: a move in hours, minutes or seconds from the deictic
+  today (`today`, `hoy`, `vandaag`) counts from the reference instant,
+  as `3 hours from now` does. `today` alone is the whole day, but a
+  time-of-day unit moves from now. This holds for every head above in
+  English, Spanish and Dutch. With the reference at 2026-07-14 15:20,
+  `3 hours from today`, `3 horas a partir de hoy` and `3 uur na
+  vandaag` are 18:20, `3 minutos desde hoy` is 15:23, `3 hours before
+  today` is 12:20, `more than 3 hours after today` is after 18:20 and
+  `more than 3 hours before today` is before 12:20. In the comparator
+  window `less than 3 hours after today` the moved side is now plus 3
+  hours and the named side keeps today's 00:00, so the window runs from
+  2026-07-14 00:00 to 18:20: it meets `more than 3 hours after today` at
+  the moved instant, and nothing earlier today falls out of both. Today
+  as a bound of an explicit range (`from today until friday`) and as
+  the start of a length (`for 3 hours from today`) also keeps its 00:00.
+  Every other day keeps its 00:00 (`3 hours from tomorrow` is
+  2026-07-15 03:00, `3 hours after 2 days ago` is 2026-07-12 03:00), a
+  move in days from today still lands on a day (`3 days from today` is
+  2026-07-17), and a part of the day keeps its start. With a reference
+  at 00:00 now and today's 00:00 are the same instant. Recognizers-Text
+  English 173, Spanish 214 and Dutch 151 and 374 still expect a duration
+  and a separate date, so they stay recorded as divergences.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a

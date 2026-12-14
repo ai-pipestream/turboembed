@@ -6,6 +6,10 @@
 //! that day's 00:00; a move from a clock (`5pm`, `17:00`, `las 5`) starts
 //! at the clock and stays a time of day. A move in days from a clock with
 //! no date names no day, so it is not read as one mention.
+//!
+//! The reference here is 2026-07-14 at 00:00, where a move from today,
+//! which counts from now, and a move from today's 00:00 coincide;
+//! `sub_day_move_from_today.rs` sets them apart.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 

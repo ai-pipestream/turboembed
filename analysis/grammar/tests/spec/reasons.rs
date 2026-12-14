@@ -43,7 +43,7 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
             Some("hyphenated/parenthesized 'this Friday-Jun-15' / 'this friday (jun-15)' omits 'this' or parses dash")
         }
         ("English", "DateTimeModel.json", 173) => Some(
-            "rule B: '3 minutes from today' is today 00:03 as one mention, where upstream keeps a duration and a date",
+            "rule B: '3 minutes from today' is now + 3 minutes as one mention; upstream keeps a duration and a date",
         ),
         ("English", "DateTimeModel.json", 195..=197) => {
             Some("span inconsistency: upstream excludes 'the' in 'Show sales in the week 31' but includes it elsewhere")
@@ -127,7 +127,7 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
             Some("deictic 'este'/'proximo' before an explicit month-day narrows to a single year in upstream")
         }
         ("Spanish", "DateTimeModel.json", 214) => Some(
-            "rule B: '3 minutos desde hoy' is today 00:03 as one mention, where upstream keeps a duration and a date",
+            "rule B: '3 minutos desde hoy' is now + 3 minutes as one mention; upstream keeps a duration and a date",
         ),
         ("Spanish", "DateTimeModel.json", 227) => Some("ungrammatical 'el 1 Feb no mas tardar a las 6:00'"),
         ("Spanish", "DateTimeModel.json", 274) => {
@@ -216,7 +216,7 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
         }
         ("Dutch", "DateTimeModel.json", 136) => Some("apostrophe two-digit year in \"5-3-'18 om 17:49:19\""),
         ("Dutch", "DateTimeModel.json", 151 | 374) => Some(
-            "rule B: '3 minuten vanaf vandaag' is today 00:03 as one mention, where upstream keeps a duration and a date",
+            "rule B: '3 minuten vanaf vandaag' is now + 3 minutes as one mention; upstream keeps a duration and a date",
         ),
         ("Dutch", "DateTimeModel.json", 152) => Some("ambiguous 'voor de 9e van mei' ('for' vs. 'before' May 9th)"),
         ("Dutch", "DateTimeModel.json", 161 | 375) => {

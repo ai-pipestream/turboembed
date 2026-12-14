@@ -249,11 +249,12 @@ fn shifted(c: &Ctx<'_>, d: Duration, base: &Value) -> Option<Value> {
 }
 
 /// A point moved after or before another, which may be a day already
-/// moved or a clock, as `moved_point` moves it: `3 hours after today` is
-/// 03:00 today, `3 days after 2 days ago` is tomorrow, `3 hours after
-/// 5pm` is 20:00. Hours from a day followed by a part of it (`3 hours
-/// after tomorrow morning`) do not start at its 00:00: the part is the
-/// point, and no move starts from a part.
+/// moved or a clock, as `moved_point` moves it: `3 hours after tomorrow`
+/// is 03:00 tomorrow, `3 hours after today` is 3 hours from now, `3 days
+/// after 2 days ago` is tomorrow, `3 hours after 5pm` is 20:00. Hours
+/// from a day followed by a part of it (`3 hours after tomorrow morning`)
+/// do not start at its 00:00: the part is the point, and no move starts
+/// from a part.
 fn moved(c: &Ctx<'_>, d: Duration, base: &Value) -> Option<Value> {
     if d.parts().iter().any(|(unit, _)| unit.is_clock()) && super::range::part_of_day_follows(c) {
         return None;
