@@ -57,7 +57,11 @@ public final class TurboEmbedScoringModel implements ScoringModel, AutoCloseable
         return inProcess(session, TurboRerankOptions.DEFAULT, false);
     }
 
-    /** Creates an in-process scoring model over {@code session} with explicit rerank options. */
+    /**
+     * Creates an in-process scoring model over {@code session} with explicit rerank options.
+     * Runs are cut at the session's own {@code sessionMaxBatch()}, and a non-positive read of it
+     * refuses at once.
+     */
     public static TurboEmbedScoringModel inProcess(
             TurboSession session, TurboRerankOptions options, boolean ownsSession) {
         Objects.requireNonNull(session, "session");

@@ -272,7 +272,7 @@ impl BatchDriver for DebertaBatch<'_, '_> {
     }
 
     fn score(&mut self, packed: &[&PackedInput]) -> Result<Vec<Vec<Candidate>>, String> {
-        self.model.score_batch_with_work(packed, &self.annotator.schema, &mut self.work)
+        self.model.score_batch_for(packed, &self.annotator.schema, Some(self.annotator.schema.threshold()), &mut self.work)
     }
 
     fn score_error(&mut self, detail: String) -> Error {

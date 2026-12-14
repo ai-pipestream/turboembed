@@ -124,15 +124,31 @@ pub(crate) fn pack(
     words: &[&str],
     schema: &ExtractionSchema,
 ) -> Result<PackedInput, String> {
+    pack_refused(sp, c, ec, words, schema).map_err(|r| match r {
+        Refusal::Tokens { .. } => "max_tokens limit: 1..=384".into(),
+        Refusal::Sequence { .. } => "max_sequence limit exceeded".into(),
+        r => r.into(),
+    })
+}
+
+/// [`pack`], a limit the input is over kept as the [`Refusal`] a served
+/// call's windows give for it.
+pub(crate) fn pack_refused(
+    sp: &SentencePiece,
+    c: &Config,
+    ec: &turbo::deberta::Config,
+    words: &[&str],
+    schema: &ExtractionSchema,
+) -> Result<PackedInput, Refusal> {
     if words.is_empty() || words.len() > MAX_TOKENS {
-        return Err("max_tokens limit: 1..=384".into());
+        return Err(Refusal::Tokens { got: words.len() });
     }
     let mut packer = Packer::new(sp);
     let mut out = packer.prefix(c, ec.max_sequence, schema)?;
     for word in words {
         let pieces = packer.word(word)?;
         if out.ids.len() + pieces.len() + 1 > ec.max_sequence {
-            return Err("max_sequence limit exceeded".into());
+            return Err(Refusal::Sequence { max: ec.max_sequence, got: out.ids.len() + pieces.len() + 1 });
         }
         out.words.push(out.ids.len());
         out.ids.extend_from_slice(pieces);
