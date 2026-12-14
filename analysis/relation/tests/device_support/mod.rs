@@ -12,12 +12,15 @@ use std::path::{Path, PathBuf};
 
 use turbo_relation::encoder::{DebertaEncoder, Device, EncoderOptions, EncoderStates, Precision};
 
-/// The largest head output difference from the CPU encoder: the F32 device
-/// bound at MODEL/EXACT (#883), and the F16 bound at FASTEST.
+/// The largest head output difference from the CPU encoder at MODEL/EXACT:
+/// the F32 device bound (#883).
 pub const BOUND: f32 = 1e-4;
 
+/// The largest logit difference from the CPU encoder at the precision the
+/// test runs: [`BOUND`], and at FASTEST the F16 bound the core's
+/// DeBERTa-v2 FASTEST tests hold (cuda_deberta_fastest.rs).
 pub fn logit_bound() -> f32 {
-    BOUND
+    if options().precision == Precision::Fastest { 1.5e-2 } else { BOUND }
 }
 
 pub fn root() -> PathBuf {

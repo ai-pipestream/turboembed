@@ -206,7 +206,8 @@ async fn sealed_packages_serve_at_fastest_in_f16_on_cuda_and_refuse_fastest_on_c
         let err = client.load_bundle(req).await.unwrap_err();
         assert_eq!(refusal(&err), (Code::Unimplemented, TURBO_E_UNSUPPORTED_OPTION), "{err:?}");
         assert!(err.message().contains("PRECISION_FASTEST"), "{err:?}");
-        assert!(err.message().contains("cpu"), "{err:?}");
+        assert!(err.message().contains("(cpu): precision PRECISION_FASTEST"), "{err:?}");
+        assert!(err.message().contains("cpu has no F16 DeBERTa-v2 encoder"), "{err:?}");
     }
 
     if let Some((_, ord)) = device_available("cuda") {

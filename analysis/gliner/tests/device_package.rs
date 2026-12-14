@@ -43,8 +43,11 @@ fn options() -> EncoderOptions {
     EncoderOptions { device, precision, ..EncoderOptions::default() }
 }
 
-fn logit_bound(_: Precision) -> f32 {
-    1e-4
+/// The largest logit difference from the CPU encoder: the F32 device bound
+/// at MODEL/EXACT, and at FASTEST the F16 bound the core's DeBERTa-v2
+/// FASTEST tests hold (cuda_deberta_fastest.rs).
+fn logit_bound(p: Precision) -> f32 {
+    if p == Precision::Fastest { 1.5e-2 } else { 1e-4 }
 }
 
 fn expected_lstm_device(backend: &str) -> turbo::device::Device {

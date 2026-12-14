@@ -25,6 +25,11 @@ use turbo::*;
 const MIN_COSINE: f32 = 0.999;
 /// Largest element difference allowed on normalized / small-scale DeBERTa runs.
 const MAX_DIFF: f32 = 1.5e-2;
+/// Largest element difference and lowest cosine allowed between FASTEST and
+/// MODEL token rows of a real checkpoint: the bounds the GLiNER real-device
+/// tests hold the same rows to (analysis/gliner/tests/real_device.rs).
+const REAL_MAX_DIFF: f32 = 2.5e-2;
+const REAL_MIN_COSINE: f32 = 0.99999;
 
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
@@ -287,6 +292,7 @@ fn real_bundle_f16_vs_f32_parity_memory_and_speed() {
         "parity {} (256 token rows, FASTEST vs MODEL): max_abs_diff={diff:e} min_cosine={cos:.9}",
         bundle.display()
     );
+    assert!(diff < REAL_MAX_DIFF && cos >= REAL_MIN_COSINE, "256 token rows: {diff:e}, cosine {cos}");
     drop(r_f32);
     drop(r_f16);
 

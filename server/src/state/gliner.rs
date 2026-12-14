@@ -169,7 +169,8 @@ fn load_on_device(
             3,
             format!(
                 "device {asked} ({backend}): precision PRECISION_FASTEST: GLiNER packages run at PRECISION_FASTEST \
-                 on cuda and levelzero; {backend} runs DeBERTa-v2 in F32 (use PRECISION_MODEL or PRECISION_EXACT)"
+                 on cuda and levelzero; {backend} has no F16 DeBERTa-v2 encoder (use PRECISION_MODEL or \
+                 PRECISION_EXACT)"
             ),
         ));
     }

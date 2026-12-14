@@ -14,9 +14,11 @@ use turbo_analysis::ModelRef;
 use turbo_analysis_embed::{Device, EncoderOptions, Precision};
 use turbo_gliner::{Config, Decode, ExtractionSchema, Model, decode};
 
-/// The largest logit difference and relative scale bound from the CPU encoder.
-fn bounds(_: Precision) -> (f32, f32) {
-    (1e-4, 1e-3)
+/// The largest logit difference and relative scale bound from the CPU
+/// encoder: the F32 device bounds at MODEL/EXACT, and at FASTEST the F16
+/// bound the core's DeBERTa-v2 FASTEST tests hold (cuda_deberta_fastest.rs).
+fn bounds(p: Precision) -> (f32, f32) {
+    if p == Precision::Fastest { (1.5e-2, 1.5e-2) } else { (1e-4, 1e-3) }
 }
 
 fn root() -> PathBuf {
