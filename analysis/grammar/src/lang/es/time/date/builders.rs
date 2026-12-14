@@ -403,12 +403,9 @@ pub(super) fn holy_week(c: &Ctx<'_>, year: YearRef) -> Option<Value> {
 /// `semana santa pasada`, `la próxima semana santa`: the last Holy Week
 /// to have ended or the next to start.
 pub(super) fn holy_week_near(c: &Ctx<'_>, rel: &Value) -> Option<Value> {
-    let (n, kind) = term(rel);
-    if !matches!(kind, rel::NEXT | rel::LAST) {
-        return None;
-    }
+    let future = crate::lang::en::time::range::direction(rel)?;
     let holiday = crate::time::spec::Holiday::Easter { days: -7 };
-    emit_date(c, DateSpec::HolidayDaysNear { holiday, days: 8, future: n > 0 })
+    emit_date(c, DateSpec::HolidayDaysNear { holiday, days: 8, future })
 }
 
 /// `la próxima navidad`, `el pasado viernes santo`: the holiday's next
