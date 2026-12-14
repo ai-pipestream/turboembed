@@ -205,3 +205,25 @@ fn qualifier_words_without_an_hour_make_no_filter() {
         )]
     );
 }
+
+#[test]
+fn punctuation_ends_a_zone_inside_a_query_token() {
+    for analyzer in [
+        on_2026_07_14(),
+        OnePassQueryAnalyzer::builder()
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .with_default_language("es")
+            .build()
+            .unwrap(),
+    ] {
+        for clock in ["lunes a las dos", "lunes a las 2", "lunes > las tres y media"] {
+            let expected = rows(&analyzer, clock);
+            assert_eq!(expected.len(), 1, "{clock}");
+            assert_eq!(expected[0].0, clock);
+            for suffix in [":reunión", ".Nos vemos", ""] {
+                let qualified = format!("{clock} zona horaria del Pacífico{suffix}");
+                assert_eq!(rows(&analyzer, &qualified), expected, "{qualified}");
+            }
+        }
+    }
+}
