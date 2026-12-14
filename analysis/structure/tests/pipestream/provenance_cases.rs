@@ -1,7 +1,7 @@
 //! Focused regression tests for non-inherited `SeededItem` pages, preserved
 //! bare `charspan` and `page + charspan` locators, unsupported non-page locator
-//! refusals (`byte_range`, `grid`, `line_range`), internal walk context for
-//! bottom-left table cells, and non-evicting `orig` `charspan` remapping.
+//! refusals (`byte_range`, `grid`, `line_range`), refusal of a table cell bbox
+//! with no declared page, and non-evicting `orig` `charspan` remapping.
 
 use turbo_analysis_layers::{KeyValuePairs, LayoutBoxes, PageBoundingBox};
 use turbo_structure::pipestream::{PipestreamError, decode_document, ingest, seed_document};
@@ -194,7 +194,7 @@ fn pageless_field_item_key_keeps_empty_page_while_value_child_keeps_own_page() {
 }
 
 #[test]
-fn walk_context_resolves_bottom_left_cell_under_pageless_table_without_stamping_siblings() {
+fn a_boxed_cell_under_a_pageless_table_takes_no_ancestor_page() {
     let parent_prov = [enc_prov_page(1, Some(&enc_bbox(40.0, 40.0, 560.0, 90.0, 1)))];
     let cell_bl = enc_bbox(50.0, 700.0, 200.0, 680.0, 2);
 
@@ -241,19 +241,9 @@ fn walk_context_resolves_bottom_left_cell_under_pageless_table_without_stamping_
         });
     });
 
-    let (doc, locator) = seed_document(&pb.into_bytes()).expect("ancestor page context flips bottom-left cell");
-    let child = locator.items_for_ref("#/texts/1")[0];
-    assert_eq!(child.page, None);
-    assert!(child.pages.is_empty());
-
-    let cells = locator.items_for_ref("#/tables/0");
-    assert_eq!(cells.len(), 2);
-    assert_eq!(cells[0].page, Some(1));
-    assert_eq!(cells[0].bbox, Some(PageBoundingBox::new(1, 50.0, 100.0, 200.0, 120.0)));
-    assert_eq!(cells[1].page, None);
-    assert!(cells[1].pages.is_empty());
-    assert_eq!(cells[1].bbox, None);
-    assert_eq!(doc.get::<LayoutBoxes>().unwrap().spans.len(), 2);
+    // The table, its row and the cell declare no page, so the heading's
+    // page would only be a guess at the box's frame.
+    assert_invalid(&pb.into_bytes(), "#/tables/0", "table cell bbox has no page");
 }
 
 #[test]
@@ -283,7 +273,8 @@ fn remap_orig_charspans_keeps_marker_entry_box_when_marker_only_entry_cannot_pro
         seed_document(&pb.into_bytes()).expect("ListItem with marker-only charspan entry seeds cleanly");
     let li = locator.items_for_ref("#/texts/0")[0];
     assert_eq!(li.bboxes.len(), 2);
-    assert_eq!(li.charspans, vec![(0, 2), (3, 13)]);
+    // The marker lies outside the item text; the body maps onto it.
+    assert_eq!(li.charspans, vec![(0, 10)]);
     let boxes = doc.get::<LayoutBoxes>().unwrap();
     let lb: Vec<_> = boxes.overlapping(li.span).collect();
     assert_eq!(lb.len(), 1);

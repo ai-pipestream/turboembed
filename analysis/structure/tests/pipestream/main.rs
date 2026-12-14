@@ -2,6 +2,7 @@
 //! ingestion, normalizer projection, table-aware DP chunking, and bidirectional
 //! `locate()` offset tests for `turbo_structure::pipestream`.
 
+mod declared_geometry;
 mod merge_from;
 mod pipeline_chunk;
 mod provenance_and_cells;

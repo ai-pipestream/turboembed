@@ -12,8 +12,8 @@ use super::convert::{Builder, LeafSpec, WalkContext};
 use super::convert_tables::trim_ws;
 use super::locate::{MediaTimeRange, SeededItem};
 use super::prov::{
-    ResolvedProv, effective_text_and_orig, extract_media_time, furniture_kind, record_prov_layout_boxes,
-    resolve_own_prov, resolve_text_prov,
+    ResolvedProv, effective_text_and_orig, extract_media_time, furniture_kind, item_local_charspans,
+    record_prov_layout_boxes, resolve_own_prov, resolve_text_prov,
 };
 use super::types::{ContentLayer, DocItemLabel, FieldItem, FieldRegionItem, RawDocument, TextVariant};
 use super::validate::{RefTarget, ValidationIndex, resolve_item_ref};
@@ -31,7 +31,7 @@ pub(super) struct KvEmit<'a> {
     pub(super) furniture: Option<BoilerplateKind>,
 }
 
-fn push_kv_item(b: &mut Builder<'_>, kv: &KvEmit<'_>, self_ref: &str, span: Span, prov: &ResolvedProv) {
+fn push_kv_item(b: &mut Builder<'_>, kv: &KvEmit<'_>, self_ref: &str, span: Span, raw_text: &str, prov: &ResolvedProv) {
     b.items.push(SeededItem {
         self_ref: self_ref.to_owned(),
         container_ref: (self_ref != kv.owner_ref).then(|| kv.owner_ref.to_owned()),
@@ -41,7 +41,7 @@ fn push_kv_item(b: &mut Builder<'_>, kv: &KvEmit<'_>, self_ref: &str, span: Span
         pages: prov.pages.clone(),
         bbox: prov.bbox,
         bboxes: prov.bboxes.clone(),
-        charspans: prov.charspans.clone(),
+        charspans: item_local_charspans(raw_text, &prov.charspans),
         cell: None,
         media_time: kv.media_time.cloned(),
         furniture: kv.furniture.is_some(),
@@ -79,7 +79,7 @@ pub(super) fn emit_kv_pair(b: &mut Builder<'_>, kv: KvEmit<'_>) -> Result<(), Pi
     let k_end = b.pos();
     let k_span = Span::new(k_start, k_end);
     record_prov_layout_boxes(&mut b.layout_boxes, kv.owner_ref, k_span, kv.key_text, key_text, kv.key_prov)?;
-    push_kv_item(b, &kv, kv.key_ref, k_span, kv.key_prov);
+    push_kv_item(b, &kv, kv.key_ref, k_span, kv.key_text, kv.key_prov);
 
     b.push_raw(":", kv.owner_ref)?;
     let sep_span = Span::new(k_end, k_end + 1);
@@ -91,7 +91,7 @@ pub(super) fn emit_kv_pair(b: &mut Builder<'_>, kv: KvEmit<'_>) -> Result<(), Pi
         let v_end = b.pos();
         let vs = Span::new(v_start, v_end);
         record_prov_layout_boxes(&mut b.layout_boxes, kv.owner_ref, vs, kv.val_text, val_text, kv.val_prov)?;
-        push_kv_item(b, &kv, kv.val_ref, vs, kv.val_prov);
+        push_kv_item(b, &kv, kv.val_ref, vs, kv.val_text, kv.val_prov);
         vs
     } else {
         let p = b.pos();

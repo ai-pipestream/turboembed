@@ -69,34 +69,13 @@ pub(super) fn first_prov_page(prov: &[ProvenanceItem]) -> Option<i32> {
     prov.iter().find(|p| p.has_page_no && p.page_no >= 1).map(|p| p.page_no)
 }
 
-fn target_prov_page(doc: &RawDocument, target: RefTarget) -> Option<i32> {
-    let prov: &[ProvenanceItem] = match target {
-        RefTarget::Text(i) => doc.texts[i].variant.as_ref().map_or(&[], |v| &v.base().prov),
-        RefTarget::Table(i) => &doc.tables[i].prov,
-        RefTarget::Picture(i) => &doc.pictures[i].prov,
-        RefTarget::KeyValue(i) => &doc.key_value_items[i].prov,
-        RefTarget::Form(i) => &doc.form_items[i].prov,
-        RefTarget::FieldRegion(i) => &doc.field_regions[i].prov,
-        RefTarget::FieldItem(i) => &doc.field_items[i].prov,
-        RefTarget::Track(i) => &doc.tracks[i].prov,
-        RefTarget::Body | RefTarget::Furniture | RefTarget::Group(_) => &[],
-    };
-    first_prov_page(prov)
-}
-
-fn ancestor_page(doc: &RawDocument, index: &ValidationIndex, start: RefTarget) -> Option<i32> {
-    let mut seen = BTreeSet::from([start]);
-    let mut cur = index.child_owner_of(start);
-    while let Some(parent) = cur {
-        if !seen.insert(parent) || seen.len() > 128 {
-            break;
-        }
-        if let Some(p) = target_prov_page(doc, parent) {
-            return Some(p);
-        }
-        cur = index.child_owner_of(parent);
-    }
-    None
+/// A cell bbox sits on the page its row, its table or the item it references
+/// declares. A page inherited from an ancestor is a guess, so a cell bbox
+/// with no declared page is refused rather than placed on that guess.
+pub(super) fn grounded_cell_page(self_ref: &str, page: Option<i32>) -> Result<i32, PipestreamError> {
+    page.ok_or_else(|| {
+        bad(self_ref, "table cell bbox has no page: declare page_no on the table, its row or the referenced item")
+    })
 }
 
 fn first_target_page(doc: &RawDocument, target: RefTarget, active: &mut BTreeSet<RefTarget>) -> Option<i32> {
@@ -247,6 +226,28 @@ fn resolve_cell_ref_and_text(
     }
 }
 
+/// A spanning cell repeats in every grid slot it covers. A repeat must carry
+/// the anchor's ref, text and bbox: anything else would be dropped unread.
+fn check_grid_repeat(
+    self_ref: &str,
+    (r, c): (usize, usize),
+    anchor: &PlacedCell,
+    raw: &RawTableCell,
+) -> Result<(), PipestreamError> {
+    let repeat_ref = raw.ref_item.as_deref().filter(|s| !s.is_empty());
+    let anchor_inline = if anchor.ref_str.is_none() || anchor.inline_override { anchor.text.as_str() } else { "" };
+    if repeat_ref == anchor.ref_str.as_deref() && trim_ws(&raw.text) == anchor_inline && raw.bbox == anchor.bbox {
+        return Ok(());
+    }
+    Err(bad(
+        self_ref,
+        format!(
+            "grid entry at ({r}, {c}) repeats cell ({}, {}) with a different ref, text or bbox",
+            anchor.row_ix, anchor.col_ix
+        ),
+    ))
+}
+
 struct GridOccupancy {
     occupied: Vec<u32>,
     covered_slots: usize,
@@ -280,7 +281,7 @@ fn place_raw_cell(
                 && prev.row_span == r_span
                 && prev.col_span == c_span
             {
-                return Ok(());
+                return check_grid_repeat(self_ref, (gr, gc), prev, raw);
             }
         } else if sr == 0 && sc == 0 && (gr > 0 || gc > 0) && r_span == 1 && c_span == 1 {
             sr = gr as i32;
@@ -298,7 +299,7 @@ fn place_raw_cell(
     if let Some(b) = &raw.bbox {
         let page =
             cx.row_page(sr_u).or_else(|| ref_target.and_then(|rt| first_target_page(doc, rt, &mut BTreeSet::new())));
-        validate_bbox(&doc.pages, self_ref, page, b)?;
+        validate_bbox(&doc.pages, self_ref, Some(grounded_cell_page(self_ref, page)?), b)?;
     }
     let cell_idx = grid.placed.len() as u32;
     for r in sr_u..sr_u + usize::from(r_span) {
@@ -446,7 +447,7 @@ fn resolve_unplaced_cells(
             let cell_page = pcx
                 .owner_page
                 .or_else(|| ref_target.and_then(|rt| first_target_page(pcx.doc, rt, &mut BTreeSet::new())));
-            validate_bbox(&pcx.doc.pages, pcx.self_ref, cell_page, b)?;
+            validate_bbox(&pcx.doc.pages, pcx.self_ref, Some(grounded_cell_page(pcx.self_ref, cell_page)?), b)?;
         }
         if !text.is_empty() {
             unplaced.push(UnplacedCell { text, bbox: raw.bbox.clone(), ref_str, ref_target, inline_override });
@@ -474,7 +475,7 @@ pub(super) fn resolve_table_data(
     let TableResolveSpec { self_ref, owner_target, owner_prov, data } = spec;
     let (num_rows, num_cols, slots, has_wire_cells) = validate_table_dims(self_ref, data, budget)?;
     validate_prov(&doc.pages, self_ref, &data.row_prov, None)?;
-    let owner_page = first_prov_page(owner_prov).or_else(|| ancestor_page(doc, index, owner_target));
+    let owner_page = first_prov_page(owner_prov);
     let pcx = TablePlaceCx { doc, self_ref, owner_target, data, owner_page, index };
     let mut refs = BTreeMap::new();
     let (placed, covered_bits) = if slots > 0 && has_wire_cells {

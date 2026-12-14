@@ -50,7 +50,8 @@ pub struct SeededItem {
     pub bbox: Option<PageBoundingBox>,
     /// All normalized top-left 2D bounding boxes declared on this item's provenance, in order.
     pub bboxes: Vec<PageBoundingBox>,
-    /// Half-open `[start, end)` Unicode scalar charspans declared on this item's provenance, in order.
+    /// Half-open `[start, end)` Unicode scalar charspans declared on this item's provenance, in order,
+    /// counted in the item's own text (the text under `span`), ready for `item_chars_to_source`.
     pub charspans: Vec<(u32, u32)>,
     /// Optional zero-based `(row, col)` table cell coordinate.
     pub cell: Option<CellCoord>,

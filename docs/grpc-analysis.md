@@ -741,7 +741,9 @@ unreferenced arena items, broken `parent`/`children` links, unresolved or
 unsupported `$ref` targets, out-of-bounds or overlapping table cells,
 non-finite or inverted bounding boxes, bottom-left boxes without a positive
 declared page height, `page_no` below 1, invalid `charspan` bounds,
-unsupported provenance locators (`byte_range`, `grid`, `line_range`),
+one item's boxes mixing entries with and without `charspan`, a table cell
+bbox with no page declared on its table, row or referenced item, a grid
+repeat that differs from its spanning cell, unsupported provenance locators (`byte_range`, `grid`, `line_range`),
 inverted media time ranges, or corrupt protobuf wire bytes) refuse the call before
 streaming with `TURBO_E_INVALID_ARGUMENT` naming field 21 and the offending
 `self_ref`.

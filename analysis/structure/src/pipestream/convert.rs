@@ -12,7 +12,7 @@ use super::convert_plan::{GraphPlan, build_graph_plan};
 use super::convert_tables::trim_ws;
 pub(super) use super::convert_tables::{Container, LeafSpec, WalkContext};
 use super::locate::SeededItem;
-use super::prov::{extract_media_time, furniture_kind, record_prov_layout_boxes};
+use super::prov::{extract_media_time, furniture_kind, item_local_charspans, record_prov_layout_boxes};
 use super::types::{DocItemLabel, RawDocument};
 use super::validate::{RefTarget, ValidationIndex, all_arena_targets, bad, children_of, ref_name, resolve_item_ref};
 use super::validate_arenas::validate_document;
@@ -284,7 +284,7 @@ impl<'a> Builder<'a> {
             pages: prov.pages.clone(),
             bbox: prov.bbox,
             bboxes: prov.bboxes.clone(),
-            charspans: prov.charspans.clone(),
+            charspans: item_local_charspans(raw_text, &prov.charspans),
             cell: None,
             media_time: media_time.cloned(),
             furniture: furniture.is_some(),

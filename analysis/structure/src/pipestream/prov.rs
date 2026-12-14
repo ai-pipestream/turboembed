@@ -139,7 +139,7 @@ pub(super) fn effective_text_and_orig<'a>(text: &'a str, orig: &'a str) -> (&'a 
     }
 }
 
-fn remap_orig_charspans(display: &str, orig: &str, entries: &mut [BoxSpanEntry]) {
+fn remap_orig_charspans(display: &str, orig: &str, mut entries: Vec<&mut Option<(i32, i32)>>) {
     let disp_clean = trim_ws(display);
     if entries.is_empty() || disp_clean.is_empty() || orig.is_empty() || orig == display {
         return;
@@ -156,16 +156,16 @@ fn remap_orig_charspans(display: &str, orig: &str, entries: &mut [BoxSpanEntry])
         .map(|p| (p.chars().count(), disp_chars, 0usize))
         .or_else(|| orig_no_tail.strip_suffix(disp_clean).map(|p| (p.chars().count(), clean_chars, disp_lead_chars)))
     {
-        if entries.len() == 1 && disp_chars < orig_chars && entries[0].charspan == Some((0, disp_chars as i32)) {
+        if entries.len() == 1 && disp_chars < orig_chars && *entries[0] == Some((0, disp_chars as i32)) {
             return;
         }
-        for e in entries {
-            let Some((s, end)) = e.charspan else { continue };
+        for e in entries.iter_mut() {
+            let Some((s, end)) = **e else { continue };
             if s < 0 || end < s {
                 continue;
             }
             if s == end {
-                e.charspan = Some((0, 0));
+                **e = Some((0, 0));
                 continue;
             }
             let ns = (s as usize).saturating_sub(prefix_chars);
@@ -173,13 +173,29 @@ fn remap_orig_charspans(display: &str, orig: &str, entries: &mut [BoxSpanEntry])
             // `orig_no_tail` ends with `display`/`disp_clean`, so any slice past
             // `prefix_chars + span_chars` is trailing whitespace on `orig`.
             let ne = raw_ne.min(span_chars);
-            e.charspan = if ns < ne { Some(((ns + lead_offset) as i32, (ne + lead_offset) as i32)) } else { None };
+            **e = if ns < ne { Some(((ns + lead_offset) as i32, (ne + lead_offset) as i32)) } else { None };
         }
     } else {
         for e in entries {
-            e.charspan = None;
+            *e = None;
         }
     }
+}
+
+/// Maps charspans counted in `raw_text` onto the item's own text, which is
+/// `raw_text` with its surrounding whitespace trimmed, so that a value can go
+/// straight to `item_chars_to_source`. A span that falls wholly inside the
+/// trimmed whitespace is dropped.
+pub(super) fn item_local_charspans(raw_text: &str, spans: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    let trimmed = trim_ws(raw_text);
+    let lead_bytes = trimmed.as_ptr() as usize - raw_text.as_ptr() as usize;
+    let lead = raw_text[..lead_bytes].chars().count() as u32;
+    let end = lead + trimmed.chars().count() as u32;
+    spans
+        .iter()
+        .filter(|&&(s, e)| s < e && s < end && e > lead || s == e && (lead..=end).contains(&s))
+        .map(|&(s, e)| (s.clamp(lead, end) - lead, e.clamp(lead, end) - lead))
+        .collect()
 }
 
 /// Resolves provenance on a text-bearing item or cell while translating
@@ -196,7 +212,10 @@ pub(super) fn resolve_text_prov(
     }
     let (eff_text, eff_orig) = effective_text_and_orig(text, orig);
     let mut resolved = resolve_own_prov(pages, prov);
-    remap_orig_charspans(eff_text, eff_orig, &mut resolved.entries);
+    remap_orig_charspans(eff_text, eff_orig, resolved.entries.iter_mut().map(|e| &mut e.charspan).collect());
+    let mut declared: Vec<_> = resolved.charspans.iter().map(|&(s, e)| Some((s as i32, e as i32))).collect();
+    remap_orig_charspans(eff_text, eff_orig, declared.iter_mut().collect());
+    resolved.charspans = declared.into_iter().flatten().map(|(s, e)| (s as u32, e as u32)).collect();
     resolved
 }
 
@@ -279,6 +298,7 @@ pub(super) fn resolve_cell_target_prov(doc: &RawDocument, target: RefTarget) -> 
         if !resolved.entries.is_empty() {
             remap_leaf_charspans(raw_txt, trimmed, &mut resolved.entries);
         }
+        resolved.charspans = item_local_charspans(raw_txt, &resolved.charspans);
         return resolved;
     }
     let mut active = BTreeSet::new();

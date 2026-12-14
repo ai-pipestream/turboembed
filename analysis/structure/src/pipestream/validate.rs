@@ -381,5 +381,12 @@ pub(super) fn validate_prov(
             }
         }
     }
+    // With some boxes tied to a charspan, a box without one has no text of
+    // its own; spreading it over the whole item would claim text it never
+    // declared.
+    let mut boxed = prov.iter().filter(|p| p.bbox.is_some());
+    if boxed.clone().any(|p| p.charspan.is_some()) && boxed.any(|p| p.charspan.is_none()) {
+        return Err(bad(self_ref, "provenance mixes bbox entries with and without charspan"));
+    }
     Ok(())
 }

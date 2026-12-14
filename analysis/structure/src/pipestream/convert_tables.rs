@@ -15,7 +15,7 @@ use super::prov::{
 };
 use super::types::{BoundingBox, DocItemLabel, ProvenanceItem, TableData};
 use super::validate::{RefTarget, resolve_item_ref, validate_bbox};
-use super::validate_tables::{PlacedCell, ResolvedTable, UnplacedCell, first_prov_page, map_align};
+use super::validate_tables::{PlacedCell, ResolvedTable, UnplacedCell, first_prov_page, grounded_cell_page, map_align};
 
 pub(super) struct LeafSpec<'a> {
     pub(super) self_ref: &'a str,
@@ -72,11 +72,9 @@ fn resolve_cell_prov(
 ) -> Result<ResolvedProv, PipestreamError> {
     if let Some(bb) = cell_bbox {
         let pno = fallback_page.or_else(|| ref_target.and_then(|rt| resolve_cell_target_prov(b.doc, rt).page));
-        validate_bbox(&b.doc.pages, self_ref, pno.map(|p| p as i32), bb)?;
-        return Ok(match pno {
-            Some(page) => ResolvedProv::single_box(normalize_bbox(&b.doc.pages, page, bb)),
-            None => ResolvedProv::default(),
-        });
+        let page = grounded_cell_page(self_ref, pno.map(|p| p as i32))?;
+        validate_bbox(&b.doc.pages, self_ref, Some(page), bb)?;
+        return Ok(ResolvedProv::single_box(normalize_bbox(&b.doc.pages, page as u32, bb)));
     }
     if let Some(rt) = ref_target {
         let mut target_prov = resolve_cell_target_prov(b.doc, rt);
@@ -342,7 +340,9 @@ pub(super) fn emit_resolved_table(
     spec: TableEmit<'_>,
 ) -> Result<BTreeSet<RefTarget>, PipestreamError> {
     let TableEmit { self_ref, label, data, resolved, owner_prov, cx } = spec;
-    let owner_page = first_prov_page(owner_prov).map(|p| p as u32).or(cx.page);
+    // Cells take only the table's own page; the walk context page is for
+    // the attachments walked below, never a cell bbox's frame.
+    let owner_page = first_prov_page(owner_prov).map(|p| p as u32);
 
     let mut visited_refs = BTreeSet::new();
     for (&target, ref_str) in &resolved.refs {
@@ -353,7 +353,7 @@ pub(super) fn emit_resolved_table(
         emit_placed_grid(b, self_ref, label, data, &resolved, owner_page, cx)?;
     }
     emit_unplaced_cells(b, self_ref, label, &resolved.unplaced, owner_page, cx)?;
-    let attach_cx = WalkContext { page: owner_page, ..cx };
+    let attach_cx = WalkContext { page: owner_page.or(cx.page), ..cx };
     for &target in &visited_refs {
         b.walk_cell_subtree_attachments(target, attach_cx, None)?;
     }
