@@ -467,4 +467,10 @@ fn a_shift_to_no_whole_second_is_refused() {
         show(&resolve(&from_now(Duration::of(Unit::Minute, -1500)), n).unwrap()),
         ["2016-11-06T23:58:30 2016-11-06 23:58:30"]
     );
+    // The clock parts are summed before the check: 1.01 minutes and 1.4
+    // seconds is 62 seconds, though neither part is whole on its own.
+    let minutes = Duration::of(Unit::Minute, -1010);
+    let whole = minutes.plus(&Duration::of(Unit::Second, -1400)).unwrap();
+    assert_eq!(show(&resolve(&from_now(whole), n).unwrap()), ["2016-11-06T23:58:58 2016-11-06 23:58:58"]);
+    assert!(resolve(&from_now(minutes.plus(&Duration::of(Unit::Second, -1500)).unwrap()), n).is_none());
 }

@@ -76,6 +76,8 @@ fn a_fraction_of_a_second_is_refused() {
             ("for 1.5 seconds from 5pm", "1.5 seconds"),
             ("in 1.001 minutes", "1.001 minutes"),
             ("hace 1,5 segundos", "1,5 segundos"),
+            ("1.01 minutes and 1.5 seconds ago", "1.5 seconds"),
+            ("hace 1,01 minutos y 1,5 segundos", "1,5 segundos"),
             ("en 2,5 segundos", "2,5 segundos"),
         ],
     );
@@ -108,4 +110,33 @@ fn whole_seconds_still_read() {
         ("in 2 seconds", Range, Some("2026-07-14T00:00:02"), Some("2026-07-14T00:00:03")),
         ("2 seconds ago", Range, Some("2026-07-13T23:59:58"), Some("2026-07-13T23:59:59")),
     ]);
+}
+
+/// A length is checked as a whole: `1.01 minutes and 1.4 seconds` is 62
+/// seconds, though neither part is a whole number of seconds on its own,
+/// so it moves, with a date and without one.
+#[test]
+fn a_length_of_whole_seconds_moves_though_its_parts_are_not() {
+    use QueryComparisonOp::Range;
+    check(&[
+        ("1.01 minutes and 1.4 seconds ago", Range, Some("2026-07-13T23:58:58"), Some("2026-07-13T23:58:59")),
+        ("in 1.01 minutes and 1.4 seconds", Range, Some("2026-07-14T00:01:02"), Some("2026-07-14T00:01:03")),
+        ("hace 1,01 minutos y 1,4 segundos", Range, Some("2026-07-13T23:58:58"), Some("2026-07-13T23:58:59")),
+        (
+            "for 1.01 minutes and 1.4 seconds from 5pm tomorrow",
+            Range,
+            Some("2026-07-15T17:00"),
+            Some("2026-07-15T17:01:02"),
+        ),
+        (
+            "today from 5pm for 1.01 minutes and 1.4 seconds",
+            Range,
+            Some("2026-07-14T17:00"),
+            Some("2026-07-14T17:01:02"),
+        ),
+    ]);
+    let analyzer = analyzer("nl");
+    let query = "1,01 minuut en 1,4 seconde geleden";
+    let row = (query.to_owned(), Range, Some(local("2026-07-13T23:58:58")), Some(local("2026-07-13T23:58:59")));
+    assert_eq!(rows(&analyzer, query), (vec![row], String::new()), "nl {query:?}");
 }
