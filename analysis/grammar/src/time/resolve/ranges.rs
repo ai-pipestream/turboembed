@@ -287,11 +287,11 @@ fn clock_of(p: &Point) -> Option<Clock> {
     }
 }
 
-/// The next day's form of a date's TIMEX3 value, for a range that ends
-/// after midnight.
+/// The end day's form of a date's TIMEX3 value, when a range crosses
+/// midnight.
 fn next_day(t: TimexDate, d: Date) -> TimexDate {
     match t {
-        TimexDate::Weekday(w) => TimexDate::Weekday(w % 7 + 1),
+        TimexDate::Weekday(_) => TimexDate::Weekday(d.day_of_week()),
         TimexDate::Ymd { year: TimexYear::Any, .. } => {
             TimexDate::Ymd { year: TimexYear::Any, month: Some(d.month()), day: Some(d.day()) }
         }
@@ -399,6 +399,9 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
     let grain = super::points::grain(start)?;
     match (start.date, start.time) {
         (DateSpec::None, TimeOfDay::Clock(c)) => {
+            if has_working_days(length) {
+                return None;
+            }
             let (hours, n) = c.hours();
             let mut out = Vec::new();
             for (k, &h) in hours[..n].iter().enumerate() {
@@ -475,9 +478,13 @@ fn business_days(from: Date, n: i32) -> Option<(Date, Date)> {
     }
 }
 
+fn has_working_days(length: &Duration) -> bool {
+    length.parts().iter().any(|(unit, _)| matches!(unit, Unit::BusinessDay | Unit::Weekday))
+}
+
 // Relative clock ranges require a duration without a working-day count.
 fn shift_relative_clock_range(now: DateTime, length: &Duration) -> Option<DateTime> {
-    if length.parts().iter().any(|(unit, _)| matches!(unit, Unit::BusinessDay | Unit::Weekday)) {
+    if has_working_days(length) {
         return None;
     }
     shift(now, length)
