@@ -1,9 +1,12 @@
 //! The `architecture` block from a checkpoint's config.json. ModernBERT
 //! and nomic-bert are read by the same code that checks a recipe against
 //! its upstream config at seal (rotary/), so an imported architecture and
-//! a checked one cannot drift apart. BERT, RoBERTa and XLM-RoBERTa are
-//! read here, with the same reader: every key whose value no kernel
-//! computes is refused by name, and every field comes from the config.
+//! a checked one cannot drift apart. DeBERTa-v2 (DeBERTa-v3's shared-key
+//! profile) is read by the reader the seal checks a DeBERTa recipe with
+//! (deberta/config.rs). BERT, RoBERTa and XLM-RoBERTa are read here, with
+//! the same reader as the rotary families: every key whose value no
+//! kernel computes is refused by name, and every field comes from the
+//! config.
 
 use serde_json::{Map, Value};
 
@@ -25,14 +28,16 @@ pub fn architecture(cfg: &Value) -> Result<Value> {
         Some("modernbert") => ("FAMILY_MODERNBERT", modernbert::architecture(&c)?),
         Some("nomic_bert") => ("FAMILY_NOMIC_BERT", nomic::architecture(&c)?),
         Some("deberta-v2") => {
-            return Err("config.json: model_type \"deberta-v2\": a DeBERTa-v3 encoder is packaged with \
-                        `turbo-bundle deberta-convert`, not imported"
-                .into());
+            refuse_heads(cfg)?;
+            // The seal's own reader of the shared-key DeBERTa-v3 profile:
+            // a switch no kernel computes is refused by its key.
+            let c = crate::deberta::from_huggingface(cfg).map_err(|e| format!("config.json: {e}"))?;
+            return Ok(crate::deberta::architecture(&c));
         }
         Some(t) => {
             return Err(format!(
                 "config.json: model_type {t:?} is not a supported encoder (bert, roberta, xlm-roberta, modernbert, \
-                 nomic_bert)"
+                 nomic_bert, deberta-v2)"
             ));
         }
         None => return Err("config.json: model_type is missing".into()),
@@ -198,7 +203,6 @@ mod tests {
             ("position_embedding_type", json!("relative_key"), "position_embedding_type"),
             ("is_decoder", json!(true), "is_decoder"),
             ("model_type", json!("llama"), "model_type \"llama\""),
-            ("model_type", json!("deberta-v2"), "deberta-convert"),
             ("architectures", json!(["BertForSequenceClassification"]), "BertForSequenceClassification"),
             ("num_attention_heads", json!(5), "multiple of 5 heads"),
         ] {
@@ -209,6 +213,56 @@ mod tests {
         }
         let mut cfg = bert_config();
         cfg["architectures"] = json!(["BertForMaskedLM"]);
+        assert!(architecture(&cfg).is_ok(), "a masked-LM head is not read, so it is allowed");
+    }
+
+    /// The small DeBERTa's config.json as transformers 5 saves it.
+    fn deberta_config() -> Value {
+        json!({
+            "architectures": ["DebertaV2Model"], "model_type": "deberta-v2", "hidden_act": "gelu",
+            "hidden_size": 32, "num_attention_heads": 4, "num_hidden_layers": 2, "intermediate_size": 64,
+            "vocab_size": 30522, "max_position_embeddings": 512, "type_vocab_size": 0, "layer_norm_eps": 1e-7,
+            "relative_attention": true, "max_relative_positions": -1, "position_buckets": 8,
+            "position_biased_input": false, "pos_att_type": ["p2c", "c2p"], "share_att_key": true,
+            "norm_rel_ebd": "layer_norm", "pooler_dropout": 0, "pooler_hidden_act": "gelu", "pad_token_id": 0
+        })
+    }
+
+    #[test]
+    fn a_deberta_config_gives_the_block_a_sealed_deberta_bundle_states() {
+        let a = architecture(&deberta_config()).unwrap();
+        assert_eq!(
+            a,
+            json!({
+                "family": "FAMILY_DEBERTA_V2", "layers": 2, "hidden": 32, "heads": 4, "intermediate": 64,
+                "activation": "ACTIVATION_GELU_ERF", "layer_norm_eps": 1e-7, "position_embedding": "POSITION_RELATIVE",
+                "max_positions": 512, "token_types": 0, "vocab_size": 30522,
+                "relative": { "position_buckets": 8, "max_relative_positions": 512 }
+            })
+        );
+    }
+
+    #[test]
+    fn a_deberta_switch_no_kernel_computes_is_refused_by_its_key() {
+        for (key, value) in [
+            ("share_att_key", json!(false)),
+            ("position_biased_input", json!(true)),
+            ("relative_attention", json!(false)),
+            ("norm_rel_ebd", json!("none")),
+            ("hidden_act", json!("gelu_new")),
+            ("type_vocab_size", json!(2)),
+            ("pos_att_type", json!(["c2p"])),
+            ("conv_kernel_size", json!(3)),
+        ] {
+            let mut cfg = deberta_config();
+            cfg[key] = value;
+            let e = architecture(&cfg).unwrap_err();
+            assert!(e.starts_with("config.json: ") && e.contains(key), "{key}: {e}");
+        }
+        let mut cfg = deberta_config();
+        cfg["architectures"] = json!(["DebertaV2ForSequenceClassification"]);
+        assert!(architecture(&cfg).unwrap_err().contains("DebertaV2ForSequenceClassification"));
+        cfg["architectures"] = json!(["DebertaV2ForMaskedLM"]);
         assert!(architecture(&cfg).is_ok(), "a masked-LM head is not read, so it is allowed");
     }
 }

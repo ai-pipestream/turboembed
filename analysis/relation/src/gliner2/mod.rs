@@ -255,7 +255,7 @@ impl Gliner2Relations {
 
     /// One short pass before any call reaches the model: a one-word
     /// prompt with one label, run as a call runs it, its encoder run on
-    /// each session once ([`EverySession`]) and the heads over the last
+    /// each session once (`EverySession`) and the heads over the last
     /// run's states. What a session sets up on its first run happens
     /// here, and a model that loads but cannot run says so. A failed
     /// session run keeps the core's status; a prompt over the encoder's
