@@ -531,6 +531,56 @@ where they choose a reading:
 - `the first half of <year>` and `first/second half of <year>` resolve
   to the year's halves (January to July or July to January).
 
+### Comparator heads on a moved point
+
+A comparator head before a moved point (`3 days ago`, `3 days from
+now`, `in 3 days`, `3 days after christmas`, `hace 3 días`, `3 dagen
+geleden`) states an inequality on the distance moved. One rule decides
+the day the move lands on and the shape of the bound, in every
+language and direction:
+
+- The moved day belongs to the inclusive heads (`at least`, `at most`,
+  `no less than`, `no more than`) and never to the strict heads (`less
+  than`, `more than`, `fewer than`, `under`, `over`). With today
+  2026-07-14, `more than 3 days ago` is before 2026-07-11, `no more
+  than 3 days ago` is from 2026-07-11 on, `less than 3 days ago` starts
+  on 2026-07-12 and `no less than 3 days ago` ends with 2026-07-11. A
+  clock move is strict at the instant: `less than 3 hours ago` is after
+  21:00 the day before, and `no less than 3 hours ago` is at or before
+  it.
+- `less than`, `fewer than` and `under` before a move from a named
+  point are the window between the point and the moved day, with
+  neither of them in it: `less than 3 days after christmas` is
+  December 26 and 27, `less than 3 days after today` is July 15 and 16,
+  and `less than 3 days before christmas` is December 23 and 24. Both
+  days come from the occurrence of the point the move starts from, so a
+  day with no year is its next one, as for `more than`: seen from
+  2026-07-14, `less than 3 days after may 20` is 2027-05-21 and 22 and
+  `more than 3 days after may 20` starts on 2027-05-24. A length that
+  leaves no day between the two (`less than 1 day after christmas`) has
+  no such reading, and a length with a clock part (`less than 3 days and
+  2 hours after christmas`) makes no window: the comparison stays on the
+  duration and `after christmas` keeps its own bound.
+- With no named point (`ago`, `later`, `from now`, `in`, `hace`, `en`,
+  `geleden`, `over`) the window runs between the moved day and now: a
+  past calendar move up to the end of today (`less than 3 days ago` is
+  July 12 to 14), a future one from today (`in less than 3 days` is
+  July 14 to 16), and a clock move up to or from the instant (`less
+  than 3 hours ago` is after 21:00 up to and at midnight, `in less than
+  3 hours` from midnight to before 03:00). A query reads the window as
+  a range that keeps its relation, so a `no` or `not` before it flips it
+  to the one-sided bound on the other side of the moved day.
+- `more than` and the inclusive heads stay one-sided, away from the
+  point for `more than` and `at least`, and toward it for `at most` and
+  `no more than`. So a head and its negation split the days on their
+  side of the point between them, with no day in both and none in
+  neither: `analysis/query/tests/comparator_partition.rs` checks every
+  pair the grammar reads.
+- Recognizers-Text starts `less than 3 days after tomorrow` (English
+  case 170) and `minder dan 3 dagen na morgen` (Dutch case 148) on
+  tomorrow. This grammar leaves tomorrow out, and
+  `analysis/grammar/tests/spec/reasons.rs` records the two cases.
+
 `TimeAnnotator` reads `turbo:view` and, when the pipeline has one, the
 `DocumentDate`. The reference is the document's date at midnight, else
 the one given to `TimeAnnotator::with_reference`. There is no clock: with
@@ -708,7 +758,7 @@ type (`none` for a case that expects no mention):
 | Type | Eligible | Passing |
 |---|---|---|
 | `date` | 198 | 183 |
-| `daterange` | 357 | 347 |
+| `daterange` | 357 | 346 |
 | `datetime` | 82 | 79 |
 | `datetimerange` | 96 | 89 |
 | `duration` | 46 | 46 |
@@ -716,7 +766,7 @@ type (`none` for a case that expects no mention):
 | `time` | 34 | 34 |
 | `timerange` | 47 | 42 |
 | none | 64 | 61 |
-| All | 970 | 927 |
+| All | 970 | 926 |
 
 Every remaining eligible case that does not pass across all 16
 specification files is documented in
@@ -734,14 +784,14 @@ way, with the lists in `analysis/grammar/tests/data/pass/Dutch/`:
 | `NumberModel.json` | 161 | 159 |
 | `OrdinalModel.json` | 48 | 48 |
 | `PercentModel.json` | 13 | 13 |
-| `DateTimeModel.json` | 605 | 579 |
+| `DateTimeModel.json` | 605 | 573 |
 
 | Date-time type | Eligible | Passing |
 |---|---|---|
 | `date` | 126 | 119 |
-| `daterange` | 205 | 199 |
+| `daterange` | 205 | 195 |
 | `datetime` | 51 | 49 |
-| `datetimerange` | 74 | 66 |
+| `datetimerange` | 74 | 64 |
 | `duration` | 28 | 28 |
 | `set` | 23 | 23 |
 | `time` | 23 | 21 |
@@ -1012,8 +1062,8 @@ hábil after a word is an adjective.
 
 ### Specification status
 
-Re-running the existing DateTimeModel suite gives 927/970 English,
-579/605 Dutch and 705/744 Spanish: **43, 26 and 39 failures** remain.
+Re-running the existing DateTimeModel suite gives 926/970 English,
+573/605 Dutch and 705/744 Spanish: **44, 32 and 39 failures** remain.
 The English `timerange` row previously claimed 43 passing (893 total)
 in the table when the actual passing count on `main` was 42 of 47 (891
 total); no `timerange` pass-list entry was removed, and the 5 remaining
