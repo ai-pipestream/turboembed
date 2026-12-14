@@ -50,6 +50,17 @@ pub fn tiny_bert(dir: &Path) -> PathBuf {
     ckpt
 }
 
+/// The small DeBERTa-v2's checkpoint as sentence-transformers saves it,
+/// put together the same way as [`tiny_bert`]'s.
+pub fn tiny_deberta(dir: &Path) -> PathBuf {
+    let ckpt = dir.join("tiny-deberta");
+    copy_dir(&root().join("bundle/tests/data/import/tiny-deberta"), &ckpt);
+    let bundle = root().join("testdata/tiny-deberta-bundle");
+    fs::copy(bundle.join("tokenizer.json"), ckpt.join("tokenizer.json")).unwrap();
+    fs::copy(bundle.join("weights/model.safetensors"), ckpt.join("model.safetensors")).unwrap();
+    ckpt
+}
+
 /// A manifest as a recipe states it: without what sealing writes
 /// (`files`, the licence's class, the reference's `produced_by`), without
 /// null blocks, each artifact's backends as a set, and a case's prompt

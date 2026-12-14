@@ -127,43 +127,12 @@ pub fn download(recipe: &Recipe, dir: &Path, get: &dyn Fn(&str) -> Result<Vec<u8
     Ok(files)
 }
 
-/// How long resolving a host and connecting to it may each take, TLS
-/// included.
-#[cfg(feature = "http")]
-const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
-
-/// How long one read may wait for bytes. A host that stops sending fails
-/// after it; one that keeps sending, however slowly, does not.
-#[cfg(feature = "http")]
-const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
-
-/// `ureq`'s defaults with at most 10 redirects followed and
-/// [`CONNECT_TIMEOUT`] and [`READ_TIMEOUT`], as the zoo's agent has. No
-/// whole-transfer limit is set, so a slow but steady transfer completes.
-#[cfg(feature = "http")]
-fn config() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
-    config_with(CONNECT_TIMEOUT, READ_TIMEOUT)
-}
-
-/// [`config`] with other timeouts.
-#[cfg(feature = "http")]
-fn config_with(
-    connect: std::time::Duration,
-    read: std::time::Duration,
-) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
-    ureq::Agent::config_builder()
-        .max_redirects(10)
-        .timeout_resolve(Some(connect))
-        .timeout_connect(Some(connect))
-        .timeout_per_read(Some(read))
-}
-
-/// The shared agent: [`config`], with every request and every redirect
+/// The shared agent: the workspace's [`turbo_zoo::fetch::agent_config`], with every request and every redirect
 /// restricted to HTTPS.
 #[cfg(feature = "http")]
 fn default_agent() -> &'static ureq::Agent {
     static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
-    AGENT.get_or_init(|| config().https_only(true).build().into())
+    AGENT.get_or_init(|| turbo_zoo::fetch::agent_config().https_only(true).build().into())
 }
 
 /// A GET through an agent that keeps every request and redirect on HTTPS,
@@ -298,7 +267,9 @@ mod tests {
 
     #[cfg(feature = "http")]
     fn test_agent() -> ureq::Agent {
-        config_with(std::time::Duration::from_secs(5), std::time::Duration::from_millis(400)).build().into()
+        turbo_zoo::fetch::agent_config_with(std::time::Duration::from_secs(5), std::time::Duration::from_millis(400))
+            .build()
+            .into()
     }
 
     #[cfg(feature = "http")]
@@ -312,11 +283,15 @@ mod tests {
     #[test]
     fn the_fetch_agent_bounds_resolve_connect_and_each_read_without_a_whole_transfer_limit() {
         let c = default_agent().config();
-        assert_eq!((c.timeouts().resolve, c.timeouts().connect), (Some(CONNECT_TIMEOUT), Some(CONNECT_TIMEOUT)));
-        assert_eq!(c.timeout_per_read(), Some(READ_TIMEOUT));
+        assert_eq!(
+            (c.timeouts().resolve, c.timeouts().connect),
+            (Some(turbo_zoo::fetch::CONNECT_TIMEOUT), Some(turbo_zoo::fetch::CONNECT_TIMEOUT))
+        );
+        assert_eq!(c.timeout_per_read(), Some(turbo_zoo::fetch::READ_TIMEOUT));
         assert_eq!((c.timeouts().global, c.timeouts().per_call, c.timeouts().recv_body), (None, None, None));
         assert!(c.https_only());
         assert_eq!(c.max_redirects(), 10);
+        assert!(matches!(c.accept_encoding(), ureq::config::AutoHeaderValue::Default));
     }
 
     #[cfg(feature = "http")]

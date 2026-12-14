@@ -1,6 +1,9 @@
 //! gRPC deadline (`grpc-timeout`) parsing and cooperative cancellation
 //! across unary and streaming RPCs (issue `#1300`).
 
+// The light build reaches only part of this module (lib.rs).
+#![cfg_attr(not(feature = "full"), allow(dead_code))]
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

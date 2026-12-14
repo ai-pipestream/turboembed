@@ -402,9 +402,9 @@ impl Model {
     /// run as a call runs it, on a core bundle its encoder run on each
     /// session once and the heads over the last run's states. What a
     /// session sets up on its first run happens here, and a model that
-    /// loads but cannot run says so. A failed session run keeps the core's
-    /// status; any other failure is `INTERNAL`, as a failed annotator is
-    /// on the wire.
+    /// loads but cannot run says so, with the status a served call would
+    /// get: a failed session run keeps the core's, an input over a limit
+    /// is `CAPACITY`, and any other failure `INTERNAL`.
     pub fn warm(&self) -> Result<(), turbo::status::Error> {
         use turbo::status::{CAPACITY, Error, INTERNAL};
         const WARM: &str = "warm";
