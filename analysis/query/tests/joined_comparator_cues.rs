@@ -1,8 +1,11 @@
 //! A comparator head joined into one token by an invisible separator
-//! keeps its comparison: `at<U+2060>least 3 days` reads Gte like the
-//! spaced form, `over<U+2060>3 days` reads Gt, at either gap and both.
-//! The widening path splits the joined token through the shared
-//! cue_parts, as the negated path and the window admission already do.
+//! keeps its comparison and its head reaches the grammar whole.
+//! `at<U+2060>least 3 days` reads Gte like the spaced form (the cue
+//! table), and the duration-rule heads (`longer<U+2060>than`,
+//! `later<U+2060>than`, `más<U+2060>de`) read Gt or Lt like their
+//! spaced forms, each beside the day-end reading. The widening, the
+//! window admission, and the duration connector all split joined words
+//! through the shared cue_parts and head lists.
 
 use turbo_analysis_layers::Date;
 use turbo_query::{OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
@@ -43,17 +46,48 @@ fn a_joined_comparator_head_keeps_its_comparison() {
 }
 
 #[test]
-fn spaced_negated_and_prose_controls_keep_their_readings() {
-    use QueryComparisonOp::{Gt, Gte, Lte, Range};
+fn a_joined_duration_rule_head_reads_like_its_spaced_form() {
+    use QueryComparisonOp::{Gt, Lt};
+    let j = "\u{2060}";
+    let b = "\u{feff}";
+    for (text, surface, comparison) in [
+        (format!("longer{j}than 3 days after the end of the day"), format!("longer{j}than 3 days"), Gt),
+        (format!("longer{b}than 3 days after the end of the day"), format!("longer{b}than 3 days"), Gt),
+        (format!("shorter{j}than 3 days after the end of the day"), format!("shorter{j}than 3 days"), Lt),
+        (format!("later{j}than 3 days after the end of the day"), format!("later{j}than 3 days"), Gt),
+        (format!("earlier{j}than 3 days after the end of the day"), format!("earlier{j}than 3 days"), Lt),
+        (format!("más{j}de 3 days after the end of the day"), format!("más{j}de 3 days"), Gt),
+        (format!("menos{j}de 3 days after the end of the day"), format!("menos{j}de 3 days"), Lt),
+        (format!("mas{j}de 3 days from the end of the day"), format!("mas{j}de 3 days"), Gt),
+    ] {
+        let rows = temporal(&text);
+        // Two readings: the headed duration and the day end beside it.
+        assert_eq!(rows.len(), 2, "{text}: {rows:?}");
+        assert_eq!(rows[0], (surface, comparison), "{text}: {rows:?}");
+        assert!(rows[1].0.contains("end of the day"), "{text}: {rows:?}");
+    }
+}
+
+#[test]
+fn spaced_negated_prose_and_other_joins_keep_their_readings() {
+    use QueryComparisonOp::{Eq, Gt, Gte, Lte, Range};
     let j = "\u{2060}";
     for (text, surface, comparison) in [
         ("at least 3 days from the end of the day".to_owned(), "at least 3 days".to_owned(), Gte),
         ("over 3 days from the end of the day".to_owned(), "over 3 days".to_owned(), Gt),
+        ("longer than 3 days after the end of the day".to_owned(), "longer than 3 days".to_owned(), Gt),
         (format!("no{j}less than 3 days from the end of the day"), format!("no{j}less than 3 days"), Gte),
         (format!("not{j}over 3 days from the end of the day"), format!("not{j}over 3 days"), Lte),
         (format!("at{j}last 3 days from the end of the day"), "3 days from the end of the day".to_owned(), Range),
+        // A hyphen splits the token and U+200B keeps the base reading.
+        ("longer-than 3 days after the end of the day".to_owned(), "3 days".to_owned(), Eq),
+        ("longer\u{200b}than 3 days after the end of the day".to_owned(), "3 days".to_owned(), Eq),
     ] {
         let rows = temporal(&text);
         assert_eq!(rows.first(), Some(&(surface, comparison)), "{text}: {rows:?}");
     }
+    // The pinned newline behavior: a line break breaks the comparison.
+    let plan = analyzer().analyze("under\n\n$50").unwrap();
+    assert_eq!(plan.filters.len(), 1, "{:?}", plan.filters);
+    assert_eq!(plan.filters[0].comparison, Eq, "{:?}", plan.filters);
 }

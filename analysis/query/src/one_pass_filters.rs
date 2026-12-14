@@ -233,6 +233,13 @@ pub(crate) fn joined_comparison(token: &str) -> bool {
 /// before the token or the `than` just after it, the two neighbours
 /// that can complete a negated head. The same [`words_form_cue`]
 /// test decides every form.
+/// Whether the words end in a comparative head the duration rules
+/// accept, the joined form a token's parts can spell.
+pub(crate) fn words_form_duration_head(words: &[&str]) -> bool {
+    let (Some(w2), Some(w1)) = (words.get(words.len().wrapping_sub(2)), words.last()) else { return false };
+    crate::one_pass_temporal::duration_head_relation(w2, w1).is_some()
+}
+
 pub(crate) fn joined_window_comparison(token: &str, before: Option<&str>, after: Option<&str>) -> bool {
     let base = joined_words(token);
     let neg = before.filter(|w| w.eq_ignore_ascii_case("no") || w.eq_ignore_ascii_case("not")).map(str::to_lowercase);
@@ -250,6 +257,7 @@ pub(crate) fn joined_window_comparison(token: &str, before: Option<&str>, after:
         }
     }
     forms.iter().any(|form| words_form_cue(&form.iter().map(String::as_str).collect::<Vec<_>>()))
+        || words_form_duration_head(&base.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
 /// Where the operand starts when a mention's leading `<` or `>` compares
