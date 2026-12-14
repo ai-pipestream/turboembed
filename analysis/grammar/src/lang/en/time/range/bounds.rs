@@ -11,6 +11,13 @@ pub(in crate::lang) fn b_point(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     any_point(c, &v[0]).map(|_| v[0])
 }
 
+/// A decade with its article, as a range bound: `from the 80s to the
+/// 90s`, `between the 1980s and the 1990s`.
+pub(in crate::lang) fn b_the_decade(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let (point, modifier) = any_point(c, &v[0])?;
+    (modifier.is_none() && point.shift.is_zero() && matches!(point.date, DateSpec::Decade { .. })).then_some(v[0])
+}
+
 /// A clock time or an hour, as a bound of a clock range.
 pub(in crate::lang) fn b_tpoint(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     clock_of(c, &v[0]).map(|_| v[0])

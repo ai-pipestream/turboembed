@@ -244,7 +244,9 @@ where they choose a reading:
   start: with a July 14, 2026 reference, `desde los años 80 hasta los
   años 90` is 1980 to 2000, `van de jaren 80 tot de jaren 20` is 1980 to
   2030, and `from 1985 to 90s` is 1985 to 2000. The end decade is
-  included whole, as an end year is. A Spanish bare `los <round ten>`
+  included whole, as an end year is. An English decade bound may take
+  its article (`from the 80s to the 90s`, `between the 1980s and the
+  1990s`). A Spanish bare `los <round ten>`
   that ends the text names the decade, and so does one that opens a
   range to a decade (`desde los 80 hasta los 90`); before anything else
   it may be a count (`de los 20 a los 30 años`).

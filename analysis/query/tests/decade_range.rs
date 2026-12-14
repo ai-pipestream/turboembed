@@ -151,7 +151,7 @@ fn an_english_range_between_two_bare_decades_reads_forward_from_the_last_start()
 #[test]
 fn an_english_range_between_two_decades_with_their_article_reads_as_one_range() {
     check(
-        &["en"],
+        &["en", "es"],
         &[
             ("from the 80s to the 90s", 1980, 2000),
             ("from the eighties to the nineties", 1980, 2000),

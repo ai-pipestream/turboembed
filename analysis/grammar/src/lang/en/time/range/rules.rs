@@ -24,6 +24,7 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("dpoint_date", DPOINT, &[node(DATE)], b_point),
     rr("dpoint_month", DPOINT, &[node(MONTHD)], b_point),
     rr("dpoint_period", DPOINT, &[node(PERIOD)], b_point),
+    rr("dpoint_the_decade", DPOINT, &[word("the"), node(PERIOD)], b_the_decade),
     rr("dpoint_hol", DPOINT, &[node(HOL)], b_point),
     rr("dpoint_dt", DPOINT, &[node(DT)], b_point),
     rr("dpoint_dtp", DPOINT, &[node(DTP)], b_point),
