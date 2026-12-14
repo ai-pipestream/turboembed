@@ -23,6 +23,8 @@ fn day_numbers_stay_searchable_in_each_profile() {
             "al 15-20",
             "los 15-20",
             "el 15-20 UTC_foo",
+            "el 15-20 pt",
+            "el 15-20 ist",
             "el 15-20 h_1",
             "el 15-20\nUTC",
         ] {
@@ -61,6 +63,8 @@ fn clock_or_calendar_evidence_survives() {
             "el 15-20 GMT",
             "el 15-20 CET",
             "el 15-20 PST",
+            "el 15-20 PT",
+            "el 15-20 CST",
             "el 15-20 h",
             "el 15-20 horas",
             "el 15-20 hrs",

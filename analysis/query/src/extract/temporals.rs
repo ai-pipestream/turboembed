@@ -72,8 +72,12 @@ fn spanish_day_numbers(src: &str, span: Span) -> bool {
     if unit.starts_with(|c: char| c.is_alphabetic()) && crate::spanish_clock::hour_unit(unit) {
         return false;
     }
-    zone::at(suffix, 0, Region::Unspecified)
-        .is_none_or(|z| suffix[..z.end].chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32)))
+    let Some(found) = zone::at(suffix, 0, Region::Unspecified) else { return true };
+    let name = &suffix[found.start..found.end];
+    // Without a region, require capitals for ambiguous abbreviations.
+    // In particular, lowercase pt after a number can mean points.
+    (found.zone == zone::Zone::Unresolved && !name.bytes().all(|b| b.is_ascii_uppercase()))
+        || suffix[..found.end].chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32))
 }
 
 pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
