@@ -204,6 +204,9 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
                     continue;
                 }
                 let q = quantities.get(ix);
+                if joins_a_tm_range(doc.source(), span, q.unit) {
+                    continue;
+                }
                 let decimal_text = quantities.value(ix).to_plain_string();
                 let is_percent = quantities.is_percent(ix);
                 candidates.push((
@@ -226,6 +229,17 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
         }
     }
     select_non_overlapping(candidates)
+}
+
+/// Whether the tonne `unit` ending at `span` is the `t` of Dutch `t/m`
+/// (tot en met) between two numbers: `31 t/m 2 juli`. A number glued to
+/// `t/m` (`2 t/m3`) is tonnes per cubic metre, and `t/m` with no number
+/// after it stays a unit.
+fn joins_a_tm_range(src: &str, span: Span, unit: &str) -> bool {
+    let Some(after) = src.get(span.end as usize..) else { return false };
+    let Some(rest) = after.strip_prefix("/m").or_else(|| after.strip_prefix("/M")) else { return false };
+    let next = rest.trim_start();
+    unit.eq_ignore_ascii_case("t") && next.len() < rest.len() && next.starts_with(|c: char| c.is_ascii_digit())
 }
 
 fn extract_places(
