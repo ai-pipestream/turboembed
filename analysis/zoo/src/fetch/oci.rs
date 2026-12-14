@@ -127,13 +127,16 @@ impl OciRegistry {
         let bytes = self.send(&url, Some(MANIFESTS), SMALL)?;
         let held = Sha256::of(&bytes);
         if held != *digest {
-            return Err(format!("{url}: the registry served a manifest whose SHA-256 is {held}"));
+            return Err(format!("the registry served a manifest whose SHA-256 is {held}"));
         }
         Ok(bytes)
     }
 
     /// One GET of `url`, at most `limit` bytes and one more. A 401 that
     /// names a token service is answered once with an anonymous token.
+    /// An error holds what failed and never names `url`, because each
+    /// caller names it when it wraps the error, so the address would
+    /// otherwise stand twice in the text shown.
     fn send(&self, url: &str, accept: Option<&str>, limit: u64) -> Result<Vec<u8>, String> {
         let target = match &self.stand_in {
             Some((host, base)) if url.strip_prefix(host.as_str()).is_some_and(|rest| rest.starts_with('/')) => {
@@ -147,15 +150,21 @@ impl OciRegistry {
             .rsplit_once('/')
             .and_then(|(head, _)| head.rsplit_once('/'))
             .filter(|(repository, resource)| repository.contains("/v2/") && matches!(*resource, "manifests" | "blobs"))
-            .ok_or_else(|| format!("{url}: not a manifest or a blob of a registry"))?;
+            .ok_or("not a manifest or a blob of a registry")?;
         let (repository, is_manifest) = (repository.to_owned(), resource == "manifests");
-        self.check_url(&target, "the registry target").map_err(|e| format!("{url}: {e}"))?;
+        self.check_url(&target, "the registry target").map_err(|_| {
+            if self.allow_loopback_http {
+                "the registry target is not an https:// or loopback http:// address"
+            } else {
+                "the registry target is not a valid https:// address"
+            }
+        })?;
         let held = self.tokens.lock().unwrap().get(&repository).cloned();
-        let mut resp = self.ask(&target, accept, held.as_deref()).map_err(|e| format!("{url}: {e}"))?;
+        let mut resp = self.ask(&target, accept, held.as_deref()).map_err(|e| e.to_string())?;
         if resp.status().as_u16() == 401 {
             let challenge = resp.headers().get("www-authenticate").and_then(|v| v.to_str().ok()).unwrap_or_default();
-            let token = self.token(challenge).map_err(|e| format!("{url}: {e}"))?;
-            resp = self.ask(&target, accept, Some(&token)).map_err(|e| format!("{url}: {e}"))?;
+            let token = self.token(challenge)?;
+            resp = self.ask(&target, accept, Some(&token)).map_err(|e| e.to_string())?;
             self.tokens.lock().unwrap().insert(repository, token);
         }
         // Each redirect is followed here, one hop at a time and without
@@ -168,26 +177,24 @@ impl OciRegistry {
         let mut hops = 0;
         while resp.status().is_redirection() {
             let to = resp.headers().get("location").and_then(|v| v.to_str().ok());
-            let to = to.ok_or_else(|| format!("{url}: a redirect with no Location"))?;
+            let to = to.ok_or("a redirect with no Location")?;
             let (base, path) = origin(&at);
             let to = resolve(base, path, to);
             if is_manifest && origin(&to).0 != registry {
-                return Err(format!(
-                    "{url}: redirected to {to}, which is not the registry; name the registry's own host"
-                ));
+                return Err(format!("redirected to {to}, which is not the registry; name the registry's own host"));
             }
-            self.check_url(&to, "the redirect target").map_err(|e| format!("{url}: {e}"))?;
+            self.check_url(&to, "the redirect target")?;
             hops += 1;
             if hops > REDIRECTS {
-                return Err(format!("{url}: more than {REDIRECTS} redirects"));
+                return Err(format!("more than {REDIRECTS} redirects"));
             }
-            resp = self.ask(&to, None, None).map_err(|e| format!("{url}: following its redirect: {e}"))?;
+            resp = self.ask(&to, None, None).map_err(|e| format!("following its redirect: {e}"))?;
             at = to;
         }
         if !resp.status().is_success() {
-            return Err(format!("{url}: the registry answered {}", resp.status()));
+            return Err(format!("the registry answered {}", resp.status()));
         }
-        resp.body_mut().with_config().limit(limit.saturating_add(1)).read_to_vec().map_err(|e| format!("{url}: {e}"))
+        resp.body_mut().with_config().limit(limit.saturating_add(1)).read_to_vec().map_err(|e| e.to_string())
     }
 
     fn ask(
@@ -241,7 +248,12 @@ impl OciRegistry {
         if !resp.status().is_success() {
             return Err(format!("the token service {realm}: answered {}", resp.status()));
         }
-        let body = resp.body_mut().with_config().limit(SMALL).read_to_vec().map_err(|e| e.to_string())?;
+        let body = resp
+            .body_mut()
+            .with_config()
+            .limit(SMALL)
+            .read_to_vec()
+            .map_err(|e| format!("the token service {realm}: {e}"))?;
         let v: serde_json::Value =
             serde_json::from_slice(&body).map_err(|e| format!("the token service {realm}: its reply: {e}"))?;
         let token = ["token", "access_token"].iter().find_map(|k| v.get(*k).and_then(|t| t.as_str()));
@@ -318,13 +330,23 @@ fn encode(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{CONNECT_TIMEOUT, OciRegistry, READ_TIMEOUT, token_request};
+    use std::io::Read as _;
+    use std::str::FromStr as _;
+    use std::time::Duration;
+
+    use super::{
+        CONNECT_TIMEOUT, OciRegistry, READ_TIMEOUT, Sha256, Transport, Url, config_with_timeouts, token_request,
+    };
+    use crate::error::ZooError;
 
     #[test]
     fn the_registry_agents_bound_each_connect_and_read() {
         let registry = OciRegistry::new();
         for agent in [&registry.signed, &registry.plain] {
             let config = agent.config();
+            assert!(
+                matches!(config.accept_encoding(), ureq::config::AutoHeaderValue::Provided(v) if v.as_str() == "identity")
+            );
             assert_eq!(config.timeouts().resolve, Some(CONNECT_TIMEOUT));
             assert_eq!(config.timeouts().connect, Some(CONNECT_TIMEOUT));
             assert_eq!(config.timeout_per_read(), Some(READ_TIMEOUT));
@@ -437,5 +459,42 @@ mod tests {
         assert!(token_request(r#"Bearer service="x""#).unwrap_err().contains("names no token service"));
         assert!(token_request(r#"Bearer realm="https://r.example.org"#).unwrap_err().contains("malformed"));
         assert!(token_request("").is_err());
+    }
+
+    #[test]
+    fn a_silent_registry_is_named_once_in_the_wrapped_error() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            // Send nothing, and hold the connection until the client gives up.
+            while matches!(conn.read(&mut buf), Ok(n) if n > 0) {}
+        });
+        let mut registry = OciRegistry::with("registry.example.org", &base).unwrap();
+        let agent = || -> ureq::Agent {
+            config_with_timeouts(Duration::from_secs(5), Duration::from_millis(200))
+                .max_redirects(0)
+                .http_status_as_error(false)
+                .build()
+                .into()
+        };
+        (registry.signed, registry.plain) = (agent(), agent());
+        let url =
+            Url::from_str(&format!("https://registry.example.org/v2/lib/blobs/sha256:{}", Sha256::of(b"x"))).unwrap();
+        // Asked as the OCI import asks for a blob, and wrapped as it wraps.
+        let (tx, rx) = std::sync::mpsc::channel();
+        let asked = url.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(
+                registry.get(&asked, 1).map_err(|message| ZooError::Transport { url: asked.to_string(), message }),
+            );
+        });
+        let got = rx.recv_timeout(Duration::from_secs(10)).expect("the fetch ends within the test bound");
+        server.join().unwrap();
+        let err = got.unwrap_err().to_string();
+        assert!(err.starts_with(&format!("GET {url}: ")), "{err}");
+        assert_eq!(err.matches(url.as_str()).count(), 1, "{err}");
+        assert!(err.contains("timeout"), "{err}");
     }
 }

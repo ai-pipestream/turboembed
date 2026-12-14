@@ -363,6 +363,7 @@ fn a_counted_y_media_opens_no_clock() {
         // Every hour abbreviation the Spanish grammar knows keeps its half.
         ("2hr y media", "2hr y media", 9_000_000),
         ("2hrs y media de espera", "2hrs y media", 9_000_000),
+        ("2hs y media de espera", "2hs y media", 9_000_000),
         ("2hra y media", "2hra y media", 9_000_000),
         ("2hras y media", "2hras y media", 9_000_000),
     ] {

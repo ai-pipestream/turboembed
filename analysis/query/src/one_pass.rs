@@ -22,12 +22,13 @@ use turbo_stem::TermAnnotator;
 use turbo_stopword::{ListChoice, StopwordAnnotator, StopwordLanguage};
 use turbo_tokenize::{TokenizerOptions, WhitespaceTokenizer, WordTokenizer};
 
-use crate::one_pass_filters::{FilterEnricherConfig, build_structured_filters};
+use crate::one_pass_filters::{FilterEnricherConfig, build_structured_filters, source_word_spans};
 use crate::one_pass_types::{
     FieldQueryPlan, FieldQuerySpec, FieldTokenizerKind, OnePassQueryPlan, OrdinalQueryTerm, QuerySynonymMatch,
     StructuredFilterPlan,
 };
 use crate::profile::{QueryAnalysisProfile, QueryProfileBuilder};
+use crate::stranded_head::stranded_heads;
 
 struct CompiledField {
     spec: FieldQuerySpec,
@@ -281,6 +282,7 @@ impl OnePassQueryAnalyzer {
             entity_linker: self.entity_linker.as_ref(),
         };
         let filters = build_structured_filters(&doc, &base, &cfg)?;
+        let stranded = stranded_heads(doc.source(), &source_word_spans(&doc), &filters);
 
         let src_view = doc.require(&Key::<View>::DEFAULT)?;
         let sents = doc.get::<Sentences>();
@@ -306,7 +308,7 @@ impl OnePassQueryAnalyzer {
                 FieldTokenizerKind::Whitespace => ws_tokens.as_ref().expect("whitespace tokens computed"),
             };
             let target_clean = if f.spec.strip_invisible { clean_view } else { None };
-            field_plans.push(self.evaluate_field(f, src_view, target_clean, raw_toks, lang, &filters)?);
+            field_plans.push(self.evaluate_field(f, src_view, target_clean, raw_toks, lang, &filters, &stranded)?);
         }
 
         let residual_terms = field_plans.first().map(|p| p.residual_terms.clone()).unwrap_or_default();
@@ -323,6 +325,7 @@ impl OnePassQueryAnalyzer {
         Ok((doc, plan))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn evaluate_field(
         &self,
         cf: &CompiledField,
@@ -331,6 +334,7 @@ impl OnePassQueryAnalyzer {
         raw_tokens: &Tokens,
         lang: Option<&Language>,
         filters: &[StructuredFilterPlan],
+        stranded: &[Span],
     ) -> Result<FieldQueryPlan, Error> {
         let src = src_view.text();
         let active_view = clean_view.unwrap_or(src_view);
@@ -381,7 +385,9 @@ impl OnePassQueryAnalyzer {
                 is_stopword,
                 covered_by_filter,
             };
-            if !covered_by_filter && (!cf.spec.filter_stopwords || !is_stopword) {
+            // A comparison head no filter took stays, stopword or not.
+            let stranded_head = stranded.iter().any(|head| head.overlaps(src_span));
+            if !covered_by_filter && (!cf.spec.filter_stopwords || !is_stopword || stranded_head) {
                 residual_terms.push(oterm.clone());
             }
             bm25_terms.push(oterm);
