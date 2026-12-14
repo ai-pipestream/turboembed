@@ -390,6 +390,8 @@ impl Model {
         threshold: Option<f32>,
         work: &mut heads::Work,
     ) -> Result<Vec<Candidate>, String> {
+        #[cfg(test)]
+        HEADS_THRESHOLD.with(|t| t.set(Some(threshold)));
         let (np, nw) = (p.prompts.len(), p.words.len());
         let (prompts, words): (Vec<usize>, Vec<usize>) = ((0..np).collect(), (np..np + nw).collect());
         let width = self.encoder.config().hidden;
@@ -404,26 +406,42 @@ impl Model {
     /// status; any other failure is `INTERNAL`, as a failed annotator is
     /// on the wire.
     pub fn warm(&self) -> Result<(), turbo::status::Error> {
+        use turbo::status::{CAPACITY, Error, INTERNAL};
         const WARM: &str = "warm";
-        let internal = |m: String| turbo::status::Error::new(turbo::status::INTERNAL, format!("gliner warm: {m}"));
+        let internal = |m: String| Error::new(INTERNAL, format!("gliner warm: {m}"));
         let schema = ExtractionSchema::new(vec![WARM.into()], 0.5, Decode::Flat).map_err(internal)?;
-        let packed = self.pack(&[WARM], &schema).map_err(internal)?;
+        // A limit the input is over is CAPACITY, as a served call's is.
+        let packed = packing::pack_refused(&self.tokenizer, &self.config, self.encoder.config(), &[WARM], &schema)
+            .map_err(|r| match r {
+                window::Refusal::Other(m) => internal(m),
+                over => Error::new(CAPACITY, format!("gliner warm: {}", String::from(over))),
+            })?;
+        // The heads get the threshold a served call gives them, which
+        // picks the device heads' compacting path.
+        let (threshold, work) = (Some(schema.threshold()), &mut heads::Work::default());
         match &self.encoder {
             // No other encoder run: one whose status the heads' string
             // errors flatten cannot fail here.
             Backend::Table(table, _) if self.lora.is_none() => {
                 packed.check(&self.config, self.encoder.config(), schema.labels().len()).map_err(internal)?;
                 let states = table.warm(&packed)?;
-                self.heads_over(&packed, &states, None, &mut heads::Work::default()).map(drop).map_err(internal)
+                self.heads_over(&packed, &states, threshold, work).map(drop).map_err(internal)
             }
             Backend::Table(table, _) => {
                 table.warm(&packed)?;
-                self.score_packed(&packed, &schema).map(drop).map_err(internal)
+                self.score_packed_for(&packed, &schema, threshold, work).map(drop).map_err(internal)
             }
-            Backend::Cpu(_) => self.score_packed(&packed, &schema).map(drop).map_err(internal),
+            Backend::Cpu(_) => self.score_packed_for(&packed, &schema, threshold, work).map(drop).map_err(internal),
         }
     }
 }
+#[cfg(test)]
+thread_local! {
+    /// Test only: the threshold this thread's last core-bundle heads call
+    /// was given.
+    pub(crate) static HEADS_THRESHOLD: std::cell::Cell<Option<Option<f32>>> = const { std::cell::Cell::new(None) };
+}
+
 /// Stable logit-priority decoding. Nested mode allows containment but rejects
 /// crossing intervals and multiple labels on exactly the same interval.
 pub fn decode(candidates: Vec<Candidate>, schema: &ExtractionSchema) -> Vec<Candidate> {

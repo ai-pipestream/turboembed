@@ -366,3 +366,42 @@ fn a_failed_warm_run_is_returned_with_the_cores_status() {
         assert_eq!(err.code, turbo::status::DEVICE_UNAVAILABLE, "{sessions} sessions, run {runs} failed: {err:?}");
     }
 }
+
+/// The pass gives the core bundle's heads the threshold a served call
+/// gives them: on a device that threshold picks the heads' compacting
+/// path, which the pass then sets up before any call.
+#[test]
+fn the_warm_pass_gives_the_heads_a_served_calls_threshold() {
+    let model = Arc::new(model(1, 1));
+    crate::HEADS_THRESHOLD.with(|t| t.set(None));
+    model.warm().unwrap();
+    let warmed = crate::HEADS_THRESHOLD.with(|t| t.take());
+    assert_eq!(warmed, Some(Some(0.5)), "the pass's schema threshold");
+
+    let schema = ExtractionSchema::new(vec!["person".into()], 0.25, Decode::Flat).unwrap();
+    let doc = Document::new("Ann met Bob in Paris.");
+    let view = doc.require(&Key::<View>::DEFAULT).unwrap();
+    let (tokens, _) = word_tokens(view, false);
+    GlinerAnnotator::new(model, schema).annotate((view, &tokens, None)).unwrap();
+    let served = crate::HEADS_THRESHOLD.with(|t| t.take());
+    assert_eq!(served, Some(Some(0.25)), "a served call gives its schema's threshold too");
+}
+
+/// A session too short for any input refuses the pass as it refuses a
+/// served call: over a limit, `CAPACITY` on the wire, not `INTERNAL`.
+#[test]
+fn a_warm_pass_over_a_limit_is_capacity_as_a_served_call_is() {
+    let short = Arc::new(model_at(1, 4, 1));
+    let err = short.warm().unwrap_err();
+    assert_eq!(err.code, turbo::status::CAPACITY, "{err:?}");
+    assert!(err.message.contains("label prompt max_sequence limit: 4"), "{}", err.message);
+
+    let schema = ExtractionSchema::new(vec!["warm".into()], 0.5, Decode::Flat).unwrap();
+    let doc = Document::new("warm");
+    let view = doc.require(&Key::<View>::DEFAULT).unwrap();
+    let (tokens, _) = word_tokens(view, false);
+    let Err(served) = GlinerAnnotator::new(short, schema).annotate((view, &tokens, None)) else {
+        panic!("a served call fits no input either")
+    };
+    assert!(matches!(served, Error::OverLimit { max: 4, .. }), "{served}");
+}

@@ -98,17 +98,20 @@ impl<T> SessionRuns<T> {
     /// `execute` on an idle run, after waiting for one when none is idle.
     /// The run is idle again when `execute` returns or panics.
     pub fn with_run<R>(&self, execute: impl FnOnce(&mut T) -> R) -> R {
-        let index = {
-            let mut idle = self.idle.lock().unwrap_or_else(PoisonError::into_inner);
-            loop {
-                match idle.pop() {
-                    Some(index) => break index,
-                    None => idle = self.freed.wait(idle).unwrap_or_else(PoisonError::into_inner),
-                }
+        let taken = self.take();
+        self.runs[taken.index].with_run(execute)
+    }
+
+    /// An idle run's index, after waiting for one when none is idle; the
+    /// run is idle again when the guard drops.
+    fn take(&self) -> Taken<'_, T> {
+        let mut idle = self.idle.lock().unwrap_or_else(PoisonError::into_inner);
+        loop {
+            match idle.pop() {
+                Some(index) => return Taken { runs: self, index },
+                None => idle = self.freed.wait(idle).unwrap_or_else(PoisonError::into_inner),
             }
-        };
-        let _taken = Taken { runs: self, index };
-        self.runs[index].with_run(execute)
+        }
     }
 
     /// `execute` once on each run, stopping at the first error. Each run
@@ -117,21 +120,17 @@ impl<T> SessionRuns<T> {
     /// run as it would for any; a second caller of this waits until the
     /// first is done, so two never hold a share each and wait for the rest.
     pub fn with_every_run<E>(&self, mut execute: impl FnMut(&mut T) -> Result<(), E>) -> Result<(), E> {
-        fn rest<T, E>(
-            runs: &SessionRuns<T>,
-            left: usize,
-            execute: &mut dyn FnMut(&mut T) -> Result<(), E>,
-        ) -> Result<(), E> {
-            if left == 0 {
-                return Ok(());
-            }
-            runs.with_run(|run| {
-                execute(run)?;
-                rest(runs, left - 1, execute)
-            })
-        }
         let _every = self.every.lock().unwrap_or_else(PoisonError::into_inner);
-        rest(self, self.runs.len(), &mut execute)
+        // The guards, not the runs' locks, keep each run taken: one loop,
+        // not a frame a run, so any number of runs fits on the stack.
+        let mut taken = Vec::with_capacity(self.runs.len());
+        for _ in 0..self.runs.len() {
+            let run = self.take();
+            let ran = self.runs[run.index].with_run(&mut execute);
+            taken.push(run);
+            ran?;
+        }
+        Ok(())
     }
 }
 
@@ -277,6 +276,33 @@ mod tests {
             assert_eq!(got, Ok(Ok(())), "a caller of every run once never finished");
         }
         assert_eq!(runs.status(), SessionRunStatus { active: false, poisoned: false });
+    }
+
+    /// Every run once keeps no stack frame a run: twenty thousand runs on
+    /// a thread of 64 KiB.
+    #[test]
+    fn every_run_once_over_many_runs_fits_a_small_stack() {
+        const RUNS: u32 = 20_000;
+        let mut runs = SessionRuns::new(0u32);
+        for run in 1..RUNS {
+            runs.push(run);
+        }
+        let small = std::thread::Builder::new().stack_size(64 * 1024);
+        let (seen, status) = small
+            .spawn(move || {
+                let mut seen = 0u32;
+                runs.with_every_run(|_| {
+                    seen += 1;
+                    Ok::<(), ()>(())
+                })
+                .unwrap();
+                (seen, runs.status())
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        assert_eq!(seen, RUNS);
+        assert_eq!(status, SessionRunStatus { active: false, poisoned: false });
     }
 
     /// A run whose caller panicked is idle again, and reported poisoned.
