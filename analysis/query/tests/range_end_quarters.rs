@@ -60,12 +60,7 @@ fn a_range_ending_on_a_named_quarter_or_half_takes_it_in_whole() {
         ("between Q1 2020 and Q2 2020", Range, Some("2020-01-01"), Some("2020-07-01")),
         ("from Q1 2020 through Q3 2020", Range, Some("2020-01-01"), Some("2020-10-01")),
         ("from Q3 2020 to Q1 2021", Range, Some("2020-07-01"), Some("2021-04-01")),
-        (
-            "from the first quarter of 2020 to the second quarter of 2020",
-            Range,
-            Some("2020-01-01"),
-            Some("2020-07-01"),
-        ),
+        ("from the first quarter of 2020 to the second quarter of 2020", Range, Some("2020-01-01"), Some("2020-07-01")),
         ("from 2019 to Q2 2020", Range, Some("2019-01-01"), Some("2020-07-01")),
         ("from January 2020 to Q2 2020", Range, Some("2020-01-01"), Some("2020-07-01")),
         ("from 2019 H2 to 2020 H1", Range, Some("2019-07-01"), Some("2020-07-01")),
