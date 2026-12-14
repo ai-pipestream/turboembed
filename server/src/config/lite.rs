@@ -9,6 +9,7 @@ const FLAGS: [&str; 3] = ["--search-snapshot-sync", "--training-dir", "--vocabul
 /// Every known flag the light build accepts, each with an effect there.
 /// With the refused ones it covers `KNOWN_FLAGS` exactly, so a new flag
 /// fails the light build's tests until it is placed on one side.
+#[cfg(test)]
 const KEPT_FLAGS: [&str; 28] = [
     "--accept-terms",
     "--admin",
