@@ -29,7 +29,7 @@ struct InstanceSpan {
     int32_t n_fields;
 };
 
-__global__ inline void argmax_counts_kernel(const float *__restrict__ logits, int32_t n_tasks, int32_t n_classes,
+static __global__ void argmax_counts_kernel(const float *__restrict__ logits, int32_t n_tasks, int32_t n_classes,
                                             int32_t max_pos, int32_t *__restrict__ out_counts) {
     const int64_t t = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
     if (t >= n_tasks) return;
@@ -48,7 +48,7 @@ __global__ inline void argmax_counts_kernel(const float *__restrict__ logits, in
 /* One block (256 threads = 8 warps) per active (task, field) runs `k_steps`
  * of the count_lstm_v2 GRU starting from `field_vec [D]`, writing
  * `step_y[(out_base + t * n_fields + field_offset), D] = h + field_vec`. */
-__global__ __launch_bounds__(256) inline void gru_fields_kernel(const FieldJob *__restrict__ jobs,
+static __global__ __launch_bounds__(256) void gru_fields_kernel(const FieldJob *__restrict__ jobs,
                                                                 const float *__restrict__ fields,
                                                                 const float *__restrict__ pos_gi,
                                                                 const float *__restrict__ hh_w,
@@ -112,7 +112,7 @@ __global__ __launch_bounds__(256) inline void gru_fields_kernel(const FieldJob *
 
 /* Exact F32 multi-head self-attention across the `n_fields` tokens of each
  * instance (`1` warp of 32 threads per `(head, instance)`). */
-__global__ __launch_bounds__(32) inline void instance_mha_kernel(const float *__restrict__ qkv,
+static __global__ __launch_bounds__(32) void instance_mha_kernel(const float *__restrict__ qkv,
                                                                  const InstanceSpan *__restrict__ spans,
                                                                  int32_t num_inst, float *__restrict__ ctx,
                                                                  int32_t M_tr) {
@@ -128,7 +128,7 @@ __global__ __launch_bounds__(32) inline void instance_mha_kernel(const float *__
         for (int32_t i = 0; i < sp.n_fields; i++) {
             const size_t qi_row = (size_t)sp.q_start + (size_t)i;
             const float *q_i = qkv + qi_row * stride3 + h_off;
-            float top = -INFINITY;
+            float top = -CUDART_INF_F;
             for (int32_t j = 0; j < sp.n_fields; j++) {
                 const float *k_j = qkv + ((size_t)sp.q_start + (size_t)j) * stride3 + (size_t)M_tr + h_off;
                 float dot = 0.0f;
@@ -170,7 +170,7 @@ __device__ inline double warp_sum_f64(double v) {
 
 /* Post-norm residual + F64 LayerNorm (eps = 1e-5), matching Norm::apply in
  * analysis/relation/src/gliner2/heads.rs. 128 threads (4 warps) per row. */
-__global__ __launch_bounds__(128) inline void residual_layernorm_f64(float *__restrict__ x,
+static __global__ __launch_bounds__(128) void residual_layernorm_f64(float *__restrict__ x,
                                                                      const float *__restrict__ add,
                                                                      const float *__restrict__ weight,
                                                                      const float *__restrict__ bias, int32_t rows,
@@ -226,7 +226,7 @@ __global__ __launch_bounds__(128) inline void residual_layernorm_f64(float *__re
     }
 }
 
-__global__ inline void concat_two_rows(const float *__restrict__ a, int32_t ca, const float *__restrict__ b, int32_t cb,
+static __global__ void concat_two_rows(const float *__restrict__ a, int32_t ca, const float *__restrict__ b, int32_t cb,
                                        float *__restrict__ dst, int32_t rows) {
     const size_t total_cols = (size_t)ca + (size_t)cb;
     const size_t total = (size_t)rows * total_cols;
@@ -238,7 +238,7 @@ __global__ inline void concat_two_rows(const float *__restrict__ a, int32_t ca, 
     }
 }
 
-__global__ inline void build_gliner2_span_pairs(int32_t *__restrict__ pairs, int32_t n_words, int32_t max_width) {
+static __global__ void build_gliner2_span_pairs(int32_t *__restrict__ pairs, int32_t n_words, int32_t max_width) {
     const size_t mw = (size_t)max_width;
     const size_t total = (size_t)n_words * mw;
     const size_t stride = (size_t)blockDim.x * gridDim.x;

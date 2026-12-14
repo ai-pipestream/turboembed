@@ -70,7 +70,7 @@ __device__ inline void load_query_feature_chunk(const float *__restrict__ querie
 /* Fused tiled scorer over `num_pairs` index pairs `(a, b)` into `left [*, F]`
  * and `right [*, F]`, scored against `num_queries` folded query rows `[Q, F]`:
  *   val(p, q) = query_bias[q] + sum_{k=0..F-1} act(left[a, k] + right[b, k] + pair_bias[k]) * queries[q, k]
- * When `b < 0`, writes `-INFINITY` (used for GLiNER2 trailing invalid spans). */
+ * When `b < 0`, writes `-CUDART_INF_F` (used for GLiNER2 trailing invalid spans). */
 template <bool APPLY_RELU, bool WRITE_SCORES, bool QUERY_MAJOR>
 __global__ __launch_bounds__(256) void score_factored_pairs_kernel(
     const float *__restrict__ left, const float *__restrict__ right, const float *__restrict__ pair_bias,
@@ -133,7 +133,7 @@ __global__ __launch_bounds__(256) void score_factored_pairs_kernel(
                     const size_t idx = QUERY_MAJOR ? ((size_t)gq * (size_t)num_pairs + (size_t)gp)
                                                    : ((size_t)gp * (size_t)num_queries + (size_t)gq);
                     if (pair_ab[m].y < 0) {
-                        out_logits[idx] = -INFINITY;
+                        out_logits[idx] = -CUDART_INF_F;
                         if (WRITE_SCORES && out_scores) out_scores[idx] = 0.0f;
                     } else {
                         const float logit = acc[i];
