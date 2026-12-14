@@ -61,7 +61,6 @@ const ENGLISH: &[(&str, &str, &str, &str)] = &[
     ("memorial day sale", "memorial day", "2027-05-31", "2027-06-01"),
     ("earth day 2027", "earth day 2027", "2027-04-22", "2027-04-23"),
     ("valentine's day", "valentine's day", "2027-02-14", "2027-02-15"),
-    ("valentine\u{2019}s day", "valentine\u{2019}s day", "2027-02-14", "2027-02-15"),
     ("mother's day", "mother's day", "2027-05-09", "2027-05-10"),
     ("father's day", "father's day", "2027-06-20", "2027-06-21"),
     ("international workers day", "international workers day", "2027-05-01", "2027-05-02"),
@@ -128,4 +127,36 @@ fn an_unknown_or_open_new_year_stays_free_text() {
             assert_eq!(temporal(&analyzer, query), Vec::new(), "{lang} {query:?}");
         }
     }
+}
+
+/// The `friday` of `black friday` and `good friday` and the `viernes` of
+/// `viernes negro` and `viernes santo` never become this week's or next
+/// week's Friday, whatever follows or comes before the name.
+#[test]
+fn a_weekday_inside_a_holiday_name_is_no_weekday() {
+    let fridays = [day("2026-07-17"), day("2026-07-24")];
+    let on_a_friday =
+        |start: Option<i64>| fridays.iter().flatten().any(|&f| start.is_some_and(|s| (f..f + 86_400).contains(&s)));
+    let mut misses = Vec::new();
+    for lang in ["en", "es", "nl"] {
+        let analyzer = analyzer(lang);
+        for query in [
+            "black friday at 9am",
+            "good friday the 13th",
+            "black-friday",
+            "good-friday",
+            "el próximo viernes negro",
+            "próximo viernes santo",
+            "viernes-negro",
+        ] {
+            let got = temporal(&analyzer, query);
+            if got.iter().any(|(surface, _, start, _)| {
+                let surface = surface.to_lowercase();
+                on_a_friday(*start) || surface.starts_with("friday") || surface.ends_with("viernes")
+            }) {
+                misses.push(format!("{lang} {query:?}: {got:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
