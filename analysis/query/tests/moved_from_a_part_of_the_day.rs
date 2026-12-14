@@ -1,6 +1,6 @@
-//! `more than` and `less than N <unit> after <point>`, and `more than N
-//! <unit> before <point>`, move from the start of a part of a day when
-//! the point is one and the move is in hours, minutes or seconds, as `N
+//! `N <unit> after <point>`, `before` and `from`, bare or with `more than`
+//! or `less than`, move from the start of a part of a day when the point
+//! is one and the move is in hours, minutes or seconds, as `N
 //! <length> starting <part of a day>` does: `tomorrow morning` starts at
 //! 08:00 and `tonight` at 20:00. The query reads as one mention in both
 //! default profiles, and in Dutch, which shares the rules.
@@ -95,6 +95,23 @@ fn more_than_after_or_before_a_part_of_a_day_moves_from_the_start_of_the_part() 
     );
 }
 
+/// A bare move reads the same point, as `3 hours after tomorrow` reads
+/// the hour from 03:00.
+#[test]
+fn a_bare_move_from_a_part_of_a_day_starts_at_the_part() {
+    check(
+        &["en", "es"],
+        &[
+            ("3 hours after tomorrow morning", Range, at("2026-07-15T11:00"), at("2026-07-15T12:00")),
+            ("3 Hours After Tomorrow Morning", Range, at("2026-07-15T11:00"), at("2026-07-15T12:00")),
+            ("3 hours from tomorrow morning", Range, at("2026-07-15T11:00"), at("2026-07-15T12:00")),
+            ("3 hours before tomorrow morning", Range, at("2026-07-15T05:00"), at("2026-07-15T06:00")),
+            ("3 hours after monday morning", Range, at("2026-07-20T11:00"), at("2026-07-20T12:00")),
+            ("3 hours after tonight", Range, at("2026-07-14T23:00"), at("2026-07-15T00:00")),
+        ],
+    );
+}
+
 /// Spanish reads a bare move through the same rule, so `3 horas después
 /// de mañana por la mañana` is the hour from 11:00, as `3 horas después de
 /// mañana` is the hour from 03:00, and `esta noche` starts at 20:00.
@@ -116,6 +133,9 @@ fn dutch_more_and_less_than_move_the_same_way() {
         &[
             ("meer dan 3 uur na morgenochtend", Gt, at("2026-07-15T11:00"), None),
             ("minder dan 3 uur na morgenochtend", Range, at("2026-07-15T08:00"), at("2026-07-15T11:00")),
+            ("3 uur na morgenochtend", Range, at("2026-07-15T11:00"), at("2026-07-15T12:00")),
+            ("3 uur vanaf morgenochtend", Range, at("2026-07-15T11:00"), at("2026-07-15T12:00")),
+            ("3 uur voor morgenochtend", Range, at("2026-07-15T05:00"), at("2026-07-15T06:00")),
         ],
     );
 }
@@ -133,8 +153,10 @@ fn no_two_filters_share_a_word() {
             "less than 3 hours after next week morning",
             "less than 3 hours after tomorrow at dawn",
             "3 days after tomorrow morning",
-            "3 hours after tomorrow morning",
             "3 hours before tomorrow morning",
+            "3 hours from tomorrow morning to noon",
+            "3 hours after tomorrow, morning",
+            "3 uur vanaf morgenochtend tot 12:00",
         ] {
             let plan = analyzer.analyze(query).unwrap();
             for (i, a) in plan.filters.iter().enumerate() {
