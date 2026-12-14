@@ -10,7 +10,7 @@ const FLAGS: [&str; 3] = ["--search-snapshot-sync", "--training-dir", "--vocabul
 /// With the refused ones it covers `KNOWN_FLAGS` exactly, so a new flag
 /// fails the light build's tests until it is placed on one side.
 #[cfg(test)]
-const KEPT_FLAGS: [&str; 28] = [
+const KEPT_FLAGS: [&str; 29] = [
     "--accept-terms",
     "--admin",
     "--admin-bearer-token",
@@ -25,6 +25,7 @@ const KEPT_FLAGS: [&str; 28] = [
     "--catalog-index",
     "--catalog-prefetch",
     "--catalog-store",
+    "--catalog-user",
     "--config",
     "--http-listen",
     "--listen",
