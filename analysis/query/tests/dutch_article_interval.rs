@@ -42,13 +42,13 @@ fn rows(analyzer: &OnePassQueryAnalyzer, query: &str) -> (Vec<Row>, String) {
 }
 
 /// The reference is Tuesday 2026-07-14: last week starts on 2026-07-06.
-/// A range that ends at a relative period keeps that period's resolved
-/// start as its end (docs/grammar.md), so `tot de volgende week` ends on
-/// 2026-07-20, as `tot volgende week` and `to next week` do.
+/// A range that ends at a relative period takes in that whole period
+/// (docs/grammar.md, #4191), so `tot de volgende week` ends before
+/// 2026-07-27, as `tot volgende week` and `to next week` do.
 #[test]
 fn an_interval_with_articles_reads_as_one_range() {
-    let weeks = (local("2026-07-06"), local("2026-07-20"));
-    let years = (local("2025-01-01"), local("2027-01-01"));
+    let weeks = (local("2026-07-06"), local("2026-07-27"));
+    let years = (local("2025-01-01"), local("2028-01-01"));
     let cases = [
         ("van de vorige week tot de volgende week", "van de vorige week tot de volgende week", weeks, ""),
         ("van vorige week tot de volgende week", "van vorige week tot de volgende week", weeks, ""),
