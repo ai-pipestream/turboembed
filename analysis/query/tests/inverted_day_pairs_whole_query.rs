@@ -3,7 +3,8 @@
 //! (`between the 31st and the 2nd of next month`), another language's
 //! grammar reading a year after it (`del 31 al 2 de julio de 2026`), or
 //! a spelled first day (`del treinta y uno al dos de julio`). No filter
-//! overlaps the pair, in any profile, and its words stay free text. A
+//! overlaps the pair, in any profile, and its words stay free text (a
+//! stopword such as Spanish `uno` aside). A
 //! pair in order and one that names both months keep their readings.
 //! Reference: 2026-07-14.
 
@@ -52,11 +53,11 @@ fn an_inverted_pair_the_keep_cannot_see_reads_nothing() {
             ("del 31 al 2 de julio de 2026", &["31", "2", "julio", "2026"]),
             ("van 31 tot 2 juli 2026", &["31", "2", "juli", "2026"]),
             ("between 31 and 2 of july 2026", &["31", "2", "july", "2026"]),
-            ("del treinta y uno al dos de julio", &["treinta", "uno", "dos", "julio"]),
-            ("Del Treinta Y Uno Al Dos De Julio", &["Treinta", "Uno", "Dos", "Julio"]),
-            ("reunión del treinta y uno al dos de julio", &["reunión", "treinta", "uno", "dos"]),
+            ("del treinta y uno al dos de julio", &["treinta", "dos", "julio"]),
+            ("Del Treinta Y Uno Al Dos De Julio", &["Treinta", "Dos", "Julio"]),
+            ("reunión del treinta y uno al dos de julio", &["reunión", "treinta", "dos"]),
             ("del treinta al dos de julio", &["treinta", "dos", "julio"]),
-            ("del dos al uno de julio", &["dos", "uno", "julio"]),
+            ("del dos al uno de julio", &["dos", "julio"]),
         ] {
             let (got, free) = rows(&analyzer, query);
             if !got.is_empty() || !words.iter().all(|w| free.contains(w)) {

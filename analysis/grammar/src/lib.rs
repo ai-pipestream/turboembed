@@ -42,6 +42,7 @@ pub mod value;
 pub use annotator::{Found, GRAMMAR, GRAMMAR_MONEY, GRAMMAR_NUMBERS, GRAMMAR_PERCENTS, GrammarAnnotator};
 pub use dec::Dec;
 pub use engine::{Grammar, Mention, Output, Parser};
+pub use lang::en::time::range::inverted_day_pairs;
 pub use lang::en::unit::{ENGLISH_UNITS, EnglishUnits};
 pub use lang::en::{ENGLISH, ENGLISH_TIMES, English, EnglishTimes};
 pub use lang::es::unit::{SPANISH_UNITS, SpanishUnits};
