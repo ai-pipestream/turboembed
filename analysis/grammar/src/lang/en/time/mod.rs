@@ -248,6 +248,11 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     if ctx.has_skipped_address() {
         return false;
     }
+    // No reading touches a day range that runs backwards inside one month
+    // (`july 31-2`, `from july 31st to the 2nd`).
+    if range::touches_inverted_days(ctx, &range::ENGLISH_DAY_PAIRS) {
+        return false;
+    }
     let before = ctx.before().map(|p| ctx.word(p));
     let after = ctx.after().map(|a| ctx.word(a));
     // The weekday of `black friday`, `good-friday` or `ash wednesday` is no

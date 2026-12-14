@@ -273,6 +273,12 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     if ctx.has_skipped_address() {
         return false;
     }
+    // No reading touches a day range that runs backwards inside one month
+    // (`van 31 tot 2 juli`), as in the English and Spanish keeps.
+    let pairs = &crate::lang::en::time::range::DUTCH_DAY_PAIRS;
+    if crate::lang::en::time::range::touches_inverted_days(ctx, pairs) {
+        return false;
+    }
     let before = ctx.before().map(|p| ctx.word(p));
     let after = ctx.after().map(|a| ctx.word(a));
     // Not inside a run of numbers joined by hyphens or slashes: a phone
