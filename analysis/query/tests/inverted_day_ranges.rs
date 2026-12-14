@@ -1,0 +1,152 @@
+//! A day range inside one month whose first day is after its last (`del
+//! 31 al 2 de julio`, `july 31-2`, `van 31 tot 2 juli`) reads nothing in
+//! English, Spanish and Dutch: no range over eleven months, and no
+//! shorter reading of a part of it (`2 de julio`, `july 31`, `from july
+//! 31st`, `july`). Its words stay free text. Equal days and a range that
+//! names both months keep their readings. Reference: 2026-07-14.
+
+use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+
+fn analyzer(lang: &str) -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder()
+        .with_default_language(lang)
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap()
+}
+
+fn local(s: &str) -> i64 {
+    DateTime::parse(s).unwrap().local_seconds()
+}
+
+/// Each temporal filter as surface, comparison and bounds, then the free
+/// text.
+type Reading = (Vec<(String, QueryComparisonOp, Option<i64>, Option<i64>)>, String);
+
+fn reading(analyzer: &OnePassQueryAnalyzer, query: &str) -> Reading {
+    let plan = analyzer.analyze(query).unwrap();
+    let filters = plan
+        .filters
+        .iter()
+        .map(|f| match &f.payload {
+            StructuredFilterPayload::Temporal(t) => {
+                (f.surface.clone(), f.comparison, t.start_epoch_seconds, t.end_epoch_seconds)
+            }
+            other => panic!("{query}: {other:?}"),
+        })
+        .collect();
+    (filters, plan.free_text)
+}
+
+/// Every query that reads a filter, or whose free text differs.
+fn misses(lang: &str, rows: &[(&str, &str)]) -> Vec<String> {
+    let analyzer = analyzer(lang);
+    rows.iter()
+        .filter_map(|&(query, free)| {
+            let got = reading(&analyzer, query);
+            let want: Reading = (Vec::new(), free.to_owned());
+            (got != want).then(|| format!("{lang} {query:?}: got {got:?}, want {want:?}"))
+        })
+        .collect()
+}
+
+#[test]
+fn an_inverted_spanish_day_range_reads_nothing() {
+    let misses = misses(
+        "es",
+        &[
+            ("del 31 al 2 de julio", "31 2 julio"),
+            ("Del 31 Al 2 De Julio", "31 2 Julio"),
+            ("del 31 al 2 de julio.", "31 2 julio"),
+            ("del 31\nal 2 de julio", "31 2 julio"),
+            ("informes del 31 al 2 de julio", "informes 31 2 julio"),
+            ("de 31 a 2 de julio", "31 2 julio"),
+            ("desde 31 a 2 de julio", "31 2 julio"),
+            ("desde el 31 al 2 de julio", "31 2 julio"),
+            ("entre 31 y 2 de julio", "31 2 julio"),
+            ("del 30 al 2 de julio", "30 2 julio"),
+            ("julio 31 al 2", "julio 31 2"),
+            ("del 31 al 2 del próximo mes", "31 2 próximo mes"),
+        ],
+    );
+    assert!(misses.is_empty(), "\n{}", misses.join("\n"));
+}
+
+#[test]
+fn an_inverted_english_day_range_reads_nothing() {
+    let misses = misses(
+        "en",
+        &[
+            ("between 31 and 2 of july", "31 2 july"),
+            ("31 to 2 of july", "31 2 july"),
+            ("from 31st to 2nd of july", "31st 2nd july"),
+            ("from the 31st to the 2nd of july", "31st 2nd july"),
+            ("from 31 to 2 july", "31 2 july"),
+            ("july 31 to 2", "july 31 2"),
+            ("July 31 To 2", "July 31 2"),
+            ("july 31 through 2", "july 31 2"),
+            ("from july 31st to the 2nd", "july 31st 2nd"),
+            ("july 31-2", "july 31 2"),
+            ("july 31 - 2", "july 31 2"),
+            ("July 31-2, 2026", "July 31 2 2026"),
+            ("from the 31st to the 2nd", "31st 2nd"),
+        ],
+    );
+    assert!(misses.is_empty(), "\n{}", misses.join("\n"));
+}
+
+#[test]
+fn an_inverted_dutch_day_range_reads_nothing() {
+    let misses = misses(
+        "nl",
+        &[
+            ("van 31 tot 2 juli", "31 2 juli"),
+            ("31 tot 2 juli", "31 2 juli"),
+            ("van de 31e tot de 2e juli", "31e 2e juli"),
+            ("van 31 tot en met 2 juli", "31 2 juli"),
+            ("tussen 31 en 2 juli", "tussen 31 2 juli"),
+            ("juli 31 tot 2", "juli 31 2"),
+            ("juli 31 tot\n2", "juli 31 2"),
+        ],
+    );
+    assert!(misses.is_empty(), "\n{}", misses.join("\n"));
+}
+
+/// Equal days, forward days and a range naming both months keep their
+/// readings. A clock after the last day (`july 31 to 2 pm`) is no day pair:
+/// the date and the clock read as two filters.
+#[test]
+fn equal_forward_and_two_month_ranges_are_unchanged() {
+    let day = |d: &str| Some(local(&format!("2026-{d}T00:00")));
+    let range = |s: &str, a: &str, b: &str| (s.to_owned(), QueryComparisonOp::Range, day(a), day(b));
+    let clock = |s: &str, from: i64| (s.to_owned(), QueryComparisonOp::Range, Some(from), Some(from + 3_600));
+    let cases: &[(&str, &str, Reading)] = &[
+        ("es", "del 3 al 3 de julio", (vec![range("del 3 al 3 de julio", "07-03", "07-04")], String::new())),
+        ("es", "del 1 al 3 de julio", (vec![range("del 1 al 3 de julio", "07-01", "07-04")], String::new())),
+        (
+            "es",
+            "del 31 de julio al 2 de agosto",
+            (vec![range("del 31 de julio al 2 de agosto", "07-31", "08-03")], String::new()),
+        ),
+        ("en", "july 3 to 3", (vec![range("july 3 to 3", "07-03", "07-04")], String::new())),
+        ("en", "july 31 to august 2", (vec![range("july 31 to august 2", "07-31", "08-03")], String::new())),
+        ("en", "july 31 to 2 august", (vec![range("july 31 to 2 august", "07-31", "08-03")], String::new())),
+        ("en", "august 20 - 25", (vec![range("august 20 - 25", "08-20", "08-26")], String::new())),
+        ("en", "july 31 to 2 pm", (vec![range("july 31", "07-31", "08-01"), clock("2 pm", 14 * 3_600)], String::new())),
+        ("en", "july 31 and 2 tickets", (vec![range("july 31", "07-31", "08-01")], "2 tickets".to_owned())),
+        ("nl", "van 3 tot 3 juli", (vec![range("van 3 tot 3 juli", "07-03", "07-04")], String::new())),
+        (
+            "nl",
+            "van 31 juli tot 2 augustus",
+            (vec![range("van 31 juli tot 2 augustus", "07-31", "08-03")], String::new()),
+        ),
+    ];
+    let misses: Vec<String> = cases
+        .iter()
+        .filter_map(|(lang, query, want)| {
+            let got = reading(&analyzer(lang), query);
+            (&got != want).then(|| format!("{lang} {query:?}: got {got:?}, want {want:?}"))
+        })
+        .collect();
+    assert!(misses.is_empty(), "\n{}", misses.join("\n"));
+}
