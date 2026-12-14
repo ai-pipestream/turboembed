@@ -134,9 +134,6 @@ pub struct Parser {
     /// Rules whose first item is a word, by that word's lowercase form,
     /// sorted.
     by_word: Vec<(String, u16)>,
-    /// Per category, whether a node of it can be the first child, at any
-    /// depth, of a quantity or a percentage (one of those included).
-    quantity_leads: Vec<bool>,
     lexed: Lexed,
     chart: Chart,
     times: Interned,
@@ -178,25 +175,8 @@ impl Parser {
             }
         }
         by_word.sort();
-        let mut quantity_leads: Vec<bool> = (0..grammar.dims())
-            .map(|d| matches!(grammar.output(Dim(d)), Some(Output::Quantity | Output::Percent)))
-            .collect();
-        let mut grew = true;
-        while grew {
-            grew = false;
-            for r in rules {
-                if let Some(Item::Node { dim, .. }) = r.items.first()
-                    && quantity_leads[usize::from(r.dim.0)]
-                    && !quantity_leads[usize::from(dim.0)]
-                {
-                    quantity_leads[usize::from(dim.0)] = true;
-                    grew = true;
-                }
-            }
-        }
         Parser {
             grammar,
-            quantity_leads,
             by_dim,
             cycle_guard: cycles::guards(rules, usize::from(grammar.dims())),
             by_word,

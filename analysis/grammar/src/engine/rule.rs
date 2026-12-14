@@ -138,6 +138,11 @@ impl Lexicon {
         self.entries.iter().all(|entry| entry.dim.0 < dims)
     }
 
+    /// Every entry, sorted by word.
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }
@@ -297,6 +302,13 @@ pub trait Grammar: Send + Sync + 'static {
 
     /// How many categories the grammar has: every `Dim` it uses is below.
     fn dims(&self) -> u16;
+
+    /// The first category of a unit grammar's own, above those of the
+    /// number grammar it extends. A grammar with no units of its own has
+    /// none: the default is [`Grammar::dims`].
+    fn unit_dims_from(&self) -> u16 {
+        self.dims()
+    }
 
     /// The category every numeral lexeme seeds a node of, with a
     /// [`crate::Num`] value carrying [`crate::flag::DIGITS`].

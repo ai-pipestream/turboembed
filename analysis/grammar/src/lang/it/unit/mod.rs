@@ -34,6 +34,9 @@ impl Grammar for ItalianUnits {
     fn dims(&self) -> u16 {
         UNIT_DIMS
     }
+    fn unit_dims_from(&self) -> u16 {
+        NUMBER_DIMS
+    }
     fn numeral(&self) -> Dim {
         NUMERAL
     }

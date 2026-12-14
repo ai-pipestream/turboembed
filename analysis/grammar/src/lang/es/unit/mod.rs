@@ -34,6 +34,9 @@ impl Grammar for SpanishUnits {
     fn dims(&self) -> u16 {
         UNIT_DIMS
     }
+    fn unit_dims_from(&self) -> u16 {
+        NUMBER_DIMS
+    }
     fn numeral(&self) -> Dim {
         NUMERAL
     }
@@ -54,6 +57,14 @@ impl Grammar for SpanishUnits {
     }
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
         if output == Output::Number && kelvin_amount::<lexicon::Words>(SPANISH_UNITS.lexicon(), ctx, HEAT) {
+            return false;
+        }
+        // `y media` before the unit is the half of an hour: `a las 9 y
+        // media %`, `tres y media kilos`. A counted half follows its unit
+        // and agrees with it: `tres kilos y medio`.
+        if matches!(output, Output::Quantity | Output::Percent)
+            && (ctx.start..ctx.end.saturating_sub(2)).any(|i| ctx.word(i) == "y" && ctx.word(i + 1) == "media")
+        {
             return false;
         }
         if output != Output::Quantity {

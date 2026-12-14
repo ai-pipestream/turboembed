@@ -15,34 +15,6 @@ impl Parser {
         self.parse_lexed(text);
     }
 
-    /// Lexes `text` and says whether its parse can hold no quantity and
-    /// no percentage. A node's first child, at any depth, is a lexeme's
-    /// seed or a word its rule opens with; when no lexeme seeds a category
-    /// that can start a quantity or a percentage ([`Parser::new`] works
-    /// them out from the rules) and no word opens a rule of one, no such
-    /// node is built. The chart is left as it was.
-    ///
-    /// # Panics
-    ///
-    /// If the input exceeds the 32-bit byte-offset limit.
-    pub fn seeds_no_quantity(&mut self, text: &str) -> bool {
-        self.lex(text, std::iter::empty());
-        let rules = self.grammar.rules();
-        let leads = |dim: Dim| self.quantity_leads[usize::from(dim.0)];
-        (0..self.lexed.len()).all(|s| {
-            let w = self.lexed.word(s);
-            if self.lexed.lexemes[s].kind == Kind::Numeral {
-                return !leads(self.grammar.numeral());
-            }
-            let lo = self.by_word.partition_point(|(k, _)| k.as_str() < w);
-            self.grammar.lexicon().lookup(w).iter().all(|e| !leads(e.dim))
-                && self.by_word[lo..]
-                    .iter()
-                    .take_while(|(k, _)| k == w)
-                    .all(|&(_, r)| !leads(rules[usize::from(r)].dim))
-        })
-    }
-
     pub(crate) fn lex(&mut self, text: &str, breaks: impl Iterator<Item = usize>) {
         assert!(u32::try_from(text.len()).is_ok(), "text exceeds the byte-offset limit");
         self.lexed.lex_with_breaks(text, &self.grammar.style(), self.grammar.words(), breaks);

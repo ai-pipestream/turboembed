@@ -32,6 +32,7 @@ use turbo_analysis_layers::{
 use crate::dec::Dec;
 use crate::engine::{Grammar, Mention, Output, Parser};
 use crate::lang::en::unit::ENGLISH_UNITS;
+use crate::quantity_words::QuantityWords;
 use crate::unit::{CurrencyUnit, Unit};
 use crate::value::Value;
 
@@ -155,20 +156,9 @@ impl GrammarAnnotator {
         Ok(if found.quantities.is_empty() { found.percents } else { merge(&found.percents, &found.quantities) })
     }
 
-    /// Whether `text` holds no quantity and no percentage, found by
-    /// lexing it alone ([`Parser::seeds_no_quantity`]): then
-    /// [`Self::find_quantities`] finds nothing in it.
-    ///
-    /// # Panics
-    ///
-    /// When `text` is longer than `u32::MAX` bytes.
-    pub fn reads_no_quantity(&self, text: &str) -> bool {
-        let mut parser = self.pool.lock().ok().and_then(|mut p| p.pop()).unwrap_or_else(|| Parser::new(self.grammar));
-        let none = parser.seeds_no_quantity(text);
-        if let Ok(mut pool) = self.pool.lock() {
-            pool.push(parser);
-        }
-        none
+    /// The grammar's number and unit words, for a check before a parse.
+    pub fn quantity_words(&self) -> QuantityWords {
+        QuantityWords::of(self.grammar)
     }
 
     /// Parses `text` with a pooled parser and hands it to `read` with an

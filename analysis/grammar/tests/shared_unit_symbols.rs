@@ -6,8 +6,7 @@
 //! - a symbol whose SI prefix is told by its case reads only as written
 //!   in that table (`MW`, never `mW`);
 //! - [`GrammarAnnotator::find_quantities`] gives the layer the full step
-//!   writes under [`GRAMMAR_PERCENTS`], and nothing where
-//!   [`GrammarAnnotator::reads_no_quantity`] says so.
+//!   writes under [`GRAMMAR_PERCENTS`].
 
 use std::path::PathBuf;
 
@@ -94,8 +93,7 @@ fn inputs(lang: &str) -> Vec<String> {
 }
 
 #[test]
-fn quantities_alone_are_the_full_steps_and_the_skip_check_loses_none() {
-    let mut skipped = 0usize;
+fn quantities_alone_are_the_full_steps() {
     for ((lang, grammar), (_, step)) in grammars().into_iter().zip(grammars()) {
         // The Dutch step fails the whole document on `nulde` (#4184).
         let texts: Vec<String> = inputs(lang).into_iter().filter(|t| !(lang == "Dutch" && t == "nulde")).collect();
@@ -110,15 +108,8 @@ fn quantities_alone_are_the_full_steps_and_the_skip_check_loses_none() {
             let alone = grammar.find_quantities(text, ViewId::SOURCE).unwrap();
             let full = doc.get_key(&GRAMMAR_PERCENTS).unwrap();
             assert_eq!(quantities(text, &alone), quantities(text, full), "{lang}: {text}");
-            if grammar.reads_no_quantity(text) {
-                skipped += 1;
-                assert_eq!(alone.len(), 0, "{lang}: {text}");
-            }
             read += usize::from(!alone.is_empty());
         }
         assert!(read > 0, "{lang}: no input with a quantity");
     }
-    // The Italian and Portuguese inputs all hold a quantity; the others
-    // give the check texts to skip.
-    assert!(skipped > 0, "the check skipped no input");
 }
