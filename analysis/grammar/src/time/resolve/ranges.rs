@@ -12,6 +12,7 @@ use super::dates::{Choice, DateTimex, Dated, dates, plus, relative};
 use super::points::{at, point_timex, shift};
 use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
+mod moved;
 mod yearless;
 
 pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Resolved> {
@@ -378,18 +379,30 @@ fn clock_range(start: &Point, end: &Point, now: DateTime) -> Option<(TimeKind, T
     Some((TimeKind::DateTimeRange, grain, out))
 }
 
-/// `from now until 3 min later`: now to a shifted now.
+/// `from now until 3 min later`: now to a shifted now. `less than 3
+/// hours after today` starts at today's 00:00 instead.
 fn now_to_shift(start: &Point, end: &Point, now: DateTime) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
-    if start.time != TimeOfDay::Now || end.time != TimeOfDay::Now || !start.shift.is_zero() || end.shift.millis() < 0 {
+    if end.time != TimeOfDay::Now || end.shift.millis() < 0 {
         return None;
     }
     let b = shift(now, &end.shift)?;
-    if b < now {
+    let today = Point::date(DateSpec::Rel { grain: TimeGrain::Day, n: 0 });
+    let (a, start_timex, length) = if start.time == TimeOfDay::Now && start.shift.is_zero() {
+        (now, TimexPoint { date: TimexDate::Present, time: TimexTime::None }, end.shift)
+    } else if *start == today {
+        let a = DateTime::midnight(now.date());
+        let time = TimexTime::Clock { hour: 0, minute: 0, second: 0, shown: end.shift.shown() };
+        let start_timex = TimexPoint { date: TimexDate::day(a.date()), time };
+        (a, start_timex, clock_duration(b.local_seconds() - a.local_seconds())?)
+    } else {
+        return None;
+    };
+    if b < a {
         return None;
     }
     let end_timex = TimexPoint { date: TimexDate::day(b.date()), time: TimexTime::seconds(b.second_of_day()) };
-    let timex = Timex::Range(TimexPoint { date: TimexDate::Present, time: TimexTime::None }, end_timex, end.shift);
-    let span = Some(Span::Range(Some(Instant::DateTime(now)), Some(Instant::DateTime(b))));
+    let timex = Timex::Range(start_timex, end_timex, length);
+    let span = Some(Span::Range(Some(Instant::DateTime(a)), Some(Instant::DateTime(b))));
     let grain = super::points::grain(end)?;
     Some((TimeKind::DateTimeRange, grain, vec![Moment { timex, span, future: true, first: true }]))
 }
@@ -403,6 +416,9 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
         return None;
     }
     let grain = super::points::grain(start)?;
+    if !start.shift.is_zero() {
+        return moved::moved_for(start, length, grain, now);
+    }
     match (start.date, start.time) {
         (DateSpec::None, TimeOfDay::Clock(c)) => {
             let (hours, n) = c.hours();
