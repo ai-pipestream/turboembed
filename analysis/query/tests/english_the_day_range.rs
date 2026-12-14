@@ -47,6 +47,13 @@ fn the_day_to_the_day_of_a_month_is_one_range() {
         ("the 1st to the 3rd of july", "the 1st to the 3rd of july", "", "2026-07-01", "2026-07-04"),
         ("from the 1st to 3rd of july", "from the 1st to 3rd of july", "", "2026-07-01", "2026-07-04"),
         ("from 1st to the 3rd of july", "from 1st to the 3rd of july", "", "2026-07-01", "2026-07-04"),
+        // Each article slot of the day-to-day rules is pinned: a bare
+        // first day with `of` and `in`, and `in` with only the leading
+        // article or with `from`.
+        ("1st to the 3rd of july", "1st to the 3rd of july", "", "2026-07-01", "2026-07-04"),
+        ("1st to the 3rd in august", "1st to the 3rd in august", "", "2026-08-01", "2026-08-04"),
+        ("the 1st to the 3rd in august", "the 1st to the 3rd in august", "", "2026-08-01", "2026-08-04"),
+        ("from the 1st to the 3rd in august", "from the 1st to the 3rd in august", "", "2026-08-01", "2026-08-04"),
         ("From The 10th To The 15th Of August", "From The 10th To The 15th Of August", "", "2026-08-10", "2026-08-16"),
         (
             "from the 1st through the 3rd of july",
