@@ -369,6 +369,10 @@ pub(super) fn expand<'a>(step_names: &[&'a str], cx: Option<&EmbedContext>) -> R
 /// and where the span step writes.
 pub(super) struct Plan {
     pub(super) group: Arc<HeadGroup>,
+    /// The entity instance the BIO entity step writes: the default one, or
+    /// `TAGGER_ENTITIES_INSTANCE` when consensus entity merging writes the
+    /// default layer.
+    pub(super) entities: &'static str,
     /// The entity instance the span step writes: the default one, or
     /// [`SPANS_INSTANCE`] when another step writes the default.
     pub(super) spans: &'static str,
@@ -406,14 +410,17 @@ pub(super) fn plan(cx: Option<&EmbedContext>, step_names: &[&str], who: &str) ->
             "turbo-tagger:sentences reads the source view: drop the normalizer steps",
         ));
     }
+    let has_rule_entities = step_names.iter().copied().any(super::rule_entities::is_rule_entities_step);
     let rule_entities = step_names.iter().find(|n| RULE_ENTITIES.contains(n));
-    if let (true, Some(rule)) = (has(HeadStep::Entities), rule_entities) {
+    if !has_rule_entities && let (true, Some(rule)) = (has(HeadStep::Entities), rule_entities) {
         return Err(ambiguous_output(rule, HeadStep::Entities.name(), Entities::ID));
     }
     let cx = cx.expect("embed context resolved");
     let group = cx.head_group(&steps, who)?;
-    let spans = if has(HeadStep::Entities) || rule_entities.is_some() { SPANS_INSTANCE } else { "" };
-    Ok(Some(Plan { group, spans, learned_sentences: has(HeadStep::Sentences) }))
+    let entities = if has_rule_entities { super::rule_entities::TAGGER_ENTITIES_INSTANCE } else { "" };
+    let spans =
+        if has_rule_entities || has(HeadStep::Entities) || rule_entities.is_some() { SPANS_INSTANCE } else { "" };
+    Ok(Some(Plan { group, entities, spans, learned_sentences: has(HeadStep::Sentences) }))
 }
 
 /// Adds the head step `name` to `builder`, when it is one.

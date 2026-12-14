@@ -19,5 +19,7 @@ mod refusals;
 mod registered;
 #[path = "import/spm.rs"]
 mod spm;
+#[path = "import/tied.rs"]
+mod tied;
 #[path = "import/tiny.rs"]
 mod tiny;

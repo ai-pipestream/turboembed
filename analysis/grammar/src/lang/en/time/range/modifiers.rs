@@ -94,9 +94,17 @@ pub(in crate::lang) fn b_within_unit_dur(v: &[Value], c: &Ctx<'_>) -> Option<Val
 /// `2 weeks starting May 20th`, `for 3 days from today`, and `for 2
 /// hours starting tomorrow`, which runs from tomorrow's 00:00.
 pub(in crate::lang) fn b_for(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    for_range(v, c, false)
+}
+
+pub(super) fn b_for_clock(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    for_range(v, c, true)
+}
+
+fn for_range(v: &[Value], c: &Ctx<'_>, clock_only: bool) -> Option<Value> {
     let length = duration_of(c, &v[0])?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
-    if !modifier.is_none() || !point.shift.is_zero() {
+    if !modifier.is_none() || !point.shift.is_zero() || (clock_only && !matches!(point.time, TimeOfDay::Clock(_))) {
         return None;
     }
     emit(c, TimeValue::range(Range::For { start: length_start(point, &length)?, length }))
@@ -191,6 +199,21 @@ pub(in crate::lang) fn b_since(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 pub(in crate::lang) fn b_until(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::Until)
+}
+
+/// The query builder for `until`, `till`, `hasta` and `tot`: a whole period
+/// named from the reference (`until next week`, `hasta mañana`) is taken in
+/// up to its end, as a range ending there is. Any other point stays a bound
+/// at its start (`until july 20`, `until the start of next week`), as the
+/// document grammar reads every one of them.
+pub(in crate::lang) fn b_until_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let TimeValue::Point { point, modifier, clip } = tval(c, v.last()?)? else { return None };
+    let period = matches!(point.date, DateSpec::Rel { .. } | DateSpec::Fortnight { .. })
+        && point.time == TimeOfDay::None
+        && point.shift.is_zero()
+        && modifier.portion == Portion::Whole
+        && !clip;
+    relate(c, v.last()?, if period { Relation::Until } else { Relation::Before })
 }
 
 fn is_possessive_mark(c: char) -> bool {

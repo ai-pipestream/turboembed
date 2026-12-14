@@ -153,6 +153,48 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("range_for_from", RANGE, &[word("for"), node(DUR), opt_word(","), word("from"), node(DPOINT)], b_for),
     rr("trange_from_for", RANGE, &[word("from"), node(TPOINT), word("for"), node(DUR)], b_from_clock_for),
     rr("trange_for_from", RANGE, &[word("for"), node(DUR), word("from"), node(TPOINT)], b_for_from_clock),
+    rr(
+        "clock_working_dur_pair",
+        CLOCK_WORKING_DUR,
+        &[node(DUR), opt_word(","), opt_word("and"), node(DUR)],
+        b_clock_working_dur,
+    ),
+    rr(
+        "clock_working_dur_triple",
+        CLOCK_WORKING_DUR,
+        &[node(DUR), opt_word(","), opt_word("and"), node(DUR), opt_word(","), opt_word("and"), node(DUR)],
+        b_clock_working_dur,
+    ),
+    rr(
+        "trange_from_for_clock_working",
+        RANGE,
+        &[word("from"), node(TPOINT), word("for"), node(CLOCK_WORKING_DUR)],
+        b_from_clock_for,
+    ),
+    rr(
+        "trange_for_clock_working_from",
+        RANGE,
+        &[word("for"), node(CLOCK_WORKING_DUR), word("from"), node(TPOINT)],
+        b_for_from_clock,
+    ),
+    rr(
+        "range_for_clock_working_from",
+        RANGE,
+        &[word("for"), node(CLOCK_WORKING_DUR), opt_word(","), word("from"), node(DPOINT)],
+        b_for_clock,
+    ),
+    rr(
+        "range_clock_working_starting",
+        RANGE,
+        &[node(CLOCK_WORKING_DUR), word("starting"), opt_word("from"), opt_word("on"), node(DPOINT)],
+        b_for_clock,
+    ),
+    rr(
+        "range_clock_working_beginning",
+        RANGE,
+        &[node(CLOCK_WORKING_DUR), word("beginning"), opt_word("on"), node(DPOINT)],
+        b_for_clock,
+    ),
     rr("range_date_for", RANGE, &[node(DATE), node(RANGE)], b_date_trange),
     rr(
         "moded_no_less_after",
