@@ -383,8 +383,9 @@ async fn with_no_delay_every_call_runs_as_it_always_has() {
     }
 }
 
-/// Token rows and a call with its own int8 ranges run alone even on a
-/// batching model: they take a session directly, with no window.
+/// Token rows and a call naming a code output (`vectors_ubinary`, coded
+/// from an F32 run of its own) run alone even on a batching model: they
+/// take a session directly, with no window.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn calls_that_cannot_join_run_unbatched() {
     let s = serve_model(&tiny(), 1, 0, vec![batching(Duration::from_secs(5))]).await;
@@ -402,6 +403,18 @@ async fn calls_that_cannot_join_run_unbatched() {
     let out = k.model_infer(tokens).await.unwrap().into_inner();
     assert_eq!(out.outputs[0].shape[0], 1);
     assert!(started.elapsed() < Duration::from_secs(4), "token rows wait for no window");
+    let mut coded = embed("coded", &["one"], &[]);
+    coded.outputs = ["vectors", "vectors_ubinary"]
+        .map(|n| turbo_kserve::proto::model_infer_request::InferRequestedOutputTensor {
+            name: n.into(),
+            ..Default::default()
+        })
+        .to_vec();
+    let started = Instant::now();
+    let out = k.model_infer(coded).await.unwrap().into_inner();
+    let names: Vec<&str> = out.outputs.iter().map(|o| o.name.as_str()).collect();
+    assert_eq!(names, ["vectors", "vectors_ubinary"]);
+    assert!(started.elapsed() < Duration::from_secs(4), "a coded call waits for no window");
     assert_eq!(s.batching_queued_rows(NAME).unwrap(), 0);
     assert!(!s.metrics().contains("turbo_kserve_model_batch_requests"));
     s.stop().await;

@@ -18,6 +18,8 @@ mod certs;
 mod chunks;
 #[path = "json_edge/cohere_embed.rs"]
 mod cohere_embed;
+#[path = "json_edge/cohere_one_run.rs"]
+mod cohere_one_run;
 #[path = "common/mod.rs"]
 mod common;
 #[path = "json_edge/guards.rs"]

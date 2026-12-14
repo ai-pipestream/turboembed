@@ -88,6 +88,21 @@ async fn temporal_signs_in_original_source() {
         ("en", "a !>= =2016", &[("=2016", Plain, "range")]),
         ("en", "< =2016>", &[("< =2016", Until, "lt")]),
         ("en", "status > http://x.example/y 2016", &[("2016", Plain, "range")]),
+        ("en", "status > https://x.example/a?b=2016 tomorrow", &[("tomorrow", Plain, "range")]),
+        ("en", "a  https://x.example/a?b=2016 tomorrow", &[("tomorrow", Plain, "range")]),
+        ("es", "fecha  https://x.example/a?b=2016 mañana", &[("mañana", Plain, "range")]),
+        ("en", "a www.x.example/2016 tomorrow", &[("tomorrow", Plain, "range")]),
+        ("en", "a https://x.example/a?t=2026-07-14T15:00 tomorrow", &[("tomorrow", Plain, "range")]),
+        ("en", "a https://x.example/2016-07-14 x", &[][..]),
+        ("en", "a https://x.example/a?b=2016 2017", &[("2017", Plain, "range")]),
+        ("en", "a https://x.example/july 14 2026", &[("2026", Plain, "range")]),
+        ("en", "a https://x.example/Q3 2024", &[("2024", Plain, "range")]),
+        ("en", "Q3 2024://x", &[("Q3", Plain, "range")]),
+        ("en", "july 2026://x", &[("july", Plain, "range")]),
+        ("es", "fecha https://x.example/la mañana", &[("mañana", Plain, "range")]),
+        ("en", "a https://x.example/from 2016 to 2017", &[("2016 to 2017", Plain, "range")]),
+        ("en", "a https://x.example> 2016", &[("2016", Plain, "range")]),
+        ("en", "a https://x.example/not >= monday", &[(">= monday", Since, "gte")]),
         ("es", "<td class=\"c 5\">el lunes</td>", &[("lunes", Plain, "range")]),
         ("es", "<td class=\"c 5\">el lunes y mañana</td>", &[("lunes", Plain, "range"), ("mañana", Plain, "range")]),
         ("es", "fecha > el http://x.example/y lunes", &[("lunes", Plain, "range")]),
@@ -98,6 +113,23 @@ async fn temporal_signs_in_original_source() {
         ("en", "status > the\n2016", &[("2016", Plain, "range")]),
         ("es", "fecha > http://x.example/y el lunes", &[("lunes", Plain, "range")]),
         ("en", "status \u{2265} http://x.example/y 2016", &[("2016", Plain, "range")]),
+        // A skipped address chunk does not bridge two times into one
+        // mention; the controls without a skipped chunk keep their rows.
+        (
+            "en",
+            "meet at 3pm https://x.example/a?b=2016 tomorrow",
+            &[("3pm", Plain, "range"), ("tomorrow", Plain, "range")],
+        ),
+        (
+            "en",
+            "meet at 3pm x.example/a?b=2016 tomorrow",
+            &[("3pm", Plain, "range"), ("=2016", Plain, "range"), ("tomorrow", Plain, "range")],
+        ),
+        (
+            "en",
+            "meet at 3pm gap 2016 tomorrow",
+            &[("3pm", Plain, "range"), ("2016", Plain, "range"), ("tomorrow", Plain, "range")],
+        ),
         // After a one-character sign too, an article and a quantity leave
         // the weekday plain, and a clock that ends the clause bounds it.
         ("es", "avance del lunes \u{2264} las 3 km", &[("lunes", Plain, "range")]),

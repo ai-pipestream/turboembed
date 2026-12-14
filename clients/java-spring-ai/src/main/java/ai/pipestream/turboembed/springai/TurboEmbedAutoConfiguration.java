@@ -4,6 +4,7 @@ import ai.pipestream.turboembed.TurboAnalyzer;
 import ai.pipestream.turboembed.TurboEmbedOptions;
 import ai.pipestream.turboembed.TurboRerankOptions;
 import ai.pipestream.turboembed.TurboSession;
+import ai.pipestream.turboembed.TurboSessionOptions;
 import inference.GRPCInferenceServiceGrpc;
 import io.grpc.CallOptions;
 import io.grpc.Channel;
@@ -99,13 +100,19 @@ public class TurboEmbedAutoConfiguration {
     public TurboEmbedEmbeddingModel turboEmbedEmbeddingModel(
             TurboEmbedProperties props, ObjectProvider<ManagedGrpcChannel> channelProvider) {
         requireOne(props.getBundlePath(), props.getModelName(), "bundle-path", "model-name");
+        Integer maxBatch = positiveWhenSet(props.getMaxBatch(), "max-batch");
         if (isSet(props.getBundlePath())) {
-            TurboSession session = TurboSession.open(props.getBundlePath());
-            return TurboEmbedEmbeddingModel.inProcess(session, TurboEmbedOptions.DEFAULT, true);
+            TurboSession session = openSession(props.getBundlePath(), maxBatch);
+            try {
+                return TurboEmbedEmbeddingModel.inProcess(session, TurboEmbedOptions.DEFAULT, true, maxBatch);
+            } catch (RuntimeException e) {
+                session.close();
+                throw e;
+            }
         }
         ManagedGrpcChannel managed = channelProvider.getObject();
         return TurboEmbedEmbeddingModel.remote(
-                GRPCInferenceServiceGrpc.newBlockingStub(managed.channel()), null, props.getModelName(), 0);
+                GRPCInferenceServiceGrpc.newBlockingStub(managed.channel()), null, props.getModelName(), 0, maxBatch);
     }
 
     @Bean(destroyMethod = "close")
@@ -114,13 +121,19 @@ public class TurboEmbedAutoConfiguration {
     public TurboEmbedReranker turboEmbedReranker(
             TurboEmbedProperties props, ObjectProvider<ManagedGrpcChannel> channelProvider) {
         requireOne(props.getRerankBundlePath(), props.getRerankModelName(), "rerank-bundle-path", "rerank-model-name");
+        Integer maxBatch = positiveWhenSet(props.getRerankMaxBatch(), "rerank-max-batch");
         if (isSet(props.getRerankBundlePath())) {
-            TurboSession session = TurboSession.open(props.getRerankBundlePath());
-            return TurboEmbedReranker.inProcess(session, TurboRerankOptions.DEFAULT, true);
+            TurboSession session = openSession(props.getRerankBundlePath(), maxBatch);
+            try {
+                return TurboEmbedReranker.inProcess(session, TurboRerankOptions.DEFAULT, true, maxBatch);
+            } catch (RuntimeException e) {
+                session.close();
+                throw e;
+            }
         }
         ManagedGrpcChannel managed = channelProvider.getObject();
         return TurboEmbedReranker.remote(
-                GRPCInferenceServiceGrpc.newBlockingStub(managed.channel()), props.getRerankModelName());
+                GRPCInferenceServiceGrpc.newBlockingStub(managed.channel()), props.getRerankModelName(), maxBatch);
     }
 
     @Bean(destroyMethod = "close")
@@ -148,6 +161,24 @@ public class TurboEmbedAutoConfiguration {
             throw new IllegalStateException(
                     PREFIX + pathKey + " and " + PREFIX + nameKey + " name one model twice; set one of them");
         }
+    }
+
+    /**
+     * Opens a bundle at the model's shape, or with {@code maxBatch} rows a run. The engine refuses
+     * a {@code maxBatch} over the model's at open, so a bad setting fails at startup.
+     */
+    private static TurboSession openSession(Path bundle, Integer maxBatch) {
+        if (maxBatch == null) {
+            return TurboSession.open(bundle);
+        }
+        return TurboSession.open(bundle, TurboSessionOptions.DEFAULT.withShape(maxBatch, 0));
+    }
+
+    private static Integer positiveWhenSet(Integer value, String key) {
+        if (value != null && value <= 0) {
+            throw new IllegalStateException(PREFIX + key + " must be positive: " + value);
+        }
+        return value;
     }
 
     private static boolean isSet(Path path) {

@@ -271,14 +271,59 @@ fn compared_duration(c: &Ctx<'_>) -> bool {
     if crate::time::comparison_cue(&words).is_some() {
         return true;
     }
-    matches!(
+    if matches!(
         words.as_slice(),
         [.., "than"]
             | [.., "within"]
             | [.., "within", "next"]
             | [.., "within", "the", "next"]
             | [.., "más" | "mas" | "menos", "de"]
-    )
+    ) {
+        return true;
+    }
+    // An unrecognized negated comparative (`no fewer`, `not higher`,
+    // spaced or joined) heads the duration without a comparison the
+    // table knows. It stays two readings, like the spaced forms the
+    // query layer keeps apart, and its words are not dropped into a
+    // moved end.
+    unrecognized_negated_comparative(&words)
+}
+
+/// A comparative word an unrecognized `no`/`not` head can carry.
+/// Recognized heads refuse the move before this list is asked, and
+/// ordinary `no`/`not` prose (`no meetings`) is no comparative.
+fn unrecognized_negated_comparative(words: &[&str]) -> bool {
+    let Some(first) = words.first() else { return false };
+    let joined = first.to_ascii_lowercase();
+    let Some((_, rest)) = joined
+        .strip_prefix("not")
+        .map(|rest| ("not", rest))
+        .or_else(|| joined.strip_prefix("no").map(|rest| ("no", rest)))
+    else {
+        return false;
+    };
+    let trimmed = rest.trim_start_matches(['\u{200b}', '\u{2060}', '\u{feff}', '-']);
+    let comparative = if trimmed.is_empty() { words.get(1).copied().unwrap_or_default() } else { trimmed };
+    comparative.bytes().all(|b| b.is_ascii_alphabetic())
+        && matches!(
+            comparative.to_ascii_lowercase().as_str(),
+            "above"
+                | "below"
+                | "earlier"
+                | "exceeding"
+                | "fewer"
+                | "greater"
+                | "higher"
+                | "larger"
+                | "later"
+                | "less"
+                | "longer"
+                | "more"
+                | "over"
+                | "shorter"
+                | "smaller"
+                | "under"
+        )
 }
 
 /// A point moved from another: `3 days after January 12th`, `two weeks
