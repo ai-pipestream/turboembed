@@ -403,6 +403,14 @@ where they choose a reading:
   is after 05:00. Days from a clock with no date name no day, so `3 days
   after 5pm` and `más de 3 días después de las 5` stay a length and a
   bound. `N minutes from <day>` keeps its two mentions.
+- `more than` and `less than N hours after <day> <part of a day>`, and
+  `more than N hours before` one, move from the start of the part, at
+  the hours the part has when it stands alone, as `N hours starting
+  <part of a day>` does: `less than 3 hours after tomorrow morning` is
+  2026-07-15 08:00 to 11:00, `more than 3 hours after tonight` is after
+  2026-07-14 23:00, and Dutch `meer dan 3 uur na morgenochtend` is after
+  2026-07-15 11:00. A move in days from a part of a day is not read this
+  way.
 - A length of any unit starting at a part of a day runs from the start
   of that part, at the hours the part has when it stands alone:
   `for 2 hours starting tomorrow morning` is 2026-07-15 08:00 to 10:00,

@@ -120,13 +120,16 @@ fn length_start(point: Point, length: &Duration) -> Option<Point> {
 
 /// `point` moved by `d`, or `None` when the move has no start. A day,
 /// one already moved by whole days (`2 days ago`) included, moves from its
-/// 00:00 when `d` counts hours, minutes or seconds (`length_start`); a
+/// 00:00 when `d` counts hours, minutes or seconds, and a part of a day
+/// moves by those units from the start of the part (`length_start`); a
 /// clock or `now` moves from itself. A clock with no date moves only by
 /// clock units: `3 days after 5pm` names no day.
 pub(in crate::lang) fn moved_point(point: Point, d: &Duration) -> Option<Point> {
     let clock_length = d.parts().iter().any(|(unit, _)| unit.is_clock());
+    let whole_days = point.shift.parts().iter().all(|(unit, _)| !unit.is_clock());
     let start = match point.time {
-        TimeOfDay::None if point.date.is_day() && point.shift.parts().iter().all(|(unit, _)| !unit.is_clock()) => {
+        TimeOfDay::None if point.date.is_day() && whole_days => length_start(point, d)?,
+        TimeOfDay::Part(_) if whole_days && d.parts().iter().all(|(unit, _)| unit.is_clock()) => {
             length_start(point, d)?
         }
         TimeOfDay::None if point.date != DateSpec::None && point.shift.is_zero() && !clock_length => point,
