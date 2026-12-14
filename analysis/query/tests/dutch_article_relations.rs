@@ -8,6 +8,8 @@ use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, Struc
 
 /// The surface, comparison, bounds and relation of each temporal filter.
 type Row = (String, QueryComparisonOp, Option<i64>, Option<i64>, Relation);
+/// A query and the one filter it should read.
+type Case = (&'static str, &'static str, QueryComparisonOp, Option<i64>, Option<i64>, Relation);
 
 fn analyzer(lang: &str) -> OnePassQueryAnalyzer {
     OnePassQueryAnalyzer::builder()
@@ -37,20 +39,32 @@ fn rows(analyzer: &OnePassQueryAnalyzer, query: &str) -> Vec<Row> {
 
 #[test]
 fn a_relation_before_an_article_and_a_relative_period_keeps_its_bound() {
-    use QueryComparisonOp::{Gte, Lt};
+    use QueryComparisonOp::{Gte, Lt, Range};
     use Relation::{After, Before, Since};
     let nl = analyzer("nl");
-    let cases: &[(&str, &str, QueryComparisonOp, Option<i64>, Option<i64>, Relation)] = &[
+    let cases: &[Case] = &[
         ("sinds de vorige week", "sinds de vorige week", Gte, local("2026-07-06T00:00"), None, Since),
         ("Sinds De Vorige Week", "Sinds De Vorige Week", Gte, local("2026-07-06T00:00"), None, Since),
         ("sinds de\nvorige week.", "sinds de\nvorige week", Gte, local("2026-07-06T00:00"), None, Since),
         ("sinds de afgelopen week", "sinds de afgelopen week", Gte, local("2026-07-06T00:00"), None, Since),
         ("sinds het vorige jaar", "sinds het vorige jaar", Gte, local("2025-01-01T00:00"), None, Since),
         ("sinds het vorige decennium", "sinds het vorige decennium", Gte, local("2010-01-01T00:00"), None, Since),
+        ("sinds de vorige werkweek", "sinds de vorige werkweek", Gte, local("2026-07-06T00:00"), None, Since),
+        ("sinds het vorige weekend", "sinds het vorige weekend", Gte, local("2026-07-11T00:00"), None, Since),
         ("vanaf de volgende week", "vanaf de volgende week", Gte, local("2026-07-20T00:00"), None, Since),
-        ("voor de vorige week", "voor de vorige week", Lt, None, local("2026-07-06T00:00"), Before),
         ("na de vorige week", "na de vorige week", Gte, local("2026-07-13T00:00"), None, After),
         ("tot de volgende maand", "tot de volgende maand", Lt, None, local("2026-08-01T00:00"), Before),
+        ("sinds de vorige maandag", "sinds de vorige maandag", Gte, local("2026-07-06T00:00"), None, Since),
+        // `voor de komende week` is "for the coming week" (Recognizers-Text
+        // Dutch DateTimeModel), so `voor` takes no article.
+        (
+            "voor de vorige week",
+            "vorige week",
+            Range,
+            local("2026-07-06T00:00"),
+            local("2026-07-13T00:00"),
+            Relation::None,
+        ),
     ];
     let misses: Vec<String> = cases
         .iter()
