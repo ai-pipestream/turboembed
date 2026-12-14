@@ -196,7 +196,8 @@ async fn model_metadata_and_placement_on_cpu_and_cuda_devices() {
     let req_cuda = std::env::var("TURBO_TEST_REQUIRE_CUDA").is_ok_and(|v| !v.is_empty() && v != "0");
     if let Some((_, ord, cuda_name)) = device_available("cuda") {
         let cuda_part = Some(DeviceName { backend: DeviceBackend::Cuda as i32, ordinal: ord });
-        // GLiNER: encoder on CUDA, BiLSTM recurrent on CUDA, projection/span heads on CPU.
+        let cuda_parts = ExecutionParts { encoder: cuda_part, recurrent: cuda_part, heads: cuda_part };
+        // GLiNER: encoder, BiLSTM recurrent, and projection/span heads all on CUDA.
         check_package_placement(PackageExpectation {
             name: "gliner-cuda",
             pkg_path: &gliner_fixture::package_with_core(),
@@ -205,11 +206,11 @@ async fn model_metadata_and_placement_on_cpu_and_cuda_devices() {
             want_backend: DeviceBackend::Cuda,
             want_kind: DeviceKind::Gpu,
             want_device_name: &cuda_name,
-            want_parts: ExecutionParts { encoder: cuda_part, recurrent: cuda_part, heads: cpu_part },
+            want_parts: cuda_parts,
             want_task: "TASK_OPEN_SPAN",
         })
         .await;
-        // GLiNER2: encoder on CUDA, count GRU and span heads on CPU.
+        // GLiNER2: encoder, count GRU / query transformer, and span heads all on CUDA.
         check_package_placement(PackageExpectation {
             name: "gliner2-cuda",
             pkg_path: &gliner2_fixture::package_with_core(),
@@ -218,7 +219,7 @@ async fn model_metadata_and_placement_on_cpu_and_cuda_devices() {
             want_backend: DeviceBackend::Cuda,
             want_kind: DeviceKind::Gpu,
             want_device_name: &cuda_name,
-            want_parts: ExecutionParts { encoder: cuda_part, recurrent: cpu_part, heads: cpu_part },
+            want_parts: cuda_parts,
             want_task: "TASK_RELATION",
         })
         .await;

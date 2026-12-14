@@ -350,7 +350,13 @@ pub(in crate::lang) fn b_date_moded(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// week`, said of the reference's own period, stops at the reference.
 pub(super) fn portion(c: &Ctx<'_>, v: &Value, portion: Portion, clip: bool) -> Option<Value> {
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
-    if !modifier.is_none() || !point.shift.is_zero() || point.date == DateSpec::None || point.time != TimeOfDay::None {
+    if !modifier.is_none() || point.date == DateSpec::None || point.time != TimeOfDay::None {
+        return None;
+    }
+    // A shifted day still has an end: `the end of 3 days from today`.
+    // A clipped end (`later`) and a shifted week, month or year are
+    // not that end, and no other portion takes a shifted point.
+    if !point.shift.is_zero() && !(portion == Portion::End && !clip && point.date.is_day()) {
         return None;
     }
     // `later in today` is the day's second half.
@@ -450,15 +456,19 @@ fn part_of_day_follows(c: &Ctx<'_>) -> bool {
     is_part_word(c.word(i))
 }
 
-/// `end of the day tomorrow`, `eod on monday`: the end of the day named
-/// after it, as `end of tomorrow` is. A week or a month after it stays a
-/// mention of its own, and a day followed by a part of the day (`monday
-/// morning`) stays paired with that part.
+/// `end of the day tomorrow`, `eod on monday`, `end of the day 3 days
+/// from today`: the end of the day named after it, as `end of tomorrow`
+/// is. A week or a month after it stays a mention of its own, and a day
+/// followed by a part of the day (`monday morning`) stays paired with
+/// that part.
 pub(in crate::lang) fn b_end_of_day_date(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if part_of_day_follows(c) {
         return None;
     }
-    date_of(c, v.last()?).filter(|d| d.is_day())?;
+    let (point, modifier) = any_point(c, v.last()?)?;
+    if !modifier.is_none() || point.time != TimeOfDay::None || !point.date.is_day() {
+        return None;
+    }
     b_end(v, c)
 }
 
@@ -466,7 +476,9 @@ pub(in crate::lang) fn b_end_of_day_date(v: &[Value], c: &Ctx<'_>) -> Option<Val
 /// end of a day alone is its last second (`end of tomorrow`), which is no
 /// late part. A longer period keeps its end portion: `late july`.
 pub(in crate::lang) fn b_late(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let day = date_of(c, v.last()?).is_some_and(|d| d.is_day());
+    // A shifted day is still a day here. Sending it to `b_end` would
+    // read `late 3 days from today` as that day's last second.
+    let day = any_point(c, v.last()?).is_some_and(|(p, m)| m.is_none() && p.time == TimeOfDay::None && p.date.is_day());
     if day { b_later(v, c) } else { b_end(v, c) }
 }
 
@@ -475,20 +487,27 @@ pub(in crate::lang) fn b_eoy(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit(c, TimeValue::Point { point, modifier: Modifier::portion(Portion::End), clip: false })
 }
 
-/// `more than 2 weeks before today`: before the shifted day; `less than
-/// 3 days after tomorrow`: the days between. A length in hours, minutes
-/// or seconds runs from the start of the day, the instant `more than 3
-/// hours after today` moves from: `less than 3 hours after today` is
-/// today from 00:00 to 03:00. A fraction of a day or a week is that many
-/// hours ([`Duration::exact`]): `less than 1.5 days after today` is
-/// today from 00:00 to tomorrow at 12:00. A fraction of a month, a year
-/// or a working day has no exact length, so the rule refuses it.
-pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Value> {
+fn day_move(c: &Ctx<'_>, v: &[Value]) -> Option<(Point, Duration)> {
     let d = duration_of(c, &v[0])?.exact()?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
     if !modifier.is_none() || !point.shift.is_zero() || !point.date.is_day() || point.time != TimeOfDay::None {
         return None;
     }
+    Some((point, d))
+}
+
+pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    past_cue_hyphen(c, c.start)?;
+    let (point, shift) = day_move(c, v)?;
+    let point = Point { shift, ..point };
+    emit(c, TimeValue::Point { point, modifier: Modifier::relation(Relation::Since), clip: false })
+}
+
+/// `more than 2 weeks before today`: before the shifted day; `less than
+/// 3 days after tomorrow`: the days between. Clock units measure from
+/// midnight so `less than 3 hours after today` ends at 03:00.
+pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Value> {
+    let (point, d) = day_move(c, v)?;
     let shift = if after { d } else { d.negated() };
     let moved = Point { shift, ..point };
     if more {
@@ -498,8 +517,16 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
     if !after {
         return None;
     }
+    // The midnight the span runs from is shown to the finest unit of
+    // the length, so a length in minutes or seconds reports that
+    // grain, as the moved point of `more than` does from its shift.
+    let shown = match d.finest() {
+        Some(Unit::Minute) => Shown::Minute,
+        Some(Unit::Second) => Shown::Second,
+        _ => Shown::Hour,
+    };
     let start = if d.parts().iter().any(|(unit, _)| unit.is_clock()) {
-        Point { time: TimeOfDay::Clock(Clock::new(0, 0, 0, Shown::Hour, Meridiem::Day)?), ..point }
+        Point { time: TimeOfDay::Clock(Clock::new(0, 0, 0, shown, Meridiem::Day)?), ..point }
     } else {
         point
     };

@@ -71,11 +71,13 @@ fn less_than_hours_after_a_day_is_the_span_from_its_start() {
     check(&[
         ("less than 3 hours after today", Range, Some("2026-07-14T00:00"), Some("2026-07-14T03:00")),
         ("less than 30 minutes after today", Range, Some("2026-07-14T00:00"), Some("2026-07-14T00:30")),
+        ("less than 90 seconds after today", Range, Some("2026-07-14T00:00"), Some("2026-07-14T00:01:30")),
         ("less than 36 hours after today", Range, Some("2026-07-14T00:00"), Some("2026-07-15T12:00")),
         ("less than 3 hours after tomorrow", Range, Some("2026-07-15T00:00"), Some("2026-07-15T03:00")),
         ("less than 3 hours after christmas", Range, Some("2026-12-25T00:00"), Some("2026-12-25T03:00")),
         ("menos de 3 horas después de hoy", Range, Some("2026-07-14T00:00"), Some("2026-07-14T03:00")),
         ("menos de 30 minutos después de hoy", Range, Some("2026-07-14T00:00"), Some("2026-07-14T00:30")),
+        ("menos de 90 segundos después de hoy", Range, Some("2026-07-14T00:00"), Some("2026-07-14T00:01:30")),
         ("menos de 3 horas después de mañana", Range, Some("2026-07-15T00:00"), Some("2026-07-15T03:00")),
     ]);
 }
@@ -87,5 +89,20 @@ fn less_than_days_after_a_day_stays_whole_days() {
     check(&[
         ("less than 1 day after today", Range, Some("2026-07-14T00:00"), Some("2026-07-15T00:00")),
         ("menos de 3 días después de hoy", Range, Some("2026-07-14T00:00"), Some("2026-07-17T00:00")),
+    ]);
+}
+
+#[test]
+fn negated_less_than_includes_the_shifted_instant_and_later_times() {
+    use QueryComparisonOp::Gte;
+    check(&[
+        ("no less than 3 hours after today", Gte, Some("2026-07-14T03:00"), None),
+        ("no less than twenty five hours after today", Gte, Some("2026-07-15T01:00"), None),
+        ("no less than 3 business days after today", Gte, Some("2026-07-17T00:00"), None),
+        ("not less than 30 minutes after tomorrow", Gte, Some("2026-07-15T00:30"), None),
+        ("no-less than 90 seconds after today", Gte, Some("2026-07-14T00:01:30"), None),
+        ("no menos de 3 horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
+        ("no menos de tres horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
+        ("no menos de 3 horas después de navidad", Gte, Some("2026-12-25T03:00"), None),
     ]);
 }

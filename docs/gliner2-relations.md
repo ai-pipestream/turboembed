@@ -119,8 +119,14 @@ requiring tensor-for-tensor equality with `encoder/`. A missing backend
 artifact returns `TURBO_E_UNSUPPORTED_OPTION` naming the backend; any
 weight mismatch is refused as invalid. Only the rows the heads read come
 back from the device, as one-token ranges of the range write: each word's
-first subword and the label markers. The heads stay on the host.
-`execution()` names where the encoder ran.
+first subword and the label markers. On CUDA, `count_pred`, the
+`count_lstm_v2` GRU and two-layer query transformer, boundary MLPs and
+factored span scoring execute on that GPU (`turbo::device::gliner2`,
+`recurrent_device()`, `heads_device()`,
+`docs/receipts/device-heads-2924/README.md`), cutting a 257-word, 16-label
+pass on an RTX 4080 SUPER from 87.8 ms to 13.9 ms at p50 (largest scaled
+logit difference 9.4e-6 against the CPU encoder). On Level Zero, Metal and
+Hailo the heads stay on the host. `execution()` names where the encoder ran.
 `DebertaEncoder::open_bound` and `Gliner2Relations::load_with` remain
 available when passing an external conformance bundle built from
 `bundle/recipes/gliner2-base-v1-encoder.json`.
