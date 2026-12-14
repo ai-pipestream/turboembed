@@ -330,15 +330,15 @@ pub trait Grammar: Send + Sync + 'static {
         true
     }
 
-    /// Reserve an atomic mention before longer candidates can absorb it.
-    /// The usual longest-first ordering applies within each group.
-    fn select_time_first(&self, _parser: &super::Parser, _id: u32, _ctx: &Ctx<'_>) -> bool {
-        false
+    /// Give a time priority and reserve through this byte end for ranking
+    /// and overlap checks. The mention itself keeps its original span.
+    fn reserve_time(&self, _parser: &super::Parser, _id: u32, _ctx: &Ctx<'_>) -> Option<u32> {
+        None
     }
 
     /// A range can supply a missing month or year to one endpoint even
     /// when the other fails. Return both readings within the chosen span.
-    fn split_time(&self, _parser: &super::Parser, _id: u32) -> Option<[super::Mention; 2]> {
+    fn split_time(&self, _parser: &super::Parser, _id: u32, _end: u32) -> Option<[super::Mention; 2]> {
         None
     }
 

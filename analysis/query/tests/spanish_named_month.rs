@@ -180,3 +180,62 @@ fn before_a_leap_day_keeps_the_comparison_with_or_without_a_year() {
         assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds), (None, end), "{query}");
     }
 }
+
+#[test]
+fn a_clock_on_the_last_day_keeps_the_shared_month_or_year() {
+    let (one, doc) = profiles();
+    // A valid minute clock can also have its own reading. An invalid
+    // endpoint must mask that reading along with its nested year.
+    for (dates, surface, free, from, until, invalid_end) in [
+        ("del 28 al 30 de febrero de 2028", "28", "30 febrero 2028", "2028-02-28", "2028-02-29", true),
+        ("desde 28 hasta 30 de febrero de 2028", "28", "30 febrero 2028", "2028-02-28", "2028-02-29", true),
+        (
+            "del 28 de febrero al 29 de febrero de 2026",
+            "28 de febrero",
+            "29 febrero 2026",
+            "2026-02-28",
+            "2026-03-01",
+            true,
+        ),
+        ("del 28 al 29 de febrero de 2028", "28 al 29 de febrero de 2028", "", "2028-02-28", "2028-03-01", false),
+        (
+            "del 28 de febrero al 29 de febrero de 2028",
+            "28 de febrero al 29 de febrero de 2028",
+            "",
+            "2028-02-28",
+            "2028-03-01",
+            false,
+        ),
+        (
+            "del 29 de febrero al 1 de marzo de 2026",
+            "1 de marzo de 2026",
+            "29 febrero",
+            "2026-03-01",
+            "2026-03-02",
+            false,
+        ),
+        ("del 28 al 30 de abril de 2028", "28 al 30 de abril de 2028", "", "2028-04-28", "2028-05-01", false),
+    ] {
+        let midnight = |date| Some(DateTime::midnight(Date::parse(date).unwrap()).local_seconds());
+        let expected = (midnight(from), midnight(until));
+        for (clock, words) in [("5", "5"), ("17:00", "17 00"), ("17 horas", "17 horas")] {
+            let query = format!("{dates} a las {clock}");
+            let separate = !invalid_end && clock == "17:00";
+            let residual = if separate { free.to_owned() } else { format!("{free} {words}").trim().to_owned() };
+            let plan = one.analyze(&query).unwrap();
+            let analysis = doc.analyze(&query).unwrap();
+            let filters: Vec<_> = analysis.temporal_filters().collect();
+            assert_eq!(plan.filters.len(), 1 + usize::from(separate), "{query}: {:?}", plan.filters);
+            assert_eq!(filters.len(), plan.filters.len(), "{query}");
+            assert_eq!(plan.free_text, residual, "{query}");
+            assert_eq!(analysis.free_text, residual, "{query}");
+            let first = &plan.filters[0];
+            let StructuredFilterPayload::Temporal(t) = &first.payload else { panic!("{query}: {first:?}") };
+            assert_eq!(first.comparison, turbo_query::QueryComparisonOp::Range, "{query}");
+            for (span, t) in [(first.span, t), (filters[0].0.span, filters[0].1)] {
+                assert_eq!(&query[span.range()], surface, "{query}");
+                assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds), expected, "{query}");
+            }
+        }
+    }
+}

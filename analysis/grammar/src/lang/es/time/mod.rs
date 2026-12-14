@@ -164,12 +164,12 @@ impl Grammar for SpanishTimes {
         dim == LRANGE
     }
 
-    fn select_time_first(&self, parser: &crate::engine::Parser, id: u32, ctx: &Ctx<'_>) -> bool {
-        date::priority(parser, id, ctx, self.query)
+    fn reserve_time(&self, parser: &crate::engine::Parser, id: u32, ctx: &Ctx<'_>) -> Option<u32> {
+        date::reservation(parser, id, ctx, self.query)
     }
 
-    fn split_time(&self, parser: &crate::engine::Parser, id: u32) -> Option<[crate::engine::Mention; 2]> {
-        if self.query { date::split_range(parser, id) } else { None }
+    fn split_time(&self, parser: &crate::engine::Parser, id: u32, end: u32) -> Option<[crate::engine::Mention; 2]> {
+        if self.query { date::split_range(parser, id, end) } else { None }
     }
 
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {

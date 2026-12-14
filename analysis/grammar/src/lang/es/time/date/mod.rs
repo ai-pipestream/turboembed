@@ -21,36 +21,48 @@ use crate::lang::es::time::{
 };
 use crate::lang::es::{INT, ORD, TENS};
 
-/// Keep the unresolved day whole so a relation or range cannot swallow
-/// it and hide a valid endpoint or expose a nested month or year.
-pub(super) fn priority(parser: &Parser, id: u32, ctx: &Ctx<'_>, query: bool) -> bool {
-    let node = &parser.chart().nodes[id as usize];
+/// A range that supplies a month or year to its first day must outrank
+/// a datetime made from just the second day and its attached clock.
+pub(super) fn reservation(parser: &Parser, id: u32, ctx: &Ctx<'_>, query: bool) -> Option<u32> {
+    let chart = parser.chart();
+    let node = &chart.nodes[id as usize];
+    let end = ctx.lexeme(ctx.end - 1).end;
     if query && node.dim == super::RANGE {
-        // Protect the range whenever splitting it needs the calendar fields
-        // of both ends. A standalone day would lose its inherited year.
-        return range_parts(parser, id).is_some();
+        let [(_, left), (second, right)] = range_parts(parser, id)?;
+        let endpoint = &chart.nodes[second as usize];
+        // An ADPOINT may carry an article outside the date itself.
+        let day = if endpoint.dim == super::ADPOINT {
+            &chart.nodes[*chart.children(second).last()? as usize]
+        } else {
+            endpoint
+        };
+        let start = day.start as usize;
+        let attached = chart
+            .starting_at(start)
+            .filter_map(|(_, dt)| {
+                if dt.dim != super::DT || dt.end <= node.end {
+                    return None;
+                }
+                let point = crate::lang::en::time::plain(ctx, &dt.value)?;
+                let full = Ctx { start, end: dt.end as usize, ..*ctx };
+                (point.date == right.date && super::keep(parser.grammar().rules(), dt, &full))
+                    .then(|| ctx.lexeme(full.end - 1).end)
+            })
+            .max();
+        return attached.or_else(|| (impossible(left.date) || impossible(right.date)).then_some(end));
     }
     if node.dim != DATE && !(query && node.dim == super::DT) {
-        return false;
+        return None;
     }
-    let Some(point) = crate::lang::en::time::plain(ctx, &node.value) else { return false };
-    let DateSpec::Cal { month, day: day @ 29..=31, .. } = point.date else {
-        return false;
-    };
-    // Only named months need the extra February check. Numeric dates
-    // have their own rules for how much of a comparison to retain.
-    if month == 0 {
-        return false;
+    let point = crate::lang::en::time::plain(ctx, &node.value)?;
+    let DateSpec::Cal { day, month, .. } = point.date else { return None };
+    if !impossible(point.date) {
+        return None;
     }
-    // A query needs the same priority for a date with a clock as for
-    // the date alone. Otherwise the clock becomes a separate filter.
-    if day != 31 {
-        let named = |i| super::SPANISH_TIMES.lexicon().lookup(ctx.word(i)).iter().any(|entry| entry.dim == MONTH);
-        if !query || month != 2 || !(ctx.start..ctx.end).any(named) {
-            return false;
-        }
-    }
-    impossible(point.date)
+    // Keep numeric February dates and document datetime composition on
+    // their original path. An impossible named query date masks its clock.
+    let named = |i| super::SPANISH_TIMES.lexicon().lookup(ctx.word(i)).iter().any(|entry| entry.dim == MONTH);
+    (day == 31 || query && month == 2 && (ctx.start..ctx.end).any(named)).then_some(end)
 }
 
 fn impossible(date: DateSpec) -> bool {
@@ -65,16 +77,12 @@ fn impossible(date: DateSpec) -> bool {
     Date::new(year, month, day).is_none()
 }
 
-fn mixed_days(value: Option<TimeValue>) -> Option<(Point, Point)> {
+fn calendar_days(value: Option<TimeValue>) -> Option<(Point, Point)> {
     let TimeValue::Range { range: Range::Between { start, end, .. }, .. } = value? else { return None };
-    let february = |p: Point| matches!(p.date, DateSpec::Cal { month: 2, .. });
-    if !february(start) && !february(end) {
-        return None;
-    }
     let day = |p: Point| {
         p.time == TimeOfDay::None && p.shift.is_zero() && matches!(p.date, DateSpec::Cal { month: 1.., day: 1.., .. })
     };
-    (day(start) && day(end) && (impossible(start.date) || impossible(end.date))).then_some((start, end))
+    (day(start) && day(end)).then_some((start, end))
 }
 
 /// Use the calendar fields assigned by the range builder while keeping
@@ -85,7 +93,7 @@ fn range_parts(parser: &Parser, id: u32) -> Option<[(u32, Point); 2]> {
     if node.dim != super::RANGE {
         return None;
     }
-    let (start, end) = mixed_days(parser.times().get(&node.value))?;
+    let (start, end) = calendar_days(parser.times().get(&node.value))?;
     let kids = chart.children(id);
     let first = *kids.first()?;
     let left = &chart.nodes[first as usize];
@@ -105,17 +113,23 @@ fn range_parts(parser: &Parser, id: u32) -> Option<[(u32, Point); 2]> {
     Some([(first, start), (second, end)])
 }
 
-pub(super) fn split_range(parser: &Parser, id: u32) -> Option<[Mention; 2]> {
+pub(super) fn split_range(parser: &Parser, id: u32, reserved_end: u32) -> Option<[Mention; 2]> {
     let [(first, start), (second, end)] = range_parts(parser, id)?;
+    if !impossible(start.date) && !impossible(end.date) {
+        return None;
+    }
     let chart = parser.chart();
     let lex = &parser.lexed().lexemes;
-    let part = |node: u32, until: u32, point| Mention {
+    let part = |node: u32, end: u32, point| Mention {
         start: lex[chart.nodes[node as usize].start as usize].start,
-        end: lex[until as usize - 1].end,
+        end,
         node,
         value: parser.times().intern(TimeValue::point(point)),
     };
-    Some([part(first, chart.nodes[first as usize].end, start), part(second, chart.nodes[id as usize].end, end)])
+    let byte_end = |i: u32| lex[chart.nodes[i as usize].end as usize - 1].end;
+    // A failed endpoint must mask any nested clock in other time layers.
+    let until = if impossible(end.date) { reserved_end } else { byte_end(id) };
+    Some([part(first, byte_end(first), start), part(second, until, end)])
 }
 
 mod builders;
