@@ -2,11 +2,12 @@
 //! between the point and the moved day (rule B1/S2, docs/grammar.md,
 //! "Comparator heads on a moved point"). A length that leaves no day
 //! between the two, `less than 1 day after christmas`, has no reading,
-//! and the refusal is explicit: the whole phrase is one time mention
-//! with no start, no end and an empty value, in the document layer and
-//! in the query plan, and no shorter reading inside it (`after today`,
-//! the moved day, the point itself) stands in for it. Reference date
-//! 2026-07-14.
+//! and the refusal is explicit: the document layer keeps the whole
+//! phrase as one time mention with no start, no end and an empty timex,
+//! and the query gives no temporal filter and leaves the whole phrase in
+//! its free text, as for any phrase the grammar refuses. No shorter
+//! reading inside it (`after today`, the moved day, the point itself)
+//! stands in for it. Reference date 2026-07-14.
 
 use turbo_analysis::ViewId;
 use turbo_analysis_layers::DateTime;
@@ -45,10 +46,10 @@ fn local(s: &str) -> i64 {
     DateTime::parse(s).unwrap().local_seconds()
 }
 
-type Row = (String, QueryComparisonOp, Option<i64>, Option<i64>, String);
+type Row = (String, QueryComparisonOp, Option<i64>, Option<i64>);
 
-/// Each temporal filter of `query` as its surface, comparison, bounds and
-/// value, with the free text left over.
+/// Each temporal filter of `query` as its surface, comparison and bounds,
+/// with the free text left over.
 fn rows(analyzer: &OnePassQueryAnalyzer, query: &str) -> (Vec<Row>, String) {
     let plan = analyzer.analyze(query).unwrap();
     let rows = plan
@@ -56,27 +57,32 @@ fn rows(analyzer: &OnePassQueryAnalyzer, query: &str) -> (Vec<Row>, String) {
         .iter()
         .map(|f| {
             let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
-            (f.surface.clone(), f.comparison, t.start_epoch_seconds, t.end_epoch_seconds, t.value_text.clone())
+            (f.surface.clone(), f.comparison, t.start_epoch_seconds, t.end_epoch_seconds)
         })
         .collect();
     (rows, plan.free_text)
 }
 
-/// The refused phrase: one filter over all of it, with no bounds and no value.
-fn refused(query: &str) -> (Vec<Row>, String) {
-    (vec![(query.to_owned(), QueryComparisonOp::Eq, None, None, String::new())], String::new())
+/// The words of the phrase that every profile keeps as free text: the
+/// unit and the point, which a filter cut from inside the phrase would take.
+fn kept_words(query: &str) -> Vec<String> {
+    let lower = query.to_lowercase();
+    let words: Vec<&str> = lower.split(' ').collect();
+    let unit = words.iter().position(|w| matches!(*w, "day" | "día" | "dag")).unwrap();
+    vec![words[unit].to_owned(), words[words.len() - 1].to_owned()]
 }
 
 #[test]
-fn an_empty_window_is_refused_as_a_whole_in_the_query() {
+fn an_empty_window_gives_no_filter_and_leaves_the_phrase_free_in_the_query() {
     let mut failures = Vec::new();
     for (languages, queries) in [(&["en", "es"][..], ENGLISH_AND_SPANISH), (&["nl"][..], DUTCH)] {
         for &language in languages {
             let analyzer = analyzer(language);
             for &query in queries {
-                let got = rows(&analyzer, query);
-                if got != refused(query) {
-                    failures.push(format!("{language} {query:?}: {got:?}"));
+                let (filters, free) = rows(&analyzer, query);
+                let free = free.to_lowercase();
+                if !filters.is_empty() || kept_words(query).iter().any(|w| !free.split(' ').any(|f| f == w)) {
+                    failures.push(format!("{language} {query:?}: {filters:?}, free {free:?}"));
                 }
             }
         }
@@ -146,7 +152,7 @@ fn the_neighbouring_forms_keep_their_readings() {
                 vec![("less than 1 day", Lt, None, None), ("after christmas", Gte, day("2026-12-26T00:00"), None)],
             ),
         ] {
-            let got: Vec<_> = rows(&analyzer, query).0.into_iter().map(|(s, op, a, b, _)| (s, op, a, b)).collect();
+            let got = rows(&analyzer, query).0;
             let want: Vec<_> = want.into_iter().map(|(s, op, a, b)| (s.to_owned(), op, a, b)).collect();
             assert_eq!(got, want, "{language} {query:?}");
         }
