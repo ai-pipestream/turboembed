@@ -85,3 +85,17 @@ fn a_capital_m_before_a_currency_is_millions_of_it() {
     assert_eq!(found(&DUTCH_UNITS, "5 mln euro", Output::Quantity), ["5 mln euro = 5000000 EUR"]);
     assert_eq!(found(&DUTCH_UNITS, "5 M inwoners", Output::Quantity), Vec::<String>::new());
 }
+
+#[test]
+fn a_capital_t_before_metric_is_a_tonne() {
+    let grammars: [(&str, &dyn Grammar, &str); 3] =
+        [("es", &SPANISH_UNITS, "métricas"), ("it", &ITALIAN_UNITS, "metriche"), ("pt", &PORTUGUESE_UNITS, "métricas")];
+    for (lang, grammar, plural) in grammars {
+        for text in ["5 T. métrica", "5 T. metrica", "5 T.métrica", "5 T métrica", "5 T metrica", "5 t. métrica"] {
+            assert_eq!(found(grammar, text, Output::Quantity), [format!("{text} = 5 t")], "{lang}: {text}");
+        }
+        for text in [format!("5 T. {plural}"), format!("5 T {plural}")] {
+            assert_eq!(found(grammar, &text, Output::Quantity), [format!("{text} = 5 t")], "{lang}: {text}");
+        }
+    }
+}
