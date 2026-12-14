@@ -50,6 +50,17 @@ pub fn tiny_bert(dir: &Path) -> PathBuf {
     ckpt
 }
 
+/// The small DeBERTa-v2's checkpoint as sentence-transformers saves it,
+/// put together the same way as [`tiny_bert`]'s.
+pub fn tiny_deberta(dir: &Path) -> PathBuf {
+    let ckpt = dir.join("tiny-deberta");
+    copy_dir(&root().join("bundle/tests/data/import/tiny-deberta"), &ckpt);
+    let bundle = root().join("testdata/tiny-deberta-bundle");
+    fs::copy(bundle.join("tokenizer.json"), ckpt.join("tokenizer.json")).unwrap();
+    fs::copy(bundle.join("weights/model.safetensors"), ckpt.join("model.safetensors")).unwrap();
+    ckpt
+}
+
 /// A manifest as a recipe states it: without what sealing writes
 /// (`files`, the licence's class, the reference's `produced_by`), without
 /// null blocks, each artifact's backends as a set, and a case's prompt
@@ -133,6 +144,12 @@ pub fn safetensors(tensors: &[(String, Dtype, Vec<u64>, Vec<u8>)]) -> Vec<u8> {
 /// A `torch.save` zip of F32 `tensors`, each over a storage of its own,
 /// as `torch.save(model.state_dict())` writes one.
 pub fn torch_zip(tensors: &[(String, Dtype, Vec<u64>, Vec<u8>)]) -> Vec<u8> {
+    torch_zip_tied(tensors, &[])
+}
+
+/// [`torch_zip`] with each `(alias, of)` a key over the storage of the
+/// tensor `of`, as `torch.save` writes a tied output layer.
+pub fn torch_zip_tied(tensors: &[(String, Dtype, Vec<u64>, Vec<u8>)], aliases: &[(&str, &str)]) -> Vec<u8> {
     let int = |p: &mut Vec<u8>, n: u64| {
         p.push(b'J');
         p.extend((n as i32).to_le_bytes());
@@ -140,7 +157,12 @@ pub fn torch_zip(tensors: &[(String, Dtype, Vec<u64>, Vec<u8>)]) -> Vec<u8> {
     let mut p = vec![0x80, 2];
     p.extend(b"ccollections\nOrderedDict\n)R(");
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
-    for (i, (name, dtype, shape, bytes)) in tensors.iter().enumerate() {
+    let of =
+        |alias: &(&str, &str)| tensors.iter().position(|t| t.0 == alias.1).unwrap_or_else(|| panic!("{}", alias.1));
+    let entries = tensors.iter().enumerate().map(|(i, t)| (t.0.as_str(), i, true));
+    let entries = entries.chain(aliases.iter().map(|a| (a.0, of(a), false)));
+    for (name, i, own) in entries {
+        let (_, dtype, shape, bytes) = &tensors[i];
         assert_eq!(*dtype, Dtype::F32, "{name}");
         let key = i.to_string();
         p.push(b'X');
@@ -167,7 +189,9 @@ pub fn torch_zip(tensors: &[(String, Dtype, Vec<u64>, Vec<u8>)]) -> Vec<u8> {
             int(&mut p, s);
         }
         p.extend(b"t\x89ccollections\nOrderedDict\n)RtR");
-        files.push((format!("archive/data/{key}"), bytes.clone()));
+        if own {
+            files.push((format!("archive/data/{key}"), bytes.clone()));
+        }
     }
     p.extend(b"u.");
     files.insert(0, ("archive/data.pkl".to_owned(), p));

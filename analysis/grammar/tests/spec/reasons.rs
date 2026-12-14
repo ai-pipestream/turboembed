@@ -195,6 +195,11 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
             Some("upstream expects only '567,89' inside space-grouped '1 234 567,89', which the grammar parses in full")
         }
 
+        // Dutch Ordinal (47 / 48)
+        ("Dutch", "OrdinalModel.json", 8) => Some(
+            "'nulde' is refused: an ordinal counted from the start is 1 or more, as English 'zeroth' and Spanish '0º'",
+        ),
+
         // Dutch DateTime (573 / 605)
         ("Dutch", "DateTimeModel.json", 66) => {
             Some("'rond 11 uur' carries Mod=approx in the grammar whereas upstream omits Mod")
