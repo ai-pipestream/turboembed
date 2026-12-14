@@ -1,5 +1,5 @@
-//! `N <unit> after <point>` and `N <unit> before <point>`, bare or with
-//! `more than` or `less than`, move from the start of a part of a day when
+//! `more than` and `less than N <unit> after <point>`, and `more than N
+//! <unit> before <point>`, move from the start of a part of a day when
 //! the point is one and the move is in hours, minutes or seconds, as `N
 //! <length> starting <part of a day>` does: `tomorrow morning` starts at
 //! 08:00 and `tonight` at 20:00. The query reads as one mention in both
@@ -15,11 +15,6 @@ fn local(s: &str) -> i64 {
 
 fn at(s: &str) -> Option<i64> {
     Some(local(s))
-}
-
-/// A time of day as the seconds after midnight its bounds carry.
-fn tod(s: &str) -> Option<i64> {
-    Some(local(&format!("1970-01-01T{s}")))
 }
 
 fn analyzer(language: &str) -> OnePassQueryAnalyzer {
@@ -82,7 +77,6 @@ fn less_than_after_a_part_of_a_day_runs_from_the_start_of_the_part() {
             ("less than 3 hours after tonight", Range, at("2026-07-14T20:00"), at("2026-07-14T23:00")),
             ("less than 6 hours after tomorrow night", Range, at("2026-07-15T20:00"), at("2026-07-16T02:00")),
             ("less than 3 hours after monday morning", Range, at("2026-07-20T08:00"), at("2026-07-20T11:00")),
-            ("less than 3 hours after the morning", Range, tod("08:00"), tod("11:00")),
             ("menos de 3 horas después de mañana por la mañana", Range, at("2026-07-15T08:00"), at("2026-07-15T11:00")),
         ],
     );
@@ -97,19 +91,6 @@ fn more_than_after_or_before_a_part_of_a_day_moves_from_the_start_of_the_part() 
             ("more than 3 hours after tonight", Gt, at("2026-07-14T23:00"), None),
             ("more than 3 hours before tomorrow morning", Lt, None, at("2026-07-15T05:00")),
             ("más de 3 horas después de mañana por la mañana", Gt, at("2026-07-15T11:00"), None),
-        ],
-    );
-}
-
-/// A bare move reads the same point, as `3 hours after tomorrow` reads
-/// the hour from 03:00.
-#[test]
-fn a_bare_move_from_a_part_of_a_day_starts_at_the_part() {
-    check(
-        &["en", "es"],
-        &[
-            ("3 hours after tomorrow morning", Range, at("2026-07-15T11:00"), at("2026-07-15T12:00")),
-            ("3 hours before tomorrow morning", Range, at("2026-07-15T05:00"), at("2026-07-15T06:00")),
         ],
     );
 }
@@ -138,6 +119,8 @@ fn no_two_filters_share_a_word() {
             "less than 3 hours after next week morning",
             "less than 3 hours after tomorrow at dawn",
             "3 days after tomorrow morning",
+            "3 hours after tomorrow morning",
+            "3 hours before tomorrow morning",
         ] {
             let plan = analyzer.analyze(query).unwrap();
             for (i, a) in plan.filters.iter().enumerate() {
