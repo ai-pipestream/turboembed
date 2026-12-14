@@ -3,7 +3,8 @@
 //! fraction `1/2`, a mixed number `1 1/2`, a vulgar fraction `½` or
 //! `1½`, `1 and a half` and `1 y medio`. The word spans skip the slash
 //! and the vulgar fraction, so they are read from the text between two
-//! words.
+//! words. A half can also follow the unit: `a month and a half`, `un mes
+//! y medio`, `een maand en een half`.
 //!
 //! A temporal filter that starts inside such an amount reads only its
 //! last part as the length: `2 months ago` in `1 1/2 months ago`, `3/2
@@ -88,18 +89,67 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
         let first = whole_before(numerator).unwrap_or(numerator);
         return Some(Amount { start: toks[first].start, first, fraction: true });
     }
+    let counted_before =
+        |k: usize| k.checked_sub(1).filter(|&w| (is_whole(word(w)) || is(w, is_number_word)) && is_space(gap(w, k)));
     if is(p, |w| w == "half") {
         let a = p.checked_sub(1).filter(|&a| is(a, |w| w == "a") && is_space(gap(a, p)))?;
         let and = a.checked_sub(1).filter(|&n| is(n, |w| w == "and") && is_space(gap(n, a)))?;
-        let first = whole_before(and)?;
+        let first = counted_before(and)?;
         return Some(Amount { start: toks[first].start, first, fraction: true });
     }
     if is(p, |w| matches!(w, "medio" | "media")) {
         let y = p.checked_sub(1).filter(|&y| is(y, |w| w == "y") && is_space(gap(y, p)))?;
-        let first = whole_before(y)?;
+        let first = counted_before(y)?;
         return Some(Amount { start: toks[first].start, first, fraction: true });
     }
     is_number(word(p)).then_some(plain)
+}
+
+/// A written cardinal or article that counts a unit: `one`, `a`, `dos`,
+/// `una`, `een`.
+#[rustfmt::skip]
+fn is_number_word(lower: &str) -> bool {
+    crate::lang_model::is_es_number_word(lower)
+        || matches!(
+            lower,
+            "a" | "an" | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine" | "ten"
+                | "un" | "una" | "een" | "één" | "twee" | "drie" | "vier" | "vijf" | "zes" | "zeven" | "acht"
+                | "negen" | "tien"
+        )
+}
+
+/// The unit a half follows when the words that end at word `last` are
+/// `and a half`, `and half`, `y medio`, `y media`, `en een half` or `en
+/// half` on one line: the word before them.
+pub(super) fn unit_before_half(src: &str, toks: &[Span], last: usize) -> Option<usize> {
+    let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
+    let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
+    let back = |k: usize, f: fn(&str) -> bool| k.checked_sub(1).filter(|&w| is(w, f) && is_space(gap(w, k)));
+    let link = if is(last, |w| matches!(w, "medio" | "media")) {
+        back(last, |w| w == "y")?
+    } else if is(last, |w| w == "half") {
+        let article = back(last, |w| matches!(w, "a" | "een"));
+        let link = back(article.unwrap_or(last), |w| matches!(w, "and" | "en"))?;
+        let english = is(link, |w| w == "and");
+        if article.is_some_and(|a| is(a, |w| w == "a") != english) {
+            return None;
+        }
+        link
+    } else {
+        return None;
+    };
+    link.checked_sub(1).filter(|&u| is_space(gap(u, link)))
+}
+
+/// Where the amount of a unit with a half after it starts: at its digit
+/// or written amount (`1 month and a half`, `a month and a half`, `un mes
+/// y medio`), or at the unit when it has none (`month and a half`).
+pub(super) fn halved_start(src: &str, toks: &[Span], unit: usize) -> u32 {
+    let counted = unit.checked_sub(1).filter(|&p| {
+        let gap = &src[toks[p].end as usize..toks[unit].start as usize];
+        is_space(gap) && (is_number(&src[toks[p].range()]) || with_lowercase(&src[toks[p].range()], is_number_word))
+    });
+    toks[counted.unwrap_or(unit)].start
 }
 
 /// A word that ends a written amount and starts the length's unit:

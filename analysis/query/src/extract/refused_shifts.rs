@@ -19,7 +19,7 @@ use crate::lang_model::{is_despues, with_lowercase};
 use crate::model::{FilterKind, QueryFilter};
 use crate::one_pass_filters::source_word_spans;
 
-use super::written_amounts::amount_before;
+use super::written_amounts::{amount_before, halved_start, unit_before_half};
 
 /// How many words a length can take between the comparison and the
 /// relation: `1.5 business days`, `a month and a half`.
@@ -125,10 +125,19 @@ fn phrase_before(src: &str, toks: &[Span], start: u32) -> Option<u32> {
         }
     }
     let ago_before = relation < at && is(relation, |w| w == "ago");
-    if ago_before || !is(relation, is_relation) || !is(relation.checked_sub(1)?, is_unit) {
+    if ago_before || !is(relation, is_relation) {
         return None;
     }
-    let first = comparison_before(src, toks, relation).or_else(|| bare_length_before(src, toks, relation))?;
+    // The length ends in its unit or in a half after it: `a month and a
+    // half ago`, `un mes y medio después de hoy`.
+    let last = relation.checked_sub(1)?;
+    let halved = unit_before_half(src, toks, last);
+    let unit = halved.unwrap_or(last);
+    if !is(unit, is_unit) {
+        return None;
+    }
+    let first = comparison_before(src, toks, relation)
+        .or_else(|| bare_length_before(src, toks, unit, relation, halved.is_some()))?;
     let line_break = |c: char| turbo_unicode::whitespace::is_line_break(c as u32);
     (!src[first as usize..start as usize].contains(line_break)).then_some(first)
 }
@@ -146,18 +155,26 @@ fn comparison_before(src: &str, toks: &[Span], relation: usize) -> Option<u32> {
     Some(toks[link - 1].start)
 }
 
-/// Where the length starts when the words just before `relation` read a
-/// length of a day unit with a written fraction (`1.5 months`, `1 1/2
-/// months`, `1½ months`, `1 y medio meses`), which the grammar moves the
-/// day by through `relation` when it is exact. Two amounts of one length
-/// have a length word between them: `1 month and 1.5 days`.
-fn bare_length_before(src: &str, toks: &[Span], relation: usize) -> Option<u32> {
+/// Where the length starts when the words before `relation` read a
+/// length of a day unit at `unit` with a written fraction (`1.5 months`,
+/// `1 1/2 months`, `1½ months`, `1 y medio meses`) or with a half after
+/// it (`a month and a half`, `un mes y medio`), which the grammar moves
+/// the day by through `relation` when it is exact. Two amounts of one
+/// length have a length word between them: `1 month and 1.5 days`.
+fn bare_length_before(src: &str, toks: &[Span], unit: usize, relation: usize, halved: bool) -> Option<u32> {
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
-    let unit = relation - 1;
     if !is(unit, is_day_unit) || !is(relation, has_bare_rule) {
         return None;
     }
-    let (mut k, mut first, mut fraction) = (unit, None, false);
+    let (mut k, mut first, mut fraction) = (unit, None, halved);
+    if halved {
+        let start = halved_start(src, toks, unit);
+        first = Some(start);
+        match toks.partition_point(|t| t.start < start).checked_sub(1) {
+            Some(word) if is(word, is_length_word) => k = word,
+            _ => return first,
+        }
+    }
     while k + MAX_LENGTH_WORDS > unit {
         if let Some(amount) = amount_before(src, toks, k) {
             first = Some(amount.start);
