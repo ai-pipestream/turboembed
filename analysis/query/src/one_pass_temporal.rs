@@ -8,6 +8,7 @@ use crate::lang_model::{is_despues, is_negatable_relation, joined_negation, with
 use crate::model::TemporalFilter;
 use crate::one_pass_filters::{prev_tokens, widen_numeric_cue};
 use crate::one_pass_types::QueryComparisonOp;
+pub(crate) use crate::temporal_negation::negate_temporal;
 
 /// Resolves relational comparison cues (optionally across a determiner) and
 /// leading `no`/`not` negations around a temporal filter.
@@ -25,7 +26,8 @@ pub(crate) fn enrich_temporal(
             value_span.start = value_start.start;
         }
     }
-    let already_bounded = t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some();
+    let already_bounded = t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some()
+        || existing_temporal_op(&t) == Some(QueryComparisonOp::Range);
     let (span, op, mut t) = relate_temporal(src, toks, val_span, t);
     if already_bounded {
         // The query profile already folded a leading negation cue into the
@@ -103,7 +105,7 @@ fn after_negation_cue(src: &str, span: Span) -> u32 {
 /// A hyphen attaches `no` or `not` only to a leading relation word, a
 /// date relation (`not-before`) or a duration one (`no-more than`).
 /// A date or time can also start a phrase with a trailing relation.
-fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
+pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
     // UAX #29 keeps a WORD JOINER or BOM right after the cue in its token.
     let cue = cue.trim_end_matches(['\u{2060}', '\u{feff}']);
     if !(cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not")) {
@@ -120,62 +122,6 @@ fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
     gap.chars().all(|c| c.is_whitespace() || matches!(c, '\u{200b}' | '\u{2060}' | '\u{feff}'))
 }
 
-/// An adjacent `no` or `not` keeps the threshold of a one-sided comparison
-/// and reverses direction and inclusivity. For example, `not before 3pm`
-/// includes 3pm and later times, and `not over 2 weeks` includes two weeks
-/// and shorter durations.
-pub(crate) fn negate_temporal(
-    src: &str,
-    toks: &[Span],
-    span: Span,
-    op: QueryComparisonOp,
-    mut t: TemporalFilter,
-) -> (Span, QueryComparisonOp, TemporalFilter) {
-    let flipped = match op {
-        QueryComparisonOp::Lt => QueryComparisonOp::Gte,
-        QueryComparisonOp::Lte => QueryComparisonOp::Gt,
-        QueryComparisonOp::Gt => QueryComparisonOp::Lte,
-        QueryComparisonOp::Gte => QueryComparisonOp::Lt,
-        _ => return (span, op, t),
-    };
-    let one_sided = (t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some())
-        || (t.kind == TimeKind::Duration && t.duration_ms.is_some());
-    // A joined relation starts inside the same token as its negation.
-    let idx = toks.partition_point(|token| token.end <= span.start);
-    let joined = toks.get(idx).filter(|token| token.start < span.start).and_then(|token| {
-        let offset = joined_negation(&src[token.range()])?;
-        (token.start as usize + offset == span.start as usize).then_some(Span::new(token.start, span.start))
-    });
-    let preceding = joined.or_else(|| toks[..idx].last().copied());
-    match preceding {
-        Some(sp)
-            if one_sided
-                && !turbo_grammar::engine::lexer::in_address(src, sp.start as usize, sp.end as usize)
-                && joins_temporal_negation(
-                    &src[sp.range()],
-                    &src[sp.end as usize..span.start as usize],
-                    &src[span.range()],
-                ) =>
-        {
-            std::mem::swap(&mut t.start_epoch_seconds, &mut t.end_epoch_seconds);
-            if matches!(t.modifier.relation, Relation::Before | Relation::Since | Relation::After | Relation::Until) {
-                t.modifier.relation = match flipped {
-                    QueryComparisonOp::Lt => Relation::Before,
-                    QueryComparisonOp::Lte => Relation::Until,
-                    QueryComparisonOp::Gt => Relation::After,
-                    _ => Relation::Since,
-                };
-            } else if t.kind == TimeKind::Duration && matches!(t.modifier.relation, Relation::More | Relation::Less) {
-                t.modifier.relation = Relation::None;
-            }
-            t.start_inclusive = flipped != QueryComparisonOp::Gt;
-            t.end_inclusive = flipped == QueryComparisonOp::Lte;
-            (Span::new(sp.start, span.end), flipped, t)
-        }
-        _ => (span, op, t),
-    }
-}
-
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum BoundaryKind {
     Before,
@@ -184,8 +130,13 @@ enum BoundaryKind {
     After,
 }
 
+/// A bound with both ends is a window between its point and now
+/// (`less than 3 days ago`), which compares as a range.
 pub(crate) fn existing_temporal_op(t: &TemporalFilter) -> Option<QueryComparisonOp> {
     match (t.start_epoch_seconds, t.end_epoch_seconds, t.modifier.relation) {
+        (Some(_), Some(_), Relation::After | Relation::Since | Relation::Before | Relation::Until) => {
+            Some(QueryComparisonOp::Range)
+        }
         (_, _, Relation::After) if t.start_inclusive => Some(QueryComparisonOp::Gte),
         (_, _, Relation::After | Relation::More) => Some(QueryComparisonOp::Gt),
         (_, _, Relation::Since) => Some(QueryComparisonOp::Gte),

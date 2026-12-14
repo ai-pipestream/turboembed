@@ -12,6 +12,7 @@ use super::{ES_TIMES, NL_TIMES, evidence_for, select_non_overlapping, source_spa
 use crate::model::{FilterKind, QueryFilter, TemporalFilter, point_end_from_grain, resolve_temporal_value_range};
 use crate::one_pass_filters::source_word_spans;
 use crate::one_pass_temporal::{existing_temporal_op, negate_temporal};
+use crate::one_pass_types::QueryComparisonOp;
 
 fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
     let span_len = span.end.saturating_sub(span.start);
@@ -168,13 +169,15 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
     filters
 }
 
+/// The comparison a `no` or `not` before this filter can flip: a
+/// one-sided bound, or a window between a moved point and now.
+fn negatable(t: &TemporalFilter) -> Option<QueryComparisonOp> {
+    let op = existing_temporal_op(t)?;
+    (t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some() || op == QueryComparisonOp::Range).then_some(op)
+}
+
 fn negate_one_sided_bounds(doc: &Document, filters: &mut [QueryFilter]) {
-    if !filters.iter().any(|f| {
-        matches!(
-            &f.kind,
-            FilterKind::Temporal(t) if t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some()
-        )
-    }) {
+    if !filters.iter().any(|f| matches!(&f.kind, FilterKind::Temporal(t) if negatable(t).is_some())) {
         return;
     }
     let src = doc.source();
@@ -185,9 +188,7 @@ fn negate_one_sided_bounds(doc: &Document, filters: &mut [QueryFilter]) {
             prev_end = prev_end.max(filter.span.end);
             continue;
         };
-        if t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some()
-            && let Some(op) = existing_temporal_op(t)
-        {
+        if let Some(op) = negatable(t) {
             let (span, _, negated) = negate_temporal(src, &toks, filter.span, op, t.clone());
             if span != filter.span && span.start >= prev_end {
                 filter.span = span;
@@ -219,6 +220,8 @@ fn negate_one_sided_bounds(doc: &Document, filters: &mut [QueryFilter]) {
 /// An `Until` bound takes its own instant in only at a clock (`<= 3pm`).
 /// Elsewhere it is the exclusive end of what it names: `<= 2016` ends
 /// before 2017, `<= tonight` and `<= tomorrow` before the next midnight.
+/// An `after` window that the grammar ends at now (`less than 3 hours
+/// ago`) takes now in.
 pub(super) fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, bool, bool) {
     let night = |b: i64| {
         if m.grain == TimeGrain::PartOfDay && b.rem_euclid(DAY_SECONDS) == DAY_SECONDS - 1 { b + 1 } else { b }
@@ -237,7 +240,8 @@ pub(super) fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, b
     };
     // A clock, `now` or a clock moved by days; not the start of a period.
     let at_a_clock = after_an_instant(m) && m.modifier.portion != Portion::Start;
-    (start, end, start_inclusive, m.modifier.relation == Relation::Until && at_a_clock)
+    let up_to_now = m.modifier.relation == Relation::After && m.start.is_some() && m.end.is_some();
+    (start, end, start_inclusive, at_a_clock && (m.modifier.relation == Relation::Until || up_to_now))
 }
 
 /// Whether an `after` row is bound at an instant, which `after` leaves
