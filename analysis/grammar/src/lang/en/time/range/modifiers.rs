@@ -111,7 +111,9 @@ pub(in crate::lang) fn b_for(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// but a day is refused. Any other start is the point itself.
 fn length_start(point: Point, length: &Duration) -> Option<Point> {
     let (hour, shown) = match point.time {
-        TimeOfDay::Part(part) if point.date.is_day() || point.date == DateSpec::None => (part.seconds().0 / 3600, Shown::Hour),
+        TimeOfDay::Part(part) if point.date.is_day() || point.date == DateSpec::None => {
+            (part.seconds().0 / 3600, Shown::Hour)
+        }
         TimeOfDay::Part(_) => return None,
         TimeOfDay::None if point.date.is_day() && length.parts().iter().any(|(unit, _)| unit.is_clock()) => {
             let shown = match length.finest() {
