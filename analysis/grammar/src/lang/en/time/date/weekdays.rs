@@ -2,6 +2,24 @@ use super::*;
 
 // Weekdays.
 
+/// Whether `prefix` before the weekday word `weekday` names a holiday or
+/// a day of the year (`black friday`, `cyber monday`, `ash wednesday`,
+/// super bowl's `bowl sunday`) rather than this week's weekday. The
+/// grammar reads the ones it knows as holidays; the others stay free text.
+/// Both words are lowercase.
+pub fn holiday_weekday(prefix: &str, weekday: &str) -> bool {
+    match weekday {
+        "monday" => matches!(prefix, "black" | "cyber" | "whit" | "holy" | "blue" | "plough"),
+        "tuesday" => matches!(prefix, "black" | "giving" | "fat" | "shrove" | "pancake" | "holy"),
+        "wednesday" => matches!(prefix, "black" | "ash" | "spy" | "holy"),
+        "thursday" => matches!(prefix, "black" | "maundy" | "holy"),
+        "friday" => matches!(prefix, "black" | "good"),
+        "saturday" => matches!(prefix, "black" | "holy" | "business"),
+        "sunday" => matches!(prefix, "black" | "palm" | "bowl" | "whit" | "trinity" | "mothering" | "remembrance"),
+        _ => false,
+    }
+}
+
 pub(in crate::lang) fn weekday(v: &Value) -> Option<u8> {
     let (w, f) = term(v);
     (f & PLURAL == 0).then_some(w as u8)

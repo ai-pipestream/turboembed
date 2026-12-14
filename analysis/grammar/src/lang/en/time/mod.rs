@@ -22,6 +22,8 @@ pub(crate) mod lexicon;
 pub(crate) mod range;
 pub(crate) mod set;
 
+pub use date::holiday_weekday;
+
 use std::sync::OnceLock;
 
 use turbo_analysis_layers::Modifier;
@@ -224,11 +226,10 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     }
     let before = ctx.before().map(|p| ctx.word(p));
     let after = ctx.after().map(|a| ctx.word(a));
-    // The `friday` of `black friday` or `good-friday` is no weekday of its own.
-    let names_friday = |p: usize| matches!(ctx.word(p), "black" | "good");
-    if ctx.word(ctx.start) == "friday"
-        && ctx.before().is_some_and(|p| names_friday(p) || (ctx.is_punct(p, '-') && p > 0 && names_friday(p - 1)))
-    {
+    // The weekday of `black friday`, `good-friday` or `ash wednesday` is no
+    // weekday of its own.
+    let names_holiday = |p: usize| date::holiday_weekday(ctx.word(p), ctx.word(ctx.start));
+    if ctx.before().is_some_and(|p| names_holiday(p) || (ctx.is_punct(p, '-') && p > 0 && names_holiday(p - 1))) {
         return false;
     }
     // Not inside a run of numbers joined by hyphens or slashes: a phone
