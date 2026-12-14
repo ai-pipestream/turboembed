@@ -86,6 +86,8 @@ fn an_exact_counted_move_keeps_its_window() {
             ("1.5 to 3 days from today", "2026-07-15T12:00", "2026-07-18T00:00"),
             ("1.5 to 3 hours from today", "2026-07-14T01:30", "2026-07-14T04:00"),
             ("3 to 5 months from today", "2026-10-14T00:00", "2026-12-15T00:00"),
+            ("1.0 to 3 months from today", "2026-08-14T00:00", "2026-10-15T00:00"),
+            ("1.5 to 3 weeks from today", "2026-07-24T12:00", "2026-08-05T00:00"),
             ("de 1,5 a 3 días después de hoy", "2026-07-15T12:00", "2026-07-18T00:00"),
         ] {
             let want = vec![(query.to_owned(), QueryComparisonOp::Range, Some(local(start)), Some(local(end)))];
