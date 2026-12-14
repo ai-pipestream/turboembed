@@ -145,55 +145,6 @@ impl Duration {
         self.parts().last().map(|&(u, _)| u)
     }
 
-    /// The same length moving an instant exactly. A fraction of a day or
-    /// a week has a fixed length, so the days, weeks and clock units are
-    /// written together in the coarsest clock unit that holds them whole:
-    /// `1.5 days` is 36 hours, `1 week and 1.5 days` is 204 hours. A
-    /// length without such a fraction is itself. `None` when a fraction
-    /// has no fixed length (a month, a year, a weekend, a working day) or
-    /// the days come to no whole number of seconds, or the result
-    /// exceeds the three available parts or their numeric range.
-    pub fn exact(&self) -> Option<Duration> {
-        let fixed = |u: Unit| matches!(u, Unit::Week | Unit::Day) || u.is_clock();
-        if self.parts().iter().any(|&(u, n)| !fixed(u) && n % MILLI != 0) {
-            return None;
-        }
-        if self.parts().iter().all(|&(u, n)| u.is_clock() || n % MILLI == 0) {
-            return Some(*self);
-        }
-        let mut out = Duration::ZERO;
-        let mut millis = 0i64;
-        for &(u, n) in self.parts() {
-            if fixed(u) {
-                millis = millis.checked_add(u.seconds().checked_mul(i64::from(n))?)?;
-            } else {
-                out = out.plus(&Duration::of(u, n))?;
-            }
-        }
-        if millis % 1000 != 0 {
-            return None;
-        }
-        let unit = [Unit::Hour, Unit::Minute, Unit::Second].into_iter().find(|u| millis % (u.seconds() * 1000) == 0)?;
-        if let Ok(amount) = i32::try_from(millis / unit.seconds()) {
-            return out.plus(&Duration::of(unit, amount));
-        }
-        // A single scaled count can overflow even for 25.01 days.
-        // Store complete hours and the exact remainder separately.
-        // For larger spans, take whole days or weeks first.
-        for larger in [Unit::Hour, Unit::Day, Unit::Week] {
-            let width = larger.seconds() * 1000;
-            let Some(part) = i32::try_from(millis / width).ok().and_then(|n| Duration::units(larger, n)) else {
-                continue;
-            };
-            let result = out.plus(&part)?;
-            let rest = millis % width;
-            if rest == 0 {
-                return Some(result);
-            }
-            return result.plus(&Duration::of(unit, i32::try_from(rest / unit.seconds()).ok()?));
-        }
-        None
-    }
 }
 
 /// Writes a thousandths amount: `3`, `3.5`, `0.25`.
