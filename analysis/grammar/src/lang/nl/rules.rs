@@ -251,7 +251,6 @@ fn b_ordinal_sum(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
 fn suffix_fits(n: i64, suffix: i64) -> bool {
     const STE: i64 = 1;
     let want = match n % 100 {
-        _ if n == 0 => 2,
         0 | 1 | 8 | 20..=99 => STE,
         _ => 2,
     };
@@ -431,7 +430,7 @@ pub static RULES: &[Rule] = &[
         &[node_if(INT, spelled_integer_from_grain_2), opt_word("en"), node_if(ORD, spelled_ordinal)],
         b_ordinal_sum,
     ),
-    r("ord_digits", ORD, 0, &[node_if(NUMERAL, non_negative_integer), glued(ORD_SUFFIX)], b_ordinal_digits),
+    r("ord_digits", ORD, 0, &[node_if(NUMERAL, positive_integer), glued(ORD_SUFFIX)], b_ordinal_digits),
     // Relative ordinals.
     r("rel_word", REL, 0, &[node(REL_WORD)], b_relative_word),
     r(
