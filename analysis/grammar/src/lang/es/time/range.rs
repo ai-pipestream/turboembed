@@ -139,6 +139,13 @@ fn hour_unit(word: &str) -> bool {
     matches!(word, "hora" | "horas" | "h")
 }
 
+/// Whether the article before a clock bound names an hour. Spanish says
+/// `la una` and `las 15`; `el 15` names a day of the month (`desde el 15`
+/// is since the 15th), which no bare number makes a clock of.
+fn hour_article(c: &Ctx<'_>) -> bool {
+    matches!(c.word(c.start), "la" | "las")
+}
+
 /// The article and unit make a range endpoint. Outside a range this
 /// reading cannot turn `de las 9 horas de viaje` into a clock.
 fn b_hour_bound(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -354,10 +361,10 @@ static BEFORE_STARTING: &[Rule] = &[
     rr("adpoint", ADPOINT, &[node(DPOINT)], en::b_point),
     rr("adpoint_art", ADPOINT, &[node(ART), node(DPOINT)], |v, c| en::b_point(&v[1..], c)),
     rr("adpoint_art_bare", ADPOINT, &[node(ART), node(BARE)], |v, c| {
-        (!unit_follows(c)).then(|| en::b_point(&v[1..], c))?
+        (hour_article(c) && !unit_follows(c)).then(|| en::b_point(&v[1..], c))?
     }),
     rr("atpoint", ATPOINT, &[node(TPOINT)], en::b_tpoint),
-    rr("atpoint_art", ATPOINT, &[node(ART), node(TPOINT)], |v, c| en::b_tpoint(&v[1..], c)),
+    rr("atpoint_art", ATPOINT, &[node(ART), node(TPOINT)], |v, c| hour_article(c).then(|| en::b_tpoint(&v[1..], c))?),
     rr("atpoint_hora", ATPOINT, &[node(ART), node(DIG), word("hora")], b_hour_bound),
     rr("atpoint_horas", ATPOINT, &[node(ART), node(DIG), word("horas")], b_hour_bound),
     rr("atpoint_h", ATPOINT, &[node(ART), node(DIG), word("h")], b_hour_bound),
