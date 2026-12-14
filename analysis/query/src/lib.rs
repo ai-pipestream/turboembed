@@ -22,6 +22,7 @@ pub mod annotators;
 mod clock_window;
 mod extract;
 mod holiday_window;
+mod grammar_step;
 mod lang_model;
 mod last_verb;
 pub mod model;
@@ -36,7 +37,6 @@ mod spanish_clock;
 mod stranded_head;
 mod temporal_negation;
 mod time_annotator;
-mod units;
 
 pub use annotators::{GazetteerCandidateAnnotator, QueryGrammarAnnotator, QueryTimeAnnotator, default_span_detector};
 pub use model::{
@@ -321,51 +321,37 @@ impl SequentialBuilder {
     }
 }
 
+/// Money and calendar temporals near the query's digits. Quantities are
+/// the grammar step's ([`crate::QueryGrammarAnnotator`]).
 pub(crate) struct QueryCursorNumericAnnotator {
     pub(crate) money: turbo_numeric::MoneyExtractor,
-    pub(crate) quantity: turbo_numeric::QuantityExtractor,
     pub(crate) temporal: turbo_numeric::TemporalExtractor,
 }
 
 impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
     const ID: &'static str = "turbo-numeric:cursor";
     type Reads = (turbo_analysis::View, turbo_analysis_layers::Tokens);
-    type Writes = (turbo_analysis_layers::Money, turbo_analysis_layers::Quantities, turbo_analysis_layers::Temporals);
+    type Writes = (turbo_analysis_layers::Money, turbo_analysis_layers::Temporals);
 
     fn annotate(&self, (view, tokens): turbo_analysis::Refs<'_, Self>) -> Result<Self::Writes, turbo_analysis::Error> {
         let text = view.text();
         let (starts, ends) = tokens.spans.columns();
         let n = starts.len();
-        let mut d_wins: Vec<(usize, usize, usize, bool)> = Vec::new();
+        let mut d_wins: Vec<(usize, usize)> = Vec::new();
         let (mut prev_d, mut ft, mut lt) = (usize::MAX, None, 0usize);
         for (k, (&s, &e)) in starts.iter().zip(ends).enumerate() {
             let tok = &text[s as usize..e as usize];
             if tok.bytes().any(|b| b.is_ascii_digit()) {
                 let lo = if k >= 2 && (ends[k - 1] - starts[k - 1]) <= 2 { k - 2 } else { k.saturating_sub(1) };
                 let hi = (k + 5).min(n);
-                let is_clock_meridian = tok.len() >= 3
-                    && matches!(&tok.as_bytes()[tok.len() - 2..], b"am" | b"pm" | b"AM" | b"PM" | b"Am" | b"Pm")
-                    && tok.as_bytes()[..tok.len() - 2].iter().all(u8::is_ascii_digit);
-                let next_tok = (k + 1 < n).then(|| &text[starts[k + 1] as usize..ends[k + 1] as usize]);
-                let qty_cue = (!is_clock_meridian
-                    && tok.bytes().any(|b| !b.is_ascii_digit() && !matches!(b, b'.' | b',' | b'-')))
-                    || next_tok.is_some_and(|nt| {
-                        nt.len() <= 20
-                            && !matches!(
-                                nt,
-                                "at" | "on" | "in" | "to" | "of" | "by" | "for" | "from" | "with" | "and" | "or"
-                            )
-                    });
                 if let Some(last) = d_wins.last_mut()
                     && prev_d != usize::MAX
                     && (k <= prev_d + 1 || k < last.1)
                 {
                     last.1 = last.1.max(hi);
-                    last.2 += 1;
-                    last.3 |= qty_cue;
                 } else {
                     let clamped_lo = d_wins.last().map_or(lo, |last| lo.max(last.1));
-                    d_wins.push((clamped_lo.min(k), hi, 1, qty_cue));
+                    d_wins.push((clamped_lo.min(k), hi));
                 }
                 prev_d = k;
             }
@@ -403,8 +389,7 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
                 .is_some_and(turbo_numeric::money::is_iso_currency)
         };
         let mut money = turbo_analysis_layers::Money::new(view.id());
-        let mut quantities = turbo_analysis_layers::Quantities::new(view.id());
-        for (tok_lo, tok_hi, d_cnt, qty_cue) in d_wins {
+        for (tok_lo, tok_hi) in d_wins {
             let mut lo = starts[tok_lo] as usize;
             let hi = ends[tok_hi - 1] as usize;
             if let Some(ch) = text[..lo].chars().next_back()
@@ -439,28 +424,15 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
                 }
             }
             let sub_text: &str = owned.as_deref().unwrap_or(sub_text);
-            let mut m_cnt = 0usize;
             if money_cue {
                 let mut sm = turbo_analysis_layers::Money::new(view.id());
                 self.money.scan(sub_text, &mut sm);
-                m_cnt = sm.spans.len();
                 for (ix, sp) in sm.spans.iter() {
                     let m = sm.get(ix);
                     money.push_with_per(
                         turbo_analysis_layers::MoneyMention { span: Span::new(sp.start + off, sp.end + off), ..m },
                         sm.per.get(ix.get()),
                     );
-                }
-            }
-            if qty_cue && m_cnt < d_cnt {
-                let mut sq = turbo_analysis_layers::Quantities::new(view.id());
-                self.quantity.scan(sub_text, &mut sq);
-                for (ix, sp) in sq.spans.iter() {
-                    let q = sq.get(ix);
-                    quantities.push(turbo_analysis_layers::QuantityMention {
-                        span: Span::new(sp.start + off, sp.end + off),
-                        ..q
-                    });
                 }
             }
         }
@@ -479,11 +451,11 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
                 }
             }
         }
-        Ok((money, quantities, temporals))
+        Ok((money, temporals))
     }
 
     fn config_hash(&self) -> u64 {
-        [self.money.config_hash(), self.quantity.config_hash(), self.temporal.config_hash()]
+        [self.money.config_hash(), self.temporal.config_hash()]
             .into_iter()
             .fold(turbo_analysis::Fnv1a::new(), |mut h, v| {
                 h.u64(v);
@@ -492,8 +464,6 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
             .finish()
     }
 }
-
-pub(crate) use units::query_quantity_extractor;
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]

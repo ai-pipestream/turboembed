@@ -2,7 +2,7 @@
 //! from an analyzed [`Document`].
 
 use turbo_analysis::{Document, Error, Ix, Key, Layer, Span, ViewId};
-use turbo_analysis_layers::{Entities, Language, LanguageSpans, Money, Quantities, Terms as LinguisticTerms, Tokens};
+use turbo_analysis_layers::{Entities, Language, LanguageSpans, Money, Terms as LinguisticTerms, Tokens};
 use turbo_chunker::terms::{IndexedTerms, Vocabulary};
 use turbo_geo::Locations;
 use turbo_glossary_layers::GlossaryTerms;
@@ -199,42 +199,35 @@ fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {
 }
 
 fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryFilter]) -> Vec<QueryFilter> {
+    let Some(quantities) = doc.get_key(&GRAMMAR_PERCENTS) else { return Vec::new() };
+    let ev = evidence_for(doc, &GRAMMAR_PERCENTS);
+    let view = quantities.spans.view();
     let mut candidates: Vec<(u8, QueryFilter)> = Vec::new();
-    for (priority, key) in [(0u8, Key::<Quantities>::DEFAULT), (1u8, GRAMMAR_PERCENTS)] {
-        if let Some(quantities) = doc.get_key(&key)
-            && !quantities.spans.is_empty()
-        {
-            let ev = evidence_for(doc, &key);
-            let view = quantities.spans.view();
-            for (ix, raw_span) in quantities.spans.iter() {
-                let (span, surface) = source_span_and_surface(doc, view, raw_span);
-                if temporals.iter().chain(money.iter()).any(|f| f.span.overlaps(span)) {
-                    continue;
-                }
-                let q = quantities.get(ix);
-                if joins_a_tm_range(doc.source(), span, q.unit) {
-                    continue;
-                }
-                let decimal_text = quantities.value(ix).to_plain_string();
-                let is_percent = quantities.is_percent(ix);
-                candidates.push((
-                    priority,
-                    QueryFilter {
-                        span,
-                        surface,
-                        evidence: ev.clone(),
-                        kind: FilterKind::Quantity(QuantityFilter {
-                            decimal_text,
-                            negative: q.negative,
-                            coefficient: q.coefficient.to_owned(),
-                            scale: q.scale,
-                            unit: q.unit.to_owned(),
-                            is_percent,
-                        }),
-                    },
-                ));
-            }
+    for (ix, raw_span) in quantities.spans.iter() {
+        let (span, surface) = source_span_and_surface(doc, view, raw_span);
+        if temporals.iter().chain(money.iter()).any(|f| f.span.overlaps(span)) {
+            continue;
         }
+        let q = quantities.get(ix);
+        if joins_a_tm_range(doc.source(), span, q.unit) {
+            continue;
+        }
+        candidates.push((
+            0,
+            QueryFilter {
+                span,
+                surface,
+                evidence: ev.clone(),
+                kind: FilterKind::Quantity(QuantityFilter {
+                    decimal_text: quantities.value(ix).to_plain_string(),
+                    negative: q.negative,
+                    coefficient: q.coefficient.to_owned(),
+                    scale: q.scale,
+                    unit: q.unit.to_owned(),
+                    is_percent: quantities.is_percent(ix),
+                }),
+            },
+        ));
     }
     let mut filters = select_non_overlapping(candidates);
     written_amounts::drop_cut_amounts(doc, &mut filters);

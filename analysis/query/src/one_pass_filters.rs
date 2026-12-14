@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use turbo_analysis::{Annotator, Document, Error, Ix, Key, Layer, Span, View};
-use turbo_analysis_layers::{Currency, Date, DecimalRef, Entities, Quantities, Relation, Sentences, TimeKind, Tokens};
+use turbo_analysis_layers::{Currency, Date, DecimalRef, Entities, Relation, Sentences, TimeKind, Tokens};
 use turbo_entity_linker::EntityLinker;
 use turbo_geo::{GeoBoundingBox, Locations};
 use turbo_grammar::GRAMMAR_PERCENTS;
@@ -500,8 +500,7 @@ fn convert_money_ecb(
 }
 
 fn lookup_si_quantity(doc: &Document, val_span: Span, q: &QuantityFilter) -> (String, String, f64) {
-    for key in [Key::<Quantities>::DEFAULT, GRAMMAR_PERCENTS] {
-        let Some(layer) = doc.get_key(&key) else { continue };
+    if let Some(layer) = doc.get_key(&GRAMMAR_PERCENTS) {
         let view = layer.spans.view();
         for (ix, raw) in layer.spans.iter() {
             if doc.to_source(view, raw) == val_span {

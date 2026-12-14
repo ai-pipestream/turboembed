@@ -140,7 +140,7 @@ fn money_token(ctx: &Ctx<'_>, at: usize) -> bool {
     PORTUGUESE_UNITS.lexicon().lookup(ctx.word(at)).iter().any(|e| {
         e.dim == CODE
             || e.dim == RAW
-                && matches!(lexicon::WORDS[e.value as usize].unit, Unit::Currency(_))
+                && matches!(word::<lexicon::Words>(e.value).expect("a unit word entry").unit, Unit::Currency(_))
                 && e.flags & PREFIX != 0
     })
 }

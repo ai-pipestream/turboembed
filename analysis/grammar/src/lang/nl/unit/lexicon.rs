@@ -33,6 +33,7 @@ pub(super) const WORDS: &[Word] = &[
     l("ft", Length::Foot),
     l("mijl", Length::Mile),
     l("mijlen", Length::Mile),
+    w("mi", Unit::Length(Length::Mile), SYMBOL),
     l("yard", Length::Yard),
     l("lichtjaar", Length::LightYear),
     v("l", Volume::Liter),
@@ -62,6 +63,9 @@ pub(super) const WORDS: &[Word] = &[
     g("milligram", Weight::Milligram),
     g("ton", Weight::MetricTon),
     w("t", Unit::Weight(Weight::MetricTon), LOWER),
+    w("lb", Unit::Weight(Weight::Pound), SYMBOL),
+    w("lbs", Unit::Weight(Weight::Pound), SYMBOL),
+    w("oz", Unit::Weight(Weight::Ounce), SYMBOL),
     // Modern Dutch colloquial units; the amount builder converts them to grams.
     g("ons", Weight::Gram),
     g("pond", Weight::Gram),

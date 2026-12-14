@@ -183,7 +183,7 @@ impl QueryProfileBuilder {
             make_span_detector(),
         );
 
-        // Money, quantity, and calendar temporal extractors in one step.
+        // Money and calendar temporal extractors in one step.
         let temporal_extractor = match self.reference_datetime {
             Some(dt) => TemporalExtractor::with_reference(dt.date()),
             None => TemporalExtractor::new(),
@@ -191,25 +191,24 @@ impl QueryProfileBuilder {
         qb = qb.step_skip_when(
             Bound::new(QueryCursorNumericAnnotator {
                 money: MoneyExtractor::new(self.notation),
-                quantity: crate::query_quantity_extractor(self.notation),
                 temporal: temporal_extractor,
             }),
             Some(|doc| !doc.source().bytes().any(|b| b.is_ascii_digit())),
         );
 
-        // Trigger-gated grammar and time chart parsers (English + Spanish).
+        // The profile language's grammar, the one reader of quantities, and
+        // the trigger-gated time chart parsers (English + Spanish).
         // The Spanish annotator only treats an `und` language layer like
         // English-only when the profile default is English; other
         // defaults keep the pure-Spanish reading of ambiguous abbreviations.
         let default_english =
             !matches!(self.default_language.as_str(), "es" | "spa" | "nl" | "nld" | "it" | "ita" | "pt" | "por");
+        let grammar = QueryGrammarAnnotator::for_language(&self.default_language);
+        let skip_grammar = grammar.skip_when();
         let spanish_time = QueryTimeAnnotator::spanish(self.reference_datetime);
         let spanish_time = if default_english { spanish_time.with_und_as_english() } else { spanish_time };
         qb = qb
-            .step_skip_when(
-                QueryGrammarAnnotator::for_language(&self.default_language).bound(),
-                Some(|doc| doc.get::<Tokens>().is_some_and(|t| !crate::model::has_grammar_trigger(doc.source(), t))),
-            )
+            .step_skip_when(grammar.bound(), Some(skip_grammar))
             .add(QueryTimeAnnotator::english(self.reference_datetime))
             .step_skip_when(
                 Bound::new(spanish_time).write(0, ES_TIMES),

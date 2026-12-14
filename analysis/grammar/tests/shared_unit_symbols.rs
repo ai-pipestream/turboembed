@@ -1,0 +1,124 @@
+//! What a query needs of the unit grammars once they are its one reader of
+//! quantities (#4119):
+//!
+//! - every symbol of the shared default unit set reads in every unit
+//!   grammar, as the unit [`Unit::from_symbol`] gives it;
+//! - a symbol whose SI prefix is told by its case reads only as written
+//!   in that table (`MW`, never `mW`);
+//! - [`GrammarAnnotator::find_quantities`] gives the layer the full step
+//!   writes under [`GRAMMAR_PERCENTS`], and nothing where
+//!   [`GrammarAnnotator::reads_no_quantity`] says so.
+
+use std::path::PathBuf;
+
+use serde::Deserialize;
+use turbo_analysis::{Analyzer, Document, Ix, Layer, ViewId};
+use turbo_analysis_layers::Quantities;
+use turbo_analysis_layers::unit::{DEFAULT_UNITS, Unit};
+use turbo_grammar::{GRAMMAR_PERCENTS, GrammarAnnotator};
+
+fn grammars() -> [(&'static str, GrammarAnnotator); 5] {
+    [
+        ("English", GrammarAnnotator::english()),
+        ("Spanish", GrammarAnnotator::spanish()),
+        ("Dutch", GrammarAnnotator::dutch()),
+        ("Italian", GrammarAnnotator::italian()),
+        ("Portuguese", GrammarAnnotator::portuguese()),
+    ]
+}
+
+/// Each quantity as `span = value symbol`.
+fn quantities(text: &str, q: &Quantities) -> Vec<String> {
+    (0..q.len())
+        .map(|i| {
+            let ix = Ix::new(i as u32);
+            format!("{} = {} {}", &text[q.spans.get(ix).range()], q.value(ix).to_plain_string(), q.unit(ix))
+        })
+        .collect()
+}
+
+#[test]
+fn every_default_symbol_reads_in_every_unit_grammar() {
+    // `min` and `hr` after an amount are a span of time, which the time
+    // grammars read.
+    let symbols = DEFAULT_UNITS.iter().filter(|s| !matches!(**s, "min" | "hr"));
+    for (lang, grammar) in grammars() {
+        for symbol in symbols.clone() {
+            let text = format!("5 {symbol}");
+            let unit = Unit::from_symbol(symbol).unwrap();
+            let mut written = String::new();
+            unit.write_symbol(&mut written);
+            let found = grammar.find_quantities(&text, ViewId::SOURCE).unwrap();
+            assert_eq!(quantities(&text, &found), [format!("{text} = 5 {written}")], "{lang}: {text}");
+        }
+    }
+}
+
+#[test]
+fn a_symbol_whose_case_tells_its_prefix_reads_only_as_written() {
+    for (lang, grammar) in grammars() {
+        for text in ["5 mW", "5 Mw", "5 KW", "5 kw", "5 KWH", "5 kwh", "5 MS", "5 NS", "5 mhz", "5 GHZ", "5 hz"] {
+            let found = grammar.find_quantities(text, ViewId::SOURCE).unwrap();
+            assert_eq!(quantities(text, &found), Vec::<String>::new(), "{lang}: {text}");
+        }
+        for (text, want) in [("5 MW", "5 MW = 5 MW"), ("5 kWh", "5 kWh = 5 kWh"), ("2.5GHz", "2.5GHz = 2.5 GHz")] {
+            let found = grammar.find_quantities(text, ViewId::SOURCE).unwrap();
+            assert_eq!(quantities(text, &found), [want], "{lang}: {text}");
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Case {
+    #[serde(rename = "Input")]
+    input: String,
+}
+
+/// The inputs of every Recognizers-Text specification file of `lang`.
+fn inputs(lang: &str) -> Vec<String> {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/recognizers-text").join(lang);
+    let mut files = Vec::new();
+    for kind in std::fs::read_dir(&dir).unwrap() {
+        for file in std::fs::read_dir(kind.unwrap().path()).unwrap() {
+            files.push(file.unwrap().path());
+        }
+    }
+    files.sort();
+    let mut out = Vec::new();
+    for file in files {
+        let cases: Vec<Case> =
+            serde_json::from_str(std::fs::read_to_string(&file).unwrap().trim_start_matches('\u{feff}')).unwrap();
+        out.extend(cases.into_iter().map(|c| c.input));
+    }
+    out
+}
+
+#[test]
+fn quantities_alone_are_the_full_steps_and_the_skip_check_loses_none() {
+    let mut skipped = 0usize;
+    for ((lang, grammar), (_, step)) in grammars().into_iter().zip(grammars()) {
+        // The Dutch step fails the whole document on `nulde` (#4184).
+        let texts: Vec<String> = inputs(lang).into_iter().filter(|t| !(lang == "Dutch" && t == "nulde")).collect();
+        assert!(texts.len() > 100, "{lang}: {} inputs", texts.len());
+        let mut read = 0usize;
+        let mut docs: Vec<Document> = texts.iter().map(|t| Document::new(t.as_str())).collect();
+        let analyzer = Analyzer::builder().step(step.bound()).build().unwrap();
+        let results = analyzer.run(&mut docs);
+        let failed: Vec<_> = results.iter().zip(&texts).filter(|(r, _)| r.is_err()).map(|(r, t)| (t, r)).collect();
+        assert!(failed.is_empty(), "{lang}: {failed:?}");
+        for (text, doc) in texts.iter().zip(&docs) {
+            let alone = grammar.find_quantities(text, ViewId::SOURCE).unwrap();
+            let full = doc.get_key(&GRAMMAR_PERCENTS).unwrap();
+            assert_eq!(quantities(text, &alone), quantities(text, full), "{lang}: {text}");
+            if grammar.reads_no_quantity(text) {
+                skipped += 1;
+                assert_eq!(alone.len(), 0, "{lang}: {text}");
+            }
+            read += usize::from(!alone.is_empty());
+        }
+        assert!(read > 0, "{lang}: no input with a quantity");
+    }
+    // The Italian and Portuguese inputs all hold a quantity; the others
+    // give the check texts to skip.
+    assert!(skipped > 0, "the check skipped no input");
+}

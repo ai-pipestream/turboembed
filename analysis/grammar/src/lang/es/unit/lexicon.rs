@@ -40,6 +40,7 @@ pub(super) const WORDS: &[Word] = &[
     l("ft", Length::Foot),
     l("milla", Length::Mile),
     l("millas", Length::Mile),
+    w("mi", Unit::Length(Length::Mile), SYMBOL),
     l("yarda", Length::Yard),
     l("yardas", Length::Yard),
     v("l", Volume::Liter),

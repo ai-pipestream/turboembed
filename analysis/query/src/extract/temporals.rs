@@ -3,8 +3,7 @@
 
 use turbo_analysis::{Document, Key, Span};
 use turbo_analysis_layers::{
-    DAY_SECONDS, Money, Origin, Portion, Quantities, Relation, Temporals, TimeGrain, TimeKind, TimeMention, Times,
-    Tokens,
+    DAY_SECONDS, Money, Origin, Portion, Relation, Temporals, TimeGrain, TimeKind, TimeMention, Times, Tokens,
 };
 use turbo_grammar::time::zone::{self, Region};
 use turbo_grammar::{GRAMMAR_MONEY, GRAMMAR_PERCENTS};
@@ -28,20 +27,15 @@ fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
             }
         }
     }
-    for key in [Key::<Quantities>::DEFAULT, GRAMMAR_PERCENTS] {
-        if let Some(q) = doc.get_key(&key) {
-            let view = q.spans.view();
-            if q.spans.iter().any(|(ix, raw)| {
-                let s = doc.to_source(view, raw);
-                s.overlaps(span)
-                    && s.end.saturating_sub(s.start) > span_len
-                    && !joins_a_tm_range(doc.source(), s, q.get(ix).unit)
-            }) {
-                return true;
-            }
-        }
-    }
-    false
+    doc.get_key(&GRAMMAR_PERCENTS).is_some_and(|q| {
+        let view = q.spans.view();
+        q.spans.iter().any(|(ix, raw)| {
+            let s = doc.to_source(view, raw);
+            s.overlaps(span)
+                && s.end.saturating_sub(s.start) > span_len
+                && !joins_a_tm_range(doc.source(), s, q.get(ix).unit)
+        })
+    })
 }
 
 /// One language can read the digits of `el 15-20` as a clock range even
