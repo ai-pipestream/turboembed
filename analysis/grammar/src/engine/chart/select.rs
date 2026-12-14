@@ -1,4 +1,6 @@
 use super::*;
+use crate::engine::lexer::Lexeme;
+use crate::time::range_tail::{RangeTail, range_tail};
 use turbo_analysis::Span;
 
 impl Parser {
@@ -120,18 +122,21 @@ impl Parser {
             {
                 continue;
             }
-            self.cands.push((id as u32, lex[s].start, end));
+            self.cands.push(Cand { id: id as u32, start: lex[s].start, end, first: s as u32, value: node.value });
+        }
+        if output == Output::Time {
+            cut_range_tails(&self.chart.nodes, lex, &self.times, &mut self.cands);
         }
         let nodes = &self.chart.nodes;
         self.cands.sort_by(|a, b| {
-            let (x, y) = (&nodes[a.0 as usize], &nodes[b.0 as usize]);
-            (b.2 - b.1)
-                .cmp(&(a.2 - a.1))
+            let (x, y) = (&nodes[a.id as usize], &nodes[b.id as usize]);
+            (b.end - b.start)
+                .cmp(&(a.end - a.start))
                 .then(y.score.cmp(&x.score))
                 .then(x.apps.cmp(&y.apps))
-                .then(a.1.cmp(&b.1))
+                .then(a.start.cmp(&b.start))
                 .then(x.rule.cmp(&y.rule))
-                .then(a.0.cmp(&b.0))
+                .then(a.id.cmp(&b.id))
         });
         self.taken.clear();
         self.taken.resize(n, false);
@@ -141,20 +146,69 @@ impl Parser {
             self.taken[start..end].fill(true);
         }
         let from = out.len();
-        for &(id, start, end) in &self.cands {
-            let node = &nodes[id as usize];
-            let extended = lex.partition_point(|l| l.start < end);
-            let span = node.start as usize..extended;
+        for cand in &self.cands {
+            let node = &nodes[cand.id as usize];
+            let extended = lex.partition_point(|l| l.start < cand.end);
+            let span = cand.first as usize..extended;
             if self.taken[span.clone()].iter().any(|&t| t) {
                 continue;
             }
             self.taken[span].fill(true);
-            out.push(Mention { start, end: lex[node.end as usize - 1].end, value: node.value, node: id });
+            out.push(Mention {
+                start: cand.start,
+                end: lex[node.end as usize - 1].end,
+                value: cand.value,
+                node: cand.id,
+            });
         }
         let selected = &mut out[from..];
         selected.sort_by_key(|p| p.start);
         if output == Output::Time && selected.len() > 1 {
             self.grammar.link_times(text, self, selected);
         }
+    }
+}
+
+/// Gives the last day of each candidate day range back to the range
+/// when a longer candidate reads that day with a time of day
+/// (`viernes a las 5 de la tarde` in `de lunes a viernes a las 5 de la
+/// tarde`). That candidate then starts at the first word after the
+/// range and reads only its time, or is dropped when it is the range's
+/// own end bound ([`range_tail`]).
+fn cut_range_tails(nodes: &[Node], lex: &[Lexeme], times: &Interned, cands: &mut Vec<Cand>) {
+    let mut dropped = false;
+    for i in 0..cands.len() {
+        if cands[i].id == NONE {
+            continue;
+        }
+        let reading = &nodes[cands[i].id as usize];
+        let Some(value) = times.get(&reading.value) else { continue };
+        for j in 0..cands.len() {
+            let Some(range) = nodes.get(cands[j].id as usize) else { continue };
+            if !(range.start < reading.start && reading.start < range.end && range.end < reading.end) {
+                continue;
+            }
+            let Some(days) = times.get(&range.value) else { continue };
+            match range_tail(days, value) {
+                RangeTail::Keep => continue,
+                RangeTail::Drop => {}
+                RangeTail::Rest(rest) => {
+                    let first = (range.end..reading.end).find(|&k| lex[k as usize].kind != Kind::Punct);
+                    if let Some(first) = first {
+                        let cand = &mut cands[i];
+                        cand.first = first;
+                        cand.start = lex[first as usize].start;
+                        cand.value = times.intern(rest);
+                        break;
+                    }
+                }
+            }
+            cands[i].id = NONE;
+            dropped = true;
+            break;
+        }
+    }
+    if dropped {
+        cands.retain(|c| c.id != NONE);
     }
 }

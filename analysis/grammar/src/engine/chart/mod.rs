@@ -106,8 +106,21 @@ pub struct Mention {
     pub end: u32,
     /// The selected value, including any context from [`Grammar::link_times`].
     pub value: Value,
-    /// The matched chart node, which retains its original value.
+    /// The matched chart node, which retains its original value. A
+    /// reading that gave its first day to a day range before it keeps the
+    /// node it came from, which starts before the mention.
     pub node: u32,
+}
+
+/// A candidate for selection: its node, its byte span, the lexeme it
+/// starts on and the value it is selected with.
+#[derive(Copy, Clone, Debug)]
+struct Cand {
+    id: u32,
+    start: u32,
+    end: u32,
+    first: u32,
+    value: Value,
 }
 
 /// Parses texts with one grammar, keeping its buffers between texts.
@@ -127,7 +140,7 @@ pub struct Parser {
     stack: Vec<u32>,
     values: Vec<Value>,
     taken: Vec<bool>,
-    cands: Vec<(u32, u32, u32)>,
+    cands: Vec<Cand>,
     /// The ordinals chosen before numbers are, and per lexeme the index of
     /// the one covering it (or [`NONE`]).
     shadows: Vec<Mention>,
