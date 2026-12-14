@@ -19,13 +19,18 @@ run on main closes that issue, naming the run and head it passed at.
 The reporter checks for the Actions bot as author, the hourly failure
 title prefix and the `report-main-hourly` signature in the issue body.
 
-`lint`, `bench-throughput` and `gate-tests` run on our self-hosted runners
-(the `TURBO_CI_LINUX` repository variable) in the queue and the hourly
-run, as do the test, fuzz and feature lanes on the hourly run and trusted
-pull requests. Self-hosted runners have no cap on jobs at once; GitHub's
-hosted runners are shared by the whole organization. `proto` and
-`backends-linux` install packages or need Java and a browser, so they stay
-on hosted runners.
+`changes` checks Rust source length and formatting before dispatching
+builds. It compiles the line-limit test directly with `rustc`, using the
+same generated file exemptions as the full tree suite. `lint` runs both
+repository tree suites in a scratch directory. `gate-tests` runs workspace
+and core library tests.
+
+Merge groups use `TURBO_CI_MERGE` for `lint`, `bench-throughput`,
+`gate-tests` and `check`. An unset variable sends them to `TURBO_CI_LINUX`,
+the pool for hourly builds and trusted PR tests. Hosted Ubuntu handles
+these jobs when both variables are unset. See the
+[runner setup](../.github/runner/README.md) for pool labels and the extra
+tools needed to self-host `proto` and `backends-linux`.
 
 ## Reuse on the same tree
 

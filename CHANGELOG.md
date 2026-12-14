@@ -858,6 +858,14 @@ In what a release holds:
 
 ### Changed
 
+- `turbo-bundle import` writes tied weights once: an alias of a
+  `pytorch_model.bin` (single or sharded) over the storage of another
+  key, such as a masked-LM decoder tied to the word embeddings, is left
+  out when no tensor name reads it, and the weights' `produced_by` names
+  it; a BERT-base MLM checkpoint's bundle no longer carries its word
+  embeddings twice. The generic converters keep every key
+  (docs/setup/bundles.md, Importing a checkpoint) (#3848).
+
 - The gRPC call series of `/metrics` are labelled by the OpenTelemetry
   RPC conventions: `rpc_system_name`, `rpc_method` (the fully-qualified
   `package.Service/Method`, `_OTHER` for a path the protos do not

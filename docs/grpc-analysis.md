@@ -276,14 +276,18 @@ The refusals are named in the message:
 | `missing head` | the selected name is no head of the bundle | `TURBO_E_BUNDLE_NOT_FOUND` |
 | `ambiguous head` | several heads fit and none is selected (also under `turbo-tagger:heads` and `annotate-v1`) | `TURBO_E_INVALID_ARGUMENT` |
 | `unsupported head` | the selected head is of another kind, layer or scheme | `TURBO_E_UNSUPPORTED_TASK` |
-| `ambiguous output` | two steps write one output: a step named twice, `turbo-tagger:sentences` beside `turbo-sentdetect:rules`, or `turbo-tagger:entities` beside `turbo-geo:names` | `TURBO_E_INVALID_ARGUMENT` |
+| `ambiguous output` | two steps write one output: a step named twice, `turbo-tagger:sentences` beside `turbo-sentdetect:rules`, or `turbo-tagger:entities` beside `turbo-geo:names` without `turbo-namefind:rule-entities` | `TURBO_E_INVALID_ARGUMENT` |
 
 No head is skipped and no output overwritten. Where two head steps write
-one layer type the output keys are fixed: `turbo-tagger:entities` (or
+one layer type without `turbo-namefind:rule-entities`, the output keys are fixed: `turbo-tagger:entities` (or
 `turbo-geo:names`) writes the default `Entities`, and `turbo-tagger:spans`
 then writes instance `spans`, otherwise the default; relations and
 coreference read the default `Entities`. Coreference links are instance
-`coref`, so they sit beside the relation step's edges.
+`coref`, so they sit beside the relation step's edges. When
+`turbo-namefind:rule-entities` runs in the same request, every entity
+recognizer writes its own named `Entities` instance and
+`turbo-namefind:consensus` merges them into the default `Entities` and
+`Evidence<Entities>` layers before relations or coreference run.
 
 #### One encoder read
 
@@ -362,6 +366,64 @@ for a checkpoint trained with the GLiNER whitespace splitter
 ([gliner.md](gliner.md#raw-input-for-the-gliner-whitespace-splitter)). It
 writes the default `Tokens` from the source view, also after a normalizer step,
 and needs no loaded package.
+
+### Deterministic rule entities and multi-producer consensus merging
+
+`turbo-namefind:rule-entities` extracts deterministic `date`, `time`,
+`money`, and `percent` spans into `Entities` (`turbo:entities`) aligned to
+`Tokens` (`turbo:tokens`) without requiring a statistical model bundle
+([numbers.md](numbers.md), [money.md](money.md), [temporal.md](temporal.md)):
+
+| Step | Upstream layers read | Layers written |
+|---|---|---|
+| `turbo-numeric:money` | cased `turbo:view` | `Money` (`turbo:money`) |
+| `turbo-numeric:quantities` | cased `turbo:view` | `turbo:quantities` |
+| `turbo-numeric:temporal` | cased `turbo:view` | `turbo:temporal` |
+| `turbo-grammar:times` | cased `turbo:view`, optional `turbo:document-date` | `turbo:times` |
+| `turbo-namefind:rule-entities` | `Tokens`, plus `turbo:money`, `turbo:quantities`, `turbo:temporal`, `turbo:times` (added automatically when absent) | `Entities` (and `Evidence<Entities>` plus named input `Entities` instances when merged with other entity steps) |
+
+`turbo-namefind:rule-entities` requires `turbo:tokens` from a tokenizer step
+(`turbo-tokenize:uax29-untyped`, `turbo:tokens`, or
+`turbo-tokenize:gliner-words`) or from `initial_graph`, and refuses with
+`TURBO_E_INVALID_ARGUMENT` before streaming when no tokens are provided.
+When `turbo:money`, `turbo:quantities`, `turbo:temporal`, or `turbo:times` is
+not already listed in `steps` or present on `initial_graph`,
+`turbo-namefind:rule-entities` schedules the missing deterministic extractor
+automatically; listing any of those steps explicitly in the same request
+reuses the single producer without duplicate-writer collisions. Composite
+date-and-clock mentions in `turbo:times` (such as
+`March 15, 2026 at 3:30 PM`, `2026-03-15T15:30:00Z`, and
+`tomorrow at 3:30 PM`) are split around overlapping `turbo:temporal` date
+spans or into separate `date` and `time` spans when unpaired, and grammar
+dates without a `turbo:temporal` twin (such as `tomorrow` and
+`next Friday`) are kept as `date`, while non-percentage unit quantities
+(`80 kg`) and durations (`2 hours`) are excluded.
+
+- **Standalone**: when no other entity recognizer runs in the request,
+  `turbo-namefind:rule-entities` writes the default `Entities` layer directly
+  with provenance annotator `turbo-namefind:rule-entities`.
+- **Multi-producer consensus (`turbo-namefind:consensus`)**: when
+  `turbo-namefind:rule-entities` runs alongside one or more other entity steps
+  (`turbo:gliner`, `turbo-tagger:entities`, `turbo-tagger:spans`, or
+  `turbo-geo:names`), each source writes its own named `Entities` instance
+  (`rule-money`, `rule-percent`, `rule-temporal`, `rule-times`, `gliner`,
+  `tagger`, `spans`, `places`) while preserving upstream provenance
+  (`turbo-numeric:money`, `turbo-numeric:quantities`,
+  `turbo-numeric:temporal`, `turbo-grammar:times`), and
+  `turbo-namefind:consensus` merges them in priority fallback order into the
+  default `Entities` and `Evidence<Entities>` layers. Deterministic rule
+  entities keep their exact byte and token boundaries and rule producer in
+  `Evidence<Entities>` (and in `InspectDocumentGraph` `EntityAnnotation.votes`),
+  overlapping same-type learned predictions (such as a learned `date` span)
+  are absorbed as corroborating votes that supply model confidence and raw
+  score, conflicting cross-type predictions overlapping a rule span are
+  suppressed, and disjoint learned or gazetteer entities (`person`,
+  `organization`, `location`) pass through into the default `Entities`
+  layer. `RoundTripDocumentGraph`, `InspectDocumentGraph`,
+  `RoundTripTypedDocument`, `FormatDocument`, and `ProjectSearchDocument`
+  round-trip and project all named `Entities` instances and
+  `Evidence<Entities>` across `OFFSET_MODE_UTF8`, `OFFSET_MODE_UTF16`, and
+  `OFFSET_MODE_CODE_POINT`.
 
 Remaining limits: a step runs over the source view only; under
 `annotate-v1` a bundle with two heads for one step is refused as
@@ -454,9 +516,12 @@ layers bi-directionally back to `ViewId::SOURCE` at their default keys so
 `SparseTerms<View>` is preserved across UTF-8, UTF-16, and Unicode code-point
 offset modes.
 
-Two of those steps match text as written and so read the cased view: the
-rule sentence step (`turbo-sentdetect:rules`) and the place-name step
-(`turbo-geo:names`, `turbo:entities`). In a chain with
+Several steps match text as written and so read the cased view: the
+rule sentence step (`turbo-sentdetect:rules`), the place-name step
+(`turbo-geo:names`, `turbo:entities`), and the deterministic numeric,
+temporal, time-grammar, and rule-entity steps (`turbo-numeric:money`,
+`turbo-numeric:quantities`, `turbo-numeric:temporal`, `turbo-grammar:times`,
+`turbo-namefind:rule-entities`). In a chain with
 `turbo:normalize:case-fold` they read the chain with the fold steps left
 out (or the source when the fold is the only normalizer), so every
 non-fold normalizer in the chain still reaches them wherever the fold
