@@ -74,7 +74,9 @@ fn the_week_of_today_is_this_week() {
             ("the week of july 4", &[("the week of july 4", "2027-06-28", "2027-07-05")]),
             ("the year of 2008", &[("2008", "2008-01-01", "2009-01-01")]),
             ("the week of today until friday", &[("today until friday", "2026-07-14", "2026-07-18")]),
+            ("the week of today - friday", &[("today - friday", "2026-07-14", "2026-07-18")]),
             ("the week of tomorrow to friday", &[("tomorrow to friday", "2026-07-15", "2026-07-18")]),
+            ("the week of tomorrow - friday", &[("tomorrow - friday", "2026-07-15", "2026-07-18")]),
         ],
     );
 }
@@ -97,8 +99,32 @@ fn de_week_van_vandaag_is_this_week() {
             ("vandaag", &[("vandaag", "2026-07-14", "2026-07-15")]),
             ("de week van 10 april", &[("de week van 10 april", "2027-04-05", "2027-04-12")]),
             ("de week van vandaag tot vrijdag", &[("van vandaag tot vrijdag", "2026-07-14", "2026-07-18")]),
+            ("de week van vandaag - vrijdag", &[("van vandaag - vrijdag", "2026-07-14", "2026-07-18")]),
+            ("de week van vandaag ~ vrijdag", &[("van vandaag ~ vrijdag", "2026-07-14", "2026-07-18")]),
             ("de maand van vandaag t/m vrijdag", &[("van vandaag t/m vrijdag", "2026-07-14", "2026-07-18")]),
             ("de week van morgen tot vrijdag", &[("van morgen tot vrijdag", "2026-07-15", "2026-07-18")]),
+            ("de week van morgen - vrijdag", &[("van morgen - vrijdag", "2026-07-15", "2026-07-18")]),
+            ("de week van morgen \u{2013} vrijdag", &[("van morgen \u{2013} vrijdag", "2026-07-15", "2026-07-18")]),
         ],
     );
+}
+
+#[test]
+fn modifiers_and_no_reference_date() {
+    let en = analyzer("en");
+    assert_eq!(
+        temporal(&en, "after the week of today"),
+        vec![("after the week of today".to_owned(), day(WEEK.1), None)]
+    );
+    assert_eq!(
+        temporal(&en, "during the week of today"),
+        vec![("during the week of today".to_owned(), day(WEEK.0), day(WEEK.1))]
+    );
+    let nl = analyzer("nl");
+    assert_eq!(temporal(&nl, "na de week van vandaag"), vec![("na de week van vandaag".to_owned(), day(WEEK.1), None)]);
+
+    let no_ref_en = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
+    assert_eq!(temporal(&no_ref_en, "the week of today"), vec![("the week of today".to_owned(), None, None)]);
+    let no_ref_nl = OnePassQueryAnalyzer::builder().with_default_language("nl").build().unwrap();
+    assert_eq!(temporal(&no_ref_nl, "de week van vandaag"), vec![("de week van vandaag".to_owned(), None, None)]);
 }

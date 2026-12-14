@@ -353,10 +353,11 @@ fn unit_of_day_word(ctx: &Ctx<'_>) -> bool {
         })
 }
 
-/// Whether lexeme `i` is `tot` or starts `t/m`, the end of a `van` range.
+/// Whether lexeme `i` opens the end of a `van` range: `tot`, `t/m`, `-`, `~`.
 pub(super) fn opens_range_end(ctx: &Ctx<'_>, i: usize) -> bool {
     i < ctx.lexed.len()
-        && (ctx.word(i) == "tot" || ctx.word(i) == "t" && i + 1 < ctx.lexed.len() && ctx.word(i + 1) == "/")
+        && (matches!(ctx.word(i), "tot" | "-" | "~" | "\u{2013}")
+            || ctx.word(i) == "t" && i + 2 < ctx.lexed.len() && ctx.word(i + 1) == "/" && ctx.word(i + 2) == "m")
 }
 
 #[cfg(test)]
