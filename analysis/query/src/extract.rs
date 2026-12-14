@@ -228,6 +228,26 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
     select_non_overlapping(candidates)
 }
 
+/// Whether the word a place candidate starts at heads a comparison
+/// cue (`como` in `como minimo 3 days`): the cue starts here, so the
+/// time reading owns the word and a city of the same spelling defers.
+fn place_heads_comparison_cue(doc: &Document, span: Span) -> bool {
+    let Some(tokens) = doc.get::<Tokens>() else { return false };
+    let view = tokens.spans.view();
+    let src = doc.source();
+    let words: Vec<String> = tokens
+        .spans
+        .iter()
+        .map(|(_, raw)| doc.to_source(view, raw))
+        .skip_while(|s| s.start != span.start)
+        .take(3)
+        .map(|s| src[s.range()].to_lowercase())
+        .collect();
+    let strs: Vec<&str> = words.iter().map(String::as_str).collect();
+    turbo_grammar::time::comparison_cue(&strs[..strs.len().min(2)]).is_some()
+        || matches!(turbo_grammar::time::comparison_cue(&strs), Some((3, _)))
+}
+
 fn extract_places(
     doc: &Document,
     temporals: &[QueryFilter],
@@ -248,6 +268,12 @@ fn extract_places(
         let (raw_span, entry, confidence) = locations.resolution(ix);
         let (span, surface) = source_span_and_surface(doc, view, raw_span);
         if temporals.iter().chain(money.iter()).chain(quantities.iter()).any(|f| f.span.overlaps(span)) {
+            continue;
+        }
+        // A word a comparison cue heads is no place: `como` in
+        // `como minimo 3 days` starts the cue the time layer reads, so
+        // the city of the same spelling defers (issue row: Como).
+        if place_heads_comparison_cue(doc, span) {
             continue;
         }
         candidates.push((
