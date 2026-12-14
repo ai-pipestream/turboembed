@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::engine::Grammar;
+use crate::lang::en::ENGLISH;
 use crate::lang::en::unit::ENGLISH_UNITS;
 
 // Quantities.
@@ -49,6 +51,35 @@ pub(super) fn b_major_minor(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     quantity(major.value().checked_add(n.value.shift(-i32::from(e))?)?, major.unit())
+}
+
+/// `5 dollars and a half`, `3 USD and half`, `-3 dollars and a half`: a
+/// whole count of a unit of money and half of that unit, 5.5 dollars as
+/// `5.5 dollars` is, so a rate can follow (`5 dollars and a half per
+/// hour`). The count is a numeral of digits right before the unit, so a
+/// fraction (`3.5 dollars and a half`) or a scale (`5 million dollars and
+/// a half`) has no such reading. The half stays on the money's line, and
+/// a half before another unit is that unit's: `3 dollars and a half
+/// liter`.
+pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    let major = qty(&v[0]);
+    let and = if ctx.word(ctx.end - 2) == "and" { ctx.end - 2 } else { ctx.end - 3 };
+    let count = and.checked_sub(2).filter(|&c| c >= ctx.start)?;
+    let digits = ctx.lexeme(count).kind == Kind::Numeral && ctx.raw(count).bytes().all(|b| b.is_ascii_digit());
+    let signed = (ctx.start..count).all(|i| ctx.lexeme(i).kind == Kind::Punct);
+    let line_break = (count..ctx.end - 1).any(|i| {
+        let gap = &ctx.text[ctx.lexeme(i).end as usize..ctx.lexeme(i + 1).start as usize];
+        gap.chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32))
+    });
+    let unit_after = ctx.after().is_some_and(|a| {
+        ctx.lexeme(a).kind == Kind::Word
+            && ENGLISH_UNITS.lexicon().lookup(ctx.word(a)).iter().any(|e| e.dim.0 >= ENGLISH.dims())
+    });
+    if !digits || !signed || line_break || unit_after {
+        return None;
+    }
+    let half = Dec::from_i64(if major.value().is_negative() { -5 } else { 5 }).shift(-1)?;
+    quantity(major.value().checked_add(half)?, major.unit())
 }
 
 /// `15 dollars 50`, `c $ 100 and fifty`: a bare count of hundredths ends

@@ -1,8 +1,9 @@
 //! Money with a half after its unit and a rate after the half (`5
 //! dollars and a half per hour`, `5 dollars and a half an hour`) reads
 //! as its decimal twin does (`5.5 dollars per hour`): in `en` one money
-//! filter of 5.5 dollars per hour over the whole query. In `es` and `nl`
-//! the twin reads no English rate, and neither does the half.
+//! filter of 5.5 dollars per hour over the whole query, with the rate on
+//! the next line as the twin's is. In `es` and `nl` the twin reads no
+//! English rate, and neither does the half.
 
 use turbo_query::{Currency, Date, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -61,6 +62,8 @@ fn a_rate_after_a_halved_money_amount_reads_as_its_decimal_twin() {
         ("5 dollars and a half a day", "5.5 dollars a day", "d"),
         ("5 dollars and a half per day", "5.5 dollars per day", "d"),
         ("3 USD and a half per hour", "3.5 USD per hour", "h"),
+        ("-3 dollars and a half per hour", "-3.5 dollars per hour", "h"),
+        ("5 dollars and a half\nper hour", "5.5 dollars\nper hour", "h"),
     ] {
         let want =
             (vec![(true, QueryComparisonOp::Eq, Some((decimal(twin), usd, Some(per.to_owned()))))], String::new());
@@ -103,8 +106,8 @@ fn a_rate_after_a_halved_money_amount_matches_its_twin_in_every_profile() {
 }
 
 /// A half after a rate, a half after an amount that is no whole count,
-/// and a rate on the next line are unchanged: refused, or the rate words
-/// left as free text.
+/// a half on the next line and a half before another unit are unchanged:
+/// refused, or the half and the rate words left apart from the money.
 #[test]
 fn neighbouring_forms_are_unchanged() {
     let analyzer = analyzer("en");
@@ -113,7 +116,8 @@ fn neighbouring_forms_are_unchanged() {
         ("5 dollars per hour and a half", 0, "5 dollars per hour half"),
         ("3.5 dollars and a half per hour", 0, "3.5 dollars half per hour"),
         ("5 million dollars and a half per hour", 0, "5 million dollars half per hour"),
-        ("5 dollars and a half\nper hour", 1, "per hour"),
+        ("5 dollars\nand a half per hour", 1, "half per hour"),
+        ("3 dollars and a half liter per hour", 2, "per hour"),
     ] {
         let (got, free) = rows(&analyzer, query);
         if got.len() != want_filters || free != want_free {
