@@ -67,6 +67,9 @@ fn a_refused_counted_move_leaves_the_whole_phrase_as_free_text() {
             ("entre 1,5 y 3 meses después de hoy", ["1,5", "3 meses", "hoy"]),
             ("de 1,5 a 3 meses a partir de hoy", ["1,5", "3 meses", "hoy"]),
             ("hace de 1,5 a 3 meses", ["1,5", "3 meses", ""]),
+            ("1,5 tot 3 maanden geleden", ["1,5", "3 maanden", "geleden"]),
+            ("tussen 1,5 en 3 maanden geleden", ["1,5", "3 maanden", "geleden"]),
+            ("1,5 tot 3 werkdagen geleden", ["1,5", "3 werkdagen", "geleden"]),
         ] {
             let (filters, free) = rows(&analyzer, query);
             if !filters.is_empty() || !kept.iter().all(|w| free.contains(w)) {
