@@ -115,6 +115,16 @@ fn negated_less_than_includes_the_shifted_instant_and_later_times() {
         ("not less-than 3 hours after today", Gte, Some("2026-07-14T03:00"), None),
         ("not-less-than 3 hours after today", Gte, Some("2026-07-14T03:00"), None),
         ("no less-than 3 days after today", Gte, Some("2026-07-17T00:00"), None),
+        // A separator in the comparator gap too, alone or beside the
+        // hyphen of the other gap: `no less<U+2060>than`,
+        // `no-less<U+2060>than`.
+        ("no\u{2060}less\u{2060}than 3 hours after today", Gte, Some("2026-07-14T03:00"), None),
+        ("no\u{feff}less\u{feff}than 3 hours after today", Gte, Some("2026-07-14T03:00"), None),
+        ("no\u{200b}less\u{200b}than 3 hours after today", Gte, Some("2026-07-14T03:00"), None),
+        ("not\u{2060}less\u{2060}than 3 hours after today", Gte, Some("2026-07-14T03:00"), None),
+        ("no-less\u{2060}than 3 hours after today", Gte, Some("2026-07-14T03:00"), None),
+        ("not-less\u{2060}than 3 hours after today", Gte, Some("2026-07-14T03:00"), None),
+        ("no\u{2060}less-than 3 hours after today", Gte, Some("2026-07-14T03:00"), None),
         ("no menos de 3 horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
         ("no menos de tres horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
         ("no menos de 3 horas después de navidad", Gte, Some("2026-12-25T03:00"), None),
@@ -125,5 +135,60 @@ fn negated_less_than_includes_the_shifted_instant_and_later_times() {
         ("no menos-de 3 horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
         ("no-menos-de 3 horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
         ("no menos-de tres horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
+        // A separator in the comparator gap too, alone or beside the
+        // hyphen of the other gap: `no menos<U+2060>de`,
+        // `no menos-de` joined at the negation.
+        ("no\u{2060}menos\u{2060}de 3 horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
+        ("no\u{feff}menos\u{feff}de 3 horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
+        ("no\u{200b}menos\u{200b}de 3 horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
+        ("no\u{2060}menos-de 3 horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
+        ("no-menos\u{2060}de 3 horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
     ]);
+}
+
+/// The Dutch reading takes no separator or hyphen joinings; it stays
+/// the spaced lower bound it was.
+#[test]
+fn dutch_negated_less_than_keeps_its_lower_bound() {
+    use QueryComparisonOp::Gte;
+    let analyzer = analyzer("nl");
+    assert_eq!(
+        rows(&analyzer, "niet minder dan 3 uur na vandaag"),
+        (
+            vec![("niet minder dan 3 uur na vandaag".to_owned(), Gte, Some(local("2026-07-14T03:00")), None)],
+            String::new()
+        )
+    );
+}
+
+/// The profile API runs the same pipeline: each comparator-gap joining
+/// is one Since-bound filter over the whole query there too, and the
+/// spaced and hyphen-only controls read the same.
+#[test]
+fn profile_reads_comparator_gap_joinings() {
+    use turbo_analysis_layers::Relation;
+    use turbo_query::QueryAnalysisProfile;
+
+    let profile = QueryAnalysisProfile::with_reference_date(Date::new(2026, 7, 14).unwrap());
+    for (query, start) in [
+        ("no\u{2060}less\u{2060}than 3 hours after today", "2026-07-14T03:00"),
+        ("no-less\u{2060}than 3 hours after today", "2026-07-14T03:00"),
+        ("not-less\u{2060}than 3 hours after today", "2026-07-14T03:00"),
+        ("no\u{2060}menos\u{2060}de 3 horas después de hoy", "2026-07-14T03:00"),
+        ("no\u{2060}menos-de 3 horas después de hoy", "2026-07-14T03:00"),
+        ("no-menos\u{2060}de 3 horas después de hoy", "2026-07-14T03:00"),
+        // Controls: spaced heads and the single-gap joinings.
+        ("no less than 3 hours after today", "2026-07-14T03:00"),
+        ("no-less-than 3 hours after today", "2026-07-14T03:00"),
+        ("no menos de 3 horas después de hoy", "2026-07-14T03:00"),
+    ] {
+        let analysis = profile.analyze(query).unwrap();
+        let temporals: Vec<_> = analysis.temporal_filters().collect();
+        let [(filter, t)] = temporals.as_slice() else { panic!("{query}: {temporals:?}") };
+        assert_eq!(&query[filter.span.range()], query, "{query:?}");
+        assert_eq!(filter.surface, query, "{query:?}");
+        assert_eq!(t.start_epoch_seconds, Some(local(start)), "{query:?}");
+        assert_eq!(t.end_epoch_seconds, None, "{query:?}");
+        assert_eq!(t.modifier.relation, Relation::Since, "{query:?}");
+    }
 }

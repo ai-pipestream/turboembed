@@ -180,7 +180,11 @@ const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item],
 // hyphen in either gap.
 #[rustfmt::skip]
 const NO_LESS_AFTER: &[Item] = &[
+<<<<<<< HEAD
     word("no"), opt_separator(), opt_glued_word("-"), word("menos"), opt_glued_word("-"), word("de"), node(SHIFT_LENGTH),
+=======
+    word("no"), opt_separator(), opt_glued_word("-"), word("menos"), opt_separator(), opt_glued_word("-"), word("de"), node(DUR),
+>>>>>>> 64e527c0a3 (grammar(query): read separators in the comparator gap of negated less heads)
     word("despues"), node(DE), node(ADPOINT),
 ];
 const MENOS_DE_ANTES: &[Item] =

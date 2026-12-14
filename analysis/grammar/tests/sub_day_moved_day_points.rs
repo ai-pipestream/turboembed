@@ -160,6 +160,13 @@ fn a_negated_clock_length_is_a_lower_bound() {
         (TimeAnnotator::english(), "not less-than 3 hours after today", "2026-07-14T03:00"),
         (TimeAnnotator::english(), "not-less-than 3 hours after today", "2026-07-14T03:00"),
         (TimeAnnotator::english(), "no less-than 3 days after today", "2026-07-17T00:00"),
+        // A separator in the comparator gap too, alone or beside a hyphen.
+        (TimeAnnotator::english(), "no\u{2060}less\u{2060}than 3 hours after today", "2026-07-14T03:00"),
+        (TimeAnnotator::english(), "no\u{feff}less\u{feff}than 3 hours after today", "2026-07-14T03:00"),
+        (TimeAnnotator::english(), "no\u{200b}less\u{200b}than 3 hours after today", "2026-07-14T03:00"),
+        (TimeAnnotator::english(), "no-less\u{2060}than 3 hours after today", "2026-07-14T03:00"),
+        (TimeAnnotator::english(), "not-less\u{2060}than 3 hours after today", "2026-07-14T03:00"),
+        (TimeAnnotator::english(), "no\u{2060}less-than 3 hours after today", "2026-07-14T03:00"),
         (TimeAnnotator::spanish(), "no menos de 3 horas después de hoy", "2026-07-14T03:00"),
         (TimeAnnotator::spanish(), "no\u{2060}menos de 3 horas después de hoy", "2026-07-14T03:00"),
         (TimeAnnotator::spanish(), "no\u{feff}menos de 3 horas después de hoy", "2026-07-14T03:00"),
@@ -167,6 +174,12 @@ fn a_negated_clock_length_is_a_lower_bound() {
         (TimeAnnotator::spanish(), "no menos-de 3 horas después de hoy", "2026-07-14T03:00"),
         (TimeAnnotator::spanish(), "no-menos-de 3 horas después de hoy", "2026-07-14T03:00"),
         (TimeAnnotator::spanish(), "no menos-de tres horas después de hoy", "2026-07-14T03:00"),
+        // The same comparator-gap joinings in Spanish.
+        (TimeAnnotator::spanish(), "no\u{2060}menos\u{2060}de 3 horas después de hoy", "2026-07-14T03:00"),
+        (TimeAnnotator::spanish(), "no\u{feff}menos\u{feff}de 3 horas después de hoy", "2026-07-14T03:00"),
+        (TimeAnnotator::spanish(), "no\u{200b}menos\u{200b}de 3 horas después de hoy", "2026-07-14T03:00"),
+        (TimeAnnotator::spanish(), "no\u{2060}menos-de 3 horas después de hoy", "2026-07-14T03:00"),
+        (TimeAnnotator::spanish(), "no-menos\u{2060}de 3 horas después de hoy", "2026-07-14T03:00"),
         (TimeAnnotator::dutch(), "niet minder dan 3 uur na vandaag", "2026-07-14T03:00"),
     ] {
         let rows = annotator.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));

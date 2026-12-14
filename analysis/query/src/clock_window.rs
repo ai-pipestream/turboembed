@@ -22,15 +22,27 @@ fn token_has_digit(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     token_at(text, starts, ends, k).bytes().any(|b| b.is_ascii_digit())
 }
 
+/// Whether token `k` splits on the invisible separators into exactly
+/// the words `want`, compared case-insensitively: `no<U+2060>menos` is
+/// `no menos`. The split is [`crate::one_pass_filters::cue_parts`], the
+/// same one the window admission reads, so the two cannot drift apart.
+fn token_splits_to(text: &str, starts: &[u32], ends: &[u32], k: usize, want: &[&str]) -> bool {
+    let parts = crate::one_pass_filters::cue_parts(&text[starts[k] as usize..ends[k] as usize]);
+    parts.len() == want.len() && parts.iter().zip(want).all(|((_, part), word)| part.eq_ignore_ascii_case(word))
+}
+
 /// A negated lower bound must reach the grammar intact even when
 /// the count and its unit use the full look-back window. The negation
 /// can be spaced (`no less`), hyphen-joined (`no-less than`), or joined
 /// by an invisible separator (U+200B, U+2060, U+FEFF), which behaves
-/// like the whitespace it replaces.
+/// like the whitespace it replaces. The head itself can also sit in one
+/// token (`less<U+2060>than`), with the negation spaced or hyphen-joined
+/// just before the window.
 pub(crate) fn extend_less_than(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
     let word = |i, w| token_is(text, starts, ends, i, w);
     let less = if lo > 0 && word(lo, "than") { lo - 1 } else { lo };
-    if less == 0 || !word(less, "less") || less + 1 >= starts.len() || !word(less + 1, "than") {
+    let spaced_head = word(less, "less") && less + 1 < starts.len() && word(less + 1, "than");
+    if less == 0 || !(spaced_head || token_splits_to(text, starts, ends, less, &["less", "than"])) {
         return lo;
     }
     let neg = less - 1;
@@ -52,17 +64,26 @@ pub(crate) fn extend_less_than(text: &str, starts: &[u32], ends: &[u32], lo: usi
 }
 
 /// Keep `no menos de` together even when a spelled count leaves only
-/// `de` inside the four-token window before the unit.
+/// `de` inside the four-token window before the unit. The head can be
+/// spaced, or one token can join `no` and `menos` (`no<U+2060>menos-de`)
+/// or `menos` and `de` (`no menos<U+2060>de`), as the window admission
+/// and the grammar's rule both accept.
 pub(crate) fn extend_menos_head(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
     let word = |i: usize, w: &str| {
         let (s, e) = (starts[i] as usize, ends[i] as usize);
         token_is(text, starts, ends, i, w) && !turbo_grammar::engine::lexer::in_address(text, s, e)
     };
     let head = if lo > 0 && word(lo, "de") { lo - 1 } else { lo };
-    if !word(head, "menos") {
-        return lo;
+    if word(head, "menos") {
+        return if head > 0 && word(head - 1, "no") { head - 1 } else { head };
     }
-    if head > 0 && word(head - 1, "no") { head - 1 } else { head }
+    if token_splits_to(text, starts, ends, head, &["no", "menos"]) {
+        return head;
+    }
+    if head > 0 && token_splits_to(text, starts, ends, head, &["menos", "de"]) && word(head - 1, "no") {
+        return head - 1;
+    }
+    lo
 }
 
 /// Whether a Spanish hour is spelled out in token `k` (`tres` in `a las tres
