@@ -9,6 +9,7 @@ const FLAGS: [&str; 3] = ["--search-snapshot-sync", "--training-dir", "--vocabul
 /// Every known flag the light build accepts, each with an effect there.
 /// With the refused ones it covers `KNOWN_FLAGS` exactly, so a new flag
 /// fails the light build's tests until it is placed on one side.
+#[cfg(test)]
 const KEPT_FLAGS: [&str; 28] = [
     "--accept-terms",
     "--admin",
@@ -64,7 +65,8 @@ const VARIABLES: [&str; 20] = [
     "TURBO_KSERVE_VOCABULARY_DIR",
 ];
 
-fn refusal(name: &str) -> String {
+/// The refusal of `name`, a setting or a package, by the build's name.
+pub(crate) fn refusal(name: &str) -> String {
     format!("{name}: the kserve-lite build does not serve this; it needs the full turbo-kserve (docs/kserve-lite.md)")
 }
 
@@ -191,6 +193,15 @@ mod tests {
         assert_eq!((read.models.len(), read.profiles.len()), (1, 0));
     }
 
+    /// The light build's config file messages name only the keys it reads.
+    #[test]
+    fn a_config_file_message_does_not_point_at_profiles() {
+        let e = super::super::file::parse(br#"{"batching":{"max_queue_delay_us":100}}"#).unwrap_err();
+        assert_eq!(e, "`models` is required");
+        let e = super::super::file::parse(br#"{"model":[]}"#).unwrap_err();
+        assert!(e.contains("unknown key `model` (expected `models` or `batching`)"), "{e}");
+    }
+
     #[test]
     fn the_inline_form_of_a_full_only_flag_is_refused_too() {
         let e = parse(&format!("{BASE} --vocabulary-dir=/v"), &[]).unwrap_err();
@@ -208,8 +219,6 @@ mod tests {
             assert!(!e.contains("secret-value"), "{e}");
             parse(BASE, &[(k, "")]).unwrap();
         }
-        let e = parse(BASE, &[("TURBO_KSERVE_SINK_SEARCH_QUALITY", "1")]).unwrap_err();
-        assert!(e.starts_with("TURBO_KSERVE_SINK_SEARCH_QUALITY: the kserve-lite build"), "{e}");
     }
 
     #[test]

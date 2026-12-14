@@ -20,6 +20,18 @@ use crate::edge::json::{Bad, Read, Reader};
 /// The environment variable `--config` reads when absent.
 pub const ENV_CONFIG: &str = "TURBO_KSERVE_CONFIG";
 
+/// The keys a config file may hold, and the refusal of a file with no
+/// models. The light build refuses `profiles` by name, so neither of its
+/// messages points at that key.
+#[cfg(feature = "full")]
+const KEYS: &str = "`models`, `batching` or `profiles`";
+#[cfg(not(feature = "full"))]
+const KEYS: &str = "`models` or `batching`";
+#[cfg(feature = "full")]
+const MODELS_REQUIRED: &str = "`models` is required (or `profiles`, when the flags name the models)";
+#[cfg(not(feature = "full"))]
+const MODELS_REQUIRED: &str = "`models` is required";
+
 /// The parsed contents of one `--config FILE` document.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileConfig {
@@ -85,7 +97,7 @@ pub fn parse(bytes: &[u8]) -> Result<FileConfig, String> {
             profile_list = Some(profiles::read(r)?);
             Ok(())
         }
-        other => Err(Bad(format!("unknown key `{other}` (expected `models`, `batching` or `profiles`)"))),
+        other => Err(Bad(format!("unknown key `{other}` (expected {KEYS})"))),
     })
     .and_then(|()| r.end())
     .map_err(|Bad(m)| m)?;
@@ -94,7 +106,7 @@ pub fn parse(bytes: &[u8]) -> Result<FileConfig, String> {
     let raw_models = match (models, &profile_list) {
         (Some(m), _) => m,
         (None, Some(_)) => Vec::new(),
-        (None, None) => return Err("`models` is required (or `profiles`, when the flags name the models)".into()),
+        (None, None) => return Err(MODELS_REQUIRED.into()),
     };
     let mut out_models = Vec::with_capacity(raw_models.len());
     let (mut out_batching, mut by_id) = (Vec::new(), Vec::new());
