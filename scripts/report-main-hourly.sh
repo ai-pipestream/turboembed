@@ -16,11 +16,16 @@ short="${sha:0:12}"
 title_prefix="main hourly CI failed"
 jobs_api="repos/${repo}/actions/runs/${run_id}/jobs?per_page=100"
 
-# Only titles this job writes count, so a search hit on some other issue
-# that mentions the phrase is never closed.
+# A title can be copied by a contributor or another workflow. Require
+# both the Actions identity and this reporter's signature.
+signature='This issue is opened or updated by the `report-main-hourly` job in `.github/workflows/ci.yml`.'
 tracked_issues() {
-  gh issue list --repo "$repo" --state open --search "${title_prefix} in:title" --json number,title \
-    --jq "[.[] | select(.title | startswith(\"${title_prefix} at \"))] | .[].number"
+  gh issue list --repo "$repo" --state open --search "${title_prefix} in:title" \
+    --json number,title,author,body --jq "
+      .[] | select(.author.login == \"app/github-actions\")
+          | select(.title | startswith(\"${title_prefix} at \"))
+          | select(.body | contains(\"${signature}\"))
+          | .number"
 }
 
 case "$result" in
@@ -89,7 +94,7 @@ body="The hourly CI run on main failed at \`${sha}\`.
 
 Treat this as a real break and continue the investigation from this evidence. Do not dismiss it without a cause.
 
-This issue is opened or updated by the \`report-main-hourly\` job in \`.github/workflows/ci.yml\`."
+${signature}"
 
 comment="A later hourly run failed at \`${sha}\`.
 

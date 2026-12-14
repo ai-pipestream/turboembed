@@ -174,21 +174,28 @@ JSON
         echo "gh: unexpected issue search: --state $state --search $search" >&2
         return 1
       fi
-      if [[ ",$fields," != *,number,* ]]; then
-        echo 'gh: the issue lookup must request number with --json' >&2
-        return 1
-      fi
-      # The search also matches an issue that only mentions the phrase;
-      # it is not tracked by the reporter and is never touched.
-      if [ -n "${OPEN_ISSUE:-}" ]; then
-        jq -nc --argjson n "$OPEN_ISSUE" '[
-          {number: 3300, title: "docs: what to do when main hourly CI failed"},
-          {number: $n, title: "main hourly CI failed at 5b46acb87abc"},
-          {number: 3100, title: "main hourly CI failed at 0d119556fabc"}
-        ]'
-      else
-        echo '[{"number": 3300, "title": "docs: what to do when main hourly CI failed"}]'
-      fi | jq -r "$filter"
+      local field
+      for field in number title author body; do
+        if [[ ",$fields," != *,"$field",* ]]; then
+          echo "gh: the issue lookup must request $field with --json" >&2
+          return 1
+        fi
+      done
+      # Include a human copy of the report and a second workflow with
+      # the same title. Neither may receive comments or be closed.
+      jq -nc --arg n "${OPEN_ISSUE:-}" '
+        {author: {login: "app/github-actions"}, title: "main hourly CI failed at 5b46acb87abc",
+         body: "This issue is opened or updated by the `report-main-hourly` job in `.github/workflows/ci.yml`."} as $tracked |
+        [
+          ($tracked + {number: 3301, author: {login: "contributor"}}),
+          ($tracked + {number: 3302, body: "Other workflow"}),
+          ($tracked + {number: 3300, title: "docs: what to do when main hourly CI failed"}),
+          (if $n != "" then
+            ($tracked + {number: ($n | tonumber)}),
+            ($tracked + {number: 3100, title: "main hourly CI failed at 0d119556fabc"})
+          else empty end)
+        ]
+      ' | jq -r "$filter"
       ;;
     'issue close')
       # Closes are recorded with their comment so a run can check them.
@@ -232,6 +239,10 @@ expect_lanes() {
       heading="A later hourly run failed at \`${GITHUB_SHA}\`."
     fi
     report="$(FIXTURE="$fixture" OPEN_ISSUE="$open" bash "$here/report-main-hourly.sh" failure)"
+    if [ -z "$open" ] && ! grep -Fxq 'This issue is opened or updated by the `report-main-hourly` job in `.github/workflows/ci.yml`.' <<<"$report"; then
+      echo 'the new issue is missing the reporter signature' >&2
+      exit 1
+    fi
     if ! grep -Fxq -- "$heading" <<<"$report" || ! grep -Fx -- "$expected" <<<"$report"; then
       printf 'fixture %s, open issue %s: expected the lines:\n%s\n%s\nreported:\n%s\n' \
         "$fixture" "${open:-none}" "$heading" "$expected" "$report" >&2
@@ -271,7 +282,7 @@ expect_fail annotations-fail 'the annotations API fails'
 
 # A green run closes every tracked issue with the run as evidence, reads
 # no jobs (FIXTURE is unset, so any jobs call fails), and leaves the
-# issue that only mentions the phrase open (its close would fail).
+# unrelated issues open (their close would fail).
 report="$(OPEN_ISSUE=3248 bash "$here/report-main-hourly.sh" success)"
 for n in 3248 3100; do
   if ! grep -Fxq "closed #$n" <<<"$report"; then
