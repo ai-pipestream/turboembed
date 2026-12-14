@@ -453,6 +453,15 @@ where they choose a reading:
   day's second half, 12:00 to midnight, as `later` is: `late tomorrow`
   is not `end of tomorrow`. `late` before a longer period keeps its end
   portion (`late july`).
+- A day moved by days, weeks, months or years can bound a day range:
+  `from today to 9 days from today`, `between 3 days ago and tomorrow`
+  and `de hoy a 9 días a partir de hoy` each run to the end of the last
+  day. A moved bound moves each reading of its day, so `from july 1 to 3
+  days after july 10` keeps one year on both sides. A range that ends
+  before it starts names nothing, as `from tomorrow to yesterday` does.
+  A move in hours, minutes or seconds is no day bound. In a Spanish
+  query, a cue after `<número> <unidad>` moves that duration, so it does
+  not split a range before it the way a cue after a day range does.
 - The end of a day reached by a move is that day's last second, with
   second grain: `end of 3 days from today`, `end of 2 weeks from
   today`, `end of the day 3 days from today` and `3 days from the end
