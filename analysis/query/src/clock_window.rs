@@ -19,6 +19,20 @@ fn token_has_digit(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     token_at(text, starts, ends, k).bytes().any(|b| b.is_ascii_digit())
 }
 
+/// Keep `no menos de` together even when a spelled count leaves only
+/// `de` inside the four-token window before the unit.
+pub(crate) fn extend_menos_head(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
+    let word = |i: usize, w: &str| {
+        let (s, e) = (starts[i] as usize, ends[i] as usize);
+        token_is(text, starts, ends, i, w) && !turbo_grammar::engine::lexer::in_address(text, s, e)
+    };
+    let head = if lo > 0 && word(lo, "de") { lo - 1 } else { lo };
+    if !word(head, "menos") {
+        return lo;
+    }
+    if head > 0 && word(head - 1, "no") { head - 1 } else { head }
+}
+
 /// Whether a Spanish hour is spelled out in token `k` (`tres` in `a las tres
 /// p. m.`).
 fn token_is_spelled_hour(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
@@ -190,6 +204,26 @@ pub(crate) fn extend_clock_tail(
     if !(lo..hi).any(|j| token_has_digit(text, starts, ends, j) || token_is_spelled_hour(text, starts, ends, j)) {
         return hi;
     }
+    // A named date can use the entire window through `a las`. Let the
+    // grammar see the clock too, including colon-separated minutes.
+    let mut hi = hi;
+    if spanish
+        && hi >= 2
+        && hi < starts.len()
+        && token_is(text, starts, ends, hi - 2, "a")
+        && crate::spanish_clock::is_signed_article(token_at(text, starts, ends, hi - 1))
+        && crate::spanish_clock::is_bare_hour_token(token_at(text, starts, ends, hi))
+        && crate::spanish_clock::horizontal_gaps(text, starts, ends, hi - 2..hi)
+        && !turbo_grammar::engine::lexer::in_address(text, starts[hi] as usize, ends[hi] as usize)
+    {
+        hi += 1;
+        while hi < starts.len()
+            && &text[ends[hi - 1] as usize..starts[hi] as usize] == ":"
+            && token_at(text, starts, ends, hi).bytes().all(|b| b.is_ascii_digit())
+        {
+            hi += 1;
+        }
+    }
     let mut new_hi = hi;
     for _ in 0..6 {
         if new_hi >= starts.len()
@@ -327,6 +361,13 @@ pub(crate) fn split_before_cues<'t>(
         }
     };
     let connectors: &[&str] = if spanish { &["al", "a", "hasta"] } else { &["to", "through", "thru", "till", "until"] };
+    // The `a` of a cue (`a partir de`, `posterior a`, `anterior al`) is
+    // not the `a` of a range.
+    let connector = |j: usize, hi: usize| {
+        is(j, connectors)
+            && !cue_at(j, hi)
+            && !(spanish && is(j, &["a", "al"]) && is(j - 1, &["posterior", "anterior"]))
+    };
     let triggers = |lo: usize, hi: usize| {
         let first = (lo..hi).find(|&x| is_trig[x]).unwrap_or(lo);
         (first, (lo..hi).rev().find(|&x| is_trig[x]).map_or(first + 1, |x| x + 1))
@@ -334,7 +375,7 @@ pub(crate) fn split_before_cues<'t>(
     let mut out = Vec::with_capacity(windows.len());
     for (lo, hi, trig_lo, trig_hi) in windows {
         let cut = (lo + 1..hi).find(|&k| {
-            cue_at(k, hi) && (lo + 1..k).any(|j| is(j, connectors) && (lo..j).any(timeish) && (j + 1..k).any(timeish))
+            cue_at(k, hi) && (lo + 1..k).any(|j| connector(j, hi) && (lo..j).any(timeish) && (j + 1..k).any(timeish))
         });
         if let Some(k) = cut {
             let ((a_lo, a_hi), (b_lo, b_hi)) = (triggers(lo, k), triggers(k, hi));
@@ -473,6 +514,16 @@ pub(crate) fn beside_number(text: &str, starts: &[u32], ends: &[u32], i: usize) 
 #[cfg(test)]
 mod tests {
     use super::spelled_day_after_clock;
+
+    #[test]
+    fn hasta_after_a_relative_day_still_ends_a_range() {
+        for direction in ["anterior", "posterior"] {
+            let words = ["desde", "el", "día", direction, "hasta", "hoy", "a", "partir", "de", "las", "3"];
+            let triggers = [false, false, true, false, false, true, false, false, false, false, true];
+            let windows = super::split_before_cues(vec![(0, 11, 2, 11)], |i| words[i], &triggers, true);
+            assert_eq!(windows, [(0, 6, 2, 6), (6, 11, 10, 11)], "{direction}");
+        }
+    }
 
     /// Token spans for text whose tokens are separated by single spaces.
     fn spans(text: &str) -> (Vec<u32>, Vec<u32>) {
