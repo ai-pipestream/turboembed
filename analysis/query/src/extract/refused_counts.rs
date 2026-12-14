@@ -15,8 +15,8 @@ use turbo_analysis::{Document, Span};
 
 use super::refused_shifts::{has_fraction, is_ago, is_amount, is_relation, is_relation_link};
 use crate::lang_model::with_lowercase;
+use crate::model::{FilterKind, QueryFilter};
 use crate::refused_comparison::is_length_word;
-use crate::model::QueryFilter;
 use crate::one_pass_filters::source_word_spans;
 
 /// How many words a length can take after its upper count: `3 working
@@ -169,12 +169,27 @@ pub(super) fn drop_refused_counted_moves(doc: &Document, filters: &mut Vec<Query
     }
     let toks = source_word_spans(doc);
     let line_break = |c: char| turbo_unicode::whitespace::is_line_break(c as u32);
+    // After `hace` or before `ago` the move has no day; otherwise a time
+    // filter must read the words from the relation on, so `1.5 to 3 months
+    // from boston` moves no day and keeps its place.
+    let moves_a_day = |unit: usize, end: u32| {
+        let relation = toks.get(unit + 1).map_or(end, |t| t.start.min(end));
+        let ago = toks.get(unit + 1).is_some_and(|t| with_lowercase(&src[t.range()], is_ago));
+        relation == end
+            || ago
+            || filters
+                .iter()
+                .any(|f| matches!(f.kind, FilterKind::Temporal(_)) && f.span.start < end && relation < f.span.end)
+    };
     let refused: Vec<Span> = (0..toks.len())
         .filter_map(|upper| {
             let (first, counts) = pair_at(src, &toks, upper)?;
             let (unit, end) = move_end(src, &toks, first, upper)?;
             let phrase = Span::new(toks[first].start, end);
-            (inexact(src, &toks, counts, upper, unit) && !src[phrase.range()].contains(line_break)).then_some(phrase)
+            (inexact(src, &toks, counts, upper, unit)
+                && moves_a_day(unit, end)
+                && !src[phrase.range()].contains(line_break))
+            .then_some(phrase)
         })
         .collect();
     filters.retain(|f| !refused.iter().any(|p| p.start < f.span.end && f.span.start < p.end));

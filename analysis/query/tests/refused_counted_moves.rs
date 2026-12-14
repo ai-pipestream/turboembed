@@ -100,3 +100,14 @@ fn an_exact_counted_move_keeps_its_window() {
         }
     }
 }
+
+/// A counted length before a relation that moves no day (`from boston`)
+/// is no refused move: the place after it and the month keep their
+/// filters.
+#[test]
+fn a_counted_length_before_a_place_keeps_the_place() {
+    let (rows, _) = rows(&analyzer("en"), "1.5 to 3 months from boston in july");
+    let surfaces: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
+    assert!(surfaces.iter().any(|s| s.starts_with("boston")), "{rows:?}");
+    assert!(surfaces.contains(&"in july"), "{rows:?}");
+}
