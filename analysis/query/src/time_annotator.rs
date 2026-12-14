@@ -233,6 +233,7 @@ impl Annotator for QueryTimeAnnotator {
                     || after_signed_article(k)
                     || (self.is_spanish && k > 0 && word(k, "mismo") && word(k - 1, "ahora"))
                     || (!self.is_spanish && crate::possessive::ends_counted_quarter(text, starts, ends, k))
+                    || (self.is_spanish && crate::roman::numeral_after_siglo(text, starts, ends, k))
                     || (self.is_spanish
                         && k > 0
                         && k + 2 < n

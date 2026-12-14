@@ -307,6 +307,36 @@ pub(super) fn b_decade_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     }
 }
 
+/// The `n`th century, as `siglo` counts them from the first.
+fn century(c: &Ctx<'_>, n: i64) -> Option<Value> {
+    (1..=30).contains(&n).then(|| emit_date(c, DateSpec::Century { n: n as u8 }))?
+}
+
+/// `siglo XXI`, `siglo xxi`: a Roman numeral in one case. `Xxi` is no
+/// numeral.
+pub(super) fn b_century_roman(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let raw = c.raw(c.end - 1);
+    let one_case = raw.bytes().all(|b| b.is_ascii_uppercase()) || raw.bytes().all(|b| b.is_ascii_lowercase());
+    one_case.then(|| century(c, term(v.last()?).0))?
+}
+
+/// `siglo 21`, without a leading zero.
+pub(super) fn b_century_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let n = v.last()?;
+    (dig_len(n) <= 2 && !dig_zero(n)).then(|| century(c, term(n).0))?
+}
+
+/// `siglo veintiuno`.
+pub(super) fn b_century_spelled(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    century(c, en::spelled(v.last()?)?)
+}
+
+/// `el 21º siglo`: an ordinal in digits before `siglo`. A spelled one
+/// before it may be the tail of a longer ordinal (`vigésimo primer siglo`).
+pub(super) fn b_ord_century(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    (c.lexeme(c.start).kind == Kind::Numeral).then(|| en::b_century(v, c))?
+}
+
 /// `los años noventa`, `los años 90`, `los años 00`: a ten in words, or
 /// two written digits read as `the 90s` and `the 00s` are. The teens that
 /// are round tens are words too, `los años veinte`, `los años diez`; any
