@@ -410,17 +410,17 @@ where they choose a reading:
   cases English 173, Spanish 214 and Dutch 151, 210 and 374 expect a
   duration and a separate date there, so they are recorded as
   divergences. A range connector after the point keeps the range (`3
-  hours from 5pm to 7pm` is a length and `from 5pm to 7pm`), and hours
-  from a day with a part of it (`3 hours after tomorrow morning`) stay a
-  length and a bound, since no move starts from a part.
-- `more than` and `less than N hours after <day> <part of a day>`, and
-  `more than N hours before` one, move from the start of the part, at
-  the hours the part has when it stands alone, as `N hours starting
-  <part of a day>` does: `less than 3 hours after tomorrow morning` is
-  2026-07-15 08:00 to 11:00, `more than 3 hours after tonight` is after
-  2026-07-14 23:00, and Dutch `meer dan 3 uur na morgenochtend` is after
-  2026-07-15 11:00. A move in days from a part of a day is not read this
-  way.
+  hours from 5pm to 7pm` is a length and `from 5pm to 7pm`).
+- A move in hours, minutes or seconds from a day with a part of it,
+  bare or with `more than` or `less than`, starts at the start of the
+  part, at the hours the part has when it stands alone, as `N hours
+  starting <part of a day>` does, and never at the day's 00:00: `3 hours
+  after tomorrow morning` is 2026-07-15 11:00, `less than 3 hours after
+  tomorrow morning` is 2026-07-15 08:00 to 11:00, `more than 3 hours
+  after tonight` is after 2026-07-14 23:00, and Dutch `3 uur na
+  morgenochtend` is 2026-07-15 11:00. Where the part cannot be moved
+  (`3 hours from tomorrow morning to noon`, `3 days after tomorrow
+  morning`) the words stay a length and a bound.
 - A length of any unit starting at a part of a day runs from the start
   of that part, at the hours the part has when it stands alone:
   `for 2 hours starting tomorrow morning` is 2026-07-15 08:00 to 10:00,

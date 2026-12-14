@@ -249,16 +249,23 @@ fn shifted(c: &Ctx<'_>, d: Duration, base: &Value) -> Option<Value> {
 }
 
 /// A point moved after or before another, which may be a day already
-/// moved or a clock, as `moved_point` moves it: `3 hours after today` is
-/// 03:00 today, `3 days after 2 days ago` is tomorrow, `3 hours after
-/// 5pm` is 20:00. Hours from a day followed by a part of it (`3 hours
-/// after tomorrow morning`) do not start at its 00:00: the part is the
-/// point, and no move starts from a part.
+/// moved, a clock or a part of a day, as `moved_point` moves it: `3 hours
+/// after today` is 03:00 today, `3 days after 2 days ago` is tomorrow, `3
+/// hours after 5pm` is 20:00 and `3 hours after tomorrow morning` is
+/// 11:00 tomorrow. Hours from a day followed by a part of it do not move
+/// from the day's 00:00: the day and the part are one point, which the
+/// rules for a part of a day move.
 fn moved(c: &Ctx<'_>, d: Duration, base: &Value) -> Option<Value> {
     if d.parts().iter().any(|(unit, _)| unit.is_clock()) && super::range::part_of_day_follows(c) {
         return None;
     }
     emit_point(c, super::range::moved_point(plain(c, base)?, &d)?)
+}
+
+/// Whether `v` is a point at a part of a day (`tomorrow morning`,
+/// `tonight`), which the rules for a day, a holiday or a clock do not take.
+pub(crate) fn part_of_day(c: &Ctx<'_>, v: &Value) -> bool {
+    plain(c, v).is_some_and(|p| matches!(p.time, TimeOfDay::Part(_)))
 }
 
 /// Shifts count from the start of a period. Its preceding day is one
@@ -427,6 +434,15 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_after_clock", DT, &[node(DUR), word("after"), node(CLOCK)], b_moved_after),
     rr("dt_before_clock", DT, &[node(DUR), word("before"), node(CLOCK)], b_moved_before),
     rr("dt_from_clock", DT, &[node(DUR), word("from"), node(CLOCK)], b_moved_from),
+    rr("dt_after_part", DT, &[node(DUR), word("after"), node(DPOINT)], |v, c| {
+        part_of_day(c, v.last()?).then(|| b_moved_after(v, c))?
+    }),
+    rr("dt_before_part", DT, &[node(DUR), word("before"), node(DPOINT)], |v, c| {
+        part_of_day(c, v.last()?).then(|| b_moved_before(v, c))?
+    }),
+    rr("dt_from_part", DT, &[node(DUR), word("from"), node(DPOINT)], |v, c| {
+        part_of_day(c, v.last()?).then(|| b_moved_from(v, c))?
+    }),
     rr("dt_weekday_shift", DT, &[node(WEEKDAY), opt_word(","), node(DT)], b_weekday_dt),
     rr("dt_shift_on_weekday", DT, &[node(DT), word("on"), node(WEEKDAY)], b_dt_weekday),
 ];

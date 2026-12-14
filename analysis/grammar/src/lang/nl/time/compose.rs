@@ -13,7 +13,7 @@ use crate::lang::en::time::{clock_of, r, term};
 use crate::time::spec::{DateSpec, Shown};
 use crate::value::Value;
 
-use super::{BARE, CLOCK, DATE, DT, DTP, DUR, GENITIVE, HOL, PART, PARTD, RELW};
+use super::{BARE, CLOCK, DATE, DPOINT, DT, DTP, DUR, GENITIVE, HOL, PART, PARTD, RELW};
 
 fn non_genitive_part(v: &Value) -> Option<crate::time::spec::Part> {
     (term(v).1 & GENITIVE == 0).then(|| en::single_part(v))?
@@ -101,6 +101,15 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_after_clock", DT, &[node(DUR), word("na"), node(CLOCK)], en::b_moved_after),
     rr("dt_before_clock", DT, &[node(DUR), word("voor"), node(CLOCK)], en::b_moved_before),
     rr("dt_from_clock", DT, &[node(DUR), word("vanaf"), node(CLOCK)], b_moved_from),
+    rr("dt_after_part", DT, &[node(DUR), word("na"), node(DPOINT)], |v, c| {
+        en::part_of_day(c, v.last()?).then(|| en::b_moved_after(v, c))?
+    }),
+    rr("dt_before_part", DT, &[node(DUR), word("voor"), node(DPOINT)], |v, c| {
+        en::part_of_day(c, v.last()?).then(|| en::b_moved_before(v, c))?
+    }),
+    rr("dt_from_part", DT, &[node(DUR), word("vanaf"), node(DPOINT)], |v, c| {
+        en::part_of_day(c, v.last()?).then(|| b_moved_from(v, c))?
+    }),
 ];
 
 /// `N vanaf <punt>` moves as `na` does, unless a range connector follows:
