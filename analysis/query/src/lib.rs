@@ -21,6 +21,7 @@
 pub mod annotators;
 mod clock_window;
 mod extract;
+mod holiday_window;
 mod lang_model;
 mod last_verb;
 pub mod model;

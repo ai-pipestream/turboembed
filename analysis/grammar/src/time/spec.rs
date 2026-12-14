@@ -236,6 +236,12 @@ pub enum DateSpec {
         holiday: Holiday,
         year: YearRef,
     },
+    /// The weekend adjacent to the holiday's date that [`Self::HolidayNear`]
+    /// names: `next Labor Day weekend`, `the weekend of last Easter`.
+    HolidayWeekendNear {
+        holiday: Holiday,
+        future: bool,
+    },
     /// The first or last `count` units (`Day`, `Week` or `Month`) of a year:
     /// `the first 2 weeks of 2021`, `the last four months of 2021`.
     YearSlice {
@@ -292,7 +298,7 @@ impl DateSpec {
             | DateSpec::WeekOf { .. }
             | DateSpec::WorkWeek { .. }
             | DateSpec::RestOfWeek => TimeGrain::Week,
-            DateSpec::HolidayWeekend { .. } => TimeGrain::Weekend,
+            DateSpec::HolidayWeekend { .. } | DateSpec::HolidayWeekendNear { .. } => TimeGrain::Weekend,
             DateSpec::Quarter { .. } => TimeGrain::Quarter,
             DateSpec::Half { .. } => TimeGrain::Half,
             DateSpec::Season { .. } => TimeGrain::Season,
