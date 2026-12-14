@@ -132,10 +132,10 @@ Any other field is refused by name with a 400. The route makes one
 `ModelInfer`, so every type comes from one encoder run under the
 client's `grpc-timeout`. A request whose types fall in one group
 (`float`/`base64`, `int8`/`uint8`, `ubinary`/`binary`) makes the plain
-call for that group, which joins a batch as the same gRPC call does
-(grpc.md, Request batching). Types in two or more groups make one call
-naming one output per group (kserve.md, Several outputs from one run),
-which runs alone. The answer carries `id`,
+call for that group; types in two or more groups make one call naming
+one output per group (kserve.md, Several outputs from one run), which
+joins an F32 batch of the same options on a batching model (grpc.md,
+Request batching). The answer carries `id`,
 `embeddings` keyed by each requested type, `texts`, and `meta`
 (`api_version`, `billed_units.input_tokens`, `truncated_rows`, and `warnings`
 when `input_type` was ignored):

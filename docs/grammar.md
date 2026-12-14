@@ -371,7 +371,9 @@ where they choose a reading:
   `earlier-than 3pm` excludes 15:00, while `no-earlier-than 3pm`
   includes 15:00 and later times. Both sides of the hyphen must touch
   their words. Spanish `no-más de 3 días` includes up to three days,
-  and `no-menos de 3 días` includes three days or more.
+  and `no-menos de 3 días` includes three days or more. With a day
+  anchor, `no menos de 3 días después de hoy` and `no-menos de tres
+  días después de hoy` include July 17 and later when today is July 14.
 - In Spanish, `más de N <unidad> después de <punto>` and `antes de
   <punto>` are one bound on the day the move lands on, as English `more
   than 3 days after christmas` is: `más de 3 días después de hoy` is
@@ -486,7 +488,19 @@ where they choose a reading:
   month after it stays a mention of its own. `late` before a day is the
   day's second half, 12:00 to midnight, as `later` is: `late tomorrow`
   is not `end of tomorrow`. `late` before a longer period keeps its end
-  portion (`late july`). Spanish `fin de semana` and `el fin de semana`
+  portion (`late july`).
+- The end of a day reached by a move is that day's last second, with
+  second grain: `end of 3 days from today`, `end of 2 weeks from
+  today`, `end of the day 3 days from today` and `3 days from the end
+  of the day` each give one second of the moved day, as `end of
+  friday` does for that same day. A bound takes the midnight after
+  the moved day: `by the end of 2 weeks from now` ends before that
+  midnight. A clipped end portion is a second half and does not move
+  this way, so `3 days after late tomorrow` and `late 3 days from
+  today` keep their separate readings. A comparator on the duration
+  (`more than 3 days after the end of the day`, `within 3 days from
+  the end of the day`) bounds elapsed time and stays on its own
+  mention. It does not become a plain moved end. Spanish `fin de semana` and `el fin de semana`
   cover Saturday and Sunday of the reference week, including when the
   reference falls on the weekend. `Fin de mes` and `fin de la semana`
   give the end portion of the month and week respectively.
@@ -612,6 +626,11 @@ readings of their own are Dutch:
   `rond 11 uur` keeps the approximate modifier and the hour from 11:00
   up to 12:00. The explicit direction in `na rond 11 uur` sets a strict
   lower bound at 11:00.
+
+Like the English and Spanish keeps, the Dutch context checks drop a
+candidate that spans a web-address chunk the lexer skipped, so
+`Morgenochtend https://x.example/a om zeven uur` reads as `Morgenochtend`
+and `zeven uur`.
 
 The short forms of months and weekdays that are also words (`zo`, `di`,
 `jan`, `vrij`) need a cue before them (`op`, `van`, `tot`, `elke`) or an
@@ -794,7 +813,10 @@ categories and builders, with Spanish words and orders: day before month
 lunes que viene`, `la semana pasada`), `a las` before an hour, `y media`
 and `menos cuarto`, `de la tarde`. A clock range with `a las` in the
 middle wants its start said alike (`de las 5 a las 7`), so `martes 4 a
-las siete` is a day and a time. Both bounds can name the hour unit.
+las siete` is a day and a time. Like the English keep, the context
+checks drop a candidate that spans a web-address chunk the lexer
+skipped, so `mañana https://x.example/a por la tarde` reads as `mañana`
+and `por la tarde`. Both bounds can name the hour unit.
 `De las 9 horas a las 14 horas`, `desde las 9 horas hasta las 14 horas`
 and `entre las 9 horas y las 14 horas` each give one five-hour range.
 In `pasó de las 9 horas a las 14 horas de espera`, the numbers measure

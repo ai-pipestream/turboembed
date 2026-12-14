@@ -41,6 +41,7 @@ pub struct Lstm {
 /// [4 * hidden, input] and U [4 * hidden, hidden] row-major, gates (i, f,
 /// g, o), and the bias [4 * hidden] (the input and recurrent biases
 /// summed, where a checkpoint keeps two).
+#[derive(Clone, Copy, Debug)]
 pub struct Weights<'a> {
     pub w: &'a [f32],
     pub u: &'a [f32],
