@@ -1154,18 +1154,23 @@ Its quality figures are labelled by the text they were measured on.
 `quality.views` lists one `SearchViewQuality` per view, by
 ascending `view_id`: the source view, labelled `ORIGINAL`, and the
 answer's target view always, then every other view a `turbo:noise`,
-`turbo:artifacts` or `turbo:text_quality` instance sits on, each
-labelled `REWRITTEN`. The measured view is the one the layer instance
-sits on, never the target view, so the same document answers with the
-same `quality.views` on any target. Each entry of `measurements` is one
+`turbo:artifacts`, `turbo:text_quality` or `turbo:span_quality`
+instance sits on, each labelled `REWRITTEN`. The measured view is the
+one the layer instance sits on, never the target view, so the same
+document answers with the same `quality.views` on any target. For
+`SPAN_QUALITY`, `SearchQualityMeasurement.spans` carries non-overlapping
+`SearchSpanQualityRow` regions in text order, each `[span_start, span_end)`
+counted in `SearchDocumentProjection.offset_mode` on the measured view
+(`SearchViewQuality.view_id`, bounded by `SearchViewQuality.text_len`),
+never mapped onto `target_view`. Each entry of `measurements` is one
 layer instance, in one of four states:
 
 | `state` | Meaning | What it carries |
 | --- | --- | --- |
-| `UNASSESSED` | No instance of that kind was written for the view. | Nothing: no layer name, no figure. |
+| `UNASSESSED` | No instance of that kind was written for the view. | Nothing: no layer name, no figure, no spans. |
 | `WITHHELD` | An instance exists and the PII disclosure holds it back. | Its layer and instance name only. |
 | `FAILED` | The instance was skipped or failed. | `provenance`, `lineage_views`, the sanitized `error`. |
-| `ASSESSED` | Measured. | `provenance`, `lineage_views` and the figures of its `kind`; a zero is a measured zero. |
+| `ASSESSED` | Measured. | `provenance`, `lineage_views` and the figures or `spans` of its `kind`; a zero is a measured zero. |
 
 Original figures leave only with the source text: on a document holding
 PII that is `pii_output.full_text`, which the server's policy must
@@ -1177,12 +1182,12 @@ measurements, a copy of one projected onto the rewrite view, and a
 rewrite-view measurement made with a source layer. A measurement made
 from the rewrite view alone is given, without the three digests of its
 `provenance`, since each chains the source text digest; the entry's
-`text_sha256` is the listed view's own and empty when that text is
-withheld. `lineage_views` holds exactly the entry's `view_id` for a
-measurement of that view's text alone. Any longer list marks a figure
-that came from another view, and is not a fresh measurement of this
-one. When a view has no instance of a kind the answer says
-`UNASSESSED`. It never fills the gap from the other view.
+`text_sha256` is the listed view's own and empty (with `text_len` 0)
+when that text is withheld. `lineage_views` holds exactly the entry's
+`view_id` for a measurement of that view's text alone. Any longer list
+marks a figure that came from another view, and is not a fresh
+measurement of this one. When a view has no instance of a kind the
+answer says `UNASSESSED`. It never fills the gap from the other view.
 
 `quality` fields 1 to 9 are the earlier single summary and keep their
 meaning: the default instances' figures, whichever view each was
@@ -1201,20 +1206,32 @@ measures nothing: a view no step measured is `UNASSESSED`. With
 view and the target view first, each kind where the document holds no
 instance measured on that view from that view alone:
 
-- The measurements are `turbo:noise`, `turbo:artifacts` and
-  `turbo:text_quality` instances named `search:original` on the source
-  view and `search:rewritten` on a target view that is not the source,
-  written by the same annotators a pipeline step runs. Each is bound to
-  the view it measures, so its `provenance.reads` names that view, its
-  `lineage_views` is that view alone, and `model_ref` names the
-  annotator, version and configuration.
-- Text quality reads sentences and tokens. A view's own are used when
-  it has them: complete, on the view, and made from it alone. Otherwise
-  the view is split by the rule sentence detector and the UAX #29 word
-  tokenizer, as the `turbo:sentences` and `turbo:tokens` steps do, into
-  instances of the same name. Sentences or tokens carried over from
-  another view are never read: a figure made with them would be a
-  figure of that other text.
+- The measurements are `turbo:noise`, `turbo:artifacts`,
+  `turbo:text_quality` and `turbo:span_quality` instances named
+  `search:original` on the source view and `search:rewritten` on a
+  target view that is not the source, written by the same annotators a
+  pipeline step runs. Each is bound to the view it measures, so its
+  `provenance.reads` names that view, its `lineage_views` is that view
+  alone, and `model_ref` names the annotator, version and
+  configuration.
+- Text and span quality read sentences and tokens. A view's own are
+  used when it has them: complete, on the view, and made from it alone.
+  Otherwise the view is split by the rule sentence detector and the
+  UAX #29 word tokenizer, as the `turbo:sentences` and `turbo:tokens`
+  steps do, into instances of the same name. Sentences or tokens carried
+  over from another view are never read: a figure made with them would
+  be a figure of that other text. The fallback rule sentence detector
+  chooses its language in priority order: a complete, determined
+  (non-empty, non-`und`) `turbo:language` layer on the measured view or
+  on an ancestor view up to the source whose text and layer lineage may
+  leave under the disclosure (refusing malformed tags on consulted
+  layers with `TURBO_E_INVALID_ARGUMENT`), then
+  `ProjectSearchDocumentRequest.quality_language` (refusing malformed or
+  control-character tags with `TURBO_E_INVALID_ARGUMENT`), then `"en"`. A
+  valid language code with no rule set falls back to the root rules
+  (`und`). A TEXT_QUALITY or SPAN_QUALITY measurement's
+  `sentences_model_ref` names the `models` entry of the split it read,
+  whose `config_hash` records which rules ran.
 - An instance already measured on the view from the view alone is
   reused in whatever state it is in, and its kind is not measured
   again: a failed pipeline step stays the view's `FAILED` answer. A copy
