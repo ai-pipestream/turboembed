@@ -19,6 +19,8 @@ use crate::lang_model::{is_despues, with_lowercase};
 use crate::model::{FilterKind, QueryFilter};
 use crate::one_pass_filters::source_word_spans;
 
+use super::written_amounts::amount_before;
+
 /// How many words a length can take between the comparison and the
 /// relation: `1.5 business days`, `a month and a half`.
 const MAX_LENGTH_WORDS: usize = 6;
@@ -34,7 +36,7 @@ fn is_relation_link(lower: &str) -> bool {
 }
 
 /// The last word of a length of time, in English, Spanish or Dutch.
-fn is_unit(lower: &str) -> bool {
+pub(super) fn is_unit(lower: &str) -> bool {
     is_clock_unit(lower) || is_day_unit(lower)
 }
 
@@ -67,18 +69,6 @@ fn is_day_unit(lower: &str) -> bool {
 /// business days`, `1 month and 1.5 days`.
 fn is_length_word(lower: &str) -> bool {
     is_unit(lower) || matches!(lower, "business" | "working" | "and" | "y" | "en")
-}
-
-/// A written amount: `3`, `1.5`, `0,001`.
-fn is_amount(word: &str) -> bool {
-    word.bytes().any(|b| b.is_ascii_digit()) && word.bytes().all(|b| b.is_ascii_digit() || b == b'.' || b == b',')
-}
-
-/// Whether the text holds a written fraction, a digit, a decimal mark
-/// and a digit: `1.5`, `0,001`. A whole length moves a day exactly, so
-/// only a fraction can be refused.
-fn has_fraction(text: &str) -> bool {
-    text.as_bytes().windows(3).any(|w| w[0].is_ascii_digit() && matches!(w[1], b'.' | b',') && w[2].is_ascii_digit())
 }
 
 /// Whether the grammar has a rule for the comparison `cue link` moving a
@@ -157,20 +147,33 @@ fn comparison_before(src: &str, toks: &[Span], relation: usize) -> Option<u32> {
 }
 
 /// Where the length starts when the words just before `relation` read a
-/// length of a day unit with a written fraction, which the grammar moves
-/// the day by through `relation` when it is exact.
+/// length of a day unit with a written fraction (`1.5 months`, `1 1/2
+/// months`, `1½ months`, `1 y medio meses`), which the grammar moves the
+/// day by through `relation` when it is exact. Two amounts of one length
+/// have a length word between them: `1 month and 1.5 days`.
 fn bare_length_before(src: &str, toks: &[Span], relation: usize) -> Option<u32> {
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
     let unit = relation - 1;
     if !is(unit, is_day_unit) || !is(relation, has_bare_rule) {
         return None;
     }
-    let words = (unit.saturating_sub(MAX_LENGTH_WORDS)..=unit)
-        .rev()
-        .take_while(|&k| is_amount(&src[toks[k].range()]) || is(k, is_length_word));
-    let amount = words.filter(|&k| is_amount(&src[toks[k].range()])).last()?;
-    let first = toks[amount].start;
-    has_fraction(&src[first as usize..toks[unit].start as usize]).then_some(first)
+    let (mut k, mut first, mut fraction) = (unit, None, false);
+    while k + MAX_LENGTH_WORDS > unit {
+        if let Some(amount) = amount_before(src, toks, k) {
+            first = Some(amount.start);
+            fraction |= amount.fraction;
+            match amount.first.checked_sub(1) {
+                Some(word) if is(word, is_length_word) => k = word,
+                _ => break,
+            }
+        } else {
+            match k.checked_sub(1) {
+                Some(word) if is(word, is_length_word) => k = word,
+                _ => break,
+            }
+        }
+    }
+    first.filter(|_| fraction)
 }
 
 /// Drops the temporal filters of a phrase that moves a day by a length

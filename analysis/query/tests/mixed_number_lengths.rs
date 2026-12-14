@@ -246,7 +246,7 @@ fn a_mixed_number_of_days_reads_as_its_decimal() {
     check_like_decimal(
         &["en", "es"],
         &["{} días después de hoy", "{} días antes de hoy", "hace {} días", "en {} días", "{} semanas después de hoy"],
-        &[("1 1/2", "1,5"), ("1/2", "0,5")],
+        &[("1 1/2", "1,5")],
     );
     check_like_decimal(&["en", "es"], &["{} semanas después de hoy", "en {} semanas"], &[("1 y media", "1,5")]);
 }

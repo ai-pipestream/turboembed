@@ -17,6 +17,7 @@ use crate::model::{
 mod business_ranges;
 mod refused_shifts;
 mod temporals;
+mod written_amounts;
 
 #[cfg(test)]
 use temporals::filter_bounds;
