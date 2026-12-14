@@ -109,30 +109,36 @@ fn a_counted_or_picked_day_before_a_date_is_no_single_day() {
 
 /// The picking words the query window used to leave out (`any`, `other`,
 /// `which`) reach the grammar too, so `any day before christmas` is any day
-/// until christmas, not the one day before it.
+/// until christmas, not the one day before it. `any day` is read as `every
+/// day` is.
 #[test]
 fn a_picked_day_outside_the_time_words_is_no_single_day() {
-    use QueryComparisonOp::Gte;
+    use QueryComparisonOp::{Eq, Gte};
+    let christmas = day("2026-12-25");
     let mut misses = Vec::new();
     for lang in ["en", "es", "nl"] {
         let analyzer = analyzer(lang);
         let mut rows: Vec<(String, Vec<Row>)> = [
-            "any", "all", "that", "same", "full", "whole", "entire", "other", "another", "work", "school", "single",
-            "no", "some", "which", "what",
+            "that", "same", "full", "whole", "entire", "other", "work", "school", "single", "no", "some", "which",
+            "what",
         ]
         .iter()
-        .map(|w| {
-            (format!("{w} day before christmas"), vec![("before christmas".to_owned(), Lt, None, day("2026-12-25"))])
-        })
+        .map(|w| (format!("{w} day before christmas"), vec![("before christmas".to_owned(), Lt, None, christmas)]))
         .collect();
-        for (query, surface, op, start, end) in [
-            ("Any Day Before Christmas", "Before Christmas", Lt, "", "2026-12-25"),
-            ("flights any day before christmas", "before christmas", Lt, "", "2026-12-25"),
-            ("any day after christmas", "after christmas", Gte, "2026-12-26", ""),
-            ("any day before labor day", "before labor day", Lt, "", "2026-09-07"),
-            ("any day before friday", "before friday", Lt, "", "2026-07-17"),
+        for (query, any, rest, op, start, end) in [
+            ("any day before christmas", "any day", "before christmas", Lt, "", "2026-12-25"),
+            ("Any Day Before Christmas", "Any Day", "Before Christmas", Lt, "", "2026-12-25"),
+            ("flights any day before christmas", "any day", "before christmas", Lt, "", "2026-12-25"),
+            ("any day after christmas", "any day", "after christmas", Gte, "2026-12-26", ""),
+            ("any day before labor day", "any day", "before labor day", Lt, "", "2026-09-07"),
+            ("any day before friday", "any day", "before friday", Lt, "", "2026-07-17"),
         ] {
-            rows.push((query.to_owned(), vec![(surface.to_owned(), op, day(start), day(end))]));
+            let want = vec![(any.to_owned(), Eq, None, None), (rest.to_owned(), op, day(start), day(end))];
+            rows.push((query.to_owned(), want));
+        }
+        // `all` and `another` count one day: the day before.
+        for query in ["all day before christmas", "another day before christmas"] {
+            rows.push((query.to_owned(), vec![(query.to_owned(), Range, day("2026-12-24"), christmas)]));
         }
         for (query, want) in rows {
             let got = temporal(&analyzer, &query);
