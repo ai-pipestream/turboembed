@@ -17,6 +17,8 @@ mod set;
 
 use std::sync::OnceLock;
 
+use lexicon::COUNTED_HOURS;
+
 use crate::engine::{Ctx, Dim, Grammar, Item, Kind, Lexicon, Node, NumeralStyle, Output, Rule, WordForms};
 
 pub(crate) use crate::lang::en::time::{ABBR, AMBIG, PLURAL, SHORT, TONIGHT};
@@ -162,8 +164,12 @@ impl Grammar for SpanishTimes {
         dim == LRANGE
     }
 
-    fn select_time_first(&self, node: &Node, ctx: &Ctx<'_>) -> bool {
-        node.dim == DATE && date::impossible_day(&node.value, ctx)
+    fn reserve_time(&self, parser: &crate::engine::Parser, id: u32, ctx: &Ctx<'_>) -> Option<u32> {
+        date::reservation(parser, id, ctx, self.query)
+    }
+
+    fn split_time(&self, parser: &crate::engine::Parser, id: u32, end: u32) -> Option<[crate::engine::Mention; 2]> {
+        if self.query { date::split_range(parser, id, end) } else { None }
     }
 
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
@@ -314,24 +320,6 @@ fn rule_name(rules: &[Rule], node: &Node) -> &'static str {
 /// Words that make an ambiguous month or weekday a time: `hasta mar`,
 /// but `el mar` is the sea.
 const CUES: &[&str] = &["desde", "hasta", "este", "proximo", "cada"];
-
-/// Words after `a las 14 horas` that make the hours a count: from an event
-/// (`de nacer`, `del ingreso`, `tras la dosis`), per day (`diarias`) or in
-/// a row (`seguidas`).
-const COUNTED_HOURS: &[&str] = &[
-    "de",
-    "del",
-    "tras",
-    "desde",
-    "anterior",
-    "anteriores",
-    "posterior",
-    "posteriores",
-    "contadas",
-    "transcurridas",
-    "diarias",
-    "seguidas",
-];
 
 /// A relative adjective takes its anchor from the following event in
 /// `anteriores a la cirugía` and `siguientes al parto`.

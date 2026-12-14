@@ -115,6 +115,8 @@ impl Parser {
                 continue;
             }
             let Some(end) = suffix(&self.times, &node.value, lex[s].start, lex[e - 1].end) else { continue };
+            let reserved = if output == Output::Time { self.grammar.reserve_time(self, id as u32, &ctx) } else { None };
+            let end = end.max(reserved.unwrap_or(end));
             if end < lex[e - 1].end
                 || needs_zone && end == lex[e - 1].end
                 || end as usize > text.len()
@@ -123,7 +125,7 @@ impl Parser {
                 continue;
             }
             self.cands.push((id as u32, lex[s].start, end));
-            if output == Output::Time && self.grammar.select_time_first(node, &ctx) {
+            if reserved.is_some() {
                 let last = self.cands.len() - 1;
                 self.cands.swap(first, last);
                 first += 1;
@@ -159,7 +161,13 @@ impl Parser {
                 continue;
             }
             self.taken[span].fill(true);
-            out.push(Mention { start, end: lex[node.end as usize - 1].end, value: node.value, node: id });
+            if output == Output::Time
+                && let Some(parts) = self.grammar.split_time(self, id, end)
+            {
+                out.extend(parts);
+            } else {
+                out.push(Mention { start, end: lex[node.end as usize - 1].end, value: node.value, node: id });
+            }
         }
         let selected = &mut out[from..];
         selected.sort_by_key(|p| p.start);

@@ -777,9 +777,14 @@ values.
 When a day and a named month are joined by `de`, the grammar keeps
 the whole date even if it cannot resolve the day. Both query profiles
 leave `31 de abril de 2026` in free text. On its own, `abril de 2026`
-still selects the month. Spanish gives the impossible 31st priority
+still selects the month. Spanish queries give the impossible date priority
 over a longer relation or range so the other day in
-`2 de abril al 31 de abril` keeps its own filter.
+`2 de abril al 31 de abril` keeps its own filter. With a named February,
+`antes del 29 de febrero de 2026` leaves the date in free text. Without
+a year, `29 de febrero` can still resolve to a leap day. February 30
+is impossible in every year. A clock attached to an impossible date
+stays in free text with it. In `del 28 al 30 de febrero de 2028`, the
+first day borrows the month and year and keeps its filter over `28`.
 
 The time rules (`analysis/grammar/src/lang/es/time/`) have the English
 categories and builders, with Spanish words and orders: day before month
