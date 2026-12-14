@@ -271,8 +271,8 @@ pub fn quantities_to_entities(quantities: &Quantities, tokens: &Tokens) -> Resul
 /// Sources are resolved in specificity priority order ([`Money`], percentage
 /// [`Quantities`], [`Temporals`], then [`Times`]): all mentions within a
 /// single source layer are kept, while a mention from a later source is
-/// retained only when neither its byte span nor its token range overlaps a
-/// mention already kept from an earlier source.
+/// retained only when its byte span does not overlap a mention already kept
+/// from an earlier source.
 pub fn rule_entities(
     tokens: &Tokens,
     temporals: Option<&Temporals>,
@@ -304,7 +304,7 @@ pub fn rule_entities(
         for (ix, span) in q.spans.iter() {
             if q.is_percent(ix)
                 && let Some(range) = span_token_range(tokens, span)
-                && !overlaps_earlier(&kept, 1, span, range)
+                && !overlaps_earlier(&kept, 1, span)
             {
                 kept.push((1, span, range, tag));
             }
@@ -317,7 +317,7 @@ pub fn rule_entities(
         let tag = kinds.tag(DATE_ENTITY).expect("date in RULE_ENTITY_KINDS");
         for (_, span) in t.spans.iter() {
             if let Some(range) = span_token_range(tokens, span)
-                && !overlaps_earlier(&kept, 2, span, range)
+                && !overlaps_earlier(&kept, 2, span)
             {
                 kept.push((2, span, range, tag));
             }
@@ -328,7 +328,7 @@ pub fn rule_entities(
         for (ix, span) in projected.spans.iter() {
             let i = ix.get();
             let range = projected.tokens[i];
-            if !overlaps_earlier(&kept, 3, span, range) {
+            if !overlaps_earlier(&kept, 3, span) {
                 let label = projected.kinds.label(projected.kind[i]);
                 let tag = kinds.tag(label).expect("time filter label in RULE_ENTITY_KINDS");
                 kept.push((3, span, range, tag));
@@ -344,12 +344,8 @@ pub fn rule_entities(
     Ok(out)
 }
 
-fn overlaps_earlier(kept: &[(u8, Span, IxRange<Tokens>, Tag)], source: u8, span: Span, range: IxRange<Tokens>) -> bool {
-    kept.iter().any(|&(s, k_span, k_range, _)| {
-        s < source
-            && ((span.start < k_span.end && k_span.start < span.end)
-                || (range.start < k_range.end && k_range.start < range.end))
-    })
+fn overlaps_earlier(kept: &[(u8, Span, IxRange<Tokens>, Tag)], source: u8, span: Span) -> bool {
+    kept.iter().any(|&(s, k_span, _, _)| s < source && span.start < k_span.end && k_span.start < span.end)
 }
 
 fn empty_entities(tokens: &Tokens, capacity: usize, kinds: Arc<TagSet>) -> Entities {

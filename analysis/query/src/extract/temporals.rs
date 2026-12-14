@@ -11,7 +11,7 @@ use turbo_grammar::{GRAMMAR_MONEY, GRAMMAR_PERCENTS};
 use super::{ES_TIMES, NL_TIMES, evidence_for, select_non_overlapping, source_span_and_surface};
 use crate::model::{FilterKind, QueryFilter, TemporalFilter, point_end_from_grain, resolve_temporal_value_range};
 use crate::one_pass_filters::source_word_spans;
-use crate::one_pass_temporal::{existing_temporal_op, negate_temporal};
+use crate::one_pass_temporal::{existing_temporal_op, is_unanchored, negate_temporal};
 
 fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
     let span_len = span.end.saturating_sub(span.start);
@@ -68,27 +68,27 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
             let (start_epoch_seconds, end_epoch_seconds, grain) = resolve_temporal_value_range(mention.value);
             let duration_ms =
                 start_epoch_seconds.zip(end_epoch_seconds).map(|(s, e)| e.saturating_sub(s).saturating_mul(1_000));
-            candidates.push((
-                1,
-                QueryFilter {
-                    span,
-                    surface,
-                    evidence: ev.clone(),
-                    kind: FilterKind::Temporal(TemporalFilter {
-                        start_epoch_seconds,
-                        end_epoch_seconds,
-                        start_inclusive: true,
-                        end_inclusive: false,
-                        duration_ms,
-                        value_text: mention.value.to_string(),
-                        kind: TimeKind::DateRange,
-                        grain,
-                        modifier: Default::default(),
-                        origin: mention.origin,
-                        ambiguous: false,
-                    }),
-                },
-            ));
+            let filter = TemporalFilter {
+                start_epoch_seconds,
+                end_epoch_seconds,
+                start_inclusive: true,
+                end_inclusive: false,
+                duration_ms,
+                value_text: mention.value.to_string(),
+                kind: TimeKind::DateRange,
+                grain,
+                modifier: Default::default(),
+                origin: mention.origin,
+                ambiguous: false,
+            };
+            // A range row that resolved to no epoch bound and no duration
+            // binds nothing: no filter stands and the mention stays free
+            // text, as in the one-pass profile.
+            if is_unanchored(&filter) {
+                continue;
+            }
+            candidates
+                .push((1, QueryFilter { span, surface, evidence: ev.clone(), kind: FilterKind::Temporal(filter) }));
         }
     }
 
@@ -138,26 +138,30 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                             .is_ok_and(|i| crate::spanish_clock::hour_abbreviation(doc.text(view), starts, ends, i))
                     });
                 let priority = if clock || (dutch && dated && m.start.is_some()) { 0 } else { 2 };
+                let filter = TemporalFilter {
+                    start_epoch_seconds,
+                    end_epoch_seconds,
+                    start_inclusive,
+                    end_inclusive,
+                    duration_ms,
+                    value_text: m.timex.to_owned(),
+                    kind: m.kind,
+                    grain: m.grain,
+                    modifier: m.modifier,
+                    origin,
+                    ambiguous: m.ambiguous,
+                };
+                // Reject failed ranges early so a valid endpoint can still
+                // win. A single date must first mask nested readings such
+                // as the bare year inside "30 de febrero de 2026".
+                // The same applies to a Spanish datetime. Its year and
+                // clock can each have a reading in another time layer.
+                if m.kind != TimeKind::Date && !(time_key.name == ES_TIMES && dated) && is_unanchored(&filter) {
+                    continue;
+                }
                 candidates.push((
                     priority,
-                    QueryFilter {
-                        span,
-                        surface,
-                        evidence: ev.clone(),
-                        kind: FilterKind::Temporal(TemporalFilter {
-                            start_epoch_seconds,
-                            end_epoch_seconds,
-                            start_inclusive,
-                            end_inclusive,
-                            duration_ms,
-                            value_text: m.timex.to_owned(),
-                            kind: m.kind,
-                            grain: m.grain,
-                            modifier: m.modifier,
-                            origin,
-                            ambiguous: m.ambiguous,
-                        }),
-                    },
+                    QueryFilter { span, surface, evidence: ev.clone(), kind: FilterKind::Temporal(filter) },
                 ));
             }
         }
@@ -165,6 +169,7 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
 
     let mut filters = select_non_overlapping(candidates);
     super::refused_shifts::drop_refused_shifts(doc, &mut filters);
+    filters.retain(|f| !matches!(&f.kind, FilterKind::Temporal(t) if is_unanchored(t)));
     negate_one_sided_bounds(doc, &mut filters);
     filters
 }
