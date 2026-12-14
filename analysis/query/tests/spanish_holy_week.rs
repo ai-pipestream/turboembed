@@ -48,7 +48,7 @@ fn semana_santa_is_holy_week() {
             ("semana santa 2026", "semana santa 2026", "2026-03-29", "2026-04-06"),
             ("la semana santa de 2028", "semana santa de 2028", "2028-04-09", "2028-04-17"),
             ("esta semana santa", "semana santa", "2027-03-21", "2027-03-29"),
-            ("la próxima semana santa", "semana santa", "2027-03-21", "2027-03-29"),
+            ("la próxima semana santa", "próxima semana santa", "2027-03-21", "2027-03-29"),
             // Neighbours keep their reading.
             ("viernes santo", "viernes santo", "2027-03-26", "2027-03-27"),
             ("la semana", "semana", "2026-07-13", "2026-07-20"),

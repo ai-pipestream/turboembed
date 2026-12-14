@@ -349,6 +349,21 @@ pub(crate) static RULES: &[Rule] = &[
     rr("period_semana_santa_year", PERIOD, &[word("semana"), word("santa"), opt_word("de"), node(YEAR)], |v, c| {
         holy_week(c, en::full_year(v.last()?)?)
     }),
+    rr("period_rel_semana_santa", PERIOD, &[node(RELW), word("semana"), word("santa")], |v, c| {
+        holy_week_near(c, &v[0])
+    }),
+    rr("period_semana_santa_rel", PERIOD, &[word("semana"), word("santa"), node(RELW)], |v, c| {
+        holy_week_near(c, v.last()?)
+    }),
+    rr(
+        "period_semana_santa_que_viene",
+        PERIOD,
+        &[word("semana"), word("santa"), word("que"), word("viene")],
+        |_, c| holy_week_near(c, &NEXT),
+    ),
     rr("hol_year", HOL, &[node(HOL), opt_word(","), node(YEAR)], en::b_holiday_year),
     rr("hol_of_year", HOL, &[node(HOL), node(DE), node(PERIOD)], b_holiday_of),
+    rr("hol_near", HOL, &[node(RELW), node(HOL)], en::b_holiday_near),
+    rr("hol_after", HOL, &[node(HOL), node(RELW)], b_holiday_after),
+    rr("hol_que_viene", HOL, &[node(HOL), word("que"), word("viene")], |v, c| b_holiday_after(&[v[0], NEXT], c)),
 ];

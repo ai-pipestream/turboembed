@@ -498,6 +498,19 @@ pub fn dates(spec: DateSpec, now: DateTime) -> Option<Choice> {
             let fy = if plus(this, &length)? > today { ry } else { ry.checked_add(1)? };
             Some(Choice { past: run(py)?, future: run(fy)? })
         }
+        DateSpec::HolidayDaysNear { holiday: h, days, future } => {
+            let length = Duration::units(Unit::Day, i32::from(days))?;
+            let ry = today.year();
+            let this = holiday(h, ry)?;
+            let y = if future {
+                if this > today { ry } else { ry.checked_add(1)? }
+            } else if plus(this, &length)? <= today {
+                ry
+            } else {
+                ry.checked_sub(1)?
+            };
+            range_period(holiday(h, y)?, length, None).map(Choice::one)
+        }
         DateSpec::YearSlice { year, unit, count, last } => {
             let y = if year == YearRef::Any { ry } else { year.year(ry)? };
             let n = i32::from(count);

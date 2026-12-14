@@ -400,6 +400,23 @@ pub(super) fn holy_week(c: &Ctx<'_>, year: YearRef) -> Option<Value> {
     emit_date(c, DateSpec::HolidayDays { holiday, days: 8, year })
 }
 
+/// `semana santa pasada`, `la próxima semana santa`: the last Holy Week
+/// to have ended or the next to start.
+pub(super) fn holy_week_near(c: &Ctx<'_>, rel: &Value) -> Option<Value> {
+    let (n, kind) = term(rel);
+    if !matches!(kind, rel::NEXT | rel::LAST) {
+        return None;
+    }
+    let holiday = crate::time::spec::Holiday::Easter { days: -7 };
+    emit_date(c, DateSpec::HolidayDaysNear { holiday, days: 8, future: n > 0 })
+}
+
+/// `la navidad pasada`, `el viernes santo que viene`: the relative word
+/// after the holiday.
+pub(super) fn b_holiday_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    en::b_holiday_near(&[*v.last()?, v[0]], c)
+}
+
 /// A day of the Easter cycle, `days` from Easter Sunday: `jueves santo`
 /// is -3.
 pub(super) fn easter(c: &Ctx<'_>, days: i8) -> Option<Value> {
