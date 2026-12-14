@@ -31,7 +31,7 @@ fn day_to_day_ranges_include_their_last_day() {
         ("between monday and friday", "between monday and friday", "2026-07-13T00:00", "2026-07-18T00:00", 5),
         ("july 1 to july 10", "july 1 to july 10", "2026-07-01T00:00", "2026-07-11T00:00", 10),
         ("2026-07-01 to 2026-07-10", "2026-07-01 to 2026-07-10", "2026-07-01T00:00", "2026-07-11T00:00", 10),
-        ("del lunes al viernes", "lunes al viernes", "2026-07-13T00:00", "2026-07-18T00:00", 5),
+        ("del lunes al viernes", "del lunes al viernes", "2026-07-13T00:00", "2026-07-18T00:00", 5),
     ] {
         assert_eq!(
             range_row(query),
@@ -120,5 +120,43 @@ fn named_calendar_periods_include_the_whole_last_period() {
             (query.to_owned(), QueryComparisonOp::Range, Some(local(start)), Some(local(end)), Some(days * DAY_MS)),
             "{query}"
         );
+    }
+}
+
+/// A Spanish day range opened by `de` or `del` keeps its opener in the
+/// filter in every profile, so neither word reaches the free text.
+#[test]
+fn spanish_range_openers_stay_in_the_filter() {
+    for language in ["en", "es", "nl"] {
+        let analyzer = OnePassQueryAnalyzer::builder()
+            .with_default_language(language)
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        for (query, surface, free, start, end) in [
+            ("del lunes al viernes", "del lunes al viernes", "", "2026-07-13T00:00", "2026-07-18T00:00"),
+            ("de lunes a viernes", "de lunes a viernes", "", "2026-07-13T00:00", "2026-07-18T00:00"),
+            ("del lunes hasta el viernes", "del lunes hasta el viernes", "", "2026-07-13T00:00", "2026-07-18T00:00"),
+            ("DEL LUNES AL VIERNES", "DEL LUNES AL VIERNES", "", "2026-07-13T00:00", "2026-07-18T00:00"),
+            ("del 1 al 3 de julio", "del 1 al 3 de julio", "", "2026-07-01T00:00", "2026-07-04T00:00"),
+            ("de 1 a 3 de julio", "de 1 a 3 de julio", "", "2026-07-01T00:00", "2026-07-04T00:00"),
+            ("del uno al tres de julio", "del uno al tres de julio", "", "2026-07-01T00:00", "2026-07-04T00:00"),
+            ("Del 10 Al 15 De Agosto", "Del 10 Al 15 De Agosto", "", "2026-08-10T00:00", "2026-08-16T00:00"),
+            ("reunión del 1 al 3 de julio", "del 1 al 3 de julio", "reunión", "2026-07-01T00:00", "2026-07-04T00:00"),
+        ] {
+            let plan = analyzer.analyze(query).unwrap();
+            let [filter] = plan.filters.as_slice() else { panic!("{language} {query}: {:?}", plan.filters) };
+            let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}: {filter:?}") };
+            assert_eq!(
+                (filter.surface.as_str(), &query[filter.span.range()], filter.comparison, plan.free_text.as_str()),
+                (surface, surface, QueryComparisonOp::Range, free),
+                "{language} {query}"
+            );
+            assert_eq!(
+                (t.start_epoch_seconds, t.end_epoch_seconds),
+                (Some(local(start)), Some(local(end))),
+                "{language} {query}"
+            );
+        }
     }
 }
