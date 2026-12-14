@@ -415,7 +415,10 @@ where they choose a reading:
   minute or an hour that comes to whole seconds still reads: `1.5 minutes
   ago` is 23:58:30 when the reference is midnight. The length is checked
   as a whole, so `1.01 minutes and 1.4 seconds ago` (62 seconds) is
-  23:58:58.
+  23:58:58. In a query, a comparison of a refused length is refused as a
+  whole: `more than 1.5 seconds ago`, `hace menos de 1,5 segundos` and
+  `meer dan 1,5 seconde geleden` read no filter, not even a duration from
+  their first part, and keep the comparison in the free text.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
