@@ -151,8 +151,8 @@ directory itself, not a link; verified as `turbo-bundle verify` does;
 its manifest exactly the one sealing the recipe writes (the model id,
 source commit, licence and every setting; nothing added, changed or
 dropped, only the run records `produced_by` taken as written); its
-`files` naming exactly the paths that manifest names; and each file the
-recipe carries listed at the SHA-256 the recipe pins. A directory that fails is refused, naming it and what
+`files` naming the paths that manifest names, each once, in any order;
+and each file the recipe carries listed at the SHA-256 the recipe pins. A directory that fails is refused, naming it and what
 failed, and is not fetched over: a valid bundle of another model at the
 key is not served. A recipe whose reference
 runs in the reference container (every dense encoder and reranker) is
@@ -454,8 +454,9 @@ leaving no room, field 2; more texts than `max_batch`; a text over
 that fault, where the matching `QUANTIZE_INT8` request names field 8.
 The forward pass never runs for either. The response
 parameters are the F32 run's, as for `vectors` alone (`dtype` `DTYPE_F32`,
-`bytes` the F32 rows, `zero_rows` present). Such a request does not join a
-batch (grpc.md, Request batching).
+`bytes` the F32 rows, `zero_rows` present). On a model with request
+batching (grpc.md, Request batching), a text request joins the F32 batch
+of its options and codes only its own rows from the shared result.
 
 The response's `model_name` is the model name, `model_version` the
 revision, and `id` the request's `id`.

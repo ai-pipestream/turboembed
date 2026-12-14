@@ -52,10 +52,32 @@ impl RelationPackage {
         }
     }
 
+    pub(crate) fn recurrent_device(&self) -> turbo::device::Device {
+        match self {
+            Self::Gliner2(m) => m.recurrent_device(),
+            Self::Glirel(m) => m.recurrent_device(),
+        }
+    }
+
+    pub(crate) fn heads_device(&self) -> turbo::device::Device {
+        match self {
+            Self::Gliner2(m) => m.heads_device(),
+            Self::Glirel(m) => m.heads_device(),
+        }
+    }
+
     pub(crate) fn encoder_session_statuses(&self) -> Vec<SessionRunStatus> {
         match self {
             Self::Gliner2(m) => m.encoder_session_statuses(),
             Self::Glirel(m) => m.encoder_session_statuses(),
+        }
+    }
+
+    /// The package's warming pass. GLiREL has none yet: it runs nothing.
+    pub(crate) fn warm(&self) -> Result<(), turbo::status::Error> {
+        match self {
+            Self::Gliner2(m) => m.warm(),
+            Self::Glirel(_) => Ok(()),
         }
     }
 

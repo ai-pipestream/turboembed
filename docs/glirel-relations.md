@@ -122,8 +122,9 @@ A sealed GLiREL package pools `sessions` sibling encoder sessions via
 GLiREL's word ceiling (`schema.max_words`, 512). Because each relation pass
 encodes one prompt row, `max_batch` takes `0` or `1` and refuses values over
 `1` with `TURBO_E_UNSUPPORTED_OPTION`. `Capabilities` and `ModelMetadata`
-report read-back placement with `encoder` on the chosen device and both
-`recurrent` (word BiLSTM) and `heads` on `cpu:0`.
+report read-back placement: `encoder` on the chosen device, and
+`recurrent` (word BiLSTM) and `heads` where the model reports them
+(`recurrent_device()`, `heads_device()`), as described below.
 
 Non-commercial and accept-first GLiREL checkpoints such as
 `jackboyla/glirel-large-v0` (`CC-BY-NC-SA-4.0`, `CLASS_LOCAL_ONLY`) are gated
@@ -136,18 +137,26 @@ who accepted that licence (`LoadBundleRequest.user` on `LoadBundle`, or
 `--config` entries). Permissive GLiREL packages (`Apache-2.0`, `MIT`) load
 without a catalog or user.
 
-In the Rust library API, `GlirelRelations::open_package_on(package, options)`
-(and `open_package` for `EncoderOptions::default()`) opens the embedded
-`encoder-bundle/` on the device `EncoderOptions` names (cpu, cuda, levelzero,
-metal, hailo), checking `encoder-seal.json` and requiring tensor-for-tensor
-equality with `encoder/`. A missing backend artifact returns
-`TURBO_E_UNSUPPORTED_OPTION` naming the backend; any weight mismatch is
-refused as invalid. `DebertaEncoder::open_bound` and
-`GlirelRelations::load_with` also remain available when passing an external
-conformance core bundle (such as one built from
-`bundle/recipes/glirel-large-v0-encoder.json`). Only the rows the heads read
-come back from the device, as one-token ranges of the range write: each
-word's first subword and the label markers. The heads stay on the host.
+In the Rust library API,
+`GlirelRelations::open_package_on(package, options)` (and `open_package`
+for `EncoderOptions::default()`) opens the embedded `encoder-bundle/` on
+the device `EncoderOptions` names (cpu, cuda, levelzero, metal), checking
+`encoder-seal.json` and requiring tensor-for-tensor equality with
+`encoder/`. A missing backend artifact returns `TURBO_E_UNSUPPORTED_OPTION`
+naming the backend; any weight mismatch is refused as invalid.
+`DebertaEncoder::open_bound` and `GlirelRelations::load_with` also remain
+available when passing an external conformance core bundle (such as one
+built from `bundle/recipes/glirel-large-v0-encoder.json`). Only the rows
+the heads read come back from the device, as one-token ranges of the range
+write: each word's first subword and the label markers. On CUDA, projection,
+the word-level BiLSTM, prompt MLP, entity `SpanMarkerV1` and factored
+pair-by-label scoring execute on that GPU (`turbo::device::glirel`,
+`recurrent_device()`, `heads_device()`,
+`docs/receipts/device-heads-2924/README.md`), cutting a 257-word, 32-entity
+(992-pair), 16-label extraction on an RTX 4080 SUPER from 61.5 ms to 20.1 ms
+at p50 (largest scaled logit difference 6.6e-6 against the CPU encoder). On
+Level Zero and Metal the word BiLSTM runs on that GPU through
+`turbo::device::lstm` while projections and pair scoring stay on the host.
 `execution()` names where the encoder ran.
 
 The bundle is made locally and is not shipped. `analysis/relation/tests/device_real.rs`

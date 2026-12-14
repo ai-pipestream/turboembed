@@ -2,15 +2,62 @@
 //! while serving: the analysis service's LoadBundle and UnloadBundle add
 //! and remove entries, and every listing reads the current list.
 
+// The light build reaches only part of this module (lib.rs).
+#![cfg_attr(not(feature = "full"), allow(dead_code))]
+
 mod error;
 #[cfg(feature = "full")]
 pub(crate) mod gliner;
 /// The light build serves no GLiNER or relation package: a registration
-/// is loaded when its bundle is.
+/// is loaded when its bundle is, and a package is refused by the build's
+/// name, as a full-only flag is.
 #[cfg(not(feature = "full"))]
 pub(crate) mod gliner {
-    pub(crate) fn is_loaded(m: &super::Served) -> bool {
+    use super::{Failure, LoadError, PackageKind, Served, TURBO_E_UNSUPPORTED_TASK};
+
+    pub(crate) fn is_loaded(m: &Served) -> bool {
         m.loaded.get().is_some()
+    }
+
+    pub(super) fn refuse(m: &Served) -> Result<(), LoadError> {
+        let Some(kind) = PackageKind::at(std::path::Path::new(&m.config.bundle)) else { return Ok(()) };
+        let what = format!("{}: a {} package", m.config.bundle, kind.label());
+        let failure = Failure::new(TURBO_E_UNSUPPORTED_TASK, 0, crate::config::lite_refusal(&what));
+        Err(LoadError { model: m.name.clone(), call: "turbo_model_load", failure, fields: &[] })
+    }
+}
+
+/// The head package a bundle directory holds, by the files that mark it:
+/// a GLiNER package's `gliner.json`, a GLiREL package's `glirel.json`, or
+/// a GLiNER2 package's tokens beside its DeBERTa encoder. `glirel.json`
+/// is read before the GLiNER2 marks because a GLiREL package also holds
+/// a DeBERTa encoder. Both builds read a directory the same way.
+#[derive(Clone, Copy)]
+pub(crate) enum PackageKind {
+    Gliner,
+    Gliner2,
+    Glirel,
+}
+
+impl PackageKind {
+    pub(crate) fn at(path: &std::path::Path) -> Option<Self> {
+        if path.join("gliner.json").is_file() {
+            Some(Self::Gliner)
+        } else if path.join("glirel.json").is_file() {
+            Some(Self::Glirel)
+        } else if path.join("added_tokens.json").is_file() && path.join("encoder/deberta.json").is_file() {
+            Some(Self::Gliner2)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Gliner => "GLiNER",
+            Self::Gliner2 => "GLiNER2",
+            Self::Glirel => "GLiREL",
+        }
     }
 }
 mod lifecycle;
@@ -453,9 +500,9 @@ impl State {
         Ok(())
     }
 
-    /// One model's load: its context, model, sessions and input buffers,
-    /// published on its entry. The loading mutex is held by the caller, so
-    /// this entry cannot load twice.
+    /// One model's load: context, model, sessions and buffers, published on
+    /// its entry. The caller holds the loading mutex: this entry cannot
+    /// load twice.
     fn load_model(&self, m: &Arc<Served>) -> std::result::Result<(), LoadError> {
         let res = self.load_model_inner(m);
         self.metrics.record_bundle_load(res.is_ok());
@@ -467,13 +514,11 @@ impl State {
 
     /// The server's runtime, created on first use.
     pub(crate) fn runtime(&self) -> crate::api::Result<&Runtime> {
-        match self.runtime.get() {
-            Some(rt) => Ok(rt),
-            None => {
-                let rt = Runtime::create()?;
-                Ok(self.runtime.get_or_init(|| rt))
-            }
+        if let Some(rt) = self.runtime.get() {
+            return Ok(rt);
         }
+        let rt = Runtime::create()?;
+        Ok(self.runtime.get_or_init(|| rt))
     }
 }
 

@@ -80,6 +80,8 @@ pub struct FieldQuerySpec {
     /// Strip Unicode invisible format characters (`\u{00AD}`, `\u{200B}`, etc.) per token.
     pub strip_invisible: bool,
     /// Exclude stopwords from `residual_terms` (stopwords still advance `ordinal`).
+    /// The words of a comparison head that no filter took in (`more than`
+    /// before a time the filter bounded without it) stay all the same.
     pub filter_stopwords: bool,
     /// Optional non-backtracking phrase/synonym automaton (`turbo-matcher`).
     pub synonyms: Option<Arc<PhraseSynonymExpander>>,
@@ -173,7 +175,8 @@ pub struct FieldQueryPlan {
     pub empty_normalized_ordinals: Vec<u32>,
     /// All non-empty analyzed BM25 terms in ordinal order.
     pub bm25_terms: Vec<OrdinalQueryTerm>,
-    /// Non-stopword BM25 terms not covered by any structured [`StructuredFilterPlan`].
+    /// Non-stopword BM25 terms not covered by any structured [`StructuredFilterPlan`],
+    /// plus the words of any comparison head no filter took in.
     pub residual_terms: Vec<OrdinalQueryTerm>,
     /// Multi-token and single-token synonym expansions matched in this field.
     pub synonyms: Vec<QuerySynonymMatch>,

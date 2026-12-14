@@ -23,6 +23,8 @@ impl State {
         if gliner::load(self, m)? {
             return Ok(());
         }
+        #[cfg(not(feature = "full"))]
+        super::gliner::refuse(m)?;
         let fail = |call: &'static str, fields: &'static [&'static str]| {
             let model = m.name.clone();
             move |failure: Failure| LoadError { model, call, failure, fields }

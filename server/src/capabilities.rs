@@ -3,6 +3,9 @@
 //! (docs/grpc-analysis.md), and the LoadBundle request as a
 //! configuration.
 
+// The light build reaches only part of this module (lib.rs).
+#![cfg_attr(not(feature = "full"), allow(dead_code, unused_imports))]
+
 mod execution;
 
 pub(crate) use execution::{Placement, backend_str, format_device_name};

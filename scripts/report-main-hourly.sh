@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# On a failed hourly CI run on main, open or comment on a tracked issue.
-# Failures are treated as real breaks, never as flakes.
+# Report the aggregate result of an hourly CI run on main. On a failure,
+# open or comment on a tracked issue: failures are treated as real breaks,
+# never as flakes. On a success, close every open tracked issue with the
+# green run as evidence.
 set -euo pipefail
+
+result="${1:?expected the check result: failure or success}"
 
 repo="${GITHUB_REPOSITORY:?}"
 sha="${GITHUB_SHA:?}"
@@ -11,6 +15,42 @@ run_url="${server}/${repo}/actions/runs/${run_id}"
 short="${sha:0:12}"
 title_prefix="main hourly CI failed"
 jobs_api="repos/${repo}/actions/runs/${run_id}/jobs?per_page=100"
+
+# A title can be copied by a contributor or another workflow. Require
+# both the Actions identity and this reporter's signature.
+signature='This issue is opened or updated by the `report-main-hourly` job in `.github/workflows/ci.yml`.'
+tracked_issues() {
+  gh issue list --repo "$repo" --state open --search "${title_prefix} in:title" \
+    --json number,title,author,body --jq "
+      .[] | select(.author.login == \"app/github-actions\")
+          | select(.title | startswith(\"${title_prefix} at \"))
+          | select(.body | contains(\"${signature}\"))
+          | .number"
+}
+
+case "$result" in
+  failure) ;;
+  success)
+    closing="The hourly CI run on main passed at \`${sha}\`, with every required lane green.
+
+- Run: ${run_url}
+
+Closed by the \`report-main-hourly\` job in \`.github/workflows/ci.yml\`. A later failure opens a new issue."
+    open_issues="$(tracked_issues)"
+    for number in $open_issues; do
+      gh issue close "$number" --repo "$repo" --comment "$closing"
+      echo "closed #${number}"
+    done
+    if [ -z "$open_issues" ]; then
+      echo "no open hourly CI issue"
+    fi
+    exit 0
+    ;;
+  *)
+    echo "unexpected check result: ${result}" >&2
+    exit 1
+    ;;
+esac
 
 # Lanes failed or timed out are named straight from the jobs response. A
 # job-level timeout instead surfaces as conclusion "cancelled"; only that
@@ -54,7 +94,7 @@ body="The hourly CI run on main failed at \`${sha}\`.
 
 Treat this as a real break and continue the investigation from this evidence. Do not dismiss it without a cause.
 
-This issue is opened or updated by the \`report-main-hourly\` job in \`.github/workflows/ci.yml\`."
+${signature}"
 
 comment="A later hourly run failed at \`${sha}\`.
 
@@ -63,7 +103,9 @@ comment="A later hourly run failed at \`${sha}\`.
 
 Treat this as a real break. Do not dismiss it without a cause."
 
-existing="$(gh issue list --repo "$repo" --state open --search "${title_prefix} in:title" --json number,title --jq '.[0].number // empty')"
+# The newest tracked issue takes the comment.
+existing="$(tracked_issues)"
+existing="${existing%%$'\n'*}"
 
 if [ -n "$existing" ]; then
   gh issue comment "$existing" --repo "$repo" --body "$comment"

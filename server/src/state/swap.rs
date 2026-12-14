@@ -6,7 +6,9 @@
 //! last such holder. Nothing is ever listed unloaded, so readiness and
 //! health do not change across a swap.
 
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
+#[cfg(feature = "full")]
+use std::sync::RwLock;
 
 use super::{MAX_LOADED_MODELS, Served, State};
 use crate::api::{self, Failure, TURBO_E_INVALID_STATE};
