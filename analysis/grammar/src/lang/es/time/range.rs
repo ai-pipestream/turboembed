@@ -343,10 +343,11 @@ static BEFORE_STARTING: &[Rule] = &[
         ],
         |v, c| days_of(&v[1..], c),
     ),
+    // Either day may take its article: `entre el 1 y el 3 de julio`.
     rr(
         "range_entre_days_of",
         RANGE,
-        &[word("entre"), node(MDAY), word("y"), node(MDAY), node(DE), node(DPOINT)],
+        &[word("entre"), opt_word("el"), node(MDAY), word("y"), opt_word("el"), node(MDAY), node(DE), node(DPOINT)],
         days_of,
     ),
     // `desde el 1 al 3 de julio`: the first day takes its article, and the
