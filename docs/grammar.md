@@ -529,9 +529,15 @@ language and direction:
   point are the window between the point and the moved day, with
   neither of them in it: `less than 3 days after christmas` is
   December 26 and 27, `less than 3 days after today` is July 15 and 16,
-  and `less than 3 days before christmas` is December 23 and 24. A
-  length that leaves no day between the two (`less than 1 day after
-  christmas`) has no such reading.
+  and `less than 3 days before christmas` is December 23 and 24. Both
+  days come from the occurrence of the point the move starts from, so a
+  day with no year is its next one, as for `more than`: seen from
+  2026-07-14, `less than 3 days after may 20` is 2027-05-21 and 22 and
+  `more than 3 days after may 20` starts on 2027-05-24. A length that
+  leaves no day between the two (`less than 1 day after christmas`) has
+  no such reading, and a length with a clock part (`less than 3 days and
+  2 hours after christmas`) makes no window: the comparison stays on the
+  duration and `after christmas` keeps its own bound.
 - With no named point (`ago`, `later`, `from now`, `in`, `hace`, `en`,
   `geleden`, `over`) the window runs between the moved day and now: a
   past calendar move up to the end of today (`less than 3 days ago` is
