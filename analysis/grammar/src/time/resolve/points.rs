@@ -372,24 +372,27 @@ pub(super) fn modify(
             Relation::Until => Span::Range(None, Some(pe)),
             _ => return None,
         };
-        m.span = Some(if clip && portion == Portion::Whole { clip_at_reference(span, now)? } else { span });
+        // Keep the full mention unresolved when the strict window is empty.
+        // Its inner duration must not become a separate date.
+        m.span = if clip && portion == Portion::Whole { clip_at_reference(span, now) } else { Some(span) };
     }
     Some(out)
 }
 
 /// A one-sided bound clipped at the reference: an open end becomes now,
 /// or for a day bound the end of today going back and today going
-/// forward. A bound that already lies past the reference has no window.
+/// forward. A strict bound must leave room before the reference.
+/// At zero distance the window would exclude its only point.
 fn clip_at_reference(span: Span, now: DateTime) -> Option<Span> {
     let today = now.date();
     match span {
-        Span::Range(Some(s @ Instant::Date(d)), None) if d <= today => {
+        Span::Range(Some(s @ Instant::Date(d)), None) if d < today => {
             Some(Span::Range(Some(s), Some(Instant::Date(today.plus_days(1)?))))
         }
         Span::Range(None, Some(e @ Instant::Date(d))) if d > today => {
             Some(Span::Range(Some(Instant::Date(today)), Some(e)))
         }
-        Span::Range(Some(s @ Instant::DateTime(t)), None) if t <= now => {
+        Span::Range(Some(s @ Instant::DateTime(t)), None) if t < now => {
             Some(Span::Range(Some(s), Some(Instant::DateTime(now))))
         }
         Span::Range(None, Some(e @ Instant::DateTime(t))) if t > now => {

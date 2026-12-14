@@ -45,6 +45,8 @@ fn an_english_head_bounds_the_moved_point() {
         ("at most the day before christmas", "until", None, Some("2026-12-24T00:00")),
         ("at most 0 days ago", "since", Some("2026-07-14T00:00"), None),
         ("at most 1 week and 0 days ago", "since", Some("2026-07-07T00:00"), None),
+        ("less than 0 days ago", "after", None, None),
+        ("less than 0 hours ago", "after", None, None),
         ("more than 0 days ago", "before", None, Some("2026-07-14T00:00")),
         ("in more than 0 days", "after", Some("2026-07-14T00:00"), None),
         ("more than 1 week and 0 hours ago", "before", None, Some("2026-07-07T00:00")),
@@ -110,6 +112,7 @@ fn a_spanish_head_bounds_the_moved_point() {
         // `menos de` reads the window `less than` reads, before and
         // after a named point, and `no menos de` meets it on the moved
         // day, as `al menos` bounds it.
+        ("hace menos de 0 días", "after", None, None),
         ("hace más de 0 días", "before", None, Some("2026-07-14T00:00")),
         ("menos de 1 semana y 0 horas antes de navidad", "", Some("2026-12-19T00:00"), Some("2026-12-25T00:00")),
         ("menos de 3 días antes de navidad", "", Some("2026-12-23T00:00"), Some("2026-12-25T00:00")),

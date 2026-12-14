@@ -364,3 +364,27 @@ fn every_strict_upper_head_reads_the_window_and_splits_with_its_negation() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+#[test]
+fn a_strict_upper_bound_of_zero_has_no_elapsed_time_window() {
+    for lang in LANGS {
+        let analyzer = analyzer(lang);
+        for query in [
+            "less than 0 days ago",
+            "less than 0 hours ago",
+            "in less than 0 days",
+            "under 0 days ago",
+            "hace menos de 0 días",
+            "hace menos de 0 horas",
+            "menos de 0 días antes de navidad",
+        ] {
+            let plan = analyzer.analyze(query).unwrap();
+            assert!(plan.filters.is_empty(), "{lang} {query}: {:?}", plan.filters);
+            assert!(plan.free_text.contains('0'), "{lang} {query}: {:?}", plan.free_text);
+        }
+        let today = at("2026-07-14T12:00:00");
+        assert!(holds(&bounds(&analyzer, lang, "no less than 0 days ago"), today));
+        assert!(holds(&bounds(&analyzer, lang, "hace no menos de 0 días"), today));
+        assert!(holds(&bounds(&analyzer, lang, "less than 1 day ago"), today));
+    }
+}

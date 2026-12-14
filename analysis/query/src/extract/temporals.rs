@@ -157,7 +157,13 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                 // as the bare year inside "30 de febrero de 2026".
                 // The same applies to a Spanish datetime. Its year and
                 // clock can each have a reading in another time layer.
-                if m.kind != TimeKind::Date && !(time_key.name == ES_TIMES && dated) && is_unanchored(&filter) {
+                // An empty relative comparison masks the numeric reading
+                // inside it, such as "0 days ago" in "less than 0 days ago".
+                if m.kind != TimeKind::Date
+                    && !(time_key.name == ES_TIMES && dated)
+                    && !relative_bound(&filter)
+                    && is_unanchored(&filter)
+                {
                     continue;
                 }
                 candidates.push((
@@ -169,9 +175,18 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
     }
 
     let mut filters = select_non_overlapping(candidates);
-    filters.retain(|f| !matches!(&f.kind, FilterKind::Temporal(t) if is_unanchored(t)));
+    // An unresolved strict window still masks nested quantity readings
+    // until the caller has selected quantities.
+    filters.retain(|f| !matches!(&f.kind, FilterKind::Temporal(t) if is_unanchored(t) && !relative_bound(t)));
     negate_one_sided_bounds(doc, &mut filters);
     filters
+}
+
+fn relative_bound(t: &TemporalFilter) -> bool {
+    t.origin == Origin::Relative
+        && !t.value_text.is_empty()
+        && matches!(t.kind, TimeKind::DateRange | TimeKind::DateTimeRange)
+        && matches!(t.modifier.relation, Relation::Before | Relation::After)
 }
 
 /// The comparison a `no` or `not` before this filter can flip: a
