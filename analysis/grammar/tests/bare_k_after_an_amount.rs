@@ -61,6 +61,12 @@ fn a_bare_k_by_a_temperature_word_is_kelvin() {
         let all = found(grammar, text, Output::Quantity);
         assert!(all.iter().any(|q| q == kelvin), "{}: {text} reads {all:?}", grammar.name());
     }
+    for grammar in [&SPANISH_UNITS as &dyn Grammar, &ITALIAN_UNITS, &PORTUGUESE_UNITS] {
+        for text in ["300 K, 20 °C", "300 K, 20 ºC"] {
+            let all = found(grammar, text, Output::Quantity);
+            assert_eq!(all[0], "300 K = 300 K", "{}: {text} reads {all:?}", grammar.name());
+        }
+    }
 }
 
 #[test]
