@@ -27,6 +27,13 @@ fn moved_or_clock(c: &Ctx<'_>, v: &Value) -> bool {
     plain(c, v).is_some_and(|p| p.time != TimeOfDay::None || !p.shift.is_zero())
 }
 
+/// `N a partir de <punto>` and `N desde <punto>` move as `después de`
+/// does, unless a range connector follows: `3 horas desde las 5 hasta
+/// las 7` is a length and a range.
+fn b_moved_from(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    en::moved_from(v, c, &["a", "al", "hasta", "-", "~"])
+}
+
 /// Whether the match says `del`, which names a day: `a las 6 del 15`.
 fn names_day(c: &Ctx<'_>) -> bool {
     (c.start..c.end).any(|i| c.word(i) == "del")
@@ -160,10 +167,13 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_later", DT, &[node(DUR), word("despues")], en::b_later),
     rr("dt_from_now", DT, &[node(DUR), word("a"), word("partir"), word("de"), word("ahora")], en::b_later),
     rr("dt_after", DT, &[node(DUR), word("despues"), node(DE), node(DATE)], en::b_moved_after),
-    rr("dt_from", DT, &[node(DUR), word("a"), word("partir"), node(DE), node(DATE)], en::b_after),
+    rr("dt_from", DT, &[node(DUR), word("a"), word("partir"), node(DE), node(DATE)], b_moved_from),
+    rr("dt_since", DT, &[node(DUR), word("desde"), node(DATE)], b_moved_from),
     rr("dt_before", DT, &[node(DUR), word("antes"), node(DE), node(DATE)], en::b_moved_before),
     rr("dt_after_hol", DT, &[node(DUR), word("despues"), node(DE), node(HOL)], en::b_moved_after),
     rr("dt_before_hol", DT, &[node(DUR), word("antes"), node(DE), node(HOL)], en::b_moved_before),
+    rr("dt_from_hol", DT, &[node(DUR), word("a"), word("partir"), node(DE), node(HOL)], b_moved_from),
+    rr("dt_since_hol", DT, &[node(DUR), word("desde"), node(HOL)], b_moved_from),
     // A clock or a day already moved (`de las 5`, `de hace 2 días`); a
     // plain day or holiday is read by the rules above.
     rr("dt_after_point", DT, &[node(DUR), word("despues"), node(DE), node(ADPOINT)], |v, c| {
@@ -172,7 +182,11 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_before_point", DT, &[node(DUR), word("antes"), node(DE), node(ADPOINT)], |v, c| {
         moved_or_clock(c, v.last()?).then(|| en::b_moved_before(v, c))?
     }),
-    rr("dt_in_since", DT, &[word("en"), node(DUR), word("desde"), node(ADPOINT)], |v, c| {
-        en::b_after(&[v[0], *v.last()?], c)
+    rr("dt_from_point", DT, &[node(DUR), word("a"), word("partir"), node(DE), node(ADPOINT)], |v, c| {
+        moved_or_clock(c, v.last()?).then(|| b_moved_from(v, c))?
     }),
+    rr("dt_since_point", DT, &[node(DUR), word("desde"), node(ADPOINT)], |v, c| {
+        moved_or_clock(c, v.last()?).then(|| b_moved_from(v, c))?
+    }),
+    rr("dt_in_since", DT, &[word("en"), node(DUR), word("desde"), node(ADPOINT)], b_moved_from),
 ];

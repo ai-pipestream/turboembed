@@ -402,7 +402,17 @@ where they choose a reading:
   01:00, and `3 horas después de las 5` is 08:00, as `después de las 5`
   is after 05:00. Days from a clock with no date name no day, so `3 days
   after 5pm` and `más de 3 días después de las 5` stay a length and a
-  bound. `N minutes from <day>` keeps its two mentions.
+  bound. `N <unit> from <point>`, Spanish `a partir de <punto>` and
+  `desde <punto>`, and Dutch `na`, `voor` and `vanaf` move the same way:
+  `3 minutes from today`, `3 minutos desde hoy` and `3 minuten vanaf
+  vandaag` are 2026-07-14 00:03, `15 minuten voor volgende maandag` is
+  2026-07-19 23:45, and `3 uur na 17:00` is 20:00. Recognizers-Text
+  cases English 173, Spanish 214 and Dutch 151, 210 and 374 expect a
+  duration and a separate date there, so they are recorded as
+  divergences. A range connector after the point keeps the range (`3
+  hours from 5pm to 7pm` is a length and `from 5pm to 7pm`), and hours
+  from a day with a part of it (`3 hours after tomorrow morning`) stay a
+  length and a bound, since no move starts from a part.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a

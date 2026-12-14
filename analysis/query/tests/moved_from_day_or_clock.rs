@@ -360,3 +360,38 @@ fn dutch_bare_moves_read_as_after() {
         ],
     );
 }
+
+/// `from` before a range connector opens the range, and hours from a day
+/// with a part of it (`tomorrow morning`) start at no 00:00, so both stay
+/// a length and a bound.
+#[test]
+fn a_range_or_a_part_after_the_point_is_not_moved_from() {
+    let length = |s: &str| (s.to_owned(), Eq, None, None);
+    let bound = |s: &str, op, start, end| (s.to_owned(), op, start, end);
+    check(&[
+        (
+            "3 hours from 5pm to 7pm",
+            vec![length("3 hours"), bound("from 5pm to 7pm", Range, tod("17:00"), tod("19:00"))],
+        ),
+        ("3 hours from 5pm - 7pm", vec![length("3 hours"), bound("from 5pm - 7pm", Range, tod("17:00"), tod("19:00"))]),
+        (
+            "3 hours from tomorrow morning",
+            vec![length("3 hours"), bound("from tomorrow morning", Gte, at("2026-07-15T08:00"), None)],
+        ),
+        (
+            "3 hours after tomorrow morning",
+            vec![length("3 hours"), bound("after tomorrow morning", Gte, at("2026-07-15T12:00"), None)],
+        ),
+        (
+            "3 horas desde las 5 hasta las 7",
+            vec![
+                length("3 horas"),
+                bound("desde las 5", Gte, tod("05:00"), None),
+                bound("hasta las 7", Lt, None, tod("07:00")),
+            ],
+        ),
+    ]);
+    let got = rows(&analyzer("nl"), "3 uur vanaf 17:00 tot 19:00");
+    let want = (vec![length("3 uur"), bound("17:00 tot 19:00", Range, tod("17:00"), tod("19:00"))], "vanaf".to_owned());
+    assert_eq!(got, want);
+}
