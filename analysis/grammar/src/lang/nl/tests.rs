@@ -138,7 +138,8 @@ fn percentages() {
 fn only_a_capital_g_is_a_billion() {
     assert_eq!(found("5 g", Output::Number), [pair("5", "5 integer")]);
     assert_eq!(found("2,5 g", Output::Number), [pair("2,5", "2.5 decimal")]);
-    assert_eq!(found("5g suiker", Output::Number), [pair("5", "5 integer")]);
+    // A numeral glued to a unit is no number of its own, as in English.
+    assert_eq!(found("5g suiker", Output::Number), Vec::<(String, String)>::new());
     assert_eq!(one("5 G"), "5000000000 integer");
     assert_eq!(one("2,5 G"), "2500000000 integer");
     assert_eq!(one("5 M"), "5000000 integer");
