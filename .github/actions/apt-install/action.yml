@@ -78,13 +78,15 @@ runs:
             break
           fi
           echo "apt-get update failed (attempt $attempt of 3)"
-          if grep -qE 'packages\.microsoft\.com.*403|403.*packages\.microsoft\.com' "$update_log"; then
+          # A successful download can report [403 kB] on a failed update.
+          # Match the status on the fetch error for this exact repository host.
+          if grep -qE '^E: Failed to fetch https?://packages[.]microsoft[.]com/[^[:space:]]+[[:space:]]+403([[:space:]]|$)' "$update_log"; then
             # Pre-baked Microsoft apt sources on GitHub Ubuntu runners are not used by
             # apt-install callers (which install Ubuntu and NVIDIA CUDA packages) and
             # intermittently return 403 Forbidden. Disable only those unrelated lists
             # when they fail so Ubuntu and CUDA updates can proceed.
-            for src in /etc/apt/sources.list.d/*microsoft*; do
-              if [ -f "$src" ]; then
+            for src in /etc/apt/sources.list.d/*microsoft*.{list,sources}; do
+              if [ -f "$src" ] && grep -qE 'https?://packages[.]microsoft[.]com/' "$src"; then
                 echo "disabling failing unrelated runner source $src"
                 sudo mv "$src" "${src}.disabled"
               fi
