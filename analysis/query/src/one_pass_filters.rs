@@ -40,8 +40,11 @@ pub(crate) fn build_structured_filters(
         match &f.kind {
             FilterKind::Temporal(t) => {
                 let free = places::cue_start(src, &src_tokens, base, value_span);
-                let (span, value_span, comparison, adjusted) =
-                    enrich_temporal(src, &src_tokens[free..], value_span, t.clone());
+                let Some((span, value_span, comparison, adjusted)) =
+                    enrich_temporal(src, &src_tokens[free..], value_span, t.clone())
+                else {
+                    continue;
+                };
                 out.push(StructuredFilterPlan {
                     span,
                     value_span,
