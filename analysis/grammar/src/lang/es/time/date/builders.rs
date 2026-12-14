@@ -132,15 +132,40 @@ pub(super) fn b_period_next(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// Before `de` or `del` it is the year, month or week of what follows
 /// (`el año de la pandemia`, `la semana de la moda`, `el mes de julio`),
 /// which a rule reads when the grammar knows it, as English refuses `the
-/// year` before `of`. A query window can end on the `de`.
+/// year` before `of`. A query window can end on the `de`. Before a day
+/// word (`la semana de mañana`) the unit keeps its reading.
 pub(super) fn b_period_the(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let unit = v.last()?;
     if !matches!(en::unit_grain(unit)?, TimeGrain::Year | TimeGrain::Month | TimeGrain::Week)
-        || c.after().is_some_and(|a| matches!(c.word(a), "de" | "del"))
+        || c.after().is_some_and(|a| matches!(c.word(a), "de" | "del") && !day_word(c, a + 1))
     {
         return None;
     }
     en::b_period_the(&[*unit], c)
+}
+
+/// `la semana de hoy`, `el mes de hoy`: the reference's own, as one
+/// mention. Before `hasta` the `de` opens a range (`la semana de hoy hasta
+/// el viernes`), as `period_the_unit` is kept before `hasta`.
+pub(super) fn b_period_the_of_today(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if c.start == 0
+        || !matches!(c.word(c.start - 1), "el" | "la" | "del")
+        || c.after().is_some_and(|a| c.word(a) == "hasta")
+    {
+        return None;
+    }
+    let unit = &v[0];
+    matches!(en::unit_grain(unit)?, TimeGrain::Year | TimeGrain::Month | TimeGrain::Week)
+        .then(|| en::b_period_the(&[*unit], c))?
+}
+
+/// Whether lexeme `i` starts a day word: `hoy`, `mañana`, `ayer`, `pasado
+/// mañana`.
+fn day_word(c: &Ctx<'_>, i: usize) -> bool {
+    let lexicon = crate::engine::rule::Grammar::lexicon(&crate::lang::es::time::SPANISH_TIMES);
+    i < c.lexed.len()
+        && (lexicon.lookup(c.word(i)).iter().any(|e| e.dim == DAYWORD)
+            || c.word(i) == "pasado" && i + 1 < c.lexed.len() && c.word(i + 1) == "mañana")
 }
 
 /// `el día anterior`, `el día siguiente`.
