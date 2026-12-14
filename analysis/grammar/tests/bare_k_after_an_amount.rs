@@ -81,3 +81,23 @@ fn a_k_after_a_degree_is_kelvin() {
         }
     }
 }
+
+#[test]
+fn a_kelvin_amount_is_no_thousands() {
+    let cases: [(&dyn Grammar, &str, &str); 9] = [
+        (&SPANISH_UNITS, "convertir 200 K en fahrenheit", "200 = 200"),
+        (&SPANISH_UNITS, "la temperatura es de 300 K", "300 = 300"),
+        (&SPANISH_UNITS, "300 K, 20 °C", "300 = 300"),
+        (&ITALIAN_UNITS, "convertire 200 K in fahrenheit", "200 = 200"),
+        (&ITALIAN_UNITS, "la temperatura è di 300 K", "300 = 300"),
+        (&ITALIAN_UNITS, "300 K, 20 °C", "300 = 300"),
+        (&PORTUGUESE_UNITS, "converter 200 K em fahrenheit", "200 = 200"),
+        (&PORTUGUESE_UNITS, "a temperatura é de 300 K", "300 = 300"),
+        (&PORTUGUESE_UNITS, "300 K, 20 °C", "300 = 300"),
+    ];
+    for (grammar, text, amount) in cases {
+        let numbers = found(grammar, text, Output::Number);
+        assert_eq!(numbers.first().map(String::as_str), Some(amount), "{}: {text} reads {numbers:?}", grammar.name());
+        assert!(!numbers.iter().any(|n| n.contains(" K = ")), "{}: {text} reads {numbers:?}", grammar.name());
+    }
+}
