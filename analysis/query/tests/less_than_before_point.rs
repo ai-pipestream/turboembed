@@ -1,9 +1,10 @@
 //! `less than N <unit> before <point>`, Spanish `menos de N <unidad>
 //! antes de <punto>` and Dutch `minder dan N <eenheid> voor <punt>` are
-//! the span that ends at the point, the mirror of `less than 3 days after
-//! christmas`: `less than 3 days before christmas` is December 22 up to
-//! christmas, where `more than 3 days before christmas` is before December
-//! 22. English and Spanish read the same in both default profiles.
+//! the days strictly between the day the move lands on and the point, the
+//! mirror of `less than 3 days after christmas` (the B1/S2 rule of #3964):
+//! `less than 3 days before christmas` is December 23 and 24, where `more
+//! than 3 days before christmas` is before December 22. English and
+//! Spanish read the same in both default profiles.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -59,14 +60,14 @@ fn less_than_a_move_before_a_point_is_the_span_up_to_it() {
     check(
         &["en", "es"],
         &[
-            ("less than 3 days before christmas", Range, Some("2026-12-22T00:00"), Some("2026-12-25T00:00")),
-            ("Less Than 3 Days Before Christmas", Range, Some("2026-12-22T00:00"), Some("2026-12-25T00:00")),
-            ("less than 3 days before tomorrow", Range, Some("2026-07-12T00:00"), Some("2026-07-15T00:00")),
-            ("less than 2 weeks before august 1", Range, Some("2026-07-18T00:00"), Some("2026-08-01T00:00")),
-            ("menos de 3 días antes de navidad", Range, Some("2026-12-22T00:00"), Some("2026-12-25T00:00")),
-            ("MENOS DE 3 DÍAS ANTES DE NAVIDAD", Range, Some("2026-12-22T00:00"), Some("2026-12-25T00:00")),
-            ("menos de 3 dias antes de hoy", Range, Some("2026-07-11T00:00"), Some("2026-07-14T00:00")),
-            ("menos de 2 semanas antes del 1 de agosto", Range, Some("2026-07-18T00:00"), Some("2026-08-01T00:00")),
+            ("less than 3 days before christmas", Range, Some("2026-12-23T00:00"), Some("2026-12-25T00:00")),
+            ("Less Than 3 Days Before Christmas", Range, Some("2026-12-23T00:00"), Some("2026-12-25T00:00")),
+            ("less than 3 days before tomorrow", Range, Some("2026-07-13T00:00"), Some("2026-07-15T00:00")),
+            ("less than 2 weeks before august 1", Range, Some("2026-07-19T00:00"), Some("2026-08-01T00:00")),
+            ("menos de 3 días antes de navidad", Range, Some("2026-12-23T00:00"), Some("2026-12-25T00:00")),
+            ("MENOS DE 3 DÍAS ANTES DE NAVIDAD", Range, Some("2026-12-23T00:00"), Some("2026-12-25T00:00")),
+            ("menos de 3 dias antes de hoy", Range, Some("2026-07-12T00:00"), Some("2026-07-14T00:00")),
+            ("menos de 2 semanas antes del 1 de agosto", Range, Some("2026-07-19T00:00"), Some("2026-08-01T00:00")),
         ],
     );
 }
@@ -77,32 +78,31 @@ fn dutch_less_than_a_move_before_a_point_is_the_span_up_to_it() {
     check(
         &["nl"],
         &[
-            ("minder dan 3 dagen voor 25 december", Range, Some("2026-12-22T00:00"), Some("2026-12-25T00:00")),
-            ("minder dan 3 dagen voor vandaag", Range, Some("2026-07-11T00:00"), Some("2026-07-14T00:00")),
+            ("minder dan 3 dagen voor 25 december", Range, Some("2026-12-23T00:00"), Some("2026-12-25T00:00")),
+            ("minder dan 3 dagen voor vandaag", Range, Some("2026-07-12T00:00"), Some("2026-07-14T00:00")),
         ],
     );
 }
 
-/// The forms beside it keep their readings: `less than ... after` is the
-/// span from the point, and `more than ... before` is before the day the
-/// move lands on, so `less than` and `more than` before one point meet
-/// at December 22 without sharing a day.
+/// The forms beside it: `less than ... after` is the days strictly between
+/// the point and the moved day, and `more than ... before` is before the
+/// day the move lands on, which neither strict head takes in.
 #[test]
 fn the_neighbouring_forms_keep_their_readings() {
     use QueryComparisonOp::{Lt, Range};
     check(
         &["en", "es"],
         &[
-            ("less than 3 days after christmas", Range, Some("2026-12-25T00:00"), Some("2026-12-28T00:00")),
+            ("less than 3 days after christmas", Range, Some("2026-12-26T00:00"), Some("2026-12-28T00:00")),
             ("more than 3 days before christmas", Lt, None, Some("2026-12-22T00:00")),
-            ("menos de 3 días después de navidad", Range, Some("2026-12-25T00:00"), Some("2026-12-28T00:00")),
+            ("menos de 3 días después de navidad", Range, Some("2026-12-26T00:00"), Some("2026-12-28T00:00")),
             ("más de 3 días antes de navidad", Lt, None, Some("2026-12-22T00:00")),
         ],
     );
     check(
         &["nl"],
         &[
-            ("minder dan 3 dagen na 25 december", Range, Some("2026-12-25T00:00"), Some("2026-12-28T00:00")),
+            ("minder dan 3 dagen na 25 december", Range, Some("2026-12-26T00:00"), Some("2026-12-28T00:00")),
             ("meer dan 3 dagen voor 25 december", Lt, None, Some("2026-12-22T00:00")),
         ],
     );
