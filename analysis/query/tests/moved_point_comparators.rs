@@ -205,7 +205,7 @@ fn a_separated_move_word_stays_out_of_a_long_head() {
 /// negation stay in the filter.
 #[test]
 fn a_negated_head_after_the_move_word_bounds_the_moved_point() {
-    use QueryComparisonOp::{Gte, Lt};
+    use QueryComparisonOp::{Gte, Lt, Lte};
     let back3 = Some("2026-07-11T00:00");
     let ahead3 = Some("2026-07-17T00:00");
     let after_ahead3 = Some("2026-07-18T00:00");
