@@ -552,7 +552,13 @@ language and direction:
   `below`, `lower than`) before a move from a named point are the window between the point and the moved day, with
   neither of them in it: `less than 3 days after christmas` is
   December 26 and 27, `less than 3 days after today` is July 15 and 16,
-  and `less than 3 days before christmas` is December 23 and 24. Both
+  and `less than 3 days before christmas` is December 23 and 24.
+  Spanish `menos de` reads the same window in both directions
+  (`menos de 3 días antes de navidad` is December 23 and 24 and
+  `menos de 3 días después de navidad` is December 26 and 27), and so
+  does Dutch `minder dan` (`minder dan 3 dagen voor kerst` is
+  December 23 and 24, like `minder dan 3 dagen na kerst` after it).
+  Both
   days come from the occurrence of the point the move starts from, so a
   day with no year is its next one, as for `more than`: seen from
   2026-07-14, `less than 3 days after may 20` is 2027-05-21 and 22 and
@@ -560,7 +566,8 @@ language and direction:
   leaves no day between the two (`less than 1 day after christmas`) has
   no such reading, and a length with a clock part (`less than 3 days and
   2 hours after christmas`) makes no window: the comparison stays on the
-  duration and `after christmas` keeps its own bound. A head that is a
+  duration and `after christmas` keeps its own bound, as with
+  `before christmas`. A head that is a
   single word or pair before the moved point (`under`, `fewer than`)
   has no duration of its own to keep, so before a clock length or a
   point that is no day it keeps its strict bound on the moved point,

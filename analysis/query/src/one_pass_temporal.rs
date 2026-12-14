@@ -90,7 +90,10 @@ fn shifted_threshold(src: &str, toks: &[Span], span: Span) -> Option<Span> {
 pub(crate) fn distance_head(cue: &str, head: &str, than: bool) -> bool {
     with_lowercase(head, |w| {
         if than {
-            return matches!(w, "fewer" | "lower");
+            // `less` and `menos` join `fewer` and `lower`: the grammar
+            // reads `no less than` and `no menos de` before a moved
+            // point as one head, as it does `no fewer than`.
+            return matches!(w, "fewer" | "lower" | "less" | "menos");
         }
         with_lowercase(cue, |neg| crate::one_pass_filters::words_form_cue(&[neg, w]))
     })

@@ -87,6 +87,18 @@ fn pairs() -> Vec<(&'static str, &'static str, i64, Vec<i64>)> {
             before_christmas(),
         ),
         (
+            "less than 3 days before christmas",
+            "no less than 3 days before christmas",
+            noon("2026-12-22T00:00:00"),
+            before_christmas(),
+        ),
+        (
+            "less than 3 days after christmas",
+            "no less than 3 days after christmas",
+            noon("2026-12-28T00:00:00"),
+            after_christmas(),
+        ),
+        (
             "less than 3 hours ago",
             "no less than 3 hours ago",
             at("2026-07-13T21:00:00"),
@@ -138,12 +150,16 @@ fn a_strict_upper_head_is_the_window_between_the_moved_day_and_the_point() {
         ("less than 3 days from now", "2026-07-14T00:00:00", "2026-07-17T00:00:00"),
         ("in less than 3 days", "2026-07-14T00:00:00", "2026-07-17T00:00:00"),
         ("less than 3 days after christmas", "2026-12-26T00:00:00", "2026-12-28T00:00:00"),
+        ("less than 3 days before christmas", "2026-12-23T00:00:00", "2026-12-25T00:00:00"),
         ("less than 3 days after today", "2026-07-15T00:00:00", "2026-07-17T00:00:00"),
+        ("less than 3 days from today", "2026-07-15T00:00:00", "2026-07-17T00:00:00"),
         ("less than 3 days after tomorrow", "2026-07-16T00:00:00", "2026-07-18T00:00:00"),
         ("less than 3 days after may 20", "2027-05-21T00:00:00", "2027-05-23T00:00:00"),
         ("less than 3 days after march 31", "2027-04-01T00:00:00", "2027-04-03T00:00:00"),
         ("hace menos de 3 días", "2026-07-12T00:00:00", "2026-07-15T00:00:00"),
         ("en menos de 3 días", "2026-07-14T00:00:00", "2026-07-17T00:00:00"),
+        ("menos de 3 días antes de navidad", "2026-12-23T00:00:00", "2026-12-25T00:00:00"),
+        ("menos de 3 días después de navidad", "2026-12-26T00:00:00", "2026-12-28T00:00:00"),
     ];
     let mut failures = Vec::new();
     for lang in LANGS {
@@ -179,20 +195,26 @@ fn a_window_and_more_than_move_from_the_same_occurrence() {
 #[test]
 fn a_clock_length_leaves_the_point_its_own_bound() {
     use QueryComparisonOp::{Gte, Lt};
-    let query = "less than 3 days and 2 hours after christmas";
-    for lang in LANGS {
-        let plan = analyzer(lang).analyze(query).unwrap();
-        let got: Vec<_> = plan
-            .filters
-            .iter()
-            .map(|f| {
-                let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{lang}: {f:?}") };
-                (f.surface.as_str(), f.comparison, t.start_epoch_seconds)
-            })
-            .collect();
-        let want =
-            [("less than 3 days and 2 hours", Lt, None), ("after christmas", Gte, Some(at("2026-12-26T00:00:00")))];
-        assert_eq!(got, want, "{lang}");
+    for (query, tail, tail_op, tail_start) in [
+        ("less than 3 days and 2 hours after christmas", "after christmas", Gte, Some("2026-12-26T00:00:00")),
+        ("less than 3 days and 2 hours before christmas", "before christmas", Lt, None),
+        ("menos de 3 días y 2 horas antes de navidad", "antes de navidad", Lt, None),
+    ] {
+        for lang in LANGS {
+            let plan = analyzer(lang).analyze(query).unwrap();
+            let got: Vec<_> = plan
+                .filters
+                .iter()
+                .map(|f| {
+                    let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{lang}: {f:?}") };
+                    (f.surface.as_str(), f.comparison, t.start_epoch_seconds)
+                })
+                .collect();
+            let head_end = query.find(tail).unwrap();
+            let head = query[..head_end].trim_end();
+            let want = [(head, Lt, None), (tail, tail_op, tail_start.map(at))];
+            assert_eq!(got, want, "{lang} {query}");
+        }
     }
 }
 
@@ -263,7 +285,9 @@ fn every_strict_upper_head_reads_the_window_and_splits_with_its_negation() {
     for lang in LANGS {
         let analyzer = analyzer(lang);
         for (tail, want, moved, side) in &tails {
-            for head in ["under", "below", "fewer than", "lower than"] {
+            // `less than` and `menos de` are heads the grammar reads
+            // whole, as the one-word and count heads are.
+            for head in ["under", "below", "fewer than", "lower than", "less than"] {
                 let (query, negation) = (format!("{head} {tail}"), format!("not {head} {tail}"));
                 let (h, n) = (bounds(&analyzer, lang, &query), bounds(&analyzer, lang, &negation));
                 if h != *want {

@@ -136,6 +136,7 @@ pub fn comparison_cue(words: &[&str]) -> Option<(usize, ComparisonCue)> {
     if let [.., w3, w2, w1] = words {
         let three = match (*w3, *w2, *w1) {
             ("no" | "not", "less" | "fewer" | "lower", "than") | ("por", "lo", "menos") => Some(Gte),
+            ("no", "menos", "de") => Some(Gte),
             ("no" | "not", "more" | "greater" | "higher", "than") => Some(Lte),
             // `a maximum of`, `un mínimo de`: the extreme with its article
             // and its link to the value.
@@ -153,7 +154,9 @@ pub fn comparison_cue(words: &[&str]) -> Option<(usize, ComparisonCue)> {
             ("no" | "not", "under" | "below") => Some(Gte),
             ("more" | "greater" | "higher", "than") => Some(Gt),
             ("less" | "fewer" | "lower", "than") => Some(Lt),
-            ("at", "least") | ("no", "less") | ("al", "menos") | ("como", "mínimo" | "minimo") => Some(Gte),
+            ("at", "least") | ("no", "less") | ("no", "menos") | ("al", "menos") | ("como", "mínimo" | "minimo") => {
+                Some(Gte)
+            }
             ("at", "most") | ("up", "to") | ("no", "more") | ("como", "máximo" | "maximo") => Some(Lte),
             ("max" | "maximum", "of") | ("máximo" | "maximo", "de") => Some(Lte),
             // In `5 min of 3 hours`, `min` belongs to the first duration.

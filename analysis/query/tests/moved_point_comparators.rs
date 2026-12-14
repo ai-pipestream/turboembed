@@ -124,6 +124,65 @@ fn other_heads_units_and_spanish_heads_read_the_same_way() {
     ]);
 }
 
+/// `less than` and `menos de` before a named point read the window
+/// `under` reads, in both directions, and their `no` negation keeps the
+/// moved day on its own side of the point, as `no fewer than` does.
+#[test]
+fn less_than_and_menos_de_read_the_window_before_a_named_point() {
+    use QueryComparisonOp::{Gte, Lt, Range};
+    check(&[
+        (
+            "less than 3 days before christmas",
+            "less than 3 days before christmas",
+            Range,
+            Some("2026-12-23T00:00"),
+            Some("2026-12-25T00:00"),
+        ),
+        (
+            "no less than 3 days before christmas",
+            "no less than 3 days before christmas",
+            Lt,
+            None,
+            Some("2026-12-23T00:00"),
+        ),
+        (
+            "not less than 3 days before christmas",
+            "not less than 3 days before christmas",
+            Lt,
+            None,
+            Some("2026-12-23T00:00"),
+        ),
+        (
+            "menos de 3 días antes de navidad",
+            "menos de 3 días antes de navidad",
+            Range,
+            Some("2026-12-23T00:00"),
+            Some("2026-12-25T00:00"),
+        ),
+        (
+            "menos de 3 días después de navidad",
+            "menos de 3 días después de navidad",
+            Range,
+            Some("2026-12-26T00:00"),
+            Some("2026-12-28T00:00"),
+        ),
+        (
+            "no menos de 3 días antes de navidad",
+            "no menos de 3 días antes de navidad",
+            Lt,
+            None,
+            Some("2026-12-23T00:00"),
+        ),
+        (
+            "no menos de 3 días después de navidad",
+            "no menos de 3 días después de navidad",
+            Gte,
+            Some("2026-12-28T00:00"),
+            None,
+        ),
+    ]);
+}
+
 /// A head cut off by a line break or a comma does not bound the point.
 #[test]
 fn a_separated_head_leaves_the_moved_day_alone() {

@@ -452,6 +452,18 @@ static BEFORE_STARTING: &[Rule] = &[
     rr("moded_posterior_a", MODED, &[word("posterior"), word("a"), node(ADPOINT)], en::b_after),
     rr("moded_posterior_al", MODED, &[word("posterior"), word("al"), node(ADPOINT)], en::b_after),
     rr("moded_anterior_al", MODED, &[word("anterior"), word("al"), node(ADPOINT)], en::b_before),
+    rr(
+        "range_less_before",
+        RANGE,
+        &[word("menos"), word("de"), node(DUR), word("antes"), node(DE), node(ADPOINT)],
+        en::b_less_before,
+    ),
+    rr(
+        "range_less_after",
+        RANGE,
+        &[word("menos"), word("de"), node(DUR), word("despues"), node(DE), node(ADPOINT)],
+        en::b_less_after,
+    ),
     rr("moded_mas_tarde_de", MODED, &[word("mas"), word("tarde"), node(DE), node(ADPOINT)], b_later_or_after),
     rr("moded_mas_tarde_que", MODED, &[word("mas"), word("tarde"), word("que"), node(ADPOINT)], en::b_after),
     rr("moded_desde", MODED, &[word("desde"), node(ADPOINT)], en::b_since),

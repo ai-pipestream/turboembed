@@ -150,6 +150,8 @@ pub(super) static RULES: &[Rule] = &[
     head!("moded_up_to_dt", head2, "up", "to"),
     head!("moded_no_less_dt", head2, "no", "less"),
     head!("moded_no_more_dt", head2, "no", "more"),
+    head!("moded_no_less_than_dt", head3, "no", "less", "than"),
+    head!("moded_not_less_than_dt", head3, "not", "less", "than"),
     head!("moded_fewer_than_dt", head2, "fewer", "than"),
     head!("moded_lower_than_dt", head2, "lower", "than"),
     head!("moded_no_over_dt", head2, "no", "over"),

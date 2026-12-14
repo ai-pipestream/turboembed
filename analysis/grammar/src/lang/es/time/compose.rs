@@ -167,6 +167,8 @@ pub(super) static RULES: &[Rule] = &[
     }),
     // A comparator head bounds the move: `al menos 3 días después de hoy`.
     head!("moded_al_menos_dt", head2, "al", "menos"),
+    head!("moded_no_menos_dt", head2, "no", "menos"),
+    head!("moded_no_menos_de_dt", head3, "no", "menos", "de"),
     head!("moded_como_minimo_dt", head2, "como", "minimo"),
     head!("moded_como_maximo_dt", head2, "como", "maximo"),
     head!("moded_maximo_de_dt", head2, "maximo", "de"),
