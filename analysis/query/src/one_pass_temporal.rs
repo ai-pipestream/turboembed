@@ -10,7 +10,9 @@ use turbo_analysis_layers::{Date, Relation, TimeKind};
 
 use crate::lang_model::{is_despues, is_negatable_relation, joined_negation, with_lowercase};
 use crate::model::TemporalFilter;
-use crate::one_pass_filters::{prev_tokens, widen_numeric_cue};
+use crate::one_pass_filters::{
+    CUE_SEPARATORS, prev_tokens, same_line_gap_char, same_line_whitespace_gap, widen_numeric_cue,
+};
 use crate::one_pass_types::QueryComparisonOp;
 pub(crate) use crate::temporal_negation::negate_temporal;
 
@@ -126,7 +128,7 @@ pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> boo
             .unwrap_or_default();
         return is_negatable_relation(word);
     }
-    gap.chars().all(|c| c.is_whitespace() || matches!(c, '\u{200b}' | '\u{2060}' | '\u{feff}'))
+    gap.chars().all(|c| same_line_gap_char(c) || CUE_SEPARATORS.contains(&c))
 }
 
 /// `or more` includes the stated duration. In `or more than 5 days`
@@ -134,12 +136,8 @@ pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> boo
 fn duration_suffix(src: &str, toks: &[Span], span: Span) -> Option<(Span, QueryComparisonOp)> {
     let next = toks.partition_point(|t| t.end <= span.end);
     let [link, cue, rest @ ..] = &toks[next..] else { return None };
-    let adjacent = |a: Span, b: Span| {
-        a.end < b.start
-            && src[a.end as usize..b.start as usize]
-                .chars()
-                .all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
-    };
+    let adjacent =
+        |a: Span, b: Span| a.end < b.start && same_line_whitespace_gap(&src[a.end as usize..b.start as usize]);
     if turbo_grammar::engine::lexer::in_address(src, link.start as usize, link.end as usize)
         || turbo_grammar::engine::lexer::in_address(src, cue.start as usize, cue.end as usize)
         || !adjacent(span, *link)
@@ -420,12 +418,8 @@ fn match_directional_cue(src: &str, prefix: &[Span], anchor: u32, val_end: u32) 
 fn find_directional_suffix(src: &str, toks: &[Span], val_span: Span, time: TimeKind) -> Option<(u32, BoundaryKind)> {
     let next = toks.partition_point(|t| t.end <= val_span.end);
     let [link, w1, tail @ ..] = &toks[next..] else { return None };
-    let same_line = |a: Span, b: Span| {
-        a.end < b.start
-            && src[a.end as usize..b.start as usize]
-                .chars()
-                .all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
-    };
+    let same_line =
+        |a: Span, b: Span| a.end < b.start && same_line_whitespace_gap(&src[a.end as usize..b.start as usize]);
     if turbo_grammar::engine::lexer::in_address(src, link.start as usize, link.end as usize)
         || turbo_grammar::engine::lexer::in_address(src, w1.start as usize, w1.end as usize)
         || !same_line(val_span, *link)

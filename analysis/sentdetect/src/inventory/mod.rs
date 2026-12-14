@@ -234,7 +234,16 @@ impl AbbreviationInventories {
     /// The bundled inventory restricted to a class set or preset.
     pub fn for_language_with_classes(tag: &str, classes: impl Into<AbbreviationClasses>) -> AbbreviationInventory {
         let classes = classes.into();
-        let primary = tag.split(['-', '_']).next().unwrap_or("");
+        let raw = tag.split(['-', '_']).next().unwrap_or("");
+        let mut lower = [0u8; 3];
+        let primary = if raw.len() == 3 && raw.is_ascii() {
+            for (dst, b) in lower.iter_mut().zip(raw.bytes()) {
+                *dst = b.to_ascii_lowercase();
+            }
+            crate::rules::iso639::bcp47_primary(std::str::from_utf8(&lower).unwrap()).unwrap_or(raw)
+        } else {
+            raw
+        };
         if primary.eq_ignore_ascii_case("en") {
             AbbreviationInventory::with_classes(classes)
         } else {
