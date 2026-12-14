@@ -10,13 +10,15 @@
 //! query asks for, a bare `ago` reads as a month, and the length or the
 //! comparison can read as a duration. So when no filter covers the phrase
 //! from the comparison or the length to the day, the whole phrase is
-//! refused: its filters are dropped and it stays free text.
+//! refused: its filters are dropped and it stays free text. Only a whole
+//! day with no time is moved: a length before the end of a day or before
+//! a day moved by its own length reads apart from it.
 
 use turbo_analysis::{Document, Span};
-use turbo_analysis_layers::TimeGrain;
+use turbo_analysis_layers::{Portion, TimeGrain, TimeKind};
 
 use crate::lang_model::{is_despues, with_lowercase};
-use crate::model::{FilterKind, QueryFilter};
+use crate::model::{FilterKind, QueryFilter, TemporalFilter};
 use crate::one_pass_filters::source_word_spans;
 
 use super::written_amounts::amount_before;
@@ -95,17 +97,30 @@ fn has_bare_rule(relation: &str) -> bool {
     matches!(relation, "after" | "before" | "from" | "ago" | "antes" | "na" | "voor" | "vanaf") || is_despues(relation)
 }
 
-/// Whether the filter is a day and the word before it, or its own first
-/// word, is a relation word, so it may be the day of a moved length, or
-/// it is a bare `ago`, which reads as a month.
+/// Whether the filter is a day the grammar moves by a length and the
+/// word before it, or its own first word, is a relation word, so it may
+/// be the day of a moved length, or it is a bare `ago`, which reads as a
+/// month.
 fn may_follow_relation(src: &str, filter: &QueryFilter) -> bool {
     let FilterKind::Temporal(t) = &filter.kind else { return false };
     let before = src[..filter.span.start as usize].trim_end();
     let last = before.rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
     let first = filter.surface.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
     let ago = with_lowercase(first, |w| w == "ago");
-    ago || t.grain == TimeGrain::Day
+    ago || is_plain_day(filter, t)
         && (with_lowercase(last, |w| is_relation(w) || is_relation_link(w)) || with_lowercase(first, is_relation))
+}
+
+/// Whether the filter is a whole day with no time and no length of its
+/// own, the only day the grammar moves by a length: `today`, `next
+/// monday`, `2026-07-01`. The end of a day (`after the end of the day`)
+/// and a day moved by its own length (`hace 2 días`) are not moved again,
+/// so a length before them reads apart from them.
+fn is_plain_day(filter: &QueryFilter, t: &TemporalFilter) -> bool {
+    t.grain == TimeGrain::Day
+        && t.modifier.portion == Portion::Whole
+        && matches!(t.kind, TimeKind::Date | TimeKind::DateRange)
+        && !filter.surface.split(|c: char| !c.is_alphabetic()).any(|w| with_lowercase(w, is_unit))
 }
 
 /// Where the phrase moving the day at `start` starts, when the words

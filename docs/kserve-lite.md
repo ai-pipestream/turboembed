@@ -43,7 +43,10 @@ abbreviation layer, a GLiNER span) is refused by that layer's name, as an
 unknown layer is.
 
 A light server does not load GLiNER or relation packages, bind
-vocabularies to a bundle, or serve analysis profiles. `LoadBundle` and
+vocabularies to a bundle, or serve analysis profiles. A GLiNER or GLiNER2
+package given as a model is refused at start naming the build, as a
+full-only flag is, where any other directory without a `manifest.json`
+is `TURBO_E_BUNDLE_NOT_FOUND`. `LoadBundle` and
 `UnloadBundle` are full-only too: a light server serves the bundles it
 was started with, and the ones its `--config` file lists when it reloads
 the file on SIGHUP (docs/grpc.md, Reloading the config file). The
@@ -94,6 +97,12 @@ the light build cannot keep a setting that would silently do nothing:
 --vocabulary-dir: the kserve-lite build does not serve this; it needs the full turbo-kserve (docs/kserve-lite.md)
 ```
 
+The usage text a light server prints after an argument error names the
+build on its first line and lists only the flags and variables it
+accepts. Every known flag is on one of two lists in
+`server/src/config/lite.rs`, refused or kept, and a test fails while a
+flag is on neither.
+
 Operational settings stay: `--otlp-endpoint`, `--otlp-protocol` and the
 `OTEL_EXPORTER_OTLP_*` and `OTEL_SERVICE_NAME` variables export traces as
 in the full build, and `--metrics-listen` and `--http-listen` answer the
@@ -105,7 +114,7 @@ build seals no catalogue recipe, and an id naming only a recipe is
 refused saying so.
 
 A `--config` file's `models` and `batching` are read as in the full
-build. Its `profiles` key defines analysis profiles for
+build, and its messages name only those two keys. Its `profiles` key defines analysis profiles for
 `AnalyzeDocumentProgressive`, which the light build does not serve, so a
 file that has the key is refused at start the same way, naming
 `profiles`.
