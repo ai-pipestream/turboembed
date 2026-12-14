@@ -134,7 +134,9 @@ allows redistribution, each pinned upstream file is read from
 `blobs/sha256/<hex>` in that store first and held to the SHA-256 the
 recipe pins; only a store miss or a blob that fails the check goes over
 HTTPS to the recipe's own address at the commit it pins, and a verified
-download is then kept in the store under `blobs/sha256/<hex>`. A
+download is then kept in the store under `blobs/sha256/<hex>`. A blob
+that fails the check is named in a warning on stderr when the download
+replaces it, so a corrupt or tampered store does not go unnoticed. A
 `CLASS_LOCAL_ONLY` recipe (non-commercial terms or a restricted-terms
 notice) never reads or writes the store and fetches from its upstream
 address directly. Once every upstream file is verified, the bundle is
