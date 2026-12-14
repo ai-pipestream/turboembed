@@ -43,6 +43,7 @@ fn a_comparator_head_is_no_place() {
         ("como mínimo 3 días", "como mínimo 3 días", Gte),
         ("como máximo 3 días", "como máximo 3 días", Lte),
         ("Como minimo 3 days", "Como minimo 3 days", Gte),
+        ("Como MÁXIMO 3 días", "Como MÁXIMO 3 días", Lte),
     ] {
         let rows = temporal(text);
         assert!(!rows.is_empty(), "{text}: {rows:?}");
@@ -97,6 +98,9 @@ fn genuine_como_references_keep_their_place() {
     {
         assert_eq!(places(text), vec![place.to_owned()], "{text}");
     }
+    let rows = temporal("como minimo 3 days in Como");
+    assert_eq!(rows[0].0, "como minimo 3 days");
+    assert_eq!(rows[0].1, QueryComparisonOp::Gte);
     // The city beside an ordinary sentence keeps its pre-existing reading.
     assert_eq!(places("Como estas hoy"), vec!["Como".to_owned()]);
 }

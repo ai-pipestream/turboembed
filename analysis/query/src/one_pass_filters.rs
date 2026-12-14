@@ -37,9 +37,14 @@ pub(crate) fn build_structured_filters(
         let value_span = f.span;
         match &f.kind {
             FilterKind::Temporal(t) => {
-                // A cue word inside an earlier mention (`3 horas después`
-                // before `de hoy`) belongs to it and cues nothing here.
-                let floor = base.filters.iter().map(|o| o.span.end).filter(|&end| end <= value_span.start).max();
+                // A prior mention owns its cue. A place like Como can itself
+                // be part of a comparison, so resolve it after widening.
+                let floor = base
+                    .filters
+                    .iter()
+                    .filter(|o| !matches!(o.kind, FilterKind::Place(_)) && o.span.end <= value_span.start)
+                    .map(|o| o.span.end)
+                    .max();
                 let free = floor.map_or(0, |floor| src_tokens.partition_point(|token| token.start < floor));
                 let Some((span, value_span, comparison, adjusted)) =
                     enrich_temporal(src, &src_tokens[free..], value_span, t.clone())
