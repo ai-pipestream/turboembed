@@ -15,20 +15,20 @@ fn hour_unit(word: &str) -> bool {
 /// Whether the article before a clock bound names an hour. Spanish says
 /// `la una` and `las 15`; `el 15` names a day of the month (`desde el 15`
 /// is since the 15th), which no bare number makes a clock of.
-pub(super) fn hour_article(c: &Ctx<'_>) -> bool {
+pub(in crate::lang::es::time) fn hour_article(c: &Ctx<'_>) -> bool {
     matches!(c.word(c.start), "la" | "las")
 }
 
 /// The article and unit make a range endpoint. Outside a range this
 /// reading cannot turn `de las 9 horas de viaje` into a clock.
-pub(super) fn b_hour_bound(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+pub(in crate::lang::es::time) fn b_hour_bound(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if !matches!(c.word(c.start), "la" | "las")
         || !matches!(c.word(c.before()?), "de" | "desde" | "entre" | "a" | "hasta" | "y")
         || crate::lang::en::time::clock::dig_len(&v[1]) > 2
         || term(&v[1]).0 > 23
         || c.lexeme(c.end - 1).glued
         || part_follows(c)
-        || super::same_line_half_past(c, c.end - 1)
+        || super::super::same_line_half_past(c, c.end - 1)
     {
         return None;
     }
@@ -58,7 +58,7 @@ fn part_at(c: &Ctx<'_>, de: usize) -> bool {
 /// A comparison or range cannot stop just before the unit in `las 9 horas`.
 /// A lone bound after `desde` or `hasta` is still a clock (`hasta las 14
 /// horas`), unless the other bound with its own unit is next to it.
-pub(super) fn unit_follows(c: &Ctx<'_>) -> bool {
+pub(in crate::lang::es::time) fn unit_follows(c: &Ctx<'_>) -> bool {
     let Some(unit) = c.after().filter(|&i| hour_unit(c.word(i))) else { return false };
     // `las 2 h de la tarde` is read by the clock rules, as on its own.
     if part_at(c, unit + 1) {
@@ -66,7 +66,7 @@ pub(super) fn unit_follows(c: &Ctx<'_>) -> bool {
     }
     // `2h y media` is one half-past clock, or a duration when the hours
     // are counted. A bare `hasta las 2` must not outrank that reading.
-    if super::same_line_half_past(c, unit) {
+    if super::super::same_line_half_past(c, unit) {
         return true;
     }
     // Only digits can be a bound with its unit, and only an hour is one
@@ -123,11 +123,11 @@ pub(super) fn unit_follows(c: &Ctx<'_>) -> bool {
         // After any other cue a lone bound is a clock as well (`antes de
         // las 19 h`), unless the words after the unit count its hours
         // (`después de las 9 horas de viaje`).
-        _ => super::counted_after(c, unit),
+        _ => super::super::counted_after(c, unit),
     }
 }
 
-pub(super) fn both_hour_bounds(c: &Ctx<'_>) -> bool {
+pub(in crate::lang::es::time) fn both_hour_bounds(c: &Ctx<'_>) -> bool {
     let Some(start) = (c.start..c.end - 1).find(|&i| hour_unit(c.word(i))) else { return false };
     // Two joined units are clocks, never counts: `de 9h a 14h de verano`.
     hour_unit(c.word(c.end - 1)) && !(c.lexeme(start).glued && c.lexeme(c.end - 1).glued)
@@ -146,16 +146,16 @@ fn paired(c: &Ctx<'_>) -> bool {
     if (c.start + 2..join).any(unit_bound) && !crate::time::comparison::horizontal_gaps(c, c.start) {
         return false;
     }
-    if matches!(c.word(c.start), "las" | "la" | "de" | "desde" | "entre") || super::after_article(c) {
+    if matches!(c.word(c.start), "las" | "la" | "de" | "desde" | "entre") || super::super::after_article(c) {
         return true;
     }
     !(c.start..c.end.saturating_sub(1)).any(|i| c.word(i) == "a" && matches!(c.word(i + 1), "las" | "la"))
 }
 
-pub(super) fn b_trange(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+pub(in crate::lang::es::time) fn b_trange(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     paired(c).then(|| en::b_trange(v, c))?
 }
 
-pub(super) fn b_lrange(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+pub(in crate::lang::es::time) fn b_lrange(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     paired(c).then(|| en::b_lrange(v, c))?
 }

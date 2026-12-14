@@ -13,11 +13,19 @@ use crate::lang::en::time::{date_of, r, tval};
 use crate::time::spec::{DateSpec, TimeValue, YearRef};
 use crate::value::Value;
 
-use super::hour_bounds::{b_hour_bound, b_lrange, b_trange, hour_article, unit_follows};
+mod hour_bounds;
+
 use super::{
     ADPOINT, AMOUNT, ART, ATPOINT, BARE, CLOCK, DATE, DE, DIG, DPOINT, DT, DTP, DUR, HOL, LRANGE, MDAY, MODED, MONTH,
     MONTHD, PARTD, PERIOD, RANGE, RELW, TO, TPOINT, TRANGE, UNIT, YEAR,
 };
+
+mod hour_bounds;
+
+pub(super) use hour_bounds::both_hour_bounds;
+pub(super) use hour_bounds::both_hour_bounds;
+use hour_bounds::{b_hour_bound, b_lrange, b_trange, hour_article, unit_follows};
+use hour_bounds::{b_hour_bound, b_lrange, b_trange, hour_article, unit_follows};
 
 /// Whether a promoting cue fronts a range over a fully invalid ISO
 /// date: an approximate cue (`cerca de`, `alrededor de`) or a
