@@ -230,6 +230,27 @@ fn duration_suffix(src: &str, toks: &[Span], span: Span) -> Option<(Span, QueryC
     Some((Span::new(span.start, cue.end), op))
 }
 
+/// The comparative heads the duration rules accept before a length, as
+/// (head word, connector) pairs, the one list the connector paths, the
+/// window's joined admission, and the grammar guard read.
+pub(crate) const MORE_HEADS: &[(&str, &str)] =
+    &[("more", "than"), ("longer", "than"), ("m\u{e1}s", "de"), ("mas", "de")];
+pub(crate) const LESS_HEADS: &[(&str, &str)] = &[("less", "than"), ("shorter", "than"), ("menos", "de")];
+pub(crate) const LATER_THAN: &[(&str, &str)] = &[("later", "than")];
+pub(crate) const EARLIER_THAN: &[(&str, &str)] = &[("earlier", "than")];
+
+/// The (relation, op) a comparative head and its connector name.
+pub(crate) fn duration_head_relation(cue: &str, connector: &str) -> Option<(Relation, QueryComparisonOp)> {
+    let pair = (cue, connector);
+    if MORE_HEADS.contains(&pair) || LATER_THAN.contains(&pair) {
+        Some((Relation::More, QueryComparisonOp::Gt))
+    } else if LESS_HEADS.contains(&pair) || EARLIER_THAN.contains(&pair) {
+        Some((Relation::Less, QueryComparisonOp::Lt))
+    } else {
+        None
+    }
+}
+
 fn relate_temporal(
     src: &str,
     toks: &[Span],
@@ -241,22 +262,37 @@ fn relate_temporal(
     }
     if t.kind == TimeKind::Duration && t.duration_ms.is_some() {
         // Resolve these cues after date parsing so a duration can still compose with `ago`.
-        if let (Some((_, connector)), Some((cue_span, cue)), _) = prev_tokens(src, toks, val_span.start) {
+        let prev = prev_tokens(src, toks, val_span.start);
+        if let (Some((_, connector)), Some((cue_span, cue)), _) = prev {
             let offset = joined_negation(cue).unwrap_or(0);
-            let relation = with_lowercase(&cue[offset..], |cue| {
-                with_lowercase(connector, |connector| match (cue, connector) {
-                    ("more" | "longer", "than") | ("más" | "mas", "de") => {
-                        Some((Relation::More, QueryComparisonOp::Gt))
-                    }
-                    ("less" | "shorter", "than") | ("menos", "de") => Some((Relation::Less, QueryComparisonOp::Lt)),
-                    _ => None,
-                })
-            });
+            let relation =
+                with_lowercase(&cue[offset..], |cue| with_lowercase(connector, |c| duration_head_relation(cue, c)));
             if let Some((relation, op)) = relation {
                 t.modifier.relation = relation;
                 t.start_inclusive = op != QueryComparisonOp::Gt;
                 return (Span::new(cue_span.start + offset as u32, val_span.end), op, t);
             }
+        }
+        // A head joined into one token (`longer<U+2060>than 3 days`,
+        // `much<U+2060>longer<U+2060>than 3 days`) or glued to its value
+        // (`longer<U+2060>than<U+2060>3 days`) carries its connector
+        // inside; both checks run whenever the spaced pair did not
+        // match; negation and whole-token cues decline in the helper.
+        let neg = prev.1.map(|(_, word)| word);
+        if let (Some((sp, word)), _, _) = prev {
+            let parts: Vec<(u32, &str)> = crate::one_pass_filters::cue_parts(word)
+                .into_iter()
+                .map(|(at, part)| (sp.start + at as u32, part))
+                .rev()
+                .collect();
+            if let Some((span, op)) = crate::one_pass_filters::joined_duration_head(&parts, val_span, &mut t, neg) {
+                return (span, op, t);
+            }
+        }
+        if let Some((span, op)) =
+            crate::one_pass_filters::joined_duration_head_at_value(src, toks, val_span, &mut t, neg)
+        {
+            return (span, op, t);
         }
         let (span, op) = widen_numeric_cue(src, toks, val_span);
         if op != QueryComparisonOp::Eq {
@@ -413,19 +449,18 @@ fn match_directional_cue(src: &str, prefix: &[Span], anchor: u32, val_end: u32) 
         }
         let two = match (w2.as_str(), w1.as_str()) {
             ("prior", "to")
-            | ("earlier", "than")
             | ("antes", "de")
             | ("antes", "del")
             | ("anterior", "a")
             | ("anterior", "al")
             | ("anterior", "de")
             | ("anterior", "del") => Some(BoundaryKind::Before),
-            ("later", "than")
-            | ("posterior", "a")
-            | ("posterior", "al")
-            | ("posterior", "de")
-            | ("posterior", "del") => Some(BoundaryKind::After),
+            ("posterior", "a") | ("posterior", "al") | ("posterior", "de") | ("posterior", "del") => {
+                Some(BoundaryKind::After)
+            }
             (cue, "de" | "del") if is_despues(cue) => Some(BoundaryKind::After),
+            pair if EARLIER_THAN.contains(&pair) => Some(BoundaryKind::Before),
+            pair if LATER_THAN.contains(&pair) => Some(BoundaryKind::After),
             _ => None,
         };
         if let Some(kind) = two {
