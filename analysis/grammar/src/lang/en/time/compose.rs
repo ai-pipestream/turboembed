@@ -362,8 +362,9 @@ pub(crate) fn shifted(c: &Ctx<'_>, d: Duration, base: &Value) -> Option<Value> {
 
 /// Words before a bare `day` that count it or pick one of many: `every
 /// day before christmas` is each day until then, and `the last day before
-/// christmas` or `3 day before` is no day right next to the date.
-const PICKS_DAY: &[&str] = &[
+/// christmas` or `3 day before` is no day right next to the date. The query
+/// window takes them before `day before` and `day after` for that reason.
+pub const PICKS_DAY: &[&str] = &[
     "every", "each", "all", "per", "a", "an", "one", "that", "this", "same", "any", "full", "whole", "entire", "more",
     "last", "first", "next", "previous", "final", "other", "another", "business", "work", "working", "school",
     "single", "no", "some", "which", "what",
