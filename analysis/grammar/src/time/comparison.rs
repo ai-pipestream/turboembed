@@ -117,6 +117,68 @@ pub fn comparison_suffix_len(after: &str) -> usize {
     after.len() - tail.len()
 }
 
+/// The inequality a comparison cue before a value states.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ComparisonCue {
+    Gt,
+    Gte,
+    Lt,
+    Lte,
+}
+
+/// The comparison cue at the end of `words`, with how many words it
+/// takes. The words are the lowercase words before a value, oldest
+/// first, at most three of them. The grammar and the query filter step
+/// read these cues from this one table, so a cue that one side accepts
+/// is a cue that the other side sees too.
+pub fn comparison_cue(words: &[&str]) -> Option<(usize, ComparisonCue)> {
+    use ComparisonCue::{Gt, Gte, Lt, Lte};
+    if let [.., w3, w2, w1] = words {
+        let three = match (*w3, *w2, *w1) {
+            ("no" | "not", "less" | "fewer" | "lower", "than") | ("por", "lo", "menos") => Some(Gte),
+            ("no" | "not", "more" | "greater" | "higher", "than") => Some(Lte),
+            // `a maximum of`, `un mínimo de`: the extreme with its article
+            // and its link to the value.
+            ("a", "max" | "maximum", "of") | ("un", "máximo" | "maximo", "de") => Some(Lte),
+            ("a", "minimum", "of") | ("un", "mínimo" | "minimo", "de") => Some(Gte),
+            _ => None,
+        };
+        if let Some(cue) = three {
+            return Some((3, cue));
+        }
+    }
+    if let [.., w2, w1] = words {
+        let two = match (*w2, *w1) {
+            ("no" | "not", "over" | "above" | "exceeding") => Some(Lte),
+            ("no" | "not", "under" | "below") => Some(Gte),
+            ("more" | "greater" | "higher", "than") => Some(Gt),
+            ("less" | "fewer" | "lower", "than") => Some(Lt),
+            ("at", "least") | ("no", "less") | ("al", "menos") | ("como", "mínimo" | "minimo") => Some(Gte),
+            ("at", "most") | ("up", "to") | ("no", "more") | ("como", "máximo" | "maximo") => Some(Lte),
+            ("max" | "maximum", "of") | ("máximo" | "maximo", "de") => Some(Lte),
+            // In `5 min of 3 hours`, `min` belongs to the first duration.
+            ("minimum", "of") | ("mínimo" | "minimo", "de") => Some(Gte),
+            _ => None,
+        };
+        if let Some(cue) = two {
+            return Some((2, cue));
+        }
+    }
+    if let [.., w1] = words {
+        let one = match *w1 {
+            "over" | "above" | "exceeding" | ">" => Some(Gt),
+            "min" | "minimum" | ">=" | "\u{2265}" | "\u{2a7e}" => Some(Gte),
+            "under" | "below" | "<" => Some(Lt),
+            "max" | "maximum" | "<=" | "\u{2264}" | "\u{2a7d}" => Some(Lte),
+            _ => None,
+        };
+        if let Some(cue) = one {
+            return Some((1, cue));
+        }
+    }
+    None
+}
+
 /// Byte offset of a standalone equals sign before a year. A glued
 /// operator or a spaced angle comparison owns its own equals sign.
 pub fn year_equality_prefix(prefix: &str) -> Option<usize> {

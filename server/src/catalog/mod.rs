@@ -7,6 +7,9 @@
 //! permitted artifact not yet cached fetches it first. Without a catalog
 //! every call refuses UNIMPLEMENTED.
 
+// The light build reaches only part of this module (lib.rs).
+#![cfg_attr(not(feature = "full"), allow(dead_code, unused_imports))]
+
 mod accept;
 pub mod by_id;
 mod data;

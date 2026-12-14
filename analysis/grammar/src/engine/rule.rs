@@ -234,6 +234,24 @@ impl<'a> Ctx<'a> {
         }
         false
     }
+
+    /// Whether any gap between consecutive lexemes inside this match holds
+    /// bytes that are not whitespace at all. The lexer skips only whitespace
+    /// and web-address chunks, so such a gap holds a skipped address, and a
+    /// match spanning it would surface the address (`3pm
+    /// https://x.example/a tomorrow`).
+    pub fn has_skipped_address(&self) -> bool {
+        if self.end.saturating_sub(self.start) < 2 {
+            return false;
+        }
+        for i in self.start..self.end - 1 {
+            let gap = &self.text[self.lexeme(i).end as usize..self.lexeme(i + 1).start as usize];
+            if !gap.chars().all(|c| turbo_unicode::whitespace::is_whitespace(c as u32)) {
+                return true;
+            }
+        }
+        false
+    }
 }
 
 fn gap_has_paragraph_break(gap: &str) -> bool {
@@ -387,6 +405,28 @@ mod tests {
             lexed.lex(text, &style);
             let ctx = Ctx { text, lexed: &lexed, start: 0, end: lexed.len(), times: &times };
             assert_eq!(ctx.has_paragraph_break(), want, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn skipped_address_marks_only_a_gap_with_non_whitespace_bytes() {
+        let style =
+            NumeralStyle { mixed_separators: true, space_groups: false, indian_groups: false, decimal_comma: false };
+        let times = Interned::default();
+        for (text, want) in [
+            ("3pm tomorrow", false),
+            ("3pm, tomorrow", false),
+            ("3pm\ntomorrow", false),
+            ("3pm\u{2028}tomorrow", false),
+            ("3pm https://x.example/a tomorrow", true),
+            ("3pm www.x.example/a tomorrow", true),
+            ("3pm https://a.example/ https://b.example/ tomorrow", true),
+            ("3pm x.example/a tomorrow", false),
+        ] {
+            let mut lexed = Lexed::default();
+            lexed.lex(text, &style);
+            let ctx = Ctx { text, lexed: &lexed, start: 0, end: lexed.len(), times: &times };
+            assert_eq!(ctx.has_skipped_address(), want, "{text:?}");
         }
     }
 }

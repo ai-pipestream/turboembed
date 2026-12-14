@@ -257,6 +257,28 @@ fn read(agent: &ureq::Agent, url: &str, size: u64) -> Result<Vec<u8>, String> {
     resp.body_mut().with_config().limit(size.saturating_add(1)).read_to_vec().map_err(fail)
 }
 
+/// Shared settings for bundle, eval and the zoo's HTTP, Drive, OCI, S3
+/// and OAuth agents. Start with at most 10 redirects, [`CONNECT_TIMEOUT`]
+/// and [`READ_TIMEOUT`], leaving encoding and whole-transfer limits to
+/// each caller.
+#[cfg(feature = "http")]
+pub fn agent_config() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
+    agent_config_with(CONNECT_TIMEOUT, READ_TIMEOUT)
+}
+
+/// [`agent_config`] with custom connect and per-read timeouts.
+#[cfg(feature = "http")]
+pub fn agent_config_with(
+    connect: std::time::Duration,
+    per_read: std::time::Duration,
+) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
+    ureq::Agent::config_builder()
+        .max_redirects(10)
+        .timeout_resolve(Some(connect))
+        .timeout_connect(Some(connect))
+        .timeout_per_read(Some(per_read))
+}
+
 /// `ureq`'s defaults with at most 10 redirects followed, the bytes asked
 /// for unencoded, and [`CONNECT_TIMEOUT`] and [`READ_TIMEOUT`]. No whole
 /// transfer limit is set.
@@ -272,12 +294,7 @@ pub(super) fn config_with_timeouts(
     connect: std::time::Duration,
     per_read: std::time::Duration,
 ) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
-    ureq::Agent::config_builder()
-        .max_redirects(10)
-        .accept_encoding("identity")
-        .timeout_resolve(Some(connect))
-        .timeout_connect(Some(connect))
-        .timeout_per_read(Some(per_read))
+    agent_config_with(connect, per_read).accept_encoding("identity")
 }
 
 /// The default agent [`Http::new`] shares: [`config`], with every request
