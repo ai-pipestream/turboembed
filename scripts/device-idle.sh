@@ -28,6 +28,13 @@
 # host this ran on), and that must not read as another job; a host with
 # more at rest raises the cap.
 #
+# The busy cap is 10 percent when DEVICE_IDLE_MAX_UTIL is unset or empty.
+# A host whose device always runs a steady service of its own (an
+# inference server that never stops: 35 to 81 percent of a B70 for whole
+# nights) raises it above that load, or no reading is ever idle. Above
+# the cap a reading still counts as another job, so a burst of more work
+# still holds the suite back.
+#
 # --once takes one reading and waits for nothing: what the suite asks
 # between its commands, when no test of its own is on the device.
 #
@@ -46,12 +53,18 @@ every=${DEVICE_IDLE_EVERY:-10}
 tries=${DEVICE_IDLE_TRIES:-720}
 max_util=${DEVICE_IDLE_MAX_UTIL:-10}
 max_mem=${DEVICE_IDLE_MAX_MEM_PCT:-40}
-case "$max_mem" in
-  '' | *[!0-9]*)
-    echo "device-idle: DEVICE_IDLE_MAX_MEM_PCT is not a whole percent: $max_mem" >&2
-    exit 2
-    ;;
-esac
+# A cap that is not a whole percent would make every comparison fail and
+# every reading busy: refuse it instead of waiting two hours on it.
+whole_percent() {
+  case "$2" in
+    '' | *[!0-9]*)
+      echo "device-idle: $1 is not a whole percent: $2" >&2
+      exit 2
+      ;;
+  esac
+}
+whole_percent DEVICE_IDLE_MAX_UTIL "$max_util"
+whole_percent DEVICE_IDLE_MAX_MEM_PCT "$max_mem"
 sysfs=${DEVICE_IDLE_SYSFS:-/sys}
 window=${DEVICE_IDLE_WINDOW:-1}
 

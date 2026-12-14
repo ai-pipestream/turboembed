@@ -123,6 +123,22 @@ printf '%s\n' '0, 6715, 16376' >"$tmp/readings"
 DEVICE_IDLE_MAX_MEM_PCT='' expect 'cuda: an empty cap is the default, not no cap' 75 cuda --once
 DEVICE_IDLE_MAX_MEM_PCT=lots expect 'cuda: a cap that is not a number' 2 cuda --once
 
+# The busy cap is the caller's as well, from its own repository variable:
+# a host whose device always runs a steady service (an inference server at
+# 35 to 81 percent of a B70 for whole nights) raises it above that load,
+# and a reading over the raised cap is still another job.
+printf '%s\n' '45, 300, 16376' >"$tmp/readings"
+expect 'cuda: a steady service is busy under the default busy cap' 75 cuda --once
+DEVICE_IDLE_MAX_UTIL=60 expect 'cuda: a busy cap above the steady load' 0 cuda --once
+DEVICE_IDLE_MAX_UTIL='' expect 'cuda: an empty busy cap is the default' 75 cuda --once
+printf '%s\n' '61, 300, 16376' >"$tmp/readings"
+DEVICE_IDLE_MAX_UTIL=60 expect 'cuda: over the raised busy cap' 75 cuda --once
+# A busy cap that is not a number would make every reading busy and wait
+# out the whole two hours: refused before the first reading.
+DEVICE_IDLE_MAX_UTIL=lots expect 'cuda: a busy cap that is not a number' 2 cuda --once
+DEVICE_IDLE_MAX_UTIL=60% expect 'cuda: a busy cap with a percent sign' 2 cuda
+expect_readings 'cuda: a refused busy cap takes no reading' 0
+
 printf '%s\n' '80, 9000, 16376' >"$tmp/readings"
 expect 'cuda: busy for the whole wait' 75 cuda
 expect_readings 'cuda: the wait is DEVICE_IDLE_TRIES readings' 8
@@ -167,6 +183,17 @@ expect_readings 'levelzero: three idle readings in a row end the wait' 5
 printf '%s\n' '0 0' >"$tmp/steps"
 expect 'levelzero: busy for the whole wait' 75 levelzero
 expect_output 'levelzero: a wait that ran out says so' 'outcome=busy'
+
+# The Intel lane's steady service: the render GT 45 percent busy, read as
+# another job under the default busy cap and as idle under a raised one,
+# where a burst over the raised cap still starts the count again.
+printf '%s\n' '550 1000' >"$tmp/steps"
+expect 'levelzero: a steady service is busy under the default busy cap' 75 levelzero --once
+grep -Fq 'reading 1: 45% busy' "$tmp/log"
+DEVICE_IDLE_MAX_UTIL=60 expect 'levelzero: a busy cap above the steady load' 0 levelzero --once
+printf '%s\n' '550 1000' '100 1000' '550 1000' >"$tmp/steps"
+DEVICE_IDLE_MAX_UTIL=60 expect 'levelzero: a burst over the raised busy cap' 0 levelzero
+expect_readings 'levelzero: a burst over the raised busy cap starts the count again' 5
 
 # The i915 driver keeps its counter elsewhere.
 rm -rf "$sys/card0/device/tile0"
