@@ -29,6 +29,9 @@ pub(crate) fn embed_members(
         let Rows::Texts(rows, _) = plan.rows else {
             return Err(Failure::new(TURBO_E_INTERNAL, 0, "a batched request gives token rows"));
         };
+        if plan.coded.is_some() {
+            return Err(Failure::new(TURBO_E_INTERNAL, 0, "a batched request names a code output"));
+        }
         spans.push(texts.len()..texts.len() + rows.len());
         texts.extend(rows);
         opts.get_or_insert(plan.opts);

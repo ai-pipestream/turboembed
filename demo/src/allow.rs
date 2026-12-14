@@ -42,7 +42,7 @@ const fn stream(m: Method) -> Method {
 }
 
 /// Every method the demo knows.
-pub const METHODS: [Method; 82] = [
+pub const METHODS: [Method; 83] = [
     read("/inference.GRPCInferenceService/ServerLive"),
     read("/inference.GRPCInferenceService/ServerReady"),
     read("/inference.GRPCInferenceService/ModelReady"),
@@ -52,6 +52,7 @@ pub const METHODS: [Method; 82] = [
     read("/turbo.result.v1.AnalysisService/Capabilities"),
     write("/turbo.result.v1.AnalysisService/LoadBundle"),
     write("/turbo.result.v1.AnalysisService/UnloadBundle"),
+    write("/turbo.result.v1.AnalysisService/ReloadConfig"),
     read("/turbo.result.v1.AnalysisService/RoundTripSparseTerms"),
     read("/turbo.result.v1.AnalysisService/RoundTripTokenVectors"),
     read("/turbo.result.v1.AnalysisService/RoundTripMultiResVectors"),

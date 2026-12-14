@@ -1,10 +1,10 @@
 package ai.pipestream.turboembed.langchain4j;
 
-import ai.pipestream.turboembed.TurboModelInfo;
 import ai.pipestream.turboembed.TurboSession;
 import inference.GRPCInferenceServiceGrpc.GRPCInferenceServiceBlockingStub;
 import inference.OpenInferenceGrpc.ModelMetadataRequest;
 import inference.OpenInferenceGrpc.ModelMetadataResponse;
+import io.grpc.Metadata;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import java.util.ArrayList;
@@ -20,6 +20,28 @@ final class BatchSupport {
     private static final String MODEL_MAX_BATCH_KEY = "model_info.max_batch";
 
     private BatchSupport() {}
+
+    /**
+     * Whether {@code e} is the server's capacity refusal: {@code OUT_OF_RANGE} carrying
+     * {@code TURBO_E_CAPACITY} (turbo code 771), in its description or its {@code turbo-code}
+     * trailer. Any other failure is not a batch limit problem and is never retried.
+     */
+    static boolean isCapacityRefusal(StatusRuntimeException e) {
+        Status status = e.getStatus();
+        if (status.getCode() != Status.Code.OUT_OF_RANGE) {
+            return false;
+        }
+        String description = status.getDescription();
+        if (description != null && description.contains("TURBO_E_CAPACITY")) {
+            return true;
+        }
+        Metadata trailers = e.getTrailers();
+        if (trailers == null) {
+            return false;
+        }
+        String code = trailers.get(Metadata.Key.of("turbo-code", Metadata.ASCII_STRING_MARSHALLER));
+        return "771".equals(code);
+    }
 
     static void requirePositiveWhenGiven(Integer value, String name) {
         if (value != null && value <= 0) {
@@ -44,11 +66,17 @@ final class BatchSupport {
         return slices;
     }
 
-    /** Lazily resolves and caches the effective batch ceiling for an in-process or remote model. */
+    /**
+     * Lazily resolves and caches the effective batch ceiling for an in-process or remote model.
+     * A remote limit read from the server can be re-read after a capacity refusal, because the
+     * server may have reloaded the model narrower under the same name. A configured limit is
+     * the caller's and is never re-read.
+     */
     static final class BatchLimitResolver {
         private final TurboSession session;
         private final GRPCInferenceServiceBlockingStub stub;
         private final String modelName;
+        private final boolean configured;
         private volatile int resolvedMaxBatch;
 
         BatchLimitResolver(
@@ -60,7 +88,23 @@ final class BatchSupport {
             this.session = session;
             this.stub = stub;
             this.modelName = modelName;
+            this.configured = configuredMaxBatch != null;
             this.resolvedMaxBatch = configuredMaxBatch != null ? configuredMaxBatch : 0;
+        }
+
+        /** Whether the limit came from the server, so a capacity refusal may re-read it. */
+        boolean canReread() {
+            return session == null && !configured;
+        }
+
+        /** Forgets the cached remote limit and reads {@code ModelMetadata} again. */
+        int rereadMaxBatch() {
+            synchronized (this) {
+                resolvedMaxBatch = 0;
+                int limit = readRemoteMaxBatch();
+                resolvedMaxBatch = limit;
+                return limit;
+            }
         }
 
         int maxBatchFor(int itemCount) {
@@ -82,13 +126,13 @@ final class BatchSupport {
         }
 
         private int readInProcessMaxBatch() {
-            TurboModelInfo info = session.modelInfo();
-            if (info == null || info.maxBatch() <= 0) {
-                throw new IllegalStateException(
-                        "session modelInfo maxBatch must be positive, got "
-                                + (info == null ? "null" : info.maxBatch()));
+            // The session's own shape is the limit a run is refused over; the model's
+            // maxBatch stays the answer for a session opened with the model's defaults.
+            int maxBatch = session.sessionMaxBatch();
+            if (maxBatch <= 0) {
+                throw new IllegalStateException("session sessionMaxBatch must be positive, got " + maxBatch);
             }
-            return info.maxBatch();
+            return maxBatch;
         }
 
         private int readRemoteMaxBatch() {
@@ -97,7 +141,8 @@ final class BatchSupport {
                 meta = stub.modelMetadata(ModelMetadataRequest.newBuilder().setName(modelName).build());
             } catch (StatusRuntimeException e) {
                 if (e.getStatus().getCode() == Status.Code.UNIMPLEMENTED) {
-                    return Integer.MAX_VALUE;
+                    throw new IllegalStateException(
+                            "ModelMetadata of model " + modelName + " is not implemented, so its max_batch is unknown", e);
                 }
                 throw e;
             }
@@ -109,7 +154,9 @@ final class BatchSupport {
                 key = MODEL_MAX_BATCH_KEY;
             }
             if (raw == null) {
-                return Integer.MAX_VALUE;
+                throw new IllegalStateException(
+                        "ModelMetadata of model " + modelName + " carries neither " + SESSION_MAX_BATCH_KEY + " nor "
+                                + MODEL_MAX_BATCH_KEY + ", so its max_batch is unknown");
             }
             int parsed;
             try {

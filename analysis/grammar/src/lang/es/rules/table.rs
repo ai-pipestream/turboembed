@@ -176,8 +176,8 @@ pub static RULES: &[Rule] = &[
     ),
     // Percentages.
     r("pct_sign", PCT, 0, &[node(NUM), word("%")], en::b_percent_after),
-    r("pct_por_ciento", PCT, 0, &[node(NUM), word("por"), word("ciento")], en::b_percent_after),
-    r("pct_por_cien", PCT, 0, &[node(NUM), word("por"), word("cien")], en::b_percent_after),
+    r("pct_por_ciento", PCT, 0, &[node(NUM), word("por"), word("ciento")], b_percent_after_clock),
+    r("pct_por_cien", PCT, 0, &[node(NUM), word("por"), word("cien")], b_percent_after_clock),
 ];
 
 pub(super) fn en_digits_non_negative(v: &Value) -> bool {

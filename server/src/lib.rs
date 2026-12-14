@@ -27,6 +27,7 @@ pub mod format;
 mod full;
 mod health;
 mod infer;
+mod infer_outputs;
 mod infer_ranges;
 pub mod inspect;
 mod kserve;
@@ -45,6 +46,7 @@ pub mod progressive;
 mod reflection;
 #[cfg(feature = "full")]
 pub mod release;
+mod reload;
 /// The value forms the disclosure decision names, all the light build
 /// keeps of the release.
 #[cfg(not(feature = "full"))]
@@ -69,6 +71,7 @@ pub mod vocabulary;
 
 pub use crate::auth::AuthConfig;
 pub use crate::priority::{MAX_INTERACTIVE_BURST, MAX_QUEUE_DEPTH, PRIORITY_HEADER, Priority};
+pub use crate::reload::Reloaded;
 pub use crate::state::Held;
 pub use crate::tls::TlsConfig;
 
@@ -206,6 +209,8 @@ pub struct Serve {
     /// has checked each against the loaded models.
     #[cfg(feature = "full")]
     pub profiles: Vec<config::ProfileConfig>,
+    /// The `--config` file a reload reads again (SIGHUP, ReloadConfig).
+    pub reload: Option<config::Reload>,
 }
 
 impl Server {
@@ -271,6 +276,7 @@ impl Server {
         let (tracer, tracer_handle) = otel::Tracer::start_configured(serve.otlp.clone())?;
         let state = State::new(names, models)
             .with_batching(serve.batching.clone())
+            .with_reload(serve.reload.clone(), serve.catalog.clone())
             .with_methods(capabilities::methods(sink_served))
             .with_tracer(tracer);
         #[cfg(feature = "full")]
@@ -474,6 +480,7 @@ impl Server {
             state.load()?;
             #[cfg(feature = "full")]
             state.profiles.check_pending(&state)?;
+            state.mark_started();
             Ok(())
         })
         .await

@@ -22,8 +22,13 @@ The export is cut to that shape first:
     MatMul, or that MatMul divided or multiplied by a constant: MiniLM's
     export scales the query and key before the product, BGE's the
     product itself.
-The cut graph is checked against the export under onnxruntime on every
-calibration text, on the positions the mask keeps, before it is compiled.
+A token-classification export, whose output is a classifier's logits
+(an Add of a bias and a MatMul by a [hidden, labels] table), gives the
+classifier's input instead: the encoder's last hidden states. The
+classifier stays on the host. The cut graph is checked against the export
+under onnxruntime on every calibration text, on the positions the mask
+keeps, before it is compiled; for such an export both give the
+classifier's input.
 
 The compiler then parses the cut graph for the target, quantizes it to
 8 bits on the calibration texts (tokenized by the bundle's tokenizer,
@@ -37,6 +42,12 @@ which has the compiler search for the fastest allocation of the graph on
 the device instead of the first that fits: it takes longer to compile
 (MiniLM at 128 tokens: about 45 minutes on 32 cores, against about 6)
 and changes no weight or quantization, only where the layers run.
+
+If the compiler cannot partition the graph into contexts because a
+shared input reaches a layer in an earlier context than the input's own
+reshape (a 12-layer BERT at 64 or 128 tokens on the Hailo-10H, whose one
+attention bias feeds every layer), the compile is run once more with
+CONTEXT_BUCKETS added to the model script. The report says which ran.
 """
 
 import argparse
@@ -70,6 +81,17 @@ MODEL_SCRIPT = [
     "pre_quantization_optimization(matmul_correction, layers={{matmul*}}, correction_type=zp_comp_block)",
     "model_optimization_config(negative_exponent, layers={{*}}, rank=0)",
 ]
+
+# The context partition GLiNER's DeBERTa compile uses
+# (compile_deberta.py): buckets of layers, so that every consumer of a
+# shared input can be placed in a context after the input's reshape.
+CONTEXT_BUCKETS = (
+    "context_switch_param(auto_partition_to_buckets=true, berkitizer_min_size=16, "
+    "berkitizer_bucket_size=64, slotter_chances=3)"
+)
+
+# The allocator's message when it cannot order the contexts.
+PARTITION_ERROR = "Context-Partition topology error"
 
 # How far the cut graph may be from the export on a kept position.
 CUT_TOLERANCE = 1e-4
@@ -119,6 +141,48 @@ def attention_bias(graph):
     if len(biases) != 1:
         sys.exit(f"hef_compile: the Softmaxes add {len(biases)} different biases; a BERT export adds one mask")
     return biases.pop()
+
+
+def classifier_input(graph, hidden):
+    """For a token-classification export, the tensor its classifier reads:
+    the graph's one output is Add(MatMul(x, W), b) with W a [hidden, labels]
+    initializer and labels != hidden. None for an encoder export."""
+    if len(graph.output) != 1:
+        sys.exit(f"hef_compile: the export has {len(graph.output)} outputs; a BERT export has one")
+    made = producers(graph)
+    weights = {t.name: t for t in graph.initializer}
+    add = made.get(graph.output[0].name)
+    if add is None or add.op_type != "Add":
+        return None
+    matmuls = [made[i] for i in add.input if i in made and made[i].op_type == "MatMul"]
+    biases = [i for i in add.input if i in weights]
+    if len(matmuls) != 1 or len(biases) != 1:
+        return None
+    x, w = matmuls[0].input
+    if w not in weights:
+        return None
+    shape = tuple(weights[w].dims)
+    if len(shape) != 2 or shape[0] != hidden or shape[1] == hidden:
+        return None
+    return x
+
+
+def hidden_output(model, name, hidden):
+    """The export with `name`, [batch, seq, hidden], as its only output."""
+    g = model.graph
+    del g.output[:]
+    g.output.append(helper.make_tensor_value_info(name, TensorProto.FLOAT, ["batch", "sequence", hidden]))
+    used, keep = {name}, []
+    for n in reversed(g.node):
+        if any(o in used for o in n.output):
+            keep.append(n)
+            used.update(n.input)
+    del g.node[:]
+    g.node.extend(reversed(keep))
+    live = [t for t in g.initializer if t.name in used]
+    del g.initializer[:]
+    g.initializer.extend(live)
+    return model
 
 
 def cut(model, seq, hidden, heads):
@@ -248,28 +312,52 @@ def main():
     export = onnx.load(a.onnx)
     word = word_gather(export.graph)
     hidden = numpy_helper.to_array(next(t for t in export.graph.initializer if t.name == word.input[0])).shape[1]
+    source = a.onnx
+    states = classifier_input(export.graph, hidden)
+    if states is not None:
+        export = hidden_output(export, states, hidden)
+        source = "/tmp/hidden.onnx"
+        onnx.save(export, source)
+        export = onnx.load(source)
     cut_model, table = cut(export, a.seq, hidden, a.heads)
     cut_path = "/tmp/cut.onnx"
     onnx.save(cut_model, cut_path)
 
     rows, bias, masks = frames(tok, table, texts, a.seq, a.heads)
-    worst = check_cut(a.onnx, cut_path, tok, texts, rows, bias, masks)
+    worst = check_cut(source, cut_path, tok, texts, rows, bias, masks)
 
-    runner = ClientRunner(hw_arch=a.target)
     fmt = {
         "word_rows": [Dims.BATCH, Dims.WIDTH, Dims.CHANNELS],
         "attn_bias": [Dims.BATCH, Dims.GROUPS, Dims.WIDTH, Dims.CHANNELS],
     }
-    runner.translate_onnx_model(cut_path, "encoder", net_input_format=fmt)
-    script = [line.format(calibset=len(texts)) for line in MODEL_SCRIPT]
-    if a.compiler_optimization == "max":
-        script.append("performance_param(compiler_optimization_level=max)")
-    runner.load_model_script("\n".join(script) + "\n")
     # The compiler's layout of the bias: [seq, heads * seq], each query's
     # keys once per head.
     hailo_bias = bias.transpose(0, 2, 1, 3).reshape(len(texts), 1, a.seq, a.heads * a.seq)
-    runner.optimize({"encoder/input_layer1": rows, "encoder/input_layer2": hailo_bias})
-    hef = runner.compile()
+
+    def build(script):
+        runner = ClientRunner(hw_arch=a.target)
+        runner.translate_onnx_model(cut_path, "encoder", net_input_format=fmt)
+        runner.load_model_script("\n".join(script) + "\n")
+        runner.optimize({"encoder/input_layer1": rows, "encoder/input_layer2": hailo_bias})
+        return runner.compile()
+
+    script = [line.format(calibset=len(texts)) for line in MODEL_SCRIPT]
+    if a.compiler_optimization == "max":
+        script.append("performance_param(compiler_optimization_level=max)")
+    try:
+        hef = build(script)
+    except Exception as e:  # the SDK raises its own allocator exception types
+        if PARTITION_ERROR not in str(e):
+            raise
+        # The SDK takes no allocation setting once the model is quantized,
+        # so the second run starts again from the parse, with the same seed.
+        print(f"hef_compile: {PARTITION_ERROR}; compiling again with {CONTEXT_BUCKETS}", file=sys.stderr, flush=True)
+        script.append(CONTEXT_BUCKETS)
+        random.seed(SEED)
+        np.random.seed(SEED)
+        tf.random.set_seed(SEED)
+        torch.manual_seed(SEED)
+        hef = build(script)
     with open(a.out, "wb") as f:
         f.write(hef)
 
@@ -286,6 +374,7 @@ def main():
             f"compiler_optimization={a.compiler_optimization}",
             f"calibration_texts={len(texts)}",
             f"cut_max_abs_diff={worst:.3g}",
+            f"output={'classifier_input' if states is not None else 'export'}",
         ]
         + script,
     }

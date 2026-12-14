@@ -104,6 +104,26 @@ public abstract class SessionConformance {
     }
 
     @Test
+    public void sessionMaxBatchIsTheShapeTheSessionOpenedWith() {
+        java.nio.file.Path bundle = Testdata.tinyBertBundle();
+        try (TurboSession session = binding().openSession(bundle)) {
+            assertEquals(64, session.modelInfo().maxBatch());
+            assertEquals(64, session.sessionMaxBatch());
+        }
+        // withShape narrows the session below the model; modelInfo stays the model's.
+        try (TurboSession shaped = binding().openSession(bundle, TurboSessionOptions.DEFAULT.withShape(8, 0))) {
+            assertEquals(64, shaped.modelInfo().maxBatch());
+            assertEquals(8, shaped.sessionMaxBatch());
+            List<String> texts = new java.util.ArrayList<>();
+            for (int i = 0; i < 9; i++) {
+                texts.add("shape check " + i);
+            }
+            assertEquals(CAPACITY, code(() -> shaped.embed(texts)));
+            assertEquals(8, shaped.embed(texts.subList(0, 8)).length);
+        }
+    }
+
+    @Test
     public void embedOptionsReachTheNativeWrite() {
         List<String> texts = List.of("hello world", "Café 🚀 東京");
         try (TurboSession session = binding().openSession(Testdata.tinyBertBundle())) {

@@ -44,6 +44,9 @@ fn english_and_spanish_duration_comparators_are_preserved() {
         ("not shorter than 30 minutes", Gte, HOUR_MS / 2, RelNone),
         ("más de 4 días", Gt, 4 * DAY_MS, More),
         ("menos de 3 horas", Lt, 3 * HOUR_MS, Less),
+        ("más de 3 hs", Gt, 3 * HOUR_MS, More),
+        ("mas de 3 hs", Gt, 3 * HOUR_MS, More),
+        ("menos de 3 hs", Lt, 3 * HOUR_MS, Less),
         ("no más de 4 días", Lte, 4 * DAY_MS, RelNone),
         ("no menos de 3 horas", Gte, 3 * HOUR_MS, RelNone),
     ] {

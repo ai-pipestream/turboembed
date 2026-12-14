@@ -287,6 +287,98 @@ fn an_earlier_window_keeps_a_second_sign_and_adds_no_bound() {
     );
 }
 
+/// A time inside a web address opens no filter, in a path, in a query
+/// string or as a whole timestamp. A reading that meets an address at
+/// either end, a Spanish determiner or a direction word inside one, and
+/// a sign at its edge count for nothing either. A year outside the
+/// address still reads, and a chunk the document lexer does not treat
+/// as an address still reads.
+#[test]
+fn a_time_inside_an_address_opens_no_filter() {
+    check(
+        &TimeAnnotator::english(),
+        "en",
+        &[
+            ("status > https://x.example/a?b=2016 tomorrow", &[("tomorrow", Plain)]),
+            ("a  https://x.example/a?b=2016 tomorrow", &[("tomorrow", Plain)]),
+            ("a www.x.example/2016 tomorrow", &[("tomorrow", Plain)]),
+            ("a WWW.X.EXAMPLE/2016 tomorrow", &[("tomorrow", Plain)]),
+            ("a ftp://x.example/2016 tomorrow", &[("tomorrow", Plain)]),
+            ("a https://x.example/2016/07/14 tomorrow", &[("tomorrow", Plain)]),
+            ("a https://x.example/a?t=2026-07-14T15:00 tomorrow", &[("tomorrow", Plain)]),
+            ("a https://x.example/3pm tomorrow", &[("tomorrow", Plain)]),
+            ("https://x.example/a?b=2016 tomorrow", &[("tomorrow", Plain)]),
+            ("tomorrow https://x.example/a?b=2016", &[("tomorrow", Plain)]),
+            ("a https://x.example/a?b=2016, tomorrow", &[("tomorrow", Plain)]),
+            ("a https://x.example/a?b=2016 https://y.example/c?d=2017 tomorrow", &[("tomorrow", Plain)]),
+            ("a https://x.example/a?b=2016 2017", &[("2017", Plain)]),
+            ("2017 https://x.example/a?b=2016", &[("2017", Plain)]),
+            ("status > https://x.example/a?b=2016 2017 tomorrow", &[("2017", Plain), ("tomorrow", Plain)]),
+            ("a https://x.example/2016-07-14 x", &[]),
+            ("see www.x.example/2016-07-14 end", &[]),
+            ("2017 https://x.example/2016-07-14", &[("2017", Plain)]),
+            ("a (https://x.example/a?b=2016) tomorrow", &[("tomorrow", Plain)]),
+            ("a x.example/2016 tomorrow", &[("2016", Plain), ("tomorrow", Plain)]),
+            ("a www. 2016 tomorrow", &[("2016", Plain), ("tomorrow", Plain)]),
+            ("a https://x.example/july 14 2026", &[("2026", Plain)]),
+            ("a https://x.example/Q3 2024", &[("2024", Plain)]),
+            ("a www.x.example/Q3 2024", &[("2024", Plain)]),
+            ("Q3 2024://x", &[("Q3", Plain)]),
+            ("a Q3 2024://x.example", &[("Q3", Plain)]),
+            ("july 2026://x", &[("july", Plain)]),
+            ("a july 2026://x.example", &[("july", Plain)]),
+            ("a https://x.example/from 2016 to 2017", &[("2016 to 2017", Plain)]),
+            ("a https://x.example/since 2016", &[("2016", Plain)]),
+            ("a https://x.example/before 2016", &[("2016", Plain)]),
+            ("a https://x.example/prior to 2016", &[("2016", Plain)]),
+            ("https://x.example/earlier than 2016", &[("2016", Plain)]),
+            ("a https://x.example/in 2016", &[("2016", Plain)]),
+            ("a https://x.example/on monday", &[("monday", Plain)]),
+            ("a https://x.example> 2016", &[("2016", Plain)]),
+            ("a https://x.example>= 2016", &[("2016", Plain)]),
+            ("a https://x.example/a?b= 2016", &[("2016", Plain)]),
+            ("a https://x.example/not >= monday", &[(">= monday", Since)]),
+            ("a https://x.example/will last 2 hours", &[("last 2 hours", Plain)]),
+        ],
+    );
+    check(
+        &TimeAnnotator::spanish(),
+        "es",
+        &[
+            ("fecha  https://x.example/a?b=2016 mañana", &[("mañana", Plain)]),
+            ("fecha www.x.example/2016 mañana", &[("mañana", Plain)]),
+            ("fecha https://x.example/la mañana", &[("mañana", Plain)]),
+            ("https://x.example/la mañana", &[("mañana", Plain)]),
+            ("https://x.example/una mañana", &[("mañana", Plain)]),
+            ("https://x.example/esta mañana", &[("mañana", Plain)]),
+            ("a https://x.example/desde 2016", &[("2016", Plain)]),
+            ("a https://x.example/hasta 2016", &[("2016", Plain)]),
+            ("a https://x.example/antes de 2016", &[("2016", Plain)]),
+        ],
+    );
+}
+
+/// A duration comparison whose cue words sit inside an address stays a
+/// plain duration, as the document reads it.
+#[test]
+fn a_duration_cue_inside_an_address_adds_no_bound() {
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .with_default_language("en")
+        .build()
+        .unwrap();
+    let plan = analyzer.analyze("a https://x.example/more than 2 hours").unwrap();
+    let query: Vec<_> = plan
+        .filters
+        .iter()
+        .filter_map(|filter| match &filter.payload {
+            StructuredFilterPayload::Temporal(t) => Some((filter.surface.as_str(), t.modifier.relation)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(query, [("2 hours", Plain)]);
+}
+
 /// `no` or `not` flips one signed weekday and keeps that day in the same
 /// filter. It does not add a second bound.
 #[test]

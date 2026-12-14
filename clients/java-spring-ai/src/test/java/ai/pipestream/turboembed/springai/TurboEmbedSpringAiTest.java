@@ -1,5 +1,6 @@
 package ai.pipestream.turboembed.springai;
 
+import static ai.pipestream.turboembed.springai.SpringAiTestSupport.repoRoot;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -23,6 +24,8 @@ import inference.OpenInferenceGrpc.ModelInferRequest;
 import inference.OpenInferenceGrpc.ModelInferRequest.InferInputTensor;
 import inference.OpenInferenceGrpc.ModelInferResponse;
 import inference.OpenInferenceGrpc.ModelInferResponse.InferOutputTensor;
+import inference.OpenInferenceGrpc.ModelMetadataRequest;
+import inference.OpenInferenceGrpc.ModelMetadataResponse;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.Metadata;
@@ -74,14 +77,6 @@ class TurboEmbedSpringAiTest {
     private final ApplicationContextRunner contextRunner =
             new ApplicationContextRunner().withConfiguration(AutoConfigurations.of(TurboEmbedAutoConfiguration.class));
 
-    private static Path repoRoot() {
-        String configured = System.getProperty("turbo.repo.root");
-        if (configured != null && !configured.isBlank()) {
-            return Path.of(configured);
-        }
-        return Path.of("..").toAbsolutePath().normalize();
-    }
-
     @Test
     void inProcessAutoConfigurationBindsEmbedsChunksAndClosesCleanly() {
         Path tinyBundle = repoRoot().resolve("testdata/tiny-bert-bundle");
@@ -125,6 +120,74 @@ class TurboEmbedSpringAiTest {
 
         assertNotNull(capturedModel.get());
         assertTrue(capturedModel.get().isClosed(), "closing the Spring context must close the native session");
+    }
+
+    @Test
+    void inProcessEmbedsAndScoresSplitByTheSessionShapeOpenedNarrow() {
+        int total = 20;
+        Path tinyBundle = repoRoot().resolve("testdata/tiny-bert-bundle");
+        List<String> texts = new ArrayList<>(total);
+        for (int i = 0; i < total; i++) {
+            texts.add("Spring AI narrow session input " + i + " asks for run splitting.");
+        }
+
+        // Embeds through inProcess(session, options, ownsSession): no maxBatch argument,
+        // so the model must read the session's own shape, 8, not the model's 64.
+        try (TurboSession session = TurboSession.open(tinyBundle, TurboSessionOptions.DEFAULT.withShape(8, 0));
+                TurboEmbedEmbeddingModel model =
+                        TurboEmbedEmbeddingModel.inProcess(session, TurboEmbedOptions.DEFAULT, false)) {
+            assertEquals(8, session.sessionMaxBatch());
+            assertEquals(64, session.modelInfo().maxBatch());
+            assertThrows(RuntimeException.class, () -> session.embed(texts.subList(0, 9)));
+
+            EmbeddingResponse resp = model.call(new EmbeddingRequest(texts, null));
+            assertEquals(total, resp.getResults().size());
+            for (int i = 0; i < total; i++) {
+                float[] expected = session.embed(List.of(texts.get(i)))[0];
+                assertArrayEquals(expected, resp.getResults().get(i).getOutput(), 0.0f);
+            }
+        }
+
+        // Scores the same way over a session-shaped stub standing in for withShape(8, 0).
+        try (ShapeLimitedSession session = new ShapeLimitedSession(8);
+                TurboEmbedReranker reranker = TurboEmbedReranker.inProcess(session, TurboRerankOptions.DEFAULT, true)) {
+            assertEquals(8, session.sessionMaxBatch());
+            assertEquals(64, session.modelInfo().maxBatch());
+            List<String> passages = new ArrayList<>(total);
+            for (int i = 0; i < total; i++) {
+                passages.add("passage-" + i);
+            }
+            assertThrows(IllegalStateException.class, () -> session.rerank("query", passages));
+
+            float[] scores = reranker.rerank("query", passages);
+            assertEquals(List.of(8, 8, 4), session.observedRerankBatches());
+            float[] expected = new float[total];
+            for (int i = 0; i < total; i++) {
+                expected[i] = session.rerank("query", List.of(passages.get(i)))[0];
+            }
+            assertArrayEquals(expected, scores, 0.0f);
+        }
+    }
+
+    @Test
+    void inProcessRefusesANonPositiveSessionMaxBatch() {
+        // The JNI and Panama bridges refuse a non-positive turbo_session_get_info max_batch with
+        // an IllegalStateException naming the native call; a stub standing in for that native
+        // answer must fail construction instead of storing a bogus limit the first run trips on.
+        try (ShapeLimitedSession session = new ShapeLimitedSession(0)) {
+            IllegalStateException embedFailure = assertThrows(
+                    IllegalStateException.class,
+                    () -> TurboEmbedEmbeddingModel.inProcess(session, TurboEmbedOptions.DEFAULT, false));
+            assertTrue(
+                    embedFailure.getMessage().contains("sessionMaxBatch must be positive"),
+                    embedFailure.getMessage());
+            IllegalStateException rerankFailure = assertThrows(
+                    IllegalStateException.class,
+                    () -> TurboEmbedReranker.inProcess(session, TurboRerankOptions.DEFAULT, true));
+            assertTrue(
+                    rerankFailure.getMessage().contains("sessionMaxBatch must be positive"),
+                    rerankFailure.getMessage());
+        }
     }
 
     @Test
@@ -638,7 +701,82 @@ class TurboEmbedSpringAiTest {
                 });
     }
 
+    /** A session stub shaped like {@code withShape(8, 0)} on a 64-row model: modelInfo 64, session shape 8. */
+    private static final class ShapeLimitedSession implements TurboSession {
+        private final int maxBatch;
+        private final List<Integer> observedRerankBatches = new ArrayList<>();
+
+        ShapeLimitedSession(int maxBatch) {
+            this.maxBatch = maxBatch;
+        }
+
+        List<Integer> observedRerankBatches() {
+            return List.copyOf(observedRerankBatches);
+        }
+
+        @Override
+        public float[][] embed(List<String> texts, TurboEmbedOptions options) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public byte[][] embedCodes(List<String> texts, TurboEmbedOptions options) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public float[] rerank(String query, List<String> passages, TurboRerankOptions options) {
+            if (passages.size() > maxBatch) {
+                throw new IllegalStateException(
+                        "TURBO_E_CAPACITY: pair count " + passages.size() + " exceeds max_batch " + maxBatch);
+            }
+            observedRerankBatches.add(passages.size());
+            float[] scores = new float[passages.size()];
+            for (int i = 0; i < passages.size(); i++) {
+                scores[i] = Float.parseFloat(passages.get(i).substring("passage-".length()));
+            }
+            return scores;
+        }
+
+        @Override
+        public TurboModelInfo modelInfo() {
+            return new TurboModelInfo(
+                    0,
+                    TurboSessionOptions.Task.RERANK,
+                    1,
+                    TurboEmbedOptions.Pooling.MODEL,
+                    TurboEmbedOptions.Normalize.MODEL,
+                    64,
+                    64,
+                    0,
+                    "stub-rerank",
+                    "1",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    List.of(),
+                    0,
+                    0);
+        }
+
+        @Override
+        public int sessionMaxBatch() {
+            return maxBatch;
+        }
+
+        @Override
+        public boolean isClosed() {
+            return false;
+        }
+
+        @Override
+        public void close() {}
+    }
+
     private static final class StubSession implements TurboSession {
+        private static final int MAX_BATCH = 8;
         private final float[] scores;
         private boolean closed;
 
@@ -670,7 +808,7 @@ class TurboEmbedSpringAiTest {
                     TurboEmbedOptions.Pooling.MODEL,
                     TurboEmbedOptions.Normalize.MODEL,
                     64,
-                    8,
+                    MAX_BATCH,
                     0,
                     "stub",
                     "1",
@@ -682,6 +820,11 @@ class TurboEmbedSpringAiTest {
                     List.of(),
                     0,
                     0);
+        }
+
+        @Override
+        public int sessionMaxBatch() {
+            return MAX_BATCH;
         }
 
         @Override
@@ -743,6 +886,16 @@ class TurboEmbedSpringAiTest {
                         + texts.getContents().getBytesContentsCount() + " elements";
             }
             return null;
+        }
+
+        @Override
+        public void modelMetadata(ModelMetadataRequest request, StreamObserver<ModelMetadataResponse> observer) {
+            observer.onNext(ModelMetadataResponse.newBuilder()
+                    .setName(request.getName())
+                    .putProperties("session_info.max_batch", "64")
+                    .putProperties("model_info.max_batch", "64")
+                    .build());
+            observer.onCompleted();
         }
 
         @Override
