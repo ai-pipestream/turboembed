@@ -1,7 +1,8 @@
 //! Declarative JSON model configuration (`--config FILE`, `TURBO_KSERVE_CONFIG`).
 //!
 //! Reads a strict RFC 8259 JSON document using [`crate::edge::json::Reader`]
-//! with no external JSON crate. The file is read once at startup and held to
+//! with no external JSON crate. The file is read at startup, and again on
+//! SIGHUP or `ReloadConfig` ([`super::Reload`]), and held to
 //! `--max-message-bytes`, the same bound a JSON request body is held to
 //! before that reader sees it. Unknown keys, duplicate keys, invalid values,
 //! and model or batching collisions with CLI flags are refused at parse time.
@@ -134,7 +135,15 @@ pub(super) fn merge_into(
             return Err(format!("--config: model `{name}` is also given by --model"));
         }
     }
-    for b in &file.batching {
+    join_batching(batching, file.batching)?;
+    models.extend(file.models);
+    Ok(())
+}
+
+/// Adds the file's batching entries to the flags' `batching`, refusing a
+/// target both name. A reload joins a new reading of the file the same way.
+pub(super) fn join_batching(batching: &mut Vec<BatchingConfig>, file: Vec<BatchingConfig>) -> Result<(), String> {
+    for b in &file {
         if batching.iter().any(|existing| existing.model == b.model) {
             return Err(match &b.model {
                 Some(m) => format!("--config: batching for model `{m}` is also given by --batching"),
@@ -142,8 +151,7 @@ pub(super) fn merge_into(
             });
         }
     }
-    models.extend(file.models);
-    batching.extend(file.batching);
+    batching.extend(file);
     Ok(())
 }
 

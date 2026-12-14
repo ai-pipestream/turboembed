@@ -9,7 +9,9 @@ use std::sync::Mutex;
 
 use super::Sources;
 use super::drive::resolve;
-use super::transport::{Http, Transport, is_loopback_authority, origin};
+use super::transport::{
+    CONNECT_TIMEOUT, Http, READ_TIMEOUT, Transport, config_with_timeouts, is_loopback_authority, origin,
+};
 use crate::digest::Sha256;
 use crate::index::Url;
 
@@ -79,11 +81,10 @@ impl OciRegistry {
     fn build(stand_in: Option<(String, String)>) -> OciRegistry {
         let allow_loopback_http = stand_in.as_ref().is_some_and(|(_, base)| base.starts_with("http://"));
         let agent = || {
-            ureq::Agent::config_builder()
+            config_with_timeouts(CONNECT_TIMEOUT, READ_TIMEOUT)
                 .https_only(!allow_loopback_http)
                 .max_redirects(0)
                 .redirect_auth_headers(ureq::config::RedirectAuthHeaders::Never)
-                .accept_encoding("identity")
                 .http_status_as_error(false)
                 .build()
                 .into()
@@ -317,7 +318,25 @@ fn encode(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{OciRegistry, token_request};
+    use super::{CONNECT_TIMEOUT, OciRegistry, READ_TIMEOUT, token_request};
+
+    #[test]
+    fn the_registry_agents_bound_each_connect_and_read() {
+        let registry = OciRegistry::new();
+        for agent in [&registry.signed, &registry.plain] {
+            let config = agent.config();
+            assert!(
+                matches!(config.accept_encoding(), ureq::config::AutoHeaderValue::Provided(v) if v.as_str() == "identity")
+            );
+            assert_eq!(config.timeouts().resolve, Some(CONNECT_TIMEOUT));
+            assert_eq!(config.timeouts().connect, Some(CONNECT_TIMEOUT));
+            assert_eq!(config.timeout_per_read(), Some(READ_TIMEOUT));
+            // No whole transfer limit, so a slow trickle can still complete.
+            assert_eq!(config.timeouts().global, None);
+            assert_eq!(config.timeouts().recv_body, None);
+            assert_eq!(config.max_redirects(), 0);
+        }
+    }
 
     #[test]
     fn a_registry_is_asked_in_clear_text_on_this_machine_alone() {

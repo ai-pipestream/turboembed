@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use super::bucket::valid_bucket;
 use super::sigv4::{Credentials, EMPTY_SHA256, amz_date, sign};
 use super::sources::Keep;
-use super::transport::Transport;
+use super::transport::{CONNECT_TIMEOUT, READ_TIMEOUT, Transport, config_with_timeouts};
 use crate::digest::Sha256;
 use crate::holders::SignIn;
 use crate::index::{Artifact, File, Url};
@@ -119,7 +119,7 @@ impl S3Bucket {
         // A signed request is not replayed elsewhere, so no redirect is
         // followed; the bytes are asked for unencoded, as the zoo's own
         // HTTPS transport asks.
-        let agent = ureq::Agent::config_builder().max_redirects(0).accept_encoding("identity").build().into();
+        let agent = config_with_timeouts(CONNECT_TIMEOUT, READ_TIMEOUT).max_redirects(0).build().into();
         Ok(S3Bucket { address: address.to_owned(), base, host, path, region: region.to_owned(), creds, agent })
     }
 
@@ -211,4 +211,26 @@ fn split_endpoint(endpoint: &str) -> Option<(&'static str, String)> {
     }
     let default = if scheme == "https" { ":443" } else { ":80" };
     Some((scheme, authority.strip_suffix(default).unwrap_or(authority).to_ascii_lowercase()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::transport::{CONNECT_TIMEOUT, READ_TIMEOUT};
+    use super::S3Bucket;
+
+    #[test]
+    fn the_s3_agent_bounds_each_connect_and_read() {
+        let bucket = S3Bucket::with("s3://bucket", None, "us-east-1", None).unwrap();
+        let config = bucket.agent.config();
+        assert!(
+            matches!(config.accept_encoding(), ureq::config::AutoHeaderValue::Provided(v) if v.as_str() == "identity")
+        );
+        assert_eq!(config.timeouts().resolve, Some(CONNECT_TIMEOUT));
+        assert_eq!(config.timeouts().connect, Some(CONNECT_TIMEOUT));
+        assert_eq!(config.timeout_per_read(), Some(READ_TIMEOUT));
+        // No whole transfer limit, so a slow trickle can still complete.
+        assert_eq!(config.timeouts().global, None);
+        assert_eq!(config.timeouts().recv_body, None);
+        assert_eq!(config.max_redirects(), 0);
+    }
 }

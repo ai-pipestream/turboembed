@@ -237,6 +237,13 @@ fn por_favor(ctx: &Ctx<'_>, noun: usize) -> bool {
     noun + 1 < ctx.lexed.len() && ctx.word(noun) == "por" && ctx.word(noun + 1) == "favor"
 }
 
+/// Whether a percent starts at `at`: `%`, `por ciento` or `por cien`.
+pub(super) fn percent_at(ctx: &Ctx<'_>, at: usize) -> bool {
+    at < ctx.lexed.len()
+        && (ctx.word(at) == "%"
+            || (ctx.word(at) == "por" && at + 1 < ctx.lexed.len() && matches!(ctx.word(at + 1), "ciento" | "cien")))
+}
+
 /// A bare hour at the end of a date, a part of the day, or a set stands
 /// when nothing counts it: `hoy a las dos`, not `hoy a las dos personas`
 /// or `hoy a las 3 por ciento`.
@@ -255,9 +262,6 @@ fn bare_hour_stands(ctx: &Ctx<'_>) -> bool {
 /// (`<td>`) compares nothing, as in
 /// [`crate::lang::en::time::sign_in_operator`].
 fn symbolic_bare_allowed(ctx: &Ctx<'_>, article: usize) -> bool {
-    if ctx.after().is_some_and(|noun| ctx.word(noun) == "%") {
-        return false;
-    }
     let Some(sign) = article.checked_sub(1) else { return true };
     let first = match ctx.word(sign) {
         "<" | ">" | "\u{2264}" | "\u{2265}" | "\u{2a7d}" | "\u{2a7e}" => sign,
@@ -285,6 +289,10 @@ fn symbolic_bare_allowed(ctx: &Ctx<'_>, article: usize) -> bool {
         && matches!(ctx.word(end + 1), "<" | ">" | "\u{2264}" | "\u{2265}" | "\u{2a7d}" | "\u{2a7e}")
     {
         return true;
+    }
+    // An exact `por favor` tail ends the clause as punctuation does.
+    if por_favor(ctx, end) {
+        end += 2;
     }
     let tail = ctx.text[ctx.lexeme(end - 1).end as usize..].trim_start();
     let mut chars = tail.chars();
@@ -473,6 +481,20 @@ fn starts_ambiguous(ctx: &Ctx<'_>, dim: Dim) -> bool {
 
 /// Whether a candidate stands as a mention in its context.
 fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
+    // Two times on either side of a paragraph break are no single
+    // mention, as in the English keep.
+    if ctx.has_paragraph_break() {
+        return false;
+    }
+    // The lexeme stream hides a skipped web-address chunk, but a match
+    // spanning it would surface the address, so it joins no two times.
+    if ctx.has_skipped_address() {
+        return false;
+    }
+    // An approx cue does not rescue a fully invalid ISO date (`cerca de la 2026-13-01`).
+    if range::approx_invalid_iso(ctx, node) {
+        return false;
+    }
     let before = ctx.before().map(|p| ctx.word(p));
     let after = ctx.after().map(|a| ctx.word(a));
     // Not inside a run of numbers joined by hyphens or slashes: a phone

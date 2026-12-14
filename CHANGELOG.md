@@ -269,6 +269,16 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- `turbo-kserve` reloads its `--config` file on SIGHUP and on the new
+  admin `AnalysisService.ReloadConfig` call: a model the file adds,
+  changes or re-points (a bundle link aimed at a new directory) is loaded
+  and warmed beside what serves, then every change is swapped in at once;
+  requests holding a replaced or dropped load finish on it, health stays
+  `SERVING`, and a replaced model keeps its metrics series. The file's
+  profiles are checked against the models it would serve. A failed load
+  or refused file changes nothing and `ReloadConfig` answers its
+  `turbo-code`. The light build reloads on SIGHUP only (docs/grpc.md,
+  Reloading the config file, #3520).
 - `turbo-kserve --model id=ID,device=...,sessions=N` (and `id` in a
   `--config` model or `TURBO_KSERVE_MODELS`) serves a model by its zoo
   id, model id or that id's last component: a zoo encoder bundle is
@@ -276,9 +286,9 @@ commit before them must be regenerated where a line says
   and SHA-512, and a catalogue recipe of a static model is fetched at its
   pinned commit and sealed once under `bundles/` in the catalog
   directory, else the zoo home; a second start fetches nothing, and
-  holds the cached bundle to its recipe (model, source commit and
-  pinned files), so a valid bundle of another model at the key is
-  refused. A model whose licence or terms need acceptance is refused
+  holds the cached bundle to its recipe (the exact manifest sealing
+  writes and the pinned files), so a valid bundle of another model, or
+  an edited setting, at the key is refused. A model whose licence or terms need acceptance is refused
   before any fetch, on every start, unless `$USER` accepted them in the
   catalog's acceptance file, or the new `--accept-terms` flag records it
   (docs/kserve.md, Serving a model by id, #2444).
@@ -932,6 +942,8 @@ In what a release holds:
 
 ### Fixed
 
+- The start-up check of configured profiles no longer overwrites a
+  `Server::reload_profiles` that landed while it ran (#3782).
 - The zoo's HTTP transport (`turbo-zoo fetch`, `InstallModel`, a
   server start that fetches a model by id) no longer waits without end
   on a host that accepts and then stops sending: resolving and

@@ -35,6 +35,7 @@ pub mod postag;
 pub mod qa;
 pub mod recipe;
 pub mod reference;
+pub mod render;
 pub mod rotary;
 pub mod seal;
 pub mod sparse;

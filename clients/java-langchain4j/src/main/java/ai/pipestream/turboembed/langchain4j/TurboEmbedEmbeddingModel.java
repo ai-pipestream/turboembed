@@ -18,6 +18,7 @@ import inference.OpenInferenceGrpc.ModelInferRequest;
 import inference.OpenInferenceGrpc.ModelInferRequest.InferInputTensor;
 import inference.OpenInferenceGrpc.ModelInferResponse;
 import inference.OpenInferenceGrpc.ModelInferResponse.InferOutputTensor;
+import io.grpc.StatusRuntimeException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -210,8 +211,28 @@ public final class TurboEmbedEmbeddingModel implements EmbeddingModel, AutoClose
         long totalInputTokens = 0L;
         boolean sawInputTokens = false;
 
-        for (List<String> batch : BatchSupport.batches(texts, maxBatch)) {
-            ModelInferResponse resp = inferRemoteBatch(batch);
+        int limit = maxBatch;
+        boolean rereadDone = false;
+        for (int start = 0; start < texts.size(); ) {
+            List<String> batch = texts.subList(start, Math.min(texts.size(), start + limit));
+            ModelInferResponse resp;
+            try {
+                resp = inferRemoteBatch(batch);
+            } catch (StatusRuntimeException e) {
+                // A server-read limit may be stale after a narrower reload: re-read it once
+                // and retry this run cut to the new limit. A second refusal reaches the caller.
+                if (rereadDone || batch.size() <= 1 || !batchLimitResolver.canReread()
+                        || !BatchSupport.isCapacityRefusal(e)) {
+                    throw e;
+                }
+                rereadDone = true;
+                int fresh = batchLimitResolver.rereadMaxBatch();
+                if (fresh >= batch.size()) {
+                    throw e;
+                }
+                limit = fresh;
+                continue;
+            }
             if (resp.getOutputsCount() == 0 || resp.getRawOutputContentsCount() == 0) {
                 throw new IllegalStateException("ModelInfer response contained no output tensor");
             }
@@ -269,6 +290,7 @@ public final class TurboEmbedEmbeddingModel implements EmbeddingModel, AutoClose
                 totalInputTokens += rawTokens;
                 sawInputTokens = true;
             }
+            start += batch.size();
         }
         return sawInputTokens
                 ? Response.from(embeddings, new TokenUsage((int) totalInputTokens))
