@@ -179,6 +179,7 @@ impl Annotator for QueryTimeAnnotator {
                         || crate::spanish_clock::spaced_hour(text, starts, ends, idx)
                         || crate::clock_window::spelled_meridiem_hour(text, starts, ends, idx)
                         || crate::spanish_clock::joined_hour(tok)
+                        || (has_digit && crate::clock_window::dotted_hour(tok))
                         || crate::spanish_clock::glued_hour_unit(tok)
                         || crate::spanish_clock::hour_unit_half(text, starts, ends, idx)
                         || crate::spanish_clock::clock_half(text, starts, ends, idx, sole_english)

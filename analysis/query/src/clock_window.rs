@@ -330,6 +330,22 @@ pub(crate) fn split_before_cues<'t>(
     out
 }
 
+/// A dotted clock said in digits: `15.30`, the shape the grammar's
+/// bare_dot accepts (one or two hour digits, a dot, exactly two minute
+/// digits, both within range). Opens the window for the clock a spelled
+/// percent would otherwise swallow.
+pub(crate) fn dotted_hour(tok: &str) -> bool {
+    let Some((h, m)) = tok.split_once('.') else { return false };
+    if h.is_empty() || h.len() > 2 || m.len() != 2 || !h.bytes().chain(m.bytes()).all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    let (h, m): (i64, i64) = match (h.parse(), m.parse()) {
+        (Ok(h), Ok(m)) => (h, m),
+        _ => return false,
+    };
+    h <= 23 && m <= 59
+}
+
 /// Use the day as a trigger so the window can reach both the clock
 /// article and the whole date in `a las 6 del treinta y uno de mayo`.
 /// A bare `de` needs a month, since `de dos dosis` is a count.
