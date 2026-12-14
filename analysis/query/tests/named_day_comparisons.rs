@@ -54,6 +54,10 @@ fn a_joined_negation_keeps_the_named_boundary() {
     for lang in ["en", "es"] {
         let a = analyzer(lang);
         for (text, start) in [
+            ("no less than 0 days from today", "2026-07-14T00:00"),
+            ("no menos de 0 días a partir de hoy", "2026-07-14T00:00"),
+            ("no less than 1 day from today", "2026-07-15T00:00"),
+            ("no menos de 1 día a partir de hoy", "2026-07-15T00:00"),
             ("no less than 3 days from today", "2026-07-17T00:00"),
             ("no menos de 3 días a partir de hoy", "2026-07-17T00:00"),
             ("no less than 3 days after christmas", "2026-12-28T00:00"),
@@ -103,8 +107,13 @@ fn an_empty_clock_window_does_not_expose_the_day_inside() {
 fn a_joined_negation_before_a_day_includes_the_moved_day() {
     for lang in ["en", "es"] {
         let a = analyzer(lang);
-        for text in ["no less than 3 days before christmas", "no menos de 3 días antes de navidad"] {
-            let expected = (QueryComparisonOp::Lt, None, Some(at("2026-12-23T00:00")), true, false);
+        for (text, end) in [
+            ("no less than 3 days before christmas", "2026-12-23T00:00"),
+            ("no menos de 3 días antes de navidad", "2026-12-23T00:00"),
+            ("no less than 1 day before christmas", "2026-12-25T00:00"),
+            ("no menos de 1 día antes de navidad", "2026-12-25T00:00"),
+        ] {
+            let expected = (QueryComparisonOp::Lt, None, Some(at(end)), true, false);
             assert_eq!(bounds(&a, text), expected);
             for sep in ["\u{2060}", "\u{feff}"] {
                 assert_eq!(bounds(&a, &text.replacen(' ', sep, 1)), expected);
