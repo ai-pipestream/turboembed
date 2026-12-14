@@ -51,6 +51,7 @@ fn a_shared_unit_length_moving_an_unread_day_is_refused() {
             ("1,5 week na vandaag", "1,5", "vandaag"),
             ("1,5 WEEK NA VANDAAG", "1,5", "VANDAAG"),
             ("1,5 week  na vandaag", "1,5", "vandaag"),
+            ("1,5 week\nna vandaag", "1,5", "vandaag"),
             ("1.5 week na vandaag", "1.5", "vandaag"),
             ("1,5 week voor vandaag", "1,5", "vandaag"),
             ("1,5 week na morgen", "1,5", "morgen"),
@@ -89,9 +90,8 @@ fn a_comparison_before_the_length_is_read_whole_or_refused_whole() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// A length alone, one moving a word that is no day, one on the line
-/// before its relation in a profile with no Dutch grammar, and a whole
-/// length read as before.
+/// A length alone, one moving a word that is no day, and a whole length
+/// read as before.
 #[test]
 fn a_length_moving_no_unread_day_is_unchanged() {
     let mut failures = Vec::new();
@@ -101,11 +101,7 @@ fn a_length_moving_no_unread_day_is_unchanged() {
             ("1,5 week", vec![("1,5 week", None, None)]),
             ("1.5 weeks after the meeting", vec![("1.5 weeks", None, None)]),
             ("1,5 week na de vergadering", vec![("1,5 week", None, None)]),
-            ("1,5 week\nna vandaag", vec![("1,5 week", None, None)]),
         ] {
-            if language == "nl" && query.contains('\n') {
-                continue;
-            }
             let (got, _) = rows(&analyzer, query);
             let got = got.iter().map(|(s, _, a, b)| (s.as_str(), *a, *b)).collect::<Vec<_>>();
             if got != want {
