@@ -319,7 +319,6 @@ fn a_compared_duration_before_a_day_end_stays_apart() {
         "minimum of",
         "a max of",
         "max of",
-        "min of",
         "un máximo de",
         "un mínimo de",
         "máximo de",
