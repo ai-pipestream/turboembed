@@ -88,3 +88,39 @@ fn a_unit_of_a_known_time_reads_the_time_alone() {
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
+
+/// `la semana de hoy` is this week: before `hoy` the unit is the reference's
+/// own, read as one filter. Before another day word the unit keeps its
+/// reading beside the day's (`la semana de mañana`).
+#[test]
+fn a_unit_of_a_day_word_keeps_the_reference_s() {
+    let mut misses = Vec::new();
+    for lang in ["en", "es"] {
+        let analyzer = analyzer(lang);
+        for (query, want) in [
+            ("la semana de hoy", vec![("semana de hoy", "2026-07-13", "2026-07-20")]),
+            ("La Semana De Hoy", vec![("Semana De Hoy", "2026-07-13", "2026-07-20")]),
+            ("noticias de la semana de hoy", vec![("semana de hoy", "2026-07-13", "2026-07-20")]),
+            ("el mes de hoy", vec![("mes de hoy", "2026-07-01", "2026-08-01")]),
+            ("el año de hoy", vec![("año de hoy", "2026-01-01", "2027-01-01")]),
+            (
+                "la semana de mañana",
+                vec![("semana", "2026-07-13", "2026-07-20"), ("mañana", "2026-07-15", "2026-07-16")],
+            ),
+            ("la semana de ayer", vec![("semana", "2026-07-13", "2026-07-20"), ("ayer", "2026-07-13", "2026-07-14")]),
+            (
+                "el mes de pasado mañana",
+                vec![("mes", "2026-07-01", "2026-08-01"), ("pasado mañana", "2026-07-16", "2026-07-17")],
+            ),
+            // A date after `de` keeps its own reading.
+            ("la semana del 20 de julio", vec![("la semana del 20 de julio", "2026-07-20", "2026-07-27")]),
+        ] {
+            let want: Vec<_> = want.into_iter().map(|(s, a, b)| (s.to_owned(), day(a), day(b))).collect();
+            let got = temporal(&analyzer, query);
+            if got != want {
+                misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
