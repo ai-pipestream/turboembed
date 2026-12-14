@@ -18,15 +18,14 @@ use super::{
     MONTHD, PARTD, PERIOD, RANGE, RELW, TO, TPOINT, TRANGE, UNIT, YEAR,
 };
 
-/// Whether an approximate cue fronts a range whose last operand is a
-/// fully invalid ISO date (`cerca de la 2026-13-01`): month 13 or day 0
-/// never resolves, and keeping the coarser fallback would match a whole
-/// year. The look-back reaches the cue through `de`/`del` and the
-/// articles `la`/`las`/`el`/`los`/`lo`, so the article form refuses like
-/// the direct one. A valid date, a partial date, and a lenient day the
-/// calendar rolls (`2026-02-30`, kept as a day-grain date) are not this
-/// shape.
-pub(super) fn approx_invalid_iso(ctx: &Ctx<'_>, node: &Node) -> bool {
+/// Whether a promoting cue fronts a range over a fully invalid ISO
+/// date: an approximate cue (`cerca de`, `alrededor de`) or a
+/// since/start cue (`desde`, `a partir de`), reached through the
+/// articles and `de`/`del`. The date never resolves, and keeping the
+/// coarser fallback would match a whole year. A valid date, a partial
+/// date, and a lenient day the calendar rolls (`2026-02-30`, a
+/// day-grain point) are not this shape.
+pub(super) fn cued_invalid_iso(ctx: &Ctx<'_>, node: &Node) -> bool {
     let mut at = ctx.start;
     let cue = loop {
         if at == 0 {
@@ -44,9 +43,16 @@ pub(super) fn approx_invalid_iso(ctx: &Ctx<'_>, node: &Node) -> bool {
             at -= 1;
             continue;
         }
-        break word.eq_ignore_ascii_case("cerca") || word.eq_ignore_ascii_case("alrededor");
+        break word.eq_ignore_ascii_case("cerca")
+            || word.eq_ignore_ascii_case("alrededor")
+            || word.eq_ignore_ascii_case("desde")
+            || (word.eq_ignore_ascii_case("partir") && at >= 2 && ctx.word(at - 2).eq_ignore_ascii_case("a"));
     };
-    if !cue {
+    let relational = ctx.word(ctx.start).eq_ignore_ascii_case("desde")
+        || (ctx.start >= 2
+            && ctx.word(ctx.start - 1).eq_ignore_ascii_case("partir")
+            && ctx.word(ctx.start - 2).eq_ignore_ascii_case("a"));
+    if !cue && !relational {
         return false;
     }
     if !matches!(tval(ctx, &node.value), Some(TimeValue::Range { .. })) {
