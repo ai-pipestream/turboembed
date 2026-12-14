@@ -2,6 +2,8 @@
 //! and containment spines, KB entity linking, and relational cue widening) for
 //! [`crate::OnePassQueryAnalyzer`] (`#2339`).
 
+mod places;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -37,15 +39,7 @@ pub(crate) fn build_structured_filters(
         let value_span = f.span;
         match &f.kind {
             FilterKind::Temporal(t) => {
-                // A prior mention owns its cue. A place like Como can itself
-                // be part of a comparison, so resolve it after widening.
-                let floor = base
-                    .filters
-                    .iter()
-                    .filter(|o| !matches!(o.kind, FilterKind::Place(_)) && o.span.end <= value_span.start)
-                    .map(|o| o.span.end)
-                    .max();
-                let free = floor.map_or(0, |floor| src_tokens.partition_point(|token| token.start < floor));
+                let free = places::cue_start(src, &src_tokens, base, value_span);
                 let (span, value_span, comparison, adjusted) =
                     enrich_temporal(src, &src_tokens[free..], value_span, t.clone());
                 out.push(StructuredFilterPlan {
@@ -88,7 +82,7 @@ pub(crate) fn build_structured_filters(
                 });
             }
             FilterKind::Place(p) => {
-                let span = widen_place_preposition(src, &src_tokens, value_span);
+                let span = places::widen_place_preposition(src, &src_tokens, value_span);
                 let (bbox, spine_path) = lookup_place_geo(doc, value_span, p);
                 out.push(StructuredFilterPlan {
                     span,
@@ -486,15 +480,6 @@ pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Sp
         return (Span::new(at as u32, val_span.end), op);
     }
     (val_span, QueryComparisonOp::Eq)
-}
-
-fn widen_place_preposition(src: &str, toks: &[Span], val_span: Span) -> Span {
-    if let (Some((sp1, w1)), _, _) = prev_tokens(src, toks, val_span.start)
-        && matches!(w1.to_ascii_lowercase().as_str(), "in" | "at" | "near" | "around" | "within")
-    {
-        return Span::new(sp1.start, val_span.end);
-    }
-    val_span
 }
 
 fn convert_money_ecb(
