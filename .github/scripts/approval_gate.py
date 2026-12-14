@@ -3,12 +3,13 @@
 
 A pull request may merge only when, at its current head:
   - base is main and it is not a draft
-  - 2+ distinct reviewers posted VERDICT: PASS (or DECISION: PASS) naming
-    that head (dependency fast lane: 1), from issue comments or reviews
+  - 2+ distinct trusted reviewers posted VERDICT: PASS (or DECISION: PASS, or
+    bare PASS <sha> after ROLE: REVIEWER) naming that head (dependency fast
+    lane: 1), from issue comments or non-dismissed reviews
   - no reviewer's latest verdict on that head is BLOCK
   - no counted reviewer authored a commit on the PR (commit author name,
-    login or email; ROLE: IMPLEMENTER (x) comments; a verdict that says it
-    pushed one of the PR's commits)
+    login or email; ROLE: IMPLEMENTER (x) in the PR body, comments or reviews;
+    a reviewer comment that says it pushed one of the PR's commits)
   - the latest STATUS: line is not IN_PROGRESS or NEEDS_REVIEW
 Aliases count as one reviewer: every codex-* label is one reviewer
 (codex), and fable / krick / krick-1 are one reviewer.
@@ -17,8 +18,9 @@ Dependency fast lane: Renovate or Dependabot author, a deps/*, renovate/*
 or dependabot/* branch, or a diff that touches only manifests and
 lockfiles. It needs 1 PASS at head and the same no-BLOCK and STATUS rules.
 
-Verdict formats (same as the merge-mager approved.py):
+Verdict formats:
   ROLE: REVIEWER (name), then Head: <sha> or COMMIT: <sha>, then VERDICT: PASS
+  ROLE: REVIEWER (name), then BLOCK <sha> (or BLOCK at <sha>)
   VERDICT: PASS (name) at <sha>
 
 Usage:
@@ -44,15 +46,37 @@ API = os.environ.get("GITHUB_API_URL", "https://api.github.com")
 CONTEXT = "approval-gate"
 
 ROLE_RE = re.compile(r"(?im)^ROLE:\s*REVIEWER\s*\(([^)]+)\)")
+REVIEWER_HEADER_RE = re.compile(r"(?im)^ROLE:\s*REVIEWER(?:\s+FINDINGS)?\s*\(([^,)]+)")
 IMPL_RE = re.compile(r"(?im)^ROLE:\s*IMPLEMENTER\s*\(([^)]+)\)")
 HEAD_RE = re.compile(r"(?im)^(?:Head|COMMIT):\s*\x60?([0-9a-f]{7,40})\x60?")
 VERDICT_LINE_RE = re.compile(
-    r"(?im)^(?:VERDICT|DECISION):\s*\**\s*(PASS|BLOCK)\b(?:\s*\(([^)]+)\))?(?:\s+(?:at|on)\s+\x60?([0-9a-f]{7,40})\x60?)?"
+    r"(?im)^(?:VERDICT|DECISION):\s*\**\s*(PASS|BLOCK)\b(?:\s*\(([^)]+)\))?(?:\s+(?:(?:at|on)\s+)?\x60?([0-9a-f]{7,40})\x60?)?"
+)
+BARE_VERDICT_RE = re.compile(
+    r"(?im)^(PASS|BLOCK)\s+(?:(?:at|on)\s+)?\x60?([0-9a-f]{7,40})\x60?\.?\s*$"
 )
 STATUS_RE = re.compile(r"(?im)^STATUS:\s*([A-Z_]+)")
-SHA_RE = re.compile(r"\b([0-9a-f]{7,40})\b")
-PUSHED_RE = re.compile(r"(?i)\bpushed\b[^\n]{0,80}?\x60?\b([0-9a-f]{7,40})\b")
+SELF_PUSH_RE = re.compile(
+    r"(?i)(?:^|[.,;:]\s*|\b(?:i|we|and|then)\s+(?:have\s+|just\s+|also\s+)?)pushed\b[^\n]{0,80}?\x60?\b([0-9a-f]{7,40})\b"
+)
 QUEUE_REF_RE = re.compile(r"gh-readonly-queue/[^/]+/pr-(\d+)-[0-9a-f]+$")
+
+TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+TRUSTED_BOTS = frozenset({"cursor[bot]"})
+VALID_REVIEW_STATES = frozenset({"APPROVED", "COMMENTED", "CHANGES_REQUESTED"})
+MERGE_GROUP_MAX_DEPTH = 100
+
+MERGE_QUEUE_HEAD_QUERY = """
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      mergeQueueEntry {
+        headCommit { oid }
+      }
+    }
+  }
+}
+"""
 
 ALIASES = {
     "fable": "krick",
@@ -121,6 +145,21 @@ def get_all(path: str) -> list:
     return out
 
 
+def graphql(query: str, variables: dict) -> dict:
+    resp, _ = request("POST", "graphql", {"query": query, "variables": variables})
+    if not isinstance(resp, dict) or resp.get("errors"):
+        raise RuntimeError(f"GraphQL error: {(resp or {}).get('errors')}")
+    return resp.get("data") or {}
+
+
+def is_trusted_author(item: dict) -> bool:
+    assoc = (item.get("author_association") or "").upper()
+    if assoc in TRUSTED_ASSOCIATIONS:
+        return True
+    user = item.get("user") or {}
+    return user.get("type") == "Bot" and (user.get("login") or "").lower() in TRUSTED_BOTS
+
+
 def normalize_reviewer(name: str) -> str:
     n = " ".join(name.strip().lower().split())
     if n in ALIASES:
@@ -137,14 +176,22 @@ def sha_matches(head: str, candidate: str | None) -> bool:
     return head.lower().startswith(candidate.lower())
 
 
-def body_mentions_head(head: str, body: str) -> bool:
-    return any(sha_matches(head, s) for s in SHA_RE.findall(body))
+def non_quoted_lines(body: str):
+    in_fence = False
+    for line in body.splitlines():
+        stripped = line.lstrip()
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            in_fence = not in_fence
+            continue
+        if in_fence or stripped.startswith(">"):
+            continue
+        yield line
 
 
 def parse_verdicts(body: str):
     role = None
     head_sha = None
-    for line in body.splitlines():
+    for line in non_quoted_lines(body):
         rm = ROLE_RE.match(line)
         if rm:
             role = rm.group(1).strip()
@@ -154,11 +201,23 @@ def parse_verdicts(body: str):
             head_sha = hm.group(1)
             continue
         vm = VERDICT_LINE_RE.match(line)
-        if not vm:
+        if vm:
+            rev = (vm.group(2) or role or "").strip()
+            if rev:
+                yield vm.group(1).upper(), rev, vm.group(3) or head_sha
             continue
-        rev = (vm.group(2) or role or "").strip()
-        if rev:
-            yield vm.group(1).upper(), rev, vm.group(3) or head_sha
+        if role:
+            bm = BARE_VERDICT_RE.match(line)
+            if bm:
+                yield bm.group(1).upper(), role, bm.group(2)
+
+
+def claimed_pushed_commit(body: str, commit_shas: list[str]) -> bool:
+    for line in non_quoted_lines(body):
+        for pm in SELF_PUSH_RE.finditer(line):
+            if any(sha_matches(s, pm.group(1)) for s in commit_shas):
+                return True
+    return False
 
 
 def is_dependency_pr(pr: dict, files: list[str]) -> bool:
@@ -166,9 +225,19 @@ def is_dependency_pr(pr: dict, files: list[str]) -> bool:
     branch = (pr.get("head") or {}).get("ref") or ""
     if login in DEP_AUTHORS or branch.startswith(DEP_BRANCH_PREFIXES):
         return True
+    changed = pr.get("changed_files")
+    if isinstance(changed, int) and changed > len(files):
+        return False
     return bool(files) and all(
         os.path.basename(f) in MANIFESTS or MANIFEST_RE.match(os.path.basename(f)) for f in files
     )
+
+
+def merge_queue_head_sha(n: int) -> str | None:
+    owner, name = REPO.split("/", 1)
+    data = graphql(MERGE_QUEUE_HEAD_QUERY, {"owner": owner, "name": name, "number": n})
+    entry = ((data.get("repository") or {}).get("pullRequest") or {}).get("mergeQueueEntry")
+    return ((entry or {}).get("headCommit") or {}).get("oid")
 
 
 def analyze(n: int, head: str | None = None) -> dict:
@@ -177,13 +246,25 @@ def analyze(n: int, head: str | None = None) -> dict:
     head = (head or live_head).lower()
     if len(head) >= 7 and live_head.startswith(head):
         head = live_head
+
     events = []
     for c in get_all(f"repos/{REPO}/issues/{n}/comments"):
-        events.append((c["created_at"], c.get("body") or ""))
+        if not is_trusted_author(c):
+            continue
+        body = c.get("body") or ""
+        if body.strip():
+            sort_ts = c.get("updated_at") or c["created_at"]
+            events.append((sort_ts, c["created_at"], c.get("id", 0), body))
     for r in get_all(f"repos/{REPO}/pulls/{n}/reviews"):
-        if (r.get("body") or "").strip():
-            events.append((r["submitted_at"], r["body"]))
-    events.sort(key=lambda e: e[0])
+        if not is_trusted_author(r):
+            continue
+        if r.get("state") not in VALID_REVIEW_STATES:
+            continue
+        body = r.get("body") or ""
+        if body.strip():
+            submitted = r.get("submitted_at") or ""
+            events.append((submitted, submitted, r.get("id", 0), body))
+    events.sort(key=lambda e: (e[0], e[1], e[2]))
 
     commits = get_all(f"repos/{REPO}/pulls/{n}/commits")
     commit_shas = [c["sha"] for c in commits]
@@ -193,28 +274,41 @@ def analyze(n: int, head: str | None = None) -> dict:
         for who in ((c.get("author") or {}).get("login"), ca.get("name"), ca.get("email")):
             if who:
                 authors.add(normalize_reviewer(who))
+    for line in non_quoted_lines(pr.get("body") or ""):
+        im = IMPL_RE.match(line)
+        if im:
+            authors.add(normalize_reviewer(im.group(1)))
+
     files = [f["filename"] for f in get_all(f"repos/{REPO}/pulls/{n}/files")]
 
     latest: dict[str, tuple] = {}
     last_status = ""
-    for created, body in events:
-        for sm in STATUS_RE.finditer(body):
-            last_status = sm.group(1).upper()
-        for im in IMPL_RE.finditer(body):
-            authors.add(normalize_reviewer(im.group(1)))
-        for kind, raw, sha in parse_verdicts(body):
-            on_head = sha_matches(head, sha) if sha else body_mentions_head(head, body)
+    for sort_ts, _created, _eid, body in events:
+        for line in non_quoted_lines(body):
+            sm = STATUS_RE.match(line)
+            if sm:
+                last_status = sm.group(1).upper()
+            im = IMPL_RE.match(line)
+            if im:
+                authors.add(normalize_reviewer(im.group(1)))
+
+        verdicts = list(parse_verdicts(body))
+        for kind, raw, sha in verdicts:
+            if not sha_matches(head, sha):
+                continue
             rev = normalize_reviewer(raw)
-            latest[rev] = (kind, on_head, created, raw)
-            # A reviewer that says it pushed one of this PR's commits authored it.
-            for pm in PUSHED_RE.finditer(body):
-                if any(sha_matches(s, pm.group(1)) for s in commit_shas):
-                    authors.add(rev)
+            latest[rev] = (kind, sort_ts, raw)
+
+        if claimed_pushed_commit(body, commit_shas):
+            for line in non_quoted_lines(body):
+                hm = REVIEWER_HEADER_RE.match(line)
+                if hm:
+                    authors.add(normalize_reviewer(hm.group(1)))
+            for _kind, raw, _sha in verdicts:
+                authors.add(normalize_reviewer(raw))
 
     passes, blocks, self_passes = [], [], []
-    for rev, (kind, on_head, _t, raw) in latest.items():
-        if not on_head:
-            continue
+    for rev, (kind, _t, raw) in latest.items():
         if kind == "BLOCK":
             blocks.append(raw)
         elif rev in authors:
@@ -232,6 +326,11 @@ def analyze(n: int, head: str | None = None) -> dict:
         reasons.append("draft")
     if base != "main":
         reasons.append(f"base is {base}, not main")
+    expected_commits = pr.get("commits")
+    if isinstance(expected_commits, int) and expected_commits > len(commits):
+        reasons.append(
+            f"PR has {expected_commits} commits, only {len(commits)} returned; cannot verify commit authors"
+        )
     if len(passes) < need:
         reasons.append(f"{len(passes)} counted PASS at {head[:9]}, need {need}")
     if blocks:
@@ -266,13 +365,25 @@ def post_status(sha: str, ok: bool, text: str):
 def merge_group_prs(event: dict) -> list[tuple[int, str]]:
     """(PR number, PR head sha) for every PR stacked in a merge group."""
     mg = event["merge_group"]
+    base_sha = mg["base_sha"]
+    cur = mg["head_sha"]
     found: list[tuple[int, str]] = []
-    cmp = get(f"repos/{REPO}/compare/{mg['base_sha']}...{mg['head_sha']}")
-    for c in cmp.get("commits") or []:
+    seen: set[str] = set()
+    for _ in range(MERGE_GROUP_MAX_DEPTH):
+        if not cur or cur == base_sha or cur in seen:
+            break
+        seen.add(cur)
+        c = get(f"repos/{REPO}/commits/{cur}")
         parents = c.get("parents") or []
         m = re.match(r"Merge pull request #(\d+) ", (c.get("commit") or {}).get("message") or "")
         if m and len(parents) == 2:
             found.append((int(m.group(1)), parents[1]["sha"]))
+        cur = parents[0]["sha"] if parents else ""
+    else:
+        raise RuntimeError(
+            f"merge group first-parent chain exceeded {MERGE_GROUP_MAX_DEPTH} commits before base {base_sha[:9]}"
+        )
+    found.reverse()
     if not found:
         m = QUEUE_REF_RE.search(mg.get("head_ref") or "")
         if m:
@@ -294,7 +405,13 @@ def main(argv: list[str]) -> int:
             event = json.load(f)
         if "--merge-group" in argv:
             status_sha = event["merge_group"]["head_sha"]
-            checks = merge_group_prs(event)
+            try:
+                checks = merge_group_prs(event)
+            except RuntimeError as e:
+                print(f"approval-gate: {e}", file=sys.stderr)
+                if want_status:
+                    post_status(status_sha, False, str(e))
+                return 1
             if not checks:
                 print("approval-gate: the merge group maps to no pull request", file=sys.stderr)
                 if want_status:
@@ -319,7 +436,13 @@ def main(argv: list[str]) -> int:
         with open(out, "a") as f:
             f.write("### approval-gate\n\n" + "\n".join(f"- {line}" for line in lines) + "\n")
     if want_status:
-        post_status(status_sha or results[0]["head"], ok, "; ".join(lines))
+        text = "; ".join(lines)
+        target_sha = status_sha or results[0]["head"]
+        post_status(target_sha, ok, text)
+        if not ok and status_sha is None:
+            queue_sha = merge_queue_head_sha(results[0]["number"])
+            if queue_sha and queue_sha != target_sha:
+                post_status(queue_sha, False, text)
     return 0 if ok else 1
 
 
