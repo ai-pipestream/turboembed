@@ -27,8 +27,11 @@ and core library tests.
 
 Merge groups use `TURBO_CI_MERGE` for `lint`, `bench-throughput`,
 `gate-tests` and `check`. An unset variable sends them to `TURBO_CI_LINUX`,
-the pool for hourly builds and trusted PR tests. Hosted Ubuntu handles
-these jobs when both variables are unset. See the
+the pool for hourly builds. Hosted Ubuntu handles these jobs when both
+variables are unset.
+
+PR test, fuzz and feature jobs use hosted Ubuntu. Set `TURBO_CI_PR` to
+select a separate pool for same-repository PRs. Fork PRs stay hosted. See the
 [runner setup](../.github/runner/README.md) for pool labels and the extra
 tools needed to self-host `proto` and `backends-linux`.
 

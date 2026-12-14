@@ -163,7 +163,7 @@ impl SinkForwarder {
             t.check()?;
         }
         if let Some(sp) = &search_projection {
-            sp.on.check()?;
+            sp.check()?;
         }
         let (tx, rx) = mpsc::channel(config.max_queue_items);
         let rx = Arc::new(Mutex::new(rx));
@@ -205,7 +205,8 @@ impl SinkForwarder {
         graph: Vec<u8>,
         binding: Option<&InputBinding>,
     ) -> Result<bool, Failure> {
-        let item = document::graph_item(doc_id, graph, self.typed, self.search_projection, &self.pii_output, binding);
+        let item =
+            document::graph_item(doc_id, graph, self.typed, self.search_projection.as_ref(), &self.pii_output, binding);
         self.offer_item(doc_id, item)
     }
 
@@ -224,7 +225,7 @@ impl SinkForwarder {
             exported,
             doc,
             self.typed,
-            self.search_projection,
+            self.search_projection.as_ref(),
             &self.pii_output,
             binding,
         );

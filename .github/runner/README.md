@@ -1,12 +1,23 @@
 # Self-hosted CI runner
 
-Trusted pull requests can send their selected Rust tests to self-hosted
-runners by setting the repository variable `TURBO_CI_LINUX` to their labels.
+The hourly build uses `TURBO_CI_LINUX` for `lint`, `bench-throughput`,
+`gate-tests`, `check`, `test`, `fuzz` and `features`. Without this variable
+these jobs run on hosted Ubuntu.
 
     gh variable set TURBO_CI_LINUX --body '["self-hosted", "turbo-ci"]'
 
-The hourly run uses this pool for `lint`, `bench-throughput`, `gate-tests`,
-`check`, test, fuzz and feature jobs.
+## Pull request tests
+
+Pull requests run `test`, `fuzz` and `features` on hosted Ubuntu by default.
+This keeps bursts of PR builds off the hourly and merge queue runners.
+To use a separate pool for same-repository PRs, bring runners online with
+a distinct label such as `turbo-pr` before setting the variable. Keep that
+label off the hourly, merge queue and device runners.
+
+    gh variable set TURBO_CI_PR --body '["self-hosted", "turbo-pr"]'
+
+Fork PRs stay on hosted Ubuntu. Use `gh variable delete TURBO_CI_PR` to
+return same-repository PRs to hosted Ubuntu.
 
 ## Reserving runners for the merge queue
 

@@ -33,8 +33,10 @@ pub use precision::{HybridPrecision, PrecisionCandidate, PrecisionCandidates, Pr
 pub use precision_eval::{FalsePositive, PrecisionEvaluation, PrecisionMetrics};
 pub use precision_evidence::precision_evidence;
 pub use profile::StageProfile;
+pub use runs::BatchRunTelemetry;
 pub use schema::{Decode, ExtractionSchema, MAX_LABELS};
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 pub use subwords::GlinerSubwords;
 use turbo::{deberta::Encoder, sentencepiece::SentencePiece};
 use turbo_analysis::ModelRef;
@@ -58,6 +60,7 @@ pub struct Model {
     checkpoint_sha256: Option<String>,
     calibrated_projection_sha256: Option<String>,
     lora: Option<lora::State>,
+    batch_telemetry: Mutex<BatchRunTelemetry>,
 }
 /// Where the encoder runs: the CPU encoder itself, or a core bundle through
 /// the backend table on any device (device.rs).
@@ -150,6 +153,7 @@ impl Model {
             checkpoint_sha256: None,
             calibrated_projection_sha256: None,
             lora: None,
+            batch_telemetry: Mutex::new(BatchRunTelemetry::default()),
         })
     }
     /// The same model with `sessions` encoder sessions on its core bundle,
@@ -232,6 +236,16 @@ impl Model {
             Backend::Cpu(_) => Vec::new(),
             Backend::Table(t, _) => t.session_statuses(),
         }
+    }
+
+    /// Multi-document batch run failures recorded before per-document retry,
+    /// counted since this model was loaded; nothing resets them.
+    pub fn batch_run_telemetry(&self) -> BatchRunTelemetry {
+        self.batch_telemetry.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    pub(crate) fn record_batch_run_failure(&self, error: &str) {
+        self.batch_telemetry.lock().unwrap_or_else(PoisonError::into_inner).record(error);
     }
 
     /// Where the recurrent word-level BiLSTM runs.
