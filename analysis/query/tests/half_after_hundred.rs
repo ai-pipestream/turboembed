@@ -74,19 +74,29 @@ fn a_half_after_a_hundred_has_no_reading_outside_money() {
         ("en", "two hundred and a half kilometers", free("two hundred half kilometers")),
         ("en", "a hundred and half kilometers", free("hundred half kilometers")),
         ("en", "a hundred and one half kilometers", free("hundred one half kilometers")),
+        ("en", "a hundred and one-half kilometers", free("hundred one half kilometers")),
         ("en", "a thousand and a half meters", free("thousand half meters")),
         ("en", "one hundred and a half percent", free("one hundred half percent")),
         ("en", "more than a hundred and a half kilometers", free("hundred half kilometers")),
         ("en", "a hundred and a half days", free("hundred half days")),
+        ("en", "a hundred and one-half days", free("hundred one half days")),
         ("en", "a hundred and a half hours", free("hundred half hours")),
         ("nl", "honderd en een half kilometer", free("honderd half kilometer")),
+        ("nl", "tweehonderd en een half kilometer", free("tweehonderd half kilometer")),
         ("nl", "duizend en een half meter", free("duizend half meter")),
+        ("nl", "tweeduizend en een half meter", free("tweeduizend half meter")),
+        ("nl", "honderdduizend en een half meter", free("honderdduizend half meter")),
         ("nl", "honderd en een half uur", free("honderd half uur")),
+        ("nl", "tweehonderd en een half uur", free("tweehonderd half uur")),
+        ("nl", "honderd en een halve dag", free("honderd halve dag")),
+        ("nl", "honderd en een halve uur", free("honderd halve uur")),
+        ("nl", "tweehonderd en een halve dag", free("tweehonderd halve dag")),
         ("nl", "over honderd en een half dag", free("honderd half dag")),
         ("es", "ciento y medio kilómetros", free("ciento medio kilómetros")),
         ("es", "mil y medio kilómetros", free("mil medio kilómetros")),
         // Money already has none.
         ("en", "a hundred and a half dollars", free("hundred half dollars")),
+        ("nl", "tweehonderd en een half euro", free("tweehonderd half euro")),
     ]);
 }
 
@@ -108,6 +118,7 @@ fn a_half_after_a_million_a_count_or_digits_keeps_its_reading() {
         ("en", "three and a half kilometers", one("three and a half kilometers", Eq, "quantity 3.5 km")),
         ("en", "5 and a half kilometers", one("5 and a half kilometers", Eq, "quantity 5.5 km")),
         ("en", "100 and a half kilometers", one("100 and a half kilometers", Eq, "quantity 100.5 km")),
+        ("en", "1,000 and a half meters", one("1,000 and a half meters", Eq, "quantity 1000.5 m")),
         ("en", "a hundred and fifty kilometers", one("a hundred and fifty kilometers", Eq, "quantity 150 km")),
         ("en", "three and a half days", one("three and a half days", Eq, "length Some(302400000)")),
     ]);

@@ -252,16 +252,23 @@ pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candid
     candidates.retain(|(_, filter)| !refused.iter().any(|r| r.contains(filter.span)));
 }
 
+/// A half word in the English, Spanish or Dutch number grammars: `half`,
+/// `halve`, `medio`, `media`.
+fn is_half_word(lower: &str) -> bool {
+    matches!(lower, "half" | "halve" | "medio" | "media")
+}
+
 /// Whether the words in `span` hold a half right after a hundred or a
 /// thousand: `a hundred and a half`, `a thousand and one half`, `honderd
-/// en een half`, `ciento y medio`. The half may be half of the hundred
-/// (`ciento y medio` is 150), so the amount has no reading.
+/// en een half`, `honderd en een halve`, `tweehonderd en een half`,
+/// `ciento y medio`. The half may be half of the hundred (`ciento y
+/// medio` is 150), so the amount has no reading.
 fn half_after_hundred(src: &str, toks: &[Span], span: Span) -> bool {
     let first = toks.partition_point(|t| t.end <= span.start);
     let end = toks.partition_point(|t| t.start < span.end);
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
     (first..end).any(|k| {
-        if !is(k, |w| matches!(w, "half" | "medio" | "media")) {
+        if !is(k, is_half_word) {
             return false;
         }
         let counted = k.checked_sub(1).filter(|&a| is(a, |w| matches!(w, "a" | "one" | "een" | "één")));
@@ -275,10 +282,9 @@ fn half_after_hundred(src: &str, toks: &[Span], span: Span) -> bool {
 /// [`half_after_hundred`].
 pub(super) fn drop_hundred_halves(doc: &Document, filters: &mut Vec<QueryFilter>) {
     let src = doc.source();
-    if !filters
-        .iter()
-        .any(|f| f.surface.split_whitespace().any(|w| with_lowercase(w, |w| matches!(w, "half" | "medio" | "media"))))
-    {
+    if !filters.iter().any(|f| {
+        f.surface.split(|c: char| !c.is_alphabetic()).any(|w| !w.is_empty() && with_lowercase(w, is_half_word))
+    }) {
         return;
     }
     let toks = source_word_spans(doc);
@@ -291,12 +297,23 @@ fn digits_of(word: &str) -> impl Iterator<Item = u8> + '_ {
 }
 
 /// The power of ten of a hundred or a scale of the English, Spanish or
-/// Dutch number grammar: 2 for `hundred`, `cien`, `honderd`, 3 for
-/// `thousand`, `mil`, `duizend`.
+/// Dutch number grammar: 2 for `hundred`, `cien`, `honderd` and Dutch
+/// compounds ending in `honderd` (`tweehonderd`), 3 for `thousand`,
+/// `mil`, `duizend` and Dutch compounds ending in `duizend`
+/// (`tweeduizend`).
 fn scale_power(lower: &str) -> Option<i64> {
     [ENGLISH_UNITS.lexicon(), SPANISH_UNITS.lexicon(), DUTCH_UNITS.lexicon()]
         .into_iter()
         .find_map(|units| turbo_grammar::scale_power(units, lower))
+        .or_else(|| {
+            if lower.ends_with("honderd") {
+                Some(2)
+            } else if lower.ends_with("duizend") {
+                Some(3)
+            } else {
+                None
+            }
+        })
 }
 
 /// Whether word `w` is a hundred or a thousand, below a million: a half
