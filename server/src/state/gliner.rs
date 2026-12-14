@@ -180,9 +180,13 @@ fn load_on_device(
     };
     let read_back = match &loaded {
         LoadedPackage::Gliner(model) => Placement::from_gliner(rt, model, served.config.precision),
-        LoadedPackage::Gliner2(model) => {
-            Placement::from_relation(rt, model.session_placement(), served.config.precision)
-        }
+        LoadedPackage::Gliner2(model) => Placement::from_relation(
+            rt,
+            model.session_placement(),
+            model.recurrent_device(),
+            model.heads_device(),
+            served.config.precision,
+        ),
     };
     let placement = placement_result(&served.name, read_back)?;
     Ok((loaded, placement))
@@ -319,7 +323,13 @@ mod tests {
             compute_dtype: turbo::TURBO_DTYPE_F32,
             max_seq: 32,
         };
-        let result = Placement::from_relation(&rt, Some(&session), session.precision);
+        let result = Placement::from_relation(
+            &rt,
+            Some(&session),
+            turbo::device::Device::Cpu,
+            turbo::device::Device::Cpu,
+            session.precision,
+        );
         let err = placement_result("fixture", result).unwrap_err();
         let rpc = err.to_status();
         assert_eq!(rpc.code(), tonic::Code::Internal);

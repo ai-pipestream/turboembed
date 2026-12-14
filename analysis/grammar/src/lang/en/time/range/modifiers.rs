@@ -350,7 +350,13 @@ pub(in crate::lang) fn b_date_moded(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// week`, said of the reference's own period, stops at the reference.
 pub(super) fn portion(c: &Ctx<'_>, v: &Value, portion: Portion, clip: bool) -> Option<Value> {
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
-    if !modifier.is_none() || !point.shift.is_zero() || point.date == DateSpec::None || point.time != TimeOfDay::None {
+    if !modifier.is_none() || point.date == DateSpec::None || point.time != TimeOfDay::None {
+        return None;
+    }
+    // A shifted day still has an end: `the end of 3 days from today`.
+    // A clipped end (`later`) and a shifted week, month or year are
+    // not that end, and no other portion takes a shifted point.
+    if !point.shift.is_zero() && !(portion == Portion::End && !clip && point.date.is_day()) {
         return None;
     }
     // `later in today` is the day's second half.
@@ -450,15 +456,19 @@ fn part_of_day_follows(c: &Ctx<'_>) -> bool {
     is_part_word(c.word(i))
 }
 
-/// `end of the day tomorrow`, `eod on monday`: the end of the day named
-/// after it, as `end of tomorrow` is. A week or a month after it stays a
-/// mention of its own, and a day followed by a part of the day (`monday
-/// morning`) stays paired with that part.
+/// `end of the day tomorrow`, `eod on monday`, `end of the day 3 days
+/// from today`: the end of the day named after it, as `end of tomorrow`
+/// is. A week or a month after it stays a mention of its own, and a day
+/// followed by a part of the day (`monday morning`) stays paired with
+/// that part.
 pub(in crate::lang) fn b_end_of_day_date(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if part_of_day_follows(c) {
         return None;
     }
-    date_of(c, v.last()?).filter(|d| d.is_day())?;
+    let (point, modifier) = any_point(c, v.last()?)?;
+    if !modifier.is_none() || point.time != TimeOfDay::None || !point.date.is_day() {
+        return None;
+    }
     b_end(v, c)
 }
 
@@ -466,7 +476,9 @@ pub(in crate::lang) fn b_end_of_day_date(v: &[Value], c: &Ctx<'_>) -> Option<Val
 /// end of a day alone is its last second (`end of tomorrow`), which is no
 /// late part. A longer period keeps its end portion: `late july`.
 pub(in crate::lang) fn b_late(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let day = date_of(c, v.last()?).is_some_and(|d| d.is_day());
+    // A shifted day is still a day here. Sending it to `b_end` would
+    // read `late 3 days from today` as that day's last second.
+    let day = any_point(c, v.last()?).is_some_and(|(p, m)| m.is_none() && p.time == TimeOfDay::None && p.date.is_day());
     if day { b_later(v, c) } else { b_end(v, c) }
 }
 
@@ -477,7 +489,7 @@ pub(in crate::lang) fn b_eoy(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 /// What a cue before a moved point reads: `more than` bounds the shifted
 /// day without it, `no less than` bounds it with it, and `less than` is
-/// the span between the point and the shifted day.
+/// the days strictly between the point and the shifted day.
 #[derive(Clone, Copy)]
 pub(super) enum Shift {
     More,
@@ -488,8 +500,7 @@ pub(super) enum Shift {
 /// `more than 2 weeks before today`: before the shifted day; `no less than
 /// 3 days after christmas`: the shifted day or later; `less than 3 days
 /// after tomorrow` and `less than 3 days before christmas`: the days
-/// between the point and the shifted day, the point's own day on the side
-/// it is on.
+/// between the point and the shifted day, neither of them included.
 pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], cue: Shift, after: bool) -> Option<Value> {
     let d = duration_of(c, &v[0])?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
@@ -503,10 +514,7 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], cue: Shift, after: bool) -> Opti
         (Shift::More, false) => Relation::Before,
         (Shift::NoLess, true) => Relation::Since,
         (Shift::NoLess, false) => Relation::Until,
-        (Shift::Less, _) => {
-            let start = if after { point } else { moved };
-            return emit(c, TimeValue::range(Range::For { start, length: d }));
-        }
+        (Shift::Less, _) => return emit(c, TimeValue::range(Range::Toward { point, length: shift })),
     };
     emit(c, TimeValue::Point { point: moved, modifier: Modifier::relation(relation), clip: false })
 }

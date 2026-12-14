@@ -12,6 +12,7 @@ use super::dates::{Choice, DateTimex, Dated, dates, plus, relative};
 use super::points::{at, point_timex, shift};
 use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
+mod toward;
 mod yearless;
 
 pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Resolved> {
@@ -20,6 +21,7 @@ pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Re
         Range::For { start, length } => for_length(&start, &length, now)?,
         Range::Next { length, align } => next(&length, align, now)?,
         Range::Within { length } => within(&length, now)?,
+        Range::Toward { point, length } => toward::resolve(&point, &length, now)?,
     };
     let mut resolved = finish(kind, grain, modifier, &ms);
     // A day range with no year on either bound counts in the
@@ -442,15 +444,7 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
             Some((TimeKind::DateTimeRange, grain, out))
         }
         (date, TimeOfDay::None) if date.is_day() => {
-            // A day the text gives no year for counts in the reference's
-            // year: `2 weeks starting May 20th`.
-            let date = match date {
-                DateSpec::Cal { year: YearRef::Any, month, day, weekday } if month > 0 => {
-                    DateSpec::Cal { year: YearRef::Rel(0), month, day, weekday }
-                }
-                d => d,
-            };
-            let s = if start.shift.is_zero() { dates(date, now)?.future.span?.0 } else { moved_day(start, now)? };
+            let s = window_day(date, now)?;
             let e = window_end(s, length)?;
             if e < s {
                 return None;
@@ -463,14 +457,16 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
     }
 }
 
-/// The day a point moved by days or longer lands on, `3 days before
-/// christmas`; a move by clock units lands on no day.
-fn moved_day(start: &Point, now: DateTime) -> Option<Date> {
-    let (TimeKind::Date, moments) = super::points::moments(start, now)? else { return None };
-    match moments.first()?.span? {
-        Span::Point(Instant::Date(d)) => Some(d),
-        _ => None,
-    }
+/// The day a window from `date` opens on. A day the text gives no year
+/// for counts in the reference's year: `2 weeks starting May 20th`.
+fn window_day(date: DateSpec, now: DateTime) -> Option<Date> {
+    let date = match date {
+        DateSpec::Cal { year: YearRef::Any, month, day, weekday } if month > 0 => {
+            DateSpec::Cal { year: YearRef::Rel(0), month, day, weekday }
+        }
+        d => d,
+    };
+    dates(date, now)?.future.span.map(|(s, _)| s)
 }
 
 /// Working days from `from`, `n` of them forward or back, skipping

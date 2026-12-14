@@ -18,11 +18,14 @@
 //! applied once per entity, and its last folds into each label, as
 //! GLiNER2's span head is factored.
 
+use turbo::device::glirel::{GlirelHead, Work as GlirelWork};
+use turbo::device::lstm::{Lstm, Work as LstmWork};
+use turbo::device::{Device, Precision};
 use turbo::head::Linear;
 use turbo::safetensors::{Dtype, File};
 
 use crate::dot::dot;
-use crate::projection::{Projection, Scratch, mlp_into, relu};
+use crate::projection::{Projection, Scratch, WorkPool, mlp_into, relu};
 
 /// A layer's columns `from..from + width` of a `[out, in]` matrix, without
 /// bias, packed.
@@ -43,54 +46,21 @@ fn mlp(f: &File, name: &str) -> Result<[Projection; 2], String> {
     Ok([Projection::new(&linear(f, &format!("{name}.0"))?)?, Projection::new(&linear(f, &format!("{name}.3"))?)?])
 }
 
-use turbo::head::sigmoid;
+type LstmDirArrays = (Vec<f32>, Vec<f32>, Vec<f32>);
 
-/// One direction of the LSTM: the input product with both biases, and the
-/// recurrent product.
-struct Direction {
-    input: Projection,
-    recurrent: Linear,
-}
-
-impl Direction {
-    fn load(f: &File, suffix: &str) -> Result<Direction, String> {
-        let get = |n: &str, rank| f.get(&format!("rnn.lstm.{n}_l0{suffix}"), Dtype::F32, rank).map_err(|e| e.message);
-        let (wi, wh) = (get("weight_ih", 2)?, get("weight_hh", 2)?);
-        let bias: Vec<f32> =
-            get("bias_ih", 1)?.f32s().iter().zip(get("bias_hh", 1)?.f32s()).map(|(a, b)| a + b).collect();
-        let input = Linear::new(wi.shape[1] as usize, wi.shape[0] as usize, wi.f32s(), bias).map_err(|e| e.message)?;
-        let out = wh.shape[0] as usize;
-        let recurrent = Linear::new(wh.shape[1] as usize, out, wh.f32s(), vec![0.0; out]).map_err(|e| e.message)?;
-        Ok(Direction { input: Projection::new(&input)?, recurrent })
+fn load_lstm_dir(f: &File, suffix: &str, h: usize) -> Result<LstmDirArrays, String> {
+    let l = h / 2;
+    let get = |n: &str, rank| f.get(&format!("rnn.lstm.{n}_l0{suffix}"), Dtype::F32, rank).map_err(|e| e.message);
+    let (wi, wh, bi, bh) = (get("weight_ih", 2)?, get("weight_hh", 2)?, get("bias_ih", 1)?, get("bias_hh", 1)?);
+    if wi.shape != [4 * l as u64, h as u64]
+        || wh.shape != [4 * l as u64, l as u64]
+        || bi.shape != [4 * l as u64]
+        || bh.shape != [4 * l as u64]
+    {
+        return Err("GLiREL head widths do not chain or do not match the encoder width".into());
     }
-
-    /// The hidden state at each of the `n` words, `[n][L]`, from the first
-    /// word on or, `reverse`, from the last back.
-    fn states_into(&self, x: &[f32], n: usize, reverse: bool, buffers: &mut [Vec<f32>], out: &mut Vec<f32>) {
-        let [pre, h, c, g] = buffers else { unreachable!("four LSTM buffers") };
-        let l = self.recurrent.in_dim;
-        self.input.rows_into(x, n, pre);
-        h.resize(l, 0.0);
-        h.fill(0.0);
-        c.resize(l, 0.0);
-        c.fill(0.0);
-        g.resize(4 * l, 0.0);
-        out.resize(n * l, 0.0);
-        for k in 0..n {
-            let t = if reverse { n - 1 - k } else { k };
-            self.recurrent.apply(h, g);
-            let p = &pre[t * 4 * l..(t + 1) * 4 * l];
-            for j in 0..l {
-                let i = sigmoid(p[j] + g[j]);
-                let fg = sigmoid(p[l + j] + g[l + j]);
-                let cell = (p[2 * l + j] + g[2 * l + j]).tanh();
-                let o = sigmoid(p[3 * l + j] + g[3 * l + j]);
-                c[j] = fg * c[j] + i * cell;
-                h[j] = o * c[j].tanh();
-            }
-            out[t * l..(t + 1) * l].copy_from_slice(h);
-        }
-    }
+    let bias: Vec<f32> = bi.f32s().iter().zip(bh.f32s()).map(|(a, b)| a + b).collect();
+    Ok((wi.f32s(), wh.f32s(), bias))
 }
 
 /// The heads of a GLiREL checkpoint.
@@ -99,26 +69,45 @@ pub struct Heads {
     pub encoder_width: usize,
     pub width: usize,
     projection: Projection,
-    lstm: [Direction; 2],
+    lstm: Lstm,
+    raw_lstm: device::RawBiLstm,
+    lstm_pool: WorkPool<LstmWork>,
     start: [Projection; 2],
     end: [Projection; 2],
     /// The entity layer's first matrix, by its start and end columns.
     entity_first: [Projection; 2],
     entity_bias: Vec<f32>,
+    raw_entity_first: Linear,
     entity_last: Projection,
     /// The pair layer's first matrix, by its head and tail columns.
     pair_first: [Projection; 2],
     pair_bias: Vec<f32>,
+    raw_pair_first: Linear,
     pair_last: Linear,
     prompt: [Projection; 2],
+    cuda: Option<(GlirelHead, WorkPool<GlirelWork>)>,
 }
 
 impl Heads {
     /// The heads from a checkpoint's tensors, every width checked against
     /// the encoder width `encoder_width` and against the next layer's.
     pub fn load(f: &File, encoder_width: usize) -> Result<Heads, String> {
+        Self::load_on(f, encoder_width, (Device::Cpu, Precision::Model), Device::Cpu)
+    }
+
+    /// Loads and places the BiLSTM on `lstm_target` and the full head op on
+    /// `heads_device` (when supported).
+    pub fn load_on(
+        f: &File,
+        encoder_width: usize,
+        lstm_target: (Device, Precision),
+        heads_device: Device,
+    ) -> Result<Heads, String> {
         let projection = linear(f, "token_rep_layer.projection")?;
         let h = projection.out_dim;
+        if h == 0 || !h.is_multiple_of(2) {
+            return Err("GLiREL head widths do not chain or do not match the encoder width".into());
+        }
         let m = "span_rep_layer.rel_rep_layer";
         let entity = linear(f, &format!("{m}.span_marker.out_project.0"))?;
         let pair = linear(f, &format!("{m}.out_project.0"))?;
@@ -126,38 +115,41 @@ impl Heads {
         if !even(&entity) || !even(&pair) {
             return Err("GLiREL entity and pair layers must read two head-width rows".into());
         }
-        let heads = Heads {
+        let ((wf, uf, bf), (wr, ur, br)) = (load_lstm_dir(f, "", h)?, load_lstm_dir(f, "_reverse", h)?);
+        let raw_lstm = device::RawBiLstm { wf, uf, bf, wr, ur, br };
+        let lstm = Lstm::new_at(lstm_target.0, lstm_target.1, h, h / 2, &raw_lstm.dirs())
+            .map_err(|e| format!("GLiREL recurrent: {}", e.message))?;
+        let mut heads = Heads {
             encoder_width,
             width: h,
-            lstm: [Direction::load(f, "")?, Direction::load(f, "_reverse")?],
+            lstm,
+            raw_lstm,
+            lstm_pool: WorkPool::default(),
             start: mlp(f, &format!("{m}.span_marker.project_start"))?,
             end: mlp(f, &format!("{m}.span_marker.project_end"))?,
             entity_first: [columns(&entity, 0, h)?, columns(&entity, h, h)?],
             entity_bias: entity.bias().to_vec(),
+            raw_entity_first: entity,
             entity_last: Projection::new(&linear(f, &format!("{m}.span_marker.out_project.3"))?)?,
             pair_first: [columns(&pair, 0, h)?, columns(&pair, h, h)?],
             pair_bias: pair.bias().to_vec(),
+            raw_pair_first: pair,
             pair_last: linear(f, &format!("{m}.out_project.3"))?,
             prompt: mlp(f, "prompt_rep_layer")?,
             projection: Projection::new(&projection)?,
+            cuda: None,
         };
         heads.check()?;
+        heads.place_on(lstm_target, heads_device)?;
         Ok(heads)
     }
 
     fn check(&self) -> Result<(), String> {
         let (e, h) = (self.encoder_width, self.width);
-        let l = h / 2;
         let mlp_ok = |p: &[Projection; 2]| p[0].in_dim == h && p[1].in_dim == p[0].out_dim && p[1].out_dim == h;
         let ok = h > 0
             && h.is_multiple_of(2)
             && self.projection.in_dim == e
-            && self.lstm.iter().all(|d| {
-                d.input.in_dim == h
-                    && d.input.out_dim == 4 * l
-                    && d.recurrent.in_dim == l
-                    && d.recurrent.out_dim == 4 * l
-            })
             && [&self.start, &self.end, &self.prompt].into_iter().all(mlp_ok)
             && self.entity_first[0].out_dim == self.entity_bias.len()
             && self.entity_last.in_dim == self.entity_bias.len()
@@ -169,4 +161,5 @@ impl Heads {
     }
 }
 
+mod device;
 mod execute;
