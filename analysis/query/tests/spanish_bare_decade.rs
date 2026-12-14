@@ -58,7 +58,6 @@ fn a_bare_round_ten_after_los_reads_as_the_decade() {
         ("los ochenta", "los ochenta", Range, year(1980), year(1990), ""),
         ("Los Noventa", "Los Noventa", Range, year(1990), year(2000), ""),
         ("los noventa.", "los noventa", Range, year(1990), year(2000), ""),
-        ("música de los noventa", "los noventa", Range, year(1990), year(2000), "música"),
         ("los 90, música", "los 90", Range, year(1990), year(2000), "música"),
         ("desde los noventa", "desde los noventa", Gte, year(1990), None, ""),
         ("antes de los 90", "antes de los 90", Lt, None, year(1990), ""),
@@ -74,13 +73,18 @@ fn a_bare_round_ten_after_los_reads_as_the_decade() {
             }
         }
     }
-    // `en` is a Spanish relation word, but an English profile leaves it in
-    // the free text, as it does before `los años noventa`.
-    for (lang, free) in [("es", ""), ("en", "en")] {
+    // An English profile keeps the Spanish `en` and `de` in the free text,
+    // as it does around `los años noventa`.
+    for (lang, query, free) in [
+        ("es", "en los noventa", ""),
+        ("en", "en los noventa", "en"),
+        ("es", "música de los noventa", "música"),
+        ("en", "música de los noventa", "música de"),
+    ] {
         let want = (vec![("los noventa".to_owned(), Range, year(1990), year(2000))], free.to_owned());
-        let got = rows(&analyzer(lang), "en los noventa");
+        let got = rows(&analyzer(lang), query);
         if got != want {
-            wrong.push(format!("{lang} \"en los noventa\"\n  got:  {got:?}\n  want: {want:?}"));
+            wrong.push(format!("{lang} {query:?}\n  got:  {got:?}\n  want: {want:?}"));
         }
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
@@ -91,8 +95,8 @@ fn a_bare_round_ten_after_los_reads_as_the_decade() {
 /// decade on its own.
 #[test]
 fn a_counting_round_ten_after_los_names_no_decade() {
-    use QueryComparisonOp::Eq;
-    let cases: [(&str, &[(&str, QueryComparisonOp)]); 8] = [
+    use QueryComparisonOp::{Eq, Range};
+    let cases: [(&str, &[(&str, QueryComparisonOp)]); 11] = [
         ("los noventa días", &[("noventa días", Eq)]),
         ("los 90 minutos", &[("90 minutos", Eq)]),
         ("los veinte años", &[("veinte años", Eq)]),
@@ -101,15 +105,20 @@ fn a_counting_round_ten_after_los_names_no_decade() {
         ("los 90%", &[]),
         ("los noventa mil", &[]),
         ("los diez", &[]),
+        ("los 90 €", &[]),
+        ("los 90€", &[]),
+        ("hoy los noventa libros", &[("hoy", Range)]),
     ];
-    let analyzer = analyzer("es");
     let mut wrong = Vec::new();
-    for (query, want) in cases {
-        let (got, free) = rows(&analyzer, query);
-        let got: Vec<_> = got.into_iter().map(|r| (r.0, r.1)).collect();
-        let want: Vec<_> = want.iter().map(|&(s, op)| (s.to_owned(), op)).collect();
-        if got != want {
-            wrong.push(format!("{query:?}: got {got:?} free {free:?}, want {want:?}"));
+    for lang in ["es", "en"] {
+        let analyzer = analyzer(lang);
+        for (query, want) in cases {
+            let (got, free) = rows(&analyzer, query);
+            let got: Vec<_> = got.into_iter().map(|r| (r.0, r.1)).collect();
+            let want: Vec<_> = want.iter().map(|&(s, op)| (s.to_owned(), op)).collect();
+            if got != want {
+                wrong.push(format!("{lang} {query:?}: got {got:?} free {free:?}, want {want:?}"));
+            }
         }
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
