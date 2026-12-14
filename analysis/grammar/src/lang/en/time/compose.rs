@@ -204,6 +204,7 @@ pub(crate) fn today() -> DateSpec {
 /// A clock measures from now, a calendar duration from today.
 fn from_now(c: &Ctx<'_>, value: &Value, past: bool) -> Option<Value> {
     let TimeValue::Duration { length, modifier } = tval(c, value)? else { return None };
+    let length = length.for_shift();
     let d = if past { length.negated() } else { length };
     let clock = d.parts().iter().any(|(u, _)| u.is_clock());
     let point = if clock {
@@ -330,6 +331,7 @@ fn unrecognized_negated_comparative(words: &[&str]) -> bool {
 /// before Christmas`.
 pub(crate) fn shifted(c: &Ctx<'_>, d: Duration, base: &Value) -> Option<Value> {
     let TimeValue::Point { point: p, modifier, clip } = tval(c, base)? else { return None };
+    let d = d.for_shift();
     // A day moves by days or longer: `3 minutes from today` is two
     // mentions.
     let clock = d.parts().iter().any(|(u, _)| u.is_clock());

@@ -193,3 +193,20 @@ fn a_zero_distance_keeps_its_direction_and_comparator() {
         ("como mínimo hace 0 días", "como mínimo hace 0 días", Lt, None, Some("2026-07-15T00:00")),
     ]);
 }
+
+#[test]
+fn zero_clock_components_keep_calendar_bounds_and_written_spans() {
+    use QueryComparisonOp::{Gte, Lt, Lte};
+    let before = "at most 1 week and 0 hours before christmas";
+    let after = "at most 1 week and 0 hours after christmas";
+    let spanish = "como máximo 1 semana y 0 horas antes de navidad";
+    check(&[
+        ("at least 1 week and 0 hours ago", "1 week and 0 hours", Lt, None, Some("2026-07-08T00:00")),
+        ("at most 1 week and 0 hours later", "1 week and 0 hours", Lt, None, Some("2026-07-22T00:00")),
+        (before, before, Gte, Some("2026-12-18T00:00"), None),
+        (after, after, Lt, None, Some("2027-01-02T00:00")),
+        (spanish, spanish, Gte, Some("2026-12-18T00:00"), None),
+        ("at least 0 hours ago", "0 hours", Lte, None, Some("2026-07-14T00:00")),
+        ("at least 1 week and 2 hours ago", "1 week and 2 hours", Lte, None, Some("2026-07-06T22:00")),
+    ]);
+}
