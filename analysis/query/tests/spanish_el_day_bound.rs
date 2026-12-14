@@ -58,6 +58,7 @@ fn el_and_a_bare_number_is_no_clock() {
             "desde el 15 hasta el 20",
             "desde el 15 hasta 20",
             "el 15 hasta 20",
+            "del 15 hasta 20",
             "entre el 15 y el 20",
             "de el 15 a el 20",
         ] {
@@ -122,7 +123,7 @@ fn noon_with_el_is_a_clock_range_endpoint() {
 fn a_mixed_range_keeps_only_the_explicit_clock_bound() {
     for language in ["es", "en", "nl"] {
         let analyzer = analyzer(language);
-        for query in ["el 15 hasta las 20", "desde el 15 hasta las 20", "los 15 hasta las 20"] {
+        for query in ["el 15 hasta las 20", "desde el 15 hasta las 20", "los 15 hasta las 20", "del 15 hasta las 20"] {
             let (filters, free) = rows(&analyzer, query);
             let upper = ("hasta las 20".to_owned(), QueryComparisonOp::Lt, None, Some(clock(20)));
             assert_eq!(filters, [upper], "{language} {query}");

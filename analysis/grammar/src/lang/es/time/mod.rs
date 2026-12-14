@@ -72,12 +72,12 @@ pub(crate) const MODED: Dim = Dim(NUMBER_DIMS + 38);
 pub(crate) const SEP: Dim = Dim(NUMBER_DIMS + 39);
 /// The kind of a year: `fiscal`, `escolar`, `calendario`.
 pub(crate) const KIND: Dim = Dim(NUMBER_DIMS + 40);
-/// A `DPOINT` or `TPOINT` that may take an article: a bound after `de`,
-/// `entre` or a connector, as in `entre el 1 de diciembre y el 4 de
-/// febrero`.
+/// Date and clock bounds with optional articles, as in `entre el 1 de diciembre y el 4 de febrero`.
 pub(crate) const ADPOINT: Dim = Dim(NUMBER_DIMS + 41);
 pub(crate) const ATPOINT: Dim = Dim(NUMBER_DIMS + 42);
-const DIMS: u16 = NUMBER_DIMS + 43;
+/// Only `la` and `las` introduce an hour written as a bare number.
+const HOUR_ART: Dim = Dim(NUMBER_DIMS + 43);
+const DIMS: u16 = NUMBER_DIMS + 44;
 
 /// The dims whose values are times.
 const TIME_OUTPUT: [Dim; 17] =

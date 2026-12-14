@@ -10,7 +10,8 @@ use crate::lang::en::time::lexicon::{
 };
 
 use super::{
-    ABBR, AMBIG, ART, DAYWORD, DE, HOLIDAY, KIND, MONTH, PART, PLURAL, RELW, SEASON, SETWORD, TONIGHT, UNIT, WEEKDAY,
+    ABBR, AMBIG, ART, DAYWORD, DE, HOLIDAY, HOUR_ART, KIND, MONTH, PART, PLURAL, RELW, SEASON, SETWORD, TONIGHT, UNIT,
+    WEEKDAY,
 };
 
 /// Plural nouns that take `las` and an hour other than one, in the lexer's
@@ -287,4 +288,6 @@ pub const ENTRIES: &[Entry] = &[
     e("la", ART, 0, 0),
     e("los", ART, 0, PLURAL),
     e("las", ART, 0, PLURAL),
+    e("la", HOUR_ART, 0, 0),
+    e("las", HOUR_ART, 0, PLURAL),
 ];

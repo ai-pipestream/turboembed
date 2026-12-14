@@ -12,13 +12,6 @@ fn hour_unit(word: &str) -> bool {
     matches!(word, "hora" | "horas" | "h")
 }
 
-/// Whether the article before a clock bound names an hour. Spanish says
-/// `la una` and `las 15`; `el 15` names a day of the month (`desde el 15`
-/// is since the 15th), which no bare number makes a clock of.
-pub(in crate::lang::es::time) fn hour_article(c: &Ctx<'_>) -> bool {
-    matches!(c.word(c.start), "la" | "las")
-}
-
 /// The article and unit make a range endpoint. Outside a range this
 /// reading cannot turn `de las 9 horas de viaje` into a clock.
 pub(in crate::lang::es::time) fn b_hour_bound(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
