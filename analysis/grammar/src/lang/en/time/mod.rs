@@ -224,6 +224,13 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     }
     let before = ctx.before().map(|p| ctx.word(p));
     let after = ctx.after().map(|a| ctx.word(a));
+    // The `friday` of `black friday` or `good-friday` is no weekday of its own.
+    let names_friday = |p: usize| matches!(ctx.word(p), "black" | "good");
+    if ctx.word(ctx.start) == "friday"
+        && ctx.before().is_some_and(|p| names_friday(p) || (ctx.is_punct(p, '-') && p > 0 && names_friday(p - 1)))
+    {
+        return false;
+    }
     // Not inside a run of numbers joined by hyphens or slashes: a phone
     // number, a code, an identifier (`138-2010-2015`).
     let joined = |p: usize, q: usize| {
