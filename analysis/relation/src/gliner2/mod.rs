@@ -39,7 +39,7 @@ use turbo::sentencepiece::SentencePiece;
 use turbo::status::{Error, invalid};
 use turbo_analysis::{ModelRef, Span};
 
-use crate::encoder::{DebertaEncoder, EncoderOptions, EncoderStates};
+use crate::encoder::{DebertaEncoder, EncoderOptions, EncoderStates, EverySession};
 use crate::zeroshot::{Mention, RelationError, RelationScorer};
 use heads::{Heads, sigmoid};
 use prompt::{Prompt, Specials};
@@ -131,7 +131,7 @@ impl Gliner2Relations {
         let max_width = config.get("max_width").and_then(Value::as_u64).unwrap_or(8) as usize;
         let bytes = fs::read(checkpoint.join("model.safetensors")).map_err(|e| e.to_string())?;
         let file = File::parse("GLiNER2 checkpoint", &bytes).map_err(|e| e.message)?;
-        let heads = Heads::load(&file, encoder.config().hidden, max_width)?;
+        let heads = Heads::load_on(&file, encoder.config().hidden, max_width, encoder.heads_target())?;
         let added = read_json(&checkpoint.join("added_tokens.json"))?;
         let id_of = |t: &str| {
             added.get(t).and_then(Value::as_u64).map(|v| v as u32).ok_or_else(|| format!("added_tokens.json: no {t}"))
@@ -151,7 +151,7 @@ impl Gliner2Relations {
     /// encoder's vocabulary.
     pub fn new(
         encoder: impl Into<DebertaEncoder>,
-        heads: Heads,
+        mut heads: Heads,
         tokenizer: SentencePiece,
         specials: Specials,
         model: ModelRef,
@@ -163,6 +163,9 @@ impl Gliner2Relations {
         }
         if heads.width != encoder.config().hidden {
             return Err("GLiNER2 heads and encoder widths differ".into());
+        }
+        if heads.heads_device() != encoder.heads_target() {
+            heads.place_on(encoder.heads_target())?;
         }
         Ok(Gliner2Relations { encoder, heads, tokenizer, specials, model, config: crate::neural::Config::default() })
     }
@@ -224,6 +227,16 @@ impl Gliner2Relations {
         self.encoder.session_placement()
     }
 
+    /// Where the `count_lstm_v2` recurrent query generator runs.
+    pub fn recurrent_device(&self) -> turbo::device::Device {
+        self.heads.heads_device()
+    }
+
+    /// Where count prediction, query projection, and span scoring run.
+    pub fn heads_device(&self) -> turbo::device::Device {
+        self.heads.heads_device()
+    }
+
     /// The input for `labels` over `text`, without running the model.
     pub fn prompt<'a>(&self, text: &'a str, labels: &[&str]) -> Prompt<'a> {
         prompt::build(&self.tokenizer, &self.specials, text, labels)
@@ -238,6 +251,35 @@ impl Gliner2Relations {
     /// The heads over a built input.
     pub fn pass_prompt<'a>(&self, prompt: Prompt<'a>) -> Result<Pass<'a>, RelationError> {
         run(&self.encoder, &self.heads, prompt)
+    }
+
+    /// One short pass before any call reaches the model: a one-word
+    /// prompt with one label, run as a call runs it, its encoder run on
+    /// each session once ([`EverySession`]) and the heads over the last
+    /// run's states. What a session sets up on its first run happens
+    /// here, and a model that loads but cannot run says so. A failed
+    /// session run keeps the core's status; a prompt over the encoder's
+    /// limit is `CAPACITY` and any other failure `INTERNAL`, as on the
+    /// wire.
+    pub fn warm(&self) -> Result<(), Error> {
+        const WARM: &str = "warm";
+        let wire = |e: RelationError| {
+            let code = match e {
+                RelationError::OverLimit { .. } => turbo::status::CAPACITY,
+                _ => turbo::status::INTERNAL,
+            };
+            Error::new(code, format!("GLiNER2 warm: {e}"))
+        };
+        let prompt = self.prompt(WARM, &[WARM]);
+        if prompt.ids.len() > self.context_limit() {
+            let (max, got) = (self.context_limit(), prompt.ids.len());
+            return Err(wire(RelationError::OverLimit { limit: "encoder max_sequence", max, got }));
+        }
+        // No other encoder run: one whose status the heads' errors
+        // flatten to a message cannot fail here.
+        let every = EverySession::new(&self.encoder);
+        let passed = run(&every, &self.heads, prompt).map(drop);
+        passed.map_err(|e| every.failed().unwrap_or_else(|| wire(e)))
     }
 
     /// Relations as the reference extracts them, label by label in the
@@ -264,6 +306,23 @@ pub fn run<'a>(encoder: &impl EncoderStates, heads: &Heads, prompt: Prompt<'a>) 
     encoder.states(&prompt.ids, &at, &mut data).map_err(RelationError::Scorer)?;
     let (d, n) = (c.hidden, prompt.word_first.len());
     let row = |i: usize| &data[i * d..(i + 1) * d];
+    if heads.heads_device() != turbo::device::Device::Cpu {
+        let specs: Vec<turbo::device::gliner2::TaskSpec<'_>> = (0..prompt.markers.len())
+            .map(|l| {
+                let p = n + 3 * l;
+                turbo::device::gliner2::TaskSpec {
+                    p_row: row(p),
+                    fields: &data[(p + 1) * d..(p + 3) * d],
+                    n_fields: 2,
+                    max_instances: usize::MAX,
+                }
+            })
+            .collect();
+        if let Some(outputs) = heads.try_run_tasks(&data[..n * d], n, &specs).map_err(RelationError::Scorer)? {
+            let labels = outputs.into_iter().map(|o| LabelScores { count: o.count, logits: o.logits }).collect();
+            return Ok(Pass { prompt, width: heads.max_width, labels });
+        }
+    }
     let mut scratch = crate::Scratch::default();
     let mut spans = heads::Spans::default();
     heads.spans_into(&data[..n * d], n, &mut scratch, &mut spans);

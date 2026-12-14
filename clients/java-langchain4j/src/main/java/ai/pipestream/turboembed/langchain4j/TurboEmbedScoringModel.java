@@ -13,6 +13,7 @@ import inference.OpenInferenceGrpc.ModelInferRequest;
 import inference.OpenInferenceGrpc.ModelInferRequest.InferInputTensor;
 import inference.OpenInferenceGrpc.ModelInferResponse;
 import inference.OpenInferenceGrpc.ModelInferResponse.InferOutputTensor;
+import io.grpc.StatusRuntimeException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -149,7 +150,10 @@ public final class TurboEmbedScoringModel implements ScoringModel, AutoCloseable
                 .setContents(queryContents)
                 .build();
 
-        for (List<String> batch : BatchSupport.batches(passages, maxBatch)) {
+        int limit = maxBatch;
+        boolean rereadDone = false;
+        for (int start = 0; start < passages.size(); ) {
+            List<String> batch = passages.subList(start, Math.min(passages.size(), start + limit));
             InferTensorContents.Builder docs = InferTensorContents.newBuilder();
             for (String passage : batch) {
                 docs.addBytesContents(ByteString.copyFrom(passage, StandardCharsets.UTF_8));
@@ -165,7 +169,24 @@ public final class TurboEmbedScoringModel implements ScoringModel, AutoCloseable
                     .addInputs(queryTensor)
                     .addInputs(docTensor)
                     .build();
-            ModelInferResponse resp = stub.modelInfer(req);
+            ModelInferResponse resp;
+            try {
+                resp = stub.modelInfer(req);
+            } catch (StatusRuntimeException e) {
+                // A server-read limit may be stale after a narrower reload: re-read it once
+                // and retry this run cut to the new limit. A second refusal reaches the caller.
+                if (rereadDone || batch.size() <= 1 || !batchLimitResolver.canReread()
+                        || !BatchSupport.isCapacityRefusal(e)) {
+                    throw e;
+                }
+                rereadDone = true;
+                int fresh = batchLimitResolver.rereadMaxBatch();
+                if (fresh >= batch.size()) {
+                    throw e;
+                }
+                limit = fresh;
+                continue;
+            }
             if (resp.getOutputsCount() == 0 || resp.getRawOutputContentsCount() == 0) {
                 throw new IllegalStateException("ModelInfer rerank response contained no output tensor");
             }
@@ -193,6 +214,7 @@ public final class TurboEmbedScoringModel implements ScoringModel, AutoCloseable
             for (int i = 0; i < batchSize; i++) {
                 scores.add((double) buf.getFloat());
             }
+            start += batch.size();
         }
         // query_tokens counts the query when every pair agrees. It is not the
         // call's input total, so it is not reported as TokenUsage.

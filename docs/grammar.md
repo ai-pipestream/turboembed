@@ -213,7 +213,9 @@ layer (`analysis/layers/src/times.rs`). The code is in two parts:
   `5 to 6pm`, `next 3 days`, `within 9 months`, `before 2018`, `since the
   end of 1989`, `mid-November`). `lexicon.rs` holds the words and
   `analysis/grammar/src/lang/en/time/mod.rs` the checks that drop a
-  candidate in its context.
+  candidate in its context, among them that no match may span a
+  web-address chunk the lexer skipped: it joins no two times, so `3pm
+  https://x.example/a tomorrow` reads as `3pm` and `tomorrow`.
 
 Time values are interned in the parse, so a rule's value is a small id.
 
@@ -418,10 +420,16 @@ where they choose a reading:
   a date, and `mañana por la mañana` selects those hours tomorrow.
   On their own, `la mañana`, `de la mañana`, `esa mañana` and `esa
   misma mañana` yield no temporal filter.
-- `around` keeps the point and marks it approximate; `later this week`
-  is clipped at the reference and shows no modifier; `end of tomorrow` is
-  its last second, with second grain, so a query filter for it covers
-  that one second (`TimeAnnotator` version 15).
+- `around`, `alrededor de` and `cerca de` mark the point as approximate.
+  A query for `el lunes alrededor de las 3 de la tarde` covers the hour
+  starting at 15:00 on Monday, with the approximation on that interval.
+  A query cue before a count (`cerca de las dos semanas`, `cerca de las
+  15 horas`), a choice of hours (`alrededor de las 3 o 4 de la tarde`)
+  or the second clock of a range (`entre las 2 y alrededor de las 4`)
+  is left as a word, and the query keeps the reading it has without it.
+- `later this week` is clipped at the reference and shows no modifier;
+  `end of tomorrow` is its last second, with second grain, so a query
+  filter for it covers that one second (`TimeAnnotator` version 15).
 - `TimeAnnotator::with_inclusive_end_day` includes the final named day,
   numbered week, calendar month or year. Query filters use the following
   midnight as the exclusive end and measure the duration between the
@@ -435,7 +443,19 @@ where they choose a reading:
   month after it stays a mention of its own. `late` before a day is the
   day's second half, 12:00 to midnight, as `later` is: `late tomorrow`
   is not `end of tomorrow`. `late` before a longer period keeps its end
-  portion (`late july`). Spanish `fin de semana` and `el fin de semana`
+  portion (`late july`).
+- The end of a day reached by a move is that day's last second, with
+  second grain: `end of 3 days from today`, `end of 2 weeks from
+  today`, `end of the day 3 days from today` and `3 days from the end
+  of the day` each give one second of the moved day, as `end of
+  friday` does for that same day. A bound takes the midnight after
+  the moved day: `by the end of 2 weeks from now` ends before that
+  midnight. A clipped end portion is a second half and does not move
+  this way, so `3 days after late tomorrow` and `late 3 days from
+  today` keep their separate readings. A comparator on the duration
+  (`more than 3 days after the end of the day`, `within 3 days from
+  the end of the day`) bounds elapsed time and stays on its own
+  mention. It does not become a plain moved end. Spanish `fin de semana` and `el fin de semana`
   cover Saturday and Sunday of the reference week, including when the
   reference falls on the weekend. `Fin de mes` and `fin de la semana`
   give the end portion of the month and week respectively.
@@ -561,6 +581,11 @@ readings of their own are Dutch:
   `rond 11 uur` keeps the approximate modifier and the hour from 11:00
   up to 12:00. The explicit direction in `na rond 11 uur` sets a strict
   lower bound at 11:00.
+
+Like the English and Spanish keeps, the Dutch context checks drop a
+candidate that spans a web-address chunk the lexer skipped, so
+`Morgenochtend https://x.example/a om zeven uur` reads as `Morgenochtend`
+and `zeven uur`.
 
 The short forms of months and weekdays that are also words (`zo`, `di`,
 `jan`, `vrij`) need a cue before them (`op`, `van`, `tot`, `elke`) or an
@@ -743,7 +768,10 @@ categories and builders, with Spanish words and orders: day before month
 lunes que viene`, `la semana pasada`), `a las` before an hour, `y media`
 and `menos cuarto`, `de la tarde`. A clock range with `a las` in the
 middle wants its start said alike (`de las 5 a las 7`), so `martes 4 a
-las siete` is a day and a time. Both bounds can name the hour unit.
+las siete` is a day and a time. Like the English keep, the context
+checks drop a candidate that spans a web-address chunk the lexer
+skipped, so `mañana https://x.example/a por la tarde` reads as `mañana`
+and `por la tarde`. Both bounds can name the hour unit.
 `De las 9 horas a las 14 horas`, `desde las 9 horas hasta las 14 horas`
 and `entre las 9 horas y las 14 horas` each give one five-hour range.
 In `pasó de las 9 horas a las 14 horas de espera`, the numbers measure
@@ -791,10 +819,10 @@ dot. The pass lists are under `analysis/grammar/tests/data/pass/Spanish/`.
 | `NumberModel.json` | 206 | 204 |
 | `OrdinalModel.json` | 82 | 82 |
 | `PercentModel.json` | 66 | 66 |
-| `DateTimeModel.json` | 744 | 706 |
+| `DateTimeModel.json` | 744 | 705 |
 
 `DateTimeModel.json` by the first expected type: `date` 149 of 160,
-`daterange` 284 of 295, `datetime` 62 of 68, `datetimerange` 58 of 64,
+`daterange` 284 of 295, `datetime` 61 of 68, `datetimerange` 58 of 64,
 `duration` 29 of 29, `set` 18 of 18, `time` 33 of 33, `timerange` 20
 of 22, none 53 of 55.
 
@@ -962,7 +990,7 @@ hábil after a word is an adjective.
 ### Specification status
 
 Re-running the existing DateTimeModel suite gives 927/970 English,
-579/605 Dutch and 706/744 Spanish: **43, 26 and 38 failures** remain.
+579/605 Dutch and 705/744 Spanish: **43, 26 and 39 failures** remain.
 The English `timerange` row previously claimed 43 passing (893 total)
 in the table when the actual passing count on `main` was 42 of 47 (891
 total); no `timerange` pass-list entry was removed, and the 5 remaining

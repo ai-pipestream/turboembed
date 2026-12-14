@@ -1,10 +1,9 @@
 //! A clock qualifier after an hour (a meridiem such as `p. m.` or `p.m.`,
 //! or `en punto` before a part of the day) stays in the query's time
 //! window, so the filter reads the hour the document grammar reads on
-//! the whole text instead of the bare hour twelve hours off. An unsigned
-//! surface ends at the last word token, so a trailing abbreviation dot
-//! (`p. m.`) is not part of it; a signed one keeps the dot, as the signed
-//! clock filters in `spanish_signed_clocks.rs` do.
+//! the whole text instead of the bare hour twelve hours off. The surface
+//! keeps a dotted meridiem's closing period, as the document span does
+//! (`p. m.`), on the unsigned rows here and the signed ones alike.
 
 use turbo_analysis_layers::Relation;
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
@@ -55,9 +54,15 @@ fn unsigned_spanish_meridiem_stays_with_its_hour() {
     let (mon_3pm, mon_4pm) = (local("2026-07-20T15:00"), local("2026-07-20T16:00"));
     let (mon_3am, mon_4am) = (local("2026-07-20T03:00"), local("2026-07-20T04:00"));
     check(&[
-        ("lunes a las 3 p. m.", "lunes a las 3 p. m", Range, mon_3pm, mon_4pm, Relation::None),
-        ("lunes a las 3 p.m.", "lunes a las 3 p.m", Range, mon_3pm, mon_4pm, Relation::None),
-        ("lunes a las 3 a. m.", "lunes a las 3 a. m", Range, mon_3am, mon_4am, Relation::None),
+        ("lunes a las 3 p. m.", "lunes a las 3 p. m.", Range, mon_3pm, mon_4pm, Relation::None),
+        ("lunes a las 3 p.m.", "lunes a las 3 p.m.", Range, mon_3pm, mon_4pm, Relation::None),
+        ("lunes a las 3 a. m.", "lunes a las 3 a. m.", Range, mon_3am, mon_4am, Relation::None),
+        // The undotted spaced meridiem stays with its hour, as the glued
+        // and dotted forms do.
+        ("lunes a las 3 p m", "lunes a las 3 p m", Range, mon_3pm, mon_4pm, Relation::None),
+        ("lunes a las 3 a m", "lunes a las 3 a m", Range, mon_3am, mon_4am, Relation::None),
+        ("lunes a las 3 pm", "lunes a las 3 pm", Range, mon_3pm, mon_4pm, Relation::None),
+        ("lunes a las 3 am", "lunes a las 3 am", Range, mon_3am, mon_4am, Relation::None),
     ]);
 }
 
@@ -173,7 +178,7 @@ fn english_spaced_meridiem_stays_with_its_hour() {
     use QueryComparisonOp::Range;
     check(&[(
         "monday at 3 p. m.",
-        "monday at 3 p. m",
+        "monday at 3 p. m.",
         Range,
         local("2026-07-20T15:00"),
         local("2026-07-20T16:00"),

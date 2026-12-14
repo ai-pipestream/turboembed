@@ -18,42 +18,43 @@ use turbo::{
 };
 
 /// Spans per out_project and scoring block.
-const SPANS: usize = 128;
+pub(crate) const SPANS: usize = 128;
 
 pub(crate) use turbo::head::sigmoid;
-fn finite(y: &[f32], what: &str) -> Result<(), String> {
+pub(crate) fn finite(y: &[f32], what: &str) -> Result<(), String> {
     if y.iter().all(|v| v.is_finite()) { Ok(()) } else { Err(format!("gliner non-finite {what}")) }
 }
-fn memory(bytes: usize) -> String {
+pub(crate) fn memory(bytes: usize) -> String {
     format!("gliner head allocation failed ({bytes} bytes)")
 }
 /// rows * n zeros in y, reusing its memory.
-fn size(y: &mut Vec<f32>, rows: usize, n: usize) -> &mut [f32] {
+pub(crate) fn size(y: &mut Vec<f32>, rows: usize, n: usize) -> &mut [f32] {
     y.clear();
     y.resize(rows * n, 0.0);
     y
 }
 
 /// One linear layer, W [n, k] packed, y = x W^T + b over any rows.
-struct Dense {
-    w: Matrix,
-    b: Vec<f32>,
-    n: usize,
-    k: usize,
+pub(crate) struct Dense {
+    pub(crate) w: Matrix,
+    pub(crate) raw: Vec<f32>,
+    pub(crate) b: Vec<f32>,
+    pub(crate) n: usize,
+    pub(crate) k: usize,
 }
 impl Dense {
-    fn new(w: &[f32], b: Vec<f32>, n: usize, k: usize) -> Result<Self, String> {
+    pub(crate) fn new(w: &[f32], b: Vec<f32>, n: usize, k: usize) -> Result<Self, String> {
         if w.len() != n * k || b.len() != n {
             return Err("gliner head shape mismatch".into());
         }
-        Ok(Self { w: Matrix::from_rows(&[w], k).map_err(memory)?, b, n, k })
+        Ok(Self { w: Matrix::from_rows(&[w], k).map_err(memory)?, raw: w.to_vec(), b, n, k })
     }
-    fn run(&self, x: &[f32], rows: usize, y: &mut Vec<f32>) -> Result<(), String> {
+    pub(crate) fn run(&self, x: &[f32], rows: usize, y: &mut Vec<f32>) -> Result<(), String> {
         let y = size(y, rows, self.n);
         self.w.apply(x, self.k, rows, Some(&self.b), y, self.n, Mode::Plain);
         finite(y, "head activation")
     }
-    fn run_with_workers(
+    pub(crate) fn run_with_workers(
         &self,
         x: &[f32],
         rows: usize,
@@ -65,18 +66,18 @@ impl Dense {
         finite(y, "head activation")
     }
 }
-struct Mlp {
-    first: Dense,
-    last: Dense,
+pub(crate) struct Mlp {
+    pub(crate) first: Dense,
+    pub(crate) last: Dense,
 }
 impl Mlp {
-    fn run(&self, x: &[f32], rows: usize, mid: &mut Vec<f32>, y: &mut Vec<f32>) -> Result<(), String> {
+    pub(crate) fn run(&self, x: &[f32], rows: usize, mid: &mut Vec<f32>, y: &mut Vec<f32>) -> Result<(), String> {
         self.first.run(x, rows, mid)?;
         mid.iter_mut().for_each(|v| *v = v.max(0.0));
         self.last.run(mid, rows, y)
     }
 }
-enum OutputHead {
+pub(crate) enum OutputHead {
     Mlp(Mlp),
     Linear(Dense),
 }
@@ -100,7 +101,7 @@ impl OutputHead {
     }
 }
 
-enum PromptHead {
+pub(crate) enum PromptHead {
     Mlp(Box<Mlp>),
     Identity,
 }
@@ -118,7 +119,7 @@ impl PromptHead {
     }
 }
 
-enum SpanHead {
+pub(crate) enum SpanHead {
     Marker { start: Box<Mlp>, end: Box<Mlp>, span: OutputHead },
     Token { proj_token: Dense, proj_label: Dense, out: Box<Mlp> },
 }
@@ -126,32 +127,37 @@ enum SpanHead {
 /// The buffers of one call.
 #[derive(Default)]
 pub(crate) struct Work {
-    workers: MatrixWorkers,
-    x: Vec<f32>,
-    projected: Vec<f32>,
-    prompts: Vec<f32>,
-    mid: Vec<f32>,
-    lstm: lstm::Work,
-    words: Vec<f32>,
-    starts: Vec<f32>,
-    ends: Vec<f32>,
-    spans: Vec<f32>,
-    logits: Vec<f32>,
+    pub(crate) workers: MatrixWorkers,
+    pub(crate) x: Vec<f32>,
+    pub(crate) projected: Vec<f32>,
+    pub(crate) prompts: Vec<f32>,
+    pub(crate) mid: Vec<f32>,
+    pub(crate) lstm: lstm::Work,
+    pub(crate) words: Vec<f32>,
+    pub(crate) starts: Vec<f32>,
+    pub(crate) ends: Vec<f32>,
+    pub(crate) spans: Vec<f32>,
+    pub(crate) logits: Vec<f32>,
+    pub(crate) pairs_i32: Vec<i32>,
 }
 pub(crate) struct Heads {
-    projection: Dense,
-    prompt: PromptHead,
-    head: SpanHead,
+    pub(crate) projection: Dense,
+    pub(crate) prompt: PromptHead,
+    pub(crate) head: SpanHead,
     /// The forward and reverse directions over projected words, h =
     /// hidden / 2 each, bias_ih and bias_hh summed.
-    lstm: Lstm,
-    spare: Mutex<Vec<lstm::Work>>,
-    hidden: usize,
+    pub(crate) lstm: Lstm,
+    pub(crate) raw_lstm: device_support::RawBiLstm,
+    pub(crate) spare: Mutex<Vec<lstm::Work>>,
+    pub(crate) device_head: Option<turbo::device::gliner::GlinerHead>,
+    pub(crate) device_pool: Mutex<Vec<turbo::device::gliner::Work>>,
+    pub(crate) heads_device: Device,
+    pub(crate) hidden: usize,
 }
 impl Heads {
     #[cfg(test)]
     pub fn load(c: &Config, ec: &turbo::deberta::Config, bytes: &[u8]) -> Result<Self, String> {
-        Self::load_on(c, ec, bytes, Device::Cpu, Precision::Model)
+        Self::load_on(c, ec, bytes, Device::Cpu, Precision::Model, Device::Cpu)
     }
 
     pub fn load_on(
@@ -160,6 +166,7 @@ impl Heads {
         bytes: &[u8],
         device: Device,
         precision: Precision,
+        heads_device: Device,
     ) -> Result<Self, String> {
         let f = File::parse("gliner heads", bytes).map_err(|e| e.message)?;
         for (name, shape) in c.tensor_shapes(ec)? {
@@ -211,7 +218,7 @@ impl Heads {
                 },
             }
         };
-        Ok(Self {
+        let mut loaded = Self {
             projection: linear("token_rep_layer.projection")?,
             prompt: if c.prompt_projection {
                 PromptHead::Mlp(Box::new(mlp("prompt_rep_layer")?))
@@ -220,9 +227,15 @@ impl Heads {
             },
             head,
             lstm,
+            raw_lstm: device_support::RawBiLstm { wf, uf, bf, wr, ur, br },
             spare: Mutex::new(Vec::new()),
+            device_head: None,
+            device_pool: Mutex::new(Vec::new()),
+            heads_device,
             hidden: c.hidden,
-        })
+        };
+        loaded.rebuild_device_head()?;
+        Ok(loaded)
     }
 
     pub(crate) fn apply_hailo_projection(&mut self, bytes: &[u8]) -> Result<(), String> {
@@ -237,7 +250,7 @@ impl Heads {
         finite(&w, "calibrated projection weight")?;
         finite(&b, "calibrated projection bias")?;
         self.projection = Dense::new(&w, b, n, k)?;
-        Ok(())
+        self.rebuild_device_head()
     }
 
     pub(crate) fn lstm_device(&self) -> Device {
@@ -262,6 +275,7 @@ impl Heads {
         self.score_with_work(states, width, prompts, words, max_width, &mut Work::default())
     }
 
+    #[cfg(test)]
     pub(crate) fn score_with_work(
         &self,
         states: &[f32],
@@ -271,6 +285,23 @@ impl Heads {
         max_width: usize,
         w: &mut Work,
     ) -> Result<Vec<Candidate>, String> {
+        self.score_for(states, width, prompts, words, max_width, None, w)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn score_for(
+        &self,
+        states: &[f32],
+        width: usize,
+        prompts: &[usize],
+        words: &[usize],
+        max_width: usize,
+        threshold: Option<f32>,
+        w: &mut Work,
+    ) -> Result<Vec<Candidate>, String> {
+        if let Some(dev_head) = &self.device_head {
+            return self.score_device(dev_head, states, width, prompts, words, max_width, threshold, w);
+        }
         if width != self.projection.k || prompts.iter().chain(words).any(|&i| (i + 1) * width > states.len()) {
             return Err("gliner hidden state layout mismatch".into());
         }
@@ -318,7 +349,7 @@ impl Heads {
         }
         Ok(out)
     }
-    fn score_token(
+    pub(crate) fn score_token(
         &self,
         words: &[f32],
         prompts: &[f32],
@@ -364,7 +395,7 @@ impl Heads {
 
     /// The BiLSTM over `n` projected words into w.words [n, hidden]: forward
     /// states in the first half of each row, reverse in the second.
-    fn words(&self, x: &[f32], n: usize, w: &mut Work) -> Result<(), String> {
+    pub(crate) fn words(&self, x: &[f32], n: usize, w: &mut Work) -> Result<(), String> {
         size(&mut w.words, n, self.hidden);
         if n == 0 {
             return Ok(());
@@ -378,13 +409,16 @@ impl Heads {
         let mut lw = self.spare.lock().unwrap_or_else(PoisonError::into_inner).pop().unwrap_or_default();
         let r = self.lstm.run(x, &[n], &mut w.words, &mut lw).map_err(|e| format!("gliner recurrent: {}", e.message));
         let mut guard = self.spare.lock().unwrap_or_else(PoisonError::into_inner);
-        if guard.len() < 16 {
+        if guard.len() < device_support::WORK_POOL_CAP {
             guard.push(lw);
         }
         drop(guard);
         r
     }
 }
+
+#[path = "heads_device.rs"]
+mod device_support;
 
 #[path = "heads_train.rs"]
 mod train_support;

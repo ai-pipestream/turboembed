@@ -50,11 +50,19 @@ pub struct SessionRuns<T> {
     /// caller that took its index here, so that lock never waits.
     idle: Mutex<Vec<usize>>,
     freed: Condvar,
+    /// Held by a caller of [`with_every_run`](Self::with_every_run), so a
+    /// second one waits before it takes any run.
+    every: Mutex<()>,
 }
 
 impl<T> SessionRuns<T> {
     pub fn new(first: T) -> Self {
-        Self { runs: vec![SessionRun::new(first)], idle: Mutex::new(vec![0]), freed: Condvar::new() }
+        Self {
+            runs: vec![SessionRun::new(first)],
+            idle: Mutex::new(vec![0]),
+            freed: Condvar::new(),
+            every: Mutex::new(()),
+        }
     }
 
     /// One more run, idle from the start.
@@ -90,17 +98,39 @@ impl<T> SessionRuns<T> {
     /// `execute` on an idle run, after waiting for one when none is idle.
     /// The run is idle again when `execute` returns or panics.
     pub fn with_run<R>(&self, execute: impl FnOnce(&mut T) -> R) -> R {
-        let index = {
-            let mut idle = self.idle.lock().unwrap_or_else(PoisonError::into_inner);
-            loop {
-                match idle.pop() {
-                    Some(index) => break index,
-                    None => idle = self.freed.wait(idle).unwrap_or_else(PoisonError::into_inner),
-                }
+        let taken = self.take();
+        self.runs[taken.index].with_run(execute)
+    }
+
+    /// An idle run's index, after waiting for one when none is idle; the
+    /// run is idle again when the guard drops.
+    fn take(&self) -> Taken<'_, T> {
+        let mut idle = self.idle.lock().unwrap_or_else(PoisonError::into_inner);
+        loop {
+            match idle.pop() {
+                Some(index) => return Taken { runs: self, index },
+                None => idle = self.freed.wait(idle).unwrap_or_else(PoisonError::into_inner),
             }
-        };
-        let _taken = Taken { runs: self, index };
-        self.runs[index].with_run(execute)
+        }
+    }
+
+    /// `execute` once on each run, stopping at the first error. Each run
+    /// stays taken until every run has had its turn, so no run is taken
+    /// twice. A [`with_run`](Self::with_run) caller meanwhile waits for a
+    /// run as it would for any; a second caller of this waits until the
+    /// first is done, so two never hold a share each and wait for the rest.
+    pub fn with_every_run<E>(&self, mut execute: impl FnMut(&mut T) -> Result<(), E>) -> Result<(), E> {
+        let _every = self.every.lock().unwrap_or_else(PoisonError::into_inner);
+        // The guards, not the runs' locks, keep each run taken: one loop,
+        // not a frame a run, so any number of runs fits on the stack.
+        let mut taken = Vec::with_capacity(self.runs.len());
+        for _ in 0..self.runs.len() {
+            let run = self.take();
+            let ran = self.runs[run.index].with_run(&mut execute);
+            taken.push(run);
+            ran?;
+        }
+        Ok(())
     }
 }
 
@@ -165,6 +195,114 @@ mod tests {
         let runs = SessionRuns::new(7u32);
         assert_eq!(beside_a_held_run(&runs, Duration::from_millis(300)), (7, None));
         assert_eq!(runs.with_run(|run| *run), 7, "the waiting caller took the run and gave it back");
+    }
+
+    /// Taking a run one call after another gives the same run each time;
+    /// every run once gives each run exactly once, and all are idle after.
+    #[test]
+    fn every_run_once_reaches_runs_one_call_after_another_never_does() {
+        let mut runs = SessionRuns::new(0u32);
+        runs.push(1);
+        runs.push(2);
+        let one_after_another: Vec<u32> = (0..3).map(|_| runs.with_run(|run| *run)).collect();
+        assert_eq!(one_after_another, [2, 2, 2], "sequential calls take the same idle run");
+        let mut seen = Vec::new();
+        runs.with_every_run(|run| {
+            seen.push(*run);
+            Ok::<(), ()>(())
+        })
+        .unwrap();
+        seen.sort_unstable();
+        assert_eq!(seen, [0, 1, 2]);
+        assert_eq!(runs.status(), SessionRunStatus { active: false, poisoned: false });
+        let (held, beside) = beside_a_held_run(&runs, Duration::from_secs(120));
+        assert_ne!(Some(held), beside, "every run is idle again");
+    }
+
+    /// The first error stops the turns: no run after it is taken, and the
+    /// runs taken so far are idle again.
+    #[test]
+    fn every_run_once_stops_at_the_first_error() {
+        let mut runs = SessionRuns::new(0u32);
+        runs.push(1);
+        runs.push(2);
+        let mut turns = 0;
+        let got = runs.with_every_run(|run| {
+            turns += 1;
+            if turns == 2 { Err(*run) } else { Ok(()) }
+        });
+        assert!(got.is_err());
+        assert_eq!(turns, 2, "the third run never had a turn");
+        let mut all = 0;
+        runs.with_every_run(|_| {
+            all += 1;
+            Ok::<(), ()>(())
+        })
+        .unwrap();
+        assert_eq!(all, 3, "every run is idle again after the error");
+    }
+
+    /// Two callers of every run once at the same time both finish: each
+    /// holds its first run until the other holds one too or half a second
+    /// passes, and the second caller waits for the first instead of taking
+    /// a run, so neither holds one run and waits for the other's.
+    #[test]
+    fn two_callers_of_every_run_once_both_finish() {
+        let mut runs = SessionRuns::new(0u32);
+        runs.push(1);
+        let runs = std::sync::Arc::new(runs);
+        let holding = std::sync::Arc::new((Mutex::new(0), Condvar::new()));
+        let (done, finished) = mpsc::channel();
+        for _ in 0..2 {
+            let (runs, holding, done) = (runs.clone(), holding.clone(), done.clone());
+            // Not scoped: callers that never finish must not hang the test.
+            std::thread::spawn(move || {
+                let mut first = true;
+                let got = runs.with_every_run(|_| {
+                    if std::mem::take(&mut first) {
+                        let (count, changed) = &*holding;
+                        let mut n = count.lock().unwrap();
+                        *n += 1;
+                        changed.notify_all();
+                        let _ = changed.wait_timeout_while(n, Duration::from_millis(500), |n| *n < 2).unwrap();
+                    }
+                    Ok::<(), ()>(())
+                });
+                done.send(got).unwrap();
+            });
+        }
+        for _ in 0..2 {
+            let got = finished.recv_timeout(Duration::from_secs(30));
+            assert_eq!(got, Ok(Ok(())), "a caller of every run once never finished");
+        }
+        assert_eq!(runs.status(), SessionRunStatus { active: false, poisoned: false });
+    }
+
+    /// Every run once keeps no stack frame a run: twenty thousand runs on
+    /// a thread of 64 KiB.
+    #[test]
+    fn every_run_once_over_many_runs_fits_a_small_stack() {
+        const RUNS: u32 = 20_000;
+        let mut runs = SessionRuns::new(0u32);
+        for run in 1..RUNS {
+            runs.push(run);
+        }
+        let small = std::thread::Builder::new().stack_size(64 * 1024);
+        let (seen, status) = small
+            .spawn(move || {
+                let mut seen = 0u32;
+                runs.with_every_run(|_| {
+                    seen += 1;
+                    Ok::<(), ()>(())
+                })
+                .unwrap();
+                (seen, runs.status())
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        assert_eq!(seen, RUNS);
+        assert_eq!(status, SessionRunStatus { active: false, poisoned: false });
     }
 
     /// A run whose caller panicked is idle again, and reported poisoned.

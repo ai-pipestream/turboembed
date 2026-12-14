@@ -40,6 +40,69 @@ pub(crate) async fn stop_signal() -> &'static str {
     }
 }
 
+/// SIGHUP, registered before the models load so a hangup while they do
+/// is held for after instead of ending the process; None without a
+/// config file to reload, or off Unix. A registration the system refuses
+/// is logged, and SIGHUP then keeps its default action of ending the
+/// process.
+fn hangups(config: bool) -> Option<Hangups> {
+    #[cfg(unix)]
+    if config {
+        return match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup()) {
+            Ok(s) => Some(s),
+            Err(e) => {
+                eprintln!("turbo-kserve: SIGHUP: cannot handle it ({e}), so a SIGHUP ends the process");
+                None
+            }
+        };
+    }
+    #[cfg(not(unix))]
+    let _ = config;
+    None
+}
+
+#[cfg(unix)]
+type Hangups = tokio::signal::unix::Signal;
+#[cfg(not(unix))]
+type Hangups = std::convert::Infallible;
+
+/// Serves until a stop signal, reloading the config file on each SIGHUP
+/// (docs/grpc.md, Reloading the config file), and answers the stop
+/// signal's name. A stop during a reload ends this loop at once; the
+/// reload, off the runtime, loads nothing more and never swaps in once the
+/// server drains.
+async fn serve_until_stopped(
+    server: &Server,
+    stop: tokio::task::JoinHandle<&'static str>,
+    hangups: Option<Hangups>,
+) -> &'static str {
+    #[cfg(unix)]
+    if let Some(mut hup) = hangups {
+        let mut stop = stop;
+        loop {
+            tokio::select! {
+                name = &mut stop => return name.unwrap_or("SIGINT"),
+                Some(()) = hup.recv() => {
+                    eprintln!("turbo-kserve: SIGHUP: reloading the config file");
+                    tokio::select! {
+                        name = &mut stop => return name.unwrap_or("SIGINT"),
+                        r = server.reload_config() => match r {
+                            Ok(r) => eprintln!("turbo-kserve: reloaded: {r}"),
+                            Err(f) => eprintln!(
+                                "turbo-kserve: reload refused, nothing changed: {}",
+                                turbo_kserve::status::describe(&f, &[])
+                            ),
+                        },
+                    }
+                }
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (server, hangups);
+    stop.await.unwrap_or("SIGINT")
+}
+
 /// The catalog in `dir`, fetching over HTTPS, through the store or the
 /// data directory `args` names.
 #[cfg(feature = "catalog-http")]
@@ -143,6 +206,8 @@ async fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // Before anything slow: a SIGHUP from here on waits for the reload loop.
+    let hangups = hangups(args.reload.is_some());
     let catalog = match &args.catalog_dir {
         Some(dir) => match catalog(dir, &args) {
             Ok(c) => Some(c),
@@ -209,6 +274,7 @@ async fn main() -> ExitCode {
         otlp: args.otlp,
         #[cfg(feature = "full")]
         profiles: args.profiles,
+        reload: args.reload,
         ..Serve::default()
     };
     let server = match Server::start(args.listen, models, args.max_message_bytes, serve).await {
@@ -233,7 +299,7 @@ async fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     eprintln!("turbo-kserve: ready");
-    let name = stop.await.unwrap_or("SIGINT");
+    let name = serve_until_stopped(&server, stop, hangups).await;
     // The listener closes, requests in flight finish, and new connections
     // are refused; then the process exits. A call still open after the
     // grace period is cut, so a stream nobody closes cannot hold the stop.

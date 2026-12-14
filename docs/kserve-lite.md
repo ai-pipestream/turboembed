@@ -45,7 +45,10 @@ unknown layer is.
 A light server does not load GLiNER or relation packages, bind
 vocabularies to a bundle, or serve analysis profiles. `LoadBundle` and
 `UnloadBundle` are full-only too: a light server serves the bundles it
-was started with.
+was started with, and the ones its `--config` file lists when it reloads
+the file on SIGHUP (docs/grpc.md, Reloading the config file). The
+`ReloadConfig` call is full-only; the reload itself is the same in both
+builds.
 
 ## Telling the builds apart
 
