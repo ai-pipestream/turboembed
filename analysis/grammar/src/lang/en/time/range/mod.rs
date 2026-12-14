@@ -24,6 +24,10 @@ pub(in crate::lang) use bounds::{
     b_days_of, b_edge_point, b_empty, b_month_days, b_point, b_range, b_tpoint, days_of, open_day,
 };
 
+mod inverted;
+pub(in crate::lang) use inverted::{DUTCH as DUTCH_DAY_PAIRS, ENGLISH as ENGLISH_DAY_PAIRS};
+pub(in crate::lang) use inverted::{SPANISH as SPANISH_DAY_PAIRS, touches_inverted_days};
+
 mod clocks;
 pub(in crate::lang) use clocks::{
     b_date_trange, b_for_from_clock, b_from_clock_for, b_lrange, b_trange, b_trange_date, clock_length, clock_range,

@@ -482,17 +482,15 @@ fn starts_ambiguous(ctx: &Ctx<'_>, dim: Dim) -> bool {
 /// Whether a candidate stands as a mention in its context.
 fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     // Two times on either side of a paragraph break are no single
-    // mention, as in the English keep.
-    if ctx.has_paragraph_break() {
+    // mention, as in the English keep. The lexeme stream hides a skipped
+    // web-address chunk, but a match spanning it would surface the address.
+    if ctx.has_paragraph_break() || ctx.has_skipped_address() {
         return false;
     }
-    // The lexeme stream hides a skipped web-address chunk, but a match
-    // spanning it would surface the address, so it joins no two times.
-    if ctx.has_skipped_address() {
-        return false;
-    }
-    // A cue does not rescue a fully invalid ISO date (`desde 2026-13-01`).
-    if range::cued_invalid_iso(ctx, node) {
+    // A cue does not rescue a fully invalid ISO date (`desde 2026-13-01`),
+    // and no reading touches a backward day range (`del 31 al 2 de julio`).
+    let pairs = &crate::lang::en::time::range::SPANISH_DAY_PAIRS;
+    if range::cued_invalid_iso(ctx, node) || crate::lang::en::time::range::touches_inverted_days(ctx, pairs) {
         return false;
     }
     let before = ctx.before().map(|p| ctx.word(p));

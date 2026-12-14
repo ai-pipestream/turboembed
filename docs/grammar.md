@@ -446,6 +446,16 @@ where they choose a reading:
   friday` includes Friday and `from may to july` ends on August 1.
   Explicit boundaries (`to the start of july`), relative periods (`to
   next week`) and ranges stated as a duration keep their resolved bounds.
+- Two days of one month whose first is after its last (`del 31 al 2 de
+  julio`, `july 31-2`, `from july 31st to the 2nd`, `van 31 tot 2 juli`)
+  read nothing in English, Spanish or Dutch, and their words stay free
+  text. The range builders (`days_of`, `b_month_days`) refuse the pair, and
+  each language's keep refuses any shorter reading that touches it, such
+  as `2 de julio`, `july 31` or `july` alone, so no day is guessed into a
+  neighbouring month or year. Equal days (`del 3 al 3 de julio`), a range
+  that names both months (`del 31 de julio al 2 de agosto`, `july 31 to 2
+  august`) and a clock after the last day (`july 31 to 2 pm`) are no
+  inverted pair.
 - A day said after `end of the day` or `eod` is the day that ends: `end
   of the day tomorrow`, `eod on monday` and `the end of the day july 20`
   each give that day's last second, as `end of tomorrow` does. A week or
