@@ -164,12 +164,19 @@ fn late_and_compared_rows_keep_their_reading_in_a_query() {
         ("más de", Gt),
         ("mas de", Gt),
         ("menos de", Lt),
+        ("a maximum of", Lte),
+        ("a minimum of", Gte),
+        ("maximum of", Lte),
+        ("minimum of", Gte),
+        ("a max of", Lte),
+        ("un máximo de", Lte),
+        ("un mínimo de", Gte),
     ] {
         let query = format!("{head} 3 days after the end of the day");
         assert_eq!(surfaces(&query), [format!("{head} 3 days"), "after the end of the day".to_string()], "{query}");
         assert_eq!(comparisons(&query)[0], op, "{query}");
     }
-    for head in ["over", "at least", "at most"] {
+    for head in ["over", "at least", "at most", "a maximum of", "a minimum of"] {
         let query = format!("{head} 3 days from the end of the day");
         assert_eq!(surfaces(&query), [format!("{head} 3 days"), "from the end of the day".to_string()], "{query}");
     }
