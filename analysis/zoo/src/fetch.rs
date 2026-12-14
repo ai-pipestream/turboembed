@@ -43,7 +43,7 @@ pub use s3::S3Bucket;
 pub use sources::{Blobs, Directory, Keep, Sources};
 pub use status::CacheStatus;
 #[cfg(feature = "http")]
-pub use transport::Http;
+pub use transport::{CONNECT_TIMEOUT, Http, READ_TIMEOUT, agent_config, agent_config_with};
 pub use transport::{Mirror, Offline, Transport, most_bytes};
 
 use status::{Local, local_file};
