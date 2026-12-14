@@ -7,7 +7,7 @@
 //! after the shared day, as a time of day of its own.
 
 use super::clock::TimeOfDay;
-use super::spec::{Point, Range, TimeValue};
+use super::spec::{DateSpec, Point, Range, TimeValue, YearRef};
 
 /// What a reading that starts on the last day of a day range, and runs
 /// past the range, leaves once the range keeps that day.
@@ -53,14 +53,29 @@ fn whole_day(point: Point) -> bool {
 
 /// Whether `point` is a clock or a part of the day on the day `day` names.
 fn timed_on(point: Point, day: Point) -> bool {
-    point.date == day.date && point.shift.is_zero() && matches!(point.time, TimeOfDay::Clock(_) | TimeOfDay::Part(_))
+    same_day(point.date, day.date)
+        && point.shift.is_zero()
+        && matches!(point.time, TimeOfDay::Clock(_) | TimeOfDay::Part(_))
+}
+
+/// Whether a reading that starts on the range's last day names that day.
+/// The reading may hold only the weekday word of a last day that the
+/// range moves to a week of its own: `friday` in `monday to next friday`,
+/// `viernes` in `de lunes a este viernes`.
+fn same_day(reading: DateSpec, last: DateSpec) -> bool {
+    match (reading, last) {
+        (DateSpec::Cal { year: YearRef::Any, month: 0, day: 0, weekday }, DateSpec::WeekdayRel { weekday: w, .. }) => {
+            weekday == w
+        }
+        _ => reading == last,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::time::clock::{Clock, Meridiem, Shown};
-    use crate::time::spec::{DateSpec, Edge, YearRef};
+    use crate::time::spec::Edge;
     use turbo_analysis_layers::{Modifier, Relation};
 
     fn weekday(weekday: u8) -> Point {
@@ -87,6 +102,21 @@ mod tests {
             range_tail(monday_to_friday(), friday_at_five),
             RangeTail::Rest(TimeValue::point(Point::time(five_pm())))
         );
+    }
+
+    #[test]
+    fn a_weekday_read_on_a_next_weekday_end_keeps_only_its_time() {
+        let next_friday = Point::date(DateSpec::WeekdayRel { weekday: 5, weeks: 1 });
+        let range = TimeValue::range(Range::Between {
+            start: weekday(1),
+            start_edge: Edge::Start,
+            end: next_friday,
+            end_edge: Edge::End,
+        });
+        let friday_at_five = TimeValue::point(Point { time: five_pm(), ..weekday(5) });
+        let thursday_at_five = TimeValue::point(Point { time: five_pm(), ..weekday(4) });
+        assert_eq!(range_tail(range, friday_at_five), RangeTail::Rest(TimeValue::point(Point::time(five_pm()))));
+        assert_eq!(range_tail(range, thursday_at_five), RangeTail::Keep);
     }
 
     #[test]

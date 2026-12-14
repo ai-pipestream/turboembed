@@ -107,16 +107,18 @@ by length in bytes, then score, fewer rule applications, earlier start
 and lower rule index, and taken greedily when they overlap none taken
 before. The result is the same for the same text and grammar.
 
-Before time candidates are sorted, a day range gives its last day back
-to a longer candidate that reads that day with a time of day: in `de
-lunes a viernes a las 5 de la tarde` and `monday to friday at 5 in the
-afternoon`, the reading `viernes a las 5 de la tarde` would otherwise win
-on length and leave the range its first day only. That candidate then
-starts at the first lexeme after the range and reads only its time (`a
-las 5 de la tarde`, 17:00 on no date), so the range and the time are two
-mentions. A candidate that carries the range's own end cue with its time
-(`hasta el viernes a las 5` in `desde el lunes hasta el viernes a las 5`)
-is dropped instead. A day with a clock and no range before it
+Before time candidates are sorted, a longer candidate that reads a day
+range's last day with a time of day gives that day back to the range: in
+`de lunes a viernes a las 5 de la tarde` and `monday to friday at 5 in
+the afternoon`, the reading `viernes a las 5 de la tarde` would otherwise
+win on length and leave the range its first day only. That candidate
+then starts at the first lexeme after the range and reads only its time
+(`a las 5 de la tarde`, 17:00 on no date), so the range and the time are
+two mentions. The last day may be moved to a week of its own (`monday to
+next friday`, `de lunes a este viernes`) while the candidate holds only
+its weekday. A candidate that carries the range's own end cue with its
+time (`hasta el viernes a las 5` in `desde el lunes hasta el viernes a
+las 5`) is dropped instead. A day with a clock and no range before it
 (`viernes a las 5 de la tarde`, `hasta el viernes a las 5`) is unchanged,
 and so is a range the grammar reserves (`reserve_time`), which settles
 the time after it itself.

@@ -88,6 +88,32 @@ fn a_day_range_keeps_both_days_before_a_clock() {
     }
 }
 
+#[test]
+fn a_range_to_this_or_next_weekday_keeps_both_days_before_a_clock() {
+    let next_week = |surface: &str| {
+        (surface.to_owned(), QueryComparisonOp::Range, Some(local("2026-07-20T00:00")), Some(local("2026-07-25T00:00")))
+    };
+    for (query, range, time) in [
+        (
+            "monday to this friday at 5 in the afternoon",
+            monday_to_friday("monday to this friday"),
+            "at 5 in the afternoon",
+        ),
+        ("monday to next friday at 5 in the afternoon", next_week("monday to next friday"), "at 5 in the afternoon"),
+        (
+            "de lunes a este viernes a las 5 de la tarde",
+            monday_to_friday("de lunes a este viernes"),
+            "a las 5 de la tarde",
+        ),
+    ] {
+        for lang in ["en", "es"] {
+            let (got, free_text) = rows(&analyzer(lang), query);
+            assert_eq!(got, vec![range.clone(), clock(time, 17 * HOUR, 18 * HOUR)], "{lang}: {query}");
+            assert_eq!(free_text, "", "{lang}: {query}");
+        }
+    }
+}
+
 /// A Spanish date range reserves its own selection (`reserve_time`), so
 /// the clock after it is read alone, without its cue words, as `a las
 /// 17:00` and `a las 17h` read there.
