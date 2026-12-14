@@ -240,11 +240,12 @@ pub(crate) fn is_numeric_time_token(text: &str, s: usize, e: usize) -> bool {
     matches!(prev, b':' | b'/' | b'-' | b'.') || matches!(next, b':' | b'/' | b'-' | b'.') || half_follows(&text[e..])
 }
 
-/// Whether `and a half` or `and half` follows on the same line, so the
-/// number before it is a length's amount as `1.5` is: `less than 1 and a
-/// half days after today`.
+/// Whether `and a half` or `and half` follows, so the number before it
+/// is a length's amount as `1.5` or `one` is: `less than 1 and a half
+/// days after today`. The grammar reads the half across a line break as
+/// it does after `one`, so the words may be on two lines.
 fn half_follows(after: &str) -> bool {
-    let mut words = after.split([' ', '\t']).filter(|w| !w.is_empty());
+    let mut words = after.split_whitespace();
     let mut next = || words.next().unwrap_or_default();
     if !with_lowercase(next(), |w| w == "and") {
         return false;

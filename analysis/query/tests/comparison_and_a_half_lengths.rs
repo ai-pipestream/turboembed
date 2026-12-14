@@ -82,6 +82,21 @@ fn more_than_a_digit_and_a_half_days_bounds_the_query_past_it() {
     ]);
 }
 
+/// A half on the next line reads as it does after `one`.
+#[test]
+fn a_digit_and_a_half_across_a_line_break_reads_as_one_and_a_half() {
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        let query = "less than 1 and a\nhalf days after today";
+        let twin = rows(&analyzer, "less than one and a\nhalf days after today");
+        let bounds = |r: &(Vec<Row>, String)| r.0.iter().map(|&(_, op, s, e)| (op, s, e)).collect::<Vec<_>>();
+        let got = rows(&analyzer, query);
+        assert_eq!(bounds(&got), bounds(&twin), "{language} {query:?}: {got:?}");
+        assert_eq!(got.0.len(), 1, "{language} {query:?}: {got:?}");
+        assert_eq!(got.0[0].0, query, "{language}: {got:?}");
+    }
+}
+
 /// A month and a half has no exact length, so the comparison is refused
 /// as a whole phrase, as `less than 1.5 months after today` is.
 #[test]
