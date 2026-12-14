@@ -98,3 +98,21 @@ fn a_capital_m_after_an_amount_is_no_metre() {
         check(language, &[("5 M", &[]), ("5 G", &[]), ("5 T", &[]), ("5 m", &["5 m `5 m`"])]);
     }
 }
+
+/// Business days are a span of time, never an age, also where the time
+/// grammar reads no window from them (#4253).
+#[test]
+fn a_count_of_business_days_is_no_age() {
+    for language in ["es", "en", "nl"] {
+        check(
+            language,
+            &[
+                ("dentro de una hora y 2 días hábiles", &[]),
+                ("dentro de una hora y un día hábil", &[]),
+                ("dentro de 1 hora y 2 dias habiles", &[]),
+                ("dentro de una hora, 2 días laborables", &[]),
+                ("dentro de una hora y 2 dias laborales", &[]),
+            ],
+        );
+    }
+}
