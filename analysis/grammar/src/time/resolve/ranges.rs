@@ -444,7 +444,7 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
             Some((TimeKind::DateTimeRange, grain, out))
         }
         (date, TimeOfDay::None) if date.is_day() => {
-            let s = if start.shift.is_zero() { window_day(date, now)? } else { moved_day(start, now)? };
+            let s = window_day(date, now)?;
             let e = window_end(s, length)?;
             if e < s {
                 return None;
@@ -453,16 +453,6 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
             let span = Some(Span::Range(Some(Instant::Date(s)), Some(Instant::Date(e))));
             Some((TimeKind::DateRange, TimeGrain::Day, vec![Moment { timex, span, future: true, first: true }]))
         }
-        _ => None,
-    }
-}
-
-/// The day a point moved by days or longer lands on, `3 days before
-/// christmas`; a move by clock units lands on no day.
-fn moved_day(start: &Point, now: DateTime) -> Option<Date> {
-    let (TimeKind::Date, moments) = super::points::moments(start, now)? else { return None };
-    match moments.first()?.span? {
-        Span::Point(Instant::Date(d)) => Some(d),
         _ => None,
     }
 }
