@@ -1,8 +1,10 @@
 //! A spelled clock before the day composes on the query path, as it does
-//! on the document path: `a las dos p. m. hoy` is one filter with the
-//! clock and the day, for spaced and unpaced meridiems, a minuted clock,
-//! and the dayless clock on its own. Followers that count nothing keep
-//! the clock with their word free, and the cached-day order is unchanged.
+//! on the document path, for a bare hour and for a minuted clock:
+//! `a las dos y cuarto p. m. hoy` and `a las dos p. m. hoy` are one
+//! filter with the clock and the day, for `y cuarto`, `y media`, and
+//! `menos cuarto`, spaced and unpaced meridiems, and the dayless clock
+//! on its own. Followers that count nothing keep the clock with their
+//! word free, and the cached-day order is unchanged.
 
 use turbo_analysis::ViewId;
 use turbo_analysis_layers::{Date, DateTime};
@@ -37,7 +39,25 @@ fn query(text: &str) -> (Vec<(String, String)>, String) {
 }
 
 #[test]
-fn a_spelled_clock_before_the_day_composes_on_both_paths() {
+fn a_minuted_clock_before_the_day_composes_on_both_paths() {
+    for text in [
+        "a las dos y cuarto p. m. hoy",
+        "a las dos y media p. m. hoy",
+        "a las dos menos cuarto p. m. hoy",
+        "a las dos y cuarto pm hoy",
+        "a las dos y veinte p. m. hoy",
+        "a las dos y cuarto a. m. hoy",
+    ] {
+        let doc = document(text);
+        let (rows, _) = query(text);
+        assert_eq!(rows.len(), 1, "{text}: {rows:?}");
+        assert_eq!(rows[0].1, "temporal", "{text}: {rows:?}");
+        assert_eq!(rows[0].0, doc[0].0, "{text}: query {} vs document {}", rows[0].0, doc[0].0);
+    }
+}
+
+#[test]
+fn a_bare_clock_before_the_day_still_composes_on_both_paths() {
     for text in [
         "a las dos p. m. hoy",
         "a las dos a. m. hoy",
@@ -51,27 +71,30 @@ fn a_spelled_clock_before_the_day_composes_on_both_paths() {
     ] {
         let doc = document(text);
         let (rows, _) = query(text);
-        assert_eq!(rows.first().map(|r| r.1.as_str()), Some("temporal"), "{text}: {rows:?}");
         assert_eq!(rows.len(), 1, "{text}: {rows:?}");
+        assert_eq!(rows[0].1, "temporal", "{text}: {rows:?}");
         assert_eq!(rows[0].0, doc[0].0, "{text}: query {} vs document {}", rows[0].0, doc[0].0);
     }
 }
 
 #[test]
 fn a_dayless_spelled_meridiem_clock_reads_on_both_paths() {
-    // Unpaced forms: the dotted dayless surface is the open #4025's
-    // trailing-period fix, orthogonal to this one.
-    for text in ["a las dos pm", "dos pm"] {
+    // Dotted forms keep the closing period on the query side, as the
+    // document span does.
+    for text in ["a las dos pm", "dos pm", "a las dos p. m.", "dos p. m."] {
         let doc = document(text);
         let (rows, _) = query(text);
         assert_eq!(rows.len(), 1, "{text}: {rows:?}");
-        assert_eq!(rows[0].0, doc[0].0, "{text}");
+        assert_eq!(rows[0].0, doc[0].0, "{text}: query {} vs document {}", rows[0].0, doc[0].0);
     }
 }
 
 #[test]
 fn followers_keep_the_clock_with_their_word_free() {
     for (text, free) in [
+        ("a las dos y cuarto pm personas", "personas"),
+        ("a las dos y cuarto pm por favor", "favor"),
+        ("a las dos y cuarto pm hoy puedes llamarme", "puedes llamarme"),
         ("a las dos pm personas", "personas"),
         ("a las dos pm por favor", "favor"),
         ("a las dos pm por ciento", "ciento"),
@@ -83,9 +106,10 @@ fn followers_keep_the_clock_with_their_word_free() {
         assert_eq!(rows[0].0, doc[0].0, "{text}");
         assert!(got_free.contains(free), "{text}: {got_free}");
     }
-    // The cached-day order keeps its reading (unpaced surface; the
-    // dotted one is #4025's).
-    let (rows, _) = query("hoy a las dos pm");
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].0, document("hoy a las dos pm")[0].0);
+    // The cached-day order keeps its reading, bare and minuted.
+    for text in ["hoy a las dos pm", "hoy a las dos y cuarto p. m."] {
+        let (rows, _) = query(text);
+        assert_eq!(rows.len(), 1, "{text}: {rows:?}");
+        assert_eq!(rows[0].0, document(text)[0].0, "{text}");
+    }
 }

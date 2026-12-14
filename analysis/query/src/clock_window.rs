@@ -380,6 +380,51 @@ pub(crate) fn spelled_day_after_clock(
     horizontal_gaps(text, starts, ends, last..end)
 }
 
+/// A bare hour word a meridiem completes, in the clock-before-day order
+/// where the day cannot introduce the window: `dos pm`, `dos p. m.`,
+/// `dos p m`, minuted (`dos y cuarto p. m.`). The hour opens the window;
+/// the qualifier check carries the meridiem, and the grammar composes
+/// the clock with a day after it.
+pub(crate) fn spelled_meridiem_hour(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    if i + 1 >= starts.len() || !crate::spanish_clock::is_bare_hour_token(token_at(text, starts, ends, i)) {
+        return false;
+    }
+    // A minute phrase (`y cuarto`, `y media`, `menos diez`) may sit
+    // between the hour and its meridiem.
+    let mut at = i + 1;
+    if at + 1 < starts.len()
+        && (token_is(text, starts, ends, at, "y") || token_is(text, starts, ends, at, "menos"))
+        && minute_word(text, starts, ends, at + 1)
+    {
+        at += 2;
+    }
+    let mut seen = String::new();
+    for k in at..(at + 4).min(starts.len()) {
+        let token = token_at(text, starts, ends, k);
+        if !token.bytes().all(|b| b.is_ascii_alphabetic() || b == b'.') {
+            break;
+        }
+        let letters: String = token.chars().filter(|c| c.is_ascii_alphabetic()).flat_map(char::to_lowercase).collect();
+        if letters.is_empty() {
+            continue;
+        }
+        seen.push_str(&letters);
+        if !("am".starts_with(&seen) || "pm".starts_with(&seen)) {
+            return false;
+        }
+        if seen == "am" || seen == "pm" {
+            return true;
+        }
+    }
+    false
+}
+
+fn minute_word(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    token_has_digit(text, starts, ends, k)
+        || with_lowercase(token_at(text, starts, ends, k), |w| matches!(w, "media" | "cuarto"))
+        || with_lowercase(token_at(text, starts, ends, k), crate::lang_model::is_es_number_word)
+}
+
 /// Whether a token with a digit or a spelled Spanish number word holds
 /// token `i`, directly or across a hyphen, slash, dot or `de`:
 /// `15 de ago`, `quince de ago`, `ago 2025`, `01-ago-2025`.
