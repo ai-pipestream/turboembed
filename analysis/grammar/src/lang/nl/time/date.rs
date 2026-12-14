@@ -10,7 +10,7 @@ use crate::engine::{Ctx, Grammar, Item, Kind, Rule, glued, glued_word, node, opt
 use crate::lang::en::time::clock::{dig_len, dig_zero};
 use crate::lang::en::time::date as en;
 use crate::lang::en::time::lexicon::rel;
-use crate::lang::en::time::{emit_date, r, term, term_value};
+use crate::lang::en::time::{date_of, emit_date, r, term, term_value};
 use crate::time::spec::{DateSpec, YearRef};
 use crate::value::Value;
 
@@ -139,6 +139,15 @@ fn b_decade(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     en::b_decade(&v[v.len() - 1..], c)
+}
+
+/// `het decennium van de jaren 90`: the noun before a decade named
+/// another way; any other period after it is refused.
+fn b_decennium_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    match date_of(c, v.last()?)? {
+        d @ DateSpec::Decade { .. } => emit_date(c, d),
+        _ => None,
+    }
 }
 
 fn hol(c: &Ctx<'_>, i: i64) -> Option<Value> {
@@ -306,6 +315,10 @@ pub(super) static RULES: &[Rule] = &[
     rr("period_decade_apos_de", PERIOD, &[word("de"), word("jaren"), word("'"), glued(DIG)], b_decade),
     rr("period_decade_spelled", PERIOD, &[word("jaren"), node(INT)], b_decade_spelled),
     rr("period_decade_spelled_de", PERIOD, &[word("de"), word("jaren"), node(INT)], b_decade_spelled),
+    rr("period_decennium", PERIOD, &[word("decennium"), opt_word("van"), node(DIG)], b_decade),
+    rr("period_decennium_het", PERIOD, &[word("het"), word("decennium"), opt_word("van"), node(DIG)], b_decade),
+    rr("period_decennium_of", PERIOD, &[word("decennium"), word("van"), node(PERIOD)], b_decennium_of),
+    rr("period_decennium_of_het", PERIOD, &[word("het"), word("decennium"), word("van"), node(PERIOD)], b_decennium_of),
     rr("period_nth_week", PERIOD, &[node(ORD), word("week"), word("van"), node(PERIOD)], en::b_nth_week),
     rr("period_nth_week_de", PERIOD, &[word("de"), node(ORD), word("week"), word("van"), node(PERIOD)], en::b_nth_week),
     rr("period_nth_week_month", PERIOD, &[node(ORD), word("week"), word("van"), node(MONTHD)], en::b_nth_week),

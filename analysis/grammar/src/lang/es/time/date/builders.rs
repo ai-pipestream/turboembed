@@ -166,9 +166,15 @@ pub(super) fn nth_part(c: &Ctx<'_>, ord: &Value, unit: &Value, year: YearRef) ->
     }
 }
 
-/// `década de 1990`.
+/// `década de 1990`, `década del 90`: four digits, or two after `del`.
+/// Two after `de` stay apart, as in `una década de 10 años`.
 pub(super) fn b_decade_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (dig_len(v.last()?) == 4).then(|| en::b_decade(&[*v.last()?], c))?
+    let year = v.last()?;
+    match dig_len(year) {
+        4 => en::b_decade(&[*year], c),
+        2 if c.word(c.end - 2) == "del" => en::b_decade(&[*year], c),
+        _ => None,
+    }
 }
 
 /// `los años noventa`, `los años 90`.

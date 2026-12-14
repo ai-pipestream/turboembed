@@ -6,6 +6,9 @@
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
 type Row = (String, QueryComparisonOp, Option<i64>, Option<i64>);
+type Bounds = (Option<i64>, Option<i64>);
+/// A query, the surface it should read over, its comparison and bounds.
+type Case<'a> = (&'a str, &'a str, QueryComparisonOp, Bounds);
 
 fn analyzer(lang: &str) -> OnePassQueryAnalyzer {
     OnePassQueryAnalyzer::builder()
@@ -36,7 +39,7 @@ fn temporal(analyzer: &OnePassQueryAnalyzer, query: &str) -> (Vec<Row>, String) 
     (rows, plan.free_text)
 }
 
-fn check(langs: &[&str], cases: &[(&str, &str, QueryComparisonOp, (Option<i64>, Option<i64>))]) {
+fn check(langs: &[&str], cases: &[Case<'_>]) {
     let mut misses = Vec::new();
     for lang in langs {
         let analyzer = analyzer(lang);
@@ -51,7 +54,7 @@ fn check(langs: &[&str], cases: &[(&str, &str, QueryComparisonOp, (Option<i64>, 
     assert!(misses.is_empty(), "\n{}", misses.join("\n"));
 }
 
-fn nineties() -> (Option<i64>, Option<i64>) {
+fn nineties() -> Bounds {
     (Some(local("1990-01-01T00:00")), Some(local("2000-01-01T00:00")))
 }
 
@@ -68,7 +71,6 @@ fn a_spanish_decade_through_its_noun_reads_as_the_decade() {
             ("la década de los ochenta", "década de los ochenta", Range, eighties),
             ("la década del 90", "década del 90", Range, n),
             ("la década del noventa", "década del noventa", Range, n),
-            ("la década de 90", "década de 90", Range, n),
             ("la decada de los 90", "decada de los 90", Range, n),
             ("La Década De Los Noventa", "Década De Los Noventa", Range, n),
             ("la década de los 90.", "década de los 90", Range, n),
@@ -114,4 +116,14 @@ fn a_year_that_names_no_decade_stays_a_year() {
             ("la década de los 1990", "1990", Range, y("1990-01-01T00:00", "1991-01-01T00:00")),
         ],
     );
+}
+
+/// Two digits after `de` are an amount, not a decade: `una década de 10
+/// años` keeps its two durations.
+#[test]
+fn two_digits_after_de_stay_an_amount() {
+    use QueryComparisonOp::Eq;
+    let (got, _) = temporal(&analyzer("es"), "una década de 10 años");
+    let want = vec![("una década".to_string(), Eq, None, None), ("10 años".to_string(), Eq, None, None)];
+    assert_eq!(got, want);
 }
