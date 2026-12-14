@@ -128,6 +128,7 @@ fn a_counted_move_in_clock_units_from_today_counts_from_now() {
             ("3 to 5 hours ago", back.0, back.1),
             ("3 to 5 hours from tomorrow", at("2026-07-15T03:00"), at("2026-07-15T06:00")),
             ("3 to 5 days from today", at("2026-07-17T00:00"), at("2026-07-20T00:00")),
+            ("1.5 to 3 days from today", at("2026-07-15T12:00"), at("2026-07-18T00:00")),
         ],
     );
 }
