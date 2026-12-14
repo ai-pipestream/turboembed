@@ -1,7 +1,8 @@
 //! `más de N <unidad> después de <punto>` and `antes de <punto>` bound
 //! the moved point as one mention, as `more than 3 days after christmas`
-//! does, and `menos de N <unidad> después de <punto>` is the span from
-//! the point, as `less than 3 days after christmas` is. Both default
+//! does, and `menos de N <unidad> después de <punto>` is the days
+//! strictly between the point and the moved day, as `less than 3 days
+//! after christmas` is. Both default
 //! profiles read them the same way.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
@@ -85,12 +86,12 @@ fn more_than_a_move_before_a_point_is_before_the_day_it_lands_on() {
 }
 
 #[test]
-fn less_than_a_move_after_a_point_is_the_span_from_it() {
+fn less_than_a_move_after_a_point_is_the_span_after_it() {
     use QueryComparisonOp::Range;
     check(&[
-        ("less than 3 days after christmas", Range, Some("2026-12-25T00:00"), Some("2026-12-28T00:00")),
-        ("menos de 3 días después de hoy", Range, Some("2026-07-14T00:00"), Some("2026-07-17T00:00")),
-        ("menos de 3 días después de navidad", Range, Some("2026-12-25T00:00"), Some("2026-12-28T00:00")),
+        ("less than 3 days after christmas", Range, Some("2026-12-26T00:00"), Some("2026-12-28T00:00")),
+        ("menos de 3 días después de hoy", Range, Some("2026-07-15T00:00"), Some("2026-07-17T00:00")),
+        ("menos de 3 días después de navidad", Range, Some("2026-12-26T00:00"), Some("2026-12-28T00:00")),
     ]);
 }
 

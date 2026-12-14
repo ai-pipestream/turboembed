@@ -140,6 +140,10 @@ fn a_strict_upper_head_is_the_window_between_the_moved_day_and_the_point() {
         ("less than 3 days after christmas", "2026-12-26T00:00:00", "2026-12-28T00:00:00"),
         ("less than 3 days after today", "2026-07-15T00:00:00", "2026-07-17T00:00:00"),
         ("less than 3 days after tomorrow", "2026-07-16T00:00:00", "2026-07-18T00:00:00"),
+        ("less than 3 days before christmas", "2026-12-23T00:00:00", "2026-12-25T00:00:00"),
+        ("less than 2 weeks before august 1", "2026-07-19T00:00:00", "2026-08-01T00:00:00"),
+        ("menos de 3 días antes de navidad", "2026-12-23T00:00:00", "2026-12-25T00:00:00"),
+        ("menos de 3 días después de navidad", "2026-12-26T00:00:00", "2026-12-28T00:00:00"),
         ("hace menos de 3 días", "2026-07-12T00:00:00", "2026-07-15T00:00:00"),
         ("en menos de 3 días", "2026-07-14T00:00:00", "2026-07-17T00:00:00"),
     ];
