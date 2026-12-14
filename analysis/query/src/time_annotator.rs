@@ -177,7 +177,7 @@ impl Annotator for QueryTimeAnnotator {
                             || crate::clock_window::spelled_day_after_clock(text, starts, ends, idx, sole_english)
                             || joined_negation(tok).is_some_and(|at| is_es_time_trigger(&tok[at..], sole_english))))
                         || crate::spanish_clock::spaced_hour(text, starts, ends, idx)
-                        || crate::spanish_clock::spelled_meridiem_hour(text, starts, ends, idx)
+                        || crate::clock_window::spelled_meridiem_hour(text, starts, ends, idx)
                         || crate::spanish_clock::joined_hour(tok)
                         || crate::spanish_clock::glued_hour_unit(tok)
                         || crate::spanish_clock::hour_unit_half(text, starts, ends, idx)
