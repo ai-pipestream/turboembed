@@ -1,0 +1,106 @@
+//! A fraction of a length whose unit one language shares with another
+//! (`week` is English and Dutch) before Dutch `geleden` (`1,5 week
+//! geleden`) is refused as a whole, as `1.5 weeks ago`, `1,5 weken
+//! geleden` and `1,5 maand geleden` are: the length is not read apart
+//! from the `geleden` that moves it. A whole length, a length on the line
+//! before `geleden`, and a length alone are unchanged.
+
+use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+
+fn local(s: &str) -> i64 {
+    DateTime::parse(s).unwrap().local_seconds()
+}
+
+fn analyzer(language: &str) -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder()
+        .with_default_language(language)
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap()
+}
+
+type Row = (String, QueryComparisonOp, Option<i64>, Option<i64>);
+
+/// Each filter of `query` as its surface, comparison and bounds, with
+/// the free text left over.
+fn rows(analyzer: &OnePassQueryAnalyzer, query: &str) -> (Vec<Row>, String) {
+    let plan = analyzer.analyze(query).unwrap();
+    let rows = plan
+        .filters
+        .iter()
+        .map(|filter| {
+            let StructuredFilterPayload::Temporal(t) = &filter.payload else {
+                return (format!("{} (not temporal)", filter.surface), filter.comparison, None, None);
+            };
+            (filter.surface.clone(), filter.comparison, t.start_epoch_seconds, t.end_epoch_seconds)
+        })
+        .collect();
+    (rows, plan.free_text)
+}
+
+const LANGUAGES: [&str; 3] = ["en", "es", "nl"];
+
+/// Each query has no filter in any profile, and its free text keeps the
+/// length and `geleden`.
+#[test]
+fn a_shared_unit_fraction_before_geleden_is_refused() {
+    let mut failures = Vec::new();
+    for language in LANGUAGES {
+        let analyzer = analyzer(language);
+        for (query, length, ago) in [
+            ("1,5 week geleden", "1,5", "geleden"),
+            ("1,5 WEEK GELEDEN", "1,5", "GELEDEN"),
+            ("1,5 week  geleden", "1,5", "geleden"),
+            ("1.5 week geleden", "1.5", "geleden"),
+            ("1 1/2 week geleden", "1 1/2", "geleden"),
+            ("1,5 week geleden.", "1,5", "geleden"),
+            ("het was 1,5 week geleden", "1,5", "geleden"),
+            ("1,5 weken geleden", "1,5", "geleden"),
+            ("1,5 maand geleden", "1,5", "geleden"),
+            ("1.5 weeks ago", "1.5", "ago"),
+        ] {
+            let (got, free) = rows(&analyzer, query);
+            if !got.is_empty() || !free.contains(length) || !free.contains(ago) {
+                failures.push(format!("{language} {query:?}: got {got:?}, free {free:?}; want no filter"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A whole length before `geleden` reads as the Dutch grammar moves it,
+/// or as a length where no Dutch grammar runs. A length alone or on the
+/// line before `geleden` stays a length, and a day after `geleden` is
+/// read on its own, as `today` is in `1.5 weeks ago today`.
+#[test]
+fn neighbouring_forms_keep_their_filters() {
+    let mut failures = Vec::new();
+    let length = |s: &str| (s.to_owned(), QueryComparisonOp::Eq, None, None);
+    let day =
+        |s: &str, from: &str, to: &str| (s.to_owned(), QueryComparisonOp::Range, Some(local(from)), Some(local(to)));
+    for language in LANGUAGES {
+        let dutch = language == "nl";
+        let analyzer = analyzer(language);
+        let one_week_ago = if dutch {
+            vec![day("1 week geleden", "2026-07-07T00:00", "2026-07-08T00:00")]
+        } else {
+            vec![length("1 week")]
+        };
+        let two_weeks_ago =
+            if dutch { vec![day("2 weken geleden", "2026-06-30T00:00", "2026-07-01T00:00")] } else { vec![] };
+        let today = if dutch { vec![day("vandaag", "2026-07-14T00:00", "2026-07-15T00:00")] } else { vec![] };
+        for (query, want) in [
+            ("1 week geleden", one_week_ago),
+            ("2 weken geleden", two_weeks_ago),
+            ("1,5 week", vec![length("1,5 week")]),
+            ("1,5 week\ngeleden", vec![length("1,5 week")]),
+            ("1,5 week geleden vandaag", today),
+        ] {
+            let (got, _) = rows(&analyzer, query);
+            if got != want {
+                failures.push(format!("{language} {query:?}: got {got:?}; want {want:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
