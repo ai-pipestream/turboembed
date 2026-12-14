@@ -6,7 +6,9 @@ use turbo_analysis_layers::{Date, Relation, TimeKind};
 
 use crate::lang_model::{is_despues, is_negatable_relation, joined_negation, with_lowercase};
 use crate::model::TemporalFilter;
-use crate::one_pass_filters::{prev_tokens, same_line_gap_char, same_line_whitespace_gap, widen_numeric_cue};
+use crate::one_pass_filters::{
+    CUE_SEPARATORS, prev_tokens, same_line_gap_char, same_line_whitespace_gap, widen_numeric_cue,
+};
 use crate::one_pass_types::QueryComparisonOp;
 
 /// Resolves relational comparison cues (optionally across a determiner) and
@@ -117,7 +119,7 @@ fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
             .unwrap_or_default();
         return is_negatable_relation(word);
     }
-    gap.chars().all(|c| same_line_gap_char(c) || matches!(c, '\u{200b}' | '\u{2060}' | '\u{feff}'))
+    gap.chars().all(|c| same_line_gap_char(c) || CUE_SEPARATORS.contains(&c))
 }
 
 /// An adjacent `no` or `not` keeps the threshold of a one-sided comparison
