@@ -1,0 +1,47 @@
+name: approval-gate
+# Refuses a merge that the review rule has not approved. The rule (and the
+# dependency fast lane) lives in .github/scripts/approval_gate.py. Every run
+# posts commit status "approval-gate": on the pull request head for pull
+# request, comment and review events, and on the merge group head in the
+# queue. The script always comes from main (the base sha), never from the
+# pull request under review, so a pull request cannot approve itself by
+# editing the gate.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  issue_comment:
+    types: [created, edited, deleted]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+  merge_group:
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+
+concurrency:
+  group: approval-gate-${{ github.event.pull_request.number || github.event.issue.number || github.event.merge_group.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    name: approval-gate-evaluate
+    if: github.event_name != 'issue_comment' || github.event.issue.pull_request
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || github.event.repository.default_branch }}
+          sparse-checkout: .github/scripts
+      - name: approval rule at the head
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MODE: ${{ github.event_name == 'merge_group' && '--merge-group' || '--event' }}
+        run: |
+          if [ ! -f .github/scripts/approval_gate.py ]; then
+            echo "::notice::approval_gate.py is not on main yet; nothing to evaluate"
+            exit 0
+          fi
+          python3 .github/scripts/approval_gate.py "$MODE" --status
