@@ -6,6 +6,9 @@
 //! words. A half can also follow the unit: `a month and a half`, `un mes
 //! y medio`, `een maand en een half`.
 //!
+//! A quantity whose unit has a half after it is refused: `3 meter` is not
+//! the amount of `3 meter en een half`.
+//!
 //! A temporal filter that starts inside such an amount reads only its
 //! last part as the length: `2 months ago` in `1 1/2 months ago`, `3/2
 //! days after today` in `1 3/2 days after today`. It is dropped, so the
@@ -150,6 +153,33 @@ pub(super) fn halved_start(src: &str, toks: &[Span], unit: usize) -> u32 {
         is_space(gap) && (is_number(&src[toks[p].range()]) || with_lowercase(&src[toks[p].range()], is_number_word))
     });
     toks[counted.unwrap_or(unit)].start
+}
+
+/// Drops the quantities whose unit has a half after it on one line (`3
+/// meter en een half`, `2 miles and a half`, `3 km y medio`, `een maand en
+/// een half`): such a quantity reads only its whole unit, so it is
+/// refused and stays free text. A half that another quantity reads (`3
+/// meter and a half liter`) is that quantity's amount, so the one before
+/// it stays.
+pub(super) fn drop_halved_quantities(doc: &Document, quantities: &mut Vec<QueryFilter>) {
+    if quantities.is_empty() {
+        return;
+    }
+    let src = doc.source();
+    let toks = source_word_spans(doc);
+    let halved: Vec<Span> = quantities
+        .iter()
+        .filter(|q| {
+            let Some(unit) = toks.iter().position(|t| t.end == q.span.end) else { return false };
+            let half = (unit + 1..toks.len().min(unit + 4)).find(|&k| unit_before_half(src, &toks, k) == Some(unit));
+            half.is_some_and(|half| {
+                let tail = Span::new(toks[unit + 1].start, toks[half].end);
+                !quantities.iter().any(|other| other.span.overlaps(tail))
+            })
+        })
+        .map(|q| q.span)
+        .collect();
+    quantities.retain(|q| !halved.contains(&q.span));
 }
 
 /// A word that ends a written amount and starts the length's unit:

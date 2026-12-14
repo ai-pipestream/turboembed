@@ -227,7 +227,9 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
             }
         }
     }
-    select_non_overlapping(candidates)
+    let mut kept = select_non_overlapping(candidates);
+    written_amounts::drop_halved_quantities(doc, &mut kept);
+    kept
 }
 
 fn extract_places(
