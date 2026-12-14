@@ -129,11 +129,13 @@ pub(super) fn b_the_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::day_rel(c, 0)
 }
 
-/// Whether lexeme `i` is a number in digits or in words.
+/// Whether lexeme `i` is a day number: 1 to 31 in digits, or a number in
+/// words. `del día 0` and `del día 32` name no day, so `del día` there is
+/// still today.
 fn number_at(c: &Ctx<'_>, i: usize) -> bool {
     use crate::engine::Grammar as _;
     match c.lexeme(i).kind {
-        Kind::Numeral => true,
+        Kind::Numeral => c.raw(i).parse::<u8>().is_ok_and(|d| (1..=31).contains(&d)),
         Kind::Word => {
             crate::lang::es::SPANISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim.0 < crate::lang::es::DIMS)
         }
