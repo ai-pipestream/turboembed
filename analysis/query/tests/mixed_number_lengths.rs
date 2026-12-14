@@ -162,23 +162,6 @@ fn a_comparison_by_a_mixed_number_of_months_is_refused() {
     );
 }
 
-/// The grammar reads no length `1 and a half days`, so the phrase
-/// stays free text, with or without a comparison before it.
-#[test]
-fn a_whole_number_and_a_half_is_refused() {
-    check_refused(
-        &["en", "es"],
-        &[
-            ("1 and a half days after today", "days", "today"),
-            ("1 and a half days before today", "days", "today"),
-            ("1 and a half days ago", "days", ""),
-            ("1 and a half weeks from today", "weeks", "today"),
-            ("less than 1 and a half days after today", "days", "today"),
-            ("more than 1 and a half days before today", "days", "today"),
-        ],
-    );
-}
-
 /// A fraction that is no number, or an improper fraction after a whole
 /// number, is no length, so nothing of the phrase reads.
 #[test]
@@ -242,6 +225,11 @@ fn a_mixed_number_of_days_reads_as_its_decimal() {
             "{} hours ago",
         ],
         &[("1 1/2", "1.5"), ("2 1/4", "2.25"), ("1/2", "0.5"), ("1½", "1.5")],
+    );
+    check_like_decimal(
+        &["en", "es"],
+        &["{} days after today", "{} days before today", "{} days ago", "{} weeks from today", "in {} days"],
+        &[("1 and a half", "1.5")],
     );
     check_like_decimal(
         &["en", "es"],
