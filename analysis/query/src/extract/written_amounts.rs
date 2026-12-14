@@ -1,9 +1,9 @@
 //! The written amount of a length just before its unit, read on the
 //! source words and the text between them: `3`, `1.5`, `0,001`, a
 //! fraction `1/2`, a mixed number `1 1/2`, a vulgar fraction `½` or
-//! `1½`, `1 and a half` and `1 y medio`. The word spans skip the slash
-//! and the vulgar fraction, so they are read from the text between two
-//! words. A half can also follow the unit: `a month and a half`, `un mes
+//! `1½`, `1 and a half`, `1 y medio`, and a half before the unit, `half
+//! a` or `a half`. The word spans skip the slash and the vulgar fraction,
+//! so they are read from the text between two words. A half can also follow the unit: `a month and a half`, `un mes
 //! y medio`, `een maand en een half`.
 //!
 //! A temporal filter that starts inside such an amount reads only its
@@ -24,7 +24,8 @@ pub(super) struct Amount {
     pub(super) start: u32,
     /// Its first word, or the unit's when it is only a vulgar fraction.
     pub(super) first: usize,
-    /// Whether it holds a fraction: `1.5`, `1/2`, `1 1/2`, `½`, `1 y medio`.
+    /// Whether it holds a fraction: `1.5`, `1/2`, `1 1/2`, `½`, `1 y medio`,
+    /// `half a`.
     pub(super) fraction: bool,
 }
 
@@ -91,9 +92,14 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
     }
     let counted_before =
         |k: usize| k.checked_sub(1).filter(|&w| (is_whole(word(w)) || is(w, is_number_word)) && is_space(gap(w, k)));
+    if is(p, |w| matches!(w, "a" | "an")) {
+        let half = p.checked_sub(1).filter(|&h| is(h, |w| w == "half") && is_space(gap(h, p)))?;
+        return Some(Amount { start: toks[half].start, first: half, fraction: true });
+    }
     if is(p, |w| w == "half") {
         let a = p.checked_sub(1).filter(|&a| is(a, |w| w == "a") && is_space(gap(a, p)))?;
-        let and = a.checked_sub(1).filter(|&n| is(n, |w| w == "and") && is_space(gap(n, a)))?;
+        let and = a.checked_sub(1).filter(|&n| is(n, |w| w == "and") && is_space(gap(n, a)));
+        let Some(and) = and else { return Some(Amount { start: toks[a].start, first: a, fraction: true }) };
         let first = counted_before(and)?;
         return Some(Amount { start: toks[first].start, first, fraction: true });
     }

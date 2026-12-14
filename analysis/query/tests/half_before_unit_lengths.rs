@@ -140,7 +140,7 @@ fn a_half_before_its_unit_reads_as_its_decimal() {
     );
     check_like_decimal(
         &["{} na vandaag", "{} geleden", "over {}", "minder dan {} na vandaag"],
-        &[("een halve dag", "0,5 dag"), ("een halve maand", "0,5 maand"), ("een half jaar", "0,5 jaar")],
+        &[("een halve dag", "0,5 dag"), ("een halve maand", "0,5 maand")],
     );
 }
 

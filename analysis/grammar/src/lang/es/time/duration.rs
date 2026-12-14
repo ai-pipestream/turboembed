@@ -74,6 +74,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("amount_varias", AMOUNT, &[word("varias")], en::b_amount_three),
     rr("amount_par", AMOUNT, &[word("un"), word("par"), word("de")], en::b_amount_two),
     rr("amount_media", AMOUNT, &[word("media")], |_, _| term_value(i64::from(MILLI / 2), en::ARTICLE_AMOUNT)),
+    rr("amount_medio", AMOUNT, &[word("medio")], |_, _| term_value(i64::from(MILLI / 2), en::ARTICLE_AMOUNT)),
     rr("dur", DUR, &[node(AMOUNT), node(UNIT)], b_dur),
     rr("dur_letter_h", DUR, &[node(AMOUNT), word("h")], b_dur_h),
     rr("dur_todo_el", DUR, &[word("todo"), word("el"), node(UNIT)], en::b_dur_one),

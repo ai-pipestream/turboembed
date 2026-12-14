@@ -411,6 +411,14 @@ where they choose a reading:
   ago` in `1 1/2 months ago`, `3/2 days after today` in `1 3/2 days after
   today`) is dropped, so a fraction that is no number (`1 1/0`) or an
   improper fraction after a whole number (`1 3/2`) stays free text.
+  A half written before its unit (`half a month`, `a half month`, `medio
+  año`, `media semana`, `een halve maand`) is read the same way: `half a
+  month ago` and `medio año después de hoy` stay free text, as `0.5
+  months ago` and `0,5 años después de hoy` do. Spanish `medio` is an
+  amount, as `media` is, so `medio día` is half a day where a rule takes
+  a length (`hace medio día`, `en medio día`, `menos de medio día`,
+  `medio día después de hoy`). Alone or after `a` it is noon: at the same
+  span the one noon rule wins over the length's amount and unit rules.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
