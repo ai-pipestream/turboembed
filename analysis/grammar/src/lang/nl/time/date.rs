@@ -159,6 +159,14 @@ const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item],
     r(name, dim, 0, items, build)
 }
 
+/// `week 3`: that week of the year, unless a unit and a move count the
+/// number (`de week 3 dagen vanaf vandaag`).
+fn b_week_number(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    const MOVES: &[&[&str]] = &[&["vanaf"], &["gerekend", "vanaf"], &["na"], &["voor"], &["geleden"], &["later"]];
+    let unit_len = |i: usize| usize::from(super::DUTCH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim == UNIT));
+    en::week_number(v, c, unit_len, MOVES)
+}
+
 pub(super) static RULES: &[Rule] = &[
     rr("sep_slash", SEP, &[word("/")], en::b_sep),
     rr("sep_dash", SEP, &[word("-")], en::b_sep),
@@ -298,9 +306,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("period_same_het", PERIOD, &[word("hetzelfde"), node(UNIT)], en::b_undefined),
     rr("period_that", PERIOD, &[word("dat"), node(UNIT)], en::b_undefined),
     rr("period_that_die", PERIOD, &[word("die"), node(UNIT)], en::b_undefined),
-    rr("period_week_n", PERIOD, &[word("week"), node(DIG)], |v, c| {
-        en::week_number(v, c, |w| super::DUTCH_TIMES.lexicon().lookup(w).iter().any(|e| e.dim == UNIT))
-    }),
+    rr("period_week_n", PERIOD, &[word("week"), node(DIG)], b_week_number),
     rr("period_week_n_of", PERIOD, &[word("week"), node(DIG), word("van"), node(PERIOD)], en::b_week_n),
     rr("period_decade", PERIOD, &[word("jaren"), node(DIG)], b_decade),
     rr("period_decade_de", PERIOD, &[word("de"), word("jaren"), node(DIG)], b_decade),

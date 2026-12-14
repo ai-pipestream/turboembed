@@ -133,3 +133,24 @@ fn a_counted_unit_after_the_week_is_no_week_number() {
         assert_eq!(plan.free_text, "", "{query}");
     }
 }
+
+/// A unit with no move after it leaves the number to the week: the query
+/// still filters on ISO week 3, and the words after it stay free text.
+#[test]
+fn a_unit_with_no_move_after_it_keeps_the_week_filter() {
+    for (query, surface, free_text) in [
+        ("week 3 day 2", "week 3", "day 2"),
+        ("week 3 business report", "week 3", "business report"),
+        ("week 3\n\ndays", "week 3", "days"),
+    ] {
+        let plan = analyzer().analyze(query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}: {filter:?}") };
+        assert_eq!(
+            (filter.surface.as_str(), filter.comparison, t.start_epoch_seconds, t.end_epoch_seconds),
+            (surface, QueryComparisonOp::Range, Some(local("2026-01-12T00:00")), Some(local("2026-01-19T00:00"))),
+            "{query}"
+        );
+        assert_eq!(plan.free_text, free_text, "{query}");
+    }
+}

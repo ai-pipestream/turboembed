@@ -242,7 +242,6 @@ fn a_counted_unit_after_the_week_is_no_week_number() {
             "end of the week 3 business days from today",
             &[("end of the week", "2026-W29"), ("3 business days from today", "2026-07-17")],
         ),
-        (&english, "end of the week 3-day", &[("end of the week", "2026-W29"), ("3-day", "P3D")]),
         (
             &english,
             "end of the week 3\ndays from today",
@@ -260,7 +259,6 @@ fn a_counted_unit_after_the_week_is_no_week_number() {
             "fin de la semana 3 días desde hoy",
             &[("fin de la semana", "2026-W29"), ("3 días", "P3D"), ("desde hoy", "2026-07-14")],
         ),
-        (&spanish, "semana 3 días", &[("3 días", "P3D")]),
         (
             &dutch,
             "einde van de week 3 dagen vanaf vandaag",
@@ -274,5 +272,43 @@ fn a_counted_unit_after_the_week_is_no_week_number() {
         (&dutch, "week 3", &[("week 3", "2026-W03")]),
     ] {
         assert_eq!(timexes(a, text), pairs(want), "{text}");
+    }
+}
+
+/// A unit after the week's number takes the number only when a word that
+/// moves a point by it follows (`3 days from today`). With no move, or with
+/// a paragraph break before it, the number stays the week's: `Week 3 Day 2`
+/// is a schedule, `week 12 business review` a heading, and `semana 3-días`
+/// no Spanish length.
+#[test]
+fn a_unit_with_no_move_after_it_keeps_the_week_number() {
+    let english = TimeAnnotator::english();
+    let spanish = TimeAnnotator::spanish();
+    let dutch = TimeAnnotator::dutch();
+    let w03 = ("2026-W03", "2026-01-12T00:00", "2026-01-19T00:00");
+    let w04 = ("2026-W04", "2026-01-19T00:00", "2026-01-26T00:00");
+    let w12 = ("2026-W12", "2026-03-16T00:00", "2026-03-23T00:00");
+    for (a, text, surface, (timex, start, end)) in [
+        (&english, "Week 3 Day 2", "Week 3", w03),
+        (&english, "week 3 days 1 to 5", "week 3", w03),
+        (&english, "week 4 year plan", "week 4", w04),
+        (&english, "week 3 min read", "week 3", w03),
+        (&english, "week 3 days", "week 3", w03),
+        (&english, "week 12 business review", "week 12", w12),
+        (&english, "week 12 working papers", "week 12", w12),
+        (&english, "week 3 working from home", "week 3", w03),
+        (&english, "week 3 business trip from home", "week 3", w03),
+        (&english, "week 3 working hours from home", "week 3", w03),
+        (&english, "week 12\n\ndays later", "week 12", w12),
+        (&english, "Week 12\r\n\r\nDays from home were long", "Week 12", w12),
+        (&english, "week 12\u{2029}days ago", "week 12", w12),
+        (&spanish, "semana 3-días", "semana 3", w03),
+        (&spanish, "Semana 3 - días 1 a 5", "Semana 3", w03),
+        (&spanish, "semana 12 hora de salida", "semana 12", w12),
+        (&spanish, "semana 3 días", "semana 3", w03),
+        (&dutch, "week 3 dag 2", "week 3", w03),
+    ] {
+        let want = row(surface, TimeKind::DateRange, TimeGrain::Week, timex, Relation::None, Some(start), Some(end));
+        assert_eq!(rows(a, text), [want], "{text:?}");
     }
 }
