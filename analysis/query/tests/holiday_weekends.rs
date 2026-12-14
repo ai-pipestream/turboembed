@@ -37,7 +37,7 @@ fn temporal(analyzer: &OnePassQueryAnalyzer, query: &str) -> Vec<Row> {
         .collect()
 }
 
-fn check(lang: &str, rows: &[(&str, &str, &str, &str)]) {
+fn misses(lang: &str, rows: &[(&str, &str, &str, &str)]) -> Vec<String> {
     let analyzer = analyzer(lang);
     let mut misses = Vec::new();
     for &(query, surface, start, end) in rows {
@@ -47,6 +47,11 @@ fn check(lang: &str, rows: &[(&str, &str, &str, &str)]) {
             misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
         }
     }
+    misses
+}
+
+fn check(lang: &str, rows: &[(&str, &str, &str, &str)]) {
+    let misses = misses(lang, rows);
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
@@ -307,5 +312,23 @@ fn a_week_of_a_holiday_is_no_holiday_weekend() {
             }
         }
     }
+}
+
+/// An article between `de` and the holiday leaves the weekend the
+/// holiday's: `el fin de semana de la navidad` is the Christmas weekend.
+const SPANISH_WITH_ARTICLE: &[(&str, &str, &str, &str)] = &[
+    ("el fin de semana de la navidad", "el fin de semana de la navidad", "2026-12-25", "2026-12-28"),
+    ("fin de semana de la navidad", "fin de semana de la navidad", "2026-12-25", "2026-12-28"),
+    ("El Fin De Semana De La Navidad", "El Fin De Semana De La Navidad", "2026-12-25", "2026-12-28"),
+    ("el fin de semana de la\nnavidad", "el fin de semana de la\nnavidad", "2026-12-25", "2026-12-28"),
+    ("finde de la navidad", "finde de la navidad", "2026-12-25", "2026-12-28"),
+    ("el fin de semana de la pascua", "el fin de semana de la pascua", "2027-03-27", "2027-03-29"),
+    ("el fin de semana de la navidad pasada", "el fin de semana de la navidad pasada", "2025-12-25", "2025-12-29"),
+    ("el fin de semana de la próxima navidad", "el fin de semana de la próxima navidad", "2026-12-25", "2026-12-28"),
+];
+
+#[test]
+fn spanish_holiday_weekends_with_an_article_resolve_to_the_holidays_weekend() {
+    let misses: Vec<String> = ["en", "es"].iter().flat_map(|lang| misses(lang, SPANISH_WITH_ARTICLE)).collect();
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
