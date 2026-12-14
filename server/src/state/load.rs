@@ -31,13 +31,14 @@ impl State {
         };
         // A startup load (`m.load_user` is None) checks the server's start
         // user (`--catalog-user`, else `$USER`), recording missing
-        // acceptable terms for it under `--accept-terms`. `LoadBundle` is
+        // acceptable terms for it under `--accept-terms` (the start only,
+        // not a config reload). `LoadBundle` is
         // checked ahead of the load against the request's `user`.
         if let Some(catalog) = &self.catalog
             && m.load_user.is_none()
         {
             let user = self.startup_catalog_user().unwrap_or("");
-            crate::catalog::check_load(catalog, &m.config.bundle, user, 0, self.accept_terms)
+            crate::catalog::check_load(catalog, &m.config.bundle, user, 0, self.startup_accept_terms())
                 .map_err(fail("turbo_model_load", &[]))?;
         }
         let rt = self.runtime().map_err(fail("turbo_runtime_create", &[]))?;

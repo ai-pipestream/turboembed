@@ -264,13 +264,14 @@ pub(super) fn load(state: &State, served: &Arc<Served>) -> Result<bool, LoadErro
     };
     // A startup load (`served.load_user` is None) checks the server's start
     // user (`--catalog-user`, else `$USER`), recording missing acceptable
-    // terms for it under `--accept-terms`; an accept-first GLiREL package
+    // terms for it under `--accept-terms` (the start only, not a config
+    // reload); an accept-first GLiREL package
     // needs `--catalog-dir` even then. `LoadBundle` checks the request's
     // `user` (field 12) and never records.
     if matches!(kind, PackageKind::Glirel) {
         let (user, field, accept_terms) = match &served.load_user {
             Some(u) => (u.as_str(), 12, false),
-            None => (state.startup_catalog_user().unwrap_or(""), 0, state.accept_terms),
+            None => (state.startup_catalog_user().unwrap_or(""), 0, state.startup_accept_terms()),
         };
         crate::catalog::check_glirel(state.catalog.as_ref(), &served.config.bundle, user, field, accept_terms)
             .map_err(|f| LoadError { model: served.name.clone(), call, failure: f, fields: &[] })?;

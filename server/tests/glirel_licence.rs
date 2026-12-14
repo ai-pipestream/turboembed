@@ -477,3 +477,49 @@ async fn startup_accept_terms_admits_terms_without_an_address_for_one_start_only
     assert!(err.contains("LicenseRef-RestrictedPublic") && err.contains("dana has not accepted it"), "{err}");
     next.stop().await;
 }
+
+/// `--accept-terms` covers the start's own loads only: a GLiREL package a
+/// config reload adds is gated like `LoadBundle`, so the reload neither
+/// admits it nor records an acceptance the next `LoadBundle` would find.
+#[tokio::test]
+async fn a_config_reload_neither_admits_nor_records_under_startup_accept_terms() {
+    let scratch = Scratch::at(std::env::temp_dir().join(format!("turbo-glirel-reload-{}", std::process::id())));
+    let pkg = scratch.join("nc-glirel");
+    fixture::write_sealed(&pkg, "CC-BY-NC-SA-4.0", 128, 512);
+    let home = scratch.join("zoo-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let file = scratch.join("models.json");
+    let esc = |p: &std::path::Path| p.to_str().unwrap().replace('\\', "\\\\").replace('"', "\\\"");
+    let entry = |name: &str, p: &std::path::Path| {
+        format!(r#"{{"name":"{name}","bundle":"{}","device":"cpu","sessions":1}}"#, esc(p))
+    };
+    let tiny = common::tiny();
+    std::fs::write(&file, format!(r#"{{"models":[{}]}}"#, entry("m", &tiny))).unwrap();
+
+    let argv = ["--listen", "127.0.0.1:0", "--config", file.to_str().unwrap(), "--accept-terms"];
+    let args = config::Args::parse_with(argv.into_iter().map(String::from), |_| None).unwrap();
+    let serve = Serve {
+        admin: true,
+        reload: args.reload,
+        catalog: Some(test_catalog(home.clone())),
+        catalog_user: Some("alice".into()),
+        accept_terms: args.accept_terms,
+        ..Serve::default()
+    };
+    let s = Server::start(args.listen, args.models, args.max_message_bytes, serve).await.unwrap();
+    s.load().await.expect("the start loads the permissive model");
+
+    let models = [entry("m", &tiny), entry("glirel", &pkg)].join(",");
+    std::fs::write(&file, format!(r#"{{"models":[{models}]}}"#)).unwrap();
+    let err = s.reload_config().await.expect_err("the reload refuses the unaccepted package");
+    assert!(format!("{err:?}").contains("alice has not accepted it"), "{err:?}");
+    let acceptances = home.join("acceptances.json");
+    let recorded = acceptances.exists()
+        && Acceptances::load(&acceptances).unwrap().of_user(&"alice".parse().unwrap()).next().is_some();
+    assert!(!recorded, "a reload records no acceptance");
+
+    let mut analysis = AnalysisServiceClient::connect(format!("http://{}", s.local_addr())).await.unwrap();
+    let refused = analysis.load_bundle(load_request("nc-alice", &pkg, "alice")).await.unwrap_err();
+    assert!(refused.message().contains("alice has not accepted it"), "{refused:?}");
+    s.stop().await;
+}
