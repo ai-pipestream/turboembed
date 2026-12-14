@@ -132,6 +132,28 @@ fn a_counted_unit_after_the_week_is_no_week_number() {
         );
         assert_eq!(plan.free_text, "", "{query}");
     }
+    let dutch = OnePassQueryAnalyzer::builder()
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .with_default_language("nl")
+        .build()
+        .unwrap();
+    let plan = dutch.analyze("de week 3 dagen vanaf vandaag").unwrap();
+    let got: Vec<_> = plan
+        .filters
+        .iter()
+        .map(|f| {
+            let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{f:?}") };
+            (f.surface.as_str(), f.comparison, t.start_epoch_seconds, t.end_epoch_seconds)
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("de week", Range, Some(local("2026-07-13T00:00")), Some(local("2026-07-20T00:00"))),
+            ("3 dagen vanaf vandaag", Range, Some(local("2026-07-17T00:00")), Some(local("2026-07-18T00:00"))),
+        ]
+    );
+    assert_eq!(plan.free_text, "");
 }
 
 /// A unit with no move after it leaves the number to the week: the query

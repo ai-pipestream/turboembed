@@ -119,6 +119,21 @@ pub(in crate::lang) fn b_week_n(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     ((1..=53).contains(&w)).then(|| emit_date(c, DateSpec::Week { year, week: w as u8 }))?
 }
 
+/// Whether the lexeme at `pos` opens a moved date (`3 days from today`,
+/// `3 dagen vanaf vandaag`) that `grammar` keeps as a mention. Every node
+/// starting at `pos` is final when a rule ending at or before `pos` is
+/// built or checked.
+pub(in crate::lang) fn opens_moved_date(
+    c: &Ctx<'_>,
+    pos: usize,
+    grammar: &dyn Grammar,
+    moved: Dim,
+    duration: Dim,
+) -> bool {
+    let stands = |m: &Node| grammar.keep(Output::Time, m, &Ctx { start: pos, end: m.end as usize, ..*c });
+    c.nodes_at(pos, moved).any(|m| c.nodes_at(pos, duration).any(|d| d.end < m.end) && stands(m))
+}
+
 /// `week 3`, `the week 3`: that week of the year, read by `b_week_n`,
 /// unless the number opens a moved date that `grammar` reads (`the week 3
 /// days from today`, `semana 3 días después de hoy`): then it counts that
@@ -137,9 +152,7 @@ pub(in crate::lang) fn week_number(
     moved: Dim,
     duration: Dim,
 ) -> Option<Value> {
-    let number = c.end - 1;
-    let stands = |m: &Node| grammar.keep(Output::Time, m, &Ctx { start: number, end: m.end as usize, ..*c });
-    if c.nodes_at(number, moved).any(|m| c.nodes_at(number, duration).any(|d| d.end < m.end) && stands(m)) {
+    if opens_moved_date(c, c.end - 1, grammar, moved, duration) {
         return None;
     }
     b_week_n(v, c)

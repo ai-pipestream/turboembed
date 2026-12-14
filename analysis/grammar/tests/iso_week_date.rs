@@ -257,12 +257,36 @@ fn a_counted_unit_after_the_week_is_no_week_number() {
             "einde van de week 3 dagen vanaf vandaag",
             &[("einde van de week", "2026-W29"), ("3 dagen vanaf vandaag", "2026-07-17")],
         ),
+        (&dutch, "de week 3 dagen vanaf vandaag", &[("de week", "2026-W29"), ("3 dagen vanaf vandaag", "2026-07-17")]),
+        (
+            &english,
+            "end of the week 3-days from today",
+            &[("end of the week", "2026-W29"), ("3-days from today", "2026-07-17")],
+        ),
+        (&dutch, "de week 3-dagen vanaf vandaag", &[("de week", "2026-W29"), ("3-dagen vanaf vandaag", "2026-07-17")]),
+        (
+            &english,
+            "end of the week 3d from today",
+            &[("end of the week", "2026-W29"), ("3d from today", "2026-07-17")],
+        ),
+        (&english, "the week 2 hours ago", &[("the week", "2026-W29"), ("2 hours ago", "2026-07-13T22:00:00")]),
+        (
+            &spanish,
+            "fin de la semana 3 días hábiles después de hoy",
+            &[("fin de la semana", "2026-W29"), ("3 días hábiles después de hoy", "2026-07-17")],
+        ),
         // A week number with no unit after it is still that week.
         (&english, "the week 3", &[("the week 3", "2026-W03")]),
+        (&english, "week 12", &[("week 12", "2026-W12")]),
+        (&english, "week 52", &[("week 52", "2026-W52")]),
+        (&english, "week 53", &[("week 53", "2026-W53")]),
+        (&english, "week 10 km", &[("week 10", "2026-W10")]),
         (&english, "week 3 of 2026", &[("week 3 of 2026", "2026-W03")]),
         (&english, "week 3, 2 days later", &[("week 3", "2026-W03"), ("2 days later", "2026-07-16")]),
         (&spanish, "semana 3", &[("semana 3", "2026-W03")]),
+        (&spanish, "semana 12", &[("semana 12", "2026-W12")]),
         (&dutch, "week 3", &[("week 3", "2026-W03")]),
+        (&dutch, "de week 31", &[("week 31", "2026-W31")]),
     ] {
         assert_eq!(timexes(a, text), pairs(want), "{text}");
     }
@@ -334,8 +358,11 @@ fn a_move_that_names_no_date_keeps_the_week_number() {
     for (a, text, want) in [
         (&english, "week 3 days from today", ("3 days from today", "2026-07-17")),
         (&english, "week 3 days later", ("3 days later", "2026-07-17")),
+        (&english, "week 3d later", ("3d later", "2026-07-17")),
         (&english, "week 3 business days after christmas", ("3 business days after christmas", "2026-12-30")),
         (&spanish, "semana 3 días después de hoy", ("3 días después de hoy", "2026-07-17")),
+        (&spanish, "semana 3 días hábiles después de hoy", ("3 días hábiles después de hoy", "2026-07-17")),
+        (&spanish, "semana 3h después", ("3h después", "2026-07-14T03:00:00")),
         (&dutch, "week 3 dagen vanaf vandaag", ("3 dagen vanaf vandaag", "2026-07-17")),
     ] {
         assert_eq!(timexes(a, text), pairs(&[want]), "{text:?}");
