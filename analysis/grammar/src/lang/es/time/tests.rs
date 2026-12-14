@@ -218,3 +218,37 @@ fn a_paragraph_break_does_not_bridge_two_times() {
         assert_eq!(found(text, at), want, "{text:?}");
     }
 }
+
+/// A clock before `por la <parte>` keeps the clock in the part of the day,
+/// as the `de la` sibling does: `a las 3 por la tarde` is one T15 time and
+/// `mañana a las 3 por la tarde` one datetime, with the day, the spelled
+/// and minuted clocks, and the weekday composing the same way. `por la`
+/// alone still stands apart, the prose `Regresare por la tarde` keeps its
+/// own reading, a late part does not swallow a clock, and the percent and
+/// `por favor` controls are unchanged.
+#[test]
+fn a_clock_before_por_la_keeps_the_clock_in_the_part() {
+    let at = "2026-07-14T00:00:00";
+    for (text, want) in [
+        ("a las 3 por la tarde", &["3 por la tarde|time|T15|"][..]),
+        ("a las 3 de la tarde", &["3 de la tarde|time|T15|"][..]),
+        ("mañana a las 3 por la tarde", &["mañana a las 3 por la tarde|datetime|2026-07-15T15|"][..]),
+        ("mañana a las 3 de la tarde", &["mañana a las 3 de la tarde|datetime|2026-07-15T15|"][..]),
+        ("mañana a las 3", &["mañana a las 3|datetime|2026-07-15T03|"][..]),
+        ("el lunes a las 3 por la tarde", &["lunes a las 3 por la tarde|datetime|XXXX-WXX-1T15|"][..]),
+        ("a las 3 y media por la tarde", &["3 y media por la tarde|time|T15:30|"][..]),
+        ("a las tres por la tarde", &["tres por la tarde|time|T15|"][..]),
+        ("a las 15 por la tarde", &["15 por la tarde|time|T15|"][..]),
+        ("a las 3 por la mañana", &["3 por la mañana|time|T03|"][..]),
+        ("por la tarde", &["por la tarde|timerange|TEV|"][..]),
+        ("Regresare por la tarde", &["por la tarde|timerange|TEV|"][..]),
+        ("Regresare por la noche", &["por la noche|timerange|TNI|"][..]),
+        ("a las 3 mas tarde por la noche", &["3|time|T03|", "mas tarde por la noche|timerange|TNI|end"][..]),
+        ("a las 3 por ciento", &[][..]),
+        ("a las 3 por favor", &["3|time|T03|"][..]),
+        ("a las 3", &["3|time|T03|"][..]),
+    ] {
+        let want: Vec<String> = want.iter().map(|row| row.to_string()).collect();
+        assert_eq!(found(text, at), want, "{text}");
+    }
+}
