@@ -34,6 +34,13 @@ pub(crate) struct Word {
     pub unit: Unit,
     pub flags: u8,
 }
+
+impl Word {
+    fn accepts_spelling(&self, raw: &str) -> bool {
+        !matches!(self.word, "o" | "oc" | "of" | "ok") || raw.starts_with('º')
+    }
+}
+
 pub(crate) const fn w(word: &'static str, unit: Unit, flags: u8) -> Word {
     Word { word, unit, flags }
 }
@@ -88,7 +95,7 @@ pub(crate) fn quantity(value: Dec, unit: Unit) -> Option<Value> {
 pub(crate) fn raw<L: UnitWords>(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let (i, _) = v[0].term()?;
     let entry = L::WORDS.get(i as usize)?;
-    if matches!(entry.word, "o" | "oc" | "of" | "ok") && !ctx.raw(ctx.start).starts_with('º') {
+    if !entry.accepts_spelling(ctx.raw(ctx.start)) {
         return None;
     }
     let mut unit = entry.unit;
@@ -116,7 +123,9 @@ pub(crate) fn kelvin_fits<L: UnitWords>(lexicon: &Lexicon, ctx: &Ctx<'_>, contex
         return true;
     }
     let names = |i: usize, unit: fn(&Word) -> bool| {
-        lexicon.lookup(ctx.word(i)).iter().any(|e| e.dim == RAW && L::WORDS.get(e.value as usize).is_some_and(unit))
+        lexicon.lookup(ctx.word(i)).iter().any(|e| {
+            e.dim == RAW && L::WORDS.get(e.value as usize).is_some_and(|w| unit(w) && w.accepts_spelling(ctx.raw(i)))
+        })
     };
     if last > ctx.start && names(last - 1, |w| w.unit == Unit::Temperature(Temperature::Degree)) {
         return true;
