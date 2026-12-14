@@ -1104,6 +1104,15 @@ spelled number (`el siglo veintiuno`) or an ordinal after it (`el siglo
 spelled one may not, since it can end a longer ordinal (`vigésimo
 primer siglo`). `Siglo Xxi`, `siglo XIIII` and `siglo 31` are no century.
 
+A century relative to the reference date (`el siglo pasado`, `este
+siglo`, `el próximo siglo`, English `last century`, Dutch `de vorige
+eeuw`) is a calendar century, the one a number names: with a 2026
+reference, `this century` is 2000-01-01 up to 2100-01-01, as `the 21st
+century` is. `Siglo`, `century` and `eeuw` are units like `decade`, so
+`a century ago` is the day 100 years back and `the last 2 centuries` the
+200 years up to the reference. A number after `siglo` stays with it:
+`el próximo siglo XXI` is the 21st century.
+
 `El próximo día hábil` and `el siguiente día laborable` name the first
 weekday after the reference date. With a Friday reference they name
 Monday. These phrases skip Saturday and Sunday. A clock or `por la

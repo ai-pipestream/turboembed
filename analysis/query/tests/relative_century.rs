@@ -2,7 +2,8 @@
 //! century before, at or after the reference's, as a relative decade or
 //! year does: `the last century`, `el siglo pasado`, `de vorige eeuw`.
 //! The calendar century is the one `the 21st century` and `el siglo XXI`
-//! read: 2000-01-01 up to 2100-01-01.
+//! read: 2000-01-01 up to 2100-01-01. As with `the last year`, the article
+//! stays out of the mention.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -65,16 +66,16 @@ fn an_english_relative_century_reads_as_the_calendar_century() {
     check(
         &["en", "es"],
         &[
-            ("the last century", "the last century", Range, years(1900, 2000)),
+            ("the last century", "last century", Range, years(1900, 2000)),
             ("last century", "last century", Range, years(1900, 2000)),
-            ("The Last Century", "The Last Century", Range, years(1900, 2000)),
+            ("The Last Century", "Last Century", Range, years(1900, 2000)),
             ("last century.", "last century", Range, years(1900, 2000)),
             ("last\ncentury", "last\ncentury", Range, years(1900, 2000)),
-            ("the previous century", "the previous century", Range, years(1900, 2000)),
+            ("the previous century", "previous century", Range, years(1900, 2000)),
             ("this century", "this century", Range, years(2000, 2100)),
-            ("the current century", "the current century", Range, years(2000, 2100)),
+            ("the current century", "current century", Range, years(2000, 2100)),
             ("next century", "next century", Range, years(2100, 2200)),
-            ("the next century", "the next century", Range, years(2100, 2200)),
+            ("the next century", "next century", Range, years(2100, 2200)),
             ("before the last century", "before the last century", Lt, (None, years(1900, 2000).0)),
             ("since the last century", "since the last century", Gte, (years(1900, 2000).0, None)),
             ("next decade", "next decade", Range, years(2030, 2040)),
@@ -117,7 +118,7 @@ fn a_dutch_relative_century_reads_as_the_calendar_century() {
             ("de huidige eeuw", "huidige eeuw", Range, years(2000, 2100)),
             ("de volgende eeuw", "volgende eeuw", Range, years(2100, 2200)),
             ("volgende eeuw", "volgende eeuw", Range, years(2100, 2200)),
-            ("sinds de vorige eeuw", "sinds de vorige eeuw", Gte, (years(1900, 2000).0, None)),
+            ("sinds vorige eeuw", "sinds vorige eeuw", Gte, (years(1900, 2000).0, None)),
             ("het volgende decennium", "volgende decennium", Range, years(2030, 2040)),
         ],
     );
@@ -136,4 +137,17 @@ fn this_century_is_the_numbered_one() {
     let (siglo, _) = temporal(&analyzer("es"), "el siglo XXI");
     assert_eq!(es.len(), 1, "{es:?}");
     assert_eq!((es[0].2, es[0].3), (siglo[0].2, siglo[0].3));
+}
+
+/// A relative word before a numbered century leaves the number to
+/// `siglo`: `el próximo siglo XXI` is still the 21st century.
+#[test]
+fn a_numbered_century_keeps_its_number() {
+    let (got, _) = temporal(&analyzer("es"), "el próximo siglo XXI");
+    assert_eq!(
+        got,
+        vec![("siglo XXI".to_string(), QueryComparisonOp::Range, years(2000, 2100).0, years(2000, 2100).1)]
+    );
+    let (got, _) = temporal(&analyzer("es"), "este siglo 21");
+    assert_eq!(got, vec![("siglo 21".to_string(), QueryComparisonOp::Range, years(2000, 2100).0, years(2000, 2100).1)]);
 }

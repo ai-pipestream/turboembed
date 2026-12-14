@@ -320,6 +320,20 @@ pub(super) fn b_century_roman(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     one_case.then(|| century(c, term(v.last()?).0))?
 }
 
+/// `el próximo siglo`, `este mes`. Before a century's number the number
+/// reads with `siglo` instead: `el próximo siglo XXI` is the 21st century.
+pub(super) fn b_period_rel(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let numbered = |a: usize| {
+        let w = c.word(a);
+        SPANISH_TIMES.lexicon().lookup(w).iter().any(|e| e.dim == ROMAN)
+            || (!w.is_empty() && w.bytes().all(|b| b.is_ascii_digit()))
+    };
+    if term(v.last()?).0 == words::unit(words::YEAR, 100) && c.after().is_some_and(numbered) {
+        return None;
+    }
+    en::b_period_rel(v, c)
+}
+
 /// `siglo 21`, without a leading zero.
 pub(super) fn b_century_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let n = v.last()?;

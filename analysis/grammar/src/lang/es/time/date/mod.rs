@@ -18,7 +18,7 @@ use crate::value::Value;
 use crate::lang::en::time::lexicon::{BLACK_FRIDAY, EARTH, INDEPENDENCE, PATRICK, VALENTINE, WORKERS};
 use crate::lang::es::time::{
     ABBR, AMOUNT, ART, DATE, DAYWORD, DE, DIG, DOM, HOL, HOLIDAY, KIND, MD, MDAY, MONTH, MONTHD, PERIOD, PLURAL, QTR,
-    RELW, ROMAN, SEASON, SEP, SHORT, UNIT, WD, WEEKDAY, YEAR,
+    RELW, ROMAN, SEASON, SEP, SHORT, SPANISH_TIMES, UNIT, WD, WEEKDAY, YEAR,
 };
 use crate::lang::es::{INT, ORD, TEEN, TENS};
 

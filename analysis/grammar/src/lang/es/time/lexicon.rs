@@ -198,6 +198,8 @@ pub const ENTRIES: &[Entry] = &[
     e("decadas", UNIT, unit(YEAR, 10), PLURAL),
     e("decenio", UNIT, unit(YEAR, 10), 0),
     e("decenios", UNIT, unit(YEAR, 10), PLURAL),
+    e("siglo", UNIT, unit(YEAR, 100), 0),
+    e("siglos", UNIT, unit(YEAR, 100), PLURAL),
     e("mes", UNIT, unit(MONTH_U, 1), 0),
     e("meses", UNIT, unit(MONTH_U, 1), PLURAL),
     e("trimestre", UNIT, unit(MONTH_U, 3), 0),
