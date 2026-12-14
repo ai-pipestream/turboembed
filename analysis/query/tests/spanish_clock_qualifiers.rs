@@ -1,10 +1,9 @@
 //! A clock qualifier after an hour (a meridiem such as `p. m.` or `p.m.`,
 //! or `en punto` before a part of the day) stays in the query's time
 //! window, so the filter reads the hour the document grammar reads on
-//! the whole text instead of the bare hour twelve hours off. An unsigned
-//! surface ends at the last word token, so a trailing abbreviation dot
-//! (`p. m.`) is not part of it; a signed one keeps the dot, as the signed
-//! clock filters in `spanish_signed_clocks.rs` do.
+//! the whole text instead of the bare hour twelve hours off. The surface
+//! keeps a dotted meridiem's closing period, as the document span does
+//! (`p. m.`), on the unsigned rows here and the signed ones alike.
 
 use turbo_analysis_layers::Relation;
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
@@ -55,15 +54,55 @@ fn unsigned_spanish_meridiem_stays_with_its_hour() {
     let (mon_3pm, mon_4pm) = (local("2026-07-20T15:00"), local("2026-07-20T16:00"));
     let (mon_3am, mon_4am) = (local("2026-07-20T03:00"), local("2026-07-20T04:00"));
     check(&[
-        ("lunes a las 3 p. m.", "lunes a las 3 p. m", Range, mon_3pm, mon_4pm, Relation::None),
-        ("lunes a las 3 p.m.", "lunes a las 3 p.m", Range, mon_3pm, mon_4pm, Relation::None),
-        ("lunes a las 3 a. m.", "lunes a las 3 a. m", Range, mon_3am, mon_4am, Relation::None),
+        ("lunes a las 3 p. m.", "lunes a las 3 p. m.", Range, mon_3pm, mon_4pm, Relation::None),
+        ("lunes a las 3 p.m.", "lunes a las 3 p.m.", Range, mon_3pm, mon_4pm, Relation::None),
+        ("lunes a las 3 a. m.", "lunes a las 3 a. m.", Range, mon_3am, mon_4am, Relation::None),
         // The undotted spaced meridiem stays with its hour, as the glued
         // and dotted forms do.
         ("lunes a las 3 p m", "lunes a las 3 p m", Range, mon_3pm, mon_4pm, Relation::None),
         ("lunes a las 3 a m", "lunes a las 3 a m", Range, mon_3am, mon_4am, Relation::None),
         ("lunes a las 3 pm", "lunes a las 3 pm", Range, mon_3pm, mon_4pm, Relation::None),
         ("lunes a las 3 am", "lunes a las 3 am", Range, mon_3am, mon_4am, Relation::None),
+    ]);
+}
+
+#[test]
+fn zona_horaria_after_a_bare_hour_or_spelled_minutes_keeps_the_clock() {
+    use QueryComparisonOp::{Gt, Range};
+    use Relation::After;
+    check(&[
+        (
+            "lunes a las dos zona horaria del Pacífico",
+            "lunes a las dos",
+            Range,
+            local("2026-07-20T02:00"),
+            local("2026-07-20T03:00"),
+            Relation::None,
+        ),
+        (
+            "lunes a las dos y treinta y cinco zona horaria del Pacífico",
+            "lunes a las dos y treinta y cinco",
+            Range,
+            local("2026-07-20T02:35"),
+            local("2026-07-20T02:36"),
+            Relation::None,
+        ),
+        (
+            "lunes > las tres y media zona horaria del Pacífico",
+            "lunes > las tres y media",
+            Gt,
+            local("2026-07-20T03:30"),
+            None,
+            After,
+        ),
+        (
+            "lunes > las tres y treinta y cinco zona horaria del Pacífico",
+            "lunes > las tres y treinta y cinco",
+            Gt,
+            local("2026-07-20T03:35"),
+            None,
+            After,
+        ),
     ]);
 }
 
@@ -139,7 +178,7 @@ fn english_spaced_meridiem_stays_with_its_hour() {
     use QueryComparisonOp::Range;
     check(&[(
         "monday at 3 p. m.",
-        "monday at 3 p. m",
+        "monday at 3 p. m.",
         Range,
         local("2026-07-20T15:00"),
         local("2026-07-20T16:00"),
@@ -165,4 +204,26 @@ fn qualifier_words_without_an_hour_make_no_filter() {
             Relation::None
         )]
     );
+}
+
+#[test]
+fn punctuation_ends_a_zone_inside_a_query_token() {
+    for analyzer in [
+        on_2026_07_14(),
+        OnePassQueryAnalyzer::builder()
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .with_default_language("es")
+            .build()
+            .unwrap(),
+    ] {
+        for clock in ["lunes a las dos", "lunes a las 2", "lunes > las tres y media"] {
+            let expected = rows(&analyzer, clock);
+            assert_eq!(expected.len(), 1, "{clock}");
+            assert_eq!(expected[0].0, clock);
+            for suffix in [":reunión", ".Nos vemos", ""] {
+                let qualified = format!("{clock} zona horaria del Pacífico{suffix}");
+                assert_eq!(rows(&analyzer, &qualified), expected, "{qualified}");
+            }
+        }
+    }
 }

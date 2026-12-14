@@ -9,7 +9,7 @@ use tonic::metadata::MetadataValue;
 use tonic::{Code, Request};
 use turbo_kserve::config::{BatchingConfig, DEFAULT_MAX_MESSAGE_BYTES as MAX, Device, ModelConfig};
 use turbo_kserve::proto::infer_parameter::ParameterChoice;
-use turbo_kserve::proto::model_infer_request::InferInputTensor;
+use turbo_kserve::proto::model_infer_request::{InferInputTensor, InferRequestedOutputTensor};
 use turbo_kserve::proto::{InferParameter, InferTensorContents, ModelInferRequest, ModelInferResponse};
 use turbo_kserve::{Serve, Server};
 
@@ -20,6 +20,9 @@ pub const NO_ANSWER: Duration = Duration::from_secs(30);
 
 /// What one call came to: its answer, or its gRPC code and turbo-code.
 pub type Answered = Result<ModelInferResponse, (Code, i32)>;
+
+/// Full outcome including `turbo-field` and status message for field-level refusal parity.
+pub type Detailed = Result<ModelInferResponse, (Code, i32, i32, String)>;
 
 /// The parameters that describe the forward pass a call's rows rode in,
 /// not the call: a batched call reports the shared pass's.
@@ -74,6 +77,54 @@ pub fn embed(id: &str, texts: &[&str], parameters: &[(&str, InferParameter)]) ->
     req
 }
 
+/// An embedding call of `texts` in `raw_input_contents` with `parameters`.
+pub fn raw_embed(id: &str, texts: &[&str], parameters: &[(&str, InferParameter)]) -> ModelInferRequest {
+    let mut raw = Vec::new();
+    for t in texts {
+        raw.extend_from_slice(&(t.len() as u32).to_le_bytes());
+        raw.extend_from_slice(t.as_bytes());
+    }
+    ModelInferRequest {
+        model_name: NAME.into(),
+        id: id.into(),
+        parameters: parameters.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(),
+        inputs: vec![InferInputTensor {
+            name: "texts".into(),
+            datatype: "BYTES".into(),
+            shape: vec![texts.len() as i64],
+            parameters: HashMap::new(),
+            contents: None,
+        }],
+        outputs: Vec::new(),
+        raw_input_contents: vec![raw],
+        model_version: String::new(),
+    }
+}
+
+/// Sets `req.outputs` to `names`, in order.
+pub fn with_outputs(mut req: ModelInferRequest, names: &[&str]) -> ModelInferRequest {
+    req.outputs =
+        names.iter().map(|n| InferRequestedOutputTensor { name: (*n).into(), parameters: HashMap::new() }).collect();
+    req
+}
+
+/// Appends an `int8_ranges` input tensor (`[2, width]`), typed or raw.
+pub fn with_ranges(mut req: ModelInferRequest, ranges: &[f32], raw: bool) -> ModelInferRequest {
+    let width = (ranges.len() / 2) as i64;
+    let contents = (!raw).then(|| InferTensorContents { fp32_contents: ranges.to_vec(), ..Default::default() });
+    req.inputs.push(InferInputTensor {
+        name: "int8_ranges".into(),
+        datatype: "FP32".into(),
+        shape: vec![2, width],
+        parameters: HashMap::new(),
+        contents,
+    });
+    if raw {
+        req.raw_input_contents.push(ranges.iter().flat_map(|v| v.to_le_bytes()).collect());
+    }
+    req
+}
+
 fn bytes_input(name: &str, items: &[&str]) -> InferInputTensor {
     InferInputTensor {
         name: name.into(),
@@ -84,6 +135,57 @@ fn bytes_input(name: &str, items: &[&str]) -> InferInputTensor {
             bytes_contents: items.iter().map(|b| b.as_bytes().to_vec()).collect(),
             ..Default::default()
         }),
+    }
+}
+
+/// Detailed refusal: `(grpc_code, turbo_code, turbo_field, message)`.
+pub fn detailed_refusal(s: &tonic::Status) -> (Code, i32, i32, String) {
+    let code = s.metadata().get("turbo-code").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()).unwrap_or(0);
+    let field = s.metadata().get("turbo-field").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()).unwrap_or(0);
+    (s.code(), code, field, s.message().to_owned())
+}
+
+/// One call capturing field-level refusal metadata when it fails.
+pub async fn call_detailed(mut k: Kserve, req: ModelInferRequest) -> Detailed {
+    k.model_infer(Request::new(req)).await.map(tonic::Response::into_inner).map_err(|s| detailed_refusal(&s))
+}
+
+/// Every call's detailed outcome, one at a time, on a server with no batching.
+pub async fn alone_detailed(bundle: &Path, reqs: &[ModelInferRequest]) -> Vec<Detailed> {
+    let s = serve_model(bundle, 1, 0, Vec::new()).await;
+    let k = kserve(&s).await;
+    let mut out = Vec::new();
+    for req in reqs {
+        out.push(call_detailed(k.clone(), req.clone()).await);
+    }
+    s.stop().await;
+    out
+}
+
+/// Holds the model's one session until all `total_rows` are queued, then
+/// releases it so every call seals into one batch deterministically.
+pub async fn together_sealed(s: &Server, reqs: &[ModelInferRequest], total_rows: usize) -> Vec<Detailed> {
+    let held = s.hold(NAME).unwrap();
+    let k = kserve(s).await;
+    let calls: Vec<_> = reqs.iter().map(|req| tokio::spawn(call_detailed(k.clone(), req.clone()))).collect();
+    wait_for("every row of the batch to queue", NO_ANSWER, || s.batching_queued_rows(NAME).unwrap() == total_rows)
+        .await;
+    drop(held);
+    let mut out = Vec::new();
+    for c in calls {
+        out.push(within("a sealed batched call", NO_ANSWER, c).await.unwrap());
+    }
+    out
+}
+
+/// Asserts that a batched `Detailed` outcome matches an unbatched one:
+/// identical status, `turbo-code`, `turbo-field` and message on failure,
+/// and byte-for-byte identical response tensors and parameters on success.
+pub fn assert_same_detailed(batched: &Detailed, alone: &Detailed, what: &str) {
+    match (batched, alone) {
+        (Ok(b), Ok(a)) => assert_same(&Ok(b.clone()), &Ok(a.clone()), what),
+        (Err(b), Err(a)) => assert_eq!(b, a, "{what}: the refusal"),
+        _ => panic!("{what}: batched {batched:?}, alone {alone:?}"),
     }
 }
 
