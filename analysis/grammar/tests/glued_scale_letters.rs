@@ -1,6 +1,7 @@
 //! A capital `G` glued to its digits with no currency sign beside it is
 //! a name (`5G`, `4G`, the mobile networks, or `10G`, the Ethernet
-//! speed), not a billion. Spaced (`5 G`) or by a currency sign (`$5G`,
+//! speed), not a billion, and like any digits glued to a word it reads no
+//! number. Spaced (`5 G`) or by a currency sign (`$5G`,
 //! `5G€`) it stays a billion. `K` and `M` keep their glued scale (`100K`,
 //! `5M`), the usual way to write a count of thousands or millions.
 
@@ -37,17 +38,8 @@ fn found(grammar: &'static dyn Grammar, text: &str, output: Output) -> Vec<Strin
 #[test]
 fn a_glued_g_alone_is_no_billion() {
     for (lang, grammar) in GRAMMARS {
-        for (text, number) in [
-            ("5G", "5 = 5"),
-            ("la rete 5G", "5 = 5"),
-            ("4G", "4 = 4"),
-            ("5G.", "5 = 5"),
-            ("(5G)", "5 = 5"),
-            ("LTE/5G", "5 = 5"),
-            ("10G", "10 = 10"),
-            ("2.5G", "2.5 = 2.5"),
-        ] {
-            assert_eq!(found(grammar, text, Output::Number), [number], "{lang}: {text}");
+        for text in ["5G", "la rete 5G", "4G", "5G.", "(5G)", "LTE/5G", "10G", "2.5G"] {
+            assert_eq!(found(grammar, text, Output::Number), Vec::<String>::new(), "{lang}: {text}");
             assert_eq!(found(grammar, text, Output::Quantity), Vec::<String>::new(), "{lang}: {text}");
         }
     }
