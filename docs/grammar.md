@@ -428,7 +428,12 @@ where they choose a reading:
   comes after the unit (`cien euros y medio`, `three hundred dollars and
   a half`) or inside the number (`a hundred and a half dollars`,
   `honderd en een half euro`); after a million the half stays the
-  million's (`one million and a half dollars`). A numeral grouped in
+  million's (`one million and a half dollars`). A quantity or a length
+  with a half right after a hundred or a thousand has no reading either
+  (`a hundred and a half kilometers`, `honderd en een half uur`, `a
+  thousand and a half meters`), while after a million, a count with no
+  hundred or digits the half is read (`one million and a half
+  kilometers` is 1500000 km, `100 and a half kilometers` 100.5 km). A numeral grouped in
   threes is a whole count as its digits are: `1,200 dollars and a half`
   and `1.200 euro en een half` are 1200.5.
   The English, Spanish and Dutch grammars read a count of money and a

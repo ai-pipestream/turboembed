@@ -164,6 +164,10 @@ pub(super) fn halved_start(src: &str, toks: &[Span], unit: usize) -> u32 {
 /// only when no unit follows it: in `3 meter and a half liter`, `3 km y
 /// medio litro` and `3 meter en een half liter` the half is the next
 /// unit's, so the quantity before it stays.
+///
+/// A quantity with a half right after a hundred or a thousand in its
+/// amount (`a hundred and a half kilometers`) is refused the same way:
+/// [`half_after_hundred`].
 pub(super) fn drop_halved_quantities(doc: &Document, quantities: &mut Vec<QueryFilter>) {
     if quantities.is_empty() {
         return;
@@ -174,6 +178,7 @@ pub(super) fn drop_halved_quantities(doc: &Document, quantities: &mut Vec<QueryF
         .iter()
         .filter(|q| {
             toks.iter().position(|t| t.end == q.span.end).is_some_and(|u| closing_half(src, &toks, u).is_some())
+                || half_after_hundred(src, &toks, q.span)
         })
         .map(|q| q.span)
         .collect();
@@ -245,6 +250,39 @@ pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candid
         true
     });
     candidates.retain(|(_, filter)| !refused.iter().any(|r| r.contains(filter.span)));
+}
+
+/// Whether the words in `span` hold a half right after a hundred or a
+/// thousand: `a hundred and a half`, `a thousand and one half`, `honderd
+/// en een half`, `ciento y medio`. The half may be half of the hundred
+/// (`ciento y medio` is 150), so the amount has no reading.
+fn half_after_hundred(src: &str, toks: &[Span], span: Span) -> bool {
+    let first = toks.partition_point(|t| t.end <= span.start);
+    let end = toks.partition_point(|t| t.start < span.end);
+    let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
+    (first..end).any(|k| {
+        if !is(k, |w| matches!(w, "half" | "medio" | "media")) {
+            return false;
+        }
+        let counted = k.checked_sub(1).filter(|&a| is(a, |w| matches!(w, "a" | "one" | "een" | "één")));
+        let link = counted.unwrap_or(k).checked_sub(1).filter(|&l| is(l, |w| matches!(w, "and" | "en" | "y")));
+        link.and_then(|l| l.checked_sub(1)).is_some_and(|w| w >= first && hundred(src, toks, w))
+    })
+}
+
+/// Drops the lengths with a half right after a hundred or a thousand
+/// (`a hundred and a half days`), which have no reading:
+/// [`half_after_hundred`].
+pub(super) fn drop_hundred_halves(doc: &Document, filters: &mut Vec<QueryFilter>) {
+    let src = doc.source();
+    if !filters
+        .iter()
+        .any(|f| f.surface.split_whitespace().any(|w| with_lowercase(w, |w| matches!(w, "half" | "medio" | "media"))))
+    {
+        return;
+    }
+    let toks = source_word_spans(doc);
+    filters.retain(|f| !half_after_hundred(src, &toks, f.span));
 }
 
 /// The digits of a numeral without its marks: `1200` for `1,200`.
