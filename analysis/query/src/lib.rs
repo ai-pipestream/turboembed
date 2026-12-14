@@ -30,6 +30,7 @@ mod one_pass_temporal;
 pub mod one_pass_types;
 pub mod profile;
 mod spanish_clock;
+mod stranded_head;
 mod time_annotator;
 mod units;
 
