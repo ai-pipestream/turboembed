@@ -143,3 +143,23 @@ fn minute_and_second_lengths_report_their_own_grain() {
         );
     }
 }
+
+#[test]
+fn a_negated_clock_length_is_a_lower_bound() {
+    use turbo_analysis_layers::Relation;
+
+    for (annotator, text) in [
+        (TimeAnnotator::english(), "no less than 3 hours after today"),
+        (TimeAnnotator::spanish(), "no menos de 3 horas después de hoy"),
+        (TimeAnnotator::dutch(), "niet minder dan 3 uur na vandaag"),
+    ] {
+        let rows = annotator.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+        let mut spans = rows.spans.iter();
+        let (i, span) = spans.next().unwrap();
+        assert!(spans.next().is_none(), "{text}");
+        let row = rows.get(i);
+        assert_eq!(&text[span.range()], text);
+        assert_eq!(row.modifier.relation, Relation::Since, "{text}");
+        assert_eq!(row.start, seconds("2026-07-14T03:00"), "{text}");
+    }
+}

@@ -407,6 +407,33 @@ mod tests {
         assert_eq!(std::fs::read_dir(dir.join("hello")).unwrap().count(), 0);
     }
 
+    /// The raw `read()` error is what the zoo wraps as `GET {url}: {message}`, so
+    /// it must name no address of its own: the wrapper already names the
+    /// request URL once, and a `read()` that named it as well would double
+    /// it. The silent server above answers through `Local`, which hands
+    /// `read()` the loopback address, so only a direct `read()` call sees
+    /// the same URL string `Http::get` passes.
+    #[test]
+    fn a_silent_server_read_error_names_no_address_and_names_the_timeout() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = format!("http://{}/hello.txt", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            // Send nothing, and hold the connection until the client gives up.
+            while matches!(conn.read(&mut buf), Ok(n) if n > 0) {}
+        });
+        let agent = config_with_timeouts(Duration::from_secs(5), Duration::from_millis(200)).build().into();
+        let start = Instant::now();
+        let err = read(&agent, &addr, HELLO.len() as u64).unwrap_err();
+        let took = start.elapsed();
+        server.join().unwrap();
+        assert!(took < Duration::from_secs(5), "took {took:?}: {err}");
+        assert!(err.contains("timeout"), "{err}");
+        assert!(!err.contains(&addr), "{err}");
+        assert!(!err.contains("127.0.0.1"), "{err}");
+    }
+
     #[test]
     fn a_slow_trickle_longer_than_the_read_limit_still_completes() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

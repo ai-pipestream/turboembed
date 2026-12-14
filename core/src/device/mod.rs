@@ -12,14 +12,26 @@
 //! kernels in kernels.metal.
 
 #[cfg(feature = "cuda")]
+mod cuda_gliner;
+#[cfg(feature = "cuda")]
+mod cuda_gliner2;
+#[cfg(feature = "cuda")]
+mod cuda_glirel;
+#[cfg(feature = "cuda")]
+mod cuda_heads;
+#[cfg(feature = "cuda")]
 mod cuda_lstm;
 #[cfg(feature = "cuda")]
 mod cuda_mlm;
+pub mod gliner;
+pub mod gliner2;
+pub mod glirel;
 mod gpu;
 pub mod lstm;
 #[cfg(feature = "metal")]
 mod metal_lstm;
 pub mod mlm;
+mod span_common;
 
 use crate::status::{Error, INVALID_ARGUMENT, Result};
 

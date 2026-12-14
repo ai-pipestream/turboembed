@@ -127,7 +127,17 @@ impl super::Heads {
                 Weights { w: &values[4], u: &values[5], b: &reverse, reverse: true },
             ];
             let (dev, prec) = (self.lstm.device(), self.lstm.precision());
-            Some(Lstm::new_at(dev, prec, h, h / 2, &dirs).map_err(|e| format!("gliner recurrent: {}", e.message))?)
+            let next_lstm =
+                Lstm::new_at(dev, prec, h, h / 2, &dirs).map_err(|e| format!("gliner recurrent: {}", e.message))?;
+            let raw = super::device_support::RawBiLstm {
+                wf: values[0].clone(),
+                uf: values[1].clone(),
+                bf: forward,
+                wr: values[4].clone(),
+                ur: values[5].clone(),
+                br: reverse,
+            };
+            Some((next_lstm, raw))
         } else {
             None
         };
@@ -146,13 +156,14 @@ impl super::Heads {
         if let Some(prompt) = prompt {
             self.prompt = prompt;
         }
-        if let Some(recurrent) = recurrent {
+        if let Some((recurrent, raw)) = recurrent {
             self.lstm = recurrent;
+            self.raw_lstm = raw;
             self.spare.lock().unwrap_or_else(PoisonError::into_inner).clear();
         }
         if let Some(projection) = projection {
             self.projection = projection;
         }
-        Ok(())
+        self.rebuild_device_head()
     }
 }
