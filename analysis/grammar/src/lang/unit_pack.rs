@@ -52,6 +52,8 @@ pub(crate) const LOWER: u8 = 4;
 /// A symbol of the shared unit table, a unit only as written there
 /// ([`Unit::from_symbol`]): `kHz` and `MW`, never `khz` or `mW`.
 pub(crate) const SYMBOL: u8 = 8;
+/// A unit only with a lowercase letter (`Tm`, not the trademark sign `TM`).
+pub(crate) const NOT_CAPS: u8 = 16;
 
 /// A unit word of a language's lexicon.
 pub(crate) struct Word {
@@ -161,8 +163,8 @@ pub(crate) fn tonne(_: &[Value], _: &Ctx<'_>) -> Option<Value> {
 
 /// A unit word, read as bytes when written with a capital `B` (`MB`),
 /// `o`, `oc`, `of` and `ok` only after `º`, a [`LOWER`] word only when
-/// written without a capital, and a [`SYMBOL`] only as the shared unit
-/// table writes it.
+/// written without a capital, a [`SYMBOL`] only as the shared unit table
+/// writes it, and a [`NOT_CAPS`] word only with a lowercase letter.
 pub(crate) fn raw<L: UnitWords>(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let (i, flags) = v[0].term()?;
     let entry = word::<L>(i)?;
@@ -170,6 +172,9 @@ pub(crate) fn raw<L: UnitWords>(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     if flags & SYMBOL != 0 && Unit::from_symbol(ctx.raw(ctx.start)) != Some(entry.unit) {
+        return None;
+    }
+    if flags & NOT_CAPS != 0 && !ctx.raw(ctx.start).chars().any(char::is_lowercase) {
         return None;
     }
     if matches!(entry.word, "o" | "oc" | "of" | "ok") && !ctx.raw(ctx.start).starts_with('º') {
