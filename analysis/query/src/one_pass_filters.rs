@@ -309,12 +309,66 @@ pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Sp
         return negated;
     }
     let (p1, p2, p3) = prev_tokens(src, toks, val_span.start);
-    let prev: Vec<(Span, String)> = [p3, p2, p1].into_iter().flatten().map(|(sp, w)| (sp, w.to_lowercase())).collect();
+    // Split each word on the invisible separators, as the negated path
+    // does: a head joined into one token (`at<U+2060>least`) is a cue
+    // its parts spell, not a word the table cannot know.
+    let prev: Vec<(Span, String)> = [p3, p2, p1]
+        .into_iter()
+        .flatten()
+        .flat_map(|(sp, w)| {
+            cue_parts(w).into_iter().map(move |(at, part)| {
+                (Span::new(sp.start + at as u32, sp.start + (at + part.len()) as u32), part.to_lowercase())
+            })
+        })
+        .collect();
     let strs: Vec<&str> = prev.iter().map(|(_, w)| w.as_str()).collect();
     if let Some((taken, cue)) = turbo_grammar::time::comparison_cue(&strs)
         && let Some((sp, _)) = prev.get(prev.len() - taken)
     {
         return (Span::new(sp.start, val_span.end), cue_op(cue));
+    }
+    // A head joined with its value into one token (`over<U+2060>3`)
+    // keeps its cue in the token the value starts, which prev_tokens
+    // cannot reach: walk back from there with the same gap discipline
+    // (whitespace, no line breaks), splitting joined words as the
+    // negated path does. Words are newest first; the cue reads at the
+    // tail, as in prev_cue_words.
+    let idx = toks.partition_point(|s| s.end <= val_span.start);
+    let mut joined: Vec<(u32, String)> = Vec::new();
+    let mut end = val_span.start;
+    if let Some(sp) = toks.get(idx).filter(|s| s.start < val_span.start) {
+        for (at, part) in cue_parts(&src[sp.range()]).into_iter().rev() {
+            if sp.start as usize + at + part.len() > val_span.start as usize {
+                continue;
+            }
+            if joined.len() < 3 {
+                joined.push((sp.start + at as u32, part.to_lowercase()));
+            }
+        }
+        end = sp.start;
+    }
+    for sp in toks[..idx].iter().rev().copied() {
+        if joined.len() >= 3 || turbo_grammar::engine::lexer::in_address(src, sp.start as usize, sp.end as usize) {
+            break;
+        }
+        let gap = &src[sp.end as usize..end as usize];
+        if !gap.chars().all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32)) {
+            break;
+        }
+        for (at, part) in cue_parts(&src[sp.range()]).into_iter().rev() {
+            if joined.len() < 3 {
+                joined.push((sp.start + at as u32, part.to_lowercase()));
+            }
+        }
+        end = sp.start;
+    }
+    joined.reverse();
+    let jstrs: Vec<&str> = joined.iter().map(|(_, w)| w.as_str()).collect();
+    if jstrs != strs
+        && let Some((taken, cue)) = turbo_grammar::time::comparison_cue(&jstrs)
+        && let Some(&(start, _)) = joined.get(joined.len() - taken)
+    {
+        return (Span::new(start, val_span.end), cue_op(cue));
     }
     let idx = toks.partition_point(|s| s.end <= val_span.start);
     let floor = toks[..idx].last().map_or(0, |s| s.end as usize);
