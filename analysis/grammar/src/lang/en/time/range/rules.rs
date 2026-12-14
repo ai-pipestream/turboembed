@@ -40,18 +40,41 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     }),
     rr("range_between", RANGE, &[word("between"), node(DPOINT), word("and"), node(DPOINT)], b_range),
     rr("range_between_to", RANGE, &[word("between"), node(DPOINT), node(TO), node(DPOINT)], b_range),
-    rr("range_days_of", RANGE, &[node(MDAY), node(TO), node(MDAY), word("of"), node(DPOINT)], b_days_of),
-    rr("range_days_in", RANGE, &[node(MDAY), node(TO), node(MDAY), word("in"), node(DPOINT)], b_days_of),
+    // Either day may take its article: `from the 1st to the 3rd of july`.
+    rr(
+        "range_days_of",
+        RANGE,
+        &[node(MDAY), node(TO), opt_word("the"), node(MDAY), word("of"), node(DPOINT)],
+        b_days_of,
+    ),
+    rr(
+        "range_days_in",
+        RANGE,
+        &[node(MDAY), node(TO), opt_word("the"), node(MDAY), word("in"), node(DPOINT)],
+        b_days_of,
+    ),
+    rr(
+        "range_the_days_of",
+        RANGE,
+        &[word("the"), node(MDAY), node(TO), opt_word("the"), node(MDAY), word("of"), node(DPOINT)],
+        b_days_of,
+    ),
+    rr(
+        "range_the_days_in",
+        RANGE,
+        &[word("the"), node(MDAY), node(TO), opt_word("the"), node(MDAY), word("in"), node(DPOINT)],
+        b_days_of,
+    ),
     rr(
         "range_from_days_of",
         RANGE,
-        &[word("from"), node(MDAY), node(TO), node(MDAY), word("of"), node(DPOINT)],
+        &[word("from"), opt_word("the"), node(MDAY), node(TO), opt_word("the"), node(MDAY), word("of"), node(DPOINT)],
         b_days_of,
     ),
     rr(
         "range_from_days_in",
         RANGE,
-        &[word("from"), node(MDAY), node(TO), node(MDAY), word("in"), node(DPOINT)],
+        &[word("from"), opt_word("the"), node(MDAY), node(TO), opt_word("the"), node(MDAY), word("in"), node(DPOINT)],
         b_days_of,
     ),
     rr(

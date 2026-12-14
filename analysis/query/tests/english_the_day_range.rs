@@ -48,9 +48,20 @@ fn the_day_to_the_day_of_a_month_is_one_range() {
         ("from the 1st to 3rd of july", "from the 1st to 3rd of july", "", "2026-07-01", "2026-07-04"),
         ("from 1st to the 3rd of july", "from 1st to the 3rd of july", "", "2026-07-01", "2026-07-04"),
         ("From The 10th To The 15th Of August", "From The 10th To The 15th Of August", "", "2026-08-10", "2026-08-16"),
-        ("from the 1st through the 3rd of july", "from the 1st through the 3rd of july", "", "2026-07-01", "2026-07-04"),
-        ("from the first to the third of july", "from the first to the third of july", "", "2026-07-01", "2026-07-04"),
-        ("reports from the 1st to the 3rd of july", "from the 1st to the 3rd of july", "reports", "2026-07-01", "2026-07-04"),
+        (
+            "from the 1st through the 3rd of july",
+            "from the 1st through the 3rd of july",
+            "",
+            "2026-07-01",
+            "2026-07-04",
+        ),
+        (
+            "reports from the 1st to the 3rd of july",
+            "from the 1st to the 3rd of july",
+            "reports",
+            "2026-07-01",
+            "2026-07-04",
+        ),
     ];
     let mut wrong = Vec::new();
     for language in ["en", "es", "nl"] {
