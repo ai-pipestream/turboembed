@@ -193,7 +193,7 @@ fn lower_bounds_strict_bounds_and_lone_periods_are_unchanged() {
                 ("by next week", "by next week", Lt, None, MON_20, Before),
                 ("until the start of next week", "until the start of next week", Lt, None, MON_20, Before),
                 ("until tomorrow 3pm", "until tomorrow 3pm", Lt, None, Some("2026-07-15T15:00"), Before),
-                ("by tomorrow", "by tomorrow", Lt, None, Some("2026-07-15T00:00"), Before),
+                ("by tomorrow 3pm", "by tomorrow 3pm", Lt, None, Some("2026-07-15T15:00"), Before),
                 ("before july 20", "before july 20", Lt, None, MON_20, Before),
                 ("from next week", "from next week", Gte, MON_20, None, Since),
                 ("since next week", "since next week", Gte, MON_20, None, Since),
@@ -288,6 +288,22 @@ fn hasta_and_tot_take_in_a_named_day_month_or_year() {
         all.extend(misses(lang, rows));
     }
     assert!(all.is_empty(), "{}", all.join("\n"));
+}
+
+/// `by` takes in a relative day as it does a named one: a relative day
+/// is a day, not a relative period.
+#[test]
+fn by_a_relative_day_takes_it_in() {
+    let rows: &[Want] = &[
+        ("by today", "by today", Lt, None, Some("2026-07-15T00:00"), Until),
+        ("by tomorrow", "by tomorrow", Lt, None, Some("2026-07-16T00:00"), Until),
+        ("By Tomorrow", "By Tomorrow", Lt, None, Some("2026-07-16T00:00"), Until),
+        ("by yesterday", "by yesterday", Lt, None, Some("2026-07-14T00:00"), Until),
+        ("by the day after tomorrow", "by the day after tomorrow", Lt, None, Some("2026-07-17T00:00"), Until),
+        ("by next business day", "by next business day", Lt, None, Some("2026-07-16T00:00"), Until),
+    ];
+    let misses = misses("en", rows);
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
 /// `by` takes in a named day but not a named month or year, and stays
