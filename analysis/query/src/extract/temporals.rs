@@ -40,6 +40,34 @@ fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
     false
 }
 
+/// One language can read the digits of `el 15-20` as a clock range even
+/// when the Spanish grammar leaves them alone. Check the source before a
+/// leading cue such as `desde` can extend that candidate into a bound.
+fn spanish_day_numbers(src: &str, span: Span) -> bool {
+    let surface = &src[span.range()];
+    let Some(first) = surface.find(|c: char| c.is_ascii_digit()) else { return false };
+    let Some((left, right)) = surface[first..].split_once(turbo_unicode::props::dash) else { return false };
+    let horizontal = |c: char| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32);
+    let digits = |s: &str| (1..=2).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
+    if !digits(left.trim_end_matches(horizontal)) || !digits(right.trim_start_matches(horizontal)) {
+        return false;
+    }
+
+    // A zone can sit outside the clock span, as in `el 15-20 UTC`.
+    let suffix = src[span.end as usize..].trim_start_matches(horizontal);
+    let zone = suffix.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
+    if zone.eq_ignore_ascii_case("UTC") || zone.eq_ignore_ascii_case("GMT") {
+        return false;
+    }
+    let prefix = &src[..span.start as usize + first];
+    let before = prefix.trim_end_matches(horizontal);
+    if before.len() == prefix.len() {
+        return false;
+    }
+    let article = before.rsplit(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or_default();
+    ["el", "los", "al", "del"].iter().any(|word| article.eq_ignore_ascii_case(word))
+}
+
 pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
     let mut candidates: Vec<(u8, QueryFilter)> = Vec::new();
 
@@ -105,6 +133,9 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                     continue;
                 }
                 let (span, surface) = source_span_and_surface(doc, view, raw_span);
+                if m.kind == TimeKind::TimeRange && spanish_day_numbers(doc.source(), span) {
+                    continue;
+                }
                 if is_subspan_of_money_or_quantity(doc, span) {
                     continue;
                 }
