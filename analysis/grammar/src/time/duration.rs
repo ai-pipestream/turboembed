@@ -111,6 +111,32 @@ impl Duration {
         Some(out)
     }
 
+    /// One move after another: amounts of the same unit add up and an
+    /// amount that comes to nothing drops out, so `2 days ago` moved on
+    /// by 3 days is 1 day. `None` when an amount overflows or more than
+    /// three units remain.
+    pub fn then(&self, other: &Duration) -> Option<Duration> {
+        let mut out = *self;
+        for &(u, n) in other.parts() {
+            let len = usize::from(out.len);
+            match out.parts[..len].iter().position(|&(v, _)| v == u) {
+                Some(i) => out.parts[i].1 = out.parts[i].1.checked_add(n)?,
+                None if len < 3 => {
+                    out.parts[len] = (u, n);
+                    out.len += 1;
+                }
+                None => return None,
+            }
+        }
+        let mut kept = Duration::ZERO;
+        for &(u, n) in out.parts().iter().filter(|&&(_, n)| n != 0) {
+            kept.parts[usize::from(kept.len)] = (u, n);
+            kept.len += 1;
+        }
+        kept.parts[..usize::from(kept.len)].sort_by_key(|&(u, _)| u);
+        Some(kept)
+    }
+
     /// The same length counted back.
     pub fn negated(&self) -> Duration {
         let mut out = *self;
@@ -143,6 +169,17 @@ impl Duration {
     /// The finest unit, if any.
     pub fn finest(&self) -> Option<Unit> {
         self.parts().last().map(|&(u, _)| u)
+    }
+
+    /// How a clock this length runs from is shown: to the minute or the
+    /// second when that is its finest unit, else to the hour.
+    pub fn shown(&self) -> crate::time::spec::Shown {
+        use crate::time::spec::Shown;
+        match self.finest() {
+            Some(Unit::Minute) => Shown::Minute,
+            Some(Unit::Second) => Shown::Second,
+            _ => Shown::Hour,
+        }
     }
 
     /// The same length moving an instant exactly. A fraction of a day or
@@ -316,5 +353,18 @@ mod tests {
         }
         // A thousandth of a day is 86.4 seconds.
         assert_eq!(Duration::of(Unit::Day, 1).exact(), None);
+    }
+
+    #[test]
+    fn moves_add_up() {
+        let ago = d(Unit::Day, -2);
+        assert_eq!(ago.then(&d(Unit::Day, 3)).unwrap(), d(Unit::Day, 1));
+        assert_eq!(ago.then(&d(Unit::Day, 2)).unwrap(), Duration::ZERO);
+        assert_eq!(ago.then(&d(Unit::Hour, 3)).unwrap().parts(), &[(Unit::Day, -2000), (Unit::Hour, 3000)]);
+        assert_eq!(d(Unit::Hour, 3).then(&d(Unit::Month, -1)).unwrap().to_string(), "P-1MT3H");
+        let three = d(Unit::Year, 1).plus(&d(Unit::Month, 1)).unwrap().plus(&d(Unit::Day, 1)).unwrap();
+        assert!(three.then(&d(Unit::Hour, 1)).is_none());
+        assert_eq!(three.then(&d(Unit::Day, -1)).unwrap().then(&d(Unit::Hour, 1)).unwrap().parts().len(), 3);
+        assert!(Duration::of(Unit::Day, i32::MAX).then(&d(Unit::Day, 1)).is_none());
     }
 }

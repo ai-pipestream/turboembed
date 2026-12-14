@@ -360,6 +360,20 @@ pub(crate) fn shifted(c: &Ctx<'_>, d: Duration, base: &Value) -> Option<Value> {
     emit(c, TimeValue::Point { point: Point { shift: d, ..p }, modifier, clip: false })
 }
 
+/// A point moved after or before another, which may be a day already
+/// moved or a clock, as `moved_point` moves it: `3 hours after tomorrow`
+/// is 03:00 tomorrow, `3 hours after today` is 3 hours from now, `3 days
+/// after 2 days ago` is tomorrow, `3 hours after 5pm` is 20:00. Hours
+/// from a day followed by a part of it (`3 hours after tomorrow morning`)
+/// do not start at its 00:00: the part is the point, and no move starts
+/// from a part.
+fn moved(c: &Ctx<'_>, d: Duration, base: &Value) -> Option<Value> {
+    if d.parts().iter().any(|(unit, _)| unit.is_clock()) && super::range::part_of_day_follows(c) {
+        return None;
+    }
+    emit_point(c, super::range::moved_point(plain(c, base)?, &d)?)
+}
+
 /// Shifts count from the start of a period. Its preceding day is one
 /// day back, and its following day starts one full calendar period ahead.
 fn adjacent_day(c: &Ctx<'_>, base: &Value, after: bool) -> Option<Value> {
@@ -396,12 +410,34 @@ fn adjacent_day(c: &Ctx<'_>, base: &Value, after: bool) -> Option<Value> {
     shifted(c, Duration::units(unit, count)?, base)
 }
 
-pub(crate) fn b_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+/// `3 days from the end of the day`: the end of a day moved by whole
+/// days, which keeps that end on the day it lands on ([`shifted`]).
+fn b_moved_end(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     shifted(c, duration_of(c, &v[0])?, v.last()?)
 }
 
-pub(crate) fn b_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    shifted(c, duration_of(c, &v[0])?.negated(), v.last()?)
+pub(crate) fn b_moved_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    moved(c, duration_of(c, &v[0])?, v.last()?)
+}
+
+pub(crate) fn b_moved_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    moved(c, duration_of(c, &v[0])?.negated(), v.last()?)
+}
+
+/// `N from <point>`, moved as `after` moves it, unless one of the range
+/// connectors `to` follows: `3 hours from 5pm to 7pm` is a length and a
+/// range.
+pub(crate) fn moved_from(v: &[Value], c: &Ctx<'_>, to: &[&str]) -> Option<Value> {
+    if c.after().is_some_and(|i| to.contains(&c.word(i))) {
+        return None;
+    }
+    b_moved_after(v, c)
+}
+
+const TO_WORDS: &[&str] = &["to", "-", "\u{2013}", "~", "till", "til", "until", "through", "thru"];
+
+fn b_moved_from(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    moved_from(v, c, TO_WORDS)
 }
 
 fn with_shifted_weekday(c: &Ctx<'_>, wd_v: &Value, dt_v: &Value) -> Option<Value> {
@@ -498,13 +534,20 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_day_before_date", DT, &[word("the"), word("day"), word("before"), node(DPOINT)], |v, c| {
         adjacent_day(c, &v[0], false)
     }),
-    rr("dt_after", DT, &[node(DUR), word("after"), node(DATE)], b_after),
-    rr("dt_from", DT, &[node(DUR), word("from"), node(DATE)], b_after),
-    rr("dt_from_end", DT, &[node(DUR), word("from"), node(MODED)], b_after),
-    rr("dt_after_end", DT, &[node(DUR), word("after"), node(MODED)], b_after),
-    rr("dt_before", DT, &[node(DUR), word("before"), node(DATE)], b_before),
-    rr("dt_after_hol", DT, &[node(DUR), word("after"), node(HOL)], b_after),
-    rr("dt_before_hol", DT, &[node(DUR), word("before"), node(HOL)], b_before),
+    rr("dt_after", DT, &[node(DUR), word("after"), node(DATE)], b_moved_after),
+    rr("dt_from", DT, &[node(DUR), word("from"), node(DATE)], b_moved_from),
+    rr("dt_from_end", DT, &[node(DUR), word("from"), node(MODED)], b_moved_end),
+    rr("dt_after_end", DT, &[node(DUR), word("after"), node(MODED)], b_moved_end),
+    rr("dt_before", DT, &[node(DUR), word("before"), node(DATE)], b_moved_before),
+    rr("dt_after_hol", DT, &[node(DUR), word("after"), node(HOL)], b_moved_after),
+    rr("dt_before_hol", DT, &[node(DUR), word("before"), node(HOL)], b_moved_before),
+    rr("dt_from_hol", DT, &[node(DUR), word("from"), node(HOL)], b_moved_from),
+    rr("dt_after_dt", DT, &[node(DUR), word("after"), node(DT)], b_moved_after),
+    rr("dt_before_dt", DT, &[node(DUR), word("before"), node(DT)], b_moved_before),
+    rr("dt_from_dt", DT, &[node(DUR), word("from"), node(DT)], b_moved_from),
+    rr("dt_after_clock", DT, &[node(DUR), word("after"), node(CLOCK)], b_moved_after),
+    rr("dt_before_clock", DT, &[node(DUR), word("before"), node(CLOCK)], b_moved_before),
+    rr("dt_from_clock", DT, &[node(DUR), word("from"), node(CLOCK)], b_moved_from),
     rr("dt_weekday_shift", DT, &[node(WEEKDAY), opt_word(","), node(DT)], b_weekday_dt),
     rr("dt_shift_on_weekday", DT, &[node(DT), word("on"), node(WEEKDAY)], b_dt_weekday),
 ];
