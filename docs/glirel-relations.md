@@ -133,9 +133,10 @@ under `encoder/`, and `manifest.json` under `encoder-bundle/`, and refuses any
 accept-first licence with `TURBO_E_INVALID_STATE` (`FAILED_PRECONDITION`)
 unless the server is started with `--catalog-dir` and the load names a user
 who accepted that licence (`LoadBundleRequest.user` on `LoadBundle`, or
-`--catalog-user USER` / `TURBO_KSERVE_CATALOG_USER` for startup `--model` and
-`--config` entries). Permissive GLiREL packages (`Apache-2.0`, `MIT`) load
-without a catalog or user.
+for startup `--model` and `--config` entries the start user:
+`--catalog-user USER` / `TURBO_KSERVE_CATALOG_USER`, else `$USER`).
+Permissive GLiREL packages (`Apache-2.0`, `MIT`) load without a catalog or
+user.
 
 In the Rust library API,
 `GlirelRelations::open_package_on(package, options)` (and `open_package`

@@ -378,3 +378,102 @@ async fn startup_accept_terms_composes_with_catalog_user_for_glirel_and_bundles(
     assert!(parsed.accept_terms);
     assert_eq!(parsed.catalog_user.as_deref(), Some("alice"));
 }
+
+/// The binary's start with `args`, `$USER` set to `user` and no
+/// `--catalog-user`: the stderr up to its ready line, and whether it got
+/// there (a load refusal exits before it).
+#[cfg(unix)]
+fn start_as(user: &str, args: &[&str]) -> (bool, String) {
+    use std::io::{BufRead, BufReader};
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_turbo-kserve"))
+        .args(["--listen", "127.0.0.1:0"])
+        .args(args)
+        .env("USER", user)
+        .env_remove("USERNAME")
+        .env_remove("TURBO_KSERVE_CATALOG_USER")
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut err = BufReader::new(child.stderr.take().unwrap());
+    let mut said = String::new();
+    let ready = loop {
+        let mut line = String::new();
+        if err.read_line(&mut line).unwrap() == 0 {
+            break false;
+        }
+        said.push_str(&line);
+        if line.trim() == "turbo-kserve: ready" {
+            break true;
+        }
+    };
+    let _ = child.kill();
+    child.wait().unwrap();
+    (ready, said)
+}
+
+/// Without `--catalog-user` the start user is `$USER` for the load gate as
+/// for a model named by id (`catalog::by_id`): a bundle that `$USER`
+/// accepted loads with no `--accept-terms`, and one `$USER` did not accept
+/// is refused naming that user.
+#[cfg(unix)]
+#[test]
+fn the_start_user_defaults_to_user_for_the_load_gate_as_for_by_id() {
+    let scratch = Scratch::at(std::env::temp_dir().join(format!("turbo-glirel-start-user-{}", std::process::id())));
+    let nc_pkg = scratch.join("nc-glirel");
+    fixture::write_sealed(&nc_pkg, "CC-BY-NC-SA-4.0", 128, 512);
+    let home = scratch.join("zoo-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut acceptances = Acceptances::default();
+    acceptances.accept(&"alice".parse().unwrap(), Licence::CcByNcSa40, 1_700_000_000).unwrap();
+    acceptances.save(&home.join("acceptances.json")).unwrap();
+    let model = format!("bundle={},device=cpu,sessions=1", nc_pkg.display());
+    let args = ["--catalog-dir", home.to_str().unwrap(), "--model", &model];
+
+    let (ready, said) = start_as("alice", &args);
+    assert!(ready, "alice accepted CC-BY-NC-SA-4.0, so the start serves: {said}");
+    let (ready, said) = start_as("bob", &args);
+    assert!(!ready, "bob did not accept it: {said}");
+    assert!(said.contains("bob has not accepted it"), "{said}");
+}
+
+/// A licence whose terms have no single address (`LicenseRef-RestrictedPublic`,
+/// each host's own) is admitted by startup `--accept-terms` for that start
+/// only, as a model named by id with an unrecorded notice is: nothing is
+/// written to the acceptance file, and the next start without the flag
+/// refuses again.
+#[tokio::test]
+async fn startup_accept_terms_admits_terms_without_an_address_for_one_start_only() {
+    let scratch = Scratch::at(std::env::temp_dir().join(format!("turbo-glirel-restricted-{}", std::process::id())));
+    let pkg = scratch.join("restricted-glirel");
+    fixture::write_unsealed(&pkg, "LicenseRef-RestrictedPublic", 128, 512);
+    let home = scratch.join("zoo-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let model = || ModelConfig {
+        name: Some("restricted".into()),
+        bundle: pkg.to_string_lossy().into_owned(),
+        device: Device::Index(common::cpu()),
+        precision: turbo::TURBO_PRECISION_MODEL,
+        max_batch: 0,
+        max_seq: 0,
+        sessions: 1,
+    };
+    let serve = |accept_terms| Serve {
+        catalog: Some(test_catalog(home.clone())),
+        catalog_user: Some("dana".into()),
+        accept_terms,
+        ..Serve::default()
+    };
+
+    let admitted = Server::start("127.0.0.1:0".parse().unwrap(), vec![model()], MAX, serve(true)).await.unwrap();
+    admitted.load().await.expect("--accept-terms admits the restricted package for this start");
+    admitted.stop().await;
+    let file = home.join("acceptances.json");
+    let recorded =
+        file.exists() && Acceptances::load(&file).unwrap().of_user(&"dana".parse().unwrap()).next().is_some();
+    assert!(!recorded, "no acceptance is recorded for terms without an address");
+
+    let next = Server::start("127.0.0.1:0".parse().unwrap(), vec![model()], MAX, serve(false)).await.unwrap();
+    let err = next.load().await.expect_err("the next start without --accept-terms refuses");
+    assert!(err.contains("LicenseRef-RestrictedPublic") && err.contains("dana has not accepted it"), "{err}");
+    next.stop().await;
+}

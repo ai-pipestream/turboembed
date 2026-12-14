@@ -325,27 +325,12 @@ impl State {
         self
     }
 
-    /// Resolves the catalog user for a startup accept-first load
-    /// (`m.load_user.is_none()`): `--catalog-user` wins when given; when
-    /// omitted, `$USER` / `$USERNAME` applies only when `--accept-terms` is
-    /// set so an ambient environment never satisfies a startup gate on its own.
-    pub(crate) fn startup_catalog_user(&self) -> Option<String> {
-        Self::startup_catalog_user_with(self.catalog_user.as_deref(), self.accept_terms, |k| std::env::var(k).ok())
-    }
-
-    pub(crate) fn startup_catalog_user_with(
-        catalog_user: Option<&str>,
-        accept_terms: bool,
-        env: impl Fn(&str) -> Option<String>,
-    ) -> Option<String> {
-        if let Some(user) = catalog_user {
-            return Some(user.to_owned());
-        }
-        if accept_terms {
-            let name = env("USER").filter(|v| !v.is_empty()).or_else(|| env("USERNAME").filter(|v| !v.is_empty()))?;
-            return name.parse::<turbo_zoo::UserId>().ok().map(|u| u.to_string());
-        }
-        None
+    /// The user whose acceptances govern a startup load
+    /// (`m.load_user.is_none()`): the server's start user, which the binary
+    /// sets to `--catalog-user`, else `$USER`, as the by-id resolution
+    /// reads it (`catalog::by_id`). None when it has no catalog.
+    pub(crate) fn startup_catalog_user(&self) -> Option<&str> {
+        self.catalog_user.as_deref()
     }
 
     /// This state listing `methods` as the calls its server answers.

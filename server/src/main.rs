@@ -225,6 +225,11 @@ async fn main() -> ExitCode {
         },
         None => None,
     };
+    // One start user for every startup licence check, the by-id resolution
+    // and the load gate alike: `--catalog-user`, else `$USER`.
+    if catalog.is_some() && args.catalog_user.is_none() {
+        args.catalog_user = turbo_zoo::UserId::from_env().ok().map(|u| u.to_string());
+    }
     let models = match by_id(catalog.clone(), std::mem::take(&mut args.models), &args).await {
         Ok(m) => m,
         Err(e) => {

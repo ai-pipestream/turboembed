@@ -62,10 +62,20 @@ fn check_licence(
         return Ok(());
     }
     if accept_terms {
-        if let Some(r) = req {
-            super::accept::record(catalog, &who, &r, &Shown::default())
-                .map_err(|s| Failure::new(TURBO_E_INVALID_STATE, 0, s.message().to_owned()))?;
-            eprintln!("turbo-kserve: {who} accepts {r} for {bundle}, recorded in the catalog's acceptance file");
+        match req {
+            Some(r) => {
+                super::accept::record(catalog, &who, &r, &Shown::default())
+                    .map_err(|s| Failure::new(TURBO_E_INVALID_STATE, 0, s.message().to_owned()))?;
+                eprintln!("turbo-kserve: {who} accepts {r} for {bundle}, recorded in the catalog's acceptance file");
+            }
+            // Terms with no address to record (docs/kserve.md) are admitted
+            // by `--accept-terms` on this start only, as a model named by
+            // id with such a notice is: nothing is written, so the next
+            // start without the flag refuses again.
+            None => eprintln!(
+                "turbo-kserve: {who} admits {bundle} under {licence} for this start only: \
+                 {terms} has no address to record"
+            ),
         }
         return Ok(());
     }

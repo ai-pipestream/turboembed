@@ -29,20 +29,14 @@ impl State {
             let model = m.name.clone();
             move |failure: Failure| LoadError { model, call, failure, fields }
         };
-        // Startup loads (`m.load_user.is_none()`) compose `--catalog-user`
-        // and `--accept-terms` against `self.catalog`: `--catalog-user` names
-        // whose recorded acceptances count; when `--accept-terms` is set,
-        // missing acceptable terms are recorded for `--catalog-user` (falling
-        // back to `$USER` / `$USERNAME` when `--catalog-user` is omitted).
-        // Without `--accept-terms`, an omitted `--catalog-user` checks an
-        // empty user so ambient `$USER` never satisfies the startup gate.
-        // `LoadBundle` RPCs (`m.load_user.is_some()`) are checked ahead of
-        // load against the request's `user` and never use `--accept-terms`.
+        // A startup load (`m.load_user` is None) checks the server's start
+        // user (`--catalog-user`, else `$USER`), recording missing
+        // acceptable terms for it under `--accept-terms`. `LoadBundle` is
+        // checked ahead of the load against the request's `user`.
         if let Some(catalog) = &self.catalog
             && m.load_user.is_none()
         {
-            let startup_user = self.startup_catalog_user();
-            let user = startup_user.as_deref().unwrap_or("");
+            let user = self.startup_catalog_user().unwrap_or("");
             crate::catalog::check_load(catalog, &m.config.bundle, user, 0, self.accept_terms)
                 .map_err(fail("turbo_model_load", &[]))?;
         }

@@ -157,8 +157,9 @@ pub struct Serve {
     /// Installs every permissive artifact in the background at start,
     /// which needs a catalog (docs/grpc-catalog.md, Prefetch).
     pub prefetch: bool,
-    /// Optional user whose recorded catalog licence acceptances govern
-    /// startup models (`--catalog-user USER`).
+    /// The start user whose recorded catalog licence acceptances govern
+    /// startup models: the binary gives `--catalog-user USER`, else `$USER`
+    /// when a catalog is configured, as the by-id resolution reads it.
     pub catalog_user: Option<String>,
     /// Startup `--accept-terms`: records missing acceptable licences for
     /// `--catalog-user`, else `$USER`, in the catalog's acceptance file.

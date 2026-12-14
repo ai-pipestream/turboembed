@@ -262,24 +262,15 @@ pub(super) fn load(state: &State, served: &Arc<Served>) -> Result<bool, LoadErro
         PackageKind::Gliner2 => "gliner2_load",
         PackageKind::Glirel => "glirel_load",
     };
-    // Startup loads (`served.load_user.is_none()`) compose `--catalog-user`
-    // and `--accept-terms`: `--catalog-user` names whose recorded acceptances
-    // govern the load; when `--accept-terms` is set, missing acceptable terms
-    // are recorded for `--catalog-user` (falling back to `$USER` /
-    // `$USERNAME` when `--catalog-user` is omitted). Without `--accept-terms`,
-    // an omitted `--catalog-user` checks an empty user so ambient `$USER`
-    // never satisfies the gate. Unlike standard bundles, an accept-first
-    // GLiREL package always requires `--catalog-dir` even under
-    // `--accept-terms`. `LoadBundle` RPCs (`served.load_user.is_some()`)
-    // check the request's `user` (field 12) and never use `--accept-terms`.
+    // A startup load (`served.load_user` is None) checks the server's start
+    // user (`--catalog-user`, else `$USER`), recording missing acceptable
+    // terms for it under `--accept-terms`; an accept-first GLiREL package
+    // needs `--catalog-dir` even then. `LoadBundle` checks the request's
+    // `user` (field 12) and never records.
     if matches!(kind, PackageKind::Glirel) {
-        let startup_user;
         let (user, field, accept_terms) = match &served.load_user {
             Some(u) => (u.as_str(), 12, false),
-            None => {
-                startup_user = state.startup_catalog_user();
-                (startup_user.as_deref().unwrap_or(""), 0, state.accept_terms)
-            }
+            None => (state.startup_catalog_user().unwrap_or(""), 0, state.accept_terms),
         };
         crate::catalog::check_glirel(state.catalog.as_ref(), &served.config.bundle, user, field, accept_terms)
             .map_err(|f| LoadError { model: served.name.clone(), call, failure: f, fields: &[] })?;
