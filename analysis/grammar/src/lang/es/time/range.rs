@@ -18,6 +18,12 @@ use super::{
     MONTHD, PARTD, PERIOD, RANGE, RELW, TO, TPOINT, TRANGE, UNIT, YEAR,
 };
 
+mod counted;
+use counted::{
+    COUNTS_A_PARTIR, COUNTS_DESPUES, DE_COUNTS_A_PARTIR, DE_COUNTS_DESPUES, ENTRE_COUNTS_A_PARTIR,
+    ENTRE_COUNTS_DESPUES, counts, entre_counts,
+};
+
 /// Whether an approximate cue fronts a range whose last operand is a
 /// fully invalid ISO date (`cerca de la 2026-13-01`): month 13 or day 0
 /// never resolves, and keeping the coarser fallback would match a whole
@@ -380,6 +386,13 @@ static BEFORE_STARTING: &[Rule] = &[
         &[node(MONTH), node(MDAY), node(TO), node(MDAY), opt_word(","), node(YEAR)],
         en::b_month_days,
     ),
+    // A counted move: `de 3 a 5 días después de hoy`.
+    rr("range_counts_despues", RANGE, COUNTS_DESPUES, counts),
+    rr("range_de_counts_despues", RANGE, DE_COUNTS_DESPUES, counts),
+    rr("range_counts_a_partir", RANGE, COUNTS_A_PARTIR, counts),
+    rr("range_de_counts_a_partir", RANGE, DE_COUNTS_A_PARTIR, counts),
+    rr("range_entre_counts_despues", RANGE, ENTRE_COUNTS_DESPUES, entre_counts),
+    rr("range_entre_counts_a_partir", RANGE, ENTRE_COUNTS_A_PARTIR, entre_counts),
     // Clock ranges.
     rr("trange", TRANGE, &[node(TPOINT), node(TO), node(ATPOINT)], b_trange),
     rr("trange_de", TRANGE, &[word("de"), node(ATPOINT), node(TO), node(ATPOINT)], b_trange),

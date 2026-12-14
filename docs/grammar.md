@@ -453,6 +453,13 @@ where they choose a reading:
   A move in hours, minutes or seconds is no day bound. In a Spanish
   query, a cue after `<número> <unidad>` moves that duration, so it does
   not split a range before it the way a cue after a day range does.
+- A counted range of whole days, weeks, months or years moved forward
+  from a day runs from the day the lower count lands on to the end of
+  the day the upper count lands on: `3 to 5 days from today`, `between 3
+  and 5 days after christmas`, `de 3 a 5 días después de hoy` and `entre
+  3 y 5 días a partir de hoy`. With today 2026-07-14, `3 to 5 days from
+  today` is 2026-07-17 to the end of 2026-07-19. Counts in hours, a
+  fraction or a lower count above the upper form no such range.
 - The end of a day reached by a move is that day's last second, with
   second grain: `end of 3 days from today`, `end of 2 weeks from
   today`, `end of the day 3 days from today` and `3 days from the end
