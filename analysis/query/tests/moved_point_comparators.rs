@@ -75,6 +75,8 @@ fn a_comparator_head_bounds_a_point_moved_into_the_future() {
     check(&[
         // The reading these follow.
         ("more than 3 days after christmas", "more than 3 days after christmas", Gte, Some("2026-12-29T00:00"), None),
+        ("more than 3 days from today", "more than 3 days from today", Gte, Some("2026-07-18T00:00"), None),
+        ("más de 3 días a partir de hoy", "más de 3 días a partir de hoy", Gte, Some("2026-07-18T00:00"), None),
         // Over three days on is after the day it lands on.
         ("over 3 days after christmas", "over 3 days after christmas", Gte, Some("2026-12-29T00:00"), None),
         // At least three days on is that day or later.

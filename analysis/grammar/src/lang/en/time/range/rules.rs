@@ -295,6 +295,12 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         &[word("more"), word("than"), node(SHIFT_LENGTH), word("after"), node(DPOINT)],
         b_more_after,
     ),
+    rr(
+        "moded_more_from",
+        MODED,
+        &[word("more"), word("than"), node(SHIFT_LENGTH), word("from"), node(DPOINT)],
+        b_more_after,
+    ),
     // Portions.
     rr("moded_early", MODED, &[word("early"), opt_word("-"), node(DPOINT)], b_start),
     rr("moded_the_early", MODED, &[word("the"), word("early"), node(DPOINT)], b_start),
