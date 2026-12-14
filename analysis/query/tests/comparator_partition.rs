@@ -366,7 +366,7 @@ fn every_strict_upper_head_reads_the_window_and_splits_with_its_negation() {
 }
 
 #[test]
-fn a_strict_upper_bound_of_zero_has_no_elapsed_time_window() {
+fn empty_strict_windows_keep_their_words_and_mask_inner_dates() {
     for lang in LANGS {
         let analyzer = analyzer(lang);
         for query in [
@@ -377,14 +377,30 @@ fn a_strict_upper_bound_of_zero_has_no_elapsed_time_window() {
             "hace menos de 0 días",
             "hace menos de 0 horas",
             "menos de 0 días antes de navidad",
+            "less than 0 days from today",
+            "under 0 days from today",
+            "less than 0 days after today",
+            "less than 0 days before tomorrow",
+            "less than 1 day from today",
+            "less than 1 day before tomorrow",
+            "menos de 1 día a partir de hoy",
+            "menos de 1 día antes de mañana",
+            "less than 1 day before christmas",
         ] {
             let plan = analyzer.analyze(query).unwrap();
             assert!(plan.filters.is_empty(), "{lang} {query}: {:?}", plan.filters);
-            assert!(plan.free_text.contains('0'), "{lang} {query}: {:?}", plan.free_text);
+            assert!(
+                plan.free_text.contains(if query.contains('0') { '0' } else { '1' }),
+                "{lang} {query}: {:?}",
+                plan.free_text
+            );
         }
         let today = at("2026-07-14T12:00:00");
         assert!(holds(&bounds(&analyzer, lang, "no less than 0 days ago"), today));
         assert!(holds(&bounds(&analyzer, lang, "hace no menos de 0 días"), today));
         assert!(holds(&bounds(&analyzer, lang, "less than 1 day ago"), today));
+        let tomorrow = today + DAY_SECONDS;
+        assert!(holds(&bounds(&analyzer, lang, "no less than 1 day from today"), tomorrow));
+        assert!(holds(&bounds(&analyzer, lang, "less than 2 days from today"), tomorrow));
     }
 }

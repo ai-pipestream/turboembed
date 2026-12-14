@@ -146,6 +146,17 @@ fn a_dutch_head_bounds_the_moved_point() {
     }
 }
 
+#[test]
+fn empty_named_windows_reserve_the_whole_span_only_in_queries() {
+    for (annotator, text) in [
+        (TimeAnnotator::english_for_queries(), "less than 1 day from today"),
+        (TimeAnnotator::spanish_for_queries(), "menos de 1 día a partir de hoy"),
+        (TimeAnnotator::dutch_for_queries(), "minder dan 1 dag voor kerst"),
+    ] {
+        assert_eq!(rows(&annotator, text), one(text, "less", None, None));
+    }
+}
+
 /// A head the table does not hold, a head cut off by a line break or a
 /// comma, and a point no duration moved stay as they were.
 #[test]

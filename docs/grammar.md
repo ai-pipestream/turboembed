@@ -630,7 +630,8 @@ language and direction:
   2026-07-14, `less than 3 days after may 20` is 2027-05-21 and 22 and
   `more than 3 days after may 20` starts on 2027-05-24. A length that
   leaves no day between the two (`less than 1 day after christmas`) has
-  no such reading, and a length with a clock part (`less than 3 days and
+  no such reading. Query analysis keeps the whole phrase in free text
+  so the inner date cannot become a filter. A length with a clock part (`less than 3 days and
   2 hours after christmas`) makes no window: the comparison stays on the
   duration and `after christmas` keeps its own bound, as with
   `before christmas`. A head that is a

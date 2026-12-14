@@ -161,7 +161,7 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                 // inside it, such as "0 days ago" in "less than 0 days ago".
                 if m.kind != TimeKind::Date
                     && !(time_key.name == ES_TIMES && dated)
-                    && !relative_bound(&filter)
+                    && !strict_window(&filter)
                     && is_unanchored(&filter)
                 {
                     continue;
@@ -177,12 +177,15 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
     let mut filters = select_non_overlapping(candidates);
     // An unresolved strict window still masks nested quantity readings
     // until the caller has selected quantities.
-    filters.retain(|f| !matches!(&f.kind, FilterKind::Temporal(t) if is_unanchored(t) && !relative_bound(t)));
+    filters.retain(|f| !matches!(&f.kind, FilterKind::Temporal(t) if is_unanchored(t) && !strict_window(t)));
     negate_one_sided_bounds(doc, &mut filters);
     filters
 }
 
-fn relative_bound(t: &TemporalFilter) -> bool {
+fn strict_window(t: &TemporalFilter) -> bool {
+    if t.kind == TimeKind::DateRange && t.modifier.relation == Relation::Less {
+        return true;
+    }
     t.origin == Origin::Relative
         && !t.value_text.is_empty()
         && matches!(t.kind, TimeKind::DateRange | TimeKind::DateTimeRange)
