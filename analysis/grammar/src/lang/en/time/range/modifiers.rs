@@ -173,19 +173,37 @@ pub(in crate::lang) fn b_until(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::Until)
 }
 
-/// The query builder for `until`, `till`, `hasta` and `tot`: a whole period
-/// named from the reference (`until next week`, `hasta mañana`) is taken in
-/// up to its end, as a range ending there is. Any other point stays a bound
-/// at its start (`until july 20`, `until the start of next week`), as the
-/// document grammar reads every one of them.
+/// The query builder for `until`, `till`, `hasta` and `tot`: a whole day,
+/// month, year or other period, named (`until july 20`, `hasta julio`) or
+/// counted from the reference (`until next week`, `tot morgen`), is taken
+/// in up to its end, as a range ending there is. A clock, a moved point or
+/// an edge (`until tomorrow 3pm`, `until the start of next week`) stays a
+/// bound at its start, as the document grammar reads every one of them.
 pub(in crate::lang) fn b_until_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let TimeValue::Point { point, modifier, clip } = tval(c, v.last()?)? else { return None };
-    let period = matches!(point.date, DateSpec::Rel { .. } | DateSpec::Fortnight { .. })
+    let whole = whole_date(c, v.last()?)?;
+    relate(c, v.last()?, if whole.is_some() { Relation::Until } else { Relation::Before })
+}
+
+/// The query builder for `by`: a named day (`by friday`, `by july 20`) is
+/// taken in up to its end. A period counted from the reference (`by next
+/// week`, `by tomorrow`), a month, a year and a clock stay a deadline at
+/// their start.
+pub(in crate::lang) fn b_by_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let named_day = whole_date(c, v.last()?)?
+        .is_some_and(|date| date.is_day() && !matches!(date, DateSpec::Rel { .. } | DateSpec::NextBusinessDay));
+    relate(c, v.last()?, if named_day { Relation::Until } else { Relation::Before })
+}
+
+/// The date of a point that names a whole calendar period: no clock,
+/// shift, portion or clip. `None` inside when it names less than that.
+fn whole_date(c: &Ctx<'_>, v: &Value) -> Option<Option<DateSpec>> {
+    let TimeValue::Point { point, modifier, clip } = tval(c, v)? else { return None };
+    let whole = point.date != DateSpec::None
         && point.time == TimeOfDay::None
         && point.shift.is_zero()
         && modifier.portion == Portion::Whole
         && !clip;
-    relate(c, v.last()?, if period { Relation::Until } else { Relation::Before })
+    Some(whole.then_some(point.date))
 }
 
 fn is_possessive_mark(c: char) -> bool {
