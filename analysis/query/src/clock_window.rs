@@ -320,18 +320,30 @@ fn is_es_weekday(lower: &str) -> bool {
     )
 }
 
+/// Whether token `k` is a meridiem that can complete a bare hour: `pm`,
+/// `p.m.`, the spaced `p m` / `p. m.`, and the `am` forms.
+fn token_is_meridiem(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    with_lowercase(token_at(text, starts, ends, k), |w| matches!(w, "a.m" | "a.m." | "am" | "p.m" | "p.m." | "pm"))
+        || (token_is(text, starts, ends, k, "a") || token_is(text, starts, ends, k, "p"))
+            && k + 1 < starts.len()
+            && token_is(text, starts, ends, k + 1, "m")
+}
+
 /// Splits a window before a relation cue that follows a day range
 /// (`monday to friday as late as 3pm`, `del lunes al viernes a partir de
 /// las 3`), so the range and the cue each get a filter, as `no later than`
 /// does. In one window the grammar reads the range's last day with the cue
 /// (`friday as late as 3pm`) and leaves the range's start alone (`from
 /// monday`): two filters that no instant satisfies.
-pub(crate) fn split_before_cues<'t>(
+pub(crate) fn split_before_cues(
+    text: &str,
+    starts: &[u32],
+    ends: &[u32],
     windows: Vec<(usize, usize, usize, usize)>,
-    token: impl Fn(usize) -> &'t str,
     is_trig: &[bool],
     spanish: bool,
 ) -> Vec<(usize, usize, usize, usize)> {
+    let token = |k: usize| text.get(starts[k] as usize..ends[k] as usize).unwrap_or_default();
     let is = |k: usize, words: &[&str]| with_lowercase(token(k), |w| words.contains(&w));
     let timeish = |k: usize| is_trig[k] || token(k).bytes().any(|b| b.is_ascii_digit());
     let cue_at = |k: usize, hi: usize| {
@@ -362,9 +374,10 @@ pub(crate) fn split_before_cues<'t>(
     // hoy`, `de 3 a 5 días después de ayer`, `a partir del lunes`): the
     // duration is then the range's end, not a day range before the cue. A
     // clock object
-    // (`después de las 3`, `a partir de las 15`) or a bare period
-    // (`después de julio`) keeps the cut, so the day range and the cue
-    // each get their own filter instead of two overlapping spans.
+    // (`después de las 3`, `a partir de las 15`, `después de 15:30`,
+    // `después de 3:30 pm`) or a bare period (`después de julio`,
+    // `después de 2026`) keeps the cut, so the day range and the cue each
+    // get their own filter instead of two overlapping spans.
     let moves_duration = |lo: usize, k: usize, hi: usize| {
         if !(spanish
             && k >= lo + 2
@@ -388,18 +401,36 @@ pub(crate) fn split_before_cues<'t>(
         if o < hi && is(o, &["el"]) {
             o += 1;
         }
+        // A digit object anchors a moved day only as a genuine day number:
+        // an all-digit token whose value is a day of the month. A bare
+        // clock keeps the cut: the tokenizer drops the colon, so a minute
+        // (`15:30`) or a meridiem (`3:30 pm`, `3 pm`) follows the hour
+        // directly. A bare year (`2026`) or any other number, and glued
+        // forms like `3.30` or `15h30`, are no day anchor either.
+        let digit_day_anchor = |o: usize| {
+            let w = token(o);
+            if !(w.bytes().all(|b| b.is_ascii_digit()) && w.parse::<u8>().is_ok_and(|n| (1..=31).contains(&n))) {
+                return false;
+            }
+            if o + 1 < hi {
+                let gap = &text[ends[o] as usize..starts[o + 1] as usize];
+                if gap.trim() == ":" || token_is_meridiem(text, starts, ends, o + 1) {
+                    return false;
+                }
+            }
+            true
+        };
         o < hi
-            && with_lowercase(token(o), |w| {
+            && (with_lowercase(token(o), |w| {
                 matches!(w, "ahora" | "anteayer" | "ayer" | "hoy" | "mañana")
                     || is_es_weekday(w)
-                    || w.bytes().any(|b| b.is_ascii_digit())
                     || crate::lang_model::is_es_day_number(w)
                     || w == "pasado" && o + 1 < hi && is(o + 1, &["mañana"])
                     || crate::lang_model::is_es_month(w, false)
                         && o + 1 < hi
                         && (token(o + 1).bytes().any(|b| b.is_ascii_digit())
                             || with_lowercase(token(o + 1), crate::lang_model::is_es_day_number))
-            })
+            }) || digit_day_anchor(o))
     };
     let triggers = |lo: usize, hi: usize| {
         let first = (lo..hi).find(|&x| is_trig[x]).unwrap_or(lo);

@@ -4,7 +4,10 @@
 //! with no overlapping spans, never a moved-day range that shares the
 //! relation's span. A whole-day move still binds the range when the cue's
 //! object is a day (`de hoy a 9 días a partir de hoy`), and a window ending
-//! in `horas` stays whole as before.
+//! in `horas` stays whole as before. The clock object can be bare
+//! (`después de 15:30`, `después de 3:30 pm`) and the bare period can be
+//! a year (`después de 2026`): neither anchors a moved day, so the cut
+//! stays too.
 
 use turbo_query::{
     Date, DateTime, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload,
@@ -224,6 +227,103 @@ fn clock_object_after_a_counted_duration_keeps_the_cut() {
     check(&cases);
 }
 
+/// The blocked family's bare forms: a counted whole-day duration before a
+/// cue whose object is a bare clock (`15:30`, `3:30 pm`, `3 pm`) or a bare
+/// year (`2026`) splits into the day, the duration and the relation, in
+/// both public profiles' Spanish path. A day-number object stays a genuine
+/// anchor only with its month (`del 10 de julio`, covered below).
+#[test]
+fn bare_clock_and_bare_year_objects_keep_the_cut() {
+    let hoy = || moved("hoy", "2026-07-14", "2026-07-15");
+    let cases = [
+        (
+            "de hoy a 9 días después de 15:30",
+            vec![hoy(), eq("9 días"), clock("después de 15:30", QueryComparisonOp::Gt, 15 * 3600 + 30 * 60)],
+            "",
+            "de",
+            "a",
+        ),
+        (
+            "de hoy a 9 días después de 3:30 pm",
+            vec![hoy(), eq("9 días"), clock("después de 3:30 pm", QueryComparisonOp::Gt, 15 * 3600 + 30 * 60)],
+            "",
+            "de",
+            "a",
+        ),
+        // The spaced and dotted meridiem surfaces read the same.
+        (
+            "de hoy a 9 días después de 3:30 p. m.",
+            vec![hoy(), eq("9 días"), clock("después de 3:30 p. m.", QueryComparisonOp::Gt, 15 * 3600 + 30 * 60)],
+            "",
+            "de",
+            "a",
+        ),
+        (
+            "de hoy a 9 días después de 3 pm",
+            vec![hoy(), eq("9 días"), clock("después de 3 pm", QueryComparisonOp::Gt, 15 * 3600)],
+            "",
+            "de",
+            "a",
+        ),
+        (
+            "de hoy a 9 días después de 3 a m",
+            vec![hoy(), eq("9 días"), clock("después de 3 a m", QueryComparisonOp::Gt, 3 * 3600)],
+            "",
+            "de",
+            "a",
+        ),
+        // A bare year is a bare period, not a moved-day anchor.
+        (
+            "de hoy a 2 años después de 2026",
+            vec![hoy(), eq("2 años"), clock("después de 2026", QueryComparisonOp::Gte, day("2027-01-01"))],
+            "",
+            "de",
+            "a",
+        ),
+        (
+            "de hoy a 9 días antes de 2026",
+            vec![hoy(), eq("9 días"), clock("antes de 2026", QueryComparisonOp::Lt, day("2026-01-01"))],
+            "",
+            "de",
+            "a",
+        ),
+        (
+            "de hoy a 9 días a partir de 2027",
+            vec![hoy(), eq("9 días"), clock("a partir de 2027", QueryComparisonOp::Gte, day("2027-01-01"))],
+            "",
+            "de",
+            "a",
+        ),
+        (
+            "de hoy a 9 días posterior a 2026",
+            vec![hoy(), eq("9 días"), clock("posterior a 2026", QueryComparisonOp::Gte, day("2027-01-01"))],
+            "",
+            "de",
+            "a",
+        ),
+        // The `desde`/`entre` siblings split the same way.
+        (
+            "desde hoy hasta 9 días después de 15:30",
+            vec![
+                clock("desde hoy", QueryComparisonOp::Gte, day("2026-07-14")),
+                ("hasta 9 días".to_owned(), QueryComparisonOp::Lt, None, None),
+                clock("después de 15:30", QueryComparisonOp::Gt, 15 * 3600 + 30 * 60),
+            ],
+            "",
+            "",
+            "",
+        ),
+        (
+            "entre hoy y 9 días después de 15:30",
+            vec![hoy(), eq("9 días"), clock("después de 15:30", QueryComparisonOp::Gt, 15 * 3600 + 30 * 60)],
+            "",
+            "entre y",
+            "entre y",
+        ),
+    ];
+    check(&cases);
+}
+
 /// The moved-day ranges from #3994 are unchanged: the cue's object is a
 /// day, so the whole window is one range and the existing day-range splits
 /// keep their shape.
@@ -261,6 +361,14 @@ fn whole_day_moves_still_bind_the_range() {
         (
             "de hoy a 9 días después del 10 de julio",
             vec![moved("de hoy a 9 días después del 10 de julio", "2026-07-14", "2027-07-20")],
+            "",
+            "",
+            "",
+        ),
+        // The month-first day form anchors the move as well.
+        (
+            "de hoy a 9 días después de mayo 10",
+            vec![moved("de hoy a 9 días después de mayo 10", "2026-07-14", "2027-05-20")],
             "",
             "",
             "",
@@ -385,4 +493,101 @@ fn profile_spans_do_not_overlap() {
     let bounds: Vec<_> =
         analysis.temporal_filters().map(|(_, t)| (t.start_epoch_seconds, t.end_epoch_seconds)).collect();
     assert_eq!(bounds, vec![(Some(day("2026-07-14")), Some(day("2026-07-15"))), (None, None), (Some(15 * 3600), None)]);
+}
+
+/// The public profile pins the exact spans, epochs and free text for the
+/// bare clock and bare year family: the relation after the counted
+/// duration gets its own filter instead of re-emitting from the moved-day
+/// range's window, and the genuine day anchors keep one whole range.
+#[test]
+fn profile_bare_clock_and_year_spans() {
+    let hoy = (Some(day("2026-07-14")), Some(day("2026-07-15")));
+    let cases: &[(&str, &str, Vec<ProfileRow>)] = &[
+        (
+            "de hoy a 9 días después de 15:30",
+            "de",
+            vec![
+                ("hoy".to_owned(), 3, 6, hoy.0, hoy.1),
+                ("9 días".to_owned(), 9, 16, None, None),
+                ("después de 15:30".to_owned(), 17, 34, Some(15 * 3600 + 30 * 60), None),
+            ],
+        ),
+        (
+            "de hoy a 9 días después de 3:30 pm",
+            "de",
+            vec![
+                ("hoy".to_owned(), 3, 6, hoy.0, hoy.1),
+                ("9 días".to_owned(), 9, 16, None, None),
+                ("después de 3:30 pm".to_owned(), 17, 36, Some(15 * 3600 + 30 * 60), None),
+            ],
+        ),
+        (
+            "de hoy a 9 días después de 3 pm",
+            "de",
+            vec![
+                ("hoy".to_owned(), 3, 6, hoy.0, hoy.1),
+                ("9 días".to_owned(), 9, 16, None, None),
+                ("después de 3 pm".to_owned(), 17, 33, Some(15 * 3600), None),
+            ],
+        ),
+        (
+            "de hoy a 2 años después de 2026",
+            "de",
+            vec![
+                ("hoy".to_owned(), 3, 6, hoy.0, hoy.1),
+                ("2 años".to_owned(), 9, 16, None, None),
+                ("después de 2026".to_owned(), 17, 33, Some(day("2027-01-01")), None),
+            ],
+        ),
+        (
+            "de hoy a 9 días antes de 2026",
+            "de",
+            vec![
+                ("hoy".to_owned(), 3, 6, hoy.0, hoy.1),
+                ("9 días".to_owned(), 9, 16, None, None),
+                ("antes de 2026".to_owned(), 17, 30, None, Some(day("2026-01-01"))),
+            ],
+        ),
+        // The article sibling and the genuine day anchors, as controls.
+        (
+            "de hoy a 9 días después de las 3:30",
+            "de",
+            vec![
+                ("hoy".to_owned(), 3, 6, hoy.0, hoy.1),
+                ("9 días".to_owned(), 9, 16, None, None),
+                ("después de las 3:30".to_owned(), 17, 37, Some(3 * 3600 + 30 * 60), None),
+            ],
+        ),
+        (
+            "de hoy a 9 días después del 10 de julio",
+            "",
+            vec![("de hoy a 9 días después del 10 de julio".to_owned(), 0, 41, hoy.0, Some(day("2027-07-20")))],
+        ),
+        (
+            "de hoy a 9 días después de mayo 10",
+            "",
+            vec![("de hoy a 9 días después de mayo 10".to_owned(), 0, 36, hoy.0, Some(day("2027-05-20")))],
+        ),
+    ];
+    let profile = QueryAnalysisProfile::with_reference_date(Date::new(2026, 7, 14).unwrap());
+    for (query, free, want) in cases {
+        let analysis = profile.analyze(query).unwrap();
+        assert_eq!(analysis.free_text, *free, "{query}");
+        let got: Vec<ProfileRow> = analysis
+            .temporal_filters()
+            .map(|(f, t)| {
+                (
+                    f.surface.clone(),
+                    f.span.start as usize,
+                    f.span.end as usize,
+                    t.start_epoch_seconds,
+                    t.end_epoch_seconds,
+                )
+            })
+            .collect();
+        assert_eq!(&got, want, "{query}");
+        for w in got.windows(2) {
+            assert!(w[0].2 <= w[1].1, "{query}: {:?} overlaps {:?}", w[0], w[1]);
+        }
+    }
 }
