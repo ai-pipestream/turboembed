@@ -147,7 +147,9 @@ impl Grammar for DutchTimes {
             return document;
         }
         let until: crate::engine::Build = crate::lang::en::time::range::b_until_period;
-        crate::lang::rebuild_rules(&QUERY_RULES, document, &[("moded_until", until)])
+        let article = range::b_until_after_article;
+        let builds = [("moded_until", until), ("moded_until_de", article), ("moded_until_het", article)];
+        crate::lang::rebuild_rules(&QUERY_RULES, document, &builds)
     }
 
     fn dims(&self) -> u16 {
