@@ -194,12 +194,16 @@ pub(in crate::lang) fn after_currency(ctx: &Ctx<'_>) -> bool {
     ctx.before().and_then(|p| ctx.punct(p)).is_some_and(|c| general_category(c) == GeneralCategory::Sc)
 }
 
-/// Whether the scale letter that ends the match is glued to its digits
-/// with no currency sign before the digits or after the letter: the `G` of
-/// `5G`, the network, not of `$5G` or `5G€`.
-pub(in crate::lang) fn glued_letter_alone(ctx: &Ctx<'_>) -> bool {
+/// Whether the number `v` and the `G` that ends the match name a mobile
+/// network generation: a number below 10 with the `G` glued to it and no
+/// currency sign before the digits or after the letter (`5G`, `2.5G`, not
+/// `$5G`, `5G€` or `10G`).
+pub(in crate::lang) fn network_generation(v: &Value, ctx: &Ctx<'_>) -> bool {
     let sign = |i: usize| ctx.punct(i).is_some_and(|c| general_category(c) == GeneralCategory::Sc);
-    ctx.lexeme(ctx.end - 1).glued && !after_currency(ctx) && !ctx.after().is_some_and(sign)
+    is_num(v, |n| !n.value.is_negative() && n.value < Dec::from_i64(10))
+        && ctx.lexeme(ctx.end - 1).glued
+        && !after_currency(ctx)
+        && !ctx.after().is_some_and(sign)
 }
 
 /// Whether a word follows the match that multiplies the number before it

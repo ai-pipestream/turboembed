@@ -191,10 +191,10 @@ pub(super) fn b_suffix(v: &[Value], e: i64) -> Option<Value> {
     Some(Value::Num(Num::new(n.value.checked_mul(pow10(e))?, n.kind, DIGITS)))
 }
 
-/// A capital `G` after digits is a billion, except glued with no currency
-/// sign beside it: `5G` is the network.
+/// A capital `G` after digits is a billion, except the mobile network
+/// generation of `5G`.
 pub(super) fn b_billions(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
-    if en::glued_letter_alone(ctx) {
+    if en::network_generation(&v[0], ctx) {
         return None;
     }
     b_suffix(v, 9)

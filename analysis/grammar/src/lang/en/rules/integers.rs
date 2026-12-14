@@ -74,10 +74,10 @@ pub(in crate::lang) fn suffix(v: &[Value], e: i64) -> Option<Value> {
     number(value, NumKind::of(value), DIGITS)
 }
 
-/// A capital `G` after digits is a billion, except glued with no currency
-/// sign beside it: `5G` is the network.
+/// A capital `G` after digits is a billion, except the mobile network
+/// generation of `5G`.
 pub(in crate::lang) fn billions(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
-    if glued_letter_alone(ctx) {
+    if network_generation(&v[0], ctx) {
         return None;
     }
     suffix(v, 9)
