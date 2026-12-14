@@ -237,7 +237,21 @@ pub(crate) fn is_numeric_time_token(text: &str, s: usize, e: usize) -> bool {
     }
     let prev = text.as_bytes().get(s.wrapping_sub(1)).copied().unwrap_or(b' ');
     let next = text.as_bytes().get(e).copied().unwrap_or(b' ');
-    matches!(prev, b':' | b'/' | b'-' | b'.') || matches!(next, b':' | b'/' | b'-' | b'.')
+    matches!(prev, b':' | b'/' | b'-' | b'.') || matches!(next, b':' | b'/' | b'-' | b'.') || half_follows(&text[e..])
+}
+
+/// Whether `and a half` or `and half` follows on the same line, so the
+/// number before it is a length's amount as `1.5` is: `less than 1 and a
+/// half days after today`.
+fn half_follows(after: &str) -> bool {
+    let mut words = after.split([' ', '\t']).filter(|w| !w.is_empty());
+    let mut next = || words.next().unwrap_or_default();
+    if !with_lowercase(next(), |w| w == "and") {
+        return false;
+    }
+    let word = next();
+    with_lowercase(word, |w| w == "half")
+        || with_lowercase(word, |w| w == "a") && with_lowercase(next(), |w| w == "half")
 }
 
 /// Whether a lowercased token modifies a time expression's
