@@ -71,21 +71,30 @@ final class BatchSupport {
     }
 
     /**
-     * The {@code max_batch} of an in-process session. {@code TurboSession.modelInfo()} reports the
-     * model's limit, which is the session's when it was opened at the model's shape; a session
-     * opened narrower ({@code TurboSessionOptions.withShape}) names its own, which may not exceed
-     * the model's.
+     * The {@code max_batch} an in-process run may take: {@code opened}, or the session's own shape
+     * when null. {@code TurboSession.modelInfo()} reports the model's limit, which is the
+     * session's when it was opened at the model's shape; a session opened narrower ({@code
+     * TurboSessionOptions.withShape}) names its own, so a non-null {@code opened} must be
+     * positive and at most both the session's {@code sessionMaxBatch()} and the model's, and the
+     * session read itself must be positive.
      */
-    static int inProcessLimit(TurboModelInfo info, Integer opened) {
+    static int inProcessLimit(TurboModelInfo info, int sessionMaxBatch, Integer opened) {
         int model = info.maxBatch();
         if (model <= 0) {
             throw new IllegalStateException("session modelInfo maxBatch must be positive, got " + model);
+        }
+        if (sessionMaxBatch <= 0) {
+            throw new IllegalStateException("session sessionMaxBatch must be positive, got " + sessionMaxBatch);
         }
         requirePositiveWhenGiven(opened, "maxBatch");
         if (opened != null && opened > model) {
             throw new IllegalArgumentException("maxBatch " + opened + " is over the model's max_batch " + model);
         }
-        return opened != null ? opened : model;
+        if (opened != null && opened > sessionMaxBatch) {
+            throw new IllegalArgumentException(
+                    "maxBatch " + opened + " is over the session's max_batch " + sessionMaxBatch);
+        }
+        return opened != null ? opened : sessionMaxBatch;
     }
 
     /** Adds one run's {@code input_tokens} to {@code total}, refusing a count outside int range. */

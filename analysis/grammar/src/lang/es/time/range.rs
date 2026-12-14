@@ -4,19 +4,95 @@
 //! meses`, `antes de 2018`, `a partir de mañana`, `a finales de 2000`,
 //! `más tarde esta semana`, `alrededor de las 2 p.m.`.
 
-use turbo_analysis_layers::{Portion, TimeGrain};
+use turbo_analysis_layers::{Portion, Relation, TimeGrain};
 
-use crate::engine::{Build, Ctx, Item, Rule, node, opt_word, word};
+use crate::engine::{Build, Ctx, Item, Node, Rule, node, opt_glued_word, opt_word, word};
 use crate::lang::en::time::date::unit_grain;
 use crate::lang::en::time::range::{self as en, signed_bound};
-use crate::lang::en::time::{date_of, emit_clock, r, term};
-use crate::time::spec::{Clock, DateSpec, Meridiem, Shown, YearRef};
+use crate::lang::en::time::{date_of, emit_clock, r, term, tval};
+use crate::time::spec::{Clock, DateSpec, Meridiem, Shown, TimeValue, YearRef};
 use crate::value::Value;
 
 use super::{
     ADPOINT, AMOUNT, ART, ATPOINT, BARE, CLOCK, DATE, DE, DIG, DPOINT, DT, DTP, DUR, HOL, LRANGE, MDAY, MODED, MONTH,
     MONTHD, PARTD, PERIOD, RANGE, RELW, TO, TPOINT, TRANGE, UNIT, YEAR,
 };
+
+/// Whether a promoting cue fronts a range over a fully invalid ISO
+/// date: an approximate cue (`cerca de`, `alrededor de`) or a
+/// since/start cue (`desde`, `a partir de`), reached through the
+/// articles and `de`/`del`. The date never resolves, and keeping the
+/// coarser fallback would match a whole year. A valid date, a partial
+/// date, and a lenient day the calendar rolls (`2026-02-30`, a
+/// day-grain point) are not this shape.
+pub(super) fn cued_invalid_iso(ctx: &Ctx<'_>, node: &Node) -> bool {
+    let mut at = ctx.start;
+    let cue = loop {
+        if at == 0 {
+            break false;
+        }
+        let word = ctx.word(at - 1);
+        if word.eq_ignore_ascii_case("de")
+            || word.eq_ignore_ascii_case("del")
+            || word.eq_ignore_ascii_case("la")
+            || word.eq_ignore_ascii_case("las")
+            || word.eq_ignore_ascii_case("el")
+            || word.eq_ignore_ascii_case("los")
+            || word.eq_ignore_ascii_case("lo")
+        {
+            at -= 1;
+            continue;
+        }
+        break word.eq_ignore_ascii_case("cerca")
+            || word.eq_ignore_ascii_case("alrededor")
+            || word.eq_ignore_ascii_case("desde")
+            || (word.eq_ignore_ascii_case("partir") && at >= 2 && ctx.word(at - 2).eq_ignore_ascii_case("a"));
+    };
+    let relational = ctx.word(ctx.start).eq_ignore_ascii_case("desde")
+        || (ctx.start >= 2
+            && ctx.word(ctx.start - 1).eq_ignore_ascii_case("partir")
+            && ctx.word(ctx.start - 2).eq_ignore_ascii_case("a"));
+    if !cue && !relational {
+        return false;
+    }
+    if !matches!(tval(ctx, &node.value), Some(TimeValue::Range { .. })) {
+        return false;
+    }
+    let mut tail = String::new();
+    for i in (ctx.start..ctx.end).rev() {
+        let word = ctx.word(i);
+        if word.is_empty() || !word.bytes().all(|b| b.is_ascii_digit() || b == b'-') {
+            break;
+        }
+        tail.insert_str(0, word);
+    }
+    let mut fields = tail.split('-');
+    let full = matches!(
+        (fields.next(), fields.next(), fields.next(), fields.next()),
+        (Some(y), Some(m), Some(d), None)
+            if y.len() == 4 && y.bytes().chain(m.bytes()).chain(d.bytes()).all(|b| b.is_ascii_digit())
+    );
+    full && turbo_analysis_layers::Date::parse(&tail).is_none()
+}
+
+fn b_approx(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
+    en::b_approx(v, c)
+}
+
+/// A date and a modified clock. An approximate clock stays on its own
+/// line (`lunes\ncerca de las tres` is two readings); a signed or worded
+/// bound may follow the date on the next line (`lunes\n< las 15:00`).
+fn b_date_moded(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let approximate = matches!(
+        tval(c, v.last()?)?,
+        TimeValue::Point { modifier, .. } if modifier.relation == Relation::Approx
+    );
+    if approximate && !crate::time::comparison::horizontal_gaps(c, c.start) {
+        return None;
+    }
+    en::b_date_moded(v, c)
+}
 
 /// The children with the connector and articles left out: the values
 /// that are time readings.
@@ -240,6 +316,8 @@ const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item],
     r(name, dim, 0, items, build)
 }
 
+const NO_LESS_AFTER: &[Item] =
+    &[word("no"), opt_glued_word("-"), word("menos"), word("de"), node(DUR), word("despues"), node(DE), node(ADPOINT)];
 const COMENZANDO: &[Item] = &[word("comenzando"), opt_word("el"), node(ADPOINT)];
 const EMPEZANDO: &[Item] = &[word("empezando"), opt_word("el"), node(ADPOINT)];
 
@@ -367,12 +445,7 @@ static BEFORE_STARTING: &[Rule] = &[
         en::b_within_clock_working_days,
     ),
     // Bounded and modified points.
-    rr("moded_antes", MODED, &[word("antes"), node(DE), node(ADPOINT)], |v, c| {
-        if c.after().is_some_and(|noun| c.word(noun) == "%") {
-            return None;
-        }
-        en::b_before(v, c)
-    }),
+    rr("moded_antes", MODED, &[word("antes"), node(DE), node(ADPOINT)], en::b_before),
     rr("moded_anterior", MODED, &[word("anterior"), node(DE), node(ADPOINT)], en::b_before),
     rr("moded_anterior_a", MODED, &[word("anterior"), word("a"), node(ADPOINT)], en::b_before),
     rr("moded_hasta", MODED, &[word("hasta"), node(ADPOINT)], en::b_before),
@@ -382,7 +455,30 @@ static BEFORE_STARTING: &[Rule] = &[
         &[word("no"), word("mas"), word("tarde"), word("que"), node(ADPOINT)],
         en::b_before,
     ),
+    // Include the shifted day itself for `no menos de`.
+    rr("moded_no_less_after", MODED, NO_LESS_AFTER, en::b_no_less_after),
     rr("moded_despues", MODED, &[word("despues"), node(DE), node(ADPOINT)], en::b_after),
+    // `más de 3 días después de hoy` bounds the day it lands on, and
+    // `menos de 3 días después de hoy` is the span from the point, as
+    // in English, so `más de 3 días después` does not read alone.
+    rr(
+        "moded_more_after",
+        MODED,
+        &[word("mas"), word("de"), node(DUR), word("despues"), node(DE), node(ADPOINT)],
+        en::b_more_after,
+    ),
+    rr(
+        "moded_more_before",
+        MODED,
+        &[word("mas"), word("de"), node(DUR), word("antes"), node(DE), node(ADPOINT)],
+        en::b_more_before,
+    ),
+    rr(
+        "range_less_after",
+        RANGE,
+        &[word("menos"), word("de"), node(DUR), word("despues"), node(DE), node(ADPOINT)],
+        en::b_less_after,
+    ),
     rr("moded_posterior", MODED, &[word("posterior"), node(DE), node(ADPOINT)], en::b_after),
     rr("moded_posterior_a", MODED, &[word("posterior"), word("a"), node(ADPOINT)], en::b_after),
     rr("moded_posterior_al", MODED, &[word("posterior"), word("al"), node(ADPOINT)], en::b_after),
@@ -447,9 +543,9 @@ static AFTER_STARTING: &[Rule] = &[
     rr("moded_y_despues", MODED, &[node(DPOINT), word("y"), word("despues")], en::b_since_after),
     rr("moded_o_despues", MODED, &[node(DPOINT), word("o"), word("despues")], en::b_since_after),
     rr("moded_o_posterior", MODED, &[node(DPOINT), word("o"), word("posterior")], en::b_since_after),
-    rr("moded_alrededor", MODED, &[word("alrededor"), node(DE), node(ADPOINT)], en::b_approx),
-    rr("moded_cerca", MODED, &[word("cerca"), node(DE), node(ADPOINT)], en::b_approx),
-    rr("moded_date", MODED, &[node(DATE), node(MODED)], en::b_date_moded),
+    rr("moded_alrededor", MODED, &[word("alrededor"), node(DE), node(ADPOINT)], b_approx),
+    rr("moded_cerca", MODED, &[word("cerca"), node(DE), node(ADPOINT)], b_approx),
+    rr("moded_date", MODED, &[node(DATE), node(MODED)], b_date_moded),
     // Portions.
     rr("moded_principios", MODED, &[word("principios"), node(DE), node(ADPOINT)], en::b_start),
     rr("moded_inicios", MODED, &[word("inicios"), node(DE), node(ADPOINT)], en::b_start),

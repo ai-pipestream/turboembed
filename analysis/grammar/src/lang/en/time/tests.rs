@@ -108,6 +108,46 @@ fn dates_with_times() {
     assert_eq!(one("3 days after January 12th"), "3 days after January 12th|date|2017-01-15|");
 }
 
+/// A web-address chunk the lexer skips joins no two times: the document
+/// grammar reads `3pm` and `tomorrow` apart, as the query grammar does,
+/// and no mention's surface spans the chunk. Years outside the
+/// chunk keep their readings; a chunk without `://` and a plain gap are
+/// controls whose rows do not change, and a space, a comma or one line
+/// break still joins a clock and a day.
+#[test]
+fn a_skipped_address_chunk_does_not_bridge_two_times() {
+    let at = "2026-07-14T00:00:00";
+    for (text, want) in [
+        ("meet at 3pm https://x.example/a?b=2016 tomorrow", &["3pm|time|T15|", "tomorrow|date|2026-07-15|"][..]),
+        (
+            "meet at 3pm https://x.example/a tomorrow evening",
+            &["3pm|time|T15|", "tomorrow evening|datetimerange|2026-07-15TEV|"][..],
+        ),
+        ("meet at 3pm https://x.example/a on tomorrow", &["3pm|time|T15|", "tomorrow|date|2026-07-15|"][..]),
+        (
+            "meet at 3pm https://x.example/a?b=2016 tonight",
+            &["3pm|time|T15|", "tonight|datetimerange|2026-07-14TNI|"][..],
+        ),
+        ("tomorrow https://x.example/a evening", &["tomorrow|date|2026-07-15|", "evening|timerange|TEV|"][..]),
+        ("3 days https://x.example/a ago", &["3 days|duration|P3D|"][..]),
+        ("a https://x.example/a?b=2016 2017", &["2017|daterange|2017|"][..]),
+        (
+            "meet at 3pm x.example/a?b=2016 tomorrow",
+            &["3pm|time|T15|", "=2016|daterange|2016|", "tomorrow|date|2026-07-15|"][..],
+        ),
+        ("meet at 3pm gap 2016 tomorrow", &["3pm|time|T15|", "2016|daterange|2016|", "tomorrow|date|2026-07-15|"][..]),
+        ("3pm tomorrow", &["3pm tomorrow|datetime|2026-07-15T15|"][..]),
+        ("3pm, tomorrow", &["3pm, tomorrow|datetime|2026-07-15T15|"][..]),
+        ("3pm\ntomorrow", &["3pm\ntomorrow|datetime|2026-07-15T15|"][..]),
+        ("tomorrow evening", &["tomorrow evening|datetimerange|2026-07-15TEV|"][..]),
+        ("3 days ago", &["3 days ago|date|2026-07-11|"][..]),
+    ] {
+        let want: Vec<String> = want.iter().map(|row| row.to_string()).collect();
+        assert_eq!(found(text, at), want, "{text}");
+        assert_eq!(found_in(&ENGLISH_QUERY_TIMES, text, at), want, "{text}");
+    }
+}
+
 #[test]
 fn durations() {
     assert_eq!(one("for 3.5years"), "3.5years|duration|P3.5Y|");

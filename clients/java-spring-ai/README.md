@@ -41,7 +41,7 @@ not by rows. Each embedding keeps its input index, and a remote call's
 token usage is the sum of its runs' `input_tokens`.
 
 The limit is, in order: `max-batch` (or `rerank-max-batch`) when set;
-in process, the bundle's `max_batch`; remote, the server's
+in process, the session's own `sessionMaxBatch()`; remote, the server's
 `session_info.max_batch` (else `model_info.max_batch`) from
 `ModelMetadata`, read on the first call of more than one input and kept.
 That first call therefore makes a `ModelMetadata` RPC before its
@@ -66,7 +66,9 @@ server's still fails. The LangChain4j module batches the same way.
 
 A session you open yourself with `TurboSessionOptions.withShape` takes
 its `maxBatch` through the `inProcess(..., maxBatch)` factories, since
-`TurboSession.modelInfo()` reports the model's limit.
+`TurboSession.modelInfo()` reports the model's limit: the factory refuses
+a non-positive value and one over the session's `sessionMaxBatch()` (or
+the model's) at construction.
 
 ## Testing
 

@@ -306,7 +306,7 @@ pub static RULES: &[Rule] = &[
     r("num_numeral_scale", NUM, 0, &[node_if(NUMERAL, not_integer), node(SCALE)], b_numeral_scale),
     r("num_suffix_k", NUM, 0, &[node(NUMERAL), word("k")], |v, _| suffix(v, 3)),
     r("num_suffix_m", NUM, 0, &[node(NUMERAL), exact("M")], |v, _| suffix(v, 6)),
-    r("num_suffix_g", NUM, 0, &[node(NUMERAL), word("g")], |v, _| suffix(v, 9)),
+    r("num_suffix_g", NUM, 0, &[node(NUMERAL), exact("G")], |v, _| suffix(v, 9)),
     r("num_suffix_b", NUM, 0, &[node(NUMERAL), word("b")], |v, _| suffix(v, 9)),
     r("num_suffix_t", NUM, 0, &[node(NUMERAL), exact("T")], |v, _| suffix(v, 12)),
     r("num_neg_word", NUM, 0, &[node(NEG_WORD), node_if(NUM, non_negative)], b_neg_word),

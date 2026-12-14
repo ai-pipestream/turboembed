@@ -163,3 +163,92 @@ fn end_of_day_takes_the_named_day() {
     }
     assert_eq!(one("el día de la mañana"), "el día de la mañana|datetimerange|2024-05-15TMO|");
 }
+
+/// A web-address chunk the lexer skips joins no two times: a candidate
+/// whose internal gap holds the chunk is dropped, so `mañana` and
+/// `por la tarde` each stand alone, as the no-address controls with a
+/// visible word in the gap already do. The no-address rows still compose,
+/// a chunk without `://` and a plain word gap change nothing, and the
+/// clock shapes beside the chunk keep their two readings.
+#[test]
+fn a_skipped_address_chunk_does_not_bridge_two_times() {
+    let at = "2026-07-14T00:00:00";
+    for (text, want) in [
+        ("mañana https://x.example/a por la tarde", &["mañana|date|2026-07-15|", "por la tarde|timerange|TEV|"][..]),
+        ("el lunes https://x.example/a por la mañana", &["lunes|date|XXXX-WXX-1|", "por la mañana|timerange|TMO|"][..]),
+        ("hoy https://x.example/a por la noche", &["hoy|date|2026-07-14|", "por la noche|timerange|TNI|"][..]),
+        ("mañana https://x.example/a por la mañana", &["mañana|date|2026-07-15|", "por la mañana|timerange|TMO|"][..]),
+        ("hoy https://x.example/a por la tarde", &["hoy|date|2026-07-14|", "por la tarde|timerange|TEV|"][..]),
+        ("el lunes https://x.example/a por la noche", &["lunes|date|XXXX-WXX-1|", "por la noche|timerange|TNI|"][..]),
+        ("a las 3 https://x.example/a mañana", &["3|time|T03|", "mañana|date|2026-07-15|"][..]),
+        ("el lunes https://x.example/a a las 3", &["lunes|date|XXXX-WXX-1|", "3|time|T03|"][..]),
+        ("mañana x.example/a por la tarde", &["mañana|date|2026-07-15|", "por la tarde|timerange|TEV|"][..]),
+        ("mañana gap por la tarde", &["mañana|date|2026-07-15|", "por la tarde|timerange|TEV|"][..]),
+        ("mañana por la tarde", &["mañana por la tarde|datetimerange|2026-07-15TEV|"][..]),
+        ("el lunes por la mañana", &["lunes por la mañana|datetimerange|XXXX-WXX-1TMO|"][..]),
+        ("hoy por la noche", &["hoy por la noche|datetimerange|2026-07-14TNI|"][..]),
+    ] {
+        let want: Vec<String> = want.iter().map(|row| row.to_string()).collect();
+        assert_eq!(found(text, at), want, "{text}");
+    }
+}
+
+/// A paragraph break joins no two times, as in the English keep: across
+/// a blank line or U+2029 a moved day and its part of the day each read
+/// alone, while one line break or an ordinary space still composes and
+/// the skipped-address rows from the sibling guard are unchanged.
+#[test]
+fn a_paragraph_break_does_not_bridge_two_times() {
+    let at = "2026-07-14T00:00:00";
+    for (text, want) in [
+        ("mañana\n\npor la tarde", &["mañana|date|2026-07-15|", "por la tarde|timerange|TEV|"][..]),
+        ("mañana\u{2029}por la tarde", &["mañana|date|2026-07-15|", "por la tarde|timerange|TEV|"][..]),
+        ("el lunes\n\npor la mañana", &["lunes|date|XXXX-WXX-1|", "por la mañana|timerange|TMO|"][..]),
+        ("el lunes\u{2029}por la mañana", &["lunes|date|XXXX-WXX-1|", "por la mañana|timerange|TMO|"][..]),
+        ("hoy\n\npor la noche", &["hoy|date|2026-07-14|", "por la noche|timerange|TNI|"][..]),
+        ("mañana\r\n\r\npor la tarde", &["mañana|date|2026-07-15|", "por la tarde|timerange|TEV|"][..]),
+        ("mañana\n \npor la tarde", &["mañana|date|2026-07-15|", "por la tarde|timerange|TEV|"][..]),
+        ("por la tarde\n\nmañana", &["por la tarde|timerange|TEV|", "mañana|date|2026-07-15|"][..]),
+        ("mañana https://x.example/a por la tarde", &["mañana|date|2026-07-15|", "por la tarde|timerange|TEV|"][..]),
+        ("mañana\npor la tarde", &["mañana\npor la tarde|datetimerange|2026-07-15TEV|"][..]),
+        ("mañana por la tarde", &["mañana por la tarde|datetimerange|2026-07-15TEV|"][..]),
+        ("el lunes\npor la mañana", &["lunes\npor la mañana|datetimerange|XXXX-WXX-1TMO|"][..]),
+    ] {
+        let want: Vec<String> = want.iter().map(|row| row.to_string()).collect();
+        assert_eq!(found(text, at), want, "{text:?}");
+    }
+}
+
+/// A clock before `por la <parte>` keeps the clock in the part of the day,
+/// as the `de la` sibling does: `a las 3 por la tarde` is one T15 time and
+/// `mañana a las 3 por la tarde` one datetime, with the day, the spelled
+/// and minuted clocks, and the weekday composing the same way. `por la`
+/// alone still stands apart, the prose `Regresare por la tarde` keeps its
+/// own reading, a late part does not swallow a clock, and the percent and
+/// `por favor` controls are unchanged.
+#[test]
+fn a_clock_before_por_la_keeps_the_clock_in_the_part() {
+    let at = "2026-07-14T00:00:00";
+    for (text, want) in [
+        ("a las 3 por la tarde", &["3 por la tarde|time|T15|"][..]),
+        ("a las 3 de la tarde", &["3 de la tarde|time|T15|"][..]),
+        ("mañana a las 3 por la tarde", &["mañana a las 3 por la tarde|datetime|2026-07-15T15|"][..]),
+        ("mañana a las 3 de la tarde", &["mañana a las 3 de la tarde|datetime|2026-07-15T15|"][..]),
+        ("mañana a las 3", &["mañana a las 3|datetime|2026-07-15T03|"][..]),
+        ("el lunes a las 3 por la tarde", &["lunes a las 3 por la tarde|datetime|XXXX-WXX-1T15|"][..]),
+        ("a las 3 y media por la tarde", &["3 y media por la tarde|time|T15:30|"][..]),
+        ("a las tres por la tarde", &["tres por la tarde|time|T15|"][..]),
+        ("a las 15 por la tarde", &["15 por la tarde|time|T15|"][..]),
+        ("a las 3 por la mañana", &["3 por la mañana|time|T03|"][..]),
+        ("por la tarde", &["por la tarde|timerange|TEV|"][..]),
+        ("Regresare por la tarde", &["por la tarde|timerange|TEV|"][..]),
+        ("Regresare por la noche", &["por la noche|timerange|TNI|"][..]),
+        ("a las 3 mas tarde por la noche", &["3|time|T03|", "mas tarde por la noche|timerange|TNI|end"][..]),
+        ("a las 3 por ciento", &[][..]),
+        ("a las 3 por favor", &["3|time|T03|"][..]),
+        ("a las 3", &["3|time|T03|"][..]),
+    ] {
+        let want: Vec<String> = want.iter().map(|row| row.to_string()).collect();
+        assert_eq!(found(text, at), want, "{text}");
+    }
+}

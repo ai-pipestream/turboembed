@@ -2,18 +2,58 @@
 //! while serving: the analysis service's LoadBundle and UnloadBundle add
 //! and remove entries, and every listing reads the current list.
 
+// The light build reaches only part of this module (lib.rs).
+#![cfg_attr(not(feature = "full"), allow(dead_code))]
+
 mod error;
 #[cfg(feature = "full")]
 pub(crate) mod gliner;
 /// The light build serves no GLiNER or relation package: a registration
-/// is loaded when its bundle is.
+/// is loaded when its bundle is, and a package is refused by the build's
+/// name, as a full-only flag is.
 #[cfg(not(feature = "full"))]
 pub(crate) mod gliner {
-    pub(crate) fn is_loaded(m: &super::Served) -> bool {
+    use super::{Failure, LoadError, PackageKind, Served, TURBO_E_UNSUPPORTED_TASK};
+
+    pub(crate) fn is_loaded(m: &Served) -> bool {
         m.loaded.get().is_some()
+    }
+
+    pub(super) fn refuse(m: &Served) -> Result<(), LoadError> {
+        let kind = match PackageKind::at(std::path::Path::new(&m.config.bundle)) {
+            Some(PackageKind::Gliner) => "a GLiNER package",
+            Some(PackageKind::Gliner2) => "a GLiNER2 package",
+            None => return Ok(()),
+        };
+        let what = format!("{}: {kind}", m.config.bundle);
+        let failure = Failure::new(TURBO_E_UNSUPPORTED_TASK, 0, crate::config::lite_refusal(&what));
+        Err(LoadError { model: m.name.clone(), call: "turbo_model_load", failure, fields: &[] })
+    }
+}
+
+/// The head package a bundle directory holds, by the files that mark it:
+/// a GLiNER package's `gliner.json`, or a GLiNER2 package's tokens beside
+/// its DeBERTa encoder. Both builds read a directory the same way.
+#[derive(Clone, Copy)]
+pub(crate) enum PackageKind {
+    Gliner,
+    Gliner2,
+}
+
+impl PackageKind {
+    pub(crate) fn at(path: &std::path::Path) -> Option<Self> {
+        if path.join("gliner.json").is_file() {
+            Some(Self::Gliner)
+        } else if path.join("added_tokens.json").is_file() && path.join("encoder/deberta.json").is_file() {
+            Some(Self::Gliner2)
+        } else {
+            None
+        }
     }
 }
 mod lifecycle;
+pub(crate) mod swap;
+pub(crate) mod warm;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -118,6 +158,9 @@ pub(crate) struct Served {
     pub(crate) placement: OnceLock<crate::capabilities::Placement>,
     #[cfg(feature = "full")]
     pub(crate) progressive: crate::progressive::cache::ProgressiveCache,
+    /// What a config reload settled before it loads this registration
+    /// off the list (`swap.rs`); None for every other registration.
+    pub(crate) staged: Option<swap::Staged>,
 }
 
 /// Dropped models first, then contexts, then the runtime.
@@ -156,8 +199,15 @@ pub(crate) struct State {
     /// The operator's analysis profiles from the config file (#3523).
     #[cfg(feature = "full")]
     pub(crate) profiles: crate::progressive::configured::Profiles,
-    /// The `--batching` settings a model's load reads its own from.
-    batching: Vec<crate::config::BatchingConfig>,
+    /// The `--batching` settings a model's load reads its own from; a
+    /// config reload replaces them with the file's new ones.
+    batching: RwLock<Vec<crate::config::BatchingConfig>>,
+    /// Set once `Server::load` has loaded the models given at start and
+    /// checked the profiles: a config reload waits for it.
+    started: AtomicBool,
+    /// Reads the `--config` file again (SIGHUP, ReloadConfig); None
+    /// without one.
+    pub(crate) reloader: Option<crate::reload::Reloader>,
     /// Optional OTLP trace exporter (`None` when tracing is off).
     pub(crate) tracer: Option<Arc<crate::otel::Tracer>>,
     /// The gRPC methods this server answers (`capabilities::methods`),
@@ -183,6 +233,7 @@ impl Served {
             placement: OnceLock::new(),
             #[cfg(feature = "full")]
             progressive: Default::default(),
+            staged: None,
         })
     }
 }
@@ -219,7 +270,9 @@ impl State {
             query_analyzers: Default::default(),
             #[cfg(feature = "full")]
             profiles: Default::default(),
-            batching: Vec::new(),
+            batching: RwLock::default(),
+            started: AtomicBool::new(false),
+            reloader: None,
             tracer: None,
             methods: Vec::new(),
         }
@@ -233,7 +286,7 @@ impl State {
 
     /// This state batching ModelInfer calls as `batching` says.
     pub(crate) fn with_batching(mut self, batching: Vec<crate::config::BatchingConfig>) -> Self {
-        self.batching = batching;
+        self.batching = RwLock::new(batching);
         self
     }
 
@@ -379,9 +432,9 @@ impl State {
         Ok(())
     }
 
-    /// One model's load: its context, model, sessions and input buffers,
-    /// published on its entry. The loading mutex is held by the caller, so
-    /// this entry cannot load twice.
+    /// One model's load: context, model, sessions and buffers, published on
+    /// its entry. The caller holds the loading mutex: this entry cannot
+    /// load twice.
     fn load_model(&self, m: &Arc<Served>) -> std::result::Result<(), LoadError> {
         let res = self.load_model_inner(m);
         self.metrics.record_bundle_load(res.is_ok());
@@ -393,13 +446,11 @@ impl State {
 
     /// The server's runtime, created on first use.
     pub(crate) fn runtime(&self) -> crate::api::Result<&Runtime> {
-        match self.runtime.get() {
-            Some(rt) => Ok(rt),
-            None => {
-                let rt = Runtime::create()?;
-                Ok(self.runtime.get_or_init(|| rt))
-            }
+        if let Some(rt) = self.runtime.get() {
+            return Ok(rt);
         }
+        let rt = Runtime::create()?;
+        Ok(self.runtime.get_or_init(|| rt))
     }
 
     fn load_model_inner(&self, m: &Arc<Served>) -> std::result::Result<(), LoadError> {
@@ -407,6 +458,8 @@ impl State {
         if gliner::load(self, m)? {
             return Ok(());
         }
+        #[cfg(not(feature = "full"))]
+        gliner::refuse(m)?;
         let fail = |call: &'static str, fields: &'static [&'static str]| {
             let model = m.name.clone();
             move |failure: Failure| LoadError { model, call, failure, fields }
@@ -455,7 +508,8 @@ impl State {
             max_ranges,
         };
         let input_placement = token_input_placement(&api::field(&device_info.backend));
-        let series = Arc::<crate::metrics::ModelMetrics>::default();
+        // A reload's replacement keeps the series of the load it replaces.
+        let series = m.staged.as_ref().and_then(|s| s.series.clone()).unwrap_or_default();
         let mut slots = Vec::new();
         for _ in 0..c.sessions {
             let session = model.session(&desc).map_err(fail("turbo_session_create", &SESSION_DESC))?;
@@ -494,8 +548,13 @@ impl State {
         .map_err(fail("turbo_session_get_info", &[]))?;
         let device_label = placement.label;
         let pool = SessionPool::new(slots.len());
-        let batching = crate::config::BatchingConfig::for_model(&self.batching, &m.name);
+        let all = self.batching.read().unwrap_or_else(|e| e.into_inner());
+        let batching = match &m.staged {
+            Some(s) => s.batching.as_ref(),
+            None => crate::config::BatchingConfig::for_model(&all, &m.name),
+        };
         let batcher = crate::batching::Batcher::new(batching, slots[0].info.max_batch);
+        drop(all);
         let loaded = Loaded {
             slots,
             bundle: c.bundle.clone(),
@@ -528,9 +587,8 @@ impl State {
     }
 }
 
-/// The placement of a session's raw token buffers. The Intel NPU and
-/// Hailo allocators take TURBO_PLACE_HOST only; every other backend gets
-/// pinned host memory.
+/// The placement of a session's raw token buffers; the Intel NPU and Hailo
+/// allocators take TURBO_PLACE_HOST only, every other backend pinned.
 fn token_input_placement(backend: &str) -> u32 {
     if matches!(backend, "npu" | "hailo") { TURBO_PLACE_HOST } else { TURBO_PLACE_PINNED }
 }
