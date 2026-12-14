@@ -18,8 +18,8 @@ use crate::value::Value;
 
 use super::clock::part_meridiem;
 use super::{
-    AMOUNT, BARE, CLOCK, DATE, DPOINT, DT, DTP, DUR, END_DAY, HOL, LRANGE, MDAY, MODED, MONTHD, OF_PART, PARTD, PERIOD,
-    PLURAL, RANGE, RELW, TO, TPOINT, TRANGE, UNIT, YEAR,
+    ADPOINT, AMOUNT, BARE, CLOCK, DATE, DPOINT, DT, DTP, DUR, END_DAY, HOL, LRANGE, MDAY, MODED, MONTHD, OF_PART,
+    PARTD, PERIOD, PLURAL, RANGE, RELW, TO, TPOINT, TRANGE, UNIT, YEAR,
 };
 
 /// Two bounds; a day of an open year does not run to a bare year:
@@ -214,6 +214,14 @@ fn after_article(v: &[Value], c: &Ctx<'_>, build: Build) -> Option<Value> {
     relative.then(|| build(v, c))?
 }
 
+/// `de vorige week` as a bound of `van .. tot ..` or `tussen .. en ..`:
+/// the article is taken only before a relative period, so `tussen de 5
+/// en de 10` stays numbers.
+fn article_bound(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let relative = super::DUTCH_TIMES.lexicon().lookup(c.word(c.start + 1)).iter().any(|e| e.dim == RELW);
+    relative.then(|| en::b_point(v, c))?
+}
+
 /// `later op de dag`: the second half of today.
 fn b_later_in_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if unit_grain(&v[0]) != Some(TimeGrain::Day) || term(&v[0]).1 & PLURAL != 0 {
@@ -244,14 +252,17 @@ pub(super) static RULES: &[Rule] = &[
     rr("dpoint_clock", DPOINT, &[node(CLOCK)], en::b_point),
     rr("dpoint_partd", DPOINT, &[node(PARTD)], en::b_point),
     rr("dpoint_edge", DPOINT, &[node(MODED)], en::b_edge_point),
+    rr("adpoint", ADPOINT, &[node(DPOINT)], en::b_point),
+    rr("adpoint_de", ADPOINT, &[word("de"), node(DPOINT)], article_bound),
+    rr("adpoint_het", ADPOINT, &[word("het"), node(DPOINT)], article_bound),
     rr("tpoint_clock", TPOINT, &[node(CLOCK)], en::b_tpoint),
     rr("tpoint_bare", TPOINT, &[node(BARE)], en::b_tpoint),
     // Date ranges.
     rr("range", RANGE, &[node(DPOINT), node(TO), node(DPOINT)], b_range),
-    rr("range_from", RANGE, &[word("van"), node(DPOINT), node(TO), node(DPOINT)], b_range),
-    rr("range_since", RANGE, &[word("vanaf"), node(DPOINT), node(TO), node(DPOINT)], b_range),
-    rr("range_between", RANGE, &[word("tussen"), node(DPOINT), word("en"), node(DPOINT)], b_range),
-    rr("range_between_to", RANGE, &[word("tussen"), node(DPOINT), node(TO), node(DPOINT)], b_range),
+    rr("range_from", RANGE, &[word("van"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
+    rr("range_since", RANGE, &[word("vanaf"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
+    rr("range_between", RANGE, &[word("tussen"), node(ADPOINT), word("en"), node(ADPOINT)], b_range),
+    rr("range_between_to", RANGE, &[word("tussen"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_days_of", RANGE, &[node(MDAY), node(TO), node(MDAY), opt_word("van"), node(DPOINT)], en::b_days_of),
     rr(
         "range_from_days_of",
