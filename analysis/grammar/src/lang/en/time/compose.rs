@@ -369,11 +369,13 @@ const PICKS_DAY: &[&str] = &[
     "single", "no", "some", "which", "what",
 ];
 
-/// `day before christmas`, `day after labor day`: the day next to the
-/// date, as with `the`, unless a word before `day` counts or picks it.
+/// `day before christmas`, `day after labor day`: the day next to a day,
+/// as with `the`, unless a word before `day` counts or picks it. Next to a
+/// longer period (`day after next week`) the bare form is left to the
+/// readings of `after` and `before`.
 fn bare_adjacent_day(c: &Ctx<'_>, base: &Value, after: bool) -> Option<Value> {
     let picked = c.before().is_some_and(|p| c.lexeme(p).kind == Kind::Numeral || PICKS_DAY.contains(&c.word(p)));
-    (!picked).then(|| adjacent_day(c, base, after))?
+    (!picked && plain(c, base)?.date.is_day()).then(|| adjacent_day(c, base, after))?
 }
 
 /// Shifts count from the start of a period. Its preceding day is one
