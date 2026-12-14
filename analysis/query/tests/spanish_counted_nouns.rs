@@ -48,6 +48,7 @@ fn a_query_counted_noun_does_not_keep_the_bare_hour() {
     same("hoy de la una a las 3 personas", "hoy");
     same("hoy a las 3%", "hoy");
     same("hoy a las 3 por ciento", "hoy");
+    assert_eq!(surfaces(&analyzer, "hoy a las 3 por favor"), surfaces(&analyzer, "hoy a las 3"));
 
     let keeps_clock = |query: &str| {
         let got = surfaces(&analyzer, query);
@@ -133,7 +134,13 @@ fn a_written_clock_before_a_counted_noun_keeps_its_day_and_sign() {
         rows("lunes antes de las 3"),
         [("lunes antes de las 3".to_string(), Lt, "XXXX-WXX-1T03".to_string(), None, three_am)]
     );
-    for counted in ["lunes > las 3 personas", "lunes antes de las 3 personas", "lunes > las 3 %"] {
+    for counted in [
+        "lunes > las 3 personas",
+        "lunes antes de las 3 personas",
+        "lunes > las 3 %",
+        "lunes antes de las 3 %",
+        "lunes antes de las dos %",
+    ] {
         assert_eq!(rows(counted), std::slice::from_ref(&monday), "{counted}");
     }
 }

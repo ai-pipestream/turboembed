@@ -180,7 +180,7 @@ pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
                 | "siguiente" | "siguientes" | "sábado" | "sábados" | "tarde" | "tardes" | "trimestral" | "trimestrales" | "trimestralmente"
                 | "trimestre" | "trimestres" | "ultima" | "ultimas" | "ultimo" | "ultimos" | "verano" | "vie" | "viernes" | "última"
                 | "últimas" | "último" | "últimos"
-        ) || is_es_month(l, sole_english) || (!sole_english && matches!(l, "hr" | "hrs" | "min" | "mins"))
+        ) || is_es_month(l, sole_english) || (!sole_english && matches!(l, "hr" | "hrs" | "hs" | "min" | "mins"))
     })
 }
 
@@ -429,7 +429,7 @@ pub(crate) fn glued_bound_suffix(lower: &str) -> bool {
 }
 
 /// Spanish cardinal number words, for durations (`dos horas`, `tres días`).
-fn is_es_number_word(lower: &str) -> bool {
+pub(crate) fn is_es_number_word(lower: &str) -> bool {
     is_es_day_number(lower)
         || matches!(
             lower,

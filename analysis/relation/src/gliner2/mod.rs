@@ -131,7 +131,7 @@ impl Gliner2Relations {
         let max_width = config.get("max_width").and_then(Value::as_u64).unwrap_or(8) as usize;
         let bytes = fs::read(checkpoint.join("model.safetensors")).map_err(|e| e.to_string())?;
         let file = File::parse("GLiNER2 checkpoint", &bytes).map_err(|e| e.message)?;
-        let heads = Heads::load(&file, encoder.config().hidden, max_width)?;
+        let heads = Heads::load_on(&file, encoder.config().hidden, max_width, encoder.heads_target())?;
         let added = read_json(&checkpoint.join("added_tokens.json"))?;
         let id_of = |t: &str| {
             added.get(t).and_then(Value::as_u64).map(|v| v as u32).ok_or_else(|| format!("added_tokens.json: no {t}"))
@@ -151,7 +151,7 @@ impl Gliner2Relations {
     /// encoder's vocabulary.
     pub fn new(
         encoder: impl Into<DebertaEncoder>,
-        heads: Heads,
+        mut heads: Heads,
         tokenizer: SentencePiece,
         specials: Specials,
         model: ModelRef,
@@ -163,6 +163,9 @@ impl Gliner2Relations {
         }
         if heads.width != encoder.config().hidden {
             return Err("GLiNER2 heads and encoder widths differ".into());
+        }
+        if heads.heads_device() != encoder.heads_target() {
+            heads.place_on(encoder.heads_target())?;
         }
         Ok(Gliner2Relations { encoder, heads, tokenizer, specials, model, config: crate::neural::Config::default() })
     }
@@ -224,6 +227,16 @@ impl Gliner2Relations {
         self.encoder.session_placement()
     }
 
+    /// Where the `count_lstm_v2` recurrent query generator runs.
+    pub fn recurrent_device(&self) -> turbo::device::Device {
+        self.heads.heads_device()
+    }
+
+    /// Where count prediction, query projection, and span scoring run.
+    pub fn heads_device(&self) -> turbo::device::Device {
+        self.heads.heads_device()
+    }
+
     /// The input for `labels` over `text`, without running the model.
     pub fn prompt<'a>(&self, text: &'a str, labels: &[&str]) -> Prompt<'a> {
         prompt::build(&self.tokenizer, &self.specials, text, labels)
@@ -264,6 +277,23 @@ pub fn run<'a>(encoder: &impl EncoderStates, heads: &Heads, prompt: Prompt<'a>) 
     encoder.states(&prompt.ids, &at, &mut data).map_err(RelationError::Scorer)?;
     let (d, n) = (c.hidden, prompt.word_first.len());
     let row = |i: usize| &data[i * d..(i + 1) * d];
+    if heads.heads_device() != turbo::device::Device::Cpu {
+        let specs: Vec<turbo::device::gliner2::TaskSpec<'_>> = (0..prompt.markers.len())
+            .map(|l| {
+                let p = n + 3 * l;
+                turbo::device::gliner2::TaskSpec {
+                    p_row: row(p),
+                    fields: &data[(p + 1) * d..(p + 3) * d],
+                    n_fields: 2,
+                    max_instances: usize::MAX,
+                }
+            })
+            .collect();
+        if let Some(outputs) = heads.try_run_tasks(&data[..n * d], n, &specs).map_err(RelationError::Scorer)? {
+            let labels = outputs.into_iter().map(|o| LabelScores { count: o.count, logits: o.logits }).collect();
+            return Ok(Pass { prompt, width: heads.max_width, labels });
+        }
+    }
     let mut scratch = crate::Scratch::default();
     let mut spans = heads::Spans::default();
     heads.spans_into(&data[..n * d], n, &mut scratch, &mut spans);

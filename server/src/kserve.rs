@@ -17,6 +17,7 @@ use turbo::{
 use crate::api::{self, *};
 use crate::deadline::{Deadline, deadline_status};
 use crate::infer::{self, Rows};
+use crate::infer_outputs::{VECTORS, VECTORS_INT8, VECTORS_UBINARY};
 use crate::priority::{Priority, check_before_exec};
 use crate::proto::grpc_inference_service_server::GrpcInferenceService;
 use crate::proto::infer_parameter::ParameterChoice;
@@ -221,10 +222,14 @@ fn infer_embed(
     check_before_exec(deadline, &loaded.metrics)?;
     let slot = held.slot();
     let mut opts: turbo_embed_options = plan.opts;
+    let output_dim = opts.output_dim;
+    let width = || Ok::<_, Failure>(if output_dim == 0 { loaded.model.info()?.dim } else { output_dim });
     if let Some(r) = &plan.int8_ranges {
         // The library reads 2 x output_dim values: the table must be that wide.
-        let width = if opts.output_dim == 0 { loaded.model.info()?.dim } else { opts.output_dim };
-        opts.int8_ranges = r.for_width(width)?;
+        opts.int8_ranges = r.for_width(width()?)?;
+    } else if let Some(coded) = &plan.coded {
+        // The server codes by this table after an F32 run.
+        coded.check_width(width)?;
     }
     let opts = &opts;
     let tok_span = parent_span.map(|p| p.child("tokenization"));
@@ -249,6 +254,9 @@ fn infer_embed(
             let b = token_batch(*batch, *seq, slot.ptrs[0] as *const i32, slot.ptrs[1] as *const i32, t);
             slot.session.write_tokens(&b, opts)?
         }
+    }
+    if let Some(coded) = &plan.coded {
+        coded.check_table()?;
     }
     // Rows cut at the token limit: a text request answers how many, so
     // no vector of a text's first tokens passes for the whole text's
@@ -285,8 +293,11 @@ fn infer_embed(
         _ => Data::Read(result.read(first.bytes)?),
     };
     let info = result.info()?;
-    let vectors = Vectors { data, _result: result, _held: held };
-    let out = respond::embed(served, loaded, req.id.clone(), &info, rows, Bytes::from_owner(vectors));
+    let vectors = Bytes::from_owner(Vectors { data, _result: result, _held: held });
+    let out = match &plan.coded {
+        None => respond::embed(served, loaded, req.id.clone(), &info, rows, vectors),
+        Some(coded) => respond::embed_coded(served, loaded, req.id.clone(), &info, rows, vectors, coded),
+    };
     drop(enc_span);
     out
 }
@@ -399,7 +410,11 @@ impl GrpcInferenceService for Inference {
                     tensor("types", "INT32", &[-1, -1]),
                     tensor("int8_ranges", "FP32", &[2, -1]),
                 ],
-                vec![tensor("vectors", "FP32", &[-1, -1])],
+                vec![
+                    tensor(VECTORS, "FP32", &[-1, -1]),
+                    tensor(VECTORS_INT8, "INT8", &[-1, -1]),
+                    tensor(VECTORS_UBINARY, "UINT8", &[-1, -1]),
+                ],
             ),
         };
         Ok(Response::new(ModelMetadataResponse {

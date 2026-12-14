@@ -20,6 +20,8 @@ public class TurboEmbedProperties {
     private String language = "en";
     private int maxChunkChars = 1000;
     private int overlapSentences = 0;
+    private Integer maxBatch;
+    private Integer rerankMaxBatch;
 
     public boolean isEnabled() {
         return enabled;
@@ -107,5 +109,23 @@ public class TurboEmbedProperties {
 
     public void setOverlapSentences(int overlapSentences) {
         this.overlapSentences = overlapSentences;
+    }
+
+    /** Most inputs per embedding run; unset means the model's {@code max_batch}. */
+    public Integer getMaxBatch() {
+        return maxBatch;
+    }
+
+    public void setMaxBatch(Integer maxBatch) {
+        this.maxBatch = maxBatch;
+    }
+
+    /** Most passages per rerank run; unset means the rerank model's {@code max_batch}. */
+    public Integer getRerankMaxBatch() {
+        return rerankMaxBatch;
+    }
+
+    public void setRerankMaxBatch(Integer rerankMaxBatch) {
+        this.rerankMaxBatch = rerankMaxBatch;
     }
 }

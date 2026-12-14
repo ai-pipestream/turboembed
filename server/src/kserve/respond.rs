@@ -7,11 +7,15 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use bytes::Bytes;
-use turbo::{TURBO_DTYPE_U8, TURBO_PLACE_HOST, TURBO_PLACE_PINNED, TURBO_PLACE_SHARED, turbo_result_info};
+use turbo::quantize::Quantization;
+use turbo::{
+    TURBO_DTYPE_F32, TURBO_DTYPE_U8, TURBO_PLACE_HOST, TURBO_PLACE_PINNED, TURBO_PLACE_SHARED, turbo_result_info,
+};
 
 use super::row_tokens::RowCounts;
 use super::{datatype, int, result_parameters, zero_rows};
 use crate::api::{Failure, Output, Result, TURBO_E_INTERNAL};
+use crate::infer_outputs::{self, Coded};
 use crate::proto::ModelInferResponse;
 use crate::proto::model_infer_response::InferOutputTensor;
 use crate::state::{Loaded, Served};
@@ -74,6 +78,60 @@ pub(crate) fn embed(
         }],
         raw_output_contents: vec![data],
     })
+}
+
+/// An embedding answer for a request that names a code output (docs/kserve.md,
+/// Several outputs from one run): `data` holds the F32 run's `info.batch` rows, and each output
+/// the request names is those rows as it names them, in its order. The
+/// response parameters are the run's, as for `vectors` alone.
+pub(crate) fn embed_coded(
+    served: &Served,
+    loaded: &Loaded,
+    id: String,
+    info: &turbo_result_info,
+    rows: Rows,
+    data: Bytes,
+    coded: &Coded,
+) -> Result<ModelInferResponse> {
+    let (batch, dim) = (info.batch as usize, info.dim as usize);
+    if info.dtype != TURBO_DTYPE_F32 || data.len() != batch * dim * 4 {
+        return Err(Failure::new(
+            TURBO_E_INTERNAL,
+            0,
+            format!(
+                "a coded request's run gave dtype {} in {} bytes, not F32 [{batch}, {dim}]",
+                info.dtype,
+                data.len()
+            ),
+        ));
+    }
+    let ranges = coded.int8_ranges.as_ref().map_or(&[][..], |r| &r.values[..]);
+    if coded.outputs.iter().any(|(_, q)| *q == Quantization::Int8) && ranges.len() != 2 * dim {
+        return Err(Failure::new(
+            TURBO_E_INTERNAL,
+            0,
+            format!("int8 ranges of {} values for vectors {dim} wide, past the write's check", ranges.len()),
+        ));
+    }
+    let mut answer = embed(served, loaded, id, info, rows, data.clone())?;
+    answer.outputs.clear();
+    answer.raw_output_contents.clear();
+    for &(name, q) in &coded.outputs {
+        let (datatype, cols, bytes) = match q {
+            Quantization::F32 => ("FP32", dim, data.clone()),
+            Quantization::Int8 => ("INT8", dim, Bytes::from(infer_outputs::codes(q, &data, dim, ranges))),
+            Quantization::UBinary => ("UINT8", dim.div_ceil(8), Bytes::from(infer_outputs::codes(q, &data, dim, &[]))),
+        };
+        answer.outputs.push(InferOutputTensor {
+            name: name.into(),
+            datatype: datatype.into(),
+            shape: vec![batch as i64, cols as i64],
+            parameters: HashMap::new(),
+            contents: None,
+        });
+        answer.raw_output_contents.push(bytes);
+    }
+    Ok(answer)
 }
 
 /// A whole result copied out of its session, so the session can go back

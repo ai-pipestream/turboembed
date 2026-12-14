@@ -110,12 +110,24 @@ impl Recipe {
                 None => return Err(format!("{}: {e}, and no model of the catalogue has that id", path.display())),
             },
         };
+        let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+        Recipe::parse_in(&path.display().to_string(), &bytes, dir)
+    }
+
+    /// The recipe whose text is `bytes`, held to every rule [`Recipe::load`]
+    /// holds a file to, with no directory beside it: a recipe that reads a
+    /// `local` file is refused when it is made. `label` names it in errors.
+    pub fn parse(label: &str, bytes: &[u8]) -> Result<Recipe> {
+        Recipe::parse_in(label, bytes, std::path::PathBuf::new())
+    }
+
+    fn parse_in(label: &str, bytes: &[u8], dir: std::path::PathBuf) -> Result<Recipe> {
         // Through serde_path_to_error, so a malformed field is named, as
         // the core's manifest parse names one.
-        let mut r = parse_recipe(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-        r.dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+        let mut r = parse_recipe(bytes).map_err(|e| format!("{label}: {e}"))?;
+        r.dir = dir;
         if r.manifest.get("files").is_some() {
-            return Err(format!("{}: manifest.files is written by the tool, not the recipe", path.display()));
+            return Err(format!("{label}: manifest.files is written by the tool, not the recipe"));
         }
         let (_, commit) = r.source()?;
         if !is_hex40(commit) {

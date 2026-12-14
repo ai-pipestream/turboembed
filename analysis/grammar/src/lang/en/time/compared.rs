@@ -37,7 +37,7 @@ fn compared(v: &[Value], c: &Ctx<'_>, n: usize) -> Option<Value> {
     if taken != n {
         return None;
     }
-    let (point, past) = moved(c, v.last()?)?;
+    let (point, past) = moved(c, v.last()?, c.start + n)?;
     let clock = point.shift.parts().iter().any(|(u, _)| u.is_clock());
     let relation = match (cue, past) {
         (ComparisonCue::Gt, true) | (ComparisonCue::Lt, false) => Relation::Before,
@@ -52,17 +52,28 @@ fn compared(v: &[Value], c: &Ctx<'_>, n: usize) -> Option<Value> {
 /// The plain point of `v` and whether it was moved into the past, when
 /// a duration moved it one way. A point no duration moved, or one moved
 /// both ways, has no distance for a head to bound.
-fn moved(c: &Ctx<'_>, v: &Value) -> Option<(Point, bool)> {
+fn moved(c: &Ctx<'_>, v: &Value, first: usize) -> Option<(Point, bool)> {
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
     if !modifier.is_none() || matches!(point.date, DateSpec::ShiftedWeekday { .. }) {
         return None;
     }
     let parts = point.shift.parts();
+    // `the day before Christmas` names a date. Its internal one-day
+    // shift computes the date, so compare the date directly.
+    let adjacent = first + 2 < c.end
+        && c.word(first) == "the"
+        && c.word(first + 1) == "day"
+        && matches!(c.word(first + 2), "before" | "after");
     let past = if parts.is_empty() {
         return None;
-    } else if parts.iter().all(|&(_, k)| k < 0) {
+    } else if adjacent {
+        false
+    } else if parts.iter().all(|&(_, k)| k == 0) {
+        // Zero has no sign. Its direction comes from the move word.
+        (first..c.end).any(|i| matches!(c.word(i), "ago" | "before" | "hace" | "antes"))
+    } else if parts.iter().all(|&(_, k)| k <= 0) {
         true
-    } else if parts.iter().all(|&(_, k)| k > 0) {
+    } else if parts.iter().all(|&(_, k)| k >= 0) {
         false
     } else {
         return None;
@@ -74,7 +85,8 @@ fn moved(c: &Ctx<'_>, v: &Value) -> Option<(Point, bool)> {
 /// moved by a duration is left to the heads here, so `greater than 3
 /// days ago` bounds the distance as `more than 3 days ago` does.
 pub(crate) fn b_greater_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if moved(c, v.last()?).is_some() {
+    let head_words = if c.word(c.start) == "year" { 3 } else { 2 };
+    if moved(c, v.last()?, c.start + head_words).is_some() {
         return None;
     }
     super::range::b_after(v, c)
@@ -109,11 +121,10 @@ pub(crate) use head;
 /// itself and reach a moved point through it. `greater than` and
 /// `higher than` state the same inequality as `more than`, so they bound
 /// the distance moved too (`greater than 3 days ago` is before that
-/// day); before a point no duration moved, `greater than` compares the
-/// point ([`b_greater_than`]). `later than` and `earlier than` compare
-/// the point even when it was moved, so they are not heads here. `min`
-/// alone also reads as a minute (`a min`), so only `min of` is a head
-/// here.
+/// day). With an unmoved point, `greater than` compares the point
+/// ([`b_greater_than`]). `later than` and `earlier than` compare the
+/// point even when it was moved. `min` also reads as a minute (`a min`),
+/// so use `minimum` or `minimum of` for the head.
 pub(super) static RULES: &[Rule] = &[
     head!("moded_over_dt", head1, "over"),
     head!("moded_above_dt", head1, "above"),
@@ -144,7 +155,6 @@ pub(super) static RULES: &[Rule] = &[
     head!("moded_not_below_dt", head2, "not", "below"),
     head!("moded_max_of_dt", head2, "max", "of"),
     head!("moded_maximum_of_dt", head2, "maximum", "of"),
-    head!("moded_min_of_dt", head2, "min", "of"),
     head!("moded_minimum_of_dt", head2, "minimum", "of"),
     head!("moded_no_fewer_than_dt", head3, "no", "fewer", "than"),
     head!("moded_not_fewer_than_dt", head3, "not", "fewer", "than"),
