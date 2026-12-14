@@ -30,7 +30,19 @@ pub(super) use rules::RULES;
 /// Holiday names that start with a time word of their own: that word and
 /// the rest of the name. `viernes negro` is no Friday and `semana santa`
 /// no week.
-const HOLIDAY_HEADS: &[(&str, &[&str])] = &[("viernes", &["negro"]), ("viernes", &["santo"]), ("semana", &["santa"])];
+const HOLIDAY_HEADS: &[(&str, &[&str])] = &[
+    ("viernes", &["negro"]),
+    ("viernes", &["santo"]),
+    ("semana", &["santa"]),
+    ("martes", &["de", "carnaval"]),
+    ("miercoles", &["de", "ceniza"]),
+    ("domingo", &["de", "ramos"]),
+    ("jueves", &["santo"]),
+    ("sabado", &["santo"]),
+    ("domingo", &["de", "resurreccion"]),
+    ("domingo", &["de", "pascua"]),
+    ("lunes", &["de", "pascua"]),
+];
 
 /// Whether the match ends on the first word of a holiday's name, as in
 /// `el próximo viernes negro`, `esta semana santa` or `viernes-santo`: the
