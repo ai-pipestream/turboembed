@@ -238,7 +238,7 @@ async fn model_metadata_and_placement_on_cpu_and_cuda_devices() {
             want_task: "TASK_RELATION",
         })
         .await;
-        // GLiREL: encoder on CUDA, word BiLSTM and span-marker/pair heads on CPU.
+        // GLiREL: encoder, word BiLSTM and span-marker/pair heads all on CUDA.
         check_package_placement(PackageExpectation {
             name: "glirel-cuda",
             pkg_path: &glirel_fixture::package_with_core(),
@@ -247,7 +247,7 @@ async fn model_metadata_and_placement_on_cpu_and_cuda_devices() {
             want_backend: DeviceBackend::Cuda,
             want_kind: DeviceKind::Gpu,
             want_device_name: &cuda_name,
-            want_parts: ExecutionParts { encoder: cuda_part, recurrent: cpu_part, heads: cpu_part },
+            want_parts: cuda_parts,
             want_task: "TASK_RELATION",
         })
         .await;

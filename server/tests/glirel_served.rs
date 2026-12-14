@@ -308,7 +308,10 @@ async fn glirel_package_cpu_and_cuda_parity_through_kserve() {
             assert_eq!(exec.backend, DeviceBackend::Cuda as i32, "{name} must execute on CUDA");
             assert_eq!(exec.kind, DeviceKind::Gpu as i32);
             assert_eq!(exec.device_name, cuda_name);
-            assert_eq!(exec.parts, Some(ExecutionParts { encoder: cuda_part, recurrent: cpu_part, heads: cpu_part }));
+            // The word BiLSTM and the heads run beside a CUDA encoder on that
+            // GPU (turbo::device::glirel), as `recurrent_device()` and
+            // `heads_device()` report them.
+            assert_eq!(exec.parts, Some(ExecutionParts { encoder: cuda_part, recurrent: cuda_part, heads: cuda_part }));
 
             let meta = kserve
                 .model_metadata(ModelMetadataRequest { name: name.into(), version: String::new() })
@@ -316,8 +319,8 @@ async fn glirel_package_cpu_and_cuda_parity_through_kserve() {
                 .unwrap()
                 .into_inner();
             assert_eq!(meta.properties.get("execution.parts.encoder").map(String::as_str), Some("cuda:0"));
-            assert_eq!(meta.properties.get("execution.parts.recurrent").map(String::as_str), Some("cpu:0"));
-            assert_eq!(meta.properties.get("execution.parts.heads").map(String::as_str), Some("cpu:0"));
+            assert_eq!(meta.properties.get("execution.parts.recurrent").map(String::as_str), Some("cuda:0"));
+            assert_eq!(meta.properties.get("execution.parts.heads").map(String::as_str), Some("cuda:0"));
 
             let (failures, gpu_done) = run_relations(&mut client, name, initial_graph(), labels(), 0.0, false).await;
             assert!(failures.is_empty(), "{failures:?}");
