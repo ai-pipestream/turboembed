@@ -118,7 +118,7 @@ fn a_separate_clause_or_missing_operand_keeps_the_city() {
 
 #[test]
 fn a_comparator_head_is_no_place_after_an_earlier_mention() {
-    // The cue floor from #3959 sits at the end of the nearest earlier
+    // The cue floor sits at the end of the nearest earlier
     // mention. A place is no such mention, so the cue that heads Como
     // still reaches its duration, also when a real mention comes first.
     use QueryComparisonOp::{Gte, Lte};
