@@ -54,8 +54,8 @@ pub(in crate::lang) static SPANISH: DayPairWords = DayPairWords {
 };
 
 pub(in crate::lang) static DUTCH: DayPairWords = DayPairWords {
-    to: &["tot", "en", "met", "t", "/", "m"],
-    and: &[],
+    to: &["tot", "met", "t", "/", "m"],
+    and: &["en"],
     articles: &["de"],
     ordinals: &["e", "ste", "de"],
     of: &["van"],
@@ -102,6 +102,8 @@ fn inverted_at(ctx: &Ctx<'_>, w: &DayPairWords, first: usize) -> Option<(usize, 
     let (start, end) = match (month_before(ctx, w, first), month_after(ctx, w, days_end)) {
         (Some(start), None) if !and => (start, days_end),
         (None, Some(end)) => (first, end),
+        // `july 31 to 2 of july`: the same month on both sides.
+        (Some(start), Some(end)) if !and && ctx.word(start) == ctx.word(end - 1) => (start, end),
         _ => return None,
     };
     let end = year_after(ctx, end);
@@ -129,10 +131,24 @@ fn joins_days(ctx: &Ctx<'_>, w: &DayPairWords, i: usize) -> bool {
     w.to.contains(&word) || w.and.contains(&word) || DASHES.contains(&word)
 }
 
-/// A clock after the last day: `2pm`, `2 pm`, `2:30`, `2.30`.
+/// A clock after the last day: `2pm`, `2 pm`, `2:30`, `2.30`. A lone
+/// letter is a clock only as part of one: `a` and `p` glued to the day
+/// (`2p`) or before `m` or a glued dot (`2 a.m.`), `o` before `clock`
+/// (`2 o'clock`), so `july 31 to 2 a meeting` keeps its day pair.
 fn clock_after(ctx: &Ctx<'_>, w: &DayPairWords, i: usize) -> bool {
-    i < ctx.lexed.len()
-        && (w.clock.contains(&ctx.word(i)) || ctx.lexeme(i).glued && matches!(ctx.punct(i), Some(':' | '.')))
+    let n = ctx.lexed.len();
+    if i >= n {
+        return false;
+    }
+    let glued_next = |j: usize| j < n && ctx.lexeme(j).glued;
+    let word = ctx.word(i);
+    match word {
+        "a" | "p" if w.clock.contains(&word) => {
+            ctx.lexeme(i).glued || glued_next(i + 1) && (ctx.word(i + 1) == "m" || ctx.punct(i + 1) == Some('.'))
+        }
+        "o" if w.clock.contains(&word) => (i + 1..n.min(i + 3)).any(|j| glued_next(j) && ctx.word(j) == "clock"),
+        _ => w.clock.contains(&word) || ctx.lexeme(i).glued && matches!(ctx.punct(i), Some(':' | '.')),
+    }
 }
 
 /// The start of a month named right before the first day: `july 31`,
