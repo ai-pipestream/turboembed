@@ -252,3 +252,20 @@ fn a_location_listed_twice_or_malformed_fails_to_load() {
         assert!(e.to_string().contains(why), "{list}: {e}");
     }
 }
+
+/// A read whose own words open with the address it was asked for.
+struct Naming;
+
+impl Transport for Naming {
+    fn get(&self, url: &Url, _size: u64) -> Result<Vec<u8>, String> {
+        Err(format!("{url}: the registry answered 500"))
+    }
+}
+
+#[test]
+fn a_single_location_failure_keeps_the_reads_own_words_whole() {
+    // Only a joined multi-location error has its leading address taken
+    // off; a single read's text is wrapped as it is.
+    let (got, _) = fetch("single-naming", permissive(""), &Naming);
+    assert_eq!(got.unwrap_err(), format!("GET {FIRST}: {FIRST}: the registry answered 500"));
+}

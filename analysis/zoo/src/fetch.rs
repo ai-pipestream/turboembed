@@ -169,8 +169,12 @@ impl<'t> Zoo<'t> {
                     // A joined multi-location error starts with the file's
                     // own address, which this wrap names at the front, so
                     // that exact prefix comes off before it is added again.
+                    // A single location's read is wrapped as it is.
                     let own = format!("{}: ", f.url);
-                    let message = message.strip_prefix(&own).map(str::to_owned).unwrap_or(message);
+                    let message = match message.strip_prefix(&own) {
+                        Some(rest) if !f.also.is_empty() => rest.to_owned(),
+                        _ => message,
+                    };
                     ZooError::Transport { url: f.url.to_string(), message }
                 })?;
                 let bytes = unpack(a, f, bytes)?;
