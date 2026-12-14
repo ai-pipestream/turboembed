@@ -403,7 +403,11 @@ where they choose a reading:
   `1,5 maand na 2026-07-01` stay free text, with no bound read from the
   day and no month read from `ago`. A whole length (`3 months after
   today`) and a clock length, which reads apart from the day (`36 hours
-  after today`), are unchanged.
+  after today`), are unchanged. A length whose unit two languages share
+  (`week` is English and Dutch) is refused the same way when it moves a
+  day word no filter reads: `1,5 week na vandaag` stays free text in
+  every profile, as `1,5 weken na vandaag` does. A length moving a word
+  that names no time (`1.5 weeks after the meeting`) still reads alone.
 - A query reads a length written as a mixed number or a written fraction
   (`1 1/2 months`, `1/2 day`, `1½ months`, `1 and a half months`, `1 y
   medio meses`), or with a half after its unit (`a month and a half`,
