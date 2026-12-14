@@ -135,3 +135,29 @@ fn a_separated_head_leaves_the_moved_day_alone() {
         }
     }
 }
+
+#[test]
+fn negated_distance_heads_include_the_threshold() {
+    use QueryComparisonOp::{Gte, Lt, Lte};
+    for negation in ["no", "not"] {
+        for head in ["under", "below", "fewer than", "lower than"] {
+            let ago = format!("{negation} {head} 3 days ago");
+            let before = format!("{negation} {head} 3 days before christmas");
+            let after = format!("{negation} {head} 3 days after christmas");
+            let hours = format!("{negation} {head} 3 hours ago");
+            check(&[
+                (&ago, "3 days", Lt, None, Some("2026-07-12T00:00")),
+                (&before, &before, Lt, None, Some("2026-12-23T00:00")),
+                (&after, &after, Gte, Some("2026-12-28T00:00"), None),
+                (&hours, "3 hours", Lte, None, Some("2026-07-13T21:00")),
+            ]);
+        }
+    }
+    check(&[
+        ("no less 3 days before christmas", "no less 3 days before christmas", Lt, None, Some("2026-12-23T00:00")),
+        ("not over 3 days before christmas", "not over 3 days before christmas", Gte, Some("2026-12-22T00:00"), None),
+        ("a minimum of 3 days ago", "3 days", Lt, None, Some("2026-07-12T00:00")),
+        ("NOT UNDER 3 DAYS AGO", "3 DAYS", Lt, None, Some("2026-07-12T00:00")),
+        ("not at least 3 days ago", "3 days", Gte, Some("2026-07-12T00:00"), None),
+    ]);
+}

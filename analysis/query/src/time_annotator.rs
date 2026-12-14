@@ -304,8 +304,6 @@ impl Annotator for QueryTimeAnnotator {
                 // as one cue, and the grammar needs the `no` to see it.
                 // The two words can be spaced or joined by a hyphen or
                 // an invisible separator, in one token or in three.
-                // Other negated heads end in a word the grammar already
-                // sees, and `no` and `not` stay outside the window there.
                 if lo > 0 {
                     let is_sep =
                         |k: usize| token(k).chars().all(|c| matches!(c, '-' | '\u{200b}' | '\u{2060}' | '\u{feff}'));
@@ -333,7 +331,17 @@ impl Annotator for QueryTimeAnnotator {
                             w.split(['-', '\u{200b}', '\u{2060}', '\u{feff}']).filter(|p| !p.is_empty()).collect();
                         matches!(parts.as_slice(), ["no", "less" | "more"])
                     });
-                    if spaced_no || joined_no {
+                    // Negating the inner `under` reading after calendar rounding
+                    // would drop the threshold day. Keep the whole head.
+                    let prev = lo - 1;
+                    let distance = (word(prev, "no") || word(prev, "not"))
+                        && !turbo_grammar::engine::lexer::in_address(text, starts[prev] as usize, ends[prev] as usize)
+                        && crate::one_pass_temporal::distance_head(
+                            token(prev),
+                            token(lo),
+                            lo + 1 < n && word(lo + 1, "than"),
+                        );
+                    if spaced_no || joined_no || distance {
                         lo -= 1;
                     }
                 }

@@ -480,7 +480,9 @@ where they choose a reading:
   bounds the distance moved, as `more than 3 days ago` does. Into the
   past a longer move is earlier: `over 3 days ago` is before the day
   three days back, `at most 3 days ago` and `up to 3 days ago` are that
-  day or later, `at least 3 days ago` is that day or earlier. Into the
+  day or later, `at least 3 days ago` is that day or earlier. The
+  grammar reads `no fewer than` and `not under` as complete heads so
+  the query includes that day just as `at least` does. Into the
   future a longer move is later: `over 3 days after christmas` is after
   the day it lands on, `at least 3 days after christmas` and `al menos
   3 días después de hoy` are that day or later, `at most 2 weeks from

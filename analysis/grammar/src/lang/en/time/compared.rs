@@ -94,7 +94,7 @@ pub(crate) use head;
 /// than` and `earlier than` before a point compare the point (`greater
 /// than 3 days ago` is after that day), so they are not heads here, nor
 /// is `higher than` beside them. `min` alone also reads as a minute
-/// (`a min`), so only `min of` is a head here.
+/// (`a min`), so use `minimum` or `minimum of` for the head.
 pub(super) static RULES: &[Rule] = &[
     head!("moded_over_dt", head1, "over"),
     head!("moded_above_dt", head1, "above"),
@@ -123,7 +123,6 @@ pub(super) static RULES: &[Rule] = &[
     head!("moded_not_below_dt", head2, "not", "below"),
     head!("moded_max_of_dt", head2, "max", "of"),
     head!("moded_maximum_of_dt", head2, "maximum", "of"),
-    head!("moded_min_of_dt", head2, "min", "of"),
     head!("moded_minimum_of_dt", head2, "minimum", "of"),
     head!("moded_no_fewer_than_dt", head3, "no", "fewer", "than"),
     head!("moded_not_fewer_than_dt", head3, "not", "fewer", "than"),

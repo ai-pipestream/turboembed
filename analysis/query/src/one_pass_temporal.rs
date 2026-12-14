@@ -83,6 +83,17 @@ fn shifted_threshold(src: &str, toks: &[Span], span: Span) -> Option<Span> {
     Some(Span::new(inner.first()?.start, inner.last()?.end))
 }
 
+/// These heads take a leading `no` or `not` as part of the distance comparison.
+/// A named anchor retains the complete comparison as its value.
+pub(crate) fn distance_head(cue: &str, head: &str, than: bool) -> bool {
+    with_lowercase(head, |w| {
+        if than {
+            return matches!(w, "fewer" | "lower");
+        }
+        with_lowercase(cue, |neg| crate::one_pass_filters::words_form_cue(&[neg, w]))
+    })
+}
+
 /// Where a mention starts once a leading `no` or `not` cue, joined to it as
 /// [`joins_temporal_negation`] allows, is left out.
 fn after_negation_cue(src: &str, span: Span) -> u32 {
@@ -90,6 +101,13 @@ fn after_negation_cue(src: &str, span: Span) -> u32 {
     let cue_len = text.find(|c: char| !c.is_alphabetic()).unwrap_or(text.len());
     let (cue, rest) = text.split_at(cue_len);
     if !(cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not")) {
+        return span.start;
+    }
+    let mut words = rest.split_whitespace();
+    if words
+        .next()
+        .is_some_and(|head| distance_head(cue, head, words.next().is_some_and(|w| w.eq_ignore_ascii_case("than"))))
+    {
         return span.start;
     }
     // UAX #29 keeps a WORD JOINER or BOM right after the cue in its token.
