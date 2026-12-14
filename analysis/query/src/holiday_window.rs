@@ -62,6 +62,7 @@ const SPANISH_NAMES: &[&[&str]] = &[
     &["ano", "nuevo"],
     &["dia", "de", "ano", "nuevo"],
     &["viernes", "santo"],
+    &["semana", "santa"],
 ];
 
 /// Names that are holidays only when joined to a weekend. Alone, `new

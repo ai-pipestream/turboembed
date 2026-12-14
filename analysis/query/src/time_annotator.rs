@@ -444,6 +444,8 @@ impl Annotator for QueryTimeAnnotator {
                                     let w = &text[starts[k] as usize..ends[k] as usize];
                                     w.bytes().any(|b| b.is_ascii_digit())
                                         || with_lowercase(w, is_time_modifier)
+                                        // `esta semana santa` is no cached `esta semana`.
+                                        || crate::holiday_window::in_holiday_name(text, starts, ends, k, self.is_spanish)
                                         // `la mañana` is the morning, not the cached tomorrow.
                                         || self.is_spanish && k + 1 == trig_lo && with_lowercase(w, is_es_determiner)
                                         // `will last ...` is a verb + duration, not a cached past range.

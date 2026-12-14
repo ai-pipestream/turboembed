@@ -27,10 +27,23 @@ use builders::*;
 mod rules;
 pub(super) use rules::RULES;
 
-/// Whether the match ends on the `viernes` of `viernes negro` or `viernes-
-/// santo`: a weekday inside a holiday's name is no weekday of its own.
+/// Holiday names that start with a time word of their own: that word and
+/// the rest of the name. `viernes negro` is no Friday and `semana santa`
+/// no week.
+const HOLIDAY_HEADS: &[(&str, &[&str])] = &[("viernes", &["negro"]), ("viernes", &["santo"]), ("semana", &["santa"])];
+
+/// Whether the match ends on the first word of a holiday's name, as in
+/// `el próximo viernes negro`, `esta semana santa` or `viernes-santo`: the
+/// time word inside the name is no mention of its own.
 pub(super) fn splits_holiday(ctx: &Ctx<'_>) -> bool {
-    let names_viernes = |a: usize| a < ctx.lexed.len() && matches!(ctx.word(a), "negro" | "santo");
-    ctx.word(ctx.end - 1) == "viernes"
-        && ctx.after().is_some_and(|a| names_viernes(a) || (ctx.is_punct(a, '-') && names_viernes(a + 1)))
+    let Some(mut a) = ctx.after() else { return false };
+    if ctx.is_punct(a, '-') {
+        a += 1;
+    }
+    let last = ctx.word(ctx.end - 1);
+    HOLIDAY_HEADS.iter().any(|&(head, rest)| {
+        head == last
+            && a + rest.len() <= ctx.lexed.len()
+            && rest.iter().enumerate().all(|(k, word)| ctx.word(a + k) == *word)
+    })
 }

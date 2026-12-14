@@ -218,6 +218,7 @@ fn date_depends(d: DateSpec) -> bool {
         | DateSpec::Decade { year }
         | DateSpec::Holiday { year, .. }
         | DateSpec::HolidayWeekend { year, .. }
+        | DateSpec::HolidayDays { year, .. }
         | DateSpec::YearSlice { year, .. }
         | DateSpec::OtherYear { year, .. } => !matches!(year, YearRef::Abs(_)),
         DateSpec::MonthWeek { year, month, .. } | DateSpec::NthWeekday { year, month, .. } => {

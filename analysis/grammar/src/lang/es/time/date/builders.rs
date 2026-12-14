@@ -242,3 +242,10 @@ pub(super) fn b_dom_ordinal(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 pub(super) fn hol(c: &Ctx<'_>, i: i64) -> Option<Value> {
     en::hol(c, i)
 }
+
+/// `semana santa`, `semana santa de 2027`: Holy Week, the eight days from
+/// Palm Sunday through Easter Sunday.
+pub(super) fn holy_week(c: &Ctx<'_>, year: YearRef) -> Option<Value> {
+    let holiday = crate::time::spec::Holiday::Easter { days: -7 };
+    emit_date(c, DateSpec::HolidayDays { holiday, days: 8, year })
+}
