@@ -73,22 +73,19 @@ fn a_possessive_year_heads_its_quarter() {
                 vec![row("next year's first quarter", Range, q1), row("last year's fourth quarter", Range, q4_2025)],
                 "",
             ),
+            // `the year` names no year, as in `the first quarter of the year`.
+            ("the year's first quarter", vec![row("the year's first quarter", Range, q1)], ""),
+            ("the first quarter of the year", vec![row("the first quarter of the year", Range, q1)], ""),
             // No counted quarter follows, so the possessive is no time.
             ("today's news", vec![], "today's news"),
             ("next year's budget", vec![], "next year's budget"),
             ("next year's fifth quarter", vec![], "next year's fifth quarter"),
             ("company's first quarter", vec![], "company's first quarter"),
-            // A paragraph break or a comma parts the year from the quarter.
-            (
-                "next year's\n\nfirst quarter",
-                vec![row("next year", Range, span("2027-01-01T00:00", "2028-01-01T00:00"))],
-                "first quarter",
-            ),
-            (
-                "next year's, first quarter",
-                vec![row("next year", Range, span("2027-01-01T00:00", "2028-01-01T00:00"))],
-                "first quarter",
-            ),
+            ("next week's first quarter", vec![], "next week's first quarter"),
+            // A blank line or a comma parts the possessive from the
+            // quarter, and the possessive stays free text.
+            ("next year's\n\nfirst quarter", vec![], "next year's first quarter"),
+            ("next year's, first quarter", vec![], "next year's first quarter"),
         ] {
             let got = temporal(&analyzer, query);
             if got != (want.clone(), free.to_string()) {

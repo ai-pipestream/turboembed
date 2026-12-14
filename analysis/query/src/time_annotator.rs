@@ -236,6 +236,7 @@ impl Annotator for QueryTimeAnnotator {
                     || (approximate(k) && approximate_time(k + 1))
                     || after_signed_article(k)
                     || (self.is_spanish && k > 0 && word(k, "mismo") && word(k - 1, "ahora"))
+                    || (!self.is_spanish && crate::possessive::heads_counted_quarter(text, starts, ends, k))
                     || (self.is_spanish
                         && k > 0
                         && k + 2 < n
