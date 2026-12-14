@@ -127,8 +127,12 @@ impl GlirelRelations {
         if digest(&heads_bytes) != text("heads_sha256")? {
             return Err("GLiREL heads do not match their recorded digest".into());
         }
-        let heads =
-            Heads::load(&File::parse("GLiREL heads", &heads_bytes).map_err(|e| e.message)?, encoder.config().hidden)?;
+        let heads = Heads::load_on(
+            &File::parse("GLiREL heads", &heads_bytes).map_err(|e| e.message)?,
+            encoder.config().hidden,
+            encoder.lstm_target(),
+            encoder.heads_target(),
+        )?;
         let tokenizer = SentencePiece::parse(&read(spm)?).map_err(|e| e.message)?;
         if digest(&read(spm)?) != text("spm_sha256")? {
             return Err("spm.model is not the one the package was written with".into());
@@ -143,7 +147,7 @@ impl GlirelRelations {
     /// encoder's vocabulary and the heads must read its width.
     pub fn new(
         encoder: impl Into<DebertaEncoder>,
-        heads: Heads,
+        mut heads: Heads,
         tokenizer: SentencePiece,
         specials: Specials,
         model: ModelRef,
@@ -156,6 +160,10 @@ impl GlirelRelations {
         }
         if heads.encoder_width != encoder.config().hidden {
             return Err("GLiREL heads and encoder widths differ".into());
+        }
+        let (lstm_target, heads_target) = (encoder.lstm_target(), encoder.heads_target());
+        if heads.lstm_target() != lstm_target || heads.heads_device() != heads_target {
+            heads.place_on(lstm_target, heads_target)?;
         }
         Ok(GlirelRelations {
             encoder,
@@ -190,6 +198,16 @@ impl GlirelRelations {
     /// Full runtime and session placement read back after opening the encoder.
     pub fn session_placement(&self) -> Option<&turbo_analysis_embed::SessionPlacement> {
         self.encoder.session_placement()
+    }
+
+    /// Where the word-level BiLSTM runs.
+    pub fn recurrent_device(&self) -> turbo::device::Device {
+        self.heads.recurrent_device()
+    }
+
+    /// Where projection, entity pooling/MLP, and pair-label scoring run.
+    pub fn heads_device(&self) -> turbo::device::Device {
+        self.heads.heads_device()
     }
 
     /// The input for `labels` over `text`, without running the model.
@@ -250,6 +268,11 @@ impl GlirelRelations {
         {
             return Err(bad("an entity outside the words or a pair outside the entities"));
         }
+        if let Some(logits) =
+            self.heads.try_run_pairs(&pass.lstm, &pass.types, entities, pairs).map_err(RelationError::Scorer)?
+        {
+            return Ok(logits);
+        }
         let mut scratch = crate::Scratch::default();
         let (mut reps, mut logits) = (Vec::new(), Vec::new());
         self.heads.entities_into(&pass.lstm, entities, &mut scratch, &mut reps);
@@ -273,16 +296,38 @@ impl GlirelRelations {
         if entities.len() > MAX_ENTITIES {
             return Err(RelationError::OverLimit { limit: "max_mentions", max: MAX_ENTITIES, got: entities.len() });
         }
-        let pass = self.pass(text, labels)?;
+        if labels.is_empty() {
+            return Err(RelationError::NoLabels);
+        }
+        if labels.len() > MAX_LABELS {
+            return Err(RelationError::OverLimit { limit: "max_labels", max: MAX_LABELS, got: labels.len() });
+        }
+        let prompt = self.prompt(text, labels)?;
         // Every entity checked before the pairs, which grow as its square.
-        let n = pass.prompt.words.len();
+        let n = prompt.words.len();
+        if prompt.ids.len() > self.context_limit() {
+            return Err(RelationError::OverLimit {
+                limit: "encoder max_sequence",
+                max: self.context_limit(),
+                got: prompt.ids.len(),
+            });
+        }
         if entities.iter().any(|&(s, e)| s > e || e >= n) {
             return Err(bad("an entity outside the words"));
         }
         let pairs: Vec<(usize, usize)> = (0..entities.len())
             .flat_map(|a| (0..entities.len()).filter(move |&b| b != a).map(move |b| (a, b)))
             .collect();
-        let logits = self.logits(&pass, entities, &pairs)?;
+        let logits = if self.heads.has_cuda() {
+            let rows = encode_prompt_rows(&self.encoder, &prompt)?;
+            self.heads
+                .try_run_full(&rows, n, labels.len(), entities, &pairs)
+                .map_err(RelationError::Scorer)?
+                .expect("CUDA head present")
+        } else {
+            let pass = run(&self.encoder, &self.heads, prompt)?;
+            self.logits(&pass, entities, &pairs)?
+        };
         let m = labels.len();
         let mut out = Vec::new();
         for (p, &(head, tail)) in pairs.iter().enumerate() {
@@ -306,9 +351,7 @@ const MAX_ENTITIES: usize = 512;
 
 use turbo::head::sigmoid;
 
-/// The encoder and the entity-free heads over a built input. The parity
-/// tests give inputs whose token ids are not a tokenizer's.
-pub fn run<'a>(encoder: &impl EncoderStates, heads: &Heads, prompt: Prompt<'a>) -> Result<Pass<'a>, RelationError> {
+fn encode_prompt_rows(encoder: &impl EncoderStates, prompt: &Prompt<'_>) -> Result<Vec<f32>, RelationError> {
     let c = encoder.config();
     let t = prompt.ids.len();
     if t > c.max_sequence {
@@ -337,11 +380,21 @@ pub fn run<'a>(encoder: &impl EncoderStates, heads: &Heads, prompt: Prompt<'a>) 
         };
         rows.extend_from_slice(r);
     }
+    Ok(rows)
+}
+
+/// The encoder and the entity-free heads over a built input. The parity
+/// tests give inputs whose token ids are not a tokenizer's.
+pub fn run<'a>(encoder: &impl EncoderStates, heads: &Heads, prompt: Prompt<'a>) -> Result<Pass<'a>, RelationError> {
+    let rows = encode_prompt_rows(encoder, &prompt)?;
     let (n, m, h) = (prompt.words.len(), prompt.labels.len(), heads.width);
+    if let Some((lstm, types)) = heads.try_run_pass(&rows, n, m).map_err(RelationError::Scorer)? {
+        return Ok(Pass { prompt, lstm, types });
+    }
     let mut scratch = crate::Scratch::default();
     let (mut projected, mut lstm, mut types) = (Vec::new(), Vec::new(), Vec::new());
     heads.project_into(&rows, n + 2 * m, &mut projected);
-    heads.lstm_into(&projected[..n * h], n, &mut scratch, &mut lstm);
+    heads.try_lstm_into(&projected[..n * h], n, &mut scratch, &mut lstm).map_err(RelationError::Scorer)?;
     let means: Vec<f32> = projected[n * h..]
         .chunks_exact(2 * h)
         .flat_map(|pair| pair[..h].iter().zip(&pair[h..]).map(|(a, b)| (a + b) / 2.0))
@@ -385,8 +438,14 @@ impl RelationScorer for GlirelRelations {
         if pairs.iter().any(|&(h, t)| h as usize >= mentions.len() || t as usize >= mentions.len()) {
             return Err(bad("a pair outside the mentions"));
         }
-        let pass = self.pass(text, labels)?;
-        let at: Vec<Option<(usize, usize)>> = mentions.iter().map(|m| words_of(&pass.prompt.words, m.span)).collect();
+        if labels.is_empty() {
+            return Err(RelationError::NoLabels);
+        }
+        if labels.len() > MAX_LABELS {
+            return Err(RelationError::OverLimit { limit: "max_labels", max: MAX_LABELS, got: labels.len() });
+        }
+        let prompt = self.prompt(text, labels)?;
+        let at: Vec<Option<(usize, usize)>> = mentions.iter().map(|m| words_of(&prompt.words, m.span)).collect();
         // Only the mentions that are word runs become entities.
         let mut index = vec![usize::MAX; mentions.len()];
         let mut entities = Vec::new();
@@ -403,7 +462,16 @@ impl RelationScorer for GlirelRelations {
                 (a != usize::MAX && b != usize::MAX).then_some((a, b))
             })
             .collect();
-        let logits = self.logits(&pass, &entities, &scored)?;
+        let logits = if self.heads.has_cuda() {
+            let rows = encode_prompt_rows(&self.encoder, &prompt)?;
+            self.heads
+                .try_run_full(&rows, prompt.words.len(), labels.len(), &entities, &scored)
+                .map_err(RelationError::Scorer)?
+                .expect("CUDA head present")
+        } else {
+            let pass = run(&self.encoder, &self.heads, prompt)?;
+            self.logits(&pass, &entities, &scored)?
+        };
         let m = labels.len();
         let mut next = logits.chunks_exact(m.max(1));
         for &(h, t) in pairs {
@@ -416,3 +484,7 @@ impl RelationScorer for GlirelRelations {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "mod_tests.rs"]
+mod tests;

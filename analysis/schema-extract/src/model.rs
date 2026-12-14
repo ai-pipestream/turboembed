@@ -173,7 +173,7 @@ impl Gliner2Extractor {
         let bytes = fs::read(checkpoint.join("model.safetensors")).map_err(|e| e.to_string())?;
         let file = File::parse("GLiNER2 checkpoint", &bytes).map_err(|e| e.message)?;
         let hidden = encoder.config().hidden;
-        let heads = Heads::load(&file, hidden, max_width)?;
+        let heads = Heads::load_on(&file, hidden, max_width, encoder.heads_target())?;
         let classifier = Classifier::load(&file, hidden)?;
         let added = read_json(&checkpoint.join("added_tokens.json"))?;
         let id_of = |t: &str| {
@@ -197,7 +197,7 @@ impl Gliner2Extractor {
     /// encoder's vocabulary.
     pub fn new(
         encoder: impl Into<DebertaEncoder>,
-        heads: Heads,
+        mut heads: Heads,
         classifier: Classifier,
         tokenizer: SentencePiece,
         specials: Specials,
@@ -212,6 +212,9 @@ impl Gliner2Extractor {
         }
         if heads.width != encoder.config().hidden || classifier.first.in_dim != heads.width {
             return Err("GLiNER2 heads and encoder widths differ".into());
+        }
+        if heads.heads_device() != encoder.heads_target() {
+            heads.place_on(encoder.heads_target())?;
         }
         Ok(Gliner2Extractor { encoder, heads, classifier, tokenizer, specials, model, limits })
     }
@@ -351,6 +354,43 @@ pub fn run<'a>(
     let d = encoder.config().hidden;
     let row = |i: usize| &data[i * d..(i + 1) * d];
     let n = prompt.token_first.len();
+    if heads.heads_device() != turbo::device::Device::Cpu {
+        let mut specs = Vec::new();
+        let mut next = n;
+        for task in &prompt.tasks {
+            let p = next;
+            let m_len = task.markers.len();
+            next = p + 1 + m_len;
+            if matches!(task.kind, Kind::Record(_) | Kind::Entities) {
+                specs.push(turbo::device::gliner2::TaskSpec {
+                    p_row: row(p),
+                    fields: &data[(p + 1) * d..(p + 1 + m_len) * d],
+                    n_fields: m_len,
+                    max_instances: if task.kind == Kind::Entities { 1 } else { usize::MAX },
+                });
+            }
+        }
+        if let Some(outputs) = heads.try_run_tasks(&data[..n * d], n, &specs).map_err(ExtractError::Model)? {
+            let mut span_it = outputs.into_iter();
+            let mut scores = Vec::with_capacity(prompt.tasks.len());
+            let mut next = n;
+            for task in &prompt.tasks {
+                let p = next;
+                let m_len = task.markers.len();
+                next = p + 1 + m_len;
+                scores.push(match task.kind {
+                    Kind::Classification(_) => {
+                        Scores::Labels((p + 1..p + 1 + m_len).map(|i| classifier.logit(row(i))).collect())
+                    }
+                    Kind::Record(_) | Kind::Entities => {
+                        let o = span_it.next().expect("one device output per span task");
+                        Scores::Spans { count: o.count, instances: o.instances, logits: o.logits }
+                    }
+                });
+            }
+            return Ok(Pass { prompt, width: heads.max_width, scores });
+        }
+    }
     let spans = heads.spans(&data[..n * d], n);
     let mut scores = Vec::with_capacity(prompt.tasks.len());
     let mut next = n;
