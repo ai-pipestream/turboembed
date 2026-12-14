@@ -5,7 +5,7 @@
 //! window's start, and a window is split before a relation cue so a day
 //! range and its cue each keep their own filter.
 
-use crate::lang_model::{is_despues, with_lowercase};
+use crate::lang_model::{is_despues, is_es_number_word, with_lowercase};
 
 fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a str {
     text.get(starts[k] as usize..ends[k] as usize).unwrap_or_default()
@@ -285,6 +285,37 @@ pub(crate) fn include_iso_year(text: &str, start: usize) -> usize {
     start
 }
 
+/// A Spanish unit a counted duration takes: `días`, `semanas`, `horas`.
+fn is_es_duration_unit(lower: &str) -> bool {
+    matches!(
+        lower,
+        "dia"
+            | "día"
+            | "di\u{0301}a"
+            | "dias"
+            | "días"
+            | "di\u{0301}as"
+            | "semana"
+            | "semanas"
+            | "quincena"
+            | "quincenas"
+            | "mes"
+            | "meses"
+            | "trimestre"
+            | "trimestres"
+            | "semestre"
+            | "semestres"
+            | "año"
+            | "años"
+            | "hora"
+            | "horas"
+            | "minuto"
+            | "minutos"
+            | "segundo"
+            | "segundos"
+    )
+}
+
 /// Splits a window before a relation cue that follows a day range
 /// (`monday to friday as late as 3pm`, `del lunes al viernes a partir de
 /// las 3`), so the range and the cue each get a filter, as `no later than`
@@ -316,6 +347,16 @@ pub(crate) fn split_before_cues<'t>(
     let connector = |j: usize, hi: usize| {
         is(j, connectors) && !cue_at(j, hi) && !(spanish && is(j - 1, &["posterior", "anterior"]))
     };
+    // A cue after `<número> <unidad>` moves that duration (`de hoy a 9 días
+    // a partir de hoy`, `de 3 a 5 días después de hoy`): the duration is the
+    // range's end, not a day range before the cue.
+    let moves_duration = |lo: usize, k: usize| {
+        spanish
+            && k >= lo + 2
+            && with_lowercase(token(k - 1), is_es_duration_unit)
+            && (token(k - 2).bytes().any(|b| b.is_ascii_digit())
+                || with_lowercase(token(k - 2), |w| w == "un" || w == "una" || is_es_number_word(w)))
+    };
     let triggers = |lo: usize, hi: usize| {
         let first = (lo..hi).find(|&x| is_trig[x]).unwrap_or(lo);
         (first, (lo..hi).rev().find(|&x| is_trig[x]).map_or(first + 1, |x| x + 1))
@@ -323,7 +364,9 @@ pub(crate) fn split_before_cues<'t>(
     let mut out = Vec::with_capacity(windows.len());
     for (lo, hi, trig_lo, trig_hi) in windows {
         let cut = (lo + 1..hi).find(|&k| {
-            cue_at(k, hi) && (lo + 1..k).any(|j| connector(j, hi) && (lo..j).any(timeish) && (j + 1..k).any(timeish))
+            cue_at(k, hi)
+                && !moves_duration(lo, k)
+                && (lo + 1..k).any(|j| connector(j, hi) && (lo..j).any(timeish) && (j + 1..k).any(timeish))
         });
         if let Some(k) = cut {
             let ((a_lo, a_hi), (b_lo, b_hi)) = (triggers(lo, k), triggers(k, hi));
