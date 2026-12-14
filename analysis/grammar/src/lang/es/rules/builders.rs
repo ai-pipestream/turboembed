@@ -191,6 +191,15 @@ pub(super) fn b_suffix(v: &[Value], e: i64) -> Option<Value> {
     Some(Value::Num(Num::new(n.value.checked_mul(pow10(e))?, n.kind, DIGITS)))
 }
 
+/// A capital `G` after digits is a billion, except glued with no currency
+/// sign beside it: `5G` is the network.
+pub(super) fn b_billions(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    if en::glued_letter_alone(ctx) {
+        return None;
+    }
+    b_suffix(v, 9)
+}
+
 pub(super) fn b_neg_word(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     if !menos_opens(ctx) {
         return None;

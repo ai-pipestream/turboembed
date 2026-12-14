@@ -194,6 +194,14 @@ pub(in crate::lang) fn after_currency(ctx: &Ctx<'_>) -> bool {
     ctx.before().and_then(|p| ctx.punct(p)).is_some_and(|c| general_category(c) == GeneralCategory::Sc)
 }
 
+/// Whether the scale letter that ends the match is glued to its digits
+/// with no currency sign before the digits or after the letter: the `G` of
+/// `5G`, the network, not of `$5G` or `5G€`.
+pub(in crate::lang) fn glued_letter_alone(ctx: &Ctx<'_>) -> bool {
+    let sign = |i: usize| ctx.punct(i).is_some_and(|c| general_category(c) == GeneralCategory::Sc);
+    ctx.lexeme(ctx.end - 1).glued && !after_currency(ctx) && !ctx.after().is_some_and(sign)
+}
+
 /// Whether a word follows the match that multiplies the number before it
 /// but could not multiply a sum ending in a part below `grain`. A sum
 /// that stops there would take that number from its multiplier: in `3

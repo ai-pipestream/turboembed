@@ -74,6 +74,15 @@ pub(in crate::lang) fn suffix(v: &[Value], e: i64) -> Option<Value> {
     number(value, NumKind::of(value), DIGITS)
 }
 
+/// A capital `G` after digits is a billion, except glued with no currency
+/// sign beside it: `5G` is the network.
+pub(in crate::lang) fn billions(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    if glued_letter_alone(ctx) {
+        return None;
+    }
+    suffix(v, 9)
+}
+
 pub(in crate::lang) fn b_neg_word(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     let n = num(&v[1]);
     Some(Value::Num(Num { value: n.value.negated(), flags: n.flags | SPELLED, ..n }))
