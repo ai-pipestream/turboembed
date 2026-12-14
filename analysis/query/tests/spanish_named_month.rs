@@ -19,6 +19,9 @@ fn impossible_day_keeps_the_month_and_year_in_free_text() {
         ("31 de set. de 2026", "31 set 2026"),
         ("31 de set de 2026", "31 set 2026"),
         ("antes del 29 de febrero de 2026 a las 5", "29 febrero 2026 5"),
+        ("antes del 30 de febrero de 2026 a las 17 horas", "30 febrero 2026 17 horas"),
+        ("antes del 30 de febrero a las 17:00", "30 febrero 17 00"),
+        ("antes del 30 de febrero de 2026 a las 17:20", "30 febrero 2026 17 20"),
         ("antes del 30 de febrero a las 5", "30 febrero 5"),
         ("antes del 30 de febrero de 2026 a las 5", "30 febrero 2026 5"),
         ("antes del 30 de febrero de 2026", "30 febrero 2026"),
@@ -75,7 +78,26 @@ fn mixed_ranges_keep_the_valid_day_and_valid_ranges_stay_whole() {
     let leap_range = "entre 29 de febrero de 2028 y 1 de marzo de 2028";
     let inherited = "del 29 de febrero al 1 de marzo de 2028";
     let shared = "del 28 al 29 de febrero de 2028";
+    let valid_shared = "desde 28 hasta 29 de febrero de 2028";
     for (query, surface, free, start, end) in [
+        ("desde 28 hasta 30 de febrero de 2028", "28", "30 febrero 2028", "2028-02-28", "2028-02-29"),
+        ("desde 30 hasta 28 de febrero de 2028", "28 de febrero de 2028", "30", "2028-02-28", "2028-02-29"),
+        ("del 28 de febrero al 29 de febrero de 2026", "28 de febrero", "29 febrero 2026", "2026-02-28", "2026-03-01"),
+        (
+            "del 28 de diciembre al 29 de febrero de 2026",
+            "28 de diciembre",
+            "29 febrero 2026",
+            "2025-12-28",
+            "2025-12-29",
+        ),
+        (
+            "del 28 de febrero al 29 de febrero de 2028",
+            "28 de febrero al 29 de febrero de 2028",
+            "",
+            "2028-02-28",
+            "2028-03-01",
+        ),
+        (valid_shared, valid_shared, "", "2028-02-28", "2028-03-01"),
         ("del 29 de febrero al 1 de marzo de 2026", "1 de marzo de 2026", "29 febrero", "2026-03-01", "2026-03-02"),
         ("del 28 al 30 de febrero de 2028", "28", "30 febrero 2028", "2028-02-28", "2028-02-29"),
         ("del 28 al 29 de febrero de 2026", "28", "29 febrero 2026", "2026-02-28", "2026-03-01"),
@@ -120,6 +142,7 @@ fn mixed_ranges_keep_the_valid_day_and_valid_ranges_stay_whole() {
         let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
         let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}: {filter:?}") };
         assert_eq!(filter.surface, surface, "{query}");
+        assert_eq!(filter.comparison, turbo_query::QueryComparisonOp::Range, "{query}");
         assert_eq!(plan.free_text, free, "{query}");
         assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds), expected, "{query}");
         let analysis = doc.analyze(query).unwrap();
@@ -137,6 +160,9 @@ fn before_a_leap_day_keeps_the_comparison_with_or_without_a_year() {
     for (query, date) in [
         ("antes del 29 de febrero de 2000", "2000-02-29T00:00:00"),
         ("antes del 29 de febrero", "2028-02-29T00:00:00"),
+        ("antes del 29 de febrero de 2028 a las 17 horas", "2028-02-29T17:00:00"),
+        ("antes del 29 de febrero a las 17:00", "2028-02-29T17:00:00"),
+        ("antes del 29 de febrero de 2028 a las 17:20", "2028-02-29T17:20:00"),
         ("antes del 29 de febrero a las 5", "2028-02-29T05:00:00"),
     ] {
         let end = Some(DateTime::parse(date).unwrap().local_seconds());

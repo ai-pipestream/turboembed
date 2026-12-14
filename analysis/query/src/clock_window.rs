@@ -190,6 +190,26 @@ pub(crate) fn extend_clock_tail(
     if !(lo..hi).any(|j| token_has_digit(text, starts, ends, j) || token_is_spelled_hour(text, starts, ends, j)) {
         return hi;
     }
+    // A named date can use the entire window through `a las`. Let the
+    // grammar see the clock too, including colon-separated minutes.
+    let mut hi = hi;
+    if spanish
+        && hi >= 2
+        && hi < starts.len()
+        && token_is(text, starts, ends, hi - 2, "a")
+        && crate::spanish_clock::is_signed_article(token_at(text, starts, ends, hi - 1))
+        && crate::spanish_clock::is_bare_hour_token(token_at(text, starts, ends, hi))
+        && crate::spanish_clock::horizontal_gaps(text, starts, ends, hi - 2..hi)
+        && !turbo_grammar::engine::lexer::in_address(text, starts[hi] as usize, ends[hi] as usize)
+    {
+        hi += 1;
+        while hi < starts.len()
+            && &text[ends[hi - 1] as usize..starts[hi] as usize] == ":"
+            && token_at(text, starts, ends, hi).bytes().all(|b| b.is_ascii_digit())
+        {
+            hi += 1;
+        }
+    }
     let mut new_hi = hi;
     for _ in 0..6 {
         if new_hi >= starts.len()

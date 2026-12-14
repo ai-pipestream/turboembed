@@ -4,7 +4,7 @@
 mod bounds;
 
 use bounds::{BoundaryKind, anchors_nothing, apply_boundary};
-pub(crate) use bounds::{existing_temporal_op, is_unanchored};
+pub(crate) use bounds::{existing_temporal_op, is_unanchored, recovered_day};
 use turbo_analysis::Span;
 use turbo_analysis_layers::{Date, Relation, TimeKind};
 

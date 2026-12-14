@@ -164,8 +164,8 @@ impl Grammar for SpanishTimes {
         dim == LRANGE
     }
 
-    fn select_time_first(&self, node: &Node, ctx: &Ctx<'_>) -> bool {
-        date::priority(node, ctx, self.query)
+    fn select_time_first(&self, parser: &crate::engine::Parser, id: u32, ctx: &Ctx<'_>) -> bool {
+        date::priority(parser, id, ctx, self.query)
     }
 
     fn split_time(&self, parser: &crate::engine::Parser, id: u32) -> Option<[crate::engine::Mention; 2]> {

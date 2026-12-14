@@ -332,7 +332,7 @@ pub trait Grammar: Send + Sync + 'static {
 
     /// Reserve an atomic mention before longer candidates can absorb it.
     /// The usual longest-first ordering applies within each group.
-    fn select_time_first(&self, _node: &super::chart::Node, _ctx: &Ctx<'_>) -> bool {
+    fn select_time_first(&self, _parser: &super::Parser, _id: u32, _ctx: &Ctx<'_>) -> bool {
         false
     }
 

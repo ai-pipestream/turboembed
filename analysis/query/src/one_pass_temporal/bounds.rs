@@ -1,9 +1,42 @@
 //! Bound checks shared by the document and query profiles.
 
-use turbo_analysis_layers::{Relation, TimeKind};
+use turbo_analysis::{Document, Key, Span};
+use turbo_analysis_layers::{Relation, TimeKind, Times};
 
 use crate::model::TemporalFilter;
 use crate::one_pass_types::QueryComparisonOp;
+
+/// A split Spanish range leaves two plain day readings in the time
+/// layer, one unresolved. Its connector belongs to the pair. Reusing
+/// `desde` or `hasta` on the remaining day would discard one bound.
+pub(crate) fn recovered_day(doc: &Document, span: Span, t: &TemporalFilter) -> bool {
+    if t.kind != TimeKind::Date
+        || !t.modifier.is_none()
+        || t.start_epoch_seconds.is_none()
+        || t.end_epoch_seconds.is_none()
+    {
+        return false;
+    }
+    let Some(times) = doc.get_key(&Key::<Times>::named(crate::extract::ES_TIMES)) else { return false };
+    let view = times.spans.view();
+    let raw = doc.from_source(view, span);
+    let (starts, ends) = times.spans.columns();
+    let Ok(i) = starts.binary_search(&raw.start) else { return false };
+    if ends[i] != raw.end {
+        return false;
+    }
+    [i.checked_sub(1), (i + 1 < starts.len()).then_some(i + 1)].into_iter().flatten().any(|j| {
+        if times.kind[j] != TimeKind::Date
+            || !times.modifier[j].is_none()
+            || times.start[j].is_some()
+            || times.end[j].is_some()
+        {
+            return false;
+        }
+        let gap = &doc.text(view)[ends[i.min(j)] as usize..starts[i.max(j)] as usize];
+        crate::lang_model::with_lowercase(gap.trim(), |w| matches!(w, "hasta" | "al" | "a" | "y" | "-" | "~"))
+    })
+}
 
 pub(crate) fn existing_temporal_op(t: &TemporalFilter) -> Option<QueryComparisonOp> {
     match (t.start_epoch_seconds, t.end_epoch_seconds, t.modifier.relation) {

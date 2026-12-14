@@ -6,7 +6,7 @@
 
 use turbo_analysis_layers::{Date, TimeGrain};
 
-use crate::engine::{Ctx, Grammar, Item, Kind, Mention, Node, Parser, Rule, glued, glued_word, node, opt_word, word};
+use crate::engine::{Ctx, Grammar, Item, Kind, Mention, Parser, Rule, glued, glued_word, node, opt_word, word};
 use crate::lang::en::time::clock::dig_len;
 use crate::lang::en::time::date as en;
 use crate::lang::en::time::lexicon::{self as words, rel};
@@ -23,11 +23,12 @@ use crate::lang::es::{INT, ORD, TENS};
 
 /// Keep the unresolved day whole so a relation or range cannot swallow
 /// it and hide a valid endpoint or expose a nested month or year.
-pub(super) fn priority(node: &Node, ctx: &Ctx<'_>, query: bool) -> bool {
+pub(super) fn priority(parser: &Parser, id: u32, ctx: &Ctx<'_>, query: bool) -> bool {
+    let node = &parser.chart().nodes[id as usize];
     if query && node.dim == super::RANGE {
-        // Both days need the trailing month before they can be checked.
-        return super::rule_name(super::SPANISH_QUERY_TIMES.rules(), node).ends_with("_days_of")
-            && mixed_days(ctx.time_of(&node.value)).is_some();
+        // Protect the range whenever splitting it needs the calendar fields
+        // of both ends. A standalone day would lose its inherited year.
+        return range_parts(parser, id).is_some();
     }
     if node.dim != DATE && !(query && node.dim == super::DT) {
         return false;
@@ -66,7 +67,8 @@ fn impossible(date: DateSpec) -> bool {
 
 fn mixed_days(value: Option<TimeValue>) -> Option<(Point, Point)> {
     let TimeValue::Range { range: Range::Between { start, end, .. }, .. } = value? else { return None };
-    if !matches!(start.date, DateSpec::Cal { month: 2, .. }) {
+    let february = |p: Point| matches!(p.date, DateSpec::Cal { month: 2, .. });
+    if !february(start) && !february(end) {
         return None;
     }
     let day = |p: Point| {
@@ -77,7 +79,7 @@ fn mixed_days(value: Option<TimeValue>) -> Option<(Point, Point)> {
 
 /// Use the calendar fields assigned by the range builder while keeping
 /// the source words of each day. A bare first day takes only its digits.
-pub(super) fn split_range(parser: &Parser, id: u32) -> Option<[Mention; 2]> {
+fn range_parts(parser: &Parser, id: u32) -> Option<[(u32, Point); 2]> {
     let chart = parser.chart();
     let node = &chart.nodes[id as usize];
     if node.dim != super::RANGE {
@@ -92,13 +94,20 @@ pub(super) fn split_range(parser: &Parser, id: u32) -> Option<[Mention; 2]> {
         let [.., second, _, _] = kids else { return None };
         *second
     } else {
-        // The end supplied the year of a previously open leap day.
+        // The range builder has already applied the end year, including
+        // the previous year when the range crosses New Year.
         let TimeValue::Point { point, .. } = parser.times().get(&left.value)? else { return None };
-        if !matches!(point.date, DateSpec::Cal { year: YearRef::Any, month: 2, day: 29, .. }) {
+        if !matches!(point.date, DateSpec::Cal { year: YearRef::Any, .. }) || start.date == point.date {
             return None;
         }
         *kids.last()?
     };
+    Some([(first, start), (second, end)])
+}
+
+pub(super) fn split_range(parser: &Parser, id: u32) -> Option<[Mention; 2]> {
+    let [(first, start), (second, end)] = range_parts(parser, id)?;
+    let chart = parser.chart();
     let lex = &parser.lexed().lexemes;
     let part = |node: u32, until: u32, point| Mention {
         start: lex[chart.nodes[node as usize].start as usize].start,
@@ -106,7 +115,7 @@ pub(super) fn split_range(parser: &Parser, id: u32) -> Option<[Mention; 2]> {
         node,
         value: parser.times().intern(TimeValue::point(point)),
     };
-    Some([part(first, left.end, start), part(second, node.end, end)])
+    Some([part(first, chart.nodes[first as usize].end, start), part(second, chart.nodes[id as usize].end, end)])
 }
 
 mod builders;

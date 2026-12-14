@@ -123,7 +123,7 @@ impl Parser {
                 continue;
             }
             self.cands.push((id as u32, lex[s].start, end));
-            if output == Output::Time && self.grammar.select_time_first(node, &ctx) {
+            if output == Output::Time && self.grammar.select_time_first(self, id as u32, &ctx) {
                 let last = self.cands.len() - 1;
                 self.cands.swap(first, last);
                 first += 1;

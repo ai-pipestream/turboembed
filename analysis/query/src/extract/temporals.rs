@@ -154,7 +154,9 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                 // Reject failed ranges early so a valid endpoint can still
                 // win. A single date must first mask nested readings such
                 // as the bare year inside "30 de febrero de 2026".
-                if m.kind != TimeKind::Date && is_unanchored(&filter) {
+                // The same applies to a Spanish datetime. Its year and
+                // clock can each have a reading in another time layer.
+                if m.kind != TimeKind::Date && !(time_key.name == ES_TIMES && dated) && is_unanchored(&filter) {
                     continue;
                 }
                 candidates.push((
