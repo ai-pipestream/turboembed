@@ -401,6 +401,20 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
     })
 }
 
+/// Keep `no menos de` together even when a spelled count leaves only
+/// `de` inside the four-token window before the unit.
+pub(crate) fn extend_menos_head(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
+    let word = |i: usize, w: &str| {
+        let (s, e) = (starts[i] as usize, ends[i] as usize);
+        text[s..e].eq_ignore_ascii_case(w) && !turbo_grammar::engine::lexer::in_address(text, s, e)
+    };
+    let head = if lo > 0 && word(lo, "de") { lo - 1 } else { lo };
+    if !word(head, "menos") {
+        return lo;
+    }
+    if head > 0 && word(head - 1, "no") { head - 1 } else { head }
+}
+
 /// `later's` and `earlier's` are one UAX #29 token. The grammar still
 /// reads the suffix and treats the apostrophe as clause punctuation.
 pub(crate) fn glued_bound_suffix(lower: &str) -> bool {

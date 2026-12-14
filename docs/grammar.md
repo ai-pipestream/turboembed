@@ -371,7 +371,9 @@ where they choose a reading:
   `earlier-than 3pm` excludes 15:00, while `no-earlier-than 3pm`
   includes 15:00 and later times. Both sides of the hyphen must touch
   their words. Spanish `no-más de 3 días` includes up to three days,
-  and `no-menos de 3 días` includes three days or more.
+  and `no-menos de 3 días` includes three days or more. With a day
+  anchor, `no menos de 3 días después de hoy` and `no-menos de tres
+  días después de hoy` include July 17 and later when today is July 14.
 - In Spanish, `más de N <unidad> después de <punto>` and `antes de
   <punto>` are one bound on the day the move lands on, as English `more
   than 3 days after christmas` is: `más de 3 días después de hoy` is

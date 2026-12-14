@@ -238,7 +238,9 @@ impl Annotator for QueryTimeAnnotator {
             {
                 lo -= 1;
             }
-            if !self.is_spanish {
+            if self.is_spanish {
+                lo = crate::lang_model::extend_menos_head(text, starts, ends, lo);
+            } else {
                 // The connector can land inside the window or just before it.
                 for connector in [lo, lo.saturating_sub(1)] {
                     if connector > 0
