@@ -175,7 +175,12 @@ impl TimeAnnotator {
             }
             let Some(value) = parser.times().get(&m.value) else { continue };
             let relative = depends_on_reference(&value);
-            let Some(r) = resolve(&value, now) else { continue };
+            let Some(r) = resolve(&value, now) else {
+                if matches!(value, TimeValue::Range { range: Range::Toward { .. }, .. }) {
+                    refuse_window(&mut times, Span::new(m.start, m.end), relative);
+                }
+                continue;
+            };
             // Match selection: only an explicit clock can consume a zone.
             let zone = self.zones.and_then(|region| crate::time::zone::for_clock(text, m.start, m.end, value, region));
             let offsets = zone.and_then(|z| crate::time::zone::Offsets::for_resolution(&r, z.zone, reference));
@@ -219,6 +224,25 @@ impl TimeAnnotator {
         let reference = document.and_then(|d| d.date).map(DateTime::midnight).or(self.reference);
         Ok(self.find(text, view.id(), reference))
     }
+}
+
+/// `less than 1 day after christmas` leaves no day between the point and
+/// the moved day, so the window has no reading. It is written as one
+/// mention with no start, no end and an empty timex, so that no shorter
+/// reading inside it (`after christmas`, the moved day) stands in for it.
+fn refuse_window(times: &mut Times, span: Span, relative: bool) {
+    times.push(TimeMention {
+        span,
+        kind: TimeKind::DateRange,
+        grain: turbo_analysis_layers::TimeGrain::Day,
+        modifier: Modifier::NONE,
+        start: None,
+        end: None,
+        duration_ms: None,
+        ambiguous: false,
+        relative,
+        timex: "",
+    });
 }
 
 /// Interpretation of a selected mention before its bounds are written.

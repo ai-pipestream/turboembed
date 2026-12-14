@@ -552,10 +552,17 @@ language and direction:
   day with no year is its next one, as for `more than`: seen from
   2026-07-14, `less than 3 days after may 20` is 2027-05-21 and 22 and
   `more than 3 days after may 20` starts on 2027-05-24. A length that
-  leaves no day between the two (`less than 1 day after christmas`) has
-  no such reading, and a length with a clock part (`less than 3 days and
-  2 hours after christmas`) makes no window: the comparison stays on the
-  duration and `after christmas` keeps its own bound.
+  leaves no day between the two (`less than 1 day after christmas`,
+  `less than 1 business day after monday`) has no such reading, and the
+  grammar refuses it explicitly: the whole phrase is one time mention
+  with no start, no end and an empty timex, and a query keeps it as one
+  temporal filter with no bounds and an empty value, so the caller sees
+  the refusal. No shorter reading inside the phrase (`after today`, the
+  moved day, the point itself) stands in for it, as
+  `analysis/query/tests/empty_less_than_window.rs` checks. A length
+  with a clock part (`less than 3 days and 2 hours after christmas`)
+  makes no window: the comparison stays on the duration and `after
+  christmas` keeps its own bound.
 - With no named point (`ago`, `later`, `from now`, `in`, `hace`, `en`,
   `geleden`, `over`) the window runs between the moved day and now: a
   past calendar move up to the end of today (`less than 3 days ago` is
