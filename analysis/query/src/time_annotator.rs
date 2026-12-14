@@ -177,8 +177,9 @@ impl Annotator for QueryTimeAnnotator {
                             || crate::clock_window::spelled_day_after_clock(text, starts, ends, idx, sole_english)
                             || joined_negation(tok).is_some_and(|at| is_es_time_trigger(&tok[at..], sole_english))))
                         || crate::spanish_clock::spaced_hour(text, starts, ends, idx)
-                        || crate::spanish_clock::spelled_meridiem_hour(text, starts, ends, idx)
+                        || crate::clock_window::spelled_meridiem_hour(text, starts, ends, idx)
                         || crate::spanish_clock::joined_hour(tok)
+                        || (has_digit && crate::clock_window::dotted_hour(tok))
                         || crate::spanish_clock::glued_hour_unit(tok)
                         || crate::spanish_clock::hour_unit_half(text, starts, ends, idx)
                         || crate::spanish_clock::clock_half(text, starts, ends, idx, sole_english)
@@ -273,7 +274,10 @@ impl Annotator for QueryTimeAnnotator {
             {
                 lo -= 1;
             }
-            if !self.is_spanish {
+            lo = crate::clock_window::extend_less_than(text, starts, ends, lo);
+            if self.is_spanish {
+                lo = crate::clock_window::extend_menos_head(text, starts, ends, lo);
+            } else {
                 // The connector can land inside the window or just before it.
                 for connector in [lo, lo.saturating_sub(1)] {
                     if connector > 0

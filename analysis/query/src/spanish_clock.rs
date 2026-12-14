@@ -330,37 +330,7 @@ fn spelled_minute_follower(text: &str, starts: &[u32], ends: &[u32], hour: usize
 }
 
 /// A bare hour in digits (`2`, `14`) or words (`dos`, `doce`).
-/// A bare hour word a meridiem completes, in the clock-before-day order
-/// where the day cannot introduce the window: `dos pm`, `dos p. m.`,
-/// `dos p m`. The hour opens the window; the qualifier check carries the
-/// meridiem, and the grammar composes the clock with a day after it.
-pub(crate) fn spelled_meridiem_hour(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
-    let word = |k: usize| &text[starts[k] as usize..ends[k] as usize];
-    if i + 1 >= starts.len() || !is_bare_hour_token(word(i)) {
-        return false;
-    }
-    let mut seen = String::new();
-    for k in i + 1..(i + 5).min(starts.len()) {
-        let token = word(k);
-        if !token.bytes().all(|b| b.is_ascii_alphabetic() || b == b'.') {
-            break;
-        }
-        let letters: String = token.chars().filter(|c| c.is_ascii_alphabetic()).flat_map(char::to_lowercase).collect();
-        if letters.is_empty() {
-            continue;
-        }
-        seen.push_str(&letters);
-        if !("am".starts_with(&seen) || "pm".starts_with(&seen)) {
-            return false;
-        }
-        if seen == "am" || seen == "pm" {
-            return true;
-        }
-    }
-    false
-}
-
-fn is_bare_hour_token(tok: &str) -> bool {
+pub(crate) fn is_bare_hour_token(tok: &str) -> bool {
     if tok.bytes().all(|b| b.is_ascii_digit()) {
         return (1..=2).contains(&tok.len()) && tok.parse::<u16>().is_ok_and(|h| h <= 23);
     }

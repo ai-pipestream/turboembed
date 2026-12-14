@@ -201,6 +201,18 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("trange_from_for", RANGE, &[word("from"), node(TPOINT), word("for"), node(DUR)], b_from_clock_for),
     rr("trange_for_from", RANGE, &[word("for"), node(DUR), word("from"), node(TPOINT)], b_for_from_clock),
     rr("range_date_for", RANGE, &[node(DATE), node(RANGE)], b_date_trange),
+    rr(
+        "moded_no_less_after",
+        MODED,
+        &[word("no"), opt_glued_word("-"), word("less"), word("than"), node(DUR), word("after"), node(DPOINT)],
+        b_no_less_after,
+    ),
+    rr(
+        "moded_not_less_after",
+        MODED,
+        &[word("not"), opt_glued_word("-"), word("less"), word("than"), node(DUR), word("after"), node(DPOINT)],
+        b_no_less_after,
+    ),
     rr("range_less_after", RANGE, &[word("less"), word("than"), node(DUR), word("after"), node(DPOINT)], b_less_after),
     // Bounded and modified points.
     rr("moded_before", MODED, &[word("before"), node(DPOINT)], b_before),

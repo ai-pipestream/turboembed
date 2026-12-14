@@ -371,7 +371,31 @@ where they choose a reading:
   `earlier-than 3pm` excludes 15:00, while `no-earlier-than 3pm`
   includes 15:00 and later times. Both sides of the hyphen must touch
   their words. Spanish `no-más de 3 días` includes up to three days,
-  and `no-menos de 3 días` includes three days or more.
+  and `no-menos de 3 días` includes three days or more. With a day
+  anchor, `no menos de 3 días después de hoy` and `no-menos de tres
+  días después de hoy` include July 17 and later when today is July 14.
+- In Spanish, `más de N <unidad> después de <punto>` and `antes de
+  <punto>` are one bound on the day the move lands on, as English `more
+  than 3 days after christmas` is: `más de 3 días después de hoy` is
+  after 2026-07-17 when today is 2026-07-14, and `más de 3 días antes de
+  navidad` is before December 22. `menos de 3 días después de hoy` is
+  the span from today to three days on, as `less than 3 days after
+  christmas` is.
+- `less than N <hours, minutes or seconds> after <day>` runs from the
+  start of that day, the instant `more than 3 hours after today` moves
+  from, and Spanish `menos de N horas después de <día>` reads the same
+  way. With today 2026-07-14, `less than 3 hours after today` is
+  2026-07-14 00:00 to 03:00, and `less than 36 hours after today` ends at
+  12:00 on 2026-07-15. A length in days still ends on a day boundary.
+  With a negation, `no less than 3 hours after today`, `no menos de 3
+  horas después de hoy` and `niet minder dan 3 uur na vandaag` include
+  03:00 and all later times.
+- A fraction of a day or a week in `less than` or `more than N after`
+  or `before <day>` uses an exact clock length. For example, `less than 1.5 days after
+  today` reads as `less than 36 hours after today`, and `más de 1,5
+  días después de hoy` is after 12:00 on 2026-07-15. A fraction of a
+  month, a year or a working day has no exact length, and the rule
+  refuses it.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a

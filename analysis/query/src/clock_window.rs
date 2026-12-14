@@ -19,6 +19,40 @@ fn token_has_digit(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     token_at(text, starts, ends, k).bytes().any(|b| b.is_ascii_digit())
 }
 
+/// A negated lower bound must reach the grammar intact even when
+/// the count and its unit use the full look-back window.
+pub(crate) fn extend_less_than(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
+    let word = |i, w| token_is(text, starts, ends, i, w);
+    let less = if lo > 0 && word(lo, "than") { lo - 1 } else { lo };
+    if less == 0 || !word(less, "less") || less + 1 >= starts.len() || !word(less + 1, "than") {
+        return lo;
+    }
+    let neg = less - 1;
+    let gap = &text[ends[neg] as usize..starts[less] as usize];
+    if (word(neg, "no") || word(neg, "not"))
+        && (gap == "-" || crate::spanish_clock::horizontal_gaps(text, starts, ends, neg..less))
+        && !turbo_grammar::engine::lexer::in_address(text, starts[neg] as usize, ends[neg] as usize)
+    {
+        neg
+    } else {
+        lo
+    }
+}
+
+/// Keep `no menos de` together even when a spelled count leaves only
+/// `de` inside the four-token window before the unit.
+pub(crate) fn extend_menos_head(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
+    let word = |i: usize, w: &str| {
+        let (s, e) = (starts[i] as usize, ends[i] as usize);
+        token_is(text, starts, ends, i, w) && !turbo_grammar::engine::lexer::in_address(text, s, e)
+    };
+    let head = if lo > 0 && word(lo, "de") { lo - 1 } else { lo };
+    if !word(head, "menos") {
+        return lo;
+    }
+    if head > 0 && word(head - 1, "no") { head - 1 } else { head }
+}
+
 /// Whether a Spanish hour is spelled out in token `k` (`tres` in `a las tres
 /// p. m.`).
 fn token_is_spelled_hour(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
@@ -398,6 +432,22 @@ pub(crate) fn split_before_cues<'t>(
     out
 }
 
+/// A dotted clock said in digits: `15.30`, the shape the grammar's
+/// bare_dot accepts (one or two hour digits, a dot, exactly two minute
+/// digits, both within range). Opens the window for the clock a spelled
+/// percent would otherwise swallow.
+pub(crate) fn dotted_hour(tok: &str) -> bool {
+    let Some((h, m)) = tok.split_once('.') else { return false };
+    if h.is_empty() || h.len() > 2 || m.len() != 2 || !h.bytes().chain(m.bytes()).all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    let (h, m): (i64, i64) = match (h.parse(), m.parse()) {
+        (Ok(h), Ok(m)) => (h, m),
+        _ => return false,
+    };
+    h <= 23 && m <= 59
+}
+
 /// Use the day as a trigger so the window can reach both the clock
 /// article and the whole date in `a las 6 del treinta y uno de mayo`.
 /// A bare `de` needs a month, since `de dos dosis` is a count.
@@ -446,6 +496,51 @@ pub(crate) fn spelled_day_after_clock(
         return false;
     }
     horizontal_gaps(text, starts, ends, last..end)
+}
+
+/// A bare hour word a meridiem completes, in the clock-before-day order
+/// where the day cannot introduce the window: `dos pm`, `dos p. m.`,
+/// `dos p m`, minuted (`dos y cuarto p. m.`). The hour opens the window;
+/// the qualifier check carries the meridiem, and the grammar composes
+/// the clock with a day after it.
+pub(crate) fn spelled_meridiem_hour(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    if i + 1 >= starts.len() || !crate::spanish_clock::is_bare_hour_token(token_at(text, starts, ends, i)) {
+        return false;
+    }
+    // A minute phrase (`y cuarto`, `y media`, `menos diez`) may sit
+    // between the hour and its meridiem.
+    let mut at = i + 1;
+    if at + 1 < starts.len()
+        && (token_is(text, starts, ends, at, "y") || token_is(text, starts, ends, at, "menos"))
+        && minute_word(text, starts, ends, at + 1)
+    {
+        at += 2;
+    }
+    let mut seen = String::new();
+    for k in at..(at + 4).min(starts.len()) {
+        let token = token_at(text, starts, ends, k);
+        if !token.bytes().all(|b| b.is_ascii_alphabetic() || b == b'.') {
+            break;
+        }
+        let letters: String = token.chars().filter(|c| c.is_ascii_alphabetic()).flat_map(char::to_lowercase).collect();
+        if letters.is_empty() {
+            continue;
+        }
+        seen.push_str(&letters);
+        if !("am".starts_with(&seen) || "pm".starts_with(&seen)) {
+            return false;
+        }
+        if seen == "am" || seen == "pm" {
+            return true;
+        }
+    }
+    false
+}
+
+fn minute_word(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    token_has_digit(text, starts, ends, k)
+        || with_lowercase(token_at(text, starts, ends, k), |w| matches!(w, "media" | "cuarto"))
+        || with_lowercase(token_at(text, starts, ends, k), crate::lang_model::is_es_number_word)
 }
 
 /// Whether a token with a digit or a spelled Spanish number word holds
