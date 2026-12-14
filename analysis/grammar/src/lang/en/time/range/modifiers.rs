@@ -502,7 +502,9 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
         let relation = if after { Relation::After } else { Relation::Before };
         return emit(c, TimeValue::Point { point: moved, modifier: Modifier::relation(relation), clip: false });
     }
-    if !after {
+    // A window counts whole days, so a length with a clock part is no
+    // `less than` window and leaves the text to the readings beside it.
+    if !after || d.parts().iter().any(|(u, _)| u.is_clock()) {
         return None;
     }
     emit(c, TimeValue::range(Range::Toward { point, length: d }))

@@ -4,9 +4,10 @@
 use super::*;
 
 /// The window from the day after the earlier of the two days up to, and
-/// not including, the later one. The point's day is the one a window from
-/// it opens on ([`window_day`]), and the moved day is that day plus
-/// `length`, as the moved point reads it. A length that leaves no day
+/// not including, the later one. Both days come from the occurrence of
+/// the point that a move starts from, its next one (`may 20` seen from
+/// July is May 20 of next year), so the window meets `more than` and
+/// `no less than` on the same moved day. A length that leaves no day
 /// between the two (`less than 1 day after christmas`) has no reading, and
 /// so has a clock length, which moves to no day.
 pub(super) fn resolve(point: &Point, length: &Duration, now: DateTime) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
@@ -17,7 +18,11 @@ pub(super) fn resolve(point: &Point, length: &Duration, now: DateTime) -> Option
     {
         return None;
     }
-    let day = window_day(point.date, now)?;
+    let (_, readings) = super::super::points::moments(point, now)?;
+    let day = match readings.iter().rev().find(|m| m.future)?.span? {
+        Span::Point(Instant::Date(d)) | Span::Range(Some(Instant::Date(d)), _) => d,
+        _ => return None,
+    };
     let moved = plus(day, length)?;
     let (s, e) = if moved > day { (day.plus_days(1)?, moved) } else { (moved.plus_days(1)?, day) };
     if e <= s {
