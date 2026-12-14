@@ -14,15 +14,26 @@ The merge queue runs the Linux lanes only: `changes`, `shortcuts`, `lint`,
 `proto`, `bench-throughput`, `gate-tests`, and `backends-linux` when the
 change touches what it builds. The Windows and macOS lanes run on the
 hourly run on main and when started by hand. A break there opens or
-comments on a tracked issue; it does not hold a merge.
+comments on a tracked issue; it does not hold a merge. The next green
+run on main closes that issue, naming the run and head it passed at.
+The reporter checks for the Actions bot as author, the hourly failure
+title prefix and the `report-main-hourly` signature in the issue body.
 
-`lint`, `bench-throughput` and `gate-tests` run on our self-hosted runners
-(the `TURBO_CI_LINUX` repository variable) in the queue and the hourly
-run, as do the test, fuzz and feature lanes on the hourly run and trusted
-pull requests. Self-hosted runners have no cap on jobs at once; GitHub's
-hosted runners are shared by the whole organization. `proto` and
-`backends-linux` install packages or need Java and a browser, so they stay
-on hosted runners.
+`changes` checks Rust source length and formatting before dispatching
+builds. It compiles the line-limit test directly with `rustc`, using the
+same generated file exemptions as the full tree suite. `lint` runs both
+repository tree suites in a scratch directory. `gate-tests` runs workspace
+and core library tests.
+
+Merge groups use `TURBO_CI_MERGE` for `lint`, `bench-throughput`,
+`gate-tests` and `check`. An unset variable sends them to `TURBO_CI_LINUX`,
+the pool for hourly builds. Hosted Ubuntu handles these jobs when both
+variables are unset.
+
+PR test, fuzz and feature jobs use hosted Ubuntu. Set `TURBO_CI_PR` to
+select a separate pool for same-repository PRs. Fork PRs stay hosted. See the
+[runner setup](../.github/runner/README.md) for pool labels and the extra
+tools needed to self-host `proto` and `backends-linux`.
 
 ## Reuse on the same tree
 

@@ -10,8 +10,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.pipestream.turboembed.TurboAnalyzer;
+import ai.pipestream.turboembed.TurboEmbedOptions;
 import ai.pipestream.turboembed.TurboRerankOptions;
 import ai.pipestream.turboembed.TurboSession;
+import ai.pipestream.turboembed.TurboSessionOptions;
 import ai.pipestream.turboembed.langchain4j.LangChain4jTestSupport.FakeInferenceService;
 import ai.pipestream.turboembed.langchain4j.LangChain4jTestSupport.LoopbackGrpc;
 import ai.pipestream.turboembed.langchain4j.LangChain4jTestSupport.StubRerankSession;
@@ -94,6 +96,64 @@ class TurboEmbedBatchingTest {
     }
 
     @Test
+    void inProcessEmbedAndScoreSplitByTheSessionShapeOpenedNarrow(@TempDir Path tempDir) throws Exception {
+        int shapedMaxBatch = 8;
+        int total = 20;
+        List<String> texts = new ArrayList<>(total);
+        List<TextSegment> segments = new ArrayList<>(total);
+        for (int i = 0; i < total; i++) {
+            String text = "Narrow session sentence " + i + " asks for run splitting.";
+            texts.add(text);
+            segments.add(TextSegment.from(text));
+        }
+
+        // Embeds over the embedding bundle opened at withShape(8, 0).
+        Path tinyBundle = repoRoot().resolve("testdata/tiny-bert-bundle");
+        try (TurboSession session = TurboSession.open(
+                        tinyBundle, TurboSessionOptions.DEFAULT.withShape(shapedMaxBatch, 0));
+                TurboEmbedEmbeddingModel embedder =
+                        TurboEmbedEmbeddingModel.inProcess(session, TurboEmbedOptions.DEFAULT, false)) {
+            assertEquals(shapedMaxBatch, session.sessionMaxBatch());
+            assertEquals(64, session.modelInfo().maxBatch());
+            assertThrows(RuntimeException.class, () -> session.embed(texts.subList(0, shapedMaxBatch + 1)));
+
+            Response<List<Embedding>> resp = embedder.embedAll(segments);
+            assertEquals(total, resp.content().size());
+            assertNull(resp.tokenUsage());
+            for (int i = 0; i < total; i++) {
+                float[] expected = session.embed(List.of(texts.get(i)))[0];
+                assertArrayEquals(expected, resp.content().get(i).vector(), 0.0f, "index " + i);
+            }
+        }
+
+        // Scores over a rerank session opened just as narrow: runs of 8, 8, 4.
+        Path rerankBundle = createTempRerankBundle(tempDir.resolve("rerank-bundle"), 64);
+        try (TurboSession session =
+                        TurboSession.open(rerankBundle, TurboSessionOptions.DEFAULT.withShape(shapedMaxBatch, 0));
+                TurboEmbedScoringModel scorer = TurboEmbedScoringModel.inProcess(session)) {
+            assertEquals(shapedMaxBatch, session.sessionMaxBatch());
+            assertEquals(64, session.modelInfo().maxBatch());
+            String query = "What is France?";
+            List<String> passages = new ArrayList<>(total);
+            List<TextSegment> passageSegments = new ArrayList<>(total);
+            for (int i = 0; i < total; i++) {
+                String passage = "Candidate passage number " + i + " about Paris in France.";
+                passages.add(passage);
+                passageSegments.add(TextSegment.from(passage));
+            }
+            assertThrows(RuntimeException.class, () -> session.rerank(query, passages));
+
+            Response<List<Double>> resp = scorer.scoreAll(passageSegments, query);
+            assertEquals(total, resp.content().size());
+            assertNull(resp.tokenUsage());
+            for (int i = 0; i < total; i++) {
+                float[] expected = session.rerank(query, List.of(passages.get(i)));
+                assertEquals(expected[0], resp.content().get(i), 1e-6, "index " + i);
+            }
+        }
+    }
+
+    @Test
     void remoteEmbedAllSplitsByMetadataLimitSumsTokensAndPreservesOrder() throws Exception {
         FakeInferenceService fake = new FakeInferenceService()
                 .withMaxBatch(64)
@@ -154,6 +214,9 @@ class TurboEmbedBatchingTest {
                 StatusRuntimeException err =
                         assertThrows(StatusRuntimeException.class, () -> tooWide.embedAll(sixtyFive));
                 assertEquals(Status.Code.OUT_OF_RANGE, err.getStatus().getCode());
+                // A configured limit is the caller's: no metadata re-read and no retry.
+                assertEquals(1, fake.metadataCalls());
+                assertEquals(List.of(64, 1, 64, 1, 65), fake.embedBatchSizes());
             }
         }
     }
@@ -238,6 +301,30 @@ class TurboEmbedBatchingTest {
     }
 
     @Test
+    void inProcessFactoriesRefuseANonPositiveSessionMaxBatchAtConstruction() {
+        // The JNI and Panama bridges refuse a non-positive turbo_session_get_info max_batch with
+        // an IllegalStateException naming the native call; a stub standing in for that native
+        // answer must fail construction the same way, not the first wide call, so a bogus limit
+        // is never stored for a run to split on.
+        for (int bad : new int[] {0, -1}) {
+            IllegalStateException scoring = assertThrows(
+                    IllegalStateException.class,
+                    () -> TurboEmbedScoringModel.inProcess(
+                            new StubRerankSession(null, bad), TurboRerankOptions.DEFAULT, true),
+                    "sessionMaxBatch " + bad);
+            assertTrue(scoring.getMessage().contains("sessionMaxBatch must be positive"), scoring.getMessage());
+            assertTrue(scoring.getMessage().contains(String.valueOf(bad)), scoring.getMessage());
+            IllegalStateException embedding = assertThrows(
+                    IllegalStateException.class,
+                    () -> TurboEmbedEmbeddingModel.inProcess(
+                            new StubRerankSession(null, bad), TurboEmbedOptions.DEFAULT, true),
+                    "sessionMaxBatch " + bad);
+            assertTrue(embedding.getMessage().contains("sessionMaxBatch must be positive"), embedding.getMessage());
+            assertTrue(embedding.getMessage().contains(String.valueOf(bad)), embedding.getMessage());
+        }
+    }
+
+    @Test
     void remoteScoringSplitsPastMaxBatchAndEnforcesServerLimit() throws Exception {
         FakeInferenceService fake = new FakeInferenceService()
                 .withMaxBatch(64)
@@ -276,8 +363,154 @@ class TurboEmbedBatchingTest {
                 StatusRuntimeException err =
                         assertThrows(StatusRuntimeException.class, () -> tooWide.scoreAll(passages, "find match"));
                 assertEquals(Status.Code.OUT_OF_RANGE, err.getStatus().getCode());
+                // A configured limit is the caller's: no metadata re-read and no retry.
+                assertEquals(1, fake.metadataCalls());
+                assertEquals(List.of(64, 1, 16, 16, 16, 16, 1, 65), fake.rerankBatchSizes());
             }
         }
+    }
+
+    @Test
+    void remoteEmbedRereadsNarrowedServerLimitOnceAndRetriesTheRun() throws Exception {
+        FakeInferenceService fake = new FakeInferenceService()
+                .withMaxBatch(64)
+                .withEmbedEncoder(text -> {
+                    int index = Integer.parseInt(text.substring("seg-".length()));
+                    return new float[] {index, -index - 0.5f};
+                });
+        try (LoopbackGrpc grpc = LoopbackGrpc.start(fake);
+                TurboEmbedEmbeddingModel embedder = TurboEmbedEmbeddingModel.remote(
+                        GRPCInferenceServiceGrpc.newBlockingStub(grpc.channel()), "tiny-embed", 2)) {
+            assertEquals(2, embedder.embedAll(segments("seg-", 2)).content().size());
+            assertEquals(1, fake.metadataCalls());
+            assertEquals(List.of(2), fake.embedBatchSizes());
+
+            // The server reloads the model under the same name with a smaller limit.
+            fake.withMaxBatch(16);
+            Response<List<Embedding>> resp = embedder.embedAll(segments("seg-", 65));
+
+            assertEquals(2, fake.metadataCalls());
+            assertEquals(List.of(2, 64, 16, 16, 16, 16, 1), fake.embedBatchSizes());
+            assertEquals(65, resp.content().size());
+            for (int i = 0; i < 65; i++) {
+                assertArrayEquals(new float[] {i, -i - 0.5f}, resp.content().get(i).vector(), 0.0f, "index " + i);
+            }
+        }
+    }
+
+    @Test
+    void remoteScoringRereadsNarrowedServerLimitOnceAndRetriesTheRun() throws Exception {
+        FakeInferenceService fake = new FakeInferenceService()
+                .withMaxBatch(64)
+                .withRerankScoreEncoder(text -> Integer.parseInt(text.substring("p-".length())) * 0.5);
+        try (LoopbackGrpc grpc = LoopbackGrpc.start(fake);
+                TurboEmbedScoringModel scorer = TurboEmbedScoringModel.remote(
+                        GRPCInferenceServiceGrpc.newBlockingStub(grpc.channel()), "tiny-rerank")) {
+            assertEquals(2, scorer.scoreAll(segments("p-", 2), "find match").content().size());
+            assertEquals(1, fake.metadataCalls());
+            assertEquals(List.of(2), fake.rerankBatchSizes());
+
+            fake.withMaxBatch(16);
+            Response<List<Double>> resp = scorer.scoreAll(segments("p-", 65), "find match");
+
+            assertEquals(2, fake.metadataCalls());
+            assertEquals(List.of(2, 64, 16, 16, 16, 16, 1), fake.rerankBatchSizes());
+            assertEquals(65, resp.content().size());
+            for (int i = 0; i < 65; i++) {
+                assertEquals(i * 0.5, resp.content().get(i), 1e-6, "index " + i);
+            }
+        }
+    }
+
+    @Test
+    void secondCapacityRefusalAfterTheRereadReachesTheCaller() throws Exception {
+        FakeInferenceService fake = new FakeInferenceService().withMaxBatch(64);
+        try (LoopbackGrpc grpc = LoopbackGrpc.start(fake);
+                TurboEmbedEmbeddingModel embedder = TurboEmbedEmbeddingModel.remote(
+                        GRPCInferenceServiceGrpc.newBlockingStub(grpc.channel()), "tiny-embed", 2)) {
+            assertEquals(2, embedder.embedAll(segments("seg-", 2)).content().size());
+            assertEquals(1, fake.metadataCalls());
+
+            // The re-read states 32, but the reloaded model takes only 16.
+            fake.withMaxBatch(16)
+                    .withCustomMetadataProperties(
+                            Map.of("session_info.max_batch", "32", "model_info.max_batch", "32"));
+            StatusRuntimeException err =
+                    assertThrows(StatusRuntimeException.class, () -> embedder.embedAll(segments("seg-", 65)));
+            assertEquals(Status.Code.OUT_OF_RANGE, err.getStatus().getCode());
+            assertTrue(err.getStatus().getDescription().contains("TURBO_E_CAPACITY"), err.getMessage());
+            assertEquals(2, fake.metadataCalls());
+            assertEquals(List.of(2, 64, 32), fake.embedBatchSizes());
+        }
+    }
+
+    @Test
+    void remoteCallsRefuseLocallyWhenTheServerStatesNoLimit() throws Exception {
+        FakeInferenceService unimplemented = new FakeInferenceService().withMaxBatch(2).withUnimplementedMetadata(true);
+        try (LoopbackGrpc grpc = LoopbackGrpc.start(unimplemented)) {
+            var stub = GRPCInferenceServiceGrpc.newBlockingStub(grpc.channel());
+            try (TurboEmbedEmbeddingModel embedder = TurboEmbedEmbeddingModel.remote(stub, "tiny-embed", 2);
+                    TurboEmbedScoringModel scorer = TurboEmbedScoringModel.remote(stub, "tiny-rerank")) {
+                IllegalStateException e =
+                        assertThrows(IllegalStateException.class, () -> embedder.embedAll(segments("seg-", 3)));
+                assertTrue(e.getMessage().contains("max_batch is unknown"), e.getMessage());
+                assertThrows(IllegalStateException.class, () -> scorer.scoreAll(segments("p-", 3), "find match"));
+                assertEquals(List.of(), unimplemented.embedBatchSizes());
+                assertEquals(List.of(), unimplemented.rerankBatchSizes());
+                assertEquals(2, unimplemented.metadataCalls());
+
+                // Nothing was cached, so the same models work once a limit is stated.
+                unimplemented.withUnimplementedMetadata(false);
+                assertEquals(3, embedder.embedAll(segments("seg-", 3)).content().size());
+                assertEquals(3, scorer.scoreAll(segments("p-", 3), "find match").content().size());
+                assertEquals(List.of(2, 1), unimplemented.embedBatchSizes());
+                assertEquals(List.of(2, 1), unimplemented.rerankBatchSizes());
+                assertEquals(4, unimplemented.metadataCalls());
+            }
+        }
+
+        FakeInferenceService noProperty =
+                new FakeInferenceService().withMaxBatch(2).withCustomMetadataProperties(Map.of());
+        try (LoopbackGrpc grpc = LoopbackGrpc.start(noProperty);
+                TurboEmbedEmbeddingModel embedder = TurboEmbedEmbeddingModel.remote(
+                        GRPCInferenceServiceGrpc.newBlockingStub(grpc.channel()), "tiny-embed", 2)) {
+            IllegalStateException e =
+                    assertThrows(IllegalStateException.class, () -> embedder.embedAll(segments("seg-", 3)));
+            assertTrue(e.getMessage().contains("max_batch is unknown"), e.getMessage());
+            assertEquals(List.of(), noProperty.embedBatchSizes());
+            assertEquals(1, noProperty.metadataCalls());
+
+            noProperty.withCustomMetadataProperties(null);
+            assertEquals(3, embedder.embedAll(segments("seg-", 3)).content().size());
+            assertEquals(List.of(2, 1), noProperty.embedBatchSizes());
+            assertEquals(2, noProperty.metadataCalls());
+        }
+    }
+
+    @Test
+    void remoteNonCapacityRefusalIsNotRetriedAndDoesNotRereadTheLimit() throws Exception {
+        FakeInferenceService fake = new FakeInferenceService().withMaxBatch(64);
+        try (LoopbackGrpc grpc = LoopbackGrpc.start(fake);
+                TurboEmbedScoringModel scorer = TurboEmbedScoringModel.remote(
+                        GRPCInferenceServiceGrpc.newBlockingStub(grpc.channel()), "tiny-rerank")) {
+            assertEquals(2, scorer.scoreAll(segments("p-", 2), "find match").content().size());
+            assertEquals(1, fake.metadataCalls());
+
+            List<TextSegment> refused = List.of(TextSegment.from("p-0"), TextSegment.from("refuse"), TextSegment.from("p-2"));
+            StatusRuntimeException err =
+                    assertThrows(StatusRuntimeException.class, () -> scorer.scoreAll(refused, "find match"));
+            assertEquals(Status.Code.INVALID_ARGUMENT, err.getStatus().getCode());
+            assertEquals(1, fake.metadataCalls());
+            assertEquals(List.of(2, 3), fake.rerankBatchSizes());
+        }
+    }
+
+    private static List<TextSegment> segments(String prefix, int count) {
+        List<TextSegment> out = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            out.add(TextSegment.from(prefix + i));
+        }
+        return out;
     }
 
     @Test
@@ -355,19 +588,18 @@ class TurboEmbedBatchingTest {
 
     @Test
     void rejectsInvalidBatchLimitsAndCrossBatchMismatches() throws Exception {
-        try (TurboEmbedEmbeddingModel badLocalEmbed =
-                        TurboEmbedEmbeddingModel.inProcess(new StubRerankSession(new float[0], 0) {
-                            @Override
-                            public float[][] embed(List<String> texts, ai.pipestream.turboembed.TurboEmbedOptions opts) {
-                                return new float[][] {{1.0f, 2.0f}};
-                            }
-                        });
-                TurboEmbedScoringModel badLocalScore =
-                        TurboEmbedScoringModel.inProcess(new StubRerankSession(new float[] {0.1f}, 0))) {
-            assertThrows(IllegalStateException.class, () -> badLocalEmbed.embedAll(List.of(TextSegment.from("a"))));
-            assertThrows(
-                    IllegalStateException.class, () -> badLocalScore.scoreAll(List.of(TextSegment.from("a")), "q"));
-        }
+        // A non-positive session read refuses at construction, so no local model holds it.
+        assertThrows(
+                IllegalStateException.class,
+                () -> TurboEmbedEmbeddingModel.inProcess(new StubRerankSession(new float[0], 0) {
+                    @Override
+                    public float[][] embed(List<String> texts, ai.pipestream.turboembed.TurboEmbedOptions opts) {
+                        return new float[][] {{1.0f, 2.0f}};
+                    }
+                }));
+        assertThrows(
+                IllegalStateException.class,
+                () -> TurboEmbedScoringModel.inProcess(new StubRerankSession(new float[] {0.1f}, 0)));
 
         FakeInferenceService badMeta =
                 new FakeInferenceService().withCustomMetadataProperties(Map.of("session_info.max_batch", "0"));

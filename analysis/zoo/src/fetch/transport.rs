@@ -46,7 +46,8 @@ pub trait Transport {
     /// of the file's address, at most [`most_bytes`] of it. For a file
     /// with further locations ([`File::locations`]), each is asked in
     /// order and the first whose bytes verify as the file is handed over,
-    /// unpacked; when none does, the error names what each one said.
+    /// unpacked; when none does, the error names each location and
+    /// what it said, the file's own address first.
     fn get_file(&self, artifact: &Artifact, file: &File) -> Result<Vec<u8>, String> {
         if file.also.is_empty() {
             return self.get(&file.url, most_bytes(file));
@@ -105,6 +106,23 @@ impl Transport for Offline {
     }
 }
 
+/// How long resolving a host name and connecting may each take, TLS
+/// included: thirty seconds. The resolve bound is set on its own, because
+/// the connect budget in `ureq` starts only after the host name is
+/// resolved; the connect value then bounds trying the resolved addresses
+/// and finishing any proxy and TLS handshake. A refused host still fails
+/// at once.
+#[cfg(feature = "http")]
+pub const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// How long one read may wait for more bytes: sixty seconds. Each read
+/// starts the limit again, so a large file on a slow link still completes
+/// while it keeps arriving, and a host that sends nothing fails. The bound
+/// is per resolve, per connect and per read only, so no whole transfer
+/// limit is set.
+#[cfg(feature = "http")]
+pub const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// HTTPS through `ureq`. Redirects the server issues are followed, up to
 /// 10, over HTTPS only: a redirect to a plain `http://` address is an
 /// error. Where a redirect leads is not checked against the index (a
@@ -115,7 +133,9 @@ impl Transport for Offline {
 /// body without holding all of it. Asks for the bytes unencoded
 /// (`Accept-Encoding: identity`); a server that encodes them anyway may
 /// have them decoded on the way, and the zoo keeps those when they verify
-/// as the file ([`unpack`]).
+/// as the file ([`unpack`]). Resolving a host name and connecting are
+/// each bounded by [`CONNECT_TIMEOUT`] and each read by [`READ_TIMEOUT`],
+/// with no limit on a whole transfer.
 #[cfg(feature = "http")]
 pub struct Http {
     agent: ureq::Agent,
@@ -209,41 +229,53 @@ impl<T: Transport> Transport for Mirror<T> {
 }
 
 /// One GET through `agent`, reading at most `size` and one byte more.
+/// The error keeps `ureq`'s own wording: the zoo names `url` when it wraps
+/// the error, so the address is not added here as well.
 #[cfg(feature = "http")]
 fn read(agent: &ureq::Agent, url: &str, size: u64) -> Result<Vec<u8>, String> {
-    let mut resp = agent.get(url).call().map_err(|e| e.to_string())?;
-    resp.body_mut().with_config().limit(size.saturating_add(1)).read_to_vec().map_err(|e| e.to_string())
+    let fail = |e: ureq::Error| e.to_string();
+    let mut resp = agent.get(url).call().map_err(fail)?;
+    resp.body_mut().with_config().limit(size.saturating_add(1)).read_to_vec().map_err(fail)
 }
 
-/// How long resolving a host and connecting to it may each take, TLS
-/// included.
+/// Shared settings for bundle, eval and the zoo's HTTP, Drive, OCI, S3
+/// and OAuth agents. Start with at most 10 redirects, [`CONNECT_TIMEOUT`]
+/// and [`READ_TIMEOUT`], leaving encoding and whole-transfer limits to
+/// each caller.
 #[cfg(feature = "http")]
-pub const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
-
-/// How long one read may wait for bytes. A host that stops sending fails
-/// after it; one that keeps sending, however slowly, does not.
-#[cfg(feature = "http")]
-pub const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
-
-/// `ureq`'s defaults with at most 10 redirects followed, the bytes asked
-/// for unencoded, and [`CONNECT_TIMEOUT`] and [`READ_TIMEOUT`].
-#[cfg(feature = "http")]
-fn config() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
-    config_with(CONNECT_TIMEOUT, READ_TIMEOUT)
+pub fn agent_config() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
+    agent_config_with(CONNECT_TIMEOUT, READ_TIMEOUT)
 }
 
-/// [`config`] with other timeouts.
+/// [`agent_config`] with custom connect and per-read timeouts.
 #[cfg(feature = "http")]
-fn config_with(
+pub fn agent_config_with(
     connect: std::time::Duration,
-    read: std::time::Duration,
+    per_read: std::time::Duration,
 ) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
     ureq::Agent::config_builder()
         .max_redirects(10)
-        .accept_encoding("identity")
         .timeout_resolve(Some(connect))
         .timeout_connect(Some(connect))
-        .timeout_per_read(Some(read))
+        .timeout_per_read(Some(per_read))
+}
+
+/// `ureq`'s defaults with at most 10 redirects followed, the bytes asked
+/// for unencoded, and [`CONNECT_TIMEOUT`] and [`READ_TIMEOUT`]. No whole
+/// transfer limit is set.
+#[cfg(feature = "http")]
+fn config() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
+    config_with_timeouts(CONNECT_TIMEOUT, READ_TIMEOUT)
+}
+
+/// [`config`] with other timeouts, so a test can use short ones. The other
+/// fetch transports build on it too, so they share the same bounds.
+#[cfg(feature = "http")]
+pub(super) fn config_with_timeouts(
+    connect: std::time::Duration,
+    per_read: std::time::Duration,
+) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
+    agent_config_with(connect, per_read).accept_encoding("identity")
 }
 
 /// The default agent [`Http::new`] shares: [`config`], with every request
@@ -256,12 +288,16 @@ fn default_agent() -> &'static ureq::Agent {
 
 #[cfg(all(test, feature = "http"))]
 mod tests {
-    use std::io::{BufRead, BufReader, Write};
+    use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
 
     use std::str::FromStr;
 
-    use super::{CONNECT_TIMEOUT, Http, Mirror, READ_TIMEOUT, Transport, config, config_with, default_agent, read};
+    use super::{
+        CONNECT_TIMEOUT, Http, Mirror, READ_TIMEOUT, Transport, config, config_with_timeouts, default_agent, read,
+    };
     use crate::fetch::Zoo;
     use crate::{Acceptances, Index, Policy, Sha256, Sha512, Url, UserId};
 
@@ -334,6 +370,117 @@ mod tests {
         assert!(default_agent().config().https_only());
         assert_eq!(default_agent().config().max_redirects(), 10);
         assert!(format!("{:?}", default_agent().config().accept_encoding()).contains("identity"));
+        assert_eq!(default_agent().config().timeouts().resolve, Some(CONNECT_TIMEOUT));
+        assert_eq!(default_agent().config().timeouts().connect, Some(CONNECT_TIMEOUT));
+        assert_eq!(default_agent().config().timeout_per_read(), Some(READ_TIMEOUT));
+        // No whole transfer limit, so a slow trickle can still complete.
+        assert_eq!(default_agent().config().timeouts().global, None);
+        assert_eq!(default_agent().config().timeouts().recv_body, None);
+    }
+
+    #[test]
+    fn a_server_that_sends_nothing_fails_within_the_read_limit_and_leaves_no_file() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = format!("http://{}/hello.txt", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            // Send nothing, and hold the connection until the client gives up.
+            while matches!(conn.read(&mut buf), Ok(n) if n > 0) {}
+        });
+        let json = format!(
+            r#"{{"zoo_version": 1, "artifacts": [{{"id": "hello", "kind": "KIND_LEXICON", "format": "FORMAT_TEXT",
+              "version": "1", "license": "Apache-2.0", "license_terms": "https://example.org/LICENSE",
+              "trained_on": [], "class": "CLASS_PERMISSIVE", "attribution": "Example attribution.",
+              "files": [{{"path": "hello.txt", "url": "https://example.org/hello.txt", "size": {}, "sha256": "{}",
+                "sha512": "{}"}}]}}]}}"#,
+            HELLO.len(),
+            Sha256::of(HELLO),
+            Sha512::of(HELLO)
+        );
+        let dir =
+            turbo_scratch::Scratch::at(std::env::temp_dir().join(format!("turbo-zoo-silent-{}", std::process::id())));
+        let cache = dir.to_path_buf();
+        let at = addr.clone();
+        let (tx, rx) = mpsc::channel();
+        // The fetch runs on its own thread with a test bound, so a missing
+        // read timeout fails this test instead of hanging it.
+        std::thread::spawn(move || {
+            let agent = config_with_timeouts(Duration::from_secs(5), Duration::from_millis(200)).build().into();
+            let local = Local(agent, at);
+            let zoo = Zoo::new(Index::parse(json.as_bytes()).unwrap(), cache, Policy::default(), &local);
+            let user: UserId = "alice".parse().unwrap();
+            let _ = tx.send(zoo.fetch("hello", &user, &Acceptances::default()).map(|_| ()).map_err(|e| e.to_string()));
+        });
+        let start = Instant::now();
+        let got = rx.recv_timeout(Duration::from_secs(10)).expect("the fetch ends within the test bound");
+        let took = start.elapsed();
+        server.join().unwrap();
+        let err = got.unwrap_err();
+        assert!(took < Duration::from_secs(5), "took {took:?}: {err}");
+        assert!(err.contains("https://example.org/hello.txt"), "{err}");
+        assert_eq!(err.matches("https://example.org/hello.txt").count(), 1, "{err}");
+        assert!(err.contains("timeout"), "{err}");
+        assert!(!dir.join("hello/hello.txt").exists());
+        assert_eq!(std::fs::read_dir(dir.join("hello")).unwrap().count(), 0);
+    }
+
+    /// The raw `read()` error is what the zoo wraps as `GET {url}: {message}`, so
+    /// it must name no address of its own: the wrapper already names the
+    /// request URL once, and a `read()` that named it as well would double
+    /// it. The silent server above answers through `Local`, which hands
+    /// `read()` the loopback address, so only a direct `read()` call sees
+    /// the same URL string `Http::get` passes.
+    #[test]
+    fn a_silent_server_read_error_names_no_address_and_names_the_timeout() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = format!("http://{}/hello.txt", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            // Send nothing, and hold the connection until the client gives up.
+            while matches!(conn.read(&mut buf), Ok(n) if n > 0) {}
+        });
+        let agent = config_with_timeouts(Duration::from_secs(5), Duration::from_millis(200)).build().into();
+        let start = Instant::now();
+        let err = read(&agent, &addr, HELLO.len() as u64).unwrap_err();
+        let took = start.elapsed();
+        server.join().unwrap();
+        assert!(took < Duration::from_secs(5), "took {took:?}: {err}");
+        assert!(err.contains("timeout"), "{err}");
+        assert!(!err.contains(&addr), "{err}");
+        assert!(!err.contains("127.0.0.1"), "{err}");
+    }
+
+    #[test]
+    fn a_slow_trickle_longer_than_the_read_limit_still_completes() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = format!("http://{}/hello.txt", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            for line in BufReader::new(conn.try_clone().unwrap()).lines() {
+                if line.unwrap().is_empty() {
+                    break;
+                }
+            }
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", HELLO.len());
+            conn.write_all(head.as_bytes()).unwrap();
+            // One byte every 50 ms: each gap is inside the 200 ms read
+            // limit, and the whole body takes far longer than it.
+            for byte in HELLO {
+                conn.write_all(&[*byte]).unwrap();
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let agent = config_with_timeouts(Duration::from_secs(5), Duration::from_millis(200)).build().into();
+        let local = Local(agent, addr);
+        let url = Url::from_str("https://example.org/hello.txt").unwrap();
+        let start = Instant::now();
+        let got = local.get(&url, HELLO.len() as u64).unwrap();
+        let took = start.elapsed();
+        server.join().unwrap();
+        assert_eq!(got, HELLO);
+        assert!(took > Duration::from_millis(600), "took {took:?}");
     }
 
     #[test]
@@ -347,27 +494,6 @@ mod tests {
         }
         assert_eq!(default_agent().config().timeouts().per_call, None);
         assert_eq!(limited.agent.config().timeouts().per_call, Some(std::time::Duration::from_secs(5)));
-    }
-
-    #[test]
-    fn a_host_that_accepts_and_then_sends_nothing_fails_at_the_read_timeout() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = format!("http://{}/stalled", listener.local_addr().unwrap());
-        // Reads the request, then holds the connection open without a reply
-        // for longer than the test allows. Not joined: it outlives the test.
-        std::thread::spawn(move || {
-            let (conn, _) = listener.accept().unwrap();
-            let mut lines = BufReader::new(conn.try_clone().unwrap()).lines();
-            while lines.next().is_some_and(|l| !l.unwrap().is_empty()) {}
-            std::thread::sleep(std::time::Duration::from_secs(10));
-            drop(conn);
-        });
-        let agent: ureq::Agent =
-            config_with(std::time::Duration::from_secs(5), std::time::Duration::from_millis(300)).build().into();
-        let started = std::time::Instant::now();
-        let e = read(&agent, &addr, 10).unwrap_err();
-        assert!(started.elapsed() < std::time::Duration::from_secs(5), "waited {:?}: {e}", started.elapsed());
-        assert!(e.to_ascii_lowercase().contains("timeout"), "{e}");
     }
 
     #[test]
@@ -432,4 +558,6 @@ czkEzHeFhYU=\n\
         assert!(Mirror::new("https://mirror.internal/zoo#", super::Offline).is_err());
         assert!(Mirror::new("https://mirror.internal/zoo%3Ftenant=x%23part", super::Offline).is_ok());
     }
+
+    mod every_location;
 }

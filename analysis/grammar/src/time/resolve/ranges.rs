@@ -119,6 +119,8 @@ fn coarse(g: TimeGrain) -> bool {
     matches!(g, TimeGrain::Month | TimeGrain::Quarter | TimeGrain::Half | TimeGrain::Year)
 }
 
+mod moved_days;
+
 fn between(
     start: &Point,
     se: Edge,
@@ -127,7 +129,7 @@ fn between(
     now: DateTime,
 ) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
     if !start.shift.is_zero() || !end.shift.is_zero() {
-        return clock_range(start, end, now);
+        return moved_days::moved_day_range(start, se, end, ee, now).or_else(|| clock_range(start, end, now));
     }
     if let (Some(cs), Some(ce)) = (date_choice(start, now), date_choice(end, now)) {
         let gs = if start.time == TimeOfDay::Now { TimeGrain::Day } else { start.date.grain()? };
@@ -287,11 +289,11 @@ fn clock_of(p: &Point) -> Option<Clock> {
     }
 }
 
-/// The next day's form of a date's TIMEX3 value, for a range that ends
-/// after midnight.
+/// The end day's form of a date's TIMEX3 value, when a range crosses
+/// midnight.
 fn next_day(t: TimexDate, d: Date) -> TimexDate {
     match t {
-        TimexDate::Weekday(w) => TimexDate::Weekday(w % 7 + 1),
+        TimexDate::Weekday(_) => TimexDate::Weekday(d.day_of_week()),
         TimexDate::Ymd { year: TimexYear::Any, .. } => {
             TimexDate::Ymd { year: TimexYear::Any, month: Some(d.month()), day: Some(d.day()) }
         }
@@ -399,6 +401,9 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
     let grain = super::points::grain(start)?;
     match (start.date, start.time) {
         (DateSpec::None, TimeOfDay::Clock(c)) => {
+            if has_working_days(length) {
+                return None;
+            }
             let (hours, n) = c.hours();
             let mut out = Vec::new();
             for (k, &h) in hours[..n].iter().enumerate() {
@@ -475,9 +480,13 @@ fn business_days(from: Date, n: i32) -> Option<(Date, Date)> {
     }
 }
 
+fn has_working_days(length: &Duration) -> bool {
+    length.parts().iter().any(|(unit, _)| matches!(unit, Unit::BusinessDay | Unit::Weekday))
+}
+
 // Relative clock ranges require a duration without a working-day count.
 fn shift_relative_clock_range(now: DateTime, length: &Duration) -> Option<DateTime> {
-    if length.parts().iter().any(|(unit, _)| matches!(unit, Unit::BusinessDay | Unit::Weekday)) {
+    if has_working_days(length) {
         return None;
     }
     shift(now, length)

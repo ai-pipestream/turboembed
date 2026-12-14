@@ -9,6 +9,7 @@ import inference.OpenInferenceGrpc.ModelInferRequest;
 import inference.OpenInferenceGrpc.ModelInferRequest.InferInputTensor;
 import inference.OpenInferenceGrpc.ModelInferResponse;
 import inference.OpenInferenceGrpc.ModelInferResponse.InferOutputTensor;
+import io.grpc.StatusRuntimeException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -17,8 +18,8 @@ import java.util.Objects;
 
 /**
  * Cross-encoder passage reranker bean backed by in-process {@link TurboSession} or remote
- * {@code turbo-kserve}. More passages than the model's {@code max_batch} are scored in runs the
- * model takes, and the scores come back in passage order.
+ * {@code turbo-kserve}. More passages than one run takes are scored in runs of the session's or
+ * the server's {@code max_batch}, and the scores come back in passage order.
  */
 public final class TurboEmbedReranker implements AutoCloseable {
     private final TurboSession session;
@@ -46,7 +47,7 @@ public final class TurboEmbedReranker implements AutoCloseable {
         this.remoteLimit = remoteLimit;
     }
 
-    /** Creates an in-process reranker over {@code session}, opened at the model's shape. */
+    /** Creates an in-process reranker over {@code session}: runs are cut at the session's own {@code sessionMaxBatch()}. */
     public static TurboEmbedReranker inProcess(
             TurboSession session, TurboRerankOptions options, boolean ownsSession) {
         return inProcess(session, options, ownsSession, null);
@@ -54,18 +55,22 @@ public final class TurboEmbedReranker implements AutoCloseable {
 
     /**
      * Creates an in-process reranker over {@code session}. A non-null {@code maxBatch} is the
-     * {@code maxBatch} the session was opened with, positive and at most the model's. Null means
-     * the model's.
+     * {@code maxBatch} the session was opened with, positive and at most the session's {@code
+     * sessionMaxBatch()} and the model's. Null means the session's own {@code sessionMaxBatch()},
+     * which a {@code withShape} session may have opened narrower than the model's.
      */
     public static TurboEmbedReranker inProcess(
             TurboSession session, TurboRerankOptions options, boolean ownsSession, Integer maxBatch) {
         Objects.requireNonNull(session, "session");
         Objects.requireNonNull(options, "options");
-        int limit = BatchSupport.inProcessLimit(session.modelInfo(), maxBatch);
+        int limit = BatchSupport.inProcessLimit(session.modelInfo(), session.sessionMaxBatch(), maxBatch);
         return new TurboEmbedReranker(session, options, ownsSession, null, null, limit, null);
     }
 
-    /** Creates a remote reranker; the model's {@code max_batch} is read from {@code ModelMetadata} once. */
+    /**
+     * Creates a remote reranker; its {@code max_batch} is read from {@code ModelMetadata} and
+     * re-read once on a capacity refusal.
+     */
     public static TurboEmbedReranker remote(GRPCInferenceServiceBlockingStub stub, String modelName) {
         return remote(stub, modelName, null);
     }
@@ -98,14 +103,35 @@ public final class TurboEmbedReranker implements AutoCloseable {
         }
         float[] scores = new float[passages.size()];
         int filled = 0;
-        for (List<String> run : BatchSupport.runs(passages, batchLimit(passages.size()))) {
-            float[] runScores = session != null ? session.rerank(query, run, options) : rerankRemote(query, run);
+        int limit = batchLimit(passages.size());
+        boolean rereadDone = false;
+        for (int start = 0; start < passages.size(); ) {
+            List<String> run = passages.subList(start, Math.min(passages.size(), start + limit));
+            float[] runScores;
+            try {
+                runScores = session != null ? session.rerank(query, run, options) : rerankRemote(query, run);
+            } catch (StatusRuntimeException e) {
+                // A server-read limit may be stale after a narrower reload: re-read it once
+                // and retry this run cut to the new limit. A second refusal reaches the caller.
+                if (session != null || rereadDone || run.size() <= 1 || !remoteLimit.canReread()
+                        || !BatchSupport.isCapacityRefusal(e)) {
+                    throw e;
+                }
+                rereadDone = true;
+                int fresh = remoteLimit.reread();
+                if (fresh >= run.size()) {
+                    throw e;
+                }
+                limit = fresh;
+                continue;
+            }
             if (runScores == null || runScores.length != run.size()) {
                 throw new IllegalStateException("rerank returned " + (runScores == null ? "no" : runScores.length)
                         + " scores for " + run.size() + " passages");
             }
             System.arraycopy(runScores, 0, scores, filled, runScores.length);
             filled += runScores.length;
+            start += run.size();
         }
         return scores;
     }

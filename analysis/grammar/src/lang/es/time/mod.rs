@@ -17,6 +17,8 @@ mod set;
 
 use std::sync::OnceLock;
 
+use lexicon::COUNTED_HOURS;
+
 use crate::engine::{Ctx, Dim, Grammar, Item, Kind, Lexicon, Node, NumeralStyle, Output, Rule, WordForms};
 
 pub(crate) use crate::lang::en::time::{ABBR, AMBIG, PLURAL, SHORT, TONIGHT};
@@ -72,12 +74,12 @@ pub(crate) const MODED: Dim = Dim(NUMBER_DIMS + 38);
 pub(crate) const SEP: Dim = Dim(NUMBER_DIMS + 39);
 /// The kind of a year: `fiscal`, `escolar`, `calendario`.
 pub(crate) const KIND: Dim = Dim(NUMBER_DIMS + 40);
-/// A `DPOINT` or `TPOINT` that may take an article: a bound after `de`,
-/// `entre` or a connector, as in `entre el 1 de diciembre y el 4 de
-/// febrero`.
+/// Date and clock bounds with optional articles, as in `entre el 1 de diciembre y el 4 de febrero`.
 pub(crate) const ADPOINT: Dim = Dim(NUMBER_DIMS + 41);
 pub(crate) const ATPOINT: Dim = Dim(NUMBER_DIMS + 42);
-const DIMS: u16 = NUMBER_DIMS + 43;
+/// Only `la` and `las` introduce an hour written as a bare number.
+const HOUR_ART: Dim = Dim(NUMBER_DIMS + 43);
+const DIMS: u16 = NUMBER_DIMS + 44;
 
 /// The dims whose values are times.
 const TIME_OUTPUT: [Dim; 17] =
@@ -162,6 +164,14 @@ impl Grammar for SpanishTimes {
         dim == LRANGE
     }
 
+    fn reserve_time(&self, parser: &crate::engine::Parser, id: u32, ctx: &Ctx<'_>) -> Option<u32> {
+        date::reservation(parser, id, ctx, self.query)
+    }
+
+    fn split_time(&self, parser: &crate::engine::Parser, id: u32, end: u32) -> Option<[crate::engine::Mention; 2]> {
+        if self.query { date::split_range(parser, id, end) } else { None }
+    }
+
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
         output == Output::Time && keep(self.rules(), node, ctx)
     }
@@ -237,6 +247,13 @@ fn por_favor(ctx: &Ctx<'_>, noun: usize) -> bool {
     noun + 1 < ctx.lexed.len() && ctx.word(noun) == "por" && ctx.word(noun + 1) == "favor"
 }
 
+/// Whether a percent starts at `at`: `%`, `por ciento` or `por cien`.
+pub(super) fn percent_at(ctx: &Ctx<'_>, at: usize) -> bool {
+    at < ctx.lexed.len()
+        && (ctx.word(at) == "%"
+            || (ctx.word(at) == "por" && at + 1 < ctx.lexed.len() && matches!(ctx.word(at + 1), "ciento" | "cien")))
+}
+
 /// A bare hour at the end of a date, a part of the day, or a set stands
 /// when nothing counts it: `hoy a las dos`, not `hoy a las dos personas`
 /// or `hoy a las 3 por ciento`.
@@ -255,9 +272,6 @@ fn bare_hour_stands(ctx: &Ctx<'_>) -> bool {
 /// (`<td>`) compares nothing, as in
 /// [`crate::lang::en::time::sign_in_operator`].
 fn symbolic_bare_allowed(ctx: &Ctx<'_>, article: usize) -> bool {
-    if ctx.after().is_some_and(|noun| ctx.word(noun) == "%") {
-        return false;
-    }
     let Some(sign) = article.checked_sub(1) else { return true };
     let first = match ctx.word(sign) {
         "<" | ">" | "\u{2264}" | "\u{2265}" | "\u{2a7d}" | "\u{2a7e}" => sign,
@@ -286,6 +300,10 @@ fn symbolic_bare_allowed(ctx: &Ctx<'_>, article: usize) -> bool {
     {
         return true;
     }
+    // An exact `por favor` tail ends the clause as punctuation does.
+    if por_favor(ctx, end) {
+        end += 2;
+    }
     let tail = ctx.text[ctx.lexeme(end - 1).end as usize..].trim_start();
     let mut chars = tail.chars();
     match chars.next() {
@@ -302,24 +320,6 @@ fn rule_name(rules: &[Rule], node: &Node) -> &'static str {
 /// Words that make an ambiguous month or weekday a time: `hasta mar`,
 /// but `el mar` is the sea.
 const CUES: &[&str] = &["desde", "hasta", "este", "proximo", "cada"];
-
-/// Words after `a las 14 horas` that make the hours a count: from an event
-/// (`de nacer`, `del ingreso`, `tras la dosis`), per day (`diarias`) or in
-/// a row (`seguidas`).
-const COUNTED_HOURS: &[&str] = &[
-    "de",
-    "del",
-    "tras",
-    "desde",
-    "anterior",
-    "anteriores",
-    "posterior",
-    "posteriores",
-    "contadas",
-    "transcurridas",
-    "diarias",
-    "seguidas",
-];
 
 /// A relative adjective takes its anchor from the following event in
 /// `anteriores a la cirugía` and `siguientes al parto`.
@@ -467,12 +467,22 @@ fn ends_reading(ctx: &Ctx<'_>, i: usize) -> bool {
 /// mañana fue fría`.
 const MORNING_CUES: &[&str] = &["la", "una", "esta", "esa", "cada", "toda", "buena", "misma"];
 
-fn starts_ambiguous(ctx: &Ctx<'_>, dim: Dim) -> bool {
-    SPANISH_TIMES.lexicon().lookup(ctx.word(ctx.start)).iter().any(|e| e.dim == dim && e.flags & AMBIG != 0)
-}
-
 /// Whether a candidate stands as a mention in its context.
 fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
+    // Two times on either side of a paragraph break are no single
+    // mention, as in the English keep.
+    if ctx.has_paragraph_break() {
+        return false;
+    }
+    // The lexeme stream hides a skipped web-address chunk, but a match
+    // spanning it would surface the address, so it joins no two times.
+    if ctx.has_skipped_address() {
+        return false;
+    }
+    // A cue does not rescue a fully invalid ISO date (`desde 2026-13-01`).
+    if range::cued_invalid_iso(ctx, node) {
+        return false;
+    }
     let before = ctx.before().map(|p| ctx.word(p));
     let after = ctx.after().map(|a| ctx.word(a));
     // Not inside a run of numbers joined by hyphens or slashes: a phone
@@ -515,7 +525,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         // `el día 18`, `el 4.º`.
         "dom_ordinal" | "date_dom" => before == Some("el"),
         "monthd_month" | "wd" | "date_wd" => {
-            !starts_ambiguous(ctx, MONTH) && !starts_ambiguous(ctx, WEEKDAY)
+            !lexicon::starts_ambiguous(ctx, MONTH) && !lexicon::starts_ambiguous(ctx, WEEKDAY)
                 || before.is_some_and(|b| CUES.contains(&b))
         }
         "date_dayword" => !(ctx.word(ctx.start) == "mañana" && before.is_some_and(|b| MORNING_CUES.contains(&b))),

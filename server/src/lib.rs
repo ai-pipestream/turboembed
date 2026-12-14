@@ -5,9 +5,10 @@
 //! the catalog and ProjectChunks, every other call UNIMPLEMENTED.
 
 // The light build compiles the modules both builds share whole, and what
-// only a full-only call reaches in them is unused there. The full build
-// keeps these lints, so nothing unused in both goes unseen.
-#![cfg_attr(not(feature = "full"), allow(dead_code, unused_imports, unused_variables))]
+// only a full-only call reaches in them is unused there. Each such module
+// carries an allow for the light build alone, so a module with no
+// full-only half (`lite`, `config`, `edge` and the rest) is linted in full
+// by the light lane, and the full build keeps these lints everywhere.
 
 #[cfg(feature = "full")]
 pub mod analysis;
@@ -46,16 +47,19 @@ pub mod progressive;
 mod reflection;
 #[cfg(feature = "full")]
 pub mod release;
+mod reload;
 /// The value forms the disclosure decision names, all the light build
 /// keeps of the release.
 #[cfg(not(feature = "full"))]
 pub mod release {
+    #[allow(dead_code)]
     pub mod caps;
 }
 pub mod results;
 pub mod runtime_log;
 #[cfg(feature = "full")]
 pub mod search;
+mod shutdown;
 #[cfg(feature = "full")]
 pub mod sink;
 pub mod state;
@@ -70,6 +74,7 @@ pub mod vocabulary;
 
 pub use crate::auth::AuthConfig;
 pub use crate::priority::{MAX_INTERACTIVE_BURST, MAX_QUEUE_DEPTH, PRIORITY_HEADER, Priority};
+pub use crate::reload::Reloaded;
 pub use crate::state::Held;
 pub use crate::tls::TlsConfig;
 
@@ -77,6 +82,7 @@ pub use crate::tls::TlsConfig;
 pub mod proto;
 
 use std::net::SocketAddr;
+#[cfg(feature = "full")]
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -99,7 +105,7 @@ use crate::proto::training::turbo_training_service_server::TurboTrainingServiceS
 #[cfg(feature = "full")]
 use crate::proto::vocabulary::turbo_vocabulary_service_server::TurboVocabularyServiceServer;
 #[cfg(feature = "full")]
-use crate::sink::{SinkConfig, SinkForwarder, SinkReceiver, SinkStats};
+use crate::sink::{SinkConfig, SinkForwarder, SinkReceiver};
 use crate::state::State;
 
 /// How long [`Server::stop`] waits for calls in flight before cutting them.
@@ -207,6 +213,8 @@ pub struct Serve {
     /// has checked each against the loaded models.
     #[cfg(feature = "full")]
     pub profiles: Vec<config::ProfileConfig>,
+    /// The `--config` file a reload reads again (SIGHUP, ReloadConfig).
+    pub reload: Option<config::Reload>,
 }
 
 impl Server {
@@ -272,6 +280,7 @@ impl Server {
         let (tracer, tracer_handle) = otel::Tracer::start_configured(serve.otlp.clone())?;
         let state = State::new(names, models)
             .with_batching(serve.batching.clone())
+            .with_reload(serve.reload.clone(), serve.catalog.clone())
             .with_methods(capabilities::methods(sink_served))
             .with_tracer(tracer);
         #[cfg(feature = "full")]
@@ -475,6 +484,7 @@ impl Server {
             state.load()?;
             #[cfg(feature = "full")]
             state.profiles.check_pending(&state)?;
+            state.mark_started();
             Ok(())
         })
         .await
@@ -529,65 +539,4 @@ impl Server {
     pub fn drain(&self) {
         self.state.drain();
     }
-
-    /// Stops answering and waits for the server to finish, up to
-    /// [`STOP_GRACE`], then for the documents queued for the sink, up to
-    /// 10 seconds. See [`Self::stop_within`].
-    pub async fn stop(self) {
-        self.stop_within(STOP_GRACE).await;
-    }
-
-    /// [`Self::stop`] with the wait for calls in flight given: every open
-    /// watch ends at once, and a call still open after `grace` (a stream
-    /// its caller never closes) is cut. Answers whether every call ended
-    /// by itself.
-    pub async fn stop_within(self, grace: std::time::Duration) -> bool {
-        self.stop_reporting(grace).await.clean
-    }
-
-    /// [`Self::stop_within`], answering with the sink forwarder's final
-    /// counts as well: what the stop left unsent is in them (#2513).
-    pub async fn stop_reporting(mut self, grace: std::time::Duration) -> Stopped {
-        self.state.shutdown();
-        #[cfg(feature = "full")]
-        self.search_registry.stopping.send_replace(true);
-        if let Some(s) = self.stop.take() {
-            let _ = s.send(());
-        }
-        if let Some(s) = self.metrics_stop.take() {
-            let _ = s.send(());
-        }
-        if let Some(h) = &mut self.http {
-            h.close();
-        }
-        let mut clean = tokio::time::timeout(grace, &mut self.task).await.is_ok();
-        if !clean {
-            self.task.abort();
-            let _ = (&mut self.task).await;
-        }
-        if let Some(h) = self.http.take() {
-            clean &= h.finish(grace).await;
-        }
-        if let Some(m) = self.metrics_task.take() {
-            let _ = m.await;
-        }
-        #[cfg(feature = "full")]
-        let sink = self.close_sink(std::time::Duration::from_secs(10)).await;
-        otel::TracerHandle::finish_after(self.tracer.take(), self).await;
-        Stopped {
-            clean,
-            #[cfg(feature = "full")]
-            sink,
-        }
-    }
-}
-
-/// How a server stopped.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Stopped {
-    /// Whether every call ended by itself within the grace.
-    pub clean: bool,
-    /// The sink forwarder's final counts; `None` without a sink.
-    #[cfg(feature = "full")]
-    pub sink: Option<SinkStats>,
 }

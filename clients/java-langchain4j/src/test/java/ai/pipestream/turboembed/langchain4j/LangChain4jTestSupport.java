@@ -280,6 +280,11 @@ final class LangChain4jTestSupport {
         }
 
         @Override
+        public int sessionMaxBatch() {
+            return maxBatch;
+        }
+
+        @Override
         public boolean isClosed() {
             return closed;
         }
@@ -521,6 +526,8 @@ final class LangChain4jTestSupport {
                 return;
             }
             int passageCount = passages.getContents().getBytesContentsCount();
+            // Record what was sent before any refusal, so refused runs stay visible.
+            rerankBatchSizes.add(passageCount);
             for (ByteString passage : passages.getContents().getBytesContentsList()) {
                 if ("refuse".equals(passage.toStringUtf8())) {
                     responseObserver.onError(Status.INVALID_ARGUMENT
@@ -535,7 +542,6 @@ final class LangChain4jTestSupport {
                         .asRuntimeException());
                 return;
             }
-            rerankBatchSizes.add(passageCount);
             float[] scoreValues = new float[passageCount];
             if (rerankScoreEncoder != null) {
                 for (int i = 0; i < passageCount; i++) {
@@ -592,6 +598,8 @@ final class LangChain4jTestSupport {
                 return;
             }
             int requestedRows = request.getInputs(0).getContents().getBytesContentsCount();
+            // Record what was sent before any refusal, so refused runs stay visible.
+            embedBatchSizes.add(requestedRows);
             if (requestedRows > maxBatch) {
                 responseObserver.onError(Status.OUT_OF_RANGE
                         .withDescription(
@@ -600,7 +608,6 @@ final class LangChain4jTestSupport {
                         .asRuntimeException());
                 return;
             }
-            embedBatchSizes.add(requestedRows);
 
             int rows;
             int dim;

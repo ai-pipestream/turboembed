@@ -41,18 +41,34 @@ not by rows. Each embedding keeps its input index, and a remote call's
 token usage is the sum of its runs' `input_tokens`.
 
 The limit is, in order: `max-batch` (or `rerank-max-batch`) when set;
-in process, the bundle's `max_batch`; remote, the server's
+in process, the session's own `sessionMaxBatch()`; remote, the server's
 `session_info.max_batch` (else `model_info.max_batch`) from
-`ModelMetadata`, read once on the first call of more than one input. That
-first call therefore makes a `ModelMetadata` RPC before its `ModelInfer`,
-and a metadata failure other than `UNIMPLEMENTED` (an unavailable server,
-a gateway that routes only `ModelInfer`) fails it; set `max-batch` (or
-`rerank-max-batch`) to skip the RPC. A server without `ModelMetadata`,
-or whose metadata states no limit, refuses the call rather than sending
-it unsplit. A session
-you open yourself with `TurboSessionOptions.withShape` takes its
-`maxBatch` through the `inProcess(..., maxBatch)` factories, since
-`TurboSession.modelInfo()` reports the model's limit.
+`ModelMetadata`, read on the first call of more than one input and kept.
+That first call therefore makes a `ModelMetadata` RPC before its
+`ModelInfer`, and a metadata failure (an unavailable server, a gateway
+that routes only `ModelInfer`) fails it; set `max-batch` (or
+`rerank-max-batch`) to skip the RPC. A single input never costs a
+`ModelMetadata` RPC.
+
+If the server states no limit, because `ModelMetadata` is
+`UNIMPLEMENTED` or because neither property is present, the client
+refuses the multi-input call locally with an `IllegalStateException`
+and sends no `ModelInfer`. `UNIMPLEMENTED` fails like any other missing
+limit. Nothing is cached, so a later call can succeed once the server
+states a limit. If a run meets a capacity refusal (`OUT_OF_RANGE`
+carrying `TURBO_E_CAPACITY`) and the limit came from the server, the
+client forgets the cached limit, reads `ModelMetadata` once more, and
+retries that run cut to the new limit, so a model reloaded narrower
+under the same name keeps working without a restart. A second capacity
+refusal after that re-read reaches the caller. A configured `max-batch`
+is never re-read and never retried, so a configured limit over the
+server's still fails. The LangChain4j module batches the same way.
+
+A session you open yourself with `TurboSessionOptions.withShape` takes
+its `maxBatch` through the `inProcess(..., maxBatch)` factories, since
+`TurboSession.modelInfo()` reports the model's limit: the factory refuses
+a non-positive value and one over the session's `sessionMaxBatch()` (or
+the model's) at construction.
 
 ## Testing
 

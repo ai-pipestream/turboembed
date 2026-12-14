@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use serde::Deserialize;
 
 use super::oauth::Renewing;
-use super::transport::{Transport, origin};
+use super::transport::{CONNECT_TIMEOUT, READ_TIMEOUT, Transport, config_with_timeouts, origin};
 use crate::index::{Artifact, File, Url};
 
 /// The Drive API's own address.
@@ -124,11 +124,10 @@ impl GoogleDrive {
         if secret.is_empty() || !secret.bytes().all(|b| b.is_ascii_graphic()) {
             return Err(format!("{address}: the token or key is empty or holds spaces or control characters"));
         }
-        let agent = ureq::Agent::config_builder()
+        let agent = config_with_timeouts(CONNECT_TIMEOUT, READ_TIMEOUT)
             .https_only(base.starts_with("https://"))
             .redirect_auth_headers(ureq::config::RedirectAuthHeaders::Never)
             .max_redirects(0)
-            .accept_encoding("identity")
             .build()
             .into();
         Ok(GoogleDrive {
@@ -406,7 +405,23 @@ pub(super) fn encode(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{encode, literal, parse, resolve};
+    use super::{CONNECT_TIMEOUT, DriveAuth, GoogleDrive, READ_TIMEOUT, encode, literal, parse, resolve};
+
+    #[test]
+    fn the_drive_agent_bounds_each_connect_and_read() {
+        let drive = GoogleDrive::with("gdrive://root", None, DriveAuth::Token("test-token".into())).unwrap();
+        let config = drive.agent.config();
+        assert!(
+            matches!(config.accept_encoding(), ureq::config::AutoHeaderValue::Provided(v) if v.as_str() == "identity")
+        );
+        assert_eq!(config.timeouts().resolve, Some(CONNECT_TIMEOUT));
+        assert_eq!(config.timeouts().connect, Some(CONNECT_TIMEOUT));
+        assert_eq!(config.timeout_per_read(), Some(READ_TIMEOUT));
+        // No whole transfer limit, so a slow trickle can still complete.
+        assert_eq!(config.timeouts().global, None);
+        assert_eq!(config.timeouts().recv_body, None);
+        assert_eq!(config.max_redirects(), 0);
+    }
 
     #[test]
     fn a_redirect_location_resolves_against_the_request() {
