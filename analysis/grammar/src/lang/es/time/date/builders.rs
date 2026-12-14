@@ -16,14 +16,17 @@ pub(super) fn b_next_business_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit_date(c, DateSpec::NextBusinessDay)
 }
 
-/// `el día`, `del día`: the reference day. Before `de` or `del` and no
-/// number (`el día de la madre`, `del día del padre`) the phrase names a
-/// day of its own, which the rules with that name read; any other is no
-/// date here. A query window can end on the `de`, so the name itself need
-/// not be in the text.
+/// `el día`, `del día`: the reference day. Before `de` or `del` and a word
+/// that names no time (`el día de la madre`, `del día del padre`), the
+/// phrase names a day of its own, which a holiday rule reads when the
+/// grammar knows it; any other stays free text. `el día de la mañana` and
+/// `el día de 2026` keep the reading. A query window can end on the `de`,
+/// so the name need not be in the text.
 pub(super) fn b_the_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let names_a_day = c.after().is_some_and(|a| {
-        matches!(c.word(a), "de" | "del") && (a + 1 >= c.lexed.len() || c.lexeme(a + 1).kind != Kind::Numeral)
+    let names_a_day = c.after().filter(|&a| matches!(c.word(a), "de" | "del")).is_some_and(|a| {
+        let article = a + 1 < c.lexed.len() && matches!(c.word(a + 1), "el" | "la" | "los" | "las");
+        let name = a + 1 + usize::from(article);
+        name >= c.lexed.len() || !crate::lang::es::time::time_word(c, name)
     });
     if term(v.last()?) != (words::unit(words::DAY, 1), 0) || names_a_day {
         return None;
