@@ -69,6 +69,42 @@ fn a_joined_duration_rule_head_reads_like_its_spaced_form() {
 }
 
 #[test]
+fn a_joined_duration_rule_head_keeps_its_comparison_after_a_word() {
+    use QueryComparisonOp::{Gt, Gte, Lte};
+    let j = "\u{2060}";
+    // The independent-review BLOCK rows: a word before the joined head
+    // over plain whitespace must not silence it, an intensifier inside
+    // the token keeps the head at its tail, and a head glued to its
+    // value reads like the spaced form. Each row keeps the day-end
+    // reading beside it, and the negated single tokens keep their cue
+    // reading.
+    for (text, surface, comparison) in [
+        (format!("wait longer{j}than 3 days after the end of the day"), format!("longer{j}than 3 days"), Gt),
+        (format!("the longer{j}than 3 days after the end of the day"), format!("longer{j}than 3 days"), Gt),
+        (format!("much{j}longer{j}than 3 days after the end of the day"), format!("longer{j}than 3 days"), Gt),
+        (format!("longer{j}than{j}3 days after the end of the day"), format!("longer{j}than{j}3 days"), Gt),
+        (format!("no{j}less{j}than 3 days after the end of the day"), format!("no{j}less{j}than 3 days"), Gte),
+        (format!("no{j}more{j}than 3 days after the end of the day"), format!("no{j}more{j}than 3 days"), Lte),
+    ] {
+        let rows = temporal(&text);
+        assert_eq!(rows.len(), 2, "{text}: {rows:?}");
+        assert_eq!(rows[0], (surface, comparison), "{text}: {rows:?}");
+        assert!(rows[1].0.contains("end of the day"), "{text}: {rows:?}");
+    }
+    // A paragraph break before the joined head keeps the Gt reading,
+    // and the spaced control beside a leading word is unchanged.
+    for (text, surface) in [
+        (format!("wait\n\nlonger{j}than 3 days after the end of the day"), format!("longer{j}than 3 days")),
+        ("wait longer than 3 days after the end of the day".to_owned(), "longer than 3 days".to_owned()),
+    ] {
+        let rows = temporal(&text);
+        assert_eq!(rows.len(), 2, "{text}: {rows:?}");
+        assert_eq!(rows[0], (surface, Gt), "{text}: {rows:?}");
+        assert!(rows[1].0.contains("end of the day"), "{text}: {rows:?}");
+    }
+}
+
+#[test]
 fn spaced_negated_prose_and_other_joins_keep_their_readings() {
     use QueryComparisonOp::{Eq, Gt, Gte, Lte, Range};
     let j = "\u{2060}";

@@ -13,7 +13,8 @@ use turbo_grammar::GRAMMAR_PERCENTS;
 use turbo_numeric::money::{Decimal, EcbRates, FxRates};
 
 use crate::extract::{DICT_ENTITIES, REGEX_ENTITIES};
-use crate::model::{FilterKind, PlaceFilter, QuantityFilter, QueryAnalysis};
+use crate::lang_model::with_lowercase;
+use crate::model::{FilterKind, PlaceFilter, QuantityFilter, QueryAnalysis, TemporalFilter};
 use crate::one_pass_temporal::enrich_temporal;
 use crate::one_pass_types::{ConvertedMoneyValue, QueryComparisonOp, StructuredFilterPayload, StructuredFilterPlan};
 
@@ -238,6 +239,61 @@ pub(crate) fn joined_comparison(token: &str) -> bool {
 pub(crate) fn words_form_duration_head(words: &[&str]) -> bool {
     let (Some(w2), Some(w1)) = (words.get(words.len().wrapping_sub(2)), words.last()) else { return false };
     crate::one_pass_temporal::duration_head_relation(w2, w1).is_some()
+}
+
+/// Applies the duration head the cue_parts of a joined token spell
+/// before `val_span` to `t`: parts ending at the value, newest first,
+/// absolute offsets, when the last two form a duration head and the
+/// shared cue table does not claim the token whole (so
+/// `no<U+2060>less<U+2060>than` keeps its cue reading). The caller
+/// owns the gap discipline (whitespace only, no line breaks, no
+/// addresses), as in `prev_tokens`.
+pub(crate) fn joined_duration_head(
+    parts: &[(u32, &str)],
+    val_span: Span,
+    t: &mut TemporalFilter,
+    neg_before: Option<&str>,
+) -> Option<(Span, QueryComparisonOp)> {
+    // A negation before the joined head (`no longer<U+2060>than 3 days`)
+    // owns it: the duration rules read no head there, and the pinned
+    // rows keep the plain duration beside the day end.
+    if neg_before.is_some_and(|word| with_lowercase(word, |word| matches!(word, "no" | "not"))) {
+        return None;
+    }
+    let oldest: Vec<&str> = parts.iter().rev().map(|(_, part)| *part).collect();
+    if words_form_cue(&oldest) {
+        return None;
+    }
+    let ((_, connector), (start, cue)) = (parts.first()?, parts.get(1)?);
+    let (relation, op) = with_lowercase(cue, |cue| {
+        with_lowercase(connector, |c| crate::one_pass_temporal::duration_head_relation(cue, c))
+    })?;
+    t.modifier.relation = relation;
+    t.start_inclusive = op != QueryComparisonOp::Gt;
+    Some((Span::new(*start, val_span.end), op))
+}
+
+/// [`joined_duration_head`] for a head joined with its value into the
+/// token the value starts (`longer<U+2060>than<U+2060>3 days`), which
+/// `prev_tokens` cannot reach; the token's parts ending at the value
+/// read with the same gap discipline as the walk-back in
+/// `widen_numeric_cue`.
+pub(crate) fn joined_duration_head_at_value(
+    src: &str,
+    toks: &[Span],
+    val_span: Span,
+    t: &mut TemporalFilter,
+    neg_before: Option<&str>,
+) -> Option<(Span, QueryComparisonOp)> {
+    let idx = toks.partition_point(|s| s.end <= val_span.start);
+    let sp = *toks.get(idx).filter(|s| s.start < val_span.start)?;
+    let parts: Vec<(u32, &str)> = cue_parts(&src[sp.range()])
+        .into_iter()
+        .filter(|(at, part)| sp.start as usize + at + part.len() <= val_span.start as usize)
+        .rev()
+        .map(|(at, part)| (sp.start + at as u32, part))
+        .collect();
+    joined_duration_head(&parts, val_span, t, neg_before)
 }
 
 pub(crate) fn joined_window_comparison(token: &str, before: Option<&str>, after: Option<&str>) -> bool {

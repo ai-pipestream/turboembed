@@ -262,7 +262,8 @@ fn relate_temporal(
     }
     if t.kind == TimeKind::Duration && t.duration_ms.is_some() {
         // Resolve these cues after date parsing so a duration can still compose with `ago`.
-        if let (Some((_, connector)), Some((cue_span, cue)), _) = prev_tokens(src, toks, val_span.start) {
+        let prev = prev_tokens(src, toks, val_span.start);
+        if let (Some((_, connector)), Some((cue_span, cue)), _) = prev {
             let offset = joined_negation(cue).unwrap_or(0);
             let relation =
                 with_lowercase(&cue[offset..], |cue| with_lowercase(connector, |c| duration_head_relation(cue, c)));
@@ -271,21 +272,27 @@ fn relate_temporal(
                 t.start_inclusive = op != QueryComparisonOp::Gt;
                 return (Span::new(cue_span.start + offset as u32, val_span.end), op, t);
             }
-        } else if let (Some((sp, word)), _, _) = prev_tokens(src, toks, val_span.start) {
-            // A head joined into one token (`longer<U+2060>than 3 days`)
-            // carries its connector inside; the duration rules read the
-            // head whole through the same head list.
-            let parts = crate::one_pass_filters::cue_parts(word);
-            if parts.len() == 2 {
-                let relation = with_lowercase(parts[0].1, |cue| {
-                    with_lowercase(parts[1].1, |connector| duration_head_relation(cue, connector))
-                });
-                if let Some((relation, op)) = relation {
-                    t.modifier.relation = relation;
-                    t.start_inclusive = op != QueryComparisonOp::Gt;
-                    return (Span::new(sp.start + parts[0].0 as u32, val_span.end), op, t);
-                }
+        }
+        // A head joined into one token (`longer<U+2060>than 3 days`,
+        // `much<U+2060>longer<U+2060>than 3 days`) or glued to its value
+        // (`longer<U+2060>than<U+2060>3 days`) carries its connector
+        // inside; both checks run whenever the spaced pair did not
+        // match; negation and whole-token cues decline in the helper.
+        let neg = prev.1.map(|(_, word)| word);
+        if let (Some((sp, word)), _, _) = prev {
+            let parts: Vec<(u32, &str)> = crate::one_pass_filters::cue_parts(word)
+                .into_iter()
+                .map(|(at, part)| (sp.start + at as u32, part))
+                .rev()
+                .collect();
+            if let Some((span, op)) = crate::one_pass_filters::joined_duration_head(&parts, val_span, &mut t, neg) {
+                return (span, op, t);
             }
+        }
+        if let Some((span, op)) =
+            crate::one_pass_filters::joined_duration_head_at_value(src, toks, val_span, &mut t, neg)
+        {
+            return (span, op, t);
         }
         let (span, op) = widen_numeric_cue(src, toks, val_span);
         if op != QueryComparisonOp::Eq {
