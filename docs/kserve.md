@@ -151,8 +151,8 @@ directory itself, not a link; verified as `turbo-bundle verify` does;
 its manifest exactly the one sealing the recipe writes (the model id,
 source commit, licence and every setting; nothing added, changed or
 dropped, only the run records `produced_by` taken as written); its
-`files` naming exactly the paths that manifest names; and each file the
-recipe carries listed at the SHA-256 the recipe pins. A directory that fails is refused, naming it and what
+`files` naming the paths that manifest names, each once, in any order;
+and each file the recipe carries listed at the SHA-256 the recipe pins. A directory that fails is refused, naming it and what
 failed, and is not fetched over: a valid bundle of another model at the
 key is not served. A recipe whose reference
 runs in the reference container (every dense encoder and reranker) is
@@ -212,8 +212,11 @@ A model is ready only after `turbo_model_load` and every one of its
 state it needs. Before load the revision is unknown, so `ModelReady`
 with any version is false. A client polls `ModelReady` until it is true rather
 than retrying `ModelInfer` on that status. Once ready, a model stays
-ready until it is unloaded (`UnloadBundle`, admin-gated), the server
-starts draining, or the server stops. A GLiNER or GLiNER2 package is ready once loaded; its version is
+ready until it is unloaded (`UnloadBundle`, admin-gated), a config
+reload drops it, the server starts draining, or the server stops. A
+reload that replaces it keeps it ready: the new load is swapped in only
+once it is made and warmed, and `ModelMetadata` then names its revision
+(docs/grpc.md, Reloading the config file). A GLiNER or GLiNER2 package is ready once loaded; its version is
 its package revision. `ModelMetadata` returns that revision, the encoder
 sequence limit, and placement matching `Capabilities`. Its tensor lists
 are empty because these packages run through `AnalyzeDocumentProgressive`.
@@ -449,8 +452,9 @@ leaving no room, field 2; more texts than `max_batch`; a text over
 that fault, where the matching `QUANTIZE_INT8` request names field 8.
 The forward pass never runs for either. The response
 parameters are the F32 run's, as for `vectors` alone (`dtype` `DTYPE_F32`,
-`bytes` the F32 rows, `zero_rows` present). Such a request does not join a
-batch (grpc.md, Request batching).
+`bytes` the F32 rows, `zero_rows` present). On a model with request
+batching (grpc.md, Request batching), a text request joins the F32 batch
+of its options and codes only its own rows from the shared result.
 
 The response's `model_name` is the model name, `model_version` the
 revision, and `id` the request's `id`.
@@ -469,7 +473,7 @@ counter above the largest `int64_t` is clamped to it.
 | `bytes`, `h2d_bytes`, `d2h_bytes`, `host_allocs`, `device_allocs` | the same |
 | `backend`, `arch`, `runtime_version`, `manifest_sha256`, `artifact_sha256`, `tokenizer_sha256` | the same |
 | `stage_count` | the same |
-| `input_tokens` | `TASK_EMBED` only: the tokens the request's rows gave the model, in all. For a text request, the tokens each row kept after any cut at the token limit, template special tokens and any prompt prefix included (`turbo_session_row_tokens`); for a token request, the positions its `mask` keeps. Present in every successful `TASK_EMBED` response. The usage an HTTP/JSON embeddings answer reports ([http-json.md](http-json.md)). |
+| `input_tokens` | `TASK_EMBED` and `TASK_RERANK`: the tokens the request gave the model, in all. For a `TASK_EMBED` text request, the tokens each row kept after any cut at the token limit, template special tokens and any prompt prefix included (`turbo_session_row_tokens`); for a token request, the positions its `mask` keeps. For `TASK_RERANK`, the sum over the request's pairs of `turbo_session_pair_tokens`: every window of a pair, each holding the pair template's special tokens, the query as kept under `query_tokens` and a slice of the passage, so a passage longer than one window counts the query and the special tokens once in each window, and with a `stride` the overlapping tokens in each too. A request batched with others (Request batching) answers its own pairs' sum. Present in every successful `TASK_EMBED` and `TASK_RERANK` response. The usage an HTTP/JSON embeddings answer reports ([http-json.md](http-json.md)). |
 | `truncated_rows` | `TASK_EMBED` text requests only: how many rows were cut at the session's token limit (`turbo_session_row_tokens`); absent for token requests, whose rows are the caller's own |
 | `empty_rows` | Number of rows that retain zero tokens after tokenization, including any template special tokens in the token count. Present in every successful `TASK_EMBED` text response, including when the count is 0. Static models produce a zero vector for such rows before output quantization, even with `NORMALIZE_L2`. An encoder accepts a row with only special tokens and returns `INVALID_ARGUMENT` if a row retains zero tokens. Absent for token requests. |
 | `zero_rows` | Number of rows whose returned FP32 values are all zero, including either sign of zero. Present in every successful FP32 `TASK_EMBED` response for text or token inputs, including when the count is 0. On static models this includes rows with no retained tokens and rows made up of tokens with zero table vectors. Absent for `QUANTIZE_INT8` and `QUANTIZE_UBINARY`. |
@@ -653,7 +657,8 @@ other task is refused at startup (or on `LoadBundle`) with
   `query_tokens` (field 1), `max_tokens` (field 2), and `stride`
   (field 3), each an `int64_param`. Runs `turbo_rerank_write_pairs` and
   `turbo_session_run`, returning `[batch, 1]` FP32 relevance logits in
-  `raw_output_contents[0]` and `stage.RERANK_STAGE_*` placements.
+  `raw_output_contents[0]` and `stage.RERANK_STAGE_*` placements, with
+  `input_tokens` and the query counts (Response parameters).
 
 ### Extractive QA (`TURBO_TASK_EXTRACTIVE_QA`)
 

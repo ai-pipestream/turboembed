@@ -269,6 +269,22 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- `turbo-kserve` reloads its `--config` file on SIGHUP and on the new
+  admin `AnalysisService.ReloadConfig` call: a model the file adds,
+  changes or re-points (a bundle link aimed at a new directory) is loaded
+  and warmed beside what serves, then every change is swapped in at once;
+  requests holding a replaced or dropped load finish on it, health stays
+  `SERVING`, and a replaced model keeps its metrics series. The file's
+  profiles are checked against the models it would serve. A failed load
+  or refused file changes nothing and `ReloadConfig` answers its
+  `turbo-code`. The light build reloads on SIGHUP only (docs/grpc.md,
+  Reloading the config file, #3520).
+- A config reload warms the GLiNER and GLiNER2 packages it adds or
+  replaces before the swap, as it warms bundles: one short input runs
+  as a call runs it, its encoder on each encoder session once and the
+  heads over the last run's states, and a package that loads but cannot
+  run refuses the reload with its `turbo-code` while the old load serves
+  (#4017).
 - `turbo-kserve --model id=ID,device=...,sessions=N` (and `id` in a
   `--config` model or `TURBO_KSERVE_MODELS`) serves a model by its zoo
   id, model id or that id's last component: a zoo encoder bundle is
@@ -378,6 +394,12 @@ commit before them must be regenerated where a line says
   response parameter: the tokens its rows gave the model, from the
   tokenizer pass for text rows and from the mask for token rows
   (docs/kserve.md, Response parameters) (#3663).
+
+- `ModelInfer` answers a `TASK_RERANK` request with `input_tokens` too:
+  the sum of `turbo_session_pair_tokens` over the request's own pairs,
+  every window of every pair with the query and the template's special
+  tokens once per window. A call batched with others answers its own
+  pairs' sum. Additive (docs/kserve.md, Response parameters) (#3746).
 
 - `ModelInfer` answers several outputs of one encoder run: a
   `TASK_EMBED` request may name `vectors`, `vectors_int8` (with its
@@ -505,6 +527,16 @@ commit before them must be regenerated where a line says
   Java and Python clients (#1331, #1422).
 - Named analysis profiles on `AnalyzeDocumentProgressive`: `default-v1`,
   `retrieval-v1` and `minimal-v1` (docs/grpc-analysis.md) (#1340).
+- `turbo-bundle import` takes a DeBERTa-v2 checkpoint directory
+  (DeBERTa-v3's shared-key profile): the architecture from config.json
+  by the reader the seal checks a DeBERTa recipe with, each switch the
+  DeBERTa kernels do not compute refused by its key, and the tensor
+  names from the weights, under a `deberta.` prefix when a task class
+  saved them, and the tokenizer from `spm.model` when the checkpoint has
+  one (the SentencePiece model DeBERTa's own tokenizer runs, the only
+  tokenizer file published DeBERTa-v3 checkpoints ship); the small
+  DeBERTa imports as `testdata/tiny-deberta-bundle`
+  (docs/setup/bundles.md, Importing a checkpoint, #3846).
 - The ModernBERT and nomic-bert families in the bundle format and
   `turbo_backend.h`: rotary positions, sliding-window attention, gated
   MLPs and bias-free norms, with the core's cos/sin table appended to
@@ -832,6 +864,14 @@ In what a release holds:
 
 ### Changed
 
+- `turbo-bundle import` writes tied weights once: an alias of a
+  `pytorch_model.bin` (single or sharded) over the storage of another
+  key, such as a masked-LM decoder tied to the word embeddings, is left
+  out when no tensor name reads it, and the weights' `produced_by` names
+  it; a BERT-base MLM checkpoint's bundle no longer carries its word
+  embeddings twice. The generic converters keep every key
+  (docs/setup/bundles.md, Importing a checkpoint) (#3848).
+
 - The gRPC call series of `/metrics` are labelled by the OpenTelemetry
   RPC conventions: `rpc_system_name`, `rpc_method` (the fully-qualified
   `package.Service/Method`, `_OTHER` for a path the protos do not
@@ -932,6 +972,8 @@ In what a release holds:
 
 ### Fixed
 
+- The start-up check of configured profiles no longer overwrites a
+  `Server::reload_profiles` that landed while it ran (#3782).
 - The zoo's HTTP transport (`turbo-zoo fetch`, `InstallModel`, a
   server start that fetches a model by id) no longer waits without end
   on a host that accepts and then stops sending: resolving and

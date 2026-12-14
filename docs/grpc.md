@@ -104,7 +104,7 @@ itself.
 | `--otlp-endpoint URL` | Export OpenTelemetry traces over OTLP to `URL` (`http://`, or `https://` with `http/protobuf`), or set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` / `OTEL_EXPORTER_OTLP_ENDPOINT`. | Off. |
 | `--otlp-protocol PROTO` | OTLP wire protocol: `http/protobuf` (default) or `grpc` (`http://` only), or set `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` / `OTEL_EXPORTER_OTLP_PROTOCOL`. | `http/protobuf`. |
 | `--batching SETTINGS` | Gather concurrent `ModelInfer` calls of a model into one device batch: `[model=NAME,]max_queue_delay_us=N[,preferred_batch_sizes=A:B:C][,max_queued_rows=N]`; repeat for more models (Request batching). | Off: every call takes its own session. |
-| `--config FILE` | Declarative JSON file listing served models (`models` array with `bundle` or `id`, `device`, `sessions`, optional `name`, `precision`, `max_batch`, `max_seq`, `batching`), an optional default `batching`, and optional analysis `profiles` ([grpc-analysis.md](grpc-analysis.md), Configured profiles; a file of profiles alone serves the models the flags name). Read once at startup, and not again for a request. Refused when missing, not a regular file, not JSON, or larger than `--max-message-bytes`. Unknown keys, and a model or batching target also given by `--model` or `--batching`, are refused. A flag that does not name that model leaves the file's values in place. Replaces `TURBO_KSERVE_CONFIG`. | Off. |
+| `--config FILE` | Declarative JSON file listing served models (`models` array with `bundle` or `id`, `device`, `sessions`, optional `name`, `precision`, `max_batch`, `max_seq`, `batching`), an optional default `batching`, and optional analysis `profiles` ([grpc-analysis.md](grpc-analysis.md), Configured profiles; a file of profiles alone serves the models the flags name). Read at startup, and again on SIGHUP or an admin `ReloadConfig` call (Reloading the config file, below), never for a request. Refused when missing, not a regular file, not JSON, or larger than `--max-message-bytes`. Unknown keys, and a model or batching target also given by `--model` or `--batching`, are refused. A flag that does not name that model leaves the file's values in place. Replaces `TURBO_KSERVE_CONFIG`. | Off. |
 | `--model SETTINGS` | One served model; repeat for more. Its `id` setting, in place of `bundle`, names a zoo encoder bundle or a catalogue recipe the server fetches or seals before it starts (docs/kserve.md, Serving a model by id). | At least one model (from `--config`, `--model`, or `--bundle-dir`) is required unless `--admin` or `--zoo` is set. |
 | `--accept-terms` | A model named by `id` whose licence or terms need acceptance is accepted for `$USER` in the catalog's acceptance file, as `turbo-bundle --accept-terms` records it, instead of refused (docs/kserve.md, Serving a model by id). It has no variable. | Off: such a model is served only once accepted. |
 | `--bundle-dir DIR` | Discover immediate child directories containing `manifest.json` and serve each on `--bundle-device` with 1 session unless overridden by an explicit `--model` or `--config` model of the same name. | Off. |
@@ -256,6 +256,7 @@ twice; `TURBO_KSERVE_MODELS` lists every model in one.
 | `TURBO_KSERVE_SINK_TYPED_VIEW` | `--sink-typed-view` |
 | `TURBO_KSERVE_SINK_SEARCH_PROJECTION` | `--sink-search-projection` (a switch, as `--sink-documents`) |
 | `TURBO_KSERVE_SINK_SEARCH_QUALITY` | `--sink-search-quality` (a switch, as `--sink-documents`) |
+| `TURBO_KSERVE_SINK_SEARCH_QUALITY_LANGUAGE` | `--sink-search-quality-language` |
 | `TURBO_KSERVE_CATALOG_DIR` | `--catalog-dir` |
 | `TURBO_KSERVE_CATALOG_INDEX` | `--catalog-index` |
 | `TURBO_KSERVE_CATALOG_STORE` | `--catalog-store` |
@@ -283,6 +284,83 @@ turbo-kserve
 The library's own variables apply as well: `TURBO_AUTOTUNE_CACHE`, the
 tuner's disk cache (docs/autotune.md), and each backend's (its page
 under `docs/`).
+
+### Reloading the config file
+
+A server started with `--config` reads the file again when it gets
+SIGHUP, or an admin `ReloadConfig` call (docs/grpc-analysis.md), and
+serves what the file lists now, with no request refused for it:
+
+```
+kill -HUP "$(pidof turbo-kserve)"
+```
+
+- **What changes.** A model the file adds is loaded. A model whose
+  settings changed (`bundle` or `id`, `device`, `sessions`, `precision`,
+  `max_batch`, `max_seq`, or the batching it takes), or whose `bundle`
+  path now resolves to another directory (a link pointed at a new
+  bundle), is replaced. A model the file no longer lists stops serving.
+  Every other model keeps its load, untouched. A bundle rewritten in
+  place, in the same directory, is not a change: give the new bundle a
+  directory of its own and point the file, or a link, at it.
+- **Load, warm, swap.** Each new load is made beside what serves, and
+  each of its sessions runs one short pass, so first-run setup happens
+  before any request and a model that loads but cannot run is refused. A
+  GLiNER or GLiNER2 package runs one short input as a call does, its
+  encoder on each of its encoder sessions once and its heads over the
+  last run's states; a failure names the call `gliner_warm` or
+  `gliner2_warm` and keeps the library's `turbo-code` for a failed
+  encoder run (a package whose `max_seq` holds no input is refused with
+  `TURBO_E_CAPACITY`, as a served call over that limit is). The heads get
+  the threshold a served call gives them, so a device's candidate
+  compaction is set up too.
+  Then every change is swapped in at once. A request that already holds
+  a replaced or dropped load, a batch it gathered included, finishes on
+  it, and its sessions are released after the last of them; requests
+  after the swap reach the new load. `ServerReady` and the health service
+  stay `SERVING` throughout, and a replaced model keeps its metrics
+  series ([metrics.md](metrics.md)), so its counters carry on. The
+  warming passes are counted in no series.
+- **All or nothing.** A file that does not read, a failed load or warm, a
+  profile that does not pass against the models the file would serve
+  (grpc-analysis.md, Configured profiles), or a served list that a
+  `LoadBundle` or `UnloadBundle` call moved while the reload loaded
+  (`TURBO_E_INVALID_STATE`; reload again) changes nothing: the old loads
+  keep serving. A file that would leave no model on a server started
+  without `--admin` or `--zoo`, or more models than `max_loaded_models`
+  (`TURBO_E_CAPACITY`), is refused by its count before anything loads. SIGHUP logs `turbo-kserve: reload refused,
+  nothing changed: ` and the reason; `ReloadConfig` answers with its
+  `turbo-code` (docs/kserve.md, Errors), such as `TURBO_E_BUNDLE_NOT_FOUND`
+  for a bundle that is not there and `TURBO_E_INVALID_ARGUMENT` for a file
+  that does not read. A reload that serves logs `turbo-kserve: reloaded:
+  added A; replaced B; removed C; unchanged D` (`none` for an empty list),
+  and `ReloadConfig` answers the same lists and the configured profiles
+  served.
+- **Only the file's models.** The flags are not read again: `--batching`
+  entries still join the file's, and a target both name is refused. A name
+  `--model` or `--bundle-dir` serves may not appear in the file. A file
+  model that `UnloadBundle` stopped is loaded again; one that a
+  `LoadBundle` registered again under its name is refused until it is
+  unloaded or renamed in the file. A changed default `batching` replaces
+  every file model that takes it; a model from the flags or `LoadBundle`
+  keeps its batcher until it is loaded again.
+- **One at a time.** Reloads run one after another, and one asked for
+  while the start still loads its models is refused with
+  `TURBO_E_INVALID_STATE`; a SIGHUP then is taken once the start is done.
+- **Device room.** Every model a reload adds or replaces is loaded and
+  warmed beside what serves before the one swap, so until it lands the
+  devices hold every served model and every new load of the file. Leave
+  room for both. `max_loaded_models` counts the served list after the
+  swap, not those loads.
+- **A stop wins.** Once SIGTERM or SIGINT starts the stop, a reload loads
+  nothing more and never swaps in (`TURBO_E_INVALID_STATE`, the server is
+  stopping). A load already under way finishes first, since the library
+  has no way to stop a load part way, and the process exits after it.
+
+Without `--config` the server does not handle SIGHUP, which then ends the
+process as it would any program. Windows has no SIGHUP: there
+`ReloadConfig` reloads. The light build (docs/kserve-lite.md) reloads on
+SIGHUP only.
 
 ## The service
 
@@ -492,12 +570,13 @@ turbo-kserve --listen 0.0.0.0:8001 --model bundle=/models/e5,device=cuda:0,sessi
 | `preferred_batch_sizes=A:B:C` | Row counts a batch of several calls is cut to: the batch runs as soon as it reaches the largest, and is cut to the largest size its whole calls come to. Rows left under the smallest size when the delay ends still run. A size over the session's `max_batch` is never formed. | Any size up to the session's `max_batch`. |
 | `max_queued_rows=N` | The most rows that wait at once, across the model's lanes. A call past it is refused at once with `UNAVAILABLE` (`TURBO_E_BUSY`), like a full session queue. Rows of a call nobody waits for any more (its deadline passed, or its caller went away) are given up before a call is refused for them. Never under one session's `max_batch`. | 1024. |
 
-What joins a batch: embedding calls that give `texts`, and rerank
-calls, on the same model, in the same priority lane, with the same
-parameters. Calls with token rows (`ids` and `mask`), calls with their
-own `int8_ranges`, calls that name a code output (`vectors_int8`,
-`vectors_ubinary`), extractive QA and every other RPC run as they do
-without batching. A model whose sessions take one row is never batched,
+What joins a batch: embedding calls that give `texts` (including calls
+that name `vectors_int8` or `vectors_ubinary`, which join the F32 batch
+of their options and code their own rows from the shared result), and
+rerank calls, on the same model, in the same priority lane, with the
+same parameters. Calls with token rows (`ids` and `mask`), single-output
+calls carrying `int8_ranges` (`QUANTIZE_INT8`), extractive QA and every
+other RPC run as they do without batching. A model whose sessions take one row is never batched,
 and no batch holds more rows than the session's `max_batch`. That is the
 bound on a fixed-shape device (the NPU, Hailo) too: its session takes
 the rows it was made for and no more, and `preferred_batch_sizes` names
@@ -506,13 +585,13 @@ the sizes to form under that.
 The rules a batch keeps:
 
 - **The answer is the call's own.** Each call gets its rows of the
-  shared result, with its own `batch`, `bytes`, `truncated_rows`,
-  `empty_rows`, `zero_rows` and query token counts, and its vectors or
-  scores are bit for bit what the call gets alone on the same session.
-  Only `h2d_bytes`, `d2h_bytes`, `host_allocs` and `device_allocs`
-  describe the shared forward pass instead of the call. A batched answer
-  owns a copy of its bytes, so the session goes back to its pool as soon
-  as the pass is read.
+  shared result, with its own `batch`, `bytes`, `input_tokens`,
+  `truncated_rows`, `empty_rows`, `zero_rows` and query token counts,
+  and its vectors or scores are bit for bit what the call gets alone on
+  the same session. Only `h2d_bytes`, `d2h_bytes`, `host_allocs` and
+  `device_allocs` describe the shared forward pass instead of the call.
+  A batched answer owns a copy of its bytes, so the session goes back to
+  its pool as soon as the pass is read.
 - **A deadline wins over the delay.** A queued call whose `grpc-timeout`
   falls inside the delay ends the wait: its batch asks for a session at
   once. A call that runs out of time while queued is refused on time and
