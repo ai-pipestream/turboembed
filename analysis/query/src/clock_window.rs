@@ -316,6 +316,24 @@ fn is_es_duration_unit(lower: &str) -> bool {
     )
 }
 
+/// The word that makes `día` or `días` a working day: `hábil`,
+/// `hábiles`, `laborable`, `laborables`, `laboral`, `laborales`.
+fn is_es_working_day(lower: &str) -> bool {
+    matches!(
+        lower,
+        "habil"
+            | "hábil"
+            | "ha\u{0301}bil"
+            | "habiles"
+            | "hábiles"
+            | "ha\u{0301}biles"
+            | "laborable"
+            | "laborables"
+            | "laboral"
+            | "laborales"
+    )
+}
+
 /// Splits a window before a relation cue that follows a day range
 /// (`monday to friday as late as 3pm`, `del lunes al viernes a partir de
 /// las 3`), so the range and the cue each get a filter, as `no later than`
@@ -350,12 +368,14 @@ pub(crate) fn split_before_cues<'t>(
     // A cue after `<número> <unidad>` moves that duration (`de hoy a 9 días
     // a partir de hoy`, `de 3 a 5 días después de hoy`): the duration is the
     // range's end, not a day range before the cue.
+    // A working-day unit ends in its qualifier: `5 días hábiles después de hoy`.
     let moves_duration = |lo: usize, k: usize| {
+        let unit_end = if k > lo && with_lowercase(token(k - 1), is_es_working_day) { k - 1 } else { k };
         spanish
-            && k >= lo + 2
-            && with_lowercase(token(k - 1), is_es_duration_unit)
-            && (token(k - 2).bytes().any(|b| b.is_ascii_digit())
-                || with_lowercase(token(k - 2), |w| w == "un" || w == "una" || is_es_number_word(w)))
+            && unit_end >= lo + 2
+            && with_lowercase(token(unit_end - 1), is_es_duration_unit)
+            && (token(unit_end - 2).bytes().any(|b| b.is_ascii_digit())
+                || with_lowercase(token(unit_end - 2), |w| w == "un" || w == "una" || is_es_number_word(w)))
     };
     let triggers = |lo: usize, hi: usize| {
         let first = (lo..hi).find(|&x| is_trig[x]).unwrap_or(lo);

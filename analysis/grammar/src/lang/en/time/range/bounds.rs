@@ -174,32 +174,55 @@ pub(in crate::lang) fn b_month_days(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit(c, TimeValue::range(range))
 }
 
-/// `3 to 5 days from today`, `de 3 a 5 días después de hoy`: the days
-/// from the day the lower count moves to to the day the upper count moves
-/// to, each count in the one unit, from a plain day. Whole counts in
-/// days, weeks, months or years only, the lower not above the upper: a
-/// count in hours (#4002), a fraction or a reversed pair names no range
-/// here.
+/// `3 to 5 days from today`, `3 to 5 days before today`, `de 3 a 5 días
+/// después de hoy`: the window from where the nearer count moves the point
+/// to the end of where the farther one does, or the mirror window for a
+/// move back (`before`, `antes de`). Each count is in the one unit. A
+/// reversed pair (`5 to 3 days`) reads as the ordered one. A fraction
+/// moves by its exact length ([`Duration::exact`]: `1.5 days` is 36
+/// hours), and one with no fixed length (`1.5 months`) names no range. A
+/// day moves by any unit, a move in clock units from it starting at its
+/// 00:00; a clock moves by clock units only.
 pub(in crate::lang) fn counted_move(
     c: &Ctx<'_>,
     lower: &Value,
     upper: &Value,
     unit: &Value,
     point: &Value,
+    back: bool,
 ) -> Option<Value> {
-    let ((low, low_flags), (high, high_flags)) = (term(lower), term(upper));
-    let whole = |n: i64| n % i64::from(MILLI) == 0;
-    if low_flags != 0 || high_flags != 0 || !whole(low) || !whole(high) || low > high {
-        return None;
-    }
-    let (lower, upper) = (length(low, unit)?, length(high, unit)?);
-    if upper.parts().iter().any(|(u, _)| u.is_clock()) {
-        return None;
-    }
     let point = plain(c, point)?;
-    if point.time != TimeOfDay::None || !point.date.is_day() || !point.shift.is_zero() {
+    let day = point.time == TimeOfDay::None && point.date.is_day();
+    if !point.shift.is_zero() || !(day || matches!(point.time, TimeOfDay::Clock(_))) {
         return None;
     }
-    let (start, end) = (Point { shift: lower, ..point }, Point { shift: upper, ..point });
+    counted(c, lower, upper, unit, point, back)
+}
+
+/// `3 to 5 days ago`, `hace de 3 a 5 días`: a counted move back from
+/// today, or from now in clock units, as `5 days ago` and `5 hours ago`
+/// move.
+pub(in crate::lang) fn counted_ago(c: &Ctx<'_>, lower: &Value, upper: &Value, unit: &Value) -> Option<Value> {
+    let clock = unit_of(unit)?.0.is_clock();
+    let point = if clock {
+        Point { time: TimeOfDay::Now, ..Point::default() }
+    } else {
+        Point::date(DateSpec::Rel { grain: TimeGrain::Day, n: 0 })
+    };
+    counted(c, lower, upper, unit, point, true)
+}
+
+fn counted(c: &Ctx<'_>, lower: &Value, upper: &Value, unit: &Value, point: Point, back: bool) -> Option<Value> {
+    let ((a, a_flags), (b, b_flags)) = (term(lower), term(upper));
+    if a_flags != 0 || b_flags != 0 {
+        return None;
+    }
+    let (near, far) = (length(a.min(b), unit)?.exact()?, length(a.max(b), unit)?.exact()?);
+    let clock = |d: &Duration| d.parts().iter().any(|(u, _)| u.is_clock());
+    if point.time != TimeOfDay::None && !(clock(&near) && clock(&far)) {
+        return None;
+    }
+    let (start, end) = if back { (far.negated(), near.negated()) } else { (near, far) };
+    let (start, end) = (Point { shift: start, ..point }, Point { shift: end, ..point });
     emit(c, TimeValue::range(Range::Between { start, start_edge: Edge::Start, end, end_edge: Edge::Start }))
 }

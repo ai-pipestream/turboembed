@@ -452,14 +452,32 @@ where they choose a reading:
   before it starts names nothing, as `from tomorrow to yesterday` does.
   A move in hours, minutes or seconds is no day bound. In a Spanish
   query, a cue after `<número> <unidad>` moves that duration, so it does
-  not split a range before it the way a cue after a day range does.
+  not split a range before it the way a cue after a day range does. The
+  unit may be a working day (`5 días hábiles después de hoy`).
 - A counted range of whole days, weeks, months or years moved forward
   from a day runs from the day the lower count lands on to the end of
   the day the upper count lands on: `3 to 5 days from today`, `between 3
   and 5 days after christmas`, `de 3 a 5 días después de hoy` and `entre
   3 y 5 días a partir de hoy`. With today 2026-07-14, `3 to 5 days from
-  today` is 2026-07-17 to the end of 2026-07-19. Counts in hours, a
-  fraction or a lower count above the upper form no such range.
+  today` is 2026-07-17 to the end of 2026-07-19.
+- A counted move back is the mirror window, from the day the upper count
+  lands on to the end of the day the lower count lands on: `3 to 5 days
+  before today`, `3 to 5 days ago`, `de 3 a 5 días antes de hoy`, `hace
+  de 3 a 5 días` and `hace entre 3 y 5 días` are 2026-07-09 to the end
+  of 2026-07-11. A reversed pair (`5 to 3 days from today`) reads as the
+  ordered one.
+- A counted move in hours, minutes or seconds follows the rule for one
+  such move: from a day it counts from that day's 00:00, from a clock
+  from the clock, and `ago` / `hace` from now. The window ends at the end
+  of the unit the farther count lands in, as a day window ends at the
+  end of its last day: `3 to 5 hours from today` is 03:00 to 06:00 of
+  2026-07-14, `3 to 5 hours from 5pm` 20:00 to 23:00, `3 to 5 hours
+  before 5pm` 12:00 to 15:00. A clock moves by clock units only, so `3
+  to 5 days from 5pm` forms no range.
+- A fractional count moves by its exact length (`Duration::exact`): a
+  fraction of a day or week is that many hours, so `1.5 to 3 days from
+  today` is 2026-07-15T12:00 to the end of 2026-07-17. A fraction of a
+  month, a year or a working day has no exact length and forms no range.
 - The end of a day reached by a move is that day's last second, with
   second grain: `end of 3 days from today`, `end of 2 weeks from
   today`, `end of the day 3 days from today` and `3 days from the end
