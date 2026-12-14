@@ -70,7 +70,32 @@ runs:
           cat "$list"
         fi
         apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
-        sudo apt-get "${apt_opts[@]}" update
+        update_ok=0
+        update_log=$(mktemp)
+        for attempt in 1 2 3; do
+          if sudo apt-get "${apt_opts[@]}" update 2>&1 | tee "$update_log"; then
+            update_ok=1
+            break
+          fi
+          echo "apt-get update failed (attempt $attempt of 3)"
+          if grep -qE 'packages\.microsoft\.com.*403|403.*packages\.microsoft\.com' "$update_log"; then
+            # Pre-baked Microsoft apt sources on GitHub Ubuntu runners are not used by
+            # apt-install callers (which install Ubuntu and NVIDIA CUDA packages) and
+            # intermittently return 403 Forbidden. Disable only those unrelated lists
+            # when they fail so Ubuntu and CUDA updates can proceed.
+            for src in /etc/apt/sources.list.d/*microsoft*; do
+              if [ -f "$src" ]; then
+                echo "disabling failing unrelated runner source $src"
+                sudo mv "$src" "${src}.disabled"
+              fi
+            done
+          fi
+          sleep $((attempt * 15))
+        done
+        rm -f "$update_log"
+        if [ "$update_ok" -ne 1 ]; then
+          exit 1
+        fi
         for attempt in 1 2 3; do
           if sudo apt-get "${apt_opts[@]}" install -y --no-install-recommends $PACKAGES; then exit 0; fi
           echo "apt-get install failed (attempt $attempt of 3)"
