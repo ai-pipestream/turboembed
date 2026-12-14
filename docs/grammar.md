@@ -874,6 +874,18 @@ relative ordinals (`penúltimo`, `antes del último`) and percentages (`por
 ciento`, `por cien`, `%`). They reuse the English builders for the
 values.
 
+When a day and a named month are joined by `de`, the grammar keeps
+the whole date even if it cannot resolve the day. Both query profiles
+leave `31 de abril de 2026` in free text. On its own, `abril de 2026`
+still selects the month. Spanish queries give the impossible date priority
+over a longer relation or range so the other day in
+`2 de abril al 31 de abril` keeps its own filter. With a named February,
+`antes del 29 de febrero de 2026` leaves the date in free text. Without
+a year, `29 de febrero` can still resolve to a leap day. February 30
+is impossible in every year. A clock attached to an impossible date
+stays in free text with it. In `del 28 al 30 de febrero de 2028`, the
+first day borrows the month and year and keeps its filter over `28`.
+
 The time rules (`analysis/grammar/src/lang/es/time/`) have the English
 categories and builders, with Spanish words and orders: day before month
 (`27/11`, `3 de enero del 2019`), the relative word after its noun (`el
@@ -1098,6 +1110,15 @@ both durations. Spanish declines `dentro de una hora y 2 días hábiles`,
 `dentro de una hora y 1 día laborable`, and `dentro de una hora y 1 hábil`.
 `dentro de una hora y un hábil` keeps the one-hour range, because a bare
 hábil after a word is an adjective.
+
+A clock range needs a calendar date to count business days or weekdays.
+Without one, `from 9am for 2 business days` produces no annotation. The
+same applies to mixed durations such as `1 hour 2 business days` and
+`1 hour and 1 week and 2 business days`, regardless of unit order.
+With a date, either
+`2026-07-17 from 9am for 2 business days and 1 hour` or
+`2026-07-17 from 9am for 1 hour and 2 business days` ends on July 21 at
+10:00. The shift counts the working days before adding the hour.
 
 ### Specification status
 

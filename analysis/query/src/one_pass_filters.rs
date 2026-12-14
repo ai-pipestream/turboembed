@@ -40,8 +40,17 @@ pub(crate) fn build_structured_filters(
         match &f.kind {
             FilterKind::Temporal(t) => {
                 let free = places::cue_start(src, &src_tokens, base, value_span);
-                let (span, value_span, comparison, adjusted) =
-                    enrich_temporal(src, &src_tokens[free..], value_span, t.clone());
+                let (span, value_span, comparison, adjusted) = if f.evidence.instance.as_deref()
+                    == Some(crate::extract::ES_TIMES)
+                    && crate::one_pass_temporal::recovered_day(doc, value_span, t)
+                {
+                    (value_span, value_span, QueryComparisonOp::Range, t.clone())
+                } else {
+                    let Some(bound) = enrich_temporal(src, &src_tokens[free..], value_span, t.clone()) else {
+                        continue;
+                    };
+                    bound
+                };
                 out.push(StructuredFilterPlan {
                     span,
                     value_span,
