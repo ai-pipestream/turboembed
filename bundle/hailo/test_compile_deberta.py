@@ -2,7 +2,10 @@
 import unittest
 from pathlib import Path
 
-from compile_deberta import attention_script, check_position_operands, compile_model, feed_forward_script, segment_script
+from compile_deberta import (
+    attention_script, block10_residual, check_position_operands, check_residual, compile_model,
+    feed_forward_script, segment_script,
+)
 from hef_compile import MODEL_SCRIPT
 
 
@@ -81,6 +84,26 @@ class AttentionScriptTest(unittest.TestCase):
             layers[operands[-1]]["quantization_params"]["signed_output"] = False
             with self.assertRaisesRegex(ValueError, "signed"):
                 check_position_operands(layers, operands)
+
+    def test_block10_residual_requires_wide_inputs(self):
+        layers = {"encoder/ew_add5": {"type": "ew_add", "original_names": ["/layers.9/feed_forward/Add"]},
+                  "encoder/ew_add6": {"type": "ew_add", "original_names": ["/layers.9/output/Add"]}}
+        name = block10_residual(layers)
+        self.assertEqual(name, "encoder/ew_add5")
+        for params in ({}, {"precision_mode": "a8_w8_a16"}):
+            layers[name]["quantization_params"] = params
+            with self.assertRaisesRegex(ValueError, "16-bit"):
+                check_residual(layers, name)
+        layers[name]["quantization_params"] = {"precision_mode": "a16_w16_a16"}
+        check_residual(layers, name)
+        layers["encoder/ew_add7"] = layers[name]
+        with self.assertRaisesRegex(ValueError, "one block 10"):
+            block10_residual(layers)
+        with self.assertRaisesRegex(ValueError, "one block 10"):
+            block10_residual({})
+        for target, stage, wide in [("hailo8", "prefix", True), ("hailo10h", None, False)]:
+            with self.assertRaisesRegex(ValueError, "requires wide"):
+                compile_model(None, None, target, None, wide, stage, residual_16=True)
 
     def test_reject_ambiguous_or_missing_products(self):
         layers = shifted(range(6))

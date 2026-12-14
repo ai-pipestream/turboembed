@@ -373,3 +373,56 @@ in each condition.
 The signed operand improved centered attention on Hailo-8 and lowered
 the uncentered control. All six conditions still failed the component
 comparison on all 640 frames. Repeatability alone cannot establish parity.
+
+### Testing the residual addition in block 10
+
+To reproduce the precision setting, add `--block10-residual-16` alongside
+`--feed-forward-16` for the full shifted 10H graph or for the shifted
+Hailo-8 suffix alone. The addition must keep both inputs and its output
+at 16 bits. The ONNX gate still applies.
+
+On the 16 probes in the 10H simulator this raised block 10 output cosine
+from 0.9100 to 0.9816. Final cosine rose from 0.8631 to 0.8986. Block 12
+softmax cosine changed only from 0.3044 to 0.3046.
+
+On hardware, the isolated block took the same exact PyTorch block 9
+states in both arms. Changing the residual addition raised median cosine
+from 0.9220 to 0.9943 on the 10H and from 0.9202 to 0.9919 on both 8s.
+The improvements held on the 512 frames outside calibration. All 640
+frames still failed the component comparison in each arm.
+
+### Full encoder on hardware
+
+These runs used the original residual precision, without centering.
+The 10H instrument used the same simplified ONNX bytes as the rejected
+export, compiled separately for diagnosis. The two 8s ran both six-block
+stages. Their intermediate and final digests matched on each trial.
+The Fourier controls reproduced their previous state digests. Restricting
+correction to the query/key product on the 10H produced the same output
+bytes as the wildcard on all 640 frames. The compiler changes the
+correction list only on the split Hailo-8 graphs.
+
+| Device and export | Median cosine | 5th percentile | Worst token | Peak absolute error |
+| --- | ---: | ---: | ---: | ---: |
+| 10H Fourier | 0.8690 | 0.6746 | 0.1238 | 12.8584 |
+| 10H shifts | 0.8733 | 0.6993 | 0.2949 | 13.2649 |
+| 8 Fourier | 0.8560 | 0.6462 | 0.1828 | 13.8502 |
+| 8 shifts with unsigned operand | 0.3172 | 0.0033 | -0.4315 | 17.9768 |
+| 8 shifts with signed operand | 0.8599 | 0.6718 | 0.2797 | 12.9762 |
+
+All 640 frames failed the original component criterion on every device.
+The 10H peak error increased despite the median improvement. The Hailo-8
+compiler warned about unexpected value-product input shapes and a list
+index. Both HEFs loaded. On the same 16 probes, the unsigned graph scored
+0.2856 on hardware and 0.5965 in simulation. The corrected graph scored
+0.8465 on hardware and 0.8480 in simulation.
+
+The capture jobs included initialization, verification and two runs per
+frame. They took 50.6 seconds for Fourier and 56.8 seconds for shifts on
+the 10H, and 257 to 259 seconds for Fourier and 325 to 331 seconds for
+corrected shifts on the 8s. These are whole-job times. No workbench
+latency or voting result follows from them.
+
+The [attention measurements](receipts/gliner-multi-v21-hailo8/attention.json)
+include firmware, input and artifact hashes, simulator outputs by block,
+and the counts outside tolerance. The full encoder remains unqualified.

@@ -64,6 +64,21 @@ def check_position_operands(layers, operands):
             raise ValueError(f"expected signed fixed-shift position scores from {name}")
 
 
+def block10_residual(layers):
+    """Identify the add that otherwise requantizes both 16-bit branches to eight bits."""
+    adds = [name for name, layer in layers.items() if layer["type"] == "ew_add"
+            and "/layers.9/feed_forward/Add" in layer.get("original_names", ())]
+    if len(adds) != 1:
+        raise ValueError("expected one block 10 feed-forward residual addition")
+    return adds[0]
+
+
+def check_residual(layers, name):
+    precision = layers.get(name, {}).get("quantization_params", {}).get("precision_mode")
+    if precision != "a16_w16_a16":
+        raise ValueError(f"expected a 16-bit block 10 residual addition at {name}")
+
+
 def segment_script(stage, layers, wide=False):
     indices = set()
     final = []
@@ -174,11 +189,13 @@ def feed_forward_script(layers):
     ]
 
 
-def compile_model(model, frames_path, target, directory, feed_forward_16=False, segment=None):
+def compile_model(model, frames_path, target, directory, feed_forward_16=False, segment=None, *, residual_16=False):
     if segment and (segment not in {"prefix", "suffix"} or target != "hailo8"):
         raise ValueError("the experimental six-block stages require a Hailo-8")
     if feed_forward_16 and not segment and target != "hailo10h":
         raise ValueError("the mixed 16-bit recipe requires a Hailo-10H target")
+    if residual_16 and (not feed_forward_16 or segment == "prefix"):
+        raise ValueError("block 10 requires wide feed-forward layers and a graph containing the suffix")
     os.environ.setdefault("USER", "turbo")
     directory.mkdir(parents=True, exist_ok=False)
     with np.load(frames_path, allow_pickle=False) as archive:
@@ -205,6 +222,11 @@ def compile_model(model, frames_path, target, directory, feed_forward_16=False, 
         lines.extend(segment_script(segment, layers, feed_forward_16))
     elif feed_forward_16:
         lines.extend(feed_forward_script(layers))
+    if residual_16:
+        if not operands:
+            raise ValueError("the block 10 residual trial requires fixed shifts")
+        residual = block10_residual(layers)
+        lines.append(f"quantization_param({residual.rsplit('/', 1)[-1]}, precision_mode=a16_w16)")
     script = "\n".join(lines)
     (directory / "model.alls").write_text(script)
     runner.load_model_script(script)
@@ -212,6 +234,8 @@ def compile_model(model, frames_path, target, directory, feed_forward_16=False, 
     runner.save_har(str(directory / "quantized.har"))
     if operands:
         check_position_operands(runner.get_hn_dict()["layers"], operands)
+    if residual_16:
+        check_residual(runner.get_hn_dict()["layers"], residual)
     hef = runner.compile()
     (directory / "model.hef").write_bytes(hef)
 
@@ -225,8 +249,10 @@ if __name__ == "__main__":
     parser.add_argument("--feed-forward-16", action="store_true",
                         help="widen feed-forward projections on Hailo-10H or a split Hailo-8 stage, and the final softmax "
                              "subtraction for the twelve-block multilingual encoder")
+    parser.add_argument("--block10-residual-16", action="store_true",
+                        help="experimental fixed-shift S32 trial with wide block 10 residual inputs")
     parser.add_argument("--experimental-hailo8-segment", choices=("prefix", "suffix"),
                         help="compile a stage from split_deberta_h8.py, without qualifying the checkpoint")
     args = parser.parse_args()
     compile_model(args.model, args.frames, args.target, args.output_directory, args.feed_forward_16,
-                  args.experimental_hailo8_segment)
+                  args.experimental_hailo8_segment, residual_16=args.block10_residual_16)
