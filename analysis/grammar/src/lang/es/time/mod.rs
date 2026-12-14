@@ -491,6 +491,10 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     if ctx.has_skipped_address() {
         return false;
     }
+    // An approx cue does not rescue a fully invalid ISO date (`cerca de la 2026-13-01`).
+    if range::approx_invalid_iso(ctx, node) {
+        return false;
+    }
     let before = ctx.before().map(|p| ctx.word(p));
     let after = ctx.after().map(|a| ctx.word(a));
     // Not inside a run of numbers joined by hyphens or slashes: a phone
