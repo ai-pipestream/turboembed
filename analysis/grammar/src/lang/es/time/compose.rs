@@ -13,7 +13,9 @@ use crate::time::spec::{DateSpec, Part, YearRef};
 use crate::value::Value;
 
 use super::lexicon::LAST_NIGHT;
-use super::{ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, DUR, HOL, MDAY, PART, PARTD, RELW, after_article};
+use super::{
+    ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, DUR, HOL, HOUR_ART, MDAY, PART, PARTD, RELW, after_article,
+};
 
 /// A clock said with `las` or `la` before it, which an hour needs.
 fn clock_said(c: &Ctx<'_>, v: &Value, bare_first: bool) -> Option<()> {
@@ -106,9 +108,14 @@ pub(super) static RULES: &[Rule] = &[
     // A date and a clock time.
     rr("dt_date_clock", DT, &[node(DATE), opt_word(","), node(CLOCK)], en::b_date_clock),
     rr("dt_date_a_clock", DT, &[node(DATE), opt_word(","), word("a"), node(ART), node(CLOCK)], en::b_date_clock),
-    rr("dt_date_a_bare", DT, &[node(DATE), opt_word(","), word("a"), node(ART), node(BARE)], en::b_date_clock),
+    rr("dt_date_a_bare", DT, &[node(DATE), opt_word(","), word("a"), node(HOUR_ART), node(BARE)], en::b_date_clock),
     rr("dt_date_around", DT, &[node(DATE), word("alrededor"), node(DE), node(ART), node(CLOCK)], b_date_around),
-    rr("dt_date_around_bare", DT, &[node(DATE), word("alrededor"), node(DE), node(ART), node(BARE)], b_date_around),
+    rr(
+        "dt_date_around_bare",
+        DT,
+        &[node(DATE), word("alrededor"), node(DE), node(HOUR_ART), node(BARE)],
+        b_date_around,
+    ),
     rr("dt_clock_date", DT, &[node(CLOCK), opt_word(","), node(DATE)], en::b_clock_date),
     rr("dt_clock_de_date", DT, &[node(CLOCK), node(DE), node(DATE)], |v, c| b_clock_de_date(v, c, false)),
     rr("dt_bare_de_date", DT, &[node(BARE), node(DE), node(DATE)], |v, c| b_clock_de_date(v, c, true)),
@@ -125,7 +132,7 @@ pub(super) static RULES: &[Rule] = &[
     // A clock in a day's part.
     rr("dt_dtp_clock", DT, &[node(DTP), opt_word(","), node(CLOCK)], en::b_dtp_clock),
     rr("dt_dtp_a_clock", DT, &[node(DTP), word("a"), node(ART), node(CLOCK)], en::b_dtp_clock),
-    rr("dt_dtp_a_bare", DT, &[node(DTP), word("a"), node(ART), node(BARE)], en::b_dtp_clock),
+    rr("dt_dtp_a_bare", DT, &[node(DTP), word("a"), node(HOUR_ART), node(BARE)], en::b_dtp_clock),
     rr("dt_clock_dtp", DT, &[node(CLOCK), opt_word(","), node(DTP)], en::b_clock_dtp),
     rr("dt_bare_dtp", DT, &[node(BARE), opt_word(","), node(DTP)], b_bare_dtp),
     rr("dt_bare_de_dtp", DT, &[node(BARE), node(DE), node(DTP)], b_bare_dtp),
