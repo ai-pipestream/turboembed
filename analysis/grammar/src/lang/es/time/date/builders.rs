@@ -184,6 +184,20 @@ pub(super) fn b_years_tens(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (n % 10 == 0 && (10..100).contains(&n)).then(|| emit_date(c, DateSpec::Decade { year: YearRef::Short(n as u8) }))?
 }
 
+/// `los noventa`, `los 90`, `los veinte`: a round ten from twenty with
+/// only its article reads as the decade where the text ends or
+/// punctuation follows it. Anything else after it may be what it counts
+/// (`los noventa días`, `los 90 minutos`, `los noventa libros`) or the
+/// rest of a larger number (`los noventa y dos`, `los noventa mil`), and
+/// `los diez` is far more often a count than the 2010s.
+pub(super) fn b_bare_tens(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let ends = c.after().is_none_or(|a| {
+        c.lexeme(a).kind == Kind::Punct && matches!(c.raw(a), "." | "," | ";" | ":" | "?" | "!" | ")" | "]")
+    });
+    let digits = c.lexeme(c.end - 1).kind != Kind::Numeral || dig_len(v.last()?) == 2;
+    (ends && digits && term(v.last()?).0 >= 20).then(|| b_years_tens(v, c))?
+}
+
 /// The kind of year a word names: `fiscal`, `escolar`; `calendario` is
 /// the plain year.
 pub(super) fn year_kind(c: &Ctx<'_>) -> Option<Option<YearKind>> {
