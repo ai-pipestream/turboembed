@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::engine::Grammar;
+
 /// A relative word made up by a phrase: `que viene` is `next`.
 pub(super) const NEXT: Value = Value::Term { value: 1, flags: rel::NEXT };
 /// `este pasado`: the most recent.
@@ -166,6 +168,24 @@ pub(super) fn b_nth_part_year(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 pub(super) fn b_nth_part_the_year(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let year = if term(&v[1]).0 == words::unit(words::MONTH_U, 6) { YearRef::Rel(0) } else { YearRef::Any };
     nth_part(c, &v[0], &v[1], year)
+}
+
+/// `segundo semestre`, and `el primer trimestre` of no year said. A
+/// quarter needs its article, and before `de` or `del` it is part of what
+/// follows, which longer rules read.
+pub(super) fn b_nth_part_alone(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if term(&v[1]).0 == words::unit(words::MONTH_U, 3) {
+        let article = c.before().is_some_and(|b| matches!(c.word(b), "el" | "del" | "al"));
+        if !article || c.after().is_some_and(|a| matches!(c.word(a), "de" | "del")) {
+            return None;
+        }
+    }
+    b_nth_part_the_year(v, c)
+}
+
+/// Whether a Spanish ordinal heads a period: `el 1º trimestre`.
+pub(super) fn heads_es_period(c: &Ctx<'_>) -> bool {
+    en::heads_period(c, crate::lang::es::SPANISH_TIMES.lexicon(), UNIT, &["siglo", "siglos"])
 }
 
 /// A quarter or a half of a year, by its ordinal.

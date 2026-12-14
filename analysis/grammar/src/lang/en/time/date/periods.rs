@@ -178,6 +178,15 @@ pub(in crate::lang) fn b_nth_quarter_the_year(v: &[Value], c: &Ctx<'_>) -> Optio
     quarter(c, YearRef::Any, nth_quarter(&v[0])?)
 }
 
+/// `the first quarter`: of no year said. Before `of` the quarter is part
+/// of what follows (`of 2027`, `of the game`), which longer rules read.
+pub(in crate::lang) fn b_the_nth_quarter(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if c.after().is_some_and(|a| c.word(a) == "of") {
+        return None;
+    }
+    b_nth_quarter_the_year(v, c)
+}
+
 /// `next year's first quarter`.
 pub(in crate::lang) fn b_years_quarter(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if term(&v[2]).0 != lexicon::unit(lexicon::MONTH_U, 3) {

@@ -169,7 +169,10 @@ pub(super) static RULES: &[Rule] = &[
     rr("year_spelled", YEAR, &[node(INT)], en::b_year_spelled),
     // Days of the month.
     rr("mday_digits", MDAY, &[node(DIG)], en::b_mday_digits),
-    rr("mday_ordinal", MDAY, &[node(ORD)], en::b_mday_ordinal),
+    rr("mday_ordinal", MDAY, &[node(ORD)], |v, c| {
+        let nouns = ["eeuw", "eeuwen", "helft"];
+        (!en::heads_period(c, super::DUTCH_TIMES.lexicon(), UNIT, &nouns)).then(|| en::b_mday_ordinal(v, c))?
+    }),
     rr("mday_spelled", MDAY, &[node(INT)], en::b_mday_spelled),
     rr("mday_spaced", MDAY, &[node(DIG), word("ste")], b_mday_spaced),
     // A day and a month.

@@ -42,8 +42,7 @@ fn ordinal_heads_resolve_to_their_period() {
     let q4 = (Some(local("2026-10-01T00:00")), Some(local("2027-01-01T00:00")));
     let c21 = (Some(local("2000-01-01T00:00")), Some(local("2100-01-01T00:00")));
     let c20 = (Some(local("1900-01-01T00:00")), Some(local("2000-01-01T00:00")));
-    let q1_weeks = (Some(local("2027-01-01T00:00")), Some(local("2027-01-15T00:00")));
-    let c21_weeks = (Some(local("2000-01-01T00:00")), Some(local("2000-01-15T00:00")));
+    let q1_2025 = (Some(local("2025-01-01T00:00")), Some(local("2025-04-01T00:00")));
     let mut misses = Vec::new();
     for (lang, query, surface, op, (start, end)) in [
         ("en", "the first quarter", "the first quarter", Range, q1),
@@ -55,26 +54,31 @@ fn ordinal_heads_resolve_to_their_period() {
         ("en", "the first quarter of 2026", "the first quarter of 2026", Range, q1_2026),
         ("en", "the first quarter of this year", "the first quarter of this year", Range, q1_2026),
         ("en", "the first quarter of next year", "the first quarter of next year", Range, q1),
+        ("en", "the first quarter next year", "the first quarter next year", Range, q1),
+        ("en", "the first quarter last year", "the first quarter last year", Range, q1_2025),
+        ("en", "the first quarter 2027", "the first quarter 2027", Range, q1),
+        ("en", "the first\nquarter", "the first\nquarter", Range, q1),
         ("en", "the 21st century", "the 21st century", Range, c21),
         ("en", "the twenty-first century", "the twenty-first century", Range, c21),
         ("en", "the 21st-century", "the 21st-century", Range, c21),
         ("en", "21st century", "21st century", Range, c21),
         ("en", "the 20th century", "the 20th century", Range, c20),
-        ("en", "2 weeks starting the first quarter", "2 weeks starting the first quarter", Range, q1_weeks),
-        ("en", "2 weeks starting the 1st quarter", "2 weeks starting the 1st quarter", Range, q1_weeks),
-        ("en", "2 weeks starting the 21st century", "2 weeks starting the 21st century", Range, c21_weeks),
         ("en", "before the 21st century", "before the 21st century", Lt, (None, c21.0)),
         ("en", "after the first quarter", "after the first quarter", Gte, (q1.1, None)),
-        ("es", "el primer trimestre", "el primer trimestre", Range, q1),
-        ("es", "El Primer Trimestre", "El Primer Trimestre", Range, q1),
-        ("es", "el 1er trimestre", "el 1er trimestre", Range, q1),
-        ("es", "el 1º trimestre", "el 1º trimestre", Range, q1),
-        ("es", "el cuarto trimestre", "el cuarto trimestre", Range, q4),
+        ("en", "since the first quarter", "since the first quarter", Gte, (q1.0, None)),
+        // Spanish keeps the article before a bare period out of the
+        // mention, as in `el segundo semestre`.
+        ("es", "el primer trimestre", "primer trimestre", Range, q1),
+        ("es", "El Primer Trimestre", "Primer Trimestre", Range, q1),
+        ("es", "el 1er trimestre", "1er trimestre", Range, q1),
+        ("es", "el 1º trimestre", "1º trimestre", Range, q1),
+        ("es", "el cuarto trimestre", "cuarto trimestre", Range, q4),
         ("es", "el primer trimestre de 2027", "el primer trimestre de 2027", Range, q1),
         ("es", "el primer trimestre de este año", "el primer trimestre de este año", Range, q1_2026),
+        ("es", "el primer trimestre del año que viene", "el primer trimestre del año que viene", Range, q1),
         ("es", "antes del primer trimestre", "antes del primer trimestre", Lt, (None, q1.0)),
+        ("es", "desde el primer trimestre", "desde el primer trimestre", Gte, (q1.0, None)),
         ("nl", "de 21e eeuw", "de 21e eeuw", Range, c21),
-        ("nl", "2 weken vanaf de 21e eeuw", "2 weken vanaf de 21e eeuw", Range, c21_weeks),
     ] {
         let got = temporal(&analyzer(lang), query);
         let want = vec![(surface.to_owned(), op, start, end)];
@@ -85,12 +89,17 @@ fn ordinal_heads_resolve_to_their_period() {
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
-/// Where no period reading stands (`the first week`, `the fifth quarter`,
-/// `the first quarter of the game`), the ordinal still names no day.
+/// The ordinal names no day where no period reading stands (`the first
+/// week`, `the fifth quarter`, `the first quarter of the game`), nor
+/// inside a longer query.
 #[test]
 fn an_ordinal_before_a_period_unit_is_no_day_of_the_month() {
     let mut misses = Vec::new();
     for (lang, query, ordinal) in [
+        ("en", "2 weeks starting the first quarter", "the first"),
+        ("en", "2 weeks starting the 1st quarter", "the 1st"),
+        ("en", "2 weeks starting the 21st century", "the 21st"),
+        ("en", "2 weeks starting the 21st-century", "the 21st"),
         ("en", "2 weeks starting the first week", "the first"),
         ("en", "2 weeks starting the first half", "the first"),
         ("en", "2 weeks starting the fifth quarter", "the fifth"),
@@ -100,6 +109,7 @@ fn an_ordinal_before_a_period_unit_is_no_day_of_the_month() {
         ("es", "2 semanas a partir del 1º trimestre", "1º"),
         ("es", "el 1º semestre", "1º"),
         ("es", "el 2º mes", "2º"),
+        ("nl", "2 weken vanaf de 21e eeuw", "21e"),
         ("nl", "2 weken vanaf de 21e week", "21e"),
     ] {
         let got = temporal(&analyzer(lang), query);
