@@ -6,9 +6,9 @@ use turbo_grammar::TimeAnnotator;
 
 use crate::clock_window::{extend_clock_head, extend_clock_tail, is_clock_qualifier_ctx};
 use crate::lang_model::{
-    COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, glued_bound_suffix, is_despues, is_en_time_trigger,
-    is_es_determiner, is_es_time_trigger, is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation,
-    signed_window_start, splits_weekend, with_lowercase,
+    COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, glued_bound_suffix, is_en_time_trigger, is_es_determiner,
+    is_es_time_trigger, is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation, signed_window_start,
+    splits_weekend, with_lowercase,
 };
 use crate::last_verb::is_last_verb_cue;
 use crate::spanish_clock::{
@@ -44,6 +44,7 @@ pub struct QueryTimeAnnotator {
     phrase_ranges: Box<[(u32, u32)]>,
     common_phrases: Times,
     is_spanish: bool,
+    und_as_english: bool,
     config_hash: u64,
 }
 
@@ -56,6 +57,13 @@ impl QueryTimeAnnotator {
         Self::build(TimeAnnotator::spanish_for_queries(), reference, COMMON_ES_TIME_PHRASES, true)
     }
 
+    pub fn with_und_as_english(mut self) -> Self {
+        if !self.und_as_english {
+            self.config_hash ^= 0x0075_6e64_5f65_6e67;
+        }
+        self.und_as_english = true;
+        self
+    }
     fn build(
         mut inner: TimeAnnotator,
         reference: Option<DateTime>,
@@ -69,7 +77,16 @@ impl QueryTimeAnnotator {
         let (phrase_ranges, common_phrases) = build_common_phrases(&inner, phrases, reference);
         let salt = (phrases.len() as u64) | if is_spanish { 0x8000 } else { 0 };
         let config_hash = inner.config_hash() ^ salt.wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        Self { inner, reference, phrases, phrase_ranges, common_phrases, is_spanish, config_hash }
+        Self {
+            inner,
+            reference,
+            phrases,
+            phrase_ranges,
+            common_phrases,
+            is_spanish,
+            und_as_english: false,
+            config_hash,
+        }
     }
 }
 
@@ -96,6 +113,16 @@ impl Annotator for QueryTimeAnnotator {
             return Ok((Times::new(view.id()),));
         }
         let sole_english = self.is_spanish && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "eng");
+        let english_ago = self.und_as_english && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "und");
+        // A bare `ago` on und text in an English-default profile is the
+        // English duration cursor, not the agosto abbreviation, unless a
+        // number holds it as a date (`15 de ago`, `quince de ago`). It
+        // opens no window and joins no neighbour's window.
+        let ago_is_english_at = |idx: usize| {
+            english_ago
+                && with_lowercase(&text[starts[idx] as usize..ends[idx] as usize], |l| l == "ago")
+                && !crate::clock_window::beside_number(text, starts, ends, idx)
+        };
         let doc_ref = doc_date.and_then(|d| d.date).map(DateTime::midnight);
         let r = doc_ref.or(self.reference);
 
@@ -141,14 +168,18 @@ impl Annotator for QueryTimeAnnotator {
             let is_currency_num = has_digit && text.as_bytes().get(s.wrapping_sub(1)) == Some(&b'$');
             let num_time =
                 !self.is_spanish && !is_currency_num && (is_numeric_time_token(text, s, e) || (n <= 6 && has_digit));
+            let ago_is_english = ago_is_english_at(idx);
             // A token inside a web address opens no window, as the document lexer reads none there.
             let trig = !turbo_grammar::engine::lexer::in_address(text, s, e)
                 && if self.is_spanish {
-                    is_es_time_trigger(tok, sole_english)
-                        || crate::clock_window::spelled_day_after_clock(text, starts, ends, idx, sole_english)
-                        || joined_negation(tok).is_some_and(|at| is_es_time_trigger(&tok[at..], sole_english))
+                    (!ago_is_english
+                        && (is_es_time_trigger(tok, sole_english)
+                            || crate::clock_window::spelled_day_after_clock(text, starts, ends, idx, sole_english)
+                            || joined_negation(tok).is_some_and(|at| is_es_time_trigger(&tok[at..], sole_english))))
                         || crate::spanish_clock::spaced_hour(text, starts, ends, idx)
+                        || crate::clock_window::spelled_meridiem_hour(text, starts, ends, idx)
                         || crate::spanish_clock::joined_hour(tok)
+                        || (has_digit && crate::clock_window::dotted_hour(tok))
                         || crate::spanish_clock::glued_hour_unit(tok)
                         || crate::spanish_clock::hour_unit_half(text, starts, ends, idx)
                         || crate::spanish_clock::clock_half(text, starts, ends, idx, sole_english)
@@ -180,6 +211,11 @@ impl Annotator for QueryTimeAnnotator {
             let token = |k: usize| &text[starts[k] as usize..ends[k] as usize];
             let in_time_context = |k: usize| {
                 if turbo_grammar::engine::lexer::in_address(text, starts[k] as usize, ends[k] as usize) {
+                    return false;
+                }
+                // A bare English ago stays free text: no neighbour's
+                // window may carry it to the Spanish grammar.
+                if ago_is_english_at(k) {
                     return false;
                 }
                 // Bare `final de ...` can start a time phrase. Within a
@@ -264,6 +300,43 @@ impl Annotator for QueryTimeAnnotator {
                         break;
                     }
                 }
+                // `no less` and `no more` without `than` head a duration
+                // as one cue, and the grammar needs the `no` to see it.
+                // The two words can be spaced or joined by a hyphen or
+                // an invisible separator, in one token or in three.
+                // Other negated heads end in a word the grammar already
+                // sees, and `no` and `not` stay outside the window there.
+                if lo > 0 {
+                    let is_sep =
+                        |k: usize| token(k).chars().all(|c| matches!(c, '-' | '\u{200b}' | '\u{2060}' | '\u{feff}'));
+                    let word_at = if with_lowercase(token(lo), |w| matches!(w, "less" | "more")) {
+                        Some(lo)
+                    } else if is_sep(lo)
+                        && lo + 1 < n
+                        && with_lowercase(token(lo + 1), |w| matches!(w, "less" | "more"))
+                    {
+                        Some(lo + 1)
+                    } else {
+                        None
+                    };
+                    let spaced_no = word_at.is_some_and(|w| {
+                        (w + 1 >= n || !token(w + 1).eq_ignore_ascii_case("than"))
+                            && token(lo - 1)
+                                .trim_end_matches(['-', '\u{200b}', '\u{2060}', '\u{feff}'])
+                                .eq_ignore_ascii_case("no")
+                            && text[ends[lo - 1] as usize..starts[lo] as usize]
+                                .chars()
+                                .all(|c| c.is_whitespace() || matches!(c, '-' | '\u{200b}' | '\u{2060}' | '\u{feff}'))
+                    });
+                    let joined_no = with_lowercase(token(lo - 1), |w| {
+                        let parts: Vec<&str> =
+                            w.split(['-', '\u{200b}', '\u{2060}', '\u{feff}']).filter(|p| !p.is_empty()).collect();
+                        matches!(parts.as_slice(), ["no", "less" | "more"])
+                    });
+                    if spaced_no || joined_no {
+                        lo -= 1;
+                    }
+                }
                 // Keep a verb cue in front of a leading `last` (`will last 2 hours`,
                 // `shouldn't last 2 days`) so the grammar reads a duration, not a past range.
                 if lo > 0
@@ -306,7 +379,7 @@ impl Annotator for QueryTimeAnnotator {
         }
 
         let token = |k: usize| text.get(starts[k] as usize..ends[k] as usize).unwrap_or_default();
-        let windows = split_before_cues(windows, token, is_trig, self.is_spanish);
+        let windows = crate::clock_window::split_before_cues(windows, token, is_trig, self.is_spanish);
 
         let mut out = Times::new(view.id());
         for (tok_lo, tok_hi, trig_lo, trig_hi) in windows {
@@ -318,7 +391,7 @@ impl Annotator for QueryTimeAnnotator {
             // `o más tarde` sits four tokens after the month, so the window
             // opens on `05` of `2026-05-15` and the year is left behind.
             if byte_lo == start {
-                byte_lo = include_iso_year(text, byte_lo);
+                byte_lo = crate::clock_window::include_iso_year(text, byte_lo);
             }
             // English reads an equals sign as part of a year. An equals
             // sign belonging to a refused comparison stays outside.
@@ -338,10 +411,21 @@ impl Annotator for QueryTimeAnnotator {
             if text.as_bytes()[byte_hi - 1].is_ascii_digit() {
                 byte_hi += turbo_grammar::time::meridiem_suffix_len(&text[byte_hi..]);
             }
+            // The closing period of a dotted meridiem belongs to the
+            // clock, as the document span keeps it (`p. m.`); the window
+            // can end right after the m, so the period is added here.
+            if text.as_bytes().get(byte_hi) == Some(&b'.') && meridiem_ends_at(text, byte_hi) {
+                byte_hi += 1;
+            }
             // UAX #29 keeps the cue and relation in one token. Give the
-            // grammar only the relation, as for a separate negation cue.
+            // grammar only the relation, as for a separate negation cue,
+            // unless the token's own words are a comparison cue: then
+            // the grammar needs the negation to see that cue at all.
             let joined_at = |idx: usize| joined_negation(token(idx)).map(|relation| starts[idx] as usize + relation);
-            let joined_lo = joined_at(tok_lo).or_else(|| tok_lo.checked_sub(1).and_then(joined_at));
+            let joined_idx =
+                [Some(tok_lo), tok_lo.checked_sub(1)].into_iter().flatten().find(|&i| joined_at(i).is_some());
+            let joined_lo =
+                joined_idx.filter(|&i| !crate::one_pass_filters::joined_comparison(token(i))).and_then(joined_at);
             let sub_text = &text[byte_lo..byte_hi];
             let cached = (doc_ref.is_none() && joined_lo.is_none())
                 .then(|| {
@@ -476,7 +560,7 @@ impl Annotator for QueryTimeAnnotator {
             let sub = self.inner.find(&text[offset as usize..parse_end], view.id(), r);
             for (ix, span) in sub.spans.iter() {
                 let (start, end) = (span.start + offset, span.end + offset);
-                if let Some(operand) = refused_sign_operand(text, start, end) {
+                if let Some(operand) = crate::one_pass_filters::refused_sign_operand(text, start, end) {
                     // Retry in place, before any later mentions. An unsigned
                     // reading can omit an article ("el lunes" becomes "lunes").
                     // Keep right context but emit only within the operand.
@@ -497,101 +581,10 @@ impl Annotator for QueryTimeAnnotator {
     }
 }
 
-/// Where the operand starts when a mention's leading `<` or `>` compares
-/// nothing in the whole text. A window that starts inside a bracketed
-/// field or a markup tag (`ago> 2017` of `<2 days ago> 2017`, `5">2016`
-/// of `<td class="c 5">2016`) shows the grammar the closing sign without
-/// its opening one.
-///
-/// The mention holds one sign: a `<` or `>` with its own `=`, glued or
-/// spaced, or a Unicode sign. After an ASCII sign, a second `=` belongs
-/// to the operand: English reads `=2016` as a year, so `>= =2016` is
-/// `>=` before that year, and the whole text is asked about the sign
-/// before `=2016`.
-fn refused_sign_operand(text: &str, start: u32, end: u32) -> Option<u32> {
-    let surface = &text[start as usize..end as usize];
-    let mut rest = surface.chars();
-    let sign = rest.next().filter(|c| matches!(c, '<' | '>' | '\u{2264}' | '\u{2265}' | '\u{2a7d}' | '\u{2a7e}'))?;
-    let mut operand = rest.as_str().trim_start();
-    if matches!(sign, '<' | '>')
-        && let Some(after_equals) = operand.strip_prefix('=')
-    {
-        operand = after_equals.trim_start();
-    }
-    let operand = end - operand.len() as u32;
-    let sign = turbo_grammar::time::comparison_sign(text, operand as usize, end as usize);
-    sign.is_none_or(|(at, _)| at != start as usize).then_some(operand)
-}
-
-/// The year of an ISO calendar date when `start` is its month or day.
-/// A window that opens on `05` of `2026-05-15 o más tarde` would otherwise
-/// read `05-15` and leave `2026` out of the mention.
-fn include_iso_year(text: &str, start: usize) -> usize {
-    let bytes = text.as_bytes();
-    let mut at = start;
-    for _ in 0..2 {
-        if at == 0 || bytes.get(at - 1) != Some(&b'-') {
-            return start;
-        }
-        let field_end = at - 1;
-        let mut field_start = field_end;
-        while field_start > 0 && bytes[field_start - 1].is_ascii_digit() {
-            field_start -= 1;
-        }
-        match field_end - field_start {
-            4 => {
-                let boundary = field_start == 0
-                    || (!bytes[field_start - 1].is_ascii_alphanumeric() && bytes[field_start - 1] != b'_');
-                return if boundary { field_start } else { start };
-            }
-            2 => at = field_start,
-            _ => return start,
-        }
-    }
-    start
-}
-
-/// Splits a window before a relation cue that follows a day range
-/// (`monday to friday as late as 3pm`, `del lunes al viernes a partir de
-/// las 3`), so the range and the cue each get a filter, as `no later than`
-/// does. In one window the grammar reads the range's last day with the cue
-/// (`friday as late as 3pm`) and leaves the range's start alone (`from
-/// monday`): two filters that no instant satisfies.
-fn split_before_cues<'t>(
-    windows: Vec<(usize, usize, usize, usize)>,
-    token: impl Fn(usize) -> &'t str,
-    is_trig: &[bool],
-    spanish: bool,
-) -> Vec<(usize, usize, usize, usize)> {
-    let is = |k: usize, words: &[&str]| with_lowercase(token(k), |w| words.contains(&w));
-    let timeish = |k: usize| is_trig[k] || token(k).bytes().any(|b| b.is_ascii_digit());
-    let cue_at = |k: usize, hi: usize| {
-        if spanish {
-            is(k, &["posterior"])
-                || is(k, &["a"]) && k + 1 < hi && is(k + 1, &["partir"])
-                || with_lowercase(token(k), |w| w == "antes" || is_despues(w))
-                    && k + 1 < hi
-                    && is(k + 1, &["de", "del"])
-        } else {
-            is(k, &["as"]) && k + 2 < hi && is(k + 1, &["late", "early"]) && is(k + 2, &["as"])
-        }
-    };
-    let connectors: &[&str] = if spanish { &["al", "a", "hasta"] } else { &["to", "through", "thru", "till", "until"] };
-    let triggers = |lo: usize, hi: usize| {
-        let first = (lo..hi).find(|&x| is_trig[x]).unwrap_or(lo);
-        (first, (lo..hi).rev().find(|&x| is_trig[x]).map_or(first + 1, |x| x + 1))
-    };
-    let mut out = Vec::with_capacity(windows.len());
-    for (lo, hi, trig_lo, trig_hi) in windows {
-        let cut = (lo + 1..hi).find(|&k| {
-            cue_at(k, hi) && (lo + 1..k).any(|j| is(j, connectors) && (lo..j).any(timeish) && (j + 1..k).any(timeish))
-        });
-        if let Some(k) = cut {
-            let ((a_lo, a_hi), (b_lo, b_hi)) = (triggers(lo, k), triggers(k, hi));
-            out.extend([(lo, k, a_lo, a_hi), (k, hi, b_lo, b_hi)]);
-        } else {
-            out.push((lo, hi, trig_lo, trig_hi));
-        }
-    }
-    out
+/// Whether `text[..at]` ends in a meridiem through its m, spaced and
+/// dotted forms alike: `pm`, `p m`, `p.m.`, `p. m.`. The closing period
+/// of a dotted form is not part of it.
+fn meridiem_ends_at(text: &str, at: usize) -> bool {
+    let Some(head) = text.get(..at).and_then(|h| h.strip_suffix(['m', 'M'])) else { return false };
+    head.trim_end_matches(['.', ' ']).ends_with(['a', 'A', 'p', 'P'])
 }

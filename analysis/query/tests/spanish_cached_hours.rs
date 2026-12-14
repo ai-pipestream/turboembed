@@ -15,7 +15,7 @@ fn a_spelled_hour_after_a_cached_day_keeps_its_clock() {
     for (query, surface, start, seconds, free) in [
         ("hoy a las dos", "hoy a las dos", "2026-07-14T02:00", 3600, ""),
         ("hoy, a las dos", "hoy, a las dos", "2026-07-14T02:00", 3600, ""),
-        ("hoy a las dos p. m.", "hoy a las dos p. m", "2026-07-14T14:00", 3600, ""),
+        ("hoy a las dos p. m.", "hoy a las dos p. m.", "2026-07-14T14:00", 3600, ""),
         ("esta noche a las siete", "esta noche a las siete", "2026-07-14T19:00", 3600, ""),
         ("hoy a las 2", "hoy a las 2", "2026-07-14T02:00", 3600, ""),
         ("reunión HOY A LAS DOS", "HOY A LAS DOS", "2026-07-14T02:00", 3600, "reunión"),
