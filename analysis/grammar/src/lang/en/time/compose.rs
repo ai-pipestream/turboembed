@@ -410,7 +410,11 @@ fn with_shifted_weekday(c: &Ctx<'_>, wd_v: &Value, dt_v: &Value) -> Option<Value
         return None;
     }
     let p = plain(c, dt_v)?;
-    if p.shift.is_zero() || p.time != TimeOfDay::None || p.shift.parts().iter().any(|(u, _)| u.is_clock()) {
+    // The weekday is chosen in the week of a day moved by whole days. A
+    // fraction of a day or a week moves by its exact clock length
+    // (`1.5 days` is 36 hours), so it is refused as a clock length is.
+    let by = p.shift.exact()?;
+    if by.is_zero() || p.time != TimeOfDay::None || by.parts().iter().any(|(u, _)| u.is_clock()) {
         return None;
     }
     let base = match p.date {

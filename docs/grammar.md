@@ -406,7 +406,9 @@ where they choose a reading:
   and `last 1.5 days` run from and up to 2026-07-14 00:00. The TIMEX
   keeps the length as written (`P1.5D`). A length written in hours still
   moves no day (`36 hours after today` is two mentions, as in
-  Recognizers-Text).
+  Recognizers-Text). A weekday next to a fraction stays its own mention
+  (`Sunday 1.5 days after today` is Sunday and 12:00 on 2026-07-15), as
+  it does next to `36 hours`.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
