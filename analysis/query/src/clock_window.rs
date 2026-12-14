@@ -285,7 +285,9 @@ pub(crate) fn include_iso_year(text: &str, start: usize) -> usize {
     start
 }
 
-/// A Spanish unit a counted duration takes: `días`, `semanas`, `horas`.
+/// A Spanish whole-day unit a counted duration takes: `días`, `semanas`,
+/// `meses`. Only a whole-day move can bind a day range (`9 días a partir de
+/// hoy`); the range bound refuses a clock move.
 fn is_es_duration_unit(lower: &str) -> bool {
     matches!(
         lower,
@@ -307,12 +309,14 @@ fn is_es_duration_unit(lower: &str) -> bool {
             | "semestres"
             | "año"
             | "años"
-            | "hora"
-            | "horas"
-            | "minuto"
-            | "minutos"
-            | "segundo"
-            | "segundos"
+    )
+}
+
+/// A weekday a moved day anchors to: `a partir del lunes`.
+fn is_es_weekday(lower: &str) -> bool {
+    matches!(
+        lower,
+        "domingo" | "jueves" | "lunes" | "martes" | "miércoles" | "miercoles" | "sábado" | "sabado" | "viernes"
     )
 }
 
@@ -341,21 +345,61 @@ pub(crate) fn split_before_cues<'t>(
             is(k, &["as"]) && k + 2 < hi && is(k + 1, &["late", "early"]) && is(k + 2, &["as"])
         }
     };
-    let connectors: &[&str] = if spanish { &["al", "a", "hasta"] } else { &["to", "through", "thru", "till", "until"] };
+    let connectors: &[&str] =
+        if spanish { &["al", "a", "hasta", "y"] } else { &["to", "through", "thru", "till", "until"] };
     // The `a` of a cue (`a partir de`, `posterior a`, `anterior al`) is
     // not the `a` of a range.
     let connector = |j: usize, hi: usize| {
         is(j, connectors) && !cue_at(j, hi) && !(spanish && is(j - 1, &["posterior", "anterior"]))
     };
-    // A cue after `<número> <unidad>` moves that duration (`de hoy a 9 días
-    // a partir de hoy`, `de 3 a 5 días después de hoy`): the duration is the
-    // range's end, not a day range before the cue.
-    let moves_duration = |lo: usize, k: usize| {
-        spanish
+    // A cue after `<número> <unidad>` moves that duration. A window ending
+    // in `horas` reaches one word past its end (so `3 horas diarias` reads
+    // as a duration), which would swallow a cut cue (`de hoy a 3 horas
+    // después de las 3`): the window stays whole, as it did before the
+    // moved-day cut. Minutes and seconds never bind a day range either, so
+    // a cue after them always cuts. A whole-day move binds the range only
+    // when the cue's object anchors the move (`de hoy a 9 días a partir de
+    // hoy`, `de 3 a 5 días después de ayer`, `a partir del lunes`): the
+    // duration is then the range's end, not a day range before the cue. A
+    // clock object
+    // (`después de las 3`, `a partir de las 15`) or a bare period
+    // (`después de julio`) keeps the cut, so the day range and the cue
+    // each get their own filter instead of two overlapping spans.
+    let moves_duration = |lo: usize, k: usize, hi: usize| {
+        if !(spanish
             && k >= lo + 2
-            && with_lowercase(token(k - 1), is_es_duration_unit)
             && (token(k - 2).bytes().any(|b| b.is_ascii_digit())
-                || with_lowercase(token(k - 2), |w| w == "un" || w == "una" || is_es_number_word(w)))
+                || with_lowercase(token(k - 2), |w| w == "un" || w == "una" || is_es_number_word(w))))
+        {
+            return false;
+        }
+        if with_lowercase(token(k - 1), |w| matches!(w, "hora" | "horas")) {
+            return true;
+        }
+        if !with_lowercase(token(k - 1), is_es_duration_unit) {
+            return false;
+        }
+        // The object follows the cue and its `de`/`a` particle; a plain
+        // `el` before a weekday or a day number is not the object itself.
+        let mut o = if is(k, &["a"]) { k + 2 } else { k + 1 };
+        if o < hi && is(o, &["de", "del", "a", "al"]) {
+            o += 1;
+        }
+        if o < hi && is(o, &["el"]) {
+            o += 1;
+        }
+        o < hi
+            && with_lowercase(token(o), |w| {
+                matches!(w, "ahora" | "anteayer" | "ayer" | "hoy" | "mañana")
+                    || is_es_weekday(w)
+                    || w.bytes().any(|b| b.is_ascii_digit())
+                    || crate::lang_model::is_es_day_number(w)
+                    || w == "pasado" && o + 1 < hi && is(o + 1, &["mañana"])
+                    || crate::lang_model::is_es_month(w, false)
+                        && o + 1 < hi
+                        && (token(o + 1).bytes().any(|b| b.is_ascii_digit())
+                            || with_lowercase(token(o + 1), crate::lang_model::is_es_day_number))
+            })
     };
     let triggers = |lo: usize, hi: usize| {
         let first = (lo..hi).find(|&x| is_trig[x]).unwrap_or(lo);
@@ -365,7 +409,7 @@ pub(crate) fn split_before_cues<'t>(
     for (lo, hi, trig_lo, trig_hi) in windows {
         let cut = (lo + 1..hi).find(|&k| {
             cue_at(k, hi)
-                && !moves_duration(lo, k)
+                && !moves_duration(lo, k, hi)
                 && (lo + 1..k).any(|j| connector(j, hi) && (lo..j).any(timeish) && (j + 1..k).any(timeish))
         });
         if let Some(k) = cut {
