@@ -223,7 +223,7 @@ impl Annotator for GlinerAnnotator {
             windows.iter().map(|w| w.iter().flatten().map(|w| &w.packed).collect()).collect();
         let mut work = crate::heads::Work::default();
         let scored = crate::runs::score_documents(&packed, model.batch_limit(), |run| {
-            model.score_batch_with_work(run, &self.schema, &mut work)
+            model.score_batch_for(run, &self.schema, Some(self.schema.threshold()), &mut work)
         });
         inputs
             .iter()

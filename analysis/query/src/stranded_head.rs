@@ -11,7 +11,9 @@
 
 use turbo_analysis::Span;
 
-use crate::one_pass_filters::{comparison_cue, prev_cue_words};
+use turbo_grammar::time::comparison_cue;
+
+use crate::one_pass_filters::prev_cue_words;
 use crate::one_pass_types::{StructuredFilterPayload, StructuredFilterPlan};
 
 /// `más` with its accent decomposed.
