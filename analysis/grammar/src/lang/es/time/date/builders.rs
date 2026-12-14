@@ -16,6 +16,21 @@ pub(super) fn b_next_business_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit_date(c, DateSpec::NextBusinessDay)
 }
 
+/// `el día`, `del día`: the reference day. Before `de` or `del` and no
+/// number (`el día de la madre`, `del día del padre`) the phrase names a
+/// day of its own, which the rules with that name read; any other is no
+/// date here. A query window can end on the `de`, so the name itself need
+/// not be in the text.
+pub(super) fn b_the_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let names_a_day = c.after().is_some_and(|a| {
+        matches!(c.word(a), "de" | "del") && (a + 1 >= c.lexed.len() || c.lexeme(a + 1).kind != Kind::Numeral)
+    });
+    if term(v.last()?) != (words::unit(words::DAY, 1), 0) || names_a_day {
+        return None;
+    }
+    en::day_rel(c, 0)
+}
+
 /// An abbreviation with its period: `sept.`, `sáb.`.
 pub(super) fn b_abbr_dot(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     (term(&v[0]).1 & ABBR != 0).then_some(v[0])
