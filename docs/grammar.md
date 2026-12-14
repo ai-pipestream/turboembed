@@ -544,12 +544,17 @@ where they choose a reading:
   of 2026-07-11. A reversed pair (`5 to 3 days from today`) reads as the
   ordered one.
 - A counted move in hours, minutes or seconds follows the rule for one
-  such move: from a day it counts from that day's 00:00, from a clock
-  from the clock, and `ago` / `hace` from now. The window ends at the end
-  of the unit the farther count lands in, as a day window ends at the
-  end of its last day: `3 to 5 hours from today` is 03:00 to 06:00 of
-  2026-07-14, `3 to 5 hours from 5pm` 20:00 to 23:00, `3 to 5 hours
-  before 5pm` 12:00 to 15:00. A clock moves by clock units only, so `3
+  such move: from a day it counts from that day's 00:00, from today
+  from now, from a clock from the clock, and `ago` / `hace` from now.
+  The window ends at the end of the unit the farther count lands in, as
+  a day window ends at the end of its last day: `3 to 5 hours from
+  tomorrow` is 03:00 to 06:00 of 2026-07-15, `3 to 5 hours from 5pm`
+  20:00 to 23:00, `3 to 5 hours before 5pm` 12:00 to 15:00. With the
+  reference at 2026-07-14 15:20, `3 to 5 hours from today` and `de 3 a
+  5 horas después de hoy` are 18:20 to 21:20, as `3 to 5 hours ago` is
+  10:20 to 13:20. A count in days stays a move in days even when its
+  fraction comes to hours: `1.5 to 3 days from today` is still
+  2026-07-15 12:00 to the end of 2026-07-17. A clock moves by clock units only, so `3
   to 5 days from 5pm` forms no range.
 - A fractional count moves by its exact length (`Duration::exact`): a
   fraction of a day or week is that many hours, so `1.5 to 3 days from

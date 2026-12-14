@@ -182,7 +182,8 @@ pub(in crate::lang) fn b_month_days(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// moves by its exact length ([`Duration::exact`]: `1.5 days` is 36
 /// hours), and one with no fixed length (`1.5 months`) names no range. A
 /// day moves by any unit, a move in clock units from it starting at its
-/// 00:00; a clock moves by clock units only.
+/// 00:00, or from now when the day is today (`3 to 5 hours from today`);
+/// a clock moves by clock units only.
 pub(in crate::lang) fn counted_move(
     c: &Ctx<'_>,
     lower: &Value,
@@ -223,6 +224,12 @@ fn counted(c: &Ctx<'_>, lower: &Value, upper: &Value, unit: &Value, point: Point
         return None;
     }
     let (start, end) = if back { (far.negated(), near.negated()) } else { (near, far) };
-    let (start, end) = (Point { shift: start, ..point }, Point { shift: end, ..point });
+    // A count in clock units moves as one such move does (`moved_point`),
+    // from now when the day is today. A count in days stays a move in
+    // days even when its fraction comes to hours (`1.5 to 3 days`).
+    let clock_unit = unit_of(unit)?.0.is_clock();
+    let at =
+        |shift: Duration| if clock_unit { super::moved_point(point, &shift) } else { Some(Point { shift, ..point }) };
+    let (start, end) = (at(start)?, at(end)?);
     emit(c, TimeValue::range(Range::Between { start, start_edge: Edge::Start, end, end_edge: Edge::Start }))
 }
