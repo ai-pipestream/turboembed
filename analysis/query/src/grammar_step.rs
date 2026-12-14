@@ -100,28 +100,23 @@ fn skip<const G: usize>(doc: &Document) -> bool {
 
 /// Whether a unit word of `words` follows a number: a token after a
 /// numeric word or a number word, across any punctuation (`3 metros`,
-/// `tres metros`, `½ teaspoon`, `20 (kg)`), or what
-/// the text holds right after a numeric token, glued or not, where the
-/// tokenizer keeps no token (`100%`, `85°`, `8 %`). Each check is one
-/// lookup; a number word is looked up only after a unit word.
+/// `tres metros`, `½ teaspoon`, `20 (kg)`), or a symbol the tokenizer
+/// keeps no token for right after one (`100%`, `85°`, `las dos %`). Each
+/// token is one lookup, and so is each symbol between tokens; a number
+/// word is looked up only after a unit word.
 fn follows_a_number(text: &str, tokens: &Tokens, words: &QuantityWords) -> bool {
     let (starts, ends) = tokens.spans.columns();
-    let token = |i: usize| &text[starts[i] as usize..ends[i] as usize];
-    let numeric = |tok: &str| tok.chars().any(char::is_numeric);
+    let number = |w: &str| w.chars().any(char::is_numeric) || words.is_number(w);
     (0..starts.len()).any(|i| {
-        let tok = token(i);
-        if numeric(tok) {
-            let rest = &text[ends[i] as usize..];
-            let glued = rest.split(char::is_whitespace).next().unwrap_or_default();
-            let spaced = rest.trim_start().split(char::is_whitespace).next().unwrap_or_default();
-            if (!glued.is_empty() && words.is_unit(glued)) || (!spaced.is_empty() && words.is_unit(spaced)) {
-                return true;
-            }
+        let (start, end) = (starts[i] as usize, ends[i] as usize);
+        let gap = text[end..starts.get(i + 1).map_or(text.len(), |&s| s as usize)].trim_start();
+        let symbol = gap.split(char::is_whitespace).next().unwrap_or_default();
+        if !symbol.is_empty() && words.is_unit(symbol) && number(&text[start..end]) {
+            return true;
         }
-        words.is_unit(tok) && {
-            let gap = |c: char| !c.is_alphanumeric();
-            let before = text[..starts[i] as usize].trim_end_matches(gap).rsplit(gap).next().unwrap_or_default();
-            numeric(before) || words.is_number(before)
+        words.is_unit(&text[start..end]) && {
+            let other = |c: char| !c.is_alphanumeric();
+            number(text[..start].trim_end_matches(other).rsplit(other).next().unwrap_or_default())
         }
     })
 }
