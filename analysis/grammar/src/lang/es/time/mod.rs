@@ -11,6 +11,7 @@ mod clock;
 mod compose;
 mod date;
 mod duration;
+mod hour_bounds;
 mod lexicon;
 mod range;
 mod set;
@@ -560,7 +561,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         }
         // A waiting time can change from 9 to 14 hours. A day or part
         // of a day after `de` is already part of a longer range.
-        _ if node.dim == TRANGE && range::both_hour_bounds(ctx) => !counts_hours(ctx),
+        _ if node.dim == TRANGE && hour_bounds::both_hour_bounds(ctx) => !counts_hours(ctx),
         "range_art_next_n" => matches!(ctx.word(ctx.end - 1), "decadas" | "decenios"),
         "moded_ultimos" => before == Some("los"),
         "dt_clock_date" => !matches!(ctx.word(ctx.start), "de" | "del" | "a"),
