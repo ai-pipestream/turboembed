@@ -236,6 +236,7 @@ fn exclusive_end(date: DateSpec, end: i64) -> Option<i64> {
         DateSpec::Cal { month: 0, .. } => day()?.plus_years(1)?,
         DateSpec::Cal { .. } => day()?.plus_months(1)?,
         DateSpec::Week { .. } | DateSpec::MonthWeek { .. } => day()?.plus_weeks(1)?,
+        DateSpec::Decade { .. } => day()?.plus_years(10)?,
         _ => return Some(end),
     };
     Some(DateTime::midnight(next).local_seconds())
