@@ -402,6 +402,14 @@ where they choose a reading:
   day and no month read from `ago`. A whole length (`3 months after
   today`) and a clock length, which reads apart from the day (`36 hours
   after today`), are unchanged.
+- A query reads a length written as a mixed number or a written fraction
+  (`1 1/2 months`, `1/2 day`, `1½ months`, `1 and a half months`, `1 y
+  medio meses`) as the same length written as a decimal: it moves a day
+  when the grammar reads it, and is refused as a whole phrase when it is
+  not. A temporal reading that starts inside such an amount (`2 months
+  ago` in `1 1/2 months ago`, `3/2 days after today` in `1 3/2 days after
+  today`) is dropped, so a fraction that is no number (`1 1/0`) or an
+  improper fraction after a whole number (`1 3/2`) stays free text.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
