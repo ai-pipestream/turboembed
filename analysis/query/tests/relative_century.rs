@@ -150,4 +150,13 @@ fn a_numbered_century_keeps_its_number() {
     );
     let (got, _) = temporal(&analyzer("es"), "este siglo 21");
     assert_eq!(got, vec![("siglo 21".to_string(), QueryComparisonOp::Range, years(2000, 2100).0, years(2000, 2100).1)]);
+    // A spelled number too: `veintiuno` is no free text beside the next century.
+    for (query, surface, (from, to)) in [
+        ("el próximo siglo veintiuno", "siglo veintiuno", (2000, 2100)),
+        ("este siglo diecinueve", "siglo diecinueve", (1800, 1900)),
+    ] {
+        let (got, free) = temporal(&analyzer("es"), query);
+        let (start, end) = years(from, to);
+        assert_eq!(got, vec![(surface.to_string(), QueryComparisonOp::Range, start, end)], "{query}: free {free:?}");
+    }
 }
