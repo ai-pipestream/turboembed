@@ -359,3 +359,55 @@ fn zero_clock_components_keep_calendar_bounds_and_written_spans() {
         ("at least 1 week and 2 hours ago", "1 week and 2 hours", Lte, None, Some("2026-07-06T22:00")),
     ]);
 }
+
+#[test]
+fn spanish_extremes_keep_the_move_and_source_offsets_in_both_accent_encodings() {
+    use QueryComparisonOp::{Gte, Lt};
+    let value = "2 semanas";
+    for language in ["en", "es"] {
+        let analyzer = OnePassQueryAnalyzer::builder()
+            .with_default_language(language)
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        for (spellings, future, past) in [
+            (
+                ["maximo", "máximo", "ma\u{0301}ximo", "MA\u{0301}XIMO"],
+                (Lt, None, Some(local("2026-07-29T00:00"))),
+                (Gte, Some(local("2026-06-30T00:00")), None),
+            ),
+            (
+                ["minimo", "mínimo", "mi\u{0301}nimo", "MI\u{0301}NIMO"],
+                (Gte, Some(local("2026-07-28T00:00")), None),
+                (Lt, None, Some(local("2026-07-01T00:00"))),
+            ),
+        ] {
+            for word in spellings {
+                for head in [format!("un {word} de"), format!("como {word}"), format!("{word} de")] {
+                    for (mover, want) in [("en", future), ("hace", past)] {
+                        let query = format!("{mover} {head} {value}");
+                        let plan = analyzer.analyze(&query).unwrap();
+                        let [filter] = plan.filters.as_slice() else {
+                            panic!("{language} {query}: {:?}", plan.filters)
+                        };
+                        let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{filter:?}") };
+                        assert_eq!(filter.span.range(), 0..query.len(), "{language} {query}");
+                        assert_eq!(filter.surface, query, "{language} {query}");
+                        assert_eq!(
+                            filter.value_span.range(),
+                            query.len() - value.len()..query.len(),
+                            "{language} {query}"
+                        );
+                        assert_eq!(&query[filter.value_span.range()], value);
+                        assert_eq!(
+                            (filter.comparison, t.start_epoch_seconds, t.end_epoch_seconds),
+                            want,
+                            "{language} {query}"
+                        );
+                        assert_eq!(plan.free_text, "", "{language} {query}");
+                    }
+                }
+            }
+        }
+    }
+}

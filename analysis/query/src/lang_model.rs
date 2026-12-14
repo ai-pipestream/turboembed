@@ -408,7 +408,7 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 // least`, `up to`, `por lo menos`, `como minimo`.
                 | "above" | "below" | "exceeding" | "fewer" | "higher" | "least" | "lo" | "longer" | "lower"
                 | "max" | "maximo" | "maximum" | "máximo" | "minimum" | "minimo" | "mínimo" | "most" | "over"
-                | "shorter" | "under" | "up"
+                | "ma\u{0301}ximo" | "mi\u{0301}nimo" | "shorter" | "under" | "up"
                 // The part of a period: `eod tomorrow`, `al final de mañana`, `a principios de julio`.
                 | "comienzos" | "eod" | "fin" | "final" | "finales" | "fines" | "inicio" | "inicios" | "mediados" | "principios"
                 | "until" | "viene" | "within" | "working" | "y"
