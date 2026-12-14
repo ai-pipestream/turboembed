@@ -195,11 +195,16 @@ fn closing_half(src: &str, toks: &[Span], unit: usize) -> Option<usize> {
 /// unit: `5 dollars and a half` is 5.5 dollars, as `5.5 dollars` is, and
 /// `€3 and a half` is 3.5 euros. The candidate takes in the half's words
 /// unless a filter in `existing` reads one of them. The half has one
-/// reading only after a whole count of the unit right before it, so a
-/// candidate with a half after any other amount (`3.5 dollars and a
-/// half`, `5 million dollars and a half`) or after a rate (`5 dollars per
-/// hour and a half`) is refused with every candidate inside it, as is one
-/// that ends inside the half (`3 euro en een`, read as 3.01).
+/// reading only after a whole count of the unit right before it, in
+/// digits (`1,200` when the money reads twelve hundred) or in words with
+/// no hundred or scale, so a candidate with a half after any other amount
+/// (`3.5 dollars and a half`, `5 million dollars and a half`, `cien euros
+/// y medio`) or after a rate (`5 dollars per hour and a half`) is refused
+/// with every candidate inside it, as is one that ends inside the half
+/// (`3 euro en een`, read as 3.01). A half inside the amount right after
+/// a hundred or a thousand (`a hundred and a half dollars`, `honderd en
+/// een half euro`) may be half of the hundred, so its candidate is
+/// refused the same way.
 pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candidates: &mut Vec<(u8, QueryFilter)>) {
     if candidates.is_empty() {
         return;
@@ -213,14 +218,22 @@ pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candid
         if (first..last).any(|u| closing_half(src, &toks, u).is_some_and(|half| half > last)) {
             return false;
         }
+        if (first..=last).any(|k| unit_before_half(src, &toks, k).is_some_and(|w| w >= first && hundred(src, &toks, w)))
+        {
+            refused.push(filter.span);
+            return false;
+        }
         let Some(half) = closing_half(src, &toks, last) else { return true };
         let tail = Span::new(filter.span.end, toks[half].end);
         if existing.iter().any(|f| f.span.overlaps(tail)) {
             return true;
         }
         let FilterKind::Money(money) = &mut filter.kind else { return true };
-        let counted = is_whole(&src[toks[last].range()]) || halved_start(src, &toks, last) < toks[last].start;
-        if !counted || money.scale != 0 || money.per.is_some() {
+        let word = |k: usize| &src[toks[k].range()];
+        let counted = is_whole(word(last)) || halved_start(src, &toks, last) < toks[last].start;
+        let scaled = (first..last).any(|k| with_lowercase(word(k), scale_power).is_some());
+        let grouped = (first..=last).any(|k| is_number(word(k)) && !digits_of(word(k)).eq(money.coefficient.bytes()));
+        if !counted || scaled || grouped || money.scale != 0 || money.per.is_some() {
             refused.push(filter.span);
             return false;
         }
@@ -232,6 +245,27 @@ pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candid
         true
     });
     candidates.retain(|(_, filter)| !refused.iter().any(|r| r.contains(filter.span)));
+}
+
+/// The digits of a numeral without its marks: `1200` for `1,200`.
+fn digits_of(word: &str) -> impl Iterator<Item = u8> + '_ {
+    word.bytes().filter(u8::is_ascii_digit)
+}
+
+/// The power of ten of a hundred or a scale of the English, Spanish or
+/// Dutch number grammar: 2 for `hundred`, `cien`, `honderd`, 3 for
+/// `thousand`, `mil`, `duizend`.
+fn scale_power(lower: &str) -> Option<i64> {
+    [ENGLISH_UNITS.lexicon(), SPANISH_UNITS.lexicon(), DUTCH_UNITS.lexicon()]
+        .into_iter()
+        .find_map(|units| turbo_grammar::scale_power(units, lower))
+}
+
+/// Whether word `w` is a hundred or a thousand, below a million: a half
+/// after it may be half of it (`a hundred and a half`, `ciento y medio`),
+/// while after a million it is the million's (`one million and a half`).
+fn hundred(src: &str, toks: &[Span], w: usize) -> bool {
+    with_lowercase(&src[toks[w].range()], scale_power).is_some_and(|p| p < 6)
 }
 
 /// A word the English, Spanish or Dutch unit grammar reads as a unit, a

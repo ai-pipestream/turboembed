@@ -423,11 +423,19 @@ where they choose a reading:
   dollars) does. A half after an amount that is no whole count of the
   unit right before it (`3.5 dollars and a half`, `5 million dollars and
   a half`) or after a rate is refused, and the phrase stays free text.
+  A half after a hundred or a scale may be half of it (`ciento y medio`
+  is 150), so money with such a half is refused too, whether the half
+  comes after the unit (`cien euros y medio`, `three hundred dollars and
+  a half`) or inside the number (`a hundred and a half dollars`,
+  `honderd en een half euro`); after a million the half stays the
+  million's (`one million and a half dollars`). A numeral grouped in
+  threes is a whole count as its digits are: `1,200 dollars and a half`
+  and `1.200 euro en een half` are 1200.5.
   The English, Spanish and Dutch grammars read a count of money and a
   half themselves (`5 dollars and a half`, `-3 dollars and a half`,
   `three dollars and a half`, `5 euros y medio`, `3 euro en een half`),
-  where the count is digits or words below a hundred right before the
-  unit, so a rate after it reads as after its decimal: `5 dollars and a
+  where the count is digits, plain or grouped, or words below a hundred
+  right before the unit and not the end of a longer count, so a rate after it reads as after its decimal: `5 dollars and a
   half per hour`, `5 euros y medio por hora` and `3 euro en een half per
   uur` are 5.5 dollars, 5.5 euros and 3.5 euros per hour.
 - In Spanish, `posterior al` and `anterior al` bound a date as

@@ -13,6 +13,8 @@ pub mod pt;
 
 mod unit_pack;
 
+pub use unit_pack::scale_power;
+
 use std::sync::OnceLock;
 
 use crate::engine::{Entry, Lexicon, Rule};

@@ -182,6 +182,44 @@ pub(crate) fn money_rate<L: UnitWords>(v: &[Value], _: &Ctx<'_>) -> Option<Value
 /// grammars, of the words that write a whole count below a hundred:
 /// `three`, `twenty`, `veinticinco`, `drie`.
 const COUNT_WORDS: [Dim; 3] = [Dim(0), Dim(1), Dim(2)];
+/// The dim of a hundred (`hundred`, `cien`, `doscientos`, `honderd`) in
+/// the same grammars.
+const HUNDRED: Dim = Dim(3);
+/// The dim of a scale (`thousand`, `mil`, `miljoen`), whose value is its
+/// power of ten, in the same grammars.
+const SCALE: Dim = Dim(4);
+
+/// The power of ten of `word`, in lowercase, when the number grammar
+/// under `units` reads it as a hundred or a scale: 2 for `hundred`,
+/// `cien`, `doscientos` and `honderd`, 3 for `thousand`, `mil` and
+/// `duizend`, 6 for `million`. A half after such a word may be half of
+/// it (`ciento y medio` is 150), so money with that half has no reading.
+pub fn scale_power(units: &Lexicon, word: &str) -> Option<i64> {
+    units.lookup(word).iter().find_map(|e| match e.dim {
+        HUNDRED => Some(2),
+        SCALE => Some(e.value),
+        _ => None,
+    })
+}
+
+/// The whole count a numeral writes in digits, plain (`1200`) or grouped
+/// in threes by one mark (`1,200`, `1.200`, `1,000,000`); `None` for any
+/// other numeral (`1.5`, `1,20`, `1,200.5`).
+fn digit_count(raw: &str) -> Option<Dec> {
+    let mark = raw.bytes().find(|b| !b.is_ascii_digit());
+    let mut groups = raw.split(|c: char| Some(c as u32) == mark.map(u32::from));
+    let first = groups.next()?;
+    let grouped = mark.is_none() || (1..=3).contains(&first.len()) && groups.all(|g| g.len() == 3);
+    if first.is_empty() || !grouped {
+        return None;
+    }
+    raw.bytes().filter(|b| Some(*b) != mark).try_fold(Dec::ZERO, |n, b| {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        n.checked_mul(Dec::from_i64(10))?.checked_add(Dec::from_i64(i64::from(b - b'0')))
+    })
+}
 
 /// A whole amount of money in any currency, which half of its unit can
 /// follow: `5 dollars and a half`, `5 euros y medio`.
@@ -193,21 +231,29 @@ pub(crate) fn whole_money(v: &Value) -> bool {
 /// whole count of a unit of money, the word `link` and half of that unit,
 /// read as its decimal (5.5 dollars) so a rate can follow. The count is
 /// right before the unit, a numeral of digits after an optional sign
-/// (`-3`) or words below a hundred (`three`, `twenty-five`, `treinta y
-/// cinco`), so a fraction (`3.5 dollars and a half`), a scale (`5
-/// million dollars and a half`) or a hundred has no such reading. The
-/// half stays on the money's line, and a half before another unit of
-/// `units` is that unit's: `3 dollars and a half liter`. A negative
-/// amount takes the half away from zero.
+/// (`-3`), plain or grouped in threes (`1,200` where it is twelve
+/// hundred), or words below a hundred (`three`, `twenty-five`, `treinta
+/// y cinco`), so a fraction (`3.5 dollars and a half`), a scale (`5
+/// million dollars and a half`) or a hundred has no such reading. Nor
+/// does a count that goes on before the match (`one hundred and five
+/// dollars and a half`, `1 200 euros y medio`): the match would read
+/// only its last part. The half stays on the money's line, and a half
+/// before another unit of `units` is that unit's: `3 dollars and a half
+/// liter`. A negative amount takes the half away from zero.
 pub(crate) fn money_and_half(v: &[Value], ctx: &Ctx<'_>, link: &str, units: &Lexicon) -> Option<Value> {
     let major = v[0].quantity()?;
     let at = if ctx.word(ctx.end - 2) == link { ctx.end - 2 } else { ctx.end - 3 };
     let count = at.checked_sub(2).filter(|&c| c >= ctx.start)?;
     let written = |i: usize| units.lookup(ctx.word(i)).iter().any(|e| COUNT_WORDS.contains(&e.dim));
-    let digits = ctx.lexeme(count).kind == Kind::Numeral && ctx.raw(count).bytes().all(|b| b.is_ascii_digit());
+    let number =
+        |i: usize| ctx.lexeme(i).kind == Kind::Numeral || written(i) || scale_power(units, ctx.word(i)).is_some();
+    let digits = ctx.lexeme(count).kind == Kind::Numeral
+        && digit_count(ctx.raw(count)).is_some_and(|n| n == major.value().abs());
     let words = written(count);
     let lead =
         (ctx.start..count).all(|i| ctx.lexeme(i).kind == Kind::Punct || words && (written(i) || ctx.word(i) == link));
+    let joined = |i: usize| ctx.word(i) == link || ctx.is_punct(i, '-');
+    let before = ctx.before().and_then(|b| if joined(b) { b.checked_sub(1) } else { Some(b) });
     let line_break = (count..ctx.end - 1).any(|i| {
         let gap = &ctx.text[ctx.lexeme(i).end as usize..ctx.lexeme(i + 1).start as usize];
         gap.chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32))
@@ -215,7 +261,7 @@ pub(crate) fn money_and_half(v: &[Value], ctx: &Ctx<'_>, link: &str, units: &Lex
     let unit_after = ctx.after().is_some_and(|a| {
         ctx.lexeme(a).kind == Kind::Word && units.lookup(ctx.word(a)).iter().any(|e| e.dim.0 >= NUMBER_DIMS)
     });
-    if !(digits || words) || !lead || line_break || unit_after {
+    if !(digits || words) || !lead || before.is_some_and(number) || line_break || unit_after {
         return None;
     }
     let half = Dec::from_i64(if major.value().is_negative() { -5 } else { 5 }).shift(-1)?;
@@ -244,6 +290,35 @@ mod tests {
         assert_eq!(of(CODE).len(), CODES.len());
         assert!(all.iter().filter(|e| e.dim == CODE).all(|e| e.flags == PREFIX));
         assert_eq!(all.len(), 2 + 1 + 1 + 2 + CODES.len());
+    }
+
+    #[test]
+    fn a_grouped_numeral_counts_its_digits_only_when_grouped_in_threes() {
+        let n = |v: i64| Some(Dec::from_i64(v));
+        assert_eq!(digit_count("1200"), n(1200));
+        assert_eq!(digit_count("1,200"), n(1200));
+        assert_eq!(digit_count("1.200"), n(1200));
+        assert_eq!(digit_count("1,000,000"), n(1_000_000));
+        for raw in ["1,20", "1.5", "1,200.5", "1.200,5", "1234,567", ",200", "1,,200", "1,200,"] {
+            assert_eq!(digit_count(raw), None, "{raw}");
+        }
+    }
+
+    #[test]
+    fn a_hundred_or_a_scale_has_its_power_of_ten() {
+        use crate::{DUTCH_UNITS, ENGLISH_UNITS, Grammar, SPANISH_UNITS};
+        let (en, es, nl) = (ENGLISH_UNITS.lexicon(), SPANISH_UNITS.lexicon(), DUTCH_UNITS.lexicon());
+        assert_eq!(scale_power(en, "hundred"), Some(2));
+        assert_eq!(scale_power(en, "thousand"), Some(3));
+        assert_eq!(scale_power(en, "million"), Some(6));
+        assert_eq!(scale_power(es, "cien"), Some(2));
+        assert_eq!(scale_power(es, "doscientos"), Some(2));
+        assert_eq!(scale_power(es, "mil"), Some(3));
+        assert_eq!(scale_power(nl, "honderd"), Some(2));
+        assert_eq!(scale_power(nl, "duizend"), Some(3));
+        for (units, word) in [(en, "five"), (en, "twenty"), (es, "cinco"), (nl, "drie"), (en, "dollars")] {
+            assert_eq!(scale_power(units, word), None, "{word}");
+        }
     }
 
     #[test]
