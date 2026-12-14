@@ -193,14 +193,6 @@ fn sum(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
 fn large(v: &Value) -> bool {
     v.num().is_some_and(|n| n.grain >= 2)
 }
-/// A capital `T` before the word for metric, glued period or not, is the
-/// tonne of `5 T. metrica`, not a trillion.
-fn trillions(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
-    if en::before_metric(ctx) {
-        return None;
-    }
-    en::suffix(v, 12)
-}
 pub(super) const RULES: &[Rule] = &[
     r("it_num_word", &[node(WORD)], word_number),
     r("it_num_digits", &[node(NUMERAL)], en::b_same),
@@ -209,7 +201,7 @@ pub(super) const RULES: &[Rule] = &[
     r("it_num_scale", &[node(NUM), node(SCALE)], en::b_word_scale),
     r("it_num_suffix_m", &[node(NUMERAL), exact("M")], |v, _| en::suffix(v, 6)),
     r("it_num_suffix_g", &[node(NUMERAL), exact("G")], |v, _| en::suffix(v, 9)),
-    r("it_num_suffix_t", &[node(NUMERAL), exact("T")], trillions),
+    r("it_num_suffix_t", &[node(NUMERAL), exact("T")], en::trillions),
     r("it_num_thousand", &[word("mille")], |_, _| {
         Some(Value::Num(Num { value: Dec::from_i64(1000), kind: NumKind::Integer, grain: 3, flags: flag::SPELLED }))
     }),
