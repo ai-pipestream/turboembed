@@ -409,7 +409,11 @@ where they choose a reading:
   not. A temporal reading that starts inside such an amount (`2 months
   ago` in `1 1/2 months ago`, `3/2 days after today` in `1 3/2 days after
   today`) is dropped, so a fraction that is no number (`1 1/0`) or an
-  improper fraction after a whole number (`1 3/2`) stays free text.
+  improper fraction after a whole number (`1 3/2`) stays free text. A
+  digit fraction right before a length unit is that length's amount and
+  never a date, in every language profile: `1/2 días después de hoy`,
+  `hace 1/2 días` and `1/2 dag na vandaag` read as `0,5 días` and `0,5
+  dag` do, while `reunión el 1/2` is still February 1 or January 2.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a

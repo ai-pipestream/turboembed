@@ -7,8 +7,9 @@
 //!
 //! A temporal filter that starts inside such an amount reads only its
 //! last part as the length: `2 months ago` in `1 1/2 months ago`, `3/2
-//! days after today` in `1 3/2 days after today`. It is dropped, so the
-//! phrase stays free text.
+//! days after today` in `1 3/2 days after today`. One that lies inside
+//! the amount reads it as something else: the slash date `1/2` in `1/2
+//! días después de hoy`. Both are dropped, so the phrase stays free text.
 
 use turbo_analysis::{Document, Span};
 
@@ -115,23 +116,45 @@ fn may_start_inside(src: &str, filter: &QueryFilter) -> bool {
     matches!(filter.kind, FilterKind::Temporal(_)) && before.ends_with(|c: char| c == '/' || c.is_ascii_digit())
 }
 
+/// Whether the filter ends at a digit, so it may be the amount of a unit
+/// after it: `1/2` in `1/2 días`.
+fn may_end_inside(src: &str, filter: &QueryFilter) -> bool {
+    matches!(filter.kind, FilterKind::Temporal(_))
+        && src[..filter.span.end as usize].ends_with(|c: char| c.is_ascii_digit())
+}
+
+/// Whether the filter starts inside the written amount of a unit within
+/// the next two words, and so reads only the amount's last part.
+fn starts_inside(src: &str, toks: &[Span], filter: &QueryFilter) -> bool {
+    let at = toks.partition_point(|t| t.start < filter.span.start);
+    if toks.get(at).is_none_or(|t| t.start != filter.span.start) {
+        return false;
+    }
+    let unit = (at + 1..toks.len().min(at + 3)).find(|&u| with_lowercase(&src[toks[u].range()], is_unit_start));
+    unit.and_then(|u| amount_before(src, toks, u)).is_some_and(|a| a.start < filter.span.start)
+}
+
+/// Whether the filter lies inside the written amount of the unit right
+/// after it, so it reads the amount as something else: the slash date
+/// `1/2` in `1/2 días después de hoy`, `hace 1/2 días` or `1/2 dag na
+/// vandaag`. A fraction right before a unit is an amount, never a date.
+fn lies_inside(src: &str, toks: &[Span], filter: &QueryFilter) -> bool {
+    let unit = toks.partition_point(|t| t.start < filter.span.end);
+    toks.get(unit).is_some_and(|t| with_lowercase(&src[t.range()], is_unit_start))
+        && amount_before(src, toks, unit).is_some_and(|a| a.start <= filter.span.start)
+}
+
 /// Drops the temporal filters that start inside a written amount and
-/// read only its last part as a length.
+/// read only its last part as a length, and those that lie inside the
+/// amount of the unit after them.
 pub(super) fn drop_cut_amounts(doc: &Document, filters: &mut Vec<QueryFilter>) {
     let src = doc.source();
-    if !filters.iter().any(|f| may_start_inside(src, f)) {
+    if !filters.iter().any(|f| may_start_inside(src, f) || may_end_inside(src, f)) {
         return;
     }
     let toks = source_word_spans(doc);
     filters.retain(|f| {
-        if !may_start_inside(src, f) {
-            return true;
-        }
-        let at = toks.partition_point(|t| t.start < f.span.start);
-        if toks.get(at).is_none_or(|t| t.start != f.span.start) {
-            return true;
-        }
-        let unit = (at + 1..toks.len().min(at + 3)).find(|&u| with_lowercase(&src[toks[u].range()], is_unit_start));
-        !unit.and_then(|u| amount_before(src, &toks, u)).is_some_and(|a| a.start < f.span.start)
+        !(may_start_inside(src, f) && starts_inside(src, &toks, f)
+            || may_end_inside(src, f) && lies_inside(src, &toks, f))
     });
 }

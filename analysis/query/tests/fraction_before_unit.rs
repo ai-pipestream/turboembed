@@ -91,7 +91,8 @@ fn a_fraction_before_a_dutch_unit_is_a_length() {
 fn a_fraction_with_no_unit_after_it_is_still_a_date() {
     for language in ["en", "es", "nl"] {
         let analyzer = analyzer(language);
-        for (query, date) in [("reunión el 1/2", "1/2"), ("1/2/2027 días", "1/2/2027"), ("1/2, días después", "1/2")] {
+        for (query, date) in [("reunión el 1/2", "1/2"), ("1/2/2027 días", "1/2/2027"), ("1/2, días después", "1/2")]
+        {
             let (got, _) = rows(&analyzer, query);
             assert!(
                 got.iter().any(|r| r.0 == date && r.1 == QueryComparisonOp::Range),
