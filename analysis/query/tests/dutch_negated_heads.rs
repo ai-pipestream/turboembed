@@ -18,6 +18,14 @@ fn analyzer() -> OnePassQueryAnalyzer {
         .unwrap()
 }
 
+fn english() -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder()
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .with_default_language("en")
+        .build()
+        .unwrap()
+}
+
 fn at(s: &str) -> i64 {
     DateTime::parse(s).unwrap_or_else(|| panic!("{s}")).local_seconds()
 }
@@ -126,28 +134,35 @@ fn each_dutch_head_and_its_niet_negation_split_their_side_of_the_point() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// The negated filters with concrete bounds.
+/// The negated Dutch filters with concrete bounds, each the same filter
+/// its English twin gives in the `en` profile.
 #[test]
 fn niet_reads_as_no_and_not() {
     use QueryComparisonOp::{Gte, Lt, Lte};
+    let lower = |s: &str, op| (op, Some(at(s)), None, true, false);
+    let upper = |s: &str, op| (op, None, Some(at(s)), true, op == Lte);
     let rows = [
-        ("niet meer dan 3 dagen geleden", (Gte, Some(at("2026-07-11T00:00:00")), None, true, false)),
-        ("niet minder dan 3 dagen geleden", (Lt, None, Some(at("2026-07-12T00:00:00")), false, false)),
-        ("niet minder dan 3 uur geleden", (Lte, None, Some(at("2026-07-13T21:00:00")), false, true)),
-        ("niet meer dan 3 dagen vanaf nu", (Lt, None, Some(at("2026-07-18T00:00:00")), false, false)),
-        ("niet minder dan 3 dagen vanaf nu", (Gte, Some(at("2026-07-17T00:00:00")), None, true, false)),
-        ("niet meer dan 3 dagen na kerstmis", (Lt, None, Some(at("2026-12-29T00:00:00")), false, false)),
-        ("niet meer dan 3 dagen voor kerstmis", (Gte, Some(at("2026-12-22T00:00:00")), None, true, false)),
-        ("Niet Meer Dan 3 Dagen Geleden", (Gte, Some(at("2026-07-11T00:00:00")), None, true, false)),
-        ("NIET MINDER DAN 3 DAGEN VANAF NU", (Gte, Some(at("2026-07-17T00:00:00")), None, true, false)),
+        ("niet meer dan 3 dagen geleden", "not more than 3 days ago", lower("2026-07-11T00:00:00", Gte)),
+        ("niet minder dan 3 dagen geleden", "no less than 3 days ago", upper("2026-07-12T00:00:00", Lt)),
+        ("niet minder dan 3 uur geleden", "no less than 3 hours ago", upper("2026-07-13T21:00:00", Lte)),
+        ("niet meer dan 3 dagen vanaf nu", "no more than 3 days from now", upper("2026-07-18T00:00:00", Lt)),
+        ("niet minder dan 3 dagen vanaf nu", "no less than 3 days from now", lower("2026-07-17T00:00:00", Gte)),
+        ("niet meer dan 3 dagen na kerstmis", "no more than 3 days after christmas", upper("2026-12-29T00:00:00", Lt)),
+        (
+            "niet meer dan 3 dagen voor kerstmis",
+            "no more than 3 days before christmas",
+            lower("2026-12-22T00:00:00", Gte),
+        ),
+        ("Niet Meer Dan 3 Dagen Geleden", "Not More Than 3 Days Ago", lower("2026-07-11T00:00:00", Gte)),
+        ("NIET MINDER DAN 3 DAGEN VANAF NU", "NO LESS THAN 3 DAYS FROM NOW", lower("2026-07-17T00:00:00", Gte)),
     ];
-    let analyzer = analyzer();
-    let failures: Vec<String> = rows
-        .into_iter()
-        .filter_map(|(query, want)| match bounds(&analyzer, query) {
-            Ok(got) if got == want => None,
-            got => Some(format!("`{query}`: {got:?}, want {want:?}")),
-        })
-        .collect();
+    let (dutch, english) = (analyzer(), english());
+    let mut failures = Vec::new();
+    for (query, twin, want) in rows {
+        let (got, twin_got) = (bounds(&dutch, query), bounds(&english, twin));
+        if got != Ok(want) || twin_got != Ok(want) {
+            failures.push(format!("`{query}`: {got:?}, `{twin}`: {twin_got:?}, want {want:?}"));
+        }
+    }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
