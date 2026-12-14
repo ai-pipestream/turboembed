@@ -39,16 +39,28 @@ pub(super) fn reservation(parser: &Parser, id: u32, ctx: &Ctx<'_>, query: bool) 
         let start = day.start as usize;
         let attached = chart
             .starting_at(start)
-            .filter_map(|(_, dt)| {
+            .filter_map(|(dt_id, dt)| {
                 if dt.dim != super::DT || dt.end <= node.end {
                     return None;
                 }
                 let point = crate::lang::en::time::plain(ctx, &dt.value)?;
                 let full = Ctx { start, end: dt.end as usize, ..*ctx };
-                (point.date == right.date && super::keep(parser.grammar().rules(), dt, &full))
-                    .then(|| ctx.lexeme(full.end - 1).end)
+                if point.date != right.date || !super::keep(parser.grammar().rules(), dt, &full) {
+                    return None;
+                }
+                // Give the range priority but leave a joined clock eligible
+                // to beat the generic duration on the same bytes (`17h`).
+                // An impossible last day still masks the whole datetime.
+                let clock = &chart.nodes[*chart.children(dt_id).last()? as usize];
+                let unit = clock.start as usize + 1;
+                let joined = clock.dim == super::CLOCK
+                    && unit < clock.end as usize
+                    && ctx.lexeme(unit).glued
+                    && ctx.word(unit) == "h";
+                Some((ctx.lexeme(full.end - 1).end, joined))
             })
-            .max();
+            .max()
+            .map(|(through, joined)| if joined && !impossible(right.date) { end } else { through });
         return attached.or_else(|| (impossible(left.date) || impossible(right.date)).then_some(end));
     }
     if node.dim != DATE && !(query && node.dim == super::DT) {

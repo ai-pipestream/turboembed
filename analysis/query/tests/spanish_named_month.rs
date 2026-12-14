@@ -1,6 +1,6 @@
 //! A rejected day must not leave a shorter month filter in either profile.
 
-use turbo_analysis_layers::{Date, DateTime};
+use turbo_analysis_layers::{Date, DateTime, TimeKind};
 use turbo_query::{OnePassQueryAnalyzer, QueryAnalysisProfile, StructuredFilterPayload};
 
 fn profiles() -> (OnePassQueryAnalyzer, QueryAnalysisProfile) {
@@ -184,7 +184,7 @@ fn before_a_leap_day_keeps_the_comparison_with_or_without_a_year() {
 #[test]
 fn a_clock_on_the_last_day_keeps_the_shared_month_or_year() {
     let (one, doc) = profiles();
-    // A valid minute clock can also have its own reading. An invalid
+    // A minute clock or joined hour can have its own reading. An invalid
     // endpoint must mask that reading along with its nested year.
     for (dates, surface, free, from, until, invalid_end) in [
         ("del 28 al 30 de febrero de 2028", "28", "30 febrero 2028", "2028-02-28", "2028-02-29", true),
@@ -218,9 +218,9 @@ fn a_clock_on_the_last_day_keeps_the_shared_month_or_year() {
     ] {
         let midnight = |date| Some(DateTime::midnight(Date::parse(date).unwrap()).local_seconds());
         let expected = (midnight(from), midnight(until));
-        for (clock, words) in [("5", "5"), ("17:00", "17 00"), ("17 horas", "17 horas")] {
+        for (clock, words) in [("5", "5"), ("17:00", "17 00"), ("17 horas", "17 horas"), ("17h", "17h")] {
             let query = format!("{dates} a las {clock}");
-            let separate = !invalid_end && clock == "17:00";
+            let separate = !invalid_end && matches!(clock, "17:00" | "17h");
             let residual = if separate { free.to_owned() } else { format!("{free} {words}").trim().to_owned() };
             let plan = one.analyze(&query).unwrap();
             let analysis = doc.analyze(&query).unwrap();
@@ -229,6 +229,18 @@ fn a_clock_on_the_last_day_keeps_the_shared_month_or_year() {
             assert_eq!(filters.len(), plan.filters.len(), "{query}");
             assert_eq!(plan.free_text, residual, "{query}");
             assert_eq!(analysis.free_text, residual, "{query}");
+            if separate {
+                let second = &plan.filters[1];
+                let StructuredFilterPayload::Temporal(t) = &second.payload else { panic!("{query}: {second:?}") };
+                assert_eq!(second.comparison, turbo_query::QueryComparisonOp::Range, "{query}");
+                let start = 17 * 3600;
+                let end = start + if clock == "17h" { 3600 } else { 60 };
+                for (span, t) in [(second.span, t), (filters[1].0.span, filters[1].1)] {
+                    assert_eq!(&query[span.range()], clock, "{query}");
+                    assert_eq!(t.kind, TimeKind::Time, "{query}");
+                    assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds), (Some(start), Some(end)), "{query}");
+                }
+            }
             let first = &plan.filters[0];
             let StructuredFilterPayload::Temporal(t) = &first.payload else { panic!("{query}: {first:?}") };
             assert_eq!(first.comparison, turbo_query::QueryComparisonOp::Range, "{query}");
@@ -236,6 +248,29 @@ fn a_clock_on_the_last_day_keeps_the_shared_month_or_year() {
                 assert_eq!(&query[span.range()], surface, "{query}");
                 assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds), expected, "{query}");
             }
+        }
+    }
+}
+
+#[test]
+fn joined_hour_counts_after_a_range_stay_durations() {
+    let (one, doc) = profiles();
+    for (suffix, surface, hours) in
+        [("dura 17h", "17h", 17), ("a las 17h diarias", "17h", 17), ("a las 2h de la cirugía", "2h", 2)]
+    {
+        let query = format!("del 28 al 29 de febrero de 2028 {suffix}");
+        let plan = one.analyze(&query).unwrap();
+        let analysis = doc.analyze(&query).unwrap();
+        let filters: Vec<_> = analysis.temporal_filters().collect();
+        let [_, count] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let [_, (f, duration)] = filters.as_slice() else { panic!("{query}: {filters:?}") };
+        let StructuredFilterPayload::Temporal(t) = &count.payload else { panic!("{query}: {count:?}") };
+        assert_eq!(count.comparison, turbo_query::QueryComparisonOp::Eq, "{query}");
+        for (span, t) in [(count.span, t), (f.span, *duration)] {
+            assert_eq!(&query[span.range()], surface, "{query}");
+            assert_eq!(t.kind, TimeKind::Duration, "{query}");
+            assert_eq!(t.duration_ms, Some(hours * 3_600_000), "{query}");
+            assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds), (None, None), "{query}");
         }
     }
 }
