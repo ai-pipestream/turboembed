@@ -52,7 +52,7 @@ fn shifted_threshold(src: &str, toks: &[Span], span: Span) -> Option<Span> {
     let words = toks.get(first..end)?;
     let word = |token: &Span| &src[token.range()];
     let (comparison, tail) = match words {
-        [head, rest @ ..] if with_lowercase(word(head), |w| matches!(w, "in" | "en" | "hace")) => (rest, 0),
+        [head, rest @ ..] if with_lowercase(word(head), crate::move_head::is_move_word) => (rest, 0),
         [.., last] => (
             words,
             with_lowercase(word(last), |w| match w {
