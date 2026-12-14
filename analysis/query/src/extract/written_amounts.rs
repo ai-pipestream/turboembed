@@ -15,6 +15,7 @@
 //! phrase stays free text.
 
 use turbo_analysis::{Document, Span};
+use turbo_grammar::{DUTCH, DUTCH_UNITS, ENGLISH, ENGLISH_UNITS, Grammar, SPANISH, SPANISH_UNITS};
 
 use crate::lang_model::with_lowercase;
 use crate::model::{FilterKind, QueryFilter};
@@ -157,29 +158,43 @@ pub(super) fn halved_start(src: &str, toks: &[Span], unit: usize) -> u32 {
 
 /// Drops the quantities whose unit has a half after it on one line (`3
 /// meter en een half`, `2 miles and a half`, `3 km y medio`, `een maand en
-/// een half`): such a quantity reads only its whole unit, so it is
-/// refused and stays free text. A half that another quantity reads (`3
-/// meter and a half liter`) is that quantity's amount, so the one before
-/// it stays.
+/// een half na vandaag`): such a quantity reads only its whole unit, so it
+/// is refused and stays free text. The half closes the quantity's unit
+/// only when no unit follows it: in `3 meter and a half liter`, `3 km y
+/// medio litro` and `3 meter en een half liter` the half is the next
+/// unit's, so the quantity before it stays.
 pub(super) fn drop_halved_quantities(doc: &Document, quantities: &mut Vec<QueryFilter>) {
     if quantities.is_empty() {
         return;
     }
     let src = doc.source();
     let toks = source_word_spans(doc);
+    let unit_after = |half: usize| {
+        toks.get(half + 1).is_some_and(|next| {
+            is_space(&src[toks[half].end as usize..next.start as usize])
+                && with_lowercase(&src[next.range()], is_unit_word)
+        })
+    };
     let halved: Vec<Span> = quantities
         .iter()
         .filter(|q| {
             let Some(unit) = toks.iter().position(|t| t.end == q.span.end) else { return false };
             let half = (unit + 1..toks.len().min(unit + 4)).find(|&k| unit_before_half(src, &toks, k) == Some(unit));
-            half.is_some_and(|half| {
-                let tail = Span::new(toks[unit + 1].start, toks[half].end);
-                !quantities.iter().any(|other| other.span.overlaps(tail))
-            })
+            half.is_some_and(|half| !unit_after(half))
         })
         .map(|q| q.span)
         .collect();
     quantities.retain(|q| !halved.contains(&q.span));
+}
+
+/// A word the English, Spanish or Dutch unit grammar reads as a unit, a
+/// money word or a time word (`liter`, `litro`, `libra`, `euros`), or a
+/// length of time.
+fn is_unit_word(lower: &str) -> bool {
+    let grammars: [(&dyn Grammar, u16); 3] =
+        [(&ENGLISH_UNITS, ENGLISH.dims()), (&SPANISH_UNITS, SPANISH.dims()), (&DUTCH_UNITS, DUTCH.dims())];
+    super::refused_shifts::is_unit(lower)
+        || grammars.iter().any(|&(units, numbers)| units.lexicon().lookup(lower).iter().any(|e| e.dim.0 >= numbers))
 }
 
 /// A word that ends a written amount and starts the length's unit:
