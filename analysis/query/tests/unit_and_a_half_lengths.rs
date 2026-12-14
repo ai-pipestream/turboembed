@@ -1,0 +1,171 @@
+//! A length written as a unit and a half (`a month and a half`, `un mes
+//! y medio`, `una semana y media`) or as a number and a half before its
+//! unit (`one and a half months`, `dos y medio meses`) is one length, as
+//! its decimal is: the grammar moves a day by it when it is exact, and
+//! when it is not the whole phrase stays free text. No part of it reads
+//! alone, so `un mes` is not the length of `un mes y medio después de
+//! hoy`, the day after the relation does not bound the query by itself,
+//! and `hace un mes y medio` is not `hace un mes`.
+
+use turbo_query::{Date, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+
+fn analyzer(language: &str) -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder()
+        .with_default_language(language)
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap()
+}
+
+type Row = (String, QueryComparisonOp, Option<i64>, Option<i64>);
+
+/// Each filter of `query` as its surface, comparison and bounds, with
+/// the free text left over. A filter that is not temporal says so in its
+/// surface and has no bounds.
+fn rows(analyzer: &OnePassQueryAnalyzer, query: &str) -> (Vec<Row>, String) {
+    let plan = analyzer.analyze(query).unwrap();
+    let rows = plan
+        .filters
+        .iter()
+        .map(|filter| {
+            let StructuredFilterPayload::Temporal(t) = &filter.payload else {
+                return (format!("{} (not temporal)", filter.surface), filter.comparison, None, None);
+            };
+            (filter.surface.clone(), filter.comparison, t.start_epoch_seconds, t.end_epoch_seconds)
+        })
+        .collect();
+    (rows, plan.free_text)
+}
+
+/// Each query has no filter in any of `languages`, and its free text
+/// keeps the unit of the length and the word it is moved from.
+fn check_refused(languages: &[&str], want: &[(&str, &str, &str)]) {
+    let mut failures = Vec::new();
+    for language in languages {
+        let analyzer = analyzer(language);
+        for &(query, unit, day) in want {
+            let (filters, free) = rows(&analyzer, query);
+            if !filters.is_empty() || !free.contains(unit) || !free.contains(day) {
+                failures.push(format!(
+                    "{language} {query:?}:\n   got {filters:?}, free {free:?}\n  want no filter, free text with {unit:?} and {day:?}"
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Each `template` with the length and a half in it reads as with the
+/// decimal length: the same comparisons and bounds, and either no filter
+/// or one over the whole query.
+fn check_like_decimal(languages: &[&str], templates: &[&str], amounts: &[(&str, &str)]) {
+    let mut failures = Vec::new();
+    for language in languages {
+        let analyzer = analyzer(language);
+        for template in templates {
+            for &(written, decimal) in amounts {
+                let (query, twin) = (template.replace("{}", written), template.replace("{}", decimal));
+                let (got, free) = rows(&analyzer, &query);
+                let (want, _) = rows(&analyzer, &twin);
+                let bounds = |r: &[Row]| r.iter().map(|&(_, op, s, e)| (op, s, e)).collect::<Vec<_>>();
+                let whole = got.is_empty() || got.len() == 1 && got[0].0 == query && free.is_empty();
+                if bounds(&got) != bounds(&want) || !whole {
+                    failures.push(format!(
+                        "{language} {query:?}:\n   got {got:?}, free {free:?}\n  want the bounds of {twin:?}: {want:?}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_month_and_a_half_moving_a_day_is_refused() {
+    check_refused(
+        &["en", "es"],
+        &[
+            ("un mes y medio después de hoy", "mes", "hoy"),
+            ("1 mes y medio después de hoy", "mes", "hoy"),
+            ("UN MES Y MEDIO DESPUÉS DE HOY", "MES", "HOY"),
+            ("un mes y medio antes de hoy", "mes", "hoy"),
+            ("dos meses y medio después de hoy", "meses", "hoy"),
+            ("un año y medio antes de hoy", "año", "hoy"),
+            ("menos de un mes y medio después de hoy", "mes", "hoy"),
+            ("más de un mes y medio después de hoy", "mes", "hoy"),
+            ("hace un mes y medio", "mes", "hace"),
+            ("en un mes y medio", "mes", "medio"),
+            ("a month and a half ago", "month", "ago"),
+            ("one and a half months ago", "months", "ago"),
+            ("a month and a half after today", "month", "today"),
+            ("a month and half after today", "month", "today"),
+            ("1 month and a half before today", "month", "today"),
+            ("less than a month and a half after today", "month", "today"),
+            ("a year and a half ago", "year", "ago"),
+        ],
+    );
+}
+
+#[test]
+fn a_unit_and_a_half_reads_as_its_decimal() {
+    check_like_decimal(
+        &["en", "es"],
+        &[
+            "{} después de hoy",
+            "{} antes de hoy",
+            "hace {}",
+            "en {}",
+            "menos de {} después de hoy",
+            "más de {} después de hoy",
+            "más de {} antes de hoy",
+        ],
+        &[
+            ("un mes y medio", "1,5 meses"),
+            ("1 mes y medio", "1,5 meses"),
+            ("dos meses y medio", "2,5 meses"),
+            ("una semana y media", "1,5 semanas"),
+            ("un día y medio", "1,5 días"),
+            ("un año y medio", "1,5 años"),
+        ],
+    );
+    check_like_decimal(
+        &["en", "es"],
+        &[
+            "{} ago",
+            "{} after today",
+            "{} before today",
+            "{} from today",
+            "less than {} after today",
+            "more than {} after today",
+            "more than {} before today",
+            "in {}",
+        ],
+        &[
+            ("a month and a half", "1.5 months"),
+            ("one month and a half", "1.5 months"),
+            ("one and a half months", "1.5 months"),
+            ("2 and a half months", "2.5 months"),
+            ("a week and a half", "1.5 weeks"),
+            ("a day and a half", "1.5 days"),
+            ("a year and a half", "1.5 years"),
+        ],
+    );
+}
+
+/// A length and a half on its own is one duration, as its decimal is.
+#[test]
+fn a_month_and_a_half_alone_is_one_duration() {
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, length) in [
+            ("un mes y medio", "un mes y medio"),
+            ("proyectos de un mes y medio", "un mes y medio"),
+            ("menos de un mes y medio", "menos de un mes y medio"),
+            ("a month and a half", "a month and a half"),
+        ] {
+            let (got, _) = rows(&analyzer, query);
+            let surfaces: Vec<&str> = got.iter().map(|r| r.0.as_str()).collect();
+            assert_eq!(surfaces, [length], "{language} {query:?}: {got:?}");
+        }
+    }
+}
