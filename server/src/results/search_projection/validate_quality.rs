@@ -236,6 +236,9 @@ fn check_measurement(
     if state != S::Assessed && !m.spans.is_empty() {
         return Err(bad(format!("{what} is {} and carries spans", state.as_str_name())));
     }
+    if !given && !m.sentences_model_ref.is_empty() {
+        return Err(bad(format!("{what} is {} and carries sentences_model_ref", state.as_str_name())));
+    }
     if m.error.is_some() != (state == S::Failed) {
         return Err(bad(format!("{what} is {}: only a FAILED measurement carries an error", state.as_str_name())));
     }
@@ -266,6 +269,13 @@ fn check_measurement(
     }
     if !p.model_ref.is_empty() && !shown.models.contains(p.model_ref.as_str()) {
         return Err(bad(format!("{what} references unknown model_ref {:?}", p.model_ref)));
+    }
+    let split = m.sentences_model_ref.as_str();
+    if !split.is_empty() && !matches!(kind, SearchQualityKind::TextQuality | SearchQualityKind::SpanQuality) {
+        return Err(bad(format!("{what} is {} and carries sentences_model_ref", kind.as_str_name())));
+    }
+    if !split.is_empty() && !shown.models.contains(split) {
+        return Err(bad(format!("{what} references unknown sentences_model_ref {split:?}")));
     }
     check_provenance_digests(&format!("{what}.provenance"), p, shown.withheld)?;
     check_lineage(what, &m.lineage_views, view_id, shown)?;

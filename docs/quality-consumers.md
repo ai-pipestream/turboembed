@@ -146,7 +146,8 @@ Where the figures come from:
   request's `quality_language` (`SearchProjectionAsk::quality_language`,
   `--sink-search-quality-language`), then `"en"`; a valid language code
   with no dedicated rule set falls back to the root rules (`und`), and
-  `ModelProvenance.config_hash` records which rules ran. That is at most
+  the measurement's `sentences_model_ref` names the `models` entry of the
+  split it read, whose `config_hash` records which rules ran. That is at most
   five linear passes over each of the two texts, and none for a document
   measured on both views.
 

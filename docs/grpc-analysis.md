@@ -1164,8 +1164,9 @@ instance measured on that view from that view alone:
   `ProjectSearchDocumentRequest.quality_language` (refusing malformed or
   control-character tags with `TURBO_E_INVALID_ARGUMENT`), then `"en"`. A
   valid language code with no rule set falls back to the root rules
-  (`und`), and the sentence detector's `ModelProvenance.config_hash`
-  records which rules ran.
+  (`und`). A TEXT_QUALITY or SPAN_QUALITY measurement's
+  `sentences_model_ref` names the `models` entry of the split it read,
+  whose `config_hash` records which rules ran.
 - An instance already measured on the view from the view alone is
   reused in whatever state it is in, and its kind is not measured
   again: a failed pipeline step stays the view's `FAILED` answer. A copy

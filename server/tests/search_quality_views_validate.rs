@@ -67,6 +67,9 @@ fn an_original_figure_or_digest_without_the_source_text_is_refused() {
         at(p, 0, NOISE).error = Some(LayerError { kind: LayerErrorKind::Annotator as i32, ..Default::default() });
     });
     refused(&base, "WITHHELD and carries lineage_views", |p| at(p, 0, NOISE).lineage_views = vec![0]);
+    let split = one(&full, 0, TEXT_QUALITY).sentences_model_ref.clone();
+    assert!(!split.is_empty());
+    refused(&base, "WITHHELD and carries sentences_model_ref", |p| at(p, 0, TEXT_QUALITY).sentences_model_ref = split);
     for (what, original) in [("model_ref", one(&full, 0, NOISE)), ("reads", one(&full, 0, TEXT_QUALITY))] {
         let prov = original.provenance.clone().unwrap();
         let kind = original.kind;
@@ -288,4 +291,18 @@ fn a_summary_without_views_is_still_valid() {
         views_mut(&mut p).clear();
         validate_search_projection(&p).unwrap();
     }
+}
+
+/// The split a text or span quality measurement names is a `models` entry,
+/// and no other kind names one.
+#[test]
+fn a_sentences_model_ref_is_known_and_only_on_text_or_span_quality() {
+    let doc = analyzed(OTHER, Measure::Both);
+    let base = projected(&doc, &Disclosure::FULL);
+    let split = one(&base, 0, SPAN_QUALITY).sentences_model_ref.clone();
+    assert!(!split.is_empty() && split == one(&base, 0, TEXT_QUALITY).sentences_model_ref);
+    refused(&base, "references unknown sentences_model_ref \"m999\"", |p| {
+        at(p, 0, TEXT_QUALITY).sentences_model_ref = "m999".into();
+    });
+    refused(&base, "NOISE and carries sentences_model_ref", |p| at(p, 0, NOISE).sentences_model_ref = split);
 }

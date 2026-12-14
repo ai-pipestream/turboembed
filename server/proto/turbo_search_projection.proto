@@ -416,6 +416,12 @@ message SearchQualityMeasurement
   // SPAN_QUALITY: non-overlapping region summaries in text order on
   // SearchViewQuality.view_id, counted in SearchDocumentProjection.offset_mode.
   repeated SearchSpanQualityRow spans = 10;
+  // TEXT_QUALITY and SPAN_QUALITY: the SearchReplayProvenance.models entry
+  // of the turbo:sentences instance the measurement read, so a consumer
+  // can tell which split (and, by its config_hash, which language's rules)
+  // produced the figures. Empty when the measurement is not ASSESSED or
+  // FAILED, or read no sentences.
+  string sentences_model_ref = 11;
 }
 
 // The quality measurements of one view, labelled with the text they

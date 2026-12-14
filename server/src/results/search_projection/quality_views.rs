@@ -24,7 +24,7 @@ use std::collections::BTreeMap;
 
 use turbo_analysis::export::DocumentGraph;
 use turbo_analysis::{Document, Key, KeyId, Layer, OffsetCursor, Status, View, ViewId};
-use turbo_analysis_layers::{SpanQuality, TextQuality};
+use turbo_analysis_layers::{Sentences, SpanQuality, TextQuality};
 use turbo_normalize_layers::{Artifacts, Noise};
 
 use super::SearchProjCx;
@@ -67,6 +67,7 @@ fn measurement(
     let model_ref = doc.provenance(key).map(|p| cx.model_ref(p)).unwrap_or_default();
     let digests = cx.gate().source_shown();
     m.provenance = Some(layer_provenance(doc, key, model_ref, schema(graph, key), digests));
+    m.sentences_model_ref = sentences_model_ref(cx, key);
     m.lineage_views = measured.lineage.iter().map(|v| u32::from(v.0)).collect();
     if matches!(doc.status(key), Some(Status::Complete)) && figures(&mut m) {
         m.state = SearchAssessmentState::Assessed as i32;
@@ -75,6 +76,16 @@ fn measurement(
         m.error = layer_status(doc, key).1;
     }
     (measured.view, m)
+}
+
+/// The `models` entry of the sentences the instance `key` read, when it
+/// read any: which split, and so which language's rules, its figures
+/// stand on.
+fn sentences_model_ref(cx: &SearchProjCx<'_>, key: KeyId) -> String {
+    let doc = cx.doc;
+    let reads = doc.provenance(key).map(|p| p.reads.as_slice()).unwrap_or_default();
+    let sentences = reads.iter().find(|k| k.ty == TypeId::of::<Sentences>());
+    sentences.and_then(|k| doc.provenance(*k)).map(|p| cx.model_ref(p)).unwrap_or_default()
 }
 
 /// Every instance of `L` on the document, each under its measured view.

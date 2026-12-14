@@ -9,7 +9,7 @@ mod fixture;
 use fixture::*;
 use prost::Message;
 use turbo_analysis::export::{DocumentGraph, export, import};
-use turbo_analysis::{Annotator, Bound, Document, Error, Key, KeyId, Provenance, Span, View, ViewId};
+use turbo_analysis::{Annotator, Bound, Document, Error, Key, KeyId, Provenance, Span, Step, View, ViewId};
 use turbo_analysis_layers::{Language, QualityMetrics, SpanQuality, Strs, TextQuality};
 use turbo_kserve::api::TURBO_E_INVALID_ARGUMENT;
 use turbo_kserve::offsets::{OffsetMode, Offsetter};
@@ -78,17 +78,14 @@ fn ask_with_lang(
     p
 }
 
+/// The config hash of the split the view's text quality read, resolved
+/// through the measurement's `sentences_model_ref`.
 fn sentdetect_hash(p: &SearchDocumentProjection, view_id: u32) -> u64 {
-    let tq = one(p, view_id, TEXT_QUALITY);
-    let sent_inst =
-        &tq.provenance.as_ref().unwrap().reads.iter().find(|r| r.layer == "turbo:sentences").unwrap().instance;
+    let split = &one(p, view_id, TEXT_QUALITY).sentences_model_ref;
     let models = &p.provenance.as_ref().unwrap().models;
-    let splitters: Vec<_> = models.iter().filter(|m| m.annotator == RuleSentenceDetector::ID).collect();
-    if splitters.len() == 1 {
-        return splitters[0].config_hash;
-    }
-    assert!(!sent_inst.is_empty());
-    splitters[if view_id == 0 { 0 } else { 1 }].config_hash
+    let m = models.iter().find(|m| &m.model_ref == split).unwrap_or_else(|| panic!("no model {split:?}"));
+    assert_eq!(m.annotator, RuleSentenceDetector::ID);
+    m.config_hash
 }
 
 fn standalone_measured(text: &str, lang: &str) -> SearchDocumentProjection {
@@ -481,4 +478,28 @@ fn fallback_sentence_split_handles_skipped_language_root_rules_bad_tags_and_fail
     assert_eq!(instance(one(&p_fail, 1, SPAN_QUALITY)), Some(RW));
     assert_eq!(one(&p_fail, 1, TEXT_QUALITY).state, ASSESSED);
     assert_eq!(instance(one(&p_fail, 1, TEXT_QUALITY)), Some(REWRITTEN_NAME));
+}
+
+#[test]
+fn the_split_a_rewrite_measurement_read_is_named_even_when_other_splits_share_its_rules() {
+    // English and German splits already on the source put both rule sets'
+    // hashes in `models` whatever the rewrite's fallback split uses, so only
+    // the measurement's own reference can say which one it read.
+    let mut doc = unmeasured_text(format!("Hello {EMAIL}. Dann gingen wir."), false);
+    for (instance, lang) in [("a", "en"), ("b", "de")] {
+        Bound::new(RuleSentenceDetector::new(lang)).read(0, "").write(0, instance).run_one(&mut doc).unwrap();
+    }
+    for lang in ["en", "de"] {
+        let p = ask_with_lang(&doc, REWRITE, OffsetMode::Utf8, &REWRITTEN, lang);
+        let splits = p.provenance.as_ref().unwrap().models.iter();
+        assert_eq!(splits.filter(|m| m.annotator == RuleSentenceDetector::ID).count(), 2, "{lang}");
+        for kind in [TEXT_QUALITY, SPAN_QUALITY] {
+            let m = one(&p, 1, kind);
+            let read = &m.provenance.as_ref().unwrap().reads;
+            assert!(read.iter().any(|r| r.layer == "turbo:sentences" && r.instance == REWRITTEN_NAME), "{lang}");
+            assert!(!m.sentences_model_ref.is_empty(), "{lang} {kind}");
+        }
+        assert_eq!(sentdetect_hash(&p, 1), RuleSentenceDetector::new(lang).config_hash(), "{lang}");
+        assert!(one(&p, 0, TEXT_QUALITY).sentences_model_ref.is_empty(), "the withheld source names no split");
+    }
 }
