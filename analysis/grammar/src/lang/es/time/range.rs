@@ -210,7 +210,13 @@ static BEFORE_STARTING: &[Rule] = &[
     rr("dpoint_partd", DPOINT, &[node(PARTD)], en::b_point),
     rr("dpoint_edge", DPOINT, &[node(MODED)], en::b_edge_point),
     rr("tpoint_clock", TPOINT, &[node(CLOCK)], en::b_tpoint),
-    rr("tpoint_bare", TPOINT, &[node(BARE)], |v, c| (!unit_follows(c)).then(|| en::b_tpoint(v, c))?),
+    // A shorter range must not skip the article in "el 15 hasta las 20".
+    rr("tpoint_bare", TPOINT, &[node(BARE)], |v, c| {
+        if c.before().is_some_and(|i| matches!(c.word(i), "el" | "los")) || unit_follows(c) {
+            return None;
+        }
+        en::b_tpoint(v, c)
+    }),
     rr("adpoint", ADPOINT, &[node(DPOINT)], en::b_point),
     rr("adpoint_art", ADPOINT, &[node(ART), node(DPOINT)], |v, c| en::b_point(&v[1..], c)),
     rr("adpoint_art_bare", ADPOINT, &[node(ART), node(BARE)], |v, c| {
