@@ -313,6 +313,16 @@ fn a_compared_duration_before_a_day_end_stays_apart() {
         "más de",
         "mas de",
         "menos de",
+        "a maximum of",
+        "a minimum of",
+        "maximum of",
+        "minimum of",
+        "a max of",
+        "max of",
+        "un máximo de",
+        "un mínimo de",
+        "máximo de",
+        "minimo de",
     ] {
         let text = format!("{head} 3 days after the end of the day");
         assert_eq!(rows(&text), [plain.clone(), after_end.clone()], "{text}");
