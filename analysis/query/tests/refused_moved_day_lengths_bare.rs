@@ -1,0 +1,262 @@
+//! A length the grammar cannot move a day by exactly, with no comparison
+//! before it (`1.5 months after today`, `0.001 days after today`, `1.5
+//! years ago`), is refused as a whole: the query keeps the phrase as free
+//! text and reads no bound from the day after `after`, `before` or
+//! `from`, nor an `ago` month. The refused lengths are a fraction of a
+//! month, a year, a weekend or a working day, and days that come to no
+//! whole second. A whole length and a clock length next to them still
+//! read as before.
+
+use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+
+fn local(s: &str) -> i64 {
+    DateTime::parse(s).unwrap().local_seconds()
+}
+
+fn analyzer(language: &str) -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder()
+        .with_default_language(language)
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap()
+}
+
+type Row = (String, QueryComparisonOp, Option<i64>, Option<i64>);
+
+/// Each filter of `query` as its surface, comparison and bounds, with
+/// the free text left over. A filter that is not temporal says so in its
+/// surface and has no bounds.
+fn rows(analyzer: &OnePassQueryAnalyzer, query: &str) -> (Vec<Row>, String) {
+    let plan = analyzer.analyze(query).unwrap();
+    let rows = plan
+        .filters
+        .iter()
+        .map(|filter| {
+            let StructuredFilterPayload::Temporal(t) = &filter.payload else {
+                return (format!("{} (not temporal)", filter.surface), filter.comparison, None, None);
+            };
+            (filter.surface.clone(), filter.comparison, t.start_epoch_seconds, t.end_epoch_seconds)
+        })
+        .collect();
+    (rows, plan.free_text)
+}
+
+/// Each query has no filter in any of `languages`, and its free text
+/// keeps both the length and the word it is moved from.
+fn check_refused(languages: &[&str], want: &[(&str, &str, &str)]) {
+    let mut failures = Vec::new();
+    for language in languages {
+        let analyzer = analyzer(language);
+        for &(query, length, day) in want {
+            let (filters, free) = rows(&analyzer, query);
+            if !filters.is_empty() || !free.contains(length) || !free.contains(day) {
+                failures.push(format!(
+                    "{language} {query:?}:\n   got {filters:?}, free {free:?}\n  want no filter, free text with {length:?} and {day:?}"
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_refused_length_moving_a_day_leaves_the_whole_phrase_as_free_text() {
+    check_refused(
+        &["en", "es"],
+        &[
+            ("1.5 months after today", "1.5 months", "today"),
+            ("1.5 months before today", "1.5 months", "today"),
+            ("1.5 months from today", "1.5 months", "today"),
+            ("1.5 months after tomorrow", "1.5 months", "tomorrow"),
+            ("1.5 months from tomorrow", "1.5 months", "tomorrow"),
+            ("1.5 MONTHS AFTER TODAY", "1.5 MONTHS", "TODAY"),
+            ("1.5 months after today.", "1.5 months", "today"),
+            ("reports 1.5 months after today", "1.5 months", "today"),
+            ("1.5 years after today", "1.5 years", "today"),
+            ("1.5 years before today", "1.5 years", "today"),
+            ("1.5 business days after today", "1.5 business days", "today"),
+            ("1.5 working days after today", "1.5 working days", "today"),
+            ("1.5 weekends after today", "1.5 weekends", "today"),
+            ("0.001 days after today", "0.001 days", "today"),
+            ("0.001 days before today", "0.001 days", "today"),
+            // Free text splits a written date into its numbers.
+            ("1.5 months after 2026-07-01", "1.5 months", "2026 07 01"),
+            ("1.5 months before 2026-07-01", "1.5 months", "2026 07 01"),
+            ("1.5 months after the 2026-07-01", "1.5 months", "2026 07 01"),
+            ("1,5 meses después de hoy", "1,5 meses", "hoy"),
+            ("1,5 meses antes de hoy", "1,5 meses", "hoy"),
+            ("1,5 años antes de navidad", "1,5 años", "navidad"),
+            ("1,5 meses después del 2026-07-01", "1,5 meses", "2026 07 01"),
+            ("1,5 meses antes del 2026-07-01", "1,5 meses", "2026 07 01"),
+            ("1,5 días hábiles después de hoy", "1,5 días hábiles", "hoy"),
+            ("0,001 días después de hoy", "0,001 días", "hoy"),
+        ],
+    );
+}
+
+/// `ago` and `in` take the same lengths and refuse the same ones.
+#[test]
+fn a_refused_length_from_now_leaves_the_whole_phrase_as_free_text() {
+    check_refused(
+        &["en", "es"],
+        &[
+            ("1.5 months ago", "1.5 months", ""),
+            ("1.5 years ago", "1.5 years", ""),
+            ("1.5 business days ago", "1.5 business days", ""),
+            ("0.001 days ago", "0.001 days", ""),
+            ("in 1.5 months", "1.5 months", ""),
+            ("in 1.5 years", "1.5 years", ""),
+            ("in 1.5 business days", "1.5 business days", ""),
+            ("in 0.001 days", "0.001 days", ""),
+            ("1.5 months from now", "1.5 months", "now"),
+            ("en 1,5 meses", "1,5 meses", ""),
+            ("hace 1,5 años", "1,5 años", ""),
+        ],
+    );
+}
+
+/// The Dutch profile reads a length `na`, `voor` or `vanaf` a day, and
+/// `geleden` or `over` one, and refuses the same lengths.
+#[test]
+fn a_refused_dutch_length_leaves_the_whole_phrase_as_free_text() {
+    check_refused(
+        &["nl"],
+        &[
+            ("1,5 maand na vandaag", "1,5 maand", "vandaag"),
+            ("1,5 jaar voor vandaag", "1,5 jaar", "vandaag"),
+            ("1,5 maand vanaf vandaag", "1,5 maand", "vandaag"),
+            ("1,5 maand na 2026-07-01", "1,5 maand", "2026 07 01"),
+            ("1,5 maand voor kerst", "1,5 maand", "kerst"),
+            ("1,5 werkdag na vandaag", "1,5 werkdag", "vandaag"),
+            ("0,001 dag na vandaag", "0,001 dag", "vandaag"),
+            ("1,5 maand geleden", "1,5 maand", ""),
+            ("over 1,5 maand", "1,5 maand", ""),
+        ],
+    );
+}
+
+/// A whole length still moves the day, a clock length still reads apart
+/// from the day it follows, and a bare relation still bounds the query.
+#[test]
+fn neighbouring_forms_keep_their_filters() {
+    use QueryComparisonOp::{Eq, Gte, Range};
+    let tomorrow = Some(local("2026-07-15T00:00"));
+    let want: [(&str, Vec<Row>); 9] = [
+        (
+            "3 months after today",
+            vec![(
+                "3 months after today".into(),
+                Range,
+                Some(local("2026-10-14T00:00")),
+                Some(local("2026-10-15T00:00")),
+            )],
+        ),
+        (
+            "3 months from today",
+            vec![(
+                "3 months from today".into(),
+                Range,
+                Some(local("2026-10-14T00:00")),
+                Some(local("2026-10-15T00:00")),
+            )],
+        ),
+        (
+            "3 months before 2026-07-01",
+            vec![(
+                "3 months before 2026-07-01".into(),
+                Range,
+                Some(local("2026-04-01T00:00")),
+                Some(local("2026-04-02T00:00")),
+            )],
+        ),
+        (
+            "1.5 fortnights after today",
+            vec![(
+                "1.5 fortnights after today".into(),
+                Range,
+                Some(local("2026-08-04T00:00")),
+                Some(local("2026-08-05T00:00")),
+            )],
+        ),
+        (
+            "3 months ago",
+            vec![("3 months ago".into(), Range, Some(local("2026-04-01T00:00")), Some(local("2026-05-01T00:00")))],
+        ),
+        (
+            "3 meses después de hoy",
+            vec![(
+                "3 meses después de hoy".into(),
+                Range,
+                Some(local("2026-10-14T00:00")),
+                Some(local("2026-10-15T00:00")),
+            )],
+        ),
+        (
+            "1.5 hours after today",
+            vec![("1.5 hours".into(), Eq, None, None), ("after today".into(), Gte, tomorrow, None)],
+        ),
+        (
+            "36 hours after today",
+            vec![("36 hours".into(), Eq, None, None), ("after today".into(), Gte, tomorrow, None)],
+        ),
+        (
+            "1.5 kg after today",
+            vec![("1.5 kg (not temporal)".into(), Eq, None, None), ("after today".into(), Gte, tomorrow, None)],
+        ),
+    ];
+    check_rows(&["en", "es"], &want);
+}
+
+/// A line break ends the phrase, so the day on the next line still
+/// bounds the query.
+#[test]
+fn a_line_break_ends_the_refused_phrase() {
+    let want = vec![("after today".to_owned(), QueryComparisonOp::Gte, Some(local("2026-07-15T00:00")), None)];
+    for language in ["en", "es"] {
+        let (filters, _) = rows(&analyzer(language), "1.5 months\nafter today");
+        assert_eq!(filters, want, "{language}");
+    }
+}
+
+/// The Dutch whole lengths next to the refused ones.
+#[test]
+fn neighbouring_dutch_forms_keep_their_filters() {
+    use QueryComparisonOp::Range;
+    let want: [(&str, Vec<Row>); 2] = [
+        (
+            "3 maanden na vandaag",
+            vec![(
+                "3 maanden na vandaag".into(),
+                Range,
+                Some(local("2026-10-14T00:00")),
+                Some(local("2026-10-15T00:00")),
+            )],
+        ),
+        (
+            "3 maanden na 2026-07-01",
+            vec![(
+                "3 maanden na 2026-07-01".into(),
+                Range,
+                Some(local("2026-10-01T00:00")),
+                Some(local("2026-10-02T00:00")),
+            )],
+        ),
+    ];
+    check_rows(&["nl"], &want);
+}
+
+/// Each query reads as the filters given, with no free text, in each of
+/// `languages`.
+fn check_rows(languages: &[&str], want: &[(&str, Vec<Row>)]) {
+    let mut failures = Vec::new();
+    for language in languages {
+        let analyzer = analyzer(language);
+        for (query, rows_want) in want {
+            let got = rows(&analyzer, query);
+            if got != (rows_want.clone(), String::new()) {
+                failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want {rows_want:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
