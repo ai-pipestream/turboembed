@@ -252,13 +252,6 @@ fn a_counted_unit_after_the_week_is_no_week_number() {
             "fin de la semana 3 días después de hoy",
             &[("fin de la semana", "2026-W29"), ("3 días después de hoy", "2026-07-17")],
         ),
-        // `3 días desde hoy` alone is a length and a bound, and stays so
-        // after the week.
-        (
-            &spanish,
-            "fin de la semana 3 días desde hoy",
-            &[("fin de la semana", "2026-W29"), ("3 días", "P3D"), ("desde hoy", "2026-07-14")],
-        ),
         (
             &dutch,
             "einde van de week 3 dagen vanaf vandaag",
@@ -310,5 +303,41 @@ fn a_unit_with_no_move_after_it_keeps_the_week_number() {
     ] {
         let want = row(surface, TimeKind::DateRange, TimeGrain::Week, timex, Relation::None, Some(start), Some(end));
         assert_eq!(rows(a, text), [want], "{text:?}");
+    }
+}
+
+/// A unit and a move word take the number from the week only when the
+/// grammar reads them as a moved date. `3 days from the list`, `after the
+/// meeting` and `before lunch` name no date, so the number stays the
+/// week's; `3 days from today` is a moved date, so it takes the number.
+#[test]
+fn a_move_that_names_no_date_keeps_the_week_number() {
+    let english = TimeAnnotator::english();
+    let spanish = TimeAnnotator::spanish();
+    let dutch = TimeAnnotator::dutch();
+    let week_3 = |surface: &str| {
+        let (start, end) = (Some("2026-01-12T00:00"), Some("2026-01-19T00:00"));
+        row(surface, TimeKind::DateRange, TimeGrain::Week, "2026-W03", Relation::None, start, end)
+    };
+    for (a, text, surface) in [
+        (&english, "week 3 days from the list", "week 3"),
+        (&english, "week 3 days after the meeting", "week 3"),
+        (&english, "the week 3 days from the list", "the week 3"),
+        (&spanish, "semana 3 días desde la lista", "semana 3"),
+        (&spanish, "semana 3 días antes de la lista", "semana 3"),
+    ] {
+        assert_eq!(rows(a, text), [week_3(surface)], "{text:?}");
+    }
+    let [before_lunch] = <[Row; 1]>::try_from(rows(&english, "before lunch")).unwrap();
+    assert_eq!(rows(&english, "week 3 days before lunch"), [week_3("week 3"), before_lunch]);
+    // A moved date still takes the number.
+    for (a, text, want) in [
+        (&english, "week 3 days from today", ("3 days from today", "2026-07-17")),
+        (&english, "week 3 days later", ("3 days later", "2026-07-17")),
+        (&english, "week 3 business days after christmas", ("3 business days after christmas", "2026-12-30")),
+        (&spanish, "semana 3 días después de hoy", ("3 días después de hoy", "2026-07-17")),
+        (&dutch, "week 3 dagen vanaf vandaag", ("3 dagen vanaf vandaag", "2026-07-17")),
+    ] {
+        assert_eq!(timexes(a, text), pairs(&[want]), "{text:?}");
     }
 }

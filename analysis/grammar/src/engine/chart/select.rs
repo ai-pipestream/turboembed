@@ -103,7 +103,7 @@ impl Parser {
             if !text.is_char_boundary(lex[s].start as usize) || !text.is_char_boundary(lex[e - 1].end as usize) {
                 continue;
             }
-            let ctx = Ctx { text, lexed: &self.lexed, start: s, end: e, times: &self.times };
+            let ctx = Ctx { text, lexed: &self.lexed, start: s, end: e, times: &self.times, chart: &self.chart };
             if needs_zone
                 && ctx.before().and_then(|i| ctx.punct(i)).is_some_and(|c| {
                     turbo_unicode::category::general_category(c) == turbo_unicode::category::GeneralCategory::Sc

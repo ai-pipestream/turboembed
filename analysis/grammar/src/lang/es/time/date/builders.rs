@@ -142,21 +142,10 @@ pub(super) fn b_day_rel(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::day_rel(c, n as i16)
 }
 
-/// `semana 3`: that week of the year, unless a unit and a move count the
-/// number (`la semana 3 días después de hoy`).
+/// `semana 3`: that week of the year, unless the number opens a moved
+/// date (`la semana 3 días después de hoy`).
 pub(super) fn b_week_number(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    // `desde` moves no point in the rules yet, but in `3 días desde hoy`
-    // the number still counts the days, not the week.
-    const MOVES: &[&[&str]] = &[&["despues"], &["antes"], &["a", "partir"], &["desde"]];
-    let unit_len = |i: usize| {
-        usize::from(
-            crate::engine::Grammar::lexicon(&crate::lang::es::time::SPANISH_TIMES)
-                .lookup(c.word(i))
-                .iter()
-                .any(|e| e.dim == UNIT),
-        )
-    };
-    en::week_number(v, c, unit_len, MOVES)
+    en::week_number(v, c, &crate::lang::es::time::SPANISH_TIMES, DT, DUR)
 }
 
 /// `semana 27 del año pasado`.

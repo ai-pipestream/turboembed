@@ -119,54 +119,35 @@ pub(in crate::lang) fn b_week_n(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     ((1..=53).contains(&w)).then(|| emit_date(c, DateSpec::Week { year, week: w as u8 }))?
 }
 
-/// `week 3`, `the week 3`: that week of the year, read by `b_week_n`.
-/// When the words after the number are a time unit and then a word that
-/// moves a point by it (`the week 3 days from today`, `semana 3 días
-/// después de hoy`), the number counts that unit and names no week.
-/// Anything else after the unit keeps the week (`week 3 day 2`, `week 12
-/// business review`, `week 4 year plan`), and so does a paragraph break
-/// before the move. `unit_len` tells how many lexemes of a unit start at a
-/// lexeme (0 for none); `moves` lists the word runs that follow a moved
-/// duration in the language's rules.
+/// `week 3`, `the week 3`: that week of the year, read by `b_week_n`,
+/// unless the number opens a moved date that `grammar` reads (`the week 3
+/// days from today`, `semana 3 días después de hoy`): then it counts that
+/// date's duration and names no week. Any other words after the number
+/// keep the week (`week 3 day 2`, `week 3 days from the list`, `week 3
+/// days before lunch`), and so does a moved date the grammar would not
+/// keep as a mention, such as one across a paragraph break. `moved` is the
+/// grammar's category of moved dates and `duration` its durations; a moved
+/// date that starts at the number and runs past a duration starting there
+/// is one the number counts. Every node starting at the number is final
+/// when this rule is built.
 pub(in crate::lang) fn week_number(
     v: &[Value],
     c: &Ctx<'_>,
-    unit_len: impl Fn(usize) -> usize,
-    moves: &[&[&str]],
+    grammar: &dyn Grammar,
+    moved: Dim,
+    duration: Dim,
 ) -> Option<Value> {
-    if let Some(unit) = c.after() {
-        let mv = unit + unit_len(unit);
-        let words_at =
-            |run: &[&str]| run.iter().enumerate().all(|(k, w)| mv + k < c.lexed.len() && c.word(mv + k) == *w);
-        let one_paragraph = || !Ctx { start: c.end - 1, end: mv + 1, ..*c }.has_paragraph_break();
-        if mv > unit && moves.iter().any(|run| words_at(run)) && one_paragraph() {
-            return None;
-        }
+    let number = c.end - 1;
+    let stands = |m: &Node| grammar.keep(Output::Time, m, &Ctx { start: number, end: m.end as usize, ..*c });
+    if c.nodes_at(number, moved).any(|m| c.nodes_at(number, duration).any(|d| d.end < m.end) && stands(m)) {
+        return None;
     }
     b_week_n(v, c)
 }
 
-/// The words after a duration that the English rules move a point by:
-/// `3 days from today`, `3 days later`, `3 days ago`.
-const MOVES: &[&[&str]] = &[&["from"], &["after"], &["before"], &["ago"], &["later"]];
-
-/// [`week_number`] with the English unit words. `business` and `working`
-/// start a unit only with a day after them (`3 business days`), as in the
-/// `unit_business` rule.
+/// [`week_number`] with the English moved dates (`3 days from today`).
 pub(in crate::lang) fn b_week_number(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let words = crate::engine::Grammar::lexicon(&crate::lang::en::time::ENGLISH_TIMES);
-    let is_unit = |i: usize, day: bool| {
-        i < c.lexed.len()
-            && words
-                .lookup(c.word(i))
-                .iter()
-                .any(|e| e.dim == UNIT && (!day || e.value == lexicon::unit(lexicon::DAY, 1)))
-    };
-    let unit_len = |i: usize| match c.word(i) {
-        "business" | "working" if is_unit(i + 1, true) => 2,
-        _ => usize::from(is_unit(i, false)),
-    };
-    week_number(v, c, unit_len, MOVES)
+    week_number(v, c, &crate::lang::en::time::ENGLISH_TIMES, DT, DUR)
 }
 
 pub(super) fn week_of(c: &Ctx<'_>, n: u8, of: &Value) -> Option<Value> {

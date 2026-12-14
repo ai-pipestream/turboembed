@@ -154,3 +154,36 @@ fn a_unit_with_no_move_after_it_keeps_the_week_filter() {
         assert_eq!(plan.free_text, free_text, "{query}");
     }
 }
+
+/// A move after the unit that names no date leaves the number to the week:
+/// the query still filters on ISO week 3, and the unit stays free text. A
+/// moved date (`3 days from today`) still takes the number.
+#[test]
+fn a_move_that_names_no_date_keeps_the_week_filter() {
+    let week_3 = (QueryComparisonOp::Range, Some(local("2026-01-12T00:00")), Some(local("2026-01-19T00:00")));
+    for (language, query, surfaces, free_text) in [
+        ("en", "week 3 days from the list", &["week 3"][..], "days list"),
+        ("en", "week 3 days after the meeting", &["week 3"], "days meeting"),
+        ("en", "week 3 days before lunch", &["week 3", "before lunch"], "days"),
+        ("es", "semana 3 días desde la lista", &["semana 3"], "días lista"),
+        ("en", "week 3 days from today", &["3 days from today"], "week"),
+    ] {
+        let analyzer = OnePassQueryAnalyzer::builder()
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .with_default_language(language)
+            .build()
+            .unwrap();
+        let plan = analyzer.analyze(query).unwrap();
+        let got: Vec<_> = plan.filters.iter().map(|f| f.surface.as_str()).collect();
+        assert_eq!(got, surfaces, "{query}");
+        assert_eq!(plan.free_text, free_text, "{query}");
+        let StructuredFilterPayload::Temporal(t) = &plan.filters[0].payload else { panic!("{query}: {plan:?}") };
+        let first = (plan.filters[0].comparison, t.start_epoch_seconds, t.end_epoch_seconds);
+        if surfaces[0].contains("week") || surfaces[0].contains("semana") {
+            assert_eq!(first, week_3, "{query}");
+        } else {
+            let day = (QueryComparisonOp::Range, Some(local("2026-07-17T00:00")), Some(local("2026-07-18T00:00")));
+            assert_eq!(first, day, "{query}");
+        }
+    }
+}

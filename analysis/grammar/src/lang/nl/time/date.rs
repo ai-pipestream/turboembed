@@ -17,8 +17,8 @@ use crate::value::Value;
 use super::super::{INT, ORD};
 use super::lexicon::{self, HOLIDAYS};
 use super::{
-    ABBR, DATE, DAYWORD, DIG, DOM, HOL, HOLIDAY, MD, MDAY, MONTH, MONTHD, PERIOD, QTR, RELW, SEASON, SEP, SHORT, UNIT,
-    WD, WEEKDAY, YEAR,
+    ABBR, DATE, DAYWORD, DIG, DOM, DT, DUR, HOL, HOLIDAY, MD, MDAY, MONTH, MONTHD, PERIOD, QTR, RELW, SEASON, SEP,
+    SHORT, UNIT, WD, WEEKDAY, YEAR,
 };
 
 /// `'18`, `'90`: two digits after an apostrophe.
@@ -159,12 +159,10 @@ const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item],
     r(name, dim, 0, items, build)
 }
 
-/// `week 3`: that week of the year, unless a unit and a move count the
-/// number (`de week 3 dagen vanaf vandaag`).
+/// `week 3`: that week of the year, unless the number opens a moved date
+/// (`de week 3 dagen vanaf vandaag`).
 fn b_week_number(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    const MOVES: &[&[&str]] = &[&["vanaf"], &["gerekend", "vanaf"], &["na"], &["voor"], &["geleden"], &["later"]];
-    let unit_len = |i: usize| usize::from(super::DUTCH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim == UNIT));
-    en::week_number(v, c, unit_len, MOVES)
+    en::week_number(v, c, &super::DUTCH_TIMES, DT, DUR)
 }
 
 pub(super) static RULES: &[Rule] = &[
