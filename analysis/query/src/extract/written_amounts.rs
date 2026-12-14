@@ -16,6 +16,7 @@
 //! phrase stays free text.
 
 use turbo_analysis::{Document, Span};
+use turbo_grammar::engine::paragraph_break_in;
 use turbo_grammar::{DUTCH, DUTCH_UNITS, ENGLISH, ENGLISH_UNITS, Grammar, SPANISH, SPANISH_UNITS};
 
 use crate::lang_model::with_lowercase;
@@ -52,17 +53,15 @@ fn is_vulgar(c: char) -> bool {
     matches!(c, '\u{BC}'..='\u{BE}' | '\u{2150}'..='\u{215E}')
 }
 
-fn is_inline_space(c: char) -> bool {
-    c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32)
-}
-
-/// Spaces on one line, and at least one.
+/// Whitespace, at least one character, with no paragraph break: words of
+/// one amount may sit on either side of a line break, as in a grammar
+/// mention.
 fn is_space(gap: &str) -> bool {
-    !gap.is_empty() && gap.chars().all(is_inline_space)
+    !gap.is_empty() && gap.chars().all(char::is_whitespace) && !paragraph_break_in(gap)
 }
 
-/// The amount that ends just before word `unit`, with only spaces after
-/// it.
+/// The amount that ends just before word `unit`, with only whitespace and
+/// no paragraph break after it.
 pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amount> {
     let word = |k: usize| &src[toks[k].range()];
     let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
@@ -70,8 +69,11 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
     let prev = unit.checked_sub(1);
     let tail_start = prev.map_or(0, |p| toks[p].end as usize);
     let tail = &src[tail_start..toks[unit].start as usize];
-    let lead = tail.len() - tail.trim_start_matches(is_inline_space).len();
-    let mark = tail[lead..].trim_end_matches(is_inline_space);
+    if paragraph_break_in(tail) {
+        return None;
+    }
+    let lead = tail.len() - tail.trim_start().len();
+    let mark = tail[lead..].trim_end();
     if !mark.is_empty() {
         let mut chars = mark.chars();
         let (Some(c), None) = (chars.next(), chars.next()) else { return None };
@@ -125,7 +127,7 @@ fn is_number_word(lower: &str) -> bool {
 
 /// The unit a half follows when the words that end at word `last` are
 /// `and a half`, `and half`, `y medio`, `y media`, `en een half` or `en
-/// half` on one line: the word before them.
+/// half`, with no paragraph break among them: the word before them.
 pub(super) fn unit_before_half(src: &str, toks: &[Span], last: usize) -> Option<usize> {
     let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
@@ -157,9 +159,9 @@ pub(super) fn halved_start(src: &str, toks: &[Span], unit: usize) -> u32 {
     toks[counted.unwrap_or(unit)].start
 }
 
-/// Drops the quantities whose unit has a half after it on one line (`3
-/// meter en een half`, `2 miles and a half`, `3 km y medio`, `een maand en
-/// een half na vandaag`): such a quantity reads only its whole unit, so it
+/// Drops the quantities whose unit has a half after it with no paragraph
+/// break between them (`3 meter en een half`, `2 miles and a half`, `3 km
+/// y medio`, `een maand en een half na vandaag`): such a quantity reads only its whole unit, so it
 /// is refused and stays free text. The half closes the quantity's unit
 /// only when no unit follows it: in `3 meter and a half liter`, `3 km y
 /// medio litro` and `3 meter en een half liter` the half is the next
@@ -180,9 +182,9 @@ pub(super) fn drop_halved_quantities(doc: &Document, quantities: &mut Vec<QueryF
     quantities.retain(|q| !halved.contains(&q.span));
 }
 
-/// The half after word `unit` on one line that closes it (`and a half`,
-/// `y medio`, `en een half`), when no unit follows the half: in `3 meter
-/// and a half liter` the half is the liter's.
+/// The half after word `unit`, with no paragraph break, that closes it
+/// (`and a half`, `y medio`, `en een half`), when no unit follows the
+/// half: in `3 meter and a half liter` the half is the liter's.
 fn closing_half(src: &str, toks: &[Span], unit: usize) -> Option<usize> {
     let half = (unit + 1..toks.len().min(unit + 4)).find(|&k| unit_before_half(src, toks, k) == Some(unit))?;
     let unit_after = toks.get(half + 1).is_some_and(|next| {

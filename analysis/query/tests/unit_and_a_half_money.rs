@@ -3,7 +3,8 @@
 //! dollars, as `5.5 dollars` reads. A half after an amount that is no
 //! whole count of the unit (`3.5 dollars and a half`, `5 million dollars
 //! and a half`) is refused, and a half that starts another unit or sits
-//! on the next line leaves the money before it as it is.
+//! after a paragraph break leaves the money before it as it is. One line
+//! break between the unit and the half reads as a space.
 
 use turbo_query::{Currency, Date, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -67,6 +68,7 @@ fn money_with_a_half_after_its_unit_reads_the_half() {
             ("3 euro en een half", "3.5", eur()),
             ("3 euro en half", "3.5", eur()),
             ("3 EURO EN EEN HALF", "3.5", eur()),
+            ("3 dollars\nand a half", "3.5", usd()),
         ] {
             let (got, free) = rows(&analyzer, query);
             let want = vec![(query.to_owned(), QueryComparisonOp::Eq, Some((decimal.to_owned(), currency)))];
@@ -122,7 +124,7 @@ fn a_half_after_a_fraction_or_a_scale_is_refused() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// A half that starts another unit, or one after a line break or a
+/// A half that starts another unit, or one after a paragraph break or a
 /// comma, leaves the money before it as the query's first part reads
 /// alone.
 #[test]
@@ -135,7 +137,7 @@ fn money_before_another_half_keeps_its_amount() {
             ("3 dollars and a half liter", "3 dollars"),
             ("3 euros y medio litro", "3 euros"),
             ("3 euro en een half liter", "3 euro"),
-            ("3 dollars\nand a half", "3 dollars"),
+            ("3 dollars\n\nand a half", "3 dollars"),
             ("3 dollars, and a half", "3 dollars"),
         ] {
             let (got, _) = rows(&analyzer, query);
