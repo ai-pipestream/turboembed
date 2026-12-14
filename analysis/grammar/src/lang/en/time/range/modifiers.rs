@@ -184,14 +184,13 @@ pub(in crate::lang) fn b_until_period(v: &[Value], c: &Ctx<'_>) -> Option<Value>
     relate(c, v.last()?, if whole.is_some() { Relation::Until } else { Relation::Before })
 }
 
-/// The query builder for `by`: a named day (`by friday`, `by july 20`) is
-/// taken in up to its end. A period counted from the reference (`by next
-/// week`, `by tomorrow`), a month, a year and a clock stay a deadline at
-/// their start.
+/// The query builder for `by`: a day, named or relative (`by friday`, `by
+/// july 20`, `by tomorrow`), is taken in up to its end. A relative period
+/// longer than a day (`by next week`), a month, a year and a clock stay a
+/// deadline at their start.
 pub(in crate::lang) fn b_by_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let named_day = whole_date(c, v.last()?)?
-        .is_some_and(|date| date.is_day() && !matches!(date, DateSpec::Rel { .. } | DateSpec::NextBusinessDay));
-    relate(c, v.last()?, if named_day { Relation::Until } else { Relation::Before })
+    let day = whole_date(c, v.last()?)?.is_some_and(DateSpec::is_day);
+    relate(c, v.last()?, if day { Relation::Until } else { Relation::Before })
 }
 
 /// The date of a point that names a whole calendar period: no clock,

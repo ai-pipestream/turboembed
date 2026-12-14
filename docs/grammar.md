@@ -477,10 +477,11 @@ where they choose a reading:
   2026-07-14 as the reference, `until july 20`, `hasta el 20 de julio`
   and `tot 20 juli` end before 07-21, `until friday` before Saturday
   07-18, `until july` and `tot juli` before 08-01, and `until 2027`
-  before 2028-01-01. `by` takes in a named day (`by friday` before 07-18,
-  `by july 20` before 07-21) but stays a deadline before a period counted
-  from the reference (`by next week` and `by tomorrow` before 07-20 and
-  07-15) and before a named month or year (`by july` before 07-01).
+  before 2028-01-01. `by` takes in a day, named or relative (`by friday`
+  before 07-18, `by july 20` before 07-21, `by tomorrow` before 07-16),
+  but stays a deadline before a longer relative period (`by next week`
+  before 07-20) and before a named month or year (`by july` before
+  07-01).
   `before`, `antes de` and `voor` stay strictly before the day they name.
 - A day said after `end of the day` or `eod` is the day that ends: `end
   of the day tomorrow`, `eod on monday` and `the end of the day july 20`
