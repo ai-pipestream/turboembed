@@ -82,7 +82,9 @@ pub(super) static RULES: &[Rule] = &[
     rr("dur_otra", DUR, &[word("otra"), node(UNIT)], en::b_dur_one),
     rr("dur_entero", DUR, &[node(DUR), word("entero")], |v, _| Some(v[0])),
     rr("dur_entera", DUR, &[node(DUR), word("entera")], |v, _| Some(v[0])),
-    rr("shift_length", SHIFT_LENGTH, &[node(DUR)], |v, _| Some(v[0])),
+    rr("shift_length", SHIFT_LENGTH, &[node(DUR)], en::b_shift_length),
+    rr("shift_more", SHIFT_LENGTH, &[word("mas"), word("de"), node(SHIFT_LENGTH)], en::b_more),
+    rr("shift_less", SHIFT_LENGTH, &[word("menos"), word("de"), node(SHIFT_LENGTH)], en::b_less),
     rr("shift_zero", SHIFT_LENGTH, &[node(NUM), node(UNIT)], en::b_zero_shift),
     rr(
         "shift_sum",

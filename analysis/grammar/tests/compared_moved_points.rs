@@ -45,6 +45,9 @@ fn an_english_head_bounds_the_moved_point() {
         ("at most the day before christmas", "until", None, Some("2026-12-24T00:00")),
         ("at most 0 days ago", "since", Some("2026-07-14T00:00"), None),
         ("at most 1 week and 0 days ago", "since", Some("2026-07-07T00:00"), None),
+        ("more than 0 days ago", "before", None, Some("2026-07-14T00:00")),
+        ("in more than 0 days", "after", Some("2026-07-14T00:00"), None),
+        ("more than 1 week and 0 hours ago", "before", None, Some("2026-07-07T00:00")),
         ("greater than 0 days ago", "before", None, Some("2026-07-14T00:00")),
         ("no higher than 0 days ago", "since", Some("2026-07-14T00:00"), None),
         ("greater than the day before christmas", "after", Some("2026-12-24T00:00"), None),
@@ -107,6 +110,8 @@ fn a_spanish_head_bounds_the_moved_point() {
         // `menos de` reads the window `less than` reads, before and
         // after a named point, and `no menos de` meets it on the moved
         // day, as `al menos` bounds it.
+        ("hace más de 0 días", "before", None, Some("2026-07-14T00:00")),
+        ("menos de 1 semana y 0 horas antes de navidad", "", Some("2026-12-19T00:00"), Some("2026-12-25T00:00")),
         ("menos de 3 días antes de navidad", "", Some("2026-12-23T00:00"), Some("2026-12-25T00:00")),
         ("menos de 3 días después de navidad", "", Some("2026-12-26T00:00"), Some("2026-12-28T00:00")),
         ("no menos de 3 días antes de navidad", "until", None, Some("2026-12-22T00:00")),
@@ -156,7 +161,7 @@ fn other_heads_and_unmoved_points_keep_their_reading() {
         one("greater than 3 days ago", "before", None, Some("2026-07-11T00:00"))
     );
     // A zero shift does not grant zero-length bare durations or recurrences.
-    for text in ["0 days", "every 0 days"] {
+    for text in ["0 days", "every 0 days", "more than 0 days", "less than 0 hours"] {
         assert!(rows(&english, text).is_empty(), "{text}");
     }
     let christmas = one("christmas", "", Some("2026-12-25T00:00"), None);

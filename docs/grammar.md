@@ -558,7 +558,9 @@ where they choose a reading:
   ago`. In `at most 0 days ago`, the word `ago` supplies the direction
   and the bound starts today. Only nonzero amounts set the precision of
   a mixed move. `1 week and 0 hours ago` names a day, while `0 hours ago`
-  alone names a clock time.
+  alone names a clock time. With July 14 as the reference date, `less than
+  1 week and 0 hours ago` covers July 8 through July 14. The day July 7
+  belongs to `no less than 1 week and 0 hours ago` instead.
 - `weekly on Friday` and `each week on Friday` name the same recurring
   weekday as `every Friday`. A part of day belongs to its weekday, so
   `weekly on Monday morning` gives one set (`XXXX-WXX-1TMO`). Weekdays

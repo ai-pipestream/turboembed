@@ -15,7 +15,7 @@ use crate::value::Value;
 
 use super::{
     ADPOINT, AMOUNT, ART, ATPOINT, BARE, CLOCK, DATE, DE, DIG, DPOINT, DT, DTP, DUR, HOL, HOUR_ART, LRANGE, MDAY,
-    MODED, MONTH, MONTHD, PARTD, PERIOD, RANGE, RELW, TO, TPOINT, TRANGE, UNIT, YEAR,
+    MODED, MONTH, MONTHD, PARTD, PERIOD, RANGE, RELW, SHIFT_LENGTH, TO, TPOINT, TRANGE, UNIT, YEAR,
 };
 
 mod hour_bounds;
@@ -176,9 +176,18 @@ const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item],
     r(name, dim, 0, items, build)
 }
 
-const NO_LESS_AFTER: &[Item] =
-    &[word("no"), opt_glued_word("-"), word("menos"), word("de"), node(DUR), word("despues"), node(DE), node(ADPOINT)];
-const MENOS_DE_ANTES: &[Item] = &[word("menos"), word("de"), node(DUR), word("antes"), node(DE), node(ADPOINT)];
+const NO_LESS_AFTER: &[Item] = &[
+    word("no"),
+    opt_glued_word("-"),
+    word("menos"),
+    word("de"),
+    node(SHIFT_LENGTH),
+    word("despues"),
+    node(DE),
+    node(ADPOINT),
+];
+const MENOS_DE_ANTES: &[Item] =
+    &[word("menos"), word("de"), node(SHIFT_LENGTH), word("antes"), node(DE), node(ADPOINT)];
 const COMENZANDO: &[Item] = &[word("comenzando"), opt_word("el"), node(ADPOINT)];
 const EMPEZANDO: &[Item] = &[word("empezando"), opt_word("el"), node(ADPOINT)];
 
@@ -340,19 +349,19 @@ static BEFORE_STARTING: &[Rule] = &[
     rr(
         "moded_more_after",
         MODED,
-        &[word("mas"), word("de"), node(DUR), word("despues"), node(DE), node(ADPOINT)],
+        &[word("mas"), word("de"), node(SHIFT_LENGTH), word("despues"), node(DE), node(ADPOINT)],
         en::b_more_after,
     ),
     rr(
         "moded_more_before",
         MODED,
-        &[word("mas"), word("de"), node(DUR), word("antes"), node(DE), node(ADPOINT)],
+        &[word("mas"), word("de"), node(SHIFT_LENGTH), word("antes"), node(DE), node(ADPOINT)],
         en::b_more_before,
     ),
     rr(
         "range_less_after",
         RANGE,
-        &[word("menos"), word("de"), node(DUR), word("despues"), node(DE), node(ADPOINT)],
+        &[word("menos"), word("de"), node(SHIFT_LENGTH), word("despues"), node(DE), node(ADPOINT)],
         en::b_less_after,
     ),
     rr("moded_posterior", MODED, &[word("posterior"), node(DE), node(ADPOINT)], en::b_after),

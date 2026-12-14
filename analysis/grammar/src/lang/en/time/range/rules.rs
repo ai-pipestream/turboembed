@@ -1,3 +1,4 @@
+use super::super::SHIFT_LENGTH;
 use super::*;
 use crate::engine::opt_glued_word;
 
@@ -199,14 +200,24 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr(
         "range_less_before",
         RANGE,
-        &[word("less"), word("than"), node(DUR), word("before"), node(DPOINT)],
+        &[word("less"), word("than"), node(SHIFT_LENGTH), word("before"), node(DPOINT)],
         b_less_before,
     ),
-    rr("range_less_after", RANGE, &[word("less"), word("than"), node(DUR), word("after"), node(DPOINT)], b_less_after),
+    rr(
+        "range_less_after",
+        RANGE,
+        &[word("less"), word("than"), node(SHIFT_LENGTH), word("after"), node(DPOINT)],
+        b_less_after,
+    ),
     // `from` moves the same way into the future: `less than 3 days from
     // today` is the window `less than 3 days after today` is. A move
     // from now stays with the duration, as before this rule.
-    rr("range_less_from", RANGE, &[word("less"), word("than"), node(DUR), word("from"), node(DPOINT)], b_less_after),
+    rr(
+        "range_less_from",
+        RANGE,
+        &[word("less"), word("than"), node(SHIFT_LENGTH), word("from"), node(DPOINT)],
+        b_less_after,
+    ),
     // Bounded and modified points.
     rr("moded_before", MODED, &[word("before"), node(DPOINT)], b_before),
     rr("moded_prior_to", MODED, &[word("prior"), word("to"), node(DPOINT)], b_before),
@@ -275,10 +286,15 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr(
         "moded_more_before",
         MODED,
-        &[word("more"), word("than"), node(DUR), word("before"), node(DPOINT)],
+        &[word("more"), word("than"), node(SHIFT_LENGTH), word("before"), node(DPOINT)],
         b_more_before,
     ),
-    rr("moded_more_after", MODED, &[word("more"), word("than"), node(DUR), word("after"), node(DPOINT)], b_more_after),
+    rr(
+        "moded_more_after",
+        MODED,
+        &[word("more"), word("than"), node(SHIFT_LENGTH), word("after"), node(DPOINT)],
+        b_more_after,
+    ),
     // Portions.
     rr("moded_early", MODED, &[word("early"), opt_word("-"), node(DPOINT)], b_start),
     rr("moded_the_early", MODED, &[word("the"), word("early"), node(DPOINT)], b_start),

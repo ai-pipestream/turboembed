@@ -65,6 +65,27 @@ fn pairs() -> Vec<(&'static str, &'static str, i64, Vec<i64>)> {
     let before_christmas = || days("2026-11-01T00:00:00", "2026-12-24T00:00:00");
     let noon = |s: &str| at(s) + 12 * HOUR;
     vec![
+        ("more than 0 days ago", "no more than 0 days ago", noon("2026-07-14T00:00:00"), past()),
+        ("in more than 0 days", "in no more than 0 days", noon("2026-07-14T00:00:00"), future()),
+        ("hace más de 0 días", "hace no más de 0 días", noon("2026-07-14T00:00:00"), past()),
+        (
+            "less than 1 week and 0 hours ago",
+            "no less than 1 week and 0 hours ago",
+            noon("2026-07-07T00:00:00"),
+            past(),
+        ),
+        (
+            "more than 1 week and 0 hours ago",
+            "no more than 1 week and 0 hours ago",
+            noon("2026-07-07T00:00:00"),
+            past(),
+        ),
+        (
+            "menos de 1 semana y 0 horas antes de navidad",
+            "no menos de 1 semana y 0 horas antes de navidad",
+            noon("2026-12-18T00:00:00"),
+            before_christmas(),
+        ),
         ("less than 3 days ago", "no less than 3 days ago", noon("2026-07-11T00:00:00"), past()),
         ("less than 3 days ago", "not less than 3 days ago", noon("2026-07-11T00:00:00"), past()),
         ("less than 2 weeks ago", "no less than 2 weeks ago", noon("2026-06-30T00:00:00"), past()),
@@ -157,6 +178,9 @@ fn a_strict_upper_head_is_the_window_between_the_moved_day_and_the_point() {
         ("less than 3 days ago", "2026-07-12T00:00:00", "2026-07-15T00:00:00"),
         ("less than 2 weeks ago", "2026-07-01T00:00:00", "2026-07-15T00:00:00"),
         ("less than 3 days from now", "2026-07-14T00:00:00", "2026-07-17T00:00:00"),
+        ("less than 1 week and 0 hours ago", "2026-07-08T00:00:00", "2026-07-15T00:00:00"),
+        ("less than 1 week and 0 hours from today", "2026-07-15T00:00:00", "2026-07-21T00:00:00"),
+        ("menos de 1 semana y 0 horas antes de navidad", "2026-12-19T00:00:00", "2026-12-25T00:00:00"),
         ("in less than 3 days", "2026-07-14T00:00:00", "2026-07-17T00:00:00"),
         // A strict upper head after the move word reads the same window.
         ("in under 3 days", "2026-07-14T00:00:00", "2026-07-17T00:00:00"),

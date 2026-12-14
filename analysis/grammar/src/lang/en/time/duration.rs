@@ -131,6 +131,13 @@ pub(crate) fn b_dur_the_hour(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (term(&v[0]).0 == lexicon::unit(lexicon::HOUR, 1)).then(|| b_dur_one(v, c))?
 }
 
+/// Only plain durations supply a shift length. Bind comparisons directly
+/// to the shift so they also cover sums with written zero components.
+pub(crate) fn b_shift_length(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    duration_of(c, &v[0])?;
+    Some(v[0])
+}
+
 /// A written zero can move a point by zero units. Keep it out of standalone
 /// durations and recurrences, where a length must be positive.
 pub(crate) fn b_zero_shift(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -211,7 +218,9 @@ pub(super) static RULES: &[Rule] = &[
     rr("dur_all", DUR, &[word("all"), node(UNIT)], b_dur_one),
     rr("dur_another", DUR, &[word("another"), node(UNIT)], b_dur_one),
     rr("dur_the_hour", DUR, &[word("the"), node(UNIT)], b_dur_the_hour),
-    rr("shift_length", SHIFT_LENGTH, &[node(DUR)], |v, _| Some(v[0])),
+    rr("shift_length", SHIFT_LENGTH, &[node(DUR)], b_shift_length),
+    rr("shift_more", SHIFT_LENGTH, &[word("more"), word("than"), node(SHIFT_LENGTH)], b_more),
+    rr("shift_less", SHIFT_LENGTH, &[word("less"), word("than"), node(SHIFT_LENGTH)], b_less),
     rr("shift_zero", SHIFT_LENGTH, &[node(NUM), node(UNIT)], b_zero_shift),
     rr("shift_sum", SHIFT_LENGTH, &[node(SHIFT_LENGTH), opt_word(","), opt_word("and"), node(SHIFT_LENGTH)], b_dur_sum),
     rr("dur_sum", DUR, &[node(DUR), opt_word(","), opt_word("and"), node(DUR)], b_dur_sum),
