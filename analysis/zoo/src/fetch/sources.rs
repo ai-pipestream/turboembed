@@ -57,9 +57,14 @@ impl Blobs {
     /// anything but a plain file or directory, on the way or as the file,
     /// is refused.
     pub fn get_blob(&self, sha256: &Sha256, max_bytes: u64) -> Result<Vec<u8>, String> {
-        let dir = self.dir(false).map_err(|(p, e)| format!("{}: {e}", p.display()))?;
-        let p = dir.join(sha256.to_string());
-        read_plain(&p, max_bytes).map_err(|e| format!("{}: {e}", p.display()))
+        self.read_blob(sha256, max_bytes).map_err(|(p, e)| format!("{}: {e}", p.display()))
+    }
+
+    /// [`Blobs::get_blob`], the path and error of a failed read kept apart
+    /// so a miss (`NotFound`) can be told from an entry that is there.
+    fn read_blob(&self, sha256: &Sha256, max_bytes: u64) -> Result<Vec<u8>, (PathBuf, std::io::Error)> {
+        let p = self.dir(false)?.join(sha256.to_string());
+        read_plain(&p, max_bytes).map_err(|e| (p, e))
     }
 
     /// `<root>/blobs/sha256`, each directory below `root` checked as a
@@ -177,15 +182,18 @@ impl Transport for Directory {
 /// it reads ([`Sources::then_keep`]).
 pub trait Keep {
     /// The bytes kept under `sha256`, at most `max_bytes` and one byte more
-    /// so the caller's bound check catches an oversized file.
-    fn get_blob(&self, sha256: &Sha256, max_bytes: u64) -> Result<Vec<u8>, String>;
+    /// so the caller's bound check catches an oversized file; `None` when
+    /// nothing is kept there. An error is an entry the store holds but
+    /// cannot serve as a blob (a symlink, a directory, an unreadable file),
+    /// or a store that cannot be asked, never a plain miss.
+    fn get_blob(&self, sha256: &Sha256, max_bytes: u64) -> Result<Option<Vec<u8>>, String>;
 
     /// Keeps `bytes` under their own SHA-256.
     fn keep(&self, bytes: &[u8]) -> Result<(), String>;
 }
 
 impl<K: Keep + ?Sized> Keep for std::sync::Arc<K> {
-    fn get_blob(&self, sha256: &Sha256, max_bytes: u64) -> Result<Vec<u8>, String> {
+    fn get_blob(&self, sha256: &Sha256, max_bytes: u64) -> Result<Option<Vec<u8>>, String> {
         (**self).get_blob(sha256, max_bytes)
     }
 
@@ -195,8 +203,12 @@ impl<K: Keep + ?Sized> Keep for std::sync::Arc<K> {
 }
 
 impl Keep for Blobs {
-    fn get_blob(&self, sha256: &Sha256, max_bytes: u64) -> Result<Vec<u8>, String> {
-        Blobs::get_blob(self, sha256, max_bytes)
+    fn get_blob(&self, sha256: &Sha256, max_bytes: u64) -> Result<Option<Vec<u8>>, String> {
+        match self.read_blob(sha256, max_bytes) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err((_, e)) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err((p, e)) => Err(format!("{}: {e}", p.display())),
+        }
     }
 
     fn keep(&self, bytes: &[u8]) -> Result<(), String> {

@@ -3,6 +3,7 @@
 //! a library's local copy share, with one signed GET, and kept there with
 //! one signed PUT.
 
+use std::io::Read;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::bucket::valid_bucket;
@@ -161,23 +162,28 @@ impl S3Bucket {
     /// `max_bytes` and one byte more so the caller's size check fails on a
     /// longer object.
     pub fn get_blob(&self, sha256: &Sha256, max_bytes: u64) -> Result<Vec<u8>, String> {
+        let missing = || format!("{}: {}", self.url_of(&sha256.to_string()), ureq::Error::StatusCode(404));
+        Keep::get_blob(self, sha256, max_bytes)?.ok_or_else(missing)
+    }
+}
+
+impl Keep for S3Bucket {
+    /// A key the bucket does not hold (404) is a miss.
+    fn get_blob(&self, sha256: &Sha256, max_bytes: u64) -> Result<Option<Vec<u8>>, String> {
         let (url, headers) = self.request("GET", &sha256.to_string(), EMPTY_SHA256)?;
         let mut req = self.agent.get(&url);
         for (name, value) in headers {
             req = req.header(name, value);
         }
-        let mut resp = req.call().map_err(|e| format!("{url}: {e}"))?;
-        resp.body_mut()
-            .with_config()
-            .limit(max_bytes.saturating_add(1))
-            .read_to_vec()
-            .map_err(|e| format!("{url}: {e}"))
-    }
-}
-
-impl Keep for S3Bucket {
-    fn get_blob(&self, sha256: &Sha256, max_bytes: u64) -> Result<Vec<u8>, String> {
-        S3Bucket::get_blob(self, sha256, max_bytes)
+        let mut resp = match req.call() {
+            Ok(resp) => resp,
+            Err(ureq::Error::StatusCode(404)) => return Ok(None),
+            Err(e) => return Err(format!("{url}: {e}")),
+        };
+        let mut out = Vec::new();
+        let body = resp.body_mut().with_config().reader();
+        body.take(max_bytes.saturating_add(1)).read_to_end(&mut out).map_err(|e| format!("{url}: {e}"))?;
+        Ok(Some(out))
     }
 
     fn keep(&self, bytes: &[u8]) -> Result<(), String> {

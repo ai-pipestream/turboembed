@@ -73,9 +73,9 @@ impl CountingStore {
 }
 
 impl Keep for CountingStore {
-    fn get_blob(&self, sha256: &Sha256, max_bytes: u64) -> Result<Vec<u8>, String> {
+    fn get_blob(&self, sha256: &Sha256, max_bytes: u64) -> Result<Option<Vec<u8>>, String> {
         self.reads.fetch_add(1, Ordering::SeqCst);
-        self.blobs.get_blob(sha256, max_bytes)
+        Keep::get_blob(&self.blobs, sha256, max_bytes)
     }
 
     fn keep(&self, bytes: &[u8]) -> Result<(), String> {

@@ -135,9 +135,11 @@ fn seal(by: &ById<'_>, r: &Recipe, class: LicenceClass, root: &Path, dir: &Path)
 /// Reads `u` from `keeper` (`blobs/sha256/<hex>`) first when one applies,
 /// bounded by `by.upstream_cap` and verified against `u.sha256`. On a miss
 /// or bad blob it fetches `u.url` from `by.upstream`, verifies the pinned
-/// SHA-256, and keeps the verified bytes in the store. A bad blob the
-/// download replaces, and a keep that fails, are told to `warn`, so a
-/// corrupt or tampered store does not go unnoticed.
+/// SHA-256, and keeps the verified bytes in the store. A bad entry the
+/// download replaces (bytes that are not the pinned file, or an entry the
+/// store cannot read as a blob), and then a keep that fails, are told to
+/// `warn`, so a corrupt or tampered store does not go unnoticed; a miss is
+/// not.
 fn fetch_file(
     by: &ById<'_>,
     keeper: Option<(&str, &(dyn Keep + Send + Sync))>,
@@ -150,27 +152,29 @@ fn fetch_file(
     let Some((store_name, store)) = keeper else {
         return from_upstream(by, &u.url);
     };
-    // A blob the store returned that is not the pinned file is a bad one;
-    // an error reading it (a miss among them) is not.
-    let (store_err, bad_blob) = match store.get_blob(&want, cap) {
-        Ok(bytes) if bytes.len() as u64 > cap => {
+    // Anything the store holds under the pin that is not the pinned file is
+    // a bad entry: bytes over the cap or with another SHA-256, or an entry
+    // it cannot read as a blob. Only a miss is not.
+    let (store_err, bad_entry) = match store.get_blob(&want, cap) {
+        Ok(Some(bytes)) if bytes.len() as u64 > cap => {
             (format!("{store_name}: {}: more than {cap} bytes, the most read of one file", u.path), true)
         }
-        Ok(bytes) => {
+        Ok(Some(bytes)) => {
             let got = Sha256::of(&bytes);
             if got == want {
                 return Ok(bytes);
             }
             (format!("{store_name}: {}: SHA-256 is {got}, the recipe pins {want}", u.path), true)
         }
-        Err(e) => (format!("{store_name}: {e}"), false),
+        Ok(None) => (format!("{store_name}: {}: no blob is kept under {want}", u.path), false),
+        Err(e) => (format!("{store_name}: {}: {e}", u.path), true),
     };
     let bytes = from_upstream(by, &u.url).map_err(|up| format!("{store_err}; {up}"))?;
     let got = Sha256::of(&bytes);
     if got != want {
         return Err(format!("{store_err}; {}: SHA-256 is {got}, the recipe pins {want}", u.path));
     }
-    if bad_blob {
+    if bad_entry {
         warn(&format!("{store_err}; using the verified download of {} and keeping it in its place", u.url));
     }
     if let Err(e) = store.keep(&bytes) {
