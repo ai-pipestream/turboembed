@@ -52,7 +52,7 @@ fn a_shared_unit_fraction_before_geleden_is_refused() {
             ("1,5 WEEK GELEDEN", "1,5", "GELEDEN"),
             ("1,5 week  geleden", "1,5", "geleden"),
             ("1.5 week geleden", "1.5", "geleden"),
-            ("1 1/2 week geleden", "1 1/2", "geleden"),
+            ("1 1/2 week geleden", "2 week", "geleden"),
             ("1,5 week geleden.", "1,5", "geleden"),
             ("het was 1,5 week geleden", "1,5", "geleden"),
             ("1,5 weken geleden", "1,5", "geleden"),

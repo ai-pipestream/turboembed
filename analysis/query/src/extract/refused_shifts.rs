@@ -15,7 +15,7 @@
 //! a day moved by its own length reads apart from it. A length whose unit
 //! one language shares with another (`week` is English and Dutch) can
 //! read alone when no filter reads the day it moves at all: `1,5 week na
-//! vandaag`. It is refused the same way.
+//! vandaag`, `1,5 week geleden`. It is refused the same way.
 
 use turbo_analysis::{Document, Span};
 use turbo_analysis_layers::{Portion, TimeGrain, TimeKind};
@@ -31,8 +31,20 @@ use super::written_amounts::{amount_before, halved_start, unit_before_half};
 /// relation: `1.5 business days`, `a month and a half`.
 const MAX_LENGTH_WORDS: usize = 6;
 
+/// A word the grammar moves a day by a length through, with or without a
+/// comparison before the length: `3 months after today`, `3 meses antes
+/// de hoy`, `3 maanden vanaf vandaag`, `3 months ago`, `3 weken geleden`.
+/// Spanish `desde` is none.
 fn is_relation(lower: &str) -> bool {
-    matches!(lower, "after" | "before" | "from" | "ago" | "antes" | "na" | "voor" | "vanaf") || is_despues(lower)
+    matches!(lower, "after" | "before" | "from" | "antes" | "na" | "voor" | "vanaf")
+        || is_postposed(lower)
+        || is_despues(lower)
+}
+
+/// A relation after the length with no day after it: `3 days ago`, `3
+/// dagen geleden`.
+fn is_postposed(lower: &str) -> bool {
+    matches!(lower, "ago" | "geleden")
 }
 
 /// A word between a relation and its day: `después de hoy`, `after the
@@ -94,13 +106,6 @@ fn has_rule(cue: &str, link: &str, relation: &str) -> bool {
     }
 }
 
-/// Whether the grammar moves a day by a length with no comparison before
-/// it through `relation`: `3 months after today`, `3 meses antes de hoy`,
-/// `3 maanden vanaf vandaag`, `3 months ago`. Spanish `desde` has none.
-fn has_bare_rule(relation: &str) -> bool {
-    matches!(relation, "after" | "before" | "from" | "ago" | "antes" | "na" | "voor" | "vanaf") || is_despues(relation)
-}
-
 /// Whether the filter is a day the grammar moves by a length and the
 /// word before it, or its own first word, is a relation word, so it may
 /// be the day of a moved length, or it is a bare `ago`, which reads as a
@@ -135,7 +140,8 @@ fn phrase_before(src: &str, toks: &[Span], start: u32) -> Option<u32> {
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
     let at = toks.partition_point(|t| t.end <= start);
     // The relation is in the filter (`after today`, `ago`) or just before
-    // it. `ago` takes no day after it: `1.5 months ago today`.
+    // it. `ago` and `geleden` take no day after them: `1.5 months ago
+    // today`.
     let mut relation =
         if toks.get(at).is_some_and(|t| t.start == start) && is(at, is_relation) { at } else { at.checked_sub(1)? };
     for _ in 0..2 {
@@ -143,7 +149,7 @@ fn phrase_before(src: &str, toks: &[Span], start: u32) -> Option<u32> {
             relation = relation.checked_sub(1)?;
         }
     }
-    let ago_before = relation < at && is(relation, |w| w == "ago");
+    let ago_before = relation < at && is(relation, is_postposed);
     if ago_before || !is(relation, is_relation) {
         return None;
     }
@@ -182,7 +188,7 @@ fn comparison_before(src: &str, toks: &[Span], relation: usize) -> Option<u32> {
 /// length have a length word between them: `1 month and 1.5 days`.
 fn bare_length_before(src: &str, toks: &[Span], unit: usize, relation: usize, halved: bool) -> Option<u32> {
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
-    if !is(unit, is_day_unit) || !is(relation, has_bare_rule) {
+    if !is(unit, is_day_unit) || !is(relation, is_relation) {
         return None;
     }
     let (mut k, mut first, mut fraction) = (unit, None, halved);
@@ -218,7 +224,7 @@ fn may_precede_relation(src: &str, filter: &QueryFilter) -> bool {
     let FilterKind::Temporal(t) = &filter.kind else { return false };
     let after = src[filter.span.end as usize..].trim_start_matches([' ', '\t']);
     let word = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-    t.kind == TimeKind::Duration && with_lowercase(word, has_bare_rule)
+    t.kind == TimeKind::Duration && with_lowercase(word, is_relation)
 }
 
 /// A word the English, Spanish or Dutch time grammar names a time by:
@@ -251,8 +257,9 @@ fn unread_day_after(src: &str, toks: &[Span], filters: &[QueryFilter], filter: &
 /// Drops the temporal filters of a phrase that moves a day by a length
 /// the grammar refuses: the day's own filter, and any filter the length
 /// or the comparison read alone. A length that moves a day no filter
-/// reads (`1,5 week na vandaag`) is refused the same way when the length
-/// is one the grammar refuses to move a day by.
+/// reads (`1,5 week na vandaag`), or by `geleden` that no filter reads
+/// (`1,5 week geleden`), is refused the same way when the length is one
+/// the grammar refuses to move a day by.
 pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>) {
     let src = doc.source();
     if !filters.iter().any(|f| may_follow_relation(src, f) || may_precede_relation(src, f)) {
@@ -268,6 +275,11 @@ pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>
         })
         .collect();
     refused.extend(filters.iter().filter(|f| may_precede_relation(src, f)).filter_map(|f| {
+        let relation = *toks.get(toks.partition_point(|t| t.start < f.span.end))?;
+        if with_lowercase(&src[relation.range()], is_postposed) {
+            let first = phrase_before(src, &toks, relation.start)?;
+            return Some(Span::new(first, relation.end));
+        }
         let day = unread_day_after(src, &toks, filters, f)?;
         let first = phrase_before(src, &toks, day)?;
         Some(Span::new(first, day))
