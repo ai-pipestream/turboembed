@@ -222,6 +222,12 @@ fn article_bound(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relative.then(|| en::b_point(v, c))?
 }
 
+/// `tot de volgende week` as the query grammar reads it: the whole period,
+/// as `tot volgende week`.
+pub(super) fn b_until_after_article(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    after_article(v, c, en::b_until_period)
+}
+
 /// `later op de dag`: the second half of today.
 fn b_later_in_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if unit_grain(&v[0]) != Some(TimeGrain::Day) || term(&v[0]).1 & PLURAL != 0 {

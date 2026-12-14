@@ -1,7 +1,7 @@
 //! A Dutch relation word before an article and a relative period (`sinds
 //! de vorige week`, `tot de volgende maand`) keeps its one-sided bound, as
 //! it does before the bare period and as `since last week` and `desde la
-//! semana pasada` do.
+//! semana pasada` do. `tot` takes in the whole period it bounds (#4191).
 
 use turbo_analysis_layers::Relation;
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
@@ -40,7 +40,7 @@ fn rows(analyzer: &OnePassQueryAnalyzer, query: &str) -> Vec<Row> {
 #[test]
 fn a_relation_before_an_article_and_a_relative_period_keeps_its_bound() {
     use QueryComparisonOp::{Gte, Lt, Range};
-    use Relation::{After, Before, Since};
+    use Relation::{After, Since, Until};
     let nl = analyzer("nl");
     let cases: &[Case] = &[
         ("sinds de vorige week", "sinds de vorige week", Gte, local("2026-07-06T00:00"), None, Since),
@@ -53,7 +53,9 @@ fn a_relation_before_an_article_and_a_relative_period_keeps_its_bound() {
         ("sinds het vorige weekend", "sinds het vorige weekend", Gte, local("2026-07-11T00:00"), None, Since),
         ("vanaf de volgende week", "vanaf de volgende week", Gte, local("2026-07-20T00:00"), None, Since),
         ("na de vorige week", "na de vorige week", Gte, local("2026-07-13T00:00"), None, After),
-        ("tot de volgende maand", "tot de volgende maand", Lt, None, local("2026-08-01T00:00"), Before),
+        ("tot de volgende maand", "tot de volgende maand", Lt, None, local("2026-09-01T00:00"), Until),
+        ("tot de volgende week", "tot de volgende week", Lt, None, local("2026-07-27T00:00"), Until),
+        ("tot het volgende jaar", "tot het volgende jaar", Lt, None, local("2028-01-01T00:00"), Until),
         ("sinds de vorige maandag", "sinds de vorige maandag", Gte, local("2026-07-06T00:00"), None, Since),
         // `voor de komende week` is "for the coming week" (Recognizers-Text
         // Dutch DateTimeModel), so `voor` takes no article.
