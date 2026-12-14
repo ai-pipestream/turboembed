@@ -237,9 +237,10 @@ for job in lint bench-throughput gate-tests check; do
     exit 1
   fi
 done
+pr_pool="github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR)"
 for job in test fuzz features; do
-  if [[ $(job_runner "$job") != "\${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork != true) && $self_hosted" ]]; then
-    echo "$job must run on TURBO_CI_LINUX except for fork pull requests; ci.yml has: $(job_runner "$job")" >&2
+  if [[ $(job_runner "$job") != "\${{ $pr_pool || github.event_name != 'pull_request' && $self_hosted" ]]; then
+    echo "$job must limit TURBO_CI_PR to same-repository PRs and TURBO_CI_LINUX to non-PR runs; ci.yml has: $(job_runner "$job")" >&2
     exit 1
   fi
 done
