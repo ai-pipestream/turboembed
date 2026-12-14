@@ -55,6 +55,42 @@ fn a_comparator_head_is_no_place() {
 }
 
 #[test]
+fn a_place_before_a_one_word_cue_keeps_its_filter() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
+    // The cue must start at the place's first word: comparison_cue
+    // matches the end of its slice, so a one-word cue after the city
+    // must not drop it (merge-mager BLOCK rows).
+    for (text, city, cue, comparison, value) in [
+        ("London over 3 days", "London", "over 3 days", Gt, "P3D"),
+        ("Paris under 2 hours", "Paris", "under 2 hours", Lt, "PT2H"),
+        ("Madrid max 3 days", "Madrid", "max 3 days", Lte, "P3D"),
+        ("Lima minimum 2 weeks", "Lima", "minimum 2 weeks", Gte, "P2W"),
+    ] {
+        assert_eq!(places(text), vec![city.to_owned()], "{text}");
+        let rows = temporal(text);
+        assert_eq!(rows.len(), 1, "{text}: {rows:?}");
+        assert_eq!(rows[0].0, cue, "{text}");
+        assert_eq!(rows[0].1, comparison, "{text}");
+        assert_eq!(rows[0].3, value, "{text}");
+    }
+}
+
+#[test]
+fn a_place_keeps_its_filter_beyond_the_slice_end() {
+    // Mid-sentence, sign, and two-word cues never started at the place.
+    for text in [
+        "flights to Berlin over 3 days",
+        "Rome < 3 days",
+        "Tokyo above 5 days",
+        "London more than 3 days",
+        "Berlin no less than 2 days",
+    ] {
+        assert_eq!(places(text).len(), 1, "{text}");
+    }
+    assert_eq!(places("flights to Berlin over 3 days"), vec!["Berlin".to_owned()]);
+}
+
+#[test]
 fn genuine_como_references_keep_their_place() {
     for (text, place) in
         [("travel to Como", "Como"), ("voy a Como mañana", "Como"), ("como minimo 3 days in Como", "in Como")]

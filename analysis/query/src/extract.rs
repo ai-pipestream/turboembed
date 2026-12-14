@@ -231,6 +231,10 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
 /// Whether the word a place candidate starts at heads a comparison
 /// cue (`como` in `como minimo 3 days`): the cue starts here, so the
 /// time reading owns the word and a city of the same spelling defers.
+/// `comparison_cue` matches the end of its slice, so a prefix counts
+/// only when the cue takes the whole prefix (`words_form_cue`):
+/// `London over 3 days` keeps London, whose next word merely ends a
+/// one-word cue that does not start at the place.
 fn place_heads_comparison_cue(doc: &Document, span: Span) -> bool {
     let Some(tokens) = doc.get::<Tokens>() else { return false };
     let view = tokens.spans.view();
@@ -244,8 +248,7 @@ fn place_heads_comparison_cue(doc: &Document, span: Span) -> bool {
         .map(|s| src[s.range()].to_lowercase())
         .collect();
     let strs: Vec<&str> = words.iter().map(String::as_str).collect();
-    turbo_grammar::time::comparison_cue(&strs[..strs.len().min(2)]).is_some()
-        || matches!(turbo_grammar::time::comparison_cue(&strs), Some((3, _)))
+    (1..=strs.len()).any(|n| crate::one_pass_filters::words_form_cue(&strs[..n]))
 }
 
 fn extract_places(
