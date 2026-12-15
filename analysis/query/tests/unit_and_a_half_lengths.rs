@@ -229,7 +229,9 @@ fn exact_lengths_include_the_half_in_the_range() {
         let analyzer = analyzer(language);
         for (query, start, end) in [
             ("menos de una semana y media después de hoy", "2026-07-14T00:00", "2026-07-24T12:00"),
-            ("less than a fortnight and a half after today", "2026-07-14T00:00", "2026-08-04T00:00"),
+            // Three whole weeks use the day rule: after today starts tomorrow.
+            ("less than 1.5 fortnights after today", "2026-07-15T00:00", "2026-08-04T00:00"),
+            ("less than a fortnight and a half after today", "2026-07-15T00:00", "2026-08-04T00:00"),
             ("in an hour and a half", "2026-07-14T01:30", "2026-07-14T02:30"),
             ("less than a week and a half after today", "2026-07-14T00:00", "2026-07-24T12:00"),
         ] {
