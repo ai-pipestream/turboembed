@@ -228,6 +228,8 @@ fn exact_lengths_include_the_half_in_the_range() {
     for language in ["en", "es"] {
         let analyzer = analyzer(language);
         for (query, start, end) in [
+            ("menos de una semana y media después de hoy", "2026-07-14T00:00", "2026-07-24T12:00"),
+            ("less than a fortnight and a half after today", "2026-07-14T00:00", "2026-08-04T00:00"),
             ("in an hour and a half", "2026-07-14T01:30", "2026-07-14T02:30"),
             ("less than a week and a half after today", "2026-07-14T00:00", "2026-07-24T12:00"),
         ] {
@@ -236,4 +238,13 @@ fn exact_lengths_include_the_half_in_the_range() {
             assert_eq!(rows(&analyzer, query), (vec![want], String::new()), "{language} {query}");
         }
     }
+}
+
+#[test]
+fn a_dutch_quantity_cannot_take_the_first_part_of_a_duration() {
+    check_like_decimal(
+        &["nl"],
+        &["{}", "{} na vandaag", "{} voor vandaag", "over {}"],
+        &[("een maand en een half", "1,5 maanden")],
+    );
 }
