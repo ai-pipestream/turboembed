@@ -74,6 +74,15 @@ pub(in crate::lang) fn suffix(v: &[Value], e: i64) -> Option<Value> {
     number(value, NumKind::of(value), DIGITS)
 }
 
+/// A capital `G` after digits is a billion, except the mobile network
+/// generation of `5G`.
+pub(in crate::lang) fn billions(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    if network_generation(&v[0], ctx) {
+        return None;
+    }
+    suffix(v, 9)
+}
+
 /// A capital `T` after digits is a trillion, except the tonne of `5 T.
 /// metrica`, where `plural` is the language's plural of the word for metric.
 pub(in crate::lang) fn trillions(v: &[Value], ctx: &Ctx<'_>, plural: &str) -> Option<Value> {
