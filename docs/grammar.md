@@ -429,8 +429,11 @@ where they choose a reading:
   two mentions. A point that starts a range is not moved either: in `3
   hours after 5pm to 7pm`, `3 hours after tomorrow at 9 to 5pm` and `3
   horas después de las 5 hasta las 7` the length and the bounds stay as
-  they read without this rule. A move in whole days from a day still
-  starts a range, as in `3 days after christmas to january 5`.
+  they read without this rule. Such a point is not moved without the
+  word that ends its hour either: `3 days after tomorrow at 9 pm to
+  friday` does not move `tomorrow at 9` and leave `pm` in the free
+  text. A move in whole days from a day still starts a range, as in `3
+  days after christmas to january 5`.
 - A day counted from today and moved by whole days or weeks is the day
   it lands on, and a second move starts from that day. With today
   2026-03-01, `1 month after 1 day ago` is 2026-03-28, as `1 month after
