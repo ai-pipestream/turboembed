@@ -395,7 +395,7 @@ impl Annotator for QueryTimeAnnotator {
         let mut out = Times::new(view.id());
         for (tok_lo, tok_hi, trig_lo, trig_hi) in windows {
             let start = starts[tok_lo] as usize;
-            let mut byte_lo = signed_window_start(text, start);
+            let mut byte_lo = signed_window_start(text, crate::extract::include_fraction(text, start, token(tok_lo)));
             if byte_lo < start && turbo_grammar::engine::lexer::in_address(text, byte_lo, start) {
                 byte_lo = start;
             }
