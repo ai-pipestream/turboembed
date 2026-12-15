@@ -201,3 +201,68 @@ fn the_four_digit_ordinals_match_their_spelling() {
         assert_eq!(got[0], (q, QueryComparisonOp::Range, expected[0].2, expected[0].3));
     }
 }
+
+#[test]
+fn all_starting_cues_keep_the_duration_and_quarter() {
+    for lang in ["en", "es", "nl"] {
+        let analyzer = analyzer(lang);
+        for (lead, cue, quarter) in [
+            ("", "starting on", "next year's first quarter"),
+            ("", "starting from", "next year's first quarter"),
+            ("", "starting from on", "next year's first quarter"),
+            ("", "beginning", "next year's first quarter"),
+            ("", "beginning on", "2027's 1st quarter"),
+            ("for ", "from", "2027’s first quarter"),
+        ] {
+            let query = format!("{lead}2 weeks {cue} {quarter}");
+            let plan = analyzer.analyze(&query).unwrap();
+            let start = Some(local("2027-01-01T00:00"));
+            if plan.filters.len() == 1 {
+                assert_eq!(
+                    temporal(&analyzer, &query).0,
+                    [(query.clone(), QueryComparisonOp::Range, start, Some(local("2027-01-15T00:00")))],
+                    "{lang} {query}"
+                );
+                continue;
+            }
+            let [length, date] = plan.filters.as_slice() else {
+                panic!("{lang} {query}: {:?}", temporal(&analyzer, &query))
+            };
+            let StructuredFilterPayload::Temporal(t) = &length.payload else { panic!("{lang} {query}") };
+            assert_eq!(
+                (length.surface.as_str(), length.comparison, t.duration_ms),
+                ("2 weeks", QueryComparisonOp::Eq, Some(1_209_600_000)),
+                "{lang} {query}"
+            );
+            let StructuredFilterPayload::Temporal(t) = &date.payload else { panic!("{lang} {query}") };
+            assert_eq!(
+                (date.surface.as_str(), date.comparison, t.start_epoch_seconds, t.end_epoch_seconds),
+                (quarter, QueryComparisonOp::Range, start, Some(local("2027-04-01T00:00"))),
+                "{lang} {query}"
+            );
+        }
+    }
+}
+
+#[test]
+fn unrelated_dates_do_not_hide_the_duration() {
+    let analyzer = analyzer("en");
+    for (query, expected) in [
+        (
+            "tomorrow, 2 weeks starting next year's first quarter",
+            vec!["tomorrow", "2 weeks", "next year's first quarter"],
+        ),
+        (
+            "2 weeks beginning next year's first quarter, yesterday",
+            vec!["2 weeks", "next year's first quarter", "yesterday"],
+        ),
+        (
+            "2 weeks starting next year's first quarter, 2 weeks beginning last year's second quarter",
+            vec!["2 weeks", "next year's first quarter", "2 weeks", "last year's second quarter"],
+        ),
+        ("2 weeks starting Tuesday", vec!["2 weeks starting Tuesday"]),
+    ] {
+        let (filters, _) = temporal(&analyzer, query);
+        assert_eq!(filters.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(), expected, "{query}");
+    }
+}
