@@ -406,7 +406,13 @@ where they choose a reading:
 - `N <hours, minutes or seconds> starting <day>`, `beginning <day>` and
   `for N hours from <day>` also run from that day's 00:00: with today
   2026-07-14, `for 2 hours starting tomorrow` is 2026-07-15 00:00 to
-  02:00. `2 weeks starting tomorrow` still covers whole days.
+  02:00. `2 weeks starting tomorrow` still covers whole days. No such
+  span is built for a length that a comparison heads (`at most 3 hours
+  starting tomorrow` compares the length), for the tail of a longer
+  length (`at most 2h, and 30 minutes starting tomorrow`), or for a
+  length that is no whole number of seconds (`0.5 seconds starting
+  tomorrow`). A calendar period before a length (`this week, 2 hours
+  starting tomorrow`) is no part of it.
 - `less than N <hours, minutes or seconds> after <day>` runs from the
   start of that day, the instant `more than 3 hours after today` moves
   from, and Spanish `menos de N horas después de <día>` reads the same

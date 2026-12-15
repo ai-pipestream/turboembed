@@ -1,5 +1,4 @@
 use crate::engine::{Dim, Grammar};
-use crate::lang::en::time::compose::compared_length;
 use crate::lang::en::time::{DAYWORD, HOLIDAY, SEASON, WEEKDAY};
 use crate::time::duration::Unit;
 
@@ -90,64 +89,6 @@ pub(in crate::lang) fn b_within_unit_dur(v: &[Value], c: &Ctx<'_>) -> Option<Val
     }
     let d = length(i64::from(MILLI), &v[0])?.plus(&duration_of(c, &v[1])?)?;
     emit(c, TimeValue::range(Range::Within { length: d }))
-}
-
-/// `2 weeks starting May 20th`, `for 3 days from today`, and `for 2
-/// hours starting tomorrow`, which runs from tomorrow's 00:00.
-pub(in crate::lang) fn b_for(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    for_range(v, c, false)
-}
-
-pub(super) fn b_for_clock(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    for_range(v, c, true)
-}
-
-fn for_range(v: &[Value], c: &Ctx<'_>, clock_only: bool) -> Option<Value> {
-    let length = duration_of(c, &v[0])?;
-    let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
-    if !modifier.is_none() || !point.shift.is_zero() || (clock_only && !matches!(point.time, TimeOfDay::Clock(_))) {
-        return None;
-    }
-    let start = length_start(point, &length)?;
-    // A comparison before a clock length compares the length (`less than
-    // 3 hours starting tomorrow`, `< 3 hours starting tomorrow`): no span
-    // from the day's 00:00 is built, so the length keeps its comparison.
-    // The tail of a longer length builds none either, so `at most 2 hours
-    // and 30 minutes starting tomorrow` is not cut into two.
-    if start != point && (compared_length(c) || continues_a_length(c)) {
-        return None;
-    }
-    emit(c, TimeValue::range(Range::For { start, length }))
-}
-
-/// Whether the match starts inside a longer length (`2 hours and 30
-/// minutes`, `1 hour 30 minutes`): a unit stands right before it, or
-/// before the `and` or comma that joins the two.
-fn continues_a_length(c: &Ctx<'_>) -> bool {
-    let Some(mut i) = c.before() else { return false };
-    if i > 0 && (c.word(i) == "and" || c.is_punct(i, ',')) {
-        i -= 1;
-    }
-    crate::lang::en::time::ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim == UNIT)
-}
-
-/// Where a length from `point` starts. A length in hours, minutes or
-/// seconds from a whole day runs from that day's 00:00; any other start
-/// is the point itself. The midnight the span runs from is shown to
-/// the finest unit of the length, so a length in minutes or seconds
-/// reports that grain, as the moved point of `more than` does from
-/// its shift.
-fn length_start(point: Point, length: &Duration) -> Option<Point> {
-    if point.time != TimeOfDay::None || !point.date.is_day() || !length.parts().iter().any(|(unit, _)| unit.is_clock())
-    {
-        return Some(point);
-    }
-    let shown = match length.finest() {
-        Some(Unit::Minute) => Shown::Minute,
-        Some(Unit::Second) => Shown::Second,
-        _ => Shown::Hour,
-    };
-    Some(Point { time: TimeOfDay::Clock(Clock::new(0, 0, 0, shown, Meridiem::Day)?), ..point })
 }
 
 // Modifiers.
