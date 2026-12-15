@@ -147,7 +147,7 @@ fn a_refused_dutch_length_leaves_the_whole_phrase_as_free_text() {
 fn neighbouring_forms_keep_their_filters() {
     use QueryComparisonOp::{Gte, Lt, Range};
     let tomorrow = Some(local("2026-07-15T00:00"));
-    let want: [(&str, Vec<Row>); 6] = [
+    let want: [(&str, Vec<Row>); 7] = [
         (
             "less than 3 months after today",
             vec![("less than 3 months after today".into(), Range, tomorrow, Some(local("2026-10-14T00:00")))],
@@ -169,6 +169,17 @@ fn neighbouring_forms_keep_their_filters() {
                 ("less than 1 month and 2.5 hours".into(), Lt, None, None),
                 ("after christmas".into(), Gte, Some(local("2026-12-26T00:00")), None),
             ],
+        ),
+        // A fraction of a day is that many hours, so a month and a fraction
+        // of a day is one window from the start of the day.
+        (
+            "less than 1 month and 1.5 days after christmas",
+            vec![(
+                "less than 1 month and 1.5 days after christmas".into(),
+                Range,
+                Some(local("2026-12-25T00:00")),
+                Some(local("2027-01-26T12:00")),
+            )],
         ),
         (
             "less than 5 dollars after today",
