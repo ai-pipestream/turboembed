@@ -43,11 +43,15 @@ pub(crate) fn extend_menos_head(text: &str, starts: &[u32], ends: &[u32], lo: us
 pub(crate) fn extend_day_range_head(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
     let day = token_has_digit(text, starts, ends, lo)
         || with_lowercase(token_at(text, starts, ends, lo), crate::lang_model::is_es_day_number);
+    // Day 31 spelled out (`treinta y uno`) runs to its third word.
+    let spelled_31 = lo + 2 < starts.len()
+        && ["treinta", "y", "uno"].iter().enumerate().all(|(j, w)| token_is(text, starts, ends, lo + j, w));
+    let last = if spelled_31 { lo + 2 } else { lo };
     let opened = lo > 0
-        && lo + 1 < starts.len()
+        && last + 1 < starts.len()
         && day
         && with_lowercase(token_at(text, starts, ends, lo - 1), |w| matches!(w, "de" | "del"))
-        && with_lowercase(token_at(text, starts, ends, lo + 1), |w| matches!(w, "a" | "al" | "hasta"))
+        && with_lowercase(token_at(text, starts, ends, last + 1), |w| matches!(w, "a" | "al" | "hasta"))
         && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize);
     if opened { lo - 1 } else { lo }
 }
