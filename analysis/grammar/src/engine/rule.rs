@@ -192,6 +192,16 @@ impl<'a> Ctx<'a> {
         (self.end < self.lexed.len()).then_some(self.end)
     }
 
+    /// Whether lexeme `i` follows its neighbour in the same paragraph.
+    /// A skipped address also separates the two phrases.
+    pub(crate) fn joins_previous(&self, i: usize) -> bool {
+        if i == 0 || i >= self.lexed.len() {
+            return false;
+        }
+        let pair = Self { start: i - 1, end: i + 1, ..*self };
+        !pair.has_paragraph_break() && !pair.has_skipped_address()
+    }
+
     /// Whether lexeme `i` is the single punctuation character `c`.
     pub fn is_punct(&self, i: usize, c: char) -> bool {
         let l = self.lexeme(i);
@@ -254,7 +264,8 @@ impl<'a> Ctx<'a> {
     }
 }
 
-fn gap_has_paragraph_break(gap: &str) -> bool {
+/// Whether a gap between tokens contains a blank line or U+2029.
+pub fn gap_has_paragraph_break(gap: &str) -> bool {
     let mut breaks = 0u8;
     let mut chars = gap.chars().peekable();
     while let Some(c) = chars.next() {
@@ -417,6 +428,7 @@ mod tests {
             lexed.lex(text, &style);
             let ctx = Ctx { text, lexed: &lexed, start: 0, end: lexed.len(), times: &times };
             assert_eq!(ctx.has_paragraph_break(), want, "{text:?}");
+            assert_eq!(ctx.joins_previous(2), !want, "{text:?}");
         }
     }
 
