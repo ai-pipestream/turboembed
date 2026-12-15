@@ -456,11 +456,16 @@ where they choose a reading:
   part of the amount, such as `2 months ago` in `1 1/2 months ago` or
   `3 hours` in `1 1/3 hours ago`. Neither a zero denominator (`1 1/0`)
   nor an improper fraction after a whole number (`1 3/2`) gives a length.
-  A quantity whose unit has a half after it with no paragraph break
-  between them (`3 meter en een half`, `3 meter` and `en een half` on
-  two lines, `2 miles and a half`, `een maand en een half na vandaag`)
-  is refused, not read as its whole unit, so `een maand en een half na
-  vandaag` stays free text as `1,5 maand na vandaag` does.
+  A quantity with a half after it and no paragraph break between them
+  (`3 meter en een half`, `3 meter` and `en een half` on two lines, `2
+  miles and a half`, `50% and a half`, `een maand en een half na
+  vandaag`) is refused, not read as its whole unit, so `een maand en een
+  half na vandaag` stays free text as `1,5 maand na vandaag` does. The
+  quantity stays when the half is another unit's: the grammar reads the
+  half in a quantity of its own (`3 meters and a half square meter`), or
+  a length of time or a unit word of the joining word's language follows
+  it (`3 km y medio litro`). The `of` and `in` of `2 cups and a half of
+  flour` and `3 meters and a half in length` are no such words.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a

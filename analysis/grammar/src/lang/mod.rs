@@ -100,10 +100,71 @@ pub fn half_starts_count(word: &str, rest: &str) -> bool {
     }
 }
 
+/// Whether the word after a half is the half's own unit, by the unit
+/// words of the joining word's language: `liter` after `and a half`,
+/// `litro` after `y medio`, `liter` after `en een half`. A word with
+/// another common sense is none: the `in` of `3 meters and a half in
+/// length` is no inch, the `of` after an English half is not the Spanish
+/// `ºF`, and the `o` of `3 km y medio o más` is no degree sign.
+pub fn half_opens_unit(link: &str, next: &str) -> bool {
+    use crate::engine::{Grammar, fold};
+    let next: String = next.chars().flat_map(char::to_lowercase).map(fold).collect();
+    let packed = |units: &dyn Grammar| {
+        !unit_pack::needs_degree_sign(&next)
+            && units.lexicon().lookup(&next).iter().any(|e| e.dim.0 >= unit_pack::NUMBER_DIMS)
+    };
+    if link.eq_ignore_ascii_case("and") {
+        use en::unit::{AMBIG, CODE, CURW, DEG, NATION_ONLY, TIMEW, UWORD};
+        let plain =
+            |e: &Entry| [UWORD, CURW, CODE, TIMEW, DEG].contains(&e.dim) && e.flags & (AMBIG | NATION_ONLY) == 0;
+        en::unit::ENGLISH_UNITS.lexicon().lookup(&next).iter().any(plain)
+    } else if link.eq_ignore_ascii_case("y") {
+        packed(&es::unit::SPANISH_UNITS)
+    } else {
+        link.eq_ignore_ascii_case("en") && packed(&nl::DUTCH_UNITS)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::engine::Dim;
+
+    #[test]
+    fn the_word_after_a_half_is_a_unit_in_the_joining_words_language() {
+        for (link, next, want) in [
+            ("and", "liter", true),
+            ("AND", "Liters", true),
+            ("and", "hour", true),
+            ("and", "dollars", true),
+            ("and", "degrees", true),
+            ("and", "in", false),
+            ("and", "of", false),
+            ("and", "cups", false),
+            ("and", "won", false),
+            ("and", "bn", false),
+            ("and", "litro", false),
+            ("and", "two", false),
+            ("y", "litro", true),
+            ("Y", "LIBRA", true),
+            ("y", "año", true),
+            ("y", "hora", true),
+            ("y", "o", false),
+            ("y", "of", false),
+            ("y", "liter", false),
+            ("y", "dos", false),
+            ("en", "liter", true),
+            ("en", "ons", true),
+            ("en", "uur", true),
+            ("en", "in", false),
+            ("en", "litro", false),
+            ("en", "twee", false),
+            ("or", "liter", false),
+            ("o", "litro", false),
+        ] {
+            assert_eq!(half_opens_unit(link, next), want, "{link} {next}");
+        }
+    }
 
     #[test]
     fn concat_lexicon_holds_both_parts_and_is_made_once() {

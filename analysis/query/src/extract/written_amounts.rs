@@ -16,7 +16,6 @@
 
 use turbo_analysis::{Document, Span};
 use turbo_grammar::engine::paragraph_break_in;
-use turbo_grammar::{DUTCH, DUTCH_UNITS, ENGLISH, ENGLISH_UNITS, Grammar, SPANISH, SPANISH_UNITS};
 
 use crate::lang_model::with_lowercase;
 use crate::model::QueryFilter;
@@ -196,30 +195,32 @@ fn is_number_word(lower: &str) -> bool {
         )
 }
 
-/// The unit a half follows when the words that end at word `last` are
+/// The joining word of a half when the words that end at word `last` are
 /// `and a half`, `and half`, `y medio`, `y media`, `en een half` or `en
-/// half`, with no paragraph break among them: the word before them.
-pub(super) fn unit_before_half(src: &str, toks: &[Span], last: usize) -> Option<usize> {
+/// half`, with no paragraph break among them.
+fn link_before_half(src: &str, toks: &[Span], last: usize) -> Option<usize> {
     let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
     let back = |k: usize, f: fn(&str) -> bool| k.checked_sub(1).filter(|&w| is(w, f) && is_space(gap(w, k)));
     if turbo_grammar::lang::half_starts_count(&src[toks[last].range()], &src[toks[last].end as usize..]) {
         return None;
     }
-    let link = if is(last, |w| matches!(w, "medio" | "media")) {
-        back(last, |w| w == "y")?
+    if is(last, |w| matches!(w, "medio" | "media")) {
+        back(last, |w| w == "y")
     } else if is(last, |w| w == "half") {
         let article = back(last, |w| matches!(w, "a" | "een"));
         let link = back(article.unwrap_or(last), |w| matches!(w, "and" | "en"))?;
         let english = is(link, |w| w == "and");
-        if article.is_some_and(|a| is(a, |w| w == "a") != english) {
-            return None;
-        }
-        link
+        (!article.is_some_and(|a| is(a, |w| w == "a") != english)).then_some(link)
     } else {
-        return None;
-    };
-    link.checked_sub(1).filter(|&u| is_space(gap(u, link)))
+        None
+    }
+}
+
+/// The unit such a half follows: the word before its joining word.
+pub(super) fn unit_before_half(src: &str, toks: &[Span], last: usize) -> Option<usize> {
+    let link = link_before_half(src, toks, last)?;
+    link.checked_sub(1).filter(|&u| is_space(&src[toks[u].end as usize..toks[link].start as usize]))
 }
 
 /// Where the amount of a unit with a half after it starts: at its digit
@@ -239,45 +240,45 @@ pub(super) fn halved_amount(src: &str, toks: &[Span], unit: usize) -> Amount {
     Amount { start: toks[first].start, first, fraction: true, halves }
 }
 
-/// Drops the quantities whose unit has a half after it with no paragraph
-/// break between them (`3 meter en een half`, `2 miles and a half`, `3 km
-/// y medio`, `een maand en een half na vandaag`): such a quantity reads only its whole unit, so it
-/// is refused and stays free text. The half closes the quantity's unit
-/// only when no unit follows it: in `3 meter and a half liter`, `3 km y
-/// medio litro` and `3 meter en een half liter` the half is the next
-/// unit's, so the quantity before it stays.
+/// Drops the quantities with a half after them and no paragraph break
+/// between (`3 meter en een half`, `2 miles and a half`, `3 km y medio`,
+/// `50% and a half`, `een maand en een half na vandaag`): such a quantity
+/// reads only its whole unit, so it is refused and stays free text. The
+/// half closes the quantity only when it is no other unit's: in `3 meter
+/// and a half liter`, `3 km y medio litro` and `3 meters and a half
+/// square meter` the half is the next unit's, so the quantity before it
+/// stays.
 pub(super) fn drop_halved_quantities(doc: &Document, quantities: &mut Vec<QueryFilter>) {
     if quantities.is_empty() {
         return;
     }
     let src = doc.source();
     let toks = source_word_spans(doc);
-    let unit_after = |half: usize| {
-        toks.get(half + 1).is_some_and(|next| {
-            is_space(&src[toks[half].end as usize..next.start as usize])
-                && with_lowercase(&src[next.range()], is_unit_word)
-        })
+    // The half is another unit's when the grammar read it in a quantity
+    // of its own, or a length of time or a unit word of the joining
+    // word's language follows it: not the `of` or `in` of `2 cups and a
+    // half of flour` and `3 meters and a half in length`.
+    let opens_unit = |link: usize, half: usize| {
+        quantities.iter().any(|q| q.span.start <= toks[half].start && toks[half].end <= q.span.end)
+            || toks.get(half + 1).is_some_and(|next| {
+                is_space(&src[toks[half].end as usize..next.start as usize])
+                    && (with_lowercase(&src[next.range()], super::refused_shifts::is_unit)
+                        || turbo_grammar::lang::half_opens_unit(&src[toks[link].range()], &src[next.range()]))
+            })
     };
     let halved: Vec<Span> = quantities
         .iter()
         .filter(|q| {
-            let Some(unit) = toks.iter().position(|t| t.end == q.span.end) else { return false };
-            let half = (unit + 1..toks.len().min(unit + 4)).find(|&k| unit_before_half(src, &toks, k) == Some(unit));
-            half.is_some_and(|half| !unit_after(half))
+            // The joining word follows the quantity's end, which can be
+            // a sign and no word: `50%`.
+            let link = toks.partition_point(|t| t.start < q.span.end);
+            let joined = toks.get(link).is_some_and(|t| is_space(&src[q.span.end as usize..t.start as usize]));
+            let half = (link + 1..toks.len().min(link + 3)).find(|&k| link_before_half(src, &toks, k) == Some(link));
+            joined && half.is_some_and(|half| !opens_unit(link, half))
         })
         .map(|q| q.span)
         .collect();
     quantities.retain(|q| !halved.contains(&q.span));
-}
-
-/// A word the English, Spanish or Dutch unit grammar reads as a unit, a
-/// money word or a time word (`liter`, `litro`, `libra`, `euros`), or a
-/// length of time.
-fn is_unit_word(lower: &str) -> bool {
-    let grammars: [(&dyn Grammar, u16); 3] =
-        [(&ENGLISH_UNITS, ENGLISH.dims()), (&SPANISH_UNITS, SPANISH.dims()), (&DUTCH_UNITS, DUTCH.dims())];
-    super::refused_shifts::is_unit(lower)
-        || grammars.iter().any(|&(units, numbers)| units.lexicon().lookup(lower).iter().any(|e| e.dim.0 >= numbers))
 }
 
 /// A word that ends a written amount and starts the length's unit:
