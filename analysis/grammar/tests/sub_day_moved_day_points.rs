@@ -106,7 +106,7 @@ fn weekday_point_with_length_over_one_day_ends_on_its_real_weekday() {
             "for 3 hours from monday at 11pm",
             TimeKind::DateTimeRange,
             TimeGrain::Hour,
-            "(XXXX-WXX-1T00,XXXX-WXX-2T02:00:00,PT3H)",
+            "(XXXX-WXX-1T23,XXXX-WXX-2T02:00:00,PT3H)",
             "2026-07-20T23:00",
             "2026-07-21T02:00",
         ),
