@@ -5,7 +5,7 @@ use turbo_analysis_layers::{DateTime, DocumentDate, Language, TimeGrain, Times, 
 use turbo_grammar::TimeAnnotator;
 use turbo_grammar::engine::lexer::in_address;
 
-use crate::clock_window::{extend_clock_head, extend_clock_tail, is_clock_qualifier_ctx};
+use crate::clock_window::{extend_clock_head, extend_clock_tail, is_clock_qualifier_ctx, joined_keeps_negation};
 use crate::lang_model::{
     COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, glued_bound_suffix, is_en_time_trigger, is_es_determiner,
     is_es_time_trigger, is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation, signed_window_start,
@@ -419,16 +419,15 @@ impl Annotator for QueryTimeAnnotator {
             // The closing period of a dotted meridiem belongs to the
             // clock, as the document span keeps it (`p. m.`); the window
             // can end right after the m, so the period is added here.
-            if text.as_bytes().get(byte_hi) == Some(&b'.') && meridiem_ends_at(text, byte_hi) {
+            if text.as_bytes().get(byte_hi) == Some(&b'.') && crate::clock_window::meridiem_ends_at(text, byte_hi) {
                 byte_hi += 1;
             }
-            // Joined time relations can be negated after parsing. A comparison
-            // needs its negation in the grammar to select the right window.
+            // Joined time relations can be negated after parsing, so the grammar
+            // gets the relation alone, unless a comparison or negated head needs it.
             let joined_at = |idx: usize| joined_negation(token(idx)).map(|relation| starts[idx] as usize + relation);
-            let joined_idx =
-                [Some(tok_lo), tok_lo.checked_sub(1)].into_iter().flatten().find(|&i| joined_at(i).is_some());
+            let keeps = |i: usize| joined_at(i).is_some() && !joined_keeps_negation(text, starts, ends, i);
             let joined_lo =
-                joined_idx.filter(|&i| !crate::one_pass_filters::joined_comparison(token(i))).and_then(joined_at);
+                [Some(tok_lo), tok_lo.checked_sub(1)].into_iter().flatten().find(|&i| keeps(i)).and_then(joined_at);
             let sub_text = &text[byte_lo..byte_hi];
             let cached = (doc_ref.is_none() && joined_lo.is_none())
                 .then(|| {
@@ -511,9 +510,11 @@ impl Annotator for QueryTimeAnnotator {
             } else {
                 tok_hi
             };
-            let parse_end = if half_noun > tok_hi {
-                // `de la cirugía` is outside the time vocabulary. Show it to
-                // the grammar without letting it open a filter of its own.
+            let day_peek = self.is_spanish && crate::clock_window::peek_after_day(text, starts, ends, tok_lo, tok_hi);
+            let parse_end = if day_peek {
+                ends[tok_hi] as usize
+            } else if half_noun > tok_hi {
+                // Show the grammar `de la cirugía` without opening its own filter.
                 ends[half_noun - 1] as usize
             } else if self.is_spanish && (ends_in_h || ends_in_hour_half) {
                 // The next two words can make this a duration: `tras la
@@ -539,8 +540,6 @@ impl Annotator for QueryTimeAnnotator {
                 && let Some(end) = bare_hour_follower_end(text, starts, ends, tok_hi)
             {
                 // The grammar decides `a las 2 personas` from the next word.
-                // Emit only inside the original window, so that word cannot
-                // become its own filter.
                 end
             } else {
                 byte_hi
@@ -552,7 +551,7 @@ impl Annotator for QueryTimeAnnotator {
                 let mut m = times.get(ix);
                 let (start, end) = (m.span.start + from, m.span.end + from);
                 // A Spanish clock may extend into the extra word (p. m.).
-                if (if self.is_spanish { start >= byte_hi as u32 } else { end as usize > byte_hi })
+                if (if self.is_spanish && !day_peek { start >= byte_hi as u32 } else { end as usize > byte_hi })
                     || (m.grain != TimeGrain::Weekend && splits_weekend(text, starts, ends, start, end))
                 {
                     return;
@@ -583,11 +582,4 @@ impl Annotator for QueryTimeAnnotator {
     fn config_hash(&self) -> u64 {
         self.config_hash
     }
-}
-
-/// Whether `text[..at]` ends in a meridiem through its m, spaced and dotted
-/// forms alike: `pm`, `p m`, `p.m.`, `p. m.`. The closing period of a dotted form is not part of it.
-fn meridiem_ends_at(text: &str, at: usize) -> bool {
-    let Some(head) = text.get(..at).and_then(|h| h.strip_suffix(['m', 'M'])) else { return false };
-    head.trim_end_matches(['.', ' ']).ends_with(['a', 'A', 'p', 'P'])
 }

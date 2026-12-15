@@ -135,13 +135,25 @@ pub(in crate::lang) fn b_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// The lexeme after the cue word at `at`, past a hyphen when one follows
-/// it. The rule's item takes only a hyphen glued to the cue word; the word
-/// after the hyphen must be glued to it too, so `later- than` is no cue.
+/// it and past any invisible separator lexemes (U+200B, U+2060, U+FEFF),
+/// which join a negation to its relation word like the hyphen does. The
+/// rule's item takes only a hyphen glued to the cue word or a separator;
+/// the word after a hyphen must be glued to it too, so `later- than` is
+/// no cue.
 fn past_cue_hyphen(c: &Ctx<'_>, at: usize) -> Option<usize> {
-    if !c.is_punct(at + 1, '-') {
-        return Some(at + 1);
+    let mut i = at + 1;
+    while c
+        .lexed
+        .lexemes
+        .get(i)
+        .is_some_and(|l| crate::engine::lexer::invisible_separator(c.text, l.start, l.end, l.kind))
+    {
+        i += 1;
     }
-    c.lexeme(at + 2).glued.then_some(at + 2)
+    if !c.is_punct(i, '-') {
+        return Some(i);
+    }
+    c.lexeme(i + 1).glued.then_some(i + 1)
 }
 
 /// `no later than 3pm`, `no-later-than 3pm`, `no later-than 3pm`.
@@ -519,18 +531,20 @@ fn day_move(c: &Ctx<'_>, v: &[Value]) -> Option<(Point, Duration)> {
     Some((point, d))
 }
 
+/// `no less than 3 hours after today`, `no-less-than 3 days after today`,
+/// `no menos de 3 horas después de hoy`, in every joining the rules admit.
 pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    past_cue_hyphen(c, c.start)?;
+    past_cue_hyphen(c, past_cue_hyphen(c, c.start)?)?;
     let (point, shift) = day_move(c, v)?;
     let point = Point { shift, ..point };
     emit(c, TimeValue::Point { point, modifier: Modifier::relation(Relation::Since), clip: false })
 }
 
 /// `more than 2 weeks before today`: before the shifted day; `less than
-/// 3 days after tomorrow` and `less than 3 days before christmas`: the
-/// days between the point and the shifted day, neither of them included.
-/// A clock length (or an exact day/week fraction via [`Duration::exact`])
-/// runs from the start of the day.
+/// 3 days before christmas`: the days between the point and the shifted
+/// day, neither included. A clock length, or a fraction of a day or week
+/// as hours, runs from the start of the day: `less than 3 hours after
+/// today` ends at 03:00, `less than 1.5 days after today` at 12:00 tomorrow.
 pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Value> {
     let (point, d) = day_move(c, v)?;
     let shift = if after { d } else { d.negated() };
@@ -539,9 +553,8 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
         let relation = if after { Relation::After } else { Relation::Before };
         return emit(c, TimeValue::Point { point: moved, modifier: Modifier::relation(relation), clip: false });
     }
-    // A clock after a named day counts from that day's midnight, shown to
-    // the finest unit of the length. Keep mixed calendar and clock lengths
-    // separate from whole-day windows.
+    // A clock after a named day counts from that day's midnight, shown in the length's
+    // finest unit. Keep mixed calendar and clock lengths separate from whole-day windows.
     if after && d.parts().iter().all(|(u, _)| u.is_clock()) && d.millis() > 0 && d.millis() % 1000 == 0 {
         let shown = match d.finest() {
             Some(Unit::Minute) => Shown::Minute,
@@ -560,6 +573,7 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
     if d.parts().iter().any(|(u, _)| u.is_clock()) && d.millis() != 0 {
         return None;
     }
+    // A window counts the whole days between the point and the moved day, neither included.
     let length = if after { d } else { d.negated() };
     emit(c, TimeValue::range(Range::Toward { point, length }))
 }
@@ -576,6 +590,10 @@ pub(in crate::lang) fn b_less_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> 
     shifted(c, v, false, false)
 }
 
+/// `less than 3 hours after today`, `less-than 3 hours after today`; the
+/// word after a hyphen must touch it, as `past_cue_hyphen` enforces, so
+/// `less- than` is no cue.
 pub(in crate::lang) fn b_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    past_cue_hyphen(c, c.start)?;
     shifted(c, v, false, true)
 }

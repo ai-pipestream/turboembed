@@ -449,10 +449,7 @@ fn ends_reading(ctx: &Ctx<'_>, i: usize) -> bool {
             for (k, item) in rule.items.iter().enumerate() {
                 let Item::Word { text, .. } = item else { continue };
                 let rest = &rule.items[k + 1..];
-                let last = rest.iter().all(|item| match item {
-                    Item::Word { text, optional, .. } => *optional || !text.chars().any(char::is_alphanumeric),
-                    Item::Node { .. } => false,
-                });
+                let last = rest.iter().all(Item::may_trail);
                 if last || matches!(rest.first(), Some(Item::Word { text: "a", .. } | Item::Node { dim: TO, .. })) {
                     words.push(text.to_lowercase());
                 }

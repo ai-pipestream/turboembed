@@ -292,9 +292,8 @@ fn clock_of(p: &Point) -> Option<Clock> {
     }
 }
 
-/// The form of a date's TIMEX3 value on the day a range ends, for a
-/// range that ends after midnight. The end may be more than one day
-/// on, so a weekday value takes the weekday of that day.
+/// The end day's form of a date's TIMEX3 value, when a range crosses
+/// midnight.
 fn next_day(t: TimexDate, d: Date) -> TimexDate {
     match t {
         TimexDate::Weekday(_) => TimexDate::Weekday(d.day_of_week()),
@@ -491,14 +490,6 @@ fn has_working_days(length: &Duration) -> bool {
     length.parts().iter().any(|(unit, _)| matches!(unit, Unit::BusinessDay | Unit::Weekday))
 }
 
-// Relative clock ranges require a duration without a working-day count.
-fn shift_relative_clock_range(now: DateTime, length: &Duration) -> Option<DateTime> {
-    if has_working_days(length) {
-        return None;
-    }
-    shift(now, length)
-}
-
 /// The end of a window of days that opens on `start` and lasts `length`.
 /// A whole number of working days counts `start` when it is a weekday and
 /// ends the day after the last of them, as `next 3 business days` does:
@@ -525,18 +516,11 @@ fn next(length: &Duration, align: TimeGrain, now: DateTime) -> Option<(TimeKind,
         let first = if back { now.date() } else { now.date().plus_days(1)? };
         return day_windows::window(first, &forward, &exact, back);
     }
-    let grain = super::unit_grain(length.finest()?);
     let one = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true }];
     if length.parts().iter().any(|(u, _)| u.is_clock()) {
-        let endpoint = shift_relative_clock_range(now, length)?;
-        let (a, b) = if back { (endpoint, now) } else { (now, endpoint) };
-        if b < a {
-            return None;
-        }
-        let timex = Timex::Range(datetime_timex(a), datetime_timex(b), forward);
-        let span = Span::Range(Some(Instant::DateTime(a)), Some(Instant::DateTime(b)));
-        return Some((TimeKind::DateTimeRange, grain, one(timex, span)));
+        return day_windows::clock_window(now, &forward, &forward.exact()?, back);
     }
+    let grain = super::unit_grain(length.finest()?);
     let today = now.date();
     let (s, e) = match (align, forward.parts()) {
         (TimeGrain::Quarter | TimeGrain::Decade, _) => {
@@ -576,17 +560,11 @@ fn within(length: &Duration, now: DateTime) -> Option<(TimeKind, TimeGrain, Vec<
     if let Some(exact) = day_windows::fraction(length)? {
         return day_windows::window(now.date(), length, &exact, false);
     }
-    let grain = super::unit_grain(length.finest()?);
     let moment = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true }];
     if length.parts().iter().any(|(u, _)| u.is_clock()) {
-        let b = shift_relative_clock_range(now, length)?;
-        if b < now {
-            return None;
-        }
-        let timex = Timex::Range(datetime_timex(now), datetime_timex(b), *length);
-        let span = Span::Range(Some(Instant::DateTime(now)), Some(Instant::DateTime(b)));
-        return Some((TimeKind::DateTimeRange, grain, moment(timex, span)));
+        return day_windows::clock_window(now, length, &length.exact()?, false);
     }
+    let grain = super::unit_grain(length.finest()?);
     let s = now.date();
     let e = window_end(s, length)?;
     if e < s {

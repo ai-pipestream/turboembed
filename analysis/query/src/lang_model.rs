@@ -389,7 +389,8 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
             .unwrap_or_default()
             .split_whitespace()
             .next()
-            .map(|w| w.trim_end_matches(|c: char| !c.is_alphanumeric()));
+            // A leading hyphen belongs to the join: `menos-de` reads `de`.
+            .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()));
         return crate::one_pass_filters::joined_window_comparison(tok, before, after);
     }
     with_lowercase(tok, |lower| {
