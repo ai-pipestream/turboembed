@@ -814,7 +814,8 @@ does a reload asked for while the start still loads its models, one that
 finds the served list moved by another `LoadBundle` or `UnloadBundle`
 while it loaded, and one the server's stop overtook. A file over
 `max_loaded_models` is `TURBO_E_CAPACITY`, refused before anything loads. The
-light build answers `UNIMPLEMENTED` and reloads on SIGHUP.
+light build ([kserve-lite.md](kserve-lite.md)) serves `ReloadConfig` under
+`--admin` and reloads on SIGHUP as the full build does.
 
 Load, unload and reload are admin calls, and the server does not serve them by
 default: start it with `--admin` (docs/grpc.md, Flags) to answer them
@@ -876,10 +877,10 @@ method that is not listed answers `UNIMPLEMENTED` whatever the request; a
 listed one can still refuse a call by how the server was started, as an
 admin call does without `--admin`. The full build lists
 every method of this page; the light build
-([kserve-lite.md](kserve-lite.md)) lists `Capabilities` and
-`ProjectChunks` of this service beside the KServe v2, health, catalog
-and reflection methods, and a client reads the list to tell which build
-it reached.
+([kserve-lite.md](kserve-lite.md)) lists `Capabilities`, `LoadBundle`,
+`ProjectChunks`, `ReloadConfig` and `UnloadBundle` of this service beside
+the KServe v2, health, catalog and reflection methods, and a client reads
+the list to tell which build it reached.
 
 ### Load GLiNER packages
 
