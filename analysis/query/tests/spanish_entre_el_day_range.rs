@@ -211,3 +211,89 @@ fn entre_el_takes_cuarto_as_either_day() {
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
+
+/// `treinta y uno` with no article after its `y` is one day, the 31st,
+/// with or without `el` before it: never a range from the 30th to the
+/// 1st of the same month a year on. The free text is the Spanish
+/// profile's.
+#[test]
+fn a_spelled_thirty_one_after_entre_is_one_day() {
+    let cases = [
+        ("entre el treinta y uno de julio", "treinta y uno de julio", "", "2026-07-31", "2026-08-01"),
+        ("entre treinta y uno de julio", "treinta y uno de julio", "", "2026-07-31", "2026-08-01"),
+        ("entre el treinta y un de julio", "treinta y un de julio", "", "2026-07-31", "2026-08-01"),
+        ("entre el treinta y una de julio", "treinta y una de julio", "", "2026-07-31", "2026-08-01"),
+        ("entre treinta y una de julio", "treinta y una de julio", "", "2026-07-31", "2026-08-01"),
+        ("entre el treinta y uno de agosto", "treinta y uno de agosto", "", "2026-08-31", "2026-09-01"),
+        ("Entre El Treinta Y Uno De Julio", "Treinta Y Uno De Julio", "", "2026-07-31", "2026-08-01"),
+        ("entre el treinta y uno de julio de 2025", "treinta y uno de julio de 2025", "", "2025-07-31", "2025-08-01"),
+        ("reunión entre el treinta y uno de julio", "treinta y uno de julio", "reunión", "2026-07-31", "2026-08-01"),
+        // The 30th and the 31st are still two days.
+        (
+            "entre el treinta y el treinta y uno de julio",
+            "entre el treinta y el treinta y uno de julio",
+            "",
+            "2026-07-30",
+            "2026-08-01",
+        ),
+        (
+            "entre treinta y treinta y uno de julio",
+            "entre treinta y treinta y uno de julio",
+            "",
+            "2026-07-30",
+            "2026-08-01",
+        ),
+        (
+            "entre treinta y uno y treinta y uno de julio",
+            "entre treinta y uno y treinta y uno de julio",
+            "",
+            "2026-07-31",
+            "2026-08-01",
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for (query, surface, free, start, end) in cases {
+            let row = (surface.to_owned(), QueryComparisonOp::Range, Some(day(start)), Some(day(end)));
+            let (got, got_free) = rows(&analyzer, query);
+            // Only the Spanish profile drops `entre el` from free text.
+            if got != vec![row.clone()] || (language == "es" && got_free != free) {
+                wrong.push(format!(
+                    "{language} {query:?}\n  got:  {got:?} free {got_free:?}\n  want: [{row:?}] free {free:?}"
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// `treinta y dos` through `treinta y nueve` name no day, so `entre`
+/// opens no range over them: the phrase reads as it does with no
+/// `entre`. A digit 30 before `y uno`, or an article after the `y`, makes
+/// no spelled number: those stay the two days `el 30 y el 1` are.
+#[test]
+fn entre_and_no_day_number_reads_as_the_words_alone() {
+    let bounds = |analyzer: &OnePassQueryAnalyzer, query: &str| {
+        let (rows, _) = rows(analyzer, query);
+        rows.into_iter().map(|r| (r.1, r.2, r.3)).collect::<Vec<_>>()
+    };
+    let two_days = "entre el 30 y el 1 de julio";
+    let mut pairs: Vec<(String, String)> =
+        ["entre 30 y uno de julio", "entre el 30 y uno de julio", "entre treinta y el uno de julio"]
+            .map(|q| (q.to_owned(), two_days.to_owned()))
+            .into();
+    for unit in ["dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve"] {
+        let alone = format!("treinta y {unit} de julio");
+        pairs.push((format!("entre el {alone}"), alone.clone()));
+        pairs.push((format!("entre {alone}"), alone));
+    }
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for (with_entre, twin) in &pairs {
+            let got = bounds(&analyzer, with_entre);
+            assert!(!got.is_empty(), "{language} {with_entre:?}");
+            assert_eq!(got, bounds(&analyzer, twin), "{language} {with_entre:?}");
+        }
+    }
+}

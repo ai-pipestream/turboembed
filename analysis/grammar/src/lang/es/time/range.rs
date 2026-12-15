@@ -10,7 +10,7 @@ use crate::engine::rule::opt_separator;
 use crate::engine::{Build, Ctx, Dim, Item, Parser, Rule, node, opt_glued_word, opt_word, word};
 use crate::lang::en::time::date::unit_grain;
 use crate::lang::en::time::range::{self as en, signed_bound};
-use crate::lang::en::time::{date_of, r, tval};
+use crate::lang::en::time::{date_of, r, term, tval};
 use crate::time::spec::{DateSpec, TimeValue, YearRef};
 use crate::value::Value;
 
@@ -70,6 +70,21 @@ fn days_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let month = *v.last()?;
     let second = if v.len() == 5 { v[2] } else { v[1] };
     en::b_days_of(&[first, second, month], c)
+}
+
+/// `entre [el] 1 y [el] 3 de julio`. A spelled `treinta` with `y` and a
+/// unit word, no article between, is one number: `treinta y uno` is the
+/// 31st and `treinta y dos` is no day, never the 30th and another day.
+fn entre_days_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let first = c.start + 1 + usize::from(c.word(c.start + 1) == "el");
+    let unit = matches!(
+        c.word(first + 2),
+        "uno" | "un" | "una" | "dos" | "tres" | "cuatro" | "cinco" | "seis" | "siete" | "ocho" | "nueve"
+    );
+    if term(&v[0]).0 == 30 && c.word(first) == "treinta" && unit {
+        return None;
+    }
+    days_of(v, c)
 }
 
 /// `5 próximos años`, `2 días siguientes`: a count, a unit and the
@@ -348,7 +363,7 @@ static BEFORE_STARTING: &[Rule] = &[
         "range_entre_days_of",
         RANGE,
         &[word("entre"), opt_word("el"), node(MDAY), word("y"), opt_word("el"), node(MDAY), node(DE), node(DPOINT)],
-        days_of,
+        entre_days_of,
     ),
     // `desde el 1 al 3 de julio`: the first day takes its article, and the
     // second may take one after `hasta`.
