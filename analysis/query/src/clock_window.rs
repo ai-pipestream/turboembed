@@ -317,7 +317,7 @@ pub(crate) fn split_before_cues(
         }
     };
     let connectors: &[&str] =
-        if spanish { &["al", "a", "hasta", "y"] } else { &["to", "through", "thru", "till", "until"] };
+        if spanish { &["al", "a", "hasta", "y"] } else { &["to", "through", "thru", "til", "till", "until"] };
     // The `a` of a cue (`a partir de`, `posterior a`, `anterior al`) is
     // not the `a` of a range.
     let connector = |j: usize, hi: usize| {

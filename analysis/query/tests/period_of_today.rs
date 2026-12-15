@@ -1,8 +1,9 @@
-//! `the week of today` and Dutch `de week van vandaag` are the week that
-//! holds today, as Spanish `la semana de hoy` is; the same for a month and
-//! a year. Reference date Tuesday 2026-07-14.
+//! English and Dutch periods containing a relative day. The default
+//! reference for these examples is Tuesday 2026-07-14.
 
-use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, StructuredFilterPayload};
+use turbo_analysis::ViewId;
+use turbo_grammar::TimeAnnotator;
+use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, StructuredFilterPayload, TimeGrain};
 
 fn analyzer(lang: &str) -> OnePassQueryAnalyzer {
     OnePassQueryAnalyzer::builder()
@@ -65,14 +66,18 @@ fn the_week_of_today_is_this_week() {
             ("sales the week of today", &[("the week of today", WEEK.0, WEEK.1)]),
             ("the month of today", &[("the month of today", MONTH.0, MONTH.1)]),
             ("the year of today", &[("the year of today", YEAR.0, YEAR.1)]),
-            // The week beside a day the text moves from today.
-            ("the week of tomorrow", &[("the week", WEEK.0, WEEK.1), ("tomorrow", "2026-07-15", "2026-07-16")]),
-            ("the week of yesterday", &[("the week", WEEK.0, WEEK.1), ("yesterday", "2026-07-13", "2026-07-14")]),
+            // The week containing a shifted day.
+            ("the week of tomorrow", &[("the week of tomorrow", WEEK.0, WEEK.1)]),
+            ("the week of yesterday", &[("the week of yesterday", WEEK.0, WEEK.1)]),
             // Neighbours keep their reading.
             ("the week", &[("the week", WEEK.0, WEEK.1)]),
             ("today", &[("today", "2026-07-14", "2026-07-15")]),
             ("the week of july 4", &[("the week of july 4", "2027-06-28", "2027-07-05")]),
             ("the year of 2008", &[("2008", "2008-01-01", "2009-01-01")]),
+            ("the fortnight of today", &[("today", "2026-07-14", "2026-07-15")]),
+            ("the fortnight of tomorrow", &[("tomorrow", "2026-07-15", "2026-07-16")]),
+            ("the week of today thru friday", &[("today thru friday", "2026-07-14", "2026-07-18")]),
+            ("the week of today til friday", &[("today til friday", "2026-07-14", "2026-07-18")]),
             ("the week of today until friday", &[("today until friday", "2026-07-14", "2026-07-18")]),
             ("the week of today - friday", &[("today - friday", "2026-07-14", "2026-07-18")]),
             ("the week of tomorrow to friday", &[("tomorrow to friday", "2026-07-15", "2026-07-18")]),
@@ -91,13 +96,14 @@ fn de_week_van_vandaag_is_this_week() {
             ("de week van\nvandaag", &[("de week van\nvandaag", WEEK.0, WEEK.1)]),
             ("de maand van vandaag", &[("de maand van vandaag", MONTH.0, MONTH.1)]),
             ("het jaar van vandaag", &[("het jaar van vandaag", YEAR.0, YEAR.1)]),
-            // The week beside a day the text moves from today.
-            ("de week van morgen", &[("de week", WEEK.0, WEEK.1), ("morgen", "2026-07-15", "2026-07-16")]),
-            ("de week van gisteren", &[("de week", WEEK.0, WEEK.1), ("gisteren", "2026-07-13", "2026-07-14")]),
+            // The week containing a shifted day.
+            ("de week van morgen", &[("de week van morgen", WEEK.0, WEEK.1)]),
+            ("de week van gisteren", &[("de week van gisteren", WEEK.0, WEEK.1)]),
             // Neighbours keep their reading.
             ("de week", &[("de week", WEEK.0, WEEK.1)]),
             ("vandaag", &[("vandaag", "2026-07-14", "2026-07-15")]),
             ("de week van 10 april", &[("de week van 10 april", "2027-04-05", "2027-04-12")]),
+            ("het jaar van vandaag tot vrijdag", &[("van vandaag tot vrijdag", "2026-07-14", "2026-07-18")]),
             ("de week van vandaag tot vrijdag", &[("van vandaag tot vrijdag", "2026-07-14", "2026-07-18")]),
             ("de week van vandaag - vrijdag", &[("van vandaag - vrijdag", "2026-07-14", "2026-07-18")]),
             ("de week van vandaag ~ vrijdag", &[("van vandaag ~ vrijdag", "2026-07-14", "2026-07-18")]),
@@ -110,7 +116,7 @@ fn de_week_van_vandaag_is_this_week() {
 }
 
 #[test]
-fn modifiers_and_no_reference_date() {
+fn modifiers_on_composed_periods() {
     let en = analyzer("en");
     assert_eq!(
         temporal(&en, "after the week of today"),
@@ -123,8 +129,98 @@ fn modifiers_and_no_reference_date() {
     let nl = analyzer("nl");
     assert_eq!(temporal(&nl, "na de week van vandaag"), vec![("na de week van vandaag".to_owned(), day(WEEK.1), None)]);
 
-    let no_ref_en = OnePassQueryAnalyzer::builder().with_default_language("en").build().unwrap();
-    assert_eq!(temporal(&no_ref_en, "the week of today"), vec![("the week of today".to_owned(), None, None)]);
-    let no_ref_nl = OnePassQueryAnalyzer::builder().with_default_language("nl").build().unwrap();
-    assert_eq!(temporal(&no_ref_nl, "de week van vandaag"), vec![("de week van vandaag".to_owned(), None, None)]);
+    assert_eq!(
+        temporal(&en, "after the week of tomorrow"),
+        vec![("after the week of tomorrow".to_owned(), day(WEEK.1), None)]
+    );
+    assert_eq!(
+        temporal(&en, "until the month of tomorrow"),
+        vec![("until the month of tomorrow".to_owned(), None, day(MONTH.1))]
+    );
+}
+
+#[test]
+fn without_a_reference_the_document_keeps_the_span_and_the_query_keeps_the_text() {
+    for (lang, grammar, cases) in [
+        (
+            "en",
+            TimeAnnotator::english(),
+            [("the week of today", "week today"), ("the week of tomorrow", "week tomorrow")],
+        ),
+        (
+            "nl",
+            TimeAnnotator::dutch(),
+            [("de week van vandaag", "week vandaag"), ("de week van morgen", "week morgen")],
+        ),
+    ] {
+        let analyzer = OnePassQueryAnalyzer::builder().with_default_language(lang).build().unwrap();
+        for (query, free) in cases {
+            let plan = analyzer.analyze(query).unwrap();
+            assert!(plan.filters.is_empty(), "{query}");
+            assert_eq!(plan.free_text, free);
+            let times = grammar.find(query, ViewId::SOURCE, None);
+            let mut spans = times.spans.iter();
+            let (id, span) = spans.next().unwrap();
+            assert!(spans.next().is_none());
+            assert_eq!(&query[span.range()], query);
+            let t = times.get(id);
+            assert_eq!((t.grain, t.start, t.end), (TimeGrain::Week, None, None));
+        }
+    }
+}
+
+#[test]
+fn document_weeks_cross_midnight_on_monday() {
+    for (grammar, tomorrow, yesterday) in [
+        (TimeAnnotator::english(), "the week of tomorrow", "the week of yesterday"),
+        (TimeAnnotator::dutch(), "de week van morgen", "de week van gisteren"),
+    ] {
+        for (query, reference, start, end) in [
+            (tomorrow, "2026-07-19T23:59", "2026-07-20", "2026-07-27"),
+            (yesterday, "2026-07-20T00:00", "2026-07-13", "2026-07-20"),
+        ] {
+            let times = grammar.find(query, ViewId::SOURCE, Some(DateTime::parse(reference).unwrap()));
+            let mut spans = times.spans.iter();
+            let (id, span) = spans.next().unwrap();
+            assert!(spans.next().is_none());
+            assert_eq!(&query[span.range()], query);
+            let t = times.get(id);
+            assert_eq!(t.grain, TimeGrain::Week);
+            assert_eq!(t.start, day(start));
+            assert_eq!(t.end, day(end));
+        }
+    }
+}
+
+#[test]
+fn the_period_contains_the_date_even_across_boundaries() {
+    let mut misses = Vec::new();
+    for (lang, reference, query, start, end) in [
+        ("en", "2026-07-19", "the week of tomorrow", "2026-07-20", "2026-07-27"),
+        ("en", "2026-07-19", "the wk of tomorrow", "2026-07-20", "2026-07-27"),
+        ("en", "2026-07-19", "the week of the day after tomorrow", "2026-07-20", "2026-07-27"),
+        ("en", "2026-07-20", "the week of yesterday", "2026-07-13", "2026-07-20"),
+        ("nl", "2026-07-19", "de week van morgen", "2026-07-20", "2026-07-27"),
+        ("nl", "2026-07-20", "de wk van gisteren", "2026-07-13", "2026-07-20"),
+        ("en", "2026-07-31", "the month of tomorrow", "2026-08-01", "2026-09-01"),
+        ("nl", "2026-07-31", "de mnd van morgen", "2026-08-01", "2026-09-01"),
+        ("nl", "2026-08-01", "de maand van eergisteren", "2026-07-01", "2026-08-01"),
+        ("en", "2026-12-31", "the year of tomorrow", "2027-01-01", "2028-01-01"),
+        ("en", "2026-12-31", "the yr of tomorrow", "2027-01-01", "2028-01-01"),
+        ("nl", "2026-12-31", "het jaar van morgen", "2027-01-01", "2028-01-01"),
+        ("nl", "2027-01-01", "het jr van gisteren", "2026-01-01", "2027-01-01"),
+        ("en", "2028-02-28", "the month of tomorrow", "2028-02-01", "2028-03-01"),
+    ] {
+        let analyzer = OnePassQueryAnalyzer::builder()
+            .with_default_language(lang)
+            .with_reference_date(Date::parse(reference).unwrap())
+            .build()
+            .unwrap();
+        let got = temporal(&analyzer, query);
+        let want = [(query.to_owned(), day(start), day(end))];
+        if got != want {
+            misses.push(format!("{lang} {reference} {query:?}: got {got:?}, want {want:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
 }

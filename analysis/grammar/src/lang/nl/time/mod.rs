@@ -343,11 +343,13 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         }
         // `de week van 10 april` is the week of a day, `de week 31` the
         // week numbered.
-        // Before `van` and a day word (`de week van morgen`) the week, month
-        // or year keeps its reading beside the day's.
         "period_the_unit" => {
-            (after != Some("van") || unit_of_day_word(ctx))
-                && ctx.after().is_none_or(|a| ctx.lexeme(a).kind != Kind::Numeral)
+            !ctx.joins_previous(ctx.end) || after != Some("van") && ctx.lexeme(ctx.end).kind != Kind::Numeral
+        }
+        // In `het jaar van vandaag tot vrijdag` the day starts a range.
+        "period_the_unit_het" if after == Some("van") && ctx.joins_previous(ctx.end) => {
+            !ctx.joins_previous(ctx.end + 1)
+                || !DUTCH_TIMES.lexicon().lookup(ctx.word(ctx.end + 1)).iter().any(|e| e.dim == DAYWORD)
         }
         // A year in words needs `in`: `in tweeduizend twintig`.
         "period_year_spelled" => before == Some("in"),
@@ -355,19 +357,9 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     }
 }
 
-/// `de week van morgen`: a week, month or year, then `van` and a day word
-/// that does not open a range (`de week van morgen tot vrijdag`).
-fn unit_of_day_word(ctx: &Ctx<'_>) -> bool {
-    let day = ctx.after().map(|a| a + 1).filter(|&d| d < ctx.lexed.len());
-    matches!(ctx.word(ctx.end - 1), "week" | "maand" | "jaar")
-        && day.is_some_and(|d| {
-            DUTCH_TIMES.lexicon().lookup(ctx.word(d)).iter().any(|e| e.dim == DAYWORD) && !opens_range_end(ctx, d + 1)
-        })
-}
-
 /// Whether lexeme `i` opens the end of a `van` range: `tot`, `t/m`, `-`, `~`.
 pub(super) fn opens_range_end(ctx: &Ctx<'_>, i: usize) -> bool {
-    i < ctx.lexed.len()
+    ctx.joins_previous(i)
         && (matches!(ctx.word(i), "tot" | "-" | "~" | "\u{2013}")
             || ctx.word(i) == "t" && i + 2 < ctx.lexed.len() && ctx.word(i + 1) == "/" && ctx.word(i + 2) == "m")
 }

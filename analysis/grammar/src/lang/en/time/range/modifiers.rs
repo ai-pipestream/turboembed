@@ -188,7 +188,7 @@ pub(in crate::lang) fn b_until(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// document grammar reads every one of them.
 pub(in crate::lang) fn b_until_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let TimeValue::Point { point, modifier, clip } = tval(c, v.last()?)? else { return None };
-    let period = matches!(point.date, DateSpec::Rel { .. } | DateSpec::Fortnight { .. })
+    let period = matches!(point.date, DateSpec::Rel { .. } | DateSpec::PeriodOfDay { .. } | DateSpec::Fortnight { .. })
         && point.time == TimeOfDay::None
         && point.shift.is_zero()
         && modifier.portion == Portion::Whole

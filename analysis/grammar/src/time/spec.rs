@@ -124,6 +124,12 @@ pub enum DateSpec {
         grain: TimeGrain,
         n: i16,
     },
+    /// The week, month or year that contains a relative day.
+    /// Move by days before choosing the period (`the week of tomorrow`).
+    PeriodOfDay {
+        grain: TimeGrain,
+        days: i16,
+    },
     /// The first Monday through Friday strictly after the reference day.
     NextBusinessDay,
     /// Two weeks from the reference week's Monday, moved by `n` of them.
@@ -285,7 +291,7 @@ impl DateSpec {
             | DateSpec::CurrentDate
             | DateSpec::NextBusinessDay
             | DateSpec::ShiftedWeekday { .. } => TimeGrain::Day,
-            DateSpec::Rel { grain, .. } | DateSpec::Undefined { grain } => grain,
+            DateSpec::Rel { grain, .. } | DateSpec::PeriodOfDay { grain, .. } | DateSpec::Undefined { grain } => grain,
             DateSpec::Fortnight { .. }
             | DateSpec::Week { .. }
             | DateSpec::MonthWeek { .. }

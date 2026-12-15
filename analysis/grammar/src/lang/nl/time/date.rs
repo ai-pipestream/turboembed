@@ -141,13 +141,13 @@ fn b_decade(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_decade(&v[v.len() - 1..], c)
 }
 
-/// `de week van vandaag`, `het jaar van vandaag`: the reference's own. Before
+/// `de week van morgen` contains tomorrow. Before
 /// `tot` or `t/m` the `van` opens a range (`de week van vandaag tot vrijdag`).
-fn b_unit_van_vandaag(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+fn b_unit_van_dag(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if c.after().is_some_and(|a| super::opens_range_end(c, a)) {
         return None;
     }
-    en::b_period_the_of_today(v, c)
+    en::b_period_of_day(v, c)
 }
 
 fn hol(c: &Ctx<'_>, i: i64) -> Option<Value> {
@@ -296,18 +296,6 @@ pub(super) static RULES: &[Rule] = &[
     rr("period_rel", PERIOD, &[node(RELW), node(UNIT)], en::b_period_rel),
     rr("period_the_unit", PERIOD, &[word("de"), node(UNIT)], en::b_period_the),
     rr("period_the_unit_het", PERIOD, &[word("het"), node(UNIT)], en::b_period_the),
-    rr(
-        "period_the_unit_van_vandaag",
-        PERIOD,
-        &[word("de"), node(UNIT), word("van"), word("vandaag")],
-        b_unit_van_vandaag,
-    ),
-    rr(
-        "period_het_unit_van_vandaag",
-        PERIOD,
-        &[word("het"), node(UNIT), word("van"), word("vandaag")],
-        b_unit_van_vandaag,
-    ),
     rr("period_weekend", PERIOD, &[node(UNIT)], en::b_weekend),
     rr(
         "period_week_after_next",
@@ -350,6 +338,8 @@ pub(super) static RULES: &[Rule] = &[
         &[word("de"), word("laatste"), word("week"), word("van"), node(MONTHD)],
         en::b_last_week,
     ),
+    rr("period_the_unit_van_dag", PERIOD, &[word("de"), node(UNIT), word("van"), node(DATE)], b_unit_van_dag),
+    rr("period_het_unit_van_dag", PERIOD, &[word("het"), node(UNIT), word("van"), node(DATE)], b_unit_van_dag),
     rr("period_week_of", PERIOD, &[word("de"), word("week"), word("van"), node(DATE)], en::b_week_of),
     rr(
         "period_week_beginning",

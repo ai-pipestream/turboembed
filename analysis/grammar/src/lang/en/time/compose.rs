@@ -387,6 +387,7 @@ fn adjacent_day(c: &Ctx<'_>, base: &Value, after: bool) -> Option<Value> {
         DateSpec::Fortnight { .. } => (Unit::Week, 2),
         DateSpec::WorkWeek { .. } => (Unit::Day, 5),
         DateSpec::Rel { .. }
+        | DateSpec::PeriodOfDay { .. }
         | DateSpec::Cal { .. }
         | DateSpec::Week { .. }
         | DateSpec::Quarter { .. }

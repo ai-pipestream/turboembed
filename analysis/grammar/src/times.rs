@@ -284,7 +284,7 @@ fn exclusive_end(date: DateSpec, end: i64) -> Option<i64> {
         DateSpec::Cal { .. } => day()?.plus_months(1)?,
         DateSpec::Week { .. } | DateSpec::MonthWeek { .. } => day()?.plus_weeks(1)?,
         DateSpec::Fortnight { .. } => day()?.plus_weeks(2)?,
-        DateSpec::Rel { grain, .. } => match grain {
+        DateSpec::Rel { grain, .. } | DateSpec::PeriodOfDay { grain, .. } => match grain {
             TimeGrain::Week => day()?.plus_weeks(1)?,
             TimeGrain::Weekend => day()?.plus_days(2)?,
             TimeGrain::Month => day()?.plus_months(1)?,

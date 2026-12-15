@@ -189,7 +189,9 @@ fn push_dated(out: &mut Vec<Moment>, d: Dated, time: TimeOfDay, day: bool, futur
 fn relative_year(spec: DateSpec) -> bool {
     matches!(
         spec,
-        DateSpec::Rel { grain: TimeGrain::Year, .. } | DateSpec::Cal { year: YearRef::Rel(_), month: 0, day: 0, .. }
+        DateSpec::Rel { grain: TimeGrain::Year, .. }
+            | DateSpec::PeriodOfDay { grain: TimeGrain::Year, .. }
+            | DateSpec::Cal { year: YearRef::Rel(_), month: 0, day: 0, .. }
     )
 }
 
