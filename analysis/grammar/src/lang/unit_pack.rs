@@ -27,6 +27,8 @@ pub(crate) const UNIT_DIMS: u16 = NUMBER_DIMS + 7;
 pub(crate) const BARE: u8 = 1;
 /// A unit word that may come before its amount.
 pub(crate) const PREFIX: u8 = 2;
+/// A unit only in lowercase (`m`, not the `M` of a million).
+pub(crate) const LOWER: u8 = 4;
 
 /// A unit word of a language's lexicon.
 pub(crate) struct Word {
@@ -90,11 +92,21 @@ pub(crate) fn quantity(value: Dec, unit: Unit) -> Option<Value> {
     Some(Value::Quantity(Quantity::new(value, unit)))
 }
 
-/// A unit word, read as bytes when written with a capital `B` (`MB`), and
-/// `o`, `oc`, `of` and `ok` only after `º`.
+/// The metric tonne of `t. métrica` and `T métrica`: a `t` before the word
+/// for metric is the tonne in any case, unlike a bare capital `T`.
+pub(crate) fn tonne(_: &[Value], _: &Ctx<'_>) -> Option<Value> {
+    Some(Value::Unit(Unit::Weight(Weight::MetricTon)))
+}
+
+/// A unit word, read as bytes when written with a capital `B` (`MB`),
+/// `o`, `oc`, `of` and `ok` only after `º`, and a [`LOWER`] word only when
+/// written without a capital.
 pub(crate) fn raw<L: UnitWords>(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
-    let (i, _) = v[0].term()?;
+    let (i, flags) = v[0].term()?;
     let entry = L::WORDS.get(i as usize)?;
+    if flags & LOWER != 0 && ctx.raw(ctx.start).chars().any(char::is_uppercase) {
+        return None;
+    }
     if !entry.accepts_spelling(ctx.raw(ctx.start)) {
         return None;
     }

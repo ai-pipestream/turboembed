@@ -8,7 +8,7 @@
 mod tail;
 
 use crate::lang_model::{is_despues, is_es_number_word, with_lowercase};
-pub(crate) use tail::{extend_clock_head, extend_clock_tail};
+pub(crate) use tail::{extend_clock_tail, finish_head};
 
 fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a str {
     text.get(starts[k] as usize..ends[k] as usize).unwrap_or_default()
@@ -20,6 +20,31 @@ fn token_is(text: &str, starts: &[u32], ends: &[u32], k: usize, word: &str) -> b
 
 fn token_has_digit(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     token_at(text, starts, ends, k).bytes().any(|b| b.is_ascii_digit())
+}
+
+/// A query window can hide a number word (`mil`, `primero`) or a name
+/// (`padre`) after `el día de` or `del día del`, past an optional article.
+/// Let the grammar see that word as context only.
+pub(crate) fn peek_after_day(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> bool {
+    if hi == ends.len() || hi < lo + 3 {
+        return false;
+    }
+    let token = |i| token_at(text, starts, ends, i);
+    let is = |i, w| token_is(text, starts, ends, i, w);
+    let article = |i| {
+        crate::spanish_clock::is_signed_article(token(i))
+            || with_lowercase(token(i), |w| matches!(w, "un" | "una" | "unos" | "unas"))
+    };
+    let link = if is(hi - 1, "de") || is(hi - 1, "del") {
+        hi - 1
+    } else if hi >= lo + 4 && (is(hi - 2, "de") || is(hi - 2, "del")) && article(hi - 1) {
+        hi - 2
+    } else {
+        return false;
+    };
+    (is(link - 2, "el") || is(link - 2, "del"))
+        && crate::spanish_clock::folded_word_eq(token(link - 1), "dia")
+        && !turbo_grammar::engine::lexer::in_address(text, starts[hi] as usize, ends[hi] as usize)
 }
 
 /// Keep `no menos de` together even when a spelled count leaves only
@@ -34,6 +59,26 @@ pub(crate) fn extend_menos_head(text: &str, starts: &[u32], ends: &[u32], lo: us
         return lo;
     }
     if head > 0 && word(head - 1, "no") { head - 1 } else { head }
+}
+
+/// Extends a Spanish window that stopped at its left reach on the first
+/// day of a day range (`1 al 3 de julio`) back to the `de` or `del` that
+/// opens the range, as `desde` and `entre` already reach it: the opener
+/// belongs to the range the grammar reads, not to the free text.
+pub(crate) fn extend_day_range_head(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
+    let day = token_has_digit(text, starts, ends, lo)
+        || with_lowercase(token_at(text, starts, ends, lo), crate::lang_model::is_es_day_number);
+    // Day 31 spelled out (`treinta y uno`) runs to its third word.
+    let spelled_31 = lo + 2 < starts.len()
+        && ["treinta", "y", "uno"].iter().enumerate().all(|(j, w)| token_is(text, starts, ends, lo + j, w));
+    let last = if spelled_31 { lo + 2 } else { lo };
+    let opened = lo > 0
+        && last + 1 < starts.len()
+        && day
+        && with_lowercase(token_at(text, starts, ends, lo - 1), |w| matches!(w, "de" | "del"))
+        && with_lowercase(token_at(text, starts, ends, last + 1), |w| matches!(w, "a" | "al" | "hasta"))
+        && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize);
+    if opened { lo - 1 } else { lo }
 }
 
 /// Whether a Spanish hour is spelled out in token `k` (`tres` in `a las tres
@@ -516,3 +561,10 @@ pub(crate) fn beside_number(text: &str, starts: &[u32], ends: &[u32], i: usize) 
 #[cfg(test)]
 #[path = "clock_window/tests.rs"]
 mod tests;
+
+/// Whether `text[..at]` ends in a meridiem through its m, spaced and dotted
+/// forms alike: `pm`, `p m`, `p.m.`, `p. m.`. The closing period of a dotted form is not part of it.
+pub(crate) fn meridiem_ends_at(text: &str, at: usize) -> bool {
+    let Some(head) = text.get(..at).and_then(|h| h.strip_suffix(['m', 'M'])) else { return false };
+    head.trim_end_matches(['.', ' ']).ends_with(['a', 'A', 'p', 'P'])
+}

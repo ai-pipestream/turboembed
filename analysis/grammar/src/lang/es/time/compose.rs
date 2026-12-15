@@ -7,6 +7,7 @@
 use turbo_analysis_layers::{Modifier, TimeGrain};
 
 use crate::engine::{Ctx, Item, Rule, node, opt_word, word};
+use crate::lang::en::time::compared::{after, before};
 use crate::lang::en::time::compose as en;
 use crate::lang::en::time::{clock_of, date_of, r, term};
 use crate::time::spec::{DateSpec, Part, YearRef};
@@ -14,7 +15,8 @@ use crate::value::Value;
 
 use super::lexicon::LAST_NIGHT;
 use super::{
-    ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, DUR, HOL, HOUR_ART, MDAY, PART, PARTD, RELW, after_article,
+    ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, DUR, HOL, HOUR_ART, MDAY, MODED, PART, PARTD, RELW,
+    SHIFT_LENGTH, after_article,
 };
 
 /// A clock said with `las` or `la` before it, which an hour needs.
@@ -156,16 +158,84 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_now", DT, &[word("ahora")], en::b_now),
     rr("dt_right_now", DT, &[word("ahora"), word("mismo")], en::b_now),
     // Shifts.
-    rr("dt_in", DT, &[word("en"), node(DUR)], en::b_in),
-    rr("dt_ago", DT, &[word("hace"), node(DUR)], b_ago),
-    rr("dt_later", DT, &[node(DUR), word("despues")], en::b_later),
-    rr("dt_from_now", DT, &[node(DUR), word("a"), word("partir"), word("de"), word("ahora")], en::b_later),
-    rr("dt_after", DT, &[node(DUR), word("despues"), node(DE), node(DATE)], en::b_after),
-    rr("dt_from", DT, &[node(DUR), word("a"), word("partir"), node(DE), node(DATE)], en::b_after),
-    rr("dt_before", DT, &[node(DUR), word("antes"), node(DE), node(DATE)], en::b_before),
-    rr("dt_after_hol", DT, &[node(DUR), word("despues"), node(DE), node(HOL)], en::b_after),
-    rr("dt_before_hol", DT, &[node(DUR), word("antes"), node(DE), node(HOL)], en::b_before),
-    rr("dt_in_since", DT, &[word("en"), node(DUR), word("desde"), node(ADPOINT)], |v, c| {
+    rr("dt_in", DT, &[word("en"), node(SHIFT_LENGTH)], en::b_in),
+    rr("dt_ago", DT, &[word("hace"), node(SHIFT_LENGTH)], b_ago),
+    rr("dt_later", DT, &[node(SHIFT_LENGTH), word("despues")], en::b_later),
+    rr("dt_from_now", DT, &[node(SHIFT_LENGTH), word("a"), word("partir"), word("de"), word("ahora")], en::b_later),
+    rr("dt_after", DT, &[node(SHIFT_LENGTH), word("despues"), node(DE), node(DATE)], en::b_after),
+    rr("dt_from", DT, &[node(SHIFT_LENGTH), word("a"), word("partir"), node(DE), node(DATE)], en::b_after),
+    rr("dt_before", DT, &[node(SHIFT_LENGTH), word("antes"), node(DE), node(DATE)], en::b_before),
+    rr("dt_after_hol", DT, &[node(SHIFT_LENGTH), word("despues"), node(DE), node(HOL)], en::b_after),
+    rr("dt_before_hol", DT, &[node(SHIFT_LENGTH), word("antes"), node(DE), node(HOL)], en::b_before),
+    rr("dt_in_since", DT, &[word("en"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)], |v, c| {
         en::b_after(&[v[0], *v.last()?], c)
     }),
+    // `a partir de` moves a holiday forward as `después de` does: `3 días
+    // a partir de navidad`.
+    rr("dt_from_hol", DT, &[node(DUR), word("a"), word("partir"), node(DE), node(HOL)], en::b_after),
 ];
+
+/// The Spanish heads of the cue table, by the words the grammar reads
+/// them as.
+macro_rules! spanish_heads {
+    ($rules:ident $(, $arg:literal)*) => {
+        $rules!(
+            $($arg,)*
+            ["al", "menos"],
+            ["no", "menos"],
+            ["no", "menos", "de"],
+            ["como", "minimo"],
+            ["como", "maximo"],
+            ["maximo", "de"],
+            ["minimo", "de"],
+            ["por", "lo", "menos"],
+            ["un", "maximo", "de"],
+            ["un", "minimo", "de"],
+        )
+    };
+}
+
+/// A comparator head bounds the move: `al menos 3 días después de hoy`.
+pub(super) static HEADS: &[Rule] = spanish_heads!(before);
+/// `hace al menos 3 días`: a head after `hace`.
+pub(super) static HACE: &[Rule] = spanish_heads!(after, "hace", true);
+/// `en al menos 3 días`: a head after `en`.
+pub(super) static EN: &[Rule] = spanish_heads!(after, "en", false);
+
+/// The English strict upper heads of the cue table, after the Spanish
+/// move word: `hace under 3 días` reads the window `hace menos de
+/// 3 días` reads, and `no under` meets it on the moved day, as `no
+/// menos` does. The cue table states the inequality; the list only
+/// says which word sequences may start such a match.
+macro_rules! strict_uppers {
+    ($move:literal, $past:literal) => {
+        after!(
+            $move,
+            $past,
+            ["under"],
+            ["below"],
+            ["fewer", "than"],
+            ["lower", "than"],
+            ["no", "under"],
+            ["not", "under"],
+            ["no", "below"],
+            ["not", "below"],
+            ["no", "fewer", "than"],
+            ["not", "fewer", "than"],
+            ["no", "lower", "than"],
+            ["not", "lower", "than"],
+        )
+    };
+}
+/// `hace under 3 días`: a strict upper head after `hace`.
+pub(super) static HACE_STRICT: &[Rule] = strict_uppers!("hace", true);
+/// `en under 3 días`: a strict upper head after `en`.
+pub(super) static EN_STRICT: &[Rule] = strict_uppers!("en", false);
+
+/// `hace no más de 3 días`: the negated duration link after `hace`,
+/// read as the negated head it states. Before a moved point the
+/// duration rules read `más de 3 días`, so the link is read after the
+/// move word only.
+pub(super) static HACE_NEGATED: &[Rule] = after!("hace", true, ["no", "mas", "de"], ["no", "menos", "de"]);
+/// `en no más de 3 días`: the negated link after `en`.
+pub(super) static EN_NEGATED: &[Rule] = after!("en", false, ["no", "mas", "de"], ["no", "menos", "de"]);
