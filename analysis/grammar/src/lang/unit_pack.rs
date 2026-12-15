@@ -494,6 +494,10 @@ mod tests {
         let text = "three hundred and 5 dollars and a half";
         assert_eq!(read(&ENGLISH_UNITS, text), one("three hundred and 5 dollars", 305.0));
         assert_eq!(read(&SPANISH_UNITS, "ciento cinco euros y medio"), one("ciento cinco euros", 105.0));
+        let text = "three hundred and 5 dollars and a half per hour";
+        assert_eq!(read(&ENGLISH_UNITS, text), one("three hundred and 5 dollars", 305.0));
+        assert_eq!(read(&SPANISH_UNITS, "mil y 5 euros y medio"), one("mil y 5 euros", 1005.0));
+        assert_eq!(read(&DUTCH_UNITS, "honderd en 5 euro en een half"), one("honderd en 5 euro", 105.0));
         // A numeral before a joining word or a hyphen is an amount of its own.
         assert_eq!(read(&ENGLISH_UNITS, "5 and 3 dollars and a half"), one("3 dollars and a half", 3.5));
         assert_eq!(read(&ENGLISH_UNITS, "2 - 3 dollars and a half"), one("3 dollars and a half", 3.5));
