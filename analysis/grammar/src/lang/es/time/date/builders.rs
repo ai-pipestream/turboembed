@@ -1,4 +1,8 @@
 use super::*;
+use crate::lang::es::{
+    self,
+    time::{PART, SPANISH_TIMES},
+};
 
 /// A relative word made up by a phrase: `que viene` is `next`.
 pub(super) const NEXT: Value = Value::Term { value: 1, flags: rel::NEXT };
@@ -16,19 +20,35 @@ pub(super) fn b_next_business_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit_date(c, DateSpec::NextBusinessDay)
 }
 
-/// `el día`, `del día`: the reference day. Before `de` or `del` and a word
-/// that names no time (`el día de la madre`, `del día del padre`), the
-/// phrase names a day of its own, which a holiday rule reads when the
-/// grammar knows it; any other stays free text. `el día de la mañana` and
-/// `el día de 2026` keep the reading. A query window can end on the `de`,
-/// so the name need not be in the text.
+/// Only a day word, a part of the day or a number keeps the reference
+/// day after `de` or `del`. A holiday or calendar name has its own date.
+fn day_continuation(c: &Ctx<'_>, mut i: usize) -> bool {
+    if !c.joins_previous(i) {
+        return false;
+    }
+    if matches!(c.word(i), "el" | "la" | "los" | "las" | "un" | "una" | "unos" | "unas") {
+        i += 1;
+        if !c.joins_previous(i) {
+            return false;
+        }
+    }
+    c.lexeme(i).kind == Kind::Numeral
+        || SPANISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| {
+            matches!(e.dim, DAYWORD | PART | es::DOZEN | es::FRAC_WORD | es::VULGAR)
+                || matches!(e.dim, es::UNIT | es::TEEN | es::TENS | es::HUNDREDS | es::SCALE)
+                || matches!(e.dim, es::ORD_WORD | es::ORD_TENS | es::ORD_HUND | es::ORD_SCALE)
+        })
+}
+
 pub(super) fn b_the_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let names_a_day = c.after().filter(|&a| matches!(c.word(a), "de" | "del")).is_some_and(|a| {
-        let article = a + 1 < c.lexed.len() && matches!(c.word(a + 1), "el" | "la" | "los" | "las");
-        let name = a + 1 + usize::from(article);
-        name >= c.lexed.len() || !crate::lang::es::time::time_word(c, name)
-    });
-    if term(v.last()?) != (words::unit(words::DAY, 1), 0) || names_a_day {
+    if term(v.last()?) != (words::unit(words::DAY, 1), 0) {
+        return None;
+    }
+    if let Some(a) = c.after()
+        && matches!(c.word(a), "de" | "del")
+        && c.joins_previous(a)
+        && !day_continuation(c, a + 1)
+    {
         return None;
     }
     en::day_rel(c, 0)
@@ -46,6 +66,20 @@ pub(super) fn b_dm(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     en::b_md_slash(&[v[1], v[0]], c)
+}
+
+/// With an explicit `de`, keep the whole date even when the calendar
+/// cannot resolve it. Otherwise `31 de abril de 2026` becomes April 2026.
+/// MDAY already bounds the day to 1..=31. Keep the spelled-day restriction
+/// for ambiguous abbreviations such as `mar`.
+pub(super) fn b_day_de_month(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let (month, flags) = term(&v[2]);
+    if flags & crate::lang::es::time::AMBIG != 0 && term(&v[0]).1 & crate::lang::en::time::SPELLED != 0 {
+        return None;
+    }
+    let month = u8::try_from(month).ok()?;
+    let day = u8::try_from(term(&v[0]).0).ok()?;
+    emit_date(c, DateSpec::Cal { year: YearRef::Any, month, day, weekday: 0 })
 }
 
 /// `9 de 8 de 1971`, `17 del 11`: a month in digits after `de`.
@@ -128,44 +162,32 @@ pub(super) fn b_period_next(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_period_rel(&[NEXT, v[0]], c)
 }
 
-/// `el año`, `la semana`: the reference's own, a year, month or week.
-/// Before `de` or `del` it is the year, month or week of what follows
-/// (`el año de la pandemia`, `la semana de la moda`, `el mes de julio`),
-/// which a rule reads when the grammar knows it, as English refuses `the
-/// year` before `of`. A query window can end on the `de`. Before a day
-/// word (`la semana de mañana`) the unit keeps its reading.
+fn reference_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if !matches!(en::unit_grain(v.first()?)?, TimeGrain::Year | TimeGrain::Month | TimeGrain::Week) {
+        return None;
+    }
+    en::b_period_the(v, c)
+}
+
+/// In `la semana de mañana`, tomorrow may fall in another week.
+/// Leave the date or name after `de` or `del` to its own rule.
 pub(super) fn b_period_the(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let unit = v.last()?;
-    if !matches!(en::unit_grain(unit)?, TimeGrain::Year | TimeGrain::Month | TimeGrain::Week)
-        || c.after().is_some_and(|a| matches!(c.word(a), "de" | "del") && !day_word(c, a + 1))
-    {
+    if c.after().is_some_and(|a| matches!(c.word(a), "de" | "del") && c.joins_previous(a)) {
         return None;
     }
-    en::b_period_the(&[*unit], c)
+    reference_period(v, c)
 }
 
-/// `la semana de hoy`, `el mes de hoy`: the reference's own, as one
-/// mention. Before `hasta` the `de` opens a range (`la semana de hoy hasta
-/// el viernes`), as `period_the_unit` is kept before `hasta`.
+/// `la semana de hoy`, `el mes de hoy`, `el año de hoy` name the current
+/// period. In `de hoy al viernes`, the range begins today.
 pub(super) fn b_period_the_of_today(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if c.start == 0
-        || !matches!(c.word(c.start - 1), "el" | "la" | "del")
-        || c.after().is_some_and(|a| c.word(a) == "hasta")
+    if !matches!(c.word(c.before()?), "el" | "la" | "del")
+        || !c.joins_previous(c.start)
+        || c.after().is_some_and(|a| matches!(c.word(a), "a" | "al" | "hasta" | "-" | "~") && c.joins_previous(a))
     {
         return None;
     }
-    let unit = &v[0];
-    matches!(en::unit_grain(unit)?, TimeGrain::Year | TimeGrain::Month | TimeGrain::Week)
-        .then(|| en::b_period_the(&[*unit], c))?
-}
-
-/// Whether lexeme `i` starts a day word: `hoy`, `mañana`, `ayer`, `pasado
-/// mañana`.
-fn day_word(c: &Ctx<'_>, i: usize) -> bool {
-    let lexicon = crate::engine::rule::Grammar::lexicon(&crate::lang::es::time::SPANISH_TIMES);
-    i < c.lexed.len()
-        && (lexicon.lookup(c.word(i)).iter().any(|e| e.dim == DAYWORD)
-            || c.word(i) == "pasado" && i + 1 < c.lexed.len() && c.word(i + 1) == "mañana")
+    reference_period(v, c)
 }
 
 /// `el día anterior`, `el día siguiente`.
