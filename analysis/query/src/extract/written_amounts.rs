@@ -277,9 +277,31 @@ fn half_after_hundred(src: &str, toks: &[Span], span: Span) -> bool {
     })
 }
 
+/// Whether the words in `span`, a time reading, hold a unit with a half
+/// after it and a hundred or a scale in the count before it: `a hundred
+/// days and a half`, `cien días y medio`, `tweehonderd dagen en een half`.
+/// As in money (`three hundred dollars and a half`), the half may be half
+/// of the hundred, so the length has no reading. After digits or a count
+/// with no hundred it is half of one unit (`100 days and a half`, `three
+/// days and a half`). When the reading goes on with a unit of time, the
+/// half opens that unit and is its own (`a hundred days and a half hour`).
+fn half_after_scaled_unit(src: &str, toks: &[Span], span: Span) -> bool {
+    let first = toks.partition_point(|t| t.end <= span.start);
+    let end = toks.partition_point(|t| t.start < span.end);
+    let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
+    (first..end).any(|unit| {
+        (first..unit).any(|k| is(k, |w| scale_power(w).is_some()))
+            && (unit + 1..end.min(unit + 4)).any(|half| {
+                unit_before_half(src, toks, half) == Some(unit)
+                    && !(half + 1 < end && is(half + 1, super::refused_shifts::is_unit))
+            })
+    })
+}
+
 /// Drops the lengths with a half right after a hundred or a thousand
-/// (`a hundred and a half days`), which have no reading:
-/// [`half_after_hundred`].
+/// (`a hundred and a half days`) or after the unit of one (`a hundred
+/// days and a half`), which have no reading: [`half_after_hundred`],
+/// [`half_after_scaled_unit`].
 pub(super) fn drop_hundred_halves(doc: &Document, filters: &mut Vec<QueryFilter>) {
     let src = doc.source();
     if !filters.iter().any(|f| {
@@ -288,7 +310,7 @@ pub(super) fn drop_hundred_halves(doc: &Document, filters: &mut Vec<QueryFilter>
         return;
     }
     let toks = source_word_spans(doc);
-    filters.retain(|f| !half_after_hundred(src, &toks, f.span));
+    filters.retain(|f| !half_after_hundred(src, &toks, f.span) && !half_after_scaled_unit(src, &toks, f.span));
 }
 
 /// The digits of a numeral without its marks: `1200` for `1,200`.
@@ -297,10 +319,12 @@ fn digits_of(word: &str) -> impl Iterator<Item = u8> + '_ {
 }
 
 /// The power of ten of a hundred or a scale of the English, Spanish or
-/// Dutch number grammar: 2 for `hundred`, `cien`, `honderd` and Dutch
-/// compounds ending in `honderd` (`tweehonderd`), 3 for `thousand`,
-/// `mil`, `duizend` and Dutch compounds ending in `duizend`
-/// (`tweeduizend`).
+/// Dutch number grammar: 2 for `hundred`, `cien`, `honderd`, 3 for
+/// `thousand`, `mil`, `duizend`. A Dutch compound answers for its last
+/// part, 2 for `tweehonderd` and 3 for `tweeduizend` or `honderdduizend`,
+/// which is not the power of the whole number (`honderdduizend` is ten
+/// to the fifth): the callers only ask whether a word is a scale and
+/// whether it is below a million.
 fn scale_power(lower: &str) -> Option<i64> {
     [ENGLISH_UNITS.lexicon(), SPANISH_UNITS.lexicon(), DUTCH_UNITS.lexicon()]
         .into_iter()

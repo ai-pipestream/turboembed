@@ -3,7 +3,9 @@
 //! it (#4242): a quantity or a length with such a half is refused and
 //! stays free text, in `en`, `es` and `nl`. After a million the half is
 //! the million's, and after a count with no hundred, or after digits, it
-//! is half of one.
+//! is half of one. A half after the unit of a length counted with a
+//! hundred or a scale (`a hundred days and a half`) has no reading
+//! either, as in money.
 
 use turbo_query::{Date, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -100,6 +102,43 @@ fn a_half_after_a_hundred_has_no_reading_outside_money() {
     ]);
 }
 
+/// A half after the unit of a length counted with a hundred or a scale
+/// has no reading, as in money (`three hundred dollars and a half`): it
+/// may be half of the hundred. The comparison goes with the length.
+#[test]
+fn a_half_after_the_unit_of_a_hundred_has_no_reading_in_a_length() {
+    check(&[
+        ("en", "a hundred days and a half", free("hundred days half")),
+        ("en", "one hundred days and a half", free("one hundred days half")),
+        ("en", "two hundred days and a half", free("two hundred days half")),
+        ("en", "a thousand hours and a half", free("thousand hours half")),
+        ("en", "a hundred and one days and a half", free("hundred one days half")),
+        ("en", "one million days and a half", free("one million days half")),
+        ("en", "more than a hundred days and a half", free("hundred days half")),
+        // A word after the half that is no unit of time does not make
+        // the half its own (`of` and `in` are units in other grammars).
+        ("en", "a hundred days and a half of work", free("hundred days half work")),
+        ("en", "a hundred days and a half in total", free("hundred days half total")),
+        // Nor does a unit the reading does not go on with.
+        ("en", "a hundred days and a half months", free("hundred days half months")),
+        ("es", "cien días y medio", free("cien días medio")),
+        ("es", "ciento un días y medio", free("ciento días medio")),
+        ("nl", "honderd dagen en een half", free("honderd dagen half")),
+        ("nl", "tweehonderd dagen en een half", free("tweehonderd dagen half")),
+        ("nl", "duizend uur en een half", free("duizend uur half")),
+    ]);
+}
+
+/// The refusal covers every time reading of such a length, not only the
+/// length alone: one counted back from now and one counted ahead.
+#[test]
+fn a_half_after_a_hundred_moves_no_day_either() {
+    check(&[
+        ("en", "a hundred and a half days ago", free("hundred half days ago")),
+        ("en", "in a hundred and a half days", free("hundred half days")),
+    ]);
+}
+
 #[test]
 fn a_half_after_a_million_a_count_or_digits_keeps_its_reading() {
     use QueryComparisonOp::Eq;
@@ -121,5 +160,13 @@ fn a_half_after_a_million_a_count_or_digits_keeps_its_reading() {
         ("en", "1,000 and a half meters", one("1,000 and a half meters", Eq, "quantity 1000.5 m")),
         ("en", "a hundred and fifty kilometers", one("a hundred and fifty kilometers", Eq, "quantity 150 km")),
         ("en", "three and a half days", one("three and a half days", Eq, "length Some(302400000)")),
+        // After the unit, a half of one unit: digits, or a count with no
+        // hundred. A half that opens the next unit is that unit's.
+        ("en", "100 days and a half", one("100 days and a half", Eq, "length Some(8683200000)")),
+        ("en", "three days and a half", one("three days and a half", Eq, "length Some(302400000)")),
+        ("en", "twenty days and a half", one("twenty days and a half", Eq, "length Some(1771200000)")),
+        ("en", "a hundred days and a half hour", one("a hundred days and a half hour", Eq, "length Some(8641800000)")),
+        ("es", "tres días y medio", one("tres días y medio", Eq, "length Some(302400000)")),
+        ("nl", "drie dagen en een half", one("drie dagen en een half", Eq, "length Some(302400000)")),
     ]);
 }

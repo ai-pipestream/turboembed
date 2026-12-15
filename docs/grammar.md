@@ -433,7 +433,13 @@ where they choose a reading:
   (`a hundred and a half kilometers`, `honderd en een half uur`, `a
   thousand and a half meters`), while after a million, a count with no
   hundred or digits the half is read (`one million and a half
-  kilometers` is 1500000 km, `100 and a half kilometers` 100.5 km). A numeral grouped in
+  kilometers` is 1500000 km, `100 and a half kilometers` 100.5 km). A
+  length whose unit has the half after it is refused the same way when
+  its count holds a hundred or a scale (`a hundred days and a half`,
+  `cien días y medio`, `honderd dagen en een half`), as money is; after
+  digits or a count with no hundred the half is half of one unit (`100
+  days and a half`, `three days and a half`), and a half that opens the
+  next unit is that unit's (`a hundred days and a half hour`). A numeral grouped in
   threes is a whole count as its digits are: `1,200 dollars and a half`
   and `1.200 euro en een half` are 1200.5.
   The English, Spanish and Dutch grammars read a count of money and a
