@@ -2,9 +2,13 @@
 //! trillion, not metres, grams or tonnes, in every unit grammar that has
 //! those symbols; the lowercase symbols keep their units.
 
-use turbo_grammar::{DUTCH_UNITS, ENGLISH_UNITS, Grammar, Output, Parser, SPANISH_UNITS, Value};
+use turbo_grammar::{
+    DUTCH_UNITS, ENGLISH_UNITS, Grammar, ITALIAN_UNITS, Output, PORTUGUESE_UNITS, Parser, SPANISH_UNITS, Value,
+};
 
 const GRAMMARS: [(&str, &dyn Grammar); 3] = [("en", &ENGLISH_UNITS), ("es", &SPANISH_UNITS), ("nl", &DUTCH_UNITS)];
+/// The unit grammars whose number grammar has no scale letters.
+const LETTERLESS: [(&str, &dyn Grammar); 2] = [("it", &ITALIAN_UNITS), ("pt", &PORTUGUESE_UNITS)];
 
 /// Each selected mention of `output` as `span = value symbol`, or `span = value` for a number.
 fn found(grammar: &'static dyn Grammar, text: &str, output: Output) -> Vec<String> {
@@ -37,8 +41,19 @@ fn a_capital_scale_letter_is_no_metric_unit() {
 }
 
 #[test]
+fn a_capital_scale_letter_is_no_metric_unit_without_scale_letters() {
+    for (lang, grammar) in LETTERLESS {
+        for text in ["5 M", "5M", "1,5 M", "5 M/s", "5 M2", "5 G", "5 T", "5 G di dati", "5 T de aço"] {
+            assert_eq!(found(grammar, text, Output::Quantity), Vec::<String>::new(), "{lang}: {text}");
+        }
+        let money = found(grammar, "5 M€", Output::Quantity);
+        assert!(!money.iter().any(|m| m.starts_with("5 M")), "{lang}: 5 M€ reads {money:?}");
+    }
+}
+
+#[test]
 fn the_lowercase_symbols_keep_their_units() {
-    for (lang, grammar) in GRAMMARS {
+    for (lang, grammar) in GRAMMARS.into_iter().chain(LETTERLESS) {
         for (text, quantity) in [
             ("5 m", "5 m = 5 m"),
             ("5 m2", "5 m2 = 5 m²"),
@@ -69,4 +84,18 @@ fn a_capital_m_before_a_currency_is_millions_of_it() {
     assert_eq!(found(&SPANISH_UNITS, "5 M de habitantes", Output::Quantity), Vec::<String>::new());
     assert_eq!(found(&DUTCH_UNITS, "5 mln euro", Output::Quantity), ["5 mln euro = 5000000 EUR"]);
     assert_eq!(found(&DUTCH_UNITS, "5 M inwoners", Output::Quantity), Vec::<String>::new());
+}
+
+#[test]
+fn a_capital_t_before_metric_is_a_tonne() {
+    let grammars: [(&str, &dyn Grammar, &str); 3] =
+        [("es", &SPANISH_UNITS, "métricas"), ("it", &ITALIAN_UNITS, "metriche"), ("pt", &PORTUGUESE_UNITS, "métricas")];
+    for (lang, grammar, plural) in grammars {
+        for text in ["5 T. métrica", "5 T. metrica", "5 T.métrica", "5 T métrica", "5 T metrica", "5 t. métrica"] {
+            assert_eq!(found(grammar, text, Output::Quantity), [format!("{text} = 5 t")], "{lang}: {text}");
+        }
+        for text in [format!("5 T. {plural}"), format!("5 T {plural}")] {
+            assert_eq!(found(grammar, &text, Output::Quantity), [format!("{text} = 5 t")], "{lang}: {text}");
+        }
+    }
 }
