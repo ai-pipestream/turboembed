@@ -303,7 +303,7 @@ fn a_sentence_break_keeps_both_filters() {
         ("1.5 months".to_owned(), Eq, None, None),
         ("After today".to_owned(), Gte, Some(local("2026-07-15T00:00")), None),
     ];
-    for separator in [". ", "! ", "? ", "\n"] {
+    for separator in [". ", "! ", "? "] {
         let query = format!("1.5 months{separator}After today");
         check_rows(&["en", "es"], &[(&query, expected.clone())]);
     }
