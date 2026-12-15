@@ -39,8 +39,19 @@ fn is_whole(word: &str) -> bool {
 
 /// A fractional part must contain a nonzero digit, as in `1,05`.
 fn has_decimal(word: &str) -> bool {
-    word.rsplit_once(['.', ','])
-        .is_some_and(|(whole, part)| is_whole(whole) && is_whole(part) && part.bytes().any(|digit| digit != b'0'))
+    let Some((whole, part)) = word.rsplit_once(['.', ',']) else { return false };
+    if !is_whole(part) || part.bytes().all(|digit| digit == b'0') {
+        return false;
+    }
+    if is_whole(whole) {
+        return true;
+    }
+    // The grouping mark is the other separator in both `1,000.5`
+    // and `1.000,5`. A repeated grouping mark alone has no fraction.
+    let group = if word.as_bytes()[whole.len()] == b'.' { ',' } else { '.' };
+    let mut groups = whole.split(group);
+    let first = groups.next().unwrap_or_default();
+    first.len() <= 3 && is_whole(first) && groups.all(|g| g.len() == 3 && is_whole(g))
 }
 
 /// `¼`, `½`, `¾` and `⅐` to `⅞`.

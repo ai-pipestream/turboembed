@@ -153,7 +153,11 @@ fn phrase_before(src: &str, toks: &[Span], start: u32, present: bool) -> Option<
     }
     let last = relation.checked_sub(1)?;
     let unit = unit_before_half(src, toks, last).unwrap_or(last);
-    if !is(unit, is_unit) || !src[toks[last].end as usize..toks[relation].start as usize].chars().all(inline_separator)
+    // A sentence can end before the relation or between the relation
+    // and its day: `We liggen 1,5 week voor. Morgen beginnen we.`
+    let links = toks.get(last..=at)?;
+    if !is(unit, is_unit)
+        || !links.windows(2).all(|pair| src[pair[0].end as usize..pair[1].start as usize].chars().all(inline_separator))
     {
         return None;
     }
@@ -251,10 +255,7 @@ fn unread_day_after(src: &str, toks: &[Span], filters: &[QueryFilter], filter: &
         day += 1;
     }
     let word = *toks.get(day)?;
-    if filters.iter().any(|f| f.span.overlaps(word))
-        || src[filter.span.end as usize..word.start as usize]
-            .contains(|c: char| turbo_unicode::whitespace::is_line_break(c as u32))
-    {
+    if filters.iter().any(|f| f.span.overlaps(word)) {
         return None;
     }
     let next = toks
