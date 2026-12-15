@@ -240,6 +240,23 @@ static BEFORE_STARTING: &[Rule] = &[
         &[word("desde"), node(MDAY), node(TO), opt_word("el"), node(MDAY), node(DE), node(DPOINT)],
         days_of,
     ),
+    // `a partir del 1 al 3 de julio` opens a day range as `desde` does.
+    rr(
+        "range_a_partir_days_of",
+        RANGE,
+        &[
+            word("a"),
+            word("partir"),
+            node(DE),
+            node(MDAY),
+            node(TO),
+            opt_word("el"),
+            node(MDAY),
+            node(DE),
+            node(DPOINT),
+        ],
+        |v, c| days_of(&v[1..], c),
+    ),
     rr(
         "range_entre_days_of",
         RANGE,
