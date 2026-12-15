@@ -241,8 +241,8 @@ fn is_phrase(text: &str, phrase: &[&[&str]]) -> bool {
 }
 
 /// `to date` or `till date` read alone: the reference day as an upper
-/// bound with no start said. `May to date` and `from May 5 to date` are
-/// one filter each, and keep theirs.
+/// bound with no start said. `May to date`, `year to date` and `from May
+/// 5 to date` are one filter each, and keep theirs.
 fn bare_to_date(src: &str, filter: &QueryFilter) -> bool {
     is_phrase(&src[filter.span.range()], &[&["to", "till"], &["date"]])
 }

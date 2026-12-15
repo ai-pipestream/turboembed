@@ -62,3 +62,52 @@ fn year_to_date_keeps_its_end_day_in_documents_and_takes_it_in_queries() {
         vec![("year to date".to_string(), day("2026-01-01"), day("2026-07-15"))],
     );
 }
+
+/// A word that picks another year keeps its year: `last year to date`
+/// is last year and no year to date, and so is `last fiscal year to
+/// date`. The bound `to date` then reads alone, as after any period.
+#[test]
+fn a_relative_year_before_to_date_keeps_its_year() {
+    let (en, query) = (TimeAnnotator::english(), TimeAnnotator::english_for_queries());
+    let to_date = || ("to date".to_string(), None, day("2026-07-14"));
+    for annotator in [&en, &query] {
+        for (text, year, start, end) in [
+            ("last year to date", "last year", "2025-01-01", "2026-01-01"),
+            ("prior year to date", "prior year", "2025-01-01", "2026-01-01"),
+            ("previous year to date", "previous year", "2025-01-01", "2026-01-01"),
+            ("past year to date", "past year", "2025-01-01", "2026-01-01"),
+            ("next year to date", "next year", "2027-01-01", "2028-01-01"),
+            ("coming year to date", "coming year", "2027-01-01", "2028-01-01"),
+        ] {
+            assert_eq!(
+                rows(annotator, text, Some(reference())),
+                vec![(year.to_string(), day(start), day(end)), to_date()],
+                "{text}"
+            );
+        }
+        for (text, year) in
+            [("last fiscal year to date", "last fiscal year"), ("next school year to date", "next school year")]
+        {
+            assert_eq!(
+                rows(annotator, text, Some(reference())),
+                vec![(year.to_string(), None, None), to_date()],
+                "{text}"
+            );
+        }
+        // The reference year's own forms are the year to date, and so is
+        // the phrase after another sentence's year.
+        let year_to_date = |surface: &str| (surface.to_string(), day("2026-01-01"), day("2026-07-14"));
+        for text in ["this year to date", "current year to date", "fiscal year to date"] {
+            assert_eq!(rows(annotator, text, Some(reference())), vec![year_to_date("year to date")], "{text}");
+        }
+        assert_eq!(
+            rows(annotator, "Sales fell last year. Year to date they are up.", Some(reference())),
+            vec![("last year".to_string(), day("2025-01-01"), day("2026-01-01")), year_to_date("Year to date")],
+        );
+        // Another period between the two is no kind of year.
+        assert_eq!(
+            rows(annotator, "last week year to date", Some(reference())),
+            vec![("last week".to_string(), day("2026-07-06"), day("2026-07-13")), year_to_date("year to date")],
+        );
+    }
+}
