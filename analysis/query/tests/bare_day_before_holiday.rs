@@ -57,6 +57,8 @@ const ROWS: &[(&str, &str, QueryComparisonOp, &str, &str)] = &[
     ("3 days before christmas", "3 days before christmas", Range, "2026-12-22", "2026-12-23"),
     ("day before yesterday", "day before yesterday", Range, "2026-07-12", "2026-07-13"),
     ("day after tomorrow", "day after tomorrow", Range, "2026-07-16", "2026-07-17"),
+    ("day after next", "day after next", Range, "2026-07-16", "2026-07-17"),
+    ("a day before yesterday", "a day before yesterday", Range, "2026-07-12", "2026-07-13"),
     ("the day before", "the day before", Range, "2026-07-13", "2026-07-14"),
     ("before christmas", "before christmas", Lt, "", "2026-12-25"),
 ];
@@ -150,6 +152,61 @@ fn a_picked_day_outside_the_time_words_is_no_single_day() {
         let got = temporal(&analyzer, query);
         if got.iter().any(|row| row.0.contains("day before")) {
             misses.push(format!("{lang} {query:?}: read as one day: {got:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// The bare `day before yesterday`, `day after tomorrow` and `day after
+/// next` refuse a picking word too, and an ordinal (`second`, `2nd`) or
+/// `alternate` picks the day as `first` and `other` do: `every second day
+/// before christmas` is every second day until christmas.
+#[test]
+fn a_picked_day_next_to_a_relative_day_or_after_an_ordinal_is_no_single_day() {
+    use QueryComparisonOp::{Eq, Gte};
+    let (yesterday, tomorrow, christmas) = (day("2026-07-13"), day("2026-07-15"), day("2026-12-25"));
+    let bound = |surface: &str, op, start, end| (surface.to_owned(), op, start, end);
+    let set = |surface: &str| (surface.to_owned(), Eq, None, None);
+    let rows: Vec<(&str, Vec<Row>)> = vec![
+        ("any day before yesterday", vec![set("any day"), bound("before yesterday", Lt, None, yesterday)]),
+        ("any day after tomorrow", vec![set("any day"), bound("after tomorrow", Gte, day("2026-07-16"), None)]),
+        ("every day before yesterday", vec![set("every day"), bound("before yesterday", Lt, None, yesterday)]),
+        (
+            "every other day before yesterday",
+            vec![set("every other day"), bound("before yesterday", Lt, None, yesterday)],
+        ),
+        ("that day before yesterday", vec![bound("before yesterday", Lt, None, yesterday)]),
+        (
+            "every second day before christmas",
+            vec![set("every second day"), bound("before christmas", Lt, None, christmas)],
+        ),
+        (
+            "every alternate day before christmas",
+            vec![set("every alternate day"), bound("before christmas", Lt, None, christmas)],
+        ),
+        (
+            "every alternate day before tomorrow",
+            vec![set("every alternate day"), bound("before tomorrow", Lt, None, tomorrow)],
+        ),
+        ("second day before christmas", vec![bound("before christmas", Lt, None, christmas)]),
+        ("third day before christmas", vec![bound("before christmas", Lt, None, christmas)]),
+        ("2nd day before christmas", vec![bound("before christmas", Lt, None, christmas)]),
+        ("twenty-first day before christmas", vec![bound("before christmas", Lt, None, christmas)]),
+    ];
+    let mut misses = Vec::new();
+    for lang in ["en", "es", "nl"] {
+        let analyzer = analyzer(lang);
+        for (query, want) in &rows {
+            let got = temporal(&analyzer, query);
+            if &got != want {
+                misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
+            }
+        }
+        for query in ["any day after next", "that day after next", "every 2nd day before christmas"] {
+            let got = temporal(&analyzer, query);
+            if got.iter().any(|row| row.0.starts_with("day ")) {
+                misses.push(format!("{lang} {query:?}: read as one day: {got:?}"));
+            }
         }
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
