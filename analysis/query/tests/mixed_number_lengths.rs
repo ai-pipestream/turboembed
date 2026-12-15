@@ -320,3 +320,84 @@ fn neighbouring_forms_keep_their_filters() {
         assert_eq!(filters, want, "{language}");
     }
 }
+
+#[test]
+fn a_fraction_alone_does_not_leave_a_date_or_recurrence() {
+    check_refused(
+        &["en", "es"],
+        &[
+            ("½ months from now", "months", "now"),
+            ("½ years from now", "years", "now"),
+            ("⅓ weekends ago", "weekends", ""),
+            ("(⅓ months from now)", "months", "now"),
+            ("½ weekends ago", "weekends", ""),
+            ("½ months after today", "months", "today"),
+            ("⅓ hours ago", "hours", ""),
+            ("⅓ hours from now", "hours", "now"),
+            ("1 month and ½ years after today", "years", "today"),
+        ],
+    );
+}
+
+#[test]
+fn no_quantity_is_cut_from_a_duration_outside_the_supported_precision_or_range() {
+    check_refused(
+        &["en", "es"],
+        &[
+            ("1 1/3 hours ago", "hours", ""),
+            ("in 5/6 hours", "hours", ""),
+            ("3000000 1/2 hours ago", "hours", ""),
+            ("1/0 hours ago", "hours", ""),
+            ("1 1/3 hours from now", "hours", "now"),
+        ],
+    );
+}
+
+#[test]
+fn the_time_window_includes_the_leading_fraction() {
+    use QueryComparisonOp::{Eq, Range};
+    check_rows(
+        &["en", "es"],
+        &[
+            (
+                "½ hours ago",
+                vec![("½ hours ago".into(), Range, Some(local("2026-07-13T23:30")), Some(local("2026-07-14T00:30")))],
+            ),
+            (
+                "½ hours from now",
+                vec![(
+                    "½ hours from now".into(),
+                    Range,
+                    Some(local("2026-07-14T00:30")),
+                    Some(local("2026-07-14T01:30")),
+                )],
+            ),
+            ("½ hours", vec![("½ hours".into(), Eq, None, None)]),
+            ("½ weekends", vec![("½ weekends".into(), Eq, None, None)]),
+        ],
+    );
+    check_like_decimal(
+        &["en", "es"],
+        &["{} days from now", "{} weeks from now", "{} minutes ago", "{} hours ago", "in {} hours"],
+        &[("½", "0.5"), ("¾", "0.75")],
+    );
+}
+
+#[test]
+fn a_separate_duration_or_quantity_keeps_its_filter() {
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (q, surface) in [
+            ("2 days 1 1/2 months after today", "2 days"),
+            ("1/3 hours ago and 4 kg", "4 kg"),
+            ("3000000.5 hours ago", "3000000.5 hours"),
+        ] {
+            let plan = analyzer.analyze(q).unwrap();
+            assert_eq!(
+                plan.filters.iter().map(|f| f.surface.as_str()).collect::<Vec<_>>(),
+                [surface],
+                "{language} {q}"
+            );
+        }
+    }
+}

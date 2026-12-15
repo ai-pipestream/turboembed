@@ -6,7 +6,7 @@
 //! words. A half can also follow the unit: `a month and a half`, `un mes
 //! y medio`, `een maand en een half`.
 //!
-//! A temporal filter that starts inside such an amount reads only its
+//! A time or quantity filter that starts inside such an amount reads only its
 //! last part as the length: `2 months ago` in `1 1/2 months ago`, `3/2
 //! days after today` in `1 3/2 days after today`. It is dropped, so the
 //! phrase stays free text.
@@ -14,7 +14,7 @@
 use turbo_analysis::{Document, Span};
 
 use crate::lang_model::with_lowercase;
-use crate::model::{FilterKind, QueryFilter};
+use crate::model::QueryFilter;
 use crate::one_pass_filters::source_word_spans;
 
 /// An amount before a unit.
@@ -51,6 +51,17 @@ fn is_inline_space(c: char) -> bool {
     c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32)
 }
 
+/// The tokenizer skips the fraction in `½ hours`. Include it when the
+/// time window opens on the unit so the grammar sees the entire length.
+pub(crate) fn include_fraction(src: &str, start: usize, word: &str) -> usize {
+    vulgar_before(&src[..start]).filter(|_| with_lowercase(word, is_unit_start)).unwrap_or(start)
+}
+
+fn vulgar_before(text: &str) -> Option<usize> {
+    let (at, c) = text.trim_end_matches(is_inline_space).char_indices().next_back()?;
+    is_vulgar(c).then_some(at)
+}
+
 /// Spaces on one line, and at least one.
 fn is_space(gap: &str) -> bool {
     !gap.is_empty() && gap.chars().all(is_inline_space)
@@ -65,19 +76,15 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
     let prev = unit.checked_sub(1);
     let tail_start = prev.map_or(0, |p| toks[p].end as usize);
     let tail = &src[tail_start..toks[unit].start as usize];
-    let lead = tail.len() - tail.trim_start_matches(is_inline_space).len();
-    let mark = tail[lead..].trim_end_matches(is_inline_space);
-    if !mark.is_empty() {
-        let mut chars = mark.chars();
-        let (Some(c), None) = (chars.next(), chars.next()) else { return None };
-        if !is_vulgar(c) {
-            return None;
-        }
-        let whole = prev.filter(|&p| is_whole(word(p)));
+    if let Some(at) = vulgar_before(tail) {
+        let whole = prev.filter(|&p| is_whole(word(p)) && tail[..at].chars().all(is_inline_space));
         return Some(match whole {
             Some(p) => Amount { start: toks[p].start, first: p, fraction: true },
-            None => Amount { start: u32::try_from(tail_start + lead).ok()?, first: unit, fraction: true },
+            None => Amount { start: u32::try_from(tail_start + at).ok()?, first: unit, fraction: true },
         });
+    }
+    if !tail.chars().all(is_inline_space) {
+        return None;
     }
     let p = prev?;
     let plain = Amount { start: toks[p].start, first: p, fraction: has_decimal(word(p)) };
@@ -144,12 +151,13 @@ pub(super) fn unit_before_half(src: &str, toks: &[Span], last: usize) -> Option<
 /// Where the amount of a unit with a half after it starts: at its digit
 /// or written amount (`1 month and a half`, `a month and a half`, `un mes
 /// y medio`), or at the unit when it has none (`month and a half`).
-pub(super) fn halved_start(src: &str, toks: &[Span], unit: usize) -> u32 {
+pub(super) fn halved_amount(src: &str, toks: &[Span], unit: usize) -> Amount {
     let counted = unit.checked_sub(1).filter(|&p| {
         let gap = &src[toks[p].end as usize..toks[unit].start as usize];
         is_space(gap) && (is_number(&src[toks[p].range()]) || with_lowercase(&src[toks[p].range()], is_number_word))
     });
-    toks[counted.unwrap_or(unit)].start
+    let first = counted.unwrap_or(unit);
+    Amount { start: toks[first].start, first, fraction: true }
 }
 
 /// A word that ends a written amount and starts the length's unit:
@@ -158,15 +166,13 @@ fn is_unit_start(lower: &str) -> bool {
     super::refused_shifts::is_unit(lower) || matches!(lower, "business" | "working")
 }
 
-/// Whether the filter starts at a word right after a slash or a digit
-/// word, so it may start inside an amount.
+/// A denominator, the fraction of a mixed number, or the unit alone.
 fn may_start_inside(src: &str, filter: &QueryFilter) -> bool {
-    let before = src[..filter.span.start as usize].trim_end_matches([' ', '\t']);
-    matches!(filter.kind, FilterKind::Temporal(_)) && before.ends_with(|c: char| c == '/' || c.is_ascii_digit())
+    let before = src[..filter.span.start as usize].trim_end_matches(is_inline_space);
+    before.ends_with(|c: char| c == '/' || c.is_ascii_digit() || is_vulgar(c))
 }
 
-/// Drops the temporal filters that start inside a written amount and
-/// read only its last part as a length.
+/// Drop a time or quantity filter that reads only part of a fraction.
 pub(super) fn drop_cut_amounts(doc: &Document, filters: &mut Vec<QueryFilter>) {
     let src = doc.source();
     if !filters.iter().any(|f| may_start_inside(src, f)) {
@@ -181,7 +187,7 @@ pub(super) fn drop_cut_amounts(doc: &Document, filters: &mut Vec<QueryFilter>) {
         if toks.get(at).is_none_or(|t| t.start != f.span.start) {
             return true;
         }
-        let unit = (at + 1..toks.len().min(at + 3)).find(|&u| with_lowercase(&src[toks[u].range()], is_unit_start));
-        !unit.and_then(|u| amount_before(src, &toks, u)).is_some_and(|a| a.start < f.span.start)
+        let unit = (at..toks.len().min(at + 3)).find(|&u| with_lowercase(&src[toks[u].range()], is_unit_start));
+        !unit.and_then(|u| amount_before(src, &toks, u)).is_some_and(|a| a.fraction && a.start < f.span.start)
     });
 }
