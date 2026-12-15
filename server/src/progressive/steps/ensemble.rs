@@ -59,7 +59,7 @@ pub(super) fn resolve(
 }
 
 impl Voters {
-    pub(super) fn add(&self, mut builder: Builder, schema: &ExtractionSchema) -> Builder {
+    pub(super) fn add(&self, mut builder: Builder, schema: &ExtractionSchema, output: &'static str) -> Builder {
         let mut inputs = Vec::with_capacity(self.models.len());
         for (model, name) in self.models.iter().zip(INSTANCES) {
             builder = builder.step(GlinerStep::new(model.clone(), schema.clone(), name));
@@ -67,7 +67,7 @@ impl Voters {
         }
         builder.step(ConsensusEntityMerger::new(
             inputs,
-            Key::DEFAULT,
+            Key::named(output),
             EntityMergePolicy::Consensus { min_votes: self.quorum, overlap_rule: FilterRule::HighestScore },
         ))
     }

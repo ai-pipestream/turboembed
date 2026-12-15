@@ -191,7 +191,13 @@ states and no flag gives is an error naming it:
   BF16 widened exactly, and its `produced_by` names the source. The
   tensor names are found from the word embedding table, under any
   prefix a task class adds (`bert.`, `roberta.`, `model.`,
-  `deberta.`).
+  `deberta.`). Tied weights, two keys of a `pytorch_model.bin` over one
+  storage (a masked-LM decoder tied to the word embeddings), are
+  written once: an alias no tensor name reads is left out, and
+  `produced_by` names it and the key kept. A tie none of whose keys is
+  read keeps every key, each with its own bytes, as safetensors cannot
+  share them. `turbo-bundle torch-convert` and the sharded merge keep
+  every key, since they cannot know which one a bundle reads.
 - the licence from `--license`, or the model card's (`README.md` front
   matter) when the zoo knows it. A refused licence is refused. An
   unknown or unstated one makes the bundle `LicenseRef-RestrictedPublic`:

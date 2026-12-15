@@ -400,9 +400,9 @@ impl Transport for ByClass {
 struct ReadOnly(PathBuf);
 
 impl Transport for ReadOnly {
-    fn get(&self, url: &Url, _size: u64) -> Result<Vec<u8>, String> {
+    fn get(&self, _url: &Url, _size: u64) -> Result<Vec<u8>, String> {
         Err(format!(
-            "{url}: the data directory {} is read-only, so this server serves only the files it already holds",
+            "the data directory {} is read-only, so this server serves only the files it already holds",
             self.0.display()
         ))
     }
