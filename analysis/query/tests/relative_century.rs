@@ -160,3 +160,34 @@ fn a_numbered_century_keeps_its_number() {
         assert_eq!(got, vec![(surface.to_string(), QueryComparisonOp::Range, start, end)], "{query}: free {free:?}");
     }
 }
+
+/// `un` and `una` after `siglo` are articles and `Xxi` is no numeral, so
+/// the relative century stands: `el próximo siglo una nueva era` is the
+/// next century. A spelled ordinal is the century's number, as a cardinal
+/// is. Any other number after `siglo` stays with it even when it names no
+/// century (`XXXI`, `cuarenta`), as `el próximo siglo 31` does, so the
+/// relative word does not take `siglo` and leave the number over.
+#[test]
+fn only_a_number_after_siglo_holds_back_the_relative_century() {
+    use QueryComparisonOp::Range;
+    check(
+        &["es"],
+        &[
+            ("el próximo siglo una nueva era", "el próximo siglo", Range, years(2100, 2200)),
+            ("el próximo siglo un cambio", "el próximo siglo", Range, years(2100, 2200)),
+            ("el siglo pasado una guerra", "el siglo pasado", Range, years(1900, 2000)),
+            ("el próximo siglo Xxi", "el próximo siglo", Range, years(2100, 2200)),
+            ("el próximo siglo civil", "el próximo siglo", Range, years(2100, 2200)),
+            ("el próximo siglo vigésimo primero", "siglo vigésimo primero", Range, years(2000, 2100)),
+            ("este siglo vigésimo", "siglo vigésimo", Range, years(1900, 2000)),
+            ("el siglo vigésimo primero", "siglo vigésimo primero", Range, years(2000, 2100)),
+            ("el próximo siglo quinto", "siglo quinto", Range, years(400, 500)),
+        ],
+    );
+    let analyzer = analyzer("es");
+    for query in ["el próximo siglo XXXI", "el próximo siglo 31", "el próximo siglo cuarenta", "el próximo siglo cero"]
+    {
+        let (got, free) = temporal(&analyzer, query);
+        assert!(got.is_empty(), "{query}: got {got:?} free {free:?}");
+    }
+}

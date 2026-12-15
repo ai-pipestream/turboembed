@@ -320,17 +320,22 @@ pub(super) fn b_century_roman(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     one_case.then(|| century(c, term(v.last()?).0))?
 }
 
-/// `el próximo siglo`, `este mes`. Before a century's number the number
-/// reads with `siglo` instead: `el próximo siglo XXI` and `el próximo
-/// siglo veintiuno` are the 21st century.
+/// `el próximo siglo`, `este mes`. Before a number the number reads with
+/// `siglo` instead: `el próximo siglo XXI`, `el próximo siglo veintiuno`
+/// and `el próximo siglo vigésimo primero` are the 21st century, and
+/// `el próximo siglo 31` or `XXXI` reads nothing. `un` and `una` there
+/// are articles, and `Xxi` is no numeral, as in `b_century_roman`: `el
+/// próximo siglo una nueva era` is the next century.
 pub(super) fn b_period_rel(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    use crate::lang::es::{ORD_HUND, ORD_TENS, ORD_WORD, counts};
     let numbered = |a: usize| {
-        let w = c.word(a);
-        // The spelled numbers `siglo` reads (`period_century_spelled`).
-        use crate::lang::es::{TEEN, TENS, UNIT as NUM_UNIT};
-        let number_word = |d| [NUM_UNIT, TEEN, TENS].contains(&d);
-        SPANISH_TIMES.lexicon().lookup(w).iter().any(|e| e.dim == ROMAN || number_word(e.dim))
-            || (!w.is_empty() && w.bytes().all(|b| b.is_ascii_digit()))
+        let (w, raw) = (c.word(a), c.raw(a));
+        // A lowercase word needs the lexicon: `civil` is no numeral.
+        let roman = (!raw.is_empty() && raw.bytes().all(|b| b"IVXLCDM".contains(&b)))
+            || (raw.bytes().all(|b| b.is_ascii_lowercase())
+                && SPANISH_TIMES.lexicon().lookup(w).iter().any(|e| e.dim == ROMAN));
+        let ordinal = [ORD_WORD, ORD_TENS, ORD_HUND].iter().any(|&d| number_word(c, a, d));
+        roman || ordinal || (counts(c, a) && !matches!(w, "un" | "una"))
     };
     if term(v.last()?).0 == words::unit(words::YEAR, 100) && c.after().is_some_and(numbered) {
         return None;

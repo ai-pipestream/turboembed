@@ -1111,7 +1111,11 @@ reference, `this century` is 2000-01-01 up to 2100-01-01, as `the 21st
 century` is. `Siglo`, `century` and `eeuw` are units like `decade`, so
 `a century ago` is the day 100 years back and `the last 2 centuries` the
 200 years up to the reference. A number after `siglo` stays with it:
-`el próximo siglo XXI` is the 21st century.
+`el próximo siglo XXI`, `el próximo siglo veintiuno` and `el próximo
+siglo vigésimo primero` are the 21st century, and `el próximo siglo 31`,
+`XXXI` or `cuarenta` reads nothing rather than the next century with the
+number left over. `Un` and `una` there are articles and `Xxi` is no
+numeral, so `el próximo siglo una nueva era` is the next century.
 
 `El próximo día hábil` and `el siguiente día laborable` name the first
 weekday after the reference date. With a Friday reference they name
