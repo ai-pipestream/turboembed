@@ -256,6 +256,7 @@ twice; `TURBO_KSERVE_MODELS` lists every model in one.
 | `TURBO_KSERVE_SINK_TYPED_VIEW` | `--sink-typed-view` |
 | `TURBO_KSERVE_SINK_SEARCH_PROJECTION` | `--sink-search-projection` (a switch, as `--sink-documents`) |
 | `TURBO_KSERVE_SINK_SEARCH_QUALITY` | `--sink-search-quality` (a switch, as `--sink-documents`) |
+| `TURBO_KSERVE_SINK_SEARCH_QUALITY_LANGUAGE` | `--sink-search-quality-language` |
 | `TURBO_KSERVE_CATALOG_DIR` | `--catalog-dir` |
 | `TURBO_KSERVE_CATALOG_INDEX` | `--catalog-index` |
 | `TURBO_KSERVE_CATALOG_STORE` | `--catalog-store` |
@@ -304,14 +305,22 @@ kill -HUP "$(pidof turbo-kserve)"
   directory of its own and point the file, or a link, at it.
 - **Load, warm, swap.** Each new load is made beside what serves, and
   each of its sessions runs one short pass, so first-run setup happens
-  before any request and a bundle that loads but cannot run is refused.
+  before any request and a model that loads but cannot run is refused. A
+  GLiNER or GLiNER2 package runs one short input as a call does, its
+  encoder on each of its encoder sessions once and its heads over the
+  last run's states; a failure names the call `gliner_warm` or
+  `gliner2_warm` and keeps the library's `turbo-code` for a failed
+  encoder run (a package whose `max_seq` holds no input is refused with
+  `TURBO_E_CAPACITY`, as a served call over that limit is). The heads get
+  the threshold a served call gives them, so a device's candidate
+  compaction is set up too.
   Then every change is swapped in at once. A request that already holds
   a replaced or dropped load, a batch it gathered included, finishes on
   it, and its sessions are released after the last of them; requests
   after the swap reach the new load. `ServerReady` and the health service
   stay `SERVING` throughout, and a replaced model keeps its metrics
-  series ([metrics.md](metrics.md)), so its counters carry on. GLiNER and
-  relation packages are loaded, not warmed.
+  series ([metrics.md](metrics.md)), so its counters carry on. The
+  warming passes are counted in no series.
 - **All or nothing.** A file that does not read, a failed load or warm, a
   profile that does not pass against the models the file would serve
   (grpc-analysis.md, Configured profiles), or a served list that a
@@ -561,12 +570,13 @@ turbo-kserve --listen 0.0.0.0:8001 --model bundle=/models/e5,device=cuda:0,sessi
 | `preferred_batch_sizes=A:B:C` | Row counts a batch of several calls is cut to: the batch runs as soon as it reaches the largest, and is cut to the largest size its whole calls come to. Rows left under the smallest size when the delay ends still run. A size over the session's `max_batch` is never formed. | Any size up to the session's `max_batch`. |
 | `max_queued_rows=N` | The most rows that wait at once, across the model's lanes. A call past it is refused at once with `UNAVAILABLE` (`TURBO_E_BUSY`), like a full session queue. Rows of a call nobody waits for any more (its deadline passed, or its caller went away) are given up before a call is refused for them. Never under one session's `max_batch`. | 1024. |
 
-What joins a batch: embedding calls that give `texts`, and rerank
-calls, on the same model, in the same priority lane, with the same
-parameters. Calls with token rows (`ids` and `mask`), calls with their
-own `int8_ranges`, calls that name a code output (`vectors_int8`,
-`vectors_ubinary`), extractive QA and every other RPC run as they do
-without batching. A model whose sessions take one row is never batched,
+What joins a batch: embedding calls that give `texts` (including calls
+that name `vectors_int8` or `vectors_ubinary`, which join the F32 batch
+of their options and code their own rows from the shared result), and
+rerank calls, on the same model, in the same priority lane, with the
+same parameters. Calls with token rows (`ids` and `mask`), single-output
+calls carrying `int8_ranges` (`QUANTIZE_INT8`), extractive QA and every
+other RPC run as they do without batching. A model whose sessions take one row is never batched,
 and no batch holds more rows than the session's `max_batch`. That is the
 bound on a fixed-shape device (the NPU, Hailo) too: its session takes
 the rows it was made for and no more, and `preferred_batch_sizes` names
@@ -575,13 +585,13 @@ the sizes to form under that.
 The rules a batch keeps:
 
 - **The answer is the call's own.** Each call gets its rows of the
-  shared result, with its own `batch`, `bytes`, `truncated_rows`,
-  `empty_rows`, `zero_rows` and query token counts, and its vectors or
-  scores are bit for bit what the call gets alone on the same session.
-  Only `h2d_bytes`, `d2h_bytes`, `host_allocs` and `device_allocs`
-  describe the shared forward pass instead of the call. A batched answer
-  owns a copy of its bytes, so the session goes back to its pool as soon
-  as the pass is read.
+  shared result, with its own `batch`, `bytes`, `input_tokens`,
+  `truncated_rows`, `empty_rows`, `zero_rows` and query token counts,
+  and its vectors or scores are bit for bit what the call gets alone on
+  the same session. Only `h2d_bytes`, `d2h_bytes`, `host_allocs` and
+  `device_allocs` describe the shared forward pass instead of the call.
+  A batched answer owns a copy of its bytes, so the session goes back to
+  its pool as soon as the pass is read.
 - **A deadline wins over the delay.** A queued call whose `grpc-timeout`
   falls inside the delay ends the wait: its batch asks for a session at
   once. A call that runs out of time while queued is refused on time and

@@ -85,6 +85,19 @@ final class BatchSupport {
                 String modelName,
                 Integer configuredMaxBatch) {
             requirePositiveWhenGiven(configuredMaxBatch, "maxBatch");
+            if (session != null) {
+                // The shape is known here, so a bad read or a stated limit wider than it
+                // refuses at construction instead of at the first wide call.
+                int sessionMaxBatch = session.sessionMaxBatch();
+                if (sessionMaxBatch <= 0) {
+                    throw new IllegalStateException(
+                            "session sessionMaxBatch must be positive, got " + sessionMaxBatch);
+                }
+                if (configuredMaxBatch != null && configuredMaxBatch > sessionMaxBatch) {
+                    throw new IllegalArgumentException(
+                            "maxBatch " + configuredMaxBatch + " is over the session's max_batch " + sessionMaxBatch);
+                }
+            }
             this.session = session;
             this.stub = stub;
             this.modelName = modelName;

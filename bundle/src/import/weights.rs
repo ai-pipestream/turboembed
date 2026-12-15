@@ -6,6 +6,12 @@
 //! recipe's `to` carries it. Anything else is written again: every F16
 //! and BF16 tensor widened to F32, which is exact, the rest as stored, in
 //! the canonical sorted form torch-convert writes.
+//!
+//! Tied weights, two keys of a `torch.save` checkpoint over one storage
+//! (an input embedding and the output layer tied to it), are written once:
+//! [`untied`] leaves out each alias the bundle's tensor names never read,
+//! once they are known. Safetensors refuses overlapping tensors, so the
+//! alias would otherwise take the tie's bytes a second time.
 
 use std::collections::BTreeMap;
 
@@ -34,6 +40,8 @@ pub struct Weights {
     /// An F16 or BF16 tensor was widened to F32.
     pub widened: bool,
     pub tensors: Tensors,
+    /// The keys that shared one storage in the checkpoint (`torch::ties`).
+    pub tied: Vec<Vec<String>>,
 }
 
 /// Find, read and write the checkpoint's weights.
@@ -54,7 +62,7 @@ pub fn load(dir: &Dir) -> Result<Weights> {
         let tensors = listing(file.iter().map(|(n, t)| (n, t.dtype, t.shape.clone())));
         if padded.is_none() && !tensors.values().any(|(d, _)| narrow(*d)) {
             drop(file);
-            return Ok(Weights { source, bytes: raw, carried: true, widened: false, tensors });
+            return Ok(Weights { source, bytes: raw, carried: true, widened: false, tensors, tied: Vec::new() });
         }
         let all = file
             .iter()
@@ -63,7 +71,7 @@ pub fn load(dir: &Dir) -> Result<Weights> {
                 (n.to_owned(), Tensor { dtype: t.dtype, shape, data: t.data })
             })
             .collect();
-        return written(source, &all);
+        return written(source, &all, Vec::new());
     }
     if source.ends_with(".index.json") {
         // Each shard is read once, through `dir`, so the provenance names
@@ -71,7 +79,7 @@ pub fn load(dir: &Dir) -> Result<Weights> {
         let merged = torch::merge_shards(&source, &raw, |s| {
             dir.bytes(s)?.ok_or_else(|| format!("{source}: shard {s} is missing"))
         })?;
-        let file = safetensors::File::parse(&source, &merged).map_err(|e| e.message)?;
+        let file = safetensors::File::parse(&source, &merged.bytes).map_err(|e| e.message)?;
         let all = file
             .iter()
             .map(|(n, t)| {
@@ -79,10 +87,37 @@ pub fn load(dir: &Dir) -> Result<Weights> {
                 (n.to_owned(), Tensor { dtype: t.dtype, shape, data: t.data })
             })
             .collect();
-        return written(source, &all);
+        return written(source, &all, merged.tied);
     }
     let all = torch::read(&raw).map_err(|e| format!("{source}: {e}"))?;
-    written(source, &all)
+    let tied = torch::ties(&all);
+    written(source, &all, tied)
+}
+
+/// `w` with each tied alias `names` (the bundle's tensor names) never
+/// reads left out, and the aliases left out, each with the key kept. A
+/// tie none of whose keys is read keeps every key.
+pub fn untied(w: Weights, names: &Value) -> Result<(Weights, Vec<(String, String)>)> {
+    let read = |k: &str| names.as_object().is_some_and(|n| n.values().any(|v| super::covers(v, k)));
+    let mut left_out = Vec::new();
+    for group in &w.tied {
+        let Some(kept) = group.iter().find(|k| read(k)) else { continue };
+        left_out.extend(group.iter().filter(|k| !read(k)).map(|k| (k.clone(), kept.clone())));
+    }
+    if left_out.is_empty() {
+        return Ok((w, left_out));
+    }
+    let file = safetensors::File::parse(&w.source, &w.bytes).map_err(|e| e.message)?;
+    let all = file
+        .iter()
+        .filter(|(n, _)| !left_out.iter().any(|(k, _)| k == n))
+        .map(|(n, t)| {
+            let shape = t.shape.iter().map(|&d| d as usize).collect();
+            (n.to_owned(), Tensor { dtype: t.dtype, shape, data: t.data })
+        })
+        .collect();
+    let again = written(w.source.clone(), &all, Vec::new())?;
+    Ok((Weights { widened: w.widened, ..again }, left_out))
 }
 
 /// `raw` with its header padded with spaces to a multiple of 8 bytes, or
@@ -112,7 +147,7 @@ fn listing<'a>(it: impl Iterator<Item = (&'a str, Dtype, Vec<u64>)>) -> Tensors 
 
 /// The tensors as one canonical sorted safetensors file, F16 and BF16
 /// widened to F32.
-fn written(source: String, all: &BTreeMap<String, Tensor<'_>>) -> Result<Weights> {
+fn written(source: String, all: &BTreeMap<String, Tensor<'_>>, tied: Vec<Vec<String>>) -> Result<Weights> {
     let mut header = BTreeMap::<String, Value>::new();
     let mut values = Vec::new();
     let mut widened = false;
@@ -150,12 +185,13 @@ fn written(source: String, all: &BTreeMap<String, Tensor<'_>>) -> Result<Weights
     let mut bytes = (h.len() as u64).to_le_bytes().to_vec();
     bytes.extend(h);
     bytes.extend(values);
-    Ok(Weights { source, bytes, carried: false, widened, tensors })
+    Ok(Weights { source, bytes, carried: false, widened, tensors, tied })
 }
 
 /// Each family's tensor roles and the names upstream gives them, after
-/// the prefix a task class adds (`bert.`, `roberta.`, `model.`). The first
-/// is the word embedding table, which finds the prefix.
+/// the prefix a task class adds (`bert.`, `roberta.`, `model.`,
+/// `deberta.`). The first is the word embedding table, which finds the
+/// prefix.
 const BERT: &[(&str, &str)] = &[
     ("word_embeddings", "embeddings.word_embeddings.weight"),
     ("position_embeddings", "embeddings.position_embeddings.weight"),
@@ -218,6 +254,7 @@ pub fn tensor_names(arch: &Value, tensors: &Tensors) -> Result<Value> {
         "FAMILY_BERT" | "FAMILY_ROBERTA" => BERT,
         "FAMILY_MODERNBERT" => MODERNBERT,
         "FAMILY_NOMIC_BERT" => NOMIC,
+        "FAMILY_DEBERTA_V2" => crate::deberta::TENSOR_ROLES,
         f => return Err(format!("no tensor names are known for {f}")),
     };
     let layers = arch["layers"].as_u64().ok_or("architecture.layers: missing")?;
@@ -295,7 +332,7 @@ mod tests {
             ("b".to_owned(), Tensor { dtype: Dtype::Bf16, shape: vec![2], data: &b }),
             ("c".to_owned(), Tensor { dtype: Dtype::I64, shape: vec![2], data: &i }),
         ]);
-        let w = written("x".into(), &all).unwrap();
+        let w = written("x".into(), &all, Vec::new()).unwrap();
         assert!(w.widened && !w.carried);
         let f = safetensors::File::parse("w", &w.bytes).unwrap();
         assert_eq!(f.get("a", Dtype::F32, 1).unwrap().f32s(), vec![1.5, -2.25]);

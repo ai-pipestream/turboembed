@@ -22,6 +22,8 @@
 
 #include <cuda_runtime.h>
 
+#include <math_constants.h>
+
 #include "kernels.h"
 
 namespace turbo_span_heads {
@@ -132,7 +134,7 @@ __device__ inline float dev_sigmoid(float x) {
     return e / (1.0f + e);
 }
 
-__global__ inline void check_finite_f32(const float *__restrict__ data, size_t n, uint32_t *__restrict__ bad_flag,
+__global__ static void check_finite_f32(const float *__restrict__ data, size_t n, uint32_t *__restrict__ bad_flag,
                                         uint32_t bit) {
     const size_t stride = (size_t)blockDim.x * gridDim.x;
     for (size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x; i < n; i += stride) {
@@ -140,8 +142,8 @@ __global__ inline void check_finite_f32(const float *__restrict__ data, size_t n
     }
 }
 
-inline cudaError_t launch_check_finite(const float *data, size_t n, uint32_t *bad_flag, uint32_t bit,
-                                       cudaStream_t st) {
+static inline cudaError_t launch_check_finite(const float *data, size_t n, uint32_t *bad_flag, uint32_t bit,
+                                              cudaStream_t st) {
     if (n == 0) return cudaSuccess;
     const unsigned blocks = (unsigned)std::min<size_t>((n + 255) / 256, 1024);
     check_finite_f32<<<blocks, 256, 0, st>>>(data, n, bad_flag, bit);
@@ -268,7 +270,7 @@ inline cudaError_t launch_gemm(const float *a, const float *b, const float *bias
  * 256 threads = 8 warps = 8 hidden units per block, 64 blocks at H=256 and 96
  * blocks at H=384 across all GPU SMs). Uses 128-bit `float4` loads over `u_hh`
  * (resident in L2 cache) and shared-memory broadcast of `state_in[0..H]`. */
-__global__ __launch_bounds__(256) inline void bilstm_step_fast(const float *__restrict__ proj,
+__global__ __launch_bounds__(256) static void bilstm_step_fast(const float *__restrict__ proj,
                                                                const float *__restrict__ u_hh,
                                                                const float *__restrict__ state_in,
                                                                float *__restrict__ state_out, float *__restrict__ cell,
@@ -351,9 +353,9 @@ __global__ __launch_bounds__(256) inline void bilstm_step_fast(const float *__re
     }
 }
 
-inline cudaError_t launch_bilstm_seq(const float *x, const float *w_ih, const float *u_hh, const float *bias,
-                                     float *proj_scratch, float *state_scratch, float *out, int32_t n, int32_t H,
-                                     uint32_t *bad_flag, uint32_t bad_bit, cudaStream_t st) {
+static inline cudaError_t launch_bilstm_seq(const float *x, const float *w_ih, const float *u_hh, const float *bias,
+                                            float *proj_scratch, float *state_scratch, float *out, int32_t n, int32_t H,
+                                            uint32_t *bad_flag, uint32_t bad_bit, cudaStream_t st) {
     if (n <= 0) return cudaSuccess;
     cudaError_t e = launch_gemm<false>(x, w_ih, bias, proj_scratch, n, 8 * H, 2 * H, bad_flag, bad_bit, st);
     if (e != cudaSuccess) return e;
