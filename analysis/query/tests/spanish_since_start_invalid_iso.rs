@@ -2,9 +2,8 @@
 //! 2026-13-01` and `a partir de 2026-13-01` name month 13, which never
 //! resolves, so both paths read nothing, as they do without the cue and
 //! as English already does. The look-back reaches the cue through
-//! `de`/`del` and the articles. Valid dates, partial dates, lenient
-//! day-grain points, clocks, ranges, and the plain malformed readings
-//! are unchanged.
+//! `de`/`del` and the articles. A document can contain an impossible
+//! day. Only a resolvable date supplies a query bound.
 
 use turbo_analysis::ViewId;
 use turbo_analysis_layers::{Date, DateTime};
@@ -54,16 +53,26 @@ fn a_since_or_start_cue_does_not_rescue_a_fully_invalid_iso_date() {
 }
 
 #[test]
+fn an_impossible_start_cannot_bind_the_query_but_keeps_a_valid_end() {
+    for (text, expected) in
+        [("desde 2026-02-30", vec![]), ("desde 2026-02-30 hasta 2026-03-01", vec!["hasta 2026-03-01"])]
+    {
+        assert_eq!(document(text), [text]);
+        let (filters, free) = query(text);
+        assert_eq!(filters, expected, "{text}");
+        assert_eq!(free, "2026 02 30", "{text}");
+    }
+}
+
+#[test]
 fn since_start_controls_keep_their_readings() {
     for text in [
         "desde 2026-12-01",
         "a partir de 2026-12-01",
         "desde 2026",
         "desde el 15 de agosto",
-        "desde 2026-02-30",
         "desde las 3",
         "desde 2026-12-01 hasta 2027-01-01",
-        "desde 2026-02-30 hasta 2026-03-01",
     ] {
         let doc = document(text);
         assert_eq!(doc, vec![text.to_owned()], "document {text}");

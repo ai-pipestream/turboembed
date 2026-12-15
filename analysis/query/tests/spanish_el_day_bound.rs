@@ -56,6 +56,9 @@ fn el_and_a_bare_number_is_no_clock() {
             "Desde El 15",
             "desde el quince",
             "desde el 15 hasta el 20",
+            "desde el 15 hasta 20",
+            "el 15 hasta 20",
+            "del 15 hasta 20",
             "entre el 15 y el 20",
             "de el 15 a el 20",
         ] {
@@ -76,6 +79,7 @@ fn la_and_las_still_name_the_hour() {
             ("desde las 15", QueryComparisonOp::Gte, Some(clock(15)), None),
             ("desde la 1", QueryComparisonOp::Gte, Some(clock(1)), None),
             ("hasta las 15", QueryComparisonOp::Lt, None, Some(clock(15))),
+            ("15 hasta las 20", QueryComparisonOp::Range, Some(clock(15)), Some(clock(20))),
             ("desde las 15 hasta las 20", QueryComparisonOp::Range, Some(clock(15)), Some(clock(20))),
         ] {
             let (rows, free) = rows(&analyzer, query);
@@ -95,5 +99,35 @@ fn a_day_with_its_month_is_a_bound() {
             (vec![("desde el 15 de julio".to_owned(), QueryComparisonOp::Gte, Some(day("2026-07-15")), None)], ""),
             "{language}"
         );
+    }
+}
+
+#[test]
+fn noon_with_el_is_a_clock_range_endpoint() {
+    for language in ["es", "en", "nl"] {
+        let analyzer = analyzer(language);
+        for (query, start, end) in
+            [("desde el mediodía hasta las 15", 12, 15), ("desde las 9 hasta el mediodía", 9, 12)]
+        {
+            let (rows, free) = rows(&analyzer, query);
+            assert_eq!(
+                (rows, free.as_str()),
+                (vec![(query.to_owned(), QueryComparisonOp::Range, Some(clock(start)), Some(clock(end)))], ""),
+                "{language} {query}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_mixed_range_keeps_only_the_explicit_clock_bound() {
+    for language in ["es", "en", "nl"] {
+        let analyzer = analyzer(language);
+        for query in ["el 15 hasta las 20", "desde el 15 hasta las 20", "los 15 hasta las 20", "del 15 hasta las 20"] {
+            let (filters, free) = rows(&analyzer, query);
+            let upper = ("hasta las 20".to_owned(), QueryComparisonOp::Lt, None, Some(clock(20)));
+            assert_eq!(filters, [upper], "{language} {query}");
+            assert!(free.split_whitespace().any(|word| word == "15"), "{language} {query}: {free}");
+        }
     }
 }

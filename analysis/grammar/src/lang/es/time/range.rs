@@ -14,14 +14,14 @@ use crate::time::spec::{DateSpec, TimeValue, YearRef};
 use crate::value::Value;
 
 use super::{
-    ADPOINT, AMOUNT, ART, ATPOINT, BARE, CLOCK, DATE, DE, DIG, DPOINT, DT, DTP, DUR, HOL, LRANGE, MDAY, MODED, MONTH,
-    MONTHD, PARTD, PERIOD, RANGE, RELW, TO, TPOINT, TRANGE, UNIT, YEAR,
+    ADPOINT, AMOUNT, ART, ATPOINT, BARE, CLOCK, DATE, DE, DIG, DPOINT, DT, DTP, DUR, HOL, HOUR_ART, LRANGE, MDAY,
+    MODED, MONTH, MONTHD, PARTD, PERIOD, RANGE, RELW, SHIFT_LENGTH, TO, TPOINT, TRANGE, UNIT, YEAR,
 };
 
 mod hour_bounds;
 
 pub(super) use hour_bounds::both_hour_bounds;
-use hour_bounds::{b_hour_bound, b_lrange, b_trange, hour_article, unit_follows};
+use hour_bounds::{b_hour_bound, b_lrange, b_trange, unit_follows};
 
 /// Whether a promoting cue fronts a range over a fully invalid ISO
 /// date: an approximate cue (`cerca de`, `alrededor de`) or a
@@ -176,8 +176,18 @@ const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item],
     r(name, dim, 0, items, build)
 }
 
-const NO_LESS_AFTER: &[Item] =
-    &[word("no"), opt_glued_word("-"), word("menos"), word("de"), node(DUR), word("despues"), node(DE), node(ADPOINT)];
+const NO_LESS_AFTER: &[Item] = &[
+    word("no"),
+    opt_glued_word("-"),
+    word("menos"),
+    word("de"),
+    node(SHIFT_LENGTH),
+    word("despues"),
+    node(DE),
+    node(ADPOINT),
+];
+const MENOS_DE_ANTES: &[Item] =
+    &[word("menos"), word("de"), node(SHIFT_LENGTH), word("antes"), node(DE), node(ADPOINT)];
 const COMENZANDO: &[Item] = &[word("comenzando"), opt_word("el"), node(ADPOINT)];
 const EMPEZANDO: &[Item] = &[word("empezando"), opt_word("el"), node(ADPOINT)];
 
@@ -188,9 +198,13 @@ const fn starting_rules(build: Build) -> [Rule; 2] {
 const COMPAT_STARTING: [Rule; 2] = starting_rules(en::b_after);
 const QUERY_STARTING: [Rule; 2] = starting_rules(en::b_since);
 
-/// Keep rule order identical for both consumers; only the starting builders differ.
+/// Keep rule order identical for both consumers; only the starting builders and `hasta` differ.
 pub(super) fn rule_parts(query: bool) -> [&'static [Rule]; 3] {
-    [BEFORE_STARTING, if query { &QUERY_STARTING } else { &COMPAT_STARTING }, AFTER_STARTING]
+    static UNTIL: std::sync::OnceLock<Vec<Rule>> = std::sync::OnceLock::new();
+    let until = || crate::lang::rebuild_rules(&UNTIL, BEFORE_STARTING, &[("moded_hasta", en::b_until_period)]);
+    let (before, starting) =
+        if query { (until(), &QUERY_STARTING[..]) } else { (BEFORE_STARTING, &COMPAT_STARTING[..]) };
+    [before, starting, AFTER_STARTING]
 }
 
 static BEFORE_STARTING: &[Rule] = &[
@@ -210,14 +224,25 @@ static BEFORE_STARTING: &[Rule] = &[
     rr("dpoint_partd", DPOINT, &[node(PARTD)], en::b_point),
     rr("dpoint_edge", DPOINT, &[node(MODED)], en::b_edge_point),
     rr("tpoint_clock", TPOINT, &[node(CLOCK)], en::b_tpoint),
-    rr("tpoint_bare", TPOINT, &[node(BARE)], |v, c| (!unit_follows(c)).then(|| en::b_tpoint(v, c))?),
+    // A shorter range must not skip the article in "el 15 hasta las 20".
+    rr("tpoint_bare", TPOINT, &[node(BARE)], |v, c| {
+        if c.before().is_some_and(|i| matches!(c.word(i), "el" | "los" | "del" | "al")) || unit_follows(c) {
+            return None;
+        }
+        en::b_tpoint(v, c)
+    }),
     rr("adpoint", ADPOINT, &[node(DPOINT)], en::b_point),
     rr("adpoint_art", ADPOINT, &[node(ART), node(DPOINT)], |v, c| en::b_point(&v[1..], c)),
-    rr("adpoint_art_bare", ADPOINT, &[node(ART), node(BARE)], |v, c| {
-        (hour_article(c) && !unit_follows(c)).then(|| en::b_point(&v[1..], c))?
+    rr("adpoint_art_bare", ADPOINT, &[node(HOUR_ART), node(BARE)], |v, c| {
+        (!unit_follows(c)).then(|| en::b_point(&v[1..], c))?
     }),
     rr("atpoint", ATPOINT, &[node(TPOINT)], en::b_tpoint),
-    rr("atpoint_art", ATPOINT, &[node(ART), node(TPOINT)], |v, c| hour_article(c).then(|| en::b_tpoint(&v[1..], c))?),
+    // A named clock can take a masculine article (el mediodía). Only a
+    // bare number needs la or las to identify it as an hour.
+    rr("atpoint_art_clock", ATPOINT, &[node(ART), node(CLOCK)], |v, c| en::b_tpoint(&v[1..], c)),
+    rr("atpoint_art_bare", ATPOINT, &[node(HOUR_ART), node(BARE)], |v, c| {
+        (!unit_follows(c)).then(|| en::b_tpoint(&v[1..], c))?
+    }),
     rr("atpoint_hora", ATPOINT, &[node(ART), node(DIG), word("hora")], b_hour_bound),
     rr("atpoint_horas", ATPOINT, &[node(ART), node(DIG), word("horas")], b_hour_bound),
     rr("atpoint_h", ATPOINT, &[node(ART), node(DIG), word("h")], b_hour_bound),
@@ -324,25 +349,38 @@ static BEFORE_STARTING: &[Rule] = &[
     rr(
         "moded_more_after",
         MODED,
-        &[word("mas"), word("de"), node(DUR), word("despues"), node(DE), node(ADPOINT)],
+        &[word("mas"), word("de"), node(SHIFT_LENGTH), word("despues"), node(DE), node(ADPOINT)],
+        en::b_more_after,
+    ),
+    rr(
+        "moded_more_from",
+        MODED,
+        &[word("mas"), word("de"), node(SHIFT_LENGTH), word("a"), word("partir"), node(DE), node(ADPOINT)],
         en::b_more_after,
     ),
     rr(
         "moded_more_before",
         MODED,
-        &[word("mas"), word("de"), node(DUR), word("antes"), node(DE), node(ADPOINT)],
+        &[word("mas"), word("de"), node(SHIFT_LENGTH), word("antes"), node(DE), node(ADPOINT)],
         en::b_more_before,
     ),
     rr(
         "range_less_after",
         RANGE,
-        &[word("menos"), word("de"), node(DUR), word("despues"), node(DE), node(ADPOINT)],
+        &[word("menos"), word("de"), node(SHIFT_LENGTH), word("despues"), node(DE), node(ADPOINT)],
+        en::b_less_after,
+    ),
+    rr(
+        "range_less_from",
+        RANGE,
+        &[word("menos"), word("de"), node(SHIFT_LENGTH), word("a"), word("partir"), node(DE), node(ADPOINT)],
         en::b_less_after,
     ),
     rr("moded_posterior", MODED, &[word("posterior"), node(DE), node(ADPOINT)], en::b_after),
     rr("moded_posterior_a", MODED, &[word("posterior"), word("a"), node(ADPOINT)], en::b_after),
     rr("moded_posterior_al", MODED, &[word("posterior"), word("al"), node(ADPOINT)], en::b_after),
     rr("moded_anterior_al", MODED, &[word("anterior"), word("al"), node(ADPOINT)], en::b_before),
+    rr("range_less_before", RANGE, MENOS_DE_ANTES, en::b_less_before),
     rr("moded_mas_tarde_de", MODED, &[word("mas"), word("tarde"), node(DE), node(ADPOINT)], b_later_or_after),
     rr("moded_mas_tarde_que", MODED, &[word("mas"), word("tarde"), word("que"), node(ADPOINT)], en::b_after),
     rr("moded_desde", MODED, &[word("desde"), node(ADPOINT)], en::b_since),
@@ -378,26 +416,26 @@ static AFTER_STARTING: &[Rule] = &[
     rr("moded_gt_art", MODED, &[word(">"), node(ART), node(DPOINT)], |v, c| signed_bound(v, c, en::b_after)),
     rr("moded_lt", MODED, &[word("<"), node(DPOINT)], |v, c| signed_bound(v, c, en::b_before)),
     rr("moded_lt_art", MODED, &[word("<"), node(ART), node(DPOINT)], |v, c| signed_bound(v, c, en::b_before)),
-    rr("moded_ge_art_bare", MODED, &[word(">"), word("="), node(ART), node(BARE)], |v, c| {
+    rr("moded_ge_art_bare", MODED, &[word(">"), word("="), node(HOUR_ART), node(BARE)], |v, c| {
         signed_bare(v, c, 2, en::b_since)
     }),
-    rr("moded_ge_sym_art_bare", MODED, &[word("\u{2265}"), node(ART), node(BARE)], |v, c| {
+    rr("moded_ge_sym_art_bare", MODED, &[word("\u{2265}"), node(HOUR_ART), node(BARE)], |v, c| {
         signed_bare(v, c, 1, en::b_since)
     }),
-    rr("moded_ge_slant_art_bare", MODED, &[word("\u{2a7e}"), node(ART), node(BARE)], |v, c| {
+    rr("moded_ge_slant_art_bare", MODED, &[word("\u{2a7e}"), node(HOUR_ART), node(BARE)], |v, c| {
         signed_bare(v, c, 1, en::b_since)
     }),
-    rr("moded_le_art_bare", MODED, &[word("<"), word("="), node(ART), node(BARE)], |v, c| {
+    rr("moded_le_art_bare", MODED, &[word("<"), word("="), node(HOUR_ART), node(BARE)], |v, c| {
         signed_bare(v, c, 2, en::b_until)
     }),
-    rr("moded_le_sym_art_bare", MODED, &[word("\u{2264}"), node(ART), node(BARE)], |v, c| {
+    rr("moded_le_sym_art_bare", MODED, &[word("\u{2264}"), node(HOUR_ART), node(BARE)], |v, c| {
         signed_bare(v, c, 1, en::b_until)
     }),
-    rr("moded_le_slant_art_bare", MODED, &[word("\u{2a7d}"), node(ART), node(BARE)], |v, c| {
+    rr("moded_le_slant_art_bare", MODED, &[word("\u{2a7d}"), node(HOUR_ART), node(BARE)], |v, c| {
         signed_bare(v, c, 1, en::b_until)
     }),
-    rr("moded_gt_art_bare", MODED, &[word(">"), node(ART), node(BARE)], |v, c| signed_bare(v, c, 1, en::b_after)),
-    rr("moded_lt_art_bare", MODED, &[word("<"), node(ART), node(BARE)], |v, c| signed_bare(v, c, 1, en::b_before)),
+    rr("moded_gt_art_bare", MODED, &[word(">"), node(HOUR_ART), node(BARE)], |v, c| signed_bare(v, c, 1, en::b_after)),
+    rr("moded_lt_art_bare", MODED, &[word("<"), node(HOUR_ART), node(BARE)], |v, c| signed_bare(v, c, 1, en::b_before)),
     rr("moded_y_mas_tarde", MODED, &[node(DPOINT), word("y"), word("mas"), word("tarde")], en::b_since_after),
     rr("moded_o_mas_tarde", MODED, &[node(DPOINT), word("o"), word("mas"), word("tarde")], en::b_since_after),
     rr("moded_y_despues", MODED, &[node(DPOINT), word("y"), word("despues")], en::b_since_after),

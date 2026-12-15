@@ -28,7 +28,7 @@ pub(crate) static RULES: &[Rule] = &[
     // A day and a month.
     rr("month_abbr_dot", MONTH, &[node(MONTH), glued_word(".")], b_abbr_dot),
     rr("weekday_abbr_dot", WEEKDAY, &[node(WEEKDAY), glued_word(".")], b_abbr_dot),
-    rr("md_day_de_month", MD, &[node(MDAY), node(DE), node(MONTH)], |v, c| en::b_md_day_month(&[v[0], v[2]], c)),
+    rr("md_day_de_month", MD, &[node(MDAY), node(DE), node(MONTH)], b_day_de_month),
     rr("md_day_month", MD, &[node(MDAY), node(MONTH)], en::b_md_day_month),
     rr("md_day_de_digits", MD, &[node(MDAY), node(DE), node(DIG)], b_day_of_month_digits),
     rr("md_month_day", MD, &[node(MONTH), node(MDAY)], en::b_md_month_day),
