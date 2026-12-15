@@ -25,7 +25,11 @@ same generated file exemptions as the full tree suite. `lint` runs both
 repository tree suites in a scratch directory. `gate-tests` runs workspace
 and core library tests.
 
-Merge groups use `TURBO_CI_MERGE` for `lint`, `bench-throughput`,
+Merge groups use `TURBO_CI_MERGE` for the setup jobs `changes` and
+`shortcuts`. They run on hosted Ubuntu when the variable is unset and
+for all other events.
+
+Merge groups also use `TURBO_CI_MERGE` for `lint`, `bench-throughput`,
 `gate-tests` and `check`. An unset variable sends them to `TURBO_CI_LINUX`,
 the pool for hourly builds. Hosted Ubuntu handles these jobs when both
 variables are unset.
