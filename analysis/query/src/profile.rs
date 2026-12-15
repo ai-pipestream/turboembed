@@ -198,6 +198,13 @@ impl QueryProfileBuilder {
         );
 
         // Trigger-gated grammar and time chart parsers (English + Spanish).
+        // The Spanish annotator only treats an `und` language layer like
+        // English-only when the profile default is English; other
+        // defaults keep the pure-Spanish reading of ambiguous abbreviations.
+        let default_english =
+            !matches!(self.default_language.as_str(), "es" | "spa" | "nl" | "nld" | "it" | "ita" | "pt" | "por");
+        let spanish_time = QueryTimeAnnotator::spanish(self.reference_datetime);
+        let spanish_time = if default_english { spanish_time.with_und_as_english() } else { spanish_time };
         qb = qb
             .step_skip_when(
                 QueryGrammarAnnotator::for_language(&self.default_language).bound(),
@@ -205,7 +212,7 @@ impl QueryProfileBuilder {
             )
             .add(QueryTimeAnnotator::english(self.reference_datetime))
             .step_skip_when(
-                Bound::new(QueryTimeAnnotator::spanish(self.reference_datetime)).write(0, ES_TIMES),
+                Bound::new(spanish_time).write(0, ES_TIMES),
                 Some(|doc| {
                     doc.source().is_ascii()
                         && doc
@@ -224,7 +231,7 @@ impl QueryProfileBuilder {
         if matches!(self.default_language.as_str(), "nl" | "nld") {
             // A day range takes in its last named day, as `QueryTimeAnnotator`
             // sets for English and Spanish.
-            let mut dutch = TimeAnnotator::dutch().with_inclusive_end_day();
+            let mut dutch = TimeAnnotator::dutch_for_queries().with_inclusive_end_day();
             if let Some(reference) = self.reference_datetime {
                 dutch = dutch.with_reference(reference);
             }

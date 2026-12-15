@@ -2,6 +2,9 @@
 //! and containment spines, KB entity linking, and relational cue widening) for
 //! [`crate::OnePassQueryAnalyzer`] (`#2339`).
 
+mod joined_cue;
+mod places;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -16,6 +19,10 @@ use crate::extract::{DICT_ENTITIES, REGEX_ENTITIES};
 use crate::model::{FilterKind, PlaceFilter, QuantityFilter, QueryAnalysis};
 use crate::one_pass_temporal::enrich_temporal;
 use crate::one_pass_types::{ConvertedMoneyValue, QueryComparisonOp, StructuredFilterPayload, StructuredFilterPlan};
+pub(crate) use joined_cue::{
+    CUE_SEPARATORS, cue_parts, joined_comparison, joined_duration_head, joined_duration_head_at_value,
+    joined_negated_head, joined_window_comparison, words_form_cue,
+};
 
 pub(crate) struct FilterEnricherConfig<'a> {
     pub(crate) ecb: Option<(&'a EcbRates, Currency, Date)>,
@@ -36,7 +43,18 @@ pub(crate) fn build_structured_filters(
         let value_span = f.span;
         match &f.kind {
             FilterKind::Temporal(t) => {
-                let (span, value_span, comparison, adjusted) = enrich_temporal(src, &src_tokens, value_span, t.clone());
+                let free = places::cue_start(src, &src_tokens, base, value_span);
+                let (span, value_span, comparison, adjusted) = if f.evidence.instance.as_deref()
+                    == Some(crate::extract::ES_TIMES)
+                    && crate::one_pass_temporal::recovered_day(doc, value_span, t)
+                {
+                    (value_span, value_span, QueryComparisonOp::Range, t.clone())
+                } else {
+                    let Some(bound) = enrich_temporal(src, &src_tokens[free..], value_span, t.clone()) else {
+                        continue;
+                    };
+                    bound
+                };
                 out.push(StructuredFilterPlan {
                     span,
                     value_span,
@@ -77,7 +95,7 @@ pub(crate) fn build_structured_filters(
                 });
             }
             FilterKind::Place(p) => {
-                let span = widen_place_preposition(src, &src_tokens, value_span);
+                let span = places::widen_place_preposition(src, &src_tokens, value_span);
                 let (bbox, spine_path) = lookup_place_geo(doc, value_span, p);
                 out.push(StructuredFilterPlan {
                     span,
@@ -112,6 +130,20 @@ pub(crate) fn build_structured_filters(
             }
         }
     }
+    // Widening can turn a gazetteer hit into part of a comparison
+    // (`Como mínimo 3 días`). Use the actual cue span, so a separate
+    // clause (`Como. Mínimo 3 días`) keeps the city.
+    if out.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Place { .. })) {
+        let cues: Vec<_> = out
+            .iter()
+            .filter(|f| f.comparison != QueryComparisonOp::Eq && f.span.start < f.value_span.start)
+            .map(|f| Span::new(f.span.start, f.value_span.start))
+            .collect();
+        out.retain(|f| {
+            !matches!(f.payload, StructuredFilterPayload::Place { .. })
+                || !cues.iter().any(|cue| cue.start <= f.value_span.start && f.value_span.end <= cue.end)
+        });
+    }
     out.sort_by_key(|f| (f.span.start, f.span.end));
     Ok(out)
 }
@@ -120,6 +152,16 @@ pub(crate) fn source_word_spans(doc: &Document) -> Vec<Span> {
     let Some(tokens) = doc.get::<Tokens>() else { return Vec::new() };
     let view = tokens.spans.view();
     tokens.spans.iter().map(|(_, s)| doc.to_source(view, s)).collect()
+}
+
+/// Whether `c` can sit in a gap between two adjacent tokens on one line.
+pub(crate) fn same_line_gap_char(c: char) -> bool {
+    c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32)
+}
+
+/// Whether `gap` keeps two tokens adjacent on one line.
+pub(crate) fn same_line_whitespace_gap(gap: &str) -> bool {
+    gap.chars().all(same_line_gap_char)
 }
 
 pub(crate) type PrevToken<'a> = Option<(Span, &'a str)>;
@@ -136,9 +178,7 @@ pub(crate) fn prev_tokens<'a>(
             return None;
         }
         let gap = &src[sp.end as usize..end as usize];
-        gap.chars()
-            .all(|ch| ch.is_whitespace() && !turbo_unicode::whitespace::is_line_break(ch as u32))
-            .then_some((sp, &src[sp.range()]))
+        same_line_whitespace_gap(gap).then_some((sp, &src[sp.range()]))
     };
     let p1 = preceding(1, before_start);
     let p2 = p1.and_then(|(sp, _)| preceding(2, sp.start));
@@ -146,16 +186,14 @@ pub(crate) fn prev_tokens<'a>(
     (p1, p2, p3)
 }
 
-const INVISIBLE_CUE_SEPARATORS: [char; 3] = ['\u{200b}', '\u{2060}', '\u{feff}'];
-
 /// Up to three cue words before the value, oldest first, paired with their
 /// source starts. Invisible separators can join cue words inside a token
 /// or attach the last cue word to the value in the same token.
-fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, String)> {
+pub(crate) fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, String)> {
     let idx = toks.partition_point(|s| s.end <= before_start);
     let cue_prefix = toks.get(idx).filter(|s| s.start < before_start).and_then(|s| {
         src[s.start as usize..before_start as usize]
-            .ends_with(INVISIBLE_CUE_SEPARATORS)
+            .ends_with(CUE_SEPARATORS)
             .then_some(Span::new(s.start, before_start))
     });
     let mut words: Vec<(u32, String)> = Vec::new();
@@ -166,23 +204,14 @@ fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, Stri
         }
         let gap = &src[sp.end as usize..next_start as usize];
         // A hyphen joins two cue words, but never a cue word and the value.
-        if !(gap.chars().all(|c| c.is_whitespace() || INVISIBLE_CUE_SEPARATORS.contains(&c))
-            || (gap == "-" && !words.is_empty()))
+        if !(gap.chars().all(|c| c.is_whitespace() || CUE_SEPARATORS.contains(&c)) || (gap == "-" && !words.is_empty()))
         {
             break;
         }
-        let text = &src[sp.range()];
-        let mut parts: Vec<(u32, String)> = Vec::new();
-        let mut offset = 0usize;
-        for part in text.split(INVISIBLE_CUE_SEPARATORS) {
-            if !part.is_empty() {
-                parts.push((sp.start + offset as u32, part.to_ascii_lowercase()));
-            }
-            offset += part.len();
-            if offset < text.len() {
-                offset += text[offset..].chars().next().map_or(0, char::len_utf8);
-            }
-        }
+        let parts: Vec<(u32, String)> = cue_parts(&src[sp.range()])
+            .into_iter()
+            .map(|(at, p)| (sp.start + at as u32, p.to_ascii_lowercase()))
+            .collect();
         for part in parts.into_iter().rev() {
             if words.len() < 3 {
                 words.push(part);
@@ -194,34 +223,72 @@ fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, Stri
     words
 }
 
+/// Whether the gap between a negation word and the cue or sign after it
+/// joins them: a hyphen, or same-line whitespace and invisible
+/// separators. A gap with a line or paragraph break does not join.
+fn negation_gap_joins(src: &str, negation: (u32, &str), cue_start: u32) -> bool {
+    let gap = &src[negation.0 as usize + negation.1.len()..cue_start as usize];
+    gap == "-" || gap.chars().all(|c| same_line_gap_char(c) || CUE_SEPARATORS.contains(&c))
+}
+
+/// Where the operand starts when a mention's leading `<` or `>` compares
+/// nothing in the whole text. A window that starts inside a bracketed
+/// field or a markup tag (`ago> 2017` of `<2 days ago> 2017`, `5">2016`
+/// of `<td class="c 5">2016`) shows the grammar the closing sign without
+/// its opening one.
+///
+/// The mention holds one sign: a `<` or `>` with its own `=`, glued or
+/// spaced, or a Unicode sign. After an ASCII sign, a second `=` belongs
+/// to the operand: English reads `=2016` as a year, so `>= =2016` is
+/// `>=` before that year, and the whole text is asked about the sign
+/// before `=2016`.
+pub(crate) fn refused_sign_operand(text: &str, start: u32, end: u32) -> Option<u32> {
+    let surface = &text[start as usize..end as usize];
+    let mut rest = surface.chars();
+    let sign = rest.next().filter(|c| matches!(c, '<' | '>' | '\u{2264}' | '\u{2265}' | '\u{2a7d}' | '\u{2a7e}'))?;
+    let mut operand = rest.as_str().trim_start();
+    if matches!(sign, '<' | '>')
+        && let Some(after_equals) = operand.strip_prefix('=')
+    {
+        operand = after_equals.trim_start();
+    }
+    let operand = end - operand.len() as u32;
+    let sign = turbo_grammar::time::comparison_sign(text, operand as usize, end as usize);
+    sign.is_none_or(|(at, _)| at != start as usize).then_some(operand)
+}
+
+fn cue_op(cue: turbo_grammar::time::ComparisonCue) -> QueryComparisonOp {
+    use turbo_grammar::time::ComparisonCue::{Gt, Gte, Lt, Lte};
+    match cue {
+        Gt => QueryComparisonOp::Gt,
+        Gte => QueryComparisonOp::Gte,
+        Lt => QueryComparisonOp::Lt,
+        Lte => QueryComparisonOp::Lte,
+    }
+}
+
 /// A negated bound (`no more than`, `not over`) joined by a hyphen, an
-/// invisible separator, or whitespace of any width. A separator can
-/// also join the negation and its cue inside a single token.
+/// invisible separator, or same-line whitespace between the negation
+/// and its cue. A separator can also join the negation and its cue
+/// inside a single token.
 fn widen_negated_cue(src: &str, toks: &[Span], val_span: Span) -> Option<(Span, QueryComparisonOp)> {
     let words = prev_cue_words(src, toks, val_span.start);
-    if let [(sp3, w3), (_, w2), (_, w1)] = words.as_slice() {
-        let op = match (w3.as_str(), w2.as_str(), w1.as_str()) {
-            ("no" | "not", "less" | "fewer" | "lower", "than") => Some(QueryComparisonOp::Gte),
-            ("no" | "not", "more" | "greater" | "higher", "than") => Some(QueryComparisonOp::Lte),
-            _ => None,
-        };
-        if let Some(op) = op {
-            return Some((Span::new(*sp3, val_span.end), op));
-        }
+    let strs: Vec<&str> = words.iter().map(|(_, w)| w.as_str()).collect();
+    let (taken, cue) = turbo_grammar::time::comparison_cue(&strs)?;
+    // This joined reading is only for a head that starts with its
+    // negation, as it was before the cue table was shared.
+    let first = words.len().checked_sub(taken)?;
+    if !matches!(strs[first], "no" | "not") {
+        return None;
     }
-    if let [(sp2, w2), (_, w1)] = &words[words.len().saturating_sub(2)..] {
-        let op = match (w2.as_str(), w1.as_str()) {
-            ("no" | "not", "over" | "above" | "exceeding") => Some(QueryComparisonOp::Lte),
-            ("no" | "not", "under" | "below") => Some(QueryComparisonOp::Gte),
-            ("no", "less") => Some(QueryComparisonOp::Gte),
-            ("no", "more") => Some(QueryComparisonOp::Lte),
-            _ => None,
-        };
-        if let Some(op) = op {
-            return Some((Span::new(*sp2, val_span.end), op));
-        }
+    // The negation joins its cue only across a hyphen, same-line
+    // whitespace or an invisible separator, not a line break.
+    if let Some((next, _)) = words.get(first + 1)
+        && !negation_gap_joins(src, (words[first].0, words[first].1.as_str()), *next)
+    {
+        return None;
     }
-    None
+    Some((Span::new(words[first].0, val_span.end), cue_op(cue)))
 }
 
 pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Span, QueryComparisonOp) {
@@ -229,51 +296,66 @@ pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Sp
         return negated;
     }
     let (p1, p2, p3) = prev_tokens(src, toks, val_span.start);
-    if let (Some((_, w1)), Some((_, w2)), Some((sp3, w3))) = (p1, p2, p3) {
-        let l1 = w1.to_lowercase();
-        let l2 = w2.to_lowercase();
-        let l3 = w3.to_lowercase();
-        let three_word = match (l3.as_str(), l2.as_str(), l1.as_str()) {
-            ("no" | "not", "less" | "fewer" | "lower", "than") | ("por", "lo", "menos") => Some(QueryComparisonOp::Gte),
-            ("no" | "not", "more" | "greater" | "higher", "than") => Some(QueryComparisonOp::Lte),
-            _ => None,
-        };
-        if let Some(op) = three_word {
-            return (Span::new(sp3.start, val_span.end), op);
-        }
+    // Split each word on the invisible separators, as the negated path
+    // does: a head joined into one token (`at<U+2060>least`) is a cue
+    // its parts spell, not a word the table cannot know.
+    let prev: Vec<(Span, String)> = [p3, p2, p1]
+        .into_iter()
+        .flatten()
+        .flat_map(|(sp, w)| {
+            cue_parts(w).into_iter().map(move |(at, part)| {
+                (Span::new(sp.start + at as u32, sp.start + (at + part.len()) as u32), part.to_lowercase())
+            })
+        })
+        .collect();
+    let strs: Vec<&str> = prev.iter().map(|(_, w)| w.as_str()).collect();
+    if let Some((taken, cue)) = turbo_grammar::time::comparison_cue(&strs)
+        && let Some((sp, _)) = prev.get(prev.len() - taken)
+    {
+        return (Span::new(sp.start, val_span.end), cue_op(cue));
     }
-    if let (Some((_, w1)), Some((sp2, w2))) = (p1, p2) {
-        let l1 = w1.to_lowercase();
-        let l2 = w2.to_lowercase();
-        let two_word = match (l2.as_str(), l1.as_str()) {
-            ("no" | "not", "over" | "above" | "exceeding") => Some(QueryComparisonOp::Lte),
-            ("no" | "not", "under" | "below") => Some(QueryComparisonOp::Gte),
-            ("more" | "greater" | "higher", "than") => Some(QueryComparisonOp::Gt),
-            ("less" | "fewer" | "lower", "than") => Some(QueryComparisonOp::Lt),
-            ("at", "least") | ("no", "less") | ("al", "menos") | ("como", "mínimo" | "minimo") => {
-                Some(QueryComparisonOp::Gte)
+    // A head joined with its value into one token (`over<U+2060>3`)
+    // keeps its cue in the token the value starts, which prev_tokens
+    // cannot reach: walk back from there with the same gap discipline
+    // (whitespace, no line breaks), splitting joined words as the
+    // negated path does. Words are newest first; the cue reads at the
+    // tail, as in prev_cue_words.
+    let idx = toks.partition_point(|s| s.end <= val_span.start);
+    let mut joined: Vec<(u32, String)> = Vec::new();
+    let mut end = val_span.start;
+    if let Some(sp) = toks.get(idx).filter(|s| s.start < val_span.start) {
+        for (at, part) in cue_parts(&src[sp.range()]).into_iter().rev() {
+            if sp.start as usize + at + part.len() > val_span.start as usize {
+                continue;
             }
-            ("at", "most") | ("up", "to") | ("no", "more") | ("como", "máximo" | "maximo") => {
-                Some(QueryComparisonOp::Lte)
+            if joined.len() < 3 {
+                joined.push((sp.start + at as u32, part.to_lowercase()));
             }
-            _ => None,
-        };
-        if let Some(op) = two_word {
-            return (Span::new(sp2.start, val_span.end), op);
         }
+        end = sp.start;
     }
-    if let Some((sp1, w1)) = p1 {
-        let l1 = w1.to_ascii_lowercase();
-        let one_word = match l1.as_str() {
-            "over" | "above" | "exceeding" | ">" => Some(QueryComparisonOp::Gt),
-            "min" | "minimum" | ">=" | "\u{2265}" | "\u{2a7e}" => Some(QueryComparisonOp::Gte),
-            "under" | "below" | "<" => Some(QueryComparisonOp::Lt),
-            "max" | "maximum" | "<=" | "\u{2264}" | "\u{2a7d}" => Some(QueryComparisonOp::Lte),
-            _ => None,
-        };
-        if let Some(op) = one_word {
-            return (Span::new(sp1.start, val_span.end), op);
+    for sp in toks[..idx].iter().rev().copied() {
+        if joined.len() >= 3 || turbo_grammar::engine::lexer::in_address(src, sp.start as usize, sp.end as usize) {
+            break;
         }
+        let gap = &src[sp.end as usize..end as usize];
+        if !gap.chars().all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32)) {
+            break;
+        }
+        for (at, part) in cue_parts(&src[sp.range()]).into_iter().rev() {
+            if joined.len() < 3 {
+                joined.push((sp.start + at as u32, part.to_lowercase()));
+            }
+        }
+        end = sp.start;
+    }
+    joined.reverse();
+    let jstrs: Vec<&str> = joined.iter().map(|(_, w)| w.as_str()).collect();
+    if jstrs != strs
+        && let Some((taken, cue)) = turbo_grammar::time::comparison_cue(&jstrs)
+        && let Some(&(start, _)) = joined.get(joined.len() - taken)
+    {
+        return (Span::new(start, val_span.end), cue_op(cue));
     }
     let idx = toks.partition_point(|s| s.end <= val_span.start);
     let floor = toks[..idx].last().map_or(0, |s| s.end as usize);
@@ -287,6 +369,7 @@ pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Sp
             let w = &src[t.range()];
             !turbo_grammar::engine::lexer::in_address(src, t.start as usize, t.end as usize)
                 && (w.eq_ignore_ascii_case("no") || w.eq_ignore_ascii_case("not"))
+                && negation_gap_joins(src, (t.start, w), at as u32)
         })
     {
         let op = match relation {
@@ -298,15 +381,6 @@ pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Sp
         return (Span::new(at as u32, val_span.end), op);
     }
     (val_span, QueryComparisonOp::Eq)
-}
-
-fn widen_place_preposition(src: &str, toks: &[Span], val_span: Span) -> Span {
-    if let (Some((sp1, w1)), _, _) = prev_tokens(src, toks, val_span.start)
-        && matches!(w1.to_ascii_lowercase().as_str(), "in" | "at" | "near" | "around" | "within")
-    {
-        return Span::new(sp1.start, val_span.end);
-    }
-    val_span
 }
 
 fn convert_money_ecb(
