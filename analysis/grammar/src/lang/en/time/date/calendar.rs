@@ -145,7 +145,37 @@ pub(super) fn dot_md(raw: &str) -> Option<(i64, i64)> {
     ((1..=12).contains(&m) && day_fits(m, d)).then_some((m, d))
 }
 
+/// Whether lexeme `i` is a duration unit word: `days`, `weeks`.
+fn unit_at(c: &Ctx<'_>, i: usize) -> bool {
+    use crate::engine::Grammar;
+    i < c.lexed.len() && super::super::ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim == UNIT)
+}
+
+/// Whether lexeme `i` is a number, in digits or in words.
+fn number_at(c: &Ctx<'_>, i: usize) -> bool {
+    use crate::engine::Grammar;
+    i < c.lexed.len()
+        && (c.lexeme(i).kind == Kind::Numeral || !crate::lang::en::ENGLISH.lexicon().lookup(c.word(i)).is_empty())
+}
+
+/// Whether the decimal that ends at `end` counts a unit: `1.5 days`, or
+/// the lower end of a counted range, `1.5 to 3 days`, `1.5 - 3 days`,
+/// `between 1.5 and 3 days`.
+fn counts_unit(c: &Ctx<'_>, end: usize) -> bool {
+    let connector = |i: usize| {
+        i < c.lexed.len()
+            && matches!(
+                c.word(i),
+                "to" | "-" | "\u{2013}" | "~" | "through" | "thru" | "till" | "til" | "until" | "and"
+            )
+    };
+    unit_at(c, end) || (connector(end) && number_at(c, end + 1) && unit_at(c, end + 2))
+}
+
 pub(in crate::lang) fn b_md_dot(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if counts_unit(c, c.end) {
+        return None;
+    }
     let (m, d) = dot_md(c.raw(c.start))?;
     md(c, m, d)
 }

@@ -111,13 +111,23 @@ impl Duration {
         Some(out)
     }
 
-    /// One move after another: amounts of the same unit add up and an
-    /// amount that comes to nothing drops out, so `2 days ago` moved on
-    /// by 3 days is 1 day. `None` when an amount overflows or more than
-    /// three units remain.
+    /// One move after another, as one move: amounts of the same unit add
+    /// up and an amount that comes to nothing drops out, so `2 days ago`
+    /// moved on by 3 days is 1 day. The parts of a move apply largest unit
+    /// first, and a month, a year or a working day is a different length
+    /// from a different day, so the two are one move only when that order
+    /// is the order they were said in: a part of `other` may pass or join
+    /// a part of `self` only when both are weeks, days or clock units.
+    /// `1 month ago` and then 3 hours is one move, 3 hours and then a
+    /// month back is not. `None` then, and when an amount overflows or
+    /// more than three units remain.
     pub fn then(&self, other: &Duration) -> Option<Duration> {
+        let fixed = |u: Unit| matches!(u, Unit::Week | Unit::Day) || u.is_clock();
         let mut out = *self;
         for &(u, n) in other.parts() {
+            if self.parts().iter().any(|&(v, _)| v >= u && !(fixed(u) && fixed(v))) {
+                return None;
+            }
             let len = usize::from(out.len);
             match out.parts[..len].iter().position(|&(v, _)| v == u) {
                 Some(i) => out.parts[i].1 = out.parts[i].1.checked_add(n)?,
@@ -135,6 +145,22 @@ impl Duration {
         }
         kept.parts[..usize::from(kept.len)].sort_by_key(|&(u, _)| u);
         Some(kept)
+    }
+
+    /// Zero parts do not set the grain of a mixed move. Keep the written
+    /// units of an entirely zero move so `0 hours ago` still names a clock.
+    pub(crate) fn for_shift(self) -> Self {
+        if self.len < 2 {
+            return self;
+        }
+        let mut shift = Self::ZERO;
+        for &part in self.parts() {
+            if part.1 != 0 {
+                shift.parts[usize::from(shift.len)] = part;
+                shift.len += 1;
+            }
+        }
+        if shift.is_zero() { self } else { shift }
     }
 
     /// The same length counted back.
@@ -251,10 +277,32 @@ mod tests {
         assert_eq!(ago.then(&d(Unit::Day, 3)).unwrap(), d(Unit::Day, 1));
         assert_eq!(ago.then(&d(Unit::Day, 2)).unwrap(), Duration::ZERO);
         assert_eq!(ago.then(&d(Unit::Hour, 3)).unwrap().parts(), &[(Unit::Day, -2000), (Unit::Hour, 3000)]);
-        assert_eq!(d(Unit::Hour, 3).then(&d(Unit::Month, -1)).unwrap().to_string(), "P-1MT3H");
+        assert_eq!(d(Unit::Month, -1).then(&d(Unit::Hour, 3)).unwrap().to_string(), "P-1MT3H");
         let three = d(Unit::Year, 1).plus(&d(Unit::Month, 1)).unwrap().plus(&d(Unit::Day, 1)).unwrap();
         assert!(three.then(&d(Unit::Hour, 1)).is_none());
         assert_eq!(three.then(&d(Unit::Day, -1)).unwrap().then(&d(Unit::Hour, 1)).unwrap().parts().len(), 3);
         assert!(Duration::of(Unit::Day, i32::MAX).then(&d(Unit::Day, 1)).is_none());
+    }
+
+    /// A month back from March 30 is February 28, and a day on is March
+    /// 1: month first, as the parts apply. A day back and then a month on
+    /// would apply the month first too, and land elsewhere.
+    #[test]
+    fn moves_are_one_only_in_the_order_said() {
+        let month = d(Unit::Month, -1);
+        assert_eq!(month.then(&d(Unit::Day, 1)).unwrap().parts(), &[(Unit::Month, -1000), (Unit::Day, 1000)]);
+        assert_eq!(d(Unit::Year, 1).then(&month).unwrap().parts(), &[(Unit::Year, 1000), (Unit::Month, -1000)]);
+        assert!(d(Unit::Day, -1).then(&d(Unit::Month, 1)).is_none());
+        assert!(d(Unit::Hour, 3).then(&month).is_none());
+        assert!(month.then(&d(Unit::Month, 1)).is_none());
+        assert!(month.then(&d(Unit::Year, 1)).is_none());
+        assert!(d(Unit::Year, 1).then(&d(Unit::Year, 1)).is_none());
+        assert!(d(Unit::BusinessDay, 2).then(&d(Unit::BusinessDay, 1)).is_none());
+        assert!(d(Unit::Day, 2).then(&d(Unit::BusinessDay, 1)).is_none());
+        assert_eq!(d(Unit::BusinessDay, 2).then(&d(Unit::Day, 1)).unwrap().parts().len(), 2);
+        assert_eq!(
+            d(Unit::Hour, 3).then(&d(Unit::Week, 1)).unwrap().parts(),
+            &[(Unit::Week, 1000), (Unit::Hour, 3000)]
+        );
     }
 }

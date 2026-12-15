@@ -174,6 +174,30 @@ fn voor_de_nacht_takes_no_before_relation() {
     ]);
 }
 
+/// The article rules answer to the same context guards as the bare rules:
+/// `terug tot` is "dates back to", not a deadline, and `vanaf` after a
+/// duration or before `per` is no lower bound. So each article form reads
+/// exactly like its bare control, while the plain article forms keep
+/// their relation.
+#[test]
+fn article_rules_answer_to_the_bare_rules_context_guards() {
+    check(&[
+        ("Dit dateert terug tot vorig jaar", &["vorig jaar|daterange|2020|"]),
+        ("Dit dateert terug tot het vorige jaar", &["vorige jaar|daterange|2020|"]),
+        ("Dit gaat terug tot vorige week", &["vorige week|daterange|2021-W23|"]),
+        ("Dit gaat terug tot de vorige week", &["vorige week|daterange|2021-W23|"]),
+        ("3 minuten vanaf vorige week", &["3 minuten|duration|PT3M|", "vorige week|daterange|2021-W23|"]),
+        ("3 minuten vanaf de vorige week", &["3 minuten|duration|PT3M|", "vorige week|daterange|2021-W23|"]),
+        ("prijzen vanaf vorig jaar per maand", &["vorig jaar|daterange|2020|"]),
+        ("prijzen vanaf het vorige jaar per maand", &["vorige jaar|daterange|2020|"]),
+        ("sinds de vorige week", &["sinds de vorige week|daterange|2021-W23|since"]),
+        ("sinds het vorige jaar", &["sinds het vorige jaar|daterange|2020|since"]),
+        ("vanaf het vorige jaar", &["vanaf het vorige jaar|daterange|2020|since"]),
+        ("na het vorige jaar", &["na het vorige jaar|daterange|2020|after"]),
+        ("tot het vorige jaar", &["tot het vorige jaar|daterange|2020|before"]),
+    ]);
+}
+
 #[test]
 fn genitive_parts_of_the_day_alone_stay_parts_of_the_day() {
     check(&[
@@ -236,5 +260,78 @@ fn end_of_day_takes_the_named_day() {
             let text = format!("{prefix} van de dag{suffix}");
             assert_eq!(found(&text, AT), [format!("{text}|datetime|{day}T23:59:59|")], "{text}");
         }
+    }
+}
+
+/// A web-address chunk the lexer skips joins no two times: a candidate
+/// whose internal gap holds the chunk is dropped, so a moved day and its
+/// clock, and a weekday and its part of the day, each read alone, as the
+/// no-address controls with a visible word in the gap already do. The
+/// no-address rows still compose, a chunk without `://` and a plain word
+/// gap change nothing, and a weekday with a clock beside the chunk keeps
+/// its two readings.
+#[test]
+fn a_skipped_address_chunk_does_not_bridge_two_times() {
+    check(&[
+        (
+            "Morgenochtend https://x.example/a om zeven uur",
+            &["Morgenochtend|datetimerange|2021-06-16TMO|", "zeven uur|time|T07|"][..],
+        ),
+        ("dinsdag https://x.example/a in de morgen", &["dinsdag|date|XXXX-WXX-2|", "in de morgen|timerange|TMO|"][..]),
+        ("morgen https://x.example/a in de morgen", &["morgen|date|2021-06-16|", "in de morgen|timerange|TMO|"][..]),
+        ("vandaag https://x.example/a in de avond", &["vandaag|date|2021-06-15|", "in de avond|timerange|TEV|"][..]),
+        (
+            "morgenmiddag https://x.example/a om vijf uur",
+            &["morgenmiddag|datetimerange|2021-06-16TAF|", "vijf uur|time|T05|"][..],
+        ),
+        (
+            "dinsdagavond https://x.example/a om zes uur",
+            &["dinsdagavond|datetimerange|XXXX-WXX-2TEV|", "zes uur|time|T06|"][..],
+        ),
+        (
+            "volgende week maandag https://x.example/a in de ochtend",
+            &["volgende week maandag|date|2021-06-21|", "in de ochtend|timerange|TMO|"][..],
+        ),
+        ("woensdag https://x.example/a om drie uur", &["woensdag|date|XXXX-WXX-3|", "drie uur|time|T03|"][..]),
+        (
+            "Morgenochtend x.example/a om zeven uur",
+            &["Morgenochtend|datetimerange|2021-06-16TMO|", "zeven uur|time|T07|"][..],
+        ),
+        ("Morgenochtend gap om zeven uur", &["Morgenochtend|datetimerange|2021-06-16TMO|", "zeven uur|time|T07|"][..]),
+        ("Morgenochtend om zeven uur", &["Morgenochtend om zeven uur|datetime|2021-06-16T07|"][..]),
+        ("dinsdag in de morgen", &["dinsdag in de morgen|datetimerange|XXXX-WXX-2TMO|"][..]),
+        ("morgen in de morgen", &["morgen in de morgen|datetimerange|2021-06-16TMO|"][..]),
+        ("dinsdag om zeven uur", &["dinsdag om zeven uur|datetime|XXXX-WXX-2T07|"][..]),
+    ]);
+}
+
+/// A paragraph break joins no two times, as in the English and Spanish
+/// keeps: across a blank line or U+2029 a day and its part, a moved day
+/// and its clock, and a part and its day each read alone, while one line
+/// break or an ordinary space still composes. Skipped-address rows are
+/// pinned with the sibling guard.
+#[test]
+fn a_paragraph_break_does_not_bridge_two_times() {
+    let at = "2021-06-15T10:00:00";
+    for (text, want) in [
+        ("dinsdag\n\nin de morgen", &["dinsdag|date|XXXX-WXX-2|", "in de morgen|timerange|TMO|"][..]),
+        ("dinsdag\u{2029}in de morgen", &["dinsdag|date|XXXX-WXX-2|", "in de morgen|timerange|TMO|"][..]),
+        ("Morgenochtend\n\nom zeven uur", &["Morgenochtend|datetimerange|2021-06-16TMO|", "zeven uur|time|T07|"][..]),
+        (
+            "Morgenochtend\u{2029}om zeven uur",
+            &["Morgenochtend|datetimerange|2021-06-16TMO|", "zeven uur|time|T07|"][..],
+        ),
+        ("morgen\n\nin de morgen", &["morgen|date|2021-06-16|", "in de morgen|timerange|TMO|"][..]),
+        ("vandaag\n\nin de avond", &["vandaag|date|2021-06-15|", "in de avond|timerange|TEV|"][..]),
+        ("woensdag\n\nom drie uur", &["woensdag|date|XXXX-WXX-3|", "drie uur|time|T03|"][..]),
+        ("dinsdag\r\n\r\nin de morgen", &["dinsdag|date|XXXX-WXX-2|", "in de morgen|timerange|TMO|"][..]),
+        ("dinsdag\n \nin de morgen", &["dinsdag|date|XXXX-WXX-2|", "in de morgen|timerange|TMO|"][..]),
+        ("in de morgen\n\ndinsdag", &["in de morgen|timerange|TMO|", "dinsdag|date|XXXX-WXX-2|"][..]),
+        ("dinsdag\nin de morgen", &["dinsdag\nin de morgen|datetimerange|XXXX-WXX-2TMO|"][..]),
+        ("dinsdag in de morgen", &["dinsdag in de morgen|datetimerange|XXXX-WXX-2TMO|"][..]),
+        ("Morgenochtend\nom zeven uur", &["Morgenochtend\nom zeven uur|datetime|2021-06-16T07|"][..]),
+    ] {
+        let want: Vec<String> = want.iter().map(|row| row.to_string()).collect();
+        assert_eq!(found(text, at), want, "{text:?}");
     }
 }
