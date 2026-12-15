@@ -283,3 +283,35 @@ fn an_unread_day_also_refuses_the_first_part_of_a_joined_length() {
         ],
     );
 }
+
+#[test]
+fn a_later_conjunction_cannot_join_two_sentences() {
+    let one = analyzer("es");
+    for query in ["2 días y 1 mes. Y 1,5 años después de hoy", "2 días y 1 mes! Y 1,5 años después de hoy"] {
+        let plan = one.analyze(query).unwrap();
+        let actual = plan
+            .filters
+            .iter()
+            .map(|f| {
+                let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}") };
+                (f.surface.as_str(), f.comparison, t.duration_ms)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            actual,
+            [
+                ("2 días", QueryComparisonOp::Eq, Some(172_800_000)),
+                ("1 mes", QueryComparisonOp::Eq, Some(2_592_000_000))
+            ],
+            "{query}"
+        );
+        check_surfaces("es", &[(query, &["2 días", "1 mes"])]);
+    }
+    check_surfaces(
+        "es",
+        &[
+            ("2 días y 1 mes y 1,5 años después de hoy", &[]),
+            ("2 días y 1 mes y 1,5 años después de hoy 3pm", &["3pm"]),
+        ],
+    );
+}
