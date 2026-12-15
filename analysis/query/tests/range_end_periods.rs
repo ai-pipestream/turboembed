@@ -318,3 +318,79 @@ fn by_a_month_or_year_stays_before_it() {
     let misses = misses("en", rows);
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
+
+/// A point moved by whole days, weeks, months or years (`2 days from now`,
+/// `the day after friday`) resolves to one day, so `until`, `hasta`, `tot`
+/// and `by` take it in as they take in `tomorrow`, and as `<= 2 days from
+/// now` and `to 2 days from now` do. A move with a clock part stays
+/// before its point, and so does `before`.
+#[test]
+fn a_day_moved_by_whole_units_is_taken_in() {
+    let jul = |d: &'static str| Some(d);
+    let mut all = Vec::new();
+    for (lang, rows) in [
+        (
+            "en",
+            &[
+                ("until 2 days from now", "until 2 days from now", Lt, None, jul("2026-07-17T00:00"), Until),
+                ("till 2 days from now", "till 2 days from now", Lt, None, jul("2026-07-17T00:00"), Until),
+                ("until 2 weeks from today", "until 2 weeks from today", Lt, None, jul("2026-07-29T00:00"), Until),
+                ("until 3 days ago", "until 3 days ago", Lt, None, jul("2026-07-12T00:00"), Until),
+                ("by 2 days from now", "by 2 days from now", Lt, None, jul("2026-07-17T00:00"), Until),
+                ("by the day after today", "by the day after today", Lt, None, jul("2026-07-16T00:00"), Until),
+                ("by the day after friday", "by the day after friday", Lt, None, jul("2026-07-19T00:00"), Until),
+                ("by the day before july 20", "by the day before july 20", Lt, None, MON_20, Until),
+                (
+                    "by Monday two weeks from now",
+                    "by Monday two weeks from now",
+                    Lt,
+                    None,
+                    jul("2026-07-28T00:00"),
+                    Until,
+                ),
+                (
+                    "by the day after next month",
+                    "by the day after next month",
+                    Lt,
+                    None,
+                    jul("2026-09-02T00:00"),
+                    Until,
+                ),
+                ("until 3 hours from now", "until 3 hours from now", Lt, None, jul("2026-07-14T03:00"), Before),
+                (
+                    "by 1 day and 2 hours from now",
+                    "by 1 day and 2 hours from now",
+                    Lt,
+                    None,
+                    jul("2026-07-15T02:00"),
+                    Before,
+                ),
+                ("before 2 days from now", "before 2 days from now", Lt, None, jul("2026-07-16T00:00"), Before),
+            ][..],
+        ),
+        (
+            "es",
+            &[
+                ("hasta en 2 días", "hasta en 2 días", Lt, None, jul("2026-07-17T00:00"), Until),
+                (
+                    "hasta 2 días después de hoy",
+                    "hasta 2 días después de hoy",
+                    Lt,
+                    None,
+                    jul("2026-07-17T00:00"),
+                    Until,
+                ),
+            ][..],
+        ),
+        (
+            "nl",
+            &[
+                ("tot over 3 dagen", "tot over 3 dagen", Lt, None, jul("2026-07-18T00:00"), Until),
+                ("tot 2 dagen na vandaag", "tot 2 dagen na vandaag", Lt, None, jul("2026-07-17T00:00"), Until),
+            ][..],
+        ),
+    ] {
+        all.extend(misses(lang, rows));
+    }
+    assert!(all.is_empty(), "{}", all.join("\n"));
+}
