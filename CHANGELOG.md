@@ -395,6 +395,12 @@ commit before them must be regenerated where a line says
   tokenizer pass for text rows and from the mask for token rows
   (docs/kserve.md, Response parameters) (#3663).
 
+- `ModelInfer` answers a `TASK_RERANK` request with `input_tokens` too:
+  the sum of `turbo_session_pair_tokens` over the request's own pairs,
+  every window of every pair with the query and the template's special
+  tokens once per window. A call batched with others answers its own
+  pairs' sum. Additive (docs/kserve.md, Response parameters) (#3746).
+
 - `ModelInfer` answers several outputs of one encoder run: a
   `TASK_EMBED` request may name `vectors`, `vectors_int8` (with its
   `int8_ranges`) and `vectors_ubinary` in `outputs`, and gets each one,
@@ -857,6 +863,14 @@ In what a release holds:
   (#3690).
 
 ### Changed
+
+- `turbo-bundle import` writes tied weights once: an alias of a
+  `pytorch_model.bin` (single or sharded) over the storage of another
+  key, such as a masked-LM decoder tied to the word embeddings, is left
+  out when no tensor name reads it, and the weights' `produced_by` names
+  it; a BERT-base MLM checkpoint's bundle no longer carries its word
+  embeddings twice. The generic converters keep every key
+  (docs/setup/bundles.md, Importing a checkpoint) (#3848).
 
 - The gRPC call series of `/metrics` are labelled by the OpenTelemetry
   RPC conventions: `rpc_system_name`, `rpc_method` (the fully-qualified
