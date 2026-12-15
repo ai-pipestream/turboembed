@@ -47,20 +47,31 @@ message ProjectSearchDocumentRequest
   // the answer lists the instances the document already holds.
   //
   // Each view is measured from its own text, sentences and tokens, as
-  // turbo:noise, turbo:artifacts and turbo:text_quality instances named
-  // `search:original` (view 0) and `search:rewritten` (any other target
-  // view). An instance already measured on the view alone is reused, in
-  // any state, and that kind is not measured again. A view with no
-  // sentences or tokens of its own is split by the rule sentence detector
-  // and the UAX #29 word tokenizer first. The cost is one pass of each
-  // missing step over each of the two texts; a document measured on both
-  // views pays nothing. The instances exist for this answer only: they are
-  // not in the graph the result identity names and are stored nowhere.
+  // turbo:noise, turbo:artifacts, turbo:text_quality and turbo:span_quality
+  // instances named `search:original` (view 0) and `search:rewritten` (any
+  // other target view). An instance already measured on the view alone is
+  // reused, in any state, and that kind is not measured again. A view with
+  // no sentences or tokens of its own is split by the rule sentence detector
+  // (using a complete, determined `turbo:language` layer on that view or an
+  // ancestor view whose text and layer lineage may leave under `pii_output`,
+  // else `quality_language`, else `"en"`) and the UAX #29 word tokenizer first.
+  // The cost is one pass of each missing step over each of the two texts; a
+  // document measured on both views pays nothing. The instances exist for
+  // this answer only: they are not in the graph the result identity names
+  // and are stored nowhere.
   //
   // This grants nothing. A view whose text may not leave under pii_output
   // is not measured, and every measurement passes the same disclosure
   // gate as one the document held.
   bool measure_quality = 8;
+
+  // Optional BCP 47 or ISO 639 language tag for the fallback rule sentence
+  // split when `measure_quality` splits a view that holds no complete
+  // sentences and tokens of its own and the document holds no complete,
+  // determined (non-empty, non-`und`) `turbo:language` layer on that view or
+  // an ancestor view whose text and layer lineage may leave under
+  // `pii_output`. Empty uses `"en"`.
+  string quality_language = 9;
 }
 
 // Assessment state of a quality or NLP measurement layer (#1905).
@@ -336,6 +347,19 @@ enum SearchQualityKind
 
   // turbo:text_quality: metrics.
   SEARCH_QUALITY_KIND_TEXT_QUALITY = 3;
+
+  // turbo:span_quality: spans.
+  SEARCH_QUALITY_KIND_SPAN_QUALITY = 4;
+}
+
+// One non-overlapping region summary of a `turbo:span_quality` layer,
+// in the measured view's own coordinates (`SearchViewQuality.view_id`) and
+// `SearchDocumentProjection.offset_mode`: never mapped onto `target_view`.
+message SearchSpanQualityRow
+{
+  uint32 span_start = 1;
+  uint32 span_end = 2;
+  QualityMetricsAnnotation metrics = 3;
 }
 
 // One quality measurement of one view (#2416): the layer instance that
@@ -389,6 +413,15 @@ message SearchQualityMeasurement
   optional int64 artifact_count = 8;
   // TEXT_QUALITY: the metrics of the whole view.
   optional QualityMetricsAnnotation metrics = 9;
+  // SPAN_QUALITY: non-overlapping region summaries in text order on
+  // SearchViewQuality.view_id, counted in SearchDocumentProjection.offset_mode.
+  repeated SearchSpanQualityRow spans = 10;
+  // TEXT_QUALITY and SPAN_QUALITY: the SearchReplayProvenance.models entry
+  // of the turbo:sentences instance the measurement read, so a consumer
+  // can tell which split (and, by its config_hash, which language's rules)
+  // produced the figures. Empty when the measurement is not ASSESSED or
+  // FAILED, or read no sentences.
+  string sentences_model_ref = 11;
 }
 
 // The quality measurements of one view, labelled with the text they
@@ -408,10 +441,14 @@ message SearchViewQuality
   // leave.
   bytes text_sha256 = 4;
 
-  // Every NOISE, ARTIFACTS and TEXT_QUALITY instance on the view, by kind
-  // then instance name. A kind with no instance on the view has one
-  // UNASSESSED entry, so each kind is always answered.
+  // Every NOISE, ARTIFACTS, TEXT_QUALITY and SPAN_QUALITY instance on the
+  // view, by kind then instance name. A kind with no instance on the view
+  // has one UNASSESSED entry, so each kind is always answered.
   repeated SearchQualityMeasurement measurements = 5;
+
+  // Length of the measured view's text in SearchDocumentProjection.offset_mode
+  // units; 0 when text_sha256 is empty.
+  uint32 text_len = 6;
 }
 
 // Monotone text quality scalars with explicit #1905 assessment state (#2345).
