@@ -115,8 +115,9 @@ fn clock_after(c: &Ctx<'_>, i: usize, hour: u8, lang: ClockLang) -> bool {
 
 /// One language's words around a day pair.
 pub(in crate::lang) struct DayPairWords {
-    /// Words that join two days of a month written first: `to`, `al`.
-    pub to: &'static [&'static str],
+    /// Words or phrases that join two days of a month written first:
+    /// `to`, `al`, `tot en met`, `t/m`.
+    pub to: &'static [&'static [&'static str]],
     /// Words that also join two days before their month: `and`, `y`, `en`.
     pub and: &'static [&'static str],
     /// An article before a day: `the`, `el`, `de`.
@@ -138,7 +139,7 @@ pub(in crate::lang) struct DayPairWords {
 const DASHES: &[&str] = &["-", "\u{2013}", "~"];
 
 pub(in crate::lang) static ENGLISH: DayPairWords = DayPairWords {
-    to: &["to", "till", "til", "until", "through", "thru"],
+    to: &[&["to"], &["till"], &["til"], &["until"], &["through"], &["thru"]],
     and: &["and"],
     articles: &["the"],
     ordinals: &["st", "nd", "rd", "th"],
@@ -150,7 +151,7 @@ pub(in crate::lang) static ENGLISH: DayPairWords = DayPairWords {
 };
 
 pub(in crate::lang) static SPANISH: DayPairWords = DayPairWords {
-    to: &["al", "a", "hasta"],
+    to: &[&["al"], &["a"], &["hasta"]],
     and: &["y"],
     articles: &["el"],
     ordinals: &["º", "ª", "o", "ro"],
@@ -162,8 +163,8 @@ pub(in crate::lang) static SPANISH: DayPairWords = DayPairWords {
 };
 
 pub(in crate::lang) static DUTCH: DayPairWords = DayPairWords {
-    to: &["tot", "en", "met", "t", "/", "m"],
-    and: &[],
+    to: &[&["tot", "en", "met"], &["tot"], &["t", "/", "m"]],
+    and: &["en"],
     articles: &["de"],
     ordinals: &["e", "ste", "de"],
     of: &["van"],
@@ -185,7 +186,7 @@ fn spanish_day(ctx: &Ctx<'_>, i: usize) -> Option<(u8, usize)> {
     };
     let n = value(i, &[UNIT, TEEN, TENS])?;
     let (n, next) = match value(i + 2, &[UNIT]) {
-        Some(unit) if n % 10 == 0 && n >= 20 && ctx.word(i + 1) == "y" => (n + unit, i + 3),
+        Some(unit) if (n >= 20 || (n == 10 && unit >= 6)) && n % 10 == 0 && ctx.word(i + 1) == "y" => (n + unit, i + 3),
         _ => (n, i + 1),
     };
     u8::try_from(n).ok().filter(|d| (1..=31).contains(d)).map(|d| (d, next))
@@ -209,16 +210,8 @@ pub(in crate::lang) fn touches_inverted_days(ctx: &Ctx<'_>, w: &DayPairWords) ->
 /// The lexemes of the inverted pair whose first day is at `first`, with
 /// its month and a year after it.
 fn inverted_at(ctx: &Ctx<'_>, w: &DayPairWords, first: usize) -> Option<(usize, usize)> {
-    let (from, mut i) = day(ctx, w, first)?;
-    let joins = i;
-    let mut and = false;
-    while i < joins + 3 && i < ctx.lexed.len() && joins_days(ctx, w, i) {
-        and |= w.and.contains(&ctx.word(i));
-        i += 1;
-    }
-    if i == joins {
-        return None;
-    }
+    let (from, i) = day(ctx, w, first)?;
+    let (mut i, and) = join_end(ctx, w, i)?;
     if i < ctx.lexed.len() && w.articles.contains(&ctx.word(i)) {
         i += 1;
     }
@@ -254,9 +247,23 @@ fn day(ctx: &Ctx<'_>, w: &DayPairWords, i: usize) -> Option<(u8, usize)> {
     Some((day, i + 1 + usize::from(suffix)))
 }
 
-fn joins_days(ctx: &Ctx<'_>, w: &DayPairWords, i: usize) -> bool {
+/// The lexeme after a range connector at `i`, and whether it is an `and`
+/// word (`and`, `y`, `en`) that only joins days before their month.
+fn join_end(ctx: &Ctx<'_>, w: &DayPairWords, i: usize) -> Option<(usize, bool)> {
+    let n = ctx.lexed.len();
+    if i >= n {
+        return None;
+    }
+    for phrase in w.to {
+        if i + phrase.len() <= n && phrase.iter().enumerate().all(|(k, &word)| ctx.word(i + k) == word) {
+            return Some((i + phrase.len(), false));
+        }
+    }
     let word = ctx.word(i);
-    w.to.contains(&word) || w.and.contains(&word) || DASHES.contains(&word)
+    if DASHES.contains(&word) {
+        return Some((i + 1, false));
+    }
+    w.and.contains(&word).then_some((i + 1, true))
 }
 
 /// A clock after the last day: `2pm`, `2 pm`, `2:30`, `2.30`.

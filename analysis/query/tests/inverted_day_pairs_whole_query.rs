@@ -58,12 +58,59 @@ fn an_inverted_pair_the_keep_cannot_see_reads_nothing() {
             ("reunión del treinta y uno al dos de julio", &["reunión", "treinta", "dos"]),
             ("del treinta al dos de julio", &["treinta", "dos", "julio"]),
             ("del dos al uno de julio", &["dos", "julio"]),
+            ("van 31 tot en met 2 juli 2026", &["31", "2", "juli", "2026"]),
+            ("tussen 31 en 2 juli 2026", &["tussen", "31", "2", "juli", "2026"]),
         ] {
             let (got, free) = rows(&analyzer, query);
             if !got.is_empty() || !words.iter().all(|w| free.contains(w)) {
                 failures.push(format!("{lang} {query:?}: got {got:?}, free {free:?}; want no filter"));
             }
         }
+        // `31 t` can still match as a quantity; no temporal filter may overlap `31 t/m 2 juli`.
+        let plan = analyzer.analyze("van 31 t/m 2 juli 2026").unwrap();
+        let temporals: Vec<_> =
+            plan.filters.iter().filter(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))).collect();
+        if !temporals.is_empty() {
+            failures.push(format!("{lang} \"van 31 t/m 2 juli 2026\": got temporal {temporals:?}; want none"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A spaced slash or a Dutch word outside a full connector (`tot en met`,
+/// `t/m`, or `en` before a month) does not drop valid dates in any profile.
+#[test]
+fn non_connector_slashes_and_dutch_words_keep_valid_dates() {
+    let mut failures = Vec::new();
+    for lang in LANGUAGES {
+        let analyzer = analyzer(lang);
+        for (query, start, end) in [
+            ("september 20 / 2 tickets", "2026-09-20T00:00", "2026-09-21T00:00"),
+            ("dec 20 / 2", "2026-12-20T00:00", "2026-12-21T00:00"),
+            ("april 20 / 2", "2027-04-20T00:00", "2027-04-21T00:00"),
+            ("20 / 2 september", "2026-09-02T00:00", "2026-09-03T00:00"),
+        ] {
+            let (got, free) = rows(&analyzer, query);
+            let bounds: Vec<_> = got.iter().map(|r| (r.1, r.2, r.3)).collect();
+            if bounds != [(QueryComparisonOp::Range, Some(local(start)), Some(local(end)))] {
+                failures.push(format!("{lang} {query:?}: got {got:?}, free {free:?}; want {start}..{end}"));
+            }
+        }
+    }
+    let nl = analyzer("nl");
+    for query in ["juli 31 en 2 kaarten", "juli 31 met 2 vrienden", "juli 31 / 2"] {
+        let (got, free) = rows(&nl, query);
+        let bounds: Vec<_> = got.iter().map(|r| (r.1, r.2, r.3)).collect();
+        let want = [(QueryComparisonOp::Range, Some(local("2026-07-31T00:00")), Some(local("2026-08-01T00:00")))];
+        if bounds != want {
+            failures.push(format!("nl {query:?}: got {got:?}, free {free:?}; want 2026-07-31..2026-08-01"));
+        }
+    }
+    let es = analyzer("es");
+    let (got, free) = rows(&es, "del diez y seis de julio al dos de agosto");
+    let bounds: Vec<_> = got.iter().map(|r| (r.1, r.2, r.3)).collect();
+    if bounds != [(QueryComparisonOp::Range, Some(local("2026-07-06T00:00")), Some(local("2026-08-03T00:00")))] {
+        failures.push(format!("es diez y seis: got {got:?}, free {free:?}"));
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
