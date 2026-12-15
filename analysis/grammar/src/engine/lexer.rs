@@ -6,7 +6,10 @@
 //! tokenizer may not have cut at (`10k`, `twenty-one`, `4/5`).
 //!
 //! - A word is a run of alphabetic characters and marks. Its lowercase
-//!   form goes into one buffer shared by all lexemes.
+//!   form goes into one buffer shared by all lexemes. A mark at the start
+//!   of the text or after whitespace has no base character: before a
+//!   letter it is a punctuation lexeme instead (`> \u{301}las` is `>`, the
+//!   mark, `las`).
 //! - A numeral is a chain of ASCII digits with separators, read by the
 //!   grammar's [`NumeralStyle`]; a leading dot or comma after whitespace
 //!   or at the start of the text opens one too (`.25`).
@@ -116,6 +119,22 @@ fn is_accent_mark(c: char) -> bool {
 /// so `can't` is the words `can` and `t`.
 pub fn is_word_char(c: char) -> bool {
     turbo_unicode::props::alphabetic(c) || turbo_unicode::category::general_category(c).is_mark()
+}
+
+fn is_mark(c: char) -> bool {
+    turbo_unicode::category::general_category(c).is_mark()
+}
+
+/// Whether a word starts at `c`, the character at byte `i`. Marks at the
+/// start of the text or after whitespace have no base character: when a
+/// letter follows them, the first is a punctuation lexeme, so the word
+/// after it stays glued to it (`> \u{301}las` is `>`, the mark, `las`).
+/// Before a digit or anything else they start a word as usual.
+fn starts_word(text: &str, i: usize, c: char, glued: bool) -> bool {
+    is_word_char(c)
+        && (glued
+            || !is_mark(c)
+            || !text[i..].chars().find(|&c| !is_mark(c)).is_some_and(turbo_unicode::props::alphabetic))
 }
 
 /// The character at byte `i`, which is a character boundary.
@@ -245,7 +264,7 @@ impl Lexed {
                 i = digits_end(b, i + 1);
                 let value = Dec::from_digits(b"", &b[start + 1..i]);
                 self.push_numeral(text, start, i, value, glued);
-            } else if is_word_char(c) {
+            } else if starts_word(text, i, c, glued) {
                 let low_start = self.lower.len();
                 self.bounds.clear();
                 while i < b.len() {
@@ -500,5 +519,38 @@ mod tests {
     #[test]
     fn marks_stay_in_words() {
         assert_eq!(words("cafe\u{301} 5"), ["cafe\u{301}", "5"]);
+    }
+
+    #[test]
+    fn a_mark_with_no_base_character_is_punctuation() {
+        use Kind::*;
+        let mark = |m: &str, kind| (m.to_string(), kind, false);
+        for m in ["\u{301}", "\u{345}", "\u{36f}"] {
+            assert_eq!(
+                lex(&format!("> {m}las")),
+                [(">".into(), Punct, false), mark(m, Punct), ("las".into(), Word, true)],
+                "{m:?} after whitespace"
+            );
+            assert_eq!(lex(&format!("{m}las"))[0], mark(m, Punct), "{m:?} at the start");
+        }
+        assert_eq!(lex("> \u{301}\u{301}las")[1..], [mark("\u{301}", Punct), ("\u{301}las".into(), Word, true)]);
+        assert_eq!(lex("> la\u{301}s"), [(">".into(), Punct, false), ("la\u{301}s".into(), Word, false)]);
+    }
+
+    #[test]
+    fn a_mark_before_a_digit_or_after_a_digit_or_sign_still_starts_a_word() {
+        use Kind::*;
+        assert_eq!(lex("\u{301}5")[0], ("\u{301}".into(), Word, false));
+        assert_eq!(
+            lex("1\u{301}234 $\u{301}5"),
+            [
+                ("1".into(), Numeral, false),
+                ("\u{301}".into(), Word, true),
+                ("234".into(), Numeral, true),
+                ("$".into(), Punct, false),
+                ("\u{301}".into(), Word, true),
+                ("5".into(), Numeral, true),
+            ]
+        );
     }
 }

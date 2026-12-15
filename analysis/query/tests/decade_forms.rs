@@ -1,7 +1,8 @@
 //! A decade named through its noun reads as the decade: Spanish `la
 //! década de los 90`, `la década del noventa`, `el decenio de 1990`, and
 //! Dutch `het decennium 1990`, `het decennium van de jaren 90`. A year
-//! that names no decade keeps its year reading.
+//! that names no decade keeps its year reading, and `00` is the decade
+//! from 2000 in every form.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -140,6 +141,77 @@ fn a_dutch_decade_through_its_noun_reads_as_the_decade() {
             ("het decennium van de jaren '90", "het decennium van de jaren '90", Range, n),
         ],
     );
+}
+
+/// `00` is a written decade as it is in `the 00s`: every form that reads
+/// `90` reads `00` as the ten years from 2000.
+#[test]
+fn a_decade_written_00_is_the_ten_years_from_2000() {
+    use QueryComparisonOp::{Gte, Lt, Range};
+    let d = (Some(local("2000-01-01T00:00")), Some(local("2010-01-01T00:00")));
+    check(
+        &["es", "en"],
+        &[
+            ("la década de los 00", "década de los 00", Range, d),
+            ("la década del 00", "década del 00", Range, d),
+            ("el decenio de los 00", "decenio de los 00", Range, d),
+            ("el decenio del 00", "decenio del 00", Range, d),
+            ("LA DÉCADA DE LOS 00", "DÉCADA DE LOS 00", Range, d),
+            ("los años 00", "los años 00", Range, d),
+            ("desde los años 00", "desde los años 00", Gte, (d.0, None)),
+            ("antes de la década de los 00", "antes de la década de los 00", Lt, (None, d.0)),
+            ("después de la década de los 00", "después de la década de los 00", Gte, (d.1, None)),
+        ],
+    );
+    check(
+        &["nl"],
+        &[
+            ("het decennium 00", "het decennium 00", Range, d),
+            ("het decennium van 00", "het decennium van 00", Range, d),
+            ("decennium 00", "decennium 00", Range, d),
+            ("het decennium van de jaren 00", "het decennium van de jaren 00", Range, d),
+            ("het decennium van de jaren '00", "het decennium van de jaren '00", Range, d),
+            ("de jaren 00", "de jaren 00", Range, d),
+            ("de jaren '00", "de jaren '00", Range, d),
+            ("jaren 00", "jaren 00", Range, d),
+            ("sinds de jaren 00", "sinds de jaren 00", Gte, (d.0, None)),
+            ("voor de jaren 00", "voor de jaren 00", Lt, (None, d.0)),
+        ],
+    );
+    check(&["en"], &[("the 00s", "00s", Range, d)]);
+}
+
+/// A lone zero, a ten with a zero in front, and a run of three or four
+/// digits that starts with a zero name no decade.
+#[test]
+fn a_lone_zero_or_a_padded_run_names_no_decade() {
+    let spanish = [
+        "la década de los 0",
+        "la década del 0",
+        "la década de los 05",
+        "la década del 05",
+        "la década de los 090",
+        "la década de los 0090",
+        "la década del 090",
+        "el decenio de los 090",
+        "los años 0",
+        "los años 05",
+        "los años 090",
+        "los años 0090",
+    ];
+    let dutch =
+        ["de jaren 0", "de jaren '0", "de jaren 05", "de jaren '05", "de jaren 090", "de jaren 0090", "jaren 000"];
+    let mut misses = Vec::new();
+    for (lang, queries) in [("es", &spanish[..]), ("en", &spanish[..]), ("nl", &dutch[..])] {
+        let analyzer = analyzer(lang);
+        for query in queries {
+            let (got, free) = temporal(&analyzer, query);
+            if !got.is_empty() {
+                misses.push(format!("{lang} {query:?}: got {got:?} free {free:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "\n{}", misses.join("\n"));
 }
 
 /// A year that names no decade, or a plural noun, keeps the year reading.

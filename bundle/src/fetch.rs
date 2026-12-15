@@ -80,7 +80,7 @@ pub fn fetch_with(recipe: &Recipe, dir: &Path, consent: &Consent) -> Result<()> 
     let class = crate::licence::check_fetch_with(&recipe.manifest, consent)?;
     crate::licence::check_notice_with(recipe, consent)?;
     let mut files = serde_json::Map::new();
-    for (path, hash) in download(recipe, dir, &get)? {
+    for (path, hash) in download(recipe, dir, &|u| get(&u.url))? {
         println!("{hash}  {path}");
         files.insert(path, hash.into());
     }
@@ -98,12 +98,17 @@ pub fn fetch_with(recipe: &Recipe, dir: &Path, consent: &Consent) -> Result<()> 
 }
 
 /// Every upstream file of `recipe` into `dir` at its upstream path, each
-/// asked of `get` by its address, with each path's SHA-256 in recipe
-/// order. Checks no licence: the caller has. A file already there is kept
-/// only when its hash is pinned and matches; an unpinned one is fetched
-/// again, so a directory left from another commit is never used. Fetched
-/// bytes that are not the pinned ones are refused before they are written.
-pub fn download(recipe: &Recipe, dir: &Path, get: &dyn Fn(&str) -> Result<Vec<u8>>) -> Result<Vec<(String, String)>> {
+/// asked of `get` by its fetch plan entry, with each path's SHA-256 in
+/// recipe order. Checks no licence: the caller has. A file already there is
+/// kept only when its hash is pinned and matches; an unpinned one is
+/// fetched again, so a directory left from another commit is never used.
+/// Fetched bytes that are not the pinned ones are refused before they are
+/// written.
+pub fn download(
+    recipe: &Recipe,
+    dir: &Path,
+    get: &dyn Fn(&FetchFile) -> Result<Vec<u8>>,
+) -> Result<Vec<(String, String)>> {
     let mut files = Vec::new();
     for u in plan(recipe)? {
         let dest = dir.join(&u.path);
@@ -111,7 +116,7 @@ pub fn download(recipe: &Recipe, dir: &Path, get: &dyn Fn(&str) -> Result<Vec<u8
         let hash = match (&have, &u.sha256) {
             (Some(h), Some(want)) if h == want => h.clone(),
             _ => {
-                let bytes = get(&u.url)?;
+                let bytes = get(&u)?;
                 let h = sha256_hex(&bytes);
                 if let Some(want) = &u.sha256
                     && &h != want
@@ -127,43 +132,12 @@ pub fn download(recipe: &Recipe, dir: &Path, get: &dyn Fn(&str) -> Result<Vec<u8
     Ok(files)
 }
 
-/// How long resolving a host and connecting to it may each take, TLS
-/// included.
-#[cfg(feature = "http")]
-const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
-
-/// How long one read may wait for bytes. A host that stops sending fails
-/// after it; one that keeps sending, however slowly, does not.
-#[cfg(feature = "http")]
-const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
-
-/// `ureq`'s defaults with at most 10 redirects followed and
-/// [`CONNECT_TIMEOUT`] and [`READ_TIMEOUT`], as the zoo's agent has. No
-/// whole-transfer limit is set, so a slow but steady transfer completes.
-#[cfg(feature = "http")]
-fn config() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
-    config_with(CONNECT_TIMEOUT, READ_TIMEOUT)
-}
-
-/// [`config`] with other timeouts.
-#[cfg(feature = "http")]
-fn config_with(
-    connect: std::time::Duration,
-    read: std::time::Duration,
-) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
-    ureq::Agent::config_builder()
-        .max_redirects(10)
-        .timeout_resolve(Some(connect))
-        .timeout_connect(Some(connect))
-        .timeout_per_read(Some(read))
-}
-
-/// The shared agent: [`config`], with every request and every redirect
+/// The shared agent: the workspace's [`turbo_zoo::fetch::agent_config`], with every request and every redirect
 /// restricted to HTTPS.
 #[cfg(feature = "http")]
 fn default_agent() -> &'static ureq::Agent {
     static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
-    AGENT.get_or_init(|| config().https_only(true).build().into())
+    AGENT.get_or_init(|| turbo_zoo::fetch::agent_config().https_only(true).build().into())
 }
 
 /// A GET through an agent that keeps every request and redirect on HTTPS,
@@ -298,7 +272,9 @@ mod tests {
 
     #[cfg(feature = "http")]
     fn test_agent() -> ureq::Agent {
-        config_with(std::time::Duration::from_secs(5), std::time::Duration::from_millis(400)).build().into()
+        turbo_zoo::fetch::agent_config_with(std::time::Duration::from_secs(5), std::time::Duration::from_millis(400))
+            .build()
+            .into()
     }
 
     #[cfg(feature = "http")]
@@ -312,11 +288,15 @@ mod tests {
     #[test]
     fn the_fetch_agent_bounds_resolve_connect_and_each_read_without_a_whole_transfer_limit() {
         let c = default_agent().config();
-        assert_eq!((c.timeouts().resolve, c.timeouts().connect), (Some(CONNECT_TIMEOUT), Some(CONNECT_TIMEOUT)));
-        assert_eq!(c.timeout_per_read(), Some(READ_TIMEOUT));
+        assert_eq!(
+            (c.timeouts().resolve, c.timeouts().connect),
+            (Some(turbo_zoo::fetch::CONNECT_TIMEOUT), Some(turbo_zoo::fetch::CONNECT_TIMEOUT))
+        );
+        assert_eq!(c.timeout_per_read(), Some(turbo_zoo::fetch::READ_TIMEOUT));
         assert_eq!((c.timeouts().global, c.timeouts().per_call, c.timeouts().recv_body), (None, None, None));
         assert!(c.https_only());
         assert_eq!(c.max_redirects(), 10);
+        assert!(matches!(c.accept_encoding(), ureq::config::AutoHeaderValue::Default));
     }
 
     #[cfg(feature = "http")]
@@ -334,7 +314,7 @@ mod tests {
         let agent = test_agent();
         let d = dir("stalled");
         let started = std::time::Instant::now();
-        let e = download(&recipe_at(&base), &d, &|u| get_with(&agent, u)).unwrap_err();
+        let e = download(&recipe_at(&base), &d, &|u| get_with(&agent, &u.url)).unwrap_err();
         assert!(started.elapsed() < std::time::Duration::from_millis(1500), "waited {:?}: {e}", started.elapsed());
         assert!(e.contains(&want_url), "{e}");
         assert!(e.to_ascii_lowercase().contains("timeout"), "{e}");
@@ -364,7 +344,7 @@ mod tests {
         let agent = test_agent();
         let d = dir("trickle");
         let started = std::time::Instant::now();
-        let files = download(&recipe_at(&base), &d, &|u| get_with(&agent, u)).unwrap();
+        let files = download(&recipe_at(&base), &d, &|u| get_with(&agent, &u.url)).unwrap();
         server.join().unwrap();
         assert!(started.elapsed() > std::time::Duration::from_millis(400), "took {:?}", started.elapsed());
         assert_eq!(files, vec![("file.bin".to_string(), sha256_hex(&payload))]);

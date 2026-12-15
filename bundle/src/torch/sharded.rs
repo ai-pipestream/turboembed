@@ -69,14 +69,22 @@ where
 pub fn read_sharded_to_safetensors(index_path: &Path) -> Result<Vec<u8>> {
     let dir = index_path.parent().ok_or_else(|| format!("{}: no parent directory", index_path.display()))?;
     let raw = fs::read(index_path).map_err(|e| format!("{}: {e}", index_path.display()))?;
-    merge_shards(&index_path.display().to_string(), &raw, |shard_rel| read_shard_bytes(dir, shard_rel))
+    Ok(merge_shards(&index_path.display().to_string(), &raw, |shard_rel| read_shard_bytes(dir, shard_rel))?.bytes)
+}
+
+/// A sharded checkpoint merged into one file.
+pub struct Merged {
+    /// Every tensor as canonical sorted safetensors, a tie once per key.
+    pub bytes: Vec<u8>,
+    /// The keys that shared one storage in a shard ([`super::ties`]).
+    pub tied: Vec<Vec<String>>,
 }
 
 /// `read_sharded_to_safetensors` for an index already read (`raw`, named
 /// `index_name` in messages), each shard's bytes from `read`, which is
 /// given every shard path once, after `check_rel` has passed it: a caller
 /// that must hash what it converts reads each file exactly once.
-pub fn merge_shards(index_name: &str, raw: &[u8], mut read: impl FnMut(&str) -> Result<Vec<u8>>) -> Result<Vec<u8>> {
+pub fn merge_shards(index_name: &str, raw: &[u8], mut read: impl FnMut(&str) -> Result<Vec<u8>>) -> Result<Merged> {
     let index: ShardIndex = serde_json::from_slice(raw).map_err(|e| format!("{index_name}: {e}"))?;
     if index.weight_map.is_empty() {
         return Err(format!("{index_name}: weight_map is empty"));
@@ -117,7 +125,7 @@ pub fn merge_shards(index_name: &str, raw: &[u8], mut read: impl FnMut(&str) -> 
         }
     }
 
-    Ok(super::to_safetensors(&merged, |k| Some(k.to_owned())))
+    Ok(Merged { bytes: super::to_safetensors(&merged, |k| Some(k.to_owned())), tied: super::ties(&merged) })
 }
 
 /// The merged tensors' bytes counted two ways: each distinct slice once,
