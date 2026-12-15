@@ -59,8 +59,9 @@ pub(super) fn b_major_minor(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
 /// hour`). The count is a numeral of digits right before the unit, so a
 /// fraction (`3.5 dollars and a half`) or a scale (`5 million dollars and
 /// a half`) has no such reading. The half stays on the money's line, and
-/// a half before another unit is that unit's: `3 dollars and a half
-/// liter`.
+/// a half before another unit (`3 dollars and a half liter`) or a
+/// temporal reference (`5 dollars and a half an hour ago`) stays with
+/// what follows.
 pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let major = qty(&v[0]);
     let and = if ctx.word(ctx.end - 2) == "and" { ctx.end - 2 } else { ctx.end - 3 };
@@ -75,7 +76,14 @@ pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
         ctx.lexeme(a).kind == Kind::Word
             && ENGLISH_UNITS.lexicon().lookup(ctx.word(a)).iter().any(|e| e.dim.0 >= ENGLISH.dims())
     });
-    if !digits || !signed || line_break || unit_after {
+    let temporal_after = ctx.end + 2 < ctx.lexed.len()
+        && ctx.lexeme(ctx.end).kind == Kind::Word
+        && matches!(ctx.word(ctx.end), "a" | "an")
+        && ctx.lexeme(ctx.end + 1).kind == Kind::Word
+        && ENGLISH_UNITS.lexicon().lookup(ctx.word(ctx.end + 1)).iter().any(|e| e.dim == TIMEW)
+        && ctx.lexeme(ctx.end + 2).kind == Kind::Word
+        && is_temporal_reference_word(ctx.word(ctx.end + 2));
+    if !digits || !signed || line_break || unit_after || temporal_after {
         return None;
     }
     let half = Dec::from_i64(if major.value().is_negative() { -5 } else { 5 }).shift(-1)?;

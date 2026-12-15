@@ -128,3 +128,45 @@ fn neighbouring_forms_are_unchanged() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// When `a`/`an` + time word is followed by a temporal reference (`ago`,
+/// `earlier`, `later`, `before`, `after`, `prior`, `hence`), the half
+/// stays with the temporal phrase instead of attaching to the money.
+#[test]
+fn a_temporal_reference_after_the_half_keeps_its_filter() {
+    let usd = Currency::parse("USD").unwrap();
+    let analyzer = analyzer("en");
+    let mut failures = Vec::new();
+    for (query, want_second_surface) in [
+        ("5 dollars and a half an hour ago", "half an hour ago"),
+        ("5 dollars and half an hour ago", "half an hour ago"),
+        ("5 dollars and a half a year earlier", "half a year"),
+        ("5 dollars and a half an hour later", "half an hour"),
+        ("5 dollars and a half an hour before", "half an hour"),
+    ] {
+        let (got, _) = rows(&analyzer, query);
+        let first_ok =
+            got.first() == Some(&("5 dollars".to_owned(), QueryComparisonOp::Eq, Some(("5".to_owned(), usd, None))));
+        let second_ok =
+            got.get(1).is_some_and(|(surface, _, money)| money.is_none() && surface.contains(want_second_surface));
+        if got.len() != 2 || !first_ok || !second_ok {
+            failures.push(format!(
+                "en {query:?}: got {got:?}; want money 5 USD plus temporal filter containing {want_second_surface:?}"
+            ));
+        }
+    }
+    // A rate followed by an independent temporal clause still reads the rate.
+    let (got, _) = rows(&analyzer, "5 dollars and a half an hour since yesterday");
+    let rate_ok = got.first()
+        == Some(&(
+            "5 dollars and a half an hour".to_owned(),
+            QueryComparisonOp::Eq,
+            Some(("5.5".to_owned(), usd, Some("h".to_owned()))),
+        ));
+    if got.len() != 2 || !rate_ok || got[1].2.is_some() {
+        failures.push(format!(
+            "en \"5 dollars and a half an hour since yesterday\": got {got:?}; want rate 5.5 USD/h plus temporal filter"
+        ));
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
