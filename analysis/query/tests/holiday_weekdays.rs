@@ -98,3 +98,43 @@ fn an_unknown_holiday_weekday_is_no_weekday() {
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
+
+/// A Unicode hyphen (U+2010), an en dash (U+2013) or an em dash (U+2014)
+/// between the words of a holiday's name reads as the ASCII hyphen does:
+/// the weekday inside the name is no weekday of this week. An en dash
+/// between two weekdays is still a range.
+#[test]
+fn a_dash_in_a_holiday_name_reads_as_the_hyphen_does() {
+    let mut misses = Vec::new();
+    for lang in LANGS {
+        let analyzer = analyzer(lang);
+        for dash in ['\u{2010}', '\u{2013}', '\u{2014}'] {
+            for name in [
+                "cyber-monday",
+                "black-friday",
+                "good-friday",
+                "ash-wednesday",
+                "Ash-Wednesday service",
+                "deals cyber-monday 2027",
+                "viernes-negro",
+                "viernes-santo",
+            ] {
+                let dashed = name.replace('-', &dash.to_string());
+                let mut got = temporal(&analyzer, &dashed);
+                for row in &mut got {
+                    row.0 = row.0.replace(dash, "-");
+                }
+                let want = temporal(&analyzer, name);
+                if got != want {
+                    misses.push(format!("{lang} {dashed:?}: got {got:?}, the hyphen reads {want:?}"));
+                }
+            }
+        }
+        let got = temporal(&analyzer, "monday\u{2013}friday");
+        let week = ("monday\u{2013}friday".to_owned(), QueryComparisonOp::Range, day("2026-07-13"), day("2026-07-18"));
+        if got != vec![week] {
+            misses.push(format!("{lang} monday to friday: {got:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}

@@ -28,13 +28,13 @@ pub(in crate::lang) use calendar::{
 
 mod weekdays;
 use weekdays::b_next_business_day;
-pub use weekdays::holiday_weekday;
 pub(in crate::lang) use weekdays::{
     b_dayword, b_dom, b_dom_ordinal, b_last_weekday, b_month, b_month_sep_year, b_month_year, b_my_digits, b_nth_month,
     b_nth_week_weekday, b_nth_weekday, b_period_year, b_period_year_spelled, b_rel_month, b_rel_month_day, b_wd,
     b_wd_day, b_wd_of_week, b_wd_rel, b_wd_the_day, b_wd_this_rel, b_week_wd, b_year_month, b_year_word, b_ym_digits,
     day_rel, month_of, nth, weekday, year_of,
 };
+pub use weekdays::{holiday_name_dash, holiday_weekday};
 
 mod periods;
 pub(in crate::lang) use periods::{

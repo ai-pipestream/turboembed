@@ -23,7 +23,7 @@ pub(crate) mod lexicon;
 pub(crate) mod range;
 pub(crate) mod set;
 
-pub use date::holiday_weekday;
+pub use date::{holiday_name_dash, holiday_weekday};
 
 use std::sync::OnceLock;
 
@@ -245,7 +245,8 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     // The weekday of `black friday`, `good-friday` or `ash wednesday` is no
     // weekday of its own.
     let names_holiday = |p: usize| date::holiday_weekday(ctx.word(p), ctx.word(ctx.start));
-    if ctx.before().is_some_and(|p| names_holiday(p) || (ctx.is_punct(p, '-') && p > 0 && names_holiday(p - 1))) {
+    let dash = |p: usize| ctx.punct(p).is_some_and(|c| holiday_name_dash(c) && ctx.is_punct(p, c));
+    if ctx.before().is_some_and(|p| names_holiday(p) || (dash(p) && p > 0 && names_holiday(p - 1))) {
         return false;
     }
     // Not inside a run of numbers joined by hyphens or slashes: a phone
