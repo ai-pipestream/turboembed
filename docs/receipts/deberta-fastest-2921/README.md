@@ -19,19 +19,22 @@ their hardware runners.
   and runs the session in F32 (`compute_dtype = TURBO_DTYPE_F32`); otherwise
   it reports `TURBO_DTYPE_F16`.
 - **Level Zero (`core/src/levelzero/encoder/`, `core/levelzero/encoder.cl`)**:
-  When `hidden` and `intermediate` are multiples of 32 and no finite linear
-  weight overflows F16, QKV, attention-output, FFN-input, and FFN-output run
-  F16 XMX / oneDNN linear layers with F32 accumulation, F32 LayerNorms, F32
-  relative-position projections, and F32 disentangled attention
-  (`deberta_attention_half`, `deberta_attention_{32,64,128}_half`), reporting
-  `TURBO_DTYPE_F16` (falling back to F32 otherwise).
+  the kernels and host path exist: when `hidden` and `intermediate` are
+  multiples of 32 and no finite linear weight overflows F16, QKV,
+  attention-output, FFN-input, and FFN-output run F16 XMX / oneDNN linear
+  layers with F32 accumulation, F32 LayerNorms, F32 relative-position
+  projections, and F32 disentangled attention (`deberta_attention_half`,
+  `deberta_attention_{32,64,128}_half`), reporting `TURBO_DTYPE_F16` (falling
+  back to F32 otherwise). The kserve server refuses `PRECISION_FASTEST` on
+  Level Zero until the live Arc B70 and Jetson receipts below are recorded;
+  the path stays in the core for that run.
 - **Server (`server/src/state/gliner.rs`)**: Sealed GLiNER and GLiNER2 packages
   carrying `encoder-bundle/` and `encoder-seal.json` serve at
-  `PRECISION_FASTEST` on `cuda` and `levelzero`, reporting `PRECISION_FASTEST`
+  `PRECISION_FASTEST` on `cuda`, reporting `PRECISION_FASTEST`
   and `DTYPE_F16` in `Capabilities` and `ModelMetadata`. Backends that compute
-  DeBERTa-v2 only in F32 (`cpu`, `metal`) or I8 (`hailo`), and legacy packages
-  without `encoder-bundle/`, refuse `PRECISION_FASTEST` with
-  `TURBO_E_UNSUPPORTED_OPTION`.
+  DeBERTa-v2 only in F32 (`cpu`, `metal`), in I8 (`hailo`), or without a
+  device receipt (`levelzero`), and legacy packages without `encoder-bundle/`,
+  refuse `PRECISION_FASTEST` with `TURBO_E_UNSUPPORTED_OPTION`.
 
 ## Converted checkpoint digests
 

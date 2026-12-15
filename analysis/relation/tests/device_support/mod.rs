@@ -229,8 +229,10 @@ pub fn same_decisions(cpu: &[&[f32]], device: &[&[f32]], bound: f32, what: &str)
     picked
 }
 
-/// The decisions a test held over all its inputs: some, and at least two
-/// different choices among them.
+/// The decisions a list held over all of a test's inputs: some, and at
+/// least two different choices among them. A test passes the list held at
+/// the run's tolerance (device agreement) or the list the fixture carries
+/// at the F32 tolerance (anti-vacuity), whichever it checks.
 pub fn varied(picked: &[usize], what: &str) {
     let distinct: std::collections::BTreeSet<_> = picked.iter().collect();
     assert!(!picked.is_empty(), "{what}: no decision has a margin over twice the bound");

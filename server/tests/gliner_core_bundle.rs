@@ -210,6 +210,25 @@ async fn sealed_packages_serve_at_fastest_in_f16_on_cuda_and_refuse_fastest_on_c
         assert!(err.message().contains("cpu has no F16 DeBERTa-v2 encoder"), "{err:?}");
     }
 
+    // Level Zero refuses PRECISION_FASTEST until a real B70 parity and
+    // per-shape timing receipt exists (#2921); the refusal names the backend.
+    let req_levelzero = std::env::var("TURBO_TEST_REQUIRE_LEVELZERO").is_ok_and(|v| !v.is_empty() && v != "0");
+    if let Some((_, ord)) = device_available("levelzero") {
+        for (name, pkg_path) in
+            [("gliner-lz", gliner::package_with_core()), ("gliner2-lz", gliner2::package_with_core())]
+        {
+            let mut req = load_req(name, pkg_path.to_str().unwrap(), 1, turbo::TURBO_PRECISION_FASTEST);
+            req.device_name = Some(DeviceName { backend: DeviceBackend::Levelzero as i32, ordinal: ord });
+            let err = client.load_bundle(req).await.unwrap_err();
+            assert_eq!(refusal(&err), (Code::Unimplemented, TURBO_E_UNSUPPORTED_OPTION), "{err:?}");
+            assert!(err.message().contains("PRECISION_FASTEST"), "{err:?}");
+            assert!(err.message().contains("on cuda alone"), "{err:?}");
+            assert!(err.message().contains("levelzero has no F16 DeBERTa-v2 encoder enabled"), "{err:?}");
+        }
+    } else if req_levelzero {
+        panic!("TURBO_TEST_REQUIRE_LEVELZERO set but no levelzero device listed ({})", version());
+    }
+
     if let Some((_, ord)) = device_available("cuda") {
         for (name, pkg_path) in
             [("gliner-f16", gliner::package_with_core()), ("gliner2-f16", gliner2::package_with_core())]

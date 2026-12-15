@@ -402,6 +402,11 @@ LayerNorms, while the relative-position table, relative projections, and
 disentangled attention (`deberta_attention_half`,
 `deberta_attention_{32,64,128}_half`) compute scores, softmax, and value sums
 in F32 between F16 QKV and F16 context tensors.
+The kserve server does not serve GLiNER packages at FASTEST on this backend:
+`server/src/state/gliner.rs` refuses `PRECISION_FASTEST` on Level Zero until
+a real Arc B70 parity and per-shape timing receipt exists
+(`docs/receipts/deberta-fastest-2921/README.md`). The core backend keeps the
+FASTEST path for that receipt run.
 The CPU encoder (`core/src/deberta`) is the reference. The first
 session makes, beside the fused projections, the relative table
 LayerNormed and each layer's query, key and value projection of it

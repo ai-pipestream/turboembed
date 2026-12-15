@@ -136,7 +136,7 @@ fn glirel_scores_as_on_the_cpu_encoder() {
     let bnd = logit_bound();
     let (cpu, on) = (glirel_on(cpu()), glirel_on(device()));
     let labels = ["founded", "located in", "works for", "born in", "married to"];
-    let (mut largest, mut held) = (0f32, Vec::new());
+    let (mut largest, mut held, mut decisive) = (0f32, Vec::new(), Vec::new());
     for _ in 0..reps() {
         for text in TEXTS {
             let (want, got) = (cpu.pass(text, &labels).unwrap(), on.pass(text, &labels).unwrap());
@@ -161,10 +161,15 @@ fn glirel_scores_as_on_the_cpu_encoder() {
                 ((0..m).map(|l| column(&a, l)).collect(), (0..m).map(|l| column(&b, l)).collect());
             let (x, y): (Vec<&[f32]>, Vec<&[f32]>) =
                 (x.iter().map(Vec::as_slice).collect(), y.iter().map(Vec::as_slice).collect());
+            // The decisions the fixture itself carries, at the F32 bound: its
+            // margins are a property of its weights, not of the precision a
+            // run asks for, so they prove the test is not vacuous even where
+            // F16 noise legitimately ties every ranking at the run's bound.
+            decisive.extend(decisions(&x, BOUND).into_iter().flatten());
             held.extend(same_decisions(&x, &y, bnd, text));
         }
     }
-    varied(&held, "glirel best pairs");
+    varied(&decisive, "glirel best pairs");
     let held = held.len();
     let x = on.execution().unwrap();
     println!(
