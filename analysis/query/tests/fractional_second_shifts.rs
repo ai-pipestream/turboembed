@@ -164,6 +164,10 @@ fn a_refused_comparison_stays_one_free_text_phrase() {
         ("en", "more than 1.5 seconds from now", "more than 1.5 seconds now"),
         ("en", "more than 1.5 seconds later", "more than 1.5 seconds later"),
         ("en", "more than half a second ago", "more than half second ago"),
+        ("en", "more than a quarter second ago", "more than quarter second ago"),
+        ("en", "less than a quarter second ago", "less than quarter second ago"),
+        ("en", "at least a quarter second ago", "at least quarter second ago"),
+        ("en", "more than \u{00BD} second ago", "more than second ago"),
         ("en", "in more than 1.5 seconds", "more than 1.5 seconds"),
         ("en", "more than 1.5 months ago", "more than 1.5 months ago"),
         ("es", "hace más de 1,5 segundos", "hace más de 1,5 segundos"),
@@ -175,6 +179,7 @@ fn a_refused_comparison_stays_one_free_text_phrase() {
         ("es", "más de 1,01 minutos y 1,5 segundos a partir de ahora", "más de 1,01 minutos 1,5 segundos partir ahora"),
         ("nl", "meer dan 1,5 seconde geleden", "meer dan 1,5 seconde geleden"),
         ("nl", "minder dan 1,5 seconde geleden", "minder dan 1,5 seconde geleden"),
+        ("nl", "meer dan een kwart seconde geleden", "meer dan kwart seconde geleden"),
         ("nl", "over meer dan 1,01 minuut en 1,5 seconde", "meer dan 1,01 minuut 1,5 seconde"),
         ("nl", "meer dan 1,01 minuut en 1,5 seconde later", "meer dan 1,01 minuut 1,5 seconde later"),
         ("nl", "meer dan 1,01 minuut en 1,5 seconde vanaf nu", "meer dan 1,01 minuut 1,5 seconde vanaf"),
@@ -214,6 +219,66 @@ fn a_comparison_of_a_length_that_reads_keeps_its_filter() {
         if read != [(query, op)] || !free.is_empty() {
             let want = format!("want one {op:?} filter");
             failures.push(format!("{language} {query:?}:\n   got {filters:?}, free {free:?}\n  {want}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A mixed length whose clock total is not a whole second is refused as
+/// one phrase: neither its calendar prefix (`in 1 day`) nor its whole
+/// clock prefix (`1 minute`) survives as a partial filter.
+#[test]
+fn a_mixed_length_with_subsecond_part_leaves_no_partial_filter() {
+    let mut failures = Vec::new();
+    for (language, query) in [
+        ("en", "in 1 day and 1.5 seconds"),
+        ("en", "in 2 days and 1.5 seconds"),
+        ("en", "in 1 week and 1.5 seconds"),
+        ("en", "in 1 day and 0.5 seconds"),
+        ("en", "1 minute and 1.5 seconds ago"),
+        ("en", "1 day and 1.5 seconds ago"),
+        ("es", "en 1 día y 1,5 segundos"),
+        ("es", "hace 1 día y 1,5 segundos"),
+        ("nl", "over 1 dag en 1,5 seconde"),
+        ("nl", "1 dag en 1,5 seconde geleden"),
+    ] {
+        let (filters, free) = rows(&analyzer(language), query);
+        if !filters.is_empty() {
+            failures.push(format!("{language} {query:?}: got partial filters {filters:?}, free {free:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Whole-second fractional moves with comparator heads and bare duration
+/// comparisons preceded by another language's future cue keep their
+/// filters intact.
+#[test]
+fn whole_second_comparisons_and_foreign_prefixes_keep_their_filters() {
+    let mut failures = Vec::new();
+    for (language, query) in [
+        ("en", "at least 1.5 minutes ago"),
+        ("en", "at most 1.5 minutes ago"),
+        ("en", "at least 1.5 minutes from now"),
+        ("en", "at least 1.5 minutes later"),
+        ("en", "at least 0.5 minutes ago"),
+        ("en", "at least 2.5 minutes ago"),
+        ("en", "at least 1.5 hours ago"),
+        ("en", "at least 0.1 hours ago"),
+        ("en", "over 1.5 minutes ago"),
+        ("en", "under 1.5 minutes ago"),
+        ("en", "in at least 1.5 minutes"),
+        ("en", "in over 1.5 minutes"),
+        ("en", "over more than 1.5 minutes"),
+        ("en", "over more than 1.5 seconds"),
+        ("nl", "en meer dan 1,5 minuut"),
+        ("nl", "en meer dan 1,5 uur"),
+        ("nl", "rapporten en meer dan 1,5 minuut"),
+        ("nl", "en meer dan 1,5 seconde"),
+    ] {
+        let (filters, free) = rows(&analyzer(language), query);
+        if filters.is_empty() {
+            failures.push(format!("{language} {query:?}: filter dropped, free {free:?}"));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));

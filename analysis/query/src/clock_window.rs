@@ -30,10 +30,16 @@ pub(crate) fn extend_less_than(text: &str, starts: &[u32], ends: &[u32], lo: usi
     if less == 0 || !word(less, "less") || less + 1 >= starts.len() || !word(less + 1, "than") {
         return lo;
     }
-    let neg = less - 1;
+    let (neg, glued_hyphen) = if less >= 2 && word(less - 1, "-") {
+        let g1 = &text[ends[less - 2] as usize..starts[less - 1] as usize];
+        let g2 = &text[ends[less - 1] as usize..starts[less] as usize];
+        if g1.is_empty() && g2.is_empty() { (less - 2, true) } else { (less - 1, false) }
+    } else {
+        (less - 1, false)
+    };
     let gap = &text[ends[neg] as usize..starts[less] as usize];
     if (word(neg, "no") || word(neg, "not"))
-        && (gap == "-" || crate::spanish_clock::horizontal_gaps(text, starts, ends, neg..less))
+        && (glued_hyphen || gap == "-" || crate::spanish_clock::horizontal_gaps(text, starts, ends, neg..less))
         && !turbo_grammar::engine::lexer::in_address(text, starts[neg] as usize, ends[neg] as usize)
     {
         neg
