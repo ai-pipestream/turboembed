@@ -20,10 +20,12 @@ fn analyzer(language: &str) -> OnePassQueryAnalyzer {
 type Row = (String, QueryComparisonOp, Option<i64>, Option<i64>);
 
 /// Each temporal filter as (surface, comparison, start, end), after
-/// checking that no two filter spans overlap, with the free text.
+/// checking that each span covers its surface and no two spans overlap,
+/// with the free text.
 fn rows(analyzer: &OnePassQueryAnalyzer, query: &str) -> (Vec<Row>, String) {
     let plan = analyzer.analyze(query).unwrap();
     for (i, a) in plan.filters.iter().enumerate() {
+        assert_eq!(query.get(a.span.start as usize..a.span.end as usize), Some(a.surface.as_str()), "{query}: {a:?}");
         for b in &plan.filters[i + 1..] {
             assert!(a.span.end <= b.span.start || b.span.end <= a.span.start, "{query}: {a:?} overlaps {b:?}");
         }
@@ -50,6 +52,23 @@ fn desde_el_a_day_to_a_day_of_a_month_is_one_range() {
         ("Desde El 10 Al 15 De Agosto", "Desde El 10 Al 15 De Agosto", "", "2026-08-10", "2026-08-16"),
         ("desde el uno al tres de julio", "desde el uno al tres de julio", "", "2026-07-01", "2026-07-04"),
         ("informes desde el 1 al 3 de julio", "desde el 1 al 3 de julio", "informes", "2026-07-01", "2026-07-04"),
+        ("desde el 1 al 3 de julio de 2025", "desde el 1 al 3 de julio de 2025", "", "2025-07-01", "2025-07-04"),
+        (
+            "desde el 1 al treinta y uno de julio",
+            "desde el 1 al treinta y uno de julio",
+            "",
+            "2026-07-01",
+            "2026-08-01",
+        ),
+        ("desde el primero al 3 de julio", "desde el primero al 3 de julio", "", "2026-07-01", "2026-07-04"),
+        ("desde el primero a 3 de julio", "desde el primero a 3 de julio", "", "2026-07-01", "2026-07-04"),
+        (
+            "desde el primero hasta el 3 de julio",
+            "desde el primero hasta el 3 de julio",
+            "",
+            "2026-07-01",
+            "2026-07-04",
+        ),
     ];
     let mut wrong = Vec::new();
     for language in ["en", "es", "nl"] {
