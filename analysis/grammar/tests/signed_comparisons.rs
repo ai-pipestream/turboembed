@@ -171,7 +171,11 @@ fn orphan_leading_combining_mark_breaks_spanish_sign_binding() {
         ("> \u{0301}los 15:00", &[("15:00", "T15:00", Some(54_000), None, Plain)]),
         ("\u{2265} \u{0301}las 15:00", &[("15:00", "T15:00", Some(54_000), None, Plain)]),
         ("> \u{0301}las 15.00", &[("15.00", "T15:00", Some(54_000), None, Plain)]),
-        (">\u{0301}las 15:00", &[("15:00", "T15:00", Some(54_000), None, Plain)]),
+        // Marks the Unicode tables also call alphabetic, and a stack of marks.
+        ("> \u{036f}las 15:00", &[("15:00", "T15:00", Some(54_000), None, Plain)]),
+        (">= \u{0363}las 15:00", &[("15:00", "T15:00", Some(54_000), None, Plain)]),
+        ("< \u{0345}la 1:00", &[("1:00", "T01:00", Some(3_600), None, Plain)]),
+        ("> \u{036f}\u{0301}las 15:00", &[("15:00", "T15:00", Some(54_000), None, Plain)]),
         ("> \u{0301}las15:00", &[]),
         ("> \u{0301}el lunes", &[("lunes", "XXXX-WXX-1", Some(monday), None, Plain)]),
         ("> \u{0301}ma\u{00f1}ana", &[("ma\u{00f1}ana", "2026-07-15", Some(tomorrow), None, Plain)]),

@@ -361,15 +361,19 @@ fn zone_end(text: &str, starts: &[u32], ends: &[u32], i: usize) -> Option<usize>
 
 /// Include the first following word and intervening punctuation so the
 /// grammar can tell a clause boundary from a noun following the hour.
-/// Returns `None` when no signed clock article sits in `lo..hi`, so the
-/// caller can fall back to bare-hour follower context.
-pub(crate) fn spanish_signed_window_end(
+/// `None` without a sign in `window` (`≤`, `≥`, `⩽` and `⩾` sign as `<`
+/// and `>` do) or a signed clock article in `lo..hi`.
+pub(crate) fn signed_window_end(
     text: &str,
+    window: &str,
     starts: &[u32],
     ends: &[u32],
     lo: usize,
     hi: usize,
 ) -> Option<usize> {
+    if !window.contains(['<', '>', '\u{2264}', '\u{2265}', '\u{2a7d}', '\u{2a7e}']) {
+        return None;
+    }
     let article = (lo..hi).find(|&i| signed_clock_article(text, starts[i] as usize, ends[i] as usize))?;
     // The window can end inside a long spelled minute phrase, after
     // its tens word. Move the boundary to the end of the whole phrase

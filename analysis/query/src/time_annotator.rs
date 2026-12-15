@@ -12,8 +12,7 @@ use crate::lang_model::{
 };
 use crate::last_verb::is_last_verb_cue;
 use crate::spanish_clock::{
-    bare_hour_follower_end, clock_article_sign, is_standalone_signed_clock, preceding_clock_sign,
-    spanish_signed_window_end,
+    bare_hour_follower_end, clock_article_sign, is_standalone_signed_clock, preceding_clock_sign, signed_window_end,
 };
 
 fn build_common_phrases(
@@ -529,10 +528,8 @@ impl Annotator for QueryTimeAnnotator {
                 // for emission so the extra context cannot add a filter.
                 ends.get(tok_hi + 1).map_or(text.len(), |&end| end as usize)
             } else if self.is_spanish
-                && sub_text.contains(['<', '>', '\u{2264}', '\u{2265}', '\u{2a7d}', '\u{2a7e}'])
-                && let Some(end) = spanish_signed_window_end(text, starts, ends, tok_lo, tok_hi)
+                && let Some(end) = signed_window_end(text, sub_text, starts, ends, tok_lo, tok_hi)
             {
-                // `≤`, `≥`, `⩽` and `⩾` sign an article as `<` and `>` do.
                 end
             } else if event_anchor || self.is_spanish && (word(tok_hi - 1, "hora") || word(tok_hi - 1, "horas")) {
                 ends.get(tok_hi + 1).map_or(text.len(), |&end| end as usize)
