@@ -175,6 +175,16 @@ pub(super) fn tail_range_reservation(parser: &Parser, id: u32, ctx: &Ctx<'_>) ->
 /// `> las 3`: after a sign, `la` or `las` and a bare hour are a clock
 /// only where the clause ends (see [`super::symbolic_bare_allowed`]), so
 /// `> las 3 en stock` and `> el 3%` compare nothing.
+/// A move after a head and `desde`, unless a range word follows the
+/// point: there `desde` opens the range (`menos de 3 días desde el lunes
+/// hasta el viernes`), and the head stays with its duration.
+fn since_move(v: &[Value], c: &Ctx<'_>, build: Build) -> Option<Value> {
+    if c.after().is_some_and(|i| matches!(c.word(i), "hasta" | "a" | "al" | "-")) {
+        return None;
+    }
+    build(v, c)
+}
+
 fn signed_bare(v: &[Value], c: &Ctx<'_>, article: usize, bound: crate::engine::Build) -> Option<Value> {
     super::symbolic_bare_allowed(c, c.start + article).then_some(())?;
     signed_bound(v, c, bound)
@@ -194,6 +204,8 @@ const NO_LESS_AFTER: &[Item] = &[
     node(DE),
     node(ADPOINT),
 ];
+const NO_LESS_SINCE: &[Item] =
+    &[word("no"), opt_glued_word("-"), word("menos"), word("de"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)];
 const MENOS_DE_ANTES: &[Item] =
     &[word("menos"), word("de"), node(SHIFT_LENGTH), word("antes"), node(DE), node(ADPOINT)];
 const COMENZANDO: &[Item] = &[word("comenzando"), opt_word("el"), node(ADPOINT)];
@@ -434,32 +446,22 @@ static BEFORE_STARTING: &[Rule] = &[
         &[word("menos"), word("de"), node(SHIFT_LENGTH), word("a"), word("partir"), node(DE), node(ADPOINT)],
         en::b_less_after,
     ),
-    // `a partir de` moves the point forward as `después de` does. After a
-    // head, `desde` can only count the days since the point, so it moves
-    // it the same way: `más de 3 días desde hoy`.
-    rr(
-        "moded_more_from",
-        MODED,
-        &[word("mas"), word("de"), node(DUR), word("a"), word("partir"), node(DE), node(ADPOINT)],
-        en::b_more_after,
-    ),
+    // After a head, `desde` can only count the days since the point, so it
+    // moves the point forward as `a partir de` does: `más de 3 días desde
+    // hoy`. Bare, `3 días desde hoy` can name three days from today and
+    // stays a duration and a bound.
     rr(
         "moded_more_since",
         MODED,
-        &[word("mas"), word("de"), node(DUR), word("desde"), node(ADPOINT)],
-        en::b_more_after,
+        &[word("mas"), word("de"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)],
+        |v, c| since_move(v, c, en::b_more_after),
     ),
-    rr(
-        "range_less_from",
-        RANGE,
-        &[word("menos"), word("de"), node(DUR), word("a"), word("partir"), node(DE), node(ADPOINT)],
-        en::b_less_after,
-    ),
+    rr("moded_no_less_since", MODED, NO_LESS_SINCE, |v, c| since_move(v, c, en::b_no_less_after)),
     rr(
         "range_less_since",
         RANGE,
-        &[word("menos"), word("de"), node(DUR), word("desde"), node(ADPOINT)],
-        en::b_less_after,
+        &[word("menos"), word("de"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)],
+        |v, c| since_move(v, c, en::b_less_after),
     ),
     rr("moded_posterior", MODED, &[word("posterior"), node(DE), node(ADPOINT)], en::b_after),
     rr("moded_posterior_a", MODED, &[word("posterior"), word("a"), node(ADPOINT)], en::b_after),

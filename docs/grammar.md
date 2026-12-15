@@ -444,13 +444,16 @@ where they choose a reading:
   part of the amount, such as `2 months ago` in `1 1/2 months ago` or
   `3 hours` in `1 1/3 hours ago`. Neither a zero denominator (`1 1/0`)
   nor an improper fraction after a whole number (`1 3/2`) gives a length.
-- In Spanish, `a partir de <punto>` and `desde <punto>` after `más de N
-  <unidad>` or `menos de N <unidad>` move the point forward as
-  `después de` does: `más de 3 días a partir de hoy` and `más de 3 días
-  desde hoy` are on or after 2026-07-18 when today is 2026-07-14, and
-  `menos de 3 días a partir de hoy` is the span from today to three days
-  on. Without a head, `3 días desde hoy` is not a move, since it can name
-  three days starting today; it stays a duration and a `desde` bound.
+- In Spanish, `desde <punto>` after `más de N <unidad>` or `menos de N
+  <unidad>` moves the point forward as `a partir de` and `después de`
+  do: `más de 3 días desde hoy` is on or after 2026-07-18 when today is
+  2026-07-14, `menos de 3 días desde hoy` is July 15 and 16, and `no
+  menos de 3 días desde hoy` is July 17 and later. Without a head, `3
+  días desde hoy` is not a move, since it can name three days starting
+  today; it stays a duration and a `desde` bound. A range word after the
+  point (`hasta`, `a`, `al`, `-`) makes `desde` open the range, so `menos
+  de 3 días desde el lunes hasta el viernes` is the duration and the
+  range from Monday to Friday.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a

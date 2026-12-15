@@ -88,15 +88,60 @@ fn more_than_a_move_since_a_day_is_after_the_day_it_lands_on() {
     ]);
 }
 
+/// The days between the point and the day the move lands on, neither of
+/// them in it, as `menos de 3 días después de hoy` reads.
 #[test]
 fn less_than_a_move_from_a_day_is_the_days_between() {
     use QueryComparisonOp::Range;
     check(&[
-        ("menos de 3 días a partir de hoy", Range, Some("2026-07-14T00:00"), Some("2026-07-17T00:00")),
-        ("MENOS DE 3 DÍAS A PARTIR DE HOY", Range, Some("2026-07-14T00:00"), Some("2026-07-17T00:00")),
-        ("menos de 2 semanas a partir de mañana", Range, Some("2026-07-15T00:00"), Some("2026-07-29T00:00")),
-        ("menos de 3 días desde hoy", Range, Some("2026-07-14T00:00"), Some("2026-07-17T00:00")),
+        ("menos de 3 días a partir de hoy", Range, Some("2026-07-15T00:00"), Some("2026-07-17T00:00")),
+        ("MENOS DE 3 DÍAS A PARTIR DE HOY", Range, Some("2026-07-15T00:00"), Some("2026-07-17T00:00")),
+        ("menos de 2 semanas a partir de mañana", Range, Some("2026-07-16T00:00"), Some("2026-07-29T00:00")),
+        ("menos de 3 días desde hoy", Range, Some("2026-07-15T00:00"), Some("2026-07-17T00:00")),
     ]);
+}
+
+/// `desde` also opens a range, so a head before `desde <día> hasta
+/// <día>` stays a duration beside the whole range, as it is without the
+/// head, and never takes the start of the range for a move.
+#[test]
+fn a_range_after_desde_stays_a_range() {
+    use QueryComparisonOp::{Gt, Lt, Range};
+    let monday_to_friday = (Range, Some(local("2026-07-13T00:00")), Some(local("2026-07-18T00:00")));
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, head, op, range) in [
+            ("menos de 3 días desde el lunes hasta el viernes", "3 días", Lt, "desde el lunes hasta el viernes"),
+            ("más de 3 días desde el lunes hasta el viernes", "3 días", Gt, "desde el lunes hasta el viernes"),
+            ("menos de 2 semanas desde el lunes hasta el viernes", "2 semanas", Lt, "desde el lunes hasta el viernes"),
+            ("menos de 3 días desde el lunes al viernes", "3 días", Lt, "desde el lunes al viernes"),
+        ] {
+            let got: Vec<_> = rows(&analyzer, query).0.into_iter().map(|r| (r.1, r.2, r.3, r.4)).collect();
+            let (op_r, start, end) = monday_to_friday;
+            let want = vec![(head.to_owned(), op, None, None), (range.to_owned(), op_r, start, end)];
+            assert_eq!(got, want, "{language} {query:?}");
+        }
+    }
+}
+
+/// A clock length is no window of days, so `menos de 3 horas desde hoy`
+/// keeps the duration and the bound it reads without a move.
+#[test]
+fn a_clock_length_keeps_the_duration_and_the_bound() {
+    use QueryComparisonOp::{Gte, Lt};
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, head, bound) in [
+            ("menos de 3 horas a partir de hoy", "3 horas", "a partir de hoy"),
+            ("menos de 3 horas desde hoy", "3 horas", "desde hoy"),
+            ("menos de 30 minutos desde hoy", "30 minutos", "desde hoy"),
+        ] {
+            let got: Vec<_> = rows(&analyzer, query).0.into_iter().map(|r| (r.1, r.2, r.3, r.4)).collect();
+            let want =
+                vec![(head.to_owned(), Lt, None, None), (bound.to_owned(), Gte, Some(local("2026-07-14T00:00")), None)];
+            assert_eq!(got, want, "{language} {query:?}");
+        }
+    }
 }
 
 /// Words before the head stay free text, and the head stays in the filter.
@@ -124,6 +169,8 @@ fn from_and_since_read_as_after_does() {
             ("más de 3 días desde hoy", "más de 3 días después de hoy"),
             ("menos de 3 días a partir de hoy", "menos de 3 días después de hoy"),
             ("menos de 3 días desde hoy", "menos de 3 días después de hoy"),
+            ("no menos de 3 días a partir de hoy", "no menos de 3 días después de hoy"),
+            ("no menos de 3 días desde hoy", "no menos de 3 días después de hoy"),
             ("más de 2 semanas a partir de mañana", "más de 2 semanas después de mañana"),
             ("más de 3 días a partir de hoy.", "más de 3 días después de hoy."),
         ] {
@@ -136,23 +183,25 @@ fn from_and_since_read_as_after_does() {
     }
 }
 
-/// A negated head keeps the whole mention and turns the bound around.
+/// A negated head keeps the whole mention and turns the bound around:
+/// `no más de` ends before the day after the move, and `no menos de`
+/// starts on the day the move lands on.
 #[test]
 fn a_negated_head_bounds_the_moved_point_the_other_way() {
+    use QueryComparisonOp::{Gte, Lt};
+    let (before_18, from_17) =
+        ((Lt, None, Some(local("2026-07-18T00:00"))), (Gte, Some(local("2026-07-17T00:00")), None));
     for language in ["en", "es"] {
         let analyzer = analyzer(language);
-        let query = "no más de 3 días a partir de hoy";
-        let want = (
-            vec![(
-                query.to_owned(),
-                "más de 3 días a partir de hoy".to_owned(),
-                QueryComparisonOp::Lt,
-                None,
-                Some(local("2026-07-18T00:00")),
-            )],
-            String::new(),
-        );
-        assert_eq!(rows(&analyzer, query), want, "{language} {query:?}");
+        for (query, value, (op, start, end)) in [
+            ("no más de 3 días a partir de hoy", "más de 3 días a partir de hoy", before_18),
+            ("no más de 3 días desde hoy", "más de 3 días desde hoy", before_18),
+            ("no menos de 3 días a partir de hoy", "no menos de 3 días a partir de hoy", from_17),
+            ("no menos de 3 días desde hoy", "no menos de 3 días desde hoy", from_17),
+        ] {
+            let want = (vec![(query.to_owned(), value.to_owned(), op, start, end)], String::new());
+            assert_eq!(rows(&analyzer, query), want, "{language} {query:?}");
+        }
     }
 }
 
