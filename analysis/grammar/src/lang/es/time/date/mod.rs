@@ -115,6 +115,12 @@ fn range_parts(parser: &Parser, id: u32) -> Option<[(u32, Point); 2]> {
     }
     let (start, end) = calendar_days(parser.times().get(&node.value))?;
     let kids = chart.children(id);
+    // `a partir de` keeps its `de` or `del` as the range's first child,
+    // ahead of the first endpoint.
+    let kids = match kids.split_first() {
+        Some((&de, rest)) if chart.nodes[de as usize].dim == DE => rest,
+        _ => kids,
+    };
     let first = *kids.first()?;
     let left = &chart.nodes[first as usize];
     let second = if left.dim == MDAY {
