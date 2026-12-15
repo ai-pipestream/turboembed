@@ -423,8 +423,34 @@ where they choose a reading:
   time of day: `3 hours after 5pm` is 20:00, `3 hours after 10pm` is
   01:00, and `3 horas después de las 5` is 08:00, as `después de las 5`
   is after 05:00. Days from a clock with no date name no day, so `3 days
-  after 5pm` and `más de 3 días después de las 5` stay a length and a
-  bound. `N minutes from <day>` keeps its two mentions.
+  after 5pm` stays a length and a bound, and Spanish `más de 3 días
+  después de las 5` keeps `más de 3 días después` counted from today,
+  with the hour as a filter of its own. `N minutes from <day>` keeps its
+  two mentions.
+- A day counted from today and moved by whole days or weeks is the day
+  it lands on, and a second move starts from that day. With today
+  2026-03-01, `1 month after 1 day ago` is 2026-03-28, as `1 month after
+  yesterday` is, and with today 2026-07-14 `less than 3 days after 2
+  days ago` is July 13 and 14, the days between the two, as from any
+  day. Any other two moves are one point only when they apply in the
+  order said, largest unit first: `1 day after 1 month ago` and `3 hours
+  after 1 month ago` are one point, and `1 month after 1 month ago`
+  stays a length and a bound. `less than 3 days after 1 month ago` has
+  no window of whole days to read and keeps its comparison.
+- `no less than 3 hours after 5pm`, `no menos de 3 horas después de las
+  5` and `niet minder dan 3 uur na 17:00` include the moved clock and
+  all later times, and from a day already moved the moved point and all
+  later times. `no less than 3 hours from 5pm` and `no menos de 3 horas
+  a partir de las 5` read the same way: `less than 3 hours after 5pm`
+  is the window 17:00 to 20:00, and its negation is the other side of
+  20:00. A move from a day at a bare hour starts at the hour the
+  point reads on its own: `3 hours after today at 9` is 12:00. Hours
+  after a day followed by a part of it (`3 hours after tomorrow
+  morning`) do not start at the day's 00:00: the length and the bound
+  stay two mentions. Right after `more than`, `less than`, `más de` or
+  `menos de`, where no comparison rule reads the whole phrase (`less
+  than 3 days and 2 hours before christmas`), the length keeps its
+  comparison and the point its bound.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a

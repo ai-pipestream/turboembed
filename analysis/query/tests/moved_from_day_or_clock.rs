@@ -151,8 +151,7 @@ fn a_move_from_a_clock_starts_at_the_clock() {
 }
 
 /// Days from a clock with no date name no day: the length and the bound
-/// stay two filters in both languages, and Spanish `más de 3 días
-/// después` does not move from today instead.
+/// stay two filters in both languages.
 #[test]
 fn a_day_move_from_a_clock_is_not_one_mention() {
     let length = |s: &str, op| (s.to_owned(), op, None, None);
@@ -166,19 +165,32 @@ fn a_day_move_from_a_clock_is_not_one_mention() {
             "3 días después de las 5",
             vec![length("3 días", Eq), ("después de las 5".to_owned(), Gt, tod("05:00"), None)],
         ),
-        (
-            "más de 3 días después de las 5",
-            vec![length("más de 3 días", Gt), ("después de las 5".to_owned(), Gt, tod("05:00"), None)],
-        ),
-        (
-            "más de 3 días después de las cinco",
-            vec![length("más de 3 días", Gt), ("después de las cinco".to_owned(), Gt, tod("05:00"), None)],
-        ),
-        (
-            "menos de 3 días después de las 5",
-            vec![length("menos de 3 días", Lt), ("después de las 5".to_owned(), Gt, tod("05:00"), None)],
-        ),
     ]);
+}
+
+/// Spanish `más de 3 días después de las 5` keeps the reading it has
+/// without this rule, by the owner's call on the pull request: `más de 3
+/// días después` counts from today, July 18 and later, and the hour is a
+/// filter of its own. `menos de` has no call of its own and is pinned as
+/// it reads beside it: the days after today up to July 17. The English
+/// profile leaves `de las` as free text.
+#[test]
+fn spanish_days_after_a_clock_count_from_today() {
+    let five = |s: &str| (s.to_owned(), Range, tod("05:00"), tod("06:00"));
+    let more = |s: &str| (s.to_owned(), Gte, at("2026-07-18T00:00"), None);
+    let less = |s: &str| (s.to_owned(), Range, at("2026-07-14T00:00"), at("2026-07-17T00:00"));
+    let want = [
+        ("más de 3 días después de las 5", vec![more("más de 3 días después"), five("5")]),
+        ("mas de 3 dias despues de las 5", vec![more("mas de 3 dias despues"), five("5")]),
+        ("más de 3 días después de las cinco", vec![more("más de 3 días después"), five("cinco")]),
+        ("menos de 3 días después de las 5", vec![less("menos de 3 días después"), five("5")]),
+    ];
+    for (language, free) in [("es", ""), ("en", "de las")] {
+        let analyzer = analyzer(language);
+        for (query, filters) in &want {
+            assert_eq!(rows(&analyzer, query), (filters.clone(), free.to_owned()), "{language} {query:?}");
+        }
+    }
 }
 
 /// Day lengths from a plain day keep their reading.
