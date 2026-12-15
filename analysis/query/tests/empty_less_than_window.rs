@@ -1,13 +1,11 @@
 //! `less than N` before or after a named point is the window strictly
 //! between the point and the moved day (rule B1/S2, docs/grammar.md,
 //! "Comparator heads on a moved point"). A length that leaves no day
-//! between the two, `less than 1 day after christmas`, has no reading,
-//! and the refusal is explicit: the document layer keeps the whole
-//! phrase as one time mention with no start, no end and an empty timex,
-//! and the query gives no temporal filter and leaves the whole phrase in
-//! its free text, as for any phrase the grammar refuses. No shorter
-//! reading inside it (`after today`, the moved day, the point itself)
-//! stands in for it. Reference date 2026-07-14.
+//! between the two, `less than 1 day after christmas`, has no reading:
+//! the document layer forms no mention for it, and the query gives no
+//! temporal filter and leaves the whole phrase in its free text. No
+//! shorter reading inside it (`after today`, the moved day, the point
+//! itself) stands in for it. Reference date 2026-07-14.
 
 use turbo_analysis::ViewId;
 use turbo_analysis_layers::DateTime;
@@ -91,7 +89,7 @@ fn an_empty_window_gives_no_filter_and_leaves_the_phrase_free_in_the_query() {
 }
 
 #[test]
-fn an_empty_window_is_refused_as_a_whole_in_the_document() {
+fn an_empty_window_forms_no_mention_in_the_document() {
     let reference = DateTime::parse("2026-07-14T00:00");
     let mut failures = Vec::new();
     for (annotator, queries) in [
@@ -101,15 +99,15 @@ fn an_empty_window_is_refused_as_a_whole_in_the_document() {
     ] {
         for &text in queries {
             let times = annotator.find(text, ViewId::SOURCE, reference);
-            let got: Vec<_> = times
-                .spans
-                .iter()
-                .map(|(i, s)| {
-                    let m = times.get(i);
-                    (&text[s.range()], m.start, m.end, m.timex)
-                })
-                .collect();
-            if got != [(text, None, None, "")] {
+            if !times.spans.is_empty() {
+                let got: Vec<_> = times
+                    .spans
+                    .iter()
+                    .map(|(i, s)| {
+                        let m = times.get(i);
+                        (&text[s.range()], m.start, m.end, m.timex)
+                    })
+                    .collect();
                 failures.push(format!("{text:?}: {got:?}"));
             }
         }
