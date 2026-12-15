@@ -70,6 +70,13 @@ fn a_spanish_century_reads_as_its_hundred_years() {
             ("después del siglo XX", vec![row("después del siglo XX", Gte, (c20.1, None))]),
             ("hasta el siglo XIX", vec![row("hasta el siglo XIX", Lt, (None, c19.1))]),
             ("el siglo XXI y el siglo XX", vec![row("siglo XXI", Range, c21), row("siglo XX", Range, c20)]),
+            // `y` after a spelled century may join a second mention: only
+            // `y` and a unit continue the number.
+            (
+                "el siglo veintiuno y el siglo veinte",
+                vec![row("siglo veintiuno", Range, c21), row("siglo veinte", Range, c20)],
+            ),
+            ("el siglo veinte y el siglo XXI", vec![row("siglo veinte", Range, c20), row("siglo XXI", Range, c21)]),
             (
                 "el siglo XXI, 2005",
                 vec![row("siglo XXI", Range, c21), row("2005", Range, span("2005-01-01T00:00", "2006-01-01T00:00"))],

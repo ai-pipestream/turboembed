@@ -214,9 +214,8 @@ impl Annotator for QueryTimeAnnotator {
                 if ago_is_english_at(k) {
                     return false;
                 }
-                // Bare `final de ...` can start a time phrase. Within a
-                // search, `a final`, `al final`, `del final`, or `el final`
-                // introduces the time noun.
+                // Bare `final de ...` can start a time phrase. Within a search, `a final`, `al final`,
+                // `del final`, or `el final` introduces the time noun.
                 if self.is_spanish
                     && k > 0
                     && token(k).eq_ignore_ascii_case("final")

@@ -259,7 +259,7 @@ pub(crate) static RULES: &[Rule] = &[
     rr("period_century_roman", PERIOD, &[word("siglo"), node(ROMAN)], b_century_roman),
     rr("period_century_digits", PERIOD, &[word("siglo"), node(DIG)], b_century_digits),
     rr("period_century_spelled", PERIOD, &[word("siglo"), node(INT)], b_century_spelled),
-    rr("period_century_ord", PERIOD, &[word("siglo"), node(ORD)], en::b_century),
+    rr("period_century_ord", PERIOD, &[word("siglo"), node(ORD)], b_century_ord),
     rr("period_ord_century", PERIOD, &[node(ORD), word("siglo")], b_ord_century),
     rr("period_years_tens", PERIOD, &[word("los"), word("años"), node(TENS)], b_years_tens),
     rr("period_years_teen", PERIOD, &[word("los"), word("años"), node(TEEN)], b_years_tens),

@@ -277,6 +277,16 @@ fn centuries() {
     none("el siglo 021");
     none("el vigésimo primer siglo");
     none("Luis XIV");
+    // A spelled number or ordinal reads whole: its tens alone are no
+    // century. `y` before another mention is no part of the number.
+    none("el siglo treinta y uno");
+    none("el siglo trigésimo primero");
+    assert_eq!(one("el siglo vigésimo primero"), format!("siglo vigésimo primero{c21}"));
+    let c20 = "|daterange|(1900-01-01,2000-01-01,P100Y)|";
+    assert_eq!(
+        found("el siglo veintiuno y el siglo veinte", AT),
+        [format!("siglo veintiuno{c21}"), format!("siglo veinte{c20}")]
+    );
 }
 
 /// The table holds each numeral as the subtractive rule spells its value.
