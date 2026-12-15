@@ -14,7 +14,7 @@ use std::thread::JoinHandle;
 
 use turbo_zoo::sigv4::{Credentials, EMPTY_SHA256, payload_sha256, sign};
 use turbo_zoo::{
-    Acceptances, Blobs, Index, Policy, S3Bucket, Sha256, Sha512, SignIn, Transport, Url, UserId, Zoo, ZooError,
+    Acceptances, Blobs, Index, Keep, Policy, S3Bucket, Sha256, Sha512, SignIn, Transport, Url, UserId, Zoo, ZooError,
 };
 
 const TEXT: &[u8] = b"hello hello hello\n";
@@ -170,6 +170,24 @@ fn other_bytes_from_a_bucket_are_not_kept() {
     let zoo = Zoo::new(index(), cache.0.clone(), Policy::default(), &bucket);
     let e = zoo.fetch("hello", &alice(), &Acceptances::default()).unwrap_err();
     assert!(matches!(e, ZooError::Integrity { .. }), "{e:?}");
+    server.join().unwrap();
+}
+
+/// As a store, a bucket tells a key it lacks (404) from an object it
+/// holds: one longer than the limit comes back cut at one byte more, so
+/// the caller's size check names it, and any other refusal is an error.
+#[test]
+fn a_bucket_store_tells_a_missing_blob_from_a_present_one_over_the_limit() {
+    let long = [TEXT, b"!!"].concat();
+    let (endpoint, server) = stand_in(HashMap::from([(key("/models"), long)]), Some(creds()), 3);
+    let bucket = S3Bucket::with("s3://models", Some(&endpoint), "us-east-1", Some(creds())).unwrap();
+    let limit = TEXT.len() as u64;
+    let got = Keep::get_blob(&bucket, &Sha256::of(TEXT), limit).unwrap().expect("the object is there");
+    assert_eq!(got, [TEXT, b"!"].concat(), "cut at the limit and one byte more");
+    assert_eq!(Keep::get_blob(&bucket, &Sha256::of(b"absent"), limit), Ok(None), "a 404 is a miss");
+    let unsigned = S3Bucket::with("s3://models", Some(&endpoint), "us-east-1", None).unwrap();
+    let e = Keep::get_blob(&unsigned, &Sha256::of(TEXT), limit).unwrap_err();
+    assert!(e.contains("403"), "a refusal is not a miss: {e}");
     server.join().unwrap();
 }
 
