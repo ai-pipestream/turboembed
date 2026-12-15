@@ -466,3 +466,96 @@ checkpoint. The normal exporter rejects the balanced graph on the first
 calibration frame, with three components outside tolerance. The separate
 measurement graphs were built for diagnosis only. No reference states,
 tolerances or deployment defaults changed.
+
+### Combined block 10 and block 12 measurements
+
+These measurements use the same 640 packed frames and 18,850 live tokens
+as the previous attention comparison. Only the first 128 frames fit the
+basis and the quantization ranges. Each hardware capture runs each frame
+twice and checks exact agreement. All cosines below compare individual
+live tokens with the original FP32 checkpoint. **Every hardware arm still
+fails the component check on all 640 frames** at absolute and relative
+tolerances of 0.0001.
+
+With FP32 block 11 states, the balanced block alone reached median cosine
+0.9928 on the 10H and 0.9896 on both 8s. The original block scored 0.9188
+and 0.9155 respectively. Even before quantization the balanced PyTorch
+block exceeded tolerance in 3,112 components across 574 frames. The
+maximum error was 0.00085545. The integrated ONNX measurements exceeded
+tolerance in 614 components across 116 of 128 calibration frames.
+
+To isolate the last block on hardware, the first six blocks ran in one
+file and blocks 7 through 11 in another, with the wide block 10 residual.
+All three final blocks on each architecture received identical saved
+device states. The balanced arm also widened the block 12 residual, so the
+hardware comparison measures those changes together.
+
+| Hardware and last block | Median | Median outside calibration | 5th percentile | Minimum | Peak absolute error |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 10H original | 0.9053 | 0.9054 | 0.7550 | 0.3358 | 11.5031 |
+| 10H centered | 0.9537 | 0.9538 | 0.8781 | 0.4275 | 9.8769 |
+| 10H balanced | 0.9781 | 0.9781 | 0.9509 | 0.6730 | 9.9886 |
+| 8 original | 0.8948 | 0.8949 | 0.7367 | 0.2732 | 11.6935 |
+| 8 centered | 0.9455 | 0.9455 | 0.8696 | 0.3968 | 10.3383 |
+| 8 balanced | 0.9699 | 0.9698 | 0.9352 | 0.6366 | 9.7962 |
+
+Compared with the original last block, 27 token cosines decreased on
+the 10H and 60 decreased on each 8. The two 8s produced identical state
+digests at every stage. On the same 16 simulator probes, isolated final
+attention probabilities improved from 0.6124 to 0.9684 on the 10H and
+from 0.6116 to 0.9684 on the 8 when moving from centering to balancing.
+The wide final residual comes after those probabilities.
+
+#### Integrated encoder
+
+The 10H used a single compiled file. The 8s used the original signed
+six-block prefix and the new six-block suffix. Both retain the wide
+residual additions in blocks 10 and 12.
+
+| Hardware | Median | Median outside calibration | 5th percentile | Minimum | Peak absolute error |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 10H | 0.9804 | 0.9803 | 0.9521 | 0.6088 | 10.0924 |
+| 8 | 0.9720 | 0.9719 | 0.9367 | 0.5588 | 11.0159 |
+
+Compared with the three-stage balanced run, both integrated medians rose
+slightly, but both minimum cosines fell and both peak errors increased.
+The largest absolute errors occurred on token ID 260 at component 546
+on both architectures. The minimum cosine occurred on ID 260 on the
+10H and ID 272 on the 8. The integrated runs had 183 and 242 live tokens
+below 0.90 respectively, including 97 and 124 instances of ID 260.
+
+The two 8s returned byte-identical prefix and final tensors. The 640-frame
+capture took 54.2 seconds on the 10H and 324.4 and 338.8 seconds on the
+8s, summing the two stage times. These times include model setup, two
+inferences per frame and capture checks. They do not measure browser
+request latency.
+
+#### Remaining errors
+
+The token with lowest cosine in the staged 10H run scored 0.7277
+after block 6 and 0.7452 after block 11. Its final score was 0.6730.
+Feeding the same final block FP32 states from block 11 raised that token
+to 0.9890. The corresponding 8 scores were 0.5264, 0.4727, 0.6366 and
+0.9783. Replacing just the last block with its balanced CPU computation
+on the hardware inputs gave medians of 0.9833 and 0.9781. Earlier errors
+therefore still matter. The simulator did not reliably reproduce individual
+hardware outliers at block 6.
+
+The standalone word boundary piece (`▁`, ID 260) appears 2,807 times.
+It accounts for 102 of the 146 staged 10H tokens below 0.90 and 127 of
+225 on each 8. This cutoff describes the distribution. No token was
+excluded or reweighted. The next useful comparison is the input and
+output of blocks 5 and 6 on the four recorded frames.
+
+On the 10H the driver disconnected while releasing the embedding service
+before the first capture. Device resets failed and a reboot restored access.
+One isolated centering capture timed out in inference and an isolated
+balanced replay timed out during deactivation. Both completed on retry.
+The latter reproduced the initial output digest. The 8 compiler again
+warned about value product input shapes. Both cards loaded the files.
+
+The [measurement record](receipts/gliner-multi-v21-hailo8/conditioning.json)
+contains input and state digests, target revisions, compiler precision,
+counts including padding, and zero-based frame and token positions.
+These are encoder measurements. No entity or relationship parity claim
+follows from them.
