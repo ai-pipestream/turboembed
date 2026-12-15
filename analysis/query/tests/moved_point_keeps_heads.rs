@@ -264,3 +264,103 @@ fn a_dated_clock_that_starts_a_range_is_not_moved() {
         ],
     );
 }
+
+/// A point that is refused before a range connector is not moved without
+/// the word that ends its hour either: `tomorrow at 9 pm` is not cut to
+/// `tomorrow at 9`, which would read 09:00 and leave `pm` in the free
+/// text. The length and the bounds stay as they read before the move.
+#[test]
+fn an_hour_is_not_cut_from_the_word_that_ends_it() {
+    let friday = row("friday", Range, at("2026-07-17T00:00"), at("2026-07-18T00:00"));
+    check(
+        "en",
+        &[
+            (
+                "3 days after tomorrow at 9 pm to friday",
+                vec![
+                    row("3 days", Eq, None, None),
+                    row("after tomorrow at 9 pm", Gt, at("2026-07-15T21:00"), None),
+                    friday.clone(),
+                ],
+            ),
+            (
+                "3 days after tomorrow at 9 oclock to friday",
+                vec![
+                    row("3 days", Eq, None, None),
+                    row("after tomorrow at 9 oclock", Gt, at("2026-07-15T09:00"), None),
+                    friday.clone(),
+                ],
+            ),
+            (
+                "3 days after tomorrow at 9 p.m. to friday",
+                vec![
+                    row("3 days", Eq, None, None),
+                    row("after tomorrow at 9 p.m.", Gt, at("2026-07-15T21:00"), None),
+                    friday.clone(),
+                ],
+            ),
+            (
+                "3 hours after tomorrow at 9 pm to 11 pm",
+                vec![
+                    row("3 hours", Eq, None, None),
+                    row("after tomorrow at 9 pm to 11 pm", Gte, at("2026-07-15T23:00"), None),
+                ],
+            ),
+            (
+                "3 days after july 4 at 5 pm until july 10",
+                vec![
+                    row("3 days", Eq, None, None),
+                    row("after july 4 at 5 pm", Gt, at("2027-07-04T17:00"), None),
+                    row("until july 10", Lt, None, at("2027-07-10T00:00")),
+                ],
+            ),
+            // With nothing after the hour's own words the point is moved,
+            // at the end of a sentence too.
+            one("3 days after tomorrow at 9 pm", Range, at("2026-07-18T21:00"), at("2026-07-18T22:00")),
+            (
+                "3 days after tomorrow at 9 pm. friday",
+                vec![
+                    row("3 days after tomorrow at 9 pm", Range, at("2026-07-18T21:00"), at("2026-07-18T22:00")),
+                    friday,
+                ],
+            ),
+            one("3 hours after tomorrow at 9 pm", Range, at("2026-07-16T00:00"), at("2026-07-16T01:00")),
+            // A day with no time of day has no hour to be cut from.
+            (
+                "3 days after christmas am",
+                vec![row("3 days after christmas", Range, at("2026-12-28T00:00"), at("2026-12-29T00:00"))],
+            ),
+        ],
+    );
+    let viernes = row("hasta el viernes", Lt, None, at("2026-07-17T00:00"));
+    check(
+        "es",
+        &[
+            (
+                "3 días después de mañana a las 9 pm hasta el viernes",
+                vec![
+                    row("3 días", Eq, None, None),
+                    row("después de mañana a las 9 pm", Gt, at("2026-07-15T21:00"), None),
+                    viernes.clone(),
+                ],
+            ),
+            (
+                "3 días después de mañana a las 9 horas hasta el viernes",
+                vec![
+                    row("3 días", Eq, None, None),
+                    row("después de mañana a las 9 horas", Gt, at("2026-07-15T09:00"), None),
+                    viernes.clone(),
+                ],
+            ),
+            (
+                "3 días después de mañana a las 9 p.m. hasta el viernes",
+                vec![
+                    row("3 días", Eq, None, None),
+                    row("después de mañana a las 9 p.m.", Gt, at("2026-07-15T21:00"), None),
+                    viernes,
+                ],
+            ),
+            one("3 días después de mañana a las 9 pm", Range, at("2026-07-18T21:00"), at("2026-07-18T22:00")),
+        ],
+    );
+}
