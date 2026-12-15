@@ -57,6 +57,45 @@ fn english_and_spanish_duration_comparators_are_preserved() {
     }
 }
 
+/// `a maximum of` and `a minimum of` head a duration as `max` and
+/// `minimum` do, with or without the article and in Spanish.
+#[test]
+fn a_maximum_of_and_a_minimum_of_bound_a_duration() {
+    use QueryComparisonOp::{Gte, Lte};
+    for (query, want_op, want_ms) in [
+        ("a maximum of 3 days", Lte, 3 * DAY_MS),
+        ("a maximum of 2 hours", Lte, 2 * HOUR_MS),
+        ("a minimum of 3 days", Gte, 3 * DAY_MS),
+        ("maximum of 3 days", Lte, 3 * DAY_MS),
+        ("minimum of 2 hours", Gte, 2 * HOUR_MS),
+        ("a max of 3 days", Lte, 3 * DAY_MS),
+        ("A Maximum Of 3 Days", Lte, 3 * DAY_MS),
+        ("un máximo de 3 días", Lte, 3 * DAY_MS),
+        ("un mínimo de 3 horas", Gte, 3 * HOUR_MS),
+        ("máximo de 3 días", Lte, 3 * DAY_MS),
+        ("minimo de 3 dias", Gte, 3 * DAY_MS),
+    ] {
+        let want = (query.to_owned(), want_op, Some(want_ms), Relation::None, true);
+        assert_eq!(duration_row(query), want, "{query}");
+    }
+}
+
+#[test]
+fn minute_units_do_not_bound_the_following_duration() {
+    let analyzer = analyzer();
+    for query in ["5 min of 3 hours", "15 min of 2 hours", "10 min of 3 days"] {
+        let (minutes, duration) = query.split_once(" of ").unwrap();
+        let plan = analyzer.analyze(query).unwrap();
+        let [first, second] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        assert!(first.span.end <= second.span.start, "{query}: {:?}", plan.filters);
+        for (filter, expected) in [(first, minutes), (second, duration)] {
+            assert_eq!(&query[filter.span.range()], expected, "{query}");
+            assert_eq!(&query[filter.value_span.range()], expected, "{query}");
+            assert_eq!(filter.comparison, QueryComparisonOp::Eq, "{query}");
+        }
+    }
+}
+
 #[test]
 fn non_adjacent_negation_leaves_duration_comparator_unchanged() {
     let plan = analyzer().analyze("no meetings more than 4 days").unwrap();
@@ -185,6 +224,10 @@ fn duration_inclusivity_agrees_with_the_comparison() {
         ("at most", Lte),
         ("up to", Lte),
         ("maximum", Lte),
+        ("a maximum of", Lte),
+        ("a minimum of", Gte),
+        ("un máximo de", Lte),
+        ("un mínimo de", Gte),
         ("no more than", Lte),
         ("not over", Lte),
         ("<=", Lte),

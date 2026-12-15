@@ -123,3 +123,59 @@ async fn one_group_alone_batches_with_the_grpc_call_it_is() {
     assert_eq!(signed_rows(&reply.json(), "ubinary"), output_rows(&alone, "vectors", dim));
     s.stop().await;
 }
+
+/// A request asking for two or more type groups (`float`, `int8`, `uint8`,
+/// `ubinary`, `binary`, `base64`) sends one coded F32 ModelInfer call, so
+/// on a batching model it shares one encoder run with concurrent plain F32
+/// `/v2/embed` and gRPC ModelInfer calls of the same options, and answers
+/// identically to an unbatched call.
+#[tokio::test]
+async fn multiple_type_groups_batch_with_plain_f32_calls_in_one_run() {
+    let batching = BatchingConfig { max_queue_delay_us: 1_500_000, ..BatchingConfig::default() };
+    let serve = Serve { batching: vec![batching], ..Serve::default() };
+    let (s, mut c, addr) = serve_edge(vec![model(&tiny(), 1)], MAX, serve).await;
+    let grpc_f32 = |text: &str| {
+        let mut r = texts(&[text]);
+        r.parameters.insert("truncate".into(), string_param("TRUNCATE_RIGHT"));
+        r
+    };
+    let float_body = json!({ "model": NAME, "texts": ["second document"], "embedding_types": ["float"] });
+    let multi_body = json!({
+        "model": NAME,
+        "texts": ["third document", "fourth document"],
+        "embedding_types": ["float", "int8", "uint8", "ubinary", "binary", "base64"]
+    });
+
+    let before = passes(&s);
+    let held = s.hold(NAME).unwrap();
+    let grpc_task = tokio::spawn(async move { c.model_infer(grpc_f32("first document")).await });
+    let float_client = float_body.clone();
+    let float_task = tokio::spawn(async move { post(addr, COHERE_EMBED, &float_client).await });
+    let multi_client = multi_body.clone();
+    let multi_task = tokio::spawn(async move { post(addr, COHERE_EMBED, &multi_client).await });
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while s.batching_queued_rows(NAME).unwrap() != 4 {
+        assert!(tokio::time::Instant::now() < deadline, "timed out waiting for four rows to queue");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    drop(held);
+
+    let (grpc_out, float_reply, multi_reply) =
+        (grpc_task.await.unwrap().unwrap().into_inner(), float_task.await.unwrap(), multi_task.await.unwrap());
+    assert_eq!(float_reply.status, 200, "{}", String::from_utf8_lossy(&float_reply.body));
+    assert_eq!(multi_reply.status, 200, "{}", String::from_utf8_lossy(&multi_reply.body));
+    assert_eq!(passes(&s) - before, 1, "gRPC F32, float /v2/embed and multi-type /v2/embed shared one pass");
+    s.stop().await;
+
+    let (unbatched, mut uc, uaddr) = tiny_edge(1).await;
+    let want_grpc = uc.model_infer(grpc_f32("first document")).await.unwrap().into_inner();
+    let want_float = post(uaddr, COHERE_EMBED, &float_body).await.json();
+    let want_multi = post(uaddr, COHERE_EMBED, &multi_body).await.json();
+    assert_eq!(grpc_out.raw_output_contents, want_grpc.raw_output_contents);
+    assert_eq!(float_reply.json()["embeddings"], want_float["embeddings"]);
+    let got_multi = multi_reply.json();
+    assert_eq!(got_multi["embeddings"], want_multi["embeddings"]);
+    assert_eq!(got_multi["texts"], want_multi["texts"]);
+    assert_eq!(got_multi["meta"], want_multi["meta"]);
+    unbatched.stop().await;
+}

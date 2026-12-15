@@ -279,6 +279,12 @@ commit before them must be regenerated where a line says
   or refused file changes nothing and `ReloadConfig` answers its
   `turbo-code`. The light build reloads on SIGHUP only (docs/grpc.md,
   Reloading the config file, #3520).
+- A config reload warms the GLiNER and GLiNER2 packages it adds or
+  replaces before the swap, as it warms bundles: one short input runs
+  as a call runs it, its encoder on each encoder session once and the
+  heads over the last run's states, and a package that loads but cannot
+  run refuses the reload with its `turbo-code` while the old load serves
+  (#4017).
 - `turbo-kserve --model id=ID,device=...,sessions=N` (and `id` in a
   `--config` model or `TURBO_KSERVE_MODELS`) serves a model by its zoo
   id, model id or that id's last component: a zoo encoder bundle is
@@ -515,6 +521,16 @@ commit before them must be regenerated where a line says
   Java and Python clients (#1331, #1422).
 - Named analysis profiles on `AnalyzeDocumentProgressive`: `default-v1`,
   `retrieval-v1` and `minimal-v1` (docs/grpc-analysis.md) (#1340).
+- `turbo-bundle import` takes a DeBERTa-v2 checkpoint directory
+  (DeBERTa-v3's shared-key profile): the architecture from config.json
+  by the reader the seal checks a DeBERTa recipe with, each switch the
+  DeBERTa kernels do not compute refused by its key, and the tensor
+  names from the weights, under a `deberta.` prefix when a task class
+  saved them, and the tokenizer from `spm.model` when the checkpoint has
+  one (the SentencePiece model DeBERTa's own tokenizer runs, the only
+  tokenizer file published DeBERTa-v3 checkpoints ship); the small
+  DeBERTa imports as `testdata/tiny-deberta-bundle`
+  (docs/setup/bundles.md, Importing a checkpoint, #3846).
 - The ModernBERT and nomic-bert families in the bundle format and
   `turbo_backend.h`: rotary positions, sliding-window attention, gated
   MLPs and bias-free norms, with the core's cos/sin table appended to
@@ -841,6 +857,14 @@ In what a release holds:
   (#3690).
 
 ### Changed
+
+- `turbo-bundle import` writes tied weights once: an alias of a
+  `pytorch_model.bin` (single or sharded) over the storage of another
+  key, such as a masked-LM decoder tied to the word embeddings, is left
+  out when no tensor name reads it, and the weights' `produced_by` names
+  it; a BERT-base MLM checkpoint's bundle no longer carries its word
+  embeddings twice. The generic converters keep every key
+  (docs/setup/bundles.md, Importing a checkpoint) (#3848).
 
 - The gRPC call series of `/metrics` are labelled by the OpenTelemetry
   RPC conventions: `rpc_system_name`, `rpc_method` (the fully-qualified
