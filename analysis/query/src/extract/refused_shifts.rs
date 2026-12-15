@@ -157,9 +157,12 @@ fn phrase_before(src: &str, toks: &[Span], start: u32) -> Option<u32> {
     if !is(unit, is_unit) {
         return None;
     }
-    let first = comparison_before(src, toks, relation)
-        .or_else(|| bare_length_before(src, toks, unit, relation, halved.is_some()))?;
-    (!paragraph_break_in(&src[first as usize..start as usize])).then_some(first)
+    // A comparison in the paragraph before is no part of the phrase, but
+    // the length on its own may still be refused.
+    let in_paragraph = |first: &u32| !paragraph_break_in(&src[*first as usize..start as usize]);
+    comparison_before(src, toks, relation)
+        .filter(in_paragraph)
+        .or_else(|| bare_length_before(src, toks, unit, relation, halved.is_some()).filter(in_paragraph))
 }
 
 /// Where the comparison starts when the words before the length ending

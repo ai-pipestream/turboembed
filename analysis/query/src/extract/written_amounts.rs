@@ -64,18 +64,20 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
     let prev = unit.checked_sub(1);
     let tail_start = prev.map_or(0, |p| toks[p].end as usize);
     let tail = &src[tail_start..toks[unit].start as usize];
-    if paragraph_break_in(tail) {
-        return None;
-    }
     let lead = tail.len() - tail.trim_start().len();
     let mark = tail[lead..].trim_end();
+    if mark.is_empty() && paragraph_break_in(tail) {
+        return None;
+    }
     if !mark.is_empty() {
+        // A vulgar fraction may start a paragraph: the whole number
+        // before it then belongs to the paragraph before.
         let mut chars = mark.chars();
         let (Some(c), None) = (chars.next(), chars.next()) else { return None };
-        if !is_vulgar(c) {
+        if !is_vulgar(c) || paragraph_break_in(&tail[lead + mark.len()..]) {
             return None;
         }
-        let whole = prev.filter(|&p| is_whole(word(p)));
+        let whole = prev.filter(|&p| is_whole(word(p)) && !paragraph_break_in(&tail[..lead]));
         return Some(match whole {
             Some(p) => Amount { start: toks[p].start, first: p, fraction: true },
             None => Amount { start: u32::try_from(tail_start + lead).ok()?, first: unit, fraction: true },
@@ -161,10 +163,14 @@ fn is_unit_start(lower: &str) -> bool {
 }
 
 /// Whether the filter starts at a word right after a slash or a digit
-/// word, so it may start inside an amount.
+/// word, with no paragraph break between, so it may start inside an
+/// amount.
 fn may_start_inside(src: &str, filter: &QueryFilter) -> bool {
-    let before = src[..filter.span.start as usize].trim_end_matches([' ', '\t']);
-    matches!(filter.kind, FilterKind::Temporal(_)) && before.ends_with(|c: char| c == '/' || c.is_ascii_digit())
+    let head = &src[..filter.span.start as usize];
+    let before = head.trim_end();
+    matches!(filter.kind, FilterKind::Temporal(_))
+        && before.ends_with(|c: char| c == '/' || c.is_ascii_digit())
+        && !paragraph_break_in(&head[before.len()..])
 }
 
 /// Drops the temporal filters that start inside a written amount and
