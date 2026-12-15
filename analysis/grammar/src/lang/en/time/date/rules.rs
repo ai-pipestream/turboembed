@@ -337,6 +337,15 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("hol_saint_patrick", HOL, &[word("saint"), word("patrick")], |_, c| hol(c, lexicon::PATRICK)),
     rr("hol_st_patrick", HOL, &[word("st"), opt_word("."), word("patrick")], |_, c| hol(c, lexicon::PATRICK)),
     rr("hol_patricks_day", HOL, &[word("patrick"), word("'"), word("s"), word("day")], |_, c| hol(c, lexicon::PATRICK)),
+    rr("hol_saint_patricks_day", HOL, &[word("saint"), word("patrick"), word("'"), word("s"), word("day")], |_, c| {
+        hol(c, lexicon::PATRICK)
+    }),
+    rr(
+        "hol_st_patricks_day",
+        HOL,
+        &[word("st"), opt_word("."), word("patrick"), word("'"), word("s"), word("day")],
+        |_, c| hol(c, lexicon::PATRICK),
+    ),
     rr("hol_workers", HOL, &[word("international"), word("workers"), opt_word("'"), word("day")], |_, c| {
         hol(c, lexicon::WORKERS)
     }),
