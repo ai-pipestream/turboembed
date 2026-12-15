@@ -15,8 +15,8 @@ use super::clock::{is_meal, part};
 use super::duration::duration_of;
 use super::lexicon::rel;
 use super::{
-    BARE, CLOCK, DATE, DAYWORD, DPOINT, DT, DTP, DUR, HOL, MODED, PART, PARTD, RELW, TONIGHT, WEEKDAY, clock_of,
-    date_of, emit, emit_point, plain, r, term, tval,
+    BARE, CLOCK, DATE, DAYWORD, DPOINT, DT, DTP, DUR, HOL, MODED, PART, PARTD, RELW, SHIFT_LENGTH, TONIGHT, WEEKDAY,
+    clock_of, date_of, emit, emit_point, plain, r, term, tval,
 };
 
 /// A child's date when it names one day: `tomorrow`, `May 5`, `Friday`.
@@ -200,28 +200,39 @@ pub(crate) fn today() -> DateSpec {
     DateSpec::Rel { grain: TimeGrain::Day, n: 0 }
 }
 
+/// The point `length` away into the past or the future. A clock
+/// measures from now, a calendar duration from today.
+pub(crate) fn moved_from_now(length: Duration, past: bool) -> Point {
+    let length = length.for_shift();
+    let shift = if past { length.negated() } else { length };
+    if shift.parts().iter().any(|(u, _)| u.is_clock()) {
+        Point { time: TimeOfDay::Now, shift, ..Point::default() }
+    } else {
+        Point { date: today(), shift, ..Point::default() }
+    }
+}
+
 /// A comparison on elapsed time reverses direction for a past shift.
-/// A clock measures from now, a calendar duration from today.
+/// A clock measures from now, a calendar duration from today. The day or
+/// instant the move lands on is never in a strict head's bound: `more
+/// than 3 days ago` is before it and `less than 3 days ago` after it.
+/// `less than` is the window between that bound and now, clipped at the
+/// reference: up to the end of today for a past calendar move, from
+/// today or from now for a future one.
 fn from_now(c: &Ctx<'_>, value: &Value, past: bool) -> Option<Value> {
     let TimeValue::Duration { length, modifier } = tval(c, value)? else { return None };
-    let d = if past { length.negated() } else { length };
-    let clock = d.parts().iter().any(|(u, _)| u.is_clock());
-    let point = if clock {
-        Point { time: TimeOfDay::Now, shift: d, ..Point::default() }
-    } else {
-        Point { date: today(), shift: d, ..Point::default() }
-    };
+    let point = moved_from_now(length, past);
     if modifier.is_none() {
         return emit_point(c, point);
     }
     crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
     let relation = match (modifier.relation, past) {
         (Relation::More, true) | (Relation::Less, false) => Relation::Before,
-        (Relation::Less, true) if !clock => Relation::Since,
         (Relation::Less, true) | (Relation::More, false) => Relation::After,
         _ => return None,
     };
-    emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip: false })
+    let clip = modifier.relation == Relation::Less;
+    emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip })
 }
 
 pub(crate) fn b_in(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -330,6 +341,7 @@ fn unrecognized_negated_comparative(words: &[&str]) -> bool {
 /// before Christmas`.
 pub(crate) fn shifted(c: &Ctx<'_>, d: Duration, base: &Value) -> Option<Value> {
     let TimeValue::Point { point: p, modifier, clip } = tval(c, base)? else { return None };
+    let d = d.for_shift();
     // A day moves by days or longer: `3 minutes from today` is two
     // mentions.
     let clock = d.parts().iter().any(|(u, _)| u.is_clock());
@@ -489,23 +501,25 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_at_the_present_time", DT, &[word("at"), word("the"), word("present"), word("time")], b_now),
     rr("dt_at_this_time", DT, &[word("at"), word("this"), word("time")], b_now),
     // Shifts.
-    rr("dt_in", DT, &[word("in"), node(DUR)], b_in),
-    rr("dt_later", DT, &[node(DUR), word("later")], b_later),
-    rr("dt_from_now", DT, &[node(DUR), word("from"), word("now")], b_later),
-    rr("dt_ago", DT, &[node(DUR), word("ago")], b_ago),
+    rr("dt_in", DT, &[word("in"), node(SHIFT_LENGTH)], b_in),
+    rr("dt_later", DT, &[node(SHIFT_LENGTH), word("later")], b_later),
+    rr("dt_from_now", DT, &[node(SHIFT_LENGTH), word("from"), word("now")], b_later),
+    rr("dt_ago", DT, &[node(SHIFT_LENGTH), word("ago")], b_ago),
     rr("dt_day_after_date", DT, &[word("the"), word("day"), word("after"), node(DPOINT)], |v, c| {
         adjacent_day(c, &v[0], true)
     }),
     rr("dt_day_before_date", DT, &[word("the"), word("day"), word("before"), node(DPOINT)], |v, c| {
         adjacent_day(c, &v[0], false)
     }),
-    rr("dt_after", DT, &[node(DUR), word("after"), node(DATE)], b_after),
-    rr("dt_from", DT, &[node(DUR), word("from"), node(DATE)], b_after),
-    rr("dt_from_end", DT, &[node(DUR), word("from"), node(MODED)], b_after),
-    rr("dt_after_end", DT, &[node(DUR), word("after"), node(MODED)], b_after),
-    rr("dt_before", DT, &[node(DUR), word("before"), node(DATE)], b_before),
-    rr("dt_after_hol", DT, &[node(DUR), word("after"), node(HOL)], b_after),
-    rr("dt_before_hol", DT, &[node(DUR), word("before"), node(HOL)], b_before),
+    rr("dt_after", DT, &[node(SHIFT_LENGTH), word("after"), node(DATE)], b_after),
+    rr("dt_from", DT, &[node(SHIFT_LENGTH), word("from"), node(DATE)], b_after),
+    rr("dt_from_end", DT, &[node(SHIFT_LENGTH), word("from"), node(MODED)], b_after),
+    rr("dt_after_end", DT, &[node(SHIFT_LENGTH), word("after"), node(MODED)], b_after),
+    rr("dt_before", DT, &[node(SHIFT_LENGTH), word("before"), node(DATE)], b_before),
+    rr("dt_after_hol", DT, &[node(SHIFT_LENGTH), word("after"), node(HOL)], b_after),
+    rr("dt_before_hol", DT, &[node(SHIFT_LENGTH), word("before"), node(HOL)], b_before),
     rr("dt_weekday_shift", DT, &[node(WEEKDAY), opt_word(","), node(DT)], b_weekday_dt),
     rr("dt_shift_on_weekday", DT, &[node(DT), word("on"), node(WEEKDAY)], b_dt_weekday),
+    // `from` moves a holiday forward as `after` does: `3 days from christmas`.
+    rr("dt_from_hol", DT, &[node(DUR), word("from"), node(HOL)], b_after),
 ];
