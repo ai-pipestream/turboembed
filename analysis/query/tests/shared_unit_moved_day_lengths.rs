@@ -215,3 +215,43 @@ fn a_clock_keeps_its_filter_without_a_quantity_for_the_length() {
         check_surfaces(language, &[("1,5 week na vandaag 3pm", &["3pm"]), ("1,5 weken na vandaag 3pm", &["3pm"])]);
     }
 }
+
+#[test]
+fn the_day_in_a_new_sentence_keeps_the_prior_duration() {
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for separator in [". ", "! ", "? ", "\n", "\u{2029}"] {
+            let query = format!("We liggen 1,5 week voor{separator}Morgen beginnen we.");
+            let plan = analyzer.analyze(&query).unwrap();
+            let duration = plan.filters.first().unwrap_or_else(|| panic!("{language} {query:?}"));
+            assert_eq!(duration.surface, "1,5 week", "{language} {query:?}");
+            assert_eq!(duration.comparison, QueryComparisonOp::Eq);
+            let StructuredFilterPayload::Temporal(t) = &duration.payload else { panic!("{language} {query:?}") };
+            assert_eq!(t.duration_ms, Some(907_200_000));
+        }
+    }
+    for language in ["en", "es"] {
+        check_surfaces(
+            language,
+            &[
+                ("1,5 week na, vandaag", &[]),
+                ("1,5 week na - vandaag", &[]),
+                ("1,5 week na de. Maandag", &["1,5 week"]),
+            ],
+        );
+    }
+}
+
+#[test]
+fn grouping_in_the_integer_part_keeps_the_fraction() {
+    check_surfaces(
+        "en",
+        &[
+            ("1,000.5 days after today", &[]),
+            ("1000.5 days after today", &[]),
+            ("1,000.0 week na vandaag", &["1,000.0 week"]),
+            ("1,0 week na vandaag", &["1,0 week"]),
+        ],
+    );
+    check_surfaces("nl", &[("1.000,5 week na vandaag", &[]), ("1000,5 week na vandaag", &[])]);
+}
