@@ -404,22 +404,22 @@ fn whole_day_moves_still_bind_the_range() {
         (
             "del lunes al viernes a partir de las 3",
             vec![
-                moved("lunes al viernes", "2026-07-13", "2026-07-18"),
+                moved("del lunes al viernes", "2026-07-13", "2026-07-18"),
                 clock("a partir de las 3", QueryComparisonOp::Gte, 3 * 3600),
             ],
             "",
-            "del",
-            "del",
+            "",
+            "",
         ),
         (
             "del lunes al viernes después de las 3",
             vec![
-                moved("lunes al viernes", "2026-07-13", "2026-07-18"),
+                moved("del lunes al viernes", "2026-07-13", "2026-07-18"),
                 clock("después de las 3", QueryComparisonOp::Gt, 3 * 3600),
             ],
             "",
-            "del",
-            "del",
+            "",
+            "",
         ),
     ];
     check(&cases);
