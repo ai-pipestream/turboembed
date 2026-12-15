@@ -172,14 +172,27 @@ pub(super) fn tail_range_reservation(parser: &Parser, id: u32, ctx: &Ctx<'_>) ->
     headed.then(|| ctx.lexeme(ctx.end - 1).end)
 }
 
-/// A move after a head and `desde`, unless a range word follows the
-/// point: there `desde` opens the range (`menos de 3 días desde el lunes
-/// hasta el viernes`), and the head stays with its duration.
-fn since_move(v: &[Value], c: &Ctx<'_>, build: Build) -> Option<Value> {
-    if c.after().is_some_and(|i| matches!(c.word(i), "hasta" | "a" | "al" | "-" | "~") && c.joins_previous(i)) {
+/// Reserve a `desde` range when a `<head> <length> desde <point>` move
+/// overlaps its start, so real ranges (`desde el lunes hasta el viernes`)
+/// stay intact while non-range phrases (`a la venta`, `al cliente`,
+/// `hasta aquí`, `- urgente`) still bind as one move.
+pub(super) fn desde_range_reservation(parser: &Parser, id: u32, ctx: &Ctx<'_>) -> Option<u32> {
+    let chart = parser.chart();
+    let node = &chart.nodes[id as usize];
+    if !matches!(node.dim, RANGE | TRANGE | LRANGE) || ctx.word(ctx.start) != "desde" {
         return None;
     }
-    build(v, c)
+    let rules = parser.grammar().rules();
+    let overlaps_since = (0..ctx.start).filter(|&pos| matches!(ctx.word(pos), "mas" | "menos" | "no")).any(|pos| {
+        chart.starting_at(pos).any(|(_, m)| {
+            m.dim != Dim::DEAD
+                && m.end > node.start
+                && m.end < node.end
+                && matches!(super::rule_name(rules, m), "moded_more_since" | "moded_no_less_since" | "range_less_since")
+                && super::keep(rules, m, &Ctx { start: m.start as usize, end: m.end as usize, ..*ctx })
+        })
+    });
+    overlaps_since.then(|| ctx.lexeme(ctx.end - 1).end)
 }
 
 /// `> las 3`: after a sign, `la` or `las` and a bare hour are a clock
@@ -454,14 +467,14 @@ static BEFORE_STARTING: &[Rule] = &[
         "moded_more_since",
         MODED,
         &[word("mas"), word("de"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)],
-        |v, c| since_move(v, c, en::b_more_after),
+        en::b_more_after,
     ),
-    rr("moded_no_less_since", MODED, NO_LESS_SINCE, |v, c| since_move(v, c, en::b_no_less_after)),
+    rr("moded_no_less_since", MODED, NO_LESS_SINCE, en::b_no_less_after),
     rr(
         "range_less_since",
         RANGE,
         &[word("menos"), word("de"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)],
-        |v, c| since_move(v, c, en::b_less_after),
+        en::b_less_after,
     ),
     rr("moded_posterior", MODED, &[word("posterior"), node(DE), node(ADPOINT)], en::b_after),
     rr("moded_posterior_a", MODED, &[word("posterior"), word("a"), node(ADPOINT)], en::b_after),

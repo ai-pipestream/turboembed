@@ -119,6 +119,12 @@ fn a_range_after_desde_stays_a_range() {
             ("menos de 3 días desde el lunes - el viernes", "3 días", Lt, "desde el lunes - el viernes"),
             ("menos de 3 días desde el lunes a el viernes", "3 días", Lt, "desde el lunes a el viernes"),
             ("menos de 3 días desde el lunes al viernes", "3 días", Lt, "desde el lunes al viernes"),
+            (
+                "no menos de 3 días desde el lunes hasta el viernes",
+                "3 días",
+                QueryComparisonOp::Gte,
+                "desde el lunes hasta el viernes",
+            ),
         ] {
             let got: Vec<_> = rows(&analyzer, query).0.into_iter().map(|r| (r.1, r.2, r.3, r.4)).collect();
             let (op_r, start, end) = monday_to_friday;
@@ -269,6 +275,54 @@ fn a_connector_in_another_paragraph_cannot_start_a_range() {
                 let (got, _) = rows(&analyzer, &query);
                 assert_eq!(got.first(), expected.first(), "{language} {query:?}");
             }
+        }
+    }
+}
+
+/// Non-range prepositions and separators after `desde <day>` do not split
+/// the move: `a la venta`, `al cliente`, `a los usuarios`, `a todos`,
+/// `hasta aquí`, and `- urgente` all match `a partir de` and `después de`.
+#[test]
+fn non_range_prepositions_after_desde_keep_one_moved_filter() {
+    use QueryComparisonOp::{Gte, Range};
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, value, op, start, end) in [
+            ("más de 3 días desde hoy a la venta", "más de 3 días desde hoy", Gte, Some("2026-07-18T00:00"), None),
+            ("más de 3 días desde hoy al cliente", "más de 3 días desde hoy", Gte, Some("2026-07-18T00:00"), None),
+            (
+                "menos de 3 días desde hoy a los usuarios",
+                "menos de 3 días desde hoy",
+                Range,
+                Some("2026-07-15T00:00"),
+                Some("2026-07-17T00:00"),
+            ),
+            (
+                "no menos de 3 días desde hoy a todos",
+                "no menos de 3 días desde hoy",
+                Gte,
+                Some("2026-07-17T00:00"),
+                None,
+            ),
+            ("más de 3 días desde hoy hasta aquí", "más de 3 días desde hoy", Gte, Some("2026-07-18T00:00"), None),
+            ("más de 3 días desde ayer - urgente", "más de 3 días desde ayer", Gte, Some("2026-07-17T00:00"), None),
+        ] {
+            let (got, _) = rows(&analyzer, query);
+            let want = vec![(value.to_owned(), value.to_owned(), op, start.map(local), end.map(local))];
+            assert_eq!(got, want, "{language} {query:?}");
+        }
+        for (since, after) in [
+            ("más de 3 días desde hoy a la venta", "más de 3 días a partir de hoy a la venta"),
+            ("más de 3 días desde hoy a la venta", "más de 3 días después de hoy a la venta"),
+            ("más de 3 días desde hoy al cliente", "más de 3 días a partir de hoy al cliente"),
+            ("menos de 3 días desde hoy a los usuarios", "menos de 3 días a partir de hoy a los usuarios"),
+            ("no menos de 3 días desde hoy a todos", "no menos de 3 días a partir de hoy a todos"),
+        ] {
+            let bounds = |q| {
+                let (r, free) = rows(&analyzer, q);
+                (r.into_iter().map(|x| (x.2, x.3, x.4)).collect::<Vec<_>>(), free)
+            };
+            assert_eq!(bounds(since), bounds(after), "{language} {since:?}");
         }
     }
 }
