@@ -45,7 +45,7 @@ fn source_span_and_surface(doc: &Document, view: ViewId, span: Span) -> (Span, S
 pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Error> {
     let language = extract_language(doc);
     let mut filters = Vec::new();
-    let mut temporal_filters = temporals::extract_temporals(doc);
+    let (mut temporal_filters, refused_shifts) = temporals::extract_temporals(doc);
     let money_filters = extract_money(doc, &temporal_filters);
     let quantity_filters = extract_quantities(doc, &temporal_filters, &money_filters);
     // Empty windows also exclude quantities such as "0 hours" inside
@@ -64,6 +64,7 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
     let entity_filters = extract_entities(doc, &filters);
     filters.extend(entity_filters);
     business_ranges::remove_rejected_suffixes(doc, &mut filters);
+    refused_shifts::drop_quantities_in_refused_spans(doc, &refused_shifts, &mut filters);
 
     filters.sort_by_key(|f| (f.span.start, f.span.end));
 

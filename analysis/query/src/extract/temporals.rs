@@ -81,7 +81,7 @@ fn spanish_day_numbers(src: &str, span: Span) -> bool {
         || suffix[..found.end].chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32))
 }
 
-pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
+pub(super) fn extract_temporals(doc: &Document) -> (Vec<QueryFilter>, Vec<Span>) {
     let mut candidates: Vec<(u8, QueryFilter)> = Vec::new();
 
     let temp_key = Key::<Temporals>::DEFAULT;
@@ -219,12 +219,12 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
 
     let mut filters = select_non_overlapping(candidates);
     super::written_amounts::drop_cut_amounts(doc, &mut filters);
-    super::refused_shifts::drop_refused_shifts(doc, &mut filters);
+    let refused = super::refused_shifts::drop_refused_shifts(doc, &mut filters);
     // An unresolved strict window still masks nested quantity readings
     // until the caller has selected quantities.
     filters.retain(|f| !matches!(&f.kind, FilterKind::Temporal(t) if is_unanchored(t) && !strict_window(t)));
     negate_one_sided_bounds(doc, &mut filters);
-    filters
+    (filters, refused)
 }
 
 fn strict_window(t: &TemporalFilter) -> bool {

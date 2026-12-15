@@ -37,7 +37,7 @@ fn is_whole(word: &str) -> bool {
 }
 
 /// A digit, a decimal mark and a digit: `1.5`, `0,001`.
-fn has_decimal(word: &str) -> bool {
+pub(super) fn has_decimal(word: &str) -> bool {
     word.as_bytes().windows(3).any(|w| w[0].is_ascii_digit() && matches!(w[1], b'.' | b',') && w[2].is_ascii_digit())
 }
 
