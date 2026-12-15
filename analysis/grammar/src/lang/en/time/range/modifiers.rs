@@ -182,35 +182,41 @@ pub(in crate::lang) fn b_until(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// The query builder for `until`, `till`, `hasta` and `tot`: a whole day,
-/// month, year or other period, named (`until july 20`, `hasta julio`) or
-/// counted from the reference (`until next week`, `tot morgen`), is taken
-/// in up to its end, as a range ending there is. A clock, a moved point or
-/// an edge (`until tomorrow 3pm`, `until the start of next week`) stays a
-/// bound at its start, as the document grammar reads every one of them.
+/// month, year or other period, named (`until july 20`, `hasta julio`),
+/// counted from the reference (`until next week`, `tot morgen`) or moved
+/// by whole days or longer (`until 2 days from now`), is taken in up to
+/// its end, as a range ending there is. A clock, a move with a clock part
+/// or an edge (`until tomorrow 3pm`, `until 3 hours from now`, `until the
+/// start of next week`) stays a bound at its start, as the document
+/// grammar reads every one of them.
 pub(in crate::lang) fn b_until_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let whole = whole_date(c, v.last()?)?;
     relate(c, v.last()?, if whole.is_some() { Relation::Until } else { Relation::Before })
 }
 
-/// The query builder for `by`: a day, named or relative (`by friday`, `by
-/// july 20`, `by tomorrow`), is taken in up to its end. A relative period
-/// longer than a day (`by next week`), a month, a year and a clock stay a
-/// deadline at their start.
+/// The query builder for `by`: a day, named, relative or moved (`by
+/// friday`, `by july 20`, `by tomorrow`, `by 2 days from now`), is taken in
+/// up to its end. A relative period longer than a day (`by next week`), a
+/// month, a year and a clock stay a deadline at their start.
 pub(in crate::lang) fn b_by_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let day = whole_date(c, v.last()?)?.is_some_and(DateSpec::is_day);
+    let day = whole_date(c, v.last()?)? == Some(true);
     relate(c, v.last()?, if day { Relation::Until } else { Relation::Before })
 }
 
-/// The date of a point that names a whole calendar period: no clock,
-/// shift, portion or clip. `None` inside when it names less than that.
-fn whole_date(c: &Ctx<'_>, v: &Value) -> Option<Option<DateSpec>> {
+/// Whether a point names a whole calendar period: a date with no clock, no
+/// clock part in its move, no portion and no clip. Inside, whether that
+/// period is one day: a day named or counted (`friday`, `tomorrow`), or
+/// any date moved by whole days or longer (`2 weeks from today`, `the day
+/// after next month`), which resolves to the day it lands on. `None`
+/// inside when it names less than a whole period.
+fn whole_date(c: &Ctx<'_>, v: &Value) -> Option<Option<bool>> {
     let TimeValue::Point { point, modifier, clip } = tval(c, v)? else { return None };
     let whole = point.date != DateSpec::None
         && point.time == TimeOfDay::None
-        && point.shift.is_zero()
+        && !point.shift.parts().iter().any(|(unit, _)| unit.is_clock())
         && modifier.portion == Portion::Whole
         && !clip;
-    Some(whole.then_some(point.date))
+    Some(whole.then(|| point.date.is_day() || !point.shift.is_zero()))
 }
 
 fn is_possessive_mark(c: char) -> bool {

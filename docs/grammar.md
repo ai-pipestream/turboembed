@@ -497,7 +497,10 @@ where they choose a reading:
   before 07-18, `by july 20` before 07-21, `by tomorrow` before 07-16),
   but stays a deadline before a longer relative period (`by next week`
   before 07-20) and before a named month or year (`by july` before
-  07-01).
+  07-01). A day moved by whole days or longer is a day too: `until 2 days
+  from now` and `by the day after friday` end before 07-17 and 07-19, as
+  `<= 2 days from now` does. A move with a clock part (`until 3 hours
+  from now`) stays before its point.
   `before`, `antes de` and `voor` stay strictly before the day they name.
 - A day said after `end of the day` or `eod` is the day that ends: `end
   of the day tomorrow`, `eod on monday` and `the end of the day july 20`
