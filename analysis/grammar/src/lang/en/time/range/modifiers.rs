@@ -112,10 +112,23 @@ fn for_range(v: &[Value], c: &Ctx<'_>, clock_only: bool) -> Option<Value> {
     // A comparison before a clock length compares the length (`less than
     // 3 hours starting tomorrow`, `< 3 hours starting tomorrow`): no span
     // from the day's 00:00 is built, so the length keeps its comparison.
-    if start != point && compared_length(c) {
+    // The tail of a longer length builds none either, so `at most 2 hours
+    // and 30 minutes starting tomorrow` is not cut into two.
+    if start != point && (compared_length(c) || continues_a_length(c)) {
         return None;
     }
     emit(c, TimeValue::range(Range::For { start, length }))
+}
+
+/// Whether the match starts inside a longer length (`2 hours and 30
+/// minutes`, `1 hour 30 minutes`): a unit stands right before it, or
+/// before the `and` or comma that joins the two.
+fn continues_a_length(c: &Ctx<'_>) -> bool {
+    let Some(mut i) = c.before() else { return false };
+    if i > 0 && (c.word(i) == "and" || c.is_punct(i, ',')) {
+        i -= 1;
+    }
+    crate::lang::en::time::ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim == UNIT)
 }
 
 /// Where a length from `point` starts. A length in hours, minutes or

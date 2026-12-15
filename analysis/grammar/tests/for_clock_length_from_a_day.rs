@@ -151,3 +151,21 @@ fn a_compared_clock_length_is_no_span_from_the_day() {
         assert_eq!(got, [(TimeKind::DateTimeRange, "3 hours starting tomorrow".to_owned())], "{text}");
     }
 }
+
+/// The tail of a longer length is no span of its own. A comparison the
+/// grammar has no rule for (`at most`, `up to`) refuses the whole length,
+/// and its last part must not become a span from the day's 00:00.
+#[test]
+fn the_tail_of_a_compared_length_is_no_span_from_the_day() {
+    let english = TimeAnnotator::english();
+    for text in [
+        "at most 2 hours and 30 minutes starting tomorrow",
+        "up to 2 hours, 30 minutes starting tomorrow",
+        "at least 1 hour 30 minutes starting tomorrow",
+        "under one hour and thirty minutes beginning tomorrow",
+    ] {
+        let rows = english.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+        let got: Vec<_> = rows.spans.iter().map(|(i, span)| (rows.get(i).kind, &text[span.range()])).collect();
+        assert!(got.iter().all(|(kind, _)| *kind != TimeKind::DateTimeRange), "{text}: {got:?}");
+    }
+}

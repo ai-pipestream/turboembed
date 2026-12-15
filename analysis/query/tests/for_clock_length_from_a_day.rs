@@ -153,6 +153,10 @@ fn a_compared_clock_length_keeps_its_comparison() {
             (">= 3 hours starting tomorrow", "3 hours", Gte),
             ("<= 30 minutes starting today", "30 minutes", Lte),
             ("\u{2264} 3 hours starting tomorrow", "3 hours", Lte),
+            // The tail of a longer length is no span of its own.
+            ("at most 2 hours and 30 minutes starting tomorrow", "2 hours and 30 minutes", Lte),
+            ("at least 1 hour and 30 minutes beginning tomorrow", "1 hour and 30 minutes", Gte),
+            ("less than 1 hour 30 minutes starting tomorrow", "1 hour 30 minutes", Lt),
         ] {
             let (got, _) = rows(&analyzer, query);
             // The compared filter is the length alone, not the span's words.
