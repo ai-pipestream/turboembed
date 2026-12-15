@@ -37,6 +37,56 @@ fn is_relation_link(lower: &str) -> bool {
     matches!(lower, "de" | "del" | "the" | "el" | "la" | "het")
 }
 
+/// In `after the day after tomorrow` the second `after` belongs to
+/// the date. Find the relation just before that date.
+fn outer_relation(src: &str, toks: &[Span], inner: usize) -> Option<usize> {
+    let word = |k: usize| &src[toks[k].range()];
+    let day = inner.checked_sub(1)?;
+    let last = toks.get(inner + 1)?;
+    if !word(day).eq_ignore_ascii_case("day")
+        || !((word(inner).eq_ignore_ascii_case("after") && src[last.range()].eq_ignore_ascii_case("tomorrow"))
+            || (word(inner).eq_ignore_ascii_case("before") && src[last.range()].eq_ignore_ascii_case("yesterday")))
+    {
+        return None;
+    }
+    let before = day.checked_sub(1)?;
+    let outer = if word(before).eq_ignore_ascii_case("the") { before.checked_sub(1)? } else { before };
+    let connected = (outer..=inner).all(|i| {
+        crate::one_pass_filters::same_line_whitespace_gap(&src[toks[i].end as usize..toks[i + 1].start as usize])
+    });
+    (connected && with_lowercase(word(outer), is_relation)).then_some(outer)
+}
+
+/// A conjunction joins two parts of a length only if the words
+/// on both sides belong to the same sentence.
+fn joins_parts(src: &str, toks: &[Span], k: usize) -> bool {
+    if k == 0 || k + 1 >= toks.len() {
+        return false;
+    }
+    (k - 1..=k).all(|i| {
+        let mut gap = &src[toks[i].end as usize..toks[i + 1].start as usize];
+        // In “and ½ years” the amount sits in the gap before the unit.
+        if i == k {
+            gap = gap.trim_end_matches(crate::one_pass_filters::same_line_gap_char);
+            let fraction = |c| matches!(c, '\u{BC}'..='\u{BE}' | '\u{2150}'..='\u{215E}');
+            gap = gap.strip_suffix(fraction).unwrap_or(gap);
+        }
+        gap.chars().all(|c| crate::one_pass_filters::same_line_gap_char(c) || c == ',' || turbo_unicode::props::dash(c))
+    })
+}
+
+#[test]
+fn conjunction_before_a_fraction_symbol() {
+    // A fraction symbol has no word span of its own.
+    for (gap, joins) in [(" ½ ", true), (" ⅓ ", true), (" ¼ ", true), (". ½ ", false), ("\n½ ", false), (" ½! ", false)]
+    {
+        let src = format!("month and{gap}years");
+        let end = src.len() as u32;
+        let words = [Span::new(0, 5), Span::new(6, 9), Span::new(end - 5, end)];
+        assert_eq!(joins_parts(&src, &words, 1), joins, "{src:?}");
+    }
+}
+
 /// The last word of a length of time, in English, Spanish or Dutch.
 pub(super) fn is_unit(lower: &str) -> bool {
     is_clock_unit(lower) || is_day_unit(lower)
@@ -144,6 +194,14 @@ fn phrase_before(src: &str, toks: &[Span], filter: &QueryFilter) -> Option<u32> 
             relation = relation.checked_sub(1)?;
         }
     }
+    relation = outer_relation(src, toks, relation).unwrap_or(relation);
+    // A sentence break separates two filters. An inline comma or dash
+    // still joins the length to the relation.
+    let gap = &src[toks[relation.checked_sub(1)?].end as usize..toks[relation].start as usize];
+    if !gap.chars().all(|c| crate::one_pass_filters::same_line_gap_char(c) || c == ',' || turbo_unicode::props::dash(c))
+    {
+        return None;
+    }
     let ago_before = relation < at && is(relation, |w| w == "ago");
     if ago_before || !is(relation, is_relation) || !is(relation.checked_sub(1)?, is_unit) {
         return None;
@@ -179,7 +237,21 @@ fn comparison_before(src: &str, toks: &[Span], length: usize, relation: usize) -
 /// (`2 days 1.5 months after today`).
 fn fractional_length_before(src: &str, toks: &[Span], relation: usize, clock: bool) -> Option<Amount> {
     let word = |k: usize| &src[toks[k].range()];
+    // Ignore a joining word separated from either part by a sentence
+    // or line break. The nearest amount still belongs to the move.
+    let word = |k: usize| {
+        let text = word(k);
+        if with_lowercase(text, is_joining_word) && !joins_parts(src, toks, k) { "" } else { text }
+    };
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(word(k), f);
+    // The words of one part sit on one line in one sentence: in `version
+    // 1.5. Months after today` the amount ends a sentence, so it is no
+    // length of the unit after it.
+    let inline_after = |k: usize| {
+        src[toks[k].end as usize..toks[k + 1].start as usize]
+            .chars()
+            .all(|c| crate::one_pass_filters::same_line_gap_char(c) || turbo_unicode::props::dash(c))
+    };
     let mut unit = relation.checked_sub(1)?;
     let mut fraction = false;
     loop {
@@ -194,6 +266,9 @@ fn fractional_length_before(src: &str, toks: &[Span], relation: usize, clock: bo
                 break amount;
             }
             part = part.checked_sub(1)?;
+            if !inline_after(part) {
+                return None;
+            }
         };
         fraction |= amount.fraction && (clock || is(unit, is_day_unit));
         let first = amount.first;
