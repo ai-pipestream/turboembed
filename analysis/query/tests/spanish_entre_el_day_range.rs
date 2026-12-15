@@ -50,6 +50,22 @@ fn entre_el_a_day_and_a_day_of_a_month_is_one_range() {
         ("Entre El 10 Y El 15 De Agosto", "Entre El 10 Y El 15 De Agosto", "", "2026-08-10", "2026-08-16"),
         ("entre el uno y el tres de julio", "entre el uno y el tres de julio", "", "2026-07-01", "2026-07-04"),
         ("informes entre el 1 y el 3 de julio", "entre el 1 y el 3 de julio", "informes", "2026-07-01", "2026-07-04"),
+        (
+            "entre el 1 y el treinta y uno de julio",
+            "entre el 1 y el treinta y uno de julio",
+            "",
+            "2026-07-01",
+            "2026-08-01",
+        ),
+        (
+            "entre el treinta y uno y el treinta y uno de julio",
+            "entre el treinta y uno y el treinta y uno de julio",
+            "",
+            "2026-07-31",
+            "2026-08-01",
+        ),
+        ("entre el primero y el 3 de julio", "entre el primero y el 3 de julio", "", "2026-07-01", "2026-07-04"),
+        ("entre el primero y el tres de julio", "entre el primero y el tres de julio", "", "2026-07-01", "2026-07-04"),
     ];
     let mut wrong = Vec::new();
     for language in ["en", "es", "nl"] {
