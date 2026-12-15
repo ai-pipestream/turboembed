@@ -132,16 +132,21 @@ fn continues_a_length(c: &Ctx<'_>) -> bool {
 }
 
 /// Where a length from `point` starts. A length in hours, minutes or
-/// seconds from a whole day runs from that day's 00:00. Any length from a
-/// part of a day runs from the start of that part (`tomorrow morning` at
-/// 08:00, `tonight` at 20:00); a part of anything but a day is refused.
-/// Any other start is the point itself. The hour the span runs from is
+/// seconds from a whole day runs from that day's 00:00. Any length from
+/// a part of a day runs from the start of that part (`tomorrow morning`
+/// at 08:00, `tonight` at 20:00); a part of anything but a day is
+/// refused. A part with no date has no day to count from, so only a
+/// length that ends within 24 hours starts there (`2 hours starting in
+/// the morning`, not `2 days starting in the morning`). The start is
 /// shown to the finest unit of the length, so a length in minutes or
 /// seconds reports that grain, as the moved point of `more than` does
-/// from its shift.
+/// from its shift. Any other start is the point itself.
 pub(super) fn length_start(point: Point, length: &Duration) -> Option<Point> {
+    let within_a_day = (1..86_400_000).contains(&length.millis());
     let hour = match point.time {
-        TimeOfDay::Part(part) if point.date.is_day() || point.date == DateSpec::None => part.seconds().0 / 3600,
+        TimeOfDay::Part(part) if point.date.is_day() || (point.date == DateSpec::None && within_a_day) => {
+            part.seconds().0 / 3600
+        }
         TimeOfDay::Part(_) => return None,
         TimeOfDay::None if point.date.is_day() && length.parts().iter().any(|(unit, _)| unit.is_clock()) => 0,
         _ => return Some(point),
@@ -152,36 +157,6 @@ pub(super) fn length_start(point: Point, length: &Duration) -> Option<Point> {
         _ => Shown::Hour,
     };
     Some(Point { time: TimeOfDay::Clock(Clock::new(u8::try_from(hour).ok()?, 0, 0, shown, Meridiem::Day)?), ..point })
-}
-
-/// `point` moved by `d`, or `None` when the move has no start. A day,
-/// one already moved by whole days (`2 days ago`) included, moves from its
-/// 00:00 when `d` counts hours, minutes or seconds, and a part of a day
-/// moves by those units from the start of the part (`length_start`); a
-/// clock or `now` moves from itself. A clock with no date moves only by
-/// clock units: `3 days after 5pm` names no day.
-pub(super) fn moved_point(point: Point, d: &Duration) -> Option<Point> {
-    let point = super::moved_day::landed(point);
-    let clock_length = d.parts().iter().any(|(unit, _)| unit.is_clock());
-    let clock_only = d.parts().iter().all(|(unit, _)| unit.is_clock());
-    let whole_days = point.shift.parts().iter().all(|(unit, _)| !unit.is_clock());
-    let start = match point.time {
-        TimeOfDay::None if point.date.is_day() && whole_days => length_start(point, d)?,
-        TimeOfDay::Part(_) if whole_days && clock_only => length_start(point, d)?,
-        TimeOfDay::None if point.date != DateSpec::None && point.shift.is_zero() && !clock_length => point,
-        TimeOfDay::Clock(_) if point.date == DateSpec::None => {
-            if !point.shift.is_zero() || !clock_only {
-                return None;
-            }
-            point
-        }
-        TimeOfDay::Clock(_) | TimeOfDay::Now => point,
-        TimeOfDay::None | TimeOfDay::Part(_) => return None,
-    };
-    // A move from a point not yet moved keeps its written units, zero
-    // ones too: `0 days before christmas` still says which way it moves.
-    let shift = if point.shift.is_zero() { *d } else { point.shift.then(d)? };
-    Some(Point { shift, ..start })
 }
 
 // Modifiers.

@@ -5,7 +5,7 @@ use crate::lang::en::time::compose::head_words;
 use crate::lang::en::time::emit_point;
 use crate::time::duration::Unit;
 
-use super::modifiers::{length_start, moved_point, part_of_day_follows, past_cue_hyphen};
+use super::modifiers::{length_start, part_of_day_follows, past_cue_hyphen};
 use super::*;
 
 /// The words that join the two ends of an English range.
@@ -57,6 +57,36 @@ pub(in crate::lang) fn moved_after(v: &[Value], c: &Ctx<'_>, to: &[&str]) -> Opt
 /// `N before <point>`.
 pub(in crate::lang) fn moved_before(v: &[Value], c: &Ctx<'_>, to: &[&str]) -> Option<Value> {
     moved(c, duration_of(c, &v[0])?.negated(), v.last()?, to)
+}
+
+/// `point` moved by `d`, or `None` when the move has no start. A day,
+/// one already moved by whole days (`2 days ago`) included, moves from its
+/// 00:00 when `d` counts hours, minutes or seconds, and a part of a day
+/// moves by those units from the start of the part (`length_start`); a
+/// clock or `now` moves from itself. A clock with no date moves only by
+/// clock units: `3 days after 5pm` names no day.
+fn moved_point(point: Point, d: &Duration) -> Option<Point> {
+    let point = landed(point);
+    let clock_length = d.parts().iter().any(|(unit, _)| unit.is_clock());
+    let clock_only = d.parts().iter().all(|(unit, _)| unit.is_clock());
+    let whole_days = point.shift.parts().iter().all(|(unit, _)| !unit.is_clock());
+    let start = match point.time {
+        TimeOfDay::None if point.date.is_day() && whole_days => length_start(point, d)?,
+        TimeOfDay::Part(_) if whole_days && clock_only => length_start(point, d)?,
+        TimeOfDay::None if point.date != DateSpec::None && point.shift.is_zero() && !clock_length => point,
+        TimeOfDay::Clock(_) if point.date == DateSpec::None => {
+            if !point.shift.is_zero() || !clock_only {
+                return None;
+            }
+            point
+        }
+        TimeOfDay::Clock(_) | TimeOfDay::Now => point,
+        TimeOfDay::None | TimeOfDay::Part(_) => return None,
+    };
+    // A move from a point not yet moved keeps its written units, zero
+    // ones too: `0 days before christmas` still says which way it moves.
+    let shift = if point.shift.is_zero() { *d } else { point.shift.then(d)? };
+    Some(Point { shift, ..start })
 }
 
 /// A day counted from today and moved by whole days or weeks is the day

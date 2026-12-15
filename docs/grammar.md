@@ -461,7 +461,13 @@ where they choose a reading:
   `for 2 hours starting tomorrow morning` is 2026-07-15 08:00 to 10:00,
   `2 hours starting tonight` 2026-07-14 20:00 to 22:00 and `3 days
   starting tomorrow morning` 2026-07-15 08:00 to 2026-07-18 08:00. A
-  part of a week, month or year is refused as a start.
+  part of a week, month or year is refused as a start. A part with no
+  date takes only a length that ends within 24 hours: `2 hours starting
+  in the morning` is 08:00 to 10:00, while `2 days starting in the
+  morning` stays a length of two days and a time of day from 08:00. A
+  length in minutes or seconds reports that grain, and a comparison
+  before the length (`less than 2 hours starting tomorrow morning`)
+  stays on the length.
 - A day counted from today and moved by whole days or weeks is the day
   it lands on, and a second move starts from that day. With today
   2026-03-01, `1 month after 1 day ago` is 2026-03-28, as `1 month after
