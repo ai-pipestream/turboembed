@@ -37,7 +37,7 @@ pub(super) const WORDS: &[Word] = &[
     l("piede", Length::Foot),
     l("piedi", Length::Foot),
     l("ft", Length::Foot),
-    l("mi", Length::Mile),
+    w("mi", Unit::Length(Length::Mile), SYMBOL),
     l("micrometro", Length::Micrometer),
     l("micrometri", Length::Micrometer),
     l("miglio", Length::Mile),

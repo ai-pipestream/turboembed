@@ -94,7 +94,7 @@ fn a_dutch_unit_word_reads_without_a_trigger() {
 
 #[test]
 fn a_capital_m_after_an_amount_is_no_metre() {
-    for language in ["en", "es", "nl"] {
+    for language in ["en", "es", "nl", "it", "pt"] {
         check(language, &[("5 M", &[]), ("5 G", &[]), ("5 T", &[]), ("5 m", &["5 m `5 m`"])]);
     }
 }
