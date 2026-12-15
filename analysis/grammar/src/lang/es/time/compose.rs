@@ -15,8 +15,8 @@ use crate::value::Value;
 
 use super::lexicon::LAST_NIGHT;
 use super::{
-    ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, HOL, HOUR_ART, MDAY, MODED, PART, PARTD, RELW, SHIFT_LENGTH,
-    after_article,
+    ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, DUR, HOL, HOUR_ART, MDAY, MODED, PART, PARTD, RELW,
+    SHIFT_LENGTH, after_article,
 };
 
 /// A clock said with `las` or `la` before it, which an hour needs.
