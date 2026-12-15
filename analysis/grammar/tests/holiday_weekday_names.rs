@@ -3,8 +3,10 @@
 //! `viernes negro` and `viernes santo`, and the `vrijdag` of `goede
 //! vrijdag` never read as this week's weekday, with a space or a dash
 //! in the name. The dash is the ASCII hyphen, a Unicode hyphen
-//! (U+2010), an en dash (U+2013) or an em dash (U+2014). Reference date
-//! Tuesday 2026-07-14.
+//! (U+2010), an en dash (U+2013) or an em dash (U+2014), glued to both
+//! words; a dash with a space on either side is a sentence dash, and a
+//! paragraph break ends the name, so the weekday beside them stays a
+//! weekday. Reference date Tuesday 2026-07-14.
 
 use turbo_analysis::ViewId;
 use turbo_analysis_layers::DateTime;
@@ -118,6 +120,60 @@ fn dutch_holiday_neighbours_keep_their_reading() {
             ("black friday", &[("black friday", "XXXX-11-28")]),
             ("vrijdag", &[("vrijdag", "XXXX-WXX-5")]),
             ("de week van dag van de arbeid", &[("dag van de arbeid", "XXXX-05-01")]),
+        ],
+    );
+}
+
+/// A dash with a space on either side and a paragraph break join no
+/// name: the weekday beside them reads as it does alone.
+#[test]
+fn a_spaced_dash_or_a_paragraph_break_makes_no_holiday_name() {
+    const FRIDAY: &[(&str, &str)] = &[("friday", "XXXX-WXX-5")];
+    const VIERNES: &[(&str, &str)] = &[("viernes", "XXXX-WXX-5")];
+    const VRIJDAG: &[(&str, &str)] = &[("vrijdag", "XXXX-WXX-5")];
+    check(
+        &TimeAnnotator::english(),
+        &[
+            ("all good - friday works", FRIDAY),
+            ("good -friday", FRIDAY),
+            ("good- friday", FRIDAY),
+            ("black \u{2013} friday", FRIDAY),
+            ("black \u{2014} friday deals", FRIDAY),
+            ("screen went black - friday 10 july we fixed it", &[("friday 10 july", "XXXX-07-10")]),
+            ("the mood was good\n\nFriday 10 July 2026: meeting", &[("Friday 10 July 2026", "2026-07-10")]),
+            ("good\n\nfriday", FRIDAY),
+            ("black\u{2029}friday", FRIDAY),
+            // One line break is a space, and the name still stands.
+            ("black\nfriday sale", &[("black\nfriday", "XXXX-11-28")]),
+        ],
+    );
+    check(
+        &TimeAnnotator::spanish(),
+        &[
+            ("nos vemos el viernes - negro sobre blanco", VIERNES),
+            ("el viernes - santo remedio", VIERNES),
+            ("viernes -negro", VIERNES),
+            ("viernes- negro", VIERNES),
+            ("pr\u{f3}ximo viernes - negro", &[("pr\u{f3}ximo viernes", "2026-07-24")]),
+            ("pr\u{f3}ximo viernes \u{2013} negro", &[("pr\u{f3}ximo viernes", "2026-07-24")]),
+            ("de lunes a viernes\n\nNegro: color", &[("de lunes a viernes", "(2026-07-13,2026-07-17,P4D)")]),
+            ("viernes\n\nnegro", VIERNES),
+            ("viernes\u{2029}santo", VIERNES),
+            ("viernes-", VIERNES),
+            ("viernes\nsanto", &[("viernes\nsanto", "XXXX-04-03")]),
+        ],
+    );
+    check(
+        &TimeAnnotator::dutch(),
+        &[
+            ("goede - vrijdag", VRIJDAG),
+            ("goede -vrijdag", VRIJDAG),
+            ("goede- vrijdag", VRIJDAG),
+            ("alles goede - vrijdag 10 juli zien we elkaar", &[("vrijdag 10 juli", "XXXX-07-10")]),
+            ("goede\n\nvrijdag 10 juli 2026", &[("vrijdag 10 juli 2026", "2026-07-10")]),
+            ("goede\u{2029}vrijdag", VRIJDAG),
+            ("goede\nvrijdag", &[("goede\nvrijdag", "XXXX-04-03")]),
+            ("goede vrijdag om 9 uur", &[("goede vrijdag", "XXXX-04-03"), ("9 uur", "T09")]),
         ],
     );
 }

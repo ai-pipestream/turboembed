@@ -272,8 +272,13 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     // The weekday of `goede vrijdag` is no weekday of its own, with a
     // space or a dash in the name.
     let names_vrijdag = |p: usize| ctx.word(ctx.start) == "vrijdag" && ctx.word(p) == "goede";
-    let dash = |p: usize| ctx.punct(p).is_some_and(|c| crate::lang::en::holiday_name_dash(c) && ctx.is_punct(p, c));
-    if ctx.before().is_some_and(|p| names_vrijdag(p) || (dash(p) && p > 0 && names_vrijdag(p - 1))) {
+    let dash = |p: usize| {
+        ctx.punct(p).is_some_and(|c| crate::lang::en::holiday_name_dash(c) && ctx.is_punct(p, c))
+            && ctx.lexeme(p).glued
+            && ctx.lexeme(ctx.start).glued
+    };
+    let spaced = |p: usize| names_vrijdag(p) && ctx.joins_previous(ctx.start);
+    if ctx.before().is_some_and(|p| spaced(p) || (dash(p) && p > 0 && names_vrijdag(p - 1))) {
         return false;
     }
     // Not inside a run of numbers joined by hyphens or slashes: a phone
