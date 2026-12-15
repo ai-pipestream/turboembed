@@ -1,7 +1,7 @@
 //! Extracts temporal [`QueryFilter`]s from `turbo:temporal` and `turbo:times`
 //! layers, resolving half-open filter bounds and leading `no`/`not` negations.
 
-use turbo_analysis::{Document, Key, Span};
+use turbo_analysis::{Document, Key, Layer, Span};
 use turbo_analysis_layers::{
     DAY_SECONDS, Money, Ordinals, Origin, Portion, Quantities, Relation, Temporals, TimeGrain, TimeKind, TimeMention,
     Times, Tokens,
@@ -341,15 +341,29 @@ fn other_year_to_date(src: &str, filter: &QueryFilter) -> bool {
 /// query (`between the 31st and the 2nd of next month`, `del 31 al 2 de
 /// julio de 2026`). The resolver refuses the complete pair, but a
 /// query window can start inside it, or another language can read a
-/// portion of it.
+/// portion of it. A pair read only with another language's words
+/// (Spanish `a` or `once` in `may 20 a 3 day trip`, `may 20 - once a
+/// week`) drops only a reading that lies inside the pair after its first
+/// day, so the date before it and a phrase that runs past it stay.
 fn drop_on_inverted_day_pairs(doc: &Document, candidates: &mut Vec<(u8, QueryFilter)>) {
     if candidates.is_empty() {
         return;
     }
-    let mut pairs: Vec<(u32, u32)> = Vec::new();
+    let mut pairs: Vec<(&str, u32, u32, u32)> = Vec::new();
     let mut lexed = turbo_grammar::engine::Lexed::default();
-    turbo_grammar::inverted_day_pairs(doc.source(), &mut lexed, |start, end| pairs.push((start as u32, end as u32)));
-    candidates.retain(|(_, f)| !pairs.iter().any(|&(start, end)| f.span.start < end && start < f.span.end));
+    turbo_grammar::inverted_day_pairs(doc.source(), &mut lexed, |language, span, first_end| {
+        pairs.push((language, span.start as u32, first_end as u32, span.end as u32));
+    });
+    candidates.retain(|(_, f)| {
+        // The time grammar that read `f`: English for the default times
+        // layer, none for the language-free temporal layer.
+        let language = (f.evidence.layer_id == Times::ID).then(|| f.evidence.instance.as_deref().unwrap_or("en"));
+        !pairs.iter().any(|&(pair, start, first_end, end)| {
+            f.span.start < end
+                && start < f.span.end
+                && (language == Some(pair) || first_end <= f.span.start && f.span.end <= end)
+        })
+    });
 }
 
 fn strict_window(t: &TemporalFilter) -> bool {

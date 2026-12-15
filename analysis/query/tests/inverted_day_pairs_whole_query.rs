@@ -145,3 +145,31 @@ fn ordered_and_two_month_pairs_keep_their_readings() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// A pair found only with another language's words (Spanish `a` or
+/// `once` after an English date) drops no reading of the English date
+/// before it or of a phrase that runs past it.
+#[test]
+fn a_pair_in_another_languages_words_keeps_the_english_reading() {
+    let analyzer = analyzer("en");
+    let mut failures = Vec::new();
+    for (query, want) in [
+        ("may 20 a 3 day trip", &["may 20", "3 day"][..]),
+        ("sep 30 a 2 day conference", &["sep 30", "2 day"]),
+        ("nov 30 a 2 person room", &["nov 30"]),
+        ("jul 20 a 2 hour meeting", &["jul 20", "2 hour"]),
+        ("may 20 - once a week", &["may 20", "once a week"]),
+    ] {
+        // `2 hour` reads as a quantity, so take every filter's surface.
+        let plan = analyzer.analyze(query).unwrap();
+        let surfaces: Vec<_> = plan.filters.iter().map(|f| f.surface.as_str()).collect();
+        if surfaces != want {
+            failures.push(format!("en {query:?}: got {surfaces:?}, free {:?}; want {want:?}", plan.free_text));
+        }
+    }
+    let (got, _) = rows(&analyzer, "may 20 a 3 day trip");
+    if got.first().map(|r| (r.2, r.3)) != Some((Some(local("2027-05-20T00:00")), Some(local("2027-05-21T00:00")))) {
+        failures.push(format!("en \"may 20 a 3 day trip\": got {got:?}; want may 20 as 2027-05-20"));
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

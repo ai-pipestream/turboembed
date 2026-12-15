@@ -1,6 +1,8 @@
 //! Finds inverted day ranges across an entire query, including pairs cut by
 //! the query's sentence or token windows.
 
+use core::ops::Range;
+
 use turbo_analysis_layers::Date;
 
 use super::backwards_before_clock;
@@ -203,24 +205,27 @@ fn year_after(ctx: &Ctx<'_>, end: usize) -> usize {
     }
 }
 
-/// Calls `found` with the byte span of each inverted day pair in `text`,
-/// read with the English, Spanish and Dutch words, so a reader that sees
-/// only part of a text (a query's time window, or another language's
-/// grammar) can drop what overlaps a pair. `lexed` is kept between calls
-/// so its buffers are reused.
-pub fn inverted_day_pairs(text: &str, lexed: &mut Lexed, mut found: impl FnMut(usize, usize)) {
+/// Calls `found` with the language (`en`, `es`, `nl`) whose words read
+/// each inverted day pair in `text`, the pair's byte span, and the byte
+/// where its first day ends, so a reader that sees only part of a text (a
+/// query's time window, or another language's grammar) can drop what
+/// overlaps a pair. `lexed` is kept between calls so its buffers are
+/// reused.
+pub fn inverted_day_pairs(text: &str, lexed: &mut Lexed, mut found: impl FnMut(&'static str, Range<usize>, usize)) {
     let times = Interned::default();
-    let languages: [(&dyn Grammar, &DayPairWords); 3] = [
-        (&crate::lang::en::ENGLISH_TIMES, &ENGLISH),
-        (&crate::lang::es::SPANISH_TIMES, &SPANISH),
-        (&crate::lang::nl::DUTCH_TIMES, &DUTCH),
+    let languages: [(&str, &dyn Grammar, &DayPairWords); 3] = [
+        ("en", &crate::lang::en::ENGLISH_TIMES, &ENGLISH),
+        ("es", &crate::lang::es::SPANISH_TIMES, &SPANISH),
+        ("nl", &crate::lang::nl::DUTCH_TIMES, &DUTCH),
     ];
-    for (grammar, words) in languages {
+    for (language, grammar, words) in languages {
         lexed.lex_words(text, &grammar.style(), grammar.words());
         let ctx = Ctx { text, lexed, start: 0, end: 0, times: &times };
         for first in 0..lexed.len() {
             if let Some((start, end)) = inverted_at(&ctx, words, first) {
-                found(lexed.lexemes[start].start as usize, lexed.lexemes[end - 1].end as usize);
+                let first_end = day(&ctx, words, first).map_or(first + 1, |(_, next)| next);
+                let byte = |i: usize| lexed.lexemes[i].end as usize;
+                found(language, lexed.lexemes[start].start as usize..byte(end - 1), byte(first_end - 1));
             }
         }
     }
