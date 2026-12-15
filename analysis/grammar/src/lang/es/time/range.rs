@@ -45,8 +45,15 @@ fn b_date_moded(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// The children with the connector and articles left out: the values
-/// that are time readings.
+/// that are time readings. Of the connectors only `hasta` may take the
+/// optional `el` before the second day (`del 1 hasta el 3 de julio`, not
+/// `a el`, `al el`, `- el` or `~ el`). An `el` after any other word is
+/// the rule's own to place.
 fn days_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let after_other_connector = |i: usize| c.word(i) == "el" && matches!(c.word(i - 1), "a" | "al" | "-" | "~");
+    if v.len() == 5 && (c.start + 1..c.end).any(after_other_connector) {
+        return None;
+    }
     // MDAY, TO, MDAY, DE, DPOINT or MDAY, MDAY, DE, DPOINT.
     let first = v[0];
     let month = *v.last()?;
@@ -198,13 +205,25 @@ static BEFORE_STARTING: &[Rule] = &[
     rr("range_desde", RANGE, &[word("desde"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_entre", RANGE, &[word("entre"), node(ADPOINT), word("y"), node(ADPOINT)], b_range),
     rr("range_entre_to", RANGE, &[word("entre"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
-    rr("range_days_of", RANGE, &[node(MDAY), node(TO), node(MDAY), node(DE), node(DPOINT)], days_of),
-    rr("range_de_days_of", RANGE, &[word("de"), node(MDAY), node(TO), node(MDAY), node(DE), node(DPOINT)], days_of),
-    rr("range_del_days_of", RANGE, &[word("del"), node(MDAY), node(TO), node(MDAY), node(DE), node(DPOINT)], days_of),
+    // The second day may take its article after the connector: `del 1
+    // hasta el 3 de julio`.
+    rr("range_days_of", RANGE, &[node(MDAY), node(TO), opt_word("el"), node(MDAY), node(DE), node(DPOINT)], days_of),
+    rr(
+        "range_de_days_of",
+        RANGE,
+        &[word("de"), node(MDAY), node(TO), opt_word("el"), node(MDAY), node(DE), node(DPOINT)],
+        days_of,
+    ),
+    rr(
+        "range_del_days_of",
+        RANGE,
+        &[word("del"), node(MDAY), node(TO), opt_word("el"), node(MDAY), node(DE), node(DPOINT)],
+        days_of,
+    ),
     rr(
         "range_desde_days_of",
         RANGE,
-        &[word("desde"), node(MDAY), node(TO), node(MDAY), node(DE), node(DPOINT)],
+        &[word("desde"), node(MDAY), node(TO), opt_word("el"), node(MDAY), node(DE), node(DPOINT)],
         days_of,
     ),
     rr(
