@@ -5,9 +5,11 @@
 //! window's start, and a window is split before a relation cue so a day
 //! range and its cue each keep their own filter.
 
+mod decade;
 mod tail;
 
 use crate::lang_model::{is_despues, is_es_number_word, with_lowercase};
+pub(crate) use decade::{bare_decade, bare_decade_end, past_bare_decade};
 pub(crate) use tail::{extend_clock_tail, finish_head};
 
 fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a str {
@@ -556,54 +558,6 @@ pub(crate) fn beside_number(text: &str, starts: &[u32], ends: &[u32], i: usize) 
     };
     (0..i).rev().find(|&k| !joiner(k)).is_some_and(number)
         || (i + 1..starts.len()).find(|&k| !joiner(k)).is_some_and(number)
-}
-
-/// Whether token `k` is a round ten from twenty after `los` (`los
-/// noventa`, `los 90`, `los veinte`), which may name a decade. It opens a
-/// window; the grammar decides from what follows whether it is the decade
-/// or a count (`los noventa días`).
-pub(crate) fn bare_decade(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
-    let tens = with_lowercase(token_at(text, starts, ends, k), |w| {
-        matches!(
-            w,
-            "veinte"
-                | "treinta"
-                | "cuarenta"
-                | "cincuenta"
-                | "sesenta"
-                | "setenta"
-                | "ochenta"
-                | "noventa"
-                | "20"
-                | "30"
-                | "40"
-                | "50"
-                | "60"
-                | "70"
-                | "80"
-                | "90"
-        )
-    });
-    tens && k > 0 && token_is(text, starts, ends, k - 1, "los")
-}
-
-/// A window that ends on a bare decade's number takes the token after it,
-/// so the grammar sees whether the number counts that word (`los noventa
-/// libros`) or ends the phrase (`los noventa`).
-pub(crate) fn past_bare_decade(text: &str, starts: &[u32], ends: &[u32], hi: usize, spanish: bool) -> usize {
-    if spanish && hi < starts.len() && bare_decade(text, starts, ends, hi - 1) { hi + 1 } else { hi }
-}
-
-/// Where a window's text ends. After a bare decade's number it runs on to
-/// the next token or the end of the text, so the grammar sees a sign the
-/// tokens leave out (`los 90 %`, `los 90€`) and refuses the decade there.
-pub(crate) fn bare_decade_end(text: &str, starts: &[u32], ends: &[u32], hi: usize, spanish: bool) -> usize {
-    let end = ends[hi - 1] as usize;
-    if !(spanish && bare_decade(text, starts, ends, hi - 1)) {
-        return end;
-    }
-    let next = starts.get(hi).map_or(text.len(), |&s| s as usize);
-    end + text[end..next].trim_end().len()
 }
 
 #[cfg(test)]
