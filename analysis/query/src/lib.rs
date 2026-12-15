@@ -21,6 +21,7 @@
 pub mod annotators;
 mod clock_window;
 mod extract;
+mod holiday_window;
 mod lang_model;
 mod last_verb;
 pub mod model;
@@ -29,6 +30,7 @@ pub mod one_pass;
 mod one_pass_filters;
 mod one_pass_temporal;
 pub mod one_pass_types;
+mod possessive;
 pub mod profile;
 mod refused_comparison;
 mod spanish_clock;

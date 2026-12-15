@@ -414,7 +414,23 @@ where they choose a reading:
   today` reads as `less than 36 hours after today`, and `más de 1,5
   días después de hoy` is after 12:00 on 2026-07-15. A fraction of a
   month, a year or a working day has no exact length, and the rule
-  refuses it.
+  refuses it. A query refuses the whole phrase with it: `less than 1.5
+  months after today` and `minder dan 1,5 maand na vandaag` stay free
+  text, with no bound read from the day or duration read from the
+  length alone.
+- A query refuses a written fraction of a day unit that moves a day with
+  no comparison before it the same way, when the grammar does not read
+  the phrase: `1.5 months after today`, `0.001 days before today`, `1.5
+  months from tomorrow`, `1.5 years ago`, `1,5 meses después de hoy` and
+  `1,5 maand na 2026-07-01` stay free text, with no bound read from the
+  day and no month read from `ago`. A whole length (`3 months after
+  today`) and a clock length, which reads apart from the day (`36 hours
+  after today`), are unchanged. Only the length just before the
+  relation is refused, with the parts joined to it by `and`, `y` or
+  `en` (`1 month and 1.5 years after today`): a length or a comparison
+  written before it with no joining word is its own mention and keeps
+  its filter (`2 days 1.5 months after today` keeps `2 days`, `less
+  than 3 kg 1.5 months after today` keeps `less than 3 kg`).
 - A fraction of a day or a week that moves a day or opens a window of
   days is that many hours too, counted from 00:00 of the day: with today
   2026-07-14, `1.5 days after today`, `in 1.5 days` and `en 1,5 días`
@@ -438,6 +454,16 @@ where they choose a reading:
   whole: `more than 1.5 seconds ago`, `hace menos de 1,5 segundos` and
   `meer dan 1,5 seconde geleden` read no filter, not even a duration from
   their first part, and keep the comparison in the free text.
+- A mixed number or written fraction (`1 1/2 months`, `1/2 day`,
+  `1½ months`, `1 and a half months`, `1 y medio meses`) follows the
+  same rules as a decimal length. The query keeps a leading fraction
+  with its unit, so `½ hours ago` reads as `0.5 hours ago`. When the
+  grammar cannot move the day or the reference time by that amount,
+  the phrase stays free text. For example, `½ months from now` sets
+  no lower limit. The query also drops a time or quantity read from
+  part of the amount, such as `2 months ago` in `1 1/2 months ago` or
+  `3 hours` in `1 1/3 hours ago`. Neither a zero denominator (`1 1/0`)
+  nor an improper fraction after a whole number (`1 3/2`) gives a length.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
@@ -497,10 +523,11 @@ where they choose a reading:
   `end of tomorrow` is its last second, with second grain, so a query
   filter for it covers that one second (`TimeAnnotator` version 15).
 - `TimeAnnotator::with_inclusive_end_day` includes the final named day,
-  numbered week, calendar month or year. Query filters use the following
-  midnight as the exclusive end and measure the duration between the
-  numeric bounds. The TIMEX names the endpoints. For example, `monday to
-  friday` includes Friday and `from may to july` ends on August 1.
+  numbered week, calendar month, quarter, half or year. Query filters use
+  the following midnight as the exclusive end and measure the duration
+  between the numeric bounds. The TIMEX names the endpoints. For example,
+  `monday to friday` includes Friday, `from may to july` ends on August 1
+  and `from Q1 2020 to Q2 2020` ends on 2020-07-01.
   Explicit boundaries (`to the start of july`) and ranges stated as a
   duration keep their resolved bounds.
 - A relative period that is the upper bound of a query range takes in the
@@ -514,7 +541,14 @@ where they choose a reading:
   and ISO weeks from Monday, `from last week to next week` runs from
   2026-07-06 up to 2026-07-27 (Monday 07-06 through Sunday 07-26),
   `from july 1 to next week` ends on 07-27 and `from today to next month`
-  ends on 2026-09-01. As an open upper bound in a query, `until`, `till`,
+  ends on 2026-09-01. An upper period that already holds the start ends
+  the range with it, as its end edge would (`from today to the end of
+  this week`): `from today to this week` runs from 07-14 up to 07-20,
+  `from july 20 to Q3` up to 10-01, and `desde hoy hasta el próximo fin
+  de semana` up to 07-27. A period that ends by the start (`from today
+  to last week`) gives no range. Only the query reads this; the document
+  grammars keep their readings, and with no reference date nothing holds
+  the start. As an open upper bound in a query, `until`, `till`,
   `hasta` and `tot` before such a period include it too: `until next
   week`, `hasta la próxima semana` and `tot volgende week` end before
   07-27, and `until tomorrow` before 07-16. A lower bound stays at the
@@ -544,7 +578,18 @@ where they choose a reading:
   before it starts names nothing, as `from tomorrow to yesterday` does.
   A move in hours, minutes or seconds is no day bound. In a Spanish
   query, a cue after `<número> <unidad>` moves that duration, so it does
-  not split a range before it the way a cue after a day range does.
+  not split a range before it the way a cue after a day range does. The
+  number can carry a half (`1 y media semanas después de hoy` reads as
+  `1,5 semanas después de hoy`), and an hour length can be a half or
+  end in one (`media hora`, `1 y media horas`, `1 hora y media después
+  de las 3`).
+- A counted range of whole days, weeks, months or years moved forward
+  from a day runs from the day the lower count lands on to the end of
+  the day the upper count lands on: `3 to 5 days from today`, `between 3
+  and 5 days after christmas`, `de 3 a 5 días después de hoy` and `entre
+  3 y 5 días a partir de hoy`. With today 2026-07-14, `3 to 5 days from
+  today` is 2026-07-17 to the end of 2026-07-19. Counts in hours, a
+  fraction or a lower count above the upper form no such range.
 - The end of a day reached by a move is that day's last second, with
   second grain: `end of 3 days from today`, `end of 2 weeks from
   today`, `end of the day 3 days from today` and `3 days from the end
@@ -800,6 +845,10 @@ readings of their own are Dutch:
   `rond 11 uur` keeps the approximate modifier and the hour from 11:00
   up to 12:00. The explicit direction in `na rond 11 uur` sets a strict
   lower bound at 11:00.
+  Each bound of `.. tot ..`, `van .. tot ..` and `tussen .. en ..` may
+  take `de` or `het` before a relative period: `van de vorige week tot de
+  volgende week` and `de vorige week tot de volgende week` are one range
+  each, as without the articles.
 
 Like the English and Spanish keeps, the Dutch context checks drop a
 candidate that spans a web-address chunk the lexer skipped, so
@@ -1015,6 +1064,8 @@ so `desde el mediodía hasta las 15` runs from noon to 15:00.
 Both bounds can name the hour unit.
 `De las 9 horas a las 14 horas`, `desde las 9 horas hasta las 14 horas`
 and `entre las 9 horas y las 14 horas` each give one five-hour range.
+`A partir de` opens a day range as `desde` does: `a partir de hoy hasta
+el viernes` runs from today to the end of Friday.
 In `pasó de las 9 horas a las 14 horas de espera`, the numbers measure
 waiting time and give two durations. A numbered day after `del` can stand
 alone or date a clock. In queries, `a las 6 del quince` names 06:00 on

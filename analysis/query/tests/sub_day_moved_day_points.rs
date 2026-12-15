@@ -102,6 +102,17 @@ fn less_than_days_after_a_day_is_the_strict_window() {
     }
 }
 
+/// A length in days still ends on a day boundary: the days between the
+/// point and the moved day, neither of them included.
+#[test]
+fn less_than_days_after_a_day_stays_whole_days() {
+    use QueryComparisonOp::Range;
+    check(&[
+        ("less than 2 days after today", Range, Some("2026-07-15T00:00"), Some("2026-07-16T00:00")),
+        ("menos de 3 días después de hoy", Range, Some("2026-07-15T00:00"), Some("2026-07-17T00:00")),
+    ]);
+}
+
 /// A hyphen or an invisible separator inside the head reads like the
 /// whitespace it replaces, for the plain head too (`less-than`,
 /// `menos-de`, in either joining).

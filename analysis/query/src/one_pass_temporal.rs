@@ -19,6 +19,11 @@ pub(crate) use crate::temporal_negation::negate_temporal;
 /// Resolves relational comparison cues (optionally across a determiner) and
 /// leading `no`/`not` negations around a temporal filter.
 ///
+/// `unit` is the unit word of an article unit planned just before this
+/// filter (`a min`), when that is what the previous filter is. It lets
+/// the shared `min of` head form for this filter only; a counted unit
+/// keeps its word and never reaches here with `unit` set.
+///
 /// Returns `None` for an unresolved calendar value or a comparison
 /// without an operand, leaving the mention in free text.
 pub(crate) fn enrich_temporal(
@@ -26,6 +31,7 @@ pub(crate) fn enrich_temporal(
     toks: &[Span],
     val_span: Span,
     t: TemporalFilter,
+    unit: Option<Span>,
 ) -> Option<(Span, Span, QueryComparisonOp, TemporalFilter)> {
     let mut value_span = val_span;
     if t.kind == TimeKind::Duration && matches!(t.modifier.relation, Relation::More | Relation::Less) {
@@ -37,7 +43,7 @@ pub(crate) fn enrich_temporal(
     }
     let already_bounded = t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some()
         || existing_temporal_op(&t) == Some(QueryComparisonOp::Range);
-    let (span, op, mut t) = relate_temporal(src, toks, val_span, t)?;
+    let (span, op, mut t) = relate_temporal(src, toks, val_span, t, unit)?;
     if already_bounded {
         // The query profile already folded a leading negation cue into the
         // mention; the value span starts after it, as for an unnegated bound.
@@ -219,6 +225,7 @@ fn relate_temporal(
     toks: &[Span],
     val_span: Span,
     mut t: TemporalFilter,
+    unit: Option<Span>,
 ) -> Option<(Span, QueryComparisonOp, TemporalFilter)> {
     if is_unanchored(&t) {
         return None;
@@ -260,7 +267,7 @@ fn relate_temporal(
         {
             return Some((span, op, t));
         }
-        let (span, op) = widen_numeric_cue(src, toks, val_span);
+        let (span, op) = widen_numeric_cue(src, toks, val_span, unit);
         if op != QueryComparisonOp::Eq {
             // A sign (`< 3 hours`) also names the relation; a cue word leaves it.
             if let Some((at, relation)) =
