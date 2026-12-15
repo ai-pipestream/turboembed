@@ -1,0 +1,99 @@
+//! `through`, `thru` and `up to`, and Dutch `tot en met`, before a whole
+//! period named from the reference bound it only in the query grammars:
+//! the document grammars read the period alone, as they always have
+//! (#4209). When the words after the period go on naming the point
+//! (`through the week 31`, `through tomorrow 3pm`), the period is not the
+//! point, and the query reads the point as it does with no cue.
+
+use turbo_analysis::{Layer, ViewId};
+use turbo_analysis_layers::DateTime;
+use turbo_grammar::TimeAnnotator;
+
+type Row = (String, String, Option<i64>, Option<i64>);
+
+/// Each row's surface, modifier and bounds, read on 2026-07-14.
+fn rows(annotator: &TimeAnnotator, text: &str) -> Vec<Row> {
+    let reference = DateTime::parse("2026-07-14T00:00:00").unwrap();
+    let rows = annotator.find(text, ViewId::SOURCE, Some(reference));
+    assert_eq!(rows.check(), Ok(()), "{text}");
+    rows.spans
+        .iter()
+        .map(|(ix, span)| {
+            let r = rows.get(ix);
+            (text[span.range()].to_string(), r.modifier.to_string(), r.start, r.end)
+        })
+        .collect()
+}
+
+fn english() -> (TimeAnnotator, TimeAnnotator) {
+    (TimeAnnotator::english(), TimeAnnotator::english_for_queries())
+}
+
+fn dutch() -> (TimeAnnotator, TimeAnnotator) {
+    (TimeAnnotator::dutch(), TimeAnnotator::dutch_for_queries())
+}
+
+/// The query grammars read the cue as they read `until` (`tot`) before
+/// the period: an upper bound that takes in the whole period.
+#[test]
+fn the_cue_bounds_a_relative_period_only_in_the_query_grammars() {
+    let (en_document, en_query) = english();
+    let (nl_document, nl_query) = dutch();
+    for (document, query, text, period, until) in [
+        (&en_document, &en_query, "through next week", "next week", "until next week"),
+        (&en_document, &en_query, "thru next week", "next week", "until next week"),
+        (&en_document, &en_query, "up to next week", "next week", "until next week"),
+        (&en_document, &en_query, "through tomorrow", "tomorrow", "until tomorrow"),
+        (&nl_document, &nl_query, "tot en met volgende week", "volgende week", "tot volgende week"),
+        (&nl_document, &nl_query, "tot en met morgen", "morgen", "tot morgen"),
+    ] {
+        let alone = rows(document, period);
+        assert_eq!(alone.len(), 1, "{period}");
+        assert_eq!(rows(document, text), alone, "document {text}");
+        let [(_, modifier, start, end)] = &rows(query, until)[..] else { panic!("{until}") };
+        assert_eq!(modifier, "until", "{until}");
+        assert_eq!(rows(query, text), vec![(text.to_string(), modifier.clone(), *start, *end)], "query {text}");
+    }
+}
+
+#[test]
+fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
+    let (_, en_query) = english();
+    let (_, nl_query) = dutch();
+    for (query, text, point) in [
+        (&en_query, "through the week 31", "the week 31"),
+        (&en_query, "up to the week 31", "the week 31"),
+        (&en_query, "through the week after", "the week after"),
+        (&en_query, "up to the week after", "the week after"),
+        (&en_query, "through the year 2008", "the year 2008"),
+        (&en_query, "thru the year 2008", "the year 2008"),
+        (&en_query, "through the month of october", "the month of october"),
+        (&en_query, "through tomorrow 3pm", "tomorrow 3pm"),
+        (&en_query, "up to today 5pm", "today 5pm"),
+        (&en_query, "through tomorrow at 3pm", "tomorrow at 3pm"),
+        (&en_query, "up to tomorrow noon", "tomorrow noon"),
+        (&en_query, "through tomorrow morning", "tomorrow morning"),
+        (&en_query, "through next week monday", "next week monday"),
+        (&nl_query, "tot en met de week 31", "de week 31"),
+        (&nl_query, "tot en met het jaar 2008", "het jaar 2008"),
+        (&nl_query, "tot en met de maand van oktober", "de maand van oktober"),
+        (&nl_query, "tot en met morgen 15 uur", "morgen 15 uur"),
+        (&nl_query, "tot en met morgen om 15 uur", "morgen om 15 uur"),
+        (&nl_query, "tot en met morgen ochtend", "morgen ochtend"),
+        (&nl_query, "tot en met volgende week maandag", "volgende week maandag"),
+    ] {
+        assert_eq!(rows(query, text), rows(query, point), "{text}");
+    }
+}
+
+/// A clock after a period longer than a day does not join it, so the
+/// period keeps its bound and the clock reads on its own.
+#[test]
+fn a_clock_after_a_longer_period_keeps_the_bound() {
+    let (_, en_query) = english();
+    let found = rows(&en_query, "through next week 3pm");
+    assert_eq!(found.len(), 2);
+    let (_, modifier, start, end) = rows(&en_query, "until next week").remove(0);
+    assert_eq!(found[0], ("through next week".to_string(), modifier, start, end));
+    assert_eq!(found[1].0, "3pm");
+}
