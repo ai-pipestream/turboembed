@@ -534,11 +534,18 @@ where they choose a reading:
   07-27, and `until tomorrow` before 07-16. `through`, `up to` and Dutch
   `tot en met` are the same bound before such a period (`through next
   week`, `tot en met morgen`); before a named date they read nothing, and
-  the date reads alone, as does a period the next words go on naming
-  (`through the week 31`, `through tomorrow 3pm`, `tot en met de maand van
-  oktober`). A bare `to` with no range start before it is a
-  goal, not a bound: `move the meeting to next week` reads `next week`
-  alone, while `from today to next week` stays one range. A lower bound stays at the
+  the date reads alone, as does a period that the next words join into a
+  longer point: a clock or a part of the day after a day (`through
+  tomorrow 3pm`, `through tomorrow at noon`, `tot en met morgen om vijf`),
+  a weekday after a week (`through next week monday`), `of` or `after`
+  after an article and a unit, and a week or year number (`through the
+  week 31`, `tot en met de maand van oktober`). Words that do not join keep
+  the bound, as `until` keeps it: `through tomorrow at the office`,
+  `through tomorrow 5`, `through next week after lunch`, `through next
+  month monday` and `through next week morning` end before the period's
+  end and read the rest on its own. A bare `to` with no range start before
+  it is a goal, not a bound: `move the meeting to next week` reads `next
+  week` alone, while `from today to next week` stays one range. A lower bound stays at the
   period's start (`from next week` and `since next week` start on 07-20),
   `before next week`, `antes de la próxima semana` and `voor volgende
   week` stay strictly before 07-20, and `next week` on its own is 07-20

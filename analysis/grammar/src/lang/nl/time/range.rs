@@ -231,7 +231,15 @@ pub(super) fn b_until_after_article(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// `tot en met volgende week` as the query grammar reads it: the bound of
 /// English `through`, with Dutch weekdays and parts of the day.
 pub(super) fn b_until_including(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    en::through_period(v, c, super::DUTCH_TIMES.lexicon(), &[super::WEEKDAY, super::PART])
+    let joiners = en::Joiners {
+        lexicon: super::DUTCH_TIMES.lexicon(),
+        weekday: super::WEEKDAY,
+        part: super::PART,
+        month: super::MONTH,
+        hour_words: &[crate::lang::nl::UNIT, crate::lang::nl::TEEN, crate::lang::nl::TENS],
+        numbered: &[TimeGrain::Week, TimeGrain::Month, TimeGrain::Year],
+    };
+    en::through_period(v, c, &joiners)
 }
 
 /// `later op de dag`: the second half of today.

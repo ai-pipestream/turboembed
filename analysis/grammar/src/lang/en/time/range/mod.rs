@@ -46,4 +46,4 @@ mod rules;
 pub(super) use rules::RULES;
 
 mod through;
-pub(in crate::lang) use through::{b_query_only, b_through_period, through_period};
+pub(in crate::lang) use through::{Joiners, b_query_only, b_through_period, through_period};
