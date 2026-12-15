@@ -12,8 +12,9 @@ use super::*;
 pub(in crate::lang) const TO_WORDS: &[&str] = &["to", "-", "\u{2013}", "~", "till", "til", "until", "through", "thru"];
 
 /// The words that end an hour said as a bare number: `9 pm`, `9 oclock`,
-/// `9 o'clock`, `9 horas`.
-const HOUR_ENDS: &[&str] = &["am", "pm", "o", "oclock", "o'clock", "h", "hora", "horas"];
+/// `9 horas`. `9 o'clock` needs no word here: cut from it, `tomorrow at
+/// 9` is not the reading kept.
+const HOUR_ENDS: &[&str] = &["am", "pm", "oclock", "h", "hora", "horas"];
 
 /// Whether the words from `i` on end an hour said as a bare number, the
 /// spelled `9 p.m.` and `9 a m` too.
