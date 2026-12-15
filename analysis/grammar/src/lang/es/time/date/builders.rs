@@ -337,10 +337,17 @@ pub(super) fn b_century_spelled(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     // `siglo treinta y uno`: `treinta` alone is only the head of the
     // number, which the longer match reads whole. A `y` before anything
     // but a unit joins another mention: `siglo veinte y el siglo XXI`.
-    let joins_unit = c
-        .after()
+    // `dos` before `mil` is the same head: `siglo dos mil` is no
+    // century. `un` or `una` before a noun is the article, not the
+    // first century: `siglo un cambio`, `siglo una gran guerra`.
+    let after = c.after();
+    let joins_unit = after
         .is_some_and(|i| c.word(i) == "y" && i + 1 < c.lexed.len() && number_word(c, i + 1, crate::lang::es::UNIT));
-    (!joins_unit).then(|| century(c, en::spelled(v.last()?)?))?
+    let scale_head = after.is_some_and(|i| c.word(i) == "mil");
+    let article = c.end - c.start == 2
+        && matches!(c.word(c.end - 1), "un" | "una")
+        && after.is_some_and(|i| c.lexeme(i).kind == Kind::Word);
+    (!joins_unit && !scale_head && !article).then(|| century(c, en::spelled(v.last()?)?))?
 }
 
 /// `siglo vigésimo primero`, read whole: `siglo trigésimo` before

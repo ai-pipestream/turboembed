@@ -518,7 +518,9 @@ impl Annotator for QueryTimeAnnotator {
                 tok_hi
             };
             let day_peek = self.is_spanish && crate::clock_window::peek_after_day(text, starts, ends, tok_lo, tok_hi);
-            let parse_end = if day_peek {
+            let century_peek = self.is_spanish && crate::roman::peek_after_century(text, starts, ends, tok_lo, tok_hi);
+            let peek_only = day_peek || century_peek;
+            let parse_end = if peek_only {
                 ends[tok_hi] as usize
             } else if half_noun > tok_hi {
                 // Show the grammar `de la cirugía` without opening its own filter.
@@ -559,7 +561,7 @@ impl Annotator for QueryTimeAnnotator {
                 let mut m = times.get(ix);
                 let (start, end) = (m.span.start + from, m.span.end + from);
                 // A Spanish clock may extend into the extra word (p. m.).
-                if (if self.is_spanish && !day_peek { start >= byte_hi as u32 } else { end as usize > byte_hi })
+                if (if self.is_spanish && !peek_only { start >= byte_hi as u32 } else { end as usize > byte_hi })
                     || crate::holiday_window::dropped_by_weekend(&m, text, starts, ends, start, end)
                 {
                     return;

@@ -281,6 +281,11 @@ fn centuries() {
     // century. `y` before another mention is no part of the number.
     none("el siglo treinta y uno");
     none("el siglo trigésimo primero");
+    // `un` and `una` before a noun are the article, not the first
+    // century; `dos` before `mil` is the head of two thousand.
+    none("durante el siglo una gran guerra");
+    none("en el siglo un cambio");
+    none("el siglo dos mil");
     assert_eq!(one("el siglo vigésimo primero"), format!("siglo vigésimo primero{c21}"));
     let c20 = "|daterange|(1900-01-01,2000-01-01,P100Y)|";
     assert_eq!(

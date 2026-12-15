@@ -94,6 +94,11 @@ fn a_spanish_century_reads_as_its_hundred_years() {
             ("el siglo treinta y uno", vec![]),
             ("el siglo treinta y nueve", vec![]),
             ("el siglo veinte y uno", vec![]),
+            // `un` and `una` before a noun are the article, not the
+            // first century; `dos` before `mil` heads two thousand.
+            ("durante el siglo una gran guerra", vec![]),
+            ("en el siglo un cambio", vec![]),
+            ("el siglo dos mil", vec![]),
             ("el siglo 021", vec![]),
             ("el siglo\n\nXXI", vec![]),
             ("el vigésimo primer siglo", vec![]),
