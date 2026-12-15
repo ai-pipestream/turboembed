@@ -228,6 +228,12 @@ pub(super) fn b_until_after_article(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     after_article(v, c, en::b_until_period)
 }
 
+/// `tot en met volgende week` as the query grammar reads it: the bound of
+/// English `through`, with Dutch weekdays and parts of the day.
+pub(super) fn b_until_including(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    en::through_period(v, c, super::DUTCH_TIMES.lexicon(), &[super::WEEKDAY, super::PART])
+}
+
 /// `later op de dag`: the second half of today.
 fn b_later_in_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if unit_grain(&v[0]) != Some(TimeGrain::Day) || term(&v[0]).1 & PLURAL != 0 {

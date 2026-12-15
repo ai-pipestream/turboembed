@@ -149,7 +149,7 @@ impl Grammar for DutchTimes {
             return document;
         }
         let until: crate::engine::Build = crate::lang::en::time::range::b_until_period;
-        let through: crate::engine::Build = crate::lang::en::time::range::b_through_period;
+        let through: crate::engine::Build = range::b_until_including;
         let article = range::b_until_after_article;
         let builds = [
             ("moded_until", until),

@@ -534,7 +534,9 @@ where they choose a reading:
   07-27, and `until tomorrow` before 07-16. `through`, `up to` and Dutch
   `tot en met` are the same bound before such a period (`through next
   week`, `tot en met morgen`); before a named date they read nothing, and
-  the date reads alone. A bare `to` with no range start before it is a
+  the date reads alone, as does a period the next words go on naming
+  (`through the week 31`, `through tomorrow 3pm`, `tot en met de maand van
+  oktober`). A bare `to` with no range start before it is a
   goal, not a bound: `move the meeting to next week` reads `next week`
   alone, while `from today to next week` stays one range. A lower bound stays at the
   period's start (`from next week` and `since next week` start on 07-20),
