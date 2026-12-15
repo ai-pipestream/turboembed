@@ -1,4 +1,8 @@
 use super::*;
+use crate::lang::es::{
+    self,
+    time::{PART, SPANISH_TIMES},
+};
 
 /// A relative word made up by a phrase: `que viene` is `next`.
 pub(super) const NEXT: Value = Value::Term { value: 1, flags: rel::NEXT };
@@ -14,6 +18,40 @@ pub(super) fn b_next_business_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     // A shifted today resolves alone and then fails every rule that asks
     // for a date (`a las 3 de la tarde`, `por la mañana`). This is that date.
     emit_date(c, DateSpec::NextBusinessDay)
+}
+
+/// Only a day word, a part of the day or a number keeps the reference
+/// day after `de` or `del`. A holiday or calendar name has its own date.
+fn day_continuation(c: &Ctx<'_>, mut i: usize) -> bool {
+    if !c.joins_previous(i) {
+        return false;
+    }
+    if matches!(c.word(i), "el" | "la" | "los" | "las" | "un" | "una" | "unos" | "unas") {
+        i += 1;
+        if !c.joins_previous(i) {
+            return false;
+        }
+    }
+    c.lexeme(i).kind == Kind::Numeral
+        || SPANISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| {
+            matches!(e.dim, DAYWORD | PART | es::DOZEN | es::FRAC_WORD | es::VULGAR)
+                || matches!(e.dim, es::UNIT | es::TEEN | es::TENS | es::HUNDREDS | es::SCALE)
+                || matches!(e.dim, es::ORD_WORD | es::ORD_TENS | es::ORD_HUND | es::ORD_SCALE)
+        })
+}
+
+pub(super) fn b_the_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if term(v.last()?) != (words::unit(words::DAY, 1), 0) {
+        return None;
+    }
+    if let Some(a) = c.after()
+        && matches!(c.word(a), "de" | "del")
+        && c.joins_previous(a)
+        && !day_continuation(c, a + 1)
+    {
+        return None;
+    }
+    en::day_rel(c, 0)
 }
 
 /// An abbreviation with its period: `sept.`, `sáb.`.

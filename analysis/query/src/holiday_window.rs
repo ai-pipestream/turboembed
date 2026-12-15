@@ -178,14 +178,24 @@ pub(crate) fn in_holiday_name(text: &str, starts: &[u32], ends: &[u32], k: usize
 /// de semana del día de la madre` in Spanish. The text names a day's
 /// weekend, not the reference's. A Spanish mention that already ends in a
 /// holiday's name (`fin de semana de halloween del día siguiente`) has its
-/// day and stays.
+/// day and stays. So does an English mention that says which weekend it is
+/// (`best day this weekend`, `sunny day christmas weekend`), a bare
+/// `weekend` that only follows `day` across a comma or a full stop, and one
+/// after a `day` that a quantifier keeps from being a name (`open all day
+/// weekend`, `per day weekend rate`).
 pub(crate) fn weekend_of_day(text: &str, starts: &[u32], ends: &[u32], start: u32, end: u32) -> bool {
+    const QUANTIFIERS: &[&str] = &["all", "any", "each", "every", "per", "same"];
     let k = starts.partition_point(|&s| s < start);
     let after = starts.partition_point(|&s| s < end);
     let is = |i: usize, w: &str| i < starts.len() && word_eq(token(text, starts, ends, i), w);
     let bare = after > 0 && (is(after - 1, "semana") || is(after - 1, "finde"));
-    (k > 0 && starts.get(k) == Some(&start) && is(k - 1, "day"))
-        || (bare && (is(after, "de") || is(after, "del")) && is(after + 1, "dia"))
+    let after_day = k > 0
+        && starts.get(k) == Some(&start)
+        && is(k, "weekend")
+        && is(k - 1, "day")
+        && !(k > 1 && QUANTIFIERS.iter().any(|w| is(k - 2, w)))
+        && text[ends[k - 1] as usize..start as usize].trim().is_empty();
+    after_day || (bare && (is(after, "de") || is(after, "del")) && is(after + 1, "dia"))
 }
 
 /// Whether token `k` stays in a time window for the phrase around it: a
