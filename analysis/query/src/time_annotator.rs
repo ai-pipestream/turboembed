@@ -4,7 +4,7 @@ use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
 use turbo_analysis_layers::{DateTime, DocumentDate, Language, TimeGrain, Times, Tokens};
 use turbo_grammar::TimeAnnotator;
 
-use crate::clock_window::{extend_clock_head, extend_clock_tail, is_clock_qualifier_ctx};
+use crate::clock_window::{extend_clock_head, extend_clock_tail, is_clock_qualifier_ctx, joined_keeps_negation};
 use crate::lang_model::{
     COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, glued_bound_suffix, is_en_time_trigger, is_es_determiner,
     is_es_time_trigger, is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation, signed_window_start,
@@ -431,18 +431,13 @@ impl Annotator for QueryTimeAnnotator {
             }
             // UAX #29 keeps the cue and relation in one token. Give the
             // grammar only the relation, as for a separate negation cue,
-            // unless the token's own words are a comparison cue or, with
-            // the link word after it, spell a head the grammar reads with
-            // its negation (`no less than`, Spanish `no menos de`): then
-            // the grammar needs the negation to see that cue at all.
+            // unless the token's words are a comparison cue or a negated
+            // head: then the grammar needs the negation to see that cue.
             let joined_at = |idx: usize| joined_negation(token(idx)).map(|relation| starts[idx] as usize + relation);
-            let joined_idx =
-                [Some(tok_lo), tok_lo.checked_sub(1)].into_iter().flatten().find(|&i| joined_at(i).is_some());
-            let joined_lo = joined_idx
-                .filter(|&i| {
-                    !crate::one_pass_filters::joined_comparison(token(i))
-                        && !crate::one_pass_filters::joined_negated_head(token(i), (i + 1 < n).then(|| token(i + 1)))
-                })
+            let joined_lo = [Some(tok_lo), tok_lo.checked_sub(1)]
+                .into_iter()
+                .flatten()
+                .find(|&i| joined_at(i).is_some() && !joined_keeps_negation(text, starts, ends, i))
                 .and_then(joined_at);
             let sub_text = &text[byte_lo..byte_hi];
             let cached = (doc_ref.is_none() && joined_lo.is_none())

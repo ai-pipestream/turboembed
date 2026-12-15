@@ -584,6 +584,15 @@ pub(crate) fn beside_number(text: &str, starts: &[u32], ends: &[u32], i: usize) 
         || (i + 1..starts.len()).find(|&k| !joiner(k)).is_some_and(number)
 }
 
+/// Whether the joined token at `k` is admitted with its negation: a
+/// comparison cue on its own, or a negated head (`no less than`, Spanish
+/// `no menos de`) whose link word is the token after it.
+pub(crate) fn joined_keeps_negation(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    let after = (k + 1 < starts.len()).then(|| &text[starts[k + 1] as usize..ends[k + 1] as usize]);
+    crate::one_pass_filters::joined_comparison(token_at(text, starts, ends, k))
+        || crate::one_pass_filters::joined_negated_head(token_at(text, starts, ends, k), after)
+}
+
 #[cfg(test)]
 #[path = "clock_window/tests.rs"]
 mod tests;
