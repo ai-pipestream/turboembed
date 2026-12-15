@@ -434,10 +434,8 @@ impl Annotator for QueryTimeAnnotator {
             // unless the token's words are a comparison cue or a negated
             // head: then the grammar needs the negation to see that cue.
             let joined_at = |idx: usize| joined_negation(token(idx)).map(|relation| starts[idx] as usize + relation);
-            let joined_lo = [Some(tok_lo), tok_lo.checked_sub(1)]
-                .into_iter()
-                .flatten()
-                .find(|&i| joined_at(i).is_some() && !joined_keeps_negation(text, starts, ends, i))
+            let keeps = |i: usize| joined_at(i).is_some() && !joined_keeps_negation(text, starts, ends, i);
+            let joined_lo = [Some(tok_lo), tok_lo.checked_sub(1)].into_iter().flatten().find(|&i| keeps(i))
                 .and_then(joined_at);
             let sub_text = &text[byte_lo..byte_hi];
             let cached = (doc_ref.is_none() && joined_lo.is_none())
