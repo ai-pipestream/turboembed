@@ -69,6 +69,15 @@ pub(crate) trait UnitWords {
     /// The country words after a generic currency, with that currency and
     /// the code they make of it.
     const COUNTRIES: &'static [(&'static str, Generic, &'static str)];
+    /// The letters that make a currency of the dollar sign after them, as
+    /// the rules of the language read them: `c$`, `us$`. `u$d` is not
+    /// listed: [`kelvin_amount`] knows it in every language.
+    const DOLLAR_LETTERS: &'static [&'static str] = &[];
+    /// Whether that dollar sign may stand apart from its letters: `c $`.
+    const SPACED_DOLLAR: bool = false;
+    /// The word the language allows between an amount and its unit: `de`
+    /// in `5 K de euros`, `di` in `5 K di euro`.
+    const OF: &'static str = "";
 }
 
 /// The lexicon entries of `L`'s unit tables, the currency codes and the
@@ -163,23 +172,36 @@ pub(crate) fn kelvin_fits<L: UnitWords>(lexicon: &Lexicon, ctx: &Ctx<'_>, contex
 /// Whether a number that ends in a bare `k` is the amount of a kelvin
 /// quantity by [`kelvin_fits`] (`la temperatura es de 300 K`). The number
 /// output then reads the amount alone, not thousands. A `k` before
-/// another unit, right after it or after `de` or `di`, stays the thousands
-/// of that unit's amount (`5 k€`, `5 K de euros`, `200 K in`), as the
-/// quantity output reads it. That holds for a temperature unit too
-/// (`5 K kelvin`, `5 K °C`), under the spelling rule of [`raw`].
+/// another unit stays the thousands of that unit's amount, as the
+/// quantity output reads it: right after it or after the `de` or `di` of
+/// the language (`5 k€`, `5 K de euros`, `200 K in`), or glued to it by a
+/// hyphen (`5 K-euros`).
+/// That holds for a temperature unit too (`5 K kelvin`, `5 K °C`), under
+/// the spelling rule of [`raw`], and for the letters and dollar sign the
+/// language reads as a currency (`5 K c$`, `5 K u$d`).
 pub(crate) fn kelvin_amount<L: UnitWords>(lexicon: &Lexicon, ctx: &Ctx<'_>, context: &[&str]) -> bool {
-    let unit = |i: usize| {
+    let len = ctx.lexed.len();
+    let word = |i: usize, w: &str| i < len && ctx.word(i) == w;
+    let glued = |i: usize| i < len && ctx.lexeme(i).glued;
+    let listed = |i: usize| {
         lexicon.lookup(ctx.word(i)).iter().any(|e| match e.dim {
             RAW => L::WORDS.get(e.value as usize).is_some_and(|w| w.accepts_spelling(ctx.raw(i))),
             CODE => CODES.get(e.value as usize).is_some_and(|(c, _)| code_fits(c, ctx.raw(i))),
             _ => false,
         })
     };
-    let next = ctx.after().map(|i| if matches!(ctx.word(i), "de" | "di") { i + 1 } else { i });
-    ctx.end - ctx.start > 1
-        && ctx.word(ctx.end - 1) == "k"
-        && !next.is_some_and(|i| i < ctx.lexed.len() && unit(i))
-        && kelvin_fits::<L>(lexicon, ctx, context)
+    let signed = |i: usize| {
+        word(i + 1, "$")
+            && ((L::DOLLAR_LETTERS.contains(&ctx.word(i)) && (L::SPACED_DOLLAR || glued(i + 1)))
+                || (word(i, "u") && glued(i + 1) && word(i + 2, "d") && glued(i + 2)))
+    };
+    let unit = |i: usize| i < len && (listed(i) || signed(i));
+    let unit_follows = ctx.after().is_some_and(|i| match ctx.word(i) {
+        of if of == L::OF => unit(i + 1),
+        "-" => glued(i) && glued(i + 1) && unit(i + 1),
+        _ => unit(i),
+    });
+    ctx.end - ctx.start > 1 && ctx.word(ctx.end - 1) == "k" && !unit_follows && kelvin_fits::<L>(lexicon, ctx, context)
 }
 
 /// A currency code. Codes that are also common words are codes only in
