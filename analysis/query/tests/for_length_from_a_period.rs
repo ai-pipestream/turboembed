@@ -97,8 +97,10 @@ fn a_clock_length_from_a_period_starts_at_its_first_midnight() {
     ]);
 }
 
-/// A season or fiscal year start refuses the rule: the filters are those
-/// of the length and of the rest, each analyzed on its own.
+/// A season or fiscal year start refuses the rule: the filters and the
+/// free text are those of the length and of the rest, each analyzed on
+/// its own. The length keeps its own filter; a start with no dates is
+/// no bound, so the query leaves it in free text.
 #[test]
 fn a_start_with_no_dates_reads_as_its_words() {
     let mut failures = Vec::new();
@@ -108,11 +110,13 @@ fn a_start_with_no_dates_reads_as_its_words() {
             [("2 hours", "starting next summer"), ("2 weeks", "starting summer 2027"), ("2 weeks", "starting FY2027")]
         {
             let query = format!("{length} {rest}");
-            let mut want = rows(&analyzer, length).0;
-            want.extend(rows(&analyzer, rest).0);
-            let got = rows(&analyzer, &query).0;
-            if got != want || got.len() != 2 {
-                failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want {want:?}"));
+            let (mut want, _) = rows(&analyzer, length);
+            let (rest_rows, rest_free) = rows(&analyzer, rest);
+            let length_reads = want.len() == 1;
+            want.extend(rest_rows);
+            let got = rows(&analyzer, &query);
+            if got != (want.clone(), rest_free.clone()) || !length_reads {
+                failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want {:?}", (want, rest_free)));
             }
         }
     }
