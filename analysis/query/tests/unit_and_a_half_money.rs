@@ -154,11 +154,45 @@ fn money_before_another_half_keeps_its_amount() {
             ("5 dollars and a half percent", "5 dollars"),
             ("5 euro en een half procent", "5 euro"),
             ("5 euro en een half uur", "5 euro"),
+            // A unit word that is also a common word is the half's.
+            ("5 dollars and a half cup of coffee", "5 dollars"),
+            ("5 dollars and a half yard", "5 dollars"),
+            // The half starts a count of its own.
+            ("5 dollars and half a dozen eggs", "5 dollars"),
+            ("5 dollars and a half dozen eggs", "5 dollars"),
+            ("5 euros y medio millón", "5 euros"),
         ] {
             let (got, _) = rows(&analyzer, query);
             let (want, _) = rows(&analyzer, first);
             if want.is_empty() || got.first() != want.first() {
                 failures.push(format!("{language} {query:?}: got {got:?}; want first {want:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The word after the half is no unit of the joining word's language, so
+/// the half is the money's: `of` is no Spanish degree spelling after an
+/// English half, `in` no inch, `o` no degree sign, `all` no currency code.
+#[test]
+fn a_half_before_a_word_that_is_no_unit_is_the_moneys() {
+    let mut failures = Vec::new();
+    for language in LANGUAGES {
+        let analyzer = analyzer(language);
+        for (query, surface, decimal, currency) in [
+            ("5 dollars and a half of the profit", "5 dollars and a half", "5.5", usd()),
+            ("5 dollars and a half in cash", "5 dollars and a half", "5.5", usd()),
+            ("5 dollars and a half all in", "5 dollars and a half", "5.5", usd()),
+            ("$5 and a half in fees", "$5 and a half", "5.5", usd()),
+            ("50€ and a half of it", "50€ and a half", "50.5", eur()),
+            ("5 euros y medio o más", "5 euros y medio", "5.5", eur()),
+            ("3 euro en een half in de winkel", "3 euro en een half", "3.5", eur()),
+        ] {
+            let (got, free) = rows(&analyzer, query);
+            let want = (surface.to_owned(), QueryComparisonOp::Eq, Some((decimal.to_owned(), currency)));
+            if got.first() != Some(&want) {
+                failures.push(format!("{language} {query:?}: got {got:?}, free {free:?}; want first {want:?}"));
             }
         }
     }
