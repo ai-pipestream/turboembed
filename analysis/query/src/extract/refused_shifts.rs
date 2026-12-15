@@ -62,9 +62,14 @@ fn joins_parts(src: &str, toks: &[Span], k: usize) -> bool {
         return false;
     }
     (k - 1..=k).all(|i| {
-        src[toks[i].end as usize..toks[i + 1].start as usize]
-            .chars()
-            .all(|c| crate::one_pass_filters::same_line_gap_char(c) || c == ',' || turbo_unicode::props::dash(c))
+        let mut gap = &src[toks[i].end as usize..toks[i + 1].start as usize];
+        // In “and ½ years” the amount sits in the gap before the unit.
+        if i == k {
+            gap = gap.trim_end_matches(crate::one_pass_filters::same_line_gap_char);
+            let fraction = |c| matches!(c, '\u{BC}'..='\u{BE}' | '\u{2150}'..='\u{215E}');
+            gap = gap.strip_suffix(fraction).unwrap_or(gap);
+        }
+        gap.chars().all(|c| crate::one_pass_filters::same_line_gap_char(c) || c == ',' || turbo_unicode::props::dash(c))
     })
 }
 
