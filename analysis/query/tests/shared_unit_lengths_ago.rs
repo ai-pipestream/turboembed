@@ -2,9 +2,11 @@
 //! (`week` is English and Dutch) before Dutch `geleden` (`1,5 week
 //! geleden`) is refused as a whole, as `1.5 weeks ago`, `1,5 weken
 //! geleden` and `1,5 maand geleden` are: the length is not read apart
-//! from the `geleden` that moves it, whatever space or mark stands
-//! between them on one line. A whole length (also `1,0 week`), a length
-//! on the line before `geleden`, and a length alone are unchanged.
+//! from the `geleden` that moves it, across any space, a comma or a dash
+//! on one line. A sentence mark (`1,5 week; geleden`, `1,5 wk. geleden`)
+//! or a line break separates the two, as it does before every other
+//! relation. A whole length (also `1,0 week`) and a length alone are
+//! unchanged.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -62,9 +64,11 @@ fn a_shared_unit_fraction_before_geleden_is_refused() {
             ("1,5 week\u{a0}geleden", "1,5", "geleden"),
             ("1,5 week\u{2009}geleden", "1,5", "geleden"),
             ("1,5 week, geleden", "1,5", "geleden"),
-            ("1,5 week; geleden", "1,5", "geleden"),
-            ("1,5 wk. geleden", "1,5", "geleden"),
+            ("1,5 week - geleden", "1,5", "geleden"),
             ("minder dan 1,5 week, geleden", "1,5", "geleden"),
+            ("1.5 weeks, ago", "1.5", "ago"),
+            ("2 dagen en 1,5 week geleden", "2 dagen", "geleden"),
+            ("2 days and 1.5 weeks ago", "2 days", "ago"),
         ] {
             let (got, free) = rows(&analyzer, query);
             if !got.is_empty() || !free.contains(length) || !free.contains(ago) {
@@ -76,8 +80,10 @@ fn a_shared_unit_fraction_before_geleden_is_refused() {
 }
 
 /// A whole length before `geleden` reads as the Dutch grammar moves it,
-/// or as a length where no Dutch grammar runs. A length alone or on the
-/// line before `geleden` stays a length, and a day after `geleden` is
+/// or as a length where no Dutch grammar runs, and so does a fraction of
+/// a clock unit, which the Dutch grammar moves the present by (`1,5 min
+/// geleden`). A length alone, on the line before `geleden` or cut from
+/// it by a sentence mark stays a length, and a day after `geleden` is
 /// read on its own, as `today` is in `1.5 weeks ago today`.
 #[test]
 fn neighbouring_forms_keep_their_filters() {
@@ -96,15 +102,24 @@ fn neighbouring_forms_keep_their_filters() {
         let two_weeks_ago =
             if dutch { vec![day("2 weken geleden", "2026-06-30T00:00", "2026-07-01T00:00")] } else { vec![] };
         let today = if dutch { vec![day("vandaag", "2026-07-14T00:00", "2026-07-15T00:00")] } else { vec![] };
+        let minutes_ago = if dutch {
+            vec![day("1,5 min geleden", "2026-07-13T23:58:30", "2026-07-13T23:59:30")]
+        } else {
+            vec![length("1,5 min")]
+        };
         for (query, want) in [
             ("1 week geleden", one_week_ago("1 week")),
             ("2 weken geleden", two_weeks_ago),
             ("1,5 week", vec![length("1,5 week")]),
             ("1,5 week\ngeleden", vec![length("1,5 week")]),
             ("1,5 week,\ngeleden", vec![length("1,5 week")]),
+            ("1,5 week; geleden", vec![length("1,5 week")]),
+            ("1,5 wk. geleden", vec![length("1,5 wk")]),
             ("1,0 week geleden", one_week_ago("1,0 week")),
             ("1,00 week geleden", one_week_ago("1,00 week")),
             ("1,5 week geleden vandaag", today),
+            ("1,5 min geleden", minutes_ago),
+            ("1,5 hours geleden", vec![length("1,5 hours")]),
         ] {
             let (got, _) = rows(&analyzer, query);
             if got != want {

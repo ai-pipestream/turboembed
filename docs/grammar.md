@@ -430,7 +430,9 @@ where they choose a reading:
 - The query also leaves fractional lengths with a shared unit in free
   text when the day has no filter of its own. For example, `week` is
   both English and Dutch, so `1,5 week na vandaag` behaves like
-  `1,5 weken na vandaag` in all profiles. An inline comma or dash keeps
+  `1,5 weken na vandaag` in all profiles. The same holds before
+  `geleden`, which no filter reads on its own: `1,5 week geleden` stays
+  free text, as `1.5 weeks ago` does. An inline comma or dash keeps
   the phrase together. A sentence break or line break separates it.
   A month or season names a period, so `1,5 week na volgende maand`
   keeps its duration. So does `1,0 week na vandaag` when the language
