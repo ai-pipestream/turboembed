@@ -8,7 +8,7 @@
 mod tail;
 
 use crate::lang_model::{is_despues, is_es_number_word, with_lowercase};
-pub(crate) use tail::{extend_clock_head, extend_clock_tail};
+pub(crate) use tail::{extend_clock_tail, finish_head};
 
 fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a str {
     text.get(starts[k] as usize..ends[k] as usize).unwrap_or_default()
@@ -59,6 +59,26 @@ pub(crate) fn extend_menos_head(text: &str, starts: &[u32], ends: &[u32], lo: us
         return lo;
     }
     if head > 0 && word(head - 1, "no") { head - 1 } else { head }
+}
+
+/// Extends a Spanish window that stopped at its left reach on the first
+/// day of a day range (`1 al 3 de julio`) back to the `de` or `del` that
+/// opens the range, as `desde` and `entre` already reach it: the opener
+/// belongs to the range the grammar reads, not to the free text.
+pub(crate) fn extend_day_range_head(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
+    let day = token_has_digit(text, starts, ends, lo)
+        || with_lowercase(token_at(text, starts, ends, lo), crate::lang_model::is_es_day_number);
+    // Day 31 spelled out (`treinta y uno`) runs to its third word.
+    let spelled_31 = lo + 2 < starts.len()
+        && ["treinta", "y", "uno"].iter().enumerate().all(|(j, w)| token_is(text, starts, ends, lo + j, w));
+    let last = if spelled_31 { lo + 2 } else { lo };
+    let opened = lo > 0
+        && last + 1 < starts.len()
+        && day
+        && with_lowercase(token_at(text, starts, ends, lo - 1), |w| matches!(w, "de" | "del"))
+        && with_lowercase(token_at(text, starts, ends, last + 1), |w| matches!(w, "a" | "al" | "hasta"))
+        && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize);
+    if opened { lo - 1 } else { lo }
 }
 
 /// Whether a Spanish hour is spelled out in token `k` (`tres` in `a las tres
