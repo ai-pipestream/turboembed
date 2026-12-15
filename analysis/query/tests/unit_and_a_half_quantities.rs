@@ -94,11 +94,29 @@ fn a_quantity_with_a_half_after_its_unit_is_not_cut() {
         for (query, unit, half) in [
             ("3 meter en een half", "meter", "half"),
             ("3 METER EN EEN HALF", "METER", "HALF"),
+            ("3 meter\nen een half", "meter", "half"),
             ("2 miles and a half", "miles", "half"),
             ("2 miles and half", "miles", "half"),
             ("3 km y medio", "km", "medio"),
             ("een maand en een half na vandaag", "maand", "half"),
             ("over een maand en een half", "maand", "half"),
+            // The word after the half is no unit of the joining word's
+            // language: no inch, no Spanish `ºF`, no degree sign.
+            ("2 cups and a half of flour", "cups", "half"),
+            ("3 meters and a half of rope", "meters", "half"),
+            ("3 meters and a half in length", "meters", "half"),
+            ("3 meters and a half in the box", "meters", "half"),
+            ("3 meter en een half in de tuin", "meter", "half"),
+            ("3 km y medio o más", "km", "medio"),
+            ("3 meters and a half all told", "meters", "half"),
+            // Nor is a unit word after a comma the half's.
+            ("3 meters and a half, liter bottles", "meters", "half"),
+            ("3 km y medio, litro", "km", "medio"),
+            // A quantity that ends in a sign has a half after it too.
+            ("50% and a half", "50", "half"),
+            ("50 % and a half", "50", "half"),
+            ("50% y medio", "50", "medio"),
+            ("50% en een half", "50", "half"),
         ] {
             let (got, free) = rows(&analyzer, query);
             if !got.is_empty() || !free.contains(unit) || !free.contains(half) {
@@ -110,8 +128,9 @@ fn a_quantity_with_a_half_after_its_unit_is_not_cut() {
 }
 
 /// A half that starts another unit (`a half liter`, `medio litro`, `een
-/// half liter`), or sits on the next line, leaves the quantity before it
-/// whole: the query's first filter is the one its first part reads alone.
+/// half liter`), or sits after a paragraph break, leaves the quantity
+/// before it whole: the query's first filter is the one its first part
+/// reads alone.
 #[test]
 fn a_quantity_before_another_half_keeps_its_unit() {
     let mut failures = Vec::new();
@@ -120,13 +139,20 @@ fn a_quantity_before_another_half_keeps_its_unit() {
         for (query, first) in [
             ("3 meter", "3 meter"),
             ("3 meter en een halve liter", "3 meter"),
-            ("3 meter\nen een half", "3 meter"),
+            ("3 meter\n\nen een half", "3 meter"),
             ("3 meter and a half liter", "3 meter"),
             ("3 meter AND A HALF LITER", "3 meter"),
             ("2 miles and a half liter", "2 miles"),
             ("3 km y medio litro", "3 km"),
             ("3 km y media libra", "3 km"),
             ("3 meter en een half liter", "3 meter"),
+            // A unit word that is also a common word stands after the half.
+            ("3 meters and a half cup", "3 meters"),
+            // A length of time the unit words do not list.
+            ("2 miles and a half fortnight", "2 miles"),
+            // An article of the other language makes no half phrase.
+            ("3 meter and een half", "3 meter"),
+            ("3 meter en a half", "3 meter"),
         ] {
             let (got, _) = rows(&analyzer, query);
             let (want, _) = rows(&analyzer, first);
@@ -134,11 +160,50 @@ fn a_quantity_before_another_half_keeps_its_unit() {
                 failures.push(format!("{language} {query:?}: got {got:?}; want first {want:?}, as {first:?}"));
             }
         }
+        // A quantity that ends in a sign, which reads nothing alone.
+        for (query, first) in
+            [("50% and a half liter", "50%"), ("50 % y medio litro", "50 %"), ("50%\n\nand a half", "50%")]
+        {
+            let (got, _) = rows(&analyzer, query);
+            if got.first().map(|r| r.0.as_str()) != Some(format!("{first} (not temporal)").as_str()) {
+                failures.push(format!("{language} {query:?}: got {got:?}; want first {first:?}"));
+            }
+        }
     }
-    let (got, _) = rows(&analyzer("en"), "3 meter and a half liter");
-    let surfaces: Vec<&str> = got.iter().map(|r| r.0.as_str()).collect();
-    if surfaces != ["3 meter (not temporal)", "a half liter (not temporal)"] {
-        failures.push(format!("en \"3 meter and a half liter\": got {surfaces:?}"));
+    // The grammar reads the half in a quantity of its own, also when
+    // more than a unit word follows it.
+    for (query, first, second) in [
+        ("3 meter and a half liter", "3 meter", "a half liter"),
+        ("3 meters and a half square meter", "3 meters", "a half square meter"),
+        ("3 meters and a half cubic meter", "3 meters", "a half cubic meter"),
+        ("3 meters and a half metric ton", "3 meters", "a half metric ton"),
+        ("3 meters and a half cup", "3 meters", "a half cup"),
+        ("50% and a half liter", "50%", "a half liter"),
+    ] {
+        let (got, _) = rows(&analyzer("en"), query);
+        let surfaces: Vec<&str> = got.iter().map(|r| r.0.as_str()).collect();
+        if surfaces != [format!("{first} (not temporal)"), format!("{second} (not temporal)")] {
+            failures.push(format!("en {query:?}: got {surfaces:?}"));
+        }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A phrase after the refused half still reads, and does not keep the
+/// quantity before the half: `in 3 days` is not the inches of the half,
+/// and `4 meters` is not the half's unit.
+#[test]
+fn a_phrase_after_a_refused_half_still_reads() {
+    for language in LANGUAGES {
+        let analyzer = analyzer(language);
+        for (query, rest, unit) in [
+            ("2 miles and a half in 3 days", "in 3 days", "miles"),
+            ("3 meters and a half to 4 meters", "4 meters", "3 meters"),
+        ] {
+            let (got, free) = rows(&analyzer, query);
+            let (want, _) = rows(&analyzer, rest);
+            assert_eq!(got, want, "{language} {query:?}: free {free:?}");
+            assert!(free.contains(unit) && free.contains("half"), "{language} {query:?}: free {free:?}");
+        }
+    }
 }

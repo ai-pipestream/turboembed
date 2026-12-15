@@ -175,3 +175,16 @@ fn spanish_pipeline_preserves_money_rate_denominators_and_unicode_offsets() {
         }
     }
 }
+
+#[test]
+fn spanish_halved_libras_keep_mass_disambiguation_and_o_does_not_drop_half() {
+    assert_eq!(quantities("5 libras y media de harina"), [("5 libras".into(), 5.0, "lb".into())]);
+    assert_eq!(quantities("5 libras y media"), [("5 libras".into(), 5.0, "lb".into())]);
+    assert_eq!(quantities("precio 5 libras y media"), [("5 libras y media".into(), 5.5, "pound".into())]);
+    assert_eq!(
+        quantities("5 euros y medio o 6 euros"),
+        [("5 euros y medio".into(), 5.5, "EUR".into()), ("6 euros".into(), 6.0, "EUR".into())]
+    );
+    assert_eq!(quantities("5 euros y medio o más"), [("5 euros y medio".into(), 5.5, "EUR".into())]);
+    assert_eq!(quantities("5 euros y medio son suficientes"), [("5 euros y medio".into(), 5.5, "EUR".into())]);
+}

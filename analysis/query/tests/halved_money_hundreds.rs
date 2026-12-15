@@ -62,6 +62,19 @@ fn a_half_after_a_grouped_numeral_is_half_of_the_unit() {
         ("en", "-1,200 dollars and a half per hour", "-1200.5", "USD", Some("h")),
         ("es", "1.200 euros y medio por hora", "1200.5", "EUR", Some("h")),
         ("nl", "1.200 euro en een half per uur", "1200.5", "EUR", Some("h")),
+        ("es", "1.200 euros y medio", "1200.5", "EUR", None),
+        ("nl", "1.200 euro en een half", "1200.5", "EUR", None),
+        // Grouped by a space of any kind, or the Indian way.
+        ("en", "1 200 dollars and a half per hour", "1200.5", "USD", Some("h")),
+        ("en", "1\u{a0}200 dollars and a half", "1200.5", "USD", None),
+        ("en", "1\u{a0}200 dollars and a half per hour", "1200.5", "USD", Some("h")),
+        ("en", "1\u{202f}200 dollars and a half per hour", "1200.5", "USD", Some("h")),
+        ("en", "1\u{2009}200 dollars and a half", "1200.5", "USD", None),
+        ("en", "12,34,567 dollars and a half per hour", "1234567.5", "USD", Some("h")),
+        ("es", "1 200 euros y medio", "1200.5", "EUR", None),
+        ("es", "1 200 euros y medio por hora", "1200.5", "EUR", Some("h")),
+        ("es", "1\u{202f}200 euros y medio por hora", "1200.5", "EUR", Some("h")),
+        ("nl", "1\u{202f}200 euro en een half per uur", "1200.5", "EUR", Some("h")),
     ] {
         let want = whole(query, amount, code, per);
         let got = rows(language, query);
@@ -94,6 +107,17 @@ fn a_half_after_a_hundred_has_no_reading() {
         ("en", "a hundred and a half dollars per hour", "hundred half dollars per hour"),
         ("en", "a thousand and a half dollars", "thousand half dollars"),
         ("en", "A Hundred And A Half Dollars", "Hundred Half Dollars"),
+        ("en", "five hundred dollars and a half", "five hundred dollars half"),
+        ("es", "doscientos dólares y medio", "doscientos dólares medio"),
+        // A Dutch hundred or thousand written as one word with its count.
+        ("nl", "tweehonderd en een half euro", "tweehonderd half euro"),
+        ("nl", "tweehonderd en een half euro per uur", "tweehonderd half euro per uur"),
+        ("nl", "tweeduizend en een half euro", "tweeduizend half euro"),
+        ("nl", "honderdduizend en een half euro", "honderdduizend half euro"),
+        ("nl", "tweehonderd euro en een half", "tweehonderd euro half"),
+        // The end of a longer count is no count of its own.
+        ("en", "three hundred and 5 dollars and a half", "three hundred 5 dollars half"),
+        ("en", "1 2000 dollars and a half", "1 2000 dollars half"),
     ] {
         let got = rows(language, query);
         let want = (Vec::new(), free.to_owned());
@@ -118,6 +142,7 @@ fn neighbouring_forms_are_unchanged() {
         ("en", "1,200 dollars per hour", "1200", "USD", Some("h")),
         ("es", "treinta y cinco euros y medio por hora", "35.5", "EUR", Some("h")),
         ("nl", "drie euro en een half per uur", "3.5", "EUR", Some("h")),
+        ("nl", "tweehonderdvijftig en een half euro", "250.5", "EUR", None),
     ] {
         let want = whole(query, amount, code, per);
         let got = rows(language, query);
@@ -133,6 +158,32 @@ fn neighbouring_forms_are_unchanged() {
         let got = rows(language, query);
         if got != (Vec::new(), free.to_owned()) {
             failures.push(format!("{language} {query:?}\n  got:  {got:?}\n  want free {free:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{} wrong:\n{}", failures.len(), failures.join("\n"));
+}
+
+/// An amount of its own before a joining word or a hyphen is no longer
+/// count: the money after it keeps its half and its rate, as its decimal
+/// twin does, and the first amount stays free text.
+#[test]
+fn a_count_of_its_own_before_the_money_keeps_the_rate() {
+    let mut failures = Vec::new();
+    for (language, query, surface, amount, code, free) in [
+        ("en", "5 and 3 dollars and a half per hour", "3 dollars and a half per hour", "3.5", "USD", "5"),
+        ("en", "between 5 and 10 dollars and a half per hour", "10 dollars and a half per hour", "10.5", "USD", "5"),
+        ("en", "2 - 3 dollars and a half per hour", "3 dollars and a half per hour", "3.5", "USD", "2"),
+        ("es", "5 y 3 euros y medio por hora", "3 euros y medio por hora", "3.5", "EUR", "5"),
+        ("nl", "5 en 3 euro en een half per uur", "3 euro en een half per uur", "3.5", "EUR", "5"),
+        // The decimal twins.
+        ("en", "5 and 3.5 dollars per hour", "3.5 dollars per hour", "3.5", "USD", "5"),
+        ("es", "5 y 3,5 euros por hora", "3,5 euros por hora", "3.5", "EUR", "5"),
+    ] {
+        let money = Some((amount.to_owned(), Currency::parse(code).unwrap(), Some("h".to_owned())));
+        let want = (vec![(surface.to_owned(), QueryComparisonOp::Eq, money)], free.to_owned());
+        let got = rows(language, query);
+        if got != want {
+            failures.push(format!("{language} {query:?}\n  got:  {got:?}\n  want: {want:?}"));
         }
     }
     assert!(failures.is_empty(), "{} wrong:\n{}", failures.len(), failures.join("\n"));

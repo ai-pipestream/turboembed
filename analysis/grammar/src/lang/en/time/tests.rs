@@ -90,6 +90,8 @@ fn periods() {
     assert_eq!(one("next week"), "next week|daterange|2016-W46|");
     assert_eq!(one("in 2016"), "2016|daterange|2016|");
     assert_eq!(one("Q3 2019"), "Q3 2019|daterange|(2019-07-01,2019-10-01,P3M)|");
+    assert_eq!(one("H2 2019"), "H2 2019|daterange|(2019-07-01,2020-01-01,P6M)|");
+    assert_eq!(one("h1-2020"), "h1-2020|daterange|(2020-01-01,2020-07-01,P6M)|");
     assert_eq!(one("in the 1990s"), "1990s|daterange|(1990-01-01,2000-01-01,P10Y)|");
     assert_eq!(one("in the nineteen eighties"), "nineteen eighties|daterange|(1980-01-01,1990-01-01,P10Y)|");
     assert_eq!(one("this summer"), "this summer|daterange|2016-SU|");
@@ -157,7 +159,11 @@ fn durations() {
     assert_eq!(one("1 hour and 30 minutes"), "1 hour and 30 minutes|duration|PT1H30M|");
     assert_eq!(one("more than 4 days"), "more than 4 days|duration|P4D|more");
     assert_eq!(one("for 3h"), "3h|duration|PT3H|");
+    assert_eq!(one("a fortnight and a half"), "a fortnight and a half|duration|P3W|");
+    assert_eq!(one("2 fortnights and half"), "2 fortnights and half|duration|P5W|");
     none("wait a second");
+    none("a second attempt");
+    assert_eq!(one("a second and a half"), "a second and a half|duration|PT1.5S|");
 }
 
 #[test]

@@ -10,12 +10,15 @@
 mod fixture;
 
 use fixture::*;
+use turbo_kserve::offsets::OffsetMode;
 use turbo_kserve::proto::result::{
     LayerError, LayerErrorKind, QualityMetricsAnnotation, SearchDocumentProjection, SearchQualityMeasurement,
-    SearchQualityViewRole, SearchViewQuality,
+    SearchQualityViewRole, SearchSpanQualityRow, SearchViewQuality,
 };
 use turbo_kserve::results::disclosure::Disclosure;
-use turbo_kserve::results::search_projection::validate_search_projection;
+use turbo_kserve::results::search_projection::{
+    document_to_search_projection_bound, validate_search_projection, validate_search_projection_on_doc,
+};
 
 fn views_mut(p: &mut SearchDocumentProjection) -> &mut Vec<SearchViewQuality> {
     &mut p.quality.as_mut().unwrap().views
@@ -54,11 +57,19 @@ fn an_original_figure_or_digest_without_the_source_text_is_refused() {
     refused(&base, "WITHHELD and carries a figure", |p| at(p, 0, NOISE).union_noise_chars = Some(45));
     refused(&base, "WITHHELD and carries a figure", |p| at(p, 0, ARTIFACTS).artifact_count = Some(1));
     refused(&base, "WITHHELD and carries a figure", |p| at(p, 0, TEXT_QUALITY).metrics = Some(some_metrics()));
+    refused(&base, "WITHHELD and carries spans", |p| {
+        at(p, 0, SPAN_QUALITY).spans =
+            vec![SearchSpanQualityRow { span_start: 0, span_end: 1, metrics: Some(some_metrics()) }];
+    });
+    refused(&base, "gives text_len 10 and carries no text_sha256", |p| views_mut(p)[0].text_len = 10);
     // Its error, its lineage, its annotator, its dependencies, its digests.
     refused(&base, "only a FAILED measurement carries an error", |p| {
         at(p, 0, NOISE).error = Some(LayerError { kind: LayerErrorKind::Annotator as i32, ..Default::default() });
     });
     refused(&base, "WITHHELD and carries lineage_views", |p| at(p, 0, NOISE).lineage_views = vec![0]);
+    let split = one(&full, 0, TEXT_QUALITY).sentences_model_ref.clone();
+    assert!(!split.is_empty());
+    refused(&base, "WITHHELD and carries sentences_model_ref", |p| at(p, 0, TEXT_QUALITY).sentences_model_ref = split);
     for (what, original) in [("model_ref", one(&full, 0, NOISE)), ("reads", one(&full, 0, TEXT_QUALITY))] {
         let prov = original.provenance.clone().unwrap();
         let kind = original.kind;
@@ -74,7 +85,7 @@ fn an_original_figure_or_digest_without_the_source_text_is_refused() {
         at(p, 0, NOISE).provenance.as_mut().unwrap().provenance_digest = vec![7; 32];
     });
     // The whole original measurement as the full answer gives it.
-    for kind in [NOISE, ARTIFACTS, TEXT_QUALITY] {
+    for kind in KINDS {
         let original = one(&full, 0, kind).clone();
         refused(&base, "input digests are withheld", |p| *at(p, 0, kind) = original.clone());
         let mut no_digests = original;
@@ -135,6 +146,9 @@ fn a_relabelled_or_substituted_measurement_is_refused() {
     refused(&base, "does not list the target view", |p| drop(views_mut(p).remove(1)));
     refused(&base, "says nothing of SEARCH_QUALITY_KIND_ARTIFACTS", |p| {
         views_mut(p)[1].measurements.retain(|m| m.kind != ARTIFACTS);
+    });
+    refused(&base, "says nothing of SEARCH_QUALITY_KIND_SPAN_QUALITY", |p| {
+        views_mut(p)[1].measurements.retain(|m| m.kind != SPAN_QUALITY);
     });
     // A layer of another kind passed off as this one, and an unknown model.
     refused(&base, "SEARCH_QUALITY_KIND_NOISE and names layer \"turbo:artifacts\"", |p| {
@@ -198,10 +212,74 @@ fn a_state_carries_exactly_what_it_allows() {
     });
     // Failed: its error, and no figure.
     refused(&base, "FAILED and carries a figure", |p| at(p, 0, ARTIFACTS).state = FAILED);
+    refused(&base, "FAILED and carries spans", |p| at(p, 0, SPAN_QUALITY).state = FAILED);
+    refused(&base, "UNASSESSED and carries spans", |p| {
+        at(p, 1, SPAN_QUALITY).spans =
+            vec![SearchSpanQualityRow { span_start: 0, span_end: 1, metrics: Some(some_metrics()) }];
+    });
+    refused(&base, "does not carry exactly the figures", |p| {
+        at(p, 0, NOISE).spans =
+            vec![SearchSpanQualityRow { span_start: 0, span_end: 1, metrics: Some(some_metrics()) }];
+    });
     refused(&base, "only a FAILED measurement carries an error", |p| {
         let m = at(p, 0, ARTIFACTS);
         (m.state, m.artifact_count) = (FAILED, None);
     });
+}
+
+/// Wire and document-backed validation of per-view `SPAN_QUALITY` rows:
+/// bounds, ordering, overlap, non-empty spans, finite metrics, and
+/// mid-codepoint / mid-surrogate boundaries.
+#[test]
+fn span_quality_wire_and_boundary_invariants_are_enforced() {
+    let text = format!("Zo\u{eb} \u{1f680} Caf\u{e9} \u{6771}\u{4eac}: write to {OTHER}\n\nSecond paragraph.");
+    let doc = analyzed_text(text, Measure::Both);
+    let base = projected(&doc, &Disclosure::FULL);
+
+    refused(&base, "ends before it starts", |p| {
+        at(p, 0, SPAN_QUALITY).spans[0].span_start = 10;
+        at(p, 0, SPAN_QUALITY).spans[0].span_end = 5;
+    });
+    refused(&base, "must not be empty", |p| {
+        at(p, 0, SPAN_QUALITY).spans[0].span_start = 4;
+        at(p, 0, SPAN_QUALITY).spans[0].span_end = 4;
+    });
+    refused(&base, "exceeds view text_len", |p| {
+        let len = views(p)[0].text_len;
+        at(p, 0, SPAN_QUALITY).spans[1].span_end = len + 1;
+    });
+    refused(&base, "overlaps previous span", |p| {
+        let prev_end = at(p, 0, SPAN_QUALITY).spans[0].span_end;
+        at(p, 0, SPAN_QUALITY).spans[1].span_start = prev_end - 1;
+    });
+    refused(&base, ".metrics is required", |p| {
+        at(p, 0, SPAN_QUALITY).spans[0].metrics = None;
+    });
+    refused(&base, "must be finite and in [0, 1]", |p| {
+        at(p, 0, SPAN_QUALITY).spans[0].metrics.as_mut().unwrap().alpha_ratio = Some(f32::NAN);
+    });
+    refused(&base, "not the listed view's utf8_bytes", |p| {
+        views_mut(p)[0].text_len += 1;
+    });
+    refused(&base, "is not target_text_len", |p| {
+        views_mut(p)[1].text_len -= 1;
+    });
+
+    // Mid-codepoint in UTF-8 ("ë" is bytes 2..4) and mid-surrogate in UTF-16
+    // ("🚀" is UTF-16 units 4..6) are refused against the document.
+    let mut mid_utf8 = base.clone();
+    at(&mut mid_utf8, 0, SPAN_QUALITY).spans[0].span_start = 3;
+    let err = validate_search_projection_on_doc(&mid_utf8, &doc).unwrap_err();
+    assert!(err.message.contains("splits a code point"), "{}", err.message);
+
+    let utf16 =
+        document_to_search_projection_bound("d", &doc, REWRITE, OffsetMode::Utf16, None, &[], &Disclosure::FULL)
+            .unwrap();
+    validate_search_projection_on_doc(&utf16, &doc).unwrap();
+    let mut mid_surrogate = utf16.clone();
+    at(&mut mid_surrogate, 0, SPAN_QUALITY).spans[0].span_start = 5;
+    let err = validate_search_projection_on_doc(&mid_surrogate, &doc).unwrap_err();
+    assert!(err.message.contains("surrogate"), "{}", err.message);
 }
 
 /// A message made before #2416 lists no view and is still read.
@@ -213,4 +291,18 @@ fn a_summary_without_views_is_still_valid() {
         views_mut(&mut p).clear();
         validate_search_projection(&p).unwrap();
     }
+}
+
+/// The split a text or span quality measurement names is a `models` entry,
+/// and no other kind names one.
+#[test]
+fn a_sentences_model_ref_is_known_and_only_on_text_or_span_quality() {
+    let doc = analyzed(OTHER, Measure::Both);
+    let base = projected(&doc, &Disclosure::FULL);
+    let split = one(&base, 0, SPAN_QUALITY).sentences_model_ref.clone();
+    assert!(!split.is_empty() && split == one(&base, 0, TEXT_QUALITY).sentences_model_ref);
+    refused(&base, "references unknown sentences_model_ref \"m999\"", |p| {
+        at(p, 0, TEXT_QUALITY).sentences_model_ref = "m999".into();
+    });
+    refused(&base, "NOISE and carries sentences_model_ref", |p| at(p, 0, NOISE).sentences_model_ref = split);
 }

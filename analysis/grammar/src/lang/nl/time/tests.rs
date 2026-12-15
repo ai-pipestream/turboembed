@@ -174,6 +174,30 @@ fn voor_de_nacht_takes_no_before_relation() {
     ]);
 }
 
+/// The article rules answer to the same context guards as the bare rules:
+/// `terug tot` is "dates back to", not a deadline, and `vanaf` after a
+/// duration or before `per` is no lower bound. So each article form reads
+/// exactly like its bare control, while the plain article forms keep
+/// their relation.
+#[test]
+fn article_rules_answer_to_the_bare_rules_context_guards() {
+    check(&[
+        ("Dit dateert terug tot vorig jaar", &["vorig jaar|daterange|2020|"]),
+        ("Dit dateert terug tot het vorige jaar", &["vorige jaar|daterange|2020|"]),
+        ("Dit gaat terug tot vorige week", &["vorige week|daterange|2021-W23|"]),
+        ("Dit gaat terug tot de vorige week", &["vorige week|daterange|2021-W23|"]),
+        ("3 minuten vanaf vorige week", &["3 minuten|duration|PT3M|", "vorige week|daterange|2021-W23|"]),
+        ("3 minuten vanaf de vorige week", &["3 minuten|duration|PT3M|", "vorige week|daterange|2021-W23|"]),
+        ("prijzen vanaf vorig jaar per maand", &["vorig jaar|daterange|2020|"]),
+        ("prijzen vanaf het vorige jaar per maand", &["vorige jaar|daterange|2020|"]),
+        ("sinds de vorige week", &["sinds de vorige week|daterange|2021-W23|since"]),
+        ("sinds het vorige jaar", &["sinds het vorige jaar|daterange|2020|since"]),
+        ("vanaf het vorige jaar", &["vanaf het vorige jaar|daterange|2020|since"]),
+        ("na het vorige jaar", &["na het vorige jaar|daterange|2020|after"]),
+        ("tot het vorige jaar", &["tot het vorige jaar|daterange|2020|before"]),
+    ]);
+}
+
 #[test]
 fn genitive_parts_of_the_day_alone_stay_parts_of_the_day() {
     check(&[
@@ -310,4 +334,21 @@ fn a_paragraph_break_does_not_bridge_two_times() {
         let want: Vec<String> = want.iter().map(|row| row.to_string()).collect();
         assert_eq!(found(text, at), want, "{text:?}");
     }
+}
+
+/// The bare interval takes an article on either bound, as `van .. tot ..`
+/// does, and reads as the form without articles.
+#[test]
+fn a_bare_interval_takes_an_article_on_either_bound() {
+    const WEEKS: &str = "daterange|(2021-06-07,2021-06-21,P14D)|";
+    for text in [
+        "vorige week tot volgende week",
+        "vorige week tot de volgende week",
+        "de vorige week tot volgende week",
+        "de vorige week tot de volgende week",
+        "de vorige week tot en met de volgende week",
+    ] {
+        assert_eq!(found(text, AT), [format!("{text}|{WEEKS}")], "{text}");
+    }
+    check(&[("de 5 tot de 10", &[])]);
 }
