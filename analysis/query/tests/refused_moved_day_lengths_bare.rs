@@ -338,3 +338,41 @@ fn an_exact_move_from_a_compound_day_keeps_its_range() {
         )],
     );
 }
+
+#[test]
+fn a_conjunction_cannot_join_lengths_across_sentences() {
+    use QueryComparisonOp::{Eq, Gt};
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, expected, op) in [
+            ("more than 2 days. And 1.5 months after today", "more than 2 days", Gt),
+            ("2 days\nand 1.5 months after today", "2 days", Eq),
+            ("2 days and\n1.5 months after today", "2 days", Eq),
+            ("2 days! And 1.5 months after today", "2 days", Eq),
+            ("2 days and. 1.5 months after today", "2 days", Eq),
+            ("2 days\u{2029}and 1.5 months after today", "2 days", Eq),
+        ] {
+            let plan = analyzer.analyze(query).unwrap();
+            let [filter] = plan.filters.as_slice() else {
+                panic!("{language} {query:?}: {:?}", rows(&analyzer, query))
+            };
+            assert_eq!(filter.surface, expected, "{language} {query:?}");
+            assert_eq!(filter.comparison, op, "{language} {query:?}");
+            let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{language} {query:?}") };
+            assert_eq!(t.duration_ms, Some(172_800_000));
+            assert!(plan.free_text.contains("1.5 months") && plan.free_text.contains("today"), "{language} {query:?}");
+        }
+    }
+}
+
+#[test]
+fn lengths_joined_within_the_phrase_stay_together() {
+    check_refused(
+        &["en", "es"],
+        &[
+            ("2 days and 1.5 months after today", "2 days", "today"),
+            ("2 days, and 1.5 months after today", "2 days", "today"),
+            ("2 days and\u{a0}1.5 months after today", "2 days", "today"),
+        ],
+    );
+}
