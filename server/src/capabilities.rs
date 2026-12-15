@@ -3,6 +3,9 @@
 //! (docs/grpc-analysis.md), and the LoadBundle request as a
 //! configuration.
 
+// The light build reaches only part of this module (lib.rs).
+#![cfg_attr(not(feature = "full"), allow(dead_code, unused_imports))]
+
 mod execution;
 
 pub(crate) use execution::{Placement, backend_str, format_device_name};
@@ -59,7 +62,8 @@ pub(crate) fn server_limits() -> ServerLimits {
 /// The AnalysisService calls the light build answers; its other calls
 /// are UNIMPLEMENTED there (docs/kserve-lite.md).
 #[cfg(not(feature = "full"))]
-pub(crate) const LITE_ANALYSIS_METHODS: [&str; 2] = ["Capabilities", "ProjectChunks"];
+pub(crate) const LITE_ANALYSIS_METHODS: [&str; 5] =
+    ["Capabilities", "LoadBundle", "ProjectChunks", "ReloadConfig", "UnloadBundle"];
 
 /// The gRPC methods this server answers, as full paths, sorted: every
 /// method of a mounted service, which in the light build is KServe v2,
