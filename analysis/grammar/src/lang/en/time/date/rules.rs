@@ -244,6 +244,8 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     ),
     rr("period_year_half", PERIOD, &[node(YEAR), word("h"), glued(DIG)], b_year_half),
     rr("period_year_sep_half", PERIOD, &[node(YEAR), glued_word("-"), glued_word("h"), glued(DIG)], b_year_half),
+    rr("period_half_year", PERIOD, &[word("h"), glued(DIG), node(YEAR)], b_half_year),
+    rr("period_half_sep_year", PERIOD, &[word("h"), glued(DIG), glued_word("-"), glued(YEAR)], b_half_year),
     rr("period_nth_half", PERIOD, &[node(ORD), word("half"), word("of"), node(PERIOD)], b_nth_half_of),
     rr("period_the_nth_half", PERIOD, &[word("the"), node(ORD), word("half"), word("of"), node(PERIOD)], b_nth_half_of),
     rr("period_decade", PERIOD, &[node(DIG), word("s")], b_decade),

@@ -49,7 +49,13 @@ fn clock(surface: &str, from: i64, to: i64) -> Row {
 #[test]
 fn a_day_range_keeps_both_days_before_a_clock() {
     for (query, range, time, from, to) in [
-        ("del lunes al viernes a las 5 de la tarde", "lunes al viernes", "a las 5 de la tarde", 17 * HOUR, 18 * HOUR),
+        (
+            "del lunes al viernes a las 5 de la tarde",
+            "del lunes al viernes",
+            "a las 5 de la tarde",
+            17 * HOUR,
+            18 * HOUR,
+        ),
         ("de lunes a viernes a las 5 de la tarde", "de lunes a viernes", "a las 5 de la tarde", 17 * HOUR, 18 * HOUR),
         ("lunes a viernes a las 5 de la tarde", "lunes a viernes", "a las 5 de la tarde", 17 * HOUR, 18 * HOUR),
         (
@@ -69,10 +75,10 @@ fn a_day_range_keeps_both_days_before_a_clock() {
         ("de lunes a viernes, a las 5 de la tarde", "de lunes a viernes", "a las 5 de la tarde", 17 * HOUR, 18 * HOUR),
         ("de lunes a viernes a la 1 de la tarde", "de lunes a viernes", "a la 1 de la tarde", 13 * HOUR, 14 * HOUR),
         ("de lunes a viernes a las 17:30", "de lunes a viernes", "a las 17:30", 17 * HOUR + 1_800, 17 * HOUR + 1_860),
-        ("del lunes al viernes a las 5", "lunes al viernes", "a las 5", 5 * HOUR, 6 * HOUR),
+        ("del lunes al viernes a las 5", "del lunes al viernes", "a las 5", 5 * HOUR, 6 * HOUR),
         ("desde el lunes hasta el viernes a las 5", "desde el lunes hasta el viernes", "a las 5", 5 * HOUR, 6 * HOUR),
-        ("del lunes al viernes por la tarde", "lunes al viernes", "por la tarde", 16 * HOUR, 20 * HOUR),
-        ("del lunes al viernes de las 9 a las 17", "lunes al viernes", "de las 9 a las 17", 9 * HOUR, 17 * HOUR),
+        ("del lunes al viernes por la tarde", "del lunes al viernes", "por la tarde", 16 * HOUR, 20 * HOUR),
+        ("del lunes al viernes de las 9 a las 17", "del lunes al viernes", "de las 9 a las 17", 9 * HOUR, 17 * HOUR),
         ("monday to friday at 5pm", "monday to friday", "at 5pm", 17 * HOUR, 18 * HOUR),
         ("monday to friday at 5 in the afternoon", "monday to friday", "at 5 in the afternoon", 17 * HOUR, 18 * HOUR),
         ("mon to fri at 5:30pm", "mon to fri", "at 5:30pm", 17 * HOUR + 1_800, 17 * HOUR + 1_860),
@@ -126,7 +132,7 @@ fn a_date_range_keeps_its_last_day_before_a_clock() {
             got,
             vec![
                 (
-                    "1 al 3 de julio".to_owned(),
+                    "del 1 al 3 de julio".to_owned(),
                     QueryComparisonOp::Range,
                     Some(local("2026-07-01T00:00")),
                     Some(local("2026-07-04T00:00"))
