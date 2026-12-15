@@ -1,6 +1,7 @@
 //! The two server builds over real gRPC (#2428, docs/kserve-lite.md). In
 //! both, the capability listing names the methods the server answers and
-//! every other method of the protos is UNIMPLEMENTED. In the light build
+//! every other method of the protos is UNIMPLEMENTED, and the admin calls
+//! load and unload a bundle under `--admin` (#3741). In the light build
 //! (`--no-default-features --features kserve-lite`) a client embeds over
 //! KServe v2, projects the chunks of the graph it built from those vectors,
 //! and gets UNIMPLEMENTED naming the build from every full-only call.
@@ -14,8 +15,8 @@ use std::time::Duration;
 use kserve::*;
 use tonic::Code;
 use turbo_kserve::Server;
-use turbo_kserve::proto::result::CapabilitiesRequest;
 use turbo_kserve::proto::result::analysis_service_client::AnalysisServiceClient;
+use turbo_kserve::proto::result::{CapabilitiesRequest, LoadBundleRequest, ReloadConfigRequest, UnloadBundleRequest};
 
 type Analysis = AnalysisServiceClient<tonic::transport::Channel>;
 
@@ -129,6 +130,100 @@ async fn a_method_the_listing_does_not_name_is_unimplemented() {
     s.stop().await;
 }
 
+/// A LoadBundle request for the tiny bundle under `name`, on the CPU.
+fn load(name: &str, bundle: &Path) -> LoadBundleRequest {
+    LoadBundleRequest {
+        name: name.into(),
+        bundle: bundle.to_str().unwrap().into(),
+        sessions: 1,
+        device_name: cpu_name(),
+        ..Default::default()
+    }
+}
+
+/// The names the listing serves, in order.
+async fn served(c: &mut Analysis) -> Vec<String> {
+    c.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner().bundles.into_iter().map(|b| b.name).collect()
+}
+
+/// Both builds serve the admin calls the same way (#3741): without
+/// `--admin` each is UNIMPLEMENTED naming the flag, not the build, and
+/// changes nothing; with it LoadBundle adds a bundle that the listing
+/// names and ModelInfer serves, and UnloadBundle takes it away again.
+#[tokio::test]
+async fn the_admin_calls_load_and_unload_a_bundle_in_both_builds() {
+    let (s, mut infer) = serve(1).await;
+    let mut c = analysis(&s).await;
+    let refusals = [
+        c.load_bundle(load("second", &tiny())).await.unwrap_err(),
+        c.unload_bundle(UnloadBundleRequest { name: NAME.into() }).await.unwrap_err(),
+        c.reload_config(ReloadConfigRequest {}).await.unwrap_err(),
+    ];
+    for (e, call) in refusals.iter().zip(["LoadBundle", "UnloadBundle", "ReloadConfig"]) {
+        assert_eq!(e.code(), Code::Unimplemented, "{e:?}");
+        let want = format!("TURBO_E_UNSUPPORTED: {call} is admin-only: start the server with --admin to serve it");
+        assert_eq!(e.message(), want);
+    }
+    assert_eq!(served(&mut c).await, [NAME]);
+    let want = embed(&mut infer, texts(&["the harbour ferry"])).await;
+    s.stop().await;
+
+    let serve = turbo_kserve::Serve { admin: true, ..Default::default() };
+    let s = Server::start("127.0.0.1:0".parse().unwrap(), vec![model(&tiny(), 1)], MAX, serve).await.unwrap();
+    s.load().await.unwrap();
+    let (mut c, mut infer) = (analysis(&s).await, client(&s).await);
+    let listed = c.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner().methods;
+    for call in ["LoadBundle", "UnloadBundle", "ReloadConfig"] {
+        assert!(listed.contains(&format!("{ANALYSIS}{call}")), "{call}: {listed:?}");
+    }
+    let loaded = c.load_bundle(load("second", &tiny())).await.unwrap().into_inner().capabilities.unwrap();
+    assert_eq!((loaded.name.as_str(), loaded.task.as_str()), ("second", "TASK_EMBED"));
+    assert_eq!(served(&mut c).await, [NAME, "second"]);
+    let mut second = texts(&["the harbour ferry"]);
+    second.model_name = "second".into();
+    assert_eq!(embed(&mut infer, second.clone()).await, want, "the same bundle answers the same");
+
+    c.unload_bundle(UnloadBundleRequest { name: "second".into() }).await.unwrap();
+    assert_eq!(served(&mut c).await, [NAME]);
+    let gone = refusal(&refused(&mut infer, second).await);
+    assert_eq!((gone.0, gone.1), (Code::NotFound, 1280), "the name is no longer served");
+    let e = c.unload_bundle(UnloadBundleRequest { name: "second".into() }).await.unwrap_err();
+    assert_eq!(refusal(&e).0, Code::NotFound, "{e:?}");
+    // A bundle that cannot load leaves nothing registered.
+    let e = c.load_bundle(load("third", Path::new("/no/such/bundle"))).await.unwrap_err();
+    assert_eq!(e.code(), Code::NotFound, "{e:?}");
+    assert_eq!(served(&mut c).await, [NAME]);
+    s.stop().await;
+}
+
+/// `req` carrying `token` as its bearer token.
+fn bearer<T>(token: &str, req: T) -> tonic::Request<T> {
+    let mut req = tonic::Request::new(req);
+    let value = tonic::metadata::MetadataValue::try_from(format!("Bearer {token}")).unwrap();
+    req.metadata_mut().insert("authorization", value);
+    req
+}
+
+/// The admin calls take the admin bearer token in both builds: an infer
+/// token is refused before the call runs, the admin token loads.
+#[tokio::test]
+async fn the_admin_calls_need_the_admin_token_in_both_builds() {
+    let auth = turbo_kserve::AuthConfig::from_tokens(["infer-only"], ["admin-only"]).unwrap();
+    let serve = turbo_kserve::Serve { admin: true, auth: Some(auth), ..Default::default() };
+    let s = Server::start("127.0.0.1:0".parse().unwrap(), vec![model(&tiny(), 1)], MAX, serve).await.unwrap();
+    s.load().await.unwrap();
+    let mut c = analysis(&s).await;
+    let e = c.load_bundle(bearer("infer-only", load("second", &tiny()))).await.unwrap_err();
+    assert_eq!(e.code(), Code::PermissionDenied, "{e:?}");
+    let e = c.unload_bundle(bearer("infer-only", UnloadBundleRequest { name: NAME.into() })).await.unwrap_err();
+    assert_eq!(e.code(), Code::PermissionDenied, "{e:?}");
+    let e = c.reload_config(bearer("infer-only", ReloadConfigRequest {})).await.unwrap_err();
+    assert_eq!(e.code(), Code::PermissionDenied, "{e:?}");
+    c.load_bundle(bearer("admin-only", load("second", &tiny()))).await.unwrap();
+    c.unload_bundle(bearer("admin-only", UnloadBundleRequest { name: "second".into() })).await.unwrap();
+    s.stop().await;
+}
+
 /// The full build lists every method of the services it mounts.
 #[cfg(feature = "full")]
 #[tokio::test]
@@ -163,7 +258,7 @@ mod light {
     use turbo_analysis::{Document, Ix, IxRange, Key, ModelRef, Provenance, Span, Spans, ViewId};
     use turbo_analysis_layers::{Chunks, Cut, Sentences, Vectors};
     use turbo_kserve::proto::result::{
-        AnalyzePipelineRequest, DocumentGraphRequest, LoadBundleRequest, OffsetMode, ProjectChunksRequest,
+        AnalyzePipelineRequest, DocumentGraphRequest, OffsetMode, ProjectChunksRequest, VocabularyBinding,
     };
     use turbo_kserve::results::codecs::codecs;
 
@@ -215,9 +310,9 @@ mod light {
         let listed = c.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
 
         // The listing tells a client which build it reached: of the
-        // analysis service only these two, and no full-only service.
+        // analysis service only these five, and no full-only service.
         let analysis_methods: Vec<&str> = listed.methods.iter().filter_map(|m| m.strip_prefix(ANALYSIS)).collect();
-        assert_eq!(analysis_methods, ["Capabilities", "ProjectChunks"]);
+        assert_eq!(analysis_methods, ["Capabilities", "LoadBundle", "ProjectChunks", "ReloadConfig", "UnloadBundle"]);
         for prefix in ["/turbo.search.v1.", "/turbo.vocabulary.v1.", "/turbo.sink.v1.", "/turbo.audit.v1."] {
             assert!(!listed.methods.iter().any(|m| m.starts_with(prefix)), "{prefix}: {:?}", listed.methods);
         }
@@ -268,9 +363,6 @@ mod light {
         let e = c.round_trip_document_graph(DocumentGraphRequest::default()).await.unwrap_err();
         assert_eq!(e.code(), Code::Unimplemented);
         assert!(e.message().starts_with("RoundTripDocumentGraph is not served by the kserve-lite build"), "{e:?}");
-        let e = c.load_bundle(LoadBundleRequest::default()).await.unwrap_err();
-        assert_eq!(e.code(), Code::Unimplemented);
-        assert!(e.message().starts_with("LoadBundle is not served by the kserve-lite build"), "{e:?}");
         let e = c.analyze_stream(Request::new(tokio_stream::empty())).await.unwrap_err();
         assert_eq!(e.code(), Code::Unimplemented);
         assert!(e.message().starts_with("AnalyzeStream is not served by the kserve-lite build"), "{e:?}");
@@ -346,6 +438,22 @@ mod light {
             assert!(e.contains(kind) && !e.contains(other), "expected {kind} and not {other}: {e}");
             assert!(e.contains(dir.path().to_str().unwrap()), "{e}");
         }
+        // LoadBundle refuses them the same way on an admin server, and
+        // registers nothing; so is a vocabulary binding, by its field.
+        let serve = turbo_kserve::Serve { admin: true, ..Default::default() };
+        let s = Server::start("127.0.0.1:0".parse().unwrap(), vec![model(&tiny(), 1)], MAX, serve).await.unwrap();
+        s.load().await.unwrap();
+        let mut c = analysis(&s).await;
+        let e = c.load_bundle(load("gliner", gliner.path())).await.unwrap_err();
+        assert_eq!(e.code(), Code::Unimplemented, "{e:?}");
+        assert!(e.message().contains("a GLiNER package: the kserve-lite build does not serve this"), "{e:?}");
+        let bind = LoadBundleRequest { vocabulary: Some(VocabularyBinding::default()), ..load("bound", &tiny()) };
+        let e = c.load_bundle(bind).await.unwrap_err();
+        assert_eq!(refusal(&e), (Code::Unimplemented, turbo_kserve::api::TURBO_E_UNSUPPORTED, 13), "{e:?}");
+        assert!(e.message().contains("field 13: vocabulary: the kserve-lite build does not serve this"), "{e:?}");
+        assert_eq!(served(&mut c).await, [NAME]);
+        s.stop().await;
+
         // Half a GLiNER2 package is no package, and nothing is no bundle.
         for files in [&["encoder/deberta.json"][..], &[]] {
             let dir = package(&format!("none-{}", files.len()), files);

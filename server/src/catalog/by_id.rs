@@ -4,10 +4,12 @@
 //! id (`BAAI/bge-small-en-v1.5`) or that id's last component. A zoo
 //! bundle is fetched into the zoo's cache as InstallModel fetches it, each
 //! file checked by size, SHA-256 and SHA-512 (docs/zoo.md, Fetch rules).
-//! A recipe of a static model is fetched at its pinned commit, each file
-//! held to the SHA-256 the recipe pins, and sealed once under the zoo
-//! home's `bundles/`, in a directory named by the recipe's SHA-256, which
-//! pins every file the recipe fetches and so the weights (recipe.rs).
+//! A recipe of a static model is read from `--catalog-store` first when
+//! one is set and the model's class allows redistribution, else fetched
+//! at its pinned commit, each file held to the SHA-256 the recipe pins,
+//! and sealed once under the zoo home's `bundles/`, in a directory named
+//! by the recipe's SHA-256, which pins every file the recipe fetches and
+//! so the weights (recipe.rs).
 //!
 //! The licence check runs first on every start, cached files or not,
 //! against the catalog's acceptance file (the one turbo-zoo, turbo-bundle

@@ -10,6 +10,7 @@
 // full-only half (`lite`, `config`, `edge` and the rest) is linted in full
 // by the light lane, and the full build keeps these lints everywhere.
 
+mod admin;
 #[cfg(feature = "full")]
 pub mod analysis;
 pub mod api;
@@ -384,7 +385,12 @@ impl Server {
             release,
         });
         #[cfg(not(feature = "full"))]
-        let analysis = Arc::new(lite::Analysis { state: state.clone(), pii_policy: serve.pii_output });
+        let analysis = Arc::new(lite::Analysis {
+            state: state.clone(),
+            admin: serve.admin,
+            catalog: serve.catalog.clone(),
+            pii_policy: serve.pii_output,
+        });
         // The edge's routes over the analysis calls answer from here on.
         if let Some(edge) = &http {
             edge.serve_analysis(analysis.clone());

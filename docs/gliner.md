@@ -570,19 +570,25 @@ a run, not the model's limit:
   one row, so a relation package refuses a `max_batch` over 1 with
   `TURBO_E_UNSUPPORTED_OPTION`.
 - Across documents, `max_batch` counts windows, not documents. When
-  `GlinerAnnotator::annotate_batch` is handed several documents, it lays their windows out one document after another and cuts them into
-  runs of `max_batch`, so eight documents of one window each are one run
-  of eight rows, as the eight windows of one long document are, and each
-  document's entities are decoded from its own windows. A document that
-  does not pack (tokens of another view, a sentence over a limit) keeps
-  its own error and takes no rows. A run of several documents' windows
-  that fails is run again a document at a time, so its failure falls on
-  the document that causes it. The analyzer hands a step every document
-  of `Analyzer::run` at once, so a library caller that analyzes a slice
-  of documents gets these runs. The server's `turbo:gliner` step is
-  reached only through the progressive call, which analyzes one document
-  a call, so in the server `max_batch` fills a run from that document's
-  windows alone.
+  `GlinerAnnotator::annotate_batch` is handed several documents, it
+  packs enough documents to fill a run of `max_batch` windows, scores
+  that run, and decodes and drops each document's windows as soon as
+  they are scored, so eight documents of one window each are one run of
+  eight rows, as the eight windows of one long document are. A document
+  that does not pack (tokens of another view, a sentence over a limit)
+  keeps its own error and takes no rows. A run of several documents'
+  windows that fails is recorded on `batch_run_telemetry` and run again
+  a document at a time so a document-specific failure falls on the
+  document that causes it. The retries stop, and every unfinished
+  document takes the error, only when the session became poisoned
+  during the call or the first two documents retried both fail with the
+  run's own error; one bad document whose error repeats on its own
+  retry leaves the others whole. The analyzer hands a step
+  every document of `Analyzer::run` at once, so a library caller that
+  analyzes a slice of documents gets these runs. The server's
+  `turbo:gliner` step is reached only through the progressive call,
+  which analyzes one document a call, so in the server `max_batch` fills
+  a run from that document's windows alone.
 - `max_seq` at or below the sequence the model reports is the sessions'
   longest sequence: the windows are packed to it, and it is the
   `context_limit` that `Capabilities` reports. 0 is that reported

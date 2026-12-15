@@ -259,6 +259,8 @@ impl Reloader {
 
     /// Fills in the bundle of a model the file names by id, as the start
     /// does (catalog::by_id): from the cache, else fetched and sealed.
+    /// `--accept-terms` covers the start only, so a reload resolves as if
+    /// it were off, as its load gate (State::startup_accept_terms) does.
     #[cfg(feature = "catalog-http")]
     fn resolve(&self, config: &mut ModelConfig, name: &str, id: &str) -> Result<(), Refusal> {
         let by_id = [ModelById { name: name.to_owned(), id: id.to_owned() }];
@@ -268,7 +270,7 @@ impl Reloader {
             models,
             &by_id,
             self.catalog_user.as_deref(),
-            self.source.accept_terms,
+            false,
         )
         .map_err(|m| refused(TURBO_E_INVALID_STATE, m))
     }
