@@ -26,7 +26,7 @@ pub(super) const WORDS: &[Word] = &[
     l("cm", Length::Centimeter),
     l("centimetro", Length::Centimeter),
     l("centimetros", Length::Centimeter),
-    l("mm", Length::Millimeter),
+    w("mm", Unit::Length(Length::Millimeter), LOWER),
     l("milimetro", Length::Millimeter),
     l("milimetros", Length::Millimeter),
     w("nm", Unit::Length(Length::Nanometer), LOWER),
