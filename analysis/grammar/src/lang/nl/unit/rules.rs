@@ -115,7 +115,7 @@ fn hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
         }
     } else if ctx.after().is_some_and(|i| {
         DUTCH_UNITS.lexicon().lookup(ctx.word(i)).iter().any(|e| matches!(e.dim, RAW | CODE | TIME | SCALE))
-            || matches!(ctx.word(i), "keer" | "personen")
+            || matches!(ctx.word(i), "keer" | "personen" | "half" | "halve")
     }) {
         return None;
     }

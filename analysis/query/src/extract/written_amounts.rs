@@ -16,11 +16,13 @@
 //! phrase stays free text.
 
 use turbo_analysis::{Document, Span};
+use turbo_analysis_layers::{Currency, DecimalRef};
 use turbo_grammar::engine::paragraph_break_in;
 use turbo_grammar::{DUTCH, DUTCH_UNITS, ENGLISH, ENGLISH_UNITS, Grammar, SPANISH, SPANISH_UNITS};
+use turbo_unicode::category::{GeneralCategory, general_category};
 
 use crate::lang_model::with_lowercase;
-use crate::model::{FilterKind, QueryFilter};
+use crate::model::{FilterKind, MoneyFilter, QueryFilter};
 use crate::one_pass_filters::source_word_spans;
 
 /// An amount before a unit.
@@ -41,6 +43,35 @@ fn is_number(word: &str) -> bool {
 
 fn is_whole(word: &str) -> bool {
     !word.is_empty() && word.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// A whole integer written in digits, plain (`5`, `120`) or grouped by
+/// thousands (`1,200`, `1.200`, `1,000,000`). Rejects decimals (`3.5`,
+/// `3.0`) and multiplier-suffixed forms (`5M`, `5k`).
+fn is_whole_numeral(word: &str) -> bool {
+    if is_whole(word) {
+        return true;
+    }
+    let sep = if word.contains(',') {
+        ','
+    } else if word.contains('.') {
+        '.'
+    } else {
+        return false;
+    };
+    let mut parts = word.split(sep);
+    let Some(first) = parts.next() else { return false };
+    if first.is_empty() || first.len() > 3 || !is_whole(first) {
+        return false;
+    }
+    let mut count = 0usize;
+    for part in parts {
+        if part.len() != 3 || !is_whole(part) {
+            return false;
+        }
+        count += 1;
+    }
+    count > 0
 }
 
 /// A digit, a decimal mark and a digit: `1.5`, `0,001`.
@@ -112,17 +143,37 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
     is_number(word(p)).then_some(plain)
 }
 
-/// A written cardinal or article that counts a unit: `one`, `a`, `dos`,
-/// `una`, `een`.
+/// A written cardinal or article that counts a unit: `one`, `a`, `twenty`,
+/// `hundred`, `dos`, `doscientos`, `una`, `een`, `twintig`.
 #[rustfmt::skip]
 fn is_number_word(lower: &str) -> bool {
-    crate::lang_model::is_es_number_word(lower)
+    let base = lower.rsplit('-').next().unwrap_or(lower);
+    crate::lang_model::is_es_number_word(base)
         || matches!(
-            lower,
-            "a" | "an" | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine" | "ten"
-                | "un" | "una" | "een" | "één" | "twee" | "drie" | "vier" | "vijf" | "zes" | "zeven" | "acht"
-                | "negen" | "tien"
+            base,
+            "zero" | "a" | "an" | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine"
+                | "ten" | "eleven" | "twelve" | "thirteen" | "fourteen" | "fifteen" | "sixteen" | "seventeen"
+                | "eighteen" | "nineteen" | "twenty" | "thirty" | "forty" | "fifty" | "sixty" | "seventy"
+                | "eighty" | "ninety" | "hundred"
+                | "un" | "una" | "doscientos" | "doscientas" | "trescientos" | "trescientas" | "cuatrocientos"
+                | "cuatrocientas" | "quinientos" | "quinientas" | "seiscientos" | "seiscientas" | "setecientos"
+                | "setecientas" | "ochocientos" | "ochocientas" | "novecientos" | "novecientas"
+                | "nul" | "een" | "één" | "twee" | "drie" | "vier" | "vijf" | "zes" | "zeven" | "acht"
+                | "negen" | "tien" | "elf" | "twaalf" | "dertien" | "veertien" | "vijftien" | "zestien"
+                | "zeventien" | "achttien" | "negentien" | "twintig" | "dertig" | "veertig" | "vijftig"
+                | "zestig" | "zeventig" | "tachtig" | "negentig" | "honderd"
         )
+        || is_nl_compound_cardinal(base)
+}
+
+/// Dutch compound cardinals written as one word (`vijfentwintig`,
+/// `tweehonderd`), excluding scale compounds like `duizend` or `miljoen`.
+#[rustfmt::skip]
+fn is_nl_compound_cardinal(lower: &str) -> bool {
+    const SUFFIXES: &[&str] = &[
+        "twintig", "dertig", "veertig", "vijftig", "zestig", "zeventig", "tachtig", "negentig", "honderd",
+    ];
+    SUFFIXES.iter().any(|s| lower.len() > s.len() && lower.ends_with(s))
 }
 
 /// The unit a half follows when the words that end at word `last` are
@@ -182,15 +233,157 @@ pub(super) fn drop_halved_quantities(doc: &Document, quantities: &mut Vec<QueryF
     quantities.retain(|q| !halved.contains(&q.span));
 }
 
+/// The half after byte offset `after_end` starting at token `start_tok`,
+/// with no paragraph break between them (`and a half`, `and half`,
+/// `y medio`, `y media`, `en een half`, `en half`).
+fn half_after_span(src: &str, toks: &[Span], after_end: u32, start_tok: usize) -> Option<usize> {
+    let first = toks.get(start_tok)?;
+    if !is_space(&src[after_end as usize..first.start as usize]) {
+        return None;
+    }
+    let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
+    let is = |k: usize, f: fn(&str) -> bool| toks.get(k).is_some_and(|t| with_lowercase(&src[t.range()], f));
+    if is(start_tok, |w| w == "y") {
+        let next = start_tok + 1;
+        return (is(next, |w| matches!(w, "medio" | "media")) && is_space(gap(start_tok, next))).then_some(next);
+    }
+    let english = if is(start_tok, |w| w == "and") {
+        true
+    } else if is(start_tok, |w| w == "en") {
+        false
+    } else {
+        return None;
+    };
+    let next = start_tok + 1;
+    if !toks.get(next).is_some_and(|_| is_space(gap(start_tok, next))) {
+        return None;
+    }
+    if is(next, |w| w == "half") {
+        return Some(next);
+    }
+    let article_ok = if english { is(next, |w| w == "a") } else { is(next, |w| w == "een") };
+    let half = next + 1;
+    (article_ok && is(half, |w| w == "half") && is_space(gap(next, half))).then_some(half)
+}
+
 /// The half after word `unit`, with no paragraph break, that closes it
 /// (`and a half`, `y medio`, `en een half`), when no unit follows the
 /// half: in `3 meter and a half liter` the half is the liter's.
 fn closing_half(src: &str, toks: &[Span], unit: usize) -> Option<usize> {
-    let half = (unit + 1..toks.len().min(unit + 4)).find(|&k| unit_before_half(src, toks, k) == Some(unit))?;
+    closing_half_after(src, toks, toks[unit].end, unit + 1)
+}
+
+/// Like [`closing_half`], anchored at byte offset `after_end` (which may
+/// follow a trailing currency symbol such as `50€`).
+fn closing_half_after(src: &str, toks: &[Span], after_end: u32, start_tok: usize) -> Option<usize> {
+    let half = half_after_span(src, toks, after_end, start_tok)?;
     let unit_after = toks.get(half + 1).is_some_and(|next| {
         is_space(&src[toks[half].end as usize..next.start as usize]) && with_lowercase(&src[next.range()], is_unit_word)
     });
     (!unit_after).then_some(half)
+}
+
+fn is_currency_symbol(c: char) -> bool {
+    general_category(c) == GeneralCategory::Sc
+}
+
+/// Last word token inside `span`, plus whether `span` ends with a trailing
+/// currency symbol (`50€`, `50 €`, `5$`) after that word.
+fn last_token_of(src: &str, toks: &[Span], span: Span) -> Option<(usize, bool)> {
+    let last = toks.partition_point(|t| t.end <= span.end).checked_sub(1)?;
+    if toks[last].start < span.start {
+        return None;
+    }
+    let trail = &src[toks[last].end as usize..span.end as usize];
+    if trail.is_empty() {
+        Some((last, false))
+    } else if !paragraph_break_in(trail)
+        && trail.chars().all(|c| c.is_whitespace() || is_currency_symbol(c))
+        && trail.chars().any(is_currency_symbol)
+    {
+        Some((last, true))
+    } else {
+        None
+    }
+}
+
+/// Minor currency unit words and their power-of-ten shift relative to the
+/// major currency (`cents` -> 2, `jiao` -> 1, `millibitcoins` -> 3,
+/// `satoshis` -> 8).
+#[rustfmt::skip]
+fn minor_unit_shift(lower: &str) -> Option<i32> {
+    match lower {
+        "jiao" | "mao" => Some(1),
+        "cent" | "cents" | "centen" | "penny" | "pennies" | "pence" | "penique" | "peniques" | "fen"
+        | "kopek" | "kopeks" | "kopeck" | "kopecks" | "centavo" | "centavos" | "centimo" | "centimos"
+        | "céntimo" | "céntimos" | "centime" | "centimes" | "paisa" | "paise" | "sen" | "penni" => Some(2),
+        "millibitcoin" | "millibitcoins" => Some(3),
+        "satoshi" | "satoshis" => Some(8),
+        _ => None,
+    }
+}
+
+/// Scale words (`million`, `billion`, `thousand`, ...) and million-unit
+/// currency codes (`musd`, `meur`, ...) after which a closing half is
+/// ambiguous and must be refused.
+#[rustfmt::skip]
+fn is_scale_or_mcode(lower: &str) -> bool {
+    matches!(
+        lower,
+        "thousand" | "thousands" | "lakh" | "lakhs" | "million" | "millions" | "mln" | "crore" | "crores"
+            | "billion" | "billions" | "bln" | "trillion" | "trillions" | "tln"
+            | "mil" | "millon" | "millón" | "millones" | "millardo" | "millardos" | "billon" | "billón"
+            | "billones" | "trillon" | "trillón" | "trillones"
+            | "duizend" | "duizenden" | "miljoen" | "miljoenen" | "mld" | "mrd" | "miljard" | "miljarden"
+            | "biljoen" | "biljoenen" | "biljard" | "triljoen"
+    ) || (lower.len() == 4 && lower.is_ascii() && lower.as_bytes()[0] == b'm' && {
+        let b = lower.as_bytes();
+        let code = [b[1].to_ascii_uppercase(), b[2].to_ascii_uppercase(), b[3].to_ascii_uppercase()];
+        Currency::new(code).is_some()
+    })
+}
+
+/// Adds half of one unit at `10^(-unit_shift)` to `money` (which must have
+/// `money.scale <= unit_shift`), keeping `coefficient` canonical (no
+/// leading zero on multi-digit values) and rebuilding `decimal_text`.
+fn add_half_unit(money: &mut MoneyFilter, unit_shift: i32) {
+    if money.coefficient == "0" {
+        money.coefficient.clear();
+        money.coefficient.push('5');
+    } else {
+        let pad = usize::try_from(unit_shift - money.scale).unwrap_or(0);
+        money.coefficient.extend(std::iter::repeat_n('0', pad));
+        money.coefficient.push('5');
+    }
+    money.scale = unit_shift + 1;
+    money.decimal_text =
+        DecimalRef { negative: money.negative, digits: &money.coefficient, scale: i64::from(money.scale) }
+            .to_plain_string();
+}
+
+/// Whether `toks[first..=last]` is a whole count of a single money unit
+/// (no scale word, no `M*` currency code, no preceding fraction, and a
+/// whole numeral or cardinal word right before the unit or at the end).
+fn is_whole_money_count(src: &str, toks: &[Span], first: usize, last: usize, trailing_symbol: bool) -> bool {
+    if (first..=last).any(|k| with_lowercase(&src[toks[k].range()], is_scale_or_mcode)) {
+        return false;
+    }
+    let after_slash =
+        |k: usize| k.checked_sub(1).is_some_and(|p| &src[toks[p].end as usize..toks[k].start as usize] == "/");
+    let last_word = &src[toks[last].range()];
+    if trailing_symbol {
+        return !after_slash(last) && (is_whole_numeral(last_word) || with_lowercase(last_word, is_number_word));
+    }
+    if is_whole_numeral(last_word) {
+        return !after_slash(last);
+    }
+    last > first && {
+        let prev = last - 1;
+        let gap = &src[toks[prev].end as usize..toks[last].start as usize];
+        is_space(gap)
+            && !amount_before(src, toks, last).is_some_and(|a| a.fraction && a.start < toks[prev].start)
+            && (is_whole_numeral(&src[toks[prev].range()]) || with_lowercase(&src[toks[prev].range()], is_number_word))
+    }
 }
 
 /// Reads a half that closes the unit of a money candidate as half of that
@@ -199,9 +392,9 @@ fn closing_half(src: &str, toks: &[Span], unit: usize) -> Option<usize> {
 /// unless a filter in `existing` reads one of them. The half has one
 /// reading only after a whole count of the unit right before it, so a
 /// candidate with a half after any other amount (`3.5 dollars and a
-/// half`, `5 million dollars and a half`) or after a rate (`5 dollars per
-/// hour and a half`) is refused with every candidate inside it, as is one
-/// that ends inside the half (`3 euro en een`, read as 3.01).
+/// half`, `5 million dollars and a half`, `$5M and a half`) or after a
+/// rate (`5 dollars per hour and a half`) is refused with every candidate
+/// overlapping it, as is one that ends inside the half (`3 euro en een`).
 pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candidates: &mut Vec<(u8, QueryFilter)>) {
     if candidates.is_empty() {
         return;
@@ -210,39 +403,51 @@ pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candid
     let toks = source_word_spans(doc);
     let mut refused = Vec::new();
     candidates.retain_mut(|(_, filter)| {
-        let Some(last) = toks.iter().position(|t| t.end == filter.span.end) else { return true };
+        let Some((last, trailing_symbol)) = last_token_of(src, &toks, filter.span) else { return true };
         let first = toks.partition_point(|t| t.end <= filter.span.start);
-        if (first..last).any(|u| closing_half(src, &toks, u).is_some_and(|half| half > last)) {
+        if (first..last).any(|u| half_after_span(src, &toks, toks[u].end, u + 1).is_some_and(|half| half > last)) {
             return false;
         }
-        let Some(half) = closing_half(src, &toks, last) else { return true };
+        if !trailing_symbol
+            && let Some(u) = unit_before_half(src, &toks, last)
+            && u >= first
+            && !is_whole_money_count(src, &toks, first, u, false)
+        {
+            refused.push(filter.span);
+            return false;
+        }
+        let Some(half) = closing_half_after(src, &toks, filter.span.end, last + 1) else { return true };
         let tail = Span::new(filter.span.end, toks[half].end);
         if existing.iter().any(|f| f.span.overlaps(tail)) {
             return true;
         }
         let FilterKind::Money(money) = &mut filter.kind else { return true };
-        let counted = is_whole(&src[toks[last].range()]) || halved_start(src, &toks, last) < toks[last].start;
-        if !counted || money.scale != 0 || money.per.is_some() {
-            refused.push(filter.span);
+        let unit_shift = if trailing_symbol {
+            if src[toks[last].end as usize..filter.span.end as usize].contains('¢') { 2 } else { 0 }
+        } else {
+            with_lowercase(&src[toks[last].range()], minor_unit_shift).unwrap_or(0)
+        };
+        let counted = is_whole_money_count(src, &toks, first, last, trailing_symbol);
+        if !counted || money.scale > unit_shift || money.per.is_some() {
+            refused.push(Span::new(filter.span.start, tail.end));
             return false;
         }
-        money.decimal_text.push_str(".5");
-        money.coefficient.push('5');
-        money.scale = 1;
+        add_half_unit(money, unit_shift);
         filter.span = Span::new(filter.span.start, tail.end);
         filter.surface = src[filter.span.range()].to_owned();
         true
     });
-    candidates.retain(|(_, filter)| !refused.iter().any(|r| r.contains(filter.span)));
+    candidates.retain(|(_, filter)| !refused.iter().any(|r| r.overlaps(filter.span)));
 }
 
 /// A word the English, Spanish or Dutch unit grammar reads as a unit, a
-/// money word or a time word (`liter`, `litro`, `libra`, `euros`), or a
-/// length of time.
+/// money word, a percent word or a time word (`liter`, `litro`, `libra`,
+/// `euros`, `percent`, `procent`), or a length of time.
 fn is_unit_word(lower: &str) -> bool {
     let grammars: [(&dyn Grammar, u16); 3] =
         [(&ENGLISH_UNITS, ENGLISH.dims()), (&SPANISH_UNITS, SPANISH.dims()), (&DUTCH_UNITS, DUTCH.dims())];
     super::refused_shifts::is_unit(lower)
+        || matches!(lower, "percent" | "percents" | "percentage" | "percentages" | "procent" | "procenten")
         || grammars.iter().any(|&(units, numbers)| units.lexicon().lookup(lower).iter().any(|e| e.dim.0 >= numbers))
 }
 
