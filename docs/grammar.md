@@ -448,7 +448,12 @@ where they choose a reading:
   and `thru`), and a move in whole days still starts a range: `2 weeks
   from today until august 15` runs from 2026-07-28. Spanish `desde`
   opens a range itself, so `3 días desde hoy hasta el viernes` is a
-  length and that range.
+  length and that range. `binnen` and `dentro de` keep their window of
+  the length before a move these rules add (`binnen 3 uur na vandaag`,
+  `binnen 3 dagen vanaf kerstmis`, `dentro de 3 días desde mañana`),
+  Dutch `niet minder dan 3 uur voor morgen om 9 uur` keeps `minder dan
+  3 uur` and the bound, and a Dutch hour is not cut from `uur` (`3
+  dagen na morgen om 9 uur tot vrijdag`).
 - A day counted from today and moved by whole days or weeks is the day
   it lands on, and a second move starts from that day. With today
   2026-03-01, `1 month after 1 day ago` is 2026-03-28, as `1 month after

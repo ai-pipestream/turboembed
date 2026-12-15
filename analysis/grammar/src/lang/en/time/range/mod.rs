@@ -43,7 +43,8 @@ use modifiers::{b_for_clock, b_later_than, b_no_later_than};
 
 mod moved_day;
 pub(in crate::lang) use moved_day::{
-    TO_WORDS, b_less_after, b_less_before, b_more_after, b_more_before, b_no_less_after, moved_after, moved_before,
+    TO_WORDS, after_within, b_less_after, b_less_before, b_more_after, b_more_before, b_no_less_after, moved_after,
+    moved_before,
 };
 
 mod rules;

@@ -49,9 +49,10 @@ fn b_moved_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// `N desde <punto>` moves as `después de` and `a partir de` do. `desde`
 /// also opens a range, so every move gives way to a connector after the
 /// point, a move in whole days too: `3 días desde hoy hasta el viernes`
-/// is a length and a range.
+/// is a length and a range. `dentro de 3 días desde mañana` keeps its
+/// window and its bound as well.
 fn b_moved_since(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if c.after().is_some_and(|i| TO.contains(&c.word(i))) {
+    if c.after().is_some_and(|i| TO.contains(&c.word(i))) || crate::lang::en::time::range::after_within(c) {
         return None;
     }
     b_moved_after(v, c)

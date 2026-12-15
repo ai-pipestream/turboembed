@@ -12,9 +12,9 @@ use super::*;
 pub(in crate::lang) const TO_WORDS: &[&str] = &["to", "-", "\u{2013}", "~", "till", "til", "until", "through", "thru"];
 
 /// The words that end an hour said as a bare number: `9 pm`, `9 oclock`,
-/// `9 horas`. `9 o'clock` needs no word here: cut from it, `tomorrow at
-/// 9` is not the reading kept.
-const HOUR_ENDS: &[&str] = &["am", "pm", "oclock", "h", "hora", "horas"];
+/// `9 horas`, `9 uur`. `9 o'clock` needs no word here: cut from it,
+/// `tomorrow at 9` is not the reading kept.
+const HOUR_ENDS: &[&str] = &["am", "pm", "oclock", "h", "hora", "horas", "uur"];
 
 /// Whether the words from `i` on end an hour said as a bare number, the
 /// spelled `9 p.m.` and `9 a m` too.
@@ -22,6 +22,13 @@ fn ends_an_hour(c: &Ctx<'_>, i: usize) -> bool {
     let word = |k: usize| (i + k < c.lexed.len()).then(|| c.word(i + k));
     let dotted = word(1) == Some("m") || (word(1) == Some(".") && word(2) == Some("m"));
     HOUR_ENDS.contains(&c.word(i)) || (matches!(c.word(i), "a" | "p") && dotted)
+}
+
+/// Whether `within`, `binnen` or `dentro de` stands right before the
+/// match. It makes a window of the length alone, so a move that is new
+/// beside the reading with two mentions gives way to it.
+pub(in crate::lang) fn after_within(c: &Ctx<'_>) -> bool {
+    matches!(head_words(c).as_slice(), [.., "within" | "binnen"] | [.., "dentro", "de"])
 }
 
 /// A point moved after or before another, which may be a day already
@@ -32,15 +39,16 @@ fn ends_an_hour(c: &Ctx<'_>, i: usize) -> bool {
 /// A head before the length is never left behind. `more than`, `less
 /// than`, Spanish `más de`, `menos de` and Dutch `meer dan`, `minder
 /// dan` (`langer`, `korter`) reach a moved point through their own
-/// rules, and `within` and `dentro de` make a window of the length
-/// alone, so right after one of them only the move that was
+/// rules, and `within`, `dentro de` and `binnen` make a window of the
+/// length alone, so right after one of them only the move that was
 /// always read is built here: whole days from a day with no time of day.
 /// Where the comparison rules build nothing (`less than 3 days and 2
 /// hours before christmas`, `less- than 3 hours after today`, `less than
 /// 3 hours before tomorrow at 9`) the length keeps its comparison and the
 /// point its bound. After any other head that ends in `than` (`no less
 /// than`, `fewer than`) a move from a day at a clock is built too, for
-/// the rule of that head to bound.
+/// the rule of that head to bound. Dutch has no such rule after `niet
+/// minder dan`, so there the head stands alone as `minder dan` does.
 ///
 /// The same holds before one of the range connectors `to`: in `3 hours
 /// after 5pm to 7pm` and `3 hours after tomorrow at 9 to 5pm` the point
@@ -63,8 +71,7 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
             | [.., "meer" | "langer" | "minder" | "korter", "dan"]
     );
     let than = bare || matches!(lead.as_slice(), [.., "than"]);
-    let alone = matches!(lead.as_slice(), [.., "within"] | [.., "dentro", "de"])
-        || (bare && !matches!(lead.as_slice(), ["no" | "not" | "niet", _, _]));
+    let alone = after_within(c) || (bare && !matches!(lead.as_slice(), ["no" | "not", _, _]));
     let left_behind = if alone { !always } else { than && !dated };
     // The full stop of `9 p.m.` does not hide the connector after it.
     let dot = c.after().is_some_and(|i| c.word(i) == "." && i + 1 < c.lexed.len());
