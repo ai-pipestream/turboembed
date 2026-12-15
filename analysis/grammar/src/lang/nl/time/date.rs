@@ -165,6 +165,18 @@ fn b_decade(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_decade(&v[v.len() - 1..], c)
 }
 
+/// `het decennium 1990`, `decennium van 00`: four digits, or the written
+/// `00`, which is never a count. Other digits stay a count, as Spanish two
+/// digits after `de` do: `een decennium van 10 jaar`.
+fn b_decennium_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let year = v.last()?;
+    match dig_len(year) {
+        4 => en::b_decade(&[*year], c),
+        2 if term(year).0 == 0 => en::b_decade(&[*year], c),
+        _ => None,
+    }
+}
+
 /// `het decennium van de jaren 90`: the noun before a decade named
 /// another way; any other period after it is refused.
 fn b_decennium_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -380,8 +392,13 @@ pub(super) static RULES: &[Rule] = &[
     rr("period_decade_apos_de", PERIOD, &[word("de"), word("jaren"), word("'"), glued(DIG)], b_decade),
     rr("period_decade_spelled", PERIOD, &[word("jaren"), node(INT)], b_decade_spelled),
     rr("period_decade_spelled_de", PERIOD, &[word("de"), word("jaren"), node(INT)], b_decade_spelled),
-    rr("period_decennium", PERIOD, &[word("decennium"), opt_word("van"), node(DIG)], b_decade),
-    rr("period_decennium_het", PERIOD, &[word("het"), word("decennium"), opt_word("van"), node(DIG)], b_decade),
+    rr("period_decennium", PERIOD, &[word("decennium"), opt_word("van"), node(DIG)], b_decennium_digits),
+    rr(
+        "period_decennium_het",
+        PERIOD,
+        &[word("het"), word("decennium"), opt_word("van"), node(DIG)],
+        b_decennium_digits,
+    ),
     rr("period_decennium_of", PERIOD, &[word("decennium"), word("van"), node(PERIOD)], b_decennium_of),
     rr("period_decennium_of_het", PERIOD, &[word("het"), word("decennium"), word("van"), node(PERIOD)], b_decennium_of),
     rr("period_nth_week", PERIOD, &[node(ORD), word("week"), word("van"), node(PERIOD)], en::b_nth_week),
