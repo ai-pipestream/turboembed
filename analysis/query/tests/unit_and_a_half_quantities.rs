@@ -108,6 +108,7 @@ fn a_quantity_with_a_half_after_its_unit_is_not_cut() {
             ("3 meters and a half in the box", "meters", "half"),
             ("3 meter en een half in de tuin", "meter", "half"),
             ("3 km y medio o más", "km", "medio"),
+            ("3 meters and a half all told", "meters", "half"),
             // Nor is a unit word after a comma the half's.
             ("3 meters and a half, liter bottles", "meters", "half"),
             ("3 km y medio, litro", "km", "medio"),
@@ -145,6 +146,8 @@ fn a_quantity_before_another_half_keeps_its_unit() {
             ("3 km y medio litro", "3 km"),
             ("3 km y media libra", "3 km"),
             ("3 meter en een half liter", "3 meter"),
+            // A unit word that is also a common word stands after the half.
+            ("3 meters and a half cup", "3 meters"),
             // A length of time the unit words do not list.
             ("2 miles and a half fortnight", "2 miles"),
             // An article of the other language makes no half phrase.
