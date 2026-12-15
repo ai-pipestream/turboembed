@@ -73,6 +73,11 @@ const QUERIES: &[&str] = &[
     "We liggen 1,5 week voor\nMorgen beginnen we.",
     "1.5 weeks after the day\nafter tomorrow",
     "1,5 week na\nde maandag",
+    "1.5 business\ndays after today",
+    "1,5 días\nhábiles después de hoy",
+    "½\nmonths after today",
+    "1½\nmonths after today",
+    "in 1 month\nand a half",
 ];
 
 /// Each query reads as its twin with the line break as a space, in every

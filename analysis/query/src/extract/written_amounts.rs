@@ -110,6 +110,14 @@ fn vulgar_before(text: &str) -> Option<usize> {
     (is_vulgar(c) && !paragraph_break_in(&text[mark.len()..])).then_some(at)
 }
 
+#[test]
+fn a_fraction_symbol_before_a_paragraph_break_is_no_amount() {
+    assert_eq!(vulgar_before("1 ½ "), Some(2));
+    assert_eq!(vulgar_before("1 ½\n"), Some(2));
+    assert_eq!(vulgar_before("1 ½\n\n"), None);
+    assert_eq!(vulgar_before("1 ½\u{2029}"), None);
+}
+
 /// Whitespace, at least one character, with no paragraph break.
 fn is_space(gap: &str) -> bool {
     !gap.is_empty() && joins_words(gap)
@@ -233,22 +241,18 @@ fn is_unit_start(lower: &str) -> bool {
     super::refused_shifts::is_unit(lower) || matches!(lower, "business" | "working")
 }
 
-/// A denominator, the fraction of a mixed number, or the unit alone, with
-/// no paragraph break before it.
+/// A denominator, the fraction of a mixed number, or the unit alone. The
+/// amount reader then refuses a paragraph break before it.
 fn may_start_inside(src: &str, filter: &QueryFilter) -> bool {
-    let head = &src[..filter.span.start as usize];
-    let before = head.trim_end();
+    let before = src[..filter.span.start as usize].trim_end();
     before.ends_with(|c: char| c == '/' || c.is_ascii_digit() || is_vulgar(c))
-        && !paragraph_break_in(&head[before.len()..])
 }
 
 /// Check for a joining word before collecting the source spans.
 fn may_end_inside(src: &str, filter: &QueryFilter) -> bool {
-    let rest = &src[filter.span.end as usize..];
-    let after = rest.trim_start();
+    let after = src[filter.span.end as usize..].trim_start();
     let link = after.split(char::is_whitespace).next().unwrap_or_default();
     ["and", "y", "en"].iter().any(|w| link.eq_ignore_ascii_case(w))
-        && !paragraph_break_in(&rest[..rest.len() - after.len()])
 }
 
 /// A shorter reading can end at the unit, as in `in 1 month` when the

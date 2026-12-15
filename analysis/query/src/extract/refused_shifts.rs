@@ -60,10 +60,11 @@ fn outer_relation(src: &str, toks: &[Span], inner: usize) -> Option<usize> {
     (connected && with_lowercase(word(outer), is_relation)).then_some(outer)
 }
 
-/// As `joins_words`, and a comma or a dash still joins: a sentence or
-/// paragraph break does not.
+/// Whether `gap` holds only whitespace, commas and dashes, so no sentence
+/// ends in it. One line break is part of a phrase, as in a grammar
+/// mention; `phrase_before` and `joins_parts` refuse a paragraph break.
 fn joins_phrase(gap: &str) -> bool {
-    gap.chars().all(|c| c.is_whitespace() || c == ',' || turbo_unicode::props::dash(c)) && !paragraph_break_in(gap)
+    gap.chars().all(|c| c.is_whitespace() || c == ',' || turbo_unicode::props::dash(c))
 }
 
 /// A conjunction joins two parts of a length only if the words
@@ -241,8 +242,9 @@ fn phrase_before(src: &str, toks: &[Span], start: u32, present: bool) -> Option<
     // a day in phrases like `2.5 hours after today`.
     let clock = present || is(relation, |w| w == "ago");
     let length = fractional_length_before(src, toks, unit, unit != last, clock)?;
-    // A comparison in the paragraph before is no part of the phrase, but
-    // the length on its own may still be refused.
+    // No paragraph break sits inside the phrase. A comparison in the
+    // paragraph before is no part of it, but the length on its own may
+    // still be refused.
     let in_paragraph = |first: &u32| !paragraph_break_in(&src[*first as usize..start as usize]);
     let bare = || ((clock || is(unit, is_day_unit)) && is(relation, has_bare_rule)).then_some(length.start);
     comparison_before(src, toks, length.first, relation).filter(in_paragraph).or_else(|| bare().filter(in_paragraph))
@@ -281,12 +283,13 @@ fn fractional_length_before(
         if with_lowercase(text, is_joining_word) && !joins_parts(src, toks, k) { "" } else { text }
     };
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(word(k), f);
-    // The words of one part sit in one sentence and paragraph: in
-    // `version 1.5. Months after today` the amount ends a sentence, so it
-    // is no length of the unit after it.
+    // The words of one part sit in one sentence: in `version 1.5. Months
+    // after today` the amount ends a sentence, so it is no length of the
+    // unit after it.
     let inline_after = |k: usize| {
-        let gap = &src[toks[k].end as usize..toks[k + 1].start as usize];
-        gap.chars().all(|c| c.is_whitespace() || turbo_unicode::props::dash(c)) && !paragraph_break_in(gap)
+        src[toks[k].end as usize..toks[k + 1].start as usize]
+            .chars()
+            .all(|c| c.is_whitespace() || turbo_unicode::props::dash(c))
     };
     let mut fraction = false;
     loop {
@@ -325,9 +328,9 @@ fn fractional_length_before(
     }
 }
 
-/// A length can be followed by its relation or by another part with no
-/// paragraph break between: `1,5 week na vandaag`, `2 días y 1,5 meses
-/// después de hoy`.
+/// A length can be followed by its relation or by another part: `1,5 week
+/// na vandaag`, `2 días y 1,5 meses después de hoy`. `phrase_before` then
+/// refuses a paragraph break between them.
 fn may_precede_relation(src: &str, filter: &QueryFilter) -> bool {
     let slash_date = match &filter.kind {
         FilterKind::Temporal(t) if t.kind == TimeKind::Duration => false,
@@ -336,11 +339,8 @@ fn may_precede_relation(src: &str, filter: &QueryFilter) -> bool {
         FilterKind::Temporal(t) if filter.surface.contains('/') && is_plain_day(filter, t) => true,
         _ => return false,
     };
-    let rest = &src[filter.span.end as usize..];
-    let after = rest.trim_start_matches(|c: char| c.is_whitespace() || c == ',' || turbo_unicode::props::dash(c));
-    if paragraph_break_in(&rest[..rest.len() - after.len()]) {
-        return false;
-    }
+    let after = src[filter.span.end as usize..]
+        .trim_start_matches(|c: char| c.is_whitespace() || c == ',' || turbo_unicode::props::dash(c));
     let word = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
     with_lowercase(word, |w| if slash_date { is_part_word(w) } else { has_bare_rule(w) || is_joining_word(w) })
 }
