@@ -15,8 +15,9 @@ use crate::lang::en::time::date::{month_of, unit_grain};
 use crate::lang::en::time::duration::{duration_of, length};
 use crate::lang::en::time::lexicon::rel;
 use crate::lang::en::time::{
-    AMOUNT, BARE, CLOCK, DATE, DPOINT, DT, DTP, DUR, HOL, LRANGE, MDAY, MODED, MONTH, MONTHD, PARTD, PERIOD, RANGE,
-    RELW, TO, TPOINT, TRANGE, UNIT, YEAR, any_point, clock_of, date_of, emit, plain, r, term, tval, year_ref,
+    AMOUNT, BARE, CLOCK, CLOCK_WORKING_DUR, DATE, DPOINT, DT, DTP, DUR, HOL, LRANGE, MDAY, MODED, MONTH, MONTHD, PARTD,
+    PERIOD, RANGE, RELW, TO, TPOINT, TRANGE, UNIT, YEAR, any_point, clock_of, date_of, emit, plain, r, term, tval,
+    year_ref,
 };
 
 mod bounds;
@@ -25,6 +26,7 @@ pub(in crate::lang) use bounds::{
 };
 
 mod clocks;
+use clocks::b_clock_working_dur;
 pub(in crate::lang) use clocks::{
     b_date_trange, b_for_from_clock, b_from_clock_for, b_lrange, b_trange, b_trange_date, clock_length, clock_range,
     clocks, day_and_part, stands,
@@ -38,7 +40,7 @@ pub(in crate::lang) use modifiers::{
     b_since_after, b_start, b_until, b_until_period, b_within, b_within_clock_working_days, b_within_unit_dur,
     direction, next, signed_bound, this_period,
 };
-use modifiers::{b_later_than, b_no_later_than};
+use modifiers::{b_for_clock, b_later_than, b_no_later_than};
 
 mod rules;
 pub(super) use rules::RULES;

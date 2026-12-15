@@ -79,6 +79,89 @@ fn a_relation_before_an_article_and_a_relative_period_keeps_its_bound() {
     assert!(misses.is_empty(), "\n{}", misses.join("\n"));
 }
 
+/// The article rules answer to the same context guards as the bare rules:
+/// `terug tot` is "dates back to", not a deadline, and `vanaf` after a
+/// duration or before an amount cue like `per` is no lower bound. So
+/// `Dit dateert terug tot het vorige jaar` reads like `Dit dateert terug
+/// tot vorig jaar`, `3 minuten vanaf de vorige week` like
+/// `3 minuten vanaf vorige week`, and `prijzen vanaf het vorige jaar per
+/// maand` like `prijzen vanaf vorig jaar per maand`, while the plain
+/// article forms keep their relation.
+#[test]
+fn article_rules_answer_to_the_bare_rules_context_guards() {
+    use QueryComparisonOp::{Eq, Gte, Lt, Range};
+    use Relation::{After, Since, Until};
+    let nl = analyzer("nl");
+    let cases: &[Case] = &[
+        (
+            "Dit dateert terug tot vorig jaar",
+            "vorig jaar",
+            Range,
+            local("2025-01-01T00:00"),
+            local("2026-01-01T00:00"),
+            Relation::None,
+        ),
+        (
+            "Dit dateert terug tot het vorige jaar",
+            "vorige jaar",
+            Range,
+            local("2025-01-01T00:00"),
+            local("2026-01-01T00:00"),
+            Relation::None,
+        ),
+        (
+            "Dit gaat terug tot vorige week",
+            "vorige week",
+            Range,
+            local("2026-07-06T00:00"),
+            local("2026-07-13T00:00"),
+            Relation::None,
+        ),
+        (
+            "Dit gaat terug tot de vorige week",
+            "vorige week",
+            Range,
+            local("2026-07-06T00:00"),
+            local("2026-07-13T00:00"),
+            Relation::None,
+        ),
+        ("sinds het vorige jaar", "sinds het vorige jaar", Gte, local("2025-01-01T00:00"), None, Since),
+        ("vanaf het vorige jaar", "vanaf het vorige jaar", Gte, local("2025-01-01T00:00"), None, Since),
+        ("na het vorige jaar", "na het vorige jaar", Gte, local("2026-01-01T00:00"), None, After),
+        ("tot het vorige jaar", "tot het vorige jaar", Lt, None, local("2026-01-01T00:00"), Until),
+    ];
+    let misses: Vec<String> = cases
+        .iter()
+        .filter_map(|&(query, surface, op, start, end, relation)| {
+            let got = rows(&nl, query);
+            let want = vec![(surface.to_owned(), op, start, end, relation)];
+            (got != want).then(|| format!("{query:?}: got {got:?}, want {want:?}"))
+        })
+        .collect();
+    assert!(misses.is_empty(), "\n{}", misses.join("\n"));
+
+    // `vanaf` after a duration or before `per` stays free, with or
+    // without the article.
+    for (query, week) in
+        [("3 minuten vanaf vorige week", "vorige week"), ("3 minuten vanaf de vorige week", "vorige week")]
+    {
+        let got = rows(&nl, query);
+        let want = vec![
+            ("3 minuten".to_owned(), Eq, None, None, Relation::None),
+            (week.to_owned(), Range, local("2026-07-06T00:00"), local("2026-07-13T00:00"), Relation::None),
+        ];
+        assert_eq!(got, want, "{query:?}");
+    }
+    for (query, year) in [
+        ("prijzen vanaf vorig jaar per maand", "vorig jaar"),
+        ("prijzen vanaf het vorige jaar per maand", "vorige jaar"),
+    ] {
+        let got = rows(&nl, query);
+        let want = vec![(year.to_owned(), Range, local("2025-01-01T00:00"), local("2026-01-01T00:00"), Relation::None)];
+        assert_eq!(got, want, "{query:?}");
+    }
+}
+
 /// The article changes nothing about the bound: `sinds de vorige week` is
 /// `sinds vorige week`, `since last week` and `desde la semana pasada`.
 #[test]

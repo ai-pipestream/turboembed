@@ -329,10 +329,10 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
             !matches!(before, Some("plan" | "meeting" | "boeking" | "reservering" | "afspraak"))
                 || matches!(ctx.word(ctx.start + 1), "dec" | "volgende")
         }
-        "moded_from" | "moded_from_hour" | "opening_hours" => {
+        "moded_from" | "moded_from_de" | "moded_from_het" | "moded_from_hour" | "opening_hours" => {
             not_amount && !matches!(before, Some("minuut" | "minuten" | "min" | "seconde" | "seconden" | "sec"))
         }
-        "moded_until" => before != Some("terug"),
+        "moded_until" | "moded_until_de" | "moded_until_het" => before != Some("terug"),
         "moded_the_start" => before != Some("aan"),
         "dt_clock_date" => !(ctx.word(ctx.start) == "om" && ctx.word(ctx.end - 1) == "vandaag"),
         // A meal alone is no time: `lunch eten`.
