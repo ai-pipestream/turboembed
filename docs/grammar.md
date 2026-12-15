@@ -468,10 +468,11 @@ where they choose a reading:
   `end of tomorrow` is its last second, with second grain, so a query
   filter for it covers that one second (`TimeAnnotator` version 15).
 - `TimeAnnotator::with_inclusive_end_day` includes the final named day,
-  numbered week, calendar month or year. Query filters use the following
-  midnight as the exclusive end and measure the duration between the
-  numeric bounds. The TIMEX names the endpoints. For example, `monday to
-  friday` includes Friday and `from may to july` ends on August 1.
+  numbered week, calendar month, quarter, half or year. Query filters use
+  the following midnight as the exclusive end and measure the duration
+  between the numeric bounds. The TIMEX names the endpoints. For example,
+  `monday to friday` includes Friday, `from may to july` ends on August 1
+  and `from Q1 2020 to Q2 2020` ends on 2020-07-01.
   Explicit boundaries (`to the start of july`) and ranges stated as a
   duration keep their resolved bounds.
 - A relative period that is the upper bound of a query range takes in the
@@ -516,6 +517,13 @@ where they choose a reading:
   A move in hours, minutes or seconds is no day bound. In a Spanish
   query, a cue after `<número> <unidad>` moves that duration, so it does
   not split a range before it the way a cue after a day range does.
+- A counted range of whole days, weeks, months or years moved forward
+  from a day runs from the day the lower count lands on to the end of
+  the day the upper count lands on: `3 to 5 days from today`, `between 3
+  and 5 days after christmas`, `de 3 a 5 días después de hoy` and `entre
+  3 y 5 días a partir de hoy`. With today 2026-07-14, `3 to 5 days from
+  today` is 2026-07-17 to the end of 2026-07-19. Counts in hours, a
+  fraction or a lower count above the upper form no such range.
 - The end of a day reached by a move is that day's last second, with
   second grain: `end of 3 days from today`, `end of 2 weeks from
   today`, `end of the day 3 days from today` and `3 days from the end
@@ -771,6 +779,10 @@ readings of their own are Dutch:
   `rond 11 uur` keeps the approximate modifier and the hour from 11:00
   up to 12:00. The explicit direction in `na rond 11 uur` sets a strict
   lower bound at 11:00.
+  Each bound of `.. tot ..`, `van .. tot ..` and `tussen .. en ..` may
+  take `de` or `het` before a relative period: `van de vorige week tot de
+  volgende week` and `de vorige week tot de volgende week` are one range
+  each, as without the articles.
 
 Like the English and Spanish keeps, the Dutch context checks drop a
 candidate that spans a web-address chunk the lexer skipped, so
