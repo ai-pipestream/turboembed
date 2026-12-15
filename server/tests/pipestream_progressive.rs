@@ -18,6 +18,8 @@ mod round4;
 mod round5;
 #[path = "pipestream_progressive/round6.rs"]
 mod round6;
+#[path = "pipestream_progressive/table_sentences.rs"]
+mod table_sentences;
 
 use std::time::Instant;
 

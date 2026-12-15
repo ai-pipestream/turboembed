@@ -4,6 +4,7 @@
 //! [`Boilerplate<Structure>`]), with bidirectional [`ViewId::SOURCE`] item
 //! provenance location backed by [`OffsetTable`].
 
+mod cell_page;
 mod convert;
 mod convert_graph;
 mod convert_kv;

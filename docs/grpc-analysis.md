@@ -793,6 +793,11 @@ under annotator `turbo:pipestream-seed`:
 When a named profile (such as `default-v1`, `retrieval-v1`, `minimal-v1`,
 or `annotate-v1`) runs over a seeded document, `turbo-structure:blocks` is
 omitted automatically so the upstream `turbo:structure` layer is preserved.
+When a normalizer runs before `turbo-sentdetect:rules` over a document
+that arrives with table rows (a seeded or initial `turbo:tables` layer),
+rule sentences also end at every table start, row
+start and table end, so no sentence crosses a row; prose outside tables
+keeps its sentences, including lines that wrap.
 When the upstream payload carries a non-empty
 `ai.pipestream.document.v1.ParseIdentity` and
 `AnalyzePipelineRequest.binding` is unset, the server derives
@@ -808,7 +813,10 @@ non-finite or inverted bounding boxes, bottom-left boxes without a positive
 declared page height, `page_no` below 1, invalid `charspan` bounds,
 one item's boxes mixing entries with and without `charspan`, boxed
 `charspan` ranges on one item that overlap, a table cell
-bbox with no page declared on its table, row or referenced item, a grid
+bbox with no page declared on its table, row or referenced item, a table
+cell bbox whose row, table and referenced item declare different pages
+(the row's page, else the referenced item's first page, else the table's
+first page, must be one every declaring level names), a grid
 repeat that differs from its spanning cell, unsupported provenance locators (`byte_range`, `grid`, `line_range`),
 inverted media time ranges, or corrupt protobuf wire bytes) refuse the call before
 streaming with `TURBO_E_INVALID_ARGUMENT` naming field 21 and the offending

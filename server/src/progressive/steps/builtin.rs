@@ -8,7 +8,7 @@ use turbo_analysis::analyzer::Builder;
 use turbo_analysis::{Bound, Document};
 use turbo_analysis_layers::Tables;
 use turbo_geo::{BundledGazetteer, NameAnnotator, NameFinder};
-use turbo_sentdetect::{LineBreaks, NewlineDetector, RuleSentenceDetector};
+use turbo_sentdetect::{NewlineDetector, RuleSentenceDetector};
 use turbo_structure::{StructureAnnotator, Syntax};
 use turbo_tokenize::uax29::UntypedWordTokenizer;
 
@@ -16,6 +16,7 @@ use super::super::normalize::{
     NormalizedNameStep, NormalizedSourceStep, NormalizedStructureProjectStep, NormalizedTokensStep,
 };
 use super::norm::NormState;
+use super::table_sentences::TableRowSentencesStep;
 use super::{bad, heads, is_structure_blocks_step};
 use crate::api::Failure;
 
@@ -78,11 +79,13 @@ pub(super) fn add_builtin_text_step(builder: Builder, name: &str, cx: &BuiltinTe
             })
         }
         "turbo-sentdetect:rules" | "turbo:sentences" => {
-            let mut ann = RuleSentenceDetector::new("en");
-            if norms.cased_norm_view.is_some() && cx.initial_doc.get::<Tables>().is_some_and(|t| !t.rows.is_empty()) {
-                ann.splitter = ann.splitter.with_line_breaks(LineBreaks::Sentence);
-            }
-            if let Some(nv) = norms.cased_norm_view {
+            let ann = RuleSentenceDetector::new("en");
+            let seeded_rows = cx.initial_doc.get::<Tables>().is_some_and(|t| !t.rows.is_empty());
+            if let Some(nv) = norms.cased_norm_view
+                && seeded_rows
+            {
+                builder.step(TableRowSentencesStep { detector: ann, norm_view: nv })
+            } else if let Some(nv) = norms.cased_norm_view {
                 builder.step(NormalizedSourceStep { annotator: ann, norm_view: nv, _marker: PhantomData })
             } else {
                 builder.add(ann)

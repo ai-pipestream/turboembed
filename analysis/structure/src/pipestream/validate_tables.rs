@@ -1,17 +1,19 @@
 //! Single-pass table grid validation, document-wide cell-budget accounting,
 //! spanned-cell deduplication, and unplaced-cell resolution for `TableData`.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use turbo_analysis_layers::ColumnAlign;
 
 use super::PipestreamError;
+use super::cell_page::{CellPageSources, cell_bbox_page};
 use super::convert_tables::trim_ws;
 use super::types::{Alignment, BoundingBox, ProvenanceItem, RawDocument, RawTableCell, TableData};
 use super::validate::{
     MAX_DOCUMENT_TABLE_CELLS, MAX_SYNTHETIC_TABLE_CELLS, MAX_TABLE_CELLS, RefTarget, ValidationIndex, bad,
     claim_table_cell_target, resolve_item_ref, validate_bbox, validate_prov,
 };
+use super::validate_cells::cell_spans;
 
 #[derive(Default)]
 pub(super) struct TableBudget {
@@ -67,76 +69,6 @@ pub(super) fn map_align(a: Alignment) -> Option<ColumnAlign> {
 
 pub(super) fn first_prov_page(prov: &[ProvenanceItem]) -> Option<i32> {
     prov.iter().find(|p| p.has_page_no && p.page_no >= 1).map(|p| p.page_no)
-}
-
-/// A cell bbox sits on the page its row, its table or the item it references
-/// declares. A page inherited from an ancestor is a guess, so a cell bbox
-/// with no declared page is refused rather than placed on that guess.
-pub(super) fn grounded_cell_page(self_ref: &str, page: Option<i32>) -> Result<i32, PipestreamError> {
-    page.ok_or_else(|| {
-        bad(self_ref, "table cell bbox has no page: declare page_no on the table, its row or the referenced item")
-    })
-}
-
-fn first_target_page(doc: &RawDocument, target: RefTarget, active: &mut BTreeSet<RefTarget>) -> Option<i32> {
-    if !active.insert(target) || active.len() > 128 {
-        active.remove(&target);
-        return None;
-    }
-    let found = match target {
-        RefTarget::Text(i) => doc.texts[i].variant.as_ref().and_then(|v| {
-            let base = v.base();
-            first_prov_page(&base.prov).or_else(|| {
-                base.children
-                    .iter()
-                    .filter_map(|c| resolve_item_ref(doc, &base.self_ref, c).ok())
-                    .find_map(|ct| first_target_page(doc, ct, active))
-            })
-        }),
-        RefTarget::Group(i) => doc.groups[i]
-            .children
-            .iter()
-            .filter_map(|c| resolve_item_ref(doc, &doc.groups[i].self_ref, c).ok())
-            .find_map(|ct| first_target_page(doc, ct, active)),
-        _ => None,
-    };
-    active.remove(&target);
-    found
-}
-
-fn resolve_span_dim(
-    self_ref: &str,
-    axis: &str,
-    start: i32,
-    raw_span: i32,
-    has_span: bool,
-    end: i32,
-    has_end: bool,
-) -> Result<u8, PipestreamError> {
-    let span_i32 = match (has_span, has_end) {
-        (true, true) => {
-            if end - start != raw_span {
-                return Err(bad(self_ref, format!("inconsistent {axis}_span {raw_span} vs start {start}..end {end}")));
-            }
-            raw_span
-        }
-        (true, false) => raw_span,
-        (false, true) => end - start,
-        (false, false) => 1,
-    };
-    if !(1..=255).contains(&span_i32) {
-        return Err(bad(self_ref, format!("invalid table cell {axis}_span {span_i32} (expected 1..=255)")));
-    }
-    Ok(span_i32 as u8)
-}
-
-/// Resolves a cell's `(row_span, col_span)` from its declared spans and end offsets.
-fn cell_spans(self_ref: &str, raw: &RawTableCell) -> Result<(u8, u8), PipestreamError> {
-    let (sr, sc) = (raw.start_row_offset_idx, raw.start_col_offset_idx);
-    Ok((
-        resolve_span_dim(self_ref, "row", sr, raw.row_span, raw.has_row_span, raw.end_row_offset_idx, raw.has_end_row)?,
-        resolve_span_dim(self_ref, "col", sc, raw.col_span, raw.has_col_span, raw.end_col_offset_idx, raw.has_end_col)?,
-    ))
 }
 
 /// Pre-scans every declared table and picture tabular chart in `doc` so
@@ -203,17 +135,22 @@ struct TablePlaceCx<'a> {
     self_ref: &'a str,
     owner_target: RefTarget,
     data: &'a TableData,
-    owner_page: Option<i32>,
+    owner_prov: &'a [ProvenanceItem],
     index: &'a ValidationIndex,
 }
 
 impl TablePlaceCx<'_> {
-    fn row_page(self, row: usize) -> Option<i32> {
-        self.data
-            .row_prov
-            .get(row)
-            .and_then(|p| (p.has_page_no && p.page_no >= 1).then_some(p.page_no))
-            .or(self.owner_page)
+    /// Checks a cell bbox against the page its row, table or referenced
+    /// item declares (see [`cell_bbox_page`]).
+    fn check_cell_bbox(
+        self,
+        row: Option<usize>,
+        target: Option<(RefTarget, &str)>,
+        bbox: &BoundingBox,
+    ) -> Result<(), PipestreamError> {
+        let src = CellPageSources { row, data: self.data, table_prov: self.owner_prov, target };
+        let page = cell_bbox_page(self.doc, self.self_ref, src)?;
+        validate_bbox(&self.doc.pages, self.self_ref, Some(page), bbox)
     }
 }
 
@@ -271,7 +208,7 @@ fn place_raw_cell(
     refs: &mut BTreeMap<RefTarget, String>,
     claimed: &mut HashSet<RefTarget>,
 ) -> Result<(), PipestreamError> {
-    let TablePlaceCx { doc, self_ref, data, .. } = cx;
+    let TablePlaceCx { self_ref, data, .. } = cx;
     let (nr, nc) = (data.num_rows as usize, data.num_cols as usize);
     let (mut sr, mut sc) = (raw.start_row_offset_idx, raw.start_col_offset_idx);
     if sr < 0 || sc < 0 {
@@ -303,9 +240,7 @@ fn place_raw_cell(
     }
     let (ref_str, ref_target, text, inline_override) = resolve_cell_ref_and_text(cx, raw, refs, claimed)?;
     if let Some(b) = &raw.bbox {
-        let page =
-            cx.row_page(sr_u).or_else(|| ref_target.and_then(|rt| first_target_page(doc, rt, &mut BTreeSet::new())));
-        validate_bbox(&doc.pages, self_ref, Some(grounded_cell_page(self_ref, page)?), b)?;
+        cx.check_cell_bbox(Some(sr_u), ref_target.zip(ref_str.as_deref()), b)?;
     }
     let cell_idx = grid.placed.len() as u32;
     for r in sr_u..sr_u + usize::from(r_span) {
@@ -503,10 +438,7 @@ fn resolve_unplaced_cells(
     for raw in &pcx.data.unplaced_cells {
         let (ref_str, ref_target, text, inline_override) = resolve_cell_ref_and_text(pcx, raw, refs, claimed)?;
         if let Some(b) = &raw.bbox {
-            let cell_page = pcx
-                .owner_page
-                .or_else(|| ref_target.and_then(|rt| first_target_page(pcx.doc, rt, &mut BTreeSet::new())));
-            validate_bbox(&pcx.doc.pages, pcx.self_ref, Some(grounded_cell_page(pcx.self_ref, cell_page)?), b)?;
+            pcx.check_cell_bbox(None, ref_target.zip(ref_str.as_deref()), b)?;
         }
         if !text.is_empty() {
             unplaced.push(UnplacedCell { text, bbox: raw.bbox.clone(), ref_str, ref_target, inline_override });
@@ -534,8 +466,7 @@ pub(super) fn resolve_table_data(
     let TableResolveSpec { self_ref, owner_target, owner_prov, data } = spec;
     let (num_rows, num_cols, slots, has_wire_cells) = validate_table_dims(self_ref, data, budget)?;
     validate_prov(&doc.pages, self_ref, &data.row_prov, None)?;
-    let owner_page = first_prov_page(owner_prov);
-    let pcx = TablePlaceCx { doc, self_ref, owner_target, data, owner_page, index };
+    let pcx = TablePlaceCx { doc, self_ref, owner_target, data, owner_prov, index };
     let mut refs = BTreeMap::new();
     let (placed, covered_bits) = if slots > 0 && has_wire_cells {
         resolve_placed_grid(pcx, slots, usize::from(num_cols), budget, &mut refs, claimed)?

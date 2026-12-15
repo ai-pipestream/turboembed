@@ -2,6 +2,7 @@
 //! ingestion, normalizer projection, table-aware DP chunking, and bidirectional
 //! `locate()` offset tests for `turbo_structure::pipestream`.
 
+mod cell_pages;
 mod charspan_overlap;
 mod declared_geometry;
 mod grid_and_cells;

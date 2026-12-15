@@ -7,6 +7,7 @@ use turbo_analysis::Span;
 use turbo_analysis_layers::{Block, BoilerplateKind, ColumnAlign, TableCell};
 
 use super::PipestreamError;
+use super::cell_page::{CellPageSources, cell_bbox_page};
 use super::convert::Builder;
 use super::locate::{CellCoord, MediaTimeRange, SeededItem};
 use super::prov::{
@@ -15,7 +16,7 @@ use super::prov::{
 };
 use super::types::{BoundingBox, DocItemLabel, ProvenanceItem, TableData};
 use super::validate::{RefTarget, resolve_item_ref, validate_bbox};
-use super::validate_tables::{PlacedCell, ResolvedTable, UnplacedCell, first_prov_page, grounded_cell_page, map_align};
+use super::validate_tables::{PlacedCell, ResolvedTable, UnplacedCell, first_prov_page, map_align};
 
 pub(super) struct LeafSpec<'a> {
     pub(super) self_ref: &'a str,
@@ -62,17 +63,23 @@ pub(super) struct TableEmit<'a> {
     pub(super) cx: WalkContext<'a>,
 }
 
+/// One table cell as [`resolve_cell_prov`] reads it.
+struct CellProvSpec<'a> {
+    bbox: Option<&'a BoundingBox>,
+    ref_str: Option<&'a str>,
+    ref_target: Option<RefTarget>,
+    inline_override: bool,
+}
+
 fn resolve_cell_prov(
     b: &Builder<'_>,
     self_ref: &str,
-    cell_bbox: Option<&BoundingBox>,
-    ref_target: Option<RefTarget>,
-    inline_override: bool,
-    fallback_page: Option<u32>,
+    cell: CellProvSpec<'_>,
+    pages: CellPageSources<'_>,
 ) -> Result<ResolvedProv, PipestreamError> {
-    if let Some(bb) = cell_bbox {
-        let pno = fallback_page.or_else(|| ref_target.and_then(|rt| resolve_cell_target_prov(b.doc, rt).page));
-        let page = grounded_cell_page(self_ref, pno.map(|p| p as i32))?;
+    let CellProvSpec { bbox, ref_str, ref_target, inline_override } = cell;
+    if let Some(bb) = bbox {
+        let page = cell_bbox_page(b.doc, self_ref, CellPageSources { target: ref_target.zip(ref_str), ..pages })?;
         validate_bbox(&b.doc.pages, self_ref, Some(page), bb)?;
         return Ok(ResolvedProv::single_box(normalize_bbox(&b.doc.pages, page as u32, bb)));
     }
@@ -92,7 +99,9 @@ struct GridRowCtx<'a> {
     label: &'static str,
     table_id: u32,
     row_block: usize,
-    row_page: Option<u32>,
+    row: u16,
+    data: &'a TableData,
+    owner_prov: &'a [ProvenanceItem],
     media_time: Option<&'a MediaTimeRange>,
     furniture: Option<BoilerplateKind>,
 }
@@ -108,14 +117,19 @@ fn emit_placed_cell(b: &mut Builder<'_>, rcx: GridRowCtx<'_>, cell: &PlacedCell)
     if !c_span.is_empty() {
         let _ = b.push_block(c_start, Block::TableCell, 0, Some(rcx.row_block), rcx.furniture);
         b.finish_last_block(c_end);
-        let c_prov = resolve_cell_prov(
-            b,
-            rcx.self_ref,
-            cell.bbox.as_ref(),
-            cell.ref_target,
-            cell.inline_override,
-            rcx.row_page,
-        )?;
+        let spec = CellProvSpec {
+            bbox: cell.bbox.as_ref(),
+            ref_str: cell.ref_str.as_deref(),
+            ref_target: cell.ref_target,
+            inline_override: cell.inline_override,
+        };
+        let pages = CellPageSources {
+            row: Some(usize::from(rcx.row)),
+            data: rcx.data,
+            table_prov: rcx.owner_prov,
+            target: None,
+        };
+        let c_prov = resolve_cell_prov(b, rcx.self_ref, spec, pages)?;
         record_prov_layout_boxes(&mut b.layout_boxes, rcx.self_ref, c_span, &cell.text, &cell.text, &c_prov)?;
         b.items.push(SeededItem {
             self_ref: cell.ref_str.clone().unwrap_or_else(|| rcx.self_ref.to_owned()),
@@ -188,7 +202,7 @@ fn emit_placed_grid(
     label: &'static str,
     data: &TableData,
     resolved: &ResolvedTable,
-    owner_page: Option<u32>,
+    owner_prov: &[ProvenanceItem],
     cx: WalkContext<'_>,
 ) -> Result<(), PipestreamError> {
     let (nr, nc) = (resolved.num_rows, resolved.num_cols);
@@ -210,17 +224,14 @@ fn emit_placed_grid(
         }
         let row_start = b.pos();
         let row_block = b.push_block(row_start, Block::TableRow, 0, Some(table_block), cx.furniture);
-        let row_page = data
-            .row_prov
-            .get(usize::from(r))
-            .and_then(|p| (p.has_page_no && p.page_no >= 1).then_some(p.page_no as u32))
-            .or(owner_page);
         let rcx = GridRowCtx {
             self_ref,
             label,
             table_id,
             row_block,
-            row_page,
+            row: r,
+            data,
+            owner_prov,
             media_time: cx.media_time,
             furniture: cx.furniture,
         };
@@ -266,12 +277,17 @@ fn emit_unplaced_cells(
     self_ref: &str,
     label: &'static str,
     unplaced: &[UnplacedCell],
-    owner_page: Option<u32>,
+    pages: CellPageSources<'_>,
     cx: WalkContext<'_>,
 ) -> Result<(), PipestreamError> {
     for ucell in unplaced {
-        let u_prov =
-            resolve_cell_prov(b, self_ref, ucell.bbox.as_ref(), ucell.ref_target, ucell.inline_override, owner_page)?;
+        let spec = CellProvSpec {
+            bbox: ucell.bbox.as_ref(),
+            ref_str: ucell.ref_str.as_deref(),
+            ref_target: ucell.ref_target,
+            inline_override: ucell.inline_override,
+        };
+        let u_prov = resolve_cell_prov(b, self_ref, spec, pages)?;
         let item_ref = ucell.ref_str.as_deref().unwrap_or(self_ref);
         let _ = b.emit_leaf_block(
             LeafSpec {
@@ -340,8 +356,8 @@ pub(super) fn emit_resolved_table(
     spec: TableEmit<'_>,
 ) -> Result<BTreeSet<RefTarget>, PipestreamError> {
     let TableEmit { self_ref, label, data, resolved, owner_prov, cx } = spec;
-    // Cells take only the table's own page; the walk context page is for
-    // the attachments walked below, never a cell bbox's frame.
+    // Cell bboxes take their page from `cell_page`; the walk context page
+    // is for the attachments walked below, never a cell bbox's frame.
     let owner_page = first_prov_page(owner_prov).map(|p| p as u32);
 
     let mut visited_refs = BTreeSet::new();
@@ -350,9 +366,10 @@ pub(super) fn emit_resolved_table(
         visited_refs.insert(target);
     }
     if !resolved.placed.is_empty() {
-        emit_placed_grid(b, self_ref, label, data, &resolved, owner_page, cx)?;
+        emit_placed_grid(b, self_ref, label, data, &resolved, owner_prov, cx)?;
     }
-    emit_unplaced_cells(b, self_ref, label, &resolved.unplaced, owner_page, cx)?;
+    let unplaced_pages = CellPageSources { row: None, data, table_prov: owner_prov, target: None };
+    emit_unplaced_cells(b, self_ref, label, &resolved.unplaced, unplaced_pages, cx)?;
     let attach_cx = WalkContext { page: owner_page.or(cx.page), ..cx };
     for &target in &visited_refs {
         b.walk_cell_subtree_attachments(target, attach_cx, None)?;

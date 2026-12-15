@@ -12,6 +12,7 @@ mod norm;
 mod query;
 mod relations;
 mod rule_entities;
+mod table_sentences;
 
 pub(super) use norm::is_normalizer_step;
 

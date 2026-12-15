@@ -1,12 +1,13 @@
-//! Rich `TableCell.ref` ownership claiming and `GraphData` (`GraphCell.item_ref`
-//! and `GraphLink`) validation for `ai.pipestream.document.v1.Document`.
+//! Rich `TableCell.ref` ownership claiming, table cell span resolution, and
+//! `GraphData` (`GraphCell.item_ref` and `GraphLink`) validation for
+//! `ai.pipestream.document.v1.Document`.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::PipestreamError;
 use super::convert_tables::trim_ws;
 use super::prov::effective_text_and_orig;
-use super::types::{GraphData, RawDocument};
+use super::types::{GraphData, RawDocument, RawTableCell};
 use super::validate::{
     RefTarget, ValidationIndex, bad, parent_of, ref_name, resolve_item_ref, resolve_ref, validate_prov,
 };
@@ -239,4 +240,39 @@ pub(super) fn validate_graph(
         }
     }
     Ok(())
+}
+
+fn resolve_span_dim(
+    self_ref: &str,
+    axis: &str,
+    start: i32,
+    raw_span: i32,
+    has_span: bool,
+    end: i32,
+    has_end: bool,
+) -> Result<u8, PipestreamError> {
+    let span_i32 = match (has_span, has_end) {
+        (true, true) => {
+            if end - start != raw_span {
+                return Err(bad(self_ref, format!("inconsistent {axis}_span {raw_span} vs start {start}..end {end}")));
+            }
+            raw_span
+        }
+        (true, false) => raw_span,
+        (false, true) => end - start,
+        (false, false) => 1,
+    };
+    if !(1..=255).contains(&span_i32) {
+        return Err(bad(self_ref, format!("invalid table cell {axis}_span {span_i32} (expected 1..=255)")));
+    }
+    Ok(span_i32 as u8)
+}
+
+/// Resolves a cell's `(row_span, col_span)` from its declared spans and end offsets.
+pub(super) fn cell_spans(self_ref: &str, raw: &RawTableCell) -> Result<(u8, u8), PipestreamError> {
+    let (sr, sc) = (raw.start_row_offset_idx, raw.start_col_offset_idx);
+    Ok((
+        resolve_span_dim(self_ref, "row", sr, raw.row_span, raw.has_row_span, raw.end_row_offset_idx, raw.has_end_row)?,
+        resolve_span_dim(self_ref, "col", sc, raw.col_span, raw.has_col_span, raw.end_col_offset_idx, raw.has_end_col)?,
+    ))
 }
