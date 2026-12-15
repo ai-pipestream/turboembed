@@ -95,9 +95,28 @@ fn a_capital_t_before_metric_is_a_tonne() {
 
 #[test]
 fn a_capital_t_before_metric_is_no_trillion() {
-    for (lang, grammar) in [("it", &ITALIAN_UNITS as &dyn Grammar), ("pt", &PORTUGUESE_UNITS)] {
-        for text in ["5 T. metrica", "5 T metrica", "5 T.metrica"] {
+    let grammars: [(&str, &dyn Grammar, &str); 3] =
+        [("es", &SPANISH_UNITS, "métricas"), ("it", &ITALIAN_UNITS, "metriche"), ("pt", &PORTUGUESE_UNITS, "métricas")];
+    for (lang, grammar, plural) in grammars {
+        for text in ["5 T. metrica", "5 T metrica", "5 T.metrica", "5 T. métrica", "5 T métrica", "5 T.métrica"] {
             assert_eq!(found(grammar, text, Output::Number), ["5 = 5"], "{lang}: {text}");
+        }
+        for text in [format!("5 T. {plural}"), format!("5 T {plural}")] {
+            assert_eq!(found(grammar, &text, Output::Number), ["5 = 5"], "{lang}: {text}");
+        }
+        assert_eq!(found(grammar, "5 T", Output::Number), ["5 T = 5000000000000"], "{lang}");
+        assert_eq!(found(grammar, "5 T de acero", Output::Number), ["5 T = 5000000000000"], "{lang}");
+    }
+}
+
+#[test]
+fn another_languages_metric_plural_keeps_the_trillion() {
+    let grammars: [(&str, &dyn Grammar, &str); 3] =
+        [("es", &SPANISH_UNITS, "metriche"), ("it", &ITALIAN_UNITS, "métricas"), ("pt", &PORTUGUESE_UNITS, "metriche")];
+    for (lang, grammar, foreign) in grammars {
+        for text in [format!("5 T. {foreign}"), format!("5 T {foreign}")] {
+            assert_eq!(found(grammar, &text, Output::Quantity), Vec::<String>::new(), "{lang}: {text}");
+            assert_eq!(found(grammar, &text, Output::Number), ["5 T = 5000000000000"], "{lang}: {text}");
         }
     }
 }
