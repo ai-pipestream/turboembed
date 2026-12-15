@@ -1,6 +1,8 @@
 //! Structural and offset-invariant validation for `SearchDocumentProjection`
 //! (`RoundTripSearchProjection` and `TurboSinkService`, `#2345`).
 
+use turbo_analysis::Document;
+
 use super::{Failure, bad, validate_quality};
 use crate::offsets::OffsetMode;
 use crate::proto::result::{SearchDocumentProjection, SearchLinkedEntity, SearchSketchRow};
@@ -76,7 +78,7 @@ fn check_entity_list(
 
 /// Validates every structural, provenance, span, and scalar invariant on `msg`.
 pub fn validate_search_projection(msg: &SearchDocumentProjection) -> Result<(), Failure> {
-    let _ = OffsetMode::from_proto(msg.offset_mode)?;
+    let offsets = OffsetMode::from_proto(msg.offset_mode)?;
     u16::try_from(msg.target_view).map_err(|_| bad(format!("target_view {} exceeds u16::MAX", msg.target_view)))?;
     let text_len = msg.target_text_len;
 
@@ -254,7 +256,7 @@ pub fn validate_search_projection(msg: &SearchDocumentProjection) -> Result<(), 
     }
 
     if let Some(q) = &msg.quality {
-        validate_quality::check(q, prov, withheld, msg.target_view)?;
+        validate_quality::check(q, prov, withheld, msg.target_view, offsets, text_len)?;
     }
 
     if let Some(ents) = &msg.entities {
@@ -267,5 +269,17 @@ pub fn validate_search_projection(msg: &SearchDocumentProjection) -> Result<(), 
         check_sketch("document_sketch", sk)?;
     }
 
+    Ok(())
+}
+
+/// Validates `msg` on the wire and checks every disclosed per-view span
+/// quality coordinate against `doc`'s view texts (refusing mid-codepoint and
+/// mid-surrogate boundaries).
+pub fn validate_search_projection_on_doc(msg: &SearchDocumentProjection, doc: &Document) -> Result<(), Failure> {
+    validate_search_projection(msg)?;
+    let offsets = OffsetMode::from_proto(msg.offset_mode)?;
+    if let Some(q) = &msg.quality {
+        validate_quality::check_on_doc(q, doc, offsets)?;
+    }
     Ok(())
 }
