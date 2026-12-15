@@ -82,14 +82,21 @@ fn less_than_hours_after_a_day_is_the_span_from_its_start() {
     ]);
 }
 
-/// A length in days still ends on a day boundary.
+/// A length in days reads as current main's strict window, the days
+/// between the point and the shifted day, neither of them included:
+/// `menos de 3 días después de hoy` is July 15 to 17 when today is
+/// July 14, and one day has no day between, so no window forms. A
+/// length in clock units is the span from the start of the day instead,
+/// pinned above.
 #[test]
-fn less_than_days_after_a_day_stays_whole_days() {
+fn less_than_days_after_a_day_is_the_strict_window() {
     use QueryComparisonOp::Range;
-    check(&[
-        ("less than 1 day after today", Range, Some("2026-07-14T00:00"), Some("2026-07-15T00:00")),
-        ("menos de 3 días después de hoy", Range, Some("2026-07-14T00:00"), Some("2026-07-17T00:00")),
-    ]);
+    check(&[("menos de 3 días después de hoy", Range, Some("2026-07-15T00:00"), Some("2026-07-17T00:00"))]);
+    let free = ["less 1 day today", "less than 1 day after today"];
+    for (language, free) in ["en", "es"].into_iter().zip(free) {
+        let analyzer = analyzer(language);
+        assert_eq!(rows(&analyzer, "less than 1 day after today"), (Vec::new(), free.to_owned()), "{language}");
+    }
 }
 
 /// A hyphen or an invisible separator inside the head reads like the

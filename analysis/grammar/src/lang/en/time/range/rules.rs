@@ -206,7 +206,15 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr(
         "range_less_after",
         RANGE,
-        &[word("less"), word("than"), node(SHIFT_LENGTH), word("after"), node(DPOINT)],
+        &[
+            word("less"),
+            opt_separator(),
+            opt_glued_word("-"),
+            word("than"),
+            node(SHIFT_LENGTH),
+            word("after"),
+            node(DPOINT),
+        ],
         b_less_after,
     ),
     // `from` moves the same way into the future: `less than 3 days from
@@ -251,12 +259,6 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
             node(DPOINT),
         ],
         b_no_less_after,
-    ),
-    rr(
-        "range_less_after",
-        RANGE,
-        &[word("less"), opt_separator(), opt_glued_word("-"), word("than"), node(DUR), word("after"), node(DPOINT)],
-        b_less_after,
     ),
     // Bounded and modified points.
     rr("moded_before", MODED, &[word("before"), node(DPOINT)], b_before),

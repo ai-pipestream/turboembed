@@ -541,11 +541,10 @@ pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value
 }
 
 /// `more than 2 weeks before today`: before the shifted day; `less than
-/// 3 days after tomorrow` and `less than 3 days before christmas`: the
-/// days between the point and the shifted day, neither of them included.
-/// A length in hours, minutes or seconds runs from the start of the day,
-/// the instant `more than 3 hours after today` moves from: `less than 3
-/// hours after today` is today from 00:00 to 03:00.
+/// 3 days after tomorrow` and `less than 3 days before christmas` are
+/// the days between the point and the shifted day, neither included. A
+/// length in hours, minutes or seconds runs from the start of the day:
+/// `less than 3 hours after today` is today from 00:00 to 03:00.
 pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Value> {
     let (point, d) = day_move(c, v)?;
     let shift = if after { d } else { d.negated() };
@@ -556,15 +555,12 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
     }
     if d.parts().iter().any(|(u, _)| u.is_clock()) {
         // A clock length after a day runs from the start of that day; a
-        // clock length into the past runs the other way, so the day the
-        // span stops short of lands before the point, as `more than`
-        // puts it, and no window forms.
+        // clock length into the past forms no window.
         if !after {
             return None;
         }
-        // The midnight the span runs from is shown to the finest unit of
-        // the length, so a length in minutes or seconds reports that
-        // grain, as the moved point of `more than` does from its shift.
+        // The midnight the span runs from shows the length's finest
+        // unit, as the moved point of `more than` does from its shift.
         let shown = match d.finest() {
             Some(Unit::Minute) => Shown::Minute,
             Some(Unit::Second) => Shown::Second,
@@ -589,16 +585,13 @@ pub(in crate::lang) fn b_more_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     shifted(c, v, true, true)
 }
 
-<<<<<<< HEAD
 pub(in crate::lang) fn b_less_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     shifted(c, v, false, false)
 }
 
-=======
 /// `less than 3 hours after today`, `less-than 3 hours after today`; the
 /// word after a hyphen must touch it, as `past_cue_hyphen` enforces, so
 /// `less- than` is no cue.
->>>>>>> 7adf6ebcbe (grammar(query): refuse a plain less head a hyphen leaves loose)
 pub(in crate::lang) fn b_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     past_cue_hyphen(c, c.start)?;
     shifted(c, v, false, true)
