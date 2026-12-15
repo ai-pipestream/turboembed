@@ -191,6 +191,12 @@ pub(in crate::lang) fn b_year_half(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     ((1..=2).contains(&h)).then(|| emit_date(c, DateSpec::Half { year: full_year(&v[0])?, half: h as u8 }))?
 }
 
+/// `H1 2020`, `h2-2019`: the half before its year.
+pub(in crate::lang) fn b_half_year(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let h = small(&v[0])?;
+    ((1..=2).contains(&h)).then(|| emit_date(c, DateSpec::Half { year: full_year(v.last()?)?, half: h as u8 }))?
+}
+
 pub(in crate::lang) fn b_nth_half_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let h = nth(&v[0])?;
     ((1..=2).contains(&h)).then(|| emit_date(c, DateSpec::Half { year: year_of(c, &v[1])?, half: h }))?
