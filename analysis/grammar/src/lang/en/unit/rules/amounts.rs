@@ -2,6 +2,7 @@ use super::*;
 
 use crate::engine::Grammar;
 use crate::lang::en::unit::ENGLISH_UNITS;
+use crate::lang::en::{DOZEN, ENGLISH};
 use crate::lang::unit_pack::money_and_half;
 
 // Quantities.
@@ -56,8 +57,9 @@ pub(super) fn b_major_minor(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
 /// `5 dollars and a half`, `3 USD and half`, `three dollars and a half`:
 /// money and half of its unit as one amount, so a rate can follow (`5
 /// dollars and a half per hour`); [`money_and_half`] says which. A half
-/// before a temporal reference (`5 dollars and a half an hour ago`) stays
-/// with what follows.
+/// before a temporal reference (`5 dollars and a half an hour ago`) or a
+/// count of its own after an article (`5 dollars and half a dozen eggs`)
+/// stays with what follows.
 pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let temporal_after = ctx.end + 2 < ctx.lexed.len()
         && ctx.lexeme(ctx.end).kind == Kind::Word
@@ -66,7 +68,13 @@ pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
         && ENGLISH_UNITS.lexicon().lookup(ctx.word(ctx.end + 1)).iter().any(|e| e.dim == TIMEW)
         && ctx.lexeme(ctx.end + 2).kind == Kind::Word
         && is_temporal_reference_word(ctx.word(ctx.end + 2));
-    if temporal_after {
+    // The half can start a count of its own after an article: `and half a
+    // dozen eggs`. An article alone does not say so: `and a half an hour`
+    // is a rate. [`money_and_half`] sees a count word right after the half.
+    let word = |i: usize| (i < ctx.lexed.len() && ctx.lexeme(i).kind == Kind::Word).then(|| ctx.word(i));
+    let counts = |w: &str| ENGLISH.lexicon().lookup(w).iter().any(|e| matches!(e.dim, SCALE | DOZEN));
+    let count_after = matches!(word(ctx.end), Some("a" | "an")) && word(ctx.end + 1).is_some_and(counts);
+    if temporal_after || count_after {
         return None;
     }
     money_and_half(v, ctx, "and", ENGLISH_UNITS.lexicon())

@@ -67,6 +67,12 @@ fn a_rate_after_a_halved_money_amount_reads_as_its_decimal_twin() {
         ("3 USD and a half per hour", "3.5 USD per hour", "h"),
         ("-3 dollars and a half per hour", "-3.5 dollars per hour", "h"),
         ("5 dollars and a half\nper hour", "5.5 dollars\nper hour", "h"),
+        // The half on the next line is still the money's half, as it is
+        // with no rate after it.
+        ("5 dollars\nand a half per hour", "5.5 dollars\nper hour", "h"),
+        ("5 dollars\r\nand a half per hour", "5.5 dollars\r\nper hour", "h"),
+        ("5 dollars and\na half per hour", "5.5 dollars\nper hour", "h"),
+        ("5 dollars and a\nhalf per hour", "5.5 dollars\nper hour", "h"),
     ] {
         let want =
             (vec![(true, QueryComparisonOp::Eq, Some((decimal(twin), usd, Some(per.to_owned()))))], String::new());
@@ -96,6 +102,11 @@ fn a_rate_after_a_halved_money_amount_reads_as_its_twin_in_es_nl_and_after_a_wri
         ("en", "three dollars and a half per hour", "3.5 dollars per hour", "3.5", "USD"),
         ("en", "three dollars and a half an hour", "3.5 dollars an hour", "3.5", "USD"),
         ("en", "twenty-five dollars and a half per hour", "25.5 dollars per hour", "25.5", "USD"),
+        // The half on the next line is still the money's half, as in `en`
+        // after digits.
+        ("es", "5 euros\ny medio por hora", "5,5 euros\npor hora", "5.5", "EUR"),
+        ("nl", "3 euro\nen een half per uur", "3,5 euro\nper uur", "3.5", "EUR"),
+        ("en", "three dollars\nand a half per hour", "3.5 dollars\nper hour", "3.5", "USD"),
     ] {
         let analyzer = analyzer(language);
         let money = Some((amount.to_owned(), Currency::parse(code).unwrap(), Some("h".to_owned())));
@@ -139,9 +150,11 @@ fn a_rate_after_a_halved_money_amount_matches_its_twin_in_every_profile() {
 }
 
 /// A half after a rate, a half after an amount that is no whole count
-/// (a fraction, a scale or a hundred), a half on the next line and a half
-/// before another unit are unchanged: refused, or the half and the rate
-/// words left apart from the money.
+/// (a fraction or a scale), a half past a paragraph break and a half
+/// before another unit or a percent word are unchanged: refused, or the
+/// half and the rate words left apart from the money. A half after a
+/// written hundred joins the money as it does with no rate after it, and
+/// the rate words stay apart.
 #[test]
 fn neighbouring_forms_are_unchanged() {
     let mut failures = Vec::new();
@@ -149,19 +162,23 @@ fn neighbouring_forms_are_unchanged() {
         ("en", "5 dollars per hour and a half", 0, "5 dollars per hour half"),
         ("en", "3.5 dollars and a half per hour", 0, "3.5 dollars half per hour"),
         ("en", "5 million dollars and a half per hour", 0, "5 million dollars half per hour"),
-        ("en", "three hundred dollars and a half per hour", 0, "three hundred dollars half per hour"),
-        ("en", "5 dollars\nand a half per hour", 1, "half per hour"),
-        ("en", "three dollars\nand a half per hour", 1, "half per hour"),
+        ("en", "three hundred dollars and a half per hour", 1, "per hour"),
+        ("en", "5 dollars\n\nand a half per hour", 1, "half per hour"),
+        ("en", "5 dollars and\n\na half per hour", 1, "half per hour"),
+        ("en", "5 dollars and a\n\nhalf per hour", 1, "half per hour"),
+        ("en", "three dollars\n\nand a half per hour", 1, "half per hour"),
         ("en", "3 dollars and a half liter per hour", 2, "per hour"),
+        ("en", "5 dollars and a half percent per hour", 2, "per hour"),
         ("es", "5 euros por hora y medio", 0, "5 euros hora medio"),
         ("es", "5,5 euros y medio por hora", 0, "5,5 euros medio hora"),
         ("es", "5 millones de euros y medio por hora", 0, "5 millones euros medio hora"),
-        ("es", "5 euros\ny medio por hora", 1, "medio hora"),
+        ("es", "5 euros\n\ny medio por hora", 1, "medio hora"),
         ("es", "5 euros y medio litro por hora", 2, "hora"),
         ("nl", "3 euro per uur en een half", 0, "3 euro per uur half"),
         ("nl", "3,5 euro en een half per uur", 0, "3,5 euro half per uur"),
         ("nl", "3 miljoen euro en een half per uur", 0, "3 miljoen euro half per uur"),
-        ("nl", "honderd euro en een half per uur", 0, "honderd euro half per uur"),
+        ("nl", "honderd euro en een half per uur", 1, "per uur"),
+        ("nl", "3 euro\n\nen een half per uur", 1, "half per uur"),
         ("nl", "3 euro en een half liter per uur", 2, "per uur"),
     ] {
         let (got, free) = rows(&analyzer(language), query);
@@ -304,6 +321,86 @@ fn spanish_written_slash_rates_bare_halves_and_disjunctions_read_the_half() {
     ];
     if got != want {
         failures.push(format!("es \"5 euros y medio o 6 euros\": got {got:?}; want {want:?}"));
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A half before a percent word is half a percent, an amount of its own
+/// next to the money, as it is with no rate rule: the money keeps its
+/// whole count.
+#[test]
+fn a_half_before_a_percent_word_stays_with_the_percent() {
+    let usd = Currency::parse("USD").unwrap();
+    let analyzer = analyzer("en");
+    let mut failures = Vec::new();
+    for word in ["percent", "percents", "percentage", "percentages"] {
+        for half in ["a half", "half"] {
+            let query = format!("5 dollars and {half} {word}");
+            let (got, free) = rows(&analyzer, &query);
+            let want = [
+                ("5 dollars".to_owned(), QueryComparisonOp::Eq, Some(("5".to_owned(), usd, None))),
+                (format!("{half} {word}"), QueryComparisonOp::Eq, None),
+            ];
+            if got != want || !free.is_empty() {
+                failures.push(format!("en {query:?}: got {got:?}, free {free:?}; want {want:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The whole count a money surface starts with, as its decimal text.
+fn surface_count(surface: &str) -> &str {
+    match surface.split(' ').next().unwrap() {
+        "five" | "cinco" => "5",
+        "drie" => "3",
+        digits => digits,
+    }
+}
+
+/// A half that starts a count of its own (`half a dozen`, `a half
+/// million`) is not the money's: the money keeps its whole count. An
+/// article alone after the half does not start a count, so the rate of
+/// `and a half an hour` still reads.
+#[test]
+fn a_half_that_starts_a_count_is_not_the_moneys() {
+    let usd = Currency::parse("USD").unwrap();
+    let mut failures = Vec::new();
+    for query in [
+        "5 dollars and half a dozen eggs",
+        "5 dollars and a half dozen eggs",
+        "5 dollars and half a million views",
+        "5 dollars and a half million views",
+        "5 dollars and a half thousand views",
+    ] {
+        let (got, _) = rows(&analyzer("en"), query);
+        let whole = ("5 dollars".to_owned(), QueryComparisonOp::Eq, Some(("5".to_owned(), usd, None)));
+        if got.first() != Some(&whole) || got.iter().skip(1).any(|(_, _, money)| money.is_some()) {
+            failures.push(format!("en {query:?}: got {got:?}; want the money 5 USD and no other money"));
+        }
+    }
+    let (got, _) = rows(&analyzer("en"), "5 dollars and a half a dozen hours");
+    if got.first().and_then(|(_, _, money)| money.clone()) != Some(("5".to_owned(), usd, None)) {
+        failures.push(format!("en \"5 dollars and a half a dozen hours\": got {got:?}; want the money 5 USD"));
+    }
+    // In Spanish and Dutch the count word stands right after the half.
+    let eur = Currency::parse("EUR").unwrap();
+    for (language, query, surface) in [
+        ("es", "5 euros y medio millón de visitas", "5 euros"),
+        ("es", "cinco euros y medio millón de visitas", "cinco euros"),
+        ("nl", "3 euro en een half miljoen", "3 euro"),
+        ("nl", "drie euro en een half miljoen", "drie euro"),
+        ("en", "five dollars and a half dozen eggs", "five dollars"),
+        ("en", "five dollars and half a dozen eggs", "five dollars"),
+    ] {
+        let (got, _) = rows(&analyzer(language), query);
+        let code = if language == "en" { usd } else { eur };
+        let whole = (surface.to_owned(), QueryComparisonOp::Eq, Some((surface_count(surface).to_owned(), code, None)));
+        if got.first() != Some(&whole) || got.iter().skip(1).any(|(_, _, money)| money.is_some()) {
+            failures.push(format!(
+                "{language} {query:?}: got {got:?}; want the whole money {surface:?} and no other money"
+            ));
+        }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
