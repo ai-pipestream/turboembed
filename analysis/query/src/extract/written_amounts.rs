@@ -37,9 +37,15 @@ fn is_whole(word: &str) -> bool {
     !word.is_empty() && word.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// A digit, a decimal mark and a digit: `1.5`, `0,001`.
+/// A digit, a decimal mark and digits that are not all zero: `1.5`,
+/// `0,001`. `1,0` and `2.00` are whole.
 fn has_decimal(word: &str) -> bool {
-    word.as_bytes().windows(3).any(|w| w[0].is_ascii_digit() && matches!(w[1], b'.' | b',') && w[2].is_ascii_digit())
+    let b = word.as_bytes();
+    (1..b.len()).any(|i| {
+        matches!(b[i], b'.' | b',')
+            && b[i - 1].is_ascii_digit()
+            && b[i + 1..].iter().take_while(|d| d.is_ascii_digit()).any(|&d| d != b'0')
+    })
 }
 
 /// `¼`, `½`, `¾` and `⅐` to `⅞`.
@@ -47,7 +53,7 @@ fn is_vulgar(c: char) -> bool {
     matches!(c, '\u{BC}'..='\u{BE}' | '\u{2150}'..='\u{215E}')
 }
 
-fn is_inline_space(c: char) -> bool {
+pub(super) fn is_inline_space(c: char) -> bool {
     c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32)
 }
 

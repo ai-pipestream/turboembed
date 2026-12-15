@@ -408,8 +408,10 @@ where they choose a reading:
   day word no filter reads: `1,5 week na vandaag` stays free text in
   every profile, as `1,5 weken na vandaag` does, and so is one before
   `geleden` that no filter reads: `1,5 week geleden` stays free text, as
-  `1.5 weeks ago` does. A length moving a word that names no time (`1.5
-  weeks after the meeting`) still reads alone.
+  `1.5 weeks ago` does, also after a mark on the same line (`1,5 wk.
+  geleden`). A decimal mark with only zeros after it is whole: `1,0 week
+  geleden` reads as `1 week geleden`. A length moving a word that names
+  no time (`1.5 weeks after the meeting`) still reads alone.
 - A query reads a length written as a mixed number or a written fraction
   (`1 1/2 months`, `1/2 day`, `1½ months`, `1 and a half months`, `1 y
   medio meses`), or with a half after its unit (`a month and a half`,

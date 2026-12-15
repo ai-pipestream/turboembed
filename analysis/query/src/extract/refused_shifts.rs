@@ -25,7 +25,7 @@ use crate::lang_model::{is_despues, with_lowercase};
 use crate::model::{FilterKind, QueryFilter, TemporalFilter};
 use crate::one_pass_filters::source_word_spans;
 
-use super::written_amounts::{amount_before, halved_start, unit_before_half};
+use super::written_amounts::{amount_before, halved_start, is_inline_space, unit_before_half};
 
 /// How many words a length can take between the comparison and the
 /// relation: `1.5 business days`, `a month and a half`.
@@ -219,12 +219,18 @@ fn bare_length_before(src: &str, toks: &[Span], unit: usize, relation: usize, ha
 }
 
 /// Whether the filter is a length with a relation word right after it on
-/// one line: `1,5 week` in `1,5 week na vandaag`.
+/// one line: `1,5 week` in `1,5 week na vandaag`. A relation after the
+/// length (`geleden`, `ago`) may also follow a mark: `1,5 wk. geleden`,
+/// `1,5 week, geleden`.
 fn may_precede_relation(src: &str, filter: &QueryFilter) -> bool {
     let FilterKind::Temporal(t) = &filter.kind else { return false };
-    let after = src[filter.span.end as usize..].trim_start_matches([' ', '\t']);
-    let word = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-    t.kind == TimeKind::Duration && with_lowercase(word, is_relation)
+    let rest = &src[filter.span.end as usize..];
+    let next = |gap: fn(char) -> bool| {
+        rest.trim_start_matches(gap).split(|c: char| !c.is_alphabetic()).next().unwrap_or_default()
+    };
+    let is_inline_mark = |c: char| !c.is_alphanumeric() && !turbo_unicode::whitespace::is_line_break(c as u32);
+    t.kind == TimeKind::Duration
+        && (with_lowercase(next(is_inline_space), is_relation) || with_lowercase(next(is_inline_mark), is_postposed))
 }
 
 /// A word the English, Spanish or Dutch time grammar names a time by:
@@ -277,8 +283,10 @@ pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>
     refused.extend(filters.iter().filter(|f| may_precede_relation(src, f)).filter_map(|f| {
         let relation = *toks.get(toks.partition_point(|t| t.start < f.span.end))?;
         if with_lowercase(&src[relation.range()], is_postposed) {
+            // The length may carry a comparison the grammar has no rule
+            // for with `geleden`: `minder dan 1,5 week, geleden`.
             let first = phrase_before(src, &toks, relation.start)?;
-            return Some(Span::new(first, relation.end));
+            return Some(Span::new(first.min(f.span.start), relation.end));
         }
         let day = unread_day_after(src, &toks, filters, f)?;
         let first = phrase_before(src, &toks, day)?;
