@@ -301,17 +301,26 @@ class TurboEmbedBatchingTest {
     }
 
     @Test
-    void inProcessScoringRefusesANonPositiveSessionMaxBatch() {
+    void inProcessFactoriesRefuseANonPositiveSessionMaxBatchAtConstruction() {
         // The JNI and Panama bridges refuse a non-positive turbo_session_get_info max_batch with
         // an IllegalStateException naming the native call; a stub standing in for that native
-        // answer must fail the run the same way instead of splitting on a bogus limit.
-        StubRerankSession stubSession = new StubRerankSession(null, 0);
-        try (TurboEmbedScoringModel scorer =
-                TurboEmbedScoringModel.inProcess(stubSession, TurboRerankOptions.DEFAULT, true)) {
-            List<TextSegment> two = List.of(TextSegment.from("passage-0"), TextSegment.from("passage-1"));
-            IllegalStateException thrown =
-                    assertThrows(IllegalStateException.class, () -> scorer.scoreAll(two, "query"));
-            assertTrue(thrown.getMessage().contains("sessionMaxBatch must be positive"));
+        // answer must fail construction the same way, not the first wide call, so a bogus limit
+        // is never stored for a run to split on.
+        for (int bad : new int[] {0, -1}) {
+            IllegalStateException scoring = assertThrows(
+                    IllegalStateException.class,
+                    () -> TurboEmbedScoringModel.inProcess(
+                            new StubRerankSession(null, bad), TurboRerankOptions.DEFAULT, true),
+                    "sessionMaxBatch " + bad);
+            assertTrue(scoring.getMessage().contains("sessionMaxBatch must be positive"), scoring.getMessage());
+            assertTrue(scoring.getMessage().contains(String.valueOf(bad)), scoring.getMessage());
+            IllegalStateException embedding = assertThrows(
+                    IllegalStateException.class,
+                    () -> TurboEmbedEmbeddingModel.inProcess(
+                            new StubRerankSession(null, bad), TurboEmbedOptions.DEFAULT, true),
+                    "sessionMaxBatch " + bad);
+            assertTrue(embedding.getMessage().contains("sessionMaxBatch must be positive"), embedding.getMessage());
+            assertTrue(embedding.getMessage().contains(String.valueOf(bad)), embedding.getMessage());
         }
     }
 
@@ -579,19 +588,18 @@ class TurboEmbedBatchingTest {
 
     @Test
     void rejectsInvalidBatchLimitsAndCrossBatchMismatches() throws Exception {
-        try (TurboEmbedEmbeddingModel badLocalEmbed =
-                        TurboEmbedEmbeddingModel.inProcess(new StubRerankSession(new float[0], 0) {
-                            @Override
-                            public float[][] embed(List<String> texts, ai.pipestream.turboembed.TurboEmbedOptions opts) {
-                                return new float[][] {{1.0f, 2.0f}};
-                            }
-                        });
-                TurboEmbedScoringModel badLocalScore =
-                        TurboEmbedScoringModel.inProcess(new StubRerankSession(new float[] {0.1f}, 0))) {
-            assertThrows(IllegalStateException.class, () -> badLocalEmbed.embedAll(List.of(TextSegment.from("a"))));
-            assertThrows(
-                    IllegalStateException.class, () -> badLocalScore.scoreAll(List.of(TextSegment.from("a")), "q"));
-        }
+        // A non-positive session read refuses at construction, so no local model holds it.
+        assertThrows(
+                IllegalStateException.class,
+                () -> TurboEmbedEmbeddingModel.inProcess(new StubRerankSession(new float[0], 0) {
+                    @Override
+                    public float[][] embed(List<String> texts, ai.pipestream.turboembed.TurboEmbedOptions opts) {
+                        return new float[][] {{1.0f, 2.0f}};
+                    }
+                }));
+        assertThrows(
+                IllegalStateException.class,
+                () -> TurboEmbedScoringModel.inProcess(new StubRerankSession(new float[] {0.1f}, 0)));
 
         FakeInferenceService badMeta =
                 new FakeInferenceService().withCustomMetadataProperties(Map.of("session_info.max_batch", "0"));

@@ -14,7 +14,7 @@ use crate::lang::en::time::compose;
 use crate::lang::en::time::lexicon::{self, rel};
 use crate::lang::en::time::{
     ABBR, AMOUNT, DATE, DAYWORD, DECADEW, DIG, DOM, HOL, HOLIDAY, MD, MDAY, MONTH, MONTHD, ORDINAL, PERIOD, PLURAL,
-    QTR, RELW, SEASON, SEP, SHORT, SPELLED, TONIGHT, UNIT, WD, WEEKDAY, YEAR, date_of, emit, emit_date, r, term,
+    POSS, QTR, RELW, SEASON, SEP, SHORT, SPELLED, TONIGHT, UNIT, WD, WEEKDAY, YEAR, date_of, emit, emit_date, r, term,
     term_value, year_ref,
 };
 use crate::lang::en::{INT, NUMERAL, ORD, ORD_SUFFIX};

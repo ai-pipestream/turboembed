@@ -113,6 +113,7 @@ pub(super) const RULES: &[Rule] = &[
     r("pt_num_sum", &[node(NUM), word("e"), node(NUM)], sum),
     r("pt_num_scale_sum", &[node_if(NUM, large), node(NUM)], sum),
     r("pt_num_scale", &[node(NUM), node(SCALE)], en::b_word_scale),
+    r("pt_num_suffix_k", &[node(NUMERAL), word("k")], |v, _| en::suffix(v, 3)),
     r("pt_num_thousand", &[word("mil")], |_, _| {
         Some(Value::Num(Num { value: Dec::from_i64(1000), kind: NumKind::Integer, grain: 3, flags: flag::SPELLED }))
     }),

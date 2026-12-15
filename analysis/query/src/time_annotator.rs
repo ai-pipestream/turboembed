@@ -1,15 +1,14 @@
 //! Trigger-gated query wrapper around [`turbo_grammar::TimeAnnotator`].
 
 use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
-use turbo_analysis_layers::{DateTime, DocumentDate, Language, TimeGrain, Times, Tokens};
+use turbo_analysis_layers::{DateTime, DocumentDate, Language, Times, Tokens};
 use turbo_grammar::TimeAnnotator;
 
 use crate::clock_window::{extend_clock_head, extend_clock_tail, is_clock_qualifier_ctx};
-use crate::holiday_window::weekend_of_day;
 use crate::lang_model::{
     COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, glued_bound_suffix, is_en_time_trigger, is_es_determiner,
     is_es_time_trigger, is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation, signed_window_start,
-    splits_weekend, with_lowercase,
+    with_lowercase,
 };
 use crate::last_verb::is_last_verb_cue;
 use crate::spanish_clock::{
@@ -115,10 +114,7 @@ impl Annotator for QueryTimeAnnotator {
         }
         let sole_english = self.is_spanish && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "eng");
         let english_ago = self.und_as_english && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "und");
-        // A bare `ago` on und text in an English-default profile is the
-        // English duration cursor, not the agosto abbreviation, unless a
-        // number holds it as a date (`15 de ago`, `quince de ago`). It
-        // opens no window and joins no neighbour's window.
+        // Keep bare `ago` out of Spanish windows in English-default und text, except in dates.
         let ago_is_english_at = |idx: usize| {
             english_ago
                 && with_lowercase(&text[starts[idx] as usize..ends[idx] as usize], |l| l == "ago")
@@ -137,9 +133,7 @@ impl Annotator for QueryTimeAnnotator {
         };
         let word = |i: usize, w: &str| text[starts[i] as usize..ends[i] as usize].eq_ignore_ascii_case(w);
         let approximate = |i: usize| self.is_spanish && crate::spanish_clock::approximate_cue(text, starts, ends, i);
-        // Start at the connector so the window reaches the end of
-        // `cerca de las dos y media`. An article and number before a noun
-        // (`cerca de las dos personas`) do not establish a clock.
+        // Keep `cerca de las dos y media`, but reject `cerca de las dos personas`.
         let approximate_time = |i: usize| {
             if !(i > 0 && approximate(i - 1)) {
                 return false;
@@ -233,9 +227,7 @@ impl Annotator for QueryTimeAnnotator {
                 // can join it, including a spelled hour before `en punto`
                 // (`a las tres en punto de la tarde`).
                 is_time_ctx(text, starts[k] as usize, ends[k] as usize, is_trig[k])
-                    || is_clock_qualifier_ctx(text, starts, ends, k, self.is_spanish)
-                    || crate::holiday_window::in_holiday_name(text, starts, ends, k, self.is_spanish)
-                    || crate::day_window::picks_adjacent_day(text, starts, ends, k)
+                    || crate::holiday_window::in_phrase(text, starts, ends, k, self.is_spanish)
                     || (approximate(k) && approximate_time(k + 1))
                     || after_signed_article(k)
                     || (self.is_spanish && k > 0 && word(k, "mismo") && word(k - 1, "ahora"))
@@ -264,6 +256,10 @@ impl Annotator for QueryTimeAnnotator {
             {
                 lo -= 1;
             }
+            // Keep the move before a long head (`en por lo menos 3 días`).
+            if crate::move_head::move_word_before_head(token, lo, i) {
+                lo -= 1;
+            }
             // A Spanish window stopped by its reach in the middle of a
             // clock (`en punto de la tarde`) goes back to the clock's hour.
             if self.is_spanish && i - lo == 4 {
@@ -277,7 +273,9 @@ impl Annotator for QueryTimeAnnotator {
             {
                 lo -= 1;
             }
-            if !self.is_spanish {
+            if self.is_spanish {
+                lo = crate::clock_window::extend_menos_head(text, starts, ends, lo);
+            } else {
                 // The connector can land inside the window or just before it.
                 for connector in [lo, lo.saturating_sub(1)] {
                     if connector > 0
@@ -307,8 +305,6 @@ impl Annotator for QueryTimeAnnotator {
                 // as one cue, and the grammar needs the `no` to see it.
                 // The two words can be spaced or joined by a hyphen or
                 // an invisible separator, in one token or in three.
-                // Other negated heads end in a word the grammar already
-                // sees, and `no` and `not` stay outside the window there.
                 if lo > 0 {
                     let is_sep =
                         |k: usize| token(k).chars().all(|c| matches!(c, '-' | '\u{200b}' | '\u{2060}' | '\u{feff}'));
@@ -351,6 +347,18 @@ impl Annotator for QueryTimeAnnotator {
                     lo -= 1;
                 }
             }
+            // Keep the whole head; `no less than` and `no menos de` head a
+            // moved point as one cue, like `no fewer than` before them.
+            let link = lo + 1 < n && word(lo + 1, if self.is_spanish { "de" } else { "than" });
+            let distance = lo > 0
+                && (word(lo - 1, "no") || word(lo - 1, "not"))
+                && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
+                && crate::one_pass_temporal::distance_head(token(lo - 1), token(lo), link);
+            if distance {
+                lo -= 1;
+            }
+            // A negated head after the move word is read with it.
+            lo = crate::move_head::move_word_start(text, starts, ends, lo);
             // A window never ends on a signed article: the grammar must see
             // the hour and the word after it to tell `> las 5` at the end
             // of a clause from `> las 5 personas`. It also crosses `y` or `o`
@@ -382,7 +390,7 @@ impl Annotator for QueryTimeAnnotator {
         }
 
         let token = |k: usize| text.get(starts[k] as usize..ends[k] as usize).unwrap_or_default();
-        let windows = crate::clock_window::split_before_cues(windows, token, is_trig, self.is_spanish);
+        let windows = crate::clock_window::split_before_cues(text, starts, ends, windows, is_trig, self.is_spanish);
 
         let mut out = Times::new(view.id());
         for (tok_lo, tok_hi, trig_lo, trig_hi) in windows {
@@ -420,10 +428,8 @@ impl Annotator for QueryTimeAnnotator {
             if text.as_bytes().get(byte_hi) == Some(&b'.') && meridiem_ends_at(text, byte_hi) {
                 byte_hi += 1;
             }
-            // UAX #29 keeps the cue and relation in one token. Give the
-            // grammar only the relation, as for a separate negation cue,
-            // unless the token's own words are a comparison cue: then
-            // the grammar needs the negation to see that cue at all.
+            // Joined time relations can be negated after parsing. A comparison
+            // needs its negation in the grammar to select the right window.
             let joined_at = |idx: usize| joined_negation(token(idx)).map(|relation| starts[idx] as usize + relation);
             let joined_idx =
                 [Some(tok_lo), tok_lo.checked_sub(1)].into_iter().flatten().find(|&i| joined_at(i).is_some());
@@ -553,21 +559,21 @@ impl Annotator for QueryTimeAnnotator {
                 let (start, end) = (m.span.start + from, m.span.end + from);
                 // A Spanish clock may extend into the extra word (p. m.).
                 if (if self.is_spanish { start >= byte_hi as u32 } else { end as usize > byte_hi })
-                    || (m.grain != TimeGrain::Weekend && splits_weekend(text, starts, ends, start, end))
-                    || (m.grain == TimeGrain::Weekend && weekend_of_day(text, starts, ends, start, end))
+                    || crate::holiday_window::dropped_by_weekend(m.grain, text, starts, ends, start, end)
                 {
                     return;
                 }
                 m.span = Span::new(start, end);
                 out.push(m);
             };
-            let sub = self.inner.find(&text[offset as usize..parse_end], view.id(), r);
+            let sub = crate::move_head::find_comparisons(&text[offset as usize..parse_end], |input| {
+                self.inner.find(input, view.id(), r)
+            });
             for (ix, span) in sub.spans.iter() {
                 let (start, end) = (span.start + offset, span.end + offset);
                 if let Some(operand) = crate::one_pass_filters::refused_sign_operand(text, start, end) {
                     // Retry in place, before any later mentions. An unsigned
-                    // reading can omit an article ("el lunes" becomes "lunes").
-                    // Keep right context but emit only within the operand.
+                    // reading can omit an article ("el lunes" becomes "lunes"); keep right context but emit only within the operand.
                     let plain = self.inner.find(&text[operand as usize..parse_end], view.id(), r);
                     for (i, _) in plain.spans.iter().take_while(|(_, s)| s.end <= end - operand) {
                         emit(&plain, i, operand);
@@ -585,9 +591,8 @@ impl Annotator for QueryTimeAnnotator {
     }
 }
 
-/// Whether `text[..at]` ends in a meridiem through its m, spaced and
-/// dotted forms alike: `pm`, `p m`, `p.m.`, `p. m.`. The closing period
-/// of a dotted form is not part of it.
+/// Whether `text[..at]` ends in a meridiem through its m, spaced and dotted
+/// forms alike: `pm`, `p m`, `p.m.`, `p. m.`. The closing period of a dotted form is not part of it.
 fn meridiem_ends_at(text: &str, at: usize) -> bool {
     let Some(head) = text.get(..at).and_then(|h| h.strip_suffix(['m', 'M'])) else { return false };
     head.trim_end_matches(['.', ' ']).ends_with(['a', 'A', 'p', 'P'])
