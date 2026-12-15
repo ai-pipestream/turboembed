@@ -64,3 +64,16 @@ fn the_lowercase_abbreviations_keep_their_units() {
         }
     }
 }
+
+/// The SI writes the litre `l` or `L`, so `dL` and `cL` (`g/dL` in a
+/// clinical result) are the decilitre and centilitre; only a capital
+/// prefix letter (`DL`, `Dl`, `CL`, `Cl`) is refused. English still
+/// refuses any capital in `dl` and `cl`.
+#[test]
+fn a_capital_litre_letter_keeps_the_unit() {
+    for (lang, grammar) in &GRAMMARS[1..] {
+        for (text, quantity) in [("5 dL", "5 dL = 5 dl"), ("75 cL", "75 cL = 75 cl")] {
+            assert_eq!(quantities(*grammar, text), [quantity], "{lang}: {text}");
+        }
+    }
+}
