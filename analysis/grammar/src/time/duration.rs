@@ -111,6 +111,22 @@ impl Duration {
         Some(out)
     }
 
+    /// Zero parts do not set the grain of a mixed move. Keep the written
+    /// units of an entirely zero move so `0 hours ago` still names a clock.
+    pub(crate) fn for_shift(self) -> Self {
+        if self.len < 2 {
+            return self;
+        }
+        let mut shift = Self::ZERO;
+        for &part in self.parts() {
+            if part.1 != 0 {
+                shift.parts[usize::from(shift.len)] = part;
+                shift.len += 1;
+            }
+        }
+        if shift.is_zero() { self } else { shift }
+    }
+
     /// The same length counted back.
     pub fn negated(&self) -> Duration {
         let mut out = *self;
@@ -151,14 +167,16 @@ impl Duration {
     /// `1.5 days` is 36 hours, `1 week and 1.5 days` is 204 hours. A
     /// length without such a fraction is itself. `None` when a fraction
     /// has no fixed length (a month, a year, a weekend, a working day) or
-    /// the days come to no whole number of seconds, or the result
+    /// the fixed parts come to no whole number of seconds, or the result
     /// exceeds the three available parts or their numeric range.
     pub fn exact(&self) -> Option<Duration> {
         let fixed = |u: Unit| matches!(u, Unit::Week | Unit::Day) || u.is_clock();
         if self.parts().iter().any(|&(u, n)| !fixed(u) && n % MILLI != 0) {
             return None;
         }
-        if self.parts().iter().all(|&(u, n)| u.is_clock() || n % MILLI == 0) {
+        let whole_seconds = |u: Unit, n: i32| u.seconds().checked_mul(i64::from(n)).is_some_and(|ms| ms % 1000 == 0);
+        if self.parts().iter().all(|&(u, n)| (u.is_clock() && whole_seconds(u, n)) || (!u.is_clock() && n % MILLI == 0))
+        {
             return Some(*self);
         }
         let mut out = Duration::ZERO;
@@ -316,5 +334,17 @@ mod tests {
         }
         // A thousandth of a day is 86.4 seconds.
         assert_eq!(Duration::of(Unit::Day, 1).exact(), None);
+        // Clock fractions that do not come to whole seconds are refused.
+        for subsecond in [
+            Duration::of(Unit::Second, 500),
+            Duration::of(Unit::Second, 1500),
+            Duration::of(Unit::Second, 90_500),
+            Duration::of(Unit::Minute, 1001),
+            Duration::of(Unit::Hour, 1),
+            d(Unit::Day, 1).plus(&Duration::of(Unit::Second, 1500)).unwrap(),
+        ] {
+            assert_eq!(subsecond.exact(), None, "{subsecond}");
+        }
+        assert_eq!(Duration::of(Unit::Minute, 1500).exact(), Some(Duration::of(Unit::Minute, 1500)));
     }
 }

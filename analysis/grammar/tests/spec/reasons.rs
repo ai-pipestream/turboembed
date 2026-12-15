@@ -27,7 +27,7 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
             Some("bare 'percent' / '%' / 'percentage' noun without a number has value: null in upstream")
         }
 
-        // English DateTime (927 / 970)
+        // English DateTime (926 / 970)
         ("English", "DateTimeModel.json", 30) => Some("ungrammatical 'end of the sunday' resolved as 23:59:59 point"),
         ("English", "DateTimeModel.json", 71 | 74) => {
             Some("bare hour '9' in 'from 9 for 2.5 hrs' is ambiguous between AM and PM in the grammar")
@@ -41,6 +41,9 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
         ("English", "DateTimeModel.json", 128) => Some("ungrammatical 'later in today' resolved as a point"),
         ("English", "DateTimeModel.json", 163 | 164) => {
             Some("hyphenated/parenthesized 'this Friday-Jun-15' / 'this friday (jun-15)' omits 'this' or parses dash")
+        }
+        ("English", "DateTimeModel.json", 170) => {
+            Some("'less than 3 days after tomorrow' leaves the named day out (#3964); upstream starts on tomorrow")
         }
         ("English", "DateTimeModel.json", 195..=197) => {
             Some("span inconsistency: upstream excludes 'the' in 'Show sales in the week 31' but includes it elsewhere")
@@ -214,6 +217,9 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
             Some("ambiguous 'voor het jaar' ('for the year' vs. 'before the year')")
         }
         ("Dutch", "DateTimeModel.json", 136) => Some("apostrophe two-digit year in \"5-3-'18 om 17:49:19\""),
+        ("Dutch", "DateTimeModel.json", 148) => {
+            Some("'minder dan 3 dagen na morgen' leaves the named day out (#3964); upstream starts on tomorrow")
+        }
         ("Dutch", "DateTimeModel.json", 152) => Some("ambiguous 'voor de 9e van mei' ('for' vs. 'before' May 9th)"),
         ("Dutch", "DateTimeModel.json", 161 | 375) => {
             Some("span inconsistency: upstream excludes leading 'op' in 'op vorige week dinsdag ...'")

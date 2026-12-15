@@ -22,6 +22,13 @@ fn token_has_digit(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     token_at(text, starts, ends, k).bytes().any(|b| b.is_ascii_digit())
 }
 
+/// Whether `text[..at]` ends in a meridiem through its m, spaced and dotted
+/// forms alike: `pm`, `p m`, `p.m.`, `p. m.`. The closing period of a dotted form is not part of it.
+pub(crate) fn meridiem_ends_at(text: &str, at: usize) -> bool {
+    let Some(head) = text.get(..at).and_then(|h| h.strip_suffix(['m', 'M'])) else { return false };
+    head.trim_end_matches(['.', ' ']).ends_with(['a', 'A', 'p', 'P'])
+}
+
 /// A negated lower bound must reach the grammar intact even when
 /// the count and its unit use the full look-back window.
 pub(crate) fn extend_less_than(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {

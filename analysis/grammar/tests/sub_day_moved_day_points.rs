@@ -48,13 +48,6 @@ fn weekday_point_with_length_over_one_day_ends_on_its_real_weekday() {
             "2026-07-22T12:00",
         ),
         (
-            &english,
-            "less than 1 business day and 3 hours after saturday",
-            "(XXXX-WXX-6T00:00:00,XXXX-WXX-1T03:00:00,P1BDT3H)",
-            "2026-07-18T00:00",
-            "2026-07-20T03:00",
-        ),
-        (
             &spanish,
             "menos de 60 horas después del lunes",
             "(XXXX-WXX-1T00,XXXX-WXX-3T12:00:00,PT60H)",
@@ -156,7 +149,6 @@ fn a_negated_clock_length_is_a_lower_bound() {
     use turbo_analysis_layers::Relation;
 
     for (annotator, text) in [
-        (TimeAnnotator::english(), "no less than 3 hours after today"),
         (TimeAnnotator::spanish(), "no menos de 3 horas después de hoy"),
         (TimeAnnotator::dutch(), "niet minder dan 3 uur na vandaag"),
     ] {
@@ -169,4 +161,16 @@ fn a_negated_clock_length_is_a_lower_bound() {
         assert_eq!(row.modifier.relation, Relation::Since, "{text}");
         assert_eq!(row.start, seconds("2026-07-14T03:00"), "{text}");
     }
+    // English keeps the strict upper edge on the grammar window so the
+    // query negation step flips `no less than` to `>=`.
+    let text = "less than 3 hours after today";
+    let rows = TimeAnnotator::english().find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+    let mut spans = rows.spans.iter();
+    let (i, span) = spans.next().unwrap();
+    assert!(spans.next().is_none(), "{text}");
+    let row = rows.get(i);
+    assert_eq!(&text[span.range()], text);
+    assert_eq!(row.modifier.relation, Relation::Before, "{text}");
+    assert_eq!(row.start, seconds("2026-07-14T00:00"), "{text}");
+    assert_eq!(row.end, seconds("2026-07-14T03:00"), "{text}");
 }

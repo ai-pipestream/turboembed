@@ -13,6 +13,7 @@ use super::points::{at, point_timex, shift};
 use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
 mod day_windows;
+mod toward;
 mod yearless;
 
 pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Resolved> {
@@ -21,6 +22,7 @@ pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Re
         Range::For { start, length } => for_length(&start, &length, now)?,
         Range::Next { length, align } => next(&length, align, now)?,
         Range::Within { length } => within(&length, now)?,
+        Range::Toward { point, length } => toward::resolve(&point, &length, now)?,
     };
     let mut resolved = finish(kind, grain, modifier, &ms);
     // A day range with no year on either bound counts in the
@@ -449,16 +451,7 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
             Some((TimeKind::DateTimeRange, grain, out))
         }
         (date, TimeOfDay::None) if date.is_day() => {
-            // A day the text gives no year for counts in the reference's
-            // year: `2 weeks starting May 20th`.
-            let date = match date {
-                DateSpec::Cal { year: YearRef::Any, month, day, weekday } if month > 0 => {
-                    DateSpec::Cal { year: YearRef::Rel(0), month, day, weekday }
-                }
-                d => d,
-            };
-            let choice = dates(date, now)?;
-            let s = choice.future.span?.0;
+            let s = window_day(date, now)?;
             let e = window_end(s, length)?;
             if e < s {
                 return None;
@@ -469,6 +462,18 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
         }
         _ => None,
     }
+}
+
+/// The day a window from `date` opens on. A day the text gives no year
+/// for counts in the reference's year: `2 weeks starting May 20th`.
+fn window_day(date: DateSpec, now: DateTime) -> Option<Date> {
+    let date = match date {
+        DateSpec::Cal { year: YearRef::Any, month, day, weekday } if month > 0 => {
+            DateSpec::Cal { year: YearRef::Rel(0), month, day, weekday }
+        }
+        d => d,
+    };
+    dates(date, now)?.future.span.map(|(s, _)| s)
 }
 
 /// Working days from `from`, `n` of them forward or back, skipping
@@ -484,14 +489,6 @@ fn business_days(from: Date, n: i32) -> Option<(Date, Date)> {
 
 fn has_working_days(length: &Duration) -> bool {
     length.parts().iter().any(|(unit, _)| matches!(unit, Unit::BusinessDay | Unit::Weekday))
-}
-
-// Relative clock ranges require a duration without a working-day count.
-fn shift_relative_clock_range(now: DateTime, length: &Duration) -> Option<DateTime> {
-    if has_working_days(length) {
-        return None;
-    }
-    shift(now, length)
 }
 
 /// The end of a window of days that opens on `start` and lasts `length`.
@@ -520,18 +517,11 @@ fn next(length: &Duration, align: TimeGrain, now: DateTime) -> Option<(TimeKind,
         let first = if back { now.date() } else { now.date().plus_days(1)? };
         return day_windows::window(first, &forward, &exact, back);
     }
-    let grain = super::unit_grain(length.finest()?);
     let one = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true }];
     if length.parts().iter().any(|(u, _)| u.is_clock()) {
-        let endpoint = shift_relative_clock_range(now, length)?;
-        let (a, b) = if back { (endpoint, now) } else { (now, endpoint) };
-        if b < a {
-            return None;
-        }
-        let timex = Timex::Range(datetime_timex(a), datetime_timex(b), forward);
-        let span = Span::Range(Some(Instant::DateTime(a)), Some(Instant::DateTime(b)));
-        return Some((TimeKind::DateTimeRange, grain, one(timex, span)));
+        return day_windows::clock_window(now, &forward, &forward.exact()?, back);
     }
+    let grain = super::unit_grain(length.finest()?);
     let today = now.date();
     let (s, e) = match (align, forward.parts()) {
         (TimeGrain::Quarter | TimeGrain::Decade, _) => {
@@ -571,17 +561,11 @@ fn within(length: &Duration, now: DateTime) -> Option<(TimeKind, TimeGrain, Vec<
     if let Some(exact) = day_windows::fraction(length)? {
         return day_windows::window(now.date(), length, &exact, false);
     }
-    let grain = super::unit_grain(length.finest()?);
     let moment = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true }];
     if length.parts().iter().any(|(u, _)| u.is_clock()) {
-        let b = shift_relative_clock_range(now, length)?;
-        if b < now {
-            return None;
-        }
-        let timex = Timex::Range(datetime_timex(now), datetime_timex(b), *length);
-        let span = Span::Range(Some(Instant::DateTime(now)), Some(Instant::DateTime(b)));
-        return Some((TimeKind::DateTimeRange, grain, moment(timex, span)));
+        return day_windows::clock_window(now, length, &length.exact()?, false);
     }
+    let grain = super::unit_grain(length.finest()?);
     let s = now.date();
     let e = window_end(s, length)?;
     if e < s {

@@ -511,7 +511,7 @@ pub(in crate::lang) fn b_eoy(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 fn day_move(c: &Ctx<'_>, v: &[Value]) -> Option<(Point, Duration)> {
-    let d = duration_of(c, &v[0])?.exact()?;
+    let d = duration_of(c, &v[0])?.for_shift().exact()?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
     if !modifier.is_none() || !point.shift.is_zero() || !point.date.is_day() || point.time != TimeOfDay::None {
         return None;
@@ -527,13 +527,11 @@ pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value
 }
 
 /// `more than 2 weeks before today`: before the shifted day; `less than
-/// 3 days after tomorrow`: the days between. A length in hours, minutes
-/// or seconds runs from the start of the day, the instant `more than 3
-/// hours after today` moves from: `less than 3 hours after today` is
-/// today from 00:00 to 03:00. A fraction of a day or a week is that many
-/// hours ([`Duration::exact`]): `less than 1.5 days after today` is
-/// today from 00:00 to tomorrow at 12:00. A fraction of a month, a year
-/// or a working day has no exact length, so the rule refuses it.
+/// 3 days after tomorrow` and `less than 3 days before christmas`: the
+/// days between the point and the shifted day, neither of them included.
+/// A clock length or exact fraction of a day or week (`less than 3 hours
+/// after today`, `less than 1.5 days after today`) runs from that day's
+/// 00:00.
 pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Value> {
     let (point, d) = day_move(c, v)?;
     let shift = if after { d } else { d.negated() };
@@ -542,23 +540,28 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
         let relation = if after { Relation::After } else { Relation::Before };
         return emit(c, TimeValue::Point { point: moved, modifier: Modifier::relation(relation), clip: false });
     }
-    if !after {
+    // A clock after a named day counts from that day's midnight. Keep
+    // mixed calendar and clock lengths separate from whole-day windows.
+    if after && d.parts().iter().all(|(u, _)| u.is_clock()) && d.millis() > 0 && d.millis() % 1000 == 0 {
+        let shown = match d.finest() {
+            Some(Unit::Minute) => Shown::Minute,
+            Some(Unit::Second) => Shown::Second,
+            _ => Shown::Hour,
+        };
+        let midnight = Clock::new(0, 0, 0, shown, Meridiem::Day)?;
+        let start = Point { time: TimeOfDay::Clock(midnight), ..point };
+        return emit(
+            c,
+            TimeValue::Range { range: Range::For { start, length: d }, modifier: Modifier::relation(Relation::Before) },
+        );
+    }
+    // Into the past the length runs the other way, so the moved day the
+    // window stops short of lands before the point, as `more than` puts it.
+    if d.parts().iter().any(|(u, _)| u.is_clock()) && d.millis() != 0 {
         return None;
     }
-    // The midnight the span runs from is shown to the finest unit of
-    // the length, so a length in minutes or seconds reports that
-    // grain, as the moved point of `more than` does from its shift.
-    let shown = match d.finest() {
-        Some(Unit::Minute) => Shown::Minute,
-        Some(Unit::Second) => Shown::Second,
-        _ => Shown::Hour,
-    };
-    let start = if d.parts().iter().any(|(unit, _)| unit.is_clock()) {
-        Point { time: TimeOfDay::Clock(Clock::new(0, 0, 0, shown, Meridiem::Day)?), ..point }
-    } else {
-        point
-    };
-    emit(c, TimeValue::range(Range::For { start, length: d }))
+    let length = if after { d } else { d.negated() };
+    emit(c, TimeValue::range(Range::Toward { point, length }))
 }
 
 pub(in crate::lang) fn b_more_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -567,6 +570,10 @@ pub(in crate::lang) fn b_more_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> 
 
 pub(in crate::lang) fn b_more_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     shifted(c, v, true, true)
+}
+
+pub(in crate::lang) fn b_less_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    shifted(c, v, false, false)
 }
 
 pub(in crate::lang) fn b_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
