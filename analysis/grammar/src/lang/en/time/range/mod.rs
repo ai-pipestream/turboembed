@@ -21,6 +21,7 @@ use crate::lang::en::time::{
 };
 
 mod bounds;
+use bounds::past_cue_hyphen;
 pub(in crate::lang) use bounds::{
     b_days_of, b_edge_point, b_empty, b_month_days, b_point, b_range, b_tpoint, counted_move, days_of, open_day,
 };
