@@ -6,6 +6,7 @@ pub mod calendar;
 pub mod clock;
 pub(crate) mod comparison;
 pub mod duration;
+pub(crate) mod holding;
 pub(crate) mod iso;
 pub(crate) mod range_tail;
 pub mod resolve;

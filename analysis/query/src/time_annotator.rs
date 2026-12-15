@@ -560,7 +560,7 @@ impl Annotator for QueryTimeAnnotator {
                 let (start, end) = (m.span.start + from, m.span.end + from);
                 // A Spanish clock may extend into the extra word (p. m.).
                 if (if self.is_spanish && !day_peek { start >= byte_hi as u32 } else { end as usize > byte_hi })
-                    || crate::holiday_window::dropped_by_weekend(m.grain, text, starts, ends, start, end)
+                    || crate::holiday_window::dropped_by_weekend(&m, text, starts, ends, start, end)
                 {
                     return;
                 }
