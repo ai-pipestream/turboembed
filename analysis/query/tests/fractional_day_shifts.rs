@@ -143,3 +143,18 @@ fn dutch_reads_a_fraction_of_days_as_hours() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// A fraction whose exact length is whole seconds moves by those
+/// seconds however long it is: 30.01 days is 30 days and 864 seconds,
+/// past the count of thousandths of a second an `i32` holds.
+#[test]
+fn a_long_fraction_of_days_moves_by_its_exact_length() {
+    use QueryComparisonOp::Range;
+    check(&[
+        ("in 30.01 days", Range, Some("2026-08-13T00:14:24"), Some("2026-08-13T00:14:25")),
+        ("30.01 days after today", Range, Some("2026-08-13T00:14:24"), Some("2026-08-13T00:14:25")),
+        ("30.01 days ago", Range, Some("2026-06-13T23:45:36"), Some("2026-06-13T23:45:37")),
+        ("next 30.01 days", Range, Some("2026-07-15T00:00"), Some("2026-08-14T00:14:24")),
+        ("within 30.01 days", Range, Some("2026-07-14T00:00"), Some("2026-08-13T00:14:24")),
+    ]);
+}
