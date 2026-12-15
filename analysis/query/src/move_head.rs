@@ -89,3 +89,49 @@ pub(crate) fn move_word_start(text: &str, starts: &[u32], ends: &[u32], lo: usiz
         false => lo,
     }
 }
+
+/// Read an invisible separator in a negated comparison like a space.
+/// Each separator and the replacement space occupy three UTF-8 bytes,
+/// so the grammar's spans still index the original source.
+pub(crate) fn find_comparisons(
+    text: &str,
+    find: impl Fn(&str) -> turbo_analysis_layers::Times,
+) -> turbo_analysis_layers::Times {
+    use crate::one_pass_filters::CUE_SEPARATORS;
+    if !text.contains(CUE_SEPARATORS) {
+        return find(text);
+    }
+    let mut normalized = std::borrow::Cow::Borrowed(text);
+    let mut heads = Vec::new();
+    let mut end = 0;
+    for field in text.split_inclusive(char::is_whitespace) {
+        let at = end;
+        end += field.len();
+        let token = field.trim_end();
+        if !token.contains(CUE_SEPARATORS) {
+            continue;
+        }
+        let lower = token.to_lowercase();
+        let words: Vec<_> = lower.split(CUE_SEPARATORS).filter(|s| !s.is_empty()).collect();
+        if matches!(
+            words.as_slice(),
+            ["no" | "not", "less" | "menos"] | ["no" | "not", "less", "than"] | ["no", "menos", "de"]
+        ) {
+            heads.push(at..at + token.len());
+            normalized.to_mut().replace_range(at..at + token.len(), &token.replace(CUE_SEPARATORS, "\u{2002}"));
+        }
+    }
+    let parsed = find(&normalized);
+    // If the grammar took only the duration, leave that cue to the
+    // duration matcher. Other comparisons in the same window still stand.
+    let mut retry = false;
+    let (starts, ends) = parsed.spans.columns();
+    for head in heads {
+        let i = ends.partition_point(|&end| end as usize <= head.start);
+        if starts.get(i).is_none_or(|&start| start as usize > head.start) {
+            normalized.to_mut().replace_range(head.clone(), &text[head]);
+            retry = true;
+        }
+    }
+    if retry { find(&normalized) } else { parsed }
+}
