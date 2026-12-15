@@ -200,15 +200,18 @@ impl Grammar for EnglishTimes {
 
 /// Words that make a bare `may` a month: `in May`, `since May`.
 const MONTH_CUES: &[&str] = &[
-    "in", "of", "since", "until", "till", "from", "to", "by", "before", "after", "during", "through", "early", "late",
-    "mid", "next", "last",
+    "in", "of", "since", "until", "till", "from", "to", "by", "before", "after", "during", "through", "thru", "early",
+    "late", "mid", "next", "last",
 ];
 
 /// Words after which `this may` is a month: the end of a clause.
 fn ends_clause(ctx: &Ctx<'_>) -> bool {
     match ctx.after() {
         None => true,
-        Some(a) => ctx.lexeme(a).kind != Kind::Word || matches!(ctx.word(a), "to" | "and" | "or" | "through" | "until"),
+        Some(a) => {
+            ctx.lexeme(a).kind != Kind::Word
+                || matches!(ctx.word(a), "to" | "and" | "or" | "through" | "thru" | "until")
+        }
     }
 }
 
@@ -240,10 +243,15 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     }
     let before = ctx.before().map(|p| ctx.word(p));
     let after = ctx.after().map(|a| ctx.word(a));
-    // The `friday` of `black friday` or `good-friday` is no weekday of its own.
+    // The `friday` of `black friday` or `good-friday` is no weekday of its
+    // own. The two words are one name across a space inside a paragraph
+    // or a hyphen glued on both sides: `all good - friday works` and a
+    // `Friday` that opens the next paragraph keep their day.
     let names_friday = |p: usize| matches!(ctx.word(p), "black" | "good");
+    let hyphen = |p: usize| ctx.is_punct(p, '-') && ctx.lexeme(p).glued && ctx.lexeme(ctx.start).glued;
+    let spaced = |p: usize| names_friday(p) && ctx.joins_previous(ctx.start);
     if ctx.word(ctx.start) == "friday"
-        && ctx.before().is_some_and(|p| names_friday(p) || (ctx.is_punct(p, '-') && p > 0 && names_friday(p - 1)))
+        && ctx.before().is_some_and(|p| spaced(p) || (hyphen(p) && p > 0 && names_friday(p - 1)))
     {
         return false;
     }

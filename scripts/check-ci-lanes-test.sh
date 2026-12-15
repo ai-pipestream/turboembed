@@ -231,6 +231,13 @@ job_runner() {
 }
 self_hosted="vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}"
 merge_pool="github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE)"
+# Setup has a hosted fallback even when the hourly pool is configured.
+for job in changes shortcuts; do
+  if [[ $(job_runner "$job") != "\${{ $merge_pool || 'ubuntu-24.04' }}" ]]; then
+    echo "$job must use the reserved pool only for merge groups and hosted Ubuntu otherwise" >&2
+    exit 1
+  fi
+done
 for job in lint bench-throughput gate-tests check; do
   if [[ $(job_runner "$job") != "\${{ $merge_pool || github.event_name != 'pull_request' && $self_hosted" ]]; then
     echo "$job must prefer TURBO_CI_MERGE only for merge groups; ci.yml has: $(job_runner "$job")" >&2

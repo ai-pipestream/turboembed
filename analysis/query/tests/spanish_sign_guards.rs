@@ -73,3 +73,112 @@ fn weekday_and_standalone_clocks_share_sign_guards_in_both_readers() {
         assert_eq!(got, want, "en: {query:?}");
     }
 }
+
+/// An orphan combining mark before a Spanish article has no base letter to
+/// fold onto, so both the query analyzer and the Spanish grammar leave the
+/// comparison sign unattached while genuine NFD/NFC accented articles still
+/// carry the sign.
+#[test]
+fn leading_combining_mark_before_spanish_article_agrees_with_grammar() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Range};
+    use Relation::{After, Before, None as Plain, Since};
+
+    let reference_date = Date::new(2026, 7, 14).unwrap();
+    let analyzer_en = OnePassQueryAnalyzer::builder().with_reference_date(reference_date).build().unwrap();
+    let analyzer_es = OnePassQueryAnalyzer::builder()
+        .with_reference_date(reference_date)
+        .with_default_language("es")
+        .build()
+        .unwrap();
+    let reference = DateTime::midnight(reference_date);
+    let grammar = TimeAnnotator::spanish().with_reference(reference);
+
+    let local = |s: &str| DateTime::parse(s).unwrap().local_seconds();
+    let mon_start = local("2026-07-20T00:00");
+    let mon_end = local("2026-07-21T00:00");
+    let tmr_start = local("2026-07-15T00:00");
+    let tmr_end = local("2026-07-16T00:00");
+
+    type WantRow<'a> = (&'a str, QueryComparisonOp, &'a str, Option<i64>, Option<i64>, Relation);
+    type Case<'a> = (&'a str, &'a [WantRow<'a>], &'a str, &'a str);
+
+    #[rustfmt::skip]
+    let cases: &[Case<'_>] = &[
+        ("> \u{0301}las 15:00", &[("15:00", Range, "T15:00", Some(54_000), Some(54_060), Plain)], "las", ""),
+        (">= \u{0301}las 15:00", &[("15:00", Range, "T15:00", Some(54_000), Some(54_060), Plain)], "las", ""),
+        ("< \u{0301}la 1:00", &[("1:00", Range, "T01:00", Some(3_600), Some(3_660), Plain)], "la", ""),
+        ("<= \u{0301}las 9:30", &[("9:30", Range, "T09:30", Some(34_200), Some(34_260), Plain)], "las", ""),
+        ("> \u{0301}el 15:00", &[("15:00", Range, "T15:00", Some(54_000), Some(54_060), Plain)], "el", ""),
+        ("> \u{0301}los 15:00", &[("15:00", Range, "T15:00", Some(54_000), Some(54_060), Plain)], "los", ""),
+        ("\u{2265} \u{0301}las 15:00", &[("15:00", Range, "T15:00", Some(54_000), Some(54_060), Plain)], "las", ""),
+        ("> \u{0301}las 15.00", &[("15.00", Range, "T15:00", Some(54_000), Some(54_060), Plain)], "las", ""),
+        ("> \u{036f}las 15:00", &[("15:00", Range, "T15:00", Some(54_000), Some(54_060), Plain)], "las", ""),
+        (">= \u{0363}las 15:00", &[("15:00", Range, "T15:00", Some(54_000), Some(54_060), Plain)], "las", ""),
+        ("< \u{0345}la 1:00", &[("1:00", Range, "T01:00", Some(3_600), Some(3_660), Plain)], "la", ""),
+        ("> \u{036f}\u{0301}las 15:00", &[("15:00", Range, "T15:00", Some(54_000), Some(54_060), Plain)], "las", ""),
+        ("> \u{0301}las15:00", &[], "las15 00", "las15 00"),
+        ("caf\u{e9} > \u{0301}las 15:00", &[("15:00", Range, "T15:00", Some(54_000), Some(54_060), Plain)], "caf\u{e9} las", "caf\u{e9}"),
+        ("> \u{0301}el lunes", &[("lunes", Range, "XXXX-WXX-1", Some(mon_start), Some(mon_end), Plain)], "el", ""),
+        ("> \u{0301}ma\u{00f1}ana", &[("ma\u{00f1}ana", Range, "2026-07-15", Some(tmr_start), Some(tmr_end), Plain)], "", ""),
+        ("lunes > \u{0301}las 3", &[("lunes", Range, "XXXX-WXX-1", Some(mon_start), Some(mon_end), Plain), ("3", Range, "T03", Some(10_800), Some(14_400), Plain)], "las", ""),
+        ("lunes > \u{0301}las 3 personas", &[("lunes", Range, "XXXX-WXX-1", Some(mon_start), Some(mon_end), Plain)], "las 3 personas", "3 personas"),
+        ("despu\u{e9}s de \u{0301}las 15:00", &[("15:00", Range, "T15:00", Some(54_000), Some(54_060), Plain)], "despu\u{e9}s de las", "despu\u{e9}s"),
+        ("> \u{0301}l\u{00e1}s 15:00", &[("15:00", Range, "T15:00", Some(54_000), Some(54_060), Plain)], "l\u{00e1}s", "l\u{00e1}s"),
+        ("> \u{0301}la\u{0301}s 15:00", &[("15:00", Range, "T15:00", Some(54_000), Some(54_060), Plain)], "la\u{0301}s", "la\u{0301}s"),
+        ("no \u{0301}antes de las 3 de la tarde", &[("antes de las 3 de la tarde", Lt, "T15", None, Some(54_000), Before)], "", ""),
+        // Genuine accented forms keep the comparison bound in both layers.
+        ("> la\u{0301}s 15:00", &[("> la\u{0301}s 15:00", Gt, "T15:00", Some(54_000), None, After)], "", ""),
+        ("> l\u{00e1}s 15:00", &[("> l\u{00e1}s 15:00", Gt, "T15:00", Some(54_000), None, After)], "", ""),
+        (">= la\u{0301}s 15:00", &[(">= la\u{0301}s 15:00", Gte, "T15:00", Some(54_000), None, Since)], "", ""),
+        ("< la\u{0301} 1:00", &[("< la\u{0301} 1:00", Lt, "T01:00", None, Some(3_600), Before)], "", ""),
+        ("> e\u{0301}l 15:00", &[("> e\u{0301}l 15:00", Gt, "T15:00", Some(54_000), None, After)], "", ""),
+        ("> la\u{0301}s15:00", &[("> la\u{0301}s15:00", Gt, "T15:00", Some(54_000), None, After)], "", ""),
+    ];
+
+    let mut misses = Vec::new();
+    for &(query, want, free_en, free_es) in cases {
+        for (lang, analyzer, want_free) in [("en", &analyzer_en, free_en), ("es", &analyzer_es, free_es)] {
+            let plan = analyzer.analyze(query).unwrap();
+            let got_query: Vec<_> = plan
+                .filters
+                .iter()
+                .filter_map(|f| match &f.payload {
+                    StructuredFilterPayload::Temporal(t) => Some((
+                        f.surface.as_str(),
+                        f.comparison,
+                        t.value_text.as_str(),
+                        t.start_epoch_seconds,
+                        t.end_epoch_seconds,
+                        t.modifier.relation,
+                    )),
+                    _ => None,
+                })
+                .collect();
+            for f in &plan.filters {
+                if query[f.span.range()] != f.surface {
+                    misses.push(format!("{lang} {query:?}: span {:?} != surface {:?}", f.span.range(), f.surface));
+                }
+            }
+            if got_query != want || plan.free_text != want_free {
+                misses.push(format!(
+                    "{lang} {query:?}: got ({got_query:?}, free={:?}), want ({want:?}, free={want_free:?})",
+                    plan.free_text
+                ));
+            }
+        }
+        let times = grammar.find(query, ViewId::SOURCE, Some(reference));
+        let got_grammar: Vec<_> = times
+            .spans
+            .iter()
+            .map(|(i, sp)| {
+                let m = times.get(i);
+                (&query[sp.range()], m.timex, m.modifier.relation)
+            })
+            .collect();
+        let want_grammar: Vec<_> = want.iter().map(|&(s, _, timex, _, _, r)| (s, timex, r)).collect();
+        if got_grammar != want_grammar {
+            misses.push(format!("grammar {query:?}: got {got_grammar:?}, want {want_grammar:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}

@@ -285,10 +285,10 @@ fn a_resolved_holiday_weekend_stays_before_del_dia() {
 /// `semana de <holiday>` is a week, not a weekend: the holiday's name is
 /// its own day, and a name that is a holiday only beside a weekend (`año
 /// nuevo`) joins the window only after `fin de semana` or `finde`.
+/// `la semana de <name>` is not the reference's own week either (#4152).
 #[test]
 fn a_week_of_a_holiday_is_no_holiday_weekend() {
     let labor_day = (day("2027-05-01"), day("2027-05-02"));
-    let this_week = (day("2026-07-13"), day("2026-07-20"));
     let row = |surface: &str, (start, end): (Option<i64>, Option<i64>)| {
         (surface.to_owned(), QueryComparisonOp::Range, start, end)
     };
@@ -297,8 +297,8 @@ fn a_week_of_a_holiday_is_no_holiday_weekend() {
         let analyzer = analyzer(lang);
         for (query, want) in [
             ("semana del día del trabajo", vec![row("día del trabajo", labor_day)]),
-            ("la semana de año nuevo", vec![row("semana", this_week)]),
-            ("la semana del día del trabajo", vec![row("semana", this_week), row("día del trabajo", labor_day)]),
+            ("la semana de año nuevo", vec![]),
+            ("la semana del día del trabajo", vec![row("día del trabajo", labor_day)]),
             ("semana de viernes santo", vec![row("viernes santo", (day("2027-03-26"), day("2027-03-27")))]),
         ] {
             let got = temporal(&analyzer, query);
