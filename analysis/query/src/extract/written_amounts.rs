@@ -135,6 +135,9 @@ pub(super) fn unit_before_half(src: &str, toks: &[Span], last: usize) -> Option<
     let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
     let back = |k: usize, f: fn(&str) -> bool| k.checked_sub(1).filter(|&w| is(w, f) && is_space(gap(w, k)));
+    if turbo_grammar::lang::half_starts_count(&src[toks[last].range()], &src[toks[last].end as usize..]) {
+        return None;
+    }
     let link = if is(last, |w| matches!(w, "medio" | "media")) {
         back(last, |w| w == "y")?
     } else if is(last, |w| w == "half") {

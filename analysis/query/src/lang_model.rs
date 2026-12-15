@@ -360,10 +360,11 @@ fn es_business_qualifier(token: &str) -> Option<bool> {
 /// it gets `later than 3pm` and the filter flips the negated bound itself.
 #[rustfmt::skip]
 pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
+    let Some(tok) = text.get(s..e) else { return false };
+    if turbo_grammar::lang::half_starts_count(tok, &text[e..]) { return false; }
     if trig {
         return true;
     }
-    let Some(tok) = text.get(s..e) else { return false };
     let has_digit = tok.bytes().any(|b| b.is_ascii_digit());
     let is_currency_num = has_digit && text.as_bytes().get(s.wrapping_sub(1)) == Some(&b'$');
     if (has_digit && !is_currency_num)

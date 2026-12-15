@@ -274,9 +274,21 @@ fn a_separate_count_cannot_add_to_a_duration() {
     for language in ["es", "en"] {
         let analyzer = analyzer(language);
         for (query, surface, ms, money) in [
-            ("un año y medio millón de dólares", "un año", year, Some("medio millón de dólares")),
-            ("dos años y medio millón de euros", "dos años", 2 * year, Some("medio millón de euros")),
+            (
+                "un año y medio millón de dólares",
+                "un año",
+                year,
+                (language == "es").then_some("medio millón de dólares"),
+            ),
+            (
+                "one year and half a million dollars",
+                "one year",
+                year,
+                (language == "en").then_some("half a million dollars"),
+            ),
+            ("dos años y medio millón de euros", "dos años", 2 * year, None),
             ("un año y medio millón de visitantes", "un año", year, None),
+            ("un año y medio ambiente", "un año", year, None),
             ("un año y media docena de informes", "un año", year, None),
             ("one year and half a dozen refunds", "one year", year, None),
             ("un año y medio", "un año y medio", year + year / 2, None),
