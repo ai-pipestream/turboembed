@@ -16,29 +16,41 @@ pub(in crate::lang) const TO_WORDS: &[&str] = &["to", "-", "\u{2013}", "~", "til
 /// 03:00 today, `3 days after 2 days ago` is tomorrow, `3 hours after
 /// 5pm` is 20:00.
 ///
-/// `more than`, `less than` and Spanish `más de`, `menos de` compare the
-/// length and reach such a point through their own rules, so right after
-/// one of them only the move the bound rules always read is built here: a
-/// whole-day move from a day or a move from a dated clock. Where those
-/// rules build nothing (`less than 3 days and 2 hours before christmas`,
-/// `less- than 3 hours after today`) the length keeps its comparison and
-/// the point its bound.
+/// A head before the length is never left behind. `more than`, `less
+/// than` and Spanish `más de`, `menos de` reach a moved point through
+/// their own rules, and `within` and `dentro de` make a window of the
+/// length alone, so right after one of them only the move that was
+/// always read is built here: whole days from a day with no time of day.
+/// Where the comparison rules build nothing (`less than 3 days and 2
+/// hours before christmas`, `less- than 3 hours after today`, `less than
+/// 3 hours before tomorrow at 9`) the length keeps its comparison and the
+/// point its bound. After any other head that ends in `than` (`no less
+/// than`, `fewer than`) a move from a day at a clock is built too, for
+/// the rule of that head to bound.
 ///
 /// The same holds before one of the range connectors `to`: in `3 hours
-/// after 5pm to 7pm` the point starts a range, so the length and the
-/// bound on that range stay two readings. A whole-day move from a day
-/// starts a range itself (`3 days after christmas to january 5`).
+/// after 5pm to 7pm` and `3 hours after tomorrow at 9 to 5pm` the point
+/// starts a range, so the length and the bound on that range stay two
+/// readings. A whole-day move from a day starts a range itself (`3 days
+/// after christmas to january 5`).
 fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     let (point, d) = (plain(c, base)?, d.for_shift());
     let clock = d.parts().iter().any(|(unit, _)| unit.is_clock());
-    let plain_move = point.shift.is_zero() && point.date != DateSpec::None && !(clock && point.time == TimeOfDay::None);
-    let compared = matches!(head_words(c).as_slice(), [.., "than"] | [.., "más" | "mas" | "menos", "de"]);
-    if !plain_move && (compared || c.after().is_some_and(|i| to.contains(&c.word(i)))) {
+    let dated = point.shift.is_zero() && point.date != DateSpec::None && !(clock && point.time == TimeOfDay::None);
+    let always = dated && point.time == TimeOfDay::None;
+    let lead = head_words(c);
+    let than = matches!(lead.as_slice(), [.., "than"] | [.., "más" | "mas" | "menos", "de"]);
+    let alone = matches!(lead.as_slice(), [.., "within"] | [.., "dentro", "de"])
+        || (matches!(lead.as_slice(), [.., "less" | "more", "than"] | [.., "más" | "mas" | "menos", "de"])
+            && !matches!(lead.as_slice(), ["no" | "not", _, _]));
+    let left_behind = if alone { !always } else { than && !dated };
+    if left_behind || (!always && c.after().is_some_and(|i| to.contains(&c.word(i)))) {
         return None;
     }
-    // Hours from a day followed by a part of it (`3 hours after tomorrow
-    // morning`) do not start at its 00:00: the part belongs to the point.
-    if clock && part_of_day_follows(c) {
+    // Hours from a day followed by a part of it or a clock (`3 hours after
+    // tomorrow morning`, `3 hours after tomorrow at 9`) do not start at its
+    // 00:00: the part or the clock belongs to the point.
+    if clock && (part_of_day_follows(c) || c.after().is_some_and(|i| c.word(i) == "at")) {
         return None;
     }
     emit_point(c, moved_point(point, &d)?)
@@ -156,6 +168,13 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
     if d.parts().iter().any(|(u, _)| u.is_clock()) && d.millis() != 0 {
         return None;
     }
+    // Nothing reads a `no` or `not` together with this window. From a
+    // named day the negated head has its own rule, and from a day already
+    // moved (`no less than 3 days before 2 days ago`) the length keeps its
+    // negated comparison and the point its bound.
+    if matches!(head_words(c).as_slice(), [.., "no" | "not"]) {
+        return None;
+    }
     // A window counts the whole days between the point and the moved day, neither included.
     let length = if after { d } else { d.negated() };
     emit(c, TimeValue::range(Range::Toward { point, length }))
@@ -168,8 +187,13 @@ fn shifted_point(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Va
         return emit(c, TimeValue::Point { point: moved, modifier: Modifier::relation(relation), clip: false });
     }
     // Whole days from a day read as the window of days between the two,
-    // which only a day counted from today or named has.
-    if !after || (point.time == TimeOfDay::None && !d.parts().iter().any(|(u, _)| u.is_clock())) {
+    // which only a day counted from today or named has. The window that
+    // opens now is the one `less than 3 hours from now` reads by its own
+    // rule; after `now` the length and the bound stay two readings.
+    if !after
+        || point.time == TimeOfDay::Now
+        || (point.time == TimeOfDay::None && !d.parts().iter().any(|(u, _)| u.is_clock()))
+    {
         return None;
     }
     // As from a plain day, the span is a window before its end, so a
