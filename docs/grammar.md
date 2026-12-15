@@ -463,7 +463,14 @@ where they choose a reading:
   after tonight` is after 2026-07-14 23:00, and Dutch `3 uur na
   morgenochtend` is 2026-07-15 11:00. Where the part cannot be moved
   (`3 hours from tomorrow morning to noon`, `3 days after tomorrow
-  morning`) the words stay a length and a bound.
+  morning`) the words stay a length and a bound. A length with days
+  before its hours moves whole, so `3 days and 2 hours after tomorrow
+  morning` is 2026-07-18 10:00 and not `3 days` beside a move by the
+  hours. A part with no date moves by under a day either way: `3 hours
+  before morning` is 05:00, as `3 hours after morning` is 11:00. The
+  heads and connectors a move gives way to hold here too: `less than 3
+  hours before tonight` and `within 3 hours after tomorrow morning` keep
+  the length with its head and the part with its bound.
 - A length of any unit starting at a part of a day runs from the start
   of that part, at the hours the part has when it stands alone:
   `for 2 hours starting tomorrow morning` is 2026-07-15 08:00 to 10:00,
