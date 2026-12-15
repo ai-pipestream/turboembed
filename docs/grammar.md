@@ -426,10 +426,13 @@ where they choose a reading:
   after 5pm` stays a length and a bound, and Spanish `más de 3 días
   después de las 5` keeps `más de 3 días después` counted from today,
   with the hour as a filter of its own. A point that starts a range is
-  not moved either: in `3 hours after 5pm to 7pm` and `3 horas después
-  de las 5 hasta las 7` the length and the bounds stay as they read
-  without this rule. A move in whole days from a day still starts a
-  range, as in `3 days after christmas to january 5`.
+  not moved either: in `3 hours after 5pm to 7pm`, `3 hours after
+  tomorrow at 9 to 5pm` and `3 horas después de las 5 hasta las 7` the
+  length and the bounds stay as they read without this rule. Such a
+  point is not moved without the word that ends its hour either: `3
+  days after tomorrow at 9 pm to friday` does not move `tomorrow at 9`
+  and leave `pm` in the free text. A move in whole days from a day
+  still starts a range, as in `3 days after christmas to january 5`.
 - `N <unit> from <point>`, Spanish `a partir de <punto>` and
   `desde <punto>`, and Dutch `na`, `voor` and `vanaf` move the same way:
   `3 minutes from today`, `3 minutos desde hoy` and `3 minuten vanaf
@@ -445,7 +448,12 @@ where they choose a reading:
   and `thru`), and a move in whole days still starts a range: `2 weeks
   from today until august 15` runs from 2026-07-28. Spanish `desde`
   opens a range itself, so `3 días desde hoy hasta el viernes` is a
-  length and that range.
+  length and that range. `binnen` and `dentro de` keep their window of
+  the length before a move these rules add (`binnen 3 uur na vandaag`,
+  `binnen 3 dagen vanaf kerstmis`, `dentro de 3 días desde mañana`),
+  Dutch `niet minder dan 3 uur voor morgen om 9 uur` keeps `minder dan
+  3 uur` and the bound, and a Dutch hour is not cut from `uur` (`3
+  dagen na morgen om 9 uur tot vrijdag`).
 - A move in hours, minutes or seconds from a day with a part of it,
   bare or with `more than` or `less than`, starts at the start of the
   part, at the hours the part has when it stands alone, as `N hours
@@ -490,8 +498,13 @@ where they choose a reading:
   morning`) do not start at the day's 00:00: they start at the part, as
   above. Right after `more than`, `less than`, `más de` or
   `menos de`, where no comparison rule reads the whole phrase (`less
-  than 3 days and 2 hours before christmas`), the length keeps its
-  comparison and the point its bound.
+  than 3 days and 2 hours before christmas`, `less than 3 hours before
+  tomorrow at 9`, `less than 3 hours after now`), the length keeps its
+  comparison and the point its bound. `within` and `dentro de` keep
+  their window of the length the same way: `within 3 hours after today`
+  is `within 3 hours` and `after today`. A `no` or `not` before a window
+  from a day already moved stays on the length: `no less than 3 days
+  before 2 days ago` is `no less than 3 days` and `before 2 days ago`.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a

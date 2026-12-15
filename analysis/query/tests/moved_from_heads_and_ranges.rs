@@ -277,3 +277,93 @@ fn a_whole_day_move_from_a_day_still_starts_a_range() {
         ],
     );
 }
+
+/// `binnen` and `dentro de` make a window of the length alone, counted
+/// from today. A move that is new with these rules (in hours, from a
+/// clock or a day at a clock, and `vanaf <feestdag>`, `desde <día>`)
+/// does not take the length out of it and leave the word behind.
+#[test]
+fn binnen_and_dentro_de_keep_their_window() {
+    let hours = row("binnen 3 uur", Range, at("2026-07-14T00:00"), at("2026-07-14T03:00"));
+    let days = row("binnen 3 dagen", Range, at("2026-07-14T00:00"), at("2026-07-17T00:00"));
+    check(
+        "nl",
+        &[
+            ("binnen 3 uur na vandaag", vec![hours.clone(), row("na vandaag", Gte, at("2026-07-15T00:00"), None)], ""),
+            ("binnen 3 uur voor 17:00", vec![hours, row("voor 17:00", Lt, None, tod("17:00"))], ""),
+            (
+                "binnen 3 dagen na morgen om 9 uur",
+                vec![days.clone(), row("na morgen om 9 uur", Gt, at("2026-07-15T09:00"), None)],
+                "",
+            ),
+            ("binnen 3 dagen vanaf kerstmis", vec![days, row("vanaf kerstmis", Gte, at("2026-12-25T00:00"), None)], ""),
+            one("3 dagen vanaf kerstmis", Range, at("2026-12-28T00:00"), at("2026-12-29T00:00")),
+            one("3 uur na vandaag", Range, at("2026-07-14T03:00"), at("2026-07-14T04:00")),
+        ],
+    );
+    let dias = row("dentro de 3 días", Range, at("2026-07-14T00:00"), at("2026-07-17T00:00"));
+    check(
+        "es",
+        &[
+            (
+                "dentro de 3 días desde mañana",
+                vec![dias.clone(), row("desde mañana", Gte, at("2026-07-15T00:00"), None)],
+                "",
+            ),
+            ("dentro de 3 días desde navidad", vec![dias, row("desde navidad", Gte, at("2026-12-25T00:00"), None)], ""),
+            one("3 días desde navidad", Range, at("2026-12-28T00:00"), at("2026-12-29T00:00")),
+            // `de` alone is no window head: `no menos de` has its rule.
+            one("no menos de 3 horas antes de mañana a las 9", Lte, None, at("2026-07-15T06:00")),
+        ],
+    );
+}
+
+/// Dutch has no rule that bounds a moved point after `niet minder dan N
+/// voor`, so the move does not take `3 uur voor morgen om 9 uur` and
+/// leave the whole head behind: the length keeps its comparison and the
+/// point its bound, as before these rules (`niet` was not read there).
+#[test]
+fn a_negated_dutch_head_is_not_left_behind() {
+    let nine = at("2026-07-15T09:00");
+    check(
+        "nl",
+        &[
+            (
+                "niet minder dan 3 uur voor morgen om 9 uur",
+                vec![length("minder dan 3 uur", Lt), row("voor morgen om 9 uur", Lt, None, nine)],
+                "niet",
+            ),
+            (
+                "niet korter dan 3 uur voor morgen om 9 uur",
+                vec![length("korter dan 3 uur", Lt), row("voor morgen om 9 uur", Lt, None, nine)],
+                "niet",
+            ),
+            one("niet minder dan 3 uur na morgen om 9 uur", Gte, at("2026-07-15T12:00"), None),
+            one("3 uur voor morgen om 9 uur", Range, at("2026-07-15T06:00"), at("2026-07-15T07:00")),
+        ],
+    );
+}
+
+/// A Dutch point that starts a range is not moved without `uur` either:
+/// `morgen om 9 uur tot vrijdag` is not cut to `morgen om 9`.
+#[test]
+fn a_dutch_hour_is_not_cut_from_uur() {
+    let nine = at("2026-07-15T09:00");
+    let friday = row("tot vrijdag", Lt, None, at("2026-07-17T00:00"));
+    check(
+        "nl",
+        &[
+            (
+                "3 dagen na morgen om 9 uur tot vrijdag",
+                vec![length("3 dagen", Eq), row("na morgen om 9 uur", Gt, nine, None), friday.clone()],
+                "",
+            ),
+            (
+                "3 dagen vanaf morgen om 9 uur tot vrijdag",
+                vec![length("3 dagen", Eq), row("vanaf morgen om 9 uur", Gte, nine, None), friday],
+                "",
+            ),
+            one("3 dagen na morgen om 9 uur", Range, at("2026-07-18T09:00"), at("2026-07-18T10:00")),
+        ],
+    );
+}

@@ -94,7 +94,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_before", DT, &[node(DUR), word("voor"), node(DATE)], b_moved_before),
     rr("dt_after_hol", DT, &[node(DUR), word("na"), node(HOL)], b_moved_after),
     rr("dt_before_hol", DT, &[node(DUR), word("voor"), node(HOL)], b_moved_before),
-    rr("dt_from_hol", DT, &[node(DUR), word("vanaf"), node(HOL)], b_moved_after),
+    rr("dt_from_hol", DT, &[node(DUR), word("vanaf"), node(HOL)], b_moved_from_holiday),
     rr("dt_after_dt", DT, &[node(DUR), word("na"), node(DT)], b_moved_after),
     rr("dt_before_dt", DT, &[node(DUR), word("voor"), node(DT)], b_moved_before),
     rr("dt_from_dt", DT, &[node(DUR), word("vanaf"), node(DT)], b_moved_after),
@@ -119,6 +119,16 @@ const TO: &[&str] = &["tot", "t", "-", "\u{2013}", "~"];
 /// `30 minuten na 17:00 tot 19:00` keeps its length and its range.
 fn b_moved_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     crate::lang::en::time::range::moved_after(v, c, TO)
+}
+
+/// `N vanaf <feestdag>` moves as `N na <feestdag>` does. It is new beside
+/// the reading with two mentions, so `binnen 3 dagen vanaf kerstmis`
+/// keeps its window and its bound.
+fn b_moved_from_holiday(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if crate::lang::en::time::range::after_within(c) {
+        return None;
+    }
+    b_moved_after(v, c)
 }
 
 /// `N voor <punt>`.
