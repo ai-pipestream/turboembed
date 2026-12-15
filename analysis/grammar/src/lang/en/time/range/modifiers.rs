@@ -553,27 +553,27 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
         let relation = if after { Relation::After } else { Relation::Before };
         return emit(c, TimeValue::Point { point: moved, modifier: Modifier::relation(relation), clip: false });
     }
-    if d.parts().iter().any(|(u, _)| u.is_clock()) {
-        // A length of clock units alone after a day runs from the start
-        // of that day; a length with a day part is no `less than` window
-        // and leaves the text to the readings beside it, and into the
-        // past no window forms.
-        if !after || d.parts().iter().any(|(u, _)| !u.is_clock()) {
-            return None;
-        }
-        // The midnight the span starts from shows the length's finest unit.
+    // A clock after a named day counts from that day's midnight, shown in the length's
+    // finest unit. Keep mixed calendar and clock lengths separate from whole-day windows.
+    if after && d.parts().iter().all(|(u, _)| u.is_clock()) && d.millis() > 0 && d.millis() % 1000 == 0 {
         let shown = match d.finest() {
             Some(Unit::Minute) => Shown::Minute,
             Some(Unit::Second) => Shown::Second,
             _ => Shown::Hour,
         };
-        let start = Point { time: TimeOfDay::Clock(Clock::new(0, 0, 0, shown, Meridiem::Day)?), ..point };
-        return emit(c, TimeValue::range(Range::For { start, length: d }));
+        let midnight = Clock::new(0, 0, 0, shown, Meridiem::Day)?;
+        let start = Point { time: TimeOfDay::Clock(midnight), ..point };
+        return emit(
+            c,
+            TimeValue::Range { range: Range::For { start, length: d }, modifier: Modifier::relation(Relation::Before) },
+        );
     }
-    // A window counts whole days: the days between the point and the
-    // shifted day, neither of them included. Into the past the length
-    // runs the other way, so the moved day the window stops short of
-    // lands before the point, as `more than` puts it.
+    // Into the past the length runs the other way, so the moved day the
+    // window stops short of lands before the point, as `more than` puts it.
+    if d.parts().iter().any(|(u, _)| u.is_clock()) && d.millis() != 0 {
+        return None;
+    }
+    // A window counts the whole days between the point and the moved day, neither included.
     let length = if after { d } else { d.negated() };
     emit(c, TimeValue::range(Range::Toward { point, length }))
 }

@@ -15,7 +15,7 @@ use super::clock::{is_meal, part};
 use super::duration::duration_of;
 use super::lexicon::rel;
 use super::{
-    BARE, CLOCK, DATE, DAYWORD, DPOINT, DT, DTP, HOL, MODED, PART, PARTD, RELW, SHIFT_LENGTH, TONIGHT, WEEKDAY,
+    BARE, CLOCK, DATE, DAYWORD, DPOINT, DT, DTP, DUR, HOL, MODED, PART, PARTD, RELW, SHIFT_LENGTH, TONIGHT, WEEKDAY,
     clock_of, date_of, emit, emit_point, plain, r, term, tval,
 };
 
@@ -520,4 +520,6 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_before_hol", DT, &[node(SHIFT_LENGTH), word("before"), node(HOL)], b_before),
     rr("dt_weekday_shift", DT, &[node(WEEKDAY), opt_word(","), node(DT)], b_weekday_dt),
     rr("dt_shift_on_weekday", DT, &[node(DT), word("on"), node(WEEKDAY)], b_dt_weekday),
+    // `from` moves a holiday forward as `after` does: `3 days from christmas`.
+    rr("dt_from_hol", DT, &[node(DUR), word("from"), node(HOL)], b_after),
 ];
