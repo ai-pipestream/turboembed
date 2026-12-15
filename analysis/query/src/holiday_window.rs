@@ -188,6 +188,14 @@ pub(crate) fn in_phrase(text: &str, starts: &[u32], ends: &[u32], k: usize, span
         || in_holiday_name(text, starts, ends, k, spanish)
 }
 
+/// Whether token `k`, outside the trigger of a cached phrase, changes what
+/// the phrase means: a time modifier, or a word of a holiday name (`esta
+/// semana santa` is no cached `esta semana`).
+pub(crate) fn changes_cached(text: &str, starts: &[u32], ends: &[u32], k: usize, spanish: bool) -> bool {
+    crate::lang_model::with_lowercase(token(text, starts, ends, k), crate::lang_model::is_time_modifier)
+        || in_holiday_name(text, starts, ends, k, spanish)
+}
+
 /// Whether the mention of `grain` on bytes `start..end` is dropped for the
 /// weekend words around it: a weekend joined to a day it leaves out
 /// ([`weekend_of_day`]), or another mention that takes the `semana` of
