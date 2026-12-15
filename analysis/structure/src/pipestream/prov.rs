@@ -357,28 +357,35 @@ fn project_charspan_boxes(
         }
         let rel_start = (sub_ptr - trim_start) as u32;
         let rel_end = rel_start + clean_sub.len() as u32;
-        projected.push((Span::new(span.start + rel_start, span.start + rel_end), e.bbox));
+        projected.push((Span::new(span.start + rel_start, span.start + rel_end), e.bbox, (cs_s, cs_e)));
     }
-    projected.sort_by_key(|(s, _)| (s.start, s.end));
+    projected.sort_by_key(|(s, _, _)| (s.start, s.end));
+    // `LayoutBoxes` spans never overlap, so overlapping charspans cannot each
+    // keep their box; a whole-item box would drop one and claim text for the
+    // other. Only a charspan repeated on one page unions into one box.
     let mut merged: Vec<(Span, PageBoundingBox)> = Vec::with_capacity(projected.len());
-    for (s, bb) in projected {
+    let mut prev_cs = (0, 0);
+    for (s, bb, cs) in projected {
         if let Some((prev_s, prev_bb)) = merged.last_mut() {
             if *prev_s == s && prev_bb.page == bb.page {
                 *prev_bb = prev_bb.union(bb);
                 continue;
             }
             if s.start < prev_s.end {
-                return Ok(None);
+                let ((a, b), (c, d)) = (prev_cs, cs);
+                return Err(bad(self_ref, format!("provenance charspans [{a}, {b}) and [{c}, {d}) overlap")));
             }
         }
         merged.push((s, bb));
+        prev_cs = cs;
     }
     Ok((!merged.is_empty()).then_some(merged))
 }
 
 /// Records non-overlapping [`LayoutBoxes`] entries for `span` when `prov`
 /// carries actual [`PageBoundingBox`] geometry, never fabricating `(0, 0, 0, 0)`
-/// boxes for page-only provenance and refusing any out-of-range `charspan`.
+/// boxes for page-only provenance and refusing any out-of-range or
+/// overlapping `charspan`.
 pub(super) fn record_prov_layout_boxes(
     layout_boxes: &mut LayoutBoxes,
     self_ref: &str,
