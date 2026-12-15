@@ -22,10 +22,6 @@ fn token_has_digit(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     token_at(text, starts, ends, k).bytes().any(|b| b.is_ascii_digit())
 }
 
-/// Whether token `k` splits on the invisible separators into exactly
-/// the words `want`, compared case-insensitively: `no<U+2060>menos` is
-/// `no menos`. The split is [`crate::one_pass_filters::cue_parts`], the
-/// same one the window admission reads, so the two cannot drift apart.
 /// Whether token `k` splits on invisible separators and hyphens into
 /// exactly `want`, case-insensitively. The negated less heads join
 /// with either character in either gap (`no-less-than`,
