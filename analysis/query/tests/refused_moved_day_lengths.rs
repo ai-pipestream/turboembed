@@ -70,6 +70,7 @@ fn a_refused_length_leaves_the_whole_phrase_as_free_text() {
             ("less than 1.5 years after today", "1.5 years", "today"),
             ("more than 1.5 years before today", "1.5 years", "today"),
             ("less than 1.5 business days after today", "1.5 business days", "today"),
+            ("less than 1 month and 1.5 years after today", "1 month", "today"),
             ("less than 0.001 days after today", "0.001 days", "today"),
             ("more than 0.001 days after today", "0.001 days", "today"),
             // Free text splits a written date into its numbers.
@@ -103,7 +104,7 @@ fn a_refused_dutch_length_leaves_the_whole_phrase_as_free_text() {
 fn neighbouring_forms_keep_their_filters() {
     use QueryComparisonOp::{Gte, Lt, Range};
     let tomorrow = Some(local("2026-07-15T00:00"));
-    let want: [(&str, Vec<Row>); 5] = [
+    let want: [(&str, Vec<Row>); 6] = [
         (
             "less than 3 months after today",
             vec![("less than 3 months after today".into(), Range, tomorrow, Some(local("2026-10-14T00:00")))],
@@ -117,6 +118,15 @@ fn neighbouring_forms_keep_their_filters() {
             vec![("menos de 3 meses después de hoy".into(), Range, tomorrow, Some(local("2026-10-14T00:00")))],
         ),
         ("after today", vec![("after today".into(), Gte, tomorrow, None)]),
+        // A fraction of an hour is exact; the grammar refuses the mix of a
+        // month and hours for another reason, and each part reads alone.
+        (
+            "less than 1 month and 2.5 hours after christmas",
+            vec![
+                ("less than 1 month and 2.5 hours".into(), Lt, None, None),
+                ("after christmas".into(), Gte, Some(local("2026-12-26T00:00")), None),
+            ],
+        ),
         (
             "less than 5 dollars after today",
             vec![

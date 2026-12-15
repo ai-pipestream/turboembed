@@ -90,6 +90,7 @@ fn a_refused_length_moving_a_day_leaves_the_whole_phrase_as_free_text() {
             ("1,5 meses antes del 2026-07-01", "1,5 meses", "2026 07 01"),
             ("1,5 días hábiles después de hoy", "1,5 días hábiles", "hoy"),
             ("0,001 días después de hoy", "0,001 días", "hoy"),
+            ("1 month and 1.5 years after today", "1 month", "today"),
         ],
     );
 }
@@ -243,6 +244,40 @@ fn neighbouring_dutch_forms_keep_their_filters() {
         ),
     ];
     check_rows(&["nl"], &want);
+}
+
+/// Only the length just before the relation, with the parts joined to it
+/// by `and`, is refused with the day: a length or a comparison written
+/// before it with no joining word is its own mention and keeps its
+/// filter, and the refused length stays free text.
+#[test]
+fn an_earlier_mention_keeps_its_filter() {
+    use QueryComparisonOp::{Eq, Gt, Gte, Lt};
+    let want: [(&str, Row, &str); 6] = [
+        ("2 days 1.5 months after today", ("2 days".into(), Eq, None, None), "1.5 months"),
+        ("3 months 1.5 months after today", ("3 months".into(), Eq, None, None), "1.5 months"),
+        ("reports from 2 days 1.5 years before today", ("from 2 days".into(), Gte, None, None), "1.5 years"),
+        ("less than 3 days 1.5 months after today", ("less than 3 days".into(), Lt, None, None), "1.5 months"),
+        ("more than 2 weeks 1.5 months after today", ("more than 2 weeks".into(), Gt, None, None), "1.5 months"),
+        (
+            "less than 3 kg 1.5 months after today",
+            ("less than 3 kg (not temporal)".into(), Lt, None, None),
+            "1.5 months",
+        ),
+    ];
+    let mut failures = Vec::new();
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for (query, row, length) in &want {
+            let (filters, free) = rows(&analyzer, query);
+            if filters != [row.clone()] || !free.contains(length) {
+                failures.push(format!(
+                    "{language} {query:?}:\n   got {filters:?}, free {free:?}\n  want [{row:?}], free text with {length:?}"
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// Each query reads as the filters given, with no free text, in each of

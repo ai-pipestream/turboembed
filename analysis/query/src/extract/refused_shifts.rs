@@ -21,9 +21,9 @@ use crate::lang_model::{is_despues, with_lowercase};
 use crate::model::{FilterKind, QueryFilter, TemporalFilter};
 use crate::one_pass_filters::source_word_spans;
 
-/// How many words a length can take between the comparison and the
-/// relation: `1.5 business days`, `a month and a half`.
-const MAX_LENGTH_WORDS: usize = 6;
+/// How many words one part of a length can take after its amount: `1.5
+/// business days`, `1,5 días hábiles`.
+const MAX_PART_WORDS: usize = 3;
 
 fn is_relation(lower: &str) -> bool {
     matches!(lower, "after" | "before" | "from" | "ago" | "antes" | "na" | "voor" | "vanaf") || is_despues(lower)
@@ -65,10 +65,16 @@ fn is_day_unit(lower: &str) -> bool {
     )
 }
 
-/// A word inside a length between its amount and its unit: `1.5
-/// business days`, `1 month and 1.5 days`.
-fn is_length_word(lower: &str) -> bool {
-    is_unit(lower) || matches!(lower, "business" | "working" | "and" | "y" | "en")
+/// A word of one part of a length after its amount: `1.5 business
+/// days`, `1,5 días hábiles`.
+fn is_part_word(lower: &str) -> bool {
+    is_unit(lower) || matches!(lower, "business" | "working")
+}
+
+/// A word joining two parts of one length: `1 month and 1.5 days`, `1
+/// mes y 1,5 días`, `1 maand en 1,5 dag`.
+fn is_joining_word(lower: &str) -> bool {
+    matches!(lower, "and" | "y" | "en")
 }
 
 /// A written amount: `3`, `1.5`, `0,001`.
@@ -135,8 +141,9 @@ fn is_plain_day(filter: &QueryFilter, t: &TemporalFilter) -> bool {
 
 /// Where the phrase moving the day at `start` starts, when the words
 /// before it read a length ending in a unit and the relation, all on one
-/// line, and either a comparison the grammar has a rule for before the
-/// length or a written fraction of a day unit with no comparison.
+/// line, the length has a written fraction of a day unit, and either a
+/// comparison the grammar has a rule for comes just before the length or
+/// the length ends in a day unit with no comparison.
 fn phrase_before(src: &str, toks: &[Span], start: u32) -> Option<u32> {
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
     let at = toks.partition_point(|t| t.end <= start);
@@ -153,39 +160,55 @@ fn phrase_before(src: &str, toks: &[Span], start: u32) -> Option<u32> {
     if ago_before || !is(relation, is_relation) || !is(relation.checked_sub(1)?, is_unit) {
         return None;
     }
-    let first = comparison_before(src, toks, relation).or_else(|| bare_length_before(src, toks, relation))?;
+    let length = fractional_length_before(src, toks, relation)?;
+    let first = comparison_before(src, toks, length, relation)
+        .or_else(|| (is(relation - 1, is_day_unit) && is(relation, has_bare_rule)).then_some(toks[length].start))?;
     let line_break = |c: char| turbo_unicode::whitespace::is_line_break(c as u32);
     (!src[first as usize..start as usize].contains(line_break)).then_some(first)
 }
 
-/// Where the comparison starts when the words before the length ending
-/// just before `relation` read a comparison the grammar has a rule for.
-fn comparison_before(src: &str, toks: &[Span], relation: usize) -> Option<u32> {
+/// Where the comparison starts when the two words just before the length
+/// at `length` read a comparison the grammar has a rule for. A comparison
+/// further back belongs to another mention: `less than 3 kg 1.5 months
+/// after today`.
+fn comparison_before(src: &str, toks: &[Span], length: usize, relation: usize) -> Option<u32> {
     let word = |k: usize| &src[toks[k].range()];
-    let first = relation.saturating_sub(MAX_LENGTH_WORDS + 1).max(1);
-    let link = (first..relation - 1).rev().find(|&k| {
-        with_lowercase(word(k - 1), |cue| {
-            with_lowercase(word(k), |link| with_lowercase(word(relation), |rel| has_rule(cue, link, rel)))
-        })
-    })?;
-    Some(toks[link - 1].start)
+    let (cue, link) = (length.checked_sub(2)?, length - 1);
+    with_lowercase(word(cue), |cue| {
+        with_lowercase(word(link), |link| with_lowercase(word(relation), |rel| has_rule(cue, link, rel)))
+    })
+    .then(|| toks[cue].start)
 }
 
-/// Where the length starts when the words just before `relation` read a
-/// length of a day unit with a written fraction, which the grammar moves
-/// the day by through `relation` when it is exact.
-fn bare_length_before(src: &str, toks: &[Span], relation: usize) -> Option<u32> {
-    let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
-    let unit = relation - 1;
-    if !is(unit, is_day_unit) || !is(relation, has_bare_rule) {
-        return None;
+/// The first word of the length that ends just before `relation`, when a
+/// part of it is a written fraction of a day unit, which the grammar
+/// refuses to move a day by unless it comes to whole seconds. The length
+/// is the amount of its last part and every earlier part joined to it by
+/// `and`, `y` or `en` (`1 month and 1.5 days`). A length before it with
+/// no joining word is its own mention (`2 days 1.5 months after today`),
+/// so it is not part of the refused phrase.
+fn fractional_length_before(src: &str, toks: &[Span], relation: usize) -> Option<usize> {
+    let word = |k: usize| &src[toks[k].range()];
+    let is = |k: usize, f: fn(&str) -> bool| with_lowercase(word(k), f);
+    let mut unit = relation.checked_sub(1)?;
+    let mut fraction = false;
+    loop {
+        // Back over the unit and the words inside the part to its amount:
+        // `1.5 business days`, `1,5 días hábiles`.
+        let mut amount = unit;
+        while !is_amount(word(amount)) {
+            if unit - amount >= MAX_PART_WORDS || !is(amount, is_part_word) {
+                return None;
+            }
+            amount = amount.checked_sub(1)?;
+        }
+        fraction |= has_fraction(word(amount)) && is(unit, is_day_unit);
+        let joined = amount >= 2 && is(amount - 1, is_joining_word) && is(amount - 2, is_unit);
+        if !joined {
+            return fraction.then_some(amount);
+        }
+        unit = amount - 2;
     }
-    let words = (unit.saturating_sub(MAX_LENGTH_WORDS)..=unit)
-        .rev()
-        .take_while(|&k| is_amount(&src[toks[k].range()]) || is(k, is_length_word));
-    let amount = words.filter(|&k| is_amount(&src[toks[k].range()])).last()?;
-    let first = toks[amount].start;
-    has_fraction(&src[first as usize..toks[unit].start as usize]).then_some(first)
 }
 
 /// Drops the temporal filters of a phrase that moves a day by a length

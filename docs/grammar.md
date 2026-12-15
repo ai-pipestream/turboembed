@@ -419,7 +419,12 @@ where they choose a reading:
   `1,5 maand na 2026-07-01` stay free text, with no bound read from the
   day and no month read from `ago`. A whole length (`3 months after
   today`) and a clock length, which reads apart from the day (`36 hours
-  after today`), are unchanged.
+  after today`), are unchanged. Only the length just before the
+  relation is refused, with the parts joined to it by `and`, `y` or
+  `en` (`1 month and 1.5 years after today`): a length or a comparison
+  written before it with no joining word is its own mention and keeps
+  its filter (`2 days 1.5 months after today` keeps `2 days`, `less
+  than 3 kg 1.5 months after today` keeps `less than 3 kg`).
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
