@@ -180,7 +180,7 @@ pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
                 | "siguiente" | "siguientes" | "sábado" | "sábados" | "tarde" | "tardes" | "trimestral" | "trimestrales" | "trimestralmente"
                 | "trimestre" | "trimestres" | "ultima" | "ultimas" | "ultimo" | "ultimos" | "verano" | "vie" | "viernes" | "última"
                 | "últimas" | "último" | "últimos"
-        ) || is_es_month(l, sole_english) || (!sole_english && matches!(l, "hr" | "hrs" | "min" | "mins"))
+        ) || is_es_month(l, sole_english) || (!sole_english && matches!(l, "hr" | "hrs" | "hs" | "min" | "mins"))
     })
 }
 
@@ -274,17 +274,15 @@ pub(crate) fn is_time_modifier(lower: &str) -> bool {
 /// Byte offset of the relation when UAX #29 retains a negation and
 /// its relation in one token across WORD JOINER or BOM characters.
 pub(crate) fn joined_negation(token: &str) -> Option<usize> {
-    let separators = ['\u{2060}', '\u{feff}'];
-    if !token.starts_with(['n', 'N']) {
+    if !token.contains(crate::one_pass_filters::CUE_SEPARATORS) {
         return None;
     }
-    let split = token.find(separators)?;
-    let cue = &token[..split];
-    if !(cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not")) {
-        return None;
+    match crate::one_pass_filters::cue_parts(token).as_slice() {
+        [(0, cue), (at, relation)] if cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not") => {
+            is_negatable_relation(relation).then_some(*at)
+        }
+        _ => None,
     }
-    let relation = token[split..].trim_start_matches(separators);
-    is_negatable_relation(relation).then_some(token.len() - relation.len())
 }
 
 pub(crate) fn is_negatable_relation(word: &str) -> bool {
@@ -395,6 +393,22 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
     {
         return true;
     }
+    // A token joined by an invisible separator enters the window only
+    // when its words are a comparator cue, or a negated head over one
+    // completed by the word just before or after it, by the same test
+    // that keeps such a token whole for the grammar: a joined
+    // comparator head reaches the grammar whole, and joined words
+    // that are no cue do not pull their neighbours into the window.
+    if tok.contains(crate::one_pass_filters::CUE_SEPARATORS) && crate::one_pass_filters::cue_parts(tok).len() > 1 {
+        let before = text.get(..s).unwrap_or_default().split_whitespace().next_back();
+        let after = text
+            .get(e..)
+            .unwrap_or_default()
+            .split_whitespace()
+            .next()
+            .map(|w| w.trim_end_matches(|c: char| !c.is_alphanumeric()));
+        return crate::one_pass_filters::joined_window_comparison(tok, before, after);
+    }
     with_lowercase(tok, |lower| {
         matches!(
             lower,
@@ -406,6 +420,12 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "prior" | "pronto" | "que" | "since"
                 | "start" | "starting" | "tan" | "temprano" | "than" | "the" | "through" | "till" | "to" | "un" | "una"
                 | "unas" | "unos"
+                // The words of a comparator head on a value, so the grammar
+                // sees the head the filter step would widen: `over`, `at
+                // least`, `up to`, `por lo menos`, `como minimo`.
+                | "above" | "below" | "exceeding" | "fewer" | "higher" | "least" | "lo" | "longer" | "lower"
+                | "max" | "maximo" | "maximum" | "máximo" | "minimum" | "minimo" | "mínimo" | "most" | "over"
+                | "shorter" | "under" | "up"
                 // The part of a period: `eod tomorrow`, `al final de mañana`, `a principios de julio`.
                 | "comienzos" | "eod" | "fin" | "final" | "finales" | "fines" | "inicio" | "inicios" | "mediados" | "principios"
                 | "until" | "viene" | "within" | "working" | "y"
