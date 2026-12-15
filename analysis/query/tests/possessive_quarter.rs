@@ -124,3 +124,56 @@ fn a_possessive_year_heads_its_quarter() {
     }
     assert!(misses.is_empty(), "\n{}", misses.join("\n"));
 }
+
+#[test]
+fn an_invalid_ordinal_never_exposes_the_year() {
+    for lang in ["en", "es", "nl"] {
+        let analyzer = analyzer(lang);
+        for ordinal in ["0th", "5th", "6th", "21st", "1th", "2st", "3th", "4st", "11st"] {
+            for query in [
+                format!("the year's {ordinal} quarter"),
+                format!("before the year's {ordinal} quarter"),
+                format!("NEXT YEAR’S {ordinal} QUARTER’S RESULTS"),
+                format!("last year's {ordinal} quarter's sales"),
+                format!("this year's {ordinal} quarter's results"),
+            ] {
+                let (got, _) = temporal(&analyzer, &query);
+                assert!(got.is_empty(), "{lang} {query}: {got:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_quarter_cannot_cross_a_paragraph() {
+    for lang in ["en", "es", "nl"] {
+        let analyzer = analyzer(lang);
+        for gap in ["\u{2029}", "\r\r", "\r\n\r\n", "\n\n", "\u{2028}\u{2028}"] {
+            for query in [
+                format!("next year's{gap}first quarter"),
+                format!("next year's first{gap}quarter"),
+                format!("the year's{gap}first quarter's results"),
+            ] {
+                let (got, _) = temporal(&analyzer, &query);
+                assert!(got.is_empty(), "{lang} {query:?}: {got:?}");
+            }
+        }
+        let q = "next year's\r\nfirst quarter";
+        let (got, _) = temporal(&analyzer, q);
+        assert_eq!(got.len(), 1, "{lang} {q:?}");
+        assert_eq!(got[0].0, q);
+    }
+}
+
+#[test]
+fn an_indefinite_year_does_not_open_a_quarter_window() {
+    let (filters, _) = temporal(&analyzer("en"), "a year's first quarter");
+    assert!(filters.is_empty(), "{filters:?}");
+}
+
+#[test]
+fn a_duration_before_a_quarter_keeps_its_filter() {
+    let query = "2 weeks starting next year's first quarter";
+    let (filters, _) = temporal(&analyzer("en"), query);
+    assert_eq!(filters.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(), ["2 weeks", "next year's first quarter"]);
+}
