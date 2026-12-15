@@ -108,3 +108,35 @@ pub(crate) fn extend_clock_head(text: &str, starts: &[u32], ends: &[u32], lo: us
         && span.any(|j| token_is(text, starts, ends, j, "punto"));
     if new_lo < lo && anchored { new_lo } else { lo }
 }
+
+/// Finishes the head of a window that walked its four-token reach back
+/// from its trigger `i`, and returns the reach it ended with. Day 31
+/// spelled out (`treinta y uno de julio`) is one day in three words, so a
+/// Spanish window that stopped on it walks two more tokens by the same
+/// context test, as it does after `31`. A Spanish window stopped by its
+/// reach then goes back to a clock's hour or to a day range's opener.
+pub(crate) fn finish_head(
+    spanish: bool,
+    text: &str,
+    starts: &[u32],
+    ends: &[u32],
+    lo: &mut usize,
+    i: usize,
+    in_context: &dyn Fn(usize) -> bool,
+) -> usize {
+    let mut reach = 4;
+    if !spanish {
+        return reach;
+    }
+    let word = |k: usize, w: &str| token_is(text, starts, ends, k, w);
+    if i - *lo == reach && word(*lo, "treinta") && word(*lo + 1, "y") && word(*lo + 2, "uno") {
+        reach = 6;
+        while *lo > 0 && i - *lo < reach && in_context(*lo - 1) {
+            *lo -= 1;
+        }
+    }
+    if i - *lo == reach {
+        *lo = super::extend_day_range_head(text, starts, ends, extend_clock_head(text, starts, ends, *lo));
+    }
+    reach
+}
