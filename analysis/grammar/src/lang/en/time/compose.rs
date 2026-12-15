@@ -289,6 +289,15 @@ fn compared_duration(c: &Ctx<'_>) -> bool {
     unrecognized_negated_comparative(&words)
 }
 
+/// Whether a comparison stands before the length this match starts with:
+/// a sign, or a word head [`compared_duration`] sees. `within` is a range
+/// head, not a comparison.
+pub(in crate::lang::en::time) fn compared_length(c: &Ctx<'_>) -> bool {
+    let Some(before) = c.before() else { return false };
+    matches!(c.punct(before), Some('<' | '>' | '=' | '\u{2264}' | '\u{2265}'))
+        || (!matches!(c.word(before), "within" | "next") && compared_duration(c))
+}
+
 /// A comparative word an unrecognized `no`/`not` head can carry.
 /// Recognized heads refuse the move before this list is asked, and
 /// ordinary `no`/`not` prose (`no meetings`) is no comparative.

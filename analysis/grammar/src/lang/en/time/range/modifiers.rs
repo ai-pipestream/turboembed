@@ -1,4 +1,5 @@
 use crate::engine::{Dim, Grammar};
+use crate::lang::en::time::compose::compared_length;
 use crate::lang::en::time::{DAYWORD, HOLIDAY, SEASON, WEEKDAY};
 use crate::time::duration::Unit;
 
@@ -107,7 +108,14 @@ fn for_range(v: &[Value], c: &Ctx<'_>, clock_only: bool) -> Option<Value> {
     if !modifier.is_none() || !point.shift.is_zero() || (clock_only && !matches!(point.time, TimeOfDay::Clock(_))) {
         return None;
     }
-    emit(c, TimeValue::range(Range::For { start: length_start(point, &length)?, length }))
+    let start = length_start(point, &length)?;
+    // A comparison before a clock length compares the length (`less than
+    // 3 hours starting tomorrow`, `< 3 hours starting tomorrow`): no span
+    // from the day's 00:00 is built, so the length keeps its comparison.
+    if start != point && compared_length(c) {
+        return None;
+    }
+    emit(c, TimeValue::range(Range::For { start, length }))
 }
 
 /// Where a length from `point` starts. A length in hours, minutes or

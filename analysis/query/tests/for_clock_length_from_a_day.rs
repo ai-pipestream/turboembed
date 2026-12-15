@@ -125,3 +125,55 @@ fn no_two_filters_share_a_word() {
         }
     }
 }
+
+/// A comparison before the length compares the length: `less than 3 hours
+/// starting tomorrow` keeps its comparison on the length and builds no
+/// span from the day's 00:00. `within` is no comparison and keeps the span.
+#[test]
+fn a_compared_clock_length_keeps_its_comparison() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte, Range};
+    let mut failures = Vec::new();
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for (query, length, op) in [
+            ("less than 3 hours starting tomorrow", "3 hours", Lt),
+            ("more than 3 hours starting tomorrow", "3 hours", Gt),
+            ("no less than 3 hours starting tomorrow", "3 hours", Gte),
+            ("not less than 3 hours starting tomorrow", "3 hours", Gte),
+            ("no more than 3 hours starting tomorrow", "3 hours", Lte),
+            ("under 3 hours starting tomorrow", "3 hours", Lt),
+            ("over 3 hours starting tomorrow", "3 hours", Gt),
+            ("at least 3 hours starting tomorrow", "3 hours", Gte),
+            ("at most 3 hours starting tomorrow", "3 hours", Lte),
+            ("for less than 3 hours starting tomorrow", "3 hours", Lt),
+            ("less than 3 hours beginning tomorrow", "3 hours", Lt),
+            ("less than 3 hours beginning on monday", "3 hours", Lt),
+            ("less than 30 minutes starting tomorrow", "30 minutes", Lt),
+            ("< 3 hours starting tomorrow", "3 hours", Lt),
+            (">= 3 hours starting tomorrow", "3 hours", Gte),
+            ("<= 30 minutes starting today", "30 minutes", Lte),
+            ("\u{2264} 3 hours starting tomorrow", "3 hours", Lte),
+        ] {
+            let (got, _) = rows(&analyzer, query);
+            // The compared filter is the length alone, not the span's words.
+            let kept = got.iter().any(|(surface, o, ..)| {
+                *o == op && surface.contains(length) && !surface.contains("starting") && !surface.contains("beginning")
+            });
+            let span = got.iter().any(|(_, o, ..)| *o == Range);
+            if !kept || span {
+                failures.push(format!("{language} {query:?}: got {got:?}, want {op:?} on {length:?} and no span"));
+            }
+        }
+        let (got, _) = rows(&analyzer, "within 3 hours starting tomorrow");
+        let span = (
+            "3 hours starting tomorrow".to_owned(),
+            Range,
+            Some(local("2026-07-15T00:00")),
+            Some(local("2026-07-15T03:00")),
+        );
+        if got != vec![span] {
+            failures.push(format!("{language} within: got {got:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

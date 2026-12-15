@@ -121,3 +121,33 @@ fn weekday_start_with_length_over_one_day_ends_on_its_real_weekday() {
         );
     }
 }
+
+/// A comparison before the length keeps the length a duration of its own:
+/// no span from the day's 00:00 is read. Without a comparison, and after
+/// `within`, the span is read.
+#[test]
+fn a_compared_clock_length_is_no_span_from_the_day() {
+    let english = TimeAnnotator::english();
+    let kinds = |text: &str| -> Vec<(TimeKind, String)> {
+        let rows = english.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+        rows.spans.iter().map(|(i, span)| (rows.get(i).kind, text[span.range()].to_owned())).collect()
+    };
+    for (text, length) in [
+        ("less than 3 hours starting tomorrow", "3 hours"),
+        ("more than 3 hours starting tomorrow", "3 hours"),
+        ("no less than 3 hours starting tomorrow", "3 hours"),
+        ("at least 3 hours starting tomorrow", "3 hours"),
+        ("under 3 hours beginning tomorrow", "3 hours"),
+        ("< 3 hours starting tomorrow", "3 hours"),
+        (">= 30 minutes starting today", "30 minutes"),
+        ("fewer than 90 seconds starting today", "90 seconds"),
+    ] {
+        let got = kinds(text);
+        assert!(got.iter().all(|(kind, _)| *kind != TimeKind::DateTimeRange), "{text}: {got:?}");
+        assert!(got.iter().any(|(kind, s)| *kind == TimeKind::Duration && s.ends_with(length)), "{text}: {got:?}");
+    }
+    for text in ["3 hours starting tomorrow", "within 3 hours starting tomorrow"] {
+        let got = kinds(text);
+        assert_eq!(got, [(TimeKind::DateTimeRange, "3 hours starting tomorrow".to_owned())], "{text}");
+    }
+}
