@@ -419,6 +419,7 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
             || glued_bound_suffix(lower)
             || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))
             || (is_es_number_word(lower) && !spelled_clock_hour(text, s, e))
+            || is_es_ordinal_ctx(lower)
     })
 }
 
@@ -427,6 +428,23 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
 pub(crate) fn glued_bound_suffix(lower: &str) -> bool {
     let Some(at) = lower.find(['\'', '\u{2019}']) else { return false };
     matches!(&lower[..at], "later" | "earlier") && matches!(&lower[at..], "'" | "'s" | "\u{2019}" | "\u{2019}s")
+}
+
+/// Whether a lowercased token continues a Spanish ordinal day inside a
+/// time window: the masculine ordinal words from fifth to thirtieth that
+/// head or continue a day of the month (`el quinto de julio`, `el
+/// trigésimo primero de julio`), and the `º` and `ª` indicators of a
+/// dotted abbreviation (`1.º`, `1.ª`, whose dot the tokenizer drops).
+/// Without them the window stops before the ordinal and the grammar
+/// reads the month alone, or the last word of a compound ordinal alone.
+#[rustfmt::skip]
+pub(crate) fn is_es_ordinal_ctx(lower: &str) -> bool {
+    matches!(
+        lower,
+        "quinto" | "sexto" | "séptimo" | "septimo" | "sétimo" | "setimo" | "octavo" | "noveno" | "nono"
+            | "décimo" | "decimo" | "undécimo" | "undecimo" | "duodécimo" | "duodecimo" | "decimoctavo"
+            | "vigésimo" | "vigesimo" | "trigésimo" | "trigesimo" | "º" | "ª"
+    )
 }
 
 /// Spanish cardinal number words, for durations (`dos horas`, `tres días`).

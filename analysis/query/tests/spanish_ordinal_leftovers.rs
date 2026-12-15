@@ -1,0 +1,231 @@
+//! Spanish ordinals in queries: a feminine `<digits>a` is the ordinal,
+//! never an a.m. clock (`1a edición`, `la 5a`); a dotted abbreviation
+//! reads like its plain form (`1.º de julio`, `1.ª de julio`); a
+//! compound ordinal day reads whole (`el trigésimo primero de julio`);
+//! a bare half names the next one, as a bare quarter does; and a quarter
+//! before `de` or `del` with no year stays unread.
+//! Reference: Tuesday 2026-07-14.
+
+use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+
+fn analyzer(lang: &str) -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder()
+        .with_default_language(lang)
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap()
+}
+
+fn local(s: &str) -> i64 {
+    DateTime::parse(s).unwrap().local_seconds()
+}
+
+fn day(d: &str) -> (Option<i64>, Option<i64>) {
+    let start = local(&format!("{d}T00:00"));
+    (Some(start), Some(start + 86_400))
+}
+
+type TemporalRows = Vec<(String, QueryComparisonOp, Option<i64>, Option<i64>)>;
+
+/// Every temporal filter of `query` and its free text.
+fn read(analyzer: &OnePassQueryAnalyzer, query: &str) -> (TemporalRows, String) {
+    let plan = analyzer.analyze(query).unwrap();
+    let filters = plan
+        .filters
+        .iter()
+        .filter_map(|f| match &f.payload {
+            StructuredFilterPayload::Temporal(t) => {
+                assert_eq!(&query[f.span.range()], f.surface, "{query}");
+                Some((f.surface.clone(), f.comparison, t.start_epoch_seconds, t.end_epoch_seconds))
+            }
+            _ => None,
+        })
+        .collect();
+    (filters, plan.free_text)
+}
+
+#[test]
+fn digit_a_is_the_ordinal_never_a_clock() {
+    use QueryComparisonOp::Range;
+    let es = analyzer("es");
+    let mayo = (Some(local("2027-05-01T00:00")), Some(local("2027-06-01T00:00")));
+    let julio = (Some(local("2026-07-01T00:00")), Some(local("2026-08-01T00:00")));
+    let mut misses = Vec::new();
+    for (query, filters, free) in [
+        ("1a edición", vec![], "1a edición".to_owned()),
+        ("2a quincena de mayo", vec![("mayo".to_owned(), Range, mayo.0, mayo.1)], "2a quincena".to_owned()),
+        ("la 1a edición de julio", vec![("julio".to_owned(), Range, julio.0, julio.1)], "1a edición".to_owned()),
+        ("la 5a", vec![], "5a".to_owned()),
+        ("1a", vec![], "1a".to_owned()),
+        (
+            "1a semana de julio",
+            vec![(
+                "1a semana de julio".to_owned(),
+                Range,
+                Some(local("2026-06-29T00:00")),
+                Some(local("2026-07-06T00:00")),
+            )],
+            "".to_owned(),
+        ),
+        (
+            "1a de julio",
+            vec![("1a de julio".to_owned(), Range, day("2027-07-01").0, day("2027-07-01").1)],
+            "".to_owned(),
+        ),
+        ("5a de mayo", vec![("5a de mayo".to_owned(), Range, day("2027-05-05").0, day("2027-05-05").1)], "".to_owned()),
+    ] {
+        let (got, free_got) = read(&es, query);
+        if got != filters || free_got != free {
+            misses.push(format!("{query}: got ({got:?}, {free_got:?}), want ({filters:?}, {free:?})"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// `1p` is no Spanish ordinal, so the English p.m. clock still stands.
+#[test]
+fn digit_p_keeps_its_clock() {
+    let es = analyzer("es");
+    let (got, free) = read(&es, "1p");
+    assert_eq!(
+        got,
+        vec![(
+            "1p".to_owned(),
+            QueryComparisonOp::Range,
+            Some(local("1970-01-01T13:00")),
+            Some(local("1970-01-01T14:00"))
+        )]
+    );
+    assert_eq!(free, "");
+}
+
+#[test]
+fn dotted_ordinal_abbreviation_reads_like_the_plain_form() {
+    use QueryComparisonOp::Range;
+    let es = analyzer("es");
+    let first = day("2027-07-01");
+    let mut misses = Vec::new();
+    for (query, surface) in [
+        ("1.º de julio", "1.º de julio"),
+        ("el 1.º de julio", "1.º de julio"),
+        ("1.ª de julio", "1.ª de julio"),
+        ("1º de julio", "1º de julio"),
+        ("1o de julio", "1o de julio"),
+        ("1ª de julio", "1ª de julio"),
+        ("1ra de julio", "1ra de julio"),
+    ] {
+        let (got, free) = read(&es, query);
+        let want = vec![(surface.to_owned(), Range, first.0, first.1)];
+        if got != want || !free.is_empty() {
+            misses.push(format!("{query}: got ({got:?}, {free:?}), want ({want:?}, \"\")"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+#[test]
+fn compound_ordinal_day_reads_whole() {
+    use QueryComparisonOp::Range;
+    let es = analyzer("es");
+    let mut misses = Vec::new();
+    for (query, surface, date) in [
+        ("el trigésimo primero de julio", "trigésimo primero de julio", "2026-07-31"),
+        ("el vigésimo segundo de julio", "vigésimo segundo de julio", "2026-07-22"),
+        ("el décimo segundo de julio", "décimo segundo de julio", "2027-07-12"),
+        ("el quinto de julio", "quinto de julio", "2027-07-05"),
+        ("el sexto de julio", "sexto de julio", "2027-07-06"),
+        ("el séptimo de julio", "séptimo de julio", "2027-07-07"),
+        ("el octavo de julio", "octavo de julio", "2027-07-08"),
+        ("el noveno de julio", "noveno de julio", "2027-07-09"),
+        ("el décimo de julio", "décimo de julio", "2027-07-10"),
+        ("el undécimo de julio", "undécimo de julio", "2027-07-11"),
+        ("el duodécimo de julio", "duodécimo de julio", "2027-07-12"),
+        ("el decimoctavo de julio", "decimoctavo de julio", "2026-07-18"),
+        ("el vigésimo de julio", "vigésimo de julio", "2026-07-20"),
+        ("el trigésimo de julio", "trigésimo de julio", "2026-07-30"),
+        ("el cuarto de julio", "cuarto de julio", "2027-07-04"),
+    ] {
+        let (got, free) = read(&es, query);
+        let (start, end) = day(date);
+        let want = vec![(surface.to_owned(), Range, start, end)];
+        if got != want || !free.is_empty() {
+            misses.push(format!("{query}: got ({got:?}, {free:?}), want ({want:?}, \"\")"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+#[test]
+fn bare_half_names_the_next_one_like_a_bare_quarter() {
+    use QueryComparisonOp::Range;
+    let es = analyzer("es");
+    let q1 = (Some(local("2027-01-01T00:00")), Some(local("2027-04-01T00:00")));
+    let h1 = (Some(local("2027-01-01T00:00")), Some(local("2027-07-01T00:00")));
+    let h1_2026 = (Some(local("2026-01-01T00:00")), Some(local("2026-07-01T00:00")));
+    let h2_2026 = (Some(local("2026-07-01T00:00")), Some(local("2027-01-01T00:00")));
+    let mut misses = Vec::new();
+    for (query, filters, free) in [
+        ("el primer trimestre", vec![("primer trimestre".to_owned(), Range, q1.0, q1.1)], "".to_owned()),
+        ("primer semestre", vec![("primer semestre".to_owned(), Range, h1.0, h1.1)], "".to_owned()),
+        ("el primer semestre", vec![("primer semestre".to_owned(), Range, h1.0, h1.1)], "".to_owned()),
+        ("el segundo semestre", vec![("segundo semestre".to_owned(), Range, h2_2026.0, h2_2026.1)], "".to_owned()),
+        (
+            "el primer semestre del año",
+            vec![("el primer semestre del año".to_owned(), Range, h1_2026.0, h1_2026.1)],
+            "".to_owned(),
+        ),
+        (
+            "el primer trimestre del año",
+            vec![("el primer trimestre del año".to_owned(), Range, q1.0, q1.1)],
+            "".to_owned(),
+        ),
+        ("primer trimestre", vec![], "primer trimestre".to_owned()),
+    ] {
+        let (got, free_got) = read(&es, query);
+        if got != filters || free_got != free {
+            misses.push(format!("{query}: got ({got:?}, {free_got:?}), want ({filters:?}, {free:?})"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// A quarter before `de` or `del` with no year after it is part of what
+/// follows, never a period. The article forms pin the `de` guard itself:
+/// without an article the quarter is already refused.
+#[test]
+fn quarter_before_de_with_no_year_stays_unread() {
+    let es = analyzer("es");
+    let mut misses = Vec::new();
+    for (query, free) in [
+        ("el primer trimestre de embarazo", "primer trimestre embarazo"),
+        ("el primer trimestre del embarazo", "primer trimestre embarazo"),
+        ("el segundo trimestre de gestación", "segundo trimestre gestación"),
+        ("primer trimestre de embarazo", "primer trimestre embarazo"),
+        ("primer trimestre del embarazo", "primer trimestre embarazo"),
+        ("segundo trimestre de gestación", "segundo trimestre gestación"),
+    ] {
+        let (got, free_got) = read(&es, query);
+        if !got.is_empty() || free_got != free {
+            misses.push(format!("{query}: got ({got:?}, {free_got:?}), want ([], {free:?})"));
+        }
+    }
+    // A year after `de` still reads: the guard only refuses a yearless tail.
+    let q1 = (Some(local("2027-01-01T00:00")), Some(local("2027-04-01T00:00")));
+    let q2_2020 = (Some(local("2020-04-01T00:00")), Some(local("2020-07-01T00:00")));
+    for (query, filters) in [
+        (
+            "el primer trimestre de 2027",
+            vec![("el primer trimestre de 2027".to_owned(), QueryComparisonOp::Range, q1.0, q1.1)],
+        ),
+        (
+            "el segundo trimestre de 2020",
+            vec![("el segundo trimestre de 2020".to_owned(), QueryComparisonOp::Range, q2_2020.0, q2_2020.1)],
+        ),
+    ] {
+        let (got, free_got) = read(&es, query);
+        if got != filters || !free_got.is_empty() {
+            misses.push(format!("{query}: got ({got:?}, {free_got:?}), want ({filters:?}, \"\")"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}

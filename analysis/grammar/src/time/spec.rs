@@ -187,6 +187,10 @@ pub enum DateSpec {
     Half {
         year: YearRef,
         half: u8,
+        /// A bare half names the nearest one that has not ended: this
+        /// year's when it contains the reference or starts after it,
+        /// else next year's. Set only where no year is said.
+        nearest: bool,
     },
     Season {
         year: YearRef,

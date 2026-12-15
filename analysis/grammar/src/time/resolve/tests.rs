@@ -273,8 +273,12 @@ fn extreme_dates_and_invalid_inputs_do_not_overflow_or_invert() {
     let max_now = DateTime::midnight(Date::MAX);
     assert!(dates(DateSpec::Quarter { year: YearRef::Any, quarter: 0 }, now("2019-11-07T00:00:00")).is_none());
     assert!(dates(DateSpec::Quarter { year: YearRef::Any, quarter: 5 }, now("2019-11-07T00:00:00")).is_none());
-    assert!(dates(DateSpec::Half { year: YearRef::Any, half: 0 }, now("2019-11-07T00:00:00")).is_none());
-    assert!(dates(DateSpec::Half { year: YearRef::Any, half: 3 }, now("2019-11-07T00:00:00")).is_none());
+    assert!(
+        dates(DateSpec::Half { year: YearRef::Any, half: 0, nearest: false }, now("2019-11-07T00:00:00")).is_none()
+    );
+    assert!(
+        dates(DateSpec::Half { year: YearRef::Any, half: 3, nearest: false }, now("2019-11-07T00:00:00")).is_none()
+    );
     assert!(dates(DateSpec::Rel { grain: TimeGrain::Decade, n: i16::MAX }, max_now).is_none());
     assert!(dates(DateSpec::Rel { grain: TimeGrain::Decade, n: i16::MIN }, min_now).is_none());
     assert!(dates(DateSpec::Rel { grain: TimeGrain::Month, n: -1 }, min_now).is_none());

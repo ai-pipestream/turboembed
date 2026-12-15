@@ -404,7 +404,9 @@ pub fn dates(spec: DateSpec, now: DateTime) -> Option<Choice> {
         DateSpec::Quarter { year, quarter } => {
             (1..=4).contains(&quarter).then(|| periods(year, (quarter - 1) * 3 + 1, 3, now))?
         }
-        DateSpec::Half { year, half } => (1..=2).contains(&half).then(|| periods(year, (half - 1) * 6 + 1, 6, now))?,
+        DateSpec::Half { year, half, nearest } => (1..=2)
+            .contains(&half)
+            .then(|| if nearest { nearest_half(half, now) } else { periods(year, (half - 1) * 6 + 1, 6, now) })?,
         DateSpec::Season { year, season } => {
             Some(Choice::one(unresolved(TimexDate::Season { year: year.year(ry), season })))
         }
@@ -533,6 +535,19 @@ fn holiday_weekend(day: Date) -> Option<Dated> {
         timex: DateTimex::Date(TimexDate::Weekend { year, week }),
         span: Some((day.min(sat), end.max(day.plus_days(1)?))),
     })
+}
+
+/// A bare half: this year's when it contains the reference or starts
+/// after it, else next year's, as one concrete range. The month test is
+/// the future choice of [`periods`], so a bare half and a bare quarter
+/// name the same upcoming period.
+fn nearest_half(half: u8, now: DateTime) -> Option<Choice> {
+    let first_month = (half - 1) * 6 + 1;
+    let today = now.date();
+    let y = today.year();
+    let contains_or_after = (i32::from(today.month()) - 1) / 6 <= (i32::from(first_month) - 1) / 6;
+    let y = if contains_or_after { y } else { y.checked_add(1)? };
+    range_period(month_start(y, first_month)?, Duration::units(Unit::Month, 6)?, None).map(Choice::one)
 }
 
 /// A run of `length` months from `first_month` of a year that may be

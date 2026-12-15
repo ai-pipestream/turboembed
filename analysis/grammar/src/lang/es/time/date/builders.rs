@@ -253,23 +253,24 @@ pub(super) fn b_nth_week(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 /// `el primer trimestre de 2017`, `el segundo semestre de 2019`.
 pub(super) fn b_nth_part_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    nth_part(c, &v[0], &v[1], en::year_of(c, v.last()?)?)
+    nth_part(c, &v[0], &v[1], en::year_of(c, v.last()?)?, false)
 }
 
 /// `1º trimestre 2020`, `1º trimestre-2019`.
 pub(super) fn b_nth_part_year(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    nth_part(c, &v[0], &v[1], en::full_year(v.last()?)?)
+    nth_part(c, &v[0], &v[1], en::full_year(v.last()?)?, false)
 }
 
 /// `el primer trimestre del año`, `2º semestre`: of no year said.
 pub(super) fn b_nth_part_the_year(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let year = if term(&v[1]).0 == words::unit(words::MONTH_U, 6) { YearRef::Rel(0) } else { YearRef::Any };
-    nth_part(c, &v[0], &v[1], year)
+    nth_part(c, &v[0], &v[1], year, false)
 }
 
 /// `segundo semestre`, and `el primer trimestre` of no year said. A
 /// quarter needs its article, and before `de` or `del` it is part of what
-/// follows, which longer rules read.
+/// follows, which longer rules read. A bare half names the next one, as
+/// a bare quarter does.
 pub(super) fn b_nth_part_alone(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if term(&v[1]).0 == words::unit(words::MONTH_U, 3) {
         let article = c.before().is_some_and(|b| matches!(c.word(b), "el" | "del" | "al"));
@@ -277,7 +278,7 @@ pub(super) fn b_nth_part_alone(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
             return None;
         }
     }
-    b_nth_part_the_year(v, c)
+    nth_part(c, &v[0], &v[1], YearRef::Any, true)
 }
 
 /// Whether a Spanish ordinal heads a period: `el 1º trimestre`.
@@ -285,13 +286,14 @@ pub(super) fn heads_es_period(c: &Ctx<'_>) -> bool {
     en::heads_period(c, crate::lang::es::SPANISH_TIMES.lexicon(), UNIT, &["siglo", "siglos"])
 }
 
-/// A quarter or a half of a year, by its ordinal.
-pub(super) fn nth_part(c: &Ctx<'_>, ord: &Value, unit: &Value, year: YearRef) -> Option<Value> {
+/// A quarter or a half of a year, by its ordinal. A bare half names
+/// the nearest one that has not ended.
+pub(super) fn nth_part(c: &Ctx<'_>, ord: &Value, unit: &Value, year: YearRef, nearest: bool) -> Option<Value> {
     let n = i64::from(en::nth(ord)?);
     match term(unit) {
         (u, 0) if u == words::unit(words::MONTH_U, 3) && (1..=4).contains(&n) => en::quarter(c, year, n),
         (u, 0) if u == words::unit(words::MONTH_U, 6) && (1..=2).contains(&n) => {
-            emit_date(c, DateSpec::Half { year, half: n as u8 })
+            emit_date(c, DateSpec::Half { year, half: n as u8, nearest })
         }
         _ => None,
     }

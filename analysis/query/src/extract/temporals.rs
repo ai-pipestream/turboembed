@@ -3,8 +3,8 @@
 
 use turbo_analysis::{Document, Key, Span};
 use turbo_analysis_layers::{
-    DAY_SECONDS, Money, Origin, Portion, Quantities, Relation, Temporals, TimeGrain, TimeKind, TimeMention, Times,
-    Tokens,
+    DAY_SECONDS, Money, Ordinals, Origin, Portion, Quantities, Relation, Temporals, TimeGrain, TimeKind, TimeMention,
+    Times, Tokens,
 };
 use turbo_grammar::time::zone::{self, Region};
 use turbo_grammar::{GRAMMAR_MONEY, GRAMMAR_PERCENTS};
@@ -81,6 +81,25 @@ fn spanish_day_numbers(src: &str, span: Span) -> bool {
         || suffix[..found.end].chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32))
 }
 
+/// Whether the surface is ASCII digits with a bare `a`: the Spanish
+/// feminine ordinal ending (`1a`, `2a`), which the English grammar reads
+/// as an a.m. clock (`1a` is 1 a.m.).
+fn digit_a_clock(surface: &str) -> bool {
+    let bytes = surface.as_bytes();
+    bytes.len() >= 2
+        && matches!(bytes[bytes.len() - 1], b'a' | b'A')
+        && bytes[..bytes.len() - 1].iter().all(|b| b.is_ascii_digit())
+}
+
+/// Whether an ordinal mention covers exactly `span`: in a Spanish query
+/// `<digits>a` is the feminine ordinal (`1a edición`, `la 5a`), never
+/// the English a.m. clock on the same bytes.
+fn covered_by_ordinal(doc: &Document, span: Span) -> bool {
+    let Some(ordinals) = doc.get::<Ordinals>() else { return false };
+    let view = ordinals.spans.view();
+    ordinals.spans.iter().any(|(_, raw)| doc.to_source(view, raw) == span)
+}
+
 pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
     let mut candidates: Vec<(u8, QueryFilter)> = Vec::new();
 
@@ -138,6 +157,7 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
             && !times.spans.is_empty()
         {
             let dutch = time_key.name == NL_TIMES;
+            let english = time_key.name.is_empty();
             let ev = evidence_for(doc, &time_key);
             let view = times.spans.view();
             for (ix, raw_span) in times.spans.iter() {
@@ -147,6 +167,9 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                 }
                 let (span, surface) = source_span_and_surface(doc, view, raw_span);
                 if m.kind == TimeKind::TimeRange && spanish_day_numbers(doc.source(), span) {
+                    continue;
+                }
+                if english && m.kind == TimeKind::Time && digit_a_clock(&surface) && covered_by_ordinal(doc, span) {
                     continue;
                 }
                 if is_subspan_of_money_or_quantity(doc, span) {
