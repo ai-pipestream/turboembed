@@ -1,14 +1,17 @@
-//! The small BERT, ModernBERT and nomic-bert checkpoints testdata keeps
-//! import as the bundles testdata seals from hand-written recipes, field
-//! by field, and their vectors agree with the ones the upstream pipeline
-//! wrote (sentence-transformers in the reference container).
+//! The small BERT, ModernBERT, nomic-bert and DeBERTa-v2 checkpoints
+//! testdata keeps import as the bundles testdata seals from hand-written
+//! recipes, field by field, and their vectors agree with the ones the
+//! upstream pipeline wrote (sentence-transformers in the reference
+//! container).
 
 use std::path::Path;
 
 use turbo_bundle::import;
 use turbo_bundle::recipe::Recipe;
 
-use crate::support::{json, max_diff, reference, root, scratch, tiny_bert, unsealed};
+use crate::support::{
+    json, max_diff, reference, root, safetensors, scratch, tensors, tiny_bert, tiny_deberta, unsealed,
+};
 
 /// Imports `ckpt` with the command line `flags` into a scratch `out`, and
 /// holds the bundle to testdata's `bundle` and `upstream` reference.
@@ -118,6 +121,71 @@ fn the_small_nomic_bert_imports_as_its_hand_sealed_bundle() {
         "testdata/tiny-nomic-bundle",
         "testdata/tiny-nomic-reference/reference.safetensors",
     );
+}
+
+/// The command line that states what the small DeBERTa's files do not:
+/// its id, source and commit, and the hand-sealed bundle's batch.
+const DEBERTA: [&str; 8] = [
+    "--id",
+    "turboembed/tiny-deberta",
+    "--source",
+    "https://github.com/ai-pipestream/turboembed",
+    "--commit",
+    "f040d8d433e742f26023553192e8a29aa066358a",
+    "--max-batch",
+    "8",
+];
+
+#[test]
+fn the_small_deberta_imports_as_its_hand_sealed_bundle() {
+    // #3846: the architecture from config.json, the tensor names from the
+    // weights, with no recipe written by hand. The bundle's reference was
+    // written by sentence-transformers in the reference container.
+    let d = scratch("deberta-ckpt").until_exit();
+    let ckpt = tiny_deberta(&d);
+    imports_as(
+        "deberta",
+        &ckpt,
+        &DEBERTA,
+        "testdata/tiny-deberta-bundle",
+        "testdata/tiny-deberta-bundle/reference/reference.safetensors",
+    );
+}
+
+#[test]
+fn a_deberta_saved_by_a_task_class_imports_with_its_prefix() {
+    // A task class keeps the encoder under `deberta.` beside its own head;
+    // the names carry the prefix, the head is never read, and the vectors
+    // are the encoder's alone.
+    let d = scratch("deberta-prefixed").until_exit();
+    let plain = tiny_deberta(&d.join("plain"));
+    let tasked = tiny_deberta(&d.join("tasked"));
+    let path = tasked.join("model.safetensors");
+    let mut ts = tensors(&std::fs::read(&path).unwrap());
+    for t in &mut ts {
+        t.0 = format!("deberta.{}", t.0);
+    }
+    let head = ts.iter().find(|t| t.0 == "deberta.embeddings.LayerNorm.bias").unwrap().clone();
+    ts.push(("lm_predictions.lm_head.bias".to_owned(), head.1, head.2, head.3));
+    std::fs::write(&path, safetensors(&ts)).unwrap();
+    let cfg = tasked.join("config.json");
+    let mut c = json(&cfg);
+    c["architectures"] = serde_json::json!(["DebertaV2ForMaskedLM"]);
+    std::fs::write(&cfg, serde_json::to_vec(&c).unwrap()).unwrap();
+
+    let (a, b) = (d.join("a"), d.join("b"));
+    for (ckpt, out) in [(&plain, &a), (&tasked, &b)] {
+        let args: Vec<&str> = DEBERTA.iter().copied().chain([ckpt.to_str().unwrap(), out.to_str().unwrap()]).collect();
+        import::cli(&args).unwrap();
+    }
+    let names = &json(&b.join("manifest.json"))["artifacts"][0]["tensor_names"];
+    let names = names.as_object().unwrap();
+    assert_eq!(names.len(), turbo_bundle::deberta::TENSOR_ROLES.len());
+    assert!(names.values().all(|n| n.as_str().unwrap().starts_with("deberta.")), "{names:?}");
+    let (ra, rb) =
+        (reference(&a.join("reference/reference.safetensors")), reference(&b.join("reference/reference.safetensors")));
+    assert_eq!(ra.ids, rb.ids);
+    assert_eq!(ra.vectors, rb.vectors, "the prefixed encoder computes other vectors");
 }
 
 #[test]

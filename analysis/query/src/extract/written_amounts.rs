@@ -5,7 +5,7 @@
 //! and the vulgar fraction, so they are read from the text between two
 //! words.
 //!
-//! A temporal filter that starts inside such an amount reads only its
+//! A time or quantity filter that starts inside such an amount reads only its
 //! last part as the length: `2 months ago` in `1 1/2 months ago`, `3/2
 //! days after today` in `1 3/2 days after today`. It is dropped, so the
 //! phrase stays free text.
@@ -13,7 +13,7 @@
 use turbo_analysis::{Document, Span};
 
 use crate::lang_model::with_lowercase;
-use crate::model::{FilterKind, QueryFilter};
+use crate::model::QueryFilter;
 use crate::one_pass_filters::source_word_spans;
 
 /// An amount before a unit.
@@ -50,6 +50,17 @@ fn is_inline_space(c: char) -> bool {
     c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32)
 }
 
+/// The tokenizer skips the fraction in `½ hours`. Include it when the
+/// time window opens on the unit so the grammar sees the entire length.
+pub(crate) fn include_fraction(src: &str, start: usize, word: &str) -> usize {
+    vulgar_before(&src[..start]).filter(|_| with_lowercase(word, is_unit_start)).unwrap_or(start)
+}
+
+fn vulgar_before(text: &str) -> Option<usize> {
+    let (at, c) = text.trim_end_matches(is_inline_space).char_indices().next_back()?;
+    is_vulgar(c).then_some(at)
+}
+
 /// Spaces on one line, and at least one.
 fn is_space(gap: &str) -> bool {
     !gap.is_empty() && gap.chars().all(is_inline_space)
@@ -61,22 +72,22 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
     let word = |k: usize| &src[toks[k].range()];
     let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(word(k), f);
+    // A number right after `$` is a price, which the time window never
+    // takes: it is no whole part of the fraction after it (`$5 1/2 hour
+    // ago`, `$5 ½ hour ago`).
+    let priced = |k: usize| src[..toks[k].start as usize].ends_with('$');
     let prev = unit.checked_sub(1);
     let tail_start = prev.map_or(0, |p| toks[p].end as usize);
     let tail = &src[tail_start..toks[unit].start as usize];
-    let lead = tail.len() - tail.trim_start_matches(is_inline_space).len();
-    let mark = tail[lead..].trim_end_matches(is_inline_space);
-    if !mark.is_empty() {
-        let mut chars = mark.chars();
-        let (Some(c), None) = (chars.next(), chars.next()) else { return None };
-        if !is_vulgar(c) {
-            return None;
-        }
-        let whole = prev.filter(|&p| is_whole(word(p)));
+    if let Some(at) = vulgar_before(tail) {
+        let whole = prev.filter(|&p| is_whole(word(p)) && !priced(p) && tail[..at].chars().all(is_inline_space));
         return Some(match whole {
             Some(p) => Amount { start: toks[p].start, first: p, fraction: true },
-            None => Amount { start: u32::try_from(tail_start + lead).ok()?, first: unit, fraction: true },
+            None => Amount { start: u32::try_from(tail_start + at).ok()?, first: unit, fraction: true },
         });
+    }
+    if !tail.chars().all(is_inline_space) {
+        return None;
     }
     let p = prev?;
     let plain = Amount { start: toks[p].start, first: p, fraction: has_decimal(word(p)) };
@@ -85,7 +96,7 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
         let Some(numerator) = p.checked_sub(1).filter(|&n| is_whole(word(n)) && gap(n, p) == "/") else {
             return Some(plain);
         };
-        let first = whole_before(numerator).unwrap_or(numerator);
+        let first = whole_before(numerator).filter(|&w| !priced(w)).unwrap_or(numerator);
         return Some(Amount { start: toks[first].start, first, fraction: true });
     }
     if is(p, |w| w == "half") {
@@ -108,30 +119,36 @@ fn is_unit_start(lower: &str) -> bool {
     super::refused_shifts::is_unit(lower) || matches!(lower, "business" | "working")
 }
 
-/// Whether the filter starts at a word right after a slash or a digit
-/// word, so it may start inside an amount.
+/// A denominator, the fraction of a mixed number, or the unit alone.
 fn may_start_inside(src: &str, filter: &QueryFilter) -> bool {
-    let before = src[..filter.span.start as usize].trim_end_matches([' ', '\t']);
-    matches!(filter.kind, FilterKind::Temporal(_)) && before.ends_with(|c: char| c == '/' || c.is_ascii_digit())
+    let before = src[..filter.span.start as usize].trim_end_matches(is_inline_space);
+    before.ends_with(|c: char| c == '/' || c.is_ascii_digit() || is_vulgar(c))
 }
 
-/// Drops the temporal filters that start inside a written amount and
-/// read only its last part as a length.
+/// Drop a time or quantity filter that reads only part of a fraction.
 pub(super) fn drop_cut_amounts(doc: &Document, filters: &mut Vec<QueryFilter>) {
     let src = doc.source();
     if !filters.iter().any(|f| may_start_inside(src, f)) {
         return;
     }
     let toks = source_word_spans(doc);
+    // Selected filters are ordered and disjoint. The last digits of a
+    // date or clock cannot count toward a later length (`12:30 1/2 hour`).
+    let mut previous_end = 0;
     filters.retain(|f| {
+        let boundary = std::mem::replace(&mut previous_end, f.span.end);
         if !may_start_inside(src, f) {
             return true;
         }
+        let toks = &toks[toks.partition_point(|t| t.end <= boundary)..];
+        // The filter starts on a word, or on a fraction symbol, which
+        // has no word span: `½ hours ago` in `3000000 ½ hours ago`.
         let at = toks.partition_point(|t| t.start < f.span.start);
-        if toks.get(at).is_none_or(|t| t.start != f.span.start) {
+        let on_symbol = src[f.span.start as usize..].starts_with(is_vulgar);
+        if toks.get(at).is_none_or(|t| t.start != f.span.start && !on_symbol) {
             return true;
         }
-        let unit = (at + 1..toks.len().min(at + 3)).find(|&u| with_lowercase(&src[toks[u].range()], is_unit_start));
-        !unit.and_then(|u| amount_before(src, &toks, u)).is_some_and(|a| a.start < f.span.start)
+        let unit = (at..toks.len().min(at + 3)).find(|&u| with_lowercase(&src[toks[u].range()], is_unit_start));
+        !unit.and_then(|u| amount_before(src, toks, u)).is_some_and(|a| a.fraction && a.start < f.span.start)
     });
 }
