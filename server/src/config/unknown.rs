@@ -46,6 +46,7 @@ pub(super) const KNOWN_FLAGS: &[&str] = &[
     "--sink-queue-items",
     "--sink-search-projection",
     "--sink-search-quality",
+    "--sink-search-quality-language",
     "--sink-typed-offsets",
     "--sink-typed-view",
     "--tls-cert",
