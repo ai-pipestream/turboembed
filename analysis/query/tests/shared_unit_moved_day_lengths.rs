@@ -351,3 +351,92 @@ fn the_first_part_of_a_joined_length_can_end_in_a_half() {
         );
     }
 }
+
+/// A fortnight and a quincena are two weeks, so a whole number of their
+/// halves is whole weeks: `1.5 fortnights after today` is the day three
+/// weeks after today. Before a day no grammar reads, such a length is a
+/// length like `3 weeks`, which keeps its duration, in each spelling of
+/// the half.
+#[test]
+fn halves_of_a_two_week_unit_are_whole_weeks() {
+    const WEEK_MS: i64 = 7 * 24 * 3_600_000;
+    let cases = [
+        ("1.5 fortnights na vandaag", "1.5 fortnights", 3),
+        ("0.5 fortnights na vandaag", "0.5 fortnights", 1),
+        ("2.50 fortnights na vandaag", "2.50 fortnights", 5),
+        ("1 1/2 fortnights na vandaag", "1 1/2 fortnights", 3),
+        ("3/2 fortnights na vandaag", "3/2 fortnights", 3),
+        ("2/4 fortnights na vandaag", "2/4 fortnights", 1),
+        ("½ fortnights na vandaag", "½ fortnights", 1),
+        ("1½ fortnights na vandaag", "1½ fortnights", 3),
+        ("1 and a half fortnights na vandaag", "1 and a half fortnights", 3),
+        ("1 fortnight and a half na vandaag", "1 fortnight and a half", 3),
+        ("1.5 fortnights and a half na vandaag", "1.5 fortnights and a half", 4),
+        ("1.5 fortnights voor vandaag", "1.5 fortnights", 3),
+        ("1,5 quincenas na vandaag", "1,5 quincenas", 3),
+        ("1 y media quincenas na vandaag", "1 y media quincenas", 3),
+        ("1 quincena y media na vandaag", "1 quincena y media", 3),
+    ];
+    let mut failures = Vec::new();
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, surface, weeks) in cases {
+            let plan = analyzer.analyze(query).unwrap();
+            let got = plan
+                .filters
+                .iter()
+                .map(|f| match &f.payload {
+                    StructuredFilterPayload::Temporal(t) => (f.surface.as_str(), f.comparison, t.duration_ms),
+                    _ => (f.surface.as_str(), f.comparison, None),
+                })
+                .collect::<Vec<_>>();
+            if got != [(surface, QueryComparisonOp::Eq, Some(weeks * WEEK_MS))] {
+                failures.push(format!("{language} {query:?}: got {got:?}; want {surface:?} as {weeks} weeks"));
+            }
+        }
+        // The profile analyzer keeps the same filter.
+        let surfaces = cases.map(|(_, surface, _)| [surface]);
+        let both = cases.iter().zip(&surfaces).map(|(case, s)| (case.0, s.as_slice())).collect::<Vec<_>>();
+        check_surfaces(language, &both);
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    // Dutch reads the day too, as it does after `2 fortnights`.
+    check_surfaces(
+        "nl",
+        &[
+            ("2 fortnights na vandaag", &["2 fortnights", "na vandaag"]),
+            ("1.5 fortnights na vandaag", &["1.5 fortnights", "na vandaag"]),
+            ("1,5 quincenas na vandaag", &["1,5 quincenas", "na vandaag"]),
+        ],
+    );
+}
+
+/// An amount whose double is no whole number is a fraction of a week
+/// (`1.25 fortnights` is two and a half weeks), which moves no day:
+/// `1.25 fortnights after today` has no filter, and neither has the
+/// length before a day no grammar reads.
+#[test]
+fn other_fractions_of_a_two_week_unit_are_still_refused() {
+    for language in LANGUAGES {
+        check_surfaces(
+            language,
+            &[
+                ("1.25 fortnights na vandaag", &[]),
+                ("1.75 fortnights na vandaag", &[]),
+                ("1.05 fortnights na vandaag", &[]),
+                ("1/3 fortnights na vandaag", &[]),
+                ("1 1/4 fortnights na vandaag", &[]),
+                ("¼ fortnights na vandaag", &[]),
+                ("¾ fortnights na vandaag", &[]),
+                ("1.25 fortnights and a half na vandaag", &[]),
+                ("1,25 quincenas na vandaag", &[]),
+                ("1.5 weeks na vandaag", &[]),
+                ("1.5 months na vandaag", &[]),
+                ("2 fortnights and 1.5 days na vandaag", &[]),
+            ],
+        );
+    }
+    for language in ["en", "es"] {
+        check_surfaces(language, &[("1.25 fortnights after today", &[]), ("1,25 quincenas después de hoy", &[])]);
+    }
+}

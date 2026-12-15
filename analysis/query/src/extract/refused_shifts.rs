@@ -121,6 +121,13 @@ fn is_day_unit(lower: &str) -> bool {
     )
 }
 
+/// A unit the grammar stores as two weeks. A whole number of its halves
+/// is whole weeks, which move a day as `3 weeks` does: `1.5 fortnights
+/// after today`, `1 quincena y media después de hoy`.
+fn is_two_week_unit(lower: &str) -> bool {
+    matches!(lower, "fortnight" | "fortnights" | "quincena" | "quincenas")
+}
+
 /// A word of one part of a length after its amount: `1.5 business
 /// days`, `1,5 días hábiles`.
 fn is_part_word(lower: &str) -> bool {
@@ -245,7 +252,8 @@ fn comparison_before(src: &str, toks: &[Span], length: usize, relation: usize) -
 /// The first amount of a length with at least one fractional part.
 /// Walk back through parts joined by `and`, `y` or `en` (`1 month and
 /// 1.5 days`). A length without a joining word is a separate mention
-/// (`2 days 1.5 months after today`).
+/// (`2 days 1.5 months after today`). Halves of a unit of two weeks are
+/// whole weeks and no fraction (`1.5 fortnights`).
 fn fractional_length_before(
     src: &str,
     toks: &[Span],
@@ -290,7 +298,8 @@ fn fractional_length_before(
                 }
             }
         };
-        fraction |= amount.fraction && (clock || is(unit, is_day_unit));
+        let whole_weeks = amount.halves && is(unit, is_two_week_unit);
+        fraction |= amount.fraction && !whole_weeks && (clock || is(unit, is_day_unit));
         let first = amount.first;
         if first < 2 || !is(first - 1, is_joining_word) {
             return fraction.then_some(amount);

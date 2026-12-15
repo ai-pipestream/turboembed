@@ -432,7 +432,12 @@ where they choose a reading:
   the phrase together. A sentence break or line break separates it.
   A month or season names a period, so `1,5 week na volgende maand`
   keeps its duration. So does `1,0 week na vandaag` when the language
-  cannot read the day, because the length is an integer.
+  cannot read the day, because the length is an integer. A fortnight
+  and a quincena are two weeks, so a whole number of halves of one is
+  whole weeks and keeps its duration too (`1.5 fortnights na vandaag`,
+  `1 1/2 fortnights na vandaag`, `1 quincena y media na vandaag`, as
+  `1.5 fortnights after today` is the day three weeks after today);
+  `1.25 fortnights na vandaag` stays free text.
 - A mixed number or written fraction (`1 1/2 months`, `1/2 day`,
   `1½ months`, `1 and a half months`, `1 y medio meses`) follows the
   same rules as a decimal length. A half can also follow the unit, as

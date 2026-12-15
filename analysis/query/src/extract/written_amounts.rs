@@ -26,6 +26,9 @@ pub(super) struct Amount {
     pub(super) first: usize,
     /// Whether it holds a fraction: `1.5`, `1/2`, `1 1/2`, `½`, `1 y medio`.
     pub(super) fraction: bool,
+    /// Whether twice the amount is a whole number: `1.5`, `2/4`, `1 1/2`,
+    /// `½`, `1 y medio`. Of a unit of two weeks it is whole weeks.
+    pub(super) halves: bool,
 }
 
 /// A digit amount: `3`, `1.5`, `0,001`.
@@ -52,6 +55,34 @@ fn has_decimal(word: &str) -> bool {
     let mut groups = whole.split(group);
     let first = groups.next().unwrap_or_default();
     first.len() <= 3 && is_whole(first) && groups.all(|g| g.len() == 3 && is_whole(g))
+}
+
+/// Whether the decimal ends in one half: `1.5`, `0,50`, `1.000,5`.
+fn has_half(word: &str) -> bool {
+    has_decimal(word) && word.rsplit(['.', ',']).next().is_some_and(|part| part.trim_end_matches('0') == "5")
+}
+
+/// Whether twice `numerator/denominator` is a whole number: `1/2`, `3/2`,
+/// `2/4`. A zero denominator gives no amount.
+fn is_halves(numerator: &str, denominator: &str) -> bool {
+    let (Ok(n), Ok(d)) = (numerator.parse::<u64>(), denominator.parse::<u64>()) else { return false };
+    d != 0 && n.checked_mul(2).is_some_and(|twice| twice % d == 0)
+}
+
+#[test]
+fn halves_of_a_slash_fraction() {
+    for (numerator, denominator, halves) in [
+        ("1", "2", true),
+        ("3", "2", true),
+        ("2", "4", true),
+        ("0", "2", true),
+        ("1", "3", false),
+        ("3", "4", false),
+        ("1", "0", false),
+        ("18446744073709551615", "2", false),
+    ] {
+        assert_eq!(is_halves(numerator, denominator), halves, "{numerator}/{denominator}");
+    }
 }
 
 /// `¼`, `½`, `¾` and `⅐` to `⅞`.
@@ -94,23 +125,25 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
     let tail = &src[tail_start..toks[unit].start as usize];
     if let Some(at) = vulgar_before(tail) {
         let whole = prev.filter(|&p| is_whole(word(p)) && !priced(p) && tail[..at].chars().all(is_inline_space));
+        let halves = tail[at..].starts_with('½');
         return Some(match whole {
-            Some(p) => Amount { start: toks[p].start, first: p, fraction: true },
-            None => Amount { start: u32::try_from(tail_start + at).ok()?, first: unit, fraction: true },
+            Some(p) => Amount { start: toks[p].start, first: p, fraction: true, halves },
+            None => Amount { start: u32::try_from(tail_start + at).ok()?, first: unit, fraction: true, halves },
         });
     }
     if !tail.chars().all(is_inline_space) {
         return None;
     }
     let p = prev?;
-    let plain = Amount { start: toks[p].start, first: p, fraction: has_decimal(word(p)) };
+    let plain = Amount { start: toks[p].start, first: p, fraction: has_decimal(word(p)), halves: has_half(word(p)) };
     let whole_before = |k: usize| k.checked_sub(1).filter(|&w| is_whole(word(w)) && is_space(gap(w, k)));
     if is_whole(word(p)) {
         let Some(numerator) = p.checked_sub(1).filter(|&n| is_whole(word(n)) && gap(n, p) == "/") else {
             return Some(plain);
         };
         let first = whole_before(numerator).filter(|&w| !priced(w)).unwrap_or(numerator);
-        return Some(Amount { start: toks[first].start, first, fraction: true });
+        let halves = is_halves(word(numerator), word(p));
+        return Some(Amount { start: toks[first].start, first, fraction: true, halves });
     }
     let counted_before =
         |k: usize| k.checked_sub(1).filter(|&w| (is_whole(word(w)) || is(w, is_number_word)) && is_space(gap(w, k)));
@@ -118,12 +151,12 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
         let a = p.checked_sub(1).filter(|&a| is(a, |w| w == "a") && is_space(gap(a, p)))?;
         let and = a.checked_sub(1).filter(|&n| is(n, |w| w == "and") && is_space(gap(n, a)))?;
         let first = counted_before(and)?;
-        return Some(Amount { start: toks[first].start, first, fraction: true });
+        return Some(Amount { start: toks[first].start, first, fraction: true, halves: true });
     }
     if is(p, |w| matches!(w, "medio" | "media")) {
         let y = p.checked_sub(1).filter(|&y| is(y, |w| w == "y") && is_space(gap(y, p)))?;
         let first = counted_before(y)?;
-        return Some(Amount { start: toks[first].start, first, fraction: true });
+        return Some(Amount { start: toks[first].start, first, fraction: true, halves: true });
     }
     is_number(word(p)).then_some(plain)
 }
@@ -179,7 +212,12 @@ pub(super) fn halved_amount(src: &str, toks: &[Span], unit: usize) -> Amount {
         is_space(gap) && (is_number(&src[toks[p].range()]) || with_lowercase(&src[toks[p].range()], is_number_word))
     });
     let first = counted.unwrap_or(unit);
-    Amount { start: toks[first].start, first, fraction: true }
+    // The half after the unit adds to its count: `1.25 weeks and a half`.
+    let halves = counted.is_none_or(|p| {
+        let count = &src[toks[p].range()];
+        !has_decimal(count) || has_half(count)
+    });
+    Amount { start: toks[first].start, first, fraction: true, halves }
 }
 
 /// A word that ends a written amount and starts the length's unit:
