@@ -285,12 +285,14 @@ pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>
             (first < f.span.start).then(|| Span::new(first, f.span.end))
         })
         .collect();
+    // Only unread days can strand a length as a quantity. A filter on
+    // `ago` alone can also follow an independent, very large quantity.
+    let unread = refused.len();
     refused.extend(filters.iter().chain(quantities.iter()).filter(|f| may_precede_relation(src, f)).filter_map(|f| {
         let day = unread_day_after(src, &toks, filters, f)?;
         let first = phrase_before(src, &toks, day, false)?;
         Some(Span::new(first, day))
     }));
-    let keep = |f: &QueryFilter| !refused.iter().any(|phrase| phrase.contains(f.span));
-    filters.retain(keep);
-    quantities.retain(keep);
+    filters.retain(|f| !refused.iter().any(|phrase| phrase.contains(f.span)));
+    quantities.retain(|f| !refused[unread..].iter().any(|phrase| phrase.contains(f.span)));
 }
