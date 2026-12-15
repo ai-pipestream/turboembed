@@ -218,15 +218,28 @@ pub(super) fn nth_part(c: &Ctx<'_>, ord: &Value, unit: &Value, year: YearRef) ->
     }
 }
 
-/// `década de 1990`.
+/// `década de 1990`, `década del 90`: four digits, or two after `del`.
+/// Two after `de` stay apart, as in `una década de 10 años`.
 pub(super) fn b_decade_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (dig_len(v.last()?) == 4).then(|| en::b_decade(&[*v.last()?], c))?
+    let year = v.last()?;
+    match dig_len(year) {
+        4 => en::b_decade(&[*year], c),
+        2 if c.word(c.end - 2) == "del" => en::b_decade(&[*year], c),
+        _ => None,
+    }
 }
 
-/// `los años noventa`, `los años 90`.
+/// `los años noventa`, `los años 90`, `los años 00`: a ten in words, or
+/// two written digits read as `the 90s` and `the 00s` are.
 pub(super) fn b_years_tens(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let n = term(v.last()?).0;
-    (n % 10 == 0 && (10..100).contains(&n)).then(|| emit_date(c, DateSpec::Decade { year: YearRef::Short(n as u8) }))?
+    let tens = v.last()?;
+    let n = term(tens).0;
+    match dig_len(tens) {
+        0 => (n % 10 == 0 && (10..100).contains(&n))
+            .then(|| emit_date(c, DateSpec::Decade { year: YearRef::Short(n as u8) }))?,
+        2 => en::b_decade(&[*tens], c),
+        _ => None,
+    }
 }
 
 /// The kind of year a word names: `fiscal`, `escolar`; `calendario` is
