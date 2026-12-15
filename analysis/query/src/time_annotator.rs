@@ -1,15 +1,14 @@
 //! Trigger-gated query wrapper around [`turbo_grammar::TimeAnnotator`].
 
 use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
-use turbo_analysis_layers::{DateTime, DocumentDate, Language, TimeGrain, Times, Tokens};
+use turbo_analysis_layers::{DateTime, DocumentDate, Language, Times, Tokens};
 use turbo_grammar::TimeAnnotator;
 
 use crate::clock_window::{extend_clock_head, extend_clock_tail, is_clock_qualifier_ctx};
-use crate::holiday_window::weekend_of_day;
 use crate::lang_model::{
     COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, glued_bound_suffix, is_en_time_trigger, is_es_determiner,
     is_es_time_trigger, is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation, signed_window_start,
-    splits_weekend, with_lowercase,
+    with_lowercase,
 };
 use crate::last_verb::is_last_verb_cue;
 use crate::spanish_clock::{
@@ -228,8 +227,7 @@ impl Annotator for QueryTimeAnnotator {
                 // can join it, including a spelled hour before `en punto`
                 // (`a las tres en punto de la tarde`).
                 is_time_ctx(text, starts[k] as usize, ends[k] as usize, is_trig[k])
-                    || is_clock_qualifier_ctx(text, starts, ends, k, self.is_spanish)
-                    || crate::holiday_window::in_holiday_weekend(text, starts, ends, k, self.is_spanish)
+                    || crate::holiday_window::in_phrase(text, starts, ends, k, self.is_spanish)
                     || (approximate(k) && approximate_time(k + 1))
                     || after_signed_article(k)
                     || (self.is_spanish && k > 0 && word(k, "mismo") && word(k - 1, "ahora"))
@@ -561,8 +559,7 @@ impl Annotator for QueryTimeAnnotator {
                 let (start, end) = (m.span.start + from, m.span.end + from);
                 // A Spanish clock may extend into the extra word (p. m.).
                 if (if self.is_spanish { start >= byte_hi as u32 } else { end as usize > byte_hi })
-                    || (m.grain != TimeGrain::Weekend && splits_weekend(text, starts, ends, start, end))
-                    || (m.grain == TimeGrain::Weekend && weekend_of_day(text, starts, ends, start, end))
+                    || crate::holiday_window::dropped_by_weekend(m.grain, text, starts, ends, start, end)
                 {
                     return;
                 }
