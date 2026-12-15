@@ -72,6 +72,7 @@ fn a_bound_on_del_dia_needs_its_month() {
         ("desde del día 15", &[][..]),
         ("hasta del día 15", &[]),
         ("desde el día 15", &[]),
+        ("desde el día primero", &[]),
         ("hasta el día 15 de julio", &[("hasta el día 15 de julio", "XXXX-07-15")]),
     ] {
         let times = annotator.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T12:00"));

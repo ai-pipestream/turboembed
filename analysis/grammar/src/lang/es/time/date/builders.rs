@@ -143,23 +143,37 @@ pub(super) fn b_the_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::day_rel(c, 0)
 }
 
-/// Whether lexeme `i` is a day number: 1 to 31 in digits, or a number in
-/// words. `del día 0` and `del día 32` name no day, so `del día` there is
-/// still today.
+/// Whether lexeme `i` can start a day of the month: one or two digits
+/// from 1 to 31, bare or with an ordinal ending (`1º`, `2do`), or a
+/// spelled number from `uno` to `treinta` or `primero` to `trigésimo`,
+/// as `MDAY` reads them. A clock (`el día 15:00`), a
+/// glued unit (`15km`), `015`, `0`, `32`, `cero`, `cuarenta`, and words
+/// that only look like numbers (`a`, `o`, `no`, `actual`, `menos`) name
+/// no day, so `el día` before them is still today.
 fn number_at(c: &Ctx<'_>, i: usize) -> bool {
-    use crate::engine::Grammar as _;
+    use crate::lang::es::{ORD_SUFFIX, ORD_TENS, ORD_WORD, SPANISH_TIMES, TEEN, TENS, UNIT};
+    const DAY_WORDS: [crate::engine::Dim; 5] = [UNIT, TEEN, TENS, ORD_WORD, ORD_TENS];
+    let lexicon = SPANISH_TIMES.lexicon();
     match c.lexeme(i).kind {
-        Kind::Numeral => c.raw(i).parse::<u8>().is_ok_and(|d| (1..=31).contains(&d)),
+        Kind::Numeral => {
+            let raw = c.raw(i);
+            let day = raw.len() <= 2 && raw.parse::<u8>().is_ok_and(|d| (1..=31).contains(&d));
+            let next = Some(i + 1).filter(|&j| j < c.lexed.len() && c.lexeme(j).glued);
+            day && next.is_none_or(|j| match c.lexeme(j).kind {
+                Kind::Punct => !c.is_punct(j, ':'),
+                _ => lexicon.lookup(c.word(j)).iter().any(|e| e.dim == ORD_SUFFIX),
+            })
+        }
         Kind::Word => {
-            crate::lang::es::SPANISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim.0 < crate::lang::es::DIMS)
+            lexicon.lookup(c.word(i)).iter().any(|e| DAY_WORDS.contains(&e.dim) && (1..=31).contains(&e.value))
         }
         Kind::Punct => false,
     }
 }
 
-/// `el día 15`: a day of an open month. After `desde` or `hasta` it is
-/// no bound, as `desde el 15` is not: the month is missing.
-pub(super) fn b_dom_el_dia(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+/// `el día 15`, `del día 15`: a day of an open month. After `desde` or
+/// `hasta` it is no bound, as `desde el 15` is not: the month is missing.
+pub(super) fn b_dom_the_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if c.before().is_some_and(|i| matches!(c.word(i), "desde" | "hasta")) {
         return None;
     }

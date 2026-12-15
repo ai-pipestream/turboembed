@@ -114,8 +114,8 @@ pub(crate) static RULES: &[Rule] = &[
     rr("wd_semana_rel_dash", WD, &[node(ART), word("semana"), node(RELW), word("-"), node(WEEKDAY)], |v, c| {
         b_week_wd(&v[1..], c)
     }),
-    rr("dom_el_dia", DOM, &[word("el"), word("dia"), node(MDAY)], b_dom_el_dia),
-    rr("dom_del_dia", DOM, &[word("del"), word("dia"), node(MDAY)], en::b_dom),
+    rr("dom_el_dia", DOM, &[word("el"), word("dia"), node(MDAY)], b_dom_the_day),
+    rr("dom_del_dia", DOM, &[word("del"), word("dia"), node(MDAY)], b_dom_the_day),
     rr("dom_ordinal", DOM, &[node(MDAY)], b_dom_ordinal),
     // Months.
     rr("monthd_month", MONTHD, &[node(MONTH)], en::b_month),
