@@ -92,9 +92,13 @@ fn joined_to_weekend(text: &str, starts: &[u32], ends: &[u32], first: usize, end
         |i: usize, words: &[&str]| i < starts.len() && words.iter().any(|w| word_eq(token(text, starts, ends, i), w));
     let before = |back: usize| first.checked_sub(back);
     if spanish {
+        // `semana de <name>` alone is a week: the weekend is `finde` or
+        // the whole `fin de semana`.
+        let weekend =
+            |i: usize| is(i, &["finde"]) || (i >= 2 && is(i, &["semana"]) && is(i - 1, &["de"]) && is(i - 2, &["fin"]));
         !is(end, &["chino", "lunar"])
             && before(1).is_some_and(|i| is(i, &["de", "del"]))
-            && before(2).is_some_and(|i| is(i, &["semana", "finde"]))
+            && before(2).is_some_and(weekend)
     } else {
         let is_year = |i: usize| {
             i < starts.len() && {
@@ -129,11 +133,14 @@ pub(crate) fn in_holiday_weekend(text: &str, starts: &[u32], ends: &[u32], k: us
 /// Whether the weekend mention on bytes `start..end` is joined to a day it
 /// leaves out: `presidents day weekend` or `3 day weekend` in English, `fin
 /// de semana del día de la madre` in Spanish. The text names a day's
-/// weekend, not the reference's.
+/// weekend, not the reference's. A Spanish mention that already ends in a
+/// holiday's name (`fin de semana de halloween del día siguiente`) has its
+/// day and stays.
 pub(crate) fn weekend_of_day(text: &str, starts: &[u32], ends: &[u32], start: u32, end: u32) -> bool {
     let k = starts.partition_point(|&s| s < start);
     let after = starts.partition_point(|&s| s < end);
     let is = |i: usize, w: &str| i < starts.len() && word_eq(token(text, starts, ends, i), w);
+    let bare = after > 0 && (is(after - 1, "semana") || is(after - 1, "finde"));
     (k > 0 && starts.get(k) == Some(&start) && is(k - 1, "day"))
-        || ((is(after, "de") || is(after, "del")) && is(after + 1, "dia"))
+        || (bare && (is(after, "de") || is(after, "del")) && is(after + 1, "dia"))
 }
