@@ -182,3 +182,23 @@ fn documents_distinguish_days_from_names() {
         assert_eq!(mentions(query), [(name.to_owned(), day(start))], "{query}");
     }
 }
+
+#[test]
+fn a_new_paragraph_does_not_qualify_the_previous_day() {
+    let reference = DateTime::midnight(Date::new(2026, 7, 14).unwrap());
+    let analyzer = analyzer("es");
+    for gap in ["\n\n", "\r\n \r\n", "\u{2029}"] {
+        let query = format!("Noticias del día{gap}De lunes a viernes");
+        assert_eq!(
+            temporal(&analyzer, &query),
+            [
+                ("del día".to_owned(), day("2026-07-14"), day("2026-07-15")),
+                ("De lunes a viernes".to_owned(), day("2026-07-13"), day("2026-07-18")),
+            ],
+            "{query:?}",
+        );
+        let times = TimeAnnotator::spanish().find(&query, ViewId::SOURCE, Some(reference));
+        let spans: Vec<_> = times.spans.iter().map(|(_, span)| &query[span.range()]).collect();
+        assert_eq!(spans, ["del día", "De lunes a viernes"], "{query:?}");
+    }
+}
