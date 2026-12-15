@@ -335,3 +335,20 @@ fn a_paragraph_break_does_not_bridge_two_times() {
         assert_eq!(found(text, at), want, "{text:?}");
     }
 }
+
+/// The bare interval takes an article on either bound, as `van .. tot ..`
+/// does, and reads as the form without articles.
+#[test]
+fn a_bare_interval_takes_an_article_on_either_bound() {
+    const WEEKS: &str = "daterange|(2021-06-07,2021-06-21,P14D)|";
+    for text in [
+        "vorige week tot volgende week",
+        "vorige week tot de volgende week",
+        "de vorige week tot volgende week",
+        "de vorige week tot de volgende week",
+        "de vorige week tot en met de volgende week",
+    ] {
+        assert_eq!(found(text, AT), [format!("{text}|{WEEKS}")], "{text}");
+    }
+    check(&[("de 5 tot de 10", &[])]);
+}

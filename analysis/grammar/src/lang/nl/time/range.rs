@@ -214,9 +214,9 @@ fn after_article(v: &[Value], c: &Ctx<'_>, build: Build) -> Option<Value> {
     relative.then(|| build(v, c))?
 }
 
-/// `de vorige week` as a bound of `van .. tot ..` or `tussen .. en ..`:
-/// the article is taken only before a relative period, so `tussen de 5
-/// en de 10` stays numbers.
+/// `de vorige week` as a bound of `.. tot ..`, `van .. tot ..` or
+/// `tussen .. en ..`: the article is taken only before a relative period,
+/// so `tussen de 5 en de 10` stays numbers.
 fn article_bound(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let relative = super::DUTCH_TIMES.lexicon().lookup(c.word(c.start + 1)).iter().any(|e| e.dim == RELW);
     relative.then(|| en::b_point(v, c))?
@@ -264,7 +264,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("tpoint_clock", TPOINT, &[node(CLOCK)], en::b_tpoint),
     rr("tpoint_bare", TPOINT, &[node(BARE)], en::b_tpoint),
     // Date ranges.
-    rr("range", RANGE, &[node(DPOINT), node(TO), node(DPOINT)], b_range),
+    rr("range", RANGE, &[node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_from", RANGE, &[word("van"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_since", RANGE, &[word("vanaf"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_between", RANGE, &[word("tussen"), node(ADPOINT), word("en"), node(ADPOINT)], b_range),
