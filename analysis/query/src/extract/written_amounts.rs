@@ -120,6 +120,9 @@ fn is_number_word(lower: &str) -> bool {
         || matches!(
             lower,
             "a" | "an" | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine" | "ten"
+                | "eleven" | "twelve" | "thirteen" | "fourteen" | "fifteen" | "sixteen" | "seventeen" | "eighteen"
+                | "nineteen" | "twenty" | "thirty" | "forty" | "fifty" | "sixty" | "seventy" | "eighty" | "ninety"
+                | "hundred" | "thousand" | "million" | "billion"
                 | "un" | "una" | "een" | "één" | "twee" | "drie" | "vier" | "vijf" | "zes" | "zeven" | "acht"
                 | "negen" | "tien"
         )
@@ -172,14 +175,32 @@ fn may_start_inside(src: &str, filter: &QueryFilter) -> bool {
     before.ends_with(|c: char| c == '/' || c.is_ascii_digit() || is_vulgar(c))
 }
 
+/// Check for a joining word before collecting the source spans.
+fn may_end_inside(src: &str, filter: &QueryFilter) -> bool {
+    let after = src[filter.span.end as usize..].trim_start_matches(is_inline_space);
+    let link = after.split(is_inline_space).next().unwrap_or_default();
+    ["and", "y", "en"].iter().any(|w| link.eq_ignore_ascii_case(w))
+}
+
+/// A shorter reading can end at the unit, as in `in 1 month` when the
+/// query says `in 1 month and a half`. Only time units are in scope.
+fn ends_before_half(src: &str, toks: &[Span], end: u32) -> bool {
+    let unit = toks.partition_point(|t| t.end < end);
+    toks.get(unit).is_some_and(|t| t.end == end && with_lowercase(&src[t.range()], super::refused_shifts::is_unit))
+        && (unit + 2..toks.len().min(unit + 4)).any(|last| unit_before_half(src, toks, last) == Some(unit))
+}
+
 /// Drop a time or quantity filter that reads only part of a fraction.
 pub(super) fn drop_cut_amounts(doc: &Document, filters: &mut Vec<QueryFilter>) {
     let src = doc.source();
-    if !filters.iter().any(|f| may_start_inside(src, f)) {
+    if !filters.iter().any(|f| may_start_inside(src, f) || may_end_inside(src, f)) {
         return;
     }
     let toks = source_word_spans(doc);
     filters.retain(|f| {
+        if may_end_inside(src, f) && ends_before_half(src, &toks, f.span.end) {
+            return false;
+        }
         if !may_start_inside(src, f) {
             return true;
         }

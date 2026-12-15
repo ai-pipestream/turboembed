@@ -429,8 +429,11 @@ where they choose a reading:
   `1½ months`, `1 and a half months`, `1 y medio meses`) follows the
   same rules as a decimal length. A half can also follow the unit, as
   in `a month and a half`, `un mes y medio` or `una semana y media`.
-  The query keeps a leading fraction
-  with its unit, so `½ hours ago` reads as `0.5 hours ago`. When the
+  A time or quantity ending before the half, such as `in 1 month`
+  in `in 1 month and a half`, cannot stand on its own. The full
+  phrase `a second and a half` gives a duration of 1.5 seconds.
+  The query keeps a leading fraction with its unit, so `½ hours ago`
+  reads as `0.5 hours ago`. When the
   grammar cannot move the day or the reference time by that amount,
   the phrase stays free text. For example, `½ months from now` sets
   no lower limit. The query also drops a time or quantity read from

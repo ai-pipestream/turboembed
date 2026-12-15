@@ -294,10 +294,16 @@ pub(crate) fn split_before_cues(
     let connectors: &[&str] =
         if spanish { &["al", "a", "hasta", "y"] } else { &["to", "through", "thru", "till", "until"] };
     // The `a` of a cue (`a partir de`, `posterior a`, `anterior al`) is
-    // not the `a` of a range.
+    // not the `a` of a range. The `y` in `una semana y media` is part of
+    // the duration, so keep it with its comparison and day.
     let connector = |j: usize, hi: usize| {
         is(j, connectors)
             && !cue_at(j, hi)
+            && !(spanish
+                && is(j, &["y"])
+                && j + 1 < hi
+                && is(j + 1, &["media", "medio"])
+                && with_lowercase(token(j - 1), is_es_duration_unit))
             && !(spanish && is(j, &["a", "al"]) && is(j - 1, &["posterior", "anterior"]))
     };
     // A cue after `<número> <unidad>` moves that duration. A window ending
