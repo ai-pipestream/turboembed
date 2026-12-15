@@ -213,6 +213,9 @@ pub(super) fn splits_holiday(ctx: &Ctx<'_>) -> bool {
     HOLIDAY_HEADS.iter().any(|&(head, rest)| {
         head == last
             && a + rest.len() <= ctx.lexed.len()
-            && rest.iter().enumerate().all(|(k, word)| ctx.word(a + k) == *word)
+            && rest
+                .iter()
+                .enumerate()
+                .all(|(k, word)| ctx.word(a + k) == *word && (k == 0 || ctx.joins_previous(a + k)))
     })
 }
