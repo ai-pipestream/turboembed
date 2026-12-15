@@ -8,7 +8,7 @@ import numpy as np
 
 from compile_deberta import (
     attention_script, feed_forward_residual, check_position_operands, check_residual, compile_model,
-    feed_forward_script, segment_script,
+    feed_forward_script, prefix_path, segment_script,
 )
 from hef_compile import MODEL_SCRIPT
 
@@ -72,6 +72,24 @@ def shifted(blocks):
     return layers
 
 
+def norm_path():
+    layers = {}
+
+    def add(name, kind, source):
+        layers[f"encoder/{name}"] = {"type": kind, "original_names": [source],
+                                    "quantization_params": {"precision_mode": "a16_w16_a16"}}
+
+    add("words", "input_layer", "word_rows")
+    add("embedding", "normalization", "/embedding_norm/LayerNormalization")
+    add("mask", "ew_mult", "/Mul")
+    for block in range(6):
+        root = f"/layers.{block}/"
+        add(f"attention{block}", "ew_add", root + "output/Add")
+        add(f"norm{block}", "normalization", root + "output/LayerNorm/LayerNormalization")
+        add(f"ff{block}", "normalization", root + "feed_forward/LayerNorm/LayerNormalization")
+    return layers
+
+
 class AttentionScriptTest(unittest.TestCase):
     def test_only_split_fixed_shifts_narrow_correction(self):
         original = [line.format(calibset=128) for line in MODEL_SCRIPT]
@@ -121,41 +139,88 @@ class AttentionScriptTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "requires wide"):
                 compile_model(None, None, target, None, wide, stage, block12_residual_16=True)
 
-    def test_both_residuals_are_requested_and_checked_after_optimization(self):
+    def test_prefix_residuals_require_matching_graph_and_target(self):
+        for target, stage, wide in (("hailo8", "suffix", True), ("hailo8", "prefix", False),
+                                    ("hailo10h", None, False), ("hailo10h", "10h-prefix", False),
+                                    ("hailo8", "10h-prefix", True), ("hailo10h", "prefix", True)):
+            with self.subTest(target=target, stage=stage, wide=wide), self.assertRaises(ValueError):
+                compile_model(None, None, target, None, wide, stage, prefix_precision="residual")
+        with self.assertRaisesRegex(ValueError, "suffix"):
+            compile_model(None, None, "hailo10h", None, True, "10h-prefix", residual_16=True)
+        with self.assertRaisesRegex(ValueError, "first six"):
+            feed_forward_script(encoder(12), prefix=True)
+        with self.assertRaisesRegex(ValueError, "position operand"):
+            attention_script(shifted(range(6)), None, 128)
+        lines, operands = attention_script(shifted(range(6)), "10h-prefix", 128)
+        self.assertEqual(lines, [line.format(calibset=128) for line in MODEL_SCRIPT])
+        self.assertEqual(len(operands), 6)
+
+    def test_prefix_path_uses_source_operations(self):
+        layers = norm_path()
+        self.assertEqual(len(layers), 21)
+        self.assertEqual(prefix_path(layers | shifted(range(12)), "hailo10h"), list(layers))
+        self.assertEqual(prefix_path(layers, "hailo8"), [k for k in layers if k != "encoder/words"])
+        for name in layers:
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(ValueError, "distinct"):
+                    prefix_path({k: v for k, v in layers.items() if k != name}, "hailo10h")
+                with self.assertRaisesRegex(ValueError, "duplicate"):
+                    prefix_path(layers | {"copy": layers[name]}, "hailo10h")
+        with self.assertRaisesRegex(ValueError, "prefix precision"):
+            compile_model(None, None, "hailo10h", None, True, prefix_precision="invalid")
+
+    def test_residuals_are_requested_and_checked_after_optimization(self):
         with TemporaryDirectory() as tmp, patch("compile_deberta.translate") as translate:
             root = Path(tmp)
             zeros = np.zeros((1, 2, 4), dtype=np.float32)
             np.savez(root / "frames.npz", word_rows=zeros, attn_bias=zeros.reshape(1, 2, 2, 2),
                      token_live=zeros, reference=zeros)
-            for target, segment, layers, blocks in (
-                ("hailo10h", None, encoder(12), range(12)),
-                ("hailo8", "suffix", six_blocks(6), range(6, 12)),
+            for target, segment, layers, blocks, wide in (
+                ("hailo10h", None, encoder(12), range(12), (10, 12)),
+                ("hailo10h", None, encoder(12), range(12), (*range(1, 7), 10, 12)),
+                ("hailo10h", "10h-prefix", encoder(6), range(6), range(1, 7)),
+                ("hailo8", "prefix", six_blocks(0), range(6), range(1, 7)),
+                ("hailo8", "suffix", six_blocks(6), range(6, 12), (10, 12)),
             ):
                 layers = {k.replace("conv", "dense"): v for k, v in layers.items()} | shifted(blocks)
-                for block in (10, 12):
+                for block in wide:
                     layers[f"encoder/add{block}"] = {
                         "type": "ew_add", "original_names": [f"/layers.{block - 1}/feed_forward/Add"],
                         "quantization_params": {"precision_mode": "a16_w16_a16"},
                     }
-                for narrow in (10, 12, None):
+                options = dict(residual_16=10 in wide, block12_residual_16=12 in wide,
+                               prefix_precision="residual" if 1 in wide else None)
+                path = norm_path() if segment in ("prefix", "10h-prefix") else {}
+                if path:
+                    layers.update(path)
+                    if target == "hailo8":
+                        path.pop("encoder/words")
+                    options["prefix_precision"] = "path"
+                for narrow in (*wide, *path, None):
                     runner = translate.return_value = MagicMock()
                     runner.infer.return_value = zeros[:, None]
                     runner.get_hn_dict.return_value = {"layers": layers}
                     runner.compile.return_value = b"test"
-                    out = root / f"{target}-{narrow}"
+                    out = root / f"{target}-{segment}-{len(wide)}-{narrow}"
                     args = (None, root / "frames.npz", target, out, True, segment)
                     if narrow:
-                        params = layers[f"encoder/add{narrow}"]["quantization_params"]
+                        name = narrow if narrow in path else f"encoder/add{narrow}"
+                        params = layers[name]["quantization_params"]
                         params["precision_mode"] = "a8_w8_a16"
-                        with self.assertRaisesRegex(ValueError, f"16-bit .*add{narrow}"):
-                            compile_model(*args, residual_16=True, block12_residual_16=True)
+                        with self.assertRaisesRegex(ValueError, f"16-bit .*{name}"):
+                            compile_model(*args, **options)
                         runner.compile.assert_not_called()
                         params["precision_mode"] = "a16_w16_a16"
                     else:
-                        compile_model(*args, residual_16=True, block12_residual_16=True)
+                        compile_model(*args, **options)
                         runner.compile.assert_called_once()
                     script = runner.load_model_script.call_args.args[0].splitlines()
-                    for block in (10, 12):
+                    if segment == "prefix":
+                        self.assertFalse(any("quantization_param(words," in line for line in script))
+                    for name in path:
+                        directive = f"quantization_param({name.split('/')[-1]}, precision_mode=a16_w16)"
+                        self.assertEqual(script.count(directive), 1)
+                    for block in wide:
                         self.assertEqual(script.count(f"quantization_param(add{block}, precision_mode=a16_w16)"), 1)
 
     def test_reject_ambiguous_or_missing_products(self):

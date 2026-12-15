@@ -32,7 +32,7 @@ def attention_script(layers, segment, count):
             if source in products:
                 raise ValueError(f"duplicate fixed-shift product {source}")
             products[source] = name
-    blocks = {None: range(12), "prefix": range(6), "suffix": range(6, 12)}[segment]
+    blocks = {None: range(12), "prefix": range(6), "10h-prefix": range(6), "suffix": range(6, 12)}[segment]
     content, operands = [], []
     for block in blocks:
         root = f"/layers.{block}/"
@@ -48,7 +48,7 @@ def attention_script(layers, segment, count):
         content.append(query_key.rsplit("/", 1)[-1])
     if len(set(content)) != len(blocks) or len(set(operands)) != len(blocks):
         raise ValueError("expected distinct fixed-shift products for each block")
-    if segment:
+    if segment in ("prefix", "suffix"):
         # The wildcard also corrects the identity product in DFC 3.34.
         # Its unsigned input then clips at 127 before transposing.
         wildcard = "layers={matmul*}"
@@ -71,6 +71,30 @@ def feed_forward_residual(layers, block):
     if len(adds) != 1:
         raise ValueError(f"expected one block {block} feed-forward residual addition")
     return adds[0]
+
+
+def prefix_path(layers, target):
+    """Keep normalized states wide through the skip connections of blocks 1-6."""
+    expected = {("normalization", "/embedding_norm/LayerNormalization"), ("ew_mult", "/Mul")}
+    # The Hailo-8 input layout conversion rejects 16-bit word rows during mapping.
+    if target == "hailo10h":
+        expected.add(("input_layer", "word_rows"))
+    for block in range(6):
+        root = f"/layers.{block}/"
+        expected.add(("ew_add", root + "output/Add"))
+        for branch in ("output", "feed_forward"):
+            expected.add(("normalization", root + branch + "/LayerNorm/LayerNormalization"))
+    found = {}
+    for name, layer in layers.items():
+        for source in layer.get("original_names", ()):
+            key = (layer["type"], source)
+            if key in expected:
+                if key in found:
+                    raise ValueError(f"duplicate prefix operation {source}")
+                found[key] = name
+    if set(found) != expected or len(set(found.values())) != len(expected):
+        raise ValueError("expected distinct input, mask, normalization and attention additions in the prefix")
+    return list(found.values())
 
 
 def check_residual(layers, name):
@@ -154,7 +178,7 @@ def translate(model, frames, target, directory, segment=None):
     return runner
 
 
-def feed_forward_script(layers):
+def feed_forward_script(layers, *, prefix=False):
     blocks = set()
     projections = {}
     for name, layer in layers.items():
@@ -171,6 +195,8 @@ def feed_forward_script(layers):
             projections[key] = name.rsplit("/", 1)[-1]
     if len(blocks) not in (6, 12) or blocks != set(range(len(blocks))):
         raise ValueError("expected six or twelve consecutive DeBERTa blocks")
+    if prefix and len(blocks) != 6:
+        raise ValueError("expected only the first six blocks in the 10H prefix")
     names = list(projections.values())
     if len(set(names)) != 2 * len(blocks):
         raise ValueError("expected two distinct feed-forward projections per DeBERTa block")
@@ -190,14 +216,23 @@ def feed_forward_script(layers):
 
 
 def compile_model(model, frames_path, target, directory, feed_forward_16=False, segment=None, *,
-                  residual_16=False, block12_residual_16=False):
-    if segment and (segment not in {"prefix", "suffix"} or target != "hailo8"):
+                  residual_16=False, block12_residual_16=False, prefix_precision=None):
+    ten_prefix = segment == "10h-prefix"
+    if ten_prefix and (target != "hailo10h" or not feed_forward_16):
+        raise ValueError("the experimental 10H prefix requires wide feed-forward layers on Hailo-10H")
+    if segment and not ten_prefix and (segment not in {"prefix", "suffix"} or target != "hailo8"):
         raise ValueError("the experimental six-block stages require a Hailo-8")
     if feed_forward_16 and not segment and target != "hailo10h":
         raise ValueError("the mixed 16-bit recipe requires a Hailo-10H target")
     wide_blocks = [block for block, enabled in ((10, residual_16), (12, block12_residual_16)) if enabled]
-    if wide_blocks and (not feed_forward_16 or segment == "prefix"):
+    if wide_blocks and (not feed_forward_16 or segment in ("prefix", "10h-prefix")):
         raise ValueError("a wide residual requires wide feed-forward layers and a graph containing the suffix")
+    if prefix_precision is not None:
+        if prefix_precision not in ("residual", "path"):
+            raise ValueError("expected residual or path for prefix precision")
+        if not feed_forward_16 or segment == "suffix":
+            raise ValueError("wide prefix residuals require wide feed-forward layers and the first six blocks")
+        wide_blocks = list(range(1, 7)) + wide_blocks
     os.environ.setdefault("USER", "turbo")
     directory.mkdir(parents=True, exist_ok=False)
     with np.load(frames_path, allow_pickle=False) as archive:
@@ -220,26 +255,31 @@ def compile_model(model, frames_path, target, directory, feed_forward_16=False, 
     np.testing.assert_allclose(actual[:, 0], frames["reference"], rtol=1e-3, atol=1e-3, equal_nan=False)
     layers = runner.get_hn_dict()["layers"]
     lines, operands = attention_script(layers, segment, count)
-    if segment:
+    if segment and not ten_prefix:
         lines.extend(segment_script(segment, layers, feed_forward_16))
     elif feed_forward_16:
-        lines.extend(feed_forward_script(layers))
-    if wide_blocks and not operands:
+        lines.extend(feed_forward_script(layers, prefix=ten_prefix))
+    if (wide_blocks or ten_prefix) and not operands:
         raise ValueError("the residual trial requires fixed shifts")
     residuals = [feed_forward_residual(layers, block) for block in wide_blocks]
     if len(set(residuals)) != len(residuals):
         raise ValueError("expected distinct feed-forward residual additions")
-    for residual in residuals:
-        lines.append(f"quantization_param({residual.rsplit('/', 1)[-1]}, precision_mode=a16_w16)")
+    path = prefix_path(layers, target) if prefix_precision == "path" else []
+    for name in residuals + path:
+        lines.append(f"quantization_param({name.rsplit('/', 1)[-1]}, precision_mode=a16_w16)")
     script = "\n".join(lines)
     (directory / "model.alls").write_text(script)
     runner.load_model_script(script)
     runner.optimize(inputs)
     runner.save_har(str(directory / "quantized.har"))
     if operands:
-        check_position_operands(runner.get_hn_dict()["layers"], operands)
-    for residual in residuals:
-        check_residual(runner.get_hn_dict()["layers"], residual)
+        optimized = runner.get_hn_dict()["layers"]
+        check_position_operands(optimized, operands)
+        for residual in residuals:
+            check_residual(optimized, residual)
+        for name in path:
+            if optimized.get(name, {}).get("quantization_params", {}).get("precision_mode") != "a16_w16_a16":
+                raise ValueError(f"expected a 16-bit prefix operation at {name}")
     hef = runner.compile()
     (directory / "model.hef").write_bytes(hef)
 
@@ -257,9 +297,15 @@ if __name__ == "__main__":
                         help="experimental fixed-shift S32 trial with wide block 10 residual inputs")
     parser.add_argument("--block12-residual-16", action="store_true",
                         help="experimental fixed-shift S32 trial with wide block 12 residual inputs")
-    parser.add_argument("--experimental-hailo8-segment", choices=("prefix", "suffix"),
-                        help="compile a stage from split_deberta_h8.py, without qualifying the checkpoint")
+    parser.add_argument("--prefix-precision", choices=("residual", "path"),
+                        help="widen feed-forward additions in the first six fixed-shift blocks. The path trial "
+                             "also widens the embedding mask, normalizations, attention additions and 10H word input")
+    stage = parser.add_mutually_exclusive_group()
+    stage.add_argument("--experimental-hailo8-segment", dest="segment", choices=("prefix", "suffix"),
+                       help="compile a stage from split_deberta_h8.py, without qualifying the checkpoint")
+    stage.add_argument("--experimental-hailo10h-prefix", dest="segment", action="store_const", const="10h-prefix",
+                       help="isolate the first six fixed-shift blocks with Hailo-10H matrix correction")
     args = parser.parse_args()
     compile_model(args.model, args.frames, args.target, args.output_directory, args.feed_forward_16,
-                  args.experimental_hailo8_segment, residual_16=args.block10_residual_16,
-                  block12_residual_16=args.block12_residual_16)
+                  args.segment, residual_16=args.block10_residual_16,
+                  block12_residual_16=args.block12_residual_16, prefix_precision=args.prefix_precision)
