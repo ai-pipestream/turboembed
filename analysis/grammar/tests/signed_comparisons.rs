@@ -137,3 +137,73 @@ fn unicode_le_and_ge_signs_bound_english_and_spanish_times() {
     assert_eq!(turbo_grammar::time::comparison_prefix("≤≤ "), None);
     assert_eq!(turbo_grammar::time::comparison_prefix("≥< "), None);
 }
+
+#[test]
+fn orphan_leading_combining_mark_breaks_spanish_sign_binding() {
+    use turbo_analysis_layers::Relation::{After, Before, None as Plain, Since};
+
+    let reference = Some(DateTime::parse("2026-07-14T00:00").unwrap());
+    let spanish = TimeAnnotator::spanish();
+    let monday = DateTime::parse("2026-07-20T00:00").unwrap().local_seconds();
+    let tomorrow = DateTime::parse("2026-07-15T00:00").unwrap().local_seconds();
+
+    type Expected<'a> = (&'a str, &'a str, Option<i64>, Option<i64>, turbo_analysis_layers::Relation);
+    type Reading = (String, String, Option<i64>, Option<i64>, turbo_analysis_layers::Relation);
+
+    let read = |text: &str| -> Vec<Reading> {
+        let times = spanish.find(text, ViewId::SOURCE, reference);
+        times
+            .spans
+            .iter()
+            .map(|(ix, span)| {
+                let m = times.get(ix);
+                (text[span.range()].to_owned(), m.timex.to_owned(), m.start, m.end, m.modifier.relation)
+            })
+            .collect()
+    };
+
+    let cases: &[(&str, &[Expected<'_>])] = &[
+        ("> \u{0301}las 15:00", &[("15:00", "T15:00", Some(54_000), None, Plain)]),
+        (">= \u{0301}las 15:00", &[("15:00", "T15:00", Some(54_000), None, Plain)]),
+        ("< \u{0301}la 1:00", &[("1:00", "T01:00", Some(3_600), None, Plain)]),
+        ("<= \u{0301}las 9:30", &[("9:30", "T09:30", Some(34_200), None, Plain)]),
+        ("> \u{0301}el 15:00", &[("15:00", "T15:00", Some(54_000), None, Plain)]),
+        ("> \u{0301}los 15:00", &[("15:00", "T15:00", Some(54_000), None, Plain)]),
+        ("\u{2265} \u{0301}las 15:00", &[("15:00", "T15:00", Some(54_000), None, Plain)]),
+        ("> \u{0301}las 15.00", &[("15.00", "T15:00", Some(54_000), None, Plain)]),
+        // Marks the Unicode tables also call alphabetic, and a stack of marks.
+        ("> \u{036f}las 15:00", &[("15:00", "T15:00", Some(54_000), None, Plain)]),
+        (">= \u{0363}las 15:00", &[("15:00", "T15:00", Some(54_000), None, Plain)]),
+        ("< \u{0345}la 1:00", &[("1:00", "T01:00", Some(3_600), None, Plain)]),
+        ("> \u{036f}\u{0301}las 15:00", &[("15:00", "T15:00", Some(54_000), None, Plain)]),
+        ("> \u{0301}las15:00", &[]),
+        ("> \u{0301}el lunes", &[("lunes", "XXXX-WXX-1", Some(monday), None, Plain)]),
+        ("> \u{0301}ma\u{00f1}ana", &[("ma\u{00f1}ana", "2026-07-15", Some(tomorrow), None, Plain)]),
+        (
+            "lunes > \u{0301}las 3",
+            &[("lunes", "XXXX-WXX-1", Some(monday), None, Plain), ("3", "T03", Some(10_800), None, Plain)],
+        ),
+        ("lunes > \u{0301}las 3 personas", &[("lunes", "XXXX-WXX-1", Some(monday), None, Plain)]),
+        ("despu\u{00e9}s de \u{0301}las 15:00", &[("15:00", "T15:00", Some(54_000), None, Plain)]),
+        ("> \u{0301}l\u{00e1}s 15:00", &[("15:00", "T15:00", Some(54_000), None, Plain)]),
+        ("> \u{0301}la\u{0301}s 15:00", &[("15:00", "T15:00", Some(54_000), None, Plain)]),
+        ("no \u{0301}antes de las 3 de la tarde", &[("antes de las 3 de la tarde", "T15", None, Some(54_000), Before)]),
+        // Genuine accented articles keep the comparison bound.
+        ("> la\u{0301}s 15:00", &[("> la\u{0301}s 15:00", "T15:00", Some(54_000), None, After)]),
+        ("> l\u{00e1}s 15:00", &[("> l\u{00e1}s 15:00", "T15:00", Some(54_000), None, After)]),
+        (">= la\u{0301}s 15:00", &[(">= la\u{0301}s 15:00", "T15:00", Some(54_000), None, Since)]),
+        ("< la\u{0301} 1:00", &[("< la\u{0301} 1:00", "T01:00", None, Some(3_600), Before)]),
+        ("> e\u{0301}l 15:00", &[("> e\u{0301}l 15:00", "T15:00", Some(54_000), None, After)]),
+        ("> la\u{0301}s15:00", &[("> la\u{0301}s15:00", "T15:00", Some(54_000), None, After)]),
+    ];
+
+    let mut misses = Vec::new();
+    for &(text, want) in cases {
+        let got = read(text);
+        let want: Vec<_> = want.iter().map(|&(s, t, st, en, r)| (s.to_owned(), t.to_owned(), st, en, r)).collect();
+        if got != want {
+            misses.push(format!("{text:?}: got {got:?}, want {want:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}

@@ -24,12 +24,15 @@ mod extract;
 mod lang_model;
 mod last_verb;
 pub mod model;
+mod move_head;
 pub mod one_pass;
 mod one_pass_filters;
 mod one_pass_temporal;
 pub mod one_pass_types;
 pub mod profile;
 mod spanish_clock;
+mod stranded_head;
+mod temporal_negation;
 mod time_annotator;
 mod units;
 

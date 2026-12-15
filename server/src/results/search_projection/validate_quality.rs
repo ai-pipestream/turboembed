@@ -10,28 +10,35 @@
 //! leaves with the answer; when the source is withheld it carries no
 //! digest, and nothing of a withheld measurement but its name leaves.
 
+use std::any::TypeId;
 use std::collections::HashSet;
 
-use turbo_analysis::Layer;
-use turbo_analysis_layers::TextQuality;
+use turbo_analysis::{Document, Key, Layer, View, ViewId};
+use turbo_analysis_layers::{SpanQuality, TextQuality};
 use turbo_normalize_layers::{Artifacts, Noise};
 
 use super::validate::check_unit_interval;
 use super::{Failure, bad};
+use crate::offsets::{OffsetMode, Offsetter};
 use crate::proto::result::{
     LayerProvenance, SearchAssessmentState, SearchQualityKind, SearchQualityMeasurement, SearchQualitySummary,
-    SearchQualityViewRole, SearchReplayProvenance, SearchViewQuality,
+    SearchQualityViewRole, SearchReplayProvenance, SearchViewQuality, ViewAlignmentSummary,
 };
 use crate::results::typed::{check_metrics, check_provenance_digests};
 
-const KINDS: [SearchQualityKind; 3] =
-    [SearchQualityKind::Noise, SearchQualityKind::Artifacts, SearchQualityKind::TextQuality];
+const KINDS: [SearchQualityKind; 4] = [
+    SearchQualityKind::Noise,
+    SearchQualityKind::Artifacts,
+    SearchQualityKind::TextQuality,
+    SearchQualityKind::SpanQuality,
+];
 
 fn layer_id(kind: SearchQualityKind) -> &'static str {
     match kind {
         SearchQualityKind::Noise => Noise::ID,
         SearchQualityKind::Artifacts => Artifacts::ID,
         SearchQualityKind::TextQuality | SearchQualityKind::Unspecified => TextQuality::ID,
+        SearchQualityKind::SpanQuality => SpanQuality::ID,
     }
 }
 
@@ -40,6 +47,9 @@ struct Shown<'a> {
     prov: &'a SearchReplayProvenance,
     /// Whether the source text, and every digest chained to it, is withheld.
     withheld: bool,
+    target_view: u32,
+    offsets: OffsetMode,
+    target_text_len: u32,
     models: HashSet<&'a str>,
 }
 
@@ -51,6 +61,8 @@ pub(super) fn check(
     prov: &SearchReplayProvenance,
     withheld: bool,
     target_view: u32,
+    offsets: OffsetMode,
+    target_text_len: u32,
 ) -> Result<(), Failure> {
     for (what, raw) in [
         ("quality.noise_state", q.noise_state),
@@ -74,7 +86,14 @@ pub(super) fn check(
     if q.views.is_empty() {
         return Ok(());
     }
-    let shown = Shown { prov, withheld, models: prov.models.iter().map(|m| m.model_ref.as_str()).collect() };
+    let shown = Shown {
+        prov,
+        withheld,
+        target_view,
+        offsets,
+        target_text_len,
+        models: prov.models.iter().map(|m| m.model_ref.as_str()).collect(),
+    };
     let mut instances = HashSet::new();
     let mut prev = None;
     for (i, v) in q.views.iter().enumerate() {
@@ -113,10 +132,11 @@ fn check_view<'a>(
     if v.text_sha256 != listed.text_sha256 {
         return Err(bad(format!("{what}.text_sha256 is not the listed view's text_sha256")));
     }
+    check_view_text_len(what, v, listed, shown)?;
     let mut prev: Option<(i32, &str)> = None;
     for (j, m) in v.measurements.iter().enumerate() {
         let what = format!("{what}.measurements[{j}]");
-        check_measurement(&what, m, v.view_id, shown)?;
+        check_measurement(&what, m, v.view_id, v.text_len, shown)?;
         let at = (m.kind, m.provenance.as_ref().map_or("", |p| p.instance.as_str()));
         if prev.is_some_and(|p| p >= at) {
             return Err(bad(format!("{what} is not after the one before it by kind then instance")));
@@ -140,12 +160,66 @@ fn check_view<'a>(
     Ok(())
 }
 
-/// Which of the figures `m` carries, as (noise, artifacts, metrics).
+/// Checks `v.text_len` against the view's disclosure state, `target_text_len`,
+/// and the UTF-8 byte count in `provenance.views`.
+fn check_view_text_len(
+    what: &str,
+    v: &SearchViewQuality,
+    listed: &ViewAlignmentSummary,
+    shown: &Shown<'_>,
+) -> Result<(), Failure> {
+    if v.text_sha256.is_empty() {
+        if v.text_len != 0 {
+            return Err(bad(format!("{what} gives text_len {} and carries no text_sha256", v.text_len)));
+        }
+        return Ok(());
+    }
+    if v.view_id == shown.target_view && v.text_len != shown.target_text_len {
+        return Err(bad(format!("{what}.text_len {} is not target_text_len {}", v.text_len, shown.target_text_len)));
+    }
+    match shown.offsets {
+        OffsetMode::Utf8 => {
+            if v.text_len != listed.utf8_bytes {
+                return Err(bad(format!(
+                    "{what}.text_len {} is not the listed view's utf8_bytes {}",
+                    v.text_len, listed.utf8_bytes
+                )));
+            }
+        }
+        OffsetMode::Utf16 => {
+            let min = listed.utf8_bytes.div_ceil(3);
+            if !(min..=listed.utf8_bytes).contains(&v.text_len) {
+                return Err(bad(format!(
+                    "{what}.text_len {} is inconsistent with utf8_bytes {} in UTF-16",
+                    v.text_len, listed.utf8_bytes
+                )));
+            }
+        }
+        OffsetMode::CodePoint => {
+            let min = listed.utf8_bytes.div_ceil(4);
+            if !(min..=listed.utf8_bytes).contains(&v.text_len) {
+                return Err(bad(format!(
+                    "{what}.text_len {} is inconsistent with utf8_bytes {} in code points",
+                    v.text_len, listed.utf8_bytes
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Which of the scalar figures `m` carries, as (noise, artifacts, metrics).
 fn figures(m: &SearchQualityMeasurement) -> (bool, bool, bool) {
     (m.worst_noise_score.is_some() || m.union_noise_chars.is_some(), m.artifact_count.is_some(), m.metrics.is_some())
 }
 
-fn check_measurement(what: &str, m: &SearchQualityMeasurement, view_id: u32, shown: &Shown<'_>) -> Result<(), Failure> {
+fn check_measurement(
+    what: &str,
+    m: &SearchQualityMeasurement,
+    view_id: u32,
+    view_text_len: u32,
+    shown: &Shown<'_>,
+) -> Result<(), Failure> {
     let kind = SearchQualityKind::try_from(m.kind)
         .ok()
         .filter(|k| *k != SearchQualityKind::Unspecified)
@@ -158,6 +232,12 @@ fn check_measurement(what: &str, m: &SearchQualityMeasurement, view_id: u32, sho
     // with a withheld or absent measurement.
     if state != S::Assessed && figures(m) != (false, false, false) {
         return Err(bad(format!("{what} is {} and carries a figure", state.as_str_name())));
+    }
+    if state != S::Assessed && !m.spans.is_empty() {
+        return Err(bad(format!("{what} is {} and carries spans", state.as_str_name())));
+    }
+    if !given && !m.sentences_model_ref.is_empty() {
+        return Err(bad(format!("{what} is {} and carries sentences_model_ref", state.as_str_name())));
     }
     if m.error.is_some() != (state == S::Failed) {
         return Err(bad(format!("{what} is {}: only a FAILED measurement carries an error", state.as_str_name())));
@@ -190,10 +270,17 @@ fn check_measurement(what: &str, m: &SearchQualityMeasurement, view_id: u32, sho
     if !p.model_ref.is_empty() && !shown.models.contains(p.model_ref.as_str()) {
         return Err(bad(format!("{what} references unknown model_ref {:?}", p.model_ref)));
     }
+    let split = m.sentences_model_ref.as_str();
+    if !split.is_empty() && !matches!(kind, SearchQualityKind::TextQuality | SearchQualityKind::SpanQuality) {
+        return Err(bad(format!("{what} is {} and carries sentences_model_ref", kind.as_str_name())));
+    }
+    if !split.is_empty() && !shown.models.contains(split) {
+        return Err(bad(format!("{what} references unknown sentences_model_ref {split:?}")));
+    }
     check_provenance_digests(&format!("{what}.provenance"), p, shown.withheld)?;
     check_lineage(what, &m.lineage_views, view_id, shown)?;
     if state == S::Assessed {
-        check_figures(what, m, kind)?;
+        check_figures(what, m, kind, view_text_len)?;
     }
     Ok(())
 }
@@ -221,13 +308,18 @@ fn check_lineage(what: &str, lineage: &[u32], view_id: u32, shown: &Shown<'_>) -
 
 /// An assessed measurement carries the figures of its kind, all of them
 /// and no other's.
-fn check_figures(what: &str, m: &SearchQualityMeasurement, kind: SearchQualityKind) -> Result<(), Failure> {
+fn check_figures(
+    what: &str,
+    m: &SearchQualityMeasurement,
+    kind: SearchQualityKind,
+    view_text_len: u32,
+) -> Result<(), Failure> {
     let want = (
         kind == SearchQualityKind::Noise,
         kind == SearchQualityKind::Artifacts,
         kind == SearchQualityKind::TextQuality,
     );
-    if figures(m) != want {
+    if figures(m) != want || (kind != SearchQualityKind::SpanQuality && !m.spans.is_empty()) {
         return Err(bad(format!(
             "{what} is ASSESSED and does not carry exactly the figures of {}",
             kind.as_str_name()
@@ -251,6 +343,80 @@ fn check_figures(what: &str, m: &SearchQualityMeasurement, kind: SearchQualityKi
         SearchQualityKind::TextQuality | SearchQualityKind::Unspecified => {
             if let Some(metrics) = &m.metrics {
                 check_metrics(metrics)?;
+            }
+        }
+        SearchQualityKind::SpanQuality => {
+            let mut prev_end = 0u32;
+            for (k, row) in m.spans.iter().enumerate() {
+                let row_what = format!("{what}.spans[{k}]");
+                if row.span_start > row.span_end {
+                    return Err(bad(format!(
+                        "{row_what}.span [{}, {}) ends before it starts",
+                        row.span_start, row.span_end
+                    )));
+                }
+                if row.span_start == row.span_end {
+                    return Err(bad(format!(
+                        "{row_what}.span [{}, {}) must not be empty",
+                        row.span_start, row.span_end
+                    )));
+                }
+                if row.span_end > view_text_len {
+                    return Err(bad(format!(
+                        "{row_what}.span [{}, {}) exceeds view text_len {view_text_len}",
+                        row.span_start, row.span_end
+                    )));
+                }
+                if k > 0 && row.span_start < prev_end {
+                    return Err(bad(format!(
+                        "{row_what}.span [{}, {}) overlaps previous span ending at {prev_end}",
+                        row.span_start, row.span_end
+                    )));
+                }
+                let Some(metrics) = &row.metrics else {
+                    return Err(bad(format!("{row_what}.metrics is required")));
+                };
+                check_metrics(metrics).map_err(|e| bad(format!("{row_what}.metrics: {}", e.message)))?;
+                prev_end = row.span_end;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Checks every disclosed span-quality coordinate against `doc`'s view text
+/// so mid-codepoint and mid-surrogate wire offsets are refused when the
+/// document is available.
+pub(super) fn check_on_doc(q: &SearchQualitySummary, doc: &Document, offsets: OffsetMode) -> Result<(), Failure> {
+    for (i, v) in q.views.iter().enumerate() {
+        if v.text_sha256.is_empty() {
+            continue;
+        }
+        let view_id =
+            u16::try_from(v.view_id).map_err(|_| bad(format!("quality.views[{i}].view_id exceeds u16::MAX")))?;
+        let Some(view) = doc
+            .layers()
+            .filter(|k| k.ty == TypeId::of::<View>())
+            .find_map(|k| doc.get_key(&Key::<View>::named(k.name)).filter(|vw| vw.id() == ViewId(view_id)))
+        else {
+            return Err(bad(format!("quality.views[{i}] names view {}, which the document lacks", v.view_id)));
+        };
+        let text = view.text();
+        let offsetter = Offsetter::new(text, offsets);
+        let (_, expected_len) = offsetter.to_wire(text, turbo_analysis::Span::new(0, text.len() as u32));
+        if v.text_len != expected_len {
+            return Err(bad(format!(
+                "quality.views[{i}].text_len {} is not view {}'s length {expected_len}",
+                v.text_len, v.view_id
+            )));
+        }
+        for (j, m) in v.measurements.iter().enumerate() {
+            if m.kind != SearchQualityKind::SpanQuality as i32 || m.state != SearchAssessmentState::Assessed as i32 {
+                continue;
+            }
+            for (k, row) in m.spans.iter().enumerate() {
+                let what = format!("quality.views[{i}].measurements[{j}].spans[{k}].span");
+                offsetter.from_wire(text, &what, row.span_start, row.span_end)?;
             }
         }
     }
