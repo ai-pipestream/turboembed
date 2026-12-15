@@ -108,3 +108,55 @@ pub(crate) fn extend_clock_head(text: &str, starts: &[u32], ends: &[u32], lo: us
         && span.any(|j| token_is(text, starts, ends, j, "punto"));
     if new_lo < lo && anchored { new_lo } else { lo }
 }
+
+/// Finishes the head of a window that walked its four-token reach back
+/// from its trigger `i`, and returns the reach it ended with, or `None`
+/// when its time context stopped it first. Day 31 spelled out (`treinta y
+/// uno de julio`) is one day in three words, so in a Spanish window each
+/// one takes a single token of the reach, as `31` does, wherever it falls,
+/// and the window never stops inside one. A Spanish window stopped by its
+/// reach then goes back to a clock's hour or to a day range's opener.
+pub(crate) fn finish_head(
+    spanish: bool,
+    text: &str,
+    starts: &[u32],
+    ends: &[u32],
+    lo: &mut usize,
+    i: usize,
+    in_context: &dyn Fn(usize) -> bool,
+) -> Option<usize> {
+    if !spanish || i - *lo < 4 {
+        return Some(4);
+    }
+    let word = |k: usize, w: &str| token_is(text, starts, ends, k, w);
+    let spelled_31 = |k: usize| word(k, "treinta") && word(k + 1, "y") && word(k + 2, "uno");
+    // The first walk already found every token from `lo` up in context.
+    let walked = *lo;
+    let mut k = i;
+    let mut days = 0;
+    let mut spelled = false;
+    while days < 4 {
+        let step = if k >= 3 && spelled_31(k - 3) { 3 } else { 1 };
+        if k < step || (k - step..k.min(walked)).any(|j| !in_context(j)) {
+            break;
+        }
+        spelled |= step == 3;
+        k -= step;
+        days += 1;
+    }
+    // Without a spelled 31 the first walk already counted the days, and a
+    // word it kept below them (the move in `en por lo menos 3 días`) stays.
+    if !spelled {
+        if i - walked == 4 {
+            *lo = super::extend_day_range_head(text, starts, ends, extend_clock_head(text, starts, ends, walked));
+        }
+        return Some(4);
+    }
+    *lo = k;
+    if days < 4 {
+        return None;
+    }
+    let reach = i - k;
+    *lo = super::extend_day_range_head(text, starts, ends, extend_clock_head(text, starts, ends, k));
+    Some(reach)
+}

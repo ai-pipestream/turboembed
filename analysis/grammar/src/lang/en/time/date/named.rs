@@ -102,11 +102,11 @@ pub(in crate::lang) fn b_holiday_near(v: &[Value], c: &Ctx<'_>) -> Option<Value>
 }
 
 pub(in crate::lang) fn b_holiday_weekend(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let (holiday, year) = match date_of(c, v.last()?)? {
-        DateSpec::Holiday { holiday, year } => (holiday, year),
-        _ => return None,
-    };
-    emit_date(c, DateSpec::HolidayWeekend { holiday, year })
+    match date_of(c, v.last()?)? {
+        DateSpec::Holiday { holiday, year } => emit_date(c, DateSpec::HolidayWeekend { holiday, year }),
+        DateSpec::HolidayNear { holiday, future } => emit_date(c, DateSpec::HolidayWeekendNear { holiday, future }),
+        _ => None,
+    }
 }
 
 pub(in crate::lang) fn b_holiday_weekend_year(v: &[Value], c: &Ctx<'_>) -> Option<Value> {

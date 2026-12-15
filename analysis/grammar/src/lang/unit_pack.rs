@@ -75,6 +75,15 @@ pub(crate) trait UnitWords {
     /// The country words after a generic currency, with that currency and
     /// the code they make of it.
     const COUNTRIES: &'static [(&'static str, Generic, &'static str)];
+    /// The letters that make a currency of the dollar sign after them, as
+    /// the rules of the language read them: `c$`, `us$`. `u$d` is not
+    /// listed: [`kelvin_amount`] knows it in every language.
+    const DOLLAR_LETTERS: &'static [&'static str] = &[];
+    /// Whether that dollar sign may stand apart from its letters: `c $`.
+    const SPACED_DOLLAR: bool = false;
+    /// The word the language allows between an amount and its unit: `de`
+    /// in `5 K de euros`, `di` in `5 K di euro`.
+    const OF: &'static str = "";
 }
 
 /// The lexicon entries of `L`'s unit tables, the currency codes and the
@@ -98,16 +107,19 @@ pub(crate) fn quantity(value: Dec, unit: Unit) -> Option<Value> {
     Some(Value::Quantity(Quantity::new(value, unit)))
 }
 
+/// The metric tonne of `t. métrica` and `T métrica`: a `t` before the word
+/// for metric is the tonne in any case, unlike a bare capital `T`.
+pub(crate) fn tonne(_: &[Value], _: &Ctx<'_>) -> Option<Value> {
+    Some(Value::Unit(Unit::Weight(Weight::MetricTon)))
+}
+
 /// A unit word, read as bytes when written with a capital `B` (`MB`),
 /// `o`, `oc`, `of` and `ok` only after `º`, and a [`LOWER`] word only when
 /// written without a capital.
 pub(crate) fn raw<L: UnitWords>(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let (i, flags) = v[0].term()?;
     let entry = L::WORDS.get(i as usize)?;
-    if flags & LOWER != 0 && ctx.raw(ctx.start).chars().any(char::is_uppercase) {
-        return None;
-    }
-    if !entry.accepts_spelling(ctx.raw(ctx.start)) {
+    if !spelled(entry, flags, ctx.raw(ctx.start)) {
         return None;
     }
     let mut unit = entry.unit;
@@ -120,6 +132,12 @@ pub(crate) fn raw<L: UnitWords>(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
         };
     }
     Some(Value::Unit(unit))
+}
+
+/// Whether `written` may be the unit word `entry` with the lexicon flags
+/// `flags`: a [`LOWER`] word has no capital.
+fn spelled(entry: &Word, flags: u8, written: &str) -> bool {
+    !(flags & LOWER != 0 && written.chars().any(char::is_uppercase)) && entry.accepts_spelling(written)
 }
 
 fn is_temperature_scale(unit: Unit) -> bool {
@@ -166,16 +184,56 @@ pub(crate) fn kelvin_fits<L: UnitWords>(lexicon: &Lexicon, ctx: &Ctx<'_>, contex
         })
 }
 
+/// Whether a number that ends in a bare `k` is the amount of a kelvin
+/// quantity by [`kelvin_fits`] (`la temperatura es de 300 K`). The number
+/// output then reads the amount alone, not thousands. A `k` before
+/// another unit stays the thousands of that unit's amount, as the
+/// quantity output reads it: right after it or after the `de` or `di` of
+/// the language (`5 k€`, `5 K de euros`, `200 K in`), or glued to it by a
+/// hyphen (`5 K-euros`).
+/// That holds for a temperature unit too (`5 K kelvin`, `5 K °C`), under
+/// the spelling rule of [`raw`], and for the letters and dollar sign the
+/// language reads as a currency (`5 K c$`, `5 K u$d`).
+pub(crate) fn kelvin_amount<L: UnitWords>(lexicon: &Lexicon, ctx: &Ctx<'_>, context: &[&str]) -> bool {
+    let len = ctx.lexed.len();
+    let word = |i: usize, w: &str| i < len && ctx.word(i) == w;
+    let glued = |i: usize| i < len && ctx.lexeme(i).glued;
+    let listed = |i: usize| {
+        lexicon.lookup(ctx.word(i)).iter().any(|e| match e.dim {
+            RAW => L::WORDS.get(e.value as usize).is_some_and(|w| spelled(w, e.flags, ctx.raw(i))),
+            CODE => CODES.get(e.value as usize).is_some_and(|(c, _)| code_fits(c, ctx.raw(i))),
+            _ => false,
+        })
+    };
+    let signed = |i: usize| {
+        word(i + 1, "$")
+            && ((L::DOLLAR_LETTERS.contains(&ctx.word(i)) && (L::SPACED_DOLLAR || glued(i + 1)))
+                || (word(i, "u") && glued(i + 1) && word(i + 2, "d") && glued(i + 2)))
+    };
+    let unit = |i: usize| i < len && (listed(i) || signed(i));
+    let unit_follows = ctx.after().is_some_and(|i| match ctx.word(i) {
+        of if of == L::OF => unit(i + 1),
+        "-" => glued(i) && glued(i + 1) && unit(i + 1),
+        _ => unit(i),
+    });
+    ctx.end - ctx.start > 1 && ctx.word(ctx.end - 1) == "k" && !unit_follows && kelvin_fits::<L>(lexicon, ctx, context)
+}
+
 /// A currency code. Codes that are also common words are codes only in
 /// capitals.
 pub(crate) fn coded(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let code = CODES.get(v[0].term()?.0 as usize)?.0;
-    if matches!(code, "all" | "cop" | "dem" | "esp" | "las" | "mad" | "pen" | "son" | "try")
-        && ctx.raw(ctx.start).chars().any(turbo_unicode::props::lowercase)
-    {
+    if !code_fits(code, ctx.raw(ctx.start)) {
         return None;
     }
     Some(Value::Unit(code_unit(code)?))
+}
+
+/// Whether `written` may be the currency code `code`: one that is also a
+/// common word only in capitals.
+fn code_fits(code: &str, written: &str) -> bool {
+    !matches!(code, "all" | "cop" | "dem" | "esp" | "las" | "mad" | "pen" | "son" | "try")
+        || !written.chars().any(turbo_unicode::props::lowercase)
 }
 
 /// A length per second, minute or hour, or an amount of information per
