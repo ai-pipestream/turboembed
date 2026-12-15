@@ -89,12 +89,17 @@ const TIME_OUTPUT: [Dim; 17] =
 /// The Dutch time grammar.
 pub struct DutchTimes {
     lexicon: OnceLock<Lexicon>,
+    query: bool,
 }
 
-/// The one instance; its lexicon and rules are put together on first use.
-pub static DUTCH_TIMES: DutchTimes = DutchTimes { lexicon: OnceLock::new() };
+/// The document grammar; its lexicon and rules are put together on first use.
+pub static DUTCH_TIMES: DutchTimes = DutchTimes { lexicon: OnceLock::new(), query: false };
+/// The query grammar: the same rules in the same order, with `tot` before
+/// a period named from the reference taking in that whole period.
+pub(crate) static DUTCH_QUERY_TIMES: DutchTimes = DutchTimes { lexicon: OnceLock::new(), query: true };
 
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
+static QUERY_RULES: OnceLock<Vec<Rule>> = OnceLock::new();
 
 impl WordForms for DutchTimes {
     fn folds(&self) -> bool {
@@ -126,7 +131,7 @@ fn split_day_part(lexicon: &Lexicon, word: &str, cuts: &mut Vec<u32>) {
 
 impl Grammar for DutchTimes {
     fn name(&self) -> &'static str {
-        "nl-times"
+        if self.query { "nl-query-times" } else { "nl-times" }
     }
 
     fn lexicon(&self) -> &Lexicon {
@@ -134,10 +139,17 @@ impl Grammar for DutchTimes {
     }
 
     fn rules(&self) -> &'static [Rule] {
-        crate::lang::concat_rules(
+        let document = crate::lang::concat_rules(
             &RULES,
             &[DUTCH.rules(), clock::RULES, date::RULES, compose::RULES, duration::RULES, set::RULES, range::RULES],
-        )
+        );
+        if !self.query {
+            return document;
+        }
+        let until: crate::engine::Build = crate::lang::en::time::range::b_until_period;
+        let article = range::b_until_after_article;
+        let builds = [("moded_until", until), ("moded_until_de", article), ("moded_until_het", article)];
+        crate::lang::rebuild_rules(&QUERY_RULES, document, &builds)
     }
 
     fn dims(&self) -> u16 {
@@ -315,10 +327,10 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
             !matches!(before, Some("plan" | "meeting" | "boeking" | "reservering" | "afspraak"))
                 || matches!(ctx.word(ctx.start + 1), "dec" | "volgende")
         }
-        "moded_from" | "moded_from_hour" | "opening_hours" => {
+        "moded_from" | "moded_from_de" | "moded_from_het" | "moded_from_hour" | "opening_hours" => {
             not_amount && !matches!(before, Some("minuut" | "minuten" | "min" | "seconde" | "seconden" | "sec"))
         }
-        "moded_until" => before != Some("terug"),
+        "moded_until" | "moded_until_de" | "moded_until_het" => before != Some("terug"),
         "moded_the_start" => before != Some("aan"),
         "dt_clock_date" => !(ctx.word(ctx.start) == "om" && ctx.word(ctx.end - 1) == "vandaag"),
         // A meal alone is no time: `lunch eten`.

@@ -1,9 +1,9 @@
 //! Reloading the `--config` file while serving (docs/grpc.md,
 //! Reloading the config file): through `Server::reload_config`, which
-//! SIGHUP calls in both builds, and the admin `ReloadConfig` call of the
-//! full build. A swap under concurrent calls fails none of them and never
-//! turns health to NOT_SERVING; a failed load answers its turbo-code and
-//! leaves the old model serving.
+//! SIGHUP calls, and the admin `ReloadConfig` call, in both builds. A swap
+//! under concurrent calls fails none of them and never turns health to
+//! NOT_SERVING; a failed load answers its turbo-code and leaves the old
+//! model serving.
 
 mod common;
 
@@ -185,8 +185,8 @@ async fn a_failed_reload_changes_nothing_and_names_its_code() {
     s.stop().await;
 }
 
-#[cfg(feature = "full")]
-mod full {
+/// The admin `ReloadConfig` call, which both builds serve (#3741).
+mod rpc {
     use tonic::Code;
     use turbo_kserve::api::{TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT, TURBO_E_INVALID_STATE};
     use turbo_kserve::proto::result::analysis_service_client::AnalysisServiceClient;
@@ -194,7 +194,7 @@ mod full {
 
     use super::*;
 
-    async fn analysis(s: &Server) -> common::Analysis {
+    pub(super) async fn analysis(s: &Server) -> common::Analysis {
         AnalysisServiceClient::connect(format!("http://{}", s.local_addr())).await.unwrap()
     }
 
@@ -249,6 +249,17 @@ mod full {
         assert!(e.message().contains("without --config"), "{e:?}");
         s.stop().await;
     }
+}
+
+/// Profiles, which only the full build serves.
+#[cfg(feature = "full")]
+mod full {
+    use tonic::Code;
+    use turbo_kserve::api::TURBO_E_INVALID_ARGUMENT;
+    use turbo_kserve::proto::result::{CapabilitiesRequest, ReloadConfigRequest};
+
+    use super::rpc::analysis;
+    use super::*;
 
     /// A profile whose chunk vectors are pinned to `model`.
     fn profile(model: &str, version: &str) -> String {
