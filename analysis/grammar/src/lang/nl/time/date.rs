@@ -116,7 +116,7 @@ fn b_het_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if other_period(c, c.end) {
         return None;
     }
-    en::b_period_the(v, c)
+    b_period_the(v, c)
 }
 
 /// A year qualifier applies to both numbered and relative periods.
@@ -202,10 +202,12 @@ fn b_rel_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         .then(|| en::day_rel(c, term(&v[0]).0 as i16))?
 }
 
-/// `jaren negentig`: a decade in words.
+/// `jaren negentig`, `jaren nul`: a decade in words. Zero names the ten
+/// years from 2000, as the written `00` does.
 fn b_decade_spelled(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let y = en::spelled(&v[0])?;
-    (y % 10 == 0 && (10..100).contains(&y)).then(|| emit_date(c, DateSpec::Decade { year: YearRef::Short(y as u8) }))?
+    (y == 0 || (y % 10 == 0 && (10..100).contains(&y)))
+        .then(|| emit_date(c, DateSpec::Decade { year: YearRef::Short(y as u8) }))?
 }
 
 /// `jaren 1990`, `de jaren '90`, `de jaren 00`: `en::b_decade` refuses a
@@ -246,6 +248,18 @@ fn b_decennium_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         d @ DateSpec::Decade { .. } => emit_date(c, d),
         _ => None,
     }
+}
+
+/// `het jaar`: the running period. A decade before digits reads nothing:
+/// the digits name the decade (`het decennium 1990`), or name no decade
+/// and the noun does not fall back to the running one (`het decennium
+/// 05`).
+fn b_period_the(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if en::unit_grain(&v[0]) == Some(TimeGrain::Decade) && c.after().is_some_and(|a| c.lexeme(a).kind == Kind::Numeral)
+    {
+        return None;
+    }
+    en::b_period_the(v, c)
 }
 
 fn hol(c: &Ctx<'_>, i: i64) -> Option<Value> {
@@ -455,7 +469,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("period_year_word", PERIOD, &[word("jaar"), node(YEAR)], en::b_year_word),
     rr("period_eq_year", PERIOD, &[word("="), node(YEAR)], en::b_year_word),
     rr("period_rel", PERIOD, &[node(RELW), node(UNIT)], b_period_rel),
-    rr("period_the_unit", PERIOD, &[word("de"), node(UNIT)], en::b_period_the),
+    rr("period_the_unit", PERIOD, &[word("de"), node(UNIT)], b_het_period),
     rr("period_the_unit_het", PERIOD, &[word("het"), node(UNIT)], b_het_period),
     rr("period_weekend", PERIOD, &[node(UNIT)], en::b_weekend),
     rr("period_weekend_of_hol", PERIOD, &[word("weekend"), word("van"), node(HOL)], en::b_holiday_weekend),

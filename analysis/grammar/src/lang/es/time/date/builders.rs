@@ -435,6 +435,17 @@ fn round_ten(c: &Ctx<'_>, i: usize) -> bool {
     }
 }
 
+/// `los años 90`, `los años 2000`: two written digits read as `the 90s`
+/// do, and a round four-digit year names its own decade, as `de jaren
+/// 2000` does. Any other run of digits names no decade.
+pub(super) fn b_years_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let tens = v.last()?;
+    match dig_len(tens) {
+        2 | 4 => en::b_decade(&[*tens], c),
+        _ => None,
+    }
+}
+
 /// The kind of year a word names: `fiscal`, `escolar`; `calendario` is
 /// the plain year.
 pub(super) fn year_kind(c: &Ctx<'_>) -> Option<Option<YearKind>> {
