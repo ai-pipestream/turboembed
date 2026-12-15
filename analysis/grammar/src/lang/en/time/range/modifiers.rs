@@ -554,9 +554,11 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
         return emit(c, TimeValue::Point { point: moved, modifier: Modifier::relation(relation), clip: false });
     }
     if d.parts().iter().any(|(u, _)| u.is_clock()) {
-        // A clock length after a day runs from the start of that day; a
-        // clock length into the past forms no window.
-        if !after {
+        // A length of clock units alone after a day runs from the start
+        // of that day; a length with a day part is no `less than` window
+        // and leaves the text to the readings beside it, and into the
+        // past no window forms.
+        if !after || d.parts().iter().any(|(u, _)| !u.is_clock()) {
             return None;
         }
         // The midnight the span runs from shows the length's finest
