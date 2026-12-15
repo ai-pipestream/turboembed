@@ -1,11 +1,6 @@
-//! Spanish dates, times, durations, ranges and sets, built on the Spanish
-//! number rules: `3 de enero del 2019`, `mañana a las 8:00 a.m.`, `de las
-//! 5 a las 6 de la tarde`, `los próximos tres días`, `cada lunes a las 4
-//! p.m.`, `a finales de 2000`.
-//!
-//! The categories, the values and most builders are those of the English
-//! time grammar ([`crate::lang::en::time`]): only the words and their
-//! order are Spanish. docs/grammar.md lists what the rules read.
+//! Spanish dates, times, durations, ranges and sets use the Spanish number rules
+//! and share categories, values and most builders with [`crate::lang::en::time`].
+//! See docs/grammar.md for examples.
 
 mod clock;
 mod compose;
@@ -16,6 +11,8 @@ mod range;
 mod set;
 
 use std::sync::OnceLock;
+
+use lexicon::COUNTED_HOURS;
 
 use crate::engine::{Ctx, Dim, Grammar, Item, Kind, Lexicon, Node, NumeralStyle, Output, Rule, WordForms};
 
@@ -72,12 +69,13 @@ pub(crate) const MODED: Dim = Dim(NUMBER_DIMS + 38);
 pub(crate) const SEP: Dim = Dim(NUMBER_DIMS + 39);
 /// The kind of a year: `fiscal`, `escolar`, `calendario`.
 pub(crate) const KIND: Dim = Dim(NUMBER_DIMS + 40);
-/// A `DPOINT` or `TPOINT` that may take an article: a bound after `de`,
-/// `entre` or a connector, as in `entre el 1 de diciembre y el 4 de
-/// febrero`.
+/// Date and clock bounds with optional articles, as in `entre el 1 de diciembre y el 4 de febrero`.
 pub(crate) const ADPOINT: Dim = Dim(NUMBER_DIMS + 41);
 pub(crate) const ATPOINT: Dim = Dim(NUMBER_DIMS + 42);
-const DIMS: u16 = NUMBER_DIMS + 43;
+/// Only `la` and `las` introduce an hour written as a bare number.
+const HOUR_ART: Dim = Dim(NUMBER_DIMS + 43);
+pub(crate) const SHIFT_LENGTH: Dim = Dim(NUMBER_DIMS + 44);
+const DIMS: u16 = NUMBER_DIMS + 45;
 
 /// The dims whose values are times.
 const TIME_OUTPUT: [Dim; 17] =
@@ -125,6 +123,13 @@ impl Grammar for SpanishTimes {
                 clock::RULES,
                 date::RULES,
                 compose::RULES,
+                compose::HEADS,
+                compose::HACE,
+                compose::EN,
+                compose::HACE_STRICT,
+                compose::EN_STRICT,
+                compose::HACE_NEGATED,
+                compose::EN_NEGATED,
                 duration::RULES,
                 set::RULES,
                 before,
@@ -160,6 +165,14 @@ impl Grammar for SpanishTimes {
 
     fn time_zone_context(&self, dim: Dim) -> bool {
         dim == LRANGE
+    }
+
+    fn reserve_time(&self, parser: &crate::engine::Parser, id: u32, ctx: &Ctx<'_>) -> Option<u32> {
+        date::reservation(parser, id, ctx, self.query)
+    }
+
+    fn split_time(&self, parser: &crate::engine::Parser, id: u32, end: u32) -> Option<[crate::engine::Mention; 2]> {
+        if self.query { date::split_range(parser, id, end) } else { None }
     }
 
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
@@ -236,7 +249,6 @@ fn ends_in_bare_hour(ctx: &Ctx<'_>) -> bool {
 fn por_favor(ctx: &Ctx<'_>, noun: usize) -> bool {
     noun + 1 < ctx.lexed.len() && ctx.word(noun) == "por" && ctx.word(noun + 1) == "favor"
 }
-
 /// Whether a percent starts at `at`: `%`, `por ciento` or `por cien`.
 pub(super) fn percent_at(ctx: &Ctx<'_>, at: usize) -> bool {
     at < ctx.lexed.len()
@@ -310,24 +322,6 @@ fn rule_name(rules: &[Rule], node: &Node) -> &'static str {
 /// Words that make an ambiguous month or weekday a time: `hasta mar`,
 /// but `el mar` is the sea.
 const CUES: &[&str] = &["desde", "hasta", "este", "proximo", "cada"];
-
-/// Words after `a las 14 horas` that make the hours a count: from an event
-/// (`de nacer`, `del ingreso`, `tras la dosis`), per day (`diarias`) or in
-/// a row (`seguidas`).
-const COUNTED_HOURS: &[&str] = &[
-    "de",
-    "del",
-    "tras",
-    "desde",
-    "anterior",
-    "anteriores",
-    "posterior",
-    "posteriores",
-    "contadas",
-    "transcurridas",
-    "diarias",
-    "seguidas",
-];
 
 /// A relative adjective takes its anchor from the following event in
 /// `anteriores a la cirugía` and `siguientes al parto`.
@@ -475,10 +469,6 @@ fn ends_reading(ctx: &Ctx<'_>, i: usize) -> bool {
 /// mañana fue fría`.
 const MORNING_CUES: &[&str] = &["la", "una", "esta", "esa", "cada", "toda", "buena", "misma"];
 
-fn starts_ambiguous(ctx: &Ctx<'_>, dim: Dim) -> bool {
-    SPANISH_TIMES.lexicon().lookup(ctx.word(ctx.start)).iter().any(|e| e.dim == dim && e.flags & AMBIG != 0)
-}
-
 /// Whether a candidate stands as a mention in its context.
 fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     // Two times on either side of a paragraph break are no single
@@ -537,7 +527,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         // `el día 18`, `el 4.º`.
         "dom_ordinal" | "date_dom" => before == Some("el"),
         "monthd_month" | "wd" | "date_wd" => {
-            !starts_ambiguous(ctx, MONTH) && !starts_ambiguous(ctx, WEEKDAY)
+            !lexicon::starts_ambiguous(ctx, MONTH) && !lexicon::starts_ambiguous(ctx, WEEKDAY)
                 || before.is_some_and(|b| CUES.contains(&b))
         }
         "date_dayword" => !(ctx.word(ctx.start) == "mañana" && before.is_some_and(|b| MORNING_CUES.contains(&b))),

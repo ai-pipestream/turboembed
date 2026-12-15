@@ -38,10 +38,14 @@ pub(in crate::lang) fn open_day(d: DateSpec) -> bool {
 }
 
 /// A range bound that names a date or a period: the point and the edge
-/// it takes.
+/// it takes. A day moved by whole days, weeks, months or years is a bound
+/// too (`9 days from today`); a clock move is not.
 pub(super) fn date_bound(c: &Ctx<'_>, v: &Value) -> Option<(Point, Edge)> {
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
-    if !point.shift.is_zero() || modifier.relation != Relation::None {
+    let moved_day = point.time == TimeOfDay::None
+        && point.date.is_day()
+        && point.shift.parts().iter().all(|(unit, _)| !unit.is_clock());
+    if !(point.shift.is_zero() || moved_day) || modifier.relation != Relation::None {
         return None;
     }
     match (point.date, point.time) {

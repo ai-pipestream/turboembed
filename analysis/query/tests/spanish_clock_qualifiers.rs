@@ -67,6 +67,46 @@ fn unsigned_spanish_meridiem_stays_with_its_hour() {
 }
 
 #[test]
+fn zona_horaria_after_a_bare_hour_or_spelled_minutes_keeps_the_clock() {
+    use QueryComparisonOp::{Gt, Range};
+    use Relation::After;
+    check(&[
+        (
+            "lunes a las dos zona horaria del Pacífico",
+            "lunes a las dos",
+            Range,
+            local("2026-07-20T02:00"),
+            local("2026-07-20T03:00"),
+            Relation::None,
+        ),
+        (
+            "lunes a las dos y treinta y cinco zona horaria del Pacífico",
+            "lunes a las dos y treinta y cinco",
+            Range,
+            local("2026-07-20T02:35"),
+            local("2026-07-20T02:36"),
+            Relation::None,
+        ),
+        (
+            "lunes > las tres y media zona horaria del Pacífico",
+            "lunes > las tres y media",
+            Gt,
+            local("2026-07-20T03:30"),
+            None,
+            After,
+        ),
+        (
+            "lunes > las tres y treinta y cinco zona horaria del Pacífico",
+            "lunes > las tres y treinta y cinco",
+            Gt,
+            local("2026-07-20T03:35"),
+            None,
+            After,
+        ),
+    ]);
+}
+
+#[test]
 fn signed_spanish_meridiem_stays_with_its_hour() {
     use QueryComparisonOp::{Gt, Lte};
     use Relation::{After, Until};
@@ -164,4 +204,26 @@ fn qualifier_words_without_an_hour_make_no_filter() {
             Relation::None
         )]
     );
+}
+
+#[test]
+fn punctuation_ends_a_zone_inside_a_query_token() {
+    for analyzer in [
+        on_2026_07_14(),
+        OnePassQueryAnalyzer::builder()
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .with_default_language("es")
+            .build()
+            .unwrap(),
+    ] {
+        for clock in ["lunes a las dos", "lunes a las 2", "lunes > las tres y media"] {
+            let expected = rows(&analyzer, clock);
+            assert_eq!(expected.len(), 1, "{clock}");
+            assert_eq!(expected[0].0, clock);
+            for suffix in [":reunión", ".Nos vemos", ""] {
+                let qualified = format!("{clock} zona horaria del Pacífico{suffix}");
+                assert_eq!(rows(&analyzer, &qualified), expected, "{qualified}");
+            }
+        }
+    }
 }
