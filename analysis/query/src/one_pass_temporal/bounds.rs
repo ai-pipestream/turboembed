@@ -38,8 +38,13 @@ pub(crate) fn recovered_day(doc: &Document, span: Span, t: &TemporalFilter) -> b
     })
 }
 
+/// A bound with both ends is a window between its point and now
+/// (`less than 3 days ago`), which compares as a range.
 pub(crate) fn existing_temporal_op(t: &TemporalFilter) -> Option<QueryComparisonOp> {
     match (t.start_epoch_seconds, t.end_epoch_seconds, t.modifier.relation) {
+        (Some(_), Some(_), Relation::After | Relation::Since | Relation::Before | Relation::Until) => {
+            Some(QueryComparisonOp::Range)
+        }
         (_, _, Relation::After) if t.start_inclusive => Some(QueryComparisonOp::Gte),
         (_, _, Relation::After | Relation::More) => Some(QueryComparisonOp::Gt),
         (_, _, Relation::Since) => Some(QueryComparisonOp::Gte),

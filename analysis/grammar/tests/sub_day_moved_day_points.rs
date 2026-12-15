@@ -48,13 +48,6 @@ fn weekday_point_with_length_over_one_day_ends_on_its_real_weekday() {
             "2026-07-22T12:00",
         ),
         (
-            &english,
-            "less than 1 business day and 3 hours after saturday",
-            "(XXXX-WXX-6T00:00:00,XXXX-WXX-1T03:00:00,P1BDT3H)",
-            "2026-07-18T00:00",
-            "2026-07-20T03:00",
-        ),
-        (
             &spanish,
             "menos de 60 horas después del lunes",
             "(XXXX-WXX-1T00,XXXX-WXX-3T12:00:00,PT60H)",

@@ -82,13 +82,14 @@ fn less_than_hours_after_a_day_is_the_span_from_its_start() {
     ]);
 }
 
-/// A length in days still ends on a day boundary.
+/// A length in days still ends on a day boundary, strictly between the
+/// named day and the shifted day.
 #[test]
 fn less_than_days_after_a_day_stays_whole_days() {
     use QueryComparisonOp::Range;
     check(&[
-        ("less than 1 day after today", Range, Some("2026-07-14T00:00"), Some("2026-07-15T00:00")),
-        ("menos de 3 días después de hoy", Range, Some("2026-07-14T00:00"), Some("2026-07-17T00:00")),
+        ("less than 3 days after today", Range, Some("2026-07-15T00:00"), Some("2026-07-17T00:00")),
+        ("menos de 3 días después de hoy", Range, Some("2026-07-15T00:00"), Some("2026-07-17T00:00")),
     ]);
 }
 

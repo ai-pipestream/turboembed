@@ -41,9 +41,13 @@ fn source_span_and_surface(doc: &Document, view: ViewId, span: Span) -> (Span, S
 pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Error> {
     let language = extract_language(doc);
     let mut filters = Vec::new();
-    let temporal_filters = temporals::extract_temporals(doc);
+    let mut temporal_filters = temporals::extract_temporals(doc);
     let money_filters = extract_money(doc, &temporal_filters);
     let quantity_filters = extract_quantities(doc, &temporal_filters, &money_filters);
+    // Empty windows also exclude quantities such as "0 hours" inside
+    // "less than 0 hours ago". The full phrase stays in free text.
+    temporal_filters
+        .retain(|f| !matches!(&f.kind, FilterKind::Temporal(t) if crate::one_pass_temporal::is_unanchored(t)));
     let place_filters = extract_places(doc, &temporal_filters, &money_filters, &quantity_filters);
     let glossary_filters = extract_glossary(doc);
 
