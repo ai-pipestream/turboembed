@@ -321,17 +321,19 @@ impl SequentialBuilder {
     }
 }
 
-/// Money and calendar temporals near the query's digits. Quantities are
-/// the grammar step's ([`crate::QueryGrammarAnnotator`]).
+/// Money, calendar dates and a fallback for clock amounts. The time
+/// grammar cannot move the reference date by every numeric duration,
+/// and the unit grammars use hours and minutes as rate denominators.
 pub(crate) struct QueryCursorNumericAnnotator {
     pub(crate) money: turbo_numeric::MoneyExtractor,
+    pub(crate) clock: turbo_numeric::QuantityExtractor,
     pub(crate) temporal: turbo_numeric::TemporalExtractor,
 }
 
 impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
     const ID: &'static str = "turbo-numeric:cursor";
     type Reads = (turbo_analysis::View, turbo_analysis_layers::Tokens);
-    type Writes = (turbo_analysis_layers::Money, turbo_analysis_layers::Temporals);
+    type Writes = (turbo_analysis_layers::Money, turbo_analysis_layers::Quantities, turbo_analysis_layers::Temporals);
 
     fn annotate(&self, (view, tokens): turbo_analysis::Refs<'_, Self>) -> Result<Self::Writes, turbo_analysis::Error> {
         let text = view.text();
@@ -389,6 +391,7 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
                 .is_some_and(turbo_numeric::money::is_iso_currency)
         };
         let mut money = turbo_analysis_layers::Money::new(view.id());
+        let mut clock = turbo_analysis_layers::Quantities::new(view.id());
         for (tok_lo, tok_hi) in d_wins {
             let mut lo = starts[tok_lo] as usize;
             let hi = ends[tok_hi - 1] as usize;
@@ -435,6 +438,20 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
                     );
                 }
             }
+            if sub_text.contains("hour") || sub_text.contains("min") || sub_text.contains("hr") {
+                let mut found = turbo_analysis_layers::Quantities::new(view.id());
+                self.clock.scan(sub_text, &mut found);
+                for (ix, sp) in found.spans.iter() {
+                    // The numeric reader always emits percentages. Leave
+                    // those to the language grammar even in a clock query.
+                    if !found.is_percent(ix) {
+                        clock.push(turbo_analysis_layers::QuantityMention {
+                            span: Span::new(sp.start + off, sp.end + off),
+                            ..found.get(ix)
+                        });
+                    }
+                }
+            }
         }
         let mut temporals = turbo_analysis_layers::Temporals::new(view.id());
         if let Some(first_t) = ft {
@@ -451,11 +468,11 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
                 }
             }
         }
-        Ok((money, temporals))
+        Ok((money, clock, temporals))
     }
 
     fn config_hash(&self) -> u64 {
-        [self.money.config_hash(), self.temporal.config_hash()]
+        [self.money.config_hash(), self.clock.config_hash(), self.temporal.config_hash()]
             .into_iter()
             .fold(turbo_analysis::Fnv1a::new(), |mut h, v| {
                 h.u64(v);

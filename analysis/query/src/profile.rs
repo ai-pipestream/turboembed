@@ -105,9 +105,10 @@ impl QueryProfileBuilder {
         self
     }
 
-    /// Sets the [`NumberNotation`] for the numeric money extractor.
+    /// Sets the [`NumberNotation`] for money and the numeric fallback for
+    /// hour and minute amounts outside the time grammar's range.
     ///
-    /// Grammar readings, including all quantities, use the language selected
+    /// Grammar readings, including measured quantities, use the language selected
     /// by [`Self::with_default_language`]. For example, `1.500 kg` means 1.5 kg
     /// in English and 1500 kg in Spanish under either notation.
     pub fn with_number_notation(mut self, notation: NumberNotation) -> Self {
@@ -191,7 +192,7 @@ impl QueryProfileBuilder {
             make_span_detector(),
         );
 
-        // Money and calendar temporal extractors in one step.
+        // Money, clock amounts and calendar dates in one step.
         let temporal_extractor = match self.reference_datetime {
             Some(dt) => TemporalExtractor::with_reference(dt.date()),
             None => TemporalExtractor::new(),
@@ -199,12 +200,17 @@ impl QueryProfileBuilder {
         qb = qb.step_skip_when(
             Bound::new(QueryCursorNumericAnnotator {
                 money: MoneyExtractor::new(self.notation),
+                clock: turbo_numeric::QuantityExtractor::with_units(
+                    ["hour", "hours", "hr", "minute", "minutes", "min"],
+                    self.notation,
+                )
+                .expect("valid clock units"),
                 temporal: temporal_extractor,
             }),
             Some(|doc| !doc.source().bytes().any(|b| b.is_ascii_digit())),
         );
 
-        // The profile language's grammar, the one reader of quantities, and
+        // The profile language's number and unit grammar and
         // the trigger-gated time chart parsers (English + Spanish).
         // The Spanish annotator only treats an `und` language layer like
         // English-only when the profile default is English; other

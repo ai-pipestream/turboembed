@@ -125,3 +125,16 @@ fn documents_keep_lowercase_bits_and_uppercase_bytes() {
         }
     }
 }
+
+#[test]
+fn percent_sign_is_read_in_all_five_unit_grammars() {
+    for (lang, grammar) in grammars() {
+        for (text, want) in [("50% off", "50% = 50 %"), ("100%, guaranteed", "100% = 100 %"), ("50 %!", "50 % = 50 %")]
+        {
+            let found = grammar.find(text, ViewId::SOURCE);
+            assert_eq!(quantities(text, &found.percents), [want], "{lang}: {text}");
+            let found = grammar.find_quantities(text, ViewId::SOURCE).unwrap();
+            assert_eq!(quantities(text, &found), [want], "{lang}: {text}");
+        }
+    }
+}

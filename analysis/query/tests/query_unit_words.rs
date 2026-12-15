@@ -192,3 +192,79 @@ fn the_profile_language_selects_the_word_for_metre() {
         check(language, &[("3 meter", &[]), ("3 metros", &["3 m `3 metros`"])]);
     }
 }
+
+#[test]
+fn adjacent_punctuation_leaves_the_symbol_in_the_quantity() {
+    for language in ["en", "es", "nl", "it", "pt"] {
+        check(
+            language,
+            &[
+                ("100%", &["100 % `100%`"]),
+                ("100%, guaranteed", &["100 % `100%`"]),
+                ("(50%)", &["50 % `50%`"]),
+                ("50% off", &["50 % `50%`"]),
+                ("50 % off", &["50 % `50 %`"]),
+                ("50 %!", &["50 % `50 %`"]),
+                ("85°", &["85 deg `85°`"]),
+                ("85°.", &["85 deg `85°`"]),
+                ("85°…", &["85 deg `85°`"]),
+            ],
+        );
+    }
+}
+
+#[test]
+fn fractional_shifts_are_no_age() {
+    for (language, queries) in [
+        ("es", ["hace 1,5 meses", "en 1 1/2 años", "1,5 meses antes del 2026-07-01", "hace 1 1/2 días"]),
+        ("nl", ["over 1,5 maand", "1,5 maand na 2026-07-01", "1,5 jaar geleden", "1 1/2 jaar geleden"]),
+    ] {
+        let analyzer = analyzer(language);
+        for query in queries {
+            let got = filters(&analyzer, query);
+            assert!(got.iter().all(|s| s == "temporal"), "{language} {query}: {got:?}");
+        }
+    }
+    check(
+        "nl",
+        &[
+            ("over 1,5 jaar oud", &["1.5 years old `1,5 jaar oud`"]),
+            ("1,5 jaar oud", &["1.5 years old `1,5 jaar oud`"]),
+            ("1,5 kg", &["1.5 kg `1,5 kg`"]),
+        ],
+    );
+}
+
+#[test]
+fn a_fraction_before_a_clock_unit_does_not_supply_a_date() {
+    check("en", &[("in 5/6 hours", &[]), ("1/0 hours ago", &[]), ("1/3 hours ago and 4 kg", &["4 kg `4 kg`"])]);
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for query in ["in 5/6 hours", "1/0 hours ago", "1/3 hours ago and 4 kg"] {
+            let plan = analyzer.analyze(query).unwrap();
+            for filter in plan.filters {
+                assert!(
+                    !filter.surface.contains('/') || filter.surface.contains("hours"),
+                    "{language} {query}: {filter:?}"
+                );
+            }
+        }
+        check(language, &[("1/3", &["temporal"]), ("12/31/2025 hours", &["temporal"]), ("4 kg", &["4 kg `4 kg`"])]);
+    }
+}
+
+#[test]
+fn a_clock_amount_outside_the_time_range_still_has_its_value() {
+    check("en", &[("3000000.5 hours ago", &["3000000.5 hours `3000000.5 hours`"])]);
+    for lang in ["en", "es"] {
+        check(
+            lang,
+            &[
+                ("3000000.5 hours", &["3000000.5 hours `3000000.5 hours`"]),
+                ("3000000.5 hours and 4 kg", &["3000000.5 hours `3000000.5 hours`", "4 kg `4 kg`"]),
+                ("5 hours ago", &["temporal"]),
+                ("5 hours ago and 50% off", &["temporal", "50 % `50%`"]),
+            ],
+        );
+    }
+}

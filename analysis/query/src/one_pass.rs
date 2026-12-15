@@ -94,9 +94,10 @@ impl OnePassQueryBuilder {
         self
     }
 
-    /// Sets the [`NumberNotation`] for the numeric money extractor.
+    /// Sets the [`NumberNotation`] for money and the numeric fallback for
+    /// hour and minute amounts outside the time grammar's range.
     ///
-    /// Grammar readings, including all quantities, use the language selected
+    /// Grammar readings, including measured quantities, use the language selected
     /// by [`Self::with_default_language`]. For example, `1.500 kg` means 1.5 kg
     /// in English and 1500 kg in Spanish under either notation.
     pub fn with_number_notation(mut self, notation: NumberNotation) -> Self {

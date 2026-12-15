@@ -1,5 +1,5 @@
 //! The query step that runs the profile language's number and unit
-//! grammar: the one reader of a query's quantities and percentages.
+//! grammar for quantities and percentages.
 
 use std::sync::LazyLock;
 
@@ -31,7 +31,7 @@ static WORDS: [LazyLock<QuantityWords>; 5] = [
 /// Query wrapper around [`GrammarAnnotator`] with pre-warmed parser state and
 /// forwarded configuration hash.
 ///
-/// Every query gets its quantities and percentages from the grammar, so a
+/// The grammar supplies quantities and percentages, so a
 /// unit word reads in any case (`3 METER`) and in the profile language's
 /// own words (`tres metros`, `drie meter`). Numbers, ordinals and money
 /// are chosen only when the query has a grammar trigger
@@ -110,8 +110,12 @@ fn follows_a_number(text: &str, tokens: &Tokens, words: &QuantityWords) -> bool 
     (0..starts.len()).any(|i| {
         let (start, end) = (starts[i] as usize, ends[i] as usize);
         let gap = text[end..starts.get(i + 1).map_or(text.len(), |&s| s as usize)].trim_start();
-        let symbol = gap.split(char::is_whitespace).next().unwrap_or_default();
-        if !symbol.is_empty() && words.is_unit(symbol) && number(&text[start..end]) {
+        // The tokenizer can leave the symbol and adjacent punctuation
+        // together in the gap (`100%, guaranteed`, `85°.`).
+        if let Some(symbol) = gap.chars().next()
+            && words.is_unit(&gap[..symbol.len_utf8()])
+            && number(&text[start..end])
+        {
             return true;
         }
         words.is_unit(&text[start..end]) && {
