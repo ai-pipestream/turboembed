@@ -160,6 +160,56 @@ impl Duration {
     pub fn finest(&self) -> Option<Unit> {
         self.parts().last().map(|&(u, _)| u)
     }
+
+    /// The same length moving an instant exactly. A fraction of a day or
+    /// a week has a fixed length, so the days, weeks and clock units are
+    /// written together in the coarsest clock unit that holds them whole:
+    /// `1.5 days` is 36 hours, `1 week and 1.5 days` is 204 hours. A
+    /// length without such a fraction is itself. `None` when a fraction
+    /// has no fixed length (a month, a year, a weekend, a working day) or
+    /// the days come to no whole number of seconds, or the result
+    /// exceeds the three available parts or their numeric range.
+    pub fn exact(&self) -> Option<Duration> {
+        let fixed = |u: Unit| matches!(u, Unit::Week | Unit::Day) || u.is_clock();
+        if self.parts().iter().any(|&(u, n)| !fixed(u) && n % MILLI != 0) {
+            return None;
+        }
+        if self.parts().iter().all(|&(u, n)| u.is_clock() || n % MILLI == 0) {
+            return Some(*self);
+        }
+        let mut out = Duration::ZERO;
+        let mut millis = 0i64;
+        for &(u, n) in self.parts() {
+            if fixed(u) {
+                millis = millis.checked_add(u.seconds().checked_mul(i64::from(n))?)?;
+            } else {
+                out = out.plus(&Duration::of(u, n))?;
+            }
+        }
+        if millis % 1000 != 0 {
+            return None;
+        }
+        let unit = [Unit::Hour, Unit::Minute, Unit::Second].into_iter().find(|u| millis % (u.seconds() * 1000) == 0)?;
+        if let Ok(amount) = i32::try_from(millis / unit.seconds()) {
+            return out.plus(&Duration::of(unit, amount));
+        }
+        // A single scaled count can overflow even for 25.01 days.
+        // Store complete hours and the exact remainder separately.
+        // For larger spans, take whole days or weeks first.
+        for larger in [Unit::Hour, Unit::Day, Unit::Week] {
+            let width = larger.seconds() * 1000;
+            let Some(part) = i32::try_from(millis / width).ok().and_then(|n| Duration::units(larger, n)) else {
+                continue;
+            };
+            let result = out.plus(&part)?;
+            let rest = millis % width;
+            if rest == 0 {
+                return Some(result);
+            }
+            return result.plus(&Duration::of(unit, i32::try_from(rest / unit.seconds()).ok()?));
+        }
+        None
+    }
 }
 
 /// Writes a thousandths amount: `3`, `3.5`, `0.25`.
@@ -233,5 +283,54 @@ mod tests {
         assert!(d(Unit::Day, 2).is_whole() && !Duration::of(Unit::Hour, 1500).is_whole());
         assert_eq!(three.finest(), Some(Unit::Day));
         assert_eq!(Duration::ZERO.finest(), None);
+    }
+
+    #[test]
+    fn a_fraction_of_days_is_exact_in_clock_units() {
+        let exact = |d: Duration| d.exact().map(|e| e.to_string());
+        assert_eq!(exact(Duration::of(Unit::Day, 1500)).as_deref(), Some("PT36H"));
+        assert_eq!(exact(Duration::of(Unit::Day, 1250)).as_deref(), Some("PT30H"));
+        assert_eq!(exact(Duration::of(Unit::Week, 2500)).as_deref(), Some("PT420H"));
+        assert_eq!(exact(Duration::of(Unit::Day, 10)).as_deref(), Some("PT864S"));
+        let week_and_a_half_day = d(Unit::Week, 1).plus(&Duration::of(Unit::Day, 1500)).unwrap();
+        assert_eq!(exact(week_and_a_half_day).as_deref(), Some("PT204H"));
+        let with_minutes = Duration::of(Unit::Day, 1500).plus(&d(Unit::Minute, 30)).unwrap();
+        assert_eq!(exact(with_minutes).as_deref(), Some("PT2190M"));
+        let with_months = d(Unit::Month, 2).plus(&Duration::of(Unit::Day, 500)).unwrap();
+        assert_eq!(exact(with_months).as_deref(), Some("P2MT12H"));
+        assert_eq!(exact(Duration::of(Unit::Day, -1500)).as_deref(), Some("PT-36H"));
+    }
+
+    #[test]
+    fn scaled_clock_overflow_preserves_the_exact_length_and_sign() {
+        for (unit, count) in [
+            (Unit::Day, 25_010),
+            (Unit::Day, 30_010),
+            (Unit::Day, 2_000_100),
+            (Unit::Week, 213_300),
+            (Unit::Day, 100_000_500),
+            (Unit::Week, 400_000_500),
+        ] {
+            for signed in [count, -count] {
+                let value = Duration::of(unit, signed);
+                let exact = value.exact().unwrap();
+                assert_eq!(exact.millis(), value.millis(), "{value}");
+                assert!(exact.is_whole());
+                assert_eq!(exact.exact(), Some(exact));
+            }
+        }
+    }
+
+    #[test]
+    fn a_whole_length_is_itself_and_other_fractions_have_none() {
+        let p1dt1_5h = d(Unit::Day, 1).plus(&Duration::of(Unit::Hour, 1500)).unwrap();
+        for whole in [d(Unit::Day, 3), d(Unit::Month, 1), Duration::of(Unit::Hour, 1500), p1dt1_5h] {
+            assert_eq!(whole.exact(), Some(whole));
+        }
+        for unit in [Unit::Year, Unit::Month, Unit::Weekend, Unit::BusinessDay, Unit::Weekday] {
+            assert_eq!(Duration::of(unit, 1500).exact(), None, "{unit:?}");
+        }
+        // A thousandth of a day is 86.4 seconds.
+        assert_eq!(Duration::of(Unit::Day, 1).exact(), None);
     }
 }

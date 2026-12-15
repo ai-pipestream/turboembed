@@ -391,32 +391,35 @@ fn whole_day_moves_still_bind_the_range() {
             "de",
             "a",
         ),
+        // #3995: a counted range of days moved from a day reads from the
+        // lower count's move to the upper count's, one range over the
+        // whole phrase, so the counts no longer split around the move.
         (
             "de 3 a 5 días después de hoy",
-            vec![moved("5 días después de hoy", "2026-07-19", "2026-07-20")],
-            "3",
-            "de 3",
-            "3 a",
+            vec![moved("de 3 a 5 días después de hoy", "2026-07-17", "2026-07-20")],
+            "",
+            "",
+            "",
         ),
         (
             "del lunes al viernes a partir de las 3",
             vec![
-                moved("lunes al viernes", "2026-07-13", "2026-07-18"),
+                moved("del lunes al viernes", "2026-07-13", "2026-07-18"),
                 clock("a partir de las 3", QueryComparisonOp::Gte, 3 * 3600),
             ],
             "",
-            "del",
-            "del",
+            "",
+            "",
         ),
         (
             "del lunes al viernes después de las 3",
             vec![
-                moved("lunes al viernes", "2026-07-13", "2026-07-18"),
+                moved("del lunes al viernes", "2026-07-13", "2026-07-18"),
                 clock("después de las 3", QueryComparisonOp::Gt, 3 * 3600),
             ],
             "",
-            "del",
-            "del",
+            "",
+            "",
         ),
     ];
     check(&cases);

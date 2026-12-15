@@ -200,15 +200,18 @@ impl Grammar for EnglishTimes {
 
 /// Words that make a bare `may` a month: `in May`, `since May`.
 const MONTH_CUES: &[&str] = &[
-    "in", "of", "since", "until", "till", "from", "to", "by", "before", "after", "during", "through", "early", "late",
-    "mid", "next", "last",
+    "in", "of", "since", "until", "till", "from", "to", "by", "before", "after", "during", "through", "thru", "early",
+    "late", "mid", "next", "last",
 ];
 
 /// Words after which `this may` is a month: the end of a clause.
 fn ends_clause(ctx: &Ctx<'_>) -> bool {
     match ctx.after() {
         None => true,
-        Some(a) => ctx.lexeme(a).kind != Kind::Word || matches!(ctx.word(a), "to" | "and" | "or" | "through" | "until"),
+        Some(a) => {
+            ctx.lexeme(a).kind != Kind::Word
+                || matches!(ctx.word(a), "to" | "and" | "or" | "through" | "thru" | "until")
+        }
     }
 }
 
