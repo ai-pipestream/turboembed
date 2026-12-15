@@ -40,11 +40,13 @@ fn alone(served: &Served, loaded: &Loaded, slot: &Slot, m: &Member) -> Answer {
 }
 
 fn pass(served: &Served, loaded: &Loaded, slot: &Slot, members: &[Member]) -> Result<Vec<ModelInferResponse>> {
-    let reqs: Vec<&ModelInferRequest> = members.iter().map(|m| &m.req).collect();
     let parents: Vec<Option<crate::otel::SpanParent>> = members.iter().map(|m| m.span.clone()).collect();
     let answers = match loaded.task {
-        TURBO_TASK_EMBED => crate::kserve::embed_members(served, loaded, slot, &reqs, &parents)?,
-        TURBO_TASK_RERANK => crate::tasks::rerank_members(served, loaded, slot, &reqs, &parents)?,
+        TURBO_TASK_EMBED => crate::kserve::embed_members(served, loaded, slot, members, &parents)?,
+        TURBO_TASK_RERANK => {
+            let reqs: Vec<&ModelInferRequest> = members.iter().map(|m| &m.req).collect();
+            crate::tasks::rerank_members(served, loaded, slot, &reqs, &parents)?
+        }
         other => return Err(Failure::new(TURBO_E_UNSUPPORTED_TASK, 0, format!("task {other} is not batched"))),
     };
     if answers.len() != members.len() {

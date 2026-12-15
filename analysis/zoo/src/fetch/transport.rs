@@ -46,7 +46,8 @@ pub trait Transport {
     /// of the file's address, at most [`most_bytes`] of it. For a file
     /// with further locations ([`File::locations`]), each is asked in
     /// order and the first whose bytes verify as the file is handed over,
-    /// unpacked; when none does, the error names what each one said.
+    /// unpacked; when none does, the error names each location and
+    /// what it said, the file's own address first.
     fn get_file(&self, artifact: &Artifact, file: &File) -> Result<Vec<u8>, String> {
         if file.also.is_empty() {
             return self.get(&file.url, most_bytes(file));
@@ -237,6 +238,28 @@ fn read(agent: &ureq::Agent, url: &str, size: u64) -> Result<Vec<u8>, String> {
     resp.body_mut().with_config().limit(size.saturating_add(1)).read_to_vec().map_err(fail)
 }
 
+/// Shared settings for bundle, eval and the zoo's HTTP, Drive, OCI, S3
+/// and OAuth agents. Start with at most 10 redirects, [`CONNECT_TIMEOUT`]
+/// and [`READ_TIMEOUT`], leaving encoding and whole-transfer limits to
+/// each caller.
+#[cfg(feature = "http")]
+pub fn agent_config() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
+    agent_config_with(CONNECT_TIMEOUT, READ_TIMEOUT)
+}
+
+/// [`agent_config`] with custom connect and per-read timeouts.
+#[cfg(feature = "http")]
+pub fn agent_config_with(
+    connect: std::time::Duration,
+    per_read: std::time::Duration,
+) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
+    ureq::Agent::config_builder()
+        .max_redirects(10)
+        .timeout_resolve(Some(connect))
+        .timeout_connect(Some(connect))
+        .timeout_per_read(Some(per_read))
+}
+
 /// `ureq`'s defaults with at most 10 redirects followed, the bytes asked
 /// for unencoded, and [`CONNECT_TIMEOUT`] and [`READ_TIMEOUT`]. No whole
 /// transfer limit is set.
@@ -252,12 +275,7 @@ pub(super) fn config_with_timeouts(
     connect: std::time::Duration,
     per_read: std::time::Duration,
 ) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
-    ureq::Agent::config_builder()
-        .max_redirects(10)
-        .accept_encoding("identity")
-        .timeout_resolve(Some(connect))
-        .timeout_connect(Some(connect))
-        .timeout_per_read(Some(per_read))
+    agent_config_with(connect, per_read).accept_encoding("identity")
 }
 
 /// The default agent [`Http::new`] shares: [`config`], with every request
@@ -407,6 +425,33 @@ mod tests {
         assert_eq!(std::fs::read_dir(dir.join("hello")).unwrap().count(), 0);
     }
 
+    /// The raw `read()` error is what the zoo wraps as `GET {url}: {message}`, so
+    /// it must name no address of its own: the wrapper already names the
+    /// request URL once, and a `read()` that named it as well would double
+    /// it. The silent server above answers through `Local`, which hands
+    /// `read()` the loopback address, so only a direct `read()` call sees
+    /// the same URL string `Http::get` passes.
+    #[test]
+    fn a_silent_server_read_error_names_no_address_and_names_the_timeout() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = format!("http://{}/hello.txt", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            // Send nothing, and hold the connection until the client gives up.
+            while matches!(conn.read(&mut buf), Ok(n) if n > 0) {}
+        });
+        let agent = config_with_timeouts(Duration::from_secs(5), Duration::from_millis(200)).build().into();
+        let start = Instant::now();
+        let err = read(&agent, &addr, HELLO.len() as u64).unwrap_err();
+        let took = start.elapsed();
+        server.join().unwrap();
+        assert!(took < Duration::from_secs(5), "took {took:?}: {err}");
+        assert!(err.contains("timeout"), "{err}");
+        assert!(!err.contains(&addr), "{err}");
+        assert!(!err.contains("127.0.0.1"), "{err}");
+    }
+
     #[test]
     fn a_slow_trickle_longer_than_the_read_limit_still_completes() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -513,4 +558,6 @@ czkEzHeFhYU=\n\
         assert!(Mirror::new("https://mirror.internal/zoo#", super::Offline).is_err());
         assert!(Mirror::new("https://mirror.internal/zoo%3Ftenant=x%23part", super::Offline).is_ok());
     }
+
+    mod every_location;
 }

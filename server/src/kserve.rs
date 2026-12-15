@@ -27,6 +27,9 @@ use crate::state::{Held, Loaded, Served, State};
 use crate::status::{EMBED_OPTIONS, QA_OPTIONS, RERANK_OPTIONS, to_status};
 
 mod batched;
+// A package's metadata is full-only, so the light build reaches only its
+// "not loaded yet" refusal.
+#[cfg_attr(not(feature = "full"), allow(dead_code, unused_variables))]
 mod package_metadata;
 pub(crate) mod respond;
 mod row_tokens;
@@ -359,6 +362,10 @@ impl GrpcInferenceService for Inference {
     async fn model_ready(&self, req: Request<ModelReadyRequest>) -> Reply<ModelReadyResponse> {
         let req = req.into_inner();
         let (served, loaded) = self.state.peek(&req.name).map_err(plain)?;
+        // Only a package, which the light build does not serve, keeps its
+        // revision on `served`.
+        #[cfg(not(feature = "full"))]
+        let _ = served;
         let revision = loaded.as_ref().map(|l| l.revision.as_str());
         #[cfg(feature = "full")]
         let revision = revision
