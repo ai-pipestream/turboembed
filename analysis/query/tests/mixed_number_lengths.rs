@@ -428,3 +428,71 @@ fn a_date_or_clock_cannot_supply_the_whole_part_of_a_fraction() {
     }
     check_refused(&["en", "es"], &[("1 3/2 hours ago", "hours", "")]);
 }
+
+/// What is wrong when `prior duration` does not read as a filter with
+/// the surface `prior`, then the half hour `duration`, and no free text.
+fn prior_and_half_hour(analyzer: &OnePassQueryAnalyzer, prior: &str, duration: &str) -> Option<String> {
+    let query = format!("{prior} {duration}");
+    let plan = analyzer.analyze(&query).unwrap();
+    let got = || format!("{query:?}: got {:?}", rows(analyzer, &query));
+    let [first, length] = plan.filters.as_slice() else { return Some(got()) };
+    let StructuredFilterPayload::Temporal(t) = &length.payload else { return Some(got()) };
+    let half_hour = if duration.ends_with("ago") {
+        (t.start_epoch_seconds, t.end_epoch_seconds)
+            == (Some(local("2026-07-13T23:30")), Some(local("2026-07-14T00:30")))
+    } else {
+        t.duration_ms == Some(1_800_000)
+    };
+    let surfaces = (first.surface.as_str(), length.surface.as_str(), plan.free_text.as_str());
+    (surfaces != (prior, duration, "") || !half_hour).then(got)
+}
+
+#[test]
+fn a_fraction_symbol_after_a_whole_number_leaves_no_cut_filter() {
+    // `3000000 1/2 hours ago` is past the range and reads nothing. Its
+    // twin with a fraction symbol must not keep `½ hours ago` alone.
+    check_refused(
+        &["en", "es"],
+        &[
+            ("3000000 ½ hours ago", "hours", ""),
+            ("3000000½ hours ago", "hours", ""),
+            ("3000000 ½ hours from now", "hours", "now"),
+            ("3000000½ hours from now", "hours", "now"),
+            ("3000000 ½ hours", "hours", ""),
+            ("3000000½ hours", "hours", ""),
+            // Only `$` makes a price of the number: behind any other
+            // sign it is still the whole part.
+            ("(3000000 ½ hours ago)", "hours", ""),
+            ("#3000000 1/2 hours ago", "hours", ""),
+            ("~3000000 ½ hours ago", "hours", ""),
+            (">3000000 1/2 hours ago", "hours", ""),
+        ],
+    );
+    check_refused(&["nl"], &[("3000000 ½ uur geleden", "uur", "geleden"), ("3000000½ uur geleden", "uur", "geleden")]);
+    // A date or a clock before the symbol is no whole part of it.
+    let analyzer = analyzer("en");
+    let failures: Vec<String> = ["2026-07-01", "12:30"]
+        .into_iter()
+        .flat_map(|prior| ["½ hours ago", "½ hour"].map(|duration| prior_and_half_hour(&analyzer, prior, duration)))
+        .flatten()
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_price_cannot_supply_the_whole_part_of_a_fraction() {
+    // The time window never takes a number right after `$`, so the
+    // length after a price starts at its own fraction.
+    let analyzer = analyzer("en");
+    let mut failures = Vec::new();
+    for price in ["$5", "US$5", "$3000000"] {
+        for duration in ["1/2 hour ago", "½ hour ago", "1/2 hour", "½ hour"] {
+            failures.extend(prior_and_half_hour(&analyzer, price, duration));
+            let plan = analyzer.analyze(&format!("{price} {duration}")).unwrap();
+            if !matches!(plan.filters.first().map(|f| &f.payload), Some(StructuredFilterPayload::Money { .. })) {
+                failures.push(format!("{price} {duration}: {price} is no price"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
