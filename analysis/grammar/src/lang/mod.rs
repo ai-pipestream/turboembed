@@ -102,10 +102,13 @@ pub fn half_starts_count(word: &str, rest: &str) -> bool {
 
 /// Whether the word after a half is the half's own unit, by the unit
 /// words of the joining word's language: `liter` after `and a half`,
-/// `litro` after `y medio`, `liter` after `en een half`. A word with
-/// another common sense is none: the `in` of `3 meters and a half in
-/// length` is no inch, the `of` after an English half is not the Spanish
-/// `ºF`, and the `o` of `3 km y medio o más` is no degree sign.
+/// `litro` after `y medio`, `liter` after `en een half`. The half is an
+/// amount, so an English unit word stands after it though it is also a
+/// common word (`cup`, `yard`). Other words with another sense are no
+/// units: the `in` of `3 meters and a half in length` is no inch, the
+/// `all` of `and a half all told` no currency code, the `of` after an
+/// English half not the Spanish `ºF`, and the `o` of `3 km y medio o
+/// más` no degree sign.
 pub fn half_opens_unit(link: &str, next: &str) -> bool {
     use crate::engine::{Grammar, fold};
     let next: String = next.chars().flat_map(char::to_lowercase).map(fold).collect();
@@ -115,8 +118,10 @@ pub fn half_opens_unit(link: &str, next: &str) -> bool {
     };
     if link.eq_ignore_ascii_case("and") {
         use en::unit::{AMBIG, CODE, CURW, DEG, NATION_ONLY, TIMEW, UWORD};
-        let plain =
-            |e: &Entry| [UWORD, CURW, CODE, TIMEW, DEG].contains(&e.dim) && e.flags & (AMBIG | NATION_ONLY) == 0;
+        let plain = |e: &Entry| {
+            [UWORD, TIMEW, DEG].contains(&e.dim)
+                || [CURW, CODE].contains(&e.dim) && e.flags & (AMBIG | NATION_ONLY) == 0
+        };
         en::unit::ENGLISH_UNITS.lexicon().lookup(&next).iter().any(plain)
     } else if link.eq_ignore_ascii_case("y") {
         packed(&es::unit::SPANISH_UNITS)
@@ -140,7 +145,9 @@ mod tests {
             ("and", "degrees", true),
             ("and", "in", false),
             ("and", "of", false),
-            ("and", "cups", false),
+            ("and", "cups", true),
+            ("and", "pound", true),
+            ("and", "all", false),
             ("and", "won", false),
             ("and", "bn", false),
             ("and", "litro", false),
