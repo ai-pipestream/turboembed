@@ -280,16 +280,9 @@ fn push(
             start = Some(0);
         }
         if let (Some((date, edge)), Some(s), Some(e)) = (range_end, start, end) {
-            let exclusive = if edge == Edge::Start { exclusive_end(date, e)? } else { e };
+            let exclusive = if edge == Edge::Start && !alt.whole_end { exclusive_end(date, e)? } else { e };
             end = Some(exclusive);
             duration_ms = (exclusive - s).checked_mul(1_000);
-        }
-        // A date range to a period that holds its start (`from today to
-        // this week`) ends before it starts unless the end period is taken
-        // in whole, which only the inclusive end does. Without it there is
-        // no range.
-        if r.kind == TimeKind::DateRange && matches!((start, end), (Some(s), Some(e)) if e < s) {
-            return None;
         }
     }
     times.push(TimeMention {
