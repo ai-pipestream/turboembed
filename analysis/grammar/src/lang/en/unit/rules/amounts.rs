@@ -1,8 +1,8 @@
 use super::*;
 
 use crate::engine::Grammar;
-use crate::lang::en::ENGLISH;
 use crate::lang::en::unit::ENGLISH_UNITS;
+use crate::lang::en::{DOZEN, ENGLISH};
 
 // Quantities.
 
@@ -86,7 +86,14 @@ pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
         && ENGLISH_UNITS.lexicon().lookup(ctx.word(ctx.end + 1)).iter().any(|e| e.dim == TIMEW)
         && ctx.lexeme(ctx.end + 2).kind == Kind::Word
         && is_temporal_reference_word(ctx.word(ctx.end + 2));
-    if !digits || !signed || paragraph_break || unit_after || temporal_after {
+    // The half can start a count of its own: `and half a dozen eggs`,
+    // `and a half million`. An article alone does not say so: `and a half
+    // an hour` is a rate.
+    let word = |i: usize| (i < ctx.lexed.len() && ctx.lexeme(i).kind == Kind::Word).then(|| ctx.word(i));
+    let counts =
+        |i: usize| word(i).is_some_and(|w| ENGLISH.lexicon().lookup(w).iter().any(|e| matches!(e.dim, SCALE | DOZEN)));
+    let count_after = counts(ctx.end) || matches!(word(ctx.end), Some("a" | "an")) && counts(ctx.end + 1);
+    if !digits || !signed || paragraph_break || unit_after || temporal_after || count_after {
         return None;
     }
     let half = Dec::from_i64(if major.value().is_negative() { -5 } else { 5 }).shift(-1)?;

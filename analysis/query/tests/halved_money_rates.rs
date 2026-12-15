@@ -204,3 +204,32 @@ fn a_half_before_a_percent_word_stays_with_the_percent() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// A half that starts a count of its own (`half a dozen`, `a half
+/// million`) is not the money's: the money keeps its whole count. An
+/// article alone after the half does not start a count, so the rate of
+/// `and a half an hour` still reads.
+#[test]
+fn a_half_that_starts_a_count_is_not_the_moneys() {
+    let usd = Currency::parse("USD").unwrap();
+    let analyzer = analyzer("en");
+    let mut failures = Vec::new();
+    for query in [
+        "5 dollars and half a dozen eggs",
+        "5 dollars and a half dozen eggs",
+        "5 dollars and half a million views",
+        "5 dollars and a half million views",
+        "5 dollars and a half thousand views",
+    ] {
+        let (got, _) = rows(&analyzer, query);
+        let whole = ("5 dollars".to_owned(), QueryComparisonOp::Eq, Some(("5".to_owned(), usd, None)));
+        if got.first() != Some(&whole) || got.iter().skip(1).any(|(_, _, money)| money.is_some()) {
+            failures.push(format!("en {query:?}: got {got:?}; want the money 5 USD and no other money"));
+        }
+    }
+    let (got, _) = rows(&analyzer, "5 dollars and a half a dozen hours");
+    if got.first().and_then(|(_, _, money)| money.clone()) != Some(("5".to_owned(), usd, None)) {
+        failures.push(format!("en \"5 dollars and a half a dozen hours\": got {got:?}; want the money 5 USD"));
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
