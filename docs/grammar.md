@@ -534,7 +534,11 @@ where they choose a reading:
   before it starts names nothing, as `from tomorrow to yesterday` does.
   A move in hours, minutes or seconds is no day bound. In a Spanish
   query, a cue after `<número> <unidad>` moves that duration, so it does
-  not split a range before it the way a cue after a day range does.
+  not split a range before it the way a cue after a day range does. The
+  number can carry a half (`1 y media semanas después de hoy` reads as
+  `1,5 semanas después de hoy`), and an hour length can be a half or
+  end in one (`media hora`, `1 y media horas`, `1 hora y media después
+  de las 3`).
 - A counted range of whole days, weeks, months or years moved forward
   from a day runs from the day the lower count lands on to the end of
   the day the upper count lands on: `3 to 5 days from today`, `between 3
