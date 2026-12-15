@@ -243,11 +243,7 @@ pub(crate) static RULES: &[Rule] = &[
         &[word("el"), node(ORD), node(UNIT), word("del"), word("año")],
         b_nth_part_the_year,
     ),
-    rr("period_nth_part_alone", PERIOD, &[node(ORD), node(UNIT)], |v, c| {
-        let unit = term(&v[1]).0;
-        (unit == words::unit(words::MONTH_U, 6) || unit == words::unit(words::MONTH_U, 3))
-            .then(|| b_nth_part_the_year(v, c))?
-    }),
+    rr("period_nth_part_alone", PERIOD, &[node(ORD), node(UNIT)], b_nth_part_alone),
     rr("period_decade_of", PERIOD, &[word("decada"), node(DE), node(DIG)], b_decade_of),
     rr("period_decenio_of", PERIOD, &[word("decenio"), node(DE), node(DIG)], b_decade_of),
     rr("period_decade_of_tens", PERIOD, &[word("decada"), word("de"), word("los"), node(TENS)], b_years_tens),

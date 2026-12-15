@@ -4,6 +4,8 @@ use crate::lang::es::{
     time::{PART, SPANISH_TIMES},
 };
 
+use crate::engine::Grammar;
+
 /// A relative word made up by a phrase: `que viene` is `next`.
 pub(super) const NEXT: Value = Value::Term { value: 1, flags: rel::NEXT };
 /// `este pasado`: the most recent.
@@ -265,6 +267,23 @@ pub(super) fn b_nth_part_the_year(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     nth_part(c, &v[0], &v[1], year)
 }
 
+/// `segundo semestre` and `primer trimestre` of no year said, with or
+/// without the article. Before `de` or `del` a quarter is part of what
+/// follows, which longer rules read.
+pub(super) fn b_nth_part_alone(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if term(&v[1]).0 == words::unit(words::MONTH_U, 3)
+        && c.after().is_some_and(|a| matches!(c.word(a), "de" | "del"))
+    {
+        return None;
+    }
+    b_nth_part_the_year(v, c)
+}
+
+/// Whether a Spanish ordinal heads a period: `el 1º trimestre`.
+pub(super) fn heads_es_period(c: &Ctx<'_>) -> bool {
+    en::heads_period(c, crate::lang::es::SPANISH_TIMES.lexicon(), UNIT, &["siglo", "siglos"])
+}
+
 /// A quarter or a half of a year, by its ordinal.
 pub(super) fn nth_part(c: &Ctx<'_>, ord: &Value, unit: &Value, year: YearRef) -> Option<Value> {
     let n = i64::from(en::nth(ord)?);
@@ -365,13 +384,14 @@ pub(super) fn b_dom_ordinal(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (c.lexeme(c.start).kind == Kind::Numeral).then(|| en::b_dom_ordinal(v, c))?
 }
 
-/// A day of the month said with an ordinal: `primero`, `1º`. A feminine
-/// ordinal is an ellipsis (`la primera [semana] de julio`), never the
-/// day, so it names no day of the month. Every Spanish ordinal carries
-/// its gender on its last word, folded: feminine ends in `a` (`primera`,
-/// `1ª`), masculine in `o`, `os` or `er` (`primero`, `primer`, `1º`).
+/// A day of the month said with an ordinal: `primero`, `1º`. An ordinal
+/// that heads a period unit is never the day (`el 1º trimestre`), and a
+/// feminine ordinal is an ellipsis (`la primera [semana] de julio`), never
+/// the day either. Every Spanish ordinal carries its gender on its last
+/// word, folded: feminine ends in `a` (`primera`, `1ª`), masculine in `o`,
+/// `os` or `er` (`primero`, `primer`, `1º`).
 pub(super) fn b_mday_ordinal(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (!c.word(c.end - 1).ends_with('a')).then(|| en::b_mday_ordinal(v, c))?
+    (!heads_es_period(c) && !c.word(c.end - 1).ends_with('a')).then(|| en::b_mday_ordinal(v, c))?
 }
 
 pub(super) fn hol(c: &Ctx<'_>, i: i64) -> Option<Value> {
