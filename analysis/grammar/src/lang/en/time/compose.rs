@@ -381,6 +381,12 @@ const PICKS_DAY: &[&str] = &[
     "single", "no", "some", "which", "what",
 ];
 
+/// Whether `word`, in lowercase, counts or picks the bare `day` after it.
+/// The query window asks, so that it hands such a word to the grammar.
+pub fn picks_day(word: &str) -> bool {
+    PICKS_DAY.contains(&word)
+}
+
 /// `day before christmas`, `day after labor day`: the day next to a day,
 /// as with `the`, unless a word before `day` counts or picks it. Next to a
 /// longer period (`day after next week`) the bare form is left to the

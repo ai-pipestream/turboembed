@@ -15,6 +15,8 @@ use std::sync::OnceLock;
 use crate::engine::{Ctx, Dim, Grammar, Lexicon, Node, NumeralStyle, Output, Rule};
 use crate::value::{Value, flag};
 
+pub use time::compose::picks_day;
+
 // Word classes, one per lexicon category.
 pub(crate) const UNIT: Dim = Dim(0);
 pub(crate) const TEEN: Dim = Dim(1);
