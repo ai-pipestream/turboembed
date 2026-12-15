@@ -222,6 +222,9 @@ mod tests {
     fn the_s3_agent_bounds_each_connect_and_read() {
         let bucket = S3Bucket::with("s3://bucket", None, "us-east-1", None).unwrap();
         let config = bucket.agent.config();
+        assert!(
+            matches!(config.accept_encoding(), ureq::config::AutoHeaderValue::Provided(v) if v.as_str() == "identity")
+        );
         assert_eq!(config.timeouts().resolve, Some(CONNECT_TIMEOUT));
         assert_eq!(config.timeouts().connect, Some(CONNECT_TIMEOUT));
         assert_eq!(config.timeout_per_read(), Some(READ_TIMEOUT));

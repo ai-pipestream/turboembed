@@ -70,7 +70,6 @@ pub const ENTRIES: &[Entry] = &[
     e("dozijn", DOZEN, 12, 0),
     e("dozijnen", DOZEN, 12, PLURAL),
     e("gros", DOZEN, 144, 0),
-    e("nulde", ORD_WORD, 0, SIMPLE),
     e("eerste", ORD_WORD, 1, SIMPLE),
     e("eende", ORD_WORD, 1, SIMPLE),
     e("tweede", ORD_WORD, 2, 0),
