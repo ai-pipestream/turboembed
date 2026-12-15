@@ -181,34 +181,29 @@ pub(in crate::lang) fn b_until(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::Until)
 }
 
-/// The query builder for `until`, `till`, `hasta` and `tot`: a whole day,
-/// month, year or other period, named (`until july 20`, `hasta julio`),
-/// counted from the reference (`until next week`, `tot morgen`) or moved
-/// by whole days or longer (`until 2 days from now`), is taken in up to
-/// its end, as a range ending there is. A clock, a move with a clock part
-/// or an edge (`until tomorrow 3pm`, `until 3 hours from now`, `until the
-/// start of next week`) stays a bound at its start, as the document
-/// grammar reads every one of them.
+/// The query builder for `until`, `till`, `hasta` and `tot`: a whole
+/// period (`whole_date`) is taken in up to its end, as a range ending
+/// there is (`until july 20`, `hasta julio`, `tot morgen`, `until 2 days
+/// from now`). A clock, a move with a clock part or an edge (`until 3 hours
+/// from now`, `until the start of next week`) stays a bound at its start.
 pub(in crate::lang) fn b_until_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let whole = whole_date(c, v.last()?)?;
     relate(c, v.last()?, if whole.is_some() { Relation::Until } else { Relation::Before })
 }
 
-/// The query builder for `by`: a day, named, relative or moved (`by
-/// friday`, `by july 20`, `by tomorrow`, `by 2 days from now`), is taken in
-/// up to its end. A relative period longer than a day (`by next week`), a
-/// month, a year and a clock stay a deadline at their start.
+/// The query builder for `by`: a day, named, relative or moved (`by friday`,
+/// `by tomorrow`, `by 2 days from now`), is taken in up to its end; a longer
+/// period (`by next week`, `by july`) or a clock stays a deadline before it.
 pub(in crate::lang) fn b_by_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let day = whole_date(c, v.last()?)? == Some(true);
     relate(c, v.last()?, if day { Relation::Until } else { Relation::Before })
 }
 
 /// Whether a point names a whole calendar period: a date with no clock, no
-/// clock part in its move, no portion and no clip. Inside, whether that
-/// period is one day: a day named or counted (`friday`, `tomorrow`), or
-/// any date moved by whole days or longer (`2 weeks from today`, `the day
-/// after next month`), which resolves to the day it lands on. `None`
-/// inside when it names less than a whole period.
+/// clock part in its move, no portion and no clip (`None` inside if not).
+/// Inside, whether that period is one day: a day named or counted (`friday`,
+/// `tomorrow`), or any date moved by whole days or longer (`2 weeks from
+/// today`), which lands on one day.
 fn whole_date(c: &Ctx<'_>, v: &Value) -> Option<Option<bool>> {
     let TimeValue::Point { point, modifier, clip } = tval(c, v)? else { return None };
     let whole = point.date != DateSpec::None
