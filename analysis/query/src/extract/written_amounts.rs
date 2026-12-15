@@ -128,15 +128,20 @@ pub(super) fn drop_cut_amounts(doc: &Document, filters: &mut Vec<QueryFilter>) {
         return;
     }
     let toks = source_word_spans(doc);
+    // Selected filters are ordered and disjoint. The last digits of a
+    // date or clock cannot count toward a later length (`12:30 1/2 hour`).
+    let mut previous_end = 0;
     filters.retain(|f| {
+        let boundary = std::mem::replace(&mut previous_end, f.span.end);
         if !may_start_inside(src, f) {
             return true;
         }
+        let toks = &toks[toks.partition_point(|t| t.end <= boundary)..];
         let at = toks.partition_point(|t| t.start < f.span.start);
         if toks.get(at).is_none_or(|t| t.start != f.span.start) {
             return true;
         }
         let unit = (at..toks.len().min(at + 3)).find(|&u| with_lowercase(&src[toks[u].range()], is_unit_start));
-        !unit.and_then(|u| amount_before(src, &toks, u)).is_some_and(|a| a.fraction && a.start < f.span.start)
+        !unit.and_then(|u| amount_before(src, toks, u)).is_some_and(|a| a.fraction && a.start < f.span.start)
     });
 }
