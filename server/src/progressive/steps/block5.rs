@@ -22,9 +22,6 @@ use turbo_chunker::{
     WeighLayoutBoundaries,
 };
 use turbo_keywords::{Stopwords as KeywordStopwords, YakeAnnotator};
-use turbo_numeric::money::MoneyExtractor;
-use turbo_numeric::quantity::QuantityExtractor;
-use turbo_numeric::temporal::TemporalExtractor;
 use turbo_numeric::{DocumentDateSelector, NumberScanner};
 use turbo_pii::rewrite::MaskedView;
 use turbo_pii::{Pack, PiiDetector, PiiRiskScorer};
@@ -34,6 +31,7 @@ use turbo_structure::LayoutProjector;
 
 use super::super::normalize::{check_required_inputs, store_single};
 use super::EmbedContext;
+use super::norm::NormState;
 use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT};
 use crate::pii_policy::{REDACT_STEP, RedactStep, Redaction};
 use crate::proto::result::VocabularyBinding;
@@ -116,7 +114,7 @@ pub(super) fn add_step(
     builder: Builder,
     name: &str,
     embed_cx: Option<&EmbedContext>,
-    norm_chain: &[&'static str],
+    norm: &NormState,
     step_names: &[&str],
     redaction: Option<&Redaction>,
     vocabulary: &ResolvedVocabulary,
@@ -183,12 +181,21 @@ pub(super) fn add_step(
             if r.dry_run { builder.add(step.dry_run()) } else { builder.step(step.bound()) }
         }
         "turbo-numeric:numbers" | "turbo:numbers" | "numbers" => builder.add(NumberScanner::default()),
-        "turbo-numeric:money" | "turbo:money" | "money" => builder.add(MoneyExtractor::default()),
-        "turbo-numeric:quantities" | "turbo:quantities" | "quantities" => builder.add(QuantityExtractor::default()),
-        "turbo-numeric:temporal" | "turbo:temporal" | "temporal" => builder.add(TemporalExtractor::new()),
+        _ if super::rule_entities::is_money_step(name) => {
+            super::rule_entities::add_money(builder, norm.cased_norm_view)
+        }
+        _ if super::rule_entities::is_quantities_step(name) => {
+            super::rule_entities::add_quantities(builder, norm.cased_norm_view)
+        }
+        _ if super::rule_entities::is_temporal_step(name) => {
+            super::rule_entities::add_temporal(builder, norm.cased_norm_view)
+        }
+        _ if super::rule_entities::is_times_step(name) => {
+            super::rule_entities::add_times(builder, norm.cased_norm_view)
+        }
         "turbo-numeric:document-date" | "turbo:document-date" | "document-date" => builder.add(DocumentDateSelector),
         "turbo-structure:project-layout" | "layout_project" => {
-            if norm_chain.is_empty() {
+            if norm.norm_chain.is_empty() {
                 return Err(Failure::new(
                     TURBO_E_INVALID_ARGUMENT,
                     0,
@@ -196,7 +203,7 @@ pub(super) fn add_step(
                 ));
             }
             builder.given(Key::<LayoutBoxes>::DEFAULT).step(NormalizedLayoutProjectStep {
-                norm_chain: norm_chain.to_vec(),
+                norm_chain: norm.norm_chain.clone(),
                 source_name: "",
                 target_name: "normalized",
             })

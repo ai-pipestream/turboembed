@@ -7,7 +7,7 @@
 use turbo_analysis_layers::TimeGrain;
 
 use crate::engine::{Ctx, Grammar, Item, Kind, Rule, glued, glued_word, node, opt_word, word};
-use crate::lang::en::time::clock::{dig_len, dig_zero};
+use crate::lang::en::time::clock::dig_len;
 use crate::lang::en::time::date as en;
 use crate::lang::en::time::lexicon::rel;
 use crate::lang::en::time::{date_of, emit_date, r, term, term_value};
@@ -133,11 +133,9 @@ fn b_decade_spelled(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (y % 10 == 0 && (10..100).contains(&y)).then(|| emit_date(c, DateSpec::Decade { year: YearRef::Short(y as u8) }))?
 }
 
-/// `jaren 1990`, `de jaren '90`.
+/// `jaren 1990`, `de jaren '90`, `de jaren 00`: `en::b_decade` refuses a
+/// zero before four digits and reads the written `00` as `the 00s`.
 fn b_decade(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if dig_zero(v.last()?) {
-        return None;
-    }
     en::b_decade(&v[v.len() - 1..], c)
 }
 
