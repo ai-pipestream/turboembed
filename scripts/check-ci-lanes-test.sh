@@ -287,6 +287,44 @@ if [[ -z $image_cuda || $image_cuda != "$lane_cuda" ]]; then
   exit 1
 fi
 
+# The shortcuts job carries a GitHub CLI fallback for merge-group runners
+# without gh: without the step the next step fails with
+# `gh: command not found`. The download stays pinned to one archive,
+# checked by its digest, with no env so no token rides the download, and
+# guarded to the pinned architecture.
+fallback=$(job_body shortcuts | awk '/Provide the GitHub CLI on runners without it/ {step=1} step && /^      - / && !/Provide the GitHub CLI/ {exit} step')
+if [[ -z "$fallback" ]]; then
+  echo "shortcuts has no GitHub CLI fallback step" >&2
+  exit 1
+fi
+if echo "$fallback" | grep -E '^        env:' >/dev/null; then
+  echo "the GitHub CLI fallback step must have no env" >&2
+  exit 1
+fi
+archive=$(echo "$fallback" | sed -n 's/^ *archive=\([^ ][^ ]*\)$/\1/p')
+if [[ -z "$archive" ]]; then
+  echo "the GitHub CLI fallback step names no archive" >&2
+  exit 1
+fi
+curl_line=$(echo "$fallback" | grep -F 'curl ' || true)
+if [[ -z "$curl_line" || "$curl_line" != *'-o "$archive"'* ]]; then
+  echo "the GitHub CLI fallback step must curl its archive" >&2
+  exit 1
+fi
+digest_line=$(echo "$fallback" | grep -F 'sha256sum -c -' || true)
+if [[ -z "$digest_line" ]]; then
+  echo "the GitHub CLI fallback step must verify its archive" >&2
+  exit 1
+fi
+if ! echo "$digest_line" | grep -E '[0-9a-f]{64}  \$archive' >/dev/null; then
+  echo "the GitHub CLI fallback step must check a 64 digit digest of its archive" >&2
+  exit 1
+fi
+if ! echo "$fallback" | grep -F 'uname -m' >/dev/null; then
+  echo "the GitHub CLI fallback step must guard its architecture" >&2
+  exit 1
+fi
+
 # Whether a job never got a runner, on listings shaped as the API gives
 # them: run 46749214678 (no runner), 46960068588 (passed) and 46897031685
 # (cancelled after it started).
