@@ -17,6 +17,7 @@ use turbo_analysis_layers::{
 
 use crate::engine::{Grammar, Output, Parser};
 use crate::lang::en::ENGLISH_TIMES;
+use crate::time::holding::hold_end;
 use crate::time::spec::{DateSpec, Edge, Range, TimeOfDay, TimeValue};
 use crate::time::{Resolution, Resolved, Timex, depends_on_reference, resolve};
 
@@ -200,6 +201,8 @@ impl TimeAnnotator {
             }
             let Some(value) = parser.times().get(&m.value) else { continue };
             let relative = depends_on_reference(&value);
+            let held = if self.include_end_day && reference.is_some() { hold_end(&value, now) } else { None };
+            let value = held.unwrap_or(value);
             let Some(r) = resolve(&value, now) else {
                 // An empty strict window owns the whole query phrase. Otherwise
                 // a numeric layer could turn "less than 1 day from today" into
