@@ -88,11 +88,13 @@ impl Consensus {
     }
 }
 
-/// A candidate: its vote, token range, type label and score.
+/// A candidate: its vote, token range, byte span, type label and score.
 struct Candidate<'a> {
     vote: Vote,
     start: usize,
     end: usize,
+    span: Span,
+    discontinuous: bool,
     label: &'a str,
     score: f64,
 }
@@ -116,9 +118,26 @@ impl Ord for Score {
     }
 }
 
-/// Token ranges that share a token, or the same empty range.
-fn overlaps(a: &Candidate<'_>, b: &Candidate<'_>) -> bool {
-    (a.start < b.end && b.start < a.end) || (a.start, a.end) == (b.start, b.end)
+/// Token ranges that share a token (or the same empty range) and, when
+/// non-empty byte spans are present, also overlap in bytes so disjoint
+/// sub-token entities (such as `2026-03-15` and `15:30:00` across `15T15`) do
+/// not suppress or vote for each other.
+fn overlaps(layers: &[&Entities], a: &Candidate<'_>, b: &Candidate<'_>) -> bool {
+    let tok_overlap = (a.start < b.end && b.start < a.end) || (a.start, a.end) == (b.start, b.end);
+    if !tok_overlap {
+        return false;
+    }
+    if a.span.is_empty() || b.span.is_empty() {
+        return true;
+    }
+    if !a.discontinuous && !b.discontinuous {
+        return a.span.start < b.span.end && b.span.start < a.span.end;
+    }
+    let a_frags = &layers[a.vote.input as usize].spans;
+    let b_frags = &layers[b.vote.input as usize].spans;
+    let a_ix = Ix::new(a.vote.entity);
+    let b_ix = Ix::new(b.vote.entity);
+    a_frags.fragments(a_ix).any(|fa| b_frags.fragments(b_ix).any(|fb| fa.start < fb.end && fb.start < fa.end))
 }
 
 /// The entities of `layers`, in recognizer priority order, merged by
@@ -130,11 +149,14 @@ pub fn consensus(layers: &[&Entities], policy: EntityMergePolicy) -> Result<Cons
     let mut candidates: Vec<Candidate<'_>> = Vec::new();
     for (l, layer) in layers.iter().enumerate() {
         for e in 0..layer.spans.len() {
+            let ix = Ix::new(e as u32);
             let r = layer.tokens[e];
             candidates.push(Candidate {
                 vote: Vote { input: l as u32, entity: e as u32 },
                 start: r.start.get(),
                 end: r.end.get(),
+                span: layer.spans.get(ix),
+                discontinuous: layer.spans.is_discontinuous(ix),
                 label: layer.kinds.label(layer.kind[e]),
                 score: layer.score[e],
             });
@@ -149,7 +171,7 @@ pub fn consensus(layers: &[&Entities], policy: EntityMergePolicy) -> Result<Cons
         let c = &candidates[c];
         (if priority { c.vote.input } else { 0 }, std::cmp::Reverse(Score(c.score)), c.vote.input, c.vote.entity)
     });
-    let mut kept = group(&candidates, &order, matches!(policy, EntityMergePolicy::RawUnion), priority);
+    let mut kept = group(layers, &candidates, &order, matches!(policy, EntityMergePolicy::RawUnion), priority);
     match policy {
         EntityMergePolicy::RawUnion => {}
         // Priority eligibility is checked before grouping so a rejected
@@ -177,7 +199,10 @@ pub fn consensus(layers: &[&Entities], policy: EntityMergePolicy) -> Result<Cons
             kept.retain(|_| *k.next().expect("one flag per group"));
         }
     }
-    kept.sort_by_key(|(_, w)| (candidates[*w].start, std::cmp::Reverse(candidates[*w].end), candidates[*w].vote.input));
+    kept.sort_by_key(|(_, w)| {
+        let c = &candidates[*w];
+        (c.start, c.span.start, std::cmp::Reverse(c.end), c.vote.input)
+    });
 
     let mut out = Consensus {
         entities: Entities {
@@ -219,7 +244,13 @@ pub fn consensus(layers: &[&Entities], policy: EntityMergePolicy) -> Result<Cons
 /// group's members are in candidate order. In priority mode, a later
 /// winner must not overlap a retained winner, and first-recognizer
 /// candidates remain separate winners rather than voting for one another.
-fn group(candidates: &[Candidate<'_>], order: &[usize], exact: bool, priority: bool) -> Vec<(Vec<usize>, usize)> {
+fn group(
+    layers: &[&Entities],
+    candidates: &[Candidate<'_>],
+    order: &[usize],
+    exact: bool,
+    priority: bool,
+) -> Vec<(Vec<usize>, usize)> {
     // By type and first token, so the candidates that may overlap a
     // winner are a short run: those of its type that start within the
     // type's longest range before it and no later than its end.
@@ -241,7 +272,7 @@ fn group(candidates: &[Candidate<'_>], order: &[usize], exact: bool, priority: b
             continue;
         }
         let win = &candidates[w];
-        if priority && win.vote.input != 0 && groups.iter().any(|(_, kept)| overlaps(win, &candidates[*kept])) {
+        if priority && win.vote.input != 0 && groups.iter().any(|(_, kept)| overlaps(layers, win, &candidates[*kept])) {
             continue;
         }
         taken[w] = true;
@@ -254,7 +285,7 @@ fn group(candidates: &[Candidate<'_>], order: &[usize], exact: bool, priority: b
             if x.label != win.label || x.start > win.end {
                 break;
             }
-            let votes = if exact { (x.start, x.end) == (win.start, win.end) } else { overlaps(x, win) };
+            let votes = if exact { (x.start, x.end) == (win.start, win.end) } else { overlaps(layers, x, win) };
             // Every candidate from the first recognizer must survive,
             // including its nested or overlapping entities.
             if priority && x.vote.input == 0 {
@@ -392,8 +423,8 @@ impl Step for ConsensusEntityMerger {
                 (u64::from(min_votes.get()) << 8) | (rule << 4) | 3
             }
         };
-        // Revision 1 uses the bit above the 32-bit quorum and 8-bit policy.
-        (1u64 << 40) | policy
+        // Revision 2 checks byte-span overlap alongside token overlap.
+        (2u64 << 40) | policy
     }
 
     fn compute(&self, docs: &[Document]) -> Box<dyn Any + Send> {

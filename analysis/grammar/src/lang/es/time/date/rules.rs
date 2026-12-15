@@ -74,12 +74,8 @@ pub(crate) static RULES: &[Rule] = &[
     rr("date_pasado_manana", DATE, &[word("pasado"), word("mañana")], |_, c| en::day_rel(c, 2)),
     rr("date_el_dia_de", DATE, &[word("el"), word("dia"), word("de"), node(DAYWORD)], en::b_dayword),
     rr("date_del_dia_de", DATE, &[word("del"), word("dia"), word("de"), node(DAYWORD)], en::b_dayword),
-    rr("date_el_dia", DATE, &[word("el"), node(UNIT)], |v, c| {
-        (term(&v[0]) == (words::unit(words::DAY, 1), 0)).then(|| en::day_rel(c, 0))?
-    }),
-    rr("date_del_dia", DATE, &[word("del"), node(UNIT)], |v, c| {
-        (term(&v[0]) == (words::unit(words::DAY, 1), 0)).then(|| en::day_rel(c, 0))?
-    }),
+    rr("date_el_dia", DATE, &[word("el"), node(UNIT)], b_the_day),
+    rr("date_del_dia", DATE, &[word("del"), node(UNIT)], b_the_day),
     rr("date_el_dia_rel", DATE, &[word("el"), node(UNIT), node(RELW)], b_day_rel),
     rr(
         "date_day_this_month",
@@ -158,6 +154,19 @@ pub(crate) static RULES: &[Rule] = &[
     rr("period_el_weekend", PERIOD, &[word("el"), node(UNIT)], en::b_weekend),
     rr("period_the_unit", PERIOD, &[node(UNIT)], b_period_the),
     rr("period_same", PERIOD, &[word("mismo"), node(UNIT)], en::b_undefined),
+    rr(
+        "period_weekend_de_hol",
+        PERIOD,
+        &[word("fin"), word("de"), word("semana"), node(DE), node(HOL)],
+        en::b_holiday_weekend,
+    ),
+    rr(
+        "period_el_weekend_de_hol",
+        PERIOD,
+        &[word("el"), word("fin"), word("de"), word("semana"), node(DE), node(HOL)],
+        en::b_holiday_weekend,
+    ),
+    rr("period_finde_de_hol", PERIOD, &[word("finde"), node(DE), node(HOL)], en::b_holiday_weekend),
     rr("period_same_f", PERIOD, &[word("misma"), node(UNIT)], en::b_undefined),
     rr("period_ese", PERIOD, &[word("ese"), node(UNIT)], en::b_undefined),
     rr("period_esa", PERIOD, &[word("esa"), node(UNIT)], en::b_undefined),
@@ -237,6 +246,13 @@ pub(crate) static RULES: &[Rule] = &[
         (term(&v[1]).0 == words::unit(words::MONTH_U, 6)).then(|| b_nth_part_the_year(v, c))?
     }),
     rr("period_decade_of", PERIOD, &[word("decada"), node(DE), node(DIG)], b_decade_of),
+    rr("period_decenio_of", PERIOD, &[word("decenio"), node(DE), node(DIG)], b_decade_of),
+    rr("period_decade_of_tens", PERIOD, &[word("decada"), word("de"), word("los"), node(TENS)], b_years_tens),
+    rr("period_decade_of_digits", PERIOD, &[word("decada"), word("de"), word("los"), node(DIG)], b_years_tens),
+    rr("period_decade_del_tens", PERIOD, &[word("decada"), word("del"), node(TENS)], b_years_tens),
+    rr("period_decenio_of_tens", PERIOD, &[word("decenio"), word("de"), word("los"), node(TENS)], b_years_tens),
+    rr("period_decenio_of_digits", PERIOD, &[word("decenio"), word("de"), word("los"), node(DIG)], b_years_tens),
+    rr("period_decenio_del_tens", PERIOD, &[word("decenio"), word("del"), node(TENS)], b_years_tens),
     rr("period_years_tens", PERIOD, &[word("los"), word("años"), node(TENS)], b_years_tens),
     rr("period_years_digits", PERIOD, &[word("los"), word("años"), node(DIG)], b_years_tens),
     rr("period_anos_tens", PERIOD, &[word("los"), word("anos"), node(TENS)], b_years_tens),

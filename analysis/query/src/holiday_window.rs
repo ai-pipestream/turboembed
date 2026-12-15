@@ -1,0 +1,183 @@
+//! Holiday weekends in a query time window. A holiday weekend such as
+//! `labor day weekend` or `fin de semana del día del trabajo` is read by
+//! the grammar only when the window takes the words of the holiday's name
+//! that are no time triggers of their own: without them the grammar sees a
+//! bare `weekend`, the reference's own weekend. A weekend named by a day the
+//! grammar does not know as a holiday (`presidents day weekend`, `fin de
+//! semana del día de la madre`) is refused rather than read as the
+//! reference's weekend.
+
+/// The holiday names of the English grammar's holiday rules whose leading
+/// words are not time triggers, as query word tokens: the word tokenizer
+/// keeps a possessive in its word (`mother's`).
+const NAMES: &[&[&str]] = &[
+    &["labor", "day"],
+    &["labour", "day"],
+    &["memorial", "day"],
+    &["veterans", "day"],
+    &["independence", "day"],
+    &["earth", "day"],
+    &["freedom", "day"],
+    &["jubilee", "day"],
+    &["valentine's", "day"],
+    &["mother's", "day"],
+    &["father's", "day"],
+    &["black", "friday"],
+    &["good", "friday"],
+    &["new", "year"],
+    &["new", "years"],
+    &["new", "year's"],
+    &["new", "year", "day"],
+    &["new", "years", "day"],
+    &["new", "year's", "day"],
+    &["new", "years", "eve"],
+    &["new", "year's", "eve"],
+    &["saint", "patrick"],
+    &["st", "patrick"],
+    &["saint", "patrick's"],
+    &["st", "patrick's"],
+    &["patrick's", "day"],
+    &["saint", "patrick's", "day"],
+    &["st", "patrick's", "day"],
+    &["international", "workers", "day"],
+    &["international", "workers'", "day"],
+];
+
+/// The holiday names of the Spanish grammar's holiday rules and lexicon
+/// whose words are not all time triggers, unaccented: [`word_eq`] folds
+/// the accents.
+const SPANISH_NAMES: &[&[&str]] = &[
+    &["halloween"],
+    &["dia", "del", "trabajo"],
+    &["dia", "del", "trabajador"],
+    &["dia", "internacional", "de", "los", "trabajadores"],
+    &["dia", "de", "la", "independencia"],
+    &["dia", "de", "independencia"],
+    &["viernes", "negro"],
+    &["dia", "de", "la", "tierra"],
+    &["dia", "de", "san", "patricio"],
+    &["dia", "de", "san", "valentin"],
+    &["ano", "nuevo"],
+    &["dia", "de", "ano", "nuevo"],
+    &["viernes", "santo"],
+];
+
+/// Case-insensitive equality that reads a right single quotation mark as an
+/// apostrophe and a Spanish accented vowel or `ñ` as its plain letter.
+fn word_eq(token: &str, word: &str) -> bool {
+    let fold = |c: char| match c {
+        '\u{2019}' => '\'',
+        'á' | 'Á' => 'a',
+        'é' | 'É' => 'e',
+        'í' | 'Í' => 'i',
+        'ó' | 'Ó' => 'o',
+        'ú' | 'Ú' | 'ü' | 'Ü' => 'u',
+        'ñ' | 'Ñ' => 'n',
+        c => c.to_ascii_lowercase(),
+    };
+    token.chars().map(fold).eq(word.chars())
+}
+
+fn token<'a>(text: &'a str, starts: &[u32], ends: &[u32], i: usize) -> &'a str {
+    text.get(starts[i] as usize..ends[i] as usize).unwrap_or_default()
+}
+
+/// Whether the holiday name on tokens `first..end` is joined to a weekend:
+/// `labor day weekend`, `labor day 2025 weekend`, `the weekend of (next)
+/// labor day`, `fin de semana de año nuevo`, `finde del día del trabajo`.
+/// The new year of another calendar (`chinese new year`, `año nuevo
+/// chino`) is no holiday of the grammar's tables.
+fn joined_to_weekend(text: &str, starts: &[u32], ends: &[u32], first: usize, end: usize, spanish: bool) -> bool {
+    let is =
+        |i: usize, words: &[&str]| i < starts.len() && words.iter().any(|w| word_eq(token(text, starts, ends, i), w));
+    let before = |back: usize| first.checked_sub(back);
+    if spanish {
+        // `semana de <name>` alone is a week: the weekend is `finde` or
+        // the whole `fin de semana`.
+        let weekend =
+            |i: usize| is(i, &["finde"]) || (i >= 2 && is(i, &["semana"]) && is(i - 1, &["de"]) && is(i - 2, &["fin"]));
+        !is(end, &["chino", "lunar"])
+            && before(1).is_some_and(|i| is(i, &["de", "del"]))
+            && before(2).is_some_and(weekend)
+    } else {
+        let is_year = |i: usize| {
+            i < starts.len() && {
+                let t = token(text, starts, ends, i);
+                t.len() == 4 && t.bytes().all(|b| b.is_ascii_digit())
+            }
+        };
+        let after = if is_year(end) { end + 1 } else { end };
+        let of_at = if before(1).is_some_and(|i| is(i, &["next", "last"])) { before(2) } else { before(1) };
+        !before(1).is_some_and(|i| is(i, &["chinese", "lunar"]))
+            && (is(after, &["weekend"])
+                || of_at.is_some_and(|o| is(o, &["of"]) && o.checked_sub(1).is_some_and(|w| is(w, &["weekend"]))))
+    }
+}
+
+/// Whether token `k` is a word of a holiday name, English or with
+/// `spanish` Spanish, joined to a weekend by the tokens around it.
+pub(crate) fn in_holiday_weekend(text: &str, starts: &[u32], ends: &[u32], k: usize, spanish: bool) -> bool {
+    let names = if spanish { SPANISH_NAMES } else { NAMES };
+    names.iter().any(|name| {
+        (0..name.len()).any(|at| {
+            k.checked_sub(at).is_some_and(|first| {
+                let end = first + name.len();
+                end <= starts.len()
+                    && name.iter().enumerate().all(|(j, w)| word_eq(token(text, starts, ends, first + j), w))
+                    && joined_to_weekend(text, starts, ends, first, end, spanish)
+            })
+        })
+    })
+}
+
+/// Whether the weekend mention on bytes `start..end` is joined to a day it
+/// leaves out: `presidents day weekend` or `3 day weekend` in English, `fin
+/// de semana del día de la madre` in Spanish. The text names a day's
+/// weekend, not the reference's. A Spanish mention that already ends in a
+/// holiday's name (`fin de semana de halloween del día siguiente`) has its
+/// day and stays. So does an English mention that says which weekend it is
+/// (`best day this weekend`, `sunny day christmas weekend`), a bare
+/// `weekend` that only follows `day` across a comma or a full stop, and one
+/// after a `day` that a quantifier keeps from being a name (`open all day
+/// weekend`, `per day weekend rate`).
+pub(crate) fn weekend_of_day(text: &str, starts: &[u32], ends: &[u32], start: u32, end: u32) -> bool {
+    const QUANTIFIERS: &[&str] = &["all", "any", "each", "every", "per", "same"];
+    let k = starts.partition_point(|&s| s < start);
+    let after = starts.partition_point(|&s| s < end);
+    let is = |i: usize, w: &str| i < starts.len() && word_eq(token(text, starts, ends, i), w);
+    let bare = after > 0 && (is(after - 1, "semana") || is(after - 1, "finde"));
+    let after_day = k > 0
+        && starts.get(k) == Some(&start)
+        && is(k, "weekend")
+        && is(k - 1, "day")
+        && !(k > 1 && QUANTIFIERS.iter().any(|w| is(k - 2, w)))
+        && text[ends[k - 1] as usize..start as usize].trim().is_empty();
+    after_day || (bare && (is(after, "de") || is(after, "del")) && is(after + 1, "dia"))
+}
+
+/// Whether token `k` stays in a time window for the phrase around it: a
+/// clock's qualifier, or a word of a holiday name joined to a weekend. One
+/// call, so the window walk tests both on one line.
+pub(crate) fn in_phrase(text: &str, starts: &[u32], ends: &[u32], k: usize, spanish: bool) -> bool {
+    crate::clock_window::is_clock_qualifier_ctx(text, starts, ends, k, spanish)
+        || in_holiday_weekend(text, starts, ends, k, spanish)
+}
+
+/// Whether the mention of `grain` on bytes `start..end` is dropped for the
+/// weekend words around it: a weekend joined to a day it leaves out
+/// ([`weekend_of_day`]), or another mention that takes the `semana` of
+/// `fin de semana`.
+pub(crate) fn dropped_by_weekend(
+    grain: turbo_analysis_layers::TimeGrain,
+    text: &str,
+    starts: &[u32],
+    ends: &[u32],
+    start: u32,
+    end: u32,
+) -> bool {
+    if grain == turbo_analysis_layers::TimeGrain::Weekend {
+        weekend_of_day(text, starts, ends, start, end)
+    } else {
+        crate::lang_model::splits_weekend(text, starts, ends, start, end)
+    }
+}

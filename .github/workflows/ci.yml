@@ -44,20 +44,22 @@ env:
 # and macOS runners are the slowest to come, and no merge waits on them.
 # PRs run lint and tree checks plus tests selected by scripts/pr-tests.py.
 # The hourly run on main covers every CI lane.
-# TURBO_CI_MERGE reserves runners for merge_group lint, bench-throughput,
-# gate-tests and check. Without it they use TURBO_CI_LINUX, the pool for
-# hourly jobs and trusted PR tests. Both pools default to hosted Ubuntu
-# when unset. proto and backends-linux need Java, Python,
+# TURBO_CI_MERGE reserves runners for merge_group setup, lint,
+# bench-throughput, gate-tests and check. Without it setup stays hosted
+# and the other jobs use TURBO_CI_LINUX, the pool for hourly jobs.
+# PR tests, fuzz and features use hosted Ubuntu unless
+# TURBO_CI_PR selects a pool for same-repository pull requests.
+# proto and backends-linux need Java, Python,
 # a browser's libraries, the CUDA toolkit and clang 20: in the queue and the
 # hourly run they go to the runners named by TURBO_CI_LINUX_FULL, set once
 # those hosts run the image that carries them (.github/runner/README.md).
-# java-jni and static-parity (Docker), the short changes and shortcuts
-# jobs, pull request lint and proto, and fork pull requests stay hosted.
+# java-jni and static-parity (Docker), pull request lint and proto,
+# and fork pull requests stay hosted.
 jobs:
   # What this run may skip (docs/ci-shortcuts.md): lanes a queue run on an
   # already tested tree passed before.
   shortcuts:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || 'ubuntu-24.04' }}
     permissions:
       contents: read
       actions: read
@@ -68,6 +70,17 @@ jobs:
       reused_from: ${{ steps.decide.outputs.reused_from }}
     steps:
       - uses: actions/checkout@v7
+      - name: Provide the GitHub CLI on runners without it
+        if: github.event_name == 'merge_group'
+        run: |
+          if command -v gh >/dev/null; then exit 0; fi
+          dir=$(mktemp -d "$RUNNER_TEMP/gh.XXXXXXXX")
+          cd "$dir"
+          archive=gh_2.107.0_linux_amd64.tar.gz
+          curl -fsSL --retry 2 --max-time 45 -o "$archive" "https://github.com/cli/cli/releases/download/v2.107.0/$archive"
+          echo "3ff57ee1d323cf8ccb836f8fa4e59b9490aec0ebf596478e90f2ddd796bbb270  $archive" | sha256sum -c -
+          tar -xzf "$archive" --strip-components=2 "${archive%.tar.gz}/bin/gh"
+          echo "$dir" >> "$GITHUB_PATH"
       - name: what this run may skip
         id: decide
         env:
@@ -362,7 +375,7 @@ jobs:
     name: ${{ github.event_name == 'pull_request' && needs.changes.outputs.shards == '[1]' && 'changed crate tests' || format('test (shard {0}/4)', matrix.shard) }}
     needs: changes
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || needs.changes.outputs.ordinary == 'true'
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork != true) && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     strategy:
       fail-fast: false
       matrix:
@@ -425,7 +438,7 @@ jobs:
     name: test (turbo-fuzz)
     needs: changes
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo-fuzz')
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork != true) && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -443,7 +456,7 @@ jobs:
   features:
     needs: changes
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || needs.changes.outputs.features == 'true'
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork != true) && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     env:
       CORE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo') }}
       SERVER: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo-kserve') }}
@@ -587,7 +600,7 @@ jobs:
   # Windows CUDA watches crate manifests and build scripts under analysis/,
   # server/, bundle/ and trainer/. The hourly build runs all three lanes.
   changes:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || 'ubuntu-24.04' }}
     outputs:
       packages: ${{ steps.pr.outputs.packages }}
       shards: ${{ steps.pr.outputs.shards }}

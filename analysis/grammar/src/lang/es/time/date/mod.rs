@@ -11,6 +11,7 @@ use crate::lang::en::time::clock::dig_len;
 use crate::lang::en::time::date as en;
 use crate::lang::en::time::lexicon::{self as words, rel};
 use crate::lang::en::time::{emit_date, r, term, term_value, year_ref};
+use crate::time::clock::Meridiem;
 use crate::time::spec::{DateSpec, Point, Range, TimeOfDay, TimeValue, YearKind, YearRef};
 use crate::value::Value;
 
@@ -49,18 +50,25 @@ pub(super) fn reservation(parser: &Parser, id: u32, ctx: &Ctx<'_>, query: bool) 
                     return None;
                 }
                 // Give the range priority but leave a joined clock eligible
-                // to beat the generic duration on the same bytes (`17h`).
-                // An impossible last day still masks the whole datetime.
+                // to beat the generic duration on the same bytes (`17h`),
+                // and a clock that states its half of the day or a part of
+                // the day (`a las 5 de la tarde`) to read as a time of its
+                // own. An impossible last day still masks the whole datetime.
                 let clock = &chart.nodes[*chart.children(dt_id).last()? as usize];
                 let unit = clock.start as usize + 1;
                 let joined = clock.dim == super::CLOCK
                     && unit < clock.end as usize
                     && ctx.lexeme(unit).glued
                     && ctx.word(unit) == "h";
-                Some((ctx.lexeme(full.end - 1).end, joined))
+                let stated = match point.time {
+                    TimeOfDay::Clock(clock) => matches!(clock.meridiem, Meridiem::Am | Meridiem::Pm),
+                    TimeOfDay::Part(_) => true,
+                    _ => false,
+                };
+                Some((ctx.lexeme(full.end - 1).end, joined || stated))
             })
             .max()
-            .map(|(through, joined)| if joined && !impossible(right.date) { end } else { through });
+            .map(|(through, eligible)| if eligible && !impossible(right.date) { end } else { through });
         return attached.or_else(|| (impossible(left.date) || impossible(right.date)).then_some(end));
     }
     if node.dim != DATE && !(query && node.dim == super::DT) {
@@ -107,6 +115,12 @@ fn range_parts(parser: &Parser, id: u32) -> Option<[(u32, Point); 2]> {
     }
     let (start, end) = calendar_days(parser.times().get(&node.value))?;
     let kids = chart.children(id);
+    // `a partir de` keeps its `de` or `del` as the range's first child,
+    // ahead of the first endpoint.
+    let kids = match kids.split_first() {
+        Some((&de, rest)) if chart.nodes[de as usize].dim == DE => rest,
+        _ => kids,
+    };
     let first = *kids.first()?;
     let left = &chart.nodes[first as usize];
     let second = if left.dim == MDAY {

@@ -7,7 +7,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use turbo_zoo::{Acceptances, Index, LicenceClass, Mirror, Policy, Sha256, Sha512, Transport, Url, UserId, Zoo};
+use turbo_zoo::{
+    Acceptances, Index, LicenceClass, Mirror, Policy, Sha256, Sha512, Sources, Transport, Url, UserId, Zoo,
+};
 
 const TEXT: &[u8] = b"hello hello hello\n";
 const OTHER: &[u8] = b"hello hello HELLO\n";
@@ -123,7 +125,53 @@ fn a_second_location_serving_other_bytes_is_refused_and_nothing_is_kept() {
     let e = got.unwrap_err();
     assert!(e.contains(&format!("{FIRST}: connection refused")), "{e}");
     assert!(e.contains(SECOND) && e.contains("SHA-256"), "{e}");
+    assert_eq!(e.matches(FIRST).count(), 1, "{e}");
+    assert_eq!(e.matches(SECOND).count(), 1, "{e}");
     assert!(!kept);
+}
+
+#[test]
+fn when_every_location_fails_each_address_is_named_once_and_the_first_at_the_front() {
+    let direct = Hosts::new(&[]);
+    let index = permissive(&also(&[SECOND, THIRD]));
+    let artifact = index.get("hello").unwrap();
+    assert_eq!(
+        direct.get_file(artifact, &artifact.files[0]).unwrap_err(),
+        format!("{FIRST}: connection refused; {SECOND}: connection refused; {THIRD}: connection refused")
+    );
+    let hosts = Hosts::new(&[]);
+    let (got, kept) = fetch("every-location", permissive(&also(&[SECOND, THIRD])), &hosts);
+    assert_eq!(
+        got.unwrap_err(),
+        format!("GET {FIRST}: connection refused; {SECOND}: connection refused; {THIRD}: connection refused")
+    );
+    assert!(!kept);
+    assert_eq!(hosts.asked(), [FIRST, SECOND, THIRD]);
+}
+
+#[test]
+fn a_source_lists_own_error_names_every_location_once() {
+    let sources = Sources::new().then("only", Hosts::new(&[]));
+    let index = permissive(&also(&[SECOND]));
+    let artifact = index.get("hello").unwrap();
+    assert_eq!(
+        sources.get_file(artifact, &artifact.files[0]).unwrap_err(),
+        format!("only: {FIRST}: connection refused; {SECOND}: connection refused")
+    );
+}
+
+#[test]
+fn through_a_mirror_each_indexed_address_is_named_once_when_every_location_fails() {
+    let direct = Mirror::new("https://mirror.example.org/zoo", Hosts::new(&[])).unwrap();
+    let index = permissive(&also(&[SECOND]));
+    let artifact = index.get("hello").unwrap();
+    assert_eq!(
+        direct.get_file(artifact, &artifact.files[0]).unwrap_err(),
+        format!("{FIRST}: connection refused; {SECOND}: connection refused")
+    );
+    let mirror = Mirror::new("https://mirror.example.org/zoo", Hosts::new(&[])).unwrap();
+    let (got, _) = fetch("mirror-once", permissive(&also(&[SECOND])), &mirror);
+    assert_eq!(got.unwrap_err(), format!("GET {FIRST}: connection refused; {SECOND}: connection refused"));
 }
 
 #[test]
@@ -203,4 +251,21 @@ fn a_location_listed_twice_or_malformed_fails_to_load() {
         let e = Index::parse(index_json("Apache-2.0", "CLASS_PERMISSIVE", "", &list).as_bytes()).unwrap_err();
         assert!(e.to_string().contains(why), "{list}: {e}");
     }
+}
+
+/// A read whose own words open with the address it was asked for.
+struct Naming;
+
+impl Transport for Naming {
+    fn get(&self, url: &Url, _size: u64) -> Result<Vec<u8>, String> {
+        Err(format!("{url}: the registry answered 500"))
+    }
+}
+
+#[test]
+fn a_single_location_failure_keeps_the_reads_own_words_whole() {
+    // Only a joined multi-location error has its leading address taken
+    // off; a single read's text is wrapped as it is.
+    let (got, _) = fetch("single-naming", permissive(""), &Naming);
+    assert_eq!(got.unwrap_err(), format!("GET {FIRST}: {FIRST}: the registry answered 500"));
 }
