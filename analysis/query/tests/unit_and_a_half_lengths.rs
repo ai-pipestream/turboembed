@@ -250,3 +250,20 @@ fn a_dutch_quantity_cannot_take_the_first_part_of_a_duration() {
         &[("een maand en een half", "1,5 maanden")],
     );
 }
+
+#[test]
+fn a_fraction_in_the_next_phrase_keeps_the_calendar_range() {
+    let local = |s| Some(turbo_query::DateTime::parse(s).unwrap().local_seconds());
+    let this_week = (local("2026-07-13T00:00"), local("2026-07-20T00:00"));
+    let last_week = (local("2026-07-06T00:00"), local("2026-07-13T00:00"));
+    for (language, query, surface, (start, end)) in [
+        ("es", "esta semana y media docena de informes", "esta semana", this_week),
+        ("es", "informes de esta semana y medio ambiente", "esta semana", this_week),
+        ("en", "sales last week and half a dozen refunds", "last week", last_week),
+        ("en", "last week and half of this week", "last week", last_week),
+        ("en", "last week and half of this week", "this week", this_week),
+    ] {
+        let (filters, _) = rows(&analyzer(language), query);
+        assert!(filters.contains(&(surface.into(), QueryComparisonOp::Range, start, end)), "{query}: {filters:?}");
+    }
+}
