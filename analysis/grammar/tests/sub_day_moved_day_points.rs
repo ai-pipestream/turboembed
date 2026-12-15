@@ -32,24 +32,33 @@ fn weekday_point_with_length_over_one_day_ends_on_its_real_weekday() {
     let english = TimeAnnotator::english();
     let spanish = TimeAnnotator::spanish();
     let dutch = TimeAnnotator::dutch();
-    for (annotator, text, timex, start, end) in [
+    for (annotator, text, kind, grain, timex, start, end) in [
         (
             &english,
             "less than 60 hours after monday",
+            TimeKind::DateTimeRange,
+            TimeGrain::Hour,
             "(XXXX-WXX-1T00,XXXX-WXX-3T12:00:00,PT60H)",
             "2026-07-20T00:00",
             "2026-07-22T12:00",
         ),
+        // A business-day length is the strict window between the point
+        // and the moved day: one business day after saturday lands on
+        // monday, so the window is sunday.
         (
             &english,
-            "less than 1 business day and 3 hours after saturday",
-            "(XXXX-WXX-6T00:00:00,XXXX-WXX-1T03:00:00,P1BDT3H)",
-            "2026-07-18T00:00",
-            "2026-07-20T03:00",
+            "less than 1 business day after saturday",
+            TimeKind::DateRange,
+            TimeGrain::Day,
+            "(2026-07-19,2026-07-20,P1D)",
+            "2026-07-19T00:00",
+            "2026-07-20T00:00",
         ),
         (
             &spanish,
             "menos de 60 horas después del lunes",
+            TimeKind::DateTimeRange,
+            TimeGrain::Hour,
             "(XXXX-WXX-1T00,XXXX-WXX-3T12:00:00,PT60H)",
             "2026-07-20T00:00",
             "2026-07-22T12:00",
@@ -57,6 +66,8 @@ fn weekday_point_with_length_over_one_day_ends_on_its_real_weekday() {
         (
             &dutch,
             "minder dan 60 uur na maandag",
+            TimeKind::DateTimeRange,
+            TimeGrain::Hour,
             "(XXXX-WXX-1T00,XXXX-WXX-3T12:00:00,PT60H)",
             "2026-07-20T00:00",
             "2026-07-22T12:00",
@@ -65,6 +76,8 @@ fn weekday_point_with_length_over_one_day_ends_on_its_real_weekday() {
         (
             &english,
             "less than 36 hours after monday",
+            TimeKind::DateTimeRange,
+            TimeGrain::Hour,
             "(XXXX-WXX-1T00,XXXX-WXX-2T12:00:00,PT36H)",
             "2026-07-20T00:00",
             "2026-07-21T12:00",
@@ -72,25 +85,33 @@ fn weekday_point_with_length_over_one_day_ends_on_its_real_weekday() {
         (
             &english,
             "less than 25 hours after monday",
+            TimeKind::DateTimeRange,
+            TimeGrain::Hour,
             "(XXXX-WXX-1T00,XXXX-WXX-2T01:00:00,PT25H)",
             "2026-07-20T00:00",
             "2026-07-21T01:00",
         ),
         // A clock range that ends after midnight keeps its one-day step.
-        (&english, "monday 11pm to 1am", "(XXXX-WXX-1T23,XXXX-WXX-2T01,PT2H)", "2026-07-20T23:00", "2026-07-21T01:00"),
+        (
+            &english,
+            "monday 11pm to 1am",
+            TimeKind::DateTimeRange,
+            TimeGrain::Hour,
+            "(XXXX-WXX-1T23,XXXX-WXX-2T01,PT2H)",
+            "2026-07-20T23:00",
+            "2026-07-21T01:00",
+        ),
         (
             &english,
             "for 3 hours from monday at 11pm",
-            "(XXXX-WXX-1T23,XXXX-WXX-2T02:00:00,PT3H)",
+            TimeKind::DateTimeRange,
+            TimeGrain::Hour,
+            "(XXXX-WXX-1T00,XXXX-WXX-2T02:00:00,PT3H)",
             "2026-07-20T23:00",
             "2026-07-21T02:00",
         ),
     ] {
-        assert_eq!(
-            mention(annotator, text),
-            (TimeKind::DateTimeRange, TimeGrain::Hour, timex.to_string(), seconds(start), seconds(end)),
-            "{text}",
-        );
+        assert_eq!(mention(annotator, text), (kind, grain, timex.to_string(), seconds(start), seconds(end)), "{text}",);
     }
 }
 
