@@ -183,7 +183,7 @@ fn no_less_than_a_move_in_business_days_keeps_its_negation() {
         &[
             ("no less than 3 business days after christmas", Gte, Some("2026-12-30T00:00"), None),
             ("not less than 3 business days after christmas", Gte, Some("2026-12-30T00:00"), None),
-            ("no less than 3 business days before christmas", Lt, None, Some("2026-12-22T00:00")),
+            ("no less than 3 business days before christmas", Lt, None, Some("2026-12-23T00:00")),
         ],
     );
 }
