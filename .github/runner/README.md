@@ -30,11 +30,15 @@ Verify the online labels again after a job finishes.
     gh api repos/{owner}/{repo}/actions/runners --jq '.runners[] | [.name,.status,[.labels[].name]]'
     gh variable set TURBO_CI_MERGE --body '["self-hosted", "turbo-merge"]'
 
-Only merge groups use `TURBO_CI_MERGE` for `lint`, `bench-throughput`,
-`gate-tests` and `check`. To restore shared capacity, delete that variable
-before restoring the runner labels. The queue then uses `TURBO_CI_LINUX`,
-or hosted Ubuntu if both variables are unset. A configured label with no
-online runners makes jobs wait.
+Only merge groups use `TURBO_CI_MERGE`. The pool runs `changes`, `shortcuts`,
+`lint`, `bench-throughput`, `gate-tests` and `check`. The image includes
+`gh` for `shortcuts`. On an x86-64 runner without it, the job downloads
+the CLI and verifies its SHA-256 digest before use.
+
+To restore shared capacity, delete the variable before restoring the
+runner labels. The setup jobs return to hosted Ubuntu. The other four
+jobs use `TURBO_CI_LINUX` or hosted Ubuntu if both variables are unset.
+A configured label with no online runners makes jobs wait.
 
 ## Runners with extra build tools
 
