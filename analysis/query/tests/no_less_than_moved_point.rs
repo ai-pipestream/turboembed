@@ -187,3 +187,17 @@ fn no_less_than_a_move_in_business_days_keeps_its_negation() {
         ],
     );
 }
+
+/// A line break between the negation and `less` still joins them into the
+/// one bound, as it does between the other words of the phrase.
+#[test]
+fn a_line_break_after_the_negation_keeps_the_whole_bound() {
+    use QueryComparisonOp::Gte;
+    check(
+        &["en"],
+        &[
+            ("no\nless than 3 days after christmas", Gte, Some("2026-12-28T00:00"), None),
+            ("not\nless than 3 days after christmas", Gte, Some("2026-12-28T00:00"), None),
+        ],
+    );
+}
