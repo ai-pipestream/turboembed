@@ -7,6 +7,7 @@ pub mod clock;
 pub(crate) mod comparison;
 pub mod duration;
 pub(crate) mod iso;
+pub(crate) mod range_tail;
 pub mod resolve;
 pub mod spec;
 pub mod timex;

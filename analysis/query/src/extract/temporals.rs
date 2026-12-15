@@ -6,12 +6,14 @@ use turbo_analysis_layers::{
     DAY_SECONDS, Money, Origin, Portion, Quantities, Relation, Temporals, TimeGrain, TimeKind, TimeMention, Times,
     Tokens,
 };
+use turbo_grammar::time::zone::{self, Region};
 use turbo_grammar::{GRAMMAR_MONEY, GRAMMAR_PERCENTS};
 
 use super::{ES_TIMES, NL_TIMES, evidence_for, select_non_overlapping, source_span_and_surface};
 use crate::model::{FilterKind, QueryFilter, TemporalFilter, point_end_from_grain, resolve_temporal_value_range};
 use crate::one_pass_filters::source_word_spans;
 use crate::one_pass_temporal::{existing_temporal_op, is_unanchored, negate_temporal};
+use crate::one_pass_types::QueryComparisonOp;
 
 fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
     let span_len = span.end.saturating_sub(span.start);
@@ -38,6 +40,45 @@ fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
         }
     }
     false
+}
+
+/// One language can read the digits of `el 15-20` as a clock range even
+/// when the Spanish grammar leaves them alone. Check the source before a
+/// leading cue such as `desde` can extend that candidate into a bound.
+fn spanish_day_numbers(src: &str, span: Span) -> bool {
+    let surface = &src[span.range()];
+    let Some(first) = surface.find(|c: char| c.is_ascii_digit()) else { return false };
+    let Some((left, right)) = surface[first..].split_once(turbo_unicode::props::dash) else { return false };
+    let horizontal = |c: char| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32);
+    let digits = |s: &str| (1..=2).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
+    if !digits(left.trim_end_matches(horizontal)) || !digits(right.trim_start_matches(horizontal)) {
+        return false;
+    }
+
+    let boundary =
+        |c: char| !c.is_alphanumeric() && c != '_' && !turbo_unicode::category::general_category(c).is_mark();
+    let prefix = &src[..span.start as usize + first];
+    let before = prefix.trim_end_matches(horizontal);
+    if before.len() == prefix.len() {
+        return false;
+    }
+    let article = before.rsplit(boundary).next().unwrap_or_default();
+    if !["el", "los", "al", "del"].iter().any(|word| article.eq_ignore_ascii_case(word)) {
+        return false;
+    }
+
+    // A zone or unit can sit outside the clock span, as in `el 15-20 CET`.
+    let suffix = src[span.end as usize..].trim_start_matches(horizontal);
+    let unit = suffix.split(boundary).next().unwrap_or_default();
+    if unit.starts_with(|c: char| c.is_alphabetic()) && crate::spanish_clock::hour_unit(unit) {
+        return false;
+    }
+    let Some(found) = zone::at(suffix, 0, Region::Unspecified) else { return true };
+    let name = &suffix[found.start..found.end];
+    // Without a region, require capitals for ambiguous abbreviations.
+    // In particular, lowercase pt after a number can mean points.
+    (found.zone == zone::Zone::Unresolved && !name.bytes().all(|b| b.is_ascii_uppercase()))
+        || suffix[..found.end].chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32))
 }
 
 pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
@@ -105,6 +146,9 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                     continue;
                 }
                 let (span, surface) = source_span_and_surface(doc, view, raw_span);
+                if m.kind == TimeKind::TimeRange && spanish_day_numbers(doc.source(), span) {
+                    continue;
+                }
                 if is_subspan_of_money_or_quantity(doc, span) {
                     continue;
                 }
@@ -156,7 +200,13 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                 // as the bare year inside "30 de febrero de 2026".
                 // The same applies to a Spanish datetime. Its year and
                 // clock can each have a reading in another time layer.
-                if m.kind != TimeKind::Date && !(time_key.name == ES_TIMES && dated) && is_unanchored(&filter) {
+                // An empty relative comparison masks the numeric reading
+                // inside it, such as "0 days ago" in "less than 0 days ago".
+                if m.kind != TimeKind::Date
+                    && !(time_key.name == ES_TIMES && dated)
+                    && !strict_window(&filter)
+                    && is_unanchored(&filter)
+                {
                     continue;
                 }
                 candidates.push((
@@ -168,18 +218,32 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
     }
 
     let mut filters = select_non_overlapping(candidates);
-    filters.retain(|f| !matches!(&f.kind, FilterKind::Temporal(t) if is_unanchored(t)));
+    // An unresolved strict window still masks nested quantity readings
+    // until the caller has selected quantities.
+    filters.retain(|f| !matches!(&f.kind, FilterKind::Temporal(t) if is_unanchored(t) && !strict_window(t)));
     negate_one_sided_bounds(doc, &mut filters);
     filters
 }
 
+fn strict_window(t: &TemporalFilter) -> bool {
+    if t.kind == TimeKind::DateRange && t.modifier.relation == Relation::Less {
+        return true;
+    }
+    t.origin == Origin::Relative
+        && !t.value_text.is_empty()
+        && matches!(t.kind, TimeKind::DateRange | TimeKind::DateTimeRange)
+        && matches!(t.modifier.relation, Relation::Before | Relation::After)
+}
+
+/// The comparison a `no` or `not` before this filter can flip: a
+/// one-sided bound, or a window between a moved point and now.
+fn negatable(t: &TemporalFilter) -> Option<QueryComparisonOp> {
+    let op = existing_temporal_op(t)?;
+    (t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some() || op == QueryComparisonOp::Range).then_some(op)
+}
+
 fn negate_one_sided_bounds(doc: &Document, filters: &mut [QueryFilter]) {
-    if !filters.iter().any(|f| {
-        matches!(
-            &f.kind,
-            FilterKind::Temporal(t) if t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some()
-        )
-    }) {
+    if !filters.iter().any(|f| matches!(&f.kind, FilterKind::Temporal(t) if negatable(t).is_some())) {
         return;
     }
     let src = doc.source();
@@ -190,9 +254,7 @@ fn negate_one_sided_bounds(doc: &Document, filters: &mut [QueryFilter]) {
             prev_end = prev_end.max(filter.span.end);
             continue;
         };
-        if t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some()
-            && let Some(op) = existing_temporal_op(t)
-        {
+        if let Some(op) = negatable(t) {
             let (span, _, negated) = negate_temporal(src, &toks, filter.span, op, t.clone());
             if span != filter.span && span.start >= prev_end {
                 filter.span = span;
@@ -224,6 +286,8 @@ fn negate_one_sided_bounds(doc: &Document, filters: &mut [QueryFilter]) {
 /// An `Until` bound takes its own instant in only at a clock (`<= 3pm`).
 /// Elsewhere it is the exclusive end of what it names: `<= 2016` ends
 /// before 2017, `<= tonight` and `<= tomorrow` before the next midnight.
+/// An `after` window that the grammar ends at now (`less than 3 hours
+/// ago`) takes now in.
 pub(super) fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, bool, bool) {
     let night = |b: i64| {
         if m.grain == TimeGrain::PartOfDay && b.rem_euclid(DAY_SECONDS) == DAY_SECONDS - 1 { b + 1 } else { b }
@@ -242,7 +306,8 @@ pub(super) fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, b
     };
     // A clock, `now` or a clock moved by days; not the start of a period.
     let at_a_clock = after_an_instant(m) && m.modifier.portion != Portion::Start;
-    (start, end, start_inclusive, m.modifier.relation == Relation::Until && at_a_clock)
+    let up_to_now = m.modifier.relation == Relation::After && m.start.is_some() && m.end.is_some();
+    (start, end, start_inclusive, at_a_clock && (m.modifier.relation == Relation::Until || up_to_now))
 }
 
 /// Whether an `after` row is bound at an instant, which `after` leaves

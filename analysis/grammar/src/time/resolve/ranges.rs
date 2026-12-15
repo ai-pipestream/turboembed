@@ -12,6 +12,7 @@ use super::dates::{Choice, DateTimex, Dated, dates, plus, relative};
 use super::points::{at, point_timex, shift};
 use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
+mod toward;
 mod yearless;
 
 pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Resolved> {
@@ -20,6 +21,7 @@ pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Re
         Range::For { start, length } => for_length(&start, &length, now)?,
         Range::Next { length, align } => next(&length, align, now)?,
         Range::Within { length } => within(&length, now)?,
+        Range::Toward { point, length } => toward::resolve(&point, &length, now)?,
     };
     let mut resolved = finish(kind, grain, modifier, &ms);
     // A day range with no year on either bound counts in the
@@ -447,16 +449,7 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
             Some((TimeKind::DateTimeRange, grain, out))
         }
         (date, TimeOfDay::None) if date.is_day() => {
-            // A day the text gives no year for counts in the reference's
-            // year: `2 weeks starting May 20th`.
-            let date = match date {
-                DateSpec::Cal { year: YearRef::Any, month, day, weekday } if month > 0 => {
-                    DateSpec::Cal { year: YearRef::Rel(0), month, day, weekday }
-                }
-                d => d,
-            };
-            let choice = dates(date, now)?;
-            let s = choice.future.span?.0;
+            let s = window_day(date, now)?;
             let e = window_end(s, length)?;
             if e < s {
                 return None;
@@ -467,6 +460,18 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
         }
         _ => None,
     }
+}
+
+/// The day a window from `date` opens on. A day the text gives no year
+/// for counts in the reference's year: `2 weeks starting May 20th`.
+fn window_day(date: DateSpec, now: DateTime) -> Option<Date> {
+    let date = match date {
+        DateSpec::Cal { year: YearRef::Any, month, day, weekday } if month > 0 => {
+            DateSpec::Cal { year: YearRef::Rel(0), month, day, weekday }
+        }
+        d => d,
+    };
+    dates(date, now)?.future.span.map(|(s, _)| s)
 }
 
 /// Working days from `from`, `n` of them forward or back, skipping

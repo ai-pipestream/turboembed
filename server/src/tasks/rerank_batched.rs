@@ -1,11 +1,11 @@
 //! One forward pass over the pairs of several rerank ModelInfer calls
 //! (docs/grpc.md, Request batching): the calls' pairs are written back to
-//! back, scored once, and each call answers with its own scores and its
-//! own query token counts.
+//! back, scored once, and each call answers with its own scores, its own
+//! query token counts and the tokens its own pairs gave the model.
 
 use turbo::turbo_text_pair;
 
-use super::rerank::{check_query_tokens, rerank_request, scores_response};
+use super::rerank::{check_query_tokens, pair_tokens, rerank_request, scores_response};
 use crate::api::{Failure, Result, TURBO_E_INTERNAL};
 use crate::kserve::respond;
 use crate::proto::{ModelInferRequest, ModelInferResponse};
@@ -34,6 +34,9 @@ pub(crate) fn rerank_members(
     let tok = crate::otel::SpanParent::open_all(parents, "tokenization");
     slot.session.write_pairs(&pairs, &opts)?;
     let query = check_query_tokens(&slot.session.row_tokens(pairs.len())?, pairs.len())?;
+    let counts = slot.session.pair_tokens(pairs.len())?;
+    // One count per pair, checked before each call sums its own span.
+    pair_tokens(&counts, pairs.len())?;
     drop(tok);
     let mut exec = crate::otel::SpanParent::open_all(parents, "device_execution");
     for span in &mut exec {
@@ -51,7 +54,8 @@ pub(crate) fn rerank_members(
         .zip(spans)
         .map(|(req, span)| {
             let (info, data) = respond::rows_of(&info, &data, span.clone())?;
-            scores_response(served, loaded, req.id.clone(), &info, &query[span], data)
+            let tokens = pair_tokens(&counts[span.clone()], span.len())?;
+            scores_response(served, loaded, req.id.clone(), &info, &query[span], tokens, data)
         })
         .collect();
     drop(enc);

@@ -215,12 +215,14 @@ async fn relative_comparisons_keep_bounds_and_utf16_offsets() {
     .unwrap();
     let mut client = AnalysisServiceClient::connect(format!("http://{}", server.local_addr())).await.unwrap();
     let july_10 = 1_783_641_600;
-    let july_11 = july_10 + 86_400;
+    let july_12 = july_10 + 2 * 86_400;
+    let july_14 = july_10 + 4 * 86_400;
+    let july_15 = july_10 + 5 * 86_400;
     let july_18 = july_10 + 8 * 86_400;
     for (lang, phrase, value, op, start, end, ms) in [
         ("en", "more than 4 days ago", "4 days", "lt", None, Some(july_10), None),
-        ("en", "less than 3 days ago", "3 days", "gte", Some(july_11), None, None),
-        ("en", "less than 4 days later", "4 days", "lt", None, Some(july_18), None),
+        ("en", "less than 3 days ago", "3 days", "range", Some(july_12), Some(july_15), Some(259_200_000)),
+        ("en", "less than 4 days later", "4 days", "range", Some(july_14), Some(july_18), Some(345_600_000)),
         ("en", "in more than 3 days", "3 days", "gte", Some(july_18), None, None),
         ("es", "hace más de 4 días", "4 días", "lt", None, Some(july_10), None),
         ("en", "3 days or more", "3 days", "gte", None, None, Some(259_200_000)),
