@@ -162,13 +162,32 @@ pub(super) fn b_period_next(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_period_rel(&[NEXT, v[0]], c)
 }
 
-/// `el año`, `la semana`: the reference's own, a year, month or week.
-pub(super) fn b_period_the(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let unit = v.last()?;
-    if !matches!(en::unit_grain(unit)?, TimeGrain::Year | TimeGrain::Month | TimeGrain::Week) {
+fn reference_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if !matches!(en::unit_grain(v.first()?)?, TimeGrain::Year | TimeGrain::Month | TimeGrain::Week) {
         return None;
     }
-    en::b_period_the(&[*unit], c)
+    en::b_period_the(v, c)
+}
+
+/// In `la semana de mañana`, tomorrow may fall in another week.
+/// Leave the date or name after `de` or `del` to its own rule.
+pub(super) fn b_period_the(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if c.after().is_some_and(|a| matches!(c.word(a), "de" | "del") && c.joins_previous(a)) {
+        return None;
+    }
+    reference_period(v, c)
+}
+
+/// `la semana de hoy`, `el mes de hoy`, `el año de hoy` name the current
+/// period. In `de hoy al viernes`, the range begins today.
+pub(super) fn b_period_the_of_today(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if !matches!(c.word(c.before()?), "el" | "la" | "del")
+        || !c.joins_previous(c.start)
+        || c.after().is_some_and(|a| matches!(c.word(a), "a" | "al" | "hasta" | "-" | "~") && c.joins_previous(a))
+    {
+        return None;
+    }
+    reference_period(v, c)
 }
 
 /// `el día anterior`, `el día siguiente`.

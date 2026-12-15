@@ -153,6 +153,7 @@ pub(crate) static RULES: &[Rule] = &[
     rr("period_weekend", PERIOD, &[node(UNIT)], en::b_weekend),
     rr("period_el_weekend", PERIOD, &[word("el"), node(UNIT)], en::b_weekend),
     rr("period_the_unit", PERIOD, &[node(UNIT)], b_period_the),
+    rr("period_the_unit_de_hoy", PERIOD, &[node(UNIT), word("de"), word("hoy")], b_period_the_of_today),
     rr("period_same", PERIOD, &[word("mismo"), node(UNIT)], en::b_undefined),
     rr(
         "period_weekend_de_hol",
