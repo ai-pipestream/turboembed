@@ -151,7 +151,14 @@ What the rules read, by kind:
   hundred`, `13 lakh`, `4 thousand 3 hundred and 21`), a decimal numeral
   too (`1,674.5 million`, `2.12 hundred`). Suffixes after the digits,
   glued or not: `k` and `K`, `M` and `MM`, `mil`, `G`, `b` and `B`, `T`.
-  A lowercase `m` or `mm` is a length, not a million.
+  A lowercase `m` or `mm` is a length, not a million. A `G` glued to a
+  number below 10 is a mobile network generation and reads no number
+  (`5G`, `4G`, `2.5G`, `5G-ready`), unless a currency sign stands beside
+  it, directly or past a glued hyphen (`$5G`, `5G€`, `5G-€`). A sign that
+  opens the next amount does not count (`5G $50`), nor does a currency
+  word or code: `5G euros`, `EUR 5G` and `5G USD` read no number. A spaced `5 G` and a glued `10G` stay billions, and `k`, `K`
+  and `M` keep their glued scale (`100K`, `5M`). The rule holds in every
+  number grammar with a `G` suffix (en, es, nl, it, pt).
 - Dozens: `a dozen`, `three dozens`, `3 dzs`, `half a dozen` (6).
 - Negatives: `minus` or `negative` before a number, and `-` or U+2212
   before a digit number when the sign starts the text, follows whitespace
