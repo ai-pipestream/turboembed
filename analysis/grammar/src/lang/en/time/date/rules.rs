@@ -19,8 +19,10 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("year_pairs", YEAR, &[node(INT), node(INT)], b_year_pairs),
     // Days of the month.
     rr("mday_digits", MDAY, &[node(DIG)], b_mday_digits),
-    rr("mday_ordinal", MDAY, &[node(ORD)], b_mday_ordinal),
-    rr("mday_suffix", MDAY, &[node(DIG), glued(ORD_SUFFIX)], b_mday_suffix),
+    rr("mday_ordinal", MDAY, &[node(ORD)], |v, c| (!heads_en_period(c)).then(|| b_mday_ordinal(v, c))?),
+    rr("mday_suffix", MDAY, &[node(DIG), glued(ORD_SUFFIX)], |v, c| {
+        (!heads_en_period(c)).then(|| b_mday_suffix(v, c))?
+    }),
     rr("mday_spelled", MDAY, &[node(INT)], b_mday_spelled),
     // A month and a day.
     rr("md_month_day", MD, &[node(MONTH), opt_word("."), opt_word(","), opt_word("the"), node(MDAY)], b_md_month_day),
@@ -239,6 +241,8 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         &[word("the"), node(ORD), node(UNIT), word("of"), word("the"), word("year")],
         b_nth_quarter_the_year,
     ),
+    rr("period_the_nth_quarter_alone", PERIOD, &[word("the"), node(ORD), node(UNIT)], b_the_nth_quarter),
+    rr("period_the_nth_quarter_year", PERIOD, &[word("the"), node(ORD), node(UNIT), node(PERIOD)], b_nth_quarter_of),
     rr("period_years_quarter", PERIOD, &[node(PERIOD), word("'"), word("s"), node(ORD), node(UNIT)], b_years_quarter),
     rr(
         "period_years_quarter_curly",
@@ -256,6 +260,7 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("period_decade_word", PERIOD, &[node(DECADEW)], b_decade_word),
     rr("period_century_decade", PERIOD, &[node(INT), node(DECADEW)], b_century_decade),
     rr("period_century", PERIOD, &[node(ORD), opt_word("-"), word("century")], b_century),
+    rr("period_the_century", PERIOD, &[word("the"), node(ORD), opt_word("-"), word("century")], b_century),
     rr("period_season", PERIOD, &[node(SEASON)], b_season),
     rr("period_rel_season", PERIOD, &[node(RELW), node(SEASON)], b_rel_season),
     rr("period_season_year", PERIOD, &[node(SEASON), opt_word("of"), node(YEAR)], b_season_year),

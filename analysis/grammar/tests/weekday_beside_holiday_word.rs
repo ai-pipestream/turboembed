@@ -1,0 +1,132 @@
+//! A weekday beside a word that could name a holiday with it keeps its
+//! own reading when the two are not one name: across a dash with a space
+//! on either side (`all good - friday works`) or across a paragraph break
+//! (`viernes`, a blank line, `Negro: color`). A hyphen glued on both
+//! sides (`good-friday`), a space and a single line break still make the
+//! name. Read on Tuesday 2026-07-14.
+
+use turbo_analysis::{Layer, ViewId};
+use turbo_analysis_layers::DateTime;
+use turbo_grammar::TimeAnnotator;
+
+/// Each mention's text and TIMEX value.
+fn mentions(annotator: &TimeAnnotator, text: &str) -> Vec<(String, String)> {
+    let reference = DateTime::parse("2026-07-14T12:00:00").unwrap();
+    let times = annotator.find(text, ViewId::SOURCE, Some(reference));
+    assert_eq!(times.check(), Ok(()), "{text}");
+    times.spans.iter().map(|(ix, span)| (text[span.range()].to_owned(), times.get(ix).timex.to_string())).collect()
+}
+
+fn check(annotator: &TimeAnnotator, rows: &[(&str, &[(&str, &str)])]) {
+    let mut misses = Vec::new();
+    for (text, want) in rows {
+        let got = mentions(annotator, text);
+        let want: Vec<(String, String)> = want.iter().map(|(s, t)| ((*s).to_owned(), (*t).to_owned())).collect();
+        if got != want {
+            misses.push(format!("{text:?}: got {got:?}, want {want:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+const FRIDAY: &[(&str, &str)] = &[("friday", "XXXX-WXX-5")];
+const VIERNES: &[(&str, &str)] = &[("viernes", "XXXX-WXX-5")];
+
+#[test]
+fn an_english_weekday_after_a_spaced_dash_is_a_weekday() {
+    check(
+        &TimeAnnotator::english(),
+        &[
+            ("all good - friday works", FRIDAY),
+            ("black - friday", FRIDAY),
+            ("on good - friday we rest", FRIDAY),
+            // A space on one side is enough.
+            ("good -friday", FRIDAY),
+            ("good- friday", FRIDAY),
+            // A hyphen with no word before it names nothing.
+            ("-friday", FRIDAY),
+            ("good - friday 10 july", &[("friday 10 july", "XXXX-07-10")]),
+            ("black -friday 10 july", &[("friday 10 july", "XXXX-07-10")]),
+            ("black- friday 10 july", &[("friday 10 july", "XXXX-07-10")]),
+            ("screen went black - friday 10 july we fixed it", &[("friday 10 july", "XXXX-07-10")]),
+        ],
+    );
+}
+
+#[test]
+fn an_english_weekday_in_the_next_paragraph_is_a_weekday() {
+    check(
+        &TimeAnnotator::english(),
+        &[
+            ("black\n\nfriday 10 july 2026", &[("friday 10 july 2026", "2026-07-10")]),
+            ("the mood was good\n\nFriday 10 July 2026: meeting", &[("Friday 10 July 2026", "2026-07-10")]),
+            ("good\r\n\r\nfriday", FRIDAY),
+            ("good\u{2029}friday", FRIDAY),
+        ],
+    );
+}
+
+#[test]
+fn a_spanish_weekday_before_a_spaced_dash_is_a_weekday() {
+    check(
+        &TimeAnnotator::spanish(),
+        &[
+            ("viernes - negro", VIERNES),
+            ("el viernes - santo remedio", VIERNES),
+            ("nos vemos el viernes - negro sobre blanco", VIERNES),
+            // A space on one side is enough.
+            ("viernes -negro", VIERNES),
+            ("viernes- negro", VIERNES),
+            // A hyphen with no word after it names nothing.
+            ("viernes-", VIERNES),
+            ("pr\u{f3}ximo viernes - negro", &[("pr\u{f3}ximo viernes", "2026-07-24")]),
+        ],
+    );
+}
+
+#[test]
+fn a_spanish_weekday_before_a_paragraph_break_is_a_weekday() {
+    check(
+        &TimeAnnotator::spanish(),
+        &[
+            ("viernes\n\nnegro", VIERNES),
+            ("viernes\u{2029}santo", VIERNES),
+            ("de lunes a viernes\n\nNegro: color", &[("de lunes a viernes", "(2026-07-13,2026-07-17,P4D)")]),
+        ],
+    );
+}
+
+/// The names the guard is for keep their reading: no weekday of its own
+/// inside a glued hyphen, and one holiday across a space or a line break.
+#[test]
+fn a_glued_hyphen_a_space_and_a_line_break_still_make_the_name() {
+    check(
+        &TimeAnnotator::english(),
+        &[
+            ("good-friday", &[]),
+            ("black-friday", &[]),
+            ("good-friday 2027", &[("2027", "2027")]),
+            ("good friday service", &[("good friday", "XXXX-04-03")]),
+            ("black friday deals", &[("black friday", "XXXX-11-28")]),
+            ("black\nfriday sale", &[("black\nfriday", "XXXX-11-28")]),
+            // The weekday does not leave the name for the words after it.
+            ("black friday at 9am", &[("black friday", "XXXX-11-28"), ("9am", "T09")]),
+            ("good friday 10 april 2026", &[("good friday", "XXXX-04-03"), ("10 april 2026", "2026-04-10")]),
+            ("good\nfriday 10 april 2026", &[("good\nfriday", "XXXX-04-03"), ("10 april 2026", "2026-04-10")]),
+        ],
+    );
+    check(
+        &TimeAnnotator::spanish(),
+        &[
+            ("viernes-negro", &[]),
+            ("el viernes-santo", &[]),
+            ("viernes santo", &[("viernes santo", "XXXX-04-03")]),
+            ("viernes negro", &[("viernes negro", "XXXX-11-28")]),
+            ("viernes\nsanto", &[("viernes\nsanto", "XXXX-04-03")]),
+            // The weekday does not leave the name for the words before it.
+            ("el pr\u{f3}ximo viernes negro", &[("viernes negro", "XXXX-11-28")]),
+            ("pr\u{f3}ximo viernes santo", &[("viernes santo", "XXXX-04-03")]),
+            ("pr\u{f3}ximo viernes\nsanto", &[("viernes\nsanto", "XXXX-04-03")]),
+        ],
+    );
+}

@@ -1,5 +1,8 @@
 use super::*;
 
+use crate::engine::{Dim, Grammar, Lexicon};
+use crate::lang::en::time::ENGLISH_TIMES;
+
 // Years.
 
 /// Whether an ISO week tail (`-W29`, two digits) is glued to the match:
@@ -60,6 +63,27 @@ pub(in crate::lang) fn b_mday_digits(v: &[Value], _: &Ctx<'_>) -> Option<Value> 
 pub(in crate::lang) fn b_mday_ordinal(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     let d = v[0].ordinal()?.value;
     (1..=31).contains(&d).then(|| term_value(d, ORDINAL))?
+}
+
+/// Whether the ordinal just matched heads a period unit, as in `the first
+/// quarter`, `the 21st century` and `el 1º trimestre`: it counts periods
+/// and names no day of the month. A unit is a word of category `unit` in
+/// `words` that spans a week or more, or one of `nouns`. A hyphen may join
+/// them; a paragraph break parts them.
+pub(in crate::lang) fn heads_period(c: &Ctx<'_>, words: &Lexicon, unit: Dim, nouns: &[&str]) -> bool {
+    let Some(mut next) = c.after() else { return false };
+    if c.is_punct(next, '-') && next + 1 < c.lexed.len() {
+        next += 1;
+    }
+    let word = c.word(next);
+    !(Ctx { end: next + 1, ..*c }).has_paragraph_break()
+        && (nouns.contains(&word)
+            || words.lookup(word).iter().any(|e| e.dim == unit && e.value & 255 <= i64::from(lexicon::WEEKEND)))
+}
+
+/// Whether an English ordinal heads a period: `the first quarter`.
+pub(in crate::lang) fn heads_en_period(c: &Ctx<'_>) -> bool {
+    heads_period(c, ENGLISH_TIMES.lexicon(), UNIT, &["century", "centuries", "half"])
 }
 
 /// `2th`, `21th`: digits and any ordinal ending.
