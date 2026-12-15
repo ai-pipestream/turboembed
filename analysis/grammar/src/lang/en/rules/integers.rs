@@ -74,6 +74,15 @@ pub(in crate::lang) fn suffix(v: &[Value], e: i64) -> Option<Value> {
     number(value, NumKind::of(value), DIGITS)
 }
 
+/// A capital `T` after digits is a trillion, except the tonne of `5 T.
+/// metrica`, where `plural` is the language's plural of the word for metric.
+pub(in crate::lang) fn trillions(v: &[Value], ctx: &Ctx<'_>, plural: &str) -> Option<Value> {
+    if before_metric(ctx, plural) {
+        return None;
+    }
+    suffix(v, 12)
+}
+
 pub(in crate::lang) fn b_neg_word(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     let n = num(&v[1]);
     Some(Value::Num(Num { value: n.value.negated(), flags: n.flags | SPELLED, ..n }))
