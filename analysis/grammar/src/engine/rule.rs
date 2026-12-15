@@ -254,7 +254,8 @@ impl<'a> Ctx<'a> {
     }
 }
 
-fn gap_has_paragraph_break(gap: &str) -> bool {
+/// A paragraph separator or two line breaks, counting CRLF as one.
+pub fn gap_has_paragraph_break(gap: &str) -> bool {
     let mut breaks = 0u8;
     let mut chars = gap.chars().peekable();
     while let Some(c) = chars.next() {

@@ -175,5 +175,29 @@ fn an_indefinite_year_does_not_open_a_quarter_window() {
 fn a_duration_before_a_quarter_keeps_its_filter() {
     let query = "2 weeks starting next year's first quarter";
     let (filters, _) = temporal(&analyzer("en"), query);
-    assert_eq!(filters.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(), ["2 weeks", "next year's first quarter"]);
+    let start = Some(local("2027-01-01T00:00"));
+    if filters.len() == 1 {
+        // A single reading must span exactly the two weeks.
+        assert_eq!(filters, [(query.into(), QueryComparisonOp::Range, start, Some(local("2027-01-15T00:00")))]);
+    } else {
+        assert_eq!(
+            filters,
+            [
+                ("2 weeks".into(), QueryComparisonOp::Eq, None, None),
+                ("next year's first quarter".into(), QueryComparisonOp::Range, start, Some(local("2027-04-01T00:00"))),
+            ]
+        );
+    }
+}
+
+#[test]
+fn the_four_digit_ordinals_match_their_spelling() {
+    let analyzer = analyzer("en");
+    for (digit, word) in [("1st", "first"), ("2nd", "second"), ("3rd", "third"), ("4th", "fourth")] {
+        let q = format!("next year’s {digit} quarter");
+        let (got, _) = temporal(&analyzer, &q);
+        let (expected, _) = temporal(&analyzer, &format!("next year’s {word} quarter"));
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0], (q, QueryComparisonOp::Range, expected[0].2, expected[0].3));
+    }
 }

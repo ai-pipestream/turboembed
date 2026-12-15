@@ -516,3 +516,10 @@ pub(crate) fn beside_number(text: &str, starts: &[u32], ends: &[u32], i: usize) 
 #[cfg(test)]
 #[path = "clock_window/tests.rs"]
 mod tests;
+
+/// Whether `text[..at]` ends in a meridiem through its m, spaced and dotted
+/// forms alike: `pm`, `p m`, `p.m.`, `p. m.`. The closing period of a dotted form is not part of it.
+pub(crate) fn meridiem_ends_at(text: &str, at: usize) -> bool {
+    let Some(head) = text.get(..at).and_then(|h| h.strip_suffix(['m', 'M'])) else { return false };
+    head.trim_end_matches(['.', ' ']).ends_with(['a', 'A', 'p', 'P'])
+}
