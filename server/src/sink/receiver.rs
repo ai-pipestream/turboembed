@@ -52,18 +52,20 @@ fn check(item: &DocumentSinkItem, last: Option<u64>) -> Result<(), String> {
     {
         return Err("carries neither a graph nor an answer".into());
     }
-    if !item.graph.is_empty() {
+    let imported = if !item.graph.is_empty() {
         if item.graph.len() as u64 > MAX_GRAPH_BYTES {
             return Err(format!("graph of {} bytes is over max_graph_bytes {MAX_GRAPH_BYTES}", item.graph.len()));
         }
         let graph = DocumentGraph::from_bytes(&item.graph).map_err(|e| format!("document graph: {e}"))?;
-        import(&graph, crate::results::document::codecs()).map_err(|e| format!("document graph import: {e}"))?;
-    }
+        Some(import(&graph, crate::results::document::codecs()).map_err(|e| format!("document graph import: {e}"))?)
+    } else {
+        None
+    };
     if let Some(typed) = &item.typed {
         super::document::check_typed(item, typed)?;
     }
     if let Some(sp) = &item.search_projection {
-        super::document::check_search_projection(sp)?;
+        super::document::check_search_projection(sp, imported.as_ref())?;
     }
     super::document::check_binding_agrees(item)
 }

@@ -445,8 +445,14 @@ pub(crate) fn point_end_from_grain(start_seconds: i64, grain: TimeGrain) -> i64 
 
 pub(crate) fn has_grammar_trigger(text: &str, tokens: &turbo_analysis_layers::Tokens) -> bool {
     if text.as_bytes().contains(&b'/')
-        && text.chars().any(char::is_numeric)
-        && text.match_indices('/').any(|(i, _)| text[i + 1..].chars().next().is_some_and(char::is_alphabetic))
+        && text.match_indices('/').any(|(i, _)| {
+            text[i + 1..].chars().next().is_some_and(char::is_alphabetic)
+                && (text.chars().any(char::is_numeric)
+                    || text[..i]
+                        .rsplit(|c: char| !c.is_alphabetic())
+                        .next()
+                        .is_some_and(|w| w.eq_ignore_ascii_case("medio") || w.eq_ignore_ascii_case("media")))
+        })
     {
         return true;
     }
@@ -454,7 +460,7 @@ pub(crate) fn has_grammar_trigger(text: &str, tokens: &turbo_analysis_layers::To
     let mut article_hits = 0usize;
     let mut prev_rel = false;
     let mut prev_article = false;
-    for (&s, &e) in starts.iter().zip(ends) {
+    for (idx, (&s, &e)) in starts.iter().zip(ends).enumerate() {
         if let Some(tok) = text.get(s as usize..e as usize) {
             if tok.len() > 9 || !tok.chars().any(char::is_alphabetic) {
                 prev_rel = false;
@@ -481,6 +487,21 @@ pub(crate) fn has_grammar_trigger(text: &str, tokens: &turbo_analysis_layers::To
                     )
                 {
                     return true;
+                }
+                if matches!(lower, "medio" | "media") && idx >= 2 {
+                    const ES_MONEY_BEFORE_HALF: &[&str] = &[
+                        "euro", "euros", "peso", "pesos", "libra", "libras", "franco", "francos", "yen", "yenes",
+                        "yuan", "yuanes", "real", "reales", "sol", "soles", "corona", "coronas", "rublo", "rublos",
+                        "rupia", "rupias", "won", "wones",
+                    ];
+                    let token_at = |i: usize| text.get(starts[i] as usize..ends[i] as usize);
+                    if token_at(idx - 1).is_some_and(|w| w.eq_ignore_ascii_case("y"))
+                        && token_at(idx - 2).is_some_and(|w| {
+                            crate::lang_model::with_lowercase(w, |cl| ES_MONEY_BEFORE_HALF.contains(&cl))
+                        })
+                    {
+                        return true;
+                    }
                 }
                 let is_rel = matches!(lower, "last" | "next" | "this" | "past" | "previous" | "coming");
                 if crate::lang_model::is_grammar_trigger(lower) {

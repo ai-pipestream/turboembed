@@ -31,10 +31,14 @@ pub(in crate::lang) fn open_day(d: DateSpec) -> bool {
 }
 
 /// A range bound that names a date or a period: the point and the edge
-/// it takes.
+/// it takes. A day moved by whole days, weeks, months or years is a bound
+/// too (`9 days from today`); a clock move is not.
 pub(super) fn date_bound(c: &Ctx<'_>, v: &Value) -> Option<(Point, Edge)> {
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
-    if !point.shift.is_zero() || modifier.relation != Relation::None {
+    let moved_day = point.time == TimeOfDay::None
+        && point.date.is_day()
+        && point.shift.parts().iter().all(|(unit, _)| !unit.is_clock());
+    if !(point.shift.is_zero() || moved_day) || modifier.relation != Relation::None {
         return None;
     }
     match (point.date, point.time) {
@@ -168,4 +172,34 @@ pub(in crate::lang) fn b_month_days(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         |d: &Value| Some(Point::date(DateSpec::Cal { year, month, day: u8::try_from(term(d).0).ok()?, weekday: 0 }));
     let range = Range::Between { start: day(&v[1])?, start_edge: Edge::Start, end: day(&v[3])?, end_edge: Edge::Start };
     emit(c, TimeValue::range(range))
+}
+
+/// `3 to 5 days from today`, `de 3 a 5 días después de hoy`: the days
+/// from the day the lower count moves to to the day the upper count moves
+/// to, each count in the one unit, from a plain day. Whole counts only,
+/// never a length with a clock part: a count in hours, a fraction or a
+/// reversed pair names no range here. Yearless named dates take their own
+/// upcoming occurrence, as the single move reads them.
+pub(in crate::lang) fn counted_move(
+    c: &Ctx<'_>,
+    lower: &Value,
+    upper: &Value,
+    unit: &Value,
+    point: &Value,
+) -> Option<Value> {
+    let ((low, low_flags), (high, high_flags)) = (term(lower), term(upper));
+    let whole = |n: i64| n % i64::from(MILLI) == 0;
+    if low_flags != 0 || high_flags != 0 || !whole(low) || !whole(high) || low > high {
+        return None;
+    }
+    let (lower, upper) = (length(low, unit)?, length(high, unit)?);
+    if upper.parts().iter().any(|(u, _)| u.is_clock()) {
+        return None;
+    }
+    let point = plain(c, point)?;
+    if point.time != TimeOfDay::None || !point.date.is_day() || !point.shift.is_zero() {
+        return None;
+    }
+    let (start, end) = (Point { shift: lower, ..point }, Point { shift: upper, ..point });
+    emit(c, TimeValue::range(Range::Between { start, start_edge: Edge::Start, end, end_edge: Edge::Start }))
 }

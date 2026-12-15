@@ -18,6 +18,9 @@ pub struct SpanishUnits {
 pub static SPANISH_UNITS: SpanishUnits = SpanishUnits { lexicon: OnceLock::new() };
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
 
+/// Words that make a bare `k` after an amount kelvin.
+const HEAT: &[&str] = &["temperatura", "calor", "calentar", "termostato"];
+
 impl Grammar for SpanishUnits {
     fn name(&self) -> &'static str {
         "es-units"
@@ -50,6 +53,9 @@ impl Grammar for SpanishUnits {
         SPANISH.shadows(ordinal)
     }
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
+        if output == Output::Number && kelvin_amount::<lexicon::Words>(SPANISH_UNITS.lexicon(), ctx, HEAT) {
+            return false;
+        }
         if output != Output::Quantity {
             return SPANISH.keep(output, node, ctx);
         }
@@ -75,7 +81,12 @@ impl Grammar for SpanishUnits {
         }
         if matches!(unit, Unit::Temperature(Temperature::Degree) | Unit::Angle(Angle::Degree))
             && ctx.raw(ctx.end - 1) == "º"
-            && !near(&["temperatura", "calor", "calentar", "termostato"])
+            && !near(HEAT)
+        {
+            return false;
+        }
+        if unit == Unit::Temperature(Temperature::Kelvin)
+            && !kelvin_fits::<lexicon::Words>(SPANISH_UNITS.lexicon(), ctx, HEAT)
         {
             return false;
         }
@@ -101,7 +112,11 @@ impl Grammar for SpanishUnits {
                 angle == matches!(unit, Unit::Angle(_))
             }
             Unit::Weight(Weight::Pound) | Unit::Currency(CurrencyUnit::Generic(Generic::Pound))
-                if matches!(ctx.word(ctx.end - 1), "libra" | "libras") =>
+                if matches!(ctx.word(ctx.end - 1), "libra" | "libras")
+                    || ctx.end >= ctx.start + 3
+                        && matches!(ctx.word(ctx.end - 1), "media" | "medio")
+                        && ctx.word(ctx.end - 2) == "y"
+                        && matches!(ctx.word(ctx.end - 3), "libra" | "libras") =>
             {
                 let money = amount.is_some_and(|a| a >= crate::dec::Dec::from_i64(1_000_000))
                     || near(&["precio", "cuesta", "costo", "pago", "pagaron", "pagado", "ingresos", "beneficio"]);

@@ -314,9 +314,189 @@ fn neighbouring_forms_keep_their_filters() {
         ),
     ];
     check_rows(&["en"], &want);
-    let want = vec![("after today".to_owned(), Gte, Some(local("2026-07-15T00:00")), None)];
+    // One line break is inside the phrase, as for a grammar mention; a
+    // paragraph break ends it.
+    let after_today = ("after today".to_owned(), Gte, Some(local("2026-07-15T00:00")), None);
     for language in ["en", "es"] {
         let (filters, _) = rows(&analyzer(language), "1 1/2 months\nafter today");
-        assert_eq!(filters, want, "{language}");
+        assert_eq!(filters, vec![], "{language}");
+        let (filters, _) = rows(&analyzer(language), "1 1/2 months\n\nafter today");
+        assert_eq!(filters.last(), Some(&after_today), "{language}");
     }
+}
+
+#[test]
+fn a_fraction_alone_does_not_leave_a_date_or_recurrence() {
+    check_refused(
+        &["en", "es"],
+        &[
+            ("½ months from now", "months", "now"),
+            ("½ years from now", "years", "now"),
+            ("⅓ weekends ago", "weekends", ""),
+            ("(⅓ months from now)", "months", "now"),
+            ("½ weekends ago", "weekends", ""),
+            ("½ months after today", "months", "today"),
+            ("⅓ hours ago", "hours", ""),
+            ("⅓ hours from now", "hours", "now"),
+            ("1 month and ½ years after today", "years", "today"),
+        ],
+    );
+}
+
+#[test]
+fn no_quantity_is_cut_from_a_duration_outside_the_supported_precision_or_range() {
+    check_refused(
+        &["en", "es"],
+        &[
+            ("1 1/3 hours ago", "hours", ""),
+            ("in 5/6 hours", "hours", ""),
+            ("3000000 1/2 hours ago", "hours", ""),
+            ("1/0 hours ago", "hours", ""),
+            ("1 1/3 hours from now", "hours", "now"),
+        ],
+    );
+}
+
+#[test]
+fn the_time_window_includes_the_leading_fraction() {
+    use QueryComparisonOp::{Eq, Range};
+    check_rows(
+        &["en", "es"],
+        &[
+            (
+                "½ hours ago",
+                vec![("½ hours ago".into(), Range, Some(local("2026-07-13T23:30")), Some(local("2026-07-14T00:30")))],
+            ),
+            (
+                "½ hours from now",
+                vec![(
+                    "½ hours from now".into(),
+                    Range,
+                    Some(local("2026-07-14T00:30")),
+                    Some(local("2026-07-14T01:30")),
+                )],
+            ),
+            ("½ hours", vec![("½ hours".into(), Eq, None, None)]),
+            ("½ weekends", vec![("½ weekends".into(), Eq, None, None)]),
+        ],
+    );
+    check_like_decimal(
+        &["en", "es"],
+        &["{} days from now", "{} weeks from now", "{} minutes ago", "{} hours ago", "in {} hours"],
+        &[("½", "0.5"), ("¾", "0.75")],
+    );
+}
+
+#[test]
+fn a_separate_duration_or_quantity_keeps_its_filter() {
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (q, surface) in [
+            ("2 days 1 1/2 months after today", "2 days"),
+            ("1/3 hours ago and 4 kg", "4 kg"),
+            ("3000000.5 hours ago", "3000000.5 hours"),
+        ] {
+            let plan = analyzer.analyze(q).unwrap();
+            assert_eq!(
+                plan.filters.iter().map(|f| f.surface.as_str()).collect::<Vec<_>>(),
+                [surface],
+                "{language} {q}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_date_or_clock_cannot_supply_the_whole_part_of_a_fraction() {
+    let analyzer = analyzer("en");
+    for prior in ["2026-07-01", "12:30", "07/01", "2026-07-01,"] {
+        for duration in ["1/2 hour ago", "1/2 hour"] {
+            let query = format!("{prior} {duration}");
+            let plan = analyzer.analyze(&query).unwrap();
+            let [date, length] = plan.filters.as_slice() else { panic!("{query}: {:?}", rows(&analyzer, &query)) };
+            assert_eq!(date.surface, prior.trim_end_matches(','));
+            assert_eq!(length.surface, duration);
+            assert!(plan.free_text.is_empty());
+            let StructuredFilterPayload::Temporal(t) = &length.payload else { panic!("{query}") };
+            if duration.ends_with("ago") {
+                assert_eq!(t.start_epoch_seconds, Some(local("2026-07-13T23:30")));
+                assert_eq!(t.end_epoch_seconds, Some(local("2026-07-14T00:30")));
+            } else {
+                assert_eq!(t.duration_ms, Some(1_800_000));
+            }
+        }
+    }
+    for duration in ["1/2 months ago", "1 3/2 hours ago"] {
+        let query = format!("2026-07-01 {duration}");
+        assert_eq!(rows(&analyzer, &query).0, rows(&analyzer, "2026-07-01").0);
+    }
+    check_refused(&["en", "es"], &[("1 3/2 hours ago", "hours", "")]);
+}
+
+/// What is wrong when `prior duration` does not read as a filter with
+/// the surface `prior`, then the half hour `duration`, and no free text.
+fn prior_and_half_hour(analyzer: &OnePassQueryAnalyzer, prior: &str, duration: &str) -> Option<String> {
+    let query = format!("{prior} {duration}");
+    let plan = analyzer.analyze(&query).unwrap();
+    let got = || format!("{query:?}: got {:?}", rows(analyzer, &query));
+    let [first, length] = plan.filters.as_slice() else { return Some(got()) };
+    let StructuredFilterPayload::Temporal(t) = &length.payload else { return Some(got()) };
+    let half_hour = if duration.ends_with("ago") {
+        (t.start_epoch_seconds, t.end_epoch_seconds)
+            == (Some(local("2026-07-13T23:30")), Some(local("2026-07-14T00:30")))
+    } else {
+        t.duration_ms == Some(1_800_000)
+    };
+    let surfaces = (first.surface.as_str(), length.surface.as_str(), plan.free_text.as_str());
+    (surfaces != (prior, duration, "") || !half_hour).then(got)
+}
+
+#[test]
+fn a_fraction_symbol_after_a_whole_number_leaves_no_cut_filter() {
+    // `3000000 1/2 hours ago` is past the range and reads nothing. Its
+    // twin with a fraction symbol must not keep `½ hours ago` alone.
+    check_refused(
+        &["en", "es"],
+        &[
+            ("3000000 ½ hours ago", "hours", ""),
+            ("3000000½ hours ago", "hours", ""),
+            ("3000000 ½ hours from now", "hours", "now"),
+            ("3000000½ hours from now", "hours", "now"),
+            ("3000000 ½ hours", "hours", ""),
+            ("3000000½ hours", "hours", ""),
+            // Only `$` makes a price of the number: behind any other
+            // sign it is still the whole part.
+            ("(3000000 ½ hours ago)", "hours", ""),
+            ("#3000000 1/2 hours ago", "hours", ""),
+            ("~3000000 ½ hours ago", "hours", ""),
+            (">3000000 1/2 hours ago", "hours", ""),
+        ],
+    );
+    check_refused(&["nl"], &[("3000000 ½ uur geleden", "uur", "geleden"), ("3000000½ uur geleden", "uur", "geleden")]);
+    // A date or a clock before the symbol is no whole part of it.
+    let analyzer = analyzer("en");
+    let failures: Vec<String> = ["2026-07-01", "12:30"]
+        .into_iter()
+        .flat_map(|prior| ["½ hours ago", "½ hour"].map(|duration| prior_and_half_hour(&analyzer, prior, duration)))
+        .flatten()
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_price_cannot_supply_the_whole_part_of_a_fraction() {
+    // The time window never takes a number right after `$`, so the
+    // length after a price starts at its own fraction.
+    let analyzer = analyzer("en");
+    let mut failures = Vec::new();
+    for price in ["$5", "US$5", "$3000000"] {
+        for duration in ["1/2 hour ago", "½ hour ago", "1/2 hour", "½ hour"] {
+            failures.extend(prior_and_half_hour(&analyzer, price, duration));
+            let plan = analyzer.analyze(&format!("{price} {duration}")).unwrap();
+            if !matches!(plan.filters.first().map(|f| &f.payload), Some(StructuredFilterPayload::Money { .. })) {
+                failures.push(format!("{price} {duration}: {price} is no price"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

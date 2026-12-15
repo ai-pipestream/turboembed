@@ -1,0 +1,146 @@
+//! Comparison and duration heads whose words are joined by invisible
+//! separators inside one token (`no<U+2060>more<U+2060>than`), shared by
+//! the window admission, the annotator exception and the filter widening.
+
+use turbo_analysis::Span;
+
+use crate::lang_model::with_lowercase;
+use crate::model::TemporalFilter;
+use crate::one_pass_types::QueryComparisonOp;
+
+/// Invisible separators that can join the words of a cue inside one
+/// token or between two. The window admission and the filter widening
+/// split on these same characters, so the two cannot drift apart.
+pub(crate) const CUE_SEPARATORS: [char; 3] = ['\u{200b}', '\u{2060}', '\u{feff}'];
+
+/// The words inside a token joined by [`CUE_SEPARATORS`], each with its
+/// byte offset in the token. Empty parts at a doubled separator drop out.
+pub(crate) fn cue_parts(token: &str) -> Vec<(usize, &str)> {
+    let mut parts = Vec::new();
+    let mut offset = 0;
+    for part in token.split(CUE_SEPARATORS) {
+        if !part.is_empty() {
+            parts.push((offset, part));
+        }
+        offset += part.len() + token[offset + part.len()..].chars().next().map_or(0, char::len_utf8);
+    }
+    parts
+}
+
+/// Whether `words`, lowercased and oldest first, are exactly one
+/// comparator head: one comparison cue in the shared cue table, with
+/// no word to spare, or a negated head over the `than` link the
+/// duration rules also accept. The window admission and the annotator
+/// exception both read a joined token through this one test, so the
+/// two cannot drift apart.
+pub(crate) fn words_form_cue(words: &[&str]) -> bool {
+    matches!(turbo_grammar::time::comparison_cue(words), Some((taken, _)) if taken == words.len())
+        || matches!(words, ["no" | "not", rel, "than"] if crate::lang_model::is_negatable_relation(rel))
+}
+
+/// The lowercased words of one joined token, by the same split the
+/// filter widening reads.
+fn joined_words(token: &str) -> Vec<String> {
+    cue_parts(token).into_iter().map(|(_, p)| p.to_lowercase()).collect()
+}
+
+/// Whether the words of one joined token form a comparison cue on
+/// their own. Such a token reaches the grammar whole instead of
+/// having its negation stripped like a joined time relation.
+pub(crate) fn joined_comparison(token: &str) -> bool {
+    let lower = joined_words(token);
+    let strs: Vec<&str> = lower.iter().map(String::as_str).collect();
+    words_form_cue(&strs) || matches!(strs.as_slice(), ["not", "less"])
+}
+
+/// Whether the words end in a comparative head the duration rules
+/// accept, the joined form a token's parts can spell.
+fn words_form_duration_head(words: &[&str]) -> bool {
+    let (Some(w2), Some(w1)) = (words.get(words.len().wrapping_sub(2)), words.last()) else { return false };
+    crate::one_pass_temporal::duration_head_relation(w2, w1).is_some()
+}
+
+/// Applies the duration head the cue_parts of a joined token spell
+/// before `val_span` to `t`: parts ending at the value, newest first,
+/// absolute offsets, when the last two form a duration head and the
+/// shared cue table does not claim the token whole (so
+/// `no<U+2060>less<U+2060>than` keeps its cue reading). The caller
+/// owns the gap discipline (whitespace only, no line breaks, no
+/// addresses), as in `prev_tokens`.
+pub(crate) fn joined_duration_head(
+    parts: &[(u32, &str)],
+    val_span: Span,
+    t: &mut TemporalFilter,
+    neg_before: Option<&str>,
+) -> Option<(Span, QueryComparisonOp)> {
+    // A negation before the joined head (`no longer<U+2060>than 3 days`)
+    // owns it: the duration rules read no head there, and the pinned
+    // rows keep the plain duration beside the day end.
+    if neg_before.is_some_and(|word| with_lowercase(word, |word| matches!(word, "no" | "not"))) {
+        return None;
+    }
+    let [(_, connector), (start, cue), rest @ ..] = parts else { return None };
+    let (relation, op) = with_lowercase(cue, |cue| {
+        with_lowercase(connector, |link| {
+            // The shared table owns complete cues, including uppercase
+            // joined negations. Keep offsets in the original source.
+            let complete = match rest {
+                [] => words_form_cue(&[cue, link]),
+                [(_, first)] => with_lowercase(first, |first| words_form_cue(&[first, cue, link])),
+                _ => false,
+            };
+            if complete { None } else { crate::one_pass_temporal::duration_head_relation(cue, link) }
+        })
+    })?;
+    t.modifier.relation = relation;
+    t.start_inclusive = op != QueryComparisonOp::Gt;
+    Some((Span::new(*start, val_span.end), op))
+}
+
+/// [`joined_duration_head`] for a head joined with its value into the
+/// token the value starts (`longer<U+2060>than<U+2060>3 days`), which
+/// `prev_tokens` cannot reach; the token's parts ending at the value
+/// read with the same gap discipline as the walk-back in
+/// `widen_numeric_cue`.
+pub(crate) fn joined_duration_head_at_value(
+    src: &str,
+    toks: &[Span],
+    val_span: Span,
+    t: &mut TemporalFilter,
+    neg_before: Option<&str>,
+) -> Option<(Span, QueryComparisonOp)> {
+    let idx = toks.partition_point(|s| s.end <= val_span.start);
+    let sp = *toks.get(idx).filter(|s| s.start < val_span.start)?;
+    let parts: Vec<(u32, &str)> = cue_parts(&src[sp.range()])
+        .into_iter()
+        .filter(|(at, part)| sp.start as usize + at + part.len() <= val_span.start as usize)
+        .rev()
+        .map(|(at, part)| (sp.start + at as u32, part))
+        .collect();
+    joined_duration_head(&parts, val_span, t, neg_before)
+}
+
+/// Whether a joined token may enter a time window: its own words are
+/// a comparator head, or they become one with the negation just
+/// before the token or the `than` just after it, the two neighbours
+/// that can complete a negated head. The same [`words_form_cue`]
+/// test decides every form.
+pub(crate) fn joined_window_comparison(token: &str, before: Option<&str>, after: Option<&str>) -> bool {
+    let base = joined_words(token);
+    let neg = before.filter(|w| w.eq_ignore_ascii_case("no") || w.eq_ignore_ascii_case("not")).map(str::to_lowercase);
+    let than = after.filter(|w| w.eq_ignore_ascii_case("than")).map(str::to_lowercase);
+    let mut forms = vec![base.clone()];
+    if let Some(neg) = &neg {
+        forms.push(std::iter::once(neg.clone()).chain(base.iter().cloned()).collect());
+    }
+    if let Some(than) = &than {
+        forms.push(base.iter().cloned().chain(std::iter::once(than.clone())).collect());
+        if let Some(neg) = &neg {
+            forms.push(
+                std::iter::once(neg.clone()).chain(base.iter().cloned()).chain(std::iter::once(than.clone())).collect(),
+            );
+        }
+    }
+    forms.iter().any(|form| words_form_cue(&form.iter().map(String::as_str).collect::<Vec<_>>()))
+        || words_form_duration_head(&base.iter().map(String::as_str).collect::<Vec<_>>())
+}
