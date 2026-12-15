@@ -376,3 +376,28 @@ fn lengths_joined_within_the_phrase_stay_together() {
         ],
     );
 }
+
+/// A sentence break inside a part ends the length: an amount closing one
+/// sentence and a unit opening the next are no length, so the day after
+/// the relation still bounds the query.
+#[test]
+fn a_sentence_break_between_amount_and_unit_keeps_the_day() {
+    let after = |day: &str| (QueryComparisonOp::Gte, Some(local(day)), None);
+    let mut failures = Vec::new();
+    for (language, query, day, want) in [
+        ("en", "version 1.5. Months after today", "after today", after("2026-07-15T00:00")),
+        ("en", "score 1.5! months after today", "after today", after("2026-07-15T00:00")),
+        ("en", "release 2.5. weeks after 2026-07-01", "after 2026-07-01", after("2026-07-02T00:00")),
+        ("en", "1.5 business. days after today", "after today", after("2026-07-15T00:00")),
+        ("en", "version 1.5.\nmonths after today", "after today", after("2026-07-15T00:00")),
+        ("es", "versión 1,5. meses después de hoy", "después de hoy", after("2026-07-15T00:00")),
+        ("nl", "versie 1,5. maanden na vandaag", "na vandaag", after("2026-07-15T00:00")),
+    ] {
+        let (filters, free) = rows(&analyzer(language), query);
+        let found = filters.iter().any(|(surface, op, start, end)| surface == day && (*op, *start, *end) == want);
+        if !found {
+            failures.push(format!("{language} {query:?}:\n   got {filters:?}, free {free:?}\n  want {day:?} {want:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
