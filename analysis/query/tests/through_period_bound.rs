@@ -162,6 +162,13 @@ fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
         ("up to today 5pm", "today 5pm"),
         ("through tomorrow morning", "tomorrow morning"),
         ("through next week monday", "next week monday"),
+        ("through next week friday", "next week friday"),
+        ("through tomorrow 5:30", "tomorrow 5:30"),
+        ("through tomorrow at five", "tomorrow at five"),
+        ("through tomorrow in the morning", "tomorrow in the morning"),
+        ("through tomorrow after 3pm", "tomorrow after 3pm"),
+        ("through last week of october", "last week of october"),
+        ("through the week 5", "the week 5"),
     ];
     let dutch = [
         ("tot en met de week 31", "de week 31"),
@@ -169,12 +176,67 @@ fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
         ("tot en met de maand van oktober", "de maand van oktober"),
         ("tot en met morgen 15 uur", "morgen 15 uur"),
         ("tot en met volgende week maandag", "volgende week maandag"),
+        ("tot en met morgen om vijf", "morgen om vijf"),
+        ("tot en met morgen na 15:00", "morgen na 15:00"),
     ];
     let mut wrong = Vec::new();
     for (lang, rows) in [("en", &english[..]), ("es", &english[..]), ("nl", &dutch[..])] {
         let analyzer = analyzer(lang);
         for &(query, point) in rows {
             let (got, want) = (filters(&analyzer, query), filters(&analyzer, point));
+            if got != want {
+                wrong.push(format!("{lang} {query}: got {got:?}, want {want:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A period that the next words do not join keeps its bound, whatever
+/// those words are: the filters are the ones `until` (`tot`) gives, the
+/// first of them the upper bound that takes in the period.
+#[test]
+fn a_period_the_next_words_do_not_join_keeps_the_bound() {
+    let english = [
+        ("tomorrow at the office", "2026-07-16"),
+        ("tomorrow at the", "2026-07-16"),
+        ("tomorrow 5", "2026-07-16"),
+        ("tomorrow monday", "2026-07-16"),
+        ("next week after lunch", "2026-07-27"),
+        ("next week after 3pm", "2026-07-27"),
+        ("next week of october", "2026-07-27"),
+        ("next week morning", "2026-07-27"),
+        ("next month monday", "2026-09-01"),
+    ];
+    let dutch = [
+        ("morgen om het kantoor", "2026-07-16"),
+        ("morgen 5", "2026-07-16"),
+        ("volgende week ochtend", "2026-07-27"),
+        ("volgende maand maandag", "2026-09-01"),
+    ];
+    let mut wrong = Vec::new();
+    for (lang, cue, until, rows) in [
+        ("en", "through", "until", &english[..]),
+        ("es", "through", "until", &english[..]),
+        ("nl", "tot en met", "tot", &dutch[..]),
+    ] {
+        let analyzer = analyzer(lang);
+        for &(point, end) in rows {
+            let strip = |cue: &str, found: Vec<(String, QueryComparisonOp, Option<i64>, Option<i64>)>| {
+                found
+                    .into_iter()
+                    .map(|(surface, op, start, end)| {
+                        (surface.strip_prefix(cue).unwrap_or(&surface).trim_start().to_owned(), op, start, end)
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let query = format!("{cue} {point}");
+            let got = filters(&analyzer, &query);
+            let bound = (got.first().map(|f| (f.1, f.2, f.3)), got.first().is_some_and(|f| f.0.starts_with(cue)));
+            if bound != (Some((Lt, None, Some(day(end)))), true) {
+                wrong.push(format!("{lang} {query}: got {got:?}, want a bound before {end}"));
+            }
+            let (got, want) = (strip(cue, got), strip(until, filters(&analyzer, &format!("{until} {point}"))));
             if got != want {
                 wrong.push(format!("{lang} {query}: got {got:?}, want {want:?}"));
             }

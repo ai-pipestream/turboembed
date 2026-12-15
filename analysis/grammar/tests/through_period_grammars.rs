@@ -74,6 +74,15 @@ fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
         (&en_query, "up to tomorrow noon", "tomorrow noon"),
         (&en_query, "through tomorrow morning", "tomorrow morning"),
         (&en_query, "through next week monday", "next week monday"),
+        (&en_query, "through next week friday", "next week friday"),
+        (&en_query, "through tomorrow 5:30", "tomorrow 5:30"),
+        (&en_query, "through tomorrow 5 pm", "tomorrow 5 pm"),
+        (&en_query, "through tomorrow at five", "tomorrow at five"),
+        (&en_query, "through tomorrow at noon", "tomorrow at noon"),
+        (&en_query, "through tomorrow in the morning", "tomorrow in the morning"),
+        (&en_query, "through tomorrow after 3pm", "tomorrow after 3pm"),
+        (&en_query, "through last week of october", "last week of october"),
+        (&en_query, "through the week 5", "the week 5"),
         (&nl_query, "tot en met de week 31", "de week 31"),
         (&nl_query, "tot en met het jaar 2008", "het jaar 2008"),
         (&nl_query, "tot en met de maand van oktober", "de maand van oktober"),
@@ -81,6 +90,9 @@ fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
         (&nl_query, "tot en met morgen om 15 uur", "morgen om 15 uur"),
         (&nl_query, "tot en met morgen ochtend", "morgen ochtend"),
         (&nl_query, "tot en met volgende week maandag", "volgende week maandag"),
+        (&nl_query, "tot en met morgen om vijf", "morgen om vijf"),
+        (&nl_query, "tot en met morgen 15:00", "morgen 15:00"),
+        (&nl_query, "tot en met morgen na 15:00", "morgen na 15:00"),
     ] {
         assert_eq!(rows(query, text), rows(query, point), "{text}");
     }
@@ -96,4 +108,65 @@ fn a_clock_after_a_longer_period_keeps_the_bound() {
     let (_, modifier, start, end) = rows(&en_query, "until next week").remove(0);
     assert_eq!(found[0], ("through next week".to_string(), modifier, start, end));
     assert_eq!(found[1].0, "3pm");
+}
+
+/// The rows with the cue taken off the surface of the one it bounds.
+fn without_cue(rows: Vec<Row>, cue: &str) -> Vec<Row> {
+    rows.into_iter()
+        .map(|(surface, modifier, start, end)| {
+            (
+                surface.strip_prefix(cue).map_or(surface.clone(), |rest| rest.trim_start().to_string()),
+                modifier,
+                start,
+                end,
+            )
+        })
+        .collect()
+}
+
+/// A period that the next words do not join keeps its bound, whatever
+/// those words are: the rows are the ones `until` (`tot`) gives, which has
+/// no such rule, and the bounded one is an `until` row.
+#[test]
+fn a_period_the_next_words_do_not_join_keeps_the_bound() {
+    let (_, en_query) = english();
+    let (_, nl_query) = dutch();
+    for (query, cue, until, text) in [
+        (&en_query, "through", "until", "tomorrow at the office"),
+        (&en_query, "through", "until", "tomorrow at the"),
+        (&en_query, "through", "until", "tomorrow 5"),
+        (&en_query, "through", "until", "tomorrow 5 people"),
+        (&en_query, "through", "until", "tomorrow monday"),
+        (&en_query, "through", "until", "tomorrow of october"),
+        (&en_query, "through", "until", "tomorrow after lunch"),
+        (&en_query, "through", "until", "today at the office"),
+        (&en_query, "through", "until", "next week after lunch"),
+        (&en_query, "through", "until", "next week after 3pm"),
+        (&en_query, "through", "until", "next week of october"),
+        (&en_query, "through", "until", "next week morning"),
+        (&en_query, "through", "until", "next month monday"),
+        (&en_query, "thru", "until", "next year morning"),
+        (&en_query, "up to", "until", "next fortnight monday"),
+        (&en_query, "through", "until", "the month at the office"),
+        (&en_query, "through", "until", "the month monday"),
+        (&en_query, "through", "until", "the week 2008"),
+        (&en_query, "through", "until", "the week 3pm"),
+        (&nl_query, "tot en met", "tot", "morgen om het kantoor"),
+        (&nl_query, "tot en met", "tot", "morgen 5"),
+        (&nl_query, "tot en met", "tot", "morgen maandag"),
+        (&nl_query, "tot en met", "tot", "volgende week ochtend"),
+        (&nl_query, "tot en met", "tot", "volgende maand maandag"),
+        (&nl_query, "tot en met", "tot", "volgende week van oktober"),
+        (&nl_query, "tot en met", "tot", "de maand om het kantoor"),
+    ] {
+        let bounded = rows(query, &format!("{cue} {text}"));
+        let [(surface, modifier, ..), ..] = &bounded[..] else { panic!("{cue} {text}") };
+        assert_eq!(modifier, "until", "{cue} {text}");
+        assert!(surface.starts_with(cue), "{cue} {text}: {surface}");
+        assert_eq!(
+            without_cue(bounded.clone(), cue),
+            without_cue(rows(query, &format!("{until} {text}")), until),
+            "{cue} {text}"
+        );
+    }
 }
