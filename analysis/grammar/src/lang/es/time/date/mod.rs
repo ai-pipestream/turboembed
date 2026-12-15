@@ -4,14 +4,15 @@
 //! noventa`, `el año fiscal 2008`, holidays and seasons. Days come before
 //! months in digits: `3/5/2018` is the third of May.
 
-use turbo_analysis_layers::TimeGrain;
+use turbo_analysis_layers::{Date, TimeGrain};
 
-use crate::engine::{Ctx, Item, Kind, Rule, glued, glued_word, node, opt_word, word};
+use crate::engine::{Ctx, Grammar, Item, Kind, Mention, Parser, Rule, glued, glued_word, node, opt_word, word};
 use crate::lang::en::time::clock::dig_len;
 use crate::lang::en::time::date as en;
 use crate::lang::en::time::lexicon::{self as words, rel};
 use crate::lang::en::time::{emit_date, r, term, term_value, year_ref};
-use crate::time::spec::{DateSpec, YearKind, YearRef};
+use crate::time::clock::Meridiem;
+use crate::time::spec::{DateSpec, Point, Range, TimeOfDay, TimeValue, YearKind, YearRef};
 use crate::value::Value;
 
 use crate::lang::en::time::lexicon::{BLACK_FRIDAY, EARTH, INDEPENDENCE, PATRICK, VALENTINE, WORKERS};
@@ -20,6 +21,136 @@ use crate::lang::es::time::{
     RELW, SEASON, SEP, SHORT, UNIT, WD, WEEKDAY, YEAR,
 };
 use crate::lang::es::{INT, ORD, TENS};
+
+/// A range that supplies a month or year to its first day must outrank
+/// a datetime made from just the second day and its attached clock.
+pub(super) fn reservation(parser: &Parser, id: u32, ctx: &Ctx<'_>, query: bool) -> Option<u32> {
+    let chart = parser.chart();
+    let node = &chart.nodes[id as usize];
+    let end = ctx.lexeme(ctx.end - 1).end;
+    if query && node.dim == super::RANGE {
+        let [(_, left), (second, right)] = range_parts(parser, id)?;
+        let endpoint = &chart.nodes[second as usize];
+        // An ADPOINT may carry an article outside the date itself.
+        let day = if endpoint.dim == super::ADPOINT {
+            &chart.nodes[*chart.children(second).last()? as usize]
+        } else {
+            endpoint
+        };
+        let start = day.start as usize;
+        let attached = chart
+            .starting_at(start)
+            .filter_map(|(dt_id, dt)| {
+                if dt.dim != super::DT || dt.end <= node.end {
+                    return None;
+                }
+                let point = crate::lang::en::time::plain(ctx, &dt.value)?;
+                let full = Ctx { start, end: dt.end as usize, ..*ctx };
+                if point.date != right.date || !super::keep(parser.grammar().rules(), dt, &full) {
+                    return None;
+                }
+                // Give the range priority but leave a joined clock eligible
+                // to beat the generic duration on the same bytes (`17h`),
+                // and a clock that states its half of the day or a part of
+                // the day (`a las 5 de la tarde`) to read as a time of its
+                // own. An impossible last day still masks the whole datetime.
+                let clock = &chart.nodes[*chart.children(dt_id).last()? as usize];
+                let unit = clock.start as usize + 1;
+                let joined = clock.dim == super::CLOCK
+                    && unit < clock.end as usize
+                    && ctx.lexeme(unit).glued
+                    && ctx.word(unit) == "h";
+                let stated = match point.time {
+                    TimeOfDay::Clock(clock) => matches!(clock.meridiem, Meridiem::Am | Meridiem::Pm),
+                    TimeOfDay::Part(_) => true,
+                    _ => false,
+                };
+                Some((ctx.lexeme(full.end - 1).end, joined || stated))
+            })
+            .max()
+            .map(|(through, eligible)| if eligible && !impossible(right.date) { end } else { through });
+        return attached.or_else(|| (impossible(left.date) || impossible(right.date)).then_some(end));
+    }
+    if node.dim != DATE && !(query && node.dim == super::DT) {
+        return None;
+    }
+    let point = crate::lang::en::time::plain(ctx, &node.value)?;
+    let DateSpec::Cal { day, month, .. } = point.date else { return None };
+    if !impossible(point.date) {
+        return None;
+    }
+    // Keep numeric February dates and document datetime composition on
+    // their original path. An impossible named query date masks its clock.
+    let named = |i| super::SPANISH_TIMES.lexicon().lookup(ctx.word(i)).iter().any(|entry| entry.dim == MONTH);
+    (day == 31 || query && month == 2 && (ctx.start..ctx.end).any(named)).then_some(end)
+}
+
+fn impossible(date: DateSpec) -> bool {
+    let DateSpec::Cal { year, month: month @ 1.., day: day @ 29..=31, .. } = date else { return false };
+    // With no fixed year, test possibility in a leap year. Resolution
+    // chooses the actual occurrence of February 29 against the reference.
+    let year = match year {
+        YearRef::Abs(y) => i32::from(y),
+        YearRef::Short(y) => 2000 + i32::from(y),
+        YearRef::Any | YearRef::Rel(_) => 2000,
+    };
+    Date::new(year, month, day).is_none()
+}
+
+fn calendar_days(value: Option<TimeValue>) -> Option<(Point, Point)> {
+    let TimeValue::Range { range: Range::Between { start, end, .. }, .. } = value? else { return None };
+    let day = |p: Point| {
+        p.time == TimeOfDay::None && p.shift.is_zero() && matches!(p.date, DateSpec::Cal { month: 1.., day: 1.., .. })
+    };
+    (day(start) && day(end)).then_some((start, end))
+}
+
+/// Use the calendar fields assigned by the range builder while keeping
+/// the source words of each day. A bare first day takes only its digits.
+fn range_parts(parser: &Parser, id: u32) -> Option<[(u32, Point); 2]> {
+    let chart = parser.chart();
+    let node = &chart.nodes[id as usize];
+    if node.dim != super::RANGE {
+        return None;
+    }
+    let (start, end) = calendar_days(parser.times().get(&node.value))?;
+    let kids = chart.children(id);
+    let first = *kids.first()?;
+    let left = &chart.nodes[first as usize];
+    let second = if left.dim == MDAY {
+        // MDAY, [TO], MDAY, DE, DPOINT.
+        let [.., second, _, _] = kids else { return None };
+        *second
+    } else {
+        // The range builder has already applied the end year, including
+        // the previous year when the range crosses New Year.
+        let TimeValue::Point { point, .. } = parser.times().get(&left.value)? else { return None };
+        if !matches!(point.date, DateSpec::Cal { year: YearRef::Any, .. }) || start.date == point.date {
+            return None;
+        }
+        *kids.last()?
+    };
+    Some([(first, start), (second, end)])
+}
+
+pub(super) fn split_range(parser: &Parser, id: u32, reserved_end: u32) -> Option<[Mention; 2]> {
+    let [(first, start), (second, end)] = range_parts(parser, id)?;
+    if !impossible(start.date) && !impossible(end.date) {
+        return None;
+    }
+    let chart = parser.chart();
+    let lex = &parser.lexed().lexemes;
+    let part = |node: u32, end: u32, point| Mention {
+        start: lex[chart.nodes[node as usize].start as usize].start,
+        end,
+        node,
+        value: parser.times().intern(TimeValue::point(point)),
+    };
+    let byte_end = |i: u32| lex[chart.nodes[i as usize].end as usize - 1].end;
+    // A failed endpoint must mask any nested clock in other time layers.
+    let until = if impossible(end.date) { reserved_end } else { byte_end(id) };
+    Some([part(first, byte_end(first), start), part(second, until, end)])
+}
 
 mod builders;
 use builders::*;
@@ -37,7 +168,7 @@ const HOLIDAY_HEADS: &[(&str, &[&str])] = &[("viernes", &["negro"]), ("viernes",
 /// time word inside the name is no mention of its own.
 pub(super) fn splits_holiday(ctx: &Ctx<'_>) -> bool {
     let Some(mut a) = ctx.after() else { return false };
-    if ctx.is_punct(a, '-') {
+    if ctx.punct(a).is_some_and(|c| crate::lang::en::holiday_name_dash(c) && ctx.is_punct(a, c)) {
         a += 1;
     }
     let last = ctx.word(ctx.end - 1);

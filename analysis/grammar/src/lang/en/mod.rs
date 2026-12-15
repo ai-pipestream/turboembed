@@ -8,7 +8,7 @@ pub(crate) mod rules;
 pub(crate) mod time;
 pub(crate) mod unit;
 
-pub use time::{ENGLISH_TIMES, EnglishTimes, VERB_CUES, holiday_weekday};
+pub use time::{ENGLISH_TIMES, EnglishTimes, VERB_CUES, holiday_name_dash, holiday_weekday};
 
 use std::sync::OnceLock;
 

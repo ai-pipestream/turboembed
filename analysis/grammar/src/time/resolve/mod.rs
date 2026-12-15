@@ -239,7 +239,7 @@ pub fn depends_on_reference(value: &TimeValue) -> bool {
         TimeValue::Point { point, .. } => point_depends(point),
         TimeValue::Range { range, .. } => match range {
             Range::Between { start, end, .. } => point_depends(start) || point_depends(end),
-            Range::For { start, .. } => point_depends(start),
+            Range::For { start, .. } | Range::Toward { point: start, .. } => point_depends(start),
             Range::Next { .. } | Range::Within { .. } => true,
         },
         TimeValue::Duration { .. } | TimeValue::Set(_) => false,
