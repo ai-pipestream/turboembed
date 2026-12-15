@@ -9,6 +9,7 @@ mod anchor;
 mod day_range;
 mod decade;
 mod dutch;
+mod entre;
 mod less_head;
 mod tail;
 
@@ -275,7 +276,6 @@ pub(crate) fn extend_clock_head(text: &str, starts: &[u32], ends: &[u32], lo: us
     if new_lo < lo && anchored { new_lo } else { lo }
 }
 
->>>>>>> b3ed5122b9 (grammar(es), query: read entre el <day> y el <day> de <month> as one range (#4157))
 /// The year of an ISO calendar date when `start` is its month or day.
 /// A window that opens on `05` of `2026-05-15 o más tarde` would otherwise
 /// read `05-15` and leave `2026` out of the mention.

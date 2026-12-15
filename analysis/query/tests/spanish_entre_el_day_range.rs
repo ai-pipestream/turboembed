@@ -98,3 +98,116 @@ fn entre_el_reads_as_entre_does() {
         }
     }
 }
+
+/// The single ordinal words the grammar reads as a day, with the day.
+const ORDINALS: [(&str, u8); 24] = [
+    ("primero", 1),
+    ("segundo", 2),
+    ("tercero", 3),
+    ("cuarto", 4),
+    ("quinto", 5),
+    ("sexto", 6),
+    ("septimo", 7),
+    ("séptimo", 7),
+    ("setimo", 7),
+    ("sétimo", 7),
+    ("octavo", 8),
+    ("noveno", 9),
+    ("nono", 9),
+    ("decimo", 10),
+    ("décimo", 10),
+    ("undecimo", 11),
+    ("undécimo", 11),
+    ("duodecimo", 12),
+    ("duodécimo", 12),
+    ("decimoctavo", 18),
+    ("vigesimo", 20),
+    ("vigésimo", 20),
+    ("trigesimo", 30),
+    ("trigésimo", 30),
+];
+
+/// An ordinal names the first day as a number does: `entre el cuarto y
+/// el 31 de julio` is one range from the 4th, with nothing in free text.
+#[test]
+fn entre_el_takes_an_ordinal_first_day() {
+    let mut wrong = Vec::new();
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for (ordinal, d) in ORDINALS {
+            let query = format!("entre el {ordinal} y el 31 de julio");
+            let row = (
+                query.clone(),
+                QueryComparisonOp::Range,
+                Some(day(&format!("2026-07-{d:02}"))),
+                Some(day("2026-08-01")),
+            );
+            let got = rows(&analyzer, &query);
+            if got != (vec![row.clone()], String::new()) {
+                wrong.push(format!("{language} {query:?}\n  got:  {got:?}\n  want: [{row:?}]"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// `cuarto` as either day, capitalised, with a year, and after another
+/// word; an ordinal before a spelled 31.
+#[test]
+fn entre_el_takes_cuarto_as_either_day() {
+    let cases = [
+        ("entre el cuarto y el 5 de julio", "entre el cuarto y el 5 de julio", "", "2026-07-04", "2026-07-06"),
+        ("entre el 1 y el cuarto de julio", "entre el 1 y el cuarto de julio", "", "2026-07-01", "2026-07-05"),
+        ("entre el cuarto y 5 de julio", "entre el cuarto y 5 de julio", "", "2026-07-04", "2026-07-06"),
+        ("entre 1 y el cuarto de julio", "entre 1 y el cuarto de julio", "", "2026-07-01", "2026-07-05"),
+        // The window stops at the spelled 31 and still finds its opener.
+        (
+            "entre el segundo y el treinta y uno de julio",
+            "entre el segundo y el treinta y uno de julio",
+            "",
+            "2026-07-02",
+            "2026-08-01",
+        ),
+        (
+            "entre el cuarto y el treinta y uno de julio",
+            "entre el cuarto y el treinta y uno de julio",
+            "",
+            "2026-07-04",
+            "2026-08-01",
+        ),
+        ("Entre El Cuarto Y El 5 De Julio", "Entre El Cuarto Y El 5 De Julio", "", "2026-07-04", "2026-07-06"),
+        (
+            "entre el cuarto y el 5 de julio de 2025",
+            "entre el cuarto y el 5 de julio de 2025",
+            "",
+            "2025-07-04",
+            "2025-07-06",
+        ),
+        (
+            "informes entre el 1 y el cuarto de julio",
+            "entre el 1 y el cuarto de julio",
+            "informes",
+            "2026-07-01",
+            "2026-07-05",
+        ),
+        (
+            "reuniones entre el sexto y el 31 de julio",
+            "entre el sexto y el 31 de julio",
+            "reuniones",
+            "2026-07-06",
+            "2026-08-01",
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for (query, surface, free, start, end) in cases {
+            let row = (surface.to_owned(), QueryComparisonOp::Range, Some(day(start)), Some(day(end)));
+            let got = rows(&analyzer, query);
+            if got != (vec![row.clone()], free.to_owned()) {
+                wrong.push(format!("{language} {query:?}\n  got:  {got:?}\n  want: [{row:?}] free {free:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
