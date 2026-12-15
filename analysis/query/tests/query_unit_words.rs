@@ -268,3 +268,49 @@ fn a_clock_amount_outside_the_time_range_still_has_its_value() {
         );
     }
 }
+
+#[test]
+fn an_unresolved_shift_does_not_give_an_age_for_any_of_its_parts() {
+    check(
+        "es",
+        &[
+            ("dentro de 1,5 meses", &[]),
+            ("dentro de 1,5 años", &[]),
+            ("1,5 meses a partir de hoy", &[]),
+            ("1,5 meses a partir del lunes", &[]),
+            ("hace 1,5 meses y 2 días", &[]),
+            ("hace 1 año y 1,5 meses", &[]),
+            ("en 1,5 meses y 2 días", &[]),
+            ("hace dos años y 1,5 meses", &[]),
+            ("hace 1,5 meses y 2 días, 3 años de edad", &["temporal"]),
+            ("hace 1,5 meses y 5 kg/s", &["5 kg `5 kg`"]),
+        ],
+    );
+    check(
+        "nl",
+        &[
+            ("binnen 1,5 jaar", &[]),
+            ("1,5 jaar en 3 maanden geleden", &[]),
+            ("1,5 jaar en drie maanden geleden", &[]),
+            ("1,5 jaar, 3 maanden en 4 dagen geleden", &[]),
+            ("binnen 1,5 jaar en 5 kg", &["5 kg `5 kg`"]),
+            ("binnen 1,5 jaar, 5 kg/s", &["5 kg `5 kg`"]),
+        ],
+    );
+}
+
+#[test]
+fn age_evidence_belongs_to_the_matched_quantity() {
+    check(
+        "nl",
+        &[
+            ("5-jarige", &["5 years old `5-jarige`"]),
+            ("5-jarige leeftijd", &["5 years old `5-jarige leeftijd`"]),
+            ("1,5 jaar geleden en 1,5 jaar oud", &["1.5 years old `1,5 jaar oud`"]),
+            ("1,5 jaar oud, 3 maanden geleden", &["1.5 years old `1,5 jaar oud`", "temporal"]),
+            ("binnen 1,5 jaar; 2 jaar OUD", &["2 years old `2 jaar OUD`"]),
+        ],
+    );
+    check("es", &[("tiene 1,5 años", &["temporal"]), ("3 años de edad", &["temporal"])]);
+    check("en", &[("3 years old", &["3 years old `3 years old`"])]);
+}

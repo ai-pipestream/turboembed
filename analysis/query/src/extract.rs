@@ -198,29 +198,6 @@ fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {
     select_non_overlapping(candidates)
 }
 
-/// A Spanish or Dutch length can also denote an age. A direction word
-/// makes `hace 1,5 meses` or `1,5 jaar geleden` a shift even if the time
-/// grammar cannot resolve a fraction of a calendar month or year.
-fn fractional_shift(text: &str, span: Span, unit: &str) -> bool {
-    use crate::lang_model::{is_despues, with_lowercase};
-    use crate::one_pass_filters::same_line_gap_char;
-
-    if !matches!(unit, "days old" | "weeks old" | "months old" | "years old") {
-        return false;
-    }
-    let last = text[span.range()].split_whitespace().next_back().unwrap_or_default();
-    if with_lowercase(last, |w| matches!(w, "oud" | "leeftijd" | "jarige" | "old" | "edad")) {
-        return false;
-    }
-    let before = text[..span.start as usize].trim_end_matches(same_line_gap_char);
-    let after = text[span.end as usize..].trim_start_matches(same_line_gap_char);
-    let boundary = |c: char| !c.is_alphabetic() && !turbo_unicode::category::general_category(c).is_mark();
-    let head = before.rsplit(boundary).next().unwrap_or_default();
-    let tail = after.split(boundary).next().unwrap_or_default();
-    with_lowercase(head, |w| matches!(w, "hace" | "en" | "over"))
-        || with_lowercase(tail, |w| is_despues(w) || matches!(w, "antes" | "geleden" | "na" | "voor" | "vanaf"))
-}
-
 fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryFilter]) -> Vec<QueryFilter> {
     let mut candidates: Vec<(u8, QueryFilter)> = Vec::new();
     for (priority, key) in [(0u8, GRAMMAR_PERCENTS), (1u8, Key::<Quantities>::DEFAULT)] {
@@ -236,9 +213,6 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
                 }
                 let q = quantities.get(ix);
                 if joins_a_tm_range(doc.source(), span, q.unit) {
-                    continue;
-                }
-                if q.scale > 0 && fractional_shift(doc.source(), span, q.unit) {
                     continue;
                 }
                 // The cursor can start at the denominator of `5/6 hours`.

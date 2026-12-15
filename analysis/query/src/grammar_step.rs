@@ -3,8 +3,8 @@
 
 use std::sync::LazyLock;
 
-use turbo_analysis::{Annotator, Bound, Document, Error, Refs, View};
-use turbo_analysis_layers::{Money, Numbers, Ordinals, Quantities, Tokens};
+use turbo_analysis::{Annotator, Bound, Document, Error, Ix, Refs, Span, View};
+use turbo_analysis_layers::{Money, Numbers, Ordinals, Quantities, Tokens, unit::Unit};
 use turbo_grammar::{GRAMMAR, GrammarAnnotator, QuantityWords};
 
 use crate::lang_model::normalize_language_code;
@@ -18,6 +18,9 @@ static GRAMMARS: [LazyLock<GrammarAnnotator>; 5] = [
     LazyLock::new(GrammarAnnotator::italian),
     LazyLock::new(GrammarAnnotator::portuguese),
 ];
+
+const SPANISH: usize = 1;
+const DUTCH: usize = 2;
 
 /// Each grammar's number and unit words, for the skip check.
 static WORDS: [LazyLock<QuantityWords>; 5] = [
@@ -49,11 +52,11 @@ impl QueryGrammarAnnotator {
     }
 
     pub fn spanish() -> Self {
-        Self::of(1)
+        Self::of(SPANISH)
     }
 
     pub fn dutch() -> Self {
-        Self::of(2)
+        Self::of(DUTCH)
     }
 
     pub fn italian() -> Self {
@@ -125,22 +128,40 @@ fn follows_a_number(text: &str, tokens: &Tokens, words: &QuantityWords) -> bool 
     })
 }
 
+/// Spanish and Dutch duration words also name units in the document
+/// age model. In a query the time grammar owns those lengths, even when
+/// it refuses a shift. Require age evidence inside the unit match itself
+/// (Dutch `jaar oud`, `jarige`, `jarige leeftijd`). An unrelated age or
+/// another part of a compound length cannot supply that evidence.
+fn explicit_age(surface: &str) -> bool {
+    let last = surface.rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    ["oud", "leeftijd", "jarige"].iter().any(|word| last.eq_ignore_ascii_case(word))
+}
+
 /// Without a grammar trigger, only uppercase storage symbols identify
 /// bytes. Keep a search such as `256 gb ssd` in free text. A trigger like
 /// the joined number and unit in `16gb` keeps the full grammar's reading.
-fn storage_case(text: &str, quantities: Quantities) -> Quantities {
-    let ambiguous = |span: turbo_analysis::Span| {
-        matches!(
-            text[span.range()].as_bytes(),
-            [.., b'k' | b'm' | b'g' | b't' | b'p', b'b' | b'B'] | [.., b'K' | b'M' | b'G' | b'T' | b'P', b'b']
-        )
+fn ambiguous_storage(surface: &str) -> bool {
+    matches!(
+        surface.as_bytes(),
+        [.., b'k' | b'm' | b'g' | b't' | b'p', b'b' | b'B'] | [.., b'K' | b'M' | b'G' | b'T' | b'P', b'b']
+    )
+}
+
+fn query_quantities(text: &str, quantities: Quantities, grammar: usize, full: bool) -> Quantities {
+    let ambiguous = |i: Ix<Quantities>, span: Span| {
+        let surface = &text[span.range()];
+        (!full && ambiguous_storage(surface))
+            || (matches!(grammar, SPANISH | DUTCH)
+                && matches!(quantities.parsed_unit(i), Some(Unit::Age(_)))
+                && !explicit_age(surface))
     };
-    if !quantities.spans.iter().any(|(_, span)| ambiguous(span)) {
+    if !quantities.spans.iter().any(|(i, span)| ambiguous(i, span)) {
         return quantities;
     }
     let mut kept = Quantities::new(quantities.spans.view());
     for (i, span) in quantities.spans.iter() {
-        if !ambiguous(span) {
+        if !ambiguous(i, span) {
             kept.push(quantities.get(i));
         }
     }
@@ -155,11 +176,14 @@ impl Annotator for QueryGrammarAnnotator {
 
     fn annotate(&self, (view, tokens): Refs<'_, Self>) -> Result<Self::Writes, Error> {
         let inner = &*GRAMMARS[self.grammar];
-        if crate::model::has_grammar_trigger(view.text(), tokens) {
-            return inner.annotate((view,));
-        }
-        let quantities = storage_case(view.text(), inner.find_quantities(view.text(), view.id())?);
-        Ok((Numbers::new(view.id()), quantities, Ordinals::new(view.id()), Money::new(view.id())))
+        let full = crate::model::has_grammar_trigger(view.text(), tokens);
+        let (numbers, quantities, ordinals, money) = if full {
+            inner.annotate((view,))?
+        } else {
+            let quantities = inner.find_quantities(view.text(), view.id())?;
+            (Numbers::new(view.id()), quantities, Ordinals::new(view.id()), Money::new(view.id()))
+        };
+        Ok((numbers, query_quantities(view.text(), quantities, self.grammar, full), ordinals, money))
     }
 
     fn config_hash(&self) -> u64 {
