@@ -1,4 +1,8 @@
 use super::*;
+use crate::lang::es::{
+    self,
+    time::{PART, SPANISH_TIMES},
+};
 
 /// A relative word made up by a phrase: `que viene` is `next`.
 pub(super) const NEXT: Value = Value::Term { value: 1, flags: rel::NEXT };
@@ -16,19 +20,31 @@ pub(super) fn b_next_business_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit_date(c, DateSpec::NextBusinessDay)
 }
 
-/// `el día`, `del día`: the reference day. Before `de` or `del` and a word
-/// that names no time (`el día de la madre`, `del día del padre`), the
-/// phrase names a day of its own, which a holiday rule reads when the
-/// grammar knows it; any other stays free text. `el día de la mañana` and
-/// `el día de 2026` keep the reading. A query window can end on the `de`,
-/// so the name need not be in the text.
+/// Only a day word, a part of the day or a number keeps the reference
+/// day after `de` or `del`. A holiday or calendar name has its own date.
+fn day_continuation(c: &Ctx<'_>, mut i: usize) -> bool {
+    if i < c.lexed.len() && matches!(c.word(i), "el" | "la" | "los" | "las" | "un" | "una" | "unos" | "unas") {
+        i += 1;
+    }
+    if i >= c.lexed.len() {
+        return false;
+    }
+    c.lexeme(i).kind == Kind::Numeral
+        || SPANISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| {
+            matches!(e.dim, DAYWORD | PART | es::DOZEN | es::FRAC_WORD | es::VULGAR)
+                || matches!(e.dim, es::UNIT | es::TEEN | es::TENS | es::HUNDREDS | es::SCALE)
+                || matches!(e.dim, es::ORD_WORD | es::ORD_TENS | es::ORD_HUND | es::ORD_SCALE)
+        })
+}
+
 pub(super) fn b_the_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let names_a_day = c.after().filter(|&a| matches!(c.word(a), "de" | "del")).is_some_and(|a| {
-        let article = a + 1 < c.lexed.len() && matches!(c.word(a + 1), "el" | "la" | "los" | "las");
-        let name = a + 1 + usize::from(article);
-        name >= c.lexed.len() || !crate::lang::es::time::time_word(c, name)
-    });
-    if term(v.last()?) != (words::unit(words::DAY, 1), 0) || names_a_day {
+    if term(v.last()?) != (words::unit(words::DAY, 1), 0) {
+        return None;
+    }
+    if let Some(a) = c.after()
+        && matches!(c.word(a), "de" | "del")
+        && !day_continuation(c, a + 1)
+    {
         return None;
     }
     en::day_rel(c, 0)
