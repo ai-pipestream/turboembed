@@ -173,3 +173,137 @@ fn neighbouring_forms_are_unchanged() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// When `a`/`an` + time word is followed by a temporal reference (`ago`,
+/// `earlier`, `later`, `before`, `after`, `prior`, `hence`), the half
+/// stays with the temporal phrase instead of attaching to the money.
+#[test]
+fn a_temporal_reference_after_the_half_keeps_its_filter() {
+    let usd = Currency::parse("USD").unwrap();
+    let analyzer = analyzer("en");
+    let mut failures = Vec::new();
+    for (query, want_second_surface) in [
+        ("5 dollars and a half an hour ago", "half an hour ago"),
+        ("5 dollars and half an hour ago", "half an hour ago"),
+        ("5 dollars and a half a year earlier", "half a year"),
+        ("5 dollars and a half an hour later", "half an hour"),
+        ("5 dollars and a half an hour before", "half an hour"),
+    ] {
+        let (got, _) = rows(&analyzer, query);
+        let first_ok =
+            got.first() == Some(&("5 dollars".to_owned(), QueryComparisonOp::Eq, Some(("5".to_owned(), usd, None))));
+        let second_ok =
+            got.get(1).is_some_and(|(surface, _, money)| money.is_none() && surface.contains(want_second_surface));
+        if got.len() != 2 || !first_ok || !second_ok {
+            failures.push(format!(
+                "en {query:?}: got {got:?}; want money 5 USD plus temporal filter containing {want_second_surface:?}"
+            ));
+        }
+    }
+    // A rate followed by an independent temporal clause still reads the rate.
+    let (got, _) = rows(&analyzer, "5 dollars and a half an hour since yesterday");
+    let rate_ok = got.first()
+        == Some(&(
+            "5 dollars and a half an hour".to_owned(),
+            QueryComparisonOp::Eq,
+            Some(("5.5".to_owned(), usd, Some("h".to_owned()))),
+        ));
+    if got.len() != 2 || !rate_ok || got[1].2.is_some() {
+        failures.push(format!(
+            "en \"5 dollars and a half an hour since yesterday\": got {got:?}; want rate 5.5 USD/h plus temporal filter"
+        ));
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Negation words (`minus`, `menos`, `min`) preserve the negative sign on
+/// halved money rates, matching their decimal twins.
+#[test]
+fn negation_words_keep_the_negative_sign_on_halved_money_rates() {
+    let mut failures = Vec::new();
+    for (language, query, twin, amount, code) in [
+        ("en", "minus 3 dollars and a half per hour", "minus 3.5 dollars per hour", "-3.5", "USD"),
+        ("en", "minus three dollars and a half per hour", "minus 3.5 dollars per hour", "-3.5", "USD"),
+        ("es", "menos 5 euros y medio por hora", "menos 5,5 euros por hora", "-5.5", "EUR"),
+        ("es", "menos treinta y cinco euros y medio por hora", "menos 35,5 euros por hora", "-35.5", "EUR"),
+        ("nl", "min 3 euro en een half per uur", "min 3,5 euro per uur", "-3.5", "EUR"),
+        ("nl", "min drie euro en een half per uur", "min 3,5 euro per uur", "-3.5", "EUR"),
+    ] {
+        let analyzer = analyzer(language);
+        let money = Some((amount.to_owned(), Currency::parse(code).unwrap(), Some("h".to_owned())));
+        let want = (vec![(true, QueryComparisonOp::Eq, money)], String::new());
+        let got = shape(query, rows(&analyzer, query));
+        let twin_got = shape(twin, rows(&analyzer, twin));
+        if got != want || twin_got != want {
+            failures.push(format!("{language} {query:?}: got {got:?}; twin {twin:?} got {twin_got:?}; want {want:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Written counts of 100 or more that end in a count below 100 never
+/// truncate to the trailing count.
+#[test]
+fn written_counts_at_least_one_hundred_never_truncate() {
+    let mut failures = Vec::new();
+    for (language, query, forbidden_amount) in [
+        ("en", "one hundred and five dollars and a half per hour", "5.5"),
+        ("en", "two hundred twenty-five dollars and a half per hour", "25.5"),
+        ("en", "one hundred and twenty-five dollars and a half per hour", "25.5"),
+        ("en", "one thousand five dollars and a half per hour", "5.5"),
+        ("es", "ciento cinco euros y medio por hora", "5.5"),
+        ("es", "ciento cinco euros y medio", "5.5"),
+        ("es", "doscientos treinta y cinco euros y medio por hora", "35.5"),
+        ("es", "dos mil cinco euros y medio por hora", "5.5"),
+        ("nl", "honderd en drie euro en een half per uur", "3.5"),
+        ("nl", "duizend en drie euro en een half per uur", "3.5"),
+        ("nl", "tweehonderdvijfentwintig euro en een half per uur", "25.5"),
+    ] {
+        let (got, _) = rows(&analyzer(language), query);
+        let truncated = got.iter().any(|(_, _, money)| {
+            money.as_ref().is_some_and(|(amount, _, _)| {
+                amount == forbidden_amount || amount == "5.5" && forbidden_amount == "25.5"
+            })
+        });
+        if truncated {
+            failures.push(format!("{language} {query:?}: silently truncated to {got:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Spanish written-count slash rates, bare halved amounts, and disjunctions
+/// with `o` all trigger the grammar and preserve the half.
+#[test]
+fn spanish_written_slash_rates_bare_halves_and_disjunctions_read_the_half() {
+    let eur = Currency::parse("EUR").unwrap();
+    let analyzer = analyzer("es");
+    let mut failures = Vec::new();
+    for (query, twin, amount, per) in [
+        ("cinco euros y medio/hora", "5,5 euros/hora", "5.5", "h"),
+        ("cinco euros y medio/día", "5,5 euros/día", "5.5", "d"),
+        ("treinta y cinco euros y medio/hora", "35,5 euros/hora", "35.5", "h"),
+    ] {
+        let money = Some((amount.to_owned(), eur, Some(per.to_owned())));
+        let want = (vec![(true, QueryComparisonOp::Eq, money)], String::new());
+        let got = shape(query, rows(&analyzer, query));
+        let twin_got = shape(twin, rows(&analyzer, twin));
+        if got != want || twin_got != want {
+            failures.push(format!("es {query:?}: got {got:?}; twin {twin:?} got {twin_got:?}; want {want:?}"));
+        }
+    }
+    let bare = shape("cinco euros y medio", rows(&analyzer, "cinco euros y medio"));
+    let want_bare = (vec![(true, QueryComparisonOp::Eq, Some(("5.5".to_owned(), eur, None)))], String::new());
+    if bare != want_bare {
+        failures.push(format!("es \"cinco euros y medio\": got {bare:?}; want {want_bare:?}"));
+    }
+    let (got, _) = rows(&analyzer, "5 euros y medio o 6 euros");
+    let want = vec![
+        ("5 euros y medio".to_owned(), QueryComparisonOp::Eq, Some(("5.5".to_owned(), eur, None))),
+        ("6 euros".to_owned(), QueryComparisonOp::Eq, Some(("6".to_owned(), eur, None))),
+    ];
+    if got != want {
+        failures.push(format!("es \"5 euros y medio o 6 euros\": got {got:?}; want {want:?}"));
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

@@ -83,12 +83,19 @@ pub(crate) fn quantity(value: Dec, unit: Unit) -> Option<Value> {
     Some(Value::Quantity(Quantity::new(value, unit)))
 }
 
+/// Degree spellings that only read as temperature units after `º`.
+const DEGREE_SPELLINGS: &[&str] = &["o", "oc", "of", "ok"];
+
+/// ISO currency codes that are also common words and only read as codes
+/// when written in capitals.
+const UPPER_ONLY_CODES: &[&str] = &["all", "cop", "dem", "esp", "las", "mad", "pen", "son", "try"];
+
 /// A unit word, read as bytes when written with a capital `B` (`MB`), and
 /// `o`, `oc`, `of` and `ok` only after `º`.
 pub(crate) fn raw<L: UnitWords>(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let (i, _) = v[0].term()?;
     let entry = L::WORDS.get(i as usize)?;
-    if matches!(entry.word, "o" | "oc" | "of" | "ok") && !ctx.raw(ctx.start).starts_with('º') {
+    if DEGREE_SPELLINGS.contains(&entry.word) && !ctx.raw(ctx.start).starts_with('º') {
         return None;
     }
     let mut unit = entry.unit;
@@ -107,9 +114,7 @@ pub(crate) fn raw<L: UnitWords>(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
 /// capitals.
 pub(crate) fn coded(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let code = CODES.get(v[0].term()?.0 as usize)?.0;
-    if matches!(code, "all" | "cop" | "dem" | "esp" | "las" | "mad" | "pen" | "son" | "try")
-        && ctx.raw(ctx.start).chars().any(turbo_unicode::props::lowercase)
-    {
+    if UPPER_ONLY_CODES.contains(&code) && ctx.raw(ctx.start).chars().any(turbo_unicode::props::lowercase) {
         return None;
     }
     Some(Value::Unit(code_unit(code)?))
@@ -182,6 +187,12 @@ pub(crate) fn money_rate<L: UnitWords>(v: &[Value], _: &Ctx<'_>) -> Option<Value
 /// grammars, of the words that write a whole count below a hundred:
 /// `three`, `twenty`, `veinticinco`, `drie`.
 const COUNT_WORDS: [Dim; 3] = [Dim(0), Dim(1), Dim(2)];
+/// Number words that can continue into a trailing `< 100` count: units,
+/// teens, tens, hundreds and scales (`Dim(0)..=Dim(4)`).
+const NUMBER_WORDS: [Dim; 5] = [Dim(0), Dim(1), Dim(2), Dim(3), Dim(4)];
+/// The negation-word dim (`minus`, `negative`, `menos`, `min`, `negatief`)
+/// shared by the English, Spanish and Dutch number grammars.
+const NEG_WORD: Dim = Dim(12);
 
 /// A whole amount of money in any currency, which half of its unit can
 /// follow: `5 dollars and a half`, `5 euros y medio`.
@@ -192,30 +203,53 @@ pub(crate) fn whole_money(v: &Value) -> bool {
 /// `5 dollars and a half`, `5 euros y medio`, `3 euro en een half`: a
 /// whole count of a unit of money, the word `link` and half of that unit,
 /// read as its decimal (5.5 dollars) so a rate can follow. The count is
-/// right before the unit, a numeral of digits after an optional sign
-/// (`-3`) or words below a hundred (`three`, `twenty-five`, `treinta y
-/// cinco`), so a fraction (`3.5 dollars and a half`), a scale (`5
-/// million dollars and a half`) or a hundred has no such reading. The
-/// half stays on the money's line, and a half before another unit of
-/// `units` is that unit's: `3 dollars and a half liter`. A negative
-/// amount takes the half away from zero.
+/// right before the unit, a numeral of digits after an optional sign or
+/// negation word (`-3`, `minus 3`) or words below a hundred (`three`,
+/// `twenty-five`, `treinta y cinco`), so a fraction (`3.5 dollars and a
+/// half`), a scale (`5 million dollars and a half`) or a hundred has no
+/// such reading. The half stays on the money's line, and a half before
+/// another unit of `units` is that unit's: `3 dollars and a half liter`.
+/// A negative amount takes the half away from zero.
 pub(crate) fn money_and_half(v: &[Value], ctx: &Ctx<'_>, link: &str, units: &Lexicon) -> Option<Value> {
     let major = v[0].quantity()?;
     let at = if ctx.word(ctx.end - 2) == link { ctx.end - 2 } else { ctx.end - 3 };
     let count = at.checked_sub(2).filter(|&c| c >= ctx.start)?;
     let written = |i: usize| units.lookup(ctx.word(i)).iter().any(|e| COUNT_WORDS.contains(&e.dim));
+    let num_word = |i: usize| {
+        ctx.lexeme(i).kind == Kind::Word && units.lookup(ctx.word(i)).iter().any(|e| NUMBER_WORDS.contains(&e.dim))
+    };
     let digits = ctx.lexeme(count).kind == Kind::Numeral && ctx.raw(count).bytes().all(|b| b.is_ascii_digit());
     let words = written(count);
-    let lead =
-        (ctx.start..count).all(|i| ctx.lexeme(i).kind == Kind::Punct || words && (written(i) || ctx.word(i) == link));
+    let lead = (ctx.start..count).all(|i| {
+        ctx.lexeme(i).kind == Kind::Punct
+            || i == ctx.start && units.lookup(ctx.word(i)).iter().any(|e| e.dim == NEG_WORD)
+            || words && (written(i) || ctx.word(i) == link)
+    });
+    // Reject a written sub-span that starts inside a larger written number
+    // (for example `five` inside `one hundred and five` or `ciento cinco`).
+    let mid_number = words
+        && ctx
+            .before()
+            .is_some_and(|p| num_word(p) || (ctx.word(p) == link || ctx.is_punct(p, '-')) && p > 0 && num_word(p - 1));
     let line_break = (count..ctx.end - 1).any(|i| {
         let gap = &ctx.text[ctx.lexeme(i).end as usize..ctx.lexeme(i + 1).start as usize];
         gap.chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32))
     });
     let unit_after = ctx.after().is_some_and(|a| {
-        ctx.lexeme(a).kind == Kind::Word && units.lookup(ctx.word(a)).iter().any(|e| e.dim.0 >= NUMBER_DIMS)
+        if ctx.lexeme(a).kind != Kind::Word {
+            return false;
+        }
+        let w = ctx.word(a);
+        let raw_w = ctx.raw(a);
+        if DEGREE_SPELLINGS.contains(&w) && !raw_w.starts_with('º') {
+            return false;
+        }
+        if UPPER_ONLY_CODES.contains(&w) && raw_w.chars().any(turbo_unicode::props::lowercase) {
+            return false;
+        }
+        units.lookup(w).iter().any(|e| e.dim.0 >= NUMBER_DIMS)
     });
-    if !(digits || words) || !lead || line_break || unit_after {
+    if !(digits || words) || !lead || mid_number || line_break || unit_after {
         return None;
     }
     let half = Dec::from_i64(if major.value().is_negative() { -5 } else { 5 }).shift(-1)?;

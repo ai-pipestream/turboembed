@@ -55,8 +55,20 @@ pub(super) fn b_major_minor(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
 
 /// `5 dollars and a half`, `3 USD and half`, `three dollars and a half`:
 /// money and half of its unit as one amount, so a rate can follow (`5
-/// dollars and a half per hour`); [`money_and_half`] says which.
+/// dollars and a half per hour`); [`money_and_half`] says which. A half
+/// before a temporal reference (`5 dollars and a half an hour ago`) stays
+/// with what follows.
 pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    let temporal_after = ctx.end + 2 < ctx.lexed.len()
+        && ctx.lexeme(ctx.end).kind == Kind::Word
+        && matches!(ctx.word(ctx.end), "a" | "an")
+        && ctx.lexeme(ctx.end + 1).kind == Kind::Word
+        && ENGLISH_UNITS.lexicon().lookup(ctx.word(ctx.end + 1)).iter().any(|e| e.dim == TIMEW)
+        && ctx.lexeme(ctx.end + 2).kind == Kind::Word
+        && is_temporal_reference_word(ctx.word(ctx.end + 2));
+    if temporal_after {
+        return None;
+    }
     money_and_half(v, ctx, "and", ENGLISH_UNITS.lexicon())
 }
 

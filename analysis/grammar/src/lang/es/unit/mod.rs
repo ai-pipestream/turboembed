@@ -101,7 +101,11 @@ impl Grammar for SpanishUnits {
                 angle == matches!(unit, Unit::Angle(_))
             }
             Unit::Weight(Weight::Pound) | Unit::Currency(CurrencyUnit::Generic(Generic::Pound))
-                if matches!(ctx.word(ctx.end - 1), "libra" | "libras") =>
+                if matches!(ctx.word(ctx.end - 1), "libra" | "libras")
+                    || ctx.end >= ctx.start + 3
+                        && matches!(ctx.word(ctx.end - 1), "media" | "medio")
+                        && ctx.word(ctx.end - 2) == "y"
+                        && matches!(ctx.word(ctx.end - 3), "libra" | "libras") =>
             {
                 let money = amount.is_some_and(|a| a >= crate::dec::Dec::from_i64(1_000_000))
                     || near(&["precio", "cuesta", "costo", "pago", "pagaron", "pagado", "ingresos", "beneficio"]);
