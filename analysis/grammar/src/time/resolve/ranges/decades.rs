@@ -20,3 +20,11 @@ pub(super) fn prefer_past(r: &Range, ms: &[Moment], resolved: &mut Resolved) {
         resolved.preferred = i;
     }
 }
+
+/// The end of an end decade that starts at `e` and still holds `s`: the
+/// 90s in `from 1995 to the 90s`. Such a range ends with that decade, so
+/// it is not inverted. Other end periods keep their next reading.
+pub(super) fn holding(ce: &Choice, ee: Edge, ge: TimeGrain, s: Date, e: Date) -> Option<Date> {
+    let end = [ce.past.span, ce.future.span].into_iter().flatten().find(|&(a, _)| a == e)?.1;
+    (ge == TimeGrain::Decade && ee == Edge::Start && e < s && s < end).then_some(end)
+}

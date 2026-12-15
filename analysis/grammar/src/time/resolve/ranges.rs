@@ -163,13 +163,7 @@ fn date_range(cs: &Choice, se: Edge, gs: TimeGrain, ce: &Choice, ee: Edge, ge: T
     let (ps, pe) = (bound(&cs.past, se, gs)?, bound(&ce.past, ee, ge)?);
     let (fs, fe) = (bound(&cs.future, se, gs)?, bound(&ce.future, ee, ge)?);
     let (os, oe) = (open_year(&cs.past), open_year(&ce.past));
-    // The end of an end decade that starts at `e` and still holds `s`: the
-    // 90s in `from 1995 to the 90s`. Such a range ends with that decade, so
-    // it is not inverted. Other end periods keep their next reading.
-    let holding = |s: Date, e: Date| {
-        let end = [ce.past.span, ce.future.span].into_iter().flatten().find(|&(a, _)| a == e)?.1;
-        (ge == TimeGrain::Decade && ee == Edge::Start && e < s && s < end).then_some(end)
-    };
+    let holding = |s: Date, e: Date| decades::holding(ce, ee, ge, s, e);
     // A range whose end comes before its start takes the end's later
     // reading in the past and the start's earlier one in the future.
     let [past, future] = if let Some(pairs) = yearless::pairs(cs, se, ce, ee) {
