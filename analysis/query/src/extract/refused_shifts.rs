@@ -68,6 +68,18 @@ fn joins_parts(src: &str, toks: &[Span], k: usize) -> bool {
     })
 }
 
+#[test]
+fn conjunction_before_a_fraction_symbol() {
+    // A fraction symbol has no word span of its own.
+    for (gap, joins) in [(" ½ ", true), (" ⅓ ", true), (" ¼ ", true), (". ½ ", false), ("\n½ ", false), (" ½! ", false)]
+    {
+        let src = format!("month and{gap}years");
+        let end = src.len() as u32;
+        let words = [Span::new(0, 5), Span::new(6, 9), Span::new(end - 5, end)];
+        assert_eq!(joins_parts(&src, &words, 1), joins, "{src:?}");
+    }
+}
+
 /// The last word of a length of time, in English, Spanish or Dutch.
 fn is_unit(lower: &str) -> bool {
     is_clock_unit(lower) || is_day_unit(lower)
