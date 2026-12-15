@@ -11,6 +11,18 @@ use super::*;
 /// The words that join the two ends of an English range.
 pub(in crate::lang) const TO_WORDS: &[&str] = &["to", "-", "\u{2013}", "~", "till", "til", "until", "through", "thru"];
 
+/// The words that end an hour said as a bare number: `9 pm`, `9 oclock`,
+/// `9 o'clock`, `9 horas`.
+const HOUR_ENDS: &[&str] = &["am", "pm", "o", "oclock", "o'clock", "h", "hora", "horas"];
+
+/// Whether the words from `i` on end an hour said as a bare number, the
+/// spelled `9 p.m.` and `9 a m` too.
+fn ends_an_hour(c: &Ctx<'_>, i: usize) -> bool {
+    let word = |k: usize| (i + k < c.lexed.len()).then(|| c.word(i + k));
+    let dotted = word(1) == Some("m") || (word(1) == Some(".") && word(2) == Some("m"));
+    HOUR_ENDS.contains(&c.word(i)) || (matches!(c.word(i), "a" | "p") && dotted)
+}
+
 /// A point moved after or before another, which may be a day already
 /// moved or a clock, as `moved_point` moves it: `3 hours after today` is
 /// 03:00 today, `3 days after 2 days ago` is tomorrow, `3 hours after
@@ -32,7 +44,10 @@ pub(in crate::lang) const TO_WORDS: &[&str] = &["to", "-", "\u{2013}", "~", "til
 /// after 5pm to 7pm` and `3 hours after tomorrow at 9 to 5pm` the point
 /// starts a range, so the length and the bound on that range stay two
 /// readings. A whole-day move from a day starts a range itself (`3 days
-/// after christmas to january 5`).
+/// after christmas to january 5`). A point refused there is not moved
+/// without the word that ends its hour either: `3 days after tomorrow at
+/// 9 pm to friday` does not move `tomorrow at 9` and leave `pm` behind,
+/// and `tomorrow at 9 p.m. to friday` is not moved without its full stop.
 fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     let (point, d) = (plain(c, base)?, d.for_shift());
     let clock = d.parts().iter().any(|(unit, _)| unit.is_clock());
@@ -44,13 +59,17 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
         || (matches!(lead.as_slice(), [.., "less" | "more", "than"] | [.., "más" | "mas" | "menos", "de"])
             && !matches!(lead.as_slice(), ["no" | "not", _, _]));
     let left_behind = if alone { !always } else { than && !dated };
-    if left_behind || (!always && c.after().is_some_and(|i| to.contains(&c.word(i)))) {
+    // The full stop of `9 p.m.` does not hide the connector after it.
+    let dot = c.after().is_some_and(|i| c.word(i) == "." && i + 1 < c.lexed.len());
+    let next = c.after().map(|i| c.word(i + usize::from(dot)));
+    let starts_more = next.is_some_and(|w| to.contains(&w)) || c.after().is_some_and(|i| ends_an_hour(c, i));
+    if left_behind || (!always && starts_more) {
         return None;
     }
     // Hours from a day followed by a part of it or a clock (`3 hours after
     // tomorrow morning`, `3 hours after tomorrow at 9`) do not start at its
     // 00:00: the part or the clock belongs to the point.
-    if clock && (part_of_day_follows(c) || c.after().is_some_and(|i| c.word(i) == "at")) {
+    if clock && (part_of_day_follows(c) || next == Some("at")) {
         return None;
     }
     emit_point(c, moved_point(point, &d)?)
