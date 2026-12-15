@@ -19,6 +19,8 @@ mod refused_shifts;
 mod temporals;
 mod written_amounts;
 
+pub(crate) use written_amounts::include_fraction;
+
 #[cfg(test)]
 use temporals::filter_bounds;
 
@@ -231,7 +233,9 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
             }
         }
     }
-    select_non_overlapping(candidates)
+    let mut filters = select_non_overlapping(candidates);
+    written_amounts::drop_cut_amounts(doc, &mut filters);
+    filters
 }
 
 fn extract_places(

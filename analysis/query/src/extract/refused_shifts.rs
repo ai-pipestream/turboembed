@@ -1,7 +1,7 @@
-//! A length that moves a day which the grammar refuses: `1.5 months
+//! A length the grammar cannot move a day or the reference time by: `1.5 months
 //! after today`, `less than 1.5 months after today`, `1,5 meses después
 //! de hoy`, `minder dan 1,5 maand na vandaag`, `1.5 years ago`. The
-//! grammar reads a length `after`, `before` or `from` a day (or `ago`),
+//! grammar reads a length `after`, `before` or `from` a day (or `ago` or `from now`),
 //! with or without `less than` or `more than` before it, as one mention
 //! or not at all: it refuses a length with no exact span from a day, a
 //! fraction of a month, a year, a weekend or a working day, or days that
@@ -105,15 +105,15 @@ fn has_bare_rule(relation: &str) -> bool {
 
 /// Whether the filter is a day the grammar moves by a length and the
 /// word before it, or its own first word, is a relation word, so it may
-/// be the day of a moved length, or it is a bare `ago`, which reads as a
-/// month.
+/// be the day of a moved length. A length can also move `now`, and
+/// an isolated `ago` can read as a month.
 fn may_follow_relation(src: &str, filter: &QueryFilter) -> bool {
     let FilterKind::Temporal(t) = &filter.kind else { return false };
     let before = src[..filter.span.start as usize].trim_end();
     let last = before.rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
     let first = filter.surface.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
     let ago = with_lowercase(first, |w| w == "ago");
-    ago || is_plain_day(filter, t)
+    ago || (t.value_text == "PRESENT_REF" || is_plain_day(filter, t))
         && (with_lowercase(last, |w| is_relation(w) || is_relation_link(w)) || with_lowercase(first, is_relation))
 }
 
@@ -129,12 +129,10 @@ fn is_plain_day(filter: &QueryFilter, t: &TemporalFilter) -> bool {
         && !filter.surface.split(|c: char| !c.is_alphabetic()).any(|w| with_lowercase(w, is_unit))
 }
 
-/// Where the phrase moving the day at `start` starts, when the words
-/// before it read a length ending in a unit and the relation, all on one
-/// line, the length has a written fraction of a day unit, and either a
-/// comparison the grammar has a rule for comes just before the length or
-/// the length ends in a day unit with no comparison.
-fn phrase_before(src: &str, toks: &[Span], start: u32) -> Option<u32> {
+/// The start of a fractional length on the same line as the anchor,
+/// including a comparison if the grammar can use it for this relation.
+fn phrase_before(src: &str, toks: &[Span], filter: &QueryFilter) -> Option<u32> {
+    let start = filter.span.start;
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
     let at = toks.partition_point(|t| t.end <= start);
     // The relation is in the filter (`after today`, `ago`) or just before
@@ -150,9 +148,14 @@ fn phrase_before(src: &str, toks: &[Span], start: u32) -> Option<u32> {
     if ago_before || !is(relation, is_relation) || !is(relation.checked_sub(1)?, is_unit) {
         return None;
     }
-    let length = fractional_length_before(src, toks, relation)?;
-    let first = comparison_before(src, toks, length.first, relation)
-        .or_else(|| (is(relation - 1, is_day_unit) && is(relation, has_bare_rule)).then_some(length.start))?;
+    // Clock units move the reference instant, but read separately from
+    // a day in phrases like `2.5 hours after today`.
+    let clock = is(relation, |w| w == "ago")
+        || matches!(&filter.kind, FilterKind::Temporal(t) if t.value_text == "PRESENT_REF");
+    let length = fractional_length_before(src, toks, relation, clock)?;
+    let first = comparison_before(src, toks, length.first, relation).or_else(|| {
+        ((clock || is(relation - 1, is_day_unit)) && is(relation, has_bare_rule)).then_some(length.start)
+    })?;
     let line_break = |c: char| turbo_unicode::whitespace::is_line_break(c as u32);
     (!src[first as usize..start as usize].contains(line_break)).then_some(first)
 }
@@ -170,14 +173,11 @@ fn comparison_before(src: &str, toks: &[Span], length: usize, relation: usize) -
     .then(|| toks[cue].start)
 }
 
-/// The first amount of the length that ends just before `relation`, when a
-/// part of it is a written fraction of a day unit, which the grammar
-/// refuses to move a day by unless it comes to whole seconds. The length
-/// is the amount of its last part and every earlier part joined to it by
-/// `and`, `y` or `en` (`1 month and 1.5 days`). A length before it with
-/// no joining word is its own mention (`2 days 1.5 months after today`),
-/// so it is not part of the refused phrase.
-fn fractional_length_before(src: &str, toks: &[Span], relation: usize) -> Option<Amount> {
+/// The first amount of a length with at least one fractional part.
+/// Walk back through parts joined by `and`, `y` or `en` (`1 month and
+/// 1.5 days`). A length without a joining word is a separate mention
+/// (`2 days 1.5 months after today`).
+fn fractional_length_before(src: &str, toks: &[Span], relation: usize, clock: bool) -> Option<Amount> {
     let word = |k: usize| &src[toks[k].range()];
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(word(k), f);
     let mut unit = relation.checked_sub(1)?;
@@ -195,7 +195,7 @@ fn fractional_length_before(src: &str, toks: &[Span], relation: usize) -> Option
             }
             part = part.checked_sub(1)?;
         };
-        fraction |= amount.fraction && is(unit, is_day_unit);
+        fraction |= amount.fraction && (clock || is(unit, is_day_unit));
         let first = amount.first;
         if first < 2 || !is(first - 1, is_joining_word) || !is(first - 2, is_unit) {
             return fraction.then_some(amount);
@@ -217,7 +217,7 @@ pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>
         .iter()
         .filter(|f| may_follow_relation(src, f))
         .filter_map(|f| {
-            let first = phrase_before(src, &toks, f.span.start)?;
+            let first = phrase_before(src, &toks, f)?;
             (first < f.span.start).then(|| Span::new(first, f.span.end))
         })
         .collect();

@@ -425,14 +425,16 @@ where they choose a reading:
   written before it with no joining word is its own mention and keeps
   its filter (`2 days 1.5 months after today` keeps `2 days`, `less
   than 3 kg 1.5 months after today` keeps `less than 3 kg`).
-- A query reads a length written as a mixed number or a written fraction
-  (`1 1/2 months`, `1/2 day`, `1½ months`, `1 and a half months`, `1 y
-  medio meses`) as the same length written as a decimal: it moves a day
-  when the grammar reads it, and is refused as a whole phrase when it is
-  not. A temporal reading that starts inside such an amount (`2 months
-  ago` in `1 1/2 months ago`, `3/2 days after today` in `1 3/2 days after
-  today`) is dropped, so a fraction that is no number (`1 1/0`) or an
-  improper fraction after a whole number (`1 3/2`) stays free text.
+- A mixed number or written fraction (`1 1/2 months`, `1/2 day`,
+  `1½ months`, `1 and a half months`, `1 y medio meses`) follows the
+  same rules as a decimal length. The query keeps a leading fraction
+  with its unit, so `½ hours ago` reads as `0.5 hours ago`. When the
+  grammar cannot move the day or the reference time by that amount,
+  the phrase stays free text. For example, `½ months from now` sets
+  no lower limit. The query also drops a time or quantity read from
+  part of the amount, such as `2 months ago` in `1 1/2 months ago` or
+  `3 hours` in `1 1/3 hours ago`. Neither a zero denominator (`1 1/0`)
+  nor an improper fraction after a whole number (`1 3/2`) gives a length.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
