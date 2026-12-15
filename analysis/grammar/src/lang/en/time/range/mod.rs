@@ -15,8 +15,9 @@ use crate::lang::en::time::date::{month_of, unit_grain};
 use crate::lang::en::time::duration::{duration_of, length};
 use crate::lang::en::time::lexicon::rel;
 use crate::lang::en::time::{
-    AMOUNT, BARE, CLOCK, DATE, DPOINT, DT, DTP, DUR, HOL, LRANGE, MDAY, MODED, MONTH, MONTHD, PARTD, PERIOD, RANGE,
-    RELW, TO, TPOINT, TRANGE, UNIT, YEAR, any_point, clock_of, date_of, emit, plain, r, term, tval, year_ref,
+    AMOUNT, BARE, CLOCK, CLOCK_WORKING_DUR, DATE, DPOINT, DT, DTP, DUR, HOL, LRANGE, MDAY, MODED, MONTH, MONTHD, PARTD,
+    PERIOD, RANGE, RELW, TO, TPOINT, TRANGE, UNIT, YEAR, any_point, clock_of, date_of, emit, plain, r, term, tval,
+    year_ref,
 };
 
 mod bounds;
@@ -25,6 +26,7 @@ pub(in crate::lang) use bounds::{
 };
 
 mod clocks;
+use clocks::b_clock_working_dur;
 pub(in crate::lang) use clocks::{
     b_date_trange, b_for_from_clock, b_from_clock_for, b_lrange, b_trange, b_trange_date, clock_length, clock_range,
     clocks, day_and_part, stands,
@@ -33,12 +35,14 @@ pub(in crate::lang) use clocks::{
 mod modifiers;
 pub(in crate::lang) use modifiers::{
     align_of, b_after, b_after_around, b_approx, b_before, b_before_around, b_date_moded, b_earlier, b_earlier_in_the,
-    b_end, b_end_of_day, b_end_of_day_date, b_end_of_unit, b_eoy, b_for, b_late, b_later, b_later_in_the, b_less_after,
-    b_mid, b_more_after, b_more_before, b_n_next, b_next_dur, b_next_n, b_next_unit, b_no_less_after, b_since,
-    b_since_after, b_start, b_until, b_within, b_within_clock_working_days, b_within_unit_dur, direction, next,
-    signed_bound, this_period,
+    b_end, b_end_of_day, b_end_of_day_date, b_end_of_unit, b_eoy, b_for, b_late, b_later, b_later_in_the, b_mid,
+    b_n_next, b_next_dur, b_next_n, b_next_unit, b_since, b_since_after, b_start, b_until, b_until_period, b_within,
+    b_within_clock_working_days, b_within_unit_dur, direction, next, signed_bound, this_period,
 };
-use modifiers::{b_later_than, b_no_later_than};
+use modifiers::{b_for_clock, b_later_than, b_no_later_than};
+
+mod moved_day;
+pub(in crate::lang) use moved_day::{b_less_after, b_less_before, b_more_after, b_more_before, b_no_less_after};
 
 mod rules;
 pub(super) use rules::RULES;

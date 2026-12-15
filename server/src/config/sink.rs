@@ -5,6 +5,7 @@
 use super::refused;
 use crate::proto::result::OffsetMode;
 use crate::results::disclosure::Disclosure;
+use crate::results::search_projection::measure::check_quality_language;
 use crate::sink::{DEFAULT_SINK_QUEUE_BYTES, DEFAULT_SINK_QUEUE_ITEMS, SinkConfig, SinkSearch, SinkTyped};
 
 pub const ENV_SINK_ENDPOINT: &str = "TURBO_KSERVE_SINK_ENDPOINT";
@@ -16,6 +17,7 @@ pub const ENV_SINK_TYPED_VIEW: &str = "TURBO_KSERVE_SINK_TYPED_VIEW";
 pub const ENV_SINK_PII_OUTPUT: &str = "TURBO_KSERVE_SINK_PII_OUTPUT";
 pub const ENV_SINK_SEARCH_PROJECTION: &str = "TURBO_KSERVE_SINK_SEARCH_PROJECTION";
 pub const ENV_SINK_SEARCH_QUALITY: &str = "TURBO_KSERVE_SINK_SEARCH_QUALITY";
+pub const ENV_SINK_SEARCH_QUALITY_LANGUAGE: &str = "TURBO_KSERVE_SINK_SEARCH_QUALITY_LANGUAGE";
 
 /// The sink flags as given on the command line, before their variables.
 #[derive(Default)]
@@ -26,6 +28,7 @@ pub(super) struct SinkFlags {
     documents: Option<bool>,
     search_projection: Option<bool>,
     search_quality: Option<bool>,
+    search_quality_language: Option<String>,
     typed_offsets: Option<String>,
     typed_view: Option<String>,
     pii_output: Option<String>,
@@ -63,6 +66,7 @@ impl SinkFlags {
             "--sink-endpoint" => &mut self.endpoint,
             "--sink-queue-items" => &mut self.items,
             "--sink-queue-bytes" => &mut self.bytes,
+            "--sink-search-quality-language" => &mut self.search_quality_language,
             "--sink-typed-offsets" => &mut self.typed_offsets,
             "--sink-typed-view" => &mut self.typed_view,
             "--sink-pii-output" => &mut self.pii_output,
@@ -97,8 +101,26 @@ impl SinkFlags {
         let documents = parse_bool(self.documents, ENV_SINK_DOCUMENTS)?;
         let search_projection = parse_bool(self.search_projection, ENV_SINK_SEARCH_PROJECTION)?;
         let measure_quality = parse_bool(self.search_quality, ENV_SINK_SEARCH_QUALITY)?;
+        let quality_language_flag = self.search_quality_language.is_some();
+        let quality_language = match from_env(self.search_quality_language, ENV_SINK_SEARCH_QUALITY_LANGUAGE) {
+            None => String::new(),
+            Some(v) => {
+                let source = if quality_language_flag {
+                    "--sink-search-quality-language"
+                } else {
+                    ENV_SINK_SEARCH_QUALITY_LANGUAGE
+                };
+                match check_quality_language(&v) {
+                    Ok(Some(tag)) => tag.to_owned(),
+                    _ => return Err(refused(source, &v, "a BCP 47 or ISO 639 language tag")),
+                }
+            }
+        };
         if measure_quality && !search_projection {
             return Err("--sink-search-quality needs --sink-search-projection".into());
+        }
+        if !quality_language.is_empty() && !measure_quality {
+            return Err("--sink-search-quality-language needs --sink-search-quality".into());
         }
         let Some(endpoint) = from_env(self.endpoint, ENV_SINK_ENDPOINT) else {
             if items.is_some() || bytes.is_some() {
@@ -130,6 +152,7 @@ impl SinkFlags {
         let sp = search_projection.then(|| SinkSearch {
             on: typed.unwrap_or(SinkTyped { view: 0, offsets: OffsetMode::Utf8 }),
             measure_quality,
+            quality_language,
         });
         Ok((
             Some(SinkConfig {
@@ -178,19 +201,34 @@ mod tests {
         let search = |s: &str| args(&format!("{base} {s}")).map(|a| a.sink_search_projection);
         let on = SinkTyped { view: 0, offsets: OffsetMode::Utf8 };
         assert_eq!(search("").unwrap(), None);
-        assert_eq!(search("--sink-search-projection").unwrap(), Some(SinkSearch { on, measure_quality: false }));
+        assert_eq!(
+            search("--sink-search-projection").unwrap(),
+            Some(SinkSearch { on, measure_quality: false, quality_language: String::new() })
+        );
         let both = search("--sink-search-projection --sink-search-quality").unwrap();
-        assert_eq!(both, Some(SinkSearch { on, measure_quality: true }));
+        assert_eq!(both, Some(SinkSearch { on, measure_quality: true, quality_language: String::new() }));
+        let with_lang =
+            search("--sink-search-projection --sink-search-quality --sink-search-quality-language de-AT").unwrap();
+        assert_eq!(with_lang, Some(SinkSearch { on, measure_quality: true, quality_language: "de-AT".into() }));
         let on = SinkTyped { view: 1, offsets: OffsetMode::Utf16 };
         let typed = "--sink-typed-offsets utf16 --sink-typed-view 1 --sink-search-quality --sink-search-projection";
-        assert_eq!(search(typed).unwrap(), Some(SinkSearch { on, measure_quality: true }));
+        assert_eq!(
+            search(typed).unwrap(),
+            Some(SinkSearch { on, measure_quality: true, quality_language: String::new() })
+        );
         for bad in [
             "--sink-search-quality",
+            "--sink-search-quality-language de",
+            "--sink-search-projection --sink-search-quality-language de",
+            "--sink-search-projection --sink-search-quality --sink-search-quality-language 123",
+            "--sink-search-projection --sink-search-quality --sink-search-quality-language de --sink-search-quality-language fr",
             "--sink-search-projection --sink-search-quality --sink-search-quality",
             "--sink-search-projection --sink-search-quality=yes",
         ] {
             assert!(search(bad).is_err(), "{bad}");
         }
+        let e = search("--sink-search-projection --sink-search-quality-language de").unwrap_err();
+        assert!(e.contains("--sink-search-quality-language needs --sink-search-quality"), "{e}");
         let e = search("--sink-search-quality").unwrap_err();
         assert!(e.contains("--sink-search-quality needs --sink-search-projection"), "{e}");
         let alone = "--listen 127.0.0.1:0 --model bundle=/b/a,device=0,sessions=1";

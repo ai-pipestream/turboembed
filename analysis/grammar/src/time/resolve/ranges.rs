@@ -12,6 +12,7 @@ use super::dates::{Choice, DateTimex, Dated, dates, plus, relative};
 use super::points::{at, point_timex, shift};
 use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
+mod toward;
 mod yearless;
 
 pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Resolved> {
@@ -20,6 +21,7 @@ pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Re
         Range::For { start, length } => for_length(&start, &length, now)?,
         Range::Next { length, align } => next(&length, align, now)?,
         Range::Within { length } => within(&length, now)?,
+        Range::Toward { point, length } => toward::resolve(&point, &length, now)?,
     };
     let mut resolved = finish(kind, grain, modifier, &ms);
     // A day range with no year on either bound counts in the
@@ -119,6 +121,8 @@ fn coarse(g: TimeGrain) -> bool {
     matches!(g, TimeGrain::Month | TimeGrain::Quarter | TimeGrain::Half | TimeGrain::Year)
 }
 
+mod moved_days;
+
 fn between(
     start: &Point,
     se: Edge,
@@ -127,7 +131,7 @@ fn between(
     now: DateTime,
 ) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
     if !start.shift.is_zero() || !end.shift.is_zero() {
-        return clock_range(start, end, now);
+        return moved_days::moved_day_range(start, se, end, ee, now).or_else(|| clock_range(start, end, now));
     }
     if let (Some(cs), Some(ce)) = (date_choice(start, now), date_choice(end, now)) {
         let gs = if start.time == TimeOfDay::Now { TimeGrain::Day } else { start.date.grain()? };
@@ -287,9 +291,8 @@ fn clock_of(p: &Point) -> Option<Clock> {
     }
 }
 
-/// The form of a date's TIMEX3 value on the day a range ends, for a
-/// range that ends after midnight. The end may be more than one day
-/// on, so a weekday value takes the weekday of that day.
+/// The end day's form of a date's TIMEX3 value, when a range crosses
+/// midnight.
 fn next_day(t: TimexDate, d: Date) -> TimexDate {
     match t {
         TimexDate::Weekday(_) => TimexDate::Weekday(d.day_of_week()),
@@ -413,6 +416,9 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
             Some((TimeKind::DateTimeRange, grain, vec![Moment { timex, span, future: true, first: true }]))
         }
         (DateSpec::None, TimeOfDay::Clock(c)) => {
+            if has_working_days(length) {
+                return None;
+            }
             let (hours, n) = c.hours();
             let mut out = Vec::new();
             for (k, &h) in hours[..n].iter().enumerate() {
@@ -456,16 +462,7 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
             Some((TimeKind::DateTimeRange, grain, out))
         }
         (date, TimeOfDay::None) if date.is_day() => {
-            // A day the text gives no year for counts in the reference's
-            // year: `2 weeks starting May 20th`.
-            let date = match date {
-                DateSpec::Cal { year: YearRef::Any, month, day, weekday } if month > 0 => {
-                    DateSpec::Cal { year: YearRef::Rel(0), month, day, weekday }
-                }
-                d => d,
-            };
-            let choice = dates(date, now)?;
-            let s = choice.future.span?.0;
+            let s = window_day(date, now)?;
             let e = window_end(s, length)?;
             if e < s {
                 return None;
@@ -476,6 +473,18 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
         }
         _ => None,
     }
+}
+
+/// The day a window from `date` opens on. A day the text gives no year
+/// for counts in the reference's year: `2 weeks starting May 20th`.
+fn window_day(date: DateSpec, now: DateTime) -> Option<Date> {
+    let date = match date {
+        DateSpec::Cal { year: YearRef::Any, month, day, weekday } if month > 0 => {
+            DateSpec::Cal { year: YearRef::Rel(0), month, day, weekday }
+        }
+        d => d,
+    };
+    dates(date, now)?.future.span.map(|(s, _)| s)
 }
 
 /// Working days from `from`, `n` of them forward or back, skipping
@@ -489,9 +498,13 @@ fn business_days(from: Date, n: i32) -> Option<(Date, Date)> {
     }
 }
 
+fn has_working_days(length: &Duration) -> bool {
+    length.parts().iter().any(|(unit, _)| matches!(unit, Unit::BusinessDay | Unit::Weekday))
+}
+
 // Relative clock ranges require a duration without a working-day count.
 fn shift_relative_clock_range(now: DateTime, length: &Duration) -> Option<DateTime> {
-    if length.parts().iter().any(|(unit, _)| matches!(unit, Unit::BusinessDay | Unit::Weekday)) {
+    if has_working_days(length) {
         return None;
     }
     shift(now, length)

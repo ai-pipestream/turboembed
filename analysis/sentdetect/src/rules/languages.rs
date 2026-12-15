@@ -377,17 +377,13 @@ impl Resolved {
 /// The longest tag a lookup reads; longer ones are cut there.
 const MAX_TAG: usize = 32;
 
-/// Resolves a BCP 47 language tag, in any case and with `-` or `_`
-/// between subtags: the longest prefix of whole subtags that the table
-/// lists, then that language's own rules or the first rules its fallback
-/// chain reaches, depth first in the order listed.
+/// Resolves a BCP 47 or ISO 639-3 language tag, in any case and with `-`
+/// or `_` between subtags: the longest prefix of whole subtags that the
+/// table lists, then that language's own rules or the first rules its
+/// fallback chain reaches, depth first in the order listed.
 pub fn resolve(tag: &str) -> Resolved {
     let mut buf = [0u8; MAX_TAG];
-    let mut len = 0;
-    for b in tag.bytes().take(MAX_TAG) {
-        buf[len] = if b == b'_' { b'-' } else { b.to_ascii_lowercase() };
-        len += 1;
-    }
+    let len = super::iso639::normalize_into(tag, &mut buf);
     let mut lower = &buf[..len];
     let language = loop {
         let Ok(code) = std::str::from_utf8(lower) else { break None };

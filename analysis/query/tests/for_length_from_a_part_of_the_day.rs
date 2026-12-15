@@ -130,3 +130,144 @@ fn no_two_filters_share_a_word() {
         }
     }
 }
+
+/// A part with no date has no day to count from. A length that ends
+/// within 24 hours is a span of the clock, which may pass midnight.
+#[test]
+fn a_clock_length_within_a_day_from_a_part_with_no_date_is_a_span_of_the_clock() {
+    let mut failures = Vec::new();
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, start, end) in [
+            ("2 hours starting in the morning", 8 * 3600, 10 * 3600),
+            ("2 hours starting morning", 8 * 3600, 10 * 3600),
+            ("30 minutes starting in the morning", 8 * 3600, 8 * 3600 + 1800),
+            ("1 hour and 30 minutes starting in the morning", 8 * 3600, 9 * 3600 + 1800),
+            ("10 hours starting in the evening", 16 * 3600, 2 * 3600),
+            ("23 hours starting in the morning", 8 * 3600, 7 * 3600),
+            ("half a day starting in the morning", 8 * 3600, 20 * 3600),
+        ] {
+            let want = (vec![(query.to_owned(), QueryComparisonOp::Range, Some(start), Some(end))], String::new());
+            let got = rows(&analyzer, query);
+            if got != want {
+                failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want {want:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A length in days, weeks or months, or a clock length of 24 hours or
+/// more, is no span from a part with no date: `2 days starting in the
+/// morning` would end at the hour it starts. The length stays a
+/// duration, whole even when it has two parts, and the part bounds the
+/// time of day.
+#[test]
+fn a_part_with_no_date_takes_no_length_of_a_day_or_more() {
+    use QueryComparisonOp::{Eq, Gte};
+    let mut failures = Vec::new();
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, length, bound, hour) in [
+            ("2 days starting in the morning", "2 days", "starting in the morning", 8),
+            ("3 days starting morning", "3 days", "starting morning", 8),
+            ("2 weeks starting in the morning", "2 weeks", "starting in the morning", 8),
+            ("2 days starting in the evening", "2 days", "starting in the evening", 16),
+            ("1 month starting in the morning", "1 month", "starting in the morning", 8),
+            ("24 hours starting in the morning", "24 hours", "starting in the morning", 8),
+            ("30 hours starting in the morning", "30 hours", "starting in the morning", 8),
+            ("48 hours starting in the morning", "48 hours", "starting in the morning", 8),
+            ("1 day and 2 hours starting in the morning", "1 day and 2 hours", "starting in the morning", 8),
+            ("1 day 2 hours starting in the morning", "1 day 2 hours", "starting in the morning", 8),
+            (
+                "25 hours and 30 minutes starting in the morning",
+                "25 hours and 30 minutes",
+                "starting in the morning",
+                8,
+            ),
+        ] {
+            let want = (
+                vec![(length.to_owned(), Eq, None, None), (bound.to_owned(), Gte, Some(hour * 3600), None)],
+                String::new(),
+            );
+            let got = rows(&analyzer, query);
+            if got != want {
+                failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want {want:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A comparison before the length stays on the length, as it does
+/// before a length starting from a day: no span from the start of the
+/// part is built, and the part is a lower bound of its own.
+#[test]
+fn a_compared_length_from_a_part_keeps_its_comparison() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
+    let morning = Some(local("2026-07-15T08:00"));
+    let mut failures = Vec::new();
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, length, op, bound, start) in [
+            (
+                "less than 2 hours starting tomorrow morning",
+                "less than 2 hours",
+                Lt,
+                "starting tomorrow morning",
+                morning,
+            ),
+            (
+                "more than 2 hours starting tomorrow morning",
+                "more than 2 hours",
+                Gt,
+                "starting tomorrow morning",
+                morning,
+            ),
+            (
+                "no less than 2 hours starting tomorrow morning",
+                "no less than 2 hours",
+                Gte,
+                "starting tomorrow morning",
+                morning,
+            ),
+            (
+                "at least 2 hours starting tomorrow morning",
+                "at least 2 hours",
+                Gte,
+                "starting tomorrow morning",
+                morning,
+            ),
+            ("up to 2 hours starting tomorrow morning", "up to 2 hours", Lte, "starting tomorrow morning", morning),
+            ("< 2 hours starting tomorrow morning", "< 2 hours", Lt, "starting tomorrow morning", morning),
+            (
+                "less than 3 days starting tomorrow morning",
+                "less than 3 days",
+                Lt,
+                "starting tomorrow morning",
+                morning,
+            ),
+            (
+                "at most 2 hours and 30 minutes starting tomorrow morning",
+                "at most 2 hours and 30 minutes",
+                Lte,
+                "starting tomorrow morning",
+                morning,
+            ),
+            (
+                "under 2 hours starting tonight",
+                "under 2 hours",
+                Lt,
+                "starting tonight",
+                Some(local("2026-07-14T20:00")),
+            ),
+        ] {
+            let want = (vec![(length.to_owned(), op, None, None), (bound.to_owned(), Gte, start, None)], String::new());
+            let got = rows(&analyzer, query);
+            if got != want {
+                failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want {want:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
