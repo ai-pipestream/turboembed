@@ -95,3 +95,18 @@ fn a_season_gives_no_filter() {
         }
     }
 }
+
+/// Only `H1` and `H2` name a half: `H3 2020` and `H0 2020` filter on the
+/// year alone and leave their first word in the free text.
+#[test]
+fn only_h1_and_h2_are_halves() {
+    for lang in ["en", "es", "nl"] {
+        let analyzer = analyzer(lang);
+        for (query, word) in [("H3 2020", "H3"), ("H0 2020", "H0"), ("h12 2020", "h12")] {
+            let plan = analyzer.analyze(query).unwrap();
+            let [f] = plan.filters.as_slice() else { panic!("{lang} {query:?}: {}", shown(&plan)) };
+            assert_eq!(f.surface, "2020", "{lang} {query:?}: {}", shown(&plan));
+            assert!(plan.free_text.contains(word), "{lang} {query:?}: {}", shown(&plan));
+        }
+    }
+}
