@@ -111,6 +111,12 @@ fn an_ordinal_before_a_period_unit_is_no_day_of_the_month() {
         ("es", "el 2º mes", "2º"),
         ("nl", "2 weken vanaf de 21e eeuw", "21e"),
         ("nl", "2 weken vanaf de 21e week", "21e"),
+        ("nl", "2 weken vanaf de 21 ste eeuw", "21 ste"),
+        ("nl", "2 weken vanaf de 21 ste eeuw", "21"),
+        ("nl", "2 weken vanaf de 21 ste week", "21 ste"),
+        ("nl", "2 weken vanaf de 21 ste week", "21"),
+        ("nl", "2 weken vanaf de 21 ste-eeuw", "21 ste"),
+        ("nl", "2 weken vanaf de 21 ste-eeuw", "21"),
     ] {
         let got = temporal(&analyzer(lang), query);
         if got.iter().any(|(surface, ..)| surface.ends_with(ordinal)) {
@@ -131,6 +137,9 @@ fn ordinal_days_stay_days() {
         ("en", "the 3rd of july", "the 3rd of july", day("2027-07-03")),
         ("en", "2 weeks starting the 21st", "2 weeks starting the 21st", (day("2026-07-21").0, day("2026-08-04").0)),
         ("es", "el 1º de julio", "1º de julio", day("2027-07-01")),
+        ("nl", "op de 21 ste", "de 21 ste", day("2026-07-21")),
+        ("nl", "21 ste juli", "21 ste juli", day("2026-07-21")),
+        ("nl", "2 weken vanaf de 21 ste", "2 weken vanaf de 21 ste", day("2026-08-04")),
     ] {
         let got = temporal(&analyzer(lang), query);
         let want = vec![(surface.to_owned(), QueryComparisonOp::Range, start, end)];

@@ -26,9 +26,25 @@ fn b_year_apos(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     (dig_len(&v[0]) == 2).then(|| term_value(term(&v[0]).0, SHORT))?
 }
 
-/// `20 ste`: a day of the month and its ordinal ending apart.
+/// Whether a Dutch ordinal heads a period: `de 21e eeuw`, `de 21 ste eeuw`.
+fn heads_nl_period(c: &Ctx<'_>) -> bool {
+    en::heads_period(c, super::DUTCH_TIMES.lexicon(), UNIT, &["eeuw", "eeuwen", "helft"])
+}
+
+/// `20 ste`: a day of the month and its ordinal ending apart, unless it
+/// counts a period (`de 21 ste eeuw`).
 fn b_mday_spaced(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    en::b_mday_suffix(v, c)
+    (!heads_nl_period(c)).then(|| en::b_mday_suffix(v, c))?
+}
+
+/// `20`: a day of the month in digits. The digits of a spaced ordinal
+/// that counts a period (`21` in `de 21 ste eeuw`) are no day either.
+fn b_mday_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let ending = c.after().filter(|&a| c.word(a) == "ste");
+    if ending.is_some_and(|a| heads_nl_period(&Ctx { end: a + 1, ..*c })) {
+        return None;
+    }
+    en::b_mday_digits(v, c)
 }
 
 /// A day and a month: `22 april`, `de 9e van mei`; a dot after the month
@@ -168,11 +184,8 @@ pub(super) static RULES: &[Rule] = &[
     rr("year_apos", YEAR, &[word("'"), glued(DIG)], b_year_apos),
     rr("year_spelled", YEAR, &[node(INT)], en::b_year_spelled),
     // Days of the month.
-    rr("mday_digits", MDAY, &[node(DIG)], en::b_mday_digits),
-    rr("mday_ordinal", MDAY, &[node(ORD)], |v, c| {
-        let nouns = ["eeuw", "eeuwen", "helft"];
-        (!en::heads_period(c, super::DUTCH_TIMES.lexicon(), UNIT, &nouns)).then(|| en::b_mday_ordinal(v, c))?
-    }),
+    rr("mday_digits", MDAY, &[node(DIG)], b_mday_digits),
+    rr("mday_ordinal", MDAY, &[node(ORD)], |v, c| (!heads_nl_period(c)).then(|| en::b_mday_ordinal(v, c))?),
     rr("mday_spelled", MDAY, &[node(INT)], en::b_mday_spelled),
     rr("mday_spaced", MDAY, &[node(DIG), word("ste")], b_mday_spaced),
     // A day and a month.
