@@ -440,6 +440,13 @@ where they choose a reading:
   `1 1/2 fortnights na vandaag`, `1 quincena y media na vandaag`, as
   `1.5 fortnights after today` is the day three weeks after today);
   `1.25 fortnights na vandaag` stays free text.
+- The grammar moves no weekend by a length, so a query refuses a
+  fraction moving a weekend the same way: `1.5 weeks after the
+  weekend`, `1,5 week na het weekend`, `less than 1.5 weeks before the
+  weekend` and `1.5 weeks after the long weekend` stay free text. A
+  whole length before a weekend (`2 weeks`, `1.0 weeks`) still reads
+  apart from it, and so does a length before a counted weekend (`1.5
+  weeks after two weekends`, `1,5 week na een weekend`).
 - A mixed number or written fraction (`1 1/2 months`, `1/2 day`,
   `1½ months`, `1 and a half months`, `1 y medio meses`) follows the
   same rules as a decimal length. A half can also follow the unit, as
