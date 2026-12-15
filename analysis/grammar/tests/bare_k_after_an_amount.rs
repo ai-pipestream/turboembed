@@ -136,3 +136,177 @@ fn a_k_after_a_degree_is_kelvin() {
         }
     }
 }
+
+#[test]
+fn a_kelvin_amount_is_no_thousands() {
+    let cases: [(&dyn Grammar, &str, &str); 9] = [
+        (&SPANISH_UNITS, "convertir 200 K en fahrenheit", "200 = 200"),
+        (&SPANISH_UNITS, "la temperatura es de 300 K", "300 = 300"),
+        (&SPANISH_UNITS, "300 K, 20 °C", "300 = 300"),
+        (&ITALIAN_UNITS, "convertire 200 K in fahrenheit", "200 = 200"),
+        (&ITALIAN_UNITS, "la temperatura è di 300 K", "300 = 300"),
+        (&ITALIAN_UNITS, "300 K, 20 °C", "300 = 300"),
+        (&PORTUGUESE_UNITS, "converter 200 K em fahrenheit", "200 = 200"),
+        (&PORTUGUESE_UNITS, "a temperatura é de 300 K", "300 = 300"),
+        (&PORTUGUESE_UNITS, "300 K, 20 °C", "300 = 300"),
+    ];
+    for (grammar, text, amount) in cases {
+        let numbers = found(grammar, text, Output::Number);
+        assert_eq!(numbers.first().map(String::as_str), Some(amount), "{}: {text} reads {numbers:?}", grammar.name());
+        assert!(!numbers.iter().any(|n| n.contains(" K = ")), "{}: {text} reads {numbers:?}", grammar.name());
+    }
+}
+
+#[test]
+fn a_k_before_another_unit_stays_thousands_by_a_temperature_word() {
+    for (grammar, text, number) in [
+        (&SPANISH_UNITS as &dyn Grammar, "la temperatura cuesta 5 k€", "5 k = 5000"),
+        (&SPANISH_UNITS, "la temperatura cuesta 5 K de euros", "5 K = 5000"),
+        (&ITALIAN_UNITS, "la temperatura costa 5 K EUR", "5 K = 5000"),
+        (&PORTUGUESE_UNITS, "a temperatura custa 5 K euros", "5 K = 5000"),
+    ] {
+        assert_eq!(found(grammar, text, Output::Number), [number], "{}: {text}", grammar.name());
+        let money = found(grammar, text, Output::Quantity);
+        assert!(money.iter().any(|q| q.ends_with("= 5000 EUR")), "{}: {text} reads {money:?}", grammar.name());
+    }
+}
+
+/// A `k` before a temperature unit is the thousands of that unit's amount
+/// in the quantity output, so the number output reads it as thousands too.
+#[test]
+fn a_k_before_a_temperature_unit_is_thousands_in_both_outputs() {
+    for (grammar, degree_word) in
+        [(&SPANISH_UNITS as &dyn Grammar, "grados"), (&ITALIAN_UNITS, "gradi"), (&PORTUGUESE_UNITS, "graus")]
+    {
+        for unit in ["kelvin", degree_word, "°C", "ºC", "fahrenheit"] {
+            let text = format!("temperatura 5 K {unit}");
+            let numbers = found(grammar, &text, Output::Number);
+            assert_eq!(
+                numbers.first().map(String::as_str),
+                Some("5 K = 5000"),
+                "{}: {text} reads {numbers:?}",
+                grammar.name()
+            );
+            let quantities = found(grammar, &text, Output::Quantity);
+            assert!(
+                quantities.first().is_some_and(|q| q.starts_with("5 K") && q.contains("= 5000 ")),
+                "{}: {text} reads {quantities:?}",
+                grammar.name()
+            );
+        }
+        // A bare `o` is `or`, no degree, so both amounts stay kelvin.
+        let text = "temperatura 300 K o 400 K";
+        assert_eq!(found(grammar, text, Output::Number), ["300 = 300", "400 = 400"], "{}: {text}", grammar.name());
+    }
+}
+
+const ES: &dyn Grammar = &SPANISH_UNITS;
+const IT: &dyn Grammar = &ITALIAN_UNITS;
+const PT: &dyn Grammar = &PORTUGUESE_UNITS;
+
+/// A `k` before the letters and dollar sign a language reads as a
+/// currency, or glued to a unit by a hyphen, is the thousands of that
+/// amount in the quantity output, so the number output reads thousands
+/// too, by a temperature word as anywhere.
+#[test]
+fn a_k_before_a_dollar_currency_or_a_hyphened_unit_is_thousands_in_both_outputs() {
+    let cases: [(&dyn Grammar, &str, &str); 30] = [
+        (ES, "temperatura 5 K c$", "5 K c$ = 5000 CAD"),
+        (ES, "temperatura 5 K us$", "5 K us$ = 5000 USD"),
+        (ES, "temperatura 5 K u$d", "5 K u$d = 5000 USD"),
+        (ES, "la temperatura cuesta 5 K us$", "5 K us$ = 5000 USD"),
+        (ES, "temperatura 5 K de c$", "5 K de c$ = 5000 CAD"),
+        (ES, "temperatura 5 K de u$d", "5 K de u$d = 5000 USD"),
+        (ES, "temperatura 5 K-euros", "5 K-euros = 5000 EUR"),
+        (ES, "temperatura 5 K-us$", "5 K-us$ = 5000 USD"),
+        (ES, "temperatura 5 K-€", "5 K-€ = 5000 EUR"),
+        (ES, "temperatura 5 K-USD", "5 K-USD = 5000 USD"),
+        (IT, "temperatura 5 K c$", "5 K c$ = 5000 CAD"),
+        (IT, "temperatura 5 K c $", "5 K c $ = 5000 CAD"),
+        (IT, "temperatura 5 K hk$", "5 K hk$ = 5000 HKD"),
+        (IT, "temperatura 5 K hk $", "5 K hk $ = 5000 HKD"),
+        (IT, "la temperatura costa 5 K us $", "5 K us $ = 5000 USD"),
+        (IT, "temperatura 5 K u$d", "5 K u$d = 5000 USD"),
+        (IT, "temperatura 5 K di c $", "5 K di c $ = 5000 CAD"),
+        (IT, "temperatura 5 K-euro", "5 K-euro = 5000 EUR"),
+        (IT, "temperatura 5 K-c $", "5 K-c $ = 5000 CAD"),
+        (IT, "temperatura 5 K-u$d", "5 K-u$d = 5000 USD"),
+        (PT, "temperatura 5 K c$", "5 K c$ = 5000 CAD"),
+        (PT, "temperatura 5 K r$", "5 K r$ = 5000 BRL"),
+        (PT, "temperatura 5 K us$", "5 K us$ = 5000 USD"),
+        (PT, "temperatura 5 K u$d", "5 K u$d = 5000 USD"),
+        (PT, "temperatura 5 K de r$", "5 K de r$ = 5000 BRL"),
+        (PT, "temperatura 5 K-euros", "5 K-euros = 5000 EUR"),
+        (PT, "temperatura 5 K-r$", "5 K-r$ = 5000 BRL"),
+        (ES, "temperatura 5K c$", "5K c$ = 5000 CAD"),
+        (IT, "temperatura 5K di c $", "5K di c $ = 5000 CAD"),
+        (PT, "temperatura 5K-euros", "5K-euros = 5000 EUR"),
+    ];
+    let mut wrong = Vec::new();
+    for (grammar, text, quantity) in cases {
+        let (q, n) = (found(grammar, text, Output::Quantity), found(grammar, text, Output::Number));
+        let number = if text.contains("5K") { "5K = 5000" } else { "5 K = 5000" };
+        if q != [quantity] || n != [number] {
+            wrong.push(format!("{}: {text}\n  quantity {q:?}\n  number   {n:?}", grammar.name()));
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// What the language reads as no unit after the `k` leaves a kelvin
+/// amount in both outputs: letters of another language's dollar, a dollar
+/// sign apart from its letters outside Italian, `u$` without its `d`, a
+/// hyphen that is not glued on both sides, and the `de` or `di` of
+/// another language.
+#[test]
+fn a_k_before_no_unit_of_the_language_stays_kelvin_in_both_outputs() {
+    let cases: [(&dyn Grammar, &str); 22] = [
+        (ES, "temperatura 5 K c $"),
+        (ES, "temperatura 5 K us $"),
+        (ES, "temperatura 5 K hk$"),
+        (ES, "temperatura 5 K r$"),
+        (ES, "temperatura 5 K u$"),
+        (ES, "temperatura 5 K u$ d"),
+        (ES, "temperatura 5 K u $d"),
+        (ES, "temperatura 5 K -euros"),
+        (ES, "temperatura 5 K- euros"),
+        (ES, "temperatura 5 K-de euros"),
+        (ES, "temperatura 5 K di euros"),
+        (ES, "temperatura 5 K di c$"),
+        (IT, "temperatura 5 K r$"),
+        (IT, "temperatura 5 K u$"),
+        (IT, "temperatura 5 K -euro"),
+        (IT, "temperatura 5 K de euro"),
+        (IT, "temperatura 5 K de c $"),
+        (IT, "temperatura 5 K de u$d"),
+        (PT, "temperatura 5 K hk$"),
+        (PT, "temperatura 5 K us $"),
+        (PT, "temperatura 5 K- euros"),
+        (PT, "temperatura 5 K di euros"),
+    ];
+    let mut wrong = Vec::new();
+    for (grammar, text) in cases {
+        let (q, n) = (found(grammar, text, Output::Quantity), found(grammar, text, Output::Number));
+        if q.first().map(String::as_str) != Some("5 K = 5 K") || n != ["5 = 5"] {
+            wrong.push(format!("{}: {text}\n  quantity {q:?}\n  number   {n:?}", grammar.name()));
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A capital `M`, `G` or `T` is no metric unit in Spanish, so after a
+/// kelvin amount it leaves the `k` kelvin in both outputs. The small
+/// letter is the unit, and the `k` its thousands.
+#[test]
+fn a_capital_metric_letter_after_k_is_no_unit_in_spanish() {
+    for letter in ["M", "G", "T"] {
+        for text in [format!("temperatura 5 K {letter}"), format!("temperatura 5 K-{letter}")] {
+            assert_eq!(found(ES, &text, Output::Quantity), ["5 K = 5 K"], "{text}");
+            assert_eq!(found(ES, &text, Output::Number), ["5 = 5"], "{text}");
+        }
+    }
+    for (text, quantity) in [("temperatura 5 K m", "5 K m = 5000 m"), ("temperatura 5 K-g", "5 K-g = 5000 g")] {
+        assert_eq!(found(ES, text, Output::Quantity), [quantity], "{text}");
+        assert_eq!(found(ES, text, Output::Number), ["5 K = 5000"], "{text}");
+    }
+}
