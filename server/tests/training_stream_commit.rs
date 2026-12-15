@@ -33,13 +33,17 @@ async fn take(x: &mut Search, name: &str) {
 }
 
 /// Sends the documents, ends the upload, and reads the job to its end:
-/// its updates, and the status it failed with.
+/// its updates, and the status it failed with. A server that ended the
+/// call early closed the upload: the sends stop at the first failure and
+/// the read still reports why.
 async fn finish(
     tx: mpsc::Sender<StreamingTrainingRequest>,
     stream: &mut tonic::Streaming<StreamingTrainingUpdate>,
 ) -> (Vec<Update>, Option<tonic::Status>) {
     for r in documents() {
-        tx.send(r).await.unwrap();
+        if tx.send(r).await.is_err() {
+            break;
+        }
     }
     drop(tx);
     let mut updates = Vec::new();
@@ -82,8 +86,12 @@ async fn a_job_that_fails_at_its_last_step_removes_its_model_and_never_showed_it
     let e = job(&mut c, corpus("x", "x")).await.unwrap_err();
     assert_eq!(refusal(&e).0, (Code::Unavailable, TURBO_E_BUSY), "{e:?}");
     take(&mut x, "late").await;
+    // As in finish: the server may have ended the call early, and the
+    // read below reports why.
     for r in documents() {
-        tx.send(r).await.unwrap();
+        if tx.send(r).await.is_err() {
+            break;
+        }
     }
     drop(tx);
     // The vocabulary is learned, and the store does not hold it: this job
@@ -151,8 +159,9 @@ async fn a_vocabulary_another_call_learned_outlives_a_failed_job() {
     // the other call's vocabulary is still there.
     let (tx, mut stream) = open(&mut c, corpus("failing", "late")).await;
     take(&mut x, "late").await;
-    let learned = learn(&s).await;
-    let (updates, e) = finish(tx, &mut stream).await;
+    // Learned while the job runs, beside the upload rather than between
+    // its messages: the server drops an upload idle past its budget.
+    let ((updates, e), learned) = tokio::join!(finish(tx, &mut stream), learn(&s));
     assert_eq!(failed(&e), (TAKEN.0, TAKEN.1.into()), "{updates:?} {e:?}");
     assert_eq!(held(&s, &d).await, (vec![learned.clone()], vec![], vec!["late".to_owned()]));
 
@@ -166,6 +175,22 @@ async fn a_vocabulary_another_call_learned_outlives_a_failed_job() {
     let updates = job(&mut c, corpus("failing", "third")).await.unwrap();
     let Some(Update::Corpus(kept)) = updates.last() else { panic!("{updates:?}") };
     assert_eq!((kept.vocabulary_artifact_id.as_str(), kept.vocabulary_created), (learned.as_str(), false));
+    s.stop().await;
+    fs::remove_dir_all(d).unwrap();
+}
+
+#[tokio::test]
+async fn finish_reads_the_failure_when_the_upload_went_idle_first() {
+    let d = scratch("idle-finish");
+    let (s, mut c) = server(&d, ALL).await;
+    let (tx, mut stream) = open(&mut c, corpus("idle", "idle-finish")).await;
+    // Past the upload's idle budget with nothing sent: the server has
+    // dropped the upload and ended the call, so every send below fails
+    // and finish must read that failure, not panic on the closed send.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let (updates, e) = finish(tx, &mut stream).await;
+    assert_eq!(failed(&e), ((Code::OutOfRange, TURBO_E_CAPACITY), "0".into()), "{updates:?} {e:?}");
+    assert!(updates.is_empty(), "{updates:?}");
     s.stop().await;
     fs::remove_dir_all(d).unwrap();
 }
