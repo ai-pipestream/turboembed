@@ -15,6 +15,7 @@ use super::{denied_again, unpack, verify, write_atomic};
 use crate::digest::Sha256;
 use crate::error::ZooError;
 use crate::index::{Artifact, File, Url};
+use crate::licence::LicenceClass;
 
 /// A content-addressed store on disk. As a transport it serves a file by
 /// its SHA-256 alone and fetches nothing by address.
@@ -51,13 +52,19 @@ impl Blobs {
         Ok(sha256)
     }
 
-    /// The bytes kept for `file`, at most one more than its size, so the
-    /// zoo's size check fails on a longer one. A symlink, or anything but
-    /// a plain file or directory, on the way or as the file, is refused.
-    fn read(&self, file: &File) -> Result<Vec<u8>, String> {
-        let dir = self.dir(false).map_err(|(p, e)| format!("{}: {e}", p.display()))?;
-        let p = dir.join(file.sha256.to_string());
-        read_plain(&p, file.size).map_err(|e| format!("{}: {e}", p.display()))
+    /// The bytes kept under `sha256`, at most one more than `max_bytes` so
+    /// the caller's size check fails on a longer file. A symlink, or
+    /// anything but a plain file or directory, on the way or as the file,
+    /// is refused.
+    pub fn get_blob(&self, sha256: &Sha256, max_bytes: u64) -> Result<Vec<u8>, String> {
+        self.read_blob(sha256, max_bytes).map_err(|(p, e)| format!("{}: {e}", p.display()))
+    }
+
+    /// [`Blobs::get_blob`], the path and error of a failed read kept apart
+    /// so a miss (`NotFound`) can be told from an entry that is there.
+    fn read_blob(&self, sha256: &Sha256, max_bytes: u64) -> Result<Vec<u8>, (PathBuf, std::io::Error)> {
+        let p = self.dir(false)?.join(sha256.to_string());
+        read_plain(&p, max_bytes).map_err(|e| (p, e))
     }
 
     /// `<root>/blobs/sha256`, each directory below `root` checked as a
@@ -109,7 +116,7 @@ impl Transport for Blobs {
     }
 
     fn get_file(&self, _artifact: &Artifact, file: &File) -> Result<Vec<u8>, String> {
-        self.read(file)
+        self.get_blob(&file.sha256, file.size)
     }
 }
 
@@ -171,19 +178,39 @@ impl Transport for Directory {
     }
 }
 
-/// A store a [`Sources`] list fills as it reads ([`Sources::then_keep`]).
+/// A content-addressed store a [`Sources`] list reads first and fills as
+/// it reads ([`Sources::then_keep`]).
 pub trait Keep {
+    /// The bytes kept under `sha256`, at most `max_bytes` and one byte more
+    /// so the caller's bound check catches an oversized file; `None` when
+    /// nothing is kept there. An error is an entry the store holds but
+    /// cannot serve as a blob (a symlink, a directory, an unreadable file),
+    /// or a store that cannot be asked, never a plain miss.
+    fn get_blob(&self, sha256: &Sha256, max_bytes: u64) -> Result<Option<Vec<u8>>, String>;
+
     /// Keeps `bytes` under their own SHA-256.
     fn keep(&self, bytes: &[u8]) -> Result<(), String>;
 }
 
 impl<K: Keep + ?Sized> Keep for std::sync::Arc<K> {
+    fn get_blob(&self, sha256: &Sha256, max_bytes: u64) -> Result<Option<Vec<u8>>, String> {
+        (**self).get_blob(sha256, max_bytes)
+    }
+
     fn keep(&self, bytes: &[u8]) -> Result<(), String> {
         (**self).keep(bytes)
     }
 }
 
 impl Keep for Blobs {
+    fn get_blob(&self, sha256: &Sha256, max_bytes: u64) -> Result<Option<Vec<u8>>, String> {
+        match self.read_blob(sha256, max_bytes) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err((_, e)) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err((p, e)) => Err(format!("{}: {e}", p.display())),
+        }
+    }
+
     fn keep(&self, bytes: &[u8]) -> Result<(), String> {
         self.put(bytes).map(|_| ()).map_err(|e| e.to_string())
     }
@@ -287,6 +314,11 @@ impl Transport for Sources {
             }
         }
         Err(none_had(failed))
+    }
+
+    fn keeper(&self, class: LicenceClass) -> Option<(&str, &(dyn Keep + Send + Sync))> {
+        let (at, store) = self.keep.as_ref().filter(|_| class.may_redistribute())?;
+        Some((self.sources[*at].0.as_str(), &**store))
     }
 }
 
