@@ -183,10 +183,19 @@ fn may_end_inside(src: &str, filter: &QueryFilter) -> bool {
 }
 
 /// A shorter reading can end at the unit, as in `in 1 month` when the
-/// query says `in 1 month and a half`. Only time units are in scope.
-fn ends_before_half(src: &str, toks: &[Span], end: u32) -> bool {
-    let unit = toks.partition_point(|t| t.end < end);
-    toks.get(unit).is_some_and(|t| t.end == end && with_lowercase(&src[t.range()], super::refused_shifts::is_unit))
+/// query says `in 1 month and a half`. The filter must count the unit.
+/// In `last week and half a dozen refunds`, the half starts a new phrase.
+fn ends_before_half(src: &str, toks: &[Span], span: Span) -> bool {
+    let unit = toks.partition_point(|t| t.end < span.end);
+    if !toks
+        .get(unit)
+        .is_some_and(|t| t.end == span.end && with_lowercase(&src[t.range()], super::refused_shifts::is_unit))
+    {
+        return false;
+    }
+    let amount = halved_amount(src, toks, unit);
+    amount.first < unit
+        && amount.start >= span.start
         && (unit + 2..toks.len().min(unit + 4)).any(|last| unit_before_half(src, toks, last) == Some(unit))
 }
 
@@ -201,7 +210,7 @@ pub(super) fn drop_cut_amounts(doc: &Document, filters: &mut Vec<QueryFilter>) {
     // date or clock cannot count toward a later length (`12:30 1/2 hour`).
     let mut previous_end = 0;
     filters.retain(|f| {
-        if may_end_inside(src, f) && ends_before_half(src, &toks, f.span.end) {
+        if may_end_inside(src, f) && ends_before_half(src, &toks, f.span) {
             return false;
         }
         let boundary = std::mem::replace(&mut previous_end, f.span.end);
