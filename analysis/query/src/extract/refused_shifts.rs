@@ -35,6 +35,26 @@ fn is_relation_link(lower: &str) -> bool {
     matches!(lower, "de" | "del" | "the" | "el" | "la" | "het")
 }
 
+/// In `after the day after tomorrow` the second `after` belongs to
+/// the date. Find the relation just before that date.
+fn outer_relation(src: &str, toks: &[Span], inner: usize) -> Option<usize> {
+    let word = |k: usize| &src[toks[k].range()];
+    let day = inner.checked_sub(1)?;
+    let last = toks.get(inner + 1)?;
+    if !word(day).eq_ignore_ascii_case("day")
+        || !((word(inner).eq_ignore_ascii_case("after") && src[last.range()].eq_ignore_ascii_case("tomorrow"))
+            || (word(inner).eq_ignore_ascii_case("before") && src[last.range()].eq_ignore_ascii_case("yesterday")))
+    {
+        return None;
+    }
+    let before = day.checked_sub(1)?;
+    let outer = if word(before).eq_ignore_ascii_case("the") { before.checked_sub(1)? } else { before };
+    let connected = (outer..=inner).all(|i| {
+        crate::one_pass_filters::same_line_whitespace_gap(&src[toks[i].end as usize..toks[i + 1].start as usize])
+    });
+    (connected && with_lowercase(word(outer), is_relation)).then_some(outer)
+}
+
 /// The last word of a length of time, in English, Spanish or Dutch.
 fn is_unit(lower: &str) -> bool {
     is_clock_unit(lower) || is_day_unit(lower)
@@ -155,6 +175,14 @@ fn phrase_before(src: &str, toks: &[Span], start: u32) -> Option<u32> {
         if is(relation, is_relation_link) {
             relation = relation.checked_sub(1)?;
         }
+    }
+    relation = outer_relation(src, toks, relation).unwrap_or(relation);
+    // A sentence break separates two filters. An inline comma or dash
+    // still joins the length to the relation.
+    let gap = &src[toks[relation.checked_sub(1)?].end as usize..toks[relation].start as usize];
+    if !gap.chars().all(|c| crate::one_pass_filters::same_line_gap_char(c) || c == ',' || turbo_unicode::props::dash(c))
+    {
+        return None;
     }
     let ago_before = relation < at && is(relation, |w| w == "ago");
     if ago_before || !is(relation, is_relation) || !is(relation.checked_sub(1)?, is_unit) {
