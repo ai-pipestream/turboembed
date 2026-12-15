@@ -15,8 +15,8 @@ use crate::value::Value;
 
 use super::lexicon::LAST_NIGHT;
 use super::{
-    ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, DUR, HOL, HOUR_ART, MDAY, MODED, PART, PARTD, RELW,
-    SHIFT_LENGTH, after_article,
+    ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, HOL, HOUR_ART, MDAY, MODED, PART, PARTD, RELW, SHIFT_LENGTH,
+    after_article,
 };
 
 /// A clock said with `las` or `la` before it, which an hour needs.
@@ -31,11 +31,25 @@ fn moved_or_clock(c: &Ctx<'_>, v: &Value) -> bool {
     plain(c, v).is_some_and(|p| p.time != TimeOfDay::None || !p.shift.is_zero())
 }
 
+/// The words that join the two ends of a Spanish range.
+const TO: &[&str] = &["a", "al", "hasta", "-", "\u{2013}", "~"];
+
+/// `N después de <punto>`, unless the point starts a range: `3 horas
+/// después de las 5 hasta las 7` keeps its length and its bounds.
+fn b_moved_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    crate::lang::en::time::range::moved_after(v, c, TO)
+}
+
+/// `N antes de <punto>`.
+fn b_moved_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    crate::lang::en::time::range::moved_before(v, c, TO)
+}
+
 /// `N a partir de <punto>` and `N desde <punto>` move as `después de`
 /// does, unless a range connector follows: `3 horas desde las 5 hasta
 /// las 7` is a length and a range.
 fn b_moved_from(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    en::moved_from(v, c, &["a", "al", "hasta", "-", "~"])
+    crate::lang::en::time::range::moved_from(v, c, TO)
 }
 
 /// Whether the match says `del`, which names a day: `a las 6 del 15`.
@@ -175,12 +189,12 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_ago", DT, &[word("hace"), node(SHIFT_LENGTH)], b_ago),
     rr("dt_later", DT, &[node(SHIFT_LENGTH), word("despues")], en::b_later),
     rr("dt_from_now", DT, &[node(SHIFT_LENGTH), word("a"), word("partir"), word("de"), word("ahora")], en::b_later),
-    rr("dt_after", DT, &[node(SHIFT_LENGTH), word("despues"), node(DE), node(DATE)], en::b_moved_after),
+    rr("dt_after", DT, &[node(SHIFT_LENGTH), word("despues"), node(DE), node(DATE)], b_moved_after),
     rr("dt_from", DT, &[node(SHIFT_LENGTH), word("a"), word("partir"), node(DE), node(DATE)], b_moved_from),
     rr("dt_since", DT, &[node(SHIFT_LENGTH), word("desde"), node(DATE)], b_moved_from),
-    rr("dt_before", DT, &[node(SHIFT_LENGTH), word("antes"), node(DE), node(DATE)], en::b_moved_before),
-    rr("dt_after_hol", DT, &[node(SHIFT_LENGTH), word("despues"), node(DE), node(HOL)], en::b_moved_after),
-    rr("dt_before_hol", DT, &[node(SHIFT_LENGTH), word("antes"), node(DE), node(HOL)], en::b_moved_before),
+    rr("dt_before", DT, &[node(SHIFT_LENGTH), word("antes"), node(DE), node(DATE)], b_moved_before),
+    rr("dt_after_hol", DT, &[node(SHIFT_LENGTH), word("despues"), node(DE), node(HOL)], b_moved_after),
+    rr("dt_before_hol", DT, &[node(SHIFT_LENGTH), word("antes"), node(DE), node(HOL)], b_moved_before),
     // `a partir de` moves a holiday forward as `después de` does: `3 días
     // a partir de navidad`.
     rr("dt_from_hol", DT, &[node(SHIFT_LENGTH), word("a"), word("partir"), node(DE), node(HOL)], b_moved_from),
@@ -188,10 +202,10 @@ pub(super) static RULES: &[Rule] = &[
     // A clock or a day already moved (`de las 5`, `de hace 2 días`); a
     // plain day or holiday is read by the rules above.
     rr("dt_after_point", DT, &[node(SHIFT_LENGTH), word("despues"), node(DE), node(ADPOINT)], |v, c| {
-        moved_or_clock(c, v.last()?).then(|| en::b_moved_after(v, c))?
+        moved_or_clock(c, v.last()?).then(|| b_moved_after(v, c))?
     }),
     rr("dt_before_point", DT, &[node(SHIFT_LENGTH), word("antes"), node(DE), node(ADPOINT)], |v, c| {
-        moved_or_clock(c, v.last()?).then(|| en::b_moved_before(v, c))?
+        moved_or_clock(c, v.last()?).then(|| b_moved_before(v, c))?
     }),
     rr("dt_from_point", DT, &[node(SHIFT_LENGTH), word("a"), word("partir"), node(DE), node(ADPOINT)], |v, c| {
         moved_or_clock(c, v.last()?).then(|| b_moved_from(v, c))?

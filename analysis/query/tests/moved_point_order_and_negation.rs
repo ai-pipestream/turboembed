@@ -241,3 +241,86 @@ fn hours_after_a_day_and_a_part_of_it_do_not_start_at_midnight() {
         ],
     );
 }
+
+/// A range connector right after the point keeps the range: `3 hours
+/// after 5pm to 7pm` does not start a move at 5pm and leave `7pm` alone.
+/// The length and the bound read as they do without rule B. A whole-day
+/// move from a day is still the start of a range, as it always was.
+#[test]
+fn a_move_does_not_take_the_start_of_a_range() {
+    let length = |s: &str| (s.to_owned(), Eq, None, None);
+    let bound = |s: &str, op, start, end| (s.to_owned(), op, start, end);
+    check(
+        &["en"],
+        (2026, 7, 14),
+        &[
+            ("3 hours after 5pm to 7pm", vec![length("3 hours"), bound("after 5pm to 7pm", Gte, tod("19:00"), None)]),
+            ("3 hours after 5pm - 7pm", vec![length("3 hours"), bound("after 5pm - 7pm", Gte, tod("19:00"), None)]),
+            (
+                "3 hours after 5pm through 7pm",
+                vec![length("3 hours"), bound("after 5pm through 7pm", Gte, tod("19:00"), None)],
+            ),
+            (
+                "30 minutes after 5pm to 7pm",
+                vec![length("30 minutes"), bound("after 5pm to 7pm", Gte, tod("19:00"), None)],
+            ),
+            ("3 hours before 5pm to 7pm", vec![length("3 hours"), bound("before 5pm to 7pm", Lt, None, tod("17:00"))]),
+            (
+                "3 hours before 5pm until 7pm",
+                vec![length("3 hours"), bound("before 5pm until 7pm", Lt, None, tod("17:00"))],
+            ),
+            (
+                "3 hours after today to tomorrow",
+                vec![length("3 hours"), bound("after today to tomorrow", Gte, at("2026-07-16T00:00"), None)],
+            ),
+            (
+                "3 hours before today to tomorrow",
+                vec![length("3 hours"), bound("before today to tomorrow", Lt, None, at("2026-07-14T00:00"))],
+            ),
+            (
+                "3 hours before 2 days ago to yesterday",
+                vec![length("3 hours"), bound("before 2 days ago to yesterday", Lt, None, at("2026-07-12T00:00"))],
+            ),
+            (
+                "3 days after 2 days ago to friday",
+                vec![length("3 days"), bound("after 2 days ago to friday", Gte, at("2026-07-18T00:00"), None)],
+            ),
+            // No connector follows, or another word does: the move stands.
+            one("3 hours after 5pm", Range, tod("20:00"), tod("21:00")),
+            (
+                "3 hours after 5pm and before 9pm",
+                vec![
+                    bound("3 hours after 5pm", Range, tod("20:00"), tod("21:00")),
+                    bound("before 9pm", Lt, None, tod("21:00")),
+                ],
+            ),
+            // A whole-day move from a day starts a range.
+            one("3 days after christmas to january 5", Range, at("2026-12-28T00:00"), at("2027-01-06T00:00")),
+            one("2 weeks before christmas until christmas", Range, at("2026-12-11T00:00"), at("2026-12-26T00:00")),
+        ],
+    );
+    check(
+        &["es"],
+        (2026, 7, 14),
+        &[
+            (
+                "3 horas después de las 5 hasta las 7",
+                vec![
+                    length("3 horas"),
+                    bound("después de las 5", Gt, tod("05:00"), None),
+                    bound("hasta las 7", Lt, None, tod("07:00")),
+                ],
+            ),
+            (
+                "3 horas antes de hoy hasta mañana",
+                vec![
+                    length("3 horas"),
+                    bound("de hoy hasta mañana", Range, at("2026-07-14T00:00"), at("2026-07-16T00:00")),
+                ],
+            ),
+            // The hour is part of the point, not the end of a range.
+            one("3 horas después de hoy a las 9", Range, at("2026-07-14T12:00"), at("2026-07-14T13:00")),
+            one("3 días después de navidad hasta el 5 de enero", Range, at("2026-12-28T00:00"), at("2027-01-06T00:00")),
+        ],
+    );
+}
