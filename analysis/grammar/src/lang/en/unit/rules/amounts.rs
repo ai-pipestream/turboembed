@@ -60,8 +60,8 @@ pub(super) fn b_major_minor(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
 /// fraction (`3.5 dollars and a half`) or a scale (`5 million dollars and
 /// a half`) has no such reading. The half can stand on the next line, as
 /// it can where a query joins it to the money, but not past a paragraph
-/// break. A half before another unit or a percent word (`3 dollars and a
-/// half liter`, `5 dollars and a half percent`) or a temporal reference
+/// break. A half before another unit, a percent word or `%` (`3 dollars
+/// and a half liter`, `5 dollars and a half percent`) or a temporal reference
 /// (`5 dollars and a half an hour ago`) stays with what follows.
 pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let major = qty(&v[0]);
@@ -81,9 +81,10 @@ pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     // A percent word is no unit of this grammar, but `a half percent` is
     // an amount of its own.
     let unit_after = ctx.after().is_some_and(|a| {
-        ctx.lexeme(a).kind == Kind::Word
-            && (matches!(ctx.word(a), "percent" | "percents" | "percentage" | "percentages")
-                || ENGLISH_UNITS.lexicon().lookup(ctx.word(a)).iter().any(|e| e.dim.0 >= ENGLISH.dims()))
+        ctx.word(a) == "%"
+            || ctx.lexeme(a).kind == Kind::Word
+                && (matches!(ctx.word(a), "percent" | "percents" | "percentage" | "percentages")
+                    || ENGLISH_UNITS.lexicon().lookup(ctx.word(a)).iter().any(|e| e.dim.0 >= ENGLISH.dims()))
     });
     let temporal_after = ctx.end + 2 < ctx.lexed.len()
         && ctx.lexeme(ctx.end).kind == Kind::Word
