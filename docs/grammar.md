@@ -426,10 +426,11 @@ where they choose a reading:
   after 5pm` stays a length and a bound, and Spanish `más de 3 días
   después de las 5` keeps `más de 3 días después` counted from today,
   with the hour as a filter of its own. A point that starts a range is
-  not moved either: in `3 hours after 5pm to 7pm` and `3 horas después
-  de las 5 hasta las 7` the length and the bounds stay as they read
-  without this rule. A move in whole days from a day still starts a
-  range, as in `3 days after christmas to january 5`.
+  not moved either: in `3 hours after 5pm to 7pm`, `3 hours after
+  tomorrow at 9 to 5pm` and `3 horas después de las 5 hasta las 7` the
+  length and the bounds stay as they read without this rule. A move in
+  whole days from a day still starts a range, as in `3 days after
+  christmas to january 5`.
 - `N <unit> from <point>`, Spanish `a partir de <punto>` and
   `desde <punto>`, and Dutch `na`, `voor` and `vanaf` move the same way:
   `3 minutes from today`, `3 minutos desde hoy` and `3 minuten vanaf
@@ -468,8 +469,13 @@ where they choose a reading:
   morning`) do not start at the day's 00:00: the length and the bound
   stay two mentions. Right after `more than`, `less than`, `más de` or
   `menos de`, where no comparison rule reads the whole phrase (`less
-  than 3 days and 2 hours before christmas`), the length keeps its
-  comparison and the point its bound.
+  than 3 days and 2 hours before christmas`, `less than 3 hours before
+  tomorrow at 9`, `less than 3 hours after now`), the length keeps its
+  comparison and the point its bound. `within` and `dentro de` keep
+  their window of the length the same way: `within 3 hours after today`
+  is `within 3 hours` and `after today`. A `no` or `not` before a window
+  from a day already moved stays on the length: `no less than 3 days
+  before 2 days ago` is `no less than 3 days` and `before 2 days ago`.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
