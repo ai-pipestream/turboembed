@@ -194,7 +194,7 @@ fn large(v: &Value) -> bool {
     v.num().is_some_and(|n| n.grain >= 2)
 }
 pub(super) const RULES: &[Rule] = &[
-    Rule { name: "pct_sign", dim: PCT, items: &[node(NUM), word("%")], weight: 0, build: en::b_percent_after },
+    crate::lang::unit_pack::PERCENT_SIGN,
     r("it_num_word", &[node(WORD)], word_number),
     r("it_num_digits", &[node(NUMERAL)], en::b_same),
     r("it_num_sum", &[node(NUM), word("e"), node(NUM)], sum),

@@ -4,13 +4,32 @@
 //! tables ([`UnitWords`]).
 
 use crate::dec::Dec;
-use crate::engine::{Ctx, Dim, Entry, Lexicon};
+use crate::engine::{Ctx, Dim, Entry, Lexicon, Output, Rule, node, word as literal};
 use crate::unit::{
     CurrencyUnit, DurationUnit, Energy, Frequency, Generic, Information, Length, Per, Power, Rate, Speed, Temperature,
     Unit, Volume, Weight,
     currency::{CODES, code},
 };
 use crate::value::{Quantity, Value};
+
+/// The Italian and Portuguese number grammars use the same dimensions
+/// for numbers and percentages.
+pub(super) const BASIC_NUMBER: Dim = Dim(6);
+pub(super) const PERCENT_SIGN: Rule = Rule {
+    name: "pct_sign",
+    dim: super::en::PCT,
+    items: &[node(BASIC_NUMBER), literal("%")],
+    weight: 0,
+    build: super::en::rules::b_percent_after,
+};
+
+pub(super) fn basic_number_output(dim: Dim) -> Option<Output> {
+    match dim {
+        BASIC_NUMBER => Some(Output::Number),
+        super::en::PCT => Some(Output::Percent),
+        _ => None,
+    }
+}
 
 /// The number of dims of each number grammar these unit grammars extend;
 /// each language module checks its own against it.
