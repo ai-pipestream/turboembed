@@ -45,8 +45,9 @@ build. The cpu backend is always in. The binary is
 needs nothing beside it.
 
 `--no-default-features --features kserve-lite` builds the light server:
-KServe v2, health, the catalog and `ProjectChunks`, with every other
-method `UNIMPLEMENTED` ([kserve-lite.md](kserve-lite.md)).
+KServe v2, health, the catalog, `ProjectChunks` and the admin calls
+`LoadBundle`, `UnloadBundle` and `ReloadConfig`, with every other method
+`UNIMPLEMENTED` ([kserve-lite.md](kserve-lite.md)).
 
 ## Starting it
 
@@ -111,7 +112,7 @@ itself.
 | `--bundle-device DEVICE` | The device `--bundle-dir` serves on, as `device` takes it (`cpu`, `cuda:0`, ...). Needs `--bundle-dir`. | Runtime device 0, refused when its number has moved (Device names and indices). |
 | `--max-message-bytes N` | The largest request message read; a larger one is refused with `RESOURCE_EXHAUSTED` before it is read. | 64 MiB. |
 | `--max-stream-bytes N` | The most bytes one call's request carries in all, every frame and its five-byte prefix counted; the frame that passes it ends the call with `RESOURCE_EXHAUSTED`. At least `--max-message-bytes`. | 2 GiB. |
-| `--admin` | Answer the admin calls: the analysis service's `LoadBundle` and `UnloadBundle` (docs/grpc-analysis.md), the search service's `PersistIndex` and snapshot `CreateIndex` (docs/grpc-search.md), the vocabulary store's writes (docs/grpc-vocabulary.md) and the catalog's `RecordLicenceAcceptance` and `InstallModel` (docs/grpc-catalog.md), the training service's `TrainStaticModel`, `DeleteStaticModel`, `TrainComponent` and `StreamingTraining` (docs/grpc-training.md), and allow starting with zero models. Without it they refuse with `UNIMPLEMENTED`. | Off. |
+| `--admin` | Answer the admin calls: the analysis service's `LoadBundle`, `UnloadBundle` and `ReloadConfig` (docs/grpc-analysis.md, both builds), the search service's `PersistIndex` and snapshot `CreateIndex` (docs/grpc-search.md), the vocabulary store's writes (docs/grpc-vocabulary.md) and the catalog's `RecordLicenceAcceptance` and `InstallModel` (docs/grpc-catalog.md), the training service's `TrainStaticModel`, `DeleteStaticModel`, `TrainComponent` and `StreamingTraining` (docs/grpc-training.md), and allow starting with zero models. Without it they refuse with `UNIMPLEMENTED`. | Off. |
 | `--search-snapshot-sync true\|false` | Whether `PersistIndex` syncs a snapshot file before it replaces the destination and, on Unix, the snapshot directory after (docs/grpc-search.md). `true` costs milliseconds per call and, on Unix, keeps a reported snapshot across a crash (on Windows the renamed directory entry is not synced); `false` lets a crash lose one. | `false`. |
 | `--vocabulary-dir PATH` | The vocabulary store's directory, made when it does not exist (docs/grpc-vocabulary.md). | No store: it lists nothing and refuses writes with `FAILED_PRECONDITION`. |
 | `--catalog-dir PATH` | Serve the model catalog with this zoo home: the cache under `artifacts/`, the acceptance file `acceptances.json`, as the `turbo-zoo` command keeps them (docs/zoo.md). | No catalog; its calls refuse with `UNIMPLEMENTED`. |
@@ -360,7 +361,7 @@ kill -HUP "$(pidof turbo-kserve)"
 Without `--config` the server does not handle SIGHUP, which then ends the
 process as it would any program. Windows has no SIGHUP: there
 `ReloadConfig` reloads. The light build (docs/kserve-lite.md) reloads on
-SIGHUP only.
+SIGHUP and on `ReloadConfig` as the full one does.
 
 ## The service
 

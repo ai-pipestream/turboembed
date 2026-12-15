@@ -1,5 +1,6 @@
+use super::super::SHIFT_LENGTH;
 use super::*;
-use crate::engine::opt_glued_word;
+use crate::engine::{opt_glued_word, opt_separator};
 
 pub(super) const fn rr(
     name: &'static str,
@@ -197,18 +198,68 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     ),
     rr("range_date_for", RANGE, &[node(DATE), node(RANGE)], b_date_trange),
     rr(
+        "range_less_before",
+        RANGE,
+        &[word("less"), word("than"), node(SHIFT_LENGTH), word("before"), node(DPOINT)],
+        b_less_before,
+    ),
+    rr(
+        "range_less_after",
+        RANGE,
+        &[
+            word("less"),
+            opt_separator(),
+            opt_glued_word("-"),
+            word("than"),
+            node(SHIFT_LENGTH),
+            word("after"),
+            node(DPOINT),
+        ],
+        b_less_after,
+    ),
+    // `from` moves the same way into the future: `less than 3 days from
+    // today` is the window `less than 3 days after today` is. A move
+    // from now stays with the duration, as before this rule.
+    rr(
+        "range_less_from",
+        RANGE,
+        &[word("less"), word("than"), node(SHIFT_LENGTH), word("from"), node(DPOINT)],
+        b_less_after,
+    ),
+    rr(
         "moded_no_less_after",
         MODED,
-        &[word("no"), opt_glued_word("-"), word("less"), word("than"), node(DUR), word("after"), node(DPOINT)],
+        &[
+            word("no"),
+            opt_separator(),
+            opt_glued_word("-"),
+            word("less"),
+            opt_separator(),
+            opt_glued_word("-"),
+            word("than"),
+            node(SHIFT_LENGTH),
+            word("after"),
+            node(DPOINT),
+        ],
         b_no_less_after,
     ),
     rr(
         "moded_not_less_after",
         MODED,
-        &[word("not"), opt_glued_word("-"), word("less"), word("than"), node(DUR), word("after"), node(DPOINT)],
+        &[
+            word("not"),
+            opt_separator(),
+            opt_glued_word("-"),
+            word("less"),
+            opt_separator(),
+            opt_glued_word("-"),
+            word("than"),
+            node(SHIFT_LENGTH),
+            word("after"),
+            node(DPOINT),
+        ],
         b_no_less_after,
     ),
-    rr("range_less_after", RANGE, &[word("less"), word("than"), node(DUR), word("after"), node(DPOINT)], b_less_after),
     // Bounded and modified points.
     rr("moded_before", MODED, &[word("before"), node(DPOINT)], b_before),
     rr("moded_prior_to", MODED, &[word("prior"), word("to"), node(DPOINT)], b_before),
@@ -230,7 +281,12 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("moded_till", MODED, &[word("till"), node(DPOINT)], b_before),
     rr("moded_after", MODED, &[word("after"), node(DPOINT)], b_after),
     rr("moded_later_than", MODED, &[word("later"), opt_glued_word("-"), word("than"), node(DPOINT)], b_later_than),
-    rr("moded_greater_than", MODED, &[word("greater"), word("than"), node(DPOINT)], b_after),
+    rr(
+        "moded_greater_than",
+        MODED,
+        &[word("greater"), word("than"), node(DPOINT)],
+        crate::lang::en::time::compared::b_greater_than,
+    ),
     rr("moded_since", MODED, &[word("since"), node(DPOINT)], b_since),
     rr("moded_starting", MODED, &[word("starting"), opt_word("from"), opt_word("on"), node(DPOINT)], b_since),
     rr("moded_beginning", MODED, &[word("beginning"), opt_word("on"), node(DPOINT)], b_since),
@@ -272,10 +328,21 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr(
         "moded_more_before",
         MODED,
-        &[word("more"), word("than"), node(DUR), word("before"), node(DPOINT)],
+        &[word("more"), word("than"), node(SHIFT_LENGTH), word("before"), node(DPOINT)],
         b_more_before,
     ),
-    rr("moded_more_after", MODED, &[word("more"), word("than"), node(DUR), word("after"), node(DPOINT)], b_more_after),
+    rr(
+        "moded_more_after",
+        MODED,
+        &[word("more"), word("than"), node(SHIFT_LENGTH), word("after"), node(DPOINT)],
+        b_more_after,
+    ),
+    rr(
+        "moded_more_from",
+        MODED,
+        &[word("more"), word("than"), node(SHIFT_LENGTH), word("from"), node(DPOINT)],
+        b_more_after,
+    ),
     // Portions.
     rr("moded_early", MODED, &[word("early"), opt_word("-"), node(DPOINT)], b_start),
     rr("moded_the_early", MODED, &[word("the"), word("early"), node(DPOINT)], b_start),
@@ -344,6 +411,11 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         )
     }),
     rr("moded_end_of_unit", MODED, &[word("end"), word("of"), node(UNIT)], b_end_of_unit),
-    rr("moded_year_greater_than", MODED, &[word("year"), word("greater"), word("than"), node(DPOINT)], b_after),
+    rr(
+        "moded_year_greater_than",
+        MODED,
+        &[word("year"), word("greater"), word("than"), node(DPOINT)],
+        crate::lang::en::time::compared::b_greater_than,
+    ),
     rr("moded_eoy", MODED, &[word("eoy")], b_eoy),
 ];

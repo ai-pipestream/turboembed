@@ -4,7 +4,7 @@ use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
 use turbo_analysis_layers::{DateTime, DocumentDate, Language, TimeGrain, Times, Tokens};
 use turbo_grammar::TimeAnnotator;
 
-use crate::clock_window::{extend_clock_head, extend_clock_tail, is_clock_qualifier_ctx};
+use crate::clock_window::{extend_clock_head, extend_clock_tail, is_clock_qualifier_ctx, joined_keeps_negation};
 use crate::lang_model::{
     COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, glued_bound_suffix, is_en_time_trigger, is_es_determiner,
     is_es_time_trigger, is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation, signed_window_start,
@@ -114,10 +114,7 @@ impl Annotator for QueryTimeAnnotator {
         }
         let sole_english = self.is_spanish && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "eng");
         let english_ago = self.und_as_english && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "und");
-        // A bare `ago` on und text in an English-default profile is the
-        // English duration cursor, not the agosto abbreviation, unless a
-        // number holds it as a date (`15 de ago`, `quince de ago`). It
-        // opens no window and joins no neighbour's window.
+        // Keep bare `ago` out of Spanish windows in English-default und text, except in dates.
         let ago_is_english_at = |idx: usize| {
             english_ago
                 && with_lowercase(&text[starts[idx] as usize..ends[idx] as usize], |l| l == "ago")
@@ -136,9 +133,7 @@ impl Annotator for QueryTimeAnnotator {
         };
         let word = |i: usize, w: &str| text[starts[i] as usize..ends[i] as usize].eq_ignore_ascii_case(w);
         let approximate = |i: usize| self.is_spanish && crate::spanish_clock::approximate_cue(text, starts, ends, i);
-        // Start at the connector so the window reaches the end of
-        // `cerca de las dos y media`. An article and number before a noun
-        // (`cerca de las dos personas`) do not establish a clock.
+        // Keep `cerca de las dos y media`, but reject `cerca de las dos personas`.
         let approximate_time = |i: usize| {
             if !(i > 0 && approximate(i - 1)) {
                 return false;
@@ -261,6 +256,10 @@ impl Annotator for QueryTimeAnnotator {
             {
                 lo -= 1;
             }
+            // Keep the move before a long head (`en por lo menos 3 días`).
+            if crate::move_head::move_word_before_head(token, lo, i) {
+                lo -= 1;
+            }
             // A Spanish window stopped by its reach in the middle of a
             // clock (`en punto de la tarde`) goes back to the clock's hour.
             if self.is_spanish && i - lo == 4 {
@@ -307,8 +306,6 @@ impl Annotator for QueryTimeAnnotator {
                 // as one cue, and the grammar needs the `no` to see it.
                 // The two words can be spaced or joined by a hyphen or
                 // an invisible separator, in one token or in three.
-                // Other negated heads end in a word the grammar already
-                // sees, and `no` and `not` stay outside the window there.
                 if lo > 0 {
                     let is_sep =
                         |k: usize| token(k).chars().all(|c| matches!(c, '-' | '\u{200b}' | '\u{2060}' | '\u{feff}'));
@@ -351,6 +348,18 @@ impl Annotator for QueryTimeAnnotator {
                     lo -= 1;
                 }
             }
+            // Keep the whole head; `no less than` and `no menos de` head a
+            // moved point as one cue, like `no fewer than` before them.
+            let link = lo + 1 < n && word(lo + 1, if self.is_spanish { "de" } else { "than" });
+            let distance = lo > 0
+                && (word(lo - 1, "no") || word(lo - 1, "not"))
+                && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
+                && crate::one_pass_temporal::distance_head(token(lo - 1), token(lo), link);
+            if distance {
+                lo -= 1;
+            }
+            // A negated head after the move word is read with it.
+            lo = crate::move_head::move_word_start(text, starts, ends, lo);
             // A window never ends on a signed article: the grammar must see
             // the hour and the word after it to tell `> las 5` at the end
             // of a clause from `> las 5 personas`. It also crosses `y` or `o`
@@ -420,15 +429,12 @@ impl Annotator for QueryTimeAnnotator {
             if text.as_bytes().get(byte_hi) == Some(&b'.') && meridiem_ends_at(text, byte_hi) {
                 byte_hi += 1;
             }
-            // UAX #29 keeps the cue and relation in one token. Give the
-            // grammar only the relation, as for a separate negation cue,
-            // unless the token's own words are a comparison cue: then
-            // the grammar needs the negation to see that cue at all.
+            // Joined time relations can be negated after parsing, so the grammar
+            // gets the relation alone, unless a comparison or negated head needs it.
             let joined_at = |idx: usize| joined_negation(token(idx)).map(|relation| starts[idx] as usize + relation);
-            let joined_idx =
-                [Some(tok_lo), tok_lo.checked_sub(1)].into_iter().flatten().find(|&i| joined_at(i).is_some());
+            let keeps = |i: usize| joined_at(i).is_some() && !joined_keeps_negation(text, starts, ends, i);
             let joined_lo =
-                joined_idx.filter(|&i| !crate::one_pass_filters::joined_comparison(token(i))).and_then(joined_at);
+                [Some(tok_lo), tok_lo.checked_sub(1)].into_iter().flatten().find(|&i| keeps(i)).and_then(joined_at);
             let sub_text = &text[byte_lo..byte_hi];
             let cached = (doc_ref.is_none() && joined_lo.is_none())
                 .then(|| {
@@ -560,13 +566,14 @@ impl Annotator for QueryTimeAnnotator {
                 m.span = Span::new(start, end);
                 out.push(m);
             };
-            let sub = self.inner.find(&text[offset as usize..parse_end], view.id(), r);
+            let sub = crate::move_head::find_comparisons(&text[offset as usize..parse_end], |input| {
+                self.inner.find(input, view.id(), r)
+            });
             for (ix, span) in sub.spans.iter() {
                 let (start, end) = (span.start + offset, span.end + offset);
                 if let Some(operand) = crate::one_pass_filters::refused_sign_operand(text, start, end) {
                     // Retry in place, before any later mentions. An unsigned
-                    // reading can omit an article ("el lunes" becomes "lunes").
-                    // Keep right context but emit only within the operand.
+                    // reading can omit an article ("el lunes" becomes "lunes"); keep right context but emit only within the operand.
                     let plain = self.inner.find(&text[operand as usize..parse_end], view.id(), r);
                     for (i, _) in plain.spans.iter().take_while(|(_, s)| s.end <= end - operand) {
                         emit(&plain, i, operand);
@@ -584,9 +591,8 @@ impl Annotator for QueryTimeAnnotator {
     }
 }
 
-/// Whether `text[..at]` ends in a meridiem through its m, spaced and
-/// dotted forms alike: `pm`, `p m`, `p.m.`, `p. m.`. The closing period
-/// of a dotted form is not part of it.
+/// Whether `text[..at]` ends in a meridiem through its m, spaced and dotted
+/// forms alike: `pm`, `p m`, `p.m.`, `p. m.`. The closing period of a dotted form is not part of it.
 fn meridiem_ends_at(text: &str, at: usize) -> bool {
     let Some(head) = text.get(..at).and_then(|h| h.strip_suffix(['m', 'M'])) else { return false };
     head.trim_end_matches(['.', ' ']).ends_with(['a', 'A', 'p', 'P'])
