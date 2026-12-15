@@ -70,6 +70,7 @@ fn a_refused_length_leaves_the_whole_phrase_as_free_text() {
             ("less than 1.5 years after today", "1.5 years", "today"),
             ("more than 1.5 years before today", "1.5 years", "today"),
             ("less than 1.5 business days after today", "1.5 business days", "today"),
+            ("less than 1 month and 1.5 years after today", "1 month", "today"),
             ("less than 0.001 days after today", "0.001 days", "today"),
             ("more than 0.001 days after today", "0.001 days", "today"),
             // Free text splits a written date into its numbers.
@@ -102,12 +103,11 @@ fn a_refused_dutch_length_leaves_the_whole_phrase_as_free_text() {
 #[test]
 fn neighbouring_forms_keep_their_filters() {
     use QueryComparisonOp::{Gte, Lt, Range};
-    let today = Some(local("2026-07-14T00:00"));
     let tomorrow = Some(local("2026-07-15T00:00"));
-    let want: [(&str, Vec<Row>); 5] = [
+    let want: [(&str, Vec<Row>); 6] = [
         (
             "less than 3 months after today",
-            vec![("less than 3 months after today".into(), Range, today, Some(local("2026-10-14T00:00")))],
+            vec![("less than 3 months after today".into(), Range, tomorrow, Some(local("2026-10-14T00:00")))],
         ),
         (
             "more than 3 months before today",
@@ -115,9 +115,18 @@ fn neighbouring_forms_keep_their_filters() {
         ),
         (
             "menos de 3 meses después de hoy",
-            vec![("menos de 3 meses después de hoy".into(), Range, today, Some(local("2026-10-14T00:00")))],
+            vec![("menos de 3 meses después de hoy".into(), Range, tomorrow, Some(local("2026-10-14T00:00")))],
         ),
         ("after today", vec![("after today".into(), Gte, tomorrow, None)]),
+        // A fraction of an hour is exact; the grammar refuses the mix of a
+        // month and hours for another reason, and each part reads alone.
+        (
+            "less than 1 month and 2.5 hours after christmas",
+            vec![
+                ("less than 1 month and 2.5 hours".into(), Lt, None, None),
+                ("after christmas".into(), Gte, Some(local("2026-12-26T00:00")), None),
+            ],
+        ),
         (
             "less than 5 dollars after today",
             vec![
@@ -153,13 +162,42 @@ fn neighbouring_dutch_forms_keep_their_filters() {
             vec![(
                 "minder dan 3 maanden na vandaag".into(),
                 Range,
-                Some(local("2026-07-14T00:00")),
+                Some(local("2026-07-15T00:00")),
                 Some(local("2026-10-14T00:00")),
             )],
         ),
         ("na vandaag", vec![("na vandaag".into(), Gte, Some(local("2026-07-15T00:00")), None)]),
     ];
     check_rows(&["nl"], &want);
+}
+
+/// A fraction of days that is whole seconds is exact however long it
+/// is, so the comparison keeps its reading past the 24.85 days that one
+/// count of thousandths of a second can hold: 30.01 days is 720 hours,
+/// 14 minutes and 24 seconds.
+#[test]
+fn a_long_exact_fraction_of_days_keeps_its_reading() {
+    use QueryComparisonOp::{Gt, Lt, Range};
+    let today = Some(local("2026-07-14T00:00"));
+    let want: [(&str, Vec<Row>); 4] = [
+        (
+            "less than 30.01 days after today",
+            vec![("less than 30.01 days after today".into(), Range, today, Some(local("2026-08-13T00:14:24")))],
+        ),
+        (
+            "less than 24.86 days after today",
+            vec![("less than 24.86 days after today".into(), Range, today, Some(local("2026-08-07T20:38:24")))],
+        ),
+        (
+            "more than 30.01 days after today",
+            vec![("more than 30.01 days after today".into(), Gt, Some(local("2026-08-13T00:14:24")), None)],
+        ),
+        (
+            "more than 30.01 days before today",
+            vec![("more than 30.01 days before today".into(), Lt, None, Some(local("2026-06-13T23:45:36")))],
+        ),
+    ];
+    check_rows(&["en", "es", "nl"], &want);
 }
 
 /// Each query reads as the filters given, with no free text, in each of

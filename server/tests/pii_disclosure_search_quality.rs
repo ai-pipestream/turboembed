@@ -14,8 +14,11 @@ mod fixture;
 
 use fixture::*;
 use prost::Message;
-use turbo_analysis::{Analyzer, Bound, Document, Error, Key, Layer, ProjectView, Provenance, Span, Spans, ViewId};
-use turbo_analysis_layers::{Sentences, TextQuality, Tokens};
+use turbo_analysis::{
+    Analyzer, Bound, Document, Error, Key, Layer, OffsetTable, ProjectView, Provenance, Span, Spans, Utf16Offset,
+    ViewId,
+};
+use turbo_analysis_layers::{Sentences, SpanQuality, TextQuality, Tokens};
 use turbo_kserve::offsets::OffsetMode;
 use turbo_kserve::proto::result::{SearchDocumentProjection, SearchQualityViewRole};
 use turbo_kserve::results::disclosure::Disclosure;
@@ -58,9 +61,10 @@ fn an_authorized_answer_measures_the_original_and_the_rewrite_apart() {
         assert_eq!(v.view_name, view_name);
         assert_eq!(v.text_sha256, doc.text_digest(ViewId(id as u16)).as_bytes().to_vec(), "view {id}");
         assert_eq!(states(&p, id), all(ASSESSED, Some(name)), "view {id}");
-        let made_by = ["turbo:noise", "turbo:artifacts", "turbo-normalize:text-quality"];
+        let made_by =
+            ["turbo:noise", "turbo:artifacts", "turbo-normalize:text-quality", "turbo-normalize:text-quality"];
         for ((m, layer), annotator) in
-            v.measurements.iter().zip([Noise::ID, Artifacts::ID, TextQuality::ID]).zip(made_by)
+            v.measurements.iter().zip([Noise::ID, Artifacts::ID, TextQuality::ID, SpanQuality::ID]).zip(made_by)
         {
             assert_eq!(m.lineage_views, [id], "view {id} {layer}: measured from its own view alone");
             let prov = m.provenance.as_ref().unwrap();
@@ -80,6 +84,14 @@ fn an_authorized_answer_measures_the_original_and_the_rewrite_apart() {
     assert_eq!(original.0, (Some(0.5), Some(45)), "the upper-case address reads as noise in the source");
     assert_eq!(rewritten.0, (Some(0.0), Some(0)), "and is gone from the rewrite: a measured zero");
     assert_ne!(original.2, rewritten.2, "the text quality metrics differ");
+    // Original and rewritten span quality differ where the texts differ,
+    // and each row's coordinates belong to its own measured view.
+    let (orig_spans, rw_spans) = (span_rows(&p, 0), span_rows(&p, 1));
+    assert_eq!((orig_spans.len(), rw_spans.len()), (1, 1));
+    assert_eq!((orig_spans[0].span_start, orig_spans[0].span_end), (0, doc.text(ViewId::SOURCE).len() as u32));
+    assert_eq!((rw_spans[0].span_start, rw_spans[0].span_end), (0, doc.text(REWRITE).len() as u32));
+    assert_ne!(orig_spans[0].span_end, rw_spans[0].span_end);
+    assert_ne!(orig_spans[0].metrics, rw_spans[0].metrics);
 
     // The caller's document gained nothing, and the answer still names it:
     // the identities are those of the answer that measured nothing.
@@ -404,8 +416,8 @@ fn each_rewrite_view_is_measured_as_the_target_in_every_offset_unit() {
     assert_eq!(p, projected_on(&named, masked, &Disclosure::FULL), "every view was measured: nothing to add");
     assert_eq!((states(&p, 1), states(&p, 2)), (all(ASSESSED, Some(RW)), all(ASSESSED, Some(MK))));
 
-    // The figures are of whole views: the same in every offset unit, and
-    // through the wire.
+    // Whole-view figures are identical across offset units, and span quality
+    // offsets convert cleanly in each measured view's own OffsetTable.
     for mode in [OffsetMode::Utf8, OffsetMode::Utf16, OffsetMode::CodePoint] {
         for (target, utf8) in [(REWRITE, &on_redacted), (masked, &on_masked)] {
             let ask = SearchProjectionAsk {
@@ -415,9 +427,35 @@ fn each_rewrite_view_is_measured_as_the_target_in_every_offset_unit() {
                 analyzer_config_digest: &[],
                 disclosure: &Disclosure::FULL,
                 measure_quality: true,
+                quality_language: "",
             };
             let p = document_to_search_projection_asked("d", &doc, &ask).unwrap();
-            assert_eq!(views(&p), views(utf8), "{mode:?} on view {}", target.0);
+            let norm = |s: &[turbo_kserve::proto::result::SearchViewQuality]| {
+                s.iter().map(whole_view_summary).collect::<Vec<_>>()
+            };
+            assert_eq!(norm(views(&p)), norm(views(utf8)), "{mode:?} on view {}", target.0);
+            for v in views(&p) {
+                let vid = ViewId(v.view_id as u16);
+                let vtext = doc.text(vid);
+                let table = OffsetTable::build(vtext);
+                let utf8_rows = span_rows(utf8, v.view_id);
+                let got_rows = span_rows(&p, v.view_id);
+                assert_eq!(got_rows.len(), utf8_rows.len());
+                for (row, urow) in got_rows.iter().zip(utf8_rows) {
+                    let (s, e) = match mode {
+                        OffsetMode::Utf8 => (row.span_start, row.span_end),
+                        OffsetMode::Utf16 => (
+                            table.from_utf16(vtext, Utf16Offset(row.span_start)).unwrap(),
+                            table.from_utf16(vtext, Utf16Offset(row.span_end)).unwrap(),
+                        ),
+                        OffsetMode::CodePoint => (
+                            table.from_code_point(vtext, turbo_analysis::CodePointOffset(row.span_start)).unwrap(),
+                            table.from_code_point(vtext, turbo_analysis::CodePointOffset(row.span_end)).unwrap(),
+                        ),
+                    };
+                    assert_eq!((s, e), (urow.span_start, urow.span_end), "{mode:?} view {}", v.view_id);
+                }
+            }
             let wire = SearchDocumentProjection::decode(p.encode_to_vec().as_slice()).unwrap();
             assert_eq!(round_trip_search_projection(&wire).unwrap(), p, "{mode:?}");
         }

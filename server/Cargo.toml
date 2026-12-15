@@ -42,6 +42,7 @@ turbo-train = { path = "../analysis/train" }
 turbo-train-components = { path = "../analysis/train-components", optional = true }
 turbo-doccat = { path = "../analysis/doccat", features = ["classical"] }
 turbo-geo = { path = "../analysis/geo" }
+turbo-grammar = { path = "../analysis/grammar", optional = true }
 turbo-namefind = { path = "../analysis/namefind", optional = true }
 turbo-gliner = { path = "../analysis/gliner", optional = true }
 turbo-glossary-layers = { path = "../analysis/glossary-layers" }
@@ -154,6 +155,7 @@ full = [
     "dep:turbo-bundle",
     "dep:turbo-entity-linker",
     "dep:turbo-gliner",
+    "dep:turbo-grammar",
     "dep:turbo-group",
     "dep:turbo-keywords",
     "dep:turbo-namefind",
