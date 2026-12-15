@@ -313,16 +313,18 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         b_holiday_weekend_year,
     ),
     // Holidays.
+    rr("poss", POSS, &[word("'"), word("s")], |_, _| Some(Value::Empty)),
+    rr("poss_curly", POSS, &[word("\u{2019}"), word("s")], |_, _| Some(Value::Empty)),
     rr("hol", HOL, &[node(HOLIDAY)], b_holiday),
     rr("hol_christmas_eve", HOL, &[word("christmas"), word("eve")], |_, c| hol(c, lexicon::CHRISTMAS_EVE)),
     rr("hol_christmas_day", HOL, &[word("christmas"), word("day")], |_, c| hol(c, lexicon::CHRISTMAS)),
     rr("hol_new_year", HOL, &[word("new"), word("year")], |_, c| hol(c, lexicon::NEW_YEAR)),
     rr("hol_new_year_day", HOL, &[word("new"), word("year"), word("day")], |_, c| hol(c, lexicon::NEW_YEAR)),
     rr("hol_new_years", HOL, &[word("new"), word("years"), opt_word("day")], |_, c| hol(c, lexicon::NEW_YEAR)),
-    rr("hol_new_year_s", HOL, &[word("new"), word("year"), word("'"), word("s"), opt_word("day")], |_, c| {
+    rr("hol_new_year_s", HOL, &[word("new"), word("year"), node(POSS), opt_word("day")], |_, c| {
         hol(c, lexicon::NEW_YEAR)
     }),
-    rr("hol_new_year_s_eve", HOL, &[word("new"), word("year"), word("'"), word("s"), word("eve")], |_, c| {
+    rr("hol_new_year_s_eve", HOL, &[word("new"), word("year"), node(POSS), word("eve")], |_, c| {
         hol(c, lexicon::NEW_YEARS_EVE)
     }),
     rr("hol_new_years_eve", HOL, &[word("new"), word("years"), word("eve")], |_, c| hol(c, lexicon::NEW_YEARS_EVE)),
@@ -336,16 +338,13 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("hol_good_friday", HOL, &[word("good"), word("friday")], |_, c| hol(c, lexicon::GOOD_FRIDAY)),
     rr("hol_saint_patrick", HOL, &[word("saint"), word("patrick")], |_, c| hol(c, lexicon::PATRICK)),
     rr("hol_st_patrick", HOL, &[word("st"), opt_word("."), word("patrick")], |_, c| hol(c, lexicon::PATRICK)),
-    rr("hol_patricks_day", HOL, &[word("patrick"), word("'"), word("s"), word("day")], |_, c| hol(c, lexicon::PATRICK)),
-    rr("hol_saint_patricks_day", HOL, &[word("saint"), word("patrick"), word("'"), word("s"), word("day")], |_, c| {
+    rr("hol_patricks_day", HOL, &[word("patrick"), node(POSS), word("day")], |_, c| hol(c, lexicon::PATRICK)),
+    rr("hol_saint_patricks_day", HOL, &[word("saint"), word("patrick"), node(POSS), word("day")], |_, c| {
         hol(c, lexicon::PATRICK)
     }),
-    rr(
-        "hol_st_patricks_day",
-        HOL,
-        &[word("st"), opt_word("."), word("patrick"), word("'"), word("s"), word("day")],
-        |_, c| hol(c, lexicon::PATRICK),
-    ),
+    rr("hol_st_patricks_day", HOL, &[word("st"), opt_word("."), word("patrick"), node(POSS), word("day")], |_, c| {
+        hol(c, lexicon::PATRICK)
+    }),
     rr("hol_workers", HOL, &[word("international"), word("workers"), opt_word("'"), word("day")], |_, c| {
         hol(c, lexicon::WORKERS)
     }),
@@ -356,11 +355,9 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("hol_jubilee", HOL, &[word("jubilee"), word("day")], |_, c| hol(c, lexicon::JUNETEENTH)),
     rr("hol_memorial", HOL, &[word("memorial"), word("day")], |_, c| hol(c, lexicon::MEMORIAL)),
     rr("hol_veterans", HOL, &[word("veterans"), word("day")], |_, c| hol(c, lexicon::VETERANS)),
-    rr("hol_valentine", HOL, &[word("valentine"), word("'"), word("s"), word("day")], |_, c| {
-        hol(c, lexicon::VALENTINE)
-    }),
-    rr("hol_mothers", HOL, &[word("mother"), word("'"), word("s"), word("day")], |_, c| hol(c, lexicon::MOTHERS)),
-    rr("hol_fathers", HOL, &[word("father"), word("'"), word("s"), word("day")], |_, c| hol(c, lexicon::FATHERS)),
+    rr("hol_valentine", HOL, &[word("valentine"), node(POSS), word("day")], |_, c| hol(c, lexicon::VALENTINE)),
+    rr("hol_mothers", HOL, &[word("mother"), node(POSS), word("day")], |_, c| hol(c, lexicon::MOTHERS)),
+    rr("hol_fathers", HOL, &[word("father"), node(POSS), word("day")], |_, c| hol(c, lexicon::FATHERS)),
     rr("hol_year", HOL, &[node(HOL), opt_word(","), node(YEAR)], b_holiday_year),
     rr("hol_of_year", HOL, &[node(HOL), word("of"), node(PERIOD)], b_holiday_of_year),
     rr("hol_near", HOL, &[node(RELW), node(HOL)], b_holiday_near),
