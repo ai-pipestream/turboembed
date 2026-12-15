@@ -266,7 +266,7 @@ impl Annotator for QueryTimeAnnotator {
             let reach = finish_head(self.is_spanish, text, starts, ends, &mut lo, i, &in_time_context);
             // Keep a relation attached to a time phrase at the window boundary.
             if lo > 0
-                && i - lo == reach
+                && reach == Some(i - lo)
                 && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
                 && with_lowercase(token(lo - 1), |w| is_time_modifier(w) && (w != "final" || in_time_context(lo - 1)))
             {
