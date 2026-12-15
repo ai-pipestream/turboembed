@@ -43,7 +43,7 @@ pub use s3::S3Bucket;
 pub use sources::{Blobs, Directory, Keep, Sources};
 pub use status::CacheStatus;
 #[cfg(feature = "http")]
-pub use transport::Http;
+pub use transport::{CONNECT_TIMEOUT, Http, READ_TIMEOUT, agent_config, agent_config_with};
 pub use transport::{Mirror, Offline, Transport, most_bytes};
 
 use status::{Local, local_file};
@@ -165,10 +165,18 @@ impl<'t> Zoo<'t> {
             make_dirs(&self.cache, a.id.as_str(), f.path.as_str())?;
             let cached = matches!(local_file(a, f, &local)?, Local::Verified);
             if !cached {
-                let bytes = self
-                    .transport
-                    .get_file(a, f)
-                    .map_err(|message| ZooError::Transport { url: f.url.to_string(), message })?;
+                let bytes = self.transport.get_file(a, f).map_err(|message| {
+                    // A joined multi-location error starts with the file's
+                    // own address, which this wrap names at the front, so
+                    // that exact prefix comes off before it is added again.
+                    // A single location's read is wrapped as it is.
+                    let own = format!("{}: ", f.url);
+                    let message = match message.strip_prefix(&own) {
+                        Some(rest) if !f.also.is_empty() => rest.to_owned(),
+                        _ => message,
+                    };
+                    ZooError::Transport { url: f.url.to_string(), message }
+                })?;
                 let bytes = unpack(a, f, bytes)?;
                 verify(a, f, &bytes)?;
                 write_atomic(&local, &bytes)?;
