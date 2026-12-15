@@ -496,14 +496,6 @@ fn has_working_days(length: &Duration) -> bool {
     length.parts().iter().any(|(unit, _)| matches!(unit, Unit::BusinessDay | Unit::Weekday))
 }
 
-// Relative clock ranges require a duration without a working-day count.
-fn shift_relative_clock_range(now: DateTime, length: &Duration) -> Option<DateTime> {
-    if has_working_days(length) {
-        return None;
-    }
-    shift(now, length)
-}
-
 /// The end of a window of days that opens on `start` and lasts `length`.
 /// A whole number of working days counts `start` when it is a weekday and
 /// ends the day after the last of them, as `next 3 business days` does:
@@ -533,7 +525,7 @@ fn next(length: &Duration, align: TimeGrain, now: DateTime) -> Option<(TimeKind,
     let grain = super::unit_grain(length.finest()?);
     let one = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true }];
     if length.parts().iter().any(|(u, _)| u.is_clock()) {
-        let endpoint = shift_relative_clock_range(now, length)?;
+        let endpoint = day_windows::shift_relative_clock_range(now, length)?;
         let (a, b) = if back { (endpoint, now) } else { (now, endpoint) };
         if b < a {
             return None;
@@ -584,7 +576,7 @@ fn within(length: &Duration, now: DateTime) -> Option<(TimeKind, TimeGrain, Vec<
     let grain = super::unit_grain(length.finest()?);
     let moment = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true }];
     if length.parts().iter().any(|(u, _)| u.is_clock()) {
-        let b = shift_relative_clock_range(now, length)?;
+        let b = day_windows::shift_relative_clock_range(now, length)?;
         if b < now {
             return None;
         }

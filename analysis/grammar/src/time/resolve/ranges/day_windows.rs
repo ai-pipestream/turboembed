@@ -9,7 +9,15 @@ use super::super::super::duration::Duration;
 use super::super::super::timex::Timex;
 use super::super::points::shift;
 use super::super::{Instant, Moment, Span};
-use super::datetime_timex;
+use super::{datetime_timex, has_working_days};
+
+// Relative clock ranges require a duration without a working-day count.
+pub(super) fn shift_relative_clock_range(now: DateTime, length: &Duration) -> Option<DateTime> {
+    if has_working_days(length) {
+        return None;
+    }
+    shift(now, length)
+}
 
 /// The exact length of `length` when it holds a fraction of a day or a
 /// week: `Some(Some(36 hours))` for `1.5 days`, `Some(None)` for a length
