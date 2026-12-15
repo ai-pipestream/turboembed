@@ -476,6 +476,35 @@ mod tests {
     }
 
     #[test]
+    fn money_and_half_reads_no_end_of_a_longer_count() {
+        use crate::{DUTCH_UNITS, ENGLISH_UNITS, Grammar, Output, Parser, SPANISH_UNITS};
+        let read = |units: &'static dyn Grammar, text: &str| {
+            let mut parser = Parser::new(units);
+            parser.parse(text);
+            let mut got = Vec::new();
+            parser.select(text, Output::Quantity, &mut got);
+            got.iter()
+                .filter_map(|m| {
+                    Some((text[m.start as usize..m.end as usize].to_owned(), m.value.quantity()?.value().to_f64()))
+                })
+                .collect::<Vec<_>>()
+        };
+        let one = |s: &str, v: f64| vec![(s.to_owned(), v)];
+        // A hundred or a scale before a joining word goes on into the count.
+        let text = "three hundred and 5 dollars and a half";
+        assert_eq!(read(&ENGLISH_UNITS, text), one("three hundred and 5 dollars", 305.0));
+        assert_eq!(read(&SPANISH_UNITS, "ciento cinco euros y medio"), one("ciento cinco euros", 105.0));
+        // A numeral before a joining word or a hyphen is an amount of its own.
+        assert_eq!(read(&ENGLISH_UNITS, "5 and 3 dollars and a half"), one("3 dollars and a half", 3.5));
+        assert_eq!(read(&ENGLISH_UNITS, "2 - 3 dollars and a half"), one("3 dollars and a half", 3.5));
+        assert_eq!(read(&SPANISH_UNITS, "5 y 3 euros y medio"), one("3 euros y medio", 3.5));
+        assert_eq!(read(&DUTCH_UNITS, "5 en 3 euro en een half"), one("3 euro en een half", 3.5));
+        // A grouped numeral is one count.
+        assert_eq!(read(&ENGLISH_UNITS, "1 200 dollars and a half"), one("1 200 dollars and a half", 1200.5));
+        assert_eq!(read(&SPANISH_UNITS, "1.200 euros y medio"), one("1.200 euros y medio", 1200.5));
+    }
+
+    #[test]
     fn a_hundred_or_a_scale_has_its_power_of_ten() {
         use crate::{DUTCH_UNITS, ENGLISH_UNITS, Grammar, SPANISH_UNITS};
         let (en, es, nl) = (ENGLISH_UNITS.lexicon(), SPANISH_UNITS.lexicon(), DUTCH_UNITS.lexicon());

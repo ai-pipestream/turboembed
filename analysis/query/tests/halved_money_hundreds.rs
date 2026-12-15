@@ -72,6 +72,7 @@ fn a_half_after_a_grouped_numeral_is_half_of_the_unit() {
         ("en", "1\u{2009}200 dollars and a half", "1200.5", "USD", None),
         ("en", "12,34,567 dollars and a half per hour", "1234567.5", "USD", Some("h")),
         ("es", "1 200 euros y medio", "1200.5", "EUR", None),
+        ("en", "1 200 euros y medio", "1200.5", "EUR", None),
         ("es", "1 200 euros y medio por hora", "1200.5", "EUR", Some("h")),
         ("es", "1\u{202f}200 euros y medio por hora", "1200.5", "EUR", Some("h")),
         ("nl", "1\u{202f}200 euro en een half per uur", "1200.5", "EUR", Some("h")),
@@ -180,6 +181,18 @@ fn a_count_of_its_own_before_the_money_keeps_the_rate() {
         ("es", "5 y 3,5 euros por hora", "3,5 euros por hora", "3.5", "EUR", "5"),
     ] {
         let money = Some((amount.to_owned(), Currency::parse(code).unwrap(), Some("h".to_owned())));
+        let want = (vec![(surface.to_owned(), QueryComparisonOp::Eq, money)], free.to_owned());
+        let got = rows(language, query);
+        if got != want {
+            failures.push(format!("{language} {query:?}\n  got:  {got:?}\n  want: {want:?}"));
+        }
+    }
+    // With no rate, and where no grammar of the profile reads the phrase.
+    for (language, query, surface, free) in [
+        ("en", "5 and 3 dollars and a half", "3 dollars and a half", "5"),
+        ("es", "5 and 3 dollars and a half", "3 dollars and a half", "5 and"),
+    ] {
+        let money = Some(("3.5".to_owned(), Currency::parse("USD").unwrap(), None));
         let want = (vec![(surface.to_owned(), QueryComparisonOp::Eq, money)], free.to_owned());
         let got = rows(language, query);
         if got != want {
