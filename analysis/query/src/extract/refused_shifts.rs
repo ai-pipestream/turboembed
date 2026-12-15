@@ -55,6 +55,19 @@ fn outer_relation(src: &str, toks: &[Span], inner: usize) -> Option<usize> {
     (connected && with_lowercase(word(outer), is_relation)).then_some(outer)
 }
 
+/// A conjunction joins two parts of a length only if the words
+/// on both sides belong to the same sentence.
+fn joins_parts(src: &str, toks: &[Span], k: usize) -> bool {
+    if k == 0 || k + 1 >= toks.len() {
+        return false;
+    }
+    (k - 1..=k).all(|i| {
+        src[toks[i].end as usize..toks[i + 1].start as usize]
+            .chars()
+            .all(|c| crate::one_pass_filters::same_line_gap_char(c) || c == ',' || turbo_unicode::props::dash(c))
+    })
+}
+
 /// The last word of a length of time, in English, Spanish or Dutch.
 fn is_unit(lower: &str) -> bool {
     is_clock_unit(lower) || is_day_unit(lower)
@@ -217,6 +230,12 @@ fn comparison_before(src: &str, toks: &[Span], length: usize, relation: usize) -
 /// so it is not part of the refused phrase.
 fn fractional_length_before(src: &str, toks: &[Span], relation: usize) -> Option<usize> {
     let word = |k: usize| &src[toks[k].range()];
+    // Ignore a joining word separated from either part by a sentence
+    // or line break. The nearest amount still belongs to the move.
+    let word = |k: usize| {
+        let text = word(k);
+        if with_lowercase(text, is_joining_word) && !joins_parts(src, toks, k) { "" } else { text }
+    };
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(word(k), f);
     let mut unit = relation.checked_sub(1)?;
     let mut fraction = false;
