@@ -15,8 +15,8 @@ use crate::value::Value;
 
 use super::lexicon::LAST_NIGHT;
 use super::{
-    ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, HOL, HOUR_ART, MDAY, MODED, PART, PARTD, RELW, SHIFT_LENGTH,
-    after_article,
+    ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, DUR, HOL, HOUR_ART, MDAY, MODED, PART, PARTD, RELW,
+    SHIFT_LENGTH, after_article,
 };
 
 /// A clock said with `las` or `la` before it, which an hour needs.
@@ -170,6 +170,9 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_in_since", DT, &[word("en"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)], |v, c| {
         en::b_after(&[v[0], *v.last()?], c)
     }),
+    // `a partir de` moves a holiday forward as `después de` does: `3 días
+    // a partir de navidad`.
+    rr("dt_from_hol", DT, &[node(DUR), word("a"), word("partir"), node(DE), node(HOL)], en::b_after),
 ];
 
 /// The Spanish heads of the cue table, by the words the grammar reads

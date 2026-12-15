@@ -1,4 +1,8 @@
 use super::*;
+use crate::lang::es::{
+    self,
+    time::{PART, SPANISH_TIMES},
+};
 
 /// A relative word made up by a phrase: `que viene` is `next`.
 pub(super) const NEXT: Value = Value::Term { value: 1, flags: rel::NEXT };
@@ -14,6 +18,40 @@ pub(super) fn b_next_business_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     // A shifted today resolves alone and then fails every rule that asks
     // for a date (`a las 3 de la tarde`, `por la mañana`). This is that date.
     emit_date(c, DateSpec::NextBusinessDay)
+}
+
+/// Only a day word, a part of the day or a number keeps the reference
+/// day after `de` or `del`. A holiday or calendar name has its own date.
+fn day_continuation(c: &Ctx<'_>, mut i: usize) -> bool {
+    if !c.joins_previous(i) {
+        return false;
+    }
+    if matches!(c.word(i), "el" | "la" | "los" | "las" | "un" | "una" | "unos" | "unas") {
+        i += 1;
+        if !c.joins_previous(i) {
+            return false;
+        }
+    }
+    c.lexeme(i).kind == Kind::Numeral
+        || SPANISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| {
+            matches!(e.dim, DAYWORD | PART | es::DOZEN | es::FRAC_WORD | es::VULGAR)
+                || matches!(e.dim, es::UNIT | es::TEEN | es::TENS | es::HUNDREDS | es::SCALE)
+                || matches!(e.dim, es::ORD_WORD | es::ORD_TENS | es::ORD_HUND | es::ORD_SCALE)
+        })
+}
+
+pub(super) fn b_the_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if term(v.last()?) != (words::unit(words::DAY, 1), 0) {
+        return None;
+    }
+    if let Some(a) = c.after()
+        && matches!(c.word(a), "de" | "del")
+        && c.joins_previous(a)
+        && !day_continuation(c, a + 1)
+    {
+        return None;
+    }
+    en::day_rel(c, 0)
 }
 
 /// An abbreviation with its period: `sept.`, `sáb.`.
@@ -180,15 +218,28 @@ pub(super) fn nth_part(c: &Ctx<'_>, ord: &Value, unit: &Value, year: YearRef) ->
     }
 }
 
-/// `década de 1990`.
+/// `década de 1990`, `década del 90`: four digits, or two after `del`.
+/// Two after `de` stay apart, as in `una década de 10 años`.
 pub(super) fn b_decade_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (dig_len(v.last()?) == 4).then(|| en::b_decade(&[*v.last()?], c))?
+    let year = v.last()?;
+    match dig_len(year) {
+        4 => en::b_decade(&[*year], c),
+        2 if c.word(c.end - 2) == "del" => en::b_decade(&[*year], c),
+        _ => None,
+    }
 }
 
-/// `los años noventa`, `los años 90`.
+/// `los años noventa`, `los años 90`, `los años 00`: a ten in words, or
+/// two written digits read as `the 90s` and `the 00s` are.
 pub(super) fn b_years_tens(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let n = term(v.last()?).0;
-    (n % 10 == 0 && (10..100).contains(&n)).then(|| emit_date(c, DateSpec::Decade { year: YearRef::Short(n as u8) }))?
+    let tens = v.last()?;
+    let n = term(tens).0;
+    match dig_len(tens) {
+        0 => (n % 10 == 0 && (10..100).contains(&n))
+            .then(|| emit_date(c, DateSpec::Decade { year: YearRef::Short(n as u8) }))?,
+        2 => en::b_decade(&[*tens], c),
+        _ => None,
+    }
 }
 
 /// The kind of year a word names: `fiscal`, `escolar`; `calendario` is

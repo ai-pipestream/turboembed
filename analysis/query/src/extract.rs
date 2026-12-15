@@ -15,6 +15,7 @@ use crate::model::{
 };
 
 mod business_ranges;
+mod refused_shifts;
 mod temporals;
 
 #[cfg(test)]

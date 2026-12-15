@@ -552,19 +552,34 @@ pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value
 /// `more than 2 weeks before today`: before the shifted day; `less than
 /// 3 days after tomorrow` and `less than 3 days before christmas`: the
 /// days between the point and the shifted day, neither of them included.
+/// A length in hours, minutes or seconds after a day runs from the start
+/// of the day: `less than 3 hours after today` is today from 00:00 to
+/// 03:00. A fraction of a day or a week is that many hours
+/// ([`Duration::exact`]): `less than 1.5 days after today` is today from
+/// 00:00 to tomorrow at 12:00. A fraction of a month, a year or a working
+/// day has no exact length, so the rule refuses it.
 pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Value> {
     let (point, d) = day_move(c, v)?;
+    let d = d.exact()?;
     let shift = if after { d } else { d.negated() };
     let moved = Point { shift, ..point };
     if more {
         let relation = if after { Relation::After } else { Relation::Before };
         return emit(c, TimeValue::Point { point: moved, modifier: Modifier::relation(relation), clip: false });
     }
-    // A window counts whole days, so a length with a clock part is no
-    // `less than` window and leaves the text to the readings beside it.
+    // A clock after a named day counts from that day's midnight. Keep
+    // mixed calendar and clock lengths separate from whole-day windows.
+    if after && d.parts().iter().all(|(u, _)| u.is_clock()) && d.millis() > 0 && d.millis() % 1000 == 0 {
+        let midnight = Clock::new(0, 0, 0, Shown::Hour, Meridiem::Day)?;
+        let start = Point { time: TimeOfDay::Clock(midnight), ..point };
+        return emit(
+            c,
+            TimeValue::Range { range: Range::For { start, length: d }, modifier: Modifier::relation(Relation::Before) },
+        );
+    }
     // Into the past the length runs the other way, so the moved day the
     // window stops short of lands before the point, as `more than` puts it.
-    if d.parts().iter().any(|(u, _)| u.is_clock()) {
+    if d.parts().iter().any(|(u, _)| u.is_clock()) && d.millis() != 0 {
         return None;
     }
     let length = if after { d } else { d.negated() };

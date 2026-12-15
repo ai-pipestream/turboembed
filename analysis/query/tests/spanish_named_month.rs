@@ -92,7 +92,7 @@ fn mixed_ranges_keep_the_valid_day_and_valid_ranges_stay_whole() {
         ),
         (
             "del 28 de febrero al 29 de febrero de 2028",
-            "28 de febrero al 29 de febrero de 2028",
+            "del 28 de febrero al 29 de febrero de 2028",
             "",
             "2028-02-28",
             "2028-03-01",
@@ -102,8 +102,8 @@ fn mixed_ranges_keep_the_valid_day_and_valid_ranges_stay_whole() {
         ("del 28 al 30 de febrero de 2028", "28", "30 febrero 2028", "2028-02-28", "2028-02-29"),
         ("del 28 al 29 de febrero de 2026", "28", "29 febrero 2026", "2026-02-28", "2026-03-01"),
         ("del 30 al 28 de febrero de 2028", "28 de febrero de 2028", "30", "2028-02-28", "2028-02-29"),
-        (inherited, "29 de febrero al 1 de marzo de 2028", "", "2028-02-29", "2028-03-02"),
-        (shared, "28 al 29 de febrero de 2028", "", "2028-02-28", "2028-03-01"),
+        (inherited, inherited, "", "2028-02-29", "2028-03-02"),
+        (shared, shared, "", "2028-02-28", "2028-03-01"),
         (leap_range, leap_range, "", "2028-02-29", "2028-03-02"),
         (
             "entre 29 de febrero de 2026 y 1 de marzo de 2026",
@@ -197,10 +197,10 @@ fn a_clock_on_the_last_day_keeps_the_shared_month_or_year() {
             "2026-03-01",
             true,
         ),
-        ("del 28 al 29 de febrero de 2028", "28 al 29 de febrero de 2028", "", "2028-02-28", "2028-03-01", false),
+        ("del 28 al 29 de febrero de 2028", "del 28 al 29 de febrero de 2028", "", "2028-02-28", "2028-03-01", false),
         (
             "del 28 de febrero al 29 de febrero de 2028",
-            "28 de febrero al 29 de febrero de 2028",
+            "del 28 de febrero al 29 de febrero de 2028",
             "",
             "2028-02-28",
             "2028-03-01",
@@ -214,7 +214,7 @@ fn a_clock_on_the_last_day_keeps_the_shared_month_or_year() {
             "2026-03-02",
             false,
         ),
-        ("del 28 al 30 de abril de 2028", "28 al 30 de abril de 2028", "", "2028-04-28", "2028-05-01", false),
+        ("del 28 al 30 de abril de 2028", "del 28 al 30 de abril de 2028", "", "2028-04-28", "2028-05-01", false),
     ] {
         let midnight = |date| Some(DateTime::midnight(Date::parse(date).unwrap()).local_seconds());
         let expected = (midnight(from), midnight(until));

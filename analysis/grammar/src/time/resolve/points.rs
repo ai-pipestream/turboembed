@@ -41,7 +41,9 @@ pub(super) fn at(d: Date, seconds: u32) -> Option<DateTime> {
 pub(super) fn shift(t: DateTime, length: &Duration) -> Option<DateTime> {
     let mut out = t;
     for &(unit, milli) in length.parts() {
-        out = if unit.is_clock() {
+        // A clock move can include a fractional day. Its fraction has
+        // an exact length in seconds, unlike a fraction of a month.
+        out = if unit.is_clock() || (unit == Unit::Day && milli % MILLI != 0) {
             out.plus_seconds(unit.seconds().checked_mul(i64::from(milli))? / 1000)?
         } else {
             let d = plus(out.date(), &Duration::of(unit, milli))?;
