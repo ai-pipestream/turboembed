@@ -16,8 +16,9 @@ pub(in crate::lang) const TO_WORDS: &[&str] = &["to", "-", "\u{2013}", "~", "til
 /// 03:00 today, `3 days after 2 days ago` is tomorrow, `3 hours after
 /// 5pm` is 20:00.
 ///
-/// `more than`, `less than` and Spanish `más de`, `menos de` compare the
-/// length and reach such a point through their own rules, so right after
+/// `more than`, `less than`, Spanish `más de`, `menos de` and Dutch `meer
+/// dan`, `minder dan` (`langer`, `korter`) compare the length and reach
+/// such a point through their own rules, so right after
 /// one of them only the move the bound rules always read is built here: a
 /// whole-day move from a day or a move from a dated clock. Where those
 /// rules build nothing (`less than 3 days and 2 hours before christmas`,
@@ -32,7 +33,10 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     let (point, d) = (plain(c, base)?, d.for_shift());
     let clock = d.parts().iter().any(|(unit, _)| unit.is_clock());
     let plain_move = point.shift.is_zero() && point.date != DateSpec::None && !(clock && point.time == TimeOfDay::None);
-    let compared = matches!(head_words(c).as_slice(), [.., "than"] | [.., "más" | "mas" | "menos", "de"]);
+    let compared = matches!(
+        head_words(c).as_slice(),
+        [.., "than"] | [.., "más" | "mas" | "menos", "de"] | [.., "meer" | "langer" | "minder" | "korter", "dan"]
+    );
     if !plain_move && (compared || c.after().is_some_and(|i| to.contains(&c.word(i)))) {
         return None;
     }
@@ -53,17 +57,6 @@ pub(in crate::lang) fn moved_after(v: &[Value], c: &Ctx<'_>, to: &[&str]) -> Opt
 /// `N before <point>`.
 pub(in crate::lang) fn moved_before(v: &[Value], c: &Ctx<'_>, to: &[&str]) -> Option<Value> {
     moved(c, duration_of(c, &v[0])?.negated(), v.last()?, to)
-}
-
-/// `N from <point>`, moved as `after` moves it. `from` also opens a range
-/// (`from 5pm to 7pm`), so every move gives way to a connector after the
-/// point, a move in whole days too: `3 days from today to friday` is a
-/// length and a range.
-pub(in crate::lang) fn moved_from(v: &[Value], c: &Ctx<'_>, to: &[&str]) -> Option<Value> {
-    if c.after().is_some_and(|i| to.contains(&c.word(i))) {
-        return None;
-    }
-    moved_after(v, c, to)
 }
 
 /// A day counted from today and moved by whole days or weeks is the day

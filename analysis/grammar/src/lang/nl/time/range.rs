@@ -417,6 +417,26 @@ pub(super) static RULES: &[Rule] = &[
         &[word("minder"), word("dan"), node(DUR), word("na"), node(DPOINT)],
         en::b_less_after,
     ),
+    // `vanaf` moves a point as `na` does, so a comparison before it
+    // bounds the moved point too: `meer dan 3 uur vanaf vandaag`.
+    rr(
+        "moded_more_from",
+        MODED,
+        &[word("meer"), word("dan"), node(DUR), word("vanaf"), node(DPOINT)],
+        en::b_more_after,
+    ),
+    rr(
+        "moded_no_less_from",
+        MODED,
+        &[word("niet"), word("minder"), word("dan"), node(DUR), word("vanaf"), node(DPOINT)],
+        en::b_no_less_after,
+    ),
+    rr(
+        "range_less_from",
+        RANGE,
+        &[word("minder"), word("dan"), node(DUR), word("vanaf"), node(DPOINT)],
+        en::b_less_after,
+    ),
     // Portions.
     rr("moded_start", MODED, &[word("begin"), opt_word("van"), node(DPOINT)], en::b_start),
     rr("moded_the_start", MODED, &[word("het"), word("begin"), word("van"), node(DPOINT)], en::b_start),

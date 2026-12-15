@@ -437,11 +437,15 @@ where they choose a reading:
   2026-07-19 23:45, and `3 uur na 17:00` is 20:00. Recognizers-Text
   cases English 173, Spanish 214 and Dutch 151, 210 and 374 expect a
   duration and a separate date there, so they are recorded as
-  divergences. `from`, `desde`, `a partir de` and `vanaf` also open a
-  range, so after them every move gives way to a range connector, a move
-  in whole days too: `3 hours from 5pm to 7pm` is a length and `from 5pm
-  to 7pm`, and `3 uur voor 17:00 tot 19:00` is a length and `17:00 tot
-  19:00`.
+  divergences. A comparison before the length bounds the moved point
+  as it does before `after`: `more than 3 hours from today`, `más de 3
+  horas desde hoy` and `meer dan 3 uur vanaf vandaag` are after 03:00.
+  A point that starts a range is not moved here either (`3 hours from
+  5pm to 7pm`, `3 uur voor 17:00 tot 19:00`, and the same before `til`
+  and `thru`), and a move in whole days still starts a range: `2 weeks
+  from today until august 15` runs from 2026-07-28. Spanish `desde`
+  opens a range itself, so `3 días desde hoy hasta el viernes` is a
+  length and that range.
 - A day counted from today and moved by whole days or weeks is the day
   it lands on, and a second move starts from that day. With today
   2026-03-01, `1 month after 1 day ago` is 2026-03-28, as `1 month after

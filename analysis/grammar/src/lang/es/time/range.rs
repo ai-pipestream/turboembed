@@ -357,6 +357,14 @@ static BEFORE_STARTING: &[Rule] = &[
         &[word("mas"), word("de"), node(SHIFT_LENGTH), word("a"), word("partir"), node(DE), node(ADPOINT)],
         en::b_more_after,
     ),
+    // `desde` moves a point as `a partir de` does, so a comparison before
+    // it bounds the moved point too: `más de 3 horas desde hoy`.
+    rr(
+        "moded_more_since",
+        MODED,
+        &[word("mas"), word("de"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)],
+        en::b_more_after,
+    ),
     rr(
         "moded_more_before",
         MODED,
@@ -368,6 +376,12 @@ static BEFORE_STARTING: &[Rule] = &[
         "range_less_from",
         RANGE,
         &[word("menos"), word("de"), node(SHIFT_LENGTH), word("a"), word("partir"), node(DE), node(ADPOINT)],
+        en::b_less_after,
+    ),
+    rr(
+        "range_less_since",
+        RANGE,
+        &[word("menos"), word("de"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)],
         en::b_less_after,
     ),
     rr("moded_posterior", MODED, &[word("posterior"), node(DE), node(ADPOINT)], en::b_after),
