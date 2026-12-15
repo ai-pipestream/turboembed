@@ -89,6 +89,28 @@ fn a_refused_length_leaves_the_whole_phrase_as_free_text() {
             ("no less than 1.5 months after today", "1.5 months", "today"),
             ("not less than 1.5 months after today", "1.5 months", "today"),
             ("no menos de 1,5 meses después de hoy", "1,5 meses", "hoy"),
+            ("less than 1.5 months before today", "1.5 months", "today"),
+            ("less than 1.5 months from today", "1.5 months", "today"),
+            ("menos de 1,5 meses antes de hoy", "1,5 meses", "hoy"),
+            ("menos de un mes y cuarto después de hoy", "cuarto", "hoy"),
+            ("menos de dos meses y cuarto después de hoy", "meses", "hoy"),
+            ("más de un mes y cuarto después de hoy", "cuarto", "hoy"),
+            ("menos de 1,5 meses y cuarto después de hoy", "1,5 meses", "hoy"),
+            ("menos de un mes y medio después de hoy", "medio", "hoy"),
+            ("less than 3 months and a quarter after today", "3 months", "today"),
+            ("less than a month and a quarter after today", "month", "today"),
+            ("less than 3 months and a half after today", "3 months", "today"),
+            ("less than 1.5 months and 2 days and 3 hours after today", "1.5 months", "today"),
+            ("more than 1.5 months and 2 days and 3 hours before today", "1.5 months", "today"),
+            ("menos de 1,5 meses y 2 días y 3 horas después de hoy", "1,5 meses", "hoy"),
+            ("less than .5 months after today", "5 months", "today"),
+            ("less than .5 years after today", "5 years", "today"),
+            ("menos de ,5 meses después de hoy", "5 meses", "hoy"),
+            ("less than 1.5 months after the day after tomorrow", "1.5 months", "tomorrow"),
+            ("more than 1.5 months before the day before yesterday", "1.5 months", "yesterday"),
+            ("less than 1.5 months after tomorrow morning", "1.5 months", "morning"),
+            ("less than 1.5 months after tomorrow evening", "1.5 months", "evening"),
+            ("less than 1.5 months after today morning", "1.5 months", "morning"),
         ],
     );
 }
@@ -108,6 +130,13 @@ fn a_refused_dutch_length_leaves_the_whole_phrase_as_free_text() {
             ("minder dan 1,5 weekdagen na vandaag", "1,5 weekdagen", "vandaag"),
             ("minder dan 1,5 weekenden na vandaag", "1,5 weekenden", "vandaag"),
             ("niet minder dan 1,5 maand na vandaag", "1,5 maand", "vandaag"),
+            ("minder dan 1,5 maand voor vandaag", "1,5 maand", "vandaag"),
+            ("minder dan anderhalve maand na vandaag", "anderhalve maand", "vandaag"),
+            ("niet minder dan anderhalve maand na vandaag", "anderhalve maand", "vandaag"),
+            ("minder dan een maand en een kwart na vandaag", "kwart", "vandaag"),
+            ("minder dan een maand en een half na vandaag", "half", "vandaag"),
+            ("minder dan 1,5 maand en 2 dagen en 3 uur na vandaag", "1,5 maand", "vandaag"),
+            ("minder dan ,5 maand na vandaag", "5 maand", "vandaag"),
         ],
     );
 }
@@ -283,6 +312,46 @@ fn a_fractional_length_before_a_modified_day_keeps_both_filters() {
         ),
     ];
     check_rows(&["en", "es"], &want);
+}
+
+/// A possessive day (`today's meeting`, `tomorrow's meeting`) is never
+/// joined to a moved length by the grammar, so both the duration filter
+/// and the day bound stay.
+#[test]
+fn a_possessive_day_keeps_both_filters() {
+    use QueryComparisonOp::{Gt, Gte, Lt};
+    let tomorrow = Some(local("2026-07-15T00:00"));
+    let day_after = Some(local("2026-07-16T00:00"));
+    let cases: [(&str, Vec<Row>, &str); 4] = [
+        (
+            "less than 1.5 days after today's meeting",
+            vec![("less than 1.5 days".into(), Lt, None, None), ("after today".into(), Gte, tomorrow, None)],
+            "meeting",
+        ),
+        (
+            "more than 1.5 days after today's meeting",
+            vec![("more than 1.5 days".into(), Gt, None, None), ("after today".into(), Gte, tomorrow, None)],
+            "meeting",
+        ),
+        (
+            "less than 1.5 weeks after today's meeting",
+            vec![("less than 1.5 weeks".into(), Lt, None, None), ("after today".into(), Gte, tomorrow, None)],
+            "meeting",
+        ),
+        (
+            "less than 1.5 days after tomorrow's meeting",
+            vec![("less than 1.5 days".into(), Lt, None, None), ("after tomorrow".into(), Gte, day_after, None)],
+            "meeting",
+        ),
+    ];
+    for language in ["en", "es"] {
+        let a = analyzer(language);
+        for (query, want_rows, want_free) in &cases {
+            let (got_rows, got_free) = rows(&a, query);
+            assert_eq!(&got_rows, want_rows, "{language} {query:?}");
+            assert!(got_free.contains(want_free), "{language} {query:?}: free {got_free:?}");
+        }
+    }
 }
 
 /// Each query reads as the filters given, with no free text, in each of
