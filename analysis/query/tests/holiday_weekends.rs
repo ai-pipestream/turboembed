@@ -141,42 +141,6 @@ fn dutch_holiday_weekends_resolve_to_the_holidays_weekend() {
     check("nl", DUTCH);
 }
 
-/// A right single quotation mark (U+2019) in a possessive holiday name
-/// reads as the apostrophe does. The window takes the name's words either
-/// way, so a grammar with no rule for the mark read `new year’s weekend`
-/// as New Year's Day beside the reference's own weekend.
-#[test]
-fn a_curly_possessive_holiday_weekend_reads_as_the_apostrophe_does() {
-    let mut misses = Vec::new();
-    for lang in ["en", "es"] {
-        let analyzer = analyzer(lang);
-        for (straight, start, end) in [
-            ("new year's weekend", "2027-01-01", "2027-01-04"),
-            ("new year's day weekend", "2027-01-01", "2027-01-04"),
-            ("new year's eve weekend", "2026-12-31", "2027-01-04"),
-            ("the weekend of new year's eve", "2026-12-31", "2027-01-04"),
-            ("mother's day weekend", "2027-05-08", "2027-05-10"),
-            ("father's day weekend", "2027-06-19", "2027-06-21"),
-            ("valentine's day weekend", "2027-02-13", "2027-02-15"),
-            ("cheap valentine's day weekend 2028 trips", "2028-02-12", "2028-02-15"),
-            ("patrick's day weekend", "2027-03-17", "2027-03-22"),
-        ] {
-            let curly = straight.replace('\'', "\u{2019}");
-            let got = temporal(&analyzer, &curly);
-            let twin = temporal(&analyzer, straight);
-            let same = got.len() == 1
-                && twin.len() == 1
-                && got[0].0.replace('\u{2019}', "'") == twin[0].0
-                && (got[0].1, got[0].2, got[0].3) == (twin[0].1, twin[0].2, twin[0].3)
-                && (got[0].1, got[0].2, got[0].3) == (QueryComparisonOp::Range, day(start), day(end));
-            if !same {
-                misses.push(format!("{lang} {curly:?}: got {got:?}, the apostrophe reads {twin:?}"));
-            }
-        }
-    }
-    assert!(misses.is_empty(), "{}", misses.join("\n"));
-}
-
 /// A day the grammar does not know as a holiday names a weekend that is
 /// not the reference's: no filter reads it as this weekend.
 #[test]

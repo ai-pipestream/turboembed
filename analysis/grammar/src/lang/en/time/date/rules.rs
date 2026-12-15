@@ -323,20 +323,6 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("hol_new_year_s_eve", HOL, &[word("new"), word("year"), word("'"), word("s"), word("eve")], |_, c| {
         hol(c, lexicon::NEW_YEARS_EVE)
     }),
-    // A right single quotation mark (U+2019) stands for the apostrophe of
-    // a possessive name: `new year’s eve`, `mother’s day`.
-    rr(
-        "hol_new_year_s_curly",
-        HOL,
-        &[word("new"), word("year"), word("\u{2019}"), word("s"), opt_word("day")],
-        |_, c| hol(c, lexicon::NEW_YEAR),
-    ),
-    rr(
-        "hol_new_year_s_eve_curly",
-        HOL,
-        &[word("new"), word("year"), word("\u{2019}"), word("s"), word("eve")],
-        |_, c| hol(c, lexicon::NEW_YEARS_EVE),
-    ),
     rr("hol_new_years_eve", HOL, &[word("new"), word("years"), word("eve")], |_, c| hol(c, lexicon::NEW_YEARS_EVE)),
     rr("hol_independence", HOL, &[word("independence"), word("day")], |_, c| hol(c, lexicon::INDEPENDENCE)),
     r("hol_labor", HOL, 4, &[word("labor"), word("day")], |_, c| hol(c, lexicon::LABOR)),
@@ -349,9 +335,6 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("hol_saint_patrick", HOL, &[word("saint"), word("patrick")], |_, c| hol(c, lexicon::PATRICK)),
     rr("hol_st_patrick", HOL, &[word("st"), opt_word("."), word("patrick")], |_, c| hol(c, lexicon::PATRICK)),
     rr("hol_patricks_day", HOL, &[word("patrick"), word("'"), word("s"), word("day")], |_, c| hol(c, lexicon::PATRICK)),
-    rr("hol_patricks_day_curly", HOL, &[word("patrick"), word("\u{2019}"), word("s"), word("day")], |_, c| {
-        hol(c, lexicon::PATRICK)
-    }),
     rr("hol_workers", HOL, &[word("international"), word("workers"), opt_word("'"), word("day")], |_, c| {
         hol(c, lexicon::WORKERS)
     }),
@@ -367,15 +350,6 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     }),
     rr("hol_mothers", HOL, &[word("mother"), word("'"), word("s"), word("day")], |_, c| hol(c, lexicon::MOTHERS)),
     rr("hol_fathers", HOL, &[word("father"), word("'"), word("s"), word("day")], |_, c| hol(c, lexicon::FATHERS)),
-    rr("hol_valentine_curly", HOL, &[word("valentine"), word("\u{2019}"), word("s"), word("day")], |_, c| {
-        hol(c, lexicon::VALENTINE)
-    }),
-    rr("hol_mothers_curly", HOL, &[word("mother"), word("\u{2019}"), word("s"), word("day")], |_, c| {
-        hol(c, lexicon::MOTHERS)
-    }),
-    rr("hol_fathers_curly", HOL, &[word("father"), word("\u{2019}"), word("s"), word("day")], |_, c| {
-        hol(c, lexicon::FATHERS)
-    }),
     rr("hol_year", HOL, &[node(HOL), opt_word(","), node(YEAR)], b_holiday_year),
     rr("hol_of_year", HOL, &[node(HOL), word("of"), node(PERIOD)], b_holiday_of_year),
     rr("hol_near", HOL, &[node(RELW), node(HOL)], b_holiday_near),
