@@ -180,7 +180,7 @@ pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
                 | "segundo" | "segundos" | "segs" | "semana" | "semanal" | "semanales" | "semanalmente" | "semanas" | "semestral"
                 | "semestrales" | "semestralmente" | "semestre" | "semestres"
                 | "siguiente" | "siguientes" | "sábado" | "sábados" | "tarde" | "tardes" | "trimestral" | "trimestrales" | "trimestralmente"
-                | "trimestre" | "trimestres" | "ultima" | "ultimas" | "ultimo" | "ultimos" | "verano" | "vie" | "viernes" | "última"
+                | "trimestre" | "trimestres" | "ultima" | "ultimas" | "ultimo" | "ultimos" | "verano" | "vie" | "viene" | "viernes" | "última"
                 | "últimas" | "último" | "últimos"
         ) || is_es_month(l, sole_english) || (!sole_english && matches!(l, "hr" | "hrs" | "hs" | "min" | "mins"))
     })

@@ -6,11 +6,11 @@
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, StructuredFilterPayload};
 
 fn analyzer(lang: &str) -> OnePassQueryAnalyzer {
-    OnePassQueryAnalyzer::builder()
-        .with_default_language(lang)
-        .with_reference_date(Date::new(2026, 7, 14).unwrap())
-        .build()
-        .unwrap()
+    analyzer_at(lang, Date::new(2026, 7, 14).unwrap())
+}
+
+fn analyzer_at(lang: &str, reference: Date) -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder().with_default_language(lang).with_reference_date(reference).build().unwrap()
 }
 
 fn day(s: &str) -> Option<i64> {
@@ -110,4 +110,139 @@ fn dutch_and_english_holiday_with_a_relative_word() {
             ("next easter", "next easter", "2027-03-28", "2027-03-29"),
         ],
     );
+}
+
+type Rows = Vec<(String, Option<i64>, Option<i64>)>;
+
+fn row(surface: &str, start: &str, end: &str) -> (String, Option<i64>, Option<i64>) {
+    (surface.to_owned(), day(start), day(end))
+}
+
+/// `anterior a` and `siguiente a` relate the holiday to what follows, as
+/// they relate a period (`el año anterior a la boda`): the holiday keeps
+/// its bare reading, the word stays outside, and no two filters share it.
+#[test]
+fn a_relative_word_with_a_complement_stays_outside_the_holiday() {
+    let christmas = || vec![row("navidad", "2026-12-25", "2026-12-26")];
+    let holy_week = || row("semana santa", "2027-03-21", "2027-03-29");
+    let mut misses = Vec::new();
+    for lang in ["en", "es", "nl"] {
+        let analyzer = analyzer(lang);
+        for (query, want) in [
+            ("la navidad anterior a la boda", christmas()),
+            ("la navidad anterior al viaje", christmas()),
+            ("la navidad siguiente a la boda", christmas()),
+            ("la semana santa anterior a la boda", vec![holy_week()]),
+            ("el viernes santo anterior a la boda", vec![row("viernes santo", "2027-03-26", "2027-03-27")]),
+            (
+                "la semana santa anterior de 2020",
+                vec![holy_week(), ("anterior de 2020".to_owned(), None, day("2020-01-01"))],
+            ),
+            // With no complement the word names the last or next one.
+            ("la navidad anterior", vec![row("navidad anterior", "2025-12-25", "2025-12-26")]),
+            ("la navidad siguiente", vec![row("navidad siguiente", "2026-12-25", "2026-12-26")]),
+            (
+                "la navidad pasada de 2028",
+                vec![row("navidad pasada", "2025-12-25", "2025-12-26"), row("2028", "2028-01-01", "2029-01-01")],
+            ),
+        ] {
+            let got = temporal(&analyzer, query);
+            if got != want {
+                misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// `que viene` reaches the grammar with a holiday whose name is no trigger
+/// (`halloween`) or is longer than a window's reach (`día de san
+/// valentín`), so on the holiday itself the query reads next year's, as
+/// the grammar does. `viene` as a plain verb opens no filter.
+#[test]
+fn que_viene_reaches_a_holiday_that_is_no_trigger_or_long() {
+    let july = Date::new(2026, 7, 14).unwrap();
+    let cases: [(Date, &str, Rows); 12] = [
+        (
+            Date::new(2026, 10, 31).unwrap(),
+            "halloween que viene",
+            vec![row("halloween que viene", "2027-10-31", "2027-11-01")],
+        ),
+        (july, "halloween que viene", vec![row("halloween que viene", "2026-10-31", "2026-11-01")]),
+        (july, "fiesta de halloween que viene", vec![row("halloween que viene", "2026-10-31", "2026-11-01")]),
+        (
+            Date::new(2027, 2, 14).unwrap(),
+            "el día de san valentín que viene",
+            vec![row("día de san valentín que viene", "2028-02-14", "2028-02-15")],
+        ),
+        (
+            Date::new(2027, 5, 1).unwrap(),
+            "día internacional de los trabajadores que viene",
+            vec![row("día internacional de los trabajadores que viene", "2028-05-01", "2028-05-02")],
+        ),
+        (july, "día de san patricio que viene", vec![row("día de san patricio que viene", "2027-03-17", "2027-03-18")]),
+        (july, "día de la tierra que viene", vec![row("día de la tierra que viene", "2027-04-22", "2027-04-23")]),
+        (
+            july,
+            "día de la independencia que viene",
+            vec![row("día de la independencia que viene", "2027-07-04", "2027-07-05")],
+        ),
+        // Neighbours keep their reading.
+        (july, "la semana que viene", vec![row("la semana que viene", "2026-07-20", "2026-07-27")]),
+        (july, "el tren que viene de madrid", vec![]),
+        (july, "viene mañana", vec![row("mañana", "2026-07-15", "2026-07-16")]),
+        (july, "halloween", vec![row("halloween", "2026-10-31", "2026-11-01")]),
+    ];
+    let mut misses = Vec::new();
+    for lang in ["en", "es"] {
+        for (reference, query, want) in &cases {
+            let got = temporal(&analyzer_at(lang, *reference), query);
+            if got != *want {
+                misses.push(format!("{lang} at {reference:?} {query:?}: got {got:?}, want {want:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// Next to a relative word `año nuevo` is New Year's Day, last or next,
+/// as the grammar reads it, and not a whole year with `nuevo` left over.
+/// Alone it stays out of a query, and another calendar's new year is none
+/// of ours.
+#[test]
+fn a_relative_word_makes_ano_nuevo_the_day() {
+    let (last, next) = (("2026-01-01", "2026-01-02"), ("2027-01-01", "2027-01-02"));
+    let mut misses = Vec::new();
+    for lang in ["en", "es"] {
+        let analyzer = analyzer(lang);
+        for (query, want) in [
+            ("el próximo año nuevo", vec![row("próximo año nuevo", next.0, next.1)]),
+            ("próximo año nuevo", vec![row("próximo año nuevo", next.0, next.1)]),
+            ("año nuevo que viene", vec![row("año nuevo que viene", next.0, next.1)]),
+            ("año nuevo próximo", vec![row("año nuevo próximo", next.0, next.1)]),
+            ("el año nuevo pasado", vec![row("año nuevo pasado", last.0, last.1)]),
+            ("año nuevo pasado", vec![row("año nuevo pasado", last.0, last.1)]),
+            ("el pasado año nuevo", vec![row("pasado año nuevo", last.0, last.1)]),
+            ("último año nuevo", vec![row("último año nuevo", last.0, last.1)]),
+            ("Año Nuevo Pasado", vec![row("Año Nuevo Pasado", last.0, last.1)]),
+            // Neighbours keep their reading.
+            ("año nuevo", vec![]),
+            ("feliz año nuevo", vec![]),
+            ("año nuevo chino pasado", vec![]),
+            ("el próximo año", vec![row("el próximo año", "2027-01-01", "2028-01-01")]),
+            ("el próximo año nuevo chino", vec![row("el próximo año", "2027-01-01", "2028-01-01")]),
+        ] {
+            let got = temporal(&analyzer, query);
+            if got != want {
+                misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
+            }
+        }
+        // A relative word with a complement relates the name to what
+        // follows and changes nothing about it.
+        let (related, alone) = ("el año nuevo anterior a la boda", "el año nuevo");
+        if temporal(&analyzer, related) != temporal(&analyzer, alone) {
+            misses.push(format!("{lang} {related:?}: got {:?}, want as {alone:?}", temporal(&analyzer, related)));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
 }

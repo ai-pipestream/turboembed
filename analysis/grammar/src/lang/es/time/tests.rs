@@ -104,6 +104,15 @@ fn periods_and_modifiers() {
     assert_eq!(one("En 1998 nació mi hermana"), "1998|daterange|1998|");
     // The year of `el año anterior a la boda` is the reference's own.
     assert_eq!(one("el año anterior a la boda"), "año|daterange|2024|");
+    // A holiday is related to what follows in the same way; with no
+    // complement the word names the last one.
+    assert_eq!(one("la navidad anterior a la boda"), "navidad|date|XXXX-12-25|");
+    assert_eq!(one("la navidad siguiente al viaje"), "navidad|date|XXXX-12-25|");
+    assert_eq!(one("la navidad anterior"), "navidad anterior|date|2023-12-25|");
+    assert_eq!(
+        found("la semana santa anterior de 2020", AT),
+        ["semana santa|daterange|(2025-04-13,2025-04-21,P8D)|", "anterior de 2020|daterange|2020|before"]
+    );
 }
 
 #[test]

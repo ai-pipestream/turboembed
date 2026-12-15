@@ -137,6 +137,21 @@ fn joined_to_weekend(text: &str, starts: &[u32], ends: &[u32], first: usize, end
     }
 }
 
+/// Whether a relative word stands next to the Spanish holiday name on
+/// tokens `first..end`: `el próximo año nuevo`, `año nuevo pasado`, `año
+/// nuevo que viene`. With it the name is the holiday's last or next date,
+/// as the grammar reads it, and not the coming year. `anterior a` and
+/// `siguiente a` relate the name to what follows and do not count.
+fn relative_next_to(text: &str, starts: &[u32], ends: &[u32], first: usize, end: usize) -> bool {
+    const RELATIVE: &[&str] = &["proximo", "proxima", "pasado", "pasada", "ultimo", "ultima", "anterior", "siguiente"];
+    let is =
+        |i: usize, words: &[&str]| i < starts.len() && words.iter().any(|w| word_eq(token(text, starts, ends, i), w));
+    let relates = is(end, &["anterior", "siguiente"]) && is(end + 1, &["a", "al", "de", "del"]);
+    first.checked_sub(1).is_some_and(|i| is(i, RELATIVE))
+        || (is(end, RELATIVE) && !relates)
+        || (is(end, &["que"]) && is(end + 1, &["viene"]))
+}
+
 /// Whether token `k` leads a holiday's weekday: the `cyber` of `cyber
 /// monday`, the `ash` of `ash wednesday` or `ash-wednesday`. The window
 /// takes it so that the grammar reads the holiday it knows, or refuses the
@@ -154,7 +169,7 @@ fn leads_holiday_weekday(text: &str, starts: &[u32], ends: &[u32], k: usize) -> 
 /// Whether token `k` is a word of a holiday name, English or with
 /// `spanish` Spanish, or leads a holiday's weekday. A name of
 /// [`WEEKEND_ONLY`] counts only when the tokens around it join it to a
-/// weekend.
+/// weekend or, in Spanish, to a relative word.
 pub(crate) fn in_holiday_name(text: &str, starts: &[u32], ends: &[u32], k: usize, spanish: bool) -> bool {
     if leads_holiday_weekday(text, starts, ends, k) {
         return true;
@@ -167,7 +182,9 @@ pub(crate) fn in_holiday_name(text: &str, starts: &[u32], ends: &[u32], k: usize
                 end <= starts.len()
                     && name.iter().enumerate().all(|(j, w)| word_eq(token(text, starts, ends, first + j), w))
                     && !other_calendar(text, starts, ends, first, end, spanish)
-                    && (!WEEKEND_ONLY.contains(name) || joined_to_weekend(text, starts, ends, first, end, spanish))
+                    && (!WEEKEND_ONLY.contains(name)
+                        || joined_to_weekend(text, starts, ends, first, end, spanish)
+                        || (spanish && relative_next_to(text, starts, ends, first, end)))
             })
         })
     })
