@@ -43,7 +43,10 @@ abbreviation layer, a GLiNER span) is refused by that layer's name, as an
 unknown layer is.
 
 A light server does not load GLiNER or relation packages, bind
-vocabularies to a bundle, or serve analysis profiles. `LoadBundle` and
+vocabularies to a bundle, or serve analysis profiles. A GLiNER or GLiNER2
+package given as a model is refused at start naming the build, as a
+full-only flag is, where any other directory without a `manifest.json`
+is `TURBO_E_BUNDLE_NOT_FOUND`. `LoadBundle` and
 `UnloadBundle` are full-only too: a light server serves the bundles it
 was started with, and the ones its `--config` file lists when it reloads
 the file on SIGHUP (docs/grpc.md, Reloading the config file). The
@@ -111,7 +114,7 @@ build seals no catalogue recipe, and an id naming only a recipe is
 refused saying so.
 
 A `--config` file's `models` and `batching` are read as in the full
-build. Its `profiles` key defines analysis profiles for
+build, and its messages name only those two keys. Its `profiles` key defines analysis profiles for
 `AnalyzeDocumentProgressive`, which the light build does not serve, so a
 file that has the key is refused at start the same way, naming
 `profiles`.
