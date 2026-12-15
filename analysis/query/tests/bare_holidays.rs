@@ -120,6 +120,8 @@ fn an_unknown_or_open_new_year_stays_free_text() {
             "chinese new year",
             "lunar new year",
             "chinese new year's eve",
+            "chinese new year’s eve",
+            "happy new year’s",
             "año nuevo",
             "año nuevo chino",
             "presidents day",
@@ -129,9 +131,44 @@ fn an_unknown_or_open_new_year_stays_free_text() {
     }
 }
 
+/// A right single quotation mark (U+2019) in a possessive holiday name
+/// reads as the apostrophe does: the whole name is one mention with the
+/// same day, never the shorter `new year` with another day.
+#[test]
+fn a_curly_possessive_holiday_reads_as_the_apostrophe_does() {
+    let mut misses = Vec::new();
+    for lang in ["en", "es", "nl"] {
+        let analyzer = analyzer(lang);
+        for (straight, start, end) in [
+            ("new year's eve", "2026-12-31", "2027-01-01"),
+            ("new year's eve party", "2026-12-31", "2027-01-01"),
+            ("new year's day", "2027-01-01", "2027-01-02"),
+            ("new year's day 2028", "2028-01-01", "2028-01-02"),
+            ("valentine's day", "2027-02-14", "2027-02-15"),
+            ("mother's day", "2027-05-09", "2027-05-10"),
+            ("father's day gifts", "2027-06-20", "2027-06-21"),
+            ("patrick's day", "2027-03-17", "2027-03-18"),
+        ] {
+            let curly = straight.replace('\'', "\u{2019}");
+            let got = temporal(&analyzer, &curly);
+            let twin = temporal(&analyzer, straight);
+            let same = got.len() == 1
+                && twin.len() == 1
+                && got[0].0.replace('\u{2019}', "'") == twin[0].0
+                && (got[0].1, got[0].2, got[0].3) == (twin[0].1, twin[0].2, twin[0].3)
+                && (got[0].1, got[0].2, got[0].3) == (QueryComparisonOp::Range, day(start), day(end));
+            if !same {
+                misses.push(format!("{lang} {curly:?}: got {got:?}, the apostrophe reads {twin:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
 /// The `friday` of `black friday` and `good friday` and the `viernes` of
 /// `viernes negro` and `viernes santo` never become this week's or next
-/// week's Friday, whatever follows or comes before the name.
+/// week's Friday, with a space or a hyphen in the name and whatever
+/// follows or comes before it.
 #[test]
 fn a_weekday_inside_a_holiday_name_is_no_weekday() {
     let fridays = [day("2026-07-17"), day("2026-07-24")];
