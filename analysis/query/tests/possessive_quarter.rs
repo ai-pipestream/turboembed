@@ -235,9 +235,18 @@ fn all_starting_cues_keep_the_duration_and_quarter() {
                 "{lang} {query}"
             );
             let StructuredFilterPayload::Temporal(t) = &date.payload else { panic!("{lang} {query}") };
+            // The query planner attaches an immediately preceding
+            // `on` or `from` to the surface. The value is the quarter.
+            let (surface, op, end) = if cue.ends_with("from") {
+                (format!("from {quarter}"), QueryComparisonOp::Gte, None)
+            } else {
+                let surface = if cue.ends_with(" on") { format!("on {quarter}") } else { quarter.to_owned() };
+                (surface, QueryComparisonOp::Range, Some(local("2027-04-01T00:00")))
+            };
+            assert_eq!(&query[date.value_span.range()], quarter);
             assert_eq!(
                 (date.surface.as_str(), date.comparison, t.start_epoch_seconds, t.end_epoch_seconds),
-                (quarter, QueryComparisonOp::Range, start, Some(local("2027-04-01T00:00"))),
+                (surface.as_str(), op, start, end),
                 "{lang} {query}"
             );
         }

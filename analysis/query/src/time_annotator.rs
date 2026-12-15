@@ -571,9 +571,9 @@ impl Annotator for QueryTimeAnnotator {
             };
             let find = |input: &str| self.inner.find(input, view.id(), r);
             let mut sub = crate::move_head::find_comparisons(&text[offset as usize..parse_end], find);
-            if !self.is_spanish && sub.spans.is_empty() {
+            if !self.is_spanish {
                 let window = Span::new(offset, parse_end as u32);
-                sub = crate::possessive::separate_duration(text, starts, ends, window, find).unwrap_or(sub);
+                sub = crate::possessive::separate_duration(text, starts, ends, window, &sub, find).unwrap_or(sub);
             }
             for (ix, span) in sub.spans.iter() {
                 let (start, end) = (span.start + offset, span.end + offset);
