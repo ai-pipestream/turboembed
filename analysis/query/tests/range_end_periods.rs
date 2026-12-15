@@ -394,3 +394,22 @@ fn a_day_moved_by_whole_units_is_taken_in() {
     }
     assert!(all.is_empty(), "{}", all.join("\n"));
 }
+
+/// `hasta` takes in a quarter or half written with its letter (`Q2 2020`,
+/// `H1 2020`), as it does `el segundo trimestre de 2020` and as `until`
+/// and `tot` do. `antes de` and a timestamp keep their bound at the start.
+#[test]
+fn hasta_takes_in_a_lettered_quarter_or_half() {
+    let jul_2020 = Some("2020-07-01T00:00");
+    let rows: &[Want] = &[
+        ("hasta Q2 2020", "hasta Q2 2020", Lt, None, jul_2020, Until),
+        ("Hasta Q2 2020", "Hasta Q2 2020", Lt, None, jul_2020, Until),
+        ("hasta el Q2 2020", "hasta el Q2 2020", Lt, None, jul_2020, Until),
+        ("hasta H1 2020", "hasta H1 2020", Lt, None, jul_2020, Until),
+        ("hasta el segundo trimestre de 2020", "hasta el segundo trimestre de 2020", Lt, None, jul_2020, Until),
+        ("antes de Q2 2020", "antes de Q2 2020", Lt, None, Some("2020-04-01T00:00"), Before),
+        ("hasta 2026-07-20T15:00", "hasta 2026-07-20T15:00", Lt, None, Some("2026-07-20T15:00"), Before),
+    ];
+    let misses = misses("es", rows);
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
