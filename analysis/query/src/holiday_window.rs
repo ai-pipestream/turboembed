@@ -214,21 +214,22 @@ pub(crate) fn changes_cached(text: &str, starts: &[u32], ends: &[u32], k: usize,
         || in_holiday_name(text, starts, ends, k, spanish)
 }
 
-/// Whether the mention of `grain` on bytes `start..end` is dropped for the
+/// Whether the mention `m` on bytes `start..end` is dropped for the
 /// weekend words around it: a weekend joined to a day it leaves out
 /// ([`weekend_of_day`]), or another mention that takes the `semana` of
 /// `fin de semana`.
 pub(crate) fn dropped_by_weekend(
-    grain: turbo_analysis_layers::TimeGrain,
+    m: &turbo_analysis_layers::TimeMention<'_>,
     text: &str,
     starts: &[u32],
     ends: &[u32],
     start: u32,
     end: u32,
 ) -> bool {
-    if grain == turbo_analysis_layers::TimeGrain::Weekend {
+    if m.grain == turbo_analysis_layers::TimeGrain::Weekend {
         weekend_of_day(text, starts, ends, start, end)
     } else {
-        crate::lang_model::splits_weekend(text, starts, ends, start, end)
+        let date_range = m.kind == turbo_analysis_layers::TimeKind::DateRange;
+        crate::lang_model::splits_weekend(text, starts, ends, start, end, date_range)
     }
 }

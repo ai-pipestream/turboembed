@@ -7,10 +7,10 @@
 use turbo_analysis_layers::TimeGrain;
 
 use crate::engine::{Ctx, Grammar, Item, Kind, Rule, glued, glued_word, node, opt_word, word};
-use crate::lang::en::time::clock::{dig_len, dig_zero};
+use crate::lang::en::time::clock::dig_len;
 use crate::lang::en::time::date as en;
 use crate::lang::en::time::lexicon::rel;
-use crate::lang::en::time::{emit_date, r, term, term_value};
+use crate::lang::en::time::{date_of, emit_date, r, term, term_value};
 use crate::time::spec::{DateSpec, YearRef};
 use crate::value::Value;
 
@@ -26,9 +26,25 @@ fn b_year_apos(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     (dig_len(&v[0]) == 2).then(|| term_value(term(&v[0]).0, SHORT))?
 }
 
-/// `20 ste`: a day of the month and its ordinal ending apart.
+/// Whether a Dutch ordinal heads a period: `de 21e eeuw`, `de 21 ste eeuw`.
+fn heads_nl_period(c: &Ctx<'_>) -> bool {
+    en::heads_period(c, super::DUTCH_TIMES.lexicon(), UNIT, &["eeuw", "eeuwen", "helft"])
+}
+
+/// `20 ste`: a day of the month and its ordinal ending apart, unless it
+/// counts a period (`de 21 ste eeuw`).
 fn b_mday_spaced(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    en::b_mday_suffix(v, c)
+    (!heads_nl_period(c)).then(|| en::b_mday_suffix(v, c))?
+}
+
+/// `20`: a day of the month in digits. The digits of a spaced ordinal
+/// that counts a period (`21` in `de 21 ste eeuw`) are no day either.
+fn b_mday_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let ending = c.after().filter(|&a| c.word(a) == "ste");
+    if ending.is_some_and(|a| heads_nl_period(&Ctx { end: a + 1, ..*c })) {
+        return None;
+    }
+    en::b_mday_digits(v, c)
 }
 
 /// A day and a month: `22 april`, `de 9e van mei`; a dot after the month
@@ -133,12 +149,19 @@ fn b_decade_spelled(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (y % 10 == 0 && (10..100).contains(&y)).then(|| emit_date(c, DateSpec::Decade { year: YearRef::Short(y as u8) }))?
 }
 
-/// `jaren 1990`, `de jaren '90`.
+/// `jaren 1990`, `de jaren '90`, `de jaren 00`: `en::b_decade` refuses a
+/// zero before four digits and reads the written `00` as `the 00s`.
 fn b_decade(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if dig_zero(v.last()?) {
-        return None;
-    }
     en::b_decade(&v[v.len() - 1..], c)
+}
+
+/// `het decennium van de jaren 90`: the noun before a decade named
+/// another way; any other period after it is refused.
+fn b_decennium_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    match date_of(c, v.last()?)? {
+        d @ DateSpec::Decade { .. } => emit_date(c, d),
+        _ => None,
+    }
 }
 
 fn hol(c: &Ctx<'_>, i: i64) -> Option<Value> {
@@ -188,8 +211,8 @@ pub(super) static RULES: &[Rule] = &[
     rr("year_apos", YEAR, &[word("'"), glued(DIG)], b_year_apos),
     rr("year_spelled", YEAR, &[node(INT)], en::b_year_spelled),
     // Days of the month.
-    rr("mday_digits", MDAY, &[node(DIG)], en::b_mday_digits),
-    rr("mday_ordinal", MDAY, &[node(ORD)], en::b_mday_ordinal),
+    rr("mday_digits", MDAY, &[node(DIG)], b_mday_digits),
+    rr("mday_ordinal", MDAY, &[node(ORD)], |v, c| (!heads_nl_period(c)).then(|| en::b_mday_ordinal(v, c))?),
     rr("mday_spelled", MDAY, &[node(INT)], en::b_mday_spelled),
     rr("mday_spaced", MDAY, &[node(DIG), word("ste")], b_mday_spaced),
     // A day and a month.
@@ -334,6 +357,10 @@ pub(super) static RULES: &[Rule] = &[
     rr("period_decade_apos_de", PERIOD, &[word("de"), word("jaren"), word("'"), glued(DIG)], b_decade),
     rr("period_decade_spelled", PERIOD, &[word("jaren"), node(INT)], b_decade_spelled),
     rr("period_decade_spelled_de", PERIOD, &[word("de"), word("jaren"), node(INT)], b_decade_spelled),
+    rr("period_decennium", PERIOD, &[word("decennium"), opt_word("van"), node(DIG)], b_decade),
+    rr("period_decennium_het", PERIOD, &[word("het"), word("decennium"), opt_word("van"), node(DIG)], b_decade),
+    rr("period_decennium_of", PERIOD, &[word("decennium"), word("van"), node(PERIOD)], b_decennium_of),
+    rr("period_decennium_of_het", PERIOD, &[word("het"), word("decennium"), word("van"), node(PERIOD)], b_decennium_of),
     rr("period_nth_week", PERIOD, &[node(ORD), word("week"), word("van"), node(PERIOD)], en::b_nth_week),
     rr("period_nth_week_de", PERIOD, &[word("de"), node(ORD), word("week"), word("van"), node(PERIOD)], en::b_nth_week),
     rr("period_nth_week_month", PERIOD, &[node(ORD), word("week"), word("van"), node(MONTHD)], en::b_nth_week),

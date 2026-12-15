@@ -77,7 +77,9 @@ pub(crate) const SEP: Dim = Dim(NUMBER_DIMS + 37);
 pub(crate) const APOS: Dim = Dim(NUMBER_DIMS + 38);
 /// `eind van de dag` or `einde van de dag`.
 pub(crate) const END_DAY: Dim = Dim(NUMBER_DIMS + 39);
-const DIMS: u16 = NUMBER_DIMS + 40;
+/// A bound of an interval, perhaps after an article: `de vorige week`.
+pub(crate) const ADPOINT: Dim = Dim(NUMBER_DIMS + 40);
+const DIMS: u16 = NUMBER_DIMS + 41;
 
 /// The `-s` form of a part of the day, said after `'s`: `'s avonds`.
 pub(crate) const GENITIVE: u8 = 1 << 6;
