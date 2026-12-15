@@ -14,6 +14,10 @@ use crate::state::Loaded;
 
 const TINY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/tiny-bert-bundle");
 
+#[cfg(feature = "full")]
+#[path = "package_tests.rs"]
+mod packages;
+
 /// A config file the test rewrites, in its own scratch directory.
 struct File {
     dir: turbo_scratch::Scratch,

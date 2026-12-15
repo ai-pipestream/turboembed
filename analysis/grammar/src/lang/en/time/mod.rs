@@ -14,6 +14,7 @@
 //! what they read.
 
 pub(crate) mod clock;
+pub(crate) mod compared;
 pub(crate) mod compose;
 mod context;
 pub(crate) mod date;
@@ -22,7 +23,7 @@ pub(crate) mod lexicon;
 pub(crate) mod range;
 pub(crate) mod set;
 
-pub use date::holiday_weekday;
+pub use date::{holiday_name_dash, holiday_weekday};
 
 use std::sync::OnceLock;
 
@@ -92,7 +93,12 @@ pub(crate) const SET: Dim = Dim(NUMBER_DIMS + 35);
 pub(crate) const MODED: Dim = Dim(NUMBER_DIMS + 36);
 /// A separator inside a written date: `/`, `-`.
 pub(crate) const SEP: Dim = Dim(NUMBER_DIMS + 37);
-const DIMS: u16 = NUMBER_DIMS + 38;
+pub(crate) const SHIFT_LENGTH: Dim = Dim(NUMBER_DIMS + 38);
+/// A mixed clock and working-day duration written out of unit order.
+const CLOCK_WORKING_DUR: Dim = Dim(NUMBER_DIMS + 39);
+/// The `'s` of a possessive, with a straight or a curly apostrophe.
+pub(crate) const POSS: Dim = Dim(NUMBER_DIMS + 40);
+const DIMS: u16 = NUMBER_DIMS + 41;
 
 // Flags on lexicon terms and pieces.
 /// An abbreviation (`Sept`), which may take a period.
@@ -143,7 +149,17 @@ impl Grammar for EnglishTimes {
     fn rules(&self) -> &'static [Rule] {
         let document = crate::lang::concat_rules(
             &RULES,
-            &[ENGLISH.rules(), clock::RULES, date::RULES, compose::RULES, duration::RULES, set::RULES, range::RULES],
+            &[
+                ENGLISH.rules(),
+                clock::RULES,
+                date::RULES,
+                compose::RULES,
+                compared::RULES,
+                compared::IN,
+                duration::RULES,
+                set::RULES,
+                range::RULES,
+            ],
         );
         if !self.query {
             return document;
@@ -229,7 +245,8 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     // The weekday of `black friday`, `good-friday` or `ash wednesday` is no
     // weekday of its own.
     let names_holiday = |p: usize| date::holiday_weekday(ctx.word(p), ctx.word(ctx.start));
-    if ctx.before().is_some_and(|p| names_holiday(p) || (ctx.is_punct(p, '-') && p > 0 && names_holiday(p - 1))) {
+    let dash = |p: usize| ctx.punct(p).is_some_and(|c| holiday_name_dash(c) && ctx.is_punct(p, c));
+    if ctx.before().is_some_and(|p| names_holiday(p) || (dash(p) && p > 0 && names_holiday(p - 1))) {
         return false;
     }
     // Not inside a run of numbers joined by hyphens or slashes: a phone

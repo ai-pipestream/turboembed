@@ -66,7 +66,11 @@ public final class TurboEmbedEmbeddingModel implements EmbeddingModel, AutoClose
         return inProcess(session, TurboEmbedOptions.DEFAULT, false);
     }
 
-    /** Creates an in-process embedding model over {@code session} with explicit embed options. */
+    /**
+     * Creates an in-process embedding model over {@code session} with explicit embed options.
+     * Runs are cut at the session's own {@code sessionMaxBatch()}, and a non-positive read of it
+     * refuses at once.
+     */
     public static TurboEmbedEmbeddingModel inProcess(
             TurboSession session, TurboEmbedOptions options, boolean ownsSession) {
         Objects.requireNonNull(session, "session");

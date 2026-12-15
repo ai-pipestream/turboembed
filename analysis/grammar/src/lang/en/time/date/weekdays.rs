@@ -20,6 +20,13 @@ pub fn holiday_weekday(prefix: &str, weekday: &str) -> bool {
     }
 }
 
+/// Whether `c` joins the words of a holiday's name as a hyphen does
+/// (`black-friday`): the ASCII hyphen, a Unicode hyphen (U+2010), an en
+/// dash (U+2013) or an em dash (U+2014).
+pub fn holiday_name_dash(c: char) -> bool {
+    matches!(c, '-' | '\u{2010}' | '\u{2013}' | '\u{2014}')
+}
+
 pub(in crate::lang) fn weekday(v: &Value) -> Option<u8> {
     let (w, f) = term(v);
     (f & PLURAL == 0).then_some(w as u8)

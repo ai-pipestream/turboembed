@@ -56,6 +56,13 @@ fn holds(m: &SearchDocumentProjection, needle: &str) -> bool {
 /// every document with its search projection on the redacted view,
 /// measured or not as `measure_quality` says; and what its sink received.
 async fn sender(measure_quality: bool) -> (Server, Server, Arc<Mutex<Vec<DocumentSinkItem>>>) {
+    sender_with_language(measure_quality, "").await
+}
+
+async fn sender_with_language(
+    measure_quality: bool,
+    quality_language: &str,
+) -> (Server, Server, Arc<Mutex<Vec<DocumentSinkItem>>>) {
     let got: Arc<Mutex<Vec<DocumentSinkItem>>> = Arc::default();
     let keep = got.clone();
     let receiver = SinkReceiver::new(move |item| keep.lock().unwrap().push(item));
@@ -71,7 +78,7 @@ async fn sender(measure_quality: bool) -> (Server, Server, Arc<Mutex<Vec<Documen
     let on = SinkTyped { view: u32::from(REWRITE.0), offsets: OffsetMode::Utf8 };
     let serve = Serve {
         sink: Some(config),
-        sink_search_projection: Some(SinkSearch { on, measure_quality }),
+        sink_search_projection: Some(SinkSearch { on, measure_quality, quality_language: quality_language.into() }),
         pii_output: REWRITE_ONLY,
         ..Serve::default()
     };
@@ -93,11 +100,13 @@ async fn the_rpc_and_the_sink_give_the_handlers_measured_answer() {
     assert_eq!(over_rpc.encode_to_vec(), direct.encode_to_vec());
     // The original is not measured for an answer that may not carry it;
     // the rewrite is, from its own text.
-    for kind in [NOISE, ARTIFACTS, TEXT_QUALITY] {
+    for kind in KINDS {
         assert_eq!(one(&over_rpc, 0, kind).state, UNASSESSED);
         let m = one(&over_rpc, 1, kind);
         assert_eq!((m.state, instance(m), m.lineage_views.as_slice()), (ASSESSED, Some(REWRITTEN_NAME), &[1u32][..]));
     }
+    assert_eq!(span_rows(&over_rpc, 1).len(), 1);
+    assert_eq!(span_rows(&over_rpc, 1)[0].span_end, a.text(REWRITE).len() as u32);
     assert!(!holds(&over_rpc, EMAIL));
     // The generated client and the validator carry labels, provenance and
     // states through unchanged.
@@ -221,4 +230,44 @@ fn model_references_sort_by_layer_before_instance_name() {
     assert_eq!(a.models, b.models);
     let bundles: Vec<&str> = a.models.iter().filter_map(|m| m.bundle.as_ref().map(|x| x.id.as_str())).collect();
     assert_eq!(bundles, ["z-sent", "a-tok"]);
+}
+
+#[tokio::test]
+async fn the_rpc_round_trip_and_sink_agree_on_non_english_quality_language_and_span_quality() {
+    use turbo_kserve::results::search_projection::{SearchProjectionAsk, document_to_search_projection_asked};
+
+    let de_text = format!("Wir trafen uns am 12. Juni unter {EMAIL} im B\u{fc}ro. Dann gingen wir.");
+    let doc = unmeasured_text(de_text, false);
+    let (s, sink, got) = sender_with_language(true, "de").await;
+    let mut client = AnalysisServiceClient::connect(format!("http://{}", s.local_addr())).await.unwrap();
+
+    let ask = SearchProjectionAsk {
+        target_view: REWRITE,
+        offsets: turbo_kserve::offsets::OffsetMode::Utf8,
+        binding: None,
+        analyzer_config_digest: &[],
+        disclosure: &REWRITTEN,
+        measure_quality: true,
+        quality_language: "de",
+    };
+    let direct = document_to_search_projection_asked("d", &doc, &ask).unwrap();
+    let mut req = request(&doc, true);
+    req.quality_language = "de".into();
+    let over_rpc = client.project_search_document(req).await.unwrap().into_inner();
+    assert_eq!(over_rpc.encode_to_vec(), direct.encode_to_vec());
+    let round_tripped = client.round_trip_search_projection(over_rpc.clone()).await.unwrap().into_inner();
+    assert_eq!(round_tripped, direct);
+
+    let mut bad_req = request(&doc, true);
+    bad_req.quality_language = "de\0".into();
+    let refused = client.project_search_document(bad_req).await.unwrap_err();
+    assert_eq!(refused.code(), tonic::Code::InvalidArgument, "{refused:?}");
+
+    assert!(s.forward_document("d", graph(&doc)).await.unwrap());
+    s.close_sink(Duration::from_secs(10)).await.unwrap();
+    s.stop().await;
+    sink.stop().await;
+    let items = got.lock().unwrap().clone();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].search_projection.as_ref(), Some(&direct));
 }

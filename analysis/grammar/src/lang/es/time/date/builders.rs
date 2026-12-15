@@ -30,6 +30,20 @@ pub(super) fn b_dm(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_md_slash(&[v[1], v[0]], c)
 }
 
+/// With an explicit `de`, keep the whole date even when the calendar
+/// cannot resolve it. Otherwise `31 de abril de 2026` becomes April 2026.
+/// MDAY already bounds the day to 1..=31. Keep the spelled-day restriction
+/// for ambiguous abbreviations such as `mar`.
+pub(super) fn b_day_de_month(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let (month, flags) = term(&v[2]);
+    if flags & crate::lang::es::time::AMBIG != 0 && term(&v[0]).1 & crate::lang::en::time::SPELLED != 0 {
+        return None;
+    }
+    let month = u8::try_from(month).ok()?;
+    let day = u8::try_from(term(&v[0]).0).ok()?;
+    emit_date(c, DateSpec::Cal { year: YearRef::Any, month, day, weekday: 0 })
+}
+
 /// `9 de 8 de 1971`, `17 del 11`: a month in digits after `de`.
 pub(super) fn b_day_of_month_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let m = en::small(v.last()?)?;
@@ -244,8 +258,12 @@ pub(super) fn hol(c: &Ctx<'_>, i: i64) -> Option<Value> {
 }
 
 /// `semana santa`, `semana santa de 2027`: Holy Week, the eight days from
-/// Palm Sunday through Easter Sunday.
+/// Palm Sunday through Easter Sunday. After `fin de` or `fines de` the
+/// `semana` is the weekend's.
 pub(super) fn holy_week(c: &Ctx<'_>, year: YearRef) -> Option<Value> {
+    if super::weekend_semana(c, c.start) {
+        return None;
+    }
     let holiday = crate::time::spec::Holiday::Easter { days: -7 };
     emit_date(c, DateSpec::HolidayDays { holiday, days: 8, year })
 }
