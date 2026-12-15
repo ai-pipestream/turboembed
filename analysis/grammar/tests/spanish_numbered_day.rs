@@ -34,3 +34,48 @@ fn a_day_number_must_be_in_range() {
         assert_eq!(spans, ["del día"], "{text}");
     }
 }
+
+/// `el día` and `del día` stay today before a word or numeral that is no
+/// day of the month, in the document grammar as in queries.
+#[test]
+fn el_dia_before_no_day_number_is_still_today() {
+    let annotator = TimeAnnotator::spanish();
+    for (text, span, timex) in [
+        ("el día a las 10", "el día a las 10", "2026-07-14T10"),
+        ("del día a las 10", "del día a las 10", "2026-07-14T10"),
+        ("el día 15:00", "el día 15:00", "2026-07-14T15:00"),
+        ("el día o la noche", "el día", "2026-07-14"),
+        ("el día no termina", "el día", "2026-07-14"),
+        ("el día actual", "el día", "2026-07-14"),
+        ("el día menos pensado", "el día", "2026-07-14"),
+        ("el día medio", "el día", "2026-07-14"),
+        ("el día mil", "el día", "2026-07-14"),
+        ("del día siguiente", "del día", "2026-07-14"),
+        ("del día cero", "del día", "2026-07-14"),
+        ("del día cuarenta", "del día", "2026-07-14"),
+        ("el día cien", "el día", "2026-07-14"),
+        ("el día 15km", "el día", "2026-07-14"),
+        ("el día 015", "el día", "2026-07-14"),
+    ] {
+        let times = annotator.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T12:00"));
+        let rows: Vec<_> = times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).timex)).collect();
+        assert_eq!(rows, [(span, timex)], "{text}");
+    }
+}
+
+/// A day with no month after `desde` or `hasta` is no bound, with `del`
+/// as with `el`; with its month it is.
+#[test]
+fn a_bound_on_del_dia_needs_its_month() {
+    let annotator = TimeAnnotator::spanish();
+    for (text, expected) in [
+        ("desde del día 15", &[][..]),
+        ("hasta del día 15", &[]),
+        ("desde el día 15", &[]),
+        ("hasta el día 15 de julio", &[("hasta el día 15 de julio", "XXXX-07-15")]),
+    ] {
+        let times = annotator.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T12:00"));
+        let rows: Vec<_> = times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).timex)).collect();
+        assert_eq!(rows, expected, "{text}");
+    }
+}

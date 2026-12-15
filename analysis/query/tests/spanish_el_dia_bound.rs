@@ -55,6 +55,8 @@ fn el_dia_and_a_number_with_no_month_is_no_bound() {
             ("desde el día 1", &["día 1"]),
             ("desde el día quince", &["día quince"]),
             ("desde el día 15 hasta el día 20", &["día 15", "día 20"]),
+            ("desde del día 15", &["día 15"]),
+            ("hasta del día 15", &["día 15"]),
         ] {
             let (rows, free) = rows(&analyzer, query);
             if !rows.is_empty() || !words.iter().all(|w| free.contains(w)) {
@@ -80,6 +82,35 @@ fn the_neighbouring_forms_keep_their_reading() {
         ] {
             let (rows, free) = rows(&analyzer, query);
             assert_eq!((rows, free.as_str()), (vec![(query.to_owned(), op, start, end)], ""), "{language} {query}");
+        }
+    }
+}
+
+/// `el día` before a word or numeral that is no day of the month is still
+/// today: a clock (`a las 10`, `15:00`), a number past 31 or zero
+/// (`cuarenta`, `cero`), `siguiente`, a glued unit (`15km`), three digits
+/// (`015`), or a plain word that is also an ordinal ending (`o`, `no`).
+#[test]
+fn el_dia_before_no_day_number_is_still_today() {
+    let (today, tomorrow) = (day("2026-07-14"), day("2026-07-15"));
+    let at = |s: &str| DateTime::parse(&format!("2026-07-14T{s}")).unwrap().local_seconds();
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, surface, op, start, end) in [
+            ("el día a las 10", "el día a las 10", QueryComparisonOp::Range, Some(at("10:00")), Some(at("11:00"))),
+            ("desde el día a las 10", "desde el día a las 10", QueryComparisonOp::Gte, Some(at("10:00")), None),
+            ("del día a las 10", "del día a las 10", QueryComparisonOp::Range, Some(at("10:00")), Some(at("11:00"))),
+            ("el día 15:00", "el día 15:00", QueryComparisonOp::Range, Some(at("15:00")), Some(at("15:01"))),
+            ("el día o la noche", "el día", QueryComparisonOp::Range, Some(today), Some(tomorrow)),
+            ("el día no termina", "el día", QueryComparisonOp::Range, Some(today), Some(tomorrow)),
+            ("el día actual", "el día", QueryComparisonOp::Range, Some(today), Some(tomorrow)),
+            ("del día siguiente", "del día", QueryComparisonOp::Range, Some(today), Some(tomorrow)),
+            ("del día cero", "del día", QueryComparisonOp::Range, Some(today), Some(tomorrow)),
+            ("del día cuarenta", "del día", QueryComparisonOp::Range, Some(today), Some(tomorrow)),
+            ("el día 015", "el día", QueryComparisonOp::Range, Some(today), Some(tomorrow)),
+        ] {
+            let (rows, _) = rows(&analyzer, query);
+            assert_eq!(rows, [(surface.to_owned(), op, start, end)], "{language} {query}");
         }
     }
 }
