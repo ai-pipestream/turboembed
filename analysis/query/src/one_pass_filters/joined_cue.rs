@@ -33,7 +33,7 @@ pub(crate) fn cue_parts(token: &str) -> Vec<(usize, &str)> {
 /// duration rules also accept. The window admission and the annotator
 /// exception both read a joined token through this one test, so the
 /// two cannot drift apart.
-fn words_form_cue(words: &[&str]) -> bool {
+pub(crate) fn words_form_cue(words: &[&str]) -> bool {
     matches!(turbo_grammar::time::comparison_cue(words), Some((taken, _)) if taken == words.len())
         || matches!(words, ["no" | "not", rel, "than"] if crate::lang_model::is_negatable_relation(rel))
 }
@@ -50,7 +50,7 @@ fn joined_words(token: &str) -> Vec<String> {
 pub(crate) fn joined_comparison(token: &str) -> bool {
     let lower = joined_words(token);
     let strs: Vec<&str> = lower.iter().map(String::as_str).collect();
-    words_form_cue(&strs)
+    words_form_cue(&strs) || matches!(strs.as_slice(), ["not", "less"])
 }
 
 /// Whether the words end in a comparative head the duration rules
