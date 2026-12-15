@@ -7,7 +7,7 @@ use crate::lang::en::time::{r, term};
 use crate::time::duration::MILLI;
 use crate::value::Value;
 
-use super::{AMOUNT, ART, BARE, CLOCK, PART, SET, SETWORD, UNIT, WEEKDAY};
+use super::{AMOUNT, ART, BARE, CLOCK, HOUR_ART, PART, SET, SETWORD, UNIT, WEEKDAY};
 
 /// `todos los días`, `todas las semanas`: every one of a plural unit.
 fn b_all_units(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -39,5 +39,5 @@ pub(super) static RULES: &[Rule] = &[
     rr("set_cada_part", SET, &[word("cada"), node(PART)], en::b_every_part),
     rr("set_todas_las_parts", SET, &[word("todas"), node(ART), node(PART)], |v, c| en::b_parts(&v[1..], c)),
     rr("set_clock", SET, &[node(SET), word("a"), node(ART), node(CLOCK)], |v, c| en::b_set_clock(&[v[0], v[2]], c)),
-    rr("set_bare", SET, &[node(SET), word("a"), node(ART), node(BARE)], |v, c| en::b_set_clock(&[v[0], v[2]], c)),
+    rr("set_bare", SET, &[node(SET), word("a"), node(HOUR_ART), node(BARE)], |v, c| en::b_set_clock(&[v[0], v[2]], c)),
 ];

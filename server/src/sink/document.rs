@@ -14,6 +14,7 @@ use crate::proto::result::{
 use crate::proto::sink::DocumentSinkItem;
 use crate::results::disclosure::Disclosure;
 use crate::results::document::{export_document_response, round_trip_document};
+use crate::results::search_projection::measure::check_quality_language;
 use crate::results::search_projection::{
     SearchProjectionAsk, document_to_search_projection_asked, project_search_document, round_trip_search_projection,
 };
@@ -42,7 +43,7 @@ impl SinkTyped {
 /// The search projection a forwarder adds to every item carrying a graph
 /// (`--sink-search-projection`): what ProjectSearchDocument answers for
 /// that graph when asked the same.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SinkSearch {
     /// The projection's target view and offset unit.
     pub on: SinkTyped,
@@ -50,6 +51,20 @@ pub struct SinkSearch {
     /// (`--sink-search-quality`, #2416): the source view and the target
     /// view are measured for the per-view quality summaries.
     pub measure_quality: bool,
+    /// `ProjectSearchDocumentRequest.quality_language`
+    /// (`--sink-search-quality-language`): fallback language tag
+    /// for the rule sentence detector when a measured view has no
+    /// sentences and tokens of its own and the document holds no
+    /// disclosed, determined `turbo:language` layer; empty uses `"en"`.
+    pub quality_language: String,
+}
+
+impl SinkSearch {
+    /// Refuses a view or language tag the projection cannot serve.
+    pub(crate) fn check(&self) -> Result<(), String> {
+        self.on.check()?;
+        check_quality_language(&self.quality_language).map(|_| ())
+    }
 }
 
 /// The item for `graph`, numbered as it is sent. The graph is imported and
@@ -64,7 +79,7 @@ pub(crate) fn graph_item(
     doc_id: &str,
     graph: Vec<u8>,
     typed: Option<SinkTyped>,
-    search_projection: Option<SinkSearch>,
+    search_projection: Option<&SinkSearch>,
     disclosure: &Disclosure,
     binding: Option<&InputBinding>,
 ) -> Result<DocumentSinkItem, Failure> {
@@ -96,6 +111,7 @@ pub(crate) fn graph_item(
             binding: binding.cloned(),
             analyzer_config_digest: Vec::new(),
             measure_quality: sp.measure_quality,
+            quality_language: sp.quality_language.clone(),
         }) {
             Ok(proj) => Some(proj),
             Err(f) if listed.graph.is_empty() && f.code == TURBO_E_INVALID_STATE => None,
@@ -127,7 +143,7 @@ pub(crate) fn exported_item(
     exported: DocumentGraphResponse,
     doc: &Document,
     typed: Option<SinkTyped>,
-    search_projection: Option<SinkSearch>,
+    search_projection: Option<&SinkSearch>,
     disclosure: &Disclosure,
     binding: Option<&InputBinding>,
 ) -> Result<DocumentSinkItem, Failure> {
@@ -153,6 +169,7 @@ pub(crate) fn exported_item(
                 analyzer_config_digest: &[],
                 disclosure,
                 measure_quality: sp.measure_quality,
+                quality_language: &sp.quality_language,
             };
             if disclosure.view_text(doc, ViewId(view)) {
                 Some(document_to_search_projection_asked(doc_id, doc, &ask)?)
@@ -208,11 +225,15 @@ pub(crate) fn check_typed(item: &DocumentSinkItem, typed: &TypedDocumentResult) 
     round_trip_typed_document(typed).map(|_| ()).map_err(|e| format!("typed document: {}", e.message))
 }
 
-/// Validates an attached `SearchDocumentProjection` (`#2345`). An item may
-/// carry `search_projection` either alongside a `graph` or standalone (when
-/// a thick-client or upstream worker streams ready-to-index envelopes).
-pub(crate) fn check_search_projection(sp: &SearchDocumentProjection) -> Result<(), String> {
-    round_trip_search_projection(sp).map(|_| ()).map_err(|e| format!("search projection: {}", e.message))
+/// Validates an attached `SearchDocumentProjection`, and checks
+/// its view-bound coordinates against `doc` when the item also carries its
+/// graph.
+pub(crate) fn check_search_projection(sp: &SearchDocumentProjection, doc: Option<&Document>) -> Result<(), String> {
+    match doc {
+        Some(doc) => crate::results::search_projection::validate_search_projection_on_doc(sp, doc)
+            .map_err(|e| format!("search projection: {}", e.message)),
+        None => round_trip_search_projection(sp).map(|_| ()).map_err(|e| format!("search projection: {}", e.message)),
+    }
 }
 
 /// Why the binding on `item` is not accepted, if it is not (#1939): a
@@ -263,15 +284,19 @@ mod tests {
         });
         doc.add(&Key::DEFAULT, pii, Provenance::by("turbo-pii:pii")).unwrap();
         let bytes = export_document_response(&doc, &Disclosure::FULL).unwrap().graph.to_vec();
-        let sp = Some(SinkSearch { on: SinkTyped { view: 0, offsets: OffsetMode::Utf8 }, measure_quality: false });
+        let sp = SinkSearch {
+            on: SinkTyped { view: 0, offsets: OffsetMode::Utf8 },
+            measure_quality: false,
+            quality_language: String::new(),
+        };
 
-        let item = graph_item("doc-pii", bytes, None, sp, &Disclosure::FINDINGS, None).unwrap();
+        let item = graph_item("doc-pii", bytes, None, Some(&sp), &Disclosure::FINDINGS, None).unwrap();
         assert!(item.graph.is_empty(), "graph must be omitted when PII full_text is off");
         assert!(item.typed.is_some(), "findings projection must still be carried");
         assert!(item.search_projection.is_none(), "search_projection must be omitted without full_text");
 
         let exported = export_document_response(&doc, &Disclosure::FINDINGS).unwrap();
-        let exp_item = exported_item("doc-pii", exported, &doc, None, sp, &Disclosure::FINDINGS, None).unwrap();
+        let exp_item = exported_item("doc-pii", exported, &doc, None, Some(&sp), &Disclosure::FINDINGS, None).unwrap();
         assert!(exp_item.graph.is_empty());
         assert!(exp_item.typed.is_some());
         assert!(exp_item.search_projection.is_none());

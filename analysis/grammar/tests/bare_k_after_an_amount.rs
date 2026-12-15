@@ -1,0 +1,138 @@
+//! A bare `k` or `K` after an amount is a thousand, as in English, in every
+//! unit grammar. Spanish, Italian and Portuguese read it as kelvin only
+//! after a degree (`5 °K`) or with a temperature word near it
+//! (`convertir 200 K en fahrenheit`).
+
+use turbo_grammar::{
+    DUTCH_UNITS, ENGLISH_UNITS, Grammar, ITALIAN_UNITS, Output, PORTUGUESE_UNITS, Parser, SPANISH_UNITS, Value,
+};
+
+const GRAMMARS: [(&str, &dyn Grammar); 5] = [
+    ("en", &ENGLISH_UNITS),
+    ("es", &SPANISH_UNITS),
+    ("nl", &DUTCH_UNITS),
+    ("it", &ITALIAN_UNITS),
+    ("pt", &PORTUGUESE_UNITS),
+];
+
+/// Each selected mention of `output` as `span = value symbol`, or `span = value` for a number.
+fn found(grammar: &'static dyn Grammar, text: &str, output: Output) -> Vec<String> {
+    let mut parser = Parser::new(grammar);
+    parser.parse(text);
+    let mut out = Vec::new();
+    parser.select(text, output, &mut out);
+    out.iter()
+        .map(|m| {
+            let span = &text[m.start as usize..m.end as usize];
+            match m.value {
+                Value::Quantity(q) => format!("{span} = {} {}", q.value(), q.unit().symbol()),
+                Value::Num(n) => format!("{span} = {}", n.value),
+                v => format!("{span} = {v:?}"),
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn a_bare_k_after_an_amount_is_a_thousand() {
+    for (lang, grammar) in GRAMMARS {
+        for (text, number) in [("5 K", "5 K = 5000"), ("5K", "5K = 5000"), ("300 k", "300 k = 300000")] {
+            assert_eq!(found(grammar, text, Output::Quantity), Vec::<String>::new(), "{lang}: {text}");
+            assert_eq!(found(grammar, text, Output::Number), [number], "{lang}: {text}");
+        }
+        assert_eq!(found(grammar, "5 k€", Output::Quantity), ["5 k€ = 5000 EUR"], "{lang}: 5 k€");
+    }
+}
+
+#[test]
+fn an_unmarked_scale_spelling_does_not_make_k_kelvin() {
+    for (grammar, salary) in [
+        (&SPANISH_UNITS as &dyn Grammar, "OK, 300 K de salario"),
+        (&ITALIAN_UNITS, "OK, 300 K di stipendio"),
+        (&PORTUGUESE_UNITS, "OK, 300 K de salário"),
+    ] {
+        for text in [salary, "300 K, OK", "oc 300 K", "of 300 K"] {
+            assert!(found(grammar, text, Output::Quantity).is_empty(), "{}: {text}", grammar.name());
+            assert_eq!(found(grammar, text, Output::Number), ["300 K = 300000"], "{}: {text}", grammar.name());
+        }
+        for text in ["300 K, 20º piso", "300 K, 20 o C"] {
+            assert!(found(grammar, text, Output::Quantity).is_empty(), "{}: {text}", grammar.name());
+        }
+        let text = "300 K o 400 K";
+        assert!(found(grammar, text, Output::Quantity).is_empty(), "{}: {text}", grammar.name());
+        assert_eq!(
+            found(grammar, text, Output::Number),
+            ["300 K = 300000", "400 K = 400000"],
+            "{}: {text}",
+            grammar.name()
+        );
+    }
+}
+
+#[test]
+fn a_bare_k_by_a_temperature_word_is_kelvin() {
+    let cases: [(&dyn Grammar, &str, &str); 9] = [
+        (&SPANISH_UNITS, "convertir 200 K en fahrenheit", "200 K = 200 K"),
+        (&SPANISH_UNITS, "Convertir 106 K a grados centígrados", "106 K = 106 K"),
+        (&SPANISH_UNITS, "la temperatura es de 300 K", "300 K = 300 K"),
+        (&ITALIAN_UNITS, "convertire 200 K in fahrenheit", "200 K = 200 K"),
+        (&ITALIAN_UNITS, "convertire 106 K in gradi centigradi", "106 K = 106 K"),
+        (&ITALIAN_UNITS, "la temperatura è di 300 K", "300 K = 300 K"),
+        (&PORTUGUESE_UNITS, "converter 200 K em fahrenheit", "200 K = 200 K"),
+        (&PORTUGUESE_UNITS, "Converter 106 K em graus centígrados", "106 K = 106 K"),
+        (&PORTUGUESE_UNITS, "a temperatura é de 300 K", "300 K = 300 K"),
+    ];
+    for (grammar, text, kelvin) in cases {
+        let all = found(grammar, text, Output::Quantity);
+        assert!(all.iter().any(|q| q == kelvin), "{}: {text} reads {all:?}", grammar.name());
+    }
+    for grammar in [&SPANISH_UNITS as &dyn Grammar, &ITALIAN_UNITS, &PORTUGUESE_UNITS] {
+        for (written, unit) in [("°C", "°C"), ("ºC", "°C"), ("ºF", "°F"), ("ºK", "K")] {
+            let text = format!("300 K, 20 {written}");
+            let all = found(grammar, &text, Output::Quantity);
+            assert_eq!(
+                all,
+                ["300 K = 300 K".to_owned(), format!("20 {written} = 20 {unit}")],
+                "{}: {text}",
+                grammar.name()
+            );
+        }
+    }
+}
+
+#[test]
+fn a_degree_and_scale_in_two_words_keep_nearby_kelvin() {
+    for (grammar, degree_word) in
+        [(&SPANISH_UNITS as &dyn Grammar, "grados"), (&ITALIAN_UNITS, "gradi"), (&PORTUGUESE_UNITS, "graus")]
+    {
+        for mark in ["º", "°", degree_word] {
+            for (letter, unit) in [("C", "°C"), ("F", "°F"), ("K", "K")] {
+                let scale = format!("20 {mark} {letter}");
+                let quantity = format!("{scale} = 20 {unit}");
+                let kelvin = "300 K = 300 K".to_owned();
+                for (text, expected) in [
+                    (format!("{scale}, 300 K"), [quantity.clone(), kelvin.clone()]),
+                    (format!("300 K, {scale}"), [kelvin, quantity]),
+                ] {
+                    assert_eq!(found(grammar, &text, Output::Quantity), expected, "{}: {text}", grammar.name());
+                }
+            }
+        }
+        for (text, count) in [("20 º C, a b d 300 K", 2), ("20 º C, a b d e 300 K", 1), ("300 K, a 20 º C", 1)] {
+            assert_eq!(found(grammar, text, Output::Quantity).len(), count, "{}: {text}", grammar.name());
+        }
+    }
+}
+
+#[test]
+fn a_k_after_a_degree_is_kelvin() {
+    for (grammar, degrees) in [
+        (&SPANISH_UNITS as &dyn Grammar, "5 grados K"),
+        (&ITALIAN_UNITS, "5 gradi K"),
+        (&PORTUGUESE_UNITS, "5 graus K"),
+    ] {
+        for text in ["5 °K", "5 ° K", "5 °k", "5 ºK", degrees] {
+            assert_eq!(found(grammar, text, Output::Quantity), [format!("{text} = 5 K")], "{}: {text}", grammar.name());
+        }
+    }
+}

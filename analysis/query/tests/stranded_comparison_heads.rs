@@ -106,7 +106,9 @@ fn a_comparison_head_no_filter_takes_stays_in_free_text() {
 
 #[test]
 fn a_stranded_head_keeps_its_own_words_and_marks_them_stopwords() {
-    let plan = analyzer("en").analyze("more than 3 days from today").unwrap();
+    let plan = analyzer("en").analyze("more than today").unwrap();
+    assert_eq!(plan.filters.len(), 1);
+    assert_eq!(plan.filters[0].surface, "today");
     let words: Vec<(&str, bool)> = plan.residual_terms.iter().map(|t| (t.surface.as_str(), t.is_stopword)).collect();
     assert_eq!(words, [("more", true), ("than", true)]);
     assert_eq!(plan.free_text, "more than");
@@ -127,6 +129,7 @@ fn stopwords_away_from_a_bounded_value_are_still_dropped() {
         ("es", "el informe de hoy", "informe"),
         ("nl", "meer dan woorden", "woorden"),
         ("en", "no more than 3 days ago", ""),
+        ("en", "more than 3 days from today", ""),
         ("en", "more than $5", ""),
     ] {
         let plan = analyzer(lang).analyze(query).unwrap();
