@@ -134,6 +134,41 @@ fn a_half_opening_a_length_of_another_unit_is_its_own() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// A sum of lengths is refused as a whole when one part is a half and
+/// another has a half or a written count of its own: no part is cut out
+/// and a bare `ago` is not a month, as with `0.5 days and 0.5 weeks ago`
+/// and `2 months and 0.5 days ago`.
+#[test]
+fn a_sum_with_a_half_or_a_written_count_is_refused() {
+    check_refused(&[
+        ("half a day and a half week ago", "week", "ago"),
+        ("half a month and a half week ago", "month", "ago"),
+        ("a day and a half week ago", "day", "ago"),
+        ("and a half weeks ago", "weeks", "ago"),
+        ("two months and half a day ago", "months", "ago"),
+        ("one month and 1.5 days ago", "month", "ago"),
+        ("one day and 1.5 weeks after today", "day", "today"),
+        ("1.5 months and one day after today", "day", "today"),
+        ("twenty one days and 1.5 weeks after today", "twenty", "today"),
+        ("less than one month and 1.5 days after today", "month", "today"),
+        ("dos meses y medio día después de hoy", "meses", "hoy"),
+        ("twee maanden en een halve dag na vandaag", "maanden", "vandaag"),
+    ]);
+}
+
+/// A sum of whole lengths with written counts still moves the day.
+#[test]
+fn a_whole_sum_with_written_counts_still_moves_the_day() {
+    for language in LANGUAGES {
+        let analyzer = analyzer(language);
+        for query in ["a week and one day after today", "1 week and 1 day after today"] {
+            let (got, free) = rows(&analyzer, query);
+            let want = (query.to_owned(), QueryComparisonOp::Range, Some(1_784_678_400), Some(1_784_764_800));
+            assert_eq!(got, [want], "{language} {query:?}, free {free:?}");
+        }
+    }
+}
+
 /// The exact readings, as bounds: a twin that broke the same way would
 /// not show in the tests above.
 #[test]
