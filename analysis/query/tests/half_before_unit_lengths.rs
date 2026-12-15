@@ -98,7 +98,57 @@ fn a_half_before_its_unit_moving_a_day_is_refused() {
         ("less than half a month after today", "month", "today"),
         ("een halve maand geleden", "maand", "geleden"),
         ("een halve maand na vandaag", "maand", "vandaag"),
+        ("half a weekend after today", "weekend", "today"),
+        ("a half weekend after today", "weekend", "today"),
+        ("half a weekend before today", "weekend", "today"),
+        ("in half a weekend", "weekend", "half"),
+        ("a weekend and a half after today", "weekend", "today"),
     ]);
+}
+
+/// A half after `and` or `y` that opens a length of another unit is that
+/// length's, not half of the length before it: `half a day and half a
+/// week ago` reads as `0.5 days and 0.5 weeks ago`, and no filter ends in
+/// the half that opens `media semana`.
+#[test]
+fn a_half_opening_a_length_of_another_unit_is_its_own() {
+    let mut failures = Vec::new();
+    for language in LANGUAGES {
+        let analyzer = analyzer(language);
+        for (query, twin) in [
+            ("hace medio día y media semana", "hace 0,5 días y 0,5 semanas"),
+            ("half a day and half a week ago", "0.5 days and 0.5 weeks ago"),
+            ("medio día y media semana de trabajo", "medio día y 0,5 semanas de trabajo"),
+        ] {
+            let (got, free) = rows(&analyzer, query);
+            let (want, _) = rows(&analyzer, twin);
+            let bounds = |r: &[Row]| r.iter().map(|&(_, op, s, e)| (op, s, e)).collect::<Vec<_>>();
+            let joined = got.iter().any(|r| r.0.ends_with(" y media") || r.0.ends_with(" and half"));
+            if bounds(&got) != bounds(&want) || joined {
+                failures.push(format!(
+                    "{language} {query:?}:\n   got {got:?}, free {free:?}\n  want the bounds of {twin:?}: {want:?}"
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The exact readings, as bounds: a twin that broke the same way would
+/// not show in the tests above.
+#[test]
+fn exact_half_lengths_have_their_bounds() {
+    for language in LANGUAGES {
+        let analyzer = analyzer(language);
+        for (query, op, start, end) in [
+            ("less than half a day after today", QueryComparisonOp::Range, Some(1_783_987_200), Some(1_784_030_400)),
+            ("half an hour ago", QueryComparisonOp::Range, Some(1_783_985_400), Some(1_783_989_000)),
+            ("antes del medio día de hoy", QueryComparisonOp::Lt, None, Some(1_784_030_400)),
+        ] {
+            let (got, free) = rows(&analyzer, query);
+            assert_eq!(got, [(query.to_owned(), op, start, end)], "{language} {query:?}, free {free:?}");
+        }
+    }
 }
 
 #[test]
@@ -148,18 +198,24 @@ fn a_half_before_its_unit_reads_as_its_decimal() {
 /// `mediodía` is, and other uses of `medio` keep their readings.
 #[test]
 fn medio_dia_outside_a_length_is_noon() {
-    let analyzer = analyzer("es");
-    for (query, twin) in [
-        ("medio día", "mediodía"),
-        ("a medio día", "a mediodía"),
-        ("reunión a medio día", "reunión a mediodía"),
-        ("pasado el medio día", "pasado el mediodía"),
-    ] {
-        let (got, _) = rows(&analyzer, query);
-        let (want, _) = rows(&analyzer, twin);
-        let bounds = |r: &[Row]| r.iter().map(|&(_, op, s, e)| (op, s, e)).collect::<Vec<_>>();
-        assert!(!want.is_empty() && bounds(&got) == bounds(&want), "{query:?}: got {got:?}, want {want:?}");
+    for language in LANGUAGES {
+        let analyzer = analyzer(language);
+        for (query, twin) in [
+            ("medio día", "mediodía"),
+            ("a medio día", "a mediodía"),
+            ("reunión a medio día", "reunión a mediodía"),
+            ("pasado el medio día", "pasado el mediodía"),
+        ] {
+            let (got, _) = rows(&analyzer, query);
+            let (want, _) = rows(&analyzer, twin);
+            let bounds = |r: &[Row]| r.iter().map(|&(_, op, s, e)| (op, s, e)).collect::<Vec<_>>();
+            assert!(
+                !want.is_empty() && bounds(&got) == bounds(&want),
+                "{language} {query:?}: got {got:?}, want {want:?}"
+            );
+        }
     }
+    let analyzer = analyzer("es");
     for (query, surfaces) in [
         ("medio ambiente hoy", &["hoy"][..]),
         ("en medio de la semana", &["semana"][..]),
