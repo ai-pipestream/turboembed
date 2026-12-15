@@ -353,6 +353,22 @@ fn an_hour_is_not_cut_from_the_word_that_ends_it() {
                 ],
             ),
             (
+                "3 días después de mañana a las 9 h hasta el viernes",
+                vec![
+                    row("3 días", Eq, None, None),
+                    row("después de mañana a las 9 h", Gt, at("2026-07-15T09:00"), None),
+                    viernes.clone(),
+                ],
+            ),
+            (
+                "3 días después de mañana a la 1 hora hasta el viernes",
+                vec![
+                    row("3 días", Eq, None, None),
+                    row("después de mañana a la 1 hora", Gt, at("2026-07-15T01:00"), None),
+                    viernes.clone(),
+                ],
+            ),
+            (
                 "3 días después de mañana a las 9 p.m. hasta el viernes",
                 vec![
                     row("3 días", Eq, None, None),
