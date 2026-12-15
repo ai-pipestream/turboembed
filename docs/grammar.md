@@ -431,11 +431,12 @@ where they choose a reading:
   in `a month and a half`, `un mes y medio` or `una semana y media`.
   A time or quantity ending before the half, such as `in 1 month`
   in `in 1 month and a half`, cannot stand on its own. The full
-  phrase `a second and a half` gives a duration of 1.5 seconds.
+  phrase `a second and a half` gives a duration of 1.5 seconds, and
+  `a fortnight and a half` is three weeks.
   The query keeps a leading fraction with its unit, so `½ hours ago`
-  reads as `0.5 hours ago`. When the
-  grammar cannot move the day or the reference time by that amount,
-  the phrase stays free text. For example, `½ months from now` sets
+  reads as `0.5 hours ago`. When the grammar cannot move the day or
+  the reference time by that amount, the phrase stays free text.
+  For example, `½ months from now` sets
   no lower limit. The query also drops a time or quantity read from
   part of the amount, such as `2 months ago` in `1 1/2 months ago` or
   `3 hours` in `1 1/3 hours ago`. Neither a zero denominator (`1 1/0`)

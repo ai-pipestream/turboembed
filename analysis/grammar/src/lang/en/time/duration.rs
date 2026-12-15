@@ -171,7 +171,10 @@ fn b_second_and_half(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 pub(crate) fn b_dur_and_half(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    and_fraction(c, &v[0], 500)
+    // A fortnight is stored as two weeks, so its half adds one week.
+    let fortnight =
+        (c.start..c.end).any(|i| matches!(c.word(i), "fortnight" | "fortnights" | "quincena" | "quincenas"));
+    and_fraction(c, &v[0], if fortnight { MILLI } else { MILLI / 2 })
 }
 
 pub(crate) fn b_dur_and_quarter(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
