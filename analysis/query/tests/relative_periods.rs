@@ -100,7 +100,7 @@ fn after_next_and_que_viene_queries_resolve_expected_periods() {
         ("> 3pm", "> 3pm", Gt, Some(15 * 3600), None, After),
         (">= 3pm", ">= 3pm", Gte, Some(15 * 3600), None, Since),
         ("<= 3pm", "<= 3pm", Lte, None, Some(15 * 3600), Until),
-        ("hasta el mes que viene", "hasta el mes que viene", Lt, None, local("2026-08-01T00:00"), Before),
+        ("hasta el mes que viene", "hasta el mes que viene", Lt, None, local("2026-09-01T00:00"), Until),
         ("antes del mes que viene", "antes del mes que viene", Lt, None, local("2026-08-01T00:00"), Before),
     ] {
         let got = row(&analyzer, query);

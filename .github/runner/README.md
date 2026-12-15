@@ -1,12 +1,23 @@
 # Self-hosted CI runner
 
-Trusted pull requests can send their selected Rust tests to self-hosted
-runners by setting the repository variable `TURBO_CI_LINUX` to their labels.
+The hourly build uses `TURBO_CI_LINUX` for `lint`, `bench-throughput`,
+`gate-tests`, `check`, `test`, `fuzz` and `features`. Without this variable
+these jobs run on hosted Ubuntu.
 
     gh variable set TURBO_CI_LINUX --body '["self-hosted", "turbo-ci"]'
 
-The hourly run uses this pool for `lint`, `bench-throughput`, `gate-tests`,
-`check`, test, fuzz and feature jobs.
+## Pull request tests
+
+Pull requests run `test`, `fuzz` and `features` on hosted Ubuntu by default.
+This keeps bursts of PR builds off the hourly and merge queue runners.
+To use a separate pool for same-repository PRs, bring runners online with
+a distinct label such as `turbo-pr` before setting the variable. Keep that
+label off the hourly, merge queue and device runners.
+
+    gh variable set TURBO_CI_PR --body '["self-hosted", "turbo-pr"]'
+
+Fork PRs stay on hosted Ubuntu. Use `gh variable delete TURBO_CI_PR` to
+return same-repository PRs to hosted Ubuntu.
 
 ## Reserving runners for the merge queue
 
@@ -283,6 +294,22 @@ more at rest, raise the cap for its lane:
 TURBO_DEVICE_LEVELZERO_IDLE_MEM_PCT is the same for the Intel lane, where
 it has no effect today: the Intel drivers publish no device-wide memory
 figure, so that reading is the engines' alone.
+
+A reading is busy above 10 percent utilization too. A host whose device
+always runs a steady service of its own, such as an inference server
+that never stops, never reads idle under that cap, and the lane ends as
+"did not run" every night. Raise the busy cap for that lane above the
+service's load:
+
+    gh variable set TURBO_DEVICE_LEVELZERO_IDLE_UTIL_PCT --body 60
+
+TURBO_DEVICE_CUDA_IDLE_UTIL_PCT is the same for the NVIDIA lane. Both
+caps are whole percents from 0 to 100; any other value stops the lane
+before its first reading. A reading over the raised cap still counts as
+another job. Under it, the
+suite shares the device with that service, so a test that fails only
+while the device is shared fails the lane instead of waiting for an idle
+device.
 
 A lane's whole server test set needs about 75 GB of the runner's work
 volume, so give a device runner 100 GB or more.

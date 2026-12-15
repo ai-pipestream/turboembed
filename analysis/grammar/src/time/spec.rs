@@ -362,6 +362,10 @@ pub enum Range {
     Next { length: Duration, align: TimeGrain },
     /// From the reference for a duration: `within 9 months`.
     Within { length: Duration },
+    /// The days strictly between a day and that day moved by `length`,
+    /// forward or back, with neither day included: `less than 3 days
+    /// after christmas` is December 26 and 27.
+    Toward { point: Point, length: Duration },
 }
 
 /// A recurrence.
@@ -377,7 +381,11 @@ pub enum Recurrence {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum TimeValue {
     /// With `clip`, a portion of the reference's own period stops at the
-    /// reference: `later this week` starts no earlier than today.
+    /// reference: `later this week` starts no earlier than today. A bound
+    /// with `clip` is the window between its point and the reference:
+    /// `less than 3 days ago` is after the day the move lands on, up to
+    /// the end of today, and `in less than 3 hours` is from now to the
+    /// moved instant.
     Point {
         point: Point,
         modifier: Modifier,
