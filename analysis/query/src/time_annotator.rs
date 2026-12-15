@@ -4,7 +4,7 @@ use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
 use turbo_analysis_layers::{DateTime, DocumentDate, Language, TimeGrain, Times, Tokens};
 use turbo_grammar::TimeAnnotator;
 
-use crate::clock_window::{extend_clock_head, extend_clock_tail, is_clock_qualifier_ctx};
+use crate::clock_window::{extend_clock_tail, finish_head, is_clock_qualifier_ctx};
 use crate::lang_model::{
     COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, glued_bound_suffix, is_en_time_trigger, is_es_determiner,
     is_es_time_trigger, is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation, signed_window_start,
@@ -12,8 +12,7 @@ use crate::lang_model::{
 };
 use crate::last_verb::is_last_verb_cue;
 use crate::spanish_clock::{
-    bare_hour_follower_end, clock_article_sign, is_standalone_signed_clock, preceding_clock_sign,
-    spanish_signed_window_end,
+    bare_hour_follower_end, clock_article_sign, is_standalone_signed_clock, preceding_clock_sign, signed_window_end,
 };
 
 fn build_common_phrases(
@@ -262,12 +261,10 @@ impl Annotator for QueryTimeAnnotator {
             }
             // A Spanish window stopped by its reach in the middle of a
             // clock (`en punto de la tarde`) goes back to the clock's hour.
-            if self.is_spanish && i - lo == 4 {
-                lo = extend_clock_head(text, starts, ends, lo);
-            }
+            let reach = finish_head(self.is_spanish, text, starts, ends, &mut lo, i, &in_time_context);
             // Keep a relation attached to a time phrase at the window boundary.
             if lo > 0
-                && i - lo == 4
+                && reach == Some(i - lo)
                 && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
                 && with_lowercase(token(lo - 1), |w| is_time_modifier(w) && (w != "final" || in_time_context(lo - 1)))
             {
@@ -428,10 +425,8 @@ impl Annotator for QueryTimeAnnotator {
             if text.as_bytes().get(byte_hi) == Some(&b'.') && meridiem_ends_at(text, byte_hi) {
                 byte_hi += 1;
             }
-            // UAX #29 keeps the cue and relation in one token. Give the
-            // grammar only the relation, as for a separate negation cue,
-            // unless the token's own words are a comparison cue: then
-            // the grammar needs the negation to see that cue at all.
+            // Joined time relations can be negated after parsing. A comparison
+            // needs its negation in the grammar to select the right window.
             let joined_at = |idx: usize| joined_negation(token(idx)).map(|relation| starts[idx] as usize + relation);
             let joined_idx =
                 [Some(tok_lo), tok_lo.checked_sub(1)].into_iter().flatten().find(|&i| joined_at(i).is_some());
@@ -519,18 +514,21 @@ impl Annotator for QueryTimeAnnotator {
             } else {
                 tok_hi
             };
-            let parse_end = if half_noun > tok_hi {
-                // `de la cirugía` is outside the time vocabulary. Show it to
-                // the grammar without letting it open a filter of its own.
+            let day_peek = self.is_spanish && crate::clock_window::peek_after_day(text, starts, ends, tok_lo, tok_hi);
+            let parse_end = if day_peek {
+                ends[tok_hi] as usize
+            } else if half_noun > tok_hi {
+                // Show the grammar `de la cirugía` without opening its own filter.
                 ends[half_noun - 1] as usize
             } else if self.is_spanish && (ends_in_h || ends_in_hour_half) {
                 // The next two words can make this a duration: `tras la
                 // dosis`, `diarias` or `luego de`. Keep the original window
                 // for emission so the extra context cannot add a filter.
                 ends.get(tok_hi + 1).map_or(text.len(), |&end| end as usize)
-            } else if self.is_spanish && sub_text.contains(['<', '>', '\u{2264}', '\u{2265}', '\u{2a7d}', '\u{2a7e}']) {
-                // `≤`, `≥`, `⩽` and `⩾` sign an article as `<` and `>` do.
-                spanish_signed_window_end(text, starts, ends, tok_lo, tok_hi)
+            } else if self.is_spanish
+                && let Some(end) = signed_window_end(text, sub_text, starts, ends, tok_lo, tok_hi)
+            {
+                end
             } else if event_anchor || self.is_spanish && (word(tok_hi - 1, "hora") || word(tok_hi - 1, "horas")) {
                 ends.get(tok_hi + 1).map_or(text.len(), |&end| end as usize)
             } else if !self.is_spanish
@@ -547,8 +545,6 @@ impl Annotator for QueryTimeAnnotator {
                 && let Some(end) = bare_hour_follower_end(text, starts, ends, tok_hi)
             {
                 // The grammar decides `a las 2 personas` from the next word.
-                // Emit only inside the original window, so that word cannot
-                // become its own filter.
                 end
             } else {
                 byte_hi
@@ -560,7 +556,7 @@ impl Annotator for QueryTimeAnnotator {
                 let mut m = times.get(ix);
                 let (start, end) = (m.span.start + from, m.span.end + from);
                 // A Spanish clock may extend into the extra word (p. m.).
-                if (if self.is_spanish { start >= byte_hi as u32 } else { end as usize > byte_hi })
+                if (if self.is_spanish && !day_peek { start >= byte_hi as u32 } else { end as usize > byte_hi })
                     || (m.grain != TimeGrain::Weekend && splits_weekend(text, starts, ends, start, end))
                 {
                     return;
@@ -568,7 +564,9 @@ impl Annotator for QueryTimeAnnotator {
                 m.span = Span::new(start, end);
                 out.push(m);
             };
-            let sub = self.inner.find(&text[offset as usize..parse_end], view.id(), r);
+            let sub = crate::move_head::find_comparisons(&text[offset as usize..parse_end], |input| {
+                self.inner.find(input, view.id(), r)
+            });
             for (ix, span) in sub.spans.iter() {
                 let (start, end) = (span.start + offset, span.end + offset);
                 if let Some(operand) = crate::one_pass_filters::refused_sign_operand(text, start, end) {

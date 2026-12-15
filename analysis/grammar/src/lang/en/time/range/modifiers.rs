@@ -537,11 +537,19 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
         let relation = if after { Relation::After } else { Relation::Before };
         return emit(c, TimeValue::Point { point: moved, modifier: Modifier::relation(relation), clip: false });
     }
-    // A window counts whole days, so a length with a clock part is no
-    // `less than` window and leaves the text to the readings beside it.
+    // A clock after a named day counts from that day's midnight. Keep
+    // mixed calendar and clock lengths separate from whole-day windows.
+    if after && d.parts().iter().all(|(u, _)| u.is_clock()) && d.millis() > 0 && d.millis() % 1000 == 0 {
+        let midnight = Clock::new(0, 0, 0, Shown::Hour, Meridiem::Day)?;
+        let start = Point { time: TimeOfDay::Clock(midnight), ..point };
+        return emit(
+            c,
+            TimeValue::Range { range: Range::For { start, length: d }, modifier: Modifier::relation(Relation::Before) },
+        );
+    }
     // Into the past the length runs the other way, so the moved day the
     // window stops short of lands before the point, as `more than` puts it.
-    if d.parts().iter().any(|(u, _)| u.is_clock()) {
+    if d.parts().iter().any(|(u, _)| u.is_clock()) && d.millis() != 0 {
         return None;
     }
     let length = if after { d } else { d.negated() };

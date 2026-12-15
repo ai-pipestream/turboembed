@@ -50,7 +50,7 @@ fn joined_words(token: &str) -> Vec<String> {
 pub(crate) fn joined_comparison(token: &str) -> bool {
     let lower = joined_words(token);
     let strs: Vec<&str> = lower.iter().map(String::as_str).collect();
-    words_form_cue(&strs)
+    words_form_cue(&strs) || matches!(strs.as_slice(), ["not", "less"])
 }
 
 /// Whether the words end in a comparative head the duration rules

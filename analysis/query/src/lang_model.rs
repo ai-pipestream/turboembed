@@ -165,9 +165,9 @@ pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
             l,
             "actual" | "ahora" | "anoche" | "anos" | "anteayer" | "anterior" | "anteriores" | "antes" | "antier"
                 | "anual" | "anuales" | "anualmente" | "ayer" | "año" | "años" | "bimensual" | "bimensuales" | "bimensualmente" | "calendario"
-                | "cada" | "decada" | "decadas" | "decenio" | "decenios" | "desde" | "despues" | "después" | "dia" | "diariamente" | "dias"
-                | "dom" | "domingo" | "domingos" | "día" | "días" | "escolar" | "esta" | "estas"
-                | "este" | "estos"
+                | "cada" | "decada" | "decadas" | "década" | "décadas" | "de\u{0301}cada" | "de\u{0301}cadas" | "decenio" | "decenios"
+                | "desde" | "despues" | "después" | "dia" | "diariamente" | "dias" | "dom" | "domingo" | "domingos" | "día" | "días" | "escolar"
+                | "esta" | "estas" | "este" | "estos"
                 | "finde" | "findes" | "fiscal" | "habil" | "hábil" | "ha\u{0301}bil" | "hasta" | "hora" | "horas" | "hoy" | "hra" | "hras" | "invierno"
                 | "jue" | "jueves" | "lun" | "lunes" | "madrugada" | "madrugadas" | "martes"
                 | "mañana" | "mañanas" | "medianoche" | "mediodia" | "mediodía" | "mensual" | "mensuales" | "mensualmente" | "mes" | "meses" | "mie" | "mier"
@@ -252,7 +252,7 @@ pub(crate) fn is_time_modifier(lower: &str) -> bool {
             | "empezando" | "end" | "entre" | "eod" | "fin" | "final" | "finales" | "fines" | "from" | "greater"
             | "hace" | "hasta" | "hence" | "inicio" | "inicios" | "late" | "later" | "mediados"
             | "mid" | "middle" | "past" | "principios" | "prior" | "pronto" | "que" | "since" | "start" | "starting"
-            | "tan" | "temprano" | "through" | "till" | "to" | "until" | "viene" | "within"
+            | "tan" | "temprano" | "through" | "thru" | "till" | "to" | "until" | "viene" | "within"
     )
 }
 
@@ -401,7 +401,7 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "este" | "for" | "from" | "greater" | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las"
                 | "late" | "later" | "less" | "los" | "media" | "menos" | "mid" | "middle" | "more"
                 | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "prior" | "pronto" | "que" | "since"
-                | "start" | "starting" | "tan" | "temprano" | "than" | "the" | "through" | "till" | "to" | "un" | "una"
+                | "start" | "starting" | "tan" | "temprano" | "than" | "the" | "through" | "thru" | "till" | "to" | "un" | "una"
                 | "unas" | "unos"
                 // The words of a comparator head on a value, so the grammar
                 // sees the head the filter step would widen: `over`, `at
@@ -412,6 +412,7 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 // The part of a period: `eod tomorrow`, `al final de mañana`, `a principios de julio`.
                 | "comienzos" | "eod" | "fin" | "final" | "finales" | "fines" | "inicio" | "inicios" | "mediados" | "principios"
                 | "until" | "viene" | "within" | "working" | "y"
+                | "primer" | "primera" | "tercer" | "tercera"
         ) || crate::move_head::is_mas(lower) || is_grammar_trigger(lower)
             || glued_bound_suffix(lower)
             || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))

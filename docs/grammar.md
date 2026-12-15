@@ -33,7 +33,9 @@ starts and ends on character boundaries a tokenizer may not cut at
 (`10k`, `twenty-one`, `4/5`). One pass cuts the text into lexemes:
 
 - a word: a run of alphabetic characters and marks, lowercased into one
-  buffer shared by the text's lexemes;
+  buffer shared by the text's lexemes; a mark at the start of the text
+  or after whitespace has no base character, and before a letter it is
+  punctuation instead, so `> \u{301}las` is `>`, the mark and a glued `las`;
 - a numeral: ASCII digits with separators, read by the numeral reader
   below; a dot or comma followed by digits after whitespace or at the
   start of the text opens one too (`.25`);
@@ -595,6 +597,9 @@ where they choose a reading:
   month and `the day before next week` means the preceding Sunday.
   A fixed holiday without a year keeps the year open in TIMEX3:
   `the day after Christmas` gives `XXXX-12-26`.
+- `from` moves a holiday forward as `after` does, and Spanish `a partir
+  de` as `después de` does: `3 days from christmas` and `3 días a partir
+  de navidad` are December 28.
 - `every other Friday` and `every second Thursday` are sets with the
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
@@ -647,7 +652,15 @@ language and direction:
   `more than 3 days after may 20` starts on 2027-05-24. A length that
   leaves no day between the two (`less than 1 day after christmas`) has
   no such reading. Query analysis keeps the whole phrase in free text
-  so the inner date cannot become a filter. A length with a clock part (`less than 3 days and
+  so the inner date cannot become a filter.
+  A clock duration after a named day counts from midnight on that day.
+  `menos de 3 horas después de navidad` covers the first three hours of
+  Christmas. `no menos de` includes 03:00 and all later instants.
+  A word joiner between `no` and `menos` preserves the same bound.
+  When moving a clock by days and hours, the fraction of a day counts
+  toward the time of day. With July 14 as the reference, `more than 1.5
+  days and 2 hours from today` starts strictly after 14:00 on July 15.
+  A mixed length (`less than 3 days and
   2 hours after christmas`) makes no window: the comparison stays on the
   duration and `after christmas` keeps its own bound, as with
   `before christmas`. A head that is a
