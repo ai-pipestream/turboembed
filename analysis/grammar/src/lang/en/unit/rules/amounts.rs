@@ -58,23 +58,26 @@ pub(super) fn b_major_minor(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
 /// `5.5 dollars` is, so a rate can follow (`5 dollars and a half per
 /// hour`). The count is a numeral of digits right before the unit, so a
 /// fraction (`3.5 dollars and a half`) or a scale (`5 million dollars and
-/// a half`) has no such reading. The half stays on the money's line, and
-/// a half before another unit (`3 dollars and a half liter`) or a
-/// temporal reference (`5 dollars and a half an hour ago`) stays with
-/// what follows.
+/// a half`) has no such reading. The half can stand on the next line, as
+/// it can where a query joins it to the money, but not past a paragraph
+/// break. A half before another unit or a percent word (`3 dollars and a
+/// half liter`, `5 dollars and a half percent`) or a temporal reference
+/// (`5 dollars and a half an hour ago`) stays with what follows.
 pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let major = qty(&v[0]);
     let and = if ctx.word(ctx.end - 2) == "and" { ctx.end - 2 } else { ctx.end - 3 };
     let count = and.checked_sub(2).filter(|&c| c >= ctx.start)?;
     let digits = ctx.lexeme(count).kind == Kind::Numeral && ctx.raw(count).bytes().all(|b| b.is_ascii_digit());
     let signed = (ctx.start..count).all(|i| ctx.lexeme(i).kind == Kind::Punct);
-    let line_break = (count..ctx.end - 1).any(|i| {
-        let gap = &ctx.text[ctx.lexeme(i).end as usize..ctx.lexeme(i + 1).start as usize];
-        gap.chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32))
+    let paragraph_break = (count..ctx.end - 1).any(|i| {
+        crate::engine::paragraph_break_in(&ctx.text[ctx.lexeme(i).end as usize..ctx.lexeme(i + 1).start as usize])
     });
+    // A percent word is no unit of this grammar, but `a half percent` is
+    // an amount of its own.
     let unit_after = ctx.after().is_some_and(|a| {
         ctx.lexeme(a).kind == Kind::Word
-            && ENGLISH_UNITS.lexicon().lookup(ctx.word(a)).iter().any(|e| e.dim.0 >= ENGLISH.dims())
+            && (matches!(ctx.word(a), "percent" | "percents" | "percentage" | "percentages")
+                || ENGLISH_UNITS.lexicon().lookup(ctx.word(a)).iter().any(|e| e.dim.0 >= ENGLISH.dims()))
     });
     let temporal_after = ctx.end + 2 < ctx.lexed.len()
         && ctx.lexeme(ctx.end).kind == Kind::Word
@@ -83,7 +86,7 @@ pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
         && ENGLISH_UNITS.lexicon().lookup(ctx.word(ctx.end + 1)).iter().any(|e| e.dim == TIMEW)
         && ctx.lexeme(ctx.end + 2).kind == Kind::Word
         && is_temporal_reference_word(ctx.word(ctx.end + 2));
-    if !digits || !signed || line_break || unit_after || temporal_after {
+    if !digits || !signed || paragraph_break || unit_after || temporal_after {
         return None;
     }
     let half = Dec::from_i64(if major.value().is_negative() { -5 } else { 5 }).shift(-1)?;

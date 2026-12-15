@@ -432,7 +432,9 @@ where they choose a reading:
   The English grammar reads a digit count of money and a half itself
   (`5 dollars and a half`, `-3 dollars and a half`), so a rate after it
   reads as after its decimal: `5 dollars and a half per hour` and `5
-  dollars and a half an hour` are 5.5 dollars per hour in `en`.
+  dollars and a half an hour` are 5.5 dollars per hour in `en`, also
+  with the half on the next line. A half before a percent word is half a
+  percent of its own (`5 dollars and a half percent`).
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a

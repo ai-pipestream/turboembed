@@ -64,6 +64,12 @@ fn a_rate_after_a_halved_money_amount_reads_as_its_decimal_twin() {
         ("3 USD and a half per hour", "3.5 USD per hour", "h"),
         ("-3 dollars and a half per hour", "-3.5 dollars per hour", "h"),
         ("5 dollars and a half\nper hour", "5.5 dollars\nper hour", "h"),
+        // The half on the next line is still the money's half, as it is
+        // with no rate after it.
+        ("5 dollars\nand a half per hour", "5.5 dollars\nper hour", "h"),
+        ("5 dollars\r\nand a half per hour", "5.5 dollars\r\nper hour", "h"),
+        ("5 dollars and\na half per hour", "5.5 dollars\nper hour", "h"),
+        ("5 dollars and a\nhalf per hour", "5.5 dollars\nper hour", "h"),
     ] {
         let want =
             (vec![(true, QueryComparisonOp::Eq, Some((decimal(twin), usd, Some(per.to_owned()))))], String::new());
@@ -106,8 +112,9 @@ fn a_rate_after_a_halved_money_amount_matches_its_twin_in_every_profile() {
 }
 
 /// A half after a rate, a half after an amount that is no whole count,
-/// a half on the next line and a half before another unit are unchanged:
-/// refused, or the half and the rate words left apart from the money.
+/// a half past a paragraph break and a half before another unit or a
+/// percent word are unchanged: refused, or the half and the rate words
+/// left apart from the money.
 #[test]
 fn neighbouring_forms_are_unchanged() {
     let analyzer = analyzer("en");
@@ -116,8 +123,11 @@ fn neighbouring_forms_are_unchanged() {
         ("5 dollars per hour and a half", 0, "5 dollars per hour half"),
         ("3.5 dollars and a half per hour", 0, "3.5 dollars half per hour"),
         ("5 million dollars and a half per hour", 0, "5 million dollars half per hour"),
-        ("5 dollars\nand a half per hour", 1, "half per hour"),
+        ("5 dollars\n\nand a half per hour", 1, "half per hour"),
+        ("5 dollars and\n\na half per hour", 1, "half per hour"),
+        ("5 dollars and a\n\nhalf per hour", 1, "half per hour"),
         ("3 dollars and a half liter per hour", 2, "per hour"),
+        ("5 dollars and a half percent per hour", 2, "per hour"),
     ] {
         let (got, free) = rows(&analyzer, query);
         if got.len() != want_filters || free != want_free {
@@ -167,6 +177,30 @@ fn a_temporal_reference_after_the_half_keeps_its_filter() {
         failures.push(format!(
             "en \"5 dollars and a half an hour since yesterday\": got {got:?}; want rate 5.5 USD/h plus temporal filter"
         ));
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A half before a percent word is half a percent, an amount of its own
+/// next to the money, as it is with no rate rule: the money keeps its
+/// whole count.
+#[test]
+fn a_half_before_a_percent_word_stays_with_the_percent() {
+    let usd = Currency::parse("USD").unwrap();
+    let analyzer = analyzer("en");
+    let mut failures = Vec::new();
+    for word in ["percent", "percents", "percentage", "percentages"] {
+        for half in ["a half", "half"] {
+            let query = format!("5 dollars and {half} {word}");
+            let (got, free) = rows(&analyzer, &query);
+            let want = [
+                ("5 dollars".to_owned(), QueryComparisonOp::Eq, Some(("5".to_owned(), usd, None))),
+                (format!("{half} {word}"), QueryComparisonOp::Eq, None),
+            ];
+            if got != want || !free.is_empty() {
+                failures.push(format!("en {query:?}: got {got:?}, free {free:?}; want {want:?}"));
+            }
+        }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
