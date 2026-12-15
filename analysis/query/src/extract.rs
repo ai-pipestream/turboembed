@@ -59,9 +59,6 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
 
     let entity_filters = extract_entities(doc, &filters);
     filters.extend(entity_filters);
-    // A refused mention has kept the other readings off its words; it gives
-    // no filter itself, so its words stay free text.
-    filters.retain(|f| !temporals::is_refused(f));
     business_ranges::remove_rejected_suffixes(doc, &mut filters);
 
     filters.sort_by_key(|f| (f.span.start, f.span.end));
