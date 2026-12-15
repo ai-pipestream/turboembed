@@ -75,9 +75,9 @@ pub(in crate::lang) fn suffix(v: &[Value], e: i64) -> Option<Value> {
 }
 
 /// A capital `T` after digits is a trillion, except the tonne of `5 T.
-/// metrica`.
-pub(in crate::lang) fn trillions(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
-    if before_metric(ctx) {
+/// metrica`, where `plural` is the language's plural of the word for metric.
+pub(in crate::lang) fn trillions(v: &[Value], ctx: &Ctx<'_>, plural: &str) -> Option<Value> {
+    if before_metric(ctx, plural) {
         return None;
     }
     suffix(v, 12)

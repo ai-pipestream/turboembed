@@ -108,3 +108,15 @@ fn a_capital_t_before_metric_is_no_trillion() {
         assert_eq!(found(grammar, "5 T de acero", Output::Number), ["5 T = 5000000000000"], "{lang}");
     }
 }
+
+#[test]
+fn another_languages_metric_plural_keeps_the_trillion() {
+    let grammars: [(&str, &dyn Grammar, &str); 3] =
+        [("es", &SPANISH_UNITS, "metriche"), ("it", &ITALIAN_UNITS, "métricas"), ("pt", &PORTUGUESE_UNITS, "metriche")];
+    for (lang, grammar, foreign) in grammars {
+        for text in [format!("5 T. {foreign}"), format!("5 T {foreign}")] {
+            assert_eq!(found(grammar, &text, Output::Quantity), Vec::<String>::new(), "{lang}: {text}");
+            assert_eq!(found(grammar, &text, Output::Number), ["5 T = 5000000000000"], "{lang}: {text}");
+        }
+    }
+}
