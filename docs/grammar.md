@@ -33,7 +33,9 @@ starts and ends on character boundaries a tokenizer may not cut at
 (`10k`, `twenty-one`, `4/5`). One pass cuts the text into lexemes:
 
 - a word: a run of alphabetic characters and marks, lowercased into one
-  buffer shared by the text's lexemes;
+  buffer shared by the text's lexemes; a mark at the start of the text
+  or after whitespace has no base character, and before a letter it is
+  punctuation instead, so `> \u{301}las` is `>`, the mark and a glued `las`;
 - a numeral: ASCII digits with separators, read by the numeral reader
   below; a dot or comma followed by digits after whitespace or at the
   start of the text opens one too (`.25`);
@@ -513,10 +515,11 @@ where they choose a reading:
   `end of tomorrow` is its last second, with second grain, so a query
   filter for it covers that one second (`TimeAnnotator` version 15).
 - `TimeAnnotator::with_inclusive_end_day` includes the final named day,
-  numbered week, calendar month or year. Query filters use the following
-  midnight as the exclusive end and measure the duration between the
-  numeric bounds. The TIMEX names the endpoints. For example, `monday to
-  friday` includes Friday and `from may to july` ends on August 1.
+  numbered week, calendar month, quarter, half or year. Query filters use
+  the following midnight as the exclusive end and measure the duration
+  between the numeric bounds. The TIMEX names the endpoints. For example,
+  `monday to friday` includes Friday, `from may to july` ends on August 1
+  and `from Q1 2020 to Q2 2020` ends on 2020-07-01.
   Explicit boundaries (`to the start of july`) and ranges stated as a
   duration keep their resolved bounds.
 - A relative period that is the upper bound of a query range takes in the
@@ -530,7 +533,14 @@ where they choose a reading:
   and ISO weeks from Monday, `from last week to next week` runs from
   2026-07-06 up to 2026-07-27 (Monday 07-06 through Sunday 07-26),
   `from july 1 to next week` ends on 07-27 and `from today to next month`
-  ends on 2026-09-01. As an open upper bound in a query, `until`, `till`,
+  ends on 2026-09-01. An upper period that already holds the start ends
+  the range with it, as its end edge would (`from today to the end of
+  this week`): `from today to this week` runs from 07-14 up to 07-20,
+  `from july 20 to Q3` up to 10-01, and `desde hoy hasta el próximo fin
+  de semana` up to 07-27. A period that ends by the start (`from today
+  to last week`) gives no range. Only the query reads this; the document
+  grammars keep their readings, and with no reference date nothing holds
+  the start. As an open upper bound in a query, `until`, `till`,
   `hasta` and `tot` before such a period include it too: `until next
   week`, `hasta la próxima semana` and `tot volgende week` end before
   07-27, and `until tomorrow` before 07-16. A lower bound stays at the
@@ -561,6 +571,13 @@ where they choose a reading:
   A move in hours, minutes or seconds is no day bound. In a Spanish
   query, a cue after `<número> <unidad>` moves that duration, so it does
   not split a range before it the way a cue after a day range does.
+- A counted range of whole days, weeks, months or years moved forward
+  from a day runs from the day the lower count lands on to the end of
+  the day the upper count lands on: `3 to 5 days from today`, `between 3
+  and 5 days after christmas`, `de 3 a 5 días después de hoy` and `entre
+  3 y 5 días a partir de hoy`. With today 2026-07-14, `3 to 5 days from
+  today` is 2026-07-17 to the end of 2026-07-19. Counts in hours, a
+  fraction or a lower count above the upper form no such range.
 - The end of a day reached by a move is that day's last second, with
   second grain: `end of 3 days from today`, `end of 2 weeks from
   today`, `end of the day 3 days from today` and `3 days from the end
@@ -816,6 +833,10 @@ readings of their own are Dutch:
   `rond 11 uur` keeps the approximate modifier and the hour from 11:00
   up to 12:00. The explicit direction in `na rond 11 uur` sets a strict
   lower bound at 11:00.
+  Each bound of `.. tot ..`, `van .. tot ..` and `tussen .. en ..` may
+  take `de` or `het` before a relative period: `van de vorige week tot de
+  volgende week` and `de vorige week tot de volgende week` are one range
+  each, as without the articles.
 
 Like the English and Spanish keeps, the Dutch context checks drop a
 candidate that spans a web-address chunk the lexer skipped, so
@@ -1031,6 +1052,8 @@ so `desde el mediodía hasta las 15` runs from noon to 15:00.
 Both bounds can name the hour unit.
 `De las 9 horas a las 14 horas`, `desde las 9 horas hasta las 14 horas`
 and `entre las 9 horas y las 14 horas` each give one five-hour range.
+`A partir de` opens a day range as `desde` does: `a partir de hoy hasta
+el viernes` runs from today to the end of Friday.
 In `pasó de las 9 horas a las 14 horas de espera`, the numbers measure
 waiting time and give two durations. A numbered day after `del` can stand
 alone or date a clock. In queries, `a las 6 del quince` names 06:00 on
