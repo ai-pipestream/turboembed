@@ -245,7 +245,7 @@ fn a_lower_head_leaves_a_working_day_span_alone() {
     let span = "3 business days starting tomorrow";
     let mut failures = Vec::new();
     for language in ["en", "es"] {
-        for head in ["more than", "at least"] {
+        for head in ["more than", "at least", "no less than", "not fewer than"] {
             let query = format!("{head} {span}");
             let want = (
                 span.to_owned(),
@@ -271,11 +271,131 @@ fn a_lower_head_leaves_a_working_day_span_alone() {
     )]);
 }
 
+/// A clock with no day (`5pm`, `noon`, `17:00`, `midnight`) opens a
+/// span on no day, so the end of that span is no point a bound can
+/// state. A lower head leaves the bare span alone, as before a whole
+/// count of working days, and stays in free text. An upper head is that
+/// span, as ever, and a clock on a day or `now` still takes the bound.
+#[test]
+fn a_lower_head_leaves_a_clock_only_span_alone() {
+    use QueryComparisonOp::{Gte, Range};
+    const HOUR: i64 = 3600;
+    let mut failures = Vec::new();
+    for language in ["en", "es"] {
+        for (head, span, start, end) in [
+            ("more than", "30 minutes starting 5pm", 17 * HOUR, 17 * HOUR + 1800),
+            ("at least", "30 minutes starting 5pm", 17 * HOUR, 17 * HOUR + 1800),
+            ("over", "2 hours starting 5pm", 17 * HOUR, 19 * HOUR),
+            ("no less than", "2 hours starting 5pm", 17 * HOUR, 19 * HOUR),
+            ("not less than", "2 hours starting 5pm", 17 * HOUR, 19 * HOUR),
+            ("no fewer than", "2 hours starting 5pm", 17 * HOUR, 19 * HOUR),
+            ("a minimum of", "2 hours starting 5pm", 17 * HOUR, 19 * HOUR),
+            ("more than", "2 hours starting noon", 12 * HOUR, 14 * HOUR),
+            ("more than", "2 hours beginning 5pm", 17 * HOUR, 19 * HOUR),
+            ("more than", "2 hours starting 17:00", 17 * HOUR, 19 * HOUR),
+            ("more than", "2 hours starting from 5pm", 17 * HOUR, 19 * HOUR),
+        ] {
+            let query = format!("{head} {span}");
+            let want = (span.to_owned(), span.to_owned(), Range, Some(start), Some(end), head.to_owned());
+            let got = row(language, &query);
+            if got != want {
+                failures.push(format!("{language} {query}:\n   got {got:?}\n  want {want:?}"));
+            }
+        }
+        for (query, start, end) in [
+            ("less than 30 minutes starting 5pm", 17 * HOUR, 17 * HOUR + 1800),
+            ("at most 2 hours starting noon", 12 * HOUR, 14 * HOUR),
+        ] {
+            let want = (query.to_owned(), query.to_owned(), Range, Some(start), Some(end), String::new());
+            let got = row(language, query);
+            if got != want {
+                failures.push(format!("{language} {query}:\n   got {got:?}\n  want {want:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    check(&[
+        (
+            "more than 2 hours starting tomorrow at 5pm",
+            "more than 2 hours starting tomorrow at 5pm",
+            Gte,
+            Some("2026-07-15T19:00"),
+            None,
+        ),
+        (
+            "more than 2 hours starting 5pm tomorrow",
+            "more than 2 hours starting 5pm tomorrow",
+            Gte,
+            Some("2026-07-15T19:00"),
+            None,
+        ),
+    ]);
+    // `now` names no day either, but it is the reference instant, which
+    // the length moves.
+    for language in ["en", "es"] {
+        let (surface, _, op, start, end, free) = row(language, "more than 2 hours starting now");
+        assert_eq!(
+            (surface.as_str(), op, start, end, free.as_str()),
+            ("more than 2 hours starting now", Gte, Some(local("2026-07-14T02:00")), None, ""),
+            "{language}"
+        );
+    }
+}
+
+/// A start that is itself moved or modified (`in 2 weeks`, `3 days ago`,
+/// `2 days after tomorrow`, `early July`) already holds a shift or a
+/// part of its period, which the length must not overwrite. A lower
+/// head declines it, so the length and the start read apart as they do
+/// with no head.
+#[test]
+fn a_lower_head_leaves_a_moved_or_modified_start_alone() {
+    use QueryComparisonOp::{Gt, Gte};
+    let mut failures = Vec::new();
+    for language in ["en", "es"] {
+        let analyzer = OnePassQueryAnalyzer::builder()
+            .with_default_language(language)
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        for (start, day) in [
+            ("starting in 2 weeks", "2026-07-28T00:00"),
+            ("starting 3 days ago", "2026-07-11T00:00"),
+            ("starting 2 days after tomorrow", "2026-07-17T00:00"),
+            ("starting early July", "2026-07-01T00:00"),
+        ] {
+            let query = format!("more than 3 days {start}");
+            let plan = analyzer.analyze(&query).unwrap();
+            let got: Vec<_> = plan
+                .filters
+                .iter()
+                .map(|f| {
+                    let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{language} {query}: {f:?}") };
+                    (f.surface.clone(), f.comparison, t.start_epoch_seconds, t.end_epoch_seconds)
+                })
+                .collect();
+            let want =
+                vec![("more than 3 days".to_owned(), Gt, None, None), (start.to_owned(), Gte, Some(local(day)), None)];
+            if got != want || !plan.free_text.is_empty() {
+                failures
+                    .push(format!("{language} {query}:\n   got {got:?}, free {:?}\n  want {want:?}", plan.free_text));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// A cue head cut off by a line break or a comma does not bind the span.
 #[test]
 fn a_separated_cue_head_leaves_the_span_alone() {
     for language in ["en", "es"] {
-        for query in ["at most\n3 days starting tomorrow", "at most, 3 days starting tomorrow"] {
+        for query in [
+            "at most\n3 days starting tomorrow",
+            "at most, 3 days starting tomorrow",
+            "at least\n3 days starting tomorrow",
+            "at\nleast 3 days starting tomorrow",
+            "at least, 3 days starting tomorrow",
+            "a minimum\nof 3 days starting tomorrow",
+        ] {
             let (surface, _, op, start, end, _) = row(language, query);
             assert_eq!(
                 (surface.as_str(), op, start, end),

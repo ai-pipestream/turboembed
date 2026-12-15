@@ -10,8 +10,10 @@
 //! states everywhere the span resolves except for a whole count of
 //! working days, whose span counts its start day when it is a weekday,
 //! so a lower head declines that count and the bare span keeps it. A
-//! month day without a year opens its span in the reference's year, so
-//! the end pins it there, as the span does.
+//! clock with no day (`more than 30 minutes starting 5pm`) has no end
+//! that resolves, so a lower head declines it too. A month day without
+//! a year opens its span in the reference's year, so the end pins it
+//! there, as the span does.
 
 use turbo_analysis_layers::{Modifier, Relation};
 
@@ -31,10 +33,11 @@ use super::b_for;
 /// plain point `v[last]`, as `more than 3 days after today` is past the
 /// moved day. A whole count of working days ends its span by counting
 /// the start day, which no shift of the start states, so the bound
-/// declines it and the bare span keeps the words. A month day without a
-/// year opens its span in the reference's year, so the end pins it
-/// there, as the span does (`more than 2 weeks starting May 20th` is on
-/// or after the June of this year the bare span ends in).
+/// declines it and the bare span keeps the words, as it does for a
+/// clock with no day. A month day without a year opens its span in the
+/// reference's year, so the end pins it there, as the span does (`more
+/// than 2 weeks starting May 20th` is on or after the June of this year
+/// the bare span ends in).
 fn lower_value(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let length = duration_of(c, &v[0])?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
@@ -42,6 +45,14 @@ fn lower_value(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     if matches!(length.parts(), [(Unit::BusinessDay | Unit::Weekday, n)] if n % MILLI == 0) {
+        return None;
+    }
+    // A clock with no day (`5pm`, `noon`) opens its span on no day, so
+    // a start moved by the length is no point that resolves. The bound
+    // declines it and the bare span keeps the words. `now` names no
+    // day either, but it is the reference instant, which the length
+    // moves.
+    if matches!(point.date, DateSpec::None) && point.time != TimeOfDay::Now {
         return None;
     }
     let date = match point.date {
@@ -54,9 +65,25 @@ fn lower_value(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit(c, TimeValue::Point { point: end, modifier: Modifier::relation(Relation::Since), clip: false })
 }
 
+/// Whether the upper head of `n` words that opens the match is the tail
+/// of a longer cue-table head: `less than` in `no less than`, `fewer
+/// than` in `not fewer than`. The longer head is the one written, and
+/// it is a lower head, so where it declines the span (a whole count of
+/// working days, a clock with no day) its tail does not bind in its
+/// place and the bare span keeps the words.
+fn tail_of_longer_head(c: &Ctx<'_>, n: usize) -> bool {
+    n < 3 && c.start > 0 && cue_at(c, c.start - 1, n + 1).is_some()
+}
+
 /// `more than 3 days starting tomorrow`: on or after the end of the span.
 pub(in crate::lang) fn b_more_starting(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     lower_value(v, c)
+}
+
+/// `less than 3 days starting tomorrow`: the span itself.
+pub(in crate::lang) fn b_less_starting(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    (!tail_of_longer_head(c, 2)).then_some(())?;
+    b_for(v, c)
 }
 
 /// A lower cue-table head of `n` words before the span: `at least 3 days
@@ -75,6 +102,7 @@ pub(in crate::lang) fn b_upper_starting(v: &[Value], c: &Ctx<'_>, n: usize) -> O
     horizontal_gaps(c, c.start).then_some(())?;
     let cue = cue_at(c, c.start, n)?;
     matches!(cue, ComparisonCue::Lt | ComparisonCue::Lte).then_some(())?;
+    (!tail_of_longer_head(c, n)).then_some(())?;
     b_for(v, c)
 }
 

@@ -46,5 +46,5 @@ mod rules;
 pub(super) use rules::RULES;
 
 mod starting;
-use starting::b_more_starting;
 pub(super) use starting::{HEAD_LOWER, HEAD_UPPER};
+use starting::{b_less_starting, b_more_starting};

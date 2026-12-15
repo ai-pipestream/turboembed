@@ -207,13 +207,13 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         "range_less_starting",
         RANGE,
         &[word("less"), word("than"), node(DUR), word("starting"), opt_word("from"), opt_word("on"), node(DPOINT)],
-        b_for,
+        b_less_starting,
     ),
     rr(
         "range_less_beginning",
         RANGE,
         &[word("less"), word("than"), node(DUR), word("beginning"), opt_word("on"), node(DPOINT)],
-        b_for,
+        b_less_starting,
     ),
     rr(
         "moded_more_starting",

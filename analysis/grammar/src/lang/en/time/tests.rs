@@ -253,6 +253,14 @@ fn ranges() {
         one("at least 2 weeks starting next month"),
         "at least 2 weeks starting next month|daterange|2016-12-15|since"
     );
+    // A clock with no day has no end a lower head can state, and the
+    // tail of a declined head is no head: the bare span keeps the words.
+    assert_eq!(one("more than 30 minutes starting 5pm"), "30 minutes starting 5pm|timerange|(T17,T17:30:00,PT30M)|");
+    assert_eq!(one("no less than 2 hours starting noon"), "2 hours starting noon|timerange|(T12,T14:00:00,PT2H)|");
+    assert_eq!(
+        one("orders no more than 3 days starting tomorrow"),
+        "no more than 3 days starting tomorrow|daterange|(2016-11-08,2016-11-11,P3D)|"
+    );
     assert_eq!(one("from 9 for 2.5 hrs"), "from 9 for 2.5 hrs|timerange|(T09,T11:30:00,PT2H30M)|");
     assert_eq!(one("the course will last two hours"), "two hours|duration|PT2H|");
 }
