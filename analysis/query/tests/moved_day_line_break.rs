@@ -60,6 +60,24 @@ const QUERIES: &[&str] = &[
     "1,5 weken na\nvandaag",
     "een maand en een half\nna vandaag",
     "foo\nna vandaag",
+    "1\n3/2 days",
+    "1\r\n3/2 days",
+    "less than 1\n3/2 days",
+    "1\n3/2 weeks after today",
+    "1\n3/2 días",
+    "1\n3/2 maanden",
+    "1\n3/2 hours",
+    "2 days\nand 1.5 months after today",
+    "2 days and\n1.5 months after today",
+    "1 month and\n½ years after today",
+    "We liggen 1,5 week voor\nMorgen beginnen we.",
+    "1.5 weeks after the day\nafter tomorrow",
+    "1,5 week na\nde maandag",
+    "1.5 business\ndays after today",
+    "1,5 días\nhábiles después de hoy",
+    "½\nmonths after today",
+    "1½\nmonths after today",
+    "in 1 month\nand a half",
 ];
 
 /// Each query reads as its twin with the line break as a space, in every
@@ -120,5 +138,31 @@ fn a_paragraph_break_ends_the_move() {
             }
         }
     }
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}
+
+/// A refused phrase that starts a new paragraph reads nothing, as it does
+/// alone: the words before the paragraph break are no part of it, neither
+/// a comparison (`less than`) nor a word before a vulgar fraction.
+#[test]
+fn a_refused_phrase_after_a_paragraph_break_reads_nothing() {
+    let cases = [
+        ("en", "hello\n\n½ months after today"),
+        ("en", "1\n\n½ months after today"),
+        ("en", "hello\n\n½\nmonths\nafter\ntoday"),
+        ("en", "less than\n\n1.5 months after today"),
+        ("en", "less than\n\n1.5 weeks after today"),
+        ("en", "less\n\nthan 1.5 months after today"),
+        ("nl", "minder dan\n\n1,5 week na vandaag"),
+        ("nl", "hallo\n\n½ maand na vandaag"),
+    ];
+    let failures: Vec<String> = cases
+        .iter()
+        .filter_map(|(language, query)| {
+            let (filters, free) = reading(&analyzer(language), query);
+            (!filters.is_empty())
+                .then(|| format!("{language} {query:?}: got {filters:?}, free {free:?}; want no filter"))
+        })
+        .collect();
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
 }
