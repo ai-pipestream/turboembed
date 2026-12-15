@@ -8,7 +8,7 @@
 mod tail;
 
 use crate::lang_model::{is_despues, is_es_number_word, with_lowercase};
-pub(crate) use tail::{extend_clock_head, extend_clock_tail};
+pub(crate) use tail::{extend_clock_tail, finish_head};
 
 fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a str {
     text.get(starts[k] as usize..ends[k] as usize).unwrap_or_default()
