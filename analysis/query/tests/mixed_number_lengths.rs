@@ -401,3 +401,30 @@ fn a_separate_duration_or_quantity_keeps_its_filter() {
         }
     }
 }
+
+#[test]
+fn a_date_or_clock_cannot_supply_the_whole_part_of_a_fraction() {
+    let analyzer = analyzer("en");
+    for prior in ["2026-07-01", "12:30", "07/01", "2026-07-01,"] {
+        for duration in ["1/2 hour ago", "1/2 hour"] {
+            let query = format!("{prior} {duration}");
+            let plan = analyzer.analyze(&query).unwrap();
+            let [date, length] = plan.filters.as_slice() else { panic!("{query}: {:?}", rows(&analyzer, &query)) };
+            assert_eq!(date.surface, prior.trim_end_matches(','));
+            assert_eq!(length.surface, duration);
+            assert!(plan.free_text.is_empty());
+            let StructuredFilterPayload::Temporal(t) = &length.payload else { panic!("{query}") };
+            if duration.ends_with("ago") {
+                assert_eq!(t.start_epoch_seconds, Some(local("2026-07-13T23:30")));
+                assert_eq!(t.end_epoch_seconds, Some(local("2026-07-14T00:30")));
+            } else {
+                assert_eq!(t.duration_ms, Some(1_800_000));
+            }
+        }
+    }
+    for duration in ["1/2 months ago", "1 3/2 hours ago"] {
+        let query = format!("2026-07-01 {duration}");
+        assert_eq!(rows(&analyzer, &query).0, rows(&analyzer, "2026-07-01").0);
+    }
+    check_refused(&["en", "es"], &[("1 3/2 hours ago", "hours", "")]);
+}
