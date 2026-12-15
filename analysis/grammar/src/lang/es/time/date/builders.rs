@@ -271,9 +271,9 @@ pub(super) fn b_nth_part_the_year(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// without the article. Before `de` or `del` a quarter is part of what
 /// follows, which longer rules read.
 pub(super) fn b_nth_part_alone(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if term(&v[1]).0 == words::unit(words::MONTH_U, 3)
-        && c.after().is_some_and(|a| matches!(c.word(a), "de" | "del"))
-    {
+    let quarter = term(&v[1]).0 == words::unit(words::MONTH_U, 3);
+    let continues = c.after().is_some_and(|a| matches!(c.word(a), "de" | "del"));
+    if quarter && continues {
         return None;
     }
     b_nth_part_the_year(v, c)
