@@ -16,7 +16,10 @@
 //! with a half after its unit before `ago` or `geleden` (`1 week and a
 //! half ago`, `1 week en een half geleden`) is refused the same way:
 //! the half reads with the length, so neither the length before it nor a
-//! bare `ago` after it reads alone.
+//! bare `ago` after it reads alone. Every part of a longer length is
+//! refused with it (`1 maand en 1 week en een half geleden`), and a
+//! quantity with such a tail is dropped whatever its unit (`1 hour, and
+//! a half ago`), as the time pass refuses the length of any unit.
 
 use turbo_analysis::{Document, Span};
 use turbo_analysis_layers::{Portion, TimeGrain, TimeKind};
@@ -382,6 +385,15 @@ fn fractional_length_before(src: &str, toks: &[Span], last: usize, clock: bool, 
 /// that a half tail may follow on one line: `1 week` in `1 week en een
 /// half geleden`, `een week` there.
 fn may_precede_tail(src: &str, filter: &QueryFilter) -> bool {
+    may_precede_tail_unit(src, filter, is_day_unit)
+}
+
+/// Whether the filter is a length of `unit` that a half tail may follow
+/// on one line. The quantity pass takes any time unit: the time pass
+/// refuses a half-tailed length of any unit before `ago`, so a clock
+/// quantity with such a tail (`1 hour` in `1 hour, and a half ago`) is
+/// dropped with the day units.
+fn may_precede_tail_unit(src: &str, filter: &QueryFilter, unit: fn(&str) -> bool) -> bool {
     let length = match &filter.kind {
         FilterKind::Temporal(t) => t.kind == TimeKind::Duration,
         FilterKind::Quantity(_) => true,
@@ -391,7 +403,7 @@ fn may_precede_tail(src: &str, filter: &QueryFilter) -> bool {
         return false;
     }
     let last = filter.surface.rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-    if !with_lowercase(last, is_day_unit) {
+    if !with_lowercase(last, unit) {
         return false;
     }
     let after = src[filter.span.end as usize..].trim_start_matches(|c: char| {
@@ -401,14 +413,49 @@ fn may_precede_tail(src: &str, filter: &QueryFilter) -> bool {
     with_lowercase(word, |w| matches!(w, "en" | "and" | "y"))
 }
 
+/// The last unit of a length whose parts join forward from `unit` with
+/// `en`, `and` or `y`: `week` in `1 maand en 1 week en een half
+/// geleden`. Each hopped part carries its own amount starting after the
+/// join, as [`fractional_length_before`] asks from the other end, and no
+/// joining word stands between the join and that amount; a part without
+/// one ends the walk, so only one clean length is crossed.
+fn last_joined_unit(src: &str, toks: &[Span], unit: usize) -> usize {
+    let word = |k: usize| &src[toks[k].range()];
+    let mut last = unit;
+    while let Some(join) = last.checked_add(1).filter(|&join| {
+        join + 1 < toks.len() && with_lowercase(word(join), is_joining_word) && joins_parts(src, toks, join)
+    }) {
+        let mut part = None;
+        for v in (join + 1..toks.len()).take(MAX_PART_WORDS + 3) {
+            if !with_lowercase(word(v), is_unit) {
+                continue;
+            }
+            let clean = amount_before(src, toks, v).is_some_and(|a| {
+                a.first > join && !(join + 1..a.first).any(|k| with_lowercase(word(k), is_joining_word))
+            });
+            if clean {
+                part = Some(v);
+                break;
+            }
+        }
+        let Some(part) = part else { break };
+        last = part;
+    }
+    last
+}
+
 /// The end of `ago` or `geleden` after a half tail that follows the
-/// day-unit length ending at `end` on one line, if any: `1 week` in `1
-/// week en een half geleden`.
+/// length ending at `end` on one line, if any: `1 week` in `1 week en
+/// een half geleden`, `1 maand` in `1 maand en 1 week en een half
+/// geleden`. The unit may be a clock unit: the time pass refuses a
+/// half-tailed length of any unit before `ago`, so the quantity pass
+/// drops the clock lengths with the day units.
 fn postposed_after_tail(src: &str, toks: &[Span], end: u32) -> Option<u32> {
     let unit = toks.partition_point(|t| t.end <= end).checked_sub(1)?;
-    if toks[unit].end != end || !with_lowercase(&src[toks[unit].range()], is_day_unit) {
+    if toks[unit].end != end || !with_lowercase(&src[toks[unit].range()], is_unit) {
         return None;
     }
+    let unit = last_joined_unit(src, toks, unit);
     let post = tail_after(src, toks, unit)?;
     let post_span = toks.get(post)?;
     // The tail joins the postposed word only on one line.
@@ -448,12 +495,12 @@ pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>
 }
 
 /// Drops a quantity length that a half tail and `ago` or `geleden`
-/// follow on one line: `een week` in `een week en een half geleden`.
-/// The time grammar refuses the whole phrase, so the quantity must not
-/// read its first length alone.
+/// follow on one line: `een week` in `een week en een half geleden`,
+/// `1 hour` in `1 hour, and a half ago`. The time grammar refuses the
+/// whole phrase, so the quantity must not read its first length alone.
 pub(super) fn drop_tailed_quantities(doc: &Document, filters: &mut Vec<QueryFilter>) {
     let src = doc.source();
-    if !filters.iter().any(|f| may_precede_tail(src, f)) {
+    if !filters.iter().any(|f| may_precede_tail_unit(src, f, is_unit)) {
         return;
     }
     let toks = source_word_spans(doc);

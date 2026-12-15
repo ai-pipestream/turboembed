@@ -1,9 +1,10 @@
 //! The written amount of a length just before its unit, read on the
 //! source words and the text between them: `3`, `1.5`, `0,001`, an
-//! article (`a`, `an`), a fraction `1/2`, a mixed number `1 1/2`, a
-//! vulgar fraction `½` or `1½`, `1 and a half` and `1 y medio`. The
-//! word spans skip the slash and the vulgar fraction, so they are read
-//! from the text between two words.
+//! article (`a`, `an`), a number word (`two`, `dos`, `twee`), a
+//! fraction `1/2`, a mixed number `1 1/2`, a vulgar fraction `½` or
+//! `1½`, `1 and a half` and `1 y medio`. The word spans skip the slash
+//! and the vulgar fraction, so they are read from the text between two
+//! words.
 //!
 //! A time or quantity filter that starts inside such an amount reads only its
 //! last part as the length: `2 months ago` in `1 1/2 months ago`, `3/2
@@ -48,6 +49,26 @@ fn is_vulgar(c: char) -> bool {
 
 fn is_inline_space(c: char) -> bool {
     c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32)
+}
+
+/// A cardinal number word in English or Dutch: `two`, `twee`. Spanish
+/// reuses the language model's list. Only single words read here, so
+/// `treinta y uno` stays out, and ordinals stay out too: `second` is a
+/// clock unit, not an amount.
+#[rustfmt::skip]
+fn is_number_word(lower: &str) -> bool {
+    crate::lang_model::is_es_number_word(lower)
+        || matches!(
+            lower,
+            "zero" | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine"
+                | "ten" | "eleven" | "twelve" | "thirteen" | "fourteen" | "fifteen" | "sixteen"
+                | "seventeen" | "eighteen" | "nineteen" | "twenty" | "thirty" | "forty" | "fifty"
+                | "sixty" | "seventy" | "eighty" | "ninety" | "hundred"
+                | "nul" | "een" | "twee" | "drie" | "vier" | "vijf" | "zes" | "zeven" | "acht"
+                | "negen" | "tien" | "elf" | "twaalf" | "dertien" | "veertien" | "vijftien"
+                | "zestien" | "zeventien" | "achttien" | "negentien" | "twintig" | "dertig"
+                | "veertig" | "vijftig" | "zestig" | "zeventig" | "tachtig" | "negentig" | "honderd"
+        )
 }
 
 /// The tokenizer skips the fraction in `½ hours`. Include it when the
@@ -111,6 +132,9 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
         return Some(Amount { start: toks[first].start, first, fraction: true });
     }
     if is(p, |w| matches!(w, "a" | "an")) {
+        return Some(plain);
+    }
+    if is(p, is_number_word) {
         return Some(plain);
     }
     is_number(word(p)).then_some(plain)

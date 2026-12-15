@@ -135,6 +135,65 @@ fn a_half_tail_before_ago_is_refused() {
 }
 
 #[test]
+fn a_tailed_clock_length_before_ago_is_refused() {
+    check_refused(
+        &["es", "nl"],
+        &[
+            ("1 hour, and a half ago", "hour", "ago"),
+            ("1 hour - and a half ago", "hour", "ago"),
+            ("1 hour y media ago", "hour", "ago"),
+            ("an hour, and a half ago", "hour", "ago"),
+        ],
+    );
+}
+
+#[test]
+fn a_longer_tailed_length_is_refused_whole() {
+    check_refused(
+        &LANGUAGES,
+        &[
+            ("1 maand en 1 week en een half geleden", "maand", "geleden"),
+            ("1 jaar en 1 maand en een half geleden", "jaar", "geleden"),
+            ("2 weken en 1 dag en een half geleden", "weken", "geleden"),
+        ],
+    );
+    check_like_decimal(
+        &LANGUAGES,
+        &["{} geleden"],
+        &[
+            ("1 maand en 1 week en een half", "1 maand en 1,5 weken"),
+            ("1 jaar en 1 maand en een half", "1 jaar en 1,5 maand"),
+            ("2 weken en 1 dag en een half", "2 weken en 1,5 dag"),
+        ],
+    );
+}
+
+#[test]
+fn a_spelled_tailed_length_is_refused() {
+    check_refused(
+        &LANGUAGES,
+        &[
+            ("two weeks and a half ago", "weeks", "ago"),
+            ("two days and a half ago", "days", "ago"),
+            ("three months and a half ago", "months", "ago"),
+            ("one week and a half ago", "week", "ago"),
+            ("dos semanas and a half ago", "semanas", "ago"),
+            ("twee weken and a half ago", "weken", "ago"),
+            ("een week and a half ago", "week", "ago"),
+        ],
+    );
+    check_like_decimal(
+        &LANGUAGES,
+        &["{} ago"],
+        &[
+            ("two weeks and a half", "2 weeks and a half"),
+            ("two days and a half", "2 days and a half"),
+            ("three months and a half", "3 months and a half"),
+        ],
+    );
+}
+
+#[test]
 fn a_half_tail_reads_as_its_decimal_twin() {
     check_like_decimal(
         &LANGUAGES,
@@ -156,16 +215,111 @@ fn a_half_tail_reads_as_its_decimal_twin() {
     check_like_decimal(&LANGUAGES, &["less than {} ago"], &[("1 week and a half", "1.5 weeks")]);
 }
 
+/// A tail split by a line or sentence break is no half of the length:
+/// the length before it keeps its duration, and a bare `ago` after it
+/// keeps its August reading.
+#[test]
+fn a_broken_tail_keeps_the_length_before_it() {
+    use QueryComparisonOp::{Eq, Range};
+    let length = |s: &str| (s.to_owned(), Eq, None, None);
+    let august = || ("ago".to_owned(), Range, Some(local("2026-08-01T00:00")), Some(local("2026-09-01T00:00")));
+    check_filters_and_free(
+        &["en"],
+        &[
+            ("1 week en\neen half geleden", vec![length("1 week")], "en een half geleden"),
+            ("1 week en een\nhalf geleden", vec![length("1 week")], "en een half geleden"),
+            ("1 week y\nmedia geleden", vec![length("1 week")], "y media geleden"),
+            ("1 week en een. Half geleden", vec![length("1 week")], "en een Half geleden"),
+            ("1 week and. A half ago", vec![length("1 week")], "half ago"),
+            ("1 week and a. Half ago", vec![length("1 week")], "Half ago"),
+            ("1 week y: media ago", vec![length("1 week")], "y media ago"),
+            ("1 week. And a half ago", vec![length("1 week")], "half ago"),
+            ("1 week; and a half ago", vec![length("1 week")], "half ago"),
+            ("1 week: y media ago", vec![length("1 week")], "y media ago"),
+        ],
+    );
+    check_filters_and_free(
+        &["es"],
+        &[
+            ("1 week en\neen half geleden", vec![length("1 week")], "een half geleden"),
+            ("1 week en een\nhalf geleden", vec![length("1 week")], "een half geleden"),
+            ("1 week y\nmedia geleden", vec![length("1 week")], "media geleden"),
+            ("1 week en een. Half geleden", vec![length("1 week")], "een Half geleden"),
+            ("1 week and. A half ago", vec![length("1 week"), august()], "and half"),
+            ("1 week and a. Half ago", vec![length("1 week"), august()], "and Half"),
+            ("1 week y: media ago", vec![length("1 week"), august()], "media"),
+            ("1 week. And a half ago", vec![length("1 week"), august()], "And half"),
+            ("1 week; and a half ago", vec![length("1 week"), august()], "and half"),
+            ("1 week: y media ago", vec![length("1 week"), august()], "media"),
+        ],
+    );
+    check_filters_and_free(
+        &["nl"],
+        &[
+            ("1 week en\neen half geleden", vec![length("1 week")], "half geleden"),
+            ("1 week en een\nhalf geleden", vec![length("1 week")], "half geleden"),
+            ("1 week y\nmedia geleden", vec![length("1 week")], "y media geleden"),
+            ("1 week en een. Half geleden", vec![length("1 week")], "Half geleden"),
+            ("1 week and. A half ago", vec![length("1 week"), august()], "and A half"),
+            ("1 week and a. Half ago", vec![length("1 week"), august()], "and a Half"),
+            ("1 week y: media ago", vec![length("1 week"), august()], "y media"),
+            ("1 week. And a half ago", vec![length("1 week"), august()], "And a half"),
+            ("1 week; and a half ago", vec![length("1 week"), august()], "and a half"),
+            ("1 week: y media ago", vec![length("1 week"), august()], "y media"),
+        ],
+    );
+}
+
+/// `een` reads after `en` only, and `a` after `and` only: a tail that
+/// mixes them is no half of the length, so the length before it keeps
+/// its duration.
+#[test]
+fn a_mismatched_tail_keeps_the_length_before_it() {
+    use QueryComparisonOp::{Eq, Range};
+    let length = |s: &str| (s.to_owned(), Eq, None, None);
+    let august = || ("ago".to_owned(), Range, Some(local("2026-08-01T00:00")), Some(local("2026-09-01T00:00")));
+    check_filters_and_free(
+        &["en"],
+        &[
+            ("1 week and een half geleden", vec![length("1 week")], "een half geleden"),
+            ("1 week en a half geleden", vec![length("1 week")], "en half geleden"),
+            ("1 week and een half ago", vec![length("1 week")], "een half ago"),
+            ("1 week en a half ago", vec![length("1 week")], "en half ago"),
+        ],
+    );
+    check_filters_and_free(
+        &["es"],
+        &[
+            ("1 week and een half geleden", vec![length("1 week")], "and een half geleden"),
+            ("1 week en a half geleden", vec![length("1 week")], "half geleden"),
+            ("1 week and een half ago", vec![length("1 week"), august()], "and een half"),
+            ("1 week en a half ago", vec![length("1 week"), august()], "half"),
+        ],
+    );
+    check_filters_and_free(
+        &["nl"],
+        &[
+            ("1 week and een half geleden", vec![length("1 week")], "and half geleden"),
+            ("1 week en a half geleden", vec![length("1 week")], "a half geleden"),
+            ("1 week and een half ago", vec![length("1 week"), august()], "and half"),
+            ("1 week en a half ago", vec![length("1 week"), august()], "a half"),
+        ],
+    );
+}
+
 /// A whole length before `geleden` still moves the day or reads alone,
 /// a length with no `geleden` or `ago` after its half still reads as a
 /// duration or a quantity, a length on the line before `geleden` stays a
 /// length, and a clock half length still moves the reference time. A
 /// length with its half inside the duration before `geleden`, and a
-/// quantity with a half before another relation, are unchanged too.
+/// quantity with a half before another relation, are unchanged too, as
+/// is a duration that already holds the half before `ago` and a clock
+/// length whose tail stands before `geleden` or has no anchor.
 #[test]
 fn neighbouring_forms_keep_their_filters() {
     use QueryComparisonOp::{Eq, Range};
     let length = |s: &str| (s.to_owned(), Eq, None, None);
+    let august = || ("ago".to_owned(), Range, Some(local("2026-08-01T00:00")), Some(local("2026-09-01T00:00")));
     check_filters_and_free(
         &["nl"],
         &[
@@ -209,6 +363,8 @@ fn neighbouring_forms_keep_their_filters() {
                 "",
             ),
             ("3 meter en een half", vec![("3 meter (not temporal)".into(), Eq, None, None)], "half"),
+            ("1 semana y media ago", vec![length("1 semana y media"), august()], ""),
+            ("1 hour, and a half geleden", vec![length("1 hour")], "and a half geleden"),
         ],
     );
     check_filters_and_free(
@@ -218,6 +374,10 @@ fn neighbouring_forms_keep_their_filters() {
             ("1,5 week geleden", vec![length("1,5 week")], "geleden"),
             ("a week and a half", vec![length("a week and a half")], ""),
             ("3 meter en een half", vec![("3 meter (not temporal)".into(), Eq, None, None)], "en een half"),
+            ("1 semana y media ago", vec![length("1 semana y media")], "ago"),
+            ("1 hour, and a half ago", vec![length("1 hour")], "half ago"),
+            ("an hour, and a half ago", vec![length("an hour")], "half ago"),
+            ("1 hour, and a half geleden", vec![length("1 hour")], "half geleden"),
         ],
     );
     check_filters_and_free(
@@ -226,6 +386,8 @@ fn neighbouring_forms_keep_their_filters() {
             ("1 week geleden", vec![length("1 week")], "geleden"),
             ("1,5 week geleden", vec![length("1,5 week")], "geleden"),
             ("3 meter en een half", vec![("3 meter (not temporal)".into(), Eq, None, None)], "een half"),
+            ("1 semana y media ago", vec![length("1 semana y media"), august()], ""),
+            ("1 hour, and a half geleden", vec![length("1 hour")], "and half geleden"),
         ],
     );
 }

@@ -443,6 +443,12 @@ where they choose a reading:
   geleden`): the grammar moves neither a day nor the reference time by
   it, so the whole phrase stays free text, with no duration or quantity
   read from the length before the half and no month read from `ago`.
+  Every part of a longer length is refused with it (`1 maand en 1 week
+  en een half geleden`), a spelled amount refuses like its digits (`two
+  weeks and a half ago`), and a clock length with such a tail reads no
+  quantity (`1 hour, and a half ago`). A tail split by a line or sentence
+  break, or one that mixes `een` with `and` or `a` with `en`, is no half
+  of the length, so the length before it still reads.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
