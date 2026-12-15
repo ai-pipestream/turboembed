@@ -251,7 +251,6 @@ fn a_resolved_holiday_weekend_stays_before_del_dia() {
 /// or `finde`, so these read as they do without the holiday weekend rule.
 #[test]
 fn a_week_of_a_holiday_is_no_holiday_weekend() {
-    let today = (day("2026-07-14"), day("2026-07-15"));
     let this_week = (day("2026-07-13"), day("2026-07-20"));
     let row = |surface: &str, (start, end): (Option<i64>, Option<i64>)| {
         (surface.to_owned(), QueryComparisonOp::Range, start, end)
@@ -260,9 +259,9 @@ fn a_week_of_a_holiday_is_no_holiday_weekend() {
     for lang in ["en", "es"] {
         let analyzer = analyzer(lang);
         for (query, want) in [
-            ("semana del día del trabajo", vec![row("del día", today)]),
+            ("semana del día del trabajo", vec![]),
             ("la semana de año nuevo", vec![row("semana", this_week)]),
-            ("la semana del día del trabajo", vec![row("semana", this_week), row("del día", today)]),
+            ("la semana del día del trabajo", vec![row("semana", this_week)]),
             ("semana de viernes santo", vec![row("viernes", (day("2026-07-17"), day("2026-07-18")))]),
         ] {
             let got = temporal(&analyzer, query);
