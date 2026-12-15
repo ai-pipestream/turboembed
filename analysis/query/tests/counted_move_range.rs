@@ -80,6 +80,28 @@ fn a_counted_move_is_the_days_from_the_lower_to_the_upper_count() {
     ]);
 }
 
+/// A yearless named date takes its own upcoming occurrence, the one the
+/// single move reads, not the reference year judged by the landed start:
+/// `5 days after december 30` is 2027-01-04, so the counted range runs
+/// 2027-01-02 to 2027-01-05, and a past-occurring date like july 10 rolls
+/// to 2027 the same way.
+#[test]
+fn a_counted_move_from_a_yearless_named_date_uses_its_own_occurrence() {
+    check(&[
+        ("3 to 5 days after december 30", "2027-01-02", "2027-01-05"),
+        ("3 to 5 days from december 30", "2027-01-02", "2027-01-05"),
+        ("3 to 5 days after january 10", "2027-01-13", "2027-01-16"),
+        ("between 3 and 5 days after january 10", "2027-01-13", "2027-01-16"),
+        ("3 to 5 days after february 28", "2027-03-03", "2027-03-06"),
+        ("1 to 2 months after december 30", "2027-01-30", "2027-03-01"),
+        ("3 to 5 days after july 10", "2027-07-13", "2027-07-16"),
+        // An explicit year stays at its date, the control for the roll.
+        ("3 to 5 days after december 30 2026", "2027-01-02", "2027-01-05"),
+        ("de 3 a 5 días después del 30 de diciembre", "2027-01-02", "2027-01-05"),
+        ("de 3 a 5 días después del 10 de enero", "2027-01-13", "2027-01-16"),
+    ]);
+}
+
 /// Words around the range stay free text, and the counts stay in it.
 #[test]
 fn words_around_the_range_stay_free_text() {

@@ -176,10 +176,10 @@ pub(in crate::lang) fn b_month_days(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 /// `3 to 5 days from today`, `de 3 a 5 días después de hoy`: the days
 /// from the day the lower count moves to to the day the upper count moves
-/// to, each count in the one unit, from a plain day. Whole counts in
-/// days, weeks, months or years only, the lower not above the upper: a
-/// count in hours (#4002), a fraction or a reversed pair names no range
-/// here.
+/// to, each count in the one unit, from a plain day. Whole counts only,
+/// never a length with a clock part: a count in hours, a fraction or a
+/// reversed pair names no range here. Yearless named dates take their own
+/// upcoming occurrence, as the single move reads them.
 pub(in crate::lang) fn counted_move(
     c: &Ctx<'_>,
     lower: &Value,
