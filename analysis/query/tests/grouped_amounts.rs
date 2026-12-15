@@ -108,3 +108,46 @@ fn a_dot_that_groups_nothing_stays_a_decimal() {
         ("en", "1.5 dollars", "1.5", "USD", None),
     ]);
 }
+
+/// A dot after a head that starts with a zero groups nothing: `0.683` is
+/// the fraction in `es` and `nl`, as their unit grammars read it before a
+/// rate, never 683.
+#[test]
+fn a_dot_after_a_zero_head_is_a_decimal_in_es_and_nl() {
+    check(&[
+        ("es", "0.683 euros", "0.683", "EUR", None),
+        ("es", "00.683 euros", "0.683", "EUR", None),
+        ("es", "01.200 euros", "1.200", "EUR", None),
+        ("es", "0.000 euros", "0.000", "EUR", None),
+        ("es", "$0.683", "0.683", "USD", None),
+        ("es", "€0.683", "0.683", "EUR", None),
+        ("es", "0.683 EUR", "0.683", "EUR", None),
+        ("es", "EUR 0.683", "0.683", "EUR", None),
+        ("es", "0.683 dollars", "0.683", "USD", None),
+        ("es", "0.683 kg", "0.683", "kg", None),
+        ("es", "01.200 kg", "1.200", "kg", None),
+        ("nl", "0.683 euro", "0.683", "EUR", None),
+        ("nl", "01.200 euro", "1.200", "EUR", None),
+        ("nl", "0.683 kg", "0.683", "kg", None),
+        // The plain amount and the rate agree, and so does a currency
+        // only the unit grammar names.
+        ("es", "0.683 euros por hora", "0.683", "EUR", Some("h")),
+        ("nl", "0.683 euro per uur", "0.683", "EUR", Some("h")),
+        ("es", "0.683 dólares", "0.683", "USD", None),
+        // A head that starts with another digit groups as before, and a
+        // comma after a zero is the decimal mark.
+        ("es", "10.683 euros", "10683", "EUR", None),
+        ("es", "100.200 euros", "100200", "EUR", None),
+        ("es", "0,683 euros", "0.683", "EUR", None),
+        ("nl", "0,5 kg", "0.5", "kg", None),
+    ]);
+    // Beside a grouped amount each numeral keeps its own reading.
+    let (both, free) = rows("es", "0.683 euros y 1.200 dólares");
+    let amounts: Vec<_> = both.into_iter().filter_map(|row| row.2).map(|(amount, unit, _)| (amount, unit)).collect();
+    assert_eq!(amounts, [("0.683".to_owned(), "EUR".to_owned()), ("1200".to_owned(), "USD".to_owned())]);
+    assert_eq!(free, "");
+    // A zero head before two separators is no number in either notation.
+    for query in ["0.683.000 euros", "0.683,50 euros"] {
+        assert_eq!(rows("es", query), (Vec::new(), query.to_owned()), "{query}");
+    }
+}
