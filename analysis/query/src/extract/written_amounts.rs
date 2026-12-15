@@ -85,11 +85,15 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
     let word = |k: usize| &src[toks[k].range()];
     let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(word(k), f);
+    // A number right after `$` is a price, which the time window never
+    // takes: it is no whole part of the fraction after it (`$5 1/2 hour
+    // ago`, `$5 ½ hour ago`).
+    let priced = |k: usize| src[..toks[k].start as usize].ends_with('$');
     let prev = unit.checked_sub(1);
     let tail_start = prev.map_or(0, |p| toks[p].end as usize);
     let tail = &src[tail_start..toks[unit].start as usize];
     if let Some(at) = vulgar_before(tail) {
-        let whole = prev.filter(|&p| is_whole(word(p)) && tail[..at].chars().all(is_inline_space));
+        let whole = prev.filter(|&p| is_whole(word(p)) && !priced(p) && tail[..at].chars().all(is_inline_space));
         return Some(match whole {
             Some(p) => Amount { start: toks[p].start, first: p, fraction: true },
             None => Amount { start: u32::try_from(tail_start + at).ok()?, first: unit, fraction: true },
@@ -105,7 +109,7 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
         let Some(numerator) = p.checked_sub(1).filter(|&n| is_whole(word(n)) && gap(n, p) == "/") else {
             return Some(plain);
         };
-        let first = whole_before(numerator).unwrap_or(numerator);
+        let first = whole_before(numerator).filter(|&w| !priced(w)).unwrap_or(numerator);
         return Some(Amount { start: toks[first].start, first, fraction: true });
     }
     let counted_before =
@@ -233,8 +237,11 @@ pub(super) fn drop_cut_amounts(doc: &Document, filters: &mut Vec<QueryFilter>) {
             return true;
         }
         let toks = &toks[toks.partition_point(|t| t.end <= boundary)..];
+        // The filter starts on a word, or on a fraction symbol, which
+        // has no word span: `½ hours ago` in `3000000 ½ hours ago`.
         let at = toks.partition_point(|t| t.start < f.span.start);
-        if toks.get(at).is_none_or(|t| t.start != f.span.start) {
+        let on_symbol = src[f.span.start as usize..].starts_with(is_vulgar);
+        if toks.get(at).is_none_or(|t| t.start != f.span.start && !on_symbol) {
             return true;
         }
         let unit = (at..toks.len().min(at + 3)).find(|&u| with_lowercase(&src[toks[u].range()], is_unit_start));

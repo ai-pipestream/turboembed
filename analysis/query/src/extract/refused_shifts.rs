@@ -261,6 +261,14 @@ fn fractional_length_before(
         if with_lowercase(text, is_joining_word) && !joins_parts(src, toks, k) { "" } else { text }
     };
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(word(k), f);
+    // The words of one part sit on one line in one sentence: in `version
+    // 1.5. Months after today` the amount ends a sentence, so it is no
+    // length of the unit after it.
+    let inline_after = |k: usize| {
+        src[toks[k].end as usize..toks[k + 1].start as usize]
+            .chars()
+            .all(|c| crate::one_pass_filters::same_line_gap_char(c) || turbo_unicode::props::dash(c))
+    };
     let mut fraction = false;
     loop {
         // Back over the unit and the words inside the part to its amount:
@@ -277,6 +285,9 @@ fn fractional_length_before(
                     break amount;
                 }
                 part = part.checked_sub(1)?;
+                if !inline_after(part) {
+                    return None;
+                }
             }
         };
         fraction |= amount.fraction && (clock || is(unit, is_day_unit));
