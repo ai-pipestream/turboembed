@@ -129,11 +129,22 @@ size, SHA-256 and SHA-512 before it is written, into the zoo cache at
 
 The server seals a catalogue recipe itself only for a static model (the
 potion models), whose reference the bundle tool computes in Rust with no
-container. Its upstream files are fetched over HTTPS from the recipe's
-own address at the commit it pins (not through the catalog's store or
-transport), each held to the SHA-256 the recipe pins, then staged,
-referenced, sealed and verified as `turbo-bundle make` does, in a
-working directory of its own beside the cache (`.partial.<pid>.<n>`,
+container. When `--catalog-store` is set and the recipe's licence class
+allows redistribution, each pinned upstream file is read from
+`blobs/sha256/<hex>` in that store first and held to the SHA-256 the
+recipe pins; only a store miss or a blob that fails the check goes over
+HTTPS to the recipe's own address at the commit it pins, and a verified
+download is then kept in the store under `blobs/sha256/<hex>`. A blob
+that fails the check, or an entry the store cannot read as one (a
+symlink, a directory, an unreadable file, an S3 error other than 404),
+is named in a warning on stderr with the download's address when the
+download replaces it, so a corrupt or tampered store does not go
+unnoticed; a plain miss warns of nothing. A
+`CLASS_LOCAL_ONLY` recipe (non-commercial terms or a restricted-terms
+notice) never reads or writes the store and fetches from its upstream
+address directly. Once every upstream file is verified, the bundle is
+staged, referenced, sealed and verified as `turbo-bundle make` does, in
+a working directory of its own beside the cache (`.partial.<pid>.<n>`,
 removed after), and renamed whole to `bundles/<model>-<sha256>` under the
 catalog directory, else the zoo home. While it works the start holds a
 lock on `.partial.<pid>.<n>.lock`; a start killed mid-seal leaves its
@@ -452,8 +463,9 @@ leaving no room, field 2; more texts than `max_batch`; a text over
 that fault, where the matching `QUANTIZE_INT8` request names field 8.
 The forward pass never runs for either. The response
 parameters are the F32 run's, as for `vectors` alone (`dtype` `DTYPE_F32`,
-`bytes` the F32 rows, `zero_rows` present). Such a request does not join a
-batch (grpc.md, Request batching).
+`bytes` the F32 rows, `zero_rows` present). On a model with request
+batching (grpc.md, Request batching), a text request joins the F32 batch
+of its options and codes only its own rows from the shared result.
 
 The response's `model_name` is the model name, `model_version` the
 revision, and `id` the request's `id`.
@@ -472,7 +484,7 @@ counter above the largest `int64_t` is clamped to it.
 | `bytes`, `h2d_bytes`, `d2h_bytes`, `host_allocs`, `device_allocs` | the same |
 | `backend`, `arch`, `runtime_version`, `manifest_sha256`, `artifact_sha256`, `tokenizer_sha256` | the same |
 | `stage_count` | the same |
-| `input_tokens` | `TASK_EMBED` only: the tokens the request's rows gave the model, in all. For a text request, the tokens each row kept after any cut at the token limit, template special tokens and any prompt prefix included (`turbo_session_row_tokens`); for a token request, the positions its `mask` keeps. Present in every successful `TASK_EMBED` response. The usage an HTTP/JSON embeddings answer reports ([http-json.md](http-json.md)). |
+| `input_tokens` | `TASK_EMBED` and `TASK_RERANK`: the tokens the request gave the model, in all. For a `TASK_EMBED` text request, the tokens each row kept after any cut at the token limit, template special tokens and any prompt prefix included (`turbo_session_row_tokens`); for a token request, the positions its `mask` keeps. For `TASK_RERANK`, the sum over the request's pairs of `turbo_session_pair_tokens`: every window of a pair, each holding the pair template's special tokens, the query as kept under `query_tokens` and a slice of the passage, so a passage longer than one window counts the query and the special tokens once in each window, and with a `stride` the overlapping tokens in each too. A request batched with others (Request batching) answers its own pairs' sum. Present in every successful `TASK_EMBED` and `TASK_RERANK` response. The usage an HTTP/JSON embeddings answer reports ([http-json.md](http-json.md)). |
 | `truncated_rows` | `TASK_EMBED` text requests only: how many rows were cut at the session's token limit (`turbo_session_row_tokens`); absent for token requests, whose rows are the caller's own |
 | `empty_rows` | Number of rows that retain zero tokens after tokenization, including any template special tokens in the token count. Present in every successful `TASK_EMBED` text response, including when the count is 0. Static models produce a zero vector for such rows before output quantization, even with `NORMALIZE_L2`. An encoder accepts a row with only special tokens and returns `INVALID_ARGUMENT` if a row retains zero tokens. Absent for token requests. |
 | `zero_rows` | Number of rows whose returned FP32 values are all zero, including either sign of zero. Present in every successful FP32 `TASK_EMBED` response for text or token inputs, including when the count is 0. On static models this includes rows with no retained tokens and rows made up of tokens with zero table vectors. Absent for `QUANTIZE_INT8` and `QUANTIZE_UBINARY`. |
@@ -656,7 +668,8 @@ other task is refused at startup (or on `LoadBundle`) with
   `query_tokens` (field 1), `max_tokens` (field 2), and `stride`
   (field 3), each an `int64_param`. Runs `turbo_rerank_write_pairs` and
   `turbo_session_run`, returning `[batch, 1]` FP32 relevance logits in
-  `raw_output_contents[0]` and `stage.RERANK_STAGE_*` placements.
+  `raw_output_contents[0]` and `stage.RERANK_STAGE_*` placements, with
+  `input_tokens` and the query counts (Response parameters).
 
 ### Extractive QA (`TURBO_TASK_EXTRACTIVE_QA`)
 

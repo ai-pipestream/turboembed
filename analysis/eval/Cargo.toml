@@ -48,6 +48,9 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 # Fetching the set files. The same version turbo-bundle and turbo-bench
 # use; it reads HTTPS_PROXY from the environment.
 ureq = "3"
+# The agent settings every fetcher in the workspace shares, and provider
+# authentication for the explicit RustFS integration probe.
+turbo-zoo = { path = "../zoo" }
 # Qasper is published as a gzip tar. flate2 is already in the build
 # through ureq's gzip support, so this adds no crate.
 flate2 = "1"
@@ -57,6 +60,4 @@ turbo-zstd = { path = "../zstd" }
 
 [dev-dependencies]
 turbo-scratch = { path = "../scratch" }
-# Reuse provider authentication in the explicit RustFS integration probe.
-turbo-zoo = { path = "../zoo" }
 turbo-pins = { path = "../pins" }

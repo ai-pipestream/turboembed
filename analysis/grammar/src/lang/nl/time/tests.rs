@@ -174,6 +174,30 @@ fn voor_de_nacht_takes_no_before_relation() {
     ]);
 }
 
+/// The article rules answer to the same context guards as the bare rules:
+/// `terug tot` is "dates back to", not a deadline, and `vanaf` after a
+/// duration or before `per` is no lower bound. So each article form reads
+/// exactly like its bare control, while the plain article forms keep
+/// their relation.
+#[test]
+fn article_rules_answer_to_the_bare_rules_context_guards() {
+    check(&[
+        ("Dit dateert terug tot vorig jaar", &["vorig jaar|daterange|2020|"]),
+        ("Dit dateert terug tot het vorige jaar", &["vorige jaar|daterange|2020|"]),
+        ("Dit gaat terug tot vorige week", &["vorige week|daterange|2021-W23|"]),
+        ("Dit gaat terug tot de vorige week", &["vorige week|daterange|2021-W23|"]),
+        ("3 minuten vanaf vorige week", &["3 minuten|duration|PT3M|", "vorige week|daterange|2021-W23|"]),
+        ("3 minuten vanaf de vorige week", &["3 minuten|duration|PT3M|", "vorige week|daterange|2021-W23|"]),
+        ("prijzen vanaf vorig jaar per maand", &["vorig jaar|daterange|2020|"]),
+        ("prijzen vanaf het vorige jaar per maand", &["vorige jaar|daterange|2020|"]),
+        ("sinds de vorige week", &["sinds de vorige week|daterange|2021-W23|since"]),
+        ("sinds het vorige jaar", &["sinds het vorige jaar|daterange|2020|since"]),
+        ("vanaf het vorige jaar", &["vanaf het vorige jaar|daterange|2020|since"]),
+        ("na het vorige jaar", &["na het vorige jaar|daterange|2020|after"]),
+        ("tot het vorige jaar", &["tot het vorige jaar|daterange|2020|before"]),
+    ]);
+}
+
 #[test]
 fn genitive_parts_of_the_day_alone_stay_parts_of_the_day() {
     check(&[

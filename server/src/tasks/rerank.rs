@@ -49,6 +49,7 @@ pub(crate) fn infer_rerank(
     let tok = parent_span.map(|p| p.child("tokenization"));
     slot.session.write_pairs(&pairs, &opts)?;
     let query = check_query_tokens(&slot.session.row_tokens(pairs.len())?, pairs.len())?;
+    let tokens = pair_tokens(&slot.session.pair_tokens(pairs.len())?, pairs.len())?;
     drop(tok);
     check_before_exec(deadline, &loaded.metrics)?;
     let mut exec = parent_span.map(|p| p.child("device_execution"));
@@ -72,7 +73,7 @@ pub(crate) fn infer_rerank(
     let info = result.info()?;
     let vectors = Vectors { data, _result: result, _held: held };
     let enc = parent_span.map(|p| p.child("result_encoding"));
-    let out = scores_response(served, loaded, req.id, &info, &query, Bytes::from_owner(vectors));
+    let out = scores_response(served, loaded, req.id, &info, &query, tokens, Bytes::from_owner(vectors));
     drop(enc);
     out
 }
@@ -94,19 +95,22 @@ pub(crate) fn rerank_request(req: &ModelInferRequest) -> Result<(Vec<turbo_text_
     Ok((rerank_pairs(req)?, rerank_options(&req.parameters)?))
 }
 
-/// A rerank answer: `data` holds `info.batch` rows of scores, and `query`
-/// each pair's query token counts.
+/// A rerank answer: `data` holds `info.batch` rows of scores, `query`
+/// each pair's query token counts, and `tokens` the sum of the pairs'
+/// `turbo_session_pair_tokens`, answered as `input_tokens`.
 pub(crate) fn scores_response(
     served: &Served,
     loaded: &Loaded,
     id: String,
     info: &turbo::turbo_result_info,
     query: &[InputTokens],
+    tokens: u64,
     data: Bytes,
 ) -> Result<ModelInferResponse> {
     let dt = crate::kserve::respond::datatype_of(info)?;
     let mut parameters = result_parameters(info);
     query_parameters(query, &mut parameters);
+    parameters.insert("input_tokens".into(), crate::kserve::int(tokens));
     Ok(ModelInferResponse {
         model_name: served.name.clone(),
         model_version: loaded.revision.clone(),
@@ -378,7 +382,7 @@ pub(crate) fn score_rerank_batches<P: AsRef<str>>(
 }
 
 /// The sum of one write's per-pair counts, which must be one per pair.
-fn pair_tokens(counts: &[u64], pairs_len: usize) -> Result<u64> {
+pub(crate) fn pair_tokens(counts: &[u64], pairs_len: usize) -> Result<u64> {
     if counts.len() != pairs_len {
         return Err(Failure::new(
             TURBO_E_INTERNAL,
