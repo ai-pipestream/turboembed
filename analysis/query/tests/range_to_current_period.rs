@@ -55,6 +55,12 @@ fn a_range_to_a_period_that_holds_its_start_ends_with_the_period() {
         ("from today to this month", "2026-07-14", "2026-08-01"),
         ("from today to this year", "2026-07-14", "2027-01-01"),
         ("from july 20 to this month", "2026-07-20", "2026-08-01"),
+        ("from wednesday to this week", "2026-07-15", "2026-07-20"),
+        ("from 2026-07-14 to this week", "2026-07-14", "2026-07-20"),
+        ("from july 20 to Q3", "2026-07-20", "2026-10-01"),
+        ("from aug 1 to Q3", "2026-08-01", "2026-10-01"),
+        ("from today to Q3 2026", "2026-07-14", "2026-10-01"),
+        ("from july 20 to 2026 H2", "2026-07-20", "2027-01-01"),
     ];
     let spanish: &[Want] = &[
         ("desde hoy hasta esta semana", "2026-07-14", "2026-07-20"),
@@ -65,6 +71,7 @@ fn a_range_to_a_period_that_holds_its_start_ends_with_the_period() {
         wrong.extend(misses(lang, english));
         wrong.extend(misses(lang, spanish));
     }
+    wrong.extend(misses("nl", &[("van vandaag tot deze week", "2026-07-14", "2026-07-20")]));
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
