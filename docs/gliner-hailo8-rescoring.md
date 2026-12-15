@@ -544,8 +544,8 @@ hardware outliers at block 6.
 The standalone word boundary piece (`▁`, ID 260) appears 2,807 times.
 It accounts for 102 of the 146 staged 10H tokens below 0.90 and 127 of
 225 on each 8. This cutoff describes the distribution. No token was
-excluded or reweighted. The next useful comparison is the input and
-output of blocks 5 and 6 on the four recorded frames.
+excluded or reweighted. The prefix measurements below trace the input
+and output of blocks 5 and 6.
 
 On the 10H the driver disconnected while releasing the embedding service
 before the first capture. Device resets failed and a reboot restored access.
@@ -559,3 +559,95 @@ contains input and state digests, target revisions, compiler precision,
 counts including padding, and zero-based frame and token positions.
 These are encoder measurements. No entity or relationship parity claim
 follows from them.
+
+### Precision in the first six blocks
+
+**All hardware configurations failed the original component check on
+all 640 frames.** These trials leave production export, verification and
+model selection unchanged. The [measurements](receipts/gliner-multi-v21-hailo8/prefix-precision.json)
+include the 512 frames outside calibration, exact state digests, worst
+positions and counts of regressions.
+
+#### Where the divergence starts
+
+On frame 569, token 11 (zero-based), the 10H simulator gave cosine 0.9945
+after block 5 attention, 0.8906 after its feed-forward step and 0.3495
+after block 6. The original six-block HEF on the 10H gave 0.3445.
+Replaying the simulated block 5 output through the original FP32 block 6
+gave 0.3479. Replaying the simulated first block through FP32 blocks 2
+through 6 still gave only 0.3921. Starting that replay just before the
+first feed-forward step gave 0.9273. Earlier errors can therefore grow
+sharply in blocks 5 and 6. The SDK and hardware differ on individual
+tokens. The replay traces a particular simulated failure.
+
+In the original prefix the compiler narrowed both 16-bit feed-forward
+branches before their addition. It also narrowed the normalized state
+before applying the learned LayerNorm scale and bias. The two trials
+isolate the effect of keeping these paths wide.
+
+* `residual` requests 16-bit feed-forward additions in blocks 1 through 6.
+* `path` also widens the embedding mask operation, the six attention
+  additions and all thirteen normalization operations. The 10H also
+  widens the word input. The attention products still use low precision.
+
+The compiler checks the source operations and their optimized precision
+before emitting a HEF. The trials used local diagnostic scripts with
+the same graph and calibration frames. The checked-in options reproduced
+the model scripts line for line against both parsed archives.
+
+```sh
+for mode in residual path
+do
+  python compile_deberta.py split/prefix/encoder.onnx split/prefix/frames.npz hailo10h "10h-$mode" --experimental-hailo10h-prefix --feed-forward-16 --prefix-precision "$mode"
+  python compile_deberta.py split/prefix/encoder.onnx split/prefix/frames.npz hailo8 "8-$mode" --experimental-hailo8-segment prefix --feed-forward-16 --prefix-precision "$mode"
+done
+```
+
+DFC 3.34 accepted a 16-bit input during simulation and rejected it
+during mapping at the input layout conversion before embedding LayerNorm.
+The 8s therefore use eight-bit word inputs. The compiler logged
+`list index out of range` after building the Hailo-8 files. Both boards
+loaded the files and repeated each frame exactly.
+
+#### Matched hardware results
+
+The 10H used the previous 6 + 5 + 1 split. The 8s used the previous
+6 + 6 split. In each comparison the suffix HEFs are byte-identical to
+the baseline and retain the wide block 10 and 12 additions. The 10H
+single-file result of 0.9804 above used a different graph partition.
+The FP32 control supplies the checkpoint's exact block 6 states to the
+same suffix HEFs. It measures the errors that remain downstream.
+
+All cosines use the same 18,850 live tokens. The last column counts
+tokens below 0.90 at the final output. This is a diagnostic count.
+The qualification test still uses absolute and relative tolerances of
+0.0001 against the original checkpoint.
+
+| Hardware and prefix | Block 6 median | Final median | Final 5th percentile | Final minimum | Peak absolute error | Below 0.90 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10H baseline | 0.9784 | 0.9781 | 0.9509 | 0.6730 | 9.9886 | 146 |
+| 10H residual | 0.9862 | 0.9795 | 0.9531 | 0.5378 | 9.9162 | 157 |
+| 10H path | 0.9956 | 0.9817 | 0.9606 | 0.5522 | 10.5153 | 109 |
+| 10H FP32 control | 1.0000 | 0.9832 | 0.9647 | 0.7423 | 5.6136 | 22 |
+| 8 baseline | 0.9740 | 0.9720 | 0.9367 | 0.5588 | 11.0159 | 242 |
+| 8 residual | 0.9815 | 0.9735 | 0.9411 | 0.5593 | 9.9886 | 229 |
+| 8 path | 0.9907 | 0.9754 | 0.9459 | 0.6223 | 10.4674 | 169 |
+| 8 path with eight-bit output | 0.9888 | 0.9745 | 0.9445 | 0.5763 | 9.4988 | 189 |
+| 8 FP32 control | 1.0000 | 0.9778 | 0.9549 | 0.7478 | 5.3919 | 60 |
+
+The extra 8 comparison omitted the precision request for the last
+normalization in block 6, leaving the output at eight bits. This
+reduced the peak absolute error but increased the number below 0.90
+by 20 compared with the wide output. Both 8s returned byte-identical
+states in each comparison. The 16-bit path took 63.7 seconds on the
+10H and 324.5 and 323.4 seconds on the 8s, including setup, two runs
+per frame and capture checks. These are offline captures.
+
+The 10H path recovered 118 final tokens to at least 0.90 and pushed
+81 below it. Both the minimum and peak absolute error regressed.
+Each 8 recovered 202 tokens and lost 129. On the path trial every
+block 6 token below 0.90 was the standalone word boundary piece
+(`▁`, ID 260), 206 on the 10H and 188 on each 8. All are included.
+Only one such token on the 10H and two on each 8 remained below 0.90
+at the final output in the FP32 control. Other tokens also failed.
+These results do not establish entity or relationship parity.
