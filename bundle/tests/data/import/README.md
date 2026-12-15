@@ -32,3 +32,10 @@ unchanged, except:
 small BERT that `bundle/reference/tiny_bert.py` writes; the tests add
 the tokenizer and weights of `testdata/tiny-bert-bundle`. Its prompts
 (`query: `) and model card licence are the hand-sealed bundle's.
+
+`tiny-deberta` holds the config and sentence-transformers files of the
+small DeBERTa-v2 that `bundle/reference/tiny_deberta.py` writes, written
+out from the script's arguments (`config.json` as transformers 5.17.0
+saves `DebertaV2Config`); the tests add the tokenizer and weights of
+`testdata/tiny-deberta-bundle`. Its empty prompts, batch of 8 and model
+card licence are the hand-sealed bundle's.

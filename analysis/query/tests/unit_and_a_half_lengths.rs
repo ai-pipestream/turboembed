@@ -169,3 +169,84 @@ fn a_month_and_a_half_alone_is_one_duration() {
         }
     }
 }
+
+#[test]
+fn a_digit_with_a_trailing_half_includes_the_half() {
+    check_like_decimal(
+        &["en", "es"],
+        &["in {}", "{} ago", "{} from now"],
+        &[
+            ("1 month and a half", "1.5 months"),
+            ("3 years and a half", "3.5 years"),
+            ("2 weeks and a half", "2.5 weeks"),
+            ("1 day and a half", "1.5 days"),
+            ("1 hour and a half", "1.5 hours"),
+        ],
+    );
+}
+
+#[test]
+fn a_half_after_a_number_word_does_not_leave_a_month() {
+    check_refused(
+        &["en", "es"],
+        &[
+            ("eleven and a half months ago", "months", "ago"),
+            ("nineteen and a half years ago", "years", "ago"),
+            ("ninety and a half months ago", "months", "ago"),
+            ("month and a half from now", "month", "now"),
+        ],
+    );
+}
+
+#[test]
+fn no_quantity_ends_before_a_spanish_half() {
+    check_like_decimal(
+        &["en", "es"],
+        &[
+            "{} después de hoy",
+            "{} antes de hoy",
+            "hace {}",
+            "en {}",
+            "menos de {} después de hoy",
+            "más de {} antes de hoy",
+        ],
+        &[("once meses y medio", "11,5 meses")],
+    );
+}
+
+#[test]
+fn a_half_with_a_clock_unit_reads_the_whole_length() {
+    check_like_decimal(
+        &["en", "es"],
+        &["{} ago", "in {}", "{} from now"],
+        &[("a second and a half", "1.5 seconds"), ("a minute and a half", "1.5 minutes")],
+    );
+}
+
+#[test]
+fn exact_lengths_include_the_half_in_the_range() {
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, start, end) in [
+            ("menos de una semana y media después de hoy", "2026-07-14T00:00", "2026-07-24T12:00"),
+            // Three whole weeks use the day rule: after today starts tomorrow.
+            ("less than 1.5 fortnights after today", "2026-07-15T00:00", "2026-08-04T00:00"),
+            ("less than a fortnight and a half after today", "2026-07-15T00:00", "2026-08-04T00:00"),
+            ("in an hour and a half", "2026-07-14T01:30", "2026-07-14T02:30"),
+            ("less than a week and a half after today", "2026-07-14T00:00", "2026-07-24T12:00"),
+        ] {
+            let local = |s| Some(turbo_query::DateTime::parse(s).unwrap().local_seconds());
+            let want = (query.to_owned(), QueryComparisonOp::Range, local(start), local(end));
+            assert_eq!(rows(&analyzer, query), (vec![want], String::new()), "{language} {query}");
+        }
+    }
+}
+
+#[test]
+fn a_dutch_quantity_cannot_take_the_first_part_of_a_duration() {
+    check_like_decimal(
+        &["nl"],
+        &["{}", "{} na vandaag", "{} voor vandaag", "over {}"],
+        &[("een maand en een half", "1,5 maanden")],
+    );
+}

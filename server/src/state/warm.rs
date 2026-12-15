@@ -3,9 +3,9 @@
 //! up on its first run (kernels, graphs, workspaces) happens before any
 //! request reaches it, and a model that loads but cannot run is refused
 //! while the old load still serves. A bundle's sessions each run one
-//! row; a GLiNER or GLiNER2 package's encoder sessions each run one
-//! input, and then its encoder and heads run once as a call does. The
-//! passes are not counted in the model's series.
+//! row; a GLiNER or GLiNER2 package runs one input as a call does, its
+//! encoder once on each encoder session and its heads over the last
+//! run's states. The passes are not counted in the model's series.
 
 use std::collections::HashMap;
 
