@@ -231,15 +231,25 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
     select_non_overlapping(candidates)
 }
 
-/// Whether the tonne `unit` ending at `span` is the `t` of Dutch `t/m`
-/// (tot en met) between two numbers: `31 t/m 2 juli`. A number glued to
-/// `t/m` (`2 t/m3`) is tonnes per cubic metre, and `t/m` with no number
-/// after it stays a unit.
+/// Whether the bare `t`/`T` tonne ending at `span` is the `t` of Dutch `t/m`
+/// (tot en met, including spaced `t / m`) between two numbers: `31 t/m 2 juli`.
+/// Spelled metric-ton forms (`tonnes`, `toneladas`, `metrische ton`), a number
+/// glued to `t/m` (`2 t/m3`), and `t/m` with no number after it stay units.
 fn joins_a_tm_range(src: &str, span: Span, unit: &str) -> bool {
+    if !unit.eq_ignore_ascii_case("t") {
+        return false;
+    }
+    let Some(written) = src.get(span.start as usize..span.end as usize).and_then(|s| s.strip_suffix(['t', 'T'])) else {
+        return false;
+    };
+    if written.ends_with(char::is_alphabetic) {
+        return false;
+    }
     let Some(after) = src.get(span.end as usize..) else { return false };
-    let Some(rest) = after.strip_prefix("/m").or_else(|| after.strip_prefix("/M")) else { return false };
+    let Some(after_slash) = after.trim_start_matches([' ', '\t']).strip_prefix('/') else { return false };
+    let Some(rest) = after_slash.trim_start_matches([' ', '\t']).strip_prefix(['m', 'M']) else { return false };
     let next = rest.trim_start();
-    unit.eq_ignore_ascii_case("t") && next.len() < rest.len() && next.starts_with(|c: char| c.is_ascii_digit())
+    next.len() < rest.len() && next.starts_with(turbo_unicode::java::is_digit)
 }
 
 fn extract_places(

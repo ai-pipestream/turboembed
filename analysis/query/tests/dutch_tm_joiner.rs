@@ -38,11 +38,32 @@ fn tm_between_two_numbers_is_no_tonne() {
     let mut failures = Vec::new();
     for lang in LANGUAGES {
         let analyzer = analyzer(lang);
-        for query in ["31 t/m 2 juli", "1 t/m 3 juli", "van 1 t/m 3 juli", "1 t/m 3", "31 t/m 2", "1 T/M 3 juli"] {
+        for query in [
+            "31 t/m 2 juli",
+            "1 t/m 3 juli",
+            "van 1 t/m 3 juli",
+            "1 t/m 3",
+            "31 t/m 2",
+            "1 T/M 3 juli",
+            "31 t / m 2 juli",
+            "31 t/ m 2 juli",
+            "31 t /m 2 juli",
+            "5 t / m 10",
+            "5 t/ m 10",
+            "5 t /m 10",
+            "1 t/m \u{ff13}",
+            "1 t/m \u{0663}",
+        ] {
             let (got, free) = quantities(&analyzer, query);
             if !got.is_empty() {
                 failures.push(format!("{lang} {query:?}: got {got:?}, free {free:?}; want no quantity"));
             }
+        }
+        let (got, free) = quantities(&analyzer, "1 t/m \u{ff13} kg");
+        if got != ["\u{ff13} kg"] {
+            failures.push(format!(
+                "{lang} \"1 t/m \\u{{ff13}} kg\": got {got:?}, free {free:?}; want [\"\\u{{ff13}} kg\"]"
+            ));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
@@ -76,16 +97,93 @@ fn neighbouring_tonnes_and_ranges_keep_their_readings() {
     let mut failures = Vec::new();
     for lang in LANGUAGES {
         let analyzer = analyzer(lang);
-        for (query, want) in
-            [("5 t", "5 t"), ("5 t/m", "5 t"), ("5 t/m beton", "5 t"), ("2 t/m3", "2 t"), ("1t/m3", "1t")]
-        {
+        for (query, want) in [
+            ("5 t", "5 t"),
+            ("5 t/m", "5 t"),
+            ("5 t/m beton", "5 t"),
+            ("2 t/m3", "2 t"),
+            ("2 t / m3", "2 t"),
+            ("1t/m3", "1t"),
+            ("2 t/m \u{00b3}", "2 t"),
+        ] {
             let (got, free) = quantities(&analyzer, query);
             if got != [want] {
                 failures.push(format!("{lang} {query:?}: got {got:?}, free {free:?}; want [{want:?}]"));
             }
         }
     }
-    let plan = analyzer("nl").analyze("1 t/m 3 juli").unwrap();
+    for query in ["1 t/m 3 juli", "1 t / m 3 juli"] {
+        let plan = analyzer("nl").analyze(query).unwrap();
+        let got: Vec<_> = plan
+            .filters
+            .iter()
+            .map(|f| match &f.payload {
+                StructuredFilterPayload::Temporal(t) => (f.comparison, t.start_epoch_seconds, t.end_epoch_seconds),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        let want = [(QueryComparisonOp::Range, Some(local("2026-07-01T00:00")), Some(local("2026-07-04T00:00")))];
+        if got != want {
+            failures.push(format!("nl {query:?}: got {got:?}; want {want:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Spelled metric-ton forms (which normalize to canonical unit `t`) are
+/// never Dutch `t/m` and keep their quantity before `/m <digit>`.
+#[test]
+fn spelled_metric_tonnes_before_slash_m_keep_their_quantity() {
+    let mut failures = Vec::new();
+    for (lang, query, want) in [
+        ("en", "10 tonnes/m 2", "10 tonnes"),
+        ("en", "1 tonne/m 2", "1 tonne"),
+        ("en", "5 tonnes/m 2 lanes", "5 tonnes"),
+        ("en", "5 metric tons/m 2", "5 metric tons"),
+        ("en", "five tonnes/m 2", "five tonnes"),
+        ("es", "10 toneladas/m 2", "10 toneladas"),
+        ("es", "1 tonelada/m 2", "1 tonelada"),
+        ("nl", "10 metrische ton/m 2", "10 metrische ton"),
+    ] {
+        let (got, free) = quantities(&analyzer(lang), query);
+        if got != [want] {
+            failures.push(format!("{lang} {query:?}: got {got:?}, free {free:?}; want [{want:?}]"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Dropping `2020 t` as a `t/m` joiner must not let the raw quantity hide
+/// the start year temporal in `en` and `es`, while `nl` keeps the full range.
+#[test]
+fn year_pair_with_tm_keeps_both_years() {
+    let mut failures = Vec::new();
+    for lang in ["en", "es"] {
+        let analyzer = analyzer(lang);
+        for (query, start, end) in [
+            ("2020 t/m 2026", "2020", "2026"),
+            ("1999 t/m 2005", "1999", "2005"),
+            ("van 2020 t/m 2026", "2020", "2026"),
+            ("2020 t / m 2026", "2020", "2026"),
+        ] {
+            let plan = analyzer.analyze(query).unwrap();
+            let temporals: Vec<&str> = plan
+                .filters
+                .iter()
+                .filter(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_)))
+                .map(|f| f.surface.as_str())
+                .collect();
+            let qty_count =
+                plan.filters.iter().filter(|f| matches!(f.payload, StructuredFilterPayload::Quantity { .. })).count();
+            if temporals != [start, end] || qty_count != 0 {
+                failures.push(format!(
+                    "{lang} {query:?}: temporals {temporals:?}, qty_count {qty_count}, free {:?}; want [{start:?}, {end:?}] and 0 qty",
+                    plan.free_text
+                ));
+            }
+        }
+    }
+    let plan = analyzer("nl").analyze("2020 t/m 2026").unwrap();
     let got: Vec<_> = plan
         .filters
         .iter()
@@ -94,9 +192,9 @@ fn neighbouring_tonnes_and_ranges_keep_their_readings() {
             other => panic!("{other:?}"),
         })
         .collect();
-    let want = [(QueryComparisonOp::Range, Some(local("2026-07-01T00:00")), Some(local("2026-07-04T00:00")))];
+    let want = [(QueryComparisonOp::Range, Some(local("2020-01-01T00:00")), Some(local("2027-01-01T00:00")))];
     if got != want {
-        failures.push(format!("nl \"1 t/m 3 juli\": got {got:?}; want {want:?}"));
+        failures.push(format!("nl \"2020 t/m 2026\": got {got:?}; want {want:?}"));
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
