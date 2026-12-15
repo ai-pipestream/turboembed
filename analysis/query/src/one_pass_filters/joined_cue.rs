@@ -29,13 +29,14 @@ pub(crate) fn cue_parts(token: &str) -> Vec<(usize, &str)> {
 
 /// Whether `words`, lowercased and oldest first, are exactly one
 /// comparator head: one comparison cue in the shared cue table, with
-/// no word to spare, or a negated head over the `than` link the
-/// duration rules also accept. The window admission and the annotator
-/// exception both read a joined token through this one test, so the
-/// two cannot drift apart.
-fn words_form_cue(words: &[&str]) -> bool {
+/// no word to spare, or a negated head over the `than` or Spanish `de`
+/// link the duration rules also accept. The window admission and the
+/// annotator exception both read a joined token through this one test,
+/// so the two cannot drift apart.
+pub(crate) fn words_form_cue(words: &[&str]) -> bool {
     matches!(turbo_grammar::time::comparison_cue(words), Some((taken, _)) if taken == words.len())
         || matches!(words, ["no" | "not", rel, "than"] if crate::lang_model::is_negatable_relation(rel))
+        || matches!(words, ["no" | "not", rel, "de"] if crate::lang_model::is_negatable_relation(rel))
 }
 
 /// The lowercased words of one joined token, by the same split the
@@ -50,7 +51,7 @@ fn joined_words(token: &str) -> Vec<String> {
 pub(crate) fn joined_comparison(token: &str) -> bool {
     let lower = joined_words(token);
     let strs: Vec<&str> = lower.iter().map(String::as_str).collect();
-    words_form_cue(&strs)
+    words_form_cue(&strs) || matches!(strs.as_slice(), ["not", "less"])
 }
 
 /// Whether the words end in a comparative head the duration rules
@@ -122,25 +123,37 @@ pub(crate) fn joined_duration_head_at_value(
 
 /// Whether a joined token may enter a time window: its own words are
 /// a comparator head, or they become one with the negation just
-/// before the token or the `than` just after it, the two neighbours
-/// that can complete a negated head. The same [`words_form_cue`]
-/// test decides every form.
+/// before the token or the link word just after it (`than` in
+/// `no<U+2060>less`, Spanish `de` in `no<U+2060>menos de`). The same
+/// [`words_form_cue`] test decides every form.
 pub(crate) fn joined_window_comparison(token: &str, before: Option<&str>, after: Option<&str>) -> bool {
     let base = joined_words(token);
     let neg = before.filter(|w| w.eq_ignore_ascii_case("no") || w.eq_ignore_ascii_case("not")).map(str::to_lowercase);
-    let than = after.filter(|w| w.eq_ignore_ascii_case("than")).map(str::to_lowercase);
+    let link = after.map(str::to_lowercase);
     let mut forms = vec![base.clone()];
     if let Some(neg) = &neg {
         forms.push(std::iter::once(neg.clone()).chain(base.iter().cloned()).collect());
     }
-    if let Some(than) = &than {
-        forms.push(base.iter().cloned().chain(std::iter::once(than.clone())).collect());
+    if let Some(link) = &link {
+        forms.push(base.iter().cloned().chain(std::iter::once(link.clone())).collect());
         if let Some(neg) = &neg {
             forms.push(
-                std::iter::once(neg.clone()).chain(base.iter().cloned()).chain(std::iter::once(than.clone())).collect(),
+                std::iter::once(neg.clone()).chain(base.iter().cloned()).chain(std::iter::once(link.clone())).collect(),
             );
         }
     }
     forms.iter().any(|form| words_form_cue(&form.iter().map(String::as_str).collect::<Vec<_>>()))
         || words_form_duration_head(&base.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// Whether a joined `no`/`not` token, not a cue on its own, spells with
+/// the link word after it a head the grammar reads with its negation
+/// (`no less than`, Spanish `no menos de`), so the annotator passes the
+/// token through whole: the stripped relation alone reads as a different
+/// value.
+pub(crate) fn joined_negated_head(token: &str, after: Option<&str>) -> bool {
+    let link_is = |l: &str| after.is_some_and(|a| a.eq_ignore_ascii_case(l));
+    let words = joined_words(token);
+    matches!(words.as_slice(), [cue, rel] if matches!(cue.as_str(), "no" | "not")
+        && ((rel == "less" && link_is("than")) || (rel == "menos" && link_is("de"))))
 }

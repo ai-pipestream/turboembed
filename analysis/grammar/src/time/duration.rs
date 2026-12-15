@@ -111,6 +111,22 @@ impl Duration {
         Some(out)
     }
 
+    /// Zero parts do not set the grain of a mixed move. Keep the written
+    /// units of an entirely zero move so `0 hours ago` still names a clock.
+    pub(crate) fn for_shift(self) -> Self {
+        if self.len < 2 {
+            return self;
+        }
+        let mut shift = Self::ZERO;
+        for &part in self.parts() {
+            if part.1 != 0 {
+                shift.parts[usize::from(shift.len)] = part;
+                shift.len += 1;
+            }
+        }
+        if shift.is_zero() { self } else { shift }
+    }
+
     /// The same length counted back.
     pub fn negated(&self) -> Duration {
         let mut out = *self;

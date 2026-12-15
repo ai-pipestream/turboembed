@@ -295,5 +295,21 @@ TURBO_DEVICE_LEVELZERO_IDLE_MEM_PCT is the same for the Intel lane, where
 it has no effect today: the Intel drivers publish no device-wide memory
 figure, so that reading is the engines' alone.
 
+A reading is busy above 10 percent utilization too. A host whose device
+always runs a steady service of its own, such as an inference server
+that never stops, never reads idle under that cap, and the lane ends as
+"did not run" every night. Raise the busy cap for that lane above the
+service's load:
+
+    gh variable set TURBO_DEVICE_LEVELZERO_IDLE_UTIL_PCT --body 60
+
+TURBO_DEVICE_CUDA_IDLE_UTIL_PCT is the same for the NVIDIA lane. Both
+caps are whole percents from 0 to 100; any other value stops the lane
+before its first reading. A reading over the raised cap still counts as
+another job. Under it, the
+suite shares the device with that service, so a test that fails only
+while the device is shared fails the lane instead of waiting for an idle
+device.
+
 A lane's whole server test set needs about 75 GB of the runner's work
 volume, so give a device runner 100 GB or more.

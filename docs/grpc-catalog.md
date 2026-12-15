@@ -17,12 +17,13 @@ that index instead of the built-in one.
 index's own addresses: `file:///dir` (a directory) or
 `s3://bucket/prefix` (an S3 bucket on AWS, or on RustFS or
 another S3-compatible store named by `AWS_ENDPOINT_URL`), both in the
-`blobs/sha256/<hex>` layout docs/zoo.md describes. An install reads each
-file from the store first and fetches it from its address only when the
-store lacks it, and the store then keeps it once it verifies. So
-servers that share one bucket fetch each file from its origin once, and
-a store seeded ahead (`aws s3 sync`) serves installs with no outside
-fetch. The bucket's credentials are the `AWS_*` variables the AWS tools
+`blobs/sha256/<hex>` layout docs/zoo.md describes. An install, or a
+redistributable catalogue recipe sealed for `--model id=ID`
+(docs/kserve.md), reads each file from the store first and fetches it
+from its address only when the store lacks a verified copy, and the
+store then keeps it once it verifies. So servers that share one bucket
+fetch each file from its origin once, and a store seeded ahead (`aws s3
+sync`) serves installs and recipe seals with no outside fetch. The bucket's credentials are the `AWS_*` variables the AWS tools
 read. A file the store cannot keep is still installed. A
 `CLASS_LOCAL_ONLY` artifact never goes through the store: it is fetched
 from its publisher on each install and never kept there, since the class

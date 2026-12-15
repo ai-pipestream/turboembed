@@ -5,9 +5,12 @@
 //! window's start, and a window is split before a relation cue so a day
 //! range and its cue each keep their own filter.
 
+mod less_head;
 mod tail;
 
 use crate::lang_model::{is_despues, is_es_number_word, with_lowercase};
+pub(crate) use less_head::extend_less_than;
+use less_head::token_joins_to;
 pub(crate) use tail::{extend_clock_head, extend_clock_tail};
 
 fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a str {
@@ -22,38 +25,55 @@ fn token_has_digit(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     token_at(text, starts, ends, k).bytes().any(|b| b.is_ascii_digit())
 }
 
-/// A negated lower bound must reach the grammar intact even when
-/// the count and its unit use the full look-back window.
-pub(crate) fn extend_less_than(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
-    let word = |i, w| token_is(text, starts, ends, i, w);
-    let less = if lo > 0 && word(lo, "than") { lo - 1 } else { lo };
-    if less == 0 || !word(less, "less") || less + 1 >= starts.len() || !word(less + 1, "than") {
-        return lo;
+/// A query window can hide a number word (`mil`, `primero`) or a name
+/// (`padre`) after `el día de` or `del día del`, past an optional article.
+/// Let the grammar see that word as context only.
+pub(crate) fn peek_after_day(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> bool {
+    if hi == ends.len() || hi < lo + 3 {
+        return false;
     }
-    let neg = less - 1;
-    let gap = &text[ends[neg] as usize..starts[less] as usize];
-    if (word(neg, "no") || word(neg, "not"))
-        && (gap == "-" || crate::spanish_clock::horizontal_gaps(text, starts, ends, neg..less))
-        && !turbo_grammar::engine::lexer::in_address(text, starts[neg] as usize, ends[neg] as usize)
-    {
-        neg
+    let token = |i| token_at(text, starts, ends, i);
+    let is = |i, w| token_is(text, starts, ends, i, w);
+    let article = |i| {
+        crate::spanish_clock::is_signed_article(token(i))
+            || with_lowercase(token(i), |w| matches!(w, "un" | "una" | "unos" | "unas"))
+    };
+    let link = if is(hi - 1, "de") || is(hi - 1, "del") {
+        hi - 1
+    } else if hi >= lo + 4 && (is(hi - 2, "de") || is(hi - 2, "del")) && article(hi - 1) {
+        hi - 2
     } else {
-        lo
-    }
+        return false;
+    };
+    (is(link - 2, "el") || is(link - 2, "del"))
+        && crate::spanish_clock::folded_word_eq(token(link - 1), "dia")
+        && !turbo_grammar::engine::lexer::in_address(text, starts[hi] as usize, ends[hi] as usize)
 }
 
 /// Keep `no menos de` together even when a spelled count leaves only
-/// `de` inside the four-token window before the unit.
+/// `de` inside the four-token window before the unit. The head can be
+/// spaced or one token, with a separator or a hyphen in either joining
+/// (`no-menos`, `no menos-de`, `no-menos-de`), as the window admission
+/// and the grammar's rule both accept.
 pub(crate) fn extend_menos_head(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
     let word = |i: usize, w: &str| {
         let (s, e) = (starts[i] as usize, ends[i] as usize);
         token_is(text, starts, ends, i, w) && !turbo_grammar::engine::lexer::in_address(text, s, e)
     };
     let head = if lo > 0 && word(lo, "de") { lo - 1 } else { lo };
-    if !word(head, "menos") {
-        return lo;
+    if token_joins_to(text, starts, ends, head, &["no", "menos", "de"]) {
+        return head;
     }
-    if head > 0 && word(head - 1, "no") { head - 1 } else { head }
+    if word(head, "menos") {
+        return if head > 0 && word(head - 1, "no") { head - 1 } else { head };
+    }
+    if token_joins_to(text, starts, ends, head, &["no", "menos"]) {
+        return head;
+    }
+    if head > 0 && token_joins_to(text, starts, ends, head, &["menos", "de"]) && word(head - 1, "no") {
+        return head - 1;
+    }
+    lo
 }
 
 /// Whether a Spanish hour is spelled out in token `k` (`tres` in `a las tres
@@ -531,6 +551,15 @@ pub(crate) fn beside_number(text: &str, starts: &[u32], ends: &[u32], i: usize) 
     };
     (0..i).rev().find(|&k| !joiner(k)).is_some_and(number)
         || (i + 1..starts.len()).find(|&k| !joiner(k)).is_some_and(number)
+}
+
+/// Whether the joined token at `k` is admitted with its negation: a
+/// comparison cue on its own, or a negated head (`no less than`, Spanish
+/// `no menos de`) whose link word is the token after it.
+pub(crate) fn joined_keeps_negation(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    let after = (k + 1 < starts.len()).then(|| &text[starts[k + 1] as usize..ends[k + 1] as usize]);
+    crate::one_pass_filters::joined_comparison(token_at(text, starts, ends, k))
+        || crate::one_pass_filters::joined_negated_head(token_at(text, starts, ends, k), after)
 }
 
 #[cfg(test)]
