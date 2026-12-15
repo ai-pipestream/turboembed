@@ -178,10 +178,20 @@ fn inline_separators_keep_the_day_with_its_length() {
                 ("1.5 weeks, after vandaag", &[]),
                 ("1.5 weeks - after vandaag", &[]),
                 ("1.5 weeks \u{2013} after vandaag", &[]),
-                ("1.5 weeks. after vandaag", &["1.5 weeks"]),
             ],
         );
     }
+}
+
+#[test]
+fn the_duration_survives_a_sentence_break() {
+    let query = "1.5 weeks. after vandaag";
+    for language in ["en", "es"] {
+        check_surfaces(language, &[(query, &["1.5 weeks"])]);
+    }
+    // Dutch can also read the date in the second sentence.
+    let plan = analyzer("nl").analyze(query).unwrap();
+    assert_eq!(plan.filters.iter().map(|f| f.surface.as_str()).collect::<Vec<_>>(), ["1.5 weeks", "after vandaag"]);
 }
 
 #[test]

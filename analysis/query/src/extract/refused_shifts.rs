@@ -153,7 +153,8 @@ fn phrase_before(src: &str, toks: &[Span], start: u32, present: bool) -> Option<
     }
     let last = relation.checked_sub(1)?;
     let unit = unit_before_half(src, toks, last).unwrap_or(last);
-    if !is(unit, is_unit) {
+    if !is(unit, is_unit) || !src[toks[last].end as usize..toks[relation].start as usize].chars().all(inline_separator)
+    {
         return None;
     }
     // Clock units move the reference instant, but read separately from
@@ -220,6 +221,10 @@ fn fractional_length_before(
     }
 }
 
+fn inline_separator(c: char) -> bool {
+    crate::one_pass_filters::same_line_gap_char(c) || c == ',' || turbo_unicode::props::dash(c)
+}
+
 /// Whether the filter is a length with a relation word right after it on
 /// one line: `1,5 week` in `1,5 week na vandaag`.
 fn may_precede_relation(src: &str, filter: &QueryFilter) -> bool {
@@ -228,9 +233,7 @@ fn may_precede_relation(src: &str, filter: &QueryFilter) -> bool {
         FilterKind::Quantity(_) => {}
         _ => return false,
     }
-    let after = src[filter.span.end as usize..].trim_start_matches(|c| {
-        crate::one_pass_filters::same_line_gap_char(c) || c == ',' || turbo_unicode::props::dash(c)
-    });
+    let after = src[filter.span.end as usize..].trim_start_matches(inline_separator);
     let word = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
     with_lowercase(word, has_bare_rule)
 }
