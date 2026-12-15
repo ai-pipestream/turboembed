@@ -83,3 +83,52 @@ fn semana_santa_under_way_is_this_one() {
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
+
+/// The `semana` of `fin de semana` and `fines de semana` is the weekend's,
+/// so `santa` after it starts no Holy Week: the weekend stays as it reads
+/// alone, and a place such as `santa cruz` keeps its name. With the
+/// article, `fin de la semana santa` is the end of Holy Week.
+#[test]
+fn a_weekend_before_santa_stays_the_weekend() {
+    let row = |surface: &str, start: &str, end: &str| (surface.to_owned(), day(start), day(end));
+    let weekend = |surface: &str| row(surface, "2026-07-18", "2026-07-20");
+    let mut misses = Vec::new();
+    for lang in ["en", "es"] {
+        let analyzer = analyzer(lang);
+        for (query, want) in [
+            ("fin de semana santa", vec![weekend("fin de semana")]),
+            ("el fin de semana santa", vec![weekend("el fin de semana")]),
+            ("este fin de semana santa", vec![weekend("este fin de semana")]),
+            ("Fin De Semana Santa", vec![weekend("Fin De Semana")]),
+            ("fin de semana-santa", vec![weekend("fin de semana")]),
+            ("vuelos fin de semana santa baratos", vec![weekend("fin de semana")]),
+            ("fin de semana santa cruz", vec![weekend("fin de semana")]),
+            ("fin de semana santa fe", vec![weekend("fin de semana")]),
+            ("hoteles fin de semana santa marta", vec![weekend("fin de semana")]),
+            ("el próximo fin de semana santa cruz", vec![row("el próximo fin de semana", "2026-07-25", "2026-07-27")]),
+            ("fin de semana santa 2026", vec![weekend("fin de semana"), row("2026", "2026-01-01", "2027-01-01")]),
+            ("fin de semana santa de 2028", vec![weekend("fin de semana"), row("2028", "2028-01-01", "2029-01-01")]),
+            (
+                "fin de semana santa y navidad",
+                vec![weekend("fin de semana"), row("navidad", "2026-12-25", "2026-12-26")],
+            ),
+            ("fines de semana santa", vec![]),
+            ("fines de semana santa cruz", vec![]),
+            ("fin de la semana santa", vec![row("fin de la semana santa", "2027-03-24", "2027-03-29")]),
+            ("finales de semana santa", vec![row("finales de semana santa", "2027-03-24", "2027-03-29")]),
+        ] {
+            let got = temporal(&analyzer, query);
+            if got != want {
+                misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
+            }
+        }
+        for place in ["santa cruz", "santa fe", "santa marta"] {
+            let query = format!("fin de semana {place}");
+            let plan = analyzer.analyze(&query).unwrap();
+            if !plan.filters.iter().any(|f| f.surface == place) {
+                misses.push(format!("{lang} {query:?}: no filter on {place:?} in {:?}", plan.filters));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}

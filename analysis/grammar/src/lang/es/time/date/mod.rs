@@ -163,10 +163,20 @@ pub(super) use rules::RULES;
 /// no week.
 const HOLIDAY_HEADS: &[(&str, &[&str])] = &[("viernes", &["negro"]), ("viernes", &["santo"]), ("semana", &["santa"])];
 
+/// Whether lexeme `i` is the `semana` of `fin de semana` or `fines de
+/// semana`. That word belongs to the weekend and starts no `semana santa`:
+/// `fin de semana santa cruz` is a weekend and a place.
+pub(super) fn weekend_semana(ctx: &Ctx<'_>, i: usize) -> bool {
+    i >= 2 && ctx.word(i) == "semana" && ctx.word(i - 1) == "de" && matches!(ctx.word(i - 2), "fin" | "fines")
+}
+
 /// Whether the match ends on the first word of a holiday's name, as in
 /// `el próximo viernes negro`, `esta semana santa` or `viernes-santo`: the
 /// time word inside the name is no mention of its own.
 pub(super) fn splits_holiday(ctx: &Ctx<'_>) -> bool {
+    if weekend_semana(ctx, ctx.end - 1) {
+        return false;
+    }
     let Some(mut a) = ctx.after() else { return false };
     if ctx.punct(a).is_some_and(|c| crate::lang::en::holiday_name_dash(c) && ctx.is_punct(a, c)) {
         a += 1;
