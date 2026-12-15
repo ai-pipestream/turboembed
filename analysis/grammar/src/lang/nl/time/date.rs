@@ -288,6 +288,14 @@ pub(super) static RULES: &[Rule] = &[
     rr("period_the_unit", PERIOD, &[word("de"), node(UNIT)], en::b_period_the),
     rr("period_the_unit_het", PERIOD, &[word("het"), node(UNIT)], en::b_period_the),
     rr("period_weekend", PERIOD, &[node(UNIT)], en::b_weekend),
+    rr("period_weekend_of_hol", PERIOD, &[word("weekend"), word("van"), node(HOL)], en::b_holiday_weekend),
+    rr(
+        "period_the_weekend_of_hol",
+        PERIOD,
+        &[word("het"), word("weekend"), word("van"), node(HOL)],
+        en::b_holiday_weekend,
+    ),
+    rr("period_hol_weekend", PERIOD, &[node(HOL), word("weekend")], en::b_holiday_weekend),
     rr(
         "period_week_after_next",
         PERIOD,

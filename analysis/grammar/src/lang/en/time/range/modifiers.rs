@@ -134,28 +134,6 @@ pub(in crate::lang) fn b_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::After)
 }
 
-/// The lexeme after the cue word at `at`, past a hyphen when one follows
-/// it and past any invisible separator lexemes (U+200B, U+2060, U+FEFF),
-/// which join a negation to its relation word like the hyphen does. The
-/// rule's item takes only a hyphen glued to the cue word or a separator;
-/// the word after a hyphen must be glued to it too, so `later- than` is
-/// no cue.
-fn past_cue_hyphen(c: &Ctx<'_>, at: usize) -> Option<usize> {
-    let mut i = at + 1;
-    while c
-        .lexed
-        .lexemes
-        .get(i)
-        .is_some_and(|l| crate::engine::lexer::invisible_separator(c.text, l.start, l.end, l.kind))
-    {
-        i += 1;
-    }
-    if !c.is_punct(i, '-') {
-        return Some(i);
-    }
-    c.lexeme(i + 1).glued.then_some(i + 1)
-}
-
 /// `no later than 3pm`, `no-later-than 3pm`, `no later-than 3pm`.
 pub(super) fn b_no_later_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     past_cue_hyphen(c, past_cue_hyphen(c, c.start)?)?;
@@ -541,10 +519,14 @@ pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value
 }
 
 /// `more than 2 weeks before today`: before the shifted day; `less than
-/// 3 days before christmas`: the days between the point and the shifted
-/// day, neither included. A clock length, or a fraction of a day or week
-/// as hours, runs from the start of the day: `less than 3 hours after
-/// today` ends at 03:00, `less than 1.5 days after today` at 12:00 tomorrow.
+/// 3 days after tomorrow` and `less than 3 days before christmas`: the
+/// days between the point and the shifted day, neither of them included.
+/// A length in hours, minutes or seconds after a day runs from the start
+/// of the day: `less than 3 hours after today` is today from 00:00 to
+/// 03:00. A fraction of a day or a week is that many hours
+/// ([`Duration::exact`]): `less than 1.5 days after today` is today from
+/// 00:00 to tomorrow at 12:00. A fraction of a month, a year or a working
+/// day has no exact length, so the rule refuses it.
 pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Value> {
     let (point, d) = day_move(c, v)?;
     let shift = if after { d } else { d.negated() };

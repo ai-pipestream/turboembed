@@ -25,6 +25,12 @@ pub(super) use hour_bounds::both_hour_bounds;
 use hour_bounds::{b_hour_bound, b_lrange, b_trange, unit_follows};
 pub(super) use invalid_iso::cued_invalid_iso;
 
+mod counted;
+use counted::{
+    COUNTS_A_PARTIR, COUNTS_DESPUES, DE_COUNTS_A_PARTIR, DE_COUNTS_DESPUES, ENTRE_COUNTS_A_PARTIR,
+    ENTRE_COUNTS_DESPUES, counts, entre_counts,
+};
+
 fn b_approx(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
     en::b_approx(v, c)
@@ -45,8 +51,15 @@ fn b_date_moded(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// The children with the connector and articles left out: the values
-/// that are time readings.
+/// that are time readings. Of the connectors only `hasta` may take the
+/// optional `el` before the second day (`del 1 hasta el 3 de julio`, not
+/// `a el`, `al el`, `- el` or `~ el`). An `el` after any other word is
+/// the rule's own to place.
 fn days_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let after_other_connector = |i: usize| c.word(i) == "el" && matches!(c.word(i - 1), "a" | "al" | "-" | "~");
+    if v.len() == 5 && (c.start + 1..c.end).any(after_other_connector) {
+        return None;
+    }
     // MDAY, TO, MDAY, DE, DPOINT or MDAY, MDAY, DE, DPOINT.
     let first = v[0];
     let month = *v.last()?;
@@ -195,15 +208,35 @@ static BEFORE_STARTING: &[Rule] = &[
     rr("range_de", RANGE, &[word("de"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_del", RANGE, &[word("del"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_desde", RANGE, &[word("desde"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
+    // `a partir de` opens a range as `desde` does: `a partir de hoy hasta el
+    // viernes`.
+    rr(
+        "range_a_partir",
+        RANGE,
+        &[word("a"), word("partir"), node(DE), node(ADPOINT), node(TO), node(ADPOINT)],
+        |v, c| b_range(&v[1..], c),
+    ),
     rr("range_entre", RANGE, &[word("entre"), node(ADPOINT), word("y"), node(ADPOINT)], b_range),
     rr("range_entre_to", RANGE, &[word("entre"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
-    rr("range_days_of", RANGE, &[node(MDAY), node(TO), node(MDAY), node(DE), node(DPOINT)], days_of),
-    rr("range_de_days_of", RANGE, &[word("de"), node(MDAY), node(TO), node(MDAY), node(DE), node(DPOINT)], days_of),
-    rr("range_del_days_of", RANGE, &[word("del"), node(MDAY), node(TO), node(MDAY), node(DE), node(DPOINT)], days_of),
+    // The second day may take its article after the connector: `del 1
+    // hasta el 3 de julio`.
+    rr("range_days_of", RANGE, &[node(MDAY), node(TO), opt_word("el"), node(MDAY), node(DE), node(DPOINT)], days_of),
+    rr(
+        "range_de_days_of",
+        RANGE,
+        &[word("de"), node(MDAY), node(TO), opt_word("el"), node(MDAY), node(DE), node(DPOINT)],
+        days_of,
+    ),
+    rr(
+        "range_del_days_of",
+        RANGE,
+        &[word("del"), node(MDAY), node(TO), opt_word("el"), node(MDAY), node(DE), node(DPOINT)],
+        days_of,
+    ),
     rr(
         "range_desde_days_of",
         RANGE,
-        &[word("desde"), node(MDAY), node(TO), node(MDAY), node(DE), node(DPOINT)],
+        &[word("desde"), node(MDAY), node(TO), opt_word("el"), node(MDAY), node(DE), node(DPOINT)],
         days_of,
     ),
     rr(
@@ -219,6 +252,13 @@ static BEFORE_STARTING: &[Rule] = &[
         &[node(MONTH), node(MDAY), node(TO), node(MDAY), opt_word(","), node(YEAR)],
         en::b_month_days,
     ),
+    // A counted move: `de 3 a 5 días después de hoy`.
+    rr("range_counts_despues", RANGE, COUNTS_DESPUES, counts),
+    rr("range_de_counts_despues", RANGE, DE_COUNTS_DESPUES, counts),
+    rr("range_counts_a_partir", RANGE, COUNTS_A_PARTIR, counts),
+    rr("range_de_counts_a_partir", RANGE, DE_COUNTS_A_PARTIR, counts),
+    rr("range_entre_counts_despues", RANGE, ENTRE_COUNTS_DESPUES, entre_counts),
+    rr("range_entre_counts_a_partir", RANGE, ENTRE_COUNTS_A_PARTIR, entre_counts),
     // Clock ranges.
     rr("trange", TRANGE, &[node(TPOINT), node(TO), node(ATPOINT)], b_trange),
     rr("trange_de", TRANGE, &[word("de"), node(ATPOINT), node(TO), node(ATPOINT)], b_trange),
