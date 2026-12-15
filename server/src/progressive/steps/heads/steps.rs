@@ -234,7 +234,7 @@ pub(super) fn add(builder: Builder, step: HeadStep, plan: &Plan) -> Builder {
     match step {
         HeadStep::Pos => builder.add(GroupStep::<PosTags>::new(g())),
         HeadStep::Morphology => builder.add(GroupStep::<MorphFeatures<Tokens>>::new(g())),
-        HeadStep::Entities => builder.add(GroupStep::<Entities>::new(g())),
+        HeadStep::Entities => builder.step(Bound::new(GroupStep::<Entities>::new(g())).write(0, plan.entities)),
         HeadStep::Dependencies => builder.add(GroupStep::<Dependencies<Tokens>>::new(g())),
         HeadStep::Lemmas => builder.add(GroupStep::<Lemmas>::new(g())),
         HeadStep::Words => builder.add(GroupStep::<Words>::new(g())),
