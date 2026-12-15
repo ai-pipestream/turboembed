@@ -1,6 +1,6 @@
 use super::*;
 use crate::dec::Dec;
-use crate::engine::{Build, Entry, Item, glued_if, glued_word, node, node_if, word};
+use crate::engine::{Build, Entry, Item, exact, glued_if, glued_word, node, node_if, word};
 use crate::lang::en::rules as en;
 use crate::value::{Num, NumKind, Value, flag};
 const fn e(word: &'static str, value: i64) -> Entry {
@@ -107,6 +107,18 @@ fn sum(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
 fn large(v: &Value) -> bool {
     v.num().is_some_and(|n| n.grain >= 3)
 }
+/// A capital `T` before the word for metric, glued period or not, is the
+/// tonne of `5 T. metrica`, not a trillion.
+fn trillions(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    let mut next = ctx.end;
+    if next < ctx.lexed.len() && ctx.is_punct(next, '.') && ctx.lexeme(next).start == ctx.lexeme(next - 1).end {
+        next += 1;
+    }
+    if next < ctx.lexed.len() && matches!(ctx.word(next), "metrica" | "metricas") {
+        return None;
+    }
+    en::suffix(v, 12)
+}
 pub(super) const RULES: &[Rule] = &[
     r("pt_num_word", &[node(WORD)], word_number),
     r("pt_num_digits", &[node(NUMERAL)], en::b_same),
@@ -114,6 +126,9 @@ pub(super) const RULES: &[Rule] = &[
     r("pt_num_scale_sum", &[node_if(NUM, large), node(NUM)], sum),
     r("pt_num_scale", &[node(NUM), node(SCALE)], en::b_word_scale),
     r("pt_num_suffix_k", &[node(NUMERAL), word("k")], |v, _| en::suffix(v, 3)),
+    r("pt_num_suffix_m", &[node(NUMERAL), exact("M")], |v, _| en::suffix(v, 6)),
+    r("pt_num_suffix_g", &[node(NUMERAL), exact("G")], |v, _| en::suffix(v, 9)),
+    r("pt_num_suffix_t", &[node(NUMERAL), exact("T")], trillions),
     r("pt_num_thousand", &[word("mil")], |_, _| {
         Some(Value::Num(Num { value: Dec::from_i64(1000), kind: NumKind::Integer, grain: 3, flags: flag::SPELLED }))
     }),

@@ -25,7 +25,7 @@ the full build. A backend feature (`cuda`, `metal`, `levelzero`, `npu`,
 | `turbo.training.v1.TurboCatalogService` ([grpc-catalog.md](grpc-catalog.md)) | all | all |
 | `grpc.reflection.v1` and `v1alpha` | all | all, listing only the services in this column |
 | The HTTP/JSON edge (`--http-listen`, [http-json.md](http-json.md)) | all | `POST /v1/embeddings`, `POST /v2/embed` and `GET /v1/models` (`ModelInfer` and `Capabilities`). `POST /v1/rerank` and `POST /v1/chunks` answer 501, the `UNIMPLEMENTED` of the full-only calls they make |
-| `turbo.result.v1.AnalysisService` ([grpc-analysis.md](grpc-analysis.md)) | all | `Capabilities` and `ProjectChunks` |
+| `turbo.result.v1.AnalysisService` ([grpc-analysis.md](grpc-analysis.md)) | all | `Capabilities`, `ProjectChunks`, and the admin calls `LoadBundle`, `UnloadBundle` and `ReloadConfig` |
 | `turbo.search.v1.TurboSearchService` | all | none |
 | `turbo.vocabulary.v1.TurboVocabularyService` | all | none |
 | `turbo.training.v1.TurboTrainingService` | all | none |
@@ -46,12 +46,18 @@ A light server does not load GLiNER or relation packages, bind
 vocabularies to a bundle, or serve analysis profiles. A GLiNER or GLiNER2
 package given as a model is refused at start naming the build, as a
 full-only flag is, where any other directory without a `manifest.json`
-is `TURBO_E_BUNDLE_NOT_FOUND`. `LoadBundle` and
-`UnloadBundle` are full-only too: a light server serves the bundles it
-was started with, and the ones its `--config` file lists when it reloads
-the file on SIGHUP (docs/grpc.md, Reloading the config file). The
-`ReloadConfig` call is full-only; the reload itself is the same in both
-builds.
+is `TURBO_E_BUNDLE_NOT_FOUND`.
+
+The admin calls `LoadBundle`, `UnloadBundle` and `ReloadConfig` are the
+full build's own handlers, under the same `--admin` flag and admin
+bearer tokens: without `--admin` each answers `UNIMPLEMENTED` naming the
+flag, as on a full server. So a light fleet adds and drops models while
+serving, by call or by reloading its `--config` file (on SIGHUP or by
+`ReloadConfig`, docs/grpc.md, Reloading the config file). `LoadBundle`
+refuses a GLiNER or GLiNER2 package as the start does
+(`TURBO_E_UNSUPPORTED_TASK`), and a request that sets `vocabulary`
+(field 13) with `TURBO_E_UNSUPPORTED`, each naming the build; neither
+registers anything.
 
 ## Telling the builds apart
 
@@ -62,9 +68,12 @@ reads the list once and does not probe. A listed method can still refuse
 a call by how the server was started, as a catalog call does without
 `--catalog-dir`. On a light server the list holds the KServe v2,
 health, catalog and reflection methods and, of the analysis service,
-`/turbo.result.v1.AnalysisService/Capabilities` and
-`/turbo.result.v1.AnalysisService/ProjectChunks`. The sink receiver's
-method is listed only by a full server started with a receiver.
+`Capabilities`, `LoadBundle`, `ProjectChunks`, `ReloadConfig` and
+`UnloadBundle` (each as `/turbo.result.v1.AnalysisService/<method>`).
+The admin calls are listed whether or not the server was started with
+`--admin`, as the catalog's are without `--catalog-dir`. The sink
+receiver's method is listed only by a full server started with a
+receiver.
 
 The rest of the listing follows what the build can do: a light server
 reports no `profiles`, no `server.stream` limits, and `head_steps` and
