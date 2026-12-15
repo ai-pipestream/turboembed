@@ -23,11 +23,14 @@ pub(super) fn b_next_business_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// Only a day word, a part of the day or a number keeps the reference
 /// day after `de` or `del`. A holiday or calendar name has its own date.
 fn day_continuation(c: &Ctx<'_>, mut i: usize) -> bool {
-    if i < c.lexed.len() && matches!(c.word(i), "el" | "la" | "los" | "las" | "un" | "una" | "unos" | "unas") {
-        i += 1;
-    }
-    if i >= c.lexed.len() {
+    if !c.joins_previous(i) {
         return false;
+    }
+    if matches!(c.word(i), "el" | "la" | "los" | "las" | "un" | "una" | "unos" | "unas") {
+        i += 1;
+        if !c.joins_previous(i) {
+            return false;
+        }
     }
     c.lexeme(i).kind == Kind::Numeral
         || SPANISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| {
@@ -43,6 +46,7 @@ pub(super) fn b_the_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     }
     if let Some(a) = c.after()
         && matches!(c.word(a), "de" | "del")
+        && c.joins_previous(a)
         && !day_continuation(c, a + 1)
     {
         return None;
@@ -168,16 +172,19 @@ fn reference_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// In `la semana de mañana`, tomorrow may fall in another week.
 /// Leave the date or name after `de` or `del` to its own rule.
 pub(super) fn b_period_the(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if c.after().is_some_and(|a| matches!(c.word(a), "de" | "del")) {
+    if c.after().is_some_and(|a| matches!(c.word(a), "de" | "del") && c.joins_previous(a)) {
         return None;
     }
     reference_period(v, c)
 }
 
 /// `la semana de hoy`, `el mes de hoy`, `el año de hoy` name the current
-/// period. Before `hasta`, leave `de hoy` to the range rule.
+/// period. In `de hoy al viernes`, the range begins today.
 pub(super) fn b_period_the_of_today(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if !matches!(c.word(c.before()?), "el" | "la" | "del") || c.after().is_some_and(|a| c.word(a) == "hasta") {
+    if !matches!(c.word(c.before()?), "el" | "la" | "del")
+        || !c.joins_previous(c.start)
+        || c.after().is_some_and(|a| matches!(c.word(a), "a" | "al" | "hasta" | "-" | "~") && c.joins_previous(a))
+    {
         return None;
     }
     reference_period(v, c)

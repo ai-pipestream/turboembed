@@ -153,3 +153,43 @@ fn relative_days_across_week_month_and_year_boundaries() {
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
+
+#[test]
+fn a_range_from_today_starts_today() {
+    let analyzer = analyzer("es", "2026-07-14");
+    let at = DateTime::midnight(Date::parse("2026-07-14").unwrap());
+    for (range, end) in [
+        ("de hoy al viernes", "2026-07-18"),
+        ("de hoy a mañana", "2026-07-16"),
+        ("de hoy hasta el viernes", "2026-07-18"),
+        ("de hoy - viernes", "2026-07-18"),
+        ("de hoy ~ viernes", "2026-07-18"),
+    ] {
+        let query = format!("la semana {range}");
+        let got = temporal(&analyzer, &query);
+        assert_eq!(got, [(range.to_owned(), day("2026-07-14"), day(end))], "{query}");
+        let times = TimeAnnotator::spanish().find(&query, ViewId::SOURCE, Some(at));
+        let got: Vec<_> = times.spans.iter().map(|(i, span)| (&query[span.range()], times.get(i).start)).collect();
+        assert_eq!(got, [(range, day("2026-07-14"))], "{query}");
+    }
+}
+
+#[test]
+fn a_new_paragraph_does_not_qualify_the_previous_week() {
+    let analyzer = analyzer("es", "2026-07-14");
+    let at = DateTime::midnight(Date::parse("2026-07-14").unwrap());
+    for gap in ["\n\n", "\r\n \r\n", "\u{2029}"] {
+        let query = format!("Noticias de la semana{gap}De lunes a viernes");
+        assert_eq!(
+            temporal(&analyzer, &query),
+            [
+                ("semana".to_owned(), day("2026-07-13"), day("2026-07-20")),
+                ("De lunes a viernes".to_owned(), day("2026-07-13"), day("2026-07-18")),
+            ],
+            "{query:?}",
+        );
+        let times = TimeAnnotator::spanish().find(&query, ViewId::SOURCE, Some(at));
+        let spans: Vec<_> = times.spans.iter().map(|(_, span)| &query[span.range()]).collect();
+        assert_eq!(spans, ["semana", "De lunes a viernes"], "{query:?}");
+    }
+}
