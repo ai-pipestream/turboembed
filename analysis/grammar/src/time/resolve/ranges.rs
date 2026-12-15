@@ -12,6 +12,7 @@ use super::dates::{Choice, DateTimex, Dated, dates, plus, relative};
 use super::points::{at, point_timex, shift};
 use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
+mod from_now;
 mod toward;
 mod yearless;
 
@@ -402,19 +403,7 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
     }
     let grain = super::points::grain(start)?;
     match (start.date, start.time) {
-        (DateSpec::None, TimeOfDay::Now) => {
-            // The instant has no grain of its own: the range reports its
-            // length's finest unit, as `next 3 days` does.
-            let grain = super::unit_grain(length.finest()?);
-            let end = shift_relative_clock_range(now, length)?;
-            if end < now {
-                return None;
-            }
-            let start = TimexPoint { date: TimexDate::Present, time: TimexTime::None };
-            let timex = Timex::Range(start, datetime_timex(end), *length);
-            let span = Some(Span::Range(Some(Instant::DateTime(now)), Some(Instant::DateTime(end))));
-            Some((TimeKind::DateTimeRange, grain, vec![Moment { timex, span, future: true, first: true }]))
-        }
+        (DateSpec::None, TimeOfDay::Now) => from_now::for_length(length, now),
         (DateSpec::None, TimeOfDay::Clock(c)) => {
             if has_working_days(length) {
                 return None;
