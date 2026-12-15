@@ -196,14 +196,21 @@ pub(in crate::lang) fn after_currency(ctx: &Ctx<'_>) -> bool {
 
 /// Whether the number `v` and the `G` that ends the match name a mobile
 /// network generation: a number below 10 with the `G` glued to it and no
-/// currency sign before the digits or after the letter (`5G`, `2.5G`, not
-/// `$5G`, `5G€` or `10G`).
+/// currency sign before the digits or after the letter, directly or past
+/// a glued hyphen (`5G`, `2.5G`, `5G-ready`, not `$5G`, `5G€`, `5G-€` or
+/// `10G`). A sign with digits glued after it opens the next amount, so the
+/// `5G` of `5G $50` and `5G-$50` is still the generation.
 pub(in crate::lang) fn network_generation(v: &Value, ctx: &Ctx<'_>) -> bool {
-    let sign = |i: usize| ctx.punct(i).is_some_and(|c| general_category(c) == GeneralCategory::Sc);
+    let glued_at = |i: usize| i < ctx.lexed.len() && ctx.lexeme(i).glued;
+    let sign = |i: usize| {
+        ctx.punct(i).is_some_and(|c| general_category(c) == GeneralCategory::Sc)
+            && !(glued_at(i + 1) && ctx.lexeme(i + 1).kind == Kind::Numeral)
+    };
+    let hyphen_sign = |i: usize| ctx.is_punct(i, '-') && ctx.lexeme(i).glued && glued_at(i + 1) && sign(i + 1);
     is_num(v, |n| !n.value.is_negative() && n.value < Dec::from_i64(10))
         && ctx.lexeme(ctx.end - 1).glued
         && !after_currency(ctx)
-        && !ctx.after().is_some_and(sign)
+        && !ctx.after().is_some_and(|a| sign(a) || hyphen_sign(a))
 }
 
 /// Whether a word follows the match that multiplies the number before it

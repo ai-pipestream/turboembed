@@ -77,3 +77,17 @@ fn a_glued_k_or_m_keeps_its_scale() {
         assert_eq!(found(grammar, "100K", Output::Number), ["100K = 100000"], "{lang}");
     }
 }
+
+#[test]
+fn a_glued_g_before_a_hyphenated_currency_sign_is_a_billion() {
+    for (lang, grammar) in GRAMMARS {
+        for (text, quantity) in [("5G-€", "5G-€ = 5000000000 EUR"), ("5G-$", "5G-$ = 5000000000 dollar")] {
+            assert_eq!(found(grammar, text, Output::Number), ["5G = 5000000000"], "{lang}: {text}");
+            assert_eq!(found(grammar, text, Output::Quantity), [quantity], "{lang}: {text}");
+        }
+        for text in ["5G-ready", "5G-1", "5G-netwerk", "5G - €", "5G $50", "5G-$50"] {
+            let numbers = found(grammar, text, Output::Number);
+            assert!(numbers.iter().all(|n| !n.starts_with("5G")), "{lang}: {text}: {numbers:?}");
+        }
+    }
+}
