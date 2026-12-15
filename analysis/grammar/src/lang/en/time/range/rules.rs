@@ -41,18 +41,41 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     }),
     rr("range_between", RANGE, &[word("between"), node(DPOINT), word("and"), node(DPOINT)], b_range),
     rr("range_between_to", RANGE, &[word("between"), node(DPOINT), node(TO), node(DPOINT)], b_range),
-    rr("range_days_of", RANGE, &[node(MDAY), node(TO), node(MDAY), word("of"), node(DPOINT)], b_days_of),
-    rr("range_days_in", RANGE, &[node(MDAY), node(TO), node(MDAY), word("in"), node(DPOINT)], b_days_of),
+    // Either day may take its article: `from the 1st to the 3rd of july`.
+    rr(
+        "range_days_of",
+        RANGE,
+        &[node(MDAY), node(TO), opt_word("the"), node(MDAY), word("of"), node(DPOINT)],
+        b_days_of,
+    ),
+    rr(
+        "range_days_in",
+        RANGE,
+        &[node(MDAY), node(TO), opt_word("the"), node(MDAY), word("in"), node(DPOINT)],
+        b_days_of,
+    ),
+    rr(
+        "range_the_days_of",
+        RANGE,
+        &[word("the"), node(MDAY), node(TO), opt_word("the"), node(MDAY), word("of"), node(DPOINT)],
+        b_days_of,
+    ),
+    rr(
+        "range_the_days_in",
+        RANGE,
+        &[word("the"), node(MDAY), node(TO), opt_word("the"), node(MDAY), word("in"), node(DPOINT)],
+        b_days_of,
+    ),
     rr(
         "range_from_days_of",
         RANGE,
-        &[word("from"), node(MDAY), node(TO), node(MDAY), word("of"), node(DPOINT)],
+        &[word("from"), opt_word("the"), node(MDAY), node(TO), opt_word("the"), node(MDAY), word("of"), node(DPOINT)],
         b_days_of,
     ),
     rr(
         "range_from_days_in",
         RANGE,
-        &[word("from"), node(MDAY), node(TO), node(MDAY), word("in"), node(DPOINT)],
+        &[word("from"), opt_word("the"), node(MDAY), node(TO), opt_word("the"), node(MDAY), word("in"), node(DPOINT)],
         b_days_of,
     ),
     rr(
@@ -82,6 +105,31 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         RANGE,
         &[word("from"), node(MONTH), opt_word("the"), node(MDAY), node(TO), opt_word("the"), node(MDAY)],
         b_month_days,
+    ),
+    // A counted move: `3 to 5 days from today`.
+    rr(
+        "range_counts_after",
+        RANGE,
+        &[node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("after"), node(DPOINT)],
+        |v, c| counted_move(c, &v[0], &v[2], &v[3], v.last()?),
+    ),
+    rr(
+        "range_counts_from",
+        RANGE,
+        &[node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("from"), node(DPOINT)],
+        |v, c| counted_move(c, &v[0], &v[2], &v[3], v.last()?),
+    ),
+    rr(
+        "range_between_counts_after",
+        RANGE,
+        &[word("between"), node(AMOUNT), word("and"), node(AMOUNT), node(UNIT), word("after"), node(DPOINT)],
+        |v, c| counted_move(c, &v[0], &v[1], &v[2], v.last()?),
+    ),
+    rr(
+        "range_between_counts_from",
+        RANGE,
+        &[word("between"), node(AMOUNT), word("and"), node(AMOUNT), node(UNIT), word("from"), node(DPOINT)],
+        |v, c| counted_move(c, &v[0], &v[1], &v[2], v.last()?),
     ),
     // Clock ranges.
     rr("trange", TRANGE, &[node(TPOINT), node(TO), node(TPOINT)], b_trange),

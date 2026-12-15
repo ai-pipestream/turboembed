@@ -37,5 +37,5 @@ fn hour_articles_explicit_clocks_and_dated_ranges_keep_their_readings() {
     ] {
         check(text, &[(text, timex)]);
     }
-    check("del 15 al 20 de julio", &[("15 al 20 de julio", "(XXXX-07-15,XXXX-07-20,P5D)")]);
+    check("del 15 al 20 de julio", &[("del 15 al 20 de julio", "(XXXX-07-15,XXXX-07-20,P5D)")]);
 }
