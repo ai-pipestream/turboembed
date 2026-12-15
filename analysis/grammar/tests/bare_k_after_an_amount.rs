@@ -293,3 +293,20 @@ fn a_k_before_no_unit_of_the_language_stays_kelvin_in_both_outputs() {
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
+
+/// A capital `M`, `G` or `T` is no metric unit in Spanish, so after a
+/// kelvin amount it leaves the `k` kelvin in both outputs. The small
+/// letter is the unit, and the `k` its thousands.
+#[test]
+fn a_capital_metric_letter_after_k_is_no_unit_in_spanish() {
+    for letter in ["M", "G", "T"] {
+        for text in [format!("temperatura 5 K {letter}"), format!("temperatura 5 K-{letter}")] {
+            assert_eq!(found(ES, &text, Output::Quantity), ["5 K = 5 K"], "{text}");
+            assert_eq!(found(ES, &text, Output::Number), ["5 = 5"], "{text}");
+        }
+    }
+    for (text, quantity) in [("temperatura 5 K m", "5 K m = 5000 m"), ("temperatura 5 K-g", "5 K-g = 5000 g")] {
+        assert_eq!(found(ES, text, Output::Quantity), [quantity], "{text}");
+        assert_eq!(found(ES, text, Output::Number), ["5 K = 5000"], "{text}");
+    }
+}

@@ -107,10 +107,7 @@ pub(crate) fn quantity(value: Dec, unit: Unit) -> Option<Value> {
 pub(crate) fn raw<L: UnitWords>(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let (i, flags) = v[0].term()?;
     let entry = L::WORDS.get(i as usize)?;
-    if flags & LOWER != 0 && ctx.raw(ctx.start).chars().any(char::is_uppercase) {
-        return None;
-    }
-    if !entry.accepts_spelling(ctx.raw(ctx.start)) {
+    if !spelled(entry, flags, ctx.raw(ctx.start)) {
         return None;
     }
     let mut unit = entry.unit;
@@ -123,6 +120,12 @@ pub(crate) fn raw<L: UnitWords>(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
         };
     }
     Some(Value::Unit(unit))
+}
+
+/// Whether `written` may be the unit word `entry` with the lexicon flags
+/// `flags`: a [`LOWER`] word has no capital.
+fn spelled(entry: &Word, flags: u8, written: &str) -> bool {
+    !(flags & LOWER != 0 && written.chars().any(char::is_uppercase)) && entry.accepts_spelling(written)
 }
 
 fn is_temperature_scale(unit: Unit) -> bool {
@@ -185,7 +188,7 @@ pub(crate) fn kelvin_amount<L: UnitWords>(lexicon: &Lexicon, ctx: &Ctx<'_>, cont
     let glued = |i: usize| i < len && ctx.lexeme(i).glued;
     let listed = |i: usize| {
         lexicon.lookup(ctx.word(i)).iter().any(|e| match e.dim {
-            RAW => L::WORDS.get(e.value as usize).is_some_and(|w| w.accepts_spelling(ctx.raw(i))),
+            RAW => L::WORDS.get(e.value as usize).is_some_and(|w| spelled(w, e.flags, ctx.raw(i))),
             CODE => CODES.get(e.value as usize).is_some_and(|(c, _)| code_fits(c, ctx.raw(i))),
             _ => false,
         })
