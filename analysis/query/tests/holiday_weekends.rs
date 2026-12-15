@@ -189,6 +189,9 @@ fn a_weekend_of_an_unknown_day_is_not_this_weekend() {
             "mothers day weekend",
             "columbus day weekend",
             "3 day weekend",
+            "3-day weekend",
+            "game day weekend",
+            "presidents day\nweekend",
             "fin de semana del día de la madre",
         ] {
             let got = temporal(&analyzer, query);
@@ -200,6 +203,49 @@ fn a_weekend_of_an_unknown_day_is_not_this_weekend() {
             );
         }
     }
+}
+
+/// Only a bare `weekend` right after a day's name or a count of days names
+/// a day's weekend. A weekend that says which one it is keeps its reading
+/// after another `day` (`best day this weekend`, `sunny day christmas
+/// weekend`), and so does a bare `weekend` across a comma or a full stop,
+/// or after a `day` with a quantifier (`open all day weekend`).
+#[test]
+fn a_weekend_after_another_day_word_keeps_its_reading() {
+    let analyzer = analyzer("en");
+    let mut misses = Vec::new();
+    for (query, surface, start, end) in [
+        ("best day this weekend", "this weekend", "2026-07-18", "2026-07-20"),
+        ("any day this weekend", "this weekend", "2026-07-18", "2026-07-20"),
+        ("all day this weekend", "this weekend", "2026-07-18", "2026-07-20"),
+        ("what day this weekend", "this weekend", "2026-07-18", "2026-07-20"),
+        ("during the day this weekend", "this weekend", "2026-07-18", "2026-07-20"),
+        ("one day next weekend", "next weekend", "2026-07-25", "2026-07-27"),
+        ("a day last weekend", "last weekend", "2026-07-11", "2026-07-13"),
+        ("sunny day christmas weekend", "christmas weekend", "2026-12-25", "2026-12-28"),
+        ("same day easter weekend", "easter weekend", "2027-03-27", "2027-03-29"),
+        ("one day thanksgiving weekend", "thanksgiving weekend", "2026-11-26", "2026-11-30"),
+        ("first day labor day weekend", "labor day weekend", "2026-09-05", "2026-09-08"),
+        ("all day, weekend trip", "weekend", "2026-07-18", "2026-07-20"),
+        ("first day. weekend plans", "weekend", "2026-07-18", "2026-07-20"),
+        ("day after weekend", "after weekend", "2026-07-20", ""),
+        ("open all day weekend", "weekend", "2026-07-18", "2026-07-20"),
+        ("all-day weekend pass", "weekend", "2026-07-18", "2026-07-20"),
+        ("per day weekend rate", "weekend", "2026-07-18", "2026-07-20"),
+        ("any day weekend", "weekend", "2026-07-18", "2026-07-20"),
+        ("each day weekend", "weekend", "2026-07-18", "2026-07-20"),
+        ("every day weekend rates", "weekend", "2026-07-18", "2026-07-20"),
+        ("same day weekend delivery", "weekend", "2026-07-18", "2026-07-20"),
+    ] {
+        let (op, end) =
+            if end.is_empty() { (QueryComparisonOp::Gte, None) } else { (QueryComparisonOp::Range, day(end)) };
+        let want = (surface.to_owned(), op, day(start), end);
+        let got = temporal(&analyzer, query);
+        if !got.contains(&want) {
+            misses.push(format!("{query:?}: got {got:?}, want {want:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
 /// A holiday weekend the grammar resolved stays when `del día` follows it:
