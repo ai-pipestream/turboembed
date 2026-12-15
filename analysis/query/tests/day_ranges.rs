@@ -123,27 +123,16 @@ fn named_calendar_periods_include_the_whole_last_period() {
     }
 }
 
-/// A Spanish day range opened by `de` or `del` keeps its opener in the
-/// filter in every profile, so neither word reaches the free text.
-#[test]
-fn spanish_range_openers_stay_in_the_filter() {
+/// Checks each `(query, surface, free text, start, end)` row as one
+/// range filter in the English, Spanish and Dutch profiles.
+fn assert_spanish_ranges(rows: &[(&str, &str, &str, &str, &str)]) {
     for language in ["en", "es", "nl"] {
         let analyzer = OnePassQueryAnalyzer::builder()
             .with_default_language(language)
             .with_reference_date(Date::new(2026, 7, 14).unwrap())
             .build()
             .unwrap();
-        for (query, surface, free, start, end) in [
-            ("del lunes al viernes", "del lunes al viernes", "", "2026-07-13T00:00", "2026-07-18T00:00"),
-            ("de lunes a viernes", "de lunes a viernes", "", "2026-07-13T00:00", "2026-07-18T00:00"),
-            ("del lunes hasta el viernes", "del lunes hasta el viernes", "", "2026-07-13T00:00", "2026-07-18T00:00"),
-            ("DEL LUNES AL VIERNES", "DEL LUNES AL VIERNES", "", "2026-07-13T00:00", "2026-07-18T00:00"),
-            ("del 1 al 3 de julio", "del 1 al 3 de julio", "", "2026-07-01T00:00", "2026-07-04T00:00"),
-            ("de 1 a 3 de julio", "de 1 a 3 de julio", "", "2026-07-01T00:00", "2026-07-04T00:00"),
-            ("del uno al tres de julio", "del uno al tres de julio", "", "2026-07-01T00:00", "2026-07-04T00:00"),
-            ("Del 10 Al 15 De Agosto", "Del 10 Al 15 De Agosto", "", "2026-08-10T00:00", "2026-08-16T00:00"),
-            ("reunión del 1 al 3 de julio", "del 1 al 3 de julio", "reunión", "2026-07-01T00:00", "2026-07-04T00:00"),
-        ] {
+        for &(query, surface, free, start, end) in rows {
             let plan = analyzer.analyze(query).unwrap();
             let [filter] = plan.filters.as_slice() else { panic!("{language} {query}: {:?}", plan.filters) };
             let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}: {filter:?}") };
@@ -158,5 +147,91 @@ fn spanish_range_openers_stay_in_the_filter() {
                 "{language} {query}"
             );
         }
+    }
+}
+
+/// A Spanish day range opened by `de` or `del` keeps its opener in the
+/// filter in every profile, so neither word reaches the free text.
+#[test]
+fn spanish_range_openers_stay_in_the_filter() {
+    assert_spanish_ranges(&[
+        ("del lunes al viernes", "del lunes al viernes", "", "2026-07-13T00:00", "2026-07-18T00:00"),
+        ("de lunes a viernes", "de lunes a viernes", "", "2026-07-13T00:00", "2026-07-18T00:00"),
+        ("del lunes hasta el viernes", "del lunes hasta el viernes", "", "2026-07-13T00:00", "2026-07-18T00:00"),
+        ("DEL LUNES AL VIERNES", "DEL LUNES AL VIERNES", "", "2026-07-13T00:00", "2026-07-18T00:00"),
+        ("del 1 al 3 de julio", "del 1 al 3 de julio", "", "2026-07-01T00:00", "2026-07-04T00:00"),
+        ("de 1 a 3 de julio", "de 1 a 3 de julio", "", "2026-07-01T00:00", "2026-07-04T00:00"),
+        ("del uno al tres de julio", "del uno al tres de julio", "", "2026-07-01T00:00", "2026-07-04T00:00"),
+        ("Del 10 Al 15 De Agosto", "Del 10 Al 15 De Agosto", "", "2026-08-10T00:00", "2026-08-16T00:00"),
+        ("reunión del 1 al 3 de julio", "del 1 al 3 de julio", "reunión", "2026-07-01T00:00", "2026-07-04T00:00"),
+    ]);
+}
+
+/// Day 31 spelled out is three words, so its range reaches past the
+/// window's usual four tokens: the first day and the opener stay in the
+/// filter, as they do for `31`.
+#[test]
+fn a_spelled_day_31_keeps_its_range_and_opener() {
+    let whole = |query: &'static str, start: &'static str, end: &'static str| (query, query, "", start, end);
+    assert_spanish_ranges(&[
+        whole("del uno al treinta y uno de julio", "2026-07-01T00:00", "2026-08-01T00:00"),
+        whole("del 1 al treinta y uno de julio", "2026-07-01T00:00", "2026-08-01T00:00"),
+        whole("de 1 a treinta y uno de julio", "2026-07-01T00:00", "2026-08-01T00:00"),
+        whole("de uno a treinta y uno de julio", "2026-07-01T00:00", "2026-08-01T00:00"),
+        whole("entre uno y treinta y uno de julio", "2026-07-01T00:00", "2026-08-01T00:00"),
+        whole("entre 1 y treinta y uno de julio", "2026-07-01T00:00", "2026-08-01T00:00"),
+        whole("del treinta al treinta y uno de julio", "2026-07-30T00:00", "2026-08-01T00:00"),
+        whole("DEL UNO AL TREINTA Y UNO DE JULIO", "2026-07-01T00:00", "2026-08-01T00:00"),
+        whole("uno al treinta y uno de julio", "2026-07-01T00:00", "2026-08-01T00:00"),
+        whole("5 a treinta y uno de julio", "2026-07-05T00:00", "2026-08-01T00:00"),
+        whole("del uno al treinta y uno de julio de 2025", "2025-07-01T00:00", "2025-08-01T00:00"),
+        whole("del treinta y uno de julio al dos de agosto", "2026-07-31T00:00", "2026-08-03T00:00"),
+        whole("del treinta y uno al treinta y uno de julio", "2026-07-31T00:00", "2026-08-01T00:00"),
+        whole("de treinta y uno a treinta y uno de julio", "2026-07-31T00:00", "2026-08-01T00:00"),
+        whole("del treinta y uno de mayo al treinta y uno de julio", "2026-05-31T00:00", "2026-08-01T00:00"),
+        whole("de treinta y uno de julio a dos de agosto", "2026-07-31T00:00", "2026-08-03T00:00"),
+        whole("del treinta y uno de diciembre al dos de enero", "2026-12-31T00:00", "2027-01-03T00:00"),
+        whole("del treinta y uno de julio de 2025 al dos de agosto de 2025", "2025-07-31T00:00", "2025-08-03T00:00"),
+        (
+            "ventas del uno al treinta y uno de julio",
+            "del uno al treinta y uno de julio",
+            "ventas",
+            "2026-07-01T00:00",
+            "2026-08-01T00:00",
+        ),
+    ]);
+}
+
+/// The longer reach for a spelled day 31 takes only a range's own words:
+/// a lone day keeps its one-day reading, and an amount of money or a
+/// word inside a web address stays out of the window.
+#[test]
+fn a_spelled_day_31_takes_no_other_words() {
+    for (query, surfaces, free) in [
+        ("informe del treinta y uno de julio", &["treinta y uno de julio"][..], "informe del"),
+        ("el cinco y treinta y uno de julio", &["treinta y uno de julio"], "el cinco y"),
+        ("precio entre cien y treinta y uno de julio", &["treinta y uno de julio"], "precio entre cien y"),
+        ("pagos al treinta y uno de julio", &["treinta y uno de julio"], "pagos al"),
+        ("$5 a treinta y uno de julio", &["$5", "treinta y uno de julio"], ""),
+        (
+            "www.sitio.com/del uno al treinta y uno de julio",
+            &["www.sitio.com/del", "uno al treinta y uno de julio"],
+            "",
+        ),
+        (
+            "www.sitio.com/del treinta y uno de julio al dos de agosto",
+            &["www.sitio.com/del", "treinta y uno de julio al dos de agosto"],
+            "",
+        ),
+        ("www.sitio.com/uno al treinta y uno de julio", &["www.sitio.com/uno", "treinta y uno de julio"], "al"),
+        (
+            "www.sitio.com/entre uno y treinta y uno de julio",
+            &["www.sitio.com/entre", "treinta y uno de julio"],
+            "uno y",
+        ),
+    ] {
+        let plan = analyzer().analyze(query).unwrap();
+        let got: Vec<&str> = plan.filters.iter().map(|f| f.surface.as_str()).collect();
+        assert_eq!((got.as_slice(), plan.free_text.as_str()), (surfaces, free), "{query}");
     }
 }
