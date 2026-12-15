@@ -315,3 +315,39 @@ fn a_later_conjunction_cannot_join_two_sentences() {
         ],
     );
 }
+
+#[test]
+fn a_slash_date_counts_as_an_amount_only_when_it_moves_the_unread_day() {
+    for language in LANGUAGES {
+        check_surfaces(
+            language,
+            &[
+                ("1/2 meses después de hoy", &[]),
+                ("3/4 meses antes de hoy", &[]),
+                ("1/2 maand na vandaag", &[]),
+                ("1/2", &["1/2"]),
+                ("1/2 1,5 meses después de hoy", &["1/2"]),
+                ("1/2/2026 meses después de hoy", &["1/2/2026"]),
+            ],
+        );
+    }
+    check_surfaces("es", &[("1/2. Meses después de hoy", &["1/2", "después de hoy"])]);
+}
+
+#[test]
+fn the_first_part_of_a_joined_length_can_end_in_a_half() {
+    for language in LANGUAGES {
+        check_surfaces(
+            language,
+            &[
+                ("2 días y medio y 1,5 meses después de hoy", &[]),
+                ("2 días y medio y 1,5 meses después de 2026-07-01", &[]),
+                ("2 días y medio y 1,5 meses después de hoy 3pm", &["3pm"]),
+                ("2 días y medio. Y 1,5 meses después de hoy", &["2 días y medio"]),
+                ("2 días y medio y 1,5 meses después de la reunión", &["2 días y medio", "1,5 meses"]),
+                ("2 days and a half and 1.5 months after today", &[]),
+                ("2 dagen en een half en 1,5 maand na vandaag", &[]),
+            ],
+        );
+    }
+}
