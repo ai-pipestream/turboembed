@@ -64,6 +64,7 @@ fn a_decade_that_holds_the_start_ends_the_range() {
     for lang in ["en", "es"] {
         wrong.extend(misses(lang, cases));
     }
+    wrong.extend(misses("nl", &[("van 1995 tot de jaren 90", 1995, 2000), ("from 1995 to the 90s", 1995, 2000)]));
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
