@@ -285,15 +285,46 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(res["blocks"], ["codex-astra-a"])
         self.assertEqual(sorted(res["passes"]), ["codex-sol-b", "muse"])
 
+    def test_another_instance_of_the_same_agent_cannot_withdraw_a_block(self):
+        for blocker, sibling in [
+            ("codex-astra-a", "codex-astra-b"),
+            ("kimi-4069-first-af2ed1b9", "kimi-4069-second-af2ed1b9"),
+            ("krick-1", "fable"),
+            ("grok-4.7", "grok"),
+        ]:
+            comments = [
+                verdict(blocker, "BLOCK", cid=1),
+                verdict(sibling, at="2026-12-14T10:05:00Z", cid=2),
+                verdict("muse", at="2026-12-14T10:06:00Z", cid=3),
+                verdict("antigravity", at="2026-12-14T10:07:00Z", cid=4),
+            ]
+            res = check(comments=comments)
+            self.assertEqual((res["approved"], res["blocks"]), (False, [blocker]), (blocker, sibling))
+
     def test_the_same_reviewer_withdraws_its_block_with_a_pass(self):
+        for blocker, later in [
+            ("grok-4.7", "grok-4.7"),
+            ("Krick Fable", "krick fable"),
+            ("kimi-100-first-bbbbbbbb", "kimi-100-first-aaaaaaaa"),
+            ("kimi-first-100", "kimi-100-first"),
+        ]:
+            comments = [
+                verdict(blocker, "BLOCK", cid=1),
+                verdict(later, at="2026-12-14T10:05:00Z", cid=2),
+                verdict("muse", at="2026-12-14T10:06:00Z", cid=3),
+            ]
+            res = check(comments=comments)
+            self.assertEqual((res["approved"], res["blocks"]), (True, []), (blocker, later))
+
+    def test_a_block_after_a_pass_from_another_instance_still_blocks(self):
         comments = [
-            verdict("codex-astra-a", "BLOCK", cid=1),
-            verdict("codex-astra-b", at="2026-12-14T10:05:00Z", cid=2),
+            verdict("kimi-100-first-aaaaaaaa", cid=1),
+            verdict("kimi-100-second-aaaaaaaa", "BLOCK", at="2026-12-14T10:05:00Z", cid=2),
             verdict("muse", at="2026-12-14T10:06:00Z", cid=3),
+            verdict("antigravity", at="2026-12-14T10:07:00Z", cid=4),
         ]
         res = check(comments=comments)
-        self.assertTrue(res["approved"], res)
-        self.assertEqual(res["blocks"], [])
+        self.assertEqual((res["approved"], res["blocks"]), (False, ["kimi-100-second-aaaaaaaa"]))
 
     def test_a_name_that_is_no_reviewer_cannot_add_a_pass_but_its_block_holds(self):
         res = check(comments=[verdict("TurboEmbed", cid=1), verdict("muse", cid=2)])

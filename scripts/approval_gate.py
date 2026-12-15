@@ -15,8 +15,9 @@ head hold.
 One agent is one reviewer, whatever it signs as (`reviewer_key`): every
 kimi-* name is kimi, fable / krick / krick-1 are krick, claude-opus is opus,
 and a Codex lane (codex-astra-..., codex-iris, sage) is one reviewer per lane.
-Only the reviewers in REVIEWERS can add a PASS. A BLOCK from any trusted
-author holds, and only a later PASS from the same reviewer withdraws it.
+Only the reviewers in REVIEWERS can add a PASS, one for each agent. A BLOCK
+from any trusted author holds until a later PASS under the same name
+withdraws it (`instance_key`): another instance of the same agent cannot.
 
 A reviewer with a commit on the head cannot PASS it: a `ROLE: IMPLEMENTER (x)`
 line in the pull request or a comment, a branch named `x/...`, a commit author
@@ -198,6 +199,15 @@ def reviewer_key(name: str) -> str:
         if n == family or n.startswith((family + "-", family + " ", family + "_")):
             return family
     return n
+
+
+def instance_key(name: str) -> str:
+    """The one instance a signed name stands for. Pull request numbers and
+    commit ids in a name change from head to head, so they are left out:
+    kimi-4069-first-af2ed1b9 is kimi-first."""
+    n = " ".join(name.strip().lower().split())
+    tokens = [t for t in re.split(r"[\s_-]+", n) if t and not re.fullmatch(r"\d+|[0-9a-f]{7,40}", t)]
+    return "-".join(tokens) or n
 
 
 def counts_as_reviewer(key: str) -> bool:
@@ -453,6 +463,9 @@ def analyze(n: int, head: str | None = None, git: Git | None = None) -> dict:
             authors.update(reviewer_key(raw) for _kind, raw, _sha in found)
     verdicts.sort(key=lambda v: v[:3])
 
+    # The latest verdict of each instance that holds at the head. A BLOCK
+    # stands until the instance that wrote it passes; another instance of the
+    # same agent cannot withdraw it.
     latest: dict[str, tuple[str, str, str]] = {}
     not_carried: dict[str, str] = {}
     for _when, _created, _id, kind, raw, sha in verdicts:
@@ -463,15 +476,22 @@ def analyze(n: int, head: str | None = None, git: Git | None = None) -> dict:
             if not ok:
                 not_carried[f"{raw} {kind} at {sha[:9]}"] = why
                 continue
-        latest[reviewer_key(raw)] = (kind, raw, sha)
+        latest[instance_key(raw)] = (kind, raw, sha)
 
-    passes, own_passes, blocks, self_passes, unknown, carried = [], [], [], [], [], []
-    for key, (kind, raw, sha) in latest.items():
+    blocks, carried = [], []
+    # One PASS for each agent, however many of its instances passed.
+    agents: dict[str, tuple[str, str]] = {}
+    for kind, raw, sha in latest.values():
         if sha != head:
             carried.append(f"{raw} {kind} from {sha[:9]}")
         if kind == "BLOCK":
             blocks.append(raw)
-        elif not counts_as_reviewer(key):
+        else:
+            agents.setdefault(reviewer_key(raw), (raw, sha))
+
+    passes, own_passes, self_passes, unknown = [], [], [], []
+    for key, (raw, sha) in agents.items():
+        if not counts_as_reviewer(key):
             unknown.append(raw)
         elif key not in authors:
             passes.append(raw)
