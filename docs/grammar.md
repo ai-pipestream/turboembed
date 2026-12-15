@@ -458,10 +458,11 @@ where they choose a reading:
   `end of tomorrow` is its last second, with second grain, so a query
   filter for it covers that one second (`TimeAnnotator` version 15).
 - `TimeAnnotator::with_inclusive_end_day` includes the final named day,
-  numbered week, calendar month or year. Query filters use the following
-  midnight as the exclusive end and measure the duration between the
-  numeric bounds. The TIMEX names the endpoints. For example, `monday to
-  friday` includes Friday and `from may to july` ends on August 1.
+  numbered week, calendar month, quarter, half or year. Query filters use
+  the following midnight as the exclusive end and measure the duration
+  between the numeric bounds. The TIMEX names the endpoints. For example,
+  `monday to friday` includes Friday, `from may to july` ends on August 1
+  and `from Q1 2020 to Q2 2020` ends on 2020-07-01.
   Explicit boundaries (`to the start of july`) and ranges stated as a
   duration keep their resolved bounds.
 - A relative period that is the upper bound of a query range takes in the
