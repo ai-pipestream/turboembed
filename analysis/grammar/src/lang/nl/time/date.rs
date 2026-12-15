@@ -60,6 +60,36 @@ fn dm(c: &Ctx<'_>, a: &Value, b: &Value) -> Option<Value> {
     ((1..=12).contains(&m)).then(|| en::md(c, m, d))?
 }
 
+/// Only `vandaag` guarantees that the named period is the current one.
+fn other_period(c: &Ctx<'_>, van: usize) -> bool {
+    c.joins_previous(van) && c.word(van) == "van" && !(c.joins_previous(van + 1) && c.word(van + 1) == "vandaag")
+}
+
+/// Check before a modifier or ordinal can use the current year in
+/// `sinds het jaar van de pandemie`.
+fn b_het_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if other_period(c, c.end) {
+        return None;
+    }
+    en::b_period_the(v, c)
+}
+
+/// The shorter `week 31` also assumes the current year. Do not fall
+/// back to it when `van het jaar van ...` qualifies the week.
+fn b_week_number(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let a = c.end;
+    if a + 3 < c.lexed.len()
+        && c.word(a) == "van"
+        && c.word(a + 1) == "het"
+        && matches!(c.word(a + 2), "jaar" | "jr")
+        && (a..a + 3).all(|i| c.joins_previous(i))
+        && other_period(c, a + 3)
+    {
+        return None;
+    }
+    en::b_week_n(v, c)
+}
+
 /// Whether the word before the match is a weekday.
 fn after_weekday(c: &Ctx<'_>) -> bool {
     c.before().is_some_and(|p| super::DUTCH_TIMES.lexicon().lookup(c.word(p)).iter().any(|e| e.dim == WEEKDAY))
@@ -286,7 +316,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("period_eq_year", PERIOD, &[word("="), node(YEAR)], en::b_year_word),
     rr("period_rel", PERIOD, &[node(RELW), node(UNIT)], en::b_period_rel),
     rr("period_the_unit", PERIOD, &[word("de"), node(UNIT)], en::b_period_the),
-    rr("period_the_unit_het", PERIOD, &[word("het"), node(UNIT)], en::b_period_the),
+    rr("period_the_unit_het", PERIOD, &[word("het"), node(UNIT)], b_het_period),
     rr("period_weekend", PERIOD, &[node(UNIT)], en::b_weekend),
     rr(
         "period_week_after_next",
@@ -298,7 +328,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("period_same_het", PERIOD, &[word("hetzelfde"), node(UNIT)], en::b_undefined),
     rr("period_that", PERIOD, &[word("dat"), node(UNIT)], en::b_undefined),
     rr("period_that_die", PERIOD, &[word("die"), node(UNIT)], en::b_undefined),
-    rr("period_week_n", PERIOD, &[word("week"), node(DIG)], en::b_week_n),
+    rr("period_week_n", PERIOD, &[word("week"), node(DIG)], b_week_number),
     rr("period_week_n_of", PERIOD, &[word("week"), node(DIG), word("van"), node(PERIOD)], en::b_week_n),
     rr("period_decade", PERIOD, &[word("jaren"), node(DIG)], b_decade),
     rr("period_decade_de", PERIOD, &[word("de"), word("jaren"), node(DIG)], b_decade),

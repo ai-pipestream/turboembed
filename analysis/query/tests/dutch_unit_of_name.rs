@@ -36,7 +36,7 @@ fn temporal(analyzer: &OnePassQueryAnalyzer, query: &str) -> Vec<(String, Option
 }
 
 #[test]
-fn het_jaar_of_a_name_is_not_the_reference_s() {
+fn a_named_year_cannot_anchor_a_reference_period() {
     let analyzer = analyzer();
     let mut misses = Vec::new();
     for query in [
@@ -48,6 +48,16 @@ fn het_jaar_of_a_name_is_not_the_reference_s() {
         "het jaar\nvan de pandemie",
         "het jaar van",
         "het kwartaal van de waarheid",
+        "sinds het jaar van de pandemie",
+        "voor het jaar van de pandemie",
+        "na het jaar van de pandemie",
+        "eind van het jaar van de pandemie",
+        "begin van het jaar van de pandemie",
+        "de eerste maand van het jaar van de pandemie",
+        "week 31 van het jaar van de pandemie",
+        "week 31 van het jr van de pandemie",
+        "Week 31\nvan het jaar van de pandemie",
+        "sinds het kwartaal van de waarheid",
     ] {
         let got = temporal(&analyzer, query);
         if !got.is_empty() {
@@ -63,11 +73,17 @@ fn het_jaar_of_a_time_reads_the_time() {
     let mut misses = Vec::new();
     for (query, want) in [
         ("het jaar van 2020", vec![("2020", "2020-01-01", "2021-01-01")]),
-        // Before a day word the year keeps its reading beside the day's.
-        (
-            "het jaar van vandaag",
-            vec![("het jaar", "2026-01-01", "2027-01-01"), ("vandaag", "2026-07-14", "2026-07-15")],
-        ),
+        ("voor het jaar van 2020", vec![("2020", "2020-01-01", "2021-01-01")]),
+        ("sinds het jaar van 2020", vec![("2020", "2020-01-01", "2021-01-01")]),
+        ("na het jaar van 2020", vec![("2020", "2020-01-01", "2021-01-01")]),
+        ("het jaar van 2020 tot 2022", vec![("van 2020 tot 2022", "2020-01-01", "2023-01-01")]),
+        ("het jaar van 1 januari", vec![("1 januari", "2027-01-01", "2027-01-02")]),
+        ("het jaar van pasen", vec![("pasen", "2027-03-28", "2027-03-29")]),
+        ("week 31\n\nvan het jaar van de pandemie", vec![("week 31", "2026-07-27", "2026-08-03")]),
+        ("week 31", vec![("week 31", "2026-07-27", "2026-08-03")]),
+        ("week 31 van het jaar", vec![("week 31 van het jaar", "2026-07-27", "2026-08-03")]),
+        ("de eerste maand van het jaar", vec![("de eerste maand van het jaar", "2026-01-01", "2026-02-01")]),
+        ("het jaar\n\nvan de pandemie", vec![("het jaar", "2026-01-01", "2027-01-01")]),
         // Neighbours keep their reading.
         ("het jaar", vec![("het jaar", "2026-01-01", "2027-01-01")]),
         ("het jaar 2020", vec![("jaar 2020", "2020-01-01", "2021-01-01")]),
@@ -81,4 +97,43 @@ fn het_jaar_of_a_time_reads_the_time() {
         }
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+#[test]
+fn today_still_identifies_the_current_year() {
+    let query = "het jaar van vandaag";
+    let got = temporal(&analyzer(), query);
+    let year = |surface: &str| (surface.to_owned(), day("2026-01-01"), day("2027-01-01"));
+    let today = ("vandaag".to_owned(), day("2026-07-14"), day("2026-07-15"));
+    // The year can include its qualifier or leave it as a separate date.
+    assert!(got == [year(query)] || got == [year("het jaar"), today], "{query}: {got:?}");
+}
+
+#[test]
+fn tomorrow_across_new_year_cannot_add_the_old_year() {
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_default_language("nl")
+        .with_reference_date(Date::new(2026, 12, 31).unwrap())
+        .build()
+        .unwrap();
+    let query = "het jaar van morgen";
+    let got = temporal(&analyzer, query);
+    let tomorrow = ("morgen".to_owned(), day("2027-01-01"), day("2027-01-02"));
+    let next_year = (query.to_owned(), day("2027-01-01"), day("2028-01-01"));
+    assert!(got == [tomorrow] || got == [next_year], "{query}: {got:?}");
+}
+
+#[test]
+fn dutch_documents_do_not_date_qualified_years() {
+    use turbo_analysis::ViewId;
+    use turbo_grammar::TimeAnnotator;
+    let reference = DateTime::parse("2026-07-14T00:00").unwrap();
+    for text in [
+        "week 31 van het jaar van de pandemie",
+        "sinds het jaar van de pandemie",
+        "de eerste maand van het jaar van de pandemie",
+    ] {
+        let times = TimeAnnotator::dutch().find(text, ViewId::SOURCE, Some(reference));
+        assert!(times.spans.is_empty(), "{text}");
+    }
 }

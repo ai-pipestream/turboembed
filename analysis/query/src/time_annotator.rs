@@ -551,14 +551,14 @@ impl Annotator for QueryTimeAnnotator {
             } else {
                 byte_hi
             };
-            // Retain any glued closing bracket so the grammar can classify
-            // a leading angle sign at this window's edge.
+            // Keep a closing bracket paired with a leading angle sign.
             let parse_end = parse_end + turbo_grammar::time::comparison_suffix_len(&text[parse_end..]);
             let mut emit = |times: &Times, ix: Ix<Times>, from: u32| {
                 let mut m = times.get(ix);
                 let (start, end) = (m.span.start + from, m.span.end + from);
                 // A Spanish clock may extend into the extra word (p. m.).
                 if (if self.is_spanish && !day_peek { start >= byte_hi as u32 } else { end as usize > byte_hi })
+                    || (m.grain == TimeGrain::Week && crate::clock_window::splits_dutch_week(text, starts, ends, end))
                     || (m.grain != TimeGrain::Weekend && splits_weekend(text, starts, ends, start, end))
                 {
                     return;

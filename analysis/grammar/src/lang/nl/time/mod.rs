@@ -344,15 +344,6 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         // `de week van 10 april` is the week of a day, `de week 31` the
         // week numbered.
         "period_the_unit" => after != Some("van") && ctx.after().is_none_or(|a| ctx.lexeme(a).kind != Kind::Numeral),
-        // `het jaar van de pandemie` is no year of the reference's; before
-        // a day word (`het jaar van vandaag`) it is.
-        "period_the_unit_het" => {
-            after != Some("van")
-                || ctx.after().is_some_and(|a| {
-                    a + 1 < ctx.lexed.len()
-                        && DUTCH_TIMES.lexicon().lookup(ctx.word(a + 1)).iter().any(|e| e.dim == DAYWORD)
-                })
-        }
         // A year in words needs `in`: `in tweeduizend twintig`.
         "period_year_spelled" => before == Some("in"),
         _ => true,
