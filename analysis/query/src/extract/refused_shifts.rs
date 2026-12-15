@@ -281,11 +281,16 @@ fn fractional_length_before(
         };
         fraction |= amount.fraction && (clock || is(unit, is_day_unit));
         let first = amount.first;
-        if first < 2 || !is(first - 1, is_joining_word) || !is(first - 2, is_unit) {
+        if first < 2 || !is(first - 1, is_joining_word) {
             return fraction.then_some(amount);
         }
-        unit = first - 2;
-        halved = false;
+        // An earlier part can also end in a half: “2 días y medio y 1,5 meses”.
+        let last = first - 2;
+        unit = unit_before_half(src, toks, last).unwrap_or(last);
+        if !is(unit, is_unit) {
+            return fraction.then_some(amount);
+        }
+        halved = unit != last;
     }
 }
 
@@ -296,14 +301,16 @@ fn inline_separator(c: char) -> bool {
 /// A length can be followed by its relation or by another part on
 /// the same line: `1,5 week na vandaag`, `2 días y 1,5 meses después de hoy`.
 fn may_precede_relation(src: &str, filter: &QueryFilter) -> bool {
-    match &filter.kind {
-        FilterKind::Temporal(t) if t.kind == TimeKind::Duration => {}
-        FilterKind::Quantity(_) => {}
+    let slash_date = match &filter.kind {
+        FilterKind::Temporal(t) if t.kind == TimeKind::Duration => false,
+        FilterKind::Quantity(_) => false,
+        // The date reader can take just the amount in “1/2 meses después de hoy”.
+        FilterKind::Temporal(t) if filter.surface.contains('/') && is_plain_day(filter, t) => true,
         _ => return false,
-    }
+    };
     let after = src[filter.span.end as usize..].trim_start_matches(inline_separator);
     let word = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-    with_lowercase(word, |w| has_bare_rule(w) || is_joining_word(w))
+    with_lowercase(word, |w| if slash_date { is_part_word(w) } else { has_bare_rule(w) || is_joining_word(w) })
 }
 
 /// Where the day starts that the length `filter` moves through the
@@ -314,16 +321,11 @@ fn may_precede_relation(src: &str, filter: &QueryFilter) -> bool {
 fn unread_day_after(src: &str, toks: &[Span], filters: &[QueryFilter], filter: &QueryFilter) -> Option<u32> {
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
     let mut relation = toks.partition_point(|t| t.start < filter.span.end);
-    // Only the first part may have a filter. Look ahead by one amount
-    // (at most “one and a half”) and its unit. The backwards walk in
-    // phrase_before checks the entire length, including mixed numbers.
-    if relation < toks.len() && is(relation, is_joining_word) {
+    // Only the first part or a slash date may have a filter. Look
+    // ahead by one amount (at most “one and a half”) and its unit.
+    // phrase_before checks the whole length and every conjunction.
+    if relation < toks.len() && !is(relation, is_relation) {
         const MAX_AMOUNT_WORDS: usize = 4;
-        let next = toks.get(relation + 1)?;
-        let start = super::written_amounts::include_fraction(src, next.start as usize, &src[next.range()]);
-        if !src[toks[relation].end as usize..start].chars().all(inline_separator) {
-            return None;
-        }
         relation =
             (relation + 1..toks.len()).take(MAX_AMOUNT_WORDS + MAX_PART_WORDS + 1).find(|&k| is(k, is_relation))?;
     }
