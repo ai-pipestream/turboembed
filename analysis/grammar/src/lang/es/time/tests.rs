@@ -294,6 +294,22 @@ fn centuries() {
     );
 }
 
+/// A word after `siglo` holds back a relative century only when it is a
+/// Roman numeral, all in one case and as the subtractive rule spells it.
+/// A numeral past the thirtieth century then reads nothing, in either
+/// case; `mi` and `di` are words.
+#[test]
+fn a_relative_century_before_a_word_that_is_no_numeral() {
+    let next = "el próximo siglo|daterange|(2100-01-01,2200-01-01,P100Y)|";
+    for word in ["CIVIL", "civil", "CDMX", "VVV", "XIIII", "xiiii", "MMMM", "IL", "Xxi", "xXI", "MI", "mi", "DI", "di"]
+    {
+        assert_eq!(found(&format!("el próximo siglo {word}"), AT), [next], "{word}");
+    }
+    for numeral in ["XXXI", "xxxi", "CD", "cd", "MMXXVI", "mmxxvi", "XL", "xl"] {
+        none(&format!("el próximo siglo {numeral}"));
+    }
+}
+
 /// The table holds each numeral as the subtractive rule spells its value.
 #[test]
 fn roman_numerals_spell_their_values() {

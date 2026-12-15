@@ -191,3 +191,47 @@ fn only_a_number_after_siglo_holds_back_the_relative_century() {
         assert!(got.is_empty(), "{query}: got {got:?} free {free:?}");
     }
 }
+
+/// A word after `siglo` holds back the relative century only when it is
+/// written as a Roman numeral, and the case it is written in changes
+/// nothing. `CIVIL`, `CDMX`, `VVV` and `XIIII` are no numerals, so the
+/// next century stands; `xxxi` and `cd` are numerals past the centuries
+/// `siglo` reads, so nothing reads, as with `XXXI`. `mi` and `di` are
+/// words before they are numerals.
+#[test]
+fn a_roman_numeral_after_siglo_is_judged_alike_in_both_cases() {
+    use QueryComparisonOp::Range;
+    let next = ("el próximo siglo", Range, years(2100, 2200));
+    let words =
+        ["CIVIL", "civil", "CDMX", "cdmx", "VVV", "vvv", "XIIII", "xiiii", "MI", "mi", "DI", "di", "IL", "il", "MMMM"];
+    let queries: Vec<String> = words.iter().map(|w| format!("el próximo siglo {w}")).collect();
+    let cases: Vec<Case<'_>> = queries.iter().map(|q| (q.as_str(), next.0, next.1, next.2)).collect();
+    check(&["es"], &cases);
+    let analyzer = analyzer("es");
+    for numeral in ["XXXI", "xxxi", "CD", "cd", "MMXXVI", "mmxxvi", "XL", "xl"] {
+        let query = format!("el próximo siglo {numeral}");
+        let (got, free) = temporal(&analyzer, &query);
+        assert!(got.is_empty(), "{query}: got {got:?} free {free:?}");
+    }
+}
+
+/// A relative century that ends a range is taken in whole, as every
+/// other period read from the reference is: `until this century` ends
+/// where the 21st century ends.
+#[test]
+fn until_takes_in_a_relative_century() {
+    use QueryComparisonOp::Lt;
+    let ends = |year| (None, years(year, year).0);
+    check(
+        &["en", "es"],
+        &[
+            ("until last century", "until last century", Lt, ends(2000)),
+            ("until this century", "until this century", Lt, ends(2100)),
+            ("until next century", "until next century", Lt, ends(2200)),
+            ("hasta el siglo pasado", "hasta el siglo pasado", Lt, ends(2000)),
+            ("hasta este siglo", "hasta este siglo", Lt, ends(2100)),
+            ("hasta el próximo siglo", "hasta el próximo siglo", Lt, ends(2200)),
+        ],
+    );
+    check(&["nl"], &[("tot deze eeuw", "tot deze eeuw", Lt, ends(2100))]);
+}
