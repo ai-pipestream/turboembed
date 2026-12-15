@@ -192,6 +192,16 @@ impl<'a> Ctx<'a> {
         (self.end < self.lexed.len()).then_some(self.end)
     }
 
+    /// Whether lexeme `i` follows its neighbour in the same paragraph.
+    /// A skipped address also separates the two phrases.
+    pub(crate) fn joins_previous(&self, i: usize) -> bool {
+        if i == 0 || i >= self.lexed.len() {
+            return false;
+        }
+        let pair = Self { start: i - 1, end: i + 1, ..*self };
+        !pair.has_paragraph_break() && !pair.has_skipped_address()
+    }
+
     /// Whether lexeme `i` is the single punctuation character `c`.
     pub fn is_punct(&self, i: usize, c: char) -> bool {
         let l = self.lexeme(i);
@@ -336,6 +346,18 @@ pub trait Grammar: Send + Sync + 'static {
         true
     }
 
+    /// Give a time priority and reserve through this byte end for ranking
+    /// and overlap checks. The mention itself keeps its original span.
+    fn reserve_time(&self, _parser: &super::Parser, _id: u32, _ctx: &Ctx<'_>) -> Option<u32> {
+        None
+    }
+
+    /// A range can supply a missing month or year to one endpoint even
+    /// when the other fails. Return both readings within the chosen span.
+    fn split_time(&self, _parser: &super::Parser, _id: u32, _end: u32) -> Option<[super::Mention; 2]> {
+        None
+    }
+
     /// Interpret neighbouring time mentions after selection, in source order.
     /// A grammar may refine their values while preserving the matched nodes
     /// and source spans. The default leaves each reading independent.
@@ -411,6 +433,7 @@ mod tests {
             lexed.lex(text, &style);
             let ctx = Ctx { text, lexed: &lexed, start: 0, end: lexed.len(), times: &times };
             assert_eq!(ctx.has_paragraph_break(), want, "{text:?}");
+            assert_eq!(ctx.joins_previous(2), !want, "{text:?}");
         }
     }
 

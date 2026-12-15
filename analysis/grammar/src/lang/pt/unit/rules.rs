@@ -1,6 +1,6 @@
 use super::*;
 use crate::dec::Dec;
-use crate::engine::{Build, Item, glued, glued_word, node, node_if, opt_word, word};
+use crate::engine::{Build, Item, glued, glued_word, node, node_if, opt_glued_word, opt_word, word};
 use crate::lang::pt::{NUM, SCALE};
 use crate::unit::{Area, Minor, Volume};
 use lexicon::Words;
@@ -136,9 +136,8 @@ pub(super) const RULES: &[Rule] = &[
         matches!(v[0].unit()?, Unit::Weight(Weight::MetricTon | Weight::ShortTon))
             .then_some(Value::Unit(Unit::Weight(Weight::MetricTon)))
     }),
-    r("pt_unit_metric_abbr", UNIT, &[word("t"), glued_word("."), glued_word("metrica")], |_, _| {
-        Some(Value::Unit(Unit::Weight(Weight::MetricTon)))
-    }),
+    r("pt_unit_metric_abbr", UNIT, &[word("t"), opt_glued_word("."), word("metrica")], tonne),
+    r("pt_unit_metrics_abbr", UNIT, &[word("t"), opt_glued_word("."), word("metricas")], tonne),
     r("pt_unit_angle", UNIT, &[node_if(UNIT, degree)], |_, _| Some(Value::Unit(Unit::Angle(Angle::Degree)))),
     r("pt_unit_scale", UNIT, &[node_if(UNIT, degree), node(UNIT)], scale),
     r("pt_unit_scale_letter", UNIT, &[node_if(UNIT, degree), node(SCALE_WORD)], letter_scale),
