@@ -90,6 +90,8 @@ fn an_inverted_english_day_range_reads_nothing() {
             ("july 31 - 2", "july 31 2"),
             ("July 31-2, 2026", "July 31 2 2026"),
             ("from the 31st to the 2nd", "31st 2nd"),
+            ("july 31 to 2 of july", "july 31 2 july"),
+            ("from july 31st to the 2nd of july", "july 31st 2nd july"),
         ],
     );
     assert!(misses.is_empty(), "\n{}", misses.join("\n"));
@@ -134,6 +136,15 @@ fn equal_forward_and_two_month_ranges_are_unchanged() {
         ("en", "august 20 - 25", (vec![range("august 20 - 25", "08-20", "08-26")], String::new())),
         ("en", "july 31 to 2 pm", (vec![range("july 31", "07-31", "08-01"), clock("2 pm", 14 * 3_600)], String::new())),
         ("en", "july 31 and 2 tickets", (vec![range("july 31", "07-31", "08-01")], "2 tickets".to_owned())),
+        // A lone letter that is no clock leaves the pair inverted, and
+        // Dutch `en` after a month and day is a list, not a range.
+        ("en", "july 31 to 2 a meeting", (vec![], "july 31 2 meeting".to_owned())),
+        (
+            "en",
+            "july 31 to 2 a.m.",
+            (vec![range("july 31", "07-31", "08-01"), clock("2 a.m.", 2 * 3_600)], String::new()),
+        ),
+        ("nl", "juli 31 en 2 kaarten", (vec![range("juli 31", "07-31", "08-01")], "2 kaarten".to_owned())),
         ("nl", "van 3 tot 3 juli", (vec![range("van 3 tot 3 juli", "07-03", "07-04")], String::new())),
         (
             "nl",
