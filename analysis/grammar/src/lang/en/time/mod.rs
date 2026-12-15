@@ -14,6 +14,7 @@
 //! what they read.
 
 pub(crate) mod clock;
+pub(crate) mod compared;
 pub(crate) mod compose;
 mod context;
 pub(crate) mod date;
@@ -92,7 +93,12 @@ pub(crate) const SET: Dim = Dim(NUMBER_DIMS + 35);
 pub(crate) const MODED: Dim = Dim(NUMBER_DIMS + 36);
 /// A separator inside a written date: `/`, `-`.
 pub(crate) const SEP: Dim = Dim(NUMBER_DIMS + 37);
-const DIMS: u16 = NUMBER_DIMS + 38;
+pub(crate) const SHIFT_LENGTH: Dim = Dim(NUMBER_DIMS + 38);
+/// A mixed clock and working-day duration written out of unit order.
+const CLOCK_WORKING_DUR: Dim = Dim(NUMBER_DIMS + 39);
+/// The `'s` of a possessive, with a straight or a curly apostrophe.
+pub(crate) const POSS: Dim = Dim(NUMBER_DIMS + 40);
+const DIMS: u16 = NUMBER_DIMS + 41;
 
 // Flags on lexicon terms and pieces.
 /// An abbreviation (`Sept`), which may take a period.
@@ -143,7 +149,17 @@ impl Grammar for EnglishTimes {
     fn rules(&self) -> &'static [Rule] {
         let document = crate::lang::concat_rules(
             &RULES,
-            &[ENGLISH.rules(), clock::RULES, date::RULES, compose::RULES, duration::RULES, set::RULES, range::RULES],
+            &[
+                ENGLISH.rules(),
+                clock::RULES,
+                date::RULES,
+                compose::RULES,
+                compared::RULES,
+                compared::IN,
+                duration::RULES,
+                set::RULES,
+                range::RULES,
+            ],
         );
         if !self.query {
             return document;
