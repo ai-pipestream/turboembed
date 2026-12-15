@@ -289,7 +289,9 @@ pub(super) fn b_decade_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// `los años noventa`, `los años 90`, `los años 00`: a ten in words, or
-/// two written digits read as `the 90s` and `the 00s` are.
+/// two written digits read as `the 90s` and `the 00s` are. The teens that
+/// are round tens are words too, `los años veinte`, `los años diez`; any
+/// other teen names no decade.
 pub(super) fn b_years_tens(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let tens = v.last()?;
     let n = term(tens).0;
