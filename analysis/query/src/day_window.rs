@@ -7,12 +7,13 @@
 
 use crate::lang_model::with_lowercase;
 
-/// Whether token `k` is a word of the grammar's `PICKS_DAY` followed by
-/// `day` and then `before` or `after`.
+/// Whether token `k` is a word the grammar's `picks_day` takes (a word of
+/// `PICKS_DAY` or a spelled ordinal) followed by `day` and then `before`
+/// or `after`.
 pub(crate) fn picks_adjacent_day(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     let token = |i: usize| text.get(starts[i] as usize..ends[i] as usize).unwrap_or_default();
     k + 2 < starts.len()
         && token(k + 1).eq_ignore_ascii_case("day")
         && (token(k + 2).eq_ignore_ascii_case("before") || token(k + 2).eq_ignore_ascii_case("after"))
-        && with_lowercase(token(k), |w| turbo_grammar::lang::en::PICKS_DAY.contains(&w))
+        && with_lowercase(token(k), turbo_grammar::lang::en::picks_day)
 }

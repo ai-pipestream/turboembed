@@ -5,7 +5,8 @@
 
 use turbo_analysis_layers::{Modifier, Portion, Relation, TimeGrain};
 
-use crate::engine::{Ctx, Item, Kind, Rule, node, opt_word, word};
+use crate::engine::{Ctx, Grammar, Item, Kind, Rule, node, opt_word, word};
+use crate::lang::en::{ENGLISH, ORD_SCALE, ORD_SUFFIX, ORD_TENS, ORD_WORD};
 use crate::time::TimeValue;
 use crate::time::duration::{Duration, Unit};
 use crate::time::spec::{Clock, DateSpec, HolidayOrRel, Part, Point, Shown, TimeOfDay, YearRef};
@@ -370,13 +371,33 @@ pub const PICKS_DAY: &[&str] = &[
     "single", "no", "some", "which", "what",
 ];
 
+/// Whether `word` before a bare `day` counts or picks it: a word of
+/// [`PICKS_DAY`], `alternate` (`every alternate day`, as `every other
+/// day`) or a spelled ordinal (`second day`, `twenty-first day`).
+pub fn picks_day(word: &str) -> bool {
+    PICKS_DAY.contains(&word)
+        || word == "alternate"
+        || ENGLISH.lexicon().lookup(word).iter().any(|e| matches!(e.dim, ORD_WORD | ORD_TENS | ORD_SCALE))
+}
+
+/// Whether the lexeme before the match counts or picks its `day`: a word
+/// of [`picks_day`], a numeral (`3 day before`) or a glued ordinal suffix
+/// (`2nd day before`).
+pub(super) fn day_is_picked(c: &Ctx<'_>) -> bool {
+    c.before().is_some_and(|p| {
+        let lexeme = c.lexeme(p);
+        lexeme.kind == Kind::Numeral
+            || picks_day(c.word(p))
+            || (lexeme.glued && ENGLISH.lexicon().lookup(c.word(p)).iter().any(|e| e.dim == ORD_SUFFIX))
+    })
+}
+
 /// `day before christmas`, `day after labor day`: the day next to a day,
 /// as with `the`, unless a word before `day` counts or picks it. Next to a
 /// longer period (`day after next week`) the bare form is left to the
 /// readings of `after` and `before`.
 fn bare_adjacent_day(c: &Ctx<'_>, base: &Value, after: bool) -> Option<Value> {
-    let picked = c.before().is_some_and(|p| c.lexeme(p).kind == Kind::Numeral || PICKS_DAY.contains(&c.word(p)));
-    (!picked && plain(c, base)?.date.is_day()).then(|| adjacent_day(c, base, after))?
+    (!day_is_picked(c) && plain(c, base)?.date.is_day()).then(|| adjacent_day(c, base, after))?
 }
 
 /// Shifts count from the start of a period. Its preceding day is one

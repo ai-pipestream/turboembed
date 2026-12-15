@@ -8,7 +8,7 @@ pub(crate) mod rules;
 pub(crate) mod time;
 pub(crate) mod unit;
 
-pub use time::{ENGLISH_TIMES, EnglishTimes, PICKS_DAY, VERB_CUES};
+pub use time::{ENGLISH_TIMES, EnglishTimes, PICKS_DAY, VERB_CUES, picks_day};
 
 use std::sync::OnceLock;
 

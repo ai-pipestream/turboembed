@@ -202,7 +202,7 @@ fn starts_ambiguous(ctx: &Ctx<'_>, dim: Dim) -> bool {
     ENGLISH_TIMES.lexicon().lookup(ctx.word(ctx.start)).iter().any(|e| e.dim == dim && e.flags & AMBIG != 0)
 }
 
-pub use compose::PICKS_DAY;
+pub use compose::{PICKS_DAY, picks_day};
 
 /// Words before which `last` is a verb: `will last`, `shouldn't last`.
 pub const VERB_CUES: &[&str] = &[
