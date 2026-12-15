@@ -12,6 +12,7 @@ use super::dates::{Choice, DateTimex, Dated, dates, plus, relative};
 use super::points::{at, point_timex, shift};
 use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
+mod period_start;
 mod toward;
 mod yearless;
 
@@ -425,10 +426,7 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
         // A week, month, quarter or year starts on its first day, and
         // runs from there as a length from that day does.
         (date, _) if !date.is_day() => {
-            let first = window_day(date, now)?;
-            let year = YearRef::Abs(i16::try_from(first.year()).ok()?);
-            let day = DateSpec::Cal { year, month: first.month(), day: first.day(), weekday: 0 };
-            for_length(&Point { date: day, ..*start }, length, now)
+            for_length(&Point { date: period_start::first_day(date, now)?, ..*start }, length, now)
         }
         (date, TimeOfDay::Clock(c)) => {
             let (hours, n) = c.hours();

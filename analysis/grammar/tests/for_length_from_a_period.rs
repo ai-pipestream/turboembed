@@ -59,3 +59,60 @@ fn a_clock_length_from_a_period_reports_its_own_grain() {
         );
     }
 }
+
+/// A month with no year gives the value its first day written out
+/// gives: the same kind, grain, TIMEX3 value and bounds. `30 minutes
+/// starting march` named 2026-03-01 while `30 minutes starting march 1`
+/// named no year and read 2027-03-01.
+#[test]
+fn a_month_with_no_year_gives_the_value_of_its_first_day() {
+    let english = TimeAnnotator::english();
+    let value = |text: &str| {
+        let rows = english.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+        let mentions: Vec<_> = rows
+            .spans
+            .iter()
+            .map(|(i, span)| {
+                let row = rows.get(i);
+                assert_eq!(&text[span.range()], text, "{text}");
+                (row.kind, row.grain, row.timex.to_string(), row.start, row.end)
+            })
+            .collect();
+        assert_eq!(mentions.len(), 1, "{text}: {mentions:?}");
+        mentions.into_iter().next().unwrap()
+    };
+    for (month, kind, grain, timex, start) in [
+        (
+            "30 minutes starting march",
+            TimeKind::DateTimeRange,
+            TimeGrain::Minute,
+            "(XXXX-03-01T00:00,XXXX-03-01T00:30:00,PT30M)",
+            "2027-03-01T00:00",
+        ),
+        (
+            "2 hours starting march",
+            TimeKind::DateTimeRange,
+            TimeGrain::Hour,
+            "(XXXX-03-01T00,XXXX-03-01T02:00:00,PT2H)",
+            "2027-03-01T00:00",
+        ),
+        (
+            "2 hours starting september",
+            TimeKind::DateTimeRange,
+            TimeGrain::Hour,
+            "(XXXX-09-01T00,XXXX-09-01T02:00:00,PT2H)",
+            "2026-09-01T00:00",
+        ),
+        (
+            "2 weeks starting march",
+            TimeKind::DateRange,
+            TimeGrain::Day,
+            "(2026-03-01,2026-03-15,P2W)",
+            "2026-03-01T00:00",
+        ),
+    ] {
+        let got = value(month);
+        assert_eq!((got.0, got.1, got.2.as_str(), got.3), (kind, grain, timex, seconds(start)), "{month}");
+        assert_eq!(got, value(&format!("{month} 1")), "{month} against its first day");
+    }
+}

@@ -97,6 +97,38 @@ fn a_clock_length_from_a_period_starts_at_its_first_midnight() {
     ]);
 }
 
+/// A month with no year reads as its first day written out does. A day
+/// length counts in the reference's year, and a clock length takes the
+/// next such day: `30 minutes starting march` was 2026-03-01 while `30
+/// minutes starting march 1` was 2027-03-01.
+#[test]
+fn a_length_from_a_month_with_no_year_reads_as_its_first_day_written_out() {
+    let mut failures = Vec::new();
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (month, start, end) in [
+            ("30 minutes starting march", "2027-03-01T00:00", "2027-03-01T00:30"),
+            ("2 hours starting march", "2027-03-01T00:00", "2027-03-01T02:00"),
+            ("1 day and 2 hours starting march", "2027-03-01T00:00", "2027-03-02T02:00"),
+            ("2 hours starting july", "2027-07-01T00:00", "2027-07-01T02:00"),
+            ("2 hours starting september", "2026-09-01T00:00", "2026-09-01T02:00"),
+            ("2 weeks starting march", "2026-03-01T00:00", "2026-03-15T00:00"),
+            ("3 days starting september", "2026-09-01T00:00", "2026-09-04T00:00"),
+        ] {
+            let day = format!("{month} 1");
+            let bounds = (QueryComparisonOp::Range, Some(local(start)), Some(local(end)));
+            for query in [month, day.as_str()] {
+                let want = (vec![(query.to_owned(), bounds.0, bounds.1, bounds.2)], String::new());
+                let got = rows(&analyzer, query);
+                if got != want {
+                    failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want {want:?}"));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// A season or fiscal year start refuses the rule: the filters and the
 /// free text are those of the length and of the rest, each analyzed on
 /// its own. The length keeps its own filter; a start with no dates is
