@@ -5,12 +5,13 @@
 //! window's start, and a window is split before a relation cue so a day
 //! range and its cue each keep their own filter.
 
+mod anchor;
 mod less_head;
 mod tail;
 
-use crate::lang_model::{is_despues, is_es_number_word, with_lowercase};
-pub(crate) use less_head::extend_less_than;
-use less_head::token_joins_to;
+use crate::lang_model::{is_despues, is_es_business_day_qualifier, is_es_number_word, with_lowercase};
+use anchor::{is_es_day_picker, is_es_holiday, iso_date_at};
+pub(crate) use less_head::{extend_less_than, extend_menos_head, joined_keeps_negation};
 pub(crate) use tail::{extend_clock_tail, finish_head};
 
 fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a str {
@@ -55,32 +56,6 @@ pub(crate) fn peek_after_day(text: &str, starts: &[u32], ends: &[u32], lo: usize
     (is(link - 2, "el") || is(link - 2, "del"))
         && crate::spanish_clock::folded_word_eq(token(link - 1), "dia")
         && !turbo_grammar::engine::lexer::in_address(text, starts[hi] as usize, ends[hi] as usize)
-}
-
-/// Keep `no menos de` together even when a spelled count leaves only
-/// `de` inside the four-token window before the unit. The head can be
-/// spaced or one token, with a separator or a hyphen in either joining
-/// (`no-menos`, `no menos-de`, `no-menos-de`), as the window admission
-/// and the grammar's rule both accept.
-pub(crate) fn extend_menos_head(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
-    let word = |i: usize, w: &str| {
-        let (s, e) = (starts[i] as usize, ends[i] as usize);
-        token_is(text, starts, ends, i, w) && !turbo_grammar::engine::lexer::in_address(text, s, e)
-    };
-    let head = if lo > 0 && word(lo, "de") { lo - 1 } else { lo };
-    if token_joins_to(text, starts, ends, head, &["no", "menos", "de"]) {
-        return head;
-    }
-    if word(head, "menos") {
-        return if head > 0 && word(head - 1, "no") { head - 1 } else { head };
-    }
-    if token_joins_to(text, starts, ends, head, &["no", "menos"]) {
-        return head;
-    }
-    if head > 0 && token_joins_to(text, starts, ends, head, &["menos", "de"]) && word(head - 1, "no") {
-        return head - 1;
-    }
-    lo
 }
 
 /// Extends a Spanish window that stopped at its left reach on the first
@@ -381,27 +356,43 @@ pub(crate) fn split_before_cues(
     // `después de 3:30 pm`) or a bare period (`después de julio`,
     // `después de 2026`) keeps the cut, so the day range and the cue each
     // get their own filter instead of two overlapping spans.
-    let moves_duration = |lo: usize, k: usize, hi: usize| {
-        if !(spanish
-            && k >= lo + 2
-            && (token(k - 2).bytes().any(|b| b.is_ascii_digit())
-                || with_lowercase(token(k - 2), |w| w == "un" || w == "una" || is_es_number_word(w))))
-        {
+    let moves_duration = |lo: usize, cue: usize, hi: usize| {
+        // A working-day unit ends in its qualifier: `5 días hábiles`.
+        let working = cue >= lo + 2 && is_es_business_day_qualifier(token(cue - 2), token(cue - 1));
+        let k = if working { cue - 1 } else { cue };
+        if !(spanish && k >= lo + 2) {
             return false;
         }
-        if with_lowercase(token(k - 1), |w| matches!(w, "hora" | "horas")) {
+        let counts = |j: usize| {
+            token(j).bytes().any(|b| b.is_ascii_digit())
+                || with_lowercase(token(j), |w| w == "un" || w == "una" || is_es_number_word(w))
+        };
+        // A half counts as well: `media hora`, `1 y media semanas`, and
+        // after the hour in `1 hora y media`, a window that is parsed past
+        // its end like one ending in `horas`.
+        let (half, hour) = (|j: usize| is(j, &["medio", "media"]), |j: usize| is(j, &["hora", "horas"]));
+        if hour(k - 1) && (counts(k - 2) || half(k - 2))
+            || k >= lo + 3 && half(k - 1) && is(k - 2, &["y"]) && hour(k - 3)
+        {
             return true;
         }
-        if !with_lowercase(token(k - 1), is_es_duration_unit) {
+        let halved = k >= lo + 4 && half(k - 2) && is(k - 3, &["y"]) && counts(k - 4);
+        if !((counts(k - 2) || halved) && with_lowercase(token(k - 1), is_es_duration_unit)) {
             return false;
         }
         // The object follows the cue and its `de`/`a` particle; a plain
-        // `el` before a weekday or a day number is not the object itself.
-        let mut o = if is(k, &["a"]) { k + 2 } else { k + 1 };
+        // `el` before a weekday or a day number is not the object itself,
+        // nor is `la` before a holiday (`de la navidad`; `de la 1` is a
+        // clock and `de la mañana` a part of the day), nor the word that
+        // picks which weekday it is (`del próximo lunes`).
+        let mut o = if is(cue, &["a"]) { cue + 2 } else { cue + 1 };
         if o < hi && is(o, &["de", "del", "a", "al"]) {
             o += 1;
         }
-        if o < hi && is(o, &["el"]) {
+        if o < hi && (is(o, &["el"]) || is(o, &["la"]) && o + 1 < hi && with_lowercase(token(o + 1), is_es_holiday)) {
+            o += 1;
+        }
+        if o + 1 < hi && with_lowercase(token(o), is_es_day_picker) && with_lowercase(token(o + 1), is_es_weekday) {
             o += 1;
         }
         // A digit object anchors a moved day only as a genuine day number:
@@ -429,11 +420,15 @@ pub(crate) fn split_before_cues(
                     || is_es_weekday(w)
                     || crate::lang_model::is_es_day_number(w)
                     || w == "pasado" && o + 1 < hi && is(o + 1, &["mañana"])
+                    // A holiday anchors the move like a day (`después de
+                    // navidad`), the words the grammar holds as holidays.
+                    || is_es_holiday(w)
                     || crate::lang_model::is_es_month(w, false)
                         && o + 1 < hi
                         && (token(o + 1).bytes().any(|b| b.is_ascii_digit())
                             || with_lowercase(token(o + 1), crate::lang_model::is_es_day_number))
-            }) || digit_day_anchor(o))
+            }) || digit_day_anchor(o)
+                || iso_date_at(text, starts, ends, o, hi))
     };
     let triggers = |lo: usize, hi: usize| {
         let first = (lo..hi).find(|&x| is_trig[x]).unwrap_or(lo);
@@ -580,15 +575,13 @@ pub(crate) fn beside_number(text: &str, starts: &[u32], ends: &[u32], i: usize) 
         || (i + 1..starts.len()).find(|&k| !joiner(k)).is_some_and(number)
 }
 
-/// Whether the joined token at `k` is admitted with its negation: a
-/// comparison cue on its own, or a negated head (`no less than`, Spanish
-/// `no menos de`) whose link word is the token after it.
-pub(crate) fn joined_keeps_negation(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
-    let after = (k + 1 < starts.len()).then(|| &text[starts[k + 1] as usize..ends[k + 1] as usize]);
-    crate::one_pass_filters::joined_comparison(token_at(text, starts, ends, k))
-        || crate::one_pass_filters::joined_negated_head(token_at(text, starts, ends, k), after)
-}
-
 #[cfg(test)]
 #[path = "clock_window/tests.rs"]
 mod tests;
+
+/// Whether `text[..at]` ends in a meridiem through its m, spaced and dotted
+/// forms alike: `pm`, `p m`, `p.m.`, `p. m.`. The closing period of a dotted form is not part of it.
+pub(crate) fn meridiem_ends_at(text: &str, at: usize) -> bool {
+    let Some(head) = text.get(..at).and_then(|h| h.strip_suffix(['m', 'M'])) else { return false };
+    head.trim_end_matches(['.', ' ']).ends_with(['a', 'A', 'p', 'P'])
+}

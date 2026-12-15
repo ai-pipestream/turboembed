@@ -40,8 +40,12 @@ fn day_continuation(c: &Ctx<'_>, mut i: usize) -> bool {
         })
 }
 
+/// `el día` and `del día`: today. Before a number (`el día 15`, `el día
+/// quince`) the words name a day of the month, which `dom_el_dia` reads,
+/// never today. Before `de` or `del` and a holiday or calendar name they
+/// are that name's day, not today.
 pub(super) fn b_the_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if term(v.last()?) != (words::unit(words::DAY, 1), 0) {
+    if term(v.last()?) != (words::unit(words::DAY, 1), 0) || c.after().is_some_and(|i| number_at(c, i)) {
         return None;
     }
     if let Some(a) = c.after()
@@ -52,6 +56,33 @@ pub(super) fn b_the_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     en::day_rel(c, 0)
+}
+
+/// Whether lexeme `i` can start a day of the month: one or two digits
+/// from 1 to 31, bare or with an ordinal ending (`1º`, `2do`), or a
+/// spelled number from `uno` to `treinta` or `primero` to `trigésimo`,
+/// as `MDAY` reads them. A clock (`el día 15:00`), a
+/// glued unit (`15km`), `015`, `0`, `32`, `cero`, `cuarenta`, and words
+/// that only look like numbers (`a`, `o`, `no`, `actual`, `menos`) name
+/// no day, so `el día` before them is still today.
+fn number_at(c: &Ctx<'_>, i: usize) -> bool {
+    const DAY_WORDS: [crate::engine::Dim; 5] = [es::UNIT, es::TEEN, es::TENS, es::ORD_WORD, es::ORD_TENS];
+    let lexicon = SPANISH_TIMES.lexicon();
+    match c.lexeme(i).kind {
+        Kind::Numeral => {
+            let raw = c.raw(i);
+            let day = raw.len() <= 2 && raw.parse::<u8>().is_ok_and(|d| (1..=31).contains(&d));
+            let next = Some(i + 1).filter(|&j| j < c.lexed.len() && c.lexeme(j).glued);
+            day && next.is_none_or(|j| match c.lexeme(j).kind {
+                Kind::Punct => !c.is_punct(j, ':'),
+                _ => lexicon.lookup(c.word(j)).iter().any(|e| e.dim == es::ORD_SUFFIX),
+            })
+        }
+        Kind::Word => {
+            lexicon.lookup(c.word(i)).iter().any(|e| DAY_WORDS.contains(&e.dim) && (1..=31).contains(&e.value))
+        }
+        Kind::Punct => false,
+    }
 }
 
 /// An abbreviation with its period: `sept.`, `sáb.`.
@@ -162,13 +193,41 @@ pub(super) fn b_period_next(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_period_rel(&[NEXT, v[0]], c)
 }
 
-/// `el año`, `la semana`: the reference's own, a year, month or week.
-pub(super) fn b_period_the(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let unit = v.last()?;
-    if !matches!(en::unit_grain(unit)?, TimeGrain::Year | TimeGrain::Month | TimeGrain::Week) {
+fn reference_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if !matches!(en::unit_grain(v.first()?)?, TimeGrain::Year | TimeGrain::Month | TimeGrain::Week) {
         return None;
     }
-    en::b_period_the(&[*unit], c)
+    en::b_period_the(v, c)
+}
+
+/// In `la semana de mañana`, tomorrow may fall in another week.
+/// Leave the date or name after `de` or `del` to its own rule.
+pub(super) fn b_period_the(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if c.after().is_some_and(|a| matches!(c.word(a), "de" | "del") && c.joins_previous(a)) {
+        return None;
+    }
+    reference_period(v, c)
+}
+
+/// `la semana de hoy`, `el mes de hoy`, `el año de hoy` name the current
+/// period. In `de hoy al viernes`, the range begins today.
+pub(super) fn b_period_the_of_today(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if !matches!(c.word(c.before()?), "el" | "la" | "del")
+        || !c.joins_previous(c.start)
+        || c.after().is_some_and(|a| matches!(c.word(a), "a" | "al" | "hasta" | "-" | "~") && c.joins_previous(a))
+    {
+        return None;
+    }
+    reference_period(v, c)
+}
+
+/// `el día 15`, `del día 15`: a day of an open month. After `desde` or
+/// `hasta` it is no bound, as `desde el 15` is not: the month is missing.
+pub(super) fn b_dom_the_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if c.before().is_some_and(|i| matches!(c.word(i), "desde" | "hasta")) {
+        return None;
+    }
+    en::b_dom(v, c)
 }
 
 /// `el día anterior`, `el día siguiente`.
@@ -218,15 +277,30 @@ pub(super) fn nth_part(c: &Ctx<'_>, ord: &Value, unit: &Value, year: YearRef) ->
     }
 }
 
-/// `década de 1990`.
+/// `década de 1990`, `década del 90`: four digits, or two after `del`.
+/// Two after `de` stay apart, as in `una década de 10 años`.
 pub(super) fn b_decade_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (dig_len(v.last()?) == 4).then(|| en::b_decade(&[*v.last()?], c))?
+    let year = v.last()?;
+    match dig_len(year) {
+        4 => en::b_decade(&[*year], c),
+        2 if c.word(c.end - 2) == "del" => en::b_decade(&[*year], c),
+        _ => None,
+    }
 }
 
-/// `los años noventa`, `los años 90`.
+/// `los años noventa`, `los años 90`, `los años 00`: a ten in words, or
+/// two written digits read as `the 90s` and `the 00s` are. The teens that
+/// are round tens are words too, `los años veinte`, `los años diez`; any
+/// other teen names no decade.
 pub(super) fn b_years_tens(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let n = term(v.last()?).0;
-    (n % 10 == 0 && (10..100).contains(&n)).then(|| emit_date(c, DateSpec::Decade { year: YearRef::Short(n as u8) }))?
+    let tens = v.last()?;
+    let n = term(tens).0;
+    match dig_len(tens) {
+        0 => (n % 10 == 0 && (10..100).contains(&n))
+            .then(|| emit_date(c, DateSpec::Decade { year: YearRef::Short(n as u8) }))?,
+        2 => en::b_decade(&[*tens], c),
+        _ => None,
+    }
 }
 
 /// The kind of year a word names: `fiscal`, `escolar`; `calendario` is
