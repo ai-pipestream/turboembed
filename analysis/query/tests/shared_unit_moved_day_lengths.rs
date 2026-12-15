@@ -103,9 +103,6 @@ fn a_length_moving_no_unread_day_is_unchanged() {
             ("1,5 week na de vergadering", vec![("1,5 week", None, None)]),
             ("1,5 week\nna vandaag", vec![("1,5 week", None, None)]),
         ] {
-            if language == "nl" && query.contains('\n') {
-                continue;
-            }
             let (got, _) = rows(&analyzer, query);
             let got = got.iter().map(|(s, _, a, b)| (s.as_str(), *a, *b)).collect::<Vec<_>>();
             if got != want {
@@ -128,4 +125,318 @@ fn a_length_moving_no_unread_day_is_unchanged() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+fn check_surfaces(language: &str, cases: &[(&str, &[&str])]) {
+    let one = analyzer(language);
+    let profile = turbo_query::QueryAnalysisProfile::builder()
+        .with_default_language(language)
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    let mut failures = Vec::new();
+    for &(query, expected) in cases {
+        let plan = one.analyze(query).unwrap();
+        let got = plan.filters.iter().map(|f| f.surface.as_str()).collect::<Vec<_>>();
+        let analysis = profile.analyze(query).unwrap();
+        let raw = analysis.filters.iter().map(|f| f.surface.as_str()).collect::<Vec<_>>();
+        if got != expected || raw != expected {
+            failures.push(format!("{language} {query}: one pass {got:?}, profile {raw:?}, expected {expected:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn an_unread_period_keeps_the_duration_but_a_day_does_not() {
+    for language in ["en", "es"] {
+        check_surfaces(
+            language,
+            &[
+                ("1,5 week na volgende maand", &["1,5 week"]),
+                ("1,5 week na volgend jaar", &["1,5 week"]),
+                ("1,5 week na volgende week", &["1,5 week"]),
+                ("1,5 week na deze week", &["1,5 week"]),
+                ("1,5 week na volgend kwartaal", &["1,5 week"]),
+                ("1,5 week na januari", &["1,5 week"]),
+                ("1,5 week na lente", &["1,5 week"]),
+                ("1,5 week na zomer", &["1,5 week"]),
+                ("1,5 week na volgende maandag", &[]),
+                ("1,5 week na volgende dag", &[]),
+            ],
+        );
+    }
+}
+
+#[test]
+fn inline_separators_keep_the_day_with_its_length() {
+    for language in LANGUAGES {
+        check_surfaces(
+            language,
+            &[
+                ("1,5 week\u{a0}na vandaag", &[]),
+                ("1.5 weeks, after vandaag", &[]),
+                ("1.5 weeks - after vandaag", &[]),
+                ("1.5 weeks \u{2013} after vandaag", &[]),
+            ],
+        );
+    }
+}
+
+#[test]
+fn the_duration_survives_a_sentence_break() {
+    let query = "1.5 weeks. after vandaag";
+    for language in ["en", "es"] {
+        check_surfaces(language, &[(query, &["1.5 weeks"])]);
+    }
+    // Dutch can also read the date in the second sentence.
+    let plan = analyzer("nl").analyze(query).unwrap();
+    assert_eq!(plan.filters.iter().map(|f| f.surface.as_str()).collect::<Vec<_>>(), ["1.5 weeks", "after vandaag"]);
+}
+
+#[test]
+fn a_decimal_with_only_zeroes_after_the_mark_is_whole() {
+    for language in ["en", "es"] {
+        check_surfaces(
+            language,
+            &[
+                ("1,0 week na vandaag", &["1,0 week"]),
+                ("2,0 week na vandaag", &["2,0 week"]),
+                ("1.0 weeks after vandaag", &["1.0 weeks"]),
+                ("1,05 week na vandaag", &[]),
+            ],
+        );
+    }
+}
+
+#[test]
+fn a_clock_keeps_its_filter_without_a_quantity_for_the_length() {
+    for language in LANGUAGES {
+        check_surfaces(language, &[("1,5 week na vandaag 3pm", &["3pm"]), ("1,5 weken na vandaag 3pm", &["3pm"])]);
+    }
+}
+
+#[test]
+fn the_day_in_a_new_sentence_keeps_the_prior_duration() {
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for separator in [". ", "! ", "? ", "\n", "\u{2029}"] {
+            let query = format!("We liggen 1,5 week voor{separator}Morgen beginnen we.");
+            let plan = analyzer.analyze(&query).unwrap();
+            let duration = plan.filters.first().unwrap_or_else(|| panic!("{language} {query:?}"));
+            assert_eq!(duration.surface, "1,5 week", "{language} {query:?}");
+            assert_eq!(duration.comparison, QueryComparisonOp::Eq);
+            let StructuredFilterPayload::Temporal(t) = &duration.payload else { panic!("{language} {query:?}") };
+            assert_eq!(t.duration_ms, Some(907_200_000));
+        }
+    }
+    for language in ["en", "es"] {
+        check_surfaces(
+            language,
+            &[
+                ("1,5 week na, vandaag", &[]),
+                ("1,5 week na - vandaag", &[]),
+                ("1,5 week na de. Maandag", &["1,5 week"]),
+            ],
+        );
+    }
+}
+
+#[test]
+fn grouping_in_the_integer_part_keeps_the_fraction() {
+    check_surfaces(
+        "en",
+        &[
+            ("1,000.5 days after today", &[]),
+            ("1000.5 days after today", &[]),
+            ("1,000.0 week na vandaag", &["1,000.0 week"]),
+            ("1,0 week na vandaag", &["1,0 week"]),
+        ],
+    );
+    check_surfaces("nl", &[("1.000,5 week na vandaag", &[]), ("1000,5 week na vandaag", &[])]);
+}
+
+#[test]
+fn an_unread_day_also_refuses_the_first_part_of_a_joined_length() {
+    for language in LANGUAGES {
+        check_surfaces(
+            language,
+            &[
+                ("2 días y 1,5 meses después de hoy", &[]),
+                ("2 días y 1 1/2 meses después de hoy", &[]),
+                ("2 días y 1/2 meses después de hoy", &[]),
+                ("2 dagen en ½ maand na vandaag", &[]),
+                ("2 días y 1 mes y 1,5 años después de hoy", &[]),
+                ("2 dagen en 1,5 maand na vandaag", &[]),
+                ("2 días. Y 1,5 meses después de hoy", &["2 días"]),
+                ("2 días y. 1,5 meses después de hoy", &["2 días"]),
+                ("2 días 1,5 meses después de hoy", &["2 días"]),
+                ("2 días y 1,5 meses después de la reunión", &["2 días", "1,5 meses"]),
+            ],
+        );
+    }
+    check_surfaces(
+        "nl",
+        &[
+            ("2 dagen. En 1,5 maand na vandaag", &["2 dagen"]),
+            ("2 dagen en 1,5 maand na de vergadering", &["2 dagen", "1,5 maand"]),
+        ],
+    );
+}
+
+#[test]
+fn a_later_conjunction_cannot_join_two_sentences() {
+    let one = analyzer("es");
+    for query in ["2 días y 1 mes. Y 1,5 años después de hoy", "2 días y 1 mes! Y 1,5 años después de hoy"] {
+        let plan = one.analyze(query).unwrap();
+        let actual = plan
+            .filters
+            .iter()
+            .map(|f| {
+                let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}") };
+                (f.surface.as_str(), f.comparison, t.duration_ms)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            actual,
+            [
+                ("2 días", QueryComparisonOp::Eq, Some(172_800_000)),
+                ("1 mes", QueryComparisonOp::Eq, Some(2_592_000_000))
+            ],
+            "{query}"
+        );
+        check_surfaces("es", &[(query, &["2 días", "1 mes"])]);
+    }
+    check_surfaces(
+        "es",
+        &[
+            ("2 días y 1 mes y 1,5 años después de hoy", &[]),
+            ("2 días y 1 mes y 1,5 años después de hoy 3pm", &["3pm"]),
+        ],
+    );
+}
+
+#[test]
+fn a_slash_date_counts_as_an_amount_only_when_it_moves_the_unread_day() {
+    for language in LANGUAGES {
+        check_surfaces(
+            language,
+            &[
+                ("1/2 meses después de hoy", &[]),
+                ("3/4 meses antes de hoy", &[]),
+                ("1/2 maand na vandaag", &[]),
+                ("1/2", &["1/2"]),
+                ("1/2 1,5 meses después de hoy", &["1/2"]),
+                ("1/2/2026 meses después de hoy", &["1/2/2026"]),
+            ],
+        );
+    }
+    check_surfaces("es", &[("1/2. Meses después de hoy", &["1/2", "después de hoy"])]);
+}
+
+#[test]
+fn the_first_part_of_a_joined_length_can_end_in_a_half() {
+    for language in LANGUAGES {
+        check_surfaces(
+            language,
+            &[
+                ("2 días y medio y 1,5 meses después de hoy", &[]),
+                ("2 días y medio y 1,5 meses después de 2026-07-01", &[]),
+                ("2 días y medio y 1,5 meses después de hoy 3pm", &["3pm"]),
+                ("2 días y medio. Y 1,5 meses después de hoy", &["2 días y medio"]),
+                ("2 días y medio y 1,5 meses después de la reunión", &["2 días y medio", "1,5 meses"]),
+                ("2 days and a half and 1.5 months after today", &[]),
+                ("2 dagen en een half en 1,5 maand na vandaag", &[]),
+            ],
+        );
+    }
+}
+
+/// A fortnight and a quincena are two weeks, so a whole number of their
+/// halves is whole weeks: `1.5 fortnights after today` is the day three
+/// weeks after today. Before a day no grammar reads, such a length is a
+/// length like `3 weeks`, which keeps its duration, in each spelling of
+/// the half.
+#[test]
+fn halves_of_a_two_week_unit_are_whole_weeks() {
+    const WEEK_MS: i64 = 7 * 24 * 3_600_000;
+    let cases = [
+        ("1.5 fortnights na vandaag", "1.5 fortnights", 3),
+        ("0.5 fortnights na vandaag", "0.5 fortnights", 1),
+        ("2.50 fortnights na vandaag", "2.50 fortnights", 5),
+        ("1 1/2 fortnights na vandaag", "1 1/2 fortnights", 3),
+        ("3/2 fortnights na vandaag", "3/2 fortnights", 3),
+        ("2/4 fortnights na vandaag", "2/4 fortnights", 1),
+        ("½ fortnights na vandaag", "½ fortnights", 1),
+        ("1½ fortnights na vandaag", "1½ fortnights", 3),
+        ("1 and a half fortnights na vandaag", "1 and a half fortnights", 3),
+        ("1 fortnight and a half na vandaag", "1 fortnight and a half", 3),
+        ("1.5 fortnights and a half na vandaag", "1.5 fortnights and a half", 4),
+        ("1.5 fortnights voor vandaag", "1.5 fortnights", 3),
+        ("1,5 quincenas na vandaag", "1,5 quincenas", 3),
+        ("1 y media quincenas na vandaag", "1 y media quincenas", 3),
+        ("1 quincena y media na vandaag", "1 quincena y media", 3),
+    ];
+    let mut failures = Vec::new();
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, surface, weeks) in cases {
+            let plan = analyzer.analyze(query).unwrap();
+            let got = plan
+                .filters
+                .iter()
+                .map(|f| match &f.payload {
+                    StructuredFilterPayload::Temporal(t) => (f.surface.as_str(), f.comparison, t.duration_ms),
+                    _ => (f.surface.as_str(), f.comparison, None),
+                })
+                .collect::<Vec<_>>();
+            if got != [(surface, QueryComparisonOp::Eq, Some(weeks * WEEK_MS))] {
+                failures.push(format!("{language} {query:?}: got {got:?}; want {surface:?} as {weeks} weeks"));
+            }
+        }
+        // The profile analyzer keeps the same filter.
+        let surfaces = cases.map(|(_, surface, _)| [surface]);
+        let both = cases.iter().zip(&surfaces).map(|(case, s)| (case.0, s.as_slice())).collect::<Vec<_>>();
+        check_surfaces(language, &both);
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    // Dutch reads the day too, as it does after `2 fortnights`.
+    check_surfaces(
+        "nl",
+        &[
+            ("2 fortnights na vandaag", &["2 fortnights", "na vandaag"]),
+            ("1.5 fortnights na vandaag", &["1.5 fortnights", "na vandaag"]),
+            ("1,5 quincenas na vandaag", &["1,5 quincenas", "na vandaag"]),
+        ],
+    );
+}
+
+/// An amount whose double is no whole number is a fraction of a week
+/// (`1.25 fortnights` is two and a half weeks), which moves no day:
+/// `1.25 fortnights after today` has no filter, and neither has the
+/// length before a day no grammar reads.
+#[test]
+fn other_fractions_of_a_two_week_unit_are_still_refused() {
+    for language in LANGUAGES {
+        check_surfaces(
+            language,
+            &[
+                ("1.25 fortnights na vandaag", &[]),
+                ("1.75 fortnights na vandaag", &[]),
+                ("1.05 fortnights na vandaag", &[]),
+                ("1/3 fortnights na vandaag", &[]),
+                ("1 1/4 fortnights na vandaag", &[]),
+                ("¼ fortnights na vandaag", &[]),
+                ("¾ fortnights na vandaag", &[]),
+                ("1.25 fortnights and a half na vandaag", &[]),
+                ("1,25 quincenas na vandaag", &[]),
+                ("1.5 weeks na vandaag", &[]),
+                ("1.5 months na vandaag", &[]),
+                ("2 fortnights and 1.5 days na vandaag", &[]),
+            ],
+        );
+    }
+    for language in ["en", "es"] {
+        check_surfaces(language, &[("1.25 fortnights after today", &[]), ("1,25 quincenas después de hoy", &[])]);
+    }
 }

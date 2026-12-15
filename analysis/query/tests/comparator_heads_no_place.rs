@@ -36,23 +36,26 @@ fn places(text: &str) -> Vec<String> {
 
 #[test]
 fn a_comparator_head_is_no_place() {
-    use QueryComparisonOp::{Gte, Lte};
-    for (text, surface, comparison) in [
-        ("como minimo 3 days after the end of the day", "como minimo 3 days", Gte),
-        ("como maximo 3 days after the end of the day", "como maximo 3 days", Lte),
-        ("como mínimo 3 días", "como mínimo 3 días", Gte),
-        ("como máximo 3 días", "como máximo 3 días", Lte),
-        ("Como minimo 3 days", "Como minimo 3 days", Gte),
-        ("Como MÁXIMO 3 días", "Como MÁXIMO 3 días", Lte),
-        ("entrega en como mínimo 3 días", "como mínimo 3 días", Gte),
-        ("llega en como máximo 3 días", "como máximo 3 días", Lte),
+    use QueryComparisonOp::{Gte, Lt, Lte};
+    for (text, surface, comparison, kind, value) in [
+        ("como minimo 3 days after the end of the day", "como minimo 3 days", Gte, TimeKind::Duration, "P3D"),
+        ("como maximo 3 days after the end of the day", "como maximo 3 days", Lte, TimeKind::Duration, "P3D"),
+        ("como mínimo 3 días", "como mínimo 3 días", Gte, TimeKind::Duration, "P3D"),
+        ("como máximo 3 días", "como máximo 3 días", Lte, TimeKind::Duration, "P3D"),
+        ("Como minimo 3 days", "Como minimo 3 days", Gte, TimeKind::Duration, "P3D"),
+        ("Como MÁXIMO 3 días", "Como MÁXIMO 3 días", Lte, TimeKind::Duration, "P3D"),
+        // The move word `en` joins the mention the comparator stack reads:
+        // an inclusive head after `en` bounds the moved point, as `en al
+        // menos 3 días` bounds it since the day the move lands on.
+        ("entrega en como mínimo 3 días", "en como mínimo 3 días", Gte, TimeKind::DateRange, "2026-07-17"),
+        ("llega en como máximo 3 días", "en como máximo 3 días", Lt, TimeKind::DateRange, "2026-07-17"),
     ] {
         let rows = temporal(text);
         assert!(!rows.is_empty(), "{text}: {rows:?}");
         assert_eq!(rows[0].0, surface, "{text}");
         assert_eq!(rows[0].1, comparison, "{text}");
-        assert_eq!(rows[0].2, TimeKind::Duration, "{text}");
-        assert_eq!(rows[0].3, "P3D", "{text}");
+        assert_eq!(rows[0].2, kind, "{text}");
+        assert_eq!(rows[0].3, value, "{text}");
         assert_eq!(places(text), Vec::<String>::new(), "{text}");
     }
 }
