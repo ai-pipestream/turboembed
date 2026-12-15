@@ -62,6 +62,7 @@ pub(crate) fn splits_dutch_week(text: &str, starts: &[u32], ends: &[u32], end: u
         && is(i + 3, "van")
         && (i..=i + 3).all(|k| {
             let gap = &text[ends[k - 1] as usize..starts[k] as usize];
+            let gap = if k == i + 3 && is(k - 1, "jr") { gap.strip_prefix('.').unwrap_or(gap) } else { gap };
             gap.chars().all(char::is_whitespace) && !turbo_grammar::engine::rule::gap_has_paragraph_break(gap)
         })
 }

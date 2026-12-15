@@ -54,6 +54,11 @@ fn a_named_year_cannot_anchor_a_reference_period() {
         "eind van het jaar van de pandemie",
         "begin van het jaar van de pandemie",
         "de eerste maand van het jaar van de pandemie",
+        "de laatste week van het jaar van de pandemie",
+        "de laatste maand van het jaar van de pandemie",
+        "de laatste week van het jr. van de pandemie",
+        "het jr. van de pandemie",
+        "week 31 van het jr. van de pandemie",
         "week 31 van het jaar van de pandemie",
         "week 31 van het jr van de pandemie",
         "Week 31\nvan het jaar van de pandemie",
@@ -72,6 +77,10 @@ fn het_jaar_of_a_time_reads_the_time() {
     let analyzer = analyzer();
     let mut misses = Vec::new();
     for (query, want) in [
+        ("de laatste week van het jaar van 2020", vec![("2020", "2020-01-01", "2021-01-01")]),
+        ("de laatste week van het jaar", vec![("de laatste week van het jaar", "2026-12-28", "2027-01-04")]),
+        ("de laatste week van 2020", vec![("de laatste week van 2020", "2020-12-28", "2021-01-04")]),
+        ("het jr.\n\nVan de pandemie", vec![("het jr", "2026-01-01", "2027-01-01")]),
         ("het jaar van 2020", vec![("2020", "2020-01-01", "2021-01-01")]),
         ("voor het jaar van 2020", vec![("2020", "2020-01-01", "2021-01-01")]),
         ("sinds het jaar van 2020", vec![("2020", "2020-01-01", "2021-01-01")]),
@@ -129,6 +138,11 @@ fn dutch_documents_do_not_date_qualified_years() {
     use turbo_grammar::TimeAnnotator;
     let reference = DateTime::parse("2026-07-14T00:00").unwrap();
     for text in [
+        "de laatste week van het jaar van de pandemie",
+        "de laatste maand van het jaar van de pandemie",
+        "de laatste week van het jr. van de pandemie",
+        "het jr. van de pandemie",
+        "week 31 van het jr. van de pandemie",
         "week 31 van het jaar van de pandemie",
         "sinds het jaar van de pandemie",
         "de eerste maand van het jaar van de pandemie",
