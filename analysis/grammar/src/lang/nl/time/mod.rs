@@ -77,7 +77,9 @@ pub(crate) const SEP: Dim = Dim(NUMBER_DIMS + 37);
 pub(crate) const APOS: Dim = Dim(NUMBER_DIMS + 38);
 /// `eind van de dag` or `einde van de dag`.
 pub(crate) const END_DAY: Dim = Dim(NUMBER_DIMS + 39);
-const DIMS: u16 = NUMBER_DIMS + 40;
+/// A bound of an interval, perhaps after an article: `de vorige week`.
+pub(crate) const ADPOINT: Dim = Dim(NUMBER_DIMS + 40);
+const DIMS: u16 = NUMBER_DIMS + 41;
 
 /// The `-s` form of a part of the day, said after `'s`: `'s avonds`.
 pub(crate) const GENITIVE: u8 = 1 << 6;
@@ -147,7 +149,9 @@ impl Grammar for DutchTimes {
             return document;
         }
         let until: crate::engine::Build = crate::lang::en::time::range::b_until_period;
-        crate::lang::rebuild_rules(&QUERY_RULES, document, &[("moded_until", until)])
+        let article = range::b_until_after_article;
+        let builds = [("moded_until", until), ("moded_until_de", article), ("moded_until_het", article)];
+        crate::lang::rebuild_rules(&QUERY_RULES, document, &builds)
     }
 
     fn dims(&self) -> u16 {
@@ -325,10 +329,10 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
             !matches!(before, Some("plan" | "meeting" | "boeking" | "reservering" | "afspraak"))
                 || matches!(ctx.word(ctx.start + 1), "dec" | "volgende")
         }
-        "moded_from" | "moded_from_hour" | "opening_hours" => {
+        "moded_from" | "moded_from_de" | "moded_from_het" | "moded_from_hour" | "opening_hours" => {
             not_amount && !matches!(before, Some("minuut" | "minuten" | "min" | "seconde" | "seconden" | "sec"))
         }
-        "moded_until" => before != Some("terug"),
+        "moded_until" | "moded_until_de" | "moded_until_het" => before != Some("terug"),
         "moded_the_start" => before != Some("aan"),
         "dt_clock_date" => !(ctx.word(ctx.start) == "om" && ctx.word(ctx.end - 1) == "vandaag"),
         // A meal alone is no time: `lunch eten`.

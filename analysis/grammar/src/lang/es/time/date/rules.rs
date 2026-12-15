@@ -74,12 +74,8 @@ pub(crate) static RULES: &[Rule] = &[
     rr("date_pasado_manana", DATE, &[word("pasado"), word("mañana")], |_, c| en::day_rel(c, 2)),
     rr("date_el_dia_de", DATE, &[word("el"), word("dia"), word("de"), node(DAYWORD)], en::b_dayword),
     rr("date_del_dia_de", DATE, &[word("del"), word("dia"), word("de"), node(DAYWORD)], en::b_dayword),
-    rr("date_el_dia", DATE, &[word("el"), node(UNIT)], |v, c| {
-        (term(&v[0]) == (words::unit(words::DAY, 1), 0)).then(|| en::day_rel(c, 0))?
-    }),
-    rr("date_del_dia", DATE, &[word("del"), node(UNIT)], |v, c| {
-        (term(&v[0]) == (words::unit(words::DAY, 1), 0)).then(|| en::day_rel(c, 0))?
-    }),
+    rr("date_el_dia", DATE, &[word("el"), node(UNIT)], b_the_day),
+    rr("date_del_dia", DATE, &[word("del"), node(UNIT)], b_the_day),
     rr("date_el_dia_rel", DATE, &[word("el"), node(UNIT), node(RELW)], b_day_rel),
     rr(
         "date_day_this_month",

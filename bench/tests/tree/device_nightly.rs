@@ -165,6 +165,9 @@ fn a_lane_waits_for_its_device_and_requires_it() {
         // Memory the device holds at rest differs by host: the cap comes from a repository variable.
         let cap = format!("DEVICE_IDLE_MAX_MEM_PCT: ${{{{ vars.{variable}_IDLE_MEM_PCT }}}}");
         assert!(key(&text, "env").contains(&cap), "{lane} must take its memory cap from the variable ({cap})");
+        // So does how busy a steady service of the host's own keeps the device.
+        let busy = format!("DEVICE_IDLE_MAX_UTIL: ${{{{ vars.{variable}_IDLE_UTIL_PCT }}}}");
+        assert!(key(&text, "env").contains(&busy), "{lane} must take its busy cap from the variable ({busy})");
         let require = format!("export TURBO_TEST_REQUIRE_{}=1", lane.to_uppercase());
         assert!(suite.contains(&require), "scripts/device-suite.sh must require the {lane} device ({require})");
     }
@@ -215,6 +218,10 @@ fn the_scripts_are_tested_and_the_runners_are_documented() {
         assert!(
             readme.contains(&format!("{variable}_IDLE_MEM_PCT")),
             "the runner README does not name {variable}_IDLE_MEM_PCT"
+        );
+        assert!(
+            readme.contains(&format!("{variable}_IDLE_UTIL_PCT")),
+            "the runner README does not name {variable}_IDLE_UTIL_PCT"
         );
     }
     for image in ["Dockerfile.cuda", "Dockerfile.intel-gpu"] {
