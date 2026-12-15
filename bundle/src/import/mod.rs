@@ -1,11 +1,12 @@
 //! `turbo-bundle import DIR OUT`: a checkpoint directory of a supported
-//! encoder family (BERT, RoBERTa and XLM-RoBERTa, ModernBERT, nomic-bert)
-//! made into a sealed bundle with no hand-written recipe
+//! encoder family (BERT, RoBERTa and XLM-RoBERTa, ModernBERT, nomic-bert,
+//! DeBERTa-v2) made into a sealed bundle with no hand-written recipe
 //! (docs/setup/bundles.md, "Importing a checkpoint").
 //!
 //! The recipe is derived from the files: the architecture from config.json
 //! (arch.rs, the same reader the seal checks a recipe with), the tokenizer
-//! block from tokenizer.json and its config (tokenizer.rs), the embed block
+//! block from tokenizer.json and its config (tokenizer.rs), or a DeBERTa-v2
+//! checkpoint's spm.model when it has one (spm.rs), the embed block
 //! from the sentence-transformers files or the command line (embed.rs),
 //! the tensor names from the weights (weights.rs). Nothing is guessed: a
 //! value no file states and no flag gives is an error naming it. The
@@ -18,6 +19,7 @@ mod arch;
 mod cli;
 mod embed;
 mod reference;
+mod spm;
 mod tokenizer;
 mod weights;
 
@@ -118,18 +120,9 @@ impl Dir {
 pub fn derive(dir: &Dir, tensors: &Tensors, opts: &Options) -> Result<Value> {
     let cfg = dir.json("config.json")?.ok_or("the checkpoint has no config.json")?;
     let architecture = arch::architecture(&cfg)?;
-    let tok = dir.json("tokenizer.json")?.ok_or(
-        "the checkpoint has no tokenizer.json; save the tokenizer with transformers' fast tokenizer \
-         (save_pretrained) first",
-    )?;
-    let (config, map) = (dir.json("tokenizer_config.json")?, dir.json("special_tokens_map.json")?);
-    let named = tokenizer::Named {
-        config: config.as_ref(),
-        map: map.as_ref(),
-        model: Some(&cfg),
-        mask: opts.mask_token.as_deref(),
-    };
-    let tokenizer = tokenizer::tokenizer(&tok, named)?;
+    let deberta = architecture["family"] == "FAMILY_DEBERTA_V2";
+    let tokenizer =
+        if deberta && dir.has("spm.model") { spm::tokenizer(dir)? } else { fast_tokenizer(dir, &cfg, opts, deberta)? };
     let embed = embed::embed(dir, opts, &architecture, &tokenizer)?;
     let names = weights::tensor_names(&architecture, tensors)?;
     let encoder = tensors.iter().filter(|(k, _)| names.as_object().is_some_and(|n| n.values().any(|v| covers(v, k))));
@@ -166,6 +159,31 @@ pub fn derive(dir: &Dir, tensors: &Tensors, opts: &Options) -> Result<Value> {
     });
     crate::licence::manifest_class(&m)?;
     Ok(m)
+}
+
+/// The tokenizer block from tokenizer.json, the fast tokenizer's file.
+/// For a DeBERTa-v2 checkpoint, which has no spm.model when this is read,
+/// a refusal says that spm.model imports instead.
+fn fast_tokenizer(dir: &Dir, cfg: &Value, opts: &Options, deberta: bool) -> Result<Value> {
+    let hint = |e: String| match deberta {
+        true => format!("{e}; a DeBERTa-v2 checkpoint imports from its spm.model, which save_pretrained writes"),
+        false => e,
+    };
+    let tok = dir.json("tokenizer.json")?.ok_or_else(|| {
+        hint(
+            "the checkpoint has no tokenizer.json; save the tokenizer with transformers' fast tokenizer \
+              (save_pretrained) first"
+                .to_owned(),
+        )
+    })?;
+    let (config, map) = (dir.json("tokenizer_config.json")?, dir.json("special_tokens_map.json")?);
+    let named = tokenizer::Named {
+        config: config.as_ref(),
+        map: map.as_ref(),
+        model: Some(cfg),
+        mask: opts.mask_token.as_deref(),
+    };
+    tokenizer::tokenizer(&tok, named).map_err(hint)
 }
 
 /// Whether the tensor name pattern `v` (`{layer}` for a layer number)
@@ -277,16 +295,17 @@ pub fn import(dir: &Path, out: &Path, opts: &Options) -> Result<()> {
         recipe_manifest["artifacts"][0]["produced_by"] = pb;
     }
     let stage = staging(out)?;
+    let tok_file = m["tokenizer"]["file"].as_str().unwrap_or_default().to_owned();
     // The recipe is written before the bundle moves into place, so a
     // failure leaves neither, and a bundle never stands without its recipe.
     let made = (|| {
-        crate::fetch::write_atomic(&stage.join("tokenizer.json"), &d.again("tokenizer.json")?)?;
+        crate::fetch::write_atomic(&stage.join(&tok_file), &d.again(&tok_file)?)?;
         crate::fetch::write_atomic(&stage.join("weights/model.safetensors"), &w.bytes)?;
         drop(w);
         reference::write(&mut m, &stage)?;
         crate::seal::seal_manifest(m.clone(), &stage)?;
         recipe_manifest["reference"] = m["reference"].clone();
-        crate::fetch::write_atomic(&recipe_at, &recipe(recipe_manifest, &sources, carried))?;
+        crate::fetch::write_atomic(&recipe_at, &recipe(recipe_manifest, &sources, &tok_file, carried))?;
         if out.is_dir() {
             fs::remove_dir(out).map_err(|e| format!("{}: {e}", out.display()))?;
         }
@@ -302,14 +321,16 @@ pub fn import(dir: &Path, out: &Path, opts: &Options) -> Result<()> {
 }
 
 /// The derived recipe's JSON: its manifest, and every file read with its
-/// SHA-256, `to` naming where the bundle carries it unchanged.
-fn recipe(manifest: Value, sources: &[(String, String)], carried: bool) -> Vec<u8> {
+/// SHA-256, `to` naming where the bundle carries it unchanged: the
+/// tokenizer file `tok_file` at the bundle's root, and the weights when
+/// they are `carried`.
+fn recipe(manifest: Value, sources: &[(String, String)], tok_file: &str, carried: bool) -> Vec<u8> {
     let upstream: Vec<Value> = sources
         .iter()
         .map(|(path, sha)| {
             let mut u = json!({ "path": path, "sha256": sha });
             match path.as_str() {
-                "tokenizer.json" => u["to"] = "tokenizer.json".into(),
+                p if p == tok_file => u["to"] = tok_file.into(),
                 "model.safetensors" if carried => u["to"] = "weights/model.safetensors".into(),
                 _ => {}
             }

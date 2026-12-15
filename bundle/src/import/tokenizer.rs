@@ -160,7 +160,7 @@ fn content_of(tok: &Value, id: u64, what: &str) -> Result<String> {
 
 /// The token a tokenizer_config.json or special_tokens_map.json key names:
 /// a string, or an object with `content`.
-fn named(file: Option<&Value>, key: &str) -> Option<String> {
+pub(super) fn named(file: Option<&Value>, key: &str) -> Option<String> {
     let v = file?.get(key)?;
     v.as_str().or_else(|| v["content"].as_str()).map(str::to_owned)
 }

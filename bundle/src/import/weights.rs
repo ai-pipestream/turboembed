@@ -154,8 +154,9 @@ fn written(source: String, all: &BTreeMap<String, Tensor<'_>>) -> Result<Weights
 }
 
 /// Each family's tensor roles and the names upstream gives them, after
-/// the prefix a task class adds (`bert.`, `roberta.`, `model.`). The first
-/// is the word embedding table, which finds the prefix.
+/// the prefix a task class adds (`bert.`, `roberta.`, `model.`,
+/// `deberta.`). The first is the word embedding table, which finds the
+/// prefix.
 const BERT: &[(&str, &str)] = &[
     ("word_embeddings", "embeddings.word_embeddings.weight"),
     ("position_embeddings", "embeddings.position_embeddings.weight"),
@@ -218,6 +219,7 @@ pub fn tensor_names(arch: &Value, tensors: &Tensors) -> Result<Value> {
         "FAMILY_BERT" | "FAMILY_ROBERTA" => BERT,
         "FAMILY_MODERNBERT" => MODERNBERT,
         "FAMILY_NOMIC_BERT" => NOMIC,
+        "FAMILY_DEBERTA_V2" => crate::deberta::TENSOR_ROLES,
         f => return Err(format!("no tensor names are known for {f}")),
     };
     let layers = arch["layers"].as_u64().ok_or("architecture.layers: missing")?;
