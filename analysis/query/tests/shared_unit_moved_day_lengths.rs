@@ -103,9 +103,6 @@ fn a_length_moving_no_unread_day_is_unchanged() {
             ("1,5 week na de vergadering", vec![("1,5 week", None, None)]),
             ("1,5 week\nna vandaag", vec![("1,5 week", None, None)]),
         ] {
-            if language == "nl" && query.contains('\n') {
-                continue;
-            }
             let (got, _) = rows(&analyzer, query);
             let got = got.iter().map(|(s, _, a, b)| (s.as_str(), *a, *b)).collect::<Vec<_>>();
             if got != want {
@@ -128,4 +125,83 @@ fn a_length_moving_no_unread_day_is_unchanged() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+fn check_surfaces(language: &str, cases: &[(&str, &[&str])]) {
+    let one = analyzer(language);
+    let profile = turbo_query::QueryAnalysisProfile::builder()
+        .with_default_language(language)
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    let mut failures = Vec::new();
+    for &(query, expected) in cases {
+        let plan = one.analyze(query).unwrap();
+        let got = plan.filters.iter().map(|f| f.surface.as_str()).collect::<Vec<_>>();
+        let analysis = profile.analyze(query).unwrap();
+        let raw = analysis.filters.iter().map(|f| f.surface.as_str()).collect::<Vec<_>>();
+        if got != expected || raw != expected {
+            failures.push(format!("{language} {query}: one pass {got:?}, profile {raw:?}, expected {expected:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn an_unread_period_keeps_the_duration_but_a_day_does_not() {
+    for language in ["en", "es"] {
+        check_surfaces(
+            language,
+            &[
+                ("1,5 week na volgende maand", &["1,5 week"]),
+                ("1,5 week na volgend jaar", &["1,5 week"]),
+                ("1,5 week na volgende week", &["1,5 week"]),
+                ("1,5 week na deze week", &["1,5 week"]),
+                ("1,5 week na volgend kwartaal", &["1,5 week"]),
+                ("1,5 week na januari", &["1,5 week"]),
+                ("1,5 week na lente", &["1,5 week"]),
+                ("1,5 week na zomer", &["1,5 week"]),
+                ("1,5 week na volgende maandag", &[]),
+                ("1,5 week na volgende dag", &[]),
+            ],
+        );
+    }
+}
+
+#[test]
+fn inline_separators_keep_the_day_with_its_length() {
+    for language in LANGUAGES {
+        check_surfaces(
+            language,
+            &[
+                ("1,5 week\u{a0}na vandaag", &[]),
+                ("1.5 weeks, after vandaag", &[]),
+                ("1.5 weeks - after vandaag", &[]),
+                ("1.5 weeks \u{2013} after vandaag", &[]),
+                ("1.5 weeks. after vandaag", &["1.5 weeks"]),
+            ],
+        );
+    }
+}
+
+#[test]
+fn a_decimal_with_only_zeroes_after_the_mark_is_whole() {
+    for language in ["en", "es"] {
+        check_surfaces(
+            language,
+            &[
+                ("1,0 week na vandaag", &["1,0 week"]),
+                ("2,0 week na vandaag", &["2,0 week"]),
+                ("1.0 weeks after vandaag", &["1.0 weeks"]),
+                ("1,05 week na vandaag", &[]),
+            ],
+        );
+    }
+}
+
+#[test]
+fn a_clock_keeps_its_filter_without_a_quantity_for_the_length() {
+    for language in LANGUAGES {
+        check_surfaces(language, &[("1,5 week na vandaag 3pm", &["3pm"]), ("1,5 weken na vandaag 3pm", &["3pm"])]);
+    }
 }
