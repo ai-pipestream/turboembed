@@ -114,6 +114,10 @@ fn a_range_after_desde_stays_a_range() {
             ("menos de 3 días desde el lunes hasta el viernes", "3 días", Lt, "desde el lunes hasta el viernes"),
             ("más de 3 días desde el lunes hasta el viernes", "3 días", Gt, "desde el lunes hasta el viernes"),
             ("menos de 2 semanas desde el lunes hasta el viernes", "2 semanas", Lt, "desde el lunes hasta el viernes"),
+            ("menos de 3 días desde el lunes ~ el viernes", "3 días", Lt, "desde el lunes ~ el viernes"),
+            ("más de 3 días desde el lunes ~ el viernes", "3 días", Gt, "desde el lunes ~ el viernes"),
+            ("menos de 3 días desde el lunes - el viernes", "3 días", Lt, "desde el lunes - el viernes"),
+            ("menos de 3 días desde el lunes a el viernes", "3 días", Lt, "desde el lunes a el viernes"),
             ("menos de 3 días desde el lunes al viernes", "3 días", Lt, "desde el lunes al viernes"),
         ] {
             let got: Vec<_> = rows(&analyzer, query).0.into_iter().map(|r| (r.1, r.2, r.3, r.4)).collect();
@@ -248,6 +252,22 @@ fn no_two_filters_share_a_word() {
                     let (a, b) = (a.span.range(), b.span.range());
                     assert!(a.end <= b.start || b.end <= a.start, "{language} {query:?}: {:?}", plan.filters);
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_connector_in_another_paragraph_cannot_start_a_range() {
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for first in ["menos de 3 días desde hoy", "más de 3 días desde hoy", "no menos de 3 días desde hoy"] {
+            let (expected, _) = rows(&analyzer, first);
+            assert_eq!(expected.len(), 1);
+            for gap in ["\n\n", "\r\n\r\n", "\u{2029}"] {
+                let query = format!("{first}{gap}Hasta el viernes");
+                let (got, _) = rows(&analyzer, &query);
+                assert_eq!(got.first(), expected.first(), "{language} {query:?}");
             }
         }
     }
