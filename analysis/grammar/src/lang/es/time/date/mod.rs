@@ -199,11 +199,19 @@ const HOLIDAY_HEADS: &[(&str, &[&str])] = &[
     ("lunes", &["de", "pascua"]),
 ];
 
-/// Whether lexeme `i` is the `semana` of `fin de semana` or `fines de
-/// semana`. That word belongs to the weekend and starts no `semana santa`:
-/// `fin de semana santa cruz` is a weekend and a place.
-pub(super) fn weekend_semana(ctx: &Ctx<'_>, i: usize) -> bool {
-    i >= 2 && ctx.word(i) == "semana" && ctx.word(i - 1) == "de" && matches!(ctx.word(i - 2), "fin" | "fines")
+/// Whether lexeme `i` is a `semana` that the words before it already hold:
+/// the weekend's in `fin de semana` or `fines de semana`, or a counted or
+/// quantified week in `1 semana`, `una semana`, `cada semana` or `por
+/// semana`. Such a word starts no `semana santa`: `fin de semana santa
+/// cruz` is a weekend and a place, `1 semana santa fe` a week and a place.
+pub(super) fn held_semana(ctx: &Ctx<'_>, i: usize) -> bool {
+    if i == 0 || ctx.word(i) != "semana" {
+        return false;
+    }
+    let before = ctx.word(i - 1);
+    matches!(before, "una" | "cada" | "por")
+        || ctx.lexeme(i - 1).kind == Kind::Numeral
+        || i >= 2 && before == "de" && matches!(ctx.word(i - 2), "fin" | "fines")
 }
 
 /// The lexeme after `prev` that joins it as part of one holiday name:
@@ -228,7 +236,7 @@ fn next_holiday_word(ctx: &Ctx<'_>, prev: usize) -> Option<usize> {
 /// so `el viernes - santo remedio` and a `Negro` that opens the next
 /// paragraph leave the day alone.
 pub(super) fn splits_holiday(ctx: &Ctx<'_>) -> bool {
-    if weekend_semana(ctx, ctx.end - 1) {
+    if held_semana(ctx, ctx.end - 1) {
         return false;
     }
     let last = ctx.word(ctx.end - 1);

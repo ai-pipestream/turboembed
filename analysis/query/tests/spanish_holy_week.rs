@@ -132,3 +132,28 @@ fn a_weekend_before_santa_stays_the_weekend() {
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
+
+/// A counted or quantified `semana` (`1 semana`, `una semana`, `cada
+/// semana`, `por semana`) is a week of its own, so `santa` after it starts
+/// no Holy Week and a place such as `santa fe` keeps its name, as after
+/// `fin de`.
+#[test]
+fn a_counted_week_before_santa_stays_the_week() {
+    let analyzer = analyzer("es");
+    let mut misses = Vec::new();
+    for (query, week, place) in [
+        ("1 semana santa fe", Some("1 semana"), Some("santa fe")),
+        ("una semana santa cruz", Some("una semana"), Some("santa cruz")),
+        ("cada semana santa clara", Some("cada semana"), Some("santa clara")),
+        ("alquiler por semana santa monica", None, None),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let surfaces: Vec<_> = plan.filters.iter().map(|f| f.surface.as_str()).collect();
+        let temporals: Vec<_> = temporal(&analyzer, query).into_iter().map(|(s, _, _)| s).collect();
+        let want: Vec<_> = week.into_iter().map(str::to_owned).collect();
+        if temporals != want || place.is_some_and(|p| !surfaces.contains(&p)) {
+            misses.push(format!("es {query:?}: got {surfaces:?}, want week {week:?} and place {place:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
