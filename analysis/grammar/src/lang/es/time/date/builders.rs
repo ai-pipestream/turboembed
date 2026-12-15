@@ -229,10 +229,17 @@ pub(super) fn b_decade_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     }
 }
 
-/// `los años noventa`, `los años 90`.
+/// `los años noventa`, `los años 90`, `los años 00`: a ten in words, or
+/// two written digits read as `the 90s` and `the 00s` are.
 pub(super) fn b_years_tens(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let n = term(v.last()?).0;
-    (n % 10 == 0 && (10..100).contains(&n)).then(|| emit_date(c, DateSpec::Decade { year: YearRef::Short(n as u8) }))?
+    let tens = v.last()?;
+    let n = term(tens).0;
+    match dig_len(tens) {
+        0 => (n % 10 == 0 && (10..100).contains(&n))
+            .then(|| emit_date(c, DateSpec::Decade { year: YearRef::Short(n as u8) }))?,
+        2 => en::b_decade(&[*tens], c),
+        _ => None,
+    }
 }
 
 /// The kind of year a word names: `fiscal`, `escolar`; `calendario` is
