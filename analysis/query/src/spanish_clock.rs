@@ -361,10 +361,20 @@ fn zone_end(text: &str, starts: &[u32], ends: &[u32], i: usize) -> Option<usize>
 
 /// Include the first following word and intervening punctuation so the
 /// grammar can tell a clause boundary from a noun following the hour.
-pub(crate) fn spanish_signed_window_end(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> usize {
-    let Some(article) = (lo..hi).find(|&i| signed_clock_article(text, starts[i] as usize, ends[i] as usize)) else {
-        return ends[hi - 1] as usize;
-    };
+/// `None` without a sign in `window` (`≤`, `≥`, `⩽` and `⩾` sign as `<`
+/// and `>` do) or a signed clock article in `lo..hi`.
+pub(crate) fn signed_window_end(
+    text: &str,
+    window: &str,
+    starts: &[u32],
+    ends: &[u32],
+    lo: usize,
+    hi: usize,
+) -> Option<usize> {
+    if !window.contains(['<', '>', '\u{2264}', '\u{2265}', '\u{2a7d}', '\u{2a7e}']) {
+        return None;
+    }
+    let article = (lo..hi).find(|&i| signed_clock_article(text, starts[i] as usize, ends[i] as usize))?;
     // The window can end inside a long spelled minute phrase, after
     // its tens word. Move the boundary to the end of the whole phrase
     // first, so the checks below see what follows the minutes and the
@@ -382,7 +392,7 @@ pub(crate) fn spanish_signed_window_end(text: &str, starts: &[u32], ends: &[u32]
     // show the grammar the word after `favor` as well.
     for k in [hi.saturating_sub(1), hi] {
         if is_word(k, "por") && is_word(k + 1, "favor") {
-            return starts.get(k + 3).map_or(text.len(), |&start| start as usize);
+            return Some(starts.get(k + 3).map_or(text.len(), |&start| start as usize));
         }
     }
     // A two-word qualifier (`en punto`, `p. m.`) or a spelled percent
@@ -391,10 +401,10 @@ pub(crate) fn spanish_signed_window_end(text: &str, starts: &[u32], ends: &[u32]
         || ((is_word(hi, "p") || is_word(hi, "a")) && is_word(hi + 1, "m"))
         || (is_word(hi, "por") && (is_word(hi + 1, "ciento") || is_word(hi + 1, "cien")));
     if let Some(end) = zone_end(text, starts, ends, hi) {
-        return end;
+        return Some(end);
     }
     let extra = if two_words { 2 } else { 1 };
-    starts.get(hi + extra).map_or(text.len(), |&start| start as usize)
+    Some(starts.get(hi + extra).map_or(text.len(), |&start| start as usize))
 }
 
 /// The query tokenizer keeps the digits in `14h` with the letter.
