@@ -441,9 +441,27 @@ fn round_ten(c: &Ctx<'_>, i: usize) -> bool {
 pub(super) fn b_years_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let tens = v.last()?;
     match dig_len(tens) {
-        2 | 4 => en::b_decade(&[*tens], c),
+        2 => en::b_decade(&[*tens], c),
+        4 if !lists_years(c) => en::b_decade(&[*tens], c),
         _ => None,
     }
+}
+
+/// Whether another four-digit year follows the match in its paragraph,
+/// alone or after a comma, `y` or `o`: `los años 2020 y 2021` lists two
+/// years, and the first of them is no decade. After `entre` the two are
+/// the ends of one range instead.
+fn lists_years(c: &Ctx<'_>) -> bool {
+    if c.before().is_some_and(|b| c.word(b) == "entre") {
+        return false;
+    }
+    let Some(first) = c.after() else { return false };
+    let mut a = first;
+    if c.is_punct(a, ',') || matches!(c.word(a), "y" | "o") {
+        a += 1;
+    }
+    let year = |a: usize| c.raw(a).len() == 4 && c.raw(a).bytes().all(|b| b.is_ascii_digit());
+    a < c.lexed.len() && (first..=a).all(|i| c.joins_previous(i)) && year(a)
 }
 
 /// The kind of year a word names: `fiscal`, `escolar`; `calendario` is

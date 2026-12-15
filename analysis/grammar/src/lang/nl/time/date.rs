@@ -250,13 +250,13 @@ fn b_decennium_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     }
 }
 
-/// `het jaar`: the running period. A decade before digits reads nothing:
-/// the digits name the decade (`het decennium 1990`), or name no decade
-/// and the noun does not fall back to the running one (`het decennium
-/// 05`).
+/// `het jaar`: the running period. A decade before a number in the same
+/// paragraph reads nothing: the digits name the decade (`het decennium
+/// 1990`), or name no decade and the noun does not fall back to the
+/// running one (`het decennium 05`, `het decennium 3 keer`).
 fn b_period_the(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if en::unit_grain(&v[0]) == Some(TimeGrain::Decade) && c.after().is_some_and(|a| c.lexeme(a).kind == Kind::Numeral)
-    {
+    let number_follows = |a: usize| c.lexeme(a).kind == Kind::Numeral && c.joins_previous(a);
+    if en::unit_grain(&v[0]) == Some(TimeGrain::Decade) && c.after().is_some_and(number_follows) {
         return None;
     }
     en::b_period_the(v, c)
