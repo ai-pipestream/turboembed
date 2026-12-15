@@ -1038,7 +1038,10 @@ Both bounds can name the hour unit.
 `De las 9 horas a las 14 horas`, `desde las 9 horas hasta las 14 horas`
 and `entre las 9 horas y las 14 horas` each give one five-hour range.
 `A partir de` opens a day range as `desde` does: `a partir de hoy hasta
-el viernes` runs from today to the end of Friday.
+el viernes` runs from today to the end of Friday. When a comparison head
+and a duration come first, the range wins and the duration stays
+separate: `menos de 3 días a partir del lunes hasta el viernes` is
+`menos de 3 días` beside the Monday to Friday range.
 In `pasó de las 9 horas a las 14 horas de espera`, the numbers measure
 waiting time and give two durations. A numbered day after `del` can stand
 alone or date a clock. In queries, `a las 6 del quince` names 06:00 on
