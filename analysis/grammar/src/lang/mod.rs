@@ -15,7 +15,30 @@ mod unit_pack;
 
 use std::sync::OnceLock;
 
-use crate::engine::{Entry, Lexicon, Rule};
+use crate::engine::{Entry, Grammar, Lexicon, Rule};
+
+/// Whether these lowercased words name a day in a time lexicon.
+/// A relative word needs a day after it: `volgende maandag` names a
+/// day, while `volgende maand` names a month.
+pub fn names_day(first: &str, next: &str) -> bool {
+    use en::time as english;
+    use es::time as spanish;
+    use nl::time as dutch;
+
+    let languages = [
+        (en::ENGLISH_TIMES.lexicon(), [english::DAYWORD, english::WEEKDAY, english::HOLIDAY], english::RELW),
+        (es::SPANISH_TIMES.lexicon(), [spanish::DAYWORD, spanish::WEEKDAY, spanish::HOLIDAY], spanish::RELW),
+        (nl::DUTCH_TIMES.lexicon(), [dutch::DAYWORD, dutch::WEEKDAY, dutch::HOLIDAY], dutch::RELW),
+    ];
+    languages.iter().any(|(words, days, relative)| {
+        words.lookup(first).iter().any(|entry| {
+            days.contains(&entry.dim)
+                || entry.dim == *relative
+                    && (matches!(next, "day" | "día" | "dia" | "dag")
+                        || words.lookup(next).iter().any(|e| days.contains(&e.dim)))
+        })
+    })
+}
 
 /// The lexicon kept in `cell`: made, the first time only, of a number
 /// grammar's `base` entries and the entries `more` gives.

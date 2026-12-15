@@ -219,7 +219,6 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
 
     let mut filters = select_non_overlapping(candidates);
     super::written_amounts::drop_cut_amounts(doc, &mut filters);
-    super::refused_shifts::drop_refused_shifts(doc, &mut filters);
     // An unresolved strict window still masks nested quantity readings
     // until the caller has selected quantities.
     filters.retain(|f| !matches!(&f.kind, FilterKind::Temporal(t) if is_unanchored(t) && !strict_window(t)));

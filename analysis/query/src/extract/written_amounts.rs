@@ -37,9 +37,10 @@ fn is_whole(word: &str) -> bool {
     !word.is_empty() && word.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// A digit, a decimal mark and a digit: `1.5`, `0,001`.
+/// A fractional part must contain a nonzero digit, as in `1,05`.
 fn has_decimal(word: &str) -> bool {
-    word.as_bytes().windows(3).any(|w| w[0].is_ascii_digit() && matches!(w[1], b'.' | b',') && w[2].is_ascii_digit())
+    word.rsplit_once(['.', ','])
+        .is_some_and(|(whole, part)| is_whole(whole) && is_whole(part) && part.bytes().any(|digit| digit != b'0'))
 }
 
 /// `¼`, `½`, `¾` and `⅐` to `⅞`.

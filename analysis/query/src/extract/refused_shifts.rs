@@ -19,7 +19,7 @@
 
 use turbo_analysis::{Document, Span};
 use turbo_analysis_layers::{Portion, TimeGrain, TimeKind};
-use turbo_grammar::{DUTCH, DUTCH_TIMES, ENGLISH, ENGLISH_TIMES, Grammar, SPANISH, SPANISH_TIMES};
+use turbo_grammar::lang::names_day;
 
 use crate::lang_model::{is_despues, with_lowercase};
 use crate::model::{FilterKind, QueryFilter, TemporalFilter};
@@ -223,18 +223,16 @@ fn fractional_length_before(
 /// Whether the filter is a length with a relation word right after it on
 /// one line: `1,5 week` in `1,5 week na vandaag`.
 fn may_precede_relation(src: &str, filter: &QueryFilter) -> bool {
-    let FilterKind::Temporal(t) = &filter.kind else { return false };
-    let after = src[filter.span.end as usize..].trim_start_matches([' ', '\t']);
+    match &filter.kind {
+        FilterKind::Temporal(t) if t.kind == TimeKind::Duration => {}
+        FilterKind::Quantity(_) => {}
+        _ => return false,
+    }
+    let after = src[filter.span.end as usize..].trim_start_matches(|c| {
+        crate::one_pass_filters::same_line_gap_char(c) || c == ',' || turbo_unicode::props::dash(c)
+    });
     let word = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-    t.kind == TimeKind::Duration && with_lowercase(word, has_bare_rule)
-}
-
-/// A word the English, Spanish or Dutch time grammar names a time by:
-/// `vandaag`, `morgen`, `hoy`, `today`, `monday`.
-fn is_time_word(lower: &str) -> bool {
-    let grammars: [(&dyn Grammar, u16); 3] =
-        [(&ENGLISH_TIMES, ENGLISH.dims()), (&SPANISH_TIMES, SPANISH.dims()), (&DUTCH_TIMES, DUTCH.dims())];
-    grammars.iter().any(|&(times, numbers)| times.lexicon().lookup(lower).iter().any(|e| e.dim.0 >= numbers))
+    with_lowercase(word, has_bare_rule)
 }
 
 /// Where the day starts that the length `filter` moves through the
@@ -250,20 +248,28 @@ fn unread_day_after(src: &str, toks: &[Span], filters: &[QueryFilter], filter: &
         day += 1;
     }
     let word = *toks.get(day)?;
-    let line_break = |c: char| turbo_unicode::whitespace::is_line_break(c as u32);
-    let read = filters.iter().any(|f| f.span.overlaps(word));
-    (is(day, is_time_word) && !read && !src[filter.span.end as usize..word.start as usize].contains(line_break))
+    if filters.iter().any(|f| f.span.overlaps(word))
+        || src[filter.span.end as usize..word.start as usize]
+            .contains(|c: char| turbo_unicode::whitespace::is_line_break(c as u32))
+    {
+        return None;
+    }
+    let next = toks
+        .get(day + 1)
+        .filter(|t| crate::one_pass_filters::same_line_whitespace_gap(&src[word.end as usize..t.start as usize]))
+        .map_or("", |t| &src[t.range()]);
+    with_lowercase(&src[word.range()], |first| with_lowercase(next, |second| names_day(first, second)))
         .then_some(word.start)
 }
 
-/// Drops the temporal filters of a phrase that moves a day by a length
+/// Drops the time and quantity filters of a phrase that moves a day by a length
 /// the grammar refuses: the day's own filter, and any filter the length
 /// or the comparison read alone. A length that moves a day no filter
 /// reads (`1,5 week na vandaag`) is refused the same way when the length
 /// is one the grammar refuses to move a day by.
-pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>) {
+pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>, quantities: &mut Vec<QueryFilter>) {
     let src = doc.source();
-    if !filters.iter().any(|f| may_follow_relation(src, f) || may_precede_relation(src, f)) {
+    if !filters.iter().chain(quantities.iter()).any(|f| may_follow_relation(src, f) || may_precede_relation(src, f)) {
         return;
     }
     let toks = source_word_spans(doc);
@@ -276,10 +282,12 @@ pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>
             (first < f.span.start).then(|| Span::new(first, f.span.end))
         })
         .collect();
-    refused.extend(filters.iter().filter(|f| may_precede_relation(src, f)).filter_map(|f| {
+    refused.extend(filters.iter().chain(quantities.iter()).filter(|f| may_precede_relation(src, f)).filter_map(|f| {
         let day = unread_day_after(src, &toks, filters, f)?;
         let first = phrase_before(src, &toks, day, false)?;
         Some(Span::new(first, day))
     }));
-    filters.retain(|f| !refused.iter().any(|phrase| phrase.contains(f.span)));
+    let keep = |f: &QueryFilter| !refused.iter().any(|phrase| phrase.contains(f.span));
+    filters.retain(keep);
+    quantities.retain(keep);
 }

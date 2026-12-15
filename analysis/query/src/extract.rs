@@ -47,7 +47,9 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
     let mut filters = Vec::new();
     let mut temporal_filters = temporals::extract_temporals(doc);
     let money_filters = extract_money(doc, &temporal_filters);
-    let quantity_filters = extract_quantities(doc, &temporal_filters, &money_filters);
+    let mut quantity_filters = extract_quantities(doc, &temporal_filters, &money_filters);
+    // A quantity can read the same length when no time filter covers it.
+    refused_shifts::drop_refused_shifts(doc, &mut temporal_filters, &mut quantity_filters);
     // Empty windows also exclude quantities such as "0 hours" inside
     // "less than 0 hours ago". The full phrase stays in free text.
     temporal_filters
