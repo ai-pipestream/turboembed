@@ -172,16 +172,19 @@ fn reference_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// In `la semana de mañana`, tomorrow may fall in another week.
 /// Leave the date or name after `de` or `del` to its own rule.
 pub(super) fn b_period_the(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if c.after().is_some_and(|a| matches!(c.word(a), "de" | "del")) {
+    if c.after().is_some_and(|a| matches!(c.word(a), "de" | "del") && c.joins_previous(a)) {
         return None;
     }
     reference_period(v, c)
 }
 
 /// `la semana de hoy`, `el mes de hoy`, `el año de hoy` name the current
-/// period. Before `hasta`, leave `de hoy` to the range rule.
+/// period. In `de hoy al viernes`, the range begins today.
 pub(super) fn b_period_the_of_today(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if !matches!(c.word(c.before()?), "el" | "la" | "del") || c.after().is_some_and(|a| c.word(a) == "hasta") {
+    if !matches!(c.word(c.before()?), "el" | "la" | "del")
+        || !c.joins_previous(c.start)
+        || c.after().is_some_and(|a| matches!(c.word(a), "a" | "al" | "hasta" | "-" | "~") && c.joins_previous(a))
+    {
         return None;
     }
     reference_period(v, c)
