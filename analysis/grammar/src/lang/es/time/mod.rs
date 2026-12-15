@@ -577,6 +577,15 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         }
         // `el año`, `la semana`: the reference's own.
         "period_the_unit" => matches!(before, Some("el" | "la" | "del")) && after != Some("hasta"),
+        // `el fin de semana del 20 de julio` names no weekend.
+        "period_el_weekend" | "period_weekend" => !matches!(after, Some("de" | "del")),
+        // A bound headed by `después` right after `el` or `la <unit>`
+        // names that unit instead of bounding alone.
+        "moded_despues" => {
+            !(ctx.start >= 2
+                && matches!(ctx.word(ctx.start - 2), "el" | "la")
+                && SPANISH_TIMES.lexicon().lookup(ctx.word(ctx.start - 1)).iter().any(|e| e.dim == UNIT))
+        }
         // A trailing relation stays on one line and ends the clause.
         // `y después de` and `o posterior a` open the next mention.
         "moded_y_mas_tarde" | "moded_o_mas_tarde" | "moded_y_despues" | "moded_o_despues" | "moded_o_posterior" => {

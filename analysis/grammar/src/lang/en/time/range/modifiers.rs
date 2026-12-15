@@ -140,6 +140,9 @@ pub(super) fn moved_point(point: Point, d: &Duration) -> Option<Point> {
 
 pub(super) fn relate(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value> {
     let TimeValue::Point { point, modifier, clip } = tval(c, v)? else { return None };
+    if bare_unit_goes_on(point.date, c) {
+        return None;
+    }
     // A clipped day is still a whole part of it (`after late tomorrow`);
     // a clipped week, month or year stops at the reference.
     let clip = clip && !point.date.is_day();

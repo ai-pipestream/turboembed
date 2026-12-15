@@ -140,6 +140,10 @@ pub(in crate::lang) fn b_iso_week_day(v: &[Value], c: &Ctx<'_>) -> Option<Value>
 }
 
 pub(in crate::lang) fn b_week_n(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    // `week 2 keer` counts times, so the number is no week.
+    if c.after().is_some_and(|a| c.word(a) == "keer") {
+        return None;
+    }
     let w = small(&v[0])?;
     let year = match v.get(1) {
         Some(y) => year_of(c, y)?,

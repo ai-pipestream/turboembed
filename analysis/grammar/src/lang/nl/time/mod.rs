@@ -350,20 +350,31 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "moded_or_later" | "moded_and_later" | "moded_and_after" | "moded_and_higher" => {
             ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
         }
-        // `de week van 10 april` is the week of a day, `de week 31` the
-        // week numbered; when the number opens a moved date (`de week 3
-        // dagen vanaf vandaag`), `de week` still stands for this week.
-        "period_the_unit" => {
-            after != Some("van")
-                && ctx.after().is_none_or(|a| {
-                    ctx.lexeme(a).kind != Kind::Numeral
-                        || crate::lang::en::time::date::opens_moved_date(ctx, a, &DUTCH_TIMES, DT, DUR)
-                })
-        }
         // In `het jaar van vandaag tot vrijdag` the day starts a range.
         "period_the_unit_het" if after == Some("van") && ctx.joins_previous(ctx.end) => {
             !ctx.joins_previous(ctx.end + 1)
                 || !DUTCH_TIMES.lexicon().lookup(ctx.word(ctx.end + 1)).iter().any(|e| e.dim == DAYWORD)
+        }
+        // `de week van 10 april` is the week of a day, `de week 31` the
+        // week numbered; when the number opens a moved date (`de week 3
+        // dagen vanaf vandaag`), `de week` still stands for this week.
+        // `na`, `erna`, `daarna` and a month name go on naming it too,
+        // and `het <unit>` stands down the same way.
+        "period_the_unit" | "period_the_unit_het" => {
+            after != Some("van")
+                && !matches!(after, Some("na" | "erna" | "daarna"))
+                && ctx.after().is_none_or(|a| {
+                    (ctx.lexeme(a).kind != Kind::Numeral
+                        && !crate::lang::en::time::range::NL_MONTHS.contains(&ctx.word(a)))
+                        || crate::lang::en::time::date::opens_moved_date(ctx, a, &DUTCH_TIMES, DT, DUR)
+                })
+        }
+        // A bound headed by `na` right after `de` or `het <unit>` names
+        // that unit instead of bounding alone.
+        "moded_after" => {
+            !(ctx.start >= 2
+                && matches!(ctx.word(ctx.start - 2), "de" | "het")
+                && DUTCH_TIMES.lexicon().lookup(ctx.word(ctx.start - 1)).iter().any(|e| e.dim == UNIT))
         }
         // A year in words needs `in`: `in tweeduizend twintig`.
         "period_year_spelled" => before == Some("in"),

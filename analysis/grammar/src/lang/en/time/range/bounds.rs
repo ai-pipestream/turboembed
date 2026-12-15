@@ -1,39 +1,21 @@
 use super::*;
 use turbo_analysis_layers::Date;
 
-/// Whether the match ends in a bare `the <unit>` that the next word goes
-/// on naming, so the bound declines and the longer point reads alone.
-fn bare_unit_goes_on(date: DateSpec, c: &Ctx<'_>) -> bool {
-    if !matches!(date, DateSpec::Rel { n: 0, .. } | DateSpec::Fortnight { n: 0 }) || c.end < 2 {
-        return false;
-    }
-    let Some(next) = c.after() else { return false };
-    match c.word(c.end - 2) {
-        "the" => matches!(c.word(next), "of" | "after"),
-        "de" | "het" => c.word(next) == "van" || super::through::numbers_the_unit(c, date, next, super::NUMBERED),
-        _ => false,
-    }
-}
-
 pub(super) enum DateCue {
-    Until,
     By,
 }
 
 impl DateCue {
-    /// Until includes any whole period. By includes only a single day,
-    /// including the day reached by a move without a clock part.
+    /// By includes only a single day, including the day reached by a move
+    /// without a clock part.
     pub(super) fn relation(self, c: &Ctx<'_>, v: &Value) -> Option<Relation> {
         let TimeValue::Point { point, modifier, clip } = tval(c, v)? else { return None };
-        if matches!(self, Self::Until) && bare_unit_goes_on(point.date, c) {
-            return None;
-        }
         let whole = point.date != DateSpec::None
             && point.time == TimeOfDay::None
             && !point.shift.parts().iter().any(|(unit, _)| unit.is_clock())
             && modifier.portion == Portion::Whole
             && !clip;
-        let include = whole && (matches!(self, Self::Until) || point.date.is_day() || !point.shift.is_zero());
+        let include = whole && (point.date.is_day() || !point.shift.is_zero());
         Some(if include { Relation::Until } else { Relation::Before })
     }
 }
@@ -66,6 +48,64 @@ pub(in crate::lang) fn b_tpoint(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 pub(in crate::lang) fn b_edge_point(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let (_, m) = any_point(c, &v[0])?;
     (m.relation == Relation::None && matches!(m.portion, Portion::Start | Portion::Mid | Portion::End)).then_some(v[0])
+}
+
+/// Dutch month words that name a bare `de` or `het` unit after it: full
+/// names and unambiguous abbreviations, as the Dutch month lexicon spells
+/// them. The Dutch keep guard reads the same list.
+pub(in crate::lang) const NL_MONTHS: &[&str] = &[
+    "januari",
+    "februari",
+    "maart",
+    "april",
+    "mei",
+    "juni",
+    "juli",
+    "augustus",
+    "september",
+    "oktober",
+    "november",
+    "december",
+    "feb",
+    "febr",
+    "mrt",
+    "apr",
+    "jun",
+    "jul",
+    "aug",
+    "sep",
+    "sept",
+    "okt",
+    "nov",
+    "dec",
+];
+
+/// Whether the match ends in a bare unit of the reference that the next
+/// word goes on naming, so a bound declines and the longer point reads
+/// with the cue or alone. The article names the language: `the` takes
+/// `of`, `after` and `before`; `de` and `het` take `van`, `na`, `erna`,
+/// `daarna`, a number and a month name; `el` and `la` take `de`, `del`,
+/// `después` and a number. `el fin de semana` ends in `de semana`, so
+/// it is recognized before the article.
+pub(in crate::lang) fn bare_unit_goes_on(date: DateSpec, c: &Ctx<'_>) -> bool {
+    if !matches!(date, DateSpec::Rel { n: 0, .. } | DateSpec::Fortnight { n: 0 }) || c.end < 2 {
+        return false;
+    }
+    let Some(next) = c.after().filter(|&next| c.joins_previous(next)) else { return false };
+    let numbered = super::through::numbers_the_unit(c, date, next, super::NUMBERED);
+    // The Spanish lexer folds accents, so `después` reads as `despues`.
+    let spanish_after = || numbered || matches!(c.word(next), "de" | "del" | "despues");
+    if c.word(c.end - 2) == "de" && c.end >= 4 && c.word(c.end - 3) == "fin" && c.word(c.end - 4) == "el" {
+        return spanish_after();
+    }
+    match c.word(c.end - 2) {
+        "the" => matches!(c.word(next), "of" | "after" | "before"),
+        "de" | "het" => {
+            numbered || matches!(c.word(next), "van" | "na" | "erna" | "daarna") || NL_MONTHS.contains(&c.word(next))
+        }
+        "el" | "la" => spanish_after(),
+        _ => false,
+    }
 }
 
 // Date ranges.
@@ -258,6 +298,9 @@ pub(super) fn between(c: &Ctx<'_>, a: &Value, b: &Value) -> Option<Value> {
 }
 
 pub(in crate::lang) fn b_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if date_of(c, v.last()?).is_some_and(|end| bare_unit_goes_on(end, c)) {
+        return None;
+    }
     between(c, &v[0], v.last()?)
 }
 

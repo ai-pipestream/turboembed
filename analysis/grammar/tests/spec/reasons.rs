@@ -57,6 +57,9 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
         ("English", "DateTimeModel.json", 221) => {
             Some("ambiguous 'Friday 7-6' parsed as a 7-to-6 hour range on Friday rather than July 6")
         }
+        ("English", "DateTimeModel.json", 229 | 725) => {
+            Some("a bare unit before 'before' is not the current period; the naming words keep their own reading")
+        }
         ("English", "DateTimeModel.json", 239 | 240) => {
             Some("ordinal weekday combined with a time range before 'of next month'")
         }
@@ -236,6 +239,9 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
         ("Dutch", "DateTimeModel.json", 162 | 675) => Some(
             "'niet later dan' carries Mod=until (inclusive upper bound) in the grammar whereas upstream uses Mod=before",
         ),
+        ("Dutch", "DateTimeModel.json", 168 | 172 | 193) => {
+            Some("span inconsistency: the article reads with a numbered unit ('het jaar 2008', 'de week 31')")
+        }
         ("Dutch", "DateTimeModel.json", 190) => Some(
             "span inconsistency: upstream includes 'in' in #190 ('in 2014 tot en met 2018') but excludes it in #191-#192",
         ),

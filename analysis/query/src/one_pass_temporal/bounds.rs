@@ -3,6 +3,7 @@
 use turbo_analysis::{Document, Key, Span};
 use turbo_analysis_layers::{Relation, TimeKind, Times};
 
+use crate::lang_model::with_lowercase;
 use crate::model::TemporalFilter;
 use crate::one_pass_types::QueryComparisonOp;
 
@@ -146,4 +147,112 @@ pub(super) fn apply_boundary(t: &mut TemporalFilter, kind: BoundaryKind) -> Quer
             if t.start_inclusive { QueryComparisonOp::Gte } else { QueryComparisonOp::Gt }
         }
     }
+}
+
+/// English and Spanish unit words, as the time lexicons spell them. The
+/// query reads the source unfolded, so the accented and decomposed `día`
+/// forms stand beside `dia`.
+const NAMED_UNIT_EN: &[&str] = &[
+    "year",
+    "years",
+    "yr",
+    "yrs",
+    "decade",
+    "decades",
+    "month",
+    "months",
+    "quarter",
+    "quarters",
+    "week",
+    "weeks",
+    "wk",
+    "wks",
+    "fortnight",
+    "fortnights",
+    "weekend",
+    "weekends",
+    "weekday",
+    "weekdays",
+    "day",
+    "days",
+    "night",
+    "nights",
+    "hour",
+    "hours",
+    "hr",
+    "hrs",
+    "minute",
+    "minutes",
+    "min",
+    "mins",
+    "second",
+    "seconds",
+    "sec",
+    "secs",
+];
+const NAMED_UNIT_ES: &[&str] = &[
+    "año",
+    "años",
+    "anos",
+    "decada",
+    "decadas",
+    "decenio",
+    "decenios",
+    "mes",
+    "meses",
+    "trimestre",
+    "trimestres",
+    "semestre",
+    "semestres",
+    "semana",
+    "semanas",
+    "quincena",
+    "quincenas",
+    "finde",
+    "findes",
+    "dia",
+    "dias",
+    "día",
+    "días",
+    "di\u{301}a",
+    "di\u{301}as",
+    "noche",
+    "noches",
+    "hora",
+    "horas",
+    "hra",
+    "hras",
+    "hr",
+    "hrs",
+    "hs",
+    "minuto",
+    "minutos",
+    "min",
+    "mins",
+    "segundo",
+    "segundos",
+    "seg",
+    "segs",
+];
+
+/// Whether an article and a unit word stand right before token `i`, so a
+/// `before`, `after` or `después de` cue there names that bare unit
+/// instead of bounding alone, as the grammar guards read it.
+pub(crate) fn names_bare_unit(src: &str, prefix: &[Span], i: usize) -> bool {
+    if i < 2 || i >= prefix.len() {
+        return false;
+    }
+    let (article, unit, cue) = (prefix[i - 2], prefix[i - 1], prefix[i]);
+    for (a, b) in [(article, unit), (unit, cue)] {
+        if !src[a.end as usize..b.start as usize].chars().all(char::is_whitespace) {
+            return false;
+        }
+    }
+    with_lowercase(&src[article.range()], |article| {
+        with_lowercase(&src[unit.range()], |unit| match article {
+            "the" => NAMED_UNIT_EN.contains(&unit),
+            "el" | "la" => NAMED_UNIT_ES.contains(&unit),
+            _ => false,
+        })
+    })
 }

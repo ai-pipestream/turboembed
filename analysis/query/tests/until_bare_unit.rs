@@ -1,14 +1,13 @@
-//! `until`, `till`, `hasta` and `tot` before a bare `the <unit>` decline
-//! the bound when the next words go on naming it: the longer point reads
-//! with the cue on its full span, or alone with no cue. A bare unit with
-//! no such continuation still bounds. Reference: Tuesday 2026-07-14, ISO
-//! weeks from Monday.
+//! A cue before a bare unit the next words go on naming binds nothing:
+//! the longer point reads with the cue where it reads, and alone with no
+//! cue where it does not. The bare unit is never read as the current
+//! period either. Reference: Tuesday 2026-07-14, ISO weeks from Monday.
 
 use turbo_analysis_layers::Relation;
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
-use QueryComparisonOp::{Lt, Range};
-use Relation::{None as Whole, Until};
+use QueryComparisonOp::{Gte, Lt, Range};
+use Relation::{Before, None as Whole, Since, Until};
 
 type Want = (&'static str, &'static str, QueryComparisonOp, Option<&'static str>, Option<&'static str>, Relation);
 
@@ -53,64 +52,165 @@ fn misses(lang: &str, rows: &[Want]) -> Vec<String> {
     misses
 }
 
+fn assert_none(lang: &str, queries: &[&str]) {
+    let analyzer = analyzer(lang);
+    for query in queries {
+        let plan = analyzer.analyze(query).unwrap();
+        assert!(plan.filters.is_empty(), "{lang} {query}: {:?}", plan.filters);
+    }
+}
+
+const TUE_14: Option<&str> = Some("2026-07-14T00:00");
+const WED_15: Option<&str> = Some("2026-07-15T00:00");
 const MON_20: Option<&str> = Some("2026-07-20T00:00");
+const TUE_21: Option<&str> = Some("2026-07-21T00:00");
 const MON_27: Option<&str> = Some("2026-07-27T00:00");
 const AUG_03: Option<&str> = Some("2026-08-03T00:00");
 const AUG_01: Option<&str> = Some("2026-08-01T00:00");
 const OCT_01: Option<&str> = Some("2026-10-01T00:00");
 const NOV_01: Option<&str> = Some("2026-11-01T00:00");
+const MON_21_DEC: Option<&str> = Some("2026-12-21T00:00");
+const DEC_25: Option<&str> = Some("2026-12-25T00:00");
+const DEC_26: Option<&str> = Some("2026-12-26T00:00");
+const DEC_28: Option<&str> = Some("2026-12-28T00:00");
 const Y_2008: Option<&str> = Some("2008-01-01T00:00");
 const Y_2009: Option<&str> = Some("2009-01-01T00:00");
+const Y_2026: Option<&str> = Some("2026-01-01T00:00");
 const Y_2027: Option<&str> = Some("2027-01-01T00:00");
+const MAY_05: Option<&str> = Some("2027-05-05T00:00");
+const MAY_06: Option<&str> = Some("2027-05-06T00:00");
 
 #[test]
-fn english_until_before_a_named_unit_reads_the_longer_point() {
+fn english_until_before_a_named_unit_keeps_the_cue_on_the_longer_point() {
     let rows: &[Want] = &[
-        ("until the month of october", "october", Range, OCT_01, NOV_01, Whole),
-        ("until the week 31", "until the week 31", Lt, None, AUG_03, Until),
-        ("until the year 2008", "until the year 2008", Lt, None, Y_2009, Until),
+        ("until the month of october", "until the month of october", Lt, None, OCT_01, Before),
+        ("till the month of october", "till the month of october", Lt, None, OCT_01, Before),
+        ("until the week 31", "until the week 31", Lt, None, MON_27, Before),
+        ("until the year 2008", "until the year 2008", Lt, None, Y_2008, Before),
+        ("until the week of christmas", "until the week of christmas", Lt, None, MON_21_DEC, Before),
+        ("until the end of the month of october", "until the end of the month of october", Lt, None, NOV_01, Before),
+        ("the month of october", "the month of october", Range, OCT_01, NOV_01, Whole),
+        ("the week of christmas", "the week of christmas", Range, MON_21_DEC, DEC_28, Whole),
         ("until the week", "until the week", Lt, None, MON_20, Until),
         ("until the month", "until the month", Lt, None, AUG_01, Until),
-        ("till the month of october", "october", Range, OCT_01, NOV_01, Whole),
     ];
     let misses = misses("en", rows);
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
 #[test]
-fn english_until_before_the_week_after_reads_nothing() {
-    let analyzer = analyzer("en");
-    for query in ["until the week after", "till the week after", "the week after"] {
-        let plan = analyzer.analyze(query).unwrap();
-        assert!(plan.filters.is_empty(), "{query}: {:?}", plan.filters);
-    }
+fn english_other_cues_before_a_named_unit() {
+    let rows: &[Want] = &[
+        ("before the month of october", "before the month of october", Lt, None, OCT_01, Before),
+        ("since the month of october", "since the month of october", Gte, OCT_01, None, Since),
+        ("until the week before christmas", "christmas", Range, DEC_25, DEC_26, Whole),
+        ("until the week after christmas", "christmas", Range, DEC_25, DEC_26, Whole),
+        ("until the weekend of july 20", "july 20", Range, MON_20, TUE_21, Whole),
+        ("from monday until the week after", "from monday", Gte, MON_20, None, Since),
+    ];
+    let misses = misses("en", rows);
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
 #[test]
-fn dutch_tot_before_a_named_unit_reads_the_longer_point() {
+fn english_named_unit_boundaries_and_non_bare_units() {
     let rows: &[Want] = &[
-        ("tot de week 31", "week 31", Range, MON_27, AUG_03, Whole),
-        ("tot het jaar 2008", "jaar 2008", Range, Y_2008, Y_2009, Whole),
-        ("tot de maand van oktober", "oktober", Range, OCT_01, NOV_01, Whole),
+        ("until next week after", "until next week", Lt, None, MON_27, Until),
+        ("until monday after", "until monday", Lt, None, MON_20, Before),
+    ];
+    let misses = misses("en", rows);
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+    assert_none(
+        "en",
+        &[
+            "until the week after",
+            "till the week after",
+            "the week after",
+            "until the weekend after",
+            "until the day of the meeting",
+            "the day of the meeting",
+            "until the week before",
+            "until the week before last",
+            "by the week after",
+            "until the fortnight after",
+            "the fortnight after",
+        ],
+    );
+}
+
+#[test]
+fn dutch_tot_before_a_named_unit_keeps_the_cue_on_the_longer_point() {
+    let rows: &[Want] = &[
+        ("tot de week 31", "tot de week 31", Lt, None, MON_27, Before),
+        ("tot het jaar 2008", "tot het jaar 2008", Lt, None, Y_2008, Before),
+        ("tot de maand van oktober", "tot de maand van oktober", Lt, None, OCT_01, Before),
+        ("tot de dag van vandaag", "tot de dag van vandaag", Lt, None, WED_15, Until),
+        ("de week 31", "de week 31", Range, MON_27, AUG_03, Whole),
+        ("het jaar 2008", "het jaar 2008", Range, Y_2008, Y_2009, Whole),
+        ("de maand van oktober", "de maand van oktober", Range, OCT_01, NOV_01, Whole),
+        ("de dag van vandaag", "de dag van vandaag", Range, TUE_14, WED_15, Whole),
         ("tot de week", "tot de week", Lt, None, MON_20, Until),
         ("tot het jaar", "tot het jaar", Lt, None, Y_2027, Until),
-        ("tot week 31", "tot week 31", Lt, None, AUG_03, Until),
+        ("tot week 31", "tot week 31", Lt, None, MON_27, Before),
+        ("tot de volgende week", "tot de volgende week", Lt, None, MON_27, Until),
+        ("tot de week na volgende", "tot de week na volgende", Lt, None, AUG_03, Until),
+        ("voor de komende week", "komende week", Range, MON_20, MON_27, Whole),
     ];
     let misses = misses("nl", rows);
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
 #[test]
-fn spanish_hasta_before_a_named_unit_reads_the_longer_point() {
+fn dutch_other_cues_before_a_named_unit() {
     let rows: &[Want] = &[
-        ("hasta la semana 31", "hasta la semana 31", Lt, None, AUG_03, Until),
-        ("hasta el año 2008", "hasta el año 2008", Lt, None, Y_2009, Until),
-        ("hasta el mes de octubre", "octubre", Range, OCT_01, NOV_01, Whole),
+        ("tot de week na kerst", "kerst", Range, DEC_25, DEC_26, Whole),
+        ("tot de maand oktober", "oktober", Range, OCT_01, NOV_01, Whole),
+        ("tot de maand okt", "okt", Range, OCT_01, NOV_01, Whole),
+        ("voor de week 31", "voor de week 31", Lt, None, MON_27, Before),
+        ("voor het jaar 2008", "voor het jaar 2008", Lt, None, Y_2008, Before),
+        ("sinds de week 31", "sinds de week 31", Gte, MON_27, None, Since),
+        ("sinds het jaar 2008", "sinds het jaar 2008", Gte, Y_2008, None, Since),
+        ("vanaf de week 31", "vanaf de week 31", Gte, MON_27, None, Since),
+        ("van maandag tot de week 31", "van maandag tot de week 31", Range, MON_20, AUG_03, Whole),
+        ("tot het kwartaal van 2026", "2026", Range, Y_2026, Y_2027, Whole),
+        ("tot het jaar 5 mei", "5 mei", Range, MAY_05, MAY_06, Whole),
+    ];
+    let misses = misses("nl", rows);
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+    assert_none(
+        "nl",
+        &[
+            "tot de week erna",
+            "tot de week daarna",
+            "de week erna",
+            "tot het jaar van de draak",
+            "het jaar van de draak",
+            "tot het kwartaal 3",
+            "het kwartaal 3",
+            "tot de week 2 keer",
+            "tussen de 5 en de 10",
+        ],
+    );
+}
+
+#[test]
+fn spanish_hasta_before_a_named_unit_keeps_the_cue_on_the_longer_point() {
+    let rows: &[Want] = &[
+        ("hasta el mes de octubre", "hasta el mes de octubre", Lt, None, OCT_01, Before),
+        ("el mes de octubre", "octubre", Range, OCT_01, NOV_01, Whole),
+        ("hasta la semana 31", "hasta la semana 31", Lt, None, MON_27, Before),
+        ("hasta el año 2008", "hasta el año 2008", Lt, None, Y_2008, Before),
+        ("hasta el día de hoy", "hasta el día de hoy", Lt, None, WED_15, Until),
         ("hasta la semana", "hasta la semana", Lt, None, MON_20, Until),
         ("hasta el mes", "hasta el mes", Lt, None, AUG_01, Until),
+        ("hasta la semana después de navidad", "navidad", Range, DEC_25, DEC_26, Whole),
+        ("hasta la semana despues de navidad", "navidad", Range, DEC_25, DEC_26, Whole),
+        ("hasta la semana despue\u{301}s de navidad", "navidad", Range, DEC_25, DEC_26, Whole),
+        ("hasta el fin de semana del 20 de julio", "20 de julio", Range, MON_20, TUE_21, Whole),
     ];
     let misses = misses("es", rows);
     assert!(misses.is_empty(), "{}", misses.join("\n"));
+    assert_none("es", &["hasta la semana después", "la semana después", "hasta el mes 10", "el mes 10"]);
 }
 
 /// A number that names no unit after its article (no rule numbers a
