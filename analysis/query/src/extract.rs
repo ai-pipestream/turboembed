@@ -15,9 +15,12 @@ use crate::model::{
 };
 
 mod business_ranges;
+mod halved_money;
 mod refused_shifts;
 mod temporals;
 mod written_amounts;
+
+pub(crate) use written_amounts::include_fraction;
 
 #[cfg(test)]
 use temporals::filter_bounds;
@@ -43,9 +46,15 @@ fn source_span_and_surface(doc: &Document, view: ViewId, span: Span) -> (Span, S
 pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Error> {
     let language = extract_language(doc);
     let mut filters = Vec::new();
-    let temporal_filters = temporals::extract_temporals(doc);
+    let mut temporal_filters = temporals::extract_temporals(doc);
     let money_filters = extract_money(doc, &temporal_filters);
-    let quantity_filters = extract_quantities(doc, &temporal_filters, &money_filters);
+    let mut quantity_filters = extract_quantities(doc, &temporal_filters, &money_filters);
+    // A quantity can read the same length when no time filter covers it.
+    refused_shifts::drop_refused_shifts(doc, &mut temporal_filters, &mut quantity_filters);
+    // Empty windows also exclude quantities such as "0 hours" inside
+    // "less than 0 hours ago". The full phrase stays in free text.
+    temporal_filters
+        .retain(|f| !matches!(&f.kind, FilterKind::Temporal(t) if crate::one_pass_temporal::is_unanchored(t)));
     let place_filters = extract_places(doc, &temporal_filters, &money_filters, &quantity_filters);
     let glossary_filters = extract_glossary(doc);
 
@@ -189,7 +198,7 @@ fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {
             }
         }
     }
-    written_amounts::read_halved_money(doc, existing, &mut candidates);
+    halved_money::read_halved_money(doc, existing, &mut candidates);
     select_non_overlapping(candidates)
 }
 
@@ -228,9 +237,10 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
             }
         }
     }
-    let mut kept = select_non_overlapping(candidates);
-    written_amounts::drop_halved_quantities(doc, &mut kept);
-    kept
+    let mut filters = select_non_overlapping(candidates);
+    written_amounts::drop_cut_amounts(doc, &mut filters);
+    written_amounts::drop_halved_quantities(doc, &mut filters);
+    filters
 }
 
 fn extract_places(

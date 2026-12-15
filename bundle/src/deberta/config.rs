@@ -1,6 +1,6 @@
 use crate::Result;
 use crate::recipe::Recipe;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{fs, path::Path};
 use turbo::deberta::Config;
 
@@ -69,6 +69,28 @@ pub fn from_huggingface(v: &Value) -> Result<Config> {
     };
     config.check().map_err(|e| e.message)?;
     Ok(config)
+}
+
+/// The manifest's `architecture` block of `c`, every field written as the
+/// core bundles in the zoo state it.
+pub fn architecture(c: &Config) -> Value {
+    json!({
+        "family": "FAMILY_DEBERTA_V2",
+        "layers": c.layers,
+        "hidden": c.hidden,
+        "heads": c.heads,
+        "intermediate": c.intermediate,
+        "activation": "ACTIVATION_GELU_ERF",
+        "layer_norm_eps": c.layer_norm_eps,
+        "position_embedding": "POSITION_RELATIVE",
+        "max_positions": c.max_sequence,
+        "token_types": 0,
+        "vocab_size": c.vocabulary,
+        "relative": {
+            "position_buckets": c.position_buckets,
+            "max_relative_positions": c.max_relative_positions
+        }
+    })
 }
 
 /// The recipe's architecture against the upstream config.json of a
