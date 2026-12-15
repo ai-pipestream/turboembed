@@ -40,8 +40,12 @@ fn day_continuation(c: &Ctx<'_>, mut i: usize) -> bool {
         })
 }
 
+/// `el día` and `del día`: today. Before a number (`el día 15`, `el día
+/// quince`) the words name a day of the month, which `dom_el_dia` reads,
+/// never today. Before `de` or `del` and a holiday or calendar name they
+/// are that name's day, not today.
 pub(super) fn b_the_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if term(v.last()?) != (words::unit(words::DAY, 1), 0) {
+    if term(v.last()?) != (words::unit(words::DAY, 1), 0) || c.after().is_some_and(|i| number_at(c, i)) {
         return None;
     }
     if let Some(a) = c.after()
@@ -52,6 +56,33 @@ pub(super) fn b_the_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     en::day_rel(c, 0)
+}
+
+/// Whether lexeme `i` can start a day of the month: one or two digits
+/// from 1 to 31, bare or with an ordinal ending (`1º`, `2do`), or a
+/// spelled number from `uno` to `treinta` or `primero` to `trigésimo`,
+/// as `MDAY` reads them. A clock (`el día 15:00`), a
+/// glued unit (`15km`), `015`, `0`, `32`, `cero`, `cuarenta`, and words
+/// that only look like numbers (`a`, `o`, `no`, `actual`, `menos`) name
+/// no day, so `el día` before them is still today.
+fn number_at(c: &Ctx<'_>, i: usize) -> bool {
+    const DAY_WORDS: [crate::engine::Dim; 5] = [es::UNIT, es::TEEN, es::TENS, es::ORD_WORD, es::ORD_TENS];
+    let lexicon = SPANISH_TIMES.lexicon();
+    match c.lexeme(i).kind {
+        Kind::Numeral => {
+            let raw = c.raw(i);
+            let day = raw.len() <= 2 && raw.parse::<u8>().is_ok_and(|d| (1..=31).contains(&d));
+            let next = Some(i + 1).filter(|&j| j < c.lexed.len() && c.lexeme(j).glued);
+            day && next.is_none_or(|j| match c.lexeme(j).kind {
+                Kind::Punct => !c.is_punct(j, ':'),
+                _ => lexicon.lookup(c.word(j)).iter().any(|e| e.dim == es::ORD_SUFFIX),
+            })
+        }
+        Kind::Word => {
+            lexicon.lookup(c.word(i)).iter().any(|e| DAY_WORDS.contains(&e.dim) && (1..=31).contains(&e.value))
+        }
+        Kind::Punct => false,
+    }
 }
 
 /// An abbreviation with its period: `sept.`, `sáb.`.
@@ -188,6 +219,15 @@ pub(super) fn b_period_the_of_today(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     reference_period(v, c)
+}
+
+/// `el día 15`, `del día 15`: a day of an open month. After `desde` or
+/// `hasta` it is no bound, as `desde el 15` is not: the month is missing.
+pub(super) fn b_dom_the_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if c.before().is_some_and(|i| matches!(c.word(i), "desde" | "hasta")) {
+        return None;
+    }
+    en::b_dom(v, c)
 }
 
 /// `el día anterior`, `el día siguiente`.
