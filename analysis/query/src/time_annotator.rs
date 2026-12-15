@@ -185,7 +185,9 @@ impl Annotator for QueryTimeAnnotator {
                         || (tok.ends_with(['h', 'H'])
                             && crate::spanish_clock::hour_abbreviation(text, starts, ends, idx))
                 } else {
-                    num_time || is_en_time_trigger(tok)
+                    num_time
+                        || is_en_time_trigger(tok)
+                        || crate::possessive::heads_counted_quarter(text, starts, ends, idx)
                 };
             any_trigger |= trig;
             is_trig[idx] = trig;
@@ -230,6 +232,7 @@ impl Annotator for QueryTimeAnnotator {
                     || (approximate(k) && approximate_time(k + 1))
                     || after_signed_article(k)
                     || (self.is_spanish && k > 0 && word(k, "mismo") && word(k - 1, "ahora"))
+                    || (!self.is_spanish && crate::possessive::ends_counted_quarter(text, starts, ends, k))
                     || (self.is_spanish
                         && k > 0
                         && k + 2 < n
@@ -422,7 +425,7 @@ impl Annotator for QueryTimeAnnotator {
             // The closing period of a dotted meridiem belongs to the
             // clock, as the document span keeps it (`p. m.`); the window
             // can end right after the m, so the period is added here.
-            if text.as_bytes().get(byte_hi) == Some(&b'.') && meridiem_ends_at(text, byte_hi) {
+            if text.as_bytes().get(byte_hi) == Some(&b'.') && crate::clock_window::meridiem_ends_at(text, byte_hi) {
                 byte_hi += 1;
             }
             // Joined time relations can be negated after parsing. A comparison
@@ -564,9 +567,12 @@ impl Annotator for QueryTimeAnnotator {
                 m.span = Span::new(start, end);
                 out.push(m);
             };
-            let sub = crate::move_head::find_comparisons(&text[offset as usize..parse_end], |input| {
-                self.inner.find(input, view.id(), r)
-            });
+            let find = |input: &str| self.inner.find(input, view.id(), r);
+            let mut sub = crate::move_head::find_comparisons(&text[offset as usize..parse_end], find);
+            if !self.is_spanish {
+                let window = Span::new(offset, parse_end as u32);
+                sub = crate::possessive::separate_duration(text, starts, ends, window, &sub, find).unwrap_or(sub);
+            }
             for (ix, span) in sub.spans.iter() {
                 let (start, end) = (span.start + offset, span.end + offset);
                 if let Some(operand) = crate::one_pass_filters::refused_sign_operand(text, start, end) {
@@ -587,11 +593,4 @@ impl Annotator for QueryTimeAnnotator {
     fn config_hash(&self) -> u64 {
         self.config_hash
     }
-}
-
-/// Whether `text[..at]` ends in a meridiem through its m, spaced and dotted
-/// forms alike: `pm`, `p m`, `p.m.`, `p. m.`. The closing period of a dotted form is not part of it.
-fn meridiem_ends_at(text: &str, at: usize) -> bool {
-    let Some(head) = text.get(..at).and_then(|h| h.strip_suffix(['m', 'M'])) else { return false };
-    head.trim_end_matches(['.', ' ']).ends_with(['a', 'A', 'p', 'P'])
 }
