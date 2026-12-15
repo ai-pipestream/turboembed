@@ -362,6 +362,9 @@ pub(crate) fn split_before_cues(
                     || is_es_weekday(w)
                     || crate::lang_model::is_es_day_number(w)
                     || w == "pasado" && o + 1 < hi && is(o + 1, &["mañana"])
+                    // A holiday anchors the move like a day (`después de
+                    // navidad`), the words the grammar holds as holidays.
+                    || matches!(w, "navidad" | "nochebuena" | "nochevieja" | "pascua" | "halloween")
                     || crate::lang_model::is_es_month(w, false)
                         && o + 1 < hi
                         && (token(o + 1).bytes().any(|b| b.is_ascii_digit())
