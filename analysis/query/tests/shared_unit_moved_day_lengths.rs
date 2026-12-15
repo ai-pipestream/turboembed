@@ -255,3 +255,28 @@ fn grouping_in_the_integer_part_keeps_the_fraction() {
     );
     check_surfaces("nl", &[("1.000,5 week na vandaag", &[]), ("1000,5 week na vandaag", &[])]);
 }
+
+#[test]
+fn an_unread_day_also_refuses_the_first_part_of_a_joined_length() {
+    for language in LANGUAGES {
+        check_surfaces(
+            language,
+            &[
+                ("2 días y 1,5 meses después de hoy", &[]),
+                ("2 días y 1 mes y 1,5 años después de hoy", &[]),
+                ("2 dagen en 1,5 maand na vandaag", &[]),
+                ("2 días. Y 1,5 meses después de hoy", &["2 días"]),
+                ("2 días y. 1,5 meses después de hoy", &["2 días"]),
+                ("2 días 1,5 meses después de hoy", &["2 días"]),
+                ("2 días y 1,5 meses después de la reunión", &["2 días", "1,5 meses"]),
+            ],
+        );
+    }
+    check_surfaces(
+        "nl",
+        &[
+            ("2 dagen. En 1,5 maand na vandaag", &["2 dagen"]),
+            ("2 dagen en 1,5 maand na de vergadering", &["2 dagen", "1,5 maand"]),
+        ],
+    );
+}
