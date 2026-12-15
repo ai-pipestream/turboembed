@@ -82,9 +82,12 @@ fn more_than_a_digit_and_a_half_days_bounds_the_query_past_it() {
     ]);
 }
 
-/// A half on the next line reads as it does after `one`.
+/// A half on the next line reads as it does after `one`: the span from
+/// today to 12:00 tomorrow.
 #[test]
 fn a_digit_and_a_half_across_a_line_break_reads_as_one_and_a_half() {
+    let (today, noon) = (Some("2026-07-14T00:00"), Some("2026-07-15T12:00"));
+    check_whole(&[("less than 1 and a\nhalf days after today", QueryComparisonOp::Range, today, noon)]);
     for language in ["en", "es"] {
         let analyzer = analyzer(language);
         let query = "less than 1 and a\nhalf days after today";
