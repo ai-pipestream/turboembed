@@ -231,7 +231,7 @@ impl QueryProfileBuilder {
         if matches!(self.default_language.as_str(), "nl" | "nld") {
             // A day range takes in its last named day, as `QueryTimeAnnotator`
             // sets for English and Spanish.
-            let mut dutch = TimeAnnotator::dutch().with_inclusive_end_day();
+            let mut dutch = TimeAnnotator::dutch_for_queries().with_inclusive_end_day();
             if let Some(reference) = self.reference_datetime {
                 dutch = dutch.with_reference(reference);
             }

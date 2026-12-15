@@ -395,6 +395,19 @@ commit before them must be regenerated where a line says
   tokenizer pass for text rows and from the mask for token rows
   (docs/kserve.md, Response parameters) (#3663).
 
+- The light build (`kserve-lite`) serves the admin calls `LoadBundle`,
+  `UnloadBundle` and `ReloadConfig` through the full build's handlers,
+  under the same `--admin` flag and admin tokens, and lists them in
+  `CapabilitiesResponse.methods`. `LoadBundle` refuses a GLiNER or
+  GLiNER2 package and a `vocabulary` binding naming the build
+  (docs/kserve-lite.md) (#3741).
+
+- `ModelInfer` answers a `TASK_RERANK` request with `input_tokens` too:
+  the sum of `turbo_session_pair_tokens` over the request's own pairs,
+  every window of every pair with the query and the template's special
+  tokens once per window. A call batched with others answers its own
+  pairs' sum. Additive (docs/kserve.md, Response parameters) (#3746).
+
 - `ModelInfer` answers several outputs of one encoder run: a
   `TASK_EMBED` request may name `vectors`, `vectors_int8` (with its
   `int8_ranges`) and `vectors_ubinary` in `outputs`, and gets each one,
@@ -521,6 +534,16 @@ commit before them must be regenerated where a line says
   Java and Python clients (#1331, #1422).
 - Named analysis profiles on `AnalyzeDocumentProgressive`: `default-v1`,
   `retrieval-v1` and `minimal-v1` (docs/grpc-analysis.md) (#1340).
+- `turbo-bundle import` takes a DeBERTa-v2 checkpoint directory
+  (DeBERTa-v3's shared-key profile): the architecture from config.json
+  by the reader the seal checks a DeBERTa recipe with, each switch the
+  DeBERTa kernels do not compute refused by its key, and the tensor
+  names from the weights, under a `deberta.` prefix when a task class
+  saved them, and the tokenizer from `spm.model` when the checkpoint has
+  one (the SentencePiece model DeBERTa's own tokenizer runs, the only
+  tokenizer file published DeBERTa-v3 checkpoints ship); the small
+  DeBERTa imports as `testdata/tiny-deberta-bundle`
+  (docs/setup/bundles.md, Importing a checkpoint, #3846).
 - The ModernBERT and nomic-bert families in the bundle format and
   `turbo_backend.h`: rotary positions, sliding-window attention, gated
   MLPs and bias-free norms, with the core's cos/sin table appended to
@@ -847,6 +870,14 @@ In what a release holds:
   (#3690).
 
 ### Changed
+
+- `turbo-bundle import` writes tied weights once: an alias of a
+  `pytorch_model.bin` (single or sharded) over the storage of another
+  key, such as a masked-LM decoder tied to the word embeddings, is left
+  out when no tensor name reads it, and the weights' `produced_by` names
+  it; a BERT-base MLM checkpoint's bundle no longer carries its word
+  embeddings twice. The generic converters keep every key
+  (docs/setup/bundles.md, Importing a checkpoint) (#3848).
 
 - The gRPC call series of `/metrics` are labelled by the OpenTelemetry
   RPC conventions: `rpc_system_name`, `rpc_method` (the fully-qualified

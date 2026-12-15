@@ -36,20 +36,26 @@ fn places(text: &str) -> Vec<String> {
 
 #[test]
 fn a_comparator_head_is_no_place() {
-    use QueryComparisonOp::{Gte, Lte};
-    for (text, surface, comparison) in [
-        ("como minimo 3 days after the end of the day", "como minimo 3 days", Gte),
-        ("como maximo 3 days after the end of the day", "como maximo 3 days", Lte),
-        ("como mínimo 3 días", "como mínimo 3 días", Gte),
-        ("como máximo 3 días", "como máximo 3 días", Lte),
-        ("Como minimo 3 days", "Como minimo 3 days", Gte),
+    use QueryComparisonOp::{Gte, Lt, Lte};
+    for (text, surface, comparison, kind, value) in [
+        ("como minimo 3 days after the end of the day", "como minimo 3 days", Gte, TimeKind::Duration, "P3D"),
+        ("como maximo 3 days after the end of the day", "como maximo 3 days", Lte, TimeKind::Duration, "P3D"),
+        ("como mínimo 3 días", "como mínimo 3 días", Gte, TimeKind::Duration, "P3D"),
+        ("como máximo 3 días", "como máximo 3 días", Lte, TimeKind::Duration, "P3D"),
+        ("Como minimo 3 days", "Como minimo 3 days", Gte, TimeKind::Duration, "P3D"),
+        ("Como MÁXIMO 3 días", "Como MÁXIMO 3 días", Lte, TimeKind::Duration, "P3D"),
+        // The move word `en` joins the mention the comparator stack reads:
+        // an inclusive head after `en` bounds the moved point, as `en al
+        // menos 3 días` bounds it since the day the move lands on.
+        ("entrega en como mínimo 3 días", "en como mínimo 3 días", Gte, TimeKind::DateRange, "2026-07-17"),
+        ("llega en como máximo 3 días", "en como máximo 3 días", Lt, TimeKind::DateRange, "2026-07-17"),
     ] {
         let rows = temporal(text);
         assert!(!rows.is_empty(), "{text}: {rows:?}");
         assert_eq!(rows[0].0, surface, "{text}");
         assert_eq!(rows[0].1, comparison, "{text}");
-        assert_eq!(rows[0].2, TimeKind::Duration, "{text}");
-        assert_eq!(rows[0].3, "P3D", "{text}");
+        assert_eq!(rows[0].2, kind, "{text}");
+        assert_eq!(rows[0].3, value, "{text}");
         assert_eq!(places(text), Vec::<String>::new(), "{text}");
     }
 }
@@ -97,6 +103,9 @@ fn genuine_como_references_keep_their_place() {
     {
         assert_eq!(places(text), vec![place.to_owned()], "{text}");
     }
+    let rows = temporal("como minimo 3 days in Como");
+    assert_eq!(rows[0].0, "como minimo 3 days");
+    assert_eq!(rows[0].1, QueryComparisonOp::Gte);
     // The city beside an ordinary sentence keeps its pre-existing reading.
     assert_eq!(places("Como estas hoy"), vec!["Como".to_owned()]);
 }
@@ -113,5 +122,18 @@ fn a_separate_clause_or_missing_operand_keeps_the_city() {
         let found = places(text);
         assert_eq!(found.len(), 1, "{text}: {found:?}");
         assert!(found[0].ends_with("Como"), "{text}: {found:?}");
+    }
+}
+
+#[test]
+fn a_location_phrase_protects_the_city_next_to_a_duration() {
+    for text in ["hotel near Como minimo 3 days", "hoteles cerca de Como mínimo 3 días", "hotel in Como minimo 3 days"]
+    {
+        let city = places(text);
+        assert_eq!(city.len(), 1, "{text}: {city:?}");
+        assert!(city[0].ends_with("Como"), "{text}: {city:?}");
+        let times = temporal(text);
+        assert_eq!(times.len(), 1, "{text}: {times:?}");
+        assert!(!times[0].0.contains("Como"), "{text}: {times:?}");
     }
 }
