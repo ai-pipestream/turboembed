@@ -311,6 +311,41 @@ fn age_evidence_belongs_to_the_matched_quantity() {
             ("binnen 1,5 jaar; 2 jaar OUD", &["2 years old `2 jaar OUD`"]),
         ],
     );
-    check("es", &[("tiene 1,5 años", &["temporal"]), ("3 años de edad", &["temporal"])]);
+    check(
+        "es",
+        &[
+            ("tiene 1,5 años", &["temporal"]),
+            ("3 años de edad", &["temporal"]),
+            ("1 ano de edad", &["1 years old `1 ano`"]),
+            ("1 ano, de edad", &[]),
+            ("1 ano de edades", &[]),
+        ],
+    );
     check("en", &[("3 years old", &["3 years old `3 years old`"])]);
+}
+
+#[test]
+fn italian_and_portuguese_age_markers_stay_with_their_own_amounts() {
+    check(
+        "it",
+        &[
+            ("tra 1,5 mesi", &[]),
+            ("entro 1,5 anni", &[]),
+            ("tra 1 anno e 2 mesi", &[]),
+            ("1,5 mesi fa", &[]),
+            ("tra 1,5 mesi, 2 anni di età", &["2 years old `2 anni di età`"]),
+            ("3 anni DI ETÀ", &["3 years old `3 anni DI ETÀ`"]),
+            ("3 anni di eta\u{300}", &["3 years old `3 anni di eta\u{300}`"]),
+        ],
+    );
+    check(
+        "pt",
+        &[
+            ("dentro de 1,5 meses", &[]),
+            ("1,5 ano e 2 meses atrás", &["temporal"]),
+            ("1 ano de idade", &["1 years old `1 ano`"]),
+            ("1 ano. De idade", &[]),
+            ("1 ano\nde idade", &[]),
+        ],
+    );
 }

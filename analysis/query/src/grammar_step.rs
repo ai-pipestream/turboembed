@@ -19,8 +19,11 @@ static GRAMMARS: [LazyLock<GrammarAnnotator>; 5] = [
     LazyLock::new(GrammarAnnotator::portuguese),
 ];
 
+const ENGLISH: usize = 0;
 const SPANISH: usize = 1;
 const DUTCH: usize = 2;
+const ITALIAN: usize = 3;
+const PORTUGUESE: usize = 4;
 
 /// Each grammar's number and unit words, for the skip check.
 static WORDS: [LazyLock<QuantityWords>; 5] = [
@@ -48,7 +51,7 @@ pub struct QueryGrammarAnnotator {
 
 impl QueryGrammarAnnotator {
     pub fn english() -> Self {
-        Self::of(0)
+        Self::of(ENGLISH)
     }
 
     pub fn spanish() -> Self {
@@ -60,11 +63,11 @@ impl QueryGrammarAnnotator {
     }
 
     pub fn italian() -> Self {
-        Self::of(3)
+        Self::of(ITALIAN)
     }
 
     pub fn portuguese() -> Self {
-        Self::of(4)
+        Self::of(PORTUGUESE)
     }
 
     pub fn for_language(lang: &str) -> Self {
@@ -128,14 +131,43 @@ fn follows_a_number(text: &str, tokens: &Tokens, words: &QuantityWords) -> bool 
     })
 }
 
-/// Spanish and Dutch duration words also name units in the document
-/// age model. In a query the time grammar owns those lengths, even when
-/// it refuses a shift. Require age evidence inside the unit match itself
-/// (Dutch `jaar oud`, `jarige`, `jarige leeftijd`). An unrelated age or
-/// another part of a compound length cannot supply that evidence.
-fn explicit_age(surface: &str) -> bool {
-    let last = surface.rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-    ["oud", "leeftijd", "jarige"].iter().any(|word| last.eq_ignore_ascii_case(word))
+/// The document age model also accepts bare lengths. A query needs
+/// explicit age evidence local to the matched amount. Otherwise the
+/// length belongs to the time grammar, even if it refuses the shift.
+/// This applies to every part of a compound, including integer parts.
+fn explicit_age(grammar: usize, text: &str, span: Span) -> bool {
+    use crate::one_pass_filters::same_line_gap_char;
+
+    match grammar {
+        // Every English age rule already requires an age marker.
+        ENGLISH => true,
+        // Dutch and Italian grammars include the marker in the match,
+        // including hyphenated forms such as `5-jarige`.
+        DUTCH | ITALIAN => {
+            let word = |c: char| c.is_alphabetic() || turbo_unicode::category::general_category(c).is_mark();
+            let last = text[span.range()].rsplit(|c| !word(c)).next().unwrap_or_default();
+            crate::lang_model::with_lowercase(last, |w| {
+                matches!(w, "oud" | "leeftijd" | "jarige" | "età" | "eta" | "eta\u{300}")
+            })
+        }
+        // The Spanish and Portuguese grammars end at the unit. The
+        // complete suffix must be attached without a clause break.
+        SPANISH | PORTUGUESE => {
+            let tail = &text[span.end as usize..];
+            let Some((de, rest)) = tail.trim_start_matches(same_line_gap_char).split_once(same_line_gap_char) else {
+                return false;
+            };
+            let marker = if grammar == SPANISH { "edad" } else { "idade" };
+            let rest = rest.trim_start_matches(same_line_gap_char);
+            tail.starts_with(same_line_gap_char)
+                && de.eq_ignore_ascii_case("de")
+                && rest.get(..marker.len()).is_some_and(|w| w.eq_ignore_ascii_case(marker))
+                && !rest[marker.len()..].starts_with(|c: char| {
+                    c.is_alphanumeric() || c == '_' || turbo_unicode::category::general_category(c).is_mark()
+                })
+        }
+        _ => false,
+    }
 }
 
 /// Without a grammar trigger, only uppercase storage symbols identify
@@ -152,9 +184,7 @@ fn query_quantities(text: &str, quantities: Quantities, grammar: usize, full: bo
     let ambiguous = |i: Ix<Quantities>, span: Span| {
         let surface = &text[span.range()];
         (!full && ambiguous_storage(surface))
-            || (matches!(grammar, SPANISH | DUTCH)
-                && matches!(quantities.parsed_unit(i), Some(Unit::Age(_)))
-                && !explicit_age(surface))
+            || (matches!(quantities.parsed_unit(i), Some(Unit::Age(_))) && !explicit_age(grammar, text, span))
     };
     if !quantities.spans.iter().any(|(i, span)| ambiguous(i, span)) {
         return quantities;
