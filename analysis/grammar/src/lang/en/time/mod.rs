@@ -202,15 +202,18 @@ impl Grammar for EnglishTimes {
 
 /// Words that make a bare `may` a month: `in May`, `since May`.
 const MONTH_CUES: &[&str] = &[
-    "in", "of", "since", "until", "till", "from", "to", "by", "before", "after", "during", "through", "early", "late",
-    "mid", "next", "last",
+    "in", "of", "since", "until", "till", "from", "to", "by", "before", "after", "during", "through", "thru", "early",
+    "late", "mid", "next", "last",
 ];
 
 /// Words after which `this may` is a month: the end of a clause.
 fn ends_clause(ctx: &Ctx<'_>) -> bool {
     match ctx.after() {
         None => true,
-        Some(a) => ctx.lexeme(a).kind != Kind::Word || matches!(ctx.word(a), "to" | "and" | "or" | "through" | "until"),
+        Some(a) => {
+            ctx.lexeme(a).kind != Kind::Word
+                || matches!(ctx.word(a), "to" | "and" | "or" | "through" | "thru" | "until")
+        }
     }
 }
 
@@ -243,10 +246,17 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     let before = ctx.before().map(|p| ctx.word(p));
     let after = ctx.after().map(|a| ctx.word(a));
     // The weekday of `black friday`, `good-friday` or `ash wednesday` is no
-    // weekday of its own.
+    // weekday of its own. The two words are one name across a space inside
+    // a paragraph or a dash glued on both sides: `all good - friday works`
+    // and a `Friday` that opens the next paragraph keep their day.
     let names_holiday = |p: usize| date::holiday_weekday(ctx.word(p), ctx.word(ctx.start));
-    let dash = |p: usize| ctx.punct(p).is_some_and(|c| holiday_name_dash(c) && ctx.is_punct(p, c));
-    if ctx.before().is_some_and(|p| names_holiday(p) || (dash(p) && p > 0 && names_holiday(p - 1))) {
+    let dash = |p: usize| {
+        ctx.punct(p).is_some_and(|c| holiday_name_dash(c) && ctx.is_punct(p, c))
+            && ctx.lexeme(p).glued
+            && ctx.lexeme(ctx.start).glued
+    };
+    let spaced = |p: usize| names_holiday(p) && ctx.joins_previous(ctx.start);
+    if ctx.before().is_some_and(|p| spaced(p) || (dash(p) && p > 0 && names_holiday(p - 1))) {
         return false;
     }
     // Not inside a run of numbers joined by hyphens or slashes: a phone

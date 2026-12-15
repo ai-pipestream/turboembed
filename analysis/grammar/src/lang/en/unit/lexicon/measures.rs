@@ -64,7 +64,7 @@ pub(in crate::lang) static UNITS: &[Word] = &[
     len("centimeters", Length::Centimeter, 0),
     len("centimetre", Length::Centimeter, 0),
     len("centimetres", Length::Centimeter, 0),
-    len("mm", Length::Millimeter, ABBR),
+    len("mm", Length::Millimeter, ABBR | LOWER),
     len("millimeter", Length::Millimeter, 0),
     len("millimeters", Length::Millimeter, 0),
     len("millimetre", Length::Millimeter, 0),
