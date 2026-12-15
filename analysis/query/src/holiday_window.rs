@@ -160,28 +160,11 @@ pub(crate) fn weekend_of_day(text: &str, starts: &[u32], ends: &[u32], start: u3
 }
 
 /// Whether token `k` stays in a time window for the phrase around it: a
-/// clock's qualifier, a word of a holiday name, or a word that picks a
-/// bare `day` before or after a date. One call, so the window walk tests
-/// them on one line.
+/// clock's qualifier, or a word of a holiday name. One call, so the window
+/// walk tests both on one line.
 pub(crate) fn in_phrase(text: &str, starts: &[u32], ends: &[u32], k: usize, spanish: bool) -> bool {
     crate::clock_window::is_clock_qualifier_ctx(text, starts, ends, k, spanish)
         || in_holiday_name(text, starts, ends, k, spanish)
-        || picks_bare_day(text, starts, ends, k)
-}
-
-/// Whether token `k` counts or picks the bare `day` of `day before <date>`
-/// or `day after <date>`: `any day before christmas`, `no day after
-/// monday`. The window takes the word so that the grammar sees it and does
-/// not read the one day next to the date. A word that still means that
-/// whole day (`all day before christmas`) stays outside.
-fn picks_bare_day(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
-    let is = |i: usize, w: &str| i < starts.len() && word_eq(token(text, starts, ends, i), w);
-    is(k + 1, "day")
-        && (is(k + 2, "before") || is(k + 2, "after"))
-        && crate::lang_model::with_lowercase(token(text, starts, ends, k), |w| {
-            turbo_grammar::lang::en::picks_day(w)
-                && !matches!(w, "all" | "full" | "whole" | "entire" | "that" | "this" | "same")
-        })
 }
 
 /// Whether the mention of `grain` on bytes `start..end` is dropped for the
