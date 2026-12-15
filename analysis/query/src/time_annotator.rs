@@ -1,7 +1,7 @@
 //! Trigger-gated query wrapper around [`turbo_grammar::TimeAnnotator`].
 
 use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
-use turbo_analysis_layers::{DateTime, DocumentDate, Language, TimeGrain, TimeKind, Times, Tokens};
+use turbo_analysis_layers::{DateTime, DocumentDate, Language, TimeGrain, Times, Tokens};
 use turbo_grammar::TimeAnnotator;
 
 use crate::clock_window::{extend_clock_head, extend_clock_tail, is_clock_qualifier_ctx};
@@ -559,8 +559,7 @@ impl Annotator for QueryTimeAnnotator {
                 let (start, end) = (m.span.start + from, m.span.end + from);
                 // A Spanish clock may extend into the extra word (p. m.).
                 if (if self.is_spanish { start >= byte_hi as u32 } else { end as usize > byte_hi })
-                    || (m.grain != TimeGrain::Weekend
-                        && splits_weekend(text, starts, ends, start, end, m.kind == TimeKind::DateRange))
+                    || (m.grain != TimeGrain::Weekend && splits_weekend(text, starts, ends, start, end, m.kind))
                 {
                     return;
                 }

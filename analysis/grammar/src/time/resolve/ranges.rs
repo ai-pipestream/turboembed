@@ -161,13 +161,6 @@ fn date_range(cs: &Choice, se: Edge, gs: TimeGrain, ce: &Choice, ee: Edge, ge: T
     let (ps, pe) = (bound(&cs.past, se, gs)?, bound(&ce.past, ee, ge)?);
     let (fs, fe) = (bound(&cs.future, se, gs)?, bound(&ce.future, ee, ge)?);
     let (os, oe) = (open_year(&cs.past), open_year(&ce.past));
-    // The end of a whole end period that starts at `e` and still holds
-    // `s`: `this week` in `from today to this week`. Such a range ends with
-    // that period, so it is not inverted.
-    let holding = |s: Date, e: Date| {
-        let end = [ce.past.span, ce.future.span].into_iter().flatten().find(|&(a, _)| a == e)?.1;
-        (ee == Edge::Start && e < s && s < end).then_some(end)
-    };
     // A range whose end comes before its start takes the end's later
     // reading in the past and the start's earlier one in the future.
     let [past, future] = if let Some(pairs) = yearless::pairs(cs, se, ce, ee) {
@@ -176,20 +169,16 @@ fn date_range(cs: &Choice, se: Edge, gs: TimeGrain, ce: &Choice, ee: Edge, ge: T
         pairs
     } else {
         [
-            if pe < ps && holding(ps, pe).is_none() { (ps, bound(&ce.future, ee, ge)?) } else { (ps, pe) },
-            if fe < fs && holding(fs, fe).is_none() { (bound(&cs.past, se, gs)?, fe) } else { (fs, fe) },
+            if pe < ps { (ps, bound(&ce.future, ee, ge)?) } else { (ps, pe) },
+            if fe < fs { (bound(&cs.past, se, gs)?, fe) } else { (fs, fe) },
         ]
     };
     let mut out = Vec::with_capacity(2);
     for (is_future, (s, e)) in [(false, past), (true, future)] {
-        // The span keeps the end period's start, which a reader that takes
-        // the end period in moves to its end; the TIMEX names that end.
-        let named = match holding(s, e) {
-            Some(end) => end,
-            None if e < s => return None,
-            None => e,
-        };
-        let timex = Timex::Range(day_timex(s, os), day_timex(named, oe), date_duration(s, named, unit)?);
+        if e < s {
+            return None;
+        }
+        let timex = Timex::Range(day_timex(s, os), day_timex(e, oe), date_duration(s, e, unit)?);
         let span = Some(Span::Range(Some(Instant::Date(s)), Some(Instant::Date(e))));
         out.push(Moment { timex, span, future: is_future, first: true });
     }

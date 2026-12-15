@@ -17,6 +17,7 @@ use turbo_analysis_layers::{
 
 use crate::engine::{Grammar, Output, Parser};
 use crate::lang::en::ENGLISH_TIMES;
+use crate::time::holding::hold_end;
 use crate::time::spec::{DateSpec, Edge, Range, TimeOfDay, TimeValue};
 use crate::time::{Resolution, Resolved, Timex, depends_on_reference, resolve};
 
@@ -200,6 +201,8 @@ impl TimeAnnotator {
             }
             let Some(value) = parser.times().get(&m.value) else { continue };
             let relative = depends_on_reference(&value);
+            let held = if self.include_end_day && reference.is_some() { hold_end(&value, now) } else { None };
+            let value = held.unwrap_or(value);
             let Some(r) = resolve(&value, now) else {
                 // An empty strict window owns the whole query phrase. Otherwise
                 // a numeric layer could turn "less than 1 day from today" into
@@ -341,13 +344,6 @@ fn push(
             let exclusive = if edge == Edge::Start { exclusive_end(date, e)? } else { e };
             end = Some(exclusive);
             duration_ms = (exclusive - s).checked_mul(1_000);
-        }
-        // A date range to a period that holds its start (`from today to
-        // this week`) ends before it starts unless the end period is taken
-        // in whole, which only the inclusive end does. Without it there is
-        // no range.
-        if r.kind == TimeKind::DateRange && matches!((start, end), (Some(s), Some(e)) if e < s) {
-            return None;
         }
     }
     times.push(TimeMention {
