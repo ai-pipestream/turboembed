@@ -14,7 +14,9 @@
 //! day with no time is moved: a length before the end of a day or before
 //! a day moved by its own length reads apart from it. The grammar moves
 //! no weekend, so a fraction moving one (`1.5 weeks after the weekend`)
-//! is refused as before a day, and a whole length reads apart from it. A
+//! is refused as before a day, with any comparison before the fraction
+//! and one more word before a bare weekend (`after the long weekend`),
+//! and a whole length reads apart from it. A
 //! length whose unit one language shares with another (`week` is English
 //! and Dutch) can read alone when no filter reads the day it moves at
 //! all: `1,5 week na vandaag`. It is refused the same way.
@@ -41,6 +43,13 @@ fn is_relation(lower: &str) -> bool {
 /// 2026-07-01`, `después de la navidad`.
 fn is_relation_link(lower: &str) -> bool {
     matches!(lower, "de" | "del" | "the" | "el" | "la" | "het")
+}
+
+/// The first word of an English or Dutch weekend filter with no
+/// determiner of its own: `weekend` in `after the long weekend`, not
+/// `this weekend`.
+fn is_weekend_noun(lower: &str) -> bool {
+    matches!(lower, "weekend" | "weekends")
 }
 
 /// The last word of a length of time, in English, Spanish or Dutch.
@@ -79,6 +88,15 @@ fn is_length_word(lower: &str) -> bool {
     is_unit(lower) || matches!(lower, "business" | "working" | "and" | "y" | "en")
 }
 
+/// Whether `cue link` is a comparison the grammar reads before a length:
+/// `less than`, `menos de`, `meer dan`.
+fn is_comparison(cue: &str, link: &str) -> bool {
+    matches!(
+        (cue, link),
+        ("less" | "more", "than") | ("menos" | "más" | "mas", "de") | ("minder" | "meer" | "langer", "dan")
+    )
+}
+
 /// Whether the grammar has a rule for the comparison `cue link` moving a
 /// day by `relation`. `less than 3 days before christmas` has none, so it
 /// is not refused here.
@@ -106,15 +124,17 @@ fn has_bare_rule(relation: &str) -> bool {
 /// Whether the filter is a day the grammar moves by a length and the
 /// word before it, or its own first word, is a relation word, so it may
 /// be the day of a moved length, or it is a bare `ago`, which reads as a
-/// month.
+/// month, or it is a whole weekend, whose relation may stand one more
+/// word back (`after the long weekend`).
 fn may_follow_relation(src: &str, filter: &QueryFilter) -> bool {
     let FilterKind::Temporal(t) = &filter.kind else { return false };
     let before = src[..filter.span.start as usize].trim_end();
     let last = before.rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
     let first = filter.surface.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
     let ago = with_lowercase(first, |w| w == "ago");
-    ago || (is_plain_day(filter, t) || is_plain_weekend(t, &filter.surface))
-        && (with_lowercase(last, |w| is_relation(w) || is_relation_link(w)) || with_lowercase(first, is_relation))
+    ago || is_plain_weekend(t, &filter.surface)
+        || is_plain_day(filter, t)
+            && (with_lowercase(last, |w| is_relation(w) || is_relation_link(w)) || with_lowercase(first, is_relation))
 }
 
 /// Whether the filter is a whole day with no time and no length of its
@@ -143,15 +163,23 @@ fn is_plain_weekend(t: &TemporalFilter, surface: &str) -> bool {
 /// before it read a length ending in a unit and the relation, all on one
 /// line, and either a comparison the grammar has a rule for before the
 /// length or a written fraction of a day unit with no comparison. With
-/// `fraction_only`, the length must hold a written fraction of a day unit
-/// even after a comparison.
-fn phrase_before(src: &str, toks: &[Span], start: u32, fraction_only: bool) -> Option<u32> {
+/// `weekend`, the length must hold a written fraction of a day unit even
+/// after a comparison, any comparison right before it is part of the
+/// phrase, and a bare weekend may take one more word after the relation
+/// and its links, with only spaces after it: `after the long weekend`.
+fn phrase_before(src: &str, toks: &[Span], start: u32, weekend: bool) -> Option<u32> {
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
     let at = toks.partition_point(|t| t.end <= start);
     // The relation is in the filter (`after today`, `ago`) or just before
     // it. `ago` takes no day after it: `1.5 months ago today`.
     let mut relation =
         if toks.get(at).is_some_and(|t| t.start == start) && is(at, is_relation) { at } else { at.checked_sub(1)? };
+    let spaced = |k: usize| src[toks[k].end as usize..toks[k + 1].start as usize].chars().all(char::is_whitespace);
+    let word = |k: usize| src[toks[k].range()].chars().all(char::is_alphabetic);
+    let adjective = !is(relation, is_relation) && !is(relation, is_relation_link) && word(relation);
+    if weekend && relation + 1 == at && is(at, is_weekend_noun) && adjective && spaced(relation) {
+        relation = relation.checked_sub(1)?;
+    }
     for _ in 0..2 {
         if is(relation, is_relation_link) {
             relation = relation.checked_sub(1)?;
@@ -170,7 +198,12 @@ fn phrase_before(src: &str, toks: &[Span], start: u32, fraction_only: bool) -> O
         return None;
     }
     let bare = bare_length_before(src, toks, unit, relation, halved.is_some());
-    let first = comparison_before(src, toks, relation).filter(|_| !fraction_only || bare.is_some()).or(bare)?;
+    let first = if weekend {
+        let length = bare?;
+        comparison_just_before(src, toks, length).unwrap_or(length)
+    } else {
+        comparison_before(src, toks, relation).or(bare)?
+    };
     let line_break = |c: char| turbo_unicode::whitespace::is_line_break(c as u32);
     (!src[first as usize..start as usize].contains(line_break)).then_some(first)
 }
@@ -186,6 +219,17 @@ fn comparison_before(src: &str, toks: &[Span], relation: usize) -> Option<u32> {
         })
     })?;
     Some(toks[link - 1].start)
+}
+
+/// Where the comparison starts when the two words just before `length`
+/// read one, with or without a rule for the relation after the length:
+/// `less than` in `less than 1.5 weeks before the weekend`.
+fn comparison_just_before(src: &str, toks: &[Span], length: u32) -> Option<u32> {
+    let word = |k: usize| &src[toks[k].range()];
+    let link = toks.partition_point(|t| t.start < length).checked_sub(1)?;
+    let cue = link.checked_sub(1)?;
+    with_lowercase(word(cue), |cue| with_lowercase(word(link), |link| is_comparison(cue, link)))
+        .then_some(toks[cue].start)
 }
 
 /// Where the length starts when the words before `relation` read a
