@@ -1,14 +1,42 @@
 # Self-hosted CI runner
 
-Trusted pull requests can send their selected Rust tests to self-hosted
-runners by setting the repository variable `TURBO_CI_LINUX` to their labels.
+The hourly build uses `TURBO_CI_LINUX` for `lint`, `bench-throughput`,
+`gate-tests`, `check`, `test`, `fuzz` and `features`. Without this variable
+these jobs run on hosted Ubuntu.
 
     gh variable set TURBO_CI_LINUX --body '["self-hosted", "turbo-ci"]'
 
-With it set, the merge queue's and the hourly run's `lint`,
-`bench-throughput`, `gate-tests` and `check` run here too, as do the
-hourly test, fuzz and feature lanes. Deleting that variable sends all of
-them back to hosted Ubuntu.
+## Pull request tests
+
+Pull requests run `test`, `fuzz` and `features` on hosted Ubuntu by default.
+This keeps bursts of PR builds off the hourly and merge queue runners.
+To use a separate pool for same-repository PRs, bring runners online with
+a distinct label such as `turbo-pr` before setting the variable. Keep that
+label off the hourly, merge queue and device runners.
+
+    gh variable set TURBO_CI_PR --body '["self-hosted", "turbo-pr"]'
+
+Fork PRs stay on hosted Ubuntu. Use `gh variable delete TURBO_CI_PR` to
+return same-repository PRs to hosted Ubuntu.
+
+## Reserving runners for the merge queue
+
+Set `LABELS=turbo-merge,x86-64` in the environment files of 3 services.
+Retain hardware labels and remove `turbo-ci`. Leave `turbo-ci` on the other
+5 services. Let active jobs finish before restarting each supervisor.
+Each job gets a new registration with the labels from supervisor startup.
+Verify the online labels again after a job finishes.
+
+    gh api repos/{owner}/{repo}/actions/runners --jq '.runners[] | [.name,.status,[.labels[].name]]'
+    gh variable set TURBO_CI_MERGE --body '["self-hosted", "turbo-merge"]'
+
+Only merge groups use `TURBO_CI_MERGE` for `lint`, `bench-throughput`,
+`gate-tests` and `check`. To restore shared capacity, delete that variable
+before restoring the runner labels. The queue then uses `TURBO_CI_LINUX`,
+or hosted Ubuntu if both variables are unset. A configured label with no
+online runners makes jobs wait.
+
+## Runners with extra build tools
 
 `proto` and `backends-linux` need Python, the libraries of
 Playwright's headless Chromium, the CUDA toolkit and clang 20, which this
@@ -196,13 +224,10 @@ them on the host and the label `intel-gpu`:
 
 The nightly device suites (.github/workflows/device-nightly.yml) load
 models on a real GPU. They run on runners of their own, one for each
-device, apart from the `turbo-ci` runners that take the merge queue:
+device, separate from both CI pools:
 
-- The label `turbo-device` and the device's label (`cuda` or
-  `intel-gpu`), and never `turbo-ci`. A `turbo-ci` runner takes whatever
-  job `TURBO_CI_LINUX` sends, so a device runner carrying that label
-  would spend hours of the queue's capacity on a device run, and a queue
-  job could hold the device runner while the nightly waits.
+- Use `turbo-device` and the device label (`cuda` or `intel-gpu`).
+  Omit `turbo-ci` and `turbo-merge` so CI jobs cannot occupy a device runner.
 - One device runner for each GPU, however many `turbo-ci` runners the
   host has. A runner takes one job at a time, which is what keeps two
   device runs off the same card.

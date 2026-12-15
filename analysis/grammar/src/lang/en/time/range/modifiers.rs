@@ -93,9 +93,17 @@ pub(in crate::lang) fn b_within_unit_dur(v: &[Value], c: &Ctx<'_>) -> Option<Val
 
 /// `2 weeks starting May 20th`, `for 3 days from today`.
 pub(in crate::lang) fn b_for(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    for_range(v, c, false)
+}
+
+pub(super) fn b_for_clock(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    for_range(v, c, true)
+}
+
+fn for_range(v: &[Value], c: &Ctx<'_>, clock_only: bool) -> Option<Value> {
     let length = duration_of(c, &v[0])?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
-    if !modifier.is_none() || !point.shift.is_zero() {
+    if !modifier.is_none() || !point.shift.is_zero() || (clock_only && !matches!(point.time, TimeOfDay::Clock(_))) {
         return None;
     }
     emit(c, TimeValue::range(Range::For { start: point, length }))
@@ -520,7 +528,7 @@ pub(in crate::lang) fn b_eoy(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 fn day_move(c: &Ctx<'_>, v: &[Value]) -> Option<(Point, Duration)> {
-    let d = duration_of(c, &v[0])?;
+    let d = duration_of(c, &v[0])?.for_shift();
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
     if !modifier.is_none() || !point.shift.is_zero() || !point.date.is_day() || point.time != TimeOfDay::None {
         return None;
@@ -536,7 +544,8 @@ pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value
 }
 
 /// `more than 2 weeks before today`: before the shifted day; `less than
-/// 3 days after tomorrow`: the days between.
+/// 3 days after tomorrow` and `less than 3 days before christmas`: the
+/// days between the point and the shifted day, neither of them included.
 pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Value> {
     let (point, d) = day_move(c, v)?;
     let shift = if after { d } else { d.negated() };
@@ -545,10 +554,15 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
         let relation = if after { Relation::After } else { Relation::Before };
         return emit(c, TimeValue::Point { point: moved, modifier: Modifier::relation(relation), clip: false });
     }
-    if !after {
+    // A window counts whole days, so a length with a clock part is no
+    // `less than` window and leaves the text to the readings beside it.
+    // Into the past the length runs the other way, so the moved day the
+    // window stops short of lands before the point, as `more than` puts it.
+    if d.parts().iter().any(|(u, _)| u.is_clock()) {
         return None;
     }
-    emit(c, TimeValue::range(Range::For { start: point, length: d }))
+    let length = if after { d } else { d.negated() };
+    emit(c, TimeValue::range(Range::Toward { point, length }))
 }
 
 pub(in crate::lang) fn b_more_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -557,6 +571,10 @@ pub(in crate::lang) fn b_more_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> 
 
 pub(in crate::lang) fn b_more_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     shifted(c, v, true, true)
+}
+
+pub(in crate::lang) fn b_less_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    shifted(c, v, false, false)
 }
 
 pub(in crate::lang) fn b_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
