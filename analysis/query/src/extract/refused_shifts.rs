@@ -229,8 +229,8 @@ fn inline_separator(c: char) -> bool {
     crate::one_pass_filters::same_line_gap_char(c) || c == ',' || turbo_unicode::props::dash(c)
 }
 
-/// Whether the filter is a length with a relation word right after it on
-/// one line: `1,5 week` in `1,5 week na vandaag`.
+/// A length can be followed by its relation or by another part on
+/// the same line: `1,5 week na vandaag`, `2 días y 1,5 meses después de hoy`.
 fn may_precede_relation(src: &str, filter: &QueryFilter) -> bool {
     match &filter.kind {
         FilterKind::Temporal(t) if t.kind == TimeKind::Duration => {}
@@ -239,17 +239,34 @@ fn may_precede_relation(src: &str, filter: &QueryFilter) -> bool {
     }
     let after = src[filter.span.end as usize..].trim_start_matches(inline_separator);
     let word = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-    with_lowercase(word, has_bare_rule)
+    with_lowercase(word, |w| has_bare_rule(w) || is_joining_word(w))
 }
 
 /// Where the day starts that the length `filter` moves through the
-/// relation right after it, when a time grammar has a word for that day
+/// relation after it, when a time grammar has a word for that day
 /// and no filter reads it, all on one line: `vandaag` in `1,5 week na
 /// vandaag`, which a profile without the Dutch grammar does not read and
 /// the Dutch grammar refuses as a whole.
 fn unread_day_after(src: &str, toks: &[Span], filters: &[QueryFilter], filter: &QueryFilter) -> Option<u32> {
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
-    let relation = toks.partition_point(|t| t.start < filter.span.end);
+    let mut relation = toks.partition_point(|t| t.start < filter.span.end);
+    // Only the first part may have a filter. Look past joined amounts
+    // and units, then let phrase_before verify the full length.
+    if relation < toks.len() && is(relation, is_joining_word) {
+        while !is(relation, is_relation) {
+            let word = &src[toks[relation].range()];
+            let next = toks.get(relation + 1)?;
+            let gap = &src[toks[relation].end as usize..next.start as usize];
+            if !gap.chars().all(inline_separator)
+                || !(is(relation, is_joining_word)
+                    || is(relation, is_part_word)
+                    || word.starts_with(|c: char| c.is_ascii_digit()))
+            {
+                return None;
+            }
+            relation += 1;
+        }
+    }
     let mut day = relation + 1;
     while day < toks.len() && day <= relation + 2 && is(day, is_relation_link) {
         day += 1;
@@ -292,7 +309,7 @@ pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>
     refused.extend(filters.iter().chain(quantities.iter()).filter(|f| may_precede_relation(src, f)).filter_map(|f| {
         let day = unread_day_after(src, &toks, filters, f)?;
         let first = phrase_before(src, &toks, day, false)?;
-        Some(Span::new(first, day))
+        (first <= f.span.start).then(|| Span::new(first, day))
     }));
     filters.retain(|f| !refused.iter().any(|phrase| phrase.contains(f.span)));
     quantities.retain(|f| !refused[unread..].iter().any(|phrase| phrase.contains(f.span)));
