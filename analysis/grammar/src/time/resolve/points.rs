@@ -101,8 +101,10 @@ pub(super) fn moments(p: &Point, now: DateTime) -> Option<(TimeKind, Vec<Moment>
     if kind == TimeKind::Time {
         return Some((kind, moved_times(&out, &p.shift)?));
     }
-    // A shift moves the future reading: `2 weeks from January 15`.
-    let base = *out.iter().rev().find(|m| m.future)?;
+    // A shift moves the future reading: `2 weeks from January 15`. A bare
+    // hour has two readings on that day (`today at 9`), and the move starts
+    // from the first, the one the point reads as on its own.
+    let base = *out.iter().rev().find(|m| m.future && m.first)?;
     let clock = p.shift.parts().iter().any(|(u, _)| u.is_clock());
     // A period moves from its start: `in two years since 2011`.
     let from = match base.span? {

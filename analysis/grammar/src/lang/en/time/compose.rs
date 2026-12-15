@@ -406,6 +406,11 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value) -> Option<Value> {
     if !plain_move && matches!(head_words(c).as_slice(), [.., "than"] | [.., "más" | "mas" | "menos", "de"]) {
         return None;
     }
+    // Hours from a day followed by a part of it (`3 hours after tomorrow
+    // morning`) do not start at its 00:00: the part belongs to the point.
+    if clock && super::range::part_of_day_follows(c) {
+        return None;
+    }
     emit_point(c, super::range::moved_point(point, &d)?)
 }
 

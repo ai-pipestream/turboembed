@@ -156,6 +156,7 @@ pub(super) fn length_start(point: Point, length: &Duration) -> Option<Point> {
 /// clock or `now` moves from itself. A clock with no date moves only by
 /// clock units: `3 days after 5pm` names no day.
 pub(in crate::lang) fn moved_point(point: Point, d: &Duration) -> Option<Point> {
+    let point = super::moved_day::landed(point);
     let clock_length = d.parts().iter().any(|(unit, _)| unit.is_clock());
     let start = match point.time {
         TimeOfDay::None if point.date.is_day() && point.shift.parts().iter().all(|(unit, _)| !unit.is_clock()) => {
@@ -539,7 +540,7 @@ fn is_part_word(word: &str) -> bool {
 
 /// Whether a part of the day starts right after the match (`morning`,
 /// `at night`, `in the evening`, `early morning`, `late in the afternoon`).
-fn part_of_day_follows(c: &Ctx<'_>) -> bool {
+pub(in crate::lang) fn part_of_day_follows(c: &Ctx<'_>) -> bool {
     let Some(mut i) = c.after() else { return false };
     if matches!(c.word(i), "early" | "late" | "later") {
         i += 1;

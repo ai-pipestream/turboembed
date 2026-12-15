@@ -98,7 +98,10 @@ fn a_clock_move_from_a_day_starts_at_its_midnight() {
     ]);
 }
 
-/// `2 days ago` is a day, so it moves as `today` does.
+/// `2 days ago` is a day, so it moves as `today` does. With `less than`
+/// and a length in days it reads the days between the two, neither
+/// included, as `less than 3 days after tomorrow` does: July 13 and 14
+/// from July 12.
 #[test]
 fn a_day_already_moved_is_a_day() {
     check(&[
@@ -111,7 +114,7 @@ fn a_day_already_moved_is_a_day() {
         one("more than 3 hours after 2 days ago", Gt, at("2026-07-12T03:00"), None),
         one("more than 3 hours before 2 days ago", Lt, None, at("2026-07-11T21:00")),
         one("less than 3 hours after 2 days ago", Range, at("2026-07-12T00:00"), at("2026-07-12T03:00")),
-        one("less than 3 days after 2 days ago", Range, at("2026-07-12T00:00"), at("2026-07-15T00:00")),
+        one("less than 3 days after 2 days ago", Range, at("2026-07-13T00:00"), at("2026-07-15T00:00")),
         one("más de 3 días después de hace 2 días", Gte, at("2026-07-16T00:00"), None),
         one("más de 3 horas antes de hace 2 días", Lt, None, at("2026-07-11T21:00")),
         one("menos de 3 horas después de hace 2 días", Range, at("2026-07-12T00:00"), at("2026-07-12T03:00")),
