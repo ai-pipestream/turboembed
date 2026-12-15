@@ -237,6 +237,16 @@ impl TimeAnnotator {
                 {
                     Some((end.date, end_edge))
                 }
+                // `year to date` ends on the reference day, which its
+                // numeric end takes in like any day endpoint.
+                TimeValue::Point { point, .. }
+                    if self.include_end_day
+                        && r.kind == TimeKind::DateRange
+                        && point.time == TimeOfDay::None
+                        && matches!(point.date, DateSpec::YearToDate) =>
+                {
+                    Some((DateSpec::CurrentDate, Edge::Start))
+                }
                 _ => None,
             };
             let reading = Reading { relative, unresolved };

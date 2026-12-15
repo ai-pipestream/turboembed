@@ -87,6 +87,27 @@ fn inflected(word: &str, base: &str) -> bool {
         .any(|stem| stem.strip_prefix(base).is_some_and(|tail| tail.len() == 1 && base.ends_with(tail)))
 }
 
+/// Whether the word before `year to date` picks a year other than the
+/// reference year: `last year to date` names last year, so the relative
+/// year keeps its reading and the phrase is not the year to date. A kind
+/// of year between the two counts too, whether the grammar names it
+/// (`last fiscal year to date`) or not (`last tax year to date`).
+pub(super) fn other_year_before(c: &Ctx<'_>) -> bool {
+    let Some(p) = c.before() else { return false };
+    if picks_other_year(c.word(p)) {
+        return true;
+    }
+    matches!(c.word(p), "fiscal" | "financial" | "tax" | "school" | "academic" | "calendar")
+        && p > 0
+        && picks_other_year(c.word(p - 1))
+}
+
+/// A word that moves the year off the reference one: `last`, `next` and
+/// their kin, never `this` or `current`.
+fn picks_other_year(word: &str) -> bool {
+    matches!(word, "last" | "previous" | "prior" | "past" | "next" | "following" | "coming" | "upcoming")
+}
+
 /// Admit an adjunct at a clause boundary, or before a finite predicate
 /// (`results to date exceed ...`). A following object or noun modifier
 /// (`to date him`, `to date night`) is not this construction. The lexical

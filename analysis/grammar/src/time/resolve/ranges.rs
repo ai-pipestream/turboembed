@@ -454,7 +454,7 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
             }
             Some((TimeKind::DateTimeRange, grain, out))
         }
-        (date, TimeOfDay::None) if date.is_day() => {
+        (date, TimeOfDay::None) if date.is_day() || date.is_year_period() => {
             let s = window_day(date, now)?;
             let e = window_end(s, length)?;
             if e < s {

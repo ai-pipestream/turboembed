@@ -218,6 +218,9 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
     }
 
     let mut filters = select_non_overlapping(candidates);
+    // A bare `to date` adds no filter, and neither does `year to date`
+    // after another kind of year the window hides from the grammar.
+    filters.retain(|f| !bare_to_date(doc.source(), f) && !other_year_to_date(doc.source(), f));
     super::written_amounts::drop_cut_amounts(doc, &mut filters);
     super::refused_shifts::drop_refused_shifts(doc, &mut filters);
     // An unresolved strict window still masks nested quantity readings
@@ -225,6 +228,34 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
     filters.retain(|f| !matches!(&f.kind, FilterKind::Temporal(t) if is_unanchored(t) && !strict_window(t)));
     negate_one_sided_bounds(doc, &mut filters);
     filters
+}
+
+/// Whether `text` is these words and no more, each one of its
+/// alternatives in any letter case.
+fn is_phrase(text: &str, phrase: &[&[&str]]) -> bool {
+    let mut words = text.split_whitespace();
+    phrase.iter().all(|any| words.next().is_some_and(|w| any.iter().any(|a| w.eq_ignore_ascii_case(a))))
+        && words.next().is_none()
+}
+
+/// `to date` or `till date` read alone: the reference day as an upper
+/// bound with no start said. `May to date` and `from May 5 to date` are
+/// one filter each, and keep theirs.
+fn bare_to_date(src: &str, filter: &QueryFilter) -> bool {
+    is_phrase(&src[filter.span.range()], &[&["to", "till"], &["date"]])
+}
+
+/// `year to date` after another year of some kind: `last fiscal year to
+/// date`. The grammar refuses the phrase after those words, and the
+/// window hides them from it, so the refusal is made here.
+fn other_year_to_date(src: &str, filter: &QueryFilter) -> bool {
+    const KINDS: &[&str] = &["fiscal", "financial", "tax", "school", "academic", "calendar"];
+    const PICKS: &[&str] = &["last", "previous", "prior", "past", "next", "following", "coming", "upcoming"];
+    let is = |word: Option<&str>, any: &[&str]| word.is_some_and(|w| any.iter().any(|a| w.eq_ignore_ascii_case(a)));
+    let mut before = src[..filter.span.start as usize].split_whitespace().rev();
+    is_phrase(&src[filter.span.range()], &[&["year"], &["to"], &["date"]])
+        && is(before.next(), KINDS)
+        && is(before.next(), PICKS)
 }
 
 fn strict_window(t: &TemporalFilter) -> bool {

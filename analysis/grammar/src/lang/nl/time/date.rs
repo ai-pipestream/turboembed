@@ -178,6 +178,30 @@ fn b_nth_quarter_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_nth_quarter_of(v, c)
 }
 
+/// Whether the word before `jaar tot op heden` picks another year:
+/// `vorig jaar tot op heden` names last year, never the reference year
+/// up to today.
+fn other_year_before(c: &Ctx<'_>) -> bool {
+    c.before().is_some_and(|p| {
+        matches!(
+            c.word(p),
+            "volgende"
+                | "volgend"
+                | "eropvolgende"
+                | "komende"
+                | "komend"
+                | "aankomende"
+                | "aankomend"
+                | "aanstaande"
+                | "vorige"
+                | "vorig"
+                | "laatste"
+                | "voorgaande"
+                | "afgelopen"
+        )
+    })
+}
+
 const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item], build: crate::engine::Build) -> Rule {
     r(name, dim, 0, items, build)
 }
@@ -413,7 +437,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("period_rel_season", PERIOD, &[node(RELW), node(SEASON)], en::b_rel_season),
     rr("period_season_year", PERIOD, &[node(SEASON), opt_word("van"), node(YEAR)], en::b_season_year),
     rr("period_year_to_date", PERIOD, &[word("jaar"), word("tot"), word("op"), word("heden")], |_, c| {
-        emit_date(c, DateSpec::YearToDate)
+        (!other_year_before(c)).then(|| emit_date(c, DateSpec::YearToDate))?
     }),
     rr("period_workweek", PERIOD, &[node(RELW), word("werkweek")], en::b_workweek),
     rr("period_rest_of_week", PERIOD, &[word("rest"), word("van"), word("de"), word("week")], |_, c| {
