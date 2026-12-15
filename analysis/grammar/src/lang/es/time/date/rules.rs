@@ -114,8 +114,8 @@ pub(crate) static RULES: &[Rule] = &[
     rr("wd_semana_rel_dash", WD, &[node(ART), word("semana"), node(RELW), word("-"), node(WEEKDAY)], |v, c| {
         b_week_wd(&v[1..], c)
     }),
-    rr("dom_el_dia", DOM, &[word("el"), word("dia"), node(MDAY)], en::b_dom),
-    rr("dom_del_dia", DOM, &[word("del"), word("dia"), node(MDAY)], en::b_dom),
+    rr("dom_el_dia", DOM, &[word("el"), word("dia"), node(MDAY)], b_dom_the_day),
+    rr("dom_del_dia", DOM, &[word("del"), word("dia"), node(MDAY)], b_dom_the_day),
     rr("dom_ordinal", DOM, &[node(MDAY)], b_dom_ordinal),
     // Months.
     rr("monthd_month", MONTHD, &[node(MONTH)], en::b_month),
@@ -153,6 +153,7 @@ pub(crate) static RULES: &[Rule] = &[
     rr("period_weekend", PERIOD, &[node(UNIT)], en::b_weekend),
     rr("period_el_weekend", PERIOD, &[word("el"), node(UNIT)], en::b_weekend),
     rr("period_the_unit", PERIOD, &[node(UNIT)], b_period_the),
+    rr("period_the_unit_de_hoy", PERIOD, &[node(UNIT), word("de"), word("hoy")], b_period_the_of_today),
     rr("period_same", PERIOD, &[word("mismo"), node(UNIT)], en::b_undefined),
     rr(
         "period_weekend_de_hol",
