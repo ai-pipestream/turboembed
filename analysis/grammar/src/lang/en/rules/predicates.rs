@@ -213,6 +213,19 @@ pub(in crate::lang) fn network_generation(v: &Value, ctx: &Ctx<'_>) -> bool {
         && !ctx.after().is_some_and(|a| sign(a) || hyphen_sign(a))
 }
 
+/// Whether the word for metric, `metrica` or the language's `plural` (es
+/// and pt `metricas`, it `metriche`), follows the match, past a glued
+/// period: the capital `T` of `5 T. métrica` is the tonne, not a trillion.
+/// Each language passes only its own plural, because its unit grammar reads
+/// a tonne only before that one.
+pub(in crate::lang) fn before_metric(ctx: &Ctx<'_>, plural: &str) -> bool {
+    let mut next = ctx.end;
+    if next < ctx.lexed.len() && ctx.is_punct(next, '.') && ctx.lexeme(next).start == ctx.lexeme(next - 1).end {
+        next += 1;
+    }
+    next < ctx.lexed.len() && ["metrica", plural].contains(&ctx.word(next))
+}
+
 /// Whether a word follows the match that multiplies the number before it
 /// but could not multiply a sum ending in a part below `grain`. A sum
 /// that stops there would take that number from its multiplier: in `3

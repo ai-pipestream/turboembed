@@ -200,6 +200,15 @@ pub(super) fn b_billions(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     b_suffix(v, 9)
 }
 
+/// A capital `T` after digits is a trillion, except the tonne of `5 T.
+/// métrica`.
+pub(super) fn b_trillions(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    if en::before_metric(ctx, "metricas") {
+        return None;
+    }
+    b_suffix(v, 12)
+}
+
 pub(super) fn b_neg_word(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     if !menos_opens(ctx) {
         return None;

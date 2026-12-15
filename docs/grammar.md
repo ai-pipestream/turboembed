@@ -434,6 +434,16 @@ where they choose a reading:
   written before it with no joining word is its own mention and keeps
   its filter (`2 days 1.5 months after today` keeps `2 days`, `less
   than 3 kg 1.5 months after today` keeps `less than 3 kg`).
+- A mixed number or written fraction (`1 1/2 months`, `1/2 day`,
+  `1½ months`, `1 and a half months`, `1 y medio meses`) follows the
+  same rules as a decimal length. The query keeps a leading fraction
+  with its unit, so `½ hours ago` reads as `0.5 hours ago`. When the
+  grammar cannot move the day or the reference time by that amount,
+  the phrase stays free text. For example, `½ months from now` sets
+  no lower limit. The query also drops a time or quantity read from
+  part of the amount, such as `2 months ago` in `1 1/2 months ago` or
+  `3 hours` in `1 1/3 hours ago`. Neither a zero denominator (`1 1/0`)
+  nor an improper fraction after a whole number (`1 3/2`) gives a length.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
@@ -511,7 +521,14 @@ where they choose a reading:
   and ISO weeks from Monday, `from last week to next week` runs from
   2026-07-06 up to 2026-07-27 (Monday 07-06 through Sunday 07-26),
   `from july 1 to next week` ends on 07-27 and `from today to next month`
-  ends on 2026-09-01. As an open upper bound in a query, `until`, `till`,
+  ends on 2026-09-01. An upper period that already holds the start ends
+  the range with it, as its end edge would (`from today to the end of
+  this week`): `from today to this week` runs from 07-14 up to 07-20,
+  `from july 20 to Q3` up to 10-01, and `desde hoy hasta el próximo fin
+  de semana` up to 07-27. A period that ends by the start (`from today
+  to last week`) gives no range. Only the query reads this; the document
+  grammars keep their readings, and with no reference date nothing holds
+  the start. As an open upper bound in a query, `until`, `till`,
   `hasta` and `tot` before such a period include it too: `until next
   week`, `hasta la próxima semana` and `tot volgende week` end before
   07-27, and `until tomorrow` before 07-16. A lower bound stays at the
@@ -541,7 +558,11 @@ where they choose a reading:
   before it starts names nothing, as `from tomorrow to yesterday` does.
   A move in hours, minutes or seconds is no day bound. In a Spanish
   query, a cue after `<número> <unidad>` moves that duration, so it does
-  not split a range before it the way a cue after a day range does.
+  not split a range before it the way a cue after a day range does. The
+  number can carry a half (`1 y media semanas después de hoy` reads as
+  `1,5 semanas después de hoy`), and an hour length can be a half or
+  end in one (`media hora`, `1 y media horas`, `1 hora y media después
+  de las 3`).
 - A counted range of whole days, weeks, months or years moved forward
   from a day runs from the day the lower count lands on to the end of
   the day the upper count lands on: `3 to 5 days from today`, `between 3

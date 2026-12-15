@@ -35,7 +35,7 @@ pub static RULES: &[Rule] = &[
     r("num_suffix_m", NUM, 0, &[node(NUMERAL), crate::engine::exact("M")], |v, _| b_suffix(v, 6)),
     r("num_suffix_mm", NUM, 0, &[node(NUMERAL), crate::engine::exact("MM")], |v, _| b_suffix(v, 6)),
     r("num_suffix_g", NUM, 0, &[node(NUMERAL), crate::engine::exact("G")], b_billions),
-    r("num_suffix_t", NUM, 0, &[node(NUMERAL), crate::engine::exact("T")], |v, _| b_suffix(v, 12)),
+    r("num_suffix_t", NUM, 0, &[node(NUMERAL), crate::engine::exact("T")], b_trillions),
     r("num_neg_word", NUM, 0, &[node(NEG_WORD), node_if(NUM, non_negative)], b_neg_word),
     r("num_neg_sign", NUM, 0, &[word("-"), node_if(NUM, en_digits_non_negative)], en::b_neg_sign),
     r("num_neg_minus_sign", NUM, 0, &[word("\u{2212}"), node_if(NUM, en_digits_non_negative)], en::b_neg_sign),

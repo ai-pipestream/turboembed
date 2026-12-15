@@ -193,18 +193,6 @@ fn sum(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
 fn large(v: &Value) -> bool {
     v.num().is_some_and(|n| n.grain >= 2)
 }
-/// A capital `T` before the word for metric, glued period or not, is the
-/// tonne of `5 T. metrica`, not a trillion.
-fn trillions(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
-    let mut next = ctx.end;
-    if next < ctx.lexed.len() && ctx.is_punct(next, '.') && ctx.lexeme(next).start == ctx.lexeme(next - 1).end {
-        next += 1;
-    }
-    if next < ctx.lexed.len() && matches!(ctx.word(next), "metrica" | "metriche") {
-        return None;
-    }
-    en::suffix(v, 12)
-}
 pub(super) const RULES: &[Rule] = &[
     r("it_num_word", &[node(WORD)], word_number),
     r("it_num_digits", &[node(NUMERAL)], en::b_same),
@@ -214,7 +202,7 @@ pub(super) const RULES: &[Rule] = &[
     r("it_num_suffix_k", &[node(NUMERAL), word("k")], |v, _| en::suffix(v, 3)),
     r("it_num_suffix_m", &[node(NUMERAL), exact("M")], |v, _| en::suffix(v, 6)),
     r("it_num_suffix_g", &[node(NUMERAL), exact("G")], en::billions),
-    r("it_num_suffix_t", &[node(NUMERAL), exact("T")], trillions),
+    r("it_num_suffix_t", &[node(NUMERAL), exact("T")], |v, ctx| en::trillions(v, ctx, "metriche")),
     r("it_num_thousand", &[word("mille")], |_, _| {
         Some(Value::Num(Num { value: Dec::from_i64(1000), kind: NumKind::Integer, grain: 3, flags: flag::SPELLED }))
     }),
