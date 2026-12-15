@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use turbo_zoo::{
-    Acceptances, Artifact, Blobs, File, Index, Licence, Policy, Requirement, Sha256, Sha512, Sources, Transport, Url,
-    UserId, Zoo, ZooError,
+    Acceptances, Artifact, Blobs, File, Index, Keep, Licence, Policy, Requirement, Sha256, Sha512, Sources, Transport,
+    Url, UserId, Zoo, ZooError,
 };
 
 const TEXT: &[u8] = b"hello hello hello\n";
@@ -288,6 +288,29 @@ fn the_keeping_store_neither_serves_nor_keeps_a_local_only_file() {
         .then("origin", Always(NC.to_vec(), AtomicUsize::new(0)));
     assert_eq!(fresh.get_file(a, f).unwrap(), NC);
     assert!(!Blobs::new(&empty.0).path(&f.sha256).exists(), "no copy of a local-only file");
+    assert!(fresh.keeper(turbo_zoo::LicenceClass::Permissive).is_some());
+    assert!(fresh.keeper(turbo_zoo::LicenceClass::ShareAlike).is_some());
+    assert!(fresh.keeper(turbo_zoo::LicenceClass::LocalOnly).is_none());
+    assert!(fresh.keeper(turbo_zoo::LicenceClass::Refused).is_none());
+    assert!(Sources::new().then("store", Blobs::new(&empty.0)).keeper(turbo_zoo::LicenceClass::Permissive).is_none());
+}
+
+/// As a store, a missing blob (no store yet, or no file) is a miss; an
+/// entry that is there but not a plain file is an error naming it.
+#[test]
+fn a_store_tells_a_missing_blob_from_an_entry_that_is_not_one() {
+    let store = Dir::new("keep-miss");
+    let blobs = Blobs::new(&store.0);
+    let sha = Sha256::of(TEXT);
+    assert_eq!(Keep::get_blob(&blobs, &sha, 64), Ok(None), "no store yet");
+    blobs.put(SA).unwrap();
+    assert_eq!(Keep::get_blob(&blobs, &sha, 64), Ok(None), "no such blob");
+    fs::create_dir(blobs.path(&sha)).unwrap();
+    let e = Keep::get_blob(&blobs, &sha, 64).unwrap_err();
+    assert!(e.contains(&sha.to_string()) && e.contains("not a plain file"), "{e}");
+    fs::remove_dir(blobs.path(&sha)).unwrap();
+    blobs.put(TEXT).unwrap();
+    assert_eq!(Keep::get_blob(&blobs, &sha, 64), Ok(Some(TEXT.to_vec())));
 }
 
 #[cfg(unix)]

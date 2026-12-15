@@ -2,9 +2,17 @@
 //! trillion, not metres, grams or tonnes, in every unit grammar that has
 //! those symbols; the lowercase symbols keep their units.
 
-use turbo_grammar::{DUTCH_UNITS, ENGLISH_UNITS, Grammar, Output, Parser, SPANISH_UNITS, Value};
+use turbo_grammar::{
+    DUTCH_UNITS, ENGLISH_UNITS, Grammar, ITALIAN_UNITS, Output, PORTUGUESE_UNITS, Parser, SPANISH_UNITS, Value,
+};
 
-const GRAMMARS: [(&str, &dyn Grammar); 3] = [("en", &ENGLISH_UNITS), ("es", &SPANISH_UNITS), ("nl", &DUTCH_UNITS)];
+const GRAMMARS: [(&str, &dyn Grammar); 5] = [
+    ("en", &ENGLISH_UNITS),
+    ("es", &SPANISH_UNITS),
+    ("nl", &DUTCH_UNITS),
+    ("it", &ITALIAN_UNITS),
+    ("pt", &PORTUGUESE_UNITS),
+];
 
 /// Each selected mention of `output` as `span = value symbol`, or `span = value` for a number.
 fn found(grammar: &'static dyn Grammar, text: &str, output: Output) -> Vec<String> {
@@ -69,4 +77,27 @@ fn a_capital_m_before_a_currency_is_millions_of_it() {
     assert_eq!(found(&SPANISH_UNITS, "5 M de habitantes", Output::Quantity), Vec::<String>::new());
     assert_eq!(found(&DUTCH_UNITS, "5 mln euro", Output::Quantity), ["5 mln euro = 5000000 EUR"]);
     assert_eq!(found(&DUTCH_UNITS, "5 M inwoners", Output::Quantity), Vec::<String>::new());
+}
+
+#[test]
+fn a_capital_t_before_metric_is_a_tonne() {
+    let grammars: [(&str, &dyn Grammar, &str); 3] =
+        [("es", &SPANISH_UNITS, "métricas"), ("it", &ITALIAN_UNITS, "metriche"), ("pt", &PORTUGUESE_UNITS, "métricas")];
+    for (lang, grammar, plural) in grammars {
+        for text in ["5 T. métrica", "5 T. metrica", "5 T.métrica", "5 T métrica", "5 T metrica", "5 t. métrica"] {
+            assert_eq!(found(grammar, text, Output::Quantity), [format!("{text} = 5 t")], "{lang}: {text}");
+        }
+        for text in [format!("5 T. {plural}"), format!("5 T {plural}")] {
+            assert_eq!(found(grammar, &text, Output::Quantity), [format!("{text} = 5 t")], "{lang}: {text}");
+        }
+    }
+}
+
+#[test]
+fn a_capital_t_before_metric_is_no_trillion() {
+    for (lang, grammar) in [("it", &ITALIAN_UNITS as &dyn Grammar), ("pt", &PORTUGUESE_UNITS)] {
+        for text in ["5 T. metrica", "5 T metrica", "5 T.metrica"] {
+            assert_eq!(found(grammar, text, Output::Number), ["5 = 5"], "{lang}: {text}");
+        }
+    }
 }

@@ -6,7 +6,7 @@
 
 use turbo_analysis_layers::{Portion, Relation, TimeGrain};
 
-use crate::engine::{Build, Ctx, Item, Node, Rule, node, opt_glued_word, opt_word, word};
+use crate::engine::{Build, Ctx, Item, Rule, node, opt_glued_word, opt_word, word};
 use crate::lang::en::time::date::unit_grain;
 use crate::lang::en::time::range::{self as en, signed_bound};
 use crate::lang::en::time::{date_of, r, tval};
@@ -19,66 +19,17 @@ use super::{
 };
 
 mod hour_bounds;
+mod invalid_iso;
 
 pub(super) use hour_bounds::both_hour_bounds;
 use hour_bounds::{b_hour_bound, b_lrange, b_trange, unit_follows};
+pub(super) use invalid_iso::cued_invalid_iso;
 
-/// Whether a promoting cue fronts a range over a fully invalid ISO
-/// date: an approximate cue (`cerca de`, `alrededor de`) or a
-/// since/start cue (`desde`, `a partir de`), reached through the
-/// articles and `de`/`del`. The date never resolves, and keeping the
-/// coarser fallback would match a whole year. A valid date, a partial
-/// date, and a lenient day the calendar rolls (`2026-02-30`, a
-/// day-grain point) are not this shape.
-pub(super) fn cued_invalid_iso(ctx: &Ctx<'_>, node: &Node) -> bool {
-    let mut at = ctx.start;
-    let cue = loop {
-        if at == 0 {
-            break false;
-        }
-        let word = ctx.word(at - 1);
-        if word.eq_ignore_ascii_case("de")
-            || word.eq_ignore_ascii_case("del")
-            || word.eq_ignore_ascii_case("la")
-            || word.eq_ignore_ascii_case("las")
-            || word.eq_ignore_ascii_case("el")
-            || word.eq_ignore_ascii_case("los")
-            || word.eq_ignore_ascii_case("lo")
-        {
-            at -= 1;
-            continue;
-        }
-        break word.eq_ignore_ascii_case("cerca")
-            || word.eq_ignore_ascii_case("alrededor")
-            || word.eq_ignore_ascii_case("desde")
-            || (word.eq_ignore_ascii_case("partir") && at >= 2 && ctx.word(at - 2).eq_ignore_ascii_case("a"));
-    };
-    let relational = ctx.word(ctx.start).eq_ignore_ascii_case("desde")
-        || (ctx.start >= 2
-            && ctx.word(ctx.start - 1).eq_ignore_ascii_case("partir")
-            && ctx.word(ctx.start - 2).eq_ignore_ascii_case("a"));
-    if !cue && !relational {
-        return false;
-    }
-    if !matches!(tval(ctx, &node.value), Some(TimeValue::Range { .. })) {
-        return false;
-    }
-    let mut tail = String::new();
-    for i in (ctx.start..ctx.end).rev() {
-        let word = ctx.word(i);
-        if word.is_empty() || !word.bytes().all(|b| b.is_ascii_digit() || b == b'-') {
-            break;
-        }
-        tail.insert_str(0, word);
-    }
-    let mut fields = tail.split('-');
-    let full = matches!(
-        (fields.next(), fields.next(), fields.next(), fields.next()),
-        (Some(y), Some(m), Some(d), None)
-            if y.len() == 4 && y.bytes().chain(m.bytes()).chain(d.bytes()).all(|b| b.is_ascii_digit())
-    );
-    full && turbo_analysis_layers::Date::parse(&tail).is_none()
-}
+mod counted;
+use counted::{
+    COUNTS_A_PARTIR, COUNTS_DESPUES, DE_COUNTS_A_PARTIR, DE_COUNTS_DESPUES, ENTRE_COUNTS_A_PARTIR,
+    ENTRE_COUNTS_DESPUES, counts, entre_counts,
+};
 
 fn b_approx(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
@@ -100,8 +51,15 @@ fn b_date_moded(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// The children with the connector and articles left out: the values
-/// that are time readings.
+/// that are time readings. Of the connectors only `hasta` may take the
+/// optional `el` before the second day (`del 1 hasta el 3 de julio`, not
+/// `a el`, `al el`, `- el` or `~ el`). An `el` after any other word is
+/// the rule's own to place.
 fn days_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let after_other_connector = |i: usize| c.word(i) == "el" && matches!(c.word(i - 1), "a" | "al" | "-" | "~");
+    if v.len() == 5 && (c.start + 1..c.end).any(after_other_connector) {
+        return None;
+    }
     // MDAY, TO, MDAY, DE, DPOINT or MDAY, MDAY, DE, DPOINT.
     let first = v[0];
     let month = *v.last()?;
@@ -249,16 +207,55 @@ static BEFORE_STARTING: &[Rule] = &[
     // Date ranges.
     rr("range", RANGE, &[node(DPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_de", RANGE, &[word("de"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
+    rr("range_del", RANGE, &[word("del"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_desde", RANGE, &[word("desde"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
+    // `a partir de` opens a range as `desde` does: `a partir de hoy hasta el
+    // viernes`.
+    rr(
+        "range_a_partir",
+        RANGE,
+        &[word("a"), word("partir"), node(DE), node(ADPOINT), node(TO), node(ADPOINT)],
+        |v, c| b_range(&v[1..], c),
+    ),
     rr("range_entre", RANGE, &[word("entre"), node(ADPOINT), word("y"), node(ADPOINT)], b_range),
     rr("range_entre_to", RANGE, &[word("entre"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
-    rr("range_days_of", RANGE, &[node(MDAY), node(TO), node(MDAY), node(DE), node(DPOINT)], days_of),
-    rr("range_de_days_of", RANGE, &[word("de"), node(MDAY), node(TO), node(MDAY), node(DE), node(DPOINT)], days_of),
+    // The second day may take its article after the connector: `del 1
+    // hasta el 3 de julio`.
+    rr("range_days_of", RANGE, &[node(MDAY), node(TO), opt_word("el"), node(MDAY), node(DE), node(DPOINT)], days_of),
+    rr(
+        "range_de_days_of",
+        RANGE,
+        &[word("de"), node(MDAY), node(TO), opt_word("el"), node(MDAY), node(DE), node(DPOINT)],
+        days_of,
+    ),
+    rr(
+        "range_del_days_of",
+        RANGE,
+        &[word("del"), node(MDAY), node(TO), opt_word("el"), node(MDAY), node(DE), node(DPOINT)],
+        days_of,
+    ),
     rr(
         "range_desde_days_of",
         RANGE,
-        &[word("desde"), node(MDAY), node(TO), node(MDAY), node(DE), node(DPOINT)],
+        &[word("desde"), node(MDAY), node(TO), opt_word("el"), node(MDAY), node(DE), node(DPOINT)],
         days_of,
+    ),
+    // `a partir del 1 al 3 de julio` opens a day range as `desde` does.
+    rr(
+        "range_a_partir_days_of",
+        RANGE,
+        &[
+            word("a"),
+            word("partir"),
+            node(DE),
+            node(MDAY),
+            node(TO),
+            opt_word("el"),
+            node(MDAY),
+            node(DE),
+            node(DPOINT),
+        ],
+        |v, c| days_of(&v[1..], c),
     ),
     rr(
         "range_entre_days_of",
@@ -273,6 +270,13 @@ static BEFORE_STARTING: &[Rule] = &[
         &[node(MONTH), node(MDAY), node(TO), node(MDAY), opt_word(","), node(YEAR)],
         en::b_month_days,
     ),
+    // A counted move: `de 3 a 5 días después de hoy`.
+    rr("range_counts_despues", RANGE, COUNTS_DESPUES, counts),
+    rr("range_de_counts_despues", RANGE, DE_COUNTS_DESPUES, counts),
+    rr("range_counts_a_partir", RANGE, COUNTS_A_PARTIR, counts),
+    rr("range_de_counts_a_partir", RANGE, DE_COUNTS_A_PARTIR, counts),
+    rr("range_entre_counts_despues", RANGE, ENTRE_COUNTS_DESPUES, entre_counts),
+    rr("range_entre_counts_a_partir", RANGE, ENTRE_COUNTS_A_PARTIR, entre_counts),
     // Clock ranges.
     rr("trange", TRANGE, &[node(TPOINT), node(TO), node(ATPOINT)], b_trange),
     rr("trange_de", TRANGE, &[word("de"), node(ATPOINT), node(TO), node(ATPOINT)], b_trange),
