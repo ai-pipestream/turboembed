@@ -10,7 +10,7 @@ use crate::time::duration::MILLI;
 use crate::value::Value;
 
 use super::super::{NUM, VULGAR};
-use super::{AMOUNT, DUR, PLURAL, UNIT};
+use super::{AMOUNT, DUR, PLURAL, SHIFT_LENGTH, UNIT};
 
 fn b_business_day(_: &[Value], _: &Ctx<'_>) -> Option<Value> {
     term_value(en_lexicon::unit(en_lexicon::BUSINESS_DAY, 1), 0)
@@ -88,6 +88,16 @@ pub(super) static RULES: &[Rule] = &[
     rr("dur_otra", DUR, &[word("otra"), node(UNIT)], en::b_dur_one),
     rr("dur_entero", DUR, &[node(DUR), word("entero")], |v, _| Some(v[0])),
     rr("dur_entera", DUR, &[node(DUR), word("entera")], |v, _| Some(v[0])),
+    rr("shift_length", SHIFT_LENGTH, &[node(DUR)], en::b_shift_length),
+    rr("shift_more", SHIFT_LENGTH, &[word("mas"), word("de"), node(SHIFT_LENGTH)], en::b_more),
+    rr("shift_less", SHIFT_LENGTH, &[word("menos"), word("de"), node(SHIFT_LENGTH)], en::b_less),
+    rr("shift_zero", SHIFT_LENGTH, &[node(NUM), node(UNIT)], en::b_zero_shift),
+    rr(
+        "shift_sum",
+        SHIFT_LENGTH,
+        &[node(SHIFT_LENGTH), opt_word(","), opt_word("y"), node(SHIFT_LENGTH)],
+        en::b_dur_sum,
+    ),
     rr("dur_sum", DUR, &[node(DUR), opt_word(","), opt_word("y"), node(DUR)], en::b_dur_sum),
     rr("dur_and_half", DUR, &[node(DUR), word("y"), word("media")], b_dur_and_half),
     rr("dur_and_half_m", DUR, &[node(DUR), word("y"), word("medio")], b_dur_and_half),
