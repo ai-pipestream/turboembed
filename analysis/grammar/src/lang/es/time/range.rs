@@ -209,6 +209,14 @@ static BEFORE_STARTING: &[Rule] = &[
     rr("range_de", RANGE, &[word("de"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_del", RANGE, &[word("del"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_desde", RANGE, &[word("desde"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
+    // `a partir de` opens a range as `desde` does: `a partir de hoy hasta el
+    // viernes`.
+    rr(
+        "range_a_partir",
+        RANGE,
+        &[word("a"), word("partir"), node(DE), node(ADPOINT), node(TO), node(ADPOINT)],
+        |v, c| b_range(&v[1..], c),
+    ),
     rr("range_entre", RANGE, &[word("entre"), node(ADPOINT), word("y"), node(ADPOINT)], b_range),
     rr("range_entre_to", RANGE, &[word("entre"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     // The second day may take its article after the connector: `del 1
@@ -231,6 +239,23 @@ static BEFORE_STARTING: &[Rule] = &[
         RANGE,
         &[word("desde"), node(MDAY), node(TO), opt_word("el"), node(MDAY), node(DE), node(DPOINT)],
         days_of,
+    ),
+    // `a partir del 1 al 3 de julio` opens a day range as `desde` does.
+    rr(
+        "range_a_partir_days_of",
+        RANGE,
+        &[
+            word("a"),
+            word("partir"),
+            node(DE),
+            node(MDAY),
+            node(TO),
+            opt_word("el"),
+            node(MDAY),
+            node(DE),
+            node(DPOINT),
+        ],
+        |v, c| days_of(&v[1..], c),
     ),
     rr(
         "range_entre_days_of",
