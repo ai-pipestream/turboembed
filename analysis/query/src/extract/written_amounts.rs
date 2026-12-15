@@ -1,9 +1,9 @@
 //! The written amount of a length just before its unit, read on the
-//! source words and the text between them: `3`, `1.5`, `0,001`, a
-//! fraction `1/2`, a mixed number `1 1/2`, a vulgar fraction `½` or
-//! `1½`, `1 and a half` and `1 y medio`. The word spans skip the slash
-//! and the vulgar fraction, so they are read from the text between two
-//! words.
+//! source words and the text between them: `3`, `1.5`, `0,001`, an
+//! article (`a`, `an`), a fraction `1/2`, a mixed number `1 1/2`, a
+//! vulgar fraction `½` or `1½`, `1 and a half` and `1 y medio`. The
+//! word spans skip the slash and the vulgar fraction, so they are read
+//! from the text between two words.
 //!
 //! A time or quantity filter that starts inside such an amount reads only its
 //! last part as the length: `2 months ago` in `1 1/2 months ago`, `3/2
@@ -109,6 +109,9 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
         let y = p.checked_sub(1).filter(|&y| is(y, |w| w == "y") && is_space(gap(y, p)))?;
         let first = whole_before(y)?;
         return Some(Amount { start: toks[first].start, first, fraction: true });
+    }
+    if is(p, |w| matches!(w, "a" | "an")) {
+        return Some(plain);
     }
     is_number(word(p)).then_some(plain)
 }

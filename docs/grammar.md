@@ -437,6 +437,12 @@ where they choose a reading:
   part of the amount, such as `2 months ago` in `1 1/2 months ago` or
   `3 hours` in `1 1/3 hours ago`. Neither a zero denominator (`1 1/0`)
   nor an improper fraction after a whole number (`1 3/2`) gives a length.
+- A day-unit length with a half after its unit before `ago` or `geleden`
+  (`1 week and a half ago`, `1 week en een half geleden`, `1 week y
+  media ago`) reads as its decimal twin (`1.5 weeks ago`, `1,5 weken
+  geleden`): the grammar moves neither a day nor the reference time by
+  it, so the whole phrase stays free text, with no duration or quantity
+  read from the length before the half and no month read from `ago`.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a

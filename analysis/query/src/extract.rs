@@ -235,6 +235,7 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
     }
     let mut filters = select_non_overlapping(candidates);
     written_amounts::drop_cut_amounts(doc, &mut filters);
+    refused_shifts::drop_tailed_quantities(doc, &mut filters);
     filters
 }
 
