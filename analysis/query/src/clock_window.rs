@@ -5,9 +5,11 @@
 //! window's start, and a window is split before a relation cue so a day
 //! range and its cue each keep their own filter.
 
+mod anchor;
 mod tail;
 
-use crate::lang_model::{is_despues, is_es_number_word, with_lowercase};
+use crate::lang_model::{is_despues, is_es_business_day_qualifier, is_es_number_word, with_lowercase};
+use anchor::{is_es_day_picker, is_es_holiday, iso_date_at};
 pub(crate) use tail::{extend_clock_tail, finish_head};
 
 fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a str {
@@ -359,7 +361,10 @@ pub(crate) fn split_before_cues(
     // `después de 3:30 pm`) or a bare period (`después de julio`,
     // `después de 2026`) keeps the cut, so the day range and the cue each
     // get their own filter instead of two overlapping spans.
-    let moves_duration = |lo: usize, k: usize, hi: usize| {
+    let moves_duration = |lo: usize, cue: usize, hi: usize| {
+        // A working-day unit ends in its qualifier: `5 días hábiles`.
+        let working = cue >= lo + 2 && is_es_business_day_qualifier(token(cue - 2), token(cue - 1));
+        let k = if working { cue - 1 } else { cue };
         if !(spanish
             && k >= lo + 2
             && (token(k - 2).bytes().any(|b| b.is_ascii_digit())
@@ -374,12 +379,18 @@ pub(crate) fn split_before_cues(
             return false;
         }
         // The object follows the cue and its `de`/`a` particle; a plain
-        // `el` before a weekday or a day number is not the object itself.
-        let mut o = if is(k, &["a"]) { k + 2 } else { k + 1 };
+        // `el` before a weekday or a day number is not the object itself,
+        // nor is `la` before a holiday (`de la navidad`; `de la 1` is a
+        // clock and `de la mañana` a part of the day), nor the word that
+        // picks which weekday it is (`del próximo lunes`).
+        let mut o = if is(cue, &["a"]) { cue + 2 } else { cue + 1 };
         if o < hi && is(o, &["de", "del", "a", "al"]) {
             o += 1;
         }
-        if o < hi && is(o, &["el"]) {
+        if o < hi && (is(o, &["el"]) || is(o, &["la"]) && o + 1 < hi && with_lowercase(token(o + 1), is_es_holiday)) {
+            o += 1;
+        }
+        if o + 1 < hi && with_lowercase(token(o), is_es_day_picker) && with_lowercase(token(o + 1), is_es_weekday) {
             o += 1;
         }
         // A digit object anchors a moved day only as a genuine day number:
@@ -409,12 +420,13 @@ pub(crate) fn split_before_cues(
                     || w == "pasado" && o + 1 < hi && is(o + 1, &["mañana"])
                     // A holiday anchors the move like a day (`después de
                     // navidad`), the words the grammar holds as holidays.
-                    || matches!(w, "navidad" | "nochebuena" | "nochevieja" | "pascua" | "halloween")
+                    || is_es_holiday(w)
                     || crate::lang_model::is_es_month(w, false)
                         && o + 1 < hi
                         && (token(o + 1).bytes().any(|b| b.is_ascii_digit())
                             || with_lowercase(token(o + 1), crate::lang_model::is_es_day_number))
-            }) || digit_day_anchor(o))
+            }) || digit_day_anchor(o)
+                || iso_date_at(text, starts, ends, o, hi))
     };
     let triggers = |lo: usize, hi: usize| {
         let first = (lo..hi).find(|&x| is_trig[x]).unwrap_or(lo);

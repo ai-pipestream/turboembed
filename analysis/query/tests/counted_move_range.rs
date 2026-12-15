@@ -119,3 +119,84 @@ fn words_around_the_range_stay_free_text() {
         }
     }
 }
+
+/// The move is still one range when the unit is working days (`días
+/// hábiles`), when a word picks the weekday it starts from (`del próximo
+/// lunes`), when that day is a date in figures, and when a holiday has
+/// its article. Three working days on from Tuesday 2026-07-14 is Friday
+/// 2026-07-17 and five is Tuesday 2026-07-21; the next Monday is
+/// 2026-07-20.
+#[test]
+fn a_counted_move_in_working_days_or_from_a_picked_day_is_one_range() {
+    check(&[
+        ("de 3 a 5 días hábiles después de hoy", "2026-07-17", "2026-07-22"),
+        ("de 3 a 5 días hábiles a partir de hoy", "2026-07-17", "2026-07-22"),
+        ("entre 3 y 5 días hábiles después de hoy", "2026-07-17", "2026-07-22"),
+        ("de 3 a 5 días laborables después de hoy", "2026-07-17", "2026-07-22"),
+        ("de 3 a 5 días laborales después de hoy", "2026-07-17", "2026-07-22"),
+        ("de 3 a 5 dias habiles despues de hoy", "2026-07-17", "2026-07-22"),
+        ("de 3 a 5 días ha\u{301}biles después de hoy", "2026-07-17", "2026-07-22"),
+        ("DE 3 A 5 DÍAS HÁBILES DESPUÉS DE HOY", "2026-07-17", "2026-07-22"),
+        ("de 3 a 5 días después del próximo lunes", "2026-07-23", "2026-07-26"),
+        ("de 3 a 5 días después del proximo lunes", "2026-07-23", "2026-07-26"),
+        ("de 3 a 5 días después del siguiente lunes", "2026-07-23", "2026-07-26"),
+        ("de 3 a 5 días después de este viernes", "2026-07-20", "2026-07-23"),
+        ("de 3 a 5 días después del pasado lunes", "2026-07-09", "2026-07-12"),
+        ("de 3 a 5 semanas después del próximo lunes", "2026-08-10", "2026-08-25"),
+        ("de 3 a 5 días hábiles después del próximo lunes", "2026-07-23", "2026-07-28"),
+        ("de 3 a 5 días después de 2026-07-20", "2026-07-23", "2026-07-26"),
+        ("de 3 a 5 días después del 2026-07-20", "2026-07-23", "2026-07-26"),
+        ("de 3 a 5 días después de 2026-7-5", "2026-07-08", "2026-07-11"),
+        ("de 3 a 5 días después de 2026/07/20", "2026-07-23", "2026-07-26"),
+        ("de 3 a 5 días después de 2026-07/20", "2026-07-23", "2026-07-26"),
+        ("de 3 a 5 días hábiles después de 2026-07-20", "2026-07-23", "2026-07-28"),
+        ("de 3 a 5 días después de la navidad", "2026-12-28", "2026-12-31"),
+        ("de 3 a 5 días después de la nochebuena", "2026-12-27", "2026-12-30"),
+        ("de 3 a 5 días después de la nochevieja", "2027-01-03", "2027-01-06"),
+        ("de 3 a 5 días después de la pascua", "2027-03-31", "2027-04-03"),
+        // The single move from a day to its moved day reads the same words.
+        ("de hoy a 9 días hábiles a partir de hoy", "2026-07-14", "2026-07-28"),
+        ("de hoy a 9 días laborables a partir de hoy", "2026-07-14", "2026-07-28"),
+        ("de hoy a 1 día hábil a partir de hoy", "2026-07-14", "2026-07-16"),
+        ("de hoy a 1 dia habil a partir de hoy", "2026-07-14", "2026-07-16"),
+        ("de hoy a 1 día ha\u{301}bil a partir de hoy", "2026-07-14", "2026-07-16"),
+        ("de hoy a 1 día laborable a partir de hoy", "2026-07-14", "2026-07-16"),
+        ("de hoy a 1 día laboral a partir de hoy", "2026-07-14", "2026-07-16"),
+        ("de hoy a 9 días a partir del próximo lunes", "2026-07-14", "2026-07-30"),
+        ("de hoy a 9 días a partir de 2026-07-20", "2026-07-14", "2026-07-30"),
+        ("de hoy a 9 días a partir de 2026/07/20", "2026-07-14", "2026-07-30"),
+    ]);
+}
+
+/// The counts and the cue stay two filters where the cue's object is no
+/// day: a clock, a part of a day, a period, a week, a holiday or a date a
+/// word picks, figures that name no date, and hours, which have no
+/// working-day form.
+#[test]
+fn a_count_before_a_cue_with_no_day_stays_cut_from_it() {
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, want) in [
+            ("de 3 a 5 días hábiles después de las 3", &["5 días hábiles", "después de las 3"][..]),
+            ("de 3 a 5 días después de la 1", &["5 días", "después de la 1"]),
+            ("de 3 a 5 días después de la mañana del lunes", &["5 días", "después de la mañana del lunes"]),
+            ("de 3 a 5 días después del próximo mes", &["5 días", "después del próximo mes"]),
+            ("de 3 a 5 días después del próximo 20 de julio", &["5 días", "20 de julio"]),
+            ("de 3 a 5 días después de este mes", &["5 días", "después de este mes"]),
+            ("de 3 a 5 días después de la próxima semana", &["5 días", "después de la próxima semana"]),
+            ("de 3 a 5 días después de la próxima navidad", &["5 días", "navidad"]),
+            ("de 3 a 5 días después de 2026-13-45", &["5 días"]),
+            ("de 3 a 5 días después de 2026-02-30", &["5 días"]),
+            ("de 3 a 5 días después de 126-07-20", &["5 días"]),
+            ("de 3 a 5 días después de 2026-007-20", &["5 días"]),
+            ("de 3 a 5 días después de 2026-07-020", &["5 días"]),
+            ("de 3 a 5 días después de 2026 07/20", &["5 días", "después de 2026"]),
+            ("de 3 a 5 días después de 2026-07 20", &["5 días", "después de 2026-07"]),
+            ("de 3 a 5 horas hábiles después de hoy", &["5 horas", "después de hoy"]),
+        ] {
+            let (rows, _) = rows(&analyzer, query);
+            let got: Vec<&str> = rows.iter().map(|row| row.0.as_str()).collect();
+            assert_eq!(got, want, "{language} {query:?}");
+        }
+    }
+}
