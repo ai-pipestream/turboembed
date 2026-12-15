@@ -146,8 +146,8 @@ pub(super) fn split_range(parser: &Parser, id: u32, reserved_end: u32) -> Option
     }
     let chart = parser.chart();
     let lex = &parser.lexed().lexemes;
-    let part = |node: u32, end: u32, point| Mention {
-        start: lex[chart.nodes[node as usize].start as usize].start,
+    let part = |from: u32, node: u32, end: u32, point| Mention {
+        start: lex[chart.nodes[from as usize].start as usize].start,
         end,
         node,
         value: parser.times().intern(TimeValue::point(point)),
@@ -155,7 +155,9 @@ pub(super) fn split_range(parser: &Parser, id: u32, reserved_end: u32) -> Option
     let byte_end = |i: u32| lex[chart.nodes[i as usize].end as usize - 1].end;
     // A failed endpoint must mask any nested clock in other time layers.
     let until = if impossible(end.date) { reserved_end } else { byte_end(id) };
-    Some([part(first, byte_end(first), start), part(second, until, end)])
+    // The first part starts with the range, so the words that open it
+    // (`desde`, `del`) go with the first day and are not left behind.
+    Some([part(id, first, byte_end(first), start), part(second, second, until, end)])
 }
 
 mod builders;
