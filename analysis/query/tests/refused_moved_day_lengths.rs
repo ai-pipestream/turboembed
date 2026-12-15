@@ -158,6 +158,35 @@ fn neighbouring_dutch_forms_keep_their_filters() {
     check_rows(&["nl"], &want);
 }
 
+/// A fraction of days that is whole seconds is exact however long it
+/// is, so the comparison keeps its reading past the 24.85 days that one
+/// count of thousandths of a second can hold: 30.01 days is 720 hours,
+/// 14 minutes and 24 seconds.
+#[test]
+fn a_long_exact_fraction_of_days_keeps_its_reading() {
+    use QueryComparisonOp::{Gt, Lt, Range};
+    let today = Some(local("2026-07-14T00:00"));
+    let want: [(&str, Vec<Row>); 4] = [
+        (
+            "less than 30.01 days after today",
+            vec![("less than 30.01 days after today".into(), Range, today, Some(local("2026-08-13T00:14:24")))],
+        ),
+        (
+            "less than 24.86 days after today",
+            vec![("less than 24.86 days after today".into(), Range, today, Some(local("2026-08-07T20:38:24")))],
+        ),
+        (
+            "more than 30.01 days after today",
+            vec![("more than 30.01 days after today".into(), Gt, Some(local("2026-08-13T00:14:24")), None)],
+        ),
+        (
+            "more than 30.01 days before today",
+            vec![("more than 30.01 days before today".into(), Lt, None, Some(local("2026-06-13T23:45:36")))],
+        ),
+    ];
+    check_rows(&["en", "es", "nl"], &want);
+}
+
 /// Each query reads as the filters given, with no free text, in each of
 /// `languages`.
 fn check_rows(languages: &[&str], want: &[(&str, Vec<Row>)]) {

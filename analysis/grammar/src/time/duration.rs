@@ -167,7 +167,8 @@ impl Duration {
     /// `1.5 days` is 36 hours, `1 week and 1.5 days` is 204 hours. A
     /// length without such a fraction is itself. `None` when a fraction
     /// has no fixed length (a month, a year, a weekend, a working day) or
-    /// the days come to no whole number of seconds.
+    /// the days come to no whole number of seconds, or the result
+    /// exceeds the three available parts or their numeric range.
     pub fn exact(&self) -> Option<Duration> {
         let fixed = |u: Unit| matches!(u, Unit::Week | Unit::Day) || u.is_clock();
         if self.parts().iter().any(|&(u, n)| !fixed(u) && n % MILLI != 0) {
@@ -189,7 +190,25 @@ impl Duration {
             return None;
         }
         let unit = [Unit::Hour, Unit::Minute, Unit::Second].into_iter().find(|u| millis % (u.seconds() * 1000) == 0)?;
-        out.plus(&Duration::of(unit, i32::try_from(millis / unit.seconds()).ok()?))
+        if let Ok(amount) = i32::try_from(millis / unit.seconds()) {
+            return out.plus(&Duration::of(unit, amount));
+        }
+        // A single scaled count can overflow even for 25.01 days.
+        // Store complete hours and the exact remainder separately.
+        // For larger spans, take whole days or weeks first.
+        for larger in [Unit::Hour, Unit::Day, Unit::Week] {
+            let width = larger.seconds() * 1000;
+            let Some(part) = i32::try_from(millis / width).ok().and_then(|n| Duration::units(larger, n)) else {
+                continue;
+            };
+            let result = out.plus(&part)?;
+            let rest = millis % width;
+            if rest == 0 {
+                return Some(result);
+            }
+            return result.plus(&Duration::of(unit, i32::try_from(rest / unit.seconds()).ok()?));
+        }
+        None
     }
 }
 
@@ -280,6 +299,26 @@ mod tests {
         let with_months = d(Unit::Month, 2).plus(&Duration::of(Unit::Day, 500)).unwrap();
         assert_eq!(exact(with_months).as_deref(), Some("P2MT12H"));
         assert_eq!(exact(Duration::of(Unit::Day, -1500)).as_deref(), Some("PT-36H"));
+    }
+
+    #[test]
+    fn scaled_clock_overflow_preserves_the_exact_length_and_sign() {
+        for (unit, count) in [
+            (Unit::Day, 25_010),
+            (Unit::Day, 30_010),
+            (Unit::Day, 2_000_100),
+            (Unit::Week, 213_300),
+            (Unit::Day, 100_000_500),
+            (Unit::Week, 400_000_500),
+        ] {
+            for signed in [count, -count] {
+                let value = Duration::of(unit, signed);
+                let exact = value.exact().unwrap();
+                assert_eq!(exact.millis(), value.millis(), "{value}");
+                assert!(exact.is_whole());
+                assert_eq!(exact.exact(), Some(exact));
+            }
+        }
     }
 
     #[test]
