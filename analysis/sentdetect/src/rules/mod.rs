@@ -34,6 +34,7 @@
 
 mod brackets;
 pub mod fallback;
+pub(crate) mod iso639;
 pub mod languages;
 mod lists;
 pub mod profile;

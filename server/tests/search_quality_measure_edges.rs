@@ -59,6 +59,7 @@ fn an_empty_document_is_measured_when_asked_and_unassessed_until_then() {
     assert_eq!(figures(&p, 0).0, (Some(0.0), Some(0)));
     assert_eq!(figures(&p, 0).1, Some(0));
     assert!(one(&p, 0, TEXT_QUALITY).metrics.is_some());
+    assert!(one(&p, 0, SPAN_QUALITY).spans.is_empty());
 }
 
 /// A view the document does not have is refused, naming the view, and
@@ -74,6 +75,7 @@ fn a_document_without_the_asked_view_is_refused_and_left_unchanged() {
         analyzer_config_digest: &[],
         disclosure: &Disclosure::FULL,
         measure_quality: true,
+        quality_language: "",
     };
     let err = document_to_search_projection_asked("d", &doc, &ask).unwrap_err();
     assert!(err.message.contains("no view 4"), "{}", err.message);
@@ -172,6 +174,7 @@ fn measuring_leaves_offset_conversion_of_the_documents_rows_intact() {
             analyzer_config_digest: &[],
             disclosure: &Disclosure::FULL,
             measure_quality,
+            quality_language: "",
         };
         document_to_search_projection_asked("d", &doc, &ask).unwrap()
     };

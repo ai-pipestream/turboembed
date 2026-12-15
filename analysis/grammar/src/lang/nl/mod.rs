@@ -66,7 +66,7 @@ const _: () = {
 };
 pub(crate) const DIMS: u16 = 25;
 
-/// An ordinal word that names no denominator: `eerste`, `nulde`.
+/// An ordinal word that names no denominator: `eerste`.
 pub(crate) const SIMPLE: u8 = flag::GRAMMAR;
 /// An ordinal glued to a word before it, as in `honderdachtste`: no
 /// denominator of a fraction, which stands apart (`drie vijfde`).
