@@ -647,7 +647,15 @@ language and direction:
   `more than 3 days after may 20` starts on 2027-05-24. A length that
   leaves no day between the two (`less than 1 day after christmas`) has
   no such reading. Query analysis keeps the whole phrase in free text
-  so the inner date cannot become a filter. A length with a clock part (`less than 3 days and
+  so the inner date cannot become a filter.
+  A clock duration after a named day counts from midnight on that day.
+  `menos de 3 horas después de navidad` covers the first three hours of
+  Christmas. `no menos de` includes 03:00 and all later instants.
+  A word joiner between `no` and `menos` preserves the same bound.
+  When moving a clock by days and hours, the fraction of a day counts
+  toward the time of day. With July 14 as the reference, `more than 1.5
+  days and 2 hours from today` starts strictly after 14:00 on July 15.
+  A mixed length (`less than 3 days and
   2 hours after christmas`) makes no window: the comparison stays on the
   duration and `after christmas` keeps its own bound, as with
   `before christmas`. A head that is a
