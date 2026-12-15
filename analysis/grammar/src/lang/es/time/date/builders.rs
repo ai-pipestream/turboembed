@@ -23,11 +23,14 @@ pub(super) fn b_next_business_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// Only a day word, a part of the day or a number keeps the reference
 /// day after `de` or `del`. A holiday or calendar name has its own date.
 fn day_continuation(c: &Ctx<'_>, mut i: usize) -> bool {
-    if i < c.lexed.len() && matches!(c.word(i), "el" | "la" | "los" | "las" | "un" | "una" | "unos" | "unas") {
-        i += 1;
-    }
-    if i >= c.lexed.len() {
+    if !c.joins_previous(i) {
         return false;
+    }
+    if matches!(c.word(i), "el" | "la" | "los" | "las" | "un" | "una" | "unos" | "unas") {
+        i += 1;
+        if !c.joins_previous(i) {
+            return false;
+        }
     }
     c.lexeme(i).kind == Kind::Numeral
         || SPANISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| {
@@ -43,6 +46,7 @@ pub(super) fn b_the_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     }
     if let Some(a) = c.after()
         && matches!(c.word(a), "de" | "del")
+        && c.joins_previous(a)
         && !day_continuation(c, a + 1)
     {
         return None;
