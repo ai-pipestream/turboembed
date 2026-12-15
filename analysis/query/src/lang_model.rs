@@ -416,6 +416,7 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "primer" | "primera" | "tercer" | "tercera"
         ) || crate::move_head::is_mas(lower) || is_grammar_trigger(lower)
             || glued_bound_suffix(lower)
+            || crate::spanish_ordinal::primero_before_de(text, e, lower)
             || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))
             || (is_es_number_word(lower) && !spelled_clock_hour(text, s, e))
     })
@@ -477,9 +478,8 @@ fn spelled_clock_hour(text: &str, s: usize, e: usize) -> bool {
     })
 }
 
-/// Whether `de semana` follows byte `e`. `fin de semana` is the weekend, so
-/// a window that takes `semana` takes its `fin` too, and the grammar reads
-/// `el fin de semana que viene`, not `semana que viene`.
+/// Whether `de semana` follows byte `e`: `fin de semana` is the weekend, so a
+/// window that takes `semana` takes its `fin` too (`el fin de semana que viene`).
 fn de_semana_follows(text: &str, e: usize) -> bool {
     let mut words = text.get(e..).unwrap_or_default().split_whitespace();
     words.next().is_some_and(|w| w.eq_ignore_ascii_case("de"))

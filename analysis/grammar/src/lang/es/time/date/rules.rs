@@ -23,7 +23,7 @@ pub(crate) static RULES: &[Rule] = &[
     rr("year_short", YEAR, &[node(DIG)], en::b_year_short),
     rr("year_spelled", YEAR, &[node(INT)], en::b_year_spelled),
     rr("mday_digits", MDAY, &[node(DIG)], en::b_mday_digits),
-    rr("mday_ordinal", MDAY, &[node(ORD)], en::b_mday_ordinal),
+    rr("mday_ordinal", MDAY, &[node(ORD)], b_mday_ordinal),
     rr("mday_spelled", MDAY, &[node(INT)], en::b_mday_spelled),
     // A day and a month.
     rr("month_abbr_dot", MONTH, &[node(MONTH), glued_word(".")], b_abbr_dot),
@@ -244,7 +244,9 @@ pub(crate) static RULES: &[Rule] = &[
         b_nth_part_the_year,
     ),
     rr("period_nth_part_alone", PERIOD, &[node(ORD), node(UNIT)], |v, c| {
-        (term(&v[1]).0 == words::unit(words::MONTH_U, 6)).then(|| b_nth_part_the_year(v, c))?
+        let unit = term(&v[1]).0;
+        (unit == words::unit(words::MONTH_U, 6) || unit == words::unit(words::MONTH_U, 3))
+            .then(|| b_nth_part_the_year(v, c))?
     }),
     rr("period_decade_of", PERIOD, &[word("decada"), node(DE), node(DIG)], b_decade_of),
     rr("period_decenio_of", PERIOD, &[word("decenio"), node(DE), node(DIG)], b_decade_of),

@@ -33,6 +33,7 @@ pub mod one_pass_types;
 mod possessive;
 pub mod profile;
 mod spanish_clock;
+mod spanish_ordinal;
 mod stranded_head;
 mod temporal_negation;
 mod time_annotator;

@@ -365,6 +365,15 @@ pub(super) fn b_dom_ordinal(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (c.lexeme(c.start).kind == Kind::Numeral).then(|| en::b_dom_ordinal(v, c))?
 }
 
+/// A day of the month said with an ordinal: `primero`, `1º`. A feminine
+/// ordinal is an ellipsis (`la primera [semana] de julio`), never the
+/// day, so it names no day of the month. Every Spanish ordinal carries
+/// its gender on its last word, folded: feminine ends in `a` (`primera`,
+/// `1ª`), masculine in `o`, `os` or `er` (`primero`, `primer`, `1º`).
+pub(super) fn b_mday_ordinal(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    (!c.word(c.end - 1).ends_with('a')).then(|| en::b_mday_ordinal(v, c))?
+}
+
 pub(super) fn hol(c: &Ctx<'_>, i: i64) -> Option<Value> {
     en::hol(c, i)
 }
