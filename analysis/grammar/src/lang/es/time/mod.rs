@@ -538,12 +538,8 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         // follows.
         "period_rel_after" => !matches!(after, Some("a" | "al" | "de" | "del")),
         // `la navidad anterior a la boda` relates the holiday in the same
-        // way; `la navidad pasada` takes no such complement.
-        "hol_after" | "period_semana_santa_rel"
-            if matches!(ctx.word(ctx.end - 1), "anterior" | "anteriores" | "siguiente" | "siguientes") =>
-        {
-            !matches!(after, Some("a" | "al" | "de" | "del"))
-        }
+        // way, and `navidad próximo año` opens the next phrase.
+        "hol_after" | "period_semana_santa_rel" => !date::relative_opens_next(ctx),
         "period_art_rel_after" => {
             !matches!(after, Some("a" | "al" | "de" | "del"))
                 && !(ctx.word(ctx.start + 1) == "trimestre" && matches!(before, Some("en" | "para")))

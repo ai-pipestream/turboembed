@@ -364,3 +364,42 @@ fn ano_nuevo_takes_plural_words_and_stops_at_punctuation() {
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
+
+/// A relative word after a holiday that heads a unit, weekday or day word
+/// (`navidad próximo año`, `el viernes santo pasado mañana`) opens the next
+/// time phrase, so the holiday stays as it reads alone.
+#[test]
+fn a_relative_word_before_a_unit_opens_the_next_phrase() {
+    let analyzer = analyzer("es");
+    let next_week = || row("próxima semana", "2026-07-20", "2026-07-27");
+    let mut misses = Vec::new();
+    for (query, want) in [
+        (
+            "navidad próximo año",
+            vec![row("navidad", "2026-12-25", "2026-12-26"), row("próximo año", "2027-01-01", "2028-01-01")],
+        ),
+        ("halloween próxima semana", vec![row("halloween", "2026-10-31", "2026-11-01"), next_week()]),
+        (
+            "navidad siguiente semana",
+            vec![row("navidad", "2026-12-25", "2026-12-26"), row("siguiente semana", "2026-07-20", "2026-07-27")],
+        ),
+        (
+            "navidad pasada semana",
+            vec![row("navidad", "2026-12-25", "2026-12-26"), row("pasada semana", "2026-07-06", "2026-07-13")],
+        ),
+        (
+            "semana santa próximo año",
+            vec![row("semana santa", "2027-03-21", "2027-03-29"), row("próximo año", "2027-01-01", "2028-01-01")],
+        ),
+        (
+            "el viernes santo pasado mañana",
+            vec![row("viernes santo", "2027-03-26", "2027-03-27"), row("pasado mañana", "2026-07-16", "2026-07-17")],
+        ),
+    ] {
+        let got = temporal(&analyzer, query);
+        if got != want {
+            misses.push(format!("es {query:?}: got {got:?}, want {want:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}

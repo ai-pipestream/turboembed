@@ -221,6 +221,24 @@ fn next_holiday_word(ctx: &Ctx<'_>, prev: usize) -> Option<usize> {
     }
 }
 
+/// Whether the relative word that ends a holiday belongs to what follows
+/// it: a complement after `anterior` or `siguiente` (`la navidad anterior
+/// a la boda`), or a unit, weekday or `mañana` that it heads (`navidad
+/// próximo año`, `halloween próxima semana`, `el viernes santo pasado
+/// mañana`). `la navidad pasada` takes neither.
+pub(super) fn relative_opens_next(ctx: &Ctx<'_>) -> bool {
+    let Some(a) = ctx.after() else { return false };
+    let after = ctx.word(a);
+    let complement = matches!(ctx.word(ctx.end - 1), "anterior" | "anteriores" | "siguiente" | "siguientes")
+        && matches!(after, "a" | "al" | "de" | "del");
+    complement
+        || super::SPANISH_TIMES
+            .lexicon()
+            .lookup(after)
+            .iter()
+            .any(|e| matches!(e.dim, super::UNIT | super::WEEKDAY) || e.dim == super::DAYWORD && e.value == 1)
+}
+
 /// Whether the match ends on the first word of a holiday's name, as in
 /// `el próximo viernes negro`, `esta semana santa` or `viernes-santo`: the
 /// time word inside the name is no mention of its own. The words are one
