@@ -116,3 +116,79 @@ fn a_count_of_business_days_is_no_age() {
         );
     }
 }
+
+#[test]
+fn a_storage_symbol_after_digits_keeps_its_case() {
+    for language in ["en", "es", "nl", "it", "pt"] {
+        let analyzer = analyzer(language);
+        for query in
+            ["5 kb", "5 mb", "5 gb", "5 tb", "5 pb", "5 kB", "5 Kb", "5 Mb", "5 Gb", "256 gb ssd", "1 tb drive"]
+        {
+            let plan = analyzer.analyze(query).unwrap();
+            assert!(plan.filters.is_empty(), "{language} {query}: {:?}", plan.filters);
+            assert_eq!(plan.free_text, query, "{language} {query}");
+        }
+        check(
+            language,
+            &[
+                ("5 KB", &["5 kB `5 KB`"]),
+                ("5 MB", &["5 MB `5 MB`"]),
+                ("5 GB", &["5 GB `5 GB`"]),
+                ("5 TB", &["5 TB `5 TB`"]),
+                ("5 PB", &["5 PB `5 PB`"]),
+                ("5 mb 7 GB", &["7 GB `7 GB`"]),
+                ("5 gb and 2 kg", &["2 kg `2 kg`"]),
+                ("5 m", &["5 m `5 m`"]),
+            ],
+        );
+        assert_eq!(analyzer.analyze("5 mb 7 GB").unwrap().free_text, "5 mb");
+    }
+}
+
+#[test]
+fn the_full_grammar_keeps_its_information_units() {
+    for language in ["en", "es", "nl", "it", "pt"] {
+        check(
+            language,
+            &[("16GB ram", &["16 GB `16GB`"]), ("16gb ram", &["16 Gbit `16gb`"]), ("5 gb/s", &["5 Gbit/s `5 gb/s`"])],
+        );
+    }
+    check(
+        "en",
+        &[
+            ("five gb", &["5 Gbit `five gb`"]),
+            ("5 megabits", &["5 Mbit `5 megabits`"]),
+            ("5 Gbit", &["5 Gbit `5 Gbit`"]),
+        ],
+    );
+}
+
+#[test]
+fn language_selects_quantity_notation_and_cursor_money_uses_the_builder_setting() {
+    use turbo_query::NumberNotation::{LatinEu, LatinUs};
+    for language in ["en", "es", "nl", "it", "pt"] {
+        for (notation, money) in [(LatinUs, "money 1.500 USD"), (LatinEu, "money 1500 USD")] {
+            let analyzer = OnePassQueryAnalyzer::builder()
+                .with_default_language(language)
+                .with_number_notation(notation)
+                .build()
+                .unwrap();
+            let quantity = if language == "en" { "1.5 kg `1.500 kg`" } else { "1500 kg `1.500 kg`" };
+            assert_eq!(filters(&analyzer, "1.500 kg"), [quantity], "{language} {notation:?}");
+            let comma = if language == "en" { "1500 kg `1,500 kg`" } else { "1.5 kg `1,500 kg`" };
+            assert_eq!(filters(&analyzer, "1,500 kg"), [comma], "{language} {notation:?}");
+            assert_eq!(filters(&analyzer, "1.500 USD"), [money], "{language} {notation:?}");
+        }
+    }
+}
+
+#[test]
+fn the_profile_language_selects_the_word_for_metre() {
+    for language in ["en", "nl"] {
+        check(language, &[("3 meter", &["3 m `3 meter`"])]);
+    }
+    check("it", &[("3 meter", &[]), ("3 metri", &["3 m `3 metri`"])]);
+    for language in ["es", "pt"] {
+        check(language, &[("3 meter", &[]), ("3 metros", &["3 m `3 metros`"])]);
+    }
+}

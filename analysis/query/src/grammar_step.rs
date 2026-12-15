@@ -121,6 +121,28 @@ fn follows_a_number(text: &str, tokens: &Tokens, words: &QuantityWords) -> bool 
     })
 }
 
+/// Without a grammar trigger, only uppercase storage symbols identify
+/// bytes. Keep a search such as `256 gb ssd` in free text. A trigger like
+/// the joined number and unit in `16gb` keeps the full grammar's reading.
+fn storage_case(text: &str, quantities: Quantities) -> Quantities {
+    let ambiguous = |span: turbo_analysis::Span| {
+        matches!(
+            text[span.range()].as_bytes(),
+            [.., b'k' | b'm' | b'g' | b't' | b'p', b'b' | b'B'] | [.., b'K' | b'M' | b'G' | b'T' | b'P', b'b']
+        )
+    };
+    if !quantities.spans.iter().any(|(_, span)| ambiguous(span)) {
+        return quantities;
+    }
+    let mut kept = Quantities::new(quantities.spans.view());
+    for (i, span) in quantities.spans.iter() {
+        if !ambiguous(span) {
+            kept.push(quantities.get(i));
+        }
+    }
+    kept
+}
+
 impl Annotator for QueryGrammarAnnotator {
     const ID: &'static str = "turbo-query:grammar";
     const VERSION: &'static str = GrammarAnnotator::VERSION;
@@ -132,7 +154,7 @@ impl Annotator for QueryGrammarAnnotator {
         if crate::model::has_grammar_trigger(view.text(), tokens) {
             return inner.annotate((view,));
         }
-        let quantities = inner.find_quantities(view.text(), view.id())?;
+        let quantities = storage_case(view.text(), inner.find_quantities(view.text(), view.id())?);
         Ok((Numbers::new(view.id()), quantities, Ordinals::new(view.id()), Money::new(view.id())))
     }
 

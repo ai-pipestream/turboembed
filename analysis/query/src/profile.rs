@@ -89,6 +89,10 @@ impl QueryProfileBuilder {
     ///
     /// Use `nl`, `nld`, or `dut` to enable Dutch time expressions such as
     /// `einde van morgen` in query filters.
+    ///
+    /// This language selects the unit grammar for the entire query. For
+    /// example, English and Dutch accept `3 meter`, Italian accepts `3 metri`,
+    /// and Spanish and Portuguese accept `3 metros`.
     pub fn with_default_language(mut self, lang: impl Into<String>) -> Self {
         self.default_language = crate::lang_model::normalize_language_code(&lang.into());
         self
@@ -101,7 +105,11 @@ impl QueryProfileBuilder {
         self
     }
 
-    /// Sets the [`NumberNotation`] used by numeric, money, and quantity extractors.
+    /// Sets the [`NumberNotation`] for the numeric money extractor.
+    ///
+    /// Grammar readings, including all quantities, use the language selected
+    /// by [`Self::with_default_language`]. For example, `1.500 kg` means 1.5 kg
+    /// in English and 1500 kg in Spanish under either notation.
     pub fn with_number_notation(mut self, notation: NumberNotation) -> Self {
         self.notation = notation;
         self

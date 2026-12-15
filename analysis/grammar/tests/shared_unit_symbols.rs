@@ -113,3 +113,15 @@ fn quantities_alone_are_the_full_steps() {
         assert!(read > 0, "{lang}: no input with a quantity");
     }
 }
+
+#[test]
+fn documents_keep_lowercase_bits_and_uppercase_bytes() {
+    for (lang, grammar) in grammars() {
+        for (text, want) in
+            [("5 mb", "5 mb = 5 Mbit"), ("5 MB", "5 MB = 5 MB"), ("5 Gb", "5 Gb = 5 Gbit"), ("5 GB", "5 GB = 5 GB")]
+        {
+            let found = grammar.find(text, ViewId::SOURCE);
+            assert_eq!(quantities(text, &found.quantities), [want], "{lang}: {text}");
+        }
+    }
+}
