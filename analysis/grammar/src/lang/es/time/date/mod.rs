@@ -165,3 +165,12 @@ use builders::*;
 
 mod rules;
 pub(super) use rules::RULES;
+
+/// Whether the match ends on the `viernes` of `viernes negro` or `viernes-
+/// santo`: a weekday inside a holiday's name is no weekday of its own.
+pub(super) fn splits_holiday(ctx: &Ctx<'_>) -> bool {
+    let names_viernes = |a: usize| a < ctx.lexed.len() && matches!(ctx.word(a), "negro" | "santo");
+    let dash = |a: usize| ctx.punct(a).is_some_and(|c| crate::lang::en::holiday_name_dash(c) && ctx.is_punct(a, c));
+    ctx.word(ctx.end - 1) == "viernes"
+        && ctx.after().is_some_and(|a| names_viernes(a) || (dash(a) && names_viernes(a + 1)))
+}
