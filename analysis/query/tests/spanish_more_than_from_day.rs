@@ -124,24 +124,19 @@ fn a_range_after_desde_stays_a_range() {
     }
 }
 
-/// A clock length is no window of days, so `menos de 3 horas desde hoy`
-/// keeps the duration and the bound it reads without a move.
+/// An elapsed clock window starts at midnight, including when the
+/// length reaches the next day or the anchor names a weekday.
 #[test]
-fn a_clock_length_keeps_the_duration_and_the_bound() {
-    use QueryComparisonOp::{Gte, Lt};
-    for language in ["en", "es"] {
-        let analyzer = analyzer(language);
-        for (query, head, bound) in [
-            ("menos de 3 horas a partir de hoy", "3 horas", "a partir de hoy"),
-            ("menos de 3 horas desde hoy", "3 horas", "desde hoy"),
-            ("menos de 30 minutos desde hoy", "30 minutos", "desde hoy"),
-        ] {
-            let got: Vec<_> = rows(&analyzer, query).0.into_iter().map(|r| (r.1, r.2, r.3, r.4)).collect();
-            let want =
-                vec![(head.to_owned(), Lt, None, None), (bound.to_owned(), Gte, Some(local("2026-07-14T00:00")), None)];
-            assert_eq!(got, want, "{language} {query:?}");
-        }
-    }
+fn clock_lengths_start_at_midnight() {
+    use QueryComparisonOp::Range;
+    check(&[
+        ("menos de 3 horas a partir de hoy", Range, Some("2026-07-14T00:00"), Some("2026-07-14T03:00")),
+        ("menos de 3 horas desde hoy", Range, Some("2026-07-14T00:00"), Some("2026-07-14T03:00")),
+        ("menos de 30 minutos desde hoy", Range, Some("2026-07-14T00:00"), Some("2026-07-14T00:30")),
+        ("menos de 90 segundos desde hoy", Range, Some("2026-07-14T00:00"), Some("2026-07-14T00:01:30")),
+        ("menos de 24 horas desde hoy", Range, Some("2026-07-14T00:00"), Some("2026-07-15T00:00")),
+        ("menos de 60 horas desde el lunes", Range, Some("2026-07-20T00:00"), Some("2026-07-22T12:00")),
+    ]);
 }
 
 /// Words before the head stay free text, and the head stays in the filter.
@@ -173,6 +168,12 @@ fn from_and_since_read_as_after_does() {
             ("no menos de 3 días desde hoy", "no menos de 3 días después de hoy"),
             ("más de 2 semanas a partir de mañana", "más de 2 semanas después de mañana"),
             ("más de 3 días a partir de hoy.", "más de 3 días después de hoy."),
+            ("menos de 3 horas a partir de hoy", "menos de 3 horas después de hoy"),
+            ("menos de 3 horas desde hoy", "menos de 3 horas después de hoy"),
+            ("menos de 30 minutos desde hoy", "menos de 30 minutos después de hoy"),
+            ("menos de 90 segundos desde hoy", "menos de 90 segundos después de hoy"),
+            ("menos de 24 horas desde hoy", "menos de 24 horas después de hoy"),
+            ("menos de 60 horas desde el lunes", "menos de 60 horas después del lunes"),
         ] {
             let bounds = |query| {
                 let (rows, free) = rows(&analyzer, query);

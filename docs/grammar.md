@@ -399,6 +399,16 @@ where they choose a reading:
   and `no-menos de 3 días` includes three days or more. With a day
   anchor, `no menos de 3 días después de hoy` and `no-menos de tres
   días después de hoy` include July 17 and later when today is July 14.
+- In Spanish, `desde` after `más de` or `menos de` and a duration
+  moves the date forward like `a partir de` and `después de`. When today
+  is July 14, `más de 3 días desde hoy` includes July 18 and later,
+  `menos de 3 días desde hoy` covers July 15 and 16, and `no menos de
+  3 días desde hoy` includes July 17 and later. Clock windows start at
+  midnight, so `menos de 3 horas desde hoy` runs from 00:00 to 03:00.
+  Without a comparison, `3 días desde hoy` stays a duration and a bound.
+  A range word (`hasta`, `a`, `al`, `-`) after the date makes `desde`
+  open a range. In `menos de 3 días desde el lunes hasta el viernes`,
+  the duration and the Monday to Friday range stay separate.
 - In Spanish, `más de N <unidad> después de <punto>` and `antes de
   <punto>` are one bound on the day the move lands on, as English `more
   than 3 days after christmas` is: `más de 3 días después de hoy` is
@@ -444,16 +454,6 @@ where they choose a reading:
   part of the amount, such as `2 months ago` in `1 1/2 months ago` or
   `3 hours` in `1 1/3 hours ago`. Neither a zero denominator (`1 1/0`)
   nor an improper fraction after a whole number (`1 3/2`) gives a length.
-- In Spanish, `desde <punto>` after `más de N <unidad>` or `menos de N
-  <unidad>` moves the point forward as `a partir de` and `después de`
-  do: `más de 3 días desde hoy` is on or after 2026-07-18 when today is
-  2026-07-14, `menos de 3 días desde hoy` is July 15 and 16, and `no
-  menos de 3 días desde hoy` is July 17 and later. Without a head, `3
-  días desde hoy` is not a move, since it can name three days starting
-  today; it stays a duration and a `desde` bound. A range word after the
-  point (`hasta`, `a`, `al`, `-`) makes `desde` open the range, so `menos
-  de 3 días desde el lunes hasta el viernes` is the duration and the
-  range from Monday to Friday.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a

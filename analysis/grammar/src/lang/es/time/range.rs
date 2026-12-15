@@ -172,9 +172,6 @@ pub(super) fn tail_range_reservation(parser: &Parser, id: u32, ctx: &Ctx<'_>) ->
     headed.then(|| ctx.lexeme(ctx.end - 1).end)
 }
 
-/// `> las 3`: after a sign, `la` or `las` and a bare hour are a clock
-/// only where the clause ends (see [`super::symbolic_bare_allowed`]), so
-/// `> las 3 en stock` and `> el 3%` compare nothing.
 /// A move after a head and `desde`, unless a range word follows the
 /// point: there `desde` opens the range (`menos de 3 días desde el lunes
 /// hasta el viernes`), and the head stays with its duration.
@@ -185,6 +182,9 @@ fn since_move(v: &[Value], c: &Ctx<'_>, build: Build) -> Option<Value> {
     build(v, c)
 }
 
+/// `> las 3`: after a sign, `la` or `las` and a bare hour are a clock
+/// only where the clause ends (see [`super::symbolic_bare_allowed`]), so
+/// `> las 3 en stock` and `> el 3%` compare nothing.
 fn signed_bare(v: &[Value], c: &Ctx<'_>, article: usize, bound: crate::engine::Build) -> Option<Value> {
     super::symbolic_bare_allowed(c, c.start + article).then_some(())?;
     signed_bound(v, c, bound)
