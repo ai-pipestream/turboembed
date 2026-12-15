@@ -33,7 +33,9 @@ starts and ends on character boundaries a tokenizer may not cut at
 (`10k`, `twenty-one`, `4/5`). One pass cuts the text into lexemes:
 
 - a word: a run of alphabetic characters and marks, lowercased into one
-  buffer shared by the text's lexemes;
+  buffer shared by the text's lexemes; a mark at the start of the text
+  or after whitespace has no base character, and before a letter it is
+  punctuation instead, so `> \u{301}las` is `>`, the mark and a glued `las`;
 - a numeral: ASCII digits with separators, read by the numeral reader
   below; a dot or comma followed by digits after whitespace or at the
   start of the text opens one too (`.25`);
