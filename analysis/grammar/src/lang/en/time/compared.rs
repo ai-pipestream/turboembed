@@ -21,8 +21,9 @@ use super::{DT, MODED, SHIFT_LENGTH, emit, r, tval};
 
 /// The cue said by the `n` words at `at`, when the table reads all of
 /// them as one head. The negated Spanish link `no más de` (`no menos
-/// de`) reads as the table reads `no more than` (`no less than`), as the
-/// duration rules read `más de` as `more than`.
+/// de`) and the Dutch `niet meer dan` (`niet minder dan`) read as the
+/// table reads `no more than` (`no less than`), as the duration rules
+/// read `más de` as `more than`.
 pub(crate) fn cue_at(c: &Ctx<'_>, at: usize, n: usize) -> Option<ComparisonCue> {
     let mut words = [""; 3];
     for (k, w) in words.iter_mut().enumerate().take(n) {
@@ -31,6 +32,8 @@ pub(crate) fn cue_at(c: &Ctx<'_>, at: usize, n: usize) -> Option<ComparisonCue> 
     match words {
         ["no", "mas", "de"] => words = ["no", "more", "than"],
         ["no", "menos", "de"] => words = ["no", "less", "than"],
+        ["niet", "meer", "dan"] => words = ["no", "more", "than"],
+        ["niet", "minder", "dan"] => words = ["no", "less", "than"],
         _ => {}
     }
     match comparison_cue(&words[..n])? {

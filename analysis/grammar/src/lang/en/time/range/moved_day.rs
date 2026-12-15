@@ -300,6 +300,18 @@ pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value
     emit(c, TimeValue::Point { point, modifier: Modifier::relation(Relation::Since), clip: false })
 }
 
+/// `no less than 3 days before christmas` includes the moved day or earlier.
+pub(in crate::lang) fn b_no_less_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let less = past_cue_hyphen(c, c.start)?;
+    crate::time::comparison::horizontal_gaps(&Ctx { end: less + 1, ..*c }, c.start).then_some(())?;
+    past_cue_hyphen(c, less)?;
+    let point = match day_move(c, v, false) {
+        Some((.., moved)) => moved,
+        None => point_move(c, v, false)?.2,
+    };
+    emit(c, TimeValue::Point { point, modifier: Modifier::relation(Relation::Until), clip: false })
+}
+
 /// `more than 2 weeks before today`: before the shifted day; `less than
 /// 3 days after tomorrow` and `less than 3 days before christmas` are
 /// the days between the point and the shifted day, neither included. A

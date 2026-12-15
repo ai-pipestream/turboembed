@@ -54,6 +54,28 @@ fn check(languages: &[&str], want: &[(&str, QueryComparisonOp, Option<&str>, Opt
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// A business or working day count keeps the negation on the whole
+/// surface: the window reaches the cue, so `no` and `niet` stay in the
+/// filter instead of the unnegated range reading alone. English and
+/// Spanish read the same in both public profiles; Dutch `werkdagen`
+/// reads the same in the nl profile.
+#[test]
+fn business_and_working_day_counts_keep_the_negated_bound() {
+    use QueryComparisonOp::{Gte, Lt};
+    check(
+        &["en", "es"],
+        &[
+            ("no less than 3 business days after today", Gte, Some("2026-07-17T00:00"), None),
+            ("no less than 3 working days after today", Gte, Some("2026-07-17T00:00"), None),
+            ("no less than 2 working days after today", Gte, Some("2026-07-16T00:00"), None),
+            ("no less than 3 business days before today", Lt, None, Some("2026-07-10T00:00")),
+            ("no menos de 3 días hábiles después de hoy", Gte, Some("2026-07-17T00:00"), None),
+            ("no menos de 3 días laborables después de hoy", Gte, Some("2026-07-17T00:00"), None),
+        ],
+    );
+    check(&["nl"], &[("niet minder dan 3 werkdagen na vandaag", Gte, Some("2026-07-17T00:00"), None)]);
+}
+
 #[test]
 fn no_less_than_a_move_after_a_point_is_on_or_after_the_day_it_lands_on() {
     use QueryComparisonOp::Gte;

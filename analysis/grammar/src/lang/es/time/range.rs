@@ -505,7 +505,6 @@ static BEFORE_STARTING: &[Rule] = &[
         &[word("no"), word("menos"), word("de"), node(DUR), word("antes"), node(DE), node(ADPOINT)],
         en::b_no_less_before,
     ),
-    ),
     rr("moded_posterior", MODED, &[word("posterior"), node(DE), node(ADPOINT)], en::b_after),
     rr("moded_posterior_a", MODED, &[word("posterior"), word("a"), node(ADPOINT)], en::b_after),
     rr("moded_posterior_al", MODED, &[word("posterior"), word("al"), node(ADPOINT)], en::b_after),
