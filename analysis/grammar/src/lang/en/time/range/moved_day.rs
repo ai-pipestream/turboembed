@@ -1,10 +1,59 @@
 //! A length before or after a day: `more than 2 weeks before today`,
 //! `less than 3 hours after today`, `no less than 3 days after today`.
 
+use crate::lang::en::time::compose::head_words;
+use crate::lang::en::time::emit_point;
 use crate::time::duration::Unit;
 
-use super::modifiers::{length_start, moved_point, past_cue_hyphen};
+use super::modifiers::{length_start, moved_point, part_of_day_follows, past_cue_hyphen};
 use super::*;
+
+/// The words that join the two ends of an English range.
+pub(in crate::lang) const TO_WORDS: &[&str] = &["to", "-", "\u{2013}", "~", "till", "til", "until", "through", "thru"];
+
+/// A point moved after or before another, which may be a day already
+/// moved or a clock, as `moved_point` moves it: `3 hours after today` is
+/// 03:00 today, `3 days after 2 days ago` is tomorrow, `3 hours after
+/// 5pm` is 20:00.
+///
+/// `more than`, `less than` and Spanish `más de`, `menos de` compare the
+/// length and reach such a point through their own rules, so right after
+/// one of them only the move the bound rules always read is built here: a
+/// whole-day move from a day or a move from a dated clock. Where those
+/// rules build nothing (`less than 3 days and 2 hours before christmas`,
+/// `less- than 3 hours after today`) the length keeps its comparison and
+/// the point its bound.
+///
+/// The same holds before one of the range connectors `to`: in `3 hours
+/// after 5pm to 7pm` the point starts a range, so the length and the
+/// bound on that range stay two readings. A whole-day move from a day
+/// starts a range itself (`3 days after christmas to january 5`).
+fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
+    let (point, d) = (plain(c, base)?, d.for_shift());
+    let clock = d.parts().iter().any(|(unit, _)| unit.is_clock());
+    let plain_move = point.shift.is_zero() && point.date != DateSpec::None && !(clock && point.time == TimeOfDay::None);
+    let compared = matches!(head_words(c).as_slice(), [.., "than"] | [.., "más" | "mas" | "menos", "de"]);
+    if !plain_move && (compared || c.after().is_some_and(|i| to.contains(&c.word(i)))) {
+        return None;
+    }
+    // Hours from a day followed by a part of it (`3 hours after tomorrow
+    // morning`) do not start at its 00:00: the part belongs to the point.
+    if clock && part_of_day_follows(c) {
+        return None;
+    }
+    emit_point(c, moved_point(point, &d)?)
+}
+
+/// `N after <point>`, where `to` lists the range connectors of the
+/// language of the rule.
+pub(in crate::lang) fn moved_after(v: &[Value], c: &Ctx<'_>, to: &[&str]) -> Option<Value> {
+    moved(c, duration_of(c, &v[0])?, v.last()?, to)
+}
+
+/// `N before <point>`.
+pub(in crate::lang) fn moved_before(v: &[Value], c: &Ctx<'_>, to: &[&str]) -> Option<Value> {
+    moved(c, duration_of(c, &v[0])?.negated(), v.last()?, to)
+}
 
 /// A day counted from today and moved by whole days or weeks is the day
 /// it lands on: `2 days ago` is the day before yesterday. A move from it
