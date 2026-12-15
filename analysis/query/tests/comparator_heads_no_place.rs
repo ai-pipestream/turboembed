@@ -127,8 +127,8 @@ fn a_separate_clause_or_missing_operand_keeps_the_city() {
 
 #[test]
 fn a_comparator_head_is_no_place_after_an_earlier_mention() {
-    // The cue floor sits at the end of the nearest earlier
-    // mention. A place is no such mention, so the cue that heads Como
+    // The cue floor sits at the end of the nearest earlier mention.
+    // A bare place is not such a mention, so the cue that heads Como
     // still reaches its duration, also when a real mention comes first.
     use QueryComparisonOp::{Gte, Lte};
     for (text, surface, comparison) in [
@@ -148,17 +148,17 @@ fn a_comparator_head_is_no_place_after_an_earlier_mention() {
 
 #[test]
 fn a_place_before_a_mention_ending_in_despues_keeps_its_filter() {
-    // Leaving places out of the floor must not let a later point reach
+    // Leaving bare places out of the floor must not let a later point reach
     // back across the mention that owns the despues.
-    for (text, city) in [("Madrid 3 horas después de hoy", "Madrid")] {
-        assert_eq!(places(text), vec![city.to_owned()], "{text}");
-        let rows = temporal(text);
-        assert_eq!(rows.len(), 2, "{text}: {rows:?}");
-        assert_eq!(rows[1].0, "hoy", "{text}: {rows:?}");
-        assert!(!rows[0].0.contains(city), "{text}: {rows:?}");
-    }
-    // Main reads `más de 3 días después de hoy` as one moved point, so the
-    // city keeps its filter and the mention after it is that one row.
+    let text = "Madrid 3 horas después de hoy";
+    assert_eq!(places(text), vec!["Madrid".to_owned()], "{text}");
+    let rows = temporal(text);
+    assert_eq!(rows.len(), 2, "{text}: {rows:?}");
+    assert_eq!(rows[1].0, "hoy", "{text}: {rows:?}");
+    assert!(!rows[0].0.contains("Madrid"), "{text}: {rows:?}");
+
+    // `más de 3 días después de hoy` parses as one moved point, so Lima
+    // keeps its filter and the mention after it is that single row.
     let text = "Lima más de 3 días después de hoy";
     assert_eq!(places(text), vec!["Lima".to_owned()], "{text}");
     let rows = temporal(text);
