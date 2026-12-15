@@ -250,22 +250,18 @@ fn may_precede_relation(src: &str, filter: &QueryFilter) -> bool {
 fn unread_day_after(src: &str, toks: &[Span], filters: &[QueryFilter], filter: &QueryFilter) -> Option<u32> {
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
     let mut relation = toks.partition_point(|t| t.start < filter.span.end);
-    // Only the first part may have a filter. Look past joined amounts
-    // and units, then let phrase_before verify the full length.
+    // Only the first part may have a filter. Look ahead by one amount
+    // (at most “one and a half”) and its unit. The backwards walk in
+    // phrase_before checks the entire length, including mixed numbers.
     if relation < toks.len() && is(relation, is_joining_word) {
-        while !is(relation, is_relation) {
-            let word = &src[toks[relation].range()];
-            let next = toks.get(relation + 1)?;
-            let gap = &src[toks[relation].end as usize..next.start as usize];
-            if !gap.chars().all(inline_separator)
-                || !(is(relation, is_joining_word)
-                    || is(relation, is_part_word)
-                    || word.starts_with(|c: char| c.is_ascii_digit()))
-            {
-                return None;
-            }
-            relation += 1;
+        const MAX_AMOUNT_WORDS: usize = 4;
+        let next = toks.get(relation + 1)?;
+        let start = super::written_amounts::include_fraction(src, next.start as usize, &src[next.range()]);
+        if !src[toks[relation].end as usize..start].chars().all(inline_separator) {
+            return None;
         }
+        relation =
+            (relation + 1..toks.len()).take(MAX_AMOUNT_WORDS + MAX_PART_WORDS + 1).find(|&k| is(k, is_relation))?;
     }
     let mut day = relation + 1;
     while day < toks.len() && day <= relation + 2 && is(day, is_relation_link) {
