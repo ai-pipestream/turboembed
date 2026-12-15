@@ -40,23 +40,44 @@ const TUSSEN_GEREKEND: &[Item] = &[
 const COUNTS_GELEDEN: &[Item] = &[node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("geleden")];
 const TUSSEN_GELEDEN: &[Item] = &[word("tussen"), node(AMOUNT), word("en"), node(AMOUNT), node(UNIT), word("geleden")];
 
+/// Whether the counts are a clock range: `uur` is also "o'clock", so `van
+/// 15 tot 17 uur` and `tussen 15 en 17 uur` before a bound are the clock
+/// range and the bound, not a move by that many hours.
+fn clock_range(c: &Ctx<'_>) -> bool {
+    let opened = c.word(c.start) == "tussen" || c.before().is_some_and(|b| c.word(b) == "van");
+    let cue = (c.start..c.end).find(|&i| matches!(c.word(i), "na" | "vanaf" | "voor" | "gerekend"));
+    opened && cue.is_some_and(|i| i > c.start && c.word(i - 1) == "uur")
+}
+
 /// `3 tot 5 dagen na vandaag`: the counts around the connector.
 fn after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if clock_range(c) {
+        return None;
+    }
     en::counted_move(c, &v[0], &v[2], &v[3], v.last()?, false)
 }
 
 /// `tussen 3 en 5 dagen na vandaag`: the counts around `en`.
 fn tussen_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if clock_range(c) {
+        return None;
+    }
     en::counted_move(c, &v[0], &v[1], &v[2], v.last()?, false)
 }
 
 /// `3 tot 5 dagen voor vandaag`: the counts around the connector, back.
 fn before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if clock_range(c) {
+        return None;
+    }
     en::counted_move(c, &v[0], &v[2], &v[3], v.last()?, true)
 }
 
 /// `tussen 3 en 5 dagen voor vandaag`: the counts around `en`, back.
 fn tussen_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if clock_range(c) {
+        return None;
+    }
     en::counted_move(c, &v[0], &v[1], &v[2], v.last()?, true)
 }
 

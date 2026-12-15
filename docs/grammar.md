@@ -1078,7 +1078,9 @@ where they choose a reading:
   vandaag` and `tussen 3 en 5 dagen geleden` 2026-07-09 to the end of
   2026-07-11, and `3 tot 5 uur na vandaag` and `3 tot 5 uur geleden`
   follow the rule for hours below. The connector is `tot`, `tot en met`,
-  `t/m` or a dash.
+  `t/m` or a dash. Opened by `van` or `tussen`, counts in `uur` before a
+  moved bound are the clock range (`tussen 15 en 17 uur na maandag` is
+  15:00 to 17:00 and the bound), not a move.
 - A counted move in hours, minutes or seconds follows the rule for one
   such move: from a day it counts from that day's 00:00, from today
   from now, from a clock from the clock, and `ago` / `hace` from now.

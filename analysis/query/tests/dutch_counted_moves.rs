@@ -130,7 +130,6 @@ fn a_counted_move_in_hours_counts_from_the_day_start_the_clock_or_now() {
         mid_day(),
         &[
             ("3 tot 5 uur na vandaag", at("2026-07-14T18:20"), at("2026-07-14T21:20")),
-            ("tussen 3 en 5 uur na vandaag", at("2026-07-14T18:20"), at("2026-07-14T21:20")),
             ("3 tot 5 uur voor vandaag", at("2026-07-14T10:20"), at("2026-07-14T13:20")),
             ("3 tot 5 uur geleden", at("2026-07-14T10:20"), at("2026-07-14T13:20")),
             ("3 tot 5 uur na morgen", at("2026-07-15T03:00"), at("2026-07-15T06:00")),
@@ -152,4 +151,44 @@ fn neighbouring_forms_are_unchanged() {
             ("van 1 juli tot 5 juli", at("2026-07-01T00:00"), at("2026-07-06T00:00")),
         ],
     );
+}
+
+/// `van N tot M uur` and `tussen N en M uur` are the Dutch clock range, so
+/// before a moved day bound they are no move by that many hours. `tussen`
+/// keeps main's reading, the clock range and the bound. The `van` form
+/// reads as it does on the base branch, where `van` is already cut off the
+/// clock range; it only must not join the bound as a counted move.
+#[test]
+fn a_clock_range_in_uur_before_a_day_bound_is_no_counted_move() {
+    use QueryComparisonOp::{Gte, Range};
+    let day = |s: &str| Some(at(&format!("{s}T00:00")));
+    let clock = |surface: &str, a: i64, b: i64| (surface.to_owned(), Range, Some(a * HOUR), Some(b * HOUR));
+    let cases: [(&str, Vec<Row>); 2] = [
+        (
+            "tussen 15 en 17 uur na maandag",
+            vec![clock("tussen 15 en 17 uur", 15, 17), ("na maandag".to_owned(), Gte, day("2026-07-21"), None)],
+        ),
+        (
+            "tussen 3 en 5 uur na vandaag",
+            vec![clock("tussen 3 en 5 uur", 3, 5), ("na vandaag".to_owned(), Gte, day("2026-07-15"), None)],
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (query, want) in cases {
+        let got = rows(&analyzer(), query);
+        if got != (want.clone(), String::new()) {
+            wrong.push(format!("nl {query:?}\n  got:  {got:?}\n  want: {want:?}"));
+        }
+    }
+    for (query, bound) in [
+        ("van 15 tot 17 uur voor vrijdag", "voor vrijdag"),
+        ("van 9 tot 17 uur vanaf maandag", "vanaf maandag"),
+        ("van 3 tot 5 uur vanaf morgen", "vanaf morgen"),
+    ] {
+        let (got, free) = rows(&analyzer(), query);
+        if got.iter().any(|r| r.1 == Range && r.0.contains(" uur ") && r.0.ends_with(bound)) {
+            wrong.push(format!("nl {query:?}: a counted move {got:?} free {free:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
