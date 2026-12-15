@@ -248,7 +248,7 @@ pub(crate) fn b_ago(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// Up to three words right before the match, oldest first.
-fn head_words<'a>(c: &Ctx<'a>) -> Vec<&'a str> {
+pub(in crate::lang::en::time) fn head_words<'a>(c: &Ctx<'a>) -> Vec<&'a str> {
     let mut words: Vec<&str> = Vec::new();
     let mut i = c.start;
     while i > 0 && words.len() < 3 {
@@ -387,33 +387,6 @@ pub(crate) fn shifted(c: &Ctx<'_>, d: Duration, base: &Value) -> Option<Value> {
     emit(c, TimeValue::Point { point: Point { shift: d, ..p }, modifier, clip: false })
 }
 
-/// A point moved after or before another, which may be a day already
-/// moved or a clock, as `moved_point` moves it: `3 hours after today` is
-/// 03:00 today, `3 days after 2 days ago` is tomorrow, `3 hours after
-/// 5pm` is 20:00.
-///
-/// `more than`, `less than` and Spanish `más de`, `menos de` compare the
-/// length and reach such a point through their own rules, so right after
-/// one of them only the move the bound rules always read is built here: a
-/// whole-day move from a day or a move from a dated clock. Where those
-/// rules build nothing (`less than 3 days and 2 hours before christmas`,
-/// `less- than 3 hours after today`) the length keeps its comparison and
-/// the point its bound.
-fn moved(c: &Ctx<'_>, d: Duration, base: &Value) -> Option<Value> {
-    let (point, d) = (plain(c, base)?, d.for_shift());
-    let clock = d.parts().iter().any(|(unit, _)| unit.is_clock());
-    let plain_move = point.shift.is_zero() && point.date != DateSpec::None && !(clock && point.time == TimeOfDay::None);
-    if !plain_move && matches!(head_words(c).as_slice(), [.., "than"] | [.., "más" | "mas" | "menos", "de"]) {
-        return None;
-    }
-    // Hours from a day followed by a part of it (`3 hours after tomorrow
-    // morning`) do not start at its 00:00: the part belongs to the point.
-    if clock && super::range::part_of_day_follows(c) {
-        return None;
-    }
-    emit_point(c, super::range::moved_point(point, &d)?)
-}
-
 /// Shifts count from the start of a period. Its preceding day is one
 /// day back, and its following day starts one full calendar period ahead.
 fn adjacent_day(c: &Ctx<'_>, base: &Value, after: bool) -> Option<Value> {
@@ -458,12 +431,12 @@ pub(crate) fn b_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     shifted(c, duration_of(c, &v[0])?.negated(), v.last()?)
 }
 
-pub(crate) fn b_moved_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    moved(c, duration_of(c, &v[0])?, v.last()?)
+fn b_moved_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    super::range::moved_after(v, c, super::range::TO_WORDS)
 }
 
-pub(crate) fn b_moved_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    moved(c, duration_of(c, &v[0])?.negated(), v.last()?)
+fn b_moved_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    super::range::moved_before(v, c, super::range::TO_WORDS)
 }
 
 fn with_shifted_weekday(c: &Ctx<'_>, wd_v: &Value, dt_v: &Value) -> Option<Value> {

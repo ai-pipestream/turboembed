@@ -426,7 +426,11 @@ where they choose a reading:
   after 5pm` stays a length and a bound, and Spanish `más de 3 días
   después de las 5` keeps `más de 3 días después` counted from today,
   with the hour as a filter of its own. `N minutes from <day>` keeps its
-  two mentions.
+  two mentions. A point that starts a range is not moved either: in `3
+  hours after 5pm to 7pm` and `3 horas después de las 5 hasta las 7` the
+  length and the bounds stay as they read without this rule. A move in
+  whole days from a day still starts a range, as in `3 days after
+  christmas to january 5`.
 - A day counted from today and moved by whole days or weeks is the day
   it lands on, and a second move starts from that day. With today
   2026-03-01, `1 month after 1 day ago` is 2026-03-28, as `1 month after
