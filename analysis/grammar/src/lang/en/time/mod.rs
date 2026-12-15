@@ -157,6 +157,8 @@ impl Grammar for EnglishTimes {
                 duration::RULES,
                 set::RULES,
                 range::RULES,
+                range::HEAD_LOWER,
+                range::HEAD_UPPER,
             ],
         );
         if !self.query {

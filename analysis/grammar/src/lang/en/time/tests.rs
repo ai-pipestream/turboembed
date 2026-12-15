@@ -237,6 +237,22 @@ fn ranges() {
     assert_eq!(one("next 3 days"), "next 3 days|daterange|(2016-11-08,2016-11-11,P3D)|");
     assert_eq!(one("within 9 months"), "within 9 months|daterange|(2016-11-07,2017-08-07,P9M)|");
     assert_eq!(one("2 weeks starting May 20th"), "2 weeks starting May 20th|daterange|(2016-05-20,2016-06-03,P2W)|");
+    assert_eq!(
+        one("less than 3 days starting tomorrow"),
+        "less than 3 days starting tomorrow|daterange|(2016-11-08,2016-11-11,P3D)|"
+    );
+    assert_eq!(
+        one("more than 3 days starting tomorrow"),
+        "more than 3 days starting tomorrow|daterange|2016-11-11|since"
+    );
+    assert_eq!(
+        one("at most 3 days beginning tomorrow"),
+        "at most 3 days beginning tomorrow|daterange|(2016-11-08,2016-11-11,P3D)|"
+    );
+    assert_eq!(
+        one("at least 2 weeks starting next month"),
+        "at least 2 weeks starting next month|daterange|2016-12-15|since"
+    );
     assert_eq!(one("from 9 for 2.5 hrs"), "from 9 for 2.5 hrs|timerange|(T09,T11:30:00,PT2H30M)|");
     assert_eq!(one("the course will last two hours"), "two hours|duration|PT2H|");
 }
