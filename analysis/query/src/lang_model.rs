@@ -245,14 +245,14 @@ pub(crate) fn is_numeric_time_token(text: &str, s: usize, e: usize) -> bool {
 /// change the meaning (`before tomorrow` is not `tomorrow`).
 #[rustfmt::skip]
 pub(crate) fn is_time_modifier(lower: &str) -> bool {
-    is_despues(lower) || matches!(
+    is_despues(lower) || crate::move_head::is_mas(lower) || matches!(
         lower,
         "after" | "ago" | "antes" | "around" | "before" | "beginning" | "between" | "by" | "circa" | "comenzando"
             | "comienzos" | "como" | "dentro" | "desde" | "during" | "earlier" | "early"
             | "empezando" | "end" | "entre" | "eod" | "fin" | "final" | "finales" | "fines" | "from" | "greater"
-            | "hace" | "hasta" | "hence" | "inicio" | "inicios" | "late" | "later" | "mas" | "más" | "mediados"
+            | "hace" | "hasta" | "hence" | "inicio" | "inicios" | "late" | "later" | "mediados"
             | "mid" | "middle" | "past" | "principios" | "prior" | "pronto" | "que" | "since" | "start" | "starting"
-            | "tan" | "temprano" | "through" | "till" | "to" | "until" | "viene" | "within"
+            | "tan" | "temprano" | "through" | "thru" | "till" | "to" | "until" | "viene" | "within"
     )
 }
 
@@ -272,7 +272,7 @@ pub(crate) fn joined_negation(token: &str) -> Option<usize> {
 
 pub(crate) fn is_negatable_relation(word: &str) -> bool {
     with_lowercase(word, |word| {
-        if is_despues(word) {
+        if is_despues(word) || crate::move_head::is_mas(word) {
             return true;
         }
         matches!(
@@ -299,8 +299,6 @@ pub(crate) fn is_negatable_relation(word: &str) -> bool {
                 | "anterior"
                 | "desde"
                 | "hasta"
-                | "más"
-                | "mas"
                 | "menos"
                 | "posterior"
         )
@@ -401,20 +399,20 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "business" | "by" | "circa" | "comenzando" | "como" | "con" | "cuarto" | "de" | "del" | "dentro"
                 | "desde" | "during" | "each" | "earlier" | "early" | "el" | "empezando" | "en" | "end" | "entre" | "esta"
                 | "este" | "for" | "from" | "greater" | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las"
-                | "late" | "later" | "less" | "los" | "mas" | "más" | "media" | "menos" | "mid" | "middle" | "more"
+                | "late" | "later" | "less" | "los" | "media" | "menos" | "mid" | "middle" | "more"
                 | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "prior" | "pronto" | "que" | "since"
-                | "start" | "starting" | "tan" | "temprano" | "than" | "the" | "through" | "till" | "to" | "un" | "una"
+                | "start" | "starting" | "tan" | "temprano" | "than" | "the" | "through" | "thru" | "till" | "to" | "un" | "una"
                 | "unas" | "unos"
                 // The words of a comparator head on a value, so the grammar
                 // sees the head the filter step would widen: `over`, `at
                 // least`, `up to`, `por lo menos`, `como minimo`.
                 | "above" | "below" | "exceeding" | "fewer" | "higher" | "least" | "lo" | "longer" | "lower"
                 | "max" | "maximo" | "maximum" | "máximo" | "minimum" | "minimo" | "mínimo" | "most" | "over"
-                | "shorter" | "under" | "up"
+                | "ma\u{0301}ximo" | "mi\u{0301}nimo" | "shorter" | "under" | "up"
                 // The part of a period: `eod tomorrow`, `al final de mañana`, `a principios de julio`.
                 | "comienzos" | "eod" | "fin" | "final" | "finales" | "fines" | "inicio" | "inicios" | "mediados" | "principios"
                 | "until" | "viene" | "within" | "working" | "y"
-        ) || is_grammar_trigger(lower)
+        ) || crate::move_head::is_mas(lower) || is_grammar_trigger(lower)
             || glued_bound_suffix(lower)
             || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))
             || (is_es_number_word(lower) && !spelled_clock_hour(text, s, e))
