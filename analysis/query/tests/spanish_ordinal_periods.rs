@@ -41,7 +41,8 @@ fn an_ordinal_quarter_or_half_reads_whole() {
         ("el tercer trimestre de 2020", Range, Some("2020-07-01T00:00"), Some("2020-10-01T00:00")),
         ("Primer Trimestre de 2020", Range, Some("2020-01-01T00:00"), Some("2020-04-01T00:00")),
         ("desde el primer trimestre de 2020", Gte, Some("2020-01-01T00:00"), None),
-        ("hasta el tercer trimestre de 2020", Lt, None, Some("2020-07-01T00:00")),
+        // `hasta` takes in the period it names, as `until` does (#4211).
+        ("hasta el tercer trimestre de 2020", Lt, None, Some("2020-10-01T00:00")),
     ];
     let mut misses = Vec::new();
     for lang in PROFILES {
