@@ -366,5 +366,5 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("hol_fathers", HOL, &[word("father"), node(POSS), word("day")], |_, c| hol(c, lexicon::FATHERS)),
     rr("hol_year", HOL, &[node(HOL), opt_word(","), node(YEAR)], b_holiday_year),
     rr("hol_of_year", HOL, &[node(HOL), word("of"), node(PERIOD)], b_holiday_of_year),
-    rr("hol_near", HOL, &[node(RELW), node(HOL)], b_holiday_near),
+    rr("hol_near", HOL, &[node(RELW), node(HOL)], b_holiday_near_en),
 ];

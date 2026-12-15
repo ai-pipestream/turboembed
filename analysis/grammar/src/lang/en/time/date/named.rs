@@ -106,6 +106,16 @@ pub(in crate::lang) fn b_holiday_near(v: &[Value], c: &Ctx<'_>) -> Option<Value>
     }
 }
 
+/// English `hol_near`: `past` before a holiday is most often the
+/// preposition (`stay past easter`), so it makes no `hol_near` reading and
+/// the holiday keeps its bare one.
+pub(in crate::lang) fn b_holiday_near_en(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if term(&v[0]).1 == rel::PAST {
+        return None;
+    }
+    b_holiday_near(v, c)
+}
+
 pub(in crate::lang) fn b_holiday_weekend(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     match date_of(c, v.last()?)? {
         DateSpec::Holiday { holiday, year } => emit_date(c, DateSpec::HolidayWeekend { holiday, year }),

@@ -181,6 +181,22 @@ fn dutch_and_english_holiday_with_a_relative_word() {
     );
 }
 
+/// English `past` before a holiday is most often the preposition, as in
+/// `stay past easter`, so it stays outside and the holiday keeps its bare
+/// reading; only Dutch `afgelopen` names the last one.
+#[test]
+fn english_past_before_a_holiday_is_the_preposition() {
+    check(
+        &["en"],
+        &[
+            ("past christmas", "christmas", "2026-12-25", "2026-12-26"),
+            ("open past christmas", "christmas", "2026-12-25", "2026-12-26"),
+            ("deadline extended past christmas", "christmas", "2026-12-25", "2026-12-26"),
+            ("stay past easter", "easter", "2027-03-28", "2027-03-29"),
+        ],
+    );
+}
+
 type Rows = Vec<(String, Option<i64>, Option<i64>)>;
 
 fn row(surface: &str, start: &str, end: &str) -> (String, Option<i64>, Option<i64>) {
@@ -337,7 +353,6 @@ fn english_past_and_coming_words_before_a_holiday() {
     check(
         &["en"],
         &[
-            ("past christmas", "past christmas", "2025-12-25", "2025-12-26"),
             ("coming christmas", "coming christmas", "2026-12-25", "2026-12-26"),
             ("upcoming easter", "upcoming easter", "2027-03-28", "2027-03-29"),
         ],
@@ -370,7 +385,7 @@ fn a_year_after_a_dutch_or_english_relative_holiday_names_it() {
         &["en"],
         &[
             ("last christmas 2024", "last christmas 2024", "2024-12-25", "2024-12-26"),
-            ("past christmas 2024", "past christmas 2024", "2024-12-25", "2024-12-26"),
+            ("past christmas 2024", "christmas 2024", "2024-12-25", "2024-12-26"),
             ("next easter 2028", "next easter 2028", "2028-04-16", "2028-04-17"),
             ("upcoming easter 2028", "upcoming easter 2028", "2028-04-16", "2028-04-17"),
             ("next christmas of 2027", "next christmas of 2027", "2027-12-25", "2027-12-26"),
