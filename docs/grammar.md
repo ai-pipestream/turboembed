@@ -595,6 +595,9 @@ where they choose a reading:
   month and `the day before next week` means the preceding Sunday.
   A fixed holiday without a year keeps the year open in TIMEX3:
   `the day after Christmas` gives `XXXX-12-26`.
+- `from` moves a holiday forward as `after` does, and Spanish `a partir
+  de` as `después de` does: `3 days from christmas` and `3 días a partir
+  de navidad` are December 28.
 - `every other Friday` and `every second Thursday` are sets with the
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
