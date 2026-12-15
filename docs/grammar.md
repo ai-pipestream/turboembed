@@ -399,6 +399,34 @@ where they choose a reading:
   navidad` is before December 22. `menos de 3 días después de hoy` is
   the span from today to three days on, as `less than 3 days after
   christmas` is.
+- `less than N <hours, minutes or seconds> after <day>` runs from the
+  start of that day, the instant `more than 3 hours after today` moves
+  from, and Spanish `menos de N horas después de <día>` reads the same
+  way. With today 2026-07-14, `less than 3 hours after today` is
+  2026-07-14 00:00 to 03:00, and `less than 36 hours after today` ends at
+  12:00 on 2026-07-15. A length in days still ends on a day boundary.
+- A fraction of a day or a week in `less than` or `more than N after`
+  or `before <day>` is that many hours: `less than 1.5 days after
+  today` reads as `less than 36 hours after today`, and `más de 1,5
+  días después de hoy` is after 12:00 on 2026-07-15. A fraction of a
+  month, a year or a working day has no exact length, and the rule
+  refuses it. A query refuses the whole phrase with it: `less than 1.5
+  months after today` and `minder dan 1,5 maand na vandaag` stay free
+  text, with no bound read from the day or duration read from the
+  length alone.
+- A query refuses a written fraction of a day unit that moves a day with
+  no comparison before it the same way, when the grammar does not read
+  the phrase: `1.5 months after today`, `0.001 days before today`, `1.5
+  months from tomorrow`, `1.5 years ago`, `1,5 meses después de hoy` and
+  `1,5 maand na 2026-07-01` stay free text, with no bound read from the
+  day and no month read from `ago`. A whole length (`3 months after
+  today`) and a clock length, which reads apart from the day (`36 hours
+  after today`), are unchanged. Only the length just before the
+  relation is refused, with the parts joined to it by `and`, `y` or
+  `en` (`1 month and 1.5 years after today`): a length or a comparison
+  written before it with no joining word is its own mention and keeps
+  its filter (`2 days 1.5 months after today` keeps `2 days`, `less
+  than 3 kg 1.5 months after today` keeps `less than 3 kg`).
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
@@ -995,6 +1023,8 @@ so `desde el mediodía hasta las 15` runs from noon to 15:00.
 Both bounds can name the hour unit.
 `De las 9 horas a las 14 horas`, `desde las 9 horas hasta las 14 horas`
 and `entre las 9 horas y las 14 horas` each give one five-hour range.
+`A partir de` opens a day range as `desde` does: `a partir de hoy hasta
+el viernes` runs from today to the end of Friday.
 In `pasó de las 9 horas a las 14 horas de espera`, the numbers measure
 waiting time and give two durations. A numbered day after `del` can stand
 alone or date a clock. In queries, `a las 6 del quince` names 06:00 on
