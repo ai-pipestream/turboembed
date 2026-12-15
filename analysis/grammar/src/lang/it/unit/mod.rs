@@ -87,7 +87,7 @@ impl Grammar for ItalianUnits {
         }
         if matches!(unit, Unit::Temperature(Temperature::Degree) | Unit::Angle(Angle::Degree))
             && ctx.raw(ctx.end - 1) == "º"
-            && !near(&["temperatura", "calore", "riscaldare", "termostato"])
+            && !near(HEAT)
         {
             return false;
         }

@@ -164,11 +164,13 @@ pub(crate) fn kelvin_fits<L: UnitWords>(lexicon: &Lexicon, ctx: &Ctx<'_>, contex
 /// quantity by [`kelvin_fits`] (`la temperatura es de 300 K`). The number
 /// output then reads the amount alone, not thousands. A `k` before
 /// another unit, right after it or after `de` or `di`, stays the thousands
-/// of that unit's amount (`5 k€`, `5 K de euros`, `200 K in`).
+/// of that unit's amount (`5 k€`, `5 K de euros`, `200 K in`), as the
+/// quantity output reads it. That holds for a temperature unit too
+/// (`5 K kelvin`, `5 K °C`), under the spelling rule of [`raw`].
 pub(crate) fn kelvin_amount<L: UnitWords>(lexicon: &Lexicon, ctx: &Ctx<'_>, context: &[&str]) -> bool {
     let unit = |i: usize| {
         lexicon.lookup(ctx.word(i)).iter().any(|e| match e.dim {
-            RAW => L::WORDS.get(e.value as usize).is_some_and(|w| !matches!(w.unit, Unit::Temperature(_))),
+            RAW => L::WORDS.get(e.value as usize).is_some_and(|w| w.accepts_spelling(ctx.raw(i))),
             CODE => CODES.get(e.value as usize).is_some_and(|(c, _)| code_fits(c, ctx.raw(i))),
             _ => false,
         })

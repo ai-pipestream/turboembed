@@ -93,7 +93,7 @@ impl Grammar for PortugueseUnits {
         }
         if matches!(unit, Unit::Temperature(Temperature::Degree) | Unit::Angle(Angle::Degree))
             && ctx.raw(ctx.end - 1) == "º"
-            && !near(&["temperatura", "calor", "aquecer", "termostato"])
+            && !near(HEAT)
         {
             return false;
         }

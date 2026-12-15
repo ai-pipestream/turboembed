@@ -170,3 +170,32 @@ fn a_k_before_another_unit_stays_thousands_by_a_temperature_word() {
         assert!(money.iter().any(|q| q.ends_with("= 5000 EUR")), "{}: {text} reads {money:?}", grammar.name());
     }
 }
+
+/// A `k` before a temperature unit is the thousands of that unit's amount
+/// in the quantity output, so the number output reads it as thousands too.
+#[test]
+fn a_k_before_a_temperature_unit_is_thousands_in_both_outputs() {
+    for (grammar, degree_word) in
+        [(&SPANISH_UNITS as &dyn Grammar, "grados"), (&ITALIAN_UNITS, "gradi"), (&PORTUGUESE_UNITS, "graus")]
+    {
+        for unit in ["kelvin", degree_word, "°C", "ºC", "fahrenheit"] {
+            let text = format!("temperatura 5 K {unit}");
+            let numbers = found(grammar, &text, Output::Number);
+            assert_eq!(
+                numbers.first().map(String::as_str),
+                Some("5 K = 5000"),
+                "{}: {text} reads {numbers:?}",
+                grammar.name()
+            );
+            let quantities = found(grammar, &text, Output::Quantity);
+            assert!(
+                quantities.first().is_some_and(|q| q.starts_with("5 K") && q.contains("= 5000 ")),
+                "{}: {text} reads {quantities:?}",
+                grammar.name()
+            );
+        }
+        // A bare `o` is `or`, no degree, so both amounts stay kelvin.
+        let text = "temperatura 300 K o 400 K";
+        assert_eq!(found(grammar, text, Output::Number), ["300 = 300", "400 = 400"], "{}: {text}", grammar.name());
+    }
+}
