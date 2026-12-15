@@ -247,19 +247,8 @@ pub(crate) fn b_ago(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     from_now(c, &v[0], true)
 }
 
-/// Whether a comparator heads the duration this match starts with.
-/// The words just before the match, oldest first, go through the one
-/// cue table the query filter step uses, so every head it would carry
-/// as an inequality on the duration is seen here too: a one word head
-/// (`over`), a multi word head (`at least`, `no more than`, also with
-/// a hyphen or an invisible separator between its words), and a head
-/// that ends in the comparator link `than` or Spanish `de`, which the
-/// duration rules also accept (`longer than`, `mas de` with its
-/// accent). `within` with its optional `the next` is a range head of
-/// its own. Sign lexemes are not words, so a sign before the duration
-/// never reads as a word cue here: the signed bound rules state that
-/// bound on the moved point itself.
-fn compared_duration(c: &Ctx<'_>) -> bool {
+/// Up to three words right before the match, oldest first.
+fn head_words<'a>(c: &Ctx<'a>) -> Vec<&'a str> {
     let mut words: Vec<&str> = Vec::new();
     let mut i = c.start;
     while i > 0 && words.len() < 3 {
@@ -279,6 +268,23 @@ fn compared_duration(c: &Ctx<'_>) -> bool {
         }
     }
     words.reverse();
+    words
+}
+
+/// Whether a comparator heads the duration this match starts with.
+/// The words just before the match, oldest first, go through the one
+/// cue table the query filter step uses, so every head it would carry
+/// as an inequality on the duration is seen here too: a one word head
+/// (`over`), a multi word head (`at least`, `no more than`, also with
+/// a hyphen or an invisible separator between its words), and a head
+/// that ends in the comparator link `than` or Spanish `de`, which the
+/// duration rules also accept (`longer than`, `mas de` with its
+/// accent). `within` with its optional `the next` is a range head of
+/// its own. Sign lexemes are not words, so a sign before the duration
+/// never reads as a word cue here: the signed bound rules state that
+/// bound on the moved point itself.
+fn compared_duration(c: &Ctx<'_>) -> bool {
+    let words = head_words(c);
     if crate::time::comparison_cue(&words).is_some() {
         return true;
     }
@@ -385,8 +391,22 @@ pub(crate) fn shifted(c: &Ctx<'_>, d: Duration, base: &Value) -> Option<Value> {
 /// moved or a clock, as `moved_point` moves it: `3 hours after today` is
 /// 03:00 today, `3 days after 2 days ago` is tomorrow, `3 hours after
 /// 5pm` is 20:00.
+///
+/// `more than`, `less than` and Spanish `más de`, `menos de` compare the
+/// length and reach such a point through their own rules, so right after
+/// one of them only the move the bound rules always read is built here: a
+/// whole-day move from a day or a move from a dated clock. Where those
+/// rules build nothing (`less than 3 days and 2 hours before christmas`,
+/// `less- than 3 hours after today`) the length keeps its comparison and
+/// the point its bound.
 fn moved(c: &Ctx<'_>, d: Duration, base: &Value) -> Option<Value> {
-    emit_point(c, super::range::moved_point(plain(c, base)?, &d.for_shift())?)
+    let (point, d) = (plain(c, base)?, d.for_shift());
+    let clock = d.parts().iter().any(|(unit, _)| unit.is_clock());
+    let plain_move = point.shift.is_zero() && point.date != DateSpec::None && !(clock && point.time == TimeOfDay::None);
+    if !plain_move && matches!(head_words(c).as_slice(), [.., "than"] | [.., "más" | "mas" | "menos", "de"]) {
+        return None;
+    }
+    emit_point(c, super::range::moved_point(point, &d)?)
 }
 
 /// Shifts count from the start of a period. Its preceding day is one

@@ -171,7 +171,10 @@ pub(in crate::lang) fn moved_point(point: Point, d: &Duration) -> Option<Point> 
         TimeOfDay::Clock(_) | TimeOfDay::Now => point,
         TimeOfDay::None | TimeOfDay::Part(_) => return None,
     };
-    Some(Point { shift: point.shift.then(d)?, ..start })
+    // A move from a point not yet moved keeps its written units, zero
+    // ones too: `0 days before christmas` still says which way it moves.
+    let shift = if point.shift.is_zero() { *d } else { point.shift.then(d)? };
+    Some(Point { shift, ..start })
 }
 
 // Modifiers.
