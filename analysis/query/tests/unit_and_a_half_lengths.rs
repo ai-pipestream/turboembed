@@ -267,3 +267,42 @@ fn a_fraction_in_the_next_phrase_keeps_the_calendar_range() {
         assert!(filters.contains(&(surface.into(), QueryComparisonOp::Range, start, end)), "{query}: {filters:?}");
     }
 }
+
+#[test]
+fn a_separate_count_cannot_add_to_a_duration() {
+    let year = 31_536_000_000;
+    for language in ["es", "en"] {
+        let analyzer = analyzer(language);
+        for (query, surface, ms, money) in [
+            (
+                "un año y medio millón de dólares",
+                "un año",
+                year,
+                (language == "es").then_some("medio millón de dólares"),
+            ),
+            (
+                "one year and half a million dollars",
+                "one year",
+                year,
+                (language == "en").then_some("half a million dollars"),
+            ),
+            ("dos años y medio millón de euros", "dos años", 2 * year, None),
+            ("un año y medio millón de visitantes", "un año", year, None),
+            ("un año y medio ambiente", "un año", year, None),
+            ("un año y media docena de informes", "un año", year, None),
+            ("one year and half a dozen refunds", "one year", year, None),
+            ("un año y medio", "un año y medio", year + year / 2, None),
+        ] {
+            let plan = analyzer.analyze(query).unwrap();
+            let first = plan.filters.first().unwrap_or_else(|| panic!("{language} {query}"));
+            assert_eq!(first.surface, surface, "{language} {query}");
+            let StructuredFilterPayload::Temporal(t) = &first.payload else { panic!("{language} {query}") };
+            assert_eq!(t.duration_ms, Some(ms), "{language} {query}");
+            if let Some(money) = money {
+                let second = &plan.filters[1];
+                assert_eq!(second.surface, money, "{language} {query}");
+                assert!(matches!(second.payload, StructuredFilterPayload::Money { amount_f64: 500_000.0, .. }));
+            }
+        }
+    }
+}
