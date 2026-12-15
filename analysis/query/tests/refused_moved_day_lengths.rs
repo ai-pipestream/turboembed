@@ -102,12 +102,11 @@ fn a_refused_dutch_length_leaves_the_whole_phrase_as_free_text() {
 #[test]
 fn neighbouring_forms_keep_their_filters() {
     use QueryComparisonOp::{Gte, Lt, Range};
-    let today = Some(local("2026-07-14T00:00"));
     let tomorrow = Some(local("2026-07-15T00:00"));
     let want: [(&str, Vec<Row>); 5] = [
         (
             "less than 3 months after today",
-            vec![("less than 3 months after today".into(), Range, today, Some(local("2026-10-14T00:00")))],
+            vec![("less than 3 months after today".into(), Range, tomorrow, Some(local("2026-10-14T00:00")))],
         ),
         (
             "more than 3 months before today",
@@ -115,7 +114,7 @@ fn neighbouring_forms_keep_their_filters() {
         ),
         (
             "menos de 3 meses después de hoy",
-            vec![("menos de 3 meses después de hoy".into(), Range, today, Some(local("2026-10-14T00:00")))],
+            vec![("menos de 3 meses después de hoy".into(), Range, tomorrow, Some(local("2026-10-14T00:00")))],
         ),
         ("after today", vec![("after today".into(), Gte, tomorrow, None)]),
         (
@@ -150,7 +149,7 @@ fn neighbouring_dutch_forms_keep_their_filters() {
             vec![(
                 "minder dan 3 maanden na vandaag".into(),
                 Range,
-                Some(local("2026-07-14T00:00")),
+                Some(local("2026-07-15T00:00")),
                 Some(local("2026-10-14T00:00")),
             )],
         ),
