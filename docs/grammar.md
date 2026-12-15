@@ -403,7 +403,11 @@ where they choose a reading:
   `1,5 maand na 2026-07-01` stay free text, with no bound read from the
   day and no month read from `ago`. A whole length (`3 months after
   today`) and a clock length, which reads apart from the day (`36 hours
-  after today`), are unchanged.
+  after today`), are unchanged. A length whose unit two languages share
+  (`week` is English and Dutch) is refused the same way when it moves a
+  day word no filter reads: `1,5 week na vandaag` stays free text in
+  every profile, as `1,5 weken na vandaag` does. A length moving a word
+  that names no time (`1.5 weeks after the meeting`) still reads alone.
 - A query reads a length written as a mixed number or a written fraction
   (`1 1/2 months`, `1/2 day`, `1½ months`, `1 and a half months`, `1 y
   medio meses`), or with a half after its unit (`a month and a half`,
@@ -413,13 +417,15 @@ where they choose a reading:
   ago` in `1 1/2 months ago`, `3/2 days after today` in `1 3/2 days after
   today`) is dropped, so a fraction that is no number (`1 1/0`) or an
   improper fraction after a whole number (`1 3/2`) stays free text.
-  A quantity whose unit has a half after it on one line (`3 meter en
-  een half`, `2 miles and a half`, `een maand en een half na vandaag`)
+  A quantity whose unit has a half after it with no paragraph break
+  between them (`3 meter en een half`, `3 meter` and `en een half` on
+  two lines, `2 miles and a half`, `een maand en een half na vandaag`)
   is refused, not read as its whole unit, so `een maand en een half na
   vandaag` stays free text as `1,5 maand na vandaag` does.
-  Money with a half after its unit or its amount on one line (`5
-  dollars and a half`, `5 euros y medio`, `3 euro en een half`, `€3 and
-  a half`) reads the half as half of its unit, as the decimal (5.5
+  Money with a half after its unit or its amount and no paragraph break
+  between them (`5 dollars and a half`, `5 euros y medio`, `3 euro en
+  een half`, `€3 and a half`, `3 dollars` and `and a half` on two lines)
+  reads the half as half of its unit, as the decimal (5.5
   dollars) does. A half after an amount that is no whole count of the
   unit right before it (`3.5 dollars and a half`, `5 million dollars and
   a half`) or after a rate is refused, and the phrase stays free text.

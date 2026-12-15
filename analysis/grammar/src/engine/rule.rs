@@ -228,7 +228,7 @@ impl<'a> Ctx<'a> {
         }
         for i in self.start..self.end - 1 {
             let gap = &self.text[self.lexeme(i).end as usize..self.lexeme(i + 1).start as usize];
-            if gap_has_paragraph_break(gap) {
+            if paragraph_break_in(gap) {
                 return true;
             }
         }
@@ -254,9 +254,13 @@ impl<'a> Ctx<'a> {
     }
 }
 
-fn gap_has_paragraph_break(gap: &str) -> bool {
+/// Whether `text` holds a paragraph break: U+2029, or two or more line
+/// breaks (counting CRLF as one) with only whitespace between them. A
+/// mention may cross one line break but not a paragraph break, and readers
+/// outside the grammar that join words into one phrase use the same test.
+pub fn paragraph_break_in(text: &str) -> bool {
     let mut breaks = 0u8;
-    let mut chars = gap.chars().peekable();
+    let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         if c == '\u{2029}' {
             return true;
@@ -269,6 +273,8 @@ fn gap_has_paragraph_break(gap: &str) -> bool {
             if breaks >= 2 {
                 return true;
             }
+        } else if !turbo_unicode::whitespace::is_whitespace(c as u32) {
+            breaks = 0;
         }
     }
     false

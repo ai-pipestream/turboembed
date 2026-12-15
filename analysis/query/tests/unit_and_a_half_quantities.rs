@@ -94,6 +94,7 @@ fn a_quantity_with_a_half_after_its_unit_is_not_cut() {
         for (query, unit, half) in [
             ("3 meter en een half", "meter", "half"),
             ("3 METER EN EEN HALF", "METER", "HALF"),
+            ("3 meter\nen een half", "meter", "half"),
             ("2 miles and a half", "miles", "half"),
             ("2 miles and half", "miles", "half"),
             ("3 km y medio", "km", "medio"),
@@ -110,8 +111,9 @@ fn a_quantity_with_a_half_after_its_unit_is_not_cut() {
 }
 
 /// A half that starts another unit (`a half liter`, `medio litro`, `een
-/// half liter`), or sits on the next line, leaves the quantity before it
-/// whole: the query's first filter is the one its first part reads alone.
+/// half liter`), or sits after a paragraph break, leaves the quantity
+/// before it whole: the query's first filter is the one its first part
+/// reads alone.
 #[test]
 fn a_quantity_before_another_half_keeps_its_unit() {
     let mut failures = Vec::new();
@@ -120,7 +122,7 @@ fn a_quantity_before_another_half_keeps_its_unit() {
         for (query, first) in [
             ("3 meter", "3 meter"),
             ("3 meter en een halve liter", "3 meter"),
-            ("3 meter\nen een half", "3 meter"),
+            ("3 meter\n\nen een half", "3 meter"),
             ("3 meter and a half liter", "3 meter"),
             ("3 meter AND A HALF LITER", "3 meter"),
             ("2 miles and a half liter", "2 miles"),
