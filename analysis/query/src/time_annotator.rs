@@ -4,7 +4,7 @@ use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
 use turbo_analysis_layers::{DateTime, DocumentDate, Language, TimeGrain, Times, Tokens};
 use turbo_grammar::TimeAnnotator;
 
-use crate::clock_window::{extend_clock_head, extend_clock_tail, is_clock_qualifier_ctx, joined_keeps_negation};
+use crate::clock_window::{extend_clock_tail, finish_head, is_clock_qualifier_ctx, joined_keeps_negation};
 use crate::lang_model::{
     COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, glued_bound_suffix, is_en_time_trigger, is_es_determiner,
     is_es_time_trigger, is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation, signed_window_start,
@@ -12,8 +12,7 @@ use crate::lang_model::{
 };
 use crate::last_verb::is_last_verb_cue;
 use crate::spanish_clock::{
-    bare_hour_follower_end, clock_article_sign, is_standalone_signed_clock, preceding_clock_sign,
-    spanish_signed_window_end,
+    bare_hour_follower_end, clock_article_sign, is_standalone_signed_clock, preceding_clock_sign, signed_window_end,
 };
 
 fn build_common_phrases(
@@ -262,12 +261,10 @@ impl Annotator for QueryTimeAnnotator {
             }
             // A Spanish window stopped by its reach in the middle of a
             // clock (`en punto de la tarde`) goes back to the clock's hour.
-            if self.is_spanish && i - lo == 4 {
-                lo = extend_clock_head(text, starts, ends, lo);
-            }
+            let reach = finish_head(self.is_spanish, text, starts, ends, &mut lo, i, &in_time_context);
             // Keep a relation attached to a time phrase at the window boundary.
             if lo > 0
-                && i - lo == 4
+                && reach == Some(i - lo)
                 && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
                 && with_lowercase(token(lo - 1), |w| is_time_modifier(w) && (w != "final" || in_time_context(lo - 1)))
             {
@@ -528,9 +525,10 @@ impl Annotator for QueryTimeAnnotator {
                 // dosis`, `diarias` or `luego de`. Keep the original window
                 // for emission so the extra context cannot add a filter.
                 ends.get(tok_hi + 1).map_or(text.len(), |&end| end as usize)
-            } else if self.is_spanish && sub_text.contains(['<', '>', '\u{2264}', '\u{2265}', '\u{2a7d}', '\u{2a7e}']) {
-                // `≤`, `≥`, `⩽` and `⩾` sign an article as `<` and `>` do.
-                spanish_signed_window_end(text, starts, ends, tok_lo, tok_hi)
+            } else if self.is_spanish
+                && let Some(end) = signed_window_end(text, sub_text, starts, ends, tok_lo, tok_hi)
+            {
+                end
             } else if event_anchor || self.is_spanish && (word(tok_hi - 1, "hora") || word(tok_hi - 1, "horas")) {
                 ends.get(tok_hi + 1).map_or(text.len(), |&end| end as usize)
             } else if !self.is_spanish
