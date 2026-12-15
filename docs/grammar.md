@@ -406,8 +406,9 @@ where they choose a reading:
   3 días desde hoy` includes July 17 and later. Clock windows start at
   midnight, so `menos de 3 horas desde hoy` runs from 00:00 to 03:00.
   Without a comparison, `3 días desde hoy` stays a duration and a bound.
-  A range word (`hasta`, `a`, `al`, `-`) after the date makes `desde`
-  open a range. In `menos de 3 días desde el lunes hasta el viernes`,
+  A connector (`hasta`, `a`, `al`, `-`, `~`) after the date in the same
+  paragraph makes `desde` open a range. In
+  `menos de 3 días desde el lunes hasta el viernes`,
   the duration and the Monday to Friday range stay separate.
 - In Spanish, `más de N <unidad> después de <punto>` and `antes de
   <punto>` are one bound on the day the move lands on, as English `more

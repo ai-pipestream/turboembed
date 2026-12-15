@@ -176,7 +176,7 @@ pub(super) fn tail_range_reservation(parser: &Parser, id: u32, ctx: &Ctx<'_>) ->
 /// point: there `desde` opens the range (`menos de 3 días desde el lunes
 /// hasta el viernes`), and the head stays with its duration.
 fn since_move(v: &[Value], c: &Ctx<'_>, build: Build) -> Option<Value> {
-    if c.after().is_some_and(|i| matches!(c.word(i), "hasta" | "a" | "al" | "-")) {
+    if c.after().is_some_and(|i| matches!(c.word(i), "hasta" | "a" | "al" | "-" | "~") && c.joins_previous(i)) {
         return None;
     }
     build(v, c)
