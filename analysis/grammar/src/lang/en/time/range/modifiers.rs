@@ -561,8 +561,7 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
         if !after || d.parts().iter().any(|(u, _)| !u.is_clock()) {
             return None;
         }
-        // The midnight the span runs from shows the length's finest
-        // unit, as `more than`'s moved point does from its shift.
+        // The midnight the span starts from shows the length's finest unit.
         let shown = match d.finest() {
             Some(Unit::Minute) => Shown::Minute,
             Some(Unit::Second) => Shown::Second,
