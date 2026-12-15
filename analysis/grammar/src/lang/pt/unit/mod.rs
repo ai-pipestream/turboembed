@@ -91,6 +91,15 @@ impl Grammar for PortugueseUnits {
         {
             return false;
         }
+        if unit == Unit::Temperature(Temperature::Kelvin)
+            && !kelvin_fits::<lexicon::Words>(
+                PORTUGUESE_UNITS.lexicon(),
+                ctx,
+                &["temperatura", "calor", "aquecer", "termostato"],
+            )
+        {
+            return false;
+        }
         if matches!(unit, Unit::Currency(_)) && amount.is_some() {
             let first = ctx.start;
             let last = ctx.end - 1;

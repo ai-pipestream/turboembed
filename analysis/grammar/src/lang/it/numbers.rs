@@ -199,6 +199,7 @@ pub(super) const RULES: &[Rule] = &[
     r("it_num_sum", &[node(NUM), word("e"), node(NUM)], sum),
     r("it_num_scale_sum", &[node_if(NUM, large), node(NUM)], sum),
     r("it_num_scale", &[node(NUM), node(SCALE)], en::b_word_scale),
+    r("it_num_suffix_k", &[node(NUMERAL), word("k")], |v, _| en::suffix(v, 3)),
     r("it_num_suffix_m", &[node(NUMERAL), exact("M")], |v, _| en::suffix(v, 6)),
     r("it_num_suffix_g", &[node(NUMERAL), exact("G")], |v, _| en::suffix(v, 9)),
     r("it_num_suffix_t", &[node(NUMERAL), exact("T")], |v, ctx| en::trillions(v, ctx, "metriche")),

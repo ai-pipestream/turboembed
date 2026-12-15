@@ -411,6 +411,9 @@ mod tests {
     fn the_drive_agent_bounds_each_connect_and_read() {
         let drive = GoogleDrive::with("gdrive://root", None, DriveAuth::Token("test-token".into())).unwrap();
         let config = drive.agent.config();
+        assert!(
+            matches!(config.accept_encoding(), ureq::config::AutoHeaderValue::Provided(v) if v.as_str() == "identity")
+        );
         assert_eq!(config.timeouts().resolve, Some(CONNECT_TIMEOUT));
         assert_eq!(config.timeouts().connect, Some(CONNECT_TIMEOUT));
         assert_eq!(config.timeout_per_read(), Some(READ_TIMEOUT));
