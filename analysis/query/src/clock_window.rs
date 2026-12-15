@@ -22,6 +22,31 @@ fn token_has_digit(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     token_at(text, starts, ends, k).bytes().any(|b| b.is_ascii_digit())
 }
 
+/// A query window can hide a number word (`mil`, `primero`) or a name
+/// (`padre`) after `el día de` or `del día del`, past an optional article.
+/// Let the grammar see that word as context only.
+pub(crate) fn peek_after_day(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> bool {
+    if hi == ends.len() || hi < lo + 3 {
+        return false;
+    }
+    let token = |i| token_at(text, starts, ends, i);
+    let is = |i, w| token_is(text, starts, ends, i, w);
+    let article = |i| {
+        crate::spanish_clock::is_signed_article(token(i))
+            || with_lowercase(token(i), |w| matches!(w, "un" | "una" | "unos" | "unas"))
+    };
+    let link = if is(hi - 1, "de") || is(hi - 1, "del") {
+        hi - 1
+    } else if hi >= lo + 4 && (is(hi - 2, "de") || is(hi - 2, "del")) && article(hi - 1) {
+        hi - 2
+    } else {
+        return false;
+    };
+    (is(link - 2, "el") || is(link - 2, "del"))
+        && crate::spanish_clock::folded_word_eq(token(link - 1), "dia")
+        && !turbo_grammar::engine::lexer::in_address(text, starts[hi] as usize, ends[hi] as usize)
+}
+
 /// Keep `no menos de` together even when a spelled count leaves only
 /// `de` inside the four-token window before the unit.
 pub(crate) fn extend_menos_head(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
