@@ -517,9 +517,11 @@ impl Annotator for QueryTimeAnnotator {
             } else {
                 tok_hi
             };
-            let parse_end = if half_noun > tok_hi {
-                // `de la cirugía` is outside the time vocabulary. Show it to
-                // the grammar without letting it open a filter of its own.
+            let day_peek = self.is_spanish && crate::clock_window::peek_after_day(text, starts, ends, tok_lo, tok_hi);
+            let parse_end = if day_peek {
+                ends[tok_hi] as usize
+            } else if half_noun > tok_hi {
+                // Show the grammar `de la cirugía` without opening its own filter.
                 ends[half_noun - 1] as usize
             } else if self.is_spanish && (ends_in_h || ends_in_hour_half) {
                 // The next two words can make this a duration: `tras la
@@ -545,8 +547,6 @@ impl Annotator for QueryTimeAnnotator {
                 && let Some(end) = bare_hour_follower_end(text, starts, ends, tok_hi)
             {
                 // The grammar decides `a las 2 personas` from the next word.
-                // Emit only inside the original window, so that word cannot
-                // become its own filter.
                 end
             } else {
                 byte_hi
@@ -558,7 +558,7 @@ impl Annotator for QueryTimeAnnotator {
                 let mut m = times.get(ix);
                 let (start, end) = (m.span.start + from, m.span.end + from);
                 // A Spanish clock may extend into the extra word (p. m.).
-                if (if self.is_spanish { start >= byte_hi as u32 } else { end as usize > byte_hi })
+                if (if self.is_spanish && !day_peek { start >= byte_hi as u32 } else { end as usize > byte_hi })
                     || crate::holiday_window::dropped_by_weekend(m.grain, text, starts, ends, start, end)
                 {
                     return;
