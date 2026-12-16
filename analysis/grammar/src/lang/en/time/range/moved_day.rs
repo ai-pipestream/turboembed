@@ -5,7 +5,9 @@ use crate::lang::en::time::compose::head_words;
 use crate::lang::en::time::emit_point;
 use crate::time::duration::Unit;
 
-use super::modifiers::{length_start, moved_point, part_of_day_follows, past_cue_hyphen};
+use super::bounds::past_cue_hyphen;
+use super::for_length::length_start;
+use super::modifiers::{moved_point, part_of_day_follows};
 use super::*;
 
 /// The words that join the two ends of an English range.

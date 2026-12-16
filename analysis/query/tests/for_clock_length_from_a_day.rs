@@ -157,6 +157,10 @@ fn a_compared_clock_length_keeps_its_comparison() {
             ("at most 2 hours and 30 minutes starting tomorrow", "2 hours and 30 minutes", Lte),
             ("at least 1 hour and 30 minutes beginning tomorrow", "1 hour and 30 minutes", Gte),
             ("less than 1 hour 30 minutes starting tomorrow", "1 hour 30 minutes", Lt),
+            ("at most 2 hours, and 30 minutes starting tomorrow", "2 hours, and 30 minutes", Lte),
+            ("at most 2h and 30 minutes starting tomorrow", "2h and 30 minutes", Lte),
+            ("at most 2h 30 minutes starting tomorrow", "2h 30 minutes", Lte),
+            ("less than 2h, 30 minutes starting tomorrow", "2h, 30 minutes", Lt),
         ] {
             let (got, _) = rows(&analyzer, query);
             // The compared filter is the length alone, not the span's words.
@@ -177,6 +181,50 @@ fn a_compared_clock_length_keeps_its_comparison() {
         );
         if got != vec![span] {
             failures.push(format!("{language} within: got {got:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A calendar period before a length is no length it continues, and a
+/// length that is no whole number of seconds builds no span.
+#[test]
+fn a_period_before_a_length_keeps_the_span_and_a_sub_second_length_builds_none() {
+    let mut failures = Vec::new();
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for (query, span, start, end) in [
+            (
+                "this week, 2 hours starting tomorrow",
+                "2 hours starting tomorrow",
+                "2026-07-15T00:00",
+                "2026-07-15T02:00",
+            ),
+            (
+                "every day, 30 minutes starting tomorrow",
+                "30 minutes starting tomorrow",
+                "2026-07-15T00:00",
+                "2026-07-15T00:30",
+            ),
+            (
+                "last week and 2 hours starting tomorrow",
+                "2 hours starting tomorrow",
+                "2026-07-15T00:00",
+                "2026-07-15T02:00",
+            ),
+            ("this week for 2 hours from today", "for 2 hours from today", "2026-07-14T00:00", "2026-07-14T02:00"),
+        ] {
+            let (got, _) = rows(&analyzer, query);
+            let want = (span.to_owned(), QueryComparisonOp::Range, Some(local(start)), Some(local(end)));
+            if !got.contains(&want) {
+                failures.push(format!("{language} {query:?}: got {got:?}, want {want:?}"));
+            }
+        }
+        for query in ["0.5 seconds starting tomorrow", "for 0.5 seconds from today"] {
+            let (got, _) = rows(&analyzer, query);
+            if got.iter().any(|(_, op, ..)| *op == QueryComparisonOp::Range) {
+                failures.push(format!("{language} {query:?}: got {got:?}, want no range"));
+            }
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
