@@ -161,6 +161,10 @@ fn a_compared_clock_length_keeps_its_comparison() {
             ("at most 2h and 30 minutes starting tomorrow", "2h and 30 minutes", Lte),
             ("at most 2h 30 minutes starting tomorrow", "2h 30 minutes", Lte),
             ("less than 2h, 30 minutes starting tomorrow", "2h, 30 minutes", Lt),
+            ("less than half an hour starting tomorrow", "half an hour", Lt),
+            ("at most half an hour and 30 minutes starting tomorrow", "half an hour and 30 minutes", Lte),
+            ("less than one half hour starting tomorrow", "one half hour", Lt),
+            ("less than 2 and a half hours starting tomorrow", "2 and a half hours", Lt),
         ] {
             let (got, _) = rows(&analyzer, query);
             // The compared filter is the length alone, not the span's words.
