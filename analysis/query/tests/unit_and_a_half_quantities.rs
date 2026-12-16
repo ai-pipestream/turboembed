@@ -107,6 +107,7 @@ fn a_quantity_with_a_half_after_its_unit_is_not_cut() {
             ("3 meters and a half in length", "meters", "half"),
             ("3 meters and a half in the box", "meters", "half"),
             ("3 meter en een half in de tuin", "meter", "half"),
+            ("3 km y medio in length", "km", "medio"),
             ("3 km y medio o más", "km", "medio"),
             ("3 meters and a half all told", "meters", "half"),
             // Nor is a unit word after a comma the half's.
@@ -196,14 +197,15 @@ fn a_quantity_before_another_half_keeps_its_unit() {
 fn a_phrase_after_a_refused_half_still_reads() {
     for language in LANGUAGES {
         let analyzer = analyzer(language);
-        for (query, rest, unit) in [
-            ("2 miles and a half in 3 days", "in 3 days", "miles"),
-            ("3 meters and a half to 4 meters", "4 meters", "3 meters"),
+        for (query, rest, unit, half) in [
+            ("2 miles and a half in 3 days", "in 3 days", "miles", "half"),
+            ("3 km y medio in 3 days", "in 3 days", "km", "medio"),
+            ("3 meters and a half to 4 meters", "4 meters", "3 meters", "half"),
         ] {
             let (got, free) = rows(&analyzer, query);
             let (want, _) = rows(&analyzer, rest);
             assert_eq!(got, want, "{language} {query:?}: free {free:?}");
-            assert!(free.contains(unit) && free.contains("half"), "{language} {query:?}: free {free:?}");
+            assert!(free.contains(unit) && free.contains(half), "{language} {query:?}: free {free:?}");
         }
     }
 }

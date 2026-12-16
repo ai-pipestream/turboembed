@@ -6,7 +6,7 @@
 
 use turbo_analysis_layers::{Portion, Relation, TimeGrain};
 
-use crate::engine::{Build, Ctx, Item, Rule, node, opt_glued_word, opt_word, word};
+use crate::engine::{Build, Ctx, Dim, Item, Parser, Rule, node, opt_glued_word, opt_word, word};
 use crate::lang::en::time::date::unit_grain;
 use crate::lang::en::time::range::{self as en, signed_bound};
 use crate::lang::en::time::{date_of, r, tval};
@@ -122,6 +122,56 @@ fn b_later_or_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_later(v, c).or_else(|| en::b_after(v, c))
 }
 
+/// Whether the rule reads a headed move into the range tail: the `mas
+/// de` / `menos de` moves and the cue-table heads before a moved point,
+/// which the `before` macro names `moded_<head>_dt`.
+fn is_headed_move(name: &str) -> bool {
+    matches!(
+        name,
+        "moded_more_from"
+            | "range_less_from"
+            | "moded_more_after"
+            | "range_less_after"
+            | "moded_more_before"
+            | "range_less_before"
+    ) || name.starts_with("moded_") && name.ends_with("_dt")
+}
+
+/// Reserve a day range when a headed `<head> <length> a partir de /
+/// despues de / antes de <point>` move overlaps its start, so real
+/// ranges (`a partir del lunes hasta el viernes`, `despues del lunes
+/// hasta el viernes`) stay intact while non-range phrases (`a la venta`,
+/// `al cliente`, `hasta aquí`, `- urgente`) still bind as one move. A
+/// bare length still binds as one range: only a headed move reserves
+/// the tail.
+pub(super) fn tail_range_reservation(parser: &Parser, id: u32, ctx: &Ctx<'_>) -> Option<u32> {
+    let chart = parser.chart();
+    let node = &chart.nodes[id as usize];
+    if node.dim != RANGE {
+        return None;
+    }
+    let a_partir = ctx.start + 1 < ctx.end && ctx.word(ctx.start) == "a" && ctx.word(ctx.start + 1) == "partir";
+    let despues_range = matches!(ctx.word(ctx.start), "despues" | "antes");
+    if !a_partir && !despues_range {
+        return None;
+    }
+    let rules = parser.grammar().rules();
+    let headed = (0..ctx.start)
+        .filter(|&pos| {
+            matches!(ctx.word(pos), "mas" | "menos" | "no" | "al" | "por" | "como" | "minimo" | "maximo" | "un")
+        })
+        .any(|pos| {
+            chart.starting_at(pos).any(|(_, m)| {
+                m.dim != Dim::DEAD
+                    && m.end > node.start
+                    && m.end < node.end
+                    && is_headed_move(super::rule_name(rules, m))
+                    && super::keep(rules, m, &Ctx { start: m.start as usize, end: m.end as usize, ..*ctx })
+            })
+        });
+    headed.then(|| ctx.lexeme(ctx.end - 1).end)
+}
+
 /// `> las 3`: after a sign, `la` or `las` and a bare hour are a clock
 /// only where the clause ends (see [`super::symbolic_bare_allowed`]), so
 /// `> las 3 en stock` and `> el 3%` compare nothing.
@@ -209,6 +259,10 @@ static BEFORE_STARTING: &[Rule] = &[
     rr("range_de", RANGE, &[word("de"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_del", RANGE, &[word("del"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_desde", RANGE, &[word("desde"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
+    // `despues` and `antes` open a day range as `desde` does: `despues
+    // del lunes hasta el viernes` is the Monday to Friday range.
+    rr("range_despues", RANGE, &[word("despues"), node(RANGE)], |v, _| Some(*v.last()?)),
+    rr("range_antes", RANGE, &[word("antes"), node(RANGE)], |v, _| Some(*v.last()?)),
     // `a partir de` opens a range as `desde` does: `a partir de hoy hasta el
     // viernes`.
     rr(

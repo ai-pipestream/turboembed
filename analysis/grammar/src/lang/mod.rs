@@ -105,10 +105,10 @@ pub fn half_starts_count(word: &str, rest: &str) -> bool {
 /// `litro` after `y medio`, `liter` after `en een half`. The half is an
 /// amount, so an English unit word stands after it though it is also a
 /// common word (`cup`, `yard`). Other words with another sense are no
-/// units: the `in` of `3 meters and a half in length` is no inch, the
-/// `all` of `and a half all told` no currency code, the `of` after an
-/// English half not the Spanish `ºF`, and the `o` of `3 km y medio o
-/// más` no degree sign.
+/// units: the `in` of `3 meters and a half in length` and of `3 km y
+/// medio in length` is no inch, the `all` of `and a half all told` no
+/// currency code, the `of` after an English half not the Spanish `ºF`,
+/// and the `o` of `3 km y medio o más` no degree sign.
 pub fn half_opens_unit(link: &str, next: &str) -> bool {
     use crate::engine::{Grammar, fold};
     let next: String = next.chars().flat_map(char::to_lowercase).map(fold).collect();
@@ -124,7 +124,9 @@ pub fn half_opens_unit(link: &str, next: &str) -> bool {
         };
         en::unit::ENGLISH_UNITS.lexicon().lookup(&next).iter().any(plain)
     } else if link.eq_ignore_ascii_case("y") {
-        packed(&es::unit::SPANISH_UNITS)
+        // The Spanish pack lists the inch sign `in`. After a half it is
+        // the English word of a mixed query: `3 km y medio in 3 days`.
+        next != "in" && packed(&es::unit::SPANISH_UNITS)
     } else {
         link.eq_ignore_ascii_case("en") && packed(&nl::DUTCH_UNITS)
     }
@@ -157,6 +159,9 @@ mod tests {
             ("y", "año", true),
             ("y", "hora", true),
             ("y", "o", false),
+            ("y", "in", false),
+            ("Y", "IN", false),
+            ("y", "pie", true),
             ("y", "of", false),
             ("y", "liter", false),
             ("y", "dos", false),
