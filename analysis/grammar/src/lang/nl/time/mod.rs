@@ -97,7 +97,7 @@ pub struct DutchTimes {
 /// The document grammar; its lexicon and rules are put together on first use.
 pub static DUTCH_TIMES: DutchTimes = DutchTimes { lexicon: OnceLock::new(), query: false };
 /// The query grammar: the same rules in the same order, with `tot` before
-/// a period named from the reference taking in that whole period.
+/// a whole day, month, year or other period taking in that period.
 pub(crate) static DUTCH_QUERY_TIMES: DutchTimes = DutchTimes { lexicon: OnceLock::new(), query: true };
 
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
