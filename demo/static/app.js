@@ -7584,7 +7584,7 @@ function found(segs) {
   return [...groups2].map(([label, texts2]) => ({ label, texts: texts2 }));
 }
 
-// demo/web/src/tabs/annotated.ts
+// demo/web/src/learn/figures/annotated.ts
 var COLOURS = 8;
 function colour(index) {
   return `var(--m${index % COLOURS})`;
@@ -8250,6 +8250,31 @@ function brief(desc, m, depth = 0, skip = []) {
   return out.join(", ");
 }
 
+// demo/web/src/learn/figures/xray.ts
+function runs(x) {
+  const text = el("div", { class: "doc xray" });
+  for (const r of x.runs) {
+    const where2 = `${r.parentStart}..${r.parentEnd} \u2192 ${r.childStart}..${r.childEnd}`;
+    if (r.kind === 0 /* EQUAL */) text.append(r.childText);
+    else if (r.kind === 2 /* INSERTED */) text.append(el("ins", { title: `inserted ${where2}`, text: r.childText }));
+    else if (r.kind === 3 /* DELETED */) text.append(el("del", { title: `deleted ${where2}`, text: r.parentText }));
+    else text.append(el("del", { title: `replaced ${where2}`, text: r.parentText }), el("ins", { title: `replaced ${where2}`, text: r.childText }));
+  }
+  return text;
+}
+function xray(x, unitName) {
+  const edits2 = x.runs.filter((r) => r.kind !== 0 /* EQUAL */).length;
+  return [
+    el("p", { class: "muted", text: `${edits2} edits from view ${x.fromView} to view ${x.toView}, offsets in ${unitName}. Hover an edit for its spans.` }),
+    runs(x),
+    el("h3", { text: "Steps" }),
+    table(
+      ["view", "parent", "instance", "annotator", "edits", "bytes in", "bytes out"],
+      x.steps.map((s2) => [String(s2.view), s2.parentView === void 0 ? "" : String(s2.parentView), s2.instance, `${s2.annotator} ${s2.version}`, String(s2.editCount), String(s2.parentBytes), String(s2.childBytes)])
+    )
+  ];
+}
+
 // demo/web/src/tabs/xray.ts
 var box = () => $("xray-out");
 var from = () => $("xray-from");
@@ -8262,17 +8287,6 @@ var UNITS = {
 };
 function viewName(instance, i) {
   return `${i}: ${instance || "source"}`;
-}
-function runs(x) {
-  const text = el("div", { class: "doc xray" });
-  for (const r of x.runs) {
-    const where2 = `${r.parentStart}..${r.parentEnd} \u2192 ${r.childStart}..${r.childEnd}`;
-    if (r.kind === 0 /* EQUAL */) text.append(r.childText);
-    else if (r.kind === 2 /* INSERTED */) text.append(el("ins", { title: `inserted ${where2}`, text: r.childText }));
-    else if (r.kind === 3 /* DELETED */) text.append(el("del", { title: `deleted ${where2}`, text: r.parentText }));
-    else text.append(el("del", { title: `replaced ${where2}`, text: r.parentText }), el("ins", { title: `replaced ${where2}`, text: r.childText }));
-  }
-  return text;
 }
 var freshRender = latest();
 async function render() {
@@ -8290,16 +8304,7 @@ async function render() {
     if (!mine()) return;
     const x = r.xray;
     if (!x) return void box().replaceChildren(el("p", { class: "muted", text: "The server gave no X-Ray for these views." }));
-    const edits2 = x.runs.filter((r2) => r2.kind !== 0 /* EQUAL */).length;
-    box().replaceChildren(
-      el("p", { class: "muted", text: `${edits2} edits from view ${x.fromView} to view ${x.toView}, offsets in ${unitName}. Hover an edit for its spans.` }),
-      runs(x),
-      el("h3", { text: "Steps" }),
-      table(
-        ["view", "parent", "instance", "annotator", "edits", "bytes in", "bytes out"],
-        x.steps.map((s2) => [String(s2.view), s2.parentView === void 0 ? "" : String(s2.parentView), s2.instance, `${s2.annotator} ${s2.version}`, String(s2.editCount), String(s2.parentBytes), String(s2.childBytes)])
-      )
-    );
+    box().replaceChildren(...xray(x, unitName));
   } catch (e) {
     if (!mine()) return;
     box().replaceChildren(failed(explain(e)));
@@ -9163,30 +9168,9 @@ function ordered(i, count2) {
   return `color-mix(in oklab, var(--seq-from), var(--seq-to) ${share2}%)`;
 }
 
-// demo/web/src/tabs/entities.ts
+// demo/web/src/learn/figures/constellation.ts
 var W = 640;
-var MOST = 30;
 var KINDS = 8;
-var box3 = () => $("entities-out");
-var picker = () => $("entities-layer");
-var keyOf2 = (l) => `${l.id}#${l.instance}`;
-var nameOf = (l) => `${l.id}${l.instance ? ` (${l.instance})` : ""}`;
-var has = (l, kind) => l.status === 1 /* OK */ && l.annotations.some((a) => a.value.case === kind);
-function indexesEntities(l, entities) {
-  if (!l.indexesLayer.length) return entities.id === "turbo:entities" && !entities.instance;
-  return l.indexesLayer.some((b) => b.layer === entities.id && b.instance === entities.instance);
-}
-function relationsOf(r, entities) {
-  const out = [];
-  for (const l of r.layers.filter((x) => has(x, "relation") && indexesEntities(x, entities))) {
-    for (const a of l.annotations) if (a.value.case === "relation") out.push({ subject: a.value.value.subjectEntity, object: a.value.value.objectEntity, kind: a.value.value.kind, score: a.probability });
-  }
-  if (out.length) return out;
-  for (const l of r.layers.filter((x) => has(x, "edge") && x.indexesLayer.length > 0 && indexesEntities(x, entities))) {
-    for (const a of l.annotations) if (a.value.case === "edge") out.push({ subject: a.value.value.fromIndex, object: a.value.value.toIndex, kind: a.value.value.kind, score: a.value.value.score });
-  }
-  return out;
-}
 function constellation(v, info, light, onLight) {
   const H3 = v.entities.length > 12 ? 420 : 320;
   const at = layout(v.entities.length, v.edges.length ? v.edges : v.pairs, W, H3, 46);
@@ -9301,6 +9285,29 @@ function strips(v, info, light, onLight) {
   });
   onLight((e) => rows2.forEach((g, i) => g.classList.toggle("lit", i === e)));
   return el("div", { class: "scroll" }, svg);
+}
+
+// demo/web/src/tabs/entities.ts
+var MOST = 30;
+var box3 = () => $("entities-out");
+var picker = () => $("entities-layer");
+var keyOf2 = (l) => `${l.id}#${l.instance}`;
+var nameOf = (l) => `${l.id}${l.instance ? ` (${l.instance})` : ""}`;
+var has = (l, kind) => l.status === 1 /* OK */ && l.annotations.some((a) => a.value.case === kind);
+function indexesEntities(l, entities) {
+  if (!l.indexesLayer.length) return entities.id === "turbo:entities" && !entities.instance;
+  return l.indexesLayer.some((b) => b.layer === entities.id && b.instance === entities.instance);
+}
+function relationsOf(r, entities) {
+  const out = [];
+  for (const l of r.layers.filter((x) => has(x, "relation") && indexesEntities(x, entities))) {
+    for (const a of l.annotations) if (a.value.case === "relation") out.push({ subject: a.value.value.subjectEntity, object: a.value.value.objectEntity, kind: a.value.value.kind, score: a.probability });
+  }
+  if (out.length) return out;
+  for (const l of r.layers.filter((x) => has(x, "edge") && x.indexesLayer.length > 0 && indexesEntities(x, entities))) {
+    for (const a of l.annotations) if (a.value.case === "edge") out.push({ subject: a.value.value.fromIndex, object: a.value.value.toIndex, kind: a.value.value.kind, score: a.value.value.score });
+  }
+  return out;
 }
 function show(r) {
   const ensemble = r.layers.some(isVoter);
@@ -10378,7 +10385,7 @@ function follow(box6, link2) {
   });
 }
 
-// demo/web/src/tabs/matrix.ts
+// demo/web/src/learn/figures/matrix.ts
 var SIDE = 520;
 function similarityMatrix(m, link2) {
   const n2 = m.rows.length;
@@ -10489,7 +10496,7 @@ function similarityMatrix(m, link2) {
   return el("div", { class: "figure matrix" }, el("div", { class: "scroll" }, el("div", { class: "grid" }, el("div", {}), top, left, plot)), legend2, info, take("Similarity matrix", rows2));
 }
 
-// demo/web/src/tabs/meaningmap.ts
+// demo/web/src/learn/figures/meaningmap.ts
 var W2 = 640;
 var H = 340;
 var PAD = { l: 34, r: 16, t: 16, b: 34 };
@@ -10593,7 +10600,7 @@ function meaningMap(m, link2) {
   return el("div", { class: "figure" }, el("div", { class: "scroll" }, svg), legend2, info);
 }
 
-// demo/web/src/tabs/river.ts
+// demo/web/src/learn/figures/river.ts
 var W3 = 640;
 var H2 = 210;
 var PAD2 = { l: 12, r: 12, t: 22, b: 10 };
@@ -10658,7 +10665,7 @@ function river(m, link2) {
   return el("div", { class: "figure" }, el("div", { class: "scroll" }, svg), el("div", { class: "legend" }, keys, clear), info);
 }
 
-// demo/web/src/tabs/seismograph.ts
+// demo/web/src/learn/figures/seismograph.ts
 var W4 = 640;
 var GUTTER = 150;
 var RIGHT = 12;
@@ -12120,9 +12127,7 @@ function hex(bytes3, p, n2 = 32) {
   return p.len > n2 ? `${s2} \u2026` : s2;
 }
 
-// demo/web/src/tabs/wire.ts
-var box5 = () => $("wire-out");
-var note4 = () => $("wire-note");
+// demo/web/src/learn/figures/wire.ts
 function bar2(p, total) {
   const pct = total ? 100 * p.len / total : 0;
   return el("span", { class: "share", title: `${pct.toFixed(1)}%` }, el("span", { style: `width: ${pct.toFixed(2)}%` }));
@@ -12139,17 +12144,24 @@ function tree(bytes3, p, total) {
   if (!p.parts?.length) return el("div", { class: "leaf" }, line);
   return el("details", {}, el("summary", {}, line), el("div", { class: "kids" }, p.parts.map((c) => tree(bytes3, c, total))));
 }
+function wireTree(graph) {
+  const g = walkGraph(graph);
+  const layers = g.parts?.find((p) => p.name === "layers")?.parts ?? [];
+  const bodies = layers.reduce((n2, l) => n2 + (l.parts?.find((p) => p.name === "body")?.len ?? 0), 0);
+  return [
+    el("p", { class: "muted", text: `${size(graph.length)} in all, ${size(bodies)} of it layer bodies. Open a part for its fields; hover for its offsets and first bytes.` }),
+    el("div", { class: "kids top" }, (g.parts ?? []).map((p) => tree(graph, p, g.len)))
+  ];
+}
+
+// demo/web/src/tabs/wire.ts
+var box5 = () => $("wire-out");
+var note4 = () => $("wire-note");
 function render6() {
   const d = doc();
   if (!d) return void box5().replaceChildren(el("p", { class: "muted", text: "Analyze a document or open a graph file." }));
   try {
-    const g = walkGraph(d.graph);
-    const layers = g.parts?.find((p) => p.name === "layers")?.parts ?? [];
-    const bodies = layers.reduce((n2, l) => n2 + (l.parts?.find((p) => p.name === "body")?.len ?? 0), 0);
-    box5().replaceChildren(
-      el("p", { class: "muted", text: `${size(d.graph.length)} in all, ${size(bodies)} of it layer bodies. Open a part for its fields; hover for its offsets and first bytes.` }),
-      el("div", { class: "kids top" }, (g.parts ?? []).map((p) => tree(d.graph, p, g.len)))
-    );
+    box5().replaceChildren(...wireTree(d.graph));
   } catch (e) {
     const where2 = e instanceof WireError ? ` (byte ${e.at})` : "";
     box5().replaceChildren(el("p", { class: "error", text: `${e instanceof Error ? e.message : String(e)}${where2}` }));

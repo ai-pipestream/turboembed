@@ -6,11 +6,11 @@
 // ticks below, so where a budget splits what the profile kept whole
 // reads off directly.
 
-import { el } from "../dom.js";
-import type { Link } from "../viz/link.js";
-import { aroundGap, cutReason, scale, type Unit } from "../viz/model.js";
-import { figure, n, ordered, s } from "../viz/svg.js";
-import { short } from "./embed.js";
+import { el } from "../../dom.js";
+import type { Link } from "../../viz/link.js";
+import { aroundGap, cutReason, scale, type Unit } from "../../viz/model.js";
+import { figure, n, ordered, s } from "../../viz/svg.js";
+import { short } from "../../short.js";
 
 const W = 640;
 const GUTTER = 150;

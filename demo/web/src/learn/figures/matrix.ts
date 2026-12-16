@@ -4,13 +4,13 @@
 // on a canvas (a long document has tens of thousands); the outlines and
 // the cross that follows the pointer are an SVG over it.
 
-import { el } from "../dom.js";
-import type { Link } from "../viz/link.js";
-import { blocks, cosineAt, extent, labelled, mix, share } from "../viz/matrix.js";
-import type { Unit } from "../viz/model.js";
-import { s } from "../viz/svg.js";
-import { short } from "./embed.js";
-import { take } from "./take.js";
+import { el } from "../../dom.js";
+import type { Link } from "../../viz/link.js";
+import { blocks, cosineAt, extent, labelled, mix, share } from "../../viz/matrix.js";
+import type { Unit } from "../../viz/model.js";
+import { s } from "../../viz/svg.js";
+import { short } from "../../short.js";
+import { take } from "../../tabs/take.js";
 
 /** The side of the drawing in CSS pixels, at most. */
 const SIDE = 520;
