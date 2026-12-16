@@ -71,6 +71,7 @@ pub(crate) fn extend_menos_head(text: &str, starts: &[u32], ends: &[u32], lo: us
 /// belongs to the range the grammar reads, not to the free text.
 pub(crate) fn extend_day_range_head(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
     let day = token_has_digit(text, starts, ends, lo)
+        || token_is(text, starts, ends, lo, "primero")
         || with_lowercase(token_at(text, starts, ends, lo), crate::lang_model::is_es_day_number);
     let last = tail::day_range_last(text, starts, ends, lo);
     let opened = lo > 0
