@@ -13,7 +13,7 @@
 
 use turbo_analysis::{Document, Span};
 
-use super::refused_shifts::{has_fraction, is_ago, is_amount, is_relation, is_relation_link};
+use super::refused_shifts::{has_fraction, is_ago, is_amount, is_plain_day, is_relation, is_relation_link};
 use crate::lang_model::with_lowercase;
 use crate::model::{FilterKind, QueryFilter};
 use crate::refused_comparison::is_length_word;
@@ -24,16 +24,18 @@ use crate::one_pass_filters::source_word_spans;
 const MAX_LENGTH_WORDS: usize = 4;
 
 /// A word of a length after its upper count: a word of a length that
-/// moves a day ([`is_length_word`]) or a unit whose fraction has no exact
-/// length (`3 trimestres`). A clock length is always exact, so the
+/// moves a day ([`is_length_word`]), a unit whose fraction has no exact
+/// length (`3 trimestres`), or a day unit whose fraction is exact when
+/// whole seconds (`3 nights`). A clock length is always exact, so the
 /// refusal never takes one.
 fn is_count_length_word(lower: &str) -> bool {
-    is_length_word(lower) || is_inexact_unit(lower)
+    is_length_word(lower) || is_inexact_unit(lower) || day_unit_seconds(lower).is_some()
 }
 
-/// The word between two counts: `1.5 to 3`, `1,5 a 3`, `1,5 tot 3`.
+/// The word between two counts: `1.5 to 3`, `1,5 a 3`, `1,5 tot 3`,
+/// `1.5 until 3`.
 fn is_connector(lower: &str) -> bool {
-    matches!(lower, "to" | "through" | "thru" | "a" | "al" | "hasta" | "tot")
+    matches!(lower, "to" | "through" | "thru" | "until" | "till" | "til" | "~" | "a" | "al" | "hasta" | "tot")
 }
 
 /// The word that opens a counted pair joined by `and`, `y` or `en`.
@@ -53,11 +55,12 @@ fn is_inexact_unit(lower: &str) -> bool {
     matches!(
         lower,
         "month" | "months" | "year" | "years" | "yr" | "yrs" | "weekend" | "weekends" | "weekday" | "weekdays"
-            | "business" | "working"
+            | "business" | "working" | "quarter" | "quarters"
             | "mes" | "meses" | "año" | "años" | "finde" | "findes" | "trimestre" | "trimestres" | "semestre"
             | "semestres" | "hábil" | "hábiles" | "habil" | "habiles" | "laborable" | "laborables" | "laboral"
             | "laborales"
-            | "maand" | "maanden" | "jaar" | "jaren" | "werkdag" | "werkdagen"
+            | "maand" | "maanden" | "jaar" | "jaren" | "werkdag" | "werkdagen" | "kwartaal" | "kwartalen"
+            | "weekenden" | "weekdag" | "weekdagen" | "jr" | "mnd"
     )
 }
 
@@ -67,15 +70,29 @@ fn day_unit_seconds(lower: &str) -> Option<u128> {
     match lower {
         "day" | "days" | "día" | "días" | "dia" | "dias" | "dag" | "dagen" => Some(86_400),
         "week" | "weeks" | "wk" | "wks" | "semana" | "semanas" | "weken" => Some(7 * 86_400),
+        "night" | "nights" | "nacht" | "nachten" => Some(86_400),
+        "fortnight" | "fortnights" | "quincena" | "quincenas" => Some(14 * 86_400),
         _ => None,
     }
+}
+
+/// The digits after the decimal mark: the last separator when both are
+/// present (`1,234.5`), else the single one.
+fn fraction_part(amount: &str) -> Option<&str> {
+    let mark = match (amount.rfind('.'), amount.rfind(',')) {
+        (Some(dot), Some(comma)) => dot.max(comma),
+        (Some(dot), None) => dot,
+        (None, Some(comma)) => comma,
+        (None, None) => return None,
+    };
+    Some(&amount[mark + 1..])
 }
 
 /// Whether a written fraction of a day unit comes to no whole second:
 /// `0.001 days` is 86.4 seconds. A fraction with more digits than the
 /// arithmetic holds is no whole second either.
 fn splits_a_second(amount: &str, seconds: u128) -> bool {
-    let Some((_, fraction)) = amount.split_once(['.', ',']) else { return false };
+    let Some(fraction) = fraction_part(amount) else { return false };
     let Ok(digits) = u32::try_from(fraction.len()) else { return true };
     let (Some(scale), Ok(value)) = (10u128.checked_pow(digits), fraction.parse::<u128>()) else { return true };
     value.checked_mul(seconds).is_none_or(|v| v % scale != 0)
@@ -84,7 +101,7 @@ fn splits_a_second(amount: &str, seconds: u128) -> bool {
 /// Whether a written amount has a fraction other than zero: `1.5`, not
 /// `1.0`, which is a whole count.
 fn is_fractional(amount: &str) -> bool {
-    has_fraction(amount) && amount.split_once(['.', ',']).is_some_and(|(_, f)| f.bytes().any(|b| b != b'0'))
+    has_fraction(amount) && fraction_part(amount).is_some_and(|f| f.bytes().any(|b| b != b'0'))
 }
 
 /// Whether the counts, in the length from `upper` to `unit`, have no
@@ -111,7 +128,8 @@ fn pair_at<'s>(src: &'s str, toks: &[Span], upper: usize) -> Option<(usize, [&'s
     if !is_amount(word(upper)) || upper == 0 {
         return None;
     }
-    let hyphen = src[toks[upper - 1].end as usize..toks[upper].start as usize].trim() == "-";
+    let gap = src[toks[upper - 1].end as usize..toks[upper].start as usize].trim();
+    let hyphen = matches!(gap, "-" | "\u{2013}" | "~");
     let lower = if hyphen { upper - 1 } else { upper.checked_sub(2)? };
     if !is_amount(word(lower)) {
         return None;
@@ -175,11 +193,29 @@ pub(super) fn drop_refused_counted_moves(doc: &Document, filters: &mut Vec<Query
     let moves_a_day = |unit: usize, end: u32| {
         let relation = toks.get(unit + 1).map_or(end, |t| t.start.min(end));
         let ago = toks.get(unit + 1).is_some_and(|t| with_lowercase(&src[t.range()], is_ago));
-        relation == end
-            || ago
-            || filters
-                .iter()
-                .any(|f| matches!(f.kind, FilterKind::Temporal(_)) && f.span.start < end && relation < f.span.end)
+        if relation == end || ago {
+            return true;
+        }
+        // The anchor is the token ending at `end`: it moves the day only
+        // when a plain whole day covers it. A `now` anchor still moves
+        // it, since the move is relative to the anchor date.
+        let anchor = toks.iter().rposition(|t| t.end == end).and_then(|i| toks.get(i).map(|t| (i, t)));
+        let Some((at, anchor)) = anchor else { return false };
+        if with_lowercase(&src[anchor.range()], |w| w == "now") {
+            return true;
+        }
+        // An anchor opening an `until`/`till` range keeps its bound:
+        // `1.5 to 3 months from today until next week` is a window, not
+        // a moved day.
+        let opens_range =
+            toks.get(at + 1).is_some_and(|t| with_lowercase(&src[t.range()], |w| matches!(w, "until" | "till")));
+        if opens_range {
+            return false;
+        }
+        filters.iter().any(|f| {
+            let FilterKind::Temporal(t) = &f.kind else { return false };
+            is_plain_day(t) && f.span.start <= anchor.start && anchor.end <= f.span.end
+        })
     };
     let refused: Vec<Span> = (0..toks.len())
         .filter_map(|upper| {

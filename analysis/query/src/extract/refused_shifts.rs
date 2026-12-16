@@ -236,7 +236,7 @@ fn may_follow_relation(src: &str, filter: &QueryFilter) -> bool {
 
 /// A whole day can be moved again, including a day described by a
 /// relative phrase such as `2 days ago` or `the day after tomorrow`.
-fn is_plain_day(t: &TemporalFilter) -> bool {
+pub(super) fn is_plain_day(t: &TemporalFilter) -> bool {
     t.grain == TimeGrain::Day
         && t.modifier.portion == Portion::Whole
         && matches!(t.kind, TimeKind::Date | TimeKind::DateRange)

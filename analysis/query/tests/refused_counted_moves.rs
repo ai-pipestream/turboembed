@@ -2,9 +2,9 @@
 //! today`) is refused as a whole, as a single move by such a length is
 //! (`1.5 months after today`): no filter reads the upper count alone, and
 //! the phrase stays free text. The refused lengths are a fraction of a
-//! month, a year, a weekend or a working day, and days that come to no
-//! whole second. A counted move the grammar reads exactly keeps its
-//! window.
+//! month, a year, a quarter, a weekend or a working day, and days that
+//! come to no whole second. A counted move the grammar reads exactly
+//! keeps its window.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -50,7 +50,13 @@ fn a_refused_counted_move_leaves_the_whole_phrase_as_free_text() {
             ("1.5 to 3 months from today", ["1.5", "3 months", "today"]),
             ("1.5 to 3 months after today", ["1.5", "3 months", "today"]),
             ("1.5 to 3 months before today", ["1.5", "3 months", "today"]),
+            ("1.5 to 3 months from now", ["1.5", "3 months", "now"]),
             ("1.5 to 3 months ago", ["1.5", "3 months", ""]),
+            ("1.5 until 3 months from today", ["1.5", "3 months", "today"]),
+            ("1.5 ~ 3 months from today", ["1.5", "3 months", "today"]),
+            ("1.5 – 3 months from today", ["1.5", "3 months", "today"]),
+            ("1.5 to 3 quarters from today", ["1.5", "3 quarters", "today"]),
+            ("0.001 to 3 nights from today", ["0.001", "3 nights", "today"]),
             ("between 1.5 and 3 months from today", ["1.5", "3 months", "today"]),
             ("from 1.5 to 3 months from today", ["1.5", "3 months", "today"]),
             ("3 to 4.5 months from today", ["3", "4.5 months", "today"]),
@@ -70,6 +76,7 @@ fn a_refused_counted_move_leaves_the_whole_phrase_as_free_text() {
             ("1,5 tot 3 maanden geleden", ["1,5", "3 maanden", "geleden"]),
             ("tussen 1,5 en 3 maanden geleden", ["1,5", "3 maanden", "geleden"]),
             ("1,5 tot 3 werkdagen geleden", ["1,5", "3 werkdagen", "geleden"]),
+            ("1,5 tot 3 kwartalen geleden", ["1,5", "3 kwartalen", "geleden"]),
         ] {
             let (filters, free) = rows(&analyzer, query);
             if !filters.is_empty() || !kept.iter().all(|w| free.contains(w)) {
@@ -92,7 +99,15 @@ fn an_exact_counted_move_keeps_its_window() {
             ("3 to 5 months from today", "2026-10-14T00:00", "2026-12-15T00:00"),
             ("1.0 to 3 months from today", "2026-08-14T00:00", "2026-10-15T00:00"),
             ("1.5 to 3 weeks from today", "2026-07-24T12:00", "2026-08-05T00:00"),
+            ("1.5 to 3 nights from today", "2026-07-15T12:00", "2026-07-18T00:00"),
+            ("1.5 to 3 fortnights from today", "2026-08-04T00:00", "2026-08-26T00:00"),
             ("1.5-3 days from today", "2026-07-15T12:00", "2026-07-18T00:00"),
+            ("1.5 until 3 days from today", "2026-07-15T12:00", "2026-07-18T00:00"),
+            ("1.5 till 3 days from today", "2026-07-15T12:00", "2026-07-18T00:00"),
+            ("1.5 – 3 days from today", "2026-07-15T12:00", "2026-07-18T00:00"),
+            ("1.5 ~ 3 days from today", "2026-07-15T12:00", "2026-07-18T00:00"),
+            ("1,000.0 to 2,000 months from today", "2109-11-14T00:00", "2193-03-15T00:00"),
+            ("1,234.5 to 2,000 days from today", "2029-11-29T12:00", "2032-01-05T00:00"),
             ("de 1,5 a 3 días después de hoy", "2026-07-15T12:00", "2026-07-18T00:00"),
         ] {
             let want = vec![(query.to_owned(), QueryComparisonOp::Range, Some(local(start)), Some(local(end)))];
@@ -110,4 +125,47 @@ fn a_counted_length_before_a_place_keeps_the_place() {
     let surfaces: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
     assert!(surfaces.iter().any(|s| s.starts_with("boston")), "{rows:?}");
     assert!(surfaces.contains(&"in july"), "{rows:?}");
+}
+
+/// A counted length before a clock time is no moved day: the clock
+/// reading stands, and a counted range of clock times reads as one
+/// window.
+#[test]
+fn a_counted_length_before_a_clock_keeps_the_reading() {
+    let got = rows(&analyzer("en"), "1.5 to 3 months from 5pm");
+    let want = (
+        vec![
+            ("3 months".to_owned(), QueryComparisonOp::Eq, None, None),
+            ("from 5pm".to_owned(), QueryComparisonOp::Gte, Some(17 * 3600), None),
+        ],
+        "1.5".to_owned(),
+    );
+    assert_eq!(got, want);
+    let got = rows(&analyzer("en"), "from 5pm to 7pm");
+    let want = (
+        vec![("from 5pm to 7pm".to_owned(), QueryComparisonOp::Range, Some(17 * 3600), Some(19 * 3600))],
+        String::new(),
+    );
+    assert_eq!(got, want);
+    let got = rows(&analyzer("es"), "de 1,5 a 3 meses después de las 5pm");
+    let want = (
+        vec![
+            ("3 meses".to_owned(), QueryComparisonOp::Eq, None, None),
+            ("después de las 5pm".to_owned(), QueryComparisonOp::Gt, Some(17 * 3600), None),
+        ],
+        "1,5".to_owned(),
+    );
+    assert_eq!(got, want);
+}
+
+/// A counted length before a day that opens an `until` range is no moved
+/// day: both bounds keep their filters.
+#[test]
+fn a_counted_length_before_an_open_range_keeps_the_bounds() {
+    let (rows, free) = rows(&analyzer("en"), "1.5 to 3 months from today until next week");
+    let want = vec![
+        ("from today".to_owned(), QueryComparisonOp::Gte, Some(local("2026-07-14T00:00")), None),
+        ("until next week".to_owned(), QueryComparisonOp::Lt, None, Some(local("2026-07-27T00:00"))),
+    ];
+    assert_eq!((rows, free.as_str()), (want, "1.5 3 months"));
 }
