@@ -31,5 +31,5 @@ pub(super) fn now_to_shift(start: &Point, end: &Point, now: DateTime) -> Option<
     let timex = Timex::Range(start_timex, datetime_timex(b), length);
     let span = Some(Span::Range(Some(Instant::DateTime(a)), Some(Instant::DateTime(b))));
     let grain = super::super::points::grain(end)?;
-    Some((TimeKind::DateTimeRange, grain, vec![Moment { timex, span, future: true, first: true }]))
+    Some((TimeKind::DateTimeRange, grain, vec![Moment { timex, span, future: true, first: true, whole_end: false }]))
 }

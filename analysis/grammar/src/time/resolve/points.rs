@@ -53,8 +53,9 @@ pub(super) fn shift(t: DateTime, length: &Duration) -> Option<DateTime> {
     Some(out)
 }
 
-fn moment(timex: Timex, span: Option<Span>, future: bool, first: bool) -> Moment {
-    Moment { timex, span, future, first }
+/// A reading whose end, if any, is a plain end.
+pub(super) fn moment(timex: Timex, span: Option<Span>, future: bool, first: bool) -> Moment {
+    Moment { timex, span, future, first, whole_end: false }
 }
 
 /// The readings of a point and its kind, before any modifier.

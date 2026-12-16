@@ -35,7 +35,7 @@ pub(super) fn moved_instant_range(
     let length = clock_duration(b.local_seconds() - a.local_seconds())?;
     let timex = Timex::Range(datetime_timex(a), datetime_timex(b), length);
     let span = Some(Span::Range(Some(Instant::DateTime(a)), Some(Instant::DateTime(b))));
-    Some((TimeKind::DateTimeRange, grain, vec![Moment { timex, span, future: true, first: true }]))
+    Some((TimeKind::DateTimeRange, grain, vec![Moment { timex, span, future: true, first: true, whole_end: false }]))
 }
 
 /// Where a moved point lands, and whether it names a whole day.
@@ -88,7 +88,7 @@ fn dateless(c: &Clock, start: &Point, end: &Point, grain: TimeGrain) -> Option<(
             length,
         );
         let span = Some(Span::Range(Some(Instant::Time(st)), Some(Instant::Time(et))));
-        out.push(Moment { timex, span, future: true, first: k == 0 });
+        out.push(Moment { timex, span, future: true, first: k == 0, whole_end: false });
     }
     Some((TimeKind::TimeRange, grain, out))
 }

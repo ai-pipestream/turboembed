@@ -183,6 +183,38 @@ fn b_holiday(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     hol(c, term(&v[0]).0)
 }
 
+/// A day of the Easter cycle, `days` from Easter Sunday: `witte
+/// donderdag` is -3.
+fn easter(c: &Ctx<'_>, days: i8) -> Option<Value> {
+    emit_date(c, DateSpec::Holiday { holiday: crate::time::spec::Holiday::Easter { days }, year: YearRef::Any })
+}
+
+/// Holiday names that end on a weekday, as the word before it and the
+/// weekday.
+const HOLIDAY_WEEKDAYS: &[(&str, &str)] = &[("goede", "vrijdag"), ("witte", "donderdag"), ("stille", "zaterdag")];
+
+/// Whether the match starts on the weekday of a holiday's name, as in
+/// `witte donderdag om 9 uur` or `goede-vrijdag`: the weekday inside the
+/// name is no weekday of its own. The two words are one name across a
+/// space inside a paragraph or a dash glued on both sides, so `alles
+/// goede - vrijdag zien we elkaar` and a `Donderdag` that opens the next
+/// paragraph keep their day.
+pub(super) fn splits_holiday(ctx: &Ctx<'_>) -> bool {
+    let Some(before) = ctx.before() else { return false };
+    let lead = if ctx.punct(before).is_some_and(|c| crate::lang::en::holiday_name_dash(c) && ctx.is_punct(before, c)) {
+        if !ctx.lexeme(before).glued || !ctx.lexeme(ctx.start).glued {
+            return false;
+        }
+        before.checked_sub(1)
+    } else if ctx.joins_previous(ctx.start) {
+        Some(before)
+    } else {
+        None
+    };
+    let first = ctx.word(ctx.start);
+    lead.is_some_and(|b| HOLIDAY_WEEKDAYS.iter().any(|&(word, day)| day == first && ctx.word(b) == word))
+}
+
 /// `het eerste kwartaal van volgend jaar`.
 fn b_nth_quarter_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_nth_quarter_of(v, c)
@@ -437,6 +469,8 @@ pub(super) static RULES: &[Rule] = &[
     rr("hol_black_friday", HOL, &[word("black"), word("friday")], |_, c| hol(c, lexicon::BLACK_FRIDAY)),
     rr("hol_jubilee", HOL, &[word("jubilee"), word("day")], |_, c| hol(c, lexicon::JUNETEENTH)),
     rr("hol_good_friday", HOL, &[word("goede"), word("vrijdag")], |_, c| hol(c, lexicon::GOOD_FRIDAY)),
+    rr("hol_maundy_thursday", HOL, &[word("witte"), word("donderdag")], |_, c| easter(c, -3)),
+    rr("hol_holy_saturday", HOL, &[word("stille"), word("zaterdag")], |_, c| easter(c, -1)),
     rr("hol_christmas_1", HOL, &[word("eerste"), word("kerstdag")], |_, c| hol(c, lexicon::CHRISTMAS)),
     rr("hol_christmas_2", HOL, &[word("tweede"), word("kerstdag")], |_, c| hol(c, lexicon::BOXING_DAY)),
     rr("hol_easter_1", HOL, &[word("eerste"), word("paasdag")], |_, c| hol(c, lexicon::EASTER)),
