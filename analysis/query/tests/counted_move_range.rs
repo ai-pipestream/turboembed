@@ -77,6 +77,7 @@ fn a_counted_move_is_the_days_from_the_lower_to_the_upper_count() {
         ("de tres a cinco días después de hoy", "2026-07-17", "2026-07-20"),
         ("de dos a tres semanas a partir de mañana", "2026-07-29", "2026-08-06"),
         ("de 3 a 5 días después de navidad", "2026-12-28", "2026-12-31"),
+        ("de 3 a 5 días después de halloween", "2026-11-03", "2026-11-06"),
     ]);
 }
 
@@ -154,6 +155,7 @@ fn a_counted_move_in_working_days_or_from_a_picked_day_is_one_range() {
         ("de 3 a 5 días después de la nochebuena", "2026-12-27", "2026-12-30"),
         ("de 3 a 5 días después de la nochevieja", "2027-01-03", "2027-01-06"),
         ("de 3 a 5 días después de la pascua", "2027-03-31", "2027-04-03"),
+        ("de 3 a 5 días después de la halloween", "2026-11-03", "2026-11-06"),
         // The single move from a day to its moved day reads the same words.
         ("de hoy a 9 días hábiles a partir de hoy", "2026-07-14", "2026-07-28"),
         ("de hoy a 9 días laborables a partir de hoy", "2026-07-14", "2026-07-28"),
