@@ -477,6 +477,10 @@ What the workbench in the server does not do:
   forwards no token upstream.
 - The page's hints still name the demo's flags: where it says `--allow`
   or `--user`, read `--workbench-allow` and `--workbench-user`.
+- The bridge's size limits are fixed at the server's defaults: a
+  request message of 64 MiB, a reply message of 256 MiB and an upload
+  of 2 GiB. A server started with a larger `--max-message-bytes` or
+  `--max-stream-bytes` takes over gRPC what its workbench refuses.
 - `AnalyzeStream` and other two-way streams cannot run from a browser
   in either mode.
 
