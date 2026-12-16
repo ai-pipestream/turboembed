@@ -145,3 +145,27 @@ fn an_english_range_between_two_bare_decades_reads_forward_from_the_last_start()
         ],
     );
 }
+
+/// English names a decade bound with its article: `from the 80s to the
+/// 90s` is one range, as `from 80s to 90s` is.
+#[test]
+fn an_english_range_between_two_decades_with_their_article_reads_as_one_range() {
+    check(
+        &["en", "es"],
+        &[
+            ("from the 80s to the 90s", 1980, 2000),
+            ("from the eighties to the nineties", 1980, 2000),
+            ("between the 80s and the 90s", 1980, 2000),
+            ("the 80s to the 90s", 1980, 2000),
+            ("the 80s through the 90s", 1980, 2000),
+            ("From The 80s To The 90s.", 1980, 2000),
+            ("from the 80s\nto the 90s", 1980, 2000),
+            ("from the 1980s to the 1990s", 1980, 2000),
+            ("from the nineteen eighties to the nineteen nineties", 1980, 2000),
+            ("from the 80s to the 20s", 1980, 2030),
+            ("from the 80s until the 90s", 1980, 2000),
+            ("from the 80s to 1995", 1980, 1996),
+            ("from 1985 to the 90s", 1985, 2000),
+        ],
+    );
+}
