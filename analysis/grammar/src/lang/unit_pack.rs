@@ -370,7 +370,14 @@ pub(crate) fn money_and_half(v: &[Value], ctx: &Ctx<'_>, link: &str, units: &Lex
     if !(digits || words) || !lead || mid_number || paragraph_break || unit_after || percent_after || count_after {
         return None;
     }
-    let half = Dec::from_i64(if major.value().is_negative() { -5 } else { 5 }).shift(-1)?;
+    // Dec normalizes negative zero. The sign or negation word still applies to the half.
+    let negative = major.value().is_negative()
+        || (major.value().is_zero()
+            && (ctx.start..count).any(|i| {
+                matches!(ctx.raw(i), "-" | "\u{2212}")
+                    || (i == ctx.start && units.lookup(ctx.word(i)).iter().any(|e| e.dim == NEG_WORD))
+            }));
+    let half = Dec::from_i64(if negative { -5 } else { 5 }).shift(-1)?;
     quantity(major.value().checked_add(half)?, major.unit())
 }
 
