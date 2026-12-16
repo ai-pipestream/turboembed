@@ -246,7 +246,8 @@ it does three things.
    reason. A server that is up and still loading its models is not read
    as one that lacks them: the page says it is loading, asks again
    every two seconds, and turns the buttons on when the server is
-   ready.
+   ready. After 150 tries it gives up and says to load the page again
+   when the server is ready.
 3. **It brings each block to life.** A `turbo run` block gets its
    settings in boxes the reader may change, a Run button, a Stop button
    while the call is open, the time the round trip took as the browser
@@ -480,6 +481,7 @@ block shows its fallback.
   shows it. A lesson is a path through the product, and the reference
   pages are where the complete lists live.
 - Every figure has a `caption`: one sentence that says what it shows.
+  A block with an `image` must have one; other blocks should.
 - Quote real code as an excerpt, never as a paraphrase.
 - Run every call on a real model with its real weights, the kind a
   reader would serve. The small bundles under `testdata/` exist for the
