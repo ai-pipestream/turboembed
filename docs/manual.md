@@ -343,7 +343,10 @@ text. `manual/examples/embed.rs` is the one to start from.
 A program reads an answer the way its page does. Where the page
 draws 0 for a vector of zeros, the program prints 0 and not `NaN`, and
 it refuses a datatype it does not read where the bytes would otherwise
-be misread.
+be misread. The two differ on one point: the page also draws `FP16` and
+`BF16` answers, while `embed.rs` reads `FP32` only, to stay short, and
+names the datatype it was given. A program also refuses a setting with
+no value, as a lesson does.
 
 A new program also gets its name in `RUN` in
 `examples/manual/tests/blocks.rs`, its `SETTINGS` in the test there
