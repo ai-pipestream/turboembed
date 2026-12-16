@@ -40,6 +40,15 @@ Local-only sits above them because nothing in it ever leaves the user's
 machine, which also covers what the share-alike term of CC BY-NC-SA
 asks, and a refused licence anywhere still wins over everything.
 
+The classes decide what the zoo fetches. What a server loads from a
+path the user gives is checked against them too (docs/kserve.md,
+Licences at load): a model under a permissive licence loads as it is,
+and one under any other class, a refused one or a licence the zoo does
+not know included, loads only after a person's yes. An acceptance in
+this file counts for an accept-first licence; a refused or unknown one
+has no text the file can hold, so its yes is given per start
+(`--accept-terms`) or per load (`accept_licences`).
+
 ### Granite requires an explicit download decision
 
 Users may download

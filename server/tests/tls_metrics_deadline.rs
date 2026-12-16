@@ -254,6 +254,7 @@ async fn prometheus_metrics_endpoint_exposes_all_server_metric_families() {
         device_name: cpu_name(),
         user: String::new(),
         vocabulary: None,
+        accept_licences: Vec::new(),
     })
     .await
     .unwrap();

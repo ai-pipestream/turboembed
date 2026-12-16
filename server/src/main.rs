@@ -225,9 +225,15 @@ async fn main() -> ExitCode {
         },
         None => None,
     };
+    // Without a catalog, a load's licence check reads the zoo home's
+    // acceptance file, as the by-id resolution does.
+    let zoo_home = match catalog {
+        Some(_) => None,
+        None => turbo_zoo::Home::from_env().map(|h| h.dir().to_path_buf()),
+    };
     // One start user for every startup licence check, the by-id resolution
     // and the load gate alike: `--catalog-user`, else `$USER`.
-    if catalog.is_some() && args.catalog_user.is_none() {
+    if (catalog.is_some() || zoo_home.is_some()) && args.catalog_user.is_none() {
         args.catalog_user = turbo_zoo::UserId::from_env().ok().map(|u| u.to_string());
     }
     let models = match by_id(catalog.clone(), std::mem::take(&mut args.models), &args).await {
@@ -265,6 +271,7 @@ async fn main() -> ExitCode {
         prefetch: args.catalog_prefetch,
         catalog_user: args.catalog_user,
         accept_terms: args.accept_terms,
+        zoo_home,
         #[cfg(feature = "full")]
         vocabulary: args.vocabulary_dir.map(PathBuf::from),
         catalog,

@@ -17,6 +17,12 @@ licences of the data it was trained on. The OpenNLP UD models are
 published under Apache-2.0, but each is trained on one Universal
 Dependencies treebank, and the treebank decides the class.
 
+This project's code is Apache-2.0; weights under any other class stay
+the user's own choice. The zoo fetches them only after acceptance (or
+never, for the refused class), and `turbo-kserve` loads a model a user
+brings under such terms only after a person accepts them, at start or
+for one load (docs/kserve.md, Licences at load).
+
 "Checked" says how the row was verified:
 
 - **here**: the licence was read at the source linked, on 2026-10-14,

@@ -841,19 +841,25 @@ advertised on `BundleCapabilities.vocabulary` (field 10). Any load,
 vocabulary resolution, or session creation
 failure returns its mapped gRPC status code with `turbo-code` and
 `turbo-field` trailing metadata (docs/kserve.md, Errors).
-On a server started with a catalog (docs/grpc-catalog.md), a bundle whose
-`model.license` is in a class that needs acceptance (docs/zoo.md, licence
-classes) loads only for a user who accepted it in the catalog's
-acceptance file: `user` (field 12) names that user, and a load without
-one, or for a user who has not accepted, refuses with
-`TURBO_E_INVALID_STATE` (`FAILED_PRECONDITION`) naming the terms to read.
-A `LicenseRef-RestrictedPublic` bundle names no host, so any of the user's
-acceptances under that licence counts. A permissive bundle needs no user. An
-accept-first GLiREL package (`CC-BY-NC-SA-4.0`) always checks its declared
-licences (`glirel.json`, `deberta.json` under `encoder/`, and `manifest.json`
-under `encoder-bundle/`), so loading it without `--catalog-dir` or
-without an accepted `user` refuses with `TURBO_E_INVALID_STATE`
-(`FAILED_PRECONDITION`).
+Every load checks the licences the bundle or package names before
+anything is loaded, with or without a catalog (docs/kserve.md, Licences
+at load): the model's `model.license`, the data each head was trained
+on (`head_provenance[].spdx`), and a package's `glirel.json`,
+`deberta.json` under `encoder/` and `manifest.json` under
+`encoder-bundle/`. A permissive licence needs nothing. An accept-first
+licence (docs/zoo.md, licence classes) needs the acceptance of `user`
+(field 12) in the acceptance file, the catalog's or else the zoo
+home's; a `LicenseRef-RestrictedPublic` bundle names no host, so any of
+the user's acceptances under that licence counts. A restricted licence
+(the zoo's refused class) or one the zoo does not know has nothing the
+file can hold. Either kind also loads when the request names it in
+`accept_licences` (field 15): the person loading has read the terms and
+accepts them for this load, and nothing is recorded. Otherwise the load
+refuses with `TURBO_E_INVALID_STATE` (`FAILED_PRECONDITION`) naming
+every licence still to accept, the text to read and how to accept it,
+with one `turbo-licence` metadata value per licence (percent-encoded),
+which is what `accept_licences` names; `turbo-field` is 12 when the
+server has an acceptance file and `user` is empty.
 Even with the flag they take a plaintext, unauthenticated gRPC port into
 trust, the same trust every request already carries; put the port behind
 what a deployment uses for that (docs/grpc.md, Starting it).
@@ -910,9 +916,8 @@ grpcurl -plaintext -import-path server/proto -proto turbo_analysis.proto \
 Use the returned served name as `model` for GLiNER or `relation_model`
 for GLiNER2 and GLiREL
 ([glirel-relations.md](glirel-relations.md#on-a-device-and-in-the-server)). For
-an accept-first GLiREL package (`CC-BY-NC-SA-4.0`), start the server with
-`--catalog-dir` and pass `user` (field 12) naming a user who accepted that
-licence.
+an accept-first GLiREL package (`CC-BY-NC-SA-4.0`), pass `user` (field 12)
+naming a user who accepted that licence, or name it in `accept_licences`.
 
 With `device_name` set, leave `device` at zero and `select_device` false.
 To select automatically, set only `select_device = true` among the device
