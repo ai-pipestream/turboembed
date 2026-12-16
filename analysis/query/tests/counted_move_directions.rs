@@ -214,10 +214,7 @@ fn a_day_count_from_a_clock_forms_no_window() {
     assert_eq!(
         (got, free),
         (
-            vec![
-                ("2.5 days".to_owned(), Eq, None, None),
-                ("from 5pm".to_owned(), Gte, Some(17 * HOUR), None),
-            ],
+            vec![("2.5 days".to_owned(), Eq, None, None), ("from 5pm".to_owned(), Gte, Some(17 * HOUR), None),],
             "1.5".to_owned(),
         ),
         "1.5 to 2.5 days from 5pm",
