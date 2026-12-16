@@ -5,7 +5,7 @@ use crate::engine::{Dim, Grammar};
 use crate::lang::en::time::ENGLISH_TIMES;
 use crate::lang::en::time::compose::compared_length;
 use crate::lang::en::{ARTICLE, DOZEN, HUNDRED, SCALE, TEEN, TENS, UNIT as DIGIT, VULGAR};
-use crate::time::duration::Unit;
+use crate::time::duration::{MILLI, Unit};
 
 use super::*;
 
@@ -19,10 +19,6 @@ const AMOUNT_WORDS: &[&str] = &["few", "some", "several", "couple", "half", "all
 
 /// Unit letters glued to their number: `3h`, `10d`, `2w`, `3y`.
 const UNIT_LETTERS: &[&str] = &["h", "d", "w", "y"];
-
-/// Milliseconds in a second; a length that is no whole number of them has
-/// no clock span from a day.
-const MILLIS_PER_SECOND: i64 = 1000;
 
 /// `2 weeks starting May 20th`, `for 3 days from today`, and `for 2
 /// hours starting tomorrow`, which runs from tomorrow's 00:00.
@@ -53,13 +49,24 @@ fn for_range(v: &[Value], c: &Ctx<'_>, clock_only: bool) -> Option<Value> {
 }
 
 /// Whether a comparison stands before the length. `a few` and `a couple of`
-/// open the length at the word after the article, so the article stands
-/// between the match and the comparison (`at most a few hours`).
+/// open the length at the word after the article, and `half`-family amounts
+/// open it after the amount words (`half an hour`, `one half hour`, `2 and
+/// a half hours`), so walk left past the amount words to the head of the
+/// length before asking (`at most half an hour`).
 fn compared(c: &Ctx<'_>) -> bool {
-    match c.before() {
-        Some(article) if matches!(c.word(article), "a" | "an") => compared_length(&Ctx { start: article, ..*c }),
-        _ => compared_length(c),
+    let mut start = c.start;
+    while let Some(before) = start.checked_sub(1) {
+        let word = c.word(before);
+        let amount_word = matches!(word, "a" | "an" | "half" | "and")
+            || c.is_punct(before, ',')
+            || c.lexeme(before).kind == Kind::Numeral
+            || ENGLISH_TIMES.lexicon().lookup(word).iter().any(|e| NUMBER_CLASSES.contains(&e.dim));
+        if !amount_word {
+            break;
+        }
+        start = before;
     }
+    compared_length(&Ctx { start, ..*c })
 }
 
 /// Whether the match starts inside a longer length (`2 hours and 30
@@ -136,7 +143,7 @@ fn length_start(point: Point, length: &Duration) -> Option<Point> {
         TimeOfDay::None if point.date.is_day() && length.parts().iter().any(|(unit, _)| unit.is_clock()) => 0,
         _ => return Some(point),
     };
-    if length.millis() % MILLIS_PER_SECOND != 0 {
+    if length.millis() % i64::from(MILLI) != 0 {
         return None;
     }
     let shown = match length.finest() {

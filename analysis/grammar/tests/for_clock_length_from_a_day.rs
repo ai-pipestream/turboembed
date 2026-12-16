@@ -141,6 +141,10 @@ fn a_compared_clock_length_is_no_span_from_the_day() {
         ("< 3 hours starting tomorrow", "3 hours"),
         (">= 30 minutes starting today", "30 minutes"),
         ("fewer than 90 seconds starting today", "90 seconds"),
+        ("less than half an hour starting tomorrow", "half an hour"),
+        ("at most half an hour and 30 minutes starting tomorrow", "half an hour and 30 minutes"),
+        ("less than one half hour starting tomorrow", "one half hour"),
+        ("less than 2 and a half hours starting tomorrow", "2 and a half hours"),
     ] {
         let got = kinds(text);
         assert!(got.iter().all(|(kind, _)| *kind != TimeKind::DateTimeRange), "{text}: {got:?}");
