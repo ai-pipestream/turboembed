@@ -196,6 +196,11 @@ format/media type/extension and raw `content` bytes. Decode text only
 for a textual format. Missing required layers and formatter errors are
 reported, not converted to another output format.
 
+`conllu` writes the universal part-of-speech tags to column 4 and, when
+the graph holds the `xpos` instance of the part-of-speech layer (the
+`turbo-tagger:xpos` step, docs/grpc-analysis.md), the language's own tags
+to column 5; without the instance column 5 is `_`.
+
 ## Limits and errors
 
 Shared limits are advertised in `CapabilitiesResponse.limits`. Graph

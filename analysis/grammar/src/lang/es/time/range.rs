@@ -427,8 +427,9 @@ static BEFORE_STARTING: &[Rule] = &[
     rr("moded_no_less_after", MODED, NO_LESS_AFTER, en::b_no_less_after),
     rr("moded_despues", MODED, &[word("despues"), node(DE), node(ADPOINT)], en::b_after),
     // `más de 3 días después de hoy` bounds the day it lands on, and
-    // `menos de 3 días después de hoy` is the span from the point, as
-    // in English, so `más de 3 días después` does not read alone.
+    // `menos de 3 días después de hoy` is the days between the point and
+    // the moved day, as in English, so `más de 3 días después` does not
+    // read alone.
     rr(
         "moded_more_after",
         MODED,

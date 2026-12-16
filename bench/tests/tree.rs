@@ -15,13 +15,17 @@
 //! 600 lines, the gRPC pages use the names from the protos, and the checked
 //! user guides contain no issue references. The `x-turbo-priority` text in
 //! CHANGELOG.md and docs/grpc.md matches the server's handlers. The CI
-//! shortcuts skip only lanes that are safe to skip (tree/ci_shortcuts.rs).
+//! shortcuts skip only lanes that are safe to skip (tree/ci_shortcuts.rs),
+//! and no workflow names a pull request's base by its branch, which can be
+//! gone when the run starts (tree/ci_base.rs).
 //! The proto job runs the gRPC quick start replay with a packaged archive
 //! (tree/grpc_quickstart.rs). The Java clients build with a checksum-pinned
 //! Gradle Wrapper and one version catalog (tree/java_build.rs). The light
 //! server build links only the crates it is listed with
 //! (tree/kserve_lite.rs).
 
+#[path = "tree/ci_base.rs"]
+mod ci_base;
 #[path = "tree/ci_shortcuts.rs"]
 mod ci_shortcuts;
 mod common;
