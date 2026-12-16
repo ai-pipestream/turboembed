@@ -132,11 +132,11 @@ fn an_hour_length_with_a_half_before_a_cue_is_no_error() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// A length in hours with `después de` or `antes de` a clock moves the
-/// clock, as `1 hora después de las 3` does: `1 hora y media después de
-/// las 3` is 04:30, in every spelling of the hour and a half, and no
-/// length reads from now beside a clock of its own. A day range before
-/// the length keeps its filter.
+/// A length in hours with `después de`, `antes de` or `a partir de` a
+/// clock moves the clock, as `1 hora después de las 3` does: `1 hora y
+/// media después de las 3` is 04:30, in every spelling of the hour and a
+/// half, and no length reads from now beside a clock of its own. A day
+/// range before the length keeps its filter.
 #[test]
 fn an_hour_and_a_half_before_a_cue_reads_in_one_window() {
     let analyzer = analyzer("es");
@@ -159,7 +159,9 @@ fn an_hour_and_a_half_before_a_cue_reads_in_one_window() {
             want.into_iter().map(|(s, (a, b))| (s.to_owned(), QueryComparisonOp::Range, a, b)).collect::<Vec<_>>();
         assert_eq!((got, free), (want, String::new()), "{query:?}");
     }
-    // `a partir de` reads as before: a length and a bound.
-    let (got, _) = rows(&analyzer, "1 y media horas a partir de las 3");
-    assert_eq!(got.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(), ["1 y media horas", "a partir de las 3"]);
+    // `a partir de` moves the clock too, as `1 hora a partir de las 3` does.
+    let (got, free) = rows(&analyzer, "1 y media horas a partir de las 3");
+    let (start, end) = hour_from(16_200);
+    let want = vec![("1 y media horas a partir de las 3".to_owned(), QueryComparisonOp::Range, start, end)];
+    assert_eq!((got, free), (want, String::new()));
 }
