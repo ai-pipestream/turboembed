@@ -172,9 +172,10 @@ full = [
     "turbo-vector-index/turboquant",
 ]
 # The light build's own defaults, for `--no-default-features --features
-# kserve-lite`: KServe v2, Health, the Catalog and ProjectChunks, fetching
-# over HTTPS and serving TLS as the full build does. Every other call
-# answers UNIMPLEMENTED. With `full` as well it is the full build.
+# kserve-lite`: KServe v2, Health, the Catalog, ProjectChunks and the admin
+# calls LoadBundle, UnloadBundle and ReloadConfig, fetching over HTTPS and
+# serving TLS as the full build does. Every other call answers UNIMPLEMENTED.
+# With `full` as well it is the full build.
 kserve-lite = ["catalog-http", "tls"]
 # The catalog fetches its models over HTTPS (--catalog-dir). Without it the
 # server builds with no TLS stack and refuses --catalog-dir.

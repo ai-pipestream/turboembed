@@ -168,7 +168,7 @@ impl Grammar for SpanishTimes {
     }
 
     fn reserve_time(&self, parser: &crate::engine::Parser, id: u32, ctx: &Ctx<'_>) -> Option<u32> {
-        date::reservation(parser, id, ctx, self.query).or_else(|| range::partir_range_reservation(parser, id, ctx))
+        date::reservation(parser, id, ctx, self.query).or_else(|| range::tail_range_reservation(parser, id, ctx))
     }
 
     fn split_time(&self, parser: &crate::engine::Parser, id: u32, end: u32) -> Option<[crate::engine::Mention; 2]> {
