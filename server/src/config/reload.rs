@@ -29,7 +29,8 @@ pub struct Reload {
     /// The `--batching` entries the flags and environment gave, which the
     /// file's join and may not name again.
     pub flag_batching: Vec<BatchingConfig>,
-    /// `--accept-terms`, for a model the file names by id.
+    /// `--accept-terms` as the start gave it. It covers the start's own
+    /// loads only: a reload resolves and gates as if it were off.
     pub accept_terms: bool,
     /// Whether the server may serve no model (`--admin` or `--zoo`).
     pub empty_ok: bool,

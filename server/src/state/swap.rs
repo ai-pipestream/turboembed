@@ -42,7 +42,7 @@ pub(crate) struct Plan {
 impl Served {
     /// A registration a reload loads off the list, as `staged` settles it.
     pub(crate) fn staged(name: String, config: ModelConfig, staged: Staged) -> Arc<Served> {
-        let mut m = Served::new(name, config, Default::default());
+        let mut m = Served::new(name, config, None, Default::default());
         Arc::get_mut(&mut m).expect("a new registration has no other holder").staged = Some(staged);
         m
     }
