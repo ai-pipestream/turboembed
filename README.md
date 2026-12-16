@@ -531,6 +531,10 @@ neither ever gates a merge.
 
 ## Documentation
 
+New to TurboEmbed? Start with the [manual](manual/SUMMARY.md): short
+lessons that each make one real call and explain what comes back. The
+pages below are the reference.
+
 | Area | Pages |
 |---|---|
 | Library and backends | [embeddings.md](docs/embeddings.md), [cpu.md](docs/cpu.md), [cuda.md](docs/cuda.md), [levelzero.md](docs/levelzero.md), [npu.md](docs/npu.md), [metal.md](docs/metal.md), [hailo.md](docs/hailo.md), [autotune.md](docs/autotune.md), [conformance.md](docs/conformance.md) |
@@ -546,6 +550,7 @@ neither ever gates a merge.
 | Chunking and retrieval | [chunker-cut-identity.md](docs/chunker-cut-identity.md), [chunker-text-signals.md](docs/chunker-text-signals.md), [chunker-size-weight.md](docs/chunker-size-weight.md), [keywords.md](docs/keywords.md), [turboquant.md](docs/turboquant.md), [splate.md](docs/splate.md), [quality-consumers.md](docs/quality-consumers.md) |
 | Training and evaluation | [cut-artifact-storage.md](docs/cut-artifact-storage.md), [encrypted-artifacts.md](docs/encrypted-artifacts.md), [eval-long-documents.md](docs/eval-long-documents.md), [bpe-trainer.md](docs/bpe-trainer.md), [namefinder-crf-evaluation.md](docs/namefinder-crf-evaluation.md), [lemma-case-evaluation.md](docs/lemma-case-evaluation.md) |
 | Server and demo | [integration.md](docs/integration.md), [grpc.md](docs/grpc.md), [grpc-quickstart.md](docs/grpc-quickstart.md), [kserve.md](docs/kserve.md), [kserve-lite.md](docs/kserve-lite.md), [grpc-analysis.md](docs/grpc-analysis.md), [grpc-inspect.md](docs/grpc-inspect.md), [grpc-search.md](docs/grpc-search.md), [grpc-sink.md](docs/grpc-sink.md), [grpc-catalog.md](docs/grpc-catalog.md), [grpc-training.md](docs/grpc-training.md), [grpc-vocabulary.md](docs/grpc-vocabulary.md), [http-json.md](docs/http-json.md), [demo.md](docs/demo.md) |
+| Manual | [manual/SUMMARY.md](manual/SUMMARY.md) (the lessons), [manual.md](docs/manual.md) (how lessons are written and checked) |
 | Releases | [release.md](docs/release.md) |
 
 ## License

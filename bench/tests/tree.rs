@@ -22,7 +22,8 @@
 //! (tree/grpc_quickstart.rs). The Java clients build with a checksum-pinned
 //! Gradle Wrapper and one version catalog (tree/java_build.rs). The light
 //! server build links only the crates it is listed with
-//! (tree/kserve_lite.rs).
+//! (tree/kserve_lite.rs). The lessons under manual/ render, and their
+//! links, live blocks and code excerpts hold (tree/manual.rs).
 
 #[path = "tree/ci_base.rs"]
 mod ci_base;
@@ -55,6 +56,8 @@ mod json_edge;
 mod kserve_lite;
 #[path = "tree/line_limit.rs"]
 mod line_limit;
+#[path = "tree/manual.rs"]
+mod manual;
 #[path = "tree/opennlp.rs"]
 mod opennlp;
 #[path = "tree/orphans.rs"]
