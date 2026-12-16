@@ -133,7 +133,7 @@ fn follows_amount(c: &Ctx<'_>, i: usize) -> bool {
 /// shown to the finest unit of the length, so a length in minutes or
 /// seconds reports that grain, as the moved point of `more than` does
 /// from its shift. Any other start is the point itself.
-fn length_start(point: Point, length: &Duration) -> Option<Point> {
+pub(super) fn length_start(point: Point, length: &Duration) -> Option<Point> {
     let within_a_day = (1..86_400_000).contains(&length.millis());
     let hour = match point.time {
         TimeOfDay::Part(part) if point.date.is_day() || (point.date == DateSpec::None && within_a_day) => {
