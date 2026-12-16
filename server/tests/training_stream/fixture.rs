@@ -58,11 +58,15 @@ pub struct Dirs {
 pub const ALL: Dirs = Dirs { admin: true, training: true, vocabulary: true };
 
 pub async fn server(d: &Path, dirs: Dirs) -> (Server, Client) {
+    server_with_idle(d, dirs, Duration::from_secs(2)).await
+}
+
+pub async fn server_with_idle(d: &Path, dirs: Dirs, idle: Duration) -> (Server, Client) {
     let serve = Serve {
         admin: dirs.admin,
         vocabulary: dirs.vocabulary.then(|| d.join("vocabulary")),
         training: dirs.training.then(|| d.join("training")),
-        upload_idle: Some(Duration::from_secs(2)),
+        upload_idle: Some(idle),
         ..Serve::default()
     };
     let model = ModelConfig {
