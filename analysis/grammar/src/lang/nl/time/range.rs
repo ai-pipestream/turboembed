@@ -237,7 +237,9 @@ pub(super) fn b_until_including(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         part: super::PART,
         month: super::MONTH,
         hour_words: &[crate::lang::nl::UNIT, crate::lang::nl::TEEN, crate::lang::nl::TENS],
-        numbered: &[TimeGrain::Week, TimeGrain::Month, TimeGrain::Year],
+        numbered: &[TimeGrain::Week, TimeGrain::Year],
+        half: &["half"],
+        hour_marks: (&["uur", "u"], 24),
     };
     en::through_period(v, c, &joiners)
 }

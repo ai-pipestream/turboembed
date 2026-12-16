@@ -169,6 +169,11 @@ fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
         ("through tomorrow after 3pm", "tomorrow after 3pm"),
         ("through last week of october", "last week of october"),
         ("through the week 5", "the week 5"),
+        // The hour as a word before its mark, and the mark with periods.
+        ("through tomorrow five pm", "tomorrow five pm"),
+        ("through tomorrow twelve am", "tomorrow twelve am"),
+        ("through tomorrow 5 p.m.", "tomorrow 5 p.m."),
+        ("through tomorrow at 5.30", "tomorrow at 5.30"),
     ];
     let dutch = [
         ("tot en met de week 31", "de week 31"),
@@ -178,6 +183,21 @@ fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
         ("tot en met volgende week maandag", "volgende week maandag"),
         ("tot en met morgen om vijf", "morgen om vijf"),
         ("tot en met morgen na 15:00", "morgen na 15:00"),
+        // The Dutch cue is three words long, so a clock of two words
+        // after the day needs the rule to stand down: the hour as a word,
+        // a half hour, the short mark, the minutes after a period.
+        ("tot en met morgen vijf uur", "morgen vijf uur"),
+        ("tot en met morgen tien uur", "morgen tien uur"),
+        ("tot en met morgen één uur", "morgen één uur"),
+        ("tot en met morgen half vier", "morgen half vier"),
+        ("tot en met morgen half 4", "morgen half 4"),
+        ("tot en met morgen half één", "morgen half één"),
+        ("tot en met morgen rond vijf", "morgen rond vijf"),
+        ("tot en met morgen rond 5 uur", "morgen rond 5 uur"),
+        ("tot en met morgen om 5.30", "morgen om 5.30"),
+        ("tot en met morgen 5.30 uur", "morgen 5.30 uur"),
+        ("tot en met morgen 5u", "morgen 5u"),
+        ("tot en met vandaag na vijf uur", "vandaag na vijf uur"),
     ];
     let mut wrong = Vec::new();
     for (lang, rows) in [("en", &english[..]), ("es", &english[..]), ("nl", &dutch[..])] {
@@ -207,12 +227,41 @@ fn a_period_the_next_words_do_not_join_keeps_the_bound() {
         ("next week of october", "2026-07-27"),
         ("next week morning", "2026-07-27"),
         ("next month monday", "2026-09-01"),
+        ("the week monday", "2026-07-20"),
+        ("next year friday", "2028-01-01"),
+        // No rule numbers a month after its article.
+        ("the month 10", "2026-08-01"),
+        // A number or a word no clock has, and the Dutch hour mark.
+        ("tomorrow 13 pm", "2026-07-16"),
+        ("tomorrow twenty pm", "2026-07-16"),
+        ("tomorrow 25:30", "2026-07-16"),
+        ("tomorrow 5:5", "2026-07-16"),
+        ("tomorrow 5 uur", "2026-07-16"),
+        ("tomorrow at 99", "2026-07-16"),
+        ("tomorrow at twenty", "2026-07-16"),
+        ("tomorrow half four", "2026-07-16"),
     ];
     let dutch = [
         ("morgen om het kantoor", "2026-07-16"),
         ("morgen 5", "2026-07-16"),
         ("volgende week ochtend", "2026-07-27"),
         ("volgende maand maandag", "2026-09-01"),
+        // No rule numbers a month after its article.
+        ("de maand 10", "2026-08-01"),
+        ("de maand 1", "2026-08-01"),
+        ("de maand 12", "2026-08-01"),
+        // A bare hour word, a length, and a half before no hour.
+        ("morgen vijf", "2026-07-16"),
+        ("morgen een uur", "2026-07-16"),
+        ("morgen dertien uur", "2026-07-16"),
+        ("morgen 25 uur", "2026-07-16"),
+        ("morgen half werk", "2026-07-16"),
+        ("morgen half twintig", "2026-07-16"),
+        ("morgen half 25", "2026-07-16"),
+        ("morgen half 4pm", "2026-07-16"),
+        ("morgen 5 pm", "2026-07-16"),
+        ("morgen om twintig", "2026-07-16"),
+        ("morgen 5u30", "2026-07-16"),
     ];
     let mut wrong = Vec::new();
     for (lang, cue, until, rows) in [

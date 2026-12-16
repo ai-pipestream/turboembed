@@ -7,8 +7,8 @@ use crate::lang::en::time::{ENGLISH_TIMES, MONTH, PART, WEEKDAY};
 use super::modifiers::{relate, whole_relative_period};
 use super::*;
 
-/// `at`, `om`: the words that put a clock after a day.
-const AT: &[&str] = &["at", "om"];
+/// `at`, `om`, `rond`: the words that put a clock after a day.
+const AT: &[&str] = &["at", "om", "rond"];
 /// `after`, `na`: the words that put a clock after a day.
 const AFTER: &[&str] = &["after", "na"];
 /// `of`, `van`: the words that put a month or a day after a period.
@@ -20,12 +20,20 @@ const OF_GRAINS: &[TimeGrain] = &[TimeGrain::Week, TimeGrain::Month, TimeGrain::
 const ARTICLES: &[&str] = &["the", "de", "het"];
 /// Words that name a time of day by themselves and are not in the lexicon.
 const NOON: &[&str] = &["noon", "midnight"];
-/// Words that follow an hour to make it a clock.
-const HOUR_MARKS: &[&str] = &["am", "pm", "uur"];
+/// The last hour and minute a clock in figures names: `24:00`, `5:59`.
+const MAX_HOUR: u8 = 24;
+const MAX_MINUTE: u8 = 59;
+/// A minute has both its digits: `5:05`, not `5:5`.
+const MINUTE_DIGITS: usize = 2;
 /// A year is named by its four digits: `the year 2008`.
 const YEAR_DIGITS: usize = 4;
 /// The last week number of a year.
 const MAX_WEEK: u8 = 53;
+/// The hours a word names before an hour mark or after `half`: `twelve
+/// pm`, `half twaalf`. `dertien uur` is a length, not a clock.
+const WORD_HOURS: std::ops::RangeInclusive<i64> = 1..=12;
+/// The last hour a number names after `half`: `half 24`.
+const MAX_HALF_HOUR: u8 = 24;
 
 /// What a language lets follow a period so that the two are one point.
 pub(in crate::lang) struct Joiners<'a> {
@@ -37,6 +45,12 @@ pub(in crate::lang) struct Joiners<'a> {
     pub hour_words: &'a [Dim],
     /// The grains a number after an article names: `the week 31`.
     pub numbered: &'a [TimeGrain],
+    /// The words that put a half hour before the hour they name: Dutch
+    /// `half vier`, `half 4`.
+    pub half: &'a [&'a str],
+    /// The words that follow an hour to make it a clock (`am`, `pm`;
+    /// `uur`) and the last hour in figures they follow: `12 pm`, `24 uur`.
+    pub hour_marks: (&'a [&'a str], u8),
 }
 
 impl Joiners<'_> {
@@ -44,8 +58,16 @@ impl Joiners<'_> {
         self.lexicon.lookup(word).iter().any(|e| e.dim == dim)
     }
 
-    fn is_hour_word(&self, word: &str) -> bool {
-        self.lexicon.lookup(word).iter().any(|e| self.hour_words.contains(&e.dim))
+    /// Whether lexeme `at` is a word that names an hour of the clock by
+    /// itself: `five`, `vijf`, `twaalf`. The Dutch article `een` is not
+    /// (`een uur` is one hour long); only the accented `één` is the hour.
+    fn names_hour(&self, c: &Ctx<'_>, at: usize) -> bool {
+        let named = self
+            .lexicon
+            .lookup(c.word(at))
+            .iter()
+            .any(|e| self.hour_words.contains(&e.dim) && WORD_HOURS.contains(&e.value));
+        named && !c.raw(at).eq_ignore_ascii_case("een")
     }
 }
 
@@ -58,6 +80,8 @@ pub(in crate::lang) fn b_through_period(v: &[Value], c: &Ctx<'_>) -> Option<Valu
         month: MONTH,
         hour_words: &[crate::lang::en::UNIT, crate::lang::en::TEEN, crate::lang::en::TENS],
         numbered: &[TimeGrain::Week, TimeGrain::Year],
+        half: &[],
+        hour_marks: (&["am", "pm"], 12),
     };
     through_period(v, c, &joiners)
 }
@@ -83,8 +107,9 @@ pub(in crate::lang) fn through_period(v: &[Value], c: &Ctx<'_>, joiners: &Joiner
 /// join it, as the point reads with no cue:
 ///
 /// - a day takes a clock (`tomorrow 3pm`, `tomorrow at noon`, `today
-///   after 5pm`) or a part of the day (`tomorrow morning`, `tomorrow in
-///   the morning`), not a weekday, a bare number, or `at the office`;
+///   after 5pm`, `morgen vijf uur`, `morgen half vier`) or a part of the
+///   day (`tomorrow morning`, `tomorrow in the morning`), not a weekday,
+///   a bare number or hour word, or `at the office`;
 /// - a week takes a weekday (`next week monday`);
 /// - `last week` takes a month after `of` (`last week of october`);
 /// - a unit after an article takes `of` or `after` (`the month of
@@ -140,7 +165,7 @@ fn last_of_month(c: &Ctx<'_>, next: usize, joiners: &Joiners<'_>) -> bool {
 /// Whether the words from `next` make a point of a day and what follows.
 fn day_goes_on(c: &Ctx<'_>, next: usize, joiners: &Joiners<'_>) -> bool {
     let word = c.word(next);
-    if is_part(c, next, joiners) || is_clock(c, next) {
+    if is_part(c, next, joiners) || is_clock(c, next, joiners) || is_half_hour(c, next, joiners) {
         return true;
     }
     let after = next + 1;
@@ -148,7 +173,7 @@ fn day_goes_on(c: &Ctx<'_>, next: usize, joiners: &Joiners<'_>) -> bool {
         return starts_clock_after_at(c, after, joiners);
     }
     if AFTER.contains(&word) {
-        return is_clock(c, after) || is_noon(c, after);
+        return is_clock(c, after, joiners) || is_noon(c, after);
     }
     word == "in" && after + 1 < c.lexed.len() && ARTICLES.contains(&c.word(after)) && is_part(c, after + 1, joiners)
 }
@@ -163,21 +188,88 @@ fn is_part(c: &Ctx<'_>, at: usize, joiners: &Joiners<'_>) -> bool {
 }
 
 /// Whether the lexemes from `at` are an hour that says it is a clock:
-/// `3pm`, `5 pm`, `15 uur`, `5:30`. A bare number is not.
-fn is_clock(c: &Ctx<'_>, at: usize) -> bool {
-    if at >= c.lexed.len() || c.lexeme(at).kind != Kind::Numeral {
+/// `3pm`, `5 pm`, `15 uur`, `5:30`, and the hour as a word before its
+/// mark (`five pm`, `vijf uur`). A bare number or hour word is not, and
+/// neither is a number no clock has (`13 pm`, `25 uur`, `25:30`) or the
+/// other language's mark (`5 uur` in English).
+fn is_clock(c: &Ctx<'_>, at: usize, joiners: &Joiners<'_>) -> bool {
+    let next = at + 1;
+    if next >= c.lexed.len() {
         return false;
     }
-    let next = at + 1;
-    next < c.lexed.len()
-        && (HOUR_MARKS.contains(&c.word(next))
-            || (c.is_punct(next, ':') && c.lexeme(next).glued && next + 1 < c.lexed.len() && c.lexeme(next + 1).glued))
+    let numeral = c.lexeme(at).kind == Kind::Numeral;
+    let (marks, last) = joiners.hour_marks;
+    // A mark of one letter is written right after its hour: `5u`.
+    let marked =
+        marks.contains(&c.word(next)) && (c.word(next).len() > 1 || (c.lexeme(next).glued && !glued_to_next(c, next)));
+    if marked || dotted_mark(c, next, marks) {
+        return (numeral && hour_figure(c.word(at), last)) || joiners.names_hour(c, at);
+    }
+    let minute = next + 1;
+    numeral
+        && up_to(c.word(at), MAX_HOUR)
+        && c.is_punct(next, ':')
+        && c.lexeme(next).glued
+        && minute < c.lexed.len()
+        && c.lexeme(minute).glued
+        && c.lexeme(minute).kind == Kind::Numeral
+        && is_minute(c.word(minute))
+}
+
+fn up_to(figure: &str, max: u8) -> bool {
+    figure.parse::<u8>().is_ok_and(|n| n <= max)
+}
+
+/// A minute has both its digits: `05`, not `5` or `75`.
+fn is_minute(figure: &str) -> bool {
+    figure.len() == MINUTE_DIGITS && up_to(figure, MAX_MINUTE)
+}
+
+/// An hour in figures up to `last`, alone or with its minutes after a
+/// period: `5`, `17`, `5.30`.
+fn hour_figure(figure: &str, last: u8) -> bool {
+    match figure.split_once('.') {
+        Some((hour, minute)) => up_to(hour, last) && is_minute(minute),
+        None => up_to(figure, last),
+    }
+}
+
+/// Whether the lexemes from `at` spell a two-letter hour mark with a
+/// period between its letters: `p.m.`, `a.m`.
+fn dotted_mark(c: &Ctx<'_>, at: usize, marks: &[&str]) -> bool {
+    let second = at + 2;
+    second < c.lexed.len()
+        && c.is_punct(at + 1, '.')
+        && c.lexeme(at + 1).glued
+        && c.lexeme(second).glued
+        && marks.iter().any(|mark| {
+            mark.len() == 2 && mark.starts_with(c.word(at)) && mark.ends_with(c.word(second)) && c.word(at).len() == 1
+        })
+}
+
+/// Whether the lexemes from `at` are a half hour before the hour they
+/// name: Dutch `half vier`, `half 4`. A `half` before any other word or
+/// number is not (`half werk`, `half 2026`, `half 4pm`).
+fn is_half_hour(c: &Ctx<'_>, at: usize, joiners: &Joiners<'_>) -> bool {
+    let hour = at + 1;
+    if hour >= c.lexed.len() || !joiners.half.contains(&c.word(at)) {
+        return false;
+    }
+    if c.lexeme(hour).kind == Kind::Numeral {
+        return !glued_to_next(c, hour) && up_to(c.word(hour), MAX_HALF_HOUR);
+    }
+    joiners.names_hour(c, hour)
 }
 
 /// Whether the lexemes from `at`, after `at` or `om`, start a clock: an
-/// hour as a number or a word, `noon` or `midnight`.
+/// hour as a number or a word, `noon` or `midnight`. A number or a word
+/// that is no hour does not (`at 99`, `at twenty`, `om dertien`).
 fn starts_clock_after_at(c: &Ctx<'_>, at: usize, joiners: &Joiners<'_>) -> bool {
-    at < c.lexed.len() && (c.lexeme(at).kind == Kind::Numeral || is_noon(c, at) || joiners.is_hour_word(c.word(at)))
+    if at >= c.lexed.len() {
+        return false;
+    }
+    let hour = c.lexeme(at).kind == Kind::Numeral && hour_figure(c.word(at), MAX_HOUR);
+    hour || is_noon(c, at) || joiners.names_hour(c, at)
 }
 
 /// The document builder of the rules [`through_period`] reads in a query:
