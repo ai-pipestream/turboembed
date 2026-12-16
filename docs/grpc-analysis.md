@@ -305,12 +305,20 @@ and the search tokenizer writes no token for a punctuation mark, so the
 heads see no punctuation words: a treebank-trained parser reads
 `She did n't answer` where its treebank had `She did n't answer .`, and
 its scores on gold treebank words (the scores a model's catalog entry
-quotes) are an upper bound on what the server gives. And two readers
-take the token-anchored layers only: the search projection
-(`SearchDocumentProjection`) reads `Lemmas` and `Dependencies<Tokens>`,
-so on a request that ran the split head its terms are the tokens'
-surface text, and `InspectDocumentWindow` labels a token with its
-`PosTags` tag, so there its tokens are labelled `token`.
+quotes) are an upper bound on what the server gives. And three readers
+take the token-anchored layers only, so on a request that ran the split
+head they find none of the heads' answers:
+
+- `turbo-stem:terms` reads `PosTags` and `Lemmas` when they are there.
+  Its terms layer then carries no lemma column, also for
+  `turbo-keywords:yake`, which reads those terms.
+- The search projection (`SearchDocumentProjection`) reads `Lemmas` and
+  `Dependencies<Tokens>`, so its terms are the tokens' surface text.
+- `InspectDocumentWindow` labels a token with its `PosTags` tag, so its
+  tokens are labelled `token`.
+
+A pipeline that needs the heads' lemmas in its terms on such a bundle
+names the head steps one by one without `turbo-tagger:words`.
 
 `server/tests/progressive_heads_words.rs` holds the word-anchored layers
 to the trainer's read of the same word forms, field for field, and

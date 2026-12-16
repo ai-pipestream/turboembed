@@ -50,6 +50,44 @@ fn sentences_of<'a>(doc: &'a Document, sentences: &Sentences) -> (Vec<Vec<usize>
     (seqs, forms)
 }
 
+/// Holds the served word-anchored layers of `doc` to the tagger crate's
+/// readers of word sequences, field for field: each word tokenized on
+/// its own by its form, as a trainer reads a treebank's words.
+fn agrees_with_the_trainers_read(doc: &Document, dir: &std::path::Path, seqs: &[Vec<usize>], forms: &[Vec<&str>]) {
+    let total: usize = seqs.iter().map(Vec::len).sum();
+    let o = encoder_options(MAX_SEQ);
+    let pos = doc.get::<WordPosTags>().unwrap();
+    let want = HeadRunner::open(dir, None, PosTags::ID, &o).unwrap().decode(forms).unwrap();
+    assert_eq!(pos.tags.len(), total);
+    assert_eq!(pos.tags.iter().map(|t| u32::from(t.0)).collect::<Vec<_>>(), want.concat_tags());
+    assert_eq!(pos.prob.as_deref(), Some(&want.iter().flat_map(|d| d.prob.clone()).collect::<Vec<_>>()[..]));
+
+    let feats = doc.get::<MorphFeatures<Words>>().unwrap();
+    let runner = HeadRunner::open(dir, Some("feats"), MorphFeatures::<Tokens>::ID, &o).unwrap();
+    let labels = &runner.tagger().spec().labels;
+    let want: Vec<&str> =
+        runner.decode(forms).unwrap().concat_tags().into_iter().map(|t| labels[t as usize].as_str()).collect();
+    assert_eq!(feats.feats.iter().collect::<Vec<_>>(), want);
+
+    let lemmas = doc.get::<WordLemmas>().unwrap();
+    let want = Lemmatizer::open(dir, None, &o).unwrap().lemmatize(forms).unwrap().concat();
+    assert_eq!(lemmas.lemma.iter().collect::<Vec<_>>(), want);
+
+    let deps = doc.get::<WordDependencies>().unwrap();
+    let parser = DependencyParser::open(dir, None, &o).unwrap();
+    let parses = parser.parse(forms).unwrap();
+    let mut at = 0;
+    for (seq, parse) in seqs.iter().zip(&parses) {
+        for (k, &w) in seq.iter().enumerate() {
+            assert_eq!(w, at, "the words of the sentences in order");
+            let head = (parse.heads[k] > 0).then(|| Ix::<Words>::new(seq[parse.heads[k] as usize - 1] as u32));
+            assert_eq!((deps.head[w], u32::from(deps.relation[w].0)), (head, parse.relations[k]), "word {w}");
+            at += 1;
+        }
+    }
+    assert_eq!(deps.relations.labels(), parser.relations().labels());
+}
+
 #[tokio::test]
 async fn tagging_heads_read_the_split_words_as_a_trainer_reads_a_treebank() {
     let dir = syntax_bundle("words-syntax");
@@ -79,39 +117,8 @@ async fn tagging_heads_read_the_split_words_as_a_trainer_reads_a_treebank() {
     assert_eq!(seqs.len(), 3);
     let total: usize = seqs.iter().map(Vec::len).sum();
 
-    // The tagger crate's readers of word sequences: each word tokenized
-    // on its own by its form, as a trainer reads a treebank's words.
-    let o = encoder_options(MAX_SEQ);
+    agrees_with_the_trainers_read(&doc, &dir, &seqs, &forms);
     let pos = doc.get::<WordPosTags>().unwrap();
-    let want = HeadRunner::open(&dir, None, PosTags::ID, &o).unwrap().decode(&forms).unwrap();
-    assert_eq!(pos.tags.len(), total);
-    assert_eq!(pos.tags.iter().map(|t| u32::from(t.0)).collect::<Vec<_>>(), want.concat_tags());
-    assert_eq!(pos.prob.as_deref(), Some(&want.iter().flat_map(|d| d.prob.clone()).collect::<Vec<_>>()[..]));
-
-    let feats = doc.get::<MorphFeatures<Words>>().unwrap();
-    let runner = HeadRunner::open(&dir, Some("feats"), MorphFeatures::<Tokens>::ID, &o).unwrap();
-    let labels = &runner.tagger().spec().labels;
-    let want: Vec<&str> =
-        runner.decode(&forms).unwrap().concat_tags().into_iter().map(|t| labels[t as usize].as_str()).collect();
-    assert_eq!(feats.feats.iter().collect::<Vec<_>>(), want);
-
-    let lemmas = doc.get::<WordLemmas>().unwrap();
-    let want = Lemmatizer::open(&dir, None, &o).unwrap().lemmatize(&forms).unwrap().concat();
-    assert_eq!(lemmas.lemma.iter().collect::<Vec<_>>(), want);
-
-    let deps = doc.get::<WordDependencies>().unwrap();
-    let parser = DependencyParser::open(&dir, None, &o).unwrap();
-    let parses = parser.parse(&forms).unwrap();
-    let mut at = 0;
-    for (seq, parse) in seqs.iter().zip(&parses) {
-        for (k, &w) in seq.iter().enumerate() {
-            assert_eq!(w, at, "the words of the sentences in order");
-            let head = (parse.heads[k] > 0).then(|| Ix::<Words>::new(seq[parse.heads[k] as usize - 1] as u32));
-            assert_eq!((deps.head[w], u32::from(deps.relation[w].0)), (head, parse.relations[k]), "word {w}");
-            at += 1;
-        }
-    }
-    assert_eq!(deps.relations.labels(), parser.relations().labels());
     offsets_agree(complete, DOC);
 
     // Without the split step the same heads read the tokens, as before:
@@ -129,6 +136,30 @@ async fn tagging_heads_read_the_split_words_as_a_trainer_reads_a_treebank() {
     let first = seqs[0].len();
     assert_eq!(pos.tags[first..], token_pos.tags[first - 1..]);
     assert_eq!(pos.prob.as_ref().unwrap()[first..], token_pos.prob.as_ref().unwrap()[first - 1..]);
+    server.stop().await;
+}
+
+/// Four sentences, a contraction in the second and in the fourth: the
+/// sentences read again by their words are not the first ones.
+const LATER: &str = "Ann met Bob in São Paulo by the river. Zoë didn't answer the second question. \
+                     The quiet old dog slept by the river. Bob didn't walk the old dog.";
+
+#[tokio::test]
+async fn a_split_in_a_later_sentence_is_read_at_its_own_sentence() {
+    let dir = syntax_bundle("words-later");
+    let (server, mut client) = serve_models(vec![model(&dir, "syntax", MAX_SEQ)]).await;
+    let events = run(&mut client, request(LATER, "annotate-v1", &[])).await;
+    let complete = complete(&events);
+    let doc = document(complete);
+    let (seqs, forms) = sentences_of(&doc, doc.get::<Sentences>().unwrap());
+    assert_eq!(seqs.len(), 4);
+    assert_eq!(forms[1][..3], ["Zoë", "did", "n't"]);
+    assert_eq!(forms[3][..3], ["Bob", "did", "n't"]);
+    // Sentences 1 and 3 are read again by their words and sentences 0
+    // and 2 keep the token read: every row is the trainer's read of its
+    // own sentence, whichever read it came from.
+    agrees_with_the_trainers_read(&doc, &dir, &seqs, &forms);
+    offsets_agree(complete, LATER);
     server.stop().await;
 }
 
