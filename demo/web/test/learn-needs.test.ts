@@ -64,11 +64,11 @@ test("a profile's own requirements are read as the server reads them", () => {
 
 test("a step a profile lists is met when that profile's models are loaded", () => {
   assert.equal(unmet({ kind: "step", name: "turbo:chunker" }, dense, null), "");
-  assert.match(unmet({ kind: "step", name: "turbo:sparse" }, dense, null), /^The step turbo:sparse runs in the profile retrieval-v1, which needs an embedding model that gives learned sparse terms \(embed\.sparse\), and none is loaded\./);
+  assert.match(unmet({ kind: "step", name: "turbo:sparse" }, dense, null), /^This operation needs the profile retrieval-v1, and that profile's models are not loaded: it needs an embedding model that gives learned sparse terms \(embed\.sparse\)\. It needs the step turbo:sparse\./);
   assert.equal(unmet({ kind: "step", name: "turbo:sparse" }, sparse, null), "");
   // One profile that can run the step is enough.
   assert.equal(unmet({ kind: "step", name: "turbo-sentdetect:rules" }, nothing, null), "");
-  assert.match(unmet({ kind: "step", name: "turbo:chunker" }, nothing, null), /runs in the profile default-v1, which needs an embedding model \(TASK_EMBED\)/);
+  assert.match(unmet({ kind: "step", name: "turbo:chunker" }, nothing, null), /^This operation needs the profile default-v1, and that profile's models are not loaded: it needs an embedding model \(TASK_EMBED\)\. It needs the step turbo:chunker\./);
 });
 
 test("a head step is met by a loaded model that has the head, and by nothing else", () => {
