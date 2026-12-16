@@ -4,7 +4,10 @@
 use std::sync::LazyLock;
 
 use turbo_analysis::{Annotator, Bound, Document, Error, Ix, Refs, Span, View};
-use turbo_analysis_layers::{Money, Numbers, Ordinals, Quantities, Tokens, unit::Unit};
+use turbo_analysis_layers::{
+    Money, Numbers, Ordinals, Quantities, QuantityMention, Tokens,
+    unit::{Age, Unit},
+};
 use turbo_grammar::{GRAMMAR, GrammarAnnotator, QuantityWords};
 
 use crate::lang_model::normalize_language_code;
@@ -104,12 +107,13 @@ fn skip<const G: usize>(doc: &Document) -> bool {
     })
 }
 
-/// Whether a unit word of `words` follows a number: a token after a
+/// Whether a unit word of `words` stands beside a number: a token after a
 /// numeric word or a number word, across any punctuation (`3 metros`,
-/// `tres metros`, `½ teaspoon`, `20 (kg)`), or a symbol the tokenizer
-/// keeps no token for right after one (`100%`, `85°`, `las dos %`). Each
-/// token is one lookup, and so is each symbol between tokens; a number
-/// word is looked up only after a unit word.
+/// `tres metros`, `½ teaspoon`, `20 (kg)`), a token before one for the
+/// rules that open with their word (`age 87`, `aged 87`), or a symbol the
+/// tokenizer keeps no token for right after a number (`100%`, `85°`,
+/// `las dos %`). Each token is one lookup, and so is each symbol between
+/// tokens; a number word is looked up only beside a unit word.
 fn follows_a_number(text: &str, tokens: &Tokens, words: &QuantityWords) -> bool {
     let (starts, ends) = tokens.spans.columns();
     let number = |w: &str| w.chars().any(char::is_numeric) || words.is_number(w);
@@ -127,6 +131,7 @@ fn follows_a_number(text: &str, tokens: &Tokens, words: &QuantityWords) -> bool 
         words.is_unit(&text[start..end]) && {
             let other = |c: char| !c.is_alphanumeric();
             number(text[..start].trim_end_matches(other).rsplit(other).next().unwrap_or_default())
+                || number(text[end..].trim_start_matches(other).split(other).next().unwrap_or_default())
         }
     })
 }
@@ -180,11 +185,55 @@ fn ambiguous_storage(surface: &str) -> bool {
     )
 }
 
+/// The query with each decimal digit outside ASCII written as its ASCII
+/// twin (`３ kg` with a fullwidth three, `٣ kg` with an Arabic-Indic one),
+/// and for every byte of that text, and for its end, the byte of the
+/// query it stands for. The grammar's lexer reads ASCII digits only.
+/// `None` when the query has no such digit.
+fn ascii_digits(text: &str) -> Option<(String, Vec<u32>)> {
+    let twin = |c: char| if c.is_ascii() { None } else { turbo_unicode::java::digit(c) };
+    if text.is_ascii() || !text.chars().any(|c| twin(c).is_some()) {
+        return None;
+    }
+    let mut folded = String::with_capacity(text.len());
+    let mut origin = Vec::with_capacity(text.len() + 1);
+    for (at, c) in text.char_indices() {
+        let c = twin(c).map_or(c, |digit| char::from(b'0' + digit));
+        origin.extend(std::iter::repeat_n(at as u32, c.len_utf8()));
+        folded.push(c);
+    }
+    origin.push(text.len() as u32);
+    Some((folded, origin))
+}
+
+/// The quantities read in the text of [`ascii_digits`], at their places
+/// in the query.
+fn at_origin(found: &Quantities, origin: &[u32]) -> Quantities {
+    let mut placed = Quantities::new(found.spans.view());
+    for (i, span) in found.spans.iter() {
+        let span = Span::new(origin[span.start as usize], origin[span.end as usize]);
+        let mention = QuantityMention { span, ..found.get(i) };
+        match found.parsed_unit(i) {
+            Some(unit) => placed.push_with_unit(mention, unit),
+            None => placed.push(mention),
+        };
+    }
+    placed
+}
+
+/// The oldest age a query's `age N` or `aged N` states. Past it the
+/// number is something else (`age 2024 report`) and keeps its own reading.
+const OLDEST_AGE: f64 = 150.0;
+
 fn query_quantities(text: &str, quantities: Quantities, grammar: usize, full: bool) -> Quantities {
     let ambiguous = |i: Ix<Quantities>, span: Span| {
         let surface = &text[span.range()];
         (!full && ambiguous_storage(surface))
-            || (matches!(quantities.parsed_unit(i), Some(Unit::Age(_))) && !explicit_age(grammar, text, span))
+            || match quantities.parsed_unit(i) {
+                Some(Unit::Age(Age::Unstated)) if quantities.value(i).to_f64() > OLDEST_AGE => true,
+                Some(Unit::Age(_)) => !explicit_age(grammar, text, span),
+                _ => false,
+            }
     };
     if !quantities.spans.iter().any(|(i, span)| ambiguous(i, span)) {
         return quantities;
@@ -207,12 +256,17 @@ impl Annotator for QueryGrammarAnnotator {
     fn annotate(&self, (view, tokens): Refs<'_, Self>) -> Result<Self::Writes, Error> {
         let inner = &*GRAMMARS[self.grammar];
         let full = crate::model::has_grammar_trigger(view.text(), tokens);
-        let (numbers, quantities, ordinals, money) = if full {
+        let (numbers, mut quantities, ordinals, money) = if full {
             inner.annotate((view,))?
         } else {
             let quantities = inner.find_quantities(view.text(), view.id())?;
             (Numbers::new(view.id()), quantities, Ordinals::new(view.id()), Money::new(view.id()))
         };
+        // A quantity written with other decimal digits is read in the
+        // query's ASCII twin and keeps its place in the query.
+        if let Some((twin, origin)) = ascii_digits(view.text()) {
+            quantities = at_origin(&inner.find_quantities(&twin, view.id())?, &origin);
+        }
         Ok((numbers, query_quantities(view.text(), quantities, self.grammar, full), ordinals, money))
     }
 

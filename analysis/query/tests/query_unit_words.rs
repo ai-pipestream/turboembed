@@ -349,3 +349,69 @@ fn italian_and_portuguese_age_markers_stay_with_their_own_amounts() {
         ],
     );
 }
+
+/// An English age rule that opens with its word (`age 87`, `aged 87`)
+/// reads alone as it reads beside another quantity: the grammar step is
+/// not skipped for it. A word that only looks like the opener, with no
+/// number after it, stays free text.
+#[test]
+fn a_word_first_age_reads_alone_as_it_does_in_company() {
+    check(
+        "en",
+        &[
+            ("age 87", &["87 age `age 87`"]),
+            ("aged 87", &["87 age `aged 87`"]),
+            ("Age 87", &["87 age `Age 87`"]),
+            ("people aged 87", &["87 age `aged 87`"]),
+            ("5 kg and age 87", &["5 kg `5 kg`", "87 age `age 87`"]),
+            ("aged 87 and 5 kg", &["87 age `aged 87`", "5 kg `5 kg`"]),
+            ("age limit", &[]),
+            ("aged cheese", &[]),
+            ("the age of reason", &[]),
+        ],
+    );
+}
+
+/// A number past any age is no age after `age`: the year in `age 2024
+/// report` keeps its own reading, as it has with no unit grammar.
+#[test]
+fn a_number_past_any_age_is_no_age() {
+    check(
+        "en",
+        &[
+            ("age 150", &["150 age `age 150`"]),
+            ("age 151", &[]),
+            ("age 2024 report", &["temporal"]),
+            ("age 2024 report and 5 kg", &["temporal", "5 kg `5 kg`"]),
+            ("aged 3000", &[]),
+        ],
+    );
+}
+
+/// A decimal digit outside ASCII is a digit to the unit grammar (`３ kg`
+/// with a fullwidth three, `٣ kg` with an Arabic-Indic one), alone and
+/// after another amount, and the filter keeps the query's own
+/// characters. A superscript is no decimal digit.
+#[test]
+fn a_decimal_digit_outside_ascii_reads_as_its_ascii_twin() {
+    for language in ["en", "es", "nl", "it", "pt"] {
+        check(
+            language,
+            &[
+                ("\u{ff13} kg", &["3 kg `\u{ff13} kg`"]),
+                ("\u{0663} kg", &["3 kg `\u{0663} kg`"]),
+                ("\u{ff13}kg", &["3 kg `\u{ff13}kg`"]),
+                ("8\u{ff17} kg", &["87 kg `8\u{ff17} kg`"]),
+                (
+                    "\u{ff11}\u{ff12} km, \u{ff13} kg, 4 l",
+                    &["12 km `\u{ff11}\u{ff12} km`", "3 kg `\u{ff13} kg`", "4 l `4 l`"],
+                ),
+                ("caf\u{e9} \u{ff13} kg, 4 l", &["3 kg `\u{ff13} kg`", "4 l `4 l`"]),
+                ("\u{ff11}\u{ff10}\u{ff10}%", &["100 % `\u{ff11}\u{ff10}\u{ff10}%`"]),
+                ("1 t/m \u{ff13} kg", &["3 kg `\u{ff13} kg`"]),
+                ("\u{b3} kg", &[]),
+            ],
+        );
+    }
+    check("en", &[("age \u{ff18}\u{ff17}", &["87 age `age \u{ff18}\u{ff17}`"])]);
+}

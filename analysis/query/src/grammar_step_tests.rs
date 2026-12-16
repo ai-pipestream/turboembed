@@ -64,3 +64,28 @@ fn a_skipped_query_holds_no_quantity() {
         assert!(skipped > 0, "{counts:?}");
     }
 }
+
+/// A rule that opens with its unit word and ends in the number (`age 87`,
+/// `aged 87`) is seen by the skip check as well: the number may stand on
+/// either side of the word. The word with no number beside it is skipped.
+#[test]
+fn a_unit_word_before_its_number_is_not_skipped() {
+    let analyzer = Analyzer::builder().add(crate::QueryTokenizer::new("en")).build().unwrap();
+    let skipped = |text: &str| {
+        let mut docs = vec![Document::new(text)];
+        for r in analyzer.run(&mut docs) {
+            r.unwrap();
+        }
+        skip::<0>(&docs[0])
+    };
+    for text in ["age 87", "aged 87", "Age 87", "people aged 87"] {
+        assert!(!GRAMMARS[0].find_quantities(text, ViewId::SOURCE).unwrap().is_empty(), "{text}");
+        assert!(!skipped(text), "{text} is skipped");
+    }
+    // The lexer reads no fullwidth digit, the step does (`ascii_digits`).
+    assert!(!skipped("age \u{ff18}\u{ff17}"));
+    for text in ["age limit", "aged cheese", "the age", "87 reasons, old age", "age limit 87"] {
+        assert!(GRAMMARS[0].find_quantities(text, ViewId::SOURCE).unwrap().is_empty(), "{text}");
+        assert!(skipped(text), "{text} is not skipped");
+    }
+}
