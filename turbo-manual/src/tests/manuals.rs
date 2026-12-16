@@ -44,6 +44,27 @@ fn a_sound_manual_loads_in_index_order() {
 }
 
 #[test]
+fn a_checkout_with_windows_line_endings_renders_the_same_pages() {
+    let unix = Manual::load(&files(&sound()), &Options::default()).unwrap();
+    let crlf: Vec<(&str, String)> = sound()
+        .into_iter()
+        .map(|(path, text)| (path, if path.ends_with(".md") { text.replace('\n', "\r\n") } else { text.to_owned() }))
+        .collect();
+    let crlf: Vec<(&str, &str)> = crlf.iter().map(|(path, text)| (*path, text.as_str())).collect();
+    let windows = Manual::load(&files(&crlf), &Options::default()).unwrap();
+    assert_eq!(windows.lessons.len(), 2);
+    for (a, b) in unix.lessons.iter().zip(&windows.lessons) {
+        assert_eq!(a.html, b.html, "{}", a.path);
+        assert!(!b.html.contains('\r'));
+    }
+    // A hard break written as two spaces survives the carriage return.
+    let broken = "---\r\ntitle: T\r\n---\r\n\r\n# T\r\n\r\none  \r\ntwo\r\n";
+    let one = [("SUMMARY.md", "# Summary\n\n# P\n\n- [T](p/t.md)\n"), ("p/t.md", broken)];
+    let manual = Manual::load(&files(&one), &Options::default()).unwrap();
+    assert!(manual.lessons[0].html.contains("<p>one<br>\ntwo</p>"), "{}", manual.lessons[0].html);
+}
+
+#[test]
 fn the_index_and_the_files_are_held_to_each_other() {
     let mut entries = sound();
     entries.push(("text/orphan.md", "---\ntitle: Orphan\n---\n\n# Orphan\n"));

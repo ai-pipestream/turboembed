@@ -1,6 +1,7 @@
 //! The whole manual: the index, the lessons, the block registry and the
 //! images, read from the copy built into the library or from a folder.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -158,7 +159,8 @@ impl Manual {
 /// The files of a manual folder by what they are.
 #[derive(Default)]
 struct Sorted<'a> {
-    texts: BTreeMap<&'a str, &'a str>,
+    /// The Markdown files, with every line ending a plain line feed.
+    texts: BTreeMap<&'a str, Cow<'a, str>>,
     figures: BTreeMap<String, Vec<u8>>,
     recorded: BTreeMap<String, Vec<u8>>,
 }
@@ -177,7 +179,9 @@ impl<'a> Sorted<'a> {
             self.recorded.insert(path.to_owned(), bytes.to_vec());
         } else if path.ends_with(".md") {
             match std::str::from_utf8(bytes) {
-                Ok(text) => drop(self.texts.insert(path, text)),
+                // A checkout with Windows line endings reads as the same lesson.
+                Ok(text) if text.contains('\r') => drop(self.texts.insert(path, text.replace("\r\n", "\n").into())),
+                Ok(text) => drop(self.texts.insert(path, text.into())),
                 Err(_) => problems.push(whole(path, "is not UTF-8 text")),
             }
         } else {

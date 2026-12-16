@@ -105,6 +105,7 @@ fn blocks_outside_the_subset_are_refused_with_their_line() {
     refused("- [ ] a task\n", 6, "task list item");
     refused("```sh extra\nx\n```\n", 6, "`extra` on a fence line");
     refused("```<b>\nx\n```\n", 6, "not a language name");
+    refused("text[^1]\n\n[^1]: the note\n", 8, "a footnote: put the note in the text, or in a `> [!NOTE]` quote");
 }
 
 #[test]

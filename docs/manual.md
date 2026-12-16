@@ -138,8 +138,15 @@ Refused, with what to write instead:
 | A code span that is never closed | It would swallow the rest of the paragraph or print stray backticks | Close it, or `` \` `` for a literal backtick |
 | `\|` missing inside code in a table cell | GitHub splits the cell at the pipe | `\|` |
 | Links with a scheme other than `http`, `https` or `mailto` | `javascript:` and its relatives | A relative path or an `https` address |
+| A bare address, `https://example.com` or `www.example.com` | GitHub makes it a link and plain Markdown does not | `<https://example.com>`, a link with text, or the address in backticks |
+| `~~struck~~` and `~struck~` | Strikethrough is GitHub's own | Take the text out, or `\~` for a literal tilde |
+| `:name:` with a lower-case name, such as `:smile:` | GitHub draws an emoji when it knows the name | Code in backticks (`std::fmt::Debug` is code), or `\:` for a literal colon |
+| `$x$` and `$$x$$` | GitHub typesets the text between as math | `\$` for a literal dollar sign, or code in backticks |
+| Footnotes, `[^1]` with its `[^1]: note` | They move the note away from the sentence it explains | The note in the text, or in a `> [!NOTE]` quote |
 
-Everything a lesson writes as text is escaped on the way out.
+Everything a lesson writes as text is escaped on the way out. A lesson
+checked out with Windows line endings renders the same page: carriage
+returns are dropped when the file is read.
 
 Every heading gets an id made from its text, the way GitHub makes it:
 lower case, spaces as hyphens, punctuation dropped. `## The pieces` is

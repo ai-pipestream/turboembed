@@ -36,7 +36,7 @@ pub(crate) struct Item {
 const RUST_ITEMS: [&str; 10] = ["fn", "struct", "enum", "union", "trait", "const", "static", "type", "mod", "impl"];
 const PROTO_ITEMS: [&str; 4] = ["message", "enum", "service", "rpc"];
 /// Words that may stand before an item's keyword on its line.
-const MODIFIERS: [&str; 10] = ["pub", "crate", "super", "self", "in", "async", "unsafe", "const", "extern", "default"];
+const MODIFIERS: [&str; 6] = ["pub", "async", "unsafe", "const", "extern", "default"];
 
 /// Every item of `text` that `wanted` names.
 pub(crate) fn find(text: &str, lang: Lang, wanted: &str) -> Vec<Item> {
@@ -76,15 +76,29 @@ pub(crate) fn find(text: &str, lang: Lang, wanted: &str) -> Vec<Item> {
 }
 
 /// Whether the keyword at `t` opens an item: nothing stands before it on
-/// its line but modifiers such as `pub(crate)` or `async`. That leaves
-/// out `fn` and `impl` inside a type, and `const` inside generics.
+/// its line but modifiers such as `async` and a visibility, which may be
+/// `pub(crate)` or `pub(in some::path)`. That leaves out `fn` and `impl`
+/// inside a type, and `const` inside generics.
 fn starts_item(text: &str, tokens: &[Token<'_>], t: usize) -> bool {
     let line = text[..tokens[t].at].rfind('\n').map_or(0, |at| at + 1);
-    tokens[..t]
-        .iter()
-        .rev()
-        .take_while(|before| before.at >= line)
-        .all(|before| MODIFIERS.contains(&before.text) || before.is('(') || before.is(')'))
+    let first = tokens[..t].iter().rposition(|before| before.at < line).map_or(0, |at| at + 1);
+    // Inside the parentheses of a `pub(...)`.
+    let mut scope = false;
+    let mut after_pub = false;
+    for before in &tokens[first..t] {
+        if scope {
+            scope = !before.is(')');
+            if scope && !before.word && !before.is(':') {
+                return false;
+            }
+        } else if after_pub && before.is('(') {
+            scope = true;
+        } else if !MODIFIERS.contains(&before.text) {
+            return false;
+        }
+        after_pub = before.text == "pub" && before.word;
+    }
+    !scope
 }
 
 /// The name of the item whose keyword is at `t`. An `impl` block is

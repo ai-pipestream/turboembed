@@ -87,6 +87,41 @@ fn links_that_are_refused() {
 }
 
 #[test]
+fn forms_only_github_renders_are_refused_with_what_to_write() {
+    refused("see https://example.com/a for more", 6, "write `<https://example.com/a>`");
+    refused("open http://127.0.0.1:8080.", 6, "write `<http://127.0.0.1:8080>`");
+    refused("one\n(see www.example.com)", 7, "`[www.example.com](https://www.example.com)`");
+    refused("*https://example.com*", 6, "GitHub turns a bare address into a link");
+    refused("this is ~~gone~~ now", 6, r"strikethrough on GitHub: write `\~`");
+    refused("this is ~gone~ now", 6, r"strikethrough on GitHub: write `\~`");
+    refused("that is :smile: here", 6, r"`:smile:` is an emoji on GitHub");
+    refused("a :+1: from me", 6, r"write `\:` for a literal colon");
+    refused("the path std::fmt::Debug", 6, "put code in backticks");
+    refused("so $x^2$ grows", 6, r"math on GitHub: write `\$`");
+    refused("so $$x^2$$ grows", 6, r"math on GitHub: write `\$`");
+    refused("[x](http://)", 6, "`http://` names no address");
+    refused("[x](mailto:)", 6, "`mailto:` names no address");
+    refused("<https://>", 6, "`https://` names no address");
+}
+
+#[test]
+fn text_that_only_looks_like_those_forms_stays_text() {
+    assert_eq!(p("about ~5 ms, then ~7 ms"), "about ~5 ms, then ~7 ms");
+    assert_eq!(p("in ~/models and ~/zoo"), "in ~/models and ~/zoo");
+    assert_eq!(p("a ~~~ b ~~~ c"), "a ~~~ b ~~~ c");
+    assert_eq!(p("costs $5 and $6"), "costs $5 and $6");
+    assert_eq!(p("set $HOME and $PATH"), "set $HOME and $PATH");
+    assert_eq!(p("at 10:30:00 sharp, a: b: c"), "at 10:30:00 sharp, a: b: c");
+    assert_eq!(p(r"\~\~kept\~\~, \$x\$ and \:smile:"), "~~kept~~, $x$ and :smile:");
+    assert_eq!(
+        p("`https://example.com`, `~~a~~`, `$x$` and `:smile:`"),
+        "<code>https://example.com</code>, <code>~~a~~</code>, <code>$x$</code> and <code>:smile:</code>"
+    );
+    assert_eq!(p("[https://e.com](https://e.com)"), "<a href=\"https://e.com\">https://e.com</a>");
+    assert_eq!(p("the http header, www and xhttps://e.com"), "the http header, www and xhttps://e.com");
+}
+
+#[test]
 fn text_cannot_inject_markup() {
     assert_eq!(p("a < b > c & d \"e\""), "a &lt; b &gt; c &amp; d &quot;e&quot;");
     assert_eq!(p(r"\<script\>alert(1)\</script\>"), "&lt;script&gt;alert(1)&lt;/script&gt;");

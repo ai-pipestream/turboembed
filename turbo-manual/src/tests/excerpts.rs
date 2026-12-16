@@ -52,6 +52,17 @@ where
 }
 
 pub enum Mode { Fast, Exact }
+
+pub(in crate::chunk) fn scoped(n: usize) -> usize {
+    n
+}
+
+pub(super) struct Near;
+
+type Callback = (
+    fn(u8) -> u8,
+    (fn(u8) -> u8),
+);
 "#;
 
 fn bare(wanted: &str) -> Vec<String> {
@@ -70,6 +81,16 @@ fn rust_items_are_found_by_name() {
     // Not an item: a `fn` type, a `fn` in a comment, a field.
     assert!(bare("hidden").is_empty());
     assert!(bare("budget").len() == 1);
+}
+
+#[test]
+fn every_visibility_form_is_found() {
+    assert_eq!(bare("scoped"), ["pub(in crate::chunk) fn scoped(n: usize) -> usize {\n    n\n}"]);
+    assert_eq!(bare("Near"), ["pub(super) struct Near;"]);
+    assert_eq!(bare("Chunker::budget").len(), 1);
+    // A `fn` type in parentheses is not an item, whatever opens its line.
+    assert_eq!(bare("Callback").len(), 1);
+    assert!(find(RUST, Lang::Rust, "u8").is_empty());
 }
 
 #[test]
@@ -229,5 +250,8 @@ fn a_malformed_excerpt_is_refused() {
     refused("```rust source=a.rs source=b.rs item=f\nx\n```\n", 6, "given twice");
     refused("```rust source=../a.rs item=f\nx\n```\n", 6, "from the root of the repository");
     refused("```rust source=/a.rs item=f\nx\n```\n", 6, "from the root of the repository");
+    refused("```rust source=C:/a.rs item=f\nx\n```\n", 6, "from the root of the repository");
+    refused("```rust source=src//a.rs item=f\nx\n```\n", 6, "from the root of the repository");
+    refused("```rust source=src\\a.rs item=f\nx\n```\n", 6, "from the root of the repository");
     refused("```rust source=a.rs item=f\n```\n", 6, "an excerpt with no text");
 }

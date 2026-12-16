@@ -178,6 +178,10 @@ impl Renderer<'_> {
                 let line = self.line(self.start[i]);
                 self.fault(line, "raw HTML: lessons are Markdown only");
             }
+            Block::Footnote => {
+                let line = self.line(self.start[i]);
+                self.fault(line, "a footnote: put the note in the text, or in a `> [!NOTE]` quote");
+            }
             other => {
                 let line = self.line(self.start[i]);
                 self.fault(line, format!("a {other:?} block is not in the subset"));

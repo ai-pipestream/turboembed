@@ -9,6 +9,7 @@
 
 use crate::destination::link_tail;
 use crate::emphasis::{self, Delim, Item};
+use crate::github;
 use crate::problem::escape;
 
 /// Something refused, at a byte offset of the text that was given.
@@ -53,7 +54,7 @@ pub(crate) struct Inline {
 /// Renders `text`, the content of one paragraph, heading or table cell.
 /// `table` is set for a table cell, where `\|` inside code is a pipe.
 pub(crate) fn render(text: &str, table: bool, resolve: Resolve<'_>) -> Result<Inline, Refused> {
-    let mut parser = Parser { text, table, resolve, in_link: false };
+    let mut parser = Parser { text, table, resolve, in_link: false, in_alt: false };
     let nodes = parser.parse(0, text.len())?;
     let mut out = Inline::default();
     write(&nodes, &mut out);
@@ -125,6 +126,8 @@ struct Parser<'a, 'r> {
     table: bool,
     resolve: Resolve<'r>,
     in_link: bool,
+    /// Inside an image's text, where GitHub links no bare address.
+    in_alt: bool,
 }
 
 impl Parser<'_, '_> {
@@ -133,6 +136,7 @@ impl Parser<'_, '_> {
         let bytes = self.text.as_bytes();
         let mut items: Vec<Item> = Vec::new();
         let mut text = String::new();
+        let mut marks = Vec::new();
         let mut at = from;
         while at < to {
             match bytes[at] {
@@ -202,6 +206,26 @@ impl Parser<'_, '_> {
                         at += 1;
                     }
                 },
+                c @ (b'~' | b'$') => {
+                    let len = bytes[at..to].iter().take_while(|&&b| b == c).count();
+                    marks.push(github::mark(self.text, at, len));
+                    text.push_str(&self.text[at..at + len]);
+                    at += len;
+                }
+                b'h' | b'w' if !self.in_link && !self.in_alt => {
+                    if let Some(refused) = github::bare_link(&self.text[..to], at) {
+                        return Err(refused);
+                    }
+                    text.push(bytes[at] as char);
+                    at += 1;
+                }
+                b':' => {
+                    if let Some(refused) = github::shortcode(&self.text[..to], at) {
+                        return Err(refused);
+                    }
+                    text.push(':');
+                    at += 1;
+                }
                 b'&' => {
                     if entity(&self.text[at..to]) {
                         return Err(Refused::new(
@@ -220,6 +244,7 @@ impl Parser<'_, '_> {
             }
         }
         flush(&mut text, &mut items);
+        github::pairs(&marks)?;
         emphasis::resolve(items)
     }
 
@@ -312,7 +337,10 @@ impl Parser<'_, '_> {
         let end = close + 1 + tail.len;
         if image {
             let mut alt = Inline::default();
-            write(&self.parse(open + 1, close)?, &mut alt);
+            let outer = std::mem::replace(&mut self.in_alt, true);
+            let nodes = self.parse(open + 1, close);
+            self.in_alt = outer;
+            write(&nodes?, &mut alt);
             if alt.plain.trim().is_empty() {
                 return Err(Refused::new(start, "an image with no text: say in the brackets what the image shows"));
             }

@@ -35,6 +35,7 @@ mod destination;
 mod emphasis;
 mod excerpt;
 mod export;
+mod github;
 mod header;
 mod inline;
 mod lesson;

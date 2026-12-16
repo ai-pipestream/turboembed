@@ -79,7 +79,11 @@ pub(crate) fn resolve(options: &Options, lesson: &str, destination: &str, image:
     if let Some(id) = destination.strip_prefix('#') {
         return Ok(Resolved { href: destination.to_owned(), target: Target::Here(id.to_owned()) });
     }
-    if ["http://", "https://", "mailto:"].iter().any(|scheme| destination.starts_with(scheme)) {
+    if let Some(address) = ["http://", "https://", "mailto:"].iter().find_map(|scheme| destination.strip_prefix(scheme))
+    {
+        if address.is_empty() || address.starts_with(['/', '?', '#']) {
+            return Err(format!("`{destination}` names no address"));
+        }
         return Ok(Resolved { href: destination.to_owned(), target: Target::Outside });
     }
     let (path, fragment) = match destination.split_once('#') {
