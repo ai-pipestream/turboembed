@@ -485,7 +485,10 @@ where a match tree would name the verb it drops. A split fits a token
 when every tree applies to it and gives a word that is not empty. With a
 `seen` lookup the decode takes a looked-up token's label without reading
 the scorer's row, as the trainer mined it from the training split alone;
-every other token is the scorer's.
+every other token is the scorer's. On the server, a request that runs the
+split head has the bundle's part of speech, morphology, lemma and
+dependency heads read its words in place of the tokens
+(docs/grpc-analysis.md, What a Universal Dependencies head reads).
 
 The tensors of a `HEAD_SPAN_CLASSIFIER`, F32, with `M` =
 `span.max_words`, `E` = `span.width_dim`, `L` labels and `width` as
