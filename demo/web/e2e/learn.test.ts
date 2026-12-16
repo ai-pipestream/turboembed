@@ -290,7 +290,7 @@ test("a lesson the server cannot run keeps its button off and says what is missi
       assert.equal(why.length, 4);
       assert.match(why[0], /^task rerank: No loaded model supports the rerank task\./);
       assert.match(why[1], /^profile retrieval-v1: The profile retrieval-v1 needs an embedding model that gives learned sparse terms \(embed\.sparse\), and none is loaded\./);
-      assert.match(why[2], /^step turbo-tagger:dependencies: None of the loaded models supports the step turbo-tagger:dependencies\./);
+      assert.match(why[2], /^step turbo-tagger:dependencies: None of the loaded models supports this operation\. It needs the step turbo-tagger:dependencies\./);
       assert.match(why[3], /^write TrainVoronoiCentroids: The workbench does not forward TrainVoronoiCentroids.*--workbench-allow turbo\.vocabulary\.v1\.TurboVocabularyService\/TrainVoronoiCentroids /);
       // The button is off for the first thing missing, and the lesson's own words stay.
       assert.equal(await block.locator("button.turbo-run").isDisabled(), true);

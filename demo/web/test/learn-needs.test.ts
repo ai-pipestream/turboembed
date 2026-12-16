@@ -73,11 +73,11 @@ test("a step a profile lists is met when that profile's models are loaded", () =
 
 test("a head step is met by a loaded model that has the head, and by nothing else", () => {
   assert.equal(unmet({ kind: "step", name: "turbo-tagger:dependencies" }, parser, null), "");
-  assert.match(unmet({ kind: "step", name: "turbo-tagger:lemmas" }, parser, null), /^None of the loaded models supports the step turbo-tagger:lemmas\. .*Models tab/);
+  assert.match(unmet({ kind: "step", name: "turbo-tagger:lemmas" }, parser, null), /^None of the loaded models supports this operation\. It needs the step turbo-tagger:lemmas\. .*Models tab/);
   // `turbo-tagger:heads` is every head a model has: a profile lists it, and a plain embedding model has none.
-  assert.match(unmet({ kind: "step", name: "turbo-tagger:heads" }, dense, null), /^None of the loaded models supports the step turbo-tagger:heads\./);
+  assert.match(unmet({ kind: "step", name: "turbo-tagger:heads" }, dense, null), /^None of the loaded models supports this operation\. It needs the step turbo-tagger:heads\./);
   assert.equal(unmet({ kind: "step", name: "turbo-tagger:heads" }, parser, null), "");
-  assert.match(unmet({ kind: "step", name: "turbo:gliner" }, dense, null), /^None of the loaded models supports the step turbo:gliner\./);
+  assert.match(unmet({ kind: "step", name: "turbo:gliner" }, dense, null), /^None of the loaded models supports this operation\. It needs the step turbo:gliner\./);
 });
 
 test("a step the server may run with no model is not held back", () => {
@@ -96,7 +96,7 @@ test("a write needs the server to answer the method and the bridge to forward it
   // A bridge that did not say is not a refusal: the call itself answers.
   assert.equal(unmet(write, served, null), "");
   const absent = { kind: "write", name: "turbo.training.v1.TrainingService/StartTraining" };
-  assert.match(unmet(absent, served, [`/${absent.name}`]), /does not answer turbo\.training\.v1\.TrainingService\/StartTraining/);
+  assert.match(unmet(absent, served, [`/${absent.name}`]), /^This server cannot run turbo\.training\.v1\.TrainingService\/StartTraining\. The running build does not include that call\.$/);
 });
 
 test("a write is named by its method alone, as the lessons write it, or by its whole path", () => {
@@ -105,9 +105,9 @@ test("a write is named by its method alone, as the lessons write it, or by its w
   assert.equal(unmet(short, served, [path]), "");
   // The hint names the whole path the flag takes.
   assert.match(unmet(short, served, []), /does not forward TrainVoronoiCentroids.*--workbench-allow turbo\.vocabulary\.v1\.VocabularyService\/TrainVoronoiCentroids \(/);
-  assert.match(unmet({ kind: "write", name: "StartTraining" }, served, [path]), /does not answer StartTraining/);
+  assert.match(unmet({ kind: "write", name: "StartTraining" }, served, [path]), /^This server cannot run StartTraining\. The running build does not include that call\.$/);
   // A method is its whole name: Centroids is not TrainVoronoiCentroids.
-  assert.match(unmet({ kind: "write", name: "Centroids" }, served, [path]), /does not answer Centroids/);
+  assert.match(unmet({ kind: "write", name: "Centroids" }, served, [path]), /^This server cannot run Centroids\. The running build does not include that call\.$/);
   assert.equal(unmet({ kind: "write", name: path }, served, [path]), "", "a leading slash is the same path");
 });
 

@@ -32,9 +32,10 @@ text: A kitten rested on the rug.
 caption: Compare the cat sentence with the kitten sentence in the first row, second column.
 ```
 
-If you see only the example text, open the lesson in the workbench
-with JavaScript enabled. You can also paste the sentences into the
-**Embed** tab, one per line, and click **Embed**.
+This page shows the sentences as text until the workbench can run
+them. Open the lesson in the workbench to click **Run**. You can also
+paste the sentences into the **Embed** tab, one per line, and click
+**Embed**.
 
 ## Read the scores
 
@@ -91,9 +92,11 @@ cargo run --release -p turbo-kserve -- --listen 127.0.0.1:8081 \
     --workbench-listen 127.0.0.1:8080
 ```
 
-Wait for `turbo-kserve: ready` and leave the server running. Open `http://127.0.0.1:8080` in your browser
-and choose **Learn**, then **Your first call**. Port 8080 serves the
-workbench. Port 8081 accepts gRPC calls from programs.
+Wait for `turbo-kserve: ready` and leave the server running. Open
+`http://127.0.0.1:8080` in your browser and choose **Learn**, then
+**Your first call**, to do [Compare two sentences](#compare-two-sentences).
+Port 8080 serves the workbench. Port 8081 accepts gRPC calls from
+programs.
 
 ## Optional: make the same call with gRPC
 
