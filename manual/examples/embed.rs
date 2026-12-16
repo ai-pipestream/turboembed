@@ -70,9 +70,7 @@ pub fn numbers(answer: &ModelInferResponse) -> Result<(usize, Vec<f32>), String>
     }
     let width = *output.shape.get(1).ok_or("the output is not a matrix")? as usize;
     let numbers = match answer.raw_output_contents.first() {
-        Some(raw) if !raw.is_empty() => {
-            raw.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect()
-        }
+        Some(raw) if !raw.is_empty() => raw.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect(),
         _ => output.contents.as_ref().map(|contents| contents.fp32_contents.clone()).unwrap_or_default(),
     };
     Ok((width, numbers))
