@@ -124,24 +124,6 @@ pub(super) const SINGULAR_COUNTED_NOUNS: &[&str] = &[
     "vez",
 ];
 
-/// Words after `a las 14 horas` that make the hours a count: from an event
-/// (`de nacer`, `del ingreso`, `tras la dosis`), per day (`diarias`) or in
-/// a row (`seguidas`).
-pub(super) const COUNTED_HOURS: &[&str] = &[
-    "de",
-    "del",
-    "tras",
-    "desde",
-    "anterior",
-    "anteriores",
-    "posterior",
-    "posteriores",
-    "contadas",
-    "transcurridas",
-    "diarias",
-    "seguidas",
-];
-
 /// The Roman numerals of the centuries a date can name, `i` to `xxx`, in
 /// the lexer's lowercase form; the numeral for `n` is at `n - 1`.
 pub(super) const ROMAN_NUMERALS: [&str; 30] = [

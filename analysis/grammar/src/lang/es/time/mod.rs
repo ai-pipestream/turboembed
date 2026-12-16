@@ -12,8 +12,6 @@ mod set;
 
 use std::sync::OnceLock;
 
-use lexicon::COUNTED_HOURS;
-
 use crate::engine::{Ctx, Dim, Grammar, Item, Kind, Lexicon, Node, NumeralStyle, Output, Rule, WordForms};
 
 pub(crate) use crate::lang::en::time::{ABBR, AMBIG, PLURAL, SHORT, TONIGHT};
