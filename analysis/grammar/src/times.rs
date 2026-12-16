@@ -287,6 +287,7 @@ fn exclusive_end(date: DateSpec, end: i64) -> Option<i64> {
         DateSpec::Cal { month: 0, .. } => day()?.plus_years(1)?,
         DateSpec::Cal { .. } => day()?.plus_months(1)?,
         DateSpec::Week { .. } | DateSpec::MonthWeek { .. } => day()?.plus_weeks(1)?,
+        DateSpec::Decade { .. } => day()?.plus_years(10)?,
         DateSpec::Quarter { .. } => day()?.plus_months(3)?,
         DateSpec::Half { .. } => day()?.plus_months(6)?,
         DateSpec::Fortnight { .. } => day()?.plus_weeks(2)?,
