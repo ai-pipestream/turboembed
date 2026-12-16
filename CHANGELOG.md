@@ -994,6 +994,14 @@ In what a release holds:
 
 ### Fixed
 
+- The demo's page listener, and the workbench in the server, on a
+  loopback address answer only under a loopback name: a request whose
+  `Host` is not `localhost` or a loopback address (any port) is
+  answered 403 before the page, the bridge and the uploads. Before, a
+  call whose `Host` and `Origin` carried the same other name passed
+  the origin check, which is what a page whose host name was
+  re-pointed at `127.0.0.1` sends. A listener on another address is
+  unchanged (docs/demo.md, The gate) (#4470).
 - The start-up check of configured profiles no longer overwrites a
   `Server::reload_profiles` that landed while it ran (#3782).
 - The zoo's HTTP transport (`turbo-zoo fetch`, `InstallModel`, a

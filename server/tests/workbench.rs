@@ -264,6 +264,31 @@ async fn off_loopback_a_write_needs_a_token() {
     s.stop().await;
 }
 
+/// A page whose host name was re-pointed at 127.0.0.1 after it loaded
+/// sends that name as its Host and its Origin (docs/demo.md, The gate).
+#[tokio::test]
+async fn on_loopback_the_workbench_answers_only_under_a_loopback_name() {
+    let (s, at) = served(Workbench::new(loopback()), Serve::default()).await;
+    let metadata = ModelMetadataRequest { name: NAME.into(), version: String::new() }.encode_to_vec();
+    let other = format!("other.example:{}", at.port());
+    let origin = format!("http://{other}");
+    for headers in [vec![("Host", other.as_str())], vec![("Host", other.as_str()), ("Origin", origin.as_str())]] {
+        let mut call_headers = headers.clone();
+        call_headers.push(("Content-Type", UNARY));
+        let r = call(at, "POST", METADATA, &call_headers, &metadata).await;
+        assert_eq!(r.status, 403, "{:?}", seen(&r));
+        assert!(seen(&r).2.contains("Host header"), "{:?}", seen(&r));
+        assert_eq!(call(at, "GET", "/", &headers, b"").await.status, 403, "the page");
+    }
+    // Under localhost, with the page's own origin, the same call answers.
+    let local = format!("localhost:{}", at.port());
+    let origin = format!("http://{local}");
+    let headers = [("Host", local.as_str()), ("Origin", origin.as_str()), ("Content-Type", UNARY)];
+    assert_eq!(call(at, "POST", METADATA, &headers, &metadata).await.status, 200);
+    assert_eq!(call(at, "GET", "/", &[("Host", local.as_str())], b"").await.status, 200);
+    s.stop().await;
+}
+
 #[tokio::test]
 async fn a_port_that_does_not_bind_names_the_flag() {
     let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

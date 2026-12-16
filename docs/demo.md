@@ -188,9 +188,24 @@ a learning corpus of at most 1 GiB. A PUT has no deadline.
 
 ### The gate
 
-Before the allowlist, each call passes two checks
+Before the allowlist, each call passes three checks
 (`turbo-web/src/gate.rs`):
 
+- Host. A listener on a loopback address answers only under a loopback
+  name: the `Host` header must be `localhost`, `127.0.0.1` (or another
+  address in `127.0.0.0/8`) or `[::1]`, with any port or none. Under any
+  other name every request is answered 403 with a line of text that
+  names the header: the page's files, the calls, the uploads and a
+  preflight alike. This is what keeps out a page on another site whose
+  host name is re-pointed at `127.0.0.1` after it loads: its browser
+  sends that name as the `Host` and the `Origin` both, and the origin
+  check alone would take it for the demo's own page. The port is not
+  compared, so a tunnel that opens the listener under another local
+  port (`ssh -L 9000:127.0.0.1:8080`) works. A proxy on the same
+  machine must send a loopback `Host` to the listener, and its public
+  origin then needs `--cors-origin`. A listener on any other address
+  cannot know the names it is reached by and does not check the
+  `Host`; give it a token.
 - Origin. The page is served from the demo's own origin, so a call with
   an `Origin` header that does not match the listener's HTTP/HTTPS scheme
   and the request's `Host` with its effective port is refused
@@ -869,7 +884,9 @@ the server's prost types. Nothing is mocked.
 - `demo/tests/gate.rs`: with the server not there, every write and
   every unknown method refused without it and every read tried; the
   token; a write off loopback without a token refused at startup; the
-  origin check, CORS grants and preflights.
+  origin check, CORS grants and preflights; a loopback listener
+  refusing every route under another `Host`, with and without an
+  `Origin`, and a listener off loopback not held to a name.
 - `demo/tests/tls.rs`: a call over TLS with a test CA, plain HTTP not
   answered, a certificate or key that does not load, and an upload over
   TLS refused by default and forwarded when allowed. The CA, certificate

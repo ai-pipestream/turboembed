@@ -61,7 +61,7 @@ async fn a_request_its_caller_never_finishes_is_cut_after_the_grace() {
     // A call that promises 64 bytes of body and sends 3: the demo waits
     // for the rest, which never comes.
     let mut conn = TcpStream::connect(d.local_addr()).await.unwrap();
-    let head = "POST /turbo.result.v1.AnalysisService/Capabilities HTTP/1.1\r\nHost: demo\r\n\
+    let head = "POST /turbo.result.v1.AnalysisService/Capabilities HTTP/1.1\r\nHost: localhost\r\n\
                 Content-Type: application/proto\r\nContent-Length: 64\r\n\r\nabc";
     conn.write_all(head.as_bytes()).await.unwrap();
     conn.flush().await.unwrap();

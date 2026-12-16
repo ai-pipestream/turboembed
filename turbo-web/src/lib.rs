@@ -102,7 +102,9 @@ impl Demo {
                 "listen on {listen}: a method that changes the server is allowed, so a token is required off loopback"
             ));
         }
-        let gate = gate::Gate::new(options.token, &options.origins, options.tls.is_some())?;
+        // By the address asked for: binding changes only the port.
+        let gate = gate::Gate::new(options.token, &options.origins, options.tls.is_some())?
+            .on_loopback(listen.ip().is_loopback());
         if let Some(u) = &options.user {
             user::check(u)?;
         }
@@ -129,6 +131,7 @@ impl Demo {
             .route(connect::DESCRIBE, post(connect::describe).options(preflight).fallback(only_post))
             .route("/{service}/{method}", post(connect::call).options(preflight).fallback(only_post))
             .route("/upload/{service}/{method}", put(upload::call).options(preflight).fallback(only_put))
+            .layer(axum::middleware::from_fn_with_state(app.clone(), named))
             .with_state(app);
         let listener = TcpListener::bind(listen).await.map_err(|e| format!("listen on {listen}: {e}"))?;
         let addr = listener.local_addr().map_err(|e| format!("listen on {listen}: {e}"))?;
@@ -189,6 +192,15 @@ async fn sample(axum::extract::Path(name): axum::extract::Path<String>) -> Respo
 
 fn asset(kind: &'static str, body: &'static str) -> Response {
     ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "no-cache")], body).into_response()
+}
+
+/// Before every route, and before the answer to a path that has none: a
+/// loopback listener answers only under a loopback name (gate.rs).
+async fn named(State(app): State<App>, request: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    match app.gate.named(request.uri(), request.headers()) {
+        Some(refusal) => refusal,
+        None => next.run(request).await,
+    }
 }
 
 /// A CORS preflight, granted only to a listed origin.
