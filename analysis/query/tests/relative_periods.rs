@@ -205,7 +205,7 @@ fn adjacent_days_produce_a_single_query_filter() {
         ("the day after next monday at 3pm", Range, local("2026-07-21T15:00"), local("2026-07-21T16:00")),
         ("the day before next monday", Range, local("2026-07-19T00:00"), local("2026-07-20T00:00")),
         ("on the day after next week", Range, local("2026-07-27T00:00"), local("2026-07-28T00:00")),
-        ("by the day after next month", Lt, None, local("2026-09-01T00:00")),
+        ("by the day after next month", Lt, None, local("2026-09-02T00:00")),
         ("the day before March 1 2028", Range, local("2028-02-29T00:00"), local("2028-03-01T00:00")),
     ] {
         let (surface, comparison, lower, upper, _) = row(&analyzer, &format!("📅 {text}"));
