@@ -86,6 +86,7 @@ fn an_inverted_english_day_range_reads_nothing() {
             ("from 31st to 2nd of july", "31st 2nd july"),
             ("from the 31st to the 2nd of july", "31st 2nd july"),
             ("from 31 to 2 july", "31 2 july"),
+            ("between 31 and 2 july", "31 2 july"),
             ("july 31 to 2", "july 31 2"),
             ("July 31 To 2", "July 31 2"),
             ("july 31 through 2", "july 31 2"),
@@ -163,6 +164,7 @@ fn equal_forward_and_two_month_ranges_are_unchanged() {
         // A first day the month does not have is no day of a pair.
         ("en", "feb 30 to 28", (vec![], "feb 30 28".to_owned())),
         ("en", "from 1 to 3 july", (vec![range("from 1 to 3 july", "07-01", "07-04")], String::new())),
+        ("en", "between 1 and 3 july", (vec![range("between 1 and 3 july", "07-01", "07-04")], String::new())),
         ("nl", "juli 31 en 2 kaarten", (vec![range("juli 31", "07-31", "08-01")], "2 kaarten".to_owned())),
         // Dutch `met` and a slash join no two days.
         ("nl", "juli 31 met 2 vrienden", (vec![range("juli 31", "07-31", "08-01")], "2 vrienden".to_owned())),

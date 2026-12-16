@@ -114,7 +114,7 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
             word("and"),
             opt_word("the"),
             node(MDAY),
-            word("of"),
+            opt_word("of"),
             node(DPOINT),
         ],
         b_days_of,

@@ -49,6 +49,7 @@ const ENGLISH: &[&str] = &[
     "between 31 and 2 of july",
     "from the 31st to the 2nd of july",
     "from 31 to 2 july",
+    "between 31 and 2 july",
     // The month on both sides, under another spelling, and days in words.
     "july 31 to july 2",
     "july 10 to july 1",
