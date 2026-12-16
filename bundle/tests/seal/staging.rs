@@ -241,6 +241,7 @@ fn staged_hefs_require_the_recipe_calibration_digest_for_every_target() {
         ("bge-small-en-v1.5-hailo", "hailo8l"),
         ("bge-base-en-v1.5-hailo", "hailo8"),
         ("bge-base-en-v1.5-hailo", "hailo8l"),
+        ("bge-base-en-v1.5-hailo", "hailo10h"),
         ("dslim-bert-base-ner-hailo", "hailo10h"),
     ] {
         let d = scratch(&format!("staged-{recipe_name}-{target}"));
