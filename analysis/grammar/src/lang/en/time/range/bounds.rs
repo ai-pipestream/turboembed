@@ -1,5 +1,42 @@
 use super::*;
 
+/// Whether the match ends in a bare `the <unit>` that the next word goes
+/// on naming, so the bound declines and the longer point reads alone.
+fn bare_unit_goes_on(date: DateSpec, c: &Ctx<'_>) -> bool {
+    if !matches!(date, DateSpec::Rel { n: 0, .. } | DateSpec::Fortnight { n: 0 }) || c.end < 2 {
+        return false;
+    }
+    let Some(next) = c.after() else { return false };
+    match c.word(c.end - 2) {
+        "the" => matches!(c.word(next), "of" | "after"),
+        "de" | "het" => c.word(next) == "van" || c.lexeme(next).kind == Kind::Numeral,
+        _ => false,
+    }
+}
+
+pub(super) enum DateCue {
+    Until,
+    By,
+}
+
+impl DateCue {
+    /// Until includes any whole period. By includes only a single day,
+    /// including the day reached by a move without a clock part.
+    pub(super) fn relation(self, c: &Ctx<'_>, v: &Value) -> Option<Relation> {
+        let TimeValue::Point { point, modifier, clip } = tval(c, v)? else { return None };
+        if matches!(self, Self::Until) && bare_unit_goes_on(point.date, c) {
+            return None;
+        }
+        let whole = point.date != DateSpec::None
+            && point.time == TimeOfDay::None
+            && !point.shift.parts().iter().any(|(unit, _)| unit.is_clock())
+            && modifier.portion == Portion::Whole
+            && !clip;
+        let include = whole && (matches!(self, Self::Until) || point.date.is_day() || !point.shift.is_zero());
+        Some(if include { Relation::Until } else { Relation::Before })
+    }
+}
+
 // Connectors.
 
 pub(in crate::lang) fn b_empty(_: &[Value], _: &Ctx<'_>) -> Option<Value> {
