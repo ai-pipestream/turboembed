@@ -164,6 +164,9 @@ fn date_range(cs: &Choice, se: Edge, gs: TimeGrain, ce: &Choice, ee: Edge, ge: T
         );
         return Some(vec![Moment { timex, span: None, future: true, first: true, whole_end: false }]);
     }
+    if gs == TimeGrain::Day && ge == TimeGrain::Day && yearless::backwards_in_month(cs, ce) {
+        return None;
+    }
     let unit = if gs == TimeGrain::Year && ge == TimeGrain::Year && se == Edge::Start && ee == Edge::Start {
         Unit::Year
     } else if coarse(gs) && coarse(ge) {
@@ -176,9 +179,6 @@ fn date_range(cs: &Choice, se: Edge, gs: TimeGrain, ce: &Choice, ee: Edge, ge: T
     let (fs, fe) = (bound(&cs.future, se, gs)?, bound(&ce.future, ee, ge)?);
     let (os, oe) = (open_year(&cs.past), open_year(&ce.past));
     let holding = |s: Date, e: Date| decades::holding(ce, ee, ge, s, e);
-    if yearless::backwards_in_month(cs, ce) {
-        return None;
-    }
     // A range whose end comes before its start takes the end's later
     // reading in the past and the start's earlier one in the future.
     let [past, future] = if let Some(pairs) = yearless::pairs(cs, se, ce, ee) {
@@ -205,11 +205,8 @@ fn date_range(cs: &Choice, se: Edge, gs: TimeGrain, ce: &Choice, ee: Edge, ge: T
     Some(out)
 }
 
-/// A bare weekday whose own readings both fall before a concrete start
-/// belongs to the start's week: `desde el próximo día hábil hasta el
-/// viernes` ends on that Monday's Friday, as `hasta el viernes` does
-/// after `próximo lunes`. A weekday that still has a reading on or after
-/// the start keeps that reading.
+/// Place the weekday in the start's week if both readings precede the concrete start.
+/// In `desde el próximo día hábil hasta el viernes`, Friday is in that same week.
 fn weekday_in_start_week(
     cs: &Choice,
     se: Edge,
