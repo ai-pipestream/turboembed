@@ -122,7 +122,7 @@ impl GroupHead {
 
 pub(crate) fn open_head(step: HeadStep, bundle: &Bundle, spec: &HeadSpec) -> Result<GroupHead, CoreError> {
     Ok(match step {
-        HeadStep::Pos => GroupHead::Layer(Box::new(PosTags::open(bundle, spec)?)),
+        HeadStep::Pos | HeadStep::Xpos => GroupHead::Layer(Box::new(PosTags::open(bundle, spec)?)),
         HeadStep::Morphology => GroupHead::Layer(Box::new(MorphFeatures::<Tokens>::open(bundle, spec)?)),
         HeadStep::Entities => GroupHead::Layer(Box::new(Entities::open(bundle, spec)?)),
         HeadStep::Dependencies => GroupHead::Layer(Box::new(Dependencies::<Tokens>::open(bundle, spec)?)),

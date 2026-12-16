@@ -220,6 +220,13 @@ the words when the request runs the split head and all read the tokens
 otherwise (docs/grpc-analysis.md, What a Universal Dependencies head
 reads).
 
+`conllu` writes the universal part-of-speech tags to column 4 and, when
+the graph holds the `xpos` instance of the part-of-speech layer (the
+`turbo-tagger:xpos` step, docs/grpc-analysis.md), the language's own tags
+to column 5; without the instance column 5 is `_`. The instance is a
+column like the others in the rule above: on the words or on the tokens,
+it decides the rows and the refusal with them.
+
 ## Limits and errors
 
 Shared limits are advertised in `CapabilitiesResponse.limits`. Graph

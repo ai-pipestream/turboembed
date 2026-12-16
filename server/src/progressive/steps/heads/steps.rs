@@ -1,9 +1,10 @@
 //! The head steps as annotators, each decoding its layer from the
 //! request's [`HeadGroup`] read: [`GroupStep`] for the layers a tagger
 //! crate head writes from shared features (part of speech, morphology,
-//! BIO entities, dependencies, lemmas, syntactic words), and
-//! [`SentenceStep`], [`SpanStep`], [`RelationStep`] and [`CorefStep`]
-//! through the tagger crate's own decoders. Each layer is the one that
+//! BIO entities, dependencies, lemmas, syntactic words), [`XposStep`]
+//! for a second tag head's part-of-speech layer, and [`SentenceStep`],
+//! [`SpanStep`], [`RelationStep`] and [`CorefStep`] through the tagger
+//! crate's own decoders. Each layer is the one that
 //! crate's annotator writes from the same features; only the step id and,
 //! where docs/grpc-analysis.md says so, the output instance differ.
 
@@ -14,7 +15,7 @@ use turbo_analysis::analyzer::Builder;
 use turbo_analysis::{Annotator, Bound, Edges, Error, Execution, Fnv1a, Groups, Layer as _, ModelRef, Refs, View};
 use turbo_analysis_layers::{
     Dependencies, Entities, Lemmas, MorphFeatures, PosTags, Sentences, Subwords, Tokens, WordDependencies, WordLemmas,
-    WordPosTags, Words,
+    WordPosTags, Words, XPOS_INSTANCE,
 };
 use turbo_relation::Relations;
 use turbo_tagger::multi::{Head, HeadLayer};
@@ -166,6 +167,67 @@ impl<L: GroupLayer> Annotator for WordStep<L> {
     }
 }
 
+/// The language-specific tag head's tags (#4477): the part-of-speech
+/// layer of a second tag head of the bundle, decoded as the universal
+/// one is from the same read. The step is bound to write the layer's
+/// [`XPOS_INSTANCE`] instance ([`add`]), so the default instance stays
+/// the universal head's and no reader of it sees these tags.
+pub struct XposStep {
+    pub group: Arc<HeadGroup>,
+}
+
+impl Annotator for XposStep {
+    const ID: &'static str = HeadStep::Xpos.name();
+    type Reads = (View, Tokens, Option<Subwords>, Option<Sentences>);
+    type Writes = (PosTags,);
+
+    fn annotate(&self, (view, tokens, subwords, sentences): Refs<'_, Self>) -> Result<Self::Writes, Error> {
+        let run = || {
+            let head = layer_head(&self.group, HeadStep::Xpos)?;
+            PosTags::write(head, &self.group.input(view, tokens, sentences, subwords)?)
+        };
+        run().map(|l| (l,)).map_err(failed(Self::ID))
+    }
+
+    provenance!(HeadStep::Xpos);
+}
+
+/// [`XposStep`] over the syntactic words: under the request's split step
+/// the language-specific tags are read from `turbo:words` and written as
+/// the [`XPOS_INSTANCE`] instance of [`WordPosTags`], beside the universal
+/// tags [`WordStep`] writes there, so the two tag columns describe the
+/// same units.
+pub struct WordXposStep {
+    pub group: Arc<HeadGroup>,
+}
+
+impl Annotator for WordXposStep {
+    const ID: &'static str = HeadStep::Xpos.name();
+    type Reads = (View, Tokens, Words, Option<Subwords>, Option<Sentences>);
+    type Writes = (WordPosTags,);
+
+    fn annotate(&self, (view, tokens, words, subwords, sentences): Refs<'_, Self>) -> Result<Self::Writes, Error> {
+        let run = || {
+            let head = layer_head(&self.group, HeadStep::Xpos)?;
+            WordPosTags::write(head, &self.group.word_input(view, tokens, words, sentences, subwords)?)
+        };
+        run().map(|l| (l,)).map_err(failed(Self::ID))
+    }
+
+    fn model(&self) -> Option<ModelRef> {
+        Some(self.group.model.clone())
+    }
+
+    fn execution(&self) -> Option<Execution> {
+        Some(self.group.execution.clone())
+    }
+
+    /// As [`WordStep`]: the token step's configuration and the words read.
+    fn config_hash(&self) -> u64 {
+        Fnv1a::new().u64(config(&self.group, HeadStep::Xpos)).str(Words::ID).finish()
+    }
+}
+
 /// The learned sentence boundary head's sentences, from the group's
 /// whole-view read.
 pub struct SentenceStep(pub Arc<HeadGroup>);
@@ -284,6 +346,7 @@ pub(super) fn add(builder: Builder, step: HeadStep, plan: &Plan) -> Builder {
         HeadStep::Morphology if plan.words => builder.add(WordStep::<MorphFeatures<Words>>::new(g())),
         HeadStep::Dependencies if plan.words => builder.add(WordStep::<WordDependencies>::new(g())),
         HeadStep::Lemmas if plan.words => builder.add(WordStep::<WordLemmas>::new(g())),
+        HeadStep::Xpos if plan.words => builder.step(Bound::new(WordXposStep { group: g() }).write(0, XPOS_INSTANCE)),
         HeadStep::Pos => builder.add(GroupStep::<PosTags>::new(g())),
         HeadStep::Morphology => builder.add(GroupStep::<MorphFeatures<Tokens>>::new(g())),
         HeadStep::Entities => builder.step(Bound::new(GroupStep::<Entities>::new(g())).write(0, plan.entities)),
@@ -294,5 +357,6 @@ pub(super) fn add(builder: Builder, step: HeadStep, plan: &Plan) -> Builder {
         HeadStep::Spans => builder.step(Bound::new(SpanStep { group: g() }).write(0, plan.spans)),
         HeadStep::Relations => builder.add(RelationStep { group: g() }),
         HeadStep::Coref => builder.step(Bound::new(CorefStep { group: g() }).write(1, COREF_INSTANCE)),
+        HeadStep::Xpos => builder.step(Bound::new(XposStep { group: g() }).write(0, XPOS_INSTANCE)),
     }
 }

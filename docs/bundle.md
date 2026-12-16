@@ -359,7 +359,7 @@ so any number of heads fit one artifact.
 | Field | Meaning |
 |---|---|
 | `name` | Unique in the bundle; lowercase ASCII letters, digits, `_` and `-`, at most 64 bytes. |
-| `layer` | The layer id the analysis annotator writes the output to: `turboembed:` and a lowercase name, such as `turboembed:pos`. |
+| `layer` | The layer id the analysis annotator writes the output to: `turboembed:` and a lowercase name, such as `turboembed:pos`. A tag head for a language's own tag set beside the universal tags names `turboembed:xpos`, which the server's `turbo-tagger:xpos` step runs (docs/grpc-analysis.md, Language-specific tags). |
 | `kind` | `HEAD_TOKEN_TAGGER`: one label per word. `HEAD_BIAFFINE_PARSER`: a head word and a relation per word, decoded to a tree. `HEAD_EDIT_TREE_LEMMATIZER`: an edit tree per word, the lemma being the tree applied to the word. `HEAD_SENTENCE_BOUNDARY`: whether each word ends its sentence. `HEAD_TOKEN_SPLIT`: the syntactic words of each token, as UD splits a multi-word token. `HEAD_SPAN_CLASSIFIER`: a label for every span of up to `span.max_words` words. `HEAD_OPEN_SPAN`: open-label span typing for every span of up to `span.max_words` words against caller-supplied label vectors. `HEAD_COREF_RANKER`: for each given mention, its antecedent among the mentions before it, or none. `HEAD_RELATION_CLASSIFIER`: the relations, none, one or several, of every ordered pair of the entities given with a sequence. |
 | `labels` | The labels in output order: 1 to 4096, unique, non-empty, each readable under `scheme`. |
 | `scheme` | `SCHEME_TAGS` (each label a tag), `SCHEME_BIO` (`O`, `B-T`, `I-T`) or `SCHEME_BILOU` (adds `L-T` and `U-T`). BIO and BILOU need the label `O`. |

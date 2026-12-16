@@ -9,6 +9,10 @@
 //! refused by name (`missing head`, `ambiguous head`, `unsupported head`),
 //! and so are two steps writing one output (`ambiguous output`); see
 //! docs/grpc-analysis.md "Learned head steps" for the output keys.
+//!
+//! The language-specific tag step (`turbo-tagger:xpos`, #4477) takes a
+//! second tag head, on layer `turboembed:xpos`, and writes its tags as the
+//! `xpos` instance of the part-of-speech layer, beside the universal tags.
 
 pub(crate) mod group;
 mod steps;
@@ -20,13 +24,17 @@ use turbo::bundle::Bundle;
 use turbo::manifest::{HeadKind, HeadSpec, Scheme};
 use turbo_analysis::Layer;
 use turbo_analysis::analyzer::Builder;
-use turbo_analysis_layers::{Dependencies, Entities, Lemmas, MorphFeatures, PosTags, Sentences, Tokens, Words};
+use turbo_analysis_layers::{
+    Dependencies, Entities, Lemmas, MorphFeatures, PosTags, Sentences, Tokens, Words, XPOS_INSTANCE,
+};
 use turbo_relation::Relations;
 use turbo_tagger::annotate::same_layer;
 use turbo_tagger::coref::COREF_LAYER;
 
 pub use group::HeadGroup;
-pub use steps::{CorefStep, GroupLayer, GroupStep, RelationStep, SentenceStep, SpanStep, WordStep};
+pub use steps::{
+    CorefStep, GroupLayer, GroupStep, RelationStep, SentenceStep, SpanStep, WordStep, WordXposStep, XposStep,
+};
 
 use super::EmbedContext;
 use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT, TURBO_E_UNSUPPORTED_TASK};
@@ -46,6 +54,11 @@ pub const SPANS_INSTANCE: &str = "spans";
 /// The instance the coreference step writes its links to, beside the
 /// relation step's entity-to-entity edges.
 pub const COREF_INSTANCE: &str = "coref";
+
+/// The layer a language-specific tag head names in its manifest entry
+/// (docs/bundle.md, Heads): the CoNLL-U XPOS column, beside the
+/// universal tags of a head on `turboembed:pos`.
+pub const XPOS_HEAD_LAYER: &str = "turboembed:xpos";
 
 /// The sentence instance the tokenizer reads beside a learned sentence
 /// step: nothing writes it, so the tokens carry no sentence column and
@@ -71,11 +84,13 @@ pub enum HeadStep {
     Sentences,
     Words,
     Coref,
+    /// A language's own tags (#4477), beside the universal tags of `Pos`.
+    Xpos,
 }
 
 impl HeadStep {
     /// Every head step, in the order the all-heads step adds them.
-    pub const ALL: [HeadStep; 10] = [
+    pub const ALL: [HeadStep; 11] = [
         HeadStep::Pos,
         HeadStep::Morphology,
         HeadStep::Entities,
@@ -86,6 +101,7 @@ impl HeadStep {
         HeadStep::Sentences,
         HeadStep::Words,
         HeadStep::Coref,
+        HeadStep::Xpos,
     ];
 
     /// The step's id, as a request names it and events report it.
@@ -101,6 +117,7 @@ impl HeadStep {
             HeadStep::Sentences => "turbo-tagger:sentences",
             HeadStep::Words => "turbo-tagger:words",
             HeadStep::Coref => "turbo-tagger:coref",
+            HeadStep::Xpos => "turbo-tagger:xpos",
         }
     }
 
@@ -117,6 +134,7 @@ impl HeadStep {
             HeadStep::Sentences => "head.sentences",
             HeadStep::Words => "head.words",
             HeadStep::Coref => "head.coref",
+            HeadStep::Xpos => "head.xpos",
         }
     }
 
@@ -136,9 +154,11 @@ impl HeadStep {
         matches!(self, HeadStep::Sentences | HeadStep::Coref)
     }
 
+    /// The layer the step writes. The language-specific tag step writes
+    /// the part-of-speech layer too, as its [`XPOS_INSTANCE`] instance.
     pub(crate) fn layer(self) -> &'static str {
         match self {
-            HeadStep::Pos => PosTags::ID,
+            HeadStep::Pos | HeadStep::Xpos => PosTags::ID,
             HeadStep::Morphology => MorphFeatures::<Tokens>::ID,
             HeadStep::Entities | HeadStep::Spans => Entities::ID,
             HeadStep::Dependencies => Dependencies::<Tokens>::ID,
@@ -150,9 +170,27 @@ impl HeadStep {
         }
     }
 
+    /// The layer a head of this step names in the manifest: the layer the
+    /// step writes, but for the language-specific tags, whose head names
+    /// [`XPOS_HEAD_LAYER`] and so is never taken for the universal one.
+    fn head_layer(self) -> &'static str {
+        match self {
+            HeadStep::Xpos => XPOS_HEAD_LAYER,
+            _ => self.layer(),
+        }
+    }
+
+    /// What the step writes, as a refusal names it.
+    fn output(self) -> String {
+        match self {
+            HeadStep::Xpos => format!("{} instance {XPOS_INSTANCE}", self.layer()),
+            _ => self.layer().to_owned(),
+        }
+    }
+
     pub(crate) fn kind(self) -> HeadKind {
         match self {
-            HeadStep::Pos | HeadStep::Morphology | HeadStep::Entities => HeadKind::TokenTagger,
+            HeadStep::Pos | HeadStep::Xpos | HeadStep::Morphology | HeadStep::Entities => HeadKind::TokenTagger,
             HeadStep::Dependencies => HeadKind::BiaffineParser,
             HeadStep::Lemmas => HeadKind::EditTreeLemmatizer,
             HeadStep::Spans => HeadKind::SpanClassifier,
@@ -164,15 +202,15 @@ impl HeadStep {
     }
 
     /// Whether `spec` is a head this step runs: of the step's kind and
-    /// layer, with tags for part of speech and morphology and spans for
-    /// BIO/BILOU entities.
+    /// layer, with tags for part of speech (universal or the language's
+    /// own) and morphology and spans for BIO/BILOU entities.
     fn takes(self, spec: &HeadSpec) -> bool {
         let scheme = match self {
-            HeadStep::Pos | HeadStep::Morphology => spec.scheme == Scheme::Tags,
+            HeadStep::Pos | HeadStep::Xpos | HeadStep::Morphology => spec.scheme == Scheme::Tags,
             HeadStep::Entities => spec.scheme != Scheme::Tags,
             _ => true,
         };
-        scheme && spec.kind == self.kind() && same_layer(&spec.layer, self.layer())
+        scheme && spec.kind == self.kind() && same_layer(&spec.layer, self.head_layer())
     }
 
     /// The head of `bundle` this step runs: the one named `selected`, or
@@ -230,7 +268,7 @@ impl Selection {
                 format!(
                     "unsupported head: head {n:?} is not a {:?} head writing {} for {}",
                     s.kind(),
-                    s.layer(),
+                    s.head_layer(),
                     s.name()
                 ),
             ),
@@ -396,7 +434,7 @@ pub(super) fn plan(cx: Option<&EmbedContext>, step_names: &[&str], who: &str) ->
     for &name in step_names {
         let Some(s) = HeadStep::parse(name) else { continue };
         if steps.iter().any(|(t, _)| *t == s) {
-            return Err(ambiguous_output(name, s.name(), s.layer()));
+            return Err(ambiguous_output(name, s.name(), &s.output()));
         }
         steps.push((s, name.split_once('@').map(|(_, h)| h)));
     }
