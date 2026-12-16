@@ -177,3 +177,12 @@ fn spaced_ending_must_fit_the_number() {
     ];
     assert_eq!(got, want);
 }
+
+/// A zero spaced ordinal is no ordinal, like the glued one: the month
+/// keeps the year alone and the weekday stays out of the month.
+#[test]
+fn spaced_zero_matches_glued_zero() {
+    let nl = analyzer("nl");
+    assert_eq!(temporal(&nl, "de 0 ste maand van 2026"), temporal(&nl, "de 0e maand van 2026"));
+    assert_eq!(temporal(&nl, "de 0 ste maandag van september"), temporal(&nl, "de 0e maandag van september"));
+}

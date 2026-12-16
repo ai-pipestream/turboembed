@@ -44,7 +44,7 @@ fn b_mday_spaced(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// so that a period rule can count it (`de 21 ste eeuw`).
 fn b_ord_spaced(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     let value = term(&v[0]).0;
-    suffix_fits(value, STE).then_some(Value::Ordinal(Ordinal { value, flags: DIGITS }))
+    (value > 0 && suffix_fits(value, STE)).then_some(Value::Ordinal(Ordinal { value, flags: DIGITS }))
 }
 
 /// `20`: a day of the month in digits. The digits of a spaced ordinal
