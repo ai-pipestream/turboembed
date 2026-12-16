@@ -38,13 +38,14 @@ pub struct AssembledBundle {
 pub fn verify_run(run_dir: &Path) -> Result<VerifiedRun> {
     let at = |msg: String| Error(format!("{}: {msg}", run_dir.display()));
     let receipt_bytes = fs::read(run_dir.join("receipt.json")).map_err(|e| at(format!("receipt.json: {e}")))?;
-    let receipt: Receipt = serde_json::from_slice(&receipt_bytes).map_err(|e| at(format!("receipt.json: {e}")))?;
+    let mut receipt: Receipt = serde_json::from_slice(&receipt_bytes).map_err(|e| at(format!("receipt.json: {e}")))?;
     if receipt.schema != SCHEMA {
         return Err(at(format!("receipt.json: schema {:?} is not {SCHEMA:?}", receipt.schema)));
     }
     if receipt.commit.trim().is_empty() {
         return Err(at("receipt.json: commit is empty".into()));
     }
+    let (weights_bytes, written) = crate::assemble_legacy::head_weights(run_dir, &mut receipt)?;
     let enc = receipt.encoder.as_ref().ok_or_else(|| at("receipt.json: missing encoder record".into()))?;
     if enc.hidden == 0 || !is_hex64(&enc.manifest_sha256) {
         return Err(at("receipt.json: invalid encoder hidden size or manifest_sha256".into()));
@@ -80,8 +81,7 @@ pub fn verify_run(run_dir: &Path) -> Result<VerifiedRun> {
     if disk_spec != spec {
         return Err(at("head.json does not match receipt.head".into()));
     }
-    let weights_bytes = verify_output(run_dir, &receipt, "head.safetensors")?;
-    verify_head_tensors(&spec, enc.hidden, training.best_epoch, training.dev[training.best_epoch - 1], &weights_bytes)
+    verify_head_tensors(&spec, enc.hidden, written, training.dev[training.best_epoch - 1], &weights_bytes)
         .map_err(at)?;
 
     Ok(VerifiedRun { dir: run_dir.to_path_buf(), receipt, spec, license_class, weights_bytes })
@@ -111,7 +111,7 @@ fn verify_corpus(c: &CorpusRecord) -> std::result::Result<(), String> {
     Ok(())
 }
 
-fn verify_output(run_dir: &Path, receipt: &Receipt, name: &str) -> Result<Vec<u8>> {
+pub(crate) fn verify_output(run_dir: &Path, receipt: &Receipt, name: &str) -> Result<Vec<u8>> {
     let at = |msg: String| Error(format!("{}: {msg}", run_dir.display()));
     let out = receipt
         .outputs
@@ -395,7 +395,7 @@ pub(crate) fn is_hex64(s: &str) -> bool {
 }
 
 #[derive(Deserialize)]
-struct RawEntry {
+pub(crate) struct RawEntry {
     dtype: String,
     shape: Vec<usize>,
     data_offsets: [usize; 2],
@@ -433,7 +433,7 @@ fn verify_checkpoint_metadata(
 
 type SafetensorsHeader = (BTreeMap<String, String>, BTreeMap<String, RawEntry>);
 
-fn parse_safetensors_header(bytes: &[u8]) -> std::result::Result<SafetensorsHeader, String> {
+pub(crate) fn parse_safetensors_header(bytes: &[u8]) -> std::result::Result<SafetensorsHeader, String> {
     if bytes.len() < 8 {
         return Err("safetensors file shorter than 8 bytes".into());
     }
