@@ -66,6 +66,10 @@ fn a_rate_after_a_halved_money_amount_reads_as_its_decimal_twin() {
         ("5 dollars and a half per day", "5.5 dollars per day", "d"),
         ("3 USD and a half per hour", "3.5 USD per hour", "h"),
         ("-3 dollars and a half per hour", "-3.5 dollars per hour", "h"),
+        ("-0 dollars and a half per hour", "-0.5 dollars per hour", "h"),
+        ("−0 dollars and a half per hour", "-0.5 dollars per hour", "h"),
+        ("-0 USD and half a day", "-0.5 USD a day", "d"),
+        ("0 dollars and a half per hour", "0.5 dollars per hour", "h"),
         ("5 dollars and a half\nper hour", "5.5 dollars\nper hour", "h"),
         // The half on the next line is still the money's half, as it is
         // with no rate after it.
@@ -238,6 +242,9 @@ fn negation_words_keep_the_negative_sign_on_halved_money_rates() {
     let mut failures = Vec::new();
     for (language, query, twin, amount, code) in [
         ("en", "minus 3 dollars and a half per hour", "minus 3.5 dollars per hour", "-3.5", "USD"),
+        ("en", "minus 0 dollars and a half per hour", "minus 0.5 dollars per hour", "-0.5", "USD"),
+        ("es", "menos 0 euros y medio por hora", "menos 0,5 euros por hora", "-0.5", "EUR"),
+        ("nl", "min 0 euro en een half per uur", "min 0,5 euro per uur", "-0.5", "EUR"),
         ("en", "minus three dollars and a half per hour", "minus 3.5 dollars per hour", "-3.5", "USD"),
         ("es", "menos 5 euros y medio por hora", "menos 5,5 euros por hora", "-5.5", "EUR"),
         ("es", "menos treinta y cinco euros y medio por hora", "menos 35,5 euros por hora", "-35.5", "EUR"),
