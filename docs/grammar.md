@@ -420,7 +420,8 @@ where they choose a reading:
   `menos de 3 días desde hoy` covers July 15 and 16, and `no menos de
   3 días desde hoy` includes July 17 and later. Clock windows start at
   midnight, so `menos de 3 horas desde hoy` runs from 00:00 to 03:00.
-  Without a comparison, `3 días desde hoy` stays a duration and a bound.
+  Without a comparison, `3 días desde hoy` moves the same way and is
+  July 17, as `3 días a partir de hoy` is.
   When `desde` opens a range in the same paragraph (`desde el lunes hasta
   el viernes`, or with `a`, `al`, `-`, `~`), the range wins and the
   duration stays separate. Non-range phrases after the date (`más de 3
