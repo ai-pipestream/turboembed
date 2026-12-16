@@ -163,20 +163,16 @@ fn may_follow_relation(src: &str, filter: &QueryFilter) -> bool {
     let last = before.rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
     let first = filter.surface.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
     let ago = with_lowercase(first, |w| w == "ago");
-    ago || (t.value_text == "PRESENT_REF" || is_plain_day(filter, t))
+    ago || (t.value_text == "PRESENT_REF" || is_plain_day(t))
         && (with_lowercase(last, |w| is_relation(w) || is_relation_link(w)) || with_lowercase(first, is_relation))
 }
 
-/// Whether the filter is a whole day with no time and no length of its
-/// own, the only day the grammar moves by a length: `today`, `next
-/// monday`, `2026-07-01`. The end of a day (`after the end of the day`)
-/// and a day moved by its own length (`hace 2 días`) are not moved again,
-/// so a length before them reads apart from them.
-fn is_plain_day(filter: &QueryFilter, t: &TemporalFilter) -> bool {
+/// A whole day can be moved again, including a day described by a
+/// relative phrase such as `2 days ago` or `the day after tomorrow`.
+fn is_plain_day(t: &TemporalFilter) -> bool {
     t.grain == TimeGrain::Day
         && t.modifier.portion == Portion::Whole
         && matches!(t.kind, TimeKind::Date | TimeKind::DateRange)
-        && !filter.surface.split(|c: char| !c.is_alphabetic()).any(|w| with_lowercase(w, is_unit))
 }
 
 /// The start of a fractional length on the same line as the anchor,
