@@ -132,38 +132,36 @@ fn an_hour_length_with_a_half_before_a_cue_is_no_error() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// In one window the hour forms read as `media hora después de las 3`
-/// and `una y media horas después de las 3` already do: the length with
-/// `después` is that long from now, and the clock is a time of its own.
-/// A day range before the length keeps its filter.
+/// A length in hours with `después de`, `antes de` or `a partir de` a
+/// clock moves the clock, as `1 hora después de las 3` does: `1 hora y
+/// media después de las 3` is 04:30, in every spelling of the hour and a
+/// half, and no length reads from now beside a clock of its own. A day
+/// range before the length keeps its filter.
 #[test]
 fn an_hour_and_a_half_before_a_cue_reads_in_one_window() {
     let analyzer = analyzer("es");
-    let later = |from: &str| (Some(local(from)), Some(local(from) + 3600));
+    let hour_from = |seconds: i64| (Some(seconds), Some(seconds + 3600));
     for (query, want) in [
-        ("1 hora y media después de las 3", vec![("1 hora y media después", later("2026-07-14T01:30"))]),
-        ("1 y media horas después de las 3", vec![("1 y media horas después", later("2026-07-14T01:30"))]),
-        ("una y media horas después de las 3", vec![("una y media horas después", later("2026-07-14T01:30"))]),
+        ("1 hora y media después de las 3", vec![("1 hora y media después de las 3", hour_from(16_200))]),
+        ("1 y media horas después de las 3", vec![("1 y media horas después de las 3", hour_from(16_200))]),
+        ("una y media horas después de las 3", vec![("una y media horas después de las 3", hour_from(16_200))]),
+        ("1 hora y media antes de las 3", vec![("1 hora y media antes de las 3", hour_from(5_400))]),
         (
             "lunes a viernes media hora después de las 3",
             vec![
                 ("lunes a viernes", (Some(local("2026-07-13T00:00")), Some(local("2026-07-18T00:00")))),
-                ("media hora después", later("2026-07-14T00:30")),
+                ("media hora después de las 3", hour_from(12_600)),
             ],
         ),
     ] {
         let (got, free) = rows(&analyzer, query);
-        let mut want =
+        let want =
             want.into_iter().map(|(s, (a, b))| (s.to_owned(), QueryComparisonOp::Range, a, b)).collect::<Vec<_>>();
-        want.push(("3".to_owned(), QueryComparisonOp::Range, Some(3 * 3600), Some(4 * 3600)));
         assert_eq!((got, free), (want, String::new()), "{query:?}");
     }
-    // `antes de` and `a partir de` read as before: a length and a bound.
-    for (query, length, bound) in [
-        ("1 hora y media antes de las 3", "1 hora y media", "antes de las 3"),
-        ("1 y media horas a partir de las 3", "1 y media horas", "a partir de las 3"),
-    ] {
-        let (got, _) = rows(&analyzer, query);
-        assert_eq!(got.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(), [length, bound], "{query:?}");
-    }
+    // `a partir de` moves the clock too, as `1 hora a partir de las 3` does.
+    let (got, free) = rows(&analyzer, "1 y media horas a partir de las 3");
+    let (start, end) = hour_from(16_200);
+    let want = vec![("1 y media horas a partir de las 3".to_owned(), QueryComparisonOp::Range, start, end)];
+    assert_eq!((got, free), (want, String::new()));
 }
