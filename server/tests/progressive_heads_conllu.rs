@@ -1,6 +1,7 @@
 //! `FormatDocument` `conllu` over what `annotate-v1` writes from a bundle
 //! with a token split head beside its tagging heads (#4476): the rows
-//! carry the heads' columns, never a file of empty ones.
+//! are the split head's words and carry the heads' columns, never a
+//! file of empty ones.
 
 #![cfg(feature = "full")]
 
@@ -13,23 +14,10 @@ mod harness;
 use bundle::*;
 use harness::*;
 use serde_json::json;
-use turbo::head::edit_tree::EditTree;
 use turbo_kserve::proto::result::*;
 
 /// The sentence of #4476: `didn't` is two words in a UD treebank.
 const DOC: &str = "She didn't answer the second question.";
-
-/// A split head that keeps every token but `didn't`, which its seen
-/// lookup splits into `did` and `n't` whatever the seeded scorer says.
-fn contraction_head() -> serde_json::Value {
-    let split = ["did", "n't"].map(|w| EditTree::mine("didn't", w).label()).join(" ");
-    json!({
-        "name": "words", "layer": "turboembed:words", "kind": "HEAD_TOKEN_SPLIT",
-        "labels": ["_", split], "scheme": "SCHEME_TAGS", "word_pooling": "WORD_POOLING_FIRST",
-        "decode": "DECODE_EDIT_TREE", "seen": {"min_count": 1, "tokens": [{"token": "didn't", "label": split}]},
-        "artifact": "weights-f32", "tensor_prefix": "heads.words"
-    })
-}
 
 /// The data rows of a CoNLL-U file: its ten columns, ranges included.
 fn rows(conllu: &str) -> Vec<Vec<&str>> {
@@ -61,7 +49,11 @@ async fn a_split_head_beside_tagging_heads_leaves_no_conllu_column_empty() {
     let text = String::from_utf8(formatted.content).unwrap();
     let rows = rows(&text);
     let words: Vec<&Vec<&str>> = rows.iter().filter(|r| !r[0].contains('-')).collect();
-    assert!(words.len() >= 6, "a row for every token:\n{text}");
+    // The heads read the split head's words, so the rows are the words:
+    // `did` and `n't` under a range line for `didn't`.
+    let forms: Vec<&str> = words.iter().map(|r| r[1]).collect();
+    assert_eq!(forms, ["She", "did", "n't", "answer", "the", "second", "question"], "{text}");
+    assert!(text.contains("2-3\tdidn't\t_\t_\t_\t_\t_\t_\t_\t_\n"), "{text}");
     for row in &words {
         // LEMMA, UPOS, FEATS, HEAD and DEPREL: the five columns the
         // bundle's heads fill.

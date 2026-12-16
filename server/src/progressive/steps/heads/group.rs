@@ -16,6 +16,9 @@
 //!
 //! Either way a step adds no encoder read: [`HeadGroup::rows`] counts the
 //! rows, and later steps over the same view and tokens reuse the cache.
+//! The one exception is the read of the syntactic words (word_read.rs):
+//! where the split head's words differ from the tokens, the tagging
+//! heads read those sequences again by their words.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -190,6 +193,8 @@ pub struct HeadGroup {
     rows: AtomicU64,
     scope: CallScope,
     cache: Mutex<Option<Cached>>,
+    /// The read of the syntactic words, where they differ from the tokens.
+    word_cache: Mutex<Option<Cached>>,
     pub(crate) model: ModelRef,
     pub(crate) execution: Execution,
     pub(crate) width: usize,
@@ -274,6 +279,7 @@ impl HeadGroup {
             heads,
             poolings,
             cache: Mutex::new(None),
+            word_cache: Mutex::new(None),
         }))
     }
 
@@ -374,25 +380,21 @@ impl HeadGroup {
             }
             ranges.push(a..b + 1);
         }
+        let sliced = self.slices(&features, &ranges);
+        Ok(Input::new(view, tokens, seqs, self.poolings.clone(), Arc::new(sliced)).with_taps(self.taps))
+    }
+
+    /// Each pooling's features of each of `ranges` of a whole-view read's
+    /// one sequence, every layer tap kept.
+    fn slices(&self, features: &[Vec<Vec<f32>>], ranges: &[std::ops::Range<usize>]) -> Vec<Vec<Vec<f32>>> {
         let (taps, hidden) = (self.taps, self.hidden);
-        let sliced: Vec<Vec<Vec<f32>>> = features
-            .iter()
-            .map(|per| {
-                ranges
-                    .iter()
-                    .map(|r| {
-                        let whole = &per[0];
-                        let stride = whole.len() / taps;
-                        (0..taps)
-                            .flat_map(|t| {
-                                whole[t * stride + r.start * hidden..t * stride + r.end * hidden].iter().copied()
-                            })
-                            .collect()
-                    })
-                    .collect()
-            })
-            .collect();
-        Ok(Input::new(view, tokens, seqs, self.poolings.clone(), Arc::new(sliced)).with_taps(taps))
+        let slice = |whole: &Vec<f32>, r: &std::ops::Range<usize>| -> Vec<f32> {
+            let stride = whole.len() / taps;
+            (0..taps)
+                .flat_map(|t| whole[t * stride + r.start * hidden..t * stride + r.end * hidden].iter().copied())
+                .collect()
+        };
+        features.iter().map(|per| ranges.iter().map(|r| slice(&per[0], r)).collect()).collect()
     }
 
     /// The whole view's tokens as one sequence, as a whole-view head
@@ -421,6 +423,8 @@ impl HeadGroup {
         Ok(tail_taps(f, self.taps, h.taps()).into_owned())
     }
 }
+
+mod word_read;
 
 #[cfg(test)]
 #[path = "group_tests.rs"]

@@ -11,9 +11,10 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use turbo_analysis::analyzer::Builder;
-use turbo_analysis::{Annotator, Bound, Edges, Error, Execution, Fnv1a, Groups, ModelRef, Refs, View};
+use turbo_analysis::{Annotator, Bound, Edges, Error, Execution, Fnv1a, Groups, Layer as _, ModelRef, Refs, View};
 use turbo_analysis_layers::{
-    Dependencies, Entities, Lemmas, MorphFeatures, PosTags, Sentences, Subwords, Tokens, Words,
+    Dependencies, Entities, Lemmas, MorphFeatures, PosTags, Sentences, Subwords, Tokens, WordDependencies, WordLemmas,
+    WordPosTags, Words,
 };
 use turbo_relation::Relations;
 use turbo_tagger::multi::{Head, HeadLayer};
@@ -42,6 +43,10 @@ group_layer!(
     Dependencies<Tokens> => Dependencies,
     Lemmas => Lemmas,
     Words => Words,
+    WordPosTags => Pos,
+    MorphFeatures<Words> => Morphology,
+    WordDependencies => Dependencies,
+    WordLemmas => Lemmas,
 );
 
 fn failed(id: &'static str) -> impl Fn(String) -> Error {
@@ -116,6 +121,49 @@ impl<L: GroupLayer> Annotator for GroupStep<L> {
     }
 
     provenance!(L::STEP);
+}
+
+/// A tagging head step over the syntactic words (#4476): the
+/// word-anchored layer `L` from the group's read of `turbo:words`
+/// (group/word_read.rs), under the step id of its token-anchored twin.
+/// The request's split step writes the words, so this step runs after it.
+pub struct WordStep<L: GroupLayer> {
+    group: Arc<HeadGroup>,
+    _layer: PhantomData<fn() -> L>,
+}
+
+impl<L: GroupLayer> WordStep<L> {
+    pub fn new(group: Arc<HeadGroup>) -> WordStep<L> {
+        WordStep { group, _layer: PhantomData }
+    }
+}
+
+impl<L: GroupLayer> Annotator for WordStep<L> {
+    const ID: &'static str = L::STEP.name();
+    type Reads = (View, Tokens, Words, Option<Subwords>, Option<Sentences>);
+    type Writes = (L,);
+
+    fn annotate(&self, (view, tokens, words, subwords, sentences): Refs<'_, Self>) -> Result<Self::Writes, Error> {
+        let run = || {
+            let head = layer_head(&self.group, L::STEP)?;
+            L::write(head, &self.group.word_input(view, tokens, words, sentences, subwords)?)
+        };
+        run().map(|l| (l,)).map_err(failed(Self::ID))
+    }
+
+    fn model(&self) -> Option<ModelRef> {
+        Some(self.group.model.clone())
+    }
+
+    fn execution(&self) -> Option<Execution> {
+        Some(self.group.execution.clone())
+    }
+
+    /// The token step's configuration and that the words are read: a
+    /// layer over the words is not the layer over the tokens.
+    fn config_hash(&self) -> u64 {
+        Fnv1a::new().u64(config(&self.group, L::STEP)).str(Words::ID).finish()
+    }
 }
 
 /// The learned sentence boundary head's sentences, from the group's
@@ -232,6 +280,10 @@ impl Annotator for CorefStep {
 pub(super) fn add(builder: Builder, step: HeadStep, plan: &Plan) -> Builder {
     let g = || Arc::clone(&plan.group);
     match step {
+        HeadStep::Pos if plan.words => builder.add(WordStep::<WordPosTags>::new(g())),
+        HeadStep::Morphology if plan.words => builder.add(WordStep::<MorphFeatures<Words>>::new(g())),
+        HeadStep::Dependencies if plan.words => builder.add(WordStep::<WordDependencies>::new(g())),
+        HeadStep::Lemmas if plan.words => builder.add(WordStep::<WordLemmas>::new(g())),
         HeadStep::Pos => builder.add(GroupStep::<PosTags>::new(g())),
         HeadStep::Morphology => builder.add(GroupStep::<MorphFeatures<Tokens>>::new(g())),
         HeadStep::Entities => builder.step(Bound::new(GroupStep::<Entities>::new(g())).write(0, plan.entities)),

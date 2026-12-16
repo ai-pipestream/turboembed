@@ -26,7 +26,7 @@ use turbo_tagger::annotate::same_layer;
 use turbo_tagger::coref::COREF_LAYER;
 
 pub use group::HeadGroup;
-pub use steps::{CorefStep, GroupLayer, GroupStep, RelationStep, SentenceStep, SpanStep};
+pub use steps::{CorefStep, GroupLayer, GroupStep, RelationStep, SentenceStep, SpanStep, WordStep};
 
 use super::EmbedContext;
 use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT, TURBO_E_UNSUPPORTED_TASK};
@@ -378,6 +378,10 @@ pub(super) struct Plan {
     pub(super) spans: &'static str,
     /// Whether a learned sentence step writes the sentences.
     pub(super) learned_sentences: bool,
+    /// Whether the request runs the split step: the part-of-speech,
+    /// morphology, lemma and dependency steps then read its words and
+    /// write the word-anchored layers (#4476).
+    pub(super) words: bool,
 }
 
 fn ambiguous_output(a: &str, b: &str, layer: &str) -> Failure {
@@ -420,7 +424,7 @@ pub(super) fn plan(cx: Option<&EmbedContext>, step_names: &[&str], who: &str) ->
     let entities = if has_rule_entities { super::rule_entities::TAGGER_ENTITIES_INSTANCE } else { "" };
     let spans =
         if has_rule_entities || has(HeadStep::Entities) || rule_entities.is_some() { SPANS_INSTANCE } else { "" };
-    Ok(Some(Plan { group, entities, spans, learned_sentences: has(HeadStep::Sentences) }))
+    Ok(Some(Plan { group, entities, spans, learned_sentences: has(HeadStep::Sentences), words: has(HeadStep::Words) }))
 }
 
 /// Adds the head step `name` to `builder`, when it is one.

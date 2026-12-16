@@ -262,6 +262,61 @@ UTF-8 bytes, UTF-16 code units and code points through the view's
 offset table; a split word is a byte subspan of its token when the
 pieces tile it, or an explicit form over the token otherwise.
 
+#### What a Universal Dependencies head reads
+
+A head trained on a Universal Dependencies treebank learned from the
+treebank's words: `did` and `n't` are two words there, and so are `de`
+and `el`. The search tokens (`turbo-tokenize:uax29-untyped`) keep
+`didn't` and `del` whole. Which of the two a tagging head reads follows
+from the request, by one rule:
+
+- **The request runs `turbo-tagger:words`** (always the case under
+  `turbo-tagger:heads` and `annotate-v1` on a bundle with a
+  `HEAD_TOKEN_SPLIT` head). The part of speech, morphology, lemma and
+  dependency steps read the `turbo:words` layer the split head wrote.
+  Each word is given to the encoder by its own form, which is the read
+  the trainer makes of a treebank's words, and each step writes the
+  word-anchored layer in place of the token-anchored one:
+
+  | Step | Layer written over the words |
+  |---|---|
+  | `turbo-tagger:pos` | `WordPosTags` (`turbo:pos<turbo:words>`) |
+  | `turbo-tagger:morphology` | `MorphFeatures<Words>` (`turbo:feats<turbo:words>`) |
+  | `turbo-tagger:lemmas` | `WordLemmas` (`turbo:lemmas<turbo:words>`) |
+  | `turbo-tagger:dependencies` | `WordDependencies` (`turbo:dependencies<turbo:words>`) |
+
+  A row is one word, and a dependency head is a word index. A word's
+  offsets are its subspan of the token when its form tiles the token's
+  bytes, or the whole token's span otherwise. The token-anchored layer of
+  the same step is not written, so a caller never holds two readings of
+  one sentence.
+- **The request does not run `turbo-tagger:words`** (the bundle has no
+  split head, or the steps are named one by one without it). The same
+  steps read the search tokens and write `PosTags`,
+  `MorphFeatures<Tokens>`, `Lemmas` and `Dependencies<Tokens>`.
+
+The entity, span, relation, coreference and sentence steps read the
+tokens in both cases. A sentence whose words split no token gives the
+same rows either way, value for value, and costs no second encoder read;
+only a sentence with a split word is read again by its words.
+
+Two limits hold in both cases. A word always lies inside a search token,
+and the search tokenizer writes no token for a punctuation mark, so the
+heads see no punctuation words: a treebank-trained parser reads
+`She did n't answer` where its treebank had `She did n't answer .`, and
+its scores on gold treebank words (the scores a model's catalog entry
+quotes) are an upper bound on what the server gives. And two readers
+take the token-anchored layers only: the search projection
+(`SearchDocumentProjection`) reads `Lemmas` and `Dependencies<Tokens>`,
+so on a request that ran the split head its terms are the tokens'
+surface text, and `InspectDocumentWindow` labels a token with its
+`PosTags` tag, so there its tokens are labelled `token`.
+
+`server/tests/progressive_heads_words.rs` holds the word-anchored layers
+to the trainer's read of the same word forms, field for field, and
+`server/tests/progressive_heads_conllu.rs` holds the CoNLL-U export of
+`She didn't answer the second question.` to one row a word.
+
 #### Selection
 
 A step resolves to one head of the bundle by kind, label scheme and
@@ -307,6 +362,13 @@ and the most layer taps any head reads. The windows follow one plan:
   The tokenizer then reads no sentences, so the learned sentences, which
   read the tokens, run after it; normalization steps are refused beside
   a learned sentence step.
+
+When the request runs `turbo-tagger:words`, the steps that read the words
+(above) take the token read for every sentence whose words are its
+tokens, and one more read for the rest: the sentences holding a split
+word, each by its word forms, or under a whole-view head the view's
+words as one sequence. The second read is cached for the request like
+the first, so the four word-anchored steps share it.
 
 The span, relation and coreference steps decode through the tagger
 crate's decoders (`SpanHead`, `RelationHead`, `CorefHead`) and open no
