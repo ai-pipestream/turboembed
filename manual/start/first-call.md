@@ -93,8 +93,8 @@ cargo run --release -p turbo-kserve -- --listen 127.0.0.1:8081 \
 ```
 
 Wait for `turbo-kserve: ready` and leave the server running. Open
-`http://127.0.0.1:8080` in your browser, then follow
-[Compare two sentences](#compare-two-sentences) from **Workbench**.
+`http://127.0.0.1:8080` in your browser and choose **Learn**, then
+**Your first call**, to do [Compare two sentences](#compare-two-sentences).
 Port 8080 serves the workbench. Port 8081 accepts gRPC calls from
 programs.
 
