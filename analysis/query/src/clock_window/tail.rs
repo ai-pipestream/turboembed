@@ -134,13 +134,23 @@ pub(crate) fn finish_head(
     let walked = *lo;
     let mut k = i;
     let mut days = 0;
+    let mut spelled = false;
     while days < 4 {
         let step = if k >= 3 && spelled_31(k - 3) { 3 } else { 1 };
         if k < step || (k - step..k.min(walked)).any(|j| !in_context(j)) {
             break;
         }
+        spelled |= step == 3;
         k -= step;
         days += 1;
+    }
+    // Without a spelled 31 the first walk already counted the days, and a
+    // word it kept below them (the move in `en por lo menos 3 días`) stays.
+    if !spelled {
+        if i - walked == 4 {
+            *lo = super::extend_day_range_head(text, starts, ends, extend_clock_head(text, starts, ends, walked));
+        }
+        return Some(4);
     }
     *lo = k;
     if days < 4 {

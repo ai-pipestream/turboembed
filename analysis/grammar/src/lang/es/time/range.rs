@@ -6,7 +6,7 @@
 
 use turbo_analysis_layers::{Portion, Relation, TimeGrain};
 
-use crate::engine::{Build, Ctx, Item, Rule, node, opt_glued_word, opt_word, word};
+use crate::engine::{Build, Ctx, Dim, Item, Parser, Rule, node, opt_glued_word, opt_word, word};
 use crate::lang::en::time::date::unit_grain;
 use crate::lang::en::time::range::{self as en, signed_bound};
 use crate::lang::en::time::{date_of, r, tval};
@@ -15,7 +15,7 @@ use crate::value::Value;
 
 use super::{
     ADPOINT, AMOUNT, ART, ATPOINT, BARE, CLOCK, DATE, DE, DIG, DPOINT, DT, DTP, DUR, HOL, HOUR_ART, LRANGE, MDAY,
-    MODED, MONTH, MONTHD, PARTD, PERIOD, RANGE, RELW, TO, TPOINT, TRANGE, UNIT, YEAR,
+    MODED, MONTH, MONTHD, PARTD, PERIOD, RANGE, RELW, SHIFT_LENGTH, TO, TPOINT, TRANGE, UNIT, YEAR,
 };
 
 mod hour_bounds;
@@ -24,6 +24,12 @@ mod invalid_iso;
 pub(super) use hour_bounds::both_hour_bounds;
 use hour_bounds::{b_hour_bound, b_lrange, b_trange, unit_follows};
 pub(super) use invalid_iso::cued_invalid_iso;
+
+mod counted;
+use counted::{
+    COUNTS_A_PARTIR, COUNTS_DESPUES, DE_COUNTS_A_PARTIR, DE_COUNTS_DESPUES, ENTRE_COUNTS_A_PARTIR,
+    ENTRE_COUNTS_DESPUES, counts, entre_counts,
+};
 
 fn b_approx(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
@@ -45,8 +51,15 @@ fn b_date_moded(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// The children with the connector and articles left out: the values
-/// that are time readings.
+/// that are time readings. Of the connectors only `hasta` may take the
+/// optional `el` before the second day (`del 1 hasta el 3 de julio`, not
+/// `a el`, `al el`, `- el` or `~ el`). An `el` after any other word is
+/// the rule's own to place.
 fn days_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let after_other_connector = |i: usize| c.word(i) == "el" && matches!(c.word(i - 1), "a" | "al" | "-" | "~");
+    if v.len() == 5 && (c.start + 1..c.end).any(after_other_connector) {
+        return None;
+    }
     // MDAY, TO, MDAY, DE, DPOINT or MDAY, MDAY, DE, DPOINT.
     let first = v[0];
     let month = *v.last()?;
@@ -109,6 +122,33 @@ fn b_later_or_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_later(v, c).or_else(|| en::b_after(v, c))
 }
 
+/// Reserve an `a partir de` range when a `<head> <length> a partir de
+/// <point>` move overlaps its start, so real ranges (`a partir del lunes
+/// hasta el viernes`) stay intact while non-range phrases (`a la venta`,
+/// `al cliente`, `hasta aquí`, `- urgente`) still bind as one move.
+pub(super) fn partir_range_reservation(parser: &Parser, id: u32, ctx: &Ctx<'_>) -> Option<u32> {
+    let chart = parser.chart();
+    let node = &chart.nodes[id as usize];
+    if node.dim != RANGE
+        || ctx.word(ctx.start) != "a"
+        || ctx.start + 1 >= ctx.end
+        || ctx.word(ctx.start + 1) != "partir"
+    {
+        return None;
+    }
+    let rules = parser.grammar().rules();
+    let overlaps_from = (0..ctx.start).filter(|&pos| matches!(ctx.word(pos), "mas" | "menos" | "no")).any(|pos| {
+        chart.starting_at(pos).any(|(_, m)| {
+            m.dim != Dim::DEAD
+                && m.end > node.start
+                && m.end < node.end
+                && matches!(super::rule_name(rules, m), "moded_more_from" | "range_less_from")
+                && super::keep(rules, m, &Ctx { start: m.start as usize, end: m.end as usize, ..*ctx })
+        })
+    });
+    overlaps_from.then(|| ctx.lexeme(ctx.end - 1).end)
+}
+
 /// `> las 3`: after a sign, `la` or `las` and a bare hour are a clock
 /// only where the clause ends (see [`super::symbolic_bare_allowed`]), so
 /// `> las 3 en stock` and `> el 3%` compare nothing.
@@ -121,8 +161,18 @@ const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item],
     r(name, dim, 0, items, build)
 }
 
-const NO_LESS_AFTER: &[Item] =
-    &[word("no"), opt_glued_word("-"), word("menos"), word("de"), node(DUR), word("despues"), node(DE), node(ADPOINT)];
+const NO_LESS_AFTER: &[Item] = &[
+    word("no"),
+    opt_glued_word("-"),
+    word("menos"),
+    word("de"),
+    node(SHIFT_LENGTH),
+    word("despues"),
+    node(DE),
+    node(ADPOINT),
+];
+const MENOS_DE_ANTES: &[Item] =
+    &[word("menos"), word("de"), node(SHIFT_LENGTH), word("antes"), node(DE), node(ADPOINT)];
 const COMENZANDO: &[Item] = &[word("comenzando"), opt_word("el"), node(ADPOINT)];
 const EMPEZANDO: &[Item] = &[word("empezando"), opt_word("el"), node(ADPOINT)];
 
@@ -186,16 +236,53 @@ static BEFORE_STARTING: &[Rule] = &[
     rr("range_de", RANGE, &[word("de"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_del", RANGE, &[word("del"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_desde", RANGE, &[word("desde"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
+    // `a partir de` opens a range as `desde` does: `a partir de hoy hasta el
+    // viernes`.
+    rr(
+        "range_a_partir",
+        RANGE,
+        &[word("a"), word("partir"), node(DE), node(ADPOINT), node(TO), node(ADPOINT)],
+        |v, c| b_range(&v[1..], c),
+    ),
     rr("range_entre", RANGE, &[word("entre"), node(ADPOINT), word("y"), node(ADPOINT)], b_range),
     rr("range_entre_to", RANGE, &[word("entre"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
-    rr("range_days_of", RANGE, &[node(MDAY), node(TO), node(MDAY), node(DE), node(DPOINT)], days_of),
-    rr("range_de_days_of", RANGE, &[word("de"), node(MDAY), node(TO), node(MDAY), node(DE), node(DPOINT)], days_of),
-    rr("range_del_days_of", RANGE, &[word("del"), node(MDAY), node(TO), node(MDAY), node(DE), node(DPOINT)], days_of),
+    // The second day may take its article after the connector: `del 1
+    // hasta el 3 de julio`.
+    rr("range_days_of", RANGE, &[node(MDAY), node(TO), opt_word("el"), node(MDAY), node(DE), node(DPOINT)], days_of),
+    rr(
+        "range_de_days_of",
+        RANGE,
+        &[word("de"), node(MDAY), node(TO), opt_word("el"), node(MDAY), node(DE), node(DPOINT)],
+        days_of,
+    ),
+    rr(
+        "range_del_days_of",
+        RANGE,
+        &[word("del"), node(MDAY), node(TO), opt_word("el"), node(MDAY), node(DE), node(DPOINT)],
+        days_of,
+    ),
     rr(
         "range_desde_days_of",
         RANGE,
-        &[word("desde"), node(MDAY), node(TO), node(MDAY), node(DE), node(DPOINT)],
+        &[word("desde"), node(MDAY), node(TO), opt_word("el"), node(MDAY), node(DE), node(DPOINT)],
         days_of,
+    ),
+    // `a partir del 1 al 3 de julio` opens a day range as `desde` does.
+    rr(
+        "range_a_partir_days_of",
+        RANGE,
+        &[
+            word("a"),
+            word("partir"),
+            node(DE),
+            node(MDAY),
+            node(TO),
+            opt_word("el"),
+            node(MDAY),
+            node(DE),
+            node(DPOINT),
+        ],
+        |v, c| days_of(&v[1..], c),
     ),
     rr(
         "range_entre_days_of",
@@ -218,6 +305,13 @@ static BEFORE_STARTING: &[Rule] = &[
         &[node(MONTH), node(MDAY), node(TO), node(MDAY), opt_word(","), node(YEAR)],
         en::b_month_days,
     ),
+    // A counted move: `de 3 a 5 días después de hoy`.
+    rr("range_counts_despues", RANGE, COUNTS_DESPUES, counts),
+    rr("range_de_counts_despues", RANGE, DE_COUNTS_DESPUES, counts),
+    rr("range_counts_a_partir", RANGE, COUNTS_A_PARTIR, counts),
+    rr("range_de_counts_a_partir", RANGE, DE_COUNTS_A_PARTIR, counts),
+    rr("range_entre_counts_despues", RANGE, ENTRE_COUNTS_DESPUES, entre_counts),
+    rr("range_entre_counts_a_partir", RANGE, ENTRE_COUNTS_A_PARTIR, entre_counts),
     // Clock ranges.
     rr("trange", TRANGE, &[node(TPOINT), node(TO), node(ATPOINT)], b_trange),
     rr("trange_de", TRANGE, &[word("de"), node(ATPOINT), node(TO), node(ATPOINT)], b_trange),
@@ -294,25 +388,38 @@ static BEFORE_STARTING: &[Rule] = &[
     rr(
         "moded_more_after",
         MODED,
-        &[word("mas"), word("de"), node(DUR), word("despues"), node(DE), node(ADPOINT)],
+        &[word("mas"), word("de"), node(SHIFT_LENGTH), word("despues"), node(DE), node(ADPOINT)],
+        en::b_more_after,
+    ),
+    rr(
+        "moded_more_from",
+        MODED,
+        &[word("mas"), word("de"), node(SHIFT_LENGTH), word("a"), word("partir"), node(DE), node(ADPOINT)],
         en::b_more_after,
     ),
     rr(
         "moded_more_before",
         MODED,
-        &[word("mas"), word("de"), node(DUR), word("antes"), node(DE), node(ADPOINT)],
+        &[word("mas"), word("de"), node(SHIFT_LENGTH), word("antes"), node(DE), node(ADPOINT)],
         en::b_more_before,
     ),
     rr(
         "range_less_after",
         RANGE,
-        &[word("menos"), word("de"), node(DUR), word("despues"), node(DE), node(ADPOINT)],
+        &[word("menos"), word("de"), node(SHIFT_LENGTH), word("despues"), node(DE), node(ADPOINT)],
+        en::b_less_after,
+    ),
+    rr(
+        "range_less_from",
+        RANGE,
+        &[word("menos"), word("de"), node(SHIFT_LENGTH), word("a"), word("partir"), node(DE), node(ADPOINT)],
         en::b_less_after,
     ),
     rr("moded_posterior", MODED, &[word("posterior"), node(DE), node(ADPOINT)], en::b_after),
     rr("moded_posterior_a", MODED, &[word("posterior"), word("a"), node(ADPOINT)], en::b_after),
     rr("moded_posterior_al", MODED, &[word("posterior"), word("al"), node(ADPOINT)], en::b_after),
     rr("moded_anterior_al", MODED, &[word("anterior"), word("al"), node(ADPOINT)], en::b_before),
+    rr("range_less_before", RANGE, MENOS_DE_ANTES, en::b_less_before),
     rr("moded_mas_tarde_de", MODED, &[word("mas"), word("tarde"), node(DE), node(ADPOINT)], b_later_or_after),
     rr("moded_mas_tarde_que", MODED, &[word("mas"), word("tarde"), word("que"), node(ADPOINT)], en::b_after),
     rr("moded_desde", MODED, &[word("desde"), node(ADPOINT)], en::b_since),

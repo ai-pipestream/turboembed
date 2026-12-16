@@ -80,12 +80,18 @@ fn mixed_ranges_keep_the_valid_day_and_valid_ranges_stay_whole() {
     let shared = "del 28 al 29 de febrero de 2028";
     let valid_shared = "desde 28 hasta 29 de febrero de 2028";
     for (query, surface, free, start, end) in [
-        ("desde 28 hasta 30 de febrero de 2028", "28", "30 febrero 2028", "2028-02-28", "2028-02-29"),
+        ("desde 28 hasta 30 de febrero de 2028", "desde 28", "30 febrero 2028", "2028-02-28", "2028-02-29"),
         ("desde 30 hasta 28 de febrero de 2028", "28 de febrero de 2028", "30", "2028-02-28", "2028-02-29"),
-        ("del 28 de febrero al 29 de febrero de 2026", "28 de febrero", "29 febrero 2026", "2026-02-28", "2026-03-01"),
+        (
+            "del 28 de febrero al 29 de febrero de 2026",
+            "del 28 de febrero",
+            "29 febrero 2026",
+            "2026-02-28",
+            "2026-03-01",
+        ),
         (
             "del 28 de diciembre al 29 de febrero de 2026",
-            "28 de diciembre",
+            "del 28 de diciembre",
             "29 febrero 2026",
             "2025-12-28",
             "2025-12-29",
@@ -99,8 +105,8 @@ fn mixed_ranges_keep_the_valid_day_and_valid_ranges_stay_whole() {
         ),
         (valid_shared, valid_shared, "", "2028-02-28", "2028-03-01"),
         ("del 29 de febrero al 1 de marzo de 2026", "1 de marzo de 2026", "29 febrero", "2026-03-01", "2026-03-02"),
-        ("del 28 al 30 de febrero de 2028", "28", "30 febrero 2028", "2028-02-28", "2028-02-29"),
-        ("del 28 al 29 de febrero de 2026", "28", "29 febrero 2026", "2026-02-28", "2026-03-01"),
+        ("del 28 al 30 de febrero de 2028", "del 28", "30 febrero 2028", "2028-02-28", "2028-02-29"),
+        ("del 28 al 29 de febrero de 2026", "del 28", "29 febrero 2026", "2026-02-28", "2026-03-01"),
         ("del 30 al 28 de febrero de 2028", "28 de febrero de 2028", "30", "2028-02-28", "2028-02-29"),
         (inherited, inherited, "", "2028-02-29", "2028-03-02"),
         (shared, shared, "", "2028-02-28", "2028-03-01"),
@@ -187,11 +193,11 @@ fn a_clock_on_the_last_day_keeps_the_shared_month_or_year() {
     // A minute clock or joined hour can have its own reading. An invalid
     // endpoint must mask that reading along with its nested year.
     for (dates, surface, free, from, until, invalid_end) in [
-        ("del 28 al 30 de febrero de 2028", "28", "30 febrero 2028", "2028-02-28", "2028-02-29", true),
-        ("desde 28 hasta 30 de febrero de 2028", "28", "30 febrero 2028", "2028-02-28", "2028-02-29", true),
+        ("del 28 al 30 de febrero de 2028", "del 28", "30 febrero 2028", "2028-02-28", "2028-02-29", true),
+        ("desde 28 hasta 30 de febrero de 2028", "desde 28", "30 febrero 2028", "2028-02-28", "2028-02-29", true),
         (
             "del 28 de febrero al 29 de febrero de 2026",
-            "28 de febrero",
+            "del 28 de febrero",
             "29 febrero 2026",
             "2026-02-28",
             "2026-03-01",

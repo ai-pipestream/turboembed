@@ -2,7 +2,7 @@ use super::*;
 use crate::dec::Dec;
 use crate::engine::{Build, Item, glued, glued_word, node, node_if, opt_word, word};
 use crate::lang::nl::{NUM, SCALE};
-use crate::unit::{Angle, Area, CurrencyUnit, Generic, Information, Volume};
+use crate::unit::{Angle, Area, CurrencyUnit, Generic, Volume};
 use crate::value::Quantity;
 use lexicon::Words;
 
@@ -62,20 +62,6 @@ fn prefix_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     }
     quantity(v[1].num()?.value, unit)
 }
-fn raw(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
-    let (i, _) = v[0].term()?;
-    let entry = lexicon::WORDS.get(i as usize)?;
-    let mut unit = entry.unit;
-    if ctx.raw(ctx.start).ends_with('B') {
-        unit = match unit {
-            Unit::Information(Information::Megabit) => Unit::Information(Information::Megabyte),
-            Unit::Information(Information::Gigabit) => Unit::Information(Information::Gigabyte),
-            Unit::Information(Information::Kilobit) => Unit::Information(Information::Kilobyte),
-            u => u,
-        };
-    }
-    Some(Value::Unit(unit))
-}
 fn square(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     let Unit::Length(l) = v[0].unit()? else { return None };
     Some(Value::Unit(Unit::Area(Area::Square(l))))
@@ -129,7 +115,7 @@ fn amount_scale(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     quantity(v[0].num()?.value.shift(exponent as i32)?, v[1].unit()?)
 }
 pub(super) const RULES: &[Rule] = &[
-    r("nl_unit_word", UNIT, &[node(RAW)], raw),
+    r("nl_unit_word", UNIT, &[node(RAW)], raw::<Words>),
     r("nl_unit_code", UNIT, &[node(CODE)], coded),
     r("nl_unit_code_dollar", UNIT, &[node(CODE), glued_word("$")], coded),
     r("nl_unit_country", UNIT, &[node(COUNTRY), node_if(UNIT, currency)], |v, _| {
