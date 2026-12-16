@@ -10,7 +10,7 @@ use super::super::calendar::{
     weekday_of_week,
 };
 use super::super::duration::{Duration, Unit};
-use super::super::spec::{DateSpec, HolidayOrRel, MonthRef, YearRef};
+use super::super::spec::{DateSpec, Holiday, HolidayOrRel, MonthRef, YearRef};
 use super::super::timex::{TimexDate, TimexYear};
 
 /// How far a search for a matching year or month goes.
@@ -444,13 +444,7 @@ pub fn dates(spec: DateSpec, now: DateTime) -> Option<Choice> {
             }
         },
         DateSpec::HolidayNear { holiday: h, future } => {
-            let this = holiday(h, ry)?;
-            let d = if (future && this > today) || (!future && this < today) {
-                this
-            } else {
-                holiday(h, ry.checked_add(if future { 1 } else { -1 })?)?
-            };
-            Some(Choice::one(concrete_day(d)))
+            Some(Choice::one(concrete_day(holiday_near(h, future, today)?)))
         }
         DateSpec::Undefined { grain } => {
             let mut d = relative(grain, 0, today)?;
@@ -480,27 +474,17 @@ pub fn dates(spec: DateSpec, now: DateTime) -> Option<Choice> {
             (days > 0).then(|| range_period(today, Duration::units(Unit::Day, days)?, None))?.map(Choice::one)
         }
         DateSpec::HolidayWeekend { holiday: h, year } => {
-            let weekend = |y: i32| -> Option<Dated> {
-                let hd = holiday(h, y)?;
-                let (sat, end) = if hd.day_of_week() == 1 {
-                    (hd.plus_days(-2)?, hd.plus_days(1)?)
-                } else {
-                    (monday(hd)?.plus_days(5)?, monday(hd)?.plus_days(7)?)
-                };
-                let (year, week) = sat.iso_week();
-                Some(Dated {
-                    timex: DateTimex::Date(TimexDate::Weekend { year, week }),
-                    span: Some((hd.min(sat), end.max(hd.plus_days(1)?))),
-                })
-            };
             if let Some(y) = year.year(ry) {
-                weekend(y).map(Choice::one)
+                holiday_weekend(holiday(h, y)?).map(Choice::one)
             } else {
                 let this = holiday(h, ry)?;
                 let py = if this <= today { ry } else { ry.checked_sub(1)? };
                 let fy = if this >= today { ry } else { ry.checked_add(1)? };
-                Some(Choice { past: weekend(py)?, future: weekend(fy)? })
+                Some(Choice { past: holiday_weekend(holiday(h, py)?)?, future: holiday_weekend(holiday(h, fy)?)? })
             }
+        }
+        DateSpec::HolidayWeekendNear { holiday: h, future } => {
+            holiday_weekend(holiday_near(h, future, today)?).map(Choice::one)
         }
         DateSpec::YearSlice { year, unit, count, last } => {
             let y = if year == YearRef::Any { ry } else { year.year(ry)? };
@@ -522,6 +506,34 @@ pub fn dates(spec: DateSpec, now: DateTime) -> Option<Choice> {
             HolidayOrRel::Holiday(h) => dates(DateSpec::Holiday { holiday: h, year: YearRef::Any }, now),
         },
     }
+}
+
+/// The holiday's next date after `today`, or with `future` false its last
+/// one before it.
+fn holiday_near(h: Holiday, future: bool, today: Date) -> Option<Date> {
+    let ry = today.year();
+    let this = holiday(h, ry)?;
+    if (future && this > today) || (!future && this < today) {
+        Some(this)
+    } else {
+        holiday(h, ry.checked_add(if future { 1 } else { -1 })?)
+    }
+}
+
+/// The weekend joined to a holiday on `day`: for a Monday holiday the
+/// Saturday to that Monday, otherwise the Saturday and Sunday of its ISO
+/// week, widened to take in the holiday itself.
+fn holiday_weekend(day: Date) -> Option<Dated> {
+    let (sat, end) = if day.day_of_week() == 1 {
+        (day.plus_days(-2)?, day.plus_days(1)?)
+    } else {
+        (monday(day)?.plus_days(5)?, monday(day)?.plus_days(7)?)
+    };
+    let (year, week) = sat.iso_week();
+    Some(Dated {
+        timex: DateTimex::Date(TimexDate::Weekend { year, week }),
+        span: Some((day.min(sat), end.max(day.plus_days(1)?))),
+    })
 }
 
 /// A run of `length` months from `first_month` of a year that may be
