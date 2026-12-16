@@ -341,8 +341,7 @@ pub(crate) fn split_before_cues(
     let connectors: &[&str] =
         if spanish { &["al", "a", "hasta", "y"] } else { &["to", "through", "thru", "till", "until"] };
     // The `a` of a cue (`a partir de`, `posterior a`, `anterior al`) is
-    // not the `a` of a range. The `y` in `una semana y media` is part of
-    // the duration, so keep it with its comparison and day.
+    // not the `a` of a range; the `y` of `una semana y media` stays in the length.
     let connector = |j: usize, hi: usize| {
         is(j, connectors)
             && !cue_at(j, hi)
@@ -371,17 +370,24 @@ pub(crate) fn split_before_cues(
         // A working-day unit ends in its qualifier: `5 días hábiles`.
         let working = cue >= lo + 2 && is_es_business_day_qualifier(token(cue - 2), token(cue - 1));
         let k = if working { cue - 1 } else { cue };
-        if !(spanish
-            && k >= lo + 2
-            && (token(k - 2).bytes().any(|b| b.is_ascii_digit())
-                || with_lowercase(token(k - 2), |w| w == "un" || w == "una" || is_es_number_word(w))))
-        {
+        if !(spanish && k >= lo + 2) {
             return false;
         }
-        if with_lowercase(token(k - 1), |w| matches!(w, "hora" | "horas")) {
+        let counts = |j: usize| {
+            token(j).bytes().any(|b| b.is_ascii_digit())
+                || with_lowercase(token(j), |w| w == "un" || w == "una" || is_es_number_word(w))
+        };
+        // A half counts as well: `media hora`, `1 y media semanas`, and
+        // after the hour in `1 hora y media`, a window that is parsed past
+        // its end like one ending in `horas`.
+        let (half, hour) = (|j: usize| is(j, &["medio", "media"]), |j: usize| is(j, &["hora", "horas"]));
+        if hour(k - 1) && (counts(k - 2) || half(k - 2))
+            || k >= lo + 3 && half(k - 1) && is(k - 2, &["y"]) && hour(k - 3)
+        {
             return true;
         }
-        if !with_lowercase(token(k - 1), is_es_duration_unit) {
+        let halved = k >= lo + 4 && half(k - 2) && is(k - 3, &["y"]) && counts(k - 4);
+        if !((counts(k - 2) || halved) && with_lowercase(token(k - 1), is_es_duration_unit)) {
             return false;
         }
         // The object follows the cue and its `de`/`a` particle; a plain

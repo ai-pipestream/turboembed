@@ -100,7 +100,7 @@ fn an_optimized_clean_pushed_cli_records_real_settings_and_grammar_counts() {
 /// includes two reference-date mentions in `relative-count-zero.txt`:
 /// `0 days ago` and `in 0 years`.
 #[cfg(feature = "grammar")]
-const GRAMMAR_UNITS: [u64; 5] = [11137, 31283, 32711, 46382, 1358];
+const GRAMMAR_UNITS: [u64; 5] = [11137, 31283, 32711, 46382, 1365];
 
 /// The bytes and chars of that text.
 #[cfg(feature = "grammar")]
