@@ -67,6 +67,10 @@ fn an_inverted_spanish_day_range_reads_nothing() {
             ("del 30 al 2 de julio", "30 2 julio"),
             ("julio 31 al 2", "julio 31 2"),
             ("del 31 al 2 del próximo mes", "31 2 próximo mes"),
+            // The month on both sides, days in words, ordinal marks.
+            ("del 31 de julio al 2 de julio", "31 julio 2 julio"),
+            ("del veinte al cinco de mayo", "veinte cinco mayo"),
+            ("del 30mo al 2do de julio", "30mo 2do julio"),
         ],
     );
     assert!(misses.is_empty(), "\n{}", misses.join("\n"));
@@ -92,6 +96,9 @@ fn an_inverted_english_day_range_reads_nothing() {
             ("from the 31st to the 2nd", "31st 2nd"),
             ("july 31 to 2 of july", "july 31 2 july"),
             ("from july 31st to the 2nd of july", "july 31st 2nd july"),
+            ("july 31 to july 2", "july 31 july 2"),
+            ("july 10 to july 1", "july 10 july 1"),
+            ("july 31 to 2.", "july 31 2"),
         ],
     );
     assert!(misses.is_empty(), "\n{}", misses.join("\n"));
@@ -109,6 +116,10 @@ fn an_inverted_dutch_day_range_reads_nothing() {
             ("tussen 31 en 2 juli", "tussen 31 2 juli"),
             ("juli 31 tot 2", "juli 31 2"),
             ("juli 31 tot\n2", "juli 31 2"),
+            ("van 31 juli tot 2 juli", "31 juli 2 juli"),
+            ("juli 31 tot en met 2", "juli 31 2"),
+            ("van twintig tot vijf mei", "twintig vijf mei"),
+            ("juli 31 tot 2 u", "juli 31 2"),
         ],
     );
     assert!(misses.is_empty(), "\n{}", misses.join("\n"));
@@ -144,7 +155,19 @@ fn equal_forward_and_two_month_ranges_are_unchanged() {
             "july 31 to 2 a.m.",
             (vec![range("july 31", "07-31", "08-01"), clock("2 a.m.", 2 * 3_600)], String::new()),
         ),
+        (
+            "en",
+            "july 31 to 2 a m",
+            (vec![range("july 31", "07-31", "08-01"), clock("2 a m", 2 * 3_600)], String::new()),
+        ),
+        // A first day the month does not have is no day of a pair.
+        ("en", "feb 30 to 28", (vec![], "feb 30 28".to_owned())),
+        ("en", "from 1 to 3 july", (vec![range("from 1 to 3 july", "07-01", "07-04")], String::new())),
         ("nl", "juli 31 en 2 kaarten", (vec![range("juli 31", "07-31", "08-01")], "2 kaarten".to_owned())),
+        // Dutch `met` and a slash join no two days.
+        ("nl", "juli 31 met 2 vrienden", (vec![range("juli 31", "07-31", "08-01")], "2 vrienden".to_owned())),
+        ("nl", "juli 31 / 2", (vec![range("juli 31", "07-31", "08-01")], "2".to_owned())),
+        ("nl", "van de 1e tot de 3e juli", (vec![range("van de 1e tot de 3e juli", "07-01", "07-04")], String::new())),
         ("nl", "van 3 tot 3 juli", (vec![range("van 3 tot 3 juli", "07-03", "07-04")], String::new())),
         (
             "nl",

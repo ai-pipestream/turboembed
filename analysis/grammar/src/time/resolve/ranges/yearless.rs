@@ -44,3 +44,14 @@ pub(super) fn last_before_today(start: &Point, end: &Point, now: DateTime) -> Po
         _ => *start,
     }
 }
+
+/// Whether two annual days of one month run backwards: `july 31 to 2`,
+/// `del 31 al 2 de julio`. The month does not say which of the two days
+/// belongs to a neighbouring month, so the pair names no days and has
+/// no span; without this the end would roll to the next year's month.
+/// A pair that starts on February 29 is not one: the leap day pairs
+/// with the days up to the next year's February ([`pairs`]).
+pub(super) fn backwards_in_month(cs: &Choice, ce: &Choice) -> bool {
+    let (Some((sm, sd)), Some((em, ed))) = (month_day(&cs.past), month_day(&ce.past)) else { return false };
+    sm == em && ed < sd && (sm, sd) != (2, 29)
+}

@@ -29,8 +29,7 @@ pub(in crate::lang) use bounds::{
 };
 
 mod inverted;
-pub(in crate::lang) use inverted::{DUTCH as DUTCH_DAY_PAIRS, ENGLISH as ENGLISH_DAY_PAIRS};
-pub(in crate::lang) use inverted::{SPANISH as SPANISH_DAY_PAIRS, touches_inverted_days};
+pub(in crate::lang) use inverted::backwards_before_clock;
 
 mod clocks;
 use clocks::b_clock_working_dur;

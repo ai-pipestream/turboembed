@@ -86,7 +86,16 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr(
         "range_from_days_of",
         RANGE,
-        &[word("from"), opt_word("the"), node(MDAY), node(TO), opt_word("the"), node(MDAY), word("of"), node(DPOINT)],
+        &[
+            word("from"),
+            opt_word("the"),
+            node(MDAY),
+            node(TO),
+            opt_word("the"),
+            node(MDAY),
+            opt_word("of"),
+            node(DPOINT),
+        ],
         b_days_of,
     ),
     rr(

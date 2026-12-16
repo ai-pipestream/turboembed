@@ -1024,13 +1024,18 @@ where they choose a reading:
 - Two days of one month whose first is after its last (`del 31 al 2 de
   julio`, `july 31-2`, `from july 31st to the 2nd`, `van 31 tot 2 juli`)
   read nothing in English, Spanish or Dutch, and their words stay free
-  text. The range builders (`days_of`, `b_month_days`) refuse the pair, and
-  each language's keep refuses any shorter reading that touches it, such
-  as `2 de julio`, `july 31` or `july` alone, so no day is guessed into a
-  neighbouring month or year. Equal days (`del 3 al 3 de julio`), a range
-  that names both months (`del 31 de julio al 2 de agosto`, `july 31 to 2
-  august`) and a clock after the last day (`july 31 to 2 pm`) are no
-  inverted pair.
+  text. The range rules read the whole pair as they read it in order, and
+  the resolver gives a backwards pair of annual days in one month no
+  span, so the mention drops out and no shorter reading of a part of it
+  (`2 de julio`, `july 31`, `july` alone) takes its place: no day is
+  guessed into a neighbouring month or year. This holds for every way the
+  rules read the pair in order (the month on both sides, days in words,
+  ordinal marks, a year after). Equal days (`del 3 al 3 de julio`) and a
+  range that names both months (`del 31 de julio al 2 de agosto`, `july
+  31 to 2 august`) run forward, and a pair that starts on February 29
+  keeps its leap pairing with the next year. A clock after the last
+  number (`july 31 to 2 pm`) makes it an hour, so the day and the clock
+  read apart.
 - A day said after `end of the day` or `eod` is the day that ends: `end
   of the day tomorrow`, `eod on monday` and `the end of the day july 20`
   each give that day's last second, as `end of tomorrow` does. A week or

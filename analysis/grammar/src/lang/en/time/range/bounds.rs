@@ -325,17 +325,9 @@ pub(in crate::lang) fn b_for_the_year_to_date(v: &[Value], c: &Ctx<'_>) -> Optio
     emit(c, TimeValue::range(Range::For { start: point, length }))
 }
 
-/// Two days of one month run forward. `31 to 2 of July` names no day of
-/// July, and the month does not say which of the two days belongs to a
-/// neighbouring month, so an inverted pair is no range ([`super::inverted`]).
-fn in_order(first: &Value, last: &Value) -> Option<()> {
-    (term(first).0 <= term(last).0).then_some(())
-}
-
 /// `from 4-23 in next month`, `between 3 and 12 of Sept`: two days of
 /// the month that follows.
 pub(in crate::lang) fn days_of(c: &Ctx<'_>, d1: &Value, d2: &Value, month: &Value) -> Option<Value> {
-    in_order(d1, d2)?;
     let (year, m) = month_of(c, month)?;
     let day = |d: &Value| -> Option<DateSpec> {
         let d = u8::try_from(term(d).0).ok()?;
@@ -355,7 +347,10 @@ pub(in crate::lang) fn b_days_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 /// `November 18-19`, `april 9th through 17th`, with a year after.
 pub(in crate::lang) fn b_month_days(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    in_order(&v[1], &v[3])?;
+    // `july 31 to 2 pm`: the last number is an hour, so no pair of days.
+    if v.len() == 4 && super::inverted::backwards_before_clock(c, &v[1], &v[3]) {
+        return None;
+    }
     let month = u8::try_from(term(&v[0]).0).ok()?;
     let year = match v.get(4) {
         Some(y) => year_ref(y),

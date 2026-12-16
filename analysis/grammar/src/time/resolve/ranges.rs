@@ -176,6 +176,9 @@ fn date_range(cs: &Choice, se: Edge, gs: TimeGrain, ce: &Choice, ee: Edge, ge: T
     let (fs, fe) = (bound(&cs.future, se, gs)?, bound(&ce.future, ee, ge)?);
     let (os, oe) = (open_year(&cs.past), open_year(&ce.past));
     let holding = |s: Date, e: Date| decades::holding(ce, ee, ge, s, e);
+    if yearless::backwards_in_month(cs, ce) {
+        return None;
+    }
     // A range whose end comes before its start takes the end's later
     // reading in the past and the start's earlier one in the future.
     let [past, future] = if let Some(pairs) = yearless::pairs(cs, se, ce, ee) {

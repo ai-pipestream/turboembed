@@ -93,6 +93,10 @@ fn b_hour_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 /// `volgende maand van 4-23`: two days of the month said first.
 fn b_month_days(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    // `juli van 31 tot 2 uur`: the last number is an hour, so no pair of days.
+    if en::backwards_before_clock(c, &v[1], &v[v.len() - 1]) {
+        return None;
+    }
     en::days_of(c, &v[1], &v[v.len() - 1], &v[0])
 }
 
@@ -290,7 +294,7 @@ pub(super) static RULES: &[Rule] = &[
     rr(
         "range_from_days_of",
         RANGE,
-        &[word("van"), node(MDAY), node(TO), node(MDAY), opt_word("van"), node(DPOINT)],
+        &[word("van"), opt_word("de"), node(MDAY), node(TO), opt_word("de"), node(MDAY), opt_word("van"), node(DPOINT)],
         en::b_days_of,
     ),
     rr(
