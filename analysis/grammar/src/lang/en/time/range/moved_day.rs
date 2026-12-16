@@ -156,7 +156,11 @@ pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value
 /// 3 days after tomorrow` and `less than 3 days before christmas` are
 /// the days between the point and the shifted day, neither included. A
 /// length in hours, minutes or seconds runs from the start of the day:
-/// `less than 3 hours after today` is today from 00:00 to 03:00.
+/// `less than 3 hours after today` is today from 00:00 to 03:00. A
+/// fraction of a day or a week is that many hours ([`Duration::exact`],
+/// taken in `day_move`): `less than 1.5 days after today` is today from
+/// 00:00 to tomorrow at 12:00. A fraction of a month, a year or a
+/// working day has no exact length, so the rule refuses it.
 ///
 /// A day already moved by whole days (`2 days ago`) is the day it lands
 /// on and reads as that day does. A clock moves as `moved_point` moves
