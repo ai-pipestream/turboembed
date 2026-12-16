@@ -151,7 +151,14 @@ What the rules read, by kind:
   hundred`, `13 lakh`, `4 thousand 3 hundred and 21`), a decimal numeral
   too (`1,674.5 million`, `2.12 hundred`). Suffixes after the digits,
   glued or not: `k` and `K`, `M` and `MM`, `mil`, `G`, `b` and `B`, `T`.
-  A lowercase `m` or `mm` is a length, not a million.
+  A lowercase `m` or `mm` is a length, not a million. A `G` glued to a
+  number below 10 is a mobile network generation and reads no number
+  (`5G`, `4G`, `2.5G`, `5G-ready`), unless a currency sign stands beside
+  it, directly or past a glued hyphen (`$5G`, `5G€`, `5G-€`). A sign that
+  opens the next amount does not count (`5G $50`), nor does a currency
+  word or code: `5G euros`, `EUR 5G` and `5G USD` read no number. A spaced `5 G` and a glued `10G` stay billions, and `k`, `K`
+  and `M` keep their glued scale (`100K`, `5M`). The rule holds in every
+  number grammar with a `G` suffix (en, es, nl, it, pt).
 - Dozens: `a dozen`, `three dozens`, `3 dzs`, `half a dozen` (6).
 - Negatives: `minus` or `negative` before a number, and `-` or U+2212
   before a digit number when the sign starts the text, follows whitespace
@@ -257,7 +264,17 @@ where they choose a reading:
   is preferred. A weekday or a day of an unnamed year reads before and
   after the reference; the later reading is preferred. A decade without
   its century (`the eighties`) prefers the last one that starts by the
-  reference.
+  reference. In a range, a start named that way reads the same, and an
+  end named that way takes its first reading that starts on or after the
+  start: with a July 14, 2026 reference, `desde los años 80 hasta los
+  años 90` is 1980 to 2000, `van de jaren 80 tot de jaren 20` is 1980 to
+  2030, and `from 1985 to 90s` is 1985 to 2000. The end decade is
+  included whole, as an end year is. An English decade bound may take
+  its article (`from the 80s to the 90s`, `between the 1980s and the
+  1990s`). A Spanish bare `los <round ten>`
+  that ends the text names the decade, and so does one that opens a
+  range to a decade (`desde los 80 hasta los 90`); before anything else
+  it may be a count (`de los 20 a los 30 años`).
 - A range between two month-and-day dates without years prefers a reading
   that starts in the reference year, if one exists. Otherwise it prefers
   the future reading. With a July 14, 2026 reference, `July 1 to July 10`
@@ -528,21 +545,42 @@ where they choose a reading:
   and ISO weeks from Monday, `from last week to next week` runs from
   2026-07-06 up to 2026-07-27 (Monday 07-06 through Sunday 07-26),
   `from july 1 to next week` ends on 07-27 and `from today to next month`
-  ends on 2026-09-01. As an open upper bound in a query, `until`, `till`,
+  ends on 2026-09-01. An upper period that already holds the start ends
+  the range with it, as its end edge would (`from today to the end of
+  this week`): `from today to this week` runs from 07-14 up to 07-20,
+  `from july 20 to Q3` up to 10-01, and `desde hoy hasta el próximo fin
+  de semana` up to 07-27. A period that ends by the start (`from today
+  to last week`) gives no range. Only the query reads this; the document
+  grammars keep their readings, and with no reference date nothing holds
+  the start. As an open upper bound in a query, `until`, `till`,
   `hasta` and `tot` before such a period include it too: `until next
   week`, `hasta la próxima semana` and `tot volgende week` end before
   07-27, and `until tomorrow` before 07-16. A lower bound stays at the
   period's start (`from next week` and `since next week` start on 07-20),
   `before next week`, `antes de la próxima semana` and `voor volgende
   week` stay strictly before 07-20, and `next week` on its own is 07-20
-  up to 07-27. A named date or a clock after `until` (`until july 20`,
-  `until tomorrow 3pm`) and an explicit edge (`until the start of next
-  week`) keep their bound at the start. Document annotation keeps the
+  up to 07-27. A clock after `until` (`until tomorrow 3pm`) and an
+  explicit edge (`until the start of next week`) keep their bound at the
+  start. Document annotation keeps the
   Recognizers-Text reading, where `until next week` is before the week
   starts; the query grammars (`TimeAnnotator::english_for_queries`,
   `spanish_for_queries` and `dutch_for_queries`) apply this rule. Search
   engines round date math the same way: an upper bound up to the end of
   its unit and a lower bound down to its start.
+- In a query, `until`, `till`, `hasta` and `tot` take in a named day,
+  month or year too, so `until X` and `to X` agree. With Tuesday
+  2026-07-14 as the reference, `until july 20`, `hasta el 20 de julio`
+  and `tot 20 juli` end before 07-21, `until friday` before Saturday
+  07-18, `until july` and `tot juli` before 08-01, and `until 2027`
+  before 2028-01-01. `by` takes in a day, named or relative (`by friday`
+  before 07-18, `by july 20` before 07-21, `by tomorrow` before 07-16),
+  but stays a deadline before a longer relative period (`by next week`
+  before 07-20) and before a named month or year (`by july` before
+  07-01). A day moved by whole days or longer is a day too: `until 2 days
+  from now` and `by the day after friday` end before 07-17 and 07-19, as
+  `<= 2 days from now` does. A move with a clock part (`until 3 hours
+  from now`) stays before its point.
+  `before`, `antes de` and `voor` stay strictly before the day they name.
 - A day said after `end of the day` or `eod` is the day that ends: `end
   of the day tomorrow`, `eod on monday` and `the end of the day july 20`
   each give that day's last second, as `end of tomorrow` does. A week or
@@ -1045,7 +1083,13 @@ Both bounds can name the hour unit.
 `De las 9 horas a las 14 horas`, `desde las 9 horas hasta las 14 horas`
 and `entre las 9 horas y las 14 horas` each give one five-hour range.
 `A partir de` opens a day range as `desde` does: `a partir de hoy hasta
-el viernes` runs from today to the end of Friday.
+el viernes` runs from today to the end of Friday. When a comparison head
+and a duration come first, the range wins and the duration stays
+separate: `menos de 3 días a partir del lunes hasta el viernes` is
+`menos de 3 días` beside the Monday to Friday range, as `al menos 3
+días` and every other cue head are. `Después de` and `antes de` open a
+day range the same way: `después del lunes hasta el viernes` is the
+Monday to Friday range, beside `más de 3 días` when a head comes first.
 In `pasó de las 9 horas a las 14 horas de espera`, the numbers measure
 waiting time and give two durations. A numbered day after `del` can stand
 alone or date a clock. In queries, `a las 6 del quince` names 06:00 on

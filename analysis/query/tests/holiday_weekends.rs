@@ -104,6 +104,7 @@ const SPANISH: &[(&str, &str, &str, &str)] = &[
     ("fin de semana del día del trabajo", "fin de semana del día del trabajo", "2027-05-01", "2027-05-03"),
     ("fin de semana de año nuevo", "fin de semana de año nuevo", "2027-01-01", "2027-01-04"),
     ("el fin de semana de halloween", "el fin de semana de halloween", "2026-10-31", "2026-11-02"),
+    ("fin de semana de halloween de 2027", "fin de semana de halloween de 2027", "2027-10-30", "2027-11-01"),
     ("finde de nochevieja", "finde de nochevieja", "2026-12-31", "2027-01-04"),
     ("finde del día del trabajo", "finde del día del trabajo", "2027-05-01", "2027-05-03"),
     ("finde de año nuevo", "finde de año nuevo", "2027-01-01", "2027-01-04"),
@@ -246,12 +247,37 @@ fn a_resolved_holiday_weekend_stays_before_del_dia() {
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
+/// A longer head keeps the year on the holiday: `de la` breaks the
+/// weekend join, as with the other holidays, but the year still reads on
+/// the holiday's day instead of splitting off as its own year filter. The
+/// standalone `halloween de <year>` reads as the one day too.
+#[test]
+fn a_longer_head_keeps_the_year_on_the_holiday() {
+    let weekend = |surface: &str| (surface.to_owned(), QueryComparisonOp::Range, day("2026-07-18"), day("2026-07-20"));
+    let holiday = |surface: &str| (surface.to_owned(), QueryComparisonOp::Range, day("2027-10-31"), day("2027-11-01"));
+    let mut misses = Vec::new();
+    for lang in ["en", "es"] {
+        let analyzer = analyzer(lang);
+        for (query, want) in [
+            ("fin de semana de la halloween de 2027", vec![weekend("fin de semana"), holiday("halloween de 2027")]),
+            ("de la halloween de 2027", vec![holiday("halloween de 2027")]),
+            ("halloween de 2027", vec![holiday("halloween de 2027")]),
+        ] {
+            let got = temporal(&analyzer, query);
+            if got != want {
+                misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
 /// `semana de <holiday>` is a week, not a weekend: a holiday name whose
 /// words are no time triggers joins the window only after `fin de semana`
 /// or `finde`, so these read as they do without the holiday weekend rule.
+/// `la semana de <name>` is not the reference's own week either (#4152).
 #[test]
 fn a_week_of_a_holiday_is_no_holiday_weekend() {
-    let this_week = (day("2026-07-13"), day("2026-07-20"));
     let row = |surface: &str, (start, end): (Option<i64>, Option<i64>)| {
         (surface.to_owned(), QueryComparisonOp::Range, start, end)
     };
@@ -260,8 +286,8 @@ fn a_week_of_a_holiday_is_no_holiday_weekend() {
         let analyzer = analyzer(lang);
         for (query, want) in [
             ("semana del día del trabajo", vec![]),
-            ("la semana de año nuevo", vec![row("semana", this_week)]),
-            ("la semana del día del trabajo", vec![row("semana", this_week)]),
+            ("la semana de año nuevo", vec![]),
+            ("la semana del día del trabajo", vec![]),
             ("semana de viernes santo", vec![row("viernes", (day("2026-07-17"), day("2026-07-18")))]),
         ] {
             let got = temporal(&analyzer, query);

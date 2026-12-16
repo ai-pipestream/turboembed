@@ -12,8 +12,10 @@ use crate::lang::en::time::date as en;
 use crate::lang::en::time::lexicon::rel;
 use crate::lang::en::time::{date_of, emit_date, r, term, term_value};
 use crate::time::spec::{DateSpec, YearRef};
-use crate::value::Value;
+use crate::value::flag::DIGITS;
+use crate::value::{Ordinal, Value};
 
+use super::super::rules::{STE, suffix_fits};
 use super::super::{INT, ORD};
 use super::lexicon::{self, HOLIDAYS};
 use super::{
@@ -26,9 +28,33 @@ fn b_year_apos(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     (dig_len(&v[0]) == 2).then(|| term_value(term(&v[0]).0, SHORT))?
 }
 
-/// `20 ste`: a day of the month and its ordinal ending apart.
+/// Whether a Dutch ordinal heads a period: `de 21e eeuw`, `de 21 ste eeuw`.
+fn heads_nl_period(c: &Ctx<'_>) -> bool {
+    en::heads_period(c, super::DUTCH_TIMES.lexicon(), UNIT, &["eeuw", "eeuwen", "helft"])
+}
+
+/// `20 ste`: a day of the month and its ordinal ending apart, unless it
+/// counts a period (`de 21 ste eeuw`).
 fn b_mday_spaced(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    en::b_mday_suffix(v, c)
+    (!heads_nl_period(c)).then(|| en::b_mday_suffix(v, c))?
+}
+
+/// `21 ste`: a number and its ordinal ending apart, as an ordinal: the
+/// ending must be the one Dutch gives the number, as in `ord_digits`,
+/// so that a period rule can count it (`de 21 ste eeuw`).
+fn b_ord_spaced(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
+    let value = term(&v[0]).0;
+    (value > 0 && suffix_fits(value, STE)).then_some(Value::Ordinal(Ordinal { value, flags: DIGITS }))
+}
+
+/// `20`: a day of the month in digits. The digits of a spaced ordinal
+/// that counts a period (`21` in `de 21 ste eeuw`) are no day either.
+fn b_mday_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let ending = c.after().filter(|&a| c.word(a) == "ste");
+    if ending.is_some_and(|a| heads_nl_period(&Ctx { end: a + 1, ..*c })) {
+        return None;
+    }
+    en::b_mday_digits(v, c)
 }
 
 /// A day and a month: `22 april`, `de 9e van mei`; a dot after the month
@@ -175,10 +201,11 @@ pub(super) static RULES: &[Rule] = &[
     rr("year_apos", YEAR, &[word("'"), glued(DIG)], b_year_apos),
     rr("year_spelled", YEAR, &[node(INT)], en::b_year_spelled),
     // Days of the month.
-    rr("mday_digits", MDAY, &[node(DIG)], en::b_mday_digits),
-    rr("mday_ordinal", MDAY, &[node(ORD)], en::b_mday_ordinal),
+    rr("mday_digits", MDAY, &[node(DIG)], b_mday_digits),
+    rr("mday_ordinal", MDAY, &[node(ORD)], |v, c| (!heads_nl_period(c)).then(|| en::b_mday_ordinal(v, c))?),
     rr("mday_spelled", MDAY, &[node(INT)], en::b_mday_spelled),
     rr("mday_spaced", MDAY, &[node(DIG), word("ste")], b_mday_spaced),
+    rr("ord_spaced", ORD, &[node(DIG), word("ste")], b_ord_spaced),
     // A day and a month.
     rr("md_day_month", MD, &[node(MDAY), opt_word("van"), node(MONTH), opt_word(".")], b_day_month),
     rr("md_the_day_month", MD, &[word("de"), node(MDAY), opt_word("van"), node(MONTH), opt_word(".")], b_the_day_month),
