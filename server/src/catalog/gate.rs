@@ -2,11 +2,15 @@
 //! licence needs acceptance (docs/zoo.md, licence classes) loads only for
 //! a user who accepted it in the catalog's acceptance file, the one the
 //! turbo-zoo command, the turbo-bundle tool and RecordLicenceAcceptance keep.
+//! A bundle's licences are the model's (`model.license`) and the one each
+//! head was trained under (`head_provenance[].spdx`): a head trained on
+//! share-alike data over a permissive encoder is share-alike, whatever
+//! the encoder's licence (#4478).
 
 use std::path::Path;
 
 use turbo::deberta::package::{CORE_BUNDLE_SUBDIR, ENCODER_SUBDIR};
-use turbo::manifest::Manifest;
+use turbo::manifest::{LicenseClass, Manifest};
 use turbo_zoo::{Licence, LicenceClass, Policy, Requirement, Shown, UserId};
 
 use super::Catalog;
@@ -86,13 +90,60 @@ fn check_licence(
     ))
 }
 
+fn needs_acceptance(class: LicenceClass) -> bool {
+    class.needs_acceptance(Policy::default())
+}
+
+/// The zoo's class for the class a manifest records.
+fn recorded(class: LicenseClass) -> LicenceClass {
+    match class {
+        LicenseClass::Permissive => LicenceClass::Permissive,
+        LicenseClass::Lgpl => LicenceClass::Lgpl,
+        LicenseClass::ShareAlike => LicenceClass::ShareAlike,
+        LicenseClass::Gpl => LicenceClass::Gpl,
+        LicenseClass::LocalOnly => LicenceClass::LocalOnly,
+    }
+}
+
+/// The licences `manifest`'s heads were trained under that need
+/// acceptance, each once with the first head that names it. A head that
+/// records a class needing acceptance while `head_provenance` names no
+/// such licence for it has no terms a user could have accepted, so it is
+/// refused by name.
+fn head_terms<'a>(bundle: &str, manifest: &'a Manifest) -> Result<Vec<(Licence, &'a str)>, Failure> {
+    let known = |spdx: &str| spdx.parse::<Licence>().ok().filter(|l| needs_acceptance(l.class()));
+    let mut found: Vec<(Licence, &'a str)> = Vec::new();
+    for p in &manifest.head_provenance {
+        if let Some(licence) = known(&p.spdx)
+            && !found.iter().any(|(l, _)| *l == licence)
+        {
+            found.push((licence, p.head.as_str()));
+        }
+    }
+    for head in &manifest.heads {
+        let Some(class) = head.license_class.map(recorded).filter(|c| needs_acceptance(*c)) else { continue };
+        if !manifest.head_provenance.iter().any(|p| p.head == head.name && known(&p.spdx).is_some()) {
+            return Err(Failure::new(
+                TURBO_E_INVALID_STATE,
+                0,
+                format!(
+                    "{bundle}: head {:?} is {class}, and head_provenance names no licence for it that a user \
+                     could accept: assemble the bundle from the head's training receipt",
+                    head.name
+                ),
+            ));
+        }
+    }
+    Ok(found)
+}
+
 /// Refuse loading the bundle at `bundle` for `user` when its manifest
-/// names a licence the zoo fetches only after acceptance and `user` has
-/// not accepted it (recording missing acceptable terms when
-/// `accept_terms` is true at startup). A bundle whose manifest cannot be
-/// read, or whose licence the zoo does not know, is left to the loader,
-/// which refuses or loads it as before. `field` is the request's user
-/// field (`0` at startup).
+/// names a licence the zoo fetches only after acceptance, for the model
+/// or for what a head was trained on, and `user` has not accepted it
+/// (recording missing acceptable terms when `accept_terms` is true at
+/// startup). A bundle whose manifest cannot be read, or a licence the zoo
+/// does not know, is left to the loader, which refuses or loads it as
+/// before. `field` is the request's user field (`0` at startup).
 pub(crate) fn check_load(
     catalog: &Catalog,
     bundle: &str,
@@ -102,8 +153,17 @@ pub(crate) fn check_load(
 ) -> Result<(), Failure> {
     let Ok(bytes) = std::fs::read(Path::new(bundle).join("manifest.json")) else { return Ok(()) };
     let Ok(manifest) = Manifest::parse(&bytes) else { return Ok(()) };
-    let Ok(licence) = manifest.model.license.parse::<Licence>() else { return Ok(()) };
-    check_licence(Some(catalog), bundle, licence, user, field, accept_terms)
+    let model = manifest.model.license.parse::<Licence>().ok();
+    if let Some(licence) = model {
+        check_licence(Some(catalog), bundle, licence, user, field, accept_terms)?;
+    }
+    for (licence, head) in head_terms(bundle, &manifest)? {
+        if model != Some(licence) {
+            let part = format!("{bundle} (training data of head {head:?})");
+            check_licence(Some(catalog), &part, licence, user, field, accept_terms)?;
+        }
+    }
+    Ok(())
 }
 
 fn read_json_string(path: &Path, target: &str) -> Result<Option<String>, Failure> {
