@@ -152,18 +152,19 @@ pub(crate) fn finish_head(
         }
         return Some(4);
     }
-    // The spelled 31 widens the window past where the move word before a
-    // long head was looked for (`en por lo menos treinta y uno días`), so
-    // look again at the window's new start.
-    let take_move = |lo: usize| {
-        let token = |j: usize| &text[starts[j] as usize..ends[j] as usize];
-        lo - usize::from(crate::move_head::move_word_before_head(token, lo, i))
-    };
+    *lo = k;
     if days < 4 {
-        *lo = take_move(k);
         return None;
     }
-    let reach = i - k;
-    *lo = take_move(super::extend_day_range_head(text, starts, ends, extend_clock_head(text, starts, ends, k)));
+    // A spelled 31 widens the head past the first walk, so the move word
+    // before it (`en por lo menos treinta y uno días`) is kept here, as
+    // the no-spelled case keeps the one the first walk found.
+    let mut head = k;
+    let token = |at: usize| token_at(text, starts, ends, at);
+    if crate::move_head::move_word_before_head(token, head, i) {
+        head -= 1;
+    }
+    let reach = i - head;
+    *lo = super::extend_day_range_head(text, starts, ends, extend_clock_head(text, starts, ends, head));
     Some(reach)
 }
