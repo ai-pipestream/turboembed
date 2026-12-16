@@ -225,12 +225,32 @@ fn at_origin(found: &Quantities, origin: &[u32]) -> Quantities {
 /// number is something else (`age 2024 report`) and keeps its own reading.
 const OLDEST_AGE: f64 = 150.0;
 
+/// The words that make the `age` after them an era or a title, not a
+/// person's age (`ice age 2`, `stone age 3 tools`, `dragon age 2`). A
+/// closed list: a word that also describes what is searched for (`new
+/// age 3 toys`) is not in it.
+const ERAS: [&str; 12] =
+    ["atomic", "bronze", "copper", "dark", "dragon", "gilded", "golden", "ice", "iron", "jazz", "space", "stone"];
+
+/// Whether the quantity at `span` opens with the bare word `age` right
+/// after one of [`ERAS`], across spaces alone. A hyphen joins the two
+/// into one word the grammar reads no age in.
+fn after_an_era(text: &str, span: Span) -> bool {
+    let surface = &text[span.range()];
+    let opens = surface.get(..3).is_some_and(|w| w.eq_ignore_ascii_case("age"))
+        && !surface[3..].starts_with(char::is_alphanumeric);
+    let before = text[..span.start as usize].trim_end_matches(' ');
+    let word = before.rsplit(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
+    opens && crate::lang_model::with_lowercase(word, |w| ERAS.contains(&w))
+}
+
 fn query_quantities(text: &str, quantities: Quantities, grammar: usize, full: bool) -> Quantities {
     let ambiguous = |i: Ix<Quantities>, span: Span| {
         let surface = &text[span.range()];
         (!full && ambiguous_storage(surface))
             || match quantities.parsed_unit(i) {
                 Some(Unit::Age(Age::Unstated)) if quantities.value(i).to_f64() > OLDEST_AGE => true,
+                Some(Unit::Age(Age::Unstated)) if after_an_era(text, span) => true,
                 Some(Unit::Age(_)) => !explicit_age(grammar, text, span),
                 _ => false,
             }

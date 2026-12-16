@@ -388,6 +388,48 @@ fn a_number_past_any_age_is_no_age() {
     );
 }
 
+/// `age` right after a word that makes it an era or a title is no
+/// person's age: `ice age 2` and `dragon age 2` keep every word as text,
+/// as they do with no unit grammar. An age after any other word (`new
+/// age 3 toys` is a toy for a child of 3), after a clause break or
+/// stated with `aged` still reads.
+#[test]
+fn an_era_or_a_title_before_age_is_no_age() {
+    let english = analyzer("en");
+    // The query, and its free text where that is not the query itself.
+    for (query, text) in [
+        ("ice age 2", None),
+        ("Ice Age 2 release date", None),
+        ("ice-age 2", Some("ice age 2")),
+        ("stone age 3 tools", None),
+        ("bronze age 2 sites", None),
+        ("golden age 2", None),
+        ("dragon age 2", None),
+    ] {
+        let plan = english.analyze(query).unwrap();
+        assert!(plan.filters.is_empty(), "{query}: {:?}", plan.filters);
+        assert_eq!(plan.free_text, text.unwrap_or(query), "{query}");
+    }
+    check(
+        "en",
+        &[
+            ("ice age 2 dvd and 5 kg", &["5 kg `5 kg`"]),
+            ("watch ice age 2 tonight", &["temporal"]),
+            ("drinking age 21", &["21 age `age 21`"]),
+            ("patients age 65", &["65 age `age 65`"]),
+            ("the age 30 crisis", &["30 age `age 30`"]),
+            ("ice. Age 2", &["2 age `Age 2`"]),
+            ("ice, age 2", &["2 age `age 2`"]),
+            ("ice\nage 2", &["2 age `age 2`"]),
+            ("ice - age 2", &["2 age `age 2`"]),
+            ("ice aged 2", &["2 age `aged 2`"]),
+            ("price age 2", &["2 age `age 2`"]),
+            ("office age 2", &["2 age `age 2`"]),
+            ("new age 3 toys", &["3 age `age 3`"]),
+        ],
+    );
+}
+
 /// A decimal digit outside ASCII is a digit to the unit grammar (`３ kg`
 /// with a fullwidth three, `٣ kg` with an Arabic-Indic one), alone and
 /// after another amount, and the filter keeps the query's own
