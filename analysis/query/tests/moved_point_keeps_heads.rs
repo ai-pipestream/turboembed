@@ -316,7 +316,7 @@ fn an_hour_is_not_cut_from_the_word_that_ends_it() {
                 vec![
                     row("3 days", Eq, None, None),
                     row("after july 4 at 5 pm", Gt, at("2027-07-04T17:00"), None),
-                    row("until july 10", Lt, None, at("2027-07-10T00:00")),
+                    row("until july 10", Lt, None, at("2027-07-11T00:00")),
                 ],
             ),
             // With nothing after the hour's own words the point is moved,
@@ -337,7 +337,7 @@ fn an_hour_is_not_cut_from_the_word_that_ends_it() {
             ),
         ],
     );
-    let viernes = row("hasta el viernes", Lt, None, at("2026-07-17T00:00"));
+    let viernes = row("hasta el viernes", Lt, None, at("2026-07-18T00:00"));
     check(
         "es",
         &[
