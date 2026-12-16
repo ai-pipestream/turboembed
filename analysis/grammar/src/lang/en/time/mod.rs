@@ -406,7 +406,11 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
             !matches!(after, Some("of" | "after" | "before")) || !ctx.joins_previous(ctx.end)
         }
         // A bound headed by `before` or `after` right after `the <unit>`
-        // names that unit under a cue that points the other way.
+        // names that unit under a cue that points the other way (`until
+        // the week after christmas`). With no cue, or one that points
+        // the same way, it bounds alone: `the days before christmas`.
+        // `from` names a source as often as a start (`photos from the
+        // week before christmas`), so it is no cue here.
         "moded_after" | "moded_after_around" => !cued_unit_before(ctx, &["until", "till", "til", "by", "before"]),
         "moded_before" | "moded_before_around" => !cued_unit_before(ctx, &["since", "after"]),
         // A year in words needs `in`: `in nineteen ninety six`.

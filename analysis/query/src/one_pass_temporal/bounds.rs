@@ -235,24 +235,33 @@ const NAMED_UNIT_ES: &[&str] = &[
     "segs",
 ];
 
-/// Whether an article and a unit word stand right before token `i`, so a
-/// `before`, `after` or `después de` cue there names that bare unit
-/// instead of bounding alone, as the grammar guards read it.
+/// Whether a cue that points the other way, an article and a unit word
+/// stand right before token `i`, so a `before`, `after` or `después de`
+/// cue there names that bare unit instead of bounding alone, as the
+/// grammar guards read it: `until the week after christmas`. With no such
+/// cue it bounds: `the days before christmas`.
 pub(crate) fn names_bare_unit(src: &str, prefix: &[Span], i: usize) -> bool {
-    if i < 2 || i >= prefix.len() {
+    if i < 3 || i >= prefix.len() {
         return false;
     }
-    let (article, unit, cue) = (prefix[i - 2], prefix[i - 1], prefix[i]);
-    for (a, b) in [(article, unit), (unit, cue)] {
+    let (lead, article, unit, cue) = (prefix[i - 3], prefix[i - 2], prefix[i - 1], prefix[i]);
+    for (a, b) in [(lead, article), (article, unit), (unit, cue)] {
         if !src[a.end as usize..b.start as usize].chars().all(char::is_whitespace) {
             return false;
         }
     }
-    with_lowercase(&src[article.range()], |article| {
-        with_lowercase(&src[unit.range()], |unit| match article {
-            "the" => NAMED_UNIT_EN.contains(&unit),
-            "el" | "la" => NAMED_UNIT_ES.contains(&unit),
-            _ => false,
+    let opposite = with_lowercase(&src[cue.range()], |cue| {
+        with_lowercase(&src[lead.range()], |lead| match cue {
+            "before" => matches!(lead, "since" | "after"),
+            _ => matches!(lead, "until" | "till" | "til" | "by" | "before" | "hasta"),
         })
-    })
+    });
+    opposite
+        && with_lowercase(&src[article.range()], |article| {
+            with_lowercase(&src[unit.range()], |unit| match article {
+                "the" => NAMED_UNIT_EN.contains(&unit),
+                "el" | "la" => NAMED_UNIT_ES.contains(&unit),
+                _ => false,
+            })
+        })
 }

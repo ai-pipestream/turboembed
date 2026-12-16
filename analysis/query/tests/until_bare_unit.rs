@@ -7,7 +7,7 @@ use turbo_analysis_layers::Relation;
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
 use QueryComparisonOp::{Gte, Lt, Range};
-use Relation::{Before, None as Whole, Since, Until};
+use Relation::{After, Before, None as Whole, Since, Until};
 
 type Want = (&'static str, &'static str, QueryComparisonOp, Option<&'static str>, Option<&'static str>, Relation);
 
@@ -79,6 +79,9 @@ const Y_2026: Option<&str> = Some("2026-01-01T00:00");
 const Y_2027: Option<&str> = Some("2027-01-01T00:00");
 const MAY_05: Option<&str> = Some("2027-05-05T00:00");
 const MAY_06: Option<&str> = Some("2027-05-06T00:00");
+const JUN_01: Option<&str> = Some("2027-06-01T00:00");
+const Y_2015: Option<&str> = Some("2015-01-01T00:00");
+const Y_2016: Option<&str> = Some("2016-01-01T00:00");
 
 #[test]
 fn english_until_before_a_named_unit_keeps_the_cue_on_the_longer_point() {
@@ -103,8 +106,9 @@ fn english_other_cues_before_a_named_unit() {
     let rows: &[Want] = &[
         ("before the month of october", "before the month of october", Lt, None, OCT_01, Before),
         ("since the month of october", "since the month of october", Gte, OCT_01, None, Since),
-        ("until the week before christmas", "christmas", Range, DEC_25, DEC_26, Whole),
         ("until the week after christmas", "christmas", Range, DEC_25, DEC_26, Whole),
+        ("by the week after christmas", "christmas", Range, DEC_25, DEC_26, Whole),
+        ("since the week before christmas", "christmas", Range, DEC_25, DEC_26, Whole),
         ("until the weekend of july 20", "july 20", Range, MON_20, TUE_21, Whole),
         ("from monday until the week after", "from monday", Gte, MON_20, None, Since),
     ];
@@ -213,6 +217,7 @@ fn spanish_hasta_before_a_named_unit_keeps_the_cue_on_the_longer_point() {
     assert_none("es", &["hasta la semana después", "la semana después", "hasta el mes 10", "el mes 10"]);
 }
 
+<<<<<<< HEAD
 /// A number that names no unit after its article (no rule numbers a
 /// month, and no year has week 60) does not go on naming it, so `tot`
 /// keeps its bound, as `tot en met` does.
@@ -224,5 +229,40 @@ fn dutch_tot_before_a_number_that_names_no_unit_keeps_the_bound() {
         ("tot de week 60", "tot de week", Lt, None, MON_20, Until),
     ];
     let misses = misses("nl", rows);
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// `before` or `after` right after `the <unit>` keeps its bound unless a
+/// cue that points the other way stands before the article: the days
+/// before Christmas are not Christmas day.
+#[test]
+fn a_bound_after_a_unit_stands_with_no_cue_that_points_the_other_way() {
+    let en: &[Want] = &[
+        ("the week after christmas", "after christmas", Gte, DEC_26, None, After),
+        ("the week before christmas", "before christmas", Lt, None, DEC_25, Before),
+        ("the days before christmas", "before christmas", Lt, None, DEC_25, Before),
+        ("in the weeks after May 5", "after May 5", Gte, MAY_06, None, After),
+        ("in the months before June", "before June", Lt, None, JUN_01, Before),
+        ("the years after 2015", "after 2015", Gte, Y_2016, None, After),
+        ("the year before 2015", "before 2015", Lt, None, Y_2015, Before),
+        ("flights the week after christmas", "after christmas", Gte, DEC_26, None, After),
+        ("until the week before christmas", "before christmas", Lt, None, DEC_25, Before),
+        ("by the week before christmas", "before christmas", Lt, None, DEC_25, Before),
+        ("since the week after christmas", "after christmas", Gte, DEC_26, None, After),
+        ("photos from the week before christmas", "before christmas", Lt, None, DEC_25, Before),
+        ("news from the days after christmas", "after christmas", Gte, DEC_26, None, After),
+    ];
+    let nl: &[Want] = &[
+        ("de week na kerst", "na kerst", Gte, DEC_26, None, After),
+        ("de dagen na kerst", "na kerst", Gte, DEC_26, None, After),
+        ("het jaar na 2015", "na 2015", Gte, Y_2016, None, After),
+        ("de dagen na 5 mei", "na 5 mei", Gte, MAY_06, None, After),
+    ];
+    let es: &[Want] = &[
+        ("la semana después de navidad", "después de navidad", Gte, DEC_26, None, After),
+        ("el año después de 2015", "después de 2015", Gte, Y_2016, None, After),
+        ("la semana después del 5 de mayo", "después del 5 de mayo", Gte, MAY_06, None, After),
+    ];
+    let misses = [misses("en", en), misses("nl", nl), misses("es", es)].concat();
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }

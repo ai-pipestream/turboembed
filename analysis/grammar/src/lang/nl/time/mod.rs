@@ -369,10 +369,12 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
                         || crate::lang::en::time::date::opens_moved_date(ctx, a, &DUTCH_TIMES, DT, DUR)
                 })
         }
-        // A bound headed by `na` right after `de` or `het <unit>` names
-        // that unit instead of bounding alone.
+        // A bound headed by `na` right after `tot de` or `tot het <unit>`
+        // names that unit instead of bounding alone. With no `tot` it
+        // bounds: `de dagen na kerst`.
         "moded_after" => {
-            !(ctx.start >= 2
+            !(ctx.start >= 3
+                && ctx.word(ctx.start - 3) == "tot"
                 && matches!(ctx.word(ctx.start - 2), "de" | "het")
                 && DUTCH_TIMES.lexicon().lookup(ctx.word(ctx.start - 1)).iter().any(|e| e.dim == UNIT))
         }

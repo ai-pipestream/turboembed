@@ -579,10 +579,11 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "period_the_unit" => matches!(before, Some("el" | "la" | "del")) && after != Some("hasta"),
         // `el fin de semana del 20 de julio` names no weekend.
         "period_el_weekend" | "period_weekend" => !matches!(after, Some("de" | "del")),
-        // A bound headed by `después` right after `el` or `la <unit>`
-        // names that unit instead of bounding alone.
+        // A bound headed by `después` right after `hasta el` or `hasta la
+        // <unit>` names that unit; with no `hasta` it bounds alone.
         "moded_despues" => {
-            !(ctx.start >= 2
+            !(ctx.start >= 3
+                && ctx.word(ctx.start - 3) == "hasta"
                 && matches!(ctx.word(ctx.start - 2), "el" | "la")
                 && SPANISH_TIMES.lexicon().lookup(ctx.word(ctx.start - 1)).iter().any(|e| e.dim == UNIT))
         }
