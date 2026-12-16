@@ -188,25 +188,29 @@ pub(crate) fn b_dur_and_half(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     and_fraction(c, &v[0], if fortnight { MILLI } else { MILLI / 2 })
 }
 
-/// The unit of a length that starts right after the match, when the next
-/// word, or the word after an `a` or `an` there, is a `unit` word of
-/// `words`: `week` in `half a day and half a week`.
-fn unit_after(c: &Ctx<'_>, words: &Lexicon, unit: Dim) -> Option<Unit> {
-    let mut next = c.after()?;
+/// Whether the next word, or the word after an `a` or `an` there, is a
+/// `unit` word of `words`: `week` in `half a day and half a week`,
+/// `día` in `medio día y medio día`, `jaar` in `een halve dag en een half jaar`.
+fn unit_follows(c: &Ctx<'_>, words: &Lexicon, unit: Dim) -> bool {
+    let Some(mut next) = c.after() else {
+        return false;
+    };
     if matches!(c.word(next), "a" | "an") {
-        next = (next + 1 < c.lexed.len()).then_some(next + 1)?;
+        let Some(after) = (next + 1 < c.lexed.len()).then_some(next + 1) else {
+            return false;
+        };
+        next = after;
     }
-    let entry = words.lookup(c.word(next)).iter().find(|e| e.dim == unit)?;
-    UNITS.get(usize::try_from(entry.value & 255).ok()?).copied()
+    words.lookup(c.word(next)).iter().any(|e| e.dim == unit)
 }
 
-/// `a day and a half`, unless the half opens a length of another unit
-/// right after it: in `half a day and half a week` and `medio día y media
-/// semana` the second half is the week's, not half a day more. `words`
-/// and `unit` are the grammar's lexicon and unit dimension.
+/// `a day and a half`, unless the half opens a length right after it:
+/// in `half a day and half a week`, `medio día y media semana`,
+/// `medio día y medio día` and `een halve dag en een half jaar` the
+/// second half belongs to the following unit, not to the first length.
+/// `words` and `unit` are the grammar's lexicon and unit dimension.
 pub(crate) fn and_half_of_own_unit(v: &[Value], c: &Ctx<'_>, words: &Lexicon, unit: Dim) -> Option<Value> {
-    let own = duration_of(c, &v[0])?.parts().first()?.0;
-    if unit_after(c, words, unit).is_some_and(|next| next != own) {
+    if unit_follows(c, words, unit) {
         return None;
     }
     b_dur_and_half(v, c)

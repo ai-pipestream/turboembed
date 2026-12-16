@@ -119,15 +119,37 @@ fn a_half_opening_a_length_of_another_unit_is_its_own() {
             ("hace medio día y media semana", "hace 0,5 días y 0,5 semanas"),
             ("half a day and half a week ago", "0.5 days and 0.5 weeks ago"),
             ("medio día y media semana de trabajo", "medio día y 0,5 semanas de trabajo"),
+            ("een halve dag en een half jaar", "0,5 dag en 0,5 jaar"),
         ] {
             let (got, free) = rows(&analyzer, query);
             let (want, _) = rows(&analyzer, twin);
             let bounds = |r: &[Row]| r.iter().map(|&(_, op, s, e)| (op, s, e)).collect::<Vec<_>>();
-            let joined = got.iter().any(|r| r.0.ends_with(" y media") || r.0.ends_with(" and half"));
+            let joined = got.iter().any(|r| {
+                r.0.ends_with(" y media")
+                    || r.0.ends_with(" y medio")
+                    || r.0.ends_with(" and half")
+                    || r.0.ends_with(" en een half")
+            });
             if bounds(&got) != bounds(&want) || joined {
                 failures.push(format!(
                     "{language} {query:?}:\n   got {got:?}, free {free:?}\n  want the bounds of {twin:?}: {want:?}"
                 ));
+            }
+        }
+        // `hace medio día y medio día` must not fold `y medio` into a 1-day-ago
+        // date filter; `minder dan een half jaar na vandaag` and `een halve dag
+        // en een half jaar na vandaag` must not leak a bare `na vandaag` bound.
+        for query in [
+            "hace medio día y medio día",
+            "minder dan een half jaar na vandaag",
+            "een halve dag en een half jaar na vandaag",
+        ] {
+            let (got, free) = rows(&analyzer, query);
+            let bad = got.iter().any(|r| {
+                r.0.ends_with(" y medio") || r.0.ends_with(" en een half") || r.2.is_some_and(|s| s >= 86_400)
+            });
+            if bad {
+                failures.push(format!("{language} {query:?}: unexpected joined or date filter {got:?}, free {free:?}"));
             }
         }
     }

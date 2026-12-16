@@ -108,11 +108,14 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
         return is_space(gap(half, p)).then_some(Amount { start: toks[half].start, first: half, fraction: true });
     }
     if is(p, |w| w == "half") {
-        let a = p.checked_sub(1).filter(|&a| is(a, |w| w == "a") && is_space(gap(a, p)))?;
-        let and = a.checked_sub(1).filter(|&n| is(n, |w| w == "and") && is_space(gap(n, a)));
-        // With no count before `and`, the half is an amount of its own:
-        // `a half week` in `half a day and a half week ago`.
-        let first = and.and_then(counted_before).unwrap_or(a);
+        let article = p.checked_sub(1).filter(|&a| is(a, |w| matches!(w, "a" | "een")) && is_space(gap(a, p)))?;
+        let english = is(article, |w| w == "a");
+        let is_link: fn(&str) -> bool = if english { |w| w == "and" } else { |w| w == "en" };
+        let link = article.checked_sub(1).filter(|&n| is(n, is_link) && is_space(gap(n, article)));
+        // With no count before `and` or `en`, the half is an amount of
+        // its own: `a half week` in `half a day and a half week ago`,
+        // `een half jaar` in `minder dan een half jaar na vandaag`.
+        let first = link.and_then(counted_before).unwrap_or(article);
         return Some(Amount { start: toks[first].start, first, fraction: true });
     }
     if is(p, |w| matches!(w, "medio" | "media")) {
@@ -272,7 +275,10 @@ fn a_half_or_a_written_count_before_its_unit() {
         ("two and a half weeks", Some(("two", true))),
         ("half a day", Some(("half", true))),
         ("een halve maand", Some(("een", true))),
+        ("een half jaar", Some(("een", true))),
+        ("2 en een half jaar", Some(("2", true))),
         ("eerste halve maand", None),
+        ("eerste half jaar", None),
         ("two months", Some(("two", false))),
         ("twenty one days", Some(("twenty", false))),
         ("a day", Some(("a", false))),
