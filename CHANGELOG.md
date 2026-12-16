@@ -898,9 +898,10 @@ In what a release holds:
   the ones the binary was built with; `--workbench-manual-dir DIR`
   (`TURBO_KSERVE_WORKBENCH_MANUAL_DIR`) on the server and
   `--manual-dir DIR` (`TURBO_DEMO_MANUAL_DIR`) on the demo serve a
-  folder instead, read again on each request, for writing lessons. The
-  kserve-lite build refuses the server's flag and variable by name
-  (docs/demo.md, The Learn area) (#4494).
+  folder instead, read again on each request, for writing lessons; a
+  symbolic link under the folder is refused. The kserve-lite build
+  refuses the server's flag and variable by name (docs/demo.md, The
+  Learn area) (#4494).
 - A lesson's live blocks run in the workbench. A `turbo run` block
   holds the lesson's texts in a box the reader may change, with Run,
   Stop, the browser's round trip time, the drawn answer with the device
@@ -913,10 +914,12 @@ In what a release holds:
   against the server's list of profiles, and a page opened while the
   server loads its models waits and turns its buttons on by itself.
   The page reads the same with scripts off, and every call is binary
-  protobuf through the bridge. The browser run checks the first lesson
-  on potion-base-8M where `TURBO_E2E_LESSON_BUNDLES` names the bundle,
-  as the `proto` job does (docs/manual.md, What a live block does in
-  the workbench) (#4505).
+  protobuf through the bridge. Every page under `/learn/` is sent with
+  a content security policy that runs the listener's own script and no
+  other. The browser run checks the first lesson on potion-base-8M
+  where `TURBO_E2E_LESSON_BUNDLES` names the bundle, as the `proto` job
+  does (docs/manual.md, What a live block does in the workbench)
+  (#4505).
 - Every Run button of the manual is also a Rust program.
   `manual/examples/NAME.rs` is a run block's call written with the
   generated stubs, and the new crate `examples/manual`

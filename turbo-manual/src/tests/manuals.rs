@@ -117,6 +117,41 @@ fn files_the_manual_does_not_read_are_refused() {
     );
 }
 
+/// A link would be read through to a file outside the folder, and its
+/// bytes served as one of the manual's own images.
+#[cfg(unix)]
+#[test]
+fn a_folder_with_a_symbolic_link_in_it_is_refused() {
+    let root = std::env::temp_dir().join(format!("turbo-manual-link-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let dir = root.join("manual");
+    for (path, text) in sound() {
+        let file = dir.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    let read = || {
+        Manual::from_dir(&dir, &Options::default()).map_err(|p| p.iter().map(Problem::to_string).collect::<Vec<_>>())
+    };
+    assert!(read().is_ok());
+    std::fs::write(root.join("outside.svg"), "<svg>not the manual's</svg>").unwrap();
+    std::os::unix::fs::symlink(root.join("outside.svg"), dir.join("figures/link.svg")).unwrap();
+    let said = read().err().unwrap();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].ends_with("cannot be read: `figures/link.svg` is a symbolic link, and a manual holds its own files"),
+        "{said:?}"
+    );
+    // A linked folder is no way in either.
+    std::fs::remove_file(dir.join("figures/link.svg")).unwrap();
+    std::fs::create_dir_all(root.join("more")).unwrap();
+    std::fs::write(root.join("more/far.svg"), "<svg/>").unwrap();
+    std::os::unix::fs::symlink(root.join("more"), dir.join("figures/more")).unwrap();
+    let said = read().err().unwrap();
+    assert!(said[0].ends_with("`figures/more` is a symbolic link, and a manual holds its own files"), "{said:?}");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 #[test]
 fn problems_of_every_file_come_back_together() {
     let mut entries = sound();

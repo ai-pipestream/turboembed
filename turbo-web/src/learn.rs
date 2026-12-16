@@ -26,6 +26,15 @@ pub const BASE: &str = "/learn/";
 
 const HTML: &str = "text/html; charset=utf-8";
 
+/// What a page under `/learn/` may load and run: this listener's own
+/// script, stylesheet and images, and calls to this listener. A script
+/// written into a page, by a lesson or by a fault in the rendering, does
+/// not run, and no other site can frame the page or be sent a form. The
+/// figures colour their marks with `style` attributes, so those stay
+/// allowed.
+const PAGE_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; \
+                           connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
 /// How the pages address each other, the stylesheet, the workbench they
 /// are served beside, and its script, which brings a lesson's live
 /// blocks to life (demo/web/src/learn).
@@ -144,16 +153,21 @@ fn image_type(path: &str) -> &'static str {
 }
 
 /// An answer that is checked again on each load and never read as
-/// another type than the one it names. An image is shown as an image
-/// only: opened by itself, an SVG runs no script.
+/// another type than the one it names. A page runs this listener's
+/// script only. An image is shown as an image only: opened by itself,
+/// an SVG runs no script.
 fn page(status: StatusCode, kind: &'static str, body: Vec<u8>) -> Response {
     let mut answer = (status, body).into_response();
     let headers = answer.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    if kind.starts_with("image/") {
-        let policy = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+    let policy = match kind {
+        HTML => Some(PAGE_POLICY),
+        _ if kind.starts_with("image/") => Some("default-src 'none'; style-src 'unsafe-inline'; sandbox"),
+        _ => None,
+    };
+    if let Some(policy) = policy {
         headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(policy));
     }
     answer
