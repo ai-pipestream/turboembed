@@ -410,7 +410,7 @@ async fn an_open_watch_through_the_workbench_ends_when_the_server_stops() {
     // One envelope, the end of the stream: the bridge's stop or the server's.
     assert_eq!(r.body[0], 2, "{:?}", r.body);
     let end = String::from_utf8_lossy(&r.body[5..]).into_owned();
-    assert!(end.contains(r#""code":"unavailable""#) && end.contains("is stopping"), "{end}");
+    assert_eq!(end, r#"{"error":{"code":"unavailable","message":"the page's listener is stopping"}}"#);
 }
 
 /// The binary's stderr, read line by line until one is `last`.

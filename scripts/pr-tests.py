@@ -96,7 +96,7 @@ def select(paths, packages, root):
         selected.update(extra)
         if path in {"LICENSE", "NOTICE"} or path.startswith((
                 "examples/docling/clients/", "examples/docling/data/",
-                "server/", "demo/", "clients/python/", "docs/grpc-quickstart.md", ".github/actions/setup-buf/",
+                "server/", "demo/", "turbo-web/", "clients/python/", "docs/grpc-quickstart.md", ".github/actions/setup-buf/",
                 "scripts/package-proto-stubs.", "scripts/build-web.", "scripts/e2e-web.", "scripts/generate-web-stubs.")):
             lanes.add("proto")
         elif path.startswith(("clients/java", "clients/build.gradle", "clients/settings.gradle",

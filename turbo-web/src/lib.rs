@@ -52,7 +52,7 @@ struct App {
     allow: Arc<Allow>,
     gate: Arc<gate::Gate>,
     user: Option<Arc<str>>,
-    /// Turns true once the demo is stopping.
+    /// Turns true once the listener is stopping.
     stopping: watch::Receiver<bool>,
 }
 

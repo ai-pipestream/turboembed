@@ -251,8 +251,9 @@ fn unary_error(code: Code, message: &str, meta: &MetadataMap) -> Response {
     (http_status(code), headers, error(code, message)).into_response()
 }
 
-/// What an open stream is told when the demo stops under it.
-const STOPPING: &str = "the demo is stopping";
+/// What a stream that the listener's stop ended says: the same in the
+/// demo and in the server's workbench.
+const STOPPING: &str = "the page's listener is stopping";
 
 fn stream_reply(body: Body) -> Response {
     ([(header::CONTENT_TYPE, STREAM)], body).into_response()
