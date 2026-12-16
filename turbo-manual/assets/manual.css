@@ -538,6 +538,20 @@ body.manual {
     overflow-wrap: anywhere;
 }
 
+.turbo-clock {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0.6rem 0;
+    font-size: 0.9rem;
+}
+
+.turbo-clock input[type="range"] {
+    flex: 1 1 8rem;
+    min-width: 0;
+}
+
 .turbo-call summary,
 .turbo-example summary,
 .lesson-hardware summary {
