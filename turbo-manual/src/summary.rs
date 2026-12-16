@@ -64,6 +64,9 @@ pub(crate) fn parse(text: &str) -> Result<Vec<Part>, Vec<Fault>> {
             faults.push(Fault::new(entry.line, format!("`{path}` is listed twice")));
         }
     }
+    if faults.is_empty() && parts.iter().all(|part| part.entries.is_empty()) {
+        faults.push(Fault::new(1, "the index lists no lesson: add `# Part title` and `- [Lesson title](path.md)`"));
+    }
     if faults.is_empty() { Ok(parts) } else { Err(faults) }
 }
 
@@ -77,6 +80,9 @@ fn entry(line: &str, number: u32) -> Result<Entry, String> {
     }
     if path.is_empty() {
         return Ok(Entry { title: title.to_owned(), path: None, line: number });
+    }
+    if path == crate::manual::SUMMARY || path == crate::manual::BLOCKS {
+        return Err(format!("`{path}` is not a lesson file: the index and the block registry are not lessons"));
     }
     let plain = path.split('/').all(|part| {
         !part.is_empty()

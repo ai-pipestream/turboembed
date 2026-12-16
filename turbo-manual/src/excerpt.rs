@@ -35,6 +35,8 @@ pub(crate) struct Item {
 
 const RUST_ITEMS: [&str; 10] = ["fn", "struct", "enum", "union", "trait", "const", "static", "type", "mod", "impl"];
 const PROTO_ITEMS: [&str; 4] = ["message", "enum", "service", "rpc"];
+/// The most lines of an item a drift message prints.
+const SHOWN: usize = 60;
 /// Words that may stand before an item's keyword on its line.
 const MODIFIERS: [&str; 6] = ["pub", "async", "unsafe", "const", "extern", "default"];
 
@@ -76,12 +78,29 @@ pub(crate) fn find(text: &str, lang: Lang, wanted: &str) -> Vec<Item> {
 }
 
 /// Whether the keyword at `t` opens an item: nothing stands before it on
-/// its line but modifiers such as `async` and a visibility, which may be
-/// `pub(crate)` or `pub(in some::path)`. That leaves out `fn` and `impl`
-/// inside a type, and `const` inside generics.
+/// its line but attributes such as `#[repr(C)]`, modifiers such as
+/// `async` and a visibility, which may be `pub(crate)` or
+/// `pub(in some::path)`. That leaves out `fn` and `impl` inside a type,
+/// and `const` inside generics.
 fn starts_item(text: &str, tokens: &[Token<'_>], t: usize) -> bool {
     let line = text[..tokens[t].at].rfind('\n').map_or(0, |at| at + 1);
-    let first = tokens[..t].iter().rposition(|before| before.at < line).map_or(0, |at| at + 1);
+    let mut first = tokens[..t].iter().rposition(|before| before.at < line).map_or(0, |at| at + 1);
+    // Attributes open the line: `#[` up to its matching `]`.
+    while tokens.get(first).is_some_and(|b| b.is('#')) && tokens.get(first + 1).is_some_and(|b| b.is('[')) {
+        let mut depth = 0usize;
+        let close = tokens[first + 1..t].iter().position(|b| {
+            depth = if b.is('[') {
+                depth + 1
+            } else if b.is(']') {
+                depth - 1
+            } else {
+                depth
+            };
+            depth == 0
+        });
+        let Some(close) = close else { return false };
+        first += close + 2;
+    }
     // Inside the parentheses of a `pub(...)`.
     let mut scope = false;
     let mut after_pub = false;
@@ -225,9 +244,10 @@ pub(crate) fn verify(source: &str, lang: Lang, wanted: &str, quote: &str) -> Res
         1 => String::new(),
         n => format!(" (the first of {n} items of that name: name its owner, as `Owner::name`, to pick one)"),
     };
-    let fresh: Vec<&str> = first.bare.lines().take(60).collect();
-    Err(format!(
-        "the excerpt is not the text of `{wanted}`, or its first lines. The item now reads{others}:\n{}",
-        fresh.join("\n")
-    ))
+    let lines = first.bare.lines().count();
+    let mut fresh = first.bare.lines().take(SHOWN).collect::<Vec<_>>().join("\n");
+    if lines > SHOWN {
+        fresh.push_str(&format!("\n(cut after {SHOWN} of its {lines} lines)"));
+    }
+    Err(format!("the excerpt is not the text of `{wanted}`, or its first lines. The item now reads{others}:\n{fresh}"))
 }

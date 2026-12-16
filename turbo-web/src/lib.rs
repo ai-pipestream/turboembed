@@ -54,7 +54,7 @@ struct App {
     gate: Arc<gate::Gate>,
     learn: Arc<learn::Learn>,
     user: Option<Arc<str>>,
-    /// Turns true once the demo is stopping.
+    /// Turns true once the listener is stopping.
     stopping: watch::Receiver<bool>,
 }
 

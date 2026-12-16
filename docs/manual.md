@@ -95,9 +95,11 @@ Name the need that a loaded model decides. For a parsing lesson that is
 `step turbo-tagger:dependencies`, not a step of the default pipeline.
 
 GitHub reads the header as YAML. A value that YAML would read as
-structure (one that holds `: ` or starts with a quote or a bracket) is
-refused, so the table GitHub shows is always the header the renderer
-read. Reword the value instead of quoting it.
+structure is refused, so the table GitHub shows is always the header the
+renderer read: an empty value, one that holds `: ` or ` #` or ends with
+`:`, and one that starts with a quote, a bracket, a brace, a backtick
+or one of `> | * & ! % @ # - ? ,`. Reword the value instead of quoting
+it.
 
 ## The index
 
@@ -114,7 +116,8 @@ starts a part, and each list item under it is one lesson:
 ```
 
 An item with an empty link is a lesson that is planned and not written
-yet. The index shows it without a link.
+yet. The index shows it without a link. An index that lists nothing is
+refused, and so is an entry that names `SUMMARY.md` or `blocks.md`.
 
 The file follows mdBook's convention, so `mdbook build` can turn the
 folder into a plain book in which live blocks appear as code. That
@@ -161,12 +164,14 @@ Refused, with what to write instead:
 | Footnotes, `[^1]` with its `[^1]: note` | They move the note away from the sentence it explains | The note in the text, or in a `> [!NOTE]` quote |
 
 Everything a lesson writes as text is escaped on the way out. A lesson
-checked out with Windows line endings renders the same page: carriage
-returns are dropped when the file is read.
+checked out with Windows line endings renders the same page: when the
+file is read, `\r\n` becomes a line feed, and so does a lone `\r`.
+A `<` that no `>` follows is text, as on GitHub.
 
 Every heading gets an id made from its text, the way GitHub makes it:
-lower case, spaces as hyphens, punctuation dropped. `## The pieces` is
-`#the-pieces`. The id stays the same while the heading's text does, so
+lower case, spaces as hyphens, punctuation and tabs dropped. `## The
+pieces` is `#the-pieces`, and a heading with no letter or digit left,
+such as `## ???`, is `#section`. The id stays the same while the heading's text does, so
 links to a section keep working.
 
 ## Live blocks
@@ -197,6 +202,8 @@ with one row per block, giving the block's settings and what the reader
 gets. A block or a setting that is not in the table is refused with its
 file and line, so a typo fails the build and not the reader. Adding a
 block means adding its row there in the same change that adds its code.
+A manual with no live blocks may leave the file out. Every setting is
+optional: the block's code supplies what a lesson leaves unset.
 
 Two settings belong to every block and are not listed per block:
 
@@ -213,7 +220,8 @@ working block in its place. On GitHub the block is a short code block.
 
 ```html
 <figure class="turbo-block" data-turbo-kind="run" data-turbo-name="embed"
-        data-set-text="The cat sat on the mat.&#10;A kitten rested on the rug.">
+        data-set-text="The cat sat on the mat.
+A kitten rested on the rug.">
 ```
 
 A setting that repeats, such as `text` above, has its values joined with
@@ -366,7 +374,14 @@ names what is quoted:
 | `.proto` | the same inside a message or a service, with its owner | `AnalysisService.Capabilities` |
 
 A kind before the name picks among items that share it: `struct:Chunker`
-is the struct and `impl:Chunker` its `impl` block.
+is the struct and `impl:Chunker` its `impl` block. Attributes on the
+declaration's line, as in `#[repr(C)] pub struct Wire`, are part of it.
+
+The quote must equal the item's first lines, ignoring white space at
+the end of each line. When it does not, the check prints the item as it
+reads now, ready to paste; an item longer than sixty lines is printed
+cut, and the message says where. `source` is a plain path: no `.` or
+`..` parts, no empty part.
 
 On the page an excerpt links to its file.
 
@@ -383,11 +398,15 @@ path relative to its own file. That keeps every link working on GitHub.
 | Another site, `https://...` | The same |
 
 Each one is checked: the lesson and its heading must exist, and so must
-the file in the repository.
+the file in the repository. Schemes are read in any case. `#` alone
+leads to the top of the page. A link to a file of the repository may
+carry a query such as `?plain=1`; a link to a lesson or an image may
+not. Every file in the manual folder has a plain path, so an export
+writes only inside its folder.
 
-Images come from `manual/figures/` only, as `.svg`, `.png`, `.jpg` or
-`.webp`. A lesson loads nothing from another host, so it reads the same
-with no network. Every image says in its brackets what it shows.
+Images come from `manual/figures/` only, as `.svg`, `.png`, `.jpg`,
+`.jpeg` or `.webp`. A lesson loads nothing from another host, so it reads
+the same with no network. Every image says in its brackets what it shows.
 
 ## Checking a lesson
 
@@ -408,8 +427,10 @@ failure when there is one. Run it from the root of the repository.
 | Excerpts | A quote is no longer the text of its item |
 
 The same checks run in CI as `bench/tests/tree/manual.rs`, with the
-repository's other tree checks. That test also plants one fault of each
-kind in a copy of the manual and requires the check to name it.
+repository's other tree checks. That test also plants faults in a copy
+of the manual (an unlisted lesson, a missing file, broken links, a
+drifted excerpt, an unknown block) and requires the check to name each.
+The header and Markdown checks are held by the crate's own tests.
 
 ## Reading the lessons
 
@@ -431,7 +452,8 @@ already running.
 
 The folder holds its own files. A symbolic link anywhere under it is a
 problem, like a lesson that does not render, so the pages never show a
-file from outside the folder.
+file from outside the folder; so is a pipe or a device, which would
+never finish reading, and a file name that is not UTF-8.
 
 To write them out as files:
 

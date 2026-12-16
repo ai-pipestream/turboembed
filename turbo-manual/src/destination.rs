@@ -18,7 +18,7 @@ pub(crate) fn link_tail(rest: &str) -> Option<Tail> {
     let mut destination = String::new();
     if bytes.get(at) == Some(&b'<') {
         let end = rest[at + 1..].find(['>', '\n', '<'])?;
-        if !rest[at + 1 + end..].starts_with('>') {
+        if !rest[at + 1 + end..].starts_with('>') || rest[at + 1..at + 1 + end].contains(char::is_control) {
             return None;
         }
         destination.push_str(&rest[at + 1..at + 1 + end]);

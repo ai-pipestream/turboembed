@@ -41,8 +41,15 @@ pub fn check_dir(root: &Path, dir: &Path) -> Vec<Problem> {
                 report(quote.line, format!("`{}`: an excerpt quotes a `.rs` or a `.proto` file", quote.source));
                 continue;
             };
-            // A missing file is already reported with the links above.
-            let Ok(source) = std::fs::read_to_string(root.join(&quote.source)) else { continue };
+            let source = match std::fs::read_to_string(root.join(&quote.source)) {
+                Ok(source) => source,
+                // A missing file is already reported with the links above.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => {
+                    report(quote.line, format!("`{}` cannot be read: {e}", quote.source));
+                    continue;
+                }
+            };
             if let Err(why) = excerpt::verify(&source, lang, &quote.item, &quote.text) {
                 report(quote.line, format!("`{}`: {why}", quote.source));
             }

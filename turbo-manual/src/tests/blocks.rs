@@ -76,6 +76,13 @@ fn tables() {
 }
 
 #[test]
+fn an_ordered_list_starts_where_it_says() {
+    assert_eq!(html("123456789. a\n"), "<ol start=\"123456789\">\n<li>a</li>\n</ol>\n");
+    // Past nine digits CommonMark reads no list item.
+    assert!(!html("12345678901234567890. a\n").contains("<ol>"));
+}
+
+#[test]
 fn fenced_code() {
     assert_eq!(html("```\na < b\n```\n"), "<pre><code>a &lt; b\n</code></pre>\n");
     assert_eq!(

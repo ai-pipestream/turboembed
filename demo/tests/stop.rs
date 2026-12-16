@@ -32,7 +32,7 @@ async fn an_open_watch_ends_when_the_demo_stops() {
     let (events, end) =
         tokio::time::timeout(Duration::from_secs(10), watch.frames::<CollectionEvent>()).await.expect("the watch ends");
     assert!(events.is_empty());
-    assert_eq!(end, r#"{"error":{"code":"unavailable","message":"the demo is stopping"}}"#);
+    assert_eq!(end, r#"{"error":{"code":"unavailable","message":"the page's listener is stopping"}}"#);
     // The demo dropped its call, so the server's stop has nothing to wait for.
     assert!(s.stop_within(turbo_kserve::STOP_GRACE).await);
 }

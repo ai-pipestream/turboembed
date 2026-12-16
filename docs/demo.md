@@ -394,8 +394,8 @@ the client's key automatically.
 
 SIGTERM and SIGINT (Ctrl-C) stop the demo: it closes the listener and
 ends every open stream there with an `unavailable` end-of-stream
-envelope, message `the demo is stopping`, so a `WatchCollection` a page
-holds open does not hold the stop. Calls in flight get 5 s to finish;
+envelope, message `the page's listener is stopping`, so a
+`WatchCollection` a page holds open does not hold the stop. Calls in flight get 5 s to finish;
 one still open then (a request whose body never arrives, say) is cut,
 and the demo logs `calls still open after 5 s were cut`. Library callers
 get the same from `Demo::stop`, and choose the wait with
@@ -446,7 +446,7 @@ same family.
 | `--workbench-server-tls-name NAME` | Verify this certificate name instead of the address the bridge dials. | `TURBO_KSERVE_WORKBENCH_SERVER_TLS_NAME`, else the address it dials. |
 | `--workbench-manual-dir DIR` | Serve the lessons under `/learn/` from this folder, read again on each request (see The Learn area). | `TURBO_KSERVE_WORKBENCH_MANUAL_DIR`, else the lessons built in. |
 
-Each of the other seven needs `--workbench-listen` and is refused by
+Each of the other eight needs `--workbench-listen` and is refused by
 name without it. The rules of the demo carry over: reads are forwarded,
 a write only when named, and a workbench that listens off loopback and
 forwards a write is refused at startup without a token.
@@ -536,8 +536,10 @@ save a file and reload the page. A lesson that does not render answers
 500 on every page of the manual with each problem as
 `file:line: what is wrong`, the lines `turbo-manual check` prints; fix
 it and reload, with no restart. A symbolic link under the folder is
-such a problem: the pages show only the folder's own files. A folder
-with no `SUMMARY.md` stops the demo, or the server, at startup.
+such a problem, and so is a pipe or a file name that is not UTF-8: the
+pages show only the folder's own files. A folder with no `SUMMARY.md`
+of its own (a link to one does not count) stops the demo, or the
+server, at startup.
 
 A lesson page ends with the page's own script, `app.js`, the one the
 tabs run. On a lesson it leaves the tabs alone and brings the lesson's
