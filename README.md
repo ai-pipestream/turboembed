@@ -275,7 +275,8 @@ layers (structure, topic shift, coreference, discourse) as integer
 costs and finds the cheapest segmentation by dynamic programming, so
 the same document gives the same chunks on every machine
 ([chunker-cut-identity.md](docs/chunker-cut-identity.md),
-[chunker-text-signals.md](docs/chunker-text-signals.md)). It also holds
+[chunker-text-signals.md](docs/chunker-text-signals.md),
+[chunker-size-weight.md](docs/chunker-size-weight.md)). It also holds
 the BM25 posting index.
 
 `turbo-vector-index` (`analysis/vector-index`) is an exact in-memory
@@ -511,7 +512,7 @@ crate table.
 
 The rules every change follows are in [AGENTS.md](AGENTS.md). Among
 them: no regex crate (pattern work goes through `turbo-matcher`), no
-external NLP dependencies, every Rust file under 600 lines, model
+external NLP dependencies, every Rust file at most 600 lines, model
 settings in the bundle rather than in code, and no result called working
 until it has run on the real device. Pull requests run formatting, Clippy, tree
 checks and Windows lint. CI tests the crates that own the changed files
@@ -546,7 +547,7 @@ pages below are the reference.
 | Numbers, dates and PII | [grammar.md](docs/grammar.md), [grammar-units.md](docs/grammar-units.md), [grammar-units-chinese.md](docs/grammar-units-chinese.md), [grammar-units-japanese.md](docs/grammar-units-japanese.md), [numbers.md](docs/numbers.md), [money.md](docs/money.md), [quantities.md](docs/quantities.md), [temporal.md](docs/temporal.md), [pii.md](docs/pii.md) |
 | Neural extraction and graphs | [neural-annotators.md](docs/neural-annotators.md), [namefind-dl.md](docs/namefind-dl.md), [gliner.md](docs/gliner.md), [schema-extract.md](docs/schema-extract.md), [gliner2-relations.md](docs/gliner2-relations.md), [glirel-relations.md](docs/glirel-relations.md), [relation.md](docs/relation.md), [dependency-matcher.md](docs/dependency-matcher.md), [events.md](docs/events.md), [modality.md](docs/modality.md), [entity-graph.md](docs/entity-graph.md), [entity-salience.md](docs/entity-salience.md), [discourse.md](docs/discourse.md) |
 | Classification and calibration | [dense-classifier.md](docs/dense-classifier.md), [model-routing.md](docs/model-routing.md), [calibration.md](docs/calibration.md) |
-| Chunking and retrieval | [chunker-cut-identity.md](docs/chunker-cut-identity.md), [chunker-text-signals.md](docs/chunker-text-signals.md), [keywords.md](docs/keywords.md), [turboquant.md](docs/turboquant.md), [splate.md](docs/splate.md), [quality-consumers.md](docs/quality-consumers.md) |
+| Chunking and retrieval | [chunker-cut-identity.md](docs/chunker-cut-identity.md), [chunker-text-signals.md](docs/chunker-text-signals.md), [chunker-size-weight.md](docs/chunker-size-weight.md), [keywords.md](docs/keywords.md), [turboquant.md](docs/turboquant.md), [splate.md](docs/splate.md), [quality-consumers.md](docs/quality-consumers.md) |
 | Training and evaluation | [cut-artifact-storage.md](docs/cut-artifact-storage.md), [encrypted-artifacts.md](docs/encrypted-artifacts.md), [eval-long-documents.md](docs/eval-long-documents.md), [bpe-trainer.md](docs/bpe-trainer.md), [namefinder-crf-evaluation.md](docs/namefinder-crf-evaluation.md), [lemma-case-evaluation.md](docs/lemma-case-evaluation.md) |
 | Server and demo | [integration.md](docs/integration.md), [grpc.md](docs/grpc.md), [grpc-quickstart.md](docs/grpc-quickstart.md), [kserve.md](docs/kserve.md), [kserve-lite.md](docs/kserve-lite.md), [grpc-analysis.md](docs/grpc-analysis.md), [grpc-inspect.md](docs/grpc-inspect.md), [grpc-search.md](docs/grpc-search.md), [grpc-sink.md](docs/grpc-sink.md), [grpc-catalog.md](docs/grpc-catalog.md), [grpc-training.md](docs/grpc-training.md), [grpc-vocabulary.md](docs/grpc-vocabulary.md), [http-json.md](docs/http-json.md), [demo.md](docs/demo.md) |
 | Manual | [manual/SUMMARY.md](manual/SUMMARY.md) (the lessons), [manual.md](docs/manual.md) (how lessons are written and checked) |

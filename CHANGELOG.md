@@ -949,6 +949,29 @@ In what a release holds:
 
 ### Changed
 
+- A bundle's Universal Dependencies heads read the treebank's words on
+  the server when the request runs the bundle's token split head
+  (`turbo-tagger:words`, always under `turbo-tagger:heads` and
+  `annotate-v1` on a bundle with one): `turbo-tagger:pos`,
+  `turbo-tagger:morphology`, `turbo-tagger:lemmas` and
+  `turbo-tagger:dependencies` then read `turbo:words`, each word by its
+  own form as the trainer reads a treebank, and write the word-anchored
+  layers (`turbo:pos<turbo:words>` and so on) in place of the
+  token-anchored ones, so `didn't` is tagged and parsed as `did` and
+  `n't`. A sentence that splits no token costs no second encoder read,
+  and a request without the split step reads the tokens as before. A
+  caller that ran `annotate-v1` on a bundle with a split head and read
+  `turbo:pos`, `turbo:feats`, `turbo:lemmas` or `turbo:dependencies` now
+  finds the word-anchored layer of the same id
+  (docs/grpc-analysis.md, What a Universal Dependencies head reads)
+  (#4476).
+- `AnalyzePipeline`'s `turbo:chunker` step prices a chunk's distance from
+  its target with a size weight of 1,000, one sentence boundary, at
+  every target; it was twice the target, which left the target with
+  almost no pull under a 510 token maximum and overweighted it for large
+  windows. Chunk boundaries move for most documents: chunks sit closer
+  to `target_tokens`, and there are more of them under a 510 token
+  maximum (docs/chunker-size-weight.md) (#4490).
 - With `--catalog-dir`, startup `--model bundle=`, `--config` and
   `--bundle-dir` loads are now licence gated as `LoadBundle` and a model
   named by id are: a bundle whose licence needs acceptance loads only
@@ -1062,6 +1085,16 @@ In what a release holds:
 
 ### Fixed
 
+- `FormatDocument` `conllu` no longer writes empty LEMMA, UPOS, FEATS,
+  HEAD and DEPREL columns for a graph that has a `turbo:words` layer
+  beside token-anchored tags, lemmas or dependencies (a bundle with a
+  token split head and tagging heads under `annotate-v1`). The rows are
+  the units the columns describe: the words, their own forms kept, when
+  every word is its token or a word-anchored layer fills the columns, and
+  the tokens when the words are not the tokens and only token-anchored
+  layers fill them; a token-anchored column beside word-anchored ones
+  over words that are not the tokens is refused, naming the layer and the
+  first such word (docs/grpc-inspect.md, #4476).
 - The demo's page listener, and the workbench in the server, on a
   loopback address answer only under a loopback name: a request whose
   `Host` is not `localhost` or a loopback address (any port) is
