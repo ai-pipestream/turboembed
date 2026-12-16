@@ -6,7 +6,7 @@
 
 import { Code, ConnectError } from "@connectrpc/connect";
 import { explain } from "../errors.js";
-import type { CapabilitiesResponse } from "../gen/turbo_analysis_pb.js";
+import type { CapabilitiesResponse, ProfileCapabilities } from "../gen/turbo_analysis_pb.js";
 
 const NO_ANSWER = "The server did not answer, so this lesson's calls cannot run. Start turbo-kserve and load the page again.";
 
@@ -21,6 +21,49 @@ export function down(e: unknown): string {
   }
   return `This lesson's calls cannot run: the page could not ask the server what it serves. ${explain(e).text}`;
 }
+
+/**
+ * Why the page holds every block back while the server is up and not
+ * yet ready: it is loading its models, and what it lists is not yet
+ * what it will serve. `asking` is whether the page will ask again by
+ * itself.
+ */
+export function loading(asking: boolean): string {
+  const still = "The server is still loading its models.";
+  return asking ? `${still} This page asks again every few seconds and turns the buttons on when it is ready.` : `${still} Load this page again when it is ready.`;
+}
+
+/** The steps only a loaded model's head runs: the tagger's, and the two open-schema ones. */
+const headStep = (step: string): boolean => step.startsWith("turbo-tagger:") || step === "turbo:gliner" || step === "turbo:zero-shot-relations";
+
+/** A requirement of a profile (`required_bundles`), in words, with its name. */
+function model(requirement: string): string {
+  if (requirement === "TASK_EMBED") return "an embedding model (TASK_EMBED)";
+  if (requirement.startsWith("TASK_")) return `a model with the ${requirement.slice(5).toLowerCase().replaceAll("_", " ")} task (${requirement})`;
+  if (requirement === "embed.sparse") return "an embedding model that gives learned sparse terms (embed.sparse)";
+  if (requirement === "head.any") return "a model with a task head (head.any)";
+  return `a model with the ${requirement.slice(5)} head (${requirement})`;
+}
+
+/**
+ * Which of `profile`'s required bundles no loaded model provides, as
+ * the server holds them when the profile runs. The server lists every
+ * profile it knows, whatever is loaded, so a profile that is listed is
+ * not yet one that runs. A requirement this page does not know is not
+ * held back here: the call itself answers.
+ */
+export function lacking(profile: ProfileCapabilities, served: CapabilitiesResponse): string[] {
+  const loaded = served.bundles;
+  return profile.requiredBundles.filter((r) => {
+    if (r.startsWith("TASK_")) return !loaded.some((b) => b.task === r);
+    if (r === "embed.sparse") return !loaded.some((b) => b.sparseEmbeddings === true);
+    if (r === "head.any") return !loaded.some((b) => b.headSteps.length > 0);
+    if (r.startsWith("head.")) return !loaded.some((b) => b.headSteps.includes(`turbo-tagger:${r.slice(5)}`));
+    return false;
+  });
+}
+
+const LOAD = "Install and load one in the workbench's Models tab, or start the server with --model bundle=DIR,device=cpu for such a bundle.";
 
 /** One need: its kind (`task`, `profile`, `step`, `write`) and its name. */
 export interface Need {
@@ -41,17 +84,28 @@ export function unmet(need: Need, served: CapabilitiesResponse | null, forwarded
   if (need.kind === "task") {
     const task = `TASK_${name.toUpperCase()}`;
     if (served.bundles.some((b) => b.task === task)) return "";
-    return `No model with the ${name} task is loaded. Install and load one in the workbench's Models tab, or start the server with --model bundle=DIR,device=cpu for such a bundle.`;
+    return `No model with the ${name} task is loaded. ${LOAD}`;
   }
   if (need.kind === "profile") {
-    if (served.profiles.some((p) => p.name === name)) return "";
-    return `The server has no profile named ${name}. Add it to the server's configuration file (--config) and start the server again.`;
+    const profile = served.profiles.find((p) => p.name === name);
+    if (!profile) return `The server has no profile named ${name}. Add it to the server's configuration file (--config) and start the server again.`;
+    const lacks = lacking(profile, served);
+    if (!lacks.length) return "";
+    return `The profile ${name} needs ${lacks.map(model).join(" and ")}, and none is loaded. ${LOAD}`;
   }
   if (need.kind === "step") {
-    // A step is provided by a profile, or by a loaded bundle's head.
-    const provided = served.profiles.some((p) => p.steps.includes(name)) || served.bundles.some((b) => b.headSteps.includes(name));
-    if (provided) return "";
-    return `Nothing the server serves provides the step ${name}: no profile runs it and no loaded model brings it. Load a model that does in the Models tab, or add the step to a profile.`;
+    // A loaded model's head brings the step, and `turbo-tagger:heads` is every head a model has.
+    if (served.bundles.some((b) => b.headSteps.includes(name) || (name === "turbo-tagger:heads" && b.headSteps.length > 0))) return "";
+    if (headStep(name)) return `No loaded model brings the step ${name}. ${LOAD}`;
+    // A profile that lists the step runs it once its own models are loaded.
+    const listing = served.profiles.filter((p) => p.steps.includes(name));
+    if (listing.length && !listing.some((p) => !lacking(p, served).length)) {
+      const [first] = listing;
+      return `The step ${name} runs in the profile ${first.name}, which needs ${lacking(first, served).map(model).join(" and ")}, and none is loaded. ${LOAD}`;
+    }
+    // Any other step may be one the server runs with no model, which it
+    // does not list: the page does not hold it back, and the call answers.
+    return "";
   }
   if (need.kind === "write") {
     // A lesson names the method (`IndexDocuments`) or its whole path.

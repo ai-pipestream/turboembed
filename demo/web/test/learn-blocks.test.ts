@@ -9,10 +9,10 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { ModelInferRequestSchema, type ModelInferRequest } from "../src/gen/open_inference_grpc_pb.js";
 import { CapabilitiesResponseSchema, DeviceBackend } from "../src/gen/turbo_analysis_pb.js";
 import { fieldRows, textOf, typeOf } from "../src/learn/call.js";
-import { linesOf, path, settingsOf, type Context } from "../src/learn/contract.js";
+import { each, linesOf, path, settingsOf, type Context, type Recipe } from "../src/learn/contract.js";
 import { reading, shade } from "../src/learn/figures/similarity.js";
 import { RUNS } from "../src/learn/registry.js";
-import { failure, methodOf, tripLine } from "../src/learn/run.js";
+import { failure, methodOf, once, tripLine } from "../src/learn/run.js";
 
 const attributes = [
   { name: "class", value: "turbo-block" },
@@ -173,4 +173,45 @@ test("a failed call shows its gRPC status and the server's own message", () => {
   const failed = failure(new ConnectError("model e5 is not loaded", Code.NotFound));
   assert.equal(failed.status, "NOT_FOUND: model e5 is not loaded");
   assert.ok(failed.text.length > 0);
+});
+
+test("a recipe that cannot build its request is a run that failed, not a button that stops working", async () => {
+  const recipe = { ...RUNS.embed, request: () => { throw new Error("no text to send"); } } as Recipe;
+  // The throw is the run's own rejection, where the block's one catch
+  // and its finally are: nothing escapes before them.
+  let run: Promise<unknown> = Promise.resolve();
+  let escaped = "";
+  try {
+    run = once(recipe, settingsOf([]), context(), "embed");
+  } catch (e) {
+    escaped = String(e);
+  }
+  assert.equal(escaped, "", "the throw left the run before its catch");
+  await assert.rejects(run, /no text to send/);
+  const failed = failure(new Error("no text to send"));
+  assert.equal(failed.status, "", "nothing was sent, so there is no gRPC status");
+  assert.equal(failed.text, "This block could not make its call, and nothing was sent: no text to send");
+});
+
+test("a recorded answer is decoded with no call made", async () => {
+  const called: string[] = [];
+  const recipe = { ...RUNS.embed, call: async () => { called.push("call"); throw new Error("called"); } } as Recipe;
+  const source = { kind: "recorded" as const, bytes: async (name: string) => { called.push(name); return new Uint8Array(); } };
+  const { request, reply } = await once(recipe, settingsOf([{ name: "data-set-text", value: "one" }, { name: "data-set-model", value: "m" }]), context({ source }), "embed");
+  assert.deepEqual(called, ["embed"]);
+  assert.equal((request as ModelInferRequest).modelName, "m");
+  assert.equal(reply.$typeName, "inference.ModelInferResponse");
+});
+
+test("one block that cannot be set up does not take the later blocks with it", async () => {
+  const up: string[] = [];
+  const down: string[] = [];
+  const bring = async (name: string): Promise<void> => {
+    if (name === "b") throw new Error("its figure threw");
+    if (name === "c") throw "a string";
+    up.push(name);
+  };
+  await each(["a", "b", "c", "d"], bring, (name, why) => down.push(`${name}: ${why}`));
+  assert.deepEqual(up, ["a", "d"]);
+  assert.deepEqual(down, ["b: its figure threw", "c: a string"]);
 });

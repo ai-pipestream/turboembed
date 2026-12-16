@@ -79,6 +79,21 @@ A lesson with unmet needs stays readable. Its page lists each need with
 its kind and name, so the page's script can compare them with what the
 server reports and switch off the buttons that cannot work.
 
+The server lists every profile it knows, whatever is loaded, so the
+page holds a need against the models that are loaded:
+
+| Need | Met when |
+|---|---|
+| `task NAME` | A loaded model answers the task |
+| `profile NAME` | The server lists the profile and a loaded model provides each of the profile's required bundles: `TASK_EMBED`, `embed.sparse` (a model that gives learned sparse terms), `head.any` (a model with some task head), or one `head.*` |
+| `step NAME`, a model's head step | A loaded model lists the step in its head steps. `turbo-tagger:heads` is met by any model with a head |
+| `step NAME`, listed by a profile | One profile that lists it has its required bundles loaded |
+| `step NAME`, any other | Not held back. The server runs some steps with no model, such as `turbo-keywords:yake`, and does not list them, so the page cannot tell one from a step that does not exist. The call answers |
+| `write NAME` | The server answers the method and the workbench forwards it |
+
+Name the need that a loaded model decides. For a parsing lesson that is
+`step turbo-tagger:dependencies`, not a step of the default pipeline.
+
 GitHub reads the header as YAML. A value that YAML would read as
 structure (one that holds `: ` or starts with a quote or a bracket) is
 refused, so the table GitHub shows is always the header the renderer
@@ -220,7 +235,10 @@ it does three things.
 2. **It holds the lesson's `needs` against the server.** A need that is
    not met gets its reason and what provides it, next to the need. The
    lesson stays readable. Its Run buttons are off, each with the first
-   reason.
+   reason. A server that is up and still loading its models is not read
+   as one that lacks them: the page says it is loading, asks again
+   every two seconds, and turns the buttons on when the server is
+   ready.
 3. **It brings each block to life.** A `turbo run` block gets its
    settings in boxes the reader may change, a Run button, a Stop button
    while the call is open, the time the round trip took as the browser
@@ -301,8 +319,14 @@ which is how a page with no server behind it will show the same block.
 
 - The numbers are on the page as text. A figure that is a picture has
   the same numbers as a table.
-- Every mark a reader can point at is reached with Tab and has a text
-  reading. A matrix cell reads "Text 1 and text 2: cosine 0.712".
+- Every mark a reader can point at has a text reading. A matrix cell
+  reads "Text 1 and text 2: cosine 0.712". In a drawing, each mark is
+  reached with Tab. A table is one stop, its scroll box, and a screen
+  reader walks its cells with its own table keys.
+- A block that throws while it is set up says so in its own place, and
+  the blocks after it still come up. A recipe that throws while it
+  builds its request fails that run, with no gRPC status because nothing
+  was sent, and the Run button works again.
 - Nothing scrolls the page sideways at a phone's width. A wide figure
   scrolls inside its own box (`turbo-scroll`).
 - A time on the page says who measured it. The run block's time is the

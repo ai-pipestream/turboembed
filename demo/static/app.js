@@ -4213,13 +4213,13 @@ var LayerErrorKind = /* @__PURE__ */ ((LayerErrorKind2) => {
 
 // demo/web/src/tabs/analyze-models.ts
 function analyzeModels(served2, required) {
-  return served2.filter((model2) => {
-    if (model2.task === "TASK_OPEN_SPAN") return true;
-    if (model2.task !== "TASK_EMBED") return false;
-    if (!required.includes("TASK_EMBED")) return !!(model2.vocabulary?.stopwords || model2.vocabulary?.glossary);
-    if (required.includes("head.any") && !model2.headSteps.length) return false;
-    return !required.includes("embed.sparse") || model2.sparseEmbeddings !== false;
-  }).map((model2) => model2.name);
+  return served2.filter((model3) => {
+    if (model3.task === "TASK_OPEN_SPAN") return true;
+    if (model3.task !== "TASK_EMBED") return false;
+    if (!required.includes("TASK_EMBED")) return !!(model3.vocabulary?.stopwords || model3.vocabulary?.glossary);
+    if (required.includes("head.any") && !model3.headSteps.length) return false;
+    return !required.includes("embed.sparse") || model3.sparseEmbeddings !== false;
+  }).map((model3) => model3.name);
 }
 
 // demo/web/src/gen/turbo_search_projection_pb.ts
@@ -4489,11 +4489,11 @@ var checked = () => Array.from($("ensemble-members").querySelectorAll("input:che
 function checkpoints(models3) {
   const unique = /* @__PURE__ */ new Map();
   const accelerated = (m) => Number((m.execution?.parts?.encoder?.backend ?? m.execution?.backend ?? 0 /* UNSPECIFIED */) > 1 /* CPU */);
-  for (const model2 of models3.filter((m) => m.task === "TASK_OPEN_SPAN")) {
-    const hash = model2.checkpointSha256;
+  for (const model3 of models3.filter((m) => m.task === "TASK_OPEN_SPAN")) {
+    const hash = model3.checkpointSha256;
     if (!hash) continue;
     const previous = unique.get(hash);
-    if (!previous || accelerated(model2) > accelerated(previous) || accelerated(model2) === accelerated(previous) && model2.contextLimit > previous.contextLimit) unique.set(hash, model2);
+    if (!previous || accelerated(model3) > accelerated(previous) || accelerated(model3) === accelerated(previous) && model3.contextLimit > previous.contextLimit) unique.set(hash, model3);
   }
   return [...unique.values()];
 }
@@ -7824,8 +7824,8 @@ async function run() {
   say(note5, "Analyzing\u2026", "busy");
   try {
     if (!document.getElementById("analyze-text").value.trim()) throw new Error("Enter a document first.");
-    const model2 = select("analyze-model").value;
-    const open2 = openSpanModels.has(model2);
+    const model3 = select("analyze-model").value;
+    const open2 = openSpanModels.has(model3);
     const relationModel = open2 && relationModels.size ? select("analyze-relation-model").value : "";
     const labels = $("analyze-labels").value.split(",").map((label) => label.trim()).filter(Boolean);
     const relationLabels = $("analyze-relation-labels").value.split(",").map((label) => label.trim()).filter(Boolean);
@@ -7853,7 +7853,7 @@ async function run() {
       docId: "page",
       text: document.getElementById("analyze-text").value,
       profile: open2 ? "" : select("analyze-profile").value,
-      model: model2,
+      model: model3,
       relationModel,
       offsets: 1 /* UTF16 */,
       steps: pipelineSteps,
@@ -8056,9 +8056,9 @@ function init2() {
     groups();
   });
   $("ensemble-enable").addEventListener("change", () => {
-    const model2 = select("analyze-model");
-    if ($("ensemble-enable").checked && !openSpanModels.has(model2.value)) {
-      model2.value = checkpoints(served)[0]?.name ?? "";
+    const model3 = select("analyze-model");
+    if ($("ensemble-enable").checked && !openSpanModels.has(model3.value)) {
+      model3.value = checkpoints(served)[0]?.name ?? "";
     }
     groups();
   });
@@ -9343,11 +9343,11 @@ function show(r) {
   );
   const relationLayer = r.layers.find((l) => l.id === "turbo:relations" && l.status === 1 /* OK */ && indexesEntities(l, layer));
   const provenance2 = relationLayer && r.provenance.find((p) => p.layer === relationLayer.id && p.instance === relationLayer.instance);
-  const model2 = provenance2 && r.models.find((m) => m.modelRef === provenance2.modelRef);
+  const model3 = provenance2 && r.models.find((m) => m.modelRef === provenance2.modelRef);
   const votes = comparison(r);
   box3().replaceChildren(
     el("p", { class: "muted", text: `${count(all.entities.length, "entity", "entities")} from ${count(mentions.length, "mention")} in ${nameOf(layer)}${edgesAll.length ? `, ${count(edgesAll.length, "relation")}` : relationLayer ? ", 0 relations" : "; no relation layer indexes it, so there are no arrows (a relation model adds them)"}.${all.entities.length > MOST ? ` The ${MOST} most mentioned are drawn.` : ""}` }),
-    ...model2?.bundle ? [el("p", { id: "entities-relation-model", class: "muted", text: `Relation model: ${model2.bundle.id}${model2.execution?.device ? " \xB7 " + model2.execution.device + " encoder" : ""}` })] : [],
+    ...model3?.bundle ? [el("p", { id: "entities-relation-model", class: "muted", text: `Relation model: ${model3.bundle.id}${model3.execution?.device ? " \xB7 " + model3.execution.device + " encoder" : ""}` })] : [],
     el("h3", { text: "Entity constellation" }),
     el("div", { class: "figure" }, constellation(seen2, info, light, onLight), legend2),
     ...votes ? [votes] : [],
@@ -10817,7 +10817,7 @@ function show2(r, text) {
   const cosines = new Map((r.projection?.points ?? []).map((q) => [q.item, q.adjacentCosine]));
   const parts = [];
   if (chunks.some((c) => !c.empty)) {
-    const model2 = r.projection?.model;
+    const model3 = r.projection?.model;
     const toQuery = spot ? chunks.map((c) => c.empty ? void 0 : spot.byItem.get(c.item)) : [];
     const close = nearest(toQuery, Math.min(CLOSEST, Math.max(1, Math.floor(toQuery.filter((c) => c !== void 0).length / 2))));
     const reader = chunkText(
@@ -10833,7 +10833,7 @@ function show2(r, text) {
     follow(reader, link2);
     parts.push(
       el("h3", { text: "Meaning map" }),
-      el("p", { class: "muted", text: `Each dot is one chunk's vector from ${model2 ? `${model2.id}@${model2.revision}` : "the graph"}, placed by its two main directions of meaning. The line follows reading order: a document that wanders draws a long trail, and one that stays on a topic stays in one place.` }),
+      el("p", { class: "muted", text: `Each dot is one chunk's vector from ${model3 ? `${model3.id}@${model3.revision}` : "the graph"}, placed by its two main directions of meaning. The line follows reading order: a document that wanders draws a long trail, and one that stays on a topic stays in one place.` }),
       el("div", { class: "map-and-text" }, meaningMap({ units, chunks, variance: r.projection?.explainedVariance ?? [], terms: (i) => named2[i], toNext: (i) => cosines.get(chunks[i].item), text, third: r.projection?.pcaDims === 3, spot: spot ? { text: spot.text, x: spot.x, y: spot.y, cosine: (i) => toQuery[i] } : void 0 }, link2), el("div", {}, el("h4", { text: "The text, by chunk" }), reader))
     );
     if (spot && close.length) {
@@ -11223,8 +11223,8 @@ async function createIndex(ev) {
   const note5 = $("search-create-note");
   const name = input("search-create-name").value.trim();
   const bundle = caps?.bundles.find((b) => b.name === select2("search-create-bundle").value);
-  const model2 = bundle?.model;
-  if (!name || !bundle || !model2) {
+  const model3 = bundle?.model;
+  if (!name || !bundle || !model3) {
     say(note5, "Name the index and pick an embedding bundle.", "error");
     return;
   }
@@ -11233,7 +11233,7 @@ async function createIndex(ev) {
       await search.createIndex({
         spec: {
           indexName: name,
-          space: { model: { id: model2.id, revision: model2.revision, sha256: model2.sha256 }, dim: bundle.widths[0] ?? 0, normalization: 1 /* UNIT */ },
+          space: { model: { id: model3.id, revision: model3.revision, sha256: model3.sha256 }, dim: bundle.widths[0] ?? 0, normalization: 1 /* UNIT */ },
           metric: 0 /* COSINE */,
           storage: 0 /* FLAT_F32 */,
           embedBundle: bundle.name,
@@ -11410,46 +11410,46 @@ function role(bundle, r) {
   const b = caps2?.bundles.find((x) => x.name === bundle);
   return b?.roles.includes(r) ? { prompt_role: param2({ case: "stringParam", value: r }) } : {};
 }
-async function embed(model2, query, passages) {
+async function embed(model3, query, passages) {
   const out = $("sem-sim");
-  const q = await inference.modelInfer({ modelName: model2, parameters: role(model2, "PROMPT_QUERY"), inputs: [texts("texts", [query])] });
-  const p = await inference.modelInfer({ modelName: model2, parameters: role(model2, "PROMPT_DOCUMENT"), inputs: [texts("texts", passages)] });
+  const q = await inference.modelInfer({ modelName: model3, parameters: role(model3, "PROMPT_QUERY"), inputs: [texts("texts", [query])] });
+  const p = await inference.modelInfer({ modelName: model3, parameters: role(model3, "PROMPT_DOCUMENT"), inputs: [texts("texts", passages)] });
   const qv = vectorsOf(q)[0];
   const pv = vectorsOf(p);
   const sim = matrix(pv);
   const k = Math.max(1, parseInt(input("sem-k").value, 10) || 3);
   const near = pv.map((v, i) => ({ i, s: cosine(qv, v) })).sort((a, b) => b.s - a.s);
   out.replaceChildren(
-    el("h3", { text: `Nearest neighbours (${model2})` }),
+    el("h3", { text: `Nearest neighbours (${model3})` }),
     table(["rank", "passage", "cosine"], near.slice(0, k).map((n2, r) => [String(r + 1), el("span", { class: "quote", title: passages[n2.i], text: `#${n2.i + 1} ${short(passages[n2.i], 60)}` }), n2.s.toFixed(4)])),
-    take(`Nearest neighbours ${model2}`, () => [["rank", "passage number", "passage", "cosine"], ...near.slice(0, k).map((n2, r) => [String(r + 1), String(n2.i + 1), passages[n2.i], n2.s.toFixed(6)])]),
+    take(`Nearest neighbours ${model3}`, () => [["rank", "passage number", "passage", "cosine"], ...near.slice(0, k).map((n2, r) => [String(r + 1), String(n2.i + 1), passages[n2.i], n2.s.toFixed(6)])]),
     el("h3", { text: "Passage similarity" }),
-    simTable(passages.map((t) => ({ short: short(t, 22), full: t })), sim, `Passage similarity ${model2}`)
+    simTable(passages.map((t) => ({ short: short(t, 22), full: t })), sim, `Passage similarity ${model3}`)
   );
 }
-async function rerank(model2, query, passages) {
-  const meta = await inference.modelMetadata({ name: model2 });
+async function rerank(model3, query, passages) {
+  const meta = await inference.modelMetadata({ name: model3 });
   const limits = ["model_info.max_batch", "session_info.max_batch"].map((k) => parseInt(meta.properties[k] ?? "", 10)).filter((n2) => n2 > 0);
   const batch = limits.length ? Math.min(...limits) : passages.length;
   const logits = [];
   for (let at = 0; at < passages.length; at += batch) {
     const part2 = passages.slice(at, at + batch);
-    const r = await inference.modelInfer({ modelName: model2, inputs: [texts("query", [query]), texts("passages", part2)] });
+    const r = await inference.modelInfer({ modelName: model3, inputs: [texts("query", [query]), texts("passages", part2)] });
     const { dv } = output(r, "scores");
     part2.forEach((_, i) => logits.push(dv.getFloat32(i * 4, true)));
   }
   const scored = logits.map((s2, i) => ({ i, s: s2 })).sort((a, b) => b.s - a.s);
   $("sem-rerank-out").replaceChildren(
-    el("h3", { text: `Reranked (${model2})` }),
+    el("h3", { text: `Reranked (${model3})` }),
     el("p", { class: "muted", text: "Relevance logits from the cross-encoder, one per (query, passage) pair; higher is more relevant." }),
     table(["rank", "passage", "logit", "sigmoid"], scored.map((x, r) => [String(r + 1), el("span", { class: "quote", title: passages[x.i], text: `#${x.i + 1} ${short(passages[x.i], 60)}` }), x.s.toFixed(4), (1 / (1 + Math.exp(-x.s))).toFixed(4)])),
-    take(`Reranked ${model2}`, () => [["rank", "passage number", "passage", "logit", "sigmoid"], ...scored.map((x, r) => [String(r + 1), String(x.i + 1), passages[x.i], x.s.toFixed(6), (1 / (1 + Math.exp(-x.s))).toFixed(6)])])
+    take(`Reranked ${model3}`, () => [["rank", "passage number", "passage", "logit", "sigmoid"], ...scored.map((x, r) => [String(r + 1), String(x.i + 1), passages[x.i], x.s.toFixed(6), (1 / (1 + Math.exp(-x.s))).toFixed(6)])])
   );
 }
-async function answer2(model2, question, context) {
+async function answer2(model3, question, context) {
   const topK = Math.max(1, parseInt(input("sem-topk").value, 10) || 3);
   const r = await inference.modelInfer({
-    modelName: model2,
+    modelName: model3,
     parameters: { top_k: param2({ case: "int64Param", value: BigInt(topK) }) },
     inputs: [texts("question", [question]), texts("context", [context])]
   });
@@ -11467,7 +11467,7 @@ async function answer2(model2, question, context) {
   const abstained = p.abstained?.parameterChoice.case === "boolParam" && p.abstained.parameterChoice.value;
   const nullP = p.null_probability?.parameterChoice.case === "doubleParam" ? p.null_probability.parameterChoice.value : NaN;
   $("sem-qa-out").replaceChildren(
-    el("h3", { text: `Answers (${model2})` }),
+    el("h3", { text: `Answers (${model3})` }),
     el("p", { class: abstained ? "error" : "muted", text: `${abstained ? "The model abstains: no answer clears the null score." : "Spans in the passages, as UTF-8 byte offsets."}${Number.isNaN(nullP) ? "" : ` No-answer probability ${nullP.toFixed(4)}.`}` }),
     rows2.length ? table(["#", "answer", "bytes", "score", "probability"], rows2) : el("p", { class: "muted", text: "No span." })
   );
@@ -12214,6 +12214,15 @@ function settingsOf(attributes, over = {}) {
   for (const [key3, values] of Object.entries(over)) all.set(key3, values);
   return { one: (key3) => all.get(key3)?.[0], all: (key3) => all.get(key3) ?? [] };
 }
+async function each(items, bring, broken2) {
+  for (const item of items) {
+    try {
+      await bring(item);
+    } catch (e) {
+      broken2(item, e instanceof Error ? e.message : String(e));
+    }
+  }
+}
 
 // demo/web/src/learn/devices.ts
 var BACKEND = {
@@ -12264,22 +12273,53 @@ function down(e) {
   }
   return `This lesson's calls cannot run: the page could not ask the server what it serves. ${explain(e).text}`;
 }
+function loading(asking) {
+  const still = "The server is still loading its models.";
+  return asking ? `${still} This page asks again every few seconds and turns the buttons on when it is ready.` : `${still} Load this page again when it is ready.`;
+}
+var headStep = (step) => step.startsWith("turbo-tagger:") || step === "turbo:gliner" || step === "turbo:zero-shot-relations";
+function model(requirement) {
+  if (requirement === "TASK_EMBED") return "an embedding model (TASK_EMBED)";
+  if (requirement.startsWith("TASK_")) return `a model with the ${requirement.slice(5).toLowerCase().replaceAll("_", " ")} task (${requirement})`;
+  if (requirement === "embed.sparse") return "an embedding model that gives learned sparse terms (embed.sparse)";
+  if (requirement === "head.any") return "a model with a task head (head.any)";
+  return `a model with the ${requirement.slice(5)} head (${requirement})`;
+}
+function lacking(profile, served2) {
+  const loaded = served2.bundles;
+  return profile.requiredBundles.filter((r) => {
+    if (r.startsWith("TASK_")) return !loaded.some((b) => b.task === r);
+    if (r === "embed.sparse") return !loaded.some((b) => b.sparseEmbeddings === true);
+    if (r === "head.any") return !loaded.some((b) => b.headSteps.length > 0);
+    if (r.startsWith("head.")) return !loaded.some((b) => b.headSteps.includes(`turbo-tagger:${r.slice(5)}`));
+    return false;
+  });
+}
+var LOAD = "Install and load one in the workbench's Models tab, or start the server with --model bundle=DIR,device=cpu for such a bundle.";
 function unmet(need, served2, forwarded, down2 = NO_ANSWER) {
   if (!served2) return down2;
   const name = need.name;
   if (need.kind === "task") {
     const task = `TASK_${name.toUpperCase()}`;
     if (served2.bundles.some((b) => b.task === task)) return "";
-    return `No model with the ${name} task is loaded. Install and load one in the workbench's Models tab, or start the server with --model bundle=DIR,device=cpu for such a bundle.`;
+    return `No model with the ${name} task is loaded. ${LOAD}`;
   }
   if (need.kind === "profile") {
-    if (served2.profiles.some((p) => p.name === name)) return "";
-    return `The server has no profile named ${name}. Add it to the server's configuration file (--config) and start the server again.`;
+    const profile = served2.profiles.find((p) => p.name === name);
+    if (!profile) return `The server has no profile named ${name}. Add it to the server's configuration file (--config) and start the server again.`;
+    const lacks = lacking(profile, served2);
+    if (!lacks.length) return "";
+    return `The profile ${name} needs ${lacks.map(model).join(" and ")}, and none is loaded. ${LOAD}`;
   }
   if (need.kind === "step") {
-    const provided = served2.profiles.some((p) => p.steps.includes(name)) || served2.bundles.some((b) => b.headSteps.includes(name));
-    if (provided) return "";
-    return `Nothing the server serves provides the step ${name}: no profile runs it and no loaded model brings it. Load a model that does in the Models tab, or add the step to a profile.`;
+    if (served2.bundles.some((b) => b.headSteps.includes(name) || name === "turbo-tagger:heads" && b.headSteps.length > 0)) return "";
+    if (headStep(name)) return `No loaded model brings the step ${name}. ${LOAD}`;
+    const listing = served2.profiles.filter((p) => p.steps.includes(name));
+    if (listing.length && !listing.some((p) => !lacking(p, served2).length)) {
+      const [first] = listing;
+      return `The step ${name} runs in the profile ${first.name}, which needs ${lacking(first, served2).map(model).join(" and ")}, and none is loaded. ${LOAD}`;
+    }
+    return "";
   }
   if (need.kind === "write") {
     const whole = name.replace(/^\//, "");
@@ -12338,7 +12378,7 @@ function similarity(box6, texts2, vectors) {
 function models2(served2) {
   return (served2?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
 }
-function model(settings, ctx) {
+function model2(settings, ctx) {
   return settings.one("model") ?? models2(ctx.served)[0] ?? "";
 }
 var embed2 = recipe({
@@ -12359,7 +12399,7 @@ var embed2 = recipe({
     const encoder = new TextEncoder();
     const texts2 = settings.all("text");
     return create(ModelInferRequestSchema, {
-      modelName: model(settings, ctx),
+      modelName: model2(settings, ctx),
       inputs: [{ name: "texts", datatype: "BYTES", shape: [BigInt(texts2.length)], contents: { bytesContents: texts2.map((t) => encoder.encode(t)) } }]
     });
   },
@@ -12475,12 +12515,19 @@ function callPanel(method, request) {
 
 // demo/web/src/learn/run.ts
 function failure2(e) {
+  if (!(e instanceof ConnectError)) return { status: "", text: `This block could not make its call, and nothing was sent: ${e instanceof Error ? e.message : String(e)}` };
   const c = ConnectError.from(e);
   return { status: `${codeName(c.code).toUpperCase()}: ${c.rawMessage}`, text: explain(e).text };
 }
 function tripLine(ms) {
   const took = Math.round(ms) < 1e3 ? `${Math.max(1, Math.round(ms))} ms` : elapsed(ms);
   return `Answered in ${took}, measured in this browser: the round trip through the workbench.`;
+}
+async function once(recipe2, settings, ctx, name) {
+  const request = recipe2.request(settings, ctx);
+  const source = ctx.source;
+  const reply = source.kind === "live" ? await recipe2.call(request, ctx) : fromBinary(recipe2.method.output, await source.bytes(name));
+  return { request, reply };
 }
 function mount(block, recipe2, page2) {
   const chosen = {};
@@ -12543,7 +12590,6 @@ function mount(block, recipe2, page2) {
     const mine = new AbortController();
     running3 = mine;
     const ctx = context(mine.signal);
-    const request = recipe2.request(settings(), ctx);
     run4.disabled = true;
     stop6.hidden = false;
     block.setAttribute("aria-busy", "true");
@@ -12552,11 +12598,10 @@ function mount(block, recipe2, page2) {
     status3.textContent = "Running";
     status3.className = "turbo-status";
     try {
-      const source = ctx.source;
-      const reply = source.kind === "live" ? await recipe2.call(request, ctx) : fromBinary(recipe2.method.output, await source.bytes(block.dataset.turboName ?? ""));
+      const { request, reply } = await once(recipe2, settings(), ctx, block.dataset.turboName ?? "");
       const ms = performance.now() - t0;
       recipe2.draw(answer3, reply, request, ctx);
-      status3.textContent = source.kind === "live" ? tripLine(ms) : "A recorded answer: nothing was sent.";
+      status3.textContent = ctx.source.kind === "live" ? tripLine(ms) : "A recorded answer: nothing was sent.";
     } catch (e) {
       if (cancelled(e) || mine.signal.aborted) {
         status3.textContent = "Stopped.";
@@ -12564,7 +12609,7 @@ function mount(block, recipe2, page2) {
         const failed2 = failure2(e);
         status3.textContent = failed2.text;
         status3.className = "turbo-status turbo-error";
-        answer3.replaceChildren(el("p", { class: "turbo-error" }, "The call failed with ", el("code", { text: failed2.status })));
+        answer3.replaceChildren(failed2.status ? el("p", { class: "turbo-error" }, "The call failed with ", el("code", { text: failed2.status })) : "");
       }
     } finally {
       clearInterval(tick);
@@ -12609,17 +12654,30 @@ function hardware(served2) {
     el("ul", {}, lines.map((line) => el("li", { text: line })))
   );
 }
-async function start() {
+var AGAIN_MS = 2e3;
+var TRIES = 150;
+function broken(block, why) {
+  block.querySelector(":scope > .turbo-live")?.remove();
+  const note5 = el("div", { class: "turbo-live" }, el("p", { class: "turbo-error", text: `This block could not be set up: ${why}` }));
+  const fallback = block.querySelector(".turbo-fallback");
+  if (fallback) fallback.after(note5);
+  else block.prepend(note5);
+  block.dataset.turboLive = "off";
+}
+async function start(asks = 0) {
   const blocks2 = [...document.querySelectorAll("figure.turbo-block")];
   const asked = needs2();
   if (!blocks2.length && !asked.length) return;
-  const [capabilities2, described] = await Promise.all([
+  const [capabilities2, described, ready] = await Promise.all([
     ask2((signal) => analysis.capabilities({}, { signal })),
-    ask2((signal) => demo.describe({}, { signal }))
+    ask2((signal) => demo.describe({}, { signal })),
+    ask2((signal) => inference.serverReady({}, { signal }))
   ]);
   const served2 = capabilities2.answer;
   const forwarded = described.answer ? described.answer.forwardedWrites : null;
-  const silent = served2 ? "" : down(capabilities2.failed);
+  const loading2 = Boolean(served2 && ready.answer && !ready.answer.ready);
+  const patient = loading2 && asks < TRIES;
+  const silent = !served2 ? down(capabilities2.failed) : loading2 ? loading(patient) : "";
   const unmet2 = silent ? [silent] : missing(asked.map((a) => a.need), served2, forwarded);
   const reasons = [];
   for (const { need, item } of asked) {
@@ -12636,25 +12694,29 @@ async function start() {
     el(
       "div",
       { class: "lesson-server", role: "status" },
-      served2 ? hardware(served2) : el("p", { class: "lesson-down", text: silent }),
+      silent ? el("p", { class: loading2 ? "lesson-down lesson-loading" : "lesson-down", text: silent }) : null,
+      served2 ? hardware(served2) : null,
       reasons.length ? el("ul", { class: "lesson-missing" }, reasons) : null
     )
   );
   const context = { clients: rpc_exports, served: served2, forwarded, source: { kind: "live" } };
   const page2 = { context, unmet: unmet2 };
-  for (const block of blocks2) {
+  const bring = async (block) => {
     const [kind, name] = [block.dataset.turboKind ?? "", block.dataset.turboName ?? ""];
     const recipe2 = kind === "run" ? RUNS[name] : void 0;
     const figure2 = kind === "figure" ? FIGURES[name] : void 0;
     if (recipe2) {
       mount(block, recipe2, page2);
-    } else if (figure2) {
+    } else if (figure2 && !silent) {
+      block.querySelector(":scope > .turbo-live")?.remove();
       const box6 = el("div", { class: "turbo-live" });
       block.prepend(box6);
       block.dataset.turboLive = "on";
       await figure2(box6, settingsOf(block.attributes), { ...context, signal: new AbortController().signal });
     }
-  }
+  };
+  await each(blocks2, bring, broken);
+  if (patient) setTimeout(() => void start(asks + 1), AGAIN_MS);
 }
 
 // demo/web/src/main.ts

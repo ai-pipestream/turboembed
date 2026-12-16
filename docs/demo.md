@@ -539,7 +539,8 @@ live blocks to life:
 
 | On the page | What the script does |
 |---|---|
-| The lesson's needs | Compares them with `Capabilities` and `DemoService/Describe`. A need that is not met says why and what provides it |
+| The lesson's needs | Compares them with `Capabilities` and `DemoService/Describe`. A need that is not met says why and what provides it. A profile is held against the models its required bundles name, since the server lists every profile whatever is loaded |
+| A server still loading | Reads `ServerReady`. While the server is up and not ready the page says so, asks again every two seconds, and turns the buttons on when it is |
 | The hardware line | Lists the devices the server found, and opens to say which backends found none, failed their probe, or are not in this build |
 | A `turbo run` block | The block's texts in a box the reader may change, Run, Stop while the call is open, the browser's round trip time, the drawn answer, and "Show the call" with the method and the request's fields |
 
@@ -1134,8 +1135,12 @@ the request's fields and follows the reader's own text and model, and
 Ctrl+Enter runs from the box. Stop ends a call held open and the block
 runs again. With scripts off the lesson shows its block's fallback.
 A folder of lessons of the test's own (`--manual-dir`) has a lesson
-the server cannot run: each need that is not met says why, and the
-button is off with the first reason. A workbench with a token says so
+the server cannot run: each need that is not met says why, a profile
+whose model is not loaded among them, a step the server runs with no
+model is not held back, and the button is off with the first reason. A
+lesson opened while the server loads waits and turns on by itself; that
+test holds back the server's ready answer, the one answer the run
+replaces. A workbench with a token says so
 on a lesson opened by its address, the token entered in the workbench
 goes with the reader, a failed call shows its gRPC status, and a
 lesson loaded with the server gone says that.
