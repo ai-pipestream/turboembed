@@ -170,7 +170,7 @@ pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
                 | "cada" | "decada" | "decadas" | "década" | "décadas" | "de\u{0301}cada" | "de\u{0301}cadas" | "decenio" | "decenios"
                 | "desde" | "despues" | "después" | "dia" | "diariamente" | "dias" | "dom" | "domingo" | "domingos" | "día" | "días" | "escolar"
                 | "esta" | "estas" | "este" | "estos"
-                | "finde" | "findes" | "fiscal" | "habil" | "hábil" | "ha\u{0301}bil" | "hasta" | "hora" | "horas" | "hoy" | "hra" | "hras" | "invierno"
+                | "finde" | "findes" | "fiscal" | "habil" | "hábil" | "ha\u{0301}bil" | "halloween" | "hasta" | "hora" | "horas" | "hoy" | "hra" | "hras" | "invierno"
                 | "jue" | "jueves" | "lun" | "lunes" | "madrugada" | "madrugadas" | "martes"
                 | "mañana" | "mañanas" | "medianoche" | "mediodia" | "mediodía" | "mensual" | "mensuales" | "mensualmente" | "mes" | "meses" | "mie" | "mier"
                 | "miercoles" | "minuto" | "minutos" | "miércoles" | "navidad" | "noche" | "nochebuena" | "noches"

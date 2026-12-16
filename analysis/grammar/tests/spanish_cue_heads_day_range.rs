@@ -1,0 +1,91 @@
+//! Spanish cue-table heads before `a partir de <dia> hasta <dia>` keep
+//! their duration beside the whole range, as `mas de` and `menos de` do,
+//! and before `despues de` / `antes de` the duration stays beside the day
+//! range the tail reads on its own. Bare lengths still bind as one range.
+//! Holds in both document and query grammars.
+
+use turbo_analysis::{Layer, ViewId};
+use turbo_analysis_layers::DateTime;
+use turbo_grammar::TimeAnnotator;
+
+fn check_both(text: &str, expected: &[(&str, &str)]) {
+    for annotator in [TimeAnnotator::spanish(), TimeAnnotator::spanish_for_queries()] {
+        let times = annotator.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+        assert_eq!(times.check(), Ok(()), "{text}");
+        let rows = times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).timex)).collect::<Vec<_>>();
+        assert_eq!(rows, expected, "{text}");
+    }
+}
+
+const RANGE: &str = "(2026-07-13,2026-07-17,P4D)";
+
+#[test]
+fn cue_heads_before_an_a_partir_day_range_keep_the_duration_beside_it() {
+    let range = "a partir del lunes hasta el viernes";
+    for (text, duration) in [
+        ("al menos 3 días a partir del lunes hasta el viernes", "3 días"),
+        ("por lo menos 3 días a partir del lunes hasta el viernes", "3 días"),
+        ("como mínimo 3 días a partir del lunes hasta el viernes", "3 días"),
+        ("como máximo 3 días a partir del lunes hasta el viernes", "3 días"),
+        ("mínimo de 3 días a partir del lunes hasta el viernes", "3 días"),
+        ("máximo de 3 días a partir del lunes hasta el viernes", "3 días"),
+        ("un mínimo de 3 días a partir del lunes hasta el viernes", "3 días"),
+        ("un máximo de 3 días a partir del lunes hasta el viernes", "3 días"),
+        ("no menos 3 días a partir del lunes hasta el viernes", "3 días"),
+        ("AL MENOS 3 DÍAS A PARTIR DEL LUNES HASTA EL VIERNES", "3 DÍAS"),
+    ] {
+        let range = if text.starts_with("AL MENOS") { "A PARTIR DEL LUNES HASTA EL VIERNES" } else { range };
+        check_both(text, &[(duration, "P3D"), (range, RANGE)]);
+    }
+}
+
+#[test]
+fn heads_before_a_despues_or_antes_tail_keep_the_duration_beside_the_day_range() {
+    for (text, duration, range) in [
+        ("más de 3 días después del lunes hasta el viernes", "más de 3 días", "después del lunes hasta el viernes"),
+        ("menos de 3 días después del lunes hasta el viernes", "menos de 3 días", "después del lunes hasta el viernes"),
+        ("al menos 3 días después del lunes hasta el viernes", "3 días", "después del lunes hasta el viernes"),
+        ("por lo menos 3 días después del lunes hasta el viernes", "3 días", "después del lunes hasta el viernes"),
+        ("como máximo 3 días después del lunes hasta el viernes", "3 días", "después del lunes hasta el viernes"),
+        ("menos de 3 días antes del lunes hasta el viernes", "menos de 3 días", "antes del lunes hasta el viernes"),
+        ("más de 3 días antes del lunes hasta el viernes", "más de 3 días", "antes del lunes hasta el viernes"),
+        ("al menos 3 días antes del lunes hasta el viernes", "3 días", "antes del lunes hasta el viernes"),
+    ] {
+        check_both(text, &[(duration, "P3D"), (range, RANGE)]);
+    }
+}
+
+#[test]
+fn bare_lengths_and_non_range_tails_still_bind_as_one_move() {
+    for (text, mention, timex) in [
+        (
+            "3 días a partir del lunes hasta el viernes",
+            "3 días a partir del lunes hasta el viernes",
+            "(2026-07-16,2026-07-17,P1D)",
+        ),
+        (
+            "3 días después del lunes hasta el viernes",
+            "3 días después del lunes hasta el viernes",
+            "(2026-07-16,2026-07-17,P1D)",
+        ),
+        (
+            "3 días antes del lunes hasta el viernes",
+            "3 días antes del lunes hasta el viernes",
+            "(2026-07-17,2026-07-17,P0D)",
+        ),
+        ("al menos 3 días a partir de hoy a la venta", "al menos 3 días a partir de hoy", "2026-07-17"),
+        ("por lo menos 3 días después de hoy", "por lo menos 3 días después de hoy", "2026-07-17"),
+        ("después del lunes hasta el viernes", "después del lunes hasta el viernes", RANGE),
+        ("antes del lunes hasta el viernes", "antes del lunes hasta el viernes", RANGE),
+    ] {
+        check_both(text, &[(mention, timex)]);
+    }
+}
+
+#[test]
+fn paragraph_break_keeps_the_despues_move_and_the_day_range_separate() {
+    check_both(
+        "más de 3 días después\n\ndel lunes hasta el viernes",
+        &[("más de 3 días después", "2026-07-17"), ("del lunes hasta el viernes", RANGE)],
+    );
+}
