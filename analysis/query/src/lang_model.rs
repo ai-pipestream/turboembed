@@ -1,8 +1,60 @@
 //! Model-free script evidence and query lexical helpers.
 
-mod wrappers;
+use turbo_analysis::{Annotator, Bound, Error, ModelRef, Refs, View};
+use turbo_analysis_layers::{Language, LanguageSpans, Money, Numbers, Ordinals, Quantities, Sentences, Tokens};
+use turbo_grammar::{GRAMMAR, GrammarAnnotator};
+use turbo_langspan::{NgramDetector, ScriptDetector};
 
-pub use wrappers::{QueryGrammarAnnotator, QuerySpanDetector, default_span_detector};
+/// Script-only evidence until the trained language head in #1525 is available.
+pub fn default_span_detector() -> ScriptDetector {
+    ScriptDetector
+}
+
+/// Query wrapper for script or trained n-gram language detection.
+pub enum QuerySpanDetector {
+    Script(ScriptDetector),
+    Ngram(NgramDetector),
+}
+
+impl QuerySpanDetector {
+    /// Wraps model-free script evidence for query processing.
+    pub fn new(inner: ScriptDetector) -> Self {
+        Self::Script(inner)
+    }
+
+    /// Wraps the trained n-gram language detector.
+    pub fn with_ngram(inner: NgramDetector) -> Self {
+        Self::Ngram(inner)
+    }
+}
+
+impl Annotator for QuerySpanDetector {
+    const ID: &'static str = ScriptDetector::ID;
+    const VERSION: &'static str = ScriptDetector::VERSION;
+    type Reads = (View, Option<Sentences>, Option<Tokens>);
+    type Writes = (LanguageSpans, Language);
+
+    fn model(&self) -> Option<ModelRef> {
+        match self {
+            Self::Script(inner) => inner.model(),
+            Self::Ngram(inner) => inner.model(),
+        }
+    }
+
+    fn config_hash(&self) -> u64 {
+        match self {
+            Self::Script(inner) => inner.config_hash(),
+            Self::Ngram(inner) => inner.config_hash(),
+        }
+    }
+
+    fn annotate(&self, input: Refs<'_, Self>) -> Result<Self::Writes, Error> {
+        match self {
+            Self::Script(inner) => inner.annotate(input),
+            Self::Ngram(inner) => inner.annotate(input),
+        }
+    }
+}
 
 pub(crate) fn with_lowercase<R>(tok: &str, f: impl FnOnce(&str) -> R) -> R {
     if tok.is_ascii() && tok.len() <= 64 {
@@ -73,24 +125,25 @@ pub(crate) fn is_en_time_trigger(tok: &str) -> bool {
     !tok.bytes().any(|b| b.is_ascii_digit()) && (2..=13).contains(&tok.len()) && with_lowercase(tok, |l| {
         matches!(l,
             "afternoon" | "afternoons" | "am" | "annual" | "annually" | "apr" | "april" | "aug" | "august" | "autumn" | "biannual"
-                | "bimonthly" | "biweekly" | "breakfast" | "christmas" | "coming" | "current" | "daily" | "dawn" | "day" | "days" | "daytime"
-                | "dec" | "decade" | "decades" | "december" | "dinner" | "dinnertime" | "dusk" | "easter" | "eight" | "eighteen" | "eighteenth"
-                | "eighth" | "eighties" | "eighty" | "eleven" | "eleventh" | "eve" | "evening" | "evenings" | "every" | "everyday" | "fall"
-                | "feb" | "february" | "fifteen" | "fifteenth" | "fifth" | "fifties" | "fifty" | "first" | "five" | "following" | "forties"
-                | "fortnight" | "fortnightly" | "fortnights" | "forty" | "four" | "fourteen" | "fourteenth" | "fourth" | "fri" | "friday"
-                | "fridays" | "half" | "halloween" | "hour" | "hourly" | "hours" | "hr" | "hrs" | "hundred" | "jan" | "january" | "jul"
-                | "july" | "jun" | "june" | "juneteenth" | "last" | "lunch" | "lunchtime" | "mar" | "march" | "may" | "mid" | "midnight"
-                | "min" | "mins" | "minute" | "minutes" | "mon" | "monday" | "mondays" | "month" | "monthly" | "months" | "morning"
-                | "mornings" | "next" | "night" | "nightly" | "nights" | "nighttime" | "nine" | "nineteen" | "nineteenth" | "nineties"
-                | "ninety" | "ninth" | "noon" | "nov" | "november" | "now" | "oct" | "october" | "one" | "otd" | "past" | "pm" | "previous"
-                | "prior" | "quarter" | "quarterly" | "quarters" | "sat" | "saturday" | "saturdays" | "sec" | "second" | "seconds" | "secs"
-                | "semiannual" | "semiannually" | "sep" | "sept" | "september" | "seven" | "seventeen" | "seventeenth" | "seventh"
-                | "seventies" | "seventy" | "six" | "sixteen" | "sixteenth" | "sixth" | "sixties" | "sixty" | "spring" | "summer" | "sun"
-                | "sunday" | "sundays" | "ten" | "tenth" | "thanksgiving" | "third" | "thirteen" | "thirteenth" | "thirties" | "thirtieth"
-                | "thirty" | "this" | "three" | "thu" | "thur" | "thurs" | "thursday" | "thursdays" | "tmr" | "tmrw" | "today" | "tomorrow"
-                | "tonight" | "tonite" | "tue" | "tues" | "tuesday" | "tuesdays" | "twelfth" | "twelve" | "twenties" | "twentieth" | "twenty"
-                | "two" | "upcoming" | "wed" | "wednesday" | "wednesdays" | "week" | "weekday" | "weekdays" | "weekend" | "weekends" | "weekly"
-                | "weeks" | "winter" | "wk" | "wks" | "xmas" | "year" | "yearly" | "years" | "yesterday" | "yr" | "yrs"
+                | "bimonthly" | "biweekly" | "breakfast" | "centuries" | "century" | "christmas" | "coming" | "current" | "daily" | "dawn"
+                | "day" | "days" | "daytime" | "dec" | "decade" | "decades" | "december" | "dinner" | "dinnertime" | "dusk" | "easter"
+                | "eight" | "eighteen" | "eighteenth" | "eighth" | "eighties" | "eighty" | "eleven" | "eleventh" | "eve" | "evening"
+                | "evenings" | "every" | "everyday" | "fall" | "feb" | "february" | "fifteen" | "fifteenth" | "fifth" | "fifties" | "fifty"
+                | "first" | "five" | "following" | "forties" | "fortnight" | "fortnightly" | "fortnights" | "forty" | "four" | "fourteen"
+                | "fourteenth" | "fourth" | "fri" | "friday" | "fridays" | "half" | "halloween" | "hour" | "hourly" | "hours" | "hr" | "hrs"
+                | "hundred" | "jan" | "january" | "jul" | "july" | "jun" | "june" | "juneteenth" | "last" | "lunch" | "lunchtime" | "mar"
+                | "march" | "may" | "mid" | "midnight" | "min" | "mins" | "minute" | "minutes" | "mon" | "monday" | "mondays" | "month"
+                | "monthly" | "months" | "morning" | "mornings" | "next" | "night" | "nightly" | "nights" | "nighttime" | "nine" | "nineteen"
+                | "nineteenth" | "nineties" | "ninety" | "ninth" | "noon" | "nov" | "november" | "now" | "oct" | "october" | "one" | "otd"
+                | "past" | "pm" | "previous" | "prior" | "quarter" | "quarterly" | "quarters" | "sat" | "saturday" | "saturdays" | "sec"
+                | "second" | "seconds" | "secs" | "semiannual" | "semiannually" | "sep" | "sept" | "september" | "seven" | "seventeen"
+                | "seventeenth" | "seventh" | "seventies" | "seventy" | "six" | "sixteen" | "sixteenth" | "sixth" | "sixties" | "sixty"
+                | "spring" | "summer" | "sun" | "sunday" | "sundays" | "ten" | "tenth" | "thanksgiving" | "third" | "thirteen" | "thirteenth"
+                | "thirties" | "thirtieth" | "thirty" | "this" | "three" | "thu" | "thur" | "thurs" | "thursday" | "thursdays" | "tmr" | "tmrw"
+                | "today" | "tomorrow" | "tonight" | "tonite" | "tue" | "tues" | "tuesday" | "tuesdays" | "twelfth" | "twelve" | "twenties"
+                | "twentieth" | "twenty" | "two" | "upcoming" | "wed" | "wednesday" | "wednesdays" | "week" | "weekday" | "weekdays"
+                | "weekend" | "weekends" | "weekly" | "weeks" | "winter" | "wk" | "wks" | "xmas" | "year" | "yearly" | "years" | "yesterday"
+                | "yr" | "yrs"
         )
     })
 }
@@ -117,7 +170,7 @@ pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
                 | "cada" | "decada" | "decadas" | "década" | "décadas" | "de\u{0301}cada" | "de\u{0301}cadas" | "decenio" | "decenios"
                 | "desde" | "despues" | "después" | "dia" | "diariamente" | "dias" | "dom" | "domingo" | "domingos" | "día" | "días" | "escolar"
                 | "esta" | "estas" | "este" | "estos"
-                | "finde" | "findes" | "fiscal" | "habil" | "hábil" | "ha\u{0301}bil" | "hasta" | "hora" | "horas" | "hoy" | "hra" | "hras" | "invierno"
+                | "finde" | "findes" | "fiscal" | "habil" | "hábil" | "ha\u{0301}bil" | "halloween" | "hasta" | "hora" | "horas" | "hoy" | "hra" | "hras" | "invierno"
                 | "jue" | "jueves" | "lun" | "lunes" | "madrugada" | "madrugadas" | "martes"
                 | "mañana" | "mañanas" | "medianoche" | "mediodia" | "mediodía" | "mensual" | "mensuales" | "mensualmente" | "mes" | "meses" | "mie" | "mier"
                 | "miercoles" | "minuto" | "minutos" | "miércoles" | "navidad" | "noche" | "nochebuena" | "noches"
@@ -362,7 +415,7 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 // The part of a period: `eod tomorrow`, `al final de mañana`, `a principios de julio`.
                 | "comienzos" | "eod" | "fin" | "final" | "finales" | "fines" | "inicio" | "inicios" | "mediados" | "principios"
                 | "until" | "viene" | "within" | "working" | "y"
-                | "primer" | "primera" | "tercer" | "tercera"
+                | "primer" | "primera" | "primero" | "tercer" | "tercera" | "tercero"
         ) || crate::move_head::is_mas(lower) || is_grammar_trigger(lower)
             || glued_bound_suffix(lower)
             || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))
@@ -472,5 +525,77 @@ pub(crate) fn normalize_language_code(lang: &str) -> String {
         "gre" => "ell".to_owned(),
         "rum" => "ron".to_owned(),
         _ => lower,
+    }
+}
+
+/// Query wrapper around [`GrammarAnnotator`] with pre-warmed parser state and
+/// forwarded configuration hash.
+pub struct QueryGrammarAnnotator {
+    inner: GrammarAnnotator,
+    config_hash: u64,
+}
+
+impl QueryGrammarAnnotator {
+    pub fn english() -> Self {
+        Self::from_inner(GrammarAnnotator::english())
+    }
+
+    pub fn spanish() -> Self {
+        Self::from_inner(GrammarAnnotator::spanish())
+    }
+
+    pub fn dutch() -> Self {
+        Self::from_inner(GrammarAnnotator::dutch())
+    }
+
+    pub fn italian() -> Self {
+        Self::from_inner(GrammarAnnotator::italian())
+    }
+
+    pub fn portuguese() -> Self {
+        Self::from_inner(GrammarAnnotator::portuguese())
+    }
+
+    pub fn for_language(lang: &str) -> Self {
+        match normalize_language_code(lang).as_str() {
+            "spa" | "es" => Self::spanish(),
+            "nld" | "nl" => Self::dutch(),
+            "ita" | "it" => Self::italian(),
+            "por" | "pt" => Self::portuguese(),
+            _ => Self::english(),
+        }
+    }
+
+    fn from_inner(inner: GrammarAnnotator) -> Self {
+        let _ = inner.find("", turbo_analysis::ViewId::SOURCE);
+        let config_hash = inner.config_hash();
+        Self { inner, config_hash }
+    }
+
+    pub fn bound(self) -> Bound<Self> {
+        Bound::new(self).write(0, GRAMMAR).write(1, GRAMMAR).write(3, GRAMMAR)
+    }
+}
+
+impl Annotator for QueryGrammarAnnotator {
+    const ID: &'static str = "turbo-query:grammar";
+    const VERSION: &'static str = GrammarAnnotator::VERSION;
+    type Reads = (View, Tokens);
+    type Writes = (Numbers, Quantities, Ordinals, Money);
+
+    fn annotate(&self, (view, tokens): Refs<'_, Self>) -> Result<Self::Writes, Error> {
+        if !crate::model::has_grammar_trigger(view.text(), tokens) {
+            return Ok((
+                Numbers::new(view.id()),
+                Quantities::new(view.id()),
+                Ordinals::new(view.id()),
+                Money::new(view.id()),
+            ));
+        }
+        self.inner.annotate((view,))
+    }
+
+    fn config_hash(&self) -> u64 {
+        self.config_hash
     }
 }
