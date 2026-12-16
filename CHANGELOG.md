@@ -873,6 +873,17 @@ In what a release holds:
   search projection, and `Serve::sink_search_projection` is now a
   `SinkSearch` (docs/grpc-analysis.md, docs/quality-consumers.md)
   (#3690).
+- `AnalyzeDocumentProgressive` step `turbo-tagger:xpos` (requirement
+  `head.xpos`) runs a bundle's second tag head, the one on layer
+  `turboembed:xpos` that holds a language's own tag set (the Penn tags
+  of the English syntax bundle), and writes its tags as the `xpos`
+  instance of `turbo:pos`, each `PosTagAnnotation.tagset` naming the
+  head. The default instance stays the universal head's.
+  `BundleCapabilities.head_steps` lists the step, last, for a bundle
+  with such a head, and `turbo-tagger:heads` and `annotate-v1` run it.
+  `FormatDocument` `conllu` writes the instance to column 5, which it
+  left `_` before. No message or field changes (docs/grpc-analysis.md,
+  Language-specific tags) (#4503).
 
 ### Changed
 

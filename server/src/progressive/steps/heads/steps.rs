@@ -1,9 +1,10 @@
 //! The head steps as annotators, each decoding its layer from the
 //! request's [`HeadGroup`] read: [`GroupStep`] for the layers a tagger
 //! crate head writes from shared features (part of speech, morphology,
-//! BIO entities, dependencies, lemmas, syntactic words), and
-//! [`SentenceStep`], [`SpanStep`], [`RelationStep`] and [`CorefStep`]
-//! through the tagger crate's own decoders. Each layer is the one that
+//! BIO entities, dependencies, lemmas, syntactic words), [`XposStep`]
+//! for a second tag head's part-of-speech layer, and [`SentenceStep`],
+//! [`SpanStep`], [`RelationStep`] and [`CorefStep`] through the tagger
+//! crate's own decoders. Each layer is the one that
 //! crate's annotator writes from the same features; only the step id and,
 //! where docs/grpc-analysis.md says so, the output instance differ.
 
@@ -13,7 +14,7 @@ use std::sync::Arc;
 use turbo_analysis::analyzer::Builder;
 use turbo_analysis::{Annotator, Bound, Edges, Error, Execution, Fnv1a, Groups, ModelRef, Refs, View};
 use turbo_analysis_layers::{
-    Dependencies, Entities, Lemmas, MorphFeatures, PosTags, Sentences, Subwords, Tokens, Words,
+    Dependencies, Entities, Lemmas, MorphFeatures, PosTags, Sentences, Subwords, Tokens, Words, XPOS_INSTANCE,
 };
 use turbo_relation::Relations;
 use turbo_tagger::multi::{Head, HeadLayer};
@@ -116,6 +117,31 @@ impl<L: GroupLayer> Annotator for GroupStep<L> {
     }
 
     provenance!(L::STEP);
+}
+
+/// The language-specific tag head's tags (#4477): the part-of-speech
+/// layer of a second tag head of the bundle, decoded as the universal
+/// one is from the same read. The step is bound to write the layer's
+/// [`XPOS_INSTANCE`] instance ([`add`]), so the default instance stays
+/// the universal head's and no reader of it sees these tags.
+pub struct XposStep {
+    pub group: Arc<HeadGroup>,
+}
+
+impl Annotator for XposStep {
+    const ID: &'static str = HeadStep::Xpos.name();
+    type Reads = (View, Tokens, Option<Subwords>, Option<Sentences>);
+    type Writes = (PosTags,);
+
+    fn annotate(&self, (view, tokens, subwords, sentences): Refs<'_, Self>) -> Result<Self::Writes, Error> {
+        let run = || {
+            let head = layer_head(&self.group, HeadStep::Xpos)?;
+            PosTags::write(head, &self.group.input(view, tokens, sentences, subwords)?)
+        };
+        run().map(|l| (l,)).map_err(failed(Self::ID))
+    }
+
+    provenance!(HeadStep::Xpos);
 }
 
 /// The learned sentence boundary head's sentences, from the group's
@@ -242,5 +268,6 @@ pub(super) fn add(builder: Builder, step: HeadStep, plan: &Plan) -> Builder {
         HeadStep::Spans => builder.step(Bound::new(SpanStep { group: g() }).write(0, plan.spans)),
         HeadStep::Relations => builder.add(RelationStep { group: g() }),
         HeadStep::Coref => builder.step(Bound::new(CorefStep { group: g() }).write(1, COREF_INSTANCE)),
+        HeadStep::Xpos => builder.step(Bound::new(XposStep { group: g() }).write(0, XPOS_INSTANCE)),
     }
 }
