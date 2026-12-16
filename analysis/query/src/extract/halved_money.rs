@@ -202,6 +202,20 @@ pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candid
             refused.push(Span::new(filter.span.start, tail.end));
             return false;
         }
+        // A zero coefficient loses its sign before we add the half.
+        // Some language packs start the candidate at the numeral.
+        if money.coefficient == "0" {
+            let start = filter.span.start as usize;
+            if let Some(prefix) = src[..start].strip_suffix(['-', '−'])
+                && (prefix.is_empty() || prefix.ends_with(char::is_whitespace))
+                && src[start..].starts_with('0')
+            {
+                filter.span.start = prefix.len() as u32;
+            }
+            let amount = src[filter.span.range()].trim_start();
+            money.negative |= amount.starts_with(['-', '−'])
+                || amount.split_whitespace().next().is_some_and(|w| w.eq_ignore_ascii_case("minus"));
+        }
         add_half_unit(money, unit_shift);
         filter.span = Span::new(filter.span.start, tail.end);
         filter.surface = src[filter.span.range()].to_owned();
