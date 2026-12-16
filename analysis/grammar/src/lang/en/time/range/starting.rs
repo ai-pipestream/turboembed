@@ -16,7 +16,9 @@
 //! there, as the span does. A clock length from a whole day (`more
 //! than 3 hours starting tomorrow`) would run from that day's 00:00,
 //! which the words do not say: the head compares the length, as it does
-//! before the bare span, so neither head binds it.
+//! before the bare span, so neither head binds it. Nor does a head bind
+//! a day that a part of the day goes on (`less than 3 days starting
+//! tomorrow morning`): the point is `tomorrow morning`, not `tomorrow`.
 
 use turbo_analysis_layers::{Modifier, Relation};
 
@@ -32,6 +34,7 @@ use super::super::duration::duration_of;
 use super::super::{DPOINT, DUR, MODED, RANGE, emit, r, tval};
 use super::b_for;
 use super::for_length::length_start;
+use super::modifiers::part_of_day_follows;
 
 /// On or after the end of the span the plain length `v[0]` opens on the
 /// plain point `v[last]`, as `more than 3 days after today` is past the
@@ -45,7 +48,7 @@ use super::for_length::length_start;
 fn lower_value(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let length = duration_of(c, &v[0])?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
-    if !modifier.is_none() || !point.shift.is_zero() || runs_from_midnight(point, &length) {
+    if !modifier.is_none() || !point.shift.is_zero() || runs_from_midnight(point, &length) || cuts_a_part_of_day(c) {
         return None;
     }
     if matches!(length.parts(), [(Unit::BusinessDay | Unit::Weekday, n)] if n % MILLI == 0) {
@@ -84,6 +87,13 @@ fn clock_length_from_a_day(v: &[Value], c: &Ctx<'_>) -> bool {
     runs_from_midnight(point, &length)
 }
 
+/// Whether a part of the day goes on from the point in the same
+/// paragraph, so binding the match would cut `tomorrow` from `tomorrow
+/// morning` (`at most 3 days starting tomorrow in the evening`).
+fn cuts_a_part_of_day(c: &Ctx<'_>) -> bool {
+    c.joins_previous(c.end) && part_of_day_follows(c)
+}
+
 /// Whether the upper head of `n` words that opens the match is the tail
 /// of a longer cue-table head: `less than` in `no less than`, `fewer
 /// than` in `not fewer than`. The longer head is the one written, and
@@ -101,7 +111,7 @@ pub(in crate::lang) fn b_more_starting(v: &[Value], c: &Ctx<'_>) -> Option<Value
 
 /// `less than 3 days starting tomorrow`: the span itself.
 pub(in crate::lang) fn b_less_starting(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (!tail_of_longer_head(c, 2) && !clock_length_from_a_day(v, c)).then_some(())?;
+    (!tail_of_longer_head(c, 2) && !clock_length_from_a_day(v, c) && !cuts_a_part_of_day(c)).then_some(())?;
     b_for(v, c)
 }
 
@@ -121,7 +131,7 @@ pub(in crate::lang) fn b_upper_starting(v: &[Value], c: &Ctx<'_>, n: usize) -> O
     horizontal_gaps(c, c.start).then_some(())?;
     let cue = cue_at(c, c.start, n)?;
     matches!(cue, ComparisonCue::Lt | ComparisonCue::Lte).then_some(())?;
-    (!tail_of_longer_head(c, n) && !clock_length_from_a_day(v, c)).then_some(())?;
+    (!tail_of_longer_head(c, n) && !clock_length_from_a_day(v, c) && !cuts_a_part_of_day(c)).then_some(())?;
     b_for(v, c)
 }
 
