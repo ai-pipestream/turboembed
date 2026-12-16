@@ -120,3 +120,18 @@ export function commandOf(name: string, attributes: Iterable<{ name: string; val
   }
   return out;
 }
+
+/**
+ * Brings each of `items` to life in turn. One that throws is handed to
+ * `broken` with why, and the ones after it are still brought up: a
+ * fault in one block of a page is not a fault in every later block.
+ */
+export async function each<T>(items: T[], bring: (item: T) => void | Promise<void>, broken: (item: T, why: string) => void): Promise<void> {
+  for (const item of items) {
+    try {
+      await bring(item);
+    } catch (e) {
+      broken(item, e instanceof Error ? e.message : String(e));
+    }
+  }
+}

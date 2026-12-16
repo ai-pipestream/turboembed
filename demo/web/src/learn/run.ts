@@ -18,8 +18,14 @@ export interface Page {
   unmet: string[];
 }
 
-/** A failed call in two parts: `STATUS: message` with the status as gRPC names it (`NOT_FOUND`), and one plain sentence. */
+/**
+ * A failed call in two parts: `STATUS: message` with the status as gRPC
+ * names it (`NOT_FOUND`), and one plain sentence. A failure that is not
+ * the call's, such as a recipe that could not build its request, has no
+ * status: nothing was sent.
+ */
 export function failure(e: unknown): { status: string; text: string } {
+  if (!(e instanceof ConnectError)) return { status: "", text: `This block could not make its call, and nothing was sent: ${e instanceof Error ? e.message : String(e)}` };
   const c = ConnectError.from(e);
   return { status: `${codeName(c.code).toUpperCase()}: ${c.rawMessage}`, text: explain(e).text };
 }
@@ -29,6 +35,19 @@ export function tripLine(ms: number): string {
   // Under a second, tenths of a second would read "0.0 s".
   const took = Math.round(ms) < 1000 ? `${Math.max(1, Math.round(ms))} ms` : elapsed(ms);
   return `Answered in ${took}, measured in this browser: the round trip through the workbench.`;
+}
+
+/**
+ * One run of a block: the request its settings make, and the answer,
+ * from the server or from the saved bytes of one. A recipe that throws
+ * while it builds its request is a run that failed, as a refused call
+ * is: the caller's one `catch` sees both.
+ */
+export async function once(recipe: Recipe, settings: Settings, ctx: Context, name: string): Promise<{ request: Message; reply: Message }> {
+  const request = recipe.request(settings, ctx);
+  const source = ctx.source;
+  const reply: Message = source.kind === "live" ? await recipe.call(request, ctx) : fromBinary(recipe.method.output, await source.bytes(name));
+  return { request, reply };
 }
 
 /** Brings the run block `block` to life with `recipe`. */
@@ -56,13 +75,17 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
   // The block as a Rust program, which turbo-manual renders under the
   // block where the manual carries one: it reads as part of the call,
   // and its command follows what the reader sets.
+  // A block mounted again (the page asks a loading server more than
+  // once) finds the program where the mount before put it.
   const example = block.querySelector<HTMLElement>(":scope > details.turbo-example");
-  const command = example?.querySelector("p code") ?? null;
+  let rust = block.querySelector<HTMLElement>(":scope > .turbo-live .turbo-rust");
   if (example) {
     const parts = [...example.children].filter((part) => part.tagName !== "SUMMARY");
-    call.append(el("div", { class: "turbo-rust" }, el("p", { class: "turbo-rust-title", text: example.querySelector("summary")?.textContent ?? "" }), parts));
+    rust = el("div", { class: "turbo-rust" }, el("p", { class: "turbo-rust-title", text: example.querySelector("summary")?.textContent ?? "" }), parts);
     example.remove();
   }
+  if (rust) call.append(rust);
+  const command = rust?.querySelector("p code") ?? null;
   const showCommand = (): void => void (command && (command.textContent = commandOf(block.dataset.turboName ?? "", block.attributes, chosen)));
   const changed = (key: string, values: string[]): void => {
     chosen[key] = values;
@@ -116,7 +139,6 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
     const mine = new AbortController();
     running = mine;
     const ctx = context(mine.signal);
-    const request = recipe.request(settings(), ctx);
     run.disabled = true;
     stop.hidden = false;
     block.setAttribute("aria-busy", "true");
@@ -125,11 +147,10 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
     status.textContent = "Running";
     status.className = "turbo-status";
     try {
-      const source = ctx.source;
-      const reply: Message = source.kind === "live" ? await recipe.call(request, ctx) : fromBinary(recipe.method.output, await source.bytes(block.dataset.turboName ?? ""));
+      const { request, reply } = await once(recipe, settings(), ctx, block.dataset.turboName ?? "");
       const ms = performance.now() - t0;
       recipe.draw(answer, reply, request, ctx);
-      status.textContent = source.kind === "live" ? tripLine(ms) : "A recorded answer: nothing was sent.";
+      status.textContent = ctx.source.kind === "live" ? tripLine(ms) : "A recorded answer: nothing was sent.";
     } catch (e) {
       if (cancelled(e) || mine.signal.aborted) {
         status.textContent = "Stopped.";
@@ -137,7 +158,7 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
         const failed = failure(e);
         status.textContent = failed.text;
         status.className = "turbo-status turbo-error";
-        answer.replaceChildren(el("p", { class: "turbo-error" }, "The call failed with ", el("code", { text: failed.status })));
+        answer.replaceChildren(failed.status ? el("p", { class: "turbo-error" }, "The call failed with ", el("code", { text: failed.status })) : "");
       }
     } finally {
       clearInterval(tick);

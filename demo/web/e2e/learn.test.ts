@@ -3,7 +3,8 @@
 // the answer, Stop ends a call still open, "Show the call" lists what is
 // sent, the page says what hardware the server found, and a lesson the
 // server cannot run keeps its button off with the reason. Nothing is
-// stubbed.
+// stubbed but one answer: the test of a server still loading holds
+// back "ready", since the test's own server loads in an instant.
 
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -250,7 +251,7 @@ const BLOCK = "```turbo run embed\ntext: one\ntext: two\n```\n";
 
 test("a lesson the server cannot run keeps its button off and says what is missing", async () => {
   const dir = lessons({
-    Needs: `---\ntitle: Needs\nneeds: task embed, task rerank, step turbo:made-up, write TrainVoronoiCentroids\n---\n\n# Needs\n\nA lesson for a larger server.\n\n${BLOCK}`,
+    Needs: `---\ntitle: Needs\nneeds: task embed, task rerank, profile retrieval-v1, step turbo-tagger:dependencies, step turbo-keywords:yake, write TrainVoronoiCentroids\n---\n\n# Needs\n\nA lesson for a larger server.\n\n${BLOCK}`,
     Named: `---\ntitle: Named\nneeds: task embed\n---\n\n# Named\n\nA model nobody serves.\n\n\`\`\`turbo run embed\nmodel: not-served\ntext: one\n\`\`\`\n`,
     Plain: `---\ntitle: Plain\nneeds: task embed\n---\n\n# Plain\n\nNothing missing.\n\n${BLOCK}`,
   });
@@ -264,19 +265,24 @@ test("a lesson the server cannot run keeps its button off and says what is missi
       const block = page.locator("figure.turbo-block[data-turbo-live=off]");
       await block.waitFor();
       const needs = await page.locator("li.lesson-need").evaluateAll((items) => items.map((i) => [i.className, i.textContent ?? ""]));
-      assert.equal(needs.length, 4);
-      assert.deepEqual(needs[0], ["lesson-need", "Needs task embed"]);
-      assert.deepEqual(needs.slice(1), [
+      // The server lists the profile retrieval-v1 whatever is loaded, and its one
+      // model gives no sparse terms and has no head. A step of the default
+      // pipeline, which no profile lists, is not held back.
+      assert.deepEqual(needs, [
+        ["lesson-need", "Needs task embed"],
         ["lesson-need unmet", "Needs task rerank (missing)"],
-        ["lesson-need unmet", "Needs step turbo:made-up (missing)"],
+        ["lesson-need unmet", "Needs profile retrieval-v1 (missing)"],
+        ["lesson-need unmet", "Needs step turbo-tagger:dependencies (missing)"],
+        ["lesson-need", "Needs step turbo-keywords:yake"],
         ["lesson-need unmet", "Needs write TrainVoronoiCentroids (missing)"],
       ]);
       // Each reason, with what provides it, under the needs.
       const why = await page.locator(".lesson-server ul.lesson-missing li").allTextContents();
-      assert.equal(why.length, 3);
+      assert.equal(why.length, 4);
       assert.match(why[0], /^task rerank: No model with the rerank task is loaded\./);
-      assert.match(why[1], /^step turbo:made-up: Nothing the server serves provides the step turbo:made-up/);
-      assert.match(why[2], /^write TrainVoronoiCentroids: The workbench does not forward TrainVoronoiCentroids.*--workbench-allow turbo\.vocabulary\.v1\.TurboVocabularyService\/TrainVoronoiCentroids /);
+      assert.match(why[1], /^profile retrieval-v1: The profile retrieval-v1 needs an embedding model that gives learned sparse terms \(embed\.sparse\), and none is loaded\./);
+      assert.match(why[2], /^step turbo-tagger:dependencies: No loaded model brings the step turbo-tagger:dependencies\./);
+      assert.match(why[3], /^write TrainVoronoiCentroids: The workbench does not forward TrainVoronoiCentroids.*--workbench-allow turbo\.vocabulary\.v1\.TurboVocabularyService\/TrainVoronoiCentroids /);
       // The button is off for the first thing missing, and the lesson's own words stay.
       assert.equal(await block.locator("button.turbo-run").isDisabled(), true);
       assert.match((await block.locator(".turbo-off").textContent()) ?? "", /^Off: No model with the rerank task is loaded\./);
@@ -311,6 +317,52 @@ test("a lesson the server cannot run keeps its button off and says what is missi
     await browser.close();
     await stack.close();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a lesson opened while the server loads its models waits, and turns on when it is ready", async () => {
+  const browser = await chromium.launch();
+  try {
+    const errors: string[] = [];
+    const page = await open(browser, 1280, 900, errors);
+    // The test's server loads in an instant, so its ready answer is held
+    // back here: until the test lets go, the page is answered the empty
+    // message, which is how the server says "not ready".
+    let ready = false;
+    let asked = 0;
+    await page.context().route((u) => u.pathname.endsWith("GRPCInferenceService/ServerReady"), async (route) => {
+      asked++;
+      if (ready) await route.continue();
+      else await route.fulfill({ status: 200, contentType: "application/proto", body: "" });
+    });
+    await page.goto(`${BASE}${LESSON}`);
+    const off = page.locator("figure.turbo-block[data-turbo-live=off]");
+    await off.waitFor();
+    assert.match((await page.locator(".lesson-loading").textContent()) ?? "", /^The server is still loading its models\. This page asks again every few seconds/);
+    assert.match((await off.locator(".turbo-off").textContent()) ?? "", /^Off: The server is still loading its models\./);
+    assert.equal(await off.locator("button.turbo-run").isDisabled(), true);
+    assert.equal(await page.locator(".lesson-missing").count(), 0, "nothing is called missing while the server loads");
+    // It asks again by itself.
+    for (let i = 0; asked < 2 && i < 100; i++) await page.waitForTimeout(100);
+    assert.ok(asked >= 2, `asked ${asked} times`);
+    assert.equal(await page.locator("figure.turbo-block").count(), await page.locator("figure.turbo-block .turbo-live").count(), "asking again leaves one set of controls");
+    ready = true;
+    const on = page.locator("figure.turbo-block[data-turbo-live=on]");
+    await on.waitFor();
+    assert.equal(await page.locator(".lesson-loading").count(), 0);
+    assert.equal(await page.locator("li.lesson-need.unmet").count(), 0);
+    // The block was set up more than once on the way: its program is still there, once.
+    assert.equal(await on.locator("details.turbo-call .turbo-rust pre code.language-rust").textContent(), PROGRAM);
+    assert.equal(await page.locator(".turbo-rust, details.turbo-example").count(), 1);
+    await on.locator("button.turbo-run").click();
+    await on.locator("table.turbo-matrix").waitFor();
+    // Ready, the page stops asking.
+    const then = asked;
+    await page.waitForTimeout(2500);
+    assert.equal(asked, then);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
   }
 });
 

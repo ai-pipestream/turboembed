@@ -5,14 +5,14 @@ import assert from "node:assert/strict";
 import { create } from "@bufbuild/protobuf";
 import { CapabilitiesResponseSchema } from "../src/gen/turbo_analysis_pb.js";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { down, missing, unmet } from "../src/learn/needs.js";
+import { down, lacking, loading, missing, unmet } from "../src/learn/needs.js";
 
 const served = create(CapabilitiesResponseSchema, {
   bundles: [
     { name: "potion-base-8M", task: "TASK_EMBED" },
     { name: "en-ewt", task: "TASK_EMBED", headSteps: ["turbo-tagger:dependencies"] },
   ],
-  profiles: [{ name: "default", steps: ["turbo:chunker", "turbo:sentences"] }],
+  profiles: [{ name: "default", steps: ["turbo:chunker", "turbo:sentences"], requiredBundles: ["TASK_EMBED"] }],
   methods: ["/turbo.result.v1.AnalysisService/Capabilities", "/turbo.vocabulary.v1.VocabularyService/TrainVoronoiCentroids"],
 });
 
@@ -21,15 +21,70 @@ test("a task is met by a loaded model that serves it", () => {
   assert.match(unmet({ kind: "task", name: "rerank" }, served, null), /^No model with the rerank task is loaded\. .*Models tab/);
 });
 
-test("a profile is met by its name alone", () => {
-  assert.equal(unmet({ kind: "profile", name: "default" }, served, null), "");
-  assert.match(unmet({ kind: "profile", name: "legal" }, served, null), /no profile named legal/);
+// What a server with one dense model lists: every built-in profile,
+// whatever is loaded, each with the bundles it needs to run.
+const TEXT = ["turbo-structure:blocks", "turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped"];
+const builtIn = [
+  { name: "default-v1", steps: [...TEXT, "turbo:chunker", "turbo:chunk-vectors"], requiredBundles: ["TASK_EMBED"] },
+  { name: "retrieval-v1", steps: [...TEXT, "turbo:chunker", "turbo:sparse", "turbo:chunk-vectors"], requiredBundles: ["TASK_EMBED", "embed.sparse"] },
+  { name: "minimal-v1", steps: TEXT, requiredBundles: [] },
+  { name: "annotate-v1", steps: [...TEXT, "turbo-tagger:heads"], requiredBundles: ["TASK_EMBED", "head.any"] },
+];
+const dense = create(CapabilitiesResponseSchema, { bundles: [{ name: "tiny-bert", task: "TASK_EMBED", sparseEmbeddings: false }], profiles: builtIn });
+const nothing = create(CapabilitiesResponseSchema, { profiles: builtIn });
+const sparse = create(CapabilitiesResponseSchema, { bundles: [{ name: "splade", task: "TASK_EMBED", sparseEmbeddings: true }], profiles: builtIn });
+const parser = create(CapabilitiesResponseSchema, { bundles: [{ name: "en-ewt", task: "TASK_EMBED", headSteps: ["turbo-tagger:pos", "turbo-tagger:dependencies"] }], profiles: builtIn });
+
+test("a profile is met when the server lists it and the models it needs are loaded", () => {
+  assert.equal(unmet({ kind: "profile", name: "default-v1" }, dense, null), "");
+  assert.equal(unmet({ kind: "profile", name: "minimal-v1" }, nothing, null), "", "a profile that needs no model runs on any server");
+  assert.match(unmet({ kind: "profile", name: "legal" }, dense, null), /no profile named legal/);
+  // Listed is not loaded: the server lists every profile it knows.
+  assert.match(unmet({ kind: "profile", name: "retrieval-v1" }, dense, null), /^The profile retrieval-v1 needs an embedding model that gives learned sparse terms \(embed\.sparse\), and none is loaded\. .*Models tab/);
+  assert.equal(unmet({ kind: "profile", name: "retrieval-v1" }, sparse, null), "");
+  assert.match(unmet({ kind: "profile", name: "annotate-v1" }, dense, null), /needs a model with a task head \(head\.any\), and none/);
+  assert.equal(unmet({ kind: "profile", name: "annotate-v1" }, parser, null), "");
+  assert.match(unmet({ kind: "profile", name: "default-v1" }, nothing, null), /needs an embedding model \(TASK_EMBED\), and none/);
+  assert.match(unmet({ kind: "profile", name: "retrieval-v1" }, nothing, null), /needs an embedding model \(TASK_EMBED\) and an embedding model that gives learned sparse terms \(embed\.sparse\), and none/);
 });
 
-test("a step is met by a profile that runs it or by a loaded model's head", () => {
-  assert.equal(unmet({ kind: "step", name: "turbo:chunker" }, served, null), "");
-  assert.equal(unmet({ kind: "step", name: "turbo-tagger:dependencies" }, served, null), "");
-  assert.match(unmet({ kind: "step", name: "turbo:rerank" }, served, null), /provides the step turbo:rerank/);
+test("a profile's own requirements are read as the server reads them", () => {
+  const custom = (requiredBundles: string[], bundles: object[]) => create(CapabilitiesResponseSchema, { bundles, profiles: [{ name: "mine", steps: ["turbo:chunker"], requiredBundles }] });
+  const of = (requiredBundles: string[], bundles: object[]) => lacking(custom(requiredBundles, bundles).profiles[0], custom(requiredBundles, bundles));
+  assert.deepEqual(of(["head.dependencies"], [{ task: "TASK_EMBED", headSteps: ["turbo-tagger:pos"] }]), ["head.dependencies"]);
+  assert.deepEqual(of(["head.dependencies"], [{ task: "TASK_EMBED", headSteps: ["turbo-tagger:dependencies"] }]), []);
+  assert.deepEqual(of(["TASK_RERANK", "TASK_EMBED"], [{ task: "TASK_EMBED" }]), ["TASK_RERANK"]);
+  // A model that does not say whether it gives sparse terms is not one that does.
+  assert.deepEqual(of(["embed.sparse"], [{ task: "TASK_EMBED" }]), ["embed.sparse"]);
+  // A requirement this page does not know is left to the call.
+  assert.deepEqual(of(["cache.warm"], []), []);
+  assert.match(unmet({ kind: "profile", name: "mine" }, custom(["TASK_EXTRACTIVE_QA", "head.pos"], []), null), /needs a model with the extractive qa task \(TASK_EXTRACTIVE_QA\) and a model with the pos head \(head\.pos\), and none/);
+});
+
+test("a step a profile lists is met when that profile's models are loaded", () => {
+  assert.equal(unmet({ kind: "step", name: "turbo:chunker" }, dense, null), "");
+  assert.match(unmet({ kind: "step", name: "turbo:sparse" }, dense, null), /^The step turbo:sparse runs in the profile retrieval-v1, which needs an embedding model that gives learned sparse terms \(embed\.sparse\), and none is loaded\./);
+  assert.equal(unmet({ kind: "step", name: "turbo:sparse" }, sparse, null), "");
+  // One profile that can run the step is enough.
+  assert.equal(unmet({ kind: "step", name: "turbo-sentdetect:rules" }, nothing, null), "");
+  assert.match(unmet({ kind: "step", name: "turbo:chunker" }, nothing, null), /runs in the profile default-v1, which needs an embedding model \(TASK_EMBED\)/);
+});
+
+test("a head step is met by a loaded model that has the head, and by nothing else", () => {
+  assert.equal(unmet({ kind: "step", name: "turbo-tagger:dependencies" }, parser, null), "");
+  assert.match(unmet({ kind: "step", name: "turbo-tagger:lemmas" }, parser, null), /^No loaded model brings the step turbo-tagger:lemmas\. .*Models tab/);
+  // `turbo-tagger:heads` is every head a model has: a profile lists it, and a plain embedding model has none.
+  assert.match(unmet({ kind: "step", name: "turbo-tagger:heads" }, dense, null), /^No loaded model brings the step turbo-tagger:heads\./);
+  assert.equal(unmet({ kind: "step", name: "turbo-tagger:heads" }, parser, null), "");
+  assert.match(unmet({ kind: "step", name: "turbo:gliner" }, dense, null), /^No loaded model brings the step turbo:gliner\./);
+});
+
+test("a step the server may run with no model is not held back", () => {
+  // The default pipeline's steps are in no profile's list and no model's:
+  // the page cannot tell them from an unknown step, so the call answers.
+  for (const name of ["turbo-keywords:yake", "turbo-stem:terms", "turbo:made-up"]) {
+    assert.equal(unmet({ kind: "step", name }, dense, null), "", name);
+  }
 });
 
 test("a write needs the server to answer the method and the bridge to forward it", () => {
@@ -92,4 +147,9 @@ test("why there is no answer: a workbench that asks for its token is not a serve
   assert.match(gone, /^This lesson's calls cannot run: the page could not ask the server what it serves\. The server is not reachable/);
   // The reason stands for every need.
   assert.deepEqual(missing([{ kind: "task", name: "embed" }, { kind: "profile", name: "default" }], null, null, gone), [gone]);
+});
+
+test("a server that is still loading is said to be, with whether the page asks again", () => {
+  assert.equal(loading(true), "The server is still loading its models. This page asks again every few seconds and turns the buttons on when it is ready.");
+  assert.equal(loading(false), "The server is still loading its models. Load this page again when it is ready.");
 });

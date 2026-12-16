@@ -7,9 +7,9 @@
 import { el } from "../dom.js";
 import type { CapabilitiesResponse } from "../gen/turbo_analysis_pb.js";
 import * as rpc from "../rpc.js";
-import { settingsOf, type Context } from "./contract.js";
+import { each, settingsOf, type Context } from "./contract.js";
 import { absentLines, deviceLines } from "./devices.js";
-import { down, missing, type Need } from "./needs.js";
+import { down, loading as loadingLine, missing, type Need } from "./needs.js";
 import { FIGURES, RUNS } from "./registry.js";
 import { mount, type Page } from "./run.js";
 
@@ -50,18 +50,43 @@ function hardware(served: CapabilitiesResponse): HTMLElement {
   );
 }
 
-export async function start(): Promise<void> {
+/** How often the page asks a server that is still loading, and how many times before it stops asking. */
+const AGAIN_MS = 2_000;
+const TRIES = 150;
+
+/** A block that could not be set up says so in place of its controls, and keeps its fallback. */
+function broken(block: HTMLElement, why: string): void {
+  block.querySelector(":scope > .turbo-live")?.remove();
+  const note = el("div", { class: "turbo-live" }, el("p", { class: "turbo-error", text: `This block could not be set up: ${why}` }));
+  const fallback = block.querySelector(".turbo-fallback");
+  if (fallback) fallback.after(note);
+  else block.prepend(note);
+  block.dataset.turboLive = "off";
+}
+
+/**
+ * Reads the server and brings the page's blocks up. A server that is
+ * up and still loading its models is asked again, `asks` counting the
+ * times, and the page is drawn afresh each time: a block that is off
+ * holds nothing of the reader's to lose.
+ */
+export async function start(asks = 0): Promise<void> {
   const blocks = [...document.querySelectorAll<HTMLElement>("figure.turbo-block")];
   const asked = needs();
   if (!blocks.length && !asked.length) return;
-  const [capabilities, described] = await Promise.all([
+  const [capabilities, described, ready] = await Promise.all([
     ask((signal) => rpc.analysis.capabilities({}, { signal })),
     ask((signal) => rpc.demo.describe({}, { signal })),
+    ask((signal) => rpc.inference.serverReady({}, { signal })),
   ]);
   const served = capabilities.answer;
   const forwarded = described.answer ? described.answer.forwardedWrites : null;
+  // A server that answers and says it is not ready is loading its models:
+  // what it lists now is not yet what it will serve.
+  const loading = Boolean(served && ready.answer && !ready.answer.ready);
+  const patient = loading && asks < TRIES;
   // With no answer about what is served, that one reason stands for every need.
-  const silent = served ? "" : down(capabilities.failed);
+  const silent = !served ? down(capabilities.failed) : loading ? loadingLine(patient) : "";
   const unmet = silent ? [silent] : missing(asked.map((a) => a.need), served, forwarded);
   // Each need that is not met is marked where the lesson lists it, and
   // its reason, with what provides it, is a line under the needs.
@@ -80,25 +105,29 @@ export async function start(): Promise<void> {
     el(
       "div",
       { class: "lesson-server", role: "status" },
-      served ? hardware(served) : el("p", { class: "lesson-down", text: silent }),
+      silent ? el("p", { class: loading ? "lesson-down lesson-loading" : "lesson-down", text: silent }) : null,
+      served ? hardware(served) : null,
       reasons.length ? el("ul", { class: "lesson-missing" }, reasons) : null,
     ),
   );
 
   const context: Omit<Context, "signal"> = { clients: rpc, served, forwarded, source: { kind: "live" } };
   const page: Page = { context, unmet };
-  for (const block of blocks) {
+  const bring = async (block: HTMLElement): Promise<void> => {
     const [kind, name] = [block.dataset.turboKind ?? "", block.dataset.turboName ?? ""];
     const recipe = kind === "run" ? RUNS[name] : undefined;
     const figure = kind === "figure" ? FIGURES[name] : undefined;
     if (recipe) {
       mount(block, recipe, page);
-    } else if (figure) {
+    } else if (figure && !silent) {
+      block.querySelector(":scope > .turbo-live")?.remove();
       const box = el("div", { class: "turbo-live" });
       block.prepend(box);
       block.dataset.turboLive = "on";
       await figure(box, settingsOf(block.attributes), { ...context, signal: new AbortController().signal });
     }
     // A block this page has no code for keeps its fallback.
-  }
+  };
+  await each(blocks, bring, broken);
+  if (patient) setTimeout(() => void start(asks + 1), AGAIN_MS);
 }

@@ -908,7 +908,10 @@ In what a release holds:
   the request, read from the generated descriptors. The page lists the
   devices the server found (CPU, CUDA, Intel Level Zero, Apple Metal,
   Hailo, Intel NPU), holds the lesson's `needs` against `Capabilities`
-  and keeps a button off with what is missing and what provides it.
+  and keeps a button off with what is missing and what provides it. A
+  profile or a step is held against the models that are loaded, not
+  against the server's list of profiles, and a page opened while the
+  server loads its models waits and turns its buttons on by itself.
   The page reads the same with scripts off, and every call is binary
   protobuf through the bridge. The browser run checks the first lesson
   on potion-base-8M where `TURBO_E2E_LESSON_BUNDLES` names the bundle,
