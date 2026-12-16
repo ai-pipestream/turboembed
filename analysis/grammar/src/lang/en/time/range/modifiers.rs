@@ -136,6 +136,9 @@ pub(super) fn moved_point(point: Point, d: &Duration) -> Option<Point> {
     Some(Point { shift, ..start })
 }
 
+pub(in crate::lang) use super::for_length::b_for;
+pub(in crate::lang) use super::moved_day::{b_less_after, b_less_before, b_more_after, b_more_before, b_no_less_after};
+
 // Modifiers.
 
 pub(super) fn relate(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value> {
