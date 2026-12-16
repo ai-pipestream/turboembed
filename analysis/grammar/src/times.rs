@@ -78,10 +78,11 @@ impl TimeAnnotator {
         TimeAnnotator::new(&crate::lang::nl::DUTCH_TIMES)
     }
 
-    /// In queries, `tot` before a period named from the reference (`tot
-    /// volgende week`) takes in that whole period, as English `until` and
-    /// Spanish `hasta` do in their query grammars. The document annotator
-    /// bounds it at the period's start, as Recognizers-Text does.
+    /// In queries, `tot` before a whole day, month, year or other period
+    /// (`tot 20 juli`, `tot volgende week`) takes in that period, as
+    /// English `until` and Spanish `hasta` do in their query grammars. The
+    /// document annotator bounds it at the period's start, as
+    /// Recognizers-Text does.
     pub fn dutch_for_queries() -> TimeAnnotator {
         Self::for_queries(&crate::lang::nl::time::DUTCH_QUERY_TIMES)
     }
@@ -561,7 +562,10 @@ mod tests {
             assert_eq!(bound(&query, text), (Relation::Until, None, day(27)), "{text}");
         }
         let query = TimeAnnotator::english_for_queries();
-        assert_eq!(bound(&query, "until july 20"), (Relation::Before, None, day(20)));
+        // A day bound names the day's start; the query filter ends at the
+        // next midnight, as for `<= tomorrow`.
+        assert_eq!(bound(&query, "until july 20"), (Relation::Until, None, day(20)));
+        assert_eq!(bound(&TimeAnnotator::english(), "until july 20"), (Relation::Before, None, day(20)));
         assert_eq!(bound(&query, "until the start of next week"), (Relation::Before, None, day(20)));
     }
 
