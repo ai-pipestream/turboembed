@@ -288,19 +288,20 @@ fn a_resolved_holiday_weekend_stays_before_del_dia() {
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
-/// A longer head keeps the year on the holiday: `de la` breaks the
-/// weekend join, as with the other holidays, but the year still reads on
-/// the holiday's day instead of splitting off as its own year filter. The
-/// standalone `halloween de <year>` reads as the one day too.
+/// A longer head keeps the year on the holiday: after `de la` the year
+/// still reads on the holiday's day instead of splitting off as its own
+/// year filter, and the weekend before it is that holiday's (#4276):
+/// Halloween 2027 is a Sunday. The standalone `halloween de <year>` reads
+/// as the one day too.
 #[test]
 fn a_longer_head_keeps_the_year_on_the_holiday() {
-    let weekend = |surface: &str| (surface.to_owned(), QueryComparisonOp::Range, day("2026-07-18"), day("2026-07-20"));
+    let weekend = |surface: &str| (surface.to_owned(), QueryComparisonOp::Range, day("2027-10-30"), day("2027-11-01"));
     let holiday = |surface: &str| (surface.to_owned(), QueryComparisonOp::Range, day("2027-10-31"), day("2027-11-01"));
     let mut misses = Vec::new();
     for lang in ["en", "es"] {
         let analyzer = analyzer(lang);
         for (query, want) in [
-            ("fin de semana de la halloween de 2027", vec![weekend("fin de semana"), holiday("halloween de 2027")]),
+            ("fin de semana de la halloween de 2027", vec![weekend("fin de semana de la halloween de 2027")]),
             ("de la halloween de 2027", vec![holiday("halloween de 2027")]),
             ("halloween de 2027", vec![holiday("halloween de 2027")]),
         ] {
