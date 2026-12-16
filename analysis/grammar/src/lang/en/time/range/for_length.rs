@@ -5,7 +5,7 @@ use crate::engine::{Dim, Grammar};
 use crate::lang::en::time::ENGLISH_TIMES;
 use crate::lang::en::time::compose::compared_length;
 use crate::lang::en::{ARTICLE, DOZEN, HUNDRED, SCALE, TEEN, TENS, UNIT as DIGIT, VULGAR};
-use crate::time::duration::Unit;
+use crate::time::duration::{MILLI, Unit};
 
 use super::*;
 
@@ -135,7 +135,7 @@ fn length_start(point: Point, length: &Duration) -> Option<Point> {
         TimeOfDay::Now => {
             if point.date != DateSpec::None
                 || length.parts().iter().any(|(unit, _)| matches!(unit, Unit::BusinessDay | Unit::Weekday))
-                || length.millis() % MILLIS_PER_SECOND != 0
+                || length.millis() % i64::from(MILLI) != 0
             {
                 return None;
             }
