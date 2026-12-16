@@ -35,6 +35,15 @@ fn weekday_point_with_length_over_one_day_ends_on_its_real_weekday() {
     for (annotator, text, kind, grain, timex, start, end) in [
         (
             &english,
+            "less than 3.5 days after monday",
+            TimeKind::DateTimeRange,
+            TimeGrain::Hour,
+            "(XXXX-WXX-1T00,XXXX-WXX-4T12:00:00,PT84H)",
+            "2026-07-20T00:00",
+            "2026-07-23T12:00",
+        ),
+        (
+            &english,
             "less than 60 hours after monday",
             TimeKind::DateTimeRange,
             TimeGrain::Hour,

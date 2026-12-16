@@ -135,7 +135,7 @@ pub(super) fn moves_from_now(point: Point, d: &Duration) -> bool {
 }
 
 fn day_move(c: &Ctx<'_>, v: &[Value]) -> Option<(Point, Duration)> {
-    let d = duration_of(c, &v[0])?.for_shift();
+    let d = duration_of(c, &v[0])?.for_shift().exact()?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
     let point = landed(point);
     if !modifier.is_none() || !point.shift.is_zero() || !point.date.is_day() || point.time != TimeOfDay::None {
@@ -148,7 +148,7 @@ fn day_move(c: &Ctx<'_>, v: &[Value]) -> Option<(Point, Duration)> {
 /// length, and the point moved after or before it as `moved_point` moves
 /// it.
 fn point_move(c: &Ctx<'_>, v: &[Value], after: bool) -> Option<(Point, Duration, Point)> {
-    let d = duration_of(c, &v[0])?.for_shift();
+    let d = duration_of(c, &v[0])?.for_shift().exact()?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
     if !modifier.is_none() || (point.time == TimeOfDay::None && !point.date.is_day()) {
         return None;
