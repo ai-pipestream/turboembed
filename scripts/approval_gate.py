@@ -615,8 +615,11 @@ def run(argv: list[str], target: list[str]) -> int:
         return all(r["approved"] for r in results), results, [summary(r) for r in results]
 
     ok, results, lines = evaluate()
-    if not target:
-        target.append(results[0]["head"])
+    if not in_queue:
+        # The event may predate a push. Report only on the evaluated
+        # commit and recheck that same commit after posting success.
+        target[:] = [results[0]["head"]]
+        checks = [(results[0]["number"], target[0])]
     print("\n".join(lines))
     if "--json" in argv:
         print(json.dumps(results, indent=2))
@@ -636,7 +639,7 @@ def run(argv: list[str], target: list[str]) -> int:
             text = "; ".join(lines)
             print("approval-gate: changed while this run was reading\n" + "\n".join(lines), file=sys.stderr)
             post_status(target[0], False, text)
-    elif not in_queue:
+    if not ok and not in_queue:
         queue_sha = merge_queue_head_sha(results[0]["number"])
         if queue_sha and queue_sha != target[0]:
             post_status(queue_sha, False, text)

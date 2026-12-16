@@ -707,8 +707,29 @@ class RunTests(unittest.TestCase):
             return {"number": n, "head": HEAD, "approved": ok, "passes": ["muse", "antigravity"], "carried": [],
                     "reasons": [] if ok else ["open BLOCK from merge-mager"]}
 
-        rc, posted = self.run_event(self.PR_EVENT, ["--event", "--status"], analyze=changing)
+        rc, posted = self.run_event(self.PR_EVENT, ["--event", "--status"], analyze=changing,
+                                    merge_queue_head_sha=lambda n: None)
         self.assertEqual((rc, posted), (0, [(HEAD, True), (HEAD, False)]))
+
+    def test_a_recheck_refusal_also_invalidates_the_queue(self):
+        answers = iter([True, False])
+
+        def changing(n, head=None, git=None):
+            ok = next(answers)
+            return {"number": n, "head": HEAD, "approved": ok, "passes": ["muse", "antigravity"], "carried": [],
+                    "reasons": [] if ok else ["open BLOCK from muse"]}
+
+        rc, posted = self.run_event(
+            self.PR_EVENT, ["--event", "--status"], analyze=changing, merge_queue_head_sha=lambda n: MG_HEAD
+        )
+        self.assertEqual((rc, posted), (0, [(HEAD, True), (HEAD, False), (MG_HEAD, False)]))
+
+    def test_a_delayed_event_posts_only_on_the_analyzed_head(self):
+        comments = [verdict("muse", cid=1), verdict("antigravity", cid=2)]
+        event = {"pull_request": {"number": 100, "head": {"sha": OTHER}}}
+        with mock_api(make_pr(), comments=comments):
+            rc, posted = self.run_event(event, ["--event", "--status"])
+        self.assertEqual((rc, posted), (0, [(HEAD, True)]))
 
     def test_without_status_the_exit_code_is_the_answer(self):
         with mock_api(make_pr(), comments=[verdict("muse", "BLOCK")]):
