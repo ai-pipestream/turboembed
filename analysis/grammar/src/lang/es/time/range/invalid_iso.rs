@@ -36,6 +36,9 @@ pub(in crate::lang::es::time) fn cued_invalid_iso(ctx: &Ctx<'_>, node: &Node) ->
             || (word.eq_ignore_ascii_case("partir") && at >= 2 && ctx.word(at - 2).eq_ignore_ascii_case("a"));
     };
     let relational = ctx.word(ctx.start).eq_ignore_ascii_case("desde")
+        || (ctx.word(ctx.start).eq_ignore_ascii_case("a")
+            && ctx.start + 1 < ctx.end
+            && ctx.word(ctx.start + 1).eq_ignore_ascii_case("partir"))
         || (ctx.start >= 2
             && ctx.word(ctx.start - 1).eq_ignore_ascii_case("partir")
             && ctx.word(ctx.start - 2).eq_ignore_ascii_case("a"));
