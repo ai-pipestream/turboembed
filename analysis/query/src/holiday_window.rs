@@ -140,16 +140,29 @@ fn joined_to_weekend(text: &str, starts: &[u32], ends: &[u32], first: usize, end
 /// Whether a relative word stands next to the Spanish holiday name on
 /// tokens `first..end`: `el próximo año nuevo`, `año nuevo pasado`, `año
 /// nuevo que viene`. With it the name is the holiday's last or next date,
-/// as the grammar reads it, and not the coming year. `anterior a` and
-/// `siguiente a` relate the name to what follows and do not count.
+/// as the grammar reads it, and not the coming year. The grammar takes the
+/// plural words too (`año nuevo pasados`). `anterior a` and `siguiente a`
+/// relate the name to what follows and do not count. Only white space may
+/// lie between the name and the word, or between the word and its
+/// complement: a comma or a full stop starts another clause.
 fn relative_next_to(text: &str, starts: &[u32], ends: &[u32], first: usize, end: usize) -> bool {
-    const RELATIVE: &[&str] = &["proximo", "proxima", "pasado", "pasada", "ultimo", "ultima", "anterior", "siguiente"];
+    #[rustfmt::skip]
+    const RELATIVE: &[&str] = &[
+        "proximo", "proxima", "proximos", "proximas", "pasado", "pasada", "pasados", "pasadas",
+        "ultimo", "ultima", "ultimos", "ultimas", "anterior", "anteriores", "siguiente", "siguientes",
+    ];
     let is =
         |i: usize, words: &[&str]| i < starts.len() && words.iter().any(|w| word_eq(token(text, starts, ends, i), w));
-    let relates = is(end, &["anterior", "siguiente"]) && is(end + 1, &["a", "al", "de", "del"]);
-    first.checked_sub(1).is_some_and(|i| is(i, RELATIVE))
-        || (is(end, RELATIVE) && !relates)
-        || (is(end, &["que"]) && is(end + 1, &["viene"]))
+    let joined = |i: usize| {
+        i + 1 < starts.len()
+            && text.get(ends[i] as usize..starts[i + 1] as usize).is_some_and(|gap| gap.trim().is_empty())
+    };
+    let relates = is(end, &["anterior", "anteriores", "siguiente", "siguientes"])
+        && joined(end)
+        && is(end + 1, &["a", "al", "de", "del"]);
+    first.checked_sub(1).is_some_and(|i| is(i, RELATIVE) && joined(i))
+        || (is(end, RELATIVE) && joined(end - 1) && !relates)
+        || (is(end, &["que"]) && is(end + 1, &["viene"]) && joined(end - 1) && joined(end))
 }
 
 /// Whether token `k` leads a holiday's weekday: the `cyber` of `cyber

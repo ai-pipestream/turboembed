@@ -295,3 +295,52 @@ fn english_past_and_coming_words_before_a_holiday() {
         ],
     );
 }
+
+/// The plural relative words count as the singular ones do, as in the
+/// grammar. A relative word across a comma or a full stop is another
+/// clause's: it does not make a bare `año nuevo` the day, and a complement
+/// after the stop relates nothing.
+#[test]
+fn ano_nuevo_takes_plural_words_and_stops_at_punctuation() {
+    let (last, next) = (("2026-01-01", "2026-01-02"), ("2027-01-01", "2027-01-02"));
+    let one = |surface: &str, days: (&str, &str)| vec![row(surface, days.0, days.1)];
+    let last_year = || vec![row("el año pasado", "2025-01-01", "2026-01-01")];
+    let mut misses = Vec::new();
+    for lang in ["en", "es", "nl"] {
+        let analyzer = analyzer(lang);
+        for (query, want) in [
+            ("el año nuevo pasados", one("año nuevo pasados", last)),
+            ("el año nuevo pasadas", one("año nuevo pasadas", last)),
+            ("los próximos año nuevo", one("próximos año nuevo", next)),
+            ("los anteriores año nuevo", one("anteriores año nuevo", last)),
+            ("año nuevo próximos", one("año nuevo próximos", next)),
+            ("año nuevo próximas", one("año nuevo próximas", next)),
+            ("año nuevo últimos", one("año nuevo últimos", last)),
+            ("año nuevo últimas", one("año nuevo últimas", last)),
+            ("año nuevo siguientes", one("año nuevo siguientes", next)),
+            ("año nuevo anteriores", one("año nuevo anteriores", last)),
+            // Another clause's word admits nothing.
+            ("el año pasado, año nuevo", last_year()),
+            ("el año pasado. Año nuevo", last_year()),
+            ("la semana pasada. año nuevo", vec![row("la semana pasada", "2026-07-06", "2026-07-13")]),
+            ("feliz año nuevo. pasado mañana viajamos", vec![row("pasado mañana", "2026-07-16", "2026-07-17")]),
+            ("el próximo, año nuevo", vec![]),
+            ("año nuevo, que viene", vec![]),
+            ("año nuevo que, viene", vec![]),
+            // After a stop the next words are no complement of the word.
+            ("el año nuevo anterior. a la boda fuimos", one("año nuevo anterior", last)),
+            ("el año nuevo anterior, a la boda fuimos", one("año nuevo anterior", last)),
+        ] {
+            let got = temporal(&analyzer, query);
+            if got != want {
+                misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
+            }
+        }
+        // A plural word with a complement relates the name as the singular does.
+        let (related, alone) = ("el año nuevo anteriores a la boda", "el año nuevo");
+        if temporal(&analyzer, related) != temporal(&analyzer, alone) {
+            misses.push(format!("{lang} {related:?}: got {:?}, want as {alone:?}", temporal(&analyzer, related)));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
