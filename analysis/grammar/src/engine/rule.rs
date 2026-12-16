@@ -254,7 +254,8 @@ impl<'a> Ctx<'a> {
     }
 }
 
-fn gap_has_paragraph_break(gap: &str) -> bool {
+/// Whether a gap between tokens contains a blank line or U+2029.
+pub fn gap_has_paragraph_break(gap: &str) -> bool {
     let mut breaks = 0u8;
     let mut chars = gap.chars().peekable();
     while let Some(c) = chars.next() {

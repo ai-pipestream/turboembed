@@ -231,10 +231,19 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
     select_non_overlapping(candidates)
 }
 
-/// Whether the bare `t`/`T` tonne ending at `span` is the `t` of Dutch `t/m`
-/// (tot en met, including spaced `t / m`) between two numbers: `31 t/m 2 juli`.
-/// Spelled metric-ton forms (`tonnes`, `toneladas`, `metrische ton`), a number
-/// glued to `t/m` (`2 t/m3`), and `t/m` with no number after it stay units.
+/// The text after a `t/m` gap: leading whitespace with no paragraph
+/// break, as the time grammar reads the gaps around `/`. An empty gap
+/// joins too (`t/m`); a blank line does not.
+fn tm_gap(s: &str) -> Option<&str> {
+    let end = s.find(|c: char| !turbo_unicode::whitespace::is_whitespace(c as u32)).unwrap_or(s.len());
+    let (gap, rest) = s.split_at(end);
+    (!turbo_grammar::engine::rule::gap_has_paragraph_break(gap)).then_some(rest)
+}
+
+/// Whether the bare `t`/`T` tonne ending at `span` is the `t` of Dutch
+/// `t/m` (tot en met) between two numbers: `31 t / m 2 juli`. Spelled
+/// metric-ton forms, a number glued to `m` (`2 t / m3`), and `t/m`
+/// with no number after it stay units.
 fn joins_a_tm_range(src: &str, span: Span, unit: &str) -> bool {
     if !unit.eq_ignore_ascii_case("t") {
         return false;
@@ -246,10 +255,10 @@ fn joins_a_tm_range(src: &str, span: Span, unit: &str) -> bool {
         return false;
     }
     let Some(after) = src.get(span.end as usize..) else { return false };
-    let Some(after_slash) = after.trim_start_matches([' ', '\t']).strip_prefix('/') else { return false };
-    let Some(rest) = after_slash.trim_start_matches([' ', '\t']).strip_prefix(['m', 'M']) else { return false };
-    let next = rest.trim_start();
-    next.len() < rest.len() && next.starts_with(turbo_unicode::java::is_digit)
+    let Some(after_slash) = tm_gap(after).and_then(|rest| rest.strip_prefix('/')) else { return false };
+    let Some(after_m) = tm_gap(after_slash).and_then(|rest| rest.strip_prefix(['m', 'M'])) else { return false };
+    let Some(next) = tm_gap(after_m) else { return false };
+    next.len() < after_m.len() && next.starts_with(turbo_unicode::java::is_digit)
 }
 
 fn extract_places(
