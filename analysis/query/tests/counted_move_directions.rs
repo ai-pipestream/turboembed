@@ -202,3 +202,38 @@ fn a_counted_move_in_clock_units_stops_before_a_part_of_the_day() {
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
+
+/// A count in days from a clock forms no window: the clock moves by
+/// clock units only, so the count splits, the bound stands alone, and
+/// the nearer count stays free (`1.5 to 2.5 days from 5pm` is no Range).
+#[test]
+fn a_day_count_from_a_clock_forms_no_window() {
+    use QueryComparisonOp::{Eq, Gte, Range};
+    let analyzer = analyzer("en");
+    let (got, free) = rows(&analyzer, "1.5 to 2.5 days from 5pm");
+    assert_eq!(
+        (got, free),
+        (
+            vec![
+                ("2.5 days".to_owned(), Eq, None, None),
+                ("from 5pm".to_owned(), Gte, Some(17 * HOUR), None),
+            ],
+            "1.5".to_owned(),
+        ),
+        "1.5 to 2.5 days from 5pm",
+    );
+    let (got, free) = rows(&analyzer, "1.5 to 2.5 days from tomorrow at 5pm");
+    assert_eq!(
+        (got, free),
+        (
+            vec![(
+                "2.5 days from tomorrow at 5pm".to_owned(),
+                Range,
+                Some(at("2026-07-18T05:00")),
+                Some(at("2026-07-18T06:00")),
+            )],
+            "1.5".to_owned(),
+        ),
+        "1.5 to 2.5 days from tomorrow at 5pm",
+    );
+}

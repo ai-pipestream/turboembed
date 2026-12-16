@@ -225,15 +225,16 @@ fn counted(c: &Ctx<'_>, lower: &Value, upper: &Value, unit: &Value, point: Point
         return None;
     }
     let (near, far) = (length(a.min(b), unit)?.exact()?, length(a.max(b), unit)?.exact()?);
-    let clock = |d: &Duration| d.parts().iter().any(|(u, _)| u.is_clock());
-    if point.time != TimeOfDay::None && !(clock(&near) && clock(&far)) {
+    // A clock moves by clock units only: test the written unit, not the
+    // exacted length, so `1.5 to 2.5 days from 5pm` forms no window.
+    let clock_unit = unit_of(unit)?.0.is_clock();
+    if point.time != TimeOfDay::None && !clock_unit {
         return None;
     }
     let (start, end) = if back { (far.negated(), near.negated()) } else { (near, far) };
     // A count in clock units moves as one such move does (`moved_point`),
     // from now when the day is today. A count in days stays a move in
     // days even when its fraction comes to hours (`1.5 to 3 days`).
-    let clock_unit = unit_of(unit)?.0.is_clock();
     let at = |shift: Duration| {
         if clock_unit { super::modifiers::moved_point(point, &shift) } else { Some(Point { shift, ..point }) }
     };
