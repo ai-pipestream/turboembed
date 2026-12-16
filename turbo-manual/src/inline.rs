@@ -402,14 +402,15 @@ impl Parser<'_, '_> {
             let inside = &rest[..end];
             // `<name@example.com>` is a link to the address, as on GitHub.
             let mail = inside.find('@').is_some_and(|sign| github::email(inside, sign) == Some(inside));
-            if mail || ["http://", "https://", "mailto:"].iter().any(|scheme| inside.starts_with(scheme)) {
+            if mail || crate::links::outside(inside).is_some() {
                 let destination = if mail { format!("mailto:{inside}") } else { inside.to_owned() };
                 let href = (self.resolve)(at, &destination, false).map_err(|why| Refused::new(at, why))?;
                 let node = Node::Link { href, title: None, kids: vec![Node::Text(inside.to_owned())] };
                 return Ok(Some((node, at + 1 + end + 1)));
             }
         }
-        if rest.starts_with(|c: char| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?')) {
+        // A tag needs its `>`: without one, GitHub shows the bracket.
+        if rest.starts_with(|c: char| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?')) && rest.contains('>') {
             return Err(Refused::new(
                 at,
                 "raw HTML: lessons are Markdown only. Write `\\<` for a literal angle bracket, or put code in backticks",
@@ -449,9 +450,11 @@ fn closing_ticks(bytes: &[u8], from: usize, to: usize, width: usize) -> Option<u
     None
 }
 
+/// Whether `code` holds a `|` that is not escaped: one after an odd
+/// run of backslashes is, as GitHub reads `\\` as one backslash.
 fn unescaped_pipe(code: &str) -> bool {
     let bytes = code.as_bytes();
-    (0..bytes.len()).any(|i| bytes[i] == b'|' && (i == 0 || bytes[i - 1] != b'\\'))
+    (0..bytes.len()).any(|i| bytes[i] == b'|' && bytes[..i].iter().rev().take_while(|&&b| b == b'\\').count() % 2 == 0)
 }
 
 /// Whether `rest`, which starts with `&`, starts with an entity
@@ -462,4 +465,17 @@ fn entity(rest: &str) -> bool {
     let name = &body[..end];
     let name = name.strip_prefix('#').unwrap_or(name);
     !name.is_empty() && name.len() <= 32 && name.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+#[cfg(test)]
+mod tests {
+    /// GitHub reads `\\` as one escaped backslash, so the pipe after it
+    /// splits the cell.
+    #[test]
+    fn a_pipe_is_escaped_only_by_an_odd_run_of_backslashes() {
+        assert!(!super::unescaped_pipe(r"a \| b"));
+        assert!(super::unescaped_pipe(r"a \\| b"));
+        assert!(!super::unescaped_pipe(r"a \\\| b"));
+        assert!(super::unescaped_pipe("|"));
+    }
 }

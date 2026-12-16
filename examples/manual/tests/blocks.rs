@@ -127,6 +127,56 @@ fn embed_reads_four_byte_floats_and_refuses_another_datatype() {
     assert_eq!(embed::numbers(&ModelInferResponse::default()).unwrap_err(), "the answer holds no output");
 }
 
+/// A malformed answer is refused, not misread: the wrong output name,
+/// two outputs, numbers that do not fill the shape, a trailing byte
+/// past the last whole float, and a zero width.
+#[test]
+fn embed_refuses_a_malformed_answer() {
+    use turbo_client::proto::model_infer_response::InferOutputTensor;
+    use turbo_client::proto::{InferTensorContents, ModelInferResponse};
+    let output =
+        InferOutputTensor { name: "vectors".into(), datatype: "FP32".into(), shape: vec![2, 2], ..Default::default() };
+    let raw_of = |floats: &[f32]| floats.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+    let raw_answer = |outputs: Vec<InferOutputTensor>, bytes: Vec<u8>| ModelInferResponse {
+        outputs,
+        raw_output_contents: vec![bytes.into()],
+        ..Default::default()
+    };
+    let floats = [1.0f32, 2.0, 3.0, -4.5, 5.0];
+    // The wrong output name, and two outputs.
+    let named = InferOutputTensor { name: "logits".into(), ..output.clone() };
+    assert_eq!(
+        embed::numbers(&raw_answer(vec![named], raw_of(&floats[..4]))).unwrap_err(),
+        "the answer's output is `logits`, and this program reads `vectors`"
+    );
+    assert_eq!(
+        embed::numbers(&raw_answer(vec![output.clone(), output.clone()], raw_of(&floats[..4]))).unwrap_err(),
+        "the answer holds 2 outputs, and this program reads one"
+    );
+    // Five numbers for a [2, 2] shape, raw and listed.
+    assert_eq!(
+        embed::numbers(&raw_answer(vec![output.clone()], raw_of(&floats))).unwrap_err(),
+        "the answer holds 5 numbers for 2 vectors of 2"
+    );
+    let listed = InferOutputTensor {
+        contents: Some(InferTensorContents { fp32_contents: floats.to_vec(), ..Default::default() }),
+        ..output.clone()
+    };
+    assert_eq!(
+        embed::numbers(&ModelInferResponse { outputs: vec![listed], ..Default::default() }).unwrap_err(),
+        "the answer holds 5 numbers for 2 vectors of 2"
+    );
+    // A trailing byte past the last whole float, and a zero width.
+    let mut ragged = raw_of(&floats[..4]);
+    ragged.push(9);
+    assert_eq!(
+        embed::numbers(&raw_answer(vec![output.clone()], ragged)).unwrap_err(),
+        "the answer holds 1 byte past its last whole float"
+    );
+    let flat = InferOutputTensor { shape: vec![2, 0], ..output.clone() };
+    assert_eq!(embed::numbers(&raw_answer(vec![flat], Vec::new())).unwrap_err(), "the answer's vectors have no width");
+}
+
 /// A mistyped setting must not be a run on the first served model, or
 /// a call with no text: the program refuses it before it calls.
 #[tokio::test]

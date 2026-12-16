@@ -33,7 +33,7 @@ impl Settings {
         })
     }
 
-    /// Reads `--key value` pairs.
+    /// Reads `--key value` pairs. A value of white space only is refused.
     pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Settings, String> {
         let mut pairs = Vec::new();
         let mut args = args.into_iter();
@@ -41,6 +41,10 @@ impl Settings {
             let key = flag.strip_prefix("--").filter(|key| !key.is_empty());
             let key = key.ok_or_else(|| format!("`{flag}` is not a setting: a setting is --KEY VALUE"))?;
             let value = args.next().ok_or_else(|| format!("--{key} has no value"))?;
+            // A lesson refuses `key:` with nothing after it, and so does the program.
+            if value.trim().is_empty() {
+                return Err(format!("--{key} has an empty value: a block's setting holds text"));
+            }
             pairs.push((key.to_owned(), value));
         }
         Ok(Settings { pairs })
@@ -130,6 +134,17 @@ mod tests {
         assert_eq!((s.one("text"), s.one("model"), s.one("caption")), (Some("one"), Some("m"), None));
         assert_eq!(s, Settings::of(&[("text", "one"), ("model", "m"), ("text", "--two")]));
         assert!(s.all("caption").is_empty());
+    }
+
+    /// A lesson refuses a setting with no value, so a program given one
+    /// would send what no block can.
+    #[test]
+    fn an_empty_value_is_refused_as_a_lesson_refuses_it() {
+        assert_eq!(parsed(&["--text", ""]), Err("--text has an empty value: a block's setting holds text".into()));
+        assert_eq!(
+            parsed(&["--text", "a", "--model", "  "]),
+            Err("--model has an empty value: a block's setting holds text".into())
+        );
     }
 
     #[test]

@@ -3,12 +3,12 @@
 //! `.backends`, docs/grpc-analysis.md). A client reads them to offer a
 //! device before anything is loaded on it.
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use super::execution::{backend_from_name, kind_from_c};
 use crate::api::{self, Runtime};
 use crate::device::BACKENDS;
-use crate::proto::result::{BackendStatus, DetectedDevice, DeviceKind};
+use crate::proto::result::{BackendStatus, DetectedDevice, DeviceBackend, DeviceKind};
 use crate::state::State;
 
 /// The devices found and the state of every backend.
@@ -21,6 +21,10 @@ pub(crate) struct Detected {
 /// The first listing this process read. Every runtime of a process sees
 /// one machine through one build, so one listing serves them all.
 static FOUND: OnceLock<Detected> = OnceLock::new();
+
+/// Held while a listing is read, so polls that arrive together while
+/// nothing is kept wait for one read instead of each asking the devices.
+static READING: Mutex<()> = Mutex::new(());
 
 /// What the machine holds, read once and kept. Every server creates
 /// its own runtime here when no load has yet, so what its probes logged
@@ -44,7 +48,13 @@ pub(crate) fn ready(state: &State) -> bool {
 
 /// The listing in `cell`, read with `read` only while there is none: a
 /// client polls `Capabilities`, and no poll asks the devices again.
+/// One read runs at a time; a caller that waited finds the listing kept.
 fn kept(cell: &OnceLock<Detected>, read: impl FnOnce() -> api::Result<Detected>) -> api::Result<Detected> {
+    if let Some(found) = cell.get() {
+        return Ok(found.clone());
+    }
+    // A read that panicked left nothing kept, so the lock is still good.
+    let _reading = READING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(found) = cell.get() {
         return Ok(found.clone());
     }
@@ -59,17 +69,20 @@ pub(crate) fn detect(rt: &Runtime) -> api::Result<Detected> {
         let (backend, ordinal) = rt.device_identity(index)?;
         // A description that cannot be read still leaves the device
         // listed by its name; the runtime logged why.
-        devices.push(device(backend, ordinal, rt.device_info(index).ok().as_ref())?);
+        devices.push(device(backend, ordinal, rt.device_info(index).ok().as_ref()));
     }
     let linked = crate::device::linked();
     // Every failure the backend recorded, joined: a backend that lists
     // one device may have failed to probe another.
     let failure = |backend: &str| rt.probe_failure(backend).ok().flatten();
-    Ok(Detected { backends: backends(&linked, &devices, failure)?, devices })
+    Ok(Detected { backends: backends(&linked, &devices, failure), devices })
 }
 
-fn device(backend: &str, ordinal: u32, info: Option<&turbo::turbo_device_info>) -> api::Result<DetectedDevice> {
-    let mut found = DetectedDevice { backend: backend_from_name(backend)?.0 as i32, ordinal, ..Default::default() };
+/// One device. A backend name this build has no wire value for (a
+/// newer runtime) leaves the device listed with no backend.
+fn device(backend: &str, ordinal: u32, info: Option<&turbo::turbo_device_info>) -> DetectedDevice {
+    let backend = backend_from_name(backend).map_or(DeviceBackend::Unspecified, |(b, _)| b) as i32;
+    let mut found = DetectedDevice { backend, ordinal, ..Default::default() };
     if let Some(info) = info {
         found.kind = kind_from_c(info.kind).map_or(DeviceKind::Unspecified, |(kind, _)| kind) as i32;
         found.device_name = api::field(&info.name);
@@ -77,34 +90,35 @@ fn device(backend: &str, ordinal: u32, info: Option<&turbo::turbo_device_info>) 
         found.vendor = api::field(&info.vendor);
         found.memory_total = info.memory_total;
     }
-    Ok(found)
+    found
 }
 
 /// One entry per backend of [`BACKENDS`]: the `linked` ones in their
 /// device order, then the rest. `failure` gives what a backend's probes
 /// failed with, and is asked of every linked backend: one that lists a
-/// device may still have lost another.
+/// device may still have lost another. A linked name this build cannot
+/// put on the wire has no entry; its devices are listed with no backend.
 fn backends(
     linked: &[String],
     devices: &[DetectedDevice],
     failure: impl Fn(&str) -> Option<String>,
-) -> api::Result<Vec<BackendStatus>> {
+) -> Vec<BackendStatus> {
     let absent = BACKENDS.iter().filter(|name| !linked.iter().any(|l| l == *name));
     let mut out = Vec::new();
     for name in linked.iter().map(String::as_str).chain(absent.copied()) {
-        let backend = backend_from_name(name)?.0 as i32;
+        let Ok((backend, _)) = backend_from_name(name) else { continue };
+        let backend = backend as i32;
         let is_linked = linked.iter().any(|l| l == name);
         let count = devices.iter().filter(|d| d.backend == backend).count() as u32;
         let probe_failure = if is_linked { failure(name).unwrap_or_default() } else { String::new() };
         out.push(BackendStatus { backend, linked: is_linked, devices: count, probe_failure });
     }
-    Ok(out)
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::proto::result::DeviceBackend;
 
     fn found(backend: DeviceBackend, ordinal: u32) -> DetectedDevice {
         DetectedDevice { backend: backend as i32, ordinal, ..Default::default() }
@@ -119,7 +133,7 @@ mod tests {
         let devices =
             [found(DeviceBackend::Levelzero, 0), found(DeviceBackend::Levelzero, 1), found(DeviceBackend::Cpu, 0)];
         let failure = |backend: &str| (backend == "cuda").then(|| "the driver is older than the runtime".to_owned());
-        let listed = backends(&names(&["cuda", "levelzero", "cpu"]), &devices, failure).unwrap();
+        let listed = backends(&names(&["cuda", "levelzero", "cpu"]), &devices, failure);
         let row = |b: DeviceBackend, linked: bool, devices: u32, why: &str| BackendStatus {
             backend: b as i32,
             linked,
@@ -150,10 +164,10 @@ mod tests {
             "cpu" => None,
             other => panic!("{other} is not linked and was asked"),
         };
-        let listed = backends(&names(&["cuda", "cpu"]), &devices, failure).unwrap();
+        let listed = backends(&names(&["cuda", "cpu"]), &devices, failure);
         assert_eq!((listed[0].devices, listed[0].probe_failure.as_str()), (1, "device 1: busy"));
         assert!(listed[1..].iter().all(|b| b.probe_failure.is_empty()), "{listed:?}");
-        let listed = backends(&names(&["cuda", "cpu"]), &devices[1..], failure).unwrap();
+        let listed = backends(&names(&["cuda", "cpu"]), &devices[1..], failure);
         assert_eq!((listed[0].devices, listed[0].probe_failure.as_str()), (0, "device 1: busy"));
     }
 
@@ -190,9 +204,47 @@ mod tests {
         assert_eq!((kept(&cell, read).unwrap(), reads.get()), (listing.clone(), 2));
     }
 
+    /// A runtime newer than this build may name a backend the wire has
+    /// no value for: its devices are listed with no backend, and the
+    /// rest of the listing stands.
+    #[test]
+    fn a_backend_this_build_cannot_name_leaves_the_rest_listed() {
+        let d = device("vulkan", 0, None);
+        assert_eq!((d.backend, d.ordinal), (DeviceBackend::Unspecified as i32, 0));
+        let devices = [d, found(DeviceBackend::Cpu, 0)];
+        let listed = backends(&names(&["vulkan", "cpu"]), &devices, |_| None);
+        assert_eq!(listed.len(), BACKENDS.len(), "{listed:?}");
+        assert!(listed.iter().all(|b| b.backend != DeviceBackend::Unspecified as i32), "{listed:?}");
+        assert_eq!((listed[0].backend, listed[0].linked, listed[0].devices), (DeviceBackend::Cpu as i32, true, 1));
+    }
+
+    /// Clients that poll at once while nothing is kept ask the devices
+    /// once between them: a listing can take seconds on a GPU host.
+    #[test]
+    fn concurrent_first_reads_ask_the_devices_once() {
+        let cell = OnceLock::new();
+        let reads = std::sync::atomic::AtomicU32::new(0);
+        let start = std::sync::Barrier::new(4);
+        let listing = Detected { devices: vec![found(DeviceBackend::Cpu, 0)], backends: Vec::new() };
+        std::thread::scope(|s| {
+            for _ in 0..4 {
+                s.spawn(|| {
+                    start.wait();
+                    let got = kept(&cell, || {
+                        reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                        Ok(listing.clone())
+                    });
+                    assert_eq!(got.unwrap(), listing);
+                });
+            }
+        });
+        assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
     #[test]
     fn a_device_whose_description_cannot_be_read_is_still_listed() {
-        let d = device("cuda", 1, None).unwrap();
+        let d = device("cuda", 1, None);
         assert_eq!((d.backend, d.ordinal, d.kind), (DeviceBackend::Cuda as i32, 1, DeviceKind::Unspecified as i32));
         assert!(d.device_name.is_empty() && d.arch.is_empty());
     }

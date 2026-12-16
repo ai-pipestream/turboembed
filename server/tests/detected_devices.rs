@@ -42,19 +42,21 @@ async fn a_server_with_nothing_loaded_lists_what_the_runtime_lists() {
     let caps = capabilities(&s).await;
     assert!(caps.bundles.is_empty(), "nothing is loaded");
 
-    // Each device as the runtime describes it, in the runtime's order.
+    // Each device as the runtime describes it, in the runtime's order. A
+    // device whose description cannot be read is listed by backend and
+    // ordinal alone, so only its text fields are compared then.
     let rt = Runtime::create().unwrap();
-    let mut direct = Vec::new();
-    for i in 0..rt.device_count().unwrap() {
-        let d = rt.device_info(i).unwrap();
-        direct.push((field(&d.backend), d.ordinal, field(&d.name), field(&d.arch), field(&d.vendor)));
+    assert_eq!(caps.devices.len(), rt.device_count().unwrap() as usize);
+    for (i, d) in caps.devices.iter().enumerate() {
+        let answered = (d.device_name.clone(), d.arch.clone(), d.vendor.clone());
+        match rt.device_info(i as u32) {
+            Ok(info) => {
+                assert_eq!((name(d.backend).to_owned(), d.ordinal), (field(&info.backend), info.ordinal));
+                assert_eq!(answered, (field(&info.name), field(&info.arch), field(&info.vendor)));
+            }
+            Err(_) => assert_eq!(answered, Default::default(), "{d:?}"),
+        }
     }
-    let answered: Vec<_> = caps
-        .devices
-        .iter()
-        .map(|d| (name(d.backend).to_owned(), d.ordinal, d.device_name.clone(), d.arch.clone(), d.vendor.clone()))
-        .collect();
-    assert_eq!(answered, direct);
 
     // The CPU is always there, last, and described.
     let cpu = caps.devices.last().expect("the CPU");

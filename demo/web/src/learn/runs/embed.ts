@@ -20,6 +20,15 @@ function model(settings: Settings, ctx: Context): string {
   return settings.one("model") ?? models(ctx.served)[0] ?? "";
 }
 
+/**
+ * Throws unless the answer holds one vector per text: a short or a long
+ * answer would draw a table whose rows name the wrong texts.
+ */
+export function matched(texts: string[], vectors: number[][]): void {
+  const count = (n: number, what: string): string => `${n} ${what}${n === 1 ? "" : "s"}`;
+  if (vectors.length !== texts.length) throw new Error(`the answer holds ${count(vectors.length, "vector")} for ${count(texts.length, "text")}`);
+}
+
 export const embed = recipe<ModelInferRequest, ModelInferResponse>({
   method: GRPCInferenceService.method.modelInfer,
   off(settings, ctx) {
@@ -50,7 +59,9 @@ export const embed = recipe<ModelInferRequest, ModelInferResponse>({
     const decoder = new TextDecoder();
     const texts = (request.inputs[0]?.contents?.bytesContents ?? []).map((b) => decoder.decode(b));
     const figure = el("div", {});
-    similarity(figure, texts, vectorsOf(answer));
+    const vectors = vectorsOf(answer);
+    matched(texts, vectors);
+    similarity(figure, texts, vectors);
     const on = where(ctx.served, request.modelName);
     box.replaceChildren(el("p", { class: "turbo-note turbo-where", text: on ? `${request.modelName} answered on ${on}.` : `${request.modelName} answered.` }), figure);
   },
