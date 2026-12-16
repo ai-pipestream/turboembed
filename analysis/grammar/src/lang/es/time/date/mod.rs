@@ -20,7 +20,7 @@ use crate::lang::es::time::{
     ABBR, AMOUNT, ART, DATE, DAYWORD, DE, DIG, DOM, DT, DUR, HOL, HOLIDAY, KIND, MD, MDAY, MONTH, MONTHD, PERIOD,
     PLURAL, QTR, RELW, ROMAN, SEASON, SEP, SHORT, UNIT, WD, WEEKDAY, YEAR,
 };
-use crate::lang::es::{INT, ORD, TEEN, TENS};
+use crate::lang::es::{INT, NUMERAL, ORD, TEEN, TENS};
 
 /// A range that supplies a month or year to its first day must outrank
 /// a datetime made from just the second day and its attached clock.
@@ -182,6 +182,9 @@ pub(super) fn split_range(parser: &Parser, id: u32, reserved_end: u32) -> Option
 
 mod builders;
 use builders::*;
+
+mod figures;
+use figures::*;
 
 mod holiday_near;
 use holiday_near::*;

@@ -203,18 +203,171 @@ fn a_spelled_day_31_keeps_its_range_and_opener() {
     ]);
 }
 
-/// A slash (`15/06`) or ISO (`2026-06-15`) date as a range's first day is
-/// one day for the window reach: the range keeps its first day and its
-/// opener in the filter instead of starting on the date's last figure.
+/// A first day in figures keeps the range and its opener in the filter:
+/// the window reads a slash, dash, dotted or ISO date as one day.
 #[test]
-fn slash_or_iso_first_day_keeps_its_range_and_opener() {
+fn first_days_in_figures_keep_the_range_and_its_opener() {
     let whole = |query: &'static str, start: &'static str, end: &'static str| (query, query, "", start, end);
     assert_spanish_ranges(&[
         whole("del 15/06 al 31 de julio", "2026-06-15T00:00", "2026-08-01T00:00"),
-        whole("del 15/06 al treinta y uno de julio", "2026-06-15T00:00", "2026-08-01T00:00"),
-        whole("del 15/06 al 3 de julio", "2026-06-15T00:00", "2026-07-04T00:00"),
-        whole("del 2026-06-15 al 31 de julio", "2026-06-15T00:00", "2026-08-01T00:00"),
+        whole("del 15-06 al 31 de julio", "2026-06-15T00:00", "2026-08-01T00:00"),
+        whole("del 15-6 al 31 de julio", "2026-06-15T00:00", "2026-08-01T00:00"),
+        whole("del 15.06 al 31 de julio", "2026-06-15T00:00", "2026-08-01T00:00"),
+        whole("del 15/6/26 al 31 de julio", "2026-06-15T00:00", "2026-08-01T00:00"),
+        whole("del 15/6/26 al 3 de julio", "2026-06-15T00:00", "2026-07-04T00:00"),
+        whole("del 06/15 al 31 de julio", "2026-06-15T00:00", "2026-08-01T00:00"),
+        whole("del 06-15 al 31 de julio", "2026-06-15T00:00", "2026-08-01T00:00"),
+        whole("del 3/4 al 5 de mayo", "2026-04-03T00:00", "2026-05-06T00:00"),
+        whole("del 2026/06/12 al 31 de julio", "2026-06-12T00:00", "2026-08-01T00:00"),
+        whole("15/06 al 31 de julio", "2026-06-15T00:00", "2026-08-01T00:00"),
+        whole("16/9 al 31 de julio", "2025-09-16T00:00", "2026-08-01T00:00"),
     ]);
+}
+
+/// A last day in figures joins the range instead of reading on its own,
+/// day first, and a bare day beside a full date takes its month.
+#[test]
+fn last_days_in_figures_join_the_range() {
+    let whole = |query: &'static str, start: &'static str, end: &'static str| (query, query, "", start, end);
+    assert_spanish_ranges(&[
+        whole("del 15/06 al 20/07", "2026-06-15T00:00", "2026-07-21T00:00"),
+        whole("del 1/6 al 3/6", "2026-06-01T00:00", "2026-06-04T00:00"),
+        whole("del 5 al 15/06", "2026-06-05T00:00", "2026-06-16T00:00"),
+        whole("del 15/06 al 31", "2026-06-15T00:00", "2026-08-01T00:00"),
+        whole("del 15 de junio al 31", "2026-06-15T00:00", "2026-08-01T00:00"),
+        whole("del 15/06 al 20º", "2026-06-15T00:00", "2026-06-21T00:00"),
+        whole("entre el 15/06 y el 31 de julio", "2026-06-15T00:00", "2026-08-01T00:00"),
+        whole("de 15/06 a 31/07", "2026-06-15T00:00", "2026-08-01T00:00"),
+        whole("de 5 a 15/06", "2026-06-05T00:00", "2026-06-16T00:00"),
+        whole("desde 15/06 hasta 31", "2026-06-15T00:00", "2026-08-01T00:00"),
+        whole("5 al 15/06", "2026-06-05T00:00", "2026-06-16T00:00"),
+        whole("15/06 al 31", "2026-06-15T00:00", "2026-08-01T00:00"),
+    ]);
+}
+
+/// A yearless last day ends in the first day's year when that runs the
+/// range forward; a backward end rolls to the next year, as before.
+#[test]
+fn a_dated_first_day_keeps_the_end_in_its_year() {
+    let whole = |query: &'static str, start: &'static str, end: &'static str| (query, query, "", start, end);
+    assert_spanish_ranges(&[
+        whole("del 2026-06-15 al 3 de julio", "2026-06-15T00:00", "2026-07-04T00:00"),
+        whole("del 15 de junio de 2026 al 3 de julio", "2026-06-15T00:00", "2026-07-04T00:00"),
+        whole("del 2026-06-15 al 3 de enero", "2026-06-15T00:00", "2027-01-04T00:00"),
+        whole("del 15 de junio de 2026 al 3 de enero", "2026-06-15T00:00", "2027-01-04T00:00"),
+    ]);
+    assert_eq!(
+        range_row("from June 15 2026 to July 3"),
+        (
+            "from June 15 2026 to July 3".to_owned(),
+            QueryComparisonOp::Range,
+            Some(local("2026-06-15T00:00")),
+            Some(local("2026-07-04T00:00")),
+            Some(19 * DAY_MS)
+        ),
+    );
+}
+
+type SpanishRow = (String, QueryComparisonOp, Option<i64>, Option<i64>);
+
+fn spanish_filters(query: &str) -> (Vec<SpanishRow>, String) {
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_default_language("es")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    let plan = analyzer.analyze(query).unwrap();
+    let rows = plan
+        .filters
+        .iter()
+        .map(|filter| {
+            let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}: {filter:?}") };
+            (filter.surface.clone(), filter.comparison, t.start_epoch_seconds, t.end_epoch_seconds)
+        })
+        .collect();
+    (rows, plan.free_text)
+}
+
+fn spanish_day(surface: &str, date: &str) -> SpanishRow {
+    let start = local(&format!("{date}T00:00"));
+    (surface.to_owned(), QueryComparisonOp::Range, Some(start), Some(start + DAY_SECONDS))
+}
+
+fn spanish_range(surface: &str, start: &str, end: &str) -> SpanishRow {
+    (surface.to_owned(), QueryComparisonOp::Range, Some(local(start)), Some(local(end)))
+}
+
+/// Figures after a word that names no date read as days, not as a
+/// range: a ratio, a size or a count before them refuses the range,
+/// while a dash still joins and a bare day reads as ever.
+#[test]
+fn figures_after_a_non_date_word_read_no_range() {
+    for (query, filters, free) in [
+        (
+            "ratio 16/9 al 31 de julio",
+            vec![spanish_day("16/9", "2026-09-16"), spanish_day("31 de julio", "2026-07-31")],
+            "ratio",
+        ),
+        (
+            "talla 10/12 al 31 de julio",
+            vec![spanish_day("10/12", "2026-10-12"), spanish_day("31 de julio", "2026-07-31")],
+            "talla",
+        ),
+        (
+            "ventas 15/06 al 31 de julio",
+            vec![spanish_day("15/06", "2027-06-15"), spanish_day("31 de julio", "2026-07-31")],
+            "ventas",
+        ),
+        (
+            "ratio 15.06 al 31 de julio",
+            vec![spanish_day("15.06", "2027-06-15"), spanish_day("31 de julio", "2026-07-31")],
+            "ratio",
+        ),
+        ("ratio 16/9 al 31", vec![spanish_day("16/9", "2026-09-16")], "ratio 31"),
+        (
+            "ratio 9 al 31 de julio",
+            vec![spanish_range("9 al 31 de julio", "2026-07-09T00:00", "2026-08-01T00:00")],
+            "ratio",
+        ),
+        ("reunión 15/06-20/07", vec![spanish_range("15/06-20/07", "2026-06-15T00:00", "2026-07-21T00:00")], "reunión"),
+        ("no 15/06 al 31/07", vec![spanish_range("15/06 al 31/07", "2026-06-15T00:00", "2026-08-01T00:00")], ""),
+    ] {
+        assert_eq!(spanish_filters(query), (filters, free.to_owned()), "{query}");
+    }
+}
+
+/// Figures that name no day keep their old reading: an impossible day
+/// or month, a clock separator and a run past two figures never glue to
+/// the date, and a backward bare day stays out of the range.
+#[test]
+fn figure_dates_that_name_no_day_stay_cut_or_split() {
+    for (query, filters, free) in [
+        (
+            "del 32/06 al 31 de julio",
+            vec![spanish_range("06 al 31 de julio", "2026-07-06T00:00", "2026-08-01T00:00")],
+            "32",
+        ),
+        (
+            "del 13/13 al 31 de julio",
+            vec![spanish_range("13 al 31 de julio", "2026-07-13T00:00", "2026-08-01T00:00")],
+            "13",
+        ),
+        (
+            "del 15:06 al 31 de julio",
+            vec![spanish_range("06 al 31 de julio", "2026-07-06T00:00", "2026-08-01T00:00")],
+            "15",
+        ),
+        (
+            "del 007/06 al 31 de julio",
+            vec![spanish_range("06 al 31 de julio", "2026-07-06T00:00", "2026-08-01T00:00")],
+            "007",
+        ),
+        ("del 20 al 15/06", vec![spanish_day("15/06", "2027-06-15")], "20"),
+        ("del 20/06 al 15", vec![spanish_day("20/06", "2027-06-20")], "15"),
+        ("del 20º al 15/06", vec![spanish_day("15/06", "2027-06-15")], "20º"),
+    ] {
+        assert_eq!(spanish_filters(query), (filters, free.to_owned()), "{query}");
+    }
 }
 
 /// The longer reach for a spelled day 31 takes only a range's own words:

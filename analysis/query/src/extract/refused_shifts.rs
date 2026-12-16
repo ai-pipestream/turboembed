@@ -105,7 +105,7 @@ fn conjunction_before_a_fraction_symbol() {
 }
 
 /// The last word of a length of time, in English, Spanish or Dutch.
-pub(super) fn is_unit(lower: &str) -> bool {
+pub(crate) fn is_unit(lower: &str) -> bool {
     is_clock_unit(lower) || is_day_unit(lower)
 }
 
