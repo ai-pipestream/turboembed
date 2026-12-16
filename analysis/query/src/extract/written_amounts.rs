@@ -2,7 +2,8 @@
 //! source words and the text between them: `3`, `1.5`, `0,001`, a
 //! fraction `1/2`, a mixed number `1 1/2`, a vulgar fraction `½` or
 //! `1½`, `1 and a half`, `1 y medio`, and a half before the unit, `half
-//! a`, `a half`, `medio`, `media` or `een halve`. The word spans skip the
+//! a`, `a half`, bare `half`, `medio`, `media`, `een halve` or `een
+//! half`. The word spans skip the
 //! slash and the vulgar fraction, so they are read from the text between
 //! two words. A half can also follow the unit: `a month and a half`, `un
 //! mes y medio`, `een maand en een half`.

@@ -479,9 +479,11 @@ where they choose a reading:
   `medio día después de hoy`). Alone or after `a` it is noon: at the same
   span the one noon rule wins over the length's amount and unit rules.
   A sum is refused as a whole when one part is a half and another opens
-  with a half or a written count: `half a day and a half week ago` and
-  `two months and half a day ago` stay free text, as `0.5 days and 0.5
-  weeks ago` and `2 months and 0.5 days ago` do.
+  with a written count or ends with a half: `two months and half a day
+  ago` and `half a day and a half week ago` stay free text, as `2 months
+  and 0.5 days ago` does. In English a sum of two halves keeps its first
+  part: `half a day and half a week ago` keeps `half a day`, as `0.5 days
+  and 0.5 weeks ago` keeps `0.5 days`.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
