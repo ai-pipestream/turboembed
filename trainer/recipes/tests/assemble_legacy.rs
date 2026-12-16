@@ -26,9 +26,11 @@ fn scratch(name: &str) -> Scratch {
 }
 
 /// One tiny NER run, trained once for every test here, with its corpus
-/// marked recorded so the run is otherwise one `verify_run` accepts.
+/// marked recorded so the run is otherwise one `verify_run` accepts. A
+/// `static` is never dropped, so the directory is kept until the process
+/// ends and removed then.
 fn base_run() -> &'static Path {
-    static RUN: OnceLock<Scratch> = OnceLock::new();
+    static RUN: OnceLock<PathBuf> = OnceLock::new();
     RUN.get_or_init(|| {
         let data = scratch("data");
         fs::create_dir_all(data.join("EN-English")).unwrap();
@@ -51,7 +53,7 @@ fn base_run() -> &'static Path {
         let mut receipt = read(&run);
         receipt.corpus.recorded = true;
         fs::write(run.join("receipt.json"), serde_json::to_vec_pretty(&receipt).unwrap()).unwrap();
-        run
+        run.until_exit()
     })
 }
 
