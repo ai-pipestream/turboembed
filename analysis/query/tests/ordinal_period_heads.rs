@@ -43,6 +43,9 @@ fn ordinal_heads_resolve_to_their_period() {
     let c21 = (Some(local("2000-01-01T00:00")), Some(local("2100-01-01T00:00")));
     let c20 = (Some(local("1900-01-01T00:00")), Some(local("2000-01-01T00:00")));
     let q1_2025 = (Some(local("2025-01-01T00:00")), Some(local("2025-04-01T00:00")));
+    let w1_2026 = (Some(local("2025-12-29T00:00")), Some(local("2026-01-05T00:00")));
+    let jan_2026 = (Some(local("2026-01-01T00:00")), Some(local("2026-02-01T00:00")));
+    let mon_2026_09_07 = (Some(local("2026-09-07T00:00")), Some(local("2026-09-08T00:00")));
     let mut misses = Vec::new();
     for (lang, query, surface, op, (start, end)) in [
         ("en", "the first quarter", "the first quarter", Range, q1),
@@ -79,6 +82,13 @@ fn ordinal_heads_resolve_to_their_period() {
         ("es", "antes del primer trimestre", "antes del primer trimestre", Lt, (None, q1.0)),
         ("es", "desde el primer trimestre", "desde el primer trimestre", Gte, (q1.0, None)),
         ("nl", "de 21e eeuw", "de 21e eeuw", Range, c21),
+        ("nl", "de 21 ste eeuw", "de 21 ste eeuw", Range, c21),
+        ("nl", "21 ste eeuw", "21 ste eeuw", Range, c21),
+        ("nl", "de 20 ste eeuw", "de 20 ste eeuw", Range, c20),
+        ("nl", "de 1 ste week van 2026", "de 1 ste week van 2026", Range, w1_2026),
+        ("nl", "het 1 ste kwartaal van 2026", "het 1 ste kwartaal van 2026", Range, q1_2026),
+        ("nl", "de 1 ste maand van 2026", "de 1 ste maand van 2026", Range, jan_2026),
+        ("nl", "de 1 ste maandag van september", "de 1 ste maandag van september", Range, mon_2026_09_07),
     ] {
         let got = temporal(&analyzer(lang), query);
         let want = vec![(surface.to_owned(), op, start, end)];
@@ -140,6 +150,7 @@ fn ordinal_days_stay_days() {
         ("nl", "op de 21 ste", "de 21 ste", day("2026-07-21")),
         ("nl", "21 ste juli", "21 ste juli", day("2026-07-21")),
         ("nl", "2 weken vanaf de 21 ste", "2 weken vanaf de 21 ste", day("2026-08-04")),
+        ("nl", "op de 2 ste", "de 2 ste", day("2026-08-02")),
     ] {
         let got = temporal(&analyzer(lang), query);
         let want = vec![(surface.to_owned(), QueryComparisonOp::Range, start, end)];
@@ -148,4 +159,30 @@ fn ordinal_days_stay_days() {
         }
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// A spaced ending that Dutch gives another number is no ordinal: `2`
+/// takes `de`, so `de 2 ste eeuw` reads no century. A fitting spaced
+/// ordinal moves a window like the glued one does.
+#[test]
+fn spaced_ending_must_fit_the_number() {
+    use QueryComparisonOp::{Eq, Gte};
+    let nl = analyzer("nl");
+    assert!(temporal(&nl, "de 2 ste eeuw").is_empty());
+    assert!(temporal(&nl, "de 11 ste eeuw").is_empty());
+    let got = temporal(&nl, "2 weken vanaf de 21 ste eeuw");
+    let want = vec![
+        ("2 weken".to_owned(), Eq, None, None),
+        ("vanaf de 21 ste eeuw".to_owned(), Gte, Some(local("2000-01-01T00:00")), None),
+    ];
+    assert_eq!(got, want);
+}
+
+/// A zero spaced ordinal is no ordinal, like the glued one: the month
+/// keeps the year alone and the weekday stays out of the month.
+#[test]
+fn spaced_zero_matches_glued_zero() {
+    let nl = analyzer("nl");
+    assert_eq!(temporal(&nl, "de 0 ste maand van 2026"), temporal(&nl, "de 0e maand van 2026"));
+    assert_eq!(temporal(&nl, "de 0 ste maandag van september"), temporal(&nl, "de 0e maandag van september"));
 }
