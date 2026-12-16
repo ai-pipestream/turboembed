@@ -164,7 +164,7 @@ fn point_move(c: &Ctx<'_>, v: &[Value], after: bool) -> Option<(Point, Duration,
 pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     past_cue_hyphen(c, past_cue_hyphen(c, c.start)?)?;
     let point = match day_move(c, v) {
-        Some((point, shift)) => moved_point(point, &shift)?,
+        Some((point, shift)) => super::modifiers::move_written(point, &shift, &shift.exact()?)?,
         None => point_move(c, v, true)?.2,
     };
     emit(c, TimeValue::Point { point, modifier: Modifier::relation(Relation::Since), clip: false })
@@ -183,9 +183,10 @@ pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value
 pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Value> {
     let Some((point, d)) = day_move(c, v) else { return shifted_point(c, v, more, after) };
     let from_now = moves_from_now(point, &d);
-    let shift = if after { d } else { d.negated() };
-    let moved = moved_point(point, &shift)?;
+    let written = d;
     let d = d.exact()?;
+    let shift = if after { d } else { d.negated() };
+    let moved = super::modifiers::move_written(point, &written, &shift)?;
     if more {
         let relation = if after { Relation::After } else { Relation::Before };
         return emit(c, TimeValue::Point { point: moved, modifier: Modifier::relation(relation), clip: false });
