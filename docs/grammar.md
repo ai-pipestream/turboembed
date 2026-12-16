@@ -410,6 +410,18 @@ where they choose a reading:
   and `no-menos de 3 días` includes three days or more. With a day
   anchor, `no menos de 3 días después de hoy` and `no-menos de tres
   días después de hoy` include July 17 and later when today is July 14.
+- In Spanish, `desde` after `más de` or `menos de` and a duration
+  moves the date forward like `a partir de` and `después de`. When today
+  is July 14, `más de 3 días desde hoy` includes July 18 and later,
+  `menos de 3 días desde hoy` covers July 15 and 16, and `no menos de
+  3 días desde hoy` includes July 17 and later. Clock windows start at
+  midnight, so `menos de 3 horas desde hoy` runs from 00:00 to 03:00.
+  Without a comparison, `3 días desde hoy` stays a duration and a bound.
+  When `desde` opens a range in the same paragraph (`desde el lunes hasta
+  el viernes`, or with `a`, `al`, `-`, `~`), the range wins and the
+  duration stays separate. Non-range phrases after the date (`más de 3
+  días desde hoy a la venta`, `al cliente`, `hasta aquí`, `- urgente`)
+  still bind as one move.
 - In Spanish, `más de N <unidad> después de <punto>` and `antes de
   <punto>` are one bound on the day the move lands on, as English `more
   than 3 days after christmas` is: `más de 3 días después de hoy` is
@@ -690,6 +702,18 @@ where they choose a reading:
   belongs to `no less than 1 week and 0 hours ago` instead. A strict
   upper bound of zero leaves no possible time. The query keeps
   `less than 0 hours ago` in free text without a date or quantity filter.
+- A comparison head before `<length> starting|beginning <point>` binds
+  the span the way it binds before `<length> after <point>`: with July
+  14 as the reference date, `less than 3 days starting tomorrow` is the
+  span itself, July 15 through July 17, and `more than` and `at least`
+  there are on or after July 18, the end of the span. The same head
+  before a span from a week or a month starts there too: `at least 2
+  weeks starting next month` is August 15 on. A month day without a year
+  opens its span in the reference's year, so `at least 2 weeks starting
+  May 20th` is June 3 of this year on. A whole count of working days
+  ends its span by counting the start day, which no shift of the start
+  states, so a lower head leaves that span alone: `more than 3 business
+  days starting tomorrow` keeps the bare span with the head in free text.
 - `weekly on Friday` and `each week on Friday` name the same recurring
   weekday as `every Friday`. A part of day belongs to its weekday, so
   `weekly on Monday morning` gives one set (`XXXX-WXX-1TMO`). Weekdays
