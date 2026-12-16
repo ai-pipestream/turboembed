@@ -345,7 +345,7 @@ fn push(
             start = Some(0);
         }
         if let (Some((date, edge)), Some(s), Some(e)) = (range_end, start, end) {
-            let exclusive = if edge == Edge::Start { exclusive_end(date, e)? } else { e };
+            let exclusive = if edge == Edge::Start && !alt.whole_end { exclusive_end(date, e)? } else { e };
             end = Some(exclusive);
             duration_ms = (exclusive - s).checked_mul(1_000);
         }

@@ -265,10 +265,11 @@ where they choose a reading:
   after the reference; the later reading is preferred. A decade without
   its century (`the eighties`) prefers the last one that starts by the
   reference. In a range, a start named that way reads the same, and an
-  end named that way takes its first reading that starts on or after the
-  start: with a July 14, 2026 reference, `desde los años 80 hasta los
+  end named that way takes its first reading that holds the start or starts
+  after it: with a July 14, 2026 reference, `desde los años 80 hasta los
   años 90` is 1980 to 2000, `van de jaren 80 tot de jaren 20` is 1980 to
-  2030, and `from 1985 to 90s` is 1985 to 2000. The end decade is
+  2030, `from 1985 to 90s` is 1985 to 2000, and `from 1995 to 90s` is 1995 to
+  2000. The end decade is
   included whole, as an end year is. An English decade bound may take
   its article (`from the 80s to the 90s`, `between the 1980s and the
   1990s`). A Spanish bare `los <round ten>`
