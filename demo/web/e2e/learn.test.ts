@@ -469,15 +469,15 @@ test("Your first call says what its block shows, on the model the lesson names",
     await block.locator("table.turbo-matrix").waitFor();
     const apart = (await cells(page))[0][1];
     assert.equal(Number(apart).toFixed(2), "-0.03", `an unrelated sentence: cosine ${apart}`);
+    // The cell says so to the eye as well: an unrelated pair is pale, a text with itself is not.
+    const alpha = (nth: number): Promise<number> =>
+      page.locator("table.turbo-matrix tr:nth-child(2) td.cell").nth(nth).evaluate((c) => Number(/rgba\(.*,\s*([\d.]+)\)/.exec(getComputedStyle(c).backgroundColor)?.[1] ?? "1"));
+    assert.ok((await alpha(1)) < 0.1 && (await alpha(0)) > 0.8, `shades ${await alpha(1)} and ${await alpha(0)}`);
     // The command follows the reader's text, and a text with an apostrophe reaches the program whole.
     assert.equal((await typed((await shown.textContent()) ?? "", stack.grpc)).split("\n")[1], `1.000  ${apart}`);
     await block.locator("textarea").fill("The cat's mat.");
     assert.equal((await shown.textContent()) ?? "", "cargo run -p turbo-manual-examples --example embed -- --text 'The cat'\\''s mat.'");
     assert.equal(await typed((await shown.textContent()) ?? "", stack.grpc), "potion-base-8M: 1 vector of 256 numbers\n1.000\n");
-    // The cell says so to the eye as well: an unrelated pair is pale, a text with itself is not.
-    const alpha = (nth: number): Promise<number> =>
-      page.locator("table.turbo-matrix tr:nth-child(2) td.cell").nth(nth).evaluate((c) => Number(/rgba\(.*,\s*([\d.]+)\)/.exec(getComputedStyle(c).backgroundColor)?.[1] ?? "1"));
-    assert.ok((await alpha(1)) < 0.1 && (await alpha(0)) > 0.8, `shades ${await alpha(1)} and ${await alpha(0)}`);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
