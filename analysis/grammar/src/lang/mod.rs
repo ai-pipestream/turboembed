@@ -53,6 +53,30 @@ pub(crate) fn rebuild_rules(
     })
 }
 
+/// A half can begin a separate count after a duration. In `un año y
+/// medio millón` the year and the half million are independent. Check
+/// the original text since a time window can end just before the scale.
+pub fn half_starts_count(word: &str, rest: &str) -> bool {
+    use crate::engine::{Grammar, fold};
+    let half = word.eq_ignore_ascii_case("half");
+    if !half && !word.eq_ignore_ascii_case("medio") && !word.eq_ignore_ascii_case("media") {
+        return false;
+    }
+    let next =
+        rest.trim_start_matches(|c: char| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32));
+    let next = next.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    let next: String = next.chars().flat_map(char::to_lowercase).map(fold).collect();
+    if half {
+        matches!(next.as_str(), "a" | "an")
+            || en::ENGLISH.lexicon().lookup(&next).iter().any(|e| matches!(e.dim, en::SCALE | en::DOZEN))
+            || nl::DUTCH.lexicon().lookup(&next).iter().any(|e| matches!(e.dim, nl::SCALE | nl::DOZEN))
+    } else {
+        // In `medio ambiente`, `medio` is a noun.
+        (word.eq_ignore_ascii_case("medio") && next == "ambiente")
+            || es::SPANISH.lexicon().lookup(&next).iter().any(|e| matches!(e.dim, es::SCALE | es::DOZEN))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
