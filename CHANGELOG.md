@@ -868,6 +868,13 @@ In what a release holds:
   search projection, and `Serve::sink_search_projection` is now a
   `SinkSearch` (docs/grpc-analysis.md, docs/quality-consumers.md)
   (#3690).
+- The zoo index lists two English bundles on `answerdotai/ModernBERT-base`
+  trained on UD English EWT r2.18, share-alike and fetched from this
+  repository's releases only after the user accepts CC BY-SA 4.0:
+  `turbo-en-ewt-deps-modernbert-base-lora16-1`, a dependency parser over
+  the encoder tuned with LoRA rank 16 (test LAS 0.9134, #4457), and
+  `turbo-en-ewt-syntax-modernbert-base-1`, UPOS, XPOS, features, lemma
+  and dependency heads over the frozen encoder (#4461).
 
 ### Changed
 
@@ -1132,6 +1139,11 @@ In what a release holds:
   `TURBO_E_UNSUPPORTED` after the weights were verified. The rotary
   families' reason names levelzero among the backends that run them,
   and `bundle/recipes/sat-3l.json` lists `cpu` alone (#1855).
+- `turbo-kserve --model id=ID` serves a zoo bundle of trained heads (an
+  analysis artifact, `KIND_HEAD` or `KIND_MODEL` in
+  `FORMAT_SAFETENSORS` with `manifest.json` among its files) by its zoo
+  id; it was refused as not an encoder bundle, although the workbench
+  installs and loads it (docs/kserve.md, #4457, #4461).
 
 ### Breaking
 
