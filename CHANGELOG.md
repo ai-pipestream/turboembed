@@ -887,6 +887,14 @@ In what a release holds:
 
 ### Changed
 
+- `AnalyzePipeline`'s `turbo:chunker` step prices a chunk's distance from
+  its target with a size weight of 1,000, one sentence boundary, at
+  every target; it was twice the target, which left the target with
+  almost no pull under a 510 token maximum and overweighted it for large
+  windows. Chunk boundaries move for most documents: chunks sit closer
+  to `target_tokens`, and there are more of them under a 510 token
+  maximum (docs/chunker-size-weight.md) (#4490).
+
 - With `--catalog-dir`, startup `--model bundle=`, `--config` and
   `--bundle-dir` loads are now licence gated as `LoadBundle` and a model
   named by id are: a bundle whose licence needs acceptance loads only
