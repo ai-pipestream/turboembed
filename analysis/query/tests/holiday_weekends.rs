@@ -373,3 +373,41 @@ fn spanish_holiday_weekends_with_an_article_resolve_to_the_holidays_weekend() {
     let misses: Vec<String> = ["en", "es"].iter().flat_map(|lang| misses(lang, SPANISH_WITH_ARTICLE)).collect();
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
+
+/// A relative word heading the weekend keeps it the relative weekend, and
+/// the holiday reads apart, as main reads these and as `el próximo fin de
+/// semana de navidad` reads without the article: the article opens no way
+/// to leave the relative word over. Past a paragraph break the word heads
+/// nothing, and the holiday's weekend stays one filter.
+#[test]
+fn a_relative_word_heading_the_weekend_keeps_it_before_de_la() {
+    let (next, past, this) = (("2026-07-25", "2026-07-27"), ("2026-07-11", "2026-07-13"), ("2026-07-18", "2026-07-20"));
+    let navidad = ("navidad", "2026-12-25", "2026-12-26");
+    type Filters<'a> = &'a [(&'a str, &'a str, &'a str)];
+    let rows: &[(&str, Filters)] = &[
+        ("el próximo fin de semana de la navidad", &[("el próximo fin de semana", next.0, next.1), navidad]),
+        ("próximo fin de semana de la navidad", &[("próximo fin de semana", next.0, next.1), navidad]),
+        ("el próximo finde de la navidad", &[("el próximo finde", next.0, next.1), navidad]),
+        ("el siguiente fin de semana de la navidad", &[("el siguiente fin de semana", next.0, next.1), navidad]),
+        ("el pasado fin de semana de la navidad", &[("el pasado fin de semana", past.0, past.1), navidad]),
+        ("este fin de semana de la navidad", &[("este fin de semana", this.0, this.1), navidad]),
+        (
+            "el próximo fin de semana de la pascua",
+            &[("el próximo fin de semana", next.0, next.1), ("pascua", "2027-03-28", "2027-03-29")],
+        ),
+        ("el próximo\n\nfin de semana de la navidad", &[("fin de semana de la navidad", "2026-12-25", "2026-12-28")]),
+    ];
+    let mut misses = Vec::new();
+    for lang in ["en", "es"] {
+        let analyzer = analyzer(lang);
+        for &(query, filters) in rows {
+            let want: Vec<Row> =
+                filters.iter().map(|&(s, a, b)| (s.to_owned(), QueryComparisonOp::Range, day(a), day(b))).collect();
+            let got = temporal(&analyzer, query);
+            if got != want {
+                misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}

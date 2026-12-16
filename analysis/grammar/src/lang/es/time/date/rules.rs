@@ -173,7 +173,7 @@ pub(crate) static RULES: &[Rule] = &[
         "period_weekend_de_la_hol",
         PERIOD,
         &[word("fin"), word("de"), word("semana"), word("de"), word("la"), node(HOL)],
-        en::b_holiday_weekend,
+        b_holiday_weekend_de_la,
     ),
     rr(
         "period_el_weekend_de_la_hol",
@@ -181,7 +181,7 @@ pub(crate) static RULES: &[Rule] = &[
         &[word("el"), word("fin"), word("de"), word("semana"), word("de"), word("la"), node(HOL)],
         en::b_holiday_weekend,
     ),
-    rr("period_finde_de_la_hol", PERIOD, &[word("finde"), word("de"), word("la"), node(HOL)], en::b_holiday_weekend),
+    rr("period_finde_de_la_hol", PERIOD, &[word("finde"), word("de"), word("la"), node(HOL)], b_holiday_weekend_de_la),
     rr("period_same_f", PERIOD, &[word("misma"), node(UNIT)], en::b_undefined),
     rr("period_ese", PERIOD, &[word("ese"), node(UNIT)], en::b_undefined),
     rr("period_esa", PERIOD, &[word("esa"), node(UNIT)], en::b_undefined),
