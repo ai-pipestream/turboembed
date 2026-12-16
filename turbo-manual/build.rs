@@ -24,14 +24,21 @@ fn main() {
     std::fs::write(to, out).unwrap();
 }
 
+/// Every file under `dir`. A link or anything else that is not a plain
+/// file or folder stops the build, as `files_in` refuses it: a linked
+/// folder could loop, and a pipe would never finish reading.
 fn walk(dir: &Path, files: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        let kind = entry.file_type().unwrap();
+        if kind.is_dir() {
             walk(&path, files);
-        } else {
+        } else if kind.is_file() {
             files.push(path);
+        } else {
+            panic!("{} is not a plain file or folder, and a manual holds its own files", path.display());
         }
     }
 }

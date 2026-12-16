@@ -166,3 +166,27 @@ fn line_breaks() {
     assert_eq!(p("one  \ntwo"), "one<br>\ntwo");
     assert_eq!(p("one \n   two"), "one\ntwo");
 }
+
+#[test]
+fn a_lone_angle_bracket_is_text() {
+    assert_eq!(p("a <b and c"), "a &lt;b and c");
+    assert_eq!(p("x <y"), "x &lt;y");
+    refused("a <b> c", 6, "raw HTML");
+}
+
+#[test]
+fn links_follow_what_github_follows() {
+    // A scheme is read in any case, and the link keeps its spelling.
+    assert_eq!(p("[x](HTTPS://example.com/a)"), "<a href=\"HTTPS://example.com/a\">x</a>");
+    // `#` alone is the top of the page.
+    assert_eq!(p("[top](#)"), "<a href=\"#\">top</a>");
+    // A query on a file of the repository stays on the link.
+    assert_eq!(
+        p("[raw](../../README.md?plain=1#usage)"),
+        "<a href=\"https://github.com/ai-pipestream/turboembed/blob/main/README.md?plain=1#usage\">raw</a>"
+    );
+    refused("[x](other.md?y=1)", 6, "a page or image of the manual takes no `?y=1`");
+    // A control character never reaches an address.
+    let lesson = super::lesson("# T\n\n[x](<a\u{1}b>)\n");
+    assert!(lesson.is_err() || !lesson.unwrap().html.contains('\u{1}'));
+}

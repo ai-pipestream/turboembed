@@ -188,3 +188,60 @@ fn export_writes_one_page_per_lesson_with_the_index_and_the_images() {
     );
     std::fs::remove_dir_all(&out).unwrap();
 }
+
+#[test]
+fn a_file_path_that_leaves_its_folder_is_refused() {
+    for path in ["figures/../../x.svg", "/figures/x.svg", "figures//x.svg", "figures/./x.svg", "recorded/../../x.bin"] {
+        let mut entries = sound();
+        entries.push((path, "x"));
+        assert_eq!(problems(&entries), [format!("{path}: is not a plain path under the manual folder")], "{path}");
+    }
+}
+
+#[test]
+fn a_lone_carriage_return_ends_a_line() {
+    let old_mac = "---\rtitle: T\r---\r\r# T\r\rone\rtwo\r";
+    let one = [("SUMMARY.md", "# Summary\r\r# P\r\r- [T](p/t.md)\r"), ("p/t.md", old_mac)];
+    let manual = Manual::load(&files(&one), &Options::default()).unwrap();
+    assert_eq!(manual.lessons[0].html, "<h1 id=\"t\">T</h1>\n<p>one\ntwo</p>\n");
+}
+
+#[test]
+fn the_index_lists_lessons_and_only_lessons() {
+    let index = |text: &'static str| {
+        let mut entries = sound();
+        entries[0].1 = text;
+        problems(&entries)
+    };
+    for name in ["SUMMARY.md", "blocks.md"] {
+        let text: &'static str = format!("# P\n\n- [X]({name})\n").leak();
+        assert!(
+            index(text).iter().any(|p| p
+                == &format!(
+                    "SUMMARY.md:3: `{name}` is not a lesson file: the index and the block registry are not lessons"
+                )),
+            "{:?}",
+            index(text)
+        );
+    }
+    let empty = index("# Summary\n");
+    assert!(empty[0].starts_with("SUMMARY.md:1: the index lists no lesson"), "{empty:?}");
+}
+
+#[test]
+fn an_excerpt_whose_file_cannot_be_read_is_reported() {
+    let root = std::env::temp_dir().join(format!("turbo-manual-unreadable-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let dir = root.join("manual");
+    std::fs::create_dir_all(dir.join("p")).unwrap();
+    std::fs::create_dir_all(root.join("src/x.rs")).unwrap();
+    std::fs::write(root.join("src/latin1.rs"), b"fn f() { \xe9 }\n").unwrap();
+    std::fs::write(dir.join("SUMMARY.md"), "# P\n\n- [T](p/t.md)\n").unwrap();
+    let lesson = "---\ntitle: T\n---\n\n# T\n\n```rust source=src/x.rs item=f\nfn f() {}\n```\n\n```rust source=src/latin1.rs item=f\nfn f() {\n```\n";
+    std::fs::write(dir.join("p/t.md"), lesson).unwrap();
+    let found: Vec<String> = crate::check_dir(&root, &dir).iter().map(Problem::to_string).collect();
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].starts_with("p/t.md:7: `src/x.rs` cannot be read: "), "{found:?}");
+    assert!(found[1].starts_with("p/t.md:11: `src/latin1.rs` cannot be read: "), "{found:?}");
+}

@@ -254,4 +254,28 @@ fn a_malformed_excerpt_is_refused() {
     refused("```rust source=src//a.rs item=f\nx\n```\n", 6, "from the root of the repository");
     refused("```rust source=src\\a.rs item=f\nx\n```\n", 6, "from the root of the repository");
     refused("```rust source=a.rs item=f\n```\n", 6, "an excerpt with no text");
+    refused("```rust source=src/./a.rs item=f\nx\n```\n", 6, "from the root of the repository");
+    refused("```rust source=src/a.rs/ item=f\nx\n```\n", 6, "from the root of the repository");
+}
+
+#[test]
+fn an_attribute_on_the_declaration_line_does_not_hide_the_item() {
+    let text = "#[repr(C)] pub struct Foo;
+#[derive(Debug)]
+#[cfg(test)] pub(crate) fn bar() {}
+fn f() { let a = #[allow(x)] 1; }
+";
+    let bare = |wanted: &str| -> Vec<String> { find(text, Lang::Rust, wanted).into_iter().map(|i| i.bare).collect() };
+    assert_eq!(bare("Foo"), ["#[repr(C)] pub struct Foo;"]);
+    assert_eq!(bare("bar"), ["#[cfg(test)] pub(crate) fn bar() {}"]);
+}
+
+#[test]
+fn a_long_item_is_printed_cut_and_says_so() {
+    let body: String = (0..80).map(|n| format!("    a{n}: u8,\n")).collect();
+    let text = format!("pub struct Long {{\n{body}}}\n");
+    let why = verify(&text, Lang::Rust, "Long", "pub struct Long {\n    other: u8,\n").unwrap_err();
+    assert!(why.contains("    a58: u8,\n"), "{why}");
+    assert!(!why.contains("a59: u8"), "{why}");
+    assert!(why.ends_with("(cut after 60 of its 82 lines)"), "{why}");
 }
