@@ -26,7 +26,7 @@ use crate::lang_model::{is_despues, with_lowercase};
 use crate::model::{FilterKind, QueryFilter, TemporalFilter};
 use crate::one_pass_filters::source_word_spans;
 
-use super::written_amounts::{Amount, amount_before, halved_amount, joins_words, unit_before_half};
+use super::written_amounts::{Amount, amount_before, halved_amount, is_vulgar, joins_words, unit_before_half};
 
 /// How many words one part of a length can take after its amount: `1.5
 /// business days`, `1,5 días hábiles`.
@@ -76,8 +76,7 @@ fn joins_parts(src: &str, toks: &[Span], k: usize) -> bool {
     (k - 1..=k).all(|i| {
         let gap = &src[toks[i].end as usize..toks[i + 1].start as usize];
         // In “and ½ years” the amount sits in the gap before the unit.
-        let fraction = |c| matches!(c, '\u{BC}'..='\u{BE}' | '\u{2150}'..='\u{215E}');
-        let lead = if i == k { gap.trim_end().strip_suffix(fraction).unwrap_or(gap) } else { gap };
+        let lead = if i == k { gap.trim_end().strip_suffix(is_vulgar).unwrap_or(gap) } else { gap };
         joins_phrase(lead) && !paragraph_break_in(gap)
     })
 }
