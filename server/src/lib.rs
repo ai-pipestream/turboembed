@@ -2,7 +2,8 @@
 //! and the model catalog over gRPC, served from the library's C interface as
 //! docs/kserve.md and docs/grpc-analysis.md map them. Without the `full`
 //! feature it is the light build (docs/kserve-lite.md): KServe v2, Health,
-//! the catalog and ProjectChunks, every other call UNIMPLEMENTED.
+//! the catalog, ProjectChunks and the admin calls LoadBundle, UnloadBundle
+//! and ReloadConfig; every other call is UNIMPLEMENTED.
 
 // The light build compiles the modules both builds share whole, and what
 // only a full-only call reaches in them is unused there. Each such module
