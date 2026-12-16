@@ -2,23 +2,27 @@
 //! and containment spines, KB entity linking, and relational cue widening) for
 //! [`crate::OnePassQueryAnalyzer`] (`#2339`).
 
+mod joined_cue;
 mod places;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use turbo_analysis::{Annotator, Document, Error, Ix, Key, Layer, Span, View};
-use turbo_analysis_layers::{Currency, Date, DecimalRef, Entities, Quantities, Relation, Sentences, Tokens};
+use turbo_analysis_layers::{Currency, Date, DecimalRef, Entities, Quantities, Relation, Sentences, TimeKind, Tokens};
 use turbo_entity_linker::EntityLinker;
 use turbo_geo::{GeoBoundingBox, Locations};
 use turbo_grammar::GRAMMAR_PERCENTS;
 use turbo_numeric::money::{Decimal, EcbRates, FxRates};
 
 use crate::extract::{DICT_ENTITIES, REGEX_ENTITIES};
-use crate::lang_model::with_lowercase;
-use crate::model::{FilterKind, PlaceFilter, QuantityFilter, QueryAnalysis, TemporalFilter};
+use crate::model::{FilterKind, PlaceFilter, QuantityFilter, QueryAnalysis, QueryFilter};
 use crate::one_pass_temporal::enrich_temporal;
 use crate::one_pass_types::{ConvertedMoneyValue, QueryComparisonOp, StructuredFilterPayload, StructuredFilterPlan};
+pub(crate) use joined_cue::{
+    CUE_SEPARATORS, cue_parts, joined_comparison, joined_duration_head, joined_duration_head_at_value,
+    joined_negated_head, joined_window_comparison, words_form_cue,
+};
 
 pub(crate) struct FilterEnricherConfig<'a> {
     pub(crate) ecb: Option<(&'a EcbRates, Currency, Date)>,
@@ -33,87 +37,37 @@ pub(crate) fn build_structured_filters(
     let src = doc.source();
     let src_tokens = source_word_spans(doc);
     let linked_by_span = link_entity_spans(doc, cfg.entity_linker)?;
-    let mut out = Vec::with_capacity(base.filters.len());
+    let mut order: Vec<&QueryFilter> = base.filters.iter().collect();
+    order.sort_by_key(|f| (f.span.start, f.span.end));
+    let mut out: Vec<StructuredFilterPlan> = Vec::with_capacity(order.len());
 
-    for f in &base.filters {
-        let value_span = f.span;
-        match &f.kind {
-            FilterKind::Temporal(t) => {
-                let free = places::cue_start(src, &src_tokens, base, value_span);
-                let (span, value_span, comparison, adjusted) =
-                    enrich_temporal(src, &src_tokens[free..], value_span, t.clone());
-                out.push(StructuredFilterPlan {
-                    span,
-                    value_span,
-                    surface: src[span.range()].to_owned(),
-                    comparison,
-                    evidence: f.evidence.clone(),
-                    payload: StructuredFilterPayload::Temporal(adjusted),
-                });
-            }
-            FilterKind::Money(m) => {
-                let (span, comparison) = widen_numeric_cue(src, &src_tokens, value_span);
-                let amount_f64 = m.decimal_text.parse::<f64>().unwrap_or(0.0);
-                let ecb_converted = convert_money_ecb(m, amount_f64, cfg.ecb);
-                out.push(StructuredFilterPlan {
-                    span,
-                    value_span,
-                    surface: src[span.range()].to_owned(),
-                    comparison,
-                    evidence: f.evidence.clone(),
-                    payload: StructuredFilterPayload::Money { raw: m.clone(), amount_f64, ecb_converted },
-                });
-            }
-            FilterKind::Quantity(q) => {
-                let (span, comparison) = widen_numeric_cue(src, &src_tokens, value_span);
-                let (si_base_unit, si_plain_value, si_value_f64) = lookup_si_quantity(doc, value_span, q);
-                out.push(StructuredFilterPlan {
-                    span,
-                    value_span,
-                    surface: src[span.range()].to_owned(),
-                    comparison,
-                    evidence: f.evidence.clone(),
-                    payload: StructuredFilterPayload::Quantity {
-                        raw: q.clone(),
-                        si_base_unit,
-                        si_plain_value,
-                        si_value_f64,
-                    },
-                });
-            }
-            FilterKind::Place(p) => {
-                let span = places::widen_place_preposition(src, &src_tokens, value_span);
-                let (bbox, spine_path) = lookup_place_geo(doc, value_span, p);
-                out.push(StructuredFilterPlan {
-                    span,
-                    value_span,
-                    surface: src[span.range()].to_owned(),
-                    comparison: QueryComparisonOp::Eq,
-                    evidence: f.evidence.clone(),
-                    payload: StructuredFilterPayload::Place { raw: p.clone(), bbox, spine_path },
-                });
-            }
-            FilterKind::Glossary(g) => {
-                out.push(StructuredFilterPlan {
-                    span: value_span,
-                    value_span,
-                    surface: f.surface.clone(),
-                    comparison: QueryComparisonOp::Eq,
-                    evidence: f.evidence.clone(),
-                    payload: StructuredFilterPayload::Glossary(g.clone()),
-                });
-            }
-            FilterKind::Entity(e) => {
-                let (kb_id, provider_id, canonical_name) =
-                    linked_by_span.get(&(value_span.start, value_span.end)).cloned().unwrap_or((None, None, None));
-                out.push(StructuredFilterPlan {
-                    span: value_span,
-                    value_span,
-                    surface: f.surface.clone(),
-                    comparison: QueryComparisonOp::Eq,
-                    evidence: f.evidence.clone(),
-                    payload: StructuredFilterPayload::Entity { raw: e.clone(), kb_id, provider_id, canonical_name },
-                });
+    for f in order {
+        let unit = article_unit_word(src, &src_tokens, out.last());
+        let Some(plan) = plan_filter(doc, f, &src_tokens, base, &linked_by_span, cfg, unit) else { continue };
+        // A cue word can already be the last word of the filter before
+        // it (`a min 3 days`, `3 min 5 kg`). Only one of them keeps it.
+        // A place, glossary or entity mention owns nothing here: a cue
+        // may still read across it (`Como mínimo 3 días`).
+        let Some(prev) = out.last().filter(|p| {
+            plan.span.start < p.span.end
+                && p.span.end <= f.span.start
+                && matches!(
+                    p.payload,
+                    StructuredFilterPayload::Temporal(_)
+                        | StructuredFilterPayload::Money { .. }
+                        | StructuredFilterPayload::Quantity { .. }
+                )
+        }) else {
+            out.push(plan);
+            continue;
+        };
+        if article_unit(src, &src_tokens, prev, plan.span.start) {
+            out.pop();
+            out.push(plan);
+        } else {
+            let after = src_tokens.partition_point(|t| t.start < prev.span.end);
+            if let Some(replanned) = plan_filter(doc, f, &src_tokens[after..], base, &linked_by_span, cfg, None) {
+                out.push(replanned);
             }
         }
     }
@@ -135,10 +89,150 @@ pub(crate) fn build_structured_filters(
     Ok(out)
 }
 
+/// The unit word of the last planned filter when that filter is an
+/// article unit (`a min`, `un min`): one duration spelled as an article
+/// and one word, kept as a plain Eq unit. Its word is only its
+/// article's count, so it may head this filter's comparison instead.
+fn article_unit_word(src: &str, toks: &[Span], prev: Option<&StructuredFilterPlan>) -> Option<Span> {
+    let prev = prev?;
+    let StructuredFilterPayload::Temporal(t) = &prev.payload else { return None };
+    if t.kind != TimeKind::Duration || prev.comparison != QueryComparisonOp::Eq {
+        return None;
+    }
+    let [_, unit] = places::article_span(src, toks, prev.span)?;
+    Some(unit)
+}
+
+/// Whether `prev` is an article and one unit word (`a min`, `un min`)
+/// whose unit word starts at `cue`. Read alone it is one unit, but the
+/// count it has is only its article, so the word it shares with the
+/// next filter is that filter's comparator head (`a min 3 days`). A
+/// counted unit (`3 min`) keeps its word instead.
+fn article_unit(src: &str, toks: &[Span], prev: &StructuredFilterPlan, cue: u32) -> bool {
+    let StructuredFilterPayload::Temporal(t) = &prev.payload else { return false };
+    let Some([article, unit]) = places::article_span(src, toks, prev.span) else { return false };
+    t.kind == TimeKind::Duration
+        && prev.comparison == QueryComparisonOp::Eq
+        && article.start == prev.span.start
+        && unit.start == cue
+}
+
+/// One query filter with its comparison cue, its preposition and its
+/// resolved value. Cue words are read from `toks` only, so replanning
+/// on the tokens after a previous filter cannot see that filter's words.
+/// `unit` is the article-unit word planned just before this filter, if
+/// that is what the previous filter is; it admits the `min of` head
+/// only this filter can take (see [`widen_numeric_cue`]).
+fn plan_filter(
+    doc: &Document,
+    f: &QueryFilter,
+    toks: &[Span],
+    base: &QueryAnalysis,
+    linked_by_span: &LinkedSpanMap,
+    cfg: &FilterEnricherConfig<'_>,
+    unit: Option<Span>,
+) -> Option<StructuredFilterPlan> {
+    let src = doc.source();
+    let value_span = f.span;
+    match &f.kind {
+        FilterKind::Temporal(t) => {
+            let free = places::cue_start(src, toks, base, value_span);
+            let (span, value_span, comparison, adjusted) = if f.evidence.instance.as_deref()
+                == Some(crate::extract::ES_TIMES)
+                && crate::one_pass_temporal::recovered_day(doc, value_span, t)
+            {
+                (value_span, value_span, QueryComparisonOp::Range, t.clone())
+            } else {
+                enrich_temporal(src, &toks[free..], value_span, t.clone(), unit)?
+            };
+            Some(StructuredFilterPlan {
+                span,
+                value_span,
+                surface: src[span.range()].to_owned(),
+                comparison,
+                evidence: f.evidence.clone(),
+                payload: StructuredFilterPayload::Temporal(adjusted),
+            })
+        }
+        FilterKind::Money(m) => {
+            let (span, comparison) = widen_numeric_cue(src, toks, value_span, unit);
+            let amount_f64 = m.decimal_text.parse::<f64>().unwrap_or(0.0);
+            let ecb_converted = convert_money_ecb(m, amount_f64, cfg.ecb);
+            Some(StructuredFilterPlan {
+                span,
+                value_span,
+                surface: src[span.range()].to_owned(),
+                comparison,
+                evidence: f.evidence.clone(),
+                payload: StructuredFilterPayload::Money { raw: m.clone(), amount_f64, ecb_converted },
+            })
+        }
+        FilterKind::Quantity(q) => {
+            let (span, comparison) = widen_numeric_cue(src, toks, value_span, unit);
+            let (si_base_unit, si_plain_value, si_value_f64) = lookup_si_quantity(doc, value_span, q);
+            Some(StructuredFilterPlan {
+                span,
+                value_span,
+                surface: src[span.range()].to_owned(),
+                comparison,
+                evidence: f.evidence.clone(),
+                payload: StructuredFilterPayload::Quantity {
+                    raw: q.clone(),
+                    si_base_unit,
+                    si_plain_value,
+                    si_value_f64,
+                },
+            })
+        }
+        FilterKind::Place(p) => {
+            let span = places::widen_place_preposition(src, toks, value_span);
+            let (bbox, spine_path) = lookup_place_geo(doc, value_span, p);
+            Some(StructuredFilterPlan {
+                span,
+                value_span,
+                surface: src[span.range()].to_owned(),
+                comparison: QueryComparisonOp::Eq,
+                evidence: f.evidence.clone(),
+                payload: StructuredFilterPayload::Place { raw: p.clone(), bbox, spine_path },
+            })
+        }
+        FilterKind::Glossary(g) => Some(StructuredFilterPlan {
+            span: value_span,
+            value_span,
+            surface: f.surface.clone(),
+            comparison: QueryComparisonOp::Eq,
+            evidence: f.evidence.clone(),
+            payload: StructuredFilterPayload::Glossary(g.clone()),
+        }),
+        FilterKind::Entity(e) => {
+            let (kb_id, provider_id, canonical_name) =
+                linked_by_span.get(&(value_span.start, value_span.end)).cloned().unwrap_or((None, None, None));
+            Some(StructuredFilterPlan {
+                span: value_span,
+                value_span,
+                surface: f.surface.clone(),
+                comparison: QueryComparisonOp::Eq,
+                evidence: f.evidence.clone(),
+                payload: StructuredFilterPayload::Entity { raw: e.clone(), kb_id, provider_id, canonical_name },
+            })
+        }
+    }
+}
+
 pub(crate) fn source_word_spans(doc: &Document) -> Vec<Span> {
     let Some(tokens) = doc.get::<Tokens>() else { return Vec::new() };
     let view = tokens.spans.view();
     tokens.spans.iter().map(|(_, s)| doc.to_source(view, s)).collect()
+}
+
+/// Whether `c` can sit in a gap between two adjacent tokens on one line.
+pub(crate) fn same_line_gap_char(c: char) -> bool {
+    c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32)
+}
+
+/// Whether `gap` keeps two tokens adjacent on one line.
+pub(crate) fn same_line_whitespace_gap(gap: &str) -> bool {
+    gap.chars().all(same_line_gap_char)
 }
 
 pub(crate) type PrevToken<'a> = Option<(Span, &'a str)>;
@@ -155,9 +249,7 @@ pub(crate) fn prev_tokens<'a>(
             return None;
         }
         let gap = &src[sp.end as usize..end as usize];
-        gap.chars()
-            .all(|ch| ch.is_whitespace() && !turbo_unicode::whitespace::is_line_break(ch as u32))
-            .then_some((sp, &src[sp.range()]))
+        same_line_whitespace_gap(gap).then_some((sp, &src[sp.range()]))
     };
     let p1 = preceding(1, before_start);
     let p2 = p1.and_then(|(sp, _)| preceding(2, sp.start));
@@ -165,29 +257,10 @@ pub(crate) fn prev_tokens<'a>(
     (p1, p2, p3)
 }
 
-/// Invisible separators that can join the words of a cue inside one
-/// token or between two. The window admission and the filter widening
-/// split on these same characters, so the two cannot drift apart.
-pub(crate) const CUE_SEPARATORS: [char; 3] = ['\u{200b}', '\u{2060}', '\u{feff}'];
-
-/// The words inside a token joined by [`CUE_SEPARATORS`], each with its
-/// byte offset in the token. Empty parts at a doubled separator drop out.
-pub(crate) fn cue_parts(token: &str) -> Vec<(usize, &str)> {
-    let mut parts = Vec::new();
-    let mut offset = 0;
-    for part in token.split(CUE_SEPARATORS) {
-        if !part.is_empty() {
-            parts.push((offset, part));
-        }
-        offset += part.len() + token[offset + part.len()..].chars().next().map_or(0, char::len_utf8);
-    }
-    parts
-}
-
 /// Up to three cue words before the value, oldest first, paired with their
 /// source starts. Invisible separators can join cue words inside a token
 /// or attach the last cue word to the value in the same token.
-fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, String)> {
+pub(crate) fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, String)> {
     let idx = toks.partition_point(|s| s.end <= before_start);
     let cue_prefix = toks.get(idx).filter(|s| s.start < before_start).and_then(|s| {
         src[s.start as usize..before_start as usize]
@@ -221,122 +294,12 @@ fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, Stri
     words
 }
 
-/// Whether `words`, lowercased and oldest first, are exactly one
-/// comparator head: one comparison cue in the shared cue table, with
-/// no word to spare, or a negated head over the `than` link the
-/// duration rules also accept. The window admission and the annotator
-/// exception both read a joined token through this one test, so the
-/// two cannot drift apart.
-pub(crate) fn words_form_cue(words: &[&str]) -> bool {
-    matches!(turbo_grammar::time::comparison_cue(words), Some((taken, _)) if taken == words.len())
-        || matches!(words, ["no" | "not", rel, "than"] if crate::lang_model::is_negatable_relation(rel))
-}
-
-/// The lowercased words of one joined token, by the same split the
-/// widening above reads.
-fn joined_words(token: &str) -> Vec<String> {
-    cue_parts(token).into_iter().map(|(_, p)| p.to_lowercase()).collect()
-}
-
-/// Whether the words of one joined token form a comparison cue on
-/// their own. Such a token reaches the grammar whole instead of
-/// having its negation stripped like a joined time relation.
-pub(crate) fn joined_comparison(token: &str) -> bool {
-    let lower = joined_words(token);
-    let strs: Vec<&str> = lower.iter().map(String::as_str).collect();
-    words_form_cue(&strs)
-}
-
-/// Whether the words end in a comparative head the duration rules
-/// accept, the joined form a token's parts can spell.
-pub(crate) fn words_form_duration_head(words: &[&str]) -> bool {
-    let (Some(w2), Some(w1)) = (words.get(words.len().wrapping_sub(2)), words.last()) else { return false };
-    crate::one_pass_temporal::duration_head_relation(w2, w1).is_some()
-}
-
-/// Applies the duration head the cue_parts of a joined token spell
-/// before `val_span` to `t`: parts ending at the value, newest first,
-/// absolute offsets, when the last two form a duration head and the
-/// shared cue table does not claim the token whole (so
-/// `no<U+2060>less<U+2060>than` keeps its cue reading). The caller
-/// owns the gap discipline (whitespace only, no line breaks, no
-/// addresses), as in `prev_tokens`.
-pub(crate) fn joined_duration_head(
-    parts: &[(u32, &str)],
-    val_span: Span,
-    t: &mut TemporalFilter,
-    neg_before: Option<&str>,
-) -> Option<(Span, QueryComparisonOp)> {
-    // A negation before the joined head (`no longer<U+2060>than 3 days`)
-    // owns it: the duration rules read no head there, and the pinned
-    // rows keep the plain duration beside the day end.
-    if neg_before.is_some_and(|word| with_lowercase(word, |word| matches!(word, "no" | "not"))) {
-        return None;
-    }
-    let [(_, connector), (start, cue), rest @ ..] = parts else { return None };
-    let (relation, op) = with_lowercase(cue, |cue| {
-        with_lowercase(connector, |link| {
-            // The shared table owns complete cues, including uppercase
-            // joined negations. Keep offsets in the original source.
-            let complete = match rest {
-                [] => words_form_cue(&[cue, link]),
-                [(_, first)] => with_lowercase(first, |first| words_form_cue(&[first, cue, link])),
-                _ => false,
-            };
-            if complete { None } else { crate::one_pass_temporal::duration_head_relation(cue, link) }
-        })
-    })?;
-    t.modifier.relation = relation;
-    t.start_inclusive = op != QueryComparisonOp::Gt;
-    Some((Span::new(*start, val_span.end), op))
-}
-
-/// [`joined_duration_head`] for a head joined with its value into the
-/// token the value starts (`longer<U+2060>than<U+2060>3 days`), which
-/// `prev_tokens` cannot reach; the token's parts ending at the value
-/// read with the same gap discipline as the walk-back in
-/// `widen_numeric_cue`.
-pub(crate) fn joined_duration_head_at_value(
-    src: &str,
-    toks: &[Span],
-    val_span: Span,
-    t: &mut TemporalFilter,
-    neg_before: Option<&str>,
-) -> Option<(Span, QueryComparisonOp)> {
-    let idx = toks.partition_point(|s| s.end <= val_span.start);
-    let sp = *toks.get(idx).filter(|s| s.start < val_span.start)?;
-    let parts: Vec<(u32, &str)> = cue_parts(&src[sp.range()])
-        .into_iter()
-        .filter(|(at, part)| sp.start as usize + at + part.len() <= val_span.start as usize)
-        .rev()
-        .map(|(at, part)| (sp.start + at as u32, part))
-        .collect();
-    joined_duration_head(&parts, val_span, t, neg_before)
-}
-
-/// Whether a joined token may enter a time window: its own words are
-/// a comparator head, or they become one with the negation just
-/// before the token or the `than` just after it, the two neighbours
-/// that can complete a negated head. The same [`words_form_cue`]
-/// test decides every form.
-pub(crate) fn joined_window_comparison(token: &str, before: Option<&str>, after: Option<&str>) -> bool {
-    let base = joined_words(token);
-    let neg = before.filter(|w| w.eq_ignore_ascii_case("no") || w.eq_ignore_ascii_case("not")).map(str::to_lowercase);
-    let than = after.filter(|w| w.eq_ignore_ascii_case("than")).map(str::to_lowercase);
-    let mut forms = vec![base.clone()];
-    if let Some(neg) = &neg {
-        forms.push(std::iter::once(neg.clone()).chain(base.iter().cloned()).collect());
-    }
-    if let Some(than) = &than {
-        forms.push(base.iter().cloned().chain(std::iter::once(than.clone())).collect());
-        if let Some(neg) = &neg {
-            forms.push(
-                std::iter::once(neg.clone()).chain(base.iter().cloned()).chain(std::iter::once(than.clone())).collect(),
-            );
-        }
-    }
-    forms.iter().any(|form| words_form_cue(&form.iter().map(String::as_str).collect::<Vec<_>>()))
-        || words_form_duration_head(&base.iter().map(String::as_str).collect::<Vec<_>>())
+/// Whether the gap between a negation word and the cue or sign after it
+/// joins them: a hyphen, or same-line whitespace and invisible
+/// separators. A gap with a line or paragraph break does not join.
+fn negation_gap_joins(src: &str, negation: (u32, &str), cue_start: u32) -> bool {
+    let gap = &src[negation.0 as usize + negation.1.len()..cue_start as usize];
+    gap == "-" || gap.chars().all(|c| same_line_gap_char(c) || CUE_SEPARATORS.contains(&c))
 }
 
 /// Where the operand starts when a mention's leading `<` or `>` compares
@@ -376,8 +339,9 @@ fn cue_op(cue: turbo_grammar::time::ComparisonCue) -> QueryComparisonOp {
 }
 
 /// A negated bound (`no more than`, `not over`) joined by a hyphen, an
-/// invisible separator, or whitespace of any width. A separator can
-/// also join the negation and its cue inside a single token.
+/// invisible separator, or same-line whitespace between the negation
+/// and its cue. A separator can also join the negation and its cue
+/// inside a single token.
 fn widen_negated_cue(src: &str, toks: &[Span], val_span: Span) -> Option<(Span, QueryComparisonOp)> {
     let words = prev_cue_words(src, toks, val_span.start);
     let strs: Vec<&str> = words.iter().map(|(_, w)| w.as_str()).collect();
@@ -388,10 +352,29 @@ fn widen_negated_cue(src: &str, toks: &[Span], val_span: Span) -> Option<(Span, 
     if !matches!(strs[first], "no" | "not") {
         return None;
     }
+    // The negation joins its cue only across a hyphen, same-line
+    // whitespace or an invisible separator, not a line break.
+    if let Some((next, _)) = words.get(first + 1)
+        && !negation_gap_joins(src, (words[first].0, words[first].1.as_str()), *next)
+    {
+        return None;
+    }
     Some((Span::new(words[first].0, val_span.end), cue_op(cue)))
 }
 
-pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Span, QueryComparisonOp) {
+/// Where the operand starts when a comparison head widens a numeric or
+/// temporal value. `unit` is the word of an article unit planned just
+/// before the value (`a min`): it admits the shared `min of` head
+/// (`a min of 3 days` is `min of 3 days` Gte). The shared cue table
+/// leaves `min of` to `minimum of` so a counted `5 min of 3 hours`
+/// keeps its minute, so the pair is admitted here, only behind that
+/// exact unit word and only from the yield path.
+pub(crate) fn widen_numeric_cue(
+    src: &str,
+    toks: &[Span],
+    val_span: Span,
+    unit: Option<Span>,
+) -> (Span, QueryComparisonOp) {
     if let Some(negated) = widen_negated_cue(src, toks, val_span) {
         return negated;
     }
@@ -413,6 +396,15 @@ pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Sp
         && let Some((sp, _)) = prev.get(prev.len() - taken)
     {
         return (Span::new(sp.start, val_span.end), cue_op(cue));
+    }
+    if let Some(unit) = unit
+        && prev.len() >= 2
+        && let Some((sp, word)) = prev.get(prev.len() - 2)
+        && word == "min"
+        && sp.start == unit.start
+        && prev.last().is_some_and(|(_, w)| w == "of")
+    {
+        return (Span::new(sp.start, val_span.end), QueryComparisonOp::Gte);
     }
     // A head joined with its value into one token (`over<U+2060>3`)
     // keeps its cue in the token the value starts, which prev_tokens
@@ -469,6 +461,7 @@ pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Sp
             let w = &src[t.range()];
             !turbo_grammar::engine::lexer::in_address(src, t.start as usize, t.end as usize)
                 && (w.eq_ignore_ascii_case("no") || w.eq_ignore_ascii_case("not"))
+                && negation_gap_joins(src, (t.start, w), at as u32)
         })
     {
         let op = match relation {

@@ -18,6 +18,9 @@ pub struct PortugueseUnits {
 pub static PORTUGUESE_UNITS: PortugueseUnits = PortugueseUnits { lexicon: OnceLock::new() };
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
 
+/// Words that make a bare `k` after an amount kelvin.
+const HEAT: &[&str] = &["temperatura", "calor", "aquecer", "termostato"];
+
 impl Grammar for PortugueseUnits {
     fn name(&self) -> &'static str {
         "pt-units"
@@ -50,6 +53,9 @@ impl Grammar for PortugueseUnits {
         PORTUGUESE.shadows(ordinal)
     }
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
+        if output == Output::Number && kelvin_amount::<lexicon::Words>(PORTUGUESE_UNITS.lexicon(), ctx, HEAT) {
+            return false;
+        }
         if output != Output::Quantity {
             return PORTUGUESE.keep(output, node, ctx);
         }
@@ -87,7 +93,12 @@ impl Grammar for PortugueseUnits {
         }
         if matches!(unit, Unit::Temperature(Temperature::Degree) | Unit::Angle(Angle::Degree))
             && ctx.raw(ctx.end - 1) == "º"
-            && !near(&["temperatura", "calor", "aquecer", "termostato"])
+            && !near(HEAT)
+        {
+            return false;
+        }
+        if unit == Unit::Temperature(Temperature::Kelvin)
+            && !kelvin_fits::<lexicon::Words>(PORTUGUESE_UNITS.lexicon(), ctx, HEAT)
         {
             return false;
         }

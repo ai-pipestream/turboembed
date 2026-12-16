@@ -1,9 +1,9 @@
-//! A promoting cue before a range over a date that never resolves
-//! (`cerca de la 2026-13-01`, `desde 2026-02-31`).
+//! The guard that keeps a cue from rescuing a fully invalid ISO date
+//! (`desde 2026-13-01`).
 
 use crate::engine::{Ctx, Node};
 use crate::lang::en::time::tval;
-use crate::time::TimeValue;
+use crate::time::spec::TimeValue;
 
 /// Whether a promoting cue fronts a range over a fully invalid ISO
 /// date: an approximate cue (`cerca de`, `alrededor de`) or a
@@ -36,6 +36,9 @@ pub(in crate::lang::es::time) fn cued_invalid_iso(ctx: &Ctx<'_>, node: &Node) ->
             || (word.eq_ignore_ascii_case("partir") && at >= 2 && ctx.word(at - 2).eq_ignore_ascii_case("a"));
     };
     let relational = ctx.word(ctx.start).eq_ignore_ascii_case("desde")
+        || (ctx.word(ctx.start).eq_ignore_ascii_case("a")
+            && ctx.start + 1 < ctx.end
+            && ctx.word(ctx.start + 1).eq_ignore_ascii_case("partir"))
         || (ctx.start >= 2
             && ctx.word(ctx.start - 1).eq_ignore_ascii_case("partir")
             && ctx.word(ctx.start - 2).eq_ignore_ascii_case("a"));

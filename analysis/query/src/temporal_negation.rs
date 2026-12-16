@@ -1,0 +1,98 @@
+//! A leading `no` or `not` on a one-sided temporal bound, or on a window
+//! between a moved point and now, for [`crate::OnePassQueryAnalyzer`] and
+//! the query profile.
+
+use turbo_analysis::Span;
+use turbo_analysis_layers::{Relation, TimeKind};
+
+use crate::lang_model::joined_negation;
+use crate::model::TemporalFilter;
+use crate::one_pass_temporal::joins_temporal_negation;
+use crate::one_pass_types::QueryComparisonOp;
+
+/// An adjacent `no` or `not` keeps the threshold of a one-sided comparison
+/// and reverses direction and inclusivity. For example, `not before 3pm`
+/// includes 3pm and later times, and `not over 2 weeks` includes two weeks
+/// and shorter durations.
+///
+/// A window between a moved point and now (`less than 3 days ago`) flips
+/// to the other side of that point: `no less than 3 days ago` is on or
+/// before the day the move lands on, and the window and its negation
+/// split the days up to today between them.
+pub(crate) fn negate_temporal(
+    src: &str,
+    toks: &[Span],
+    span: Span,
+    op: QueryComparisonOp,
+    mut t: TemporalFilter,
+) -> (Span, QueryComparisonOp, TemporalFilter) {
+    let window = window_side(op, &t);
+    let flipped = match window.unwrap_or(op) {
+        QueryComparisonOp::Lt => QueryComparisonOp::Gte,
+        QueryComparisonOp::Lte => QueryComparisonOp::Gt,
+        QueryComparisonOp::Gt => QueryComparisonOp::Lte,
+        QueryComparisonOp::Gte => QueryComparisonOp::Lt,
+        _ => return (span, op, t),
+    };
+    let one_sided = window.is_some()
+        || (t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some())
+        || (t.kind == TimeKind::Duration && t.duration_ms.is_some());
+    // A joined relation starts inside the same token as its negation.
+    let idx = toks.partition_point(|token| token.end <= span.start);
+    let joined = toks.get(idx).filter(|token| token.start < span.start).and_then(|token| {
+        let offset = joined_negation(&src[token.range()])?;
+        (token.start as usize + offset == span.start as usize).then_some(Span::new(token.start, span.start))
+    });
+    let preceding = joined.or_else(|| toks[..idx].last().copied());
+    match preceding {
+        Some(sp)
+            if one_sided
+                && !turbo_grammar::engine::lexer::in_address(src, sp.start as usize, sp.end as usize)
+                && joins_temporal_negation(
+                    &src[sp.range()],
+                    &src[sp.end as usize..span.start as usize],
+                    &src[span.range()],
+                ) =>
+        {
+            if window.is_some() {
+                // The end at now is dropped; the bound at the point stays.
+                match t.modifier.relation {
+                    Relation::After | Relation::Since => t.end_epoch_seconds = None,
+                    _ => t.start_epoch_seconds = None,
+                }
+            }
+            std::mem::swap(&mut t.start_epoch_seconds, &mut t.end_epoch_seconds);
+            if matches!(t.modifier.relation, Relation::Before | Relation::Since | Relation::After | Relation::Until) {
+                t.modifier.relation = match flipped {
+                    QueryComparisonOp::Lt => Relation::Before,
+                    QueryComparisonOp::Lte => Relation::Until,
+                    QueryComparisonOp::Gt => Relation::After,
+                    _ => Relation::Since,
+                };
+            } else if t.kind == TimeKind::Duration && matches!(t.modifier.relation, Relation::More | Relation::Less) {
+                t.modifier.relation = Relation::None;
+            }
+            t.start_inclusive = flipped != QueryComparisonOp::Gt;
+            t.end_inclusive = flipped == QueryComparisonOp::Lte;
+            (Span::new(sp.start, span.end), flipped, t)
+        }
+        _ => (span, op, t),
+    }
+}
+
+/// The one-sided comparison a window between a point and now (a range
+/// with a relation) makes once its end at now is dropped: a window that
+/// runs up to now (`after` or `since` its point) keeps its start, and one
+/// that runs from now (`before` or `until` its point) keeps its end.
+fn window_side(op: QueryComparisonOp, t: &TemporalFilter) -> Option<QueryComparisonOp> {
+    if op != QueryComparisonOp::Range || t.start_epoch_seconds.is_none() || t.end_epoch_seconds.is_none() {
+        return None;
+    }
+    match t.modifier.relation {
+        Relation::After | Relation::Since if t.start_inclusive => Some(QueryComparisonOp::Gte),
+        Relation::After | Relation::Since => Some(QueryComparisonOp::Gt),
+        Relation::Before | Relation::Until if t.end_inclusive => Some(QueryComparisonOp::Lte),
+        Relation::Before | Relation::Until => Some(QueryComparisonOp::Lt),
+        _ => None,
+    }
+}

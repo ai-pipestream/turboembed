@@ -33,6 +33,10 @@ pub enum Item {
     /// One lexeme whose lowercase form is `text`, or, with `exact_case`,
     /// whose text as written is `text`. An optional word may be absent.
     Word { text: &'static str, glued: bool, optional: bool, exact_case: bool },
+    /// An optional lexeme of one invisible separator character (U+200B,
+    /// U+2060 or U+FEFF), which reads like the whitespace it replaces:
+    /// `no<U+2060>less` is `no less`. See [`super::lexer::invisible_separator`].
+    Separator,
 }
 
 pub const fn node(dim: Dim) -> Item {
@@ -69,9 +73,29 @@ pub const fn opt_glued_word(text: &'static str) -> Item {
     Item::Word { text, glued: true, optional: true, exact_case: false }
 }
 
+/// An optional invisible separator lexeme (U+200B, U+2060 or U+FEFF),
+/// which behaves like the whitespace it replaces: `no<U+2060>less` reads
+/// as `no less`.
+pub const fn opt_separator() -> Item {
+    Item::Separator
+}
+
 /// A word matched as written, case and all: `M` but not `m`.
 pub const fn exact(text: &'static str) -> Item {
     Item::Word { text, glued: false, optional: false, exact_case: true }
+}
+
+impl Item {
+    /// Whether the item may trail a rule's last content word: an
+    /// optional or non-alphanumeric word, or an invisible separator.
+    /// A node never may.
+    pub fn may_trail(&self) -> bool {
+        match self {
+            Item::Word { text, optional, .. } => *optional || !text.chars().any(char::is_alphanumeric),
+            Item::Node { .. } => false,
+            Item::Separator => true,
+        }
+    }
 }
 
 /// A rule: when its items match in a row, `build` makes a node of `dim`.
@@ -192,6 +216,16 @@ impl<'a> Ctx<'a> {
         (self.end < self.lexed.len()).then_some(self.end)
     }
 
+    /// Whether lexeme `i` follows its neighbour in the same paragraph.
+    /// A skipped address also separates the two phrases.
+    pub(crate) fn joins_previous(&self, i: usize) -> bool {
+        if i == 0 || i >= self.lexed.len() {
+            return false;
+        }
+        let pair = Self { start: i - 1, end: i + 1, ..*self };
+        !pair.has_paragraph_break() && !pair.has_skipped_address()
+    }
+
     /// Whether lexeme `i` is the single punctuation character `c`.
     pub fn is_punct(&self, i: usize, c: char) -> bool {
         let l = self.lexeme(i);
@@ -254,7 +288,8 @@ impl<'a> Ctx<'a> {
     }
 }
 
-fn gap_has_paragraph_break(gap: &str) -> bool {
+/// Whether a gap between tokens contains a blank line or U+2029.
+pub fn gap_has_paragraph_break(gap: &str) -> bool {
     let mut breaks = 0u8;
     let mut chars = gap.chars().peekable();
     while let Some(c) = chars.next() {
@@ -328,6 +363,18 @@ pub trait Grammar: Send + Sync + 'static {
     /// Whether a candidate for `output` is kept. The default keeps all.
     fn keep(&self, _output: Output, _node: &super::chart::Node, _ctx: &Ctx<'_>) -> bool {
         true
+    }
+
+    /// Give a time priority and reserve through this byte end for ranking
+    /// and overlap checks. The mention itself keeps its original span.
+    fn reserve_time(&self, _parser: &super::Parser, _id: u32, _ctx: &Ctx<'_>) -> Option<u32> {
+        None
+    }
+
+    /// A range can supply a missing month or year to one endpoint even
+    /// when the other fails. Return both readings within the chosen span.
+    fn split_time(&self, _parser: &super::Parser, _id: u32, _end: u32) -> Option<[super::Mention; 2]> {
+        None
     }
 
     /// Interpret neighbouring time mentions after selection, in source order.
@@ -405,6 +452,7 @@ mod tests {
             lexed.lex(text, &style);
             let ctx = Ctx { text, lexed: &lexed, start: 0, end: lexed.len(), times: &times };
             assert_eq!(ctx.has_paragraph_break(), want, "{text:?}");
+            assert_eq!(ctx.joins_previous(2), !want, "{text:?}");
         }
     }
 

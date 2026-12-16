@@ -1,7 +1,8 @@
-//! The per-view quality summaries of a search projection (#2416): every
-//! `turbo:noise`, `turbo:artifacts` and `turbo:text_quality` instance of
-//! the document, listed under the view it was measured on and labelled
-//! original (the source view) or rewritten (any other view).
+//! The per-view quality summaries of a search projection:
+//! every `turbo:noise`, `turbo:artifacts`, `turbo:text_quality` and
+//! `turbo:span_quality` instance of the document, listed under the view it
+//! was measured on and labelled original (the source view) or rewritten
+//! (any other view).
 //!
 //! The measured view is the instance's own ([`Gate::measured`]), never the
 //! answer's target view, so no choice of target relabels a source figure
@@ -22,15 +23,16 @@ use std::any::TypeId;
 use std::collections::BTreeMap;
 
 use turbo_analysis::export::DocumentGraph;
-use turbo_analysis::{Key, KeyId, Layer, Status, View, ViewId};
-use turbo_analysis_layers::TextQuality;
+use turbo_analysis::{Document, Key, KeyId, Layer, OffsetCursor, Status, View, ViewId};
+use turbo_analysis_layers::{Sentences, SpanQuality, TextQuality};
 use turbo_normalize_layers::{Artifacts, Noise};
 
 use super::SearchProjCx;
 use super::columns::noise_figures;
+use crate::offsets::OffsetMode;
 use crate::proto::result::{
     LayerProvenance, SearchAssessmentState, SearchQualityKind, SearchQualityMeasurement, SearchQualityViewRole,
-    SearchViewQuality,
+    SearchSpanQualityRow, SearchViewQuality,
 };
 use crate::results::receipt::error::layer_status;
 use crate::results::typed::identity::{codec_schema, layer_provenance};
@@ -65,6 +67,7 @@ fn measurement(
     let model_ref = doc.provenance(key).map(|p| cx.model_ref(p)).unwrap_or_default();
     let digests = cx.gate().source_shown();
     m.provenance = Some(layer_provenance(doc, key, model_ref, schema(graph, key), digests));
+    m.sentences_model_ref = sentences_model_ref(cx, key);
     m.lineage_views = measured.lineage.iter().map(|v| u32::from(v.0)).collect();
     if matches!(doc.status(key), Some(Status::Complete)) && figures(&mut m) {
         m.state = SearchAssessmentState::Assessed as i32;
@@ -73,6 +76,16 @@ fn measurement(
         m.error = layer_status(doc, key).1;
     }
     (measured.view, m)
+}
+
+/// The `models` entry of the sentences the instance `key` read, when it
+/// read any: which split, and so which language's rules, its figures
+/// stand on.
+fn sentences_model_ref(cx: &SearchProjCx<'_>, key: KeyId) -> String {
+    let doc = cx.doc;
+    let reads = doc.provenance(key).map(|p| p.reads.as_slice()).unwrap_or_default();
+    let sentences = reads.iter().find(|k| k.ty == TypeId::of::<Sentences>());
+    sentences.and_then(|k| doc.provenance(*k)).map(|p| cx.model_ref(p)).unwrap_or_default()
 }
 
 /// Every instance of `L` on the document, each under its measured view.
@@ -130,6 +143,14 @@ pub(crate) fn project(cx: &SearchProjCx<'_>, graph: &DocumentGraph) -> Vec<Searc
         |tq, m| m.metrics = Some(wire_names::quality_metrics(tq.metrics)),
         &mut by_view,
     );
+    let mode = cx.offsetter.mode();
+    collect::<SpanQuality>(
+        cx,
+        graph,
+        SearchQualityKind::SpanQuality,
+        |sq, m| m.spans = span_quality_rows(doc, sq, mode),
+        &mut by_view,
+    );
 
     let views: Vec<(&'static str, &View)> = doc
         .layers()
@@ -138,7 +159,12 @@ pub(crate) fn project(cx: &SearchProjCx<'_>, graph: &DocumentGraph) -> Vec<Searc
         .collect();
     let mut out = Vec::with_capacity(by_view.len());
     for (view, mut measurements) in by_view {
-        for kind in [SearchQualityKind::Noise, SearchQualityKind::Artifacts, SearchQualityKind::TextQuality] {
+        for kind in [
+            SearchQualityKind::Noise,
+            SearchQualityKind::Artifacts,
+            SearchQualityKind::TextQuality,
+            SearchQualityKind::SpanQuality,
+        ] {
             if !measurements.iter().any(|m| m.kind == kind as i32) {
                 // No instance of the kind sits on this view. Said outright,
                 // and never filled in from another view's instance.
@@ -151,15 +177,66 @@ pub(crate) fn project(cx: &SearchProjCx<'_>, graph: &DocumentGraph) -> Vec<Searc
         let Some((name, v)) = views.iter().find(|(_, v)| v.id() == view) else { continue };
         let shown = cx.gate().view_text(doc, view);
         let (_, text_sha256) = withheld_identity::view(v, shown, WithheldLengths::Zeroed);
+        let text_len = if shown { view_text_len(v, mode) } else { 0 };
         out.push(SearchViewQuality {
             role: role_of(view) as i32,
             view_id: u32::from(view.0),
             view_name: (*name).to_owned(),
             text_sha256,
             measurements,
+            text_len,
         });
     }
     out
+}
+
+fn view_text_len(v: &View, mode: OffsetMode) -> u32 {
+    match mode {
+        OffsetMode::Utf8 => v.text().len() as u32,
+        OffsetMode::Utf16 => v.offsets().utf16_len().0,
+        OffsetMode::CodePoint => v.offsets().code_point_len().0,
+    }
+}
+
+fn span_quality_rows(doc: &Document, sq: &SpanQuality, mode: OffsetMode) -> Vec<SearchSpanQualityRow> {
+    let view = sq.spans.view();
+    let text = doc.text(view);
+    let (starts, ends) = sq.spans.columns();
+    let mut rows = Vec::with_capacity(sq.len());
+    match mode {
+        OffsetMode::Utf8 => {
+            for ((&span_start, &span_end), &metrics) in starts.iter().zip(ends).zip(&sq.metrics) {
+                rows.push(SearchSpanQualityRow {
+                    span_start,
+                    span_end,
+                    metrics: Some(wire_names::quality_metrics(metrics)),
+                });
+            }
+        }
+        OffsetMode::Utf16 => {
+            let mut cursor = OffsetCursor::new(doc.offsets(view), text);
+            for ((&s, &e), &metrics) in starts.iter().zip(ends).zip(&sq.metrics) {
+                let (span_start, span_end) = (cursor.to_utf16(s).0, cursor.to_utf16(e).0);
+                rows.push(SearchSpanQualityRow {
+                    span_start,
+                    span_end,
+                    metrics: Some(wire_names::quality_metrics(metrics)),
+                });
+            }
+        }
+        OffsetMode::CodePoint => {
+            let mut cursor = OffsetCursor::new(doc.offsets(view), text);
+            for ((&s, &e), &metrics) in starts.iter().zip(ends).zip(&sq.metrics) {
+                let (span_start, span_end) = (cursor.to_code_point(s).0, cursor.to_code_point(e).0);
+                rows.push(SearchSpanQualityRow {
+                    span_start,
+                    span_end,
+                    metrics: Some(wire_names::quality_metrics(metrics)),
+                });
+            }
+        }
+    }
+    rows
 }
 
 fn instance_of(m: &SearchQualityMeasurement) -> &str {
