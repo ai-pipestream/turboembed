@@ -11,7 +11,7 @@ mod less_head;
 mod tail;
 
 use crate::lang_model::{is_despues, is_es_business_day_qualifier, is_es_number_word, with_lowercase};
-use anchor::{is_es_day_picker, is_es_holiday, iso_date_at};
+use anchor::{is_es_day_picker, is_es_holiday, iso_date_at, la_opens_holiday, picker_opens_holiday};
 pub(crate) use decade::{bare_decade, bare_decade_end, past_bare_decade};
 pub(crate) use less_head::{extend_less_than, extend_menos_head, joined_keeps_negation};
 pub(crate) use tail::{extend_clock_tail, finish_head};
@@ -380,17 +380,21 @@ pub(crate) fn split_before_cues(
         }
         // The object follows the cue and its `de`/`a` particle; a plain
         // `el` before a weekday or a day number is not the object itself,
-        // nor is `la` before a holiday (`de la navidad`; `de la 1` is a
-        // clock and `de la mañana` a part of the day), nor the word that
-        // picks which weekday it is (`del próximo lunes`).
+        // nor is `la` before a holiday (`de la navidad`, `de la próxima
+        // navidad`; `de la 1` is a clock and `de la mañana` a part of the
+        // day), nor the word that picks which day it is (`del próximo
+        // lunes`, `próxima navidad`).
         let mut o = if is(cue, &["a"]) { cue + 2 } else { cue + 1 };
         if o < hi && is(o, &["de", "del", "a", "al"]) {
             o += 1;
         }
-        if o < hi && (is(o, &["el"]) || is(o, &["la"]) && o + 1 < hi && with_lowercase(token(o + 1), is_es_holiday)) {
+        if o < hi && (is(o, &["el"]) || la_opens_holiday(text, starts, ends, o, hi)) {
             o += 1;
         }
-        if o + 1 < hi && with_lowercase(token(o), is_es_day_picker) && with_lowercase(token(o + 1), is_es_weekday) {
+        if o + 1 < hi
+            && (with_lowercase(token(o), is_es_day_picker) && with_lowercase(token(o + 1), is_es_weekday)
+                || picker_opens_holiday(text, starts, ends, o, hi))
+        {
             o += 1;
         }
         // A digit object anchors a moved day only as a genuine day number:

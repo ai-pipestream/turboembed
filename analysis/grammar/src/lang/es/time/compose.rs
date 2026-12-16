@@ -222,10 +222,13 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_since", DT, &[node(SHIFT_LENGTH), word("desde"), node(DATE)], b_moved_since),
     rr("dt_before", DT, &[node(SHIFT_LENGTH), word("antes"), node(DE), node(DATE)], b_moved_before),
     rr("dt_after_hol", DT, &[node(SHIFT_LENGTH), word("despues"), node(DE), node(HOL)], b_moved_after),
+    rr("dt_after_hol_art", DT, &[node(SHIFT_LENGTH), word("despues"), node(DE), node(ART), node(HOL)], b_moved_after),
     rr("dt_before_hol", DT, &[node(SHIFT_LENGTH), word("antes"), node(DE), node(HOL)], b_moved_before),
+    rr("dt_before_hol_art", DT, &[node(SHIFT_LENGTH), word("antes"), node(DE), node(ART), node(HOL)], b_moved_before),
     // `a partir de` moves a holiday forward as `después de` does: `3 días
     // a partir de navidad`.
     rr("dt_from_hol", DT, &[node(SHIFT_LENGTH), word("a"), word("partir"), node(DE), node(HOL)], b_moved_after),
+    rr("dt_from_hol_art", DT, &[node(SHIFT_LENGTH), word("a"), word("partir"), node(DE), node(ART), node(HOL)], b_moved_after),
     rr("dt_since_hol", DT, &[node(SHIFT_LENGTH), word("desde"), node(HOL)], b_moved_since),
     // A clock or a day already moved (`de las 5`, `de hace 2 días`); a
     // plain day or holiday is read by the rules above.
