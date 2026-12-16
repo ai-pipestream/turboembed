@@ -8,8 +8,9 @@ mod kserve;
 
 use kserve::*;
 use turbo_analysis::export::export;
-use turbo_analysis::{Document, Key, ModelRef, Provenance, Span, Spans, ViewId};
+use turbo_analysis::{Annotator, Document, Key, ModelRef, Provenance, Span, Spans, ViewId};
 use turbo_analysis_layers::{Block, Boundaries, Cut, Sentences, Structure, Subwords};
+use turbo_chunker::{Budget, Chunker, ClauseBreak, ClauseCuts, SentenceClauseCuts};
 use turbo_kserve::proto::result::analysis_service_client::AnalysisServiceClient;
 use turbo_kserve::proto::result::{
     BudgetSpec, ChunkPlanProto, CutDecisionProto, OffsetMode, ProjectChunksRequest, StrategyComparisonEntryProto,
@@ -244,4 +245,111 @@ async fn an_empty_sentence_keeps_its_plans_and_has_no_decisions() {
     assert_eq!(row.cut_starts, [utf16(0), utf16(3)]);
     assert!(row.decisions.is_empty());
     assert_eq!(row.fill_and_cut.as_ref().unwrap().cut_starts, [utf16(0), utf16(4)]);
+}
+
+/// Four sentences of 3, 8, 3 and 3 tokens. The second can be cut between
+/// any two of its words.
+const LONG: [&str; 4] =
+    ["Cats purr softly.", "Cats nap and cats hunt and cats eat.", "Rust compiles fast.", "Rust ships code."];
+
+/// The graph a pipeline with the clause step hands over, with the chunks it
+/// cut at `chunked_at` tokens when that is given.
+fn clause_graph(chunked_at: Option<u32>) -> Vec<u8> {
+    let text = LONG.join(" ");
+    let mut doc = Document::new(text.as_str());
+    let (mut sentences, mut pieces) = (Spans::new(ViewId::SOURCE), Spans::new(ViewId::SOURCE));
+    let (mut at, mut cuts) = (0u32, Vec::new());
+    for sentence in LONG {
+        sentences.push(Span::new(at, at + sentence.len() as u32));
+        let mut tokens = Vec::new();
+        for word in sentence.split(' ') {
+            tokens.push(Span::new(at, at + word.len() as u32));
+            pieces.push(Span::new(at, at + word.len() as u32));
+            at += word.len() as u32 + 1;
+        }
+        let breaks = vec![ClauseBreak::Token(0); tokens.len() - 1];
+        cuts.push(SentenceClauseCuts { tokens, breaks, cut_gaps: Vec::new(), alternate_gaps: Vec::new() });
+    }
+    let (sentences, clauses) = (Sentences { spans: sentences }, ClauseCuts { sentences: cuts });
+    let model = ModelRef { id: "toy".into(), revision: "1".into(), sha256: "0".into() };
+    let subwords = Subwords { ids: vec![0; pieces.len()], spans: pieces, model, token: None };
+    let bounds = Boundaries { cost: vec![1000; 4], reason: vec![Cut::Sentence; 4] };
+    let chunks = chunked_at.map(|max| {
+        let budget = Budget { max, target: max, size_weight: 1000, overhead: 0 };
+        Chunker { budget }.annotate((&sentences, &subwords, &bounds, None, Some(&clauses), None)).unwrap().0
+    });
+    doc.add(&Key::DEFAULT, sentences, Provenance::by("test")).unwrap();
+    doc.add(&Key::DEFAULT, subwords, Provenance::by("test")).unwrap();
+    doc.add(&Key::DEFAULT, bounds, Provenance::by("test")).unwrap();
+    doc.add(&Key::DEFAULT, clauses, Provenance::by("test")).unwrap();
+    if let Some(chunks) = chunks {
+        doc.add(&Key::DEFAULT, chunks, Provenance::by("test")).unwrap();
+    }
+    export(&doc, codecs()).unwrap().to_bytes().unwrap()
+}
+
+/// Where sentence `k` of `LONG` starts. The text is ASCII, so bytes and
+/// UTF-16 units agree.
+fn long_start(k: usize) -> u32 {
+    LONG[..k].iter().map(|s| s.len() as u32 + 1).sum()
+}
+
+#[tokio::test]
+async fn a_budget_under_one_sentence_is_answered_when_the_graph_has_clause_cuts() {
+    // Issue #4504: the matrix refused the whole call here, naming a
+    // comparison and no budget.
+    let rows = matrix(clause_graph(None), vec![spec("six", 6, 6, true), spec("four", 4, 4, true)]).await;
+    let inside = |start: u32| long_start(1) < start && start < long_start(2);
+    for row in &rows {
+        // The sentence of eight tokens is split inside, and nothing is
+        // left over the maximum, in the optimizer's plan and in fill and
+        // cut's alike.
+        let fill = row.fill_and_cut.as_ref().unwrap();
+        assert!(row.cut_starts.iter().any(|&s| inside(s)), "{}: {:?}", row.name, row.cut_starts);
+        assert!(fill.cut_starts.iter().any(|&s| inside(s)), "{}: {:?}", row.name, fill.cut_starts);
+        assert_eq!((row.over_budget_count, fill.over_budget_count), (0, 0), "{}", row.name);
+        assert!(fill.chunk_tokens.iter().all(|&t| t <= row.budget.as_ref().unwrap().max_tokens), "{}", row.name);
+        assert!(fill.total_cost >= row.total_cost, "{}", row.name);
+        // A decision belongs to a chunk the optimizer cut from whole
+        // sentences: the pieces of the split sentence have none.
+        assert!(!row.decisions.is_empty(), "{}", row.name);
+        for d in &row.decisions {
+            assert!(!inside(row.cut_starts[d.chunk as usize]), "{}: {d:?}", row.name);
+        }
+    }
+    // At four tokens every other sentence is alone, so the plans are one:
+    // three sentences and the long one in two halves.
+    let (six, four) = (&rows[0], &rows[1]);
+    let halves = [long_start(0), long_start(1), long_start(1) + "Cats nap and cats ".len() as u32];
+    assert_eq!(four.cut_starts, [&halves[..], &[long_start(2), long_start(3)]].concat());
+    assert_eq!(four.fill_and_cut.as_ref().unwrap().cut_starts, four.cut_starts);
+    assert_eq!(four.fill_and_cut.as_ref().unwrap().chunk_tokens, [3, 4, 4, 3, 3]);
+    assert_eq!(four.decisions.iter().map(|d| d.chunk).collect::<Vec<_>>(), [0, 3, 4]);
+    // The graph has no chunks, so the last row is the baseline: it matches
+    // itself, and the row at six differs from it where six tokens hold the
+    // last two sentences.
+    assert_eq!((four.matched_cuts_with_baseline, four.disagreements_with_baseline), (four.chunk_count, 0));
+    assert_eq!(six.fill_and_cut.as_ref().unwrap().cut_starts.last(), Some(&long_start(2)));
+    assert!(six.matched_cuts_with_baseline < four.chunk_count);
+    assert!(six.disagreements_with_baseline > 0);
+}
+
+#[tokio::test]
+async fn chunks_a_pipeline_split_at_clause_cuts_are_a_baseline() {
+    // The graph's own chunks were cut at four tokens, the long sentence in
+    // two. Every row is compared with them, the fixed rows too.
+    let graph = clause_graph(Some(4));
+    let rows = matrix(graph.clone(), vec![spec("four", 4, 4, false), spec("wide", 64, 64, false)]).await;
+    assert_eq!(
+        (rows[0].chunk_count, rows[0].matched_cuts_with_baseline, rows[0].disagreements_with_baseline),
+        (5, 5, 0)
+    );
+    // One chunk of everything shares only the document's start.
+    assert_eq!(
+        (rows[1].chunk_count, rows[1].matched_cuts_with_baseline, rows[1].disagreements_with_baseline),
+        (1, 1, 1)
+    );
+    let fixed = matrix(graph, Vec::new()).await;
+    assert_eq!(fixed.len(), 3);
+    assert!(fixed.iter().all(|r| r.chunk_count == 1 && r.matched_cuts_with_baseline == 1), "{fixed:?}");
 }

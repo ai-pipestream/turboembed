@@ -150,12 +150,20 @@ optimizer's choices was, one `CutDecisionProto` per chunk it cut.
 chunk's start to the end of its section, `CutDecisionProto.second_best_cost`
 the cost of the cheapest one that ends the chunk anywhere else, and
 `CutDecisionProto.margin` the second less the first: never negative, and 0
-for a tie, which the earlier end wins. The last two are absent where the
-budget allows the chunk only one end. Parent rows and the pieces of a
-sentence split at clause cuts have no decision. Neither has the
-`greedy_sentences` row, and a graph with an empty sentence gets its plans
-without decisions. Costs are in boundary cost units and saturate at the
-`int64` range.
+for a tie, which the earlier end wins. The library's
+`DecisionMargin::margin` has the other sign: the first less the second,
+never positive. The last two fields are absent where the budget allows the
+chunk only one end. Parent rows and the pieces of a sentence split at
+clause cuts have no decision. Neither has the `greedy_sentences` row, and a
+graph the decision trace refuses, such as one with an empty sentence, gets
+its plans without decisions. Costs are in boundary cost units and saturate
+at the `int64` range.
+
+The comparison with the baseline is by offset alone: a row matches where a
+baseline row starts at the same place on the same level under the same
+parent. A budget under one sentence is answered like any other. When the
+graph has clause cuts, such a sentence is split inside, its pieces are rows
+that start inside the sentence, and they are compared like the rest.
 
 `BudgetSpec.fill_and_cut` asks for a second plan at that entry's budget,
 in `StrategyComparisonEntryProto.fill_and_cut`: sentences are taken until

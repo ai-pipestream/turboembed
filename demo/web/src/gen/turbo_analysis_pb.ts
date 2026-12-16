@@ -4709,6 +4709,11 @@ export type StrategyComparisonEntryProto = Message<"turbo.result.v1.StrategyComp
   totalCost: bigint;
 
   /**
+   * Rows that start where a row of the baseline starts, on the same
+   * level and under the same parent, and the stretches where the two
+   * differ. Offsets only: a row may start inside a sentence, as the
+   * pieces of a sentence split at clause cuts do.
+   *
    * @generated from field: uint32 matched_cuts_with_baseline = 6;
    */
   matchedCutsWithBaseline: number;
@@ -4744,7 +4749,8 @@ export type StrategyComparisonEntryProto = Message<"turbo.result.v1.StrategyComp
    * One decision per chunk the optimizer cut, in row order. Parent rows
    * and the pieces of a sentence split at clause cuts have none, and
    * neither has `greedy_sentences`, which the optimizer does not cut. A
-   * graph with an empty sentence has none either.
+   * graph the decision trace refuses, such as one with an empty
+   * sentence, has its plans and no decisions.
    *
    * @generated from field: repeated turbo.result.v1.CutDecisionProto decisions = 10;
    */

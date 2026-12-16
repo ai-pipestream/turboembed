@@ -1145,6 +1145,14 @@ In what a release holds:
   `TURBO_E_UNSUPPORTED` after the weights were verified. The rotary
   families' reason names levelzero among the backends that run them,
   and `bundle/recipes/sat-3l.json` lists `cpu` alone (#1855).
+- `ProjectChunks` with `include_strategy_matrix` answers when a row holds
+  a sentence that was split at its clause cuts: a budget under one
+  sentence on a graph with `turbo:clause-cuts`, or a graph whose own
+  chunks were cut that way. It refused the whole call with
+  `strategy compare: run A: its chunks need to start and end where its
+  sentences do`. The matrix compares cuts by offset alone; the counts
+  it returned before are unchanged (docs/grpc-inspect.md) (#4504,
+  #4492).
 
 ### Breaking
 

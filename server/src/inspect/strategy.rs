@@ -5,7 +5,7 @@
 
 use turbo_analysis::{Annotator, Document, Error, Ix, IxRange, Span, Spans};
 use turbo_analysis_layers::{Boundaries, Chunks, Cut, Sentences, Structure, Subwords};
-use turbo_chunker::compare::{Pricing, Run, compare};
+use turbo_chunker::compare::{Run, compare};
 use turbo_chunker::{Budget, Chunker, ClauseCuts, Costs, DecisionMargin, StructureBoundaries};
 
 use super::bindings::require_default_binding;
@@ -82,7 +82,6 @@ fn greedy_sentence_chunks(sentences: &Sentences, subwords: &Subwords, budget: Bu
 /// budget asked for one.
 struct Plan {
     spec: BudgetSpec,
-    budget: Budget,
     chunks: Chunks,
     decisions: Vec<Option<DecisionMargin>>,
     fill: Option<Chunks>,
@@ -178,7 +177,7 @@ pub(super) fn build_strategy_matrix(
         let budget = Budget { max: 256, target: 192, size_weight: 1000, overhead: 2 };
         let named = |name: &str| BudgetSpec { name: name.into(), ..base_spec.clone() };
         let chunks = greedy_sentence_chunks(sentences, subwords, budget);
-        runs.push(Plan { spec: named("greedy_sentences"), budget, chunks, decisions: Vec::new(), fill: None });
+        runs.push(Plan { spec: named("greedy_sentences"), chunks, decisions: Vec::new(), fill: None });
 
         let struct_bounds = StructureBoundaries { costs: Costs::default() }
             .annotate((sentences, inputs.structure))
@@ -188,11 +187,11 @@ pub(super) fn build_strategy_matrix(
         let (chunks, decisions) = Inputs { clauses: None, ..inputs }
             .optimize(budget, &struct_bounds)
             .map_err(|e| bad(format!("structure_only chunker: {e}")))?;
-        runs.push(Plan { spec: named("structure_only"), budget, chunks, decisions, fill: None });
+        runs.push(Plan { spec: named("structure_only"), chunks, decisions, fill: None });
 
         let (chunks, decisions) =
             inputs.optimize(budget, bounds).map_err(|e| bad(format!("semantic_dp chunker: {e}")))?;
-        runs.push(Plan { spec: base_spec, budget, chunks, decisions, fill: None });
+        runs.push(Plan { spec: base_spec, chunks, decisions, fill: None });
     } else {
         for (idx, spec) in requested.iter().cloned().enumerate() {
             if spec.max_tokens == 0 {
@@ -215,22 +214,21 @@ pub(super) fn build_strategy_matrix(
             } else {
                 None
             };
-            runs.push(Plan { spec, budget, chunks, decisions, fill });
+            runs.push(Plan { spec, chunks, decisions, fill });
         }
     }
 
     let baseline_chunks = doc.get::<Chunks>().or_else(|| runs.last().map(|plan| &plan.chunks));
     let mut entries = Vec::with_capacity(runs.len());
-    for Plan { spec, budget: b, chunks, decisions, fill } in &runs {
+    for Plan { spec, chunks, decisions, fill } in &runs {
         let (matched, disagreements) = if let Some(base) = baseline_chunks {
-            let run_a = Run {
-                chunks: base,
-                execution: None,
-                pricing: Some(Pricing { sentences, boundaries: bounds, budget: *b }),
-            };
-            let run_b =
-                Run { chunks, execution: None, pricing: Some(Pricing { sentences, boundaries: bounds, budget: *b }) };
-            let rep = compare(run_a, run_b).map_err(|e| bad(format!("strategy compare: {e}")))?;
+            // Only the counts of shared and differing cuts leave here, and
+            // they are a matter of offsets. Costs would add the margins of
+            // a disagreement, which no field carries, and would refuse a
+            // run whose chunks start inside a sentence: every run that
+            // split a sentence at its clause cuts (#4504).
+            let unpriced = |chunks| Run { chunks, execution: None, pricing: None };
+            let rep = compare(unpriced(base), unpriced(chunks)).map_err(|e| bad(format!("strategy compare: {e}")))?;
             (rep.matched as u32, rep.disagreements.len() as u32)
         } else {
             (0, 0)
