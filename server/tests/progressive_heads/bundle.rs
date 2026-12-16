@@ -2,7 +2,8 @@
 //! tests build it: a part-of-speech head, an entity head, a dependency
 //! parser head and a lemmatizer head reading the part-of-speech tags,
 //! and on request a relation classifier, span classifier, morphology,
-//! sentence boundary, token split or coreference head.
+//! language-specific tag, sentence boundary, token split or coreference
+//! head.
 
 #![allow(dead_code)]
 
@@ -154,6 +155,17 @@ pub fn morph_head() -> Value {
         "labels": ["_", "Number=Sing", "Number=Plur", "Tense=Past"], "scheme": "SCHEME_TAGS",
         "word_pooling": "WORD_POOLING_MEAN", "decode": "DECODE_ARGMAX", "artifact": "weights-f32",
         "tensor_prefix": "heads.feats"
+    })
+}
+
+/// A second tag head beside the universal one: a language's own tags
+/// (the CoNLL-U XPOS column), as the English syntax bundle carries them.
+pub fn xpos_head() -> Value {
+    json!({
+        "name": "xpos", "layer": "turboembed:xpos", "kind": "HEAD_TOKEN_TAGGER",
+        "labels": ["NNP", "VBD", "IN", "DT", "JJ", "NN", "CC", ","], "scheme": "SCHEME_TAGS",
+        "word_pooling": "WORD_POOLING_MEAN", "decode": "DECODE_ARGMAX", "artifact": "weights-f32",
+        "tensor_prefix": "heads.xpos"
     })
 }
 

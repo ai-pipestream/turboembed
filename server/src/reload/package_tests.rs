@@ -1,4 +1,4 @@
-//! Reloads that swap in GLiNER and GLiNER2 packages: a new package runs
+//! Reloads that swap in GLiNER, GLiNER2 and GLiREL packages: a new package runs
 //! its pass (the encoder once on each session, the heads over its states)
 //! before the swap, and one that loads but cannot run refuses the reload
 //! while the old registration keeps serving.
@@ -11,7 +11,7 @@ use std::time::Duration;
 use super::{File, load_error};
 use crate::api::TURBO_E_CAPACITY;
 use crate::config::{Device, ModelConfig};
-use crate::metrics::package_tests::{gliner, gliner2};
+use crate::metrics::package_tests::{gliner, gliner2, glirel};
 use crate::state::{Served, warm::PASSES};
 
 fn passes() -> usize {
@@ -20,10 +20,11 @@ fn passes() -> usize {
 
 /// Each package kind: its served name, the package, the call that names
 /// its pass, and the status of a pass over too short a session.
-fn kinds() -> [(&'static str, PathBuf, &'static str, i32); 2] {
+fn kinds() -> [(&'static str, PathBuf, &'static str, i32); 3] {
     [
         ("gliner", gliner::package_with_core(), "gliner_warm", TURBO_E_CAPACITY),
         ("gliner2", gliner2::package_with_core(), "gliner2_warm", TURBO_E_CAPACITY),
+        ("glirel", glirel::package_with_core(), "glirel_warm", TURBO_E_CAPACITY),
     ]
 }
 

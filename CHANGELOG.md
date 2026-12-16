@@ -269,6 +269,11 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- `turbo-kserve` serves GLiREL relation packages (`glirel.json`) on CPU
+  and GPU devices for `turbo:zero-shot-relations`, beside GLiNER2, warms
+  them on a config reload (`glirel_warm`), and adds `--catalog-user USER`
+  (`TURBO_KSERVE_CATALOG_USER`) naming the start user whose catalog
+  acceptances govern startup loads (#3861).
 - `turbo-kserve` reloads its `--config` file on SIGHUP and on the new
   admin `AnalysisService.ReloadConfig` call: a model the file adds,
   changes or re-points (a bundle link aimed at a new directory) is loaded
@@ -868,9 +873,25 @@ In what a release holds:
   search projection, and `Serve::sink_search_projection` is now a
   `SinkSearch` (docs/grpc-analysis.md, docs/quality-consumers.md)
   (#3690).
+- `AnalyzeDocumentProgressive` step `turbo-tagger:xpos` (requirement
+  `head.xpos`) runs a bundle's second tag head, the one on layer
+  `turboembed:xpos` that holds a language's own tag set (the Penn tags
+  of the English syntax bundle), and writes its tags as the `xpos`
+  instance of `turbo:pos`, each `PosTagAnnotation.tagset` naming the
+  head. The default instance stays the universal head's.
+  `BundleCapabilities.head_steps` lists the step, last, for a bundle
+  with such a head, and `turbo-tagger:heads` and `annotate-v1` run it.
+  `FormatDocument` `conllu` writes the instance to column 5, which it
+  left `_` before. No message or field changes (docs/grpc-analysis.md,
+  Language-specific tags) (#4503).
 
 ### Changed
 
+- With `--catalog-dir`, startup `--model bundle=`, `--config` and
+  `--bundle-dir` loads are now licence gated as `LoadBundle` and a model
+  named by id are: a bundle whose licence needs acceptance loads only
+  when the start user (`--catalog-user`, else `$USER`) accepted it, or
+  under `--accept-terms`. Before, only `LoadBundle` checked (#3861).
 - `turbo-bundle import` writes tied weights once: an alias of a
   `pytorch_model.bin` (single or sharded) over the storage of another
   key, such as a masked-LM decoder tied to the word embeddings, is left
