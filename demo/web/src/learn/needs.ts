@@ -17,9 +17,9 @@ const NO_ANSWER = "The server did not answer, so this lesson's calls cannot run.
  */
 export function down(e: unknown): string {
   if (ConnectError.from(e).code === Code.Unauthenticated) {
-    return "This workbench asks for its token. Enter it in the Bearer token box at the top of the workbench, then open Learn from there in the same browser tab.";
+    return "This workbench requires a bearer token. Enter it in the Bearer token box at the top of the workbench, then open Learn from there in the same browser tab.";
   }
-  return `This lesson's calls cannot run: the page could not ask the server what it serves. ${explain(e).text}`;
+  return `The workbench couldn't check which models and features are available. ${explain(e).text}`;
 }
 
 /**
@@ -30,7 +30,7 @@ export function down(e: unknown): string {
  */
 export function loading(asking: boolean): string {
   const still = "The server is still loading its models.";
-  return asking ? `${still} This page asks again every few seconds and turns the buttons on when it is ready.` : `${still} Load this page again when it is ready.`;
+  return asking ? `${still} The Run button will be available when the required models are ready.` : `${still} Refresh this page once the models have loaded.`;
 }
 
 /** The steps only a loaded model's head runs: the tagger's, and the two open-schema ones. */
@@ -63,7 +63,7 @@ export function lacking(profile: ProfileCapabilities, served: CapabilitiesRespon
   });
 }
 
-const LOAD = "Install and load one in the workbench's Models tab, or start the server with --model bundle=DIR,device=cpu for such a bundle.";
+const LOAD = "Open the Models tab to check which models are available. If you run the server, load a compatible model with --model bundle=DIR,device=cpu.";
 
 /** One need: its kind (`task`, `profile`, `step`, `write`) and its name. */
 export interface Need {
@@ -85,7 +85,8 @@ export function unmet(need: Need, served: CapabilitiesResponse | null, forwarded
     // A lesson writes `extractive-qa`; the server's enum is TASK_EXTRACTIVE_QA.
     const task = `TASK_${name.toUpperCase().replaceAll("-", "_")}`;
     if (served.bundles.some((b) => b.task === task)) return "";
-    return `No model with the ${name} task is loaded. ${LOAD}`;
+    if (name === "embed") return `This lesson needs an embedding model. ${LOAD}`;
+    return `No loaded model supports the ${name} task. ${LOAD}`;
   }
   if (need.kind === "profile") {
     const profile = served.profiles.find((p) => p.name === name);
@@ -97,7 +98,7 @@ export function unmet(need: Need, served: CapabilitiesResponse | null, forwarded
   if (need.kind === "step") {
     // A loaded model's head brings the step, and `turbo-tagger:heads` is every head a model has.
     if (served.bundles.some((b) => b.headSteps.includes(name) || (name === "turbo-tagger:heads" && b.headSteps.length > 0))) return "";
-    if (headStep(name)) return `No loaded model brings the step ${name}. ${LOAD}`;
+    if (headStep(name)) return `None of the loaded models supports the step ${name}. ${LOAD}`;
     // A profile that lists the step runs it once its own models are loaded.
     const listing = served.profiles.filter((p) => p.steps.includes(name));
     if (listing.length && !listing.some((p) => !lacking(p, served).length)) {
@@ -123,7 +124,7 @@ export function unmet(need: Need, served: CapabilitiesResponse | null, forwarded
     }
     return "";
   }
-  return `This page does not know the need "${need.kind} ${name}".`;
+  return `This lesson has an unrecognized requirement "${need.kind} ${name}".`;
 }
 
 /** Every unmet need's reason, in the lesson's order, each once. */

@@ -40,7 +40,7 @@ export function similarity(box: HTMLElement, texts: string[], vectors: number[][
   });
   const dim = vectors[0]?.length ?? 0;
   box.replaceChildren(
-    el("p", { class: "turbo-note", text: `${vectors.length} vectors of ${dim} numbers each. Each cell is the cosine between two of them: 1 points the same way, 0 is unrelated. The darker the cell, the nearer to 1.${outlined ? " Outlined: each row's closest other text." : ""}` }),
+    el("p", { class: "turbo-note", text: `${vectors.length} vectors of ${dim} numbers each. Each cell compares two texts. Darker cells mean higher cosine similarity. A score of 1 means the vectors point in the same direction.${outlined ? " The outline marks the closest match in each row." : ""}` }),
     el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "Cosine similarity between the texts" }, el("table", { class: "turbo-matrix" }, head, rows)),
   );
 }
