@@ -261,6 +261,41 @@ fn a_compared_length_from_a_part_keeps_its_comparison() {
                 "starting tonight",
                 Some(local("2026-07-14T20:00")),
             ),
+            (
+                "less than half an hour starting tomorrow morning",
+                "less than half an hour",
+                Lt,
+                "starting tomorrow morning",
+                morning,
+            ),
+            (
+                "more than half an hour starting tomorrow morning",
+                "more than half an hour",
+                Gt,
+                "starting tomorrow morning",
+                morning,
+            ),
+            (
+                "at most half an hour and 30 minutes starting tomorrow morning",
+                "at most half an hour and 30 minutes",
+                Lte,
+                "starting tomorrow morning",
+                morning,
+            ),
+            (
+                "less than one half hour starting tomorrow morning",
+                "less than one half hour",
+                Lt,
+                "starting tomorrow morning",
+                morning,
+            ),
+            (
+                "less than 2 and a half hours starting tomorrow morning",
+                "less than 2 and a half hours",
+                Lt,
+                "starting tomorrow morning",
+                morning,
+            ),
         ] {
             let want = (vec![(length.to_owned(), op, None, None), (bound.to_owned(), Gte, start, None)], String::new());
             let got = rows(&analyzer, query);
