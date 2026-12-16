@@ -153,3 +153,16 @@ test("a server that is still loading is said to be, with whether the page asks a
   assert.equal(loading(true), "The server is still loading its models. This page asks again every few seconds and turns the buttons on when it is ready.");
   assert.equal(loading(false), "The server is still loading its models. Load this page again when it is ready.");
 });
+
+test("a task with a hyphen is the server's task with an underscore", () => {
+  const qa = create(CapabilitiesResponseSchema, { bundles: [{ name: "roberta-squad", task: "TASK_EXTRACTIVE_QA" }] });
+  assert.equal(unmet({ kind: "task", name: "extractive-qa" }, qa, null), "");
+  assert.equal(unmet({ kind: "task", name: "extractive_qa" }, qa, null), "");
+});
+
+test("a write named by its method alone is the method the server answers, forwarded by that path", () => {
+  const two = create(CapabilitiesResponseSchema, { methods: ["/a.S1/Train"] });
+  const write = { kind: "write", name: "Train" };
+  assert.match(unmet(write, two, ["/b.S2/Train"]), /does not forward Train.*--workbench-allow a\.S1\/Train/);
+  assert.equal(unmet(write, two, ["/a.S1/Train"]), "");
+});

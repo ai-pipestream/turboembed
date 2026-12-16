@@ -82,7 +82,8 @@ export function unmet(need: Need, served: CapabilitiesResponse | null, forwarded
   if (!served) return down;
   const name = need.name;
   if (need.kind === "task") {
-    const task = `TASK_${name.toUpperCase()}`;
+    // A lesson writes `extractive-qa`; the server's enum is TASK_EXTRACTIVE_QA.
+    const task = `TASK_${name.toUpperCase().replaceAll("-", "_")}`;
     if (served.bundles.some((b) => b.task === task)) return "";
     return `No model with the ${name} task is loaded. ${LOAD}`;
   }
@@ -113,7 +114,10 @@ export function unmet(need: Need, served: CapabilitiesResponse | null, forwarded
     const is = (path: string): boolean => (whole.includes("/") ? path === `/${whole}` : path.endsWith(`/${whole}`));
     const answered = served.methods.find(is);
     if (served.methods.length && !answered) return `This server does not answer ${whole}: its build leaves the method out.`;
-    if (forwarded && !forwarded.some(is)) {
+    // The bridge must forward the very method the server answers, not
+    // another service's method of the same short name.
+    const sent = (path: string): boolean => (answered ? path === answered : is(path));
+    if (forwarded && !forwarded.some(sent)) {
       const path = (answered ?? whole).replace(/^\//, "");
       return `The workbench does not forward ${whole}, a call that changes the server. Start the server with --admin and --workbench-allow ${path} (--allow on turbo-kserve-demo).`;
     }

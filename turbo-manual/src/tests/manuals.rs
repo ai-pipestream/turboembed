@@ -1,5 +1,5 @@
 use crate::links::Options;
-use crate::manual::{Files, Manual};
+use crate::manual::{Files, Manual, files_in, has_index};
 use crate::page::{index_page, lesson_page, missing_page, problems_page};
 use crate::problem::Problem;
 
@@ -149,6 +149,50 @@ fn a_folder_with_a_symbolic_link_in_it_is_refused() {
     std::os::unix::fs::symlink(root.join("more"), dir.join("figures/more")).unwrap();
     let said = read().err().unwrap();
     assert!(said[0].ends_with("`figures/more` is a symbolic link, and a manual holds its own files"), "{said:?}");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// A pipe would hold the read forever, and a name that is not UTF-8
+/// could collide with another once spelled lossily.
+#[cfg(unix)]
+#[test]
+fn a_folder_with_a_pipe_or_a_name_that_is_not_utf8_is_refused() {
+    use std::os::unix::ffi::OsStrExt;
+    let root = std::env::temp_dir().join(format!("turbo-manual-odd-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let dir = root.join("manual");
+    for (path, text) in sound() {
+        let file = dir.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    let read = || files_in(&dir).map(|_| ()).map_err(|e| e.to_string());
+    let odd = dir.join("figures").join(std::ffi::OsStr::from_bytes(b"a\xff.svg"));
+    std::fs::write(&odd, "<svg/>").unwrap();
+    assert_eq!(read().unwrap_err(), "`figures/a\u{fffd}.svg`: a file name in a manual is UTF-8");
+    std::fs::remove_file(&odd).unwrap();
+    let made = std::process::Command::new("mkfifo").arg(dir.join("figures/pipe.svg")).status().unwrap();
+    assert!(made.success());
+    assert_eq!(
+        read().unwrap_err(),
+        "`figures/pipe.svg` is not a plain file or folder, and a manual holds its own files"
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// The index itself must be a file of the folder: a linked one would be
+/// accepted at start and then refused on every page.
+#[cfg(unix)]
+#[test]
+fn a_folder_whose_index_is_a_link_has_no_index() {
+    let root = std::env::temp_dir().join(format!("turbo-manual-index-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("manual")).unwrap();
+    assert!(!has_index(&root.join("manual")));
+    std::fs::write(root.join("SUMMARY.md"), "# P\n").unwrap();
+    std::os::unix::fs::symlink(root.join("SUMMARY.md"), root.join("manual/SUMMARY.md")).unwrap();
+    assert!(!has_index(&root.join("manual")));
+    assert!(has_index(&root));
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -332,4 +376,61 @@ fn a_program_belongs_to_a_run_block_by_its_name() {
     bytes.insert("examples/embed.rs".into(), vec![0xff, 0xfe]);
     let found = Manual::load(&bytes, &Options::default()).unwrap_err();
     assert_eq!(found.iter().map(Problem::to_string).collect::<Vec<_>>(), ["examples/embed.rs: is not UTF-8 text"]);
+}
+
+#[test]
+fn a_file_path_that_leaves_its_folder_is_refused() {
+    for path in ["figures/../../x.svg", "/figures/x.svg", "figures//x.svg", "figures/./x.svg", "recorded/../../x.bin"] {
+        let mut entries = sound();
+        entries.push((path, "x"));
+        assert_eq!(problems(&entries), [format!("{path}: is not a plain path under the manual folder")], "{path}");
+    }
+}
+
+#[test]
+fn a_lone_carriage_return_ends_a_line() {
+    let old_mac = "---\rtitle: T\r---\r\r# T\r\rone\rtwo\r";
+    let one = [("SUMMARY.md", "# Summary\r\r# P\r\r- [T](p/t.md)\r"), ("p/t.md", old_mac)];
+    let manual = Manual::load(&files(&one), &Options::default()).unwrap();
+    assert_eq!(manual.lessons[0].html, "<h1 id=\"t\">T</h1>\n<p>one\ntwo</p>\n");
+}
+
+#[test]
+fn the_index_lists_lessons_and_only_lessons() {
+    let index = |text: &'static str| {
+        let mut entries = sound();
+        entries[0].1 = text;
+        problems(&entries)
+    };
+    for name in ["SUMMARY.md", "blocks.md"] {
+        let text: &'static str = format!("# P\n\n- [X]({name})\n").leak();
+        assert!(
+            index(text).iter().any(|p| p
+                == &format!(
+                    "SUMMARY.md:3: `{name}` is not a lesson file: the index and the block registry are not lessons"
+                )),
+            "{:?}",
+            index(text)
+        );
+    }
+    let empty = index("# Summary\n");
+    assert!(empty[0].starts_with("SUMMARY.md:1: the index lists no lesson"), "{empty:?}");
+}
+
+#[test]
+fn an_excerpt_whose_file_cannot_be_read_is_reported() {
+    let root = std::env::temp_dir().join(format!("turbo-manual-unreadable-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let dir = root.join("manual");
+    std::fs::create_dir_all(dir.join("p")).unwrap();
+    std::fs::create_dir_all(root.join("src/x.rs")).unwrap();
+    std::fs::write(root.join("src/latin1.rs"), b"fn f() { \xe9 }\n").unwrap();
+    std::fs::write(dir.join("SUMMARY.md"), "# P\n\n- [T](p/t.md)\n").unwrap();
+    let lesson = "---\ntitle: T\n---\n\n# T\n\n```rust source=src/x.rs item=f\nfn f() {}\n```\n\n```rust source=src/latin1.rs item=f\nfn f() {\n```\n";
+    std::fs::write(dir.join("p/t.md"), lesson).unwrap();
+    let found: Vec<String> = crate::check_dir(&root, &dir).iter().map(Problem::to_string).collect();
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].starts_with("p/t.md:7: `src/x.rs` cannot be read: "), "{found:?}");
+    assert!(found[1].starts_with("p/t.md:11: `src/latin1.rs` cannot be read: "), "{found:?}");
 }

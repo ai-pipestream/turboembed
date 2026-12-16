@@ -12,7 +12,8 @@ import { fieldRows, textOf, typeOf } from "../src/learn/call.js";
 import { commandOf, each, linesOf, path, settingsOf, type Context, type Recipe } from "../src/learn/contract.js";
 import { counted, reading, shade } from "../src/learn/figures/similarity.js";
 import { RUNS } from "../src/learn/registry.js";
-import { failure, methodOf, once, tripLine } from "../src/learn/run.js";
+import { drawn, failure, methodOf, once, tripLine } from "../src/learn/run.js";
+import { matched } from "../src/learn/runs/embed.js";
 
 const attributes = [
   { name: "class", value: "turbo-block" },
@@ -229,4 +230,26 @@ test("one block that cannot be set up does not take the later blocks with it", a
   await each(["a", "b", "c", "d"], bring, (name, why) => down.push(`${name}: ${why}`));
   assert.deepEqual(up, ["a", "d"]);
   assert.deepEqual(down, ["b: its figure threw", "c: a string"]);
+});
+
+test("text with Windows line endings reads as text in the call", () => {
+  const request = create(ModelInferRequestSchema, { inputs: [{ name: "t", contents: { bytesContents: [new TextEncoder().encode("one\r\ntwo")] } }] });
+  const by = Object.fromEntries(fieldRows(ModelInferRequestSchema, request).map((r) => [r[0], r[2]]));
+  assert.equal(by.inputs, '[{name: "t", contents: {bytes_contents: ["one\r\ntwo"]}}]');
+});
+
+test("a cosine that is no number shades nothing", () => {
+  assert.equal(shade(Number.NaN), shade(0));
+  assert.equal(shade(Number.POSITIVE_INFINITY), shade(0));
+});
+
+test("an answer that cannot be drawn says the server answered", () => {
+  assert.equal(drawn(() => {}), "");
+  assert.equal(drawn(() => { throw new Error("FP64 is not read here"); }), "The server answered, but this block could not draw it: FP64 is not read here");
+});
+
+test("run embed draws only an answer with one vector per text", () => {
+  matched(["a", "b"], [[1], [2]]);
+  assert.throws(() => matched(["a", "b"], [[1]]), /^Error: the answer holds 1 vector for 2 texts$/);
+  assert.throws(() => matched(["a"], [[1], [2], [3]]), /^Error: the answer holds 3 vectors for 1 text$/);
 });

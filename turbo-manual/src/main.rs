@@ -56,6 +56,9 @@ fn options(args: &[String], names: &[&str]) -> Result<(Vec<String>, Vec<Option<S
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match names.iter().position(|name| name == arg) {
+            Some(index) if values[index].is_some() => {
+                return Err(Failure::Usage(format!("{arg} is given twice")));
+            }
             Some(index) => match args.next() {
                 Some(value) => values[index] = Some(value.clone()),
                 None => return Err(Failure::Usage(format!("{arg} needs a value"))),
@@ -99,8 +102,12 @@ fn write(args: &[String]) -> Result<(), Failure> {
     };
     let mut options = Options { page_suffix: "/".into(), base: "/".into(), ..Options::default() };
     if let Some(base) = &values[0] {
-        if !base.starts_with('/') && !base.starts_with("http") {
-            return Err(Failure::Usage("--base is an address such as /turboembed/manual/".into()));
+        let web =
+            ["http://", "https://"].iter().any(|scheme| base.strip_prefix(scheme).is_some_and(|host| !host.is_empty()));
+        if !base.starts_with('/') && !web {
+            return Err(Failure::Usage(
+                "--base is an address such as /turboembed/manual/ or https://example.com/manual/".into(),
+            ));
         }
         options.base = if base.ends_with('/') { base.clone() } else { format!("{base}/") };
     }
@@ -122,5 +129,41 @@ fn write(args: &[String]) -> Result<(), Failure> {
             Ok(())
         }
         Err(e) => Err(Failure::Usage(format!("cannot write into {out}: {e}"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn usage(result: Result<(), Failure>) -> String {
+        match result {
+            Err(Failure::Usage(why)) => why,
+            _ => panic!("not refused as usage"),
+        }
+    }
+
+    #[test]
+    fn an_option_given_twice_is_refused() {
+        let twice = options(&args(&["--root", "a", "--root", "b"]), &["--root"]).map(|_| ());
+        assert_eq!(usage(twice), "--root is given twice");
+    }
+
+    #[test]
+    fn a_base_is_a_path_or_a_web_address() {
+        for base in ["httpx", "https:/x", "manual"] {
+            // Refused before anything is read or written.
+            let out = std::env::temp_dir().join("turbo-manual-never-written");
+            let why = usage(write(&args(&[out.to_str().unwrap(), "--base", base])));
+            assert!(!out.exists());
+            assert_eq!(
+                why, "--base is an address such as /turboembed/manual/ or https://example.com/manual/",
+                "{base}"
+            );
+        }
     }
 }

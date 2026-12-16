@@ -5898,7 +5898,7 @@ function checkDuplicateKeys(jsonString, typeName) {
         i++;
         break;
       case '"': {
-        const open2 = i++;
+        const open3 = i++;
         let escaped = false;
         while (i < jsonString.length) {
           if (jsonString[i] == "\\") {
@@ -5914,7 +5914,7 @@ function checkDuplicateKeys(jsonString, typeName) {
         const close = i++;
         const seen2 = stack[stack.length - 1];
         if (expectKey && seen2) {
-          const name = escaped ? JSON.parse(jsonString.substring(open2, close + 1)) : jsonString.substring(open2 + 1, close);
+          const name = escaped ? JSON.parse(jsonString.substring(open3, close + 1)) : jsonString.substring(open3 + 1, close);
           if (seen2.has(name)) {
             throw new Error(`cannot decode message ${typeName} from JSON: duplicate object key "${name}"`);
           }
@@ -7825,8 +7825,8 @@ async function run() {
   try {
     if (!document.getElementById("analyze-text").value.trim()) throw new Error("Enter a document first.");
     const model3 = select("analyze-model").value;
-    const open2 = openSpanModels.has(model3);
-    const relationModel = open2 && relationModels.size ? select("analyze-relation-model").value : "";
+    const open3 = openSpanModels.has(model3);
+    const relationModel = open3 && relationModels.size ? select("analyze-relation-model").value : "";
     const labels = $("analyze-labels").value.split(",").map((label) => label.trim()).filter(Boolean);
     const relationLabels = $("analyze-relation-labels").value.split(",").map((label) => label.trim()).filter(Boolean);
     const threshold = $("analyze-threshold").valueAsNumber;
@@ -7841,23 +7841,23 @@ async function run() {
       guidelineMap.set(label, line.slice(at + 1).trim());
     }
     const prompts = guidelineText ? labels.map((label) => guidelineMap.get(label) ?? label) : [];
-    if (open2 && labels.length === 0) throw new Error("Enter at least one open-span label.");
-    if (open2 && !Number.isFinite(threshold)) throw new Error("Enter a threshold from 0 to 1.");
-    if (relationModel && !open2) throw new Error("Select an open-span entity model before running relations.");
+    if (open3 && labels.length === 0) throw new Error("Enter at least one open-span label.");
+    if (open3 && !Number.isFinite(threshold)) throw new Error("Enter a threshold from 0 to 1.");
+    if (relationModel && !open3) throw new Error("Select an open-span entity model before running relations.");
     if (relationModel && relationLabels.length === 0) throw new Error("Enter at least one relation label.");
     if (relationModel && !Number.isFinite(relationThreshold)) throw new Error("Enter a relation threshold from 0 to 1.");
-    const pipelineSteps = open2 || relationModel ? ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped"] : [];
-    if (open2) pipelineSteps.push("turbo:gliner");
+    const pipelineSteps = open3 || relationModel ? ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped"] : [];
+    if (open3) pipelineSteps.push("turbo:gliner");
     if (relationModel) pipelineSteps.push("turbo:zero-shot-relations");
     const req = {
       docId: "page",
       text: document.getElementById("analyze-text").value,
-      profile: open2 ? "" : select("analyze-profile").value,
+      profile: open3 ? "" : select("analyze-profile").value,
       model: model3,
       relationModel,
       offsets: 1 /* UTF16 */,
       steps: pipelineSteps,
-      openSpan: open2 ? { ensemble: ensembleRequest(), labels, prompts, threshold, tokenWindows: $("analyze-token-windows").checked, nested: $("analyze-nested").checked } : void 0,
+      openSpan: open3 ? { ensemble: ensembleRequest(), labels, prompts, threshold, tokenWindows: $("analyze-token-windows").checked, nested: $("analyze-nested").checked } : void 0,
       relations: relationModel ? {
         labels: relationLabels.map((name) => ({ name })),
         threshold: relationThreshold,
@@ -10348,10 +10348,10 @@ function mix(from2, to2, t) {
 // demo/web/src/tabs/chunktext.ts
 function chunkText(text, chunks, link2, marks, near = /* @__PURE__ */ new Map()) {
   const box6 = el("div", { class: "doc chunked", tabindex: "0", "aria-label": "The document, by chunk" });
-  let drawn;
+  let drawn2;
   link2.on((f) => {
-    if (f.term !== drawn) {
-      drawn = f.term;
+    if (f.term !== drawn2) {
+      drawn2 = f.term;
       const seen2 = /* @__PURE__ */ new Set();
       box6.replaceChildren(
         ...pieces(text, chunks, f.term === null ? [] : marks(f.term)).map((p) => {
@@ -12273,7 +12273,7 @@ function absentLines(served2) {
 function where(served2, name) {
   const on = served2?.bundles.find((b) => b.name === name)?.execution;
   if (!on) return "";
-  return [backendName(on.backend), on.deviceName].filter(Boolean).join(", ");
+  return [BACKEND[on.backend], on.deviceName].filter(Boolean).join(", ");
 }
 
 // demo/web/src/learn/needs.ts
@@ -12311,7 +12311,7 @@ function unmet(need, served2, forwarded, down2 = NO_ANSWER) {
   if (!served2) return down2;
   const name = need.name;
   if (need.kind === "task") {
-    const task = `TASK_${name.toUpperCase()}`;
+    const task = `TASK_${name.toUpperCase().replaceAll("-", "_")}`;
     if (served2.bundles.some((b) => b.task === task)) return "";
     return `No model with the ${name} task is loaded. ${LOAD}`;
   }
@@ -12337,7 +12337,8 @@ function unmet(need, served2, forwarded, down2 = NO_ANSWER) {
     const is = (path3) => whole.includes("/") ? path3 === `/${whole}` : path3.endsWith(`/${whole}`);
     const answered = served2.methods.find(is);
     if (served2.methods.length && !answered) return `This server does not answer ${whole}: its build leaves the method out.`;
-    if (forwarded && !forwarded.some(is)) {
+    const sent = (path3) => answered ? path3 === answered : is(path3);
+    if (forwarded && !forwarded.some(sent)) {
       const path3 = (answered ?? whole).replace(/^\//, "");
       return `The workbench does not forward ${whole}, a call that changes the server. Start the server with --admin and --workbench-allow ${path3} (--allow on turbo-kserve-demo).`;
     }
@@ -12360,7 +12361,7 @@ function reading(i, j, cosine2) {
   return `Text ${i + 1} and text ${j + 1}: cosine ${cosine2.toFixed(3)}`;
 }
 function shade2(cosine2) {
-  return strength(place(cosine2, 0, 1));
+  return strength(Number.isFinite(cosine2) ? place(cosine2, 0, 1) : 0);
 }
 function counted(vectors, width) {
   return vectors === 1 ? `1 vector of ${width} numbers.` : `${vectors} vectors of ${width} numbers each.`;
@@ -12395,6 +12396,10 @@ function models2(served2) {
 function model2(settings, ctx) {
   return settings.one("model") ?? models2(ctx.served)[0] ?? "";
 }
+function matched(texts2, vectors) {
+  const count2 = (n2, what) => `${n2} ${what}${n2 === 1 ? "" : "s"}`;
+  if (vectors.length !== texts2.length) throw new Error(`the answer holds ${count2(vectors.length, "vector")} for ${count2(texts2.length, "text")}`);
+}
 var embed2 = recipe({
   method: GRPCInferenceService.method.modelInfer,
   off(settings, ctx) {
@@ -12422,7 +12427,9 @@ var embed2 = recipe({
     const decoder = new TextDecoder();
     const texts2 = (request.inputs[0]?.contents?.bytesContents ?? []).map((b) => decoder.decode(b));
     const figure2 = el("div", {});
-    similarity(figure2, texts2, vectorsOf(answer3));
+    const vectors = vectorsOf(answer3);
+    matched(texts2, vectors);
+    similarity(figure2, texts2, vectors);
     const on = where(ctx.served, request.modelName);
     box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: on ? `${request.modelName} answered on ${on}.` : `${request.modelName} answered.` }), figure2);
   }
@@ -12468,7 +12475,7 @@ function quoted(text) {
 function bytes2(b) {
   try {
     const text = new TextDecoder("utf-8", { fatal: true }).decode(b);
-    for (const ch of text) if (ch < " " && ch !== "\n" && ch !== "	") return `${b.length} bytes`;
+    for (const ch of text) if (ch < " " && ch !== "\n" && ch !== "\r" && ch !== "	") return `${b.length} bytes`;
     return quoted(text);
   } catch {
     return `${b.length} bytes`;
@@ -12533,6 +12540,16 @@ function failure2(e) {
   const c = ConnectError.from(e);
   return { status: `${codeName(c.code).toUpperCase()}: ${c.rawMessage}`, text: explain(e).text };
 }
+function drawn(draw2) {
+  try {
+    draw2();
+    return "";
+  } catch (e) {
+    return `The server answered, but this block could not draw it: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+var open2 = /* @__PURE__ */ new Set();
+if (typeof addEventListener === "function") addEventListener("pagehide", () => open2.forEach((c) => c.abort()));
 function tripLine(ms) {
   const took = Math.round(ms) < 1e3 ? `${Math.max(1, Math.round(ms))} ms` : elapsed(ms);
   return `Answered in ${took}, measured in this browser: the round trip through the workbench.`;
@@ -12572,10 +12589,18 @@ function mount(block, recipe2, page2) {
   if (rust) call.append(rust);
   const command = rust?.querySelector("p code") ?? null;
   const showCommand = () => void (command && (command.textContent = commandOf(block.dataset.turboName ?? "", block.attributes, chosen)));
+  const lineKeys = [];
+  const empty = () => lineKeys.some((k) => !settings().all(k).length);
+  let running3 = null;
   const changed2 = (key3, values) => {
     chosen[key3] = values;
     showCommand();
     if (call.open) showCall();
+    if (running3) return;
+    answer3.replaceChildren();
+    run4.disabled = empty();
+    status3.className = "turbo-status";
+    status3.textContent = empty() ? "Write at least one line to run." : "Changed. Press Run.";
   };
   const picks = [];
   const boxes = [];
@@ -12587,6 +12612,7 @@ function mount(block, recipe2, page2) {
       select5.addEventListener("change", () => changed2(p.key, [select5.value]));
       picks.push(el("label", { class: "turbo-pick" }, `${p.label} `, select5));
     } else {
+      lineKeys.push(p.key);
       const box6 = el("textarea", { spellcheck: "false" });
       box6.value = p.values.join("\n");
       const fit = () => void (box6.rows = Math.min(12, Math.max(2, box6.value.split("\n").length)));
@@ -12608,13 +12634,12 @@ function mount(block, recipe2, page2) {
     }
   }
   showCommand();
-  let running3 = null;
   stop6.addEventListener("click", () => running3?.abort());
-  addEventListener("pagehide", () => running3?.abort());
   run4.addEventListener("click", async () => {
-    if (running3) return;
+    if (running3 || run4.disabled) return;
     const mine = new AbortController();
     running3 = mine;
+    open2.add(mine);
     const ctx = context(mine.signal);
     run4.disabled = true;
     stop6.hidden = false;
@@ -12626,8 +12651,14 @@ function mount(block, recipe2, page2) {
     try {
       const { request, reply } = await once(recipe2, settings(), ctx, block.dataset.turboName ?? "");
       const ms = performance.now() - t0;
-      recipe2.draw(answer3, reply, request, ctx);
-      status3.textContent = ctx.source.kind === "live" ? tripLine(ms) : "A recorded answer: nothing was sent.";
+      const broken2 = drawn(() => recipe2.draw(answer3, reply, request, ctx));
+      if (broken2) {
+        answer3.replaceChildren();
+        status3.textContent = broken2;
+        status3.className = "turbo-status turbo-error";
+      } else {
+        status3.textContent = ctx.source.kind === "live" ? tripLine(ms) : "A recorded answer: nothing was sent.";
+      }
     } catch (e) {
       if (cancelled(e) || mine.signal.aborted) {
         status3.textContent = "Stopped.";
@@ -12639,8 +12670,9 @@ function mount(block, recipe2, page2) {
       }
     } finally {
       clearInterval(tick);
+      open2.delete(mine);
       running3 = null;
-      run4.disabled = false;
+      run4.disabled = empty();
       stop6.hidden = true;
       block.removeAttribute("aria-busy");
     }

@@ -941,9 +941,9 @@ In what a release holds:
   kind, name, benchmark label, vendor and memory, and
   `CapabilitiesResponse.backends` (field 9, `BackendStatus`) says for
   each backend whether it is linked into this binary, how many devices
-  it lists, and why its probe failed when it lists none. The first
-  `Capabilities` call now creates the runtime when no load has, so a
-  server with no model answers the list. Both builds
+  it lists, and what its probes failed with, whether or not it lists a
+  device. The first `Capabilities` call now creates the runtime when
+  no load has, so a server with no model answers the list. Both builds
   (docs/grpc-analysis.md, Devices found) (#4473).
 
 ### Changed

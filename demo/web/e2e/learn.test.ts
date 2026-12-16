@@ -144,6 +144,15 @@ for (const [name, width, height] of [["desktop", 1280, 900], ["phone", 390, 844]
 
       // The reader's own text and model: the call shown follows, and so does the answer.
       await block.locator("textarea").fill(`${TEXTS}\nInterest rates rose again in March.`);
+      // The answer drawn was for the old texts: it goes, and the block says so.
+      assert.equal(await block.locator("table.turbo-matrix").count(), 0);
+      assert.equal(await block.locator(".turbo-status").textContent(), "Changed. Press Run.");
+      // With no text there is nothing to send, so Run is off until there is.
+      await block.locator("textarea").fill("");
+      assert.equal(await block.locator("button.turbo-run").isDisabled(), true);
+      assert.equal(await block.locator(".turbo-status").textContent(), "Write at least one line to run.");
+      await block.locator("textarea").fill(`${TEXTS}\nInterest rates rose again in March.`);
+      assert.equal(await block.locator("button.turbo-run").isDisabled(), false);
       assert.equal(await block.locator("textarea").evaluate((b) => b.scrollHeight <= b.clientHeight + 1), true, "the box grows with its lines");
       await block.locator("select").selectOption({ index: 1 });
       const again = await call.locator("table.turbo-fields tr").evaluateAll((trs) => trs.slice(1).map((r) => [...r.querySelectorAll("td")].map((c) => c.textContent ?? "")));
@@ -456,7 +465,8 @@ test("Your first call says what its block shows, on the model the lesson names",
     // Things to try: an unrelated second sentence scores about -0.03.
     await block.locator("textarea").fill("The cat sat on the mat.\nInterest rates rose again in March.");
     await block.locator("button.turbo-run").click();
-    await page.waitForFunction((before) => document.querySelector("table.turbo-matrix tr:nth-child(2) td.cell:nth-child(3)")?.textContent !== before, alike);
+    // Changing the texts took the old answer away, so the matrix now drawn is the new one.
+    await block.locator("table.turbo-matrix").waitFor();
     const apart = (await cells(page))[0][1];
     assert.equal(Number(apart).toFixed(2), "-0.03", `an unrelated sentence: cosine ${apart}`);
     // The command follows the reader's text, and a text with an apostrophe reaches the program whole.
