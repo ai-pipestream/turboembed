@@ -1,6 +1,6 @@
 use crate::links::Options;
 use crate::manual::{Files, Manual};
-use crate::page::{index_page, lesson_page};
+use crate::page::{index_page, lesson_page, missing_page, problems_page};
 use crate::problem::Problem;
 
 const BLOCKS: &str = "| `run embed` | `text+` | Embeds each text. |\n";
@@ -187,4 +187,34 @@ fn export_writes_one_page_per_lesson_with_the_index_and_the_images() {
         lesson_page(&manual, &manual.lessons[1], &options)
     );
     std::fs::remove_dir_all(&out).unwrap();
+}
+
+#[test]
+fn the_top_bar_links_the_workbench_only_where_there_is_one() {
+    let manual = Manual::load(&files(&sound()), &Options::default()).unwrap();
+    let alone = index_page(&manual, &Options::default());
+    assert!(!alone.contains("manual-workbench"), "{alone}");
+    let beside = Options { workbench: Some("/?a=1&b=\"2\"".into()), ..Options::default() };
+    for page in [index_page(&manual, &beside), lesson_page(&manual, &manual.lessons[0], &beside), missing_page(&beside)]
+    {
+        assert!(
+            page.contains("<a class=\"manual-workbench\" href=\"/?a=1&amp;b=&quot;2&quot;\">Workbench</a></header>"),
+            "{page}"
+        );
+    }
+}
+
+#[test]
+fn the_pages_for_no_lesson_and_for_a_broken_manual_say_what_to_do() {
+    let options = Options { base: "/m/".into(), ..Options::default() };
+    let missing = missing_page(&options);
+    assert!(missing.contains("<h1>No such lesson</h1>") && missing.contains("<a href=\"/m/\">index</a>"), "{missing}");
+    let found = [
+        Problem { file: "start/a<b>.md".into(), line: 3, message: "`<b>` & more".into() },
+        Problem { file: "SUMMARY.md".into(), line: 0, message: "lists nothing".into() },
+    ];
+    let page = problems_page(&found, &options);
+    assert!(page.contains("<h1>The manual does not render</h1>"), "{page}");
+    assert!(page.contains("<li><code>start/a&lt;b&gt;.md:3: `&lt;b&gt;` &amp; more</code></li>"), "{page}");
+    assert!(page.contains("<li><code>SUMMARY.md: lists nothing</code></li>"), "{page}");
 }

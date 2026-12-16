@@ -110,6 +110,7 @@ itself.
 | `--workbench-server-tls-cert FILE` | Client certificate chain in PEM format the workbench presents to the gRPC listener; required under `--tls-client-ca`, with `--workbench-server-tls-key`. | Off. |
 | `--workbench-server-tls-key FILE` | Private key in PEM format for `--workbench-server-tls-cert`. | Off. |
 | `--workbench-server-tls-name NAME` | The certificate name the workbench verifies in place of the address it dials. Needs `--workbench-server-tls-ca`. | The address it dials. |
+| `--workbench-manual-dir DIR` | Serve the manual's lessons under `/learn/` from this folder, read again on each request, for writing lessons ([demo.md](demo.md), The Learn area). A folder with no `SUMMARY.md` stops the server at startup. Needs `--workbench-listen`. | The lessons built into the binary. |
 | `--otlp-endpoint URL` | Export OpenTelemetry traces over OTLP to `URL` (`http://`, or `https://` with `http/protobuf`), or set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` / `OTEL_EXPORTER_OTLP_ENDPOINT`. | Off. |
 | `--otlp-protocol PROTO` | OTLP wire protocol: `http/protobuf` (default) or `grpc` (`http://` only), or set `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` / `OTEL_EXPORTER_OTLP_PROTOCOL`. | `http/protobuf`. |
 | `--batching SETTINGS` | Gather concurrent `ModelInfer` calls of a model into one device batch: `[model=NAME,]max_queue_delay_us=N[,preferred_batch_sizes=A:B:C][,max_queued_rows=N]`; repeat for more models (Request batching). | Off: every call takes its own session. |
@@ -256,6 +257,7 @@ twice; `TURBO_KSERVE_MODELS` lists every model in one.
 | `TURBO_KSERVE_WORKBENCH_SERVER_TLS_CERT` | `--workbench-server-tls-cert` |
 | `TURBO_KSERVE_WORKBENCH_SERVER_TLS_KEY` | `--workbench-server-tls-key` |
 | `TURBO_KSERVE_WORKBENCH_SERVER_TLS_NAME` | `--workbench-server-tls-name` |
+| `TURBO_KSERVE_WORKBENCH_MANUAL_DIR` | `--workbench-manual-dir` |
 | `TURBO_KSERVE_CONFIG` | `--config` |
 | `TURBO_KSERVE_MODELS` | `--model`, one or more values separated by `;` |
 | `TURBO_KSERVE_BATCHING` | `--batching`, one or more values separated by `;` |

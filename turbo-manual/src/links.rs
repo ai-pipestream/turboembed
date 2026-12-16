@@ -17,6 +17,9 @@ pub struct Options {
     pub page_suffix: String,
     /// Where files of the repository are shown, with its closing slash.
     pub repository: String,
+    /// The address of the workbench the pages are served beside, when
+    /// there is one: the bar at the top of each page then links it.
+    pub workbench: Option<String>,
 }
 
 impl Default for Options {
@@ -25,6 +28,7 @@ impl Default for Options {
             base: "/learn/".into(),
             page_suffix: String::new(),
             repository: "https://github.com/ai-pipestream/turboembed/blob/main/".into(),
+            workbench: None,
         }
     }
 }

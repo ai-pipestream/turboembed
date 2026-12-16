@@ -46,12 +46,15 @@ pub struct Workbench {
     /// signed `--tls-cert`, and its own client identity under
     /// `--tls-client-ca`.
     pub server_tls: Option<UpstreamTls>,
+    /// `--workbench-manual-dir`: a folder of lessons served under
+    /// `/learn/` in place of the ones built in, read on each request.
+    pub manual_dir: Option<std::path::PathBuf>,
 }
 
 impl Workbench {
     /// A workbench on `listen` that forwards the reads, with no token.
     pub fn new(listen: SocketAddr) -> Workbench {
-        Workbench { listen, allow: Allow::default(), token: None, user: None, server_tls: None }
+        Workbench { listen, allow: Allow::default(), token: None, user: None, server_tls: None, manual_dir: None }
     }
 
     /// Refuses a workbench that could not serve beside a gRPC listener
@@ -92,9 +95,13 @@ impl Workbench {
             token: self.token.map(|t| t.0),
             user: self.user,
             upstream_tls: self.server_tls,
+            manual_dir: self.manual_dir,
             ..turbo_web::Options::default()
         };
-        turbo_web::Demo::start_with(self.listen, &server, options).await.map_err(|e| format!("{FLAG}: {e}"))
+        turbo_web::Demo::start_with(self.listen, &server, options).await.map_err(|e| match e {
+            e if e.starts_with("the manual folder") => format!("--workbench-manual-dir: {e}"),
+            e => format!("{FLAG}: {e}"),
+        })
     }
 }
 

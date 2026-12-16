@@ -32,6 +32,7 @@ mod codec;
 pub mod connect;
 mod frames;
 pub mod gate;
+pub mod learn;
 pub mod limits;
 mod tls;
 pub mod upload;
@@ -51,6 +52,7 @@ struct App {
     channel: Channel,
     allow: Arc<Allow>,
     gate: Arc<gate::Gate>,
+    learn: Arc<learn::Learn>,
     user: Option<Arc<str>>,
     /// Turns true once the demo is stopping.
     stopping: watch::Receiver<bool>,
@@ -74,6 +76,9 @@ pub struct Options {
     /// installs are recorded for this user, never for a name the page
     /// sends. Without it those calls are read-only and name no user.
     pub user: Option<String>,
+    /// A folder of lessons to serve under `/learn/` in place of the ones
+    /// built in, read again on each request (learn.rs).
+    pub manual_dir: Option<std::path::PathBuf>,
 }
 
 /// How long [`Demo::stop`] waits for calls in flight before cutting them.
@@ -108,6 +113,7 @@ impl Demo {
         if let Some(u) = &options.user {
             user::check(u)?;
         }
+        let learn = learn::Learn::start(options.manual_dir.as_deref())?;
         let tls = options.tls.as_ref().map(tls::config).transpose()?;
         let endpoint = upstream::endpoint(server, options.upstream_tls.as_ref())?;
         let (stop, stopping) = watch::channel(false);
@@ -117,6 +123,7 @@ impl Demo {
             channel: endpoint.connect_lazy(),
             allow: Arc::new(options.allow),
             gate: Arc::new(gate),
+            learn: Arc::new(learn),
             user: options.user.map(Arc::from),
         };
         let router = Router::new()
@@ -128,6 +135,9 @@ impl Demo {
             .route("/samples/texts/{name}", get(sample))
             .route("/app.js", get(|| async { asset("text/javascript; charset=utf-8", SCRIPT) }))
             .route("/style.css", get(|| async { asset("text/css; charset=utf-8", STYLE) }))
+            .route("/learn", get(|| async { axum::response::Redirect::permanent(learn::BASE) }))
+            .route(learn::BASE, get(|State(app): State<App>| async move { app.learn.answer("").await }))
+            .route("/learn/{*rest}", get(lesson))
             .route(connect::DESCRIBE, post(connect::describe).options(preflight).fallback(only_post))
             .route("/{service}/{method}", post(connect::call).options(preflight).fallback(only_post))
             .route("/upload/{service}/{method}", put(upload::call).options(preflight).fallback(only_put))
@@ -201,6 +211,11 @@ async fn named(State(app): State<App>, request: axum::extract::Request, next: ax
         Some(refusal) => refusal,
         None => next.run(request).await,
     }
+}
+
+/// A page, an image or the stylesheet of the Learn area.
+async fn lesson(State(app): State<App>, axum::extract::Path(rest): axum::extract::Path<String>) -> Response {
+    app.learn.answer(&rest).await
 }
 
 /// A CORS preflight, granted only to a listed origin.

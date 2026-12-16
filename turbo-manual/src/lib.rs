@@ -58,6 +58,6 @@ pub use lesson::Lesson;
 pub use links::{MANUAL_DIR, Options};
 pub use live::{BlockKind, BlockSpec, COMMON_SETTINGS, LiveBlock, Registry, Setting};
 pub use manual::{BLOCKS, Files, Manual, SUMMARY, embedded_files, files_in};
-pub use page::{STYLE, STYLE_NAME, index_page, lesson_page};
+pub use page::{STYLE, STYLE_NAME, index_page, lesson_page, missing_page, problems_page};
 pub use problem::Problem;
 pub use summary::{Entry, Part};

@@ -284,7 +284,20 @@ kind in a copy of the manual and requires the check to name it.
 The lessons read on GitHub as they are, starting from
 [`manual/SUMMARY.md`](../manual/SUMMARY.md).
 
-To read them as pages:
+The workbench serves them as pages under `/learn/`
+([demo.md](demo.md), The Learn area). While you write, name the folder
+and every reload shows the file as you saved it, or the problems that
+keep it from rendering:
+
+```sh
+turbo-kserve ... --workbench-listen 127.0.0.1:8080 --workbench-manual-dir manual
+```
+
+Then open `http://127.0.0.1:8080/learn/`. `turbo-kserve-demo
+--manual-dir manual` does the same in front of a server that is
+already running.
+
+To write them out as files:
 
 ```sh
 cargo run -p turbo-manual -- export out --base /
@@ -337,6 +350,7 @@ block shows its fallback.
 | Excerpts | `turbo-manual/src/excerpt.rs`, `turbo-manual/src/scan.rs` |
 | Links | `turbo-manual/src/links.rs` |
 | The page around a lesson | `turbo-manual/src/page.rs`, `turbo-manual/assets/manual.css` |
+| The pages under `/learn/` | `turbo-web/src/learn.rs` |
 | The tree test | `bench/tests/tree/manual.rs` |
 
 The block tree itself comes from `analysis/markdown-parser`, the parser

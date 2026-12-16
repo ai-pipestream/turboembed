@@ -56,6 +56,7 @@ pub(super) const KNOWN_FLAGS: &[&str] = &[
     "--vocabulary-dir",
     "--workbench-allow",
     "--workbench-listen",
+    "--workbench-manual-dir",
     "--workbench-server-tls-ca",
     "--workbench-server-tls-cert",
     "--workbench-server-tls-key",

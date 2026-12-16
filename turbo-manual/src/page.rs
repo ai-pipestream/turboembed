@@ -7,7 +7,7 @@
 use crate::lesson::Lesson;
 use crate::links::{Options, lesson_href};
 use crate::manual::Manual;
-use crate::problem::{escape, escaped};
+use crate::problem::{Problem, escape, escaped};
 
 /// The stylesheet the pages link, served beside them as `manual.css`.
 pub const STYLE: &str = include_str!("../assets/manual.css");
@@ -28,7 +28,13 @@ fn open(title: &str, options: &Options, out: &mut String) {
     escape(&options.base, out);
     out.push_str("\">");
     out.push_str(NAME);
-    out.push_str("</a></header>\n");
+    out.push_str("</a>");
+    if let Some(workbench) = &options.workbench {
+        out.push_str(" <a class=\"manual-workbench\" href=\"");
+        escape(workbench, out);
+        out.push_str("\">Workbench</a>");
+    }
+    out.push_str("</header>\n");
 }
 
 /// The index as a list: each part, and under it its lessons in order.
@@ -143,5 +149,33 @@ pub fn lesson_page(manual: &Manual, lesson: &Lesson, options: &Options) -> Strin
     turn(at.and_then(|at| at.checked_sub(1)).map(|at| &manual.lessons[at]), "previous", "Previous:", &mut out);
     turn(at.and_then(|at| manual.lessons.get(at + 1)), "next", "Next:", &mut out);
     out.push_str("</nav>\n</main>\n</div>\n</body>\n</html>\n");
+    out
+}
+
+/// The page for an address under the manual that is no lesson.
+pub fn missing_page(options: &Options) -> String {
+    let mut out = String::new();
+    open(&format!("No such lesson - {NAME}"), options, &mut out);
+    out.push_str("<main class=\"manual-index\">\n<h1>No such lesson</h1>\n<p>Nothing in the manual has this address. ");
+    out.push_str("The <a href=\"");
+    escape(&options.base, &mut out);
+    out.push_str("\">index</a> lists every lesson.</p>\n</main>\n</body>\n</html>\n");
+    out
+}
+
+/// The page an author sees in place of a manual that does not render:
+/// every problem with its file and line, as `turbo-manual check` prints
+/// them.
+pub fn problems_page(problems: &[Problem], options: &Options) -> String {
+    let mut out = String::new();
+    open(&format!("The manual does not render - {NAME}"), options, &mut out);
+    out.push_str("<main class=\"manual-index\">\n<h1>The manual does not render</h1>\n");
+    out.push_str("<p>Fix what is listed and load the page again.</p>\n<ul class=\"manual-problems\">\n");
+    for problem in problems {
+        out.push_str("<li><code>");
+        escape(&problem.to_string(), &mut out);
+        out.push_str("</code></li>\n");
+    }
+    out.push_str("</ul>\n</main>\n</body>\n</html>\n");
     out
 }
