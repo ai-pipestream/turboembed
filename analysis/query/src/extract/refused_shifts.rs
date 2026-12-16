@@ -355,12 +355,6 @@ fn is_half_word(lower: &str) -> bool {
     matches!(lower, "half" | "medio" | "media")
 }
 
-/// A word after a length unit that states an age: `3 weeks old`, `3
-/// weken oud`. The unit before it still names the length.
-fn is_age_marker(lower: &str) -> bool {
-    matches!(lower, "old" | "oud")
-}
-
 /// Whether the word moves a length to a day after it. `ago` takes no
 /// day after it, so it never heads this move.
 fn is_move_relation(lower: &str) -> bool {
@@ -390,17 +384,12 @@ fn inline_gap(gap: &str) -> bool {
 const MAX_CONTINUATION_WORDS: usize = 3;
 
 /// The unit word of a quantity that reads a day-unit length: the last
-/// word of the quantity, past an age marker. A quantity with another
-/// unit stays its own reading, even inside a refused phrase.
+/// word of the quantity. A quantity with another unit stays its own
+/// reading, even inside a refused phrase, and so does an age (`1.5
+/// years old`, `1,5 jaar oud`): its last word is no unit, and an age is
+/// no length that moves a day.
 fn length_unit(src: &str, toks: &[Span], qty: &QueryFilter) -> Option<usize> {
-    let end = toks.partition_point(|t| t.end <= qty.span.end);
-    if end == 0 {
-        return None;
-    }
-    let mut unit = end - 1;
-    if with_lowercase(&src[toks[unit].range()], is_age_marker) {
-        unit = unit.checked_sub(1)?;
-    }
+    let unit = toks.partition_point(|t| t.end <= qty.span.end).checked_sub(1)?;
     (toks[unit].start >= qty.span.start && with_lowercase(&src[toks[unit].range()], is_day_unit)).then_some(unit)
 }
 

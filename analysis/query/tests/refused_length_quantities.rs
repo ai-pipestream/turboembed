@@ -231,3 +231,40 @@ fn neighbouring_forms_keep_their_filters() {
     ];
     check_no_quantity(&["en"], &english);
 }
+
+/// An age is a quantity, not a length that moves a day: `over 1.5 years
+/// old` beside a clock keeps its quantity filter in both analyzers, as
+/// its whole twin does, though Dutch `over` before a length is "in".
+#[test]
+fn an_age_over_a_fractional_length_keeps_its_quantity() {
+    for (language, query, age, free) in [
+        ("en", "over 1.5 years old 3pm", "over 1.5 years old", ""),
+        ("en", "tickets over 1.5 days old 3pm", "over 1.5 days old", "tickets"),
+        ("en", "over 2 years old 3pm", "over 2 years old", ""),
+        ("en", "1.5 years old 3pm", "1.5 years old", ""),
+        ("nl", "kinderen over 1,5 jaar oud 3pm", "over 1,5 jaar oud", "kinderen"),
+        ("nl", "over 1,5 jaar oud 3pm", "over 1,5 jaar oud", ""),
+        ("nl", "1,5 jaar oud 3pm", "1,5 jaar oud", ""),
+    ] {
+        // The profile's surface is the amount and its unit; the one-pass
+        // surface takes the comparison word in.
+        let (filters, text) = profile_rows(&profile(language), query);
+        let amount = age.strip_prefix("over ").unwrap_or(age);
+        let want = vec![(amount.to_owned(), "quantity".to_owned()), ("3pm".to_owned(), "temporal".to_owned())];
+        assert_eq!(filters, want, "profile {language} {query:?}");
+        assert_eq!(text, free, "profile {language} {query:?}");
+        let (filters, text) = one_pass_rows(&one_pass(language), query);
+        let surfaces: Vec<&str> = filters.iter().map(|(surface, ..)| surface.as_str()).collect();
+        assert_eq!(surfaces, [format!("{age} (quantity)").as_str(), "3pm"], "one-pass {language} {query:?}");
+        assert_eq!(text, free, "one-pass {language} {query:?}");
+    }
+    // The length itself, with no age word, is still refused with its move.
+    check_no_quantity(
+        &["nl"],
+        &[(
+            "over 1,5 jaar 3pm",
+            vec![("3pm", "temporal")],
+            vec![("3pm".to_owned(), QueryComparisonOp::Range, Some(54_000), Some(57_600))],
+        )],
+    );
+}
