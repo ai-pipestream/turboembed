@@ -115,6 +115,18 @@ fn clock_cue_before(src: &str, span: Span) -> bool {
         || (word.eq_ignore_ascii_case("la") && word_before(at).is_some_and(|(_, w)| w.eq_ignore_ascii_case("a")))
 }
 
+/// Whether another digit clock follows `span` after `a` or `hasta` (`de
+/// 5a a 7a`, `5a hasta 7p`): the first end of a clock range keeps its
+/// clock as the second, after its cue, does.
+fn clock_range_follows(src: &str, span: Span) -> bool {
+    let mut words = src[span.end as usize..].split([' ', '\t']).filter(|w| !w.is_empty());
+    let clock = |w: &str| {
+        let (hour, mark) = w.split_at(w.len().saturating_sub(1));
+        !hour.is_empty() && hour.bytes().all(|b| b.is_ascii_digit()) && matches!(mark, "a" | "A" | "p" | "P")
+    };
+    words.next().is_some_and(|w| matches!(w, "a" | "hasta")) && words.next().is_some_and(clock)
+}
+
 /// Whether an ordinal mention covers exactly `span`: in a Spanish query
 /// `<digits>a` is the feminine ordinal (`1a edición`, `la 5a`), never
 /// the English a.m. clock on the same bytes.
@@ -205,6 +217,7 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                     && digit_a_clock(&surface)
                     && covered_by_ordinal(doc, span)
                     && !clock_cue_before(doc.source(), span)
+                    && !clock_range_follows(doc.source(), span)
                 {
                     continue;
                 }
