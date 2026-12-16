@@ -145,7 +145,7 @@ fn dutch_reads_a_fraction_of_days_as_hours() {
 }
 
 /// A fraction whose exact length is whole seconds moves by those
-/// seconds however long it is: 30.01 days is 30 days and 864 seconds,
+/// seconds however long it is: 30.01 days is 720 hours and 864 seconds,
 /// past the count of thousandths of a second an `i32` holds.
 #[test]
 fn a_long_fraction_of_days_moves_by_its_exact_length() {
