@@ -157,3 +157,29 @@ fn a_counted_week_before_santa_stays_the_week() {
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
+
+/// A count, `una`, `cada` or `por` before `semana santa` holds the week
+/// only when a place's name goes on from `santa`. A year, a stop or a
+/// conjunction after it leaves Holy Week.
+#[test]
+fn a_counted_holy_week_with_no_place_stays_holy_week() {
+    let analyzer = analyzer("es");
+    let mut misses = Vec::new();
+    for query in [
+        "una semana santa",
+        "1 semana santa",
+        "cada semana santa",
+        "por semana santa",
+        "alquiler por semana santa",
+        "una semana santa, santa fe",
+        "1 semana santa y pascua",
+        "una semana santa en sevilla",
+    ] {
+        let got = temporal(&analyzer, query);
+        let first = got.first().map(|(s, a, b)| (s.to_lowercase(), *a, *b));
+        if first != Some(("semana santa".to_string(), day("2027-03-21"), day("2027-03-29"))) {
+            misses.push(format!("es {query:?}: got {got:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}

@@ -202,16 +202,29 @@ const HOLIDAY_HEADS: &[(&str, &[&str])] = &[
 /// Whether lexeme `i` is a `semana` that the words before it already hold:
 /// the weekend's in `fin de semana` or `fines de semana`, or a counted or
 /// quantified week in `1 semana`, `una semana`, `cada semana` or `por
-/// semana`. Such a word starts no `semana santa`: `fin de semana santa
-/// cruz` is a weekend and a place, `1 semana santa fe` a week and a place.
+/// semana` before a place named for a saint. Such a word starts no `semana
+/// santa`: `fin de semana santa cruz` is a weekend and a place, `1 semana
+/// santa fe` a week and a place.
 pub(super) fn held_semana(ctx: &Ctx<'_>, i: usize) -> bool {
     if i == 0 || ctx.word(i) != "semana" {
         return false;
     }
     let before = ctx.word(i - 1);
-    matches!(before, "una" | "cada" | "por")
-        || ctx.lexeme(i - 1).kind == Kind::Numeral
-        || i >= 2 && before == "de" && matches!(ctx.word(i - 2), "fin" | "fines")
+    let counted = matches!(before, "una" | "cada" | "por") || ctx.lexeme(i - 1).kind == Kind::Numeral;
+    counted && place_after_santa(ctx, i) || i >= 2 && before == "de" && matches!(ctx.word(i - 2), "fin" | "fines")
+}
+
+/// Whether `santa` follows `semana` at `i` and a name joins it, as in
+/// `1 semana santa fe`. A number, a stop or a function word after it
+/// leaves the holiday: `una semana santa 2026`, `por semana santa y pascua`.
+fn place_after_santa(ctx: &Ctx<'_>, i: usize) -> bool {
+    let (santa, name) = (i + 1, i + 2);
+    name < ctx.lexed.len()
+        && ctx.word(santa) == "santa"
+        && ctx.joins_previous(santa)
+        && ctx.joins_previous(name)
+        && ctx.lexeme(name).kind == Kind::Word
+        && crate::lang::es::names_saint_place(ctx.word(name))
 }
 
 /// The lexeme after `prev` that joins it as part of one holiday name:

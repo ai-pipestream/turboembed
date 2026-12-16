@@ -165,16 +165,20 @@ fn b_decade(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_decade(&v[v.len() - 1..], c)
 }
 
-/// `het decennium 1990`, `decennium van 00`: four digits, or the written
-/// `00`, which is never a count. Other digits stay a count, as Spanish two
-/// digits after `de` do: `een decennium van 10 jaar`.
+/// `het decennium 90`, `decennium van 1990`: the decade those digits
+/// name. Two digits other than `00` that a time unit follows count it
+/// instead: `een decennium van 10 jaar`.
 fn b_decennium_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let year = v.last()?;
-    match dig_len(year) {
-        4 => en::b_decade(&[*year], c),
-        2 if term(year).0 == 0 => en::b_decade(&[*year], c),
-        _ => None,
-    }
+    let counts = dig_len(year) == 2 && term(year).0 != 0 && counts_unit(c);
+    (!counts).then(|| en::b_decade(&[*year], c))?
+}
+
+/// Whether a time unit (`jaar`, `jaren`, `dagen`) directly follows the span.
+fn counts_unit(c: &Ctx<'_>) -> bool {
+    c.after().is_some_and(|a| {
+        c.joins_previous(a) && super::DUTCH_TIMES.lexicon().lookup(c.word(a)).iter().any(|e| e.dim == UNIT)
+    })
 }
 
 /// `het decennium van de jaren 90`: the noun before a decade named

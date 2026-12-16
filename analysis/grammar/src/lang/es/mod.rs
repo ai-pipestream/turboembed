@@ -17,6 +17,17 @@ pub(crate) mod unit;
 
 pub use time::{SPANISH_TIMES, SpanishTimes};
 
+/// Whether `word`, right after `semana santa`, can go on to name a place
+/// called for a saint (`santa fe`, `santa cruz`): a word of letters that
+/// is no conjunction, preposition, article or verb opening a clause.
+pub fn names_saint_place(word: &str) -> bool {
+    const JOINERS: &[&str] = &[
+        "y", "e", "o", "u", "en", "de", "del", "con", "para", "a", "al", "que", "por", "sin", "desde", "hasta",
+        "entre", "como", "la", "el", "los", "las", "es", "fue",
+    ];
+    !word.is_empty() && word.chars().all(char::is_alphabetic) && !JOINERS.iter().any(|j| j.eq_ignore_ascii_case(word))
+}
+
 use std::sync::OnceLock;
 
 use turbo_analysis_layers::NumberNotation;

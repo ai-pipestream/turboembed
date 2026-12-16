@@ -247,7 +247,8 @@ fn dutch_two_digits_after_decennium_stay_a_count() {
     use QueryComparisonOp::{Eq, Range};
     let analyzer = analyzer("nl");
     let now = (Some(local("2020-01-01T00:00")), Some(local("2030-01-01T00:00")));
-    let cases: [(&str, Vec<Row>); 3] = [
+    let nineties = (Some(local("1990-01-01T00:00")), Some(local("2000-01-01T00:00")));
+    let cases: [(&str, Vec<Row>); 6] = [
         (
             "een decennium van 10 jaar",
             vec![("een decennium".to_string(), Eq, None, None), ("10 jaar".to_string(), Eq, None, None)],
@@ -257,9 +258,13 @@ fn dutch_two_digits_after_decennium_stay_a_count() {
             vec![("het decennium".to_string(), Range, now.0, now.1), ("30 jaar".to_string(), Eq, None, None)],
         ),
         (
-            "we hebben in het decennium 30 projecten afgerond",
-            vec![("in het decennium".to_string(), Range, now.0, now.1)],
+            "het decennium van 20 jaren",
+            vec![("het decennium".to_string(), Range, now.0, now.1), ("20 jaren".to_string(), Eq, None, None)],
         ),
+        // Two digits that no time unit follows still name the decade.
+        ("het decennium 90 projecten", vec![("het decennium 90".to_string(), Range, nineties.0, nineties.1)]),
+        ("decennium 90 euro", vec![("decennium 90".to_string(), Range, nineties.0, nineties.1)]),
+        ("het decennium van 90", vec![("het decennium van 90".to_string(), Range, nineties.0, nineties.1)]),
     ];
     let mut misses = Vec::new();
     for (query, want) in cases {

@@ -204,6 +204,30 @@ pub(crate) fn weekend_of_day(text: &str, starts: &[u32], ends: &[u32], start: u3
 pub(crate) fn in_phrase(text: &str, starts: &[u32], ends: &[u32], k: usize, spanish: bool) -> bool {
     crate::clock_window::is_clock_qualifier_ctx(text, starts, ends, k, spanish)
         || in_holiday_name(text, starts, ends, k, spanish)
+        || spanish && place_after_counted_week(text, starts, ends, k)
+}
+
+/// Whether token `k` goes on a place's name after a counted `semana
+/// santa`: the `fe` of `1 semana santa fe` or `por semana santa monica`.
+/// The window takes it so that the grammar reads a week and a place, not
+/// Holy Week.
+fn place_after_counted_week(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    let spaced = |i: usize| {
+        let gap = &text[ends[i - 1] as usize..starts[i] as usize];
+        !gap.is_empty() && gap.chars().all(|c| c == ' ' || c == '\t')
+    };
+    let is = |i: usize, w: &str| word_eq(token(text, starts, ends, i), w);
+    let count = |i: usize| {
+        let w = token(text, starts, ends, i);
+        w.bytes().all(|b| b.is_ascii_digit()) && !w.is_empty() || ["una", "cada", "por"].iter().any(|c| is(i, c))
+    };
+    k >= 3
+        && k < starts.len()
+        && is(k - 1, "santa")
+        && is(k - 2, "semana")
+        && count(k - 3)
+        && (k - 2..=k).all(spaced)
+        && turbo_grammar::lang::es::names_saint_place(token(text, starts, ends, k))
 }
 
 /// Whether token `k`, outside the trigger of a cached phrase, changes what
