@@ -579,13 +579,11 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "period_the_unit" => matches!(before, Some("el" | "la" | "del")) && after != Some("hasta"),
         // `el fin de semana del 20 de julio` names no weekend.
         "period_el_weekend" | "period_weekend" => !matches!(after, Some("de" | "del")),
-        // A bound headed by `después` right after `hasta el` or `hasta la
-        // <unit>` names that unit; with no `hasta` it bounds alone.
+        // `hasta el|la <unit> después` names that unit; bare, it bounds.
         "moded_despues" => {
-            !(ctx.start >= 3
-                && ctx.word(ctx.start - 3) == "hasta"
-                && matches!(ctx.word(ctx.start - 2), "el" | "la")
-                && SPANISH_TIMES.lexicon().lookup(ctx.word(ctx.start - 1)).iter().any(|e| e.dim == UNIT))
+            let w = |back| ctx.start.checked_sub(back).map(|i| ctx.word(i));
+            let unit = w(1).is_some_and(|u| SPANISH_TIMES.lexicon().lookup(u).iter().any(|e| e.dim == UNIT));
+            !(w(3) == Some("hasta") && matches!(w(2), Some("el" | "la")) && unit)
         }
         // A trailing relation stays on one line and ends the clause.
         // `y después de` and `o posterior a` open the next mention.
