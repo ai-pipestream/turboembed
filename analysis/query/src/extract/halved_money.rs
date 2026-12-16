@@ -224,6 +224,18 @@ pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candid
     if candidates.is_empty() {
         return;
     }
+    // One reading per original span: the grammar can yield two readings
+    // of one span (nl `1,200` as grouping and decimal), and the refused
+    // one would otherwise kill the kept one below. Candidates arrive
+    // priority-ordered, so the first is the one to keep.
+    let mut seen = Vec::new();
+    candidates.retain(|(_, filter)| {
+        if seen.contains(&filter.span) {
+            return false;
+        }
+        seen.push(filter.span);
+        true
+    });
     let src = doc.source();
     let toks = source_word_spans(doc);
     let mut refused = Vec::new();

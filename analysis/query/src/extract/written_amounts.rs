@@ -92,7 +92,7 @@ fn halves_of_a_slash_fraction() {
 }
 
 /// `¼`, `½`, `¾` and `⅐` to `⅞`.
-fn is_vulgar(c: char) -> bool {
+pub(super) fn is_vulgar(c: char) -> bool {
     matches!(c, '\u{BC}'..='\u{BE}' | '\u{2150}'..='\u{215E}')
 }
 
@@ -178,7 +178,7 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
         let first = counted_before(y)?;
         return Some(Amount { start: toks[first].start, first, fraction: true, halves: true });
     }
-    is_number(word(p)).then_some(plain)
+    (is_number(word(p)) || is(p, is_number_word)).then_some(plain)
 }
 
 /// A written cardinal or article that counts a unit: `one`, `a`, `twenty`,
