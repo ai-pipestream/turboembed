@@ -6,7 +6,7 @@ mod bounds;
 use bounds::{BoundaryKind, anchors_nothing, apply_boundary};
 pub(crate) use bounds::{existing_temporal_op, is_unanchored, recovered_day};
 use turbo_analysis::Span;
-use turbo_analysis_layers::{Date, Portion, Relation, TimeKind};
+use turbo_analysis_layers::{DAY_SECONDS, Date, Portion, Relation, TimeKind};
 
 use crate::lang_model::{is_despues, is_negatable_relation, joined_negation, with_lowercase};
 use crate::model::TemporalFilter;
@@ -341,12 +341,15 @@ fn relate_temporal(
 fn find_directional_cue(src: &str, toks: &[Span], val: Span, t: &TemporalFilter) -> Option<(u32, BoundaryKind)> {
     let value = t.kind;
     // A whole day or longer period, as the grammar left it without its
-    // cue (`hasta Q2 2020`): `until`, `till` and `hasta` take it in.
+    // cue (`hasta Q3 2024`): `until`, `till` and `hasta` take it in,
+    // and `by` takes in one day only.
     let whole = matches!(value, TimeKind::Date | TimeKind::DateRange) && t.modifier.portion == Portion::Whole;
+    let one_day = whole
+        && matches!((t.start_epoch_seconds, t.end_epoch_seconds), (Some(start), Some(end)) if end - start == DAY_SECONDS);
     let val_start = val.start;
     let idx = toks.partition_point(|s| s.end <= val_start);
     let prefix = &toks[..idx];
-    if let Some(found) = match_directional_cue(src, prefix, val_start, val.end, whole) {
+    if let Some(found) = match_directional_cue(src, prefix, val_start, val.end, whole, one_day) {
         return Some(found);
     }
     let det = prefix.last()?;
@@ -361,7 +364,7 @@ fn find_directional_cue(src: &str, toks: &[Span], val: Span, t: &TemporalFilter)
         "el" | "la" | "los" | "las" => true,
         _ => return None,
     };
-    let (at, kind) = match_directional_cue(src, &prefix[..prefix.len() - 1], det.start, val.end, whole)?;
+    let (at, kind) = match_directional_cue(src, &prefix[..prefix.len() - 1], det.start, val.end, whole, one_day)?;
     // The Spanish grammar reads a sign before an article and a clock
     // itself (`> las 15:00`), and leaves an hour count after one alone
     // (`> las 3 horas de espera`). Where it left the clock or the count
@@ -379,14 +382,16 @@ fn find_directional_cue(src: &str, toks: &[Span], val: Span, t: &TemporalFilter)
     Some((at, kind))
 }
 
-/// `whole` says the value is a whole day or longer period, which `until`,
-/// `till` and `hasta` take in, so `until X` and `to X` agree (#4211).
+/// `whole` says the value is a whole day or longer period, which
+/// `until`, `till` and `hasta` take in; `one_day` says it is one day,
+/// which `by` takes in too.
 fn match_directional_cue(
     src: &str,
     prefix: &[Span],
     anchor: u32,
     val_end: u32,
     whole: bool,
+    one_day: bool,
 ) -> Option<(u32, BoundaryKind)> {
     // The grammar's own sign rule: a sign glued after another operator
     // (`->`, `<>`), a `>` closing a markup tag (`<td>`) and a `<` whose
@@ -467,6 +472,7 @@ fn match_directional_cue(
     }
     let one = match w1.as_str() {
         "until" | "till" | "hasta" if whole => Some(BoundaryKind::Until),
+        "by" if one_day => Some(BoundaryKind::Until),
         "before" | "until" | "till" | "by" | "hasta" => Some(BoundaryKind::Before),
         "after" => Some(BoundaryKind::After),
         "since" | "from" | "desde" => Some(BoundaryKind::Since),

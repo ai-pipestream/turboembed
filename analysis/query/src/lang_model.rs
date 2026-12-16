@@ -362,10 +362,11 @@ fn es_business_qualifier(token: &str) -> Option<bool> {
 /// it gets `later than 3pm` and the filter flips the negated bound itself.
 #[rustfmt::skip]
 pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
+    let Some(tok) = text.get(s..e) else { return false };
+    if turbo_grammar::lang::half_starts_count(tok, &text[e..]) { return false; }
     if trig {
         return true;
     }
-    let Some(tok) = text.get(s..e) else { return false };
     let has_digit = tok.bytes().any(|b| b.is_ascii_digit());
     let is_currency_num = has_digit && text.as_bytes().get(s.wrapping_sub(1)) == Some(&b'$');
     if (has_digit && !is_currency_num)
@@ -394,7 +395,7 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "business" | "by" | "circa" | "comenzando" | "como" | "con" | "cuarto" | "de" | "del" | "dentro"
                 | "desde" | "during" | "each" | "earlier" | "early" | "el" | "empezando" | "en" | "end" | "entre" | "esta"
                 | "este" | "for" | "from" | "greater" | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las"
-                | "late" | "later" | "less" | "los" | "media" | "menos" | "mid" | "middle" | "more"
+                | "late" | "later" | "less" | "los" | "media" | "medio" | "menos" | "mid" | "middle" | "more"
                 | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "prior" | "pronto" | "que" | "since"
                 | "start" | "starting" | "tan" | "temprano" | "than" | "the" | "through" | "thru" | "til" | "till" | "to" | "un" | "una"
                 | "unas" | "unos"
