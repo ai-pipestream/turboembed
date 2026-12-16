@@ -26,7 +26,6 @@ fn roman_letters(tok: &str) -> bool {
         && (tok.bytes().all(|b| b"IVXLCDM".contains(&b)) || tok.bytes().all(|b| b"ivxlcdm".contains(&b)))
 }
 
-<<<<<<< HEAD
 /// Whether the window `[lo, hi)` ends on `siglo` and a spelled number
 /// whose reading the next token decides: `mil` continues the number, so
 /// `el siglo dos mil` is no century, and a word after `un` or `una` is
