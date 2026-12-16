@@ -441,3 +441,14 @@ pub(super) fn b_mday_ordinal(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 pub(super) fn hol(c: &Ctx<'_>, i: i64) -> Option<Value> {
     en::hol(c, i)
 }
+
+/// `semana santa`, `semana santa de 2027`: Holy Week, the eight days from
+/// Palm Sunday through Easter Sunday. After `fin de` or `fines de` the
+/// `semana` is the weekend's.
+pub(super) fn holy_week(c: &Ctx<'_>, year: YearRef) -> Option<Value> {
+    if super::weekend_semana(c, c.start) {
+        return None;
+    }
+    let holiday = crate::time::spec::Holiday::Easter { days: -7 };
+    emit_date(c, DateSpec::HolidayDays { holiday, days: 8, year })
+}

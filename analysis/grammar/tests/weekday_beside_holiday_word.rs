@@ -167,3 +167,25 @@ fn other_dashes_and_other_weekday_holidays_follow_the_rule() {
         ],
     );
 }
+
+/// `semana santa` is one name on the same terms: a spaced dash or a
+/// paragraph break leaves the week before `santa` its own reading.
+#[test]
+fn a_spanish_week_beside_santa_keeps_its_week_across_a_gap() {
+    const THIS_WEEK: &[(&str, &str)] = &[("esta semana", "2026-W29")];
+    check(
+        &TimeAnnotator::spanish(),
+        &[
+            ("esta semana - santa cruz", THIS_WEEK),
+            ("esta semana -santa", THIS_WEEK),
+            ("esta semana- santa", THIS_WEEK),
+            ("esta semana\n\nSanta Cruz de Tenerife", THIS_WEEK),
+            ("esta semana\u{2029}santa", THIS_WEEK),
+            ("la pr\u{f3}xima semana \u{2013} santa paciencia", &[("la pr\u{f3}xima semana", "2026-W30")]),
+            // Glued or spaced, the name still stands.
+            ("esta semana-santa", &[]),
+            ("esta semana santa", &[("semana santa", "(2027-03-21,2027-03-29,P8D)")]),
+            ("semana\nsanta", &[("semana\nsanta", "(2027-03-21,2027-03-29,P8D)")]),
+        ],
+    );
+}

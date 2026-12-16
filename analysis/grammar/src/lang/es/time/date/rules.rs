@@ -339,6 +339,10 @@ pub(crate) static RULES: &[Rule] = &[
         hol(c, words::NEW_YEAR)
     }),
     rr("hol_viernes_santo", HOL, &[word("viernes"), word("santo")], |_, c| hol(c, words::GOOD_FRIDAY)),
+    rr("period_semana_santa", PERIOD, &[word("semana"), word("santa")], |_, c| holy_week(c, YearRef::Any)),
+    rr("period_semana_santa_year", PERIOD, &[word("semana"), word("santa"), opt_word("de"), node(YEAR)], |v, c| {
+        holy_week(c, en::full_year(v.last()?)?)
+    }),
     rr("hol_year", HOL, &[node(HOL), opt_word(","), node(YEAR)], en::b_holiday_year),
     rr("hol_of_year", HOL, &[node(HOL), node(DE), node(PERIOD)], b_holiday_of),
 ];

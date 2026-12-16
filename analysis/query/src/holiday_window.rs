@@ -62,6 +62,7 @@ const SPANISH_NAMES: &[&[&str]] = &[
     &["ano", "nuevo"],
     &["dia", "de", "ano", "nuevo"],
     &["viernes", "santo"],
+    &["semana", "santa"],
 ];
 
 /// Names that are holidays only when joined to a weekend. Alone, `new
@@ -194,6 +195,14 @@ pub(crate) fn weekend_of_day(text: &str, starts: &[u32], ends: &[u32], start: u3
 /// walk tests both on one line.
 pub(crate) fn in_phrase(text: &str, starts: &[u32], ends: &[u32], k: usize, spanish: bool) -> bool {
     crate::clock_window::is_clock_qualifier_ctx(text, starts, ends, k, spanish)
+        || in_holiday_name(text, starts, ends, k, spanish)
+}
+
+/// Whether token `k`, outside the trigger of a cached phrase, changes what
+/// the phrase means: a time modifier, or a word of a holiday name (`esta
+/// semana santa` is no cached `esta semana`).
+pub(crate) fn changes_cached(text: &str, starts: &[u32], ends: &[u32], k: usize, spanish: bool) -> bool {
+    crate::lang_model::with_lowercase(token(text, starts, ends, k), crate::lang_model::is_time_modifier)
         || in_holiday_name(text, starts, ends, k, spanish)
 }
 
