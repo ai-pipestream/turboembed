@@ -21,8 +21,9 @@ need is a browser. Otherwise, [start a local workbench](#start-a-local-workbench
 and come back here.
 
 In the workbench, choose **Learn**, then **Your first call**. If you're
-already on that page, the two sentences are ready below. Choose
-`potion-base-8M` if it's available, or use another embedding model.
+already there, the example is ready below. If a **Model** menu appears,
+choose `potion-base-8M` to follow the example or try another model.
+With just one model, the workbench selects it for you.
 Click **Run**.
 
 ```turbo run embed
