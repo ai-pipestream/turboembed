@@ -2717,8 +2717,6 @@ dependencies = [
 name = "turbo-kserve-demo"
 version = "0.1.0"
 dependencies = [
- "axum",
- "bytes",
  "futures-util",
  "prost",
  "protox",
@@ -2730,6 +2728,7 @@ dependencies = [
  "turbo-kserve",
  "turbo-pins",
  "turbo-sha256",
+ "turbo-web",
  "turbo-zoo",
 ]
 
@@ -3299,6 +3298,18 @@ dependencies = [
  "turbo-analysis",
  "turbo-analysis-layers",
  "turbovec",
+]
+
+[[package]]
+name = "turbo-web"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bytes",
+ "futures-util",
+ "tokio",
+ "tokio-rustls",
+ "tonic",
 ]
 
 [[package]]

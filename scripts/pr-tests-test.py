@@ -45,6 +45,7 @@ CRATES = {
     "clients/rust": "turbo-client",
     "zoo-remote": "turbo-zoo-remote",
     "demo": "turbo-kserve-demo",
+    "turbo-web": "turbo-web",
     "examples/docling": "turbo-example-docling",
     "bundle": "turbo-bundle",
 }
@@ -259,6 +260,7 @@ class PullRequestTests(unittest.TestCase):
         ("server/proto/turbo_analysis.proto",
          ["turbo-client", "turbo-kserve", "turbo-kserve-demo", "turbo-zoo-remote"], ["proto"]),
         ("server/src/lib.rs", ["turbo-kserve"], ["proto"]),
+        ("demo/static/app.js", ["turbo-kserve-demo", "turbo-web"], ["proto"]),
         ("docs/analysis.md", ["turbo-bpe-trainer", "turbo-markdown-parser", "turbo-structure"], []),
         ("docs/normalizers.md", ["turbo-normalize"], []),
         ("docs/grpc-quickstart.md", [], ["proto"]),

@@ -73,7 +73,7 @@ metadata is passed on. These JSON bodies carry a status, never a
 message.
 
 The demo passes the bytes through: a gRPC codec on its side leaves each
-message as the bytes it is (`demo/src/codec.rs`), so the request goes to
+message as the bytes it is (`turbo-web/src/codec.rs`), so the request goes to
 the server and the reply comes back unchanged, over one HTTP/2 channel
 to the server shared by every call. When the page goes away mid-stream,
 the demo drops its call and the server sees it cancelled.
@@ -93,7 +93,7 @@ Refused before any call to the server:
 | GET on a method's path | HTTP 405, `allow: POST` |
 
 The demo forwards a request message of up to 64 MiB and a reply message
-of up to 256 MiB, the server's defaults (`demo/src/limits.rs`,
+of up to 256 MiB, the server's defaults (`turbo-web/src/limits.rs`,
 docs/grpc.md).
 
 GET answers `/`, `/app.js` and `/style.css` only.
@@ -101,7 +101,7 @@ GET answers `/`, `/app.js` and `/style.css` only.
 ### The allowlist
 
 The demo knows every unary and server-streaming method of the server's
-services (`demo/src/allow.rs`, checked against `server/proto` by
+services (`turbo-web/src/allow.rs`, checked against `server/proto` by
 `demo/tests/methods.rs`). The ones that only read are forwarded by
 default; one that changes the server (loading a bundle, an index or
 collection write, a licence acceptance, `InstallModel`,
@@ -128,8 +128,8 @@ checks the reply and that the path and fields are the proto's.
 ### Uploads
 
 A file goes to the server as an `HTTP PUT` to `/upload` followed by the
-client-streaming method's own path (`demo/src/upload.rs`,
-`demo/src/frames.rs`). Uploads pass the same gate, TLS and allowlist as
+client-streaming method's own path (`turbo-web/src/upload.rs`,
+`turbo-web/src/frames.rs`). Uploads pass the same gate, TLS and allowlist as
 any call; all four are writes, so none is forwarded unless named with
 `--allow` (by its method path), and the server still applies its own
 checks.
@@ -176,7 +176,7 @@ a learning corpus of at most 1 GiB. A PUT has no deadline.
 ### The gate
 
 Before the allowlist, each call passes two checks
-(`demo/src/gate.rs`):
+(`turbo-web/src/gate.rs`):
 
 - Origin. The page is served from the demo's own origin, so a call with
   an `Origin` header that does not match the listener's HTTP/HTTPS scheme
@@ -212,7 +212,7 @@ Every catalog method that names a user (`ListModelCatalog`,
 `RegisterModelSource`, `RemoveModelSource`, `StartDriveSignIn`,
 `FinishDriveSignIn`) acts for the user the demo was started
 with, `--user`, never for a name the page sends: the demo drops the
-message's user field and writes its own (`demo/src/user.rs`, the one
+message's user field and writes its own (`turbo-web/src/user.rs`, the one
 place it looks inside a message). Without `--user` the field is
 cleared, so reads name no user, and a catalog write is refused
 `permission_denied` before the server sees it. `LoadBundle` names the
