@@ -189,8 +189,12 @@ pub(super) use rules::RULES;
 /// `Negro` that opens the next paragraph leave the day alone.
 pub(super) fn splits_holiday(ctx: &Ctx<'_>) -> bool {
     let names_viernes = |a: usize| a < ctx.lexed.len() && matches!(ctx.word(a), "negro" | "santo");
-    let hyphen =
-        |a: usize| ctx.is_punct(a, '-') && ctx.lexeme(a).glued && a + 1 < ctx.lexed.len() && ctx.lexeme(a + 1).glued;
+    let dash = |a: usize| {
+        ctx.punct(a).is_some_and(|c| crate::lang::en::holiday_name_dash(c) && ctx.is_punct(a, c))
+            && ctx.lexeme(a).glued
+            && a + 1 < ctx.lexed.len()
+            && ctx.lexeme(a + 1).glued
+    };
     let spaced = |a: usize| names_viernes(a) && ctx.joins_previous(a);
-    ctx.word(ctx.end - 1) == "viernes" && ctx.after().is_some_and(|a| spaced(a) || (hyphen(a) && names_viernes(a + 1)))
+    ctx.word(ctx.end - 1) == "viernes" && ctx.after().is_some_and(|a| spaced(a) || (dash(a) && names_viernes(a + 1)))
 }

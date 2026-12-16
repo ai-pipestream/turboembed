@@ -7,6 +7,8 @@
 //! día de la madre`) is refused rather than read as the reference's
 //! weekend.
 
+use crate::lang_model::with_lowercase;
+
 /// The holiday names of the English grammar's holiday rules whose leading
 /// words are not time triggers, as query word tokens: the word tokenizer
 /// keeps a possessive in its word (`mother's`).
@@ -126,10 +128,28 @@ fn joined_to_weekend(text: &str, starts: &[u32], ends: &[u32], first: usize, end
     }
 }
 
+/// Whether token `k` leads a holiday's weekday: the `cyber` of `cyber
+/// monday`, the `ash` of `ash wednesday` or `ash-wednesday`. The window
+/// takes it so that the grammar reads the holiday it knows, or refuses the
+/// weekday of one it does not, instead of this week's weekday.
+fn leads_holiday_weekday(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    let weekday = if k + 2 < starts.len() && token(text, starts, ends, k + 1) == "-" { k + 2 } else { k + 1 };
+    weekday < starts.len()
+        && with_lowercase(token(text, starts, ends, k), |prefix| {
+            with_lowercase(token(text, starts, ends, weekday), |day| {
+                turbo_grammar::lang::en::holiday_weekday(prefix, day)
+            })
+        })
+}
+
 /// Whether token `k` is a word of a holiday name, English or with
-/// `spanish` Spanish. A name of [`WEEKEND_ONLY`] counts only when the
-/// tokens around it join it to a weekend.
+/// `spanish` Spanish, or leads a holiday's weekday. A name of
+/// [`WEEKEND_ONLY`] counts only when the tokens around it join it to a
+/// weekend.
 pub(crate) fn in_holiday_name(text: &str, starts: &[u32], ends: &[u32], k: usize, spanish: bool) -> bool {
+    if leads_holiday_weekday(text, starts, ends, k) {
+        return true;
+    }
     let names = if spanish { SPANISH_NAMES } else { NAMES };
     names.iter().any(|name| {
         (0..name.len()).any(|at| {

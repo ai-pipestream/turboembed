@@ -130,3 +130,40 @@ fn a_glued_hyphen_a_space_and_a_line_break_still_make_the_name() {
         ],
     );
 }
+
+/// The other dashes and the other weekday holidays follow the same rule.
+#[test]
+fn other_dashes_and_other_weekday_holidays_follow_the_rule() {
+    check(
+        &TimeAnnotator::english(),
+        &[
+            ("good \u{2013} friday", FRIDAY),
+            ("good\u{2013} friday", FRIDAY),
+            ("good \u{2013}friday", FRIDAY),
+            ("all good \u{2014} friday works", FRIDAY),
+            ("black \u{2013} friday 10 july", &[("friday 10 july", "XXXX-07-10")]),
+            ("ash - wednesday", &[("wednesday", "XXXX-WXX-3")]),
+            ("ash\n\nWednesday 15 July", &[("Wednesday 15 July", "XXXX-07-15")]),
+            ("cyber - monday", &[("monday", "XXXX-WXX-1")]),
+            ("palm\n\nSunday", &[("Sunday", "XXXX-WXX-7")]),
+            // Glued, each dash still makes the name.
+            ("good\u{2013}friday", &[]),
+            ("good\u{2014}friday", &[]),
+            ("good\u{2010}friday", &[]),
+            ("ash-wednesday", &[]),
+            ("cyber monday", &[("cyber monday", "XXXX-12-01")]),
+        ],
+    );
+    check(
+        &TimeAnnotator::spanish(),
+        &[
+            ("viernes \u{2013} santo", VIERNES),
+            ("viernes\u{2013} negro", VIERNES),
+            ("viernes \u{2013}negro", VIERNES),
+            ("viernes \u{2014} negro", VIERNES),
+            ("pr\u{f3}ximo viernes \u{2013} negro", &[("pr\u{f3}ximo viernes", "2026-07-24")]),
+            ("viernes\u{2013}santo", &[]),
+            ("viernes\u{2014}negro", &[]),
+        ],
+    );
+}
