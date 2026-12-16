@@ -8,6 +8,7 @@
 //! bound moves by whole days. A move in whole days at both ends is a day
 //! range ([`super::moved_days`]).
 
+use super::super::super::duration::{MILLI, SECONDS_PER_DAY};
 use super::*;
 
 /// The window from `start` to the end of the unit `end` lands in. `None`
@@ -63,7 +64,7 @@ fn clock_seconds(shift: &Duration) -> Option<i64> {
         }
         millis = millis.checked_add(unit.seconds().checked_mul(i64::from(n))?)?;
     }
-    (millis % 1000 == 0).then_some(millis / 1000)
+    (millis % i64::from(MILLI) == 0).then_some(millis / i64::from(MILLI))
 }
 
 /// A move from a clock with no date: a time-of-day window for each hour
@@ -79,7 +80,7 @@ fn dateless(c: &Clock, start: &Point, end: &Point, grain: TimeGrain) -> Option<(
     let mut out = Vec::new();
     for (k, &h) in hours[..n].iter().enumerate() {
         let base = i64::from(c.seconds_at(h));
-        let day = |s: i64| u32::try_from(s.rem_euclid(86_400)).ok();
+        let day = |s: i64| u32::try_from(s.rem_euclid(SECONDS_PER_DAY)).ok();
         let (st, et) = (day(base + lo)?, day(base + hi)?);
         let timex = Timex::Range(
             TimexPoint { date: TimexDate::None, time: TimexTime::seconds(st) },

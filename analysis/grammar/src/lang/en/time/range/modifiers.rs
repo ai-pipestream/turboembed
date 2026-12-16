@@ -98,7 +98,7 @@ pub(in crate::lang) fn b_within_unit_dur(v: &[Value], c: &Ctx<'_>) -> Option<Val
 /// clock units: `3 days after 5pm` names no day.
 pub(super) fn moved_point(point: Point, d: &Duration) -> Option<Point> {
     if super::moved_day::moves_from_now(point, d) {
-        if d.millis() % 1000 != 0 {
+        if d.millis() % i64::from(MILLI) != 0 {
             return None;
         }
         return Some(Point { shift: *d, ..Point::time(TimeOfDay::Now) });
