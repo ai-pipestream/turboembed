@@ -132,15 +132,9 @@ fn comparison_heads_bind_other_lengths_points_and_clocks() {
             Some("2026-09-15T00:00"),
             None,
         ),
-        // A clock length from a day, and from a dated clock, ends the
-        // clock after the start; the lower head starts there.
-        (
-            "more than 2 hours starting tomorrow",
-            "more than 2 hours starting tomorrow",
-            Gte,
-            Some("2026-07-15T02:00"),
-            None,
-        ),
+        // A clock length from a dated clock ends the clock after the
+        // start; the lower head starts there. From a whole day the head
+        // stays on the length (for_clock_length_from_a_day.rs).
         (
             "more than 2 hours starting tomorrow at 3pm",
             "more than 2 hours starting tomorrow at 3pm",
