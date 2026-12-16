@@ -127,9 +127,16 @@ async fn by_id(
     mut models: Vec<ModelConfig>,
     args: &Args,
 ) -> Result<Vec<ModelConfig>, String> {
-    let (by_id, accept_terms) = (args.by_id.clone(), args.accept_terms);
+    let (by_id, catalog_user, accept_terms) = (args.by_id.clone(), args.catalog_user.clone(), args.accept_terms);
     tokio::task::spawn_blocking(move || {
-        turbo_kserve::catalog::by_id::resolve_at_start(catalog, &mut models, &by_id, accept_terms).map(|()| models)
+        turbo_kserve::catalog::by_id::resolve_at_start(
+            catalog,
+            &mut models,
+            &by_id,
+            catalog_user.as_deref(),
+            accept_terms,
+        )
+        .map(|()| models)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -218,6 +225,11 @@ async fn main() -> ExitCode {
         },
         None => None,
     };
+    // One start user for every startup licence check, the by-id resolution
+    // and the load gate alike: `--catalog-user`, else `$USER`.
+    if catalog.is_some() && args.catalog_user.is_none() {
+        args.catalog_user = turbo_zoo::UserId::from_env().ok().map(|u| u.to_string());
+    }
     let models = match by_id(catalog.clone(), std::mem::take(&mut args.models), &args).await {
         Ok(m) => m,
         Err(e) => {
@@ -251,6 +263,8 @@ async fn main() -> ExitCode {
         drive,
         zoo: args.zoo,
         prefetch: args.catalog_prefetch,
+        catalog_user: args.catalog_user,
+        accept_terms: args.accept_terms,
         #[cfg(feature = "full")]
         vocabulary: args.vocabulary_dir.map(PathBuf::from),
         catalog,

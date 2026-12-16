@@ -416,16 +416,19 @@ mod light {
         e
     }
 
-    /// A GLiNER or GLiNER2 package is refused by the build's name, as a
-    /// full-only flag is; a directory that is neither still has no bundle.
+    /// A GLiNER, GLiNER2 or GLiREL package is refused by the build's name,
+    /// as a full-only flag is; a directory that is none of them still has
+    /// no bundle.
     #[tokio::test]
     async fn a_package_of_a_full_only_head_is_refused_naming_the_build() {
         let gliner = package("gliner", &["gliner.json"]);
         let gliner2 = package("gliner2", &["added_tokens.json", "encoder/deberta.json"]);
+        let glirel = package("glirel", &["glirel.json", "added_tokens.json", "encoder/deberta.json"]);
         let hybrid = package("hybrid", &["manifest.json", "gliner.json"]);
-        let cases: [(&turbo_scratch::Scratch, &str, &str); 3] = [
+        let cases: [(&turbo_scratch::Scratch, &str, &str); 4] = [
             (&gliner, "a GLiNER package", "a GLiNER2 package"),
             (&gliner2, "a GLiNER2 package", "a GLiNER package"),
+            (&glirel, "a GLiREL package", "a GLiNER2 package"),
             (&hybrid, "a GLiNER package", "a GLiNER2 package"),
         ];
         for (dir, kind, other) in cases {
