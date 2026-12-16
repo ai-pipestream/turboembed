@@ -194,6 +194,11 @@ fn only_a_number_after_siglo_holds_back_the_relative_century() {
         "el próximo siglo cuarenta",
         "el próximo siglo cero",
         "el próximo siglo doscientos",
+        "el próximo siglo doscientosavos",
+        "el próximo siglo DOSCIENTOSAVOS",
+        "el próximo siglo trescientosavos",
+        "el próximo siglo veinteavos",
+        "el próximo siglo vigesimoavos",
         "el próximo siglo cuadragésimo",
         "el próximo siglo centésimo",
         "el próximo siglo milésimo",
@@ -213,13 +218,38 @@ fn only_a_number_after_siglo_holds_back_the_relative_century() {
 fn a_roman_numeral_after_siglo_is_judged_alike_in_both_cases() {
     use QueryComparisonOp::Range;
     let next = ("el próximo siglo", Range, years(2100, 2200));
-    let words =
-        ["CIVIL", "civil", "CDMX", "cdmx", "VVV", "vvv", "XIIII", "xiiii", "MI", "mi", "DI", "di", "IL", "il", "MMMM"];
+    let words = [
+        "CIVIL",
+        "civil",
+        "CDMX",
+        "cdmx",
+        "VVV",
+        "vvv",
+        "XIIII",
+        "xiiii",
+        "MI",
+        "mi",
+        "DI",
+        "di",
+        "IL",
+        "il",
+        "MMMM",
+        "MMMMMMMMM",
+        "mmmmmmmmm",
+        "IIIIIIIII",
+    ];
     let queries: Vec<String> = words.iter().map(|w| format!("el próximo siglo {w}")).collect();
     let cases: Vec<Case<'_>> = queries.iter().map(|q| (q.as_str(), next.0, next.1, next.2)).collect();
     check(&["es"], &cases);
     let analyzer = analyzer("es");
     for numeral in ["XXXI", "xxxi", "CD", "cd", "MMXXVI", "mmxxvi", "XL", "xl"] {
+        let query = format!("el próximo siglo {numeral}");
+        let (got, free) = temporal(&analyzer, &query);
+        assert!(got.is_empty(), "{query}: got {got:?} free {free:?}");
+    }
+    // Long subtractive numerals reach the window too: past-range ones
+    // hold back the relative century just like `XXXI` does.
+    for numeral in ["MMMCMXCIX", "mmmcmxcix", "DCCCLXXXVIII", "MMMDCCCLXXXVIII", "CLXXXVIII", "clxxxviii"] {
         let query = format!("el próximo siglo {numeral}");
         let (got, free) = temporal(&analyzer, &query);
         assert!(got.is_empty(), "{query}: got {got:?} free {free:?}");

@@ -22,7 +22,10 @@ pub(crate) fn numeral_after_siglo(text: &str, starts: &[u32], ends: &[u32], k: u
 }
 
 fn roman_letters(tok: &str) -> bool {
-    (1..=8).contains(&tok.len())
+    // Canonical subtractive numerals run 1 to 15 chars; the window is
+    // lenient and the grammar still judges, so over-long invalid strings
+    // keep their relative reading in both paths.
+    (1..=15).contains(&tok.len())
         && (tok.bytes().all(|b| b"IVXLCDM".contains(&b)) || tok.bytes().all(|b| b"ivxlcdm".contains(&b)))
 }
 

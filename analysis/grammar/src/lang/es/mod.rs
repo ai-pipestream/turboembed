@@ -193,13 +193,23 @@ pub fn is_ordinal_word(raw: &str) -> bool {
     }
     let mut cuts = Vec::new();
     split::split(lex, &folded, &mut cuts);
-    cuts.last().is_some_and(|&at| is_ord(&folded[at as usize..]))
+    cuts.first().is_some_and(|&at| is_ord(&folded[..at as usize]))
+        || cuts.last().is_some_and(|&at| is_ord(&folded[at as usize..]))
 }
 
-/// Whether `raw` is a Spanish cardinal number word in the number lexicon.
+/// Whether `raw` is a Spanish cardinal number word in the number lexicon,
+/// or a split compound starting with one (`doscientosavos`), which the
+/// grammar refuses on its first piece.
 pub fn is_number_word(raw: &str) -> bool {
     let folded: String = raw.chars().flat_map(char::to_lowercase).map(crate::engine::fold).collect();
-    SPANISH.lexicon().lookup(&folded).iter().any(|e| matches!(e.dim, UNIT | TEEN | TENS | HUNDREDS | SCALE))
+    let lex = SPANISH.lexicon();
+    let is_num = |w: &str| lex.lookup(w).iter().any(|e| matches!(e.dim, UNIT | TEEN | TENS | HUNDREDS | SCALE));
+    if is_num(&folded) {
+        return true;
+    }
+    let mut cuts = Vec::new();
+    split::split(lex, &folded, &mut cuts);
+    cuts.first().is_some_and(|&at| is_num(&folded[..at as usize]))
 }
 
 #[cfg(test)]
