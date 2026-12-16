@@ -1,7 +1,8 @@
 //! Forms that GitHub renders and the subset does not have.
 //!
-//! GitHub turns a bare address into a link, `~~text~~` into
-//! strikethrough, `:name:` into an emoji and `$x$` into math. Passed
+//! GitHub turns a bare address or e-mail address into a link,
+//! `~~text~~` into strikethrough, `:name:` into an emoji and `$x$` into
+//! math. Passed
 //! through as text, each would read one way in the manual and another
 //! way on GitHub, so each is refused with what to write instead. A
 //! backslash before the character, or backticks around the code, keeps
@@ -93,6 +94,30 @@ pub(crate) fn shortcode(text: &str, at: usize) -> Option<Refused> {
         at,
         format!(
             "`:{name}:` is an emoji on GitHub when it knows the name: put code in backticks, or write `\\:` for a literal colon"
+        ),
+    ))
+}
+
+/// The e-mail address around the `@` at `at`, as GitHub finds one in
+/// text: letters, digits and `._+-` before it, and after it a domain of
+/// at least two parts that ends in a letter or a digit.
+pub(crate) fn email(text: &str, at: usize) -> Option<&str> {
+    let local = |c: char| c.is_ascii_alphanumeric() || "._+-".contains(c);
+    let from = text[..at].char_indices().rev().take_while(|&(_, c)| local(c)).last().map(|(i, _)| i)?;
+    let after = &text[at + 1..];
+    let end = after.find(|c: char| !(c.is_ascii_alphanumeric() || "._-".contains(c))).unwrap_or(after.len());
+    let domain = after[..end].trim_end_matches(['.', '-', '_']);
+    let dotted = domain.split('.').count() >= 2 && domain.split('.').all(|part| !part.is_empty());
+    dotted.then(|| &text[from..at + 1 + domain.len()])
+}
+
+/// The refusal of the bare e-mail address around the `@` at `at`.
+pub(crate) fn bare_email(text: &str, at: usize) -> Option<Refused> {
+    let address = email(text, at)?;
+    Some(Refused::new(
+        at,
+        format!(
+            "GitHub turns a bare e-mail address into a link: write `[{address}](mailto:{address})`, or put it in backticks"
         ),
     ))
 }

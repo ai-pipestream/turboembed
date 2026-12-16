@@ -139,6 +139,7 @@ Refused, with what to write instead:
 | `\|` missing inside code in a table cell | GitHub splits the cell at the pipe | `\|` |
 | Links with a scheme other than `http`, `https` or `mailto` | `javascript:` and its relatives | A relative path or an `https` address |
 | A bare address, `https://example.com` or `www.example.com` | GitHub makes it a link and plain Markdown does not | `<https://example.com>`, a link with text, or the address in backticks |
+| A bare e-mail address, `user@example.com` | GitHub makes it a `mailto:` link | `<user@example.com>`, a link with text, or the address in backticks |
 | `~~struck~~` and `~struck~` | Strikethrough is GitHub's own | Take the text out, or `\~` for a literal tilde |
 | `:name:` with a lower-case name, such as `:smile:` | GitHub draws an emoji when it knows the name | Code in backticks (`std::fmt::Debug` is code), or `\:` for a literal colon |
 | `$x$` and `$$x$$` | GitHub typesets the text between as math | `\$` for a literal dollar sign, or code in backticks |

@@ -50,6 +50,7 @@ fn links() {
     assert_eq!(p("[t](https://e.com \"the title\")"), "<a href=\"https://e.com\" title=\"the title\">t</a>");
     assert_eq!(p("[*a* `b`](https://e.com)"), "<a href=\"https://e.com\"><em>a</em> <code>b</code></a>");
     assert_eq!(p("<https://e.com/x>"), "<a href=\"https://e.com/x\">https://e.com/x</a>");
+    assert_eq!(p("<user@example.com>"), "<a href=\"mailto:user@example.com\">user@example.com</a>");
     assert_eq!(p("[a](<https://e.com/a b>)"), "<a href=\"https://e.com/a b\">a</a>");
     assert_eq!(p("[a](https://e.com/f_(x))"), "<a href=\"https://e.com/f_(x)\">a</a>");
     assert_eq!(p("a [bracket] and [another]"), "a [bracket] and [another]");
@@ -99,6 +100,8 @@ fn forms_only_github_renders_are_refused_with_what_to_write() {
     refused("the path std::fmt::Debug", 6, "put code in backticks");
     refused("so $x^2$ grows", 6, r"math on GitHub: write `\$`");
     refused("so $$x^2$$ grows", 6, r"math on GitHub: write `\$`");
+    refused("mail me at user@example.com.", 6, "write `[user@example.com](mailto:user@example.com)`");
+    refused("clone git@github.com:org/repo", 6, "put it in backticks");
     refused("[x](http://)", 6, "`http://` names no address");
     refused("[x](mailto:)", 6, "`mailto:` names no address");
     refused("<https://>", 6, "`https://` names no address");
@@ -119,6 +122,12 @@ fn text_that_only_looks_like_those_forms_stays_text() {
     );
     assert_eq!(p("[https://e.com](https://e.com)"), "<a href=\"https://e.com\">https://e.com</a>");
     assert_eq!(p("the http header, www and xhttps://e.com"), "the http header, www and xhttps://e.com");
+    assert_eq!(p("a @mention, user@host and 3 @ 4"), "a @mention, user@host and 3 @ 4");
+    assert_eq!(p("`user@example.com`"), "<code>user@example.com</code>");
+    assert_eq!(
+        p("[user@example.com](mailto:user@example.com)"),
+        "<a href=\"mailto:user@example.com\">user@example.com</a>"
+    );
 }
 
 #[test]

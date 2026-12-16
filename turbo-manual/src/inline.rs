@@ -219,6 +219,13 @@ impl Parser<'_, '_> {
                     text.push(bytes[at] as char);
                     at += 1;
                 }
+                b'@' if !self.in_link && !self.in_alt => {
+                    if let Some(refused) = github::bare_email(&self.text[..to], at) {
+                        return Err(refused);
+                    }
+                    text.push('@');
+                    at += 1;
+                }
                 b':' => {
                     if let Some(refused) = github::shortcode(&self.text[..to], at) {
                         return Err(refused);
@@ -385,8 +392,11 @@ impl Parser<'_, '_> {
         let end = rest.find(|c: char| c == '>' || c.is_whitespace() || c == '<');
         if let Some(end) = end.filter(|&end| rest[end..].starts_with('>')) {
             let inside = &rest[..end];
-            if ["http://", "https://", "mailto:"].iter().any(|scheme| inside.starts_with(scheme)) {
-                let href = (self.resolve)(at, inside, false).map_err(|why| Refused::new(at, why))?;
+            // `<name@example.com>` is a link to the address, as on GitHub.
+            let mail = inside.find('@').is_some_and(|sign| github::email(inside, sign) == Some(inside));
+            if mail || ["http://", "https://", "mailto:"].iter().any(|scheme| inside.starts_with(scheme)) {
+                let destination = if mail { format!("mailto:{inside}") } else { inside.to_owned() };
+                let href = (self.resolve)(at, &destination, false).map_err(|why| Refused::new(at, why))?;
                 let node = Node::Link { href, title: None, kids: vec![Node::Text(inside.to_owned())] };
                 return Ok(Some((node, at + 1 + end + 1)));
             }
