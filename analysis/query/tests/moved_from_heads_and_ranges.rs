@@ -349,7 +349,8 @@ fn a_negated_dutch_head_is_not_left_behind() {
 #[test]
 fn a_dutch_hour_is_not_cut_from_uur() {
     let nine = at("2026-07-15T09:00");
-    let friday = row("tot vrijdag", Lt, None, at("2026-07-17T00:00"));
+    // `tot vrijdag` runs through the Friday it names.
+    let friday = row("tot vrijdag", Lt, None, at("2026-07-18T00:00"));
     check(
         "nl",
         &[
