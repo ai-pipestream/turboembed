@@ -5,7 +5,7 @@
 
 use turbo_analysis_layers::{Modifier, Portion, TimeGrain};
 
-use crate::engine::{Ctx, Item, Rule, node, opt_word, word};
+use crate::engine::{Build, Ctx, Grammar, Item, Rule, node, opt_word, word};
 use crate::lang::en::time::clock::part_value;
 use crate::lang::en::time::date::unit_grain;
 use crate::lang::en::time::duration::{duration_of, length};
@@ -18,8 +18,8 @@ use crate::value::Value;
 
 use super::clock::part_meridiem;
 use super::{
-    AMOUNT, BARE, CLOCK, DATE, DPOINT, DT, DTP, DUR, END_DAY, HOL, LRANGE, MDAY, MODED, MONTHD, OF_PART, PARTD, PERIOD,
-    PLURAL, RANGE, RELW, TO, TPOINT, TRANGE, UNIT, YEAR,
+    ADPOINT, AMOUNT, BARE, CLOCK, DATE, DPOINT, DT, DTP, DUR, END_DAY, HOL, LRANGE, MDAY, MODED, MONTHD, OF_PART,
+    PARTD, PERIOD, PLURAL, RANGE, RELW, TO, TPOINT, TRANGE, UNIT, YEAR,
 };
 
 /// Two bounds; a day of an open year does not run to a bare year:
@@ -206,6 +206,28 @@ fn b_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_before(v, c)
 }
 
+/// `sinds de vorige week`: a relation before an article and a relative
+/// point takes the point as it does without the article. `voor` is left
+/// out: `voor de komende week` is "for the coming week".
+fn after_article(v: &[Value], c: &Ctx<'_>, build: Build) -> Option<Value> {
+    let relative = super::DUTCH_TIMES.lexicon().lookup(c.word(c.start + 2)).iter().any(|e| e.dim == RELW);
+    relative.then(|| build(v, c))?
+}
+
+/// `de vorige week` as a bound of `.. tot ..`, `van .. tot ..` or
+/// `tussen .. en ..`: the article is taken only before a relative period,
+/// so `tussen de 5 en de 10` stays numbers.
+fn article_bound(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let relative = super::DUTCH_TIMES.lexicon().lookup(c.word(c.start + 1)).iter().any(|e| e.dim == RELW);
+    relative.then(|| en::b_point(v, c))?
+}
+
+/// `tot de volgende week` as the query grammar reads it: the whole period,
+/// as `tot volgende week`.
+pub(super) fn b_until_after_article(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    after_article(v, c, en::b_until_period)
+}
+
 /// `later op de dag`: the second half of today.
 fn b_later_in_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if unit_grain(&v[0]) != Some(TimeGrain::Day) || term(&v[0]).1 & PLURAL != 0 {
@@ -236,14 +258,17 @@ pub(super) static RULES: &[Rule] = &[
     rr("dpoint_clock", DPOINT, &[node(CLOCK)], en::b_point),
     rr("dpoint_partd", DPOINT, &[node(PARTD)], en::b_point),
     rr("dpoint_edge", DPOINT, &[node(MODED)], en::b_edge_point),
+    rr("adpoint", ADPOINT, &[node(DPOINT)], en::b_point),
+    rr("adpoint_de", ADPOINT, &[word("de"), node(DPOINT)], article_bound),
+    rr("adpoint_het", ADPOINT, &[word("het"), node(DPOINT)], article_bound),
     rr("tpoint_clock", TPOINT, &[node(CLOCK)], en::b_tpoint),
     rr("tpoint_bare", TPOINT, &[node(BARE)], en::b_tpoint),
     // Date ranges.
-    rr("range", RANGE, &[node(DPOINT), node(TO), node(DPOINT)], b_range),
-    rr("range_from", RANGE, &[word("van"), node(DPOINT), node(TO), node(DPOINT)], b_range),
-    rr("range_since", RANGE, &[word("vanaf"), node(DPOINT), node(TO), node(DPOINT)], b_range),
-    rr("range_between", RANGE, &[word("tussen"), node(DPOINT), word("en"), node(DPOINT)], b_range),
-    rr("range_between_to", RANGE, &[word("tussen"), node(DPOINT), node(TO), node(DPOINT)], b_range),
+    rr("range", RANGE, &[node(ADPOINT), node(TO), node(ADPOINT)], b_range),
+    rr("range_from", RANGE, &[word("van"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
+    rr("range_since", RANGE, &[word("vanaf"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
+    rr("range_between", RANGE, &[word("tussen"), node(ADPOINT), word("en"), node(ADPOINT)], b_range),
+    rr("range_between_to", RANGE, &[word("tussen"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_days_of", RANGE, &[node(MDAY), node(TO), node(MDAY), opt_word("van"), node(DPOINT)], en::b_days_of),
     rr(
         "range_from_days_of",
@@ -348,6 +373,14 @@ pub(super) static RULES: &[Rule] = &[
         en::b_after,
     ),
     rr("moded_since", MODED, &[word("sinds"), node(DPOINT)], en::b_since),
+    rr("moded_since_de", MODED, &[word("sinds"), word("de"), node(DPOINT)], |v, c| after_article(v, c, en::b_since)),
+    rr("moded_since_het", MODED, &[word("sinds"), word("het"), node(DPOINT)], |v, c| after_article(v, c, en::b_since)),
+    rr("moded_from_de", MODED, &[word("vanaf"), word("de"), node(DPOINT)], |v, c| after_article(v, c, en::b_since)),
+    rr("moded_from_het", MODED, &[word("vanaf"), word("het"), node(DPOINT)], |v, c| after_article(v, c, en::b_since)),
+    rr("moded_after_de", MODED, &[word("na"), word("de"), node(DPOINT)], |v, c| after_article(v, c, en::b_after)),
+    rr("moded_after_het", MODED, &[word("na"), word("het"), node(DPOINT)], |v, c| after_article(v, c, en::b_after)),
+    rr("moded_until_de", MODED, &[word("tot"), word("de"), node(DPOINT)], |v, c| after_article(v, c, en::b_before)),
+    rr("moded_until_het", MODED, &[word("tot"), word("het"), node(DPOINT)], |v, c| after_article(v, c, en::b_before)),
     rr("moded_from_hour", MODED, &[word("vanaf"), node(BARE)], b_from_hour),
     rr("moded_from", MODED, &[word("vanaf"), node(DPOINT)], en::b_since),
     rr("moded_as_early_as", MODED, &[word("zo"), word("vroeg"), word("als"), node(DPOINT)], en::b_since),
@@ -378,6 +411,12 @@ pub(super) static RULES: &[Rule] = &[
     ),
     rr("moded_more_after", MODED, &[word("meer"), word("dan"), node(DUR), word("na"), node(DPOINT)], en::b_more_after),
     rr(
+        "range_less_before",
+        RANGE,
+        &[word("minder"), word("dan"), node(DUR), word("voor"), node(DPOINT)],
+        en::b_less_before,
+    ),
+    rr(
         "moded_no_less_after",
         MODED,
         &[word("niet"), word("minder"), word("dan"), node(DUR), word("na"), node(DPOINT)],
@@ -387,6 +426,26 @@ pub(super) static RULES: &[Rule] = &[
         "range_less_after",
         RANGE,
         &[word("minder"), word("dan"), node(DUR), word("na"), node(DPOINT)],
+        en::b_less_after,
+    ),
+    // `vanaf` moves a point as `na` does, so a comparison before it
+    // bounds the moved point too: `meer dan 3 uur vanaf vandaag`.
+    rr(
+        "moded_more_from",
+        MODED,
+        &[word("meer"), word("dan"), node(DUR), word("vanaf"), node(DPOINT)],
+        en::b_more_after,
+    ),
+    rr(
+        "moded_no_less_from",
+        MODED,
+        &[word("niet"), word("minder"), word("dan"), node(DUR), word("vanaf"), node(DPOINT)],
+        en::b_no_less_after,
+    ),
+    rr(
+        "range_less_from",
+        RANGE,
+        &[word("minder"), word("dan"), node(DUR), word("vanaf"), node(DPOINT)],
         en::b_less_after,
     ),
     // Portions.

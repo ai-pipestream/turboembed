@@ -395,6 +395,9 @@ mod tests {
             GoogleOAuth::with_endpoints("test-client", None, "https://accounts.example/auth", GOOGLE_TOKEN_ENDPOINT)
                 .unwrap();
         let config = oauth.agent.config();
+        assert!(
+            matches!(config.accept_encoding(), ureq::config::AutoHeaderValue::Provided(v) if v.as_str() == "identity")
+        );
         assert_eq!(config.timeouts().resolve, Some(CONNECT_TIMEOUT));
         assert_eq!(config.timeouts().connect, Some(CONNECT_TIMEOUT));
         assert_eq!(config.timeout_per_read(), Some(READ_TIMEOUT));

@@ -229,8 +229,31 @@ fn counted(c: &Ctx<'_>, lower: &Value, upper: &Value, unit: &Value, point: Point
     // days even when its fraction comes to hours (`1.5 to 3 days`).
     let clock_unit = unit_of(unit)?.0.is_clock();
     let at = |shift: Duration| {
-        if clock_unit { super::moved_point(point, &shift, &shift) } else { Some(Point { shift, ..point }) }
+        if clock_unit { super::modifiers::moved_point(point, &shift) } else { Some(Point { shift, ..point }) }
     };
     let (start, end) = (at(start)?, at(end)?);
     emit(c, TimeValue::range(Range::Between { start, start_edge: Edge::Start, end, end_edge: Edge::Start }))
+}
+
+/// The lexeme after the cue word at `at`, past a hyphen when one follows
+/// it and past any invisible separator lexemes (U+200B, U+2060, U+FEFF),
+/// which join a negation to its relation word like the hyphen does. The
+/// rule's item takes only a hyphen glued to the cue word or a separator;
+/// the word after a hyphen must be glued to it too, so `later- than` is
+/// no cue.
+pub(super) fn past_cue_hyphen(c: &Ctx<'_>, at: usize) -> Option<usize> {
+    let mut i = at + 1;
+    while c
+        .lexed
+        .lexemes
+        .get(i)
+        .is_some_and(|l| crate::engine::lexer::invisible_separator(c.text, l.start, l.end, l.kind))
+    {
+        i += 1;
+    }
+    if !c.is_punct(i, '-') {
+        return Some(i);
+    }
+    // A separator before the hyphen leaves it touching the separator, not the cue.
+    (i == at + 1 && c.lexeme(i + 1).glued).then_some(i + 1)
 }
