@@ -868,6 +868,21 @@ In what a release holds:
   search projection, and `Serve::sink_search_projection` is now a
   `SinkSearch` (docs/grpc-analysis.md, docs/quality-consumers.md)
   (#3690).
+- The server serves the workbench page itself:
+  `--workbench-listen ADDR:PORT` (`TURBO_KSERVE_WORKBENCH_LISTEN`)
+  opens a second port with the page and the Connect bridge of
+  `turbo-kserve-demo`, run in the server process and calling the
+  server's own gRPC listener as any client does. With it come
+  `--workbench-allow`, `--workbench-token-file`, `--workbench-user` and
+  `--workbench-server-tls-ca`, `-cert`, `-key` and `-name`, each with a
+  `TURBO_KSERVE_WORKBENCH_*` variable, and `TURBO_KSERVE_WORKBENCH_TOKEN`.
+  Off unless the flag is given. It is the server's cargo feature
+  `workbench`, on in the default build, which grows the stripped Linux
+  x86-64 binary from 45.0 MB to 47.8 MB; a build without the feature and
+  the light build refuse the flags and variables by name. The page and
+  bridge moved from the `turbo-kserve-demo` crate to the new library
+  crate `turbo-web`; `turbo-kserve-demo` is unchanged for its users
+  (docs/demo.md, In the server) (#4470).
 
 ### Changed
 
