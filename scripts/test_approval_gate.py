@@ -301,12 +301,36 @@ class RuleTests(unittest.TestCase):
             res = check(comments=comments)
             self.assertEqual((res["approved"], res["blocks"]), (False, [blocker]), (blocker, sibling))
 
+    def test_a_number_that_is_part_of_the_name_makes_another_instance(self):
+        # Only the pull request's own number and commit ids are left out
+        # of a name. `krick-1` is not `krick`, and a name that cannot add
+        # a PASS (`fable-2`) cannot take a BLOCK away either.
+        for blocker, sibling in [
+            ("krick", "krick-1"),
+            ("krick fable", "krick-1 fable"),
+            ("muse", "muse-2"),
+            ("grok", "grok-2"),
+            ("fable", "fable-2"),
+            ("kimi-100-first", "kimi-100-first-2"),
+            ("kimi-100-first", "kimi-4069-first"),
+        ]:
+            comments = [
+                verdict(blocker, "BLOCK", cid=1),
+                verdict(sibling, at="2026-12-14T10:05:00Z", cid=2),
+                verdict("antigravity", at="2026-12-14T10:06:00Z", cid=3),
+                verdict("argon", at="2026-12-14T10:07:00Z", cid=4),
+            ]
+            res = check(comments=comments)
+            self.assertEqual((res["approved"], res["blocks"]), (False, [blocker]), (blocker, sibling))
+
     def test_the_same_reviewer_withdraws_its_block_with_a_pass(self):
         for blocker, later in [
             ("grok-4.7", "grok-4.7"),
             ("Krick Fable", "krick fable"),
             ("kimi-100-first-bbbbbbbb", "kimi-100-first-aaaaaaaa"),
             ("kimi-first-100", "kimi-100-first"),
+            ("krick-1", "Krick-1"),
+            ("grok-2", "grok-2-aaaaaaaa"),
         ]:
             comments = [
                 verdict(blocker, "BLOCK", cid=1),
@@ -464,6 +488,12 @@ class OwnCommitTests(unittest.TestCase):
             f"Merged main and pushed one fix commit `{short}`.",
             f"Fixed in {short}.",
             f"Fix commit: {short}",
+            f"Fixed in: {short}.",
+            f"Fixed in:{short}",
+            f"Fixed in: `{short}`.",
+            f"Fixed in`{short}`.",
+            f"Fix commit:{short}",
+            f"Fix pushed: {short}",
             f"The first finding stands. Also force-pushed {short}.",
         ]:
             res = self.passes_with(sentence)
@@ -480,6 +510,8 @@ class OwnCommitTests(unittest.TestCase):
             f"The earlier finding is fixed in {short}.",
             f"Head `{short}` was pushed at 03:42Z.",
             f"I reviewed what antigravity pushed as {short}.",
+            f"Fixed indexed search is what {short} adds.",
+            f"The earlier finding is fixed in: {short}.",
         ]:
             res = self.passes_with(sentence)
             self.assertTrue(res["approved"], sentence)

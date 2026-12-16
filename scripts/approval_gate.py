@@ -73,7 +73,7 @@ QUEUE_REF_RE = re.compile(r"gh-readonly-queue/[^/]+/pr-(\d+)-[0-9a-f]+$")
 
 # "pushed <sha>", "Fixed in <sha>", "Fix commit: <sha>": a claim to have made a commit.
 PUSH_RE = re.compile(r"(?i)\b(?:(?:force[- ])?pushed|committed)\b([^\n]{0,80})")
-FIX_RE = re.compile(r"(?i)\b(?:fix(?:ed)?\s+in|fix(?:ed)?\s+commit:?|fix\s+pushed:?)(?=[\s\x60])([^\n]{0,80})")
+FIX_RE = re.compile(r"(?i)\b(?:fix(?:ed)?\s+in|fix(?:ed)?\s+commit|fix\s+pushed)(?=[\s\x60:])([^\n]{0,80})")
 ANY_SHA_RE = re.compile(r"(?i)(?<![0-9a-f])([0-9a-f]{7,40})(?![0-9a-f])")
 WORD_RE = re.compile(r"[a-z][a-z'.-]*")
 FIRST_PERSON = frozenset({"i", "we", "i've", "we've", "i'd", "we'd", "i'm", "we're"})
@@ -201,12 +201,14 @@ def reviewer_key(name: str) -> str:
     return n
 
 
-def instance_key(name: str) -> str:
-    """The one instance a signed name stands for. Pull request numbers and
-    commit ids in a name change from head to head, so they are left out:
-    kimi-4069-first-af2ed1b9 is kimi-first."""
+def instance_key(name: str, pr_number: int | None = None) -> str:
+    """The one instance a signed name stands for. The pull request's own
+    number and commit ids in a name change from head to head, so they are
+    left out: on #4069, kimi-4069-first-af2ed1b9 is kimi-first. Any other
+    number is part of the name: krick-1 is not krick, muse-2 is not muse."""
     n = " ".join(name.strip().lower().split())
-    tokens = [t for t in re.split(r"[\s_-]+", n) if t and not re.fullmatch(r"\d+|[0-9a-f]{7,40}", t)]
+    own = None if pr_number is None else str(pr_number)
+    tokens = [t for t in re.split(r"[\s_-]+", n) if t and t != own and not re.fullmatch(r"[0-9a-f]{7,40}", t)]
     return "-".join(tokens) or n
 
 
@@ -476,7 +478,7 @@ def analyze(n: int, head: str | None = None, git: Git | None = None) -> dict:
             if not ok:
                 not_carried[f"{raw} {kind} at {sha[:9]}"] = why
                 continue
-        latest[instance_key(raw)] = (kind, raw, sha)
+        latest[instance_key(raw, n)] = (kind, raw, sha)
 
     blocks, carried = [], []
     # One PASS for each agent, however many of its instances passed.
