@@ -194,4 +194,7 @@ impl UnitWords for Words {
     const WORDS: &'static [Word] = WORDS;
     const TIMES: &'static [(&'static str, Per)] = TIMES;
     const COUNTRIES: &'static [(&'static str, Generic, &'static str)] = COUNTRIES;
+    const DOLLAR_LETTERS: &'static [&'static str] = &["c", "hk", "us"];
+    const SPACED_DOLLAR: bool = true;
+    const OF: &'static str = "di";
 }
