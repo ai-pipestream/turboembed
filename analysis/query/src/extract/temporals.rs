@@ -337,6 +337,21 @@ fn other_year_to_date(src: &str, filter: &QueryFilter) -> bool {
         && is(before.next(), PICKS)
 }
 
+/// Drops every candidate that overlaps an inverted day pair in the whole
+/// query (`between the 31st and the 2nd of next month`, `del 31 al 2 de
+/// julio de 2026`). The resolver refuses the complete pair, but a
+/// query window can start inside it, or another language can read a
+/// portion of it.
+fn drop_on_inverted_day_pairs(doc: &Document, candidates: &mut Vec<(u8, QueryFilter)>) {
+    if candidates.is_empty() {
+        return;
+    }
+    let mut pairs: Vec<(u32, u32)> = Vec::new();
+    let mut lexed = turbo_grammar::engine::Lexed::default();
+    turbo_grammar::inverted_day_pairs(doc.source(), &mut lexed, |start, end| pairs.push((start as u32, end as u32)));
+    candidates.retain(|(_, f)| !pairs.iter().any(|&(start, end)| f.span.start < end && start < f.span.end));
+}
+
 fn strict_window(t: &TemporalFilter) -> bool {
     if t.kind == TimeKind::DateRange && t.modifier.relation == Relation::Less {
         return true;
@@ -352,21 +367,6 @@ fn strict_window(t: &TemporalFilter) -> bool {
 fn negatable(t: &TemporalFilter) -> Option<QueryComparisonOp> {
     let op = existing_temporal_op(t)?;
     (t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some() || op == QueryComparisonOp::Range).then_some(op)
-}
-
-/// Drops every candidate that overlaps an inverted day pair in the whole
-/// query (`between the 31st and the 2nd of next month`, `del 31 al 2 de
-/// julio de 2026`). Each grammar's keep refuses a reading that touches a
-/// pair it sees, but a query window can start inside the pair, and a
-/// grammar of another language reads what the pair's own skips.
-fn drop_on_inverted_day_pairs(doc: &Document, candidates: &mut Vec<(u8, QueryFilter)>) {
-    if candidates.is_empty() {
-        return;
-    }
-    let mut pairs: Vec<(u32, u32)> = Vec::new();
-    let mut lexed = turbo_grammar::engine::Lexed::default();
-    turbo_grammar::inverted_day_pairs(doc.source(), &mut lexed, |start, end| pairs.push((start as u32, end as u32)));
-    candidates.retain(|(_, f)| !pairs.iter().any(|&(start, end)| f.span.start < end && start < f.span.end));
 }
 
 fn negate_one_sided_bounds(doc: &Document, filters: &mut [QueryFilter]) {

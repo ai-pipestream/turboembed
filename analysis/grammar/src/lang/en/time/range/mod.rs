@@ -30,9 +30,6 @@ pub(in crate::lang) use bounds::{
 
 mod inverted;
 pub(in crate::lang) use inverted::{ClockLang, backwards_before_clock};
-pub use inverted::inverted_day_pairs;
-pub(in crate::lang) use inverted::{DUTCH as DUTCH_DAY_PAIRS, ENGLISH as ENGLISH_DAY_PAIRS};
-pub(in crate::lang) use inverted::{SPANISH as SPANISH_DAY_PAIRS, touches_inverted_days};
 
 mod clocks;
 use clocks::b_clock_working_dur;
@@ -40,6 +37,9 @@ pub(in crate::lang) use clocks::{
     b_date_trange, b_for_from_clock, b_from_clock_for, b_lrange, b_trange, b_trange_date, clock_length, clock_range,
     clocks, day_and_part, stands,
 };
+
+mod query_pairs;
+pub use query_pairs::inverted_day_pairs;
 
 mod for_length;
 pub(in crate::lang) use for_length::{b_for, has_no_exact_length, moves_only_a_tail};
