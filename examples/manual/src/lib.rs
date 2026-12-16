@@ -61,6 +61,16 @@ impl Settings {
         self.pairs.iter().filter(|(k, _)| k == key).map(|(_, value)| value.as_str()).collect()
     }
 
+    /// Refuses a setting that is not one of `keys`, the block's settings
+    /// as `manual/blocks.md` lists them, or `server`. A mistyped key is
+    /// then a refusal that names it, not a run on what is left.
+    pub fn only(&self, keys: &[&str]) -> Result<(), String> {
+        let known = |key: &str| key == "server" || keys.contains(&key);
+        let Some((key, _)) = self.pairs.iter().find(|(key, _)| !known(key)) else { return Ok(()) };
+        let takes: Vec<String> = keys.iter().chain(&["server"]).map(|key| format!("--{key}")).collect();
+        Err(format!("--{key} is not a setting of this block: it takes {}", takes.join(", ")))
+    }
+
     /// The server's address: `--server`, or where the lessons start it.
     pub fn server(&self) -> String {
         self.one("server").unwrap_or(SERVER).to_owned()
@@ -126,6 +136,20 @@ mod tests {
     fn the_server_is_the_lessons_unless_named() {
         assert_eq!(parsed(&[]).unwrap().server(), "http://127.0.0.1:8081");
         assert_eq!(parsed(&["--server", "http://[::1]:9"]).unwrap().server(), "http://[::1]:9");
+    }
+
+    #[test]
+    fn a_setting_the_block_does_not_have_is_refused_by_name() {
+        let block = ["model", "text"];
+        assert_eq!(
+            parsed(&["--text", "a", "--model", "m", "--server", "http://x", "--text", "b"]).unwrap().only(&block),
+            Ok(())
+        );
+        assert_eq!(parsed(&[]).unwrap().only(&block), Ok(()));
+        let said = "is not a setting of this block: it takes --model, --text, --server";
+        assert_eq!(parsed(&["--text", "a", "--modle", "m"]).unwrap().only(&block), Err(format!("--modle {said}")));
+        assert_eq!(parsed(&["--texts", "a"]).unwrap().only(&block), Err(format!("--texts {said}")));
+        assert_eq!(parsed(&["--Text", "a"]).unwrap().only(&block), Err(format!("--Text {said}")));
     }
 
     #[test]

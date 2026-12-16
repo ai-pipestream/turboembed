@@ -4,8 +4,11 @@
 
 use turbo_client::proto::grpc_inference_service_client::GrpcInferenceServiceClient;
 use turbo_client::proto::model_infer_request::InferInputTensor;
-use turbo_client::proto::{InferTensorContents, ModelInferRequest};
+use turbo_client::proto::{InferTensorContents, ModelInferRequest, ModelInferResponse};
 use turbo_manual_examples::{Answer, Settings, finish, first_served};
+
+/// The block's settings, as `manual/blocks.md` lists them.
+pub const SETTINGS: [&str; 2] = ["model", "text"];
 
 #[tokio::main]
 async fn main() {
@@ -13,6 +16,9 @@ async fn main() {
 }
 
 pub async fn run(settings: &Settings) -> Answer {
+    // A setting the block does not have is a slip of the hand, not a
+    // run without it.
+    settings.only(&SETTINGS)?;
     let server = settings.server();
     let texts = settings.all("text");
     // The model the block names, or the first embedding model served.
@@ -39,16 +45,7 @@ pub async fn run(settings: &Settings) -> Answer {
     let mut client = GrpcInferenceServiceClient::connect(server).await?;
     let answer = client.model_infer(request).await?.into_inner();
 
-    // One output, `vectors`, of shape [texts, width]. Its numbers come as
-    // raw little-endian bytes, or as a list of floats.
-    let output = answer.outputs.first().ok_or("the answer holds no output")?;
-    let width = *output.shape.get(1).ok_or("the output is not a matrix")? as usize;
-    let numbers: Vec<f32> = match answer.raw_output_contents.first() {
-        Some(raw) if !raw.is_empty() => {
-            raw.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect()
-        }
-        _ => output.contents.as_ref().map(|contents| contents.fp32_contents.clone()).unwrap_or_default(),
-    };
+    let (width, numbers) = numbers(&answer)?;
     let vectors: Vec<&[f32]> = numbers.chunks(width.max(1)).collect();
 
     let many = if vectors.len() == 1 { "vector" } else { "vectors" };
@@ -61,10 +58,33 @@ pub async fn run(settings: &Settings) -> Answer {
     Ok(out)
 }
 
+/// The width of the answer's vectors, and their numbers in one row.
+/// The answer has one output, `vectors`, of shape [texts, width]. Its
+/// numbers come as raw little-endian bytes, or as a list of floats.
+/// This program reads four-byte floats, `FP32`, and refuses another
+/// datatype where it would misread it.
+pub fn numbers(answer: &ModelInferResponse) -> Result<(usize, Vec<f32>), String> {
+    let output = answer.outputs.first().ok_or("the answer holds no output")?;
+    if output.datatype != "FP32" {
+        return Err(format!("the answer's numbers are {}, and this program reads FP32", output.datatype));
+    }
+    let width = *output.shape.get(1).ok_or("the output is not a matrix")? as usize;
+    let numbers = match answer.raw_output_contents.first() {
+        Some(raw) if !raw.is_empty() => {
+            raw.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect()
+        }
+        _ => output.contents.as_ref().map(|contents| contents.fp32_contents.clone()).unwrap_or_default(),
+    };
+    Ok((width, numbers))
+}
+
 /// The cosine of the angle between two vectors: 1 when they point the
-/// same way, 0 when they are unrelated.
+/// same way, 0 when they are unrelated. A vector of zeros, which a
+/// model may answer for a text with nothing in it to embed, points
+/// nowhere: its cosine with any vector is 0, as on the lesson's page.
 pub fn cosine(a: &[f32], b: &[f32]) -> f32 {
     let dot: f32 = a.iter().zip(b).map(|(x, y)| x * y).sum();
     let length = |v: &[f32]| v.iter().map(|x| x * x).sum::<f32>().sqrt();
-    dot / (length(a) * length(b))
+    let lengths = length(a) * length(b);
+    if lengths == 0.0 { 0.0 } else { dot / lengths }
 }

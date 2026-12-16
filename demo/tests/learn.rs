@@ -28,10 +28,17 @@ async fn get(d: &Demo, path: &str) -> Page {
     let (status, kind) = (r.status, r.header("content-type").unwrap_or("").to_owned());
     assert_eq!(r.header("cache-control"), Some("no-cache"), "{path}");
     assert_eq!(r.header("x-content-type-options"), Some("nosniff"), "{path}");
+    // Every page, the ones for no lesson and for a broken manual too,
+    // runs its own listener's script and no other.
+    if kind == HTML {
+        assert_eq!(r.header("content-security-policy"), Some(PAGE_POLICY), "{path}");
+    }
     Page { status, kind, text: String::from_utf8(r.all().await).unwrap() }
 }
 
 const HTML: &str = "text/html; charset=utf-8";
+const PAGE_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; \
+                           connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 #[tokio::test]
 async fn the_index_lists_the_lessons_in_summary_order() {

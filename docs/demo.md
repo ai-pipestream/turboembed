@@ -517,6 +517,11 @@ page's files need none, and no server behind the demo; the gate's Host
 rule covers them. An address that is no lesson answers 404 with a link
 to the index. Any other method answers 405.
 
+Every page is sent with a content security policy. It runs the script
+this listener serves and no other, takes its stylesheet and images
+from here, calls only this listener, and cannot be framed by another
+site. A script written into a page would not run.
+
 The lessons are the ones the binary was built with (`turbo-manual`
 compiles `manual/` in), rendered once when the listener starts. To
 write a lesson, name the folder instead:
@@ -530,8 +535,9 @@ The folder is then read and rendered again for every request, so you
 save a file and reload the page. A lesson that does not render answers
 500 on every page of the manual with each problem as
 `file:line: what is wrong`, the lines `turbo-manual check` prints; fix
-it and reload, with no restart. A folder with no `SUMMARY.md` stops the
-demo, or the server, at startup.
+it and reload, with no restart. A symbolic link under the folder is
+such a problem: the pages show only the folder's own files. A folder
+with no `SUMMARY.md` stops the demo, or the server, at startup.
 
 A lesson page ends with the page's own script, `app.js`, the one the
 tabs run. On a lesson it leaves the tabs alone and brings the lesson's
@@ -955,7 +961,8 @@ the server's prost types. Nothing is mocked.
 - `demo/tests/learn.rs`: the Learn area with no server behind the
   demo: the index in `SUMMARY.md` order, a lesson's prose and its live
   block's fallback in the page as served, the one script a lesson
-  names, the stylesheet, 404 and 405, no token asked, the Host rule;
+  names, the policy every page is sent with, the stylesheet, 404 and
+  405, no token asked, the Host rule;
   and a manual folder read again on each request, with a broken lesson
   reported by file and line and a folder that is no manual refused at
   startup.
@@ -1144,7 +1151,8 @@ Ctrl+Enter runs from the box. Under the fields is the block's Rust
 program as `manual/examples/` has it, with a command that names the
 reader's texts and model. Stop ends a call held open and the block
 runs again. With scripts off the lesson shows its block's fallback,
-and the program in a closed section under it.
+and the program in a closed section under it. A script written into
+a lesson page as it is served does not run.
 A folder of lessons of the test's own (`--manual-dir`) has a lesson
 the server cannot run: each need that is not met says why, a profile
 whose model is not loaded among them, a step the server runs with no
