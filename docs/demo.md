@@ -498,9 +498,13 @@ and `TURBO_KSERVE_WORKBENCH_*` variables by name.
 
 ## The Learn area
 
-Beside the tabs the listener serves the manual: the lessons under
-`manual/` as pages (docs/manual.md). The workbench's header links them,
-and each lesson page links back.
+Choose **Learn** in the workbench header, then **Your first call**.
+You'll compare two sentences, change one and see how the score changes.
+Use **Workbench** at the top of any lesson to return to the tabs.
+
+You can read the lessons without signing in. Running an example uses
+the same server and permissions as the rest of the workbench. If you
+maintain the manual, see [Writing lessons](manual.md).
 
 | Address | Answer |
 |---|---|
@@ -509,13 +513,10 @@ and each lesson page links back.
 | `GET /learn/figures/<file>` | An image a lesson shows. |
 | `GET /learn/manual.css` | The pages' stylesheet. |
 
-The pages are rendered on the server by `turbo-manual` and read with no
-script: a live block shows what it would run, and its fallback. They
-are static GETs like the page's own files. Nothing here is JSON, and no
-route lists lessons for a script to draw. They need no token, as the
-page's files need none, and no server behind the demo; the gate's Host
-rule covers them. An address that is no lesson answers 404 with a link
-to the index. Any other method answers 405.
+The server renders each lesson as HTML. You can read the examples
+with JavaScript disabled or the gRPC server offline. The same Host
+check applies to lessons and other workbench pages. An unknown lesson
+returns 404 with a link to the index. Other methods return 405.
 
 The lessons are the ones the binary was built with (`turbo-manual`
 compiles `manual/` in), rendered once when the listener starts. To

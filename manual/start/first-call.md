@@ -1,69 +1,112 @@
 ---
 title: Your first call
-summary: Start the server, embed two sentences, and read what comes back.
+summary: Compare two sentences in the workbench, then change one and see what happens to the score.
 time: 10 min
 needs: task embed
 ---
 
 # Your first call
 
-TurboEmbed is a server you talk to over gRPC. You send it text, and it
-sends back numbers that stand for what the text means. This lesson
-makes that round trip once, with two sentences, so that every later
-lesson has something to build on.
+Would a search for a cat on a mat also find a kitten on a rug?
+Let's see how closely an embedding model connects those two ideas.
 
-By the end you will have:
+An **embedding** is a list of numbers, also called a **vector**, that
+represents a piece of text. TurboEmbed gives you one vector per sentence
+in this example. The workbench compares the vectors for you.
 
-1. started `turbo-kserve` with one small model,
-2. sent it two sentences in a single call, and
-3. read the two vectors it returned.
+## Compare two sentences
 
-## The pieces
+If you already have a workbench with an embedding model loaded, all you
+need is a browser. Otherwise, [start a local workbench](#start-a-local-workbench)
+and come back here.
 
-| Piece | What it is | Where it comes from |
+Open **Workbench** and choose **Embed**. Replace the sample texts with
+the two sentences below, one per line. Leave out the `text:` labels.
+Under **Models**, select `potion-base-8M` if it's available, or use
+another embedding model. Click **Embed** and find **Cosine similarity**.
+
+```turbo run embed
+text: The cat sat on the mat.
+text: A kitten rested on the rug.
+caption: Compare the cat sentence with the kitten sentence in the first row, second column.
+```
+
+## Read the scores
+
+With `potion-base-8M`, you should see a table like this. Other models
+can give different scores.
+
+| Sentence | 1. Cat | 2. Kitten |
 |---|---|---|
-| A bundle | One model in the form the server loads: weights, tokenizer and a manifest | You build it once with `turbo-bundle` |
-| `turbo-kserve` | The gRPC server | `cargo build --release -p turbo-kserve` |
-| `ModelInfer` | The call that turns text into vectors | The KServe v2 Open Inference Protocol |
-| A client | Anything that speaks gRPC | Here `grpcurl`, later your own code |
+| 1. Cat | 1.000 | 0.400 |
+| 2. Kitten | 0.400 | 1.000 |
 
-The server does not download models while it runs. A bundle is a folder
-on disk, and the server serves the bundles it is started with.
+Each cell shows **cosine similarity**, a measure of how closely two
+vectors point in the same direction. A score of 1 means they point the
+same way. A score near 0 means they point roughly at right angles.
 
-## Start the server
+Read across the first row. The first score is 1 because you're comparing
+the cat sentence with itself. That's why you see 1 down the diagonal.
+The next score compares the cat with the kitten. You see 0.400 twice
+because switching the order of the sentences gives the same score.
 
-Build a small static embedding model and serve it on the CPU. Run these
-from the root of the repository:
+Is 0.400 a good match? It's easier to tell if you have something to
+compare it with. Keep the first sentence and replace the second with
+`Interest rates rose again in March.` Click **Embed** again.
+
+With the same model, the score drops to about -0.03. Both original
+sentences describe a cat resting on something. The new sentence changes
+the subject. The model puts the two cat sentences closer together, even
+though they use different words for the animal and the surface.
+
+Try a sentence of your own. Before you run it, predict which pair will
+score higher. What happens if you use the same sentence twice?
+
+## Start a local workbench
+
+Skip this section if you already have a workbench. To run yours locally,
+you'll need a checkout of the TurboEmbed repository, Rust with Cargo,
+and an internet connection for the initial downloads. This example
+runs on the CPU. The first build can take several minutes.
+
+From the repository root, download the [example model](../../docs/licences.md)
+and package it into a **bundle**, a folder containing the model weights,
+tokenizer and instructions for loading them. You only need to do this once.
 
 ```sh
 cargo run --release -p turbo-bundle -- make \
     minishlab/potion-base-8M upstream/potion-base-8M bundles/potion-base-8M
-cargo build --release -p turbo-kserve
-target/release/turbo-kserve --listen 127.0.0.1:8081 \
-    --model bundle=bundles/potion-base-8M,device=cpu,sessions=2
 ```
 
-The first command fetches the model and writes the bundle. The last one
-starts the server and keeps running. Leave it open and use a second
-terminal for the rest of the lesson.
+Start the server with the bundle and enable the workbench.
 
-> [!NOTE]
-> `potion-base-8M` is a static model: it has no transformer layers, so
-> it is small and runs on any CPU. That makes it a good model to learn
-> with. Its licence and where it comes from are described in
-> [docs/licences.md](../../docs/licences.md).
+```sh
+cargo run --release -p turbo-kserve -- --listen 127.0.0.1:8081 \
+    --model bundle=bundles/potion-base-8M,device=cpu,sessions=2 \
+    --workbench-listen 127.0.0.1:8080
+```
 
-## Make the call
+Wait for `turbo-kserve: ready` and leave the server running. Open `http://127.0.0.1:8080` in your browser
+and choose **Learn**, then **Your first call**. Port 8080 serves the
+workbench. Port 8081 accepts gRPC calls from programs.
 
-The server answers one method for embeddings. This is its whole
-declaration:
+## Optional: make the same call with gRPC
+
+To see the vectors behind the scores, install `grpcurl` and open a
+second terminal. These commands use the local server above.
+
+The workbench calls the same gRPC method you can use in your own
+program. For embeddings, that method is `ModelInfer`.
 
 ```proto source=server/proto/open_inference_grpc.proto item=GRPCInferenceService.ModelInfer
 rpc ModelInfer(ModelInferRequest) returns (ModelInferResponse) {}
 ```
 
-A request names a model and carries one input tensor, `texts`, with one
-entry per text. Send two sentences:
+The request names the model and puts both sentences in an array called
+`texts`. The protocol calls this array a **tensor**. Its shape is `[2]`
+because you're sending two sentences. The two long strings are the
+original sentences encoded in base64, the way protobuf represents bytes
+in the JSON input to `grpcurl`.
 
 ```sh
 grpcurl -plaintext -d '{"model_name": "potion-base-8M",
@@ -74,51 +117,17 @@ grpcurl -plaintext -d '{"model_name": "potion-base-8M",
     127.0.0.1:8081 inference.GRPCInferenceService/ModelInfer
 ```
 
-The two long strings are the sentences "The cat sat on the mat." and
-"A kitten rested on the rug." in base64. That is only how `grpcurl`
-writes bytes on a command line. On the wire the request is binary
-protobuf, and a client library sends the text as it is.
+Look for `vectors` in the response. Its shape is `[2, 256]`. Each of
+the two rows holds 256 numbers, one row per sentence in the order you
+sent them. `FP32` means each number is a 32-bit floating-point value.
+The workbench uses these rows to calculate the similarity scores you saw
+earlier.
 
-The same call, written as a live block, is two lines:
-
-```turbo run embed
-text: The cat sat on the mat.
-text: A kitten rested on the rug.
-caption: The two sentences share no words, and their vectors still point the same way.
-```
-
-## Read the answer
-
-The response holds one output tensor named `vectors`:
-
-| Field | Value here | What it tells you |
-|---|---|---|
-| `name` | `vectors` | The output you asked for by default |
-| `datatype` | `FP32` | Each number is a 32-bit float |
-| `shape` | `[2, 256]` | Two rows, one per sentence, each 256 numbers wide |
-
-Each row is the vector for one sentence, in the order you sent them.
-The numbers mean nothing one by one. What matters is the angle between
-two rows: sentences that mean similar things get vectors that point in
-similar directions, even when they share no words. Measuring that angle
-is the subject of the lesson on embeddings and similarity.
-
-## Things to try
-
-- Change the second sentence to something unrelated, such as "Interest
-  rates rose again in March.", and send the call again. The second row
-  changes and the first does not: each text is embedded on its own.
-- Send three texts. Set `shape` to `[3]` and add a third entry. The
-  answer has three rows.
-- Ask the server what it serves:
-  `grpcurl -plaintext 127.0.0.1:8081 list` prints every service, and
-  `inference.GRPCInferenceService/ModelMetadata` describes one model.
+To explore the available services, run
+`grpcurl -plaintext 127.0.0.1:8081 list`.
 
 ## Where to go next
 
-- [docs/kserve.md](../../docs/kserve.md) describes every input, output
-  and parameter of `ModelInfer`.
-- [docs/grpc-quickstart.md](../../docs/grpc-quickstart.md) makes the
-  first document analysis calls against the same server.
-- [docs/bundle.md](../../docs/bundle.md) explains what is inside a
-  bundle.
+- [Explore the inputs and outputs of ModelInfer](../../docs/kserve.md).
+- [Analyze a document with gRPC](../../docs/grpc-quickstart.md).
+- [Look inside a model bundle](../../docs/bundle.md).
