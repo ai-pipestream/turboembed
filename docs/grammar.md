@@ -481,7 +481,9 @@ where they choose a reading:
   reads the half as half of its unit, as the decimal (5.5
   dollars) does. A half after an amount that is no whole count of the
   unit right before it (`3.5 dollars and a half`, `5 million dollars and
-  a half`) or after a rate is refused, and the phrase stays free text.
+  a half`) or after a rate is refused, and the phrase stays free text. A
+  half that is another unit's (`5 dollars and a half liter`) leaves the
+  money as it is.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
