@@ -927,9 +927,9 @@ In what a release holds:
   shows the program under its block with the command that runs it,
   such as `cargo run -p turbo-manual-examples --example embed --
   --text '...'`, and in the workbench the command names the texts and
-  the model the reader has set. `turbo-manual check` refuses a run
-  block with no program (docs/manual.md, A run block's program)
-  (#4507).
+  the model the reader has set. A program refuses a setting its block
+  does not have, and `turbo-manual check` refuses a run block with no
+  program (docs/manual.md, A run block's program) (#4507).
 - `Capabilities` lists what the machine holds:
   `CapabilitiesResponse.devices` (field 8, `DetectedDevice`) is every
   device the runtime found, loaded on or not, with its backend, ordinal,

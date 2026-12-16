@@ -230,9 +230,10 @@ cargo run -p turbo-manual-examples --example embed -- --text 'The cat sat on the
 ```
 
 Each `key: value` line of the block is one `--key 'value'`, in the
-block's order, quoted so that a shell passes the value on unchanged
-whatever it holds. `caption` and `image` describe the block and are
-not passed.
+block's order, quoted so that a POSIX shell (sh, bash, zsh) passes
+the value on unchanged whatever it holds, and the page says which
+shells the line is for. Another shell needs its own quoting.
+`caption` and `image` describe the block and are not passed.
 
 ## What a live block does in the workbench
 
@@ -324,10 +325,17 @@ text. `manual/examples/embed.rs` is the one to start from.
 | `pub async fn run(settings: &Settings) -> Answer` | The call. It returns the text the program prints, so a test can read it |
 | `main` | `finish(run(&Settings::from_args()).await)`: prints the text, or every cause of a failure with exit status 1 |
 | `Settings` | The block's settings from the command line: `--key value` for each, and `--server URL` for a server that is not at `http://127.0.0.1:8081` |
+| `pub const SETTINGS` and `settings.only(&SETTINGS)?` | The block's settings as `manual/blocks.md` lists them. The program refuses any other by name before it calls, so a mistyped `--modle` is not a run on the first model served |
 | `[[example]]` in `examples/manual/Cargo.toml` | The target `cargo run --example NAME` finds, with its `path` to the program |
 
+A program reads an answer the way its page does. Where the page
+draws 0 for a vector of zeros, the program prints 0 and not `NaN`, and
+it refuses a datatype it does not read where the bytes would otherwise
+be misread.
+
 A new program also gets its name in `RUN` in
-`examples/manual/tests/blocks.rs` and a test there that starts a server
+`examples/manual/tests/blocks.rs`, its `SETTINGS` in the test there
+that holds them to `manual/blocks.md`, and a test that starts a server
 in the process, calls `run`, and holds what it prints against the same
 answer fetched another way.
 

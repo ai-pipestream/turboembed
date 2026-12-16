@@ -291,7 +291,9 @@ pub(crate) fn write(block: &LiveBlock, source: &str, image: Option<&str>, exampl
         out.push_str("<details class=\"turbo-example\">\n<summary>The same call in Rust</summary>\n");
         out.push_str("<pre><code class=\"language-rust\">");
         escape(example, out);
-        out.push_str("</code></pre>\n<p>Run it with this block's settings: <code>");
+        out.push_str(
+            "</code></pre>\n<p>Run it with this block's settings, in a POSIX shell such as bash or zsh: <code>",
+        );
         escape(&command(block), out);
         out.push_str("</code></p>\n</details>\n");
     }

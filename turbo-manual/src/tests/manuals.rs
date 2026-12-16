@@ -296,7 +296,7 @@ fn a_run_block_shows_its_program_and_the_command_that_runs_it() {
     assert!(at("</code></pre>\n</div>\n") < example && example < at("<figcaption>"), "{html}");
     // The command gives each of the block's settings, in order, quoted for a shell; the caption is no setting of the call.
     at(
-        "<p>Run it with this block's settings: <code>cargo run -p turbo-manual-examples --example embed -- --text 'The cat'\\''s mat.' --text 'a &lt;b&gt; &amp; &quot;c&quot;'</code></p>\n</details>\n<figcaption>",
+        "<p>Run it with this block's settings, in a POSIX shell such as bash or zsh: <code>cargo run -p turbo-manual-examples --example embed -- --text 'The cat'\\''s mat.' --text 'a &lt;b&gt; &amp; &quot;c&quot;'</code></p>\n</details>\n<figcaption>",
     );
     assert!(!html.contains("--caption"), "{html}");
 }

@@ -27,12 +27,16 @@ potion-base-8M: 2 vectors of 256 numbers
 ```
 
 Each setting of the block is one `--key value`, and a setting that may
-repeat is given once per value. The programs call
+repeat is given once per value. The quotes are for a POSIX shell (sh,
+bash, zsh): another shell needs its own. The programs call
 `http://127.0.0.1:8081`, where the lessons start their server. Name
 another with `--server URL`.
 
 A program that fails prints why, with every cause, and exits with
-status 1. A line it cannot read as settings exits with status 2.
+status 1. A setting its block does not have is such a failure, named
+before any call is made: `--modle is not a setting of this block: it
+takes --model, --text, --server`. A line it cannot read as settings
+exits with status 2.
 
 ## What a program looks like
 
@@ -40,7 +44,10 @@ status 1. A line it cannot read as settings exits with status 2.
 whole of `run embed`: it builds a `ModelInferRequest` with the generated
 stubs from `turbo-client`, sends it, and prints the cosine between every
 pair of vectors. Nothing is wrapped: the request you read is the
-request that is sent.
+request that is sent. It reads the vectors as four-byte floats (`FP32`)
+and refuses an answer in another datatype. A text with nothing in it to
+embed may come back as zeros, and its cosine with any vector prints as
+0.000, as the lesson's page draws it.
 
 ## Tests
 
@@ -52,7 +59,8 @@ starts a `turbo-kserve` in the process with the repository's small test
 model, runs each program's call against it, and holds what the program
 prints against the same vectors fetched through the client library. It
 also holds the programs to `manual/blocks.md`: every run block has a
-program and a build target, and every program is some run block's. On
+program and a build target, every program is some run block's, and a
+program takes its block's settings and refuses any other. On
 Unix it hands a block's command to a real shell and checks that the
 program receives the block's settings unchanged.
 

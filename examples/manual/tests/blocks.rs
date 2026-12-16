@@ -86,6 +86,66 @@ fn the_cosine_embed_prints_does_not_grow_with_the_vectors() {
     near(embed::cosine(&[2.0, 0.0], &[5.0, 0.0]), 1.0);
     near(embed::cosine(&[1.0, 2.0], &[-2.0, -4.0]), -1.0);
     near(embed::cosine(&[3.0, 0.0], &[2.0, 2.0]), std::f32::consts::FRAC_1_SQRT_2);
+    // A text with nothing in it to embed comes back as zeros. The page
+    // draws 0 for it, and so does the program: never NaN.
+    near(embed::cosine(&[0.0, 0.0], &[2.0, 2.0]), 0.0);
+    near(embed::cosine(&[2.0, 2.0], &[0.0, 0.0]), 0.0);
+    near(embed::cosine(&[0.0, 0.0], &[0.0, 0.0]), 0.0);
+}
+
+/// The program reads four-byte floats. An answer in another datatype
+/// would be read as half as many vectors of wrong numbers.
+#[test]
+fn embed_reads_four_byte_floats_and_refuses_another_datatype() {
+    use turbo_client::proto::model_infer_response::InferOutputTensor;
+    use turbo_client::proto::{InferTensorContents, ModelInferResponse};
+    let vectors = [1.0f32, 2.0, 3.0, -4.5];
+    let output = |datatype: &str| InferOutputTensor {
+        name: "vectors".into(),
+        datatype: datatype.into(),
+        shape: vec![2, 2],
+        ..Default::default()
+    };
+    let raw: Vec<u8> = vectors.iter().flat_map(|x| x.to_le_bytes()).collect();
+    let answer = |datatype: &str| ModelInferResponse {
+        outputs: vec![output(datatype)],
+        raw_output_contents: vec![raw.clone().into()],
+        ..Default::default()
+    };
+    assert_eq!(embed::numbers(&answer("FP32")), Ok((2, vectors.to_vec())));
+    // The same numbers as a list of floats.
+    let listed = InferOutputTensor {
+        contents: Some(InferTensorContents { fp32_contents: vectors.to_vec(), ..Default::default() }),
+        ..output("FP32")
+    };
+    let answer_listed = ModelInferResponse { outputs: vec![listed], ..Default::default() };
+    assert_eq!(embed::numbers(&answer_listed), Ok((2, vectors.to_vec())));
+    for other in ["FP16", "BF16", "INT8", ""] {
+        let said = embed::numbers(&answer(other)).unwrap_err();
+        assert_eq!(said, format!("the answer's numbers are {other}, and this program reads FP32"));
+    }
+    assert_eq!(embed::numbers(&ModelInferResponse::default()).unwrap_err(), "the answer holds no output");
+}
+
+/// A mistyped setting must not be a run on the first served model, or
+/// a call with no text: the program refuses it before it calls.
+#[tokio::test]
+async fn an_example_refuses_a_setting_its_block_does_not_have() {
+    // No server is at this address, and none is asked.
+    let nowhere = ("server", "http://127.0.0.1:9");
+    for (key, value) in [("modle", "nobody"), ("texts", "one")] {
+        let why = embed::run(&Settings::of(&[nowhere, ("text", "cat"), (key, value)])).await.unwrap_err().to_string();
+        assert_eq!(why, format!("--{key} is not a setting of this block: it takes --model, --text, --server"));
+    }
+    // What each program takes is what `manual/blocks.md` lists for its block.
+    let manual = Manual::from_dir(&root().join("manual"), &Options::default()).unwrap();
+    let listed = |name: &str| {
+        let block = manual.registry.blocks.iter().find(|b| b.kind == BlockKind::Run && b.name == name).unwrap();
+        let mut names: Vec<&str> = block.settings.iter().map(|setting| setting.name.as_str()).collect();
+        names.sort_unstable();
+        names
+    };
+    assert_eq!(embed::SETTINGS.to_vec(), listed("embed"), "`run embed` in manual/blocks.md");
 }
 
 /// The command a lesson page shows under a block is typed into a shell,
@@ -103,7 +163,7 @@ fn a_shell_gives_the_example_the_settings_the_page_shows() {
     put("examples/embed.rs", "fn main() {}\n".into());
     let manual = Manual::load(&files, &Options::default()).unwrap();
     let html = &manual.lessons[0].html;
-    let shown = html.split_once("settings: <code>").and_then(|(_, rest)| rest.split_once("</code>")).unwrap().0;
+    let shown = html.split_once("or zsh: <code>").and_then(|(_, rest)| rest.split_once("</code>")).unwrap().0;
     let command = shown.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&");
     let start = format!("cargo run -p {} --example embed --", turbo_manual::EXAMPLES_PACKAGE);
     let arguments = command.strip_prefix(&start).unwrap_or_else(|| panic!("{command}"));
