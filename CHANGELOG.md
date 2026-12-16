@@ -880,6 +880,17 @@ In what a release holds:
   the encoder tuned with LoRA rank 16 (test LAS 0.9134, #4457), and
   `turbo-en-ewt-syntax-modernbert-base-1`, UPOS, XPOS, features, lemma
   and dependency heads over the frozen encoder (#4461).
+- `AnalyzeDocumentProgressive` step `turbo-tagger:xpos` (requirement
+  `head.xpos`) runs a bundle's second tag head, the one on layer
+  `turboembed:xpos` that holds a language's own tag set (the Penn tags
+  of the English syntax bundle), and writes its tags as the `xpos`
+  instance of `turbo:pos`, each `PosTagAnnotation.tagset` naming the
+  head. The default instance stays the universal head's.
+  `BundleCapabilities.head_steps` lists the step, last, for a bundle
+  with such a head, and `turbo-tagger:heads` and `annotate-v1` run it.
+  `FormatDocument` `conllu` writes the instance to column 5, which it
+  left `_` before. No message or field changes (docs/grpc-analysis.md,
+  Language-specific tags) (#4503).
 
 ### Changed
 

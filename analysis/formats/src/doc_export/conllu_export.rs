@@ -6,11 +6,12 @@ use std::io::Write;
 use turbo_analysis::{Document, Ix, IxRange, Key, Layer as _, Span};
 use turbo_analysis_layers::{
     Dependencies, Lemmas, MorphFeatures, PosTags, Sentences, Tokens, WordDependencies, WordLemmas, WordPosTags, Words,
+    XPOS_INSTANCE,
 };
 
 use super::{
-    DocumentFormatter, ExportOffsetMode, FormatExportError, OutputFormatDescriptor, get_bound_layer,
-    sanitize_single_line,
+    DocumentFormatter, ExportOffsetMode, FormatExportError, OutputFormatDescriptor, get_bound_instance,
+    get_bound_layer, sanitize_single_line,
 };
 use crate::conllu::words::escape_conllu_spaces;
 use crate::error::FormatError;
@@ -23,7 +24,9 @@ const REQUIRED_LAYERS: &[&str] = &["turbo:tokens"];
 /// `doc_id` is empty), `# text = <sanitized>`, multiword token `i-j` range
 /// lines when [`Words`] expands a surface token into multiple syntactic words,
 /// `FORM`, `LEMMA` (from [`WordLemmas`] or [`Lemmas`]), `UPOS` (from
-/// [`WordPosTags`] or [`PosTags`]), `FEATS` (from [`MorphFeatures<Words>`] or
+/// [`WordPosTags`] or [`PosTags`]), `XPOS` (from the [`XPOS_INSTANCE`]
+/// instance of the same two layers, a language's own tags beside the
+/// universal ones), `FEATS` (from [`MorphFeatures<Words>`] or
 /// [`MorphFeatures<Tokens>`]), `HEAD`/`DEPREL` (from [`WordDependencies`] or
 /// [`Dependencies<Tokens>`]), and `SpaceAfter=No` / `SpacesAfter=...` in `MISC`
 /// computed from source-projected token spans.
@@ -74,6 +77,13 @@ impl DocumentFormatter for ConlluFormatter {
         let word_pos =
             if has_explicit_words { get_bound_layer::<WordPosTags>(doc, word_key, Some(word_len))? } else { None };
         let tok_pos = get_bound_layer::<PosTags>(doc, tok_key, Some(tok_len))?;
+        // The language's own tags (#4477), anchored as the universal ones.
+        let word_xpos = if has_explicit_words {
+            get_bound_instance::<WordPosTags>(doc, XPOS_INSTANCE, word_key, Some(word_len))?
+        } else {
+            None
+        };
+        let tok_xpos = get_bound_instance::<PosTags>(doc, XPOS_INSTANCE, tok_key, Some(tok_len))?;
         let word_lemmas =
             if has_explicit_words { get_bound_layer::<WordLemmas>(doc, word_key, Some(word_len))? } else { None };
         let tok_lemmas = get_bound_layer::<Lemmas>(doc, tok_key, Some(tok_len))?;
@@ -205,6 +215,15 @@ impl DocumentFormatter for ConlluFormatter {
                     };
                     let upos = sanitize_conllu_field_or_underscore(upos_raw);
 
+                    let xpos_raw = if let Some(wp) = word_xpos {
+                        wp.tagset.label(wp.tags[cur])
+                    } else if !has_explicit_words && let Some(tp) = tok_xpos {
+                        tp.tagset.label(tp.tags[tok_idx])
+                    } else {
+                        "_"
+                    };
+                    let xpos = sanitize_conllu_field_or_underscore(xpos_raw);
+
                     let feat_raw = if let Some(wf) = word_feats {
                         wf.feats.get(cur)
                     } else if !has_explicit_words && let Some(tf) = tok_feats {
@@ -249,8 +268,10 @@ impl DocumentFormatter for ConlluFormatter {
                         "_".to_owned()
                     };
 
-                    let _ =
-                        writeln!(buf, "{id_1}\t{form}\t{lemma}\t{upos}\t_\t{feat}\t{head_s}\t{deprel}\t_\t{word_misc}");
+                    let _ = writeln!(
+                        buf,
+                        "{id_1}\t{form}\t{lemma}\t{upos}\t{xpos}\t{feat}\t{head_s}\t{deprel}\t_\t{word_misc}"
+                    );
                 }
 
                 w_idx = group_end;
