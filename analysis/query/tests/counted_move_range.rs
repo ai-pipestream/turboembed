@@ -160,6 +160,11 @@ fn a_counted_move_in_working_days_or_from_a_picked_day_is_one_range() {
         ("entre 3 y 5 días después de la próxima navidad", "2026-12-28", "2026-12-31"),
         ("de 3 a 5 días a partir de la próxima navidad", "2026-12-28", "2026-12-31"),
         ("de hoy a 9 días a partir de la próxima navidad", "2026-07-14", "2027-01-04"),
+        ("de 3 a 5 días después de la pasada navidad", "2025-12-28", "2025-12-31"),
+        ("de 3 a 5 días después de la última navidad", "2025-12-28", "2025-12-31"),
+        ("de 3 a 5 días después de próxima navidad", "2026-12-28", "2026-12-31"),
+        // A year said after the holiday names it, whatever the word before.
+        ("de 3 a 5 días después de la próxima navidad de 2027", "2027-12-28", "2027-12-31"),
         // The single move from a day to its moved day reads the same words.
         ("de hoy a 9 días hábiles a partir de hoy", "2026-07-14", "2026-07-28"),
         ("de hoy a 9 días laborables a partir de hoy", "2026-07-14", "2026-07-28"),
@@ -190,7 +195,9 @@ fn a_count_before_a_cue_with_no_day_stays_cut_from_it() {
             ("de 3 a 5 días después del próximo 20 de julio", &["5 días", "20 de julio"]),
             ("de 3 a 5 días después de este mes", &["5 días", "después de este mes"]),
             ("de 3 a 5 días después de la próxima semana", &["5 días", "después de la próxima semana"]),
-            ("de 3 a 5 días después de esta navidad", &["5 días", "después de esta navidad"]),
+            // `esta navidad` is no dated day in the grammar, so the cut stays.
+            ("de 3 a 5 días después de esta navidad", &["5 días", "navidad"]),
+            ("de 3 a 5 días después de esta nochebuena", &["5 días", "nochebuena"]),
             ("de 3 a 5 días después de 2026-13-45", &["5 días"]),
             ("de 3 a 5 días después de 2026-02-30", &["5 días"]),
             ("de 3 a 5 días después de 126-07-20", &["5 días"]),

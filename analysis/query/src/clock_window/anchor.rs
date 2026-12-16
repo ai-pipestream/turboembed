@@ -9,11 +9,23 @@ pub(super) fn is_es_holiday(lower: &str) -> bool {
     matches!(lower, "navidad" | "nochebuena" | "nochevieja" | "pascua" | "halloween")
 }
 
-/// A word before a weekday or holiday that picks which one is meant: `el
-/// próximo lunes`, `este viernes`, `el pasado lunes`, `la próxima
-/// navidad`.
+/// A word before a weekday that picks which one is meant: `el próximo
+/// lunes`, `este viernes`, `el pasado lunes`.
 pub(super) fn is_es_day_picker(lower: &str) -> bool {
-    matches!(lower, "esta" | "este" | "pasada" | "pasado" | "proxima" | "proximo" | "próxima" | "próximo" | "siguiente")
+    matches!(lower, "este" | "pasado" | "proximo" | "próximo" | "siguiente")
+}
+
+/// A word before a holiday that picks which one is meant, as the grammar
+/// reads it: `la próxima navidad`, `el pasado halloween`, `la última
+/// navidad`. `este` and `esta` are not among them: the grammar reads no
+/// `esta navidad` as a dated day, so the cue cut stays before it.
+#[rustfmt::skip]
+fn is_es_holiday_picker(lower: &str) -> bool {
+    matches!(
+        lower,
+        "anterior" | "pasada" | "pasado" | "proxima" | "proximo" | "próxima" | "próximo" | "siguiente"
+            | "ultima" | "ultimo" | "última" | "último"
+    )
 }
 
 /// Whether `la` at `o` opens a holiday, with or without a picking word
@@ -30,14 +42,14 @@ pub(super) fn la_opens_holiday(text: &str, starts: &[u32], ends: &[u32], o: usiz
     if o + 1 < hi && with_lowercase(at(o + 1), is_es_holiday) {
         return true;
     }
-    o + 2 < hi && with_lowercase(at(o + 1), is_es_day_picker) && with_lowercase(at(o + 2), is_es_holiday)
+    o + 2 < hi && with_lowercase(at(o + 1), is_es_holiday_picker) && with_lowercase(at(o + 2), is_es_holiday)
 }
 
 /// Whether a picking word at `o` opens a holiday: `próxima navidad`.
 pub(super) fn picker_opens_holiday(text: &str, starts: &[u32], ends: &[u32], o: usize, hi: usize) -> bool {
     use crate::lang_model::with_lowercase;
     o + 1 < hi
-        && with_lowercase(&text[starts[o] as usize..ends[o] as usize], is_es_day_picker)
+        && with_lowercase(&text[starts[o] as usize..ends[o] as usize], is_es_holiday_picker)
         && with_lowercase(&text[starts[o + 1] as usize..ends[o + 1] as usize], is_es_holiday)
 }
 

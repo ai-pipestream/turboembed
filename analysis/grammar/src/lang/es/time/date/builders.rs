@@ -515,6 +515,18 @@ pub(super) fn b_holiday_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_holiday_of_year(&[v[0], *v.last()?], c)
 }
 
+/// `la próxima navidad`, `el pasado viernes santo`: the holiday's next
+/// or last date. A year said after the holiday names it (`la próxima
+/// navidad de 2027` is Christmas 2027): there the relative word joins
+/// the mention and moves nothing.
+pub(super) fn b_holiday_near(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    match crate::lang::en::time::date_of(c, &v[1])? {
+        DateSpec::Holiday { year: YearRef::Any, .. } => en::b_holiday_near(v, c),
+        dated @ DateSpec::Holiday { .. } if matches!(term(&v[0]).1, rel::NEXT | rel::LAST) => emit_date(c, dated),
+        _ => None,
+    }
+}
+
 /// `el día 21 de este mes`.
 pub(super) fn b_day_this_month(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_rel_month_day(&[v[0], *v.last()?], c)
