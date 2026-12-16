@@ -148,7 +148,13 @@ pub fn lesson_page(manual: &Manual, lesson: &Lesson, options: &Options) -> Strin
     };
     turn(at.and_then(|at| at.checked_sub(1)).map(|at| &manual.lessons[at]), "previous", "Previous:", &mut out);
     turn(at.and_then(|at| manual.lessons.get(at + 1)), "next", "Next:", &mut out);
-    out.push_str("</nav>\n</main>\n</div>\n</body>\n</html>\n");
+    out.push_str("</nav>\n</main>\n</div>\n");
+    if let Some(script) = &options.script {
+        out.push_str("<script type=\"module\" src=\"");
+        escape(script, &mut out);
+        out.push_str("\"></script>\n");
+    }
+    out.push_str("</body>\n</html>\n");
     out
 }
 

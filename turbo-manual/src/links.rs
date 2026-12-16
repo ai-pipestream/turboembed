@@ -20,6 +20,10 @@ pub struct Options {
     /// The address of the workbench the pages are served beside, when
     /// there is one: the bar at the top of each page then links it.
     pub workbench: Option<String>,
+    /// The address of the script that brings a lesson's live blocks to
+    /// life, when the pages are served beside one: each lesson page
+    /// loads it as a module. The page reads the same without it.
+    pub script: Option<String>,
 }
 
 impl Default for Options {
@@ -29,6 +33,7 @@ impl Default for Options {
             page_suffix: String::new(),
             repository: "https://github.com/ai-pipestream/turboembed/blob/main/".into(),
             workbench: None,
+            script: None,
         }
     }
 }

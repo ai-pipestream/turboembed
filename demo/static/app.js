@@ -1,4 +1,9 @@
 // Built by scripts/build-web.sh from demo/web/src; do not edit.
+var __defProp = Object.defineProperty;
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, { get: all[name], enumerable: true });
+};
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/reflect/names.js
 function protoCamelCase(snakeCase) {
@@ -162,23 +167,23 @@ var decimalFrom1e7WithLeadingZeros = (digit1e7) => {
   const partial = String(digit1e7);
   return "0000000".slice(partial.length) + partial;
 };
-function varint32write(value, bytes2) {
+function varint32write(value, bytes3) {
   if (value >>> 0 < 128) {
-    bytes2.push(value);
+    bytes3.push(value);
     return;
   }
   if (value >= 0) {
     while (value > 127) {
-      bytes2.push(value & 127 | 128);
+      bytes3.push(value & 127 | 128);
       value = value >>> 7;
     }
-    bytes2.push(value);
+    bytes3.push(value);
   } else {
     for (let i = 0; i < 9; i++) {
-      bytes2.push(value & 127 | 128);
+      bytes3.push(value & 127 | 128);
       value = value >> 7;
     }
-    bytes2.push(1);
+    bytes3.push(1);
   }
 }
 function varint32read() {
@@ -693,16 +698,16 @@ function getTextEncoding() {
       encodeUtf8(text) {
         return textEncoder.encode(text);
       },
-      decodeUtf8(bytes2, strict) {
+      decodeUtf8(bytes3, strict) {
         if (strict) {
           if (!textDecoderStrict) {
             textDecoderStrict = new globals.TextDecoder("utf-8", {
               fatal: true
             });
           }
-          return textDecoderStrict.decode(bytes2);
+          return textDecoderStrict.decode(bytes3);
         }
-        return textDecoder.decode(bytes2);
+        return textDecoder.decode(bytes3);
       },
       checkUtf8(text) {
         try {
@@ -728,9 +733,9 @@ function getTextEncoding() {
 }
 function emulateEncodeInto(encodeUtf8) {
   return (text, dest) => {
-    const bytes2 = encodeUtf8(text);
-    dest.set(bytes2);
-    return { written: bytes2.byteLength };
+    const bytes3 = encodeUtf8(text);
+    dest.set(bytes3);
+    return { written: bytes3.byteLength };
   };
 }
 
@@ -772,11 +777,11 @@ var BinaryWriter = class {
    * was last used.
    */
   view() {
-    const bytes2 = this.buffer;
+    const bytes3 = this.buffer;
     const view = this.viewCache;
-    if (view.byteLength === bytes2.byteLength)
+    if (view.byteLength === bytes3.byteLength)
       return view;
-    const newView = new DataView(bytes2.buffer);
+    const newView = new DataView(bytes3.buffer);
     this.viewCache = newView;
     return newView;
   }
@@ -915,11 +920,11 @@ var BinaryWriter = class {
     this.ensureCapacity(len * 3 + 5);
     const lenPrefixSizeGuess = varint32Size(len);
     const buf = this.buffer;
-    const start2 = this.pos;
-    const { written } = this.encodeUtf8Into(value, buf.subarray(start2 + lenPrefixSizeGuess));
+    const start3 = this.pos;
+    const { written } = this.encodeUtf8Into(value, buf.subarray(start3 + lenPrefixSizeGuess));
     const lenPrefixSize = varint32Size(written);
     if (lenPrefixSize != lenPrefixSizeGuess) {
-      buf.copyWithin(start2 + lenPrefixSize, start2 + lenPrefixSizeGuess, start2 + lenPrefixSizeGuess + written);
+      buf.copyWithin(start3 + lenPrefixSize, start3 + lenPrefixSizeGuess, start3 + lenPrefixSizeGuess + written);
     }
     this.uint32(written);
     this.pos += written;
@@ -1090,9 +1095,9 @@ var BinaryReader = class {
    * that do not fit in uint32 are rejected.
    */
   tag() {
-    const start2 = this.pos;
+    const start3 = this.pos;
     const tag = this.uint32();
-    const bytesRead = this.pos - start2;
+    const bytesRead = this.pos - start3;
     if (bytesRead > 5 || bytesRead == 5 && this.buf[this.pos - 1] > 15) {
       throw new Error("illegal tag: varint overflows uint32");
     }
@@ -1112,7 +1117,7 @@ var BinaryReader = class {
    * this method throws.
    */
   skip(wireType, fieldNo, recursionLimit = 100) {
-    let start2 = this.pos;
+    let start3 = this.pos;
     switch (wireType) {
       case WireType.Varint:
         while (this.buf[this.pos++] & 128) {
@@ -1147,7 +1152,7 @@ var BinaryReader = class {
         throw new Error("cant skip wire type " + wireType);
     }
     this.assertBounds();
-    return this.buf.subarray(start2, this.pos);
+    return this.buf.subarray(start3, this.pos);
   }
   /**
    * Throws error if position in byte array is out of range.
@@ -1247,30 +1252,30 @@ var BinaryReader = class {
    * Read a `bytes` field, length-delimited arbitrary data.
    */
   bytes() {
-    let len = this.uint32(), start2 = this.pos;
+    let len = this.uint32(), start3 = this.pos;
     this.pos += len;
     this.assertBounds();
-    return this.buf.subarray(start2, start2 + len);
+    return this.buf.subarray(start3, start3 + len);
   }
   /**
    * Read a `string` field, length-delimited data converted to UTF-8 text. If
    * `strict` is true, throw on invalid UTF-8 instead of substituting U+FFFD.
    */
   string(strict) {
-    const bytes2 = this.bytes();
-    const len = bytes2.length;
+    const bytes3 = this.bytes();
+    const len = bytes3.length;
     if (len <= ASCII_MAX_LENGTH) {
       const codes = new Array(len);
       for (let i = 0; i < len; i++) {
-        const byte2 = bytes2[i];
+        const byte2 = bytes3[i];
         if (byte2 > 127) {
-          return this.decodeUtf8(bytes2, strict);
+          return this.decodeUtf8(bytes3, strict);
         }
         codes[i] = byte2;
       }
       return String.fromCharCode.apply(String, codes);
     }
-    return this.decodeUtf8(bytes2, strict);
+    return this.decodeUtf8(bytes3, strict);
   }
 };
 function assertInt32(arg) {
@@ -2180,11 +2185,11 @@ function base64Decode(base64Str) {
   if ((len & 3) == 0 && base64Str[len - 1] == "=") {
     size2 -= base64Str[len - 2] == "=" ? 2 : 1;
   }
-  const bytes2 = new Uint8Array(size2);
+  const bytes3 = new Uint8Array(size2);
   let written = -1;
   if (nativeSetFromBase64) {
     try {
-      const result2 = nativeSetFromBase64.call(bytes2, base64Str);
+      const result2 = nativeSetFromBase64.call(bytes3, base64Str);
       if (result2.read == len) {
         written = result2.written;
       }
@@ -2192,11 +2197,11 @@ function base64Decode(base64Str) {
     }
   }
   if (written < 0) {
-    written = setFromBase64(bytes2, base64Str);
+    written = setFromBase64(bytes3, base64Str);
   }
-  return written == size2 ? bytes2 : bytes2.subarray(0, written);
+  return written == size2 ? bytes3 : bytes3.subarray(0, written);
 }
-function setFromBase64(bytes2, base64Str) {
+function setFromBase64(bytes3, base64Str) {
   const table2 = getDecodeTable();
   let bytePos = 0, groupPos = 0, b, p = 0;
   for (let i = 0; i < base64Str.length; i++) {
@@ -2223,17 +2228,17 @@ function setFromBase64(bytes2, base64Str) {
         groupPos = 1;
         break;
       case 1:
-        bytes2[bytePos++] = p << 2 | (b & 48) >> 4;
+        bytes3[bytePos++] = p << 2 | (b & 48) >> 4;
         p = b;
         groupPos = 2;
         break;
       case 2:
-        bytes2[bytePos++] = (p & 15) << 4 | (b & 60) >> 2;
+        bytes3[bytePos++] = (p & 15) << 4 | (b & 60) >> 2;
         p = b;
         groupPos = 3;
         break;
       case 3:
-        bytes2[bytePos++] = (p & 3) << 6 | b;
+        bytes3[bytePos++] = (p & 3) << 6 | b;
         groupPos = 0;
         break;
     }
@@ -2248,15 +2253,15 @@ var toBase64OptionsMap = {
   std_raw: { alphabet: "base64", omitPadding: true },
   url: { alphabet: "base64url", omitPadding: true }
 };
-function base64Encode(bytes2, encoding = "std") {
+function base64Encode(bytes3, encoding = "std") {
   if (nativeToBase64) {
-    return nativeToBase64.call(bytes2, toBase64OptionsMap[encoding]);
+    return nativeToBase64.call(bytes3, toBase64OptionsMap[encoding]);
   }
   const table2 = getEncodeTable(encoding);
   const pad = encoding == "std";
   let base64 = "", groupPos = 0, b, p = 0;
-  for (let i = 0; i < bytes2.length; i++) {
-    b = bytes2[i];
+  for (let i = 0; i < bytes3.length; i++) {
+    b = bytes3[i];
     switch (groupPos) {
       case 0:
         base64 += table2[b >> 2];
@@ -3661,8 +3666,8 @@ function longToLocal(field3, value) {
 }
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/message.js
-function messageDesc(file, path2, ...paths) {
-  return paths.reduce((acc, cur) => acc.nestedMessages[cur], file.messages[path2]);
+function messageDesc(file, path3, ...paths) {
+  return paths.reduce((acc, cur) => acc.nestedMessages[cur], file.messages[path3]);
 }
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/descriptor_pb.js
@@ -3835,9 +3840,9 @@ var SymbolVisibility;
 function makeReadContext(options2) {
   return Object.assign(Object.assign({ readUnknownFields: true, recursionLimit: 100 }, options2), { depth: 0 });
 }
-function fromBinary(schema, bytes2, options2) {
+function fromBinary(schema, bytes3, options2) {
   const message = create(schema);
-  compiledReader(schema).read(message, new BinaryReader(bytes2), makeReadContext(options2), bytes2.byteLength);
+  compiledReader(schema).read(message, new BinaryReader(bytes3), makeReadContext(options2), bytes3.byteLength);
   return message;
 }
 var compiledReaders = /* @__PURE__ */ new WeakMap();
@@ -3979,13 +3984,13 @@ function compileEnumFieldReader(field3) {
         message[localName] = val;
       }
     } else if (ctx.readUnknownFields) {
-      const bytes2 = [];
-      varint32write(val, bytes2);
+      const bytes3 = [];
+      varint32write(val, bytes3);
       const unknownFields = (_a2 = message.$unknown) !== null && _a2 !== void 0 ? _a2 : [];
       unknownFields.push({
         no: fieldNo,
         wireType,
-        data: new Uint8Array(bytes2)
+        data: new Uint8Array(bytes3)
       });
       message.$unknown = unknownFields;
     }
@@ -4169,11 +4174,11 @@ function fileDesc(b64, imports) {
 }
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/service.js
-function serviceDesc(file, path2, ...paths) {
+function serviceDesc(file, path3, ...paths) {
   if (paths.length > 0) {
     throw new Error();
   }
-  return file.services[path2];
+  return file.services[path3];
 }
 
 // demo/web/src/gen/turbo_typed_annotations_pb.ts
@@ -4208,13 +4213,13 @@ var LayerErrorKind = /* @__PURE__ */ ((LayerErrorKind2) => {
 
 // demo/web/src/tabs/analyze-models.ts
 function analyzeModels(served2, required) {
-  return served2.filter((model) => {
-    if (model.task === "TASK_OPEN_SPAN") return true;
-    if (model.task !== "TASK_EMBED") return false;
-    if (!required.includes("TASK_EMBED")) return !!(model.vocabulary?.stopwords || model.vocabulary?.glossary);
-    if (required.includes("head.any") && !model.headSteps.length) return false;
-    return !required.includes("embed.sparse") || model.sparseEmbeddings !== false;
-  }).map((model) => model.name);
+  return served2.filter((model2) => {
+    if (model2.task === "TASK_OPEN_SPAN") return true;
+    if (model2.task !== "TASK_EMBED") return false;
+    if (!required.includes("TASK_EMBED")) return !!(model2.vocabulary?.stopwords || model2.vocabulary?.glossary);
+    if (required.includes("head.any") && !model2.headSteps.length) return false;
+    return !required.includes("embed.sparse") || model2.sparseEmbeddings !== false;
+  }).map((model2) => model2.name);
 }
 
 // demo/web/src/gen/turbo_search_projection_pb.ts
@@ -4481,22 +4486,22 @@ function lazy(details, render7) {
 
 // demo/web/src/tabs/ensemble.ts
 var checked = () => Array.from($("ensemble-members").querySelectorAll("input:checked"), (e) => e.value);
-function checkpoints(models2) {
+function checkpoints(models3) {
   const unique = /* @__PURE__ */ new Map();
   const accelerated = (m) => Number((m.execution?.parts?.encoder?.backend ?? m.execution?.backend ?? 0 /* UNSPECIFIED */) > 1 /* CPU */);
-  for (const model of models2.filter((m) => m.task === "TASK_OPEN_SPAN")) {
-    const hash = model.checkpointSha256;
+  for (const model2 of models3.filter((m) => m.task === "TASK_OPEN_SPAN")) {
+    const hash = model2.checkpointSha256;
     if (!hash) continue;
     const previous = unique.get(hash);
-    if (!previous || accelerated(model) > accelerated(previous) || accelerated(model) === accelerated(previous) && model.contextLimit > previous.contextLimit) unique.set(hash, model);
+    if (!previous || accelerated(model2) > accelerated(previous) || accelerated(model2) === accelerated(previous) && model2.contextLimit > previous.contextLimit) unique.set(hash, model2);
   }
   return [...unique.values()];
 }
-function members(primary, models2) {
+function members(primary, models3) {
   const previous = new Set(checked());
   const toggle = input("ensemble-enable");
-  const choices = checkpoints(models2);
-  const hash = models2.find((m) => m.task === "TASK_OPEN_SPAN" && m.name === primary)?.checkpointSha256;
+  const choices = checkpoints(models3);
+  const hash = models3.find((m) => m.task === "TASK_OPEN_SPAN" && m.name === primary)?.checkpointSha256;
   $("ensemble-picker").hidden = !choices.length;
   toggle.disabled = choices.length < 2;
   $("ensemble-hint").hidden = choices.length !== 1;
@@ -4535,9 +4540,9 @@ function comparison(r) {
     const name = layer.instance;
     for (const a of layer.annotations) {
       if (a.value.case !== "entity" || !a.spans.length) continue;
-      const start2 = a.spans[0].start, end = a.spans[a.spans.length - 1].end, kind = a.value.value.kind;
-      const key3 = `${start2}/${end}/${kind}`;
-      const row = bySpan.get(key3) ?? { start: start2, end, kind, names: /* @__PURE__ */ new Set(), kept: false };
+      const start3 = a.spans[0].start, end = a.spans[a.spans.length - 1].end, kind = a.value.value.kind;
+      const key3 = `${start3}/${end}/${kind}`;
+      const row = bySpan.get(key3) ?? { start: start3, end, kind, names: /* @__PURE__ */ new Set(), kept: false };
       if (isVoter(layer)) row.names.add(name);
       else row.kept = true;
       bySpan.set(key3, row);
@@ -4566,6 +4571,26 @@ function comparison(r) {
     ]), "", voters.some((l) => l.status !== 1 /* OK */) ? "A voter did not finish." : "All voters proposed the same spans and labels.")
   );
 }
+
+// demo/web/src/rpc.ts
+var rpc_exports = {};
+__export(rpc_exports, {
+  analysis: () => analysis,
+  base: () => base,
+  cancelled: () => cancelled,
+  catalog: () => catalog,
+  declinedOver: () => declinedOver,
+  demo: () => demo,
+  describe: () => describe,
+  explain: () => explain,
+  inference: () => inference,
+  refused: () => refused,
+  search: () => search,
+  setToken: () => setToken,
+  token: () => token,
+  training: () => training,
+  vocabulary: () => vocabulary
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/code.js
 var Code;
@@ -5991,11 +6016,11 @@ function fieldMaskFromJson(fieldMask, json) {
   if (json === "") {
     return;
   }
-  fieldMask.paths = json.split(",").map((path2) => {
-    if (path2.includes("_")) {
+  fieldMask.paths = json.split(",").map((path3) => {
+    if (path3.includes("_")) {
       throw new Error(`cannot decode message ${fieldMask.$typeName} from JSON: path names must be lowerCamelCase`);
     }
-    return protoSnakeCase(path2);
+    return protoSnakeCase(path3);
   });
 }
 function structFromJson(struct, json, ctx) {
@@ -6295,12 +6320,12 @@ function createEnvelopeReadableStream(stream) {
   });
 }
 function encodeEnvelope(flags, data) {
-  const bytes2 = new Uint8Array(data.length + 5);
-  bytes2.set(data, 5);
-  const v = new DataView(bytes2.buffer, bytes2.byteOffset, bytes2.byteLength);
+  const bytes3 = new Uint8Array(data.length + 5);
+  bytes3.set(data, 5);
+  const v = new DataView(bytes3.buffer, bytes3.byteOffset, bytes3.byteLength);
   v.setUint8(0, flags);
   v.setUint32(1, data.length);
-  return bytes2;
+  return bytes3;
 }
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/protocol/async-iterable.js
@@ -7293,6 +7318,7 @@ function explain(e) {
 
 // demo/web/src/gen/open_inference_grpc_pb.ts
 var file_open_inference_grpc = /* @__PURE__ */ fileDesc("ChlvcGVuX2luZmVyZW5jZV9ncnBjLnByb3RvEglpbmZlcmVuY2UiEwoRU2VydmVyTGl2ZVJlcXVlc3QiIgoSU2VydmVyTGl2ZVJlc3BvbnNlEgwKBGxpdmUYASABKAgiFAoSU2VydmVyUmVhZHlSZXF1ZXN0IiQKE1NlcnZlclJlYWR5UmVzcG9uc2USDQoFcmVhZHkYASABKAgiMgoRTW9kZWxSZWFkeVJlcXVlc3QSDAoEbmFtZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJIiMKEk1vZGVsUmVhZHlSZXNwb25zZRINCgVyZWFkeRgBIAEoCCIXChVTZXJ2ZXJNZXRhZGF0YVJlcXVlc3QiSwoWU2VydmVyTWV0YWRhdGFSZXNwb25zZRIMCgRuYW1lGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSEgoKZXh0ZW5zaW9ucxgDIAMoCSI1ChRNb2RlbE1ldGFkYXRhUmVxdWVzdBIMCgRuYW1lGAEgASgJEg8KB3ZlcnNpb24YAiABKAkihgMKFU1vZGVsTWV0YWRhdGFSZXNwb25zZRIMCgRuYW1lGAEgASgJEhAKCHZlcnNpb25zGAIgAygJEhAKCHBsYXRmb3JtGAMgASgJEj8KBmlucHV0cxgEIAMoCzIvLmluZmVyZW5jZS5Nb2RlbE1ldGFkYXRhUmVzcG9uc2UuVGVuc29yTWV0YWRhdGESQAoHb3V0cHV0cxgFIAMoCzIvLmluZmVyZW5jZS5Nb2RlbE1ldGFkYXRhUmVzcG9uc2UuVGVuc29yTWV0YWRhdGESRAoKcHJvcGVydGllcxgGIAMoCzIwLmluZmVyZW5jZS5Nb2RlbE1ldGFkYXRhUmVzcG9uc2UuUHJvcGVydGllc0VudHJ5Gj8KDlRlbnNvck1ldGFkYXRhEgwKBG5hbWUYASABKAkSEAoIZGF0YXR5cGUYAiABKAkSDQoFc2hhcGUYAyADKAMaMQoPUHJvcGVydGllc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEi7gYKEU1vZGVsSW5mZXJSZXF1ZXN0EhIKCm1vZGVsX25hbWUYASABKAkSFQoNbW9kZWxfdmVyc2lvbhgCIAEoCRIKCgJpZBgDIAEoCRJACgpwYXJhbWV0ZXJzGAQgAygLMiwuaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXF1ZXN0LlBhcmFtZXRlcnNFbnRyeRI9CgZpbnB1dHMYBSADKAsyLS5pbmZlcmVuY2UuTW9kZWxJbmZlclJlcXVlc3QuSW5mZXJJbnB1dFRlbnNvchJICgdvdXRwdXRzGAYgAygLMjcuaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXF1ZXN0LkluZmVyUmVxdWVzdGVkT3V0cHV0VGVuc29yEhoKEnJhd19pbnB1dF9jb250ZW50cxgHIAMoDBqUAgoQSW5mZXJJbnB1dFRlbnNvchIMCgRuYW1lGAEgASgJEhAKCGRhdGF0eXBlGAIgASgJEg0KBXNoYXBlGAMgAygDElEKCnBhcmFtZXRlcnMYBCADKAsyPS5pbmZlcmVuY2UuTW9kZWxJbmZlclJlcXVlc3QuSW5mZXJJbnB1dFRlbnNvci5QYXJhbWV0ZXJzRW50cnkSMAoIY29udGVudHMYBSABKAsyHi5pbmZlcmVuY2UuSW5mZXJUZW5zb3JDb250ZW50cxpMCg9QYXJhbWV0ZXJzRW50cnkSCwoDa2V5GAEgASgJEigKBXZhbHVlGAIgASgLMhkuaW5mZXJlbmNlLkluZmVyUGFyYW1ldGVyOgI4ARrVAQoaSW5mZXJSZXF1ZXN0ZWRPdXRwdXRUZW5zb3ISDAoEbmFtZRgBIAEoCRJbCgpwYXJhbWV0ZXJzGAIgAygLMkcuaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXF1ZXN0LkluZmVyUmVxdWVzdGVkT3V0cHV0VGVuc29yLlBhcmFtZXRlcnNFbnRyeRpMCg9QYXJhbWV0ZXJzRW50cnkSCwoDa2V5GAEgASgJEigKBXZhbHVlGAIgASgLMhkuaW5mZXJlbmNlLkluZmVyUGFyYW1ldGVyOgI4ARpMCg9QYXJhbWV0ZXJzRW50cnkSCwoDa2V5GAEgASgJEigKBXZhbHVlGAIgASgLMhkuaW5mZXJlbmNlLkluZmVyUGFyYW1ldGVyOgI4ASLVBAoSTW9kZWxJbmZlclJlc3BvbnNlEhIKCm1vZGVsX25hbWUYASABKAkSFQoNbW9kZWxfdmVyc2lvbhgCIAEoCRIKCgJpZBgDIAEoCRJBCgpwYXJhbWV0ZXJzGAQgAygLMi0uaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXNwb25zZS5QYXJhbWV0ZXJzRW50cnkSQAoHb3V0cHV0cxgFIAMoCzIvLmluZmVyZW5jZS5Nb2RlbEluZmVyUmVzcG9uc2UuSW5mZXJPdXRwdXRUZW5zb3ISGwoTcmF3X291dHB1dF9jb250ZW50cxgGIAMoDBqXAgoRSW5mZXJPdXRwdXRUZW5zb3ISDAoEbmFtZRgBIAEoCRIQCghkYXRhdHlwZRgCIAEoCRINCgVzaGFwZRgDIAMoAxJTCgpwYXJhbWV0ZXJzGAQgAygLMj8uaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXNwb25zZS5JbmZlck91dHB1dFRlbnNvci5QYXJhbWV0ZXJzRW50cnkSMAoIY29udGVudHMYBSABKAsyHi5pbmZlcmVuY2UuSW5mZXJUZW5zb3JDb250ZW50cxpMCg9QYXJhbWV0ZXJzRW50cnkSCwoDa2V5GAEgASgJEigKBXZhbHVlGAIgASgLMhkuaW5mZXJlbmNlLkluZmVyUGFyYW1ldGVyOgI4ARpMCg9QYXJhbWV0ZXJzRW50cnkSCwoDa2V5GAEgASgJEigKBXZhbHVlGAIgASgLMhkuaW5mZXJlbmNlLkluZmVyUGFyYW1ldGVyOgI4ASKZAQoOSW5mZXJQYXJhbWV0ZXISFAoKYm9vbF9wYXJhbRgBIAEoCEgAEhUKC2ludDY0X3BhcmFtGAIgASgDSAASFgoMc3RyaW5nX3BhcmFtGAMgASgJSAASFgoMZG91YmxlX3BhcmFtGAQgASgBSAASFgoMdWludDY0X3BhcmFtGAUgASgESABCEgoQcGFyYW1ldGVyX2Nob2ljZSLQAQoTSW5mZXJUZW5zb3JDb250ZW50cxIVCg1ib29sX2NvbnRlbnRzGAEgAygIEhQKDGludF9jb250ZW50cxgCIAMoBRIWCg5pbnQ2NF9jb250ZW50cxgDIAMoAxIVCg11aW50X2NvbnRlbnRzGAQgAygNEhcKD3VpbnQ2NF9jb250ZW50cxgFIAMoBBIVCg1mcDMyX2NvbnRlbnRzGAYgAygCEhUKDWZwNjRfY29udGVudHMYByADKAESFgoOYnl0ZXNfY29udGVudHMYCCADKAwy/AMKFEdSUENJbmZlcmVuY2VTZXJ2aWNlEksKClNlcnZlckxpdmUSHC5pbmZlcmVuY2UuU2VydmVyTGl2ZVJlcXVlc3QaHS5pbmZlcmVuY2UuU2VydmVyTGl2ZVJlc3BvbnNlIgASTgoLU2VydmVyUmVhZHkSHS5pbmZlcmVuY2UuU2VydmVyUmVhZHlSZXF1ZXN0Gh4uaW5mZXJlbmNlLlNlcnZlclJlYWR5UmVzcG9uc2UiABJLCgpNb2RlbFJlYWR5EhwuaW5mZXJlbmNlLk1vZGVsUmVhZHlSZXF1ZXN0Gh0uaW5mZXJlbmNlLk1vZGVsUmVhZHlSZXNwb25zZSIAElcKDlNlcnZlck1ldGFkYXRhEiAuaW5mZXJlbmNlLlNlcnZlck1ldGFkYXRhUmVxdWVzdBohLmluZmVyZW5jZS5TZXJ2ZXJNZXRhZGF0YVJlc3BvbnNlIgASVAoNTW9kZWxNZXRhZGF0YRIfLmluZmVyZW5jZS5Nb2RlbE1ldGFkYXRhUmVxdWVzdBogLmluZmVyZW5jZS5Nb2RlbE1ldGFkYXRhUmVzcG9uc2UiABJLCgpNb2RlbEluZmVyEhwuaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXF1ZXN0Gh0uaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXNwb25zZSIAYgZwcm90bzM");
+var ModelInferRequestSchema = /* @__PURE__ */ messageDesc(file_open_inference_grpc, 10);
 var InferParameterSchema = /* @__PURE__ */ messageDesc(file_open_inference_grpc, 12);
 var GRPCInferenceService = /* @__PURE__ */ serviceDesc(file_open_inference_grpc, 0);
 
@@ -7382,6 +7408,10 @@ var demo = client(DemoService);
 function describe(e) {
   return explain(e).text;
 }
+function refused(e) {
+  const c = ConnectError.from(e).code;
+  return c === Code.PermissionDenied || c === Code.Unauthenticated || c === Code.Unimplemented;
+}
 
 // demo/web/src/act.ts
 var running = /* @__PURE__ */ new WeakSet();
@@ -7427,11 +7457,11 @@ function confirmed(label, question, act3, off2 = "") {
   const first = (why = "") => {
     const b = el("button", { type: "button", text: label, title: off2 || void 0 });
     b.disabled = off2 !== "";
-    b.addEventListener("click", ask2);
+    b.addEventListener("click", ask3);
     box6.replaceChildren(b, why ? el("span", { class: "error", role: "alert", text: ` ${why}` }) : "");
     return b;
   };
-  const ask2 = () => {
+  const ask3 = () => {
     const yes = el("button", { type: "button", class: "danger", text: "Yes" });
     const no = el("button", { type: "button", text: "Cancel" });
     no.addEventListener("click", () => first().focus());
@@ -7789,13 +7819,13 @@ async function run() {
   const layers = /* @__PURE__ */ new Map();
   const t0 = performance.now();
   let shown2 = false;
-  let failure2 = "";
+  let failure3 = "";
   settle = null;
   say(note5, "Analyzing\u2026", "busy");
   try {
     if (!document.getElementById("analyze-text").value.trim()) throw new Error("Enter a document first.");
-    const model = select("analyze-model").value;
-    const open2 = openSpanModels.has(model);
+    const model2 = select("analyze-model").value;
+    const open2 = openSpanModels.has(model2);
     const relationModel = open2 && relationModels.size ? select("analyze-relation-model").value : "";
     const labels = $("analyze-labels").value.split(",").map((label) => label.trim()).filter(Boolean);
     const relationLabels = $("analyze-relation-labels").value.split(",").map((label) => label.trim()).filter(Boolean);
@@ -7823,7 +7853,7 @@ async function run() {
       docId: "page",
       text: document.getElementById("analyze-text").value,
       profile: open2 ? "" : select("analyze-profile").value,
-      model,
+      model: model2,
       relationModel,
       offsets: 1 /* UTF16 */,
       steps: pipelineSteps,
@@ -7856,7 +7886,7 @@ async function run() {
         shown2 = true;
       } else if (e.case === "stepFailed") {
         const f = e.value;
-        failure2 ||= f.failure?.message || f.stepId;
+        failure3 ||= f.failure?.message || f.stepId;
         steps.append(
           el("li", { class: "error", text: `${f.stepId} failed: ${f.failure?.message ?? ""}; skipped ${f.skippedDependents.join(", ") || "nothing"}` })
         );
@@ -7869,7 +7899,7 @@ async function run() {
         steps.append(el("li", { class: "muted", text: `complete at ${ms} ms, ${graph.length} graph bytes` }));
       }
     }
-    if (failure2) say(note5, failure2, "error");
+    if (failure3) say(note5, failure3, "error");
     else say(note5, "");
     if (graph) setDoc({ graph, views, source, vectors: hasVectors([...layers.values()]) });
   } catch (e) {
@@ -7985,10 +8015,10 @@ async function loadFormats() {
     formatsFailed = false;
   } catch (e) {
     if (!mine()) return;
-    const down = reachable() === false;
-    if (!select("analyze-format").value) options(select("analyze-format"), [], void 0, down ? "the server is not reachable" : "the formats could not be listed");
-    formatsFailed = !down;
-    if (!down) say($("analyze-note"), explain(e));
+    const down2 = reachable() === false;
+    if (!select("analyze-format").value) options(select("analyze-format"), [], void 0, down2 ? "the server is not reachable" : "the formats could not be listed");
+    formatsFailed = !down2;
+    if (!down2) say($("analyze-note"), explain(e));
   }
 }
 function groups() {
@@ -7999,8 +8029,8 @@ function groups() {
 }
 function modelOptions() {
   const required = profiles.get(select("analyze-profile").value) ?? [];
-  const models2 = analyzeModels(served, required);
-  options(select("analyze-model"), ["", ...models2], [required.includes("TASK_EMBED") ? "automatic" : "none", ...models2]);
+  const models3 = analyzeModels(served, required);
+  options(select("analyze-model"), ["", ...models3], [required.includes("TASK_EMBED") ? "automatic" : "none", ...models3]);
 }
 function init2() {
   const go2 = $("analyze-run");
@@ -8026,9 +8056,9 @@ function init2() {
     groups();
   });
   $("ensemble-enable").addEventListener("change", () => {
-    const model = select("analyze-model");
-    if ($("ensemble-enable").checked && !openSpanModels.has(model.value)) {
-      model.value = checkpoints(served)[0]?.name ?? "";
+    const model2 = select("analyze-model");
+    if ($("ensemble-enable").checked && !openSpanModels.has(model2.value)) {
+      model2.value = checkpoints(served)[0]?.name ?? "";
     }
     groups();
   });
@@ -8184,8 +8214,8 @@ function list2(f, v, depth) {
     const shown2 = v.slice(0, depth >= 2 ? 0 : 3).map((m) => `{${brief(f.message, m, depth + 1)}}`);
     return `[${v.length}]${shown2.length ? ` ${shown2.join(" ")}${v.length > shown2.length ? " \u2026" : ""}` : ""}`;
   }
-  const one = (x) => f.listKind === "enum" ? enumName(f.enum, x) : scalar(x);
-  return `[${v.slice(0, LISTED).map(one).join(", ")}${v.length > LISTED ? `, \u2026 ${v.length} in all` : ""}]`;
+  const one2 = (x) => f.listKind === "enum" ? enumName(f.enum, x) : scalar(x);
+  return `[${v.slice(0, LISTED).map(one2).join(", ")}${v.length > LISTED ? `, \u2026 ${v.length} in all` : ""}]`;
 }
 function field(f, v, depth) {
   switch (f.fieldKind) {
@@ -8236,11 +8266,11 @@ function viewName(instance, i) {
 function runs(x) {
   const text = el("div", { class: "doc xray" });
   for (const r of x.runs) {
-    const where = `${r.parentStart}..${r.parentEnd} \u2192 ${r.childStart}..${r.childEnd}`;
+    const where2 = `${r.parentStart}..${r.parentEnd} \u2192 ${r.childStart}..${r.childEnd}`;
     if (r.kind === 0 /* EQUAL */) text.append(r.childText);
-    else if (r.kind === 2 /* INSERTED */) text.append(el("ins", { title: `inserted ${where}`, text: r.childText }));
-    else if (r.kind === 3 /* DELETED */) text.append(el("del", { title: `deleted ${where}`, text: r.parentText }));
-    else text.append(el("del", { title: `replaced ${where}`, text: r.parentText }), el("ins", { title: `replaced ${where}`, text: r.childText }));
+    else if (r.kind === 2 /* INSERTED */) text.append(el("ins", { title: `inserted ${where2}`, text: r.childText }));
+    else if (r.kind === 3 /* DELETED */) text.append(el("del", { title: `deleted ${where2}`, text: r.parentText }));
+    else text.append(el("del", { title: `replaced ${where2}`, text: r.parentText }), el("ins", { title: `replaced ${where2}`, text: r.childText }));
   }
   return text;
 }
@@ -8507,68 +8537,13 @@ function simTable(labels, sim, name = "Cosine similarity") {
   return el("div", {}, scale2, table2, take(name, rows2));
 }
 
-// demo/web/src/tabs/embed.ts
-var models = /* @__PURE__ */ new Map();
-var listed = [];
-function tier(meta) {
-  const p = meta?.properties["session_info.precision"];
-  return p ? after(p, "PRECISION_") : "?";
+// demo/web/src/short.ts
+function short(t, n2 = 28) {
+  const chars = typeof Intl !== "undefined" && Intl.Segmenter ? Array.from(new Intl.Segmenter(void 0, { granularity: "grapheme" }).segment(t), (g) => g.segment) : Array.from(t);
+  return chars.length > n2 ? chars.slice(0, n2 - 1).join("") + "\u2026" : t;
 }
-function facts(meta) {
-  const p = meta.properties;
-  const out = [];
-  if (p["model_info.model_id"]) out.push(p["model_info.model_id"]);
-  if (p["model_info.dim"]) out.push(`dim ${p["model_info.dim"]}`);
-  if (p["session_info.compute_dtype"]) out.push(after(p["session_info.compute_dtype"], "DTYPE_"));
-  const dev = [p["device_info.backend"], p["device_info.name"]].filter(Boolean).join(" ");
-  if (dev) out.push(dev);
-  return out.join(" \xB7 ");
-}
-async function loadMeta(name) {
-  const m = models.get(name);
-  try {
-    m.meta = await inference.modelMetadata({ name });
-    m.error = "";
-  } catch (e) {
-    m.meta = null;
-    m.error = describe(e);
-    m.checked = false;
-  }
-}
-var PICKED = "embed-models";
-function renderModels() {
-  const box6 = $("embed-models");
-  box6.replaceChildren();
-  if (models.size === 0) {
-    const down = reachable() === false;
-    box6.append(el("p", { class: down ? "error empty" : "muted empty", text: down ? "The server is not reachable, so its embedding models cannot be listed." : "No embedding model is served: add a name below." }));
-  }
-  for (const [name, m] of models) {
-    const cb = el("input", { type: "checkbox" });
-    cb.checked = m.checked;
-    cb.disabled = !m.meta;
-    cb.addEventListener("change", () => {
-      m.checked = cb.checked;
-      remember(PICKED, [...models].filter(([, x]) => x.checked).map(([n2]) => n2).join("\n"));
-    });
-    box6.append(
-      el(
-        "label",
-        { class: "model" },
-        cb,
-        el("span", {}, el("span", { class: "name", text: name }), m.meta ? el("span", { class: "tag", text: tier(m.meta) }) : null),
-        el("span", { class: m.error ? "facts error" : "facts", text: m.meta ? facts(m.meta) : m.error })
-      )
-    );
-  }
-}
-async function addModels(names2) {
-  const fresh = names2.filter((n2) => !models.get(n2)?.meta);
-  const kept3 = recallList(PICKED);
-  for (const n2 of fresh) models.set(n2, { meta: null, error: "", checked: kept3 ? kept3.includes(n2) : true });
-  await Promise.all(fresh.map(loadMeta));
-  renderModels();
-}
+
+// demo/web/src/vectors.ts
 function cosine(a, b) {
   let d = 0;
   let na = 0;
@@ -8579,9 +8554,6 @@ function cosine(a, b) {
     nb += b[i] * b[i];
   }
   return na && nb ? d / Math.sqrt(na * nb) : 0;
-}
-function norm(a) {
-  return Math.sqrt(a.reduce((s2, x) => s2 + x * x, 0));
 }
 function matrix(vectors) {
   return vectors.map((a) => vectors.map((b) => cosine(a, b)));
@@ -8619,6 +8591,72 @@ function vectorsOf(reply) {
     v.push(row);
   }
   return v;
+}
+
+// demo/web/src/tabs/embed.ts
+var models = /* @__PURE__ */ new Map();
+var listed = [];
+function tier(meta) {
+  const p = meta?.properties["session_info.precision"];
+  return p ? after(p, "PRECISION_") : "?";
+}
+function facts(meta) {
+  const p = meta.properties;
+  const out = [];
+  if (p["model_info.model_id"]) out.push(p["model_info.model_id"]);
+  if (p["model_info.dim"]) out.push(`dim ${p["model_info.dim"]}`);
+  if (p["session_info.compute_dtype"]) out.push(after(p["session_info.compute_dtype"], "DTYPE_"));
+  const dev = [p["device_info.backend"], p["device_info.name"]].filter(Boolean).join(" ");
+  if (dev) out.push(dev);
+  return out.join(" \xB7 ");
+}
+async function loadMeta(name) {
+  const m = models.get(name);
+  try {
+    m.meta = await inference.modelMetadata({ name });
+    m.error = "";
+  } catch (e) {
+    m.meta = null;
+    m.error = describe(e);
+    m.checked = false;
+  }
+}
+var PICKED = "embed-models";
+function renderModels() {
+  const box6 = $("embed-models");
+  box6.replaceChildren();
+  if (models.size === 0) {
+    const down2 = reachable() === false;
+    box6.append(el("p", { class: down2 ? "error empty" : "muted empty", text: down2 ? "The server is not reachable, so its embedding models cannot be listed." : "No embedding model is served: add a name below." }));
+  }
+  for (const [name, m] of models) {
+    const cb = el("input", { type: "checkbox" });
+    cb.checked = m.checked;
+    cb.disabled = !m.meta;
+    cb.addEventListener("change", () => {
+      m.checked = cb.checked;
+      remember(PICKED, [...models].filter(([, x]) => x.checked).map(([n2]) => n2).join("\n"));
+    });
+    box6.append(
+      el(
+        "label",
+        { class: "model" },
+        cb,
+        el("span", {}, el("span", { class: "name", text: name }), m.meta ? el("span", { class: "tag", text: tier(m.meta) }) : null),
+        el("span", { class: m.error ? "facts error" : "facts", text: m.meta ? facts(m.meta) : m.error })
+      )
+    );
+  }
+}
+async function addModels(names2) {
+  const fresh = names2.filter((n2) => !models.get(n2)?.meta);
+  const kept3 = recallList(PICKED);
+  for (const n2 of fresh) models.set(n2, { meta: null, error: "", checked: kept3 ? kept3.includes(n2) : true });
+  await Promise.all(fresh.map(loadMeta));
+  renderModels();
+}
+function norm(a) {
+  return Math.sqrt(a.reduce((s2, x) => s2 + x * x, 0));
 }
 function param(p) {
   return create(InferParameterSchema, { parameterChoice: p });
@@ -8660,10 +8698,6 @@ async function run2() {
     }
   }
   render3(texts2, results);
-}
-function short(t, n2 = 28) {
-  const chars = typeof Intl !== "undefined" && Intl.Segmenter ? Array.from(new Intl.Segmenter(void 0, { granularity: "grapheme" }).segment(t), (g) => g.segment) : Array.from(t);
-  return chars.length > n2 ? chars.slice(0, n2 - 1).join("") + "\u2026" : t;
 }
 function card(texts2, r) {
   const head = el("div", { class: "head" }, el("h3", {}, r.name, el("span", { class: "tag", text: tier(r.meta) })));
@@ -8812,8 +8846,8 @@ function init6() {
 }
 
 // demo/web/src/tabs/samples.ts
-async function asset(path2) {
-  const response = await fetch("/samples/" + path2);
+async function asset(path3) {
+  const response = await fetch("/samples/" + path3);
   if (!response.ok) throw new Error(`Could not load sample data (HTTP ${response.status}).`);
   return response;
 }
@@ -8847,14 +8881,14 @@ async function init7() {
           return say(note5, "The sample selection changed. Click Load sample to load your selection.");
         }
         if (field3.value !== original) return say(note5, "The document was edited while loading. Load the sample again to replace it.");
-        const start2 = text.indexOf(sample.passage);
-        if (start2 < 0) throw new Error("The passage could not be found in the sample.");
-        const passage = text.slice(start2).split(/\r?\n\s*\r?\n/, 1)[0];
+        const start3 = text.indexOf(sample.passage);
+        if (start3 < 0) throw new Error("The passage could not be found in the sample.");
+        const passage = text.slice(start3).split(/\r?\n\s*\r?\n/, 1)[0];
         let excerpt = selection === "full" ? text : passage;
         if (selection === "chapter" && sample.chapter) {
-          const end = text.indexOf(sample.chapter.last, start2);
+          const end = text.indexOf(sample.chapter.last, start3);
           if (end < 0) throw new Error("The chapter ending could not be found in the sample.");
-          excerpt = text.slice(start2, end + sample.chapter.last.length);
+          excerpt = text.slice(start3, end + sample.chapter.last.length);
         }
         field3.value = excerpt;
         field3.dispatchEvent(new Event("input", { bubbles: true }));
@@ -9280,10 +9314,10 @@ function show(r) {
   const layer = layers.find((l) => keyOf2(l) === keep) ?? (ensemble ? layers.find((l) => l.id === "turbo:entities" && !l.instance) : void 0) ?? [...layers].sort((a, b) => b.annotations.length - a.annotations.length)[0];
   picker().value = keyOf2(layer);
   const mentions = layer.annotations.map((a) => {
-    const start2 = a.spans[0]?.start ?? 0;
-    const end = a.spans[a.spans.length - 1]?.end ?? start2;
+    const start3 = a.spans[0]?.start ?? 0;
+    const end = a.spans[a.spans.length - 1]?.end ?? start3;
     const e = a.value.case === "entity" ? a.value.value : null;
-    return { start: start2, end, kind: e?.kind || "entity", canonical: e?.canonical ?? "", text: r.rawText.slice(start2, end) };
+    return { start: start3, end, kind: e?.kind || "entity", canonical: e?.canonical ?? "", text: r.rawText.slice(start3, end) };
   });
   const all = gather(mentions);
   const edgesAll = link(relationsOf(r, layer), all.of);
@@ -9309,11 +9343,11 @@ function show(r) {
   );
   const relationLayer = r.layers.find((l) => l.id === "turbo:relations" && l.status === 1 /* OK */ && indexesEntities(l, layer));
   const provenance2 = relationLayer && r.provenance.find((p) => p.layer === relationLayer.id && p.instance === relationLayer.instance);
-  const model = provenance2 && r.models.find((m) => m.modelRef === provenance2.modelRef);
+  const model2 = provenance2 && r.models.find((m) => m.modelRef === provenance2.modelRef);
   const votes = comparison(r);
   box3().replaceChildren(
     el("p", { class: "muted", text: `${count(all.entities.length, "entity", "entities")} from ${count(mentions.length, "mention")} in ${nameOf(layer)}${edgesAll.length ? `, ${count(edgesAll.length, "relation")}` : relationLayer ? ", 0 relations" : "; no relation layer indexes it, so there are no arrows (a relation model adds them)"}.${all.entities.length > MOST ? ` The ${MOST} most mentioned are drawn.` : ""}` }),
-    ...model?.bundle ? [el("p", { id: "entities-relation-model", class: "muted", text: `Relation model: ${model.bundle.id}${model.execution?.device ? " \xB7 " + model.execution.device + " encoder" : ""}` })] : [],
+    ...model2?.bundle ? [el("p", { id: "entities-relation-model", class: "muted", text: `Relation model: ${model2.bundle.id}${model2.execution?.device ? " \xB7 " + model2.execution.device + " encoder" : ""}` })] : [],
     el("h3", { text: "Entity constellation" }),
     el("div", { class: "figure" }, constellation(seen2, info, light, onLight), legend2),
     ...votes ? [votes] : [],
@@ -9678,9 +9712,9 @@ function termsBlock(e, t, w, accepted) {
   );
   const notice = el("p", { class: "muted", text: NOTICES[e.licenceClass] ?? "" });
   const body2 = [facts2, notice];
-  const refused = off(TurboCatalogService.method.recordLicenceAcceptance);
-  if (w.canChange && refused) {
-    body2.push(el("p", { class: "muted", text: refused }));
+  const refused2 = off(TurboCatalogService.method.recordLicenceAcceptance);
+  if (w.canChange && refused2) {
+    body2.push(el("p", { class: "muted", text: refused2 }));
   } else if (w.canChange) {
     const read = el("input", { type: "checkbox" });
     const button = el("button", { type: "button", text: `Accept ${t.licence}` });
@@ -9745,10 +9779,10 @@ async function download2(e, f, status3, signal) {
   let got = 0;
   for await (const m of catalog.readModelFile({ artifactId: e.id, path: f.path, sha256: f.sha256 }, { signal })) {
     if (m.frame.case !== "data") continue;
-    const bytes2 = new Uint8Array(m.frame.value);
-    parts.push(bytes2);
-    hash.update(bytes2);
-    got += bytes2.length;
+    const bytes3 = new Uint8Array(m.frame.value);
+    parts.push(bytes3);
+    hash.update(bytes3);
+    got += bytes3.length;
     status3.textContent = `${e.id}/${f.path}: ${size(got)} of ${size(f.size)}`;
   }
   const wrong = mismatch(f, got, hash.hex());
@@ -10117,9 +10151,9 @@ async function loadTraining() {
     box6.replaceChildren(el("h3", { text: "Teachers" }), table(["name", "model", "hidden", "words"], t.teachers.map((x) => [x.name, `${x.modelId}@${x.revision}`, String(x.hidden), String(x.vocabSize)])), el("h3", { text: "Static models" }), made);
   } catch (e) {
     if (!mine()) return;
-    const down = reachable() === false;
-    options($("train-teacher"), [], void 0, down ? "the server is not reachable" : "the teachers could not be listed");
-    box6.replaceChildren(down ? el("p", { class: "error", text: "The server is not reachable, so its teachers and static models cannot be listed." }) : failed(explain(e)));
+    const down2 = reachable() === false;
+    options($("train-teacher"), [], void 0, down2 ? "the server is not reachable" : "the teachers could not be listed");
+    box6.replaceChildren(down2 ? el("p", { class: "error", text: "The server is not reachable, so its teachers and static models cannot be listed." }) : failed(explain(e)));
   }
 }
 function deleteButton(name) {
@@ -10169,8 +10203,8 @@ async function train(ev) {
         } else if (u.update.case === "trained") {
           const t = u.update.value;
           progress.value = progress.max;
-          const refused = t.refusedTerms.map((r) => `${r.term} (${r.reason})`).join(", ");
-          steps.append(el("li", {}, el("span", { class: "badge", text: ms }), ` trained ${t.model?.name ?? ""}: ${t.model?.dims ?? 0} dims, ${t.model?.vocabSize ?? 0} words${t.addedTerms.length ? `, added ${t.addedTerms.join(" ")}` : ""}${refused ? `; refused ${refused}` : ""}`));
+          const refused2 = t.refusedTerms.map((r) => `${r.term} (${r.reason})`).join(", ");
+          steps.append(el("li", {}, el("span", { class: "badge", text: ms }), ` trained ${t.model?.name ?? ""}: ${t.model?.dims ?? 0} dims, ${t.model?.vocabSize ?? 0} words${t.addedTerms.length ? `, added ${t.addedTerms.join(" ")}` : ""}${refused2 ? `; refused ${refused2}` : ""}`));
         }
       }
       await Promise.all([loadTraining(), refresh()]);
@@ -10201,13 +10235,13 @@ function init11() {
   $("train-stop").addEventListener("click", stopTraining);
   const again = $("train-refresh");
   again.addEventListener("click", () => void busy(again, loadTraining));
-  let reading = false;
+  let reading2 = false;
   let more = false;
   const teachers = () => {
-    if (reading) return void (more = true);
-    reading = true;
+    if (reading2) return void (more = true);
+    reading2 = true;
     void loadTraining().finally(() => {
-      reading = false;
+      reading2 = false;
       if (more) {
         more = false;
         teachers();
@@ -10380,9 +10414,9 @@ function similarityMatrix(m, link2) {
   const rowOf = new Map(m.rows.map((leaf, row) => [leaf, row]));
   for (const b of blocks(m.groups, rowOf)) over.append(s("rect", { x: b.from, y: b.from, width: b.to - b.from + 1, height: b.to - b.from + 1, class: "block" }));
   const across = s("rect", { x: 0, width: n2, height: 1, class: "cross-band" });
-  const down = s("rect", { y: 0, width: 1, height: n2, class: "cross-band" });
+  const down2 = s("rect", { y: 0, width: 1, height: n2, class: "cross-band" });
   const pick = s("rect", { width: 1, height: 1, class: "cross-cell" });
-  const cross = s("g", { class: "cross-on", visibility: "hidden" }, across, down, pick);
+  const cross = s("g", { class: "cross-on", visibility: "hidden" }, across, down2, pick);
   over.append(cross);
   const name = (row) => `chunk ${m.rows[row] + 1}`;
   const said = (row) => {
@@ -10395,7 +10429,7 @@ function similarityMatrix(m, link2) {
   const show4 = (row, col) => {
     at = [row, col];
     across.setAttribute("y", String(row));
-    down.setAttribute("x", String(col));
+    down2.setAttribute("x", String(col));
     pick.setAttribute("x", String(col));
     pick.setAttribute("y", String(row));
     cross.setAttribute("visibility", "visible");
@@ -10431,7 +10465,7 @@ function similarityMatrix(m, link2) {
     cross.setAttribute("visibility", row === void 0 ? "hidden" : "visible");
     if (row === void 0) return;
     across.setAttribute("y", String(row));
-    down.setAttribute("x", String(row));
+    down2.setAttribute("x", String(row));
     pick.setAttribute("x", String(row));
     pick.setAttribute("y", String(row));
   });
@@ -10586,8 +10620,8 @@ function river(m, link2) {
   });
   const paths = m.terms.map((term, t) => {
     const up = along(edges[t].hi);
-    const down = along(edges[t].lo).reverse();
-    const p = s("path", { d: `${curve(up, "M")} ${curve(down, "L")} Z`, class: "stream", style: `fill: var(--m${t})`, tabindex: 0, role: "button", "aria-label": `${term}, ${m.occurrences(term)} occurrences` }, s("title", {}, term));
+    const down2 = along(edges[t].lo).reverse();
+    const p = s("path", { d: `${curve(up, "M")} ${curve(down2, "L")} Z`, class: "stream", style: `fill: var(--m${t})`, tabindex: 0, role: "button", "aria-label": `${term}, ${m.occurrences(term)} occurrences` }, s("title", {}, term));
     const on = () => link2.term(term);
     p.addEventListener("mouseenter", on);
     p.addEventListener("focus", on);
@@ -10617,8 +10651,8 @@ function river(m, link2) {
     keys.forEach((k, t) => k.classList.toggle("on", t === at));
     clear.hidden = at < 0;
     if (at >= 0) {
-      const where = m.weights[at].flatMap((w, c) => w > 0 ? [c + 1] : []);
-      info.textContent = `"${m.terms[at]}" occurs ${m.occurrences(m.terms[at])} times; it is among the listed terms of ${where.length === 1 ? "chunk" : "chunks"} ${where.join(", ")}. Its occurrences are marked in the text.`;
+      const where2 = m.weights[at].flatMap((w, c) => w > 0 ? [c + 1] : []);
+      info.textContent = `"${m.terms[at]}" occurs ${m.occurrences(m.terms[at])} times; it is among the listed terms of ${where2.length === 1 ? "chunk" : "chunks"} ${where2.join(", ")}. Its occurrences are marked in the text.`;
     } else info.textContent = IDLE;
   });
   return el("div", { class: "figure" }, el("div", { class: "scroll" }, svg), el("div", { class: "legend" }, keys, clear), info);
@@ -10783,7 +10817,7 @@ function show2(r, text) {
   const cosines = new Map((r.projection?.points ?? []).map((q) => [q.item, q.adjacentCosine]));
   const parts = [];
   if (chunks.some((c) => !c.empty)) {
-    const model = r.projection?.model;
+    const model2 = r.projection?.model;
     const toQuery = spot ? chunks.map((c) => c.empty ? void 0 : spot.byItem.get(c.item)) : [];
     const close = nearest(toQuery, Math.min(CLOSEST, Math.max(1, Math.floor(toQuery.filter((c) => c !== void 0).length / 2))));
     const reader = chunkText(
@@ -10799,7 +10833,7 @@ function show2(r, text) {
     follow(reader, link2);
     parts.push(
       el("h3", { text: "Meaning map" }),
-      el("p", { class: "muted", text: `Each dot is one chunk's vector from ${model ? `${model.id}@${model.revision}` : "the graph"}, placed by its two main directions of meaning. The line follows reading order: a document that wanders draws a long trail, and one that stays on a topic stays in one place.` }),
+      el("p", { class: "muted", text: `Each dot is one chunk's vector from ${model2 ? `${model2.id}@${model2.revision}` : "the graph"}, placed by its two main directions of meaning. The line follows reading order: a document that wanders draws a long trail, and one that stays on a topic stays in one place.` }),
       el("div", { class: "map-and-text" }, meaningMap({ units, chunks, variance: r.projection?.explainedVariance ?? [], terms: (i) => named2[i], toNext: (i) => cosines.get(chunks[i].item), text, third: r.projection?.pcaDims === 3, spot: spot ? { text: spot.text, x: spot.x, y: spot.y, cosine: (i) => toQuery[i] } : void 0 }, link2), el("div", {}, el("h4", { text: "The text, by chunk" }), reader))
     );
     if (spot && close.length) {
@@ -11069,21 +11103,21 @@ function indexBody(index, docs) {
 }
 
 // demo/web/src/highlight.ts
-function boundary(bytes2, at) {
-  let i = Math.max(0, Math.min(bytes2.length, at));
-  while (i > 0 && i < bytes2.length && (bytes2[i] & 192) === 128) i--;
+function boundary(bytes3, at) {
+  let i = Math.max(0, Math.min(bytes3.length, at));
+  while (i > 0 && i < bytes3.length && (bytes3[i] & 192) === 128) i--;
   return i;
 }
 function pieces2(text, chunkStart, matches2) {
-  const bytes2 = new TextEncoder().encode(text);
-  const inside = matches2.map((m) => ({ ...m, start: boundary(bytes2, m.start - chunkStart), end: boundary(bytes2, m.end - chunkStart) })).filter((m, i) => matches2[i].start >= chunkStart && matches2[i].end - chunkStart <= bytes2.length && m.end > m.start && !(m.start === 0 && m.end === bytes2.length));
-  const cuts = [.../* @__PURE__ */ new Set([0, bytes2.length, ...inside.flatMap((m) => [m.start, m.end])])].sort((a, b) => a - b);
+  const bytes3 = new TextEncoder().encode(text);
+  const inside = matches2.map((m) => ({ ...m, start: boundary(bytes3, m.start - chunkStart), end: boundary(bytes3, m.end - chunkStart) })).filter((m, i) => matches2[i].start >= chunkStart && matches2[i].end - chunkStart <= bytes3.length && m.end > m.start && !(m.start === 0 && m.end === bytes3.length));
+  const cuts = [.../* @__PURE__ */ new Set([0, bytes3.length, ...inside.flatMap((m) => [m.start, m.end])])].sort((a, b) => a - b);
   const dec = new TextDecoder();
   const out = [];
   for (let i = 0; i + 1 < cuts.length; i++) {
     const [a, b] = [cuts[i], cuts[i + 1]];
     const on = inside.filter((m) => m.start <= a && m.end >= b);
-    const piece = { text: dec.decode(bytes2.subarray(a, b)), sources: [...new Set(on.map((m) => m.source))], labels: [...new Set(on.map((m) => m.label).filter(Boolean))] };
+    const piece = { text: dec.decode(bytes3.subarray(a, b)), sources: [...new Set(on.map((m) => m.source))], labels: [...new Set(on.map((m) => m.label).filter(Boolean))] };
     const last3 = out[out.length - 1];
     if (last3 && !last3.sources.length && !piece.sources.length) last3.text += piece.text;
     else out.push(piece);
@@ -11173,9 +11207,9 @@ async function list3() {
     );
   } catch (e) {
     if (!mine()) return;
-    const down = reachable() === false;
-    options(select2("search-index"), [], void 0, down ? "the server is not reachable" : "the indexes could not be listed");
-    box6.replaceChildren(el("p", { class: "error", text: down ? "The server is not reachable, so its indexes cannot be listed." : describe(e) }));
+    const down2 = reachable() === false;
+    options(select2("search-index"), [], void 0, down2 ? "the server is not reachable" : "the indexes could not be listed");
+    box6.replaceChildren(el("p", { class: "error", text: down2 ? "The server is not reachable, so its indexes cannot be listed." : describe(e) }));
   }
 }
 function deleteButton2(name) {
@@ -11189,8 +11223,8 @@ async function createIndex(ev) {
   const note5 = $("search-create-note");
   const name = input("search-create-name").value.trim();
   const bundle = caps?.bundles.find((b) => b.name === select2("search-create-bundle").value);
-  const model = bundle?.model;
-  if (!name || !bundle || !model) {
+  const model2 = bundle?.model;
+  if (!name || !bundle || !model2) {
     say(note5, "Name the index and pick an embedding bundle.", "error");
     return;
   }
@@ -11199,7 +11233,7 @@ async function createIndex(ev) {
       await search.createIndex({
         spec: {
           indexName: name,
-          space: { model: { id: model.id, revision: model.revision, sha256: model.sha256 }, dim: bundle.widths[0] ?? 0, normalization: 1 /* UNIT */ },
+          space: { model: { id: model2.id, revision: model2.revision, sha256: model2.sha256 }, dim: bundle.widths[0] ?? 0, normalization: 1 /* UNIT */ },
           metric: 0 /* COSINE */,
           storage: 0 /* FLAT_F32 */,
           embedBundle: bundle.name,
@@ -11272,8 +11306,8 @@ function heatView(r) {
 async function runSearch(ev) {
   ev.preventDefault();
   const out = $("search-results");
-  const missing = !select2("search-index").value ? "Pick or create an index first." : !input("search-query").value.trim() ? "Enter something to search for." : "";
-  if (missing) return void out.replaceChildren(el("p", { class: "error", text: missing }));
+  const missing2 = !select2("search-index").value ? "Pick or create an index first." : !input("search-query").value.trim() ? "Enter something to search for." : "";
+  if (missing2) return void out.replaceChildren(el("p", { class: "error", text: missing2 }));
   await busy(submitter(ev), async () => {
     try {
       const r = await search.search({
@@ -11338,8 +11372,8 @@ function init13() {
   const refreshButton = $("search-refresh");
   refreshButton.addEventListener("click", () => void busy(refreshButton, list3));
   const served2 = () => {
-    const embed2 = caps?.bundles.filter((b) => b.task === "TASK_EMBED") ?? [];
-    options(select2("search-create-bundle"), embed2.map((b) => b.name), embed2.map((b) => `${b.name} (dim ${b.widths[0] ?? "?"})`), whyNone("embedding model"));
+    const embed3 = caps?.bundles.filter((b) => b.task === "TASK_EMBED") ?? [];
+    options(select2("search-create-bundle"), embed3.map((b) => b.name), embed3.map((b) => `${b.name} (dim ${b.widths[0] ?? "?"})`), whyNone("embedding model"));
     const rerank2 = caps?.bundles.filter((b) => b.task === "TASK_RERANK").map((b) => b.name) ?? [];
     if (caps) options(select2("search-rerank"), ["", ...rerank2], ["no rerank", ...rerank2]);
     else options(select2("search-rerank"), [], void 0, reachable() === false ? "the server is not reachable" : "no rerank");
@@ -11376,64 +11410,64 @@ function role(bundle, r) {
   const b = caps2?.bundles.find((x) => x.name === bundle);
   return b?.roles.includes(r) ? { prompt_role: param2({ case: "stringParam", value: r }) } : {};
 }
-async function embed(model, query, passages) {
+async function embed(model2, query, passages) {
   const out = $("sem-sim");
-  const q = await inference.modelInfer({ modelName: model, parameters: role(model, "PROMPT_QUERY"), inputs: [texts("texts", [query])] });
-  const p = await inference.modelInfer({ modelName: model, parameters: role(model, "PROMPT_DOCUMENT"), inputs: [texts("texts", passages)] });
+  const q = await inference.modelInfer({ modelName: model2, parameters: role(model2, "PROMPT_QUERY"), inputs: [texts("texts", [query])] });
+  const p = await inference.modelInfer({ modelName: model2, parameters: role(model2, "PROMPT_DOCUMENT"), inputs: [texts("texts", passages)] });
   const qv = vectorsOf(q)[0];
   const pv = vectorsOf(p);
   const sim = matrix(pv);
   const k = Math.max(1, parseInt(input("sem-k").value, 10) || 3);
   const near = pv.map((v, i) => ({ i, s: cosine(qv, v) })).sort((a, b) => b.s - a.s);
   out.replaceChildren(
-    el("h3", { text: `Nearest neighbours (${model})` }),
+    el("h3", { text: `Nearest neighbours (${model2})` }),
     table(["rank", "passage", "cosine"], near.slice(0, k).map((n2, r) => [String(r + 1), el("span", { class: "quote", title: passages[n2.i], text: `#${n2.i + 1} ${short(passages[n2.i], 60)}` }), n2.s.toFixed(4)])),
-    take(`Nearest neighbours ${model}`, () => [["rank", "passage number", "passage", "cosine"], ...near.slice(0, k).map((n2, r) => [String(r + 1), String(n2.i + 1), passages[n2.i], n2.s.toFixed(6)])]),
+    take(`Nearest neighbours ${model2}`, () => [["rank", "passage number", "passage", "cosine"], ...near.slice(0, k).map((n2, r) => [String(r + 1), String(n2.i + 1), passages[n2.i], n2.s.toFixed(6)])]),
     el("h3", { text: "Passage similarity" }),
-    simTable(passages.map((t) => ({ short: short(t, 22), full: t })), sim, `Passage similarity ${model}`)
+    simTable(passages.map((t) => ({ short: short(t, 22), full: t })), sim, `Passage similarity ${model2}`)
   );
 }
-async function rerank(model, query, passages) {
-  const meta = await inference.modelMetadata({ name: model });
+async function rerank(model2, query, passages) {
+  const meta = await inference.modelMetadata({ name: model2 });
   const limits = ["model_info.max_batch", "session_info.max_batch"].map((k) => parseInt(meta.properties[k] ?? "", 10)).filter((n2) => n2 > 0);
   const batch = limits.length ? Math.min(...limits) : passages.length;
   const logits = [];
   for (let at = 0; at < passages.length; at += batch) {
     const part2 = passages.slice(at, at + batch);
-    const r = await inference.modelInfer({ modelName: model, inputs: [texts("query", [query]), texts("passages", part2)] });
+    const r = await inference.modelInfer({ modelName: model2, inputs: [texts("query", [query]), texts("passages", part2)] });
     const { dv } = output(r, "scores");
     part2.forEach((_, i) => logits.push(dv.getFloat32(i * 4, true)));
   }
   const scored = logits.map((s2, i) => ({ i, s: s2 })).sort((a, b) => b.s - a.s);
   $("sem-rerank-out").replaceChildren(
-    el("h3", { text: `Reranked (${model})` }),
+    el("h3", { text: `Reranked (${model2})` }),
     el("p", { class: "muted", text: "Relevance logits from the cross-encoder, one per (query, passage) pair; higher is more relevant." }),
     table(["rank", "passage", "logit", "sigmoid"], scored.map((x, r) => [String(r + 1), el("span", { class: "quote", title: passages[x.i], text: `#${x.i + 1} ${short(passages[x.i], 60)}` }), x.s.toFixed(4), (1 / (1 + Math.exp(-x.s))).toFixed(4)])),
-    take(`Reranked ${model}`, () => [["rank", "passage number", "passage", "logit", "sigmoid"], ...scored.map((x, r) => [String(r + 1), String(x.i + 1), passages[x.i], x.s.toFixed(6), (1 / (1 + Math.exp(-x.s))).toFixed(6)])])
+    take(`Reranked ${model2}`, () => [["rank", "passage number", "passage", "logit", "sigmoid"], ...scored.map((x, r) => [String(r + 1), String(x.i + 1), passages[x.i], x.s.toFixed(6), (1 / (1 + Math.exp(-x.s))).toFixed(6)])])
   );
 }
-async function answer2(model, question, context) {
+async function answer2(model2, question, context) {
   const topK = Math.max(1, parseInt(input("sem-topk").value, 10) || 3);
   const r = await inference.modelInfer({
-    modelName: model,
+    modelName: model2,
     parameters: { top_k: param2({ case: "int64Param", value: BigInt(topK) }) },
     inputs: [texts("question", [question]), texts("context", [context])]
   });
   const spans = output(r, "spans");
   const scores = output(r, "scores");
   const probs = output(r, "probabilities");
-  const bytes2 = utf8.encode(context);
+  const bytes3 = utf8.encode(context);
   const dec = new TextDecoder();
   const rows2 = [];
   for (let i = 0; i < spans.shape[0]; i++) {
     const [s2, e] = [spans.dv.getInt32(i * 8, true), spans.dv.getInt32(i * 8 + 4, true)];
-    rows2.push([String(i + 1), el("span", { class: "quote", text: dec.decode(bytes2.subarray(s2, e)) }), `${s2}..${e}`, scores.dv.getFloat64(i * 8, true).toFixed(3), probs.dv.getFloat64(i * 8, true).toFixed(4)]);
+    rows2.push([String(i + 1), el("span", { class: "quote", text: dec.decode(bytes3.subarray(s2, e)) }), `${s2}..${e}`, scores.dv.getFloat64(i * 8, true).toFixed(3), probs.dv.getFloat64(i * 8, true).toFixed(4)]);
   }
   const p = r.parameters;
   const abstained = p.abstained?.parameterChoice.case === "boolParam" && p.abstained.parameterChoice.value;
   const nullP = p.null_probability?.parameterChoice.case === "doubleParam" ? p.null_probability.parameterChoice.value : NaN;
   $("sem-qa-out").replaceChildren(
-    el("h3", { text: `Answers (${model})` }),
+    el("h3", { text: `Answers (${model2})` }),
     el("p", { class: abstained ? "error" : "muted", text: `${abstained ? "The model abstains: no answer clears the null score." : "Spans in the passages, as UTF-8 byte offsets."}${Number.isNaN(nullP) ? "" : ` No-answer probability ${nullP.toFixed(4)}.`}` }),
     rows2.length ? table(["#", "answer", "bytes", "score", "probability"], rows2) : el("p", { class: "muted", text: "No span." })
   );
@@ -11690,9 +11724,9 @@ async function list4() {
     );
   } catch (e) {
     if (!mine()) return;
-    const down = reachable() === false;
-    for (const id of ["vocab-format", "vocab-seed"]) options(select4(id), [], void 0, down ? "the server is not reachable" : "the store could not be listed");
-    box6.replaceChildren(el("p", { class: "error", text: down ? "The server is not reachable, so its store cannot be listed." : describe(e) }));
+    const down2 = reachable() === false;
+    for (const id of ["vocab-format", "vocab-seed"]) options(select4(id), [], void 0, down2 ? "the server is not reachable" : "the store could not be listed");
+    box6.replaceChildren(el("p", { class: "error", text: down2 ? "The server is not reachable, so its store cannot be listed." : describe(e) }));
   }
 }
 async function importDictionary(ev) {
@@ -11848,12 +11882,12 @@ var Cursor = class {
     return v;
   }
   str() {
-    const start2 = this.at;
+    const start3 = this.at;
     const b = this.take(this.u32());
     try {
       return this.utf8.decode(b);
     } catch {
-      throw new WireError("a string that is not UTF-8", start2);
+      throw new WireError("a string that is not UTF-8", start3);
     }
   }
 };
@@ -11886,30 +11920,30 @@ function edits(c, name) {
 function error(c) {
   return part(c, "error", (c2) => {
     const tag = c2.u8();
-    const one = (kind, parts) => ({ value: kind, parts });
+    const one2 = (kind, parts) => ({ value: kind, parts });
     switch (tag) {
       case 0:
-        return one("missing", [layerRef(c2, "layer")]);
+        return one2("missing", [layerRef(c2, "layer")]);
       case 1:
-        return one("duplicate", [layerRef(c2, "layer")]);
+        return one2("duplicate", [layerRef(c2, "layer")]);
       case 2:
-        return one("clash", [layerRef(c2, "layer")]);
+        return one2("clash", [layerRef(c2, "layer")]);
       case 3:
-        return one("bounds", [layerRef(c2, "layer"), str(c2, "view"), str(c2, "detail")]);
+        return one2("bounds", [layerRef(c2, "layer"), str(c2, "view"), str(c2, "detail")]);
       case 4:
-        return one("misaligned", [layerRef(c2, "layer"), layerRef(c2, "anchor"), u32(c2, "len"), u32(c2, "anchor len")]);
+        return one2("misaligned", [layerRef(c2, "layer"), layerRef(c2, "anchor"), u32(c2, "len"), u32(c2, "anchor len")]);
       case 5:
-        return one("unaligned", [layerRef(c2, "layer"), layerRef(c2, "on"), str(c2, "read")]);
+        return one2("unaligned", [layerRef(c2, "layer"), layerRef(c2, "on"), str(c2, "read")]);
       case 6:
-        return one("invalid", [layerRef(c2, "layer"), str(c2, "detail")]);
+        return one2("invalid", [layerRef(c2, "layer"), str(c2, "detail")]);
       case 7:
-        return one("pipeline", [str(c2, "detail")]);
+        return one2("pipeline", [str(c2, "detail")]);
       case 8:
-        return one("annotator", [str(c2, "annotator"), str(c2, "detail")]);
+        return one2("annotator", [str(c2, "annotator"), str(c2, "detail")]);
       case 9:
-        return one("skipped", [str(c2, "reason")]);
+        return one2("skipped", [str(c2, "reason")]);
       case 10:
-        return one("offset", [
+        return one2("offset", [
           part(c2, "unit", (c3) => {
             const u = c3.u8();
             if (u > 1) throw tagError(c3, "an offset unit", u);
@@ -11924,7 +11958,7 @@ function error(c) {
           })
         ]);
       case 11:
-        return one("source", [
+        return one2("source", [
           part(c2, "reason", (c3) => {
             const r = c3.u8();
             if (r === 0) return { value: `too long, ${c3.u64()} bytes` };
@@ -11933,7 +11967,7 @@ function error(c) {
           })
         ]);
       case 12:
-        return one("over limit", [str(c2, "annotator"), str(c2, "limit"), u32(c2, "max"), u32(c2, "got")]);
+        return one2("over limit", [str(c2, "annotator"), str(c2, "limit"), u32(c2, "max"), u32(c2, "got")]);
       default:
         throw tagError(c2, "an error", tag);
     }
@@ -12007,8 +12041,8 @@ function sized(c, name) {
     return { value: `${n2} bytes` };
   });
 }
-function walkGraph(bytes2) {
-  const c = new Cursor(bytes2);
+function walkGraph(bytes3) {
+  const c = new Cursor(bytes3);
   const parts = [];
   parts.push(
     part(c, "magic", (c2) => {
@@ -12076,11 +12110,11 @@ function walkGraph(bytes2) {
       return { value: `${n2} layers`, parts: layers };
     })
   );
-  if (c.at !== bytes2.length) throw new WireError(`${bytes2.length - c.at} trailing bytes`, c.at);
-  return { name: "document graph", at: 0, len: bytes2.length, value: `format ${FORMAT_VERSION}`, parts };
+  if (c.at !== bytes3.length) throw new WireError(`${bytes3.length - c.at} trailing bytes`, c.at);
+  return { name: "document graph", at: 0, len: bytes3.length, value: `format ${FORMAT_VERSION}`, parts };
 }
-function hex(bytes2, p, n2 = 32) {
-  const b = bytes2.subarray(p.at, p.at + Math.min(p.len, n2));
+function hex(bytes3, p, n2 = 32) {
+  const b = bytes3.subarray(p.at, p.at + Math.min(p.len, n2));
   let s2 = "";
   for (const x of b) s2 += (s2 ? " " : "") + x.toString(16).padStart(2, "0");
   return p.len > n2 ? `${s2} \u2026` : s2;
@@ -12093,17 +12127,17 @@ function bar2(p, total) {
   const pct = total ? 100 * p.len / total : 0;
   return el("span", { class: "share", title: `${pct.toFixed(1)}%` }, el("span", { style: `width: ${pct.toFixed(2)}%` }));
 }
-function tree(bytes2, p, total) {
+function tree(bytes3, p, total) {
   const line = el(
     "span",
-    { class: "wire", title: `bytes ${p.at}..${p.at + p.len}: ${hex(bytes2, p)}` },
+    { class: "wire", title: `bytes ${p.at}..${p.at + p.len}: ${hex(bytes3, p)}` },
     el("b", { text: p.name }),
     p.value ? el("span", { class: "muted", text: ` ${p.value}` }) : "",
     el("span", { class: "size", text: size(p.len) }),
     bar2(p, total)
   );
   if (!p.parts?.length) return el("div", { class: "leaf" }, line);
-  return el("details", {}, el("summary", {}, line), el("div", { class: "kids" }, p.parts.map((c) => tree(bytes2, c, total))));
+  return el("details", {}, el("summary", {}, line), el("div", { class: "kids" }, p.parts.map((c) => tree(bytes3, c, total))));
 }
 function render6() {
   const d = doc();
@@ -12117,8 +12151,8 @@ function render6() {
       el("div", { class: "kids top" }, (g.parts ?? []).map((p) => tree(d.graph, p, g.len)))
     );
   } catch (e) {
-    const where = e instanceof WireError ? ` (byte ${e.at})` : "";
-    box5().replaceChildren(el("p", { class: "error", text: `${e instanceof Error ? e.message : String(e)}${where}` }));
+    const where2 = e instanceof WireError ? ` (byte ${e.at})` : "";
+    box5().replaceChildren(el("p", { class: "error", text: `${e instanceof Error ? e.message : String(e)}${where2}` }));
   }
 }
 async function roundTrip() {
@@ -12164,6 +12198,462 @@ function init17() {
   });
 }
 
+// demo/web/src/learn/contract.ts
+function recipe(r) {
+  return r;
+}
+function linesOf(text) {
+  return text.split("\n").map((line) => line.trim()).filter(Boolean);
+}
+function path2(method) {
+  return `/${method.parent.typeName}/${method.name}`;
+}
+function settingsOf(attributes, over = {}) {
+  const all = /* @__PURE__ */ new Map();
+  for (const a of attributes) if (a.name.startsWith("data-set-")) all.set(a.name.slice(9), a.value.split("\n"));
+  for (const [key3, values] of Object.entries(over)) all.set(key3, values);
+  return { one: (key3) => all.get(key3)?.[0], all: (key3) => all.get(key3) ?? [] };
+}
+
+// demo/web/src/learn/devices.ts
+var BACKEND = {
+  [1 /* CPU */]: "CPU",
+  [2 /* CUDA */]: "CUDA",
+  [3 /* LEVELZERO */]: "Intel Level Zero",
+  [4 /* METAL */]: "Apple Metal",
+  [5 /* HAILO */]: "Hailo",
+  [6 /* NPU */]: "Intel NPU"
+};
+var KIND = {
+  [1 /* CPU */]: "CPU",
+  [2 /* GPU */]: "GPU",
+  [3 /* IGPU */]: "integrated GPU",
+  [4 /* NPU */]: "NPU"
+};
+function backendName(backend) {
+  return BACKEND[backend] ?? "an unknown backend";
+}
+function deviceLines(served2) {
+  return served2.devices.map((d) => {
+    const parts = [d.deviceName || `device ${d.ordinal}`];
+    if (KIND[d.kind] && KIND[d.kind] !== backendName(d.backend)) parts.push(KIND[d.kind]);
+    if (d.arch) parts.push(d.arch);
+    if (d.memoryTotal > 0n) parts.push(`${size(d.memoryTotal)} of memory`);
+    return `${backendName(d.backend)}: ${parts.join(", ")}`;
+  });
+}
+function absentLines(served2) {
+  const out = served2.backends.filter((b) => b.linked && b.probeFailure).map((b) => `${backendName(b.backend)} could not be probed: ${b.probeFailure}`);
+  const none = served2.backends.filter((b) => b.linked && !b.devices && !b.probeFailure).map((b) => backendName(b.backend));
+  if (none.length) out.push(`No device found for: ${none.join(", ")}.`);
+  const left = served2.backends.filter((b) => !b.linked).map((b) => backendName(b.backend));
+  if (left.length) out.push(`Not in this build: ${left.join(", ")}.`);
+  return out;
+}
+function where(served2, name) {
+  const on = served2?.bundles.find((b) => b.name === name)?.execution;
+  if (!on) return "";
+  return [backendName(on.backend), on.deviceName].filter(Boolean).join(", ");
+}
+
+// demo/web/src/learn/needs.ts
+var NO_ANSWER = "The server did not answer, so this lesson's calls cannot run. Start turbo-kserve and load the page again.";
+function down(e) {
+  if (ConnectError.from(e).code === Code.Unauthenticated) {
+    return "This workbench asks for its token. Enter it in the Bearer token box at the top of the workbench, then open Learn from there in the same browser tab.";
+  }
+  return `This lesson's calls cannot run: the page could not ask the server what it serves. ${explain(e).text}`;
+}
+function unmet(need, served2, forwarded, down2 = NO_ANSWER) {
+  if (!served2) return down2;
+  const name = need.name;
+  if (need.kind === "task") {
+    const task = `TASK_${name.toUpperCase()}`;
+    if (served2.bundles.some((b) => b.task === task)) return "";
+    return `No model with the ${name} task is loaded. Install and load one in the workbench's Models tab, or start the server with --model bundle=DIR,device=cpu for such a bundle.`;
+  }
+  if (need.kind === "profile") {
+    if (served2.profiles.some((p) => p.name === name)) return "";
+    return `The server has no profile named ${name}. Add it to the server's configuration file (--config) and start the server again.`;
+  }
+  if (need.kind === "step") {
+    const provided = served2.profiles.some((p) => p.steps.includes(name)) || served2.bundles.some((b) => b.headSteps.includes(name));
+    if (provided) return "";
+    return `Nothing the server serves provides the step ${name}: no profile runs it and no loaded model brings it. Load a model that does in the Models tab, or add the step to a profile.`;
+  }
+  if (need.kind === "write") {
+    const whole = name.replace(/^\//, "");
+    const is = (path3) => whole.includes("/") ? path3 === `/${whole}` : path3.endsWith(`/${whole}`);
+    const answered = served2.methods.find(is);
+    if (served2.methods.length && !answered) return `This server does not answer ${whole}: its build leaves the method out.`;
+    if (forwarded && !forwarded.some(is)) {
+      const path3 = (answered ?? whole).replace(/^\//, "");
+      return `The workbench does not forward ${whole}, a call that changes the server. Start the server with --admin and --workbench-allow ${path3} (--allow on turbo-kserve-demo).`;
+    }
+    return "";
+  }
+  return `This page does not know the need "${need.kind} ${name}".`;
+}
+function missing(needs3, served2, forwarded, down2) {
+  const out = [];
+  for (const need of needs3) {
+    const why = unmet(need, served2, forwarded, down2);
+    if (why && !out.includes(why)) out.push(why);
+  }
+  return out;
+}
+
+// demo/web/src/learn/figures/similarity.ts
+function reading(i, j, cosine2) {
+  if (i === j) return `Text ${i + 1} with itself: ${cosine2.toFixed(3)}`;
+  return `Text ${i + 1} and text ${j + 1}: cosine ${cosine2.toFixed(3)}`;
+}
+function similarity(box6, texts2, vectors) {
+  const sim = matrix(vectors);
+  const [lo, hi] = range(sim);
+  const head = el("tr", {}, el("td", {}), texts2.map((_, j) => el("th", { scope: "col", text: `#${j + 1}` })));
+  const rows2 = sim.map((row, i) => {
+    const top = best(sim, i);
+    const cells = row.map(
+      (x, j) => el("td", {
+        class: j === top ? "cell best" : "cell",
+        style: `background: rgba(var(--heat), ${strength(place(x, lo, hi)).toFixed(3)})`,
+        "aria-label": reading(i, j, x) + (j === top ? ", the closest to this text" : ""),
+        text: x.toFixed(3)
+      })
+    );
+    return el("tr", {}, el("th", { scope: "row", title: texts2[i], text: `#${i + 1} ${short(texts2[i], 32)}` }), cells);
+  });
+  const dim = vectors[0]?.length ?? 0;
+  box6.replaceChildren(
+    el("p", { class: "turbo-note", text: `${vectors.length} vectors of ${dim} numbers each. Each cell is the cosine between two of them: 1 points the same way, 0 is unrelated. Outlined: each row's closest other text.` }),
+    el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "Cosine similarity between the texts" }, el("table", { class: "turbo-matrix" }, head, rows2))
+  );
+}
+
+// demo/web/src/learn/runs/embed.ts
+function models2(served2) {
+  return (served2?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
+}
+function model(settings, ctx) {
+  return settings.one("model") ?? models2(ctx.served)[0] ?? "";
+}
+var embed2 = recipe({
+  method: GRPCInferenceService.method.modelInfer,
+  off(settings, ctx) {
+    const [want, served2] = [settings.one("model"), models2(ctx.served)];
+    if (!ctx.served) return "";
+    if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
+    return served2.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+  },
+  picks(settings, ctx) {
+    const texts2 = { kind: "lines", key: "text", label: "Texts, one per line", values: settings.all("text") };
+    if (settings.one("model")) return [texts2];
+    const options2 = models2(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
+    return [{ kind: "choice", key: "model", label: "Model", options: options2 }, texts2];
+  },
+  request(settings, ctx) {
+    const encoder = new TextEncoder();
+    const texts2 = settings.all("text");
+    return create(ModelInferRequestSchema, {
+      modelName: model(settings, ctx),
+      inputs: [{ name: "texts", datatype: "BYTES", shape: [BigInt(texts2.length)], contents: { bytesContents: texts2.map((t) => encoder.encode(t)) } }]
+    });
+  },
+  call: (request, ctx) => ctx.clients.inference.modelInfer(request, { signal: ctx.signal }),
+  draw(box6, answer3, request, ctx) {
+    const decoder = new TextDecoder();
+    const texts2 = (request.inputs[0]?.contents?.bytesContents ?? []).map((b) => decoder.decode(b));
+    const figure2 = el("div", {});
+    similarity(figure2, texts2, vectorsOf(answer3));
+    const on = where(ctx.served, request.modelName);
+    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: on ? `${request.modelName} answered on ${on}.` : `${request.modelName} answered.` }), figure2);
+  }
+});
+
+// demo/web/src/learn/registry.ts
+var RUNS = { embed: embed2 };
+var FIGURES = {};
+
+// demo/web/src/learn/call.ts
+function typeOf(f) {
+  const one2 = () => {
+    if (f.message) return f.message.name;
+    if (f.enum) return f.enum.name;
+    return f.scalar === void 0 ? "" : SCALAR[f.scalar] ?? "";
+  };
+  if (f.fieldKind === "list") return `repeated ${one2()}`;
+  if (f.fieldKind === "map") return `map<${SCALAR[f.mapKey] ?? "?"}, ${f.mapKind === "message" ? f.message.name : f.mapKind === "enum" ? f.enum.name : SCALAR[f.scalar] ?? "?"}>`;
+  return one2();
+}
+var SCALAR = {
+  1: "double",
+  2: "float",
+  3: "int64",
+  4: "uint64",
+  5: "int32",
+  6: "fixed64",
+  7: "fixed32",
+  8: "bool",
+  9: "string",
+  12: "bytes",
+  13: "uint32",
+  15: "sfixed32",
+  16: "sfixed64",
+  17: "sint32",
+  18: "sint64"
+};
+var SHOWN = 4;
+var DEPTH = 4;
+function quoted(text) {
+  return `"${text.length > 80 ? `${text.slice(0, 79)}\u2026` : text}"`;
+}
+function bytes2(b) {
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(b);
+    for (const ch of text) if (ch < " " && ch !== "\n" && ch !== "	") return `${b.length} bytes`;
+    return quoted(text);
+  } catch {
+    return `${b.length} bytes`;
+  }
+}
+function one(f, v, depth) {
+  if (typeof v === "string") return quoted(v);
+  if (v instanceof Uint8Array) return bytes2(v);
+  if (typeof v === "number" && f.enum) return f.enum.value[v]?.name ?? String(v);
+  if (typeof v === "number" || typeof v === "bigint" || typeof v === "boolean") return String(v);
+  if (f.message && typeof v === "object" && v !== null) return depth >= DEPTH ? "{\u2026}" : `{${textOf(f.message, v, depth + 1)}}`;
+  return "";
+}
+function valueOf(f, message, depth = 0) {
+  let v = message[f.localName];
+  if (f.oneof) {
+    const chosen = message[f.oneof.localName];
+    v = chosen?.case === f.localName ? chosen.value : void 0;
+  }
+  if (v === void 0 || v === null) return "";
+  if (f.fieldKind === "list") {
+    const items = v;
+    if (!items.length) return "";
+    const shown2 = items.slice(0, SHOWN).map((x) => one(f, x, depth));
+    return `[${shown2.join(", ")}${items.length > SHOWN ? `, \u2026 ${items.length} in all` : ""}]`;
+  }
+  if (f.fieldKind === "map") {
+    const entries = Object.entries(v);
+    if (!entries.length) return "";
+    const shown2 = entries.slice(0, SHOWN).map(([k, x]) => `${k}: ${one(f, x, depth)}`);
+    return `{${shown2.join(", ")}${entries.length > SHOWN ? `, \u2026 ${entries.length} in all` : ""}}`;
+  }
+  const unset2 = v === "" || v === 0 || v === false || v === 0n || v instanceof Uint8Array && !v.length;
+  if (unset2 && !f.oneof && !f.proto.proto3Optional) return "";
+  return one(f, v, depth);
+}
+function textOf(desc, message, depth = 0) {
+  const out = [];
+  for (const f of desc.fields) {
+    const s2 = valueOf(f, message, depth);
+    if (s2) out.push(`${f.name}: ${s2}`);
+  }
+  return out.join(", ");
+}
+function fieldRows(schema, request) {
+  const set3 = request;
+  return schema.fields.map((f) => [f.name, typeOf(f), valueOf(f, set3) || "not set"]);
+}
+function callPanel(method, request) {
+  return el(
+    "div",
+    { class: "turbo-call-body" },
+    el("p", {}, "Method: ", el("code", { text: path2(method).slice(1) })),
+    el("p", {}, "Request: ", el("code", { text: method.input.typeName }), ", sent as binary protobuf. Answer: ", el("code", { text: method.output.typeName }), "."),
+    el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "The request's fields" }, table(["field", "type", "this block sends"], fieldRows(method.input, request), "turbo-fields"))
+  );
+}
+
+// demo/web/src/learn/run.ts
+function failure2(e) {
+  const c = ConnectError.from(e);
+  return { status: `${codeName(c.code).toUpperCase()}: ${c.rawMessage}`, text: explain(e).text };
+}
+function tripLine(ms) {
+  const took = Math.round(ms) < 1e3 ? `${Math.max(1, Math.round(ms))} ms` : elapsed(ms);
+  return `Answered in ${took}, measured in this browser: the round trip through the workbench.`;
+}
+function mount(block, recipe2, page2) {
+  const chosen = {};
+  const settings = () => settingsOf(block.attributes, chosen);
+  const context = (signal) => ({ ...page2.context, signal });
+  const never = new AbortController().signal;
+  const why = [...page2.unmet];
+  const own2 = recipe2.off(settings(), context(never));
+  if (own2 && !why.length) why.push(own2);
+  const run4 = el("button", { type: "button", class: "turbo-run", text: "Run" });
+  run4.disabled = why.length > 0;
+  const stop6 = el("button", { type: "button", class: "turbo-stop", text: "Stop" });
+  stop6.hidden = true;
+  const status3 = el("span", { class: "turbo-status", role: "status" });
+  const answer3 = el("div", { class: "turbo-answer" });
+  const call = el("details", { class: "turbo-call" }, el("summary", { text: "Show the call" }));
+  const body2 = el("div", {});
+  call.append(body2);
+  const showCall = () => body2.replaceChildren(callPanel(recipe2.method, recipe2.request(settings(), context(never))));
+  call.addEventListener("toggle", () => call.open && showCall());
+  const changed2 = (key3, values) => {
+    chosen[key3] = values;
+    if (call.open) showCall();
+  };
+  const picks = [];
+  const boxes = [];
+  for (const p of why.length ? [] : recipe2.picks(settings(), context(never))) {
+    if (p.kind === "choice") {
+      if (p.options.length < 2) continue;
+      const select5 = el("select", {}, p.options.map((o) => el("option", { value: o.value, text: o.label })));
+      chosen[p.key] = [p.options[0].value];
+      select5.addEventListener("change", () => changed2(p.key, [select5.value]));
+      picks.push(el("label", { class: "turbo-pick" }, `${p.label} `, select5));
+    } else {
+      const box6 = el("textarea", { spellcheck: "false" });
+      box6.value = p.values.join("\n");
+      const fit = () => void (box6.rows = Math.min(12, Math.max(2, box6.value.split("\n").length)));
+      fit();
+      const reset2 = el("button", { type: "button", class: "turbo-reset", text: "The lesson's own" });
+      reset2.hidden = true;
+      const read = () => {
+        fit();
+        reset2.hidden = box6.value === p.values.join("\n");
+        changed2(p.key, linesOf(box6.value));
+      };
+      box6.addEventListener("input", read);
+      box6.addEventListener("keydown", (e) => (e.ctrlKey || e.metaKey) && e.key === "Enter" && run4.click());
+      reset2.addEventListener("click", () => {
+        box6.value = p.values.join("\n");
+        read();
+      });
+      boxes.push(el("label", { class: "turbo-lines" }, el("span", {}, p.label, " ", reset2), box6));
+    }
+  }
+  let running3 = null;
+  stop6.addEventListener("click", () => running3?.abort());
+  addEventListener("pagehide", () => running3?.abort());
+  run4.addEventListener("click", async () => {
+    if (running3) return;
+    const mine = new AbortController();
+    running3 = mine;
+    const ctx = context(mine.signal);
+    const request = recipe2.request(settings(), ctx);
+    run4.disabled = true;
+    stop6.hidden = false;
+    block.setAttribute("aria-busy", "true");
+    const t0 = performance.now();
+    const tick = setInterval(() => status3.textContent = `Running, ${elapsed(performance.now() - t0)}`, 200);
+    status3.textContent = "Running";
+    status3.className = "turbo-status";
+    try {
+      const source = ctx.source;
+      const reply = source.kind === "live" ? await recipe2.call(request, ctx) : fromBinary(recipe2.method.output, await source.bytes(block.dataset.turboName ?? ""));
+      const ms = performance.now() - t0;
+      recipe2.draw(answer3, reply, request, ctx);
+      status3.textContent = source.kind === "live" ? tripLine(ms) : "A recorded answer: nothing was sent.";
+    } catch (e) {
+      if (cancelled(e) || mine.signal.aborted) {
+        status3.textContent = "Stopped.";
+      } else {
+        const failed2 = failure2(e);
+        status3.textContent = failed2.text;
+        status3.className = "turbo-status turbo-error";
+        answer3.replaceChildren(el("p", { class: "turbo-error" }, "The call failed with ", el("code", { text: failed2.status })));
+      }
+    } finally {
+      clearInterval(tick);
+      running3 = null;
+      run4.disabled = false;
+      stop6.hidden = true;
+      block.removeAttribute("aria-busy");
+    }
+  });
+  const off2 = why.length ? el("p", { class: "turbo-off", text: `Off: ${why[0]}` }) : null;
+  const live = el("div", { class: "turbo-live" }, boxes, el("div", { class: "turbo-controls" }, picks, run4, stop6, status3), off2, answer3, call);
+  block.querySelector(".turbo-live")?.remove();
+  const fallback = block.querySelector(".turbo-fallback");
+  if (fallback) fallback.after(live);
+  else block.prepend(live);
+  block.dataset.turboLive = why.length ? "off" : "on";
+}
+
+// demo/web/src/learn/boot.ts
+function isLesson() {
+  return document.body.classList.contains("manual");
+}
+async function ask2(call) {
+  try {
+    return { answer: await call(AbortSignal.timeout(15e3)) };
+  } catch (failed2) {
+    return { answer: null, failed: failed2 };
+  }
+}
+function needs2() {
+  return [...document.querySelectorAll("li.lesson-need")].map((item) => ({
+    item,
+    need: { kind: item.dataset.needKind ?? "", name: item.dataset.needName ?? "" }
+  }));
+}
+function hardware(served2) {
+  const lines = [...deviceLines(served2), ...absentLines(served2)];
+  return el(
+    "details",
+    { class: "lesson-hardware" },
+    el("summary", { text: `This server found ${served2.devices.length === 1 ? "1 device" : `${served2.devices.length} devices`}: ${deviceLines(served2).join("; ") || "none"}` }),
+    el("ul", {}, lines.map((line) => el("li", { text: line })))
+  );
+}
+async function start() {
+  const blocks2 = [...document.querySelectorAll("figure.turbo-block")];
+  const asked = needs2();
+  if (!blocks2.length && !asked.length) return;
+  const [capabilities2, described] = await Promise.all([
+    ask2((signal) => analysis.capabilities({}, { signal })),
+    ask2((signal) => demo.describe({}, { signal }))
+  ]);
+  const served2 = capabilities2.answer;
+  const forwarded = described.answer ? described.answer.forwardedWrites : null;
+  const silent = served2 ? "" : down(capabilities2.failed);
+  const unmet2 = silent ? [silent] : missing(asked.map((a) => a.need), served2, forwarded);
+  const reasons = [];
+  for (const { need, item } of asked) {
+    const why = silent || missing([need], served2, forwarded)[0];
+    item.classList.toggle("unmet", Boolean(why));
+    item.querySelector(".need-why")?.remove();
+    if (!why || silent) continue;
+    item.append(el("span", { class: "need-why", text: " (missing)" }));
+    reasons.push(el("li", {}, el("strong", { text: `${need.kind} ${need.name}: ` }), why));
+  }
+  const about = document.querySelector(".lesson-about") ?? document.querySelector("article.lesson h1");
+  document.querySelector(".lesson-server")?.remove();
+  about?.after(
+    el(
+      "div",
+      { class: "lesson-server", role: "status" },
+      served2 ? hardware(served2) : el("p", { class: "lesson-down", text: silent }),
+      reasons.length ? el("ul", { class: "lesson-missing" }, reasons) : null
+    )
+  );
+  const context = { clients: rpc_exports, served: served2, forwarded, source: { kind: "live" } };
+  const page2 = { context, unmet: unmet2 };
+  for (const block of blocks2) {
+    const [kind, name] = [block.dataset.turboKind ?? "", block.dataset.turboName ?? ""];
+    const recipe2 = kind === "run" ? RUNS[name] : void 0;
+    const figure2 = kind === "figure" ? FIGURES[name] : void 0;
+    if (recipe2) {
+      mount(block, recipe2, page2);
+    } else if (figure2) {
+      const box6 = el("div", { class: "turbo-live" });
+      block.prepend(box6);
+      block.dataset.turboLive = "on";
+      await figure2(box6, settingsOf(block.attributes), { ...context, signal: new AbortController().signal });
+    }
+  }
+}
+
 // demo/web/src/main.ts
 var stops = {
   analyze: stop,
@@ -12185,7 +12675,7 @@ function go(name) {
   if (location.hash !== `#${name}`) history.pushState(null, "", `#${name}`);
   show3(name);
 }
-async function start() {
+async function start2() {
   const tabs = [...document.querySelectorAll("nav.tabs button")];
   tabs.forEach((b, i) => {
     b.addEventListener("click", () => go(b.dataset.tab ?? "embed"));
@@ -12221,4 +12711,4 @@ async function start() {
   if (location.hash !== `#${first}`) history.replaceState(null, "", `#${first}`);
   show3(first);
 }
-void start();
+void (isLesson() ? start() : start2());

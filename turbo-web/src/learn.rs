@@ -4,7 +4,10 @@
 //! The pages are rendered on the server by `turbo-manual` and read with
 //! no script: the index, one page per lesson, the lessons' images and
 //! one stylesheet, each a static GET like the page's own files. Nothing
-//! here is JSON and nothing lists lessons for a script to draw.
+//! here is JSON and nothing lists lessons for a script to draw. A lesson
+//! page also loads the workbench's script, which turns its live blocks
+//! into Run buttons and figures over the same Connect bridge the tabs
+//! use; with the script off, each block shows its fallback.
 //!
 //! The lessons are the ones the binary was built with, rendered once
 //! when the listener starts. With a manual folder named, they are read
@@ -23,10 +26,17 @@ pub const BASE: &str = "/learn/";
 
 const HTML: &str = "text/html; charset=utf-8";
 
-/// How the pages address each other, the stylesheet and the workbench
-/// they are served beside.
+/// How the pages address each other, the stylesheet, the workbench they
+/// are served beside, and its script, which brings a lesson's live
+/// blocks to life (demo/web/src/learn).
 fn options() -> Options {
-    Options { base: BASE.into(), page_suffix: String::new(), workbench: Some("/".into()), ..Options::default() }
+    Options {
+        base: BASE.into(),
+        page_suffix: String::new(),
+        workbench: Some("/".into()),
+        script: Some("/app.js".into()),
+        ..Options::default()
+    }
 }
 
 /// Where the lessons come from.

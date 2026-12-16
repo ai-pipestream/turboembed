@@ -354,3 +354,218 @@ body.manual {
 .lesson-turn span {
     color: var(--soft);
 }
+
+/* Live blocks, once the workbench's script has brought them to life.
+   Without the script none of these classes is on the page. */
+
+:root {
+    --heat: 47, 111, 219;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --heat: 91, 143, 240;
+    }
+}
+
+.turbo-live {
+    margin-bottom: 0.8rem;
+}
+
+.turbo-fallback + .turbo-live {
+    margin-top: 0.8rem;
+}
+
+/* A block that runs shows the lesson's words in its boxes, where the
+   reader may change them; one that is off keeps them as written. */
+.turbo-block[data-turbo-live="on"] .turbo-fallback {
+    display: none;
+}
+
+.turbo-lines {
+    display: block;
+    margin-bottom: 0.6rem;
+    font-size: 0.9rem;
+    color: var(--soft);
+}
+
+.turbo-lines textarea {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    margin-top: 0.3rem;
+    padding: 0.5rem 0.6rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--page);
+    color: var(--ink);
+    font: inherit;
+    font-size: 1rem;
+    resize: vertical;
+}
+
+.turbo-lines .turbo-reset {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--link);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.turbo-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.75rem;
+    align-items: center;
+}
+
+.turbo-controls button,
+.turbo-controls select {
+    font: inherit;
+    padding: 0.3rem 0.9rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--ink);
+}
+
+/* A long model name shortens inside its box at a phone's width. */
+.turbo-pick {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    max-width: 100%;
+    font-size: 0.9rem;
+    color: var(--soft);
+}
+
+.turbo-pick select {
+    flex: 1 1 auto;
+    min-width: 0;
+    text-overflow: ellipsis;
+}
+
+.turbo-controls .turbo-run {
+    border-color: var(--link);
+    background: var(--link);
+    color: var(--page);
+    font-weight: 600;
+}
+
+.turbo-controls button:disabled {
+    opacity: 0.5;
+}
+
+.turbo-status,
+.turbo-note,
+.turbo-off {
+    font-size: 0.9rem;
+    color: var(--soft);
+}
+
+.turbo-off,
+.turbo-note {
+    margin: 0.5rem 0 0;
+}
+
+.turbo-error,
+.lesson-need.unmet .need-why {
+    color: var(--caution);
+}
+
+.turbo-answer:not(:empty) {
+    margin-top: 0.8rem;
+}
+
+/* A wide figure scrolls inside its own box, never the page. */
+.turbo-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+    margin-top: 0.5rem;
+}
+
+.turbo-matrix,
+.turbo-fields {
+    border-collapse: collapse;
+    font-size: 0.9rem;
+}
+
+.turbo-matrix th,
+.turbo-matrix td,
+.turbo-fields th,
+.turbo-fields td {
+    padding: 0.3rem 0.55rem;
+    border: 1px solid var(--line);
+    text-align: left;
+}
+
+.turbo-matrix th[scope="row"] {
+    max-width: 16rem;
+    overflow: hidden;
+    font-weight: 400;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.turbo-matrix td.cell {
+    min-width: 3.4em;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.turbo-matrix td.best {
+    outline: 2px solid var(--link);
+    outline-offset: -2px;
+    font-weight: 600;
+}
+
+.turbo-call {
+    margin-top: 0.8rem;
+    font-size: 0.9rem;
+}
+
+.turbo-call summary,
+.lesson-hardware summary {
+    cursor: pointer;
+    color: var(--link);
+}
+
+.lesson-server {
+    margin: 0.5rem 0 1rem;
+    font-size: 0.9rem;
+    color: var(--soft);
+}
+
+.lesson-server p {
+    margin: 0;
+}
+
+.lesson-need.unmet {
+    border-color: var(--caution);
+}
+
+.lesson-missing {
+    margin: 0.5rem 0 0;
+    padding-left: 1.2rem;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+}
+
+.turbo-off,
+.turbo-status,
+.lesson-down {
+    overflow-wrap: anywhere;
+}
+
+.lesson-down {
+    color: var(--caution);
+}
+
+.turbo-live :focus-visible,
+.lesson-server :focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 2px;
+}

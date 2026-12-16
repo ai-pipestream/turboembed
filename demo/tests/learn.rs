@@ -62,7 +62,7 @@ async fn the_index_lists_the_lessons_in_summary_order() {
 }
 
 #[tokio::test]
-async fn a_lesson_reads_with_no_script_and_no_server() {
+async fn a_lesson_reads_with_no_script_run_and_no_server() {
     let d = alone(Options::default()).await;
     let lesson = get(&d, "/learn/start/first-call").await;
     assert_eq!((lesson.status, lesson.kind.as_str()), (200, HTML));
@@ -75,7 +75,11 @@ async fn a_lesson_reads_with_no_script_and_no_server() {
     let block = &text[block..block + text[block..].find("</figure>").unwrap()];
     assert!(block.contains("data-turbo-kind=\"run\"") && block.contains("data-turbo-name=\"embed\""), "{block}");
     assert!(block.contains("turbo-fallback") && block.contains("The cat sat on the mat."), "{block}");
-    assert!(!text.contains("<script"), "the page runs no script");
+    // All of that is in the page as served. The one script it names is
+    // the workbench's own, last in the body, and it only adds to the page.
+    assert_eq!(text.matches("<script").count(), 1, "{text}");
+    assert!(text.ends_with("<script type=\"module\" src=\"/app.js\"></script>\n</body>\n</html>\n"), "{text}");
+    assert_eq!(http(&d, "GET", "/app.js", &[], b"").await.status, 200, "the script the lesson names is served");
     assert!(text.contains("<link rel=\"stylesheet\" href=\"/learn/manual.css\">"));
     let style = get(&d, "/learn/manual.css").await;
     assert_eq!((style.status, style.kind.as_str()), (200, "text/css; charset=utf-8"));

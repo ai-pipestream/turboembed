@@ -13,7 +13,8 @@ import { take } from "./take.js";
 import { offered, onReset, recall } from "../keep.js";
 import { explain, inference } from "../rpc.js";
 import { onCapabilities, onCapabilitiesFailed, onReachable, reachable, whyNone } from "../state.js";
-import { cosine, matrix, short, vectorsOf } from "./embed.js";
+import { short } from "./embed.js";
+import { cosine, matrix, vectorsOf } from "../vectors.js";
 import { simTable } from "./simtable.js";
 
 const utf8 = new TextEncoder();

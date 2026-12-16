@@ -1,0 +1,150 @@
+// A run block on a lesson page: Run, Stop, how long the round trip took,
+// the answer drawn by the block's recipe, and "Show the call". An error
+// shows its gRPC status and the server's message. A block whose lesson
+// lacks a need, or that this server cannot run, keeps its button off
+// and says why.
+
+import { fromBinary, type Message } from "@bufbuild/protobuf";
+import { ConnectError } from "@connectrpc/connect";
+import { el, elapsed } from "../dom.js";
+import { cancelled, codeName, explain } from "../errors.js";
+import { callPanel } from "./call.js";
+import { linesOf, path, settingsOf, type Context, type Recipe, type Settings } from "./contract.js";
+
+/** What every block of a page shares: the context without a call's own signal, and why the lesson's blocks are off. */
+export interface Page {
+  context: Omit<Context, "signal">;
+  /** The lesson's unmet needs, as reasons; none when every need is met. */
+  unmet: string[];
+}
+
+/** A failed call in two parts: `STATUS: message` with the status as gRPC names it (`NOT_FOUND`), and one plain sentence. */
+export function failure(e: unknown): { status: string; text: string } {
+  const c = ConnectError.from(e);
+  return { status: `${codeName(c.code).toUpperCase()}: ${c.rawMessage}`, text: explain(e).text };
+}
+
+/** How the round trip is reported, so nobody reads it as the server's own time. */
+export function tripLine(ms: number): string {
+  // Under a second, tenths of a second would read "0.0 s".
+  const took = Math.round(ms) < 1000 ? `${Math.max(1, Math.round(ms))} ms` : elapsed(ms);
+  return `Answered in ${took}, measured in this browser: the round trip through the workbench.`;
+}
+
+/** Brings the run block `block` to life with `recipe`. */
+export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
+  const chosen: Record<string, string[]> = {};
+  const settings = (): Settings => settingsOf(block.attributes, chosen);
+  const context = (signal: AbortSignal): Context => ({ ...page.context, signal });
+  const never = new AbortController().signal;
+
+  const why = [...page.unmet];
+  const own = recipe.off(settings(), context(never));
+  if (own && !why.length) why.push(own);
+
+  const run = el("button", { type: "button", class: "turbo-run", text: "Run" });
+  run.disabled = why.length > 0;
+  const stop = el("button", { type: "button", class: "turbo-stop", text: "Stop" });
+  stop.hidden = true;
+  const status = el("span", { class: "turbo-status", role: "status" });
+  const answer = el("div", { class: "turbo-answer" });
+  const call = el("details", { class: "turbo-call" }, el("summary", { text: "Show the call" }));
+  const body = el("div", {});
+  call.append(body);
+  const showCall = (): void => body.replaceChildren(callPanel(recipe.method, recipe.request(settings(), context(never))));
+  call.addEventListener("toggle", () => call.open && showCall());
+  const changed = (key: string, values: string[]): void => {
+    chosen[key] = values;
+    if (call.open) showCall();
+  };
+
+  // What the reader may change. A block that is off keeps the lesson's own words.
+  const picks: HTMLElement[] = [];
+  const boxes: HTMLElement[] = [];
+  for (const p of why.length ? [] : recipe.picks(settings(), context(never))) {
+    if (p.kind === "choice") {
+      if (p.options.length < 2) continue;
+      const select = el("select", {}, p.options.map((o) => el("option", { value: o.value, text: o.label })));
+      chosen[p.key] = [p.options[0].value];
+      select.addEventListener("change", () => changed(p.key, [select.value]));
+      picks.push(el("label", { class: "turbo-pick" }, `${p.label} `, select));
+    } else {
+      const box = el("textarea", { spellcheck: "false" });
+      box.value = p.values.join("\n");
+      // The box is as tall as its lines, so no text hides above its edge.
+      const fit = (): void => void (box.rows = Math.min(12, Math.max(2, box.value.split("\n").length)));
+      fit();
+      const reset = el("button", { type: "button", class: "turbo-reset", text: "The lesson's own" });
+      reset.hidden = true;
+      const read = (): void => {
+        fit();
+        reset.hidden = box.value === p.values.join("\n");
+        changed(p.key, linesOf(box.value));
+      };
+      box.addEventListener("input", read);
+      // Ctrl+Enter runs from the box, as a form's own field would.
+      box.addEventListener("keydown", (e) => (e.ctrlKey || e.metaKey) && e.key === "Enter" && run.click());
+      reset.addEventListener("click", () => {
+        box.value = p.values.join("\n");
+        read();
+      });
+      boxes.push(el("label", { class: "turbo-lines" }, el("span", {}, p.label, " ", reset), box));
+    }
+  }
+
+  let running: AbortController | null = null;
+  stop.addEventListener("click", () => running?.abort());
+  // Leaving the page ends a call still open.
+  addEventListener("pagehide", () => running?.abort());
+  run.addEventListener("click", async () => {
+    if (running) return;
+    const mine = new AbortController();
+    running = mine;
+    const ctx = context(mine.signal);
+    const request = recipe.request(settings(), ctx);
+    run.disabled = true;
+    stop.hidden = false;
+    block.setAttribute("aria-busy", "true");
+    const t0 = performance.now();
+    const tick = setInterval(() => (status.textContent = `Running, ${elapsed(performance.now() - t0)}`), 200);
+    status.textContent = "Running";
+    status.className = "turbo-status";
+    try {
+      const source = ctx.source;
+      const reply: Message = source.kind === "live" ? await recipe.call(request, ctx) : fromBinary(recipe.method.output, await source.bytes(block.dataset.turboName ?? ""));
+      const ms = performance.now() - t0;
+      recipe.draw(answer, reply, request, ctx);
+      status.textContent = source.kind === "live" ? tripLine(ms) : "A recorded answer: nothing was sent.";
+    } catch (e) {
+      if (cancelled(e) || mine.signal.aborted) {
+        status.textContent = "Stopped.";
+      } else {
+        const failed = failure(e);
+        status.textContent = failed.text;
+        status.className = "turbo-status turbo-error";
+        answer.replaceChildren(el("p", { class: "turbo-error" }, "The call failed with ", el("code", { text: failed.status })));
+      }
+    } finally {
+      clearInterval(tick);
+      running = null;
+      run.disabled = false;
+      stop.hidden = true;
+      block.removeAttribute("aria-busy");
+    }
+  });
+
+  const off = why.length ? el("p", { class: "turbo-off", text: `Off: ${why[0]}` }) : null;
+  const live = el("div", { class: "turbo-live" }, boxes, el("div", { class: "turbo-controls" }, picks, run, stop, status), off, answer, call);
+  block.querySelector(".turbo-live")?.remove();
+  // The lesson's own words for the block stay above it while it is off;
+  // a block that runs shows them in its boxes instead.
+  const fallback = block.querySelector(".turbo-fallback");
+  if (fallback) fallback.after(live);
+  else block.prepend(live);
+  block.dataset.turboLive = why.length ? "off" : "on";
+}
+
+/** The method a block calls, for a page that lists what it will send. */
+export function methodOf(recipe: Recipe): string {
+  return path(recipe.method).slice(1);
+}
