@@ -320,7 +320,8 @@ already running.
 
 The folder holds its own files. A symbolic link anywhere under it is a
 problem, like a lesson that does not render, so the pages never show a
-file from outside the folder.
+file from outside the folder; so is a pipe or a device, which would
+never finish reading, and a file name that is not UTF-8.
 
 To write them out as files:
 

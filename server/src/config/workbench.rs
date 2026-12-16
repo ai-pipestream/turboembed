@@ -180,7 +180,7 @@ mod on {
                 None => None,
             };
             let manual_dir = manual_dir.map(|dir| PathBuf::from(dir.trim()));
-            if let Some(dir) = manual_dir.as_ref().filter(|dir| !dir.join("SUMMARY.md").is_file()) {
+            if let Some(dir) = manual_dir.as_ref().filter(|dir| !turbo_web::learn::has_index(dir)) {
                 let dir = dir.display();
                 return Err(format!(
                     "--workbench-manual-dir {dir}: no SUMMARY.md there: name the folder the lessons are in"
@@ -365,6 +365,22 @@ mod tests {
         );
         let e = parse("", &[(ENV_WORKBENCH_MANUAL_DIR, manual)]).unwrap_err();
         assert_eq!(e, "--workbench-manual-dir needs --workbench-listen");
+    }
+
+    /// A linked index would pass here and then fail every page.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_whose_index_is_a_link_is_refused_at_start() {
+        let root = std::env::temp_dir().join(format!("turbo-workbench-linked-index-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("lessons")).unwrap();
+        let manual = concat!(env!("CARGO_MANIFEST_DIR"), "/../manual/SUMMARY.md");
+        std::os::unix::fs::symlink(manual, root.join("lessons/SUMMARY.md")).unwrap();
+        let dir = root.join("lessons");
+        let e = parse(&format!("--workbench-listen 127.0.0.1:0 --workbench-manual-dir {}", dir.display()), &[]);
+        std::fs::remove_dir_all(&root).unwrap();
+        let e = e.unwrap_err();
+        assert!(e.ends_with("no SUMMARY.md there: name the folder the lessons are in"), "{e}");
     }
 
     #[test]

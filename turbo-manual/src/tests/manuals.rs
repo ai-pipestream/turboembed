@@ -1,5 +1,5 @@
 use crate::links::Options;
-use crate::manual::{Files, Manual};
+use crate::manual::{Files, Manual, files_in, has_index};
 use crate::page::{index_page, lesson_page, missing_page, problems_page};
 use crate::problem::Problem;
 
@@ -149,6 +149,50 @@ fn a_folder_with_a_symbolic_link_in_it_is_refused() {
     std::os::unix::fs::symlink(root.join("more"), dir.join("figures/more")).unwrap();
     let said = read().err().unwrap();
     assert!(said[0].ends_with("`figures/more` is a symbolic link, and a manual holds its own files"), "{said:?}");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// A pipe would hold the read forever, and a name that is not UTF-8
+/// could collide with another once spelled lossily.
+#[cfg(unix)]
+#[test]
+fn a_folder_with_a_pipe_or_a_name_that_is_not_utf8_is_refused() {
+    use std::os::unix::ffi::OsStrExt;
+    let root = std::env::temp_dir().join(format!("turbo-manual-odd-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let dir = root.join("manual");
+    for (path, text) in sound() {
+        let file = dir.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    let read = || files_in(&dir).map(|_| ()).map_err(|e| e.to_string());
+    let odd = dir.join("figures").join(std::ffi::OsStr::from_bytes(b"a\xff.svg"));
+    std::fs::write(&odd, "<svg/>").unwrap();
+    assert_eq!(read().unwrap_err(), "`figures/a\u{fffd}.svg`: a file name in a manual is UTF-8");
+    std::fs::remove_file(&odd).unwrap();
+    let made = std::process::Command::new("mkfifo").arg(dir.join("figures/pipe.svg")).status().unwrap();
+    assert!(made.success());
+    assert_eq!(
+        read().unwrap_err(),
+        "`figures/pipe.svg` is not a plain file or folder, and a manual holds its own files"
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// The index itself must be a file of the folder: a linked one would be
+/// accepted at start and then refused on every page.
+#[cfg(unix)]
+#[test]
+fn a_folder_whose_index_is_a_link_has_no_index() {
+    let root = std::env::temp_dir().join(format!("turbo-manual-index-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("manual")).unwrap();
+    assert!(!has_index(&root.join("manual")));
+    std::fs::write(root.join("SUMMARY.md"), "# P\n").unwrap();
+    std::os::unix::fs::symlink(root.join("SUMMARY.md"), root.join("manual/SUMMARY.md")).unwrap();
+    assert!(!has_index(&root.join("manual")));
+    assert!(has_index(&root));
     std::fs::remove_dir_all(&root).unwrap();
 }
 

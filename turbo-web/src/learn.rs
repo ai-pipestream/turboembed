@@ -21,6 +21,10 @@ use turbo_manual::{Manual, Options, STYLE, STYLE_NAME, SUMMARY};
 /// Where the index is served; every lesson and image is under it.
 pub const BASE: &str = "/learn/";
 
+/// Whether `dir` can be served as a folder of lessons: its index is a
+/// file of its own (a link would be refused on every page).
+pub use turbo_manual::has_index;
+
 const HTML: &str = "text/html; charset=utf-8";
 
 /// How the pages address each other, the stylesheet and the workbench
@@ -53,7 +57,7 @@ impl Learn {
     /// it that does not render is reported on the page, on each request.
     pub(crate) fn start(dir: Option<&Path>) -> Result<Learn, String> {
         match dir {
-            Some(dir) if dir.join(SUMMARY).is_file() => Ok(Learn::Dir(dir.to_owned())),
+            Some(dir) if turbo_manual::has_index(dir) => Ok(Learn::Dir(dir.to_owned())),
             Some(dir) => Err(format!(
                 "the manual folder {} has no {SUMMARY}: name the folder the lessons are in, `manual` in the repository",
                 dir.display()

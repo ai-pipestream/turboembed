@@ -531,8 +531,10 @@ save a file and reload the page. A lesson that does not render answers
 500 on every page of the manual with each problem as
 `file:line: what is wrong`, the lines `turbo-manual check` prints; fix
 it and reload, with no restart. A symbolic link under the folder is
-such a problem: the pages show only the folder's own files. A folder
-with no `SUMMARY.md` stops the demo, or the server, at startup.
+such a problem, and so is a pipe or a file name that is not UTF-8: the
+pages show only the folder's own files. A folder with no `SUMMARY.md`
+of its own (a link to one does not count) stops the demo, or the
+server, at startup.
 
 The pages do not run their live blocks yet: the Run buttons and the
 interactive figures arrive with the page's script for the Learn area.
