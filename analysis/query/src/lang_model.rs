@@ -125,24 +125,25 @@ pub(crate) fn is_en_time_trigger(tok: &str) -> bool {
     !tok.bytes().any(|b| b.is_ascii_digit()) && (2..=13).contains(&tok.len()) && with_lowercase(tok, |l| {
         matches!(l,
             "afternoon" | "afternoons" | "am" | "annual" | "annually" | "apr" | "april" | "aug" | "august" | "autumn" | "biannual"
-                | "bimonthly" | "biweekly" | "breakfast" | "christmas" | "coming" | "current" | "daily" | "dawn" | "day" | "days" | "daytime"
-                | "dec" | "decade" | "decades" | "december" | "dinner" | "dinnertime" | "dusk" | "easter" | "eight" | "eighteen" | "eighteenth"
-                | "eighth" | "eighties" | "eighty" | "eleven" | "eleventh" | "eve" | "evening" | "evenings" | "every" | "everyday" | "fall"
-                | "feb" | "february" | "fifteen" | "fifteenth" | "fifth" | "fifties" | "fifty" | "first" | "five" | "following" | "forties"
-                | "fortnight" | "fortnightly" | "fortnights" | "forty" | "four" | "fourteen" | "fourteenth" | "fourth" | "fri" | "friday"
-                | "fridays" | "half" | "halloween" | "hour" | "hourly" | "hours" | "hr" | "hrs" | "hundred" | "jan" | "january" | "jul"
-                | "july" | "jun" | "june" | "juneteenth" | "last" | "lunch" | "lunchtime" | "mar" | "march" | "may" | "mid" | "midnight"
-                | "min" | "mins" | "minute" | "minutes" | "mon" | "monday" | "mondays" | "month" | "monthly" | "months" | "morning"
-                | "mornings" | "next" | "night" | "nightly" | "nights" | "nighttime" | "nine" | "nineteen" | "nineteenth" | "nineties"
-                | "ninety" | "ninth" | "noon" | "nov" | "november" | "now" | "oct" | "october" | "one" | "otd" | "past" | "pm" | "previous"
-                | "prior" | "quarter" | "quarterly" | "quarters" | "sat" | "saturday" | "saturdays" | "sec" | "second" | "seconds" | "secs"
-                | "semiannual" | "semiannually" | "sep" | "sept" | "september" | "seven" | "seventeen" | "seventeenth" | "seventh"
-                | "seventies" | "seventy" | "six" | "sixteen" | "sixteenth" | "sixth" | "sixties" | "sixty" | "spring" | "summer" | "sun"
-                | "sunday" | "sundays" | "ten" | "tenth" | "thanksgiving" | "third" | "thirteen" | "thirteenth" | "thirties" | "thirtieth"
-                | "thirty" | "this" | "three" | "thu" | "thur" | "thurs" | "thursday" | "thursdays" | "tmr" | "tmrw" | "today" | "tomorrow"
-                | "tonight" | "tonite" | "tue" | "tues" | "tuesday" | "tuesdays" | "twelfth" | "twelve" | "twenties" | "twentieth" | "twenty"
-                | "two" | "upcoming" | "wed" | "wednesday" | "wednesdays" | "week" | "weekday" | "weekdays" | "weekend" | "weekends" | "weekly"
-                | "weeks" | "winter" | "wk" | "wks" | "xmas" | "year" | "yearly" | "years" | "yesterday" | "yr" | "yrs"
+                | "bimonthly" | "biweekly" | "breakfast" | "centuries" | "century" | "christmas" | "coming" | "current" | "daily" | "dawn"
+                | "day" | "days" | "daytime" | "dec" | "decade" | "decades" | "december" | "dinner" | "dinnertime" | "dusk" | "easter"
+                | "eight" | "eighteen" | "eighteenth" | "eighth" | "eighties" | "eighty" | "eleven" | "eleventh" | "eve" | "evening"
+                | "evenings" | "every" | "everyday" | "fall" | "feb" | "february" | "fifteen" | "fifteenth" | "fifth" | "fifties" | "fifty"
+                | "first" | "five" | "following" | "forties" | "fortnight" | "fortnightly" | "fortnights" | "forty" | "four" | "fourteen"
+                | "fourteenth" | "fourth" | "fri" | "friday" | "fridays" | "half" | "halloween" | "hour" | "hourly" | "hours" | "hr" | "hrs"
+                | "hundred" | "jan" | "january" | "jul" | "july" | "jun" | "june" | "juneteenth" | "last" | "lunch" | "lunchtime" | "mar"
+                | "march" | "may" | "mid" | "midnight" | "min" | "mins" | "minute" | "minutes" | "mon" | "monday" | "mondays" | "month"
+                | "monthly" | "months" | "morning" | "mornings" | "next" | "night" | "nightly" | "nights" | "nighttime" | "nine" | "nineteen"
+                | "nineteenth" | "nineties" | "ninety" | "ninth" | "noon" | "nov" | "november" | "now" | "oct" | "october" | "one" | "otd"
+                | "past" | "pm" | "previous" | "prior" | "quarter" | "quarterly" | "quarters" | "sat" | "saturday" | "saturdays" | "sec"
+                | "second" | "seconds" | "secs" | "semiannual" | "semiannually" | "sep" | "sept" | "september" | "seven" | "seventeen"
+                | "seventeenth" | "seventh" | "seventies" | "seventy" | "six" | "sixteen" | "sixteenth" | "sixth" | "sixties" | "sixty"
+                | "spring" | "summer" | "sun" | "sunday" | "sundays" | "ten" | "tenth" | "thanksgiving" | "third" | "thirteen" | "thirteenth"
+                | "thirties" | "thirtieth" | "thirty" | "this" | "three" | "thu" | "thur" | "thurs" | "thursday" | "thursdays" | "tmr" | "tmrw"
+                | "today" | "tomorrow" | "tonight" | "tonite" | "tue" | "tues" | "tuesday" | "tuesdays" | "twelfth" | "twelve" | "twenties"
+                | "twentieth" | "twenty" | "two" | "upcoming" | "wed" | "wednesday" | "wednesdays" | "week" | "weekday" | "weekdays"
+                | "weekend" | "weekends" | "weekly" | "weeks" | "winter" | "wk" | "wks" | "xmas" | "year" | "yearly" | "years" | "yesterday"
+                | "yr" | "yrs"
         )
     })
 }
@@ -377,12 +378,8 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
     {
         return true;
     }
-    // A token joined by an invisible separator enters the window only
-    // when its words are a comparator cue, or a negated head over one
-    // completed by the word just before or after it, by the same test
-    // that keeps such a token whole for the grammar: a joined
-    // comparator head reaches the grammar whole, and joined words
-    // that are no cue do not pull their neighbours into the window.
+    // Keep words joined by an invisible separator in the window only
+    // when they form a comparison, alone or with a neighbouring word.
     if tok.contains(crate::one_pass_filters::CUE_SEPARATORS) && crate::one_pass_filters::cue_parts(tok).len() > 1 {
         let before = text.get(..s).unwrap_or_default().split_whitespace().next_back();
         let after = text.get(e..).unwrap_or_default().split_whitespace().next();
@@ -410,7 +407,7 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 // The part of a period: `eod tomorrow`, `al final de mañana`, `a principios de julio`.
                 | "comienzos" | "eod" | "fin" | "final" | "finales" | "fines" | "inicio" | "inicios" | "mediados" | "principios"
                 | "until" | "viene" | "within" | "working" | "y"
-                | "primer" | "primera" | "tercer" | "tercera"
+                | "primer" | "primera" | "primero" | "tercer" | "tercera" | "tercero"
         ) || crate::move_head::is_mas(lower) || is_grammar_trigger(lower)
             || glued_bound_suffix(lower)
             || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))

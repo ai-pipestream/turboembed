@@ -223,5 +223,6 @@ pub(super) fn past_cue_hyphen(c: &Ctx<'_>, at: usize) -> Option<usize> {
     if !c.is_punct(i, '-') {
         return Some(i);
     }
-    c.lexeme(i + 1).glued.then_some(i + 1)
+    // A separator before the hyphen leaves it touching the separator, not the cue.
+    (i == at + 1 && c.lexeme(i + 1).glued).then_some(i + 1)
 }

@@ -1,6 +1,7 @@
 use super::super::SHIFT_LENGTH;
 use super::*;
-use crate::engine::{opt_glued_word, opt_separator};
+use crate::engine::opt_glued_word;
+use crate::engine::rule::opt_separator;
 
 pub(super) const fn rr(
     name: &'static str,
