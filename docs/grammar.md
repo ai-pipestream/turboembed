@@ -504,7 +504,8 @@ where they choose a reading:
   A half before a percent word is half a percent of its own (`5 dollars
   and a half percent`), and a half before a scale or dozen word starts a
   count of its own (`5 dollars and half a dozen eggs`, `5 euros y medio
-  millón`).
+  millón`). A half that is another unit's (`5 dollars and a half liter`)
+  leaves the money as it is.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
