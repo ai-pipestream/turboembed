@@ -334,6 +334,24 @@ fn a_slash_date_counts_as_an_amount_only_when_it_moves_the_unread_day() {
     check_surfaces("es", &[("1/2. Meses después de hoy", &["1/2", "después de hoy"])]);
 }
 
+/// A written plain amount in an earlier part refuses like its digit
+/// twin: `one month and one and a half days` is no duration when the
+/// day is unread, and the shared walk heals the readable path too.
+#[test]
+fn a_written_plain_amount_in_an_earlier_part_refuses_like_its_digit_twin() {
+    for language in LANGUAGES {
+        check_surfaces(
+            language,
+            &[
+                ("one month and one and a half days na vandaag", &[]),
+                ("un mes y 1,5 días na vandaag", &[]),
+                ("dos meses y 1,5 días na vandaag", &[]),
+                ("one month and 1.5 days after today", &[]),
+            ],
+        );
+    }
+}
+
 #[test]
 fn the_first_part_of_a_joined_length_can_end_in_a_half() {
     for language in LANGUAGES {

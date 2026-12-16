@@ -88,7 +88,7 @@ fn halves_of_a_slash_fraction() {
 }
 
 /// `¼`, `½`, `¾` and `⅐` to `⅞`.
-fn is_vulgar(c: char) -> bool {
+pub(super) fn is_vulgar(c: char) -> bool {
     matches!(c, '\u{BC}'..='\u{BE}' | '\u{2150}'..='\u{215E}')
 }
 
