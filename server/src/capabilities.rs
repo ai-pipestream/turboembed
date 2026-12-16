@@ -90,6 +90,17 @@ fn lite_serves(path: &str) -> bool {
     }
 }
 
+/// Creates the runtime and reads the devices when this server has not
+/// yet, on a thread that may block: that first read probes every linked
+/// backend, which is no work for an async worker. A handler awaits it
+/// before [`listing`], which then answers from what was read.
+pub(crate) async fn first_read(state: &std::sync::Arc<State>) {
+    if !devices::ready(state) {
+        let state = state.clone();
+        let _ = tokio::task::spawn_blocking(move || devices::detected(&state)).await;
+    }
+}
+
 /// The capability listing as it is now: every loaded bundle, the limits,
 /// the profiles, what the runtime logged, and the calls this server
 /// answers. It is what the Capabilities rpc answers in both builds, and

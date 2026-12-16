@@ -940,10 +940,12 @@ export type BackendStatus = Message<"turbo.result.v1.BackendStatus"> & {
   devices: number;
 
   /**
-   * Why a linked backend lists no device, when its probe failed: no
+   * What the backend's probes failed with, every message joined: no
    * driver, a driver older than the runtime, a device that is busy.
-   * Empty when the probe succeeded, a machine without such a device
-   * included.
+   * Set for a linked backend only. With `devices` 0 it is why the
+   * backend lists none; beside a count it is why another of its
+   * devices is missing. Empty when every probe succeeded, a machine
+   * without such a device included.
    *
    * @generated from field: string probe_failure = 4;
    */

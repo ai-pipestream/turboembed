@@ -22,21 +22,34 @@ pub(crate) struct Detected {
 /// one machine through one build, so one listing serves them all.
 static FOUND: OnceLock<Detected> = OnceLock::new();
 
-/// What the machine holds, read once and kept. The first call creates
-/// the server's runtime when no load has yet. A runtime that cannot be
-/// created or cannot list its devices gives an empty listing, which is
-/// not kept, and the failure is on stderr; the next call reads again.
+/// What the machine holds, read once and kept. Every server creates
+/// its own runtime here when no load has yet, so what its probes logged
+/// is in its own `runtime_warnings`; the listing itself is asked of the
+/// first runtime only. A runtime that cannot be created or cannot list
+/// its devices gives an empty listing, which is not kept, and the
+/// failure is on stderr; the next call reads again.
 pub(crate) fn detected(state: &State) -> Detected {
-    if let Some(found) = FOUND.get() {
-        return found.clone();
+    let read = state.runtime().and_then(|rt| kept(&FOUND, || detect(rt)));
+    read.unwrap_or_else(|failure| {
+        eprintln!("turbo-kserve: the devices of this machine could not be listed: {}", failure.message);
+        Detected::default()
+    })
+}
+
+/// Whether [`detected`] has nothing left to create or read for `state`,
+/// so it answers at once.
+pub(crate) fn ready(state: &State) -> bool {
+    state.runtime.get().is_some() && FOUND.get().is_some()
+}
+
+/// The listing in `cell`, read with `read` only while there is none: a
+/// client polls `Capabilities`, and no poll asks the devices again.
+fn kept(cell: &OnceLock<Detected>, read: impl FnOnce() -> api::Result<Detected>) -> api::Result<Detected> {
+    if let Some(found) = cell.get() {
+        return Ok(found.clone());
     }
-    match state.runtime().and_then(detect) {
-        Ok(found) => FOUND.get_or_init(|| found).clone(),
-        Err(failure) => {
-            eprintln!("turbo-kserve: the devices of this machine could not be listed: {}", failure.message);
-            Detected::default()
-        }
-    }
+    let found = read()?;
+    Ok(cell.get_or_init(|| found).clone())
 }
 
 /// Reads the runtime's device list and each backend's state.
@@ -49,7 +62,9 @@ pub(crate) fn detect(rt: &Runtime) -> api::Result<Detected> {
         devices.push(device(backend, ordinal, rt.device_info(index).ok().as_ref())?);
     }
     let linked = crate::device::linked();
-    let failure = |backend: &str| rt.device_probe_failure(backend, 0).ok().flatten();
+    // Every failure the backend recorded, joined: a backend that lists
+    // one device may have failed to probe another.
+    let failure = |backend: &str| rt.probe_failure(backend).ok().flatten();
     Ok(Detected { backends: backends(&linked, &devices, failure)?, devices })
 }
 
@@ -66,8 +81,9 @@ fn device(backend: &str, ordinal: u32, info: Option<&turbo::turbo_device_info>) 
 }
 
 /// One entry per backend of [`BACKENDS`]: the `linked` ones in their
-/// device order, then the rest. `failure` gives why a backend's probe
-/// failed, and is asked only for a linked backend with no device.
+/// device order, then the rest. `failure` gives what a backend's probes
+/// failed with, and is asked of every linked backend: one that lists a
+/// device may still have lost another.
 fn backends(
     linked: &[String],
     devices: &[DetectedDevice],
@@ -79,7 +95,7 @@ fn backends(
         let backend = backend_from_name(name)?.0 as i32;
         let is_linked = linked.iter().any(|l| l == name);
         let count = devices.iter().filter(|d| d.backend == backend).count() as u32;
-        let probe_failure = if is_linked && count == 0 { failure(name).unwrap_or_default() } else { String::new() };
+        let probe_failure = if is_linked { failure(name).unwrap_or_default() } else { String::new() };
         out.push(BackendStatus { backend, linked: is_linked, devices: count, probe_failure });
     }
     Ok(out)
@@ -123,16 +139,55 @@ mod tests {
         );
     }
 
-    /// A failure is reported only where it explains an empty backend:
-    /// never for a backend that is not linked, nor for one with devices.
+    /// A failure is reported for a linked backend whether or not it
+    /// lists a device: of two GPUs, one may have failed its probe. A
+    /// backend that is not linked is never asked.
     #[test]
-    fn a_probe_failure_is_shown_only_for_a_linked_backend_with_no_device() {
+    fn a_probe_failure_is_shown_for_a_linked_backend_that_also_lists_a_device() {
         let devices = [found(DeviceBackend::Cuda, 0), found(DeviceBackend::Cpu, 0)];
-        let listed = backends(&names(&["cuda", "cpu"]), &devices, |_| Some("busy".into())).unwrap();
-        assert!(listed.iter().all(|b| b.probe_failure.is_empty()), "{listed:?}");
-        let listed = backends(&names(&["cuda", "cpu"]), &devices[1..], |_| Some("busy".into())).unwrap();
-        assert_eq!(listed[0].probe_failure, "busy");
+        let failure = |backend: &str| match backend {
+            "cuda" => Some("device 1: busy".to_owned()),
+            "cpu" => None,
+            other => panic!("{other} is not linked and was asked"),
+        };
+        let listed = backends(&names(&["cuda", "cpu"]), &devices, failure).unwrap();
+        assert_eq!((listed[0].devices, listed[0].probe_failure.as_str()), (1, "device 1: busy"));
         assert!(listed[1..].iter().all(|b| b.probe_failure.is_empty()), "{listed:?}");
+        let listed = backends(&names(&["cuda", "cpu"]), &devices[1..], failure).unwrap();
+        assert_eq!((listed[0].devices, listed[0].probe_failure.as_str()), (0, "device 1: busy"));
+    }
+
+    /// Each server of a process creates its own runtime on its first
+    /// listing, though the listing itself is shared: its warnings are
+    /// then its own, and a later load finds the runtime there.
+    #[test]
+    fn every_server_creates_its_runtime_on_its_first_listing() {
+        let (first, second, third) = (
+            State::new(Vec::new(), Vec::new()),
+            State::new(Vec::new(), Vec::new()),
+            State::new(Vec::new(), Vec::new()),
+        );
+        let listing = detected(&first);
+        assert!(listing.devices.iter().any(|d| d.backend == DeviceBackend::Cpu as i32), "{listing:?}");
+        assert!(ready(&first) && !ready(&second), "the listing is kept, and the second server has no runtime yet");
+        assert_eq!(detected(&second), listing);
+        assert!(second.runtime.get().is_some() && ready(&second));
+        assert!(third.runtime.get().is_none() && !ready(&third));
+    }
+
+    /// A poll does not ask the devices again, and a read that failed is
+    /// not kept.
+    #[test]
+    fn the_listing_is_read_until_one_read_succeeds_and_never_after() {
+        let (cell, reads) = (OnceLock::new(), std::cell::Cell::new(0));
+        let listing = Detected { devices: vec![found(DeviceBackend::Cpu, 0)], backends: Vec::new() };
+        let read = || {
+            reads.set(reads.get() + 1);
+            if reads.get() == 1 { Err(api::Failure::new(13, 0, "no driver")) } else { Ok(listing.clone()) }
+        };
+        assert_eq!(kept(&cell, read).unwrap_err().message, "no driver");
+        assert_eq!(kept(&cell, read).unwrap(), listing);
+        assert_eq!((kept(&cell, read).unwrap(), reads.get()), (listing.clone(), 2));
     }
 
     #[test]

@@ -915,6 +915,7 @@ why a device is missing.
 | true | 0 | empty | The backend is in the build and the machine has no such device. |
 | true | 0 | a reason | The backend is in the build and its probe failed: no driver, a driver older than the runtime, a device that is busy. |
 | true | 1 or more | empty | That many of its devices are in `devices`. |
+| true | 1 or more | a reason | That many are in `devices`, and at least one more failed its probe: the reason names it. |
 
 The listing is read once, on the first `Capabilities` call or the first
 load, and kept: a device plugged in later is not seen until the server

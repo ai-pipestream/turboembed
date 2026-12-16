@@ -74,8 +74,9 @@ async fn a_server_with_nothing_loaded_lists_what_the_runtime_lists() {
         if !b.linked {
             assert_eq!((b.devices, b.probe_failure.as_str()), (0, ""), "{b:?}");
         }
-        if b.devices > 0 {
-            assert_eq!(b.probe_failure, "", "{b:?}");
+        // What the runtime recorded for the backend, with devices or without.
+        if b.linked {
+            assert_eq!(b.probe_failure, rt.probe_failure(name(b.backend)).unwrap().unwrap_or_default(), "{b:?}");
         }
     }
 
@@ -94,4 +95,50 @@ async fn a_loaded_bundle_runs_on_one_of_the_listed_devices() {
     let on = on.unwrap_or_else(|| panic!("{execution:?} is not among {:?}", caps.devices));
     assert_eq!((on.kind, on.device_name.as_str()), (execution.kind, execution.device_name.as_str()));
     s.stop().await;
+}
+
+/// Creating a runtime probes every linked backend. However many first
+/// calls arrive together, the server creates one: the binary's stderr
+/// has each backend's device count once.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn first_calls_that_arrive_together_create_one_runtime() {
+    use std::io::{BufRead, BufReader, Read};
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_turbo-kserve"))
+        .args(["--listen", "127.0.0.1:0", "--admin"])
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut err = BufReader::new(child.stderr.take().unwrap());
+    let (mut said, mut at) = (String::new(), None);
+    while !said.ends_with("turbo-kserve: ready\n") {
+        let from = said.len();
+        assert!(err.read_line(&mut said).unwrap() > 0, "the server exited before ready: {said}");
+        at = said[from..].trim().strip_prefix("turbo-kserve: listening on ").map(str::to_owned).or(at);
+    }
+    assert!(!said.contains("backend lists"), "nothing is loaded, so no runtime yet: {said}");
+    // Each caller on a connection of its own, all let go at once.
+    let (at, go) =
+        (format!("http://{}", at.expect("the listening line")), std::sync::Arc::new(tokio::sync::Barrier::new(64)));
+    let mut calls = Vec::new();
+    for _ in 0..64 {
+        let (mut c, go) = (AnalysisServiceClient::connect(at.clone()).await.unwrap(), go.clone());
+        calls.push(tokio::spawn(async move {
+            go.wait().await;
+            c.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner()
+        }));
+    }
+    let mut answers = Vec::new();
+    for call in calls {
+        answers.push(call.await.unwrap());
+    }
+    assert!(
+        answers.iter().all(|a| !a.devices.is_empty() && a.devices == answers[0].devices),
+        "every caller is answered"
+    );
+    child.kill().unwrap();
+    child.wait().unwrap();
+    err.read_to_string(&mut said).unwrap();
+    let listed = said.lines().filter(|l| l.contains("the cpu backend lists")).count();
+    assert_eq!(listed, 1, "one runtime, so one listing of the CPU backend:\n{said}");
 }
