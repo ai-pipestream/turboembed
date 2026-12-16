@@ -268,17 +268,7 @@ fn build_endpoint(cfg: &RemoteEndpointConfig) -> Result<Endpoint> {
         .tcp_nodelay(true);
     #[cfg(feature = "tls")]
     if let Some(tls) = &cfg.tls {
-        use tonic::transport::{Certificate, ClientTlsConfig, Identity};
-        let mut tls_cfg = ClientTlsConfig::new().ca_certificate(Certificate::from_pem(tls.server_ca_pem.clone()));
-        if let Some(domain) = &tls.domain_name {
-            tls_cfg = tls_cfg.domain_name(domain.clone());
-        }
-        if let Some((cert, key)) = &tls.client_identity_pem {
-            tls_cfg = tls_cfg.identity(Identity::from_pem(cert.clone(), key.clone()));
-        }
-        ep = ep
-            .tls_config(tls_cfg)
-            .map_err(|e| ClientError::InvalidArgument(format!("invalid TLS configuration: {e}")))?;
+        ep = crate::remote_tls::apply(ep, tls)?;
     }
     Ok(ep)
 }

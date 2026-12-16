@@ -1,10 +1,11 @@
 //! The written amount of a length just before its unit, read on the
 //! source words and the text between them: `3`, `1.5`, `0,001`, a
 //! fraction `1/2`, a mixed number `1 1/2`, a vulgar fraction `½` or
-//! `1½`, `1 and a half` and `1 y medio`. The word spans skip the slash
-//! and the vulgar fraction, so they are read from the text between two
-//! words. A half can also follow the unit: `a month and a half`, `un mes
-//! y medio`, `een maand en een half`.
+//! `1½`, `1 and a half`, `1 y medio`, and a half before the unit, `half
+//! a`, `a half`, `medio`, `media` or `een halve`. The word spans skip the
+//! slash and the vulgar fraction, so they are read from the text between
+//! two words. A half can also follow the unit: `a month and a half`, `un
+//! mes y medio`, `een maand en een half`.
 //!
 //! A time or quantity filter that starts inside such an amount reads only its
 //! last part as the length: `2 months ago` in `1 1/2 months ago`, `3/2
@@ -24,7 +25,8 @@ pub(super) struct Amount {
     pub(super) start: u32,
     /// Its first word, or the unit's when it is only a vulgar fraction.
     pub(super) first: usize,
-    /// Whether it holds a fraction: `1.5`, `1/2`, `1 1/2`, `½`, `1 y medio`.
+    /// Whether it holds a fraction: `1.5`, `1/2`, `1 1/2`, `½`, `1 y medio`,
+    /// `half a`, `medio`, `een halve`.
     pub(super) fraction: bool,
     /// Whether twice the amount is a whole number: `1.5`, `2/4`, `1 1/2`,
     /// `½`, `1 y medio`. Of a unit of two weeks it is whole weeks.
@@ -147,18 +149,47 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
     }
     let counted_before =
         |k: usize| k.checked_sub(1).filter(|&w| (is_whole(word(w)) || is(w, is_number_word)) && is_space(gap(w, k)));
+    if let Some(half) = p.checked_sub(1).filter(|&h| is(p, |w| matches!(w, "a" | "an")) && is(h, |w| w == "half")) {
+        return is_space(gap(half, p)).then_some(Amount {
+            start: toks[half].start,
+            first: half,
+            fraction: true,
+            halves: true,
+        });
+    }
     if is(p, |w| w == "half") {
-        let a = p.checked_sub(1).filter(|&a| is(a, |w| w == "a") && is_space(gap(a, p)))?;
-        let and = a.checked_sub(1).filter(|&n| is(n, |w| w == "and") && is_space(gap(n, a)))?;
-        let first = counted_before(and)?;
+        let article = p.checked_sub(1).filter(|&a| is(a, |w| matches!(w, "a" | "een")) && is_space(gap(a, p)))?;
+        let english = is(article, |w| w == "a");
+        let is_link: fn(&str) -> bool = if english { |w| w == "and" } else { |w| w == "en" };
+        let link = article.checked_sub(1).filter(|&n| is(n, is_link) && is_space(gap(n, article)));
+        // With no count before `and` or `en`, the half is an amount of
+        // its own: `a half week` in `half a day and a half week ago`,
+        // `een half jaar` in `minder dan een half jaar na vandaag`.
+        let first = link.and_then(counted_before).unwrap_or(article);
         return Some(Amount { start: toks[first].start, first, fraction: true, halves: true });
     }
     if is(p, |w| matches!(w, "medio" | "media")) {
-        let y = p.checked_sub(1).filter(|&y| is(y, |w| w == "y") && is_space(gap(y, p)))?;
-        let first = counted_before(y)?;
+        // So is a `medio` with no `y` and count before it: `medio año`,
+        // `media semana` in `medio día y media semana`.
+        let y = p.checked_sub(1).filter(|&y| is(y, |w| w == "y") && is_space(gap(y, p)));
+        let first = y.and_then(counted_before).unwrap_or(p);
         return Some(Amount { start: toks[first].start, first, fraction: true, halves: true });
     }
-    (is_number(word(p)) || is(p, is_number_word)).then_some(plain)
+    if is(p, |w| w == "halve") {
+        let een = p.checked_sub(1).filter(|&e| is(e, |w| w == "een") && is_space(gap(e, p)))?;
+        return Some(Amount { start: toks[een].start, first: een, fraction: true, halves: true });
+    }
+    if is_number(word(p)) {
+        return Some(plain);
+    }
+    // A written count is a whole amount, so a sum that opens with one is
+    // walked like its digits: `two months` in `two months and half a day
+    // ago`.
+    let mut first = is(p, is_number_word).then_some(p)?;
+    while let Some(before) = counted_before(first) {
+        first = before;
+    }
+    Some(Amount { start: toks[first].start, first, fraction: false, halves: false })
 }
 
 /// A written cardinal or article that counts a unit: `one`, `a`, `dos`,
@@ -285,4 +316,37 @@ pub(super) fn drop_cut_amounts(doc: &Document, filters: &mut Vec<QueryFilter>) {
         let unit = (at..toks.len().min(at + 3)).find(|&u| with_lowercase(&src[toks[u].range()], is_unit_start));
         !unit.and_then(|u| amount_before(src, toks, u)).is_some_and(|a| a.fraction && a.start < f.span.start)
     });
+}
+
+#[test]
+fn a_half_or_a_written_count_before_its_unit() {
+    // The amount before the last word, as its first word and whether it
+    // holds a fraction.
+    for (src, want) in [
+        ("medio año", Some(("medio", true))),
+        ("día y media semana", Some(("media", true))),
+        ("2 y media semanas", Some(("2", true))),
+        ("day and a half week", Some(("a", true))),
+        ("two and a half weeks", Some(("two", true))),
+        ("half a day", Some(("half", true))),
+        ("een halve maand", Some(("een", true))),
+        ("een half jaar", Some(("een", true))),
+        ("2 en een half jaar", Some(("2", true))),
+        ("eerste halve maand", None),
+        ("eerste half jaar", None),
+        ("two months", Some(("two", false))),
+        ("twenty one days", Some(("twenty", false))),
+        ("a day", Some(("a", false))),
+        ("the day", None),
+    ] {
+        let mut toks = Vec::new();
+        for word in src.split(' ') {
+            let start = toks.last().map_or(0, |t: &Span| t.end + 1);
+            toks.push(Span::new(start, start + word.len() as u32));
+        }
+        let got = amount_before(src, &toks, toks.len() - 1);
+        let first = got.map(|a| (&src[toks[a.first].range()], a.fraction));
+        assert_eq!(first, want, "{src:?}");
+        assert!(got.is_none_or(|a| a.start == toks[a.first].start), "{src:?}");
+    }
 }

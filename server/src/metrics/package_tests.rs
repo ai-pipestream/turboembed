@@ -4,6 +4,8 @@
 pub(crate) mod gliner;
 #[path = "../../tests/gliner2_progressive/fixture.rs"]
 pub(crate) mod gliner2;
+#[path = "../../tests/glirel_progressive/fixture.rs"]
+pub(crate) mod glirel;
 
 use std::path::PathBuf;
 use std::sync::mpsc::channel;
@@ -20,6 +22,11 @@ async fn gliner_package_scrape_tracks_activity_and_poisoning() {
 #[tokio::test]
 async fn gliner2_package_scrape_tracks_activity_and_poisoning() {
     check_package("gliner2", gliner2::package_with_core()).await;
+}
+
+#[tokio::test]
+async fn glirel_package_scrape_tracks_activity_and_poisoning() {
+    check_package("glirel", glirel::package_with_core()).await;
 }
 
 async fn check_package(name: &str, bundle: PathBuf) {
