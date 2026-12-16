@@ -117,17 +117,25 @@ fn follows_amount(c: &Ctx<'_>, i: usize) -> bool {
 }
 
 /// Where a length from `point` starts. A length in hours, minutes or
-/// seconds from a whole day runs from that day's 00:00; any other start
-/// is the point itself. The midnight the span runs from is shown to
-/// the finest unit of the length, so a length in minutes or seconds
-/// reports that grain, as the moved point of `more than` does from
-/// its shift. A clock length that is no whole number of seconds has no
-/// such span.
+/// seconds from a whole day runs from that day's 00:00. Any length from
+/// a part of a day runs from the start of that part (`tomorrow morning`
+/// at 08:00, `tonight` at 20:00); a part of anything but a day is
+/// refused. A part with no date has no day to count from, so only a
+/// length that ends within 24 hours starts there (`2 hours starting in
+/// the morning`, not `2 days starting in the morning`). The start is
+/// shown to the finest unit of the length, so a length in minutes or
+/// seconds reports that grain, as the moved point of `more than` does
+/// from its shift. Any other start is the point itself.
 pub(super) fn length_start(point: Point, length: &Duration) -> Option<Point> {
-    if point.time != TimeOfDay::None || !point.date.is_day() || !length.parts().iter().any(|(unit, _)| unit.is_clock())
-    {
-        return Some(point);
-    }
+    let within_a_day = (1..86_400_000).contains(&length.millis());
+    let hour = match point.time {
+        TimeOfDay::Part(part) if point.date.is_day() || (point.date == DateSpec::None && within_a_day) => {
+            part.seconds().0 / 3600
+        }
+        TimeOfDay::Part(_) => return None,
+        TimeOfDay::None if point.date.is_day() && length.parts().iter().any(|(unit, _)| unit.is_clock()) => 0,
+        _ => return Some(point),
+    };
     if length.millis() % MILLIS_PER_SECOND != 0 {
         return None;
     }
@@ -136,5 +144,6 @@ pub(super) fn length_start(point: Point, length: &Duration) -> Option<Point> {
         Some(Unit::Second) => Shown::Second,
         _ => Shown::Hour,
     };
-    Some(Point { time: TimeOfDay::Clock(Clock::new(0, 0, 0, shown, Meridiem::Day)?), ..point })
+    let clock = Clock::new(u8::try_from(hour).ok()?, 0, 0, shown, Meridiem::Day)?;
+    Some(Point { time: TimeOfDay::Clock(clock), ..point })
 }
