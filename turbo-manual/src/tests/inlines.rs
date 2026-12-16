@@ -102,6 +102,10 @@ fn forms_only_github_renders_are_refused_with_what_to_write() {
     refused("so $$x^2$$ grows", 6, r"math on GitHub: write `\$`");
     refused("mail me at user@example.com.", 6, "write `[user@example.com](mailto:user@example.com)`");
     refused("clone git@github.com:org/repo", 6, "put it in backticks");
+    // GitHub looks for addresses after the escapes are gone.
+    refused(r"mail me at user\@example.com.", 6, "escaped or not: write `[user@example.com](mailto:user@example.com)`");
+    refused(r"mail me at user@example\.com.", 6, "escaped or not: write `[user@example.com](mailto:user@example.com)`");
+    refused(r"\*\* a.b\@c\-d.org", 6, "write `[a.b@c-d.org](mailto:a.b@c-d.org)`");
     refused("[x](http://)", 6, "`http://` names no address");
     refused("[x](mailto:)", 6, "`mailto:` names no address");
     refused("<https://>", 6, "`https://` names no address");
@@ -123,6 +127,11 @@ fn text_that_only_looks_like_those_forms_stays_text() {
     assert_eq!(p("[https://e.com](https://e.com)"), "<a href=\"https://e.com\">https://e.com</a>");
     assert_eq!(p("the http header, www and xhttps://e.com"), "the http header, www and xhttps://e.com");
     assert_eq!(p("a @mention, user@host and 3 @ 4"), "a @mention, user@host and 3 @ 4");
+    assert_eq!(p(r"a \@mention, user\@host, user\\@example.com"), r"a @mention, user@host, user\@example.com");
+    assert_eq!(
+        p(r"[user\@example.com](mailto:user@example.com)"),
+        "<a href=\"mailto:user@example.com\">user@example.com</a>"
+    );
     assert_eq!(p("`user@example.com`"), "<code>user@example.com</code>");
     assert_eq!(
         p("[user@example.com](mailto:user@example.com)"),
