@@ -155,13 +155,20 @@ fn after_negation_cue(src: &str, span: Span) -> u32 {
 /// A hyphen attaches `no` or `not` only to a leading relation word, a
 /// date relation (`not-before`) or a duration one (`no-more than`).
 /// A date or time can also start a phrase with a trailing relation.
+/// A separator between the cue and the hyphen reads as a space, so the
+/// hyphen is loose (`no<U+2060>-less` is `no -less`) and does not join.
 pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
     // UAX #29 keeps a WORD JOINER or BOM right after the cue in its token.
-    let cue = cue.trim_end_matches(['\u{2060}', '\u{feff}']);
+    let trimmed = cue.trim_end_matches(['\u{2060}', '\u{feff}']);
+    let separator_before_gap = trimmed.len() != cue.len();
+    let cue = trimmed;
     if !(cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not")) {
         return false;
     }
     if gap == "-" {
+        if separator_before_gap {
+            return false;
+        }
         // A decomposed accent belongs to the relation word.
         let word = phrase
             .split(|c: char| !c.is_alphabetic() && !turbo_unicode::category::general_category(c).is_mark())
