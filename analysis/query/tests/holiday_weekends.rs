@@ -338,6 +338,14 @@ fn a_week_of_a_holiday_is_no_holiday_weekend() {
                 misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
             }
         }
+        // The article after `de` opens no other way in: a week is no
+        // weekend, and `del la` is no `de la`.
+        for query in ["la semana de la año nuevo", "fin de semana del la año nuevo"] {
+            let got = temporal(&analyzer, query);
+            if got.iter().any(|row| row.0.contains("nuevo")) {
+                misses.push(format!("{lang} {query:?}: the name joined a filter: {got:?}"));
+            }
+        }
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
@@ -353,6 +361,11 @@ const SPANISH_WITH_ARTICLE: &[(&str, &str, &str, &str)] = &[
     ("el fin de semana de la pascua", "el fin de semana de la pascua", "2027-03-27", "2027-03-29"),
     ("el fin de semana de la navidad pasada", "el fin de semana de la navidad pasada", "2025-12-25", "2025-12-29"),
     ("el fin de semana de la próxima navidad", "el fin de semana de la próxima navidad", "2026-12-25", "2026-12-28"),
+    // A name that is a holiday only beside a weekend is one after the
+    // article too.
+    ("fin de semana de la año nuevo", "fin de semana de la año nuevo", "2027-01-01", "2027-01-04"),
+    ("el fin de semana de la año nuevo", "el fin de semana de la año nuevo", "2027-01-01", "2027-01-04"),
+    ("finde de la año nuevo", "finde de la año nuevo", "2027-01-01", "2027-01-04"),
 ];
 
 #[test]
