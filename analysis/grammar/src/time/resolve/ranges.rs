@@ -32,10 +32,16 @@ pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Re
     // their pairing do not change, only which one is preferred, and
     // a reading that starts in another year (a December-to-January
     // range seen from January, a leap-day range in a non-leap year)
-    // keeps the future preference.
+    // keeps the future preference. A bound moved by a counted shift
+    // is not yearless in this sense: its named day takes its own
+    // upcoming occurrence, the way the single move reads it, so the
+    // preference must not pull the range a year back
+    // (`3 to 5 days after december 30` from July reaches January).
     if let Range::Between { start, end, .. } = r
         && yearless_day(start)
         && yearless_day(end)
+        && start.shift.is_zero()
+        && end.shift.is_zero()
         && let Some(i) = resolved.alternatives.iter().position(|a| {
             matches!(a.value, Resolution::Range { start: Some(Instant::Date(d)), .. } if d.year() == now.date().year())
         })

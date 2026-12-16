@@ -6,7 +6,7 @@ mod bounds;
 use bounds::{BoundaryKind, anchors_nothing, apply_boundary};
 pub(crate) use bounds::{existing_temporal_op, is_unanchored, recovered_day};
 use turbo_analysis::Span;
-use turbo_analysis_layers::{Date, Relation, TimeKind};
+use turbo_analysis_layers::{Date, Portion, Relation, TimeKind};
 
 use crate::lang_model::{is_despues, is_negatable_relation, joined_negation, with_lowercase};
 use crate::model::TemporalFilter;
@@ -19,6 +19,11 @@ pub(crate) use crate::temporal_negation::negate_temporal;
 /// Resolves relational comparison cues (optionally across a determiner) and
 /// leading `no`/`not` negations around a temporal filter.
 ///
+/// `unit` is the unit word of an article unit planned just before this
+/// filter (`a min`), when that is what the previous filter is. It lets
+/// the shared `min of` head form for this filter only; a counted unit
+/// keeps its word and never reaches here with `unit` set.
+///
 /// Returns `None` for an unresolved calendar value or a comparison
 /// without an operand, leaving the mention in free text.
 pub(crate) fn enrich_temporal(
@@ -26,6 +31,7 @@ pub(crate) fn enrich_temporal(
     toks: &[Span],
     val_span: Span,
     t: TemporalFilter,
+    unit: Option<Span>,
 ) -> Option<(Span, Span, QueryComparisonOp, TemporalFilter)> {
     let mut value_span = val_span;
     if t.kind == TimeKind::Duration && matches!(t.modifier.relation, Relation::More | Relation::Less) {
@@ -37,7 +43,7 @@ pub(crate) fn enrich_temporal(
     }
     let already_bounded = t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some()
         || existing_temporal_op(&t) == Some(QueryComparisonOp::Range);
-    let (span, op, mut t) = relate_temporal(src, toks, val_span, t)?;
+    let (span, op, mut t) = relate_temporal(src, toks, val_span, t, unit)?;
     if already_bounded {
         // The query profile already folded a leading negation cue into the
         // mention; the value span starts after it, as for an unnegated bound.
@@ -149,13 +155,20 @@ fn after_negation_cue(src: &str, span: Span) -> u32 {
 /// A hyphen attaches `no` or `not` only to a leading relation word, a
 /// date relation (`not-before`) or a duration one (`no-more than`).
 /// A date or time can also start a phrase with a trailing relation.
+/// A separator between the cue and the hyphen reads as a space, so the
+/// hyphen is loose (`no<U+2060>-less` is `no -less`) and does not join.
 pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
     // UAX #29 keeps a WORD JOINER or BOM right after the cue in its token.
-    let cue = cue.trim_end_matches(['\u{2060}', '\u{feff}']);
+    let trimmed = cue.trim_end_matches(['\u{2060}', '\u{feff}']);
+    let separator_before_gap = trimmed.len() != cue.len();
+    let cue = trimmed;
     if !(cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not")) {
         return false;
     }
     if gap == "-" {
+        if separator_before_gap {
+            return false;
+        }
         // A decomposed accent belongs to the relation word.
         let word = phrase
             .split(|c: char| !c.is_alphabetic() && !turbo_unicode::category::general_category(c).is_mark())
@@ -219,6 +232,7 @@ fn relate_temporal(
     toks: &[Span],
     val_span: Span,
     mut t: TemporalFilter,
+    unit: Option<Span>,
 ) -> Option<(Span, QueryComparisonOp, TemporalFilter)> {
     if is_unanchored(&t) {
         return None;
@@ -260,7 +274,7 @@ fn relate_temporal(
         {
             return Some((span, op, t));
         }
-        let (span, op) = widen_numeric_cue(src, toks, val_span);
+        let (span, op) = widen_numeric_cue(src, toks, val_span, unit);
         if op != QueryComparisonOp::Eq {
             // A sign (`< 3 hours`) also names the relation; a cue word leaves it.
             if let Some((at, relation)) =
@@ -284,7 +298,7 @@ fn relate_temporal(
     }
     // A directional word or sign, also across a determiner (`<= the 1990s`),
     // makes a one-sided bound; an operand that anchors nothing stands down.
-    if let Some((cue_start, kind)) = find_directional_cue(src, toks, val_span, t.kind) {
+    if let Some((cue_start, kind)) = find_directional_cue(src, toks, val_span, &t) {
         if t.kind == TimeKind::Duration && t.duration_ms.is_none() {
             return Some((val_span, QueryComparisonOp::Eq, t));
         }
@@ -324,11 +338,15 @@ fn relate_temporal(
     Some((span, cmp, t))
 }
 
-fn find_directional_cue(src: &str, toks: &[Span], val: Span, value: TimeKind) -> Option<(u32, BoundaryKind)> {
+fn find_directional_cue(src: &str, toks: &[Span], val: Span, t: &TemporalFilter) -> Option<(u32, BoundaryKind)> {
+    let value = t.kind;
+    // A whole day or longer period, as the grammar left it without its
+    // cue (`hasta Q2 2020`): `until`, `till` and `hasta` take it in.
+    let whole = matches!(value, TimeKind::Date | TimeKind::DateRange) && t.modifier.portion == Portion::Whole;
     let val_start = val.start;
     let idx = toks.partition_point(|s| s.end <= val_start);
     let prefix = &toks[..idx];
-    if let Some(found) = match_directional_cue(src, prefix, val_start, val.end) {
+    if let Some(found) = match_directional_cue(src, prefix, val_start, val.end, whole) {
         return Some(found);
     }
     let det = prefix.last()?;
@@ -343,7 +361,7 @@ fn find_directional_cue(src: &str, toks: &[Span], val: Span, value: TimeKind) ->
         "el" | "la" | "los" | "las" => true,
         _ => return None,
     };
-    let (at, kind) = match_directional_cue(src, &prefix[..prefix.len() - 1], det.start, val.end)?;
+    let (at, kind) = match_directional_cue(src, &prefix[..prefix.len() - 1], det.start, val.end, whole)?;
     // The Spanish grammar reads a sign before an article and a clock
     // itself (`> las 15:00`), and leaves an hour count after one alone
     // (`> las 3 horas de espera`). Where it left the clock or the count
@@ -361,7 +379,15 @@ fn find_directional_cue(src: &str, toks: &[Span], val: Span, value: TimeKind) ->
     Some((at, kind))
 }
 
-fn match_directional_cue(src: &str, prefix: &[Span], anchor: u32, val_end: u32) -> Option<(u32, BoundaryKind)> {
+/// `whole` says the value is a whole day or longer period, which `until`,
+/// `till` and `hasta` take in, so `until X` and `to X` agree (#4211).
+fn match_directional_cue(
+    src: &str,
+    prefix: &[Span],
+    anchor: u32,
+    val_end: u32,
+    whole: bool,
+) -> Option<(u32, BoundaryKind)> {
     // The grammar's own sign rule: a sign glued after another operator
     // (`->`, `<>`), a `>` closing a markup tag (`<td>`) and a `<` whose
     // value ends at a glued closing bracket (`<tomorrow>`) compare nothing.
@@ -440,6 +466,7 @@ fn match_directional_cue(src: &str, prefix: &[Span], anchor: u32, val_end: u32) 
         }
     }
     let one = match w1.as_str() {
+        "until" | "till" | "hasta" if whole => Some(BoundaryKind::Until),
         "before" | "until" | "till" | "by" | "hasta" => Some(BoundaryKind::Before),
         "after" => Some(BoundaryKind::After),
         "since" | "from" | "desde" => Some(BoundaryKind::Since),

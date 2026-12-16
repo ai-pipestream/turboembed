@@ -15,7 +15,11 @@ use crate::model::{
 };
 
 mod business_ranges;
+mod refused_shifts;
 mod temporals;
+mod written_amounts;
+
+pub(crate) use written_amounts::include_fraction;
 
 #[cfg(test)]
 use temporals::filter_bounds;
@@ -208,6 +212,9 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
                     continue;
                 }
                 let q = quantities.get(ix);
+                if joins_a_tm_range(doc.source(), span, q.unit) {
+                    continue;
+                }
                 let decimal_text = quantities.value(ix).to_plain_string();
                 let is_percent = quantities.is_percent(ix);
                 candidates.push((
@@ -229,7 +236,39 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
             }
         }
     }
-    select_non_overlapping(candidates)
+    let mut filters = select_non_overlapping(candidates);
+    written_amounts::drop_cut_amounts(doc, &mut filters);
+    filters
+}
+
+/// The text after a `t/m` gap: leading whitespace with no paragraph
+/// break, as the time grammar reads the gaps around `/`. An empty gap
+/// joins too (`t/m`); a blank line does not.
+fn tm_gap(s: &str) -> Option<&str> {
+    let end = s.find(|c: char| !turbo_unicode::whitespace::is_whitespace(c as u32)).unwrap_or(s.len());
+    let (gap, rest) = s.split_at(end);
+    (!turbo_grammar::engine::rule::gap_has_paragraph_break(gap)).then_some(rest)
+}
+
+/// Whether the bare `t`/`T` tonne ending at `span` is the `t` of Dutch
+/// `t/m` (tot en met) between two numbers: `31 t / m 2 juli`. Spelled
+/// metric-ton forms, a number glued to `m` (`2 t / m3`), and `t/m`
+/// with no number after it stay units.
+fn joins_a_tm_range(src: &str, span: Span, unit: &str) -> bool {
+    if !unit.eq_ignore_ascii_case("t") {
+        return false;
+    }
+    let Some(written) = src.get(span.start as usize..span.end as usize).and_then(|s| s.strip_suffix(['t', 'T'])) else {
+        return false;
+    };
+    if written.ends_with(char::is_alphabetic) {
+        return false;
+    }
+    let Some(after) = src.get(span.end as usize..) else { return false };
+    let Some(after_slash) = tm_gap(after).and_then(|rest| rest.strip_prefix('/')) else { return false };
+    let Some(after_m) = tm_gap(after_slash).and_then(|rest| rest.strip_prefix(['m', 'M'])) else { return false };
+    let Some(next) = tm_gap(after_m) else { return false };
+    next.len() < after_m.len() && next.starts_with(turbo_unicode::java::is_digit)
 }
 
 fn extract_places(

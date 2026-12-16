@@ -472,6 +472,7 @@ pub(super) fn query_rule(rule: &Rule) -> Rule {
         "dt_date_around_clock" | "dt_date_around_bare" => b_date_around,
         "dt_dtp_around_clock" | "dt_dtp_around_bare" => b_dtp_around,
         "moded_until" | "moded_till" => super::range::b_until_period,
+        "moded_by" => super::range::b_by_day,
         _ => return *rule,
     };
     Rule { build, ..*rule }

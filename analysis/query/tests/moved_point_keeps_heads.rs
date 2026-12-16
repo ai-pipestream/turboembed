@@ -230,6 +230,11 @@ fn no_before_a_window_from_a_moved_day_keeps_its_negation() {
             ),
             one("less than 3 days before 2 days ago", Range, earlier, landed),
             one("no less than 3 days after 2 days ago", Gte, at("2026-07-15T00:00"), None),
+            // A negated `more than` is one bound the other way, as it is from a named day.
+            one("not more than 3 days after 2 days ago", Lt, None, at("2026-07-16T00:00")),
+            one("no more than 3 days before 2 days ago", Gte, at("2026-07-09T00:00"), None),
+            one("no more than 3 days after today", Lt, None, at("2026-07-18T00:00")),
+            one("more than 3 days after 2 days ago", Gte, at("2026-07-16T00:00"), None),
             // From a day not moved the negated head has its rule.
             one("no less than 3 days before today", Lt, None, at("2026-07-12T00:00")),
         ],
@@ -311,7 +316,7 @@ fn an_hour_is_not_cut_from_the_word_that_ends_it() {
                 vec![
                     row("3 days", Eq, None, None),
                     row("after july 4 at 5 pm", Gt, at("2027-07-04T17:00"), None),
-                    row("until july 10", Lt, None, at("2027-07-10T00:00")),
+                    row("until july 10", Lt, None, at("2027-07-11T00:00")),
                 ],
             ),
             // With nothing after the hour's own words the point is moved,
@@ -332,7 +337,7 @@ fn an_hour_is_not_cut_from_the_word_that_ends_it() {
             ),
         ],
     );
-    let viernes = row("hasta el viernes", Lt, None, at("2026-07-17T00:00"));
+    let viernes = row("hasta el viernes", Lt, None, at("2026-07-18T00:00"));
     check(
         "es",
         &[
