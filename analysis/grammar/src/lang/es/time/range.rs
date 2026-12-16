@@ -6,7 +6,8 @@
 
 use turbo_analysis_layers::{Portion, Relation, TimeGrain};
 
-use crate::engine::{Build, Ctx, Item, Rule, node, opt_glued_word, opt_separator, opt_word, word};
+use crate::engine::rule::opt_separator;
+use crate::engine::{Build, Ctx, Dim, Item, Parser, Rule, node, opt_glued_word, opt_word, word};
 use crate::lang::en::time::date::unit_grain;
 use crate::lang::en::time::range::{self as en, signed_bound};
 use crate::lang::en::time::{date_of, r, tval};
@@ -120,6 +121,33 @@ fn b_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// `más tarde de este mes` is its end; `más tarde de las diez`, after.
 fn b_later_or_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_later(v, c).or_else(|| en::b_after(v, c))
+}
+
+/// Reserve an `a partir de` range when a `<head> <length> a partir de
+/// <point>` move overlaps its start, so real ranges (`a partir del lunes
+/// hasta el viernes`) stay intact while non-range phrases (`a la venta`,
+/// `al cliente`, `hasta aquí`, `- urgente`) still bind as one move.
+pub(super) fn partir_range_reservation(parser: &Parser, id: u32, ctx: &Ctx<'_>) -> Option<u32> {
+    let chart = parser.chart();
+    let node = &chart.nodes[id as usize];
+    if node.dim != RANGE
+        || ctx.word(ctx.start) != "a"
+        || ctx.start + 1 >= ctx.end
+        || ctx.word(ctx.start + 1) != "partir"
+    {
+        return None;
+    }
+    let rules = parser.grammar().rules();
+    let overlaps_from = (0..ctx.start).filter(|&pos| matches!(ctx.word(pos), "mas" | "menos" | "no")).any(|pos| {
+        chart.starting_at(pos).any(|(_, m)| {
+            m.dim != Dim::DEAD
+                && m.end > node.start
+                && m.end < node.end
+                && matches!(super::rule_name(rules, m), "moded_more_from" | "range_less_from")
+                && super::keep(rules, m, &Ctx { start: m.start as usize, end: m.end as usize, ..*ctx })
+        })
+    });
+    overlaps_from.then(|| ctx.lexeme(ctx.end - 1).end)
 }
 
 /// `> las 3`: after a sign, `la` or `las` and a bare hour are a clock
