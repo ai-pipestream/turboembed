@@ -513,7 +513,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     {
         return false;
     }
-    // `a las 14:30 horas` is one clock, not `14` and `30 horas`.
+    // `a las 14:30 horas` is one clock, and `viernes negro` one holiday.
     if crate::lang::en::time::clock::starts_inside_clock(ctx) || date::splits_holiday(ctx) {
         return false;
     }
