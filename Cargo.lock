@@ -2174,6 +2174,7 @@ dependencies = [
  "turbo-bundle",
  "turbo-grammar",
  "turbo-kserve",
+ "turbo-manual",
  "turbo-markdown-parser",
  "turbo-pins",
  "turbo-postag",
@@ -2763,6 +2764,13 @@ dependencies = [
  "turbo-maxent",
  "turbo-sequence",
  "turbo-unicode",
+]
+
+[[package]]
+name = "turbo-manual"
+version = "0.1.0"
+dependencies = [
+ "turbo-markdown-parser",
 ]
 
 [[package]]

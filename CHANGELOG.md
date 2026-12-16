@@ -269,6 +269,14 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- The manual: lessons as Markdown under `manual/`, listed in
+  `manual/SUMMARY.md`, and the `turbo-manual` crate that renders them
+  to HTML and checks them. A lesson carries a header, live blocks
+  (`turbo run NAME`, `turbo figure NAME`, registered in
+  `manual/blocks.md`) and code excerpts held to the source they quote.
+  `turbo-manual check` reports each problem with its file and line, and
+  `turbo-manual export OUT --base PREFIX` writes the lessons as static
+  pages (docs/manual.md) (#4456).
 - `turbo-kserve` reloads its `--config` file on SIGHUP and on the new
   admin `AnalysisService.ReloadConfig` call: a model the file adds,
   changes or re-points (a bundle link aimed at a new directory) is loaded

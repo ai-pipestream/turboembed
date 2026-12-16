@@ -37,6 +37,7 @@ CRATES = {
     "analysis/pins": "turbo-pins",
     "analysis/goldens-tool": "turbo-goldens-tool",
     "analysis/hunspell": "turbo-hunspell",
+    "turbo-manual": "turbo-manual",
     "analysis/phrase-chunker": "turbo-phrase-chunker",
     "trainer": "turbo-trainer",
     "trainer/recipes": "recipes",
@@ -281,6 +282,7 @@ class PullRequestTests(unittest.TestCase):
         ("analysis/normalize/tests/data/WordBreakTest-18.0.0.txt",
          ["turbo-normalize", "turbo-tokenize"], []),
         ("analysis/hunspell/tests/snapshot-pairs.txt", ["turbo-goldens-tool", "turbo-hunspell"], []),
+        ("manual/start/first-call.md", ["turbo-manual"], []),
     ]
 
     def test_cross_crate_non_rust_inputs_map_to_consumers(self):
