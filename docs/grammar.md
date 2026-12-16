@@ -394,8 +394,8 @@ where they choose a reading:
   `no-menos de tres días después de hoy` include July 17 and later when
   today is July 14. The same separators read between `no` and `less` or
   Spanish `menos` in a negated clock length: `no<U+2060>less than 3
-  hours after today` and `no menos-de 3 horas después de hoy` include
-  03:00 and later times when today is July 14.
+  hours after tomorrow` and `no menos-de 3 horas después de mañana`
+  include 03:00 on July 15 and later times when today is July 14.
 - In Spanish, `más de N <unidad> después de <punto>` and `antes de
   <punto>` are one bound on the day the move lands on, as English `more
   than 3 days after christmas` is: `más de 3 días después de hoy` is
@@ -445,10 +445,20 @@ where they choose a reading:
   2026-07-19 23:45, and `3 uur na 17:00` is 20:00. Recognizers-Text
   cases English 173, Spanish 214 and Dutch 151, 210 and 374 expect a
   duration and a separate date there, so they are recorded as
-  divergences. A range connector after the point keeps the range (`3
-  hours from 5pm to 7pm` is a length and `from 5pm to 7pm`), and hours
-  from a day with a part of it (`3 hours after tomorrow morning`) stay a
-  length and a bound, since no move starts from a part.
+  divergences. A comparison before the length bounds the moved point
+  as it does before `after`: `more than 3 hours from tomorrow`, `más
+  de 3 horas desde mañana` and `meer dan 3 uur vanaf morgen` are after
+  2026-07-15 03:00. A point that starts a range is not moved here
+  either (`3 hours from 5pm to 7pm`, `3 uur voor 17:00 tot 19:00`, and
+  the same before `til` and `thru`), and a move in whole days still
+  starts a range: `2 weeks from today until august 15` runs from
+  2026-07-28. Spanish `desde` opens a range itself, so `3 días desde
+  hoy hasta el viernes` is a length and that range. `binnen` and
+  `dentro de` keep their window of the length before a move these rules
+  add (`binnen 3 uur na vandaag`, `binnen 3 dagen vanaf kerstmis`,
+  `dentro de 3 días desde mañana`), Dutch `niet minder dan 3 uur voor
+  morgen om 9 uur` keeps `minder dan 3 uur` and the bound, and a Dutch
+  hour is not cut from `uur` (`3 dagen na morgen om 9 uur tot vrijdag`).
 - Rule B, today: a move in hours, minutes or seconds from the deictic
   today (`today`, `hoy`, `vandaag`) counts from the reference instant,
   as `3 hours from now` does. `today` alone is the whole day, but a
