@@ -131,10 +131,18 @@ pub(in crate::lang) fn through_period(v: &[Value], c: &Ctx<'_>, joiners: &Joiner
 /// A match that ends in the hour of a clock is a day and a clock, not a
 /// date (`20 juli 15 uur`). Any other date keeps its bound: `through next
 /// month monday`, `through next week after lunch`. A moved date keeps its
-/// bound unless its open duration goes on ([`open_duration_continues`]).
+/// bound unless its open duration goes on ([`open_duration_continues`]),
+/// except the day next to a date, which takes a clock or a part as a day
+/// does (`the day after tomorrow 3pm`, [`next_to_a_date`]).
 fn goes_on(c: &Ctx<'_>, date: DateSpec, shift: Duration, joiners: &Joiners<'_>) -> bool {
     let Some(next) = c.after() else { return false };
-    if !shift.is_zero() {
+    // A bare month before its day is only the start of the date, moved or
+    // not: `july` in `the day after july 20`.
+    if month_goes_on(c, date, next) {
+        return true;
+    }
+    let holiday = matches!(date, DateSpec::Holiday { .. } | DateSpec::HolidayNear { .. });
+    if !shift.is_zero() && !next_to_a_date(c) {
         return open_duration_continues(c, next, joiners);
     }
     // The last word of the match is the hour of a clock, not a part of
@@ -150,15 +158,21 @@ fn goes_on(c: &Ctx<'_>, date: DateSpec, shift: Duration, joiners: &Joiners<'_>) 
         return of || numbers_the_unit(c, date, next, joiners);
     }
     match date {
-        _ if month_goes_on(c, date, next) => true,
-        _ if date.is_day() && !matches!(date, DateSpec::Holiday { .. } | DateSpec::HolidayNear { .. }) => {
-            day_goes_on(c, next, joiners)
-        }
+        _ if date.is_day() && !holiday => day_goes_on(c, next, joiners),
         DateSpec::Rel { grain: TimeGrain::Week, .. } => {
             joiners.is(word, joiners.weekday) || last_of_month(c, next, joiners)
         }
         _ => false,
     }
+}
+
+/// Whether the match names the day next to a date (`the day after
+/// tomorrow`, `the day before friday`): that day takes a clock or a part
+/// after it as the date would, where a date moved by a counted length
+/// (`2 days from now`, `a day after tomorrow`) takes none.
+fn next_to_a_date(c: &Ctx<'_>) -> bool {
+    (c.start..c.end.saturating_sub(2))
+        .any(|at| c.word(at) == "the" && c.word(at + 1) == "day" && matches!(c.word(at + 2), "after" | "before"))
 }
 
 /// Whether an open duration (`in 2 days`, `over 2 dagen`) goes on with a

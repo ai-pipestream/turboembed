@@ -239,6 +239,12 @@ fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
         ("through friday five pm", "friday five pm"),
         // An open duration goes on with a smaller unit after it.
         ("through in 2 days 3 hours", "in 2 days 3 hours"),
+        // The day next to a date takes a clock or a part as a day does.
+        ("through the day after tomorrow 3pm", "the day after tomorrow 3pm"),
+        ("through the day after tomorrow at 3pm", "the day after tomorrow at 3pm"),
+        ("through the day before yesterday 3pm", "the day before yesterday 3pm"),
+        ("through the day after july 20 3pm", "the day after july 20 3pm"),
+        ("through the day before friday 3pm", "the day before friday 3pm"),
         ("thru july 20 3pm", "july 20 3pm"),
         ("up to july 20 at 5pm", "july 20 at 5pm"),
         // An edge of a date is a point of its own.
@@ -387,6 +393,10 @@ fn a_period_the_next_words_do_not_join_keeps_the_bound() {
         ("in 2 days 3pm", "2026-07-17"),
         ("in 2 days morning", "2026-07-17"),
         ("in 2 days at 3", "2026-07-17"),
+        // The day next to a holiday takes none, as the holiday takes none.
+        ("the day after christmas 3pm", "2026-12-27"),
+        // A day counted from a date is a moved date: `a day after`.
+        ("a day after tomorrow 3pm", "2026-07-17"),
     ];
     let dutch = [
         ("morgen om het kantoor", "2026-07-16"),
