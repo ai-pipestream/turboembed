@@ -9,7 +9,7 @@ use turbo_analysis_layers::{
 use turbo_grammar::time::zone::{self, Region};
 use turbo_grammar::{GRAMMAR_MONEY, GRAMMAR_PERCENTS};
 
-use super::{ES_TIMES, NL_TIMES, evidence_for, select_non_overlapping, source_span_and_surface};
+use super::{ES_TIMES, NL_TIMES, evidence_for, joins_a_tm_range, select_non_overlapping, source_span_and_surface};
 use crate::model::{FilterKind, QueryFilter, TemporalFilter, point_end_from_grain, resolve_temporal_value_range};
 use crate::one_pass_filters::source_word_spans;
 use crate::one_pass_temporal::{existing_temporal_op, is_unanchored, negate_temporal};
@@ -31,9 +31,11 @@ fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
     for key in [Key::<Quantities>::DEFAULT, GRAMMAR_PERCENTS] {
         if let Some(q) = doc.get_key(&key) {
             let view = q.spans.view();
-            if q.spans.iter().any(|(_, raw)| {
+            if q.spans.iter().any(|(ix, raw)| {
                 let s = doc.to_source(view, raw);
-                s.overlaps(span) && s.end.saturating_sub(s.start) > span_len
+                s.overlaps(span)
+                    && s.end.saturating_sub(s.start) > span_len
+                    && !joins_a_tm_range(doc.source(), s, q.get(ix).unit)
             }) {
                 return true;
             }
