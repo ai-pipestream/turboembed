@@ -21,7 +21,8 @@ pub struct TlsConfig {
 /// tonic builds its rustls config from the process default provider, so
 /// this installs aws-lc-rs as that default when the process has none. A
 /// default the embedding application installed earlier is left in place
-/// and the gRPC listener then follows it.
+/// and the gRPC listener then follows it, while the HTTP/JSON edge
+/// listener names aws-lc-rs itself.
 #[cfg(feature = "tls")]
 pub(crate) fn configure_server(
     builder: tonic::transport::Server,
