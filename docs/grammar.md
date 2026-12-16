@@ -1060,7 +1060,10 @@ and `entre las 9 horas y las 14 horas` each give one five-hour range.
 el viernes` runs from today to the end of Friday. When a comparison head
 and a duration come first, the range wins and the duration stays
 separate: `menos de 3 días a partir del lunes hasta el viernes` is
-`menos de 3 días` beside the Monday to Friday range.
+`menos de 3 días` beside the Monday to Friday range, as `al menos 3
+días` and every other cue head are. `Después de` and `antes de` open a
+day range the same way: `después del lunes hasta el viernes` is the
+Monday to Friday range, beside `más de 3 días` when a head comes first.
 In `pasó de las 9 horas a las 14 horas de espera`, the numbers measure
 waiting time and give two durations. A numbered day after `del` can stand
 alone or date a clock. In queries, `a las 6 del quince` names 06:00 on
