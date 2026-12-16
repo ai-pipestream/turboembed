@@ -61,6 +61,8 @@ server-stubs = ["grpc", "tonic/router"]
 # TLS and mutual TLS (`https://` / client certificates). Names no crypto
 # provider: the application installs a rustls process default, or enables
 # `tls-aws-lc` or `tls-ring`. With neither, a TLS endpoint is refused by name.
+# A provider feature enabled on tonic directly by another crate does not
+# count: this crate cannot see it.
 tls = ["grpc", "dep:rustls", "tonic/tls-webpki-roots"]
 # `tls` with aws-lc-rs as the provider when no process default is installed.
 tls-aws-lc = ["tls", "tonic/tls-aws-lc"]
@@ -80,6 +82,9 @@ protox = "0.9"
 tonic-prost-build = { version = "0.14", default-features = false, features = ["transport"] }
 
 [dev-dependencies]
+# Turns `tls` on for this crate's tests, so the workspace test run covers
+# the provider check in `remote_tls`.
+turbo-client = { path = ".", features = ["tls"] }
 turbo-kserve = { path = "../../server" }
 turbo-scratch = { path = "../../analysis/scratch" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }

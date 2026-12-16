@@ -2311,6 +2311,7 @@ dependencies = [
  "turbo-analysis-layers",
  "turbo-calibration",
  "turbo-chunker",
+ "turbo-client",
  "turbo-depparse",
  "turbo-doccat",
  "turbo-entity-linker",

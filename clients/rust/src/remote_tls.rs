@@ -4,6 +4,8 @@
 //! when the application installed a process default, or when `tls-aws-lc` or
 //! `tls-ring` compiled one into tonic. Otherwise it is refused here, before
 //! tonic reaches rustls's own selection, which panics without a provider.
+//! A provider feature another crate enables on tonic directly is not seen
+//! from here, so such a build installs a process default.
 
 use tonic::transport::{Certificate, ClientTlsConfig, Endpoint, Identity};
 
