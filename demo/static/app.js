@@ -12337,7 +12337,7 @@ function unmet(need, served2, forwarded, down2 = NO_ANSWER) {
   }
   if (need.kind === "step") {
     if (served2.bundles.some((b) => b.headSteps.includes(name) || name === "turbo-tagger:heads" && b.headSteps.length > 0)) return "";
-    if (headStep(name)) return `None of the loaded models supports the step ${name}. ${LOAD}`;
+    if (headStep(name)) return `None of the loaded models supports this operation. It needs the step ${name}. ${LOAD}`;
     const listing = served2.profiles.filter((p) => p.steps.includes(name));
     if (listing.length && !listing.some((p) => !lacking(p, served2).length)) {
       const [first] = listing;
@@ -12349,7 +12349,7 @@ function unmet(need, served2, forwarded, down2 = NO_ANSWER) {
     const whole = name.replace(/^\//, "");
     const is = (path3) => whole.includes("/") ? path3 === `/${whole}` : path3.endsWith(`/${whole}`);
     const answered = served2.methods.find(is);
-    if (served2.methods.length && !answered) return `This server does not answer ${whole}: its build leaves the method out.`;
+    if (served2.methods.length && !answered) return `This server cannot run ${whole}. The running build does not include that call.`;
     const sent = (path3) => answered ? path3 === answered : is(path3);
     if (forwarded && !forwarded.some(sent)) {
       const path3 = (answered ?? whole).replace(/^\//, "");

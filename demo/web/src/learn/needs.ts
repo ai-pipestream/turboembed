@@ -98,7 +98,7 @@ export function unmet(need: Need, served: CapabilitiesResponse | null, forwarded
   if (need.kind === "step") {
     // A loaded model's head brings the step, and `turbo-tagger:heads` is every head a model has.
     if (served.bundles.some((b) => b.headSteps.includes(name) || (name === "turbo-tagger:heads" && b.headSteps.length > 0))) return "";
-    if (headStep(name)) return `None of the loaded models supports the step ${name}. ${LOAD}`;
+    if (headStep(name)) return `None of the loaded models supports this operation. It needs the step ${name}. ${LOAD}`;
     // A profile that lists the step runs it once its own models are loaded.
     const listing = served.profiles.filter((p) => p.steps.includes(name));
     if (listing.length && !listing.some((p) => !lacking(p, served).length)) {
@@ -114,7 +114,7 @@ export function unmet(need: Need, served: CapabilitiesResponse | null, forwarded
     const whole = name.replace(/^\//, "");
     const is = (path: string): boolean => (whole.includes("/") ? path === `/${whole}` : path.endsWith(`/${whole}`));
     const answered = served.methods.find(is);
-    if (served.methods.length && !answered) return `This server does not answer ${whole}: its build leaves the method out.`;
+    if (served.methods.length && !answered) return `This server cannot run ${whole}. The running build does not include that call.`;
     // The bridge must forward the very method the server answers, not
     // another service's method of the same short name.
     const sent = (path: string): boolean => (answered ? path === answered : is(path));
