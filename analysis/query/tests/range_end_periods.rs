@@ -142,7 +142,7 @@ fn spanish_upper_bounds_take_in_the_whole_relative_period() {
             MON_27,
             Whole,
         ),
-        ("del 1 de julio a la próxima semana", "1 de julio a la próxima semana", Range, JUL_01, MON_27, Whole),
+        ("del 1 de julio a la próxima semana", "del 1 de julio a la próxima semana", Range, JUL_01, MON_27, Whole),
         ("desde hoy hasta el próximo mes", "desde hoy hasta el próximo mes", Range, TODAY, SEP_01, Whole),
         (
             "desde hoy hasta el próximo año",
