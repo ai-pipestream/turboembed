@@ -120,8 +120,16 @@ fn a_half_after_the_unit_of_a_hundred_has_no_reading_in_a_length() {
         // the half its own (`of` and `in` are units in other grammars).
         ("en", "a hundred days and a half of work", free("hundred days half work")),
         ("en", "a hundred days and a half in total", free("hundred days half total")),
-        // Nor does a unit the reading does not go on with.
-        ("en", "a hundred days and a half months", free("hundred days half months")),
+        // A unit of time after the half makes it that unit's half, as
+        // after any count (`two days and a half months`).
+        (
+            "en",
+            "a hundred days and a half months",
+            (
+                vec![("a half months".to_owned(), QueryComparisonOp::Eq, "length Some(1296000000)".to_owned())],
+                "hundred days".to_owned(),
+            ),
+        ),
         ("es", "cien días y medio", free("cien días medio")),
         ("es", "ciento un días y medio", free("ciento días medio")),
         ("nl", "honderd dagen en een half", free("honderd dagen half")),
