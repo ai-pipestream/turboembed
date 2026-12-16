@@ -23,6 +23,8 @@ pub(crate) mod lexicon;
 pub(crate) mod range;
 pub(crate) mod set;
 
+pub use date::{holiday_name_dash, holiday_weekday};
+
 use std::sync::OnceLock;
 
 use turbo_analysis_layers::Modifier;
@@ -243,6 +245,20 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     }
     let before = ctx.before().map(|p| ctx.word(p));
     let after = ctx.after().map(|a| ctx.word(a));
+    // The weekday of `black friday`, `good-friday` or `ash wednesday` is no
+    // weekday of its own. The two words are one name across a space inside
+    // a paragraph or a dash glued on both sides: `all good - friday works`
+    // and a `Friday` that opens the next paragraph keep their day.
+    let names_holiday = |p: usize| date::holiday_weekday(ctx.word(p), ctx.word(ctx.start));
+    let dash = |p: usize| {
+        ctx.punct(p).is_some_and(|c| holiday_name_dash(c) && ctx.is_punct(p, c))
+            && ctx.lexeme(p).glued
+            && ctx.lexeme(ctx.start).glued
+    };
+    let spaced = |p: usize| names_holiday(p) && ctx.joins_previous(ctx.start);
+    if ctx.before().is_some_and(|p| spaced(p) || (dash(p) && p > 0 && names_holiday(p - 1))) {
+        return false;
+    }
     // Not inside a run of numbers joined by hyphens or slashes: a phone
     // number, a code, an identifier (`138-2010-2015`).
     let joined = |p: usize, q: usize| {
@@ -293,8 +309,19 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "dom_the" | "dom_ordinal" | "date_dom" => before == Some("on"),
         // `on 5.12`.
         "md_dot" | "date_md_dot" => before == Some("on"),
-        // `in May`, not `May I`.
-        "monthd_month" => !starts_ambiguous(ctx, MONTH) || before.is_some_and(|b| MONTH_CUES.contains(&b)),
+        // `in May`, not `May I`. A bare lowercase `may` after `through`
+        // or `thru` is the verb before a verb (`the drive thru may be
+        // closed`); it is the month only where the clause ends or a date
+        // word follows (`thru may`, `thru may 5`).
+        "monthd_month" => {
+            if !starts_ambiguous(ctx, MONTH) {
+                true
+            } else if matches!(before, Some("through" | "thru")) && ctx.raw(ctx.start) == "may" {
+                ends_clause(ctx)
+            } else {
+                before.is_some_and(|b| MONTH_CUES.contains(&b))
+            }
+        }
         // `this May`, but not `this may take longer`.
         "monthd_rel" => {
             let ambiguous = ENGLISH_TIMES

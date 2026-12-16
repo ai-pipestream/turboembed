@@ -264,7 +264,17 @@ where they choose a reading:
   is preferred. A weekday or a day of an unnamed year reads before and
   after the reference; the later reading is preferred. A decade without
   its century (`the eighties`) prefers the last one that starts by the
-  reference.
+  reference. In a range, a start named that way reads the same, and an
+  end named that way takes its first reading that starts on or after the
+  start: with a July 14, 2026 reference, `desde los años 80 hasta los
+  años 90` is 1980 to 2000, `van de jaren 80 tot de jaren 20` is 1980 to
+  2030, and `from 1985 to 90s` is 1985 to 2000. The end decade is
+  included whole, as an end year is. An English decade bound may take
+  its article (`from the 80s to the 90s`, `between the 1980s and the
+  1990s`). A Spanish bare `los <round ten>`
+  that ends the text names the decade, and so does one that opens a
+  range to a decade (`desde los 80 hasta los 90`); before anything else
+  it may be a count (`de los 20 a los 30 años`).
 - A range between two month-and-day dates without years prefers a reading
   that starts in the reference year, if one exists. Otherwise it prefers
   the future reading. With a July 14, 2026 reference, `July 1 to July 10`
@@ -436,14 +446,32 @@ where they choose a reading:
   than 3 kg 1.5 months after today` keeps `less than 3 kg`).
 - A mixed number or written fraction (`1 1/2 months`, `1/2 day`,
   `1½ months`, `1 and a half months`, `1 y medio meses`) follows the
-  same rules as a decimal length. The query keeps a leading fraction
-  with its unit, so `½ hours ago` reads as `0.5 hours ago`. When the
-  grammar cannot move the day or the reference time by that amount,
-  the phrase stays free text. For example, `½ months from now` sets
+  same rules as a decimal length. A half can also follow the unit, as
+  in `a month and a half`, `un mes y medio` or `una semana y media`.
+  A time or quantity ending before the half, such as `in 1 month`
+  in `in 1 month and a half`, cannot stand on its own. The full
+  phrase `a second and a half` gives a duration of 1.5 seconds, and
+  `a fortnight and a half` is three weeks.
+  The query keeps a leading fraction with its unit, so `½ hours ago`
+  reads as `0.5 hours ago`. When the grammar cannot move the day or
+  the reference time by that amount, the phrase stays free text.
+  For example, `½ months from now` sets
   no lower limit. The query also drops a time or quantity read from
   part of the amount, such as `2 months ago` in `1 1/2 months ago` or
   `3 hours` in `1 1/3 hours ago`. Neither a zero denominator (`1 1/0`)
   nor an improper fraction after a whole number (`1 3/2`) gives a length.
+  A half written before its unit (`half a month`, `a half month`, `medio
+  año`, `media semana`, `een halve maand`) is read the same way: `half a
+  month ago` and `medio año después de hoy` stay free text, as `0.5
+  months ago` and `0,5 años después de hoy` do. Spanish `medio` is an
+  amount, as `media` is, so `medio día` is half a day where a rule takes
+  a length (`hace medio día`, `en medio día`, `menos de medio día`,
+  `medio día después de hoy`). Alone or after `a` it is noon: at the same
+  span the one noon rule wins over the length's amount and unit rules.
+  A sum is refused as a whole when one part is a half and another opens
+  with a half or a written count: `half a day and a half week ago` and
+  `two months and half a day ago` stay free text, as `0.5 days and 0.5
+  weeks ago` and `2 months and 0.5 days ago` do.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
@@ -535,14 +563,28 @@ where they choose a reading:
   period's start (`from next week` and `since next week` start on 07-20),
   `before next week`, `antes de la próxima semana` and `voor volgende
   week` stay strictly before 07-20, and `next week` on its own is 07-20
-  up to 07-27. A named date or a clock after `until` (`until july 20`,
-  `until tomorrow 3pm`) and an explicit edge (`until the start of next
-  week`) keep their bound at the start. Document annotation keeps the
+  up to 07-27. A clock after `until` (`until tomorrow 3pm`) and an
+  explicit edge (`until the start of next week`) keep their bound at the
+  start. Document annotation keeps the
   Recognizers-Text reading, where `until next week` is before the week
   starts; the query grammars (`TimeAnnotator::english_for_queries`,
   `spanish_for_queries` and `dutch_for_queries`) apply this rule. Search
   engines round date math the same way: an upper bound up to the end of
   its unit and a lower bound down to its start.
+- In a query, `until`, `till`, `hasta` and `tot` take in a named day,
+  month or year too, so `until X` and `to X` agree. With Tuesday
+  2026-07-14 as the reference, `until july 20`, `hasta el 20 de julio`
+  and `tot 20 juli` end before 07-21, `until friday` before Saturday
+  07-18, `until july` and `tot juli` before 08-01, and `until 2027`
+  before 2028-01-01. `by` takes in a day, named or relative (`by friday`
+  before 07-18, `by july 20` before 07-21, `by tomorrow` before 07-16),
+  but stays a deadline before a longer relative period (`by next week`
+  before 07-20) and before a named month or year (`by july` before
+  07-01). A day moved by whole days or longer is a day too: `until 2 days
+  from now` and `by the day after friday` end before 07-17 and 07-19, as
+  `<= 2 days from now` does. A move with a clock part (`until 3 hours
+  from now`) stays before its point.
+  `before`, `antes de` and `voor` stay strictly before the day they name.
 - A day said after `end of the day` or `eod` is the day that ends: `end
   of the day tomorrow`, `eod on monday` and `the end of the day july 20`
   each give that day's last second, as `end of tomorrow` does. A week or
@@ -1048,7 +1090,10 @@ and `entre las 9 horas y las 14 horas` each give one five-hour range.
 el viernes` runs from today to the end of Friday. When a comparison head
 and a duration come first, the range wins and the duration stays
 separate: `menos de 3 días a partir del lunes hasta el viernes` is
-`menos de 3 días` beside the Monday to Friday range.
+`menos de 3 días` beside the Monday to Friday range, as `al menos 3
+días` and every other cue head are. `Después de` and `antes de` open a
+day range the same way: `después del lunes hasta el viernes` is the
+Monday to Friday range, beside `más de 3 días` when a head comes first.
 In `pasó de las 9 horas a las 14 horas de espera`, the numbers measure
 waiting time and give two durations. A numbered day after `del` can stand
 alone or date a clock. In queries, `a las 6 del quince` names 06:00 on
