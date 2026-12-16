@@ -261,6 +261,11 @@ it does three things.
    call". A call that fails shows its gRPC status and the server's
    message.
 
+A block whose recipe names a tab ends with a link, such as "Open in the
+Embed tab". Following it opens that tab with the block's texts as the
+reader has them, in place of what the tab held. A page with no
+workbench beside it has no such link.
+
 "Show the call" lists the method by its full name and every field of
 the request message with its type and the value this block sends. The
 list is read from the generated descriptors, so it cannot drift from
@@ -298,7 +303,7 @@ programs and their build targets differ.
 
 ### A run recipe
 
-A recipe has six members:
+A recipe has six members, and may have a seventh:
 
 | Member | What it answers |
 |---|---|
@@ -308,6 +313,7 @@ A recipe has six members:
 | `request` | The typed request the settings make. It is what is sent and what "Show the call" lists |
 | `call` | The one call, through `ctx.clients`, with `ctx.signal` so Stop ends it |
 | `draw` | How the answer is drawn into the block |
+| `tab` (optional) | Which tab of the workbench takes the block further, and that tab's fields with what the block holds |
 
 `demo/web/src/learn/runs/embed.ts` is the whole of `run embed` in fifty
 lines, and the place to start from.
@@ -343,6 +349,34 @@ export type Figure = (box: HTMLElement, settings: Settings, ctx: Context) => voi
 A figure that a recipe also draws, such as the similarity matrix, is a
 plain function both call (`figures/similarity.ts`).
 
+### The drawings there are
+
+The panels of the workbench's Analyze tab are drawings in the same
+folder, and the tab calls them from there. Each takes data the caller already holds and
+returns what to show, so a lesson's recipe or figure can draw with one
+after its own call. None of them makes a call.
+
+| Drawing | Module | It draws from | Where it is shown today |
+|---|---|---|---|
+| Cosines of a few texts, as a table | `figures/similarity.ts` | Vectors and their texts | A lesson's `run embed` |
+| Similarity matrix of a document's chunks | `figures/matrix.ts` | The upper triangle of cosines, the chunks, the units that group them | Analyze, the document views |
+| Meaning map | `figures/meaningmap.ts` | Each chunk's place in two dimensions, its terms and its cosine to the next | Analyze, the document views |
+| Topic seismograph | `figures/seismograph.ts` | The gaps between sentences with their depth and cost, the cuts, the strategies compared | Analyze, the document views |
+| Term river | `figures/river.ts` | Terms and their weight in each chunk | Analyze, the document views |
+| Annotated text | `figures/annotated.ts` | The text in segments, each with its annotations | Analyze |
+| Normalization X-Ray | `figures/xray.ts` | The `NormalizationXrayProto` of two views | Analyze, Normalization X-Ray |
+| Entity constellation and mention strips | `figures/constellation.ts` | Entities, their mentions, relations and sentences | Analyze, the entity views |
+| Graph wire inspector | `figures/wire.ts` | A document graph's bytes | Analyze, the wire inspector |
+
+The four document views (matrix, map, seismograph, river) share a
+`Link` (`viz/link.ts`): pointing at a chunk in one lights it in the
+others. The arithmetic they draw from is in `demo/web/src/viz/`, apart
+from the drawing and tested under Node.
+
+A block that shows one of these in a lesson is a new row of
+`manual/blocks.md` with its recipe or figure, added with the first
+lesson that needs it.
+
 ### The context
 
 A recipe and a figure read the server through the context and nothing
@@ -371,6 +405,13 @@ which is how a page with no server behind it will show the same block.
   the blocks after it still come up. A recipe that throws while it
   builds its request fails that run, with no gRPC status because nothing
   was sent, and the Run button works again.
+- A figure that moves is played by the reader, with the shared clock
+  (`demo/web/src/learn/clock.ts`): Play, Pause, Back, Step and a
+  scrubber over its frames. It opens stopped on its first frame. With
+  `prefers-reduced-motion` it opens on its last frame, the finished
+  picture, and has no Play. The first figure that moves brings the
+  clock's browser check with it; until then its state is tested under
+  Node.
 - Nothing scrolls the page sideways at a phone's width. A wide figure
   scrolls inside its own box (`turbo-scroll`).
 - A time on the page says who measured it. The run block's time is the
@@ -529,8 +570,10 @@ block shows its fallback.
 | The pages under `/learn/` | `turbo-web/src/learn.rs` |
 | What a lesson page's script does | `demo/web/src/learn/boot.ts` |
 | Run blocks, "Show the call" | `demo/web/src/learn/run.ts`, `demo/web/src/learn/call.ts` |
+| The clock of a figure that moves | `demo/web/src/learn/clock.ts` |
 | Needs and detected hardware | `demo/web/src/learn/needs.ts`, `demo/web/src/learn/devices.ts` |
 | Recipes, figures and the registry | `demo/web/src/learn/runs/`, `demo/web/src/learn/figures/`, `demo/web/src/learn/registry.ts` |
+| The arithmetic under the drawings | `demo/web/src/viz/` |
 | The run blocks as Rust programs | `manual/examples/`, `examples/manual/` |
 | The tree test | `bench/tests/tree/manual.rs` |
 

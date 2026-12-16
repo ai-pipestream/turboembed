@@ -544,6 +544,7 @@ live blocks to life:
 | The hardware line | Lists the devices the server found, and opens to say which backends found none, failed their probe, or are not in this build |
 | A `turbo run` block | The block's texts in a box the reader may change, Run, Stop while the call is open, the browser's round trip time, the drawn answer, and "Show the call" with the method and the request's fields |
 | The block's Rust program | Moves it into "Show the call" as "The same call in Rust", and keeps its command on the texts and the model the reader has set |
+| "Open in the Embed tab" | Fills the tab's texts with the block's, as the reader has them, and opens the tab |
 
 A lesson with a need that is not met stays readable and keeps its Run
 buttons off with the reason. A workbench that asks for a bearer token
@@ -553,6 +554,12 @@ same browser tab. Every call a lesson makes is binary protobuf through
 the bridge, the path the tabs use, under the same gate and allowlist.
 How to add a block is in docs/manual.md, Adding a run block or a
 figure.
+
+What the Analyze tab draws (the similarity matrix, the meaning map,
+the topic seismograph, the term river, the annotated text, the X-Ray,
+the entity views and the wire inspector) is drawn by modules under
+`demo/web/src/learn/figures/`, which a lesson's block can call too
+(docs/manual.md, The drawings there are).
 
 ## What the page shows
 
@@ -1144,7 +1151,8 @@ whose model is not loaded among them, a step the server runs with no
 model is not held back, and the button is off with the first reason. A
 lesson opened while the server loads waits and turns on by itself; that
 test holds back the server's ready answer, the one answer the run
-replaces. A workbench with a token says so
+replaces. "Open in the Embed tab" takes the texts typed in the lesson
+to the tab, which runs them. A workbench with a token says so
 on a lesson opened by its address, the token entered in the workbench
 goes with the reader, a failed call shows its gRPC status, and a
 lesson loaded with the server gone says that.
