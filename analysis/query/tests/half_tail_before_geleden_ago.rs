@@ -168,6 +168,58 @@ fn a_longer_tailed_length_is_refused_whole() {
     );
 }
 
+/// A second length after the phrase is no part of the first one: the
+/// half tail belongs to the unit right before it, so the first length
+/// still reads nothing and only the second length reads.
+#[test]
+fn a_second_length_after_the_phrase_reads_alone() {
+    use QueryComparisonOp::{Eq, Range};
+    let day = |s: &str, start: &str, end: &str| (s.to_owned(), Range, Some(local(start)), Some(local(end)));
+    let three_days_ago = |s: &str| day(s, "2026-07-11T00:00", "2026-07-12T00:00");
+    let in_three_days = |s: &str| day(s, "2026-07-17T00:00", "2026-07-18T00:00");
+    check_filters_and_free(
+        &["nl"],
+        &[
+            (
+                "1 week en een half geleden vs 3 dagen geleden",
+                vec![three_days_ago("3 dagen geleden")],
+                "1 week half geleden vs",
+            ),
+            (
+                "1 week en een half geleden 3 dagen geleden",
+                vec![three_days_ago("3 dagen geleden")],
+                "1 week half geleden",
+            ),
+            (
+                "een week en een half geleden 3 dagen geleden",
+                vec![three_days_ago("3 dagen geleden")],
+                "week half geleden",
+            ),
+            (
+                "1 maand en een half geleden 2 weken geleden",
+                vec![day("2 weken geleden", "2026-06-30T00:00", "2026-07-01T00:00")],
+                "1 maand half geleden",
+            ),
+            ("1 week en een half geleden over 3 dagen", vec![in_three_days("over 3 dagen")], "1 week half geleden"),
+            ("1 week en een half geleden 2 weken", vec![("2 weken".to_owned(), Eq, None, None)], "1 week half geleden"),
+            ("1 week and a half ago in 3 days", vec![in_three_days("in 3 days")], "1 week and a half ago"),
+            ("1 week and a half ago vs 3 days ago", vec![three_days_ago("3 days ago")], "1 week and a half ago vs"),
+        ],
+    );
+    // In the other profiles the Dutch phrase stays free text whole.
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for query in [
+            "1 week en een half geleden 3 dagen geleden",
+            "1 week en een half geleden vs 3 dagen geleden",
+            "1 week en een half geleden 2 weken",
+        ] {
+            let (filters, _) = rows(&analyzer, query);
+            assert!(filters.is_empty(), "{language} {query:?}: {filters:?}");
+        }
+    }
+}
+
 #[test]
 fn a_spelled_tailed_length_is_refused() {
     check_refused(

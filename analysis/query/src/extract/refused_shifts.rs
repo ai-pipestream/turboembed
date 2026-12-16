@@ -423,7 +423,10 @@ fn last_joined_unit(src: &str, toks: &[Span], unit: usize) -> usize {
     let word = |k: usize| &src[toks[k].range()];
     let mut last = unit;
     while let Some(join) = last.checked_add(1).filter(|&join| {
-        join + 1 < toks.len() && with_lowercase(word(join), is_joining_word) && joins_parts(src, toks, join)
+        tail_after(src, toks, last).is_none()
+            && join + 1 < toks.len()
+            && with_lowercase(word(join), is_joining_word)
+            && joins_parts(src, toks, join)
     }) {
         let mut part = None;
         for v in (join + 1..toks.len()).take(MAX_PART_WORDS + 3) {
