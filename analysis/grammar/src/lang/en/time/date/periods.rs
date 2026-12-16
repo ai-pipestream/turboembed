@@ -121,7 +121,7 @@ pub(in crate::lang) fn b_week_n(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 /// Whether the lexeme at `pos` opens a moved date (`3 days from today`,
 /// `3 dagen vanaf vandaag`) that `grammar` keeps as a mention. Every node
-/// starting at `pos` is final when a rule ending at or before `pos` is
+/// starting at `pos` is final once any earlier rule is
 /// built or checked.
 pub(in crate::lang) fn opens_moved_date(
     c: &Ctx<'_>,

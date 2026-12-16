@@ -106,7 +106,7 @@ fn dutch_query_applies_the_sign_to_the_week() {
 
 /// A number counted by the unit after it is no week number: `end of the
 /// week 3 days from today` filters on this week's end and on the day
-/// three days on, with no ISO week 3 and nothing left over (#3893).
+/// three days on, with no ISO week 3 and nothing left over.
 #[test]
 fn a_counted_unit_after_the_week_is_no_week_number() {
     use QueryComparisonOp::Range;

@@ -209,7 +209,7 @@ fn pairs(want: &[(&str, &str)]) -> Vec<(String, String)> {
 
 /// A number with a time unit after it counts that unit; it is not the
 /// number of the week before it: `end of the week 3 days from today` is
-/// this week's end and the day three days on, not ISO week 3 (#3893).
+/// this week's end and the day three days on, not ISO week 3.
 #[test]
 fn a_counted_unit_after_the_week_is_no_week_number() {
     let english = TimeAnnotator::english();
