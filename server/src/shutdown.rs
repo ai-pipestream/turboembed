@@ -35,6 +35,12 @@ impl Server {
         if let Some(h) = &mut self.http {
             h.close();
         }
+        // The workbench stops taking calls now, and its open streams end
+        // with its own message before the server cuts them.
+        #[cfg(feature = "workbench")]
+        if let Some(w) = &self.workbench {
+            w.close();
+        }
         let mut clean = tokio::time::timeout(grace, &mut self.task).await.is_ok();
         if !clean {
             self.task.abort();
@@ -42,6 +48,10 @@ impl Server {
         }
         if let Some(h) = self.http.take() {
             clean &= h.finish(grace).await;
+        }
+        #[cfg(feature = "workbench")]
+        if let Some(w) = self.workbench.take() {
+            clean &= w.stop_within(grace).await;
         }
         if let Some(m) = self.metrics_task.take() {
             let _ = m.await;

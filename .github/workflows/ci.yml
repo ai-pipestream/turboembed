@@ -337,6 +337,12 @@ jobs:
       - name: the demo page in a browser against turbo-kserve
         if: steps.page.outputs.run
         run: bash scripts/e2e-web.sh
+      # The same tests with the page served by the server itself
+      # (--workbench-listen): the binaries are built, so this adds the
+      # tests' own two to three minutes.
+      - name: the same page served by turbo-kserve's own workbench
+        if: steps.page.outputs.run
+        run: TURBO_E2E_WORKBENCH=1 bash scripts/e2e-web.sh
 
   # turbo-bench's throughput CLI across Cargo profile settings. A job of
   # its own, not steps in lint: its record test pins counts over the

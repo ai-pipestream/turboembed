@@ -134,16 +134,40 @@ fn the_light_server_links_only_what_embedding_and_chunking_need() {
     assert!(lite.is_subset(&full), "only in the light build: {:?}", lite.difference(&full).collect::<Vec<_>>());
 }
 
-/// The default build is the full build, and the light preset turns on
-/// nothing of it: a plain `cargo build -p turbo-kserve` serves what it
-/// served before the light build existed.
+/// The default build is the full build with the workbench, and the light
+/// preset turns on nothing of either: a plain `cargo build -p
+/// turbo-kserve` serves what it served before the light build existed.
 #[test]
 fn the_default_server_build_is_the_full_one() {
     let (_, features) = workspace(&crate::common::workspace());
     let default = names(&features, "default");
-    assert_eq!(default, ["full", "catalog-http", "tls"]);
+    assert_eq!(default, ["full", "catalog-http", "tls", "workbench"]);
     let lite = names(&features, "kserve-lite");
     assert_eq!(lite, ["catalog-http", "tls"]);
+}
+
+/// The workbench page and its bridge (`--workbench-listen`, docs/demo.md)
+/// are in the default build alone: a server built without the `workbench`
+/// feature, full or light, links no page. The feature is a build of the
+/// full server, so asking for it never makes a light server with a page.
+#[test]
+fn only_a_build_with_the_workbench_feature_links_the_page() {
+    let root = crate::common::workspace();
+    let (_, features) = workspace(&root);
+    assert_eq!(names(&features, "workbench"), ["full", "dep:turbo-web"]);
+    assert!(linked(&root, &[]).contains("turbo-web"), "the default build serves the workbench");
+    for build in [
+        &["--no-default-features", "--features", "full,catalog-http,tls"][..],
+        &["--no-default-features", "--features", "kserve-lite"],
+        &["--no-default-features"],
+    ] {
+        assert!(!linked(&root, build).contains("turbo-web"), "{build:?} links the workbench page");
+    }
+    // The page's crate is a gRPC client of the server and links none of it.
+    let page = packages(&root).into_iter().find(|p| p["name"] == "turbo-web").expect("turbo-web is a member");
+    let needs: Vec<&str> =
+        page["dependencies"].as_array().unwrap().iter().map(|d| d["name"].as_str().unwrap()).collect();
+    assert!(!needs.iter().any(|d| d.starts_with("turbo")), "turbo-web depends on {needs:?}");
 }
 
 /// A crate that takes the server without its default features gets the

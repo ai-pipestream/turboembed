@@ -23,6 +23,11 @@ use refused::SWITCH;
 pub(crate) use refused::refused;
 pub use reload::Reload;
 pub use usage::USAGE;
+pub use workbench::{
+    ENV_WORKBENCH_ALLOW, ENV_WORKBENCH_LISTEN, ENV_WORKBENCH_SERVER_TLS_CA, ENV_WORKBENCH_SERVER_TLS_CERT,
+    ENV_WORKBENCH_SERVER_TLS_KEY, ENV_WORKBENCH_SERVER_TLS_NAME, ENV_WORKBENCH_TOKEN, ENV_WORKBENCH_TOKEN_FILE,
+    ENV_WORKBENCH_USER,
+};
 
 /// The command line. The light build refuses every flag and variable of
 /// a service it does not serve (`lite.rs`), so what they set stays empty.
@@ -95,6 +100,10 @@ pub struct Args {
     pub metrics_listen: Option<SocketAddr>,
     /// Optional listener of the external HTTP/JSON edge (docs/http-json.md).
     pub http_listen: Option<SocketAddr>,
+    /// Optional browser workbench on a port of its own
+    /// (`--workbench-listen` and its options, docs/demo.md).
+    #[cfg(feature = "workbench")]
+    pub workbench: Option<crate::workbench::Workbench>,
     /// Which models gather concurrent `ModelInfer` calls into one device
     /// batch (`--batching`, repeatable); none is no batching.
     pub batching: Vec<BatchingConfig>,
@@ -205,6 +214,7 @@ impl Args {
         #[cfg(feature = "full")]
         let (mut sink_flags, mut release_flags) = (sink::SinkFlags::default(), release::ReleaseFlags::default());
         let mut auth_flags = auth::AuthFlags::default();
+        let mut workbench_flags = workbench::WorkbenchFlags::default();
         let (mut catalog_dir, mut catalog_index, mut catalog_store, mut catalog_data) = (None, None, None, None);
         let (mut catalog_prefetch, mut pii_output_allow) = (None, None);
         let (mut tls_cert, mut tls_key, mut tls_client_ca) = (None, None, None);
@@ -226,7 +236,7 @@ impl Args {
             {
                 continue;
             }
-            if auth_flags.take(&flag, &mut value)? {
+            if auth_flags.take(&flag, &mut value)? || workbench_flags.take(&flag, &mut value)? {
                 continue;
             }
             match flag.as_str() {
@@ -405,6 +415,10 @@ impl Args {
         #[cfg(feature = "full")]
         let (pii_release, pii_encryption_keys) = release_flags.resolve(&env, tls.as_ref())?;
         let auth = auth_flags.resolve(&env)?;
+        #[cfg(feature = "workbench")]
+        let workbench = workbench_flags.resolve(&env, tls.as_ref())?;
+        #[cfg(not(feature = "workbench"))]
+        workbench_flags.refuse_env(&env)?;
         if metrics_listen.is_none()
             && let Some(v) = env(ENV_METRICS_LISTEN).filter(|v| !v.is_empty())
         {
@@ -467,6 +481,8 @@ impl Args {
             auth,
             metrics_listen,
             http_listen,
+            #[cfg(feature = "workbench")]
+            workbench,
             pii_policies,
             batching,
             otlp,
@@ -497,6 +513,7 @@ mod sink;
 mod unknown;
 mod usage;
 mod vars;
+mod workbench;
 
 #[cfg(all(test, feature = "full"))]
 mod tests;

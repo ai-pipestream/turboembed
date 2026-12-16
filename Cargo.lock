@@ -2708,6 +2708,7 @@ dependencies = [
  "turbo-train-components",
  "turbo-unicode",
  "turbo-vector-index",
+ "turbo-web",
  "turbo-wordnet",
  "turbo-zoo",
  "ureq",

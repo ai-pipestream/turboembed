@@ -240,6 +240,8 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    #[cfg(feature = "workbench")]
+    let workbench_token = args.workbench.as_ref().is_some_and(|w| w.token.is_some());
     // The light build's `Serve` has no field this leaves to its default.
     #[cfg_attr(not(feature = "full"), allow(clippy::needless_update))]
     let serve = Serve {
@@ -270,6 +272,8 @@ async fn main() -> ExitCode {
         auth: args.auth,
         metrics_listen: args.metrics_listen,
         http_listen: args.http_listen,
+        #[cfg(feature = "workbench")]
+        workbench: args.workbench,
         batching: args.batching,
         otlp: args.otlp,
         #[cfg(feature = "full")]
@@ -290,6 +294,15 @@ async fn main() -> ExitCode {
     }
     if let Some(h_addr) = server.http_addr() {
         eprintln!("turbo-kserve: HTTP/JSON routes on {h_addr}");
+    }
+    #[cfg(feature = "workbench")]
+    if let Some(w_addr) = server.workbench_addr() {
+        eprintln!("turbo-kserve: workbench: open http://{w_addr}");
+        if workbench_token && !w_addr.ip().is_loopback() {
+            eprintln!(
+                "turbo-kserve: workbench: the token crosses the network in the clear (docs/demo.md, In the server)"
+            );
+        }
     }
     // A stop signal during load stops the server once the load returns:
     // the library has no way to stop a load part way.
