@@ -396,7 +396,7 @@ impl Annotator for QueryTimeAnnotator {
         let mut out = Times::new(view.id());
         for (tok_lo, tok_hi, trig_lo, trig_hi) in windows {
             let start = starts[tok_lo] as usize;
-            let mut byte_lo = signed_window_start(text, start);
+            let mut byte_lo = signed_window_start(text, crate::extract::include_fraction(text, start, token(tok_lo)));
             if byte_lo < start && turbo_grammar::engine::lexer::in_address(text, byte_lo, start) {
                 byte_lo = start;
             }
@@ -560,7 +560,7 @@ impl Annotator for QueryTimeAnnotator {
                 let (start, end) = (m.span.start + from, m.span.end + from);
                 // A Spanish clock may extend into the extra word (p. m.).
                 if (if self.is_spanish && !day_peek { start >= byte_hi as u32 } else { end as usize > byte_hi })
-                    || crate::holiday_window::dropped_by_weekend(m.grain, text, starts, ends, start, end)
+                    || crate::holiday_window::dropped_by_weekend(&m, text, starts, ends, start, end)
                 {
                     return;
                 }
