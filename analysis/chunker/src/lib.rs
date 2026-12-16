@@ -304,6 +304,7 @@ impl Annotator for Chunker {
             tables,
             |_| no_term,
             None,
+            false,
         )?,))
     }
 
@@ -364,7 +365,7 @@ impl Chunker {
         term: impl Fn(Range<usize>) -> T,
         trace: Option<&mut Vec<Option<DecisionMargin>>>,
     ) -> Result<Chunks, Error> {
-        self.chunk_record_tables(id, sentences, subwords, bounds, structure, clauses, None, term, trace)
+        self.chunk_record_tables(id, sentences, subwords, bounds, structure, clauses, None, term, trace, false)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -379,6 +380,7 @@ impl Chunker {
         tables: Option<&Tables>,
         term: impl Fn(Range<usize>) -> T,
         mut trace: Option<&mut Vec<Option<DecisionMargin>>>,
+        fill: bool,
     ) -> Result<Chunks, Error> {
         let view = sentences.spans.view();
         if subwords.spans.view() != view || structure.is_some_and(|s| s.spans.view() != view) {
@@ -430,7 +432,7 @@ impl Chunker {
             over_budget: Vec::new(),
             prompt_overhead: b.overhead,
         };
-        let cx = RunCx { sentences, subwords, lengths: &lengths, bounds, limits: &limits, clauses, tables };
+        let cx = RunCx { sentences, subwords, lengths: &lengths, bounds, limits: &limits, clauses, tables, fill };
         for run in runs {
             let term = term(run.clone());
             self.push_run_with_trace(id, &cx, run, structure.is_some(), term, &mut chunks, trace.as_deref_mut())?;
@@ -450,6 +452,8 @@ pub(crate) struct RunCx<'a> {
     pub limits: &'a [limits::Limit],
     pub clauses: Option<&'a ClauseCuts>,
     pub tables: Option<&'a Tables>,
+    /// Fill and cut each run (`optimizer::fill`) instead of optimizing it.
+    pub fill: bool,
 }
 
 /// A run's atoms under the hard limits, as `push_run` cuts them.

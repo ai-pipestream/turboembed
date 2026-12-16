@@ -58,7 +58,9 @@ impl Chunker {
         let cut: Vec<i32> = at[1..].iter().map(|&(e, _)| bounds.cost[e - 1]).collect();
         let sizes = |i: usize, j: usize| lengths.run(at[i].0, at[j].0);
         let terms = |i: usize, j: usize| term(at[i].0, at[j].0);
-        let solved = if trace.is_some() {
+        let solved = if cx.fill {
+            optimizer::fill(&cut, sizes, b, terms)
+        } else if trace.is_some() {
             optimizer::solve::<true>(&cut, sizes, b, terms)
         } else {
             optimizer::solve::<false>(&cut, sizes, b, terms)
