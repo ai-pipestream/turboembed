@@ -901,6 +901,16 @@ In what a release holds:
   folder instead, read again on each request, for writing lessons. The
   kserve-lite build refuses the server's flag and variable by name
   (docs/demo.md, The Learn area) (#4494).
+- `Capabilities` lists what the machine holds:
+  `CapabilitiesResponse.devices` (field 8, `DetectedDevice`) is every
+  device the runtime found, loaded on or not, with its backend, ordinal,
+  kind, name, benchmark label, vendor and memory, and
+  `CapabilitiesResponse.backends` (field 9, `BackendStatus`) says for
+  each backend whether it is linked into this binary, how many devices
+  it lists, and why its probe failed when it lists none. The first
+  `Capabilities` call now creates the runtime when no load has, so a
+  server with no model answers the list. Both builds
+  (docs/grpc-analysis.md, Devices found) (#4473).
 
 ### Changed
 
