@@ -116,28 +116,6 @@ pub(in crate::lang) fn b_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::After)
 }
 
-/// The lexeme after the cue word at `at`, past a hyphen when one follows
-/// it and past any invisible separator lexemes (U+200B, U+2060, U+FEFF),
-/// which join a negation to its relation word like the hyphen does. The
-/// rule's item takes only a hyphen glued to the cue word or a separator;
-/// the word after a hyphen must be glued to it too, so `later- than` is
-/// no cue.
-pub(super) fn past_cue_hyphen(c: &Ctx<'_>, at: usize) -> Option<usize> {
-    let mut i = at + 1;
-    while c
-        .lexed
-        .lexemes
-        .get(i)
-        .is_some_and(|l| crate::engine::lexer::invisible_separator(c.text, l.start, l.end, l.kind))
-    {
-        i += 1;
-    }
-    if !c.is_punct(i, '-') {
-        return Some(i);
-    }
-    c.lexeme(i + 1).glued.then_some(i + 1)
-}
-
 /// `no later than 3pm`, `no-later-than 3pm`, `no later-than 3pm`.
 pub(super) fn b_no_later_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     past_cue_hyphen(c, past_cue_hyphen(c, c.start)?)?;
