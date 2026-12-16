@@ -12329,7 +12329,7 @@ function unmet(need, served2, forwarded, down2 = NO_ANSWER) {
     const listing = served2.profiles.filter((p) => p.steps.includes(name));
     if (listing.length && !listing.some((p) => !lacking(p, served2).length)) {
       const [first] = listing;
-      return `The step ${name} runs in the profile ${first.name}, which needs ${lacking(first, served2).map(model).join(" and ")}, and none is loaded. ${LOAD}`;
+      return `This operation needs the profile ${first.name}, and that profile's models are not loaded: it needs ${lacking(first, served2).map(model).join(" and ")}. It needs the step ${name}. ${LOAD}`;
     }
     return "";
   }
