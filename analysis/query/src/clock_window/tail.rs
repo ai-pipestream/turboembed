@@ -156,7 +156,15 @@ pub(crate) fn finish_head(
     if days < 4 {
         return None;
     }
-    let reach = i - k;
-    *lo = super::extend_day_range_head(text, starts, ends, extend_clock_head(text, starts, ends, k));
+    // A spelled 31 widens the head past the first walk, so the move word
+    // before it (`en por lo menos treinta y uno días`) is kept here, as
+    // the no-spelled case keeps the one the first walk found.
+    let mut head = k;
+    let token = |at: usize| token_at(text, starts, ends, at);
+    if crate::move_head::move_word_before_head(token, head, i) {
+        head -= 1;
+    }
+    let reach = i - head;
+    *lo = super::extend_day_range_head(text, starts, ends, extend_clock_head(text, starts, ends, head));
     Some(reach)
 }

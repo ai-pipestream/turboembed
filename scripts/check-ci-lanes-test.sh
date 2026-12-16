@@ -289,7 +289,161 @@ fi
 
 # The shortcuts job carries a GitHub CLI fallback for merge-group runners
 # without gh: without the step the next step fails with
-# `gh: command not found`. The download stays pinned to one archive,
+# `gh: command not found`. Words alone cannot pin it: a commented digest
+# check, or a guard that lost its exit, keeps every word and still passes
+# a reader. So the lane test runs the step's own script with stub tools,
+# and pins what a run cannot show: the step's condition, its place before
+# the step that spends the token, and that the job itself carries no env.
+shortcuts_body=$(job_body shortcuts)
+gh_step=$(printf '%s\n' "$shortcuts_body" | awk '/Provide the GitHub CLI on runners without it/ {step=1} step && /^      - / && !/Provide the GitHub CLI/ {exit} step')
+if [[ -z "$gh_step" ]]; then
+  echo "shortcuts has no GitHub CLI fallback step" >&2
+  exit 1
+fi
+if printf '%s\n' "$shortcuts_body" | grep -Fx '    env:' >/dev/null; then
+  echo "the shortcuts job must have no env of its own: the token stays on the step that spends it" >&2
+  exit 1
+fi
+gh_if=$(printf '%s\n' "$gh_step" | awk '/^        if: / {sub(/^        if: /, ""); print; exit}')
+if [[ "$gh_if" != "github.event_name == 'merge_group'" ]]; then
+  echo "the GitHub CLI fallback step must run for merge groups only; its condition is: $gh_if" >&2
+  exit 1
+fi
+gh_at=$(printf '%s\n' "$shortcuts_body" | grep -nF 'Provide the GitHub CLI on runners without it' | cut -d: -f1 || true)
+decide_at=$(printf '%s\n' "$shortcuts_body" | grep -nF 'scripts/ci-shortcuts.sh' | cut -d: -f1 || true)
+if [[ -z "$gh_at" || -z "$decide_at" || "$gh_at" -gt "$decide_at" ]]; then
+  echo "the GitHub CLI fallback step must come before the step that runs scripts/ci-shortcuts.sh" >&2
+  exit 1
+fi
+gh_body=$(printf '%s\n' "$gh_step" | awk '/^        run: \|/ {body=1; next} body && /^ *#/ {next} body && /^          / {sub(/^          /, ""); print; next} body && /^$/ {print; next} body {exit}')
+if [[ -z "$gh_body" ]]; then
+  echo "the GitHub CLI fallback step has no runnable body" >&2
+  exit 1
+fi
+gh_probe=$(mktemp -d)
+trap 'rm -rf "$gh_probe"' EXIT
+printf '%s\n' "$gh_body" > "$gh_probe/step.sh"
+# A tool room without gh: the step must bring the CLI itself. Each case
+# gets symlinks to the runner's own tools, stubs for uname and curl, and
+# (the third case only) a gh to find. Nothing here reaches the network:
+# the only download the step knows is the curl stub.
+gh_tools() {
+  local bin=$1 tool real
+  mkdir -p "$bin"
+  for tool in bash mktemp mkdir rm tar gzip sha256sum; do
+    real=$(command -v "$tool") || { echo "the lane test needs $tool on its runner" >&2; exit 1; }
+    ln -s "$real" "$bin/$tool"
+  done
+}
+gh_run() { # <case dir>: run the step with scratch dirs, print its exit code
+  local dir=$1 code=0
+  (export PATH="$dir/bin" RUNNER_TEMP="$dir/temp" GITHUB_PATH="$dir/path" CALL_LOG="$dir/calls"
+   mkdir -p "$RUNNER_TEMP"
+   bash -e "$gh_probe/step.sh" >"$dir/stdout" 2>"$dir/stderr") || code=$?
+  echo "$code"
+}
+gh_stub_uname() { # <bin dir> <arch>: uname answers -m only, and fails anything else
+  cat > "$1/uname" <<EOF
+#!/usr/bin/env bash
+if [[ "\${1:-}" == "-m" ]]; then echo "$2"; else echo "unexpected uname call: \$*" >&2; exit 1; fi
+EOF
+  chmod +x "$1/uname"
+}
+gh_stub_recorder() { # <bin dir>: curl records its call and fetches nothing
+  cat > "$1/curl" <<'EOF'
+#!/usr/bin/env bash
+echo "curl $*" >> "$CALL_LOG"
+EOF
+  chmod +x "$1/curl"
+}
+# Case one: a foreign architecture stops before the download.
+arch_case=$gh_probe/arch
+gh_tools "$arch_case/bin"
+gh_stub_uname "$arch_case/bin" aarch64
+gh_stub_recorder "$arch_case/bin"
+if [[ $(gh_run "$arch_case") != 1 ]]; then
+  echo "the fallback must exit 1 on aarch64; its stderr was:" >&2
+  cat "$arch_case/stderr" >&2
+  exit 1
+fi
+if ! grep -F 'aarch64' "$arch_case/stderr" >/dev/null; then
+  echo "the fallback must name the runner architecture on aarch64" >&2
+  exit 1
+fi
+if [[ -s "$arch_case/calls" ]]; then
+  echo "the fallback must not download on aarch64" >&2
+  exit 1
+fi
+if [[ -s "$arch_case/path" ]]; then
+  echo "a stopped fallback must not reach the path" >&2
+  exit 1
+fi
+# Case two: bytes outside the digest are refused before they reach the
+# path. The stub serves a working archive with the wrong content, so only
+# the digest stands between the download and the path. The stub must run
+# to the end: without that check a step that never downloads would pass
+# the refusal.
+digest_case=$gh_probe/digest
+gh_tools "$digest_case/bin"
+gh_stub_uname "$digest_case/bin" x86_64
+cat > "$digest_case/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+echo "curl $*" >> "$CALL_LOG"
+out=""
+prev=""
+for arg in "$@"; do
+  if [[ "$prev" == "-o" ]]; then out="$arg"; fi
+  prev="$arg"
+done
+[[ -n "$out" ]] || exit 1
+stage=$(mktemp -d)
+top=${out##*/}
+top=${top%.tar.gz}
+mkdir -p "$stage/$top/bin"
+echo "stub bytes, not the pinned archive" > "$stage/$top/bin/gh"
+tar -czf "$out" -C "$stage" "$top"
+rm -rf "$stage"
+echo "wrote $out" >> "$CALL_LOG"
+EOF
+chmod +x "$digest_case/bin/curl"
+if [[ $(gh_run "$digest_case") == 0 ]]; then
+  echo "the fallback must refuse bytes outside its digest" >&2
+  exit 1
+fi
+if [[ $(grep -c . "$digest_case/calls" 2>/dev/null || true) != 2 ]]; then
+  echo "the digest run never finished its download" >&2
+  exit 1
+fi
+if [[ -s "$digest_case/path" ]]; then
+  echo "refused bytes must not reach the path" >&2
+  exit 1
+fi
+# Case three: a present gh needs no download and no directory.
+present_case=$gh_probe/present
+gh_tools "$present_case/bin"
+gh_stub_uname "$present_case/bin" x86_64
+gh_stub_recorder "$present_case/bin"
+cat > "$present_case/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+chmod +x "$present_case/bin/gh"
+if [[ $(gh_run "$present_case") != 0 ]]; then
+  echo "the fallback must exit 0 when gh is present; its stderr was:" >&2
+  cat "$present_case/stderr" >&2
+  exit 1
+fi
+if [[ -s "$present_case/calls" ]]; then
+  echo "the fallback must not download when gh is present" >&2
+  exit 1
+fi
+if [[ -n "$(ls -A "$present_case/temp")" ]]; then
+  echo "the fallback must make no directory when gh is present" >&2
+  exit 1
+fi
+echo "3 GitHub CLI fallback cases passed"
+
+# The same step read as text: the download stays pinned to one archive,
 # checked by its digest, with no env so no token rides the download, and
 # guarded to the pinned architecture.
 fallback=$(job_body shortcuts | awk '/Provide the GitHub CLI on runners without it/ {step=1} step && /^      - / && !/Provide the GitHub CLI/ {exit} step')
