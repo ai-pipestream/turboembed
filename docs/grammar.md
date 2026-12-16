@@ -679,12 +679,14 @@ where they choose a reading:
   de` as `después de` does: `3 days from christmas` and `3 días a partir
   de navidad` are December 28.
 - A holiday weekend (`labor day weekend`, `the weekend of labor day`,
-  `fin de semana de navidad`, `paasweekend`, `het weekend van pasen`)
-  resolves to the weekend joined to that holiday (Saturday through a
-  Monday holiday, or the Saturday and Sunday of the holiday's week
-  widened to include it), never the reference date's own weekend. In
-  queries, a weekend named by a day the grammar does not know as a
-  holiday is refused.
+  `fin de semana de navidad`, `het weekend van pasen`) resolves to the
+  weekend joined to that holiday (Saturday through a Monday holiday, or
+  the Saturday and Sunday of the holiday's week widened to include it),
+  never the reference date's own weekend. A Dutch compound such as
+  `paasweekend` is not read. In a query with the English or Spanish
+  profile, a weekend named with `day` or `día` that the grammar does
+  not know as a holiday (`presidents day weekend`, `fin de semana del
+  día de la madre`) leaves no weekend filter.
 - `every other Friday` and `every second Thursday` are sets with the
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
