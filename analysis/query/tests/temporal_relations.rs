@@ -83,7 +83,7 @@ fn english_relations_at_a_clock_time() {
 #[test]
 fn spanish_relations() {
     use QueryComparisonOp::{Gt, Gte, Lt};
-    use Relation::{After, Before, Since};
+    use Relation::{After, Before, Since, Until};
     check(&[
         ("antes de las 3 de la tarde", Lt, None, THREE_PM, Before),
         ("después de las 3 de la tarde", Gt, THREE_PM, None, After),
@@ -95,7 +95,8 @@ fn spanish_relations() {
         ("después de 2016", Gte, local("2017-01-01T00:00"), None, After),
         ("despues de 2016", Gte, local("2017-01-01T00:00"), None, After),
         ("desde 2016", Gte, local("2016-01-01T00:00"), None, Since),
-        ("hasta 2016", Lt, None, local("2016-01-01T00:00"), Before),
+        // `hasta` a year takes in the year, as a range ending at it does.
+        ("hasta 2016", Lt, None, local("2017-01-01T00:00"), Until),
         ("no antes de las 3 de la tarde", Gte, THREE_PM, None, Since),
     ]);
 }

@@ -67,12 +67,8 @@ fn digit_a_is_the_ordinal_never_a_clock() {
             )],
             "".to_owned(),
         ),
-        (
-            "1a de julio",
-            vec![("1a de julio".to_owned(), Range, day("2027-07-01").0, day("2027-07-01").1)],
-            "".to_owned(),
-        ),
-        ("5a de mayo", vec![("5a de mayo".to_owned(), Range, day("2027-05-05").0, day("2027-05-05").1)], "".to_owned()),
+        ("1a de julio", vec![("julio".to_owned(), Range, julio.0, julio.1)], "1a".to_owned()),
+        ("5a de mayo", vec![("mayo".to_owned(), Range, mayo.0, mayo.1)], "5a".to_owned()),
     ] {
         let (got, free_got) = read(&es, query);
         if got != filters || free_got != free {
@@ -104,20 +100,27 @@ fn dotted_ordinal_abbreviation_reads_like_the_plain_form() {
     use QueryComparisonOp::Range;
     let es = analyzer("es");
     let first = day("2027-07-01");
+    let julio = (Some(local("2026-07-01T00:00")), Some(local("2026-08-01T00:00")));
     let mut misses = Vec::new();
     for (query, surface) in [
         ("1.º de julio", "1.º de julio"),
         ("el 1.º de julio", "1.º de julio"),
-        ("1.ª de julio", "1.ª de julio"),
         ("1º de julio", "1º de julio"),
         ("1o de julio", "1o de julio"),
-        ("1ª de julio", "1ª de julio"),
-        ("1ra de julio", "1ra de julio"),
     ] {
         let (got, free) = read(&es, query);
         let want = vec![(surface.to_owned(), Range, first.0, first.1)];
         if got != want || !free.is_empty() {
             misses.push(format!("{query}: got ({got:?}, {free:?}), want ({want:?}, \"\")"));
+        }
+    }
+    // Feminine ordinals name no day: dotted and plain forms alike read the
+    // month alone and leave the ordinal in free text.
+    for (query, free_want) in [("1.ª de julio", "1 ª"), ("1ª de julio", "1ª"), ("1ra de julio", "1ra")] {
+        let (got, free) = read(&es, query);
+        let want = vec![("julio".to_owned(), Range, julio.0, julio.1)];
+        if got != want || free != free_want {
+            misses.push(format!("{query}: got ({got:?}, {free:?}), want ({want:?}, {free_want:?})"));
         }
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
@@ -243,7 +246,7 @@ fn bare_half_names_the_next_one_like_a_bare_quarter() {
             vec![("el primer trimestre del año".to_owned(), Range, q1.0, q1.1)],
             "".to_owned(),
         ),
-        ("primer trimestre", vec![], "primer trimestre".to_owned()),
+        ("primer trimestre", vec![("primer trimestre".to_owned(), Range, q1.0, q1.1)], "".to_owned()),
     ] {
         let (got, free_got) = read(&es, query);
         if got != filters || free_got != free {
@@ -254,8 +257,7 @@ fn bare_half_names_the_next_one_like_a_bare_quarter() {
 }
 
 /// A quarter before `de` or `del` with no year after it is part of what
-/// follows, never a period. The article forms pin the `de` guard itself:
-/// without an article the quarter is already refused.
+/// follows, never a period, with or without an article.
 #[test]
 fn quarter_before_de_with_no_year_stays_unread() {
     let es = analyzer("es");

@@ -267,16 +267,15 @@ pub(super) fn b_nth_part_the_year(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     nth_part(c, &v[0], &v[1], year, false)
 }
 
-/// `segundo semestre`, and `el primer trimestre` of no year said. A
-/// quarter needs its article, and before `de` or `del` it is part of what
+/// `segundo semestre` and `primer trimestre` of no year said, with or
+/// without the article. Before `de` or `del` a quarter is part of what
 /// follows, which longer rules read. A bare half names the next one, as
 /// a bare quarter does.
 pub(super) fn b_nth_part_alone(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if term(&v[1]).0 == words::unit(words::MONTH_U, 3) {
-        let article = c.before().is_some_and(|b| matches!(c.word(b), "el" | "del" | "al"));
-        if !article || c.after().is_some_and(|a| matches!(c.word(a), "de" | "del")) {
-            return None;
-        }
+    let quarter = term(&v[1]).0 == words::unit(words::MONTH_U, 3);
+    let continues = c.after().is_some_and(|a| matches!(c.word(a), "de" | "del"));
+    if quarter && continues {
+        return None;
     }
     nth_part(c, &v[0], &v[1], YearRef::Any, true)
 }
@@ -385,6 +384,16 @@ pub(super) fn b_season_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// first of something else.
 pub(super) fn b_dom_ordinal(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (c.lexeme(c.start).kind == Kind::Numeral).then(|| en::b_dom_ordinal(v, c))?
+}
+
+/// A day of the month said with an ordinal: `primero`, `1º`. An ordinal
+/// that heads a period unit is never the day (`el 1º trimestre`), and a
+/// feminine ordinal is an ellipsis (`la primera [semana] de julio`), never
+/// the day either. Every Spanish ordinal carries its gender on its last
+/// word, folded: feminine ends in `a` (`primera`, `1ª`), masculine in `o`,
+/// `os` or `er` (`primero`, `primer`, `1º`).
+pub(super) fn b_mday_ordinal(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    (!heads_es_period(c) && !c.word(c.end - 1).ends_with('a')).then(|| en::b_mday_ordinal(v, c))?
 }
 
 pub(super) fn hol(c: &Ctx<'_>, i: i64) -> Option<Value> {
