@@ -93,6 +93,11 @@ fn hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     }) {
         return None;
     }
+    // A count that starts with a half is no count of hundredths: `5
+    // euros y media docena` is 5 euros and half a dozen, not 5.06.
+    if ((ctx.start + 1)..ctx.end).any(|i| matches!(ctx.word(i), "medio" | "media")) {
+        return None;
+    }
     quantity(q.value().checked_add(n.shift(-2)?)?, q.unit())
 }
 fn amount_scale(v: &[Value], _: &Ctx<'_>) -> Option<Value> {

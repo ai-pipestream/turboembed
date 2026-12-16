@@ -219,6 +219,20 @@ fn neighbouring_forms_are_unchanged() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// A half that opens another unit's count is no hundredths of the money:
+/// `5 euros y media docena` is 5 euros and half a dozen, not 5.06.
+#[test]
+fn a_half_before_another_units_count_is_no_hundredths() {
+    let eur = Currency::parse("EUR").unwrap();
+    let analyzer = analyzer("es");
+    for (query, free) in
+        [("5 euros y media docena", "media docena"), ("5 euros y media docena de huevos", "media docena huevos")]
+    {
+        let want = vec![("5 euros".to_owned(), QueryComparisonOp::Eq, Some(("5".to_owned(), eur, None)))];
+        assert_eq!(rows(&analyzer, query), (want, free.to_owned()), "{query}");
+    }
+}
+
 /// When `a`/`an` + time word is followed by a temporal reference (`ago`,
 /// `earlier`, `later`, `before`, `after`, `prior`, `hence`), the half
 /// stays with the temporal phrase instead of attaching to the money.
