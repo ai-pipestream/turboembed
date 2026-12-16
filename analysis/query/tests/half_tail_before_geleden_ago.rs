@@ -363,10 +363,12 @@ fn a_mismatched_tail_keeps_the_length_before_it() {
 /// a length with no `geleden` or `ago` after its half still reads as a
 /// duration or a quantity, a length on the line before `geleden` stays a
 /// length, and a clock half length still moves the reference time. A
-/// length with its half inside the duration before `geleden`, and a
-/// quantity with a half before another relation, are unchanged too, as
-/// is a duration that already holds the half before `ago` and a clock
-/// length whose tail stands before `geleden` or has no anchor.
+/// length with its half inside the duration before `geleden` is
+/// unchanged too, as is a duration that already holds the half before
+/// `ago` and a clock length whose tail stands before `geleden` or has no
+/// anchor. A half-tailed length that moves a day after another relation
+/// (`een maand en een half na vandaag`) is refused whole by the pass
+/// over refused lengths, so no quantity reads its first length back.
 #[test]
 fn neighbouring_forms_keep_their_filters() {
     use QueryComparisonOp::{Eq, Range};
@@ -387,11 +389,7 @@ fn neighbouring_forms_keep_their_filters() {
             ),
             ("1,5 week geleden", vec![length("1,5 week")], "geleden"),
             ("1 week and a half geleden", vec![length("1 week and a half")], "geleden"),
-            (
-                "een maand en een half na vandaag",
-                vec![("een maand (not temporal)".into(), Eq, None, None)],
-                "half vandaag",
-            ),
+            ("een maand en een half na vandaag", vec![], "maand half vandaag"),
             ("1 week en een half\ngeleden", vec![length("1 week")], "half geleden"),
             ("een week en een half", vec![length("een week en een half")], ""),
             (
