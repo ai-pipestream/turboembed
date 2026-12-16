@@ -72,6 +72,20 @@ export interface Recipe<In extends Message = Message, Out extends Message = Mess
   call(request: In, ctx: Context): Promise<Out>;
   /** Draws `answer` into `box`. */
   draw(box: HTMLElement, answer: Out, request: In, ctx: Context): void;
+  /** Where the workbench takes the block further, for a block a tab can take. */
+  tab?(settings: Settings, ctx: Context): Handover;
+}
+
+/**
+ * What a block hands to a tab of the workbench: the tab by its name in
+ * the address (`#embed`) and on its button, and the tab's own fields,
+ * by element id, with what the block holds now. The tab reads them as
+ * it reads what a visitor typed before a reload (keep.ts).
+ */
+export interface Handover {
+  tab: string;
+  label: string;
+  fields: Record<string, string>;
 }
 
 /** A recipe as the registry holds it, whatever its messages. */

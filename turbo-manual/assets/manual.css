@@ -552,6 +552,11 @@ body.manual {
     min-width: 0;
 }
 
+.turbo-open {
+    margin: 0.8rem 0 0;
+    font-size: 0.9rem;
+}
+
 .turbo-call summary,
 .turbo-example summary,
 .lesson-hardware summary {

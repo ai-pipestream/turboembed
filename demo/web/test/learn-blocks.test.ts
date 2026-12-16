@@ -230,3 +230,8 @@ test("one block that cannot be set up does not take the later blocks with it", a
   assert.deepEqual(up, ["a", "d"]);
   assert.deepEqual(down, ["b: its figure threw", "c: a string"]);
 });
+
+test("the embed block hands its texts to the Embed tab, one per line as the tab takes them", () => {
+  const to = RUNS.embed.tab?.(settingsOf(attributes, { text: ["mine", "and this"] }), context());
+  assert.deepEqual(to, { tab: "embed", label: "Embed", fields: { "embed-texts": "mine\nand this" } });
+});

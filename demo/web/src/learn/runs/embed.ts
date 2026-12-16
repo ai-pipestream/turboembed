@@ -44,6 +44,8 @@ export const embed = recipe<ModelInferRequest, ModelInferResponse>({
     });
   },
   call: (request, ctx) => ctx.clients.inference.modelInfer(request, { signal: ctx.signal }),
+  // The Embed tab takes texts one per line, and compares models side by side.
+  tab: (settings) => ({ tab: "embed", label: "Embed", fields: { "embed-texts": settings.all("text").join("\n") } }),
   draw(box, answer, request, ctx) {
     const decoder = new TextDecoder();
     const texts = (request.inputs[0]?.contents?.bytesContents ?? []).map((b) => decoder.decode(b));

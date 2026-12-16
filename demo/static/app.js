@@ -12430,6 +12430,8 @@ var embed2 = recipe({
     });
   },
   call: (request, ctx) => ctx.clients.inference.modelInfer(request, { signal: ctx.signal }),
+  // The Embed tab takes texts one per line, and compares models side by side.
+  tab: (settings) => ({ tab: "embed", label: "Embed", fields: { "embed-texts": settings.all("text").join("\n") } }),
   draw(box6, answer3, request, ctx) {
     const decoder = new TextDecoder();
     const texts2 = (request.inputs[0]?.contents?.bytesContents ?? []).map((b) => decoder.decode(b));
@@ -12658,7 +12660,17 @@ function mount(block, recipe2, page2) {
     }
   });
   const off2 = why.length ? el("p", { class: "turbo-off", text: `Off: ${why[0]}` }) : null;
-  const live = el("div", { class: "turbo-live" }, boxes, el("div", { class: "turbo-controls" }, picks, run4, stop6, status3), off2, answer3, call);
+  let onward = null;
+  const home = document.querySelector("a.manual-workbench")?.getAttribute("href");
+  const to2 = why.length || !home ? void 0 : recipe2.tab?.(settings(), context(never));
+  if (to2) {
+    const link2 = el("a", { href: `${home}#${to2.tab}`, title: `Opens the workbench's ${to2.label} tab with what this block holds, in place of what the tab held.`, text: `Open in the ${to2.label} tab` });
+    link2.addEventListener("click", () => {
+      for (const [id, value] of Object.entries(recipe2.tab?.(settings(), context(never)).fields ?? {})) remember(id, value);
+    });
+    onward = el("p", { class: "turbo-open" }, link2);
+  }
+  const live = el("div", { class: "turbo-live" }, boxes, el("div", { class: "turbo-controls" }, picks, run4, stop6, status3), off2, answer3, call, onward);
   block.querySelector(".turbo-live")?.remove();
   const fallback = block.querySelector(".turbo-fallback");
   if (fallback) fallback.after(live);
