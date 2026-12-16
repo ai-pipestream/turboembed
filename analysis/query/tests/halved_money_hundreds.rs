@@ -124,6 +124,9 @@ fn a_half_after_a_hundred_has_no_reading() {
         // The end of a longer count is no count of its own.
         ("en", "three hundred and 5 dollars and a half", "three hundred 5 dollars half"),
         ("en", "1 2000 dollars and a half", "1 2000 dollars half"),
+        // A hyphen gap after a hundred refuses like a link word.
+        ("en", "three hundred - 5 dollars and a half", "three hundred 5 dollars half"),
+        ("en", "hundred-5 dollars and a half", "hundred 5 dollars half"),
     ] {
         let got = rows(language, query);
         let want = (Vec::new(), free.to_owned());
@@ -149,6 +152,7 @@ fn neighbouring_forms_are_unchanged() {
         ("es", "treinta y cinco euros y medio por hora", "35.5", "EUR", Some("h")),
         ("nl", "drie euro en een half per uur", "3.5", "EUR", Some("h")),
         ("nl", "tweehonderdvijftig en een half euro", "250.5", "EUR", None),
+        ("en", "- 5 dollars and a half per hour", "-5.5", "USD", Some("h")),
     ] {
         let want = whole(query, amount, code, per);
         let got = rows(language, query);
@@ -181,6 +185,7 @@ fn a_count_of_its_own_before_the_money_keeps_the_rate() {
         ("en", "5 and 3 dollars and a half per hour", "3 dollars and a half per hour", "3.5", "USD", "5"),
         ("en", "between 5 and 10 dollars and a half per hour", "10 dollars and a half per hour", "10.5", "USD", "5"),
         ("en", "2 - 3 dollars and a half per hour", "3 dollars and a half per hour", "3.5", "USD", "2"),
+        ("en", "5-3 dollars and a half per hour", "3 dollars and a half per hour", "3.5", "USD", "5"),
         ("es", "5 y 3 euros y medio por hora", "3 euros y medio por hora", "3.5", "EUR", "5"),
         ("nl", "5 en 3 euro en een half per uur", "3 euro en een half per uur", "3.5", "EUR", "5"),
         // The decimal twins.
