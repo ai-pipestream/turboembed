@@ -29,6 +29,15 @@ const ALLOW_HEADERS: &str = "content-type, connect-protocol-version, connect-tim
 /// an upload's status (upload.rs).
 const EXPOSE_HEADERS: &str = "turbo-code, turbo-field, grpc-status, grpc-message";
 
+/// Whether `token` can travel in a header: one or more visible ASCII
+/// characters.
+pub fn check_token(token: &str) -> Result<(), String> {
+    if token.is_empty() || !token.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err("the token must be one or more visible ASCII characters".into());
+    }
+    Ok(())
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Gate {
     token: Option<String>,
@@ -40,10 +49,8 @@ pub(crate) struct Gate {
 
 impl Gate {
     pub(crate) fn new(token: Option<String>, origins: &[String], secure: bool) -> Result<Gate, String> {
-        if let Some(t) = &token
-            && (t.is_empty() || !t.bytes().all(|b| b.is_ascii_graphic()))
-        {
-            return Err("the token must be one or more visible ASCII characters".into());
+        if let Some(t) = &token {
+            check_token(t)?;
         }
         let origins = origins.iter().map(|o| origin(o)).collect::<Result<_, _>>()?;
         Ok(Gate { token, origins, secure, loopback: false })

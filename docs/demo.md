@@ -394,8 +394,8 @@ the client's key automatically.
 
 SIGTERM and SIGINT (Ctrl-C) stop the demo: it closes the listener and
 ends every open stream there with an `unavailable` end-of-stream
-envelope, message `the demo is stopping`, so a `WatchCollection` a page
-holds open does not hold the stop. Calls in flight get 5 s to finish;
+envelope, message `the page's listener is stopping`, so a
+`WatchCollection` a page holds open does not hold the stop. Calls in flight get 5 s to finish;
 one still open then (a request whose body never arrives, say) is cut,
 and the demo logs `calls still open after 5 s were cut`. Library callers
 get the same from `Demo::stop`, and choose the wait with

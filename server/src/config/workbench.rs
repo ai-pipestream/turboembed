@@ -83,7 +83,12 @@ mod on {
                 "--workbench-manual-dir" => &mut self.manual_dir,
                 _ => return Ok(false),
             };
-            once(flag, value()?, slot)?;
+            let v = value()?;
+            // White space only is no value, not the option left off.
+            if v.trim().is_empty() {
+                return Err(format!("{flag} needs a value"));
+            }
+            once(flag, v, slot)?;
             Ok(true)
         }
 
@@ -96,21 +101,33 @@ mod on {
             env: &impl Fn(&str) -> Option<String>,
             tls: Option<&TlsConfig>,
         ) -> Result<Option<Workbench>, String> {
-            let or = |slot: Option<String>, k: &str| slot.or_else(|| env(k).filter(|v| !v.trim().is_empty()));
-            let listen = or(self.listen, ENV_WORKBENCH_LISTEN);
+            // An empty variable is unset, as everywhere in the server; one
+            // of white space only is refused, as a build without the
+            // workbench refuses it.
+            let or = |slot: Option<String>, k: &str| -> Result<Option<String>, String> {
+                match (slot, env(k)) {
+                    (Some(v), _) => Ok(Some(v)),
+                    (None, Some(v)) if v.is_empty() => Ok(None),
+                    (None, Some(v)) if v.trim().is_empty() => {
+                        Err(format!("{k} is set to white space only: unset it or give a value"))
+                    }
+                    (None, v) => Ok(v),
+                }
+            };
+            let listen = or(self.listen, ENV_WORKBENCH_LISTEN)?;
             let mut allow = self.allow;
             if allow.is_empty()
-                && let Some(v) = env(ENV_WORKBENCH_ALLOW)
+                && let Some(v) = or(None, ENV_WORKBENCH_ALLOW)?
             {
                 allow.extend(v.split(',').map(str::trim).filter(|m| !m.is_empty()).map(String::from));
             }
-            let token_file = or(self.token_file, ENV_WORKBENCH_TOKEN_FILE);
-            let token = or(None, ENV_WORKBENCH_TOKEN);
-            let user = or(self.user, ENV_WORKBENCH_USER);
-            let (ca, cert) = (or(self.ca, ENV_WORKBENCH_SERVER_TLS_CA), or(self.cert, ENV_WORKBENCH_SERVER_TLS_CERT));
+            let token_file = or(self.token_file, ENV_WORKBENCH_TOKEN_FILE)?;
+            let token = or(None, ENV_WORKBENCH_TOKEN)?;
+            let user = or(self.user, ENV_WORKBENCH_USER)?;
+            let (ca, cert) = (or(self.ca, ENV_WORKBENCH_SERVER_TLS_CA)?, or(self.cert, ENV_WORKBENCH_SERVER_TLS_CERT)?);
             let (key, name) =
-                (or(self.key, ENV_WORKBENCH_SERVER_TLS_KEY), or(self.name, ENV_WORKBENCH_SERVER_TLS_NAME));
-            let manual_dir = or(self.manual_dir, ENV_WORKBENCH_MANUAL_DIR);
+                (or(self.key, ENV_WORKBENCH_SERVER_TLS_KEY)?, or(self.name, ENV_WORKBENCH_SERVER_TLS_NAME)?);
+            let manual_dir = or(self.manual_dir, ENV_WORKBENCH_MANUAL_DIR)?;
             let Some(listen) = listen else {
                 let given = [
                     !allow.is_empty(),
@@ -129,9 +146,20 @@ mod on {
             };
             let listen = listen.parse().map_err(|_| refused("--workbench-listen", &listen, "ADDR:PORT"))?;
             let allow = Allow::with(&allow).map_err(|e| e.replacen("--allow", "--workbench-allow", 1))?;
+            // Checked here, so a token the page could not send is refused
+            // by where it came from.
             let token = match token_file {
-                Some(file) => Some(read_token_file("--workbench-token-file", &file)?),
-                None => token.map(|t| t.trim().to_owned()),
+                Some(file) => {
+                    let token = read_token_file("--workbench-token-file", &file)?;
+                    turbo_web::gate::check_token(&token).map_err(|e| format!("--workbench-token-file: {e}"))?;
+                    Some(token)
+                }
+                None => token
+                    .map(|t| {
+                        let t = t.trim().to_owned();
+                        turbo_web::gate::check_token(&t).map(|()| t).map_err(|e| format!("{ENV_WORKBENCH_TOKEN}: {e}"))
+                    })
+                    .transpose()?,
             };
             if let Some(u) = &user {
                 turbo_web::user::check(u).map_err(|e| e.replacen("--user", "--workbench-user", 1))?;
@@ -283,6 +311,40 @@ mod tests {
         assert_eq!(w.user.as_deref(), Some("bob"));
         let e = parse("--workbench-listen 127.0.0.1:0 --workbench-user a\u{7}b", &[]).unwrap_err();
         assert!(e.starts_with("--workbench-user ") && e.ends_with("not a user name"), "{e}");
+    }
+
+    /// White space only is no value: it is refused by the flag's or the
+    /// variable's name, as every other build refuses it, and never read
+    /// as the option being off.
+    #[test]
+    fn a_value_of_white_space_only_is_refused_by_name() {
+        let args = |extra: &[&str]| {
+            let all = BASE.split_whitespace().chain(extra.iter().copied()).map(String::from);
+            Args::parse_with(all, |_: &str| None).unwrap_err()
+        };
+        assert_eq!(args(&["--workbench-listen", "  "]), "--workbench-listen needs a value");
+        for flag in &FLAGS[1..] {
+            let e = args(&["--workbench-listen", "127.0.0.1:0", flag, " \t"]);
+            assert!(e.starts_with(&format!("{flag} needs a ")), "{e}");
+        }
+        for k in [ENV_WORKBENCH_LISTEN, ENV_WORKBENCH_ALLOW, ENV_WORKBENCH_TOKEN, ENV_WORKBENCH_USER] {
+            let listen = if k == ENV_WORKBENCH_LISTEN { "" } else { "--workbench-listen 127.0.0.1:0" };
+            let e = parse(listen, &[(k, "   ")]).unwrap_err();
+            assert_eq!(e, format!("{k} is set to white space only: unset it or give a value"));
+        }
+    }
+
+    /// A token the page could not send is refused where it was given.
+    #[test]
+    fn a_token_that_cannot_be_sent_names_where_it_came_from() {
+        let on = "--workbench-listen 127.0.0.1:0";
+        let e = parse(on, &[(ENV_WORKBENCH_TOKEN, "two words")]).unwrap_err();
+        assert_eq!(e, format!("{ENV_WORKBENCH_TOKEN}: the token must be one or more visible ASCII characters"));
+        let file = std::env::temp_dir().join(format!("turbo-workbench-bad-token-{}", std::process::id()));
+        std::fs::write(&file, "two words\n").unwrap();
+        let e = parse(&format!("{on} --workbench-token-file {}", file.display()), &[]).unwrap_err();
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(e, "--workbench-token-file: the token must be one or more visible ASCII characters");
     }
 
     #[test]
