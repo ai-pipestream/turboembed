@@ -365,4 +365,8 @@ fn a_half_keeps_the_sign_of_zero() {
     let query = "minus zero dollars and a half";
     let want = vec![(query.to_owned(), QueryComparisonOp::Eq, Some(("-0.5".to_owned(), usd())))];
     assert_eq!(rows(&analyzer("en"), query), (want, String::new()));
+    for (query, decimal) in [("minus 0 dollars and a half", "-0.5"), ("minus 5 dollars and a half", "-5.5")] {
+        let want = vec![(query.to_owned(), QueryComparisonOp::Eq, Some((decimal.to_owned(), usd())))];
+        assert_eq!(rows(&analyzer("en"), query), (want, String::new()), "{query}");
+    }
 }

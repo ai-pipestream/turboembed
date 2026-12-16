@@ -91,6 +91,30 @@ fn decimal(twin: &str) -> String {
     twin.split(' ').next().unwrap().to_owned()
 }
 
+/// A written sign word before the count signs the halved rate, as it
+/// signs the decimal twin.
+#[test]
+fn a_written_sign_before_a_halved_money_amount_reads_as_its_decimal_twin() {
+    let usd = Currency::parse("USD").unwrap();
+    let analyzer = analyzer("en");
+    let mut failures = Vec::new();
+    for (query, twin, decimal) in [
+        ("minus 5 dollars and a half per hour", "minus 5.5 dollars per hour", "-5.5"),
+        ("negative 5 dollars and a half per hour", "negative 5.5 dollars per hour", "-5.5"),
+        ("Minus 5 dollars and a half per hour", "minus 5.5 dollars per hour", "-5.5"),
+        ("negative 0 dollars and a half per hour", "negative 0.5 dollars per hour", "-0.5"),
+    ] {
+        let money = Some((decimal.to_owned(), usd, Some("h".to_owned())));
+        let want = (vec![(true, QueryComparisonOp::Eq, money)], String::new());
+        let got = shape(query, rows(&analyzer, query));
+        let twin_got = shape(twin, rows(&analyzer, twin));
+        if got != want || twin_got != want {
+            failures.push(format!("en {query:?}: got {got:?}; twin {twin:?} got {twin_got:?}; want {want:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// In `es` and `nl` the rate words after the half stay free text, as
 /// they do after the decimal twin.
 #[test]

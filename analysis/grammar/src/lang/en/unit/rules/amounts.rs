@@ -2,7 +2,7 @@ use super::*;
 
 use crate::engine::Grammar;
 use crate::lang::en::unit::ENGLISH_UNITS;
-use crate::lang::en::{DOZEN, ENGLISH};
+use crate::lang::en::{DOZEN, ENGLISH, NEG_WORD};
 
 // Quantities.
 
@@ -68,7 +68,13 @@ pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let and = if ctx.word(ctx.end - 2) == "and" { ctx.end - 2 } else { ctx.end - 3 };
     let count = and.checked_sub(2).filter(|&c| c >= ctx.start)?;
     let digits = ctx.lexeme(count).kind == Kind::Numeral && ctx.raw(count).bytes().all(|b| b.is_ascii_digit());
-    let signed = (ctx.start..count).all(|i| ctx.lexeme(i).kind == Kind::Punct);
+    let punct_sign = (ctx.start..count).all(|i| ctx.lexeme(i).kind == Kind::Punct);
+    // A written sign word right before the count signs the money too:
+    // `minus 5 dollars and a half` is -5.5, as its twin is.
+    let neg_word = ctx.start + 1 == count
+        && ctx.lexeme(ctx.start).kind == Kind::Word
+        && ENGLISH.lexicon().lookup(ctx.word(ctx.start)).iter().any(|e| e.dim == NEG_WORD);
+    let signed = punct_sign || neg_word;
     let paragraph_break = (count..ctx.end - 1).any(|i| {
         crate::engine::paragraph_break_in(&ctx.text[ctx.lexeme(i).end as usize..ctx.lexeme(i + 1).start as usize])
     });
@@ -98,6 +104,7 @@ pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     }
     // Dec normalizes -0 to zero. The written sign still applies to the half.
     let negative = major.value().is_negative()
+        || neg_word
         || (major.value().is_zero() && (ctx.start..count).any(|i| matches!(ctx.raw(i), "-" | "\u{2212}")));
     let half = Dec::from_i64(if negative { -5 } else { 5 }).shift(-1)?;
     quantity(major.value().checked_add(half)?, major.unit())
