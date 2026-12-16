@@ -197,6 +197,12 @@ pub(in crate::lang) fn counted_move(
     if !point.shift.is_zero() || !(day || matches!(point.time, TimeOfDay::Clock(_))) {
         return None;
     }
+    // Clock units from a day followed by a part of it (`3 to 5 hours from
+    // tomorrow morning`) do not start at its 00:00, as one such move does
+    // not (`3 hours after tomorrow morning`).
+    if day && unit_of(unit)?.0.is_clock() && super::modifiers::part_of_day_follows(c) {
+        return None;
+    }
     counted(c, lower, upper, unit, point, back)
 }
 
