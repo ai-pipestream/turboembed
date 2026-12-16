@@ -142,10 +142,20 @@ fn a_sub_second_length_starting_now_builds_no_range() {
             let (got, _) = rows(&analyzer, query);
             assert!(got.iter().all(|(_, op, _, _)| *op != QueryComparisonOp::Range), "{language} {query:?}: {got:?}",);
         }
-        let (got, _) = rows(&analyzer, "for 0.5 seconds from now");
-        assert!(
-            got.iter().all(|(surface, _, _, _)| surface != "for 0.5 seconds from now"),
-            "{language} for 0.5 seconds from now: {got:?}",
-        );
+    }
+}
+
+/// A leading `for` before a sub-second length from `now` keeps the
+/// fallback reading: the length spans its one grain from the instant
+/// (`0.5 seconds` contains ...200.5) and `for` stays free in `es`.
+#[test]
+fn a_leading_for_before_a_sub_second_length_from_now_keeps_the_fallback_range() {
+    let now = local("2026-07-14T00:00");
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        let (got, free) = rows(&analyzer, "for 0.5 seconds from now");
+        let want = vec![("0.5 seconds from now".to_owned(), QueryComparisonOp::Range, Some(now), Some(now + 1))];
+        let want_free = if language == "es" { "for" } else { "" };
+        assert_eq!((got, free), (want, want_free.to_owned()), "{language}");
     }
 }
