@@ -269,6 +269,11 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- `turbo-kserve` serves GLiREL relation packages (`glirel.json`) on CPU
+  and GPU devices for `turbo:zero-shot-relations`, beside GLiNER2, warms
+  them on a config reload (`glirel_warm`), and adds `--catalog-user USER`
+  (`TURBO_KSERVE_CATALOG_USER`) naming the start user whose catalog
+  acceptances govern startup loads (#3861).
 - `turbo-kserve` reloads its `--config` file on SIGHUP and on the new
   admin `AnalysisService.ReloadConfig` call: a model the file adds,
   changes or re-points (a bundle link aimed at a new directory) is loaded
@@ -881,9 +886,25 @@ In what a release holds:
   margin between them. `Chunker::fill_and_cut` is the library call. The
   comment on `SearchChunkRow.cut_margin` now says it holds the chunk's
   cost, not a margin (docs/grpc-inspect.md) (#4492).
+- `AnalyzeDocumentProgressive` step `turbo-tagger:xpos` (requirement
+  `head.xpos`) runs a bundle's second tag head, the one on layer
+  `turboembed:xpos` that holds a language's own tag set (the Penn tags
+  of the English syntax bundle), and writes its tags as the `xpos`
+  instance of `turbo:pos`, each `PosTagAnnotation.tagset` naming the
+  head. The default instance stays the universal head's.
+  `BundleCapabilities.head_steps` lists the step, last, for a bundle
+  with such a head, and `turbo-tagger:heads` and `annotate-v1` run it.
+  `FormatDocument` `conllu` writes the instance to column 5, which it
+  left `_` before. No message or field changes (docs/grpc-analysis.md,
+  Language-specific tags) (#4503).
 
 ### Changed
 
+- With `--catalog-dir`, startup `--model bundle=`, `--config` and
+  `--bundle-dir` loads are now licence gated as `LoadBundle` and a model
+  named by id are: a bundle whose licence needs acceptance loads only
+  when the start user (`--catalog-user`, else `$USER`) accepted it, or
+  under `--accept-terms`. Before, only `LoadBundle` checked (#3861).
 - `turbo-bundle import` writes tied weights once: an alias of a
   `pytorch_model.bin` (single or sharded) over the storage of another
   key, such as a masked-LM decoder tied to the word embeddings, is left
@@ -1255,6 +1276,14 @@ gRPC client generated from main before it must be regenerated
   `turbo-doccat:maxent`, `turbo-doccat:maxent-spans`, `turbo-doccat:dl`,
   `turbo-doccat:dl-spans` and `turbo-depparse:parser` (#1780).
   **Regenerate: no**: the ids are values, and old ones still read.
+
+- `turbo-client`'s `tls` feature no longer compiles the `ring` rustls
+  provider into tonic. It is the TLS and mTLS API only. A consumer that
+  enabled `tls` now also enables `tls-aws-lc` or `tls-ring`, or installs
+  a rustls process default; without one, a TLS endpoint returns
+  `InvalidArgument` naming the missing provider. A provider feature set
+  on tonic or rustls by another crate is not seen by the client, so such
+  a build installs a process default (#4460). **Regenerate: no.**
 
 ### Not in this release yet
 

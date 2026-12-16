@@ -120,7 +120,7 @@ pub(super) fn gliner(
 #[cfg(feature = "full")]
 pub(super) fn relations(
     served: &Served,
-    model: &turbo_relation::Gliner2Relations,
+    model: &crate::state::RelationPackage,
     version: &str,
 ) -> crate::api::Result<ModelMetadataResponse> {
     let identity = model.model();
