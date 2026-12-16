@@ -338,6 +338,7 @@ fn a_week_of_a_holiday_is_no_holiday_weekend() {
             }
         }
     }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
 /// An article between `de` and the holiday leaves the weekend the
