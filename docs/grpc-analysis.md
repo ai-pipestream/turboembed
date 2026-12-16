@@ -833,15 +833,21 @@ advertised on `BundleCapabilities.vocabulary` (field 10). Any load,
 vocabulary resolution, or session creation
 failure returns its mapped gRPC status code with `turbo-code` and
 `turbo-field` trailing metadata (docs/kserve.md, Errors).
-On a server started with a catalog (docs/grpc-catalog.md), a bundle whose
-`model.license` is in a class that needs acceptance (docs/zoo.md, licence
-classes) loads only for a user who accepted it in the catalog's
+On a server started with a catalog (docs/grpc-catalog.md), a bundle with
+a part whose licence is in a class that needs acceptance (docs/zoo.md,
+licence classes) loads only for a user who accepted it in the catalog's
 acceptance file: `user` (field 12) names that user, and a load without
 one, or for a user who has not accepted, refuses with
 `TURBO_E_INVALID_STATE` (`FAILED_PRECONDITION`) naming the terms to read.
+The parts are the model (`model.license`) and the data each head was
+trained on (`head_provenance[].spdx`): a head trained on share-alike data
+over a permissive encoder needs the acceptance, as its zoo entry does.
+A head whose `license_class` needs acceptance while `head_provenance`
+names no such licence for it is refused by name, since there are no terms
+a user could have accepted.
 A `LicenseRef-RestrictedPublic` bundle names no host, so any of the user's
-acceptances under that licence counts. A permissive bundle, or one on a
-server without a catalog, needs no user.
+acceptances under that licence counts. A bundle whose parts are all
+permissive, or one on a server without a catalog, needs no user.
 Even with the flag they take a plaintext, unauthenticated gRPC port into
 trust, the same trust every request already carries; put the port behind
 what a deployment uses for that (docs/grpc.md, Starting it).

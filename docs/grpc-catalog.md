@@ -219,9 +219,10 @@ read-only. An empty `user` lists nothing. Acceptances made with
 listed alike.
 
 The analysis service's `LoadBundle` reads the same file on a server
-started with a catalog: a bundle whose `model.license` needs acceptance
-loads only for the request's `user` (field 12) when that user accepted
-it (docs/grpc-analysis.md, Capabilities).
+started with a catalog: a bundle whose `model.license`, or the licence
+of the data one of its heads was trained on, needs acceptance loads only
+for the request's `user` (field 12) when that user accepted it
+(docs/grpc-analysis.md, Capabilities).
 
 ## Installing
 

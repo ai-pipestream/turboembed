@@ -1144,6 +1144,13 @@ In what a release holds:
   `FORMAT_SAFETENSORS` with `manifest.json` among its files) by its zoo
   id; it was refused as not an encoder bundle, although the workbench
   installs and loads it (docs/kserve.md, #4457, #4461).
+- `AnalysisService/LoadBundle` on a server with a catalog asks for the
+  loading user's acceptance of the licence each head was trained under
+  (`head_provenance[].spdx`), not only of `model.license`: a bundle of
+  heads trained on share-alike data over a permissive encoder loaded
+  from a path with no acceptance on record. A head whose `license_class`
+  needs acceptance and that names no such licence is refused by name
+  (docs/grpc-analysis.md, #4478).
 
 ### Breaking
 
