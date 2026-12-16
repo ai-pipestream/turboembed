@@ -175,7 +175,8 @@ no recipe; it serves zoo bundles by id.
 Before anything is read or fetched, on every start, the model's
 licences and terms are checked as docs/licences.md and docs/zoo.md say,
 against the catalog's acceptance file (the zoo home's
-`acceptances.json`, or the `--catalog-data` directory's) for the user
+`acceptances.json`, or the `--catalog-data` directory's) for
+`--catalog-user` (`TURBO_KSERVE_CATALOG_USER`), or when omitted for the user
 `$USER`, else `$USERNAME`, names. A permissive model needs nothing. A
 model whose licence, training data or recipe notice (`notice_terms`)
 needs acceptance is refused, naming each missing text, unless that user
@@ -185,7 +186,9 @@ accepted it before: with `turbo-zoo accept`, the catalog's
 `turbo-bundle --accept-terms` does, for an operator who has read the
 terms; it has no variable, so an inherited environment never accepts
 terms for anyone. A notice with no address to record is admitted only by
-`--accept-terms`, on each start. A refused licence is never fetched, and
+`--accept-terms`, on each start. A config reload that adds a model by id
+is checked the same way with `--accept-terms` off: it records nothing
+and admits no such notice. A refused licence is never fetched, and
 a revoked acceptance refuses the next start, cached files or not.
 
 Any failure stops the server before it listens. A second start of the
@@ -227,12 +230,12 @@ ready until it is unloaded (`UnloadBundle`, admin-gated), a config
 reload drops it, the server starts draining, or the server stops. A
 reload that replaces it keeps it ready: the new load is swapped in only
 once it is made and warmed, and `ModelMetadata` then names its revision
-(docs/grpc.md, Reloading the config file). A GLiNER or GLiNER2 package is ready once loaded; its version is
+(docs/grpc.md, Reloading the config file). A GLiNER, GLiNER2 or GLiREL package is ready once loaded; its version is
 its package revision. `ModelMetadata` returns that revision, the encoder
 sequence limit, and placement matching `Capabilities`. Its tensor lists
 are empty because these packages run through `AnalyzeDocumentProgressive`.
 For GLiNER, request `turbo:gliner` with `model` and `open_span` entity
-labels to receive entity spans and extraction decisions. For GLiNER2,
+labels to receive entity spans and extraction decisions. For GLiNER2 or GLiREL,
 request `turbo:zero-shot-relations` with `relation_model`, `relations`
 labels, and an entity-producing step to receive labeled relation edges
 with scores.
@@ -261,10 +264,10 @@ listener settings. The build must enable the server's `tls` feature.
 | Field | Value |
 |---|---|
 | `name` | The model name. |
-| `versions` | One entry, the package revision for GLiNER and GLiNER2, or `turbo_model_info.revision` for other bundles. |
+| `versions` | One entry, the package revision for GLiNER, GLiNER2 and GLiREL, or `turbo_model_info.revision` for other bundles. |
 | `platform` | Empty. The protocol's platform names are a fixed list of other frameworks' formats, and the header reports no artifact format. |
-| `inputs` | Empty for GLiNER and GLiNER2. For embedding models, `texts` BYTES `[-1]`; `ids` INT32 `[-1, -1]`; `mask` INT32 `[-1, -1]`; `types` INT32 `[-1, -1]`; `int8_ranges` FP32 `[2, -1]`. A request uses `texts` alone, or `ids` and `mask` with `types` optional, with `int8_ranges` beside either (Inference). |
-| `outputs` | Empty for GLiNER and GLiNER2. For embedding models, `vectors` FP32 `[-1, -1]`, `vectors_int8` INT8 `[-1, -1]` and `vectors_ubinary` UINT8 `[-1, -1]`. The second extent is `dim`, or the request's `output_dim`: one of `model_info.output_dims` (for packed bits, its bytes). A request's `quantization` makes `vectors` INT8 or UINT8 instead; metadata names one datatype per tensor, so it lists the default. A request names any of the three to get them from one run (Output). |
+| `inputs` | Empty for GLiNER, GLiNER2 and GLiREL. For embedding models, `texts` BYTES `[-1]`; `ids` INT32 `[-1, -1]`; `mask` INT32 `[-1, -1]`; `types` INT32 `[-1, -1]`; `int8_ranges` FP32 `[2, -1]`. A request uses `texts` alone, or `ids` and `mask` with `types` optional, with `int8_ranges` beside either (Inference). |
+| `outputs` | Empty for GLiNER, GLiNER2 and GLiREL. For embedding models, `vectors` FP32 `[-1, -1]`, `vectors_int8` INT8 `[-1, -1]` and `vectors_ubinary` UINT8 `[-1, -1]`. The second extent is `dim`, or the request's `output_dim`: one of `model_info.output_dims` (for packed bits, its bytes). A request's `quantization` makes `vectors` INT8 or UINT8 instead; metadata names one datatype per tensor, so it lists the default. A request names any of the three to get them from one run (Output). |
 | `properties` | Below. |
 
 The properties are the header's facts about the model on its device,
@@ -282,27 +285,28 @@ decimal.
 | `session_info.<field>` | `turbo_session_get_info` of the model's first session (all are made alike): `max_batch`, `max_seq`, `precision`, `compute_dtype`. |
 | `device_info.<field>` | `turbo_runtime_device_info` of the model's device: `kind`, `ordinal`, `unified_memory`, `memory_total`, `arch`, `name`, `vendor`, `backend`, `runtime_version`, `driver_version`. |
 | `capability.<field>` | `turbo_runtime_capability` for the model's device, `turbo_model_info.task` and the sessions' `precision`: `status`, `dtype`, `options_honored`, `cosine_floor`, `speed_ratio`, `benchmark`, `reason`. |
-| `execution.<field>`, `execution.parts.<stage>` | GLiNER and GLiNER2 packages: `backend`, `kind`, `ordinal`, `device_name`, `precision`, `compute_dtype`, and per-stage `encoder`, `recurrent`, and `heads` placement (`<backend>:<ordinal>`). |
+| `execution.<field>`, `execution.parts.<stage>` | GLiNER, GLiNER2 and GLiREL packages: `backend`, `kind`, `ordinal`, `device_name`, `precision`, `compute_dtype`, and per-stage `encoder`, `recurrent`, and `heads` placement (`<backend>:<ordinal>`). |
 
-A GLiNER or GLiNER2 package reports fewer keys, since `ModelInfer`
+A GLiNER, GLiNER2 or GLiREL package reports fewer keys, since `ModelInfer`
 does not serve it: `model_info.task`, `model_id`, `revision`,
 `manifest_sha256` and `max_seq`; the four `session_info` keys;
 `device_info.backend`, `kind`, `ordinal` and `name`; and the
 `execution` keys. It reports no `capability` or `tokenizer_info` key and
 no other `model_info` or `device_info` field, and all of its keys are
 fixed when the package loads. Its `model_info.task` is `TASK_OPEN_SPAN`
-for GLiNER and `TASK_RELATION` for GLiNER2, the names `Capabilities`
+for GLiNER and `TASK_RELATION` for GLiNER2 and GLiREL, the names `Capabilities`
 gives these tasks; the header has no constant for either.
 `model_info.max_seq` reports the package's own limit,
 `session_info.max_seq` reports the core encoder session's sequence limit
 or the native CPU encoder's limit. `session_info.max_batch` reports the
 rows a GLiNER core encoder session takes in one run, which is the
-configuration's `max_batch` and 1 when that is 0; it is 1 for GLiNER2 and
-for the native CPU encoder.
+configuration's `max_batch` and 1 when that is 0; it is 1 for GLiNER2, GLiREL
+and the native CPU encoder.
 `model_info.manifest_sha256` carries the package identity digest.
 For GLiNER with a core bundle it combines the package manifest and core
 bundle manifest digests. For GLiNER2 it is the SHA-256 of the
-checkpoint's `model.safetensors`. The enum values under `execution`
+checkpoint's `model.safetensors`, and for GLiREL it is `glirel.json`'s
+checkpoint `sha256`. The enum values under `execution`
 are the `BundleExecution` names
 (`DEVICE_BACKEND_CUDA`, `DEVICE_KIND_GPU`, `PRECISION_MODEL`,
 `DTYPE_F32`), while `device_info.backend` and `device_info.kind` keep
