@@ -394,14 +394,19 @@ pub fn picks_day(word: &str) -> bool {
 
 /// Whether the lexeme before the match counts or picks its `day`: a word
 /// of [`picks_day`], a numeral (`3 day before`) or a glued ordinal suffix
-/// (`2nd day before`).
+/// (`2nd day before`). A hyphen or an invisible separator between the word
+/// and `day` joins them (`any-day before christmas`), as in a compared
+/// head.
 pub(super) fn day_is_picked(c: &Ctx<'_>) -> bool {
-    c.before().is_some_and(|p| {
-        let lexeme = c.lexeme(p);
-        lexeme.kind == Kind::Numeral
-            || picks_day(c.word(p))
-            || (lexeme.glued && ENGLISH.lexicon().lookup(c.word(p)).iter().any(|e| e.dim == ORD_SUFFIX))
-    })
+    let Some(mut p) = c.before() else { return false };
+    while matches!(c.punct(p), Some('-' | '\u{200b}' | '\u{2060}' | '\u{feff}')) {
+        let Some(q) = p.checked_sub(1) else { return false };
+        p = q;
+    }
+    let lexeme = c.lexeme(p);
+    lexeme.kind == Kind::Numeral
+        || picks_day(c.word(p))
+        || (lexeme.glued && ENGLISH.lexicon().lookup(c.word(p)).iter().any(|e| e.dim == ORD_SUFFIX))
 }
 
 /// `day before christmas`, `day after labor day`: the day next to a day,

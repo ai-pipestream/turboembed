@@ -211,3 +211,41 @@ fn a_picked_day_next_to_a_relative_day_or_after_an_ordinal_is_no_single_day() {
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
+
+/// A hyphen or an invisible separator between a picking word and `day`
+/// joins them: `any-day before christmas` is any day until christmas,
+/// not the one day before it.
+#[test]
+fn a_picked_day_glued_to_its_word_is_no_single_day() {
+    use QueryComparisonOp::Gte;
+    let (yesterday, christmas) = (day("2026-07-13"), day("2026-12-25"));
+    let bound = |surface: &str, op, start, end| (surface.to_owned(), op, start, end);
+    let rows: Vec<(&str, Vec<Row>)> = vec![
+        ("any-day before christmas", vec![bound("before christmas", Lt, None, christmas)]),
+        ("any-day after christmas", vec![bound("after christmas", Gte, day("2026-12-26"), None)]),
+        ("single-day before christmas", vec![bound("before christmas", Lt, None, christmas)]),
+        ("single-day after christmas", vec![bound("after christmas", Gte, day("2026-12-26"), None)]),
+        ("every-day before christmas", vec![bound("before christmas", Lt, None, christmas)]),
+        ("every-day after christmas", vec![bound("after christmas", Gte, day("2026-12-26"), None)]),
+        ("last-day before christmas", vec![bound("before christmas", Lt, None, christmas)]),
+        ("last-day after christmas", vec![bound("after christmas", Gte, day("2026-12-26"), None)]),
+        ("second-day before christmas", vec![bound("before christmas", Lt, None, christmas)]),
+        ("second-day after christmas", vec![bound("after christmas", Gte, day("2026-12-26"), None)]),
+        ("2nd-day before christmas", vec![bound("before christmas", Lt, None, christmas)]),
+        ("2nd-day after christmas", vec![bound("after christmas", Gte, day("2026-12-26"), None)]),
+        ("any-day before yesterday", vec![bound("before yesterday", Lt, None, yesterday)]),
+        ("any\u{200b}day before christmas", vec![bound("before christmas", Lt, None, christmas)]),
+        ("any - day before christmas", vec![bound("before christmas", Lt, None, christmas)]),
+    ];
+    let mut misses = Vec::new();
+    for lang in ["en", "es", "nl"] {
+        let analyzer = analyzer(lang);
+        for (query, want) in &rows {
+            let got = temporal(&analyzer, query);
+            if &got != want {
+                misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
