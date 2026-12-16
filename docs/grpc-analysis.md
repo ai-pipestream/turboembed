@@ -253,6 +253,7 @@ for the layer it writes, and `Capabilities` lists a bundle's steps under
 | `turbo-tagger:sentences` | `HEAD_SENTENCE_BOUNDARY`, layer `sentences` | `Sentences` | `head.sentences` |
 | `turbo-tagger:words` | `HEAD_TOKEN_SPLIT`, layer `words` | `Words` (`turbo:words`) | `head.words` |
 | `turbo-tagger:coref` | `HEAD_COREF_RANKER`, layer `coref` | `Groups<Entities>` and `Edges<Entities, Entities>` instance `coref` | `head.coref` |
+| `turbo-tagger:xpos` | `HEAD_TOKEN_TAGGER`, `SCHEME_TAGS`, layer `xpos` | `PosTags` instance `xpos` | `head.xpos` |
 
 Each layer is the one the `turbo-tagger` crate's annotator writes
 (`MultiTask`, `SentenceTagger`, `WordTagger`, `SpanTagger`,
@@ -262,11 +263,29 @@ UTF-8 bytes, UTF-16 code units and code points through the view's
 offset table; a split word is a byte subspan of its token when the
 pieces tile it, or an explicit form over the token otherwise.
 
+#### Language-specific tags
+
+`turbo-tagger:pos` writes the universal tags (UPOS) of the head on layer
+`turboembed:pos`. A bundle may carry a second tag head for the language's
+own tag set on layer `turboembed:xpos`, as the English syntax bundle
+carries the Penn Treebank tags (`VBD` against `VBN`, `NNS` against
+`NNPS`). `turbo-tagger:xpos` runs that head and writes its tags as the
+`xpos` instance of `PosTags`: a layer of its own in the answer
+(`TypedLayer.id` `turbo:pos`, `instance` `xpos`), each
+`PosTagAnnotation.tagset` naming the head. The default instance stays
+the universal head's, bit for bit what it is without the step, and
+every step that reads part-of-speech tags reads the default instance.
+`FormatDocument` `conllu` writes the instance to column 5 (`XPOS`),
+beside the universal tags in column 4, and leaves the column `_`
+without it. The step decodes from the request's one encoder read, so
+it adds no forward (`server/tests/progressive_heads_xpos.rs`).
+
 #### Selection
 
 A step resolves to one head of the bundle by kind, label scheme and
-layer: tags for part of speech and morphology, BIO or BILOU for
-entities. `step@head` (`turbo-tagger:pos@upos`) selects a head by name.
+layer: tags for part of speech, language-specific tags and morphology,
+BIO or BILOU for entities. `step@head` (`turbo-tagger:pos@upos`) selects
+a head by name.
 `head_steps` lists a step when the bundle has at least one head it takes.
 The refusals are named in the message:
 
@@ -775,7 +794,7 @@ request, per loaded bundle:
 | `context_limit` | The session's row ceiling, specials included: the longest token row a run accepts, and the largest `max_tokens` a text request may name. A longer row is `TURBO_E_CAPACITY` naming `max_seq`. The default embedding text-row budget can exceed this ceiling. |
 | `batch_limit` | Rows per run; a larger batch is `TURBO_E_CAPACITY` naming `max_batch`. |
 | `schema` | The limits an extraction schema may carry, the schema-extract crate's `Limits` (`max_entity_types`, `max_classification_tasks`, `max_labels_per_task`, `max_structures`, `max_fields_per_structure`, `max_text_bytes`, `max_prompt_subwords`, `max_words`); unset until the server loads a bundle whose task reads a schema. |
-| `head_steps` | The `AnalyzeDocumentProgressive` head steps the bundle's heads serve (`turbo-tagger:pos`, `turbo-tagger:morphology`, `turbo-tagger:entities`, `turbo-tagger:dependencies`, `turbo-tagger:lemmas`, `turbo-tagger:spans`, `turbo-tagger:relations`, `turbo-tagger:sentences`, `turbo-tagger:words`, `turbo-tagger:coref`), in that order; empty for a bundle without heads. |
+| `head_steps` | The `AnalyzeDocumentProgressive` head steps the bundle's heads serve (`turbo-tagger:pos`, `turbo-tagger:morphology`, `turbo-tagger:entities`, `turbo-tagger:dependencies`, `turbo-tagger:lemmas`, `turbo-tagger:spans`, `turbo-tagger:relations`, `turbo-tagger:sentences`, `turbo-tagger:words`, `turbo-tagger:coref`, `turbo-tagger:xpos`), in that order; empty for a bundle without heads. |
 | `vocabulary` | Optional stored `stopwords` and `glossary` `VocabularyArtifactRef` bindings bound to the bundle at `LoadBundle`. |
 | `execution` | Typed `BundleExecution` (`backend`, `kind`, `device_name`, `ordinal`, `compute_dtype`, `precision`, and `parts` as `ExecutionParts`). Session-backed bundles report runtime and session values. GLiNER, GLiNER2 and GLiREL packages read placement back from the opened encoder session (or CPU fallback when no core bundle is present) and fill `parts` with `encoder`, `recurrent`, and `heads` (`DeviceName`). |
 | `truncate_limit` | `TASK_EMBED` only: the default token budget of one embedding text row (vectors and vector codes), specials and any prompt prefix included, used when the request names no `max_tokens`. It is the bundle's own length, not the session's: `static_embedding.max_length` for a static model (512 for the potion models, whose `context_limit` is 8192), else `embed.max_seq`. A longer text is cut to it under `TRUNCATE_MODEL`, `TRUNCATE_RIGHT` or `TRUNCATE_LEFT`, and is `TURBO_E_CAPACITY` naming `max_tokens` under `TRUNCATE_NONE`. A request's own `max_tokens` replaces the budget, up to `context_limit`. A row of this budget still over `context_limit`, on a fixed-shape artifact or a server started with a smaller `max_seq`, is `TURBO_E_CAPACITY`, not cut again. Sparse terms, token vectors, and multires vectors use `context_limit` as the default window budget. A value of 0 for `truncate_limit` means the embedding text-row budget does not apply to that task. |

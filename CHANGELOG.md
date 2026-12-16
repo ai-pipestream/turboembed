@@ -896,6 +896,27 @@ In what a release holds:
   bridge moved from the `turbo-kserve-demo` crate to the new library
   crate `turbo-web`; `turbo-kserve-demo` is unchanged for its users
   (docs/demo.md, In the server) (#4470).
+- `Capabilities` lists what the machine holds:
+  `CapabilitiesResponse.devices` (field 8, `DetectedDevice`) is every
+  device the runtime found, loaded on or not, with its backend, ordinal,
+  kind, name, benchmark label, vendor and memory, and
+  `CapabilitiesResponse.backends` (field 9, `BackendStatus`) says for
+  each backend whether it is linked into this binary, how many devices
+  it lists, and what its probes failed with, whether or not it lists a
+  device. The first `Capabilities` call now creates the runtime when
+  no load has, so a server with no model answers the list. Both builds
+  (docs/grpc-analysis.md, Devices found) (#4473).
+- `AnalyzeDocumentProgressive` step `turbo-tagger:xpos` (requirement
+  `head.xpos`) runs a bundle's second tag head, the one on layer
+  `turboembed:xpos` that holds a language's own tag set (the Penn tags
+  of the English syntax bundle), and writes its tags as the `xpos`
+  instance of `turbo:pos`, each `PosTagAnnotation.tagset` naming the
+  head. The default instance stays the universal head's.
+  `BundleCapabilities.head_steps` lists the step, last, for a bundle
+  with such a head, and `turbo-tagger:heads` and `annotate-v1` run it.
+  `FormatDocument` `conllu` writes the instance to column 5, which it
+  left `_` before. No message or field changes (docs/grpc-analysis.md,
+  Language-specific tags) (#4503).
 - The Learn area: the workbench listener (`turbo-kserve
   --workbench-listen` and `turbo-kserve-demo`) serves the manual's
   lessons as pages under `/learn/`, rendered on the server and read
@@ -935,16 +956,6 @@ In what a release holds:
   the model the reader has set. A program refuses a setting its block
   does not have, and `turbo-manual check` refuses a run block with no
   program (docs/manual.md, A run block's program) (#4507).
-- `Capabilities` lists what the machine holds:
-  `CapabilitiesResponse.devices` (field 8, `DetectedDevice`) is every
-  device the runtime found, loaded on or not, with its backend, ordinal,
-  kind, name, benchmark label, vendor and memory, and
-  `CapabilitiesResponse.backends` (field 9, `BackendStatus`) says for
-  each backend whether it is linked into this binary, how many devices
-  it lists, and what its probes failed with, whether or not it lists a
-  device. The first `Capabilities` call now creates the runtime when
-  no load has, so a server with no model answers the list. Both builds
-  (docs/grpc-analysis.md, Devices found) (#4473).
 
 ### Changed
 
