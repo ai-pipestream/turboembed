@@ -29,7 +29,7 @@ pub enum NeedKind {
     Profile,
     /// A task some served bundle answers, such as `embed`.
     Task,
-    /// An analysis step, such as `turbo:chunks`.
+    /// An analysis step, such as `turbo:chunker`.
     Step,
     /// A method that changes the server, which the listener must forward.
     Write,

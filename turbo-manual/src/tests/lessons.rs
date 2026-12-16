@@ -16,7 +16,7 @@ fn header_refused(text: &str, line: u32, words: &str) {
 
 #[test]
 fn the_header_is_read() {
-    let text = "---\ntitle: Chunking as an exact optimization\nsummary: Why the cuts are exact.\ntime: 15 min\nneeds: profile default-v1, task embed, step turbo:chunks, write IndexDocuments\n---\n\n# Chunking as an exact optimization\n";
+    let text = "---\ntitle: Chunking as an exact optimization\nsummary: Why the cuts are exact.\ntime: 15 min\nneeds: profile default-v1, task embed, step turbo:chunker, write IndexDocuments\n---\n\n# Chunking as an exact optimization\n";
     let lesson = render("chunking/exact-cuts.md", text, &registry(), &Options::default()).unwrap();
     assert_eq!(
         (lesson.slug.as_str(), lesson.title.as_str()),
@@ -29,7 +29,7 @@ fn the_header_is_read() {
         [
             (NeedKind::Profile, "default-v1"),
             (NeedKind::Task, "embed"),
-            (NeedKind::Step, "turbo:chunks"),
+            (NeedKind::Step, "turbo:chunker"),
             (NeedKind::Write, "IndexDocuments")
         ]
     );

@@ -17,8 +17,10 @@
 //! `static` or `type`, or a proto `message`, `enum`, `service` or `rpc`.
 //! A name inside another item is written with its owner, as
 //! `Chunker::new` or `AnalysisService.Capabilities`. `impl:Chunker` and
-//! `mod:name` name an `impl` block and a module. The quote may start at
-//! the item's doc comment or at its declaration.
+//! `mod:name` name an `impl` block and a module. A method of a trait's
+//! `impl` is owned by the type, so `impl Default for Costs` holds
+//! `Costs::default`. The quote may start at the item's doc comment or at
+//! its declaration.
 
 use crate::scan::{Lang, Token, tokens};
 
@@ -91,9 +93,14 @@ fn name<'a>(tokens: &[Token<'a>], t: usize, lang: Lang) -> Option<&'a str> {
     let keyword = tokens[t].text;
     if keyword != "impl" || lang == Lang::Proto {
         let next = tokens.get(t + 1).filter(|next| next.word)?;
-        // `const fn` and `unsafe impl` are named by the keyword after.
-        return (!RUST_ITEMS.contains(&next.text) && !MODIFIERS.contains(&next.text) || lang == Lang::Proto)
-            .then_some(next.text);
+        return match (keyword, next.text) {
+            _ if lang == Lang::Proto => Some(next.text),
+            // `const fn` and `const unsafe fn` are named at their `fn`.
+            ("const", "fn" | "unsafe" | "async" | "extern") => None,
+            ("static", "mut") => tokens.get(t + 2).filter(|name| name.word).map(|name| name.text),
+            // Any other word is the name, `default` and `union` included.
+            _ => Some(next.text),
+        };
     }
     let mut angle = 0usize;
     let mut name = None;

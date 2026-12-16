@@ -93,6 +93,47 @@ fn an_owner_picks_among_items_of_one_name() {
     assert!(bare("fn:Chunker").is_empty());
 }
 
+const NAMED_LIKE_MODIFIERS: &str = r#"pub struct Costs {
+    cut: u32,
+}
+
+impl Default for Costs {
+    fn default() -> Self {
+        Costs { cut: 1 }
+    }
+}
+
+impl Costs {
+    pub const fn unsafe_cut(&self) -> u32 {
+        self.cut
+    }
+
+    pub const unsafe fn raw(&self) -> u32 {
+        self.cut
+    }
+}
+
+static mut COUNT: u32 = 0;
+pub const default_cost: u32 = 1;
+"#;
+
+/// Names that are also words Rust reads specially before an item:
+/// `default`, a trait method every `impl Default` has, and `static mut`.
+#[test]
+fn an_item_named_like_a_modifier_is_found() {
+    let text = NAMED_LIKE_MODIFIERS;
+    let bare = |wanted| find(text, Lang::Rust, wanted).into_iter().map(|item| item.bare).collect::<Vec<String>>();
+    assert_eq!(bare("Costs::default"), ["fn default() -> Self {\n    Costs { cut: 1 }\n}"]);
+    assert_eq!(bare("default").len(), 1);
+    assert_eq!(bare("Costs::unsafe_cut").len(), 1);
+    assert_eq!(bare("Costs::raw"), ["pub const unsafe fn raw(&self) -> u32 {\n    self.cut\n}"]);
+    assert_eq!(bare("COUNT"), ["static mut COUNT: u32 = 0;"]);
+    assert_eq!(bare("default_cost"), ["pub const default_cost: u32 = 1;"]);
+    // The words themselves name nothing.
+    assert!(bare("mut").is_empty() && bare("unsafe").is_empty() && bare("fn").is_empty());
+    verify(text, Lang::Rust, "Costs::default", "fn default() -> Self {\n").unwrap();
+}
+
 #[test]
 fn a_quote_is_the_item_or_its_first_lines() {
     let ok = |wanted: &str, quote: &str| verify(RUST, Lang::Rust, wanted, quote).unwrap();

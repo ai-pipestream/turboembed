@@ -72,7 +72,7 @@ A lesson opens with a block of `key: value` lines between two lines of
 |---|---|---|
 | `profile` | An analysis profile | `profile default-v1` |
 | `task` | A task some served bundle answers | `task embed` |
-| `step` | An analysis step | `step turbo:chunks` |
+| `step` | An analysis step, by the name a profile or a bundle's head steps list it under | `step turbo:chunker` |
 | `write` | A method that changes the server | `write IndexDocuments` |
 
 A lesson with unmet needs stays readable. Its page lists each need with
@@ -220,7 +220,7 @@ names what is quoted:
 | File | `item` names | Examples |
 |---|---|---|
 | `.rs` | a `fn`, `struct`, `enum`, `union`, `trait`, `const`, `static` or `type` | `segment_with_trace`, `Chunker` |
-| `.rs` | the same inside an `impl` or a `trait`, with its owner | `Chunker::new` |
+| `.rs` | the same inside an `impl` or a `trait`, with its owner. A method of `impl Default for Costs` is owned by `Costs` | `Chunker::new`, `Costs::default` |
 | `.rs` | an `impl` block or a module, by kind | `impl:Chunker`, `mod:optimizer` |
 | `.proto` | a `message`, `enum`, `service` or `rpc` | `CapabilitiesResponse` |
 | `.proto` | the same inside a message or a service, with its owner | `AnalysisService.Capabilities` |
@@ -302,6 +302,9 @@ block shows its fallback.
   pages are where the complete lists live.
 - Every figure has a `caption`: one sentence that says what it shows.
 - Quote real code as an excerpt, never as a paraphrase.
+- Run every call on a real model with its real weights, the kind a
+  reader would serve. The small bundles under `testdata/` exist for the
+  test suite: their numbers mean nothing, so no lesson uses them.
 - End with two or three things to try, and links to the reference pages
   under `docs/`.
 - Sample texts are in the public domain or ours. A lesson that needs a
