@@ -6,7 +6,7 @@
 use turbo_analysis_layers::{Modifier, Portion, Relation, TimeGrain};
 
 use crate::engine::{Ctx, Grammar, Item, Kind, Rule, node, opt_word, word};
-use crate::lang::en::{ENGLISH, ORD_SCALE, ORD_SUFFIX, ORD_TENS, ORD_WORD};
+use crate::lang::en::{ENGLISH, ORD_SCALE, ORD_SUFFIX, ORD_TENS, ORD_WORD, TENS};
 use crate::time::TimeValue;
 use crate::time::duration::{Duration, Unit};
 use crate::time::spec::{Clock, DateSpec, HolidayOrRel, Part, Point, Shown, TimeOfDay, YearRef};
@@ -16,8 +16,8 @@ use super::clock::{is_meal, part};
 use super::duration::duration_of;
 use super::lexicon::rel;
 use super::{
-    BARE, CLOCK, DATE, DAYWORD, DPOINT, DT, DTP, DUR, HOL, MODED, PART, PARTD, RELW, SHIFT_LENGTH, TONIGHT, WEEKDAY,
-    clock_of, date_of, emit, emit_point, plain, r, term, tval,
+    BARE, CLOCK, DATE, DAYWORD, DPOINT, DT, DTP, DUR, ENGLISH_TIMES, HOL, MODED, MONTH, PART, PARTD, RELW,
+    SHIFT_LENGTH, TONIGHT, WEEKDAY, clock_of, date_of, emit, emit_point, plain, r, term, tval,
 };
 
 /// A child's date when it names one day: `tomorrow`, `May 5`, `Friday`.
@@ -396,17 +396,35 @@ pub fn picks_day(word: &str) -> bool {
 /// of [`picks_day`], a numeral (`3 day before`) or a glued ordinal suffix
 /// (`2nd day before`). A hyphen or an invisible separator between the word
 /// and `day` joins them (`any-day before christmas`), as in a compared
-/// head.
+/// head. A hyphen after a day of the month is a range's instead (`december
+/// 10 - day before christmas`, `december tenth-day before christmas`):
+/// past one a numeral picks nothing, and an ordinal picks only when the
+/// hyphen is closed on both sides and no month stands before the ordinal
+/// (`december twenty-first-day before christmas` is a range too).
 pub(super) fn day_is_picked(c: &Ctx<'_>) -> bool {
     let Some(mut p) = c.before() else { return false };
-    while matches!(c.punct(p), Some('-' | '\u{200b}' | '\u{2060}' | '\u{feff}')) {
+    let (mut dashed, mut closed) = (false, true);
+    while let Some(sep) = c.punct(p).filter(|s| matches!(s, '-' | '\u{200b}' | '\u{2060}' | '\u{feff}')) {
+        if sep == '-' {
+            dashed = true;
+            closed &= c.lexeme(p).glued && c.lexeme(p + 1).glued;
+        }
         let Some(q) = p.checked_sub(1) else { return false };
         p = q;
     }
-    let lexeme = c.lexeme(p);
-    lexeme.kind == Kind::Numeral
-        || picks_day(c.word(p))
-        || (lexeme.glued && ENGLISH.lexicon().lookup(c.word(p)).iter().any(|e| e.dim == ORD_SUFFIX))
+    let (lexeme, known) =
+        (c.lexeme(p), |i: usize, dim| ENGLISH.lexicon().lookup(c.word(i)).iter().any(|e| e.dim == dim));
+    let suffix = lexeme.glued && known(p, ORD_SUFFIX);
+    let ordinal = suffix || [ORD_WORD, ORD_TENS, ORD_SCALE].into_iter().any(|dim| known(p, dim));
+    if lexeme.kind == Kind::Numeral || ordinal {
+        let mut m = p.checked_sub(1 + usize::from(suffix));
+        while let Some(i) = m.filter(|&i| c.is_punct(i, '-') || known(i, TENS)) {
+            m = i.checked_sub(1);
+        }
+        let of_month = m.is_some_and(|i| ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim == MONTH));
+        return !dashed || (ordinal && closed && !of_month);
+    }
+    picks_day(c.word(p))
 }
 
 /// `day before christmas`, `day after labor day`: the day next to a day,

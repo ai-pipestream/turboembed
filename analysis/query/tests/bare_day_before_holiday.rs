@@ -249,3 +249,49 @@ fn a_picked_day_glued_to_its_word_is_no_single_day() {
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
+
+/// A hyphen after a day of the month is a range's: the day next to the
+/// date ends the range, and a number or an ordinal before a spaced hyphen
+/// does not pick the `day` after it.
+#[test]
+fn a_hyphen_after_a_day_of_the_month_keeps_its_range() {
+    let whole = |query: &str, start, end| (query.to_owned(), vec![(query.to_owned(), Range, day(start), day(end))]);
+    let eve = |query: &str| {
+        (query.to_owned(), vec![("day before christmas".to_owned(), Range, day("2026-12-24"), day("2026-12-25"))])
+    };
+    let rows: Vec<(String, Vec<Row>)> = vec![
+        whole("december 10 - day before christmas", "2026-12-10", "2026-12-25"),
+        whole("december 10-day before christmas", "2026-12-10", "2026-12-25"),
+        whole("december 10 -day before christmas", "2026-12-10", "2026-12-25"),
+        whole("2026-12-10 - day before christmas", "2026-12-10", "2026-12-25"),
+        whole("december 10th - day before christmas", "2026-12-10", "2026-12-25"),
+        whole("december 10th-day before christmas", "2026-12-10", "2026-12-25"),
+        whole("december tenth - day before christmas", "2026-12-10", "2026-12-25"),
+        whole("december tenth-day before christmas", "2026-12-10", "2026-12-25"),
+        whole("december first - day before christmas", "2026-12-01", "2026-12-25"),
+        whole("december 2nd-day before christmas", "2026-12-02", "2026-12-25"),
+        whole("december twenty-first - day before christmas", "2026-12-21", "2026-12-25"),
+        whole("december twenty-first-day before christmas", "2026-12-21", "2026-12-25"),
+        whole("dec 10 2026-day before christmas", "2026-12-10", "2026-12-25"),
+        whole("july fourth - day after labor day", "2026-07-04", "2026-09-09"),
+        whole("december 10 - day before yesterday", "2025-12-10", "2026-07-13"),
+        whole("dec 10 - day after tomorrow", "2025-12-10", "2026-07-17"),
+        eve("the 10th - day before christmas"),
+        eve("the 10th -day before christmas"),
+        eve("the 10th- day before christmas"),
+        eve("the first - day before christmas"),
+        eve("second - day before christmas"),
+        eve("from the 10th - day before christmas"),
+    ];
+    let mut misses = Vec::new();
+    for lang in ["en", "es", "nl"] {
+        let analyzer = analyzer(lang);
+        for (query, want) in &rows {
+            let got = temporal(&analyzer, query);
+            if &got != want {
+                misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
