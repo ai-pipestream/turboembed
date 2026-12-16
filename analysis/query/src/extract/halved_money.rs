@@ -16,33 +16,33 @@ use crate::lang_model::with_lowercase;
 use crate::model::{FilterKind, MoneyFilter, QueryFilter};
 use crate::one_pass_filters::source_word_spans;
 
-/// A whole integer written in digits, plain (`5`, `120`) or grouped by
-/// thousands (`1,200`, `1.200`, `1,000,000`). Rejects decimals (`3.5`,
-/// `3.0`) and multiplier-suffixed forms (`5M`, `5k`).
+/// A whole integer written in digits, plain (`5`, `120`), grouped by
+/// thousands with one mark (`1,200`, `1.200`, `1\u{202f}200`, `1,000,000`)
+/// or grouped the Indian way with commas (`12,34,567`). Rejects decimals
+/// (`3.5`, `3.0`), mixed marks and multiplier-suffixed forms (`5M`, `5k`).
 fn is_whole_numeral(word: &str) -> bool {
     if is_whole(word) {
         return true;
     }
-    let sep = if word.contains(',') {
-        ','
-    } else if word.contains('.') {
-        '.'
-    } else {
+    let Some(sep) = word.chars().find(|c| !c.is_ascii_digit()) else {
         return false;
     };
-    let mut parts = word.split(sep);
-    let Some(first) = parts.next() else { return false };
-    if first.is_empty() || first.len() > 3 || !is_whole(first) {
+    if !matches!(sep, ',' | '.' | ' ' | '\u{a0}' | '\u{202f}' | '\u{2009}') {
         return false;
     }
-    let mut count = 0usize;
-    for part in parts {
-        if part.len() != 3 || !is_whole(part) {
-            return false;
-        }
-        count += 1;
+    let groups: Vec<&str> = word.split(sep).collect();
+    let Some((last, lead)) = groups.split_last() else {
+        return false;
+    };
+    let Some((first, middle)) = lead.split_first() else {
+        return false;
+    };
+    if last.len() != 3 || groups.iter().any(|g| !is_whole(g)) {
+        return false;
     }
-    count > 0
+    let threes = first.len() <= 3 && middle.iter().all(|g| g.len() == 3);
+    let indian = sep == ',' && first.len() <= 2 && middle.iter().all(|g| g.len() == 2);
+    threes || indian
 }
 
 /// The half after byte offset `after_end`, which may follow a trailing
