@@ -87,7 +87,7 @@ impl Chunker {
             let row = Row { span: span(&r), level: 0, parent, cut, cost: saturate(s.cost), tokens: tokens(s.tokens)? };
             row.push(chunks, r, over_budget);
             if let Some(trace) = trace.as_deref_mut() {
-                trace.push(Some(solved.decisions[index]));
+                trace.push(solved.decisions.get(index).copied());
             }
         }
         Ok(())

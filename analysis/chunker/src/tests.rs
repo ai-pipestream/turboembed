@@ -238,3 +238,23 @@ fn sections_out_of_text_order_stay_apart() {
     let st = Structure { spans: blocks, kind: vec![Block::Section; 3], parent: vec![None; 3], depth: vec![1; 3] };
     assert_eq!(sections(&sentences, &st), [0..1, 1..2, 2..3]);
 }
+
+#[test]
+fn a_trace_of_fill_and_cut_has_a_row_per_chunk_and_no_decisions() {
+    // Fill and cut decides nothing, so a trace asked of it says so for
+    // every row instead of reading decisions that were never made.
+    let (mut sentences, mut pieces) = (Spans::new(ViewId::SOURCE), Spans::new(ViewId::SOURCE));
+    for k in 0..4u32 {
+        sentences.push(Span::new(2 * k, 2 * k + 1));
+        pieces.push(Span::new(2 * k, 2 * k + 1));
+    }
+    let model = turbo_analysis::ModelRef { id: "toy".into(), revision: "1".into(), sha256: "0".into() };
+    let subwords = Subwords { ids: vec![0; 4], spans: pieces, model, token: None };
+    let bounds = Boundaries { cost: vec![1000; 4], reason: vec![Cut::Sentence; 4] };
+    let chunker = Chunker { budget: Budget { max: 2, target: 2, size_weight: 0, overhead: 0 } };
+    let mut trace = Vec::new();
+    let (s, traced) = (Sentences { spans: sentences }, Some(&mut trace));
+    let chunks = chunker.chunk_record_tables("t", &s, &subwords, &bounds, None, None, None, |_| no_term, traced, true);
+    assert_eq!(chunks.unwrap().spans.len(), 2);
+    assert_eq!(trace, [None, None]);
+}
