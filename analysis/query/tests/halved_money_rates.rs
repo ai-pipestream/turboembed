@@ -63,6 +63,10 @@ fn a_rate_after_a_halved_money_amount_reads_as_its_decimal_twin() {
         ("5 dollars and a half per day", "5.5 dollars per day", "d"),
         ("3 USD and a half per hour", "3.5 USD per hour", "h"),
         ("-3 dollars and a half per hour", "-3.5 dollars per hour", "h"),
+        ("-0 dollars and a half per hour", "-0.5 dollars per hour", "h"),
+        ("−0 dollars and a half per hour", "-0.5 dollars per hour", "h"),
+        ("-0 USD and half a day", "-0.5 USD a day", "d"),
+        ("0 dollars and a half per hour", "0.5 dollars per hour", "h"),
         ("5 dollars and a half\nper hour", "5.5 dollars\nper hour", "h"),
         // The half on the next line is still the money's half, as it is
         // with no rate after it.

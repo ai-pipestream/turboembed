@@ -96,7 +96,10 @@ pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     if !digits || !signed || paragraph_break || unit_after || temporal_after || count_after {
         return None;
     }
-    let half = Dec::from_i64(if major.value().is_negative() { -5 } else { 5 }).shift(-1)?;
+    // Dec normalizes -0 to zero. The written sign still applies to the half.
+    let negative = major.value().is_negative()
+        || (major.value().is_zero() && (ctx.start..count).any(|i| matches!(ctx.raw(i), "-" | "\u{2212}")));
+    let half = Dec::from_i64(if negative { -5 } else { 5 }).shift(-1)?;
     quantity(major.value().checked_add(half)?, major.unit())
 }
 
