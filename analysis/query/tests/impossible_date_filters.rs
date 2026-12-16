@@ -85,7 +85,7 @@ fn check(cases: &[Case]) {
 #[test]
 fn a_range_with_an_impossible_end_keeps_only_the_valid_half() {
     use QueryComparisonOp::{Gte, Lt, Range};
-    use Relation::{Before, None as Plain, Since};
+    use Relation::{None as Plain, Since, Until};
     let jan_first = local("2026-01-01T00:00");
     let jan_second = local("2026-01-02T00:00");
     let mar_first = local("2026-03-01T00:00");
@@ -127,7 +127,8 @@ fn a_range_with_an_impossible_end_keeps_only_the_valid_half() {
             &spanish(),
             "desde 2026-02-30 hasta 2026-03-01",
             "2026 02 30",
-            &[("hasta 2026-03-01", Lt, None, mar_first, Before)][..],
+            // `hasta` takes in the day it names, as `to` does (#4211).
+            &[("hasta 2026-03-01", Lt, None, mar_second, Until)][..],
         ),
         (
             &spanish(),
