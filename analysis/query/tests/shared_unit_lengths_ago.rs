@@ -107,6 +107,12 @@ fn neighbouring_forms_keep_their_filters() {
         } else {
             vec![length("1,5 min")]
         };
+        let day_and_tomorrow = vec![length("1 day"), day("tomorrow", "2026-07-15T00:00", "2026-07-16T00:00")];
+        let week_and_morgen = if dutch {
+            vec![length("1 week"), day("morgen", "2026-07-15T00:00", "2026-07-16T00:00")]
+        } else {
+            vec![length("1 week")]
+        };
         for (query, want) in [
             ("1 week geleden", one_week_ago("1 week")),
             ("2 weken geleden", two_weeks_ago),
@@ -120,6 +126,8 @@ fn neighbouring_forms_keep_their_filters() {
             ("1,5 week geleden vandaag", today),
             ("1,5 min geleden", minutes_ago),
             ("1,5 hours geleden", vec![length("1,5 hours")]),
+            ("1 day and tomorrow 1.5 weeks ago", day_and_tomorrow),
+            ("1 week en morgen 1,5 week geleden", week_and_morgen),
         ] {
             let (got, _) = rows(&analyzer, query);
             if got != want {
