@@ -130,18 +130,39 @@ pub(super) fn is_space(gap: &str) -> bool {
     !gap.is_empty() && joins_words(gap)
 }
 
-fn is_currency_symbol(c: char) -> bool {
-    turbo_unicode::category::general_category(c) == turbo_unicode::category::GeneralCategory::Sc
+/// Whether `c` is a sign the query's money reader reads as a price (`$`,
+/// `€`, `£`, `¥`, `₹`, ...: [`turbo_numeric::money::DEFAULT_SYMBOLS`]).
+/// A currency sign it does not read (`¢`, `₦`) is no price sign: no
+/// price would take the number's place.
+fn is_price_sign(c: char) -> bool {
+    turbo_numeric::money::DEFAULT_SYMBOLS.iter().any(|&(sign, _)| sign == c)
 }
 
-/// Whether a Unicode currency symbol (`$`, `€`, `£`, `¥`, etc.) stands
-/// immediately before `start` or immediately after `end` in `src`. A
-/// symbol after `end` with a digit right behind it opens the next amount
-/// (`7/4/2026€20`, `3pm€5`) and is no sign of this token.
+/// Whether the token at `start..end` is an amount a sign after it can
+/// price: digits with at most one decimal or group mark (`5`, `12.5`,
+/// `5,50`) that are no year (`2024`), no dotted date (`2.1.2026`), and
+/// continue no date or clock (`1/2`, `10:30`). A sign after any other
+/// token (`2024€`, `2024-01-02€`, `3pm€`) leaves it the reading it has
+/// alone.
+fn plain_amount(src: &str, start: usize, end: usize) -> bool {
+    let token = src.get(start..end).unwrap_or_default();
+    let marks = token.bytes().filter(|&b| b == b'.' || b == b',').count();
+    token.bytes().all(|b| b.is_ascii_digit() || b == b'.' || b == b',')
+        && marks <= 1
+        && !(token.len() == 4 && marks == 0)
+        && !src.get(..start).unwrap_or_default().ends_with(['/', ':'])
+}
+
+/// Whether a price sign stands immediately before `start` or
+/// immediately after `end` in `src`. A sign after `end` prices only a
+/// plain amount, and not when a digit right behind it opens the next
+/// amount (`7/4/2026€20`, `3pm€5`).
 pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool {
     let mut after = src.get(end..).unwrap_or_default().chars();
-    src.get(..start).and_then(|s| s.chars().next_back()).is_some_and(is_currency_symbol)
-        || (after.next().is_some_and(is_currency_symbol) && !after.next().is_some_and(|c| c.is_ascii_digit()))
+    src.get(..start).and_then(|s| s.chars().next_back()).is_some_and(is_price_sign)
+        || (after.next().is_some_and(is_price_sign)
+            && !after.next().is_some_and(|c| c.is_ascii_digit())
+            && plain_amount(src, start, end))
 }
 
 /// The amount that ends just before word `unit`, with only whitespace and
@@ -150,7 +171,7 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
     let word = |k: usize| &src[toks[k].range()];
     let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(word(k), f);
-    // A number right beside a currency sign (`$`, `€`, `£`, `¥`, etc.) is a
+    // A number right beside a price sign (`$`, `€`, `£`, `¥`, etc.) is a
     // price, which the time window never takes: it is no whole part of the
     // fraction after it (`$5 1/2 hour ago`, `€5 ½ hour ago`, `5€ 1/2 hour ago`).
     let priced = |k: usize| is_currency_adjacent(src, toks[k].start as usize, toks[k].end as usize);

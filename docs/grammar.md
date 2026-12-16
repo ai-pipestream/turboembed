@@ -787,6 +787,16 @@ where they choose a reading:
   part of the amount, such as `2 months ago` in `1 1/2 months ago` or
   `3 hours` in `1 1/3 hours ago`. Neither a zero denominator (`1 1/0`)
   nor an improper fraction after a whole number (`1 3/2`) gives a length.
+  A number immediately after a price sign (`$`, `€`, `£`, `¥`, or another
+  sign the query's money reader reads: `₹`, `₩`, `₽`, `₺`, `₪`, `฿`, `₫`)
+  is a price rather than the whole part of a following fraction, so `$5 ½
+  hour ago`, `€5 ½ hour ago`, `£5 1/2 hour ago`, and suffix forms such as
+  `5$ ½ hour ago` or `5€ ½ hour ago` keep the price and the half-hour move
+  separate. A currency sign the money reader does not read (`¢`, `₦`)
+  prices nothing, so `¢5 ½ hour ago` is five and a half hours ago. A sign
+  right after a year, a date or a clock (`2024€`, `1/2€`, `10:30€`,
+  `3pm€`) is no price sign of it: the year, date or clock keeps its
+  reading.
   A half written before its unit (`half a month`, `a half month`, `medio
   año`, `media semana`, `een halve maand`) is read the same way: `half a
   month ago` and `medio año después de hoy` stay free text, as `0.5

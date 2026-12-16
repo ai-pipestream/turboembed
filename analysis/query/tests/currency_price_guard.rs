@@ -92,7 +92,8 @@ fn currency_prefix_and_suffix_keep_price_separate_in_spanish_and_dutch() {
     }
 
     let nl = analyzer("nl");
-    for (query, price) in [("5$ ½ uur geleden", "5$"), ("5€ ½ uur geleden", "5€")] {
+    for (query, price) in [("5$ ½ uur geleden", "5$"), ("5€ ½ uur geleden", "5€"), ("€5 ½ uur geleden", "€5")]
+    {
         let (got, free) = kinds(&nl, query);
         let want = vec![
             Kind::Money(price.into(), 5.0),
@@ -136,14 +137,107 @@ fn a_sign_that_opens_the_next_amount_leaves_the_time_before_it() {
         ];
         assert_eq!((got, got_free), (want, free.to_owned()), "{query:?}");
     }
-    // A sign that closes the number stays its price sign: `2024€` is no
-    // year, and the clock after a price reads.
-    let (got, _) = kinds(&a, "2024€");
-    assert!(!got.iter().any(|kind| matches!(kind, Kind::Temporal(..) | Kind::Duration(..))), "{got:?}");
+    // A sign that closes an amount stays its price sign: the clock after
+    // the price reads.
     let (got, _) = kinds(&a, "5€ 3pm");
     let want = vec![
         Kind::Money("5€".into(), 5.0),
         Kind::Temporal("3pm".into(), QueryComparisonOp::Range, Some(15 * 3600), Some(16 * 3600)),
     ];
     assert_eq!(got, want);
+}
+
+/// Every sign the money reader reads before an amount is a price sign:
+/// the price and the half hour after it stay apart.
+#[test]
+fn every_sign_the_money_reader_reads_is_a_price_sign() {
+    let half_ago = (Some(local("2026-07-13T23:30:00")), Some(local("2026-07-14T00:30:00")));
+    for lang in ["en", "es", "nl"] {
+        let a = analyzer(lang);
+        for &(sign, _) in turbo_numeric::money::DEFAULT_SYMBOLS.iter() {
+            let query = format!("{sign}5 ½ hour ago");
+            let (got, free) = kinds(&a, &query);
+            let want = vec![
+                Kind::Money(format!("{sign}5"), 5.0),
+                Kind::Temporal("½ hour ago".into(), QueryComparisonOp::Range, half_ago.0, half_ago.1),
+            ];
+            assert_eq!((got, free), (want, String::new()), "{lang} {query:?}");
+        }
+    }
+}
+
+/// A sign the money reader does not read (`¢`, `₦`, `₱`, the fullwidth
+/// dollar) is no price sign: no price would take the number's place, so
+/// it stays the whole part of the length.
+#[test]
+fn a_sign_the_money_reader_does_not_read_leaves_the_length_whole() {
+    let five_half_ago = (Some(local("2026-07-13T18:30:00")), Some(local("2026-07-13T19:30:00")));
+    for lang in ["en", "es", "nl"] {
+        let a = analyzer(lang);
+        for (query, surface, free) in [
+            ("¢5 ½ hour ago", "5 ½ hour ago", ""),
+            ("¢5 1/2 hour ago", "5 1/2 hour ago", ""),
+            ("price ¢5 ½ hour ago", "5 ½ hour ago", "price"),
+            ("₦5 ½ hour ago", "5 ½ hour ago", ""),
+            ("₱5 ½ hour ago", "5 ½ hour ago", ""),
+            ("\u{ff04}5 ½ hour ago", "5 ½ hour ago", ""),
+        ] {
+            let (got, got_free) = kinds(&a, query);
+            let want = vec![Kind::Temporal(surface.into(), QueryComparisonOp::Range, five_half_ago.0, five_half_ago.1)];
+            assert_eq!((got, got_free), (want, free.to_owned()), "{lang} {query:?}");
+        }
+    }
+}
+
+/// A sign right after a year, a date or a clock (`2024€`, `1/2€`,
+/// `10:30€`) is no price sign of it: the year, date or clock keeps the
+/// reading it has on its own.
+#[test]
+fn a_sign_after_a_year_date_or_clock_keeps_its_reading() {
+    let year = (Some(local("2024-01-01T00:00:00")), Some(local("2025-01-01T00:00:00")));
+    let second_of_january = (Some(local("2027-01-02T00:00:00")), Some(local("2027-01-03T00:00:00")));
+    let half_past_ten = (Some(10 * 3600 + 30 * 60), Some(10 * 3600 + 31 * 60));
+    let second_of_january_2024 = (Some(local("2024-01-02T00:00:00")), Some(local("2024-01-03T00:00:00")));
+    let second_of_january_2026 = (Some(local("2026-01-02T00:00:00")), Some(local("2026-01-03T00:00:00")));
+    let three_pm = (Some(15 * 3600), Some(16 * 3600));
+    for lang in ["en", "es"] {
+        let a = analyzer(lang);
+        for (query, surface, (start, end), free) in [
+            ("2024$", "2024", year, ""),
+            ("2024€", "2024", year, ""),
+            ("2024£", "2024", year, ""),
+            ("budget 2024€", "2024", year, "budget"),
+            ("1/2€", "1/2", second_of_january, ""),
+            ("10:30€", "10:30", half_past_ten, ""),
+            ("2024-01-02€", "2024-01-02", second_of_january_2024, ""),
+            ("2024/01/02€", "2024/01/02", second_of_january_2024, ""),
+            ("2.1.2026€", "2.1.2026", second_of_january_2026, ""),
+            ("3pm€", "3pm", three_pm, ""),
+        ] {
+            let (got, got_free) = kinds(&a, query);
+            let want = vec![Kind::Temporal(surface.into(), QueryComparisonOp::Range, start, end)];
+            assert_eq!((got, got_free), (want, free.to_owned()), "{lang} {query:?}");
+        }
+    }
+}
+
+/// A sign after a decimal amount prices it (`12.5€`, `5,50€`), and the
+/// clock after the price reads; a Dutch day and month joined by a dash
+/// (`5-10€`) stays the date.
+#[test]
+fn a_sign_after_a_decimal_amount_prices_it_and_a_dutch_date_stays() {
+    let three_pm = (Some(15 * 3600), Some(16 * 3600));
+    let a = analyzer("en");
+    for (query, price, amount) in [("12.5€ 3pm", "12.5€", 12.5), ("5,50€ 3pm", "5,50€", 5.5)] {
+        let (got, free) = kinds(&a, query);
+        let want = vec![
+            Kind::Money(price.into(), amount),
+            Kind::Temporal("3pm".into(), QueryComparisonOp::Range, three_pm.0, three_pm.1),
+        ];
+        assert_eq!((got, free), (want, String::new()), "{query:?}");
+    }
+    let (got, free) = kinds(&analyzer("nl"), "5-10€");
+    let fifth_of_october = (Some(local("2026-10-05T00:00:00")), Some(local("2026-10-06T00:00:00")));
+    let want = vec![Kind::Temporal("5-10".into(), QueryComparisonOp::Range, fifth_of_october.0, fifth_of_october.1)];
+    assert_eq!((got, free), (want, String::new()));
 }
