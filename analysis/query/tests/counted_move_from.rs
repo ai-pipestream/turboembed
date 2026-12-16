@@ -92,8 +92,13 @@ fn a_counted_move_after_from_at_mid_day_is_the_window() {
     for language in ["en", "es", "nl"] {
         let analyzer = mid_day(language);
         let query = "from 3 to 5 hours from today";
-        let want =
-            (query.to_owned(), QueryComparisonOp::Range, Some(at("2026-07-14T18:20")), Some(at("2026-07-14T21:20")), String::new());
+        let want = (
+            query.to_owned(),
+            QueryComparisonOp::Range,
+            Some(at("2026-07-14T18:20")),
+            Some(at("2026-07-14T21:20")),
+            String::new(),
+        );
         assert_eq!(row(&analyzer, query), want, "{language} {query}");
     }
 }
@@ -103,10 +108,8 @@ fn a_counted_move_after_from_at_mid_day_is_the_window() {
 fn a_single_count_after_from_stays_a_lower_bound() {
     for language in ["en", "es", "nl"] {
         let analyzer = analyzer(language);
-        for (query, start) in [
-            ("from 3 days from today", "2026-07-17T00:00"),
-            ("from 3 days ago", "2026-07-11T00:00"),
-        ] {
+        for (query, start) in [("from 3 days from today", "2026-07-17T00:00"), ("from 3 days ago", "2026-07-11T00:00")]
+        {
             let want = (query.to_owned(), QueryComparisonOp::Gte, Some(at(start)), None, String::new());
             assert_eq!(row(&analyzer, query), want, "{language} {query}");
         }
