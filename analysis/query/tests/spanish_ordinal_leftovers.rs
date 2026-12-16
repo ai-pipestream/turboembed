@@ -295,3 +295,39 @@ fn quarter_before_de_with_no_year_stays_unread() {
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
+
+/// After a clock cue `<digits>a` keeps the a.m. clock that every profile
+/// reads (`a las 5a`, `at 5a`, `from 7a`); with no cue it stays the
+/// ordinal (`plan 5a`, `la 5a`).
+#[test]
+fn a_clock_cue_keeps_the_digit_a_clock() {
+    use QueryComparisonOp::{Gte, Lt, Range};
+    let es = analyzer("es");
+    let hour =
+        |h: u32| (Some(local(&format!("1970-01-01T{h:02}:00"))), Some(local(&format!("1970-01-01T{:02}:00", h + 1))));
+    let at = |surface: &str, h: u32| (surface.to_owned(), Range, hour(h).0, hour(h).1);
+    let seven = Some(local("1970-01-01T07:00"));
+    let tomorrow = day("2026-07-15");
+    let mut misses = Vec::new();
+    for (query, filters, free) in [
+        ("a las 5a", vec![at("5a", 5)], ""),
+        ("a la 1a", vec![at("1a", 1)], ""),
+        ("mañana a las 5a", vec![("mañana".to_owned(), Range, tomorrow.0, tomorrow.1), at("5a", 5)], ""),
+        ("at 5a", vec![at("5a", 5)], "at"),
+        ("meeting at 5a", vec![at("5a", 5)], "meeting at"),
+        ("train at 7a", vec![at("7a", 7)], "train at"),
+        ("opens 7a", vec![at("7a", 7)], "opens"),
+        ("from 7a", vec![("from 7a".to_owned(), Gte, seven, None)], ""),
+        ("desde las 7a", vec![("desde las 7a".to_owned(), Gte, seven, None)], ""),
+        ("hasta las 7a", vec![("hasta las 7a".to_owned(), Lt, None, seven)], ""),
+        ("plan 5a", vec![], "plan 5a"),
+        ("capítulo 3a", vec![], "capítulo 3a"),
+        ("at\n\n5a", vec![], "at 5a"),
+    ] {
+        let (got, free_got) = read(&es, query);
+        if got != filters || free_got != free {
+            misses.push(format!("{query}: got ({got:?}, {free_got:?}), want ({filters:?}, {free:?})"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}

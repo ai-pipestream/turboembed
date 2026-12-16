@@ -93,6 +93,28 @@ fn digit_a_clock(surface: &str) -> bool {
         && bytes[..bytes.len() - 1].iter().all(|b| b.is_ascii_digit())
 }
 
+/// Words after which `<digits>a` is the a.m. clock, in English (`at 5a`,
+/// `from 7a`, `opens 7a`) and in Spanish (`a las 5a`, `desde las 7a`).
+const CLOCK_CUES: &[&str] = &[
+    "a", "after", "around", "at", "before", "by", "closes", "desde", "from", "hasta", "las", "opens", "since", "till",
+    "to", "until",
+];
+
+/// Whether a clock cue stands right before `span` on the same line: a
+/// word of [`CLOCK_CUES`], or `a la` (`a la 1a`). After one, `<digits>a`
+/// keeps the a.m. clock that every profile reads, so the Spanish
+/// ordinal stands down only where nothing calls for a clock.
+fn clock_cue_before(src: &str, span: Span) -> bool {
+    let word_before = |end: usize| {
+        let head = src[..end].trim_end_matches([' ', '\t']);
+        let word = head.rsplit(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
+        (!word.is_empty()).then(|| (head.len() - word.len(), word))
+    };
+    let Some((at, word)) = word_before(span.start as usize) else { return false };
+    crate::lang_model::with_lowercase(word, |w| CLOCK_CUES.contains(&w))
+        || (word.eq_ignore_ascii_case("la") && word_before(at).is_some_and(|(_, w)| w.eq_ignore_ascii_case("a")))
+}
+
 /// Whether an ordinal mention covers exactly `span`: in a Spanish query
 /// `<digits>a` is the feminine ordinal (`1a edición`, `la 5a`), never
 /// the English a.m. clock on the same bytes.
@@ -178,7 +200,12 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                 if m.kind == TimeKind::TimeRange && spanish_day_numbers(doc.source(), span) {
                     continue;
                 }
-                if english && m.kind == TimeKind::Time && digit_a_clock(&surface) && covered_by_ordinal(doc, span) {
+                if english
+                    && m.kind == TimeKind::Time
+                    && digit_a_clock(&surface)
+                    && covered_by_ordinal(doc, span)
+                    && !clock_cue_before(doc.source(), span)
+                {
                     continue;
                 }
                 if m.kind == TimeKind::Time && ordinal_mark_follows(doc.source(), span) {
