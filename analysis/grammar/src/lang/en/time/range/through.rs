@@ -4,8 +4,21 @@
 use crate::engine::{Dim, Grammar, Lexicon};
 use crate::lang::en::time::{ENGLISH_TIMES, MONTH, PART, WEEKDAY};
 
-use super::modifiers::{relate, whole_relative_period};
+use super::modifiers::relate;
 use super::*;
+
+/// Whether a point is a whole period named from the reference, with no
+/// clock, shift, edge or clip: `next week`, `tomorrow`, `next fortnight`.
+fn whole_relative_period(c: &Ctx<'_>, v: &Value) -> Option<bool> {
+    let TimeValue::Point { point, modifier, clip } = tval(c, v)? else { return None };
+    Some(
+        matches!(point.date, DateSpec::Rel { .. } | DateSpec::Fortnight { .. })
+            && point.time == TimeOfDay::None
+            && point.shift.is_zero()
+            && modifier.portion == Portion::Whole
+            && !clip,
+    )
+}
 
 /// `at`, `om`, `rond`: the words that put a clock after a day.
 const AT: &[&str] = &["at", "om", "rond"];

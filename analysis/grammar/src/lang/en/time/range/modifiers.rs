@@ -214,19 +214,6 @@ fn whole_date(c: &Ctx<'_>, v: &Value) -> Option<Option<bool>> {
     Some(whole.then(|| point.date.is_day() || !point.shift.is_zero()))
 }
 
-/// Whether a point is a whole period named from the reference, with no
-/// clock, shift, edge or clip: `next week`, `tomorrow`, `next fortnight`.
-pub(super) fn whole_relative_period(c: &Ctx<'_>, v: &Value) -> Option<bool> {
-    let TimeValue::Point { point, modifier, clip } = tval(c, v)? else { return None };
-    Some(
-        matches!(point.date, DateSpec::Rel { .. } | DateSpec::Fortnight { .. })
-            && point.time == TimeOfDay::None
-            && point.shift.is_zero()
-            && modifier.portion == Portion::Whole
-            && !clip,
-    )
-}
-
 fn is_possessive_mark(c: char) -> bool {
     matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{FF07}')
 }
