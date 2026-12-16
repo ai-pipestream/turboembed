@@ -14,6 +14,11 @@
 # server itself (--workbench-listen; docs/demo.md, In the server) in
 # place of a demo in front of it. A test that needs the page to outlive
 # its server, or a second page on one server, still starts a demo.
+# TURBO_E2E_LESSON_BUNDLES names a folder of the real bundles the
+# manual's lessons are written about, each under its model's name
+# (potion-base-8M, made as manual/start/first-call.md says). With it the
+# lessons are also run on those models and held to what they say;
+# without it that check is skipped.
 # Needs Node, npm and a headless Chromium that the pinned Playwright can
 # launch: after `npm ci --prefix demo/web`,
 # `demo/web/node_modules/.bin/playwright install chromium-headless-shell`

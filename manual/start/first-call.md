@@ -84,7 +84,7 @@ The same call, written as a live block, is two lines:
 ```turbo run embed
 text: The cat sat on the mat.
 text: A kitten rested on the rug.
-caption: The two sentences share no words, and their vectors still point the same way.
+caption: On potion-base-8M the two sentences, which share only two small words, score a cosine of 0.40, where an unrelated pair scores near 0.
 ```
 
 ## Read the answer
@@ -107,7 +107,9 @@ is the subject of the lesson on embeddings and similarity.
 
 - Change the second sentence to something unrelated, such as "Interest
   rates rose again in March.", and send the call again. The second row
-  changes and the first does not: each text is embedded on its own.
+  changes and the first does not: each text is embedded on its own. In
+  the workbench, replace the second line of the block above and press
+  Run: the cosine between the two falls from 0.40 to about -0.03.
 - Send three texts. Set `shape` to `[3]` and add a third entry. The
   answer has three rows.
 - Ask the server what it serves:

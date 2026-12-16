@@ -509,8 +509,8 @@ and each lesson page links back.
 | `GET /learn/figures/<file>` | An image a lesson shows. |
 | `GET /learn/manual.css` | The pages' stylesheet. |
 
-The pages are rendered on the server by `turbo-manual` and read with no
-script: a live block shows what it would run, and its fallback. They
+The pages are rendered on the server by `turbo-manual` and read with
+scripts off: a live block shows what it would run, and its fallback. They
 are static GETs like the page's own files. Nothing here is JSON, and no
 route lists lessons for a script to draw. They need no token, as the
 page's files need none, and no server behind the demo; the gate's Host
@@ -533,8 +533,24 @@ save a file and reload the page. A lesson that does not render answers
 it and reload, with no restart. A folder with no `SUMMARY.md` stops the
 demo, or the server, at startup.
 
-The pages do not run their live blocks yet: the Run buttons and the
-interactive figures arrive with the page's script for the Learn area.
+A lesson page ends with the page's own script, `app.js`, the one the
+tabs run. On a lesson it leaves the tabs alone and brings the lesson's
+live blocks to life:
+
+| On the page | What the script does |
+|---|---|
+| The lesson's needs | Compares them with `Capabilities` and `DemoService/Describe`. A need that is not met says why and what provides it |
+| The hardware line | Lists the devices the server found, and opens to say which backends found none, failed their probe, or are not in this build |
+| A `turbo run` block | The block's texts in a box the reader may change, Run, Stop while the call is open, the browser's round trip time, the drawn answer, and "Show the call" with the method and the request's fields |
+
+A lesson with a need that is not met stays readable and keeps its Run
+buttons off with the reason. A workbench that asks for a bearer token
+says so on a lesson opened by its address: the token is entered in the
+workbench and goes with the reader who follows Learn from there in the
+same browser tab. Every call a lesson makes is binary protobuf through
+the bridge, the path the tabs use, under the same gate and allowlist.
+How to add a block is in docs/manual.md, Adding a run block or a
+figure.
 
 ## What the page shows
 
@@ -929,10 +945,11 @@ the server's prost types. Nothing is mocked.
   accepted.
 - `demo/tests/learn.rs`: the Learn area with no server behind the
   demo: the index in `SUMMARY.md` order, a lesson's prose and its live
-  block's fallback with no script, the stylesheet, 404 and 405, no
-  token asked, the Host rule; and a manual folder read again on each
-  request, with a broken lesson reported by file and line and a folder
-  that is no manual refused at startup.
+  block's fallback in the page as served, the one script a lesson
+  names, the stylesheet, 404 and 405, no token asked, the Host rule;
+  and a manual folder read again on each request, with a broken lesson
+  reported by file and line and a folder that is no manual refused at
+  startup.
 - `demo/tests/gate.rs`: with the server not there, every write and
   every unknown method refused without it and every read tried; the
   token; a write off loopback without a token refused at startup; the
@@ -1109,6 +1126,19 @@ either: every call the page makes goes through the demo to the server.
   its best score, the legend names the arrows, a pointed-at entity
   lights its arrows and the status line names its relations, and the
   relations are a second table (`entity-relations.test.ts`).
+
+`demo/web/e2e/learn.test.ts` reads a lesson at both widths: the run
+block holds the lesson's texts, Run draws the similarity matrix and
+names the device that answered, "Show the call" lists the method and
+the request's fields and follows the reader's own text and model, and
+Ctrl+Enter runs from the box. Stop ends a call held open and the block
+runs again. With scripts off the lesson shows its block's fallback.
+A folder of lessons of the test's own (`--manual-dir`) has a lesson
+the server cannot run: each need that is not met says why, and the
+button is off with the first reason. A workbench with a token says so
+on a lesson opened by its address, the token entered in the workbench
+goes with the reader, a failed call shows its gRPC status, and a
+lesson loaded with the server gone says that.
 
 `demo/web/e2e/permits.test.ts` starts a demo with a token and one
 `--allow`: nothing is off before the token is typed, and after it the
