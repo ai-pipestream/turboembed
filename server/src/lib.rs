@@ -61,6 +61,7 @@ pub mod results;
 pub mod runtime_log;
 #[cfg(feature = "full")]
 pub mod search;
+mod server_ops;
 mod shutdown;
 #[cfg(feature = "full")]
 pub mod sink;
@@ -77,6 +78,7 @@ pub mod vocabulary;
 pub use crate::auth::AuthConfig;
 pub use crate::priority::{MAX_INTERACTIVE_BURST, MAX_QUEUE_DEPTH, PRIORITY_HEADER, Priority};
 pub use crate::reload::Reloaded;
+pub use crate::shutdown::Stopped;
 pub use crate::state::Held;
 pub use crate::tls::TlsConfig;
 
@@ -157,6 +159,13 @@ pub struct Serve {
     /// Installs every permissive artifact in the background at start,
     /// which needs a catalog (docs/grpc-catalog.md, Prefetch).
     pub prefetch: bool,
+    /// The start user whose recorded catalog licence acceptances govern
+    /// startup models: the binary gives `--catalog-user USER`, else `$USER`
+    /// when a catalog is configured, as the by-id resolution reads it.
+    pub catalog_user: Option<String>,
+    /// Startup `--accept-terms`: records missing acceptable licences for
+    /// `--catalog-user`, else `$USER`, in the catalog's acceptance file.
+    pub accept_terms: bool,
     #[cfg(feature = "full")]
     pub vocabulary: Option<PathBuf>,
     pub catalog: Option<catalog::Catalog>,
@@ -241,6 +250,12 @@ impl Server {
         if serve.prefetch && serve.catalog.is_none() {
             return Err("prefetch needs a model catalog".into());
         }
+        if serve.catalog_user.is_some() && serve.catalog.is_none() {
+            return Err("catalog user needs a model catalog".into());
+        }
+        if let Some(u) = &serve.catalog_user {
+            u.parse::<turbo_zoo::UserId>().map_err(|_| config::refused("--catalog-user", u, "a user name"))?;
+        }
         let names = config::names_with(&models, serve.admin || serve.zoo)?;
         config::distinct_batching(&serve.batching)?;
         #[cfg(feature = "full")]
@@ -282,6 +297,7 @@ impl Server {
         let (tracer, tracer_handle) = otel::Tracer::start_configured(serve.otlp.clone())?;
         let state = State::new(names, models)
             .with_batching(serve.batching.clone())
+            .with_catalog(serve.catalog.clone(), serve.catalog_user.clone(), serve.accept_terms)
             .with_reload(serve.reload.clone(), serve.catalog.clone())
             .with_methods(capabilities::methods(sink_served))
             .with_tracer(tracer);
@@ -458,92 +474,5 @@ impl Server {
             sink,
             tracer: tracer_handle,
         })
-    }
-
-    pub fn local_addr(&self) -> SocketAddr {
-        self.addr
-    }
-
-    /// Returns the bound Prometheus `/metrics` HTTP address when `--metrics-listen`
-    /// is configured.
-    pub fn metrics_addr(&self) -> Option<SocketAddr> {
-        self.metrics_addr
-    }
-
-    /// The bound address of the HTTP/JSON edge when `--http-listen` is
-    /// configured.
-    pub fn http_addr(&self) -> Option<SocketAddr> {
-        self.http.as_ref().map(|h| h.addr)
-    }
-
-    /// Renders the server's Prometheus metrics in text exposition format (`0.0.4`).
-    pub fn metrics(&self) -> String {
-        self.state.metrics.render(&self.state, metrics::Format::Text)
-    }
-
-    /// Loads every model and makes its sessions, then checks the
-    /// configured analysis profiles against them. The error names the
-    /// model, the call, its status, the field and the library's message,
-    /// or the profile and what its check refused.
-    pub async fn load(&self) -> std::result::Result<(), String> {
-        let state = self.state.clone();
-        tokio::task::spawn_blocking(move || {
-            state.load()?;
-            #[cfg(feature = "full")]
-            state.profiles.check_pending(&state)?;
-            state.mark_started();
-            Ok(())
-        })
-        .await
-        .map_err(|e| format!("loading failed: {e}"))?
-    }
-
-    /// Takes an idle session of `model` from its pool as a ModelInfer does,
-    /// holding it until the returned value is dropped: TURBO_E_BUSY when
-    /// every session is held.
-    pub fn hold(&self, model: &str) -> api::Result<Held> {
-        let (_, loaded) = self.state.ready(model, "")?;
-        loaded.take()
-    }
-
-    /// Asks for a session of `model` in `priority`'s lane, as a call with
-    /// an `x-turbo-priority` header does, and holds it until the value
-    /// the future ends in is dropped. The ask has no deadline and joins
-    /// its lane when the future is first polled.
-    pub fn hold_in_lane(
-        &self,
-        model: &str,
-        priority: Priority,
-    ) -> api::Result<impl Future<Output = api::Result<Held>> + Send + 'static> {
-        let (_, loaded) = self.state.ready(model, "")?;
-        Ok(async move { loaded.acquire_async(priority, &deadline::Deadline::none()).await })
-    }
-
-    /// The rows `model`'s request batching holds queued, not yet sealed
-    /// into a batch; 0 for a model that does not batch.
-    pub fn batching_queued_rows(&self, model: &str) -> api::Result<usize> {
-        let (_, loaded) = self.state.ready(model, "")?;
-        Ok(loaded.batcher.as_ref().map_or(0, batching::Batcher::queued_rows))
-    }
-
-    /// Current `(interactive_queued, bulk_queued)` waiter counts for `model`.
-    pub fn priority_queue_depths(&self, model: &str) -> api::Result<(usize, usize)> {
-        let (_, loaded) = self.state.ready(model, "")?;
-        Ok(loaded.queue_depths())
-    }
-
-    /// The streaming bulk analysis call's gauges: model executions
-    /// since the server started, and the documents and bytes admitted
-    /// and not yet answered across every stream right now, never over
-    /// the advertised caps.
-    pub fn stream_stats(&self) -> stream::Stats {
-        self.state.stream.stats()
-    }
-
-    /// Marks the server as draining: `ServerReady` and `ModelReady` turn
-    /// false and `grpc.health.v1.Health` reports `NOT_SERVING` on `Check`
-    /// and `Watch` while requests in flight finish before `stop`.
-    pub fn drain(&self) {
-        self.state.drain();
     }
 }

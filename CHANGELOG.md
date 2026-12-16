@@ -277,6 +277,11 @@ commit before them must be regenerated where a line says
   `turbo-manual check` reports each problem with its file and line, and
   `turbo-manual export OUT --base PREFIX` writes the lessons as static
   pages (docs/manual.md) (#4456).
+- `turbo-kserve` serves GLiREL relation packages (`glirel.json`) on CPU
+  and GPU devices for `turbo:zero-shot-relations`, beside GLiNER2, warms
+  them on a config reload (`glirel_warm`), and adds `--catalog-user USER`
+  (`TURBO_KSERVE_CATALOG_USER`) naming the start user whose catalog
+  acceptances govern startup loads (#3861).
 - `turbo-kserve` reloads its `--config` file on SIGHUP and on the new
   admin `AnalysisService.ReloadConfig` call: a model the file adds,
   changes or re-points (a bundle link aimed at a new directory) is loaded
@@ -879,6 +884,11 @@ In what a release holds:
 
 ### Changed
 
+- With `--catalog-dir`, startup `--model bundle=`, `--config` and
+  `--bundle-dir` loads are now licence gated as `LoadBundle` and a model
+  named by id are: a bundle whose licence needs acceptance loads only
+  when the start user (`--catalog-user`, else `$USER`) accepted it, or
+  under `--accept-terms`. Before, only `LoadBundle` checked (#3861).
 - `turbo-bundle import` writes tied weights once: an alias of a
   `pytorch_model.bin` (single or sharded) over the storage of another
   key, such as a masked-LM decoder tied to the word embeddings, is left
@@ -1242,6 +1252,14 @@ gRPC client generated from main before it must be regenerated
   `turbo-doccat:maxent`, `turbo-doccat:maxent-spans`, `turbo-doccat:dl`,
   `turbo-doccat:dl-spans` and `turbo-depparse:parser` (#1780).
   **Regenerate: no**: the ids are values, and old ones still read.
+
+- `turbo-client`'s `tls` feature no longer compiles the `ring` rustls
+  provider into tonic. It is the TLS and mTLS API only. A consumer that
+  enabled `tls` now also enables `tls-aws-lc` or `tls-ring`, or installs
+  a rustls process default; without one, a TLS endpoint returns
+  `InvalidArgument` naming the missing provider. A provider feature set
+  on tonic or rustls by another crate is not seen by the client, so such
+  a build installs a process default (#4460). **Regenerate: no.**
 
 ### Not in this release yet
 
