@@ -123,7 +123,7 @@ server still refuses it unless started with `--admin`. A name given to
 `--allow` that is not in the table stops the demo at startup. Anything
 not in the table is refused `unimplemented` and a write not named is
 refused `permission_denied`, both before any bytes go to the server.
-The four client-streaming methods are in the table as uploads, all
+The seven client-streaming methods are in the table as uploads, all
 writes: they are reached only by `HTTP PUT` (see Uploads), and a Connect
 `POST` to one is refused `unimplemented`. The gRPC health and reflection
 services, the rest of `TurboSinkService` and every bidi method are not
@@ -143,7 +143,7 @@ checks the reply and that the path and fields are the proto's.
 A file goes to the server as an `HTTP PUT` to `/upload` followed by the
 client-streaming method's own path (`turbo-web/src/upload.rs`,
 `turbo-web/src/frames.rs`). Uploads pass the same gate, TLS and allowlist as
-any call; all four are writes, so none is forwarded unless named with
+any call. All seven are writes, so none is forwarded unless named with
 `--allow` (by its method path), and the server still applies its own
 checks.
 
@@ -151,6 +151,9 @@ checks.
 |---|---|
 | `PUT /upload/turbo.vocabulary.v1.TurboVocabularyService/ImportDictionary` | one `ImportDictionaryHeader` frame, then the dictionary's raw bytes |
 | `PUT /upload/turbo.vocabulary.v1.TurboVocabularyService/LearnVocabulary` | one `LearnVocabularyHeader` frame, then one `LearnVocabularyDocument` frame per document |
+| `PUT /upload/turbo.vocabulary.v1.TurboVocabularyService/BuildSuggestLexicon` | one `BuildSuggestLexiconRequest` frame per message: its header, then observations or documents |
+| `PUT /upload/turbo.vocabulary.v1.TurboVocabularyService/ImportCorpusStatistics` | one `ImportCorpusStatisticsRequest` frame per message: its header, then term frequency batches |
+| `PUT /upload/turbo.vocabulary.v1.TurboVocabularyService/TrainVoronoiCentroids` | one `TrainVoronoiCentroidsRequest` frame per message: its header, then sample batches |
 | `PUT /upload/turbo.search.v1.TurboSearchService/IndexDocuments` | one `IndexDocumentRequest` frame per document |
 | `PUT /upload/turbo.sink.v1.TurboSinkService/StreamDocuments` | one `DocumentSinkItem` frame per item |
 

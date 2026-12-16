@@ -896,6 +896,13 @@ In what a release holds:
   bridge moved from the `turbo-kserve-demo` crate to the new library
   crate `turbo-web`; `turbo-kserve-demo` is unchanged for its users
   (docs/demo.md, In the server) (#4470).
+- The zoo index lists two English bundles on `answerdotai/ModernBERT-base`
+  trained on UD English EWT r2.18, share-alike and fetched from this
+  repository's releases only after the user accepts CC BY-SA 4.0:
+  `turbo-en-ewt-deps-modernbert-base-lora16-1`, a dependency parser over
+  the encoder tuned with LoRA rank 16 (test LAS 0.9134, #4457), and
+  `turbo-en-ewt-syntax-modernbert-base-1`, UPOS, XPOS, features, lemma
+  and dependency heads over the frozen encoder (#4461).
 - `AnalyzeDocumentProgressive` step `turbo-tagger:xpos` (requirement
   `head.xpos`) runs a bundle's second tag head, the one on layer
   `turboembed:xpos` that holds a language's own tag set (the Penn tags
@@ -1228,6 +1235,18 @@ In what a release holds:
   `TURBO_E_UNSUPPORTED` after the weights were verified. The rotary
   families' reason names levelzero among the backends that run them,
   and `bundle/recipes/sat-3l.json` lists `cpu` alone (#1855).
+- `turbo-kserve --model id=ID` serves a zoo bundle of trained heads (an
+  analysis artifact, `KIND_HEAD` or `KIND_MODEL` in
+  `FORMAT_SAFETENSORS` with `manifest.json` among its files) by its zoo
+  id; it was refused as not an encoder bundle, although the workbench
+  installs and loads it (docs/kserve.md, #4457, #4461).
+- `AnalysisService/LoadBundle` on a server with a catalog asks for the
+  loading user's acceptance of the licence each head was trained under
+  (`head_provenance[].spdx`), not only of `model.license`: a bundle of
+  heads trained on share-alike data over a permissive encoder loaded
+  from a path with no acceptance on record. A head whose `license_class`
+  needs acceptance and that names no such licence is refused by name
+  (docs/grpc-analysis.md, #4478).
 
 ### Breaking
 
