@@ -103,7 +103,7 @@ export function unmet(need: Need, served: CapabilitiesResponse | null, forwarded
     const listing = served.profiles.filter((p) => p.steps.includes(name));
     if (listing.length && !listing.some((p) => !lacking(p, served).length)) {
       const [first] = listing;
-      return `The step ${name} runs in the profile ${first.name}, which needs ${lacking(first, served).map(model).join(" and ")}, and none is loaded. ${LOAD}`;
+      return `This operation needs the profile ${first.name}, and that profile's models are not loaded: it needs ${lacking(first, served).map(model).join(" and ")}. It needs the step ${name}. ${LOAD}`;
     }
     // Any other step may be one the server runs with no model, which it
     // does not list: the page does not hold it back, and the call answers.
