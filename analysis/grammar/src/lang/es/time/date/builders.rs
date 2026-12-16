@@ -328,12 +328,12 @@ pub(super) fn b_century_roman(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// in `b_century_roman`: `el próximo siglo una nueva era` is the next
 /// century.
 pub(super) fn b_period_rel(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    use crate::lang::es::{ORD_HUND, ORD_TENS, ORD_WORD, counts};
+    use crate::lang::es::{ORD_HUND, ORD_SCALE, ORD_TENS, ORD_WORD, counts};
     let numbered = |a: usize| {
         let (w, raw) = (c.word(a), c.raw(a));
         // `mi` and `di` are words before they are numerals.
         let roman = roman_numeral(raw) && !matches!(w, "mi" | "di");
-        let ordinal = [ORD_WORD, ORD_TENS, ORD_HUND].iter().any(|&d| number_word(c, a, d));
+        let ordinal = [ORD_WORD, ORD_TENS, ORD_HUND, ORD_SCALE].iter().any(|&d| number_word(c, a, d));
         roman || ordinal || (counts(c, a) && !matches!(w, "un" | "una"))
     };
     if term(v.last()?).0 == words::unit(words::YEAR, 100) && c.after().is_some_and(numbered) {

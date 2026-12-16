@@ -179,14 +179,25 @@ fn only_a_number_after_siglo_holds_back_the_relative_century() {
             ("el próximo siglo Xxi", "el próximo siglo", Range, years(2100, 2200)),
             ("el próximo siglo civil", "el próximo siglo", Range, years(2100, 2200)),
             ("el próximo siglo vigésimo primero", "siglo vigésimo primero", Range, years(2000, 2100)),
+            ("el próximo siglo vigesimoprimero", "siglo vigesimoprimero", Range, years(2000, 2100)),
+            ("el próximo siglo decimoctavo", "siglo decimoctavo", Range, years(1700, 1800)),
+            ("el próximo siglo decimotercero", "siglo decimotercero", Range, years(1200, 1300)),
             ("este siglo vigésimo", "siglo vigésimo", Range, years(1900, 2000)),
             ("el siglo vigésimo primero", "siglo vigésimo primero", Range, years(2000, 2100)),
             ("el próximo siglo quinto", "siglo quinto", Range, years(400, 500)),
         ],
     );
     let analyzer = analyzer("es");
-    for query in ["el próximo siglo XXXI", "el próximo siglo 31", "el próximo siglo cuarenta", "el próximo siglo cero"]
-    {
+    for query in [
+        "el próximo siglo XXXI",
+        "el próximo siglo 31",
+        "el próximo siglo cuarenta",
+        "el próximo siglo cero",
+        "el próximo siglo doscientos",
+        "el próximo siglo cuadragésimo",
+        "el próximo siglo centésimo",
+        "el próximo siglo milésimo",
+    ] {
         let (got, free) = temporal(&analyzer, query);
         assert!(got.is_empty(), "{query}: got {got:?} free {free:?}");
     }
