@@ -288,13 +288,13 @@ test("a lesson the server cannot run keeps its button off and says what is missi
       // Each reason, with what provides it, under the needs.
       const why = await page.locator(".lesson-server ul.lesson-missing li").allTextContents();
       assert.equal(why.length, 4);
-      assert.match(why[0], /^task rerank: No model with the rerank task is loaded\./);
+      assert.match(why[0], /^task rerank: No loaded model supports the rerank task\./);
       assert.match(why[1], /^profile retrieval-v1: The profile retrieval-v1 needs an embedding model that gives learned sparse terms \(embed\.sparse\), and none is loaded\./);
-      assert.match(why[2], /^step turbo-tagger:dependencies: No loaded model brings the step turbo-tagger:dependencies\./);
+      assert.match(why[2], /^step turbo-tagger:dependencies: None of the loaded models supports the step turbo-tagger:dependencies\./);
       assert.match(why[3], /^write TrainVoronoiCentroids: The workbench does not forward TrainVoronoiCentroids.*--workbench-allow turbo\.vocabulary\.v1\.TurboVocabularyService\/TrainVoronoiCentroids /);
       // The button is off for the first thing missing, and the lesson's own words stay.
       assert.equal(await block.locator("button.turbo-run").isDisabled(), true);
-      assert.match((await block.locator(".turbo-off").textContent()) ?? "", /^Off: No model with the rerank task is loaded\./);
+      assert.match((await block.locator(".turbo-off").textContent()) ?? "", /^Off: No loaded model supports the rerank task\./);
       assert.equal(await block.locator("textarea").count(), 0);
       assert.equal(await block.locator(".turbo-fallback").isVisible(), true);
       assert.deepEqual(await faults(page), []);
@@ -347,7 +347,7 @@ test("a lesson opened while the server loads its models waits, and turns on when
     await page.goto(`${BASE}${LESSON}`);
     const off = page.locator("figure.turbo-block[data-turbo-live=off]");
     await off.waitFor();
-    assert.match((await page.locator(".lesson-loading").textContent()) ?? "", /^The server is still loading its models\. This page asks again every few seconds/);
+    assert.match((await page.locator(".lesson-loading").textContent()) ?? "", /^The server is still loading its models\. The Run button will be available/);
     assert.match((await off.locator(".turbo-off").textContent()) ?? "", /^Off: The server is still loading its models\./);
     assert.equal(await off.locator("button.turbo-run").isDisabled(), true);
     assert.equal(await page.locator(".lesson-missing").count(), 0, "nothing is called missing while the server loads");
@@ -407,8 +407,8 @@ test("a lesson says why it has no answer: a token not entered, or a server that 
     await page.goto(`${stack.url}${LESSON}`);
     const off = page.locator("figure.turbo-block[data-turbo-live=off]");
     await off.waitFor();
-    assert.match((await page.locator(".lesson-down").textContent()) ?? "", /^This workbench asks for its token\. Enter it in the Bearer token box/);
-    assert.match((await off.locator(".turbo-off").textContent()) ?? "", /^Off: This workbench asks for its token\./);
+    assert.match((await page.locator(".lesson-down").textContent()) ?? "", /^This workbench requires a bearer token\. Enter it in the Bearer token box/);
+    assert.match((await off.locator(".turbo-off").textContent()) ?? "", /^Off: This workbench requires a bearer token\./);
     assert.equal(await page.locator(".need-why, .lesson-missing").count(), 0, "the one reason is said once, not for every need");
     // Entered in the workbench, the token goes with the reader to the lesson.
     await page.goto(`${stack.url}/`);
@@ -430,7 +430,7 @@ test("a lesson says why it has no answer: a token not entered, or a server that 
     // Loaded with the server gone, the lesson still reads and says so.
     await page.reload();
     await off.waitFor();
-    assert.match((await page.locator(".lesson-down").textContent()) ?? "", /^This lesson's calls cannot run: the page could not ask the server what it serves\. /);
+    assert.match((await page.locator(".lesson-down").textContent()) ?? "", /^The workbench couldn't check which models and features are available\. /);
     assert.equal(await page.locator("article.lesson h1").textContent(), "Your first call");
   } finally {
     await browser.close();
@@ -452,7 +452,7 @@ test("Your first call says what its block shows, on the model the lesson names",
     // The lesson: the model is potion-base-8M, and the answer's shape is [2, 256].
     assert.match((await block.locator(".turbo-where").textContent()) ?? "", /^potion-base-8M answered on CPU/);
     assert.match((await block.locator(".turbo-answer .turbo-note").nth(1).textContent()) ?? "", /^2 vectors of 256 numbers each\./);
-    // The caption: two sentences that share only two small words score 0.40.
+    // The first comparison in the lesson rounds to 0.40.
     const alike = (await cells(page))[0][1];
     assert.equal(Number(alike).toFixed(2), "0.40", `the cat and the kitten: cosine ${alike}`);
     if (SHOTS) await block.screenshot({ path: `${SHOTS}/learn-first-call-real.png` });
@@ -461,8 +461,8 @@ test("Your first call says what its block shows, on the model the lesson names",
     const shown = block.locator("details.turbo-call .turbo-rust p code");
     const printed = await typed((await shown.textContent()) ?? "", stack.grpc);
     assert.equal(printed, `potion-base-8M: 2 vectors of 256 numbers\n1.000  ${alike}\n${alike}  1.000\n`);
-    assert.ok(LESSON_TEXT.includes(printed.trimEnd().split("\n").map((l) => `  ${l}\n`).join("")), `the lesson does not print:\n${printed}`);
-    // Things to try: an unrelated second sentence scores about -0.03.
+    assert.ok(LESSON_TEXT.includes("```text\n" + printed + "```"), `the lesson does not print:\n${printed}`);
+    // Changing the second sentence to interest rates gives about -0.03.
     await block.locator("textarea").fill("The cat sat on the mat.\nInterest rates rose again in March.");
     await block.locator("button.turbo-run").click();
     // Changing the texts took the old answer away, so the matrix now drawn is the new one.

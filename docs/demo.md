@@ -498,9 +498,13 @@ and `TURBO_KSERVE_WORKBENCH_*` variables by name.
 
 ## The Learn area
 
-Beside the tabs the listener serves the manual: the lessons under
-`manual/` as pages (docs/manual.md). The workbench's header links them,
-and each lesson page links back.
+Choose **Learn** in the workbench header, then **Your first call**.
+You'll compare two sentences, change one and see how the score changes.
+Use **Workbench** at the top of any lesson to return to the tabs.
+
+You can read the lessons without signing in. Running an example uses
+the same server and permissions as the rest of the workbench. If you
+maintain the manual, see [Writing lessons](manual.md).
 
 | Address | Answer |
 |---|---|
@@ -509,13 +513,10 @@ and each lesson page links back.
 | `GET /learn/figures/<file>` | An image a lesson shows. |
 | `GET /learn/manual.css` | The pages' stylesheet. |
 
-The pages are rendered on the server by `turbo-manual` and read with
-scripts off: a live block shows what it would run, and its fallback. They
-are static GETs like the page's own files. Nothing here is JSON, and no
-route lists lessons for a script to draw. They need no token, as the
-page's files need none, and no server behind the demo; the gate's Host
-rule covers them. An address that is no lesson answers 404 with a link
-to the index. Any other method answers 405.
+The server renders each lesson as HTML. You can read the examples
+with JavaScript disabled or the gRPC server offline. The same Host
+check applies to lessons and other workbench pages. An unknown lesson
+returns 404 with a link to the index. Other methods return 405.
 
 Every page is sent with a content security policy. It runs the script
 this listener serves and no other, takes its stylesheet and images
@@ -541,26 +542,32 @@ pages show only the folder's own files. A folder with no `SUMMARY.md`
 of its own (a link to one does not count) stops the demo, or the
 server, at startup.
 
-A lesson page ends with the page's own script, `app.js`, the one the
-tabs run. On a lesson it leaves the tabs alone and brings the lesson's
-live blocks to life:
+### Try an example
 
-| On the page | What the script does |
-|---|---|
-| The lesson's needs | Compares them with `Capabilities` and `DemoService/Describe`. A need that is not met says why and what provides it. A profile is held against the models its required bundles name, since the server lists every profile whatever is loaded |
-| A server still loading | Reads `ServerReady`. While the server is up and not ready the page says so, asks again every two seconds, and turns the buttons on when it is |
-| The hardware line | Lists the devices the server found, and opens to say which backends found none, failed their probe, or are not in this build |
-| A `turbo run` block | The block's texts in a box the reader may change, Run, Stop while the call is open, the browser's round trip time, the drawn answer, and "Show the call" with the method and the request's fields |
-| The block's Rust program | Moves it into "Show the call" as "The same call in Rust", and keeps its command on the texts and the model the reader has set |
+Choose a model and click **Run**. Change one sentence and run it again
+to compare the scores. **Stop** cancels a request in progress. The time
+next to the result includes the round trip from your browser.
 
-A lesson with a need that is not met stays readable and keeps its Run
-buttons off with the reason. A workbench that asks for a bearer token
-says so on a lesson opened by its address: the token is entered in the
-workbench and goes with the reader who follows Learn from there in the
-same browser tab. Every call a lesson makes is binary protobuf through
-the bridge, the path the tabs use, under the same gate and allowlist.
-How to add a block is in docs/manual.md, Adding a run block or a
-figure.
+Expand **Show the call** to see the gRPC method and the fields sent
+with your input. The lesson and the tabs share the same browser script
+(`app.js`) and send binary protobuf through the same bridge, with the
+same access checks.
+
+Under **The same call in Rust**, you can read the example program and
+copy a command that uses your current text and model selection.
+
+### If you can't run an example
+
+- If the workbench requires a token, enter it in **Bearer token** at
+  the top of the workbench. Open **Learn** again in the same browser tab.
+- While the server loads its models, the page checks `ServerReady`
+  every two seconds. Wait for **Run** to become available.
+- If a model or permission is missing, the lesson explains what you
+  need. It checks the loaded models and required bundles with
+  `Capabilities` and the allowed methods with `DemoService/Describe`.
+- To check which devices the server detected, expand the hardware
+  summary. It also lists backends that found no devices, failed to
+  start or weren't included in this build.
 
 ## What the page shows
 
