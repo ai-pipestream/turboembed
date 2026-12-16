@@ -1,8 +1,9 @@
 //! Models named by id (`--model id=ID`, docs/kserve.md, Serving a model
 //! by id). The id is a zoo encoder bundle (`TYPE_ENCODER_BUNDLE`) or a
 //! catalogue recipe (bundle/src/catalogue.rs), by its zoo id, its model
-//! id (`BAAI/bge-small-en-v1.5`) or that id's last component. A zoo
-//! bundle is fetched into the zoo's cache as InstallModel fetches it, each
+//! id (`BAAI/bge-small-en-v1.5`) or that id's last component, or by its
+//! zoo id alone a bundle of heads the trainer assembled ([`holds_bundle`]).
+//! A zoo bundle is fetched into the zoo's cache as InstallModel fetches it, each
 //! file checked by size, SHA-256 and SHA-512 (docs/zoo.md, Fetch rules).
 //! A recipe of a static model is read from `--catalog-store` first when
 //! one is set and the model's class allows redistribution, else fetched
@@ -28,7 +29,7 @@ pub use recipe::BUNDLES;
 
 use std::path::PathBuf;
 
-use turbo_zoo::{Artifact, Index, ModelType, Policy, Requirement, Shown, Transport, UserId, Zoo};
+use turbo_zoo::{Artifact, Format, Index, Kind, ModelType, Policy, Requirement, Shown, Transport, UserId, Zoo};
 
 use super::Catalog;
 use crate::config::{ModelById, ModelConfig};
@@ -36,7 +37,8 @@ use crate::config::{ModelById, ModelConfig};
 /// What a model id names.
 #[derive(Debug)]
 pub enum Found<'a> {
-    /// A zoo encoder bundle.
+    /// A zoo encoder bundle, or a bundle of heads listed as an analysis
+    /// artifact ([`holds_bundle`]).
     Bundle(&'a Artifact),
     /// A catalogue recipe: its model id and its text.
     Recipe(&'a str, &'a str),
@@ -152,7 +154,8 @@ impl ById<'_> {
 /// encoder bundle when the index has one, else as a catalogue recipe. Two
 /// models of that last component, or two zoo bundles of one model, are
 /// refused by name. A zoo artifact of that id that is not an encoder
-/// bundle is refused when no model is named by it, and an id the index
+/// bundle is served when no model is named by it and it holds a bundle
+/// ([`holds_bundle`]), and refused otherwise; an id the index
 /// refuses is refused naming its licences. An id naming nothing is not
 /// repeated: it may be text pasted into the wrong flag (config/refused.rs).
 pub fn find<'a>(id: &str, index: &'a Index, recipes: &[(&'a str, &'a str)]) -> Result<Found<'a>, String> {
@@ -172,6 +175,9 @@ pub fn find<'a>(id: &str, index: &'a Index, recipes: &[(&'a str, &'a str)]) -> R
         [one] => *one,
         [] => {
             if let Some(a) = other {
+                if holds_bundle(a) {
+                    return Ok(Found::Bundle(a));
+                }
                 return Err(format!(
                     "{id}: the zoo lists it as {} {}, not an encoder bundle to serve",
                     a.kind, a.format
@@ -199,6 +205,19 @@ pub fn find<'a>(id: &str, index: &'a Index, recipes: &[(&'a str, &'a str)]) -> R
             Err(format!("{model} is several zoo bundles: {ids}; give one by its zoo id"))
         }
     }
+}
+
+/// Whether an analysis artifact is a sealed bundle directory: a model or a
+/// head in safetensors whose files include the bundle's `manifest.json`,
+/// the bundles `turbo-train-head assemble` writes for the zoo (MASC POS,
+/// UD English EWT, #4457, #4461). These are the entries the tagger's zoo
+/// lookups open (analysis/tagger/src/zoo.rs). The core verifies the
+/// manifest and every file it pins when the bundle loads; the index's
+/// pins hold the files to the published bytes first.
+fn holds_bundle(a: &Artifact) -> bool {
+    a.format == Format::Safetensors
+        && matches!(a.kind, Kind::Model | Kind::Head)
+        && a.files.iter().any(|f| f.path.as_str() == "manifest.json")
 }
 
 /// The models of `by_id` resolved as `turbo-kserve` resolves them at
