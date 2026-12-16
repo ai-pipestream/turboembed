@@ -4,7 +4,7 @@
 
 use turbo_analysis_layers::{Modifier, Relation};
 
-use crate::engine::{Ctx, Item, Rule, glued_word, node, opt_word, word};
+use crate::engine::{Ctx, Dim, Grammar, Item, Lexicon, Rule, glued_word, node, opt_word, word};
 use crate::time::TimeValue;
 use crate::time::duration::{Duration, MILLI, Unit};
 use crate::value::Value;
@@ -188,6 +188,34 @@ pub(crate) fn b_dur_and_half(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     and_fraction(c, &v[0], if fortnight { MILLI } else { MILLI / 2 })
 }
 
+/// Whether the next word, or the word after an `a` or `an` there, is a
+/// `unit` word of `words`: `week` in `half a day and half a week`,
+/// `día` in `medio día y medio día`, `jaar` in `een halve dag en een half jaar`.
+fn unit_follows(c: &Ctx<'_>, words: &Lexicon, unit: Dim) -> bool {
+    let Some(mut next) = c.after() else {
+        return false;
+    };
+    if matches!(c.word(next), "a" | "an") {
+        let Some(after) = (next + 1 < c.lexed.len()).then_some(next + 1) else {
+            return false;
+        };
+        next = after;
+    }
+    words.lookup(c.word(next)).iter().any(|e| e.dim == unit)
+}
+
+/// `a day and a half`, unless the half opens a length right after it:
+/// in `half a day and half a week`, `medio día y media semana`,
+/// `medio día y medio día` and `een halve dag en een half jaar` the
+/// second half belongs to the following unit, not to the first length.
+/// `words` and `unit` are the grammar's lexicon and unit dimension.
+pub(crate) fn and_half_of_own_unit(v: &[Value], c: &Ctx<'_>, words: &Lexicon, unit: Dim) -> Option<Value> {
+    if unit_follows(c, words, unit) {
+        return None;
+    }
+    b_dur_and_half(v, c)
+}
+
 pub(crate) fn b_dur_and_quarter(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     and_fraction(c, &v[0], 250)
 }
@@ -249,7 +277,9 @@ pub(super) static RULES: &[Rule] = &[
         &[word("a"), word("second"), word("and"), opt_word("a"), word("half")],
         b_second_and_half,
     ),
-    rr("dur_and_half", DUR, &[node(DUR), word("and"), opt_word("a"), word("half")], b_dur_and_half),
+    rr("dur_and_half", DUR, &[node(DUR), word("and"), opt_word("a"), word("half")], |v, c| {
+        and_half_of_own_unit(v, c, super::ENGLISH_TIMES.lexicon(), UNIT)
+    }),
     rr("dur_and_quarter", DUR, &[node(DUR), word("and"), word("a"), word("quarter")], b_dur_and_quarter),
     rr("dur_more", DUR, &[word("more"), word("than"), node(DUR)], b_more),
     rr("dur_less", DUR, &[word("less"), word("than"), node(DUR)], b_less),
