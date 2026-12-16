@@ -14,7 +14,13 @@ mod harness;
 use bundle::*;
 use harness::*;
 use serde_json::json;
+use tonic::Code;
+use turbo_analysis::export::export;
+use turbo_analysis::{Key, Provenance};
+use turbo_analysis_layers::{Lemmas, Strs, Tokens};
+use turbo_kserve::api::TURBO_E_INVALID_ARGUMENT;
 use turbo_kserve::proto::result::*;
+use turbo_kserve::results::document::codecs;
 
 /// The sentence of #4476: `didn't` is two words in a UD treebank.
 const DOC: &str = "She didn't answer the second question.";
@@ -64,5 +70,31 @@ async fn a_split_head_beside_tagging_heads_leaves_no_conllu_column_empty() {
         assert!(["NOUN", "VERB", "DET", "ADJ", "PUNCT"].contains(&row[3]), "{row:?}");
     }
     assert_eq!(words.iter().filter(|r| r[6] == "0").count(), 1, "one root:\n{text}");
+
+    // A caller's graph with word tags beside lemmas of the tokens: the
+    // lemma column cannot be read for `did` and `n't`, and the call is
+    // refused by name where an empty column would have been written.
+    let steps = ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", "turbo-tagger:words", "turbo-tagger:pos"];
+    let events = run(&mut client, request(DOC, "", &steps)).await;
+    let mut doc = document(harness::complete(&events));
+    let mut lemma = Strs::default();
+    for _ in 0..doc.get::<Tokens>().unwrap().spans.len() {
+        lemma.push("x");
+    }
+    doc.add(&Key::DEFAULT, Lemmas { lemma }, Provenance::by("test")).unwrap();
+    let refused = client
+        .format_document(FormatDocumentRequest {
+            doc_id: String::new(),
+            graph: export(&doc, codecs()).unwrap().to_bytes().unwrap(),
+            format_id: "conllu".into(),
+            offsets: OffsetMode::Utf8 as i32,
+            pii_output: None,
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(common::refusal(&refused), (Code::InvalidArgument, TURBO_E_INVALID_ARGUMENT), "{refused:?}");
+    let message = refused.message();
+    assert!(message.contains("turbo:lemmas is anchored to turbo:tokens"), "{message}");
+    assert!(message.contains("word 2 (\"n't\") is one of the words of token 1"), "{message}");
     server.stop().await;
 }

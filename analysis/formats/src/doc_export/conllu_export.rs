@@ -29,13 +29,15 @@ const REQUIRED_LAYERS: &[&str] = &["turbo:tokens"];
 /// computed from source-projected token spans.
 ///
 /// The rows are the units the columns describe (#4476). With a [`Words`]
-/// layer they are its words, unless only token-anchored layers fill the
-/// columns: nothing describes the words then, so the rows are the tokens,
-/// one a row, as without a [`Words`] layer. Where some columns are on the
-/// words and another only on the tokens, the token-anchored column is
-/// written when every word is one whole token and refused by name
-/// otherwise. A column is never left empty because its layer is anchored
-/// to the other units.
+/// layer they are its words, and where every word is its token (word `i`
+/// is token `i` alone) a token-anchored column fills the word rows too,
+/// the words keeping their own forms. Where the words are not the tokens
+/// and only token-anchored layers fill the columns, nothing describes the
+/// words, so the rows are the tokens, one a row, as without a [`Words`]
+/// layer; where some columns are on the words and another only on the
+/// tokens, the call is refused, naming the layer and the first word that
+/// is not its token. A column is never left empty because its layer is
+/// anchored to the other units.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ConlluFormatter;
 
@@ -86,36 +88,28 @@ impl DocumentFormatter for ConlluFormatter {
             (word_deps.is_none() && tok_deps.is_some()).then_some(Dependencies::<Tokens>::ID),
         ];
         let on_words = word_pos.is_some() || word_lemmas.is_some() || word_feats.is_some() || word_deps.is_some();
-        // The rows are the words, unless the columns describe the tokens
-        // alone: then the rows are the tokens, one word each.
+        let tok_view = tokens.spans.view();
+        let view_text = doc.text(tok_view);
+        let source_text = doc.source();
+
+        // A token-anchored column is read at the row's index, which is the
+        // token's when the rows are the tokens or every word is its token.
+        // Words that are not the tokens keep their rows when no column is
+        // on the tokens alone; beside word-anchored columns such a column
+        // is refused; with none, the rows are the tokens it describes.
+        let apart = explicit_words
+            .and_then(|w| w.tokens.iter().enumerate().position(|(i, r)| r.start.get() != i || r.end.get() != i + 1));
         let default_words;
-        let words = match explicit_words {
-            Some(w) if on_words || on_tokens.iter().all(Option::is_none) => w,
+        let words = match (explicit_words, apart, on_tokens.iter().flatten().next()) {
+            (Some(w), None, _) | (Some(w), _, None) => w,
+            (Some(w), Some(at), Some(layer)) if on_words => {
+                return Err(mixed_anchors(layer, w, at, view_text, tokens));
+            }
             _ => {
                 default_words = Words::from_tokens(tokens);
                 &default_words
             }
         };
-
-        let tok_view = tokens.spans.view();
-        let view_text = doc.text(tok_view);
-        let source_text = doc.source();
-
-        // A token-anchored column among word rows is read by word index,
-        // which is the token's only when every word is one whole token.
-        let split = words.tokens.iter().enumerate().find(|(i, r)| r.start.get() != *i || r.end.get() != i + 1);
-        if let (Some(layer), Some((_, r))) = (on_tokens.iter().flatten().next(), split) {
-            let first = tokens.spans.get(r.start);
-            let last = tokens.spans.get(Ix::new(r.end.get() as u32 - 1));
-            return Err(FormatExportError::InvalidData(format!(
-                "conllu: {layer} is anchored to {} while another column is anchored to {}, and token {} ({:?}) is \
-                 not one word: anchor every column to the same units",
-                Tokens::ID,
-                Words::ID,
-                r.start.get(),
-                &view_text[first.start as usize..last.end as usize],
-            )));
-        }
 
         if tokens.sentence.is_some() {
             let _ = get_bound_layer::<Tokens>(doc, Key::<Sentences>::DEFAULT.id(), None)?;
@@ -277,6 +271,30 @@ impl DocumentFormatter for ConlluFormatter {
         out.write_all(buf.as_bytes())?;
         Ok(())
     }
+}
+
+/// The refusal of a column on the tokens alone beside columns on the
+/// words, naming its `layer` and word `at`, the first that is not its
+/// token: a part of a split token, a word over several, or the word of
+/// another token.
+fn mixed_anchors(layer: &str, words: &Words, at: usize, view_text: &str, tokens: &Tokens) -> FormatExportError {
+    let range = words.tokens[at];
+    let (first, last) = (range.start.get(), range.end.get() - 1);
+    let shares = |other: Option<&IxRange<Tokens>>| other == Some(&range);
+    let is = if first != last {
+        format!("tokens {first} to {last}")
+    } else if shares(at.checked_sub(1).and_then(|i| words.tokens.get(i))) || shares(words.tokens.get(at + 1)) {
+        format!("one of the words of token {first}")
+    } else {
+        format!("token {first}")
+    };
+    FormatExportError::InvalidData(format!(
+        "conllu: {layer} is anchored to {} while another column is anchored to {}, and word {at} ({:?}) is {is}, \
+         not token {at} alone: anchor every column to the same units",
+        Tokens::ID,
+        Words::ID,
+        words.form(Ix::new(at as u32), view_text, tokens),
+    ))
 }
 
 fn sanitize_conllu_field(s: &str) -> String {

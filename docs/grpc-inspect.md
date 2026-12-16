@@ -200,14 +200,25 @@ reported, not converted to another output format.
 `turbo:words` layer the rows are the tokens. With one they are its words,
 with a range line over a token that holds several, and LEMMA, UPOS, FEATS,
 HEAD and DEPREL come from the layers anchored to the words
-(`turbo:pos<turbo:words>` and so on). When the graph has a words layer but
-only token-anchored layers fill those columns, nothing describes the
-words, so the rows are the tokens the columns describe. When some columns
-are anchored to the words and another only to the tokens, the token
-column is written if every word is one whole token; otherwise the call is
-refused with `TURBO_E_INVALID_ARGUMENT` naming the layer and the first
-token that is not one word. A column is never `_` because its layer sits
-on the other units.
+(`turbo:pos<turbo:words>` and so on). Where every word is its token (word
+`i` is token `i` alone), a token-anchored layer fills the word rows as
+well, and the words keep their own forms. Where the words are not the
+tokens, two cases remain. When only token-anchored layers fill those
+columns, nothing describes the words, so the rows are the tokens the
+columns describe. When some columns are anchored to the words and another
+only to the tokens, the call is refused with `TURBO_E_INVALID_ARGUMENT`
+naming the layer and the first word that is not its token: one of the
+words of a split token, a word over several tokens, or the word of
+another token. A column is never `_` because its layer sits on the other
+units.
+
+A pipeline that anchors one column to the words and another to the tokens
+therefore formats every document until the first one with a split token,
+such as an English contraction, and is refused there. Anchor every column
+to the same units: the server's own head steps do, since they all read
+the words when the request runs the split head and all read the tokens
+otherwise (docs/grpc-analysis.md, What a Universal Dependencies head
+reads).
 
 ## Limits and errors
 

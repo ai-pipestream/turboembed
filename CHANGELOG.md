@@ -999,10 +999,12 @@ In what a release holds:
   HEAD and DEPREL columns for a graph that has a `turbo:words` layer
   beside token-anchored tags, lemmas or dependencies (a bundle with a
   token split head and tagging heads under `annotate-v1`). The rows are
-  the units the columns describe: the tokens when only token-anchored
-  layers fill the columns, the words otherwise; a token-anchored column
-  beside word-anchored ones is written when every word is one token and
-  refused by name when a token is split (docs/grpc-inspect.md, #4476).
+  the units the columns describe: the words, their own forms kept, when
+  every word is its token or a word-anchored layer fills the columns, and
+  the tokens when the words are not the tokens and only token-anchored
+  layers fill them; a token-anchored column beside word-anchored ones
+  over words that are not the tokens is refused, naming the layer and the
+  first such word (docs/grpc-inspect.md, #4476).
 - The start-up check of configured profiles no longer overwrites a
   `Server::reload_profiles` that landed while it ran (#3782).
 - The zoo's HTTP transport (`turbo-zoo fetch`, `InstallModel`, a

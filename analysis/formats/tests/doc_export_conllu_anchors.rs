@@ -102,6 +102,53 @@ fn words_with_no_columns_keep_their_word_rows() {
     assert!(out.contains("3\tn't\t_\t_\t_\t_\t_\t_\t_\t_\n"), "{out}");
 }
 
+#[test]
+fn words_that_are_their_tokens_keep_their_own_forms_beside_token_columns() {
+    // One word a token, the word of `didn't` under a form of its own:
+    // the rows stay the words and the token columns fill them.
+    let mut doc = tokenized();
+    token_columns(&mut doc);
+    let mut words = Words::new();
+    words.push_token(Ix::new(0));
+    words.push_word(IxRange::new(1, 2), Some("did_not"), None);
+    words.push_token(Ix::new(2));
+    add(&mut doc, words);
+    assert_eq!(conllu(&doc).unwrap(), TOKEN_ROWS.replace("2\tdidn't\t", "2\tdid_not\t"));
+}
+
+fn refused(doc: &Document) -> String {
+    match conllu(doc).unwrap_err() {
+        FormatExportError::InvalidData(detail) => detail,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn the_refusal_names_the_word_that_is_not_its_token() {
+    // A word over two tokens, and a word that is a later token alone:
+    // each is named by what it is.
+    for (ranges, labels, named) in [
+        (
+            &[(0, 1), (1, 3)][..],
+            &["PRON", "VERB"][..],
+            "word 1 (\"didn't answer\") is tokens 1 to 2, not token 1 alone",
+        ),
+        (&[(0, 1), (2, 3)][..], &["PRON", "VERB"][..], "word 1 (\"answer\") is token 2, not token 1 alone"),
+    ] {
+        let mut doc = tokenized();
+        add(&mut doc, Lemmas { lemma: strs(&["she", "didnot", "answer"]) });
+        let mut words = Words::new();
+        for &(start, end) in ranges {
+            words.push_word(IxRange::new(start, end), None, None);
+        }
+        add(&mut doc, words);
+        word_tags(&mut doc, labels);
+        let detail = refused(&doc);
+        assert!(detail.starts_with("conllu: turbo:lemmas is anchored to turbo:tokens while"), "{detail}");
+        assert!(detail.contains(named), "{named} in {detail}");
+    }
+}
+
 fn word_tags(doc: &mut Document, labels: &[&str]) {
     let upos = TagSet::new("upos", &["PRON", "AUX", "PART", "VERB"]);
     let tags = labels.iter().map(|l| upos.tag(l).unwrap()).collect();
@@ -125,11 +172,11 @@ fn a_token_column_beside_word_columns_is_refused_by_name_when_a_token_is_split()
     add(&mut doc, Lemmas { lemma: strs(&["she", "didnot", "answer"]) });
     add(&mut doc, split_words());
     word_tags(&mut doc, &["PRON", "AUX", "PART", "VERB"]);
-    let err = conllu(&doc).unwrap_err();
-    let FormatExportError::InvalidData(detail) = &err else { panic!("{err:?}") };
-    for named in ["turbo:lemmas", "turbo:tokens", "turbo:words", "token 1", "didn't"] {
-        assert!(detail.contains(named), "{named} in {detail}");
-    }
+    assert_eq!(
+        refused(&doc),
+        "conllu: turbo:lemmas is anchored to turbo:tokens while another column is anchored to turbo:words, and \
+         word 2 (\"n't\") is one of the words of token 1, not token 2 alone: anchor every column to the same units"
+    );
 
     // The same words with their own lemmas are written.
     let mut doc = tokenized();
