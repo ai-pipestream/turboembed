@@ -6,7 +6,8 @@
 
 use turbo_analysis_layers::{Portion, Relation, TimeGrain};
 
-use crate::engine::{Build, Ctx, Dim, Item, Parser, Rule, node, opt_glued_word, opt_separator, opt_word, word};
+use crate::engine::rule::opt_separator;
+use crate::engine::{Build, Ctx, Dim, Item, Parser, Rule, node, opt_glued_word, opt_word, word};
 use crate::lang::en::time::date::unit_grain;
 use crate::lang::en::time::range::{self as en, signed_bound};
 use crate::lang::en::time::{date_of, r, tval};
