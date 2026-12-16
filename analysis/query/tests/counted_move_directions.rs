@@ -145,3 +145,60 @@ fn a_reversed_or_fractional_count_reads_as_its_window() {
         ("de 3 a 5 días hábiles después de hoy", seventeen, at("2026-07-22T00:00")),
     ]);
 }
+
+/// Clock units from a day followed by a part of it (`tomorrow morning`)
+/// do not start at its 00:00: the part belongs to the point. No counted
+/// window is read and the part is no filter of its own, as with one such
+/// move (`3 hours after tomorrow morning`).
+#[test]
+fn a_counted_move_in_clock_units_stops_before_a_part_of_the_day() {
+    use QueryComparisonOp::{Eq, Gte, Lt};
+    let analyzer = analyzer("en");
+    let mut wrong = Vec::new();
+    for (query, length, bound, op, start, end) in [
+        ("3 to 5 hours from tomorrow morning", "5 hours", "from tomorrow morning", Gte, Some("2026-07-15T08:00"), None),
+        (
+            "3 to 5 hours after tomorrow morning",
+            "5 hours",
+            "after tomorrow morning",
+            Gte,
+            Some("2026-07-15T12:00"),
+            None,
+        ),
+        ("3 to 5 hours from today morning", "5 hours", "from today morning", Gte, Some("2026-07-14T08:00"), None),
+        (
+            "between 3 and 5 hours from tomorrow in the morning",
+            "5 hours",
+            "from tomorrow in the morning",
+            Gte,
+            Some("2026-07-15T08:00"),
+            None,
+        ),
+        (
+            "3 to 5 hours before tomorrow evening",
+            "5 hours",
+            "before tomorrow evening",
+            Lt,
+            None,
+            Some("2026-07-15T16:00"),
+        ),
+        (
+            "3 to 5 minutes from monday at night",
+            "5 minutes",
+            "from monday at night",
+            Gte,
+            Some("2026-07-20T20:00"),
+            None,
+        ),
+    ] {
+        let got = rows(&analyzer, query);
+        let want = (
+            vec![(length.to_owned(), Eq, None, None), (bound.to_owned(), op, start.map(at), end.map(at))],
+            "3".to_owned(),
+        );
+        if got != want {
+            wrong.push(format!("{query:?}\n  got:  {got:?}\n  want: {want:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
