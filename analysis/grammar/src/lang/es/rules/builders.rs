@@ -191,6 +191,24 @@ pub(super) fn b_suffix(v: &[Value], e: i64) -> Option<Value> {
     Some(Value::Num(Num::new(n.value.checked_mul(pow10(e))?, n.kind, DIGITS)))
 }
 
+/// A capital `G` after digits is a billion, except the mobile network
+/// generation of `5G`.
+pub(super) fn b_billions(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    if en::network_generation(&v[0], ctx) {
+        return None;
+    }
+    b_suffix(v, 9)
+}
+
+/// A capital `T` after digits is a trillion, except the tonne of `5 T.
+/// métrica`.
+pub(super) fn b_trillions(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    if en::before_metric(ctx, "metricas") {
+        return None;
+    }
+    b_suffix(v, 12)
+}
+
 pub(super) fn b_neg_word(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     if !menos_opens(ctx) {
         return None;

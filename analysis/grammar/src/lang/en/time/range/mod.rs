@@ -22,7 +22,8 @@ use crate::lang::en::time::{
 
 mod bounds;
 pub(in crate::lang) use bounds::{
-    b_days_of, b_edge_point, b_empty, b_month_days, b_point, b_range, b_the_decade, b_tpoint, days_of, open_day,
+    b_days_of, b_edge_point, b_empty, b_month_days, b_point, b_range, b_the_decade, b_tpoint, counted_move, days_of,
+    open_day,
 };
 
 mod clocks;
