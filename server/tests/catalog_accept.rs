@@ -341,7 +341,7 @@ async fn load_bundle_checks_what_a_head_was_trained_on() {
     let trained = heads_bundle_under(&home, "trained", Some("CLASS_SHARE_ALIKE"), Some("CC-BY-SA-4.0"));
     let e = a.load_bundle(load("trained", &trained, "alice")).await.unwrap_err();
     assert_eq!(refusal(&e).1, TURBO_E_INVALID_STATE, "{e:?}");
-    let named = "CC-BY-SA-4.0 (training data of head \"pos\") is CLASS_SHARE_ALIKE";
+    let named = "(training data of head \"pos\"): CC-BY-SA-4.0 is CLASS_SHARE_ALIKE";
     assert!(e.message().contains(named) && e.message().contains("alice has not accepted"), "{e:?}");
     assert!(e.message().contains(SA_TEXT), "{e:?}");
     let e = a.load_bundle(load("trained", &trained, "")).await.unwrap_err();
