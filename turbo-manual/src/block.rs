@@ -66,8 +66,8 @@ pub(crate) fn render(text: &str, context: &Context<'_>) -> (Rendered, Vec<Fault>
     let count = structure.kind.len();
     let mut children = vec![Vec::new(); count];
     let mut roots = Vec::new();
-    for i in 0..count {
-        match structure.parent[i] {
+    for (i, parent) in structure.parent.iter().enumerate() {
+        match parent {
             Some(parent) => children[parent.get()].push(i),
             None => roots.push(i),
         }
