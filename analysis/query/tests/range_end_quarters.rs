@@ -1,7 +1,9 @@
 //! A range that ends on a named quarter or half takes in that whole
 //! period, as one that ends on a named month or year does: the filter
-//! ends at the start of the following period. A quarter or half alone,
-//! `until` before one, and an explicit edge keep their bounds.
+//! ends at the start of the following period. `until` before one takes
+//! it in too, so `until X` and `to X` agree (the owner's decision on
+//! #4211, carried on this branch by #4245). A quarter or half alone and
+//! an explicit edge keep their bounds.
 //! Reference: Tuesday 2026-07-14.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
@@ -74,10 +76,20 @@ fn a_range_ending_on_a_named_quarter_or_half_takes_it_in_whole() {
 }
 
 #[test]
-fn a_quarter_alone_until_one_and_an_explicit_end_keep_their_bounds() {
+fn until_a_named_quarter_takes_it_in_whole() {
+    let rows: &[Want] = &[("until Q2 2020", Lt, None, Some("2020-07-01"))];
+    let mut wrong = Vec::new();
+    for lang in ["en", "es", "nl"] {
+        wrong.extend(misses(lang, rows));
+    }
+    wrong.extend(misses("nl", &[("tot Q2 2020", Lt, None, Some("2020-07-01"))]));
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+fn a_quarter_alone_and_an_explicit_end_keep_their_bounds() {
     let rows: &[Want] = &[
         ("Q2 2020", Range, Some("2020-04-01"), Some("2020-07-01")),
-        ("until Q2 2020", Lt, None, Some("2020-04-01")),
         ("from Q1 2020 to the end of Q2 2020", Range, Some("2020-01-01"), Some("2020-07-01")),
         ("from Q1 2020 to 2021", Range, Some("2020-01-01"), Some("2022-01-01")),
         ("from Q1 2020 to June 2020", Range, Some("2020-01-01"), Some("2020-07-01")),
