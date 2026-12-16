@@ -34,8 +34,8 @@ pub static RULES: &[Rule] = &[
     r("num_suffix_k", NUM, 0, &[node(NUMERAL), word("k")], |v, _| b_suffix(v, 3)),
     r("num_suffix_m", NUM, 0, &[node(NUMERAL), crate::engine::exact("M")], |v, _| b_suffix(v, 6)),
     r("num_suffix_mm", NUM, 0, &[node(NUMERAL), crate::engine::exact("MM")], |v, _| b_suffix(v, 6)),
-    r("num_suffix_g", NUM, 0, &[node(NUMERAL), crate::engine::exact("G")], |v, _| b_suffix(v, 9)),
-    r("num_suffix_t", NUM, 0, &[node(NUMERAL), crate::engine::exact("T")], |v, _| b_suffix(v, 12)),
+    r("num_suffix_g", NUM, 0, &[node(NUMERAL), crate::engine::exact("G")], b_billions),
+    r("num_suffix_t", NUM, 0, &[node(NUMERAL), crate::engine::exact("T")], b_trillions),
     r("num_neg_word", NUM, 0, &[node(NEG_WORD), node_if(NUM, non_negative)], b_neg_word),
     r("num_neg_sign", NUM, 0, &[word("-"), node_if(NUM, en_digits_non_negative)], en::b_neg_sign),
     r("num_neg_minus_sign", NUM, 0, &[word("\u{2212}"), node_if(NUM, en_digits_non_negative)], en::b_neg_sign),
@@ -176,8 +176,8 @@ pub static RULES: &[Rule] = &[
     ),
     // Percentages.
     r("pct_sign", PCT, 0, &[node(NUM), word("%")], en::b_percent_after),
-    r("pct_por_ciento", PCT, 0, &[node(NUM), word("por"), word("ciento")], en::b_percent_after),
-    r("pct_por_cien", PCT, 0, &[node(NUM), word("por"), word("cien")], en::b_percent_after),
+    r("pct_por_ciento", PCT, 0, &[node(NUM), word("por"), word("ciento")], b_percent_after_clock),
+    r("pct_por_cien", PCT, 0, &[node(NUM), word("por"), word("cien")], b_percent_after_clock),
 ];
 
 pub(super) fn en_digits_non_negative(v: &Value) -> bool {

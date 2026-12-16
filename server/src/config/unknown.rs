@@ -4,7 +4,8 @@
 //! repeated only when it is a near-miss of a known flag; lowercase hex key
 //! material has the same character set as a flag name (#2133).
 
-const KNOWN_FLAGS: &[&str] = &[
+pub(super) const KNOWN_FLAGS: &[&str] = &[
+    "--accept-terms",
     "--admin",
     "--admin-bearer-token",
     "--admin-bearer-token-file",
@@ -25,6 +26,8 @@ const KNOWN_FLAGS: &[&str] = &[
     "--max-stream-bytes",
     "--metrics-listen",
     "--model",
+    "--otlp-endpoint",
+    "--otlp-protocol",
     "--pii-audit-endpoint",
     "--pii-audit-timeout-ms",
     "--pii-encryption-key",
@@ -43,6 +46,7 @@ const KNOWN_FLAGS: &[&str] = &[
     "--sink-queue-items",
     "--sink-search-projection",
     "--sink-search-quality",
+    "--sink-search-quality-language",
     "--sink-typed-offsets",
     "--sink-typed-view",
     "--tls-cert",

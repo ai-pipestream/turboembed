@@ -41,6 +41,16 @@ service AnalysisService
   // name is refused from then on, as never served.
   rpc UnloadBundle(UnloadBundleRequest) returns (UnloadBundleResponse) {}
 
+  // Reads the server's --config file again and serves what it lists
+  // (docs/grpc.md, Reloading the config file), as SIGHUP does. A model
+  // the file adds or changes is loaded and warmed beside what serves,
+  // then every change is swapped in at once: requests already holding a
+  // replaced or dropped load finish on it, and its sessions are released
+  // after the last of them. The file's profiles are checked against the
+  // models it would serve. All or nothing: a refusal or a failed load
+  // answers with its turbo-code and changes nothing. Admin only.
+  rpc ReloadConfig(ReloadConfigRequest) returns (ReloadConfigResponse) {}
+
   // Each result kind answers with the message it was given, validated.
   rpc RoundTripSparseTerms(SparseTermsResult) returns (SparseTermsResult) {}
   rpc RoundTripTokenVectors(TokenVectorsResult) returns (TokenVectorsResult) {}
@@ -164,6 +174,16 @@ message CapabilitiesResponse
   // runtime_warnings and are not in it. They were printed on the
   // server's stderr like every other.
   uint64 runtime_warnings_dropped = 6;
+
+  // The gRPC methods this server answers, as full paths
+  // ("/inference.GRPCInferenceService/ModelInfer"), sorted (#2428). A
+  // method of these protos that is not listed answers UNIMPLEMENTED
+  // whatever the request. The full build lists every method of the
+  // services it mounts; the kserve-lite build lists the KServe v2, Health
+  // and catalog services, server reflection, and of this service
+  // Capabilities and ProjectChunks alone (docs/kserve-lite.md). A listed
+  // method can still refuse a call, as an admin call does without --admin.
+  repeated string methods = 7;
 }
 
 // The level of one message the runtime logged.
@@ -518,6 +538,30 @@ message UnloadBundleRequest
 }
 
 message UnloadBundleResponse {}
+
+message ReloadConfigRequest {}
+
+// What a reload changed, by served name. Models the file does not list
+// (from --model, --bundle-dir or LoadBundle) are never touched.
+message ReloadConfigResponse
+{
+  // Models the file lists that were not served, now loaded and serving.
+  repeated string added = 1;
+
+  // Models whose settings or resolved bundle directory changed, now
+  // serving from a new load.
+  repeated string replaced = 2;
+
+  // Models the file no longer lists, no longer served.
+  repeated string removed = 3;
+
+  // Models the file lists as they were, left serving untouched.
+  repeated string unchanged = 4;
+
+  // The configured analysis profiles served after the reload, in file
+  // order.
+  repeated string profiles = 5;
+}
 
 // The learned sparse terms of one document or of each unit of a level
 // (#708): the turbo-analysis-layers SparseTerms layer's columns. One
@@ -1357,6 +1401,11 @@ message AnalyzePipelineRequest
   // the selected model's default. Refused when the steps do not include
   // turbo:chunker.
   optional ChunkBudget chunk_budget = 19;
+
+  // The query the turbo:rerank and turbo:extractive-qa steps read, and
+  // the models they run on (#3523). Required by either step; refused
+  // when the steps include neither and no turbo:question.
+  optional PipelineQuery query = 20;
 }
 
 // The token budget of the turbo:chunker step, in the tokens of the model
@@ -1373,6 +1422,23 @@ message ChunkBudget
   // The size the chunker aims at; 0 is half of max_tokens. More than
   // max_tokens is TURBO_E_INVALID_ARGUMENT.
   uint32 target_tokens = 2;
+}
+
+// What the query steps of a pipeline read: the text, written to the
+// document as the turbo:question layer by the turbo:question step, and
+// the served models the steps score and answer with.
+message PipelineQuery
+{
+  // The query turbo:rerank scores the chunks against and the question
+  // turbo:extractive-qa answers. Must not be empty.
+  string text = 1;
+  // A served TASK_RERANK model for turbo:rerank; empty selects the first
+  // served one. Refused when the steps do not include turbo:rerank.
+  string rerank_model = 2;
+  // A served TASK_EXTRACTIVE_QA model for turbo:extractive-qa; empty
+  // selects the first served one. Refused when the steps do not include
+  // turbo:extractive-qa.
+  string qa_model = 3;
 }
 
 // Which view and offsets the progressive Complete event's typed

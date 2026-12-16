@@ -1,5 +1,7 @@
 //! Rerank scores and their query token counts over gRPC.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use turbo_analysis::{Ix, Key};

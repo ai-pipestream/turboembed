@@ -224,25 +224,52 @@ for job in windows-lint windows-test windows-fuzz windows-core windows-cuda; do
   fi
 done
 
-# Our self-hosted runners (TURBO_CI_LINUX) take the queue's Rust lanes
-# and the hourly run's, so neither waits on the organization's cap on
-# hosted jobs; pull request lint and fork pull requests stay hosted.
+# Only merge groups can request the reserved pool. An unset pool leaves
+# the queue on the general Linux runners, then hosted Ubuntu.
 job_runner() {
   awk -v job="  $1:" '$0 == job {f=1; next} f && /^  [^ ]/ {exit} f && /^    runs-on: / {sub(/^    runs-on: /, ""); print; exit}' "$workflow"
 }
 self_hosted="vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}"
+merge_pool="github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE)"
+# Setup has a hosted fallback even when the hourly pool is configured.
+for job in changes shortcuts; do
+  if [[ $(job_runner "$job") != "\${{ $merge_pool || 'ubuntu-24.04' }}" ]]; then
+    echo "$job must use the reserved pool only for merge groups and hosted Ubuntu otherwise" >&2
+    exit 1
+  fi
+done
 for job in lint bench-throughput gate-tests check; do
-  if [[ $(job_runner "$job") != "\${{ github.event_name != 'pull_request' && $self_hosted" ]]; then
-    echo "$job must run on TURBO_CI_LINUX in the queue and the hourly run only; ci.yml has: $(job_runner "$job")" >&2
+  if [[ $(job_runner "$job") != "\${{ $merge_pool || github.event_name != 'pull_request' && $self_hosted" ]]; then
+    echo "$job must prefer TURBO_CI_MERGE only for merge groups; ci.yml has: $(job_runner "$job")" >&2
     exit 1
   fi
 done
+pr_pool="github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR)"
 for job in test fuzz features; do
-  if [[ $(job_runner "$job") != "\${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork != true) && $self_hosted" ]]; then
-    echo "$job must run on TURBO_CI_LINUX except for fork pull requests; ci.yml has: $(job_runner "$job")" >&2
+  if [[ $(job_runner "$job") != "\${{ $pr_pool || github.event_name != 'pull_request' && $self_hosted" ]]; then
+    echo "$job must limit TURBO_CI_PR to same-repository PRs and TURBO_CI_LINUX to non-PR runs; ci.yml has: $(job_runner "$job")" >&2
     exit 1
   fi
 done
+
+# A failing preflight must prevent compilation, including the queue's
+# library tests. A condition with cancelled() loses the implicit success().
+job_body() {
+  awk -v job="  $1:" '$0 == job {f=1; next} f && /^  [^ ]/ {exit} f' "$workflow"
+}
+job_body changes | grep -F 'cargo fmt --all --check' >/dev/null
+job_body changes | grep -F -- '--test bench/tests/tree/line_limit.rs' >/dev/null
+for job in lint gate-tests; do
+  job_body "$job" | grep -Fx '    needs: [changes, shortcuts]' >/dev/null
+  if job_body "$job" | grep -E '^    if:.*(cancelled|failure|always)\(' >/dev/null; then
+    echo "$job must require successful preflight" >&2
+    exit 1
+  fi
+done
+tree='-p turbo-bench -p turbo-pins --test tree'
+[[ $(grep -Fc -- "$tree" "$workflow") == 1 ]]
+job_body lint | grep -F 'scripts/test-in-scratch.sh' | grep -F -- "$tree" >/dev/null
+job_body lint | grep -F 'rmdir "$TEST_SCRATCH"' >/dev/null
 
 # proto and backends-linux go to TURBO_CI_LINUX_FULL off pull requests, and
 # that image's CUDA toolkit is the one backends-linux builds against.

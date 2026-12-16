@@ -5,6 +5,8 @@
 //! settings; the admin opt-in and the job's checks; the stream's rules;
 //! and the one training slot it shares.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::time::Duration;

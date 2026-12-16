@@ -1,6 +1,8 @@
 //! End-to-end gRPC tests for zero-copy suggest lexicons and context-aware
 //! query spellcheck on `TurboVocabularyService` (issue #2341).
 
+#![cfg(feature = "full")]
+
 mod vocab;
 
 use tonic::Code;

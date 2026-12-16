@@ -1,16 +1,14 @@
 //! The AnalysisService rpcs (proto/turbo_analysis.proto,
-//! docs/grpc-analysis.md): the capability listing, LoadBundle and
-//! UnloadBundle, and the four result round trips. Load and unload are
-//! admin calls: the server serves them only when started with the
-//! admin flag (default off), and a request's registration is its own
-//! Arc identity from registration through loading and rollback.
+//! docs/grpc-analysis.md): the capability listing, LoadBundle,
+//! UnloadBundle and ReloadConfig, and the four result round trips. Load,
+//! unload and reload are admin calls, served as the light build serves
+//! them (admin.rs).
 
 use std::sync::Arc;
 
 use tonic::{Request, Response, Status};
 
-use crate::api::{Failure, TURBO_E_INTERNAL, TURBO_E_INVALID_STATE, TURBO_E_UNSUPPORTED};
-use crate::capabilities::{bundle_capabilities, gliner_capabilities, load_config, relation_capabilities};
+use crate::api::{Failure, TURBO_E_INTERNAL};
 use crate::kserve::Reply;
 use crate::progressive;
 use crate::proto::result::analysis_service_server::AnalysisService;
@@ -20,9 +18,9 @@ use crate::proto::result::{
     DocumentWindowResponse, ExtractionResult, FormatDocumentRequest, FormatDocumentResponse,
     InspectDocumentGraphRequest, ListOutputFormatsRequest, ListOutputFormatsResponse, LoadBundleRequest,
     LoadBundleResponse, MultiResVectorsResult, ProjectChunksRequest, ProjectChunksResponse,
-    ProjectSearchDocumentRequest, RecordsResult, RerankAndHighlightRequest, RerankAndHighlightResponse,
-    RerankScoresResult, SearchDocumentProjection, SparseTermsResult, TokenVectorsResult, TypedDocumentResult,
-    UnloadBundleRequest, UnloadBundleResponse,
+    ProjectSearchDocumentRequest, RecordsResult, ReloadConfigRequest, ReloadConfigResponse, RerankAndHighlightRequest,
+    RerankAndHighlightResponse, RerankScoresResult, SearchDocumentProjection, SparseTermsResult, TokenVectorsResult,
+    TypedDocumentResult, UnloadBundleRequest, UnloadBundleResponse,
 };
 use crate::results::Wire;
 use crate::results::{
@@ -37,8 +35,8 @@ use turbo_analysis_layers::SparseTerms;
 
 pub(crate) struct Analysis {
     pub(crate) state: Arc<State>,
-    /// Whether the admin calls, LoadBundle and UnloadBundle, are served
-    /// (the server's --admin flag, off by default).
+    /// Whether the admin calls, LoadBundle, UnloadBundle and
+    /// ReloadConfig, are served (the server's --admin flag, off by default).
     pub(crate) admin: bool,
     /// Where completed stream documents are forwarded, when anywhere.
     pub(crate) sink: Option<Arc<crate::sink::SinkForwarder>>,
@@ -54,16 +52,6 @@ pub(crate) struct Analysis {
 
 fn plain(f: Failure) -> Status {
     to_status(&f, &[])
-}
-
-/// The refusal every LoadBundle and UnloadBundle gets when the server
-/// was not started with the admin flag.
-fn not_admin(what: &str) -> Status {
-    plain(Failure::new(
-        TURBO_E_UNSUPPORTED,
-        0,
-        format!("{what} is admin-only: start the server with --admin to serve it"),
-    ))
 }
 
 /// Validates a result message the way the layer it mirrors checks
@@ -86,74 +74,15 @@ impl AnalysisService for Analysis {
     }
 
     async fn load_bundle(&self, req: Request<LoadBundleRequest>) -> Reply<LoadBundleResponse> {
-        if !self.admin {
-            return Err(not_admin("LoadBundle"));
-        }
-        let req = req.into_inner();
-        let (name, config) = load_config(&req).map_err(plain)?;
-        if let Some(catalog) = self.catalog.clone() {
-            let (bundle, user) = (req.bundle.clone(), req.user.clone());
-            tokio::task::spawn_blocking(move || crate::catalog::check_load(&catalog, &bundle, &user, 12))
-                .await
-                .map_err(|e| plain(Failure::new(TURBO_E_INTERNAL, 0, format!("the licence check failed: {e}"))))?
-                .map_err(plain)?;
-        }
-        let vocabulary = match req.vocabulary.clone() {
-            Some(v) => {
-                let resolver = self.state.vocabulary_resolver.clone();
-                tokio::task::spawn_blocking(move || resolver.resolve_binding(&v))
-                    .await
-                    .map_err(|e| plain(Failure::new(TURBO_E_INTERNAL, 0, format!("the vocabulary check failed: {e}"))))?
-                    .map_err(plain)?
-            }
-            None => Default::default(),
-        };
-        // The registration this request owns, by identity, through
-        // loading, the answer, and rollback: a same-named replacement is
-        // a different Arc and is never touched.
-        let registered = self.state.add_with_vocabulary(name, config, vocabulary).map_err(plain)?;
-        let state = self.state.clone();
-        let loading = registered.clone();
-        let loaded = tokio::task::spawn_blocking(move || state.load_one(&loading)).await;
-        let loaded =
-            loaded.map_err(|e| plain(Failure::new(TURBO_E_INTERNAL, 0, format!("the load's task failed: {e}"))))?;
-        if let Err(e) = loaded {
-            let _ = self.state.remove_if(&registered);
-            return Err(e.to_status());
-        }
-        let capabilities = if let Some(loaded) = registered.loaded.get() {
-            bundle_capabilities(&registered.name, loaded).map_err(plain)?
-        } else if let Some(model) = registered.gliner.get() {
-            gliner_capabilities(
-                &registered.name,
-                model,
-                &registered.vocabulary,
-                registered.placement.get().map(|p| p.execution.clone()),
-            )
-        } else if let Some(model) = registered.relations.get() {
-            relation_capabilities(
-                &registered.name,
-                model,
-                &registered.vocabulary,
-                registered.placement.get().map(|p| p.execution.clone()),
-            )
-        } else {
-            return Err(plain(Failure::new(
-                TURBO_E_INVALID_STATE,
-                0,
-                format!("model {} is not loaded yet", registered.name),
-            )));
-        };
-        Ok(Response::new(LoadBundleResponse { capabilities: Some(capabilities) }))
+        crate::admin::load_bundle(&self.state, self.admin, self.catalog.as_ref(), req.into_inner()).await
     }
 
     async fn unload_bundle(&self, req: Request<UnloadBundleRequest>) -> Reply<UnloadBundleResponse> {
-        if !self.admin {
-            return Err(not_admin("UnloadBundle"));
-        }
-        let req = req.into_inner();
-        self.state.remove(&req.name).map_err(plain)?;
-        Ok(Response::new(UnloadBundleResponse {}))
+        crate::admin::unload_bundle(&self.state, self.admin, req.into_inner())
+    }
+
+    async fn reload_config(&self, _: Request<ReloadConfigRequest>) -> Reply<ReloadConfigResponse> {
+        crate::admin::reload_config(&self.state, self.admin).await
     }
 
     async fn round_trip_sparse_terms(&self, req: Request<SparseTermsResult>) -> Reply<SparseTermsResult> {
@@ -318,26 +247,7 @@ impl AnalysisService for Analysis {
     }
 
     async fn project_chunks(&self, req: Request<ProjectChunksRequest>) -> Reply<ProjectChunksResponse> {
-        let priority =
-            crate::priority::Priority::from_metadata(req.metadata())?.unwrap_or(crate::priority::Priority::Interactive);
-        let deadline = crate::deadline::Deadline::from_request(&req)?;
-        if deadline.is_expired() {
-            self.state.metrics.record_cancelled_before_exec();
-            return Err(crate::deadline::deadline_status());
-        }
-        let req = req.into_inner();
-        let out = crate::inspect::query::project_chunks_served(
-            self.state.clone(),
-            req,
-            self.pii_policy,
-            priority,
-            deadline.clone(),
-        )
-        .await;
-        if deadline.is_expired() {
-            return Err(crate::deadline::deadline_status());
-        }
-        Ok(Response::new(out.map_err(plain)?))
+        crate::inspect::query::project_chunks(&self.state, self.pii_policy, req).await
     }
 
     async fn list_output_formats(&self, req: Request<ListOutputFormatsRequest>) -> Reply<ListOutputFormatsResponse> {

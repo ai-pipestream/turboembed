@@ -3,15 +3,126 @@
 //! holidays and set words. Values and flags are those of the English
 //! time words, so the shared builders read them alike.
 
-use crate::engine::{Dim, Entry};
+use crate::engine::{Ctx, Dim, Entry, Grammar};
 use crate::lang::en::time::lexicon::{
     CHRISTMAS, CHRISTMAS_EVE, DAY, EASTER, HOUR, MINUTE, MONTH_U, NEW_YEARS_EVE, NIGHT, SECOND, WEEK, WEEKEND, YEAR,
     every, rel, unit,
 };
 
 use super::{
-    ABBR, AMBIG, ART, DAYWORD, DE, HOLIDAY, KIND, MONTH, PART, PLURAL, RELW, SEASON, SETWORD, TONIGHT, UNIT, WEEKDAY,
+    ABBR, AMBIG, ART, DAYWORD, DE, HOLIDAY, HOUR_ART, KIND, MONTH, PART, PLURAL, RELW, SEASON, SETWORD, TONIGHT, UNIT,
+    WEEKDAY,
 };
+
+pub(super) fn starts_ambiguous(ctx: &Ctx<'_>, dim: Dim) -> bool {
+    super::SPANISH_TIMES.lexicon().lookup(ctx.word(ctx.start)).iter().any(|e| e.dim == dim && e.flags & AMBIG != 0)
+}
+
+/// Plural nouns that take `las` and an hour other than one, in the lexer's
+/// folded form (`páginas` is `paginas`, `ñ` stays). Leave ambiguous forms
+/// such as `sales` and `llamas` to the clock reading.
+pub(super) const PLURAL_COUNTED_NOUNS: &[&str] = &[
+    "alumnas",
+    "amigas",
+    "asociaciones",
+    "autoridades",
+    "bicicletas",
+    "botellas",
+    "cajas",
+    "casas",
+    "centrales",
+    "chicas",
+    "ciudades",
+    "clientas",
+    "compañeras",
+    "cosas",
+    "empleadas",
+    "empresas",
+    "entidades",
+    "escuelas",
+    "estudiantes",
+    "familias",
+    "fotos",
+    "habitaciones",
+    "hermanas",
+    "hijas",
+    "instituciones",
+    "invitadas",
+    "manos",
+    "mesas",
+    "motos",
+    "mujeres",
+    "niñas",
+    "oficinas",
+    "opciones",
+    "organizaciones",
+    "pacientes",
+    "paginas",
+    "pasajeras",
+    "personas",
+    "profesoras",
+    "puertas",
+    "reuniones",
+    "sillas",
+    "sucursales",
+    "tareas",
+    "tiendas",
+    "trabajadoras",
+    "universidades",
+    "veces",
+    "vecinas",
+    "ventanas",
+    "viviendas",
+    "zonas",
+];
+
+/// Singular countable nouns that suppress a bare hour after `la una` or
+/// `la 1`, in the lexer's folded form. Agenda event, task and place nouns
+/// (`reunion`, `oficina`, `escuela`, `tarea`, `casa`, `tienda`, `universidad`,
+/// `sucursal`, `ciudad`, `vivienda`, `central`) stay out so `a la una
+/// reunión` keeps its clock.
+pub(super) const SINGULAR_COUNTED_NOUNS: &[&str] = &[
+    "alumna",
+    "amiga",
+    "asociacion",
+    "autoridad",
+    "bicicleta",
+    "botella",
+    "caja",
+    "chica",
+    "clienta",
+    "compañera",
+    "cosa",
+    "empleada",
+    "empresa",
+    "entidad",
+    "estudiante",
+    "familia",
+    "foto",
+    "habitacion",
+    "hermana",
+    "hija",
+    "institucion",
+    "invitada",
+    "mano",
+    "mesa",
+    "moto",
+    "mujer",
+    "niña",
+    "opcion",
+    "organizacion",
+    "paciente",
+    "pagina",
+    "pasajera",
+    "persona",
+    "profesora",
+    "puerta",
+    "silla",
+    "trabajadora",
+    "vecina",
+    "ventana",
+    "vez",
+];
 
 const fn e(word: &'static str, dim: Dim, value: i64, flags: u8) -> Entry {
     Entry { word, dim, value, flags }
@@ -96,6 +207,7 @@ pub const ENTRIES: &[Entry] = &[
     e("hras", UNIT, unit(HOUR, 1), PLURAL),
     e("hr", UNIT, unit(HOUR, 1), 0),
     e("hrs", UNIT, unit(HOUR, 1), PLURAL),
+    e("hs", UNIT, unit(HOUR, 1), PLURAL),
     e("minuto", UNIT, unit(MINUTE, 1), 0),
     e("minutos", UNIT, unit(MINUTE, 1), PLURAL),
     e("min", UNIT, unit(MINUTE, 1), 0),
@@ -180,4 +292,24 @@ pub const ENTRIES: &[Entry] = &[
     e("la", ART, 0, 0),
     e("los", ART, 0, PLURAL),
     e("las", ART, 0, PLURAL),
+    e("la", HOUR_ART, 0, 0),
+    e("las", HOUR_ART, 0, PLURAL),
+];
+
+/// Words after `a las 14 horas` that make the hours a count: from an event
+/// (`de nacer`, `del ingreso`, `tras la dosis`), per day (`diarias`) or in
+/// a row (`seguidas`).
+pub(super) const COUNTED_HOURS: &[&str] = &[
+    "de",
+    "del",
+    "tras",
+    "desde",
+    "anterior",
+    "anteriores",
+    "posterior",
+    "posteriores",
+    "contadas",
+    "transcurridas",
+    "diarias",
+    "seguidas",
 ];

@@ -6,6 +6,8 @@
 //! the same rule as the main view. A refusal names the option, never the
 //! value.
 
+#![cfg(feature = "full")]
+
 use turbo_analysis::{Analyzer, Document, ViewId};
 use turbo_kserve::api::{Failure, TURBO_E_INVALID_ARGUMENT, TURBO_E_INVALID_STATE};
 use turbo_kserve::inspect::inspect_document_window_under;

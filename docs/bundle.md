@@ -7,6 +7,13 @@ to tokenize for it, what it computes, which artifact each backend runs,
 and carries a small reference the loader checks itself against on every
 machine.
 
+A bundle is made from a recipe (`turbo-bundle make`), or, for a
+checkpoint directory of a family the core runs (BERT, RoBERTa and
+XLM-RoBERTa, ModernBERT, nomic-bert), with no recipe: `turbo-bundle
+import` derives every field from the checkpoint's files and writes a
+reference computed on this library's CPU device, marked as such
+(docs/setup/bundles.md, "Importing a checkpoint").
+
 ## Layout
 
 ```

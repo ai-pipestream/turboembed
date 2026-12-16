@@ -2,6 +2,8 @@
 //! annotator fails before another required producer finishes. No test
 //! annotators, fault hooks, sleeps or elapsed-time assertions are used.
 
+#![cfg(feature = "full")]
+
 use std::sync::atomic::AtomicBool;
 
 use tokio_stream::StreamExt;

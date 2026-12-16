@@ -1,6 +1,8 @@
 //! gRPC integration and latency benchmark tests for `#2342`:
 //! `AnalysisService::RerankAndHighlight` and `RoundTripRerankAndHighlight`.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::time::Instant;

@@ -12,6 +12,8 @@
 //! adds per-kind release ceilings (#1943) and leaves the first golden as
 //! it was.
 
+#![cfg(feature = "full")]
+
 #[path = "pii_policy/common.rs"]
 mod common;
 

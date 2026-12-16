@@ -8,7 +8,7 @@
 //! deterministic encryption oracle on a server that need not authenticate
 //! it.
 
-#![cfg(feature = "pii-reversible")]
+#![cfg(all(feature = "full", feature = "pii-reversible"))]
 
 #[path = "pii_policy/common.rs"]
 mod common;

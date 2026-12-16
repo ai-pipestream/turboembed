@@ -1,3 +1,5 @@
+#![cfg(feature = "full")]
+
 mod common;
 #[path = "gliner_progressive/fixture.rs"]
 mod fixture;

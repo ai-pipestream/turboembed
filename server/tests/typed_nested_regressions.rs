@@ -1,5 +1,7 @@
 //! Additional real graph/RPC controls for transitive anchors and nested references.
 
+#![cfg(feature = "full")]
+
 mod common;
 #[path = "typed_nested/context.rs"]
 mod context;

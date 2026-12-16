@@ -6,6 +6,8 @@
 //! for a session never blocks cancellation; and an unload plus reload
 //! under one name never mixes loads in one batch. Nothing is mocked.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::time::{Duration, Instant};

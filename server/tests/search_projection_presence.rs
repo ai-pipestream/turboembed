@@ -4,6 +4,8 @@
 //! absent with its exact decimal kept, and the validator refuses half a
 //! range and a non-finite float.
 
+#![cfg(feature = "full")]
+
 use prost::Message;
 use turbo_analysis::{Analyzer, Bound, Document, ViewId};
 use turbo_analysis_layers::NumberNotation;

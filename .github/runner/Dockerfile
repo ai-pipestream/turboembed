@@ -12,7 +12,7 @@ ARG RUNNER_SHA256=08e9ccb3604d2462c24b5e33604dc30810296ca15cc65f23cffd4317eb144c
 
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      build-essential ca-certificates curl git jq pkg-config libssl-dev \
+      build-essential ca-certificates curl gh git jq pkg-config libssl-dev \
       unzip xz-utils zstd tini \
  && rm -rf /var/lib/apt/lists/*
 

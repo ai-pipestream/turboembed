@@ -4,6 +4,8 @@
 //! the receipt, and neither a planted value nor the redacted text; the
 //! redacted text appears only when the sink output allows rewritten text.
 
+#![cfg(feature = "full")]
+
 mod common;
 #[path = "pii_redact/fixture.rs"]
 mod fixture;

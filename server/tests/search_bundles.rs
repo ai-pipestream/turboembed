@@ -1,6 +1,8 @@
 //! Real `embed_bundle`, `rerank_bundle`, admin gate, snapshot confinement,
 //! and gRPC error code tests for `TurboSearchService` (`#1221`).
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::collections::HashMap;

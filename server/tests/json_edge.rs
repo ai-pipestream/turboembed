@@ -4,13 +4,22 @@
 //! limits, lanes and deadlines. The listener is off unless asked for.
 
 // The fixtures' fingerprint helpers are for the release tests.
+#[cfg(feature = "full")]
 #[path = "json_edge/bounds.rs"]
 mod bounds;
 #[allow(dead_code)]
 #[path = "pii_release/certs.rs"]
 mod certs;
+// The chunks and rerank routes answer only in the full build, so their
+// tests (bounds, chunks, lanes, rerank) are full-only; the light build's
+// answer for them is held in json_edge/light.rs.
+#[cfg(feature = "full")]
 #[path = "json_edge/chunks.rs"]
 mod chunks;
+#[path = "json_edge/cohere_embed.rs"]
+mod cohere_embed;
+#[path = "json_edge/cohere_one_run.rs"]
+mod cohere_one_run;
 #[path = "common/mod.rs"]
 mod common;
 #[path = "json_edge/guards.rs"]
@@ -19,10 +28,15 @@ mod guards;
 mod http;
 #[path = "kserve/mod.rs"]
 mod kserve;
+#[cfg(feature = "full")]
 #[path = "json_edge/lanes.rs"]
 mod lanes;
+#[cfg(not(feature = "full"))]
+#[path = "json_edge/light.rs"]
+mod light;
 #[path = "json_edge/parity.rs"]
 mod parity;
+#[cfg(feature = "full")]
 #[path = "json_edge/rerank.rs"]
 mod rerank;
 #[path = "json_edge/secure.rs"]
@@ -35,6 +49,7 @@ use std::net::SocketAddr;
 use kserve::*;
 
 pub const EMBEDDINGS: &str = turbo_kserve::edge::EMBEDDINGS;
+pub const COHERE_EMBED: &str = turbo_kserve::edge::COHERE_EMBED;
 pub const MODELS: &str = turbo_kserve::edge::MODELS;
 pub const RERANK: &str = turbo_kserve::edge::RERANK;
 pub const CHUNKS: &str = turbo_kserve::edge::CHUNKS;

@@ -3,6 +3,8 @@
 //! span in canonical UTF-8 bytes, covered mention rows, rule, strategy and
 //! policy revision, and the validator refuses a broken edit.
 
+#![cfg(feature = "full")]
+
 use turbo_analysis::{Analyzer, Document};
 use turbo_kserve::offsets::OffsetMode;
 use turbo_kserve::proto::result::pii_edit_rule::Rule;

@@ -66,7 +66,7 @@ impl CallScope {
     }
 }
 
-fn current_scope() -> (Priority, Option<Arc<AtomicBool>>) {
+pub(crate) fn current_scope() -> (Priority, Option<Arc<AtomicBool>>) {
     ACTIVE_SCOPE.with(|slot| slot.borrow().clone().unwrap_or((Priority::Interactive, None)))
 }
 

@@ -1,7 +1,17 @@
 //! The Open Inference Protocol (KServe v2), the analysis result layer
 //! and the model catalog over gRPC, served from the library's C interface as
-//! docs/kserve.md and docs/grpc-analysis.md map them.
+//! docs/kserve.md and docs/grpc-analysis.md map them. Without the `full`
+//! feature it is the light build (docs/kserve-lite.md): KServe v2, Health,
+//! the catalog and ProjectChunks, every other call UNIMPLEMENTED.
 
+// The light build compiles the modules both builds share whole, and what
+// only a full-only call reaches in them is unused there. Each such module
+// carries an allow for the light build alone, so a module with no
+// full-only half (`lite`, `config`, `edge` and the rest) is linted in full
+// by the light lane, and the full build keeps these lints everywhere.
+
+mod admin;
+#[cfg(feature = "full")]
 pub mod analysis;
 pub mod api;
 pub mod auth;
@@ -13,34 +23,59 @@ pub mod config;
 pub mod deadline;
 pub mod device;
 pub mod edge;
+#[cfg(feature = "full")]
 pub mod format;
+#[cfg(feature = "full")]
+mod full;
 mod health;
 mod infer;
+mod infer_outputs;
 mod infer_ranges;
 pub mod inspect;
 mod kserve;
+#[cfg(not(feature = "full"))]
+mod lite;
 pub mod metrics;
 pub mod offsets;
+pub mod otel;
+#[cfg(feature = "full")]
 pub mod pii_policy;
 pub mod priority;
 pub mod probe;
+mod probes;
+#[cfg(feature = "full")]
 pub mod progressive;
 mod reflection;
+#[cfg(feature = "full")]
 pub mod release;
+mod reload;
+/// The value forms the disclosure decision names, all the light build
+/// keeps of the release.
+#[cfg(not(feature = "full"))]
+pub mod release {
+    #[allow(dead_code)]
+    pub mod caps;
+}
 pub mod results;
 pub mod runtime_log;
+#[cfg(feature = "full")]
 pub mod search;
+mod shutdown;
+#[cfg(feature = "full")]
 pub mod sink;
 pub mod state;
 pub mod status;
 pub mod stream;
 pub mod tasks;
 pub mod tls;
+#[cfg(feature = "full")]
 mod training;
+#[cfg(feature = "full")]
 pub mod vocabulary;
 
 pub use crate::auth::AuthConfig;
 pub use crate::priority::{MAX_INTERACTIVE_BURST, MAX_QUEUE_DEPTH, PRIORITY_HEADER, Priority};
+pub use crate::reload::Reloaded;
 pub use crate::state::Held;
 pub use crate::tls::TlsConfig;
 
@@ -48,6 +83,7 @@ pub use crate::tls::TlsConfig;
 pub mod proto;
 
 use std::net::SocketAddr;
+#[cfg(feature = "full")]
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -60,12 +96,17 @@ use crate::config::ModelConfig;
 use crate::proto::grpc_inference_service_server::GrpcInferenceServiceServer;
 use crate::proto::health::health_server::HealthServer;
 use crate::proto::result::analysis_service_server::AnalysisServiceServer;
+#[cfg(feature = "full")]
 use crate::proto::search::turbo_search_service_server::TurboSearchServiceServer;
+#[cfg(feature = "full")]
 use crate::proto::sink::turbo_sink_service_server::TurboSinkServiceServer;
 use crate::proto::training::turbo_catalog_service_server::TurboCatalogServiceServer;
+#[cfg(feature = "full")]
 use crate::proto::training::turbo_training_service_server::TurboTrainingServiceServer;
+#[cfg(feature = "full")]
 use crate::proto::vocabulary::turbo_vocabulary_service_server::TurboVocabularyServiceServer;
-use crate::sink::{SinkConfig, SinkForwarder, SinkReceiver, SinkStats};
+#[cfg(feature = "full")]
+use crate::sink::{SinkConfig, SinkForwarder, SinkReceiver};
 use crate::state::State;
 
 /// How long [`Server::stop`] waits for calls in flight before cutting them.
@@ -77,6 +118,7 @@ pub const STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 /// analysis service adds and removes bundles while serving.
 pub struct Server {
     state: Arc<State>,
+    #[cfg(feature = "full")]
     search_registry: Arc<search::SearchRegistry>,
     addr: SocketAddr,
     metrics_addr: Option<SocketAddr>,
@@ -85,7 +127,9 @@ pub struct Server {
     metrics_stop: Option<oneshot::Sender<()>>,
     metrics_task: Option<JoinHandle<()>>,
     http: Option<edge::Listener>,
+    #[cfg(feature = "full")]
     sink: Option<Arc<SinkForwarder>>,
+    tracer: Option<otel::TracerHandle>,
 }
 
 /// What the server serves beyond inference and analysis. `admin` is the
@@ -98,10 +142,12 @@ pub struct Server {
 /// ListTeachers is served. `sink` forwards every
 /// document an analysis stream completes to a downstream TurboSinkService;
 /// `sink_receiver` serves that service here, handing it each accepted item.
+/// The light build has no field for what only a full-only service reads.
 #[derive(Debug, Clone, Default)]
 pub struct Serve {
     pub admin: bool,
     /// Whether to sync persisted search snapshots; the registry defaults to off.
+    #[cfg(feature = "full")]
     pub search_snapshot_sync: Option<bool>,
     /// Zoo mode, which needs a catalog: any user records their own
     /// acceptance and installs, a read fetches a permitted artifact not yet
@@ -110,27 +156,35 @@ pub struct Serve {
     /// Installs every permissive artifact in the background at start,
     /// which needs a catalog (docs/grpc-catalog.md, Prefetch).
     pub prefetch: bool,
+    #[cfg(feature = "full")]
     pub vocabulary: Option<PathBuf>,
     pub catalog: Option<catalog::Catalog>,
     /// Google sign-in for users' Drive sources (docs/grpc-catalog.md).
     pub drive: Option<catalog::DriveSignIn>,
+    #[cfg(feature = "full")]
     pub training: Option<PathBuf>,
     /// How long a TrainComponent upload may go without a message before
     /// it is refused and the training slot freed (docs/grpc-training.md);
     /// one minute when `None`.
+    #[cfg(feature = "full")]
     pub upload_idle: Option<std::time::Duration>,
+    #[cfg(feature = "full")]
     pub sink: Option<SinkConfig>,
+    #[cfg(feature = "full")]
     pub sink_search_projection: Option<sink::SinkSearch>,
+    #[cfg(feature = "full")]
     pub sink_receiver: Option<SinkReceiver>,
     /// What a request's PiiOutputOptions may turn on
     /// (`--pii-output-allow`, docs/grpc-analysis.md, PII output).
     pub pii_output: results::disclosure::PiiOutputPolicy,
     /// PII value release to granted services (`--pii-grant`, #1909); none
     /// withholds every value.
+    #[cfg(feature = "full")]
     pub pii_release: Option<release::ReleaseConfig>,
     /// The encryption keys of the redaction policies' AES-256-GCM and FF1
     /// arms on a server with no `pii_release` (#2111); with one, its
     /// `encryption_keys` serve and this must be empty.
+    #[cfg(feature = "full")]
     pub pii_encryption_keys: Vec<release::keys::TokenKeyFile>,
     /// The most bytes one call's request may carry in all, frames
     /// included; `config::DEFAULT_MAX_STREAM_BYTES` when `None`.
@@ -151,7 +205,17 @@ pub struct Serve {
     /// through `pii_release`'s token keys or the encryption keys, their
     /// dictionary references through the vocabulary store, and a bad
     /// reference fails start.
+    #[cfg(feature = "full")]
     pub pii_policies: pii_policy::PolicyFiles,
+    /// Optional OTLP trace export (`--otlp-endpoint` or `OTEL_EXPORTER_OTLP_*`); off when `None`.
+    pub otlp: Option<otel::OtlpConfig>,
+    /// The operator's analysis profiles (the config file's `profiles`,
+    /// #3523), served by `AnalyzeDocumentProgressive` by name once `load`
+    /// has checked each against the loaded models.
+    #[cfg(feature = "full")]
+    pub profiles: Vec<config::ProfileConfig>,
+    /// The `--config` file a reload reads again (SIGHUP, ReloadConfig).
+    pub reload: Option<config::Reload>,
 }
 
 impl Server {
@@ -178,14 +242,19 @@ impl Server {
         }
         let names = config::names_with(&models, serve.admin || serve.zoo)?;
         config::distinct_batching(&serve.batching)?;
+        #[cfg(feature = "full")]
+        config::check_profiles(&serve.profiles)?;
         let builder = tls::configure_server(tonic::transport::Server::builder(), serve.tls.as_ref())?;
         let listener = TcpListener::bind(listen).await.map_err(|e| format!("listen on {listen}: {e}"))?;
         let addr = listener.local_addr().map_err(|e| format!("listen on {listen}: {e}"))?;
+        #[cfg(feature = "full")]
         let store = match &serve.vocabulary {
             Some(dir) => Some(Arc::new(vocabulary::Store::open(dir).map_err(|e| format!("vocabulary store: {e}"))?)),
             None => None,
         };
+        #[cfg(feature = "full")]
         let token_keys = serve.pii_release.as_ref().map_or(&[][..], |r| &r.token_keys[..]);
+        #[cfg(feature = "full")]
         let encryption_keys = match &serve.pii_release {
             Some(_) if !serve.pii_encryption_keys.is_empty() => {
                 return Err("encryption keys go in the release config when there is one".into());
@@ -196,29 +265,47 @@ impl Server {
                 &serve.pii_encryption_keys[..]
             }
         };
+        #[cfg(feature = "full")]
         let mut resolver = pii_policy::ServerResolver::load(token_keys, encryption_keys, store.clone())?;
         // Without a release no caller need be authenticated, so a key
         // loaded on its own serves the operator's named policies only: an
         // inline FF1 arm choosing its own tweak would be an oracle (#2111).
+        #[cfg(feature = "full")]
         if serve.pii_release.is_none() {
             resolver = resolver.named_only_encryption();
         }
-        let policies = pii_policy::NamedPolicies::from_files(&serve.pii_policies, &resolver)?;
-        let state = Arc::new(
-            State::new(names, models)
-                .with_pii_policies(policies, resolver.shared())
-                .with_vocabulary(store.clone())
-                .with_batching(serve.batching.clone()),
-        );
+        #[cfg(feature = "full")]
+        let sink_served = serve.sink_receiver.is_some();
+        #[cfg(not(feature = "full"))]
+        let sink_served = false;
+        let (tracer, tracer_handle) = otel::Tracer::start_configured(serve.otlp.clone())?;
+        let state = State::new(names, models)
+            .with_batching(serve.batching.clone())
+            .with_reload(serve.reload.clone(), serve.catalog.clone())
+            .with_methods(capabilities::methods(sink_served))
+            .with_tracer(tracer);
+        #[cfg(feature = "full")]
+        let state = state
+            .with_pii_policies(
+                pii_policy::NamedPolicies::from_files(&serve.pii_policies, &resolver)?,
+                resolver.shared(),
+            )
+            .with_vocabulary(store.clone());
+        let state = Arc::new(state);
+        #[cfg(feature = "full")]
+        state.profiles.set_pending(serve.profiles);
         let ceiling = serve.max_stream_bytes.unwrap_or(config::DEFAULT_MAX_STREAM_BYTES);
         let max_reply_bytes = config::max_reply_bytes(max_message_bytes);
         let kserve = GrpcInferenceServiceServer::new(kserve::Inference { state: state.clone() })
             .max_decoding_message_size(max_message_bytes)
             .max_encoding_message_size(max_reply_bytes);
+        #[cfg(feature = "full")]
         let search_registry = Arc::new(search::SearchRegistry::new());
+        #[cfg(feature = "full")]
         if let Some(sync) = serve.search_snapshot_sync {
             search_registry.snapshot_sync.store(sync, std::sync::atomic::Ordering::Relaxed);
         }
+        #[cfg(feature = "full")]
         let search = TurboSearchServiceServer::new(search::SearchService {
             state: state.clone(),
             registry: search_registry.clone(),
@@ -230,6 +317,7 @@ impl Server {
         let health = HealthServer::new(health::HealthService { state: state.clone() })
             .max_decoding_message_size(max_message_bytes)
             .max_encoding_message_size(max_reply_bytes);
+        #[cfg(feature = "full")]
         let training = match &serve.training {
             Some(dir) => Some(training::open(dir).map_err(|e| format!("training directory: {e}"))?),
             None => None,
@@ -250,22 +338,28 @@ impl Server {
         };
         // The forwarder spawns its drain, so it starts after every step that
         // can refuse the start: a refused start leaves no task behind.
+        #[cfg(feature = "full")]
         if let Some(s) = &serve.sink
             && !serve.pii_output.allows(&s.pii_output)
         {
             return Err("the sink's PII output asks for more than the server's PII output policy allows".into());
         }
+        #[cfg(feature = "full")]
         let release = release::Release::start_with(
             serve.pii_release.as_ref(),
             serve.tls.as_ref(),
             state.pii_policies.clone(),
             state.pii_resolver.clone(),
         )?;
+        #[cfg(feature = "full")]
         let sink_sp = serve.sink_search_projection;
+        #[cfg(feature = "full")]
         let sink = serve.sink.as_ref().map(|c| SinkForwarder::start_with(c, sink_sp)).transpose()?;
+        #[cfg(feature = "full")]
         if let Some(s) = &sink {
             state.metrics.bind_sink(s.clone());
         }
+        #[cfg(feature = "full")]
         let analysis = Arc::new(analysis::Analysis {
             state: state.clone(),
             admin: serve.admin,
@@ -274,6 +368,13 @@ impl Server {
             pii_policy: serve.pii_output,
             release,
         });
+        #[cfg(not(feature = "full"))]
+        let analysis = Arc::new(lite::Analysis {
+            state: state.clone(),
+            admin: serve.admin,
+            catalog: serve.catalog.clone(),
+            pii_policy: serve.pii_output,
+        });
         // The edge's routes over the analysis calls answer from here on.
         if let Some(edge) = &http {
             edge.serve_analysis(analysis.clone());
@@ -281,11 +382,13 @@ impl Server {
         let analysis = AnalysisServiceServer::from_arc(analysis)
             .max_decoding_message_size(max_message_bytes)
             .max_encoding_message_size(max_reply_bytes);
+        #[cfg(feature = "full")]
         let receiver = serve.sink_receiver.map(|r| {
             TurboSinkServiceServer::new(r)
                 .max_decoding_message_size(max_message_bytes)
                 .max_encoding_message_size(max_reply_bytes)
         });
+        #[cfg(feature = "full")]
         let training = TurboTrainingServiceServer::new(training::TrainingService::new(
             state.clone(),
             store.clone(),
@@ -296,6 +399,7 @@ impl Server {
         ))
         .max_decoding_message_size(max_message_bytes)
         .max_encoding_message_size(max_reply_bytes);
+        #[cfg(feature = "full")]
         let vocabulary = TurboVocabularyServiceServer::new(vocabulary::Vocabulary::new(store, serve.admin))
             .max_decoding_message_size(max_message_bytes)
             .max_encoding_message_size(max_reply_bytes);
@@ -308,34 +412,39 @@ impl Server {
         ))
         .max_decoding_message_size(max_message_bytes)
         .max_encoding_message_size(max_reply_bytes);
-        let (refl_v1, refl_v1alpha) = reflection::services(max_message_bytes, max_reply_bytes, receiver.is_some())?;
+        let (refl_v1, refl_v1alpha) = reflection::services(max_message_bytes, max_reply_bytes, sink_served)?;
         let (stop, stopped) = oneshot::channel::<()>();
         // TCP_NODELAY on every accepted socket. The builder's tcp_nodelay
         // does not reach a listener served with serve_with_incoming, and
         // without it a response written in two segments waits for the
         // client's delayed ACK (about 40 ms a ModelInfer).
         let incoming = TcpIncoming::from(listener).with_nodelay(Some(true));
-        let task = tokio::spawn(
-            builder
-                .layer(metrics::MetricsLayer::new(state.metrics.clone()))
-                .layer(auth::AuthLayer::new(serve.auth))
-                .layer(tower::util::MapRequestLayer::new(ceiling::cap(ceiling)))
-                .add_service(kserve)
-                .add_service(stream::input::marked(analysis))
-                .add_service(search)
-                .add_service(health)
-                .add_service(vocabulary)
-                .add_service(catalog)
-                .add_service(training)
-                .add_service(refl_v1)
-                .add_service(refl_v1alpha)
-                .add_optional_service(receiver)
-                .serve_with_incoming_shutdown(incoming, async {
-                    let _ = stopped.await;
-                }),
-        );
+        let mut builder = builder
+            .layer(metrics::MetricsLayer::new(state.metrics.clone()))
+            .layer(auth::AuthLayer::new(serve.auth))
+            .layer(tower::util::MapRequestLayer::new(ceiling::cap(ceiling)));
+        // What both builds serve; the full build's own services follow.
+        let router = builder
+            .add_service(kserve)
+            .add_service(health)
+            .add_service(catalog)
+            .add_service(refl_v1)
+            .add_service(refl_v1alpha);
+        #[cfg(feature = "full")]
+        let router = router
+            .add_service(stream::input::marked(analysis))
+            .add_service(search)
+            .add_service(vocabulary)
+            .add_service(training)
+            .add_optional_service(receiver);
+        #[cfg(not(feature = "full"))]
+        let router = router.add_service(analysis);
+        let task = tokio::spawn(router.serve_with_incoming_shutdown(incoming, async {
+            let _ = stopped.await;
+        }));
         Ok(Server {
             state,
+            #[cfg(feature = "full")]
             search_registry,
             addr,
             metrics_addr,
@@ -344,32 +453,10 @@ impl Server {
             metrics_stop,
             metrics_task,
             http,
+            #[cfg(feature = "full")]
             sink,
+            tracer: tracer_handle,
         })
-    }
-
-    /// Configures the directory within which `PersistIndex` and
-    /// `CreateIndex.load_from_path` read and write plain snapshot file names.
-    pub fn set_search_snapshot_dir(&self, dir: impl Into<std::path::PathBuf>) {
-        self.search_registry.set_snapshot_dir(dir.into());
-    }
-
-    /// Sets whether `CreateIndex.load_from_path` checks every retained
-    /// document graph in a snapshot: parses it, compares its source text with
-    /// the retained text, and imports its layers. On by default; turned off,
-    /// only the graph size cap is checked, which restores faster.
-    pub fn set_search_snapshot_graph_check(&self, check: bool) {
-        self.search_registry.snapshot_graph_check.store(check, std::sync::atomic::Ordering::Relaxed);
-    }
-
-    /// Sets whether `PersistIndex` syncs the snapshot file before it replaces
-    /// the destination and, on Unix, the snapshot directory after. Off by
-    /// default: the call returns sooner and a crash or power loss can lose or
-    /// truncate a snapshot the call reported as written. Turned on, each call
-    /// takes milliseconds longer and, on Unix, the snapshot it reports survives
-    /// a crash; on Windows the renamed directory entry is not synced.
-    pub fn set_search_snapshot_sync(&self, sync: bool) {
-        self.search_registry.snapshot_sync.store(sync, std::sync::atomic::Ordering::Relaxed);
     }
 
     pub fn local_addr(&self) -> SocketAddr {
@@ -393,11 +480,21 @@ impl Server {
         self.state.metrics.render(&self.state, metrics::Format::Text)
     }
 
-    /// Loads every model and makes its sessions. The error names the model,
-    /// the call, its status, the field and the library's message.
+    /// Loads every model and makes its sessions, then checks the
+    /// configured analysis profiles against them. The error names the
+    /// model, the call, its status, the field and the library's message,
+    /// or the profile and what its check refused.
     pub async fn load(&self) -> std::result::Result<(), String> {
         let state = self.state.clone();
-        tokio::task::spawn_blocking(move || state.load()).await.map_err(|e| format!("loading failed: {e}"))?
+        tokio::task::spawn_blocking(move || {
+            state.load()?;
+            #[cfg(feature = "full")]
+            state.profiles.check_pending(&state)?;
+            state.mark_started();
+            Ok(())
+        })
+        .await
+        .map_err(|e| format!("loading failed: {e}"))?
     }
 
     /// Takes an idle session of `model` from its pool as a ModelInfer does,
@@ -419,23 +516,6 @@ impl Server {
     ) -> api::Result<impl Future<Output = api::Result<Held>> + Send + 'static> {
         let (_, loaded) = self.state.ready(model, "")?;
         Ok(async move { loaded.acquire_async(priority, &deadline::Deadline::none()).await })
-    }
-
-    /// Where each of `steps`' word-BiLSTM adapters runs in the head group
-    /// a progressive call over `model` decodes with (#2610): the group the
-    /// model's progressive cache holds, opened through the cache as the
-    /// served head steps open it.
-    pub fn progressive_lstm_devices(
-        &self,
-        model: &str,
-        steps: &[progressive::heads::HeadStep],
-    ) -> api::Result<Vec<(progressive::heads::HeadStep, Option<turbo::device::Device>)>> {
-        let (served, loaded) = self.state.ready(model, "")?;
-        let eo = progressive::served_encoder_options(&loaded);
-        let steps: Vec<_> = steps.iter().map(|&s| (s, None)).collect();
-        let group =
-            served.progressive.head_group(&loaded, &eo, &steps, "progressive_lstm_devices", Default::default())?;
-        Ok(group.lstm_devices())
     }
 
     /// The rows `model`'s request batching holds queued, not yet sealed
@@ -465,101 +545,4 @@ impl Server {
     pub fn drain(&self) {
         self.state.drain();
     }
-
-    /// What the forwarder to the downstream sink did so far; `None`
-    /// without a sink.
-    pub fn sink_stats(&self) -> Option<SinkStats> {
-        self.sink.as_ref().map(|s| s.stats())
-    }
-
-    /// Forwards one document graph to the sink without waiting for it, as
-    /// an item carrying the graph re-exported, its layers and views, and
-    /// the typed projection when `SinkConfig::typed` asks for one. Answers
-    /// whether the queue took it; a full queue drops and counts it. A graph
-    /// that does not import, or a projection it cannot give (a view it
-    /// does not have), is refused, not offered and counted refused; a graph
-    /// for a server without a sink is refused too.
-    pub async fn forward_document(&self, doc_id: &str, graph: Vec<u8>) -> Result<bool, api::Failure> {
-        self.forward_bound_document(doc_id, graph, None).await
-    }
-
-    /// [`Self::forward_document`] with the caller's `binding` of the input
-    /// (#1939) on the item and its typed projection, copied as given; a
-    /// `parse_artifact_digest` without a `parse_artifact_id` is refused.
-    pub async fn forward_bound_document(
-        &self,
-        doc_id: &str,
-        graph: Vec<u8>,
-        binding: Option<proto::result::InputBinding>,
-    ) -> Result<bool, api::Failure> {
-        let sink = self.sink.clone().ok_or_else(sink::no_sink)?;
-        let doc_id = doc_id.to_owned();
-        // Importing the graph walks the whole document; keep the async
-        // runtime free of it.
-        tokio::task::spawn_blocking(move || sink.offer_graph(&doc_id, graph, binding.as_ref()))
-            .await
-            .map_err(|e| api::Failure::new(api::TURBO_E_INTERNAL, 0, format!("the sink forwarding task failed: {e}")))?
-    }
-
-    /// Stops forwarding to the sink: no answer is offered after this, and
-    /// what the queue holds is sent, waiting up to `within` for it and the
-    /// sink's summary. Answers with the forwarder's final counts.
-    pub async fn close_sink(&self, within: std::time::Duration) -> Option<SinkStats> {
-        let sink = self.sink.as_ref()?;
-        sink.close(within).await;
-        Some(sink.stats())
-    }
-
-    /// Stops answering and waits for the server to finish, up to
-    /// [`STOP_GRACE`], then for the documents queued for the sink, up to
-    /// 10 seconds. See [`Self::stop_within`].
-    pub async fn stop(self) {
-        self.stop_within(STOP_GRACE).await;
-    }
-
-    /// [`Self::stop`] with the wait for calls in flight given: every open
-    /// watch ends at once, and a call still open after `grace` (a stream
-    /// its caller never closes) is cut. Answers whether every call ended
-    /// by itself.
-    pub async fn stop_within(self, grace: std::time::Duration) -> bool {
-        self.stop_reporting(grace).await.clean
-    }
-
-    /// [`Self::stop_within`], answering with the sink forwarder's final
-    /// counts as well: what the stop left unsent is in them (#2513).
-    pub async fn stop_reporting(mut self, grace: std::time::Duration) -> Stopped {
-        self.state.shutdown();
-        self.search_registry.stopping.send_replace(true);
-        if let Some(s) = self.stop.take() {
-            let _ = s.send(());
-        }
-        if let Some(s) = self.metrics_stop.take() {
-            let _ = s.send(());
-        }
-        if let Some(h) = &mut self.http {
-            h.close();
-        }
-        let mut clean = tokio::time::timeout(grace, &mut self.task).await.is_ok();
-        if !clean {
-            self.task.abort();
-            let _ = (&mut self.task).await;
-        }
-        if let Some(h) = self.http.take() {
-            clean &= h.finish(grace).await;
-        }
-        if let Some(m) = self.metrics_task.take() {
-            let _ = m.await;
-        }
-        let sink = self.close_sink(std::time::Duration::from_secs(10)).await;
-        Stopped { clean, sink }
-    }
-}
-
-/// How a server stopped.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Stopped {
-    /// Whether every call ended by itself within the grace.
-    pub clean: bool,
-    /// The sink forwarder's final counts; `None` without a sink.
-    pub sink: Option<SinkStats>,
 }

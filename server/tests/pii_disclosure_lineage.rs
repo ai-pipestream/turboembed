@@ -7,6 +7,8 @@
 //! own and is kept. A second rewrite over the masked view that read the
 //! late finding (directly, or as a projected copy) is releasable.
 
+#![cfg(feature = "full")]
+
 use prost::Message;
 use turbo_analysis::{
     Analyzer, Document, IxRange, Key, ProjectView, Provenance, Span, Spans, Tag, TagSet, View, ViewId,

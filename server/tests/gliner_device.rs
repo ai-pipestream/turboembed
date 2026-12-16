@@ -3,6 +3,8 @@
 //! Explicit accelerator requests fail without registering a serving model.
 //! Index and precision checks cover invalid choices and shifted device indices.
 
+#![cfg(feature = "full")]
+
 mod common;
 #[path = "gliner_progressive/fixture.rs"]
 mod gliner;

@@ -4,6 +4,8 @@
 //! deleted; the admin opt-in, the request checks, and a cancelled training
 //! that leaves nothing behind.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::fs;

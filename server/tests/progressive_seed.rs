@@ -3,6 +3,8 @@
 //! as `initial_graph` DocumentGraph bytes, in every offset unit, and a
 //! malformed block is refused naming it.
 
+#![cfg(feature = "full")]
+
 use tokio_stream::StreamExt as _;
 use tonic::Code;
 use turbo_analysis::export::export;

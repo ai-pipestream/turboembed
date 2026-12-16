@@ -7,7 +7,11 @@
 //! permitted artifact not yet cached fetches it first. Without a catalog
 //! every call refuses UNIMPLEMENTED.
 
+// The light build reaches only part of this module (lib.rs).
+#![cfg_attr(not(feature = "full"), allow(dead_code, unused_imports))]
+
 mod accept;
+pub mod by_id;
 mod data;
 mod disk;
 mod entry;
@@ -131,7 +135,7 @@ impl Catalog {
 fn store_first(store: &str, origin: turbo_zoo::Sources) -> Result<turbo_zoo::Sources, String> {
     let list = turbo_zoo::Sources::new();
     let list = if let Some(dir) = store.strip_prefix("file://") {
-        if !dir.starts_with('/') {
+        if !dir.starts_with('/') && !std::path::Path::new(dir).is_absolute() {
             return Err(format!("{store}: a file:// store names an absolute directory"));
         }
         list.then_keep(store, turbo_zoo::Blobs::new(dir))

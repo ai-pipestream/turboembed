@@ -219,7 +219,20 @@ catalogued BGE recipe with the HEFs and the calibration texts added, so
 that a BGE bundle made by name still needs no compiler image. The two BGE
 recipes carry only the Hailo-8 and Hailo-8L HEFs: the 5.4.0 compiler
 cannot allocate the BGE graph for the Hailo-10H at 128 tokens, at either
-optimization. The compiler is not the
+optimization. A 12-layer BERT feeds one attention bias to every layer, and the
+compiler's first partition can place that input's reshape after a layer
+that reads it (`Context-Partition topology error`). `hef_compile.py`
+then compiles once more with the layer-bucket context partition that
+`compile_deberta.py` uses, and the HEF's report lists the extra
+`context_switch_param` line. `bundle/recipes/dslim-bert-base-ner-hailo.json`
+is a second build of `dslim/bert-base-NER` with a Hailo-10H HEF made this
+way. Its upstream ONNX export ends in the token classifier (the recipe's `onnx-f32`, which no backend runs and which is declared `OUTPUT_HIDDEN_STATES` because the manifest has no logits value, gives those logits), so
+`hef_compile.py` cuts the export at the classifier's input, the last
+layer's hidden states, and the report says `output=classifier_input`. The
+classifier runs on the host from `weights-f32`, as it does for every
+other backend. Its calibration texts are 180 sentences with names from
+the public-domain workbench samples
+(`bundle/recipes/dslim-bert-base-ner.hailo-calibration.jsonl`). The compiler is not the
 same for every chip: the Hailo-10H's is the 5.x line
 (`bundle/hailo/Dockerfile`, image `turbo-hailo-dfc`), the Hailo-8's and
 Hailo-8L's the 3.x line on Python 3.10 (`bundle/hailo/Dockerfile.hailo8`,
@@ -400,18 +413,44 @@ used 512 frames for training, 64 for selection and 64 for the test. It
 selected epoch three on validation span agreement and matched 52 of 59 CPU
 spans on the test frames.
 
-To repeat the workbench comparison, point the following variables at the
-installed packages. Set `backend=hailo` for the two small encoders and use
-`backend=cpu` for the control. The recurrent layers and scoring heads run
-on the CPU in both cases.
+The packages and packed inputs are external artifacts. All four checkpoints
+are local-only and accept-first (docs/licences.md): their Hailo packages and
+the fitted projection stay local and are never bundled.
+
+Set `small21` to the installed small v2.1 package, `small25cpu` to the plain
+GLiNER small v2.5 conversion with no HEF or fitted projection, and
+`small25hailo` to the sealed six-block HEF with the fitted projection. The
+archived receipt names these as `d83135bb` on CPU and `daed2ef0` on 10H. The
+current plain-conversion recipe below writes `e4ebd6b4`; package identity is
+not a backend setting. Set `multi` to GLiNER multilingual v2.1 and `relations`
+to GLiNER2 base v1. Set `backend=hailo` for the small encoders and
+`backend=cpu` for the control. The recurrent layers and scoring heads run on
+CPU in both cases.
+
+Build the plain CPU control with the zoo checkpoint at its pinned revision:
+
+```sh
+turbo-bundle gliner-convert config.json gliner_config.json pytorch_model.bin spm.model \
+  gliner-community/gliner_small-v2.5 f227d3cd637bd4e6757ae143935316d062393341 \
+  Apache-2.0 "$small25cpu"
+turbo-bundle gliner-verify "$small25cpu"
+```
+
+Compare the small checkpoints with `execution.graph_models` in the
+[run data](receipts/gliner-small-v25-hailo10h-chapter.json) using the
+`model_sha256` for the selected backend. For the v2.5 fit,
+`small_v2_5.fit_files_sha256` identifies the corpus rows, packed frames,
+positions and CPU states. The capture records one device state digest.
 
 ```sh
 turbo-kserve --listen 127.0.0.1:50051 \
   --model "name=small21,bundle=$small21,device=$backend,sessions=1,max_batch=1,max_seq=32" \
-  --model "name=small25,bundle=$small25,device=$backend,sessions=1,max_batch=1,max_seq=32" \
+  --model "name=small25,bundle=$small25cpu,device=$backend,sessions=1,max_batch=1,max_seq=32" \
   --model "name=multi,bundle=$multi,device=cpu,sessions=1,max_batch=1,max_seq=512" \
   --model "name=gliner2-cpu,bundle=$relations,device=cpu,sessions=1,max_batch=1,max_seq=128"
 ```
+
+For the 10H run, use `bundle=$small25hailo` for `small25` instead.
 
 Load Chapter I of *Pride and Prejudice* in Analyze. Use `person, location`
 at 0.5 with token windows enabled. Pick small21 as the first voter, add
@@ -429,8 +468,10 @@ consensus entities.
 
 Times are medians of three warm runs from Analyze to receipt of the
 inspected graph in the browser. Both small encoders were resident on the
-same device. Multilingual v2.1 and GLiNER2 used CPU. Each graph reopened
-in the workbench and exported with identical bytes.
+same device. Multilingual v2.1 and GLiNER2 used CPU. To verify the two
+saved graphs without a device, run `cargo test --locked -p turbo-kserve
+--test offsets chapter_graphs`. The test imports and exports each graph,
+compares the bytes and checks both SHA-256 digests in `graph_round_trip`.
 
 The relationship model made the same predictions on both backends,
 including a wrong `spouse of` edge from Jane to Lizzy. For the two small

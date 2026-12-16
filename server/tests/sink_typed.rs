@@ -5,6 +5,8 @@
 //! With `documents` set, every AnalyzeDocumentProgressive call forwards its
 //! complete graph the same way.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::sync::{Arc, Mutex};

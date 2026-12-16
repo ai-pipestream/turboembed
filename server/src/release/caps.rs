@@ -253,6 +253,7 @@ impl Grants {
     /// `+`-separated `token`, `ciphertext` and `clear`, KINDS is a comma-separated list
     /// of built-in kind names, or `*` for every kind, custom kinds
     /// included. Grants of one fingerprint add up.
+    #[cfg(feature = "full")]
     pub fn add(&mut self, spec: &str) -> Result<(), String> {
         let mut parts = spec.splitn(3, ':');
         let (Some(fp), Some(forms), Some(kinds)) = (parts.next(), parts.next(), parts.next()) else {

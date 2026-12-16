@@ -1,6 +1,8 @@
 //! What a `RedactionPolicy` message is refused for, redact-and-flag, and
 //! the default-strategy rule (issue #1882 part A).
 
+#![cfg(feature = "full")]
+
 #[path = "pii_policy/common.rs"]
 mod common;
 

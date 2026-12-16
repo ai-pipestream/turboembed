@@ -429,3 +429,28 @@ fn english_verification_withdraws_only_challenged_mentions() {
         assert_eq!(fixture_mentions(&words, 19, Direct, true), expected);
     }
 }
+
+#[test]
+fn document_wide_verification_keeps_batch_order_across_a_refused_input() {
+    let mut model = boundaries::model();
+    std::sync::Arc::get_mut(&mut model).unwrap().window_policy = crate::hailo_projection::WindowPolicy::Centered;
+    let schema = ExtractionSchema::new(vec!["person".into(), "location".into()], 0.4, Decode::Flat)
+        .unwrap()
+        .with_token_windows(true)
+        .with_english_mention_verification(true)
+        .unwrap();
+    let annotator = GlinerAnnotator::new(model, schema);
+    let docs = [document(&["he", "Paris", "after", "May"].repeat(18), None), document(&["Zoë"], None)];
+    let bad = Tokens { spans: Spans::new(turbo_analysis::ViewId(99)), sentence: None };
+    let inputs: Vec<_> = docs.iter().map(|d| (d.get::<View>().unwrap(), d.get::<Tokens>().unwrap(), None)).collect();
+    let batch = vec![inputs[0], (inputs[0].0, &bad, None), inputs[1]];
+    let mut actual = annotator.annotate_batch(batch);
+    assert_eq!(actual.len(), 3);
+    assert!(actual.remove(1).is_err());
+    for (res, input) in actual.into_iter().zip(inputs) {
+        let (entities, decisions) = res.unwrap();
+        let (single, scores) = annotator.annotate(input).unwrap();
+        assert_eq!(entities.content_hash(), single.content_hash());
+        assert_eq!(decisions.logits, scores.logits);
+    }
+}

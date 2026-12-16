@@ -2,6 +2,8 @@
 //! (`#2906`): a name that is not served is not found, and a served model
 //! the steps cannot use is an invalid argument naming the `model` field.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use common::*;

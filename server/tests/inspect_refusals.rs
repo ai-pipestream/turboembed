@@ -2,6 +2,8 @@
 //! overlapping-subword tests for `InspectDocumentWindow` and `ProjectChunks`
 //! (issue #1220).
 
+#![cfg(feature = "full")]
+
 use tonic::Code;
 use turbo_analysis::export::export;
 use turbo_analysis::{Document, Ix, IxRange, Key, ModelRef as CoreModelRef, Provenance, Span, Spans, ViewId};

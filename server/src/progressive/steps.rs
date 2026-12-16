@@ -7,11 +7,11 @@ use std::sync::OnceLock;
 use turbo_analysis::analyzer::Builder;
 use turbo_analysis::{Analyzer, Bound, Document, Key};
 use turbo_analysis_layers::{
-    Boundaries, Chunks, Entities, Levels, Sentences, Stems, Structure, Subwords, Terms, Tokens,
+    Boundaries, Chunks, DocumentDate, Entities, Levels, Money, Quantities, Sentences, Stems, Structure, Subwords,
+    Temporals, Terms, Times, Tokens,
 };
 use turbo_geo::{BundledGazetteer, NameAnnotator, NameFinder};
 use turbo_gliner::ExtractionSchema;
-use turbo_normalize::{CaseFold, Chain, Invisible, NormalizeStep, Normalizer, UnicodeForm, Whitespace};
 use turbo_relation::ZeroShotRelationConfig;
 use turbo_sentdetect::RuleSentenceDetector;
 use turbo_stopword_layers::Stopwords;
@@ -19,16 +19,21 @@ use turbo_structure::{StructureAnnotator, Syntax};
 use turbo_tokenize::uax29::UntypedWordTokenizer;
 
 use super::normalize::{
-    CasedNormalizeStep, NormalizedNameStep, NormalizedSourceStep, NormalizedStructureProjectStep, NormalizedTokensStep,
+    NormalizedNameStep, NormalizedSourceStep, NormalizedStructureProjectStep, NormalizedTokensStep,
 };
 
 mod block5;
 pub mod heads;
+mod norm;
+mod query;
 mod relations;
+mod rule_entities;
+
+pub(super) use norm::is_normalizer_step;
 
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
 use crate::pii_policy::Redaction;
-use crate::proto::result::{ChunkBudget, VocabularyBinding};
+use crate::proto::result::{ChunkBudget, PipelineQuery, VocabularyBinding};
 use crate::state::State;
 use crate::vocabulary::ResolvedVocabulary;
 
@@ -57,13 +62,6 @@ pub(crate) const CHUNKING_STEPS: &[&str] = &[
     "turbo:lexical-boundaries",
 ];
 
-const NORM_VIEWS: &[&str] = &["norm_1", "norm_2", "norm_3", "norm_4", "norm_5", "norm_6", "norm_7", "normalized"];
-const CASED_VIEWS: &[&str] = &["cased_1", "cased_2", "cased_3", "cased_4", "cased_5", "cased_6", "cased"];
-
-fn is_case_fold_step(name: &str) -> bool {
-    matches!(name, "turbo:normalize:case-fold" | "case_fold")
-}
-
 fn bad(msg: impl Into<String>) -> Failure {
     Failure::new(TURBO_E_INVALID_ARGUMENT, 0, msg)
 }
@@ -74,24 +72,10 @@ fn bundled_name_finder() -> NameFinder<'static> {
     NameFinder::from_bytes(bytes).expect("valid bundled name image")
 }
 
-pub(super) fn is_normalizer_step(name: &str) -> bool {
-    matches!(
-        name,
-        "turbo:normalize"
-            | "turbo:normalize:chain"
-            | "normalize"
-            | "turbo:normalize:unicode-form"
-            | "turbo:normalize:nfkc"
-            | "unicode_normalize"
-            | "turbo:normalize:nfc"
-            | "turbo:normalize:case-fold"
-            | "case_fold"
-            | "turbo:normalize:whitespace"
-            | "whitespace"
-            | "turbo:normalize:invisible"
-            | "turbo:normalize:clean-text"
-            | "clean_text"
-    )
+/// Whether `name` is the redact step, the one step a configured profile
+/// fixes a `--pii-policy` for.
+pub(crate) fn takes_policy(name: &str) -> bool {
+    block5::is_redact_step(&turbo_analysis::ids::canonical_layer_name(name))
 }
 
 pub(super) fn step_needs_sparse(name: &str) -> bool {
@@ -136,7 +120,24 @@ pub(super) fn register_given_layers(mut builder: Builder, initial_doc: &Document
             })+
         };
     }
-    given!(Structure, Sentences, Tokens, Entities, Subwords, Terms, Stems, Stopwords, Boundaries, Chunks, Levels);
+    given!(
+        Structure,
+        Sentences,
+        Tokens,
+        Entities,
+        Subwords,
+        Terms,
+        Stems,
+        Stopwords,
+        Boundaries,
+        Chunks,
+        Levels,
+        Money,
+        Quantities,
+        Temporals,
+        Times,
+        DocumentDate
+    );
     builder
 }
 
@@ -150,25 +151,6 @@ pub use models::{Models, PLACES, compile_analyzer_with_models};
 pub(crate) use embed::{EmbedContext, served_encoder_options};
 use embed::{EmbedRequest, resolve_embed_context};
 
-fn add_norm<N: Normalizer>(
-    builder: Builder,
-    n: N,
-    read_view: &'static str,
-    write_view: &'static str,
-    cased: Option<(&'static str, &'static str)>,
-) -> Builder {
-    match cased {
-        None => builder.step(Bound::new(NormalizeStep::new(n)).read(0, read_view).write(0, write_view)),
-        Some((cased_read, cased_write)) => builder.step(
-            Bound::new(CasedNormalizeStep { normalizer: n })
-                .read(0, read_view)
-                .read(1, cased_read)
-                .write(0, write_view)
-                .write(1, cased_write),
-        ),
-    }
-}
-
 #[derive(Default)]
 pub(crate) struct StepOptions<'a> {
     pub(crate) redaction: Option<&'a Redaction>,
@@ -179,6 +161,8 @@ pub(crate) struct StepOptions<'a> {
     pub(crate) vocabulary: Option<&'a VocabularyBinding>,
     /// The turbo:chunker step's budget, when the request gives one.
     pub(crate) chunk_budget: Option<&'a ChunkBudget>,
+    /// The query, and the models, of the query steps (#3523).
+    pub(crate) query: Option<&'a PipelineQuery>,
     pub(crate) scope: super::cache::CallScope,
 }
 
@@ -210,8 +194,17 @@ pub(crate) fn compile_analyzer_with_state(
     required_bundles: &[&str],
     options: StepOptions<'_>,
 ) -> Result<Analyzer, Failure> {
-    let StepOptions { redaction, open_span, ensemble, relations, relation_model, vocabulary, chunk_budget, scope } =
-        options;
+    let StepOptions {
+        redaction,
+        open_span,
+        ensemble,
+        relations,
+        relation_model,
+        vocabulary,
+        chunk_budget,
+        query,
+        scope,
+    } = options;
     let redacts = step_names.iter().any(|&s| block5::is_redact_step(s));
     if redaction.is_some() && !redacts {
         return Err(bad("pii_redaction is set but the steps do not include turbo-pii:redact"));
@@ -222,6 +215,7 @@ pub(crate) fn compile_analyzer_with_state(
     if chunk_budget.is_some() && !step_vec.iter().any(|&s| embed::is_chunker_step(s)) {
         return Err(embed::bad_budget("chunk_budget is set but the steps do not include turbo:chunker"));
     }
+    let query = query::resolve(state, &step_vec, query, scope.clone())?;
     let wants_gliner = step_vec.contains(&"turbo:gliner");
     let gliner = if wants_gliner {
         let schema = open_span.ok_or_else(|| bad("turbo:gliner requires open_span labels"))?;
@@ -259,8 +253,18 @@ pub(crate) fn compile_analyzer_with_state(
         embed_cx.as_ref().map(|cx| &*cx.loaded),
         vocabulary,
     )?;
-    let asks = (profile_name, redaction, chunk_budget);
-    compile_pipeline_with(initial_doc, step_names, embed_cx, gliner, voters, relation, asks, &vocab)
+    let models = Steps { embed_cx, gliner, voters, relation, query };
+    compile_pipeline_with(initial_doc, step_names, models, (profile_name, redaction, chunk_budget), &vocab)
+}
+
+/// What the model steps of a call run on.
+#[derive(Default)]
+pub(super) struct Steps {
+    embed_cx: Option<EmbedContext>,
+    gliner: Option<(gliner::GlinerTarget, ExtractionSchema)>,
+    voters: Option<ensemble::Voters>,
+    relation: Option<(relations::RelationTarget, ZeroShotRelationConfig)>,
+    query: Option<query::QueryPlan>,
 }
 
 pub(crate) fn compile_pipeline(
@@ -271,29 +275,18 @@ pub(crate) fn compile_pipeline(
     redaction: Option<&Redaction>,
     vocabulary: &ResolvedVocabulary,
 ) -> Result<Analyzer, Failure> {
-    compile_pipeline_with(
-        initial_doc,
-        step_names,
-        embed_cx,
-        None,
-        None,
-        None,
-        (profile_name, redaction, None),
-        vocabulary,
-    )
+    let models = Steps { embed_cx, ..Steps::default() };
+    compile_pipeline_with(initial_doc, step_names, models, (profile_name, redaction, None), vocabulary)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn compile_pipeline_with(
     initial_doc: &Document,
     step_names: &[&str],
-    embed_cx: Option<EmbedContext>,
-    gliner: Option<(gliner::GlinerTarget, ExtractionSchema)>,
-    voters: Option<ensemble::Voters>,
-    relation: Option<(relations::RelationTarget, ZeroShotRelationConfig)>,
+    models: Steps,
     (profile_name, redaction, chunk_budget): (&str, Option<&Redaction>, Option<&ChunkBudget>),
     vocabulary: &ResolvedVocabulary,
 ) -> Result<Analyzer, Failure> {
+    let Steps { embed_cx, gliner, voters, relation, query } = models;
     let redacts = step_names.iter().any(|&s| block5::is_redact_step(s));
     if redaction.is_some() && !redacts {
         return Err(bad("pii_redaction is set but the steps do not include turbo-pii:redact"));
@@ -301,44 +294,30 @@ fn compile_pipeline_with(
     let canonical: Vec<_> = step_names.iter().map(|&s| turbo_analysis::ids::canonical_layer_name(s)).collect();
     let mut step_vec: Vec<&str> = canonical.iter().map(|s| s.as_ref()).collect();
     block5::append_bound_glossary(&mut step_vec, vocabulary);
+    query::with_question(&mut step_vec, query.as_ref());
     let step_names = step_vec.as_slice();
     let step_names = &heads::expand(step_names, embed_cx.as_ref())?[..];
     let who = if profile_name.is_empty() { "pipeline".to_string() } else { format!("profile '{profile_name}'") };
     let head_plan = heads::plan(embed_cx.as_ref(), step_names, &who)?;
-    let total_norms = step_names.iter().copied().filter(|&s| is_normalizer_step(s)).count();
-    if total_norms > NORM_VIEWS.len() {
-        return Err(bad(format!("pipeline exceeds maximum chained normalizer steps ({})", NORM_VIEWS.len())));
-    }
+    let rule_plan = rule_entities::Plan::resolve(initial_doc, step_names)?;
     // The cased branch is built only for a step that reads cased text.
-    let has_cased_reader = step_names
-        .iter()
-        .any(|&s| matches!(s, "turbo-sentdetect:rules" | "turbo:sentences" | "turbo-geo:names" | "turbo:entities"));
-    let post_fold_norms = step_names
-        .iter()
-        .copied()
-        .filter(|&s| is_normalizer_step(s))
-        .skip_while(|&s| !is_case_fold_step(s))
-        .filter(|&s| !is_case_fold_step(s))
-        .count();
+    let has_cased_reader = step_names.iter().any(|&s| {
+        matches!(s, "turbo-sentdetect:rules" | "turbo:sentences" | "turbo-geo:names" | "turbo:entities")
+            || rule_entities::reads_cased_view(s)
+    });
+    let mut norm = norm::NormState::new(step_names, has_cased_reader)?;
     let has_structure_project = step_names.iter().copied().any(is_structure_project_step);
     let has_structure_blocks = step_names.iter().copied().any(is_structure_blocks_step);
 
     let mut builder = register_given_layers(Analyzer::builder(), initial_doc);
-    let mut norm_index = 0usize;
-    let mut cased_index = 0usize;
-    let mut norm_chain: Vec<&'static str> = Vec::new();
-    let mut active_norm_view: Option<&'static str> = None;
-    // Rule sentences and place names read the cased view: the normalizer
-    // chain with the fold steps left out (None is the source).
-    let mut cased_norm_view: Option<&'static str> = None;
-    let mut folded = false;
 
     for &name in step_names {
         if name == "turbo:gliner" {
             let (target, schema) = gliner.as_ref().expect("GLiNER step resolved");
+            let instance = rule_entities::Plan::gliner_instance(rule_plan.as_ref());
             builder = match &voters {
-                Some(voters) => voters.add(builder, schema),
-                None => builder.step(gliner::GlinerStep::new(target.clone(), schema.clone(), "")),
+                Some(voters) => voters.add(builder, schema, instance),
+                None => builder.step(gliner::GlinerStep::new(target.clone(), schema.clone(), instance)),
             };
             continue;
         }
@@ -347,64 +326,40 @@ fn compile_pipeline_with(
             builder = relations::add(builder, model.clone(), config.clone())?;
             continue;
         }
-        if is_normalizer_step(name) {
-            let read_v = if norm_index == 0 { "" } else { NORM_VIEWS[norm_index - 1] };
-            let write_v = if norm_index + 1 == total_norms { "normalized" } else { NORM_VIEWS[norm_index] };
-            norm_index += 1;
-            norm_chain.push(write_v);
-            active_norm_view = Some(write_v);
-            let cased = if is_case_fold_step(name) {
-                folded = true;
-                None
-            } else if !folded {
-                cased_norm_view = Some(write_v);
-                None
-            } else if !has_cased_reader {
-                None
-            } else {
-                let cased_read_v = cased_norm_view.unwrap_or("");
-                let cased_write_v = if cased_index + 1 == post_fold_norms { "cased" } else { CASED_VIEWS[cased_index] };
-                cased_index += 1;
-                cased_norm_view = Some(cased_write_v);
-                Some((cased_read_v, cased_write_v))
-            };
-            builder = match name {
-                "turbo:normalize" | "turbo:normalize:chain" | "normalize" => add_norm(
-                    builder,
-                    Chain::new().then(Invisible).then(UnicodeForm::nfkc()).then(Whitespace::keep_line_breaks()),
-                    read_v,
-                    write_v,
-                    cased,
-                ),
-                "turbo:normalize:unicode-form" | "turbo:normalize:nfkc" | "unicode_normalize" => {
-                    add_norm(builder, UnicodeForm::nfkc(), read_v, write_v, cased)
-                }
-                "turbo:normalize:nfc" => add_norm(builder, UnicodeForm::nfc(), read_v, write_v, cased),
-                "turbo:normalize:case-fold" | "case_fold" => {
-                    add_norm(builder, CaseFold::full(), read_v, write_v, cased)
-                }
-                "turbo:normalize:whitespace" | "whitespace" => {
-                    add_norm(builder, Whitespace::keep_paragraphs(), read_v, write_v, cased)
-                }
-                "turbo:normalize:invisible" | "turbo:normalize:clean-text" | "clean_text" => {
-                    add_norm(builder, Invisible, read_v, write_v, cased)
-                }
-                _ => unreachable!(),
-            };
+        match norm.add_step(builder, name) {
+            Ok(next) => {
+                builder = next;
+                continue;
+            }
+            Err(same) => builder = same,
+        }
+        if rule_entities::is_rule_entities_step(name) {
+            let plan = rule_plan.as_ref().expect("rule-entities plan resolved");
+            builder = plan.add_step(builder, norm.cased_norm_view);
             continue;
         }
 
+        let (builder_q, handled_q) = query::add_step(builder, name, query.as_ref());
+        builder = builder_q;
+        if handled_q {
+            continue;
+        }
         let (next_builder, handled) =
-            block5::add_step(builder, name, embed_cx.as_ref(), &norm_chain, step_names, redaction, vocabulary)?;
+            block5::add_step(builder, name, embed_cx.as_ref(), &norm, step_names, redaction, vocabulary)?;
         let (next_builder, handled) = match handled {
             true => (next_builder, true),
             false => heads::add_step(next_builder, name, head_plan.as_ref()),
         };
         let (next_builder, handled) = match handled {
             true => (next_builder, true),
-            false => {
-                embed::add_step(next_builder, name, embed_cx.as_ref(), active_norm_view, gliner.as_ref(), chunk_budget)?
-            }
+            false => embed::add_step(
+                next_builder,
+                name,
+                embed_cx.as_ref(),
+                norm.active_norm_view,
+                gliner.as_ref(),
+                chunk_budget,
+            )?,
         };
         builder = next_builder;
         if handled {
@@ -414,28 +369,28 @@ fn compile_pipeline_with(
         builder = match name {
             "turbo-structure:blocks" | "turbo-structure:structure" | "turbo:structure" => {
                 let ann = StructureAnnotator::new(Syntax::Markdown);
-                if has_structure_project && total_norms > 0 {
+                if has_structure_project && norm.total_norms > 0 {
                     builder.step(Bound::new(ann).write(0, "source"))
-                } else if let Some(nv) = active_norm_view {
+                } else if let Some(nv) = norm.active_norm_view {
                     builder.step(NormalizedSourceStep { annotator: ann, norm_view: nv, _marker: PhantomData })
                 } else {
                     builder.add(ann)
                 }
             }
             "turbo-structure:project" | "structure_project" => {
-                if norm_chain.is_empty() {
+                if norm.norm_chain.is_empty() {
                     return Err(bad("turbo-structure:project requires a preceding normalizer step"));
                 }
                 let (src_name, dst_name) = if has_structure_blocks { ("source", "") } else { ("", "normalized") };
                 builder.step(NormalizedStructureProjectStep {
-                    norm_chain: norm_chain.clone(),
+                    norm_chain: norm.norm_chain.clone(),
                     source_name: src_name,
                     target_name: dst_name,
                 })
             }
             "turbo-sentdetect:rules" | "turbo:sentences" => {
                 let ann = RuleSentenceDetector::new("en");
-                if let Some(nv) = cased_norm_view {
+                if let Some(nv) = norm.cased_norm_view {
                     builder.step(NormalizedSourceStep { annotator: ann, norm_view: nv, _marker: PhantomData })
                 } else {
                     builder.add(ann)
@@ -454,7 +409,7 @@ fn compile_pipeline_with(
                 if head_plan.as_ref().is_some_and(|p| p.learned_sentences) {
                     // The learned sentences read the tokens, not the other way.
                     builder.step(Bound::new(ann).read(1, heads::UNREAD_SENTENCES))
-                } else if let Some(nv) = active_norm_view {
+                } else if let Some(nv) = norm.active_norm_view {
                     builder.step(NormalizedTokensStep { annotator: ann, norm_view: nv })
                 } else {
                     builder.add(ann)
@@ -462,11 +417,11 @@ fn compile_pipeline_with(
             }
             "turbo-geo:names" | "turbo:entities" => {
                 // Place names are matched as written, like rule sentences.
-                // Beside GLiNER, which writes the default entities, they
-                // are the `places` instance.
-                let instance = if gliner.is_some() { PLACES } else { Key::<Entities>::DEFAULT.name };
+                // Beside GLiNER or rule-entity consensus merging, they are the
+                // `places` instance.
+                let instance = rule_entities::Plan::geo_instance(rule_plan.as_ref(), gliner.is_some());
                 let ann = NameAnnotator::new(bundled_name_finder());
-                if let Some(nv) = cased_norm_view {
+                if let Some(nv) = norm.cased_norm_view {
                     builder.step(NormalizedNameStep { annotator: ann, norm_view: nv, instance })
                 } else {
                     builder.step(Bound::new(ann).write(0, instance))

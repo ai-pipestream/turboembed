@@ -7,6 +7,8 @@
 //! `document_to_typed` refuses to emit a message its own validator would
 //! refuse.
 
+#![cfg(feature = "full")]
+
 use turbo_analysis::{Alignment, Analyzer, Document, Key, Provenance, Span, Spans, View, ViewBuilder, ViewId};
 use turbo_analysis_layers::Tokens;
 use turbo_kserve::api::TURBO_E_INVALID_ARGUMENT;

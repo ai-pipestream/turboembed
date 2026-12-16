@@ -1,4 +1,4 @@
-use turbo_analysis::ViewId;
+use turbo_analysis::{Layer, ViewId};
 use turbo_analysis_layers::{DateTime, TimeKind};
 use turbo_grammar::TimeAnnotator;
 
@@ -15,6 +15,7 @@ fn assert_mention_at(
     timex: &str,
 ) {
     let times = annotator.find(text, ViewId::SOURCE, reference);
+    assert_eq!(times.check(), Ok(()), "{text}");
     let rows: Vec<_> =
         times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex)).collect();
     assert_eq!(rows, [(span, kind, timex)], "{text}");
@@ -426,5 +427,82 @@ fn spanish_clock_takes_the_date_on_the_next_line() {
         ("a las 14h\ndel martes", "14h\ndel martes", "XXXX-WXX-2T14"),
     ] {
         assert_mention_at(&annotator, reference, text, span, TimeKind::DateTime, timex);
+    }
+}
+
+/// `a las 24h` / `24 h` / `24 horas` before a date or part of the day is
+/// the end of that day (`T24`, next day's `00:00`; midnight, second 0,
+/// with no date), while bare `a las 24h` or counted 24 hours stay `PT24H`.
+#[test]
+fn spanish_hour_24_is_end_of_day_before_a_date_or_day_part() {
+    let annotator = TimeAnnotator::spanish();
+    let reference = Some(DateTime::parse("2026-05-10T12:00").unwrap());
+    let may_16 = DateTime::parse("2026-05-16T00:00").unwrap().local_seconds();
+    let tuesday = DateTime::parse("2026-05-12T00:00").unwrap().local_seconds();
+    for unit in ["h", " h", " horas"] {
+        let bare = format!("a las 24{unit}");
+        assert_mention_at(&annotator, reference, &bare, &format!("24{unit}"), TimeKind::Duration, "PT24H");
+
+        for (tail, kind, timex, expected_start) in [
+            ("del 15 de mayo de 2026", TimeKind::DateTime, "2026-05-15T24", Some(may_16)),
+            ("del lunes", TimeKind::DateTime, "XXXX-WXX-1T24", Some(tuesday)),
+            // With no date, the start at hour 24 is midnight, second 0.
+            ("de la noche", TimeKind::Time, "T24", Some(0)),
+        ] {
+            let text = format!("a las 24{unit} {tail}");
+            let expected_span = format!("24{unit} {tail}");
+            let times = annotator.find(&text, ViewId::SOURCE, reference);
+            assert_eq!(times.check(), Ok(()), "{text}");
+            let rows: Vec<_> = times
+                .spans
+                .iter()
+                .map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex, times.get(i).start))
+                .collect();
+            assert_eq!(rows, [(expected_span.as_str(), kind, timex, expected_start)], "{text}");
+        }
+
+        // Counted or non-date tails keep the 24-hour duration.
+        for tail in ["del ingreso", "de la cirugía", "diarias", "en la sala"] {
+            let text = format!("a las 24{unit} {tail}");
+            assert_mention_at(&annotator, reference, &text, &format!("24{unit}"), TimeKind::Duration, "PT24H");
+        }
+    }
+}
+
+/// `a las 0h` / `0 h` / `0 horas` before a month, holiday or season keeps
+/// midnight (`T00`) beside the calendar mention, while elapsed zero hours
+/// before an event still emit no time mention.
+#[test]
+fn spanish_hour_0_keeps_midnight_before_a_month_holiday_or_season() {
+    let annotator = TimeAnnotator::spanish();
+    let reference = Some(DateTime::parse("2026-05-10T12:00").unwrap());
+    for zero in ["0", "00"] {
+        for unit in ["h", " h", " horas"] {
+            let clock_span = format!("{zero}{unit}");
+            for (tail, date_span, date_kind, date_timex) in [
+                ("de mayo", "mayo", TimeKind::DateRange, "XXXX-05"),
+                ("de navidad", "navidad", TimeKind::Date, "XXXX-12-25"),
+                ("de verano", "verano", TimeKind::DateRange, "SU"),
+                ("de enero de 2027", "enero de 2027", TimeKind::DateRange, "2027-01"),
+            ] {
+                let text = format!("a las {clock_span} {tail}");
+                let times = annotator.find(&text, ViewId::SOURCE, reference);
+                let rows: Vec<_> = times
+                    .spans
+                    .iter()
+                    .map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex))
+                    .collect();
+                assert_eq!(
+                    rows,
+                    [(clock_span.as_str(), TimeKind::Time, "T00"), (date_span, date_kind, date_timex)],
+                    "{text}"
+                );
+            }
+            for event in ["de nacer", "de la cirugía", "de este tratamiento", "del alta"] {
+                let text = format!("a las {clock_span} {event}");
+                let times = annotator.find(&text, ViewId::SOURCE, reference);
+                assert!(times.kind.is_empty(), "{text}: {:?}", times.kind);
+            }
+        }
     }
 }

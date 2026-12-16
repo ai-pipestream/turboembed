@@ -2,6 +2,8 @@
 //! its own `PiiRejectReason` value and validates; a value past the known
 //! ones is refused (#2286).
 
+#![cfg(feature = "full")]
+
 use turbo_analysis::{Document, Ix, Key, Provenance, Span, ViewId};
 use turbo_analysis_layers::{
     Pii, PiiCandidate, PiiCandidates, PiiDisposition, PiiEvidence, PiiKind, PiiMention, RejectReason,

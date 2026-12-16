@@ -4,6 +4,8 @@
 //! converts and redacts every mention, and the findings-only gRPC answer
 //! carries the risk.
 
+#![cfg(feature = "full")]
+
 mod common;
 #[path = "pii_redact/fixture.rs"]
 mod fixture;

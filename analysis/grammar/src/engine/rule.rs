@@ -192,6 +192,16 @@ impl<'a> Ctx<'a> {
         (self.end < self.lexed.len()).then_some(self.end)
     }
 
+    /// Whether lexeme `i` follows its neighbour in the same paragraph.
+    /// A skipped address also separates the two phrases.
+    pub(crate) fn joins_previous(&self, i: usize) -> bool {
+        if i == 0 || i >= self.lexed.len() {
+            return false;
+        }
+        let pair = Self { start: i - 1, end: i + 1, ..*self };
+        !pair.has_paragraph_break() && !pair.has_skipped_address()
+    }
+
     /// Whether lexeme `i` is the single punctuation character `c`.
     pub fn is_punct(&self, i: usize, c: char) -> bool {
         let l = self.lexeme(i);
@@ -234,9 +244,28 @@ impl<'a> Ctx<'a> {
         }
         false
     }
+
+    /// Whether any gap between consecutive lexemes inside this match holds
+    /// bytes that are not whitespace at all. The lexer skips only whitespace
+    /// and web-address chunks, so such a gap holds a skipped address, and a
+    /// match spanning it would surface the address (`3pm
+    /// https://x.example/a tomorrow`).
+    pub fn has_skipped_address(&self) -> bool {
+        if self.end.saturating_sub(self.start) < 2 {
+            return false;
+        }
+        for i in self.start..self.end - 1 {
+            let gap = &self.text[self.lexeme(i).end as usize..self.lexeme(i + 1).start as usize];
+            if !gap.chars().all(|c| turbo_unicode::whitespace::is_whitespace(c as u32)) {
+                return true;
+            }
+        }
+        false
+    }
 }
 
-fn gap_has_paragraph_break(gap: &str) -> bool {
+/// Whether a gap between tokens contains a blank line or U+2029.
+pub fn gap_has_paragraph_break(gap: &str) -> bool {
     let mut breaks = 0u8;
     let mut chars = gap.chars().peekable();
     while let Some(c) = chars.next() {
@@ -310,6 +339,18 @@ pub trait Grammar: Send + Sync + 'static {
     /// Whether a candidate for `output` is kept. The default keeps all.
     fn keep(&self, _output: Output, _node: &super::chart::Node, _ctx: &Ctx<'_>) -> bool {
         true
+    }
+
+    /// Give a time priority and reserve through this byte end for ranking
+    /// and overlap checks. The mention itself keeps its original span.
+    fn reserve_time(&self, _parser: &super::Parser, _id: u32, _ctx: &Ctx<'_>) -> Option<u32> {
+        None
+    }
+
+    /// A range can supply a missing month or year to one endpoint even
+    /// when the other fails. Return both readings within the chosen span.
+    fn split_time(&self, _parser: &super::Parser, _id: u32, _end: u32) -> Option<[super::Mention; 2]> {
+        None
     }
 
     /// Interpret neighbouring time mentions after selection, in source order.
@@ -387,6 +428,29 @@ mod tests {
             lexed.lex(text, &style);
             let ctx = Ctx { text, lexed: &lexed, start: 0, end: lexed.len(), times: &times };
             assert_eq!(ctx.has_paragraph_break(), want, "{text:?}");
+            assert_eq!(ctx.joins_previous(2), !want, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn skipped_address_marks_only_a_gap_with_non_whitespace_bytes() {
+        let style =
+            NumeralStyle { mixed_separators: true, space_groups: false, indian_groups: false, decimal_comma: false };
+        let times = Interned::default();
+        for (text, want) in [
+            ("3pm tomorrow", false),
+            ("3pm, tomorrow", false),
+            ("3pm\ntomorrow", false),
+            ("3pm\u{2028}tomorrow", false),
+            ("3pm https://x.example/a tomorrow", true),
+            ("3pm www.x.example/a tomorrow", true),
+            ("3pm https://a.example/ https://b.example/ tomorrow", true),
+            ("3pm x.example/a tomorrow", false),
+        ] {
+            let mut lexed = Lexed::default();
+            lexed.lex(text, &style);
+            let ctx = Ctx { text, lexed: &lexed, start: 0, end: lexed.len(), times: &times };
+            assert_eq!(ctx.has_skipped_address(), want, "{text:?}");
         }
     }
 }

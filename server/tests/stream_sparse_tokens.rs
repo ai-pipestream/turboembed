@@ -2,6 +2,8 @@
 //! `SparseTermsResult` (`ANALYZE_OUTPUT_SPARSE_TERMS`) and
 //! `TokenVectorsResult` (`ANALYZE_OUTPUT_TOKEN_VECTORS`) (`#917`).
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::collections::HashMap;

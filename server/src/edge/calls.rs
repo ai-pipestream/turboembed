@@ -13,8 +13,7 @@ use tokio_stream::StreamExt as _;
 use tonic::metadata::MetadataMap;
 
 use super::error::Refusal;
-use super::{Edge, Gone, chunks, embeddings, rerank};
-use crate::analysis::Analysis;
+use super::{Analysis, Edge, Gone, chunks, cohere_embed, embeddings, rerank};
 use crate::api::Failure;
 use crate::deadline::{Deadline, GRPC_TIMEOUT_HEADER, deadline_status};
 use crate::kserve::Inference;
@@ -41,8 +40,9 @@ fn step_failed(step: AnalysisStepFailure) -> Refusal {
 }
 
 impl Edge {
-    /// `message` as the request of a gRPC call, and the call's deadline.
-    /// `what` names the message in the refusal of one over the limit.
+    /// `message` as the request of a gRPC call, and the call's deadline,
+    /// which a client hangup trips. `what` names the message in the
+    /// refusal of one over the limit.
     fn call<T: Message>(
         &self,
         what: &str,
@@ -50,11 +50,8 @@ impl Edge {
         message: T,
         gone: &mut Gone<'_>,
     ) -> Result<(tonic::Request<T>, Deadline), Refusal> {
-        if message.encoded_len() > self.max_request_bytes {
-            return Err(Refusal::too_large(&format!("the request as {what} message"), self.max_request_bytes));
-        }
         let mut metadata = HeaderMap::new();
-        for name in [PRIORITY_HEADER, GRPC_TIMEOUT_HEADER] {
+        for name in [PRIORITY_HEADER, GRPC_TIMEOUT_HEADER, crate::otel::TRACEPARENT_HEADER] {
             if let Some(value) = headers.get(name) {
                 metadata.insert(name, value.clone());
             }
@@ -65,6 +62,9 @@ impl Edge {
             return Err(refused(deadline_status()));
         }
         gone.deadline = Some(deadline.clone());
+        if message.encoded_len() > self.max_request_bytes {
+            return Err(Refusal::too_large(&format!("the request as {what} message"), self.max_request_bytes));
+        }
         let mut call = tonic::Request::from_parts(MetadataMap::from_headers(metadata), Default::default(), message);
         call.extensions_mut().insert(deadline.clone());
         Ok((call, deadline))
@@ -115,6 +115,30 @@ impl Edge {
         let answer = self.reply(Self::within(&deadline, answered).await?.into_inner())?;
         // Writing a large batch's numbers takes a while: off the async workers.
         tokio::task::spawn_blocking(move || embeddings::render(&answer, encoding)).await.map_err(task_failed)?
+    }
+
+    /// `POST /v2/embed`: one ModelInfer, naming an output per quantization
+    /// the types need, all from one encoder run.
+    pub(super) async fn cohere_embed(
+        &self,
+        headers: &HeaderMap,
+        body: Body,
+        gone: &mut Gone<'_>,
+    ) -> Result<String, Refusal> {
+        let body = self.read_body(headers, body).await?;
+        let request = cohere_embed::parse(&body)?;
+        drop(body);
+        let caps = self.capabilities()?;
+        let bundle = caps.bundles.iter().find(|b| b.name == request.model);
+        let warning = bundle.and_then(|b| cohere_embed::input_type_warning(request.input_type, &b.roles));
+        let int8_width = bundle.and_then(|b| cohere_embed::int8_width(request.output_dimension, &b.widths));
+        let (call, deadline) = self.call("a ModelInfer", headers, request.to_infer(int8_width), gone)?;
+        let inference = Inference { state: self.state.clone() };
+        let answered = async { inference.model_infer(call).await.map_err(refused) };
+        let answer = self.reply(Self::within(&deadline, answered).await?.into_inner())?;
+        tokio::task::spawn_blocking(move || cohere_embed::render(&request, &answer, warning.as_deref()))
+            .await
+            .map_err(task_failed)?
     }
 
     /// `POST /v1/rerank`: one RerankAndHighlight.
@@ -209,5 +233,27 @@ mod tests {
                 format!("rpc_method=\"turbo.result.v1.AnalysisService/{call}\",rpc_status_code=\"UNAVAILABLE\"}} 1");
             assert!(counted.contains(&line), "{call}: {counted}");
         }
+    }
+
+    /// The trace context of the HTTP request rides on the gRPC call built
+    /// from it, next to the priority and the deadline.
+    #[tokio::test]
+    async fn a_built_call_carries_the_trace_context() {
+        let state = Arc::new(State::new(Vec::new(), Vec::new()));
+        let edge = Edge::new(state, None, 1 << 20, 1 << 20);
+        let mut headers = HeaderMap::new();
+        headers.insert(GRPC_TIMEOUT_HEADER, "5S".parse().unwrap());
+        let parent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+        headers.insert(crate::otel::TRACEPARENT_HEADER, parent.parse().unwrap());
+        let mut gone = Gone {
+            edge: &edge,
+            call: "/inference.GRPCInferenceService/ModelInfer",
+            start: std::time::Instant::now(),
+            deadline: None,
+            answered: true,
+        };
+        let (call, _) = edge.call("a ModelInfer", &headers, AnalyzePipelineRequest::default(), &mut gone).unwrap();
+        let sent = call.metadata().get(crate::otel::TRACEPARENT_HEADER).and_then(|v| v.to_str().ok());
+        assert_eq!(sent, Some(parent));
     }
 }

@@ -60,6 +60,7 @@ async fn clones_keep_the_full_budget_and_release_state_when_done() {
     assert!(weak.upgrade().is_none());
 }
 
+#[cfg(feature = "full")]
 #[tokio::test]
 async fn waiting_for_stream_header_expires_with_deadline_status() {
     let (s, _) = common::serve().await;

@@ -6,6 +6,8 @@
 //! forwards what it did not understand. Generated Java keeps both; the
 //! Java conformance cases in clients/java show that side.
 
+#![cfg(feature = "full")]
+
 #[path = "typed_envelope/fixtures.rs"]
 mod fixtures;
 

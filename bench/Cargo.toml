@@ -25,7 +25,7 @@ turbo-bundle = { path = "../bundle", optional = true }
 # The gRPC server `turbo-bench serving` measures in its own process, and
 # the client and runtime it calls it with (the serving feature); all three
 # are the server's own dependencies.
-turbo-kserve = { path = "../server", default-features = false, optional = true }
+turbo-kserve = { path = "../server", default-features = false, features = ["full"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "time"], optional = true }
 tonic = { version = "0.14", default-features = false, features = ["transport", "channel"], optional = true }
 

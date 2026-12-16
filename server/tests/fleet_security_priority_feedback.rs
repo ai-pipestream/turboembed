@@ -3,6 +3,8 @@
 //! pre-execution deadline cancellation (`turbo_kserve_cancelled_before_exec_total`),
 //! and deterministic `TCIDF001` corpus DF + `TCENT001` Voronoi centroid feedback.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::time::Duration;

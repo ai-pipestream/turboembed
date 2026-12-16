@@ -72,6 +72,7 @@ pub fn request(text: &str, profile: &str, steps: &[&str]) -> AnalyzePipelineRequ
         vocabulary: None,
         typed_result: None,
         chunk_budget: None,
+        query: None,
     }
 }
 

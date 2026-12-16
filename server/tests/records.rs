@@ -4,6 +4,8 @@
 //! four bytes and one or two UTF-16 units, and a malformed message is
 //! refused naming what it found. Nothing is mocked.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use turbo_analysis::{Layer, Span, Spans, Tag, TagSet, ViewId};

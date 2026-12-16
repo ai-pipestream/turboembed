@@ -1,3 +1,5 @@
+#![cfg(feature = "full")]
+
 mod common;
 use turbo_analysis::export::export;
 use turbo_analysis::{

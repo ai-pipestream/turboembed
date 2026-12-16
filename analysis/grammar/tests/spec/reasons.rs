@@ -27,7 +27,7 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
             Some("bare 'percent' / '%' / 'percentage' noun without a number has value: null in upstream")
         }
 
-        // English DateTime (927 / 970)
+        // English DateTime (926 / 970)
         ("English", "DateTimeModel.json", 30) => Some("ungrammatical 'end of the sunday' resolved as 23:59:59 point"),
         ("English", "DateTimeModel.json", 71 | 74) => {
             Some("bare hour '9' in 'from 9 for 2.5 hrs' is ambiguous between AM and PM in the grammar")
@@ -41,6 +41,9 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
         ("English", "DateTimeModel.json", 128) => Some("ungrammatical 'later in today' resolved as a point"),
         ("English", "DateTimeModel.json", 163 | 164) => {
             Some("hyphenated/parenthesized 'this Friday-Jun-15' / 'this friday (jun-15)' omits 'this' or parses dash")
+        }
+        ("English", "DateTimeModel.json", 170) => {
+            Some("'less than 3 days after tomorrow' leaves the named day out (#3964); upstream starts on tomorrow")
         }
         ("English", "DateTimeModel.json", 195..=197) => {
             Some("span inconsistency: upstream excludes 'the' in 'Show sales in the week 31' but includes it elsewhere")
@@ -112,7 +115,7 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
             Some("non-standard fused fraction spelling 'cientocincoavos' (standard Spanish is 'ciento cincoavos')")
         }
 
-        // Spanish DateTime (706 / 744)
+        // Spanish DateTime (705 / 744)
         ("Spanish", "DateTimeModel.json", 1) => {
             Some("two-letter abbreviation 'sa' without a period or weekday cue is too ambiguous in running text")
         }
@@ -163,6 +166,9 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
         ("Spanish", "DateTimeModel.json", 626) => {
             Some("span inconsistency: upstream includes 'a las' in 'a las 8.30 de la noche hoy'")
         }
+        ("Spanish", "DateTimeModel.json", 697) => Some(
+            "upstream inconsistency: 'mañana alrededor de las 10 de la mañana' has no 'approx' Mod, but #292 ('alrededor de mañana a las 10 de la mañana') does",
+        ),
         ("Spanish", "DateTimeModel.json", 701) => {
             Some("upstream uses 22:00:00 instead of 21:59:59 for 'mas tarde en la noche' start")
         }
@@ -189,6 +195,11 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
             Some("upstream expects only '567,89' inside space-grouped '1 234 567,89', which the grammar parses in full")
         }
 
+        // Dutch Ordinal (47 / 48)
+        ("Dutch", "OrdinalModel.json", 8) => Some(
+            "'nulde' is refused: an ordinal counted from the start is 1 or more, as English 'zeroth' and Spanish '0º'",
+        ),
+
         // Dutch DateTime (574 / 605)
         ("Dutch", "DateTimeModel.json", 66) => {
             Some("'rond 11 uur' carries Mod=approx in the grammar whereas upstream omits Mod")
@@ -206,6 +217,9 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
             Some("ambiguous 'voor het jaar' ('for the year' vs. 'before the year')")
         }
         ("Dutch", "DateTimeModel.json", 136) => Some("apostrophe two-digit year in \"5-3-'18 om 17:49:19\""),
+        ("Dutch", "DateTimeModel.json", 148) => {
+            Some("'minder dan 3 dagen na morgen' leaves the named day out (#3964); upstream starts on tomorrow")
+        }
         ("Dutch", "DateTimeModel.json", 152) => Some("ambiguous 'voor de 9e van mei' ('for' vs. 'before' May 9th)"),
         ("Dutch", "DateTimeModel.json", 161 | 375) => {
             Some("span inconsistency: upstream excludes leading 'op' in 'op vorige week dinsdag ...'")

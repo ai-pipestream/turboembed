@@ -16,9 +16,9 @@ pub(super) fn number(k: &str, v: &str) -> Result<u32, String> {
 pub(super) const SWITCH: &str = "one of 1, true, yes, 0, false, no";
 
 /// The settings one `--model` value takes.
-pub(super) const MODEL_SETTINGS: &str = "bundle, name, device, precision, max_batch, max_seq or sessions";
+pub(super) const MODEL_SETTINGS: &str = "bundle, id, name, device, precision, max_batch, max_seq or sessions";
 
-#[cfg(test)]
+#[cfg(all(test, feature = "full"))]
 mod tests {
     use super::super::*;
 
@@ -99,7 +99,7 @@ mod tests {
         let e = err("--listen 127.0.0.1:0 --model bundle=/b/a,device=0,sesions=1", &[]);
         assert_eq!(
             e,
-            "--model: a setting (7 bytes, not shown) is not bundle, name, device, precision, max_batch, max_seq or sessions"
+            "--model: a setting (7 bytes, not shown) is not bundle, id, name, device, precision, max_batch, max_seq or sessions"
         );
         let e = err(BASE, &[(ENV_ZOO, "maybe")]);
         assert_eq!(e, "TURBO_KSERVE_ZOO: the value (5 bytes, not shown) is not one of 1, true, yes, 0, false, no");

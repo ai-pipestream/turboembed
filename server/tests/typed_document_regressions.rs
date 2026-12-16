@@ -1,4 +1,7 @@
 //! Retained independent review probes. No production source changes.
+
+#![cfg(feature = "full")]
+
 mod common;
 #[path = "typed_document/fixture.rs"]
 mod fixture;

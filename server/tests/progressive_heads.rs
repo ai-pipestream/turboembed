@@ -6,6 +6,8 @@
 //! bundle's head steps, and every head step of a request decodes from one
 //! encoder pass over the document.
 
+#![cfg(feature = "full")]
+
 #[path = "progressive_heads/bundle.rs"]
 mod bundle;
 mod common;
@@ -106,6 +108,7 @@ fn request(doc_id: &str, profile: &str, steps: &[&str]) -> AnalyzePipelineReques
         vocabulary: None,
         typed_result: None,
         chunk_budget: None,
+        query: None,
     }
 }
 

@@ -5,6 +5,8 @@
 //! served model; a wait for a session is counted apart from the forward
 //! pass; and the process, build and device memory series are there.
 
+#![cfg(feature = "full")]
+
 mod common;
 #[path = "metrics_exposition/parse.rs"]
 mod parse;

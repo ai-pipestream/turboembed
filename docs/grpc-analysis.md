@@ -14,6 +14,7 @@ own file; generate a client from it in any language with gRPC.
 | `Capabilities` | One entry per loaded bundle, and the result-message limits. |
 | `LoadBundle` | Serves a bundle under a name; answers with its new entry. |
 | `UnloadBundle` | Stops serving a name. |
+| `ReloadConfig` | Reads the `--config` file again and serves what it lists; answers the models it added, replaced, removed and kept, and the configured profiles served. |
 | `RoundTripSparseTerms` | The message, validated, unchanged. |
 | `RoundTripTokenVectors` | The message, validated, unchanged. |
 | `RoundTripRerankScores` | The message, validated, unchanged. |
@@ -125,6 +126,114 @@ a `head.*` entry) that is not loaded on the server (or does not match
 `TURBO_E_BUNDLE_NOT_FOUND` (`NOT_FOUND`) naming the missing bundle
 requirement.
 
+### Configured profiles
+
+An operator defines more profiles in the `profiles` array of the
+`--config` file (docs/grpc.md); a request names one in `profile` as it
+names a built-in one, and `Capabilities` lists each after the built-in
+ones. A profile is a `name`, a `version`, its ordered `steps` and the
+`required_bundles` it needs loaded (`TASK_EMBED`, `embed.sparse`,
+`head.any` or a `head.*` requirement). A step is its id, as an explicit
+`steps` entry names it, or an object with that id under `step` and the
+settings the operator fixes for it:
+
+| Key | Fixes | A request that names another |
+|---|---|---|
+| `model` | The served model the step runs on: `relation_model` for `turbo:zero-shot-relations`, `query.rerank_model` for `turbo:rerank`, `query.qa_model` for `turbo:extractive-qa`, `model` for every other step, so the steps that read one field name one model. | `TURBO_E_INVALID_ARGUMENT` naming `model` (field 7), `relation_model` (field 16) or `query` (field 20); the same name or an empty field is the profile's. |
+| `policy` | The `--pii-policy` id `turbo-pii:redact` redacts with. Required on that step and refused on any other. | Any `pii_redaction` is `TURBO_E_INVALID_ARGUMENT` naming field 12. |
+
+```json
+{
+  "models": [{"bundle": "/bundles/e5-small", "name": "e5", "device": "cpu", "sessions": 2}],
+  "profiles": [{
+    "name": "support-tickets-v1",
+    "version": "1",
+    "steps": [
+      "turbo:normalize", "turbo-structure:blocks", "turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped",
+      "turbo-pii:pii", {"step": "turbo-pii:redact", "policy": "tickets"},
+      "turbo:structure-boundaries", "turbo:subwords", "turbo:chunker",
+      {"step": "turbo:chunk-vectors", "model": "e5"}
+    ],
+    "required_bundles": ["TASK_EMBED"]
+  }]
+}
+```
+
+What a request gives on its own (`open_span` labels, `relations` labels,
+`vocabulary`) it still gives with a configured profile. The file
+reader refuses an unknown key, a name of a built-in profile or legacy
+alias (`default`, `standard`, `minimal`, `chunking`), a name given
+twice, an empty step list, a `policy` missing from the redact step or
+given to another, two models for one request field and an unknown
+capability, each naming the entry and field (`profiles[1].steps[2].policy`).
+
+When the server loads its models it builds each profile's pipeline as a
+request for it would be built, with stand-in labels for `turbo:gliner`
+and `turbo:zero-shot-relations`, and refuses to start on the first
+profile that fails: an unknown step, two steps writing one output, a
+step reading what no step writes, a model that is not served or lacks a
+required capability, or a `policy` that is no `--pii-policy` id. The
+refusal names the profile (``profiles[0] `support-tickets-v1`: ...``).
+`turbo:gliner` must fix its `model`, since no model is selected for it.
+Until the check, a request for a configured profile is
+`TURBO_E_INVALID_STATE` and `Capabilities` lists only the built-in ones.
+The layers `ProfileCapabilities.layers` lists are those the checked
+pipeline writes.
+
+`Server::reload_profiles` serves a new list in place of the old when
+every profile in it passes the same checks; a definition that changes
+and keeps its `version` is refused, since a profile's output set never
+changes within a version. A refused reload names the profile and keeps
+every profile served before it. A config reload (SIGHUP or
+`ReloadConfig`, docs/grpc.md, Reloading the config file) serves the
+file's `profiles` the same way, checked against the models the reload
+would serve, so a profile that needs a model the file drops refuses the
+whole reload. A `Server::reload_profiles` that lands while the start
+still checks its profiles is kept: the start's check serves its list only
+if no reload replaced it meanwhile.
+
+### Query steps
+
+Three steps read the request's `query` (`PipelineQuery`, field 20): the
+query `text`, and the served models in `rerank_model` and `qa_model`.
+An empty model field takes the first served model of the step's task.
+
+| Step | Request fields | Layers written |
+|---|---|---|
+| `turbo:question` | `query.text` | `turbo:question` |
+| `turbo:rerank` | `query.text`, `query.rerank_model` (a `TASK_RERANK` model) | `turbo:reranked<turbo:chunks>` |
+| `turbo:extractive-qa` | `query.text`, `query.qa_model` (a `TASK_EXTRACTIVE_QA` model) | `turbo:answers` |
+
+`turbo:question` writes `query.text` as the `turbo:question` layer and
+runs first; a step list with `turbo:rerank` or `turbo:extractive-qa`
+that leaves it out gets it added. `turbo:rerank` reads the level 0
+chunks of `turbo:chunks`, so its steps include `turbo:chunker` and what
+it reads, and scores each chunk's text against the query as
+`RerankAndHighlight` scores a candidate at its default `query_tokens`,
+`max_tokens` and `stride`: the layer holds the chunks highest score
+first (ties in text order) with the raw scores `RerankAndHighlight`
+reports as `raw_logit`, with no calibration and no highlights. Chunk
+spans stay on the source view after a normalizer, so the passage is
+the source slice. A span converts to the normalized child view and
+back, and among UTF-8 bytes, UTF-16 code units and code points, through
+that view's alignment and the source view's offset table.
+`turbo:extractive-qa` answers the query over the source view's text with
+the model's default decoding (`max_answer_tokens` 30, `top_k` 5,
+`null_threshold` 0, non-overlapping spans), as a `ModelInfer` without
+parameters answers: the spans in source bytes, their scores and
+probabilities, and the null score and probability. An empty layer is an
+abstention. Each model step waits for a session of its model in the
+call's priority lane; a cancelled or expired call stops that wait and
+the run between steps, not a model run already started.
+
+A request is refused with `TURBO_E_INVALID_ARGUMENT` naming field 20
+when it sets `query` and lists no query step, gives a query step no
+`query.text`, or names `rerank_model` or `qa_model` without the step
+that reads it. A model field naming a model of another task, or a step
+whose task no served model has, is `TURBO_E_BUNDLE_NOT_FOUND` naming the
+task (`TASK_RERANK`, `TASK_EXTRACTIVE_QA`). Each step is counted under
+its own id in `turbo_kserve_steps_total`.
+
 ### Bundle head steps
 
 A `TASK_EMBED` bundle may carry learned heads over its encoder
@@ -167,14 +276,18 @@ The refusals are named in the message:
 | `missing head` | the selected name is no head of the bundle | `TURBO_E_BUNDLE_NOT_FOUND` |
 | `ambiguous head` | several heads fit and none is selected (also under `turbo-tagger:heads` and `annotate-v1`) | `TURBO_E_INVALID_ARGUMENT` |
 | `unsupported head` | the selected head is of another kind, layer or scheme | `TURBO_E_UNSUPPORTED_TASK` |
-| `ambiguous output` | two steps write one output: a step named twice, `turbo-tagger:sentences` beside `turbo-sentdetect:rules`, or `turbo-tagger:entities` beside `turbo-geo:names` | `TURBO_E_INVALID_ARGUMENT` |
+| `ambiguous output` | two steps write one output: a step named twice, `turbo-tagger:sentences` beside `turbo-sentdetect:rules`, or `turbo-tagger:entities` beside `turbo-geo:names` without `turbo-namefind:rule-entities` | `TURBO_E_INVALID_ARGUMENT` |
 
 No head is skipped and no output overwritten. Where two head steps write
-one layer type the output keys are fixed: `turbo-tagger:entities` (or
+one layer type without `turbo-namefind:rule-entities`, the output keys are fixed: `turbo-tagger:entities` (or
 `turbo-geo:names`) writes the default `Entities`, and `turbo-tagger:spans`
 then writes instance `spans`, otherwise the default; relations and
 coreference read the default `Entities`. Coreference links are instance
-`coref`, so they sit beside the relation step's edges.
+`coref`, so they sit beside the relation step's edges. When
+`turbo-namefind:rule-entities` runs in the same request, every entity
+recognizer writes its own named `Entities` instance and
+`turbo-namefind:consensus` merges them into the default `Entities` and
+`Evidence<Entities>` layers before relations or coreference run.
 
 #### One encoder read
 
@@ -253,6 +366,64 @@ for a checkpoint trained with the GLiNER whitespace splitter
 ([gliner.md](gliner.md#raw-input-for-the-gliner-whitespace-splitter)). It
 writes the default `Tokens` from the source view, also after a normalizer step,
 and needs no loaded package.
+
+### Deterministic rule entities and multi-producer consensus merging
+
+`turbo-namefind:rule-entities` extracts deterministic `date`, `time`,
+`money`, and `percent` spans into `Entities` (`turbo:entities`) aligned to
+`Tokens` (`turbo:tokens`) without requiring a statistical model bundle
+([numbers.md](numbers.md), [money.md](money.md), [temporal.md](temporal.md)):
+
+| Step | Upstream layers read | Layers written |
+|---|---|---|
+| `turbo-numeric:money` | cased `turbo:view` | `Money` (`turbo:money`) |
+| `turbo-numeric:quantities` | cased `turbo:view` | `turbo:quantities` |
+| `turbo-numeric:temporal` | cased `turbo:view` | `turbo:temporal` |
+| `turbo-grammar:times` | cased `turbo:view`, optional `turbo:document-date` | `turbo:times` |
+| `turbo-namefind:rule-entities` | `Tokens`, plus `turbo:money`, `turbo:quantities`, `turbo:temporal`, `turbo:times` (added automatically when absent) | `Entities` (and `Evidence<Entities>` plus named input `Entities` instances when merged with other entity steps) |
+
+`turbo-namefind:rule-entities` requires `turbo:tokens` from a tokenizer step
+(`turbo-tokenize:uax29-untyped`, `turbo:tokens`, or
+`turbo-tokenize:gliner-words`) or from `initial_graph`, and refuses with
+`TURBO_E_INVALID_ARGUMENT` before streaming when no tokens are provided.
+When `turbo:money`, `turbo:quantities`, `turbo:temporal`, or `turbo:times` is
+not already listed in `steps` or present on `initial_graph`,
+`turbo-namefind:rule-entities` schedules the missing deterministic extractor
+automatically; listing any of those steps explicitly in the same request
+reuses the single producer without duplicate-writer collisions. Composite
+date-and-clock mentions in `turbo:times` (such as
+`March 15, 2026 at 3:30 PM`, `2026-03-15T15:30:00Z`, and
+`tomorrow at 3:30 PM`) are split around overlapping `turbo:temporal` date
+spans or into separate `date` and `time` spans when unpaired, and grammar
+dates without a `turbo:temporal` twin (such as `tomorrow` and
+`next Friday`) are kept as `date`, while non-percentage unit quantities
+(`80 kg`) and durations (`2 hours`) are excluded.
+
+- **Standalone**: when no other entity recognizer runs in the request,
+  `turbo-namefind:rule-entities` writes the default `Entities` layer directly
+  with provenance annotator `turbo-namefind:rule-entities`.
+- **Multi-producer consensus (`turbo-namefind:consensus`)**: when
+  `turbo-namefind:rule-entities` runs alongside one or more other entity steps
+  (`turbo:gliner`, `turbo-tagger:entities`, `turbo-tagger:spans`, or
+  `turbo-geo:names`), each source writes its own named `Entities` instance
+  (`rule-money`, `rule-percent`, `rule-temporal`, `rule-times`, `gliner`,
+  `tagger`, `spans`, `places`) while preserving upstream provenance
+  (`turbo-numeric:money`, `turbo-numeric:quantities`,
+  `turbo-numeric:temporal`, `turbo-grammar:times`), and
+  `turbo-namefind:consensus` merges them in priority fallback order into the
+  default `Entities` and `Evidence<Entities>` layers. Deterministic rule
+  entities keep their exact byte and token boundaries and rule producer in
+  `Evidence<Entities>` (and in `InspectDocumentGraph` `EntityAnnotation.votes`),
+  overlapping same-type learned predictions (such as a learned `date` span)
+  are absorbed as corroborating votes that supply model confidence and raw
+  score, conflicting cross-type predictions overlapping a rule span are
+  suppressed, and disjoint learned or gazetteer entities (`person`,
+  `organization`, `location`) pass through into the default `Entities`
+  layer. `RoundTripDocumentGraph`, `InspectDocumentGraph`,
+  `RoundTripTypedDocument`, `FormatDocument`, and `ProjectSearchDocument`
+  round-trip and project all named `Entities` instances and
+  `Evidence<Entities>` across `OFFSET_MODE_UTF8`, `OFFSET_MODE_UTF16`, and
+  `OFFSET_MODE_CODE_POINT`.
 
 Remaining limits: a step runs over the source view only; under
 `annotate-v1` a bundle with two heads for one step is refused as
@@ -345,9 +516,12 @@ layers bi-directionally back to `ViewId::SOURCE` at their default keys so
 `SparseTerms<View>` is preserved across UTF-8, UTF-16, and Unicode code-point
 offset modes.
 
-Two of those steps match text as written and so read the cased view: the
-rule sentence step (`turbo-sentdetect:rules`) and the place-name step
-(`turbo-geo:names`, `turbo:entities`). In a chain with
+Several steps match text as written and so read the cased view: the
+rule sentence step (`turbo-sentdetect:rules`), the place-name step
+(`turbo-geo:names`, `turbo:entities`), and the deterministic numeric,
+temporal, time-grammar, and rule-entity steps (`turbo-numeric:money`,
+`turbo-numeric:quantities`, `turbo-numeric:temporal`, `turbo-grammar:times`,
+`turbo-namefind:rule-entities`). In a chain with
 `turbo:normalize:case-fold` they read the chain with the fold steps left
 out (or the source when the fold is the only normalizer), so every
 non-fold normalizer in the chain still reaches them wherever the fold
@@ -626,10 +800,24 @@ truncated.
 
 The listing follows the bundles: `LoadBundle` serves one more and answers
 with its entry, `UnloadBundle` stops serving a name (requests holding its
-sessions finish; the name is then refused as never served), and the next
-`Capabilities` shows the change.
+sessions finish; the name is then refused as never served), `ReloadConfig`
+swaps in what the `--config` file lists now (docs/grpc.md, Reloading the
+config file), and the next `Capabilities` shows the change.
 
-Load and unload are admin calls, and the server does not serve them by
+`ReloadConfig` is all or nothing: a file that does not read, a load or
+warming pass that fails, or a configured profile that does not pass
+against the models the file would serve answers with its `turbo-code`
+(`TURBO_E_BUNDLE_NOT_FOUND`, `TURBO_E_INVALID_ARGUMENT` and the rest,
+docs/kserve.md, Errors) and changes nothing. A server started without
+`--config` answers `TURBO_E_INVALID_STATE` (`FAILED_PRECONDITION`), as
+does a reload asked for while the start still loads its models, one that
+finds the served list moved by another `LoadBundle` or `UnloadBundle`
+while it loaded, and one the server's stop overtook. A file over
+`max_loaded_models` is `TURBO_E_CAPACITY`, refused before anything loads. The
+light build ([kserve-lite.md](kserve-lite.md)) serves `ReloadConfig` under
+`--admin` and reloads on SIGHUP as the full build does.
+
+Load, unload and reload are admin calls, and the server does not serve them by
 default: start it with `--admin` (docs/grpc.md, Flags) to answer them
 (which also allows starting with zero pre-loaded models),
 and until then they refuse with `TURBO_E_UNSUPPORTED` (`UNIMPLEMENTED`).
@@ -680,6 +868,19 @@ number it lists. The first load creates the runtime, so both fields are
 empty before it. `Capabilities` is not an admin call, and a message can
 name a file on the server (a kernel or tuning cache path), so any caller
 that may list capabilities reads those paths.
+
+`CapabilitiesResponse.methods` (field 7) lists the full gRPC path of
+every method this server answers, sorted, such as
+`/turbo.result.v1.AnalysisService/ProjectChunks`: the methods of each
+service it mounts, with the sink receiver's only when one is mounted. A
+method that is not listed answers `UNIMPLEMENTED` whatever the request; a
+listed one can still refuse a call by how the server was started, as an
+admin call does without `--admin`. The full build lists
+every method of this page; the light build
+([kserve-lite.md](kserve-lite.md)) lists `Capabilities`, `LoadBundle`,
+`ProjectChunks`, `ReloadConfig` and `UnloadBundle` of this service beside
+the KServe v2, health, catalog and reflection methods, and a client reads
+the list to tell which build it reached.
 
 ### Load GLiNER packages
 
@@ -954,18 +1155,23 @@ Its quality figures are labelled by the text they were measured on.
 `quality.views` lists one `SearchViewQuality` per view, by
 ascending `view_id`: the source view, labelled `ORIGINAL`, and the
 answer's target view always, then every other view a `turbo:noise`,
-`turbo:artifacts` or `turbo:text_quality` instance sits on, each
-labelled `REWRITTEN`. The measured view is the one the layer instance
-sits on, never the target view, so the same document answers with the
-same `quality.views` on any target. Each entry of `measurements` is one
+`turbo:artifacts`, `turbo:text_quality` or `turbo:span_quality`
+instance sits on, each labelled `REWRITTEN`. The measured view is the
+one the layer instance sits on, never the target view, so the same
+document answers with the same `quality.views` on any target. For
+`SPAN_QUALITY`, `SearchQualityMeasurement.spans` carries non-overlapping
+`SearchSpanQualityRow` regions in text order, each `[span_start, span_end)`
+counted in `SearchDocumentProjection.offset_mode` on the measured view
+(`SearchViewQuality.view_id`, bounded by `SearchViewQuality.text_len`),
+never mapped onto `target_view`. Each entry of `measurements` is one
 layer instance, in one of four states:
 
 | `state` | Meaning | What it carries |
 | --- | --- | --- |
-| `UNASSESSED` | No instance of that kind was written for the view. | Nothing: no layer name, no figure. |
+| `UNASSESSED` | No instance of that kind was written for the view. | Nothing: no layer name, no figure, no spans. |
 | `WITHHELD` | An instance exists and the PII disclosure holds it back. | Its layer and instance name only. |
 | `FAILED` | The instance was skipped or failed. | `provenance`, `lineage_views`, the sanitized `error`. |
-| `ASSESSED` | Measured. | `provenance`, `lineage_views` and the figures of its `kind`; a zero is a measured zero. |
+| `ASSESSED` | Measured. | `provenance`, `lineage_views` and the figures or `spans` of its `kind`; a zero is a measured zero. |
 
 Original figures leave only with the source text: on a document holding
 PII that is `pii_output.full_text`, which the server's policy must
@@ -977,12 +1183,12 @@ measurements, a copy of one projected onto the rewrite view, and a
 rewrite-view measurement made with a source layer. A measurement made
 from the rewrite view alone is given, without the three digests of its
 `provenance`, since each chains the source text digest; the entry's
-`text_sha256` is the listed view's own and empty when that text is
-withheld. `lineage_views` holds exactly the entry's `view_id` for a
-measurement of that view's text alone. Any longer list marks a figure
-that came from another view, and is not a fresh measurement of this
-one. When a view has no instance of a kind the answer says
-`UNASSESSED`. It never fills the gap from the other view.
+`text_sha256` is the listed view's own and empty (with `text_len` 0)
+when that text is withheld. `lineage_views` holds exactly the entry's
+`view_id` for a measurement of that view's text alone. Any longer list
+marks a figure that came from another view, and is not a fresh
+measurement of this one. When a view has no instance of a kind the
+answer says `UNASSESSED`. It never fills the gap from the other view.
 
 `quality` fields 1 to 9 are the earlier single summary and keep their
 meaning: the default instances' figures, whichever view each was
@@ -1001,20 +1207,32 @@ measures nothing: a view no step measured is `UNASSESSED`. With
 view and the target view first, each kind where the document holds no
 instance measured on that view from that view alone:
 
-- The measurements are `turbo:noise`, `turbo:artifacts` and
-  `turbo:text_quality` instances named `search:original` on the source
-  view and `search:rewritten` on a target view that is not the source,
-  written by the same annotators a pipeline step runs. Each is bound to
-  the view it measures, so its `provenance.reads` names that view, its
-  `lineage_views` is that view alone, and `model_ref` names the
-  annotator, version and configuration.
-- Text quality reads sentences and tokens. A view's own are used when
-  it has them: complete, on the view, and made from it alone. Otherwise
-  the view is split by the rule sentence detector and the UAX #29 word
-  tokenizer, as the `turbo:sentences` and `turbo:tokens` steps do, into
-  instances of the same name. Sentences or tokens carried over from
-  another view are never read: a figure made with them would be a
-  figure of that other text.
+- The measurements are `turbo:noise`, `turbo:artifacts`,
+  `turbo:text_quality` and `turbo:span_quality` instances named
+  `search:original` on the source view and `search:rewritten` on a
+  target view that is not the source, written by the same annotators a
+  pipeline step runs. Each is bound to the view it measures, so its
+  `provenance.reads` names that view, its `lineage_views` is that view
+  alone, and `model_ref` names the annotator, version and
+  configuration.
+- Text and span quality read sentences and tokens. A view's own are
+  used when it has them: complete, on the view, and made from it alone.
+  Otherwise the view is split by the rule sentence detector and the
+  UAX #29 word tokenizer, as the `turbo:sentences` and `turbo:tokens`
+  steps do, into instances of the same name. Sentences or tokens carried
+  over from another view are never read: a figure made with them would
+  be a figure of that other text. The fallback rule sentence detector
+  chooses its language in priority order: a complete, determined
+  (non-empty, non-`und`) `turbo:language` layer on the measured view or
+  on an ancestor view up to the source whose text and layer lineage may
+  leave under the disclosure (refusing malformed tags on consulted
+  layers with `TURBO_E_INVALID_ARGUMENT`), then
+  `ProjectSearchDocumentRequest.quality_language` (refusing malformed or
+  control-character tags with `TURBO_E_INVALID_ARGUMENT`), then `"en"`. A
+  valid language code with no rule set falls back to the root rules
+  (`und`). A TEXT_QUALITY or SPAN_QUALITY measurement's
+  `sentences_model_ref` names the `models` entry of the split it read,
+  whose `config_hash` records which rules ran.
 - An instance already measured on the view from the view alone is
   reused in whatever state it is in, and its kind is not measured
   again: a failed pipeline step stays the view's `FAILED` answer. A copy

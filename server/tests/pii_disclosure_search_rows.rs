@@ -6,6 +6,8 @@
 //! apart that the rewrite made alike, so each is read only when its whole
 //! lineage may leave. The same layers made from the rewrite view are kept.
 
+#![cfg(feature = "full")]
+
 use prost::Message;
 use turbo_analysis::{Analyzer, Bound, Document, Ix, IxRange, Key, Provenance, Span, Spans, Tag, TagSet, View, ViewId};
 use turbo_analysis_layers::{Chunks, Cut, Dependencies, Entities, Modality, Sentences, Tokens};

@@ -1,6 +1,8 @@
 //! End-to-end integration of Nemotron-PII neural output (`resolve_model_with_rules`)
 //! with the `#1882` `RedactionPolicy` engine (`#1888`).
 
+#![cfg(feature = "full")]
+
 #[path = "pii_policy/common.rs"]
 mod common;
 

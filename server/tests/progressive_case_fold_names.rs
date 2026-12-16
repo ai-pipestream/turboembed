@@ -4,6 +4,8 @@
 //! Tokens and subwords still read the folded view, and every place is a span
 //! of the source.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use tokio_stream::StreamExt as _;

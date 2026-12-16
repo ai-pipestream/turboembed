@@ -12,6 +12,7 @@ use super::dates::{Choice, DateTimex, Dated, dates, plus, relative};
 use super::points::{at, point_timex, shift};
 use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
+mod toward;
 mod yearless;
 
 pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Resolved> {
@@ -20,6 +21,7 @@ pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Re
         Range::For { start, length } => for_length(&start, &length, now)?,
         Range::Next { length, align } => next(&length, align, now)?,
         Range::Within { length } => within(&length, now)?,
+        Range::Toward { point, length } => toward::resolve(&point, &length, now)?,
     };
     let mut resolved = finish(kind, grain, modifier, &ms);
     // A day range with no year on either bound counts in the
@@ -28,10 +30,16 @@ pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Re
     // their pairing do not change, only which one is preferred, and
     // a reading that starts in another year (a December-to-January
     // range seen from January, a leap-day range in a non-leap year)
-    // keeps the future preference.
+    // keeps the future preference. A bound moved by a counted shift
+    // is not yearless in this sense: its named day takes its own
+    // upcoming occurrence, the way the single move reads it, so the
+    // preference must not pull the range a year back
+    // (`3 to 5 days after december 30` from July reaches January).
     if let Range::Between { start, end, .. } = r
         && yearless_day(start)
         && yearless_day(end)
+        && start.shift.is_zero()
+        && end.shift.is_zero()
         && let Some(i) = resolved.alternatives.iter().position(|a| {
             matches!(a.value, Resolution::Range { start: Some(Instant::Date(d)), .. } if d.year() == now.date().year())
         })
@@ -119,6 +127,8 @@ fn coarse(g: TimeGrain) -> bool {
     matches!(g, TimeGrain::Month | TimeGrain::Quarter | TimeGrain::Half | TimeGrain::Year)
 }
 
+mod moved_days;
+
 fn between(
     start: &Point,
     se: Edge,
@@ -127,7 +137,7 @@ fn between(
     now: DateTime,
 ) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
     if !start.shift.is_zero() || !end.shift.is_zero() {
-        return clock_range(start, end, now);
+        return moved_days::moved_day_range(start, se, end, ee, now).or_else(|| clock_range(start, end, now));
     }
     if let (Some(cs), Some(ce)) = (date_choice(start, now), date_choice(end, now)) {
         let gs = if start.time == TimeOfDay::Now { TimeGrain::Day } else { start.date.grain()? };
@@ -248,8 +258,14 @@ fn clock_pairs(s: &Clock, e: &Clock) -> Vec<(u32, u32, u8, u8)> {
         (false, true) => {
             let eh = e.hours().0[0];
             let et = secs(e, eh);
-            let pick =
-                sh[..sn].iter().copied().filter(|&h| secs(s, h) < et).max_by_key(|&h| secs(s, h)).unwrap_or(sh[0]);
+            // Hour 24 is the end of the day, so every reading of an open
+            // start falls before it. Keep the first reading: `9h` to `24h`
+            // is 09:00 to 24:00.
+            let pick = if eh == 24 {
+                sh[0]
+            } else {
+                sh[..sn].iter().copied().filter(|&h| secs(s, h) < et).max_by_key(|&h| secs(s, h)).unwrap_or(sh[0])
+            };
             let st = secs(s, pick);
             vec![(st, if et <= st { et + 86_400 } else { et }, pick, eh)]
         }
@@ -281,11 +297,11 @@ fn clock_of(p: &Point) -> Option<Clock> {
     }
 }
 
-/// The next day's form of a date's TIMEX3 value, for a range that ends
-/// after midnight.
+/// The end day's form of a date's TIMEX3 value, when a range crosses
+/// midnight.
 fn next_day(t: TimexDate, d: Date) -> TimexDate {
     match t {
-        TimexDate::Weekday(w) => TimexDate::Weekday(w % 7 + 1),
+        TimexDate::Weekday(_) => TimexDate::Weekday(d.day_of_week()),
         TimexDate::Ymd { year: TimexYear::Any, .. } => {
             TimexDate::Ymd { year: TimexYear::Any, month: Some(d.month()), day: Some(d.day()) }
         }
@@ -330,7 +346,10 @@ fn clock_range(start: &Point, end: &Point, now: DateTime) -> Option<(TimeKind, T
                 TimexPoint { date: TimexDate::None, time: clock_timex(eh, &e) },
                 length(st, et)?,
             );
-            let span = Some(Span::Range(Some(Instant::Time(st)), Some(Instant::Time(et % 86_400))));
+            // Hour 24 is 86400s, the next midnight. Folding that to 0 would
+            // name the start of the same day.
+            let end = if eh == 24 { 86_400 } else { et % 86_400 };
+            let span = Some(Span::Range(Some(Instant::Time(st)), Some(Instant::Time(end))));
             out.push(Moment { timex, span, future: true, first: k == 0 });
         }
         return Some((TimeKind::TimeRange, grain, out));
@@ -341,7 +360,9 @@ fn clock_range(start: &Point, end: &Point, now: DateTime) -> Option<(TimeKind, T
         let (day, _) = d.span?;
         for (k, &(st, et, sh, eh)) in pairs.iter().enumerate() {
             let (a, b) = (at(day, st)?, at(day, et)?);
-            let end_date = if b.date() != day { next_day(dt, b.date()) } else { dt };
+            // Hour 24 already names the next midnight on the start's date
+            // (`WXX-1T24`); moving its date too would name a day later.
+            let end_date = if b.date() != day && eh != 24 { next_day(dt, b.date()) } else { dt };
             let sp = if present(start) {
                 point_timex(TimexDate::Present, TimexTime::None)
             } else {
@@ -388,6 +409,9 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
     let grain = super::points::grain(start)?;
     match (start.date, start.time) {
         (DateSpec::None, TimeOfDay::Clock(c)) => {
+            if has_working_days(length) {
+                return None;
+            }
             let (hours, n) = c.hours();
             let mut out = Vec::new();
             for (k, &h) in hours[..n].iter().enumerate() {
@@ -431,16 +455,7 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
             Some((TimeKind::DateTimeRange, grain, out))
         }
         (date, TimeOfDay::None) if date.is_day() => {
-            // A day the text gives no year for counts in the reference's
-            // year: `2 weeks starting May 20th`.
-            let date = match date {
-                DateSpec::Cal { year: YearRef::Any, month, day, weekday } if month > 0 => {
-                    DateSpec::Cal { year: YearRef::Rel(0), month, day, weekday }
-                }
-                d => d,
-            };
-            let choice = dates(date, now)?;
-            let s = choice.future.span?.0;
+            let s = window_day(date, now)?;
             let e = window_end(s, length)?;
             if e < s {
                 return None;
@@ -451,6 +466,18 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
         }
         _ => None,
     }
+}
+
+/// The day a window from `date` opens on. A day the text gives no year
+/// for counts in the reference's year: `2 weeks starting May 20th`.
+fn window_day(date: DateSpec, now: DateTime) -> Option<Date> {
+    let date = match date {
+        DateSpec::Cal { year: YearRef::Any, month, day, weekday } if month > 0 => {
+            DateSpec::Cal { year: YearRef::Rel(0), month, day, weekday }
+        }
+        d => d,
+    };
+    dates(date, now)?.future.span.map(|(s, _)| s)
 }
 
 /// Working days from `from`, `n` of them forward or back, skipping
@@ -464,9 +491,13 @@ fn business_days(from: Date, n: i32) -> Option<(Date, Date)> {
     }
 }
 
+fn has_working_days(length: &Duration) -> bool {
+    length.parts().iter().any(|(unit, _)| matches!(unit, Unit::BusinessDay | Unit::Weekday))
+}
+
 // Relative clock ranges require a duration without a working-day count.
 fn shift_relative_clock_range(now: DateTime, length: &Duration) -> Option<DateTime> {
-    if length.parts().iter().any(|(unit, _)| matches!(unit, Unit::BusinessDay | Unit::Weekday)) {
+    if has_working_days(length) {
         return None;
     }
     shift(now, length)

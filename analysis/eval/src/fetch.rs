@@ -55,7 +55,18 @@ pub fn fetch(set: &Set, cache: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The shared agent every fetch goes through: the workspace's
+/// [`turbo_zoo::fetch::agent_config`].
+fn default_agent() -> &'static ureq::Agent {
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    AGENT.get_or_init(|| turbo_zoo::fetch::agent_config().build().into())
+}
+
 fn fetch_file(set: &str, f: &RemoteFile, dir: &Path) -> Result<()> {
+    fetch_file_with(default_agent(), set, f, dir)
+}
+
+fn fetch_file_with(agent: &ureq::Agent, set: &str, f: &RemoteFile, dir: &Path) -> Result<()> {
     let dest = dir.join(f.path);
     if let Digest::Recorded(want) = f.sha256
         && let Ok(bytes) = fs::read(&dest)
@@ -68,7 +79,13 @@ fn fetch_file(set: &str, f: &RemoteFile, dir: &Path) -> Result<()> {
     let mut name = dest.file_name().ok_or_else(|| format!("{}: no file name", dest.display()))?.to_owned();
     name.push(".partial");
     let tmp = dest.with_file_name(name);
-    let have = download(f.url, &tmp)?;
+    let have = match download_with(agent, f.url, &tmp) {
+        Ok(have) => have,
+        Err(e) => {
+            let _ = fs::remove_file(&tmp);
+            return Err(e);
+        }
+    };
     let check = match f.sha256 {
         Digest::Recorded(want) if have == want => Ok(()),
         Digest::Recorded(want) => Err(format!("{}: SHA-256 is {have}, set {set} records {want}", f.url)),
@@ -85,9 +102,10 @@ fn fetch_file(set: &str, f: &RemoteFile, dir: &Path) -> Result<()> {
     fs::rename(&tmp, &dest).map_err(|e| format!("{}: {e}", dest.display()))
 }
 
-/// Writes `url` to `tmp`, returning its SHA-256 as hex.
-fn download(url: &str, tmp: &Path) -> Result<String> {
-    let mut resp = ureq::get(url).call().map_err(|e| format!("GET {url}: {e}"))?;
+/// Writes `url` to `tmp`, returning its SHA-256 as hex. Every fetch
+/// error names `url`.
+fn download_with(agent: &ureq::Agent, url: &str, tmp: &Path) -> Result<String> {
+    let mut resp = agent.get(url).call().map_err(|e| format!("GET {url}: {e}"))?;
     let mut body = resp.body_mut().with_config().limit(u64::MAX).reader();
     let mut out = fs::File::create(tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
     let mut h = Sha256::new();
@@ -102,4 +120,101 @@ fn download(url: &str, tmp: &Path) -> Result<String> {
     }
     out.sync_all().map_err(|e| format!("{}: {e}", tmp.display()))?;
     Ok(to_hex(h.finish()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{BufRead, BufReader, Write};
+
+    use super::*;
+
+    fn test_agent() -> ureq::Agent {
+        turbo_zoo::fetch::agent_config_with(std::time::Duration::from_secs(5), std::time::Duration::from_millis(400))
+            .build()
+            .into()
+    }
+
+    fn read_request(conn: &std::net::TcpStream) {
+        let mut lines = BufReader::new(conn.try_clone().unwrap()).lines();
+        while lines.next().is_some_and(|l| !l.unwrap().is_empty()) {}
+    }
+
+    fn dir(label: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("turbo-eval-fetch-{}-{label}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn remote(url: String, digest: String) -> RemoteFile {
+        RemoteFile {
+            path: "file.bin",
+            url: Box::leak(url.into_boxed_str()),
+            sha256: Digest::Recorded(Box::leak(digest.into_boxed_str())),
+        }
+    }
+
+    #[test]
+    fn the_fetch_agent_bounds_resolve_connect_and_each_read_without_a_whole_transfer_limit() {
+        let c = default_agent().config();
+        assert_eq!(
+            (c.timeouts().resolve, c.timeouts().connect),
+            (Some(turbo_zoo::fetch::CONNECT_TIMEOUT), Some(turbo_zoo::fetch::CONNECT_TIMEOUT))
+        );
+        assert_eq!(c.timeout_per_read(), Some(turbo_zoo::fetch::READ_TIMEOUT));
+        assert_eq!((c.timeouts().global, c.timeouts().per_call, c.timeouts().recv_body), (None, None, None));
+        assert_eq!(c.max_redirects(), 10);
+        assert!(!c.https_only());
+        assert!(matches!(c.accept_encoding(), ureq::config::AutoHeaderValue::Default));
+    }
+
+    #[test]
+    fn a_host_that_accepts_and_then_sends_nothing_fails_at_the_read_timeout_and_leaves_no_file() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/file.bin", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            read_request(&conn);
+            conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\nabc").unwrap();
+            conn.flush().unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            drop(conn);
+        });
+        let d = dir("stalled");
+        let f = remote(url.clone(), to_hex(sha256(b"never sent")));
+        let started = std::time::Instant::now();
+        let e = fetch_file_with(&test_agent(), "test", &f, &d).unwrap_err();
+        assert!(started.elapsed() < std::time::Duration::from_millis(1500), "waited {:?}: {e}", started.elapsed());
+        assert!(e.contains(&url), "{e}");
+        assert!(e.to_ascii_lowercase().contains("timeout"), "{e}");
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 0, "no file is left");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_host_that_trickles_inside_the_read_timeout_completes() {
+        let payload: Vec<u8> = (0..12u8).collect();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/file.bin", listener.local_addr().unwrap());
+        let body = payload.clone();
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            read_request(&conn);
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            conn.write_all(head.as_bytes()).unwrap();
+            for b in &body {
+                conn.write_all(&[*b]).unwrap();
+                conn.flush().unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        });
+        let d = dir("trickle");
+        let f = remote(url, to_hex(sha256(&payload)));
+        let started = std::time::Instant::now();
+        fetch_file_with(&test_agent(), "test", &f, &d).unwrap();
+        server.join().unwrap();
+        assert!(started.elapsed() > std::time::Duration::from_millis(400), "took {:?}", started.elapsed());
+        assert_eq!(fs::read(d.join("file.bin")).unwrap(), payload);
+        fs::remove_dir_all(&d).unwrap();
+    }
 }

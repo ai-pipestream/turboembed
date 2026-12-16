@@ -33,6 +33,8 @@ fn spanish_business_day_shifts_skip_weekends() {
         ("hace 1 dia laboral", "2026-07-19T00:00", "2026-07-17"),
         ("2 días hábiles después de hoy", "2026-07-17T00:00", "2026-07-21"),
         ("2 dias habiles despues de hoy", "2026-07-17T00:00", "2026-07-21"),
+        ("2días hábiles después de hoy", "2026-07-17T00:00", "2026-07-21"),
+        ("hace 3 días ha\u{0301}biles", "2026-07-19T00:00", "2026-07-15"),
         ("1 día laborable después de hoy", "2026-07-17T00:00", "2026-07-20"),
         ("1 dia laborable despues de hoy", "2026-07-17T00:00", "2026-07-20"),
         ("2 días laborables antes de hoy", "2026-07-20T00:00", "2026-07-16"),
@@ -53,6 +55,8 @@ fn spanish_business_day_windows_skip_weekends() {
     for (text, reference, expected) in [
         ("dentro de 2 días hábiles", "2026-07-17T00:00", "(2026-07-17,2026-07-21,P2BD)"),
         ("dentro de 2 dias habiles", "2026-07-17T00:00", "(2026-07-17,2026-07-21,P2BD)"),
+        ("dentro de 2 días ha\u{0301}biles", "2026-07-17T00:00", "(2026-07-17,2026-07-21,P2BD)"),
+        ("dentro de 2 días HA\u{0301}BILES", "2026-07-17T00:00", "(2026-07-17,2026-07-21,P2BD)"),
         ("dentro de 1 día hábil", "2026-07-18T00:00", "(2026-07-18,2026-07-21,P1BD)"),
         ("dentro de un dia habil", "2026-07-18T00:00", "(2026-07-18,2026-07-21,P1BD)"),
         ("dentro de 2 días laborables", "2026-07-17T00:00", "(2026-07-17,2026-07-21,P2BD)"),

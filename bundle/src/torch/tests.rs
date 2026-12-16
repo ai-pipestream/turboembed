@@ -492,3 +492,6 @@ fn sharded_index_refuses_shape_disagreement_and_reads_a_hugging_face_cache_snaps
     let err = read_sharded_to_safetensors(&index_path).unwrap_err();
     assert!(err.contains("unsupported dtype U4"), "{err}");
 }
+
+#[path = "tied_tests.rs"]
+mod tied;

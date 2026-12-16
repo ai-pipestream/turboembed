@@ -14,15 +14,20 @@ use crate::proto;
 
 /// Returns the fully-qualified gRPC service names mounted on [`crate::Server`].
 /// `TurboAuditService` is a separate receiver protocol and is omitted;
-/// `TurboSinkService` is included only when a receiver is mounted.
-fn advertised_services(include_sink: bool) -> Vec<&'static str> {
+/// `TurboSinkService` is included only when a receiver is mounted. The
+/// light build mounts neither it nor the search, vocabulary and training
+/// services (docs/kserve-lite.md).
+pub(crate) fn advertised_services(include_sink: bool) -> Vec<&'static str> {
     let mut services = vec![
         proto::grpc_inference_service_server::SERVICE_NAME,
         proto::result::analysis_service_server::SERVICE_NAME,
+        #[cfg(feature = "full")]
         proto::search::turbo_search_service_server::SERVICE_NAME,
         proto::health::health_server::SERVICE_NAME,
+        #[cfg(feature = "full")]
         proto::vocabulary::turbo_vocabulary_service_server::SERVICE_NAME,
         proto::training::turbo_catalog_service_server::SERVICE_NAME,
+        #[cfg(feature = "full")]
         proto::training::turbo_training_service_server::SERVICE_NAME,
         tonic_reflection::pb::v1::server_reflection_server::SERVICE_NAME,
         tonic_reflection::pb::v1alpha::server_reflection_server::SERVICE_NAME,

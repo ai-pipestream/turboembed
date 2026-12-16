@@ -7,6 +7,8 @@
 //! give away. The rewrite view's own digest and length, and every digest
 //! of an answer that may carry the source, are unchanged.
 
+#![cfg(feature = "full")]
+
 use prost::Message;
 use turbo_analysis::{Analyzer, Document, ViewId, ViewTextDigest};
 use turbo_kserve::offsets::OffsetMode;

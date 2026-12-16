@@ -5,6 +5,8 @@
 //! assessed-clean vs unassessed quality scalars, union-not-sum overlapping
 //! noise counting, and `TurboSinkService` streaming (`DocumentSinkItem.search_projection`).
 
+#![cfg(feature = "full")]
+
 mod common;
 #[path = "search_projection/fixture.rs"]
 mod fixture;
@@ -219,6 +221,7 @@ async fn grpc_project_roundtrip_and_sink_stream_search_projection() {
             sink_search_projection: Some(SinkSearch {
                 on: SinkTyped { view: 0, offsets: ProtoOffsetMode::Utf16 },
                 measure_quality: false,
+                quality_language: String::new(),
             }),
             ..Serve::default()
         },
@@ -237,6 +240,7 @@ async fn grpc_project_roundtrip_and_sink_stream_search_projection() {
             binding: None,
             analyzer_config_digest: Vec::new(),
             measure_quality: false,
+            ..Default::default()
         })
         .await
         .unwrap()

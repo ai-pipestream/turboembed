@@ -1,6 +1,8 @@
 //! Fixed public output for the model-free default profile over real gRPC.
 //! Expected spans are reviewed source offsets, independent of the annotators.
 
+#![cfg(feature = "full")]
+
 use tokio_stream::StreamExt;
 use turbo_analysis::export::{DocumentGraph, import};
 use turbo_analysis::{Span, View, ViewId};

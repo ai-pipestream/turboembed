@@ -7,6 +7,8 @@
 //! the view's text refuses. An empty second instance, or a second rewrite
 //! that read it, leaves the view releasable.
 
+#![cfg(feature = "full")]
+
 use prost::Message;
 use turbo_analysis::{Analyzer, Document, Key, Provenance, Span, ViewId};
 use turbo_analysis_layers::{Pii, PiiEvidence, PiiKind, PiiMention};

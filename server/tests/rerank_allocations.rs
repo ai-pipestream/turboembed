@@ -1,6 +1,8 @@
 //! An oversized or mismatched rerank result is refused before either
 //! column is copied.
 
+#![cfg(feature = "full")]
+
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 

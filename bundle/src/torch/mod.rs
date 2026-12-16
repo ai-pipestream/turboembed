@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use crate::Result;
 
 pub use pickle::TensorRef;
-pub use sharded::read_sharded_to_safetensors;
+pub use sharded::{Merged, merge_shards, read_sharded_to_safetensors};
 pub use turbo::safetensors::Dtype;
 
 /// One tensor of a checkpoint, its values still in the archive.
@@ -72,6 +72,21 @@ pub fn read(bytes: &[u8]) -> Result<BTreeMap<String, Tensor<'_>>> {
         }
     }
     Ok(out)
+}
+
+/// The keys that read the same bytes, each group sorted and the groups in
+/// order: tied weights, as `torch.save` writes an input embedding and the
+/// output layer tied to it, two keys over one storage. Safetensors refuses
+/// overlapping tensors, so [`to_safetensors`] writes a tie once per key;
+/// a caller that knows which key it reads may leave the others out.
+pub fn ties(tensors: &BTreeMap<String, Tensor<'_>>) -> Vec<Vec<String>> {
+    let mut by_bytes = BTreeMap::<(usize, usize), Vec<String>>::new();
+    for (name, t) in tensors.iter().filter(|(_, t)| !t.data.is_empty()) {
+        by_bytes.entry((t.data.as_ptr() as usize, t.data.len())).or_default().push(name.clone());
+    }
+    let mut groups: Vec<Vec<String>> = by_bytes.into_values().filter(|g| g.len() > 1).collect();
+    groups.sort();
+    groups
 }
 
 /// The tensors `keep` selects, renamed by it, as canonical sorted

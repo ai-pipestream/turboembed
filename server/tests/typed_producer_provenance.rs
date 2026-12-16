@@ -1,4 +1,7 @@
 //! Evidence keeps its recorded identity without borrowing a layer configuration.
+
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::collections::HashMap;

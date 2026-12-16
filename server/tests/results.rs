@@ -3,6 +3,8 @@
 //! back unchanged from its in-process layer, and the capability listing
 //! follows LoadBundle and UnloadBundle. Nothing is mocked.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 type SourceEdit = fn(&mut serde_json::Map<String, serde_json::Value>);

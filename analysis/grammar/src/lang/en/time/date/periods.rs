@@ -178,17 +178,36 @@ pub(in crate::lang) fn b_nth_quarter_the_year(v: &[Value], c: &Ctx<'_>) -> Optio
     quarter(c, YearRef::Any, nth_quarter(&v[0])?)
 }
 
-/// `next year's first quarter`.
+/// `the first quarter`: of no year said. Before `of` the quarter is part
+/// of what follows (`of 2027`, `of the game`), which longer rules read.
+pub(in crate::lang) fn b_the_nth_quarter(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if c.after().is_some_and(|a| c.word(a) == "of") {
+        return None;
+    }
+    b_nth_quarter_the_year(v, c)
+}
+
+/// `next year's first quarter`. `the year's first quarter` names no year,
+/// as `the first quarter of the year` does not.
 pub(in crate::lang) fn b_years_quarter(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if term(&v[2]).0 != lexicon::unit(lexicon::MONTH_U, 3) {
         return None;
     }
-    quarter(c, year_of(c, &v[0])?, nth_quarter(&v[1])?)
+    let the_year =
+        c.word(c.start) == "the" && c.word(c.start + 1) == "year" && c.lexeme(c.start + 2).kind == Kind::Punct;
+    let year = if the_year { YearRef::Any } else { year_of(c, &v[0])? };
+    quarter(c, year, nth_quarter(&v[1])?)
 }
 
 pub(in crate::lang) fn b_year_half(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let h = small(v.last()?)?;
     ((1..=2).contains(&h)).then(|| emit_date(c, DateSpec::Half { year: full_year(&v[0])?, half: h as u8 }))?
+}
+
+/// `H1 2020`, `h2-2019`: the half before its year.
+pub(in crate::lang) fn b_half_year(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let h = small(&v[0])?;
+    ((1..=2).contains(&h)).then(|| emit_date(c, DateSpec::Half { year: full_year(v.last()?)?, half: h as u8 }))?
 }
 
 pub(in crate::lang) fn b_nth_half_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {

@@ -7,6 +7,8 @@
 //! TURBO_TEST_REQUIRE_METAL set, the test fails unless it runs there. The
 //! backend is a feature of the server: run with `--features <backend>`.
 
+#![cfg(feature = "full")]
+
 #[path = "progressive_heads/bundle.rs"]
 mod bundle;
 mod common;

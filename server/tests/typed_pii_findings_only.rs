@@ -3,6 +3,8 @@
 //! and a withheld result that carries another layer's annotations is
 //! refused.
 
+#![cfg(feature = "full")]
+
 use turbo_analysis::{Document, Key, Provenance, Span, Tag, TagSet, View, ViewId};
 use turbo_analysis_layers::{Categories, QualityMetrics, TextQuality};
 use turbo_kserve::api::TURBO_E_INVALID_ARGUMENT;

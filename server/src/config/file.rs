@@ -1,26 +1,46 @@
 //! Declarative JSON model configuration (`--config FILE`, `TURBO_KSERVE_CONFIG`).
 //!
 //! Reads a strict RFC 8259 JSON document using [`crate::edge::json::Reader`]
-//! with no external JSON crate. The file is read once at startup and held to
+//! with no external JSON crate. The file is read at startup, and again on
+//! SIGHUP or `ReloadConfig` ([`super::Reload`]), and held to
 //! `--max-message-bytes`, the same bound a JSON request body is held to
 //! before that reader sees it. Unknown keys, duplicate keys, invalid values,
 //! and model or batching collisions with CLI flags are refused at parse time.
+//! The optional `profiles` array defines analysis profiles (#3523), read in
+//! [`super::profiles`].
 
 use std::io::Read as _;
 use std::path::Path;
 
 use super::batching::BatchingConfig;
-use super::model::{Device, ModelConfig, parse_precision};
+use super::model::{Device, ModelById, ModelConfig, model_id, parse_precision};
+use super::profiles::{self, ProfileConfig};
 use crate::edge::json::{Bad, Read, Reader};
 
 /// The environment variable `--config` reads when absent.
 pub const ENV_CONFIG: &str = "TURBO_KSERVE_CONFIG";
 
+/// The keys a config file may hold, and the refusal of a file with no
+/// models. The light build refuses `profiles` by name, so neither of its
+/// messages points at that key.
+#[cfg(feature = "full")]
+const KEYS: &str = "`models`, `batching` or `profiles`";
+#[cfg(not(feature = "full"))]
+const KEYS: &str = "`models` or `batching`";
+#[cfg(feature = "full")]
+const MODELS_REQUIRED: &str = "`models` is required (or `profiles`, when the flags name the models)";
+#[cfg(not(feature = "full"))]
+const MODELS_REQUIRED: &str = "`models` is required";
+
 /// The parsed contents of one `--config FILE` document.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileConfig {
     pub models: Vec<ModelConfig>,
+    /// The models the file names by `id`, each one of `models` by name.
+    pub by_id: Vec<ModelById>,
     pub batching: Vec<BatchingConfig>,
+    /// The operator's analysis profiles, in file order.
+    pub profiles: Vec<ProfileConfig>,
 }
 
 /// Reads and parses a declarative JSON model configuration file from disk.
@@ -55,8 +75,9 @@ pub fn load(path: &Path, limit: usize) -> Result<FileConfig, String> {
 /// Parses a declarative JSON model configuration from UTF-8 bytes.
 pub fn parse(bytes: &[u8]) -> Result<FileConfig, String> {
     let mut r = Reader::new(bytes).map_err(|Bad(m)| m)?;
-    let mut models: Option<Vec<(ModelConfig, Option<BatchingConfig>)>> = None;
+    let mut models: Option<Vec<FileModel>> = None;
     let mut default_batching: Option<BatchingConfig> = None;
+    let mut profile_list: Option<Vec<ProfileConfig>> = None;
 
     r.object(|r, key| match key {
         "models" => {
@@ -72,25 +93,37 @@ pub fn parse(bytes: &[u8]) -> Result<FileConfig, String> {
             default_batching = Some(read_batching(r, None)?);
             Ok(())
         }
-        other => Err(Bad(format!("unknown key `{other}` (expected `models` or `batching`)"))),
+        "profiles" => {
+            profile_list = Some(profiles::read(r)?);
+            Ok(())
+        }
+        other => Err(Bad(format!("unknown key `{other}` (expected {KEYS})"))),
     })
     .and_then(|()| r.end())
     .map_err(|Bad(m)| m)?;
 
-    let raw_models = models.ok_or_else(|| "`models` is required".to_string())?;
+    // A file that only defines profiles serves the models the flags name.
+    let raw_models = match (models, &profile_list) {
+        (Some(m), _) => m,
+        (None, Some(_)) => Vec::new(),
+        (None, None) => return Err(MODELS_REQUIRED.into()),
+    };
     let mut out_models = Vec::with_capacity(raw_models.len());
-    let mut out_batching = Vec::new();
+    let (mut out_batching, mut by_id) = (Vec::new(), Vec::new());
     if let Some(b) = default_batching {
         out_batching.push(b);
     }
 
     let mut seen_names: Vec<String> = Vec::with_capacity(raw_models.len());
-    for (cfg, batch) in raw_models {
+    for (cfg, id, batch) in raw_models {
         let name = cfg.name().ok_or_else(|| format!("bundle {}: the path names no bundle", cfg.bundle))?.to_owned();
         if seen_names.iter().any(|n| n == &name) {
             return Err(format!("duplicate model `{name}`"));
         }
         seen_names.push(name.clone());
+        if let Some(id) = id {
+            by_id.push(ModelById { name: name.clone(), id });
+        }
         if let Some(mut b) = batch {
             b.model = Some(name);
             out_batching.push(b);
@@ -98,7 +131,7 @@ pub fn parse(bytes: &[u8]) -> Result<FileConfig, String> {
         out_models.push(cfg);
     }
 
-    Ok(FileConfig { models: out_models, batching: out_batching })
+    Ok(FileConfig { models: out_models, by_id, batching: out_batching, profiles: profile_list.unwrap_or_default() })
 }
 
 /// Merges file-declared models and batching into CLI/env lists, refusing any
@@ -114,7 +147,15 @@ pub(super) fn merge_into(
             return Err(format!("--config: model `{name}` is also given by --model"));
         }
     }
-    for b in &file.batching {
+    join_batching(batching, file.batching)?;
+    models.extend(file.models);
+    Ok(())
+}
+
+/// Adds the file's batching entries to the flags' `batching`, refusing a
+/// target both name. A reload joins a new reading of the file the same way.
+pub(super) fn join_batching(batching: &mut Vec<BatchingConfig>, file: Vec<BatchingConfig>) -> Result<(), String> {
+    for b in &file {
         if batching.iter().any(|existing| existing.model == b.model) {
             return Err(match &b.model {
                 Some(m) => format!("--config: batching for model `{m}` is also given by --batching"),
@@ -122,8 +163,7 @@ pub(super) fn merge_into(
             });
         }
     }
-    models.extend(file.models);
-    batching.extend(file.batching);
+    batching.extend(file);
     Ok(())
 }
 
@@ -132,8 +172,11 @@ fn read_u32(r: &mut Reader<'_>, field: &str) -> Read<u32> {
     u32::try_from(n).map_err(|_| Bad(format!("`{field}` must be an integer from 0 to {}", u32::MAX)))
 }
 
-fn read_model(r: &mut Reader<'_>) -> Read<(ModelConfig, Option<BatchingConfig>)> {
-    let (mut bundle, mut name, mut device, mut sessions) = (None, None, None, None);
+/// One `models` entry: the model, its id when it names one, its batching.
+type FileModel = (ModelConfig, Option<String>, Option<BatchingConfig>);
+
+fn read_model(r: &mut Reader<'_>) -> Read<FileModel> {
+    let (mut bundle, mut id, mut name, mut device, mut sessions) = (None, None, None, None, None);
     let (mut precision, mut max_batch, mut max_seq, mut batching) = (None, None, None, None);
 
     r.object(|r, key| match key {
@@ -143,6 +186,11 @@ fn read_model(r: &mut Reader<'_>) -> Read<(ModelConfig, Option<BatchingConfig>)>
                 return Err(Bad("`bundle` must not be empty".into()));
             }
             bundle = Some(v);
+            Ok(())
+        }
+        "id" => {
+            let v = r.string()?;
+            id = Some(model_id(&v).map_err(|e| Bad(e.replace("--model id", "`id`")))?);
             Ok(())
         }
         "name" => {
@@ -185,12 +233,21 @@ fn read_model(r: &mut Reader<'_>) -> Read<(ModelConfig, Option<BatchingConfig>)>
             Ok(())
         }
         other => Err(Bad(format!(
-            "unknown model key `{other}` (expected bundle, name, device, precision, max_batch, max_seq, sessions or batching)"
+            "unknown model key `{other}` (expected bundle, id, name, device, precision, max_batch, max_seq, sessions or batching)"
         ))),
     })?;
 
+    let bundle = match (bundle, &id) {
+        (Some(_), Some(_)) => return Err(Bad("model `bundle` and `id` each name the model; give one".into())),
+        (Some(b), None) => b,
+        (None, Some(i)) => {
+            name = name.or_else(|| i.rsplit('/').next().map(str::to_owned));
+            i.clone()
+        }
+        (None, None) => return Err(Bad("model `bundle` is required (or `id`)".into())),
+    };
     let cfg = ModelConfig {
-        bundle: bundle.ok_or_else(|| Bad("model `bundle` is required".into()))?,
+        bundle,
         name,
         device: device.ok_or_else(|| Bad("model `device` is required".into()))?,
         precision: precision.unwrap_or(0),
@@ -198,7 +255,7 @@ fn read_model(r: &mut Reader<'_>) -> Read<(ModelConfig, Option<BatchingConfig>)>
         max_seq: max_seq.unwrap_or(0),
         sessions: sessions.ok_or_else(|| Bad("model `sessions` is required".into()))?,
     };
-    Ok((cfg, batching))
+    Ok((cfg, id, batching))
 }
 
 fn read_batching(r: &mut Reader<'_>, model: Option<String>) -> Read<BatchingConfig> {

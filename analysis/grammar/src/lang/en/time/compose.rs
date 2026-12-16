@@ -15,8 +15,8 @@ use super::clock::{is_meal, part};
 use super::duration::duration_of;
 use super::lexicon::rel;
 use super::{
-    BARE, CLOCK, DATE, DAYWORD, DPOINT, DT, DTP, DUR, HOL, PART, PARTD, RELW, TONIGHT, WEEKDAY, clock_of, date_of,
-    emit, emit_point, plain, r, term, tval,
+    BARE, CLOCK, DATE, DAYWORD, DPOINT, DT, DTP, DUR, HOL, MODED, PART, PARTD, RELW, SHIFT_LENGTH, TONIGHT, WEEKDAY,
+    clock_of, date_of, emit, emit_point, plain, r, term, tval,
 };
 
 /// A child's date when it names one day: `tomorrow`, `May 5`, `Friday`.
@@ -49,6 +49,30 @@ pub(crate) fn at(c: &Ctx<'_>, date: DateSpec, k: Clock) -> Option<Value> {
 pub(crate) fn b_date_clock(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
     at(c, day_of(c, &v[0])?, clock_of(c, v.last()?)?)
+}
+
+/// `July 14 around 3pm` in a query: the clock sits on that day, and
+/// `around` stays approx, as `circa` does. See [`query_rule`].
+fn at_approx(c: &Ctx<'_>, date: DateSpec, k: Clock) -> Option<Value> {
+    emit(
+        c,
+        TimeValue::Point {
+            point: Point { date, time: TimeOfDay::Clock(k), shift: Duration::ZERO },
+            modifier: Modifier::relation(Relation::Approx),
+            clip: false,
+        },
+    )
+}
+
+fn b_date_around(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
+    at_approx(c, day_of(c, &v[0])?, clock_of(c, v.last()?)?)
+}
+
+fn b_dtp_around(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let (date, p) = day_part_of(c, &v[0])?;
+    let k = clock_of(c, v.last()?)?;
+    at_approx(c, date, k.with(p.meridiem(k.hour)))
 }
 
 pub(crate) fn b_clock_date(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -176,28 +200,39 @@ pub(crate) fn today() -> DateSpec {
     DateSpec::Rel { grain: TimeGrain::Day, n: 0 }
 }
 
+/// The point `length` away into the past or the future. A clock
+/// measures from now, a calendar duration from today.
+pub(crate) fn moved_from_now(length: Duration, past: bool) -> Point {
+    let length = length.for_shift();
+    let shift = if past { length.negated() } else { length };
+    if shift.parts().iter().any(|(u, _)| u.is_clock()) {
+        Point { time: TimeOfDay::Now, shift, ..Point::default() }
+    } else {
+        Point { date: today(), shift, ..Point::default() }
+    }
+}
+
 /// A comparison on elapsed time reverses direction for a past shift.
-/// A clock measures from now, a calendar duration from today.
+/// A clock measures from now, a calendar duration from today. The day or
+/// instant the move lands on is never in a strict head's bound: `more
+/// than 3 days ago` is before it and `less than 3 days ago` after it.
+/// `less than` is the window between that bound and now, clipped at the
+/// reference: up to the end of today for a past calendar move, from
+/// today or from now for a future one.
 fn from_now(c: &Ctx<'_>, value: &Value, past: bool) -> Option<Value> {
     let TimeValue::Duration { length, modifier } = tval(c, value)? else { return None };
-    let d = if past { length.negated() } else { length };
-    let clock = d.parts().iter().any(|(u, _)| u.is_clock());
-    let point = if clock {
-        Point { time: TimeOfDay::Now, shift: d, ..Point::default() }
-    } else {
-        Point { date: today(), shift: d, ..Point::default() }
-    };
+    let point = moved_from_now(length, past);
     if modifier.is_none() {
         return emit_point(c, point);
     }
     crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
     let relation = match (modifier.relation, past) {
         (Relation::More, true) | (Relation::Less, false) => Relation::Before,
-        (Relation::Less, true) if !clock => Relation::Since,
         (Relation::Less, true) | (Relation::More, false) => Relation::After,
         _ => return None,
     };
-    emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip: false })
+    let clip = modifier.relation == Relation::Less;
+    emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip })
 }
 
 pub(crate) fn b_in(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -212,17 +247,129 @@ pub(crate) fn b_ago(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     from_now(c, &v[0], true)
 }
 
+/// Whether a comparator heads the duration this match starts with.
+/// The words just before the match, oldest first, go through the one
+/// cue table the query filter step uses, so every head it would carry
+/// as an inequality on the duration is seen here too: a one word head
+/// (`over`), a multi word head (`at least`, `no more than`, also with
+/// a hyphen or an invisible separator between its words), and a head
+/// that ends in the comparator link `than` or Spanish `de`, which the
+/// duration rules also accept (`longer than`, `mas de` with its
+/// accent). `within` with its optional `the next` is a range head of
+/// its own. Sign lexemes are not words, so a sign before the duration
+/// never reads as a word cue here: the signed bound rules state that
+/// bound on the moved point itself.
+fn compared_duration(c: &Ctx<'_>) -> bool {
+    let mut words: Vec<&str> = Vec::new();
+    let mut i = c.start;
+    while i > 0 && words.len() < 3 {
+        i -= 1;
+        if c.lexeme(i).is_alnum() {
+            let w = c.word(i);
+            if w.chars().next().is_some_and(char::is_alphabetic) {
+                words.push(w);
+                continue;
+            }
+            break;
+        }
+        // A hyphen or an invisible separator can join the words of a
+        // head. Any other punctuation ends the head.
+        if !matches!(c.punct(i), Some('-' | '\u{200b}' | '\u{2060}' | '\u{feff}')) {
+            break;
+        }
+    }
+    words.reverse();
+    if crate::time::comparison_cue(&words).is_some() {
+        return true;
+    }
+    if matches!(
+        words.as_slice(),
+        [.., "than"]
+            | [.., "within"]
+            | [.., "within", "next"]
+            | [.., "within", "the", "next"]
+            | [.., "más" | "mas" | "menos", "de"]
+    ) {
+        return true;
+    }
+    // An unrecognized negated comparative (`no fewer`, `not higher`,
+    // spaced or joined) heads the duration without a comparison the
+    // table knows. It stays two readings, like the spaced forms the
+    // query layer keeps apart, and its words are not dropped into a
+    // moved end.
+    unrecognized_negated_comparative(&words)
+}
+
+/// A comparative word an unrecognized `no`/`not` head can carry.
+/// Recognized heads refuse the move before this list is asked, and
+/// ordinary `no`/`not` prose (`no meetings`) is no comparative.
+fn unrecognized_negated_comparative(words: &[&str]) -> bool {
+    let Some(first) = words.first() else { return false };
+    let joined = first.to_ascii_lowercase();
+    let Some((_, rest)) = joined
+        .strip_prefix("not")
+        .map(|rest| ("not", rest))
+        .or_else(|| joined.strip_prefix("no").map(|rest| ("no", rest)))
+    else {
+        return false;
+    };
+    let trimmed = rest.trim_start_matches(['\u{200b}', '\u{2060}', '\u{feff}', '-']);
+    let comparative = if trimmed.is_empty() { words.get(1).copied().unwrap_or_default() } else { trimmed };
+    comparative.bytes().all(|b| b.is_ascii_alphabetic())
+        && matches!(
+            comparative.to_ascii_lowercase().as_str(),
+            "above"
+                | "below"
+                | "earlier"
+                | "exceeding"
+                | "fewer"
+                | "greater"
+                | "higher"
+                | "larger"
+                | "later"
+                | "less"
+                | "longer"
+                | "more"
+                | "over"
+                | "shorter"
+                | "smaller"
+                | "under"
+        )
+}
+
 /// A point moved from another: `3 days after January 12th`, `two weeks
 /// before Christmas`.
 pub(crate) fn shifted(c: &Ctx<'_>, d: Duration, base: &Value) -> Option<Value> {
-    let p = plain(c, base)?;
+    let TimeValue::Point { point: p, modifier, clip } = tval(c, base)? else { return None };
+    let d = d.for_shift();
     // A day moves by days or longer: `3 minutes from today` is two
     // mentions.
     let clock = d.parts().iter().any(|(u, _)| u.is_clock());
     if !p.shift.is_zero() || p.date == DateSpec::None || (clock && p.time == TimeOfDay::None) {
         return None;
     }
-    emit_point(c, Point { shift: d, ..p })
+    if modifier.is_none() && !clip {
+        return emit_point(c, Point { shift: d, ..p });
+    }
+    // Moving the end of a day keeps that end on the day it lands on:
+    // `3 days from the end of the day`. A clipped end portion is the
+    // second half of a day (`late tomorrow`), not its last second, so
+    // it does not move this way.
+    let keep_end = !clip
+        && modifier.relation == Relation::None
+        && modifier.portion == Portion::End
+        && p.date.is_day()
+        && p.time == TimeOfDay::None
+        && !clock;
+    // A comparator heading the duration (`more than 3 days after`,
+    // `over 3 days after`, `at least 3 days after`, `within 3 days
+    // from`) bounds elapsed time. It is not a plain moved end, so
+    // this rule leaves those words to their own mentions.
+    let compared = compared_duration(c);
+    if !keep_end || compared {
+        return None;
+    }
+    emit(c, TimeValue::Point { point: Point { shift: d, ..p }, modifier, clip: false })
 }
 
 /// Shifts count from the start of a period. Its preceding day is one
@@ -297,6 +444,19 @@ pub(crate) fn b_dt_weekday(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     with_shifted_weekday(c, v.last()?, &v[0])
 }
 
+/// A document rule as the query grammar reads it. Recognizers-Text reads
+/// `tonight around 7` as a plain datetime, so the document rules build a
+/// plain point; a query keeps `around` approx on the named grain.
+pub(super) fn query_rule(rule: &Rule) -> Rule {
+    let build: crate::engine::Build = match rule.name {
+        "dt_date_around_clock" | "dt_date_around_bare" => b_date_around,
+        "dt_dtp_around_clock" | "dt_dtp_around_bare" => b_dtp_around,
+        "moded_until" | "moded_till" => super::range::b_until_period,
+        _ => return *rule,
+    };
+    Rule { build, ..*rule }
+}
+
 const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item], build: crate::engine::Build) -> Rule {
     r(name, dim, 0, items, build)
 }
@@ -306,8 +466,8 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_date_clock", DT, &[node(DATE), opt_word(","), node(CLOCK)], b_date_clock),
     rr("dt_date_at_clock", DT, &[node(DATE), opt_word(","), word("at"), node(CLOCK)], b_date_clock),
     rr("dt_date_at_bare", DT, &[node(DATE), opt_word(","), word("at"), node(BARE)], b_date_clock),
-    rr("dt_date_around_clock", DT, &[node(DATE), word("around"), node(CLOCK)], b_date_clock),
-    rr("dt_date_around_bare", DT, &[node(DATE), word("around"), node(BARE)], b_date_clock),
+    rr("dt_date_around_clock", DT, &[node(DATE), opt_word(","), word("around"), node(CLOCK)], b_date_clock),
+    rr("dt_date_around_bare", DT, &[node(DATE), opt_word(","), word("around"), node(BARE)], b_date_clock),
     rr("dt_date_for_clock", DT, &[node(DATE), word("for"), node(CLOCK)], b_date_clock),
     rr("dt_date_sign_clock", DT, &[node(DATE), word("@"), node(CLOCK)], b_date_clock),
     rr("dt_date_dash_clock", DT, &[node(DATE), word("-"), node(CLOCK)], b_date_clock),
@@ -317,6 +477,7 @@ pub(super) static RULES: &[Rule] = &[
     // A clock in a day's part.
     rr("dt_dtp_clock", DT, &[node(DTP), opt_word("at"), node(CLOCK)], b_dtp_clock),
     rr("dt_dtp_at_bare", DT, &[node(DTP), word("at"), node(BARE)], b_dtp_clock),
+    rr("dt_dtp_around_clock", DT, &[node(DTP), word("around"), node(CLOCK)], b_dtp_clock),
     rr("dt_dtp_around_bare", DT, &[node(DTP), word("around"), node(BARE)], b_dtp_clock),
     rr("dt_clock_dtp", DT, &[node(CLOCK), opt_word(","), node(DTP)], b_clock_dtp),
     rr("dt_bare_dtp", DT, &[node(BARE), opt_word(","), node(DTP)], b_bare_dtp),
@@ -340,21 +501,25 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_at_the_present_time", DT, &[word("at"), word("the"), word("present"), word("time")], b_now),
     rr("dt_at_this_time", DT, &[word("at"), word("this"), word("time")], b_now),
     // Shifts.
-    rr("dt_in", DT, &[word("in"), node(DUR)], b_in),
-    rr("dt_later", DT, &[node(DUR), word("later")], b_later),
-    rr("dt_from_now", DT, &[node(DUR), word("from"), word("now")], b_later),
-    rr("dt_ago", DT, &[node(DUR), word("ago")], b_ago),
+    rr("dt_in", DT, &[word("in"), node(SHIFT_LENGTH)], b_in),
+    rr("dt_later", DT, &[node(SHIFT_LENGTH), word("later")], b_later),
+    rr("dt_from_now", DT, &[node(SHIFT_LENGTH), word("from"), word("now")], b_later),
+    rr("dt_ago", DT, &[node(SHIFT_LENGTH), word("ago")], b_ago),
     rr("dt_day_after_date", DT, &[word("the"), word("day"), word("after"), node(DPOINT)], |v, c| {
         adjacent_day(c, &v[0], true)
     }),
     rr("dt_day_before_date", DT, &[word("the"), word("day"), word("before"), node(DPOINT)], |v, c| {
         adjacent_day(c, &v[0], false)
     }),
-    rr("dt_after", DT, &[node(DUR), word("after"), node(DATE)], b_after),
-    rr("dt_from", DT, &[node(DUR), word("from"), node(DATE)], b_after),
-    rr("dt_before", DT, &[node(DUR), word("before"), node(DATE)], b_before),
-    rr("dt_after_hol", DT, &[node(DUR), word("after"), node(HOL)], b_after),
-    rr("dt_before_hol", DT, &[node(DUR), word("before"), node(HOL)], b_before),
+    rr("dt_after", DT, &[node(SHIFT_LENGTH), word("after"), node(DATE)], b_after),
+    rr("dt_from", DT, &[node(SHIFT_LENGTH), word("from"), node(DATE)], b_after),
+    rr("dt_from_end", DT, &[node(SHIFT_LENGTH), word("from"), node(MODED)], b_after),
+    rr("dt_after_end", DT, &[node(SHIFT_LENGTH), word("after"), node(MODED)], b_after),
+    rr("dt_before", DT, &[node(SHIFT_LENGTH), word("before"), node(DATE)], b_before),
+    rr("dt_after_hol", DT, &[node(SHIFT_LENGTH), word("after"), node(HOL)], b_after),
+    rr("dt_before_hol", DT, &[node(SHIFT_LENGTH), word("before"), node(HOL)], b_before),
     rr("dt_weekday_shift", DT, &[node(WEEKDAY), opt_word(","), node(DT)], b_weekday_dt),
     rr("dt_shift_on_weekday", DT, &[node(DT), word("on"), node(WEEKDAY)], b_dt_weekday),
+    // `from` moves a holiday forward as `after` does: `3 days from christmas`.
+    rr("dt_from_hol", DT, &[node(DUR), word("from"), node(HOL)], b_after),
 ];

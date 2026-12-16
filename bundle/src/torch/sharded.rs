@@ -69,9 +69,25 @@ where
 pub fn read_sharded_to_safetensors(index_path: &Path) -> Result<Vec<u8>> {
     let dir = index_path.parent().ok_or_else(|| format!("{}: no parent directory", index_path.display()))?;
     let raw = fs::read(index_path).map_err(|e| format!("{}: {e}", index_path.display()))?;
-    let index: ShardIndex = serde_json::from_slice(&raw).map_err(|e| format!("{}: {e}", index_path.display()))?;
+    Ok(merge_shards(&index_path.display().to_string(), &raw, |shard_rel| read_shard_bytes(dir, shard_rel))?.bytes)
+}
+
+/// A sharded checkpoint merged into one file.
+pub struct Merged {
+    /// Every tensor as canonical sorted safetensors, a tie once per key.
+    pub bytes: Vec<u8>,
+    /// The keys that shared one storage in a shard ([`super::ties`]).
+    pub tied: Vec<Vec<String>>,
+}
+
+/// `read_sharded_to_safetensors` for an index already read (`raw`, named
+/// `index_name` in messages), each shard's bytes from `read`, which is
+/// given every shard path once, after `check_rel` has passed it: a caller
+/// that must hash what it converts reads each file exactly once.
+pub fn merge_shards(index_name: &str, raw: &[u8], mut read: impl FnMut(&str) -> Result<Vec<u8>>) -> Result<Merged> {
+    let index: ShardIndex = serde_json::from_slice(raw).map_err(|e| format!("{index_name}: {e}"))?;
     if index.weight_map.is_empty() {
-        return Err(format!("{}: weight_map is empty", index_path.display()));
+        return Err(format!("{index_name}: weight_map is empty"));
     }
 
     let mut by_shard: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
@@ -81,7 +97,7 @@ pub fn read_sharded_to_safetensors(index_path: &Path) -> Result<Vec<u8>> {
     }
     // Every shard stays in memory until the merged file is written, so the
     // tensors borrow their bytes instead of copying them.
-    let shards = by_shard.keys().map(|shard_rel| read_shard_bytes(dir, shard_rel)).collect::<Result<Vec<_>>>()?;
+    let shards = by_shard.keys().map(|shard_rel| read(shard_rel)).collect::<Result<Vec<_>>>()?;
 
     let mut merged: BTreeMap<String, Tensor<'_>> = BTreeMap::new();
     for ((shard_rel, wanted), bytes) in by_shard.iter().zip(&shards) {
@@ -99,16 +115,28 @@ pub fn read_sharded_to_safetensors(index_path: &Path) -> Result<Vec<u8>> {
     }
 
     if let Some(total) = index.metadata.and_then(|m| m.total_size) {
-        let actual: u64 = merged.values().map(|t| t.data.len() as u64).sum();
-        if actual != total {
+        let (distinct, every) = counted_bytes(&merged);
+        if total != distinct && total != every {
+            let shared =
+                if distinct == every { String::new() } else { format!(" ({every} counting shared storage twice)") };
             return Err(format!(
-                "{}: metadata total_size {total} does not match merged tensor bytes {actual}",
-                index_path.display()
+                "{index_name}: metadata total_size {total} does not match merged tensor bytes {distinct}{shared}"
             ));
         }
     }
 
-    Ok(super::to_safetensors(&merged, |k| Some(k.to_owned())))
+    Ok(Merged { bytes: super::to_safetensors(&merged, |k| Some(k.to_owned())), tied: super::ties(&merged) })
+}
+
+/// The merged tensors' bytes counted two ways: each distinct slice once,
+/// as `huggingface_hub` and `transformers` write `total_size` (tied
+/// weights, two keys over one torch storage, borrow the same bytes and
+/// count once), and every tensor's own bytes, as older writers did.
+/// Safetensors shards never share bytes, so for them both agree.
+fn counted_bytes(merged: &BTreeMap<String, Tensor<'_>>) -> (u64, u64) {
+    let slices: BTreeSet<(usize, usize)> = merged.values().map(|t| (t.data.as_ptr() as usize, t.data.len())).collect();
+    let distinct = slices.iter().map(|&(_, len)| len as u64).sum();
+    (distinct, merged.values().map(|t| t.data.len() as u64).sum())
 }
 
 /// Reads `shard_rel` from `dir`. `check_rel` has already rejected `..`,

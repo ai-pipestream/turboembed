@@ -7,6 +7,8 @@
 //! and per-document failures the stream continues past. Nothing is
 //! mocked.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::collections::HashMap;

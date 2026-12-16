@@ -3,6 +3,8 @@
 //! as a set, and the redact step writes the generalized ZIP with edits
 //! that record `PII_STRATEGY_ZIP_SAFE_HARBOR` on the wire.
 
+#![cfg(feature = "full")]
+
 #[path = "pii_policy/common.rs"]
 mod common;
 #[path = "pii_redact/fixture.rs"]

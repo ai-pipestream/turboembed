@@ -8,6 +8,8 @@
 //! a long document keeps every invariant, and a stage the request cannot
 //! run is refused by name rather than dropped.
 
+#![cfg(feature = "full")]
+
 use turbo_analysis::export::{DocumentGraph, export, import};
 use turbo_analysis::{Document, Key, Layer, Spans, View, ViewId};
 use turbo_analysis_layers::{

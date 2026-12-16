@@ -170,39 +170,42 @@ impl Placement {
         Ok(p)
     }
 
-    /// Reads back placement for a loaded GLiNER package from its opened session
-    /// and BiLSTM placement (`model.session_placement()`, `model.lstm_device()`).
+    /// Reads back placement for a loaded GLiNER package from its opened session,
+    /// BiLSTM placement (`model.lstm_device()`), and head placement (`model.heads_device()`).
+    #[cfg(feature = "full")]
     pub(crate) fn from_gliner(
         rt: &crate::api::Runtime,
         model: &turbo_gliner::Model,
         cpu_precision: u32,
     ) -> api::Result<Self> {
         let recurrent = Some(device_name_from_device(model.lstm_device()));
+        let heads = Some(device_name_from_device(model.heads_device()));
         match model.session_placement() {
             Some(sp) => {
                 let (backend_proto, _) = backend_from_name(&sp.backend)?;
                 let encoder = Some(DeviceName { backend: backend_proto as i32, ordinal: sp.ordinal });
-                let parts = ExecutionParts { encoder, recurrent, heads: Some(cpu_device_name()) };
+                let parts = ExecutionParts { encoder, recurrent, heads };
                 Self::from_session_placement(sp, parts)
             }
             None => {
-                let parts =
-                    ExecutionParts { encoder: Some(cpu_device_name()), recurrent, heads: Some(cpu_device_name()) };
+                let parts = ExecutionParts { encoder: Some(cpu_device_name()), recurrent, heads };
                 Self::from_cpu_fallback(rt, cpu_precision, parts)
             }
         }
     }
 
     /// Reads back placement for a loaded GLiNER2 or GLiREL relation package
-    /// from its encoder session (`model.session_placement()`). Its recurrent
-    /// layer and scoring heads execute on the host CPU.
+    /// from its encoder session (`model.session_placement()`) and its actual
+    /// recurrent and head placements.
     pub(crate) fn from_relation(
         rt: &crate::api::Runtime,
         sp: Option<&turbo_analysis_embed::SessionPlacement>,
+        recurrent_device: turbo::device::Device,
+        heads_device: turbo::device::Device,
         cpu_precision: u32,
     ) -> api::Result<Self> {
-        let recurrent = Some(cpu_device_name());
-        let heads = Some(cpu_device_name());
+        let recurrent = Some(device_name_from_device(recurrent_device));
+        let heads = Some(device_name_from_device(heads_device));
         match sp {
             Some(sp) => {
                 let (backend_proto, _) = backend_from_name(&sp.backend)?;
@@ -359,17 +362,24 @@ mod tests {
             compute_dtype: TURBO_DTYPE_F32,
             max_seq: 256,
         };
-        let p = Placement::from_relation(&rt, Some(&sp), TURBO_PRECISION_MODEL).unwrap();
+        let p = Placement::from_relation(
+            &rt,
+            Some(&sp),
+            turbo::device::Device::Cuda(0),
+            turbo::device::Device::Cuda(0),
+            TURBO_PRECISION_MODEL,
+        )
+        .unwrap();
         assert_eq!(p.label, DeviceLabel { device: 2, backend: "cuda", kind: "gpu" });
         assert_eq!(p.execution.device_name, "NVIDIA Probed Device");
         assert_eq!(p.execution.precision, Precision::Exact as i32);
         let parts = p.execution.parts.as_ref().unwrap();
         assert_eq!(parts.encoder.as_ref().unwrap().backend, DeviceBackend::Cuda as i32);
-        assert_eq!(parts.recurrent.as_ref().unwrap().backend, DeviceBackend::Cpu as i32);
-        assert_eq!(parts.heads.as_ref().unwrap().backend, DeviceBackend::Cpu as i32);
+        assert_eq!(parts.recurrent.as_ref().unwrap().backend, DeviceBackend::Cuda as i32);
+        assert_eq!(parts.heads.as_ref().unwrap().backend, DeviceBackend::Cuda as i32);
         assert_eq!(
             p.format_log("rel-test"),
-            "turbo-kserve: model rel-test: backend=cuda kind=gpu ordinal=0 precision=PRECISION_EXACT dtype=DTYPE_F32 device=NVIDIA Probed Device encoder=cuda:0 recurrent=cpu:0 heads=cpu:0"
+            "turbo-kserve: model rel-test: backend=cuda kind=gpu ordinal=0 precision=PRECISION_EXACT dtype=DTYPE_F32 device=NVIDIA Probed Device encoder=cuda:0 recurrent=cuda:0 heads=cuda:0"
         );
     }
 }

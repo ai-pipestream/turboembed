@@ -5,6 +5,8 @@
 //! parse_artifact_id refused; and a sink item whose projection or answer
 //! carries another binding than its own rejected.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::sync::{Arc, Mutex};

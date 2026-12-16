@@ -1,5 +1,7 @@
 //! Fresh reflection streams return enough descriptors to resolve imported types.
 
+#![cfg(feature = "full")]
+
 use std::collections::HashSet;
 
 use prost::Message as _;

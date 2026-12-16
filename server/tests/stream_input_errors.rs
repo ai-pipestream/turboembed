@@ -4,6 +4,8 @@
 //! server's message limit looked like the caller's own cancel and the
 //! limit was never named.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use common::*;

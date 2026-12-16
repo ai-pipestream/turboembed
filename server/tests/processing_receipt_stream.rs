@@ -3,6 +3,8 @@
 //! a stream cut before it is incomplete, and a retry under the same key
 //! gets a new attempt id and the same result.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use tokio_stream::StreamExt as _;

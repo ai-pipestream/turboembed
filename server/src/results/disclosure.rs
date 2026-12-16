@@ -25,6 +25,7 @@ use std::collections::{HashMap, HashSet};
 
 use turbo_analysis::{Analyzer, Document, Evidence, Key, KeyId, Layer, View, ViewId};
 use turbo_analysis_layers::{Entities, Pii, PiiCandidates, PiiEdits, PiiRisk};
+#[cfg(feature = "full")]
 use turbo_entity_linker::LinkedEntities;
 
 use crate::api::{Failure, TURBO_E_INVALID_STATE, TURBO_E_UNSUPPORTED_OPTION};
@@ -295,6 +296,7 @@ pub(crate) fn withhold_annotations(layers: &mut [TypedLayer], detail: bool) {
 /// ([`lineage::Lineage`]). An entity layer is judged with the linked
 /// names and evidence joined into it. The findings layers are kept, the
 /// candidates only with `detail` (#1904, #1932).
+#[cfg(feature = "full")]
 pub(crate) fn withhold_other_views(layers: &mut [TypedLayer], doc: &Document, disclosure: &Disclosure) {
     let key_of = |l: &TypedLayer| doc.layers().find(|k| k.layer.to_string() == l.id && k.name == l.instance);
     let own: Vec<(KeyId, Option<ViewId>)> = layers
@@ -320,6 +322,7 @@ pub(crate) fn withhold_other_views(layers: &mut [TypedLayer], doc: &Document, di
 /// surface that reads the document's layers itself: `own` gives the view
 /// each text-anchored layer sits on. Judged as [`withhold_other_views`]
 /// judges a typed layer, an entity layer with its joined side tables.
+#[cfg(feature = "full")]
 pub(crate) fn withheld_layers(doc: &Document, disclosure: &Disclosure, own: &HashMap<KeyId, ViewId>) -> HashSet<KeyId> {
     let mut lineage = lineage::Lineage::new(doc, disclosure, |k| own.get(&k).copied());
     doc.layers()
@@ -330,6 +333,7 @@ pub(crate) fn withheld_layers(doc: &Document, disclosure: &Disclosure, own: &Has
 
 /// The side tables the typed projection joins into the layer `key`: the
 /// linked names and evidence aligned to an entity layer.
+#[cfg(feature = "full")]
 fn joined(doc: &Document, key: KeyId) -> impl Iterator<Item = KeyId> + '_ {
     let side = [TypeId::of::<LinkedEntities>(), TypeId::of::<Evidence<Entities>>()];
     doc.layers().filter(move |&k| side.contains(&k.ty) && super::typed::is_aligned_to(doc, k, key))

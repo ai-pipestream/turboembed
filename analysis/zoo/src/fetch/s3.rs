@@ -3,12 +3,13 @@
 //! a library's local copy share, with one signed GET, and kept there with
 //! one signed PUT.
 
+use std::io::Read;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::bucket::valid_bucket;
 use super::sigv4::{Credentials, EMPTY_SHA256, amz_date, sign};
 use super::sources::Keep;
-use super::transport::Transport;
+use super::transport::{CONNECT_TIMEOUT, READ_TIMEOUT, Transport, config_with_timeouts};
 use crate::digest::Sha256;
 use crate::holders::SignIn;
 use crate::index::{Artifact, File, Url};
@@ -17,7 +18,7 @@ use crate::index::{Artifact, File, Url};
 const DEFAULT_REGION: &str = "us-east-1";
 
 /// An S3 bucket, or a prefix in one, on AWS or any S3-compatible store
-/// (RustFS). The bucket holds files the way [`turbo_zoo::Blobs`]
+/// (RustFS). The bucket holds files the way [`crate::Blobs`]
 /// does, so a store copied there (`aws s3 sync <root> s3://bucket/zoo`)
 /// serves as is.
 #[derive(Clone)]
@@ -119,7 +120,7 @@ impl S3Bucket {
         // A signed request is not replayed elsewhere, so no redirect is
         // followed; the bytes are asked for unencoded, as the zoo's own
         // HTTPS transport asks.
-        let agent = ureq::Agent::config_builder().max_redirects(0).accept_encoding("identity").build().into();
+        let agent = config_with_timeouts(CONNECT_TIMEOUT, READ_TIMEOUT).max_redirects(0).build().into();
         Ok(S3Bucket { address: address.to_owned(), base, host, path, region: region.to_owned(), creds, agent })
     }
 
@@ -156,9 +157,35 @@ impl S3Bucket {
         req.send(bytes).map_err(|e| format!("{url}: {e}"))?;
         Ok(sha256)
     }
+
+    /// The blob under `sha256`, unpacked, as the store keeps it, at most
+    /// `max_bytes` and one byte more so the caller's size check fails on a
+    /// longer object.
+    pub fn get_blob(&self, sha256: &Sha256, max_bytes: u64) -> Result<Vec<u8>, String> {
+        let missing = || format!("{}: {}", self.url_of(&sha256.to_string()), ureq::Error::StatusCode(404));
+        Keep::get_blob(self, sha256, max_bytes)?.ok_or_else(missing)
+    }
 }
 
 impl Keep for S3Bucket {
+    /// A key the bucket does not hold (404) is a miss.
+    fn get_blob(&self, sha256: &Sha256, max_bytes: u64) -> Result<Option<Vec<u8>>, String> {
+        let (url, headers) = self.request("GET", &sha256.to_string(), EMPTY_SHA256)?;
+        let mut req = self.agent.get(&url);
+        for (name, value) in headers {
+            req = req.header(name, value);
+        }
+        let mut resp = match req.call() {
+            Ok(resp) => resp,
+            Err(ureq::Error::StatusCode(404)) => return Ok(None),
+            Err(e) => return Err(format!("{url}: {e}")),
+        };
+        let mut out = Vec::new();
+        let body = resp.body_mut().with_config().reader();
+        body.take(max_bytes.saturating_add(1)).read_to_end(&mut out).map_err(|e| format!("{url}: {e}"))?;
+        Ok(Some(out))
+    }
+
     fn keep(&self, bytes: &[u8]) -> Result<(), String> {
         self.put(bytes).map(|_| ())
     }
@@ -172,17 +199,7 @@ impl Transport for S3Bucket {
     /// The file, unpacked, as the store keeps it, at most its size and one
     /// byte more so the zoo's size check fails on a longer one.
     fn get_file(&self, _artifact: &Artifact, file: &File) -> Result<Vec<u8>, String> {
-        let (url, headers) = self.request("GET", &file.sha256.to_string(), EMPTY_SHA256)?;
-        let mut req = self.agent.get(&url);
-        for (name, value) in headers {
-            req = req.header(name, value);
-        }
-        let mut resp = req.call().map_err(|e| format!("{url}: {e}"))?;
-        resp.body_mut()
-            .with_config()
-            .limit(file.size.saturating_add(1))
-            .read_to_vec()
-            .map_err(|e| format!("{url}: {e}"))
+        self.get_blob(&file.sha256, file.size)
     }
 }
 
@@ -211,4 +228,26 @@ fn split_endpoint(endpoint: &str) -> Option<(&'static str, String)> {
     }
     let default = if scheme == "https" { ":443" } else { ":80" };
     Some((scheme, authority.strip_suffix(default).unwrap_or(authority).to_ascii_lowercase()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::transport::{CONNECT_TIMEOUT, READ_TIMEOUT};
+    use super::S3Bucket;
+
+    #[test]
+    fn the_s3_agent_bounds_each_connect_and_read() {
+        let bucket = S3Bucket::with("s3://bucket", None, "us-east-1", None).unwrap();
+        let config = bucket.agent.config();
+        assert!(
+            matches!(config.accept_encoding(), ureq::config::AutoHeaderValue::Provided(v) if v.as_str() == "identity")
+        );
+        assert_eq!(config.timeouts().resolve, Some(CONNECT_TIMEOUT));
+        assert_eq!(config.timeouts().connect, Some(CONNECT_TIMEOUT));
+        assert_eq!(config.timeout_per_read(), Some(READ_TIMEOUT));
+        // No whole transfer limit, so a slow trickle can still complete.
+        assert_eq!(config.timeouts().global, None);
+        assert_eq!(config.timeouts().recv_body, None);
+        assert_eq!(config.max_redirects(), 0);
+    }
 }

@@ -22,7 +22,10 @@ fn key(interactive: bool) -> Key {
 fn member(rows: usize, deadline: Deadline) -> (Member, oneshot::Receiver<Answer>) {
     let (reply, answer) = oneshot::channel();
     let req = ModelInferRequest { id: format!("{rows} rows"), ..Default::default() };
-    (Member { req, rows, arrived: Instant::now(), deadline, reply }, answer)
+    (
+        Member { req, coded: None, rows, arrived: Instant::now(), arrived_unix_ns: 0, deadline, reply, span: None },
+        answer,
+    )
 }
 
 /// Queues calls of `rows` rows each under `key`, keeping their receivers
@@ -246,4 +249,65 @@ fn reclaiming_rows_reports_both_lanes_before_unlock_even_when_the_new_call_is_re
     assert_eq!(sealed(&b, &bulk), [2]);
     assert_eq!(b.queued_rows(), 0);
     drop(live);
+}
+
+#[test]
+fn admits_keys_coded_requests_as_their_f32_write_and_keeps_their_spec() {
+    use crate::proto::InferTensorContents;
+    use crate::proto::infer_parameter::ParameterChoice;
+    use crate::proto::model_infer_request::{InferInputTensor, InferRequestedOutputTensor};
+    use crate::proto::{InferParameter, ModelInferRequest};
+    use turbo::quantize::Quantization;
+
+    let b = batcher(8, &[], 0);
+    let text_req = |texts: &[&str], outputs: &[&str], ranges: Option<&[f32]>| {
+        let mut inputs = vec![InferInputTensor {
+            name: "texts".into(),
+            datatype: "BYTES".into(),
+            shape: vec![texts.len() as i64],
+            contents: Some(InferTensorContents {
+                bytes_contents: texts.iter().map(|t| t.as_bytes().to_vec()).collect(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }];
+        if let Some(r) = ranges {
+            inputs.push(InferInputTensor {
+                name: "int8_ranges".into(),
+                datatype: "FP32".into(),
+                shape: vec![2, (r.len() / 2) as i64],
+                contents: Some(InferTensorContents { fp32_contents: r.to_vec(), ..Default::default() }),
+                ..Default::default()
+            });
+        }
+        let outputs =
+            outputs.iter().map(|n| InferRequestedOutputTensor { name: (*n).into(), ..Default::default() }).collect();
+        ModelInferRequest { inputs, outputs, ..Default::default() }
+    };
+
+    let plain = admits_for(&b, TURBO_TASK_EMBED, &text_req(&["a"], &[], None), None).unwrap();
+    assert!(plain.coded.is_none());
+    assert_eq!(plain.rows, 1);
+
+    let ub =
+        admits_for(&b, TURBO_TASK_EMBED, &text_req(&["a", "b"], &["vectors", "vectors_ubinary"], None), None).unwrap();
+    assert_eq!(ub.key, plain.key, "coded outputs stay out of the batch key");
+    assert_eq!(ub.rows, 2);
+    assert_eq!(
+        ub.coded.as_ref().unwrap().outputs,
+        [("vectors", Quantization::F32), ("vectors_ubinary", Quantization::UBinary)]
+    );
+
+    let i8 = admits_for(&b, TURBO_TASK_EMBED, &text_req(&["a"], &["vectors_int8"], Some(&[-1.0, 0.0, 1.0, 0.5])), None)
+        .unwrap();
+    assert_eq!(i8.key, plain.key, "a coded request's int8_ranges table stays out of the batch key");
+    assert_eq!(i8.coded.as_ref().unwrap().int8_ranges.as_ref().unwrap().width, 2);
+
+    // A single-output QUANTIZE_INT8 write carrying its own int8_ranges runs alone.
+    let mut single_i8 = text_req(&["a"], &[], Some(&[-1.0, 0.0, 1.0, 0.5]));
+    single_i8.parameters.insert(
+        "quantization".into(),
+        InferParameter { parameter_choice: Some(ParameterChoice::StringParam("QUANTIZE_INT8".into())) },
+    );
+    assert!(admits_for(&b, TURBO_TASK_EMBED, &single_i8, None).is_none());
 }

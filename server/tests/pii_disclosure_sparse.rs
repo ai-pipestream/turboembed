@@ -5,6 +5,8 @@
 //! sparse entries placed in the source view are refused, not projected
 //! onto the masked text. With `full_text` the source's words come back.
 
+#![cfg(feature = "full")]
+
 use prost::Message;
 use turbo_analysis::{Analyzer, Annotator, Document, Key, ModelRef, Provenance, Span, Spans, View, ViewId};
 use turbo_analysis_layers::{SparseTerms, Tokens};

@@ -6,6 +6,8 @@
 //! replacements and sibling views; and the run encoding decodes to the
 //! native edit list byte for byte.
 
+#![cfg(feature = "full")]
+
 #[path = "typed_envelope/fixtures.rs"]
 mod fixtures;
 

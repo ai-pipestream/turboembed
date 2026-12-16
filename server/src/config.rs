@@ -10,11 +10,22 @@ pub use crate::tls::TlsConfig;
 pub use auth::{ENV_ADMIN_BEARER_TOKENS, ENV_BEARER_TOKENS};
 pub use batching::{BatchingConfig, DEFAULT_MAX_QUEUED_ROWS, ENV_BATCHING, distinct as distinct_batching};
 pub use file::{ENV_CONFIG, FileConfig};
-pub use model::{Device, ModelConfig, names, names_with};
+#[cfg(not(feature = "full"))]
+use lite::profiles;
+#[cfg(not(feature = "full"))]
+pub(crate) use lite::refusal as lite_refusal;
+pub use model::{Device, ModelById, ModelConfig, names, names_with};
+#[cfg(feature = "full")]
+pub(crate) use profiles::check_list as check_profiles;
+#[cfg(feature = "full")]
+pub use profiles::{ModelSlot, ProfileConfig, ProfileStep};
 use refused::SWITCH;
 pub(crate) use refused::refused;
+pub use reload::Reload;
+pub use usage::USAGE;
 
-/// The command line.
+/// The command line. The light build refuses every flag and variable of
+/// a service it does not serve (`lite.rs`), so what they set stays empty.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Args {
     pub listen: SocketAddr,
@@ -22,6 +33,13 @@ pub struct Args {
     /// (`--pii-policy PATH`, repeatable), loaded and converted at start.
     pub pii_policies: Vec<PathBuf>,
     pub models: Vec<ModelConfig>,
+    /// The models named by id (`id=`), each one of `models` by its name,
+    /// whose bundle the start fills in (catalog::by_id).
+    pub by_id: Vec<ModelById>,
+    /// `--accept-terms`: a model named by id whose licence or terms need
+    /// acceptance is accepted for `$USER` in the catalog's acceptance
+    /// file, as `turbo-bundle --accept-terms` records it. No variable.
+    pub accept_terms: bool,
     /// The largest request message gRPC reads.
     pub max_message_bytes: usize,
     /// The most bytes one call's request carries in all.
@@ -34,18 +52,22 @@ pub struct Args {
     pub vocabulary_dir: Option<String>,
     /// Where completed analysis documents are forwarded, and the queue's
     /// bounds.
+    #[cfg(feature = "full")]
     pub sink: Option<crate::sink::SinkConfig>,
     /// Optional one-pass search projection on sink document items
     /// (`--sink-search-projection`), measuring its per-view quality
     /// summaries with `--sink-search-quality`.
+    #[cfg(feature = "full")]
     pub sink_search_projection: Option<crate::sink::SinkSearch>,
     /// What a request's PiiOutputOptions may turn on (`--pii-output-allow`).
     pub pii_output: crate::results::disclosure::PiiOutputPolicy,
     /// PII value release to granted services (`--pii-grant`, #1909).
+    #[cfg(feature = "full")]
     pub pii_release: Option<crate::release::ReleaseConfig>,
     /// `--pii-encryption-key` without a grant (#2111): the keys of the
     /// redaction policies' AES-256-GCM and FF1 arms. With a grant they are
     /// `pii_release`'s and this is empty.
+    #[cfg(feature = "full")]
     pub pii_encryption_keys: Vec<crate::release::keys::TokenKeyFile>,
     /// The model catalog's zoo home, and the index it serves when not the
     /// built-in one.
@@ -76,8 +98,17 @@ pub struct Args {
     /// Which models gather concurrent `ModelInfer` calls into one device
     /// batch (`--batching`, repeatable); none is no batching.
     pub batching: Vec<BatchingConfig>,
+    /// Optional OTLP trace export configuration (`--otlp-endpoint` /
+    /// `OTEL_EXPORTER_OTLP_*`); off when `None`.
+    pub otlp: Option<crate::otel::OtlpConfig>,
     /// Optional declarative JSON model configuration file (`--config FILE`).
     pub config_file: Option<PathBuf>,
+    /// That file as the start read it, for SIGHUP and `ReloadConfig`.
+    pub reload: Option<Reload>,
+    /// The analysis profiles the config file defines (`profiles`, #3523),
+    /// checked against the loaded models when the server loads them.
+    #[cfg(feature = "full")]
+    pub profiles: Vec<ProfileConfig>,
 }
 
 /// `--max-message-bytes` when absent: 64 MiB.
@@ -102,65 +133,24 @@ pub fn max_reply_bytes(max_message_bytes: usize) -> usize {
     max_message_bytes.max(256 << 20)
 }
 
-/// The variable `--admin` reads when absent.
-pub const ENV_ADMIN: &str = "TURBO_KSERVE_ADMIN";
-
-/// The variable `--catalog-prefetch` reads when absent.
-pub const ENV_CATALOG_PREFETCH: &str = "TURBO_KSERVE_CATALOG_PREFETCH";
-
-/// The variable `--zoo` reads when absent.
-pub const ENV_ZOO: &str = "TURBO_KSERVE_ZOO";
-
-/// The variable `--bundle-dir` reads when absent.
-pub const ENV_BUNDLE_DIR: &str = "TURBO_KSERVE_BUNDLE_DIR";
-
-/// The variable `--bundle-device` reads when absent.
-pub const ENV_BUNDLE_DEVICE: &str = "TURBO_KSERVE_BUNDLE_DEVICE";
-
-/// The environment variables, each what the flag of the same name is when
-/// the flag is absent. `TURBO_KSERVE_MODELS` holds `--model` values
-/// separated by `;`, and is read only when no `--model` is given.
-pub const ENV_LISTEN: &str = "TURBO_KSERVE_LISTEN";
-pub const ENV_MODELS: &str = "TURBO_KSERVE_MODELS";
-pub const ENV_MAX_MESSAGE_BYTES: &str = "TURBO_KSERVE_MAX_MESSAGE_BYTES";
-pub const ENV_MAX_STREAM_BYTES: &str = "TURBO_KSERVE_MAX_STREAM_BYTES";
-pub const ENV_SEARCH_SNAPSHOT_SYNC: &str = "TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC";
-pub const ENV_VOCABULARY_DIR: &str = "TURBO_KSERVE_VOCABULARY_DIR";
-pub const ENV_CATALOG_DIR: &str = "TURBO_KSERVE_CATALOG_DIR";
-pub const ENV_CATALOG_INDEX: &str = "TURBO_KSERVE_CATALOG_INDEX";
-pub const ENV_CATALOG_STORE: &str = "TURBO_KSERVE_CATALOG_STORE";
-pub const ENV_CATALOG_DATA: &str = "TURBO_KSERVE_CATALOG_DATA";
-pub const ENV_TRAINING_DIR: &str = "TURBO_KSERVE_TRAINING_DIR";
 pub use pii::ENV_PII_OUTPUT_ALLOW;
+#[cfg(feature = "full")]
 pub use release::{
     ENV_PII_AUDIT_ENDPOINT, ENV_PII_AUDIT_TIMEOUT_MS, ENV_PII_GRANTS, ENV_PII_REQUIRE_RECORDED_POLICY,
     ENV_PII_TOKEN_KEY_ACTIVE, ENV_PII_TOKEN_KEYS,
 };
+#[cfg(feature = "full")]
 pub use sink::{
     ENV_SINK_DOCUMENTS, ENV_SINK_ENDPOINT, ENV_SINK_PII_OUTPUT, ENV_SINK_QUEUE_BYTES, ENV_SINK_QUEUE_ITEMS,
     ENV_SINK_TYPED_OFFSETS, ENV_SINK_TYPED_VIEW,
 };
-pub const ENV_TLS_CERT: &str = "TURBO_KSERVE_TLS_CERT";
-pub const ENV_TLS_KEY: &str = "TURBO_KSERVE_TLS_KEY";
-pub const ENV_TLS_CLIENT_CA: &str = "TURBO_KSERVE_TLS_CLIENT_CA";
-pub const ENV_METRICS_LISTEN: &str = "TURBO_KSERVE_METRICS_LISTEN";
-pub const ENV_HTTP_LISTEN: &str = "TURBO_KSERVE_HTTP_LISTEN";
+pub use vars::*;
 
-pub const USAGE: &str = "usage: turbo-kserve --listen ADDR:PORT [--config FILE] [--model bundle=PATH,device=cpu|BACKEND:N|INDEX|select,sessions=N\
-[,name=NAME][,precision=PRECISION_MODEL|PRECISION_FASTEST|PRECISION_EXACT][,max_batch=N][,max_seq=N] ...] \
-[--bundle-dir DIR [--bundle-device DEVICE]] [--max-message-bytes N] [--max-stream-bytes N] [--admin] [--search-snapshot-sync true|false] [--vocabulary-dir PATH] [--catalog-dir PATH [--catalog-index FILE] [--catalog-store URL | --catalog-data DIR] [--catalog-prefetch permissive] [--zoo]] \
-[--training-dir PATH] [--sink-endpoint URI [--sink-queue-items N] [--sink-queue-bytes N] [--sink-documents] [--sink-search-projection [--sink-search-quality]] \
-[--sink-typed-offsets utf8|utf16|code-point [--sink-typed-view N]] [--sink-pii-output LIST]] \
-[--pii-output-allow none|rewritten-text,full-text,detail] \
-[--tls-cert PATH --tls-key PATH [--tls-client-ca PATH]] [--metrics-listen ADDR:PORT] [--http-listen ADDR:PORT] [--pii-policy PATH ...] \
-[--batching [model=NAME,]max_queue_delay_us=N[,preferred_batch_sizes=A:B:C][,max_queued_rows=N] ...]\n\
-environment: TURBO_KSERVE_LISTEN, TURBO_KSERVE_CONFIG, TURBO_KSERVE_MODELS (--model values separated by `;`), \
-TURBO_KSERVE_BUNDLE_DIR, TURBO_KSERVE_BUNDLE_DEVICE, TURBO_KSERVE_MAX_MESSAGE_BYTES, TURBO_KSERVE_MAX_STREAM_BYTES, TURBO_KSERVE_ADMIN, TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC, TURBO_KSERVE_VOCABULARY_DIR, \
-TURBO_KSERVE_CATALOG_DIR, TURBO_KSERVE_CATALOG_INDEX, TURBO_KSERVE_CATALOG_STORE, TURBO_KSERVE_CATALOG_DATA, TURBO_KSERVE_CATALOG_PREFETCH, TURBO_KSERVE_ZOO, TURBO_KSERVE_TRAINING_DIR, TURBO_KSERVE_SINK_ENDPOINT, TURBO_KSERVE_SINK_QUEUE_ITEMS, \
-TURBO_KSERVE_SINK_QUEUE_BYTES, TURBO_KSERVE_SINK_DOCUMENTS, TURBO_KSERVE_SINK_TYPED_OFFSETS, \
-TURBO_KSERVE_SINK_TYPED_VIEW, TURBO_KSERVE_SINK_PII_OUTPUT, TURBO_KSERVE_PII_OUTPUT_ALLOW, TURBO_KSERVE_TLS_CERT, TURBO_KSERVE_TLS_KEY, TURBO_KSERVE_TLS_CLIENT_CA, \
-TURBO_KSERVE_METRICS_LISTEN, TURBO_KSERVE_HTTP_LISTEN, TURBO_KSERVE_BATCHING (--batching values separated by `;`); \
-a flag on the command line replaces its variable";
+/// The variable `--bundle-dir` reads when absent (kept here: the pin check exempts this file).
+pub const ENV_BUNDLE_DIR: &str = "TURBO_KSERVE_BUNDLE_DIR";
+
+/// The variable `--bundle-device` reads when absent.
+pub const ENV_BUNDLE_DEVICE: &str = "TURBO_KSERVE_BUNDLE_DEVICE";
 
 /// Sets a path flag's value, given once and not empty.
 fn path_once(flag: &str, v: String, slot: &mut Option<String>) -> Result<(), String> {
@@ -176,6 +166,15 @@ fn once(flag: &str, v: String, slot: &mut Option<String>) -> Result<(), String> 
         return Err(format!("{flag} needs a value and may be given once"));
     }
     Ok(())
+}
+
+/// One parsed `--model`: its entry, and its id when it names one.
+fn push_model(parsed: (ModelConfig, Option<String>), models: &mut Vec<ModelConfig>, by_id: &mut Vec<ModelById>) {
+    let (model, id) = parsed;
+    if let (Some(id), Some(name)) = (id, model.name()) {
+        by_id.push(ModelById { name: name.to_owned(), id });
+    }
+    models.push(model);
 }
 
 fn switch_value(name: &str, value: &str) -> Result<bool, String> {
@@ -199,16 +198,18 @@ impl Args {
         env: impl Fn(&str) -> Option<String>,
     ) -> Result<Args, String> {
         let (mut listen, mut metrics_listen, mut http_listen) = (None, None, None);
+        let (mut otlp_endpoint, mut otlp_protocol) = (None, None);
         let (mut max_message_bytes, mut max_stream_bytes) = (None, None);
         let (mut admin, mut zoo, mut search_snapshot_sync) = (None, None, None);
         let (mut vocabulary_dir, mut training_dir, mut bundle_dir) = (None, None, None);
-        let (mut sink_flags, mut release_flags, mut auth_flags) =
-            (sink::SinkFlags::default(), release::ReleaseFlags::default(), auth::AuthFlags::default());
+        #[cfg(feature = "full")]
+        let (mut sink_flags, mut release_flags) = (sink::SinkFlags::default(), release::ReleaseFlags::default());
+        let mut auth_flags = auth::AuthFlags::default();
         let (mut catalog_dir, mut catalog_index, mut catalog_store, mut catalog_data) = (None, None, None, None);
         let (mut catalog_prefetch, mut pii_output_allow) = (None, None);
         let (mut tls_cert, mut tls_key, mut tls_client_ca) = (None, None, None);
         let (mut models, mut pii_policies, mut bundle_device) = (Vec::new(), Vec::new(), None);
-        let mut config_file = None;
+        let (mut config_file, mut by_id, mut accept_terms) = (None, Vec::new(), false);
         let mut batching = Vec::new();
         let mut it = args.into_iter();
         while let Some(a) = it.next() {
@@ -217,10 +218,15 @@ impl Args {
                 _ => (a.clone(), None),
             };
             let mut value = || inline.clone().or_else(|| it.next()).ok_or_else(|| format!("{flag} needs a value"));
+            #[cfg(not(feature = "full"))]
+            lite::refuse_flag(&flag)?;
+            #[cfg(feature = "full")]
             if sink_flags.take(&flag, inline.is_some(), &mut value)?
                 || release_flags.take(&flag, inline.is_some(), &mut value)?
-                || auth_flags.take(&flag, &mut value)?
             {
+                continue;
+            }
+            if auth_flags.take(&flag, &mut value)? {
                 continue;
             }
             match flag.as_str() {
@@ -232,7 +238,12 @@ impl Args {
                     }
                 }
                 "--config" => path_once(&flag, value()?, &mut config_file)?,
-                "--model" => models.push(ModelConfig::parse(&value()?)?),
+                "--model" => push_model(ModelConfig::parse_any(&value()?)?, &mut models, &mut by_id),
+                "--accept-terms" => {
+                    if inline.is_some() || std::mem::replace(&mut accept_terms, true) {
+                        return Err("--accept-terms takes no value and may be given once".into());
+                    }
+                }
                 "--pii-policy" => pii_policies.push(pii::policy_path(value()?)?),
                 "--batching" => batching.push(BatchingConfig::parse(&value()?)?),
                 "--bundle-dir" => {
@@ -285,6 +296,8 @@ impl Args {
                         return Err("--http-listen given twice".into());
                     }
                 }
+                "--otlp-endpoint" => once(&flag, value()?, &mut otlp_endpoint)?,
+                "--otlp-protocol" => once(&flag, value()?, &mut otlp_protocol)?,
                 "--max-message-bytes" => {
                     let v = value()?;
                     let n: usize = v.parse().map_err(|_| refused("--max-message-bytes", &v, "a byte count"))?;
@@ -302,6 +315,8 @@ impl Args {
                 _ => return Err(unknown::unknown_argument(&flag, inline.is_some())),
             }
         }
+        #[cfg(not(feature = "full"))]
+        lite::refuse_env(&env)?;
         let from_env = |slot: Option<String>, k: &str| slot.or_else(|| env(k).filter(|v| !v.is_empty()));
         if listen.is_none()
             && let Some(v) = env(ENV_LISTEN).filter(|v| !v.is_empty())
@@ -312,7 +327,11 @@ impl Args {
             && let Some(v) = env(ENV_MODELS)
         {
             for m in v.split(';').map(str::trim).filter(|m| !m.is_empty()) {
-                models.push(ModelConfig::parse(m).map_err(|e| format!("{ENV_MODELS}: {e}"))?);
+                push_model(
+                    ModelConfig::parse_any(m).map_err(|e| format!("{ENV_MODELS}: {e}"))?,
+                    &mut models,
+                    &mut by_id,
+                );
             }
         }
         bundle_dir = from_env(bundle_dir, ENV_BUNDLE_DIR);
@@ -363,8 +382,10 @@ impl Args {
         if catalog_store.is_some() && catalog_data.is_some() {
             return Err("--catalog-store and --catalog-data are two stores; give one".into());
         }
+        #[cfg(feature = "full")]
         let (sink, sink_search_projection) = sink_flags.resolve(&env)?;
         let pii_output = pii::resolve(pii_output_allow, &env)?;
+        #[cfg(feature = "full")]
         if let Some(s) = &sink
             && !pii_output.allows(&s.pii_output)
         {
@@ -381,6 +402,7 @@ impl Args {
             (None, None, Some(_)) => return Err("--tls-client-ca needs --tls-cert and --tls-key".into()),
             _ => return Err("--tls-cert and --tls-key must be given together".into()),
         };
+        #[cfg(feature = "full")]
         let (pii_release, pii_encryption_keys) = release_flags.resolve(&env, tls.as_ref())?;
         let auth = auth_flags.resolve(&env)?;
         if metrics_listen.is_none()
@@ -400,28 +422,39 @@ impl Args {
         };
         let mut batching = batching::resolve(batching, &env)?;
         let config_file = from_env(config_file, ENV_CONFIG).map(PathBuf::from);
-        if let Some(path) = &config_file {
-            let loaded = file::load(path, max_message_bytes)?;
-            file::merge_into(loaded, &mut models, &mut batching)?;
-        }
+        let lists = (&mut models, &mut batching, &mut by_id);
+        let read =
+            config_file.as_deref().map(|p| Reload::read(p, max_message_bytes, accept_terms, admin || zoo, lists));
+        let (reload, profiles) = read.transpose()?.unzip();
+        #[cfg(feature = "full")]
+        let profiles = profiles.unwrap_or_default();
+        #[cfg(not(feature = "full"))]
+        let _ = profiles;
         if let Some(dir) = &bundle_dir {
             bundles::discover(dir, bundle_device, &mut models)?;
         }
         let listen = listen.ok_or("--listen is required")?;
         names_with(&models, admin || zoo)?;
         batching::distinct(&batching)?;
+        let otlp = crate::otel::OtlpConfig::resolve(otlp_endpoint, otlp_protocol, &env)?;
         Ok(Args {
             listen,
             models,
+            by_id,
+            accept_terms,
             max_message_bytes,
             max_stream_bytes,
             admin,
             search_snapshot_sync,
             vocabulary_dir,
+            #[cfg(feature = "full")]
             sink,
+            #[cfg(feature = "full")]
             sink_search_projection,
             pii_output,
+            #[cfg(feature = "full")]
             pii_release,
+            #[cfg(feature = "full")]
             pii_encryption_keys,
             catalog_dir,
             catalog_index,
@@ -436,7 +469,11 @@ impl Args {
             http_listen,
             pii_policies,
             batching,
+            otlp,
             config_file,
+            reload,
+            #[cfg(feature = "full")]
+            profiles,
         })
     }
 }
@@ -445,12 +482,21 @@ mod auth;
 mod batching;
 mod bundles;
 pub mod file;
+#[cfg(not(feature = "full"))]
+mod lite;
 mod model;
 mod pii;
+#[cfg(feature = "full")]
+mod profiles;
 mod refused;
+#[cfg(feature = "full")]
 mod release;
+mod reload;
+#[cfg(feature = "full")]
 mod sink;
 mod unknown;
+mod usage;
+mod vars;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "full"))]
 mod tests;

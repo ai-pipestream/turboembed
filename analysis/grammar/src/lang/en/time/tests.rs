@@ -7,8 +7,12 @@ use crate::time::resolve;
 /// Each mention as `text|kind|timex|modifier`, with its preferred
 /// reading, against the reference `at`.
 fn found(text: &str, at: &str) -> Vec<String> {
+    found_in(&ENGLISH_TIMES, text, at)
+}
+
+fn found_in(grammar: &'static EnglishTimes, text: &str, at: &str) -> Vec<String> {
     let now = DateTime::parse(at).unwrap();
-    let mut p = Parser::new(&ENGLISH_TIMES);
+    let mut p = Parser::new(grammar);
     p.parse(text);
     let mut ms = Vec::new();
     p.select(text, Output::Time, &mut ms);
@@ -86,6 +90,8 @@ fn periods() {
     assert_eq!(one("next week"), "next week|daterange|2016-W46|");
     assert_eq!(one("in 2016"), "2016|daterange|2016|");
     assert_eq!(one("Q3 2019"), "Q3 2019|daterange|(2019-07-01,2019-10-01,P3M)|");
+    assert_eq!(one("H2 2019"), "H2 2019|daterange|(2019-07-01,2020-01-01,P6M)|");
+    assert_eq!(one("h1-2020"), "h1-2020|daterange|(2020-01-01,2020-07-01,P6M)|");
     assert_eq!(one("in the 1990s"), "1990s|daterange|(1990-01-01,2000-01-01,P10Y)|");
     assert_eq!(one("in the nineteen eighties"), "nineteen eighties|daterange|(1980-01-01,1990-01-01,P10Y)|");
     assert_eq!(one("this summer"), "this summer|daterange|2016-SU|");
@@ -102,6 +108,46 @@ fn dates_with_times() {
     assert_eq!(one("in 5 minutes"), "in 5 minutes|datetime|2016-11-07T16:17:00|");
     assert_eq!(one("2 days ago"), "2 days ago|date|2016-11-05|");
     assert_eq!(one("3 days after January 12th"), "3 days after January 12th|date|2017-01-15|");
+}
+
+/// A web-address chunk the lexer skips joins no two times: the document
+/// grammar reads `3pm` and `tomorrow` apart, as the query grammar does,
+/// and no mention's surface spans the chunk. Years outside the
+/// chunk keep their readings; a chunk without `://` and a plain gap are
+/// controls whose rows do not change, and a space, a comma or one line
+/// break still joins a clock and a day.
+#[test]
+fn a_skipped_address_chunk_does_not_bridge_two_times() {
+    let at = "2026-07-14T00:00:00";
+    for (text, want) in [
+        ("meet at 3pm https://x.example/a?b=2016 tomorrow", &["3pm|time|T15|", "tomorrow|date|2026-07-15|"][..]),
+        (
+            "meet at 3pm https://x.example/a tomorrow evening",
+            &["3pm|time|T15|", "tomorrow evening|datetimerange|2026-07-15TEV|"][..],
+        ),
+        ("meet at 3pm https://x.example/a on tomorrow", &["3pm|time|T15|", "tomorrow|date|2026-07-15|"][..]),
+        (
+            "meet at 3pm https://x.example/a?b=2016 tonight",
+            &["3pm|time|T15|", "tonight|datetimerange|2026-07-14TNI|"][..],
+        ),
+        ("tomorrow https://x.example/a evening", &["tomorrow|date|2026-07-15|", "evening|timerange|TEV|"][..]),
+        ("3 days https://x.example/a ago", &["3 days|duration|P3D|"][..]),
+        ("a https://x.example/a?b=2016 2017", &["2017|daterange|2017|"][..]),
+        (
+            "meet at 3pm x.example/a?b=2016 tomorrow",
+            &["3pm|time|T15|", "=2016|daterange|2016|", "tomorrow|date|2026-07-15|"][..],
+        ),
+        ("meet at 3pm gap 2016 tomorrow", &["3pm|time|T15|", "2016|daterange|2016|", "tomorrow|date|2026-07-15|"][..]),
+        ("3pm tomorrow", &["3pm tomorrow|datetime|2026-07-15T15|"][..]),
+        ("3pm, tomorrow", &["3pm, tomorrow|datetime|2026-07-15T15|"][..]),
+        ("3pm\ntomorrow", &["3pm\ntomorrow|datetime|2026-07-15T15|"][..]),
+        ("tomorrow evening", &["tomorrow evening|datetimerange|2026-07-15TEV|"][..]),
+        ("3 days ago", &["3 days ago|date|2026-07-11|"][..]),
+    ] {
+        let want: Vec<String> = want.iter().map(|row| row.to_string()).collect();
+        assert_eq!(found(text, at), want, "{text}");
+        assert_eq!(found_in(&ENGLISH_QUERY_TIMES, text, at), want, "{text}");
+    }
 }
 
 #[test]
@@ -201,6 +247,9 @@ fn modifiers() {
     assert_eq!(one("since the end of 1989"), "since the end of 1989|daterange|1989|since-end");
     assert_eq!(one("around 1pm"), "around 1pm|time|T13|approx");
     assert_eq!(one("before around 2pm"), "before around 2pm|timerange|T14|before-approx");
+    let about = found("July 14 about 3pm", "2016-11-07T16:12:00");
+    assert!(about.len() > 1, "{about:?}");
+    assert!(about.iter().all(|row| !row.ends_with("|approx")), "{about:?}");
     assert_eq!(one("today before 4pm"), "today before 4pm|datetimerange|2016-11-07T16|before");
     assert_eq!(one("2018 or later"), "2018 or later|daterange|2018|since");
     assert_eq!(one("3pm or earlier"), "3pm or earlier|timerange|T15|until");
@@ -369,6 +418,39 @@ fn clocked_schedules_end_at_a_qualified_weekday() {
         let rows = found(&text, "2026-07-14T00:00");
         assert!(rows.iter().all(|row| !row.contains("|set|") || !row.contains(gap)), "{rows:?}");
     }
+}
+
+/// `around` between a day and a clock: Recognizers-Text reads a plain
+/// datetime there, so the document grammar does; the query grammar keeps
+/// approx on the named grain, as `circa` does. `at` names the same instant.
+#[test]
+fn around_a_day_and_a_clock_is_plain_in_documents_and_approx_in_queries() {
+    let at = "2016-11-07T16:12:00";
+    let doc = |text| found(text, at);
+    let query = |text| found_in(&ENGLISH_QUERY_TIMES, text, at);
+    let cases = [
+        ("tonight around 7", "tonight around 7|datetime|2016-11-07T19"),
+        ("tonight around 8:30pm", "tonight around 8:30pm|datetime|2016-11-07T20:30"),
+        ("tonight around 8pm", "tonight around 8pm|datetime|2016-11-07T20"),
+        ("July 14 around 3:30", "July 14 around 3:30|datetime|XXXX-07-14T03:30"),
+        ("July 14, around 3pm", "July 14, around 3pm|datetime|XXXX-07-14T15"),
+        ("July 14 around 3", "July 14 around 3|datetime|XXXX-07-14T03"),
+        ("July 14, around 3", "July 14, around 3|datetime|XXXX-07-14T03"),
+    ];
+    for (text, want) in cases {
+        assert_eq!(doc(text), [format!("{want}|")], "{text}");
+        assert_eq!(query(text), [format!("{want}|approx")], "{text}");
+    }
+    let body = |row: &str| row.split_once('|').unwrap().1.to_owned();
+    let [around] = query("July 14 around 3pm").try_into().unwrap();
+    let [circa] = query("July 14 circa 3pm").try_into().unwrap();
+    let [plain] = query("July 14 at 3pm").try_into().unwrap();
+    assert_eq!(body(&around), body(&circa));
+    assert_eq!(body(&plain), body(&around).trim_end_matches("approx"));
+    // A line break keeps the day and a bare hour apart.
+    assert_eq!(query("July 14\naround 3"), ["July 14|date|XXXX-07-14|"]);
+    assert_eq!(ENGLISH_QUERY_TIMES.name(), "en-query-times");
+    assert_eq!(ENGLISH_QUERY_TIMES.rules().len(), ENGLISH_TIMES.rules().len());
 }
 
 /// `3pm or earlier tomorrow` keeps the upper bound and the day. A possessive

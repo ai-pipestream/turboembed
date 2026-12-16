@@ -3,6 +3,8 @@
 //! lists and custom identifiers find the policy's custom kinds, and each
 //! is then rewritten by its rule.
 
+#![cfg(feature = "full")]
+
 #[path = "pii_policy/common.rs"]
 mod common;
 #[path = "pii_redact/fixture.rs"]

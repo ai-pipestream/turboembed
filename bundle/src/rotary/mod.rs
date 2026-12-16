@@ -6,8 +6,8 @@
 //! every key whose value no kernel computes, naming it, and then requires
 //! every field of `architecture` to be the one the config gives.
 
-mod modernbert;
-mod nomic;
+pub(crate) mod modernbert;
+pub(crate) mod nomic;
 #[cfg(test)]
 mod tests;
 
@@ -60,7 +60,7 @@ pub fn check_profile(recipe: &Recipe, upstream: &Path) -> Result<()> {
 
 /// The fields a manifest leaves out when they hold their default, so a
 /// recipe may write them or not.
-fn default(path: &str) -> Option<Value> {
+pub(crate) fn default(path: &str) -> Option<Value> {
     match path {
         "/norm" => Some("NORM_LAYER".into()),
         "/mlp" => Some("MLP_DENSE".into()),
@@ -70,7 +70,7 @@ fn default(path: &str) -> Option<Value> {
 }
 
 /// Equal, numbers by value (`1000` is `1000.0`).
-fn same(a: Option<&Value>, b: Option<&Value>) -> bool {
+pub(crate) fn same(a: Option<&Value>, b: Option<&Value>) -> bool {
     match (a, b) {
         (Some(Value::Number(x)), Some(Value::Number(y))) => x.as_f64() == y.as_f64(),
         _ => a == b,
@@ -79,19 +79,19 @@ fn same(a: Option<&Value>, b: Option<&Value>) -> bool {
 
 /// The manifest fields a config gives: a path under `architecture` and the
 /// value it must hold, `None` for a field that must be absent.
-type Fields = Vec<(&'static str, Option<Value>)>;
+pub(crate) type Fields = Vec<(&'static str, Option<Value>)>;
 
 /// An upstream config.json, read key by key, every refusal naming the key.
-struct Config<'a>(&'a Value);
+pub(crate) struct Config<'a>(pub(crate) &'a Value);
 
 impl Config<'_> {
     /// The key's value; a JSON null is a value, as upstream reads it.
-    fn get(&self, key: &str) -> Option<&Value> {
+    pub(crate) fn get(&self, key: &str) -> Option<&Value> {
         self.0.get(key)
     }
 
     /// The key must be present and hold `want`.
-    fn must(&self, key: &str, want: Value) -> Result<()> {
+    pub(crate) fn must(&self, key: &str, want: Value) -> Result<()> {
         match self.get(key) {
             Some(v) if same(Some(v), Some(&want)) => Ok(()),
             Some(v) => Err(format!("upstream config.json: {key} is {v}; only {want} is supported")),
@@ -101,7 +101,7 @@ impl Config<'_> {
 
     /// Absent, the key takes upstream's default, `want`; present, it must
     /// hold it.
-    fn default_is(&self, key: &str, want: Value) -> Result<()> {
+    pub(crate) fn default_is(&self, key: &str, want: Value) -> Result<()> {
         match self.get(key) {
             Some(v) if !same(Some(v), Some(&want)) => {
                 Err(format!("upstream config.json: {key} is {v}; only {want} is supported"))
@@ -111,7 +111,7 @@ impl Config<'_> {
     }
 
     /// The key may be absent or null; present, it must hold `want`.
-    fn default_is_or_null(&self, key: &str, want: Value) -> Result<()> {
+    pub(crate) fn default_is_or_null(&self, key: &str, want: Value) -> Result<()> {
         match self.get(key) {
             Some(Value::Null) | None => Ok(()),
             Some(_) => self.default_is(key, want),
@@ -120,7 +120,7 @@ impl Config<'_> {
 
     /// The value the keys give: at least one present, and every present one
     /// a number and the same (an old name beside its new one).
-    fn number(&self, keys: &[&str]) -> Result<Value> {
+    pub(crate) fn number(&self, keys: &[&str]) -> Result<Value> {
         let mut found: Option<(&str, &Value)> = None;
         for &k in keys {
             let Some(v) = self.get(k) else { continue };
@@ -140,7 +140,7 @@ impl Config<'_> {
 
     /// An object key's members must all be in `allowed`, so a rotary
     /// variant the kernels do not compute is refused by name.
-    fn only_members(&self, key: &str, v: &Value, allowed: &[&str]) -> Result<()> {
+    pub(crate) fn only_members(&self, key: &str, v: &Value, allowed: &[&str]) -> Result<()> {
         let obj = v.as_object().ok_or_else(|| format!("upstream config.json: {key} is {v}, not an object"))?;
         match obj.keys().find(|k| !allowed.contains(&k.as_str())) {
             Some(k) => Err(format!("upstream config.json: {key}.{k} is not supported (only {})", allowed.join(", "))),
@@ -150,7 +150,7 @@ impl Config<'_> {
 
     /// A `rope_parameters` entry: only `rope_theta` and the default
     /// `rope_type`, its theta returned when present.
-    fn rope_entry(&self, key: &str, v: &Value) -> Result<Option<Value>> {
+    pub(crate) fn rope_entry(&self, key: &str, v: &Value) -> Result<Option<Value>> {
         self.only_members(key, v, &["rope_theta", "rope_type"])?;
         if let Some(t) = v.get("rope_type").filter(|t| *t != "default") {
             return Err(format!("upstream config.json: {key}.rope_type is {t}; only \"default\" is supported"));
@@ -164,7 +164,7 @@ impl Config<'_> {
 
     /// A theta given by `legacy` and by `rope_parameters` at `entry`
     /// (absent: the object itself): at least one, and both the same.
-    fn theta(&self, legacy: &str, entry: Option<&str>) -> Result<Value> {
+    pub(crate) fn theta(&self, legacy: &str, entry: Option<&str>) -> Result<Value> {
         let name = entry.map_or("rope_parameters".to_owned(), |e| format!("rope_parameters.{e}"));
         let nested = match (self.get("rope_parameters"), entry) {
             (None, _) => None,
@@ -187,7 +187,7 @@ impl Config<'_> {
     }
 
     /// `head_dim`, when the config writes it, must be hidden over heads.
-    fn head_dim(&self, hidden: &Value, heads: &Value) -> Result<()> {
+    pub(crate) fn head_dim(&self, hidden: &Value, heads: &Value) -> Result<()> {
         let (Some(h), Some(n)) = (hidden.as_u64(), heads.as_u64()) else {
             return Err("upstream config.json: the hidden size and head count must be whole numbers".into());
         };

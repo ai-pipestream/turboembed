@@ -4,6 +4,8 @@
 //! retry has one event. Metadata confers nothing, and no planted value or
 //! key byte reaches an event, an error or a `Debug` string.
 
+#![cfg(feature = "full")]
+
 #[path = "pii_release/ceiling.rs"]
 mod ceiling;
 #[path = "pii_release/certs.rs"]

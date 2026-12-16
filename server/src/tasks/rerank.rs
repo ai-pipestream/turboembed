@@ -20,9 +20,9 @@ use crate::proto::model_infer_response::InferOutputTensor;
 use crate::proto::result::InputTokens;
 use crate::proto::{InferParameter, ModelInferRequest, ModelInferResponse};
 use crate::results::{MAX_RERANK_ITEMS, f32s};
-use crate::state::{Loaded, Served, Slot, State};
+use crate::state::{Loaded, Served, Slot};
 use crate::status::RERANK_OPTIONS;
-use crate::stream::run::{input_tokens, read_output};
+use crate::stream::output::{input_tokens, read_output};
 
 /// Executes a `TASK_RERANK` `ModelInfer` call.
 pub(crate) fn infer_rerank(
@@ -31,6 +31,7 @@ pub(crate) fn infer_rerank(
     req: ModelInferRequest,
     held: Held,
     deadline: &Deadline,
+    parent_span: Option<&crate::otel::SpanParent>,
 ) -> Result<ModelInferResponse> {
     let (pairs, opts) = rerank_request(&req)?;
     let max_batch = loaded.slots[0].info.max_batch as usize;
@@ -45,10 +46,20 @@ pub(crate) fn infer_rerank(
     let _docs = loaded.metrics.track_docs(pairs.len().max(1), Some(loaded.device_label));
     check_before_exec(deadline, &loaded.metrics)?;
     let slot = held.slot();
+    let tok = parent_span.map(|p| p.child("tokenization"));
     slot.session.write_pairs(&pairs, &opts)?;
     let query = check_query_tokens(&slot.session.row_tokens(pairs.len())?, pairs.len())?;
+    let tokens = pair_tokens(&slot.session.pair_tokens(pairs.len())?, pairs.len())?;
+    drop(tok);
     check_before_exec(deadline, &loaded.metrics)?;
+    let mut exec = parent_span.map(|p| p.child("device_execution"));
+    if let Some(span) = &mut exec {
+        span.attr_str("device.backend", loaded.device_label.backend);
+        span.attr_str("device.name", loaded.device_label.device.to_string());
+        span.attr_int("batch.size", pairs.len() as i64);
+    }
     let result = slot.run(pairs.len())?;
+    drop(exec);
     deadline.check_alive()?;
     let first = result.info()?;
     let data = match first.placement {
@@ -61,7 +72,10 @@ pub(crate) fn infer_rerank(
     };
     let info = result.info()?;
     let vectors = Vectors { data, _result: result, _held: held };
-    scores_response(served, loaded, req.id, &info, &query, Bytes::from_owner(vectors))
+    let enc = parent_span.map(|p| p.child("result_encoding"));
+    let out = scores_response(served, loaded, req.id, &info, &query, tokens, Bytes::from_owner(vectors));
+    drop(enc);
+    out
 }
 
 /// What a rerank request asks for: its requested output checked, its
@@ -81,19 +95,22 @@ pub(crate) fn rerank_request(req: &ModelInferRequest) -> Result<(Vec<turbo_text_
     Ok((rerank_pairs(req)?, rerank_options(&req.parameters)?))
 }
 
-/// A rerank answer: `data` holds `info.batch` rows of scores, and `query`
-/// each pair's query token counts.
+/// A rerank answer: `data` holds `info.batch` rows of scores, `query`
+/// each pair's query token counts, and `tokens` the sum of the pairs'
+/// `turbo_session_pair_tokens`, answered as `input_tokens`.
 pub(crate) fn scores_response(
     served: &Served,
     loaded: &Loaded,
     id: String,
     info: &turbo::turbo_result_info,
     query: &[InputTokens],
+    tokens: u64,
     data: Bytes,
 ) -> Result<ModelInferResponse> {
     let dt = crate::kserve::respond::datatype_of(info)?;
     let mut parameters = result_parameters(info);
     query_parameters(query, &mut parameters);
+    parameters.insert("input_tokens".into(), crate::kserve::int(tokens));
     Ok(ModelInferResponse {
         model_name: served.name.clone(),
         model_version: loaded.revision.clone(),
@@ -304,10 +321,12 @@ pub(crate) struct Scored {
 }
 
 /// Scores `(query, passage)` pairs across `max_batch`-sized chunks on `slot`,
-/// checking `deadline` before each write and run and returning one raw logit per
-/// candidate in input order (`#2609`), with the tokens the writes counted.
+/// checking `deadline` before each write and run, counting each run in
+/// `runs` (the server's model executions), and returning one raw logit
+/// per candidate in input order (`#2609`), with the tokens the writes
+/// counted.
 pub(crate) fn score_rerank_batches<P: AsRef<str>>(
-    state: &State,
+    runs: &std::sync::atomic::AtomicU64,
     loaded: &Loaded,
     slot: &Slot,
     query: &str,
@@ -339,7 +358,7 @@ pub(crate) fn score_rerank_batches<P: AsRef<str>>(
             .checked_add(pair_tokens(&slot.session.pair_tokens(pairs.len())?, pairs.len())?)
             .ok_or_else(|| Failure::new(TURBO_E_INTERNAL, 0, "rerank token total overflows".to_string()))?;
         check_before_exec(deadline, &loaded.metrics)?;
-        state.stream.runs.fetch_add(1, Ordering::Relaxed);
+        runs.fetch_add(1, Ordering::Relaxed);
         let output = slot.run(pairs.len())?;
         let (dim, dtype, bytes) = read_output(&output, pairs.len())?;
         drop(output);
@@ -363,7 +382,7 @@ pub(crate) fn score_rerank_batches<P: AsRef<str>>(
 }
 
 /// The sum of one write's per-pair counts, which must be one per pair.
-fn pair_tokens(counts: &[u64], pairs_len: usize) -> Result<u64> {
+pub(crate) fn pair_tokens(counts: &[u64], pairs_len: usize) -> Result<u64> {
     if counts.len() != pairs_len {
         return Err(Failure::new(
             TURBO_E_INTERNAL,

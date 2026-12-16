@@ -14,8 +14,8 @@
 //!   `AnalyzeStream` claims the lane lists cannot, and give
 //!   `MAX_INTERACTIVE_BURST` with its value in server/src/priority.rs;
 //! - `ModelInfer` forwards its plain header read to every session
-//!   acquisition, and `check_rpc_headers` defaults to the lane its caller
-//!   passes;
+//!   acquisition, which its `held_session` helper makes for it, and
+//!   `check_rpc_headers` defaults to the lane its caller passes;
 //! - the one other place `ModelInfer` may hand its read is the model's
 //!   request batcher, which queues a call with no header with the bulk
 //!   ones, and docs/grpc.md then says so next to "does not queue".
@@ -46,6 +46,10 @@ const GRPC_PHRASES: [&str; 3] =
 /// hand its plain read to: the model's request batcher (docs/grpc.md,
 /// Request batching).
 const BATCH_JOIN: &str = "crate::batching::admits(&loaded, &req,";
+
+/// The forwarding call to `held_session` as it stands in `model_infer`,
+/// first argument and all, like [`BATCH_JOIN`] names its leading arguments.
+const HELD_SESSION_FORWARD: &str = "held_session(&loaded,";
 
 /// How server/src/batching.rs must turn that read into a lane, with the
 /// whitespace taken out: interactive only when the header said so, so a
@@ -244,33 +248,87 @@ fn standalone<'a>(text: &'a str, word: &'a str) -> impl Iterator<Item = usize> +
     })
 }
 
+fn next_compact(text: &str, from: usize, n: usize) -> String {
+    text[from..].chars().filter(|c| !c.is_whitespace()).take(n).collect()
+}
+
+fn has_bare_take(body: &str) -> bool {
+    standalone(body, "take").any(|i| next_compact(body, i, 6) == "take()")
+}
+
+/// Validates `fn held_session`: one definition in the file, an
+/// `Option<Priority>` parameter forwarded unmodified to every session
+/// acquisition, no bare `.take()`, and no method calls on the lane
+/// parameter other than `.is_none()` / `.is_some()`.
+fn valid_held_session(text: &str) -> bool {
+    if text.matches("fn held_session(").count() != 1 {
+        return false;
+    }
+    let Some((params, held)) = helper_parts(text, "held_session") else { return false };
+    let Some(var) = params.split(',').find_map(|p| {
+        let (name, ty) = p.split_once(':')?;
+        ty.contains("Option<Priority>").then(|| name.trim().to_owned())
+    }) else {
+        return false;
+    };
+    let forward = format!("take_or_acquire_async({var},");
+    let calls: Vec<usize> = ACQUIRE.iter().flat_map(|a| standalone(held, a)).collect();
+    !calls.is_empty()
+        && !has_bare_take(held)
+        && standalone(held, "held_session").next().is_none()
+        && calls.into_iter().all(|i| next_compact(held, i, forward.len()) == forward)
+        && standalone(held, &var).all(|u| {
+            let before = held[..u].trim_end();
+            let tail = held[u + var.len()..].trim_start();
+            let presence_check = (tail.starts_with(".is_none()") || tail.starts_with(".is_some()"))
+                && !tail[10..].trim_start().starts_with('.');
+            (before.ends_with("take_or_acquire_async(") && tail.starts_with(',')) || presence_check
+        })
+}
+
 /// The one shape a no-default read may take: `let v = Priority::from_metadata(req.metadata())?;`,
-/// then every session acquisition anywhere in the handler's body (brace
-/// matched) is `take_or_acquire_async(v, ..)`, there is no bare `.take()`,
-/// and `v` is used nowhere else but as the last argument of [`BATCH_JOIN`].
-/// Anything that could give a call a lane, or
-/// skip the queue it asked for, on some path (`.or(..)`, a rebinding, an
+/// then every session acquisition or `held_session` call anywhere in the
+/// handler's body (brace matched) forwards the plain read `v`, there is no
+/// bare `.take()` in either body, and `v` is used nowhere else but as the
+/// last argument of [`BATCH_JOIN`]. Anything that could give a call a lane,
+/// or skip the queue it asked for, on some path (`.or(..)`, a rebinding, an
 /// assignment, a method call on `v`, a second acquisition with a fixed lane)
 /// is not this shape.
 fn plain_opt_in_read(text: &str, pos: usize) -> bool {
     let (Some((var, value, end)), Some((_, at, body))) = (let_statement(text, pos), fn_parts(text, pos)) else {
         return false;
     };
-    if value != "Priority::from_metadata(req.metadata())?" {
+    if value != "Priority::from_metadata(req.metadata())?" || has_bare_take(body) {
         return false;
     }
     let after = &text[end + 1..at + body.len()];
-    let forward = format!("take_or_acquire_async({var},");
-    let next = |i: usize, n: usize| -> String { body[i..].chars().filter(|c| !c.is_whitespace()).take(n).collect() };
-    let calls: Vec<usize> = ACQUIRE.iter().flat_map(|a| standalone(body, a)).collect();
-    let bare_take = standalone(body, "take").any(|i| next(i, 6) == "take()");
-    !calls.is_empty()
-        && !bare_take
-        && calls.into_iter().all(|i| next(i, forward.len()) == forward)
-        && standalone(after, &var).all(|u| {
-            let before = after[..u].trim_end();
-            before.ends_with("take_or_acquire_async(") || before.ends_with(BATCH_JOIN)
-        })
+    let valid_uses = standalone(after, &var).all(|u| {
+        let before = after[..u].trim_end();
+        let tail = after[u + var.len()..].trim_start();
+        (before.ends_with("take_or_acquire_async(") && tail.starts_with(','))
+            || (before.ends_with(BATCH_JOIN) && tail.starts_with(')'))
+            || (before.ends_with(HELD_SESSION_FORWARD) && tail.starts_with(','))
+    });
+    if !valid_uses {
+        return false;
+    }
+    let outer_forward = format!("take_or_acquire_async({var},");
+    let held_forward = format!("held_session(&loaded,{var},");
+    let outer_acquires: Vec<usize> = ACQUIRE.iter().flat_map(|a| standalone(body, a)).collect();
+    let held_calls: Vec<usize> = standalone(body, "held_session").collect();
+    (!outer_acquires.is_empty() || !held_calls.is_empty())
+        && outer_acquires.into_iter().all(|i| next_compact(body, i, outer_forward.len()) == outer_forward)
+        && held_calls.iter().all(|&i| next_compact(body, i, held_forward.len()) == held_forward)
+        && (held_calls.is_empty() || valid_held_session(text))
+}
+
+/// `fn name`'s parameter list and body in `text`, when the file defines it.
+fn helper_parts<'t>(text: &'t str, name: &str) -> Option<(&'t str, &'t str)> {
+    let at = text.find(&format!("fn {name}("))?;
+    let paren = at + text[at..].find('(')?;
+    let params_end = paren + text[paren..].find(')')?;
+    let open = params_end + text[params_end..].find('{')?;
+    Some((&text[paren + 1..params_end], rest_of_block(text, open + 1)))
 }
 
 /// Reads the handlers out of `files` (path, text). An error for no source,

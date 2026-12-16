@@ -3,6 +3,8 @@
 //! 1-tensor weight tamper refusal, and `TURBO_E_UNSUPPORTED_OPTION` when a
 //! package lacks an artifact for the requested backend.
 
+#![cfg(feature = "full")]
+
 mod common;
 #[path = "gliner_progressive/fixture.rs"]
 mod gliner;

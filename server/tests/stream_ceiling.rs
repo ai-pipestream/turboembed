@@ -2,6 +2,8 @@
 //! read to its end, and one frame more is refused RESOURCE_EXHAUSTED, with
 //! the server holding a frame at a time, not the stream.
 
+#![cfg(feature = "full")]
+
 use prost::Message;
 use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, DEFAULT_MAX_STREAM_BYTES, FRAME_BYTES};
 use turbo_kserve::proto::result::AnalyzeStreamResponse;

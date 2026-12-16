@@ -262,6 +262,8 @@ public final class TurboLibrary {
     public static final int TURBO_RERANK_OPTIONS_SIZE = 16;
     /** {@code sizeof(turbo_model_info)}. */
     public static final int TURBO_MODEL_INFO_SIZE = 772;
+    /** {@code sizeof(turbo_session_info)} through {@code reserved}: what {@code struct_size} 24 names. */
+    public static final int TURBO_SESSION_INFO_SIZE = 24;
     /** {@code TURBO_DTYPE_I8}: an embed result's int8 codes. */
     public static final int TURBO_DTYPE_I8 = 6;
     /** {@code TURBO_DTYPE_U8}: an embed result's packed sign bits. */
@@ -317,6 +319,9 @@ public final class TurboLibrary {
     /** {@code void turbo_session_release(turbo_session *)} */
     public static final MethodHandle TURBO_SESSION_RELEASE = downcall("turbo_session_release",
             FunctionDescriptor.ofVoid(ValueLayout.ADDRESS));
+    /** {@code int32_t turbo_session_get_info(turbo_session *, turbo_session_info *, turbo_error *)} */
+    public static final MethodHandle TURBO_SESSION_GET_INFO = downcall("turbo_session_get_info",
+            FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
     /** {@code int32_t turbo_embed_write_text(turbo_session *, const turbo_text *, uint32_t, const turbo_embed_options *, turbo_error *)} */
     public static final MethodHandle TURBO_EMBED_WRITE_TEXT = downcall("turbo_embed_write_text",
             FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS,

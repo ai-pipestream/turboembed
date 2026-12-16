@@ -6,13 +6,17 @@
 //! nothing else of them. Not measured, withheld, failed and measured
 //! clean are four different answers, and a zero is always a measured zero.
 
+#![cfg(feature = "full")]
+
 #[path = "search_quality/fixture.rs"]
 mod fixture;
 
 use fixture::*;
 use prost::Message;
-use turbo_analysis::{Analyzer, Document, Error, Key, Layer, ProjectView, Provenance, ViewId};
-use turbo_analysis_layers::{Sentences, TextQuality, Tokens};
+use turbo_analysis::{
+    Analyzer, CodePointOffset, Document, Error, Key, Layer, OffsetTable, ProjectView, Provenance, Utf16Offset, ViewId,
+};
+use turbo_analysis_layers::{Sentences, SpanQuality, TextQuality, Tokens};
 use turbo_kserve::offsets::OffsetMode;
 use turbo_kserve::proto::result::{SearchDocumentProjection, SearchQualityViewRole};
 use turbo_kserve::results::disclosure::Disclosure;
@@ -41,8 +45,8 @@ fn an_authorized_answer_gives_both_views_each_under_its_own_label() {
         let digest = doc.text_digest(ViewId(id as u16)).as_bytes().to_vec();
         assert_eq!(v.text_sha256, digest, "view {id} is linked to the text it measured");
         assert_eq!(v.text_sha256, listed.iter().find(|l| l.view_id == id).unwrap().text_sha256);
-        assert_eq!(v.measurements.len(), 3, "{:?}", v.measurements);
-        for (m, layer) in v.measurements.iter().zip([Noise::ID, Artifacts::ID, TextQuality::ID]) {
+        assert_eq!(v.measurements.len(), 4, "{:?}", v.measurements);
+        for (m, layer) in v.measurements.iter().zip([Noise::ID, Artifacts::ID, TextQuality::ID, SpanQuality::ID]) {
             assert_eq!((m.state, instance(m)), (ASSESSED, Some(instance_name)), "view {id}: {m:?}");
             assert_eq!(m.lineage_views, [id], "view {id} {layer}: measured on its own view alone");
             let prov = m.provenance.as_ref().unwrap();
@@ -87,10 +91,13 @@ fn the_target_view_never_relabels_a_measurement() {
     let doc = analyzed(OTHER, Measure::Source);
     let p = projected(&doc, &Disclosure::FULL);
     assert_eq!((p.target_view, views(&p).len()), (1, 2));
-    for kind in [NOISE, ARTIFACTS, TEXT_QUALITY] {
+    for kind in KINDS {
         let m = one(&p, 1, kind);
         assert_eq!((m.state, instance(m)), (UNASSESSED, None), "{m:?}");
-        assert!(m.worst_noise_score.is_none() && m.artifact_count.is_none() && m.metrics.is_none(), "{m:?}");
+        assert!(
+            m.worst_noise_score.is_none() && m.artifact_count.is_none() && m.metrics.is_none() && m.spans.is_empty(),
+            "{m:?}"
+        );
         assert_eq!(one(&p, 0, kind).state, ASSESSED);
     }
     assert_eq!(figures(&p, 0).0, (Some(0.5), Some(45)));
@@ -109,9 +116,10 @@ fn a_rewritten_only_answer_withholds_the_original_and_keeps_the_rewrite() {
         assert!(!holds(&p, OTHER), "{path}");
         let original = view(&p, 0);
         assert_eq!(original.role, ORIGINAL, "{path}");
-        assert!(original.text_sha256.is_empty(), "{path}: the source's digest left");
-        assert_eq!(original.measurements.len(), 3, "{path}");
-        for (m, layer) in original.measurements.iter().zip([Noise::ID, Artifacts::ID, TextQuality::ID]) {
+        assert!(original.text_sha256.is_empty() && original.text_len == 0, "{path}: the source's digest left");
+        assert_eq!(original.measurements.len(), 4, "{path}");
+        for (m, layer) in original.measurements.iter().zip([Noise::ID, Artifacts::ID, TextQuality::ID, SpanQuality::ID])
+        {
             assert_eq!(m.state, WITHHELD, "{path}: {m:?}");
             // Named, and nothing else of it: no figure, error, lineage,
             // annotator, dependency or digest.
@@ -275,18 +283,44 @@ fn named_instances_and_several_rewrite_views_are_each_listed_once_in_every_offse
         [(ORIGINAL, 0, ""), (REWRITTEN_ROLE, 1, "redacted"), (REWRITTEN_ROLE, 2, "masked")]
     );
     for (id, name) in [(0, ""), (1, RW), (2, MK)] {
-        for kind in [NOISE, ARTIFACTS, TEXT_QUALITY] {
+        for kind in KINDS {
             let m = one(&utf8, id, kind);
             assert_eq!((m.state, instance(m), m.lineage_views.as_slice()), (ASSESSED, Some(name), &[id][..]));
         }
     }
     assert_ne!(figures(&utf8, 1), figures(&utf8, 2), "two rewrites of one source are two measurements");
-    // The figures are of whole views, so they are the same in every
-    // offset unit, on either rewrite view, and through a round trip.
+    assert_ne!(span_rows(&utf8, 1), span_rows(&utf8, 2));
+    // Changing the target view never changes any view's quality summary in the
+    // same offset unit, and across offset units whole-view figures match while
+    // span-quality offsets convert in each measured view's own OffsetTable.
     for mode in [OffsetMode::Utf8, OffsetMode::Utf16, OffsetMode::CodePoint] {
+        let on_source =
+            document_to_search_projection_bound("d", &doc, ViewId::SOURCE, mode, None, &[], &Disclosure::FULL).unwrap();
         for target in [ViewId::SOURCE, REWRITE, ViewId(2)] {
             let p = document_to_search_projection_bound("d", &doc, target, mode, None, &[], &Disclosure::FULL).unwrap();
-            assert_eq!(views(&p), views(&utf8), "{mode:?} on view {}", target.0);
+            assert_eq!(views(&p), views(&on_source), "{mode:?} target {}", target.0);
+            let norm = |s: &[turbo_kserve::proto::result::SearchViewQuality]| {
+                s.iter().map(whole_view_summary).collect::<Vec<_>>()
+            };
+            assert_eq!(norm(views(&p)), norm(views(&utf8)), "{mode:?} on view {}", target.0);
+            for v in views(&p) {
+                let vtext = doc.text(ViewId(v.view_id as u16));
+                let table = OffsetTable::build(vtext);
+                for (row, urow) in span_rows(&p, v.view_id).iter().zip(span_rows(&utf8, v.view_id)) {
+                    let (s, e) = match mode {
+                        OffsetMode::Utf8 => (row.span_start, row.span_end),
+                        OffsetMode::Utf16 => (
+                            table.from_utf16(vtext, Utf16Offset(row.span_start)).unwrap(),
+                            table.from_utf16(vtext, Utf16Offset(row.span_end)).unwrap(),
+                        ),
+                        OffsetMode::CodePoint => (
+                            table.from_code_point(vtext, CodePointOffset(row.span_start)).unwrap(),
+                            table.from_code_point(vtext, CodePointOffset(row.span_end)).unwrap(),
+                        ),
+                    };
+                    assert_eq!((s, e), (urow.span_start, urow.span_end));
+                }
+            }
             let wire = SearchDocumentProjection::decode(p.encode_to_vec().as_slice()).unwrap();
             assert_eq!(round_trip_search_projection(&wire).unwrap(), p, "{mode:?}");
         }

@@ -1,6 +1,6 @@
 use super::*;
 use crate::dec::Dec;
-use crate::engine::{Build, Entry, Item, glued_if, glued_word, node, node_if, word};
+use crate::engine::{Build, Entry, Item, exact, glued_if, glued_word, node, node_if, word};
 use crate::lang::en::rules as en;
 use crate::value::{Num, NumKind, Value, flag};
 const fn e(word: &'static str, value: i64) -> Entry {
@@ -199,6 +199,10 @@ pub(super) const RULES: &[Rule] = &[
     r("it_num_sum", &[node(NUM), word("e"), node(NUM)], sum),
     r("it_num_scale_sum", &[node_if(NUM, large), node(NUM)], sum),
     r("it_num_scale", &[node(NUM), node(SCALE)], en::b_word_scale),
+    r("it_num_suffix_k", &[node(NUMERAL), word("k")], |v, _| en::suffix(v, 3)),
+    r("it_num_suffix_m", &[node(NUMERAL), exact("M")], |v, _| en::suffix(v, 6)),
+    r("it_num_suffix_g", &[node(NUMERAL), exact("G")], en::billions),
+    r("it_num_suffix_t", &[node(NUMERAL), exact("T")], |v, ctx| en::trillions(v, ctx, "metriche")),
     r("it_num_thousand", &[word("mille")], |_, _| {
         Some(Value::Num(Num { value: Dec::from_i64(1000), kind: NumKind::Integer, grain: 3, flags: flag::SPELLED }))
     }),

@@ -30,10 +30,14 @@ the backend table, on the device `EncoderOptions` names: cpu, cuda,
 levelzero or metal. One run a window, and only the rows the heads read
 come back: a one-token range at each `<<ENT>>` marker and each word's first
 subword, through the range write, unnormalized, as SaT reads its tokens. On
-CUDA, Level Zero and Metal the recurrent word-level BiLSTM runs on that GPU
-(`turbo::device::lstm`, `Model::lstm_device`), while linear projections,
-span scoring, packing and decoding stay on the host; the longest sequence is
-the session's, and `Model::execution` names where the encoder ran.
+CUDA the projection, prompt MLP, word-level BiLSTM, boundary MLPs, factored
+span scoring and threshold candidate compaction run on that GPU
+(`turbo::device::gliner`, `Model::heads_device`), leaving only packing and
+greedy interval resolution on the host. On Level Zero and Metal the recurrent
+word-level BiLSTM runs on that GPU (`turbo::device::lstm`,
+`Model::lstm_device`), while linear projections, span scoring, packing and
+decoding stay on the host; the longest sequence is the session's, and
+`Model::execution` names where the encoder ran.
 `analysis/gliner/tests/device.rs` holds a device to the CPU encoder on
 `testdata/tiny-deberta-bundle` (every logit within 1e-4, and 1e-3 of its
 input's largest, the packed ids and decoded entities the same): on the Arc
@@ -173,10 +177,28 @@ shared, loaded machine, not a quiet one.
 | 384, 4 (395) | 171.4 / 245.8 / 287.8 / 793.3 | 49.0 / 86.1 / 108.0 / 356.6 | 127.2 / 176.9 / 200.2 / 819.2 | 4.6 / 5.0 / 5.2 / 6.7 |
 | 384, 32 (451) | 197.8 / 229.4 / 240.0 / 340.9 | 61.0 / 80.2 / 83.4 / 123.8 | 130.7 / 160.2 / 158.8 / 209.1 | 4.9 / 5.2 / 5.4 / 6.5 |
 
-From 128 words up, the encoder is a small part of a call on both devices
-(on the B70, 6.0 to 55.1 ms of 82 to 230 ms at p50), and on the 4080 at
-every shape (1.7 to 5.2 ms of 22 to 177 ms): there the heads on the host
-bound it.
+From 128 words up, when the heads ran on the host, the encoder was a small
+part of a call on both devices (on the B70, 6.0 to 55.1 ms of 82 to 230 ms
+at p50, and on the 4080 1.7 to 5.2 ms of 22 to 177 ms). Moving GLiNER's
+projections, BiLSTM, boundary MLPs and factored span scoring onto CUDA
+(`turbo::device::gliner`, `docs/receipts/device-heads-2924/README.md`) brings
+every shape on the RTX 4080 SUPER back to encoder-bounded execution (50
+timed runs, min / p50 / mean / p99 ms):
+
+| Words, labels (tokens) | cuda call (device heads) | cuda encoder |
+| --- | ---: | ---: |
+| 64, 4 (75) | 2.9 / 3.0 / 3.0 / 3.8 | 1.6 / 1.6 / 1.7 / 1.9 |
+| 64, 32 (131) | 3.6 / 3.8 / 3.8 / 4.8 | 2.2 / 2.3 / 2.4 / 2.7 |
+| 128, 4 (139) | 3.8 / 3.9 / 4.0 / 4.3 | 2.3 / 2.4 / 2.4 / 2.9 |
+| 128, 32 (195) | 4.4 / 4.6 / 4.7 / 6.4 | 2.7 / 2.8 / 2.8 / 3.2 |
+| 384, 4 (395) | 7.1 / 7.3 / 7.4 / 8.6 | 4.5 / 4.5 / 4.6 / 5.4 |
+| 384, 32 (451) | 8.1 / 8.4 / 8.5 / 9.4 | 4.8 / 5.0 / 5.0 / 5.7 |
+
+On `real_checkpoint_short_documents_timing` (64 short documents, 20 timed
+batches, using device-side threshold compaction in `annotate_batch`), the
+RTX 4080 SUPER reaches 519.9 docs/s at 1 row/run (p50 123.2 ms) and 955.8
+docs/s at 8 rows/run (p50 66.9 ms), with largest logit difference 9.5e-5
+against the CPU package at both `model` and `exact`.
 
 Apple M2 (metal), at the head of the Metal DeBERTa-v2 change, the same
 command with `TURBO_TEST_DEVICE=metal`, `TURBO_TEST_REQUIRE_METAL=1` and
@@ -417,15 +439,18 @@ refuse any listed non-CPU device with `TURBO_E_UNSUPPORTED_OPTION`.
 | Backend | Encoder precision | DeBERTa-v3 encoder | GLiNER BiLSTM | Heads and decoding |
 |---|---|---|---|---|
 | `cpu` | F32 | Host CPU | Host CPU | Host CPU |
-| `cuda` | F32 | CUDA GPU | CUDA GPU | Host CPU |
+| `cuda` | F32 | CUDA GPU | CUDA GPU | CUDA GPU (heads and threshold filter; interval decode on host) |
 | `levelzero` | F32 | Intel GPU (Level Zero) | Intel GPU (Level Zero) | Host CPU |
 | `metal` | F32 | Apple GPU (Metal) | Apple GPU (Metal) | Host CPU |
 | `hailo` | I8 HEF | Hailo-10H (sealed HEF in `encoder-bundle/`) | Host CPU | Host CPU |
 | `npu` | Unsupported | Refused (`TURBO_E_UNSUPPORTED_OPTION`) | Not loaded | Not loaded |
 
-The BiLSTM column is GLiNER's word-level layer. GLiNER2's count layer and
-its heads stay on the host, and a GLiNER2 run is one row. An `npu` request
-is refused at load, so its BiLSTM and heads do not run.
+The BiLSTM column is GLiNER's word-level layer. On `cuda`, GLiNER2's
+`count_lstm_v2` recurrent query generator and span heads also run on the
+CUDA GPU (`execution.parts` reports `cuda:N` for `encoder`, `recurrent` and
+`heads`), while on `levelzero`, `metal` and `hailo` GLiNER2's count layer
+and heads stay on the host; a GLiNER2 run is one row. An `npu` request is
+refused at load, so its BiLSTM and heads do not run.
 
 #### Serving examples
 
@@ -527,10 +552,11 @@ a run, not the model's limit:
   count no higher than the sessions already open, leaves those sessions
   open. `--model` refuses 0 before load. A `turbo:gliner` or
   `turbo:zero-shot-relations` step takes an idle session for its encoder
-  run and gives it back, so that many steps encode at the same time. A
-  step that finds every session taken waits for one; it is not refused.
-  Each session holds its own device memory for `max_batch` rows of
-  `max_seq` tokens.
+  run and gives it back, so that many steps encode at the same time when
+  the backend runs those sessions together. A backend that locks the
+  model for a run still runs one of them at a time. A step that finds
+  every session taken waits for one; it is not refused. Each session
+  holds its own device memory for `max_batch` rows of `max_seq` tokens.
 - `max_batch` is the rows a GLiNER session takes in one run. The windows
   of a long document go through the encoder that many at a time, and the
   heads read each window's rows apart, so a window's entities do not
@@ -539,19 +565,25 @@ a run, not the model's limit:
   row, so a GLiNER2 package refuses a `max_batch` over 1 with
   `TURBO_E_UNSUPPORTED_OPTION`.
 - Across documents, `max_batch` counts windows, not documents. When
-  `GlinerAnnotator::annotate_batch` is handed several documents, it lays their windows out one document after another and cuts them into
-  runs of `max_batch`, so eight documents of one window each are one run
-  of eight rows, as the eight windows of one long document are, and each
-  document's entities are decoded from its own windows. A document that
-  does not pack (tokens of another view, a sentence over a limit) keeps
-  its own error and takes no rows. A run of several documents' windows
-  that fails is run again a document at a time, so its failure falls on
-  the document that causes it. The analyzer hands a step every document
-  of `Analyzer::run` at once, so a library caller that analyzes a slice
-  of documents gets these runs. The server's `turbo:gliner` step is
-  reached only through the progressive call, which analyzes one document
-  a call, so in the server `max_batch` fills a run from that document's
-  windows alone.
+  `GlinerAnnotator::annotate_batch` is handed several documents, it
+  packs enough documents to fill a run of `max_batch` windows, scores
+  that run, and decodes and drops each document's windows as soon as
+  they are scored, so eight documents of one window each are one run of
+  eight rows, as the eight windows of one long document are. A document
+  that does not pack (tokens of another view, a sentence over a limit)
+  keeps its own error and takes no rows. A run of several documents'
+  windows that fails is recorded on `batch_run_telemetry` and run again
+  a document at a time so a document-specific failure falls on the
+  document that causes it. The retries stop, and every unfinished
+  document takes the error, only when the session became poisoned
+  during the call or the first two documents retried both fail with the
+  run's own error; one bad document whose error repeats on its own
+  retry leaves the others whole. The analyzer hands a step
+  every document of `Analyzer::run` at once, so a library caller that
+  analyzes a slice of documents gets these runs. The server's
+  `turbo:gliner` step is reached only through the progressive call,
+  which analyzes one document a call, so in the server `max_batch` fills
+  a run from that document's windows alone.
 - `max_seq` at or below the sequence the model reports is the sessions'
   longest sequence: the windows are packed to it, and it is the
   `context_limit` that `Capabilities` reports. 0 is that reported

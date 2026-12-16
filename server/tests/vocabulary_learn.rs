@@ -3,6 +3,8 @@
 //! documents giving the same artifact, and a seed dictionary's headwords
 //! kept.
 
+#![cfg(feature = "full")]
+
 mod vocab;
 
 use tonic::Code;

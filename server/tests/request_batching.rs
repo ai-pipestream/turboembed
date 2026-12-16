@@ -3,7 +3,11 @@
 //! call's deadline and its priority lane win over the batching window; a
 //! full queue refuses at once; and with no delay nothing changes.
 
+#[path = "request_batching/coded.rs"]
+mod coded;
 mod common;
+#[path = "request_batching/rerank_tokens.rs"]
+mod rerank_tokens;
 #[path = "request_batching/support.rs"]
 mod support;
 
@@ -179,15 +183,20 @@ async fn a_deadline_shorter_than_the_window_runs_at_once() {
     let took = started.elapsed();
     assert!(pressed.is_ok(), "answered inside its deadline, not held for the window: {pressed:?}");
     assert!(took < window, "pressed call waited for the window: {took:?}");
-    let pressed_wait = model_metric(&s, "turbo_kserve_model_queue_wait_seconds_sum", ",priority=\"bulk\"");
-    assert!(pressed_wait < deadline.as_secs_f64(), "pressed call spent its deadline in the queue: {pressed_wait}");
+    let bulk = ",priority=\"bulk\"";
+    assert_eq!(model_metric(&s, "turbo_kserve_model_queue_wait_seconds_count", bulk), 1.0, "its wait is counted");
+    // Any call answered inside its deadline waited less than the deadline,
+    // so the server-side bound is half of it: a batcher that holds the
+    // call until just before its deadline still answers it, and fails here.
+    let pressed_wait = model_metric(&s, "turbo_kserve_model_queue_wait_seconds_sum", bulk);
+    assert!(pressed_wait < (deadline / 2).as_secs_f64(), "pressed call did not run at once: {pressed_wait}");
 
     let started = Instant::now();
     let patient = call(k.clone(), embed("patient", &["no hurry"], &[]), None, None).await;
     let took = started.elapsed();
     assert!(patient.is_ok(), "{patient:?}");
     assert!(took >= window, "a lone call waits its window for company: {took:?}");
-    let waited = model_metric(&s, "turbo_kserve_model_queue_wait_seconds_sum", ",priority=\"bulk\"") - pressed_wait;
+    let waited = model_metric(&s, "turbo_kserve_model_queue_wait_seconds_sum", bulk) - pressed_wait;
     assert!(waited >= window.as_secs_f64(), "the window is queue wait: {waited}");
     let device = model_metric(&s, "turbo_kserve_model_device_seconds_sum", "");
     assert!(device < window.as_secs_f64(), "and not device time: {device}");
@@ -378,8 +387,9 @@ async fn with_no_delay_every_call_runs_as_it_always_has() {
     }
 }
 
-/// Token rows and a call with its own int8 ranges run alone even on a
-/// batching model: they take a session directly, with no window.
+/// Token rows and a single-output `QUANTIZE_INT8` call carrying its own
+/// `int8_ranges` table run alone even on a batching model: they take a
+/// session directly, with no window.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn calls_that_cannot_join_run_unbatched() {
     let s = serve_model(&tiny(), 1, 0, vec![batching(Duration::from_secs(5))]).await;
@@ -397,6 +407,14 @@ async fn calls_that_cannot_join_run_unbatched() {
     let out = k.model_infer(tokens).await.unwrap().into_inner();
     assert_eq!(out.outputs[0].shape[0], 1);
     assert!(started.elapsed() < Duration::from_secs(4), "token rows wait for no window");
+    let dim = out.outputs[0].shape[1] as usize;
+    let mut ranges = vec![-1.0f32; dim];
+    ranges.resize(2 * dim, 1.0f32);
+    let int8 = with_ranges(embed("int8", &["one"], &[("quantization", string("QUANTIZE_INT8"))]), &ranges, false);
+    let started = Instant::now();
+    let out = k.model_infer(int8).await.unwrap().into_inner();
+    assert_eq!((out.outputs[0].datatype.as_str(), out.outputs[0].shape[0]), ("INT8", 1));
+    assert!(started.elapsed() < Duration::from_secs(4), "a QUANTIZE_INT8 call waits for no window");
     assert_eq!(s.batching_queued_rows(NAME).unwrap(), 0);
     assert!(!s.metrics().contains("turbo_kserve_model_batch_requests"));
     s.stop().await;

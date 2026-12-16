@@ -1,4 +1,7 @@
 //! Real-graph regressions for the shared heatmap adapter (#1220).
+
+#![cfg(feature = "full")]
+
 #[path = "inspect_safety/common.rs"]
 #[allow(dead_code)]
 mod common;

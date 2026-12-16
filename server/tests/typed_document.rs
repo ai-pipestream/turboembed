@@ -3,6 +3,8 @@
 //! `CodePoint` offset modes, discontinuous spans, multi-source entity voting,
 //! derived views, and malformed wire refusals.
 
+#![cfg(feature = "full")]
+
 mod common;
 #[path = "typed_document/fixture.rs"]
 mod fixture;

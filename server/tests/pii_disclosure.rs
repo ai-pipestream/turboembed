@@ -4,6 +4,8 @@
 //! policy both. The default is findings only: kinds, confidences and
 //! spans, with every value withheld and no text or graph bytes.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::sync::{Arc, Mutex};

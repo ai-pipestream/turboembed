@@ -4,6 +4,8 @@
 //! listing answered no heads, so a bundle served without its head steps
 //! and its requests were refused for a head it does provide.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use common::*;

@@ -2,6 +2,8 @@
 //! what was asked of the document, never over its text, so the same
 //! operation key reused under another configuration is detectable.
 
+#![cfg(feature = "full")]
+
 use turbo_analysis::{Document, Key, ModelRef, PROCESSING_CONFIG_DIGEST_RULE, Provenance, Span, Spans, ViewId};
 use turbo_analysis_layers::{Pii, Sentences};
 use turbo_kserve::offsets::OffsetMode;

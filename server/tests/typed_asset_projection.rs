@@ -1,4 +1,7 @@
 //! Asset payloads keep presence, containment and metadata through text deletion.
+
+#![cfg(feature = "full")]
+
 mod common;
 use turbo_analysis::{Document, Key, Provenance, Span, View, ViewBuilder, ViewId, export::export};
 use turbo_kserve::{

@@ -51,6 +51,7 @@ pub(crate) fn infer_qa(
     req: ModelInferRequest,
     held: crate::priority::Held,
     deadline: &Deadline,
+    parent_span: Option<&crate::otel::SpanParent>,
 ) -> Result<ModelInferResponse> {
     const ALL_OUTPUTS: [&str; 3] = ["spans", "scores", "probabilities"];
     let mut requested = Vec::new();
@@ -73,37 +74,8 @@ pub(crate) fn infer_qa(
 
     let (question, context) = qa_inputs(&req)?;
     let decode_opts = qa_options(&req.parameters)?;
-    let qa = loaded.qa.as_ref().expect("TASK_EXTRACTIVE_QA loaded state has QaModel");
-    let map_err = |e: turbo::status::Error| Failure::new(e.code, e.field, e.message);
-
     let _docs = loaded.metrics.track_docs(1, Some(loaded.device_label));
-    crate::priority::check_before_exec(deadline, &loaded.metrics)?;
-    let slot = held.slot();
-    let mut cfg = qa.config.clone();
-    cfg.max_seq = slot.info.max_seq;
-    let windows = turbo::qa::windows(&qa.tokenizer, qa.family, &cfg, question, context).map_err(map_err)?;
-    if windows.is_empty() {
-        return Err(bad("extractive QA produced no windows"));
-    }
-
-    let mut win_logits = Vec::with_capacity(windows.len());
-    let mut last_info = None;
-    let fill = qa.tokenizer.fill_id();
-    for chunk in windows.chunks(slot.info.max_batch as usize) {
-        crate::priority::check_before_exec(deadline, &loaded.metrics)?;
-        let (batch_logits, info) = unsafe {
-            turbo::qa::run_window_batch_observed(slot.session.as_ptr(), fill, &qa.head, chunk, |elapsed, ok| {
-                slot.series.ran(chunk.len(), elapsed, ok);
-            })
-        }
-        .map_err(map_err)?;
-        win_logits.extend(batch_logits);
-        last_info = Some(info);
-    }
-    drop(held);
-    deadline.check_alive()?;
-
-    let decoded = turbo::qa::decode(context, &win_logits, decode_opts).map_err(map_err)?;
+    let (decoded, last_info, enc) = answer_traced(loaded, held, question, context, decode_opts, deadline, parent_span)?;
     let (answers, abstained, null_score, null_probability) = match decoded {
         turbo::qa::Answer::None { null_score } => (Vec::new(), true, null_score, 1.0),
         turbo::qa::Answer::Spans { answers, null_score, null_probability } => {
@@ -163,7 +135,7 @@ pub(crate) fn infer_qa(
         }
     }
 
-    let mut params = result_parameters(&last_info.expect("at least one window"));
+    let mut params = result_parameters(&last_info);
     params.insert(
         "abstained".to_string(),
         InferParameter { parameter_choice: Some(ParameterChoice::BoolParam(abstained)) },
@@ -177,14 +149,86 @@ pub(crate) fn infer_qa(
         InferParameter { parameter_choice: Some(ParameterChoice::DoubleParam(null_probability)) },
     );
 
-    Ok(ModelInferResponse {
+    let response = Ok(ModelInferResponse {
         model_name: served.name.clone(),
         model_version: loaded.revision.clone(),
         id: req.id,
         parameters: params,
         outputs: out_tensors,
         raw_output_contents: raw_outputs,
-    })
+    });
+    drop(enc);
+    response
+}
+
+/// Answers `question` over `context` on `held`'s session: the context cut
+/// into the model's windows, each batch of windows run, the logits
+/// decoded under `opts`. What `ModelInfer` answers and the
+/// `turbo:extractive-qa` step writes (#3523), with the last run's result
+/// info.
+pub(crate) fn answer(
+    loaded: &Loaded,
+    held: crate::priority::Held,
+    question: &str,
+    context: &str,
+    opts: turbo::qa::DecodeOptions,
+    deadline: &Deadline,
+) -> Result<(turbo::qa::Answer, turbo::turbo_result_info)> {
+    answer_traced(loaded, held, question, context, opts, deadline, None).map(|(decoded, info, _)| (decoded, info))
+}
+
+/// [`answer`] under `parent_span`: tokenization and device execution each
+/// get a child span, and the `result_encoding` span opened before the
+/// decode is returned, so the caller's own encoding stays inside it.
+fn answer_traced(
+    loaded: &Loaded,
+    held: crate::priority::Held,
+    question: &str,
+    context: &str,
+    opts: turbo::qa::DecodeOptions,
+    deadline: &Deadline,
+    parent_span: Option<&crate::otel::SpanParent>,
+) -> Result<(turbo::qa::Answer, turbo::turbo_result_info, Option<crate::otel::ActiveSpan>)> {
+    let qa = loaded.qa.as_ref().ok_or_else(|| bad("the model is not a TASK_EXTRACTIVE_QA bundle"))?;
+    let map_err = |e: turbo::status::Error| Failure::new(e.code, e.field, e.message);
+    crate::priority::check_before_exec(deadline, &loaded.metrics)?;
+    let slot = held.slot();
+    let mut cfg = qa.config.clone();
+    cfg.max_seq = slot.info.max_seq;
+    let tok = parent_span.map(|p| p.child("tokenization"));
+    let windows = turbo::qa::windows(&qa.tokenizer, qa.family, &cfg, question, context).map_err(map_err)?;
+    drop(tok);
+    if windows.is_empty() {
+        return Err(bad("extractive QA produced no windows"));
+    }
+
+    let mut win_logits = Vec::with_capacity(windows.len());
+    let mut last_info = None;
+    let fill = qa.tokenizer.fill_id();
+    let mut exec = parent_span.map(|p| p.child("device_execution"));
+    if let Some(span) = &mut exec {
+        span.attr_str("device.backend", loaded.device_label.backend);
+        span.attr_str("device.name", loaded.device_label.device.to_string());
+        span.attr_int("batch.size", windows.len() as i64);
+    }
+    for chunk in windows.chunks(slot.info.max_batch as usize) {
+        crate::priority::check_before_exec(deadline, &loaded.metrics)?;
+        let (batch_logits, info) = unsafe {
+            turbo::qa::run_window_batch_observed(slot.session.as_ptr(), fill, &qa.head, chunk, |elapsed, ok| {
+                slot.series.ran(chunk.len(), elapsed, ok);
+            })
+        }
+        .map_err(map_err)?;
+        win_logits.extend(batch_logits);
+        last_info = Some(info);
+    }
+    drop(exec);
+    drop(held);
+    deadline.check_alive()?;
+
+    let enc = parent_span.map(|p| p.child("result_encoding"));
+    let decoded = turbo::qa::decode(context, &win_logits, opts).map_err(map_err)?;
+    Ok((decoded, last_info.expect("at least one window"), enc))
 }
 
 fn qa_inputs<'a>(req: &'a ModelInferRequest) -> Result<(&'a str, &'a str)> {

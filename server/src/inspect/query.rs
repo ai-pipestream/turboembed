@@ -194,3 +194,24 @@ pub(crate) async fn project_chunks_served(
     .await
     .map_err(|e| Failure::new(TURBO_E_INTERNAL, 0, format!("project_chunks task failed: {e}")))?
 }
+
+/// The whole `ProjectChunks` call, for both builds' `AnalysisService`: the
+/// call's priority lane and deadline, then [`project_chunks_served`]. A
+/// call whose deadline passed before it ran is counted as cancelled.
+pub(crate) async fn project_chunks(
+    state: &Arc<State>,
+    policy: PiiOutputPolicy,
+    req: tonic::Request<ProjectChunksRequest>,
+) -> crate::kserve::Reply<ProjectChunksResponse> {
+    let priority = Priority::from_metadata(req.metadata())?.unwrap_or(Priority::Interactive);
+    let deadline = Deadline::from_request(&req)?;
+    if deadline.is_expired() {
+        state.metrics.record_cancelled_before_exec();
+        return Err(crate::deadline::deadline_status());
+    }
+    let out = project_chunks_served(state.clone(), req.into_inner(), policy, priority, deadline.clone()).await;
+    if deadline.is_expired() {
+        return Err(crate::deadline::deadline_status());
+    }
+    Ok(tonic::Response::new(out.map_err(|f| crate::status::to_status(&f, &[]))?))
+}

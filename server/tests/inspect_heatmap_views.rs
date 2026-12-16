@@ -1,4 +1,7 @@
 //! Named sources and mixed target views survive the shared-library adapter.
+
+#![cfg(feature = "full")]
+
 #[path = "inspect_safety/common.rs"]
 #[allow(dead_code)]
 mod common;

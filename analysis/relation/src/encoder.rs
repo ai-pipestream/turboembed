@@ -26,6 +26,9 @@ use turbo_analysis_embed::Rows;
 use turbo_analysis_embed::encoder::{SessionRunStatus, SessionRuns};
 pub use turbo_analysis_embed::{Device, EncoderOptions, Precision, SessionPlacement};
 
+mod warm;
+pub(crate) use warm::EverySession;
+
 /// An encoder the heads read: its shape, and its output at positions.
 pub trait EncoderStates {
     fn config(&self) -> &Config;
@@ -70,12 +73,28 @@ pub struct Table {
     execution: turbo_analysis::Execution,
     placement: SessionPlacement,
     compute_dtype: u32,
+    lstm_target: (turbo::device::Device, turbo::device::Precision),
+    heads_target: turbo::device::Device,
+    #[cfg(test)]
+    fault: warm::Fault,
 }
 
 struct Run {
     encoder: turbo_analysis_embed::Encoder,
     rows: Rows,
     ranges: Vec<turbo_token_range>,
+}
+
+impl Run {
+    /// `ids` as the run's one row and `at` as its one-token ranges. The
+    /// caller has checked `ids` against the session's longest sequence.
+    fn fill(&mut self, ids: &[u32], at: &[usize]) {
+        let ids: Vec<i32> = ids.iter().map(|&i| i as i32).collect();
+        self.rows.clear();
+        let row = self.rows.push(&[&ids]);
+        self.ranges.clear();
+        self.ranges.extend(at.iter().map(|&p| turbo_token_range { row, start: p as u32, end: p as u32 + 1 }));
+    }
 }
 
 impl DebertaEncoder {
@@ -105,6 +124,8 @@ impl DebertaEncoder {
         if info.dim as usize != config.hidden {
             return Err(invalid(format!("DeBERTa encoder bundle: vectors of {}, hidden {}", info.dim, config.hidden)));
         }
+        let lstm_target = encoder.device_lstm_target();
+        let heads_target = encoder.device_heads_target();
         let run = Run { encoder, rows: Rows::new(info.max_seq, 0), ranges: Vec::new() };
         let execution = info.execution;
         let placement = info.placement;
@@ -116,6 +137,10 @@ impl DebertaEncoder {
             execution,
             placement,
             compute_dtype,
+            lstm_target,
+            heads_target,
+            #[cfg(test)]
+            fault: warm::Fault::default(),
         })))
     }
 
@@ -245,6 +270,22 @@ impl DebertaEncoder {
             DebertaEncoder::Table(t) => Some(&t.placement),
         }
     }
+
+    /// Placement and precision for a word-level BiLSTM beside this encoder.
+    pub fn lstm_target(&self) -> (turbo::device::Device, turbo::device::Precision) {
+        match self {
+            DebertaEncoder::Cpu(_) => (turbo::device::Device::Cpu, turbo::device::Precision::Model),
+            DebertaEncoder::Table(t) => t.lstm_target,
+        }
+    }
+
+    /// Placement for a span or relation device head op beside this encoder.
+    pub fn heads_target(&self) -> turbo::device::Device {
+        match self {
+            DebertaEncoder::Cpu(_) => turbo::device::Device::Cpu,
+            DebertaEncoder::Table(t) => t.heads_target,
+        }
+    }
 }
 
 /// A FAMILY_DEBERTA_V2 bundle's shape as the CPU encoder takes it, its
@@ -281,17 +322,16 @@ impl EncoderStates for DebertaEncoder {
             DebertaEncoder::Cpu(e) => return EncoderStates::states(&**e, ids, at, out),
             DebertaEncoder::Table(t) => t,
         };
+        if ids.len() > t.config.max_sequence {
+            return Err(format!("DeBERTa encoder bundle: {} tokens over max_seq {}", ids.len(), t.config.max_sequence));
+        }
         if at.is_empty() {
             out.clear();
             return Ok(());
         }
         t.runs.with_run(|run| {
-            let ids: Vec<i32> = ids.iter().map(|&i| i as i32).collect();
-            run.rows.clear();
-            let row = run.rows.push(&[&ids]);
-            run.ranges.clear();
-            run.ranges.extend(at.iter().map(|&p| turbo_token_range { row, start: p as u32, end: p as u32 + 1 }));
-            run.encoder.run_ranges(&run.rows, &run.ranges, out).map_err(|e| e.message)?;
+            run.fill(ids, at);
+            t.encode(run, out).map_err(|e| e.message)?;
             if out.len() != at.len() * t.config.hidden {
                 return Err("DeBERTa encoder bundle: the run returned the wrong number of states".into());
             }
@@ -301,87 +341,5 @@ impl EncoderStates for DebertaEncoder {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use turbo_scratch::Scratch;
-
-    #[test]
-    fn checked_relation_encoder_uses_verified_snapshot() {
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/tiny-deberta-bundle");
-        let scratch = Scratch::at(std::env::temp_dir().join(format!("turbo-relation-snapshot-{}", std::process::id())));
-        let dir = scratch.join("bundle");
-        let fixture = Bundle::open(&source).unwrap();
-        std::fs::create_dir_all(&dir).unwrap();
-        for file in &fixture.manifest.files {
-            let destination = dir.join(&file.path);
-            std::fs::create_dir_all(destination.parent().unwrap()).unwrap();
-            std::fs::copy(source.join(&file.path), destination).unwrap();
-        }
-        std::fs::copy(source.join("manifest.json"), dir.join("manifest.json")).unwrap();
-        let options = EncoderOptions { device: Device::Cpu, ..Default::default() };
-        let reference = DebertaEncoder::open_status(&dir, &options).unwrap();
-        let native = scratch.join("encoder");
-        let weights = std::fs::read(dir.join("weights/model.safetensors")).unwrap();
-        let provenance = ("turboembed/tiny-deberta", "1".repeat(40), "Apache-2.0");
-        turbo_bundle::deberta::write_package(
-            reference.config().clone(),
-            &weights,
-            "",
-            (provenance.0, &provenance.1, provenance.2),
-            &native,
-        )
-        .unwrap();
-        let (_, bundle, verified) = prepare_core_bundle(&native, &dir, None).unwrap();
-        assert!(verified.is_some());
-        std::fs::remove_file(dir.join("manifest.json")).unwrap();
-        std::fs::remove_file(dir.join("weights/model.safetensors")).unwrap();
-        let loaded = DebertaEncoder::open_bundle(&bundle, verified, &options).unwrap();
-        let (mut expected, mut actual) = (Vec::new(), Vec::new());
-        reference.states(&[1, 2], &[0, 1], &mut expected).unwrap();
-        loaded.states(&[1, 2], &[0, 1], &mut actual).unwrap();
-        assert!(!expected.is_empty());
-        assert_eq!(actual, expected);
-    }
-
-    /// Two sessions on one core bundle (#2915): a call encodes while the
-    /// first session is held, and reads what the first session reads.
-    #[test]
-    fn a_second_session_encodes_while_the_first_is_held() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/tiny-deberta-bundle");
-        let options = EncoderOptions { device: Device::Cpu, cpu_threads: 1, ..Default::default() };
-        let mut encoder = DebertaEncoder::open_status(&dir, &options).unwrap();
-        let (ids, at) = ([101u32, 2023, 2003, 102], [0usize, 2]);
-        let mut alone = Vec::new();
-        encoder.states(&ids, &at, &mut alone).unwrap();
-        assert_eq!(encoder.session_statuses().len(), 1);
-        encoder.open_sessions(2).unwrap();
-        assert_eq!(encoder.session_statuses().len(), 2);
-
-        let DebertaEncoder::Table(table) = &encoder else { panic!("a core bundle") };
-        let (inside, is_inside) = std::sync::mpsc::channel();
-        let (release, released) = std::sync::mpsc::channel::<()>();
-        let beside = std::thread::scope(|scope| {
-            scope.spawn(move || {
-                table.runs.with_run(|_| {
-                    inside.send(()).unwrap();
-                    released.recv().unwrap();
-                })
-            });
-            is_inside.recv().unwrap();
-            assert_eq!(encoder.session_status(), Some(SessionRunStatus { active: true, poisoned: false }));
-            let (done, is_done) = std::sync::mpsc::channel();
-            let encoder = &encoder;
-            scope.spawn(move || {
-                let mut beside = Vec::new();
-                encoder.states(&ids, &at, &mut beside).unwrap();
-                done.send(beside).unwrap();
-            });
-            // A call that waits for the held session fails here, not hangs.
-            let beside = is_done.recv_timeout(std::time::Duration::from_secs(120));
-            release.send(()).unwrap();
-            beside.expect("the second session is idle")
-        });
-        assert_eq!(beside, alone);
-        assert!(encoder.session_statuses().iter().all(|s| !s.active && !s.poisoned));
-    }
-}
+#[path = "encoder_tests.rs"]
+mod tests;

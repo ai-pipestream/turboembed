@@ -2,6 +2,8 @@
 //! pipeline bindings preserve `#`-prefixed rows after the column header while
 //! ignoring `#` metadata lines before it (`#2807`).
 
+#![cfg(feature = "full")]
+
 mod vocab;
 
 use tokio_stream::StreamExt;

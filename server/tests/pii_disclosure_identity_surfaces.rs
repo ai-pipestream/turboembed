@@ -7,6 +7,8 @@
 //! still names the graph by its id, which is the digest in hexadecimal,
 //! or by its length, is not whole.
 
+#![cfg(feature = "full")]
+
 use prost::Message;
 use turbo_analysis::{Analyzer, Document, ViewId, ViewTextDigest};
 use turbo_kserve::offsets::OffsetMode;

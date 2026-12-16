@@ -9,6 +9,10 @@
 //! tree, has no such comment, so it is named in [`DATA_TABLES`] with what
 //! it holds. A name on either list that no longer belongs there fails the
 //! test too, so a list cannot outlive its files.
+//!
+//! A hand-written file can also be let a fixed number of lines over the
+//! limit for a while: it is named in [`ALLOWANCES`] with the most lines it
+//! may have, and it is held to that number instead (see [`held`]).
 
 use std::path::Path;
 
@@ -66,6 +70,16 @@ pub const DATA_TABLES: &[(&str, &str)] = &[
          under no stated licence, so no copy of its file is kept in the tree",
     ),
 ];
+
+/// Hand-written files let over the limit, each with the most lines it may
+/// have and why. The file is still to be split: this only keeps open work
+/// from waiting on the split.
+pub const ALLOWANCES: &[(&str, usize, &str)] = &[(
+    "analysis/query/src/lang_model.rs",
+    650,
+    "the file stood at 599 lines on 2026-12-15 and every open stack of grammar changes adds a word to its lists: \
+     about fifty more lines were allowed that day, so the stacks land before the file is split",
+)];
 
 /// The file's opening comment: its first lines that are comments, without
 /// their markers, as one line of single spaces. A header wrapped across
@@ -140,6 +154,30 @@ pub fn violations(files: &[(&str, &str)], generators: &[(&str, &str)], listed: &
     found
 }
 
+/// The `files` that are held to the limit, and what is wrong with the
+/// `allowances` (a path and the most lines it may have): a file with an
+/// allowance is not held to the limit, whatever its length, and is reported
+/// here when it has more lines than its allowance, as is an allowance
+/// whose file is not among `files`.
+pub fn held<'a>(files: &[(&'a str, &'a str)], allowances: &[(&str, usize)]) -> (Vec<(&'a str, &'a str)>, Vec<String>) {
+    let (mut rest, mut found) = (Vec::new(), Vec::new());
+    for &(path, text) in files {
+        match (allowances.iter().find(|(p, _)| *p == path), text.lines().count()) {
+            (Some(&(_, most)), lines) if lines > most => {
+                found.push(format!("{path}: {lines} lines, its allowance is {most}"));
+            }
+            (Some(_), _) => {}
+            (None, _) => rest.push((path, text)),
+        }
+    }
+    for (path, _) in allowances {
+        if !files.iter().any(|(p, _)| p == path) {
+            found.push(format!("{path}: given a line allowance, and not in the tree"));
+        }
+    }
+    (rest, found)
+}
+
 /// The generators of `all` whose file is among `tracked`, each as its name
 /// and its directory, and a line for each whose file is not: a generator
 /// that left the tree backs no file.
@@ -179,7 +217,8 @@ fn committed(root: &Path) -> Vec<(String, String)> {
 
 #[test]
 fn every_committed_rust_file_is_under_the_line_limit() {
-    let root = crate::common::workspace();
+    // CI also runs this module directly with rustc before building the workspace.
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let files = committed(&root);
     assert!(files.len() > 1000, "only {} Rust files scanned", files.len());
     let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
@@ -190,6 +229,9 @@ fn every_committed_rust_file_is_under_the_line_limit() {
     let generated = files.iter().filter(long).count();
     assert!(generated >= 30, "only {generated} long generated files recognized");
     let listed: Vec<&str> = DATA_TABLES.iter().map(|&(path, _)| path).collect();
+    let allowances: Vec<(&str, usize)> = ALLOWANCES.iter().map(|&(path, most, _)| (path, most)).collect();
+    let (files, over) = held(&files, &allowances);
+    found.extend(over);
     found.extend(violations(&files, &generators, &listed));
     assert!(found.is_empty(), "{}", found.join("\n"));
 }
@@ -308,6 +350,31 @@ fn a_generator_covers_what_it_writes_and_is_named_whole() {
         violations(&[("c/src/rules/tables.rs", &prose)], KNOWN, &[]),
         ["c/src/rules/tables.rs: 601 lines, the limit is under 600"]
     );
+}
+
+#[test]
+fn a_file_with_an_allowance_is_held_to_it_and_not_to_the_limit() {
+    let texts = [lines(599), lines(600), lines(650), lines(651)];
+    let allowances = [("q/src/words.rs", 650)];
+    for (text, over) in texts.iter().zip([None, None, None, Some("q/src/words.rs: 651 lines, its allowance is 650")]) {
+        // The file beside it has no allowance and is still held to the limit.
+        let files = [("q/src/words.rs", text.as_str()), ("q/src/other.rs", text.as_str())];
+        let (rest, found) = held(&files, &allowances);
+        assert_eq!(rest, [("q/src/other.rs", text.as_str())]);
+        assert_eq!(found, over.into_iter().collect::<Vec<_>>());
+        let long = text.lines().count() >= LIMIT;
+        assert_eq!(violations(&rest, KNOWN, &[]).len(), usize::from(long), "{} lines", text.lines().count());
+    }
+    // An allowance cannot outlive its file.
+    let (rest, found) = held(&[("q/src/other.rs", "")], &allowances);
+    assert_eq!(
+        (rest.len(), found),
+        (1, vec!["q/src/words.rs: given a line allowance, and not in the tree".to_owned()])
+    );
+    // Every allowance is a file of the tree's kind, above the limit, with a reason.
+    for &(path, most, why) in ALLOWANCES {
+        assert!(path.ends_with(".rs") && (LIMIT..=LIMIT + 50).contains(&most) && !why.is_empty(), "{path}");
+    }
 }
 
 #[test]

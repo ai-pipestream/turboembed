@@ -269,6 +269,52 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- `turbo-kserve` reloads its `--config` file on SIGHUP and on the new
+  admin `AnalysisService.ReloadConfig` call: a model the file adds,
+  changes or re-points (a bundle link aimed at a new directory) is loaded
+  and warmed beside what serves, then every change is swapped in at once;
+  requests holding a replaced or dropped load finish on it, health stays
+  `SERVING`, and a replaced model keeps its metrics series. The file's
+  profiles are checked against the models it would serve. A failed load
+  or refused file changes nothing and `ReloadConfig` answers its
+  `turbo-code`. The light build reloads on SIGHUP only (docs/grpc.md,
+  Reloading the config file, #3520).
+- A config reload warms the GLiNER and GLiNER2 packages it adds or
+  replaces before the swap, as it warms bundles: one short input runs
+  as a call runs it, its encoder on each encoder session once and the
+  heads over the last run's states, and a package that loads but cannot
+  run refuses the reload with its `turbo-code` while the old load serves
+  (#4017).
+- `turbo-kserve --model id=ID,device=...,sessions=N` (and `id` in a
+  `--config` model or `TURBO_KSERVE_MODELS`) serves a model by its zoo
+  id, model id or that id's last component: a zoo encoder bundle is
+  fetched into the zoo cache with every file checked by size, SHA-256
+  and SHA-512, and a catalogue recipe of a static model is fetched at its
+  pinned commit and sealed once under `bundles/` in the catalog
+  directory, else the zoo home; a second start fetches nothing, and
+  holds the cached bundle to its recipe (the exact manifest sealing
+  writes and the pinned files), so a valid bundle of another model, or
+  an edited setting, at the key is refused. A model whose licence or terms need acceptance is refused
+  before any fetch, on every start, unless `$USER` accepted them in the
+  catalog's acceptance file, or the new `--accept-terms` flag records it
+  (docs/kserve.md, Serving a model by id, #2444).
+- A light build of `turbo-kserve`: `cargo build -p turbo-kserve
+  --no-default-features --features kserve-lite` serves KServe v2
+  (`ModelInfer` and the rest of `GRPCInferenceService`), health, the
+  catalog and, of the analysis service, `Capabilities` and
+  `ProjectChunks`, and links none of the crates only the other services
+  use. Every other method answers `UNIMPLEMENTED`, and a flag or
+  variable of a service it does not serve (`--sink-*`, `--pii-*` except
+  `--pii-output-allow`, `--search-snapshot-sync`, `--training-dir`,
+  `--vocabulary-dir`) is refused at start by name. The default build is
+  the full server, behind the new default cargo feature `full`; a build
+  that passed `--no-default-features` to get the full server without
+  `catalog-http` and `tls` now adds `--features full`
+  (docs/kserve-lite.md, #2428).
+- `CapabilitiesResponse.methods` (field 7): the full gRPC path of every
+  method the server answers, sorted, so a client can tell a light build
+  from a full one and a server with a sink receiver from one without;
+  a method that is not listed answers `UNIMPLEMENTED` (#2428).
 - `/metrics` serves per-model series: session asks by priority lane and
   outcome (`turbo_kserve_model_session_requests_total`), the wait for a
   session (`turbo_kserve_model_queue_wait_seconds`) apart from each
@@ -348,6 +394,31 @@ commit before them must be regenerated where a line says
   response parameter: the tokens its rows gave the model, from the
   tokenizer pass for text rows and from the mask for token rows
   (docs/kserve.md, Response parameters) (#3663).
+
+- The light build (`kserve-lite`) serves the admin calls `LoadBundle`,
+  `UnloadBundle` and `ReloadConfig` through the full build's handlers,
+  under the same `--admin` flag and admin tokens, and lists them in
+  `CapabilitiesResponse.methods`. `LoadBundle` refuses a GLiNER or
+  GLiNER2 package and a `vocabulary` binding naming the build
+  (docs/kserve-lite.md) (#3741).
+
+- `ModelInfer` answers a `TASK_RERANK` request with `input_tokens` too:
+  the sum of `turbo_session_pair_tokens` over the request's own pairs,
+  every window of every pair with the query and the template's special
+  tokens once per window. A call batched with others answers its own
+  pairs' sum. Additive (docs/kserve.md, Response parameters) (#3746).
+
+- `ModelInfer` answers several outputs of one encoder run: a
+  `TASK_EMBED` request may name `vectors`, `vectors_int8` (with its
+  `int8_ranges`) and `vectors_ubinary` in `outputs`, and gets each one,
+  in the order it names them, from one F32 run. Each code output is byte
+  for byte what a request with that `quantization` answers, made by the
+  core's own quantizer; model metadata lists the two code outputs.
+  Additive: a request that names neither answers as before. `POST
+  /v2/embed` now makes one such call for all its `embedding_types`
+  instead of one `ModelInfer` per quantization, and reads an absent
+  `truncate` as Cohere's `END` (docs/kserve.md, Several outputs from one
+  run; docs/http-json.md) (#3840).
 
 - Experimental Hailo-10H scheduling (#3191). The default burst is 32.
   Set `TURBO_HAILO10H_SCHEDULER_BURST` to 1, 32 or direct before opening
@@ -463,6 +534,16 @@ commit before them must be regenerated where a line says
   Java and Python clients (#1331, #1422).
 - Named analysis profiles on `AnalyzeDocumentProgressive`: `default-v1`,
   `retrieval-v1` and `minimal-v1` (docs/grpc-analysis.md) (#1340).
+- `turbo-bundle import` takes a DeBERTa-v2 checkpoint directory
+  (DeBERTa-v3's shared-key profile): the architecture from config.json
+  by the reader the seal checks a DeBERTa recipe with, each switch the
+  DeBERTa kernels do not compute refused by its key, and the tensor
+  names from the weights, under a `deberta.` prefix when a task class
+  saved them, and the tokenizer from `spm.model` when the checkpoint has
+  one (the SentencePiece model DeBERTa's own tokenizer runs, the only
+  tokenizer file published DeBERTa-v3 checkpoints ship); the small
+  DeBERTa imports as `testdata/tiny-deberta-bundle`
+  (docs/setup/bundles.md, Importing a checkpoint, #3846).
 - The ModernBERT and nomic-bert families in the bundle format and
   `turbo_backend.h`: rotary positions, sliding-window attention, gated
   MLPs and bias-free norms, with the core's cos/sin table appended to
@@ -790,6 +871,14 @@ In what a release holds:
 
 ### Changed
 
+- `turbo-bundle import` writes tied weights once: an alias of a
+  `pytorch_model.bin` (single or sharded) over the storage of another
+  key, such as a masked-LM decoder tied to the word embeddings, is left
+  out when no tensor name reads it, and the weights' `produced_by` names
+  it; a BERT-base MLM checkpoint's bundle no longer carries its word
+  embeddings twice. The generic converters keep every key
+  (docs/setup/bundles.md, Importing a checkpoint) (#3848).
+
 - The gRPC call series of `/metrics` are labelled by the OpenTelemetry
   RPC conventions: `rpc_system_name`, `rpc_method` (the fully-qualified
   `package.Service/Method`, `_OTHER` for a path the protos do not
@@ -890,6 +979,14 @@ In what a release holds:
 
 ### Fixed
 
+- The start-up check of configured profiles no longer overwrites a
+  `Server::reload_profiles` that landed while it ran (#3782).
+- The zoo's HTTP transport (`turbo-zoo fetch`, `InstallModel`, a
+  server start that fetches a model by id) no longer waits without end
+  on a host that accepts and then stops sending: resolving and
+  connecting time out after 30 seconds, a read that waits 60 seconds
+  for bytes fails naming the timeout, and a slow host that keeps
+  sending is not cut off (docs/zoo.md, fetch rule 4, #3842).
 - `ProjectSearchDocument` assigns model references in the same order
   for a document and its exported graph, so direct projections, RPC
   replies and sink items agree byte for byte. References now follow

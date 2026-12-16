@@ -1,5 +1,7 @@
 //! Package readiness through named gRPC Health and KServe ModelReady.
 
+#![cfg(feature = "full")]
+
 #[path = "gliner_progressive/fixture.rs"]
 mod gliner;
 #[path = "gliner2_progressive/fixture.rs"]

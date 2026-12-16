@@ -4,6 +4,8 @@
 //! the items a sink is offered. A stream that withheld its graph is still
 //! complete by its receipt, and with `full_text` every digest is back.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::sync::{Arc, Mutex};

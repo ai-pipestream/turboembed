@@ -5,6 +5,8 @@
 //! fails start, and a refused reference names the reference, never the
 //! dictionary's content.
 
+#![cfg(feature = "full")]
+
 #[path = "pii_policy/common.rs"]
 mod common;
 mod vocab;

@@ -5,6 +5,8 @@
 //! the generated stubs' own call; this side then reads the server's
 //! metrics for the priority lane every call asked for.
 
+#![cfg(feature = "full")]
+
 #[allow(dead_code)]
 #[path = "pii_release/certs.rs"]
 mod certs;

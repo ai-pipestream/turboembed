@@ -13,43 +13,19 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
-  # A change to this file or the build script runs the builds on the pull
-  # request, keeping the archives as artifacts; nothing is published.
-  pull_request:
-    paths:
-      - ".github/workflows/release.yml"
-      - "core/build.rs"
-      - "server/Dockerfile"
-      - "server/Dockerfile.dockerignore"
-      - "server/tests/image_smoke.rs"
-      - "server/tests/image_ports.sh"
-      - "server/proto/**"
-      - "clients/**"
-      # The Rust client crate runs its source and integration tests in PR CI.
-      - "!clients/rust/src/**/*.rs"
-      - "!clients/rust/tests/**/*.rs"
-      - "examples/docling/**"
-      - "bundle/recipes/potion/potion-base-8M.json"
-      - "docs/setup/embed.c"
-      - "testdata/tiny-bert-bundle/**"
-      - "scripts/check-kserve-build-info.sh"
-      - "scripts/release-devices.c"
-      - "scripts/package-proto-stubs.sh"
-      - "scripts/ci-runner-abandoned*.sh"
-      - "scripts/check-release-macos*.sh"
+  # Once a day the builds run on main and keep the archives as artifacts;
+  # nothing is published. Pull request CI builds and tests the workspace.
+  schedule:
+    - cron: "41 9 * * *"
 
 permissions:
   contents: write
 
-# A new push to a pull request cancels the release build still going on
-# its older head, as ci.yml's runs do. Without it every push to a pull
-# request that touches these paths left a whole release build (Linux,
-# macOS, Windows, Android and the images, all on hosted runners) queued
-# behind the newer one, and a stack of such pushes kept the hosted pool
-# full for hours. Tag pushes and manual runs are never cancelled.
+# A daily build still going when the next one starts is cancelled. Tag
+# pushes and manual runs are never cancelled.
 concurrency:
-  group: release-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: release-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'schedule' }}
 
 env:
   CARGO_TERM_COLOR: always

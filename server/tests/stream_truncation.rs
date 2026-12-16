@@ -5,6 +5,8 @@
 //! tokens kept, the tokens the whole text gives, and whether it was cut;
 //! ModelInfer counts the cut rows in its response parameters.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use common::*;

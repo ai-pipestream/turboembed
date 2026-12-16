@@ -2,6 +2,8 @@
 //! and LoadBundle concurrency, all over a real gRPC client with the
 //! server in-process on the CPU. Nothing is mocked.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use tonic::Code;

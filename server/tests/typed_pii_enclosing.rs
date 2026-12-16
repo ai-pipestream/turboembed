@@ -3,6 +3,8 @@
 //! enclosing scope, and the full typed answer validates; a scope past the
 //! known ones is still refused.
 
+#![cfg(feature = "full")]
+
 use turbo_analysis::{Document, Key, Layer, Provenance, Span, View, ViewBuilder, ViewId};
 use turbo_analysis_layers::{
     AllowRule, AllowScope, CustomKinds, Pii, PiiCandidate, PiiCandidates, PiiDetectors, PiiDisposition, PiiEvidence,
