@@ -914,10 +914,12 @@ In what a release holds:
   against the server's list of profiles, and a page opened while the
   server loads its models waits and turns its buttons on by itself.
   The page reads the same with scripts off, and every call is binary
-  protobuf through the bridge. The browser run checks the first lesson
-  on potion-base-8M where `TURBO_E2E_LESSON_BUNDLES` names the bundle,
-  as the `proto` job does (docs/manual.md, What a live block does in
-  the workbench) (#4505).
+  protobuf through the bridge. Every page under `/learn/` is sent with
+  a content security policy that runs the listener's own script and no
+  other. The browser run checks the first lesson on potion-base-8M
+  where `TURBO_E2E_LESSON_BUNDLES` names the bundle, as the `proto` job
+  does (docs/manual.md, What a live block does in the workbench)
+  (#4505).
 - `Capabilities` lists what the machine holds:
   `CapabilitiesResponse.devices` (field 8, `DetectedDevice`) is every
   device the runtime found, loaded on or not, with its backend, ordinal,

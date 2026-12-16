@@ -517,6 +517,11 @@ page's files need none, and no server behind the demo; the gate's Host
 rule covers them. An address that is no lesson answers 404 with a link
 to the index. Any other method answers 405.
 
+Every page is sent with a content security policy. It runs the script
+this listener serves and no other, takes its stylesheet and images
+from here, calls only this listener, and cannot be framed by another
+site. A script written into a page would not run.
+
 The lessons are the ones the binary was built with (`turbo-manual`
 compiles `manual/` in), rendered once when the listener starts. To
 write a lesson, name the folder instead:
@@ -948,7 +953,8 @@ the server's prost types. Nothing is mocked.
 - `demo/tests/learn.rs`: the Learn area with no server behind the
   demo: the index in `SUMMARY.md` order, a lesson's prose and its live
   block's fallback in the page as served, the one script a lesson
-  names, the stylesheet, 404 and 405, no token asked, the Host rule;
+  names, the policy every page is sent with, the stylesheet, 404 and
+  405, no token asked, the Host rule;
   and a manual folder read again on each request, with a broken lesson
   reported by file and line and a folder that is no manual refused at
   startup.
@@ -1134,7 +1140,8 @@ block holds the lesson's texts, Run draws the similarity matrix and
 names the device that answered, "Show the call" lists the method and
 the request's fields and follows the reader's own text and model, and
 Ctrl+Enter runs from the box. Stop ends a call held open and the block
-runs again. With scripts off the lesson shows its block's fallback.
+runs again. With scripts off the lesson shows its block's fallback. A
+script written into a lesson page as it is served does not run.
 A folder of lessons of the test's own (`--manual-dir`) has a lesson
 the server cannot run: each need that is not met says why, a profile
 whose model is not loaded among them, a step the server runs with no

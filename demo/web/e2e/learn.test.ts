@@ -314,6 +314,29 @@ test("a lesson opened while the server loads its models waits, and turns on when
   }
 });
 
+test("a script written into a lesson page does not run", async () => {
+  const browser = await chromium.launch();
+  try {
+    const said: string[] = [];
+    const page = await open(browser, 1280, 900, said);
+    // What a fault in the rendering would let through: the page as
+    // served, policy and all, with a script of its own in it.
+    await page.route((u) => u.pathname === LESSON, async (route) => {
+      const answer = await route.fetch();
+      const html = (await answer.text()).replace("</h1>", `</h1><script>document.title = "ran"</script>`);
+      await route.fulfill({ response: answer, body: html });
+    });
+    await page.goto(`${BASE}${LESSON}`);
+    // The listener's own script runs as before: the block comes to life.
+    await page.locator("figure.turbo-block[data-turbo-live=on] button.turbo-run").waitFor();
+    assert.equal(await page.locator("script:not([src])").count(), 1, "the script was in the page");
+    assert.notEqual(await page.title(), "ran");
+    assert.ok(said.some((line) => line.includes("Content Security Policy")), said.join("\n"));
+  } finally {
+    await browser.close();
+  }
+});
+
 test("a lesson says why it has no answer: a token not entered, or a server that is gone", async () => {
   const stack = await Stack.start({ token: "s3cret", standalone: true });
   const browser = await chromium.launch();
