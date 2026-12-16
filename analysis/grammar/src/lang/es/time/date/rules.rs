@@ -363,7 +363,7 @@ pub(crate) static RULES: &[Rule] = &[
     ),
     rr("hol_year", HOL, &[node(HOL), opt_word(","), node(YEAR)], en::b_holiday_year),
     rr("hol_of_year", HOL, &[node(HOL), node(DE), node(PERIOD)], b_holiday_of),
-    rr("hol_near", HOL, &[node(RELW), node(HOL)], en::b_holiday_near),
+    rr("hol_near", HOL, &[node(RELW), node(HOL)], b_holiday_near),
     rr("hol_after", HOL, &[node(HOL), node(RELW)], b_holiday_after),
     rr("hol_que_viene", HOL, &[node(HOL), word("que"), word("viene")], |v, c| b_holiday_after(&[v[0], NEXT], c)),
 ];

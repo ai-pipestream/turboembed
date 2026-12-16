@@ -93,6 +93,27 @@ fn spanish_holiday_with_a_next_word_is_the_next_one() {
     );
 }
 
+/// A year said after the holiday names it: the relative word joins the
+/// filter and moves nothing, so `la próxima navidad de 2027` is Christmas
+/// 2027 and never Christmas 2026 beside the year 2027.
+#[test]
+fn a_year_after_a_relative_holiday_names_it() {
+    check(
+        &["en", "es"],
+        &[
+            ("la próxima navidad de 2027", "próxima navidad de 2027", "2027-12-25", "2027-12-26"),
+            ("la próxima navidad 2027", "próxima navidad 2027", "2027-12-25", "2027-12-26"),
+            ("próxima navidad, 2027", "próxima navidad, 2027", "2027-12-25", "2027-12-26"),
+            ("la pasada navidad de 2024", "pasada navidad de 2024", "2024-12-25", "2024-12-26"),
+            ("el próximo halloween de 2028", "próximo halloween de 2028", "2028-10-31", "2028-11-01"),
+            ("el próximo viernes santo de 2028", "próximo viernes santo de 2028", "2028-04-14", "2028-04-15"),
+            ("próximo año nuevo 2028", "próximo año nuevo 2028", "2028-01-01", "2028-01-02"),
+            // With no relative word the year reads as before.
+            ("la navidad de 2027", "navidad de 2027", "2027-12-25", "2027-12-26"),
+        ],
+    );
+}
+
 #[test]
 fn dutch_and_english_holiday_with_a_relative_word() {
     check(
