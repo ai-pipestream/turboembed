@@ -32,9 +32,10 @@ text: A kitten rested on the rug.
 caption: Compare the cat sentence with the kitten sentence in the first row, second column.
 ```
 
-If you see only the example text, open the lesson in the workbench
-with JavaScript enabled. You can also paste the sentences into the
-**Embed** tab, one per line, and click **Embed**.
+This page shows the sentences as text until the workbench can run
+them. Open the lesson in the workbench to click **Run**. You can also
+paste the sentences into the **Embed** tab, one per line, and click
+**Embed**.
 
 ## Read the scores
 
