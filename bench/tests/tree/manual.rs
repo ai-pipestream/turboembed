@@ -219,7 +219,10 @@ fn the_browser_runs_check_the_lessons_on_their_real_models() {
     let trigger =
         workflow.lines().find(|line| line.contains("grep -qE") && line.contains("scripts/(e2e-web|build-web)"));
     let trigger = trigger.expect("the step that decides whether the browser tests run");
-    for path in ["manual/", "turbo-manual/", "turbo-web/", "bundle/recipes/potion/potion-base-8M\\.json$"] {
+    // The run blocks' programs are run there too, so their crate starts it as well.
+    for path in
+        ["manual/", "turbo-manual/", "turbo-web/", "examples/manual/", "bundle/recipes/potion/potion-base-8M\\.json$"]
+    {
         assert!(
             trigger.contains(&format!("|{path}|")),
             "a change under {path} does not start the browser run:\n{trigger}"
