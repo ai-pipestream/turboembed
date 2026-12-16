@@ -901,6 +901,19 @@ In what a release holds:
   folder instead, read again on each request, for writing lessons. The
   kserve-lite build refuses the server's flag and variable by name
   (docs/demo.md, The Learn area) (#4494).
+- A lesson's live blocks run in the workbench. A `turbo run` block
+  holds the lesson's texts in a box the reader may change, with Run,
+  Stop, the browser's round trip time, the drawn answer with the device
+  that answered, and "Show the call": the method and every field of
+  the request, read from the generated descriptors. The page lists the
+  devices the server found (CPU, CUDA, Intel Level Zero, Apple Metal,
+  Hailo, Intel NPU), holds the lesson's `needs` against `Capabilities`
+  and keeps a button off with what is missing and what provides it.
+  The page reads the same with scripts off, and every call is binary
+  protobuf through the bridge. The browser run checks the first lesson
+  on potion-base-8M where `TURBO_E2E_LESSON_BUNDLES` names the bundle,
+  as the `proto` job does (docs/manual.md, What a live block does in
+  the workbench) (#4505).
 - `Capabilities` lists what the machine holds:
   `CapabilitiesResponse.devices` (field 8, `DetectedDevice`) is every
   device the runtime found, loaded on or not, with its backend, ordinal,
