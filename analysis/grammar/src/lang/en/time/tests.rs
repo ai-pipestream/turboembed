@@ -159,7 +159,11 @@ fn durations() {
     assert_eq!(one("1 hour and 30 minutes"), "1 hour and 30 minutes|duration|PT1H30M|");
     assert_eq!(one("more than 4 days"), "more than 4 days|duration|P4D|more");
     assert_eq!(one("for 3h"), "3h|duration|PT3H|");
+    assert_eq!(one("a fortnight and a half"), "a fortnight and a half|duration|P3W|");
+    assert_eq!(one("2 fortnights and half"), "2 fortnights and half|duration|P5W|");
     none("wait a second");
+    none("a second attempt");
+    assert_eq!(one("a second and a half"), "a second and a half|duration|PT1.5S|");
 }
 
 #[test]

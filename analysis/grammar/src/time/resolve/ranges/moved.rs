@@ -37,5 +37,5 @@ pub(super) fn moved_for(
         }
         _ => return None,
     };
-    Some((kind, grain, vec![Moment { timex, span: Some(span), future: true, first: true }]))
+    Some((kind, grain, vec![Moment { timex, span: Some(span), future: true, first: true, whole_end: false }]))
 }

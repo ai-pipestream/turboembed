@@ -265,10 +265,11 @@ where they choose a reading:
   after the reference; the later reading is preferred. A decade without
   its century (`the eighties`) prefers the last one that starts by the
   reference. In a range, a start named that way reads the same, and an
-  end named that way takes its first reading that starts on or after the
-  start: with a July 14, 2026 reference, `desde los años 80 hasta los
+  end named that way takes its first reading that holds the start or starts
+  after it: with a July 14, 2026 reference, `desde los años 80 hasta los
   años 90` is 1980 to 2000, `van de jaren 80 tot de jaren 20` is 1980 to
-  2030, and `from 1985 to 90s` is 1985 to 2000. The end decade is
+  2030, `from 1985 to 90s` is 1985 to 2000, and `from 1995 to 90s` is 1995 to
+  2000. The end decade is
   included whole, as an end year is. An English decade bound may take
   its article (`from the 80s to the 90s`, `between the 1980s and the
   1990s`). A Spanish bare `los <round ten>`
@@ -557,14 +558,32 @@ where they choose a reading:
   than 3 kg 1.5 months after today` keeps `less than 3 kg`).
 - A mixed number or written fraction (`1 1/2 months`, `1/2 day`,
   `1½ months`, `1 and a half months`, `1 y medio meses`) follows the
-  same rules as a decimal length. The query keeps a leading fraction
-  with its unit, so `½ hours ago` reads as `0.5 hours ago`. When the
-  grammar cannot move the day or the reference time by that amount,
-  the phrase stays free text. For example, `½ months from now` sets
+  same rules as a decimal length. A half can also follow the unit, as
+  in `a month and a half`, `un mes y medio` or `una semana y media`.
+  A time or quantity ending before the half, such as `in 1 month`
+  in `in 1 month and a half`, cannot stand on its own. The full
+  phrase `a second and a half` gives a duration of 1.5 seconds, and
+  `a fortnight and a half` is three weeks.
+  The query keeps a leading fraction with its unit, so `½ hours ago`
+  reads as `0.5 hours ago`. When the grammar cannot move the day or
+  the reference time by that amount, the phrase stays free text.
+  For example, `½ months from now` sets
   no lower limit. The query also drops a time or quantity read from
   part of the amount, such as `2 months ago` in `1 1/2 months ago` or
   `3 hours` in `1 1/3 hours ago`. Neither a zero denominator (`1 1/0`)
   nor an improper fraction after a whole number (`1 3/2`) gives a length.
+  A half written before its unit (`half a month`, `a half month`, `medio
+  año`, `media semana`, `een halve maand`) is read the same way: `half a
+  month ago` and `medio año después de hoy` stay free text, as `0.5
+  months ago` and `0,5 años después de hoy` do. Spanish `medio` is an
+  amount, as `media` is, so `medio día` is half a day where a rule takes
+  a length (`hace medio día`, `en medio día`, `menos de medio día`,
+  `medio día después de hoy`). Alone or after `a` it is noon: at the same
+  span the one noon rule wins over the length's amount and unit rules.
+  A sum is refused as a whole when one part is a half and another opens
+  with a half or a written count: `half a day and a half week ago` and
+  `two months and half a day ago` stay free text, as `0.5 days and 0.5
+  weeks ago` and `2 months and 0.5 days ago` do.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
