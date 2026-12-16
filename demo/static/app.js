@@ -12209,10 +12209,21 @@ function path2(method) {
   return `/${method.parent.typeName}/${method.name}`;
 }
 function settingsOf(attributes, over = {}) {
+  const all = valuesOf(attributes, over);
+  return { one: (key3) => all.get(key3)?.[0], all: (key3) => all.get(key3) ?? [] };
+}
+function valuesOf(attributes, over) {
   const all = /* @__PURE__ */ new Map();
   for (const a of attributes) if (a.name.startsWith("data-set-")) all.set(a.name.slice(9), a.value.split("\n"));
   for (const [key3, values] of Object.entries(over)) all.set(key3, values);
-  return { one: (key3) => all.get(key3)?.[0], all: (key3) => all.get(key3) ?? [] };
+  return all;
+}
+function commandOf(name, attributes, over = {}) {
+  let out = `cargo run -p turbo-manual-examples --example ${name} --`;
+  for (const [key3, values] of valuesOf(attributes, over)) {
+    for (const value of values) out += ` --${key3} '${value.replaceAll("'", "'\\''")}'`;
+  }
+  return out;
 }
 
 // demo/web/src/learn/devices.ts
@@ -12311,6 +12322,9 @@ function reading(i, j, cosine2) {
 function shade2(cosine2) {
   return strength(place(cosine2, 0, 1));
 }
+function counted(vectors, width) {
+  return vectors === 1 ? `1 vector of ${width} numbers.` : `${vectors} vectors of ${width} numbers each.`;
+}
 function similarity(box6, texts2, vectors) {
   const sim = matrix(vectors);
   const outlined = texts2.length > 2;
@@ -12329,7 +12343,7 @@ function similarity(box6, texts2, vectors) {
   });
   const dim = vectors[0]?.length ?? 0;
   box6.replaceChildren(
-    el("p", { class: "turbo-note", text: `${vectors.length} vectors of ${dim} numbers each. Each cell is the cosine between two of them: 1 points the same way, 0 is unrelated. The darker the cell, the nearer to 1.${outlined ? " Outlined: each row's closest other text." : ""}` }),
+    el("p", { class: "turbo-note", text: `${counted(vectors.length, dim)} Each cell is the cosine between two of them: 1 points the same way, 0 is unrelated. The darker the cell, the nearer to 1.${outlined ? " Outlined: each row's closest other text." : ""}` }),
     el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "Cosine similarity between the texts" }, el("table", { class: "turbo-matrix" }, head, rows2))
   );
 }
@@ -12501,8 +12515,17 @@ function mount(block, recipe2, page2) {
   call.append(body2);
   const showCall = () => body2.replaceChildren(callPanel(recipe2.method, recipe2.request(settings(), context(never))));
   call.addEventListener("toggle", () => call.open && showCall());
+  const example = block.querySelector(":scope > details.turbo-example");
+  const command = example?.querySelector("p code") ?? null;
+  if (example) {
+    const parts = [...example.children].filter((part2) => part2.tagName !== "SUMMARY");
+    call.append(el("div", { class: "turbo-rust" }, el("p", { class: "turbo-rust-title", text: example.querySelector("summary")?.textContent ?? "" }), parts));
+    example.remove();
+  }
+  const showCommand = () => void (command && (command.textContent = commandOf(block.dataset.turboName ?? "", block.attributes, chosen)));
   const changed2 = (key3, values) => {
     chosen[key3] = values;
+    showCommand();
     if (call.open) showCall();
   };
   const picks = [];
@@ -12535,6 +12558,7 @@ function mount(block, recipe2, page2) {
       boxes.push(el("label", { class: "turbo-lines" }, el("span", {}, p.label, " ", reset2), box6));
     }
   }
+  showCommand();
   let running3 = null;
   stop6.addEventListener("click", () => running3?.abort());
   addEventListener("pagehide", () => running3?.abort());

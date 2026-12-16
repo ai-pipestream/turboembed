@@ -20,6 +20,11 @@ export function shade(cosine: number): number {
   return strength(place(cosine, 0, 1));
 }
 
+/** How many vectors came back and how wide they are, as a sentence. */
+export function counted(vectors: number, width: number): string {
+  return vectors === 1 ? `1 vector of ${width} numbers.` : `${vectors} vectors of ${width} numbers each.`;
+}
+
 /** Draws the matrix of `vectors`, one per text of `texts`, into `box`. */
 export function similarity(box: HTMLElement, texts: string[], vectors: number[][]): void {
   const sim = matrix(vectors);
@@ -40,7 +45,7 @@ export function similarity(box: HTMLElement, texts: string[], vectors: number[][
   });
   const dim = vectors[0]?.length ?? 0;
   box.replaceChildren(
-    el("p", { class: "turbo-note", text: `${vectors.length} vectors of ${dim} numbers each. Each cell is the cosine between two of them: 1 points the same way, 0 is unrelated. The darker the cell, the nearer to 1.${outlined ? " Outlined: each row's closest other text." : ""}` }),
+    el("p", { class: "turbo-note", text: `${counted(vectors.length, dim)} Each cell is the cosine between two of them: 1 points the same way, 0 is unrelated. The darker the cell, the nearer to 1.${outlined ? " Outlined: each row's closest other text." : ""}` }),
     el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "Cosine similarity between the texts" }, el("table", { class: "turbo-matrix" }, head, rows)),
   );
 }

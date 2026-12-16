@@ -41,6 +41,9 @@ if [[ -n "$WORKBENCH" && "$WORKBENCH" != 1 ]]; then
 fi
 
 cargo build --locked -p turbo-kserve -p turbo-kserve-demo
+# The run blocks as programs: the Learn test runs the command a lesson
+# page prints (demo/web/e2e/learn.test.ts).
+cargo build --locked -p turbo-manual-examples --examples
 # The binaries just built: Cargo's own target directory, which
 # CARGO_TARGET_DIR or a Cargo config may put somewhere other than target/.
 TARGET="$(cargo metadata --locked --no-deps --format-version 1 | node -e '
