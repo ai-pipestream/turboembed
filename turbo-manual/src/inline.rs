@@ -381,7 +381,7 @@ impl Parser<'_, '_> {
                 b'\\' => at += 1,
                 b'`' => {
                     let width = bytes[at..to].iter().take_while(|&&b| b == b'`').count();
-                    at = closing_ticks(bytes, at + width, to, width).map_or(at, |close| close) + width - 1;
+                    at = closing_ticks(bytes, at + width, to, width).unwrap_or(at) + width - 1;
                 }
                 b'[' => depth += 1,
                 b']' if depth == 0 => return Some(at),
