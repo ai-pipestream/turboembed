@@ -429,8 +429,7 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
             }
             Some((TimeKind::TimeRange, grain, out))
         }
-        // A week, month, quarter or year starts on its first day, and
-        // runs from there as a length from that day does.
+        // Count from the first day of the period.
         (date, _) if !date.is_day() => {
             for_length(&Point { date: period_start::first_day(date, now)?, ..*start }, length, now)
         }
