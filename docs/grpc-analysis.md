@@ -86,7 +86,11 @@ chunks `turbo:chunker` cuts, under listed steps or a profile:
 `max_tokens` is the most tokens of the model's one chunk may hold (0 is
 the model's window) and `target_tokens` the size the chunker aims for
 (0 is half of `max_tokens`). Unset, the chunker's budget is the model's
-own, as before. A `max_tokens` over the model's window, one no larger
+own, as before. The pipeline's size weight, what a chunk pays for being
+a whole target off, is 1,000 at every target, the cost of one sentence
+boundary, and is not a field of the request;
+[chunker-size-weight.md](chunker-size-weight.md) has the measurement
+behind it. A `max_tokens` over the model's window, one no larger
 than the special and prompt tokens every row carries, and a
 `target_tokens` over `max_tokens` are `TURBO_E_INVALID_ARGUMENT` naming
 field 19 before anything runs, and so is a budget on a pipeline whose
@@ -263,6 +267,70 @@ UTF-8 bytes, UTF-16 code units and code points through the view's
 offset table; a split word is a byte subspan of its token when the
 pieces tile it, or an explicit form over the token otherwise.
 
+#### What a Universal Dependencies head reads
+
+A head trained on a Universal Dependencies treebank learned from the
+treebank's words: `did` and `n't` are two words there, and so are `de`
+and `el`. The search tokens (`turbo-tokenize:uax29-untyped`) keep
+`didn't` and `del` whole. Which of the two a tagging head reads follows
+from the request, by one rule:
+
+- **The request runs `turbo-tagger:words`** (always the case under
+  `turbo-tagger:heads` and `annotate-v1` on a bundle with a
+  `HEAD_TOKEN_SPLIT` head). The part of speech, morphology, lemma and
+  dependency steps read the `turbo:words` layer the split head wrote.
+  Each word is given to the encoder by its own form, which is the read
+  the trainer makes of a treebank's words, and each step writes the
+  word-anchored layer in place of the token-anchored one:
+
+  | Step | Layer written over the words |
+  |---|---|
+  | `turbo-tagger:pos` | `WordPosTags` (`turbo:pos<turbo:words>`) |
+  | `turbo-tagger:morphology` | `MorphFeatures<Words>` (`turbo:feats<turbo:words>`) |
+  | `turbo-tagger:lemmas` | `WordLemmas` (`turbo:lemmas<turbo:words>`) |
+  | `turbo-tagger:dependencies` | `WordDependencies` (`turbo:dependencies<turbo:words>`) |
+  | `turbo-tagger:xpos` | `WordPosTags` instance `xpos` (`turbo:pos<turbo:words>`, Language-specific tags) |
+
+  A row is one word, and a dependency head is a word index. A word's
+  offsets are its subspan of the token when its form tiles the token's
+  bytes, or the whole token's span otherwise. The token-anchored layer of
+  the same step is not written, so a caller never holds two readings of
+  one sentence.
+- **The request does not run `turbo-tagger:words`** (the bundle has no
+  split head, or the steps are named one by one without it). The same
+  steps read the search tokens and write `PosTags` (and its `xpos`
+  instance), `MorphFeatures<Tokens>`, `Lemmas` and `Dependencies<Tokens>`.
+
+The entity, span, relation, coreference and sentence steps read the
+tokens in both cases. A sentence whose words split no token gives the
+same rows either way, value for value, and costs no second encoder read;
+only a sentence with a split word is read again by its words.
+
+Two limits hold in both cases. A word always lies inside a search token,
+and the search tokenizer writes no token for a punctuation mark, so the
+heads see no punctuation words: a treebank-trained parser reads
+`She did n't answer` where its treebank had `She did n't answer .`, and
+its scores on gold treebank words (the scores a model's catalog entry
+quotes) are an upper bound on what the server gives. And three readers
+take the token-anchored layers only, so on a request that ran the split
+head they find none of the heads' answers:
+
+- `turbo-stem:terms` reads `PosTags` and `Lemmas` when they are there.
+  Its terms layer then carries no lemma column, also for
+  `turbo-keywords:yake`, which reads those terms.
+- The search projection (`SearchDocumentProjection`) reads `Lemmas` and
+  `Dependencies<Tokens>`, so its terms are the tokens' surface text.
+- `InspectDocumentWindow` labels a token with its `PosTags` tag, so its
+  tokens are labelled `token`.
+
+A pipeline that needs the heads' lemmas in its terms on such a bundle
+names the head steps one by one without `turbo-tagger:words`.
+
+`server/tests/progressive_heads_words.rs` holds the word-anchored layers
+to the trainer's read of the same word forms, field for field, and
+`server/tests/progressive_heads_conllu.rs` holds the CoNLL-U export of
+`She didn't answer the second question.` to one row a word.
+
 #### Language-specific tags
 
 `turbo-tagger:pos` writes the universal tags (UPOS) of the head on layer
@@ -275,7 +343,10 @@ carries the Penn Treebank tags (`VBD` against `VBN`, `NNS` against
 `PosTagAnnotation.tagset` naming the head. The default instance stays
 the universal head's, bit for bit what it is without the step, and
 every step that reads part-of-speech tags reads the default instance.
-`FormatDocument` `conllu` writes the instance to column 5 (`XPOS`),
+Under the split head (above) the step reads the words and writes the
+`xpos` instance of `WordPosTags`, so the Penn tags describe the same
+rows as the universal ones. `FormatDocument` `conllu` writes the
+instance to column 5 (`XPOS`),
 beside the universal tags in column 4, and leaves the column `_`
 without it. The step decodes from the request's one encoder read, so
 it adds no forward (`server/tests/progressive_heads_xpos.rs`).
@@ -326,6 +397,13 @@ and the most layer taps any head reads. The windows follow one plan:
   The tokenizer then reads no sentences, so the learned sentences, which
   read the tokens, run after it; normalization steps are refused beside
   a learned sentence step.
+
+When the request runs `turbo-tagger:words`, the steps that read the words
+(above) take the token read for every sentence whose words are its
+tokens, and one more read for the rest: the sentences holding a split
+word, each by its word forms, or under a whole-view head the view's
+words as one sequence. The second read is cached for the request like
+the first, so the four word-anchored steps share it.
 
 The span, relation and coreference steps decode through the tagger
 crate's decoders (`SpanHead`, `RelationHead`, `CorefHead`) and open no
@@ -2130,7 +2208,9 @@ tagger crate's annotators (partial bundles, morphology, BIO and span
 entities, relations, learned sentences, word splits, coreference) on
 Unicode text read in several windows, every head layer's offsets in all
 three `OffsetMode`s, the named selection refusals, and encoder forwards
-over whole requests.
+over whole requests. `progressive_heads_conllu.rs` formats what
+`annotate-v1` writes from a bundle with a token split head beside its
+tagging heads as CoNLL-U and finds every column filled.
 `server/tests/input_binding.rs` proves the caller's `InputBinding` on
 `AnalyzeStream` answers, progressive receipts and sink items:
 copied as given, absent when not sent, the projection and its receipt
