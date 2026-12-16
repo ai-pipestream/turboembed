@@ -160,7 +160,7 @@ impl Annotator for QueryTimeAnnotator {
             let (s, e) = (s as usize, e as usize);
             let Some(tok) = text.get(s..e) else { continue };
             let has_digit = tok.bytes().any(|b| b.is_ascii_digit());
-            let is_currency_num = has_digit && text.as_bytes().get(s.wrapping_sub(1)) == Some(&b'$');
+            let is_currency_num = has_digit && crate::extract::is_currency_adjacent(text, s, e);
             let num_time =
                 !self.is_spanish && !is_currency_num && (is_numeric_time_token(text, s, e) || (n <= 6 && has_digit));
             let ago_is_english = ago_is_english_at(idx);

@@ -130,16 +130,27 @@ pub(super) fn is_space(gap: &str) -> bool {
     !gap.is_empty() && joins_words(gap)
 }
 
+fn is_currency_symbol(c: char) -> bool {
+    turbo_unicode::category::general_category(c) == turbo_unicode::category::GeneralCategory::Sc
+}
+
+/// Whether a Unicode currency symbol (`$`, `€`, `£`, `¥`, etc.) stands
+/// immediately before `start` or immediately after `end` in `src`.
+pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool {
+    src.get(..start).and_then(|s| s.chars().next_back()).is_some_and(is_currency_symbol)
+        || src.get(end..).and_then(|s| s.chars().next()).is_some_and(is_currency_symbol)
+}
+
 /// The amount that ends just before word `unit`, with only whitespace and
 /// no paragraph break after it.
 pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amount> {
     let word = |k: usize| &src[toks[k].range()];
     let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(word(k), f);
-    // A number right after `$` is a price, which the time window never
-    // takes: it is no whole part of the fraction after it (`$5 1/2 hour
-    // ago`, `$5 ½ hour ago`).
-    let priced = |k: usize| src[..toks[k].start as usize].ends_with('$');
+    // A number right beside a currency sign (`$`, `€`, `£`, `¥`, etc.) is a
+    // price, which the time window never takes: it is no whole part of the
+    // fraction after it (`$5 1/2 hour ago`, `€5 ½ hour ago`, `5€ 1/2 hour ago`).
+    let priced = |k: usize| is_currency_adjacent(src, toks[k].start as usize, toks[k].end as usize);
     let prev = unit.checked_sub(1);
     let tail_start = prev.map_or(0, |p| toks[p].end as usize);
     let tail = &src[tail_start..toks[unit].start as usize];
