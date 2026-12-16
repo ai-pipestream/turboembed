@@ -542,6 +542,7 @@ live blocks to life:
 | The lesson's needs | Compares them with `Capabilities` and `DemoService/Describe`. A need that is not met says why and what provides it |
 | The hardware line | Lists the devices the server found, and opens to say which backends found none, failed their probe, or are not in this build |
 | A `turbo run` block | The block's texts in a box the reader may change, Run, Stop while the call is open, the browser's round trip time, the drawn answer, and "Show the call" with the method and the request's fields |
+| The block's Rust program | Moves it into "Show the call" as "The same call in Rust", and keeps its command on the texts and the model the reader has set |
 
 A lesson with a need that is not met stays readable and keeps its Run
 buttons off with the reason. A workbench that asks for a bearer token
@@ -1131,8 +1132,11 @@ either: every call the page makes goes through the demo to the server.
 block holds the lesson's texts, Run draws the similarity matrix and
 names the device that answered, "Show the call" lists the method and
 the request's fields and follows the reader's own text and model, and
-Ctrl+Enter runs from the box. Stop ends a call held open and the block
-runs again. With scripts off the lesson shows its block's fallback.
+Ctrl+Enter runs from the box. Under the fields is the block's Rust
+program as `manual/examples/` has it, with a command that names the
+reader's texts and model. Stop ends a call held open and the block
+runs again. With scripts off the lesson shows its block's fallback,
+and the program in a closed section under it.
 A folder of lessons of the test's own (`--manual-dir`) has a lesson
 the server cannot run: each need that is not met says why, and the
 button is off with the first reason. A workbench with a token says so

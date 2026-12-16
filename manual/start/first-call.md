@@ -115,6 +115,22 @@ is the subject of the lesson on embeddings and similarity.
 - Ask the server what it serves:
   `grpcurl -plaintext 127.0.0.1:8081 list` prints every service, and
   `inference.GRPCInferenceService/ModelMetadata` describes one model.
+- Make the call from Rust.
+  [manual/examples/embed.rs](../examples/embed.rs) is the live block
+  above as a program: it builds the same request with the generated
+  client and prints the cosine between every pair of vectors. Give it
+  your own sentences:
+
+  ```sh
+  cargo run -p turbo-manual-examples --example embed -- \
+      --text 'The cat sat on the mat.' --text 'A kitten rested on the rug.'
+  ```
+
+  ```text
+  potion-base-8M: 2 vectors of 256 numbers
+  1.000  0.400
+  0.400  1.000
+  ```
 
 ## Where to go next
 

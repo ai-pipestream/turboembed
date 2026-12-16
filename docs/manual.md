@@ -16,6 +16,7 @@ the renderer accepts, and the checks a lesson has to pass.
 | Lessons | `manual/<part>/<lesson>.md` | The text. Plain Markdown that reads correctly on GitHub |
 | Index | `manual/SUMMARY.md` | The parts and their lessons, in reading order |
 | Block registry | `manual/blocks.md` | Every live block a lesson may use, and its settings |
+| Examples | `manual/examples/` | Each run block as a Rust program, shown under the block with the command that runs it |
 | Images | `manual/figures/` | What a figure shows where it cannot run |
 | Recorded answers | `manual/recorded/` | Saved server answers for pages with no server behind them |
 | `turbo-manual` | `turbo-manual/` | The crate that renders the lessons to HTML and checks them |
@@ -204,6 +205,20 @@ working block in its place. On GitHub the block is a short code block.
 A setting that repeats, such as `text` above, has its values joined with
 line breaks in one attribute.
 
+A run block's placeholder also holds the block as a Rust program, in a
+closed section titled "The same call in Rust": the text of
+`manual/examples/NAME.rs`, and under it the command that runs the
+program with the block's own settings.
+
+```sh
+cargo run -p turbo-manual-examples --example embed -- --text 'The cat sat on the mat.' --text 'A kitten rested on the rug.'
+```
+
+Each `key: value` line of the block is one `--key 'value'`, in the
+block's order, quoted so that a shell passes the value on unchanged
+whatever it holds. `caption` and `image` describe the block and are
+not passed.
+
 ## What a live block does in the workbench
 
 A lesson page served by the workbench ends with the workbench's own
@@ -233,17 +248,25 @@ the request message with its type and the value this block sends. The
 list is read from the generated descriptors, so it cannot drift from
 the proto.
 
+Under the fields, "The same call in Rust" is the block's program from
+`manual/examples/` and the command that runs it. The command follows
+the reader: it names the texts now in the box and the model now picked,
+so pasting it into a terminal makes the call the Run button makes.
+
 Every call is binary protobuf through the generated Connect clients,
 the same path the workbench's tabs use.
 
 ## Adding a run block or a figure
 
 A block is three things in one change: its row in `manual/blocks.md`,
-its code under `demo/web/src/learn/`, and its name in the registry. Two
+its code under `demo/web/src/learn/`, and its name in the registry. A
+run block is a fourth: its Rust program under `manual/examples/`. Three
 tests hold them together. `turbo-manual check` refuses a lesson that
-names a block or a setting the table does not have, and the page's unit
-test `learn-registry` fails when the table and the registry differ in
-either direction.
+names a block or a setting the table does not have, and a run block
+that has no program. The page's unit test `learn-registry` fails when
+the table and the registry differ in either direction. The examples'
+own test (`examples/manual/tests/blocks.rs`) fails when the table, the
+programs and their build targets differ.
 
 | Piece | File | What it is |
 |---|---|---|
@@ -252,6 +275,8 @@ either direction.
 | A run recipe | `demo/web/src/learn/runs/NAME.ts` | One gRPC call and how its answer is drawn |
 | A figure | `demo/web/src/learn/figures/NAME.ts` | One function that draws into its element |
 | The registry | `demo/web/src/learn/registry.ts` | Block names to code |
+| A run block's program | `manual/examples/NAME.rs` | The same call as a Rust program a reader can run |
+| The examples' crate | `examples/manual/` | Builds the programs, reads their settings, and runs each against a server in its tests |
 
 ### A run recipe
 
@@ -268,6 +293,25 @@ A recipe has six members:
 
 `demo/web/src/learn/runs/embed.ts` is the whole of `run embed` in fifty
 lines, and the place to start from.
+
+### A run block's program
+
+The program is what a reader copies into a service of their own, so it
+is the call and nothing around it: the generated stubs from
+`turbo-client`, the request built field by field, the answer printed as
+text. `manual/examples/embed.rs` is the one to start from.
+
+| Part | What it is |
+|---|---|
+| `pub async fn run(settings: &Settings) -> Answer` | The call. It returns the text the program prints, so a test can read it |
+| `main` | `finish(run(&Settings::from_args()).await)`: prints the text, or every cause of a failure with exit status 1 |
+| `Settings` | The block's settings from the command line: `--key value` for each, and `--server URL` for a server that is not at `http://127.0.0.1:8081` |
+| `[[example]]` in `examples/manual/Cargo.toml` | The target `cargo run --example NAME` finds, with its `path` to the program |
+
+A new program also gets its name in `RUN` in
+`examples/manual/tests/blocks.rs` and a test there that starts a server
+in the process, calls `run`, and holds what it prints against the same
+answer fetched another way.
 
 ### A figure
 
@@ -379,7 +423,7 @@ failure when there is one. Run it from the root of the repository.
 | Index | A lesson file is not in `SUMMARY.md`, or an entry has no file, or their titles differ |
 | Header | A key is unknown or repeated, `title` is missing, `needs` is malformed |
 | Markdown | Anything outside the subset above |
-| Live blocks | A block or a setting is not in `manual/blocks.md` |
+| Live blocks | A block or a setting is not in `manual/blocks.md`, a run block has no program in `manual/examples/`, or a program there belongs to no run block |
 | Links | A lesson, a heading, an image or a file of the repository does not exist |
 | Excerpts | A quote is no longer the text of its item |
 
@@ -463,6 +507,7 @@ block shows its fallback.
 | Run blocks, "Show the call" | `demo/web/src/learn/run.ts`, `demo/web/src/learn/call.ts` |
 | Needs and detected hardware | `demo/web/src/learn/needs.ts`, `demo/web/src/learn/devices.ts` |
 | Recipes, figures and the registry | `demo/web/src/learn/runs/`, `demo/web/src/learn/figures/`, `demo/web/src/learn/registry.ts` |
+| The run blocks as Rust programs | `manual/examples/`, `examples/manual/` |
 | The tree test | `bench/tests/tree/manual.rs` |
 
 The block tree itself comes from `analysis/markdown-parser`, the parser

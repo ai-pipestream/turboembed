@@ -13,6 +13,10 @@ once.
 |---|---|---|
 | `run embed` | `model`, `text+` | Sends each `text` to `ModelInfer` on the served embedding model named by `model` (the first one served when it is left out) and shows the cosine between every pair of vectors. |
 
+Every `run` block is also a Rust program, `examples/NAME.rs` beside
+this file: `run embed` is `examples/embed.rs`. A lesson page shows the
+program under the block, with the command that runs it.
+
 Every block also takes two settings that are not listed per block:
 
 - `caption`: one sentence that says what the block shows. It is the
