@@ -59,11 +59,31 @@ fn glued_or_split_tonne_keeps_its_reading() {
     let mut failures = Vec::new();
     for lang in LANGUAGES {
         let analyzer = analyzer(lang);
-        for (query, want) in [("2 t / m3", "2 t"), ("2 t/m3", "2 t"), ("5 t\n\n/m 10", "5 t")] {
+        for (query, want) in [
+            ("2 t / m3", "2 t"),
+            ("2 t/m3", "2 t"),
+            ("5 t\n\n/m 10", "5 t"),
+            ("5 t /\n\nm 10", "5 t"),
+            ("5 t / m\n\n10", "5 t"),
+        ] {
             let got = quantities(&analyzer, query);
             if got != [want] {
                 failures.push(format!("{lang} {query:?}: got {got:?}; want [{want:?}]"));
             }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A capital `M` joins too: `1 t / M 3` reads no quantity in `en`
+/// and `es`, pinning the upper-case arm of the guard.
+#[test]
+fn spaced_tm_capital_m_is_no_tonne() {
+    let mut failures = Vec::new();
+    for lang in ["en", "es"] {
+        let got = quantities(&analyzer(lang), "1 t / M 3");
+        if !got.is_empty() {
+            failures.push(format!("{lang} \"1 t / M 3\": got {got:?}; want no quantity"));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
