@@ -53,6 +53,9 @@ pub(crate) fn peek_after_day(text: &str, starts: &[u32], ends: &[u32], lo: usize
         && !turbo_grammar::engine::lexer::in_address(text, starts[hi] as usize, ends[hi] as usize)
 }
 
+mod less_head;
+pub(crate) use less_head::{extend_less_than, extend_menos_head, joined_keeps_negation};
+
 /// Extends a Spanish window that stopped at its left reach on the first
 /// day of a day range (`1 al 3 de julio`) back to the `de` or `del` that
 /// opens the range, as `desde` and `entre` already reach it: the opener
