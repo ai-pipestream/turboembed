@@ -165,8 +165,27 @@ pub(crate) fn and_fraction(c: &Ctx<'_>, v: &Value, milli: i32) -> Option<Value> 
     emit_duration(c, Duration::of(unit, n.checked_add(milli)?), Modifier::NONE)
 }
 
+fn independent_count(c: &Ctx<'_>) -> bool {
+    let last = c.end - 1;
+    crate::lang::half_starts_count(c.word(last), &c.text[c.lexeme(last).end as usize..])
+}
+
+/// The full phrase disambiguates `a second` from the ordinal.
+fn b_second_and_half(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if independent_count(c) {
+        return None;
+    }
+    emit_duration(c, Duration::of(Unit::Second, MILLI + MILLI / 2), Modifier::NONE)
+}
+
 pub(crate) fn b_dur_and_half(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    and_fraction(c, &v[0], 500)
+    if independent_count(c) {
+        return None;
+    }
+    // A fortnight is stored as two weeks, so its half adds one week.
+    let fortnight =
+        (c.start..c.end).any(|i| matches!(c.word(i), "fortnight" | "fortnights" | "quincena" | "quincenas"));
+    and_fraction(c, &v[0], if fortnight { MILLI } else { MILLI / 2 })
 }
 
 pub(crate) fn b_dur_and_quarter(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -224,6 +243,12 @@ pub(super) static RULES: &[Rule] = &[
     rr("shift_zero", SHIFT_LENGTH, &[node(NUM), node(UNIT)], b_zero_shift),
     rr("shift_sum", SHIFT_LENGTH, &[node(SHIFT_LENGTH), opt_word(","), opt_word("and"), node(SHIFT_LENGTH)], b_dur_sum),
     rr("dur_sum", DUR, &[node(DUR), opt_word(","), opt_word("and"), node(DUR)], b_dur_sum),
+    rr(
+        "dur_second_half",
+        DUR,
+        &[word("a"), word("second"), word("and"), opt_word("a"), word("half")],
+        b_second_and_half,
+    ),
     rr("dur_and_half", DUR, &[node(DUR), word("and"), opt_word("a"), word("half")], b_dur_and_half),
     rr("dur_and_quarter", DUR, &[node(DUR), word("and"), word("a"), word("quarter")], b_dur_and_quarter),
     rr("dur_more", DUR, &[word("more"), word("than"), node(DUR)], b_more),

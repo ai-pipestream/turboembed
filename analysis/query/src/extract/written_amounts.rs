@@ -3,7 +3,8 @@
 //! fraction `1/2`, a mixed number `1 1/2`, a vulgar fraction `½` or
 //! `1½`, `1 and a half` and `1 y medio`. The word spans skip the slash
 //! and the vulgar fraction, so they are read from the text between two
-//! words.
+//! words. A half can also follow the unit: `a month and a half`, `un mes
+//! y medio`, `een maand en een half`.
 //!
 //! A time or quantity filter that starts inside such an amount reads only its
 //! last part as the length: `2 months ago` in `1 1/2 months ago`, `3/2
@@ -99,18 +100,74 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
         let first = whole_before(numerator).filter(|&w| !priced(w)).unwrap_or(numerator);
         return Some(Amount { start: toks[first].start, first, fraction: true });
     }
+    let counted_before =
+        |k: usize| k.checked_sub(1).filter(|&w| (is_whole(word(w)) || is(w, is_number_word)) && is_space(gap(w, k)));
     if is(p, |w| w == "half") {
         let a = p.checked_sub(1).filter(|&a| is(a, |w| w == "a") && is_space(gap(a, p)))?;
         let and = a.checked_sub(1).filter(|&n| is(n, |w| w == "and") && is_space(gap(n, a)))?;
-        let first = whole_before(and)?;
+        let first = counted_before(and)?;
         return Some(Amount { start: toks[first].start, first, fraction: true });
     }
     if is(p, |w| matches!(w, "medio" | "media")) {
         let y = p.checked_sub(1).filter(|&y| is(y, |w| w == "y") && is_space(gap(y, p)))?;
-        let first = whole_before(y)?;
+        let first = counted_before(y)?;
         return Some(Amount { start: toks[first].start, first, fraction: true });
     }
     is_number(word(p)).then_some(plain)
+}
+
+/// A written cardinal or article that counts a unit: `one`, `a`, `dos`,
+/// `una`, `een`.
+#[rustfmt::skip]
+fn is_number_word(lower: &str) -> bool {
+    crate::lang_model::is_es_number_word(lower)
+        || matches!(
+            lower,
+            "a" | "an" | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine" | "ten"
+                | "eleven" | "twelve" | "thirteen" | "fourteen" | "fifteen" | "sixteen" | "seventeen" | "eighteen"
+                | "nineteen" | "twenty" | "thirty" | "forty" | "fifty" | "sixty" | "seventy" | "eighty" | "ninety"
+                | "hundred" | "thousand" | "million" | "billion"
+                | "un" | "una" | "een" | "één" | "twee" | "drie" | "vier" | "vijf" | "zes" | "zeven" | "acht"
+                | "negen" | "tien"
+        )
+}
+
+/// The unit a half follows when the words that end at word `last` are
+/// `and a half`, `and half`, `y medio`, `y media`, `en een half` or `en
+/// half` on one line: the word before them.
+pub(super) fn unit_before_half(src: &str, toks: &[Span], last: usize) -> Option<usize> {
+    let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
+    let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
+    let back = |k: usize, f: fn(&str) -> bool| k.checked_sub(1).filter(|&w| is(w, f) && is_space(gap(w, k)));
+    if turbo_grammar::lang::half_starts_count(&src[toks[last].range()], &src[toks[last].end as usize..]) {
+        return None;
+    }
+    let link = if is(last, |w| matches!(w, "medio" | "media")) {
+        back(last, |w| w == "y")?
+    } else if is(last, |w| w == "half") {
+        let article = back(last, |w| matches!(w, "a" | "een"));
+        let link = back(article.unwrap_or(last), |w| matches!(w, "and" | "en"))?;
+        let english = is(link, |w| w == "and");
+        if article.is_some_and(|a| is(a, |w| w == "a") != english) {
+            return None;
+        }
+        link
+    } else {
+        return None;
+    };
+    link.checked_sub(1).filter(|&u| is_space(gap(u, link)))
+}
+
+/// Where the amount of a unit with a half after it starts: at its digit
+/// or written amount (`1 month and a half`, `a month and a half`, `un mes
+/// y medio`), or at the unit when it has none (`month and a half`).
+pub(super) fn halved_amount(src: &str, toks: &[Span], unit: usize) -> Amount {
+    let counted = unit.checked_sub(1).filter(|&p| {
+        let gap = &src[toks[p].end as usize..toks[unit].start as usize];
+        is_space(gap) && (is_number(&src[toks[p].range()]) || with_lowercase(&src[toks[p].range()], is_number_word))
+    });
+    let first = counted.unwrap_or(unit);
+    Amount { start: toks[first].start, first, fraction: true }
 }
 
 /// A word that ends a written amount and starts the length's unit:
@@ -125,10 +182,34 @@ fn may_start_inside(src: &str, filter: &QueryFilter) -> bool {
     before.ends_with(|c: char| c == '/' || c.is_ascii_digit() || is_vulgar(c))
 }
 
+/// Check for a joining word before collecting the source spans.
+fn may_end_inside(src: &str, filter: &QueryFilter) -> bool {
+    let after = src[filter.span.end as usize..].trim_start_matches(is_inline_space);
+    let link = after.split(is_inline_space).next().unwrap_or_default();
+    ["and", "y", "en"].iter().any(|w| link.eq_ignore_ascii_case(w))
+}
+
+/// A shorter reading can end at the unit, as in `in 1 month` when the
+/// query says `in 1 month and a half`. The filter must count the unit.
+/// In `last week and half a dozen refunds`, the half starts a new phrase.
+fn ends_before_half(src: &str, toks: &[Span], span: Span) -> bool {
+    let unit = toks.partition_point(|t| t.end < span.end);
+    if !toks
+        .get(unit)
+        .is_some_and(|t| t.end == span.end && with_lowercase(&src[t.range()], super::refused_shifts::is_unit))
+    {
+        return false;
+    }
+    let amount = halved_amount(src, toks, unit);
+    amount.first < unit
+        && amount.start >= span.start
+        && (unit + 2..toks.len().min(unit + 4)).any(|last| unit_before_half(src, toks, last) == Some(unit))
+}
+
 /// Drop a time or quantity filter that reads only part of a fraction.
 pub(super) fn drop_cut_amounts(doc: &Document, filters: &mut Vec<QueryFilter>) {
     let src = doc.source();
-    if !filters.iter().any(|f| may_start_inside(src, f)) {
+    if !filters.iter().any(|f| may_start_inside(src, f) || may_end_inside(src, f)) {
         return;
     }
     let toks = source_word_spans(doc);
@@ -136,6 +217,9 @@ pub(super) fn drop_cut_amounts(doc: &Document, filters: &mut Vec<QueryFilter>) {
     // date or clock cannot count toward a later length (`12:30 1/2 hour`).
     let mut previous_end = 0;
     filters.retain(|f| {
+        if may_end_inside(src, f) && ends_before_half(src, &toks, f.span) {
+            return false;
+        }
         let boundary = std::mem::replace(&mut previous_end, f.span.end);
         if !may_start_inside(src, f) {
             return true;
