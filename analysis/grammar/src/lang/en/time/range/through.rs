@@ -4,6 +4,7 @@
 
 use crate::engine::{Dim, Grammar, Lexicon};
 use crate::lang::en::time::{ENGLISH_TIMES, MONTH, PART, WEEKDAY};
+use crate::time::Duration;
 
 use super::modifiers::{relate, whole_date};
 use super::*;
@@ -105,7 +106,7 @@ pub(in crate::lang) fn through_period(v: &[Value], c: &Ctx<'_>, joiners: &Joiner
     let point = v.last()?;
     whole_date(c, point)??;
     let TimeValue::Point { point: p, .. } = tval(c, point)? else { return None };
-    (!goes_on(c, p.date, joiners)).then(|| relate(c, point, Relation::Until))?
+    (!goes_on(c, p.date, p.shift, joiners)).then(|| relate(c, point, Relation::Until))?
 }
 
 /// Whether the words after the match go on naming its date, so that a
@@ -124,11 +125,18 @@ pub(in crate::lang) fn through_period(v: &[Value], c: &Ctx<'_>, joiners: &Joiner
 ///   october`, `the week after next`) and, for a week or a year, its
 ///   number (`the week 31`, `the year 2008`).
 ///
+/// A holiday takes no clock or part, as no rule joins one after it
+/// (`through christmas 3pm` keeps its bound).
+///
 /// A match that ends in the hour of a clock is a day and a clock, not a
 /// date (`20 juli 15 uur`). Any other date keeps its bound: `through next
-/// month monday`, `through next week after lunch`.
-fn goes_on(c: &Ctx<'_>, date: DateSpec, joiners: &Joiners<'_>) -> bool {
+/// month monday`, `through next week after lunch`. A moved date keeps its
+/// bound unless its open duration goes on ([`open_duration_continues`]).
+fn goes_on(c: &Ctx<'_>, date: DateSpec, shift: Duration, joiners: &Joiners<'_>) -> bool {
     let Some(next) = c.after() else { return false };
+    if !shift.is_zero() {
+        return open_duration_continues(c, next, joiners);
+    }
     // The last word of the match is the hour of a clock, not a part of
     // the date: `20 juli 15 uur`, `july 20 5 pm`, `friday five pm`.
     let last = c.end - 1;
@@ -143,12 +151,40 @@ fn goes_on(c: &Ctx<'_>, date: DateSpec, joiners: &Joiners<'_>) -> bool {
     }
     match date {
         _ if month_goes_on(c, date, next) => true,
-        _ if date.is_day() => day_goes_on(c, next, joiners),
+        _ if date.is_day() && !matches!(date, DateSpec::Holiday { .. } | DateSpec::HolidayNear { .. }) => {
+            day_goes_on(c, next, joiners)
+        }
         DateSpec::Rel { grain: TimeGrain::Week, .. } => {
             joiners.is(word, joiners.weekday) || last_of_month(c, next, joiners)
         }
         _ => false,
     }
+}
+
+/// Whether an open duration (`in 2 days`, `over 2 dagen`) goes on with a
+/// smaller unit after it (`3 hours`, `een uur`), so that the longer
+/// duration reads instead of the bound. A tail the duration does not
+/// take keeps the bound: a clock or a part (`3pm`, `morning`, `5u`), or
+/// a unit no smaller than the open one (`3 days` after `in 2 days`).
+fn open_duration_continues(c: &Ctx<'_>, next: usize, joiners: &Joiners<'_>) -> bool {
+    let Some(open) = unit_rank(c.word(c.end - 1)) else { return false };
+    let count = c.lexeme(next).kind == Kind::Numeral || joiners.names_hour(c, next) || c.word(next) == "een";
+    count && next + 1 < c.lexed.len() && unit_rank(c.word(next + 1)).is_some_and(|tail| tail < open)
+}
+
+/// The rank of a duration-unit word, seconds lowest, or `None` for
+/// anything else. `u` is no continuing unit: `5u` is a clock.
+fn unit_rank(word: &str) -> Option<u8> {
+    Some(match word {
+        "second" | "seconds" | "seconde" | "seconden" => 0,
+        "minute" | "minutes" | "minuut" | "minuten" => 1,
+        "hour" | "hours" | "uur" | "uren" => 2,
+        "day" | "days" | "dag" | "dagen" => 3,
+        "week" | "weeks" | "weken" => 4,
+        "month" | "months" | "maand" | "maanden" => 5,
+        "year" | "years" | "jaar" | "jaren" => 6,
+        _ => return None,
+    })
 }
 
 /// Whether the number after a bare month is its day (`july 20`), so that

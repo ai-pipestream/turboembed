@@ -237,6 +237,8 @@ fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
         ("through friday morning", "friday morning"),
         ("through friday july 24 3pm", "friday july 24 3pm"),
         ("through friday five pm", "friday five pm"),
+        // An open duration goes on with a smaller unit after it.
+        ("through in 2 days 3 hours", "in 2 days 3 hours"),
         ("thru july 20 3pm", "july 20 3pm"),
         ("up to july 20 at 5pm", "july 20 at 5pm"),
         // An edge of a date is a point of its own.
@@ -282,6 +284,11 @@ fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
         ("tot en met 20 juli om 15 uur", "20 juli om 15 uur"),
         ("tot en met vrijdag 15 uur", "vrijdag 15 uur"),
         ("tot en met vrijdag vijf uur", "vrijdag vijf uur"),
+        // An open duration goes on with a smaller unit after it.
+        ("tot en met over 2 dagen een uur", "over 2 dagen een uur"),
+        ("tot en met over 2 dagen 30 minuten", "over 2 dagen 30 minuten"),
+        ("tot en met over 2 dagen 3 uren", "over 2 dagen 3 uren"),
+        ("tot en met over 2 dagen 15 uur", "over 2 dagen 15 uur"),
     ];
     let mut wrong = Vec::new();
     for (lang, rows) in [("en", &english[..]), ("es", &english[..]), ("nl", &dutch[..])] {
@@ -360,6 +367,26 @@ fn a_period_the_next_words_do_not_join_keeps_the_bound() {
         ("tomorrow at 99", "2026-07-16"),
         ("tomorrow at twenty", "2026-07-16"),
         ("tomorrow half four", "2026-07-16"),
+        // A holiday takes no clock or part after it.
+        ("christmas 3pm", "2026-12-26"),
+        ("christmas morning", "2026-12-26"),
+        ("christmas at 5pm", "2026-12-26"),
+        ("easter 3pm", "2027-03-29"),
+        ("halloween morning", "2026-11-01"),
+        ("next christmas 3pm", "2026-12-26"),
+        ("christmas eve 3pm", "2026-12-25"),
+        ("easter sunday 3pm", "2027-03-29"),
+        ("christmas day 3pm", "2026-12-26"),
+        ("christmas 2026 3pm", "2026-12-26"),
+        ("easter sunday morning", "2027-03-29"),
+        // A moved date takes no clock or part after it either.
+        ("2 days from now 3pm", "2026-07-17"),
+        ("2 days from now morning", "2026-07-17"),
+        ("3 days ago 3pm", "2026-07-12"),
+        ("2 weeks from today 3pm", "2026-07-29"),
+        ("in 2 days 3pm", "2026-07-17"),
+        ("in 2 days morning", "2026-07-17"),
+        ("in 2 days at 3", "2026-07-17"),
     ];
     let dutch = [
         ("morgen om het kantoor", "2026-07-16"),
@@ -389,6 +416,16 @@ fn a_period_the_next_words_do_not_join_keeps_the_bound() {
         ("morgen 5.3", "2026-07-16"),
         ("morgen 25.30", "2026-07-16"),
         ("morgen voor vijf", "2026-07-16"),
+        // A holiday takes no clock or part after it.
+        ("kerst ochtend", "2026-12-26"),
+        ("kerst 15 uur", "2026-12-26"),
+        // A moved date takes no clock or part after it either.
+        ("2 dagen geleden 15 uur", "2026-07-13"),
+        ("over 2 dagen ochtend", "2026-07-17"),
+        ("over 2 dagen 15:00", "2026-07-17"),
+        ("over 2 dagen om 3 uur", "2026-07-17"),
+        ("over 2 dagen half 4", "2026-07-17"),
+        ("over 2 dagen 5u", "2026-07-17"),
     ];
     let mut wrong = Vec::new();
     for (lang, cue, until, rows) in [
