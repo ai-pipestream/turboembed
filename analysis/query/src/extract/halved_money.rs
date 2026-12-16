@@ -10,7 +10,8 @@ use turbo_grammar::{DUTCH, DUTCH_UNITS, ENGLISH_UNITS, Grammar, SPANISH_UNITS};
 use turbo_unicode::category::{GeneralCategory, general_category};
 
 use super::written_amounts::{
-    amount_before, half_after_span, is_number_word, is_space, is_whole, unit_before_half, unit_follows_half,
+    amount_before, half_after_span, is_number_word, is_space, is_whole, joins_words, unit_before_half,
+    unit_follows_half,
 };
 use crate::lang_model::with_lowercase;
 use crate::model::{FilterKind, MoneyFilter, QueryFilter};
@@ -143,15 +144,30 @@ fn hundred(src: &str, toks: &[Span], w: usize) -> bool {
 /// a candidate from `first` holds only its last part: a numeral or number
 /// word right before it (`1 200 euros`, read from `200`), or a hundred or
 /// a scale before a joining word (`three hundred and 5 dollars`, read
-/// from `5`). A count of its own before a joining word does not go on:
+/// from `5`) or a hyphen gap (`three hundred - 5 dollars`, `hundred-5
+/// dollars`). A count of its own before a joining word does not go on:
 /// `5 and 3 dollars`.
 fn goes_on_before(src: &str, toks: &[Span], first: usize) -> bool {
     let word = |k: usize| &src[toks[k].range()];
+    let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
     let apart = |a: usize, b: usize| {
-        let gap = &src[toks[a].end as usize..toks[b].start as usize];
+        let gap = gap(a, b);
         !gap.is_empty() && is_space(gap)
     };
-    let Some(prev) = first.checked_sub(1).filter(|&p| apart(p, first)) else { return false };
+    let Some(prev) = first.checked_sub(1) else { return false };
+    // A hyphen gap after a hundred or a scale refuses like a link
+    // word: `three hundred - 5 dollars and a half` and `hundred-5
+    // dollars and a half` stay free text, as `three hundred and 5
+    // dollars and a half` does.
+    if let Some((before, after)) = gap(prev, first).split_once('-') {
+        return !after.contains('-')
+            && joins_words(before)
+            && joins_words(after)
+            && with_lowercase(word(prev), scale_power).is_some();
+    }
+    if !apart(prev, first) {
+        return false;
+    }
     if with_lowercase(word(prev), |w| matches!(w, "and" | "y" | "en")) {
         return prev.checked_sub(1).is_some_and(|p| apart(p, prev) && with_lowercase(word(p), scale_power).is_some());
     }
