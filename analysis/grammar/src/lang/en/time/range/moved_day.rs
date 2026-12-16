@@ -3,7 +3,7 @@
 
 use crate::lang::en::time::compose::head_words;
 use crate::lang::en::time::emit_point;
-use crate::time::duration::Unit;
+use crate::time::duration::{MILLI, Unit};
 
 use super::bounds::past_cue_hyphen;
 use super::for_length::length_start;
@@ -176,7 +176,7 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
     }
     // A clock after a named day counts from that day's midnight, shown in the length's
     // finest unit. Keep mixed calendar and clock lengths separate from whole-day windows.
-    if after && d.parts().iter().all(|(u, _)| u.is_clock()) && d.millis() > 0 && d.millis() % 1000 == 0 {
+    if after && d.parts().iter().all(|(u, _)| u.is_clock()) && d.millis() > 0 && d.millis() % i64::from(MILLI) == 0 {
         let shown = match d.finest() {
             Some(Unit::Minute) => Shown::Minute,
             Some(Unit::Second) => Shown::Second,
