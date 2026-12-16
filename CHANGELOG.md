@@ -269,6 +269,14 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- The manual: lessons as Markdown under `manual/`, listed in
+  `manual/SUMMARY.md`, and the `turbo-manual` crate that renders them
+  to HTML and checks them. A lesson carries a header, live blocks
+  (`turbo run NAME`, `turbo figure NAME`, registered in
+  `manual/blocks.md`) and code excerpts held to the source they quote.
+  `turbo-manual check` reports each problem with its file and line, and
+  `turbo-manual export OUT --base PREFIX` writes the lessons as static
+  pages (docs/manual.md) (#4456).
 - `turbo-kserve` serves GLiREL relation packages (`glirel.json`) on CPU
   and GPU devices for `turbo:zero-shot-relations`, beside GLiNER2, warms
   them on a config reload (`glirel_warm`), and adds `--catalog-user USER`
@@ -873,6 +881,13 @@ In what a release holds:
   search projection, and `Serve::sink_search_projection` is now a
   `SinkSearch` (docs/grpc-analysis.md, docs/quality-consumers.md)
   (#3690).
+- The zoo index lists two English bundles on `answerdotai/ModernBERT-base`
+  trained on UD English EWT r2.18, share-alike and fetched from this
+  repository's releases only after the user accepts CC BY-SA 4.0:
+  `turbo-en-ewt-deps-modernbert-base-lora16-1`, a dependency parser over
+  the encoder tuned with LoRA rank 16 (test LAS 0.9134, #4457), and
+  `turbo-en-ewt-syntax-modernbert-base-1`, UPOS, XPOS, features, lemma
+  and dependency heads over the frozen encoder (#4461).
 - `Capabilities` lists what the machine holds:
   `CapabilitiesResponse.devices` (field 8, `DetectedDevice`) is every
   device the runtime found, loaded on or not, with its backend, ordinal,
@@ -897,6 +912,29 @@ In what a release holds:
 
 ### Changed
 
+- A bundle's Universal Dependencies heads read the treebank's words on
+  the server when the request runs the bundle's token split head
+  (`turbo-tagger:words`, always under `turbo-tagger:heads` and
+  `annotate-v1` on a bundle with one): `turbo-tagger:pos`,
+  `turbo-tagger:morphology`, `turbo-tagger:lemmas` and
+  `turbo-tagger:dependencies` then read `turbo:words`, each word by its
+  own form as the trainer reads a treebank, and write the word-anchored
+  layers (`turbo:pos<turbo:words>` and so on) in place of the
+  token-anchored ones, so `didn't` is tagged and parsed as `did` and
+  `n't`. A sentence that splits no token costs no second encoder read,
+  and a request without the split step reads the tokens as before. A
+  caller that ran `annotate-v1` on a bundle with a split head and read
+  `turbo:pos`, `turbo:feats`, `turbo:lemmas` or `turbo:dependencies` now
+  finds the word-anchored layer of the same id
+  (docs/grpc-analysis.md, What a Universal Dependencies head reads)
+  (#4476).
+- `AnalyzePipeline`'s `turbo:chunker` step prices a chunk's distance from
+  its target with a size weight of 1,000, one sentence boundary, at
+  every target; it was twice the target, which left the target with
+  almost no pull under a 510 token maximum and overweighted it for large
+  windows. Chunk boundaries move for most documents: chunks sit closer
+  to `target_tokens`, and there are more of them under a 510 token
+  maximum (docs/chunker-size-weight.md) (#4490).
 - With `--catalog-dir`, startup `--model bundle=`, `--config` and
   `--bundle-dir` loads are now licence gated as `LoadBundle` and a model
   named by id are: a bundle whose licence needs acceptance loads only
@@ -1010,6 +1048,16 @@ In what a release holds:
 
 ### Fixed
 
+- `FormatDocument` `conllu` no longer writes empty LEMMA, UPOS, FEATS,
+  HEAD and DEPREL columns for a graph that has a `turbo:words` layer
+  beside token-anchored tags, lemmas or dependencies (a bundle with a
+  token split head and tagging heads under `annotate-v1`). The rows are
+  the units the columns describe: the words, their own forms kept, when
+  every word is its token or a word-anchored layer fills the columns, and
+  the tokens when the words are not the tokens and only token-anchored
+  layers fill them; a token-anchored column beside word-anchored ones
+  over words that are not the tokens is refused, naming the layer and the
+  first such word (docs/grpc-inspect.md, #4476).
 - The start-up check of configured profiles no longer overwrites a
   `Server::reload_profiles` that landed while it ran (#3782).
 - The zoo's HTTP transport (`turbo-zoo fetch`, `InstallModel`, a
@@ -1163,6 +1211,18 @@ In what a release holds:
   `TURBO_E_UNSUPPORTED` after the weights were verified. The rotary
   families' reason names levelzero among the backends that run them,
   and `bundle/recipes/sat-3l.json` lists `cpu` alone (#1855).
+- `turbo-kserve --model id=ID` serves a zoo bundle of trained heads (an
+  analysis artifact, `KIND_HEAD` or `KIND_MODEL` in
+  `FORMAT_SAFETENSORS` with `manifest.json` among its files) by its zoo
+  id; it was refused as not an encoder bundle, although the workbench
+  installs and loads it (docs/kserve.md, #4457, #4461).
+- `AnalysisService/LoadBundle` on a server with a catalog asks for the
+  loading user's acceptance of the licence each head was trained under
+  (`head_provenance[].spdx`), not only of `model.license`: a bundle of
+  heads trained on share-alike data over a permissive encoder loaded
+  from a path with no acceptance on record. A head whose `license_class`
+  needs acceptance and that names no such licence is refused by name
+  (docs/grpc-analysis.md, #4478).
 
 ### Breaking
 

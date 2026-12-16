@@ -201,3 +201,17 @@ pub fn coref_head() -> Value {
         "coref": {"dim": 6, "antecedents": 4}, "artifact": "weights-f32", "tensor_prefix": "heads.coref"
     })
 }
+
+/// A token split head that keeps every token but `didn't`, which its
+/// seen lookup splits into `did` and `n't` whatever the seeded scorer
+/// says: the contraction a UD treebank writes as two words (#4476).
+pub fn contraction_head() -> Value {
+    use turbo::head::edit_tree::EditTree;
+    let split = ["did", "n't"].map(|w| EditTree::mine("didn't", w).label()).join(" ");
+    json!({
+        "name": "words", "layer": "turboembed:words", "kind": "HEAD_TOKEN_SPLIT",
+        "labels": ["_", split], "scheme": "SCHEME_TAGS", "word_pooling": "WORD_POOLING_FIRST",
+        "decode": "DECODE_EDIT_TREE", "seen": {"min_count": 1, "tokens": [{"token": "didn't", "label": split}]},
+        "artifact": "weights-f32", "tensor_prefix": "heads.words"
+    })
+}
