@@ -111,25 +111,29 @@ fn no_two_filters_share_a_word() {
     }
 }
 
-/// A comparison before a length starting `now` stays on the length and
-/// leaves `starting now` as a separate lower bound.
+/// A comparison head binds a length starting `now` as it binds any span:
+/// an upper head is the span itself and a lower head is on or after its
+/// end, as `at least 2 hours from now` is. A sign is no such head, so it
+/// stays on the length and leaves `starting now` as a separate lower
+/// bound.
 #[test]
-fn a_comparison_before_a_length_starting_now_stays_on_the_length() {
-    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
-    let now = Some(local("2026-07-14T00:00"));
+fn a_comparison_head_before_a_length_starting_now_binds_the_span() {
+    use QueryComparisonOp::{Gte, Lt, Range};
+    let now = local("2026-07-14T00:00");
     for language in ["en", "es"] {
         let analyzer = analyzer(language);
-        for (query, surface, op) in [
-            ("less than 2 hours starting now", "less than 2 hours", Lt),
-            ("more than 2 hours starting now", "more than 2 hours", Gt),
-            ("< 2 hours starting now", "< 2 hours", Lt),
-            ("at most 2 hours and 30 minutes starting now", "at most 2 hours and 30 minutes", Lte),
-            ("less than 3 days starting now", "less than 3 days", Lt),
+        for (query, op, start, end) in [
+            ("less than 2 hours starting now", Range, now, Some("2026-07-14T02:00")),
+            ("more than 2 hours starting now", Gte, local("2026-07-14T02:00"), None),
+            ("at least 2 hours from now", Gte, local("2026-07-14T02:00"), None),
+            ("at most 2 hours and 30 minutes starting now", Range, now, Some("2026-07-14T02:30")),
+            ("less than 3 days starting now", Range, now, Some("2026-07-17T00:00")),
         ] {
-            let (got, free) = rows(&analyzer, query);
-            let want = vec![(surface.to_owned(), op, None, None), ("starting now".to_owned(), Gte, now, None)];
-            assert_eq!((got, free), (want, String::new()), "{language} {query:?}");
+            let want = vec![(query.to_owned(), op, Some(start), end.map(local))];
+            assert_eq!(rows(&analyzer, query), (want, String::new()), "{language} {query:?}");
         }
+        let want = vec![("< 2 hours".to_owned(), Lt, None, None), ("starting now".to_owned(), Gte, Some(now), None)];
+        assert_eq!(rows(&analyzer, "< 2 hours starting now"), (want, String::new()), "{language}");
     }
 }
 

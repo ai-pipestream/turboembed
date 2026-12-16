@@ -466,9 +466,12 @@ where they choose a reading:
   when the reference is 2026-07-14 00:00, and `3 days starting now` ends
   2026-07-17 00:00. A length in working days or a sub-second length
   (`0.5 seconds starting now`) is refused from `now`, so `3 business
-  days starting now` reads as a length and `starting now`, and a
-  comparison before the length (`less than 2 hours starting now`,
-  `< 2 hours starting now`) stays on the length.
+  days starting now` reads as a length and `starting now`. A
+  comparison head binds a length from `now` as it binds any span:
+  `less than 2 hours starting now` is the span itself, 00:00 to 02:00,
+  and `more than 2 hours starting now` is on or after 02:00, as `at
+  least 2 hours from now` is. A sign (`< 2 hours starting now`) is no
+  such head and stays on the length.
 - A fraction of a day or a week in `less than` or `more than N after`
   or `before <day>` is that many hours: `less than 1.5 days after
   today` reads as `less than 36 hours after today`, and `más de 1,5
