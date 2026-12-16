@@ -35,8 +35,10 @@ fn not_admin(what: &str) -> Status {
 }
 
 /// Loads the request's bundle under its name and answers its capability
-/// entry. On a server with a catalog the bundle's licence is checked for
-/// the request's user first; a failed load leaves nothing registered.
+/// entry. The bundle's licence is checked for the request's user first
+/// (a GLiREL package always, a manifest bundle on a server with a
+/// catalog), and the registration keeps that user for a reload; a failed
+/// load leaves nothing registered.
 pub(crate) async fn load_bundle(
     state: &Arc<State>,
     admin: bool,
@@ -47,18 +49,18 @@ pub(crate) async fn load_bundle(
         return Err(not_admin("LoadBundle"));
     }
     let (name, config) = load_config(&req).map_err(plain)?;
-    if let Some(catalog) = catalog.cloned() {
-        let (bundle, user) = (req.bundle.clone(), req.user.clone());
-        tokio::task::spawn_blocking(move || crate::catalog::check_load(&catalog, &bundle, &user, 12))
-            .await
-            .map_err(|e| plain(Failure::new(TURBO_E_INTERNAL, 0, format!("the licence check failed: {e}"))))?
-            .map_err(plain)?;
-    }
+    // GLiREL packages are gated with or without a catalog (an accept-first
+    // package needs one); a manifest bundle only on a server with one.
+    let (catalog, bundle, user) = (catalog.cloned(), req.bundle.clone(), req.user.clone());
+    tokio::task::spawn_blocking(move || crate::catalog::check_bundle_load(catalog.as_ref(), &bundle, &user, 12))
+        .await
+        .map_err(|e| plain(Failure::new(TURBO_E_INTERNAL, 0, format!("the licence check failed: {e}"))))?
+        .map_err(plain)?;
     let vocabulary = vocabulary(state, &req).await?;
     // The registration this request owns, by identity, through loading,
     // the answer, and rollback: a same-named replacement is a different
     // Arc and is never touched.
-    let registered = state.add_with_vocabulary(name, config, vocabulary).map_err(plain)?;
+    let registered = state.add_with_user_and_vocabulary(name, config, Some(req.user), vocabulary).map_err(plain)?;
     let (loader, loading) = (state.clone(), registered.clone());
     let loaded = tokio::task::spawn_blocking(move || loader.load_one(&loading)).await;
     let loaded =
