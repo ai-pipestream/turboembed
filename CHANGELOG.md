@@ -868,6 +868,19 @@ In what a release holds:
   search projection, and `Serve::sink_search_projection` is now a
   `SinkSearch` (docs/grpc-analysis.md, docs/quality-consumers.md)
   (#3690).
+- `ProjectChunks` answers with the fill-and-cut plan at a chosen budget
+  and with how close each of the optimizer's cuts was.
+  `BudgetSpec.fill_and_cut` asks for the plan that fills each chunk
+  until the next sentence would pass `max_tokens`; the entry carries it
+  as `StrategyComparisonEntryProto.fill_and_cut` (`ChunkPlanProto`: cut
+  starts, tokens and cost per chunk, total cost), priced as the
+  optimizer prices its own and under the same hard limits, so its total
+  is never under the entry's. `StrategyComparisonEntryProto.decisions`
+  carries one `CutDecisionProto` per chunk the optimizer cut: the best
+  cost, the cost of the best plan that ends the chunk elsewhere, and the
+  margin between them. `Chunker::fill_and_cut` is the library call. The
+  comment on `SearchChunkRow.cut_margin` now says it holds the chunk's
+  cost, not a margin (docs/grpc-inspect.md) (#4492).
 
 ### Changed
 
