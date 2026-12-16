@@ -11,18 +11,27 @@ The catalog directory is a zoo home, laid out as the `turbo-zoo` command
 keeps it: the cache under `artifacts/<id>/` and the acceptance file
 `acceptances.json`. A server and the command pointed at one home see
 the same cache and the same acceptances. `--catalog-index FILE` serves
-that index instead of the built-in one.
+that index instead of the built-in one. `--catalog-user USER` (or
+`TURBO_KSERVE_CATALOG_USER`) names the catalog user checked when startup
+`--model`, `--config` or `--bundle-dir` entries carry an accept-first licence
+(such as a `CC-BY-NC-SA-4.0` GLiREL package); without it the start user is
+`$USER`, else `$USERNAME`, as for a model named by id, and a startup load
+that user has not accepted refuses with `TURBO_E_INVALID_STATE`. When
+`--accept-terms` is passed at startup with `--catalog-dir`, missing
+acceptable terms are recorded for that start user; refused-class licences
+and `LoadBundle` calls are never auto-accepted.
 
 `--catalog-store URL` puts a content-addressed store in front of the
 index's own addresses: `file:///dir` (a directory) or
 `s3://bucket/prefix` (an S3 bucket on AWS, or on RustFS or
 another S3-compatible store named by `AWS_ENDPOINT_URL`), both in the
-`blobs/sha256/<hex>` layout docs/zoo.md describes. An install reads each
-file from the store first and fetches it from its address only when the
-store lacks it, and the store then keeps it once it verifies. So
-servers that share one bucket fetch each file from its origin once, and
-a store seeded ahead (`aws s3 sync`) serves installs with no outside
-fetch. The bucket's credentials are the `AWS_*` variables the AWS tools
+`blobs/sha256/<hex>` layout docs/zoo.md describes. An install, or a
+redistributable catalogue recipe sealed for `--model id=ID`
+(docs/kserve.md), reads each file from the store first and fetches it
+from its address only when the store lacks a verified copy, and the
+store then keeps it once it verifies. So servers that share one bucket
+fetch each file from its origin once, and a store seeded ahead (`aws s3
+sync`) serves installs and recipe seals with no outside fetch. The bucket's credentials are the `AWS_*` variables the AWS tools
 read. A file the store cannot keep is still installed. A
 `CLASS_LOCAL_ONLY` artifact never goes through the store: it is fetched
 from its publisher on each install and never kept there, since the class

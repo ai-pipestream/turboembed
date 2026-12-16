@@ -167,8 +167,12 @@ Rules include `veintidós kilómetros`, `metros cuadrados`, `pies cúbicos`,
 `188 millas por hora`, `10 Mb/s`, `6 pies y 3 pulgadas`, `5 libras y 8 onzas`,
 `37ºC`, `trece euros y cuarenta y cinco céntimos`, `15 USD 50`,
 `2,38 mil millones de dólares`, `C$ 16,4 millones` and `20 dólares por hora`.
-`Mb` and `MB` remain distinct. `º` requires a temperature scale or temperature
-context, so ordinary ordinal indicators such as `3º` are not quantities.
+`Mb` and `MB` remain distinct. `mm` is a millimetre only in lowercase: `MM`
+after an amount is the million of the number grammar (`5 MM de dólares`), as
+in English. A capital `T` after digits is 10^12, except a `T` before `métrica`
+or `métricas`, the tonne of `5 T. métrica`. `º` requires a temperature scale or
+temperature context, so ordinary ordinal indicators such as `3º` are not
+quantities.
 Currency country qualifiers follow the name, as in `dólares canadienses` or
 `francos suizos`. Generic dollars retain the existing USD convention; the
 rules do not infer a national currency from the language alone. Bare minor
@@ -242,8 +246,11 @@ as `ventidue`, `centoventitré`, `centottanta` and `duemilacento` without
 rewriting source text or allocating temporary joined words. The splitter
 uses stack scratch space and accepts only complete number compounds.
 `miliardi`, `bilioni` and `trilioni` use the Italian long scale (10^9,
-10^12 and 10^18). Full Italian ordinal/percentage and spelled-decimal
-support is outside this unit-oriented grammar.
+10^12 and 10^18). A capital `M`, `G` or `T` after digits is 10^6, 10^9
+or 10^12 (`5 M€` is five million euros), except a `T` before `metrica`
+or `metriche`, the tonne of `5 T. metrica`. Full Italian
+ordinal/percentage and spelled-decimal support is outside this
+unit-oriented grammar.
 
 A proper fraction after a million-or-larger scale uses that scale:
 `un milione e mezzo` is 1500000 and `3 milioni e mezzo` is 3500000.
@@ -289,6 +296,9 @@ quantities, ages, temperatures and currencies. The provenance name is
 `pt-units`. Portuguese cardinal forms supply the unit amounts, including
 `vinte e dois quilômetros`, gendered hundreds, `mil`, `milhões`, Brazilian
 `bilhões` (10^9), Portuguese `biliões` (10^12), digit fractions and halves.
+A capital `M`, `G` or `T` after digits is 10^6, 10^9 or 10^12 (`5 M€` is
+five million euros), except a `T` before `métrica` or `métricas`, the
+tonne of `5 T. métrica`.
 This unit-oriented number grammar does not claim full Portuguese ordinal,
 percentage or spelled-decimal coverage.
 

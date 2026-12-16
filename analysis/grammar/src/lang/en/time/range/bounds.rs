@@ -1,5 +1,42 @@
 use super::*;
 
+/// Whether the match ends in a bare `the <unit>` that the next word goes
+/// on naming, so the bound declines and the longer point reads alone.
+fn bare_unit_goes_on(date: DateSpec, c: &Ctx<'_>) -> bool {
+    if !matches!(date, DateSpec::Rel { n: 0, .. } | DateSpec::Fortnight { n: 0 }) || c.end < 2 {
+        return false;
+    }
+    let Some(next) = c.after() else { return false };
+    match c.word(c.end - 2) {
+        "the" => matches!(c.word(next), "of" | "after"),
+        "de" | "het" => c.word(next) == "van" || c.lexeme(next).kind == Kind::Numeral,
+        _ => false,
+    }
+}
+
+pub(super) enum DateCue {
+    Until,
+    By,
+}
+
+impl DateCue {
+    /// Until includes any whole period. By includes only a single day,
+    /// including the day reached by a move without a clock part.
+    pub(super) fn relation(self, c: &Ctx<'_>, v: &Value) -> Option<Relation> {
+        let TimeValue::Point { point, modifier, clip } = tval(c, v)? else { return None };
+        if matches!(self, Self::Until) && bare_unit_goes_on(point.date, c) {
+            return None;
+        }
+        let whole = point.date != DateSpec::None
+            && point.time == TimeOfDay::None
+            && !point.shift.parts().iter().any(|(unit, _)| unit.is_clock())
+            && modifier.portion == Portion::Whole
+            && !clip;
+        let include = whole && (matches!(self, Self::Until) || point.date.is_day() || !point.shift.is_zero());
+        Some(if include { Relation::Until } else { Relation::Before })
+    }
+}
+
 // Connectors.
 
 pub(in crate::lang) fn b_empty(_: &[Value], _: &Ctx<'_>) -> Option<Value> {
@@ -9,6 +46,13 @@ pub(in crate::lang) fn b_empty(_: &[Value], _: &Ctx<'_>) -> Option<Value> {
 /// A child that is a point, carried up as it is.
 pub(in crate::lang) fn b_point(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     any_point(c, &v[0]).map(|_| v[0])
+}
+
+/// A decade with its article, as a range bound: `from the 80s to the
+/// 90s`, `between the 1980s and the 1990s`.
+pub(in crate::lang) fn b_the_decade(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let (point, modifier) = any_point(c, &v[0])?;
+    (modifier.is_none() && point.shift.is_zero() && matches!(point.date, DateSpec::Decade { .. })).then_some(v[0])
 }
 
 /// A clock time or an hour, as a bound of a clock range.
@@ -31,10 +75,14 @@ pub(in crate::lang) fn open_day(d: DateSpec) -> bool {
 }
 
 /// A range bound that names a date or a period: the point and the edge
-/// it takes.
+/// it takes. A day moved by whole days, weeks, months or years is a bound
+/// too (`9 days from today`); a clock move is not.
 pub(super) fn date_bound(c: &Ctx<'_>, v: &Value) -> Option<(Point, Edge)> {
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
-    if !point.shift.is_zero() || modifier.relation != Relation::None {
+    let moved_day = point.time == TimeOfDay::None
+        && point.date.is_day()
+        && point.shift.parts().iter().all(|(unit, _)| !unit.is_clock());
+    if !(point.shift.is_zero() || moved_day) || modifier.relation != Relation::None {
         return None;
     }
     match (point.date, point.time) {
@@ -168,4 +216,34 @@ pub(in crate::lang) fn b_month_days(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         |d: &Value| Some(Point::date(DateSpec::Cal { year, month, day: u8::try_from(term(d).0).ok()?, weekday: 0 }));
     let range = Range::Between { start: day(&v[1])?, start_edge: Edge::Start, end: day(&v[3])?, end_edge: Edge::Start };
     emit(c, TimeValue::range(range))
+}
+
+/// `3 to 5 days from today`, `de 3 a 5 días después de hoy`: the days
+/// from the day the lower count moves to to the day the upper count moves
+/// to, each count in the one unit, from a plain day. Whole counts only,
+/// never a length with a clock part: a count in hours, a fraction or a
+/// reversed pair names no range here. Yearless named dates take their own
+/// upcoming occurrence, as the single move reads them.
+pub(in crate::lang) fn counted_move(
+    c: &Ctx<'_>,
+    lower: &Value,
+    upper: &Value,
+    unit: &Value,
+    point: &Value,
+) -> Option<Value> {
+    let ((low, low_flags), (high, high_flags)) = (term(lower), term(upper));
+    let whole = |n: i64| n % i64::from(MILLI) == 0;
+    if low_flags != 0 || high_flags != 0 || !whole(low) || !whole(high) || low > high {
+        return None;
+    }
+    let (lower, upper) = (length(low, unit)?, length(high, unit)?);
+    if upper.parts().iter().any(|(u, _)| u.is_clock()) {
+        return None;
+    }
+    let point = plain(c, point)?;
+    if point.time != TimeOfDay::None || !point.date.is_day() || !point.shift.is_zero() {
+        return None;
+    }
+    let (start, end) = (Point { shift: lower, ..point }, Point { shift: upper, ..point });
+    emit(c, TimeValue::range(Range::Between { start, start_edge: Edge::Start, end, end_edge: Edge::Start }))
 }

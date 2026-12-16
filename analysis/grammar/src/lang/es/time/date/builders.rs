@@ -1,4 +1,10 @@
 use super::*;
+use crate::lang::es::{
+    self,
+    time::{PART, SPANISH_TIMES},
+};
+
+use crate::engine::Grammar;
 
 /// A relative word made up by a phrase: `que viene` is `next`.
 pub(super) const NEXT: Value = Value::Term { value: 1, flags: rel::NEXT };
@@ -16,6 +22,71 @@ pub(super) fn b_next_business_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit_date(c, DateSpec::NextBusinessDay)
 }
 
+/// Only a day word, a part of the day or a number keeps the reference
+/// day after `de` or `del`. A holiday or calendar name has its own date.
+fn day_continuation(c: &Ctx<'_>, mut i: usize) -> bool {
+    if !c.joins_previous(i) {
+        return false;
+    }
+    if matches!(c.word(i), "el" | "la" | "los" | "las" | "un" | "una" | "unos" | "unas") {
+        i += 1;
+        if !c.joins_previous(i) {
+            return false;
+        }
+    }
+    c.lexeme(i).kind == Kind::Numeral
+        || SPANISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| {
+            matches!(e.dim, DAYWORD | PART | es::DOZEN | es::FRAC_WORD | es::VULGAR)
+                || matches!(e.dim, es::UNIT | es::TEEN | es::TENS | es::HUNDREDS | es::SCALE)
+                || matches!(e.dim, es::ORD_WORD | es::ORD_TENS | es::ORD_HUND | es::ORD_SCALE)
+        })
+}
+
+/// `el día` and `del día`: today. Before a number (`el día 15`, `el día
+/// quince`) the words name a day of the month, which `dom_el_dia` reads,
+/// never today. Before `de` or `del` and a holiday or calendar name they
+/// are that name's day, not today.
+pub(super) fn b_the_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if term(v.last()?) != (words::unit(words::DAY, 1), 0) || c.after().is_some_and(|i| number_at(c, i)) {
+        return None;
+    }
+    if let Some(a) = c.after()
+        && matches!(c.word(a), "de" | "del")
+        && c.joins_previous(a)
+        && !day_continuation(c, a + 1)
+    {
+        return None;
+    }
+    en::day_rel(c, 0)
+}
+
+/// Whether lexeme `i` can start a day of the month: one or two digits
+/// from 1 to 31, bare or with an ordinal ending (`1º`, `2do`), or a
+/// spelled number from `uno` to `treinta` or `primero` to `trigésimo`,
+/// as `MDAY` reads them. A clock (`el día 15:00`), a
+/// glued unit (`15km`), `015`, `0`, `32`, `cero`, `cuarenta`, and words
+/// that only look like numbers (`a`, `o`, `no`, `actual`, `menos`) name
+/// no day, so `el día` before them is still today.
+fn number_at(c: &Ctx<'_>, i: usize) -> bool {
+    const DAY_WORDS: [crate::engine::Dim; 5] = [es::UNIT, es::TEEN, es::TENS, es::ORD_WORD, es::ORD_TENS];
+    let lexicon = SPANISH_TIMES.lexicon();
+    match c.lexeme(i).kind {
+        Kind::Numeral => {
+            let raw = c.raw(i);
+            let day = raw.len() <= 2 && raw.parse::<u8>().is_ok_and(|d| (1..=31).contains(&d));
+            let next = Some(i + 1).filter(|&j| j < c.lexed.len() && c.lexeme(j).glued);
+            day && next.is_none_or(|j| match c.lexeme(j).kind {
+                Kind::Punct => !c.is_punct(j, ':'),
+                _ => lexicon.lookup(c.word(j)).iter().any(|e| e.dim == es::ORD_SUFFIX),
+            })
+        }
+        Kind::Word => {
+            lexicon.lookup(c.word(i)).iter().any(|e| DAY_WORDS.contains(&e.dim) && (1..=31).contains(&e.value))
+        }
+        Kind::Punct => false,
+    }
+}
+
 /// An abbreviation with its period: `sept.`, `sáb.`.
 pub(super) fn b_abbr_dot(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     (term(&v[0]).1 & ABBR != 0).then_some(v[0])
@@ -28,6 +99,20 @@ pub(super) fn b_dm(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     en::b_md_slash(&[v[1], v[0]], c)
+}
+
+/// With an explicit `de`, keep the whole date even when the calendar
+/// cannot resolve it. Otherwise `31 de abril de 2026` becomes April 2026.
+/// MDAY already bounds the day to 1..=31. Keep the spelled-day restriction
+/// for ambiguous abbreviations such as `mar`.
+pub(super) fn b_day_de_month(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let (month, flags) = term(&v[2]);
+    if flags & crate::lang::es::time::AMBIG != 0 && term(&v[0]).1 & crate::lang::en::time::SPELLED != 0 {
+        return None;
+    }
+    let month = u8::try_from(month).ok()?;
+    let day = u8::try_from(term(&v[0]).0).ok()?;
+    emit_date(c, DateSpec::Cal { year: YearRef::Any, month, day, weekday: 0 })
 }
 
 /// `9 de 8 de 1971`, `17 del 11`: a month in digits after `de`.
@@ -110,13 +195,41 @@ pub(super) fn b_period_next(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_period_rel(&[NEXT, v[0]], c)
 }
 
-/// `el año`, `la semana`: the reference's own, a year, month or week.
-pub(super) fn b_period_the(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let unit = v.last()?;
-    if !matches!(en::unit_grain(unit)?, TimeGrain::Year | TimeGrain::Month | TimeGrain::Week) {
+fn reference_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if !matches!(en::unit_grain(v.first()?)?, TimeGrain::Year | TimeGrain::Month | TimeGrain::Week) {
         return None;
     }
-    en::b_period_the(&[*unit], c)
+    en::b_period_the(v, c)
+}
+
+/// In `la semana de mañana`, tomorrow may fall in another week.
+/// Leave the date or name after `de` or `del` to its own rule.
+pub(super) fn b_period_the(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if c.after().is_some_and(|a| matches!(c.word(a), "de" | "del") && c.joins_previous(a)) {
+        return None;
+    }
+    reference_period(v, c)
+}
+
+/// `la semana de hoy`, `el mes de hoy`, `el año de hoy` name the current
+/// period. In `de hoy al viernes`, the range begins today.
+pub(super) fn b_period_the_of_today(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if !matches!(c.word(c.before()?), "el" | "la" | "del")
+        || !c.joins_previous(c.start)
+        || c.after().is_some_and(|a| matches!(c.word(a), "a" | "al" | "hasta" | "-" | "~") && c.joins_previous(a))
+    {
+        return None;
+    }
+    reference_period(v, c)
+}
+
+/// `el día 15`, `del día 15`: a day of an open month. After `desde` or
+/// `hasta` it is no bound, as `desde el 15` is not: the month is missing.
+pub(super) fn b_dom_the_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if c.before().is_some_and(|i| matches!(c.word(i), "desde" | "hasta")) {
+        return None;
+    }
+    en::b_dom(v, c)
 }
 
 /// `el día anterior`, `el día siguiente`.
@@ -154,6 +267,23 @@ pub(super) fn b_nth_part_the_year(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     nth_part(c, &v[0], &v[1], year)
 }
 
+/// `segundo semestre` and `primer trimestre` of no year said, with or
+/// without the article. Before `de` or `del` a quarter is part of what
+/// follows, which longer rules read.
+pub(super) fn b_nth_part_alone(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let quarter = term(&v[1]).0 == words::unit(words::MONTH_U, 3);
+    let continues = c.after().is_some_and(|a| matches!(c.word(a), "de" | "del"));
+    if quarter && continues {
+        return None;
+    }
+    b_nth_part_the_year(v, c)
+}
+
+/// Whether a Spanish ordinal heads a period: `el 1º trimestre`.
+pub(super) fn heads_es_period(c: &Ctx<'_>) -> bool {
+    en::heads_period(c, crate::lang::es::SPANISH_TIMES.lexicon(), UNIT, &["siglo", "siglos"])
+}
+
 /// A quarter or a half of a year, by its ordinal.
 pub(super) fn nth_part(c: &Ctx<'_>, ord: &Value, unit: &Value, year: YearRef) -> Option<Value> {
     let n = i64::from(en::nth(ord)?);
@@ -166,15 +296,74 @@ pub(super) fn nth_part(c: &Ctx<'_>, ord: &Value, unit: &Value, year: YearRef) ->
     }
 }
 
-/// `década de 1990`.
+/// `década de 1990`, `década del 90`: four digits, or two after `del`.
+/// Two after `de` stay apart, as in `una década de 10 años`.
 pub(super) fn b_decade_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (dig_len(v.last()?) == 4).then(|| en::b_decade(&[*v.last()?], c))?
+    let year = v.last()?;
+    match dig_len(year) {
+        4 => en::b_decade(&[*year], c),
+        2 if c.word(c.end - 2) == "del" => en::b_decade(&[*year], c),
+        _ => None,
+    }
 }
 
-/// `los años noventa`, `los años 90`.
+/// `los años noventa`, `los años 90`, `los años 00`: a ten in words, or
+/// two written digits read as `the 90s` and `the 00s` are. The teens that
+/// are round tens are words too, `los años veinte`, `los años diez`; any
+/// other teen names no decade.
 pub(super) fn b_years_tens(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let n = term(v.last()?).0;
-    (n % 10 == 0 && (10..100).contains(&n)).then(|| emit_date(c, DateSpec::Decade { year: YearRef::Short(n as u8) }))?
+    let tens = v.last()?;
+    let n = term(tens).0;
+    match dig_len(tens) {
+        0 => (n % 10 == 0 && (10..100).contains(&n))
+            .then(|| emit_date(c, DateSpec::Decade { year: YearRef::Short(n as u8) }))?,
+        2 => en::b_decade(&[*tens], c),
+        _ => None,
+    }
+}
+
+/// `los noventa`, `los 90`, `los veinte`: a round ten from twenty with
+/// only its article reads as the decade where the text ends or
+/// punctuation follows it. Anything else after it may be what it counts
+/// (`los noventa días`, `los 90 minutos`, `los noventa libros`) or the
+/// rest of a larger number (`los noventa y dos`, `los noventa mil`), and
+/// `los diez` is far more often a count than the 2010s. The start of a
+/// range whose end is such a decade reads the same: `desde los ochenta
+/// hasta los noventa`, `entre los 80 y los 90`.
+pub(super) fn b_bare_tens(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let ends = phrase_ends(c, c.end) || bare_range_start(c);
+    let digits = c.lexeme(c.end - 1).kind != Kind::Numeral || dig_len(v.last()?) == 2;
+    (ends && digits && term(v.last()?).0 >= 20).then(|| b_years_tens(v, c))?
+}
+
+/// Whether the text ends at lexeme `i` or punctuation that closes a
+/// phrase stands there.
+fn phrase_ends(c: &Ctx<'_>, i: usize) -> bool {
+    i >= c.lexed.len()
+        || c.lexeme(i).kind == Kind::Punct && matches!(c.raw(i), "." | "," | ";" | ":" | "?" | "!" | ")" | "]")
+}
+
+/// Whether the match opens a range to a decade: `desde` or `de` before
+/// it and `hasta` or `a` after it, or `entre` and `y`, then `los años`
+/// and a round ten, or `los` and a round ten from twenty that ends the
+/// phrase.
+fn bare_range_start(c: &Ctx<'_>) -> bool {
+    let (Some(b), Some(a)) = (c.before(), c.after()) else { return false };
+    let joined = matches!((c.word(b), c.word(a)), ("desde" | "de", "hasta" | "a") | ("entre", "y"));
+    let ten = |i: usize| i < c.lexed.len() && round_ten(c, i);
+    let decade = |i: usize| ten(i) && phrase_ends(c, i + 1) || matches!(c.word(i), "anos" | "años") && ten(i + 1);
+    joined && a + 2 < c.lexed.len() && c.word(a + 1) == "los" && decade(a + 2)
+}
+
+/// Whether lexeme `i` is a round ten from twenty, in words or two digits.
+fn round_ten(c: &Ctx<'_>, i: usize) -> bool {
+    match c.lexeme(i).kind {
+        Kind::Numeral => matches!(c.raw(i).as_bytes(), [b'2'..=b'9', b'0']),
+        _ => matches!(
+            c.word(i),
+            "veinte" | "treinta" | "cuarenta" | "cincuenta" | "sesenta" | "setenta" | "ochenta" | "noventa"
+        ),
+    }
 }
 
 /// The kind of year a word names: `fiscal`, `escolar`; `calendario` is
@@ -239,6 +428,34 @@ pub(super) fn b_dom_ordinal(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (c.lexeme(c.start).kind == Kind::Numeral).then(|| en::b_dom_ordinal(v, c))?
 }
 
+/// A day of the month said with an ordinal: `primero`, `1º`. An ordinal
+/// that heads a period unit is never the day (`el 1º trimestre`), and a
+/// feminine ordinal is an ellipsis (`la primera [semana] de julio`), never
+/// the day either. Every Spanish ordinal carries its gender on its last
+/// word, folded: feminine ends in `a` (`primera`, `1ª`), masculine in `o`,
+/// `os` or `er` (`primero`, `primer`, `1º`).
+pub(super) fn b_mday_ordinal(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    (!heads_es_period(c) && !c.word(c.end - 1).ends_with('a')).then(|| en::b_mday_ordinal(v, c))?
+}
+
 pub(super) fn hol(c: &Ctx<'_>, i: i64) -> Option<Value> {
     en::hol(c, i)
+}
+
+/// `semana santa`, `semana santa de 2027`: Holy Week, the eight days from
+/// Palm Sunday through Easter Sunday. After `fin de` or `fines de` the
+/// `semana` is the weekend's.
+pub(super) fn holy_week(c: &Ctx<'_>, year: YearRef) -> Option<Value> {
+    if super::weekend_semana(c, c.start) {
+        return None;
+    }
+    let holiday = crate::time::spec::Holiday::Easter { days: -7 };
+    emit_date(c, DateSpec::HolidayDays { holiday, days: 8, year })
+}
+
+/// A day of the Easter cycle, `days` from Easter Sunday: `jueves santo`
+/// is -3.
+pub(super) fn easter(c: &Ctx<'_>, days: i8) -> Option<Value> {
+    let holiday = crate::time::spec::Holiday::Easter { days };
+    emit_date(c, DateSpec::Holiday { holiday, year: YearRef::Any })
 }

@@ -269,6 +269,11 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- `turbo-kserve` serves GLiREL relation packages (`glirel.json`) on CPU
+  and GPU devices for `turbo:zero-shot-relations`, beside GLiNER2, warms
+  them on a config reload (`glirel_warm`), and adds `--catalog-user USER`
+  (`TURBO_KSERVE_CATALOG_USER`) naming the start user whose catalog
+  acceptances govern startup loads (#3861).
 - `turbo-kserve` reloads its `--config` file on SIGHUP and on the new
   admin `AnalysisService.ReloadConfig` call: a model the file adds,
   changes or re-points (a bundle link aimed at a new directory) is loaded
@@ -394,6 +399,19 @@ commit before them must be regenerated where a line says
   response parameter: the tokens its rows gave the model, from the
   tokenizer pass for text rows and from the mask for token rows
   (docs/kserve.md, Response parameters) (#3663).
+
+- The light build (`kserve-lite`) serves the admin calls `LoadBundle`,
+  `UnloadBundle` and `ReloadConfig` through the full build's handlers,
+  under the same `--admin` flag and admin tokens, and lists them in
+  `CapabilitiesResponse.methods`. `LoadBundle` refuses a GLiNER or
+  GLiNER2 package and a `vocabulary` binding naming the build
+  (docs/kserve-lite.md) (#3741).
+
+- `ModelInfer` answers a `TASK_RERANK` request with `input_tokens` too:
+  the sum of `turbo_session_pair_tokens` over the request's own pairs,
+  every window of every pair with the query and the template's special
+  tokens once per window. A call batched with others answers its own
+  pairs' sum. Additive (docs/kserve.md, Response parameters) (#3746).
 
 - `ModelInfer` answers several outputs of one encoder run: a
   `TASK_EMBED` request may name `vectors`, `vectors_int8` (with its
@@ -858,6 +876,19 @@ In what a release holds:
 
 ### Changed
 
+- With `--catalog-dir`, startup `--model bundle=`, `--config` and
+  `--bundle-dir` loads are now licence gated as `LoadBundle` and a model
+  named by id are: a bundle whose licence needs acceptance loads only
+  when the start user (`--catalog-user`, else `$USER`) accepted it, or
+  under `--accept-terms`. Before, only `LoadBundle` checked (#3861).
+- `turbo-bundle import` writes tied weights once: an alias of a
+  `pytorch_model.bin` (single or sharded) over the storage of another
+  key, such as a masked-LM decoder tied to the word embeddings, is left
+  out when no tensor name reads it, and the weights' `produced_by` names
+  it; a BERT-base MLM checkpoint's bundle no longer carries its word
+  embeddings twice. The generic converters keep every key
+  (docs/setup/bundles.md, Importing a checkpoint) (#3848).
+
 - The gRPC call series of `/metrics` are labelled by the OpenTelemetry
   RPC conventions: `rpc_system_name`, `rpc_method` (the fully-qualified
   `package.Service/Method`, `_OTHER` for a path the protos do not
@@ -1213,6 +1244,14 @@ gRPC client generated from main before it must be regenerated
   `turbo-doccat:maxent`, `turbo-doccat:maxent-spans`, `turbo-doccat:dl`,
   `turbo-doccat:dl-spans` and `turbo-depparse:parser` (#1780).
   **Regenerate: no**: the ids are values, and old ones still read.
+
+- `turbo-client`'s `tls` feature no longer compiles the `ring` rustls
+  provider into tonic. It is the TLS and mTLS API only. A consumer that
+  enabled `tls` now also enables `tls-aws-lc` or `tls-ring`, or installs
+  a rustls process default; without one, a TLS endpoint returns
+  `InvalidArgument` naming the missing provider. A provider feature set
+  on tonic or rustls by another crate is not seen by the client, so such
+  a build installs a process default (#4460). **Regenerate: no.**
 
 ### Not in this release yet
 

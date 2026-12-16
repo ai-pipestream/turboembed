@@ -36,23 +36,26 @@ fn places(text: &str) -> Vec<String> {
 
 #[test]
 fn a_comparator_head_is_no_place() {
-    use QueryComparisonOp::{Gte, Lte};
-    for (text, surface, comparison) in [
-        ("como minimo 3 days after the end of the day", "como minimo 3 days", Gte),
-        ("como maximo 3 days after the end of the day", "como maximo 3 days", Lte),
-        ("como mínimo 3 días", "como mínimo 3 días", Gte),
-        ("como máximo 3 días", "como máximo 3 días", Lte),
-        ("Como minimo 3 days", "Como minimo 3 days", Gte),
-        ("Como MÁXIMO 3 días", "Como MÁXIMO 3 días", Lte),
-        ("entrega en como mínimo 3 días", "como mínimo 3 días", Gte),
-        ("llega en como máximo 3 días", "como máximo 3 días", Lte),
+    use QueryComparisonOp::{Gte, Lt, Lte};
+    for (text, surface, comparison, kind, value) in [
+        ("como minimo 3 days after the end of the day", "como minimo 3 days", Gte, TimeKind::Duration, "P3D"),
+        ("como maximo 3 days after the end of the day", "como maximo 3 days", Lte, TimeKind::Duration, "P3D"),
+        ("como mínimo 3 días", "como mínimo 3 días", Gte, TimeKind::Duration, "P3D"),
+        ("como máximo 3 días", "como máximo 3 días", Lte, TimeKind::Duration, "P3D"),
+        ("Como minimo 3 days", "Como minimo 3 days", Gte, TimeKind::Duration, "P3D"),
+        ("Como MÁXIMO 3 días", "Como MÁXIMO 3 días", Lte, TimeKind::Duration, "P3D"),
+        // The move word `en` joins the mention the comparator stack reads:
+        // an inclusive head after `en` bounds the moved point, as `en al
+        // menos 3 días` bounds it since the day the move lands on.
+        ("entrega en como mínimo 3 días", "en como mínimo 3 días", Gte, TimeKind::DateRange, "2026-07-17"),
+        ("llega en como máximo 3 días", "en como máximo 3 días", Lt, TimeKind::DateRange, "2026-07-17"),
     ] {
         let rows = temporal(text);
         assert!(!rows.is_empty(), "{text}: {rows:?}");
         assert_eq!(rows[0].0, surface, "{text}");
         assert_eq!(rows[0].1, comparison, "{text}");
-        assert_eq!(rows[0].2, TimeKind::Duration, "{text}");
-        assert_eq!(rows[0].3, "P3D", "{text}");
+        assert_eq!(rows[0].2, kind, "{text}");
+        assert_eq!(rows[0].3, value, "{text}");
         assert_eq!(places(text), Vec::<String>::new(), "{text}");
     }
 }
@@ -120,6 +123,48 @@ fn a_separate_clause_or_missing_operand_keeps_the_city() {
         assert_eq!(found.len(), 1, "{text}: {found:?}");
         assert!(found[0].ends_with("Como"), "{text}: {found:?}");
     }
+}
+
+#[test]
+fn a_comparator_head_is_no_place_after_an_earlier_mention() {
+    // The cue floor sits at the end of the nearest earlier mention.
+    // A bare place is not such a mention, so the cue that heads Como
+    // still reaches its duration, also when a real mention comes first.
+    use QueryComparisonOp::{Gte, Lte};
+    for (text, surface, comparison) in [
+        ("Como minimo 3 days after the end of the day", "Como minimo 3 days", Gte),
+        ("Como maximo 3 days after the end of the day", "Como maximo 3 days", Lte),
+        ("hoy, como mínimo 3 días", "como mínimo 3 días", Gte),
+        ("today como maximo 3 days", "como maximo 3 days", Lte),
+    ] {
+        let rows = temporal(text);
+        let row = rows.iter().find(|row| row.3 == "P3D").unwrap_or_else(|| panic!("{text}: {rows:?}"));
+        assert_eq!(row.0, surface, "{text}: {rows:?}");
+        assert_eq!(row.1, comparison, "{text}: {rows:?}");
+        assert_eq!(row.2, TimeKind::Duration, "{text}: {rows:?}");
+        assert_eq!(places(text), Vec::<String>::new(), "{text}");
+    }
+}
+
+#[test]
+fn a_place_before_a_mention_ending_in_despues_keeps_its_filter() {
+    // Leaving bare places out of the floor must not let a later point reach
+    // back across the mention that owns the despues.
+    let text = "Madrid 3 horas después de hoy";
+    assert_eq!(places(text), vec!["Madrid".to_owned()], "{text}");
+    let rows = temporal(text);
+    assert_eq!(rows.len(), 2, "{text}: {rows:?}");
+    assert_eq!(rows[1].0, "hoy", "{text}: {rows:?}");
+    assert!(!rows[0].0.contains("Madrid"), "{text}: {rows:?}");
+
+    // `más de 3 días después de hoy` parses as one moved point, so Lima
+    // keeps its filter and the mention after it is that single row.
+    let text = "Lima más de 3 días después de hoy";
+    assert_eq!(places(text), vec!["Lima".to_owned()], "{text}");
+    let rows = temporal(text);
+    assert_eq!(rows.len(), 1, "{text}: {rows:?}");
+    assert_eq!(rows[0].0, "más de 3 días después de hoy", "{text}: {rows:?}");
+    assert!(!rows[0].0.contains("Lima"), "{text}: {rows:?}");
 }
 
 #[test]

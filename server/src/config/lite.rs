@@ -10,7 +10,7 @@ const FLAGS: [&str; 3] = ["--search-snapshot-sync", "--training-dir", "--vocabul
 /// With the refused ones it covers `KNOWN_FLAGS` exactly, so a new flag
 /// fails the light build's tests until it is placed on one side.
 #[cfg(test)]
-const KEPT_FLAGS: [&str; 28] = [
+const KEPT_FLAGS: [&str; 29] = [
     "--accept-terms",
     "--admin",
     "--admin-bearer-token",
@@ -25,6 +25,7 @@ const KEPT_FLAGS: [&str; 28] = [
     "--catalog-index",
     "--catalog-prefetch",
     "--catalog-store",
+    "--catalog-user",
     "--config",
     "--http-listen",
     "--listen",
@@ -42,7 +43,7 @@ const KEPT_FLAGS: [&str; 28] = [
 ];
 
 /// The variables of the full-only flags.
-const VARIABLES: [&str; 20] = [
+const VARIABLES: [&str; 21] = [
     "TURBO_KSERVE_PII_AUDIT_ENDPOINT",
     "TURBO_KSERVE_PII_AUDIT_TIMEOUT_MS",
     "TURBO_KSERVE_PII_ENCRYPTION_KEYS",
@@ -59,6 +60,7 @@ const VARIABLES: [&str; 20] = [
     "TURBO_KSERVE_SINK_QUEUE_ITEMS",
     "TURBO_KSERVE_SINK_SEARCH_PROJECTION",
     "TURBO_KSERVE_SINK_SEARCH_QUALITY",
+    "TURBO_KSERVE_SINK_SEARCH_QUALITY_LANGUAGE",
     "TURBO_KSERVE_SINK_TYPED_OFFSETS",
     "TURBO_KSERVE_SINK_TYPED_VIEW",
     "TURBO_KSERVE_TRAINING_DIR",
@@ -135,8 +137,8 @@ mod tests {
                 assert!(!e.contains("kserve-lite"), "{flag}: {e}");
             }
         }
-        // The sink's nine, the release's eight, --pii-policy and FLAGS.
-        assert_eq!(refused, 21);
+        // The sink's ten, the release's eight, --pii-policy and FLAGS.
+        assert_eq!(refused, 22);
     }
 
     /// The flags a known name is not refused for are the kept list, in

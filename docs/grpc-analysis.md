@@ -276,14 +276,18 @@ The refusals are named in the message:
 | `missing head` | the selected name is no head of the bundle | `TURBO_E_BUNDLE_NOT_FOUND` |
 | `ambiguous head` | several heads fit and none is selected (also under `turbo-tagger:heads` and `annotate-v1`) | `TURBO_E_INVALID_ARGUMENT` |
 | `unsupported head` | the selected head is of another kind, layer or scheme | `TURBO_E_UNSUPPORTED_TASK` |
-| `ambiguous output` | two steps write one output: a step named twice, `turbo-tagger:sentences` beside `turbo-sentdetect:rules`, or `turbo-tagger:entities` beside `turbo-geo:names` | `TURBO_E_INVALID_ARGUMENT` |
+| `ambiguous output` | two steps write one output: a step named twice, `turbo-tagger:sentences` beside `turbo-sentdetect:rules`, or `turbo-tagger:entities` beside `turbo-geo:names` without `turbo-namefind:rule-entities` | `TURBO_E_INVALID_ARGUMENT` |
 
 No head is skipped and no output overwritten. Where two head steps write
-one layer type the output keys are fixed: `turbo-tagger:entities` (or
+one layer type without `turbo-namefind:rule-entities`, the output keys are fixed: `turbo-tagger:entities` (or
 `turbo-geo:names`) writes the default `Entities`, and `turbo-tagger:spans`
 then writes instance `spans`, otherwise the default; relations and
 coreference read the default `Entities`. Coreference links are instance
-`coref`, so they sit beside the relation step's edges.
+`coref`, so they sit beside the relation step's edges. When
+`turbo-namefind:rule-entities` runs in the same request, every entity
+recognizer writes its own named `Entities` instance and
+`turbo-namefind:consensus` merges them into the default `Entities` and
+`Evidence<Entities>` layers before relations or coreference run.
 
 #### One encoder read
 
@@ -320,7 +324,7 @@ such a bundle, refuses with `TURBO_E_BUNDLE_NOT_FOUND` naming the
 `head.*` requirement; with no `req.model`, the pipeline runs on the
 first loaded embed bundle providing every head it needs.
 
-Converted GLiNER and GLiNER2 packages add two request-driven steps outside the
+Converted GLiNER, GLiNER2 and GLiREL packages add two request-driven steps outside the
 bundle-head table. [Load these packages](#load-gliner-packages)
 before requesting either step.
 
@@ -353,7 +357,11 @@ is refused with `TURBO_E_BUNDLE_NOT_FOUND`.
 `relations` carries labels with optional thresholds, symmetry, domain/range
 entity kinds, and sentence scoping. In gRPC, `relations.within_sentence`
 defaults to false, allowing pairs across sentences. Separate model fields
-let one request run GLiNER entities and GLiNER2 relations. `turbo:subwords`
+let one request run GLiNER entities and GLiNER2 or GLiREL relations.
+`turbo:zero-shot-relations` scores the document's default `Entities` layer
+with whichever `TASK_RELATION` package `relation_model` names, writing the
+same `Relations`, `Edges<Entities, Entities>` and `Evidence<Relations>`
+layers for both scorers. `turbo:subwords`
 uses the GLiNER package's own tokenizer when present, including normalized-view
 projection, so smart chunking works without another embedding bundle.
 
@@ -362,6 +370,64 @@ for a checkpoint trained with the GLiNER whitespace splitter
 ([gliner.md](gliner.md#raw-input-for-the-gliner-whitespace-splitter)). It
 writes the default `Tokens` from the source view, also after a normalizer step,
 and needs no loaded package.
+
+### Deterministic rule entities and multi-producer consensus merging
+
+`turbo-namefind:rule-entities` extracts deterministic `date`, `time`,
+`money`, and `percent` spans into `Entities` (`turbo:entities`) aligned to
+`Tokens` (`turbo:tokens`) without requiring a statistical model bundle
+([numbers.md](numbers.md), [money.md](money.md), [temporal.md](temporal.md)):
+
+| Step | Upstream layers read | Layers written |
+|---|---|---|
+| `turbo-numeric:money` | cased `turbo:view` | `Money` (`turbo:money`) |
+| `turbo-numeric:quantities` | cased `turbo:view` | `turbo:quantities` |
+| `turbo-numeric:temporal` | cased `turbo:view` | `turbo:temporal` |
+| `turbo-grammar:times` | cased `turbo:view`, optional `turbo:document-date` | `turbo:times` |
+| `turbo-namefind:rule-entities` | `Tokens`, plus `turbo:money`, `turbo:quantities`, `turbo:temporal`, `turbo:times` (added automatically when absent) | `Entities` (and `Evidence<Entities>` plus named input `Entities` instances when merged with other entity steps) |
+
+`turbo-namefind:rule-entities` requires `turbo:tokens` from a tokenizer step
+(`turbo-tokenize:uax29-untyped`, `turbo:tokens`, or
+`turbo-tokenize:gliner-words`) or from `initial_graph`, and refuses with
+`TURBO_E_INVALID_ARGUMENT` before streaming when no tokens are provided.
+When `turbo:money`, `turbo:quantities`, `turbo:temporal`, or `turbo:times` is
+not already listed in `steps` or present on `initial_graph`,
+`turbo-namefind:rule-entities` schedules the missing deterministic extractor
+automatically; listing any of those steps explicitly in the same request
+reuses the single producer without duplicate-writer collisions. Composite
+date-and-clock mentions in `turbo:times` (such as
+`March 15, 2026 at 3:30 PM`, `2026-03-15T15:30:00Z`, and
+`tomorrow at 3:30 PM`) are split around overlapping `turbo:temporal` date
+spans or into separate `date` and `time` spans when unpaired, and grammar
+dates without a `turbo:temporal` twin (such as `tomorrow` and
+`next Friday`) are kept as `date`, while non-percentage unit quantities
+(`80 kg`) and durations (`2 hours`) are excluded.
+
+- **Standalone**: when no other entity recognizer runs in the request,
+  `turbo-namefind:rule-entities` writes the default `Entities` layer directly
+  with provenance annotator `turbo-namefind:rule-entities`.
+- **Multi-producer consensus (`turbo-namefind:consensus`)**: when
+  `turbo-namefind:rule-entities` runs alongside one or more other entity steps
+  (`turbo:gliner`, `turbo-tagger:entities`, `turbo-tagger:spans`, or
+  `turbo-geo:names`), each source writes its own named `Entities` instance
+  (`rule-money`, `rule-percent`, `rule-temporal`, `rule-times`, `gliner`,
+  `tagger`, `spans`, `places`) while preserving upstream provenance
+  (`turbo-numeric:money`, `turbo-numeric:quantities`,
+  `turbo-numeric:temporal`, `turbo-grammar:times`), and
+  `turbo-namefind:consensus` merges them in priority fallback order into the
+  default `Entities` and `Evidence<Entities>` layers. Deterministic rule
+  entities keep their exact byte and token boundaries and rule producer in
+  `Evidence<Entities>` (and in `InspectDocumentGraph` `EntityAnnotation.votes`),
+  overlapping same-type learned predictions (such as a learned `date` span)
+  are absorbed as corroborating votes that supply model confidence and raw
+  score, conflicting cross-type predictions overlapping a rule span are
+  suppressed, and disjoint learned or gazetteer entities (`person`,
+  `organization`, `location`) pass through into the default `Entities`
+  layer. `RoundTripDocumentGraph`, `InspectDocumentGraph`,
+  `RoundTripTypedDocument`, `FormatDocument`, and `ProjectSearchDocument`
+  round-trip and project all named `Entities` instances and
+  `Evidence<Entities>` across `OFFSET_MODE_UTF8`, `OFFSET_MODE_UTF16`, and
+  `OFFSET_MODE_CODE_POINT`.
 
 Remaining limits: a step runs over the source view only; under
 `annotate-v1` a bundle with two heads for one step is refused as
@@ -391,8 +457,9 @@ refused by name: `turbo:chunker` without a bundle (it reads
 A document over `turbo:zero-shot-relations`' mention or pair caps fails
 that step with `TURBO_E_CAPACITY`, and the failure message names the
 limit and both counts, never the text. With no candidate pairs, the step
-skips scoring. The GLiNER2 encoder's `max_sequence` counts subwords in the
-full prompt, including the text, labels, and special tokens. When
+skips scoring. The relation encoder's `max_sequence` counts subwords in the
+full prompt, including the text, labels, and special tokens; GLiREL also
+enforces its word limit (`glirel max_len`, reported in `schema.max_words`). When
 `within_sentence` is true and `Sentences` is present, the step retries an
 overflowing prompt only for sentences with candidate pairs. If a sentence
 prompt still exceeds the limit, the step recursively halves its label list.
@@ -454,9 +521,12 @@ layers bi-directionally back to `ViewId::SOURCE` at their default keys so
 `SparseTerms<View>` is preserved across UTF-8, UTF-16, and Unicode code-point
 offset modes.
 
-Two of those steps match text as written and so read the cased view: the
-rule sentence step (`turbo-sentdetect:rules`) and the place-name step
-(`turbo-geo:names`, `turbo:entities`). In a chain with
+Several steps match text as written and so read the cased view: the
+rule sentence step (`turbo-sentdetect:rules`), the place-name step
+(`turbo-geo:names`, `turbo:entities`), and the deterministic numeric,
+temporal, time-grammar, and rule-entity steps (`turbo-numeric:money`,
+`turbo-numeric:quantities`, `turbo-numeric:temporal`, `turbo-grammar:times`,
+`turbo-namefind:rule-entities`). In a chain with
 `turbo:normalize:case-fold` they read the chain with the fold steps left
 out (or the source when the fold is the only normalizer), so every
 non-fold normalizer in the chain still reaches them wherever the fold
@@ -707,21 +777,24 @@ request, per loaded bundle:
 | `schema` | The limits an extraction schema may carry, the schema-extract crate's `Limits` (`max_entity_types`, `max_classification_tasks`, `max_labels_per_task`, `max_structures`, `max_fields_per_structure`, `max_text_bytes`, `max_prompt_subwords`, `max_words`); unset until the server loads a bundle whose task reads a schema. |
 | `head_steps` | The `AnalyzeDocumentProgressive` head steps the bundle's heads serve (`turbo-tagger:pos`, `turbo-tagger:morphology`, `turbo-tagger:entities`, `turbo-tagger:dependencies`, `turbo-tagger:lemmas`, `turbo-tagger:spans`, `turbo-tagger:relations`, `turbo-tagger:sentences`, `turbo-tagger:words`, `turbo-tagger:coref`), in that order; empty for a bundle without heads. |
 | `vocabulary` | Optional stored `stopwords` and `glossary` `VocabularyArtifactRef` bindings bound to the bundle at `LoadBundle`. |
-| `execution` | Typed `BundleExecution` (`backend`, `kind`, `device_name`, `ordinal`, `compute_dtype`, `precision`, and `parts` as `ExecutionParts`). Session-backed bundles report runtime and session values. GLiNER and GLiNER2 packages read placement back from the opened encoder session (or CPU fallback when no core bundle is present) and fill `parts` with `encoder`, `recurrent`, and `heads` (`DeviceName`). |
+| `execution` | Typed `BundleExecution` (`backend`, `kind`, `device_name`, `ordinal`, `compute_dtype`, `precision`, and `parts` as `ExecutionParts`). Session-backed bundles report runtime and session values. GLiNER, GLiNER2 and GLiREL packages read placement back from the opened encoder session (or CPU fallback when no core bundle is present) and fill `parts` with `encoder`, `recurrent`, and `heads` (`DeviceName`). |
 | `truncate_limit` | `TASK_EMBED` only: the default token budget of one embedding text row (vectors and vector codes), specials and any prompt prefix included, used when the request names no `max_tokens`. It is the bundle's own length, not the session's: `static_embedding.max_length` for a static model (512 for the potion models, whose `context_limit` is 8192), else `embed.max_seq`. A longer text is cut to it under `TRUNCATE_MODEL`, `TRUNCATE_RIGHT` or `TRUNCATE_LEFT`, and is `TURBO_E_CAPACITY` naming `max_tokens` under `TRUNCATE_NONE`. A request's own `max_tokens` replaces the budget, up to `context_limit`. A row of this budget still over `context_limit`, on a fixed-shape artifact or a server started with a smaller `max_seq`, is `TURBO_E_CAPACITY`, not cut again. Sparse terms, token vectors, and multires vectors use `context_limit` as the default window budget. A value of 0 for `truncate_limit` means the embedding text-row budget does not apply to that task. |
 | `checkpoint_sha256` | `TASK_OPEN_SPAN` only: the SHA-256 of the GLiNER package's encoder `weights_sha256` and `heads_sha256`, joined by `:`, the source weights the load checked. A sealed copy, an alias and another runtime build of one checkpoint share it; a separately tuned head or encoder does not. `open_span.ensemble` counts voters by it. Empty for other tasks. |
 | `sparse_embeddings` | `TASK_EMBED` only: whether the loaded model has the masked-language head that learned sparse terms need. Unset for other tasks. |
 
 `LoadBundle` and `Capabilities` report the same source until the model is
-unloaded. GLiNER and GLiNER2 relation packages use the encoder package's
-`source_repository` and `source_revision` for both the source and the
-`ModelRef` id and revision. For a standard bundle, use `source.commit`
-to identify the upstream checkpoint and `ModelRef.revision` to identify
-the bundle revision.
+unloaded. GLiNER and GLiNER2 packages use the encoder package's
+`source_repository` and `source_revision` for both `source` and `ModelRef` id
+and revision, while GLiREL takes both `source` and `ModelRef` from
+`glirel.json`'s `repository`, `revision` and `sha256`. For a standard bundle, use
+`source.commit` to identify the upstream checkpoint and `ModelRef.revision` to
+identify the bundle revision.
 
-For `TASK_RELATION`, zero in `schema.max_text_bytes` and `schema.max_words`
-means that no separate limit is advertised for either field. Relation
-labels, prompt markers, and input text share the encoder's subword budget.
+For `TASK_RELATION`, GLiREL advertises its word ceiling in `schema.max_words`
+(512 for `jackboyla/glirel-large-v0`); zero in `schema.max_text_bytes` or in
+GLiNER2's `schema.max_words` means that no separate limit is advertised for
+that field. Relation labels, prompt markers, and input text share the
+encoder's subword budget.
 
 The limits are the session's: what a request is actually held to, where a
 server started below the model's limits. `truncate_limit` alone is the
@@ -749,7 +822,8 @@ does a reload asked for while the start still loads its models, one that
 finds the served list moved by another `LoadBundle` or `UnloadBundle`
 while it loaded, and one the server's stop overtook. A file over
 `max_loaded_models` is `TURBO_E_CAPACITY`, refused before anything loads. The
-light build answers `UNIMPLEMENTED` and reloads on SIGHUP.
+light build ([kserve-lite.md](kserve-lite.md)) serves `ReloadConfig` under
+`--admin` and reloads on SIGHUP as the full build does.
 
 Load, unload and reload are admin calls, and the server does not serve them by
 default: start it with `--admin` (docs/grpc.md, Flags) to answer them
@@ -774,8 +848,12 @@ acceptance file: `user` (field 12) names that user, and a load without
 one, or for a user who has not accepted, refuses with
 `TURBO_E_INVALID_STATE` (`FAILED_PRECONDITION`) naming the terms to read.
 A `LicenseRef-RestrictedPublic` bundle names no host, so any of the user's
-acceptances under that licence counts. A permissive bundle, or one on a
-server without a catalog, needs no user.
+acceptances under that licence counts. A permissive bundle needs no user. An
+accept-first GLiREL package (`CC-BY-NC-SA-4.0`) always checks its declared
+licences (`glirel.json`, `deberta.json` under `encoder/`, and `manifest.json`
+under `encoder-bundle/`), so loading it without `--catalog-dir` or
+without an accepted `user` refuses with `TURBO_E_INVALID_STATE`
+(`FAILED_PRECONDITION`).
 Even with the flag they take a plaintext, unauthenticated gRPC port into
 trust, the same trust every request already carries; put the port behind
 what a deployment uses for that (docs/grpc.md, Starting it).
@@ -811,15 +889,15 @@ method that is not listed answers `UNIMPLEMENTED` whatever the request; a
 listed one can still refuse a call by how the server was started, as an
 admin call does without `--admin`. The full build lists
 every method of this page; the light build
-([kserve-lite.md](kserve-lite.md)) lists `Capabilities` and
-`ProjectChunks` of this service beside the KServe v2, health, catalog
-and reflection methods, and a client reads the list to tell which build
-it reached.
+([kserve-lite.md](kserve-lite.md)) lists `Capabilities`, `LoadBundle`,
+`ProjectChunks`, `ReloadConfig` and `UnloadBundle` of this service beside
+the KServe v2, health, catalog and reflection methods, and a client reads
+the list to tell which build it reached.
 
 ### Load GLiNER packages
 
 Start `turbo-kserve` with `--admin`. Point `bundle` to the converted
-GLiNER or GLiNER2 package directory on the server. For example, with
+GLiNER, GLiNER2 or GLiREL package directory on the server. For example, with
 grpcurl and a local plaintext gRPC listener:
 
 ```sh
@@ -830,8 +908,11 @@ grpcurl -plaintext -import-path server/proto -proto turbo_analysis.proto \
 ```
 
 Use the returned served name as `model` for GLiNER or `relation_model`
-for GLiNER2. GLiREL is available only through the
-[Rust library](glirel-relations.md#on-a-device-library-only).
+for GLiNER2 and GLiREL
+([glirel-relations.md](glirel-relations.md#on-a-device-and-in-the-server)). For
+an accept-first GLiREL package (`CC-BY-NC-SA-4.0`), start the server with
+`--catalog-dir` and pass `user` (field 12) naming a user who accepted that
+licence.
 
 With `device_name` set, leave `device` at zero and `select_device` false.
 To select automatically, set only `select_device = true` among the device
@@ -1093,18 +1174,23 @@ Its quality figures are labelled by the text they were measured on.
 `quality.views` lists one `SearchViewQuality` per view, by
 ascending `view_id`: the source view, labelled `ORIGINAL`, and the
 answer's target view always, then every other view a `turbo:noise`,
-`turbo:artifacts` or `turbo:text_quality` instance sits on, each
-labelled `REWRITTEN`. The measured view is the one the layer instance
-sits on, never the target view, so the same document answers with the
-same `quality.views` on any target. Each entry of `measurements` is one
+`turbo:artifacts`, `turbo:text_quality` or `turbo:span_quality`
+instance sits on, each labelled `REWRITTEN`. The measured view is the
+one the layer instance sits on, never the target view, so the same
+document answers with the same `quality.views` on any target. For
+`SPAN_QUALITY`, `SearchQualityMeasurement.spans` carries non-overlapping
+`SearchSpanQualityRow` regions in text order, each `[span_start, span_end)`
+counted in `SearchDocumentProjection.offset_mode` on the measured view
+(`SearchViewQuality.view_id`, bounded by `SearchViewQuality.text_len`),
+never mapped onto `target_view`. Each entry of `measurements` is one
 layer instance, in one of four states:
 
 | `state` | Meaning | What it carries |
 | --- | --- | --- |
-| `UNASSESSED` | No instance of that kind was written for the view. | Nothing: no layer name, no figure. |
+| `UNASSESSED` | No instance of that kind was written for the view. | Nothing: no layer name, no figure, no spans. |
 | `WITHHELD` | An instance exists and the PII disclosure holds it back. | Its layer and instance name only. |
 | `FAILED` | The instance was skipped or failed. | `provenance`, `lineage_views`, the sanitized `error`. |
-| `ASSESSED` | Measured. | `provenance`, `lineage_views` and the figures of its `kind`; a zero is a measured zero. |
+| `ASSESSED` | Measured. | `provenance`, `lineage_views` and the figures or `spans` of its `kind`; a zero is a measured zero. |
 
 Original figures leave only with the source text: on a document holding
 PII that is `pii_output.full_text`, which the server's policy must
@@ -1116,12 +1202,12 @@ measurements, a copy of one projected onto the rewrite view, and a
 rewrite-view measurement made with a source layer. A measurement made
 from the rewrite view alone is given, without the three digests of its
 `provenance`, since each chains the source text digest; the entry's
-`text_sha256` is the listed view's own and empty when that text is
-withheld. `lineage_views` holds exactly the entry's `view_id` for a
-measurement of that view's text alone. Any longer list marks a figure
-that came from another view, and is not a fresh measurement of this
-one. When a view has no instance of a kind the answer says
-`UNASSESSED`. It never fills the gap from the other view.
+`text_sha256` is the listed view's own and empty (with `text_len` 0)
+when that text is withheld. `lineage_views` holds exactly the entry's
+`view_id` for a measurement of that view's text alone. Any longer list
+marks a figure that came from another view, and is not a fresh
+measurement of this one. When a view has no instance of a kind the
+answer says `UNASSESSED`. It never fills the gap from the other view.
 
 `quality` fields 1 to 9 are the earlier single summary and keep their
 meaning: the default instances' figures, whichever view each was
@@ -1140,20 +1226,32 @@ measures nothing: a view no step measured is `UNASSESSED`. With
 view and the target view first, each kind where the document holds no
 instance measured on that view from that view alone:
 
-- The measurements are `turbo:noise`, `turbo:artifacts` and
-  `turbo:text_quality` instances named `search:original` on the source
-  view and `search:rewritten` on a target view that is not the source,
-  written by the same annotators a pipeline step runs. Each is bound to
-  the view it measures, so its `provenance.reads` names that view, its
-  `lineage_views` is that view alone, and `model_ref` names the
-  annotator, version and configuration.
-- Text quality reads sentences and tokens. A view's own are used when
-  it has them: complete, on the view, and made from it alone. Otherwise
-  the view is split by the rule sentence detector and the UAX #29 word
-  tokenizer, as the `turbo:sentences` and `turbo:tokens` steps do, into
-  instances of the same name. Sentences or tokens carried over from
-  another view are never read: a figure made with them would be a
-  figure of that other text.
+- The measurements are `turbo:noise`, `turbo:artifacts`,
+  `turbo:text_quality` and `turbo:span_quality` instances named
+  `search:original` on the source view and `search:rewritten` on a
+  target view that is not the source, written by the same annotators a
+  pipeline step runs. Each is bound to the view it measures, so its
+  `provenance.reads` names that view, its `lineage_views` is that view
+  alone, and `model_ref` names the annotator, version and
+  configuration.
+- Text and span quality read sentences and tokens. A view's own are
+  used when it has them: complete, on the view, and made from it alone.
+  Otherwise the view is split by the rule sentence detector and the
+  UAX #29 word tokenizer, as the `turbo:sentences` and `turbo:tokens`
+  steps do, into instances of the same name. Sentences or tokens carried
+  over from another view are never read: a figure made with them would
+  be a figure of that other text. The fallback rule sentence detector
+  chooses its language in priority order: a complete, determined
+  (non-empty, non-`und`) `turbo:language` layer on the measured view or
+  on an ancestor view up to the source whose text and layer lineage may
+  leave under the disclosure (refusing malformed tags on consulted
+  layers with `TURBO_E_INVALID_ARGUMENT`), then
+  `ProjectSearchDocumentRequest.quality_language` (refusing malformed or
+  control-character tags with `TURBO_E_INVALID_ARGUMENT`), then `"en"`. A
+  valid language code with no rule set falls back to the root rules
+  (`und`). A TEXT_QUALITY or SPAN_QUALITY measurement's
+  `sentences_model_ref` names the `models` entry of the split it read,
+  whose `config_hash` records which rules ran.
 - An instance already measured on the view from the view alone is
   reused in whatever state it is in, and its kind is not measured
   again: a failed pipeline step stays the view's `FAILED` answer. A copy

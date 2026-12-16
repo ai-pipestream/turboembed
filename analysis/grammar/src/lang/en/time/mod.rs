@@ -14,6 +14,7 @@
 //! what they read.
 
 pub(crate) mod clock;
+pub(crate) mod compared;
 pub(crate) mod compose;
 mod context;
 pub(crate) mod date;
@@ -21,6 +22,8 @@ pub(crate) mod duration;
 pub(crate) mod lexicon;
 pub(crate) mod range;
 pub(crate) mod set;
+
+pub use date::{holiday_name_dash, holiday_weekday};
 
 use std::sync::OnceLock;
 
@@ -90,7 +93,12 @@ pub(crate) const SET: Dim = Dim(NUMBER_DIMS + 35);
 pub(crate) const MODED: Dim = Dim(NUMBER_DIMS + 36);
 /// A separator inside a written date: `/`, `-`.
 pub(crate) const SEP: Dim = Dim(NUMBER_DIMS + 37);
-const DIMS: u16 = NUMBER_DIMS + 38;
+pub(crate) const SHIFT_LENGTH: Dim = Dim(NUMBER_DIMS + 38);
+/// A mixed clock and working-day duration written out of unit order.
+const CLOCK_WORKING_DUR: Dim = Dim(NUMBER_DIMS + 39);
+/// The `'s` of a possessive, with a straight or a curly apostrophe.
+pub(crate) const POSS: Dim = Dim(NUMBER_DIMS + 40);
+const DIMS: u16 = NUMBER_DIMS + 41;
 
 // Flags on lexicon terms and pieces.
 /// An abbreviation (`Sept`), which may take a period.
@@ -141,7 +149,19 @@ impl Grammar for EnglishTimes {
     fn rules(&self) -> &'static [Rule] {
         let document = crate::lang::concat_rules(
             &RULES,
-            &[ENGLISH.rules(), clock::RULES, date::RULES, compose::RULES, duration::RULES, set::RULES, range::RULES],
+            &[
+                ENGLISH.rules(),
+                clock::RULES,
+                date::RULES,
+                compose::RULES,
+                compared::RULES,
+                compared::IN,
+                duration::RULES,
+                set::RULES,
+                range::RULES,
+                range::HEAD_LOWER,
+                range::HEAD_UPPER,
+            ],
         );
         if !self.query {
             return document;
@@ -184,15 +204,18 @@ impl Grammar for EnglishTimes {
 
 /// Words that make a bare `may` a month: `in May`, `since May`.
 const MONTH_CUES: &[&str] = &[
-    "in", "of", "since", "until", "till", "from", "to", "by", "before", "after", "during", "through", "early", "late",
-    "mid", "next", "last",
+    "in", "of", "since", "until", "till", "from", "to", "by", "before", "after", "during", "through", "thru", "early",
+    "late", "mid", "next", "last",
 ];
 
 /// Words after which `this may` is a month: the end of a clause.
 fn ends_clause(ctx: &Ctx<'_>) -> bool {
     match ctx.after() {
         None => true,
-        Some(a) => ctx.lexeme(a).kind != Kind::Word || matches!(ctx.word(a), "to" | "and" | "or" | "through" | "until"),
+        Some(a) => {
+            ctx.lexeme(a).kind != Kind::Word
+                || matches!(ctx.word(a), "to" | "and" | "or" | "through" | "thru" | "until")
+        }
     }
 }
 
@@ -224,6 +247,20 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     }
     let before = ctx.before().map(|p| ctx.word(p));
     let after = ctx.after().map(|a| ctx.word(a));
+    // The weekday of `black friday`, `good-friday` or `ash wednesday` is no
+    // weekday of its own. The two words are one name across a space inside
+    // a paragraph or a dash glued on both sides: `all good - friday works`
+    // and a `Friday` that opens the next paragraph keep their day.
+    let names_holiday = |p: usize| date::holiday_weekday(ctx.word(p), ctx.word(ctx.start));
+    let dash = |p: usize| {
+        ctx.punct(p).is_some_and(|c| holiday_name_dash(c) && ctx.is_punct(p, c))
+            && ctx.lexeme(p).glued
+            && ctx.lexeme(ctx.start).glued
+    };
+    let spaced = |p: usize| names_holiday(p) && ctx.joins_previous(ctx.start);
+    if ctx.before().is_some_and(|p| spaced(p) || (dash(p) && p > 0 && names_holiday(p - 1))) {
+        return false;
+    }
     // Not inside a run of numbers joined by hyphens or slashes: a phone
     // number, a code, an identifier (`138-2010-2015`).
     let joined = |p: usize, q: usize| {
@@ -274,8 +311,19 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "dom_the" | "dom_ordinal" | "date_dom" => before == Some("on"),
         // `on 5.12`.
         "md_dot" | "date_md_dot" => before == Some("on"),
-        // `in May`, not `May I`.
-        "monthd_month" => !starts_ambiguous(ctx, MONTH) || before.is_some_and(|b| MONTH_CUES.contains(&b)),
+        // `in May`, not `May I`. A bare lowercase `may` after `through`
+        // or `thru` is the verb before a verb (`the drive thru may be
+        // closed`); it is the month only where the clause ends or a date
+        // word follows (`thru may`, `thru may 5`).
+        "monthd_month" => {
+            if !starts_ambiguous(ctx, MONTH) {
+                true
+            } else if matches!(before, Some("through" | "thru")) && ctx.raw(ctx.start) == "may" {
+                ends_clause(ctx)
+            } else {
+                before.is_some_and(|b| MONTH_CUES.contains(&b))
+            }
+        }
         // `this May`, but not `this may take longer`.
         "monthd_rel" => {
             let ambiguous = ENGLISH_TIMES

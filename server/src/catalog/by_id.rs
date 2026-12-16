@@ -4,10 +4,12 @@
 //! id (`BAAI/bge-small-en-v1.5`) or that id's last component. A zoo
 //! bundle is fetched into the zoo's cache as InstallModel fetches it, each
 //! file checked by size, SHA-256 and SHA-512 (docs/zoo.md, Fetch rules).
-//! A recipe of a static model is fetched at its pinned commit, each file
-//! held to the SHA-256 the recipe pins, and sealed once under the zoo
-//! home's `bundles/`, in a directory named by the recipe's SHA-256, which
-//! pins every file the recipe fetches and so the weights (recipe.rs).
+//! A recipe of a static model is read from `--catalog-store` first when
+//! one is set and the model's class allows redistribution, else fetched
+//! at its pinned commit, each file held to the SHA-256 the recipe pins,
+//! and sealed once under the zoo home's `bundles/`, in a directory named
+//! by the recipe's SHA-256, which pins every file the recipe fetches and
+//! so the weights (recipe.rs).
 //!
 //! The licence check runs first on every start, cached files or not,
 //! against the catalog's acceptance file (the one turbo-zoo, turbo-bundle
@@ -202,12 +204,13 @@ pub fn find<'a>(id: &str, index: &'a Index, recipes: &[(&'a str, &'a str)]) -> R
 /// The models of `by_id` resolved as `turbo-kserve` resolves them at
 /// start: through `catalog`, or without one through the zoo home
 /// (`$TURBO_ZOO_HOME`, docs/zoo.md) and its built-in index, fetching over
-/// HTTPS, for `$USER`.
+/// HTTPS, for `catalog_user` (`--catalog-user`) when given, else `$USER`.
 #[cfg(feature = "catalog-http")]
 pub fn resolve_at_start(
     catalog: Option<Catalog>,
     models: &mut [ModelConfig],
     by_id: &[ModelById],
+    catalog_user: Option<&str>,
     accept_terms: bool,
 ) -> Result<(), String> {
     if by_id.is_empty() {
@@ -226,7 +229,10 @@ pub fn resolve_at_start(
     #[cfg(not(feature = "full"))]
     let recipes: &[(&str, &str)] = &[];
     let upstream = turbo_zoo::Http::with_call_limit(UPSTREAM_CALL_LIMIT);
-    let user = UserId::from_env().ok();
+    let user = match catalog_user {
+        Some(u) => Some(u.parse::<UserId>()?),
+        None => UserId::from_env().ok(),
+    };
     let upstream_cap = UPSTREAM_FILE_CAP;
     ById { catalog: &catalog, recipes, upstream: &upstream, user, accept_terms, upstream_cap }
         .resolve_all(models, by_id)

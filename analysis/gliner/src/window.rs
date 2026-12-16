@@ -9,6 +9,12 @@ pub(crate) struct Window {
     pub packed: PackedInput,
 }
 
+impl AsRef<PackedInput> for Window {
+    fn as_ref(&self) -> &PackedInput {
+        &self.packed
+    }
+}
+
 /// Why an input was not packed. A unit over a limit is counts only, so a
 /// server may tell its caller which limit and by how much.
 #[derive(Debug)]

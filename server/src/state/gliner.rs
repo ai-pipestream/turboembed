@@ -4,9 +4,9 @@ use std::sync::Arc;
 use turbo::deberta::package::{CORE_BUNDLE_SUBDIR, ENCODER_SEAL_FILE, ENCODER_SUBDIR, PackageManifest};
 use turbo_analysis_embed::{EncoderOptions, Precision};
 use turbo_gliner::package::Manifest;
-use turbo_relation::Gliner2Relations;
+use turbo_relation::{Gliner2Relations, GlirelRelations};
 
-use super::{LoadError, Served, State};
+use super::{LoadError, RelationPackage, Served, State};
 use crate::api::{
     Failure, TURBO_E_BUNDLE_INVALID, TURBO_E_BUNDLE_NO_ARTIFACT, TURBO_E_UNSUPPORTED, TURBO_E_UNSUPPORTED_OPTION,
 };
@@ -17,7 +17,7 @@ use super::PackageKind;
 
 enum LoadedPackage {
     Gliner(Arc<turbo_gliner::Model>),
-    Gliner2(Arc<Gliner2Relations>),
+    Relations(RelationPackage),
 }
 
 struct Target<'a> {
@@ -32,7 +32,12 @@ fn failure(served: &Served, call: &'static str, code: i32, field: u32, message: 
     LoadError { model: served.name.clone(), call, failure: Failure::new(code, field, message), fields: &[] }
 }
 
-fn check_precision(served: &Served, call: &'static str, has_core: bool) -> Result<Precision, LoadError> {
+fn check_precision(
+    served: &Served,
+    kind: PackageKind,
+    call: &'static str,
+    has_core: bool,
+) -> Result<Precision, LoadError> {
     match served.config.precision {
         turbo::TURBO_PRECISION_MODEL => Ok(Precision::Model),
         turbo::TURBO_PRECISION_EXACT => Ok(Precision::Exact),
@@ -42,9 +47,11 @@ fn check_precision(served: &Served, call: &'static str, has_core: bool) -> Resul
             call,
             TURBO_E_UNSUPPORTED_OPTION,
             3,
-            "precision PRECISION_FASTEST: GLiNER packages without encoder-bundle run on the CPU encoder at \
-             PRECISION_MODEL or PRECISION_EXACT"
-                .into(),
+            format!(
+                "precision PRECISION_FASTEST: {} packages without encoder-bundle run on the CPU encoder at \
+                 PRECISION_MODEL or PRECISION_EXACT",
+                kind.label()
+            ),
         )),
         other => Err(failure(
             served,
@@ -52,8 +59,9 @@ fn check_precision(served: &Served, call: &'static str, has_core: bool) -> Resul
             TURBO_E_UNSUPPORTED_OPTION,
             3,
             format!(
-                "precision {}: GLiNER packages run at PRECISION_MODEL, PRECISION_EXACT, or PRECISION_FASTEST",
-                crate::api::names::precision(other)
+                "precision {}: {} packages run at PRECISION_MODEL, PRECISION_EXACT, or PRECISION_FASTEST",
+                crate::api::names::precision(other),
+                kind.label()
             ),
         )),
     }
@@ -96,23 +104,30 @@ fn load_core(
         }
         PackageKind::Gliner2 => {
             let model = Gliner2Relations::open_package_on(t.path, options).and_then(|m| m.with_sessions(sessions));
-            Ok(LoadedPackage::Gliner2(Arc::new(model.map_err(map_err)?)))
+            Ok(LoadedPackage::Relations(RelationPackage::Gliner2(Arc::new(model.map_err(map_err)?))))
+        }
+        PackageKind::Glirel => {
+            let model = GlirelRelations::open_package_on(t.path, options).and_then(|m| m.with_sessions(sessions));
+            Ok(LoadedPackage::Relations(RelationPackage::Glirel(Arc::new(model.map_err(map_err)?))))
         }
     }
 }
 
-/// A relation call is one text, one row: a GLiNER2 package's sessions take
+/// A relation call is one text, one row: a relation package's sessions take
 /// one row a run, and a larger `max_batch` is refused, not ignored.
 fn check_max_batch(served: &Served, t: &Target<'_>) -> Result<(), LoadError> {
     match (t.kind, served.config.max_batch) {
-        (PackageKind::Gliner, _) | (PackageKind::Gliner2, 0 | 1) => Ok(()),
-        (PackageKind::Gliner2, asked) => Err(LoadError {
+        (PackageKind::Gliner, _) | (PackageKind::Gliner2 | PackageKind::Glirel, 0 | 1) => Ok(()),
+        (kind, asked) => Err(LoadError {
             model: served.name.clone(),
             call: t.call,
             failure: Failure::new(
                 TURBO_E_UNSUPPORTED_OPTION,
                 1,
-                format!("max_batch {asked}: a GLiNER2 relation call is one row, so its sessions take one row a run"),
+                format!(
+                    "max_batch {asked}: a {} relation call is one row, so its sessions take one row a run",
+                    kind.label()
+                ),
             ),
             fields: &[],
         }),
@@ -136,7 +151,11 @@ fn load_cpu_fallback(served: &Served, t: &Target<'_>) -> Result<LoadedPackage, L
                 &identity.source_revision,
             )
             .map_err(invalid)?;
-            Ok(LoadedPackage::Gliner2(Arc::new(model)))
+            Ok(LoadedPackage::Relations(RelationPackage::Gliner2(Arc::new(model))))
+        }
+        PackageKind::Glirel => {
+            let model = GlirelRelations::load(t.path, &t.path.join("spm.model")).map_err(invalid)?;
+            Ok(LoadedPackage::Relations(RelationPackage::Glirel(Arc::new(model))))
         }
     }
 }
@@ -168,9 +187,10 @@ fn load_on_device(
             TURBO_E_UNSUPPORTED_OPTION,
             3,
             format!(
-                "device {asked} ({backend}): precision PRECISION_FASTEST: GLiNER packages run at PRECISION_FASTEST \
+                "device {asked} ({backend}): precision PRECISION_FASTEST: {} packages run at PRECISION_FASTEST \
                  on cuda alone; {backend} has no F16 DeBERTa-v2 encoder enabled (use PRECISION_MODEL or \
-                 PRECISION_EXACT)"
+                 PRECISION_EXACT)",
+                t.kind.label()
             ),
         ));
     }
@@ -199,7 +219,7 @@ fn load_on_device(
     };
     let read_back = match &loaded {
         LoadedPackage::Gliner(model) => Placement::from_gliner(rt, model, served.config.precision),
-        LoadedPackage::Gliner2(model) => Placement::from_relation(
+        LoadedPackage::Relations(model) => Placement::from_relation(
             rt,
             model.session_placement(),
             model.recurrent_device(),
@@ -267,13 +287,28 @@ pub(crate) fn is_loaded(served: &Served) -> bool {
 
 pub(super) fn load(state: &State, served: &Arc<Served>) -> Result<bool, LoadError> {
     let path = Path::new(&served.config.bundle);
-    let (kind, call) = match PackageKind::at(path) {
-        Some(PackageKind::Gliner) => (PackageKind::Gliner, "gliner_load"),
-        Some(PackageKind::Gliner2) => (PackageKind::Gliner2, "gliner2_load"),
-        None => return Ok(false),
+    let Some(kind) = PackageKind::at(path) else { return Ok(false) };
+    let call = match kind {
+        PackageKind::Gliner => "gliner_load",
+        PackageKind::Gliner2 => "gliner2_load",
+        PackageKind::Glirel => "glirel_load",
     };
+    // A startup load (`served.load_user` is None) checks the server's start
+    // user (`--catalog-user`, else `$USER`), recording missing acceptable
+    // terms for it under `--accept-terms` (the start only, not a config
+    // reload); an accept-first GLiREL package
+    // needs `--catalog-dir` even then. `LoadBundle` checks the request's
+    // `user` (field 12) and never records.
+    if matches!(kind, PackageKind::Glirel) {
+        let (user, field, accept_terms) = match &served.load_user {
+            Some(u) => (u.as_str(), 12, false),
+            None => (state.startup_catalog_user().unwrap_or(""), 0, state.startup_accept_terms()),
+        };
+        crate::catalog::check_glirel(state.catalog.as_ref(), &served.config.bundle, user, field, accept_terms)
+            .map_err(|f| LoadError { model: served.name.clone(), call, failure: f, fields: &[] })?;
+    }
     let has_core = path.join(CORE_BUNDLE_SUBDIR).exists() || path.join(ENCODER_SEAL_FILE).is_file();
-    let target = Target { path, kind, call, has_core, precision: check_precision(served, call, has_core)? };
+    let target = Target { path, kind, call, has_core, precision: check_precision(served, kind, call, has_core)? };
     check_max_batch(served, &target)?;
     let rt = state.runtime().map_err(|f| LoadError {
         model: served.name.clone(),
@@ -310,7 +345,7 @@ pub(super) fn load(state: &State, served: &Arc<Served>) -> Result<bool, LoadErro
         LoadedPackage::Gliner(model) => {
             let _ = served.gliner.set(model);
         }
-        LoadedPackage::Gliner2(model) => {
+        LoadedPackage::Relations(model) => {
             let _ = served.relations.set(model);
         }
     }

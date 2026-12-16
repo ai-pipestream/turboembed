@@ -9,9 +9,11 @@ use super::super::duration::{Duration, MILLI, Unit};
 use super::super::spec::{Clock, DateSpec, Edge, Meridiem, Point, Range, Shown, TimeOfDay, YearRef};
 use super::super::timex::{Timex, TimexDate, TimexPoint, TimexTime, TimexYear};
 use super::dates::{Choice, DateTimex, Dated, dates, plus, relative};
-use super::points::{at, point_timex, shift};
+use super::points::{at, moment, point_timex, shift};
 use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
+mod decades;
+mod toward;
 mod yearless;
 
 pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Resolved> {
@@ -20,6 +22,7 @@ pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Re
         Range::For { start, length } => for_length(&start, &length, now)?,
         Range::Next { length, align } => next(&length, align, now)?,
         Range::Within { length } => within(&length, now)?,
+        Range::Toward { point, length } => toward::resolve(&point, &length, now)?,
     };
     let mut resolved = finish(kind, grain, modifier, &ms);
     // A day range with no year on either bound counts in the
@@ -28,16 +31,23 @@ pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Re
     // their pairing do not change, only which one is preferred, and
     // a reading that starts in another year (a December-to-January
     // range seen from January, a leap-day range in a non-leap year)
-    // keeps the future preference.
+    // keeps the future preference. A bound moved by a counted shift
+    // is not yearless in this sense: its named day takes its own
+    // upcoming occurrence, the way the single move reads it, so the
+    // preference must not pull the range a year back
+    // (`3 to 5 days after december 30` from July reaches January).
     if let Range::Between { start, end, .. } = r
         && yearless_day(start)
         && yearless_day(end)
+        && start.shift.is_zero()
+        && end.shift.is_zero()
         && let Some(i) = resolved.alternatives.iter().position(|a| {
             matches!(a.value, Resolution::Range { start: Some(Instant::Date(d)), .. } if d.year() == now.date().year())
         })
     {
         resolved.preferred = i;
     }
+    decades::prefer_past(r, &ms, &mut resolved);
     Some(resolved)
 }
 
@@ -119,6 +129,8 @@ fn coarse(g: TimeGrain) -> bool {
     matches!(g, TimeGrain::Month | TimeGrain::Quarter | TimeGrain::Half | TimeGrain::Year)
 }
 
+mod moved_days;
+
 fn between(
     start: &Point,
     se: Edge,
@@ -127,7 +139,7 @@ fn between(
     now: DateTime,
 ) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
     if !start.shift.is_zero() || !end.shift.is_zero() {
-        return clock_range(start, end, now);
+        return moved_days::moved_day_range(start, se, end, ee, now).or_else(|| clock_range(start, end, now));
     }
     if let (Some(cs), Some(ce)) = (date_choice(start, now), date_choice(end, now)) {
         let gs = if start.time == TimeOfDay::Now { TimeGrain::Day } else { start.date.grain()? };
@@ -144,7 +156,7 @@ fn date_range(cs: &Choice, se: Edge, gs: TimeGrain, ce: &Choice, ee: Edge, ge: T
             TimexPoint { date: ds, time: TimexTime::None },
             TimexPoint { date: de, time: TimexTime::None },
         );
-        return Some(vec![Moment { timex, span: None, future: true, first: true }]);
+        return Some(vec![Moment { timex, span: None, future: true, first: true, whole_end: false }]);
     }
     let unit = if gs == TimeGrain::Year && ge == TimeGrain::Year && se == Edge::Start && ee == Edge::Start {
         Unit::Year
@@ -157,6 +169,7 @@ fn date_range(cs: &Choice, se: Edge, gs: TimeGrain, ce: &Choice, ee: Edge, ge: T
     let (ps, pe) = (bound(&cs.past, se, gs)?, bound(&ce.past, ee, ge)?);
     let (fs, fe) = (bound(&cs.future, se, gs)?, bound(&ce.future, ee, ge)?);
     let (os, oe) = (open_year(&cs.past), open_year(&ce.past));
+    let holding = |s: Date, e: Date| decades::holding(ce, ee, ge, s, e);
     // A range whose end comes before its start takes the end's later
     // reading in the past and the start's earlier one in the future.
     let [past, future] = if let Some(pairs) = yearless::pairs(cs, se, ce, ee) {
@@ -165,18 +178,20 @@ fn date_range(cs: &Choice, se: Edge, gs: TimeGrain, ce: &Choice, ee: Edge, ge: T
         pairs
     } else {
         [
-            if pe < ps { (ps, bound(&ce.future, ee, ge)?) } else { (ps, pe) },
-            if fe < fs { (bound(&cs.past, se, gs)?, fe) } else { (fs, fe) },
+            if pe < ps && holding(ps, pe).is_none() { (ps, bound(&ce.future, ee, ge)?) } else { (ps, pe) },
+            if fe < fs && holding(fs, fe).is_none() { (bound(&cs.past, se, gs)?, fe) } else { (fs, fe) },
         ]
     };
     let mut out = Vec::with_capacity(2);
     for (is_future, (s, e)) in [(false, past), (true, future)] {
-        if e < s {
-            return None;
-        }
+        let (e, whole_end) = match holding(s, e) {
+            Some(end) => (end, true),
+            None if e < s => return None,
+            None => (e, false),
+        };
         let timex = Timex::Range(day_timex(s, os), day_timex(e, oe), date_duration(s, e, unit)?);
         let span = Some(Span::Range(Some(Instant::Date(s)), Some(Instant::Date(e))));
-        out.push(Moment { timex, span, future: is_future, first: true });
+        out.push(Moment { timex, span, future: is_future, first: true, whole_end });
     }
     Some(out)
 }
@@ -287,11 +302,11 @@ fn clock_of(p: &Point) -> Option<Clock> {
     }
 }
 
-/// The next day's form of a date's TIMEX3 value, for a range that ends
-/// after midnight.
+/// The end day's form of a date's TIMEX3 value, when a range crosses
+/// midnight.
 fn next_day(t: TimexDate, d: Date) -> TimexDate {
     match t {
-        TimexDate::Weekday(w) => TimexDate::Weekday(w % 7 + 1),
+        TimexDate::Weekday(_) => TimexDate::Weekday(d.day_of_week()),
         TimexDate::Ymd { year: TimexYear::Any, .. } => {
             TimexDate::Ymd { year: TimexYear::Any, month: Some(d.month()), day: Some(d.day()) }
         }
@@ -340,7 +355,7 @@ fn clock_range(start: &Point, end: &Point, now: DateTime) -> Option<(TimeKind, T
             // name the start of the same day.
             let end = if eh == 24 { 86_400 } else { et % 86_400 };
             let span = Some(Span::Range(Some(Instant::Time(st)), Some(Instant::Time(end))));
-            out.push(Moment { timex, span, future: true, first: k == 0 });
+            out.push(Moment { timex, span, future: true, first: k == 0, whole_end: false });
         }
         return Some((TimeKind::TimeRange, grain, out));
     }
@@ -366,7 +381,7 @@ fn clock_range(start: &Point, end: &Point, now: DateTime) -> Option<(TimeKind, T
             let (Timex::Point(sp), Timex::Point(ep)) = (sp, ep) else { return None };
             let timex = Timex::Range(sp, ep, length(st, et)?);
             let span = Some(Span::Range(Some(Instant::DateTime(a)), Some(Instant::DateTime(b))));
-            out.push(Moment { timex, span, future, first: k == 0 });
+            out.push(Moment { timex, span, future, first: k == 0, whole_end: false });
         }
     }
     Some((TimeKind::DateTimeRange, grain, out))
@@ -385,7 +400,7 @@ fn now_to_shift(start: &Point, end: &Point, now: DateTime) -> Option<(TimeKind, 
     let timex = Timex::Range(TimexPoint { date: TimexDate::Present, time: TimexTime::None }, end_timex, end.shift);
     let span = Some(Span::Range(Some(Instant::DateTime(now)), Some(Instant::DateTime(b))));
     let grain = super::points::grain(end)?;
-    Some((TimeKind::DateTimeRange, grain, vec![Moment { timex, span, future: true, first: true }]))
+    Some((TimeKind::DateTimeRange, grain, vec![Moment { timex, span, future: true, first: true, whole_end: false }]))
 }
 
 fn datetime_timex(t: DateTime) -> TimexPoint {
@@ -399,6 +414,9 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
     let grain = super::points::grain(start)?;
     match (start.date, start.time) {
         (DateSpec::None, TimeOfDay::Clock(c)) => {
+            if has_working_days(length) {
+                return None;
+            }
             let (hours, n) = c.hours();
             let mut out = Vec::new();
             for (k, &h) in hours[..n].iter().enumerate() {
@@ -411,7 +429,7 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
                     clock_duration(i64::from(et) - i64::from(st))?,
                 );
                 let span = Some(Span::Range(Some(Instant::Time(st)), Some(Instant::Time(et % 86_400))));
-                out.push(Moment { timex, span, future: true, first: k == 0 });
+                out.push(Moment { timex, span, future: true, first: k == 0, whole_end: false });
             }
             Some((TimeKind::TimeRange, grain, out))
         }
@@ -436,32 +454,35 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
                         dur,
                     );
                     let span = Some(Span::Range(Some(Instant::DateTime(a)), Some(Instant::DateTime(b))));
-                    out.push(Moment { timex, span, future, first: k == 0 });
+                    out.push(Moment { timex, span, future, first: k == 0, whole_end: false });
                 }
             }
             Some((TimeKind::DateTimeRange, grain, out))
         }
         (date, TimeOfDay::None) if date.is_day() => {
-            // A day the text gives no year for counts in the reference's
-            // year: `2 weeks starting May 20th`.
-            let date = match date {
-                DateSpec::Cal { year: YearRef::Any, month, day, weekday } if month > 0 => {
-                    DateSpec::Cal { year: YearRef::Rel(0), month, day, weekday }
-                }
-                d => d,
-            };
-            let choice = dates(date, now)?;
-            let s = choice.future.span?.0;
+            let s = window_day(date, now)?;
             let e = window_end(s, length)?;
             if e < s {
                 return None;
             }
             let timex = Timex::Range(day_timex(s, false), day_timex(e, false), *length);
             let span = Some(Span::Range(Some(Instant::Date(s)), Some(Instant::Date(e))));
-            Some((TimeKind::DateRange, TimeGrain::Day, vec![Moment { timex, span, future: true, first: true }]))
+            Some((TimeKind::DateRange, TimeGrain::Day, vec![moment(timex, span, true, true)]))
         }
         _ => None,
     }
+}
+
+/// The day a window from `date` opens on. A day the text gives no year
+/// for counts in the reference's year: `2 weeks starting May 20th`.
+fn window_day(date: DateSpec, now: DateTime) -> Option<Date> {
+    let date = match date {
+        DateSpec::Cal { year: YearRef::Any, month, day, weekday } if month > 0 => {
+            DateSpec::Cal { year: YearRef::Rel(0), month, day, weekday }
+        }
+        d => d,
+    };
+    dates(date, now)?.future.span.map(|(s, _)| s)
 }
 
 /// Working days from `from`, `n` of them forward or back, skipping
@@ -475,9 +496,13 @@ fn business_days(from: Date, n: i32) -> Option<(Date, Date)> {
     }
 }
 
+fn has_working_days(length: &Duration) -> bool {
+    length.parts().iter().any(|(unit, _)| matches!(unit, Unit::BusinessDay | Unit::Weekday))
+}
+
 // Relative clock ranges require a duration without a working-day count.
 fn shift_relative_clock_range(now: DateTime, length: &Duration) -> Option<DateTime> {
-    if length.parts().iter().any(|(unit, _)| matches!(unit, Unit::BusinessDay | Unit::Weekday)) {
+    if has_working_days(length) {
         return None;
     }
     shift(now, length)
@@ -505,7 +530,7 @@ fn next(length: &Duration, align: TimeGrain, now: DateTime) -> Option<(TimeKind,
         return None;
     }
     let grain = super::unit_grain(length.finest()?);
-    let one = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true }];
+    let one = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true, whole_end: false }];
     if length.parts().iter().any(|(u, _)| u.is_clock()) {
         let endpoint = shift_relative_clock_range(now, length)?;
         let (a, b) = if back { (endpoint, now) } else { (now, endpoint) };
@@ -553,7 +578,7 @@ fn within(length: &Duration, now: DateTime) -> Option<(TimeKind, TimeGrain, Vec<
         return None;
     }
     let grain = super::unit_grain(length.finest()?);
-    let moment = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true }];
+    let moment = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true, whole_end: false }];
     if length.parts().iter().any(|(u, _)| u.is_clock()) {
         let b = shift_relative_clock_range(now, length)?;
         if b < now {

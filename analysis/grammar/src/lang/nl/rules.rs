@@ -12,8 +12,8 @@ use crate::lang::en::rules::{
     after_currency, b_caret, b_digit_fraction, b_digit_word, b_end_minus_one, b_fraction_of_scale, b_minus, b_mixed,
     b_more_digits, b_neg_sign, b_neg_word, b_numeral_int, b_numeral_scale, b_percent_after, b_percent_before, b_plus,
     b_point, b_same, b_scale, b_scale_and_fraction, b_scale_plus_fraction, b_sign_minus, b_sign_plus, b_ten_power,
-    b_times_ten_power, b_vulgar, digit_proper_fraction, digits_non_negative, digits_only, fraction, int, integer,
-    is_num, is_ten, non_negative, non_negative_integer, not_integer, num, ord, positive, positive_fraction,
+    b_times_ten_power, b_vulgar, billions, digit_proper_fraction, digits_non_negative, digits_only, fraction, int,
+    integer, is_num, is_ten, non_negative, non_negative_integer, not_integer, num, ord, positive, positive_fraction,
     positive_integer, pow10, proper_fraction, relative, spelled_only, spelled_positive_fraction, suffix, sum_unless,
     term,
 };
@@ -245,13 +245,14 @@ fn b_ordinal_sum(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     ordinal(l.value.to_i64()?.checked_add(o.value)?, (o.flags & PLURAL) | SPELLED, ctx)
 }
 
+/// The [`ORD_SUFFIX`] id of `ste`: `1ste`, `8ste`, `20ste`, `100ste`.
+pub(crate) const STE: i64 = 1;
+
 /// The suffix Dutch gives a digit ordinal: `ste` after what is spelled
 /// with `-ste` (`1ste`, `8ste`, `20ste`, `100ste`), `de` after the rest
 /// (`2de`, `11de`, `102de`); `e` goes with any (`11e`).
-fn suffix_fits(n: i64, suffix: i64) -> bool {
-    const STE: i64 = 1;
+pub(crate) fn suffix_fits(n: i64, suffix: i64) -> bool {
     let want = match n % 100 {
-        _ if n == 0 => 2,
         0 | 1 | 8 | 20..=99 => STE,
         _ => 2,
     };
@@ -306,7 +307,7 @@ pub static RULES: &[Rule] = &[
     r("num_numeral_scale", NUM, 0, &[node_if(NUMERAL, not_integer), node(SCALE)], b_numeral_scale),
     r("num_suffix_k", NUM, 0, &[node(NUMERAL), word("k")], |v, _| suffix(v, 3)),
     r("num_suffix_m", NUM, 0, &[node(NUMERAL), exact("M")], |v, _| suffix(v, 6)),
-    r("num_suffix_g", NUM, 0, &[node(NUMERAL), exact("G")], |v, _| suffix(v, 9)),
+    r("num_suffix_g", NUM, 0, &[node(NUMERAL), exact("G")], billions),
     r("num_suffix_b", NUM, 0, &[node(NUMERAL), word("b")], |v, _| suffix(v, 9)),
     r("num_suffix_t", NUM, 0, &[node(NUMERAL), exact("T")], |v, _| suffix(v, 12)),
     r("num_neg_word", NUM, 0, &[node(NEG_WORD), node_if(NUM, non_negative)], b_neg_word),
@@ -431,7 +432,7 @@ pub static RULES: &[Rule] = &[
         &[node_if(INT, spelled_integer_from_grain_2), opt_word("en"), node_if(ORD, spelled_ordinal)],
         b_ordinal_sum,
     ),
-    r("ord_digits", ORD, 0, &[node_if(NUMERAL, non_negative_integer), glued(ORD_SUFFIX)], b_ordinal_digits),
+    r("ord_digits", ORD, 0, &[node_if(NUMERAL, positive_integer), glued(ORD_SUFFIX)], b_ordinal_digits),
     // Relative ordinals.
     r("rel_word", REL, 0, &[node(REL_WORD)], b_relative_word),
     r(

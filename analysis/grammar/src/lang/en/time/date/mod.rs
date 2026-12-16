@@ -13,7 +13,7 @@ use crate::lang::en::time::clock::{dig_len, dig_zero};
 use crate::lang::en::time::lexicon::{self, rel};
 use crate::lang::en::time::{
     ABBR, AMOUNT, DATE, DAYWORD, DECADEW, DIG, DOM, HOL, HOLIDAY, MD, MDAY, MONTH, MONTHD, ORDINAL, PERIOD, PLURAL,
-    QTR, RELW, SEASON, SEP, SHORT, SPELLED, TONIGHT, UNIT, WD, WEEKDAY, YEAR, date_of, emit, emit_date, r, term,
+    POSS, QTR, RELW, SEASON, SEP, SHORT, SPELLED, TONIGHT, UNIT, WD, WEEKDAY, YEAR, date_of, emit, emit_date, r, term,
     term_value, year_ref,
 };
 use crate::lang::en::{INT, NUMERAL, ORD, ORD_SUFFIX};
@@ -23,7 +23,8 @@ pub(in crate::lang) use calendar::{
     b_d_mon_y, b_d_y_mon, b_dmy, b_md_day_month, b_md_dot, b_md_month_day, b_md_month_digits, b_md_slash, b_md_year,
     b_mday_digits, b_mday_ordinal, b_mday_spelled, b_mday_suffix, b_mdy, b_mon_d_y, b_mon_y_d, b_same, b_weekday_date,
     b_weekday_dot, b_y_d_mon, b_y_mon_d, b_year_digits, b_year_pairs, b_year_short, b_year_spelled, b_ymd,
-    b_ymd_spaced, b_yyyymmdd, cal, full_year, md, numeric_year, small, spelled, year_digits,
+    b_ymd_spaced, b_yyyymmdd, cal, full_year, heads_en_period, heads_period, md, numeric_year, small, spelled,
+    year_digits,
 };
 
 mod weekdays;
@@ -34,13 +35,14 @@ pub(in crate::lang) use weekdays::{
     b_wd_day, b_wd_of_week, b_wd_rel, b_wd_the_day, b_wd_this_rel, b_week_wd, b_year_month, b_year_word, b_ym_digits,
     day_rel, month_of, nth, weekday, year_of,
 };
+pub use weekdays::{holiday_name_dash, holiday_weekday};
 
 mod periods;
 pub(in crate::lang) use periods::{
-    b_century, b_century_decade, b_decade, b_decade_word, b_iso_week, b_iso_week_day, b_last_week, b_nth_half_of,
-    b_nth_quarter_of, b_nth_quarter_the_year, b_nth_week, b_period_after_next, b_period_rel, b_period_the, b_qtr,
-    b_quarter, b_quarter_year, b_undefined, b_week_after_next, b_week_n, b_weekend, b_workweek, b_year_half,
-    b_year_quarter, b_year_slice, b_years_quarter, quarter, unit_grain,
+    b_century, b_century_decade, b_decade, b_decade_word, b_half_year, b_iso_week, b_iso_week_day, b_last_week,
+    b_nth_half_of, b_nth_quarter_of, b_nth_quarter_the_year, b_nth_week, b_period_after_next, b_period_rel,
+    b_period_the, b_qtr, b_quarter, b_quarter_year, b_the_nth_quarter, b_undefined, b_week_after_next, b_week_n,
+    b_weekend, b_workweek, b_year_half, b_year_quarter, b_year_slice, b_years_quarter, quarter, unit_grain,
 };
 
 mod named;

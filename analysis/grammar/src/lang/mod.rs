@@ -37,6 +37,46 @@ pub(crate) fn concat_rules(cell: &'static OnceLock<Vec<Rule>>, parts: &[&[Rule]]
     cell.get_or_init(|| parts.concat())
 }
 
+/// `rules` with each named rule built by the builder paired with its name,
+/// made once in `cell`: how a query grammar reads a document rule. A name
+/// that no rule has is a bug in the grammar, so it panics.
+pub(crate) fn rebuild_rules(
+    cell: &'static OnceLock<Vec<Rule>>,
+    rules: &[Rule],
+    builds: &[(&str, crate::engine::Build)],
+) -> &'static [Rule] {
+    cell.get_or_init(|| {
+        let missing = builds.iter().find(|(name, _)| !rules.iter().any(|r| r.name == *name));
+        assert!(missing.is_none(), "no rule named {:?} to rebuild", missing.map(|(name, _)| name));
+        let build_of = |r: &Rule| builds.iter().find(|(name, _)| *name == r.name).map(|&(_, build)| build);
+        rules.iter().map(|r| build_of(r).map_or(*r, |build| Rule { build, ..*r })).collect()
+    })
+}
+
+/// A half can begin a separate count after a duration. In `un año y
+/// medio millón` the year and the half million are independent. Check
+/// the original text since a time window can end just before the scale.
+pub fn half_starts_count(word: &str, rest: &str) -> bool {
+    use crate::engine::{Grammar, fold};
+    let half = word.eq_ignore_ascii_case("half");
+    if !half && !word.eq_ignore_ascii_case("medio") && !word.eq_ignore_ascii_case("media") {
+        return false;
+    }
+    let next =
+        rest.trim_start_matches(|c: char| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32));
+    let next = next.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    let next: String = next.chars().flat_map(char::to_lowercase).map(fold).collect();
+    if half {
+        matches!(next.as_str(), "a" | "an")
+            || en::ENGLISH.lexicon().lookup(&next).iter().any(|e| matches!(e.dim, en::SCALE | en::DOZEN))
+            || nl::DUTCH.lexicon().lookup(&next).iter().any(|e| matches!(e.dim, nl::SCALE | nl::DOZEN))
+    } else {
+        // In `medio ambiente`, `medio` is a noun.
+        (word.eq_ignore_ascii_case("medio") && next == "ambiente")
+            || es::SPANISH.lexicon().lookup(&next).iter().any(|e| matches!(e.dim, es::SCALE | es::DOZEN))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -51,6 +91,14 @@ mod tests {
         assert_eq!(lex.lookup("km").len(), 1);
         let again = concat_lexicon(&cell, &[], || unreachable!("made once"));
         assert!(std::ptr::eq(lex, again));
+    }
+
+    #[test]
+    #[should_panic(expected = "no rule named")]
+    fn rebuild_rules_refuses_a_name_no_rule_has() {
+        static CELL: OnceLock<Vec<Rule>> = OnceLock::new();
+        let rules = &crate::lang::cjk::RULES[..1];
+        rebuild_rules(&CELL, rules, &[("no such rule", rules[0].build)]);
     }
 
     #[test]
