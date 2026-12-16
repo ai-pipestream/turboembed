@@ -203,7 +203,7 @@ const REFUSALS: &str = "server/src/config/lite.rs";
 /// variable goes here when the light build serves what it configures, and
 /// in `VARIABLES` of `server/src/config/lite.rs` when it does not; one that
 /// is in neither would be accepted and ignored by a light server.
-const LITE_KEEPS: [&str; 33] = [
+const LITE_KEEPS: [&str; 34] = [
     "ADMIN",
     "ADMIN_BEARER_TOKENS",
     "BATCHING",
@@ -216,6 +216,7 @@ const LITE_KEEPS: [&str; 33] = [
     "CATALOG_INDEX",
     "CATALOG_PREFETCH",
     "CATALOG_STORE",
+    "CATALOG_USER",
     "CONFIG",
     "DRIVE_CLIENT_ID",
     "DRIVE_CLIENT_SECRET",

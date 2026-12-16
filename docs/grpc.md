@@ -115,7 +115,7 @@ itself.
 | `--batching SETTINGS` | Gather concurrent `ModelInfer` calls of a model into one device batch: `[model=NAME,]max_queue_delay_us=N[,preferred_batch_sizes=A:B:C][,max_queued_rows=N]`; repeat for more models (Request batching). | Off: every call takes its own session. |
 | `--config FILE` | Declarative JSON file listing served models (`models` array with `bundle` or `id`, `device`, `sessions`, optional `name`, `precision`, `max_batch`, `max_seq`, `batching`), an optional default `batching`, and optional analysis `profiles` ([grpc-analysis.md](grpc-analysis.md), Configured profiles; a file of profiles alone serves the models the flags name). Read at startup, and again on SIGHUP or an admin `ReloadConfig` call (Reloading the config file, below), never for a request. Refused when missing, not a regular file, not JSON, or larger than `--max-message-bytes`. Unknown keys, and a model or batching target also given by `--model` or `--batching`, are refused. A flag that does not name that model leaves the file's values in place. Replaces `TURBO_KSERVE_CONFIG`. | Off. |
 | `--model SETTINGS` | One served model; repeat for more. Its `id` setting, in place of `bundle`, names a zoo encoder bundle or a catalogue recipe the server fetches or seals before it starts (docs/kserve.md, Serving a model by id). | At least one model (from `--config`, `--model`, or `--bundle-dir`) is required unless `--admin` or `--zoo` is set. |
-| `--accept-terms` | A model named by `id` whose licence or terms need acceptance is accepted for `$USER` in the catalog's acceptance file, as `turbo-bundle --accept-terms` records it, instead of refused (docs/kserve.md, Serving a model by id). It has no variable. | Off: such a model is served only once accepted. |
+| `--accept-terms` | Startup accept-first models (by `id`, or by `bundle` or package path when `--catalog-dir` is set) record missing acceptable terms for `--catalog-user`, else `$USER`, in the catalog's acceptance file instead of refusing (docs/kserve.md, Serving a model by id; docs/grpc-catalog.md). It has no variable; `LoadBundle` ignores it, and so does a config reload, whose models are resolved and gated as `LoadBundle`'s are. | Off: such a model is served only once accepted. |
 | `--bundle-dir DIR` | Discover immediate child directories containing `manifest.json` and serve each on `--bundle-device` with 1 session unless overridden by an explicit `--model` or `--config` model of the same name. | Off. |
 | `--bundle-device DEVICE` | The device `--bundle-dir` serves on, as `device` takes it (`cpu`, `cuda:0`, ...). Needs `--bundle-dir`. | Runtime device 0, refused when its number has moved (Device names and indices). |
 | `--max-message-bytes N` | The largest request message read; a larger one is refused with `RESOURCE_EXHAUSTED` before it is read. | 64 MiB. |
@@ -127,6 +127,7 @@ itself.
 | `--catalog-index FILE` | The zoo index the catalog serves. Needs `--catalog-dir`. | The built-in index. |
 | `--catalog-store URL` | The store installs and redistributable recipe seals read first and fill: `file:///dir` or `s3://bucket/prefix` (docs/grpc-catalog.md). Needs `--catalog-dir`. | No store: each file is fetched from its address. |
 | `--catalog-data DIR` | A persistent data directory several servers may share, in place of `--catalog-store`: the store, with a `public/` side clients may read directly, and the licence acceptances (docs/grpc-catalog.md, The data directory). Needs `--catalog-dir`. | No data directory. |
+| `--catalog-user USER` | Catalog user checked for startup `--model`, `--config` and `--bundle-dir` loads whose licence requires acceptance (such as `CC-BY-NC-SA-4.0` GLiREL packages), and for `--model id=...` resolution. Needs `--catalog-dir`. Combined with `--accept-terms`, missing acceptances are recorded for `USER` instead of `$USER`. | `$USER`, else `$USERNAME`, for every startup check alike. |
 | `--zoo` | Zoo mode (docs/grpc-catalog.md, Zoo mode): any caller records an acceptance and installs, a `ReadModelFile` of a permitted artifact not yet installed fetches it first, and the server may start with zero models. Needs `--catalog-dir`. | Off. |
 | `--catalog-prefetch permissive` | Install every permissive artifact in the background at start (docs/grpc-catalog.md, Prefetch). Needs `--catalog-dir`. | Off. |
 | `--training-dir PATH` | The directory static models are trained into, one sealed bundle per child, made when it does not exist (docs/grpc-training.md). | No training directory: every training call but `ListTeachers`, `TrainComponent` and a `StreamingTraining` component job refuses with `UNIMPLEMENTED`. |
@@ -157,7 +158,7 @@ itself.
 | `max_batch` | The sessions' batch limit. | 0, the model's. |
 | `max_seq` | The sessions' sequence limit. | 0, the model's. |
 
-A GLiNER or GLiNER2 package takes the same settings
+A GLiNER, GLiNER2 or GLiREL package takes the same settings
 ([gliner.md](gliner.md#sessions-and-limits-in-the-server)). Its
 `max_batch` of 0 is one row a run, not the bundle's limit.
 
@@ -187,7 +188,7 @@ A refusal at startup stops the server from starting.
 `LoadBundle` takes the same choice as `device_name`, a backend
 (`DEVICE_BACKEND_*`) and an ordinal. The CPU device has ordinal 0.
 
-Loading a sealed GLiNER or GLiNER2 relation package on a listed device
+Loading a sealed GLiNER, GLiNER2 or GLiREL package on a listed device
 requires a matching encoder artifact. A missing artifact returns
 `TURBO_E_UNSUPPORTED_OPTION`. With a matching artifact, integrity and
 runtime errors can still stop the load. A package with neither
@@ -279,6 +280,7 @@ twice; `TURBO_KSERVE_MODELS` lists every model in one.
 | `TURBO_KSERVE_CATALOG_INDEX` | `--catalog-index` |
 | `TURBO_KSERVE_CATALOG_STORE` | `--catalog-store` |
 | `TURBO_KSERVE_CATALOG_DATA` | `--catalog-data` |
+| `TURBO_KSERVE_CATALOG_USER` | `--catalog-user` |
 | `TURBO_KSERVE_CATALOG_PREFETCH` | `--catalog-prefetch` |
 | `TURBO_KSERVE_ZOO` | `--zoo` (`1`, `true`, `yes`, `0`, `false`, `no`) |
 | `TURBO_KSERVE_TRAINING_DIR` | `--training-dir` |
@@ -324,14 +326,14 @@ kill -HUP "$(pidof turbo-kserve)"
 - **Load, warm, swap.** Each new load is made beside what serves, and
   each of its sessions runs one short pass, so first-run setup happens
   before any request and a model that loads but cannot run is refused. A
-  GLiNER or GLiNER2 package runs one short input as a call does, its
-  encoder on each of its encoder sessions once and its heads over the
-  last run's states; a failure names the call `gliner_warm` or
-  `gliner2_warm` and keeps the library's `turbo-code` for a failed
-  encoder run (a package whose `max_seq` holds no input is refused with
-  `TURBO_E_CAPACITY`, as a served call over that limit is). The heads get
-  the threshold a served call gives them, so a device's candidate
-  compaction is set up too.
+  GLiNER, GLiNER2 or GLiREL package runs one short input as a call does,
+  its encoder on each of its encoder sessions once and its heads over
+  the last run's states; a failure names the call `gliner_warm`,
+  `gliner2_warm` or `glirel_warm` and keeps the library's `turbo-code`
+  for a failed encoder run (a package whose `max_seq` holds no input is
+  refused with `TURBO_E_CAPACITY`, as a served call over that limit is).
+  The heads get the threshold a served call gives them, so a device's
+  candidate compaction is set up too.
   Then every change is swapped in at once. A request that already holds
   a replaced or dropped load, a batch it gathered included, finishes on
   it, and its sessions are released after the last of them; requests
