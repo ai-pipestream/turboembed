@@ -56,7 +56,9 @@ fn relations_before_determiner_prefixed_periods_keep_their_bound() {
         (">= the 1990s", Gte, local("1990-01-01T00:00"), None, Since),
         ("before the 1990s", Lt, None, local("1990-01-01T00:00"), Before),
         ("after the 1990s", Gte, local("2000-01-01T00:00"), None, After),
+        // `until` takes in the period it names, as `to` does (#4211).
         ("until the 1990s", Lt, None, local("2000-01-01T00:00"), Until),
+        ("until 1990s", Lt, None, local("2000-01-01T00:00"), Until),
         ("<= the next 3 days", Lt, None, local("2026-07-18T00:00"), Until),
         ("<= next 3 days", Lt, None, local("2026-07-18T00:00"), Until),
         ("before the next 3 days", Lt, None, local("2026-07-15T00:00"), Before),

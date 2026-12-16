@@ -127,7 +127,7 @@ fn a_range_with_an_impossible_end_keeps_only_the_valid_half() {
             &spanish(),
             "desde 2026-02-30 hasta 2026-03-01",
             "2026 02 30",
-            // `hasta` takes in the whole day it names.
+            // `hasta` takes in the day it names, as `to` does (#4211).
             &[("hasta 2026-03-01", Lt, None, mar_second, Until)][..],
         ),
         (
