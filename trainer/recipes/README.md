@@ -123,6 +123,10 @@ name the receipt's `best_epoch` as an index from 0 and not the index
 before it, and that score is the run's first highest, the epoch training
 keeps (#4461). The bundle's `head_provenance[]` then counts from 1. Any
 other mismatch between the head and its receipt is refused as before.
+Such a receipt may also name the machine it ran on (`host`, retired by
+#1804): `assemble` reads it without that field, as `summarize` does,
+so the host never reaches the bundle, and refuses any other field the
+receipt does not know.
 
 `summarize` (#1830) reads the `receipt.json` of several run directories
 plus peer receipts, groups them by corpus and task, and prints one table

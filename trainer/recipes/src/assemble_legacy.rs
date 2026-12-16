@@ -7,6 +7,23 @@ use crate::assemble::{parse_safetensors_header, verify_output};
 use crate::receipt::Receipt;
 use crate::run::{CHECKPOINT_DEV, CHECKPOINT_EPOCH};
 
+/// `receipt.json` as `verify_run` reads it. A receipt written before #1804
+/// may also name the machine it ran on, a string field `host` that #1804
+/// retired: it is dropped here, as `summarize` and the prior reader drop
+/// it, and never reaches a bundle. Any other field the receipt does not
+/// know is refused with serde's own message.
+pub(crate) fn receipt(bytes: &[u8]) -> std::result::Result<Receipt, String> {
+    let first = match serde_json::from_slice::<Receipt>(bytes) {
+        Ok(r) => return Ok(r),
+        Err(e) => e.to_string(),
+    };
+    let Ok(serde_json::Value::Object(mut fields)) = serde_json::from_slice(bytes) else { return Err(first) };
+    if !matches!(fields.remove("host"), Some(serde_json::Value::String(_))) {
+        return Err(first);
+    }
+    serde_json::from_value(serde_json::Value::Object(fields)).map_err(|e| e.to_string())
+}
+
 /// The verified `head.safetensors` of `run_dir`, and the epoch its
 /// checkpoint metadata must name: the receipt's `best_epoch` as written.
 ///

@@ -38,7 +38,7 @@ pub struct AssembledBundle {
 pub fn verify_run(run_dir: &Path) -> Result<VerifiedRun> {
     let at = |msg: String| Error(format!("{}: {msg}", run_dir.display()));
     let receipt_bytes = fs::read(run_dir.join("receipt.json")).map_err(|e| at(format!("receipt.json: {e}")))?;
-    let mut receipt: Receipt = serde_json::from_slice(&receipt_bytes).map_err(|e| at(format!("receipt.json: {e}")))?;
+    let mut receipt = crate::assemble_legacy::receipt(&receipt_bytes).map_err(|e| at(format!("receipt.json: {e}")))?;
     if receipt.schema != SCHEMA {
         return Err(at(format!("receipt.json: schema {:?} is not {SCHEMA:?}", receipt.schema)));
     }

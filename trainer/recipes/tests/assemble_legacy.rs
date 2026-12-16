@@ -2,6 +2,7 @@
 //! checkpoint metadata beside them (#4461). `verify_run` and `assemble_bundle`
 //! read such a run in today's count only when the head itself names the
 //! receipt's epoch as an index from 0; every other mismatch stays refused.
+//! Such a receipt may also name its `host`, which is dropped.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -129,4 +130,33 @@ fn every_other_mismatch_between_receipt_and_head_stays_refused() {
     refused("later-higher", &[0.5, 0.75, 0.875, 0.9375], 2, 2, 0.875, "__metadata__.dev is 0.875");
     // An index past the last epoch.
     refused("past-the-end", &DEV, 5, 5, 0.875, "invalid best_epoch");
+}
+
+/// A receipt written before #1804 also names the machine it ran on
+/// (`host`, since retired). It is read without it, and the host never
+/// reaches the bundle; any other field the receipt does not know, or a
+/// `host` that is not a string, is still refused.
+#[test]
+fn a_receipt_that_names_its_host_is_read_without_it() {
+    let set = |dir: &Path, key: &str, value: serde_json::Value| {
+        let mut v: serde_json::Value = serde_json::from_slice(&fs::read(dir.join("receipt.json")).unwrap()).unwrap();
+        v[key] = value;
+        fs::write(dir.join("receipt.json"), serde_json::to_vec_pretty(&v).unwrap()).unwrap();
+    };
+    let legacy = run_with("host", &DEV, 2, 2, 0.875);
+    set(&legacy, "host", serde_json::json!("a-training-host"));
+    assert_eq!(verify_run(&legacy).unwrap().receipt.training.unwrap().best_epoch, 3);
+    let out = scratch("host-bundle");
+    let assembled = assemble_bundle(&tiny(), &[&legacy], &out).unwrap();
+    let manifest = fs::read_to_string(assembled.dir.join("manifest.json")).unwrap();
+    assert!(!manifest.contains("a-training-host"), "the host reached the bundle");
+
+    for (name, key, value) in
+        [("hostname", "hostname", serde_json::json!("a-training-host")), ("host-number", "host", serde_json::json!(7))]
+    {
+        let other = run_with(name, &DEV, 2, 2, 0.875);
+        set(&other, key, value);
+        let e = verify_run(&other).unwrap_err().0;
+        assert!(e.contains(&format!("unknown field `{key}`")), "{name}: {e}");
+    }
 }
