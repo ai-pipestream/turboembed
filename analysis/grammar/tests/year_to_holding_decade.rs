@@ -84,18 +84,19 @@ fn a_later_decade_still_ends_at_its_start_in_documents() {
     assert_eq!(bounds(&TimeAnnotator::english().with_inclusive_end_day(), text), [(year(1985), year(2000))]);
 }
 
-/// A week or a quarter that holds the start is no decade: the range keeps
-/// its next reading instead of vanishing.
+/// A week or a quarter that holds the start is no decade: in a document
+/// the range keeps its next reading instead of vanishing. With the
+/// inclusive end such a period ends the range as any period that holds
+/// the start does there (#4210), and that rule is not this one.
 #[test]
 fn a_holding_week_or_quarter_keeps_the_range() {
     let day = |y, m, d| Some(DateTime::midnight(Date::new(y, m, d).unwrap()).local_seconds());
-    for annotator in [TimeAnnotator::english(), TimeAnnotator::english().with_inclusive_end_day()] {
-        let got = bounds(&annotator, "from July 8 to the week of July 6");
-        assert_eq!(got.len(), 1, "{got:?}");
-        assert_eq!(got[0].0, day(2026, 7, 8), "{got:?}");
-        assert!(got[0].1 > day(2027, 1, 1), "{got:?}");
-        let got = bounds(&annotator, "from February 1 to Q1");
-        assert_eq!(got.len(), 1, "{got:?}");
-        assert!(got[0].1 > got[0].0, "{got:?}");
-    }
+    let (document, inclusive) = (TimeAnnotator::english(), TimeAnnotator::english().with_inclusive_end_day());
+    let got = bounds(&document, "from July 8 to the week of July 6");
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].0, day(2026, 7, 8), "{got:?}");
+    assert!(got[0].1 > day(2027, 1, 1), "{got:?}");
+    assert_eq!(bounds(&inclusive, "from July 8 to the week of July 6"), [(day(2027, 7, 8), day(2027, 7, 12))]);
+    assert_eq!(bounds(&document, "from February 1 to Q1"), [(day(2026, 2, 1), day(2027, 1, 1))]);
+    assert_eq!(bounds(&inclusive, "from February 1 to Q1"), [(day(2027, 2, 1), day(2027, 4, 1))]);
 }
