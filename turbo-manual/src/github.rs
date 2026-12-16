@@ -111,13 +111,35 @@ pub(crate) fn email(text: &str, at: usize) -> Option<&str> {
     dotted.then(|| &text[from..at + 1 + domain.len()])
 }
 
-/// The refusal of the bare e-mail address around the `@` at `at`.
+/// `text` as GitHub's e-mail pass reads it, and where `at` falls in it.
+/// That pass runs after the escapes are gone, over whole runs of text,
+/// so `user\@example.com` and `user@example\.com` are addresses to it.
+fn unescaped(text: &str, at: usize) -> (String, usize) {
+    let bytes = text.as_bytes();
+    let (mut plain, mut here, mut from, mut i) = (String::with_capacity(text.len()), at, 0, 0);
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && bytes.get(i + 1).is_some_and(u8::is_ascii_punctuation) {
+            plain.push_str(&text[from..i]);
+            from = i + 1;
+            here -= usize::from(i < at);
+            i += 1;
+        }
+        i += 1;
+    }
+    plain.push_str(&text[from..]);
+    (plain, here)
+}
+
+/// The refusal of the bare e-mail address around the `@` at `at`, or
+/// around the `@` that the backslash at `at` escapes.
 pub(crate) fn bare_email(text: &str, at: usize) -> Option<Refused> {
-    let address = email(text, at)?;
+    let (plain, here) = unescaped(text, at);
+    let address = email(&plain, here)?;
+    let escaped = if plain.len() == text.len() { "" } else { ", escaped or not" };
     Some(Refused::new(
         at,
         format!(
-            "GitHub turns a bare e-mail address into a link: write `[{address}](mailto:{address})`, or put it in backticks"
+            "GitHub turns a bare e-mail address into a link{escaped}: write `[{address}](mailto:{address})`, or put it in backticks"
         ),
     ))
 }

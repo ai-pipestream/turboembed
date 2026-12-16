@@ -141,6 +141,14 @@ impl Parser<'_, '_> {
         while at < to {
             match bytes[at] {
                 b'\\' if at + 1 < to && bytes[at + 1].is_ascii_punctuation() => {
+                    // GitHub finds an e-mail address after escapes are gone.
+                    if bytes[at + 1] == b'@'
+                        && !self.in_link
+                        && !self.in_alt
+                        && let Some(refused) = github::bare_email(&self.text[..to], at)
+                    {
+                        return Err(refused);
+                    }
                     text.push(bytes[at + 1] as char);
                     at += 2;
                 }
