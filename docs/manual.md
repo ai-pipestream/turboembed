@@ -606,8 +606,11 @@ never used TurboEmbed and may not know what an embedding is.
   itself" and "the score drops to about -0.03" teach; a bare 0.40 does
   not.
 - Say plainly what is missing and what fixes it, in the lesson and in
-  the messages the page shows: "None of the loaded models supports the
-  step NAME." rather than wording the reader has to decode.
+  the messages the page shows. Lead with the plain sentence and put an
+  internal id after it, for the developer who needs it: "None of the
+  loaded models supports this operation. It needs the step NAME.", and
+  "This server cannot run IndexDocuments. The running build does not
+  include that call."
 - Explain a concept where the reader first needs it, with the call that
   shows it. A lesson is a path through the product, and the reference
   pages are where the complete lists live.
