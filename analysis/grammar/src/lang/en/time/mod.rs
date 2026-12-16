@@ -94,7 +94,9 @@ pub(crate) const SEP: Dim = Dim(NUMBER_DIMS + 37);
 pub(crate) const SHIFT_LENGTH: Dim = Dim(NUMBER_DIMS + 38);
 /// A mixed clock and working-day duration written out of unit order.
 const CLOCK_WORKING_DUR: Dim = Dim(NUMBER_DIMS + 39);
-const DIMS: u16 = NUMBER_DIMS + 40;
+/// The `'s` of a possessive, with a straight or a curly apostrophe.
+pub(crate) const POSS: Dim = Dim(NUMBER_DIMS + 40);
+const DIMS: u16 = NUMBER_DIMS + 41;
 
 // Flags on lexicon terms and pieces.
 /// An abbreviation (`Sept`), which may take a period.
@@ -198,15 +200,18 @@ impl Grammar for EnglishTimes {
 
 /// Words that make a bare `may` a month: `in May`, `since May`.
 const MONTH_CUES: &[&str] = &[
-    "in", "of", "since", "until", "till", "from", "to", "by", "before", "after", "during", "through", "early", "late",
-    "mid", "next", "last",
+    "in", "of", "since", "until", "till", "from", "to", "by", "before", "after", "during", "through", "thru", "early",
+    "late", "mid", "next", "last",
 ];
 
 /// Words after which `this may` is a month: the end of a clause.
 fn ends_clause(ctx: &Ctx<'_>) -> bool {
     match ctx.after() {
         None => true,
-        Some(a) => ctx.lexeme(a).kind != Kind::Word || matches!(ctx.word(a), "to" | "and" | "or" | "through" | "until"),
+        Some(a) => {
+            ctx.lexeme(a).kind != Kind::Word
+                || matches!(ctx.word(a), "to" | "and" | "or" | "through" | "thru" | "until")
+        }
     }
 }
 

@@ -194,6 +194,38 @@ pub(in crate::lang) fn after_currency(ctx: &Ctx<'_>) -> bool {
     ctx.before().and_then(|p| ctx.punct(p)).is_some_and(|c| general_category(c) == GeneralCategory::Sc)
 }
 
+/// Whether the number `v` and the `G` that ends the match name a mobile
+/// network generation: a number below 10 with the `G` glued to it and no
+/// currency sign before the digits or after the letter, directly or past
+/// a glued hyphen (`5G`, `2.5G`, `5G-ready`, not `$5G`, `5G€`, `5G-€` or
+/// `10G`). A sign with digits glued after it opens the next amount, so the
+/// `5G` of `5G $50` and `5G-$50` is still the generation.
+pub(in crate::lang) fn network_generation(v: &Value, ctx: &Ctx<'_>) -> bool {
+    let glued_at = |i: usize| i < ctx.lexed.len() && ctx.lexeme(i).glued;
+    let sign = |i: usize| {
+        ctx.punct(i).is_some_and(|c| general_category(c) == GeneralCategory::Sc)
+            && !(glued_at(i + 1) && ctx.lexeme(i + 1).kind == Kind::Numeral)
+    };
+    let hyphen_sign = |i: usize| ctx.is_punct(i, '-') && ctx.lexeme(i).glued && glued_at(i + 1) && sign(i + 1);
+    is_num(v, |n| !n.value.is_negative() && n.value < Dec::from_i64(10))
+        && ctx.lexeme(ctx.end - 1).glued
+        && !after_currency(ctx)
+        && !ctx.after().is_some_and(|a| sign(a) || hyphen_sign(a))
+}
+
+/// Whether the word for metric, `metrica` or the language's `plural` (es
+/// and pt `metricas`, it `metriche`), follows the match, past a glued
+/// period: the capital `T` of `5 T. métrica` is the tonne, not a trillion.
+/// Each language passes only its own plural, because its unit grammar reads
+/// a tonne only before that one.
+pub(in crate::lang) fn before_metric(ctx: &Ctx<'_>, plural: &str) -> bool {
+    let mut next = ctx.end;
+    if next < ctx.lexed.len() && ctx.is_punct(next, '.') && ctx.lexeme(next).start == ctx.lexeme(next - 1).end {
+        next += 1;
+    }
+    next < ctx.lexed.len() && ["metrica", plural].contains(&ctx.word(next))
+}
+
 /// Whether a word follows the match that multiplies the number before it
 /// but could not multiply a sum ending in a part below `grain`. A sum
 /// that stops there would take that number from its multiplier: in `3

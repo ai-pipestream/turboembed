@@ -1,8 +1,8 @@
-//! The negated English less heads at the start of a query time window:
-//! `no less than` and `not less than`, spaced or joined by hyphens and
-//! invisible separators.
+//! The negated less heads at the start of a query time window: English
+//! `no less than` and `not less than` and Spanish `no menos de`, spaced
+//! or joined by hyphens and invisible separators.
 
-use super::token_is;
+use super::{token_at, token_is};
 
 /// Whether token `k` splits on invisible separators and hyphens into
 /// exactly `want`, case-insensitively. The negated less heads join
@@ -61,4 +61,39 @@ pub(crate) fn extend_less_than(text: &str, starts: &[u32], ends: &[u32], lo: usi
     } else {
         lo
     }
+}
+
+/// Keep `no menos de` together even when a spelled count leaves only
+/// `de` inside the four-token window before the unit. The head can be
+/// spaced or one token, with a separator or a hyphen in either joining
+/// (`no-menos`, `no menos-de`, `no-menos-de`), as the window admission
+/// and the grammar's rule both accept.
+pub(crate) fn extend_menos_head(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
+    let word = |i: usize, w: &str| {
+        let (s, e) = (starts[i] as usize, ends[i] as usize);
+        token_is(text, starts, ends, i, w) && !turbo_grammar::engine::lexer::in_address(text, s, e)
+    };
+    let head = if lo > 0 && word(lo, "de") { lo - 1 } else { lo };
+    if token_joins_to(text, starts, ends, head, &["no", "menos", "de"]) {
+        return head;
+    }
+    if word(head, "menos") {
+        return if head > 0 && word(head - 1, "no") { head - 1 } else { head };
+    }
+    if token_joins_to(text, starts, ends, head, &["no", "menos"]) {
+        return head;
+    }
+    if head > 0 && token_joins_to(text, starts, ends, head, &["menos", "de"]) && word(head - 1, "no") {
+        return head - 1;
+    }
+    lo
+}
+
+/// Whether the joined token at `k` is admitted with its negation: a
+/// comparison cue on its own, or a negated head (`no less than`, Spanish
+/// `no menos de`) whose link word is the token after it.
+pub(crate) fn joined_keeps_negation(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    let after = (k + 1 < starts.len()).then(|| &text[starts[k + 1] as usize..ends[k + 1] as usize]);
+    crate::one_pass_filters::joined_comparison(token_at(text, starts, ends, k))
+        || crate::one_pass_filters::joined_negated_head(token_at(text, starts, ends, k), after)
 }
