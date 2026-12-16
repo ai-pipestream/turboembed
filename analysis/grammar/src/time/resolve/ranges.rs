@@ -184,7 +184,6 @@ fn date_range(cs: &Choice, se: Edge, gs: TimeGrain, ce: &Choice, ee: Edge, ge: T
     };
     let mut out = Vec::with_capacity(2);
     for (is_future, (s, e)) in [(false, past), (true, future)] {
-        // A holding decade's end already closes the decade.
         let (e, whole_end) = match holding(s, e) {
             Some(end) => (end, true),
             None if e < s => return None,
