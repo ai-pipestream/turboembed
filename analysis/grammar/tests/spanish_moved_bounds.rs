@@ -12,6 +12,8 @@ fn spanish_heads_bound_the_whole_moved_day() {
         ("menos de 3 días después de hoy", Relation::None),
         ("no menos de 3 días después de hoy", Relation::Since),
         ("no-menos de tres días después de navidad", Relation::Since),
+        ("no menos de 3 horas después de hoy", Relation::Since),
+        ("no-menos de 3 horas después de hoy", Relation::Since),
     ] {
         let times = annotator.find(text, ViewId::SOURCE, reference);
         let rows: Vec<_> =
