@@ -901,7 +901,9 @@ always listed, last.
 
 A device whose description could not be read is still listed by
 `backend` and `ordinal`, with `DEVICE_KIND_UNSPECIFIED` and empty
-texts; `runtime_warnings` says why.
+texts; `runtime_warnings` says why. A device of a backend this version
+of the API has no value for (a newer runtime library) is listed with
+`DEVICE_BACKEND_UNSPECIFIED`, and that backend has no `backends` entry.
 
 `CapabilitiesResponse.backends` (field 9) has one `BackendStatus` for
 every backend the runtime knows (`cpu`, `cuda`, `levelzero`, `metal`,
@@ -918,7 +920,7 @@ why a device is missing.
 | true | 1 or more | a reason | That many are in `devices`, and at least one more failed its probe: the reason names it. |
 
 The listing is read once, on the first `Capabilities` call or the first
-load, and kept: a device plugged in later is not seen until the server
+load, and kept (calls that arrive together wait for that one read): a device plugged in later is not seen until the server
 restarts. A device being listed says the runtime can open it, not that
 a given bundle runs there: a bundle loads on the backends its artifacts
 name (docs/bundle.md), and `LoadBundle` refuses the others. Both builds
