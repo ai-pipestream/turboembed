@@ -54,3 +54,30 @@ fn spanish_a_partir_de_single_clock_stays_open_lower_bound() {
     let want = vec![("a partir de las 9".to_owned(), QueryComparisonOp::Gte, Some(9 * 3600), None)];
     assert_eq!((got, free), (want, String::new()));
 }
+
+/// Two bare hours make a range only beside their day, as they do after
+/// `desde`; without a day they stay two bounds.
+#[test]
+fn spanish_a_partir_de_bare_hours_range_beside_their_day() {
+    // Monday 2026-07-20, the first Monday after the reference date.
+    let monday = 1_784_505_600;
+    for lang in ["en", "es", "nl"] {
+        let a = analyzer(lang);
+        for query in ["lunes a partir de las 2 hasta las 5", "lunes desde las 2 hasta las 5"] {
+            let (got, free) = rows(&a, query);
+            let want =
+                vec![(query.to_owned(), QueryComparisonOp::Range, Some(monday + 2 * 3600), Some(monday + 5 * 3600))];
+            assert_eq!((got, free), (want, String::new()), "{lang} {query:?}");
+        }
+        for (query, start) in
+            [("a partir de las 2 hasta las 5", "a partir de las 2"), ("desde las 2 hasta las 5", "desde las 2")]
+        {
+            let (got, free) = rows(&a, query);
+            let want = vec![
+                (start.to_owned(), QueryComparisonOp::Gte, Some(2 * 3600), None),
+                ("hasta las 5".to_owned(), QueryComparisonOp::Lt, None, Some(5 * 3600)),
+            ];
+            assert_eq!((got, free), (want, String::new()), "{lang} {query:?}");
+        }
+    }
+}
