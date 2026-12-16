@@ -139,6 +139,8 @@ fn enabled_non_default_subset() -> Option<String> {
         (cfg!(feature = "grpc"), "grpc"),
         (cfg!(feature = "server-stubs"), "server-stubs"),
         (cfg!(feature = "tls"), "tls"),
+        (cfg!(feature = "tls-aws-lc"), "tls-aws-lc"),
+        (cfg!(feature = "tls-ring"), "tls-ring"),
     ] {
         if enabled {
             features.push(name);

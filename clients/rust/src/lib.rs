@@ -30,6 +30,8 @@ pub mod coalesce;
 pub mod remote;
 #[cfg(feature = "grpc")]
 mod remote_auth;
+#[cfg(feature = "tls")]
+mod remote_tls;
 
 use std::collections::HashMap;
 #[cfg(feature = "local-core")]
