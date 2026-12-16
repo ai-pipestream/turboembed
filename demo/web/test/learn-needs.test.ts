@@ -18,7 +18,8 @@ const served = create(CapabilitiesResponseSchema, {
 
 test("a task is met by a loaded model that serves it", () => {
   assert.equal(unmet({ kind: "task", name: "embed" }, served, null), "");
-  assert.match(unmet({ kind: "task", name: "rerank" }, served, null), /^No model with the rerank task is loaded\. .*Models tab/);
+  assert.match(unmet({ kind: "task", name: "embed" }, nothing, null), /^This lesson needs an embedding model\. .*Models tab/);
+  assert.match(unmet({ kind: "task", name: "rerank" }, served, null), /^No loaded model supports the rerank task\. .*Models tab/);
 });
 
 // What a server with one dense model lists: every built-in profile,
@@ -72,11 +73,11 @@ test("a step a profile lists is met when that profile's models are loaded", () =
 
 test("a head step is met by a loaded model that has the head, and by nothing else", () => {
   assert.equal(unmet({ kind: "step", name: "turbo-tagger:dependencies" }, parser, null), "");
-  assert.match(unmet({ kind: "step", name: "turbo-tagger:lemmas" }, parser, null), /^No loaded model brings the step turbo-tagger:lemmas\. .*Models tab/);
+  assert.match(unmet({ kind: "step", name: "turbo-tagger:lemmas" }, parser, null), /^None of the loaded models supports the step turbo-tagger:lemmas\. .*Models tab/);
   // `turbo-tagger:heads` is every head a model has: a profile lists it, and a plain embedding model has none.
-  assert.match(unmet({ kind: "step", name: "turbo-tagger:heads" }, dense, null), /^No loaded model brings the step turbo-tagger:heads\./);
+  assert.match(unmet({ kind: "step", name: "turbo-tagger:heads" }, dense, null), /^None of the loaded models supports the step turbo-tagger:heads\./);
   assert.equal(unmet({ kind: "step", name: "turbo-tagger:heads" }, parser, null), "");
-  assert.match(unmet({ kind: "step", name: "turbo:gliner" }, dense, null), /^No loaded model brings the step turbo:gliner\./);
+  assert.match(unmet({ kind: "step", name: "turbo:gliner" }, dense, null), /^None of the loaded models supports the step turbo:gliner\./);
 });
 
 test("a step the server may run with no model is not held back", () => {
@@ -138,20 +139,20 @@ test("unmet needs come in the lesson's order, each reason once, met ones left ou
 });
 
 test("a kind this page does not know is said, not passed", () => {
-  assert.equal(unmet({ kind: "gpu", name: "any" }, served, null), 'This page does not know the need "gpu any".');
+  assert.equal(unmet({ kind: "gpu", name: "any" }, served, null), 'This lesson has an unrecognized requirement "gpu any".');
 });
 
 test("why there is no answer: a workbench that asks for its token is not a server that is down", () => {
-  assert.match(down(new ConnectError("a bearer token is required", Code.Unauthenticated)), /^This workbench asks for its token\. Enter it in the Bearer token box/);
+  assert.match(down(new ConnectError("a bearer token is required", Code.Unauthenticated)), /^This workbench requires a bearer token\. Enter it in the Bearer token box/);
   const gone = down(new ConnectError("connection refused", Code.Unavailable));
-  assert.match(gone, /^This lesson's calls cannot run: the page could not ask the server what it serves\. The server is not reachable/);
+  assert.match(gone, /^The workbench couldn't check which models and features are available\. The server is not reachable/);
   // The reason stands for every need.
   assert.deepEqual(missing([{ kind: "task", name: "embed" }, { kind: "profile", name: "default" }], null, null, gone), [gone]);
 });
 
 test("a server that is still loading is said to be, with whether the page asks again", () => {
-  assert.equal(loading(true), "The server is still loading its models. This page asks again every few seconds and turns the buttons on when it is ready.");
-  assert.equal(loading(false), "The server is still loading its models. Load this page again when it is ready.");
+  assert.equal(loading(true), "The server is still loading its models. The Run button will be available when the required models are ready.");
+  assert.equal(loading(false), "The server is still loading its models. Refresh this page once the models have loaded.");
 });
 
 test("a task with a hyphen is the server's task with an underscore", () => {

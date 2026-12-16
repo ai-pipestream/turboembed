@@ -29,22 +29,26 @@ carries the lessons it was built and tested with.
 ````text
 ---
 title: Your first call
-summary: Start the server, embed two sentences, and read what comes back.
+summary: Compare two sentences in the workbench, then change one and see what happens to the score.
 time: 10 min
 needs: task embed
 ---
 
 # Your first call
 
-TurboEmbed is a server you talk to over gRPC.
+Would a search for a cat on a mat also find a kitten on a rug?
+Compare these sentences in the workbench.
 
 ```turbo run embed
 text: The cat sat on the mat.
 text: A kitten rested on the rug.
-caption: On potion-base-8M the two sentences, which share only two small words, score a cosine of 0.40, where an unrelated pair scores near 0.
+caption: Compare the cat sentence with the kitten sentence in the first row, second column.
 ```
 
-This is the call the block makes:
+Change the second sentence to something about interest rates.
+What happens to the score?
+
+To try the same comparison from your own program, call `ModelInfer`.
 
 ```proto source=server/proto/open_inference_grpc.proto item=GRPCInferenceService.ModelInfer
 rpc ModelInfer(ModelInferRequest) returns (ModelInferResponse) {}

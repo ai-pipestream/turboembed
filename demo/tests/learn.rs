@@ -75,7 +75,12 @@ async fn a_lesson_reads_with_no_script_run_and_no_server() {
     assert_eq!((lesson.status, lesson.kind.as_str()), (200, HTML));
     let text = &lesson.text;
     assert!(text.contains("<h1 id=\"your-first-call\">Your first call</h1>"), "{text}");
-    assert!(text.contains("TurboEmbed is a server you talk to over gRPC."), "the prose");
+    let exercise = text.find("id=\"compare-two-sentences\"").expect("browser exercise");
+    let setup = text.find("id=\"start-a-local-workbench\"").expect("local setup");
+    let rpc = text.find("grpcurl -plaintext").expect("optional command line example");
+    assert!(exercise < setup && setup < rpc);
+    assert!(text.contains("href=\"#start-a-local-workbench\""));
+    assert!(text.contains("--workbench-listen 127.0.0.1:8080"));
     assert!(text.contains("data-need-kind=\"task\" data-need-name=\"embed\""), "what the lesson needs");
     // The live block is a figure that already says what it would run.
     let block = text.find("<figure class=\"turbo-block\"").expect("the run block");
