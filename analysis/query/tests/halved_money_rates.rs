@@ -392,6 +392,77 @@ fn a_half_before_a_percent_word_stays_with_the_percent() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// A percent sign after the half is a percent as the word is, though the
+/// sign is no word: glued, spaced or on the next line, the money keeps
+/// its whole count. A sign past a comma or a paragraph break is not the
+/// half's, and there the money has its half.
+#[test]
+fn a_half_before_a_percent_sign_stays_with_the_percent() {
+    let usd = Currency::parse("USD").unwrap();
+    let analyzer = analyzer("en");
+    let mut failures = Vec::new();
+    for (query, amount) in [
+        ("5 dollars and a half %", "5"),
+        ("5 dollars and a half%", "5"),
+        ("5 dollars and half %", "5"),
+        ("5 Dollars And A Half %", "5"),
+        ("5 dollars and a half\n%", "5"),
+        ("5 dollars and a half % per hour", "5"),
+        ("5 dollars and a half, 3%", "5.5"),
+        ("5 dollars and a half\n\n% of sales", "5.5"),
+    ] {
+        let (got, _) = rows(&analyzer, query);
+        let money: Vec<_> = got.iter().filter_map(|(_, _, money)| money.clone()).collect();
+        if money != [(amount.to_owned(), usd, None)] {
+            failures.push(format!("en {query:?}: got {got:?}; want one money, {amount} USD"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A percent after the half is a percent in two words too (`per cent`,
+/// `por ciento`, `por cien`), and the sign counts in Spanish and Dutch as
+/// in English: the money keeps its whole count. The rate words that start
+/// like a percent keep the half, and `por cien` before a unit is that
+/// unit's count (a price per hundred grams), so there the money has its
+/// half too.
+#[test]
+fn a_half_before_a_percent_in_two_words_or_in_es_and_nl_stays_with_the_percent() {
+    let mut failures = Vec::new();
+    for (language, query, amount, code, per) in [
+        ("en", "5 dollars and a half per cent", "5", "USD", None),
+        ("en", "5 dollars and a half Per Cent", "5", "USD", None),
+        ("es", "5 euros y medio por ciento", "5", "EUR", None),
+        ("es", "5 euros y medio por cien", "5", "EUR", None),
+        ("es", "5 euros y medio Por Ciento", "5", "EUR", None),
+        ("es", "5 euros y medio %", "5", "EUR", None),
+        ("es", "5 euros y medio%", "5", "EUR", None),
+        ("nl", "5 euro en een half %", "5", "EUR", None),
+        ("nl", "5 euro en een half procent", "5", "EUR", None),
+        ("en", "5 dollars and a half per hour", "5.5", "USD", Some("h")),
+        ("es", "5 euros y medio por hora", "5.5", "EUR", Some("h")),
+        ("es", "5 euros y medio por cien gramos", "5.5", "EUR", None),
+        // After a sign the half is joined by the query alone.
+        ("es", "5€ y medio por ciento", "5", "EUR", None),
+        ("es", "5€ y medio por cien gramos", "5.5", "EUR", None),
+        ("es", "5 euros y medio por\n\nciento de descuento", "5.5", "EUR", None),
+        // Where the grammar does not join the half, the query's own check
+        // of the unit after `por cien` decides.
+        ("en", "5 euros y medio por cien gramos", "5.5", "EUR", None),
+        ("nl", "5 euros y medio por cien gramos", "5.5", "EUR", None),
+        ("es", "1 200 euros y medio por cien gramos", "1200.5", "EUR", None),
+        ("nl", "5 euro en een half per uur", "5.5", "EUR", Some("h")),
+    ] {
+        let (got, _) = rows(&analyzer(language), query);
+        let money: Vec<_> = got.iter().filter_map(|(_, _, money)| money.clone()).collect();
+        let want = (amount.to_owned(), Currency::parse(code).unwrap(), per.map(str::to_owned));
+        if money != [want] {
+            failures.push(format!("{language} {query:?}: got {got:?}; want one money, {amount} {code} per {per:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// The whole count a money surface starts with, as its decimal text.
 fn surface_count(surface: &str) -> &str {
     match surface.split(' ').next().unwrap() {

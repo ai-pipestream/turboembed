@@ -156,3 +156,10 @@ fn words_that_are_not_units() {
     check("2 turn signals", &[]);
     check("all of them", &[]);
 }
+
+#[test]
+fn money_and_a_half_leaves_a_half_percent() {
+    check("5 dollars and a half", &["5 dollars and a half = 5.5 Dollar"]);
+    check("5 dollars and a half percent", &["5 dollars = 5 Dollar"]);
+    check("5 dollars and a half %", &["5 dollars = 5 Dollar"]);
+}
