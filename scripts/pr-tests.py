@@ -53,6 +53,7 @@ CROSS_CRATE_INPUTS = (
     ("analysis/normalize/tests/data/WordBreakTest-18.0.0.txt", ("turbo-tokenize",)),
     ("analysis/hunspell/tests/snapshot-pairs.txt", ("turbo-goldens-tool",)),
     ("manual/", ("turbo-manual",)),
+    ("manual/examples/", ("turbo-manual-examples",)),
 )
 
 

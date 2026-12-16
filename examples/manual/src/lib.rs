@@ -1,0 +1,164 @@
+//! What every example of the manual shares (docs/manual.md, Adding a
+//! run block or a figure).
+//!
+//! An example is a run block of a lesson as a program. It takes the
+//! block's settings as arguments, `--key value` for each `key: value`
+//! line of the block, so the command a lesson shows under a block sends
+//! what the block sends. `--server URL` names the server.
+
+use std::error::Error;
+
+use turbo_client::proto::result::CapabilitiesRequest;
+use turbo_client::proto::result::analysis_service_client::AnalysisServiceClient;
+
+/// Where the lessons start their server.
+pub const SERVER: &str = "http://127.0.0.1:8081";
+
+/// What an example answers with: the text it prints, or why it failed.
+pub type Answer = Result<String, Box<dyn Error>>;
+
+/// A block's settings, in the order given. A setting may repeat.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Settings {
+    pairs: Vec<(String, String)>,
+}
+
+impl Settings {
+    /// The settings on the command line. A malformed line ends the
+    /// program with what was expected.
+    pub fn from_args() -> Settings {
+        Settings::parse(std::env::args().skip(1)).unwrap_or_else(|why| {
+            eprintln!("{why}\nusage: --KEY VALUE for each setting of the block, and --server URL (default {SERVER})");
+            std::process::exit(2)
+        })
+    }
+
+    /// Reads `--key value` pairs.
+    pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Settings, String> {
+        let mut pairs = Vec::new();
+        let mut args = args.into_iter();
+        while let Some(flag) = args.next() {
+            let key = flag.strip_prefix("--").filter(|key| !key.is_empty());
+            let key = key.ok_or_else(|| format!("`{flag}` is not a setting: a setting is --KEY VALUE"))?;
+            let value = args.next().ok_or_else(|| format!("--{key} has no value"))?;
+            pairs.push((key.to_owned(), value));
+        }
+        Ok(Settings { pairs })
+    }
+
+    /// The settings of `pairs`, as a test writes them.
+    pub fn of(pairs: &[(&str, &str)]) -> Settings {
+        Settings { pairs: pairs.iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())).collect() }
+    }
+
+    /// The value of `key`, the first when it repeats.
+    pub fn one(&self, key: &str) -> Option<&str> {
+        self.pairs.iter().find(|(k, _)| k == key).map(|(_, value)| value.as_str())
+    }
+
+    /// Every value of `key`, in order.
+    pub fn all(&self, key: &str) -> Vec<&str> {
+        self.pairs.iter().filter(|(k, _)| k == key).map(|(_, value)| value.as_str()).collect()
+    }
+
+    /// The server's address: `--server`, or where the lessons start it.
+    pub fn server(&self) -> String {
+        self.one("server").unwrap_or(SERVER).to_owned()
+    }
+}
+
+/// Ends an example: prints what it answered, or why it failed (every
+/// cause, outermost first) and leaves with status 1.
+pub fn finish(answer: Answer) {
+    match answer {
+        Ok(text) => print!("{text}"),
+        Err(why) => {
+            eprintln!("{}", causes(why.as_ref()));
+            std::process::exit(1)
+        }
+    }
+}
+
+/// An error and what caused it, joined by `: `. A client that cannot
+/// reach its server says only "transport error"; the cause under it
+/// says the connection was refused.
+pub fn causes(why: &dyn Error) -> String {
+    let mut out = why.to_string();
+    let mut under = why.source();
+    while let Some(cause) = under {
+        let text = cause.to_string();
+        if !out.contains(&text) {
+            out.push_str(": ");
+            out.push_str(&text);
+        }
+        under = cause.source();
+    }
+    out
+}
+
+/// The first model the server at `server` serves for `task`, such as
+/// `TASK_EMBED`: what a block runs on when its lesson names no model.
+pub async fn first_served(server: &str, task: &str) -> Result<String, Box<dyn Error>> {
+    let mut client = AnalysisServiceClient::connect(server.to_owned()).await?;
+    let served = client.capabilities(CapabilitiesRequest::default()).await?.into_inner();
+    let model = served.bundles.into_iter().find(|bundle| bundle.task == task);
+    Ok(model.ok_or_else(|| format!("the server at {server} serves no {task} model"))?.name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parsed(args: &[&str]) -> Result<Settings, String> {
+        Settings::parse(args.iter().map(|arg| (*arg).to_owned()))
+    }
+
+    #[test]
+    fn settings_are_key_value_pairs_and_one_may_repeat() {
+        let s = parsed(&["--text", "one", "--model", "m", "--text", "--two"]).unwrap();
+        assert_eq!(s.all("text"), ["one", "--two"], "a value may start with dashes");
+        assert_eq!((s.one("text"), s.one("model"), s.one("caption")), (Some("one"), Some("m"), None));
+        assert_eq!(s, Settings::of(&[("text", "one"), ("model", "m"), ("text", "--two")]));
+        assert!(s.all("caption").is_empty());
+    }
+
+    #[test]
+    fn the_server_is_the_lessons_unless_named() {
+        assert_eq!(parsed(&[]).unwrap().server(), "http://127.0.0.1:8081");
+        assert_eq!(parsed(&["--server", "http://[::1]:9"]).unwrap().server(), "http://[::1]:9");
+    }
+
+    #[test]
+    fn a_malformed_line_says_what_was_expected() {
+        assert_eq!(parsed(&["text", "one"]).unwrap_err(), "`text` is not a setting: a setting is --KEY VALUE");
+        assert_eq!(parsed(&["--", "one"]).unwrap_err(), "`--` is not a setting: a setting is --KEY VALUE");
+        assert_eq!(parsed(&["--text"]).unwrap_err(), "--text has no value");
+    }
+
+    #[derive(Debug)]
+    struct Layer(&'static str, Option<Box<Layer>>);
+
+    impl std::fmt::Display for Layer {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(self.0)
+        }
+    }
+
+    impl Error for Layer {
+        fn source(&self) -> Option<&(dyn Error + 'static)> {
+            self.1.as_deref().map(|under| under as _)
+        }
+    }
+
+    #[test]
+    fn a_failure_names_every_cause_once() {
+        let refused = Layer("connection refused", None);
+        assert_eq!(causes(&refused), "connection refused");
+        let connect = Layer("tcp connect error", Some(Box::new(refused)));
+        let transport = Layer("transport error", Some(Box::new(connect)));
+        assert_eq!(causes(&transport), "transport error: tcp connect error: connection refused");
+        // An error that already quotes its cause does not say it twice.
+        let quoting = Layer("no answer: timed out", Some(Box::new(Layer("timed out", None))));
+        assert_eq!(causes(&quoting), "no answer: timed out");
+    }
+}

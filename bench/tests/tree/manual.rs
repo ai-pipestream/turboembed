@@ -156,6 +156,22 @@ fn an_unknown_block_or_setting_fails() {
     );
 }
 
+/// The repository's manual carries every run block as a Rust program
+/// (`manual/examples/`), which a lesson page shows under the block.
+#[test]
+fn a_run_block_without_its_program_fails() {
+    let problems = planted("manual-no-example", |copy, text| {
+        std::fs::remove_file(copy.join("examples/embed.rs")).unwrap();
+        text
+    });
+    assert_eq!(
+        problems,
+        [
+            "blocks.md: `run embed` has no example: add `examples/embed.rs`, the block as a Rust program, and its target in `examples/manual/Cargo.toml`"
+        ]
+    );
+}
+
 /// What a lesson says is checked in a browser on the model the lesson
 /// names (`demo/web/e2e/learn.test.ts`), and that check skips where no
 /// folder of real bundles is named. A skip nobody notices would pass for

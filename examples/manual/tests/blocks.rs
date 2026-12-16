@@ -1,0 +1,144 @@
+//! Every run block's example, run against a real server in this
+//! process, and the examples held to `manual/blocks.md`: a run block
+//! has an example, and an example is some run block's.
+
+use std::path::{Path, PathBuf};
+
+use turbo_client::{RemoteClient, RemoteEndpointConfig};
+use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, ModelConfig};
+use turbo_kserve::{Serve, Server};
+use turbo_manual::{BlockKind, Manual, Options};
+use turbo_manual_examples::Settings;
+
+// An example is a program: its `main` is not called here, its `run` is.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/embed.rs"]
+mod embed;
+
+/// The examples this file runs.
+const RUN: [&str; 1] = ["embed"];
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// A server with the tiny test model loaded under two names, and its address.
+async fn served() -> (Server, String) {
+    let bundle = root().join("testdata/tiny-bert-bundle");
+    let models = ["tiny-bert", "second"]
+        .map(|name| ModelConfig::parse(&format!("name={name},bundle={},device=cpu,sessions=1", bundle.display())))
+        .map(Result::unwrap);
+    let listen = "127.0.0.1:0".parse().unwrap();
+    let server = Server::start(listen, models.into(), DEFAULT_MAX_MESSAGE_BYTES, Serve::default()).await.unwrap();
+    server.load().await.unwrap();
+    let at = format!("http://{}", server.local_addr());
+    (server, at)
+}
+
+fn cosine(a: &[f32], b: &[f32]) -> f32 {
+    let dot: f32 = a.iter().zip(b).map(|(x, y)| x * y).sum();
+    let length = |v: &[f32]| v.iter().map(|x| x * x).sum::<f32>().sqrt();
+    dot / (length(a) * length(b))
+}
+
+#[tokio::test]
+async fn embed_prints_the_cosine_of_every_pair_of_its_texts() {
+    let (server, at) = served().await;
+    let texts = ["The cat sat on the mat.", "A kitten rested on the rug.", "Interest rates rose again in March."];
+    let mut pairs = vec![("server", at.as_str())];
+    pairs.extend(texts.map(|text| ("text", text)));
+    let out = embed::run(&Settings::of(&pairs)).await.unwrap();
+    let lines: Vec<&str> = out.lines().collect();
+    // No model named: the first embedding model the server serves.
+    assert_eq!(lines[0], "tiny-bert: 3 vectors of 32 numbers", "{out}");
+    assert!(out.ends_with('\n') && lines.len() == 4, "{out}");
+    // The same vectors by the client library's own call, and their cosines.
+    let client = RemoteClient::new(RemoteEndpointConfig::new(at.clone()));
+    let (flat, width) = client.embed_texts("tiny-bert", &texts, None, None, None).await.unwrap();
+    let vectors: Vec<&[f32]> = flat.chunks(width).collect();
+    for (i, line) in lines[1..].iter().enumerate() {
+        let want: Vec<String> = vectors.iter().map(|other| format!("{:.3}", cosine(vectors[i], other))).collect();
+        assert_eq!(*line, want.join("  "), "row {i} of\n{out}");
+        assert_eq!(want[i], "1.000");
+    }
+    // The model the block names.
+    pairs.push(("model", "second"));
+    let named = embed::run(&Settings::of(&pairs)).await.unwrap();
+    assert_eq!(named.lines().next(), Some("second: 3 vectors of 32 numbers"), "{named}");
+    // One text: one vector, and its cosine with itself.
+    let one = embed::run(&Settings::of(&[("server", &at), ("text", "one")])).await.unwrap();
+    assert_eq!(one, "tiny-bert: 1 vector of 32 numbers\n1.000\n");
+    // A refusal is the server's own words.
+    let unknown = embed::run(&Settings::of(&[("server", &at), ("model", "nobody"), ("text", "one")])).await;
+    let why = unknown.unwrap_err().to_string();
+    assert!(why.contains("nobody"), "{why}");
+    server.stop().await;
+    // With no server there, the failure says so and nothing hangs.
+    assert!(embed::run(&Settings::of(&pairs)).await.is_err());
+}
+
+// The test model's vectors have length 1, so the server run above cannot
+// tell a cosine from a dot product. Vectors of other lengths can.
+#[test]
+fn the_cosine_embed_prints_does_not_grow_with_the_vectors() {
+    let near = |got: f32, want: f32| assert!((got - want).abs() < 1e-6, "{got} is not {want}");
+    near(embed::cosine(&[3.0, 0.0], &[0.0, 4.0]), 0.0);
+    near(embed::cosine(&[2.0, 0.0], &[5.0, 0.0]), 1.0);
+    near(embed::cosine(&[1.0, 2.0], &[-2.0, -4.0]), -1.0);
+    near(embed::cosine(&[3.0, 0.0], &[2.0, 2.0]), std::f32::consts::FRAC_1_SQRT_2);
+}
+
+/// The command a lesson page shows under a block is typed into a shell,
+/// which must hand the example the block's settings, whatever they hold.
+#[cfg(unix)]
+#[test]
+fn a_shell_gives_the_example_the_settings_the_page_shows() {
+    let texts = ["The cat's mat.", "a <b> & \"c\" $HOME `id` \\ * ~", "--dashes ; first # and 'quotes'"];
+    let block: String = texts.iter().map(|text| format!("text: {text}\n")).collect();
+    let mut files = turbo_manual::Files::new();
+    let mut put = |path: &str, text: String| drop(files.insert(path.to_owned(), text.into_bytes()));
+    put("SUMMARY.md", "# Summary\n\n# Start\n\n- [Shell](shell.md)\n".into());
+    put("blocks.md", std::fs::read_to_string(root().join("manual/blocks.md")).unwrap());
+    put("shell.md", format!("---\ntitle: Shell\n---\n\n# Shell\n\n```turbo run embed\n{block}```\n"));
+    put("examples/embed.rs", "fn main() {}\n".into());
+    let manual = Manual::load(&files, &Options::default()).unwrap();
+    let html = &manual.lessons[0].html;
+    let shown = html.split_once("settings: <code>").and_then(|(_, rest)| rest.split_once("</code>")).unwrap().0;
+    let command = shown.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&");
+    let start = format!("cargo run -p {} --example embed --", turbo_manual::EXAMPLES_PACKAGE);
+    let arguments = command.strip_prefix(&start).unwrap_or_else(|| panic!("{command}"));
+    // The shell's own reading of the arguments, one to a line.
+    let script = format!("printf '%s\\n'{arguments}");
+    let out = std::process::Command::new("sh").arg("-c").arg(&script).output().unwrap();
+    assert!(out.status.success(), "{script}: {}", String::from_utf8_lossy(&out.stderr));
+    let read = Settings::parse(String::from_utf8(out.stdout).unwrap().lines().map(str::to_owned)).unwrap();
+    assert_eq!(read, Settings::of(&texts.map(|text| ("text", text))), "{script}");
+}
+
+#[test]
+fn every_run_block_has_its_example_and_every_example_its_block() {
+    let manual = Manual::from_dir(&root().join("manual"), &Options::default()).unwrap();
+    let blocks = manual.registry.blocks.iter().filter(|block| block.kind == BlockKind::Run);
+    let mut blocks: Vec<&str> = blocks.map(|block| block.name.as_str()).collect();
+    blocks.sort_unstable();
+    assert!(!blocks.is_empty(), "manual/blocks.md lists no run block");
+    let mut run = RUN.to_vec();
+    run.sort_unstable();
+    assert_eq!(run, blocks, "the examples this file runs are not the run blocks of manual/blocks.md");
+    // The sources, beside the lessons.
+    let mut files: Vec<String> = std::fs::read_dir(root().join("manual/examples"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    files.sort_unstable();
+    assert_eq!(files, blocks.iter().map(|name| format!("{name}.rs")).collect::<Vec<_>>());
+    // The targets `cargo run --example NAME` finds.
+    let manifest = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml")).unwrap();
+    let mut targets: Vec<&str> = manifest.split("[[example]]\n").skip(1).collect();
+    targets.sort_unstable();
+    assert_eq!(targets.len(), blocks.len(), "{manifest}");
+    for (target, name) in targets.iter().zip(&blocks) {
+        let lines = format!("name = \"{name}\"\npath = \"../../manual/examples/{name}.rs\"\n");
+        assert!(target.starts_with(&lines), "the manifest's example for `{name}` is:\n{target}");
+    }
+}

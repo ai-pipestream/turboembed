@@ -2774,6 +2774,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "turbo-manual-examples"
+version = "0.1.0"
+dependencies = [
+ "tokio",
+ "turbo-client",
+ "turbo-kserve",
+ "turbo-manual",
+]
+
+[[package]]
 name = "turbo-markdown-parser"
 version = "0.1.0"
 dependencies = [

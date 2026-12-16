@@ -7,7 +7,7 @@ use std::path::Path;
 
 use crate::lesson::{self, Lesson};
 use crate::links::{Options, Target};
-use crate::live::Registry;
+use crate::live::{BlockKind, Registry};
 use crate::problem::{Fault, Problem};
 use crate::summary::{self, Part};
 
@@ -90,10 +90,19 @@ impl Manual {
                 Vec::new()
             }
         };
-        let registry = match sorted.texts.get(BLOCKS) {
+        let mut registry = match sorted.texts.get(BLOCKS) {
             Some(text) => Registry::parse(text).unwrap_or_else(|faults| attach(faults, BLOCKS, &mut problems)),
             None => Registry::default(),
         };
+        // Each program goes to the run block it is named after.
+        for (name, (path, text)) in &sorted.examples {
+            match registry.blocks.iter_mut().find(|block| block.kind == BlockKind::Run && block.name == *name) {
+                // A checkout with Windows line endings shows the same program.
+                Some(block) => block.example = Some(text.replace("\r\n", "\n")),
+                None => problems
+                    .push(whole(path, &format!("is the example of no block: `manual/blocks.md` has no `run {name}`"))),
+            }
+        }
         let mut lessons = Vec::new();
         let entries = parts.iter().flat_map(|part| &part.entries);
         for entry in entries.clone() {
@@ -163,7 +172,12 @@ struct Sorted<'a> {
     texts: BTreeMap<&'a str, Cow<'a, str>>,
     figures: BTreeMap<String, Vec<u8>>,
     recorded: BTreeMap<String, Vec<u8>>,
+    /// The run blocks as Rust programs, by block name, each with its path.
+    examples: BTreeMap<&'a str, (&'a str, &'a str)>,
 }
+
+/// Where the run blocks' Rust programs sit: `examples/NAME.rs`.
+pub const EXAMPLES: &str = "examples/";
 
 const IMAGES: [&str; 5] = [".svg", ".png", ".jpg", ".jpeg", ".webp"];
 
@@ -177,6 +191,15 @@ impl<'a> Sorted<'a> {
             }
         } else if path.starts_with("recorded/") {
             self.recorded.insert(path.to_owned(), bytes.to_vec());
+        } else if let Some(file) = path.strip_prefix(EXAMPLES) {
+            match (file.strip_suffix(".rs").filter(|name| !name.contains('/')), std::str::from_utf8(bytes)) {
+                (Some(name), Ok(text)) => drop(self.examples.insert(name, (path, text))),
+                (Some(_), Err(_)) => problems.push(whole(path, "is not UTF-8 text")),
+                (None, _) => problems.push(whole(
+                    path,
+                    "is not an example: `examples/` holds one `.rs` file per run block, named as the block is",
+                )),
+            }
         } else if path.ends_with(".md") {
             match std::str::from_utf8(bytes) {
                 // A checkout with Windows line endings reads as the same lesson.
@@ -185,7 +208,7 @@ impl<'a> Sorted<'a> {
                 Err(_) => problems.push(whole(path, "is not UTF-8 text")),
             }
         } else {
-            let message = "is not a file the manual reads: lessons are `.md`, images go in `figures/`, recorded answers in `recorded/`";
+            let message = "is not a file the manual reads: lessons are `.md`, images go in `figures/`, recorded answers in `recorded/`, the run blocks' programs in `examples/`";
             problems.push(whole(path, message));
         }
     }

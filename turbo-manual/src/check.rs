@@ -1,15 +1,18 @@
 //! Every check of the manual against the repository it sits in.
 //!
 //! [`Manual::load`] already checks what the manual's own files can
-//! answer. This adds the two checks that need the rest of the tree: a
-//! link to a file of the repository must lead to a file that exists,
-//! and a code excerpt must still be the text of the item it quotes.
+//! answer. This adds the checks that need the rest of the tree: a link
+//! to a file of the repository must lead to a file that exists, and a
+//! code excerpt must still be the text of the item it quotes. It also
+//! asks for what a folder being served may lack and the repository's
+//! manual may not: every run block's program under `examples/`.
 
 use std::path::Path;
 
 use crate::excerpt;
 use crate::links::{MANUAL_DIR, Options, Target};
-use crate::manual::Manual;
+use crate::live::BlockKind;
+use crate::manual::{BLOCKS, EXAMPLES, Manual};
 use crate::problem::{Fault, Problem};
 use crate::scan::Lang;
 
@@ -27,6 +30,13 @@ pub fn check_dir(root: &Path, dir: &Path) -> Vec<Problem> {
         Err(problems) => return problems,
     };
     let mut problems = Vec::new();
+    for block in manual.registry.blocks.iter().filter(|block| block.kind == BlockKind::Run && block.example.is_none()) {
+        let message = format!(
+            "`run {0}` has no example: add `{EXAMPLES}{0}.rs`, the block as a Rust program, and its target in `examples/manual/Cargo.toml`",
+            block.name
+        );
+        problems.push(Problem { file: BLOCKS.to_owned(), line: 0, message });
+    }
     for lesson in &manual.lessons {
         let mut report = |line: u32, message: String| problems.push(Fault::new(line, message).in_file(&lesson.path));
         for (line, target) in &lesson.targets {

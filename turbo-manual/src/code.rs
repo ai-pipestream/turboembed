@@ -103,7 +103,8 @@ fn live_block(r: &mut Renderer<'_>, words: &[&str], info: &str, body: &str, line
         return;
     }
     let source = format!("{info}\n{body}");
-    live::write(&block, &source, image.as_deref(), &mut r.out.html);
+    let example = r.context.registry.find(block.kind, &block.name).and_then(|spec| spec.example.as_deref());
+    live::write(&block, &source, image.as_deref(), example, &mut r.out.html);
     r.out.blocks.push(block);
 }
 
