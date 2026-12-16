@@ -19,6 +19,11 @@ pub(crate) use crate::temporal_negation::negate_temporal;
 /// Resolves relational comparison cues (optionally across a determiner) and
 /// leading `no`/`not` negations around a temporal filter.
 ///
+/// `unit` is the unit word of an article unit planned just before this
+/// filter (`a min`), when that is what the previous filter is. It lets
+/// the shared `min of` head form for this filter only; a counted unit
+/// keeps its word and never reaches here with `unit` set.
+///
 /// Returns `None` for an unresolved calendar value or a comparison
 /// without an operand, leaving the mention in free text.
 pub(crate) fn enrich_temporal(
@@ -26,6 +31,7 @@ pub(crate) fn enrich_temporal(
     toks: &[Span],
     val_span: Span,
     t: TemporalFilter,
+    unit: Option<Span>,
 ) -> Option<(Span, Span, QueryComparisonOp, TemporalFilter)> {
     let mut value_span = val_span;
     if t.kind == TimeKind::Duration && matches!(t.modifier.relation, Relation::More | Relation::Less) {
@@ -37,12 +43,15 @@ pub(crate) fn enrich_temporal(
     }
     let already_bounded = t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some()
         || existing_temporal_op(&t) == Some(QueryComparisonOp::Range);
-    let (span, op, mut t) = relate_temporal(src, toks, val_span, t)?;
+    let (span, op, mut t) = relate_temporal(src, toks, val_span, t, unit)?;
     if already_bounded {
         // The query profile already folded a leading negation cue into the
         // mention; the value span starts after it, as for an unnegated bound.
+        // A negated head of the cue table (`not over`, `no more`) is one
+        // head on its own, so the whole mention is tried first.
+        let whole = value_span;
         value_span.start = after_negation_cue(src, value_span);
-        if let Some(inner) = shifted_threshold(src, toks, value_span) {
+        if let Some(inner) = shifted_threshold(src, toks, whole).or_else(|| shifted_threshold(src, toks, value_span)) {
             value_span = inner;
             t.origin = turbo_analysis_layers::Origin::Relative;
         }
@@ -52,7 +61,7 @@ pub(crate) fn enrich_temporal(
     Some((span, value_span, op, t))
 }
 
-/// Strip the anchor and two-word comparison from a resolved shift.
+/// Strip the anchor and the comparator head from a resolved shift.
 /// Only bounded shifts reach here, so bare durations retain their own spans.
 fn shifted_threshold(src: &str, toks: &[Span], span: Span) -> Option<Span> {
     let first = toks.partition_point(|t| t.end <= span.start);
@@ -60,7 +69,7 @@ fn shifted_threshold(src: &str, toks: &[Span], span: Span) -> Option<Span> {
     let words = toks.get(first..end)?;
     let word = |token: &Span| &src[token.range()];
     let (comparison, tail) = match words {
-        [head, rest @ ..] if with_lowercase(word(head), |w| matches!(w, "in" | "en" | "hace")) => (rest, 0),
+        [head, rest @ ..] if with_lowercase(word(head), crate::move_head::is_move_word) => (rest, 0),
         [.., last] => (
             words,
             with_lowercase(word(last), |w| match w {
@@ -73,14 +82,39 @@ fn shifted_threshold(src: &str, toks: &[Span], span: Span) -> Option<Span> {
         ),
         _ => return None,
     };
-    let [cue, link, value @ ..] = comparison else { return None };
-    if !with_lowercase(word(cue), |w| matches!(w, "more" | "less" | "más" | "mas" | "menos"))
-        || !with_lowercase(word(link), |w| matches!(w, "than" | "de"))
-    {
-        return None;
-    }
+    // The head is a cue from the shared table (`at most`, `over`, `al
+    // menos`), longest first, or the `more than` and `más de` link the
+    // duration rules read, also negated (`no más de`).
+    let lower: Vec<String> = comparison.iter().take(3).map(|t| word(t).to_lowercase()).collect();
+    let heads: Vec<&str> = lower.iter().map(String::as_str).collect();
+    let taken = (1..=heads.len())
+        .rev()
+        .find(|&k| matches!(turbo_grammar::time::comparison_cue(&heads[..k]), Some((n, _)) if n == k))
+        .or_else(|| {
+            let negated = usize::from(matches!(heads.first().copied(), Some("no" | "not")));
+            matches!(&heads[negated..], [cue, link, ..]
+                if (matches!(*cue, "more" | "less" | "menos") || crate::move_head::is_mas(cue)) && matches!(*link, "than" | "de"))
+            .then_some(negated + 2)
+        })?;
+    let value = &comparison[taken..];
     let inner = value.get(..value.len().checked_sub(tail)?)?;
     Some(Span::new(inner.first()?.start, inner.last()?.end))
+}
+
+/// These heads take a leading `no` or `not` as part of the distance comparison.
+/// A named anchor retains the complete comparison as its value.
+pub(crate) fn distance_head(cue: &str, head: &str, than: bool) -> bool {
+    with_lowercase(head, |w| {
+        if than {
+            // `less` and `menos` join `fewer` and `lower`: the grammar
+            // reads `no less than` and `no menos de` before a moved
+            // point as one head, as it does `no fewer than`. `more`
+            // keeps a negated head after the move word whole
+            // (`in no more than 3 days`).
+            return matches!(w, "fewer" | "lower" | "less" | "more" | "menos");
+        }
+        with_lowercase(cue, |neg| crate::one_pass_filters::words_form_cue(&[neg, w]))
+    })
 }
 
 /// Where a mention starts once a leading `no` or `not` cue, joined to it as
@@ -90,6 +124,13 @@ fn after_negation_cue(src: &str, span: Span) -> u32 {
     let cue_len = text.find(|c: char| !c.is_alphabetic()).unwrap_or(text.len());
     let (cue, rest) = text.split_at(cue_len);
     if !(cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not")) {
+        return span.start;
+    }
+    let mut words = rest.split_whitespace();
+    if words
+        .next()
+        .is_some_and(|head| distance_head(cue, head, words.next().is_some_and(|w| w.eq_ignore_ascii_case("than"))))
+    {
         return span.start;
     }
     // UAX #29 keeps a WORD JOINER or BOM right after the cue in its token.
@@ -114,13 +155,20 @@ fn after_negation_cue(src: &str, span: Span) -> u32 {
 /// A hyphen attaches `no` or `not` only to a leading relation word, a
 /// date relation (`not-before`) or a duration one (`no-more than`).
 /// A date or time can also start a phrase with a trailing relation.
+/// A separator between the cue and the hyphen reads as a space, so the
+/// hyphen is loose (`no<U+2060>-less` is `no -less`) and does not join.
 pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
     // UAX #29 keeps a WORD JOINER or BOM right after the cue in its token.
-    let cue = cue.trim_end_matches(['\u{2060}', '\u{feff}']);
+    let trimmed = cue.trim_end_matches(['\u{2060}', '\u{feff}']);
+    let separator_before_gap = trimmed.len() != cue.len();
+    let cue = trimmed;
     if !(cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not")) {
         return false;
     }
     if gap == "-" {
+        if separator_before_gap {
+            return false;
+        }
         // A decomposed accent belongs to the relation word.
         let word = phrase
             .split(|c: char| !c.is_alphabetic() && !turbo_unicode::category::general_category(c).is_mark())
@@ -184,6 +232,7 @@ fn relate_temporal(
     toks: &[Span],
     val_span: Span,
     mut t: TemporalFilter,
+    unit: Option<Span>,
 ) -> Option<(Span, QueryComparisonOp, TemporalFilter)> {
     if is_unanchored(&t) {
         return None;
@@ -225,7 +274,7 @@ fn relate_temporal(
         {
             return Some((span, op, t));
         }
-        let (span, op) = widen_numeric_cue(src, toks, val_span);
+        let (span, op) = widen_numeric_cue(src, toks, val_span, unit);
         if op != QueryComparisonOp::Eq {
             // A sign (`< 3 hours`) also names the relation; a cue word leaves it.
             if let Some((at, relation)) =
@@ -442,7 +491,7 @@ fn find_directional_suffix(src: &str, toks: &[Span], val_span: Span, time: TimeK
         && !turbo_grammar::engine::lexer::in_address(src, w2.start as usize, w2.end as usize)
         && same_line(*w1, w2)
         && with_lowercase(&src[link.range()], |l| matches!(l, "o" | "y"))
-        && with_lowercase(&src[w1.range()], |w| matches!(w, "más" | "mas" | "ma\u{0301}s"))
+        && with_lowercase(&src[w1.range()], crate::move_head::is_mas)
         && with_lowercase(&src[w2.range()], |w| w == "tarde")
         && clause_end(w2.end, tail.get(1).copied(), false)
     {

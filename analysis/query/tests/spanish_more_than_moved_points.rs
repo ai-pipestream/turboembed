@@ -1,9 +1,9 @@
 //! `más de N <unidad> después de <punto>` and `antes de <punto>` bound
 //! the moved point as one mention, as `more than 3 days after christmas`
-//! does, and `menos de N <unidad> después de <punto>` is the days
-//! strictly between the point and the moved day, as `less than 3 days
-//! after christmas` is (`docs/grammar.md`, "Comparator heads on a moved
-//! point"). Both default profiles read them the same way.
+//! does, and `menos de N <unidad> después de <punto>` is the strict
+//! window after the point, as `less than 3 days after christmas` is: the
+//! named day stays out (#3964). Both default profiles read them the same
+//! way.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -88,7 +88,7 @@ fn more_than_a_move_before_a_point_is_before_the_day_it_lands_on() {
 /// Neither the point nor the moved day is in the window: the moved day
 /// belongs to `no less than`, and the point is not after itself.
 #[test]
-fn less_than_a_move_after_a_point_is_the_days_between() {
+fn less_than_a_move_after_a_point_leaves_the_point_out() {
     use QueryComparisonOp::Range;
     check(&[
         ("less than 3 days after christmas", Range, Some("2026-12-26T00:00"), Some("2026-12-28T00:00")),
@@ -98,14 +98,17 @@ fn less_than_a_move_after_a_point_is_the_days_between() {
 }
 
 /// A negated head keeps the whole mention and turns the bound around,
-/// as `no more than 3 days after christmas` does.
+/// as `no more than 3 days after christmas` does. The value span keeps
+/// a negated head the cue table holds (`no more than`, `no menos de`),
+/// read as one cue on the moved point; `no más de` is not a table cue,
+/// so its value span starts at `más`.
 #[test]
 fn a_negated_head_bounds_the_moved_point_the_other_way() {
     let mut failures = Vec::new();
     for language in ["en", "es"] {
         let analyzer = analyzer(language);
         for (query, value, end) in [
-            ("no more than 3 days after christmas", "more than 3 days after christmas", "2026-12-29T00:00"),
+            ("no more than 3 days after christmas", "no more than 3 days after christmas", "2026-12-29T00:00"),
             ("no más de 3 días después de hoy", "más de 3 días después de hoy", "2026-07-18T00:00"),
         ] {
             let want = (
@@ -147,19 +150,26 @@ fn no_two_filters_share_a_word() {
     }
 }
 
+/// The value span keeps a spaced negated head the cue table holds, read
+/// as one cue with the threshold it lands on included; a hyphen-joined
+/// `no-` stays outside the value span.
 #[test]
 fn no_menos_de_includes_the_day_the_move_lands_on() {
     for language in ["en", "es"] {
         let analyzer = analyzer(language);
-        for (query, start) in [
-            ("no menos de 3 días después de hoy", "2026-07-17T00:00"),
-            ("no menos de 3 días después de navidad", "2026-12-28T00:00"),
-            ("no-menos de 3 días después de hoy", "2026-07-17T00:00"),
-            ("no menos de treinta y tres días después de hoy", "2026-08-16T00:00"),
-            ("no menos de 3 horas después de hoy", "2026-07-14T03:00"),
-            ("NO MENOS DE TRES DIAS DESPUES DE HOY", "2026-07-17T00:00"),
+        for (query, value, start) in [
+            ("no menos de 3 días después de hoy", "no menos de 3 días después de hoy", "2026-07-17T00:00"),
+            ("no menos de 3 días después de navidad", "no menos de 3 días después de navidad", "2026-12-28T00:00"),
+            ("no-menos de 3 días después de hoy", "menos de 3 días después de hoy", "2026-07-17T00:00"),
+            (
+                "no menos de treinta y tres días después de hoy",
+                "no menos de treinta y tres días después de hoy",
+                "2026-08-16T00:00",
+            ),
+            ("no menos de 3 horas después de hoy", "no menos de 3 horas después de hoy", "2026-07-14T03:00"),
+            ("NO MENOS DE TRES DIAS DESPUES DE HOY", "NO MENOS DE TRES DIAS DESPUES DE HOY", "2026-07-17T00:00"),
         ] {
-            let value = query[3..].to_owned();
+            let value = value.to_owned();
             let row = (query.to_owned(), value, QueryComparisonOp::Gte, Some(local(start)), None);
             assert_eq!(rows(&analyzer, query), (vec![row], String::new()), "{language} {query}");
         }
