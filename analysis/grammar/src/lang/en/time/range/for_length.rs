@@ -136,7 +136,7 @@ fn follows_amount(c: &Ctx<'_>, i: usize) -> bool {
 /// instant, so a length in working days, which counts whole days, or a
 /// length that is no whole number of seconds is refused there. Any
 /// other start is the point itself.
-fn length_start(point: Point, length: &Duration) -> Option<Point> {
+pub(super) fn length_start(point: Point, length: &Duration) -> Option<Point> {
     let within_a_day = (1..86_400_000).contains(&length.millis());
     let hour = match point.time {
         TimeOfDay::Now => {

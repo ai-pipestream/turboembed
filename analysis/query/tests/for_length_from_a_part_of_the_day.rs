@@ -306,3 +306,59 @@ fn a_compared_length_from_a_part_keeps_its_comparison() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// Main's heads before `<length> starting <day>` do not bind the day
+/// alone when a part of the day goes on from it in the same paragraph:
+/// the length keeps its comparison and `tomorrow morning` stays whole.
+/// After a paragraph break the part is apart, and the head binds the day.
+#[test]
+fn a_head_never_cuts_a_part_of_the_day_from_its_day() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte, Range};
+    let mut failures = Vec::new();
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, want) in [
+            (
+                "more than 3 days starting tomorrow morning",
+                vec![
+                    ("more than 3 days", Gt, None, None),
+                    ("starting tomorrow morning", Gte, Some(local("2026-07-15T08:00")), None),
+                ],
+            ),
+            (
+                "at most 3 days starting tomorrow in the evening",
+                vec![
+                    ("at most 3 days", Lte, None, None),
+                    ("starting tomorrow in the evening", Gte, Some(local("2026-07-15T16:00")), None),
+                ],
+            ),
+            (
+                "less than 3 days starting tomorrow evening",
+                vec![
+                    ("less than 3 days", Lt, None, None),
+                    ("starting tomorrow evening", Gte, Some(local("2026-07-15T16:00")), None),
+                ],
+            ),
+            (
+                "less than 3 days starting tomorrow\n\nmorning",
+                vec![
+                    (
+                        "less than 3 days starting tomorrow",
+                        Range,
+                        Some(local("2026-07-15T00:00")),
+                        Some(local("2026-07-18T00:00")),
+                    ),
+                    ("morning", Range, Some(8 * 3600), Some(12 * 3600)),
+                ],
+            ),
+        ] {
+            let want =
+                (want.into_iter().map(|(s, op, a, b)| (s.to_owned(), op, a, b)).collect::<Vec<_>>(), String::new());
+            let got = rows(&analyzer, query);
+            if got != want {
+                failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want {want:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

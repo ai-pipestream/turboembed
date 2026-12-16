@@ -14,5 +14,5 @@ pub(super) fn for_length(length: &Duration, now: DateTime) -> Option<(TimeKind, 
     let start = TimexPoint { date: TimexDate::Present, time: TimexTime::None };
     let timex = Timex::Range(start, datetime_timex(end), *length);
     let span = Some(Span::Range(Some(Instant::DateTime(now)), Some(Instant::DateTime(end))));
-    Some((TimeKind::DateTimeRange, grain, vec![Moment { timex, span, future: true, first: true }]))
+    Some((TimeKind::DateTimeRange, grain, vec![Moment { timex, span, future: true, first: true, whole_end: false }]))
 }
