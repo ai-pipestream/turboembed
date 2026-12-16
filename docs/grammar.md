@@ -539,14 +539,28 @@ where they choose a reading:
   period's start (`from next week` and `since next week` start on 07-20),
   `before next week`, `antes de la próxima semana` and `voor volgende
   week` stay strictly before 07-20, and `next week` on its own is 07-20
-  up to 07-27. A named date or a clock after `until` (`until july 20`,
-  `until tomorrow 3pm`) and an explicit edge (`until the start of next
-  week`) keep their bound at the start. Document annotation keeps the
+  up to 07-27. A clock after `until` (`until tomorrow 3pm`) and an
+  explicit edge (`until the start of next week`) keep their bound at the
+  start. Document annotation keeps the
   Recognizers-Text reading, where `until next week` is before the week
   starts; the query grammars (`TimeAnnotator::english_for_queries`,
   `spanish_for_queries` and `dutch_for_queries`) apply this rule. Search
   engines round date math the same way: an upper bound up to the end of
   its unit and a lower bound down to its start.
+- In a query, `until`, `till`, `hasta` and `tot` take in a named day,
+  month or year too, so `until X` and `to X` agree. With Tuesday
+  2026-07-14 as the reference, `until july 20`, `hasta el 20 de julio`
+  and `tot 20 juli` end before 07-21, `until friday` before Saturday
+  07-18, `until july` and `tot juli` before 08-01, and `until 2027`
+  before 2028-01-01. `by` takes in a day, named or relative (`by friday`
+  before 07-18, `by july 20` before 07-21, `by tomorrow` before 07-16),
+  but stays a deadline before a longer relative period (`by next week`
+  before 07-20) and before a named month or year (`by july` before
+  07-01). A day moved by whole days or longer is a day too: `until 2 days
+  from now` and `by the day after friday` end before 07-17 and 07-19, as
+  `<= 2 days from now` does. A move with a clock part (`until 3 hours
+  from now`) stays before its point.
+  `before`, `antes de` and `voor` stay strictly before the day they name.
 - A day said after `end of the day` or `eod` is the day that ends: `end
   of the day tomorrow`, `eod on monday` and `the end of the day july 20`
   each give that day's last second, as `end of tomorrow` does. A week or
@@ -1052,7 +1066,10 @@ and `entre las 9 horas y las 14 horas` each give one five-hour range.
 el viernes` runs from today to the end of Friday. When a comparison head
 and a duration come first, the range wins and the duration stays
 separate: `menos de 3 días a partir del lunes hasta el viernes` is
-`menos de 3 días` beside the Monday to Friday range.
+`menos de 3 días` beside the Monday to Friday range, as `al menos 3
+días` and every other cue head are. `Después de` and `antes de` open a
+day range the same way: `después del lunes hasta el viernes` is the
+Monday to Friday range, beside `más de 3 días` when a head comes first.
 In `pasó de las 9 horas a las 14 horas de espera`, the numbers measure
 waiting time and give two durations. A numbered day after `del` can stand
 alone or date a clock. In queries, `a las 6 del quince` names 06:00 on
