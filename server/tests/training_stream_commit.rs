@@ -163,7 +163,7 @@ async fn a_vocabulary_another_call_learned_outlives_a_failed_job() {
     // Keep the upload open until the other call has stored the vocabulary.
     // Otherwise it could recreate the artifact after a faulty rollback.
     let learned = learn(&s).await;
-    assert_eq!(held(&s, &d).await.0, [learned.clone()]);
+    assert_eq!(held(&s, &d).await.0.as_slice(), std::slice::from_ref(&learned));
     let (updates, e) = finish(tx, &mut stream).await;
     assert_eq!(failed(&e), (TAKEN.0, TAKEN.1.into()), "{updates:?} {e:?}");
     assert_eq!(held(&s, &d).await, (vec![learned.clone()], vec![], vec!["late".to_owned()]));
