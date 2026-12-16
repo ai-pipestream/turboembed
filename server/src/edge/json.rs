@@ -244,6 +244,22 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// Skips one JSON value of any kind, bounded to `depth` levels of nesting.
+    pub(crate) fn skip(&mut self, depth: u8) -> Read<()> {
+        if depth == 0 {
+            return self.bad("JSON nesting is too deep");
+        }
+        match self.peek() {
+            Some(b'"') => self.string().map(|_| ()),
+            Some(b'{') => self.object(|r, _| r.skip(depth - 1)),
+            Some(b'[') => self.array(|r| r.skip(depth - 1)),
+            Some(b't' | b'f') => self.boolean().map(|_| ()),
+            Some(b'n') if self.null() => Ok(()),
+            Some(b'-' | b'0'..=b'9') => self.number().map(|_| ()),
+            _ => self.bad("expected a JSON value"),
+        }
+    }
+
     /// Nothing but white space is left.
     pub(crate) fn end(&mut self) -> Read<()> {
         match self.peek() {

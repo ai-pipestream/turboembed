@@ -175,6 +175,29 @@ pub(super) fn tail_range_reservation(parser: &Parser, id: u32, ctx: &Ctx<'_>) ->
     headed.then(|| ctx.lexeme(ctx.end - 1).end)
 }
 
+/// Reserve a `desde` range when a `<head> <length> desde <point>` move
+/// overlaps its start, so real ranges (`desde el lunes hasta el viernes`)
+/// stay intact while non-range phrases (`a la venta`, `al cliente`,
+/// `hasta aquí`, `- urgente`) still bind as one move.
+pub(super) fn desde_range_reservation(parser: &Parser, id: u32, ctx: &Ctx<'_>) -> Option<u32> {
+    let chart = parser.chart();
+    let node = &chart.nodes[id as usize];
+    if !matches!(node.dim, RANGE | TRANGE | LRANGE) || ctx.word(ctx.start) != "desde" {
+        return None;
+    }
+    let rules = parser.grammar().rules();
+    let overlaps_since = (0..ctx.start).filter(|&pos| matches!(ctx.word(pos), "mas" | "menos" | "no")).any(|pos| {
+        chart.starting_at(pos).any(|(_, m)| {
+            m.dim != Dim::DEAD
+                && m.end > node.start
+                && m.end < node.end
+                && matches!(super::rule_name(rules, m), "moded_more_since" | "moded_no_less_since" | "range_less_since")
+                && super::keep(rules, m, &Ctx { start: m.start as usize, end: m.end as usize, ..*ctx })
+        })
+    });
+    overlaps_since.then(|| ctx.lexeme(ctx.end - 1).end)
+}
+
 /// `> las 3`: after a sign, `la` or `las` and a bare hour are a clock
 /// only where the clause ends (see [`super::symbolic_bare_allowed`]), so
 /// `> las 3 en stock` and `> el 3%` compare nothing.
@@ -196,6 +219,8 @@ const NO_LESS_AFTER: &[Item] = &[
 ];
 #[rustfmt::skip]
 const LESS_AFTER: &[Item] = &[word("menos"), opt_separator(), opt_glued_word("-"), word("de"), node(SHIFT_LENGTH), word("despues"), node(DE), node(ADPOINT)];
+const NO_LESS_SINCE: &[Item] =
+    &[word("no"), opt_glued_word("-"), word("menos"), word("de"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)];
 const MENOS_DE_ANTES: &[Item] =
     &[word("menos"), word("de"), node(SHIFT_LENGTH), word("antes"), node(DE), node(ADPOINT)];
 const COMENZANDO: &[Item] = &[word("comenzando"), opt_word("el"), node(ADPOINT)];
@@ -413,8 +438,9 @@ static BEFORE_STARTING: &[Rule] = &[
     rr("moded_no_less_after", MODED, NO_LESS_AFTER, en::b_no_less_after),
     rr("moded_despues", MODED, &[word("despues"), node(DE), node(ADPOINT)], en::b_after),
     // `más de 3 días después de hoy` bounds the day it lands on, and
-    // `menos de 3 días después de hoy` is the span from the point, as
-    // in English, so `más de 3 días después` does not read alone.
+    // `menos de 3 días después de hoy` is the days between the point and
+    // the moved day, as in English, so `más de 3 días después` does not
+    // read alone.
     rr(
         "moded_more_after",
         MODED,
@@ -425,14 +451,6 @@ static BEFORE_STARTING: &[Rule] = &[
         "moded_more_from",
         MODED,
         &[word("mas"), word("de"), node(SHIFT_LENGTH), word("a"), word("partir"), node(DE), node(ADPOINT)],
-        en::b_more_after,
-    ),
-    // `desde` moves a point as `a partir de` does, so a comparison before
-    // it bounds the moved point too: `más de 3 horas desde hoy`.
-    rr(
-        "moded_more_since",
-        MODED,
-        &[word("mas"), word("de"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)],
         en::b_more_after,
     ),
     rr(
@@ -448,6 +466,17 @@ static BEFORE_STARTING: &[Rule] = &[
         &[word("menos"), word("de"), node(SHIFT_LENGTH), word("a"), word("partir"), node(DE), node(ADPOINT)],
         en::b_less_after,
     ),
+    // After a head, `desde` can only count the days since the point, so it
+    // moves the point forward as `a partir de` does: `más de 3 días desde
+    // hoy`. Bare, `3 días desde hoy` can name three days from today and
+    // stays a duration and a bound.
+    rr(
+        "moded_more_since",
+        MODED,
+        &[word("mas"), word("de"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)],
+        en::b_more_after,
+    ),
+    rr("moded_no_less_since", MODED, NO_LESS_SINCE, en::b_no_less_after),
     rr(
         "range_less_since",
         RANGE,

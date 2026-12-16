@@ -204,12 +204,13 @@ pub fn find<'a>(id: &str, index: &'a Index, recipes: &[(&'a str, &'a str)]) -> R
 /// The models of `by_id` resolved as `turbo-kserve` resolves them at
 /// start: through `catalog`, or without one through the zoo home
 /// (`$TURBO_ZOO_HOME`, docs/zoo.md) and its built-in index, fetching over
-/// HTTPS, for `$USER`.
+/// HTTPS, for `catalog_user` (`--catalog-user`) when given, else `$USER`.
 #[cfg(feature = "catalog-http")]
 pub fn resolve_at_start(
     catalog: Option<Catalog>,
     models: &mut [ModelConfig],
     by_id: &[ModelById],
+    catalog_user: Option<&str>,
     accept_terms: bool,
 ) -> Result<(), String> {
     if by_id.is_empty() {
@@ -228,7 +229,10 @@ pub fn resolve_at_start(
     #[cfg(not(feature = "full"))]
     let recipes: &[(&str, &str)] = &[];
     let upstream = turbo_zoo::Http::with_call_limit(UPSTREAM_CALL_LIMIT);
-    let user = UserId::from_env().ok();
+    let user = match catalog_user {
+        Some(u) => Some(u.parse::<UserId>()?),
+        None => UserId::from_env().ok(),
+    };
     let upstream_cap = UPSTREAM_FILE_CAP;
     ById { catalog: &catalog, recipes, upstream: &upstream, user, accept_terms, upstream_cap }
         .resolve_all(models, by_id)
