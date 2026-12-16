@@ -65,6 +65,9 @@ impl Unit {
 /// Thousandths of a unit in one.
 pub const MILLI: i32 = 1000;
 
+/// Seconds in one day.
+pub const SECONDS_PER_DAY: i64 = 86_400;
+
 /// Up to three amounts of distinct units, largest unit first, each in
 /// thousandths (`3.5 years` is 3500 of [`Unit::Year`]). A negative amount
 /// counts back: `2 days ago` shifts by minus two days.

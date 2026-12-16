@@ -3,7 +3,7 @@
 
 use turbo_analysis_layers::{Date, DateTime, Modifier, Portion, Relation, TimeGrain, TimeKind};
 
-use super::super::duration::{Duration, MILLI, Unit};
+use super::super::duration::{Duration, MILLI, SECONDS_PER_DAY, Unit};
 use super::super::spec::{DateSpec, Holiday, Point, Shown, TimeOfDay, YearRef};
 use super::super::timex::{Timex, TimexDate, TimexPoint, TimexTime, TimexYear};
 use super::dates::{DateTimex, Dated, dates, plus};
@@ -161,14 +161,14 @@ pub(super) fn moments(p: &Point, now: DateTime) -> Option<(TimeKind, Vec<Moment>
 /// stays a time of day: `3 hours after 10pm` is 01:00, as `for 3 hours
 /// from 10pm` ends at 01:00.
 fn moved_times(readings: &[Moment], length: &Duration) -> Option<Vec<Moment>> {
-    if !length.parts().iter().all(|(u, _)| u.is_clock()) || length.millis() % 1000 != 0 {
+    if !length.parts().iter().all(|(u, _)| u.is_clock()) || length.millis() % i64::from(MILLI) != 0 {
         return None;
     }
-    let by = length.millis() / 1000;
+    let by = length.millis() / i64::from(MILLI);
     let mut out = Vec::with_capacity(readings.len());
     for m in readings {
         let Some(Span::Point(Instant::Time(s))) = m.span else { return None };
-        let moved = u32::try_from((i64::from(s) + by).rem_euclid(86_400)).ok()?;
+        let moved = u32::try_from((i64::from(s) + by).rem_euclid(SECONDS_PER_DAY)).ok()?;
         let timex = point_timex(TimexDate::None, TimexTime::seconds(moved));
         out.push(moment(timex, Some(Span::Point(Instant::Time(moved))), m.future, m.first));
     }
