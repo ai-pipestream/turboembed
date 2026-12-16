@@ -305,6 +305,12 @@ block shows its fallback.
 - Run every call on a real model with its real weights, the kind a
   reader would serve. The small bundles under `testdata/` exist for the
   test suite: their numbers mean nothing, so no lesson uses them.
+- Let the result do the persuading. Show the answer and say what it
+  means, and leave out words that tell the reader how to feel about it,
+  such as "powerful" or "blazing fast". A number with its setup beside
+  it is worth more than an adjective.
+- Teach, and leave the reader wanting to use it: each lesson ends with
+  something the reader can now do with their own text.
 - End with two or three things to try, and links to the reference pages
   under `docs/`.
 - Sample texts are in the public domain or ours. A lesson that needs a
