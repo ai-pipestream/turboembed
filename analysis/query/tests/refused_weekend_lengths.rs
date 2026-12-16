@@ -95,6 +95,18 @@ fn a_fraction_moving_a_weekend_is_refused() {
             ("1.5 weeks after the first weekend", "1.5", "weekend"),
             ("1.5 weeks after the 2nd weekend", "1.5", "weekend"),
             ("1,5 week na weekend", "1,5", "weekend"),
+            // A half before its unit is a fraction too, as before a day.
+            ("half a week after the weekend", "half", "weekend"),
+            ("a half week after the weekend", "half", "weekend"),
+            ("half week after the weekend", "half", "weekend"),
+            ("less than half week after the weekend", "half", "weekend"),
+            ("less than half a day after the weekend", "half", "weekend"),
+            ("more than half a week before the weekend", "half", "weekend"),
+            ("half a month after the long weekend", "half", "weekend"),
+            ("media semana después del fin de semana", "media", "semana"),
+            ("medio mes antes del fin de semana", "medio", "semana"),
+            ("een halve week na het weekend", "halve", "weekend"),
+            ("een half jaar na het weekend", "half", "weekend"),
         ] {
             let (got, free) = rows(&analyzer, query);
             if !got.is_empty() || !free.contains(length) || !free.contains(weekend) {

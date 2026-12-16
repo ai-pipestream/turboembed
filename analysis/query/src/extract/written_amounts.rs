@@ -158,7 +158,15 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
         });
     }
     if is(p, |w| w == "half") {
-        let article = p.checked_sub(1).filter(|&a| is(a, |w| matches!(w, "a" | "een")) && is_space(gap(a, p)))?;
+        let article = p.checked_sub(1).filter(|&a| is(a, |w| matches!(w, "a" | "een")) && is_space(gap(a, p)));
+        // A bare `half` that opens the phrase or follows `than` is the
+        // amount of the unit after it, as `half a` is: `half week after
+        // the weekend`. After another word it can be the half of a
+        // period (`first half year`, `eerste half jaar`).
+        let Some(article) = article else {
+            let opens = p.checked_sub(1).is_none_or(|b| !is_space(gap(b, p)) || is(b, |w| w == "than"));
+            return opens.then_some(Amount { start: toks[p].start, first: p, fraction: true, halves: true });
+        };
         let english = is(article, |w| w == "a");
         let is_link: fn(&str) -> bool = if english { |w| w == "and" } else { |w| w == "en" };
         let link = article.checked_sub(1).filter(|&n| is(n, is_link) && is_space(gap(n, article)));
@@ -334,6 +342,9 @@ fn a_half_or_a_written_count_before_its_unit() {
         ("2 en een half jaar", Some(("2", true))),
         ("eerste halve maand", None),
         ("eerste half jaar", None),
+        ("half week", Some(("half", true))),
+        ("than half week", Some(("half", true))),
+        ("first half week", None),
         ("two months", Some(("two", false))),
         ("twenty one days", Some(("twenty", false))),
         ("a day", Some(("a", false))),
