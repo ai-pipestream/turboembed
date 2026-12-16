@@ -376,17 +376,38 @@ fn unread_day_after(src: &str, toks: &[Span], filters: &[QueryFilter], filter: &
         .then_some(word.start)
 }
 
+/// Whether the filter is only the unit of a length with a written
+/// fraction before or a half after it: `weekend` in `half a weekend after
+/// today` or `a weekend and a half ago`, which a profile with no rule for
+/// the length reads as this weekend. A unit with an amount is a length,
+/// not a date.
+fn is_unit_of_fraction(src: &str, toks: &[Span], filter: &QueryFilter) -> bool {
+    let at = toks.partition_point(|t| t.start < filter.span.start);
+    if toks.get(at) != Some(&filter.span) || !with_lowercase(&filter.surface, is_day_unit) {
+        return false;
+    }
+    amount_before(src, toks, at).is_some_and(|amount| amount.fraction)
+        || (at + 2..(at + 4).min(toks.len())).any(|last| unit_before_half(src, toks, last) == Some(at))
+}
+
 /// Drops the time and quantity filters of a phrase that moves a day by a length
 /// the grammar refuses: the day's own filter, and any filter the length
 /// or the comparison read alone. A length that moves a day no filter
 /// reads (`1,5 week na vandaag`) is refused the same way when the length
-/// is one the grammar refuses to move a day by.
+/// is one the grammar refuses to move a day by. A unit of a fractional
+/// length read alone as a date is dropped too.
 pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>, quantities: &mut Vec<QueryFilter>) {
     let src = doc.source();
-    if !filters.iter().chain(quantities.iter()).any(|f| may_follow_relation(src, f) || may_precede_relation(src, f)) {
+    let lone_unit = |f: &QueryFilter| with_lowercase(&f.surface, is_day_unit);
+    if !filters
+        .iter()
+        .chain(quantities.iter())
+        .any(|f| may_follow_relation(src, f) || may_precede_relation(src, f) || lone_unit(f))
+    {
         return;
     }
     let toks = source_word_spans(doc);
+    filters.retain(|f| !is_unit_of_fraction(src, &toks, f));
     let mut refused: Vec<Span> = filters
         .iter()
         .filter(|f| may_follow_relation(src, f))

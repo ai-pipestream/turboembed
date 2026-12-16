@@ -30,6 +30,14 @@ impl State {
         self.started.load(Ordering::Acquire)
     }
 
+    /// Whether a load with no request user may record missing acceptable
+    /// terms: `--accept-terms` covers the start's own loads only. A config
+    /// reload (SIGHUP, `ReloadConfig`) runs after the start and is checked
+    /// like `LoadBundle`, so it never writes an acceptance.
+    pub(crate) fn startup_accept_terms(&self) -> bool {
+        self.accept_terms && !self.is_started()
+    }
+
     /// True when the server is draining.
     pub(crate) fn is_draining(&self) -> bool {
         self.draining.load(Ordering::Acquire)
