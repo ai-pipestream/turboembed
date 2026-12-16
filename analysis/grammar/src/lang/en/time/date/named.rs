@@ -94,10 +94,16 @@ pub(in crate::lang) fn b_holiday_of_year(v: &[Value], c: &Ctx<'_>) -> Option<Val
 }
 
 /// `last christmas`, `afgelopen kerst`, `aanstaande pasen`: a word that
-/// points back or forward names the last or the next date.
+/// points back or forward names the last or the next date. A year said
+/// after the holiday names it (`afgelopen kerst 2024` is Christmas 2024):
+/// there the word joins the mention and moves nothing.
 pub(in crate::lang) fn b_holiday_near(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let future = crate::lang::en::time::range::direction(&v[0])?;
-    emit_date(c, DateSpec::HolidayNear { holiday: holiday_of(c, &v[1])?, future })
+    match date_of(c, &v[1])? {
+        DateSpec::Holiday { holiday, year: YearRef::Any } => emit_date(c, DateSpec::HolidayNear { holiday, future }),
+        dated @ DateSpec::Holiday { .. } => emit_date(c, dated),
+        _ => None,
+    }
 }
 
 pub(in crate::lang) fn b_holiday_weekend(v: &[Value], c: &Ctx<'_>) -> Option<Value> {

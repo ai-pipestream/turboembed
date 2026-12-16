@@ -484,9 +484,11 @@ pub(super) fn b_holiday_near(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// `la navidad pasada`, `el viernes santo que viene`: the relative word
-/// after the holiday.
+/// after the holiday. A holiday that has its year takes no word after
+/// it (`la navidad de 2028 pasada`).
 pub(super) fn b_holiday_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    en::b_holiday_near(&[*v.last()?, v[0]], c)
+    let bare = matches!(crate::lang::en::time::date_of(c, &v[0])?, DateSpec::Holiday { year: YearRef::Any, .. });
+    bare.then(|| en::b_holiday_near(&[*v.last()?, v[0]], c))?
 }
 
 /// A day of the Easter cycle, `days` from Easter Sunday: `jueves santo`
