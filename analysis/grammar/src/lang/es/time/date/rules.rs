@@ -262,6 +262,9 @@ pub(crate) static RULES: &[Rule] = &[
     rr("period_anos_tens", PERIOD, &[word("los"), word("anos"), node(TENS)], b_years_tens),
     rr("period_anos_teen", PERIOD, &[word("los"), word("anos"), node(TEEN)], b_years_tens),
     rr("period_anos_digits", PERIOD, &[word("los"), word("anos"), node(DIG)], b_years_tens),
+    rr("period_los_tens", PERIOD, &[word("los"), node(TENS)], b_bare_tens),
+    rr("period_los_teen", PERIOD, &[word("los"), node(TEEN)], b_bare_tens),
+    rr("period_los_digits", PERIOD, &[word("los"), node(DIG)], b_bare_tens),
     rr("period_season", PERIOD, &[node(SEASON)], en::b_season),
     rr("period_the_season", PERIOD, &[node(ART), node(SEASON)], b_season_the),
     rr("period_rel_season", PERIOD, &[node(RELW), node(SEASON)], en::b_rel_season),
@@ -336,6 +339,19 @@ pub(crate) static RULES: &[Rule] = &[
         hol(c, words::NEW_YEAR)
     }),
     rr("hol_viernes_santo", HOL, &[word("viernes"), word("santo")], |_, c| hol(c, words::GOOD_FRIDAY)),
+    // The days of the Easter cycle that a weekday heads.
+    rr("hol_martes_carnaval", HOL, &[word("martes"), word("de"), word("carnaval")], |_, c| easter(c, -47)),
+    rr("hol_miercoles_ceniza", HOL, &[word("miercoles"), word("de"), word("ceniza")], |_, c| easter(c, -46)),
+    rr("hol_domingo_ramos", HOL, &[word("domingo"), word("de"), word("ramos")], |_, c| easter(c, -7)),
+    rr("hol_jueves_santo", HOL, &[word("jueves"), word("santo")], |_, c| easter(c, -3)),
+    rr("hol_sabado_santo", HOL, &[word("sabado"), word("santo")], |_, c| easter(c, -1)),
+    rr("hol_domingo_resurreccion", HOL, &[word("domingo"), word("de"), word("resurreccion")], |_, c| easter(c, 0)),
+    rr("hol_domingo_pascua", HOL, &[word("domingo"), word("de"), word("pascua")], |_, c| easter(c, 0)),
+    rr("hol_lunes_pascua", HOL, &[word("lunes"), word("de"), word("pascua")], |_, c| easter(c, 1)),
+    rr("period_semana_santa", PERIOD, &[word("semana"), word("santa")], |_, c| holy_week(c, YearRef::Any)),
+    rr("period_semana_santa_year", PERIOD, &[word("semana"), word("santa"), opt_word("de"), node(YEAR)], |v, c| {
+        holy_week(c, en::full_year(v.last()?)?)
+    }),
     rr("hol_year", HOL, &[node(HOL), opt_word(","), node(YEAR)], en::b_holiday_year),
     rr("hol_of_year", HOL, &[node(HOL), node(DE), node(PERIOD)], b_holiday_of),
 ];

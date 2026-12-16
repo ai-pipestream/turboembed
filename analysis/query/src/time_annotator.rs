@@ -180,6 +180,7 @@ impl Annotator for QueryTimeAnnotator {
                         || crate::spanish_clock::range_hour(text, starts, ends, idx)
                         || approximate_time(idx)
                         || is_clock_en_punto(idx)
+                        || crate::clock_window::bare_decade(text, starts, ends, idx)
                         || (has_digit && is_standalone_signed_clock(text, starts, ends, idx))
                         || crate::clock_window::spelled_clock_after_day(text, starts, ends, is_trig, idx)
                         || (tok.ends_with(['h', 'H'])
@@ -380,6 +381,7 @@ impl Annotator for QueryTimeAnnotator {
             if hi == i + 5 {
                 hi = extend_clock_tail(text, starts, ends, lo, hi, self.is_spanish);
             }
+            hi = crate::clock_window::past_bare_decade(text, starts, ends, hi, self.is_spanish);
             if let Some(last) = windows.last_mut()
                 && lo <= last.1
             {
@@ -416,7 +418,7 @@ impl Annotator for QueryTimeAnnotator {
             {
                 byte_lo = equals;
             }
-            let mut byte_hi = ends[tok_hi - 1] as usize;
+            let mut byte_hi = crate::clock_window::bare_decade_end(text, starts, ends, tok_hi, self.is_spanish);
             // A dotted meridiem may fall just outside the trigger window.
             // Include it so a comma before this clock ends the preceding
             // timestamp instead of becoming a second decimal separator.
@@ -450,7 +452,7 @@ impl Annotator for QueryTimeAnnotator {
                                 || (tok_lo..trig_lo).chain(trig_hi..tok_hi).any(|k| {
                                     let w = &text[starts[k] as usize..ends[k] as usize];
                                     w.bytes().any(|b| b.is_ascii_digit())
-                                        || with_lowercase(w, is_time_modifier)
+                                        || crate::holiday_window::changes_cached(text, starts, ends, k, self.is_spanish)
                                         // `la mañana` is the morning, not the cached tomorrow.
                                         || self.is_spanish && k + 1 == trig_lo && with_lowercase(w, is_es_determiner)
                                         // `will last ...` is a verb + duration, not a cached past range.

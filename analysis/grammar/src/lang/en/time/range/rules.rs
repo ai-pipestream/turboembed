@@ -26,6 +26,7 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("dpoint_date", DPOINT, &[node(DATE)], b_point),
     rr("dpoint_month", DPOINT, &[node(MONTHD)], b_point),
     rr("dpoint_period", DPOINT, &[node(PERIOD)], b_point),
+    rr("dpoint_the_decade", DPOINT, &[word("the"), node(PERIOD)], b_the_decade),
     rr("dpoint_hol", DPOINT, &[node(HOL)], b_point),
     rr("dpoint_dt", DPOINT, &[node(DT)], b_point),
     rr("dpoint_dtp", DPOINT, &[node(DTP)], b_point),
@@ -201,6 +202,33 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     ),
     rr("range_for_beginning", RANGE, &[node(DUR), word("beginning"), opt_word("on"), node(DPOINT)], b_for),
     rr("range_for_from", RANGE, &[word("for"), node(DUR), opt_word(","), word("from"), node(DPOINT)], b_for),
+    // A comparison head before the span binds it the way it binds
+    // before `<length> after <point>`: `less than` is the span itself,
+    // `more than` is on or after the end of the span.
+    rr(
+        "range_less_starting",
+        RANGE,
+        &[word("less"), word("than"), node(DUR), word("starting"), opt_word("from"), opt_word("on"), node(DPOINT)],
+        b_less_starting,
+    ),
+    rr(
+        "range_less_beginning",
+        RANGE,
+        &[word("less"), word("than"), node(DUR), word("beginning"), opt_word("on"), node(DPOINT)],
+        b_less_starting,
+    ),
+    rr(
+        "moded_more_starting",
+        MODED,
+        &[word("more"), word("than"), node(DUR), word("starting"), opt_word("from"), opt_word("on"), node(DPOINT)],
+        b_more_starting,
+    ),
+    rr(
+        "moded_more_beginning",
+        MODED,
+        &[word("more"), word("than"), node(DUR), word("beginning"), opt_word("on"), node(DPOINT)],
+        b_more_starting,
+    ),
     rr("trange_from_for", RANGE, &[word("from"), node(TPOINT), word("for"), node(DUR)], b_from_clock_for),
     rr("trange_for_from", RANGE, &[word("for"), node(DUR), word("from"), node(TPOINT)], b_for_from_clock),
     rr(
