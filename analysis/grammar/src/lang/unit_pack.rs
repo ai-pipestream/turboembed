@@ -171,15 +171,6 @@ pub(crate) fn raw<L: UnitWords>(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     if !spelled(entry, flags, ctx.raw(ctx.start)) {
         return None;
     }
-    if flags & SYMBOL != 0 && Unit::from_symbol(ctx.raw(ctx.start)) != Some(entry.unit) {
-        return None;
-    }
-    if flags & NOT_CAPS != 0 && !ctx.raw(ctx.start).chars().any(char::is_lowercase) {
-        return None;
-    }
-    if matches!(entry.word, "o" | "oc" | "of" | "ok") && !ctx.raw(ctx.start).starts_with('º') {
-        return None;
-    }
     let mut unit = entry.unit;
     if ctx.raw(ctx.start).ends_with('B') {
         unit = match unit {
@@ -195,9 +186,15 @@ pub(crate) fn raw<L: UnitWords>(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
 }
 
 /// Whether `written` may be the unit word `entry` with the lexicon flags
-/// `flags`: a [`LOWER`] word has no capital.
+/// `flags`: a [`LOWER`] word has no capital, a [`NOT_CAPS`] word has a
+/// lowercase letter, and a [`SYMBOL`] is written as the shared unit table
+/// writes it. [`raw`] reads a unit by this rule and [`kelvin_amount`]
+/// looks for the unit after a bare `k` by it, so the two agree.
 fn spelled(entry: &Word, flags: u8, written: &str) -> bool {
-    !(flags & LOWER != 0 && written.chars().any(char::is_uppercase)) && entry.accepts_spelling(written)
+    !(flags & LOWER != 0 && written.chars().any(char::is_uppercase))
+        && (flags & NOT_CAPS == 0 || written.chars().any(char::is_lowercase))
+        && (flags & SYMBOL == 0 || Unit::from_symbol(written) == Some(entry.unit))
+        && entry.accepts_spelling(written)
 }
 
 fn is_temperature_scale(unit: Unit) -> bool {
@@ -261,7 +258,7 @@ pub(crate) fn kelvin_amount<L: UnitWords>(lexicon: &Lexicon, ctx: &Ctx<'_>, cont
     let glued = |i: usize| i < len && ctx.lexeme(i).glued;
     let listed = |i: usize| {
         lexicon.lookup(ctx.word(i)).iter().any(|e| match e.dim {
-            RAW => L::WORDS.get(e.value as usize).is_some_and(|w| spelled(w, e.flags, ctx.raw(i))),
+            RAW => self::word::<L>(e.value).is_some_and(|w| spelled(w, e.flags, ctx.raw(i))),
             CODE => CODES.get(e.value as usize).is_some_and(|(c, _)| code_fits(c, ctx.raw(i))),
             _ => false,
         })

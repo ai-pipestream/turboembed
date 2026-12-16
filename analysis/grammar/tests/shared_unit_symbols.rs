@@ -12,8 +12,8 @@ use std::path::PathBuf;
 
 use serde::Deserialize;
 use turbo_analysis::{Analyzer, Document, Ix, Layer, ViewId};
-use turbo_analysis_layers::Quantities;
 use turbo_analysis_layers::unit::{DEFAULT_UNITS, Unit};
+use turbo_analysis_layers::{Numbers, Quantities};
 use turbo_grammar::{GRAMMAR_PERCENTS, GrammarAnnotator};
 
 fn grammars() -> [(&'static str, GrammarAnnotator); 5] {
@@ -136,5 +136,53 @@ fn percent_sign_is_read_in_all_five_unit_grammars() {
             let found = grammar.find_quantities(text, ViewId::SOURCE).unwrap();
             assert_eq!(quantities(text, &found), [want], "{lang}: {text}");
         }
+    }
+}
+
+/// Each number as `span = value`.
+fn numbers(text: &str, n: &Numbers) -> Vec<String> {
+    n.spans.iter().map(|(ix, span)| format!("{} = {}", &text[span.range()], n.value(ix).to_plain_string())).collect()
+}
+
+/// A bare `K` before a unit is the thousands of that unit's amount, and
+/// the number output reads the amount the quantity reads. The word after
+/// the `K` is a unit under the spelling rule of the unit itself: a symbol
+/// of the shared table only as written there (`kHz`, never `khz`), and
+/// the Spanish tonne only with a lowercase letter (`TM` is the trademark
+/// sign). With no unit after it the `K` is kelvin, and the number is the
+/// amount alone.
+#[test]
+fn the_number_before_a_bare_k_reads_the_amount_its_quantity_reads() {
+    let check = |lang: &str, grammar: &GrammarAnnotator, text: &str, number: &str, quantity: &str| {
+        let found = grammar.find(text, ViewId::SOURCE);
+        assert_eq!(
+            (numbers(text, &found.numbers), quantities(text, &found.quantities)),
+            (vec![number.to_owned()], vec![quantity.to_owned()]),
+            "{lang}: {text}"
+        );
+    };
+    for (lang, grammar) in grammars() {
+        if !matches!(lang, "Spanish" | "Italian" | "Portuguese") {
+            continue;
+        }
+        for (text, number, quantity) in [
+            ("temperatura de 300 K kHz", "300 K = 300000", "300 K kHz = 300000 kHz"),
+            ("temperatura de 300 K MW", "300 K = 300000", "300 K MW = 300000 MW"),
+            ("temperatura de 300 K Hz", "300 K = 300000", "300 K Hz = 300000 Hz"),
+            ("temperatura de 300 K kg", "300 K = 300000", "300 K kg = 300000 kg"),
+            ("temperatura de 300 K khz", "300 = 300", "300 K = 300 K"),
+            ("temperatura de 300 K mw", "300 = 300", "300 K = 300 K"),
+            ("temperatura de 300 K", "300 = 300", "300 K = 300 K"),
+        ] {
+            check(lang, &grammar, text, number, quantity);
+        }
+    }
+    let spanish = GrammarAnnotator::spanish();
+    for (text, number, quantity) in [
+        ("la temperatura es de 300 K TM", "300 = 300", "300 K = 300 K"),
+        ("la temperatura es de 300 K Tm", "300 K = 300000", "300 K Tm = 300000 t"),
+        ("la temperatura es de 300 K tm", "300 K = 300000", "300 K tm = 300000 t"),
+    ] {
+        check("Spanish", &spanish, text, number, quantity);
     }
 }
