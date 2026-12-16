@@ -317,12 +317,34 @@ pub(super) fn unit_follows_half(src: &str, toks: &[Span], link: usize, half: usi
         let word = &src[next.range()];
         is_space(&src[toks[half].end as usize..next.start as usize])
             && (with_lowercase(word, |w| super::refused_shifts::is_unit(w) || is_percent_word(w))
+                || percent_in_two_words(src, toks, link, half + 1)
                 || turbo_grammar::lang::half_opens_unit(&src[toks[link].range()], word))
     })
 }
 
 fn is_percent_word(lower: &str) -> bool {
     matches!(lower, "percent" | "percents" | "percentage" | "percentages" | "procent" | "procenten")
+}
+
+/// A percent in two words from word `first`: `per cent`, `por ciento`,
+/// `por cien`. `por cien` before a unit word counts that unit (`por cien
+/// gramos`, a price per hundred grams) and is no percent, as in the
+/// grammar.
+fn percent_in_two_words(src: &str, toks: &[Span], link: usize, first: usize) -> bool {
+    let word = |k: usize| &src[toks[k].range()];
+    let spaced = |k: usize| k < toks.len() && is_space(&src[toks[k - 1].end as usize..toks[k].start as usize]);
+    if !spaced(first + 1) {
+        return false;
+    }
+    with_lowercase(word(first), |a| {
+        with_lowercase(word(first + 1), |b| match (a, b) {
+            ("per", "cent") | ("por", "ciento") => true,
+            ("por", "cien") => {
+                !(spaced(first + 2) && turbo_grammar::lang::half_opens_unit(word(link), word(first + 2)))
+            }
+            _ => false,
+        })
+    })
 }
 
 /// Drops the quantities with a half after them and no paragraph break

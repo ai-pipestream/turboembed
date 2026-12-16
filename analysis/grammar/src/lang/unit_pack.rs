@@ -333,11 +333,21 @@ const PERCENT: &[&[&str]] = &[
 ];
 
 /// Whether a percent starts at lexeme `a`: `%`, `percent`, `per cent`,
-/// `procent`, `por ciento`.
-fn percent_at(ctx: &Ctx<'_>, a: usize) -> bool {
-    PERCENT
-        .iter()
-        .any(|words| a + words.len() <= ctx.lexed.len() && words.iter().enumerate().all(|(k, w)| ctx.word(a + k) == *w))
+/// `procent`, `por ciento`. `por cien` before a unit of `units` counts
+/// that unit (`por cien gramos`, a price per hundred grams) and is no
+/// percent.
+fn percent_at(ctx: &Ctx<'_>, a: usize, units: &Lexicon) -> bool {
+    let counted = |end: usize| {
+        end < ctx.lexed.len()
+            && ctx.lexeme(end).kind == Kind::Word
+            && units.lookup(ctx.word(end)).iter().any(|e| e.dim.0 >= NUMBER_DIMS)
+    };
+    PERCENT.iter().any(|words| {
+        let end = a + words.len();
+        end <= ctx.lexed.len()
+            && words.iter().enumerate().all(|(k, w)| ctx.word(a + k) == *w)
+            && !(words.last() == Some(&"cien") && counted(end))
+    })
 }
 
 /// `5 dollars and a half`, `5 euros y medio`, `3 euro en een half`: a
@@ -385,7 +395,7 @@ pub(crate) fn money_and_half(v: &[Value], ctx: &Ctx<'_>, link: &str, units: &Lex
     });
     // A percent is no unit of these grammars, but half a percent is an
     // amount of its own.
-    let percent_after = ctx.after().is_some_and(|a| percent_at(ctx, a));
+    let percent_after = ctx.after().is_some_and(|a| percent_at(ctx, a, units));
     let count_after = after.is_some_and(|(w, _)| units.lookup(w).iter().any(|e| COUNT_OPENERS.contains(&e.dim)));
     if !(digits || words) || !lead || mid_number || paragraph_break || unit_after || percent_after || count_after {
         return None;
