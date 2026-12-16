@@ -1,16 +1,18 @@
 //! Head opening and decoding for the layers MultiTask writes.
 
+use std::sync::Arc;
 use turbo::bundle::Bundle;
 use turbo::head::{BiaffineParser, EditTreeLemmatizer, SentenceBoundary, TokenSplitter, TokenTagger};
 use turbo::manifest::{HeadKind, HeadSpec, Scheme};
 use turbo::status::Error as CoreError;
 use turbo_analysis::annotate::Writes;
+
 use turbo_analysis::{Ix, Layer, Span, Spans, TagSet};
 use turbo_analysis_layers::{Dependencies, Entities, Lemmas, MorphFeatures, PosTags, Sentences, Strs, Tokens, Words};
 
-use crate::annotate::{decode_with, entity_layer, find_head, pos_layer, refuse, tail_taps};
+use crate::annotate::{Decoded, decode_with, entity_layer, find_head, pos_layer, refuse, tail_taps};
 use crate::lemma::{lemma_layer, lemmas_with};
-use crate::parse::{dep_layer, parse_with};
+use crate::parse::{Parse, dep_layer, parse_with};
 use crate::segment::{sentence_ranges, split_with, word_layer};
 
 use super::{Head, Input, language_of, pooling_of, spec_taps, wrong_head};
@@ -31,16 +33,63 @@ fn open_tags(bundle: &Bundle, spec: &HeadSpec, role: &str) -> Result<Head, CoreE
     Ok(Head::Tagger { set: TagSet::new(&spec.name, &labels), tagger })
 }
 
+/// The unit `L` is written over (`token`, or `word` when `on_words`),
+/// refused when `input` is over the other.
+pub(super) fn anchored<L: Layer>(input: &Input<'_>, on_words: bool) -> Result<&'static str, String> {
+    let unit = |words: bool| if words { "word" } else { "token" };
+    if input.on_words != on_words {
+        return Err(format!(
+            "{} is written over the {}s, the read is of the {}s",
+            L::NAME,
+            unit(on_words),
+            unit(!on_words)
+        ));
+    }
+    Ok(unit(on_words))
+}
+
+/// Each sequence's tags by a tagger head, and the head's label set.
+pub(super) fn decode_tags<'h>(head: &'h Head, input: &Input<'_>) -> Result<(&'h Arc<TagSet>, Vec<Decoded>), String> {
+    let Head::Tagger { tagger, set } = head else { return wrong_head() };
+    let f = input.tapped(tagger.spec().word_pooling, tagger.taps())?;
+    let decoded =
+        decode_with(tagger, &f, &input.forms, language_of(tagger.spec(), input)).map_err(|e| e.to_string())?;
+    Ok((set, decoded))
+}
+
+/// Each sequence's parse by a parser head, and the head's relations.
+pub(super) fn decode_parses<'h>(head: &'h Head, input: &Input<'_>) -> Result<(&'h Arc<TagSet>, Vec<Parse>), String> {
+    let Head::Parser { parser, relations } = head else { return wrong_head() };
+    let f = input.tapped(parser.spec().word_pooling, parser.taps())?;
+    let parses = parse_with(parser, &f, language_of(parser.spec(), input)).map_err(|e| e.to_string())?;
+    Ok((relations, parses))
+}
+
+/// Each sequence's lemmas by a lemmatizer head.
+pub(super) fn decode_lemmas(head: &Head, input: &Input<'_>) -> Result<Vec<Vec<String>>, String> {
+    let Head::Lemma { lemmatizer, pos } = head else { return wrong_head() };
+    let own = lemmatizer.spec().word_pooling;
+    let f = input.tapped(own, lemmatizer.taps())?;
+    let pf = match pos {
+        Some(t) if t.spec().word_pooling != own || t.taps() != lemmatizer.taps() => {
+            Some(input.tapped(t.spec().word_pooling, t.taps())?)
+        }
+        _ => None,
+    };
+    // Each of the lemma head and its POS head gates the selection by its
+    // own language input (#1867).
+    lemmas_with(lemmatizer, pos.as_ref(), None, &f, pf.as_deref(), &input.forms, input.language)
+        .map_err(|e| e.to_string())
+}
+
 impl HeadLayer for PosTags {
     const KIND: HeadKind = HeadKind::TokenTagger;
     fn open(bundle: &Bundle, spec: &HeadSpec) -> Result<Head, CoreError> {
         open_tags(bundle, spec, "part-of-speech")
     }
     fn write(head: &Head, input: &Input<'_>) -> Result<Self, String> {
-        let Head::Tagger { tagger, set } = head else { return wrong_head() };
-        let f = input.tapped(tagger.spec().word_pooling, tagger.taps())?;
-        let decoded =
-            decode_with(tagger, &f, &input.forms, language_of(tagger.spec(), input)).map_err(|e| e.to_string())?;
+        anchored::<Self>(input, false)?;
+        let (set, decoded) = decode_tags(head, input)?;
         pos_layer(input.tokens, &input.seqs, &decoded, set)
     }
 }
@@ -59,6 +108,7 @@ impl HeadLayer for Entities {
         Ok(Head::Tagger { set: TagSet::new(&spec.name, &types), tagger })
     }
     fn write(head: &Head, input: &Input<'_>) -> Result<Self, String> {
+        anchored::<Self>(input, false)?;
         let Head::Tagger { tagger, set } = head else { return wrong_head() };
         let f = input.tapped(tagger.spec().word_pooling, tagger.taps())?;
         let decoded =
@@ -73,10 +123,8 @@ impl HeadLayer for MorphFeatures<Tokens> {
         open_tags(bundle, spec, "morphology")
     }
     fn write(head: &Head, input: &Input<'_>) -> Result<Self, String> {
-        let Head::Tagger { tagger, set } = head else { return wrong_head() };
-        let f = input.tapped(tagger.spec().word_pooling, tagger.taps())?;
-        let decoded =
-            decode_with(tagger, &f, &input.forms, language_of(tagger.spec(), input)).map_err(|e| e.to_string())?;
+        anchored::<Self>(input, false)?;
+        let (set, decoded) = decode_tags(head, input)?;
         let tags = pos_layer(input.tokens, &input.seqs, &decoded, set)?;
         let mut feats = Strs::default();
         for &t in &tags.tags {
@@ -94,10 +142,9 @@ impl HeadLayer for Dependencies<Tokens> {
         Ok(Head::Parser { relations: TagSet::new(&spec.name, &labels), parser })
     }
     fn write(head: &Head, input: &Input<'_>) -> Result<Self, String> {
-        let Head::Parser { parser, relations } = head else { return wrong_head() };
-        let f = input.tapped(parser.spec().word_pooling, parser.taps())?;
-        let parses = parse_with(parser, &f, language_of(parser.spec(), input)).map_err(|e| e.to_string())?;
-        dep_layer(input.tokens, &input.seqs, &parses, relations)
+        let unit = anchored::<Self>(input, false)?;
+        let (relations, parses) = decode_parses(head, input)?;
+        dep_layer(input.count, unit, &input.seqs, &parses, relations)
     }
 }
 
@@ -109,28 +156,8 @@ impl HeadLayer for Lemmas {
         Ok(Head::Lemma { lemmatizer, pos })
     }
     fn write(head: &Head, input: &Input<'_>) -> Result<Self, String> {
-        let Head::Lemma { lemmatizer, pos } = head else { return wrong_head() };
-        let own = lemmatizer.spec().word_pooling;
-        let f = input.tapped(own, lemmatizer.taps())?;
-        let pf = match pos {
-            Some(t) if t.spec().word_pooling != own || t.taps() != lemmatizer.taps() => {
-                Some(input.tapped(t.spec().word_pooling, t.taps())?)
-            }
-            _ => None,
-        };
-        let lemmas = lemmas_with(
-            lemmatizer,
-            pos.as_ref(),
-            None,
-            &f,
-            pf.as_deref(),
-            &input.forms,
-            // Each of the lemma head and its POS head gates the selection by
-            // its own language input (#1867).
-            input.language,
-        )
-        .map_err(|e| e.to_string())?;
-        lemma_layer(input.tokens, &input.seqs, lemmas)
+        anchored::<Self>(input, false)?;
+        lemma_layer(input.tokens, &input.seqs, decode_lemmas(head, input)?)
     }
 }
 
@@ -140,6 +167,7 @@ impl HeadLayer for Sentences {
         Ok(Head::Sentence { boundary: SentenceBoundary::load(bundle, &spec.name)? })
     }
     fn write(head: &Head, input: &Input<'_>) -> Result<Self, String> {
+        anchored::<Self>(input, false)?;
         let Head::Sentence { boundary } = head else { return wrong_head() };
         let mut out = Sentences { spans: Spans::new(input.view.id()) };
         let push = |out: &mut Sentences, s: &[usize]| {
@@ -167,6 +195,7 @@ impl HeadLayer for Words {
         Ok(Head::Split { splitter: TokenSplitter::load(bundle, &spec.name)? })
     }
     fn write(head: &Head, input: &Input<'_>) -> Result<Self, String> {
+        anchored::<Self>(input, false)?;
         let Head::Split { splitter } = head else { return wrong_head() };
         let f = input.tapped(splitter.spec().word_pooling, spec_taps(splitter.spec()))?;
         let split =

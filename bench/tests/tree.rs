@@ -11,8 +11,8 @@
 //! README describes its committed cut reports (tree/cut_reports.rs), the
 //! evaluation records are clean text (tree/eval_records.rs),
 //! every committed Rust file is built by something (tree/orphans.rs), no
-//! function is written twice inside one crate, committed Rust files stay under
-//! 600 lines, the gRPC pages use the names from the protos, and the checked
+//! function is written twice inside one crate, committed Rust files stay at
+//! most 600 lines, the gRPC pages use the names from the protos, and the checked
 //! user guides contain no issue references. The `x-turbo-priority` text in
 //! CHANGELOG.md and docs/grpc.md matches the server's handlers. The CI
 //! shortcuts skip only lanes that are safe to skip (tree/ci_shortcuts.rs),
@@ -22,7 +22,8 @@
 //! (tree/grpc_quickstart.rs). The Java clients build with a checksum-pinned
 //! Gradle Wrapper and one version catalog (tree/java_build.rs). The light
 //! server build links only the crates it is listed with
-//! (tree/kserve_lite.rs).
+//! (tree/kserve_lite.rs). The lessons under manual/ render, and their
+//! links, live blocks and code excerpts hold (tree/manual.rs).
 
 #[path = "tree/ci_base.rs"]
 mod ci_base;
@@ -55,6 +56,8 @@ mod json_edge;
 mod kserve_lite;
 #[path = "tree/line_limit.rs"]
 mod line_limit;
+#[path = "tree/manual.rs"]
+mod manual;
 #[path = "tree/opennlp.rs"]
 mod opennlp;
 #[path = "tree/orphans.rs"]
