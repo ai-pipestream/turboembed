@@ -264,7 +264,18 @@ where they choose a reading:
   is preferred. A weekday or a day of an unnamed year reads before and
   after the reference; the later reading is preferred. A decade without
   its century (`the eighties`) prefers the last one that starts by the
-  reference.
+  reference. In a range, a start named that way reads the same, and an
+  end named that way takes its first reading that holds the start or starts
+  after it: with a July 14, 2026 reference, `desde los años 80 hasta los
+  años 90` is 1980 to 2000, `van de jaren 80 tot de jaren 20` is 1980 to
+  2030, `from 1985 to 90s` is 1985 to 2000, and `from 1995 to 90s` is 1995 to
+  2000. The end decade is
+  included whole, as an end year is. An English decade bound may take
+  its article (`from the 80s to the 90s`, `between the 1980s and the
+  1990s`). A Spanish bare `los <round ten>`
+  that ends the text names the decade, and so does one that opens a
+  range to a decade (`desde los 80 hasta los 90`); before anything else
+  it may be a count (`de los 20 a los 30 años`).
 - A range between two month-and-day dates without years prefers a reading
   that starts in the reference year, if one exists. Otherwise it prefers
   the future reading. With a July 14, 2026 reference, `July 1 to July 10`
@@ -399,6 +410,18 @@ where they choose a reading:
   and `no-menos de 3 días` includes three days or more. With a day
   anchor, `no menos de 3 días después de hoy` and `no-menos de tres
   días después de hoy` include July 17 and later when today is July 14.
+- In Spanish, `desde` after `más de` or `menos de` and a duration
+  moves the date forward like `a partir de` and `después de`. When today
+  is July 14, `más de 3 días desde hoy` includes July 18 and later,
+  `menos de 3 días desde hoy` covers July 15 and 16, and `no menos de
+  3 días desde hoy` includes July 17 and later. Clock windows start at
+  midnight, so `menos de 3 horas desde hoy` runs from 00:00 to 03:00.
+  Without a comparison, `3 días desde hoy` stays a duration and a bound.
+  When `desde` opens a range in the same paragraph (`desde el lunes hasta
+  el viernes`, or with `a`, `al`, `-`, `~`), the range wins and the
+  duration stays separate. Non-range phrases after the date (`más de 3
+  días desde hoy a la venta`, `al cliente`, `hasta aquí`, `- urgente`)
+  still bind as one move.
 - In Spanish, `más de N <unidad> después de <punto>` and `antes de
   <punto>` are one bound on the day the move lands on, as English `more
   than 3 days after christmas` is: `más de 3 días después de hoy` is
@@ -463,6 +486,18 @@ where they choose a reading:
   part of the amount, such as `2 months ago` in `1 1/2 months ago` or
   `3 hours` in `1 1/3 hours ago`. Neither a zero denominator (`1 1/0`)
   nor an improper fraction after a whole number (`1 3/2`) gives a length.
+  A half written before its unit (`half a month`, `a half month`, `medio
+  año`, `media semana`, `een halve maand`) is read the same way: `half a
+  month ago` and `medio año después de hoy` stay free text, as `0.5
+  months ago` and `0,5 años después de hoy` do. Spanish `medio` is an
+  amount, as `media` is, so `medio día` is half a day where a rule takes
+  a length (`hace medio día`, `en medio día`, `menos de medio día`,
+  `medio día después de hoy`). Alone or after `a` it is noon: at the same
+  span the one noon rule wins over the length's amount and unit rules.
+  A sum is refused as a whole when one part is a half and another opens
+  with a half or a written count: `half a day and a half week ago` and
+  `two months and half a day ago` stay free text, as `0.5 days and 0.5
+  weeks ago` and `2 months and 0.5 days ago` do.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
@@ -680,6 +715,18 @@ where they choose a reading:
   belongs to `no less than 1 week and 0 hours ago` instead. A strict
   upper bound of zero leaves no possible time. The query keeps
   `less than 0 hours ago` in free text without a date or quantity filter.
+- A comparison head before `<length> starting|beginning <point>` binds
+  the span the way it binds before `<length> after <point>`: with July
+  14 as the reference date, `less than 3 days starting tomorrow` is the
+  span itself, July 15 through July 17, and `more than` and `at least`
+  there are on or after July 18, the end of the span. The same head
+  before a span from a week or a month starts there too: `at least 2
+  weeks starting next month` is August 15 on. A month day without a year
+  opens its span in the reference's year, so `at least 2 weeks starting
+  May 20th` is June 3 of this year on. A whole count of working days
+  ends its span by counting the start day, which no shift of the start
+  states, so a lower head leaves that span alone: `more than 3 business
+  days starting tomorrow` keeps the bare span with the head in free text.
 - `weekly on Friday` and `each week on Friday` name the same recurring
   weekday as `every Friday`. A part of day belongs to its weekday, so
   `weekly on Monday morning` gives one set (`XXXX-WXX-1TMO`). Weekdays
