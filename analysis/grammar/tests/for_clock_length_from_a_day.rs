@@ -163,7 +163,86 @@ fn the_tail_of_a_compared_length_is_no_span_from_the_day() {
         "up to 2 hours, 30 minutes starting tomorrow",
         "at least 1 hour 30 minutes starting tomorrow",
         "under one hour and thirty minutes beginning tomorrow",
+        "at most 2 hours, and 30 minutes starting tomorrow",
+        "at most 2h 30 minutes starting tomorrow",
+        "at most 2h and 30 minutes starting tomorrow",
+        "less than 2h, 30 minutes starting tomorrow",
+        "at most one hour and thirty minutes starting tomorrow",
+        "at most 1 hour and 30 minutes starting tomorrow",
+        "at most the hour and 30 minutes starting tomorrow",
+        "at most \u{bd} hour and 30 minutes starting tomorrow",
+        "at most an hour and a half and 30 minutes starting tomorrow",
+        "at most 2-hour 30 minutes starting tomorrow",
+        "at most 2.5 hours and 30 minutes starting tomorrow",
+        "at most 3 days and 2h starting tomorrow",
     ] {
+        let rows = english.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+        let got: Vec<_> = rows.spans.iter().map(|(i, span)| (rows.get(i).kind, &text[span.range()])).collect();
+        assert!(got.iter().all(|(kind, _)| *kind != TimeKind::DateTimeRange), "{text}: {got:?}");
+    }
+}
+
+/// `a few` and `a couple of` open the length one word after the article,
+/// which must not hide the comparison before it.
+#[test]
+fn a_compared_article_length_is_no_span_from_the_day() {
+    let english = TimeAnnotator::english();
+    for text in [
+        "at least a few hours starting tomorrow",
+        "less than a couple of hours starting tomorrow",
+        "at most a couple hours starting tomorrow",
+        "at most an hour starting tomorrow",
+    ] {
+        let rows = english.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+        let got: Vec<_> = rows.spans.iter().map(|(i, span)| (rows.get(i).kind, &text[span.range()])).collect();
+        assert!(got.iter().all(|(kind, _)| *kind != TimeKind::DateTimeRange), "{text}: {got:?}");
+    }
+    let (kind, ..) = mention(&english, "a couple of hours starting tomorrow");
+    assert_eq!(kind, TimeKind::DateTimeRange);
+}
+
+/// A calendar period before a length (`this week`, `every day`) is no
+/// length it continues: the length keeps its span from the day's 00:00.
+/// The match must be the length and its day, with the period apart.
+#[test]
+fn a_calendar_period_before_a_length_does_not_hide_its_span() {
+    let english = TimeAnnotator::english();
+    for (text, span, timex) in [
+        ("every week for 2 hours from today", "for 2 hours from today", "(2026-07-14T00,2026-07-14T02:00:00,PT2H)"),
+        ("this week for 2 hours from today", "for 2 hours from today", "(2026-07-14T00,2026-07-14T02:00:00,PT2H)"),
+        (
+            "this week, 2 hours starting tomorrow",
+            "2 hours starting tomorrow",
+            "(2026-07-15T00,2026-07-15T02:00:00,PT2H)",
+        ),
+        (
+            "every day, 30 minutes starting tomorrow",
+            "30 minutes starting tomorrow",
+            "(2026-07-15T00:00,2026-07-15T00:30:00,PT30M)",
+        ),
+        (
+            "last week and 2 hours starting tomorrow",
+            "2 hours starting tomorrow",
+            "(2026-07-15T00,2026-07-15T02:00:00,PT2H)",
+        ),
+    ] {
+        let rows = english.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+        let got: Vec<_> = rows
+            .spans
+            .iter()
+            .filter(|(i, _)| rows.get(*i).kind == TimeKind::DateTimeRange)
+            .map(|(i, s)| (&text[s.range()], rows.get(i).timex.to_string()))
+            .collect();
+        assert_eq!(got, [(span, timex.to_owned())], "{text}");
+    }
+}
+
+/// A length that is no whole number of seconds has no span from a day:
+/// it would be empty.
+#[test]
+fn a_sub_second_clock_length_is_no_span_from_the_day() {
+    let english = TimeAnnotator::english();
+    for text in ["0.5 seconds starting tomorrow", "for 0.5 seconds from today", "1.5 seconds starting today"] {
         let rows = english.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
         let got: Vec<_> = rows.spans.iter().map(|(i, span)| (rows.get(i).kind, &text[span.range()])).collect();
         assert!(got.iter().all(|(kind, _)| *kind != TimeKind::DateTimeRange), "{text}: {got:?}");
