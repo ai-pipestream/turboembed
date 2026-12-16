@@ -120,7 +120,10 @@ async fn another_origin_gets_no_cors_grant_unless_listed() {
     let r = http(&d, "POST", LIVE, &[("Content-Type", UNARY), app], b"").await;
     assert_eq!(r.status, 200);
     assert_eq!(r.header("access-control-allow-origin"), Some("https://app.example"));
-    assert_eq!(r.header("access-control-expose-headers"), Some("turbo-code, turbo-field, grpc-status, grpc-message"));
+    // A page on another origin reads the error metadata, the licences a
+    // refused load names among it (the Load form's accept box, #4527).
+    let exposed = "turbo-code, turbo-field, turbo-licence, grpc-status, grpc-message";
+    assert_eq!(r.header("access-control-expose-headers"), Some(exposed));
     let r = http(&d, "POST", LIVE, &[("Content-Type", UNARY), evil[0]], b"").await;
     assert_eq!(r.status, 403);
     assert_eq!(r.header("access-control-allow-origin"), None);

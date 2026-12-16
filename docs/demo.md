@@ -187,7 +187,9 @@ Before the allowlist, each call passes two checks
   `permission_denied`, and no CORS header is sent. Origins named with
   `--cors-origin` are let in: their calls get
   `access-control-allow-origin` with that origin and may read
-  `turbo-code`, `turbo-field`, `grpc-status` and `grpc-message`, and
+  `turbo-code`, `turbo-field`, `turbo-licence` (the licences a refused
+  load names, which the Load form asks about), `grpc-status` and
+  `grpc-message`, and
   their preflight (`OPTIONS` asking for `POST` or `PUT`) is answered 204
   with `access-control-allow-methods: POST, PUT`. Any other preflight is 403 with no CORS
   headers. Default ports (HTTP 80 and HTTPS 443) are normalized, including
