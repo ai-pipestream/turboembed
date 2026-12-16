@@ -209,8 +209,7 @@ impl Annotator for QueryTimeAnnotator {
                 if turbo_grammar::engine::lexer::in_address(text, starts[k] as usize, ends[k] as usize) {
                     return false;
                 }
-                // A bare English ago stays free text: no neighbour's
-                // window may carry it to the Spanish grammar.
+                // A bare English ago stays free text: no neighbour's window may carry it to the Spanish grammar.
                 if ago_is_english_at(k) {
                     return false;
                 }
