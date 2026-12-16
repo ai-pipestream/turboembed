@@ -197,3 +197,17 @@ fn spanish_halved_libras_keep_mass_disambiguation_and_o_does_not_drop_half() {
     assert_eq!(quantities("5 euros y medio o más"), [("5 euros y medio".into(), 5.5, "EUR".into())]);
     assert_eq!(quantities("5 euros y medio son suficientes"), [("5 euros y medio".into(), 5.5, "EUR".into())]);
 }
+
+#[test]
+fn spanish_money_and_a_half_leaves_a_half_percent() {
+    assert_eq!(quantities("5 euros y medio"), [("5 euros y medio".into(), 5.5, "EUR".into())]);
+    for text in ["5 euros y medio por ciento", "5 euros y medio por cien", "5 euros y medio %"] {
+        assert_eq!(quantities(text), [("5 euros".into(), 5.0, "EUR".into())], "{text}");
+    }
+    // `por cien` before a unit counts that unit, a price per hundred
+    // grams, so the half is the money's.
+    assert_eq!(
+        quantities("5 euros y medio por cien gramos"),
+        [("5 euros y medio".into(), 5.5, "EUR".into()), ("cien gramos".into(), 100.0, "g".into())]
+    );
+}

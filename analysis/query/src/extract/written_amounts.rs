@@ -305,18 +305,47 @@ pub(super) fn half_after_span(src: &str, toks: &[Span], after_end: u32, link: us
 /// Whether the word after the half at word `half` is the half's own
 /// unit: a length of time, a percent word, or a unit word of the language
 /// of the joining word `link`. The `of` and `in` of `2 cups and a half
-/// of flour` and `3 meters and a half in length` are no such words.
+/// of flour` and `3 meters and a half in length` are no such words. A
+/// percent sign is the half's unit too, though it is no word (`and a
+/// half %`, `and a half%`), as it is in the grammar.
 pub(super) fn unit_follows_half(src: &str, toks: &[Span], link: usize, half: usize) -> bool {
+    let rest = &src[toks[half].end as usize..];
+    let sign = rest.find(|c: char| !c.is_whitespace());
+    if sign.is_some_and(|at| rest[at..].starts_with('%') && joins_words(&rest[..at])) {
+        return true;
+    }
     toks.get(half + 1).is_some_and(|next| {
         let word = &src[next.range()];
         is_space(&src[toks[half].end as usize..next.start as usize])
             && (with_lowercase(word, |w| super::refused_shifts::is_unit(w) || is_percent_word(w))
+                || percent_in_two_words(src, toks, link, half + 1)
                 || turbo_grammar::lang::half_opens_unit(&src[toks[link].range()], word))
     })
 }
 
 fn is_percent_word(lower: &str) -> bool {
     matches!(lower, "percent" | "percents" | "percentage" | "percentages" | "procent" | "procenten")
+}
+
+/// A percent in two words from word `first`: `per cent`, `por ciento`,
+/// `por cien`. `por cien` before a unit word counts that unit (`por cien
+/// gramos`, a price per hundred grams) and is no percent, as in the
+/// grammar.
+fn percent_in_two_words(src: &str, toks: &[Span], link: usize, first: usize) -> bool {
+    let word = |k: usize| &src[toks[k].range()];
+    let spaced = |k: usize| k < toks.len() && is_space(&src[toks[k - 1].end as usize..toks[k].start as usize]);
+    if !spaced(first + 1) {
+        return false;
+    }
+    with_lowercase(word(first), |a| {
+        with_lowercase(word(first + 1), |b| match (a, b) {
+            ("per", "cent") | ("por", "ciento") => true,
+            ("por", "cien") => {
+                !(spaced(first + 2) && turbo_grammar::lang::half_opens_unit(word(link), word(first + 2)))
+            }
+            _ => false,
+        })
+    })
 }
 
 /// Drops the quantities with a half after them and no paragraph break

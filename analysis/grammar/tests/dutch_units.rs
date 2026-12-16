@@ -154,3 +154,13 @@ fn dutch_pipeline_preserves_money_rate_denominators_and_unicode_offsets() {
         }
     }
 }
+
+#[test]
+fn dutch_money_and_a_half_leaves_a_half_percent() {
+    assert_eq!(quantities("5 euro en een half"), [("5 euro en een half".into(), 5.5, "EUR".into())]);
+    // The half is the percent's, so no money reading takes it.
+    for text in ["5 euro en een half procent", "5 euro en een half %"] {
+        let got = quantities(text);
+        assert!(!got.is_empty() && got.iter().all(|(span, ..)| !span.contains("half")), "{text}: {got:?}");
+    }
+}
