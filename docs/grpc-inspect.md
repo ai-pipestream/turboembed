@@ -196,6 +196,19 @@ format/media type/extension and raw `content` bytes. Decode text only
 for a textual format. Missing required layers and formatter errors are
 reported, not converted to another output format.
 
+`conllu` writes a row for each unit its columns describe. Without a
+`turbo:words` layer the rows are the tokens. With one they are its words,
+with a range line over a token that holds several, and LEMMA, UPOS, FEATS,
+HEAD and DEPREL come from the layers anchored to the words
+(`turbo:pos<turbo:words>` and so on). When the graph has a words layer but
+only token-anchored layers fill those columns, nothing describes the
+words, so the rows are the tokens the columns describe. When some columns
+are anchored to the words and another only to the tokens, the token
+column is written if every word is one whole token; otherwise the call is
+refused with `TURBO_E_INVALID_ARGUMENT` naming the layer and the first
+token that is not one word. A column is never `_` because its layer sits
+on the other units.
+
 ## Limits and errors
 
 Shared limits are advertised in `CapabilitiesResponse.limits`. Graph

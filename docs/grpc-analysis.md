@@ -2052,7 +2052,9 @@ tagger crate's annotators (partial bundles, morphology, BIO and span
 entities, relations, learned sentences, word splits, coreference) on
 Unicode text read in several windows, every head layer's offsets in all
 three `OffsetMode`s, the named selection refusals, and encoder forwards
-over whole requests.
+over whole requests. `progressive_heads_conllu.rs` formats what
+`annotate-v1` writes from a bundle with a token split head beside its
+tagging heads as CoNLL-U and finds every column filled.
 `server/tests/input_binding.rs` proves the caller's `InputBinding` on
 `AnalyzeStream` answers, progressive receipts and sink items:
 copied as given, absent when not sent, the projection and its receipt
