@@ -21,6 +21,10 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # aws-lc-sys (the rustls provider under tonic, tokio-rustls and ureq)
+  # assembles with NASM on Windows x86_64; a runner without NASM uses the
+  # objects the crate ships.
+  AWS_LC_SYS_PREBUILT_NASM: "1"
   RUSTFLAGS: -D warnings
   # Test builds carry no debug info: linking the test binaries is most of
   # a run, and without it they link in a fraction of the time. Debug
@@ -162,7 +166,7 @@ jobs:
       - name: clippy (server kserve-lite)
         run: cargo clippy -p turbo-kserve --no-default-features --features kserve-lite --all-targets
       # The arm64 machines (aarch64 Linux, Apple silicon) build without
-      # the x86_64 kernels. Checked only: the crates left out reach ring
+      # the x86_64 kernels. Checked only: the crates left out reach aws-lc-sys
       # through ureq or rustls, whose build script needs an aarch64 C
       # compiler the runner does not have. The server is checked without
       # catalog-http, its one way to ureq, as the full build and as the

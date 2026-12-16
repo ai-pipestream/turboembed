@@ -23,9 +23,9 @@ default = ["tls", "s3", "gdrive"]
 # grpcs://: TLS with the public web roots (the webpki roots ureq trusts)
 # or a private CA. Without it the crate builds with no TLS stack, which
 # the arm64 check in CI needs, and a grpcs:// address is refused.
-tls = ["tonic/tls-ring", "tonic/tls-webpki-roots"]
+tls = ["tonic/tls-aws-lc", "tonic/tls-webpki-roots"]
 # s3://: an S3 bucket (AWS, RustFS) holding blobs/sha256/<hex>.
-# Its HTTPS stack also reaches ring, so the arm64 check leaves it out too.
+# Its HTTPS stack also reaches aws-lc-rs, so the arm64 check leaves it out too.
 # The bucket itself is turbo-zoo's S3Bucket, over its HTTPS transport.
 s3 = ["turbo-zoo/http"]
 # gdrive://: a Google Drive folder holding the same layout, over the

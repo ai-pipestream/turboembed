@@ -13,7 +13,7 @@ path = "src/main.rs"
 turbo = { path = "../core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-ureq = "3"
+ureq = "3.6"
 # The part-of-speech tagger `turbo-bench postag` measures (the postag feature).
 turbo-analysis = { path = "../analysis/core", optional = true }
 turbo-analysis-layers = { path = "../analysis/layers", optional = true }
