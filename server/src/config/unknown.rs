@@ -19,6 +19,7 @@ pub(super) const KNOWN_FLAGS: &[&str] = &[
     "--catalog-index",
     "--catalog-prefetch",
     "--catalog-store",
+    "--catalog-user",
     "--config",
     "--http-listen",
     "--listen",
@@ -157,6 +158,7 @@ mod tests {
         for src in [
             include_str!("../config.rs"),
             include_str!("auth.rs"),
+            include_str!("catalog.rs"),
             include_str!("sink.rs"),
             include_str!("release.rs"),
             include_str!("workbench.rs"),

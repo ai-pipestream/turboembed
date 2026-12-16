@@ -85,6 +85,8 @@ fn more_than_a_move_before_a_point_is_before_the_day_it_lands_on() {
     ]);
 }
 
+/// Neither the point nor the moved day is in the window: the moved day
+/// belongs to `no less than`, and the point is not after itself.
 #[test]
 fn less_than_a_move_after_a_point_leaves_the_point_out() {
     use QueryComparisonOp::Range;

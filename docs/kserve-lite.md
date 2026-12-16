@@ -43,8 +43,8 @@ abbreviation layer, a GLiNER span) is refused by that layer's name, as an
 unknown layer is.
 
 A light server does not load GLiNER or relation packages, bind
-vocabularies to a bundle, or serve analysis profiles. A GLiNER or GLiNER2
-package given as a model is refused at start naming the build, as a
+vocabularies to a bundle, or serve analysis profiles. A GLiNER, GLiNER2
+or GLiREL package given as a model is refused at start naming the build, as a
 full-only flag is, where any other directory without a `manifest.json`
 is `TURBO_E_BUNDLE_NOT_FOUND`.
 

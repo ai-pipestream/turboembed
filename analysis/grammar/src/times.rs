@@ -287,6 +287,7 @@ fn exclusive_end(date: DateSpec, end: i64) -> Option<i64> {
         DateSpec::Cal { month: 0, .. } => day()?.plus_years(1)?,
         DateSpec::Cal { .. } => day()?.plus_months(1)?,
         DateSpec::Week { .. } | DateSpec::MonthWeek { .. } => day()?.plus_weeks(1)?,
+        DateSpec::Decade { .. } => day()?.plus_years(10)?,
         DateSpec::Quarter { .. } => day()?.plus_months(3)?,
         DateSpec::Half { .. } => day()?.plus_months(6)?,
         DateSpec::Fortnight { .. } => day()?.plus_weeks(2)?,
@@ -344,7 +345,7 @@ fn push(
             start = Some(0);
         }
         if let (Some((date, edge)), Some(s), Some(e)) = (range_end, start, end) {
-            let exclusive = if edge == Edge::Start { exclusive_end(date, e)? } else { e };
+            let exclusive = if edge == Edge::Start && !alt.whole_end { exclusive_end(date, e)? } else { e };
             end = Some(exclusive);
             duration_ms = (exclusive - s).checked_mul(1_000);
         }

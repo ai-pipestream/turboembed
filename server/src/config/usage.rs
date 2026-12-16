@@ -15,7 +15,7 @@ macro_rules! models {
 /// The model catalog.
 macro_rules! catalog {
     () => {
-        "[--catalog-dir PATH [--catalog-index FILE] [--catalog-store URL | --catalog-data DIR] [--catalog-prefetch permissive] [--zoo]] "
+        "[--catalog-dir PATH [--catalog-index FILE] [--catalog-store URL | --catalog-data DIR] [--catalog-prefetch permissive] [--catalog-user USER] [--zoo]] "
     };
 }
 
@@ -41,7 +41,7 @@ TURBO_KSERVE_BUNDLE_DIR, TURBO_KSERVE_BUNDLE_DEVICE, TURBO_KSERVE_MAX_MESSAGE_BY
 macro_rules! catalog_env {
     () => {
         "TURBO_KSERVE_CATALOG_DIR, TURBO_KSERVE_CATALOG_INDEX, TURBO_KSERVE_CATALOG_STORE, TURBO_KSERVE_CATALOG_DATA, \
-TURBO_KSERVE_CATALOG_PREFETCH, TURBO_KSERVE_ZOO, "
+TURBO_KSERVE_CATALOG_PREFETCH, TURBO_KSERVE_CATALOG_USER, TURBO_KSERVE_ZOO, "
     };
 }
 

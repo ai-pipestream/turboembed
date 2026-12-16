@@ -202,6 +202,20 @@ fn a_spelled_day_31_keeps_its_range_and_opener() {
     ]);
 }
 
+/// A slash (`15/06`) or ISO (`2026-06-15`) date as a range's first day is
+/// one day for the window reach: the range keeps its first day and its
+/// opener in the filter instead of starting on the date's last figure.
+#[test]
+fn slash_or_iso_first_day_keeps_its_range_and_opener() {
+    let whole = |query: &'static str, start: &'static str, end: &'static str| (query, query, "", start, end);
+    assert_spanish_ranges(&[
+        whole("del 15/06 al 31 de julio", "2026-06-15T00:00", "2026-08-01T00:00"),
+        whole("del 15/06 al treinta y uno de julio", "2026-06-15T00:00", "2026-08-01T00:00"),
+        whole("del 15/06 al 3 de julio", "2026-06-15T00:00", "2026-07-04T00:00"),
+        whole("del 2026-06-15 al 31 de julio", "2026-06-15T00:00", "2026-08-01T00:00"),
+    ]);
+}
+
 /// The longer reach for a spelled day 31 takes only a range's own words:
 /// a lone day keeps its one-day reading, and an amount of money or a
 /// word inside a web address stays out of the window.

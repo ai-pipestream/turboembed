@@ -30,5 +30,5 @@ pub(super) fn resolve(point: &Point, length: &Duration, now: DateTime) -> Option
     }
     let timex = Timex::Range(day_timex(s, false), day_timex(e, false), date_duration(s, e, Unit::Day)?);
     let span = Some(Span::Range(Some(Instant::Date(s)), Some(Instant::Date(e))));
-    Some((TimeKind::DateRange, TimeGrain::Day, vec![Moment { timex, span, future: true, first: true }]))
+    Some((TimeKind::DateRange, TimeGrain::Day, vec![moment(timex, span, true, true)]))
 }

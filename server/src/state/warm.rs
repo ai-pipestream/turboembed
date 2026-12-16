@@ -3,9 +3,9 @@
 //! up on its first run (kernels, graphs, workspaces) happens before any
 //! request reaches it, and a model that loads but cannot run is refused
 //! while the old load still serves. A bundle's sessions each run one
-//! row; a GLiNER or GLiNER2 package runs one input as a call does, its
-//! encoder once on each encoder session and its heads over the last
-//! run's states. The passes are not counted in the model's series.
+//! row; a GLiNER, GLiNER2 or GLiREL package runs one input as a call
+//! does, its encoder once on each encoder session and its heads over the
+//! last run's states. The passes are not counted in the model's series.
 
 use std::collections::HashMap;
 
@@ -36,13 +36,16 @@ pub(crate) fn warm(m: &Served) -> Result<(), LoadError> {
     Ok(())
 }
 
-/// A GLiNER or GLiNER2 package's own pass (`Model::warm`,
-/// `Gliner2Relations::warm`), its failure keeping the package's status.
+/// A GLiNER, GLiNER2 or GLiREL package's own pass (`Model::warm`,
+/// `Gliner2Relations::warm`, `GlirelRelations::warm`), its failure
+/// keeping the package's status.
 #[cfg(feature = "full")]
 fn warm_package(m: &Served) -> Result<(), LoadError> {
+    use super::relation_package::RelationPackage;
     let (call, run) = match (m.gliner.get(), m.relations.get()) {
         (Some(model), _) => ("gliner_warm", model.warm()),
-        (None, Some(model)) => ("gliner2_warm", model.warm()),
+        (None, Some(model @ RelationPackage::Gliner2(_))) => ("gliner2_warm", model.warm()),
+        (None, Some(model @ RelationPackage::Glirel(_))) => ("glirel_warm", model.warm()),
         (None, None) => return Ok(()),
     };
     run.map_err(|e| LoadError {
