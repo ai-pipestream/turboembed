@@ -350,3 +350,19 @@ fn money_does_not_steal_half_of_following_percent() {
         StructuredFilterPayload::Quantity { raw, .. } if raw.is_percent && raw.decimal_text == "0.5"
     ));
 }
+
+#[test]
+fn a_half_keeps_the_sign_of_zero() {
+    for language in LANGUAGES {
+        let a = analyzer(language);
+        for (query, decimal) in
+            [("-0 dollars and a half", "-0.5"), ("−0 dollars and a half", "-0.5"), ("0 dollars and a half", "0.5")]
+        {
+            let want = vec![(query.to_owned(), QueryComparisonOp::Eq, Some((decimal.to_owned(), usd())))];
+            assert_eq!(rows(&a, query), (want, String::new()), "{language} {query}");
+        }
+    }
+    let query = "minus zero dollars and a half";
+    let want = vec![(query.to_owned(), QueryComparisonOp::Eq, Some(("-0.5".to_owned(), usd())))];
+    assert_eq!(rows(&analyzer("en"), query), (want, String::new()));
+}
