@@ -133,9 +133,13 @@ pub struct Budget {
     /// The size retrieval works best at; a chunk pays for its distance
     /// from it.
     pub target: u32,
-    /// What a chunk pays, in `Boundaries::UNIT`s, for being a whole target
-    /// away from the target: twice the target's size or empty. The penalty
-    /// grows with the square of the distance.
+    /// What a chunk pays for being a whole target away from the target,
+    /// which is a chunk of twice the target's size or an empty one. It is
+    /// in the units boundary costs are in: `Boundaries::UNIT`, 1000, is a
+    /// plain sentence boundary, so a weight of 1000 prices a whole target
+    /// of distance as one sentence cut. The penalty grows with the square
+    /// of the distance over the target, so one weight means the same at
+    /// every target.
     pub size_weight: u32,
     /// Tokens every chunk carries besides its text: the model's special
     /// tokens and the prompt prefix.

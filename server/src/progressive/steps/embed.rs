@@ -36,7 +36,11 @@ pub(super) fn bad_budget(message: impl Into<String>) -> Failure {
 /// The chunker's budget: what the request asks for, over the defaults of
 /// the embedding model whose tokens it counts. `model` is the most
 /// tokens one window of that model holds and the tokens every row
-/// carries besides its text; none without an embedding model.
+/// carries besides its text; none without an embedding model. The size
+/// weight is twice the target as a plain cost, not in
+/// `Boundaries::UNIT`s: under a target of 500 it prices a whole target
+/// of distance below one sentence boundary, and over it above
+/// (docs/chunker-size-weight.md measures what that does).
 pub(super) fn chunk_budget(model: Option<(u32, u32)>, asked: Option<&ChunkBudget>) -> Result<Budget, Failure> {
     let (window, overhead) = model.unwrap_or((256, 0));
     let (max_tokens, target_tokens) = asked.map_or((0, 0), |b| (b.max_tokens, b.target_tokens));

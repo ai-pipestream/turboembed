@@ -86,7 +86,10 @@ chunks `turbo:chunker` cuts, under listed steps or a profile:
 `max_tokens` is the most tokens of the model's one chunk may hold (0 is
 the model's window) and `target_tokens` the size the chunker aims for
 (0 is half of `max_tokens`). Unset, the chunker's budget is the model's
-own, as before. A `max_tokens` over the model's window, one no larger
+own, as before. The pipeline's size weight, what a chunk pays for being
+a whole target off, is twice the target and is not a field of the
+request; [chunker-size-weight.md](chunker-size-weight.md) says what
+that does to the chunks against the 1,000 other callers pass. A `max_tokens` over the model's window, one no larger
 than the special and prompt tokens every row carries, and a
 `target_tokens` over `max_tokens` are `TURBO_E_INVALID_ARGUMENT` naming
 field 19 before anything runs, and so is a budget on a pipeline whose
