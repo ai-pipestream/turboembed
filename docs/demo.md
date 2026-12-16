@@ -530,8 +530,9 @@ The folder is then read and rendered again for every request, so you
 save a file and reload the page. A lesson that does not render answers
 500 on every page of the manual with each problem as
 `file:line: what is wrong`, the lines `turbo-manual check` prints; fix
-it and reload, with no restart. A folder with no `SUMMARY.md` stops the
-demo, or the server, at startup.
+it and reload, with no restart. A symbolic link under the folder is
+such a problem: the pages show only the folder's own files. A folder
+with no `SUMMARY.md` stops the demo, or the server, at startup.
 
 A lesson page ends with the page's own script, `app.js`, the one the
 tabs run. On a lesson it leaves the tabs alone and brings the lesson's
