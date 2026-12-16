@@ -209,8 +209,14 @@ fn a_dutch_weekday_beside_a_holiday_word_keeps_its_day_across_a_gap() {
             ("witte - donderdag", &[("donderdag", "XXXX-WXX-4")]),
             ("de witte\n\nDonderdag 16 juli", &[("Donderdag 16 juli", "XXXX-07-16")]),
             ("stille - zaterdag", &[("zaterdag", "XXXX-WXX-6")]),
+            ("goede \u{2013} vrijdag", VRIJDAG),
+            ("witte \u{2014} donderdag", &[("donderdag", "XXXX-WXX-4")]),
             // Glued or spaced, the name still stands.
             ("goede-vrijdag", &[]),
+            ("goede\u{2010}vrijdag", &[]),
+            ("goede\u{2013}vrijdag", &[]),
+            ("witte\u{2013}donderdag", &[]),
+            ("stille\u{2014}zaterdag", &[]),
             ("goede vrijdag om 9 uur", &[("goede vrijdag", "XXXX-04-03"), ("9 uur", "T09")]),
             ("witte\ndonderdag", &[("witte\ndonderdag", "XXXX-04-02")]),
         ],
@@ -218,7 +224,7 @@ fn a_dutch_weekday_beside_a_holiday_word_keeps_its_day_across_a_gap() {
 }
 
 /// A Spanish name of several words is one name only when every word of
-/// it stands in the weekday's paragraph.
+/// it stands in the weekday's paragraph or joins across glued dashes.
 #[test]
 fn a_spanish_weekday_keeps_its_day_when_the_name_breaks_off_at_a_paragraph() {
     check(
@@ -227,7 +233,12 @@ fn a_spanish_weekday_keeps_its_day_when_the_name_breaks_off_at_a_paragraph() {
             ("el martes de\n\nCarnaval en R\u{ed}o", &[("martes", "XXXX-WXX-2")]),
             ("el domingo de\n\nRamos Mej\u{ed}a", &[("domingo", "XXXX-WXX-7")]),
             ("martes\n\nde carnaval", &[("martes", "XXXX-WXX-2")]),
-            // In one paragraph the name still stands.
+            ("martes-de - carnaval", &[("martes", "XXXX-WXX-2")]),
+            ("martes - de-carnaval", &[("martes", "XXXX-WXX-2")]),
+            // In one paragraph or glued dashes the name still stands.
+            ("martes-de-carnaval", &[]),
+            ("domingo-de-ramos", &[]),
+            ("mi\u{e9}rcoles\u{2013}de\u{2013}ceniza", &[]),
             ("el pr\u{f3}ximo martes de carnaval", &[("martes de carnaval", "XXXX-02-17")]),
             ("martes de\ncarnaval", &[("martes de\ncarnaval", "XXXX-02-17")]),
         ],

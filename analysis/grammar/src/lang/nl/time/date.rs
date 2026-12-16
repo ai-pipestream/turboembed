@@ -186,12 +186,12 @@ const HOLIDAY_WEEKDAYS: &[(&str, &str)] = &[("goede", "vrijdag"), ("witte", "don
 /// Whether the match starts on the weekday of a holiday's name, as in
 /// `witte donderdag om 9 uur` or `goede-vrijdag`: the weekday inside the
 /// name is no weekday of its own. The two words are one name across a
-/// space inside a paragraph or a hyphen glued on both sides, so `alles
+/// space inside a paragraph or a dash glued on both sides, so `alles
 /// goede - vrijdag zien we elkaar` and a `Donderdag` that opens the next
 /// paragraph keep their day.
 pub(super) fn splits_holiday(ctx: &Ctx<'_>) -> bool {
     let Some(before) = ctx.before() else { return false };
-    let lead = if ctx.is_punct(before, '-') {
+    let lead = if ctx.punct(before).is_some_and(|c| crate::lang::en::holiday_name_dash(c) && ctx.is_punct(before, c)) {
         if !ctx.lexeme(before).glued || !ctx.lexeme(ctx.start).glued {
             return false;
         }
