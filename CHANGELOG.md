@@ -871,6 +871,14 @@ In what a release holds:
 
 ### Changed
 
+- `AnalyzePipeline`'s `turbo:chunker` step prices a chunk's distance from
+  its target with a size weight of 1,000, one sentence boundary, at
+  every target; it was twice the target, which left the target with
+  almost no pull under a 510 token maximum and overweighted it for large
+  windows. Chunk boundaries move for most documents: chunks sit closer
+  to `target_tokens`, and there are more of them under a 510 token
+  maximum (docs/chunker-size-weight.md) (#4490).
+
 - `turbo-bundle import` writes tied weights once: an alias of a
   `pytorch_model.bin` (single or sharded) over the storage of another
   key, such as a masked-LM decoder tied to the word embeddings, is left

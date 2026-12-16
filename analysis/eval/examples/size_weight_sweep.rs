@@ -1,6 +1,7 @@
 //! The pipeline chunker's size weight on Qasper: the chunker's sweep at
 //! budgets the pipeline derives (target half the maximum, two tokens of
-//! overhead), the weight the pipeline passes beside fixed weights, and
+//! overhead), twice the target (the weight the pipeline passed until it
+//! became 1000) beside fixed weights, and
 //! corpus-wide BM25 retrieval over each setting's chunks. Two layouts of
 //! every paper: the reader's plain text, and the same text with each
 //! section name as a Markdown heading. No training, tuning or embedding
@@ -34,7 +35,8 @@ const WEIGHTS: [u32; 7] = [0, 250, 500, 1000, 2000, 4000, 8000];
 const OVERHEAD: u32 = 2;
 const HEADING: &str = "## ";
 
-/// The weight `chunk_budget` in the server's pipeline passes.
+/// The weight `chunk_budget` in the server's pipeline passed when this
+/// was measured; the receipt marks its rows `pipeline`.
 fn pipeline_weight(target: u32) -> u32 {
     target.saturating_mul(2)
 }
