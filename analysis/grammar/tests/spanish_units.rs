@@ -177,6 +177,15 @@ fn spanish_pipeline_preserves_money_rate_denominators_and_unicode_offsets() {
 }
 
 #[test]
+fn spanish_half_led_counts_are_no_hundredths() {
+    assert_eq!(quantities("5 euros y 6"), [("5 euros y 6".into(), 5.06, "EUR".into())]);
+    assert_eq!(quantities("5 euros y seis"), [("5 euros y seis".into(), 5.06, "EUR".into())]);
+    assert_eq!(quantities("5 euros y media docena"), [("5 euros".into(), 5.0, "EUR".into())]);
+    assert_eq!(quantities("5 euros y media docena de huevos"), [("5 euros".into(), 5.0, "EUR".into())]);
+    assert_eq!(quantities("5 euros y medio"), [("5 euros y medio".into(), 5.5, "EUR".into())]);
+}
+
+#[test]
 fn spanish_halved_libras_keep_mass_disambiguation_and_o_does_not_drop_half() {
     assert_eq!(quantities("5 libras y media de harina"), [("5 libras".into(), 5.0, "lb".into())]);
     assert_eq!(quantities("5 libras y media"), [("5 libras".into(), 5.0, "lb".into())]);
