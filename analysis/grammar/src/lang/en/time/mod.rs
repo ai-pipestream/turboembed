@@ -305,8 +305,19 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "dom_the" | "dom_ordinal" | "date_dom" => before == Some("on"),
         // `on 5.12`.
         "md_dot" | "date_md_dot" => before == Some("on"),
-        // `in May`, not `May I`.
-        "monthd_month" => !starts_ambiguous(ctx, MONTH) || before.is_some_and(|b| MONTH_CUES.contains(&b)),
+        // `in May`, not `May I`. A bare lowercase `may` after `through`
+        // or `thru` is the verb before a verb (`the drive thru may be
+        // closed`); it is the month only where the clause ends or a date
+        // word follows (`thru may`, `thru may 5`).
+        "monthd_month" => {
+            if !starts_ambiguous(ctx, MONTH) {
+                true
+            } else if matches!(before, Some("through" | "thru")) && ctx.raw(ctx.start) == "may" {
+                ends_clause(ctx)
+            } else {
+                before.is_some_and(|b| MONTH_CUES.contains(&b))
+            }
+        }
         // `this May`, but not `this may take longer`.
         "monthd_rel" => {
             let ambiguous = ENGLISH_TIMES
