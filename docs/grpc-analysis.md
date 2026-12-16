@@ -324,7 +324,7 @@ such a bundle, refuses with `TURBO_E_BUNDLE_NOT_FOUND` naming the
 `head.*` requirement; with no `req.model`, the pipeline runs on the
 first loaded embed bundle providing every head it needs.
 
-Converted GLiNER and GLiNER2 packages add two request-driven steps outside the
+Converted GLiNER, GLiNER2 and GLiREL packages add two request-driven steps outside the
 bundle-head table. [Load these packages](#load-gliner-packages)
 before requesting either step.
 
@@ -357,7 +357,11 @@ is refused with `TURBO_E_BUNDLE_NOT_FOUND`.
 `relations` carries labels with optional thresholds, symmetry, domain/range
 entity kinds, and sentence scoping. In gRPC, `relations.within_sentence`
 defaults to false, allowing pairs across sentences. Separate model fields
-let one request run GLiNER entities and GLiNER2 relations. `turbo:subwords`
+let one request run GLiNER entities and GLiNER2 or GLiREL relations.
+`turbo:zero-shot-relations` scores the document's default `Entities` layer
+with whichever `TASK_RELATION` package `relation_model` names, writing the
+same `Relations`, `Edges<Entities, Entities>` and `Evidence<Relations>`
+layers for both scorers. `turbo:subwords`
 uses the GLiNER package's own tokenizer when present, including normalized-view
 projection, so smart chunking works without another embedding bundle.
 
@@ -453,8 +457,9 @@ refused by name: `turbo:chunker` without a bundle (it reads
 A document over `turbo:zero-shot-relations`' mention or pair caps fails
 that step with `TURBO_E_CAPACITY`, and the failure message names the
 limit and both counts, never the text. With no candidate pairs, the step
-skips scoring. The GLiNER2 encoder's `max_sequence` counts subwords in the
-full prompt, including the text, labels, and special tokens. When
+skips scoring. The relation encoder's `max_sequence` counts subwords in the
+full prompt, including the text, labels, and special tokens; GLiREL also
+enforces its word limit (`glirel max_len`, reported in `schema.max_words`). When
 `within_sentence` is true and `Sentences` is present, the step retries an
 overflowing prompt only for sentences with candidate pairs. If a sentence
 prompt still exceeds the limit, the step recursively halves its label list.
@@ -772,21 +777,24 @@ request, per loaded bundle:
 | `schema` | The limits an extraction schema may carry, the schema-extract crate's `Limits` (`max_entity_types`, `max_classification_tasks`, `max_labels_per_task`, `max_structures`, `max_fields_per_structure`, `max_text_bytes`, `max_prompt_subwords`, `max_words`); unset until the server loads a bundle whose task reads a schema. |
 | `head_steps` | The `AnalyzeDocumentProgressive` head steps the bundle's heads serve (`turbo-tagger:pos`, `turbo-tagger:morphology`, `turbo-tagger:entities`, `turbo-tagger:dependencies`, `turbo-tagger:lemmas`, `turbo-tagger:spans`, `turbo-tagger:relations`, `turbo-tagger:sentences`, `turbo-tagger:words`, `turbo-tagger:coref`), in that order; empty for a bundle without heads. |
 | `vocabulary` | Optional stored `stopwords` and `glossary` `VocabularyArtifactRef` bindings bound to the bundle at `LoadBundle`. |
-| `execution` | Typed `BundleExecution` (`backend`, `kind`, `device_name`, `ordinal`, `compute_dtype`, `precision`, and `parts` as `ExecutionParts`). Session-backed bundles report runtime and session values. GLiNER and GLiNER2 packages read placement back from the opened encoder session (or CPU fallback when no core bundle is present) and fill `parts` with `encoder`, `recurrent`, and `heads` (`DeviceName`). |
+| `execution` | Typed `BundleExecution` (`backend`, `kind`, `device_name`, `ordinal`, `compute_dtype`, `precision`, and `parts` as `ExecutionParts`). Session-backed bundles report runtime and session values. GLiNER, GLiNER2 and GLiREL packages read placement back from the opened encoder session (or CPU fallback when no core bundle is present) and fill `parts` with `encoder`, `recurrent`, and `heads` (`DeviceName`). |
 | `truncate_limit` | `TASK_EMBED` only: the default token budget of one embedding text row (vectors and vector codes), specials and any prompt prefix included, used when the request names no `max_tokens`. It is the bundle's own length, not the session's: `static_embedding.max_length` for a static model (512 for the potion models, whose `context_limit` is 8192), else `embed.max_seq`. A longer text is cut to it under `TRUNCATE_MODEL`, `TRUNCATE_RIGHT` or `TRUNCATE_LEFT`, and is `TURBO_E_CAPACITY` naming `max_tokens` under `TRUNCATE_NONE`. A request's own `max_tokens` replaces the budget, up to `context_limit`. A row of this budget still over `context_limit`, on a fixed-shape artifact or a server started with a smaller `max_seq`, is `TURBO_E_CAPACITY`, not cut again. Sparse terms, token vectors, and multires vectors use `context_limit` as the default window budget. A value of 0 for `truncate_limit` means the embedding text-row budget does not apply to that task. |
 | `checkpoint_sha256` | `TASK_OPEN_SPAN` only: the SHA-256 of the GLiNER package's encoder `weights_sha256` and `heads_sha256`, joined by `:`, the source weights the load checked. A sealed copy, an alias and another runtime build of one checkpoint share it; a separately tuned head or encoder does not. `open_span.ensemble` counts voters by it. Empty for other tasks. |
 | `sparse_embeddings` | `TASK_EMBED` only: whether the loaded model has the masked-language head that learned sparse terms need. Unset for other tasks. |
 
 `LoadBundle` and `Capabilities` report the same source until the model is
-unloaded. GLiNER and GLiNER2 relation packages use the encoder package's
-`source_repository` and `source_revision` for both the source and the
-`ModelRef` id and revision. For a standard bundle, use `source.commit`
-to identify the upstream checkpoint and `ModelRef.revision` to identify
-the bundle revision.
+unloaded. GLiNER and GLiNER2 packages use the encoder package's
+`source_repository` and `source_revision` for both `source` and `ModelRef` id
+and revision, while GLiREL takes both `source` and `ModelRef` from
+`glirel.json`'s `repository`, `revision` and `sha256`. For a standard bundle, use
+`source.commit` to identify the upstream checkpoint and `ModelRef.revision` to
+identify the bundle revision.
 
-For `TASK_RELATION`, zero in `schema.max_text_bytes` and `schema.max_words`
-means that no separate limit is advertised for either field. Relation
-labels, prompt markers, and input text share the encoder's subword budget.
+For `TASK_RELATION`, GLiREL advertises its word ceiling in `schema.max_words`
+(512 for `jackboyla/glirel-large-v0`); zero in `schema.max_text_bytes` or in
+GLiNER2's `schema.max_words` means that no separate limit is advertised for
+that field. Relation labels, prompt markers, and input text share the
+encoder's subword budget.
 
 The limits are the session's: what a request is actually held to, where a
 server started below the model's limits. `truncate_limit` alone is the
@@ -840,8 +848,12 @@ acceptance file: `user` (field 12) names that user, and a load without
 one, or for a user who has not accepted, refuses with
 `TURBO_E_INVALID_STATE` (`FAILED_PRECONDITION`) naming the terms to read.
 A `LicenseRef-RestrictedPublic` bundle names no host, so any of the user's
-acceptances under that licence counts. A permissive bundle, or one on a
-server without a catalog, needs no user.
+acceptances under that licence counts. A permissive bundle needs no user. An
+accept-first GLiREL package (`CC-BY-NC-SA-4.0`) always checks its declared
+licences (`glirel.json`, `deberta.json` under `encoder/`, and `manifest.json`
+under `encoder-bundle/`), so loading it without `--catalog-dir` or
+without an accepted `user` refuses with `TURBO_E_INVALID_STATE`
+(`FAILED_PRECONDITION`).
 Even with the flag they take a plaintext, unauthenticated gRPC port into
 trust, the same trust every request already carries; put the port behind
 what a deployment uses for that (docs/grpc.md, Starting it).
@@ -927,7 +939,7 @@ answer these two fields.
 ### Load GLiNER packages
 
 Start `turbo-kserve` with `--admin`. Point `bundle` to the converted
-GLiNER or GLiNER2 package directory on the server. For example, with
+GLiNER, GLiNER2 or GLiREL package directory on the server. For example, with
 grpcurl and a local plaintext gRPC listener:
 
 ```sh
@@ -938,8 +950,11 @@ grpcurl -plaintext -import-path server/proto -proto turbo_analysis.proto \
 ```
 
 Use the returned served name as `model` for GLiNER or `relation_model`
-for GLiNER2. GLiREL is available only through the
-[Rust library](glirel-relations.md#on-a-device-library-only).
+for GLiNER2 and GLiREL
+([glirel-relations.md](glirel-relations.md#on-a-device-and-in-the-server)). For
+an accept-first GLiREL package (`CC-BY-NC-SA-4.0`), start the server with
+`--catalog-dir` and pass `user` (field 12) naming a user who accepted that
+licence.
 
 With `device_name` set, leave `device` at zero and `select_device` false.
 To select automatically, set only `select_device = true` among the device
