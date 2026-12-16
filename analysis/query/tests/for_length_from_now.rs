@@ -110,3 +110,42 @@ fn no_two_filters_share_a_word() {
         }
     }
 }
+
+/// A comparison before a length starting `now` stays on the length and
+/// leaves `starting now` as a separate lower bound.
+#[test]
+fn a_comparison_before_a_length_starting_now_stays_on_the_length() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
+    let now = Some(local("2026-07-14T00:00"));
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, surface, op) in [
+            ("less than 2 hours starting now", "less than 2 hours", Lt),
+            ("more than 2 hours starting now", "more than 2 hours", Gt),
+            ("< 2 hours starting now", "< 2 hours", Lt),
+            ("at most 2 hours and 30 minutes starting now", "at most 2 hours and 30 minutes", Lte),
+            ("less than 3 days starting now", "less than 3 days", Lt),
+        ] {
+            let (got, free) = rows(&analyzer, query);
+            let want = vec![(surface.to_owned(), op, None, None), ("starting now".to_owned(), Gte, now, None)];
+            assert_eq!((got, free), (want, String::new()), "{language} {query:?}");
+        }
+    }
+}
+
+/// A sub-second length has no span from `now`.
+#[test]
+fn a_sub_second_length_starting_now_builds_no_range() {
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for query in ["0.5 seconds starting now", "1.5 seconds starting now"] {
+            let (got, _) = rows(&analyzer, query);
+            assert!(got.iter().all(|(_, op, _, _)| *op != QueryComparisonOp::Range), "{language} {query:?}: {got:?}",);
+        }
+        let (got, _) = rows(&analyzer, "for 0.5 seconds from now");
+        assert!(
+            got.iter().all(|(surface, _, _, _)| surface != "for 0.5 seconds from now"),
+            "{language} for 0.5 seconds from now: {got:?}",
+        );
+    }
+}

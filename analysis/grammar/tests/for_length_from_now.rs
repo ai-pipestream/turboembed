@@ -55,3 +55,30 @@ fn a_length_starting_now_reports_the_grain_of_its_finest_unit() {
         );
     }
 }
+
+/// A comparison before a length starting `now` stays on the length, and
+/// a sub-second length builds no span from `now`.
+#[test]
+fn compared_and_sub_second_lengths_build_no_span_from_now() {
+    let english = TimeAnnotator::english();
+    let now = DateTime::parse("2026-07-14T00:00");
+    for (text, length) in [
+        ("less than 2 hours starting now", "less than 2 hours"),
+        ("more than 2 hours starting now", "more than 2 hours"),
+        ("< 2 hours starting now", "2 hours"),
+        ("at most 2 hours and 30 minutes starting now", "2 hours and 30 minutes"),
+        ("less than 3 days starting now", "less than 3 days"),
+    ] {
+        let rows = english.find(text, ViewId::SOURCE, now);
+        let got: Vec<_> = rows.spans.iter().map(|(i, s)| (rows.get(i).kind, &text[s.range()])).collect();
+        assert_eq!(got, [(TimeKind::Duration, length), (TimeKind::DateTimeRange, "starting now")], "{text}: {got:?}",);
+    }
+    for text in ["0.5 seconds starting now", "for 0.5 seconds from now", "1.5 seconds starting now"] {
+        let rows = english.find(text, ViewId::SOURCE, now);
+        let got: Vec<_> = rows.spans.iter().map(|(i, s)| (rows.get(i).kind, &text[s.range()])).collect();
+        assert!(
+            got.iter().all(|(kind, span)| !(*kind == TimeKind::DateTimeRange && span.contains("seconds"))),
+            "{text}: {got:?}",
+        );
+    }
+}
