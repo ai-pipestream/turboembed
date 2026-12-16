@@ -112,6 +112,17 @@ fn a_year_after_a_relative_holiday_names_it() {
             ("la navidad de 2027", "navidad de 2027", "2027-12-25", "2027-12-26"),
         ],
     );
+    check(
+        &["en", "es", "nl"],
+        &[
+            ("la próxima semana santa de 2028", "próxima semana santa de 2028", "2028-04-09", "2028-04-17"),
+            ("próxima semana santa 2028", "próxima semana santa 2028", "2028-04-09", "2028-04-17"),
+            ("proxima semana santa de 2028", "proxima semana santa de 2028", "2028-04-09", "2028-04-17"),
+            ("ultima semana santa de 2028", "ultima semana santa de 2028", "2028-04-09", "2028-04-17"),
+            ("anterior semana santa de 2020", "anterior semana santa de 2020", "2020-04-05", "2020-04-13"),
+            ("siguiente semana santa de 2028", "siguiente semana santa de 2028", "2028-04-09", "2028-04-17"),
+        ],
+    );
 }
 
 #[test]
