@@ -90,6 +90,8 @@ fn periods() {
     assert_eq!(one("next week"), "next week|daterange|2016-W46|");
     assert_eq!(one("in 2016"), "2016|daterange|2016|");
     assert_eq!(one("Q3 2019"), "Q3 2019|daterange|(2019-07-01,2019-10-01,P3M)|");
+    assert_eq!(one("H2 2019"), "H2 2019|daterange|(2019-07-01,2020-01-01,P6M)|");
+    assert_eq!(one("h1-2020"), "h1-2020|daterange|(2020-01-01,2020-07-01,P6M)|");
     assert_eq!(one("in the 1990s"), "1990s|daterange|(1990-01-01,2000-01-01,P10Y)|");
     assert_eq!(one("in the nineteen eighties"), "nineteen eighties|daterange|(1980-01-01,1990-01-01,P10Y)|");
     assert_eq!(one("this summer"), "this summer|daterange|2016-SU|");
@@ -370,7 +372,9 @@ fn hyphenated_cues_add_no_rule_that_opens_on_no_or_later() {
             .map(|r| r.name)
             .collect()
     };
-    assert_eq!(opening("no"), ["moded_no_later_than"]);
+    // Each phrase has one rule for both spellings.
+    assert_eq!(opening("no"), ["moded_no_less_after", "moded_no_later_than"]);
+    assert_eq!(opening("not"), ["moded_not_less_after"]);
     assert_eq!(opening("later"), ["moded_later_than", "moded_later_in", "moded_later", "moded_later_in_the"]);
 }
 

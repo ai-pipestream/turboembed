@@ -1,4 +1,8 @@
 use super::*;
+use crate::lang::es::{
+    self,
+    time::{PART, SPANISH_TIMES},
+};
 
 /// A relative word made up by a phrase: `que viene` is `next`.
 pub(super) const NEXT: Value = Value::Term { value: 1, flags: rel::NEXT };
@@ -16,6 +20,40 @@ pub(super) fn b_next_business_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit_date(c, DateSpec::NextBusinessDay)
 }
 
+/// Only a day word, a part of the day or a number keeps the reference
+/// day after `de` or `del`. A holiday or calendar name has its own date.
+fn day_continuation(c: &Ctx<'_>, mut i: usize) -> bool {
+    if !c.joins_previous(i) {
+        return false;
+    }
+    if matches!(c.word(i), "el" | "la" | "los" | "las" | "un" | "una" | "unos" | "unas") {
+        i += 1;
+        if !c.joins_previous(i) {
+            return false;
+        }
+    }
+    c.lexeme(i).kind == Kind::Numeral
+        || SPANISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| {
+            matches!(e.dim, DAYWORD | PART | es::DOZEN | es::FRAC_WORD | es::VULGAR)
+                || matches!(e.dim, es::UNIT | es::TEEN | es::TENS | es::HUNDREDS | es::SCALE)
+                || matches!(e.dim, es::ORD_WORD | es::ORD_TENS | es::ORD_HUND | es::ORD_SCALE)
+        })
+}
+
+pub(super) fn b_the_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if term(v.last()?) != (words::unit(words::DAY, 1), 0) {
+        return None;
+    }
+    if let Some(a) = c.after()
+        && matches!(c.word(a), "de" | "del")
+        && c.joins_previous(a)
+        && !day_continuation(c, a + 1)
+    {
+        return None;
+    }
+    en::day_rel(c, 0)
+}
+
 /// An abbreviation with its period: `sept.`, `sáb.`.
 pub(super) fn b_abbr_dot(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     (term(&v[0]).1 & ABBR != 0).then_some(v[0])
@@ -28,6 +66,20 @@ pub(super) fn b_dm(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     en::b_md_slash(&[v[1], v[0]], c)
+}
+
+/// With an explicit `de`, keep the whole date even when the calendar
+/// cannot resolve it. Otherwise `31 de abril de 2026` becomes April 2026.
+/// MDAY already bounds the day to 1..=31. Keep the spelled-day restriction
+/// for ambiguous abbreviations such as `mar`.
+pub(super) fn b_day_de_month(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let (month, flags) = term(&v[2]);
+    if flags & crate::lang::es::time::AMBIG != 0 && term(&v[0]).1 & crate::lang::en::time::SPELLED != 0 {
+        return None;
+    }
+    let month = u8::try_from(month).ok()?;
+    let day = u8::try_from(term(&v[0]).0).ok()?;
+    emit_date(c, DateSpec::Cal { year: YearRef::Any, month, day, weekday: 0 })
 }
 
 /// `9 de 8 de 1971`, `17 del 11`: a month in digits after `de`.

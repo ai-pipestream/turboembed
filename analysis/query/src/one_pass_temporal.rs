@@ -1,22 +1,32 @@
 //! Temporal comparison, determiner widening, and negation enrichment for
 //! [`crate::OnePassQueryAnalyzer`].
 
+mod bounds;
+
+use bounds::{BoundaryKind, anchors_nothing, apply_boundary};
+pub(crate) use bounds::{existing_temporal_op, is_unanchored, recovered_day};
 use turbo_analysis::Span;
 use turbo_analysis_layers::{Date, Relation, TimeKind};
 
 use crate::lang_model::{is_despues, is_negatable_relation, joined_negation, with_lowercase};
 use crate::model::TemporalFilter;
-use crate::one_pass_filters::{prev_tokens, widen_numeric_cue};
+use crate::one_pass_filters::{
+    CUE_SEPARATORS, prev_tokens, same_line_gap_char, same_line_whitespace_gap, widen_numeric_cue,
+};
 use crate::one_pass_types::QueryComparisonOp;
+pub(crate) use crate::temporal_negation::negate_temporal;
 
 /// Resolves relational comparison cues (optionally across a determiner) and
 /// leading `no`/`not` negations around a temporal filter.
+///
+/// Returns `None` for an unresolved calendar value or a comparison
+/// without an operand, leaving the mention in free text.
 pub(crate) fn enrich_temporal(
     src: &str,
     toks: &[Span],
     val_span: Span,
     t: TemporalFilter,
-) -> (Span, Span, QueryComparisonOp, TemporalFilter) {
+) -> Option<(Span, Span, QueryComparisonOp, TemporalFilter)> {
     let mut value_span = val_span;
     if t.kind == TimeKind::Duration && matches!(t.modifier.relation, Relation::More | Relation::Less) {
         let first = toks.partition_point(|token| token.end <= val_span.start);
@@ -25,23 +35,27 @@ pub(crate) fn enrich_temporal(
             value_span.start = value_start.start;
         }
     }
-    let already_bounded = t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some();
-    let (span, op, mut t) = relate_temporal(src, toks, val_span, t);
+    let already_bounded = t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some()
+        || existing_temporal_op(&t) == Some(QueryComparisonOp::Range);
+    let (span, op, mut t) = relate_temporal(src, toks, val_span, t)?;
     if already_bounded {
         // The query profile already folded a leading negation cue into the
         // mention; the value span starts after it, as for an unnegated bound.
+        // A negated head of the cue table (`not over`, `no more`) is one
+        // head on its own, so the whole mention is tried first.
+        let whole = value_span;
         value_span.start = after_negation_cue(src, value_span);
-        if let Some(inner) = shifted_threshold(src, toks, value_span) {
+        if let Some(inner) = shifted_threshold(src, toks, whole).or_else(|| shifted_threshold(src, toks, value_span)) {
             value_span = inner;
             t.origin = turbo_analysis_layers::Origin::Relative;
         }
-        return (span, value_span, op, t);
+        return Some((span, value_span, op, t));
     }
     let (span, op, t) = negate_temporal(src, toks, span, op, t);
-    (span, value_span, op, t)
+    Some((span, value_span, op, t))
 }
 
-/// Strip the anchor and two-word comparison from a resolved shift.
+/// Strip the anchor and the comparator head from a resolved shift.
 /// Only bounded shifts reach here, so bare durations retain their own spans.
 fn shifted_threshold(src: &str, toks: &[Span], span: Span) -> Option<Span> {
     let first = toks.partition_point(|t| t.end <= span.start);
@@ -49,7 +63,7 @@ fn shifted_threshold(src: &str, toks: &[Span], span: Span) -> Option<Span> {
     let words = toks.get(first..end)?;
     let word = |token: &Span| &src[token.range()];
     let (comparison, tail) = match words {
-        [head, rest @ ..] if with_lowercase(word(head), |w| matches!(w, "in" | "en" | "hace")) => (rest, 0),
+        [head, rest @ ..] if with_lowercase(word(head), crate::move_head::is_move_word) => (rest, 0),
         [.., last] => (
             words,
             with_lowercase(word(last), |w| match w {
@@ -62,14 +76,39 @@ fn shifted_threshold(src: &str, toks: &[Span], span: Span) -> Option<Span> {
         ),
         _ => return None,
     };
-    let [cue, link, value @ ..] = comparison else { return None };
-    if !with_lowercase(word(cue), |w| matches!(w, "more" | "less" | "más" | "mas" | "menos"))
-        || !with_lowercase(word(link), |w| matches!(w, "than" | "de"))
-    {
-        return None;
-    }
+    // The head is a cue from the shared table (`at most`, `over`, `al
+    // menos`), longest first, or the `more than` and `más de` link the
+    // duration rules read, also negated (`no más de`).
+    let lower: Vec<String> = comparison.iter().take(3).map(|t| word(t).to_lowercase()).collect();
+    let heads: Vec<&str> = lower.iter().map(String::as_str).collect();
+    let taken = (1..=heads.len())
+        .rev()
+        .find(|&k| matches!(turbo_grammar::time::comparison_cue(&heads[..k]), Some((n, _)) if n == k))
+        .or_else(|| {
+            let negated = usize::from(matches!(heads.first().copied(), Some("no" | "not")));
+            matches!(&heads[negated..], [cue, link, ..]
+                if (matches!(*cue, "more" | "less" | "menos") || crate::move_head::is_mas(cue)) && matches!(*link, "than" | "de"))
+            .then_some(negated + 2)
+        })?;
+    let value = &comparison[taken..];
     let inner = value.get(..value.len().checked_sub(tail)?)?;
     Some(Span::new(inner.first()?.start, inner.last()?.end))
+}
+
+/// These heads take a leading `no` or `not` as part of the distance comparison.
+/// A named anchor retains the complete comparison as its value.
+pub(crate) fn distance_head(cue: &str, head: &str, than: bool) -> bool {
+    with_lowercase(head, |w| {
+        if than {
+            // `less` and `menos` join `fewer` and `lower`: the grammar
+            // reads `no less than` and `no menos de` before a moved
+            // point as one head, as it does `no fewer than`. `more`
+            // keeps a negated head after the move word whole
+            // (`in no more than 3 days`).
+            return matches!(w, "fewer" | "lower" | "less" | "more" | "menos");
+        }
+        with_lowercase(cue, |neg| crate::one_pass_filters::words_form_cue(&[neg, w]))
+    })
 }
 
 /// Where a mention starts once a leading `no` or `not` cue, joined to it as
@@ -79,6 +118,13 @@ fn after_negation_cue(src: &str, span: Span) -> u32 {
     let cue_len = text.find(|c: char| !c.is_alphabetic()).unwrap_or(text.len());
     let (cue, rest) = text.split_at(cue_len);
     if !(cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not")) {
+        return span.start;
+    }
+    let mut words = rest.split_whitespace();
+    if words
+        .next()
+        .is_some_and(|head| distance_head(cue, head, words.next().is_some_and(|w| w.eq_ignore_ascii_case("than"))))
+    {
         return span.start;
     }
     // UAX #29 keeps a WORD JOINER or BOM right after the cue in its token.
@@ -103,7 +149,7 @@ fn after_negation_cue(src: &str, span: Span) -> u32 {
 /// A hyphen attaches `no` or `not` only to a leading relation word, a
 /// date relation (`not-before`) or a duration one (`no-more than`).
 /// A date or time can also start a phrase with a trailing relation.
-fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
+pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
     // UAX #29 keeps a WORD JOINER or BOM right after the cue in its token.
     let cue = cue.trim_end_matches(['\u{2060}', '\u{feff}']);
     if !(cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not")) {
@@ -117,86 +163,7 @@ fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
             .unwrap_or_default();
         return is_negatable_relation(word);
     }
-    gap.chars().all(|c| c.is_whitespace() || matches!(c, '\u{200b}' | '\u{2060}' | '\u{feff}'))
-}
-
-/// An adjacent `no` or `not` keeps the threshold of a one-sided comparison
-/// and reverses direction and inclusivity. For example, `not before 3pm`
-/// includes 3pm and later times, and `not over 2 weeks` includes two weeks
-/// and shorter durations.
-pub(crate) fn negate_temporal(
-    src: &str,
-    toks: &[Span],
-    span: Span,
-    op: QueryComparisonOp,
-    mut t: TemporalFilter,
-) -> (Span, QueryComparisonOp, TemporalFilter) {
-    let flipped = match op {
-        QueryComparisonOp::Lt => QueryComparisonOp::Gte,
-        QueryComparisonOp::Lte => QueryComparisonOp::Gt,
-        QueryComparisonOp::Gt => QueryComparisonOp::Lte,
-        QueryComparisonOp::Gte => QueryComparisonOp::Lt,
-        _ => return (span, op, t),
-    };
-    let one_sided = (t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some())
-        || (t.kind == TimeKind::Duration && t.duration_ms.is_some());
-    // A joined relation starts inside the same token as its negation.
-    let idx = toks.partition_point(|token| token.end <= span.start);
-    let joined = toks.get(idx).filter(|token| token.start < span.start).and_then(|token| {
-        let offset = joined_negation(&src[token.range()])?;
-        (token.start as usize + offset == span.start as usize).then_some(Span::new(token.start, span.start))
-    });
-    let preceding = joined.or_else(|| toks[..idx].last().copied());
-    match preceding {
-        Some(sp)
-            if one_sided
-                && !turbo_grammar::engine::lexer::in_address(src, sp.start as usize, sp.end as usize)
-                && joins_temporal_negation(
-                    &src[sp.range()],
-                    &src[sp.end as usize..span.start as usize],
-                    &src[span.range()],
-                ) =>
-        {
-            std::mem::swap(&mut t.start_epoch_seconds, &mut t.end_epoch_seconds);
-            if matches!(t.modifier.relation, Relation::Before | Relation::Since | Relation::After | Relation::Until) {
-                t.modifier.relation = match flipped {
-                    QueryComparisonOp::Lt => Relation::Before,
-                    QueryComparisonOp::Lte => Relation::Until,
-                    QueryComparisonOp::Gt => Relation::After,
-                    _ => Relation::Since,
-                };
-            } else if t.kind == TimeKind::Duration && matches!(t.modifier.relation, Relation::More | Relation::Less) {
-                t.modifier.relation = Relation::None;
-            }
-            t.start_inclusive = flipped != QueryComparisonOp::Gt;
-            t.end_inclusive = flipped == QueryComparisonOp::Lte;
-            (Span::new(sp.start, span.end), flipped, t)
-        }
-        _ => (span, op, t),
-    }
-}
-
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum BoundaryKind {
-    Before,
-    Until,
-    Since,
-    After,
-}
-
-pub(crate) fn existing_temporal_op(t: &TemporalFilter) -> Option<QueryComparisonOp> {
-    match (t.start_epoch_seconds, t.end_epoch_seconds, t.modifier.relation) {
-        (_, _, Relation::After) if t.start_inclusive => Some(QueryComparisonOp::Gte),
-        (_, _, Relation::After | Relation::More) => Some(QueryComparisonOp::Gt),
-        (_, _, Relation::Since) => Some(QueryComparisonOp::Gte),
-        (_, _, Relation::Before | Relation::Less) => Some(QueryComparisonOp::Lt),
-        (_, _, Relation::Until) if t.end_inclusive => Some(QueryComparisonOp::Lte),
-        (_, _, Relation::Until) => Some(QueryComparisonOp::Lt),
-        (Some(_), Some(_), Relation::Approx) => Some(QueryComparisonOp::Range),
-        (_, _, Relation::Approx) => Some(QueryComparisonOp::Eq),
-        (None, Some(_), _) => Some(QueryComparisonOp::Lt),
-        _ => None,
-    }
+    gap.chars().all(|c| same_line_gap_char(c) || CUE_SEPARATORS.contains(&c))
 }
 
 /// `or more` includes the stated duration. In `or more than 5 days`
@@ -204,12 +171,8 @@ pub(crate) fn existing_temporal_op(t: &TemporalFilter) -> Option<QueryComparison
 fn duration_suffix(src: &str, toks: &[Span], span: Span) -> Option<(Span, QueryComparisonOp)> {
     let next = toks.partition_point(|t| t.end <= span.end);
     let [link, cue, rest @ ..] = &toks[next..] else { return None };
-    let adjacent = |a: Span, b: Span| {
-        a.end < b.start
-            && src[a.end as usize..b.start as usize]
-                .chars()
-                .all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
-    };
+    let adjacent =
+        |a: Span, b: Span| a.end < b.start && same_line_whitespace_gap(&src[a.end as usize..b.start as usize]);
     if turbo_grammar::engine::lexer::in_address(src, link.start as usize, link.end as usize)
         || turbo_grammar::engine::lexer::in_address(src, cue.start as usize, cue.end as usize)
         || !adjacent(span, *link)
@@ -230,33 +193,72 @@ fn duration_suffix(src: &str, toks: &[Span], span: Span) -> Option<(Span, QueryC
     Some((Span::new(span.start, cue.end), op))
 }
 
+/// The comparative heads the duration rules accept before a length, as
+/// (head word, connector) pairs, the one list the connector paths, the
+/// window's joined admission, and the grammar guard read.
+pub(crate) const MORE_HEADS: &[(&str, &str)] =
+    &[("more", "than"), ("longer", "than"), ("m\u{e1}s", "de"), ("mas", "de")];
+pub(crate) const LESS_HEADS: &[(&str, &str)] = &[("less", "than"), ("shorter", "than"), ("menos", "de")];
+pub(crate) const LATER_THAN: &[(&str, &str)] = &[("later", "than")];
+pub(crate) const EARLIER_THAN: &[(&str, &str)] = &[("earlier", "than")];
+
+/// The (relation, op) a comparative head and its connector name.
+pub(crate) fn duration_head_relation(cue: &str, connector: &str) -> Option<(Relation, QueryComparisonOp)> {
+    let pair = (cue, connector);
+    if MORE_HEADS.contains(&pair) || LATER_THAN.contains(&pair) {
+        Some((Relation::More, QueryComparisonOp::Gt))
+    } else if LESS_HEADS.contains(&pair) || EARLIER_THAN.contains(&pair) {
+        Some((Relation::Less, QueryComparisonOp::Lt))
+    } else {
+        None
+    }
+}
+
 fn relate_temporal(
     src: &str,
     toks: &[Span],
     val_span: Span,
     mut t: TemporalFilter,
-) -> (Span, QueryComparisonOp, TemporalFilter) {
+) -> Option<(Span, QueryComparisonOp, TemporalFilter)> {
+    if is_unanchored(&t) {
+        return None;
+    }
     if let Some(op) = existing_temporal_op(&t) {
-        return (val_span, op, t);
+        return Some((val_span, op, t));
     }
     if t.kind == TimeKind::Duration && t.duration_ms.is_some() {
         // Resolve these cues after date parsing so a duration can still compose with `ago`.
-        if let (Some((_, connector)), Some((cue_span, cue)), _) = prev_tokens(src, toks, val_span.start) {
+        let prev = prev_tokens(src, toks, val_span.start);
+        if let (Some((_, connector)), Some((cue_span, cue)), _) = prev {
             let offset = joined_negation(cue).unwrap_or(0);
-            let relation = with_lowercase(&cue[offset..], |cue| {
-                with_lowercase(connector, |connector| match (cue, connector) {
-                    ("more" | "longer", "than") | ("más" | "mas", "de") => {
-                        Some((Relation::More, QueryComparisonOp::Gt))
-                    }
-                    ("less" | "shorter", "than") | ("menos", "de") => Some((Relation::Less, QueryComparisonOp::Lt)),
-                    _ => None,
-                })
-            });
+            let relation =
+                with_lowercase(&cue[offset..], |cue| with_lowercase(connector, |c| duration_head_relation(cue, c)));
             if let Some((relation, op)) = relation {
                 t.modifier.relation = relation;
                 t.start_inclusive = op != QueryComparisonOp::Gt;
-                return (Span::new(cue_span.start + offset as u32, val_span.end), op, t);
+                return Some((Span::new(cue_span.start + offset as u32, val_span.end), op, t));
             }
+        }
+        // A head joined into one token (`longer<U+2060>than 3 days`,
+        // `much<U+2060>longer<U+2060>than 3 days`) or glued to its value
+        // (`longer<U+2060>than<U+2060>3 days`) carries its connector
+        // inside; both checks run whenever the spaced pair did not
+        // match; negation and whole-token cues decline in the helper.
+        let neg = prev.1.map(|(_, word)| word);
+        if let (Some((sp, word)), _, _) = prev {
+            let parts: Vec<(u32, &str)> = crate::one_pass_filters::cue_parts(word)
+                .into_iter()
+                .map(|(at, part)| (sp.start + at as u32, part))
+                .rev()
+                .collect();
+            if let Some((span, op)) = crate::one_pass_filters::joined_duration_head(&parts, val_span, &mut t, neg) {
+                return Some((span, op, t));
+            }
+        }
+        if let Some((span, op)) =
+            crate::one_pass_filters::joined_duration_head_at_value(src, toks, val_span, &mut t, neg)
+        {
+            return Some((span, op, t));
         }
         let (span, op) = widen_numeric_cue(src, toks, val_span);
         if op != QueryComparisonOp::Eq {
@@ -273,27 +275,33 @@ fn relate_temporal(
             }
             t.start_inclusive = op != QueryComparisonOp::Gt;
             t.end_inclusive = op == QueryComparisonOp::Lte;
-            return (span, op, t);
+            return Some((span, op, t));
         }
         if let Some((span, op)) = duration_suffix(src, toks, val_span) {
             t.end_inclusive = op == QueryComparisonOp::Lte;
-            return (span, op, t);
+            return Some((span, op, t));
         }
     }
     // A directional word or sign, also across a determiner (`<= the 1990s`),
-    // makes a one-sided bound.
+    // makes a one-sided bound; an operand that anchors nothing stands down.
     if let Some((cue_start, kind)) = find_directional_cue(src, toks, val_span, t.kind) {
         if t.kind == TimeKind::Duration && t.duration_ms.is_none() {
-            return (val_span, QueryComparisonOp::Eq, t);
+            return Some((val_span, QueryComparisonOp::Eq, t));
+        }
+        if anchors_nothing(&t) {
+            return None;
         }
         let op = apply_boundary(&mut t, kind);
-        return (Span::new(cue_start, val_span.end), op, t);
+        return Some((Span::new(cue_start, val_span.end), op, t));
     }
     if t.kind != TimeKind::Duration
         && let Some((cue_end, kind)) = find_directional_suffix(src, toks, val_span, t.kind)
     {
+        if anchors_nothing(&t) {
+            return None;
+        }
         let op = apply_boundary(&mut t, kind);
-        return (Span::new(val_span.start, cue_end), op, t);
+        return Some((Span::new(val_span.start, cue_end), op, t));
     }
     let mut span = val_span;
     if let (Some((sp1, w1)), _, _) = prev_tokens(src, toks, val_span.start)
@@ -313,7 +321,7 @@ fn relate_temporal(
     } else {
         QueryComparisonOp::Eq
     };
-    (span, cmp, t)
+    Some((span, cmp, t))
 }
 
 fn find_directional_cue(src: &str, toks: &[Span], val: Span, value: TimeKind) -> Option<(u32, BoundaryKind)> {
@@ -413,19 +421,18 @@ fn match_directional_cue(src: &str, prefix: &[Span], anchor: u32, val_end: u32) 
         }
         let two = match (w2.as_str(), w1.as_str()) {
             ("prior", "to")
-            | ("earlier", "than")
             | ("antes", "de")
             | ("antes", "del")
             | ("anterior", "a")
             | ("anterior", "al")
             | ("anterior", "de")
             | ("anterior", "del") => Some(BoundaryKind::Before),
-            ("later", "than")
-            | ("posterior", "a")
-            | ("posterior", "al")
-            | ("posterior", "de")
-            | ("posterior", "del") => Some(BoundaryKind::After),
+            ("posterior", "a") | ("posterior", "al") | ("posterior", "de") | ("posterior", "del") => {
+                Some(BoundaryKind::After)
+            }
             (cue, "de" | "del") if is_despues(cue) => Some(BoundaryKind::After),
+            pair if EARLIER_THAN.contains(&pair) => Some(BoundaryKind::Before),
+            pair if LATER_THAN.contains(&pair) => Some(BoundaryKind::After),
             _ => None,
         };
         if let Some(kind) = two {
@@ -446,12 +453,8 @@ fn match_directional_cue(src: &str, prefix: &[Span], anchor: u32, val_end: u32) 
 fn find_directional_suffix(src: &str, toks: &[Span], val_span: Span, time: TimeKind) -> Option<(u32, BoundaryKind)> {
     let next = toks.partition_point(|t| t.end <= val_span.end);
     let [link, w1, tail @ ..] = &toks[next..] else { return None };
-    let same_line = |a: Span, b: Span| {
-        a.end < b.start
-            && src[a.end as usize..b.start as usize]
-                .chars()
-                .all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
-    };
+    let same_line =
+        |a: Span, b: Span| a.end < b.start && same_line_whitespace_gap(&src[a.end as usize..b.start as usize]);
     if turbo_grammar::engine::lexer::in_address(src, link.start as usize, link.end as usize)
         || turbo_grammar::engine::lexer::in_address(src, w1.start as usize, w1.end as usize)
         || !same_line(val_span, *link)
@@ -474,7 +477,7 @@ fn find_directional_suffix(src: &str, toks: &[Span], val_span: Span, time: TimeK
         && !turbo_grammar::engine::lexer::in_address(src, w2.start as usize, w2.end as usize)
         && same_line(*w1, w2)
         && with_lowercase(&src[link.range()], |l| matches!(l, "o" | "y"))
-        && with_lowercase(&src[w1.range()], |w| matches!(w, "más" | "mas" | "ma\u{0301}s"))
+        && with_lowercase(&src[w1.range()], crate::move_head::is_mas)
         && with_lowercase(&src[w2.range()], |w| w == "tarde")
         && clause_end(w2.end, tail.get(1).copied(), false)
     {
@@ -496,67 +499,6 @@ fn find_directional_suffix(src: &str, toks: &[Span], val_span: Span, time: TimeK
 
 fn idx_checked(len: usize, back: usize) -> Option<usize> {
     len.checked_sub(back)
-}
-
-fn apply_boundary(t: &mut TemporalFilter, kind: BoundaryKind) -> QueryComparisonOp {
-    // A duration compares a length. Only a calendar or clock bound
-    // can discard the length and retain an endpoint.
-    if t.kind == TimeKind::Duration {
-        let (relation, op) = match kind {
-            BoundaryKind::Until => (Relation::Until, QueryComparisonOp::Lte),
-            BoundaryKind::Since => (Relation::Since, QueryComparisonOp::Gte),
-            BoundaryKind::After => (Relation::More, QueryComparisonOp::Gt),
-            BoundaryKind::Before => (Relation::Less, QueryComparisonOp::Lt),
-        };
-        t.modifier.relation = relation;
-        t.start_inclusive = op != QueryComparisonOp::Gt;
-        t.end_inclusive = op == QueryComparisonOp::Lte;
-        return op;
-    }
-    t.duration_ms = None;
-    t.end_inclusive = false;
-    let instant = matches!(t.kind, TimeKind::Time | TimeKind::DateTime);
-    match kind {
-        BoundaryKind::Before => {
-            t.end_epoch_seconds = t.start_epoch_seconds.or(t.end_epoch_seconds);
-            t.start_epoch_seconds = None;
-            t.modifier.relation = Relation::Before;
-            t.start_inclusive = true;
-            QueryComparisonOp::Lt
-        }
-        BoundaryKind::Until => {
-            t.end_epoch_seconds = if instant {
-                t.start_epoch_seconds.or(t.end_epoch_seconds)
-            } else {
-                t.end_epoch_seconds.or(t.start_epoch_seconds)
-            };
-            t.start_epoch_seconds = None;
-            t.start_inclusive = true;
-            t.modifier.relation = Relation::Until;
-            // A period's end is its first excluded instant. A duration has
-            // no period end to leave out: `<= 2 hours` takes 2 hours in.
-            t.end_inclusive = instant || t.kind == TimeKind::Duration;
-            if t.end_inclusive { QueryComparisonOp::Lte } else { QueryComparisonOp::Lt }
-        }
-        BoundaryKind::Since => {
-            t.start_epoch_seconds = t.start_epoch_seconds.or(t.end_epoch_seconds);
-            t.end_epoch_seconds = None;
-            t.modifier.relation = Relation::Since;
-            t.start_inclusive = true;
-            QueryComparisonOp::Gte
-        }
-        BoundaryKind::After => {
-            t.start_inclusive = !instant && t.end_epoch_seconds.is_some();
-            if t.start_inclusive {
-                t.start_epoch_seconds = t.end_epoch_seconds;
-            } else {
-                t.start_epoch_seconds = t.start_epoch_seconds.or(t.end_epoch_seconds);
-            }
-            t.end_epoch_seconds = None;
-            t.modifier.relation = Relation::After;
-            if t.start_inclusive { QueryComparisonOp::Gte } else { QueryComparisonOp::Gt }
-        }
-    }
 }
 
 #[cfg(test)]

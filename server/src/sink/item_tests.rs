@@ -19,8 +19,11 @@ const EMAIL: &str = "alice.planted@example.com";
 const REWRITTEN: Disclosure = Disclosure { rewritten_text: true, full_text: false, detail: false };
 /// Both projections on the masked view.
 const ON_MASKED: Option<SinkTyped> = Some(SinkTyped { view: 1, offsets: OffsetMode::Utf8 });
-const SEARCH_ON_MASKED: Option<SinkSearch> =
-    Some(SinkSearch { on: SinkTyped { view: 1, offsets: OffsetMode::Utf8 }, measure_quality: false });
+const SEARCH_ON_MASKED: SinkSearch = SinkSearch {
+    on: SinkTyped { view: 1, offsets: OffsetMode::Utf8 },
+    measure_quality: false,
+    quality_language: String::new(),
+};
 
 /// A document that is only the address, with its findings and masked view.
 fn masked() -> Document {
@@ -40,8 +43,8 @@ fn graph_bytes(doc: &Document) -> Vec<u8> {
 /// The item made from the document, and the one made from its graph bytes.
 fn items(doc: &Document, disclosure: &Disclosure) -> [(&'static str, DocumentSinkItem); 2] {
     let exported = export_document_response(doc, &Disclosure::FULL).unwrap();
-    let from_doc = exported_item("d", exported, doc, ON_MASKED, SEARCH_ON_MASKED, disclosure, None).unwrap();
-    let from_graph = graph_item("d", graph_bytes(doc), ON_MASKED, SEARCH_ON_MASKED, disclosure, None).unwrap();
+    let from_doc = exported_item("d", exported, doc, ON_MASKED, Some(&SEARCH_ON_MASKED), disclosure, None).unwrap();
+    let from_graph = graph_item("d", graph_bytes(doc), ON_MASKED, Some(&SEARCH_ON_MASKED), disclosure, None).unwrap();
     [("from the document", from_doc), ("from graph bytes", from_graph)]
 }
 
@@ -96,7 +99,7 @@ fn both_ways_of_making_an_item_measure_as_a_call_that_asks_does() {
     };
 
     let doc = masked();
-    let search = SinkSearch { measure_quality: true, ..SEARCH_ON_MASKED.unwrap() };
+    let search = SinkSearch { measure_quality: true, ..SEARCH_ON_MASKED };
     for disclosure in [REWRITTEN, Disclosure::FULL] {
         let ask = SearchProjectionAsk {
             target_view: ViewId(1),
@@ -105,6 +108,7 @@ fn both_ways_of_making_an_item_measure_as_a_call_that_asks_does() {
             analyzer_config_digest: &[],
             disclosure: &disclosure,
             measure_quality: true,
+            quality_language: "",
         };
         let direct = document_to_search_projection_asked("d", &doc, &ask).unwrap();
         let handled = project_search_document(&ProjectSearchDocumentRequest {
@@ -117,8 +121,8 @@ fn both_ways_of_making_an_item_measure_as_a_call_that_asks_does() {
         })
         .unwrap();
         let exported = export_document_response(&doc, &Disclosure::FULL).unwrap();
-        let from_doc = exported_item("d", exported, &doc, None, Some(search), &disclosure, None).unwrap();
-        let from_graph = graph_item("d", graph_bytes(&doc), None, Some(search), &disclosure, None).unwrap();
+        let from_doc = exported_item("d", exported, &doc, None, Some(&search), &disclosure, None).unwrap();
+        let from_graph = graph_item("d", graph_bytes(&doc), None, Some(&search), &disclosure, None).unwrap();
         for (path, item, call) in [("from the document", from_doc, direct), ("from graph bytes", from_graph, handled)] {
             assert_eq!(item.search_projection.as_ref(), Some(&call), "{path}, {disclosure:?}");
             let noise = |view: u32| {

@@ -2,6 +2,9 @@
 //! owned by a Rust value that releases it once, each struct passed with its
 //! struct_size set, and each failure kept as the turbo_error the call filled.
 
+// The light build reaches only part of this module (lib.rs).
+#![cfg_attr(not(feature = "full"), allow(dead_code))]
+
 use std::ffi::{CStr, c_char};
 use std::ptr;
 

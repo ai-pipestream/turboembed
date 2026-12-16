@@ -1,5 +1,6 @@
 use crate::{
-    Candidate, ExtractionSchema, Model, OpenSpanModel, PackedInput,
+    BatchRunTelemetry, Candidate, ExtractionSchema, Model, OpenSpanModel, PackedInput,
+    runs::{BatchDriver, run_batch},
     schema::MAX_TOKENS,
     window::{Refusal, Window},
 };
@@ -149,6 +150,17 @@ impl GlinerAnnotator {
         ev.raw = d.logits.iter().enumerate().map(|(i, &x)| (i as u32, f64::from(x))).collect();
         Ok(ev)
     }
+
+    /// Multi-document batch run failures recorded before per-document retry,
+    /// counted over the model's whole life (shared by every annotator on the
+    /// same [`Model`]). An open-span engine runs no cross-document batches,
+    /// so it always reports the default.
+    pub fn batch_run_telemetry(&self) -> BatchRunTelemetry {
+        match &self.engine {
+            Engine::Deberta(model) => model.batch_run_telemetry(),
+            Engine::OpenSpan { .. } => BatchRunTelemetry::default(),
+        }
+    }
 }
 impl Annotator for GlinerAnnotator {
     const ID: &'static str = "turbo:gliner";
@@ -198,10 +210,11 @@ impl Annotator for GlinerAnnotator {
         self.annotate_batch(vec![input]).pop().expect("one result for one document")
     }
 
-    /// Every document's windows go through the encoder together: a run
-    /// takes up to the model's `batch_limit` windows, across documents
-    /// (#3696), and each document's entities are decoded from its own
-    /// windows. A document that does not pack keeps its own error.
+    /// Every document's windows go through the encoder together: documents
+    /// are packed lazily to fill runs of up to the model's `batch_limit`
+    /// windows, and each document's entities are decoded and its windows
+    /// dropped as soon as its windows are scored. A document that does not
+    /// pack keeps its own error.
     fn annotate_batch<'d>(&self, inputs: Vec<Refs<'d, Self>>) -> Vec<Result<Self::Writes, Error>> {
         let fail = |detail: String| Error::Annotator { annotator: Self::ID, detail };
         let model = match &self.engine {
@@ -218,21 +231,68 @@ impl Annotator for GlinerAnnotator {
                     .collect();
             }
         };
-        let windows: Vec<_> = inputs.iter().map(|&input| self.windows(model, input)).collect();
-        let packed: Vec<Vec<&PackedInput>> =
-            windows.iter().map(|w| w.iter().flatten().map(|w| &w.packed).collect()).collect();
-        let mut work = crate::heads::Work::default();
-        let scored = crate::runs::score_documents(&packed, model.batch_limit(), |run| {
-            model.score_batch_with_work(run, &self.schema, &mut work)
-        });
-        inputs
-            .iter()
-            .zip(windows)
-            .zip(scored)
-            .map(|((&(view, tokens, _), windows), scored)| {
-                Ok(self.entities(view, tokens, &windows?, scored.map_err(fail)?))
-            })
-            .collect()
+        run_batch(DebertaBatch { annotator: self, model, inputs, work: crate::heads::Work::default() })
+    }
+}
+
+struct DebertaBatch<'a, 'd> {
+    annotator: &'a GlinerAnnotator,
+    model: &'a Model,
+    inputs: Vec<Refs<'d, GlinerAnnotator>>,
+    work: crate::heads::Work,
+}
+
+impl BatchDriver for DebertaBatch<'_, '_> {
+    type Window = Window;
+    type Acc = (Entities, Decisions);
+    type Output = (Entities, Decisions);
+    type Error = Error;
+
+    fn doc_count(&self) -> usize {
+        self.inputs.len()
+    }
+
+    fn batch_limit(&self) -> usize {
+        self.model.batch_limit()
+    }
+
+    fn pack(&mut self, doc: usize) -> Result<Vec<Window>, Error> {
+        self.annotator.windows(self.model, self.inputs[doc])
+    }
+
+    fn init(&mut self, doc: usize, _window_count: usize) -> Self::Acc {
+        let (view, _, _) = self.inputs[doc];
+        self.annotator.empty_outputs(view)
+    }
+
+    fn fold(&mut self, doc: usize, acc: &mut Self::Acc, window: Window, candidates: Vec<Candidate>) {
+        let (_, tokens, _) = self.inputs[doc];
+        self.annotator.append_window(tokens, window, candidates, acc);
+    }
+
+    fn finish(&mut self, _doc: usize, acc: Self::Acc) -> Self::Output {
+        acc
+    }
+
+    fn score(&mut self, packed: &[&PackedInput]) -> Result<Vec<Vec<Candidate>>, String> {
+        self.model.score_batch_for(
+            packed,
+            &self.annotator.schema,
+            Some(self.annotator.schema.threshold()),
+            &mut self.work,
+        )
+    }
+
+    fn score_error(&mut self, detail: String) -> Error {
+        Error::Annotator { annotator: GlinerAnnotator::ID, detail }
+    }
+
+    fn is_poisoned(&self) -> bool {
+        self.model.encoder_session_status().is_some_and(|s| s.poisoned)
+    }
+
+    fn record_batch_error(&mut self, error: &str) {
+        self.model.record_batch_run_failure(error);
     }
 }
 
@@ -251,37 +311,37 @@ impl GlinerAnnotator {
         crate::window::pack_windows(model, &self.schema, view, tokens, sentences).map_err(refused)
     }
 
-    /// One document's entities, decoded from each of its windows'
-    /// candidates in window order.
-    fn entities(
+    fn empty_outputs(&self, view: &View) -> (Entities, Decisions) {
+        (
+            Entities {
+                spans: Spans::new(view.id()),
+                tokens: Vec::new(),
+                kind: Vec::new(),
+                kinds: self.kinds.clone(),
+                score: Vec::new(),
+            },
+            Decisions { logits: Vec::new(), threshold: self.schema.threshold() },
+        )
+    }
+
+    /// Appends one window's decoded entities and raw logits onto `outputs`.
+    fn append_window(
         &self,
-        view: &View,
         tokens: &Tokens,
-        windows: &[Window],
-        scored: Vec<Vec<Candidate>>,
-    ) -> (Entities, Decisions) {
-        assert_eq!(windows.len(), scored.len(), "one candidate list per window");
+        window: Window,
+        candidates: Vec<Candidate>,
+        (entities, decisions): &mut (Entities, Decisions),
+    ) {
         let (starts, ends) = tokens.spans.columns();
-        let mut entities = Entities {
-            spans: Spans::new(view.id()),
-            tokens: Vec::new(),
-            kind: Vec::new(),
-            kinds: self.kinds.clone(),
-            score: Vec::new(),
-        };
-        let mut decisions = Decisions { logits: Vec::new(), threshold: self.schema.threshold() };
-        for (window, candidates) in windows.iter().zip(scored) {
-            for c in crate::decode(candidates, &self.schema) {
-                let start = window.tokens.start + c.start;
-                let end = window.tokens.start + c.end;
-                entities.spans.push(Span::new(starts[start], ends[end - 1]));
-                entities.tokens.push(IxRange::new(start as u32, end as u32));
-                entities.kind.push(Tag(c.label as u16));
-                entities.score.push(c.score as f64);
-                decisions.logits.push(c.logit);
-            }
+        for c in crate::decode(candidates, &self.schema) {
+            let start = window.tokens.start + c.start;
+            let end = window.tokens.start + c.end;
+            entities.spans.push(Span::new(starts[start], ends[end - 1]));
+            entities.tokens.push(IxRange::new(start as u32, end as u32));
+            entities.kind.push(Tag(c.label as u16));
+            entities.score.push(c.score as f64);
+            decisions.logits.push(c.logit);
         }
-        (entities, decisions)
     }
 }
 

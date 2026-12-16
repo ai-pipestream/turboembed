@@ -268,14 +268,29 @@ pub(crate) fn bare_hour_follower_end(text: &str, starts: &[u32], ends: &[u32], t
         hour += 3;
     }
     let link = hour + 1;
+    let follower = spelled_minute_follower(text, starts, ends, hour);
+    let zone = follower.unwrap_or(link);
+    if let Some(end) = zone_end(text, starts, ends, zone)
+        && end >= ends[tok_hi - 1] as usize
+    {
+        return Some(end);
+    }
+    // A spelled percent is two tokens; the grammar needs both.
+    if link + 1 < ends.len() && is(link, "por") && (is(link + 1, "ciento") || is(link + 1, "cien")) {
+        return Some(ends[link + 1] as usize);
+    }
     if link + 1 < ends.len() && is(link, "por") && is(link + 1, "favor") {
         return Some(starts.get(link + 2).map_or(text.len(), |&start| start as usize));
     }
-    if link < ends.len() && (is(link, "menos") || is(link, "y")) {
-        let long = link + 3 < ends.len()
-            && ["treinta", "cuarenta", "cincuenta"].iter().any(|t| is(link + 1, t))
-            && is(link + 2, "y");
-        let noun = link + if long { 4 } else { 2 };
+    if let Some(noun) = follower {
+        // A spelled percent after the minutes is two tokens; show both.
+        if noun + 1 >= tok_hi
+            && noun + 1 < ends.len()
+            && is(noun, "por")
+            && (is(noun + 1, "ciento") || is(noun + 1, "cien"))
+        {
+            return Some(ends[noun + 1] as usize);
+        }
         if noun < tok_hi {
             return None;
         }
@@ -301,8 +316,28 @@ pub(crate) fn bare_hour_follower_end(text: &str, starts: &[u32], ends: &[u32], t
     (hour > first).then_some(ends[hour] as usize)
 }
 
+/// The token index just past the spelled minutes after the bare hour
+/// at `hour`: `y` or `menos` plus one word (`y cuarto`, `menos diez`),
+/// or a tens word plus `y` plus a unit for the long forms (`y treinta
+/// y cinco`). The unsigned and signed windows both end a spelled
+/// minute phrase here, so a percent or counted noun after the minutes
+/// sits at the index this returns on either path.
+fn spelled_minute_follower(text: &str, starts: &[u32], ends: &[u32], hour: usize) -> Option<usize> {
+    let is = |i: usize, w: &str| {
+        starts.get(i).is_some_and(|&start| text[start as usize..ends[i] as usize].eq_ignore_ascii_case(w))
+    };
+    let link = hour + 1;
+    if link >= ends.len() || !(is(link, "menos") || is(link, "y")) {
+        return None;
+    }
+    let long = link + 3 < ends.len()
+        && ["treinta", "cuarenta", "cincuenta"].iter().any(|t| is(link + 1, t))
+        && is(link + 2, "y");
+    Some(link + if long { 4 } else { 2 })
+}
+
 /// A bare hour in digits (`2`, `14`) or words (`dos`, `doce`).
-fn is_bare_hour_token(tok: &str) -> bool {
+pub(crate) fn is_bare_hour_token(tok: &str) -> bool {
     if tok.bytes().all(|b| b.is_ascii_digit()) {
         return (1..=2).contains(&tok.len()) && tok.parse::<u16>().is_ok_and(|h| h <= 23);
     }
@@ -311,21 +346,65 @@ fn is_bare_hour_token(tok: &str) -> bool {
         .any(|hour| tok.eq_ignore_ascii_case(hour))
 }
 
+/// The zone can end inside a query token, as in `Pacífico:reunión`.
+/// Use the grammar's word boundary and preserve the source byte offset.
+fn zone_end(text: &str, starts: &[u32], ends: &[u32], i: usize) -> Option<usize> {
+    use turbo_grammar::time::zone::{self, Region};
+    let start = *starts.get(i)? as usize;
+    if !text[start..ends[i] as usize].eq_ignore_ascii_case("zona") || token_in_address(text, starts, ends, i) {
+        return None;
+    }
+    let from = ends[i.checked_sub(1)?] as usize;
+    let zone = zone::at(text, from, Region::Unspecified)?;
+    (!text[from..zone.end].chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32))).then_some(zone.end)
+}
+
 /// Include the first following word and intervening punctuation so the
 /// grammar can tell a clause boundary from a noun following the hour.
-pub(crate) fn spanish_signed_window_end(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> usize {
-    if !(lo..hi).any(|i| signed_clock_article(text, starts[i] as usize, ends[i] as usize)) {
-        return ends[hi - 1] as usize;
+/// `None` without a sign in `window` (`≤`, `≥`, `⩽` and `⩾` sign as `<`
+/// and `>` do) or a signed clock article in `lo..hi`.
+pub(crate) fn signed_window_end(
+    text: &str,
+    window: &str,
+    starts: &[u32],
+    ends: &[u32],
+    lo: usize,
+    hi: usize,
+) -> Option<usize> {
+    if !window.contains(['<', '>', '\u{2264}', '\u{2265}', '\u{2a7d}', '\u{2a7e}']) {
+        return None;
     }
+    let article = (lo..hi).find(|&i| signed_clock_article(text, starts[i] as usize, ends[i] as usize))?;
+    // The window can end inside a long spelled minute phrase, after
+    // its tens word. Move the boundary to the end of the whole phrase
+    // first, so the checks below see what follows the minutes and the
+    // grammar reads the full minute when nothing follows it.
+    let hour = article + 1;
+    let hi = if hour < ends.len() && is_bare_hour_token(&text[starts[hour] as usize..ends[hour] as usize]) {
+        spelled_minute_follower(text, starts, ends, hour).map_or(hi, |noun| hi.max(noun))
+    } else {
+        hi
+    };
     let is_word = |i: usize, word: &str| {
         starts.get(i).is_some_and(|&start| text[start as usize..ends[i] as usize].eq_ignore_ascii_case(word))
     };
-    // A two-word qualifier (`en punto`, `p. m.`) can start at the window
-    // boundary.
+    // A `por favor` tail ends the clause only when nothing follows it, so
+    // show the grammar the word after `favor` as well.
+    for k in [hi.saturating_sub(1), hi] {
+        if is_word(k, "por") && is_word(k + 1, "favor") {
+            return Some(starts.get(k + 3).map_or(text.len(), |&start| start as usize));
+        }
+    }
+    // A two-word qualifier (`en punto`, `p. m.`) or a spelled percent
+    // (`por ciento`, `por cien`) can start at the window boundary.
     let two_words = (is_word(hi, "en") && is_word(hi + 1, "punto"))
-        || ((is_word(hi, "p") || is_word(hi, "a")) && is_word(hi + 1, "m"));
+        || ((is_word(hi, "p") || is_word(hi, "a")) && is_word(hi + 1, "m"))
+        || (is_word(hi, "por") && (is_word(hi + 1, "ciento") || is_word(hi + 1, "cien")));
+    if let Some(end) = zone_end(text, starts, ends, hi) {
+        return Some(end);
+    }
     let extra = if two_words { 2 } else { 1 };
-    starts.get(hi + extra).map_or(text.len(), |&start| start as usize)
+    Some(starts.get(hi + extra).map_or(text.len(), |&start| start as usize))
 }
 
 /// The query tokenizer keeps the digits in `14h` with the letter.
@@ -334,11 +413,16 @@ pub(crate) fn joined_hour(token: &str) -> bool {
 }
 
 /// An hour unit as the query tokenizer gives it: `h`, an hour word or
-/// abbreviation of the Spanish grammar (`hora`, `hr`, `hrs`, `hras`), or the
-/// unit joined to its digits (`2h`, `2horas`, `2hrs`).
+/// abbreviation of the Spanish grammar (`hora`, `hr`, `hrs`, `hs`, `hras`),
+/// or the unit joined to its digits (`2h`, `2horas`, `2hrs`, `2hs`).
 pub(crate) fn hour_unit(token: &str) -> bool {
     let unit = token.trim_start_matches(|c: char| c.is_ascii_digit());
-    ["h", "hora", "horas", "hr", "hrs", "hra", "hras"].iter().any(|u| unit.eq_ignore_ascii_case(u))
+    ["h", "hora", "horas", "hr", "hrs", "hs", "hra", "hras"].iter().any(|u| unit.eq_ignore_ascii_case(u))
+}
+
+/// An hour unit glued to its count in one query token: `15hs`, `2horas`.
+pub(crate) fn glued_hour_unit(token: &str) -> bool {
+    token.starts_with(|c: char| c.is_ascii_digit()) && hour_unit(token)
 }
 
 /// The `media` of a half past said with an hour unit: `2 h y media`,
@@ -385,6 +469,7 @@ pub(crate) fn clock_half(text: &str, starts: &[u32], ends: &[u32], i: usize, sol
     is_es_time_trigger(token(next), sole_english)
         || is_time_ctx(text, starts[next] as usize, ends[next] as usize, false)
         || crate::clock_window::is_clock_qualifier_ctx(text, starts, ends, next, true)
+        || zone_end(text, starts, ends, next).is_some()
 }
 
 /// Exclusive token index through the noun of `de` / `de la` after an
