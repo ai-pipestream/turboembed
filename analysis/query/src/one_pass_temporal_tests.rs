@@ -39,7 +39,7 @@ fn a_duration_without_a_length_cannot_supply_a_threshold() {
     let unresolved = TemporalFilter { duration_ms: None, ..duration.clone() };
     let amount = Span::new(6, 13);
     let tokens = [Span::new(2, 5), Span::new(6, 7), Span::new(8, 13)];
-    let got = super::relate_temporal("> the 3 hours", &tokens, amount, unresolved.clone());
+    let got = super::relate_temporal("> the 3 hours", &tokens, amount, unresolved.clone(), None);
     assert_eq!(got, Some((amount, QueryComparisonOp::Eq, unresolved)));
 }
 
@@ -83,4 +83,20 @@ fn only_a_one_sided_bound_after_no_or_not_flips() {
         let (span, got_op, got) = negate(src, op, t.clone());
         assert_eq!((span, got_op, got), (Span::new(4, 7), op, t), "{src} {op:?}");
     }
+}
+
+#[test]
+fn a_hyphen_glued_only_to_a_separator_does_not_join_a_negation() {
+    let joins = super::joins_temporal_negation;
+    // A hyphen that touches its words joins, with or without a space gap.
+    assert!(joins("no", "-", "less than 3 hours"));
+    assert!(joins("not", "-", "less than 3 hours"));
+    assert!(joins("no", " ", "less than 3 hours"));
+    // A separator reads as a space: before a hyphen it makes the hyphen
+    // loose, on its own it joins like a space.
+    assert!(!joins("no\u{2060}", "-", "less than 3 hours"));
+    assert!(!joins("not\u{2060}", "-", "less than 3 hours"));
+    assert!(!joins("no\u{feff}", "-", "less than 3 hours"));
+    assert!(joins("no\u{2060}", " ", "less than 3 hours"));
+    assert!(joins("no", "\u{2060}", "less than 3 hours"));
 }

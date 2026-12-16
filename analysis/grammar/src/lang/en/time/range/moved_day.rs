@@ -3,7 +3,7 @@
 
 use crate::time::duration::Unit;
 
-use super::modifiers::past_cue_hyphen;
+use super::bounds::past_cue_hyphen;
 use super::*;
 
 fn day_move(c: &Ctx<'_>, v: &[Value]) -> Option<(Point, Duration)> {
