@@ -293,6 +293,7 @@ fn spelled_counts_trailing_symbols_and_zero_read_the_half() {
         (
             "nl",
             vec![
+                ("1,200 dollars and a half", "1200.5", "12005", 1, usd()),
                 ("twee euro en een half", "2.5", "25", 1, eur()),
                 ("vijf euro en een half", "5.5", "55", 1, eur()),
                 ("tien euro en een half", "10.5", "105", 1, eur()),
@@ -333,6 +334,16 @@ fn spelled_counts_trailing_symbols_and_zero_read_the_half() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// In Dutch, `1,200` groups but `1.200` is decimal: the grouped form
+/// reads with its half above, while the decimal form refuses like its
+/// bare twin does.
+#[test]
+fn dutch_decimal_with_a_half_refuses() {
+    let analyzer = analyzer("nl");
+    let plan = analyzer.analyze("1.200 dollars and a half").unwrap();
+    assert!(plan.filters.is_empty(), "got {:?}, free {:?}", plan.filters, plan.free_text);
+}
+
 /// `5 dollars and a half percent` keeps both the money filter and the
 /// percentage filter (`a half percent` = 0.5%).
 #[test]
@@ -365,4 +376,8 @@ fn a_half_keeps_the_sign_of_zero() {
     let query = "minus zero dollars and a half";
     let want = vec![(query.to_owned(), QueryComparisonOp::Eq, Some(("-0.5".to_owned(), usd())))];
     assert_eq!(rows(&analyzer("en"), query), (want, String::new()));
+    for (query, decimal) in [("minus 0 dollars and a half", "-0.5"), ("minus 5 dollars and a half", "-5.5")] {
+        let want = vec![(query.to_owned(), QueryComparisonOp::Eq, Some((decimal.to_owned(), usd())))];
+        assert_eq!(rows(&analyzer("en"), query), (want, String::new()), "{query}");
+    }
 }
