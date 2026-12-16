@@ -48,7 +48,8 @@ section name as a `##` heading.
 
 The sweep (`turbo_chunker::eval::sweep`) scores each setting. Evidence
 IoU is its oracle measure: for each evidence span, the chunks that
-overlap it, so it says how tightly the cuts wrap the evidence. Retrieval
+overlap it, so it says how tightly the cuts wrap the evidence. A mean
+counts the two overhead tokens of every chunk. Retrieval
 is the corpus-wide BM25 posting index with English terms, k1=1.2 and
 b=0.75, over each setting's chunks.
 
@@ -100,13 +101,16 @@ b=0.75, over each setting's chunks.
 
 What the rows show:
 
-- Up to a maximum of 254 the pipeline's weight gives the chunk sizes of
-  no weight at all: a mean of 50.3 tokens against 50.3 at 64/32, 100.7
-  against 100.7 at 128/64 and 197.4 against 201.2 at 254/127, on plain
-  text. The chunks fill toward the maximum, about 1.55 times the target.
-- At 1,000 the mean falls to 1.2 to 1.4 times the target and evidence IoU
-  rises by 0.03 to 0.11 at every maximum up to 510, in both layouts. That
-  costs 4% to 27% more chunks.
+- Up to a maximum of 254 the pipeline's weight gives the number of chunks
+  of no weight at all, or nearly: a mean of 50.3 tokens against 50.3 at
+  64/32, 100.7 against 100.7 at 128/64 and 197.4 against 201.2 at
+  254/127, on plain text. The weight still moves where the cuts fall, in
+  409 to 416 of the 416 papers, but the chunks fill toward the maximum,
+  about 1.55 times the target.
+- On plain text, at 1,000 the mean falls to 1.2 to 1.4 times the target
+  and evidence IoU rises by 0.03 to 0.11 at every maximum up to 510.
+  With headings the direction is the same and the effect smaller: IoU
+  rises by 0.02 to 0.07. That costs 4% to 27% more chunks.
 - BM25 document nDCG@10 moves by at most 0.005 either way. Evidence
   recall@5 falls a little with smaller chunks and evidence precision@5
   rises a little.
