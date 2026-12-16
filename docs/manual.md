@@ -253,9 +253,9 @@ path relative to its own file. That keeps every link working on GitHub.
 Each one is checked: the lesson and its heading must exist, and so must
 the file in the repository.
 
-Images come from `manual/figures/` only, as `.svg`, `.png`, `.jpg` or
-`.webp`. A lesson loads nothing from another host, so it reads the same
-with no network. Every image says in its brackets what it shows.
+Images come from `manual/figures/` only, as `.svg`, `.png`, `.jpg`,
+`.jpeg` or `.webp`. A lesson loads nothing from another host, so it reads
+the same with no network. Every image says in its brackets what it shows.
 
 ## Checking a lesson
 

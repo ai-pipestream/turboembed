@@ -180,7 +180,7 @@ impl<'a> Sorted<'a> {
             if IMAGES.iter().any(|ending| path.ends_with(ending)) {
                 self.figures.insert(path.to_owned(), bytes.to_vec());
             } else {
-                problems.push(whole(path, "is not an image: `figures/` holds .svg, .png, .jpg and .webp files"));
+                problems.push(whole(path, "is not an image: `figures/` holds .svg, .png, .jpg, .jpeg and .webp files"));
             }
         } else if path.starts_with("recorded/") {
             self.recorded.insert(path.to_owned(), bytes.to_vec());

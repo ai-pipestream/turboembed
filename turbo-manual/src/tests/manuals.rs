@@ -111,7 +111,7 @@ fn files_the_manual_does_not_read_are_refused() {
     assert_eq!(
         problems(&entries),
         [
-            "figures/script.js: is not an image: `figures/` holds .svg, .png, .jpg and .webp files",
+            "figures/script.js: is not an image: `figures/` holds .svg, .png, .jpg, .jpeg and .webp files",
             "notes.txt: is not a file the manual reads: lessons are `.md`, images go in `figures/`, recorded answers in `recorded/`",
         ]
     );
