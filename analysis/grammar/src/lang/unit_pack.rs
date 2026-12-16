@@ -412,9 +412,9 @@ pub(crate) fn money_and_half(v: &[Value], ctx: &Ctx<'_>, link: &str, units: &Lex
         crate::engine::paragraph_break_in(&ctx.text[ctx.lexeme(i).end as usize..ctx.lexeme(i + 1).start as usize])
     });
     let after = ctx.after().filter(|&a| ctx.lexeme(a).kind == Kind::Word).map(|a| (ctx.word(a), ctx.raw(a)));
-    let unit_after = after.is_some_and(|(w, written)| {
-        (!needs_degree_sign(w) || written.starts_with('º'))
-            && code_fits(w, written)
+    let unit_after = after.is_some_and(|(w, raw)| {
+        (!needs_degree_sign(w) || raw.starts_with('º'))
+            && code_fits(w, raw)
             && units.lookup(w).iter().any(|e| e.dim.0 >= NUMBER_DIMS)
     });
     // A percent word is no unit of these grammars, but half a percent is

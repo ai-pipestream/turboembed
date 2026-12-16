@@ -264,7 +264,17 @@ where they choose a reading:
   is preferred. A weekday or a day of an unnamed year reads before and
   after the reference; the later reading is preferred. A decade without
   its century (`the eighties`) prefers the last one that starts by the
-  reference.
+  reference. In a range, a start named that way reads the same, and an
+  end named that way takes its first reading that starts on or after the
+  start: with a July 14, 2026 reference, `desde los años 80 hasta los
+  años 90` is 1980 to 2000, `van de jaren 80 tot de jaren 20` is 1980 to
+  2030, and `from 1985 to 90s` is 1985 to 2000. The end decade is
+  included whole, as an end year is. An English decade bound may take
+  its article (`from the 80s to the 90s`, `between the 1980s and the
+  1990s`). A Spanish bare `los <round ten>`
+  that ends the text names the decade, and so does one that opens a
+  range to a decade (`desde los 80 hasta los 90`); before anything else
+  it may be a count (`de los 20 a los 30 años`).
 - A range between two month-and-day dates without years prefers a reading
   that starts in the reference year, if one exists. Otherwise it prefers
   the future reading. With a July 14, 2026 reference, `July 1 to July 10`
@@ -465,6 +475,18 @@ where they choose a reading:
   part of the amount, such as `2 months ago` in `1 1/2 months ago` or
   `3 hours` in `1 1/3 hours ago`. Neither a zero denominator (`1 1/0`)
   nor an improper fraction after a whole number (`1 3/2`) gives a length.
+  A half written before its unit (`half a month`, `a half month`, `medio
+  año`, `media semana`, `een halve maand`) is read the same way: `half a
+  month ago` and `medio año después de hoy` stay free text, as `0.5
+  months ago` and `0,5 años después de hoy` do. Spanish `medio` is an
+  amount, as `media` is, so `medio día` is half a day where a rule takes
+  a length (`hace medio día`, `en medio día`, `menos de medio día`,
+  `medio día después de hoy`). Alone or after `a` it is noon: at the same
+  span the one noon rule wins over the length's amount and unit rules.
+  A sum is refused as a whole when one part is a half and another opens
+  with a half or a written count: `half a day and a half week ago` and
+  `two months and half a day ago` stay free text, as `0.5 days and 0.5
+  weeks ago` and `2 months and 0.5 days ago` do.
   A quantity with a half after it and no paragraph break between them
   (`3 meter en een half`, `3 meter` and `en een half` on two lines, `2
   miles and a half`, `50% and a half`, `een maand en een half na

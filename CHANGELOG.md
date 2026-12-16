@@ -1235,6 +1235,14 @@ gRPC client generated from main before it must be regenerated
   `turbo-doccat:dl-spans` and `turbo-depparse:parser` (#1780).
   **Regenerate: no**: the ids are values, and old ones still read.
 
+- `turbo-client`'s `tls` feature no longer compiles the `ring` rustls
+  provider into tonic. It is the TLS and mTLS API only. A consumer that
+  enabled `tls` now also enables `tls-aws-lc` or `tls-ring`, or installs
+  a rustls process default; without one, a TLS endpoint returns
+  `InvalidArgument` naming the missing provider. A provider feature set
+  on tonic or rustls by another crate is not seen by the client, so such
+  a build installs a process default (#4460). **Regenerate: no.**
+
 ### Not in this release yet
 
 Publishing the Java client stubs to Maven Central (#2440, #2451) is
