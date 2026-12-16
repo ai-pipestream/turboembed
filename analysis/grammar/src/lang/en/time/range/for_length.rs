@@ -130,7 +130,7 @@ fn follows_amount(c: &Ctx<'_>, i: usize) -> bool {
 /// reports that grain, as the moved point of `more than` does from
 /// its shift. A clock length that is no whole number of seconds has no
 /// such span.
-fn length_start(point: Point, length: &Duration) -> Option<Point> {
+pub(super) fn length_start(point: Point, length: &Duration) -> Option<Point> {
     if point.time != TimeOfDay::None || !point.date.is_day() || !length.parts().iter().any(|(unit, _)| unit.is_clock())
     {
         return Some(point);
