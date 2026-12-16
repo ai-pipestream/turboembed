@@ -68,13 +68,18 @@ fn a_half_after_a_grouped_numeral_is_half_of_the_unit() {
         ("en", "1 200 dollars and a half per hour", "1200.5", "USD", Some("h")),
         ("en", "1\u{a0}200 dollars and a half", "1200.5", "USD", None),
         ("en", "1\u{a0}200 dollars and a half per hour", "1200.5", "USD", Some("h")),
+        ("en", "1\u{202f}200 dollars and a half", "1200.5", "USD", None),
         ("en", "1\u{202f}200 dollars and a half per hour", "1200.5", "USD", Some("h")),
         ("en", "1\u{2009}200 dollars and a half", "1200.5", "USD", None),
+        ("en", "12,34,567 dollars and a half", "1234567.5", "USD", None),
+        ("en", "1,23,456 dollars and a half", "123456.5", "USD", None),
         ("en", "12,34,567 dollars and a half per hour", "1234567.5", "USD", Some("h")),
         ("es", "1 200 euros y medio", "1200.5", "EUR", None),
         ("en", "1 200 euros y medio", "1200.5", "EUR", None),
         ("es", "1 200 euros y medio por hora", "1200.5", "EUR", Some("h")),
+        ("es", "1\u{202f}200 euros y medio", "1200.5", "EUR", None),
         ("es", "1\u{202f}200 euros y medio por hora", "1200.5", "EUR", Some("h")),
+        ("nl", "1\u{202f}200 euro en een half", "1200.5", "EUR", None),
         ("nl", "1\u{202f}200 euro en een half per uur", "1200.5", "EUR", Some("h")),
     ] {
         let want = whole(query, amount, code, per);
@@ -155,6 +160,8 @@ fn neighbouring_forms_are_unchanged() {
         ("en", "1.000 dollars and a half", "1.000 dollars half"),
         ("en", "1,200.5 dollars and a half", "1,200.5 dollars half"),
         ("en", "1,20 dollars and a half per hour", "1,20 dollars half per hour"),
+        ("en", "123,45,678 dollars and a half", "123,45,678 dollars half"),
+        ("en", "12.34.567 dollars and a half", "12.34.567 dollars half"),
     ] {
         let got = rows(language, query);
         if got != (Vec::new(), free.to_owned()) {
