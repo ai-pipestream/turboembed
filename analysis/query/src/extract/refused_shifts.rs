@@ -19,7 +19,10 @@
 //! bare `ago` after it reads alone. Every part of a longer length is
 //! refused with it (`1 maand en 1 week en een half geleden`), and a
 //! quantity with such a tail is dropped whatever its unit (`1 hour, and
-//! a half ago`), as the time pass refuses the length of any unit.
+//! a half ago`), as the time pass refuses the length of any unit. A
+//! quantity that reads a refused length reads it back, so it is dropped
+//! with the phrase, even when no filter reads the day it moves; that
+//! pass is in [`quantities`].
 
 use turbo_analysis::{Document, Span};
 use turbo_analysis_layers::{Portion, TimeGrain, TimeKind};
@@ -29,6 +32,10 @@ use crate::model::{FilterKind, QueryFilter, TemporalFilter};
 use crate::one_pass_filters::source_word_spans;
 
 use super::written_amounts::{Amount, amount_before};
+
+mod quantities;
+
+pub(super) use quantities::drop_quantities_in_refused_spans;
 
 /// How many words one part of a length can take after its amount: `1.5
 /// business days`, `1,5 días hábiles`.
@@ -470,11 +477,12 @@ fn postposed_after_tail(src: &str, toks: &[Span], end: u32) -> Option<u32> {
 
 /// Drops the temporal filters of a phrase that moves a day by a length
 /// the grammar refuses: the day's own filter, and any filter the length
-/// or the comparison read alone.
-pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>) {
+/// or the comparison read alone. Returns the refused spans so the caller
+/// can drop other filters that read the same phrase back.
+pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>) -> Vec<Span> {
     let src = doc.source();
     if !filters.iter().any(|f| may_follow_relation(src, f) || may_precede_tail(src, f)) {
-        return;
+        return Vec::new();
     }
     let toks = source_word_spans(doc);
     let mut refused: Vec<Span> = filters
@@ -495,6 +503,7 @@ pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>
             .filter_map(|f| postposed_after_tail(src, &toks, f.span.end).map(|end| Span::new(f.span.start, end))),
     );
     filters.retain(|f| !refused.iter().any(|phrase| phrase.contains(f.span)));
+    refused
 }
 
 /// Drops a quantity length that a half tail and `ago` or `geleden`
