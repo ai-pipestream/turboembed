@@ -446,7 +446,7 @@ same family.
 | `--workbench-server-tls-name NAME` | Verify this certificate name instead of the address the bridge dials. | `TURBO_KSERVE_WORKBENCH_SERVER_TLS_NAME`, else the address it dials. |
 | `--workbench-manual-dir DIR` | Serve the lessons under `/learn/` from this folder, read again on each request (see The Learn area). | `TURBO_KSERVE_WORKBENCH_MANUAL_DIR`, else the lessons built in. |
 
-Each of the other seven needs `--workbench-listen` and is refused by
+Each of the other eight needs `--workbench-listen` and is refused by
 name without it. The rules of the demo carry over: reads are forwarded,
 a write only when named, and a workbench that listens off loopback and
 forwards a write is refused at startup without a token.

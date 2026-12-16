@@ -96,9 +96,11 @@ Name the need that a loaded model decides. For a parsing lesson that is
 `step turbo-tagger:dependencies`, not a step of the default pipeline.
 
 GitHub reads the header as YAML. A value that YAML would read as
-structure (one that holds `: ` or starts with a quote or a bracket) is
-refused, so the table GitHub shows is always the header the renderer
-read. Reword the value instead of quoting it.
+structure is refused: one that is empty, holds `: ` or ` #`, ends
+with `:`, or starts with a quote, a bracket or brace, `>`, `|`, `*`,
+`&`, `!`, `%`, `@`, backtick, `#`, `-`, `?` or `,`. The table GitHub
+shows is then always the header the renderer read. Reword the value
+instead of quoting it.
 
 ## The index
 
@@ -214,7 +216,8 @@ working block in its place. On GitHub the block is a short code block.
 
 ```html
 <figure class="turbo-block" data-turbo-kind="run" data-turbo-name="embed"
-        data-set-text="The cat sat on the mat.&#10;A kitten rested on the rug.">
+        data-set-text="The cat sat on the mat.
+A kitten rested on the rug.">
 ```
 
 A setting that repeats, such as `text` above, has its values joined with
@@ -310,8 +313,8 @@ A recipe has six members:
 | `call` | The one call, through `ctx.clients`, with `ctx.signal` so Stop ends it |
 | `draw` | How the answer is drawn into the block |
 
-`demo/web/src/learn/runs/embed.ts` is the whole of `run embed` in fifty
-lines, and the place to start from.
+`demo/web/src/learn/runs/embed.ts` is the whole of `run embed` in
+fifty-five lines, and the place to start from.
 
 ### A run block's program
 
@@ -437,9 +440,9 @@ path relative to its own file. That keeps every link working on GitHub.
 Each one is checked: the lesson and its heading must exist, and so must
 the file in the repository.
 
-Images come from `manual/figures/` only, as `.svg`, `.png`, `.jpg` or
-`.webp`. A lesson loads nothing from another host, so it reads the same
-with no network. Every image says in its brackets what it shows.
+Images come from `manual/figures/` only, as `.svg`, `.png`, `.jpg`,
+`.jpeg` or `.webp`. A lesson loads nothing from another host, so it reads
+the same with no network. Every image says in its brackets what it shows.
 
 ## Checking a lesson
 
@@ -460,8 +463,10 @@ failure when there is one. Run it from the root of the repository.
 | Excerpts | A quote is no longer the text of its item |
 
 The same checks run in CI as `bench/tests/tree/manual.rs`, with the
-repository's other tree checks. That test also plants one fault of each
-kind in a copy of the manual and requires the check to name it.
+repository's other tree checks. That test also plants faults in a copy
+of the manual (an unlisted lesson, a missing file, broken links,
+excerpt drift, a bad block, a missing example) and requires the check
+to name each.
 
 ## Reading the lessons
 

@@ -46,7 +46,7 @@ pub async fn run(settings: &Settings) -> Answer {
     let answer = client.model_infer(request).await?.into_inner();
 
     let (width, numbers) = numbers(&answer)?;
-    let vectors: Vec<&[f32]> = numbers.chunks(width.max(1)).collect();
+    let vectors: Vec<&[f32]> = numbers.chunks(width).collect();
 
     let many = if vectors.len() == 1 { "vector" } else { "vectors" };
     let mut out = format!("{model}: {} {many} of {width} numbers\n", vectors.len());
@@ -64,15 +64,40 @@ pub async fn run(settings: &Settings) -> Answer {
 /// This program reads four-byte floats, `FP32`, and refuses another
 /// datatype where it would misread it.
 pub fn numbers(answer: &ModelInferResponse) -> Result<(usize, Vec<f32>), String> {
-    let output = answer.outputs.first().ok_or("the answer holds no output")?;
+    let [output] = answer.outputs.as_slice() else {
+        return Err(if answer.outputs.is_empty() {
+            "the answer holds no output".to_owned()
+        } else {
+            format!("the answer holds {} outputs, and this program reads one", answer.outputs.len())
+        });
+    };
+    if output.name != "vectors" {
+        return Err(format!("the answer's output is `{}`, and this program reads `vectors`", output.name));
+    }
     if output.datatype != "FP32" {
         return Err(format!("the answer's numbers are {}, and this program reads FP32", output.datatype));
     }
-    let width = *output.shape.get(1).ok_or("the output is not a matrix")? as usize;
+    let [rows, width, ..] = output.shape.as_slice() else {
+        return Err("the output is not a matrix".to_owned());
+    };
+    let (rows, width) = (*rows as usize, *width as usize);
+    if width == 0 {
+        return Err("the answer's vectors have no width".to_owned());
+    }
     let numbers = match answer.raw_output_contents.first() {
-        Some(raw) if !raw.is_empty() => raw.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect(),
+        Some(raw) if !raw.is_empty() => {
+            let (whole, rest) = raw.as_chunks::<4>();
+            if !rest.is_empty() {
+                let byte = if rest.len() == 1 { "byte" } else { "bytes" };
+                return Err(format!("the answer holds {} {byte} past its last whole float", rest.len()));
+            }
+            whole.iter().map(|b| f32::from_le_bytes(*b)).collect()
+        }
         _ => output.contents.as_ref().map(|contents| contents.fp32_contents.clone()).unwrap_or_default(),
     };
+    if numbers.len() != rows.saturating_mul(width) {
+        return Err(format!("the answer holds {} numbers for {rows} vectors of {width}", numbers.len()));
+    }
     Ok((width, numbers))
 }
 
