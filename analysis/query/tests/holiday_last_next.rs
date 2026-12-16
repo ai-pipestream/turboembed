@@ -364,3 +364,84 @@ fn ano_nuevo_takes_plural_words_and_stops_at_punctuation() {
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
+
+/// A relative word after a holiday that heads a unit, weekday or day word
+/// (`navidad próximo año`, `el viernes santo pasado mañana`) opens the next
+/// time phrase, so the holiday stays as it reads alone.
+#[test]
+fn a_relative_word_before_a_unit_opens_the_next_phrase() {
+    let analyzer = analyzer("es");
+    let next_week = || row("próxima semana", "2026-07-20", "2026-07-27");
+    let mut misses = Vec::new();
+    for (query, want) in [
+        (
+            "navidad próximo año",
+            vec![row("navidad", "2026-12-25", "2026-12-26"), row("próximo año", "2027-01-01", "2028-01-01")],
+        ),
+        ("halloween próxima semana", vec![row("halloween", "2026-10-31", "2026-11-01"), next_week()]),
+        (
+            "navidad siguiente semana",
+            vec![row("navidad", "2026-12-25", "2026-12-26"), row("siguiente semana", "2026-07-20", "2026-07-27")],
+        ),
+        (
+            "navidad pasada semana",
+            vec![row("navidad", "2026-12-25", "2026-12-26"), row("pasada semana", "2026-07-06", "2026-07-13")],
+        ),
+        (
+            "semana santa próximo año",
+            vec![row("semana santa", "2027-03-21", "2027-03-29"), row("próximo año", "2027-01-01", "2028-01-01")],
+        ),
+        (
+            "el viernes santo pasado mañana",
+            vec![row("viernes santo", "2027-03-26", "2027-03-27"), row("pasado mañana", "2026-07-16", "2026-07-17")],
+        ),
+    ] {
+        let got = temporal(&analyzer, query);
+        if got != want {
+            misses.push(format!("es {query:?}: got {got:?}, want {want:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// The relative word stays the holiday's when the unit or weekday after it
+/// is in the next paragraph, or does not agree with it, so nothing else can
+/// take it: `la navidad pasada día 3` is last Christmas with `día 3` free.
+#[test]
+fn a_relative_word_keeps_its_holiday_past_a_paragraph_or_before_a_disagreeing_unit() {
+    let analyzer = analyzer("es");
+    let last_christmas = || row("navidad pasada", "2025-12-25", "2025-12-26");
+    let mut misses = Vec::new();
+    for (query, want) in [
+        ("la navidad pasada\n\nsemana de ofertas", vec![last_christmas()]),
+        ("la navidad pasada\n\nlunes", vec![last_christmas(), row("lunes", "2026-07-20", "2026-07-21")]),
+        (
+            "halloween próximo\n\nviernes",
+            vec![row("halloween próximo", "2026-10-31", "2026-11-01"), row("viernes", "2026-07-17", "2026-07-18")],
+        ),
+        (
+            "el viernes santo pasado\n\nmañana",
+            vec![row("viernes santo pasado", "2026-04-03", "2026-04-04"), row("mañana", "2026-07-15", "2026-07-16")],
+        ),
+        ("la semana santa pasada\n\naño de crisis", vec![row("semana santa pasada", "2026-03-29", "2026-04-06")]),
+        ("la navidad pasada día 3", vec![last_christmas()]),
+        ("la navidad pasada días después", vec![last_christmas()]),
+        ("la navidad pasada semanas después", vec![last_christmas()]),
+        ("la Navidad Pasada Año", vec![row("Navidad Pasada", "2025-12-25", "2025-12-26")]),
+        ("la navidad pasada lunes", vec![last_christmas(), row("lunes", "2026-07-20", "2026-07-21")]),
+        ("la semana santa pasada año de crisis", vec![row("semana santa pasada", "2026-03-29", "2026-04-06")]),
+        // Agreeing words in one paragraph still open the next phrase, so
+        // `próximos` is not the holiday's.
+        ("navidad próximos meses", vec![row("navidad", "2026-12-25", "2026-12-26")]),
+        (
+            "navidad próximos lunes",
+            vec![row("navidad", "2026-12-25", "2026-12-26"), row("próximos lunes", "2026-07-20", "2026-07-21")],
+        ),
+    ] {
+        let got = temporal(&analyzer, query);
+        if got != want {
+            misses.push(format!("es {query:?}: got {got:?}, want {want:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
