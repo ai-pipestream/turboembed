@@ -370,6 +370,21 @@ fn figure_dates_that_name_no_day_stay_cut_or_split() {
     }
 }
 
+/// A decimal, price or version in prose does not become the first day
+/// of a range merely because a named date follows it.
+#[test]
+fn dotted_numbers_in_prose_stay_out_of_date_ranges() {
+    for (query, day, date) in [
+        ("precio de 12.05 hasta 3 de agosto", "3 de agosto", "2026-08-03"),
+        ("versión 3.10 y 3 de mayo", "3 de mayo", "2026-05-03"),
+        ("artículo 12.05 y 3 de agosto", "3 de agosto", "2026-08-03"),
+        ("artículo 12.05 a 3 de agosto", "3 de agosto", "2026-08-03"),
+    ] {
+        let (filters, _) = spanish_filters(query);
+        assert_eq!(filters, vec![spanish_day(day, date)], "{query}");
+    }
+}
+
 /// The longer reach for a spelled day 31 takes only a range's own words:
 /// a lone day keeps its one-day reading, and an amount of money or a
 /// word inside a web address stays out of the window.
@@ -401,5 +416,23 @@ fn a_spelled_day_31_takes_no_other_words() {
         let plan = analyzer().analyze(query).unwrap();
         let got: Vec<&str> = plan.filters.iter().map(|f| f.surface.as_str()).collect();
         assert_eq!((got.as_slice(), plan.free_text.as_str()), (surfaces, free), "{query}");
+    }
+}
+
+/// A decimal, a price or a version beside a preposition is no day: the
+/// dots are a date only as the first day of a range that names its
+/// month in words.
+#[test]
+fn dotted_decimals_read_no_date() {
+    for query in [
+        "versión 3.10 de python",
+        "python 3.11 de 64 bits",
+        "a 1.20 metros",
+        "tasa del 3.12",
+        "hasta 2.5 veces",
+        "desde 1.5 hasta 2.5",
+        "kernel 5.15 a 6.1",
+    ] {
+        assert_eq!(spanish_filters(query).0, [], "{query}");
     }
 }

@@ -119,41 +119,49 @@ fn dot_parts(raw: &str) -> Option<(i64, i64)> {
     Some((d.parse().ok()?, m.parse().ok()?))
 }
 
-/// Whether a dotted day and month is a percent instead (`6.05 por
-/// ciento`, `6.05%`), which stays a quantity.
-fn is_dot_percent(c: &Ctx<'_>) -> bool {
-    c.after().is_some_and(|a| {
-        if c.word(a) == "%" {
-            return true;
+/// Whether a range connector and a real day with its month in words
+/// follow the match: `al 31 de julio`, `hasta el 3 de agosto`.
+fn opens_month_range(c: &Ctx<'_>) -> bool {
+    let Some(a) = c.after().filter(|&a| c.joins_previous(a)) else { return false };
+    let connector = c.word(a);
+    if !matches!(connector, "a" | "al" | "hasta" | "y") {
+        return false;
+    }
+    let opened = match c.before() {
+        None => connector != "y",
+        Some(b) if c.word(b) == "entre" => connector == "y",
+        Some(b) if matches!(c.word(b), "del" | "desde") => connector != "y",
+        Some(b) if c.word(b) == "de" && connector != "y" => {
+            b == 0
+                || !c.joins_previous(b)
+                || c.lexeme(b - 1).kind == Kind::Punct
+                || b >= 2 && c.word(b - 1) == "partir" && c.word(b - 2) == "a"
         }
-        if c.word(a) != "por" {
-            return false;
-        }
-        let mut k = a + 1;
-        while k < c.lexed.len() && c.lexeme(k).kind == Kind::Punct {
-            k += 1;
-        }
-        k < c.lexed.len() && matches!(c.word(k), "ciento" | "cien")
-    })
+        _ => false,
+    };
+    if !opened {
+        return false;
+    }
+    let k = if a + 1 < c.lexed.len() && c.word(a + 1) == "el" { a + 2 } else { a + 1 };
+    if k + 2 >= c.lexed.len() || !(a + 1..=k + 2).all(|i| c.joins_previous(i)) {
+        return false;
+    }
+    let day = c.raw(k);
+    day.len() <= 2
+        && day.bytes().all(|b| b.is_ascii_digit())
+        && day.parse::<u8>().is_ok_and(|d| (1..=31).contains(&d))
+        && c.word(k + 1) == "de"
+        && SPANISH_TIMES.lexicon().lookup(c.word(k + 2)).iter().any(|e| e.dim == MONTH)
 }
 
 /// A day and a month written with a dot, `15.06`: day first, the other
 /// way round only when the second cannot be a month, as with a slash.
-/// The dots stand after a word that opens a date, or before a connector
-/// or year particle that reads them (`del 15.06 al 31 de julio`, `15.06
-/// de 2026`); anywhere else they are a decimal or a version, not a day.
+/// The dots are a day only as the first day of a range whose last day
+/// names its month in words (`del 15.06 al 31 de julio`); anywhere else
+/// they are a decimal, a price or a version (`de 3.5 a 4.5 millones`,
+/// `precio de 12.05 euros`, `versión 3.10 de python`), not a day.
 pub(super) fn b_dot(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if is_dot_percent(c) {
-        return None;
-    }
-    // An article stays out: after `las` the dots are a clock (`las
-    // 15.06`) or nothing (`las 9.3`), never a day.
-    let opens = c
-        .before()
-        .map(|p| c.word(p))
-        .is_some_and(|b| matches!(b, "de" | "del" | "desde" | "hasta" | "entre" | "a" | "al"));
-    let reads = c.after().is_some_and(|a| matches!(c.word(a), "a" | "al" | "hasta" | "-" | "~" | "de" | "del"));
-    if !opens && !reads {
+    if !opens_month_range(c) {
         return None;
     }
     let (d, m) = dot_parts(c.raw(c.start))?;
