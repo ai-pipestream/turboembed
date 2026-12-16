@@ -600,10 +600,10 @@ proposed. Both passes use the 10H encoder and the same projection.
 
 On Chapter I, small v2.1 at 64 positions, small v2.5 at 32 and centered
 multilingual at 32 recovered the first “neighbourhood” (UTF-16 units
-206–219). Small v2.1 scored it 0.612 and multilingual scored it 0.766.
+206-219). Small v2.1 scored it 0.612 and multilingual scored it 0.766.
 Small v2.5 abstained. GLiNER2 then scored `man → lives in → neighbourhood`
 at 0.998. With its usual window, multilingual scored the location at
-0.144. The balanced window moved from source units 171–261 to 169–255.
+0.144. The balanced window moved from source units 171-261 to 169-255.
 
 The [saved 10H graph](receipts/gliner-multi-v21-hailo10h/centered-s64-chapter-i.graph)
 has 42 mentions, each present in the original 54-mention CPU reference,
@@ -613,7 +613,7 @@ Warm click-to-graph medians were 22.51 s on the 10H and 17.64 s on the
 original CPU configuration, so this placement is slower than the CPU on
 the same board. [See the Relationships tab](receipts/gliner-multi-v21-hailo10h/centered-s64-workbench.png)
 or [its six predictions](receipts/gliner-multi-v21-hailo10h/centered-s64-relations.png).
-The second “neighbourhood”, at 3920–3933, is still missing.
+The second “neighbourhood”, at 3920-3933, is still missing.
 
 Keeping all three windows at 32 recovers [all six edges](receipts/gliner-multi-v21-hailo10h/centered-s32-chapter-i.graph)
 and 47 exact CPU mentions in 23.25 s. It returns two additional mentions

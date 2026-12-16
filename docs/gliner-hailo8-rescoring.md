@@ -16,7 +16,7 @@ The CPU output is a model prediction. It is not a human annotation.
 ## Chapter I
 
 Both boards recovered `man → lives in → neighbourhood`. The first mention
-of “man” is at 171–174 and the first “neighbourhood” at 206–219. Small
+of “man” is at 171-174 and the first “neighbourhood” at 206-219. Small
 v2.5 voted 0.507 and 0.885. Multilingual voted 0.680 and 0.535. Small
 v2.1 abstained on both. GLiNER2 scored the relationship at 0.998.
 The [Relationships table](receipts/gliner-multi-v21-hailo8/confirmed-relations.png)
@@ -52,10 +52,10 @@ graphs. The files can differ in device and execution metadata.
 All six edges match the original CPU graph and the 10H graph. The
 matched-window CPU also found `Mr. Bennet → spouse of → wife`.
 Against the original CPU there were 33 exact mentions and three extra
-typed spans. “Michaelmas” (1214–1224) was labeled as a location. The CPU
-labeled it as a person. Two additional mentions were “I” at 2480–2481
-and 2494–2495. Against the matched CPU there were 32 exact mentions,
-with “woman” (4355–4360) also additional.
+typed spans. “Michaelmas” (1214-1224) was labeled as a location. The CPU
+labeled it as a person. Two additional mentions were “I” at 2480-2481
+and 2494-2495. Against the matched CPU there were 32 exact mentions,
+with “woman” (4355-4360) also additional.
 The [individual votes](receipts/gliner-multi-v21-hailo8/english-mention-checks.json)
 under `originalVotes` show that the two small Hailo-8 models alone met the
 quorum for “Michaelmas” as a location (0.594 and 0.877). The second
@@ -87,9 +87,9 @@ window. Shifting the surrounding words also changed the CPU reading.
 In a separate run with a holiday label, both small checkpoints identified
 Michaelmas as a holiday.
 
-At 2480–2481 both small v2.5 (0.516) and multilingual v2.1 (0.687)
-selected the first “I”. At 2494–2495 small v2.5 selected “I” (0.523),
-while multilingual selected “I assure you” at 2494–2506 (0.509).
+At 2480-2481 both small v2.5 (0.516) and multilingual v2.1 (0.687)
+selected the first “I”. At 2494-2495 small v2.5 selected “I” (0.523),
+while multilingual selected “I assure you” at 2494-2506 (0.509).
 The ensemble allows overlapping spans with the same label, so these
 predictions supported one consensus mention. Small v2.1 abstained on
 both pronouns.
@@ -181,11 +181,11 @@ in all 12 blocks matched 37 with 48 predictions (F1 0.747). This is
 a different test set from the book-disjoint LitBank test above.
 
 The wider model's earliest centered window gave “man” a vote but
-missed “neighbourhood” at 206–219 on Chapter I. The Pi 5 took 46.71 s
+missed “neighbourhood” at 206-219 on Chapter I. The Pi 5 took 46.71 s
 and the Compute Module 5 took 47.10 s. Both returned 42 mentions and
 matched 5 of the 6 original CPU edges. Each had 4 additional typed spans
 against the original CPU. The wider model also predicted
-`spouse of` in both directions between “he” at 1767–1769 and 1851–1853.
+`spouse of` in both directions between “he” at 1767-1769 and 1851-1853.
 The workbench used to hide these edges because the display groups both
 mentions into one node. The graph now draws a loop. Open **As tables**
 to [inspect both directed mention pairs and their scores](receipts/gliner-multi-v21-hailo8/grouped-mentions.png)
