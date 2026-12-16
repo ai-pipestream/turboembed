@@ -12308,16 +12308,19 @@ function reading(i, j, cosine2) {
   if (i === j) return `Text ${i + 1} with itself: ${cosine2.toFixed(3)}`;
   return `Text ${i + 1} and text ${j + 1}: cosine ${cosine2.toFixed(3)}`;
 }
+function shade2(cosine2) {
+  return strength(place(cosine2, 0, 1));
+}
 function similarity(box6, texts2, vectors) {
   const sim = matrix(vectors);
-  const [lo, hi] = range(sim);
+  const outlined = texts2.length > 2;
   const head = el("tr", {}, el("td", {}), texts2.map((_, j) => el("th", { scope: "col", text: `#${j + 1}` })));
   const rows2 = sim.map((row, i) => {
-    const top = best(sim, i);
+    const top = outlined ? best(sim, i) : -1;
     const cells = row.map(
       (x, j) => el("td", {
         class: j === top ? "cell best" : "cell",
-        style: `background: rgba(var(--heat), ${strength(place(x, lo, hi)).toFixed(3)})`,
+        style: `background: rgba(var(--heat), ${shade2(x).toFixed(3)})`,
         "aria-label": reading(i, j, x) + (j === top ? ", the closest to this text" : ""),
         text: x.toFixed(3)
       })
@@ -12326,7 +12329,7 @@ function similarity(box6, texts2, vectors) {
   });
   const dim = vectors[0]?.length ?? 0;
   box6.replaceChildren(
-    el("p", { class: "turbo-note", text: `${vectors.length} vectors of ${dim} numbers each. Each cell is the cosine between two of them: 1 points the same way, 0 is unrelated. Outlined: each row's closest other text.` }),
+    el("p", { class: "turbo-note", text: `${vectors.length} vectors of ${dim} numbers each. Each cell is the cosine between two of them: 1 points the same way, 0 is unrelated. The darker the cell, the nearer to 1.${outlined ? " Outlined: each row's closest other text." : ""}` }),
     el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "Cosine similarity between the texts" }, el("table", { class: "turbo-matrix" }, head, rows2))
   );
 }

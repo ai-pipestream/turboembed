@@ -10,7 +10,7 @@ import { ModelInferRequestSchema, type ModelInferRequest } from "../src/gen/open
 import { CapabilitiesResponseSchema, DeviceBackend } from "../src/gen/turbo_analysis_pb.js";
 import { fieldRows, textOf, typeOf } from "../src/learn/call.js";
 import { linesOf, path, settingsOf, type Context } from "../src/learn/contract.js";
-import { reading } from "../src/learn/figures/similarity.js";
+import { reading, shade } from "../src/learn/figures/similarity.js";
 import { RUNS } from "../src/learn/registry.js";
 import { failure, methodOf, tripLine } from "../src/learn/run.js";
 
@@ -150,6 +150,14 @@ test("a method's path is the one the bridge and the server use", () => {
 test("a matrix cell reads as a sentence", () => {
   assert.equal(reading(0, 1, 0.71234), "Text 1 and text 2: cosine 0.712");
   assert.equal(reading(2, 2, 1), "Text 3 with itself: 1.000");
+});
+
+test("a cell is shaded by the cosine itself, so an unrelated pair stays pale", () => {
+  // Measured on potion-base-8M: an unrelated pair, the lesson's pair, a text with itself.
+  const [apart, alike, same] = [shade(-0.033), shade(0.4), shade(1)];
+  assert.equal(apart, shade(0), "nothing below 0 is darker than 0");
+  assert.ok(apart < 0.1 && alike > 0.3 && alike < 0.5 && same > 0.8, `${apart} ${alike} ${same}`);
+  assert.equal(shade(1.2), same);
 });
 
 test("the round trip is reported as measured in the browser", () => {

@@ -91,6 +91,8 @@ for (const [name, width, height] of [["desktop", 1280, 900], ["phone", 390, 844]
       assert.match((await block.locator(".turbo-status").textContent()) ?? "", /^Answered in \d+(\.\d s| ms), measured in this browser/);
       assert.match((await block.locator(".turbo-where").textContent()) ?? "", new RegExp(`^${models[0].split(" on ")[0]} answered on CPU`));
       assert.equal(await block.locator("td.cell").first().getAttribute("aria-label"), "Text 1 with itself: 1.000");
+      // Two texts: each is the other's only neighbour, so nothing is outlined.
+      assert.equal(await block.locator("td.best").count(), 0);
 
       // "Show the call": the method and the request's fields, from the descriptors.
       await block.locator("details.turbo-call summary").click();
@@ -115,6 +117,7 @@ for (const [name, width, height] of [["desktop", 1280, 900], ["phone", 390, 844]
       await block.locator("textarea").press("Control+Enter");
       await block.locator("table.turbo-matrix tr:nth-child(4)").waitFor();
       assert.equal((await cells(page)).length, 3);
+      assert.equal(await block.locator("td.best").count(), 3, "with three texts, each row's closest other text is outlined");
       assert.match((await block.locator(".turbo-where").textContent()) ?? "", new RegExp(`^${models[1].split(" on ")[0]} answered`));
       assert.deepEqual(await faults(page), []);
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/learn-first-call-${name}.png`, fullPage: true });
@@ -319,13 +322,17 @@ test("Your first call says what its block shows, on the model the lesson names",
     // The caption: two sentences that share only two small words score 0.40.
     const alike = (await cells(page))[0][1];
     assert.equal(Number(alike).toFixed(2), "0.40", `the cat and the kitten: cosine ${alike}`);
+    if (SHOTS) await block.screenshot({ path: `${SHOTS}/learn-first-call-real.png` });
     // Things to try: an unrelated second sentence scores about -0.03.
     await block.locator("textarea").fill("The cat sat on the mat.\nInterest rates rose again in March.");
     await block.locator("button.turbo-run").click();
     await page.waitForFunction((before) => document.querySelector("table.turbo-matrix tr:nth-child(2) td.cell:nth-child(3)")?.textContent !== before, alike);
     const apart = (await cells(page))[0][1];
     assert.equal(Number(apart).toFixed(2), "-0.03", `an unrelated sentence: cosine ${apart}`);
-    if (SHOTS) await block.screenshot({ path: `${SHOTS}/learn-first-call-real.png` });
+    // The cell says so to the eye as well: an unrelated pair is pale, a text with itself is not.
+    const alpha = (nth: number): Promise<number> =>
+      page.locator("table.turbo-matrix tr:nth-child(2) td.cell").nth(nth).evaluate((c) => Number(/rgba\(.*,\s*([\d.]+)\)/.exec(getComputedStyle(c).backgroundColor)?.[1] ?? "1"));
+    assert.ok((await alpha(1)) < 0.1 && (await alpha(0)) > 0.8, `shades ${await alpha(1)} and ${await alpha(0)}`);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
