@@ -144,7 +144,7 @@ pub(super) fn partir_range_reservation(parser: &Parser, id: u32, ctx: &Ctx<'_>) 
             m.dim != Dim::DEAD
                 && m.end > node.start
                 && m.end < node.end
-                && matches!(super::rule_name(rules, m), "moded_more_from" | "range_less_from")
+                && matches!(super::rule_name(rules, m), "moded_more_from" | "range_less_from" | "moded_no_menos_de_dt")
                 && super::keep(rules, m, &Ctx { start: m.start as usize, end: m.end as usize, ..*ctx })
         })
     });
