@@ -134,10 +134,11 @@ fn excerpt(r: &mut Renderer<'_>, language: &str, attributes: &[&str], body: &str
         r.fault(line, format!("`{language}` is not a language name"));
         return;
     }
-    // A `:` would be a drive or a scheme, and an empty part a path that
-    // prints doubled in the link.
-    if source.starts_with(['/', '.']) || source.contains("..") || source.contains(['\\', ':']) || source.contains("//")
-    {
+    // A `:` would be a drive or a scheme, an empty part a path that
+    // prints doubled in the link, and a `.` part one some hosts do not
+    // resolve.
+    let segments_ok = source.split('/').all(|part| !part.is_empty() && part != "." && part != "..");
+    if source.starts_with('.') || !segments_ok || source.contains(['\\', ':']) {
         r.fault(line, format!("`source={source}`: give the file's path from the root of the repository"));
         return;
     }

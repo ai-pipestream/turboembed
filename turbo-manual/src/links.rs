@@ -83,8 +83,7 @@ pub(crate) fn resolve(options: &Options, lesson: &str, destination: &str, image:
     if let Some(id) = destination.strip_prefix('#') {
         return Ok(Resolved { href: destination.to_owned(), target: Target::Here(id.to_owned()) });
     }
-    if let Some(address) = ["http://", "https://", "mailto:"].iter().find_map(|scheme| destination.strip_prefix(scheme))
-    {
+    if let Some(address) = outside(destination) {
         if address.is_empty() || address.starts_with(['/', '?', '#']) {
             return Err(format!("`{destination}` names no address"));
         }
@@ -94,9 +93,23 @@ pub(crate) fn resolve(options: &Options, lesson: &str, destination: &str, image:
         Some((path, fragment)) => (path, Some(fragment)),
         None => (destination, None),
     };
+    // A query stays on a link to the repository, where GitHub reads one
+    // such as `?plain=1`; a page of the manual reads none.
+    let (path, query) = match path.split_once('?') {
+        Some((path, query)) => (path, Some(query)),
+        None => (path, None),
+    };
     let path = relative(lesson, path)?;
     let anchor = fragment.map(|f| format!("#{f}")).unwrap_or_default();
-    match path.strip_prefix("manual/") {
+    let inside = path.strip_prefix("manual/");
+    if let (Some(inside), Some(query)) = (inside, query)
+        && (inside.ends_with(".md") || inside.starts_with("figures/"))
+    {
+        return Err(format!("`{destination}`: a page or image of the manual takes no `?{query}`; drop it"));
+    }
+    // `#` alone leads to the top of the page, like no fragment at all.
+    let fragment = fragment.filter(|f| !f.is_empty());
+    match inside {
         Some(inside) if inside.ends_with(".md") && inside != "SUMMARY.md" && inside != "blocks.md" => Ok(Resolved {
             href: format!("{}{anchor}", lesson_href(options, inside)),
             target: Target::Lesson(inside.to_owned(), fragment.map(str::to_owned)),
@@ -104,8 +117,23 @@ pub(crate) fn resolve(options: &Options, lesson: &str, destination: &str, image:
         Some(inside) if inside.starts_with("figures/") => {
             Ok(Resolved { href: format!("{}{inside}", options.base), target: Target::Figure(inside.to_owned()) })
         }
-        _ => Ok(Resolved { href: format!("{}{path}{anchor}", options.repository), target: Target::Repository(path) }),
+        _ => {
+            let query = query.map(|q| format!("?{q}")).unwrap_or_default();
+            Ok(Resolved {
+                href: format!("{}{path}{query}{anchor}", options.repository),
+                target: Target::Repository(path),
+            })
+        }
     }
+}
+
+/// The address after an `http://`, `https://` or `mailto:` scheme, which
+/// is read in any case, as browsers read it.
+pub(crate) fn outside(destination: &str) -> Option<&str> {
+    ["http://", "https://", "mailto:"].iter().find_map(|scheme| {
+        let head = destination.get(..scheme.len())?;
+        head.eq_ignore_ascii_case(scheme).then(|| &destination[scheme.len()..])
+    })
 }
 
 /// `path`, written in the lesson at `lesson`, as a path from the

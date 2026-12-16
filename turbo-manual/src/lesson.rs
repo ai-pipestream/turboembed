@@ -50,6 +50,7 @@ pub(crate) fn render(path: &str, text: &str, registry: &Registry, options: &Opti
     }
     for (line, target) in &rendered.targets {
         if let Target::Here(id) = target
+            && !id.is_empty()
             && !rendered.headings.iter().any(|h| h.id == *id)
         {
             faults.push(Fault::new(*line, format!("`#{id}` is no heading of this lesson")));
