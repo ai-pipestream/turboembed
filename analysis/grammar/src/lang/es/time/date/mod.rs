@@ -20,7 +20,7 @@ use crate::lang::es::time::{
     ABBR, AMOUNT, ART, DATE, DAYWORD, DE, DIG, DOM, DT, DUR, HOL, HOLIDAY, KIND, MD, MDAY, MONTH, MONTHD, PERIOD,
     PLURAL, QTR, RELW, SEASON, SEP, SHORT, UNIT, WD, WEEKDAY, YEAR,
 };
-use crate::lang::es::{INT, ORD, TENS};
+use crate::lang::es::{INT, ORD, TEEN, TENS};
 
 /// A range that supplies a month or year to its first day must outrank
 /// a datetime made from just the second day and its attached clock.
@@ -115,6 +115,12 @@ fn range_parts(parser: &Parser, id: u32) -> Option<[(u32, Point); 2]> {
     }
     let (start, end) = calendar_days(parser.times().get(&node.value))?;
     let kids = chart.children(id);
+    // `a partir de` keeps its `de` or `del` as the range's first child,
+    // ahead of the first endpoint.
+    let kids = match kids.split_first() {
+        Some((&de, rest)) if chart.nodes[de as usize].dim == DE => rest,
+        _ => kids,
+    };
     let first = *kids.first()?;
     let left = &chart.nodes[first as usize];
     let second = if left.dim == MDAY {
@@ -140,8 +146,8 @@ pub(super) fn split_range(parser: &Parser, id: u32, reserved_end: u32) -> Option
     }
     let chart = parser.chart();
     let lex = &parser.lexed().lexemes;
-    let part = |node: u32, end: u32, point| Mention {
-        start: lex[chart.nodes[node as usize].start as usize].start,
+    let part = |from: u32, node: u32, end: u32, point| Mention {
+        start: lex[chart.nodes[from as usize].start as usize].start,
         end,
         node,
         value: parser.times().intern(TimeValue::point(point)),
@@ -149,7 +155,9 @@ pub(super) fn split_range(parser: &Parser, id: u32, reserved_end: u32) -> Option
     let byte_end = |i: u32| lex[chart.nodes[i as usize].end as usize - 1].end;
     // A failed endpoint must mask any nested clock in other time layers.
     let until = if impossible(end.date) { reserved_end } else { byte_end(id) };
-    Some([part(first, byte_end(first), start), part(second, until, end)])
+    // The first part starts with the range, so the words that open it
+    // (`desde`, `del`) go with the first day and are not left behind.
+    Some([part(id, first, byte_end(first), start), part(second, second, until, end)])
 }
 
 mod builders;

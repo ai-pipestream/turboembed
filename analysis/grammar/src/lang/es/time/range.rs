@@ -6,7 +6,7 @@
 
 use turbo_analysis_layers::{Portion, Relation, TimeGrain};
 
-use crate::engine::{Build, Ctx, Item, Rule, node, opt_glued_word, opt_word, word};
+use crate::engine::{Build, Ctx, Dim, Item, Parser, Rule, node, opt_glued_word, opt_word, word};
 use crate::lang::en::time::date::unit_grain;
 use crate::lang::en::time::range::{self as en, signed_bound};
 use crate::lang::en::time::{date_of, r, tval};
@@ -122,6 +122,33 @@ fn b_later_or_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_later(v, c).or_else(|| en::b_after(v, c))
 }
 
+/// Reserve an `a partir de` range when a `<head> <length> a partir de
+/// <point>` move overlaps its start, so real ranges (`a partir del lunes
+/// hasta el viernes`) stay intact while non-range phrases (`a la venta`,
+/// `al cliente`, `hasta aquí`, `- urgente`) still bind as one move.
+pub(super) fn partir_range_reservation(parser: &Parser, id: u32, ctx: &Ctx<'_>) -> Option<u32> {
+    let chart = parser.chart();
+    let node = &chart.nodes[id as usize];
+    if node.dim != RANGE
+        || ctx.word(ctx.start) != "a"
+        || ctx.start + 1 >= ctx.end
+        || ctx.word(ctx.start + 1) != "partir"
+    {
+        return None;
+    }
+    let rules = parser.grammar().rules();
+    let overlaps_from = (0..ctx.start).filter(|&pos| matches!(ctx.word(pos), "mas" | "menos" | "no")).any(|pos| {
+        chart.starting_at(pos).any(|(_, m)| {
+            m.dim != Dim::DEAD
+                && m.end > node.start
+                && m.end < node.end
+                && matches!(super::rule_name(rules, m), "moded_more_from" | "range_less_from")
+                && super::keep(rules, m, &Ctx { start: m.start as usize, end: m.end as usize, ..*ctx })
+        })
+    });
+    overlaps_from.then(|| ctx.lexeme(ctx.end - 1).end)
+}
+
 /// `> las 3`: after a sign, `la` or `las` and a bare hour are a clock
 /// only where the clause ends (see [`super::symbolic_bare_allowed`]), so
 /// `> las 3 en stock` and `> el 3%` compare nothing.
@@ -209,6 +236,14 @@ static BEFORE_STARTING: &[Rule] = &[
     rr("range_de", RANGE, &[word("de"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_del", RANGE, &[word("del"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_desde", RANGE, &[word("desde"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
+    // `a partir de` opens a range as `desde` does: `a partir de hoy hasta el
+    // viernes`.
+    rr(
+        "range_a_partir",
+        RANGE,
+        &[word("a"), word("partir"), node(DE), node(ADPOINT), node(TO), node(ADPOINT)],
+        |v, c| b_range(&v[1..], c),
+    ),
     rr("range_entre", RANGE, &[word("entre"), node(ADPOINT), word("y"), node(ADPOINT)], b_range),
     rr("range_entre_to", RANGE, &[word("entre"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     // The second day may take its article after the connector: `del 1
@@ -231,6 +266,23 @@ static BEFORE_STARTING: &[Rule] = &[
         RANGE,
         &[word("desde"), node(MDAY), node(TO), opt_word("el"), node(MDAY), node(DE), node(DPOINT)],
         days_of,
+    ),
+    // `a partir del 1 al 3 de julio` opens a day range as `desde` does.
+    rr(
+        "range_a_partir_days_of",
+        RANGE,
+        &[
+            word("a"),
+            word("partir"),
+            node(DE),
+            node(MDAY),
+            node(TO),
+            opt_word("el"),
+            node(MDAY),
+            node(DE),
+            node(DPOINT),
+        ],
+        |v, c| days_of(&v[1..], c),
     ),
     rr(
         "range_entre_days_of",
