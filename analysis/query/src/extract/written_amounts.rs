@@ -227,7 +227,7 @@ fn link_before_half(src: &str, toks: &[Span], last: usize) -> Option<usize> {
     if is(last, |w| matches!(w, "medio" | "media")) {
         back(last, |w| w == "y")
     } else if is(last, |w| w == "half") {
-        let article = back(last, |w| matches!(w, "a" | "een"));
+        let article = back(last, |w| matches!(w, "a" | "een" | "één"));
         let link = back(article.unwrap_or(last), |w| matches!(w, "and" | "en"))?;
         let english = is(link, |w| w == "and");
         (!article.is_some_and(|a| is(a, |w| w == "a") != english)).then_some(link)

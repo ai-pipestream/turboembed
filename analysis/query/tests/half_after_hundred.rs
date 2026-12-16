@@ -84,6 +84,7 @@ fn a_half_after_a_hundred_has_no_reading_outside_money() {
         ("en", "a hundred and one-half days", free("hundred one half days")),
         ("en", "a hundred and a half hours", free("hundred half hours")),
         ("nl", "honderd en een half kilometer", free("honderd half kilometer")),
+        ("nl", "honderd en één half kilometer", free("honderd één half kilometer")),
         ("nl", "tweehonderd en een half kilometer", free("tweehonderd half kilometer")),
         ("nl", "duizend en een half meter", free("duizend half meter")),
         ("nl", "tweeduizend en een half meter", free("tweeduizend half meter")),
@@ -124,6 +125,7 @@ fn a_half_after_the_unit_of_a_hundred_has_no_reading_in_a_length() {
         ("es", "cien días y medio", free("cien días medio")),
         ("es", "ciento un días y medio", free("ciento días medio")),
         ("nl", "honderd dagen en een half", free("honderd dagen half")),
+        ("nl", "honderd dagen en één half", free("honderd dagen één half")),
         ("nl", "tweehonderd dagen en een half", free("tweehonderd dagen half")),
         ("nl", "duizend uur en een half", free("duizend uur half")),
     ]);
