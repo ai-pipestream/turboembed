@@ -114,3 +114,36 @@ fn bare_mixed_number_without_currency_still_reads_five_and_a_half_hours() {
         }
     }
 }
+
+/// A currency sign glued after a date or a clock opens the next amount
+/// (`7/4/2026€20`): it is no price sign of the number before it, so the
+/// date and the clock keep the reading they have beside a spaced price.
+#[test]
+fn a_sign_that_opens_the_next_amount_leaves_the_time_before_it() {
+    let a = analyzer("en");
+    let day = |from: &str, to: &str| (Some(local(from)), Some(local(to)));
+    for (query, surface, (start, end), price, free) in [
+        ("7/4/2026€20", "7/4/2026", day("2026-07-04T00:00:00", "2026-07-05T00:00:00"), "€20", ""),
+        ("12/25$5", "12/25", day("2026-12-25T00:00:00", "2026-12-26T00:00:00"), "$5", ""),
+        ("in 2024€5 was cheap", "in 2024", day("2024-01-01T00:00:00", "2025-01-01T00:00:00"), "€5", "cheap"),
+        ("3pm€5", "3pm", (Some(15 * 3600), Some(16 * 3600)), "€5", ""),
+    ] {
+        let (got, got_free) = kinds(&a, query);
+        let amount = if price.ends_with("20") { 20.0 } else { 5.0 };
+        let want = vec![
+            Kind::Temporal(surface.into(), QueryComparisonOp::Range, start, end),
+            Kind::Money(price.into(), amount),
+        ];
+        assert_eq!((got, got_free), (want, free.to_owned()), "{query:?}");
+    }
+    // A sign that closes the number stays its price sign: `2024€` is no
+    // year, and the clock after a price reads.
+    let (got, _) = kinds(&a, "2024€");
+    assert!(!got.iter().any(|kind| matches!(kind, Kind::Temporal(..) | Kind::Duration(..))), "{got:?}");
+    let (got, _) = kinds(&a, "5€ 3pm");
+    let want = vec![
+        Kind::Money("5€".into(), 5.0),
+        Kind::Temporal("3pm".into(), QueryComparisonOp::Range, Some(15 * 3600), Some(16 * 3600)),
+    ];
+    assert_eq!(got, want);
+}

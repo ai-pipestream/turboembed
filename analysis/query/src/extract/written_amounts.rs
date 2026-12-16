@@ -135,10 +135,13 @@ fn is_currency_symbol(c: char) -> bool {
 }
 
 /// Whether a Unicode currency symbol (`$`, `€`, `£`, `¥`, etc.) stands
-/// immediately before `start` or immediately after `end` in `src`.
+/// immediately before `start` or immediately after `end` in `src`. A
+/// symbol after `end` with a digit right behind it opens the next amount
+/// (`7/4/2026€20`, `3pm€5`) and is no sign of this token.
 pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool {
+    let mut after = src.get(end..).unwrap_or_default().chars();
     src.get(..start).and_then(|s| s.chars().next_back()).is_some_and(is_currency_symbol)
-        || src.get(end..).and_then(|s| s.chars().next()).is_some_and(is_currency_symbol)
+        || (after.next().is_some_and(is_currency_symbol) && !after.next().is_some_and(|c| c.is_ascii_digit()))
 }
 
 /// The amount that ends just before word `unit`, with only whitespace and
