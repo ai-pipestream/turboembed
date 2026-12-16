@@ -1,7 +1,9 @@
-//! A figure with a dot is a day and month only as the first day of a
-//! range whose last day names its month in words. Anywhere else it is a
-//! decimal, a price or a version, in document text as in queries.
-//! Reference: Tuesday 2026-07-14.
+//! Figures beside a Spanish date that are no day. A figure with a dot is
+//! a day and month only as the first day of a range whose last day names
+//! its month in words; anywhere else it is a decimal, a price or a
+//! version. A bare number after a date joins it as a last day only
+//! after `al`, or `hasta` under `desde`; after `a` it is a distance, a
+//! price or a count. Reference: Tuesday 2026-07-14.
 
 use turbo_analysis::ViewId;
 use turbo_analysis_layers::DateTime;
@@ -68,6 +70,30 @@ fn a_dotted_first_day_of_a_range_that_names_its_month_is_a_day() {
             ("ventas del 15.06 al 31 de julio", "del 15.06 al 31 de julio", "(XXXX-06-15,XXXX-07-31,P46D)"),
         ] {
             assert_eq!(mentions(&annotator, text), [(surface.to_owned(), timex.to_owned())], "{text}");
+        }
+    }
+}
+
+#[test]
+fn a_number_after_a_date_is_a_last_day_only_after_al() {
+    for annotator in [TimeAnnotator::spanish(), TimeAnnotator::spanish_for_queries()] {
+        for (text, rows) in [
+            ("llegaron el 15 de junio a 20 km de la costa", vec![("15 de junio", "XXXX-06-15")]),
+            ("vendió el 15 de junio a 30 dólares", vec![("15 de junio", "XXXX-06-15")]),
+            ("pagó el 15 de junio hasta 30 euros", vec![("15 de junio", "XXXX-06-15")]),
+            ("entregas del 1 de julio a 25 clientes", vec![("1 de julio", "XXXX-07-01")]),
+            ("el 15/06 a 20 grados", vec![("15/06", "XXXX-06-15")]),
+            ("el 15 de junio de 2026 a 20 grados", vec![("15 de junio de 2026", "2026-06-15")]),
+            ("2026-06-15 a 20 grados", vec![("2026-06-15", "2026-06-15")]),
+            (
+                "reunión el 4 de julio a 10 minutos del centro",
+                vec![("4 de julio", "XXXX-07-04"), ("10 minutos", "PT10M")],
+            ),
+            ("del 15 de junio al 20", vec![("del 15 de junio al 20", "(XXXX-06-15,XXXX-06-20,P5D)")]),
+            ("el 15/06 al 20", vec![("15/06 al 20", "(XXXX-06-15,XXXX-06-20,P5D)")]),
+        ] {
+            let want: Vec<(String, String)> = rows.iter().map(|(s, t)| ((*s).to_owned(), (*t).to_owned())).collect();
+            assert_eq!(mentions(&annotator, text), want, "{text}");
         }
     }
 }

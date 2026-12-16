@@ -436,3 +436,26 @@ fn dotted_decimals_read_no_date() {
         assert_eq!(spanish_filters(query).0, [], "{query}");
     }
 }
+
+/// A number after a date and `a` or `hasta` is a distance or a price,
+/// not a last day: the date stays one day and the amount keeps its own
+/// filter.
+#[test]
+fn a_number_after_a_date_keeps_its_own_filter() {
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_default_language("es")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    for (query, surfaces) in [
+        ("llegaron el 15 de junio a 20 km de la costa", vec!["15 de junio", "20 km"]),
+        ("vendió el 15 de junio a 30 dólares", vec!["15 de junio", "30 dólares"]),
+        ("pagó el 15 de junio hasta 30 euros", vec!["15 de junio", "30 euros"]),
+        ("del 15 de junio a 20 euros", vec!["15 de junio", "20 euros"]),
+        ("del 15 de junio al 20", vec!["del 15 de junio al 20"]),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let got: Vec<&str> = plan.filters.iter().map(|f| f.surface.as_str()).collect();
+        assert_eq!(got, surfaces, "{query}");
+    }
+}

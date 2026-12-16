@@ -124,6 +124,21 @@ fn mixed_day_range(v: &[Value], c: &Ctx<'_>, mday_first: bool) -> Option<Value> 
     if !mday_first && !matches!(c.word(c.start), "de" | "del" | "desde") && refuses_figures(c) {
         return None;
     }
+    // A bare last day needs `al`, or `hasta` after `desde`: a number
+    // after `a`, a dash or a lone `hasta` is a distance, a price or a
+    // count (`el 15 de junio a 20 km`, `el 15 de junio hasta 30 euros`).
+    if !mday_first {
+        let connector =
+            (c.start..c.end).rev().map(|i| c.word(i)).find(|w| matches!(*w, "a" | "al" | "hasta" | "-" | "~"));
+        let reads = match connector {
+            Some("al") => true,
+            Some("hasta") => c.word(c.start) == "desde",
+            _ => false,
+        };
+        if !reads {
+            return None;
+        }
+    }
     // Only `hasta` reads an article after the connector (`del 1 hasta
     // el 3 de julio`); `a el`, `al el`, `- el` and `~ el` join nothing.
     for i in c.start + 1..c.end {
