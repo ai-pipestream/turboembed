@@ -374,6 +374,47 @@ fn spanish_years_in_a_list_read_as_each_year() {
     assert!(misses.is_empty(), "\n{}", misses.join("\n"));
 }
 
+/// Years listed after `los años` with wider separators are those years:
+/// a semicolon, an em dash, `ó`, `ni`, `y/o`, and a comma after
+/// `entre`, where only `y` joins a range. An en dash joins the two
+/// years as one range instead.
+#[test]
+fn spanish_years_in_wider_lists_read_as_each_year() {
+    let year = |y: i32| {
+        let (start, end) = (local(&format!("{y}-01-01T00:00")), local(&format!("{}-01-01T00:00", y + 1)));
+        (y.to_string(), QueryComparisonOp::Range, Some(start), Some(end))
+    };
+    let lists: [(&str, &[i32]); 6] = [
+        ("los años 2020; 2021", &[2020, 2021]),
+        ("los años 2020\u{2014}2021", &[2020, 2021]),
+        ("los años 2020 ó 2021", &[2020, 2021]),
+        ("los años 2020 ni 2021", &[2020, 2021]),
+        ("los años 2020 y/o 2021", &[2020, 2021]),
+        ("entre los años 2020, 2021", &[2020, 2021]),
+    ];
+    let mut misses = Vec::new();
+    for lang in ["es", "en", "nl"] {
+        let analyzer = analyzer(lang);
+        for (query, years) in lists {
+            let want: Vec<Row> = years.iter().map(|&y| year(y)).collect();
+            let (got, free) = temporal(&analyzer, query);
+            if got != want {
+                misses.push(format!("{lang} {query:?}: got {got:?} free {free:?}, want {want:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "\n{}", misses.join("\n"));
+    check(
+        &["es", "en", "nl"],
+        &[(
+            "los años 2020\u{2013}2021",
+            "2020\u{2013}2021",
+            QueryComparisonOp::Range,
+            (Some(local("2020-01-01T00:00")), Some(local("2022-01-01T00:00"))),
+        )],
+    );
+}
+
 /// A round year after `los años` is still the decade when no year
 /// follows it in its paragraph: before a second `los años`, two digits
 /// or a word, also a time word of four letters, and before a year after
