@@ -181,3 +181,16 @@ use builders::*;
 
 mod rules;
 pub(super) use rules::RULES;
+
+/// Whether the match ends on the `viernes` of `viernes negro` or `viernes-
+/// santo`: a weekday inside a holiday's name is no weekday of its own.
+/// The two words are one name across a space inside a paragraph or a
+/// hyphen glued on both sides, so `el viernes - santo remedio` and a
+/// `Negro` that opens the next paragraph leave the day alone.
+pub(super) fn splits_holiday(ctx: &Ctx<'_>) -> bool {
+    let names_viernes = |a: usize| a < ctx.lexed.len() && matches!(ctx.word(a), "negro" | "santo");
+    let hyphen =
+        |a: usize| ctx.is_punct(a, '-') && ctx.lexeme(a).glued && a + 1 < ctx.lexed.len() && ctx.lexeme(a + 1).glued;
+    let spaced = |a: usize| names_viernes(a) && ctx.joins_previous(a);
+    ctx.word(ctx.end - 1) == "viernes" && ctx.after().is_some_and(|a| spaced(a) || (hyphen(a) && names_viernes(a + 1)))
+}
