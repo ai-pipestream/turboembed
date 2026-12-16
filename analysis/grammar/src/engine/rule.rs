@@ -264,6 +264,9 @@ impl<'a> Ctx<'a> {
     }
 }
 
+/// Retain the original name for callers checking the gap between two tokens.
+pub use paragraph_break_in as gap_has_paragraph_break;
+
 /// Whether `text` holds a paragraph break: U+2029, or two or more line
 /// breaks (counting CRLF as one) with only whitespace between them. A
 /// mention may cross one line break but not a paragraph break, and readers
@@ -433,6 +436,8 @@ mod tests {
             lexed.lex(text, &style);
             let ctx = Ctx { text, lexed: &lexed, start: 0, end: lexed.len(), times: &times };
             assert_eq!(ctx.has_paragraph_break(), want, "{text:?}");
+            let gap = &text[ctx.lexeme(1).end as usize..ctx.lexeme(2).start as usize];
+            assert_eq!(gap_has_paragraph_break(gap), want, "{text:?}");
             assert_eq!(ctx.joins_previous(2), !want, "{text:?}");
         }
     }
