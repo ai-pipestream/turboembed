@@ -186,7 +186,7 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
         let relation = if after { Relation::After } else { Relation::Before };
         return emit(c, TimeValue::Point { point: moved, modifier: Modifier::relation(relation), clip: false });
     }
-    if after && moves_from_now(point, &d) {
+    if after && d.millis() > 0 && moves_from_now(point, &d) {
         let window = Range::Between { start: point, start_edge: Edge::Start, end: moved, end_edge: Edge::Start };
         return emit(c, TimeValue::Range { range: window, modifier: Modifier::relation(Relation::Before) });
     }
