@@ -188,6 +188,21 @@ fn fin_de_semana_santa_is_the_weekend() {
     assert_eq!(found("fines de semana santa cruz", AT), found("fines de semana", AT));
 }
 
+/// A year after a relative Holy Week names that run: the relative word
+/// joins the mention and moves nothing, as for a single-day holiday.
+#[test]
+fn relative_semana_santa_with_a_year_names_that_run() {
+    let run_2028 = "(2028-04-09,2028-04-17,P8D)";
+    assert_eq!(one("la próxima semana santa de 2028"), format!("próxima semana santa de 2028|daterange|{run_2028}|"));
+    assert_eq!(one("próxima semana santa 2028"), format!("próxima semana santa 2028|daterange|{run_2028}|"));
+    assert_eq!(
+        one("anterior semana santa de 2020"),
+        "anterior semana santa de 2020|daterange|(2020-04-05,2020-04-13,P8D)|"
+    );
+    // `esta` moves nothing and stays outside, with a year as without one.
+    assert_eq!(one("esta semana santa de 2028"), format!("semana santa de 2028|daterange|{run_2028}|"));
+}
+
 #[test]
 fn end_of_day_takes_the_named_day() {
     for (text, day) in [

@@ -112,6 +112,54 @@ fn a_year_after_a_relative_holiday_names_it() {
             ("la navidad de 2027", "navidad de 2027", "2027-12-25", "2027-12-26"),
         ],
     );
+    check(
+        &["en", "es", "nl"],
+        &[
+            ("la próxima semana santa de 2028", "próxima semana santa de 2028", "2028-04-09", "2028-04-17"),
+            ("próxima semana santa 2028", "próxima semana santa 2028", "2028-04-09", "2028-04-17"),
+            ("proxima semana santa de 2028", "proxima semana santa de 2028", "2028-04-09", "2028-04-17"),
+            ("ultima semana santa de 2028", "ultima semana santa de 2028", "2028-04-09", "2028-04-17"),
+            ("anterior semana santa de 2020", "anterior semana santa de 2020", "2020-04-05", "2020-04-13"),
+            ("siguiente semana santa de 2028", "siguiente semana santa de 2028", "2028-04-09", "2028-04-17"),
+        ],
+    );
+}
+
+/// Only a next or last word before Holy Week joins its year. `esta` stays
+/// outside, the word after the week keeps its own reading beside a year
+/// (as `la navidad pasada de 2028` does), and a comma or a full stop ends
+/// the name.
+#[test]
+fn holy_week_takes_its_year_only_with_a_next_or_last_word_before_it() {
+    check(
+        &["en", "es", "nl"],
+        &[
+            ("La Próxima Semana Santa De 2028", "Próxima Semana Santa De 2028", "2028-04-09", "2028-04-17"),
+            ("la pasada semana santa de 2024", "pasada semana santa de 2024", "2024-03-24", "2024-04-01"),
+            ("la última semana santa de 2025", "última semana santa de 2025", "2025-04-13", "2025-04-21"),
+            ("esta semana santa de 2028", "semana santa de 2028", "2028-04-09", "2028-04-17"),
+            ("la semana santa de 2028", "semana santa de 2028", "2028-04-09", "2028-04-17"),
+            ("la próxima, semana santa de 2028", "semana santa de 2028", "2028-04-09", "2028-04-17"),
+            ("la próxima semana santa", "próxima semana santa", "2027-03-21", "2027-03-29"),
+        ],
+    );
+    let year = || row("2028", "2028-01-01", "2029-01-01");
+    let next = |surface| row(surface, "2027-03-21", "2027-03-29");
+    let mut misses = Vec::new();
+    for lang in ["en", "es", "nl"] {
+        let analyzer = analyzer(lang);
+        for (query, want) in [
+            ("la semana santa pasada de 2028", vec![row("semana santa pasada", "2026-03-29", "2026-04-06"), year()]),
+            ("la semana santa que viene de 2028", vec![next("semana santa que viene"), year()]),
+            ("la próxima semana santa. De 2028", vec![next("próxima semana santa"), year()]),
+        ] {
+            let got = temporal(&analyzer, query);
+            if got != want {
+                misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
 #[test]

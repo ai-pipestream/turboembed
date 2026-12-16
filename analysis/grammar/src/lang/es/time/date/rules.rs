@@ -355,6 +355,12 @@ pub(crate) static RULES: &[Rule] = &[
     rr("period_rel_semana_santa", PERIOD, &[node(RELW), word("semana"), word("santa")], |v, c| {
         holy_week_near(c, &v[0])
     }),
+    rr(
+        "period_rel_semana_santa_year",
+        PERIOD,
+        &[node(RELW), word("semana"), word("santa"), opt_word("de"), node(YEAR)],
+        |v, c| holy_week_near_dated(c, &v[0], en::full_year(v.last()?)?),
+    ),
     rr("period_semana_santa_rel", PERIOD, &[word("semana"), word("santa"), node(RELW)], |v, c| {
         holy_week_near(c, v.last()?)
     }),
