@@ -46,19 +46,28 @@ tokio = { version = "1", features = ["rt", "sync", "time"], optional = true }
 tokio-stream = { version = "0.1", optional = true }
 tonic = { version = "0.14", default-features = false, features = ["transport", "codegen", "channel"], optional = true }
 tonic-prost = { version = "0.14", optional = true }
+rustls = { version = "0.23", default-features = false, features = ["std"], optional = true }
 
 [features]
 default = ["local-core", "grpc"]
 # In-process hardware inference through libturbo (`core/`) and `turbo-analysis-embed`.
 local-core = ["dep:turbo", "dep:turbo-analysis-embed"]
 # Runtime-scoped pooled gRPC offload to `turbo-kserve`. Kept separate from `tls`
-# so cross-target `aarch64` checks compile without a C toolchain for `ring`, and
+# so cross-target `aarch64` checks compile without a C toolchain for a TLS provider, and
 # embedded mobile callers can build with `default-features = false`.
 grpc = ["dep:bytes", "dep:prost", "dep:tokio", "dep:tokio-stream", "dep:tonic", "dep:tonic-prost"]
 # Optional tonic server trait generation for downstream integration test harnesses.
 server-stubs = ["grpc", "tonic/router"]
-# TLS and mutual TLS (`https://` / client certificates) over `ring`.
-tls = ["grpc", "tonic/tls-ring", "tonic/tls-webpki-roots"]
+# TLS and mutual TLS (`https://` / client certificates). Names no crypto
+# provider: the application installs a rustls process default, or enables
+# `tls-aws-lc` or `tls-ring`. With neither, a TLS endpoint is refused by name.
+tls = ["grpc", "dep:rustls", "tonic/tls-webpki-roots"]
+# `tls` with aws-lc-rs as the provider when no process default is installed.
+tls-aws-lc = ["tls", "tonic/tls-aws-lc"]
+# `tls` with `ring` as the provider when no process default is installed.
+# rustls 0.23.48 deprecated it (no post-quantum key exchange). When both
+# provider features are on, tonic picks `ring`.
+tls-ring = ["tls", "tonic/tls-ring"]
 cuda = ["local-core", "turbo/cuda"]
 metal = ["local-core", "turbo/metal"]
 levelzero = ["local-core", "turbo/levelzero"]
