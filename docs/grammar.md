@@ -151,7 +151,14 @@ What the rules read, by kind:
   hundred`, `13 lakh`, `4 thousand 3 hundred and 21`), a decimal numeral
   too (`1,674.5 million`, `2.12 hundred`). Suffixes after the digits,
   glued or not: `k` and `K`, `M` and `MM`, `mil`, `G`, `b` and `B`, `T`.
-  A lowercase `m` or `mm` is a length, not a million.
+  A lowercase `m` or `mm` is a length, not a million. A `G` glued to a
+  number below 10 is a mobile network generation and reads no number
+  (`5G`, `4G`, `2.5G`, `5G-ready`), unless a currency sign stands beside
+  it, directly or past a glued hyphen (`$5G`, `5G€`, `5G-€`). A sign that
+  opens the next amount does not count (`5G $50`), nor does a currency
+  word or code: `5G euros`, `EUR 5G` and `5G USD` read no number. A spaced `5 G` and a glued `10G` stay billions, and `k`, `K`
+  and `M` keep their glued scale (`100K`, `5M`). The rule holds in every
+  number grammar with a `G` suffix (en, es, nl, it, pt).
 - Dozens: `a dozen`, `three dozens`, `3 dzs`, `half a dozen` (6).
 - Negatives: `minus` or `negative` before a number, and `-` or U+2212
   before a digit number when the sign starts the text, follows whitespace
@@ -569,7 +576,11 @@ where they choose a reading:
   before it starts names nothing, as `from tomorrow to yesterday` does.
   A move in hours, minutes or seconds is no day bound. In a Spanish
   query, a cue after `<número> <unidad>` moves that duration, so it does
-  not split a range before it the way a cue after a day range does.
+  not split a range before it the way a cue after a day range does. The
+  number can carry a half (`1 y media semanas después de hoy` reads as
+  `1,5 semanas después de hoy`), and an hour length can be a half or
+  end in one (`media hora`, `1 y media horas`, `1 hora y media después
+  de las 3`).
 - A counted range of whole days, weeks, months or years moved forward
   from a day runs from the day the lower count lands on to the end of
   the day the upper count lands on: `3 to 5 days from today`, `between 3
@@ -1052,7 +1063,13 @@ Both bounds can name the hour unit.
 `De las 9 horas a las 14 horas`, `desde las 9 horas hasta las 14 horas`
 and `entre las 9 horas y las 14 horas` each give one five-hour range.
 `A partir de` opens a day range as `desde` does: `a partir de hoy hasta
-el viernes` runs from today to the end of Friday.
+el viernes` runs from today to the end of Friday. When a comparison head
+and a duration come first, the range wins and the duration stays
+separate: `menos de 3 días a partir del lunes hasta el viernes` is
+`menos de 3 días` beside the Monday to Friday range, as `al menos 3
+días` and every other cue head are. `Después de` and `antes de` open a
+day range the same way: `después del lunes hasta el viernes` is the
+Monday to Friday range, beside `más de 3 días` when a head comes first.
 In `pasó de las 9 horas a las 14 horas de espera`, the numbers measure
 waiting time and give two durations. A numbered day after `del` can stand
 alone or date a clock. In queries, `a las 6 del quince` names 06:00 on
