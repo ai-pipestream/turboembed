@@ -281,6 +281,18 @@ fn the_window_keeps_the_move_word_before_a_three_word_head() {
     ]);
 }
 
+/// A spelled 31 after a three-word head keeps the move word, as its
+/// digit twin does, and bounds the moved point the same way.
+#[test]
+fn the_window_keeps_the_move_word_before_a_spelled_31() {
+    use QueryComparisonOp::Gte;
+    let ahead31 = Some("2026-08-14T00:00");
+    check(&[
+        ("en por lo menos 31 días", "31 días", Gte, ahead31, None),
+        ("en por lo menos treinta y uno días", "treinta y uno días", Gte, ahead31, None),
+    ]);
+}
+
 /// A line break or a comma between the move word and a head keeps the
 /// move word out, whatever the head's length.
 #[test]

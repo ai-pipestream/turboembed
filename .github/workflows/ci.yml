@@ -74,6 +74,7 @@ jobs:
         if: github.event_name == 'merge_group'
         run: |
           if command -v gh >/dev/null; then exit 0; fi
+          if [ "$(uname -m)" != "x86_64" ]; then echo "gh fallback supports x86_64 only, this runner is $(uname -m)" >&2; exit 1; fi
           dir=$(mktemp -d "$RUNNER_TEMP/gh.XXXXXXXX")
           cd "$dir"
           archive=gh_2.107.0_linux_amd64.tar.gz

@@ -4,7 +4,7 @@
 //! noventa`, `el año fiscal 2008`, holidays and seasons. Days come before
 //! months in digits: `3/5/2018` is the third of May.
 
-use turbo_analysis_layers::{Date, TimeGrain};
+use turbo_analysis_layers::{Date, Modifier, Relation, TimeGrain};
 
 use crate::engine::{Ctx, Grammar, Item, Kind, Mention, Parser, Rule, glued, glued_word, node, opt_word, word};
 use crate::lang::en::time::clock::dig_len;
@@ -146,18 +146,34 @@ pub(super) fn split_range(parser: &Parser, id: u32, reserved_end: u32) -> Option
     }
     let chart = parser.chart();
     let lex = &parser.lexed().lexemes;
-    let part = |from: u32, node: u32, end: u32, point| Mention {
+    // A range opened by `desde` or `a partir de` keeps a possible
+    // first day as the open bound the cue gives alone (`desde el 28 de
+    // febrero de 2028` reads `>= 2028-02-28`), not a single day. An
+    // impossible first day stays plain, so the binder still sees the
+    // split pair and the valid last day keeps its reading. `del`, `de`
+    // and `entre` have no open-bound reading and stay a single day.
+    let since = !impossible(start.date)
+        && matches!(
+            super::rule_name(parser.grammar().rules(), &chart.nodes[id as usize]),
+            "range_desde" | "range_a_partir" | "range_desde_days_of" | "range_a_partir_days_of"
+        );
+    let held = if since {
+        TimeValue::Point { point: start, modifier: Modifier::relation(Relation::Since), clip: false }
+    } else {
+        TimeValue::point(start)
+    };
+    let part = |from: u32, node: u32, end: u32, value: TimeValue| Mention {
         start: lex[chart.nodes[from as usize].start as usize].start,
         end,
         node,
-        value: parser.times().intern(TimeValue::point(point)),
+        value: parser.times().intern(value),
     };
     let byte_end = |i: u32| lex[chart.nodes[i as usize].end as usize - 1].end;
     // A failed endpoint must mask any nested clock in other time layers.
     let until = if impossible(end.date) { reserved_end } else { byte_end(id) };
     // The first part starts with the range, so the words that open it
     // (`desde`, `del`) go with the first day and are not left behind.
-    Some([part(id, first, byte_end(first), start), part(second, second, until, end)])
+    Some([part(id, first, byte_end(first), held), part(second, second, until, TimeValue::point(end))])
 }
 
 mod builders;
