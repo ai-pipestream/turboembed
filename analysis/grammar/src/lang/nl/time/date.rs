@@ -182,7 +182,7 @@ fn b_nth_quarter_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// `vorig jaar tot op heden` names last year, never the reference year
 /// up to today.
 fn other_year_before(c: &Ctx<'_>) -> bool {
-    c.before().is_some_and(|p| {
+    c.before().filter(|&p| c.joins_previous(p + 1)).is_some_and(|p| {
         matches!(
             c.word(p),
             "volgende"

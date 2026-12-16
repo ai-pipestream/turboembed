@@ -61,11 +61,6 @@ pub(super) fn date_bound(c: &Ctx<'_>, v: &Value) -> Option<(Point, Edge)> {
 /// The start's year, when the text gives it only with the end: `May to
 /// Oct 2020`, `Nov-Feb 2017` (the November before).
 pub(super) fn with_end_year(start: DateSpec, end: DateSpec) -> DateSpec {
-    if let (DateSpec::Cal { year: YearRef::Any, month: month @ 1.., day, weekday }, DateSpec::CurrentDate) =
-        (start, end)
-    {
-        return DateSpec::Cal { year: YearRef::Rel(0), month, day, weekday };
-    }
     let (DateSpec::Cal { year: YearRef::Any, month, day, weekday }, DateSpec::Cal { year, month: em, day: ed, .. }) =
         (start, end)
     else {

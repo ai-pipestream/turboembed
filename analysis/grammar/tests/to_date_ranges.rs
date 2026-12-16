@@ -152,6 +152,79 @@ fn another_year_before_to_date_keeps_its_year() {
     }
 }
 
+/// A month, or a day of one, that is still ahead in the reference year
+/// starts the year before: `November to date` in July runs from last
+/// November. A month that has begun and the reference day itself stay
+/// in the reference year.
+#[test]
+fn a_month_still_ahead_starts_the_year_before() {
+    let (en, query) = (TimeAnnotator::english(), TimeAnnotator::english_for_queries());
+    let end = day("2026-07-14");
+    for annotator in [&en, &query] {
+        for (text, surface, start) in [
+            ("November to date", "November to date", "2025-11-01"),
+            ("sales November to date", "November to date", "2025-11-01"),
+            ("from November to date", "from November to date", "2025-11-01"),
+            ("since December to date", "since December to date", "2025-12-01"),
+            ("August 5 to date", "August 5 to date", "2025-08-05"),
+            ("July 15 to date", "July 15 to date", "2025-07-15"),
+            ("July 14 to date", "July 14 to date", "2026-07-14"),
+            ("June 30 to date", "June 30 to date", "2026-06-30"),
+            ("July to date", "July to date", "2026-07-01"),
+            ("December 2025 to date", "December 2025 to date", "2025-12-01"),
+        ] {
+            assert_eq!(
+                rows(annotator, text, Some(reference())),
+                vec![(surface.to_string(), day(start), end)],
+                "{text}"
+            );
+        }
+    }
+    // In January every other month is behind the reference day.
+    let january = DateTime::parse("2026-01-10T00:00:00").unwrap();
+    for (text, start) in [("February to date", "2025-02-01"), ("January to date", "2026-01-01")] {
+        assert_eq!(rows(&en, text, Some(january)), vec![(text.to_string(), day(start), day("2026-01-10"))], "{text}");
+    }
+}
+
+/// A word that picks another year refuses the year to date only from
+/// the same paragraph: a heading `Year to date` under a paragraph that
+/// ends on `last` is still the reference year up to the reference day.
+#[test]
+fn a_pick_word_in_another_paragraph_leaves_the_year_to_date() {
+    let ytd = |surface: &str| vec![(surface.to_string(), day("2026-01-01"), day("2026-07-14"))];
+    let (en, query) = (TimeAnnotator::english(), TimeAnnotator::english_for_queries());
+    for annotator in [&en, &query] {
+        for (text, surface) in [
+            ("Growth vs last\n\nYear to date: 5%", "Year to date"),
+            ("Sales fell in the prior\n\nYear to date they are up.", "Year to date"),
+            ("next\n\nyear to date", "year to date"),
+            ("last fiscal\n\nyear to date", "year to date"),
+        ] {
+            assert_eq!(rows(annotator, text, Some(reference())), ytd(surface), "{text}");
+        }
+        // The kind word's own pick word counts only beside it.
+        assert_eq!(
+            rows(annotator, "Compared to last\n\nFiscal year to date: 5%", Some(reference())),
+            ytd("year to date"),
+        );
+    }
+    let es = TimeAnnotator::spanish();
+    for (text, surface) in [
+        ("Frente al pasado\n\nAño hasta la fecha: 5%", "Año hasta la fecha"),
+        ("el próximo\n\naño hasta la fecha", "año hasta la fecha"),
+    ] {
+        assert_eq!(rows(&es, text, Some(reference())), ytd(surface), "{text}");
+    }
+    let nl = TimeAnnotator::dutch();
+    for (text, surface) in [
+        ("Groei tegenover vorig\n\nJaar tot op heden: 5%", "Jaar tot op heden"),
+        ("volgend\n\njaar tot op heden", "jaar tot op heden"),
+    ] {
+        assert_eq!(rows(&nl, text, Some(reference())), ytd(surface), "{text}");
+    }
+}
+
 #[test]
 fn spanish_and_dutch_other_years_keep_their_year() {
     let es = TimeAnnotator::spanish();

@@ -93,12 +93,12 @@ fn inflected(word: &str, base: &str) -> bool {
 /// of year between the two counts too, whether the grammar names it
 /// (`last fiscal year to date`) or not (`last tax year to date`).
 pub(super) fn other_year_before(c: &Ctx<'_>) -> bool {
-    let Some(p) = c.before() else { return false };
+    let Some(p) = c.before().filter(|&p| c.joins_previous(p + 1)) else { return false };
     if picks_other_year(c.word(p)) {
         return true;
     }
     matches!(c.word(p), "fiscal" | "financial" | "tax" | "school" | "academic" | "calendar")
-        && p > 0
+        && c.joins_previous(p)
         && picks_other_year(c.word(p - 1))
 }
 

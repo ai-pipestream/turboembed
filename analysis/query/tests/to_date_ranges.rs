@@ -72,6 +72,55 @@ fn lower_bound_to_date_closes_the_range() {
     closed("after 2024 to date", "after 2024 to date", "2025-01-01T00:00", "");
 }
 
+/// A month, or a day of one, that is still ahead in the reference year
+/// starts the year before. A month that has begun and the reference
+/// day itself stay in the reference year.
+#[test]
+fn a_month_still_ahead_starts_the_year_before() {
+    closed("November to date", "November to date", "2025-11-01T00:00", "");
+    closed("sales November to date", "November to date", "2025-11-01T00:00", "sales");
+    closed("from November to date", "from November to date", "2025-11-01T00:00", "");
+    closed("since December to date", "since December to date", "2025-12-01T00:00", "");
+    closed("August 5 to date", "August 5 to date", "2025-08-05T00:00", "");
+    closed("July 15 to date", "July 15 to date", "2025-07-15T00:00", "");
+    closed("July 14 to date", "July 14 to date", "2026-07-14T00:00", "");
+    closed("July to date", "July to date", "2026-07-01T00:00", "");
+}
+
+/// `date` is a time word only as the end of `to date`: a search for
+/// the words `current date` or `due date` reads no day.
+#[test]
+fn date_after_another_word_stays_a_search_word() {
+    for language in ["en", "es", "nl"] {
+        let analyzer = OnePassQueryAnalyzer::builder()
+            .with_default_language(language)
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        for query in [
+            "current date",
+            "current date format",
+            "sql current date",
+            "excel current date formula",
+            "how to get current date in python",
+            "what is the current date",
+            "before current date",
+            "due date",
+            "the date",
+        ] {
+            let plan = analyzer.analyze(query).unwrap();
+            assert!(plan.filters.is_empty(), "{language} {query}: {:?}", plan.filters);
+            assert!(plan.free_text.split_whitespace().any(|w| w == "date"), "{language} {query}: {:?}", plan.free_text);
+        }
+    }
+    // `to` before `date` as a verb reads no bound either.
+    let analyzer = analyzer();
+    for query in ["how to date a fossil", "keep software up to date"] {
+        let plan = analyzer.analyze(query).unwrap();
+        assert!(plan.filters.is_empty(), "{query}: {:?}", plan.filters);
+    }
+}
+
 /// A bare `to date` still adds no filter: the words before it read as
 /// they do alone, and `date` stays free text.
 #[test]

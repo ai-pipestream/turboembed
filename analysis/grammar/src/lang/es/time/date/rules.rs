@@ -344,7 +344,7 @@ pub(crate) static RULES: &[Rule] = &[
 /// `el próximo año hasta la fecha` names next year, never the reference
 /// year up to today.
 fn other_year_before(c: &Ctx<'_>) -> bool {
-    c.before().is_some_and(|p| {
+    c.before().filter(|&p| c.joins_previous(p + 1)).is_some_and(|p| {
         matches!(
             c.word(p),
             "proximo"
