@@ -36,8 +36,8 @@ function quoted(text: string): string {
 function bytes(b: Uint8Array): string {
   try {
     const text = new TextDecoder("utf-8", { fatal: true }).decode(b);
-    // Text has no control characters but line breaks and tabs.
-    for (const ch of text) if (ch < " " && ch !== "\n" && ch !== "\t") return `${b.length} bytes`;
+    // Text has no control characters but line breaks (Windows' too) and tabs.
+    for (const ch of text) if (ch < " " && ch !== "\n" && ch !== "\r" && ch !== "\t") return `${b.length} bytes`;
     return quoted(text);
   } catch {
     return `${b.length} bytes`;

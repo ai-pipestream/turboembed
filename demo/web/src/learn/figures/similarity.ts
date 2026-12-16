@@ -15,9 +15,9 @@ export function reading(i: number, j: number, cosine: number): string {
   return `Text ${i + 1} and text ${j + 1}: cosine ${cosine.toFixed(3)}`;
 }
 
-/** How strongly a cell is shaded: by the cosine on its own scale, nothing below 0 and all of it at 1. */
+/** How strongly a cell is shaded: by the cosine on its own scale, nothing below 0 and all of it at 1, nothing for no number. */
 export function shade(cosine: number): number {
-  return strength(place(cosine, 0, 1));
+  return strength(Number.isFinite(cosine) ? place(cosine, 0, 1) : 0);
 }
 
 /** Draws the matrix of `vectors`, one per text of `texts`, into `box`. */

@@ -63,3 +63,14 @@ test("where a served model runs, and nothing when the server does not say", () =
   assert.equal(where(served, "not-served"), "");
   assert.equal(where(null, "potion-base-8M"), "");
 });
+
+test("a backend the page cannot name is left out of where a model runs", () => {
+  const odd = create(CapabilitiesResponseSchema, {
+    bundles: [
+      { name: "none", execution: { backend: DeviceBackend.UNSPECIFIED } },
+      { name: "named", execution: { backend: 99 as DeviceBackend, deviceName: "Future GPU" } },
+    ],
+  });
+  assert.equal(where(odd, "none"), "");
+  assert.equal(where(odd, "named"), "Future GPU");
+});

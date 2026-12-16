@@ -30,6 +30,24 @@ export function failure(e: unknown): { status: string; text: string } {
   return { status: `${codeName(c.code).toUpperCase()}: ${c.rawMessage}`, text: explain(e).text };
 }
 
+/**
+ * Draws an answer that arrived, and says why it could not be drawn: a
+ * failure here comes after a call that worked, so it is never told as a
+ * call that sent nothing. "" when the answer is drawn.
+ */
+export function drawn(draw: () => void): string {
+  try {
+    draw();
+    return "";
+  } catch (e) {
+    return `The server answered, but this block could not draw it: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
+/** The calls open on this page, ended when the reader leaves it: one listener for every block. */
+const open = new Set<AbortController>();
+if (typeof addEventListener === "function") addEventListener("pagehide", () => open.forEach((c) => c.abort()));
+
 /** How the round trip is reported, so nobody reads it as the server's own time. */
 export function tripLine(ms: number): string {
   // Under a second, tenths of a second would read "0.0 s".
@@ -72,9 +90,19 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
   call.append(body);
   const showCall = (): void => body.replaceChildren(callPanel(recipe.method, recipe.request(settings(), context(never))));
   call.addEventListener("toggle", () => call.open && showCall());
+  // The settings the reader writes line by line: a run needs a line in each.
+  const lineKeys: string[] = [];
+  const empty = (): boolean => lineKeys.some((k) => !settings().all(k).length);
+  let running: AbortController | null = null;
   const changed = (key: string, values: string[]): void => {
     chosen[key] = values;
     if (call.open) showCall();
+    if (running) return;
+    // The answer shown was for other settings: it goes, and the status says so.
+    answer.replaceChildren();
+    run.disabled = empty();
+    status.className = "turbo-status";
+    status.textContent = empty() ? "Write at least one line to run." : "Changed. Press Run.";
   };
 
   // What the reader may change. A block that is off keeps the lesson's own words.
@@ -88,6 +116,7 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
       select.addEventListener("change", () => changed(p.key, [select.value]));
       picks.push(el("label", { class: "turbo-pick" }, `${p.label} `, select));
     } else {
+      lineKeys.push(p.key);
       const box = el("textarea", { spellcheck: "false" });
       box.value = p.values.join("\n");
       // The box is as tall as its lines, so no text hides above its edge.
@@ -111,14 +140,12 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
     }
   }
 
-  let running: AbortController | null = null;
   stop.addEventListener("click", () => running?.abort());
-  // Leaving the page ends a call still open.
-  addEventListener("pagehide", () => running?.abort());
   run.addEventListener("click", async () => {
-    if (running) return;
+    if (running || run.disabled) return;
     const mine = new AbortController();
     running = mine;
+    open.add(mine);
     const ctx = context(mine.signal);
     run.disabled = true;
     stop.hidden = false;
@@ -130,8 +157,14 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
     try {
       const { request, reply } = await once(recipe, settings(), ctx, block.dataset.turboName ?? "");
       const ms = performance.now() - t0;
-      recipe.draw(answer, reply, request, ctx);
-      status.textContent = ctx.source.kind === "live" ? tripLine(ms) : "A recorded answer: nothing was sent.";
+      const broken = drawn(() => recipe.draw(answer, reply, request, ctx));
+      if (broken) {
+        answer.replaceChildren();
+        status.textContent = broken;
+        status.className = "turbo-status turbo-error";
+      } else {
+        status.textContent = ctx.source.kind === "live" ? tripLine(ms) : "A recorded answer: nothing was sent.";
+      }
     } catch (e) {
       if (cancelled(e) || mine.signal.aborted) {
         status.textContent = "Stopped.";
@@ -143,8 +176,9 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
       }
     } finally {
       clearInterval(tick);
+      open.delete(mine);
       running = null;
-      run.disabled = false;
+      run.disabled = empty();
       stop.hidden = true;
       block.removeAttribute("aria-busy");
     }

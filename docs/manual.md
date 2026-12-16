@@ -293,8 +293,11 @@ A recipe has six members:
 | `call` | The one call, through `ctx.clients`, with `ctx.signal` so Stop ends it |
 | `draw` | How the answer is drawn into the block |
 
-`demo/web/src/learn/runs/embed.ts` is the whole of `run embed` in fifty
-lines, and the place to start from.
+`demo/web/src/learn/runs/embed.ts` is the whole of `run embed` in one
+short file, and the place to start from. A `draw` that throws is
+reported as an answer the block could not draw, never as a call that
+failed: check the answer's shape there (`run embed` requires one vector
+per text) rather than draw a table that misleads.
 
 ### A figure
 
