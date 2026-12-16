@@ -1,0 +1,169 @@
+use crate::links::Options;
+use crate::manual::{Files, Manual};
+use crate::page::{index_page, lesson_page};
+use crate::problem::Problem;
+
+const BLOCKS: &str = "| `run embed` | `text+` | Embeds each text. |\n";
+const FIRST: &str = "---\ntitle: First call\nsummary: The first lesson.\ntime: 10 min\nneeds: task embed\n---\n\n# First call\n\n## Next\n\nSee [the second](../text/second.md#deep) and ![The cuts](../figures/cuts.svg).\n";
+const SECOND: &str = "---\ntitle: Second <call>\n---\n\n# Second \\<call\\>\n\n## Deep\n\nBack to [the first](../start/first-call.md).\n";
+
+fn files(entries: &[(&str, &str)]) -> Files {
+    entries.iter().map(|(path, text)| ((*path).to_owned(), text.as_bytes().to_vec())).collect()
+}
+
+fn sound() -> Vec<(&'static str, &'static str)> {
+    vec![
+        (
+            "SUMMARY.md",
+            "# Summary\n\n# Start\n\n- [First call](start/first-call.md)\n- [Planned]()\n\n# Text\n\n- [Second <call>](text/second.md)\n",
+        ),
+        ("blocks.md", BLOCKS),
+        ("start/first-call.md", FIRST),
+        ("text/second.md", SECOND),
+        ("figures/cuts.svg", "<svg/>"),
+        ("recorded/first-call/embed.bin", "bytes"),
+    ]
+}
+
+fn problems(entries: &[(&str, &str)]) -> Vec<String> {
+    Manual::load(&files(entries), &Options::default()).unwrap_err().iter().map(Problem::to_string).collect()
+}
+
+#[test]
+fn a_sound_manual_loads_in_index_order() {
+    let manual = Manual::load(&files(&sound()), &Options::default()).unwrap();
+    let slugs: Vec<&str> = manual.lessons.iter().map(|lesson| lesson.slug.as_str()).collect();
+    assert_eq!(slugs, ["start/first-call", "text/second"]);
+    assert_eq!(manual.parts.len(), 2);
+    assert!(manual.figures.contains_key("figures/cuts.svg"));
+    assert!(manual.recorded.contains_key("recorded/first-call/embed.bin"));
+    assert_eq!(manual.lesson("text/second").unwrap().title, "Second <call>");
+    assert!(
+        manual.lesson("start/first-call").unwrap().html.contains("<a href=\"/learn/text/second#deep\">the second</a>")
+    );
+}
+
+#[test]
+fn the_index_and_the_files_are_held_to_each_other() {
+    let mut entries = sound();
+    entries.push(("text/orphan.md", "---\ntitle: Orphan\n---\n\n# Orphan\n"));
+    assert_eq!(problems(&entries), ["text/orphan.md: is not listed in SUMMARY.md, so no reader would find it"]);
+
+    let mut entries = sound();
+    entries.retain(|(path, _)| *path != "text/second.md");
+    assert_eq!(
+        problems(&entries),
+        [
+            "SUMMARY.md:10: `text/second.md` is listed and there is no such file",
+            "start/first-call.md:12: `text/second.md` is not a lesson of the manual",
+        ]
+    );
+
+    let mut entries = sound();
+    entries[0].1 = "# Start\n\n- [The first call](start/first-call.md)\n- [Second <call>](text/second.md)\n";
+    assert_eq!(
+        problems(&entries),
+        ["SUMMARY.md:3: the index calls this lesson `The first call` and its own title is `First call`"]
+    );
+
+    let mut entries = sound();
+    entries.remove(0);
+    assert!(problems(&entries)[0].starts_with("SUMMARY.md: is missing"));
+}
+
+#[test]
+fn links_between_lessons_and_to_images_are_checked() {
+    let mut entries = sound();
+    entries.retain(|(path, _)| *path != "figures/cuts.svg");
+    assert_eq!(problems(&entries), ["start/first-call.md:12: there is no image `figures/cuts.svg` in the manual"]);
+
+    let mut entries = sound();
+    entries[3].1 = "---\ntitle: Second <call>\n---\n\n# Second \\<call\\>\n";
+    assert_eq!(problems(&entries), ["start/first-call.md:12: `#deep` is no heading of `text/second.md`"]);
+}
+
+#[test]
+fn files_the_manual_does_not_read_are_refused() {
+    let mut entries = sound();
+    entries.push(("notes.txt", "x"));
+    entries.push(("figures/script.js", "x"));
+    assert_eq!(
+        problems(&entries),
+        [
+            "figures/script.js: is not an image: `figures/` holds .svg, .png, .jpg and .webp files",
+            "notes.txt: is not a file the manual reads: lessons are `.md`, images go in `figures/`, recorded answers in `recorded/`",
+        ]
+    );
+}
+
+#[test]
+fn problems_of_every_file_come_back_together() {
+    let mut entries = sound();
+    entries[1].1 = "| `run embed` | `text+` |\n";
+    entries[2].1 = "---\ntitle: First call\n---\n\n# First call\n\nan *open\n";
+    entries[3].1 = "no header\n";
+    assert_eq!(
+        problems(&entries),
+        [
+            "blocks.md:1: a block's row has three cells: the block, its settings and what the reader gets",
+            "start/first-call.md:7: emphasis that is never closed: close it, or write `\\*` for a literal marker",
+            "text/second.md:1: a lesson starts with its header: a line of `---`, then `title: ...`",
+        ]
+    );
+}
+
+#[test]
+fn pages_carry_the_index_the_needs_and_the_turns() {
+    let options = Options { base: "/m/".into(), page_suffix: "/".into(), ..Options::default() };
+    let manual = Manual::load(&files(&sound()), &options).unwrap();
+    let first = lesson_page(&manual, &manual.lessons[0], &options);
+    assert!(first.starts_with("<!doctype html>\n<html lang=\"en\">"));
+    assert!(first.contains("<title>First call - TurboEmbed manual</title>"));
+    assert!(first.contains("<link rel=\"stylesheet\" href=\"/m/manual.css\">"));
+    assert!(first.contains("<li><a href=\"/m/start/first-call/\" aria-current=\"page\">First call</a></li>"));
+    assert!(first.contains("<li class=\"planned\">Planned <span class=\"planned-note\">(not written yet)</span></li>"));
+    assert!(first.contains("<h1 id=\"first-call\">First call</h1>\n<p class=\"lesson-summary\">The first lesson.</p>\n<ul class=\"lesson-about\">\n<li class=\"lesson-time\">10 min</li>\n<li class=\"lesson-need\" data-need-kind=\"task\" data-need-name=\"embed\">Needs task <code>embed</code></li>\n</ul>\n"));
+    assert!(first.contains("<a class=\"next\" href=\"/m/text/second/\"><span>Next:</span> Second &lt;call&gt;</a>"));
+    assert!(!first.contains("class=\"previous\""));
+    assert!(!first.contains("<script"));
+    let second = lesson_page(&manual, &manual.lessons[1], &options);
+    assert!(second.contains("<title>Second &lt;call&gt; - TurboEmbed manual</title>"));
+    assert!(
+        second.contains("<a class=\"previous\" href=\"/m/start/first-call/\"><span>Previous:</span> First call</a>")
+    );
+    let index = index_page(&manual, &options);
+    assert!(index.contains("<h2>Start</h2>\n<ol>\n<li><a href=\"/m/start/first-call/\">First call</a> <span class=\"lesson-time\">10 min</span>\n<p>The first lesson.</p></li>"));
+    assert!(index.contains("<li><a href=\"/m/text/second/\">Second &lt;call&gt;</a></li>"));
+}
+
+#[test]
+fn the_manual_built_into_the_library_is_sound() {
+    let manual = Manual::embedded(&Options::default()).unwrap_or_else(|problems| {
+        panic!("{}", problems.iter().map(Problem::to_string).collect::<Vec<_>>().join("\n"))
+    });
+    let first = manual.lesson("start/first-call").expect("the first lesson");
+    assert_eq!(first.title, "Your first call");
+    assert!(!first.blocks.is_empty(), "the first lesson carries a live block");
+    assert!(!first.excerpts.is_empty(), "the first lesson quotes the call it makes");
+}
+
+#[test]
+fn export_writes_one_page_per_lesson_with_the_index_and_the_images() {
+    let options = Options { base: "/m/".into(), page_suffix: "/".into(), ..Options::default() };
+    let manual = Manual::load(&files(&sound()), &options).unwrap();
+    let out = std::env::temp_dir().join(format!("turbo-manual-export-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let written = crate::export(&manual, &options, &out).unwrap();
+    let names: Vec<String> =
+        written.iter().map(|path| path.strip_prefix(&out).unwrap().to_string_lossy().replace('\\', "/")).collect();
+    assert_eq!(
+        names,
+        ["index.html", "manual.css", "start/first-call/index.html", "text/second/index.html", "figures/cuts.svg"]
+    );
+    assert_eq!(std::fs::read_to_string(out.join("figures/cuts.svg")).unwrap(), "<svg/>");
+    assert_eq!(
+        std::fs::read_to_string(out.join("text/second/index.html")).unwrap(),
+        lesson_page(&manual, &manual.lessons[1], &options)
+    );
+    std::fs::remove_dir_all(&out).unwrap();
+}

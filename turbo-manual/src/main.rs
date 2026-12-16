@@ -1,0 +1,126 @@
+//! `turbo-manual`: check the lessons, or write them as static pages.
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use turbo_manual::{MANUAL_DIR, Manual, Options, check_dir, export};
+
+const USAGE: &str = "\
+turbo-manual check [DIR] [--root ROOT]
+    Check the manual in DIR (default: manual). Each problem is printed
+    as FILE:LINE: what is wrong. ROOT is the repository the lessons link
+    into and quote from (default: the folder that holds DIR).
+
+turbo-manual export OUT [--base PREFIX] [--manual DIR] [--repository URL]
+    Write one HTML page per lesson, the index and the images into OUT.
+    PREFIX is the address the pages will be served under (default: /).
+    DIR reads the lessons from a folder; without it the lessons built
+    into this binary are written. URL is where links to files of the
+    repository lead.
+";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = match args.first().map(String::as_str) {
+        Some("check") => check(&args[1..]),
+        Some("export") => write(&args[1..]),
+        Some("--help" | "-h" | "help") => {
+            print!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        _ => Err(Failure::Usage("give a command: check or export".into())),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(Failure::Problems(count)) => {
+            eprintln!("{count} problem{} in the manual", if count == 1 { "" } else { "s" });
+            ExitCode::from(1)
+        }
+        Err(Failure::Usage(why)) => {
+            eprintln!("turbo-manual: {why}\n\n{USAGE}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+enum Failure {
+    Problems(usize),
+    Usage(String),
+}
+
+/// The positional arguments, and the value of each `--name VALUE` option
+/// in `names`, in that order.
+fn options(args: &[String], names: &[&str]) -> Result<(Vec<String>, Vec<Option<String>>), Failure> {
+    let mut positional = Vec::new();
+    let mut values = vec![None; names.len()];
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match names.iter().position(|name| name == arg) {
+            Some(index) => match args.next() {
+                Some(value) => values[index] = Some(value.clone()),
+                None => return Err(Failure::Usage(format!("{arg} needs a value"))),
+            },
+            None if arg.starts_with("--") => return Err(Failure::Usage(format!("{arg} is not an option here"))),
+            None => positional.push(arg.clone()),
+        }
+    }
+    Ok((positional, values))
+}
+
+fn check(args: &[String]) -> Result<(), Failure> {
+    let (positional, values) = options(args, &["--root"])?;
+    if positional.len() > 1 {
+        return Err(Failure::Usage("check takes one folder".into()));
+    }
+    let dir = PathBuf::from(positional.first().map_or(MANUAL_DIR, String::as_str));
+    let root = match &values[0] {
+        Some(root) => PathBuf::from(root),
+        None => match dir.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+            _ => PathBuf::from("."),
+        },
+    };
+    report(&dir, check_dir(&root, &dir))
+}
+
+fn report(dir: &Path, problems: Vec<turbo_manual::Problem>) -> Result<(), Failure> {
+    for problem in &problems {
+        // The problem's file is a path under the manual folder: print it
+        // from where the command was run.
+        eprintln!("{}", dir.join(problem.to_string()).display());
+    }
+    if problems.is_empty() { Ok(()) } else { Err(Failure::Problems(problems.len())) }
+}
+
+fn write(args: &[String]) -> Result<(), Failure> {
+    let (positional, values) = options(args, &["--base", "--manual", "--repository"])?;
+    let [out] = positional.as_slice() else {
+        return Err(Failure::Usage("export takes the folder to write into".into()));
+    };
+    let mut options = Options { page_suffix: "/".into(), base: "/".into(), ..Options::default() };
+    if let Some(base) = &values[0] {
+        if !base.starts_with('/') && !base.starts_with("http") {
+            return Err(Failure::Usage("--base is an address such as /turboembed/manual/".into()));
+        }
+        options.base = if base.ends_with('/') { base.clone() } else { format!("{base}/") };
+    }
+    if let Some(repository) = &values[2] {
+        options.repository = if repository.ends_with('/') { repository.clone() } else { format!("{repository}/") };
+    }
+    let dir = values[1].as_ref().map(PathBuf::from);
+    let manual = match &dir {
+        Some(dir) => Manual::from_dir(dir, &options),
+        None => Manual::embedded(&options),
+    };
+    let manual = match manual {
+        Ok(manual) => manual,
+        Err(problems) => return report(dir.as_deref().unwrap_or(Path::new(MANUAL_DIR)), problems),
+    };
+    match export(&manual, &options, Path::new(out)) {
+        Ok(written) => {
+            println!("wrote {} files into {out}", written.len());
+            Ok(())
+        }
+        Err(e) => Err(Failure::Usage(format!("cannot write into {out}: {e}"))),
+    }
+}
