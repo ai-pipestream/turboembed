@@ -101,3 +101,41 @@ fn desde_el_reads_as_desde_does() {
         }
     }
 }
+
+/// A last day that does not exist keeps the first day as the open bound
+/// `desde` gives alone, whether or not the first day takes its article.
+#[test]
+fn desde_el_with_an_impossible_last_day_keeps_an_open_bound() {
+    use QueryComparisonOp::Gte;
+    // (query, surface, Spanish free text, English free text, kept day)
+    let cases = [
+        (
+            "desde el 28 al 30 de febrero de 2028",
+            "desde el 28",
+            "30 febrero 2028",
+            "al 30 de febrero de 2028",
+            "2028-02-28",
+        ),
+        (
+            "desde el 28 hasta el 30 de febrero de 2028",
+            "desde el 28",
+            "30 febrero 2028",
+            "hasta el 30 de febrero de 2028",
+            "2028-02-28",
+        ),
+        ("desde el 30 al 31 de junio", "desde el 30", "31 junio", "al 31 de junio", "2027-06-30"),
+    ];
+    let mut wrong = Vec::new();
+    for (language, column) in [("es", 0), ("en", 1)] {
+        let analyzer = analyzer(language);
+        for (query, surface, es_free, en_free, kept) in cases {
+            let free = [es_free, en_free][column];
+            let row = (surface.to_owned(), Gte, Some(day(kept)), None);
+            let got = rows(&analyzer, query);
+            if got != (vec![row.clone()], free.to_owned()) {
+                wrong.push(format!("{language} {query:?}\n  got:  {got:?}\n  want: [{row:?}] free {free:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
