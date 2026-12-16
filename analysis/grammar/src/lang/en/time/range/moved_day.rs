@@ -188,7 +188,7 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
     }
     if after && moves_from_now(point, &d) {
         let window = Range::Between { start: point, start_edge: Edge::Start, end: moved, end_edge: Edge::Start };
-        return emit(c, TimeValue::range(window));
+        return emit(c, TimeValue::Range { range: window, modifier: Modifier::relation(Relation::Before) });
     }
     // A clock after a named day counts from that day's midnight, shown in the length's
     // finest unit. Keep mixed calendar and clock lengths separate from whole-day windows.

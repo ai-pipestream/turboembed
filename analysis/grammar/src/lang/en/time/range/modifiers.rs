@@ -157,6 +157,9 @@ pub(super) fn length_start(point: Point, length: &Duration) -> Option<Point> {
 /// clock units: `3 days after 5pm` names no day.
 pub(super) fn moved_point(point: Point, d: &Duration) -> Option<Point> {
     if super::moved_day::moves_from_now(point, d) {
+        if d.millis() % 1000 != 0 {
+            return None;
+        }
         return Some(Point { shift: *d, ..Point::time(TimeOfDay::Now) });
     }
     let point = super::moved_day::landed(point);
