@@ -153,15 +153,18 @@ async fn an_alias_that_takes_the_name_while_the_job_runs_fails_it() {
 #[tokio::test]
 async fn a_vocabulary_another_call_learned_outlives_a_failed_job() {
     let d = scratch("adopted");
-    let (s, mut c) = server(&d, ALL).await;
+    // Allow time for the independent RPCs before the first document.
+    let (s, mut c) = server_with_idle(&d, ALL, Duration::from_secs(30)).await;
     let mut x = TurboSearchServiceClient::connect(format!("http://{}", s.local_addr())).await.unwrap();
     // Learned by LearnVocabulary while the job runs: the job fails, and
     // the other call's vocabulary is still there.
     let (tx, mut stream) = open(&mut c, corpus("failing", "late")).await;
     take(&mut x, "late").await;
-    // Learned while the job runs, beside the upload rather than between
-    // its messages: the server drops an upload idle past its budget.
-    let ((updates, e), learned) = tokio::join!(finish(tx, &mut stream), learn(&s));
+    // Keep the upload open until the other call has stored the vocabulary.
+    // Otherwise it could recreate the artifact after a faulty rollback.
+    let learned = learn(&s).await;
+    assert_eq!(held(&s, &d).await.0, [learned.clone()]);
+    let (updates, e) = finish(tx, &mut stream).await;
     assert_eq!(failed(&e), (TAKEN.0, TAKEN.1.into()), "{updates:?} {e:?}");
     assert_eq!(held(&s, &d).await, (vec![learned.clone()], vec![], vec!["late".to_owned()]));
 
