@@ -199,6 +199,8 @@ fn relative_semana_santa_with_a_year_names_that_run() {
         one("anterior semana santa de 2020"),
         "anterior semana santa de 2020|daterange|(2020-04-05,2020-04-13,P8D)|"
     );
+    // `esta` moves nothing and stays outside, with a year as without one.
+    assert_eq!(one("esta semana santa de 2028"), format!("semana santa de 2028|daterange|{run_2028}|"));
 }
 
 #[test]
