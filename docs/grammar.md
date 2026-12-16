@@ -678,6 +678,13 @@ where they choose a reading:
 - `from` moves a holiday forward as `after` does, and Spanish `a partir
   de` as `después de` does: `3 days from christmas` and `3 días a partir
   de navidad` are December 28.
+- A holiday weekend (`labor day weekend`, `the weekend of labor day`,
+  `fin de semana de navidad`, `paasweekend`, `het weekend van pasen`)
+  resolves to the weekend joined to that holiday (Saturday through a
+  Monday holiday, or the Saturday and Sunday of the holiday's week
+  widened to include it), never the reference date's own weekend. In
+  queries, a weekend named by a day the grammar does not know as a
+  holiday is refused.
 - `every other Friday` and `every second Thursday` are sets with the
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
