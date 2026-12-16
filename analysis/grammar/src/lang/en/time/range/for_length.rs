@@ -1,0 +1,140 @@
+//! A length from a point: `2 weeks starting May 20th`, `for 3 days from
+//! today`, `2 hours starting tomorrow`.
+
+use crate::engine::{Dim, Grammar};
+use crate::lang::en::time::ENGLISH_TIMES;
+use crate::lang::en::time::compose::compared_length;
+use crate::lang::en::{ARTICLE, DOZEN, HUNDRED, SCALE, TEEN, TENS, UNIT as DIGIT, VULGAR};
+use crate::time::duration::Unit;
+
+use super::*;
+
+/// Lexicon classes of the number words that end an amount: `one`, `thirty`,
+/// `hundred`, `thousand`, `dozen`, `a`, `an`, `½`.
+const NUMBER_CLASSES: [Dim; 8] = [DIGIT, TEEN, TENS, HUNDRED, SCALE, DOZEN, ARTICLE, VULGAR];
+
+/// Other words that stand right before a unit in a length: `a few hours`,
+/// `half an hour`, `all day`.
+const AMOUNT_WORDS: &[&str] = &["few", "some", "several", "couple", "half", "all", "another"];
+
+/// Unit letters glued to their number: `3h`, `10d`, `2w`, `3y`.
+const UNIT_LETTERS: &[&str] = &["h", "d", "w", "y"];
+
+/// Milliseconds in a second; a length that is no whole number of them has
+/// no clock span from a day.
+const MILLIS_PER_SECOND: i64 = 1000;
+
+/// `2 weeks starting May 20th`, `for 3 days from today`, and `for 2
+/// hours starting tomorrow`, which runs from tomorrow's 00:00.
+pub(in crate::lang) fn b_for(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    for_range(v, c, false)
+}
+
+pub(super) fn b_for_clock(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    for_range(v, c, true)
+}
+
+fn for_range(v: &[Value], c: &Ctx<'_>, clock_only: bool) -> Option<Value> {
+    let length = duration_of(c, &v[0])?;
+    let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
+    if !modifier.is_none() || !point.shift.is_zero() || (clock_only && !matches!(point.time, TimeOfDay::Clock(_))) {
+        return None;
+    }
+    let start = length_start(point, &length)?;
+    // A comparison before a clock length compares the length (`less than
+    // 3 hours starting tomorrow`, `< 3 hours starting tomorrow`): no span
+    // from the day's 00:00 is built, so the length keeps its comparison.
+    // The tail of a longer length builds none either, so `at most 2 hours
+    // and 30 minutes starting tomorrow` is not cut into two.
+    if start != point && (compared(c) || continues_a_length(c)) {
+        return None;
+    }
+    emit(c, TimeValue::range(Range::For { start, length }))
+}
+
+/// Whether a comparison stands before the length. `a few` and `a couple of`
+/// open the length at the word after the article, so the article stands
+/// between the match and the comparison (`at most a few hours`).
+fn compared(c: &Ctx<'_>) -> bool {
+    match c.before() {
+        Some(article) if matches!(c.word(article), "a" | "an") => compared_length(&Ctx { start: article, ..*c }),
+        _ => compared_length(c),
+    }
+}
+
+/// Whether the match starts inside a longer length (`2 hours and 30
+/// minutes`, `1 hour 30 minutes`, `2h, and 30 minutes`): the lexeme before
+/// it, or before the `and`, the comma or the `, and` that joins the two,
+/// ends a duration. A `for` match opens a length of its own.
+fn continues_a_length(c: &Ctx<'_>) -> bool {
+    if c.word(c.start) == "for" {
+        return false;
+    }
+    let Some(mut i) = c.before() else { return false };
+    if c.word(i) == "and" {
+        let Some(before_and) = i.checked_sub(1) else { return false };
+        i = before_and;
+    }
+    if c.is_punct(i, ',') {
+        let Some(before_comma) = i.checked_sub(1) else { return false };
+        i = before_comma;
+    }
+    ends_a_length(c, i)
+}
+
+/// Whether lexeme `i` ends a duration: a unit that follows an amount, or
+/// a unit letter glued to its number. A unit with no amount before it
+/// (`this week`, `every day`, `last week`) is a period of the calendar.
+fn ends_a_length(c: &Ctx<'_>, i: usize) -> bool {
+    let word = c.word(i);
+    let numeral_before = |at: usize| at.checked_sub(1).is_some_and(|p| c.lexeme(p).kind == Kind::Numeral);
+    if c.lexeme(i).glued && UNIT_LETTERS.contains(&word) && numeral_before(i) {
+        return true;
+    }
+    ENGLISH_TIMES.lexicon().lookup(word).iter().any(|e| e.dim == UNIT) && follows_amount(c, i)
+}
+
+/// Whether the unit at `i` has an amount in front of it, past `business`
+/// or `working` and a hyphen: `2 hours`, `thirty minutes`, `2-hour`, `a
+/// couple of hours`, `all day`, `the hour`.
+fn follows_amount(c: &Ctx<'_>, i: usize) -> bool {
+    let unit = c.word(i);
+    let Some(mut p) = i.checked_sub(1) else { return false };
+    if matches!(c.word(p), "business" | "working") {
+        let Some(before) = p.checked_sub(1) else { return false };
+        p = before;
+    }
+    if c.is_punct(p, '-') {
+        let Some(before) = p.checked_sub(1) else { return false };
+        p = before;
+    }
+    let word = c.word(p);
+    c.lexeme(p).kind == Kind::Numeral
+        || ENGLISH_TIMES.lexicon().lookup(word).iter().any(|e| NUMBER_CLASSES.contains(&e.dim))
+        || AMOUNT_WORDS.contains(&word)
+        || (word == "of" && p > 0 && c.word(p - 1) == "couple")
+        || (word == "the" && unit.starts_with("hour"))
+}
+
+/// Where a length from `point` starts. A length in hours, minutes or
+/// seconds from a whole day runs from that day's 00:00; any other start
+/// is the point itself. The midnight the span runs from is shown to
+/// the finest unit of the length, so a length in minutes or seconds
+/// reports that grain, as the moved point of `more than` does from
+/// its shift. A clock length that is no whole number of seconds has no
+/// such span.
+pub(super) fn length_start(point: Point, length: &Duration) -> Option<Point> {
+    if point.time != TimeOfDay::None || !point.date.is_day() || !length.parts().iter().any(|(unit, _)| unit.is_clock())
+    {
+        return Some(point);
+    }
+    if length.millis() % MILLIS_PER_SECOND != 0 {
+        return None;
+    }
+    let shown = match length.finest() {
+        Some(Unit::Minute) => Shown::Minute,
+        Some(Unit::Second) => Shown::Second,
+        _ => Shown::Hour,
+    };
+    Some(Point { time: TimeOfDay::Clock(Clock::new(0, 0, 0, shown, Meridiem::Day)?), ..point })
+}

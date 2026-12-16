@@ -17,6 +17,7 @@ use turbo_analysis_layers::{
 
 use crate::engine::{Grammar, Output, Parser};
 use crate::lang::en::ENGLISH_TIMES;
+use crate::time::holding::hold_end;
 use crate::time::spec::{DateSpec, Edge, Range, TimeOfDay, TimeValue};
 use crate::time::{Resolution, Resolved, Timex, depends_on_reference, resolve};
 
@@ -100,8 +101,8 @@ impl TimeAnnotator {
         self
     }
 
-    /// Include the final named day, numbered week, calendar month or year
-    /// of a date range through the midnight after that period.
+    /// Include the final named day, numbered week, calendar month, quarter,
+    /// half or year of a date range through the midnight after that period.
     ///
     /// A period named from the reference (`to next week`, `to next month`)
     /// ends the same way, at the start of the period after it.
@@ -200,6 +201,8 @@ impl TimeAnnotator {
             }
             let Some(value) = parser.times().get(&m.value) else { continue };
             let relative = depends_on_reference(&value);
+            let held = if self.include_end_day && reference.is_some() { hold_end(&value, now) } else { None };
+            let value = held.unwrap_or(value);
             let Some(r) = resolve(&value, now) else {
                 // An empty strict window owns the whole query phrase. Otherwise
                 // a numeric layer could turn "less than 1 day from today" into
@@ -271,11 +274,11 @@ struct Reading {
     unresolved: bool,
 }
 
-/// A bare named endpoint, or a period named from the reference (`next
-/// week`, `this weekend`, `next fortnight`), includes its whole period: the
-/// end moves from the period's start to the start of the period after it.
-/// Use the resolved year for month lengths and leap days, including across
-/// New Year.
+/// A bare named endpoint (a day, week, month, quarter, half or year), or
+/// a period named from the reference (`next week`, `this weekend`, `next
+/// fortnight`), includes its whole period: the end moves from the period's
+/// start to the start of the period after it. Use the resolved year for
+/// month lengths and leap days, including across New Year.
 fn exclusive_end(date: DateSpec, end: i64) -> Option<i64> {
     let day = || Date::from_epoch_day(end.div_euclid(DAY_SECONDS));
     let next = match date {
@@ -283,6 +286,8 @@ fn exclusive_end(date: DateSpec, end: i64) -> Option<i64> {
         DateSpec::Cal { month: 0, .. } => day()?.plus_years(1)?,
         DateSpec::Cal { .. } => day()?.plus_months(1)?,
         DateSpec::Week { .. } | DateSpec::MonthWeek { .. } => day()?.plus_weeks(1)?,
+        DateSpec::Quarter { .. } => day()?.plus_months(3)?,
+        DateSpec::Half { .. } => day()?.plus_months(6)?,
         DateSpec::Fortnight { .. } => day()?.plus_weeks(2)?,
         DateSpec::Rel { grain, .. } => match grain {
             TimeGrain::Week => day()?.plus_weeks(1)?,
