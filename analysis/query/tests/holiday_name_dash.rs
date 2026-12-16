@@ -61,6 +61,10 @@ fn dash_twins_read_as_the_hyphen_does() {
             ] {
                 let dashed = name.replace('-', &dash.to_string());
                 let (mut got, _) = rows(&analyzer, &dashed);
+                // Both spellings used to leave a bare weekday in the query window.
+                if got.iter().any(|r| matches!(r.0.to_ascii_lowercase().as_str(), "friday" | "viernes" | "vrijdag")) {
+                    misses.push(format!("{lang} {dashed:?}: weekday escaped its holiday name: {got:?}"));
+                }
                 for row in &mut got {
                     row.0 = row.0.replace(dash, "-");
                 }
