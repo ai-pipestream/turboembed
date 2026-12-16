@@ -301,16 +301,20 @@ jobs:
       # catalog filter. It reuses this job's Node and its build of
       # turbo-kserve, and runs only when what it serves or tests changed: on
       # a pull request against its base, in the merge queue against the main
-      # the group is stacked on. The hourly run always runs it.
+      # the group is stacked on. The hourly run always runs it. The base is
+      # named by its commit, as the other jobs name it: the branch of a
+      # stacked pull request's base is deleted when the base merges, and a
+      # run that starts after that still carries the old branch name
+      # (bench/tests/tree/ci_base.rs).
       - name: whether the demo page's browser test runs
         id: page
         env:
           EVENT: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
+          BASE: ${{ github.event.pull_request.base.sha }}
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
           case "$EVENT" in
-            pull_request) changed=$(git diff --name-only "origin/$BASE_REF...HEAD") ;;
+            pull_request) changed=$(git diff --name-only "$BASE...HEAD") ;;
             merge_group) changed=$(git diff --name-only "$GROUP_BASE" HEAD) ;;
             schedule | workflow_dispatch) echo "run=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
             *) exit 0 ;;

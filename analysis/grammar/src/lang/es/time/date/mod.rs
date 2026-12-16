@@ -155,7 +155,11 @@ pub(super) fn split_range(parser: &Parser, id: u32, reserved_end: u32) -> Option
     let since = !impossible(start.date)
         && matches!(
             super::rule_name(parser.grammar().rules(), &chart.nodes[id as usize]),
-            "range_desde" | "range_a_partir" | "range_desde_days_of" | "range_a_partir_days_of"
+            "range_desde"
+                | "range_a_partir"
+                | "range_desde_days_of"
+                | "range_desde_el_days_of"
+                | "range_a_partir_days_of"
         );
     let held = if since {
         TimeValue::Point { point: start, modifier: Modifier::relation(Relation::Since), clip: false }

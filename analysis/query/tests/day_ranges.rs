@@ -160,6 +160,7 @@ fn spanish_range_openers_stay_in_the_filter() {
         ("del lunes hasta el viernes", "del lunes hasta el viernes", "", "2026-07-13T00:00", "2026-07-18T00:00"),
         ("DEL LUNES AL VIERNES", "DEL LUNES AL VIERNES", "", "2026-07-13T00:00", "2026-07-18T00:00"),
         ("del 1 al 3 de julio", "del 1 al 3 de julio", "", "2026-07-01T00:00", "2026-07-04T00:00"),
+        ("del primero al 3 de julio", "del primero al 3 de julio", "", "2026-07-01T00:00", "2026-07-04T00:00"),
         ("de 1 a 3 de julio", "de 1 a 3 de julio", "", "2026-07-01T00:00", "2026-07-04T00:00"),
         ("del uno al tres de julio", "del uno al tres de julio", "", "2026-07-01T00:00", "2026-07-04T00:00"),
         ("Del 10 Al 15 De Agosto", "Del 10 Al 15 De Agosto", "", "2026-08-10T00:00", "2026-08-16T00:00"),
@@ -199,6 +200,20 @@ fn a_spelled_day_31_keeps_its_range_and_opener() {
             "2026-07-01T00:00",
             "2026-08-01T00:00",
         ),
+    ]);
+}
+
+/// A slash (`15/06`) or ISO (`2026-06-15`) date as a range's first day is
+/// one day for the window reach: the range keeps its first day and its
+/// opener in the filter instead of starting on the date's last figure.
+#[test]
+fn slash_or_iso_first_day_keeps_its_range_and_opener() {
+    let whole = |query: &'static str, start: &'static str, end: &'static str| (query, query, "", start, end);
+    assert_spanish_ranges(&[
+        whole("del 15/06 al 31 de julio", "2026-06-15T00:00", "2026-08-01T00:00"),
+        whole("del 15/06 al treinta y uno de julio", "2026-06-15T00:00", "2026-08-01T00:00"),
+        whole("del 15/06 al 3 de julio", "2026-06-15T00:00", "2026-07-04T00:00"),
+        whole("del 2026-06-15 al 31 de julio", "2026-06-15T00:00", "2026-08-01T00:00"),
     ]);
 }
 
