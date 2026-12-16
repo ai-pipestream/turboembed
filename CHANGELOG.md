@@ -898,9 +898,10 @@ In what a release holds:
   the ones the binary was built with; `--workbench-manual-dir DIR`
   (`TURBO_KSERVE_WORKBENCH_MANUAL_DIR`) on the server and
   `--manual-dir DIR` (`TURBO_DEMO_MANUAL_DIR`) on the demo serve a
-  folder instead, read again on each request, for writing lessons. The
-  kserve-lite build refuses the server's flag and variable by name
-  (docs/demo.md, The Learn area) (#4494).
+  folder instead, read again on each request, for writing lessons; a
+  symbolic link under the folder is refused. The kserve-lite build
+  refuses the server's flag and variable by name (docs/demo.md, The
+  Learn area) (#4494).
 
 ### Changed
 

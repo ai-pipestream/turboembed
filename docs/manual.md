@@ -297,6 +297,10 @@ Then open `http://127.0.0.1:8080/learn/`. `turbo-kserve-demo
 --manual-dir manual` does the same in front of a server that is
 already running.
 
+The folder holds its own files. A symbolic link anywhere under it is a
+problem, like a lesson that does not render, so the pages never show a
+file from outside the folder.
+
 To write them out as files:
 
 ```sh

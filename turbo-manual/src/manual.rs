@@ -43,11 +43,18 @@ pub fn embedded_files() -> Files {
 pub fn files_in(dir: &Path) -> std::io::Result<Files> {
     fn walk(root: &Path, dir: &Path, files: &mut Files) -> std::io::Result<()> {
         for entry in std::fs::read_dir(dir)? {
-            let path = entry?.path();
-            if path.is_dir() {
+            let entry = entry?;
+            let path = entry.path();
+            let name = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+            // The entry's own type: a link is not followed to ask.
+            let kind = entry.file_type()?;
+            if kind.is_symlink() {
+                let said = format!("`{name}` is a symbolic link, and a manual holds its own files");
+                return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, said));
+            }
+            if kind.is_dir() {
                 walk(root, &path, files)?;
             } else {
-                let name = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
                 files.insert(name, std::fs::read(&path)?);
             }
         }
