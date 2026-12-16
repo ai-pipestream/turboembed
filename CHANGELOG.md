@@ -896,6 +896,17 @@ In what a release holds:
   bridge moved from the `turbo-kserve-demo` crate to the new library
   crate `turbo-web`; `turbo-kserve-demo` is unchanged for its users
   (docs/demo.md, In the server) (#4470).
+- `AnalyzeDocumentProgressive` step `turbo-tagger:xpos` (requirement
+  `head.xpos`) runs a bundle's second tag head, the one on layer
+  `turboembed:xpos` that holds a language's own tag set (the Penn tags
+  of the English syntax bundle), and writes its tags as the `xpos`
+  instance of `turbo:pos`, each `PosTagAnnotation.tagset` naming the
+  head. The default instance stays the universal head's.
+  `BundleCapabilities.head_steps` lists the step, last, for a bundle
+  with such a head, and `turbo-tagger:heads` and `annotate-v1` run it.
+  `FormatDocument` `conllu` writes the instance to column 5, which it
+  left `_` before. No message or field changes (docs/grpc-analysis.md,
+  Language-specific tags) (#4503).
 - The Learn area: the workbench listener (`turbo-kserve
   --workbench-listen` and `turbo-kserve-demo`) serves the manual's
   lessons as pages under `/learn/`, rendered on the server and read
