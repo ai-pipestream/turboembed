@@ -578,9 +578,36 @@ block shows its fallback.
 
 ## Writing rules
 
+A lesson is public teaching material. Write it for someone who has
+never used TurboEmbed and may not know what an embedding is.
+
 - One idea per lesson, ten to twenty minutes.
-- Open with what the reader will have done by the end, and put the
-  first call on the first screen.
+- Open with the question the lesson answers or what the reader will be
+  able to do, and put the first Run button on the first screen.
+- Start in the browser. The first thing the reader does is press Run
+  in the workbench; setting up a server, the terminal call and the Rust
+  program come after it, for readers who need or want them.
+- Explain a term before you use it, in plain words. Say what an
+  embedding is before the lesson shows a vector, a tensor or `FP32`.
+- Give instructions, not descriptions. Write "To generate embeddings,
+  call `ModelInfer`." rather than "The server answers one method for
+  embeddings.", and "Click **Run**." rather than "The same call, written
+  as a live block, is two lines."
+- Say what the reader needs before the step that needs it: tools to
+  install (Rust, `grpcurl`), downloads, and any licence to accept.
+- Give every command in full, with every flag the step needs. A lesson
+  that runs in the workbench starts the server with
+  `--workbench-listen` and says which address to open.
+- After each step, say what the reader will see: the output, the table
+  or the message, as it really appears.
+- Explain every number the lesson shows: what it measures, its range,
+  why it came out as it did, and a second result to compare it with.
+  "The first score is 1 because you're comparing the cat sentence with
+  itself" and "the score drops to about -0.03" teach; a bare 0.40 does
+  not.
+- Say plainly what is missing and what fixes it, in the lesson and in
+  the messages the page shows: "None of the loaded models supports the
+  step NAME." rather than wording the reader has to decode.
 - Explain a concept where the reader first needs it, with the call that
   shows it. A lesson is a path through the product, and the reference
   pages are where the complete lists live.
