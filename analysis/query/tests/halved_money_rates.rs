@@ -233,6 +233,34 @@ fn a_half_before_a_percent_word_stays_with_the_percent() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// A percent sign after the half is a percent as the word is, though the
+/// sign is no word: glued, spaced or on the next line, the money keeps
+/// its whole count. A sign past a comma or a paragraph break is not the
+/// half's, and there the money has its half.
+#[test]
+fn a_half_before_a_percent_sign_stays_with_the_percent() {
+    let usd = Currency::parse("USD").unwrap();
+    let analyzer = analyzer("en");
+    let mut failures = Vec::new();
+    for (query, amount) in [
+        ("5 dollars and a half %", "5"),
+        ("5 dollars and a half%", "5"),
+        ("5 dollars and half %", "5"),
+        ("5 Dollars And A Half %", "5"),
+        ("5 dollars and a half\n%", "5"),
+        ("5 dollars and a half % per hour", "5"),
+        ("5 dollars and a half, 3%", "5.5"),
+        ("5 dollars and a half\n\n% of sales", "5.5"),
+    ] {
+        let (got, _) = rows(&analyzer, query);
+        let money: Vec<_> = got.iter().filter_map(|(_, _, money)| money.clone()).collect();
+        if money != [(amount.to_owned(), usd, None)] {
+            failures.push(format!("en {query:?}: got {got:?}; want one money, {amount} USD"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// A half that starts a count of its own (`half a dozen`, `a half
 /// million`) is not the money's: the money keeps its whole count. An
 /// article alone after the half does not start a count, so the rate of
