@@ -11,6 +11,13 @@ pub(in crate::lang) fn b_point(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     any_point(c, &v[0]).map(|_| v[0])
 }
 
+/// A decade with its article, as a range bound: `from the 80s to the
+/// 90s`, `between the 1980s and the 1990s`.
+pub(in crate::lang) fn b_the_decade(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let (point, modifier) = any_point(c, &v[0])?;
+    (modifier.is_none() && point.shift.is_zero() && matches!(point.date, DateSpec::Decade { .. })).then_some(v[0])
+}
+
 /// A clock time or an hour, as a bound of a clock range.
 pub(in crate::lang) fn b_tpoint(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     clock_of(c, &v[0]).map(|_| v[0])
@@ -225,15 +232,16 @@ fn counted(c: &Ctx<'_>, lower: &Value, upper: &Value, unit: &Value, point: Point
         return None;
     }
     let (near, far) = (length(a.min(b), unit)?.exact()?, length(a.max(b), unit)?.exact()?);
-    let clock = |d: &Duration| d.parts().iter().any(|(u, _)| u.is_clock());
-    if point.time != TimeOfDay::None && !(clock(&near) && clock(&far)) {
+    // A clock moves by clock units only: test the written unit, not the
+    // exacted length, so `1.5 to 2.5 days from 5pm` forms no window.
+    let clock_unit = unit_of(unit)?.0.is_clock();
+    if point.time != TimeOfDay::None && !clock_unit {
         return None;
     }
     let (start, end) = if back { (far.negated(), near.negated()) } else { (near, far) };
     // A count in clock units moves as one such move does (`moved_point`),
     // from now when the day is today. A count in days stays a move in
     // days even when its fraction comes to hours (`1.5 to 3 days`).
-    let clock_unit = unit_of(unit)?.0.is_clock();
     let at = |shift: Duration| {
         if clock_unit { super::modifiers::moved_point(point, &shift) } else { Some(Point { shift, ..point }) }
     };

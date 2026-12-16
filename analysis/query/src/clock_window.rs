@@ -6,11 +6,13 @@
 //! range and its cue each keep their own filter.
 
 mod anchor;
+mod decade;
 mod less_head;
 mod tail;
 
 use crate::lang_model::{is_despues, is_es_business_day_qualifier, is_es_number_word, with_lowercase};
 use anchor::{is_es_day_picker, is_es_holiday, iso_date_at};
+pub(crate) use decade::{bare_decade, bare_decade_end, past_bare_decade};
 pub(crate) use less_head::{extend_less_than, extend_menos_head, joined_keeps_negation};
 pub(crate) use tail::{extend_clock_tail, finish_head};
 

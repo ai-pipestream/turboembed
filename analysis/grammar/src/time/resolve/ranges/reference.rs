@@ -1,3 +1,7 @@
+//! Ranges from the reference instant: `from now until 3 min later` is now
+//! to a shifted now, and `less than 3 hours after today` starts at
+//! today's 00:00.
+
 use super::*;
 
 /// `from now until 3 min later`: now to a shifted now. `less than 3

@@ -17,6 +17,15 @@ fn analyzer(language: &str) -> OnePassQueryAnalyzer {
         .unwrap()
 }
 
+/// The analyzer at 2026-07-14T15:20, where now and today's 00:00 differ.
+fn mid_day(language: &str) -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder()
+        .with_default_language(language)
+        .with_reference_datetime(DateTime::parse("2026-07-14T15:20:00").unwrap())
+        .build()
+        .unwrap()
+}
+
 /// The one temporal filter as (surface, comparison, start, end), with the
 /// free text.
 fn row(analyzer: &OnePassQueryAnalyzer, query: &str) -> (String, QueryComparisonOp, Option<i64>, Option<i64>, String) {
@@ -70,6 +79,33 @@ fn from_before_a_between_window_stays_a_lower_bound() {
             ("desde entre 3 y 5 días después de hoy", "2026-07-17T00:00"),
             ("desde entre 3 y 5 días a partir de hoy", "2026-07-17T00:00"),
             ("desde entre 3 y 5 días antes de hoy", "2026-07-09T00:00"),
+        ] {
+            let want = (query.to_owned(), QueryComparisonOp::Gte, Some(at(start)), None, String::new());
+            assert_eq!(row(&analyzer, query), want, "{language} {query}");
+        }
+    }
+}
+
+/// At mid-day the opened window follows now like the bare form does.
+#[test]
+fn a_counted_move_after_from_at_mid_day_is_the_window() {
+    for language in ["en", "es", "nl"] {
+        let analyzer = mid_day(language);
+        let query = "from 3 to 5 hours from today";
+        let want =
+            (query.to_owned(), QueryComparisonOp::Range, Some(at("2026-07-14T18:20")), Some(at("2026-07-14T21:20")), String::new());
+        assert_eq!(row(&analyzer, query), want, "{language} {query}");
+    }
+}
+
+/// A single count after `from` stays a lower bound at the moved day.
+#[test]
+fn a_single_count_after_from_stays_a_lower_bound() {
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for (query, start) in [
+            ("from 3 days from today", "2026-07-17T00:00"),
+            ("from 3 days ago", "2026-07-11T00:00"),
         ] {
             let want = (query.to_owned(), QueryComparisonOp::Gte, Some(at(start)), None, String::new());
             assert_eq!(row(&analyzer, query), want, "{language} {query}");

@@ -105,7 +105,7 @@ pub(super) fn moved_point(point: Point, d: &Duration) -> Option<Point> {
 /// until resolution so an invalid move cannot yield a shorter duration.
 pub(super) fn move_written(point: Point, written: &Duration, d: &Duration) -> Option<Point> {
     if super::moved_day::moves_from_now(point, written) {
-        if d.millis() % 1000 != 0 {
+        if d.millis() % i64::from(MILLI) != 0 {
             return None;
         }
         return Some(Point { shift: *d, ..Point::time(TimeOfDay::Now) });
