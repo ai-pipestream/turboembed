@@ -110,7 +110,10 @@ each head was trained on (`head_provenance[].spdx`); a package names
 its `glirel.json` `license`, its encoder's `source_license` and its core
 bundle's licences. A permissive licence (docs/zoo.md, licence classes)
 needs nothing, so a bundle whose parts are all permissive, every test
-bundle among them, loads as before.
+bundle among them, loads as before. A head whose `license_class` needs
+acceptance while `head_provenance` names no licence for it that needs a
+yes is refused by name (`TURBO_E_INVALID_STATE`): there are no terms a
+person could accept, so no yes admits it.
 
 | Licence | What counts as a yes |
 |---|---|
@@ -149,8 +152,12 @@ sessions are still required. The id is, in this order:
 
 1. A zoo artifact id of an encoder bundle entry (`TYPE_ENCODER_BUNDLE`,
    docs/zoo.md). An artifact of the id that is not an encoder bundle is
-   refused when the id names no model as below, and an id the index
-   refuses is refused naming its licences.
+   served when the id names no model as below and the artifact is a
+   bundle of heads that `turbo-train-head assemble` wrote (a `KIND_HEAD`
+   or `KIND_MODEL` entry in `FORMAT_SAFETENSORS` whose files include
+   `manifest.json`, such as the MASC POS and UD English EWT models), and
+   refused otherwise. Such a bundle is named by its zoo id only. An id
+   the index refuses is refused naming its licences.
 2. A model id, such as `BAAI/bge-small-en-v1.5`, or its last component,
    `bge-small-en-v1.5`: the zoo's encoder bundle of that model when the
    index has one, else the bundle tool's catalogue recipe of it

@@ -957,6 +957,10 @@ every licence still to accept, the text to read and how to accept it,
 with one `turbo-licence` metadata value per licence (percent-encoded),
 which is what `accept_licences` names; `turbo-field` is 12 when the
 server has an acceptance file and `user` is empty.
+A head whose `license_class` needs acceptance while `head_provenance`
+names no licence for it that needs a yes is refused by name
+(`TURBO_E_INVALID_STATE`) before anything is asked, since there are no
+terms a person could have accepted.
 Even with the flag they take a plaintext, unauthenticated gRPC port into
 trust, the same trust every request already carries; put the port behind
 what a deployment uses for that (docs/grpc.md, Starting it).

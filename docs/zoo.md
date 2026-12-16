@@ -303,6 +303,14 @@ directory in the cache is the bundle directory, and `turbo-kserve
 --model id=<id>` serves it from there (docs/kserve.md, Serving a model
 by id).
 
+A bundle of heads that `turbo-train-head assemble` writes is listed as
+an analysis artifact instead (`KIND_HEAD` or `KIND_MODEL` in
+`FORMAT_SAFETENSORS`, with its `manifest.json` among its files), where
+the tagger's lookups by language and component find it
+(analysis/tagger/src/zoo.rs). `turbo-kserve --model id=<id>` serves it
+from its cache directory too, by its zoo id alone, and the workbench
+installs it and loads the installed directory as it does any bundle.
+
 ### Importing a sealed bundle
 
 The zoo reads only its own index. A model that exists in another layout

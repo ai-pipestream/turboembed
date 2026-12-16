@@ -130,6 +130,35 @@ async fn accept_first_terms_without_a_catalog_need_a_yes_too() {
     assert_eq!(start(&free, Serve::default()).await, None, "permissive parts need nothing");
 }
 
+/// A head that records a class needing acceptance with no licence named
+/// for it that needs a yes has no terms to accept, so no yes admits it
+/// (#4478); a restricted licence named for it is asked like any other.
+#[tokio::test]
+async fn a_head_class_with_no_licence_to_accept_is_refused_even_with_accept_terms() {
+    let dir = scratch("start-class");
+    let classed = |name: &str, spdx: Option<&str>| {
+        let b = bundle(&dir, name, "Apache-2.0", spdx);
+        let path = b.join("manifest.json");
+        let mut m: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        m["model"]["license_class"] = "CLASS_PERMISSIVE".into();
+        m["heads"][0]["license_class"] = "CLASS_SHARE_ALIKE".into();
+        fs::write(&path, serde_json::to_vec_pretty(&m).unwrap()).unwrap();
+        b
+    };
+    for (name, spdx) in [("none", None), ("by", Some("CC-BY-4.0"))] {
+        let b = classed(name, spdx);
+        for accept_terms in [false, true] {
+            let e = start(&b, Serve { accept_terms, ..Serve::default() }).await;
+            let e = e.unwrap_or_else(|| panic!("{name} loaded with accept_terms {accept_terms}"));
+            assert!(e.contains("head \"pos\" is CLASS_SHARE_ALIKE") && e.contains("names no licence"), "{name}: {e}");
+        }
+    }
+    let research = classed("research", Some("LicenseRef-ResearchOnly"));
+    let e = start(&research, Serve::default()).await.expect("research-only data asks for a yes");
+    assert!(e.contains("LicenseRef-ResearchOnly is CLASS_REFUSED"), "{e}");
+    assert_eq!(start(&research, Serve { accept_terms: true, ..Serve::default() }).await, None);
+}
+
 /// Without a catalog the zoo home's acceptance file counts, as for
 /// `--model id=`, and `--accept-terms` records into it.
 #[tokio::test]
