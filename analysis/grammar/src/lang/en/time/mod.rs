@@ -23,6 +23,8 @@ pub(crate) mod lexicon;
 pub(crate) mod range;
 pub(crate) mod set;
 
+pub use date::{holiday_name_dash, holiday_weekday};
+
 use std::sync::OnceLock;
 
 use turbo_analysis_layers::Modifier;
@@ -245,16 +247,18 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     }
     let before = ctx.before().map(|p| ctx.word(p));
     let after = ctx.after().map(|a| ctx.word(a));
-    // The `friday` of `black friday` or `good-friday` is no weekday of its
-    // own. The two words are one name across a space inside a paragraph
-    // or a hyphen glued on both sides: `all good - friday works` and a
-    // `Friday` that opens the next paragraph keep their day.
-    let names_friday = |p: usize| matches!(ctx.word(p), "black" | "good");
-    let hyphen = |p: usize| ctx.is_punct(p, '-') && ctx.lexeme(p).glued && ctx.lexeme(ctx.start).glued;
-    let spaced = |p: usize| names_friday(p) && ctx.joins_previous(ctx.start);
-    if ctx.word(ctx.start) == "friday"
-        && ctx.before().is_some_and(|p| spaced(p) || (hyphen(p) && p > 0 && names_friday(p - 1)))
-    {
+    // The weekday of `black friday`, `good-friday` or `ash wednesday` is no
+    // weekday of its own. The two words are one name across a space inside
+    // a paragraph or a dash glued on both sides: `all good - friday works`
+    // and a `Friday` that opens the next paragraph keep their day.
+    let names_holiday = |p: usize| date::holiday_weekday(ctx.word(p), ctx.word(ctx.start));
+    let dash = |p: usize| {
+        ctx.punct(p).is_some_and(|c| holiday_name_dash(c) && ctx.is_punct(p, c))
+            && ctx.lexeme(p).glued
+            && ctx.lexeme(ctx.start).glued
+    };
+    let spaced = |p: usize| names_holiday(p) && ctx.joins_previous(ctx.start);
+    if ctx.before().is_some_and(|p| spaced(p) || (dash(p) && p > 0 && names_holiday(p - 1))) {
         return false;
     }
     // Not inside a run of numbers joined by hyphens or slashes: a phone

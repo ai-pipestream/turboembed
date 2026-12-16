@@ -182,15 +182,41 @@ use builders::*;
 mod rules;
 pub(super) use rules::RULES;
 
-/// Whether the match ends on the `viernes` of `viernes negro` or `viernes-
-/// santo`: a weekday inside a holiday's name is no weekday of its own.
-/// The two words are one name across a space inside a paragraph or a
-/// hyphen glued on both sides, so `el viernes - santo remedio` and a
-/// `Negro` that opens the next paragraph leave the day alone.
+/// Holiday names that start with a time word of their own: that word and
+/// the rest of the name. `viernes negro` is no Friday and `semana santa`
+/// no week.
+const HOLIDAY_HEADS: &[(&str, &[&str])] = &[("viernes", &["negro"]), ("viernes", &["santo"]), ("semana", &["santa"])];
+
+/// Whether lexeme `i` is the `semana` of `fin de semana` or `fines de
+/// semana`. That word belongs to the weekend and starts no `semana santa`:
+/// `fin de semana santa cruz` is a weekend and a place.
+pub(super) fn weekend_semana(ctx: &Ctx<'_>, i: usize) -> bool {
+    i >= 2 && ctx.word(i) == "semana" && ctx.word(i - 1) == "de" && matches!(ctx.word(i - 2), "fin" | "fines")
+}
+
+/// Whether the match ends on the first word of a holiday's name, as in
+/// `el próximo viernes negro`, `esta semana santa` or `viernes-santo`: the
+/// time word inside the name is no mention of its own. The words are one
+/// name across a space inside a paragraph or a dash glued on both sides,
+/// so `el viernes - santo remedio` and a `Negro` that opens the next
+/// paragraph leave the day alone.
 pub(super) fn splits_holiday(ctx: &Ctx<'_>) -> bool {
-    let names_viernes = |a: usize| a < ctx.lexed.len() && matches!(ctx.word(a), "negro" | "santo");
-    let hyphen =
-        |a: usize| ctx.is_punct(a, '-') && ctx.lexeme(a).glued && a + 1 < ctx.lexed.len() && ctx.lexeme(a + 1).glued;
-    let spaced = |a: usize| names_viernes(a) && ctx.joins_previous(a);
-    ctx.word(ctx.end - 1) == "viernes" && ctx.after().is_some_and(|a| spaced(a) || (hyphen(a) && names_viernes(a + 1)))
+    if weekend_semana(ctx, ctx.end - 1) {
+        return false;
+    }
+    let Some(mut a) = ctx.after() else { return false };
+    if ctx.punct(a).is_some_and(|c| crate::lang::en::holiday_name_dash(c) && ctx.is_punct(a, c)) {
+        if !ctx.lexeme(a).glued || a + 1 >= ctx.lexed.len() || !ctx.lexeme(a + 1).glued {
+            return false;
+        }
+        a += 1;
+    } else if !ctx.joins_previous(a) {
+        return false;
+    }
+    let last = ctx.word(ctx.end - 1);
+    HOLIDAY_HEADS.iter().any(|&(head, rest)| {
+        head == last
+            && a + rest.len() <= ctx.lexed.len()
+            && rest.iter().enumerate().all(|(k, word)| ctx.word(a + k) == *word)
+    })
 }

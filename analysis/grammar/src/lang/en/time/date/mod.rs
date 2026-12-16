@@ -36,6 +36,7 @@ pub(in crate::lang) use weekdays::{
     b_wd_day, b_wd_of_week, b_wd_rel, b_wd_the_day, b_wd_this_rel, b_week_wd, b_year_month, b_year_word, b_ym_digits,
     day_rel, month_of, nth, weekday, year_of,
 };
+pub use weekdays::{holiday_name_dash, holiday_weekday};
 
 mod periods;
 pub(in crate::lang) use periods::{

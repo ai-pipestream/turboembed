@@ -145,6 +145,35 @@ fn fin_de_semana_is_no_end_of_the_week() {
     assert_eq!(one("fin de mañana"), "fin de mañana|datetime|2024-05-16T23:59:59|");
 }
 
+/// `semana santa` is Holy Week, Palm Sunday through Easter Sunday. The
+/// `semana` of `fin de semana` or `fines de semana` is the weekend's, so
+/// before `santa` the weekend stays and a place such as `santa cruz`
+/// keeps its first word. With the article the end is Holy Week's.
+#[test]
+fn fin_de_semana_santa_is_the_weekend() {
+    let holy = "(2025-04-13,2025-04-21,P8D)";
+    assert_eq!(one("semana santa"), format!("semana santa|daterange|{holy}|"));
+    assert_eq!(one("fin de la semana santa"), format!("fin de la semana santa|daterange|{holy}|end"));
+    assert_eq!(one("finales de semana santa"), format!("finales de semana santa|daterange|{holy}|end"));
+    for (text, weekend) in [
+        ("fin de semana santa", "fin de semana"),
+        ("el fin de semana santa", "el fin de semana"),
+        ("este fin de semana santa", "este fin de semana"),
+        ("fin de semana santa cruz", "fin de semana"),
+        ("fin de semana santa fe", "fin de semana"),
+        ("fin de semana-santa", "fin de semana"),
+        ("hoteles fin de semana santa marta", "fin de semana"),
+    ] {
+        assert_eq!(one(text), format!("{weekend}|daterange|2024-W20-WE|"), "{text}");
+    }
+    assert_eq!(
+        found("fin de semana santa de 2028", AT),
+        ["fin de semana|daterange|2024-W20-WE|", "2028|daterange|2028|"]
+    );
+    assert_eq!(found("fines de semana santa", AT), found("fines de semana", AT));
+    assert_eq!(found("fines de semana santa cruz", AT), found("fines de semana", AT));
+}
+
 #[test]
 fn end_of_day_takes_the_named_day() {
     for (text, day) in [

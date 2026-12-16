@@ -12,6 +12,7 @@ use super::dates::{Choice, DateTimex, Dated, dates, plus, relative};
 use super::points::{at, point_timex, shift};
 use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
+mod decades;
 mod toward;
 mod yearless;
 
@@ -46,6 +47,7 @@ pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Re
     {
         resolved.preferred = i;
     }
+    decades::prefer_past(r, &ms, &mut resolved);
     Some(resolved)
 }
 
