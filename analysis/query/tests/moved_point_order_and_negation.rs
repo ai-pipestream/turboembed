@@ -305,7 +305,7 @@ fn a_move_does_not_take_the_start_of_a_range() {
                 "3 horas antes de hoy hasta mañana",
                 vec![
                     length("3 horas"),
-                    bound("de hoy hasta mañana", Range, at("2026-07-14T00:00"), at("2026-07-16T00:00")),
+                    bound("antes de hoy hasta mañana", Range, at("2026-07-14T00:00"), at("2026-07-16T00:00")),
                 ],
             ),
             // The hour is part of the point, not the end of a range.

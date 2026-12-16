@@ -73,76 +73,105 @@ fn valid_day_and_month_keep_their_full_span_and_start() {
 
 #[test]
 fn mixed_ranges_keep_the_valid_day_and_valid_ranges_stay_whole() {
+    use turbo_query::QueryComparisonOp::{Gte, Range};
     let (one, doc) = profiles();
     let valid = "entre 30 de abril de 2026 y 1 de mayo de 2026";
     let leap_range = "entre 29 de febrero de 2028 y 1 de marzo de 2028";
     let inherited = "del 29 de febrero al 1 de marzo de 2028";
     let shared = "del 28 al 29 de febrero de 2028";
     let valid_shared = "desde 28 hasta 29 de febrero de 2028";
-    for (query, surface, free, start, end) in [
-        ("desde 28 hasta 30 de febrero de 2028", "28", "30 febrero 2028", "2028-02-28", "2028-02-29"),
-        ("desde 30 hasta 28 de febrero de 2028", "28 de febrero de 2028", "30", "2028-02-28", "2028-02-29"),
-        ("del 28 de febrero al 29 de febrero de 2026", "28 de febrero", "29 febrero 2026", "2026-02-28", "2026-03-01"),
+    // (query, surface, free text, start day, end day, comparison)
+    for (query, surface, free, start, end, op) in [
+        ("desde 28 hasta 30 de febrero de 2028", "desde 28", "30 febrero 2028", "2028-02-28", None, Gte),
+        (
+            "desde 30 hasta 28 de febrero de 2028",
+            "28 de febrero de 2028",
+            "30",
+            "2028-02-28",
+            Some("2028-02-29"),
+            Range,
+        ),
+        (
+            "del 28 de febrero al 29 de febrero de 2026",
+            "del 28 de febrero",
+            "29 febrero 2026",
+            "2026-02-28",
+            Some("2026-03-01"),
+            Range,
+        ),
         (
             "del 28 de diciembre al 29 de febrero de 2026",
-            "28 de diciembre",
+            "del 28 de diciembre",
             "29 febrero 2026",
             "2025-12-28",
-            "2025-12-29",
+            Some("2025-12-29"),
+            Range,
         ),
         (
             "del 28 de febrero al 29 de febrero de 2028",
             "del 28 de febrero al 29 de febrero de 2028",
             "",
             "2028-02-28",
-            "2028-03-01",
+            Some("2028-03-01"),
+            Range,
         ),
-        (valid_shared, valid_shared, "", "2028-02-28", "2028-03-01"),
-        ("del 29 de febrero al 1 de marzo de 2026", "1 de marzo de 2026", "29 febrero", "2026-03-01", "2026-03-02"),
-        ("del 28 al 30 de febrero de 2028", "28", "30 febrero 2028", "2028-02-28", "2028-02-29"),
-        ("del 28 al 29 de febrero de 2026", "28", "29 febrero 2026", "2026-02-28", "2026-03-01"),
-        ("del 30 al 28 de febrero de 2028", "28 de febrero de 2028", "30", "2028-02-28", "2028-02-29"),
-        (inherited, inherited, "", "2028-02-29", "2028-03-02"),
-        (shared, shared, "", "2028-02-28", "2028-03-01"),
-        (leap_range, leap_range, "", "2028-02-29", "2028-03-02"),
+        (valid_shared, valid_shared, "", "2028-02-28", Some("2028-03-01"), Range),
+        (
+            "del 29 de febrero al 1 de marzo de 2026",
+            "1 de marzo de 2026",
+            "29 febrero",
+            "2026-03-01",
+            Some("2026-03-02"),
+            Range,
+        ),
+        ("del 28 al 30 de febrero de 2028", "del 28", "30 febrero 2028", "2028-02-28", Some("2028-02-29"), Range),
+        ("del 28 al 29 de febrero de 2026", "del 28", "29 febrero 2026", "2026-02-28", Some("2026-03-01"), Range),
+        ("del 30 al 28 de febrero de 2028", "28 de febrero de 2028", "30", "2028-02-28", Some("2028-02-29"), Range),
+        (inherited, inherited, "", "2028-02-29", Some("2028-03-02"), Range),
+        (shared, shared, "", "2028-02-28", Some("2028-03-01"), Range),
+        (leap_range, leap_range, "", "2028-02-29", Some("2028-03-02"), Range),
         (
             "entre 29 de febrero de 2026 y 1 de marzo de 2026",
             "1 de marzo de 2026",
             "29 febrero 2026",
             "2026-03-01",
-            "2026-03-02",
+            Some("2026-03-02"),
+            Range,
         ),
         (
             "del 28 de febrero de 2028 al 30 de febrero de 2028",
             "28 de febrero de 2028",
             "30 febrero 2028",
             "2028-02-28",
-            "2028-02-29",
+            Some("2028-02-29"),
+            Range,
         ),
-        ("2 de abril al 31 de abril", "2 de abril", "31 abril", "2027-04-02", "2027-04-03"),
+        ("2 de abril al 31 de abril", "2 de abril", "31 abril", "2027-04-02", Some("2027-04-03"), Range),
         (
             "del 31 de abril de 2026 al 2 de mayo de 2026",
             "2 de mayo de 2026",
             "31 abril 2026",
             "2026-05-02",
-            "2026-05-03",
+            Some("2026-05-03"),
+            Range,
         ),
         (
             "entre 31 de abril de 2026 y 1 de mayo de 2026",
             "1 de mayo de 2026",
             "31 abril 2026",
             "2026-05-01",
-            "2026-05-02",
+            Some("2026-05-02"),
+            Range,
         ),
-        (valid, valid, "", "2026-04-30", "2026-05-02"),
+        (valid, valid, "", "2026-04-30", Some("2026-05-02"), Range),
     ] {
         let midnight = |date| Some(DateTime::midnight(Date::parse(date).unwrap()).local_seconds());
-        let expected = (midnight(start), midnight(end));
+        let expected = (midnight(start), end.and_then(midnight));
         let plan = one.analyze(query).unwrap();
         let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
         let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}: {filter:?}") };
         assert_eq!(filter.surface, surface, "{query}");
-        assert_eq!(filter.comparison, turbo_query::QueryComparisonOp::Range, "{query}");
+        assert_eq!(filter.comparison, op, "{query}");
         assert_eq!(plan.free_text, free, "{query}");
         assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds), expected, "{query}");
         let analysis = doc.analyze(query).unwrap();
@@ -183,41 +212,62 @@ fn before_a_leap_day_keeps_the_comparison_with_or_without_a_year() {
 
 #[test]
 fn a_clock_on_the_last_day_keeps_the_shared_month_or_year() {
+    use turbo_query::QueryComparisonOp::{Gte, Range};
     let (one, doc) = profiles();
     // A minute clock or joined hour can have its own reading. An invalid
     // endpoint must mask that reading along with its nested year.
-    for (dates, surface, free, from, until, invalid_end) in [
-        ("del 28 al 30 de febrero de 2028", "28", "30 febrero 2028", "2028-02-28", "2028-02-29", true),
-        ("desde 28 hasta 30 de febrero de 2028", "28", "30 febrero 2028", "2028-02-28", "2028-02-29", true),
+    // (dates, surface, free text, from day, until day, invalid end, comparison)
+    for (dates, surface, free, from, until, invalid_end, op) in [
+        ("del 28 al 30 de febrero de 2028", "del 28", "30 febrero 2028", "2028-02-28", Some("2028-02-29"), true, Range),
+        ("desde 28 hasta 30 de febrero de 2028", "desde 28", "30 febrero 2028", "2028-02-28", None, true, Gte),
         (
             "del 28 de febrero al 29 de febrero de 2026",
-            "28 de febrero",
+            "del 28 de febrero",
             "29 febrero 2026",
             "2026-02-28",
-            "2026-03-01",
+            Some("2026-03-01"),
             true,
+            Range,
         ),
-        ("del 28 al 29 de febrero de 2028", "del 28 al 29 de febrero de 2028", "", "2028-02-28", "2028-03-01", false),
+        (
+            "del 28 al 29 de febrero de 2028",
+            "del 28 al 29 de febrero de 2028",
+            "",
+            "2028-02-28",
+            Some("2028-03-01"),
+            false,
+            Range,
+        ),
         (
             "del 28 de febrero al 29 de febrero de 2028",
             "del 28 de febrero al 29 de febrero de 2028",
             "",
             "2028-02-28",
-            "2028-03-01",
+            Some("2028-03-01"),
             false,
+            Range,
         ),
         (
             "del 29 de febrero al 1 de marzo de 2026",
             "1 de marzo de 2026",
             "29 febrero",
             "2026-03-01",
-            "2026-03-02",
+            Some("2026-03-02"),
             false,
+            Range,
         ),
-        ("del 28 al 30 de abril de 2028", "del 28 al 30 de abril de 2028", "", "2028-04-28", "2028-05-01", false),
+        (
+            "del 28 al 30 de abril de 2028",
+            "del 28 al 30 de abril de 2028",
+            "",
+            "2028-04-28",
+            Some("2028-05-01"),
+            false,
+            Range,
+        ),
     ] {
         let midnight = |date| Some(DateTime::midnight(Date::parse(date).unwrap()).local_seconds());
-        let expected = (midnight(from), midnight(until));
+        let expected = (midnight(from), until.and_then(midnight));
         for (clock, words) in [("5", "5"), ("17:00", "17 00"), ("17 horas", "17 horas"), ("17h", "17h")] {
             let query = format!("{dates} a las {clock}");
             let separate = !invalid_end && matches!(clock, "17:00" | "17h");
@@ -243,7 +293,7 @@ fn a_clock_on_the_last_day_keeps_the_shared_month_or_year() {
             }
             let first = &plan.filters[0];
             let StructuredFilterPayload::Temporal(t) = &first.payload else { panic!("{query}: {first:?}") };
-            assert_eq!(first.comparison, turbo_query::QueryComparisonOp::Range, "{query}");
+            assert_eq!(first.comparison, op, "{query}");
             for (span, t) in [(first.span, t), (filters[0].0.span, filters[0].1)] {
                 assert_eq!(&query[span.range()], surface, "{query}");
                 assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds), expected, "{query}");

@@ -19,8 +19,10 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("year_pairs", YEAR, &[node(INT), node(INT)], b_year_pairs),
     // Days of the month.
     rr("mday_digits", MDAY, &[node(DIG)], b_mday_digits),
-    rr("mday_ordinal", MDAY, &[node(ORD)], b_mday_ordinal),
-    rr("mday_suffix", MDAY, &[node(DIG), glued(ORD_SUFFIX)], b_mday_suffix),
+    rr("mday_ordinal", MDAY, &[node(ORD)], |v, c| (!heads_en_period(c)).then(|| b_mday_ordinal(v, c))?),
+    rr("mday_suffix", MDAY, &[node(DIG), glued(ORD_SUFFIX)], |v, c| {
+        (!heads_en_period(c)).then(|| b_mday_suffix(v, c))?
+    }),
     rr("mday_spelled", MDAY, &[node(INT)], b_mday_spelled),
     // A month and a day.
     rr("md_month_day", MD, &[node(MONTH), opt_word("."), opt_word(","), opt_word("the"), node(MDAY)], b_md_month_day),
@@ -235,6 +237,8 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         &[word("the"), node(ORD), node(UNIT), word("of"), word("the"), word("year")],
         b_nth_quarter_the_year,
     ),
+    rr("period_the_nth_quarter_alone", PERIOD, &[word("the"), node(ORD), node(UNIT)], b_the_nth_quarter),
+    rr("period_the_nth_quarter_year", PERIOD, &[word("the"), node(ORD), node(UNIT), node(PERIOD)], b_nth_quarter_of),
     rr("period_years_quarter", PERIOD, &[node(PERIOD), word("'"), word("s"), node(ORD), node(UNIT)], b_years_quarter),
     rr(
         "period_years_quarter_curly",
@@ -252,6 +256,7 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("period_decade_word", PERIOD, &[node(DECADEW)], b_decade_word),
     rr("period_century_decade", PERIOD, &[node(INT), node(DECADEW)], b_century_decade),
     rr("period_century", PERIOD, &[node(ORD), opt_word("-"), word("century")], b_century),
+    rr("period_the_century", PERIOD, &[word("the"), node(ORD), opt_word("-"), word("century")], b_century),
     rr("period_season", PERIOD, &[node(SEASON)], b_season),
     rr("period_rel_season", PERIOD, &[node(RELW), node(SEASON)], b_rel_season),
     rr("period_season_year", PERIOD, &[node(SEASON), opt_word("of"), node(YEAR)], b_season_year),
@@ -313,16 +318,18 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         b_holiday_weekend_year,
     ),
     // Holidays.
+    rr("poss", POSS, &[word("'"), word("s")], |_, _| Some(Value::Empty)),
+    rr("poss_curly", POSS, &[word("\u{2019}"), word("s")], |_, _| Some(Value::Empty)),
     rr("hol", HOL, &[node(HOLIDAY)], b_holiday),
     rr("hol_christmas_eve", HOL, &[word("christmas"), word("eve")], |_, c| hol(c, lexicon::CHRISTMAS_EVE)),
     rr("hol_christmas_day", HOL, &[word("christmas"), word("day")], |_, c| hol(c, lexicon::CHRISTMAS)),
     rr("hol_new_year", HOL, &[word("new"), word("year")], |_, c| hol(c, lexicon::NEW_YEAR)),
     rr("hol_new_year_day", HOL, &[word("new"), word("year"), word("day")], |_, c| hol(c, lexicon::NEW_YEAR)),
     rr("hol_new_years", HOL, &[word("new"), word("years"), opt_word("day")], |_, c| hol(c, lexicon::NEW_YEAR)),
-    rr("hol_new_year_s", HOL, &[word("new"), word("year"), word("'"), word("s"), opt_word("day")], |_, c| {
+    rr("hol_new_year_s", HOL, &[word("new"), word("year"), node(POSS), opt_word("day")], |_, c| {
         hol(c, lexicon::NEW_YEAR)
     }),
-    rr("hol_new_year_s_eve", HOL, &[word("new"), word("year"), word("'"), word("s"), word("eve")], |_, c| {
+    rr("hol_new_year_s_eve", HOL, &[word("new"), word("year"), node(POSS), word("eve")], |_, c| {
         hol(c, lexicon::NEW_YEARS_EVE)
     }),
     rr("hol_new_years_eve", HOL, &[word("new"), word("years"), word("eve")], |_, c| hol(c, lexicon::NEW_YEARS_EVE)),
@@ -336,7 +343,13 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("hol_good_friday", HOL, &[word("good"), word("friday")], |_, c| hol(c, lexicon::GOOD_FRIDAY)),
     rr("hol_saint_patrick", HOL, &[word("saint"), word("patrick")], |_, c| hol(c, lexicon::PATRICK)),
     rr("hol_st_patrick", HOL, &[word("st"), opt_word("."), word("patrick")], |_, c| hol(c, lexicon::PATRICK)),
-    rr("hol_patricks_day", HOL, &[word("patrick"), word("'"), word("s"), word("day")], |_, c| hol(c, lexicon::PATRICK)),
+    rr("hol_patricks_day", HOL, &[word("patrick"), node(POSS), word("day")], |_, c| hol(c, lexicon::PATRICK)),
+    rr("hol_saint_patricks_day", HOL, &[word("saint"), word("patrick"), node(POSS), word("day")], |_, c| {
+        hol(c, lexicon::PATRICK)
+    }),
+    rr("hol_st_patricks_day", HOL, &[word("st"), opt_word("."), word("patrick"), node(POSS), word("day")], |_, c| {
+        hol(c, lexicon::PATRICK)
+    }),
     rr("hol_workers", HOL, &[word("international"), word("workers"), opt_word("'"), word("day")], |_, c| {
         hol(c, lexicon::WORKERS)
     }),
@@ -347,11 +360,9 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("hol_jubilee", HOL, &[word("jubilee"), word("day")], |_, c| hol(c, lexicon::JUNETEENTH)),
     rr("hol_memorial", HOL, &[word("memorial"), word("day")], |_, c| hol(c, lexicon::MEMORIAL)),
     rr("hol_veterans", HOL, &[word("veterans"), word("day")], |_, c| hol(c, lexicon::VETERANS)),
-    rr("hol_valentine", HOL, &[word("valentine"), word("'"), word("s"), word("day")], |_, c| {
-        hol(c, lexicon::VALENTINE)
-    }),
-    rr("hol_mothers", HOL, &[word("mother"), word("'"), word("s"), word("day")], |_, c| hol(c, lexicon::MOTHERS)),
-    rr("hol_fathers", HOL, &[word("father"), word("'"), word("s"), word("day")], |_, c| hol(c, lexicon::FATHERS)),
+    rr("hol_valentine", HOL, &[word("valentine"), node(POSS), word("day")], |_, c| hol(c, lexicon::VALENTINE)),
+    rr("hol_mothers", HOL, &[word("mother"), node(POSS), word("day")], |_, c| hol(c, lexicon::MOTHERS)),
+    rr("hol_fathers", HOL, &[word("father"), node(POSS), word("day")], |_, c| hol(c, lexicon::FATHERS)),
     rr("hol_year", HOL, &[node(HOL), opt_word(","), node(YEAR)], b_holiday_year),
     rr("hol_of_year", HOL, &[node(HOL), word("of"), node(PERIOD)], b_holiday_of_year),
     rr("hol_near", HOL, &[node(RELW), node(HOL)], b_holiday_near),

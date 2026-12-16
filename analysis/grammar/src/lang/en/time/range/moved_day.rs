@@ -5,7 +5,9 @@ use crate::lang::en::time::compose::head_words;
 use crate::lang::en::time::emit_point;
 use crate::time::duration::Unit;
 
-use super::modifiers::{length_start, part_of_day_follows, past_cue_hyphen};
+use super::bounds::past_cue_hyphen;
+use super::for_length::length_start;
+use super::modifiers::{moved_point, part_of_day_follows};
 use super::*;
 
 /// The words that join the two ends of an English range.
@@ -100,40 +102,6 @@ pub(in crate::lang) fn moved_before(v: &[Value], c: &Ctx<'_>, to: &[&str]) -> Op
     moved(c, duration_of(c, &v[0])?.negated(), v.last()?, to)
 }
 
-/// `point` moved by `d`, or `None` when the move has no start. A day,
-/// one already moved by whole days (`2 days ago`) included, moves from its
-/// 00:00 when `d` counts hours, minutes or seconds, and a part of a day
-/// moves by a length with those units from the start of the part
-/// (`length_start`), days before them included: `3 days and 2 hours after
-/// tomorrow morning` is one move, not `3 days` and a move by the hours.
-/// A clock or `now` moves from itself. A clock with no date moves only
-/// by clock units: `3 days after 5pm` names no day.
-fn moved_point(point: Point, d: &Duration) -> Option<Point> {
-    let point = landed(point);
-    let clock_length = d.parts().iter().any(|(unit, _)| unit.is_clock());
-    let clock_only = d.parts().iter().all(|(unit, _)| unit.is_clock());
-    let whole_days = point.shift.parts().iter().all(|(unit, _)| !unit.is_clock());
-    // A part with no date starts a length of under a day, whichever way it runs.
-    let size = if d.millis() < 0 { d.negated() } else { *d };
-    let start = match point.time {
-        TimeOfDay::None if point.date.is_day() && whole_days => length_start(point, d)?,
-        TimeOfDay::Part(_) if whole_days && clock_length => length_start(point, &size)?,
-        TimeOfDay::None if point.date != DateSpec::None && point.shift.is_zero() && !clock_length => point,
-        TimeOfDay::Clock(_) if point.date == DateSpec::None => {
-            if !point.shift.is_zero() || !clock_only {
-                return None;
-            }
-            point
-        }
-        TimeOfDay::Clock(_) | TimeOfDay::Now => point,
-        TimeOfDay::None | TimeOfDay::Part(_) => return None,
-    };
-    // A move from a point not yet moved keeps its written units, zero
-    // ones too: `0 days before christmas` still says which way it moves.
-    let shift = if point.shift.is_zero() { *d } else { point.shift.then(d)? };
-    Some(Point { shift, ..start })
-}
-
 /// A day counted from today and moved by whole days or weeks is the day
 /// it lands on: `2 days ago` is the day before yesterday. A move from it
 /// then starts where a move from that day starts, so `1 month after 1 day
@@ -162,7 +130,7 @@ pub(super) fn landed(point: Point) -> Point {
 }
 
 fn day_move(c: &Ctx<'_>, v: &[Value]) -> Option<(Point, Duration)> {
-    let d = duration_of(c, &v[0])?.for_shift();
+    let d = duration_of(c, &v[0])?.for_shift().exact()?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
     let point = landed(point);
     if !modifier.is_none() || !point.shift.is_zero() || !point.date.is_day() || point.time != TimeOfDay::None {
@@ -175,7 +143,7 @@ fn day_move(c: &Ctx<'_>, v: &[Value]) -> Option<(Point, Duration)> {
 /// length, and the point moved after or before it as `moved_point` moves
 /// it.
 fn point_move(c: &Ctx<'_>, v: &[Value], after: bool) -> Option<(Point, Duration, Point)> {
-    let d = duration_of(c, &v[0])?.for_shift();
+    let d = duration_of(c, &v[0])?.for_shift().exact()?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
     if !modifier.is_none() || (point.time == TimeOfDay::None && !point.date.is_day()) {
         return None;
@@ -201,7 +169,11 @@ pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value
 /// 3 days after tomorrow` and `less than 3 days before christmas` are
 /// the days between the point and the shifted day, neither included. A
 /// length in hours, minutes or seconds runs from the start of the day:
-/// `less than 3 hours after today` is today from 00:00 to 03:00.
+/// `less than 3 hours after today` is today from 00:00 to 03:00. A
+/// fraction of a day or a week is that many hours ([`Duration::exact`],
+/// taken in `day_move`): `less than 1.5 days after today` is today from
+/// 00:00 to tomorrow at 12:00. A fraction of a month, a year or a
+/// working day has no exact length, so the rule refuses it.
 ///
 /// A day already moved by whole days (`2 days ago`) is the day it lands
 /// on and reads as that day does. A clock moves as `moved_point` moves
@@ -235,11 +207,13 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
     if d.parts().iter().any(|(u, _)| u.is_clock()) && d.millis() != 0 {
         return None;
     }
-    // Nothing reads a `no` or `not` together with this window. From a
-    // named day the negated head has its own rule, and from a day already
-    // moved (`no less than 3 days before 2 days ago`) the length keeps its
-    // negated comparison and the point its bound.
-    if matches!(head_words(c).as_slice(), [.., "no" | "not"]) {
+    // Nothing reads a `no` or `not` together with this window from a day
+    // already moved (`no less than 3 days before 2 days ago`): the length
+    // keeps its negated comparison and the point its bound. From a named
+    // day the window is built as it always was, so the negated head's own
+    // rule, or a range that starts at the day, can still outrank it.
+    let moved_before = matches!(tval(c, v.last()?), Some(TimeValue::Point { point, .. }) if !point.shift.is_zero());
+    if moved_before && matches!(head_words(c).as_slice(), [.., "no" | "not"]) {
         return None;
     }
     // A window counts the whole days between the point and the moved day, neither included.

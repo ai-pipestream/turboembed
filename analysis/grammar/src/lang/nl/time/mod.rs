@@ -77,7 +77,9 @@ pub(crate) const SEP: Dim = Dim(NUMBER_DIMS + 37);
 pub(crate) const APOS: Dim = Dim(NUMBER_DIMS + 38);
 /// `eind van de dag` or `einde van de dag`.
 pub(crate) const END_DAY: Dim = Dim(NUMBER_DIMS + 39);
-const DIMS: u16 = NUMBER_DIMS + 40;
+/// A bound of an interval, perhaps after an article: `de vorige week`.
+pub(crate) const ADPOINT: Dim = Dim(NUMBER_DIMS + 40);
+const DIMS: u16 = NUMBER_DIMS + 41;
 
 /// The `-s` form of a part of the day, said after `'s`: `'s avonds`.
 pub(crate) const GENITIVE: u8 = 1 << 6;
@@ -95,7 +97,7 @@ pub struct DutchTimes {
 /// The document grammar; its lexicon and rules are put together on first use.
 pub static DUTCH_TIMES: DutchTimes = DutchTimes { lexicon: OnceLock::new(), query: false };
 /// The query grammar: the same rules in the same order, with `tot` before
-/// a period named from the reference taking in that whole period.
+/// a whole day, month, year or other period taking in that period.
 pub(crate) static DUTCH_QUERY_TIMES: DutchTimes = DutchTimes { lexicon: OnceLock::new(), query: true };
 
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();

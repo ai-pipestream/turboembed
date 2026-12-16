@@ -1,0 +1,300 @@
+//! A holiday weekend is the weekend joined to the holiday as the grammar
+//! resolves it (Saturday to the Monday holiday, or the Saturday and Sunday
+//! of the holiday's week widened to take in the holiday), never the
+//! reference's own weekend. A weekend named by a day the grammar does not
+//! know as a holiday is refused. Reference date Tuesday 2026-07-14.
+
+use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+
+fn analyzer(lang: &str) -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder()
+        .with_default_language(lang)
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap()
+}
+
+fn day(s: &str) -> Option<i64> {
+    Some(DateTime::parse(&format!("{s}T00:00")).unwrap().local_seconds())
+}
+
+type Row = (String, QueryComparisonOp, Option<i64>, Option<i64>);
+
+/// The temporal filters of `query`, after checking that no two filters
+/// overlap and that each surface is its span's text.
+fn temporal(analyzer: &OnePassQueryAnalyzer, query: &str) -> Vec<Row> {
+    let plan = analyzer.analyze(query).unwrap_or_else(|e| panic!("{query}: {e:?}"));
+    for pair in plan.filters.windows(2) {
+        assert!(pair[0].span.end <= pair[1].span.start, "{query}: overlapping filters {:?}", plan.filters);
+    }
+    plan.filters
+        .iter()
+        .filter_map(|f| {
+            assert_eq!(&query[f.span.range()], f.surface, "{query}");
+            let StructuredFilterPayload::Temporal(t) = &f.payload else { return None };
+            Some((f.surface.clone(), f.comparison, t.start_epoch_seconds, t.end_epoch_seconds))
+        })
+        .collect()
+}
+
+fn check(lang: &str, rows: &[(&str, &str, &str, &str)]) {
+    let analyzer = analyzer(lang);
+    let mut misses = Vec::new();
+    for &(query, surface, start, end) in rows {
+        let want = vec![(surface.to_owned(), QueryComparisonOp::Range, day(start), day(end))];
+        let got = temporal(&analyzer, query);
+        if got != want {
+            misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+const ENGLISH: &[(&str, &str, &str, &str)] = &[
+    // Monday holidays: Saturday to the Monday.
+    ("labor day weekend", "labor day weekend", "2026-09-05", "2026-09-08"),
+    ("Labor Day Weekend", "Labor Day Weekend", "2026-09-05", "2026-09-08"),
+    ("labour day weekend", "labour day weekend", "2026-09-05", "2026-09-08"),
+    ("labor day weekend.", "labor day weekend", "2026-09-05", "2026-09-08"),
+    ("labor day\nweekend", "labor day\nweekend", "2026-09-05", "2026-09-08"),
+    ("flights labor day weekend cheap", "labor day weekend", "2026-09-05", "2026-09-08"),
+    ("memorial day weekend", "memorial day weekend", "2027-05-29", "2027-06-01"),
+    ("the weekend of labor day", "the weekend of labor day", "2026-09-05", "2026-09-08"),
+    ("weekend of memorial day", "weekend of memorial day", "2027-05-29", "2027-06-01"),
+    // A year.
+    ("labor day weekend 2025", "labor day weekend 2025", "2025-08-30", "2025-09-02"),
+    ("labor day 2025 weekend", "labor day 2025 weekend", "2025-08-30", "2025-09-02"),
+    ("memorial day weekend of 2027", "memorial day weekend of 2027", "2027-05-29", "2027-06-01"),
+    ("the weekend of labor day 2023", "the weekend of labor day 2023", "2023-09-02", "2023-09-05"),
+    // This, next and last.
+    ("this labor day weekend", "labor day weekend", "2026-09-05", "2026-09-08"),
+    ("next labor day weekend", "next labor day weekend", "2026-09-05", "2026-09-08"),
+    ("last labor day weekend", "last labor day weekend", "2025-08-30", "2025-09-02"),
+    ("next memorial day weekend", "next memorial day weekend", "2027-05-29", "2027-06-01"),
+    ("last memorial day weekend", "last memorial day weekend", "2026-05-23", "2026-05-26"),
+    ("the weekend of next labor day", "the weekend of next labor day", "2026-09-05", "2026-09-08"),
+    ("last christmas weekend", "last christmas weekend", "2025-12-25", "2025-12-29"),
+    // Holidays on or next to a weekend.
+    ("independence day weekend", "independence day weekend", "2027-07-03", "2027-07-05"),
+    ("independence day weekend 2026", "independence day weekend 2026", "2026-07-04", "2026-07-06"),
+    ("black friday weekend", "black friday weekend", "2026-11-27", "2026-11-30"),
+    ("good friday weekend", "good friday weekend", "2027-03-26", "2027-03-29"),
+    ("mother's day weekend", "mother's day weekend", "2027-05-08", "2027-05-10"),
+    ("father's day weekend", "father's day weekend", "2027-06-19", "2027-06-21"),
+    ("valentine's day weekend", "valentine's day weekend", "2027-02-13", "2027-02-15"),
+    ("new year's weekend", "new year's weekend", "2027-01-01", "2027-01-04"),
+    ("new year's eve weekend", "new year's eve weekend", "2026-12-31", "2027-01-04"),
+    ("veterans day weekend 2028", "veterans day weekend 2028", "2028-11-11", "2028-11-13"),
+    ("earth day weekend 2028", "earth day weekend 2028", "2028-04-22", "2028-04-24"),
+    ("international workers day weekend", "international workers day weekend", "2027-05-01", "2027-05-03"),
+    ("freedom day weekend", "freedom day weekend", "2027-06-19", "2027-06-21"),
+    ("thanksgiving weekend", "thanksgiving weekend", "2026-11-26", "2026-11-30"),
+    ("christmas weekend", "christmas weekend", "2026-12-25", "2026-12-28"),
+    // The reference's own weekend stays.
+    ("this weekend", "this weekend", "2026-07-18", "2026-07-20"),
+    ("weekend", "weekend", "2026-07-18", "2026-07-20"),
+];
+
+const SPANISH: &[(&str, &str, &str, &str)] = &[
+    ("fin de semana de pascua", "fin de semana de pascua", "2027-03-27", "2027-03-29"),
+    ("Fin De Semana De Pascua", "Fin De Semana De Pascua", "2027-03-27", "2027-03-29"),
+    ("fin de semana de pascua 2025", "fin de semana de pascua 2025", "2025-04-19", "2025-04-21"),
+    ("el fin de semana de navidad", "el fin de semana de navidad", "2026-12-25", "2026-12-28"),
+    ("vuelos fin de semana de navidad baratos", "fin de semana de navidad", "2026-12-25", "2026-12-28"),
+    ("fin de semana del día del trabajo", "fin de semana del día del trabajo", "2027-05-01", "2027-05-03"),
+    ("fin de semana de año nuevo", "fin de semana de año nuevo", "2027-01-01", "2027-01-04"),
+    ("el fin de semana de halloween", "el fin de semana de halloween", "2026-10-31", "2026-11-02"),
+    ("fin de semana de halloween de 2027", "fin de semana de halloween de 2027", "2027-10-30", "2027-11-01"),
+    ("finde de nochevieja", "finde de nochevieja", "2026-12-31", "2027-01-04"),
+    ("finde del día del trabajo", "finde del día del trabajo", "2027-05-01", "2027-05-03"),
+    ("finde de año nuevo", "finde de año nuevo", "2027-01-01", "2027-01-04"),
+    ("fin de semana", "fin de semana", "2026-07-18", "2026-07-20"),
+];
+
+const DUTCH: &[(&str, &str, &str, &str)] = &[
+    ("weekend van pasen", "weekend van pasen", "2027-03-27", "2027-03-29"),
+    ("het weekend van pasen", "het weekend van pasen", "2027-03-27", "2027-03-29"),
+    ("weekend van pasen 2025", "weekend van pasen 2025", "2025-04-19", "2025-04-21"),
+    ("pasen weekend", "pasen weekend", "2027-03-27", "2027-03-29"),
+    ("pinksteren weekend", "pinksteren weekend", "2027-05-15", "2027-05-17"),
+    ("weekend van tweede pinksterdag", "weekend van tweede pinksterdag", "2027-05-15", "2027-05-18"),
+    ("dag van de arbeid weekend", "dag van de arbeid weekend", "2027-05-01", "2027-05-03"),
+    ("koningsdag weekend", "koningsdag weekend", "2027-04-27", "2027-05-03"),
+    ("weekend", "weekend", "2026-07-18", "2026-07-20"),
+];
+
+#[test]
+fn english_holiday_weekends_resolve_to_the_holidays_weekend() {
+    for lang in ["en", "es"] {
+        check(lang, ENGLISH);
+    }
+}
+
+#[test]
+fn spanish_holiday_weekends_resolve_to_the_holidays_weekend() {
+    for lang in ["en", "es"] {
+        check(lang, SPANISH);
+    }
+}
+
+#[test]
+fn dutch_holiday_weekends_resolve_to_the_holidays_weekend() {
+    check("nl", DUTCH);
+}
+
+/// A day the grammar does not know as a holiday names a weekend that is
+/// not the reference's: no filter reads it as this weekend.
+#[test]
+fn a_weekend_of_an_unknown_day_is_not_this_weekend() {
+    let this_weekend = (day("2026-07-18"), day("2026-07-20"));
+    for lang in ["en", "es"] {
+        let analyzer = analyzer(lang);
+        for query in [
+            "presidents day weekend",
+            "mothers day weekend",
+            "columbus day weekend",
+            "3 day weekend",
+            "3-day weekend",
+            "game day weekend",
+            "presidents day\nweekend",
+            "fin de semana del día de la madre",
+        ] {
+            let got = temporal(&analyzer, query);
+            assert!(
+                got.iter().all(|(surface, _, start, end)| (*start, *end) != this_weekend
+                    && !surface.contains("weekend")
+                    && !surface.contains("semana")),
+                "{lang} {query:?}: {got:?}"
+            );
+        }
+    }
+}
+
+/// Only a bare `weekend` right after a day's name or a count of days names
+/// a day's weekend. A weekend that says which one it is keeps its reading
+/// after another `day` (`best day this weekend`, `sunny day christmas
+/// weekend`), and so does a bare `weekend` across a comma or a full stop,
+/// or after a `day` with a quantifier (`open all day weekend`).
+#[test]
+fn a_weekend_after_another_day_word_keeps_its_reading() {
+    let analyzer = analyzer("en");
+    let mut misses = Vec::new();
+    for (query, surface, start, end) in [
+        ("best day this weekend", "this weekend", "2026-07-18", "2026-07-20"),
+        ("any day this weekend", "this weekend", "2026-07-18", "2026-07-20"),
+        ("all day this weekend", "this weekend", "2026-07-18", "2026-07-20"),
+        ("what day this weekend", "this weekend", "2026-07-18", "2026-07-20"),
+        ("during the day this weekend", "this weekend", "2026-07-18", "2026-07-20"),
+        ("one day next weekend", "next weekend", "2026-07-25", "2026-07-27"),
+        ("a day last weekend", "last weekend", "2026-07-11", "2026-07-13"),
+        ("sunny day christmas weekend", "christmas weekend", "2026-12-25", "2026-12-28"),
+        ("same day easter weekend", "easter weekend", "2027-03-27", "2027-03-29"),
+        ("one day thanksgiving weekend", "thanksgiving weekend", "2026-11-26", "2026-11-30"),
+        ("first day labor day weekend", "labor day weekend", "2026-09-05", "2026-09-08"),
+        ("all day, weekend trip", "weekend", "2026-07-18", "2026-07-20"),
+        ("first day. weekend plans", "weekend", "2026-07-18", "2026-07-20"),
+        ("day after weekend", "after weekend", "2026-07-20", ""),
+        ("open all day weekend", "weekend", "2026-07-18", "2026-07-20"),
+        ("all-day weekend pass", "weekend", "2026-07-18", "2026-07-20"),
+        ("per day weekend rate", "weekend", "2026-07-18", "2026-07-20"),
+        ("any day weekend", "weekend", "2026-07-18", "2026-07-20"),
+        ("each day weekend", "weekend", "2026-07-18", "2026-07-20"),
+        ("every day weekend rates", "weekend", "2026-07-18", "2026-07-20"),
+        ("same day weekend delivery", "weekend", "2026-07-18", "2026-07-20"),
+    ] {
+        let (op, end) =
+            if end.is_empty() { (QueryComparisonOp::Gte, None) } else { (QueryComparisonOp::Range, day(end)) };
+        let want = (surface.to_owned(), op, day(start), end);
+        let got = temporal(&analyzer, query);
+        if !got.contains(&want) {
+            misses.push(format!("{query:?}: got {got:?}, want {want:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// A holiday weekend the grammar resolved stays when `del día` follows it:
+/// only a bare `fin de semana` or `finde` before `de` or `del` and `día`
+/// names the weekend of a day the grammar does not know.
+#[test]
+fn a_resolved_holiday_weekend_stays_before_del_dia() {
+    let today = (day("2026-07-14"), day("2026-07-15"));
+    let mut misses = Vec::new();
+    for lang in ["en", "es"] {
+        let analyzer = analyzer(lang);
+        for (query, surface, start, end) in [
+            ("fin de semana de halloween del día", "fin de semana de halloween", "2026-10-31", "2026-11-02"),
+            ("fin de semana de halloween del día siguiente", "fin de semana de halloween", "2026-10-31", "2026-11-02"),
+            ("finde de halloween del día siguiente", "finde de halloween", "2026-10-31", "2026-11-02"),
+            ("fin de semana de navidad del día siguiente", "fin de semana de navidad", "2026-12-25", "2026-12-28"),
+            (
+                "fin de semana del día del trabajo del día siguiente",
+                "fin de semana del día del trabajo",
+                "2027-05-01",
+                "2027-05-03",
+            ),
+        ] {
+            let want = vec![
+                (surface.to_owned(), QueryComparisonOp::Range, day(start), day(end)),
+                ("del día".to_owned(), QueryComparisonOp::Range, today.0, today.1),
+            ];
+            let got = temporal(&analyzer, query);
+            if got != want {
+                misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// A longer head keeps the year on the holiday: `de la` breaks the
+/// weekend join, as with the other holidays, but the year still reads on
+/// the holiday's day instead of splitting off as its own year filter. The
+/// standalone `halloween de <year>` reads as the one day too.
+#[test]
+fn a_longer_head_keeps_the_year_on_the_holiday() {
+    let weekend = |surface: &str| (surface.to_owned(), QueryComparisonOp::Range, day("2026-07-18"), day("2026-07-20"));
+    let holiday = |surface: &str| (surface.to_owned(), QueryComparisonOp::Range, day("2027-10-31"), day("2027-11-01"));
+    let mut misses = Vec::new();
+    for lang in ["en", "es"] {
+        let analyzer = analyzer(lang);
+        for (query, want) in [
+            ("fin de semana de la halloween de 2027", vec![weekend("fin de semana"), holiday("halloween de 2027")]),
+            ("de la halloween de 2027", vec![holiday("halloween de 2027")]),
+            ("halloween de 2027", vec![holiday("halloween de 2027")]),
+        ] {
+            let got = temporal(&analyzer, query);
+            if got != want {
+                misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// `semana de <holiday>` is a week, not a weekend: a holiday name whose
+/// words are no time triggers joins the window only after `fin de semana`
+/// or `finde`, so these read as they do without the holiday weekend rule.
+/// `la semana de <name>` is not the reference's own week either (#4152).
+#[test]
+fn a_week_of_a_holiday_is_no_holiday_weekend() {
+    let row = |surface: &str, (start, end): (Option<i64>, Option<i64>)| {
+        (surface.to_owned(), QueryComparisonOp::Range, start, end)
+    };
+    let mut misses = Vec::new();
+    for lang in ["en", "es"] {
+        let analyzer = analyzer(lang);
+        for (query, want) in [
+            ("semana del día del trabajo", vec![]),
+            ("la semana de año nuevo", vec![]),
+            ("la semana del día del trabajo", vec![]),
+            ("semana de viernes santo", vec![row("viernes", (day("2026-07-17"), day("2026-07-18")))]),
+        ] {
+            let got = temporal(&analyzer, query);
+            if got != want {
+                misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
