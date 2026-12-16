@@ -537,17 +537,14 @@ fn holiday_weekend(day: Date) -> Option<Dated> {
     })
 }
 
-/// A bare half: this year's when it contains the reference or starts
-/// after it, else next year's, as one concrete range. The month test is
-/// the future choice of [`periods`], so a bare half and a bare quarter
-/// name the same upcoming period.
+/// A bare half: this year's while it has not ended, as one concrete
+/// range. Once it has ended the year is open, as it is for a bare
+/// quarter: this year's half is the past reading and next year's the
+/// future one.
 fn nearest_half(half: u8, now: DateTime) -> Option<Choice> {
     let first_month = (half - 1) * 6 + 1;
-    let today = now.date();
-    let y = today.year();
-    let contains_or_after = (i32::from(today.month()) - 1) / 6 <= (i32::from(first_month) - 1) / 6;
-    let y = if contains_or_after { y } else { y.checked_add(1)? };
-    range_period(month_start(y, first_month)?, Duration::units(Unit::Month, 6)?, None).map(Choice::one)
+    let ended = (i32::from(now.date().month()) - 1) / 6 > (i32::from(first_month) - 1) / 6;
+    periods(if ended { YearRef::Any } else { YearRef::Rel(0) }, first_month, 6, now)
 }
 
 /// A run of `length` months from `first_month` of a year that may be

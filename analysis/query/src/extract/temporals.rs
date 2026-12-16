@@ -100,6 +100,13 @@ fn covered_by_ordinal(doc: &Document, span: Span) -> bool {
     ordinals.spans.iter().any(|(_, raw)| doc.to_source(view, raw) == span)
 }
 
+/// Whether an ordinal indicator follows `span`, after an optional
+/// period: the digits of `la 2.ª quincena` are an ordinal, never an hour.
+fn ordinal_mark_follows(src: &str, span: Span) -> bool {
+    let rest = &src[span.end as usize..];
+    rest.strip_prefix('.').unwrap_or(rest).starts_with(['º', 'ª'])
+}
+
 pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
     let mut candidates: Vec<(u8, QueryFilter)> = Vec::new();
 
@@ -170,6 +177,9 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                     continue;
                 }
                 if english && m.kind == TimeKind::Time && digit_a_clock(&surface) && covered_by_ordinal(doc, span) {
+                    continue;
+                }
+                if m.kind == TimeKind::Time && ordinal_mark_follows(doc.source(), span) {
                     continue;
                 }
                 if is_subspan_of_money_or_quantity(doc, span) {

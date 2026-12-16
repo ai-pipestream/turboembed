@@ -123,6 +123,70 @@ fn dotted_ordinal_abbreviation_reads_like_the_plain_form() {
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
+/// The digits of a dotted ordinal are never an hour, though `la <n>`
+/// beside a time word reads as one: the reading is the plain twin's
+/// (`la 2ª quincena de mayo`), in the Spanish and the default profile.
+#[test]
+fn dotted_ordinal_before_a_time_word_is_no_hour() {
+    use QueryComparisonOp::Range;
+    let mayo = (Some(local("2027-05-01T00:00")), Some(local("2027-06-01T00:00")));
+    let julio = (Some(local("2026-07-01T00:00")), Some(local("2026-08-01T00:00")));
+    let y2025 = (Some(local("2025-01-01T00:00")), Some(local("2026-01-01T00:00")));
+    let mut misses = Vec::new();
+    for lang in ["es", "en"] {
+        let analyzer = analyzer(lang);
+        for (query, filters) in [
+            ("la 2.ª quincena de mayo", vec![("mayo".to_owned(), Range, mayo.0, mayo.1)]),
+            ("la 2ª quincena de mayo", vec![("mayo".to_owned(), Range, mayo.0, mayo.1)]),
+            ("en la 2.ª quincena de mayo", vec![("mayo".to_owned(), Range, mayo.0, mayo.1)]),
+            ("la 1.ª quincena de julio", vec![("julio".to_owned(), Range, julio.0, julio.1)]),
+            ("la 2.ª tarde de julio", vec![("julio".to_owned(), Range, julio.0, julio.1)]),
+            ("la 7.ª noche de julio", vec![("julio".to_owned(), Range, julio.0, julio.1)]),
+            ("la 11.ª semana de 2025", vec![("2025".to_owned(), Range, y2025.0, y2025.1)]),
+            ("la 2.ª semana", vec![]),
+            ("la 12.ª semana", vec![]),
+            ("la 1.ª hora", vec![]),
+            ("la 2.ª hora de la tarde", vec![]),
+            ("la 3.ª noche", vec![]),
+            ("la 2.ª década", vec![]),
+            ("las 3.º horas", vec![]),
+        ] {
+            let (got, _) = read(&analyzer, query);
+            if got != filters {
+                misses.push(format!("[{lang}] {query}: got {got:?}, want {filters:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// The hour guard leaves alone a real clock, a dotted ordinal that heads
+/// a date, and a day whose figure carries the mark (`julio 1.º`).
+#[test]
+fn dotted_ordinal_guard_keeps_clocks_and_dates() {
+    use QueryComparisonOp::Range;
+    let week = (Some(local("2027-05-10T00:00")), Some(local("2027-05-17T00:00")));
+    let half = (Some(local("2020-07-01T00:00")), Some(local("2021-01-01T00:00")));
+    let five_pm = (Some(local("1970-01-01T17:00")), Some(local("1970-01-01T18:00")));
+    let first = day("2027-07-01");
+    let mut misses = Vec::new();
+    for lang in ["es", "en"] {
+        let analyzer = analyzer(lang);
+        for (query, filters) in [
+            ("la 2.ª semana de mayo", vec![("la 2.ª semana de mayo".to_owned(), Range, week.0, week.1)]),
+            ("el 2.º semestre de 2020", vec![("el 2.º semestre de 2020".to_owned(), Range, half.0, half.1)]),
+            ("reunión a las 5 p.m.", vec![("5 p.m.".to_owned(), Range, five_pm.0, five_pm.1)]),
+            ("julio 1.º", vec![("julio 1".to_owned(), Range, first.0, first.1)]),
+        ] {
+            let (got, _) = read(&analyzer, query);
+            if got != filters {
+                misses.push(format!("[{lang}] {query}: got {got:?}, want {filters:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
 #[test]
 fn compound_ordinal_day_reads_whole() {
     use QueryComparisonOp::Range;

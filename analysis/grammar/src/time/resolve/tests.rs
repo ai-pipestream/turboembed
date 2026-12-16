@@ -152,6 +152,34 @@ fn weeks_quarters_decades_and_holidays() {
 }
 
 #[test]
+fn a_bare_half_is_this_years_until_it_ends_and_open_after() {
+    let half = |half| DateSpec::Half { year: YearRef::Any, half, nearest: true };
+    // In July the first half has ended: this year's is the past reading
+    // and next year's the future one, as for a bare quarter.
+    assert_eq!(
+        show_choice(&dates(half(1), now("2026-07-14T12:00:00")).unwrap()),
+        ["(XXXX-01-01,XXXX-07-01,P6M) 2026-01-01 2026-07-01", "(XXXX-01-01,XXXX-07-01,P6M) 2027-01-01 2027-07-01"]
+    );
+    // A half that holds the reference or starts after it is this year's.
+    for (h, at) in [(2, "2026-07-14T12:00:00"), (2, "2026-03-02T12:00:00"), (2, "2026-12-31T23:00:00")] {
+        assert_eq!(
+            show_choice(&dates(half(h), now(at)).unwrap()),
+            ["(2026-07-01,2027-01-01,P6M) 2026-07-01 2027-01-01"],
+            "{at}"
+        );
+    }
+    for at in ["2026-01-01T00:00:00", "2026-06-30T23:00:00"] {
+        assert_eq!(
+            show_choice(&dates(half(1), now(at)).unwrap()),
+            ["(2026-01-01,2026-07-01,P6M) 2026-01-01 2026-07-01"],
+            "{at}"
+        );
+    }
+    // The first day after the first half ends opens the year.
+    assert_eq!(show_choice(&dates(half(1), now("2026-07-01T00:00:00")).unwrap()).len(), 2);
+}
+
+#[test]
 fn dates_times_and_both() {
     let r = point(Point { date: day(1), time: clock(8, 0, Shown::Minute, Meridiem::Am), ..Point::default() });
     assert_eq!((r.kind, r.grain), (TimeKind::DateTime, TimeGrain::Minute));
