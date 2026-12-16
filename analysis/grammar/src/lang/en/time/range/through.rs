@@ -1,24 +1,12 @@
 //! `through`, `thru` and `up to`, and Dutch `tot en met`, in a query: an
-//! upper bound before a whole period named from the reference.
+//! upper bound before a whole date, which it takes in (`through next
+//! week`, `through july 20`).
 
 use crate::engine::{Dim, Grammar, Lexicon};
 use crate::lang::en::time::{ENGLISH_TIMES, MONTH, PART, WEEKDAY};
 
-use super::modifiers::relate;
+use super::modifiers::{relate, whole_date};
 use super::*;
-
-/// Whether a point is a whole period named from the reference, with no
-/// clock, shift, edge or clip: `next week`, `tomorrow`, `next fortnight`.
-fn whole_relative_period(c: &Ctx<'_>, v: &Value) -> Option<bool> {
-    let TimeValue::Point { point, modifier, clip } = tval(c, v)? else { return None };
-    Some(
-        matches!(point.date, DateSpec::Rel { .. } | DateSpec::Fortnight { .. })
-            && point.time == TimeOfDay::None
-            && point.shift.is_zero()
-            && modifier.portion == Portion::Whole
-            && !clip,
-    )
-}
 
 /// `at`, `om`, `rond`: the words that put a clock after a day.
 const AT: &[&str] = &["at", "om", "rond"];
@@ -45,6 +33,10 @@ const MINUTE_DIGITS: usize = 2;
 const YEAR_DIGITS: usize = 4;
 /// The last week number of a year.
 const MAX_WEEK: u8 = 53;
+/// The last day a month has.
+const MAX_DAY: u8 = 31;
+/// The endings of an English day in figures: `1st`, `2nd`, `3rd`, `20th`.
+const ORDINAL_ENDINGS: &[&str] = &["st", "nd", "rd", "th"];
 /// The hours a word names before an hour mark or after `half`: `twelve
 /// pm`, `half twaalf`. `dertien uur` is a length, not a clock.
 const WORD_HOURS: std::ops::RangeInclusive<i64> = 1..=12;
@@ -102,26 +94,27 @@ pub(in crate::lang) fn b_through_period(v: &[Value], c: &Ctx<'_>) -> Option<Valu
     through_period(v, c, &joiners)
 }
 
-/// Before a whole period named from the reference (`through next week`)
-/// the cue is an upper bound that takes in the period, as `until` is.
-/// Before any other point it reads nothing, and the point reads alone. So
-/// does a period that the next words go on naming ([`goes_on`]): the
-/// period is then only the start of a longer point. A bare `to` has no
-/// such rule: with no range start before it, it names a goal (`move the
-/// meeting to next week`), not a range end.
+/// Before a whole date, named from the reference (`through next week`) or
+/// by itself (`through july 20`, `through friday`, `through 2027`), the
+/// cue is an upper bound that takes in the date, as `until` is before the
+/// dates [`whole_date`] names (#4465). Before any other point, such as a
+/// clock, it reads nothing, and the point reads alone. So does a date
+/// that the next words go on naming ([`goes_on`]): the date is then only
+/// the start of a longer point. A bare `to` has no such rule: with no
+/// range start before it, it names a goal (`move the meeting to next
+/// week`), not a range end.
 pub(in crate::lang) fn through_period(v: &[Value], c: &Ctx<'_>, joiners: &Joiners<'_>) -> Option<Value> {
     let point = v.last()?;
-    if !whole_relative_period(c, point)? {
-        return None;
-    }
+    whole_date(c, point)??;
     let TimeValue::Point { point: p, .. } = tval(c, point)? else { return None };
     (!goes_on(c, p.date, joiners)).then(|| relate(c, point, Relation::Until))?
 }
 
-/// Whether the words after the match go on naming its period, so that a
-/// longer point reads from them. Each period takes only the words that
+/// Whether the words after the match go on naming its date, so that a
+/// longer point reads from them. Each date takes only the words that
 /// join it, as the point reads with no cue:
 ///
+/// - a named date takes the words of a longer one ([`date_goes_on`]);
 /// - a day takes a clock (`tomorrow 3pm`, `tomorrow at noon`, `today
 ///   after 5pm`, `tomorrow by 5pm`, `morgen vijf uur`, `morgen half
 ///   vier`, `morgen 17.00`) or a part of the day (`tomorrow morning`,
@@ -133,10 +126,17 @@ pub(in crate::lang) fn through_period(v: &[Value], c: &Ctx<'_>, joiners: &Joiner
 ///   october`, `the week after next`) and, for a week or a year, its
 ///   number (`the week 31`, `the year 2008`).
 ///
-/// Any other period keeps its bound: `through next month monday`,
-/// `through next week after lunch`.
+/// A match that ends in the hour of a clock is a day and a clock, not a
+/// date (`20 juli 15 uur`). Any other date keeps its bound: `through next
+/// month monday`, `through next week after lunch`.
 fn goes_on(c: &Ctx<'_>, date: DateSpec, joiners: &Joiners<'_>) -> bool {
     let Some(next) = c.after() else { return false };
+    // The last figure of the match is the hour of a clock, not a part of
+    // the date: `20 juli 15 uur`, `july 20 5 pm`.
+    let last = c.end - 1;
+    if c.lexeme(last).kind == Kind::Numeral && !c.word(last).contains('.') && is_clock(c, last, joiners) {
+        return true;
+    }
     let word = c.word(next);
     if c.end >= 2 && ARTICLES.contains(&c.word(c.end - 2)) {
         let of =
@@ -144,12 +144,38 @@ fn goes_on(c: &Ctx<'_>, date: DateSpec, joiners: &Joiners<'_>) -> bool {
         return of || numbers_the_unit(c, date, next, joiners);
     }
     match date {
-        DateSpec::Rel { grain: TimeGrain::Day, .. } => day_goes_on(c, next, joiners),
+        _ if date_goes_on(c, date, next, joiners) => true,
+        _ if date.is_day() => day_goes_on(c, next, joiners),
         DateSpec::Rel { grain: TimeGrain::Week, .. } => {
             joiners.is(word, joiners.weekday) || last_of_month(c, next, joiners)
         }
         _ => false,
     }
+}
+
+/// Whether the words after a calendar date go on naming a longer one, of
+/// which the match is only the start: a day or a year after a month (`july
+/// 20`, `july 2027`), a year after a day (`july 20 2027`, `july 20, 2027`),
+/// a month after a weekday (`friday july 24`, `vrijdag 24 juli`). The
+/// longer date has a match of its own, which keeps the bound or stands
+/// down by the words after it (`through july 20 3pm`).
+fn date_goes_on(c: &Ctx<'_>, date: DateSpec, next: usize, joiners: &Joiners<'_>) -> bool {
+    let DateSpec::Cal { month, day, weekday, .. } = date else { return false };
+    let figure = |at: usize| at < c.lexed.len() && c.lexeme(at).kind == Kind::Numeral;
+    let is_month = |at: usize| at < c.lexed.len() && joiners.is(c.word(at), joiners.month);
+    let year = if c.is_punct(next, ',') { next + 1 } else { next };
+    if month > 0 && figure(year) && c.word(year).len() == YEAR_DIGITS && !glued_to_next(c, year) {
+        return true;
+    }
+    // The day of a month in figures, alone or with its ordinal ending
+    // (`july 20th`), not an hour (`july 5pm`).
+    let numbered = figure(next)
+        && c.word(next).parse::<u8>().is_ok_and(|n| (1..=MAX_DAY).contains(&n))
+        && (!glued_to_next(c, next) || ORDINAL_ENDINGS.contains(&c.word(next + 1)));
+    if month > 0 && day == 0 && weekday == 0 {
+        return numbered;
+    }
+    weekday > 0 && month == 0 && day == 0 && (is_month(next) || (numbered && is_month(next + 1)))
 }
 
 /// Whether the number at `next` names the unit after an article.

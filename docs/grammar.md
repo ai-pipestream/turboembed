@@ -531,15 +531,18 @@ where they choose a reading:
   the start. As an open upper bound in a query, `until`, `till`,
   `hasta` and `tot` before such a period include it too: `until next
   week`, `hasta la próxima semana` and `tot volgende week` end before
-  07-27, and `until tomorrow` before 07-16. `through`, `up to` and Dutch
-  `tot en met` are the same bound before such a period (`through next
-  week`, `tot en met morgen`); before a named date they read nothing, and
-  the date reads alone, as does a period that the next words join into a
-  longer point: a clock or a part of the day after a day (`through
-  tomorrow 3pm`, `through tomorrow at noon`, `tot en met morgen om vijf`),
-  a weekday after a week (`through next week monday`), `of` or `after`
-  after an article and a unit, and a week or year number (`through the
-  week 31`, `tot en met de maand van oktober`). Words that do not join keep
+  07-27, and `until tomorrow` before 07-16. `through`, `thru`, `up to` and
+  Dutch `tot en met` are the same bound before a whole date, named from the
+  reference or by itself: `through next week` ends before 07-27, `tot en
+  met morgen` before 07-16, `through july 20` and `tot en met 20 juli`
+  before 07-21, `through july` before 08-01, `through friday` before
+  07-18 and `through the week 31` before 08-03. A date that the next
+  words join into a point inside it reads as that point does with no
+  cue: a clock or a part of the day after a day (`through tomorrow 3pm`,
+  `through july 20 at 5pm`, `through friday morning`, `tot en met morgen
+  om vijf`, `tot en met 20 juli 15 uur`), and `of` or `after` after an
+  article and a unit with no date of its own (`tot en met de maand van
+  oktober`). Words that do not join keep
   the bound, as `until` keeps it: `through tomorrow at the office`,
   `through tomorrow 5`, `through next week after lunch`, `through next
   month monday` and `through next week morning` end before the period's

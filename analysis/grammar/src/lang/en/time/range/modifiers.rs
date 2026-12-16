@@ -204,7 +204,7 @@ pub(in crate::lang) fn b_by_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// Inside, whether that period is one day: a day named or counted (`friday`,
 /// `tomorrow`), or any date moved by whole days or longer (`2 weeks from
 /// today`), which lands on one day.
-fn whole_date(c: &Ctx<'_>, v: &Value) -> Option<Option<bool>> {
+pub(super) fn whole_date(c: &Ctx<'_>, v: &Value) -> Option<Option<bool>> {
     let TimeValue::Point { point, modifier, clip } = tval(c, v)? else { return None };
     let whole = point.date != DateSpec::None
         && point.time == TimeOfDay::None

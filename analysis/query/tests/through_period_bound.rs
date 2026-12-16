@@ -1,10 +1,12 @@
-//! `through`, `thru` and `up to` before a period named from the reference,
-//! and Dutch `tot en met`, are an open upper bound that takes in the whole
-//! period, as `until` and `tot` are under the range-end rule (#4191):
-//! `through next week` is before 2026-07-27. A bare `to` with no range
-//! start before it is a goal (`move the meeting to next week`), not a
-//! bound. Before a named date these cues keep their reading, and a range
-//! keeps its own. Reference: Tuesday 2026-07-14, ISO weeks from Monday.
+//! `through`, `thru` and `up to` before a whole date, and Dutch `tot en
+//! met`, are an open upper bound that takes in the whole date, as `until`
+//! and `tot` are under the range-end rule (#4191, #4465): `through next
+//! week` is before 2026-07-27 and `through july 20` is before 2026-07-21.
+//! A bare `to` with no range start before it is a goal (`move the meeting
+//! to next week`), not a bound. A clock or a part of the day after the
+//! date makes a point that reads as it does with no cue, and a range
+//! keeps its own reading. Reference: Tuesday 2026-07-14, ISO weeks from
+//! Monday.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -77,13 +79,55 @@ fn a_through_cue_before_a_relative_period_takes_it_in() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// A named date takes the bound as a period named from the reference
+/// does (#4465): the filter is open at the start and ends after the last
+/// day the date names.
 #[test]
-fn a_named_date_and_a_range_keep_their_reading() {
+fn a_through_cue_before_a_named_date_takes_it_in() {
     let rows: &[Want] = &[
-        ("through july 20", "july 20", Range, Some("2026-07-20"), Some("2026-07-21")),
+        ("through july 20", "through july 20", Lt, None, Some("2026-07-21")),
+        ("Through July 20", "Through July 20", Lt, None, Some("2026-07-21")),
+        ("thru july 20", "thru july 20", Lt, None, Some("2026-07-21")),
+        ("up to july 20", "up to july 20", Lt, None, Some("2026-07-21")),
+        ("reports through july 20", "through july 20", Lt, None, Some("2026-07-21")),
+        ("through july 20 2027", "through july 20 2027", Lt, None, Some("2027-07-21")),
+        ("through july", "through july", Lt, None, Some("2026-08-01")),
+        ("through 2027", "through 2027", Lt, None, Some("2028-01-01")),
+        ("through friday", "through friday", Lt, None, Some("2026-07-18")),
+        ("through friday july 24", "through friday july 24", Lt, None, Some("2026-07-25")),
+        ("through christmas", "through christmas", Lt, None, Some("2026-12-26")),
+        // A period the next words go on naming is a date of its own.
+        ("through the week 31", "through the week 31", Lt, None, Some("2026-08-03")),
+        ("through the week 5", "through the week 5", Lt, None, Some("2026-02-02")),
+        ("through the year 2008", "through the year 2008", Lt, None, Some("2009-01-01")),
+        ("through next week monday", "through next week monday", Lt, None, Some("2026-07-21")),
+        ("through next week friday", "through next week friday", Lt, None, Some("2026-07-25")),
+        ("through last week of october", "through last week of october", Lt, None, Some("2026-11-02")),
+    ];
+    let mut wrong = Vec::new();
+    for lang in ["en", "es"] {
+        wrong.extend(misses(lang, rows));
+    }
+    wrong.extend(misses(
+        "nl",
+        &[
+            ("tot en met 20 juli", "tot en met 20 juli", Lt, None, Some("2026-07-21")),
+            ("tot en met 20 juli 2027", "tot en met 20 juli 2027", Lt, None, Some("2027-07-21")),
+            ("tot en met juli", "tot en met juli", Lt, None, Some("2026-08-01")),
+            ("tot en met vrijdag", "tot en met vrijdag", Lt, None, Some("2026-07-18")),
+            ("tot en met kerst", "tot en met kerst", Lt, None, Some("2026-12-26")),
+            ("tot en met volgende week maandag", "tot en met volgende week maandag", Lt, None, Some("2026-07-21")),
+        ],
+    ));
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+fn a_bare_to_and_a_range_keep_their_reading() {
+    let rows: &[Want] = &[
         ("to july 20", "july 20", Range, Some("2026-07-20"), Some("2026-07-21")),
-        ("up to july 20", "july 20", Range, Some("2026-07-20"), Some("2026-07-21")),
         ("until next week", "until next week", Lt, None, Some("2026-07-27")),
+        ("until july 20", "until july 20", Lt, None, Some("2026-07-21")),
         ("from today to next week", "from today to next week", Range, Some("2026-07-14"), Some("2026-07-27")),
         ("next week to next month", "next week to next month", Range, Some("2026-07-20"), Some("2026-09-01")),
         (
@@ -93,6 +137,7 @@ fn a_named_date_and_a_range_keep_their_reading() {
             Some("2026-07-01"),
             Some("2026-07-27"),
         ),
+        ("from july 1 through july 20", "from july 1 through july 20", Range, Some("2026-07-01"), Some("2026-07-21")),
     ];
     let mut wrong = Vec::new();
     for lang in ["en", "es"] {
@@ -102,7 +147,7 @@ fn a_named_date_and_a_range_keep_their_reading() {
         "nl",
         &[
             ("tot volgende week", "tot volgende week", Lt, None, Some("2026-07-27")),
-            ("tot en met 20 juli", "20 juli", Range, Some("2026-07-20"), Some("2026-07-21")),
+            ("tot 20 juli", "tot 20 juli", Lt, None, Some("2026-07-21")),
             ("terug tot en met volgende week", "volgende week", Range, Some("2026-07-20"), Some("2026-07-27")),
             (
                 "van vandaag tot en met volgende week",
@@ -110,6 +155,13 @@ fn a_named_date_and_a_range_keep_their_reading() {
                 Range,
                 Some("2026-07-14"),
                 Some("2026-07-27"),
+            ),
+            (
+                "van 1 juli tot en met 20 juli",
+                "van 1 juli tot en met 20 juli",
+                Range,
+                Some("2026-07-01"),
+                Some("2026-07-21"),
             ),
         ],
     ));
@@ -146,29 +198,23 @@ fn filters(analyzer: &OnePassQueryAnalyzer, query: &str) -> Vec<(String, QueryCo
         .collect()
 }
 
-/// When the words after the period go on naming the point (a number or a
-/// clock after a day or after `the week`, `of`, `after`, a weekday or a
-/// part of the day), the period is not the point, and the query gives
-/// the filters the point gives with no cue.
+/// When the words after the date go on naming a point inside it (a clock
+/// or a part of the day after a day, `of` or `after` with no date of its
+/// own), the date is not the point, and the query gives the filters the
+/// point gives with no cue.
 #[test]
 fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
     let english = [
-        ("through the week 31", "the week 31"),
         ("up to the week after", "the week after"),
-        ("through the year 2008", "the year 2008"),
         ("through the month of october", "the month of october"),
         ("through tomorrow 3pm", "tomorrow 3pm"),
         ("through tomorrow at 3pm", "tomorrow at 3pm"),
         ("up to today 5pm", "today 5pm"),
         ("through tomorrow morning", "tomorrow morning"),
-        ("through next week monday", "next week monday"),
-        ("through next week friday", "next week friday"),
         ("through tomorrow 5:30", "tomorrow 5:30"),
         ("through tomorrow at five", "tomorrow at five"),
         ("through tomorrow in the morning", "tomorrow in the morning"),
         ("through tomorrow after 3pm", "tomorrow after 3pm"),
-        ("through last week of october", "last week of october"),
-        ("through the week 5", "the week 5"),
         // The hour as a word before its mark, and the mark with periods.
         ("through tomorrow five pm", "tomorrow five pm"),
         ("through tomorrow twelve am", "tomorrow twelve am"),
@@ -178,13 +224,21 @@ fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
         ("through tomorrow 5.30", "tomorrow 5.30"),
         ("through tomorrow by 5pm", "tomorrow by 5pm"),
         ("through tomorrow before 5pm", "tomorrow before 5pm"),
+        // A clock or a part of the day after a named date.
+        ("through july 20 3pm", "july 20 3pm"),
+        ("through july 20 at 5pm", "july 20 at 5pm"),
+        ("through july 20 5 pm", "july 20 5 pm"),
+        ("through july 20 2027 3pm", "july 20 2027 3pm"),
+        ("through friday morning", "friday morning"),
+        ("through friday july 24 3pm", "friday july 24 3pm"),
+        ("thru july 20 3pm", "july 20 3pm"),
+        ("up to july 20 at 5pm", "july 20 at 5pm"),
     ];
     let dutch = [
         ("tot en met de week 31", "de week 31"),
         ("tot en met het jaar 2008", "het jaar 2008"),
         ("tot en met de maand van oktober", "de maand van oktober"),
         ("tot en met morgen 15 uur", "morgen 15 uur"),
-        ("tot en met volgende week maandag", "volgende week maandag"),
         ("tot en met morgen om vijf", "morgen om vijf"),
         ("tot en met morgen na 15:00", "morgen na 15:00"),
         // The Dutch cue is three words long, so a clock of two words
@@ -213,6 +267,10 @@ fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
         ("tot en met morgen 17.00", "morgen 17.00"),
         ("tot en met morgen 5.30", "morgen 5.30"),
         ("tot en met morgen voor 5 uur", "morgen voor 5 uur"),
+        // A clock after a named date: the last figure is its hour.
+        ("tot en met 20 juli 15 uur", "20 juli 15 uur"),
+        ("tot en met 20 juli om 15 uur", "20 juli om 15 uur"),
+        ("tot en met vrijdag 15 uur", "vrijdag 15 uur"),
     ];
     let mut wrong = Vec::new();
     for (lang, rows) in [("en", &english[..]), ("es", &english[..]), ("nl", &dutch[..])] {
