@@ -207,11 +207,13 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
     if d.parts().iter().any(|(u, _)| u.is_clock()) && d.millis() != 0 {
         return None;
     }
-    // Nothing reads a `no` or `not` together with this window. From a
-    // named day the negated head has its own rule, and from a day already
-    // moved (`no less than 3 days before 2 days ago`) the length keeps its
-    // negated comparison and the point its bound.
-    if matches!(head_words(c).as_slice(), [.., "no" | "not"]) {
+    // Nothing reads a `no` or `not` together with this window from a day
+    // already moved (`no less than 3 days before 2 days ago`): the length
+    // keeps its negated comparison and the point its bound. From a named
+    // day the window is built as it always was, so the negated head's own
+    // rule, or a range that starts at the day, can still outrank it.
+    let moved_before = matches!(tval(c, v.last()?), Some(TimeValue::Point { point, .. }) if !point.shift.is_zero());
+    if moved_before && matches!(head_words(c).as_slice(), [.., "no" | "not"]) {
         return None;
     }
     // A window counts the whole days between the point and the moved day, neither included.
