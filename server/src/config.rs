@@ -36,9 +36,9 @@ pub struct Args {
     /// The models named by id (`id=`), each one of `models` by its name,
     /// whose bundle the start fills in (catalog::by_id).
     pub by_id: Vec<ModelById>,
-    /// `--accept-terms`: a model named by id whose licence or terms need
-    /// acceptance is accepted for `$USER` in the catalog's acceptance
-    /// file, as `turbo-bundle --accept-terms` records it. No variable.
+    /// `--accept-terms`: startup accept-first models (by `id`, or by `bundle`
+    /// with a catalog) record missing acceptances for `--catalog-user`, else
+    /// `$USER`, in the catalog's acceptance file. No variable.
     pub accept_terms: bool,
     /// The largest request message gRPC reads.
     pub max_message_bytes: usize,
@@ -85,6 +85,9 @@ pub struct Args {
     /// `--catalog-prefetch permissive`: install every permissive artifact
     /// in the background at start.
     pub catalog_prefetch: bool,
+    /// Optional user whose recorded catalog licence acceptances govern
+    /// startup models (`--catalog-user USER`).
+    pub catalog_user: Option<String>,
     /// The directory static models are trained into, made when absent.
     pub training_dir: Option<String>,
     /// Optional TLS and mutual-TLS (mTLS) certificates for the gRPC listener.
@@ -200,13 +203,13 @@ impl Args {
         let (mut listen, mut metrics_listen, mut http_listen) = (None, None, None);
         let (mut otlp_endpoint, mut otlp_protocol) = (None, None);
         let (mut max_message_bytes, mut max_stream_bytes) = (None, None);
-        let (mut admin, mut zoo, mut search_snapshot_sync) = (None, None, None);
+        let (mut admin, mut search_snapshot_sync) = (None, None);
         let (mut vocabulary_dir, mut training_dir, mut bundle_dir) = (None, None, None);
         #[cfg(feature = "full")]
         let (mut sink_flags, mut release_flags) = (sink::SinkFlags::default(), release::ReleaseFlags::default());
         let mut auth_flags = auth::AuthFlags::default();
-        let (mut catalog_dir, mut catalog_index, mut catalog_store, mut catalog_data) = (None, None, None, None);
-        let (mut catalog_prefetch, mut pii_output_allow) = (None, None);
+        let mut catalog_flags = catalog::CatalogFlags::default();
+        let mut pii_output_allow = None;
         let (mut tls_cert, mut tls_key, mut tls_client_ca) = (None, None, None);
         let (mut models, mut pii_policies, mut bundle_device) = (Vec::new(), Vec::new(), None);
         let (mut config_file, mut by_id, mut accept_terms) = (None, Vec::new(), false);
@@ -226,7 +229,7 @@ impl Args {
             {
                 continue;
             }
-            if auth_flags.take(&flag, &mut value)? {
+            if auth_flags.take(&flag, &mut value)? || catalog_flags.take(&flag, inline.is_some(), &mut value)? {
                 continue;
             }
             match flag.as_str() {
@@ -266,17 +269,7 @@ impl Args {
                         return Err("--search-snapshot-sync given twice".into());
                     }
                 }
-                "--zoo" => {
-                    if inline.is_some() || zoo.replace(true).is_some() {
-                        return Err("--zoo takes no value and may be given once".into());
-                    }
-                }
                 "--vocabulary-dir" => path_once(&flag, value()?, &mut vocabulary_dir)?,
-                "--catalog-dir" => path_once(&flag, value()?, &mut catalog_dir)?,
-                "--catalog-index" => path_once(&flag, value()?, &mut catalog_index)?,
-                "--catalog-store" => once(&flag, value()?, &mut catalog_store)?,
-                "--catalog-data" => path_once(&flag, value()?, &mut catalog_data)?,
-                "--catalog-prefetch" => once(&flag, value()?, &mut catalog_prefetch)?,
                 "--training-dir" => path_once(&flag, value()?, &mut training_dir)?,
                 "--pii-output-allow" => once(&flag, value()?, &mut pii_output_allow)?,
                 "--tls-cert" => path_once(&flag, value()?, &mut tls_cert)?,
@@ -356,32 +349,11 @@ impl Args {
             None => env(k).filter(|v| !v.is_empty()).map(|v| switch_value(k, &v)).transpose(),
         };
         let admin = switch(admin, ENV_ADMIN)?.unwrap_or(false);
-        let zoo = switch(zoo, ENV_ZOO)?.unwrap_or(false);
         let search_snapshot_sync = switch(search_snapshot_sync, ENV_SEARCH_SNAPSHOT_SYNC)?;
         vocabulary_dir = from_env(vocabulary_dir, ENV_VOCABULARY_DIR);
-        catalog_dir = from_env(catalog_dir, ENV_CATALOG_DIR);
-        catalog_index = from_env(catalog_index, ENV_CATALOG_INDEX);
         training_dir = from_env(training_dir, ENV_TRAINING_DIR);
-        catalog_store = from_env(catalog_store, ENV_CATALOG_STORE);
-        catalog_data = from_env(catalog_data, ENV_CATALOG_DATA);
-        let catalog_prefetch = match from_env(catalog_prefetch, ENV_CATALOG_PREFETCH) {
-            None => false,
-            Some(v) if v == "permissive" => true,
-            Some(v) => return Err(refused("--catalog-prefetch", &v, "permissive, the one mode")),
-        };
-        let needs_dir = [
-            ("--catalog-index", catalog_index.is_some()),
-            ("--catalog-store", catalog_store.is_some()),
-            ("--catalog-data", catalog_data.is_some()),
-            ("--catalog-prefetch", catalog_prefetch),
-            ("--zoo", zoo),
-        ];
-        if let Some((flag, _)) = needs_dir.iter().find(|(_, set)| *set && catalog_dir.is_none()) {
-            return Err(format!("{flag} needs --catalog-dir"));
-        }
-        if catalog_store.is_some() && catalog_data.is_some() {
-            return Err("--catalog-store and --catalog-data are two stores; give one".into());
-        }
+        let cat = catalog_flags.resolve(&env)?;
+        let zoo = cat.zoo;
         #[cfg(feature = "full")]
         let (sink, sink_search_projection) = sink_flags.resolve(&env)?;
         let pii_output = pii::resolve(pii_output_allow, &env)?;
@@ -456,12 +428,13 @@ impl Args {
             pii_release,
             #[cfg(feature = "full")]
             pii_encryption_keys,
-            catalog_dir,
-            catalog_index,
-            catalog_store,
-            catalog_data,
+            catalog_dir: cat.dir,
+            catalog_index: cat.index,
+            catalog_store: cat.store,
+            catalog_data: cat.data,
             zoo,
-            catalog_prefetch,
+            catalog_prefetch: cat.prefetch,
+            catalog_user: cat.user,
             training_dir,
             tls,
             auth,
@@ -481,6 +454,7 @@ impl Args {
 mod auth;
 mod batching;
 mod bundles;
+mod catalog;
 pub mod file;
 #[cfg(not(feature = "full"))]
 mod lite;
