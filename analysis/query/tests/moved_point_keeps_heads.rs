@@ -230,6 +230,11 @@ fn no_before_a_window_from_a_moved_day_keeps_its_negation() {
             ),
             one("less than 3 days before 2 days ago", Range, earlier, landed),
             one("no less than 3 days after 2 days ago", Gte, at("2026-07-15T00:00"), None),
+            // A negated `more than` is one bound the other way, as it is from a named day.
+            one("not more than 3 days after 2 days ago", Lt, None, at("2026-07-16T00:00")),
+            one("no more than 3 days before 2 days ago", Gte, at("2026-07-09T00:00"), None),
+            one("no more than 3 days after today", Lt, None, at("2026-07-18T00:00")),
+            one("more than 3 days after 2 days ago", Gte, at("2026-07-16T00:00"), None),
             // From a day not moved the negated head has its rule.
             one("no less than 3 days before today", Lt, None, at("2026-07-12T00:00")),
         ],
