@@ -9,8 +9,11 @@ use super::*;
 
 /// `at`, `om`, `rond`: the words that put a clock after a day.
 const AT: &[&str] = &["at", "om", "rond"];
-/// `after`, `na`: the words that put a clock after a day.
-const AFTER: &[&str] = &["after", "na"];
+/// `after`, `before`, `by`, `na`, `voor`: the words that put a clock
+/// bound after a day (`tomorrow by 5pm`, `morgen voor 5 uur`).
+const AFTER: &[&str] = &["after", "before", "by", "na", "voor"];
+/// The apostrophes of Dutch `'s middags`.
+const APOSTROPHES: &[&str] = &["'", "\u{2018}", "\u{2019}"];
 /// `of`, `van`: the words that put a month or a day after a period.
 const OF: &[&str] = &["of", "van"];
 /// The grains whose unit after an article takes `of` or `after` to name a
@@ -107,9 +110,10 @@ pub(in crate::lang) fn through_period(v: &[Value], c: &Ctx<'_>, joiners: &Joiner
 /// join it, as the point reads with no cue:
 ///
 /// - a day takes a clock (`tomorrow 3pm`, `tomorrow at noon`, `today
-///   after 5pm`, `morgen vijf uur`, `morgen half vier`) or a part of the
-///   day (`tomorrow morning`, `tomorrow in the morning`), not a weekday,
-///   a bare number or hour word, or `at the office`;
+///   after 5pm`, `tomorrow by 5pm`, `morgen vijf uur`, `morgen half
+///   vier`, `morgen 17.00`) or a part of the day (`tomorrow morning`,
+///   `tomorrow in the morning`, `morgen 's middags`), not a weekday, a
+///   bare number or hour word, or `at the office`;
 /// - a week takes a weekday (`next week monday`);
 /// - `last week` takes a month after `of` (`last week of october`);
 /// - a unit after an article takes `of` or `after` (`the month of
@@ -170,7 +174,11 @@ fn day_goes_on(c: &Ctx<'_>, next: usize, joiners: &Joiners<'_>) -> bool {
     }
     let after = next + 1;
     if AT.contains(&word) {
-        return starts_clock_after_at(c, after, joiners);
+        return starts_clock_after_at(c, after, joiners) || is_half_hour(c, after, joiners);
+    }
+    // Dutch `'s middags`: the part of the day stands after `'s`.
+    if APOSTROPHES.contains(&word) && after < c.lexed.len() && c.lexeme(after).glued && c.word(after) == "s" {
+        return is_part(c, after + 1, joiners);
     }
     if AFTER.contains(&word) {
         return is_clock(c, after, joiners) || is_noon(c, after);
@@ -193,11 +201,15 @@ fn is_part(c: &Ctx<'_>, at: usize, joiners: &Joiners<'_>) -> bool {
 /// neither is a number no clock has (`13 pm`, `25 uur`, `25:30`) or the
 /// other language's mark (`5 uur` in English).
 fn is_clock(c: &Ctx<'_>, at: usize, joiners: &Joiners<'_>) -> bool {
+    let numeral = at < c.lexed.len() && c.lexeme(at).kind == Kind::Numeral;
+    // An hour and its minutes after a period are a clock with no mark: `17.00`.
+    if numeral && c.word(at).contains('.') && hour_figure(c.word(at), MAX_HOUR) {
+        return true;
+    }
     let next = at + 1;
     if next >= c.lexed.len() {
         return false;
     }
-    let numeral = c.lexeme(at).kind == Kind::Numeral;
     let (marks, last) = joiners.hour_marks;
     // A mark of one letter is written right after its hour: `5u`.
     let marked =

@@ -174,6 +174,10 @@ fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
         ("through tomorrow twelve am", "tomorrow twelve am"),
         ("through tomorrow 5 p.m.", "tomorrow 5 p.m."),
         ("through tomorrow at 5.30", "tomorrow at 5.30"),
+        // The minutes after a period with no mark, and a clock bound.
+        ("through tomorrow 5.30", "tomorrow 5.30"),
+        ("through tomorrow by 5pm", "tomorrow by 5pm"),
+        ("through tomorrow before 5pm", "tomorrow before 5pm"),
     ];
     let dutch = [
         ("tot en met de week 31", "de week 31"),
@@ -198,6 +202,17 @@ fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
         ("tot en met morgen 5.30 uur", "morgen 5.30 uur"),
         ("tot en met morgen 5u", "morgen 5u"),
         ("tot en met vandaag na vijf uur", "vandaag na vijf uur"),
+        // A part of the day after `'s`, a half hour after `om`, the
+        // minutes after a period with no mark, a clock after `voor`.
+        ("tot en met morgen 's middags", "morgen 's middags"),
+        ("tot en met morgen 's avonds", "morgen 's avonds"),
+        ("tot en met morgen \u{2019}s nachts", "morgen \u{2019}s nachts"),
+        ("tot en met vandaag 's morgens", "vandaag 's morgens"),
+        ("tot en met morgen om half 4", "morgen om half 4"),
+        ("tot en met morgen om half vier", "morgen om half vier"),
+        ("tot en met morgen 17.00", "morgen 17.00"),
+        ("tot en met morgen 5.30", "morgen 5.30"),
+        ("tot en met morgen voor 5 uur", "morgen voor 5 uur"),
     ];
     let mut wrong = Vec::new();
     for (lang, rows) in [("en", &english[..]), ("es", &english[..]), ("nl", &dutch[..])] {
@@ -262,6 +277,11 @@ fn a_period_the_next_words_do_not_join_keeps_the_bound() {
         ("morgen 5 pm", "2026-07-16"),
         ("morgen om twintig", "2026-07-16"),
         ("morgen 5u30", "2026-07-16"),
+        ("morgen 's werks", "2026-07-16"),
+        ("morgen om half werk", "2026-07-16"),
+        ("morgen 5.3", "2026-07-16"),
+        ("morgen 25.30", "2026-07-16"),
+        ("morgen voor vijf", "2026-07-16"),
     ];
     let mut wrong = Vec::new();
     for (lang, cue, until, rows) in [

@@ -103,6 +103,13 @@ fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
         (&nl_query, "tot en met morgen om 5.30", "morgen om 5.30"),
         (&nl_query, "tot en met morgen 5.30 uur", "morgen 5.30 uur"),
         (&nl_query, "tot en met morgen 5u", "morgen 5u"),
+        (&en_query, "through tomorrow 5.30", "tomorrow 5.30"),
+        (&en_query, "through tomorrow by 5pm", "tomorrow by 5pm"),
+        (&nl_query, "tot en met morgen 's middags", "morgen 's middags"),
+        (&nl_query, "tot en met morgen 's avonds", "morgen 's avonds"),
+        (&nl_query, "tot en met morgen om half 4", "morgen om half 4"),
+        (&nl_query, "tot en met morgen 17.00", "morgen 17.00"),
+        (&nl_query, "tot en met morgen voor 5 uur", "morgen voor 5 uur"),
     ] {
         assert_eq!(rows(query, text), rows(query, point), "{text}");
     }
@@ -188,6 +195,9 @@ fn a_period_the_next_words_do_not_join_keeps_the_bound() {
         (&nl_query, "tot en met", "tot", "morgen half 25"),
         (&nl_query, "tot en met", "tot", "morgen 5 pm"),
         (&nl_query, "tot en met", "tot", "morgen om twintig"),
+        (&nl_query, "tot en met", "tot", "morgen 's werks"),
+        (&nl_query, "tot en met", "tot", "morgen om half werk"),
+        (&nl_query, "tot en met", "tot", "morgen 25.30"),
     ] {
         let bounded = rows(query, &format!("{cue} {text}"));
         let [(surface, modifier, ..), ..] = &bounded[..] else { panic!("{cue} {text}") };
