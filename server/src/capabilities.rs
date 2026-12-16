@@ -206,8 +206,9 @@ pub(crate) fn bundle_capabilities(name: &str, loaded: &Loaded) -> api::Result<Bu
     })
 }
 
-/// Both span and relation packages take their identity fields from
-/// the validated encoder manifest's source repository and revision.
+/// Both span and relation packages mirror their `ModelRef` `id` and
+/// `revision` into `source`: GLiNER and GLiNER2 read them from the encoder
+/// manifest, while GLiREL reads both from `glirel.json`.
 #[cfg(feature = "full")]
 fn package_source(identity: &turbo_analysis::ModelRef) -> ModelSource {
     ModelSource { repository: identity.id.clone(), commit: identity.revision.clone() }
@@ -256,10 +257,11 @@ pub(crate) fn gliner_capabilities(
 #[cfg(feature = "full")]
 pub(crate) fn relation_capabilities(
     name: &str,
-    model: &turbo_relation::Gliner2Relations,
+    model: &crate::state::RelationPackage,
     vocabulary: &crate::vocabulary::ResolvedVocabulary,
     execution: Option<BundleExecution>,
 ) -> BundleCapabilities {
+    use turbo_relation::RelationScorer as _;
     let identity = model.model();
     let limit = model.context_limit() as u32;
     BundleCapabilities {
@@ -281,12 +283,12 @@ pub(crate) fn relation_capabilities(
         schema: Some(SchemaLimits {
             max_entity_types: 0,
             max_classification_tasks: 0,
-            max_labels_per_task: 64,
+            max_labels_per_task: model.max_labels() as u32,
             max_structures: 0,
             max_fields_per_structure: 0,
             max_text_bytes: 0,
             max_prompt_subwords: limit,
-            max_words: 0,
+            max_words: model.max_words(),
         }),
         head_steps: vec!["turbo:zero-shot-relations".into()],
         vocabulary: vocabulary.to_proto(),

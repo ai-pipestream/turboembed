@@ -2,7 +2,7 @@
 //! días`, `todo el día`, `un mes entero`, `tres fines de semana`, `3 días
 //! hábiles`, `más de 4 días`.
 
-use crate::engine::{Ctx, Item, Kind, Rule, node, opt_word, word};
+use crate::engine::{Ctx, Grammar, Item, Kind, Rule, node, opt_word, word};
 use crate::lang::en::time::duration as en;
 use crate::lang::en::time::lexicon as en_lexicon;
 use crate::lang::en::time::{r, term_value};
@@ -25,6 +25,11 @@ fn b_bare_business_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 fn b_business_days(_: &[Value], _: &Ctx<'_>) -> Option<Value> {
     term_value(en_lexicon::unit(en_lexicon::BUSINESS_DAY, 1), PLURAL)
+}
+
+/// `un día y medio`, but not the `y media` of `medio día y media semana`.
+fn b_dur_and_half(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    en::and_half_of_own_unit(v, c, super::SPANISH_TIMES.lexicon(), UNIT)
 }
 
 const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item], build: crate::engine::Build) -> Rule {
@@ -74,6 +79,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("amount_varias", AMOUNT, &[word("varias")], en::b_amount_three),
     rr("amount_par", AMOUNT, &[word("un"), word("par"), word("de")], en::b_amount_two),
     rr("amount_media", AMOUNT, &[word("media")], |_, _| term_value(i64::from(MILLI / 2), en::ARTICLE_AMOUNT)),
+    rr("amount_medio", AMOUNT, &[word("medio")], |_, _| term_value(i64::from(MILLI / 2), en::ARTICLE_AMOUNT)),
     rr("dur", DUR, &[node(AMOUNT), node(UNIT)], b_dur),
     rr("dur_letter_h", DUR, &[node(AMOUNT), word("h")], b_dur_h),
     rr("dur_todo_el", DUR, &[word("todo"), word("el"), node(UNIT)], en::b_dur_one),
@@ -93,8 +99,8 @@ pub(super) static RULES: &[Rule] = &[
         en::b_dur_sum,
     ),
     rr("dur_sum", DUR, &[node(DUR), opt_word(","), opt_word("y"), node(DUR)], en::b_dur_sum),
-    rr("dur_and_half", DUR, &[node(DUR), word("y"), word("media")], en::b_dur_and_half),
-    rr("dur_and_half_m", DUR, &[node(DUR), word("y"), word("medio")], en::b_dur_and_half),
+    rr("dur_and_half", DUR, &[node(DUR), word("y"), word("media")], b_dur_and_half),
+    rr("dur_and_half_m", DUR, &[node(DUR), word("y"), word("medio")], b_dur_and_half),
     rr("dur_and_quarter", DUR, &[node(DUR), word("y"), word("cuarto")], en::b_dur_and_quarter),
     rr("dur_more", DUR, &[word("mas"), word("de"), node(DUR)], en::b_more),
     rr("dur_less", DUR, &[word("menos"), word("de"), node(DUR)], en::b_less),

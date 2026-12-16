@@ -20,38 +20,50 @@ pub(crate) mod gliner {
     }
 
     pub(super) fn refuse(m: &Served) -> Result<(), LoadError> {
-        let kind = match PackageKind::at(std::path::Path::new(&m.config.bundle)) {
-            Some(PackageKind::Gliner) => "a GLiNER package",
-            Some(PackageKind::Gliner2) => "a GLiNER2 package",
-            None => return Ok(()),
-        };
-        let what = format!("{}: {kind}", m.config.bundle);
+        let Some(kind) = PackageKind::at(std::path::Path::new(&m.config.bundle)) else { return Ok(()) };
+        let what = format!("{}: a {} package", m.config.bundle, kind.label());
         let failure = Failure::new(TURBO_E_UNSUPPORTED_TASK, 0, crate::config::lite_refusal(&what));
         Err(LoadError { model: m.name.clone(), call: "turbo_model_load", failure, fields: &[] })
     }
 }
 
 /// The head package a bundle directory holds, by the files that mark it:
-/// a GLiNER package's `gliner.json`, or a GLiNER2 package's tokens beside
-/// its DeBERTa encoder. Both builds read a directory the same way.
+/// a GLiNER package's `gliner.json`, a GLiREL package's `glirel.json`, or
+/// a GLiNER2 package's tokens beside its DeBERTa encoder. `glirel.json`
+/// is read before the GLiNER2 marks because a GLiREL package also holds
+/// a DeBERTa encoder. Both builds read a directory the same way.
 #[derive(Clone, Copy)]
 pub(crate) enum PackageKind {
     Gliner,
     Gliner2,
+    Glirel,
 }
 
 impl PackageKind {
     pub(crate) fn at(path: &std::path::Path) -> Option<Self> {
         if path.join("gliner.json").is_file() {
             Some(Self::Gliner)
+        } else if path.join("glirel.json").is_file() {
+            Some(Self::Glirel)
         } else if path.join("added_tokens.json").is_file() && path.join("encoder/deberta.json").is_file() {
             Some(Self::Gliner2)
         } else {
             None
         }
     }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Gliner => "GLiNER",
+            Self::Gliner2 => "GLiNER2",
+            Self::Glirel => "GLiREL",
+        }
+    }
 }
 mod lifecycle;
+mod load;
+#[cfg(feature = "full")]
+pub(crate) mod relation_package;
 pub(crate) mod swap;
 pub(crate) mod warm;
 
@@ -59,10 +71,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use tokio::sync::watch;
-use turbo::{
-    TURBO_DTYPE_I32, TURBO_PLACE_HOST, TURBO_PLACE_PINNED, TURBO_TASK_EMBED, TURBO_TASK_EXTRACTIVE_QA,
-    TURBO_TASK_RERANK, turbo_model_info, turbo_session_desc, turbo_session_info,
-};
+use turbo::{turbo_model_info, turbo_session_desc, turbo_session_info};
 
 use crate::api::{self, *};
 use crate::config::ModelConfig;
@@ -70,9 +79,10 @@ use crate::metrics::Metrics;
 pub use crate::priority::Held;
 use crate::priority::SessionPool;
 use crate::results::over;
-use crate::status::SESSION_DESC;
 use crate::stream;
 pub(crate) use error::LoadError;
+#[cfg(feature = "full")]
+pub(crate) use relation_package::RelationPackage;
 
 /// The stored vocabulary artifacts a registration binds; nothing in the
 /// light build, which has no vocabulary store.
@@ -149,12 +159,13 @@ pub(crate) struct Loaded {
 pub(crate) struct Served {
     pub(crate) name: String,
     pub(crate) config: ModelConfig,
+    pub(crate) load_user: Option<String>,
     pub(crate) vocabulary: BoundVocabulary,
     pub(crate) loaded: OnceLock<Arc<Loaded>>,
     #[cfg(feature = "full")]
     pub(crate) gliner: OnceLock<Arc<turbo_gliner::Model>>,
     #[cfg(feature = "full")]
-    pub(crate) relations: OnceLock<Arc<turbo_relation::Gliner2Relations>>,
+    pub(crate) relations: OnceLock<RelationPackage>,
     pub(crate) placement: OnceLock<crate::capabilities::Placement>,
     #[cfg(feature = "full")]
     pub(crate) progressive: crate::progressive::cache::ProgressiveCache,
@@ -208,6 +219,11 @@ pub(crate) struct State {
     /// Reads the `--config` file again (SIGHUP, ReloadConfig); None
     /// without one.
     pub(crate) reloader: Option<crate::reload::Reloader>,
+    /// Optional catalog, startup user, and `--accept-terms` for licence-gated
+    /// startup bundles and packages.
+    pub(crate) catalog: Option<crate::catalog::Catalog>,
+    pub(crate) catalog_user: Option<String>,
+    pub(crate) accept_terms: bool,
     /// Optional OTLP trace exporter (`None` when tracing is off).
     pub(crate) tracer: Option<Arc<crate::otel::Tracer>>,
     /// The gRPC methods this server answers (`capabilities::methods`),
@@ -220,10 +236,11 @@ pub(crate) fn not_found(name: &str) -> Failure {
 }
 
 impl Served {
-    fn new(name: String, config: ModelConfig, vocabulary: BoundVocabulary) -> Arc<Self> {
+    fn new(name: String, config: ModelConfig, load_user: Option<String>, vocabulary: BoundVocabulary) -> Arc<Self> {
         Arc::new(Self {
             name,
             config,
+            load_user,
             vocabulary,
             loaded: OnceLock::new(),
             #[cfg(feature = "full")]
@@ -250,7 +267,7 @@ impl State {
         let metrics = Metrics::new();
         Self {
             models: RwLock::new(
-                names.into_iter().zip(models).map(|(n, c)| Served::new(n, c, Default::default())).collect(),
+                names.into_iter().zip(models).map(|(n, c)| Served::new(n, c, None, Default::default())).collect(),
             ),
             runtime: OnceLock::new(),
             contexts: Mutex::new(Vec::new()),
@@ -273,6 +290,9 @@ impl State {
             batching: RwLock::default(),
             started: AtomicBool::new(false),
             reloader: None,
+            catalog: None,
+            catalog_user: None,
+            accept_terms: false,
             tracer: None,
             methods: Vec::new(),
         }
@@ -288,6 +308,29 @@ impl State {
     pub(crate) fn with_batching(mut self, batching: Vec<crate::config::BatchingConfig>) -> Self {
         self.batching = RwLock::new(batching);
         self
+    }
+
+    /// This state checking startup and package licences against `catalog` and
+    /// `catalog_user`, recording missing startup acceptances when `accept_terms`
+    /// is set.
+    pub(crate) fn with_catalog(
+        mut self,
+        catalog: Option<crate::catalog::Catalog>,
+        catalog_user: Option<String>,
+        accept_terms: bool,
+    ) -> Self {
+        self.catalog = catalog;
+        self.catalog_user = catalog_user;
+        self.accept_terms = accept_terms;
+        self
+    }
+
+    /// The user whose acceptances govern a startup load
+    /// (`m.load_user.is_none()`): the server's start user, which the binary
+    /// sets to `--catalog-user`, else `$USER`, as the by-id resolution
+    /// reads it (`catalog::by_id`). None when it has no catalog.
+    pub(crate) fn startup_catalog_user(&self) -> Option<&str> {
+        self.catalog_user.as_deref()
     }
 
     /// This state listing `methods` as the calls its server answers.
@@ -366,6 +409,16 @@ impl State {
         config: ModelConfig,
         vocabulary: BoundVocabulary,
     ) -> api::Result<Arc<Served>> {
+        self.add_with_user_and_vocabulary(name, config, None, vocabulary)
+    }
+
+    pub(crate) fn add_with_user_and_vocabulary(
+        &self,
+        name: String,
+        config: ModelConfig,
+        load_user: Option<String>,
+        vocabulary: BoundVocabulary,
+    ) -> api::Result<Arc<Served>> {
         let mut models = self.models.write().unwrap_or_else(|e| e.into_inner());
         if models.iter().any(|m| m.name == name) {
             return Err(Failure::new(TURBO_E_INVALID_ARGUMENT, 0, format!("a model named {name} is already served")));
@@ -373,7 +426,7 @@ impl State {
         if models.len() >= MAX_LOADED_MODELS {
             return Err(over("max_loaded_models", "served models", models.len() as u64 + 1));
         }
-        let m = Served::new(name, config, vocabulary);
+        let m = Served::new(name, config, load_user, vocabulary);
         models.push(m.clone());
         drop(models);
         self.notify_health();
@@ -448,145 +501,6 @@ impl State {
     pub(crate) fn runtime(&self) -> crate::api::Result<&Runtime> {
         Runtime::once(&self.runtime)
     }
-
-    fn load_model_inner(&self, m: &Arc<Served>) -> std::result::Result<(), LoadError> {
-        #[cfg(feature = "full")]
-        if gliner::load(self, m)? {
-            return Ok(());
-        }
-        #[cfg(not(feature = "full"))]
-        gliner::refuse(m)?;
-        let fail = |call: &'static str, fields: &'static [&'static str]| {
-            let model = m.name.clone();
-            move |failure: Failure| LoadError { model, call, failure, fields }
-        };
-        let rt = self.runtime().map_err(fail("turbo_runtime_create", &[]))?;
-        let c = &m.config;
-        let select_task = crate::tasks::peek_task(&c.bundle).map_err(fail("turbo_model_load", &[]))?;
-        let call =
-            if c.device == crate::config::Device::Select { "turbo_runtime_select" } else { "turbo_context_create" };
-        let device = crate::device::resolve(rt, c.device, select_task).map_err(fail(call, &[]))?;
-        let ctx = {
-            let mut contexts = self.contexts.lock().unwrap_or_else(|e| e.into_inner());
-            if !contexts.iter().any(|(d, _)| *d == device) {
-                let ctx = rt.context(device).map_err(fail("turbo_context_create", &[]))?;
-                contexts.push((device, Arc::new(ctx)));
-            }
-            contexts.iter().find(|(d, _)| *d == device).unwrap().1.clone()
-        };
-        let model = ctx.load(&c.bundle).map_err(fail("turbo_model_load", &[]))?;
-        let info = model.info().map_err(fail("turbo_model_get_info", &[]))?;
-        let device_info = rt.device_info(device).map_err(fail("turbo_runtime_device_info", &[]))?;
-        if !matches!(info.task, TURBO_TASK_EMBED | TURBO_TASK_RERANK | TURBO_TASK_EXTRACTIVE_QA) {
-            let f = Failure::new(TURBO_E_UNSUPPORTED_TASK, 0, format!("unsupported task {}", info.task));
-            return Err(fail("turbo_model_get_info", &[])(f));
-        }
-        let qa = if info.task == TURBO_TASK_EXTRACTIVE_QA {
-            Some(crate::tasks::QaModel::load(&c.bundle).map_err(fail("turbo_model_load", &[]))?)
-        } else {
-            None
-        };
-        let max_ranges = if info.task == TURBO_TASK_EXTRACTIVE_QA {
-            let mb = if c.max_batch == 0 { info.max_batch } else { c.max_batch };
-            let ms = if c.max_seq == 0 { info.max_seq } else { c.max_seq };
-            mb.saturating_mul(ms)
-        } else {
-            0
-        };
-        let desc = turbo_session_desc {
-            struct_size: size_of::<turbo_session_desc>() as u32,
-            max_batch: c.max_batch,
-            max_seq: c.max_seq,
-            precision: c.precision,
-            tuning: 0,
-            tuning_budget_ms: 0,
-            cpu_threads: 0,
-            max_ranges,
-        };
-        let input_placement = token_input_placement(&api::field(&device_info.backend));
-        // A reload's replacement keeps the series of the load it replaces.
-        let series = m.staged.as_ref().and_then(|s| s.series.clone()).unwrap_or_default();
-        let mut slots = Vec::new();
-        for _ in 0..c.sessions {
-            let session = model.session(&desc).map_err(fail("turbo_session_create", &SESSION_DESC))?;
-            let si = session.info().map_err(fail("turbo_session_get_info", &[]))?;
-            let slot_ranges = if desc.max_ranges == 0 { si.max_batch } else { desc.max_ranges };
-            let alloc = || {
-                let b = ctx
-                    .alloc(input_placement, TURBO_DTYPE_I32, si.max_batch, si.max_seq)
-                    .map_err(fail("turbo_buffer_alloc", &[]))?;
-                Ok::<_, LoadError>((b.host_ptr().map_err(fail("turbo_buffer_host_ptr", &[]))?, b))
-            };
-            let ((a, ids), (b, mask), (t, types)) = (alloc()?, alloc()?, alloc()?);
-            slots.push(Slot {
-                mlm_work: Mutex::new(turbo::device::mlm::Work::default()),
-                _buffers: [ids, mask, types],
-                ptrs: [a, b, t],
-                info: si,
-                desc,
-                max_ranges: AtomicU32::new(slot_ranges),
-                series: Arc::clone(&series),
-                session,
-            });
-        }
-        #[cfg(feature = "full")]
-        let head_steps = crate::progressive::heads::available(&c.bundle).map_err(fail("turbo_model_load", &[]))?;
-        let truncate_limit = crate::tasks::truncate_seq(&c.bundle, &info).map_err(fail("turbo_model_load", &[]))?;
-        #[cfg(feature = "full")]
-        let rerank_calibration =
-            crate::results::rerank_highlight::BundleCalibration::load_for_task(info.task, &c.bundle, &info);
-        let placement = crate::capabilities::Placement::from_runtime(
-            device,
-            &device_info,
-            slots[0].info.precision,
-            slots[0].info.compute_dtype,
-        )
-        .map_err(fail("turbo_session_get_info", &[]))?;
-        let device_label = placement.label;
-        let pool = SessionPool::new(slots.len());
-        let all = self.batching.read().unwrap_or_else(|e| e.into_inner());
-        let batching = match &m.staged {
-            Some(s) => s.batching.as_ref(),
-            None => crate::config::BatchingConfig::for_model(&all, &m.name),
-        };
-        let batcher = crate::batching::Batcher::new(batching, slots[0].info.max_batch);
-        drop(all);
-        let loaded = Loaded {
-            slots,
-            bundle: c.bundle.clone(),
-            model_info: info,
-            embed: OnceLock::new(),
-            qa,
-            #[cfg(feature = "full")]
-            rerank_calibration,
-            model,
-            task: info.task,
-            device,
-            device_label,
-            device_info,
-            revision: api::field(&info.revision),
-            truncate_limit,
-            #[cfg(feature = "full")]
-            head_steps,
-            vocabulary: m.vocabulary.clone(),
-            pool,
-            metrics: Arc::clone(&self.metrics),
-            series,
-            batcher,
-        };
-        // The caller holds the loading mutex: no other load can have set
-        // this entry's load.
-        let _ = m.placement.set(placement);
-        let _ = m.loaded.set(Arc::new(loaded));
-        self.notify_health();
-        Ok(())
-    }
-}
-
-/// The placement of a session's raw token buffers; the Intel NPU and Hailo
-/// allocators take TURBO_PLACE_HOST only, every other backend pinned.
-fn token_input_placement(backend: &str) -> u32 {
-    if matches!(backend, "npu" | "hailo") { TURBO_PLACE_HOST } else { TURBO_PLACE_PINNED }
 }
 
 #[cfg(test)]
