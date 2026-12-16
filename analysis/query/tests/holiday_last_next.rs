@@ -403,3 +403,45 @@ fn a_relative_word_before_a_unit_opens_the_next_phrase() {
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
+
+/// The relative word stays the holiday's when the unit or weekday after it
+/// is in the next paragraph, or does not agree with it, so nothing else can
+/// take it: `la navidad pasada día 3` is last Christmas with `día 3` free.
+#[test]
+fn a_relative_word_keeps_its_holiday_past_a_paragraph_or_before_a_disagreeing_unit() {
+    let analyzer = analyzer("es");
+    let last_christmas = || row("navidad pasada", "2025-12-25", "2025-12-26");
+    let mut misses = Vec::new();
+    for (query, want) in [
+        ("la navidad pasada\n\nsemana de ofertas", vec![last_christmas()]),
+        ("la navidad pasada\n\nlunes", vec![last_christmas(), row("lunes", "2026-07-20", "2026-07-21")]),
+        (
+            "halloween próximo\n\nviernes",
+            vec![row("halloween próximo", "2026-10-31", "2026-11-01"), row("viernes", "2026-07-17", "2026-07-18")],
+        ),
+        (
+            "el viernes santo pasado\n\nmañana",
+            vec![row("viernes santo pasado", "2026-04-03", "2026-04-04"), row("mañana", "2026-07-15", "2026-07-16")],
+        ),
+        ("la semana santa pasada\n\naño de crisis", vec![row("semana santa pasada", "2026-03-29", "2026-04-06")]),
+        ("la navidad pasada día 3", vec![last_christmas()]),
+        ("la navidad pasada días después", vec![last_christmas()]),
+        ("la navidad pasada semanas después", vec![last_christmas()]),
+        ("la Navidad Pasada Año", vec![row("Navidad Pasada", "2025-12-25", "2025-12-26")]),
+        ("la navidad pasada lunes", vec![last_christmas(), row("lunes", "2026-07-20", "2026-07-21")]),
+        ("la semana santa pasada año de crisis", vec![row("semana santa pasada", "2026-03-29", "2026-04-06")]),
+        // Agreeing words in one paragraph still open the next phrase, so
+        // `próximos` is not the holiday's.
+        ("navidad próximos meses", vec![row("navidad", "2026-12-25", "2026-12-26")]),
+        (
+            "navidad próximos lunes",
+            vec![row("navidad", "2026-12-25", "2026-12-26"), row("próximos lunes", "2026-07-20", "2026-07-21")],
+        ),
+    ] {
+        let got = temporal(&analyzer, query);
+        if got != want {
+            misses.push(format!("es {query:?}: got {got:?}, want {want:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}

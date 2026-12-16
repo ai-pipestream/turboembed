@@ -223,20 +223,43 @@ fn next_holiday_word(ctx: &Ctx<'_>, prev: usize) -> Option<usize> {
 
 /// Whether the relative word that ends a holiday belongs to what follows
 /// it: a complement after `anterior` or `siguiente` (`la navidad anterior
-/// a la boda`), or a unit, weekday or `mañana` that it heads (`navidad
-/// próximo año`, `halloween próxima semana`, `el viernes santo pasado
-/// mañana`). `la navidad pasada` takes neither.
+/// a la boda`), or a unit or weekday it heads and agrees with, or
+/// `mañana`, in the same paragraph (`navidad próximo año`, `halloween
+/// próxima semana`, `el viernes santo pasado mañana`). `la navidad pasada`,
+/// `la navidad pasada día 3` and a unit past a paragraph break take
+/// neither.
 pub(super) fn relative_opens_next(ctx: &Ctx<'_>) -> bool {
     let Some(a) = ctx.after() else { return false };
-    let after = ctx.word(a);
-    let complement = matches!(ctx.word(ctx.end - 1), "anterior" | "anteriores" | "siguiente" | "siguientes")
-        && matches!(after, "a" | "al" | "de" | "del");
-    complement
-        || super::SPANISH_TIMES
-            .lexicon()
-            .lookup(after)
-            .iter()
-            .any(|e| matches!(e.dim, super::UNIT | super::WEEKDAY) || e.dim == super::DAYWORD && e.value == 1)
+    let (rel, after) = (ctx.word(ctx.end - 1), ctx.word(a));
+    if matches!(rel, "anterior" | "anteriores" | "siguiente" | "siguientes")
+        && matches!(after, "a" | "al" | "de" | "del")
+    {
+        return true;
+    }
+    ctx.joins_previous(a)
+        && super::SPANISH_TIMES.lexicon().lookup(after).iter().any(|e| match e.dim {
+            super::UNIT | super::WEEKDAY => agrees(rel, e),
+            dim => dim == super::DAYWORD && e.value == 1,
+        })
+}
+
+/// Whether a relative word agrees in gender and number with the unit or
+/// weekday `noun`: `próximo año`, `pasada semana`, `siguientes meses`, not
+/// `pasada día` or `pasada años`. `siguiente` and `anterior` carry no
+/// gender, and `lunes` to `viernes` no number.
+fn agrees(rel: &str, noun: &crate::engine::Entry) -> bool {
+    let (stem, plural) = rel.strip_suffix('s').map_or((rel, false), |stem| (stem, true));
+    let feminine = matches!(
+        noun.word.trim_end_matches('s'),
+        "semana" | "quincena" | "decada" | "noche" | "hora" | "hra" | "hr" | "h"
+    );
+    let gender = match stem.chars().last() {
+        Some('a') => feminine,
+        Some('o') => !feminine,
+        _ => true,
+    };
+    let invariable = noun.dim == super::WEEKDAY && noun.word.ends_with("es");
+    gender && (invariable || plural == (noun.flags & super::PLURAL != 0))
 }
 
 /// Whether the match ends on the first word of a holiday's name, as in
