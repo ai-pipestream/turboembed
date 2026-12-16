@@ -161,6 +161,11 @@ fn equal_forward_and_two_month_ranges_are_unchanged() {
             "july 31 to 2 a m",
             (vec![range("july 31", "07-31", "08-01"), clock("2 a m", 2 * 3_600)], String::new()),
         ),
+        (
+            "en",
+            "july 31 to 2 o'clock",
+            (vec![range("july 31", "07-31", "08-01"), clock("2 o'clock", 2 * 3_600)], String::new()),
+        ),
         // A first day the month does not have is no day of a pair.
         ("en", "feb 30 to 28", (vec![], "feb 30 28".to_owned())),
         ("en", "from 1 to 3 july", (vec![range("from 1 to 3 july", "07-01", "07-04")], String::new())),
