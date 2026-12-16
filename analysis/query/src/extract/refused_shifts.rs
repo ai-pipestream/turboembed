@@ -338,6 +338,33 @@ fn comparison_before(src: &str, toks: &[Span], length: usize, relation: usize) -
     .then(|| toks[cue].start)
 }
 
+/// The written amount that starts the length part ending at `unit`,
+/// stepping back over inline part words (`1.5 business days`, `1,5 días
+/// hábiles`).
+fn part_amount(src: &str, toks: &[Span], unit: usize) -> Option<Amount> {
+    // The words of one part sit on one line in one sentence: in `version
+    // 1.5. Months after today` the amount ends a sentence, so it is no
+    // length of the unit after it.
+    let inline_after = |k: usize| {
+        src[toks[k].end as usize..toks[k + 1].start as usize]
+            .chars()
+            .all(|c| crate::one_pass_filters::same_line_gap_char(c) || turbo_unicode::props::dash(c))
+    };
+    let mut part = unit;
+    loop {
+        if unit - part >= MAX_PART_WORDS || !with_lowercase(&src[toks[part].range()], is_part_word) {
+            return None;
+        }
+        if let Some(amount) = amount_before(src, toks, part) {
+            return Some(amount);
+        }
+        part = part.checked_sub(1)?;
+        if !inline_after(part) {
+            return None;
+        }
+    }
+}
+
 /// The first amount of a length with at least one fractional part.
 /// Walk back through parts joined by `and`, `y` or `en` (`1 month and
 /// 1.5 days`). A length without a joining word is a separate mention
@@ -353,32 +380,10 @@ fn fractional_length_before(src: &str, toks: &[Span], last: usize, clock: bool, 
         if with_lowercase(text, is_joining_word) && !joins_parts(src, toks, k) { "" } else { text }
     };
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(word(k), f);
-    // The words of one part sit on one line in one sentence: in `version
-    // 1.5. Months after today` the amount ends a sentence, so it is no
-    // length of the unit after it.
-    let inline_after = |k: usize| {
-        src[toks[k].end as usize..toks[k + 1].start as usize]
-            .chars()
-            .all(|c| crate::one_pass_filters::same_line_gap_char(c) || turbo_unicode::props::dash(c))
-    };
     let mut unit = last;
     let mut fraction = tail && (clock || is(last, is_day_unit));
     loop {
-        // Back over the unit and the words inside the part to its amount:
-        // `1.5 business days`, `1,5 días hábiles`.
-        let mut part = unit;
-        let amount = loop {
-            if unit - part >= MAX_PART_WORDS || !is(part, is_part_word) {
-                return None;
-            }
-            if let Some(amount) = amount_before(src, toks, part) {
-                break amount;
-            }
-            part = part.checked_sub(1)?;
-            if !inline_after(part) {
-                return None;
-            }
-        };
+        let amount = part_amount(src, toks, unit)?;
         fraction |= amount.fraction && (clock || is(unit, is_day_unit));
         let first = amount.first;
         if first < 2 || !is(first - 1, is_joining_word) || !is(first - 2, is_unit) {
@@ -422,10 +427,10 @@ fn may_precede_tail_unit(src: &str, filter: &QueryFilter, unit: fn(&str) -> bool
 
 /// The last unit of a length whose parts join forward from `unit` with
 /// `en`, `and` or `y`: `week` in `1 maand en 1 week en een half
-/// geleden`. Each hopped part carries its own amount starting after the
-/// join, as [`fractional_length_before`] asks from the other end, and no
-/// joining word stands between the join and that amount; a part without
-/// one ends the walk, so only one clean length is crossed.
+/// geleden`. Each hopped part carries its own amount starting right
+/// after the join, as [`fractional_length_before`] asks from the other
+/// end; anything else ends the walk, so only one clean length is
+/// crossed.
 fn last_joined_unit(src: &str, toks: &[Span], unit: usize) -> usize {
     let word = |k: usize| &src[toks[k].range()];
     let mut last = unit;
@@ -435,20 +440,10 @@ fn last_joined_unit(src: &str, toks: &[Span], unit: usize) -> usize {
             && with_lowercase(word(join), is_joining_word)
             && joins_parts(src, toks, join)
     }) {
-        let mut part = None;
-        for v in (join + 1..toks.len()).take(MAX_PART_WORDS + 3) {
-            if !with_lowercase(word(v), is_unit) {
-                continue;
-            }
-            let clean = amount_before(src, toks, v).is_some_and(|a| {
-                a.first > join && !(join + 1..a.first).any(|k| with_lowercase(word(k), is_joining_word))
-            });
-            if clean {
-                part = Some(v);
-                break;
-            }
-        }
-        let Some(part) = part else { break };
+        let next = (join + 1..toks.len()).take(MAX_PART_WORDS + 4).find(|&v| {
+            with_lowercase(word(v), is_unit) && part_amount(src, toks, v).is_some_and(|a| a.first == join + 1)
+        });
+        let Some(part) = next else { break };
         last = part;
     }
     last

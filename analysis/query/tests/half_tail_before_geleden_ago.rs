@@ -166,6 +166,45 @@ fn a_longer_tailed_length_is_refused_whole() {
             ("2 weken en 1 dag en een half", "2 weken en 1,5 dag"),
         ],
     );
+    check_refused(&LANGUAGES, &[("1 month and 1 business day and a half ago", "month", "ago")]);
+}
+
+/// Words between a joining word and a later half-tailed length are no
+/// part of that length: the earlier length and any filter between them
+/// keep their readings, including across a sentence or line break.
+#[test]
+fn unrelated_words_after_join_are_not_swallowed_by_a_later_half_tail() {
+    use QueryComparisonOp::{Eq, Range};
+    let length = |s: &str| (s.to_owned(), Eq, None, None);
+    let day = |s: &str, start: &str, end: &str| (s.to_owned(), Range, Some(local(start)), Some(local(end)));
+    let today = |s: &str| day(s, "2026-07-14T00:00", "2026-07-15T00:00");
+    let tomorrow = |s: &str| day(s, "2026-07-15T00:00", "2026-07-16T00:00");
+    let three_pm = || ("3pm".to_owned(), Range, Some(54_000), Some(57_600));
+    check_filters_and_free(
+        &["en"],
+        &[
+            ("1 week and today. 2 days and a half ago", vec![length("1 week"), today("today")], "2 days half ago"),
+            ("1 week and today\n2 days and a half ago", vec![length("1 week"), today("today")], "2 days half ago"),
+            ("1 week and 3pm 2 days and a half ago", vec![length("1 week"), three_pm()], "2 days half ago"),
+            ("1 week and cat 2 days and a half ago", vec![length("1 week")], "cat 2 days half ago"),
+        ],
+    );
+    check_filters_and_free(
+        &["nl"],
+        &[
+            (
+                "1 maand en vandaag. 2 weken en een half geleden",
+                vec![length("1 maand"), today("vandaag")],
+                "2 weken half geleden",
+            ),
+            (
+                "1 maand en morgen\n2 weken en een half geleden",
+                vec![length("1 maand"), tomorrow("morgen")],
+                "2 weken half geleden",
+            ),
+            ("1 week and cat 2 days and a half ago", vec![length("1 week")], "and cat 2 days and a half ago"),
+        ],
+    );
 }
 
 /// A second length after the phrase is no part of the first one: the
