@@ -91,6 +91,11 @@ fn a_through_cue_before_a_named_date_takes_it_in() {
         ("up to july 20", "up to july 20", Lt, None, Some("2026-07-21")),
         ("reports through july 20", "through july 20", Lt, None, Some("2026-07-21")),
         ("through july 20 2027", "through july 20 2027", Lt, None, Some("2027-07-21")),
+        ("through july 20, 2027", "through july 20, 2027", Lt, None, Some("2027-07-21")),
+        ("through july 20th", "through july 20th", Lt, None, Some("2026-07-21")),
+        ("through the 20th of july", "through the 20th of july", Lt, None, Some("2026-07-21")),
+        ("through 7/20", "through 7/20", Lt, None, Some("2026-07-21")),
+        ("through q3", "through q3", Lt, None, Some("2026-10-01")),
         ("through july", "through july", Lt, None, Some("2026-08-01")),
         ("through 2027", "through 2027", Lt, None, Some("2028-01-01")),
         ("through friday", "through friday", Lt, None, Some("2026-07-18")),
@@ -231,8 +236,13 @@ fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
         ("through july 20 2027 3pm", "july 20 2027 3pm"),
         ("through friday morning", "friday morning"),
         ("through friday july 24 3pm", "friday july 24 3pm"),
+        ("through friday five pm", "friday five pm"),
         ("thru july 20 3pm", "july 20 3pm"),
         ("up to july 20 at 5pm", "july 20 at 5pm"),
+        // An edge of a date is a point of its own.
+        ("through the end of july", "the end of july"),
+        ("through mid july", "mid july"),
+        ("through early july", "early july"),
     ];
     let dutch = [
         ("tot en met de week 31", "de week 31"),
@@ -271,6 +281,7 @@ fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
         ("tot en met 20 juli 15 uur", "20 juli 15 uur"),
         ("tot en met 20 juli om 15 uur", "20 juli om 15 uur"),
         ("tot en met vrijdag 15 uur", "vrijdag 15 uur"),
+        ("tot en met vrijdag vijf uur", "vrijdag vijf uur"),
     ];
     let mut wrong = Vec::new();
     for (lang, rows) in [("en", &english[..]), ("es", &english[..]), ("nl", &dutch[..])] {
@@ -278,6 +289,35 @@ fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
         for &(query, point) in rows {
             let (got, want) = (filters(&analyzer, query), filters(&analyzer, point));
             if got != want {
+                wrong.push(format!("{lang} {query}: got {got:?}, want {want:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// With no whole date after it the cue bounds nothing: a bare number, a
+/// length, a count of things and a possessive read as they do with no
+/// cue, and so does a date after an article that belongs to a later noun.
+#[test]
+fn a_through_cue_with_no_date_after_it_bounds_nothing() {
+    let rows = [
+        ("through 5", "5"),
+        ("through 20", "20"),
+        ("through 2 days", "2 days"),
+        ("through 3 weeks", "3 weeks"),
+        ("went through 3 reviews", "went 3 reviews"),
+        ("follow through next steps", "follow next steps"),
+        ("go through friday's notes", "go friday's notes"),
+        ("walk through the 2027 plan", "walk the 2027 plan"),
+        ("through the july 20 report", "the july 20 report"),
+    ];
+    let mut wrong = Vec::new();
+    for lang in ["en", "es"] {
+        let analyzer = analyzer(lang);
+        for (query, plain) in rows {
+            let (got, want) = (filters(&analyzer, query), filters(&analyzer, plain));
+            if got != want || got.iter().any(|f| f.1 == Lt) {
                 wrong.push(format!("{lang} {query}: got {got:?}, want {want:?}"));
             }
         }
@@ -304,6 +344,13 @@ fn a_period_the_next_words_do_not_join_keeps_the_bound() {
         ("next year friday", "2028-01-01"),
         // No rule numbers a month after its article.
         ("the month 10", "2026-08-01"),
+        // A number no month has for a day.
+        ("july 0", "2026-08-01"),
+        ("july 32", "2026-08-01"),
+        ("july 45 reports", "2026-08-01"),
+        // An hour after a month, and a bare number after a day.
+        ("july 5pm", "2026-08-01"),
+        ("july 20 5", "2026-07-21"),
         // A number or a word no clock has, and the Dutch hour mark.
         ("tomorrow 13 pm", "2026-07-16"),
         ("tomorrow twenty pm", "2026-07-16"),
@@ -323,6 +370,8 @@ fn a_period_the_next_words_do_not_join_keeps_the_bound() {
         ("de maand 10", "2026-08-01"),
         ("de maand 1", "2026-08-01"),
         ("de maand 12", "2026-08-01"),
+        ("juli 0", "2026-08-01"),
+        ("juli 32", "2026-08-01"),
         // A bare hour word, a length, and a half before no hour.
         ("morgen vijf", "2026-07-16"),
         ("morgen een uur", "2026-07-16"),

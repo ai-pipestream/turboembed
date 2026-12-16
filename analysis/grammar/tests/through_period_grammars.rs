@@ -162,6 +162,8 @@ fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
         (&nl_query, "tot en met 20 juli 15 uur", "20 juli 15 uur"),
         (&nl_query, "tot en met 20 juli om 15 uur", "20 juli om 15 uur"),
         (&nl_query, "tot en met vrijdag 15 uur", "vrijdag 15 uur"),
+        (&nl_query, "tot en met vrijdag vijf uur", "vrijdag vijf uur"),
+        (&en_query, "through friday five pm", "friday five pm"),
     ] {
         assert_eq!(rows(query, text), rows(query, point), "{text}");
     }

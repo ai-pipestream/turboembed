@@ -35,8 +35,6 @@ const YEAR_DIGITS: usize = 4;
 const MAX_WEEK: u8 = 53;
 /// The last day a month has.
 const MAX_DAY: u8 = 31;
-/// The endings of an English day in figures: `1st`, `2nd`, `3rd`, `20th`.
-const ORDINAL_ENDINGS: &[&str] = &["st", "nd", "rd", "th"];
 /// The hours a word names before an hour mark or after `half`: `twelve
 /// pm`, `half twaalf`. `dertien uur` is a length, not a clock.
 const WORD_HOURS: std::ops::RangeInclusive<i64> = 1..=12;
@@ -114,7 +112,7 @@ pub(in crate::lang) fn through_period(v: &[Value], c: &Ctx<'_>, joiners: &Joiner
 /// longer point reads from them. Each date takes only the words that
 /// join it, as the point reads with no cue:
 ///
-/// - a named date takes the words of a longer one ([`date_goes_on`]);
+/// - a bare month takes its day in figures ([`month_goes_on`]);
 /// - a day takes a clock (`tomorrow 3pm`, `tomorrow at noon`, `today
 ///   after 5pm`, `tomorrow by 5pm`, `morgen vijf uur`, `morgen half
 ///   vier`, `morgen 17.00`) or a part of the day (`tomorrow morning`,
@@ -131,10 +129,10 @@ pub(in crate::lang) fn through_period(v: &[Value], c: &Ctx<'_>, joiners: &Joiner
 /// month monday`, `through next week after lunch`.
 fn goes_on(c: &Ctx<'_>, date: DateSpec, joiners: &Joiners<'_>) -> bool {
     let Some(next) = c.after() else { return false };
-    // The last figure of the match is the hour of a clock, not a part of
-    // the date: `20 juli 15 uur`, `july 20 5 pm`.
+    // The last word of the match is the hour of a clock, not a part of
+    // the date: `20 juli 15 uur`, `july 20 5 pm`, `friday five pm`.
     let last = c.end - 1;
-    if c.lexeme(last).kind == Kind::Numeral && !c.word(last).contains('.') && is_clock(c, last, joiners) {
+    if is_clock(c, last, joiners) {
         return true;
     }
     let word = c.word(next);
@@ -144,7 +142,7 @@ fn goes_on(c: &Ctx<'_>, date: DateSpec, joiners: &Joiners<'_>) -> bool {
         return of || numbers_the_unit(c, date, next, joiners);
     }
     match date {
-        _ if date_goes_on(c, date, next, joiners) => true,
+        _ if month_goes_on(c, date, next) => true,
         _ if date.is_day() => day_goes_on(c, next, joiners),
         DateSpec::Rel { grain: TimeGrain::Week, .. } => {
             joiners.is(word, joiners.weekday) || last_of_month(c, next, joiners)
@@ -153,29 +151,17 @@ fn goes_on(c: &Ctx<'_>, date: DateSpec, joiners: &Joiners<'_>) -> bool {
     }
 }
 
-/// Whether the words after a calendar date go on naming a longer one, of
-/// which the match is only the start: a day or a year after a month (`july
-/// 20`, `july 2027`), a year after a day (`july 20 2027`, `july 20, 2027`),
-/// a month after a weekday (`friday july 24`, `vrijdag 24 juli`). The
-/// longer date has a match of its own, which keeps the bound or stands
-/// down by the words after it (`through july 20 3pm`).
-fn date_goes_on(c: &Ctx<'_>, date: DateSpec, next: usize, joiners: &Joiners<'_>) -> bool {
-    let DateSpec::Cal { month, day, weekday, .. } = date else { return false };
-    let figure = |at: usize| at < c.lexed.len() && c.lexeme(at).kind == Kind::Numeral;
-    let is_month = |at: usize| at < c.lexed.len() && joiners.is(c.word(at), joiners.month);
-    let year = if c.is_punct(next, ',') { next + 1 } else { next };
-    if month > 0 && figure(year) && c.word(year).len() == YEAR_DIGITS && !glued_to_next(c, year) {
-        return true;
-    }
-    // The day of a month in figures, alone or with its ordinal ending
-    // (`july 20th`), not an hour (`july 5pm`).
-    let numbered = figure(next)
+/// Whether the number after a bare month is its day (`july 20`), so that
+/// the month is only the start of a longer date. The longer date has a
+/// match of its own, which keeps the bound or stands down by the words
+/// after it (`through july 20 3pm`). A number no month has for a day
+/// leaves the month its bound (`through july 45`).
+fn month_goes_on(c: &Ctx<'_>, date: DateSpec, next: usize) -> bool {
+    let DateSpec::Cal { month, day, .. } = date else { return false };
+    month > 0
+        && day == 0
+        && !glued_to_next(c, next)
         && c.word(next).parse::<u8>().is_ok_and(|n| (1..=MAX_DAY).contains(&n))
-        && (!glued_to_next(c, next) || ORDINAL_ENDINGS.contains(&c.word(next + 1)));
-    if month > 0 && day == 0 && weekday == 0 {
-        return numbered;
-    }
-    weekday > 0 && month == 0 && day == 0 && (is_month(next) || (numbered && is_month(next + 1)))
 }
 
 /// Whether the number at `next` names the unit after an article.
