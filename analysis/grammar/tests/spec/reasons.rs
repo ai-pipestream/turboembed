@@ -209,7 +209,7 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
             "'nulde' is refused: an ordinal counted from the start is 1 or more, as English 'zeroth' and Spanish '0º'",
         ),
 
-        // Dutch DateTime (570 / 605)
+        // Dutch DateTime (573 / 605)
         ("Dutch", "DateTimeModel.json", 66) => {
             Some("'rond 11 uur' carries Mod=approx in the grammar whereas upstream omits Mod")
         }
@@ -239,9 +239,6 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
         ("Dutch", "DateTimeModel.json", 162 | 675) => Some(
             "'niet later dan' carries Mod=until (inclusive upper bound) in the grammar whereas upstream uses Mod=before",
         ),
-        ("Dutch", "DateTimeModel.json", 168 | 172 | 193) => {
-            Some("span inconsistency: the article reads with a numbered unit ('het jaar 2008', 'de week 31')")
-        }
         ("Dutch", "DateTimeModel.json", 190) => Some(
             "span inconsistency: upstream includes 'in' in #190 ('in 2014 tot en met 2018') but excludes it in #191-#192",
         ),

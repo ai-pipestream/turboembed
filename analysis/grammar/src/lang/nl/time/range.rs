@@ -5,7 +5,7 @@
 
 use turbo_analysis_layers::{Modifier, Portion, TimeGrain};
 
-use crate::engine::{Build, Ctx, Grammar, Item, Rule, node, opt_word, word};
+use crate::engine::{Build, Ctx, Grammar, Item, Kind, Rule, node, opt_word, word};
 use crate::lang::en::time::clock::part_value;
 use crate::lang::en::time::date::unit_grain;
 use crate::lang::en::time::duration::{duration_of, length};
@@ -206,20 +206,34 @@ fn b_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_before(v, c)
 }
 
-/// `sinds de vorige week`: a relation before an article and a relative
-/// point takes the point as it does without the article. `voor` is left
-/// out: `voor de komende week` is "for the coming week".
+/// Whether the point at lexeme `at`, right after an article, is a
+/// relative period (`de vorige week`) or a unit named by its number
+/// (`de week 31`, `het jaar 2008`).
+fn article_point(c: &Ctx<'_>, at: usize) -> (bool, bool) {
+    let relative = super::DUTCH_TIMES.lexicon().lookup(c.word(at)).iter().any(|e| e.dim == RELW);
+    let numbered = matches!(c.word(at), "week" | "jaar") && at + 1 < c.end && c.lexeme(at + 1).kind == Kind::Numeral;
+    (relative, numbered)
+}
+
+/// `sinds de vorige week`, `tot de week 31`: a relation before an article
+/// and a relative or numbered point takes the point as it does without
+/// the article. `voor` takes only the numbered one: `voor de komende
+/// week` is "for the coming week".
 fn after_article(v: &[Value], c: &Ctx<'_>, build: Build) -> Option<Value> {
-    let relative = super::DUTCH_TIMES.lexicon().lookup(c.word(c.start + 2)).iter().any(|e| e.dim == RELW);
-    relative.then(|| build(v, c))?
+    let (relative, numbered) = article_point(c, c.start + 2);
+    (relative || numbered).then(|| build(v, c))?
+}
+
+fn before_numbered(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    article_point(c, c.start + 2).1.then(|| b_before(v, c))?
 }
 
 /// `de vorige week` as a bound of `.. tot ..`, `van .. tot ..` or
-/// `tussen .. en ..`: the article is taken only before a relative period,
-/// so `tussen de 5 en de 10` stays numbers.
+/// `tussen .. en ..`: the article is taken only before a relative or
+/// numbered period, so `tussen de 5 en de 10` stays numbers.
 fn article_bound(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let relative = super::DUTCH_TIMES.lexicon().lookup(c.word(c.start + 1)).iter().any(|e| e.dim == RELW);
-    relative.then(|| en::b_point(v, c))?
+    let (relative, numbered) = article_point(c, c.start + 1);
+    (relative || numbered).then(|| en::b_point(v, c))?
 }
 
 /// `tot de volgende week` as the query grammar reads it: the whole period,
@@ -377,6 +391,8 @@ pub(super) static RULES: &[Rule] = &[
     rr("range_in_future", RANGE, &[node(DUR), word("in"), word("de"), word("toekomst")], b_in_future),
     // Bounded and modified points.
     rr("moded_before", MODED, &[word("voor"), node(DPOINT)], b_before),
+    rr("moded_before_de", MODED, &[word("voor"), word("de"), node(DPOINT)], before_numbered),
+    rr("moded_before_het", MODED, &[word("voor"), word("het"), node(DPOINT)], before_numbered),
     rr("moded_by", MODED, &[word("tegen"), node(DPOINT)], en::b_before),
     rr("moded_until", MODED, &[word("tot"), node(DPOINT)], en::b_before),
     // A query reads this as `tot` before a period named from the
