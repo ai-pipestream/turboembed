@@ -710,7 +710,11 @@ where they choose a reading:
   monday to friday` is `monday to friday`: `from 3 to 5 days from today`
   and `desde 3 a 5 días después de hoy` are 2026-07-17 to the end of
   2026-07-19, and `from 3 to 5 days ago` is the window back. `from 3 days
-  from today` names one day and stays a lower bound.
+  from today` names one day and stays a lower bound. Before a window
+  that opens with `between` or `entre`, `from` and `desde` keep the
+  reading they have before any such range, a lower bound at its start:
+  `from between 3 and 5 days from today` is 2026-07-17 and later, as
+  `from between monday and friday` is Monday and later.
 - A counted move in hours, minutes or seconds follows the rule for one
   such move: from a day it counts from that day's 00:00, from today
   from now, from a clock from the clock, and `ago` / `hace` from now.

@@ -51,3 +51,28 @@ fn a_counted_move_after_from_is_the_window() {
         }
     }
 }
+
+/// Before a window that opens with `between` or `entre`, `from` and `desde`
+/// keep the reading they have before any such range (`from between monday
+/// and friday`): a lower bound at the start of the window, not the window.
+#[test]
+fn from_before_a_between_window_stays_a_lower_bound() {
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for (query, start) in [
+            ("from between monday and friday", "2026-07-13T00:00"),
+            ("from between 3 and 5 days from today", "2026-07-17T00:00"),
+            ("from between 3 and 5 days after today", "2026-07-17T00:00"),
+            ("from between 3 and 5 days before today", "2026-07-09T00:00"),
+            ("from between 3 and 5 days ago", "2026-07-09T00:00"),
+            ("from between 3 and 5 hours from tomorrow", "2026-07-15T03:00"),
+            ("desde entre el lunes y el viernes", "2026-07-13T00:00"),
+            ("desde entre 3 y 5 días después de hoy", "2026-07-17T00:00"),
+            ("desde entre 3 y 5 días a partir de hoy", "2026-07-17T00:00"),
+            ("desde entre 3 y 5 días antes de hoy", "2026-07-09T00:00"),
+        ] {
+            let want = (query.to_owned(), QueryComparisonOp::Gte, Some(at(start)), None, String::new());
+            assert_eq!(row(&analyzer, query), want, "{language} {query}");
+        }
+    }
+}
