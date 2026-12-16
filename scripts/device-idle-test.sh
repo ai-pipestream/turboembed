@@ -16,6 +16,7 @@ cat >"$tmp/bin/nvidia-smi" <<'SH'
 #!/usr/bin/env bash
 n=$(($(cat "$STUB_DIR/smi-calls" 2>/dev/null || echo 0) + 1))
 echo "$n" >"$STUB_DIR/smi-calls"
+echo "$*" >>"$STUB_DIR/smi-args"
 total=$(wc -l <"$SMI_READINGS")
 [ "$n" -gt "$total" ] && n=$total
 line=$(sed -n "${n}p" "$SMI_READINGS")
@@ -56,7 +57,7 @@ export DEVICE_IDLE_EVERY=0 DEVICE_IDLE_SAMPLES=3 DEVICE_IDLE_TRIES=8
 expect() {
   local name="$1" want="$2" got=0
   shift 2
-  rm -f "$tmp/smi-calls" "$tmp/sleeps" "$tmp/output"
+  rm -f "$tmp/smi-calls" "$tmp/smi-args" "$tmp/sleeps" "$tmp/output"
   echo 1000000000 >"$tmp/now"
   GITHUB_OUTPUT="$tmp/output" bash "$here/device-idle.sh" "$@" >"$tmp/log" 2>&1 || got=$?
   if [ "$got" != "$want" ]; then
@@ -75,6 +76,32 @@ expect_readings() {
     exit 1
   fi
 }
+# The whole log of the last run, so a refusal says only why, and no shell
+# error comes before it.
+expect_log() {
+  local name="$1" want="$2" got
+  got="$(cat "$tmp/log")"
+  if [ "$got" != "$want" ]; then
+    echo "$name: expected the log '$want', got:" >&2
+    echo "$got" >&2
+    exit 1
+  fi
+}
+# The number of times the last run asked nvidia-smi, and that every ask
+# was for GPU 0's utilization and memory.
+expect_smi_calls() {
+  local name="$1" want="$2" got
+  got="$(cat "$tmp/smi-calls" 2>/dev/null || echo 0)"
+  if [ "$got" != "$want" ]; then
+    echo "$name: expected $want nvidia-smi calls, got $got" >&2
+    exit 1
+  fi
+  if [ "$want" != 0 ] && grep -vFxq -- '--id=0 --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits' "$tmp/smi-args"; then
+    echo "$name: nvidia-smi was asked something else:" >&2
+    cat "$tmp/smi-args" >&2
+    exit 1
+  fi
+}
 expect_output() {
   local name="$1" want="$2" got
   got="$(cat "$tmp/output" 2>/dev/null || true)"
@@ -88,6 +115,7 @@ expect_output() {
 printf '%s\n' '97, 9000, 16376' '40, 9000, 16376' '0, 300, 16376' >"$tmp/readings"
 expect 'cuda: idle after two busy readings' 0 cuda
 expect_readings 'cuda: three idle readings in a row end the wait' 5
+expect_smi_calls 'cuda: each reading asks GPU 0 once' 5
 expect_output 'cuda: an idle device writes no outcome' ''
 
 printf '%s\n' '0, 300, 16376' '3, 300, 16376' '55, 300, 16376' '0, 300, 16376' >"$tmp/readings"
@@ -122,6 +150,43 @@ DEVICE_IDLE_MAX_MEM_PCT='' expect 'cuda: an empty cap is the default' 0 cuda --o
 printf '%s\n' '0, 6715, 16376' >"$tmp/readings"
 DEVICE_IDLE_MAX_MEM_PCT='' expect 'cuda: an empty cap is the default, not no cap' 75 cuda --once
 DEVICE_IDLE_MAX_MEM_PCT=lots expect 'cuda: a cap that is not a number' 2 cuda --once
+
+# The busy cap is the caller's as well, from its own repository variable:
+# a host whose device always runs a steady service (an inference server
+# that kept a B70 over 10 percent busy for every reading of whole nights)
+# raises it above that load, and a reading over the raised cap is still
+# another job.
+printf '%s\n' '45, 300, 16376' >"$tmp/readings"
+expect 'cuda: a steady service is busy under the default busy cap' 75 cuda --once
+DEVICE_IDLE_MAX_UTIL=60 expect 'cuda: a busy cap above the steady load' 0 cuda --once
+DEVICE_IDLE_MAX_UTIL='' expect 'cuda: an empty busy cap is the default' 75 cuda --once
+printf '%s\n' '61, 300, 16376' >"$tmp/readings"
+DEVICE_IDLE_MAX_UTIL=60 expect 'cuda: over the raised busy cap' 75 cuda --once
+# A busy cap that is not a number would make every reading busy and wait
+# out the whole two hours: refused before the first reading.
+printf '%s\n' '60, 300, 16376' >"$tmp/readings"
+DEVICE_IDLE_MAX_UTIL=60 expect 'cuda: a reading at the raised busy cap' 0 cuda --once
+DEVICE_IDLE_MAX_UTIL=060 expect 'cuda: a busy cap with a leading zero is decimal' 0 cuda --once
+DEVICE_IDLE_MAX_UTIL=59 expect 'cuda: a reading one over the raised busy cap' 75 cuda --once
+DEVICE_IDLE_MAX_UTIL=lots expect 'cuda: a busy cap that is not a number' 2 cuda --once
+DEVICE_IDLE_MAX_UTIL=60% expect 'cuda: a busy cap with a percent sign' 2 cuda
+expect_readings 'cuda: a refused busy cap takes no reading' 0
+expect_smi_calls 'cuda: a refused busy cap asks the device nothing' 0
+# A cap is a percent: 100 is the most there is, and anything over it would
+# take a fully busy device for an idle one. A value too long for the
+# shell's numbers is refused by name too, not compared into a busy reading.
+printf '%s\n' '100, 16376, 16376' >"$tmp/readings"
+DEVICE_IDLE_MAX_UTIL=100 DEVICE_IDLE_MAX_MEM_PCT=100 expect 'cuda: caps of 100 are allowed' 0 cuda --once
+printf '%s\n' '100, 300, 16376' >"$tmp/readings"
+for cap in 101 600 999 000000000000000000000101 123456789012345678901234; do
+  DEVICE_IDLE_MAX_UTIL=$cap expect "cuda: a busy cap of $cap" 2 cuda
+  expect_smi_calls "cuda: a busy cap of $cap asks the device nothing" 0
+  expect_log "cuda: a busy cap of $cap is refused by name" "device-idle: DEVICE_IDLE_MAX_UTIL is not a whole percent from 0 to 100: $cap"
+  DEVICE_IDLE_MAX_MEM_PCT=$cap expect "cuda: a memory cap of $cap" 2 cuda --once
+  expect_log "cuda: a memory cap of $cap is refused by name" "device-idle: DEVICE_IDLE_MAX_MEM_PCT is not a whole percent from 0 to 100: $cap"
+  DEVICE_IDLE_MAX_UTIL=$cap expect "levelzero: a busy cap of $cap" 2 levelzero --once
+done
+DEVICE_IDLE_MAX_UTIL=000000000000000000000060 expect 'cuda: a long zero-padded busy cap is its value' 75 cuda --once
 
 printf '%s\n' '80, 9000, 16376' >"$tmp/readings"
 expect 'cuda: busy for the whole wait' 75 cuda
@@ -167,6 +232,17 @@ expect_readings 'levelzero: three idle readings in a row end the wait' 5
 printf '%s\n' '0 0' >"$tmp/steps"
 expect 'levelzero: busy for the whole wait' 75 levelzero
 expect_output 'levelzero: a wait that ran out says so' 'outcome=busy'
+
+# The Intel lane's steady service: the render GT 45 percent busy, read as
+# another job under the default busy cap and as idle under a raised one,
+# where a burst over the raised cap still starts the count again.
+printf '%s\n' '550 1000' >"$tmp/steps"
+expect 'levelzero: a steady service is busy under the default busy cap' 75 levelzero --once
+grep -Fq 'reading 1: 45% busy' "$tmp/log"
+DEVICE_IDLE_MAX_UTIL=60 expect 'levelzero: a busy cap above the steady load' 0 levelzero --once
+printf '%s\n' '550 1000' '100 1000' '550 1000' >"$tmp/steps"
+DEVICE_IDLE_MAX_UTIL=60 expect 'levelzero: a burst over the raised busy cap' 0 levelzero
+expect_readings 'levelzero: a burst over the raised busy cap starts the count again' 5
 
 # The i915 driver keeps its counter elsewhere.
 rm -rf "$sys/card0/device/tile0"

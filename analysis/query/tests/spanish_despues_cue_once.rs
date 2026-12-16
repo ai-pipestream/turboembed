@@ -1,8 +1,7 @@
-//! A `después` belongs to one Spanish mention: the move it makes with
-//! the point after it (`3 horas después de hoy`, `más de 3 días después
-//! de hace 2 días`), or the bound at a point the length does not move
-//! (`después de las 5`). No two filters share a word. Both default
-//! profiles read them the same way.
+//! A `después` that ends one Spanish mention (`3 horas después`, `más de
+//! 3 días después`) belongs to it, and the point after it (`de hoy`, `de
+//! las 5`, `de hace 2 días`) is read without it, so no two filters share
+//! a word. Both default profiles read them the same way.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -62,22 +61,22 @@ fn check(want: &[(&str, &[Want<'_>])]) {
 
 #[test]
 fn the_point_after_a_mention_ending_in_despues_is_read_on_its_own() {
-    use QueryComparisonOp::{Gt, Gte, Range};
-    // A move in hours from today is one mention from now, and a day
-    // already moved (`hace 2 días`) is moved again, so `después` there
-    // cues nothing after it. Days from a clock with no date name no day,
-    // so the length and the bound read apart.
-    let from_today = |surface| (surface, surface, Range, Some("2026-07-14T03:00"), Some("2026-07-14T04:00"));
-    let length = |surface, value| (surface, value, Gt, None, None);
-    let after_5 = |surface| (surface, surface, Gt, Some("1970-01-01T05:00"), None);
-    let moved = |surface| (surface, surface, Gte, Some("2026-07-16T00:00"), None);
+    use QueryComparisonOp::{Gte, Range};
+    const LAS_5: Want<'static> = ("5", "5", Range, Some("1970-01-01T05:00"), Some("1970-01-01T06:00"));
+    // A length of hours after a day is one moved point: the despues is part
+    // of it, not the cue of a second mention.
+    let moved = |surface| (surface, surface, Range, Some("2026-07-14T03:00"), Some("2026-07-14T04:00"));
+    // Days after a clock name no day to move from, so `más de 3 días
+    // después` counts from today and the hour is read on its own.
+    let more_than_3_days = |surface, value| (surface, value, Gte, Some("2026-07-18T00:00"), None);
+    let hace_2 = "más de 3 días después de hace 2 días";
     check(&[
-        ("3 horas después de hoy", &[from_today("3 horas después de hoy")]),
-        ("3 horas despues de hoy", &[from_today("3 horas despues de hoy")]),
-        ("3 horas después\nde hoy", &[from_today("3 horas después\nde hoy")]),
-        ("más de 3 días después de las 5", &[length("más de 3 días", "3 días"), after_5("después de las 5")]),
-        ("mas de 3 dias despues de las 5", &[length("mas de 3 dias", "3 dias"), after_5("despues de las 5")]),
-        ("más de 3 días después de hace 2 días", &[moved("más de 3 días después de hace 2 días")]),
+        ("3 horas después de hoy", &[moved("3 horas después de hoy")]),
+        ("3 horas despues de hoy", &[moved("3 horas despues de hoy")]),
+        ("3 horas después\nde hoy", &[moved("3 horas después\nde hoy")]),
+        ("más de 3 días después de las 5", &[more_than_3_days("más de 3 días después", "3 días"), LAS_5]),
+        ("mas de 3 dias despues de las 5", &[more_than_3_days("mas de 3 dias despues", "3 dias"), LAS_5]),
+        (hace_2, &[(hace_2, hace_2, Gte, Some("2026-07-16T00:00"), None)]),
     ]);
 }
 

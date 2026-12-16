@@ -91,46 +91,23 @@ pub(in crate::lang) fn b_within_unit_dur(v: &[Value], c: &Ctx<'_>) -> Option<Val
     emit(c, TimeValue::range(Range::Within { length: d }))
 }
 
-/// `2 weeks starting May 20th`, `for 3 days from today`, and `for 2
-/// hours starting tomorrow`, which runs from tomorrow's 00:00.
-pub(in crate::lang) fn b_for(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let length = duration_of(c, &v[0])?;
-    let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
-    if !modifier.is_none() || !point.shift.is_zero() {
-        return None;
+/// `point` moved by `d`, or `None` when the move has no start. A day,
+/// one already moved by whole days (`2 days ago`) included, moves from its
+/// 00:00 when `d` counts hours, minutes or seconds (`length_start`); a
+/// clock or `now` moves from itself. A clock with no date moves only by
+/// clock units: `3 days after 5pm` names no day.
+pub(super) fn moved_point(point: Point, d: &Duration) -> Option<Point> {
+    if super::moved_day::moves_from_now(point, d) {
+        if d.millis() % 1000 != 0 {
+            return None;
+        }
+        return Some(Point { shift: *d, ..Point::time(TimeOfDay::Now) });
     }
-    emit(c, TimeValue::range(Range::For { start: length_start(point, &length)?, length }))
-}
-
-/// Where a length from `point` starts. A length in hours, minutes or
-/// seconds from a whole day runs from that day's 00:00, shown to the
-/// finest unit of the length; any other start is the point itself.
-fn length_start(point: Point, length: &Duration) -> Option<Point> {
-    if point.time != TimeOfDay::None || !point.date.is_day() || !length.parts().iter().any(|(unit, _)| unit.is_clock())
-    {
-        return Some(point);
-    }
-    Some(Point { time: TimeOfDay::Clock(Clock::new(0, 0, 0, length.shown(), Meridiem::Day)?), ..point })
-}
-
-/// Whether `point` is the deictic today alone: `today`, `hoy`, `vandaag`.
-fn is_today(point: Point) -> bool {
-    point == Point::date(DateSpec::Rel { grain: TimeGrain::Day, n: 0 })
-}
-
-/// `point` moved by `d`, or `None` when the move has no start. A move in
-/// hours, minutes or seconds from today counts from now (`3 hours from
-/// today` is `3 hours from now`). Any other day, one already moved by
-/// whole days (`2 days ago`) included, moves from its 00:00 when `d`
-/// counts hours, minutes or seconds (`length_start`); a clock or `now`
-/// moves from itself. A clock with no date moves only by clock units:
-/// `3 days after 5pm` names no day.
-pub(in crate::lang) fn moved_point(point: Point, d: &Duration) -> Option<Point> {
+    let point = super::moved_day::landed(point);
     let clock_length = d.parts().iter().any(|(unit, _)| unit.is_clock());
     let start = match point.time {
-        TimeOfDay::None if clock_length && is_today(point) => Point::time(TimeOfDay::Now),
         TimeOfDay::None if point.date.is_day() && point.shift.parts().iter().all(|(unit, _)| !unit.is_clock()) => {
-            length_start(point, d)?
+            super::for_length::length_start(point, d)?
         }
         TimeOfDay::None if point.date != DateSpec::None && point.shift.is_zero() && !clock_length => point,
         TimeOfDay::Clock(_) if point.date == DateSpec::None => {
@@ -142,7 +119,10 @@ pub(in crate::lang) fn moved_point(point: Point, d: &Duration) -> Option<Point> 
         TimeOfDay::Clock(_) | TimeOfDay::Now => point,
         TimeOfDay::None | TimeOfDay::Part(_) => return None,
     };
-    Some(Point { shift: point.shift.then(d)?, ..start })
+    // A move from a point not yet moved keeps its written units, zero
+    // ones too: `0 days before christmas` still says which way it moves.
+    let shift = if point.shift.is_zero() { *d } else { point.shift.then(d)? };
+    Some(Point { shift, ..start })
 }
 
 // Modifiers.
@@ -168,16 +148,6 @@ pub(in crate::lang) fn b_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 pub(in crate::lang) fn b_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::After)
-}
-
-/// The lexeme after the cue word at `at`, past a hyphen when one follows
-/// it. The rule's item takes only a hyphen glued to the cue word; the word
-/// after the hyphen must be glued to it too, so `later- than` is no cue.
-fn past_cue_hyphen(c: &Ctx<'_>, at: usize) -> Option<usize> {
-    if !c.is_punct(at + 1, '-') {
-        return Some(at + 1);
-    }
-    c.lexeme(at + 2).glued.then_some(at + 2)
 }
 
 /// `no later than 3pm`, `no-later-than 3pm`, `no later-than 3pm`.
@@ -215,6 +185,21 @@ pub(in crate::lang) fn b_since(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 pub(in crate::lang) fn b_until(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::Until)
+}
+
+/// The query builder for `until`, `till`, `hasta` and `tot`: a whole period
+/// named from the reference (`until next week`, `hasta mañana`) is taken in
+/// up to its end, as a range ending there is. Any other point stays a bound
+/// at its start (`until july 20`, `until the start of next week`), as the
+/// document grammar reads every one of them.
+pub(in crate::lang) fn b_until_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let TimeValue::Point { point, modifier, clip } = tval(c, v.last()?)? else { return None };
+    let period = matches!(point.date, DateSpec::Rel { .. } | DateSpec::Fortnight { .. })
+        && point.time == TimeOfDay::None
+        && point.shift.is_zero()
+        && modifier.portion == Portion::Whole
+        && !clip;
+    relate(c, v.last()?, if period { Relation::Until } else { Relation::Before })
 }
 
 fn is_possessive_mark(c: char) -> bool {
@@ -480,7 +465,7 @@ fn is_part_word(word: &str) -> bool {
 
 /// Whether a part of the day starts right after the match (`morning`,
 /// `at night`, `in the evening`, `early morning`, `late in the afternoon`).
-pub(in crate::lang) fn part_of_day_follows(c: &Ctx<'_>) -> bool {
+pub(super) fn part_of_day_follows(c: &Ctx<'_>) -> bool {
     let Some(mut i) = c.after() else { return false };
     if matches!(c.word(i), "early" | "late" | "later") {
         i += 1;
@@ -529,62 +514,4 @@ pub(in crate::lang) fn b_late(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 pub(in crate::lang) fn b_eoy(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let point = Point::date(DateSpec::Rel { grain: TimeGrain::Year, n: 0 });
     emit(c, TimeValue::Point { point, modifier: Modifier::portion(Portion::End), clip: false })
-}
-
-fn day_move(c: &Ctx<'_>, v: &[Value]) -> Option<(Point, Duration)> {
-    let d = duration_of(c, &v[0])?.exact()?;
-    let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
-    if !modifier.is_none() || !point.shift.is_zero() || !point.date.is_day() || point.time != TimeOfDay::None {
-        return None;
-    }
-    Some((point, d))
-}
-
-pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    past_cue_hyphen(c, c.start)?;
-    let (point, shift) = day_move(c, v)?;
-    let point = moved_point(point, &shift)?;
-    emit(c, TimeValue::Point { point, modifier: Modifier::relation(Relation::Since), clip: false })
-}
-
-/// `more than 2 weeks before today`: before the shifted day; `less than
-/// 3 days after tomorrow`: the days between. The point is a day, a day
-/// already moved (`2 days ago`) or a clock, and moves as `moved_point`
-/// moves it: `more than 3 hours after tomorrow` is after 03:00 tomorrow,
-/// `less than 3 hours after tomorrow` is tomorrow from 00:00 to 03:00,
-/// and `more than 3 hours after 5pm` is after 20:00. From today the
-/// moved side is now moved and the named side keeps today's 00:00: `more
-/// than 3 hours after today` is after now plus 3 hours, `less than 3
-/// hours after today` runs from today's 00:00 to now plus 3 hours.
-pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Value> {
-    let d = duration_of(c, &v[0])?.exact()?;
-    let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
-    if !modifier.is_none() || (point.time == TimeOfDay::None && !point.date.is_day()) {
-        return None;
-    }
-    let moved = moved_point(point, &if after { d } else { d.negated() })?;
-    if more {
-        let relation = if after { Relation::After } else { Relation::Before };
-        return emit(c, TimeValue::Point { point: moved, modifier: Modifier::relation(relation), clip: false });
-    }
-    if !after {
-        return None;
-    }
-    if moved.time == TimeOfDay::Now && is_today(point) {
-        let window = Range::Between { start: point, start_edge: Edge::Start, end: moved, end_edge: Edge::Start };
-        return emit(c, TimeValue::range(window));
-    }
-    emit(c, TimeValue::range(Range::For { start: length_start(point, &d)?, length: d }))
-}
-
-pub(in crate::lang) fn b_more_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    shifted(c, v, true, false)
-}
-
-pub(in crate::lang) fn b_more_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    shifted(c, v, true, true)
-}
-
-pub(in crate::lang) fn b_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    shifted(c, v, false, true)
 }

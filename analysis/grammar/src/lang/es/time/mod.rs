@@ -1,15 +1,9 @@
-//! Spanish dates, times, durations, ranges and sets, built on the Spanish
-//! number rules: `3 de enero del 2019`, `mañana a las 8:00 a.m.`, `de las
-//! 5 a las 6 de la tarde`, `los próximos tres días`, `cada lunes a las 4
-//! p.m.`, `a finales de 2000`.
-//!
-//! The categories, the values and most builders are those of the English
-//! time grammar ([`crate::lang::en::time`]): only the words and their
-//! order are Spanish. docs/grammar.md lists what the rules read.
+//! Spanish dates, times, durations, ranges and sets use the Spanish number rules
+//! and share categories, values and most builders with [`crate::lang::en::time`].
+//! See docs/grammar.md for examples.
 
 mod clock;
 mod compose;
-mod counting;
 mod date;
 mod duration;
 mod lexicon;
@@ -18,12 +12,13 @@ mod set;
 
 use std::sync::OnceLock;
 
+use lexicon::COUNTED_HOURS;
+
 use crate::engine::{Ctx, Dim, Grammar, Item, Kind, Lexicon, Node, NumeralStyle, Output, Rule, WordForms};
 
 pub(crate) use crate::lang::en::time::{ABBR, AMBIG, PLURAL, SHORT, TONIGHT};
 
 use super::{DIMS as NUMBER_DIMS, NUMERAL, SPANISH};
-use counting::{counted_after, counted_clock, counted_number, counts_hours, number_at, same_line_half_past, time_word};
 
 // Word classes.
 pub(crate) const MONTH: Dim = Dim(NUMBER_DIMS);
@@ -74,12 +69,13 @@ pub(crate) const MODED: Dim = Dim(NUMBER_DIMS + 38);
 pub(crate) const SEP: Dim = Dim(NUMBER_DIMS + 39);
 /// The kind of a year: `fiscal`, `escolar`, `calendario`.
 pub(crate) const KIND: Dim = Dim(NUMBER_DIMS + 40);
-/// A `DPOINT` or `TPOINT` that may take an article: a bound after `de`,
-/// `entre` or a connector, as in `entre el 1 de diciembre y el 4 de
-/// febrero`.
+/// Date and clock bounds with optional articles, as in `entre el 1 de diciembre y el 4 de febrero`.
 pub(crate) const ADPOINT: Dim = Dim(NUMBER_DIMS + 41);
 pub(crate) const ATPOINT: Dim = Dim(NUMBER_DIMS + 42);
-const DIMS: u16 = NUMBER_DIMS + 43;
+/// Only `la` and `las` introduce an hour written as a bare number.
+const HOUR_ART: Dim = Dim(NUMBER_DIMS + 43);
+pub(crate) const SHIFT_LENGTH: Dim = Dim(NUMBER_DIMS + 44);
+const DIMS: u16 = NUMBER_DIMS + 45;
 
 /// The dims whose values are times.
 const TIME_OUTPUT: [Dim; 17] =
@@ -127,6 +123,13 @@ impl Grammar for SpanishTimes {
                 clock::RULES,
                 date::RULES,
                 compose::RULES,
+                compose::HEADS,
+                compose::HACE,
+                compose::EN,
+                compose::HACE_STRICT,
+                compose::EN_STRICT,
+                compose::HACE_NEGATED,
+                compose::EN_NEGATED,
                 duration::RULES,
                 set::RULES,
                 before,
@@ -162,6 +165,14 @@ impl Grammar for SpanishTimes {
 
     fn time_zone_context(&self, dim: Dim) -> bool {
         dim == LRANGE
+    }
+
+    fn reserve_time(&self, parser: &crate::engine::Parser, id: u32, ctx: &Ctx<'_>) -> Option<u32> {
+        date::reservation(parser, id, ctx, self.query).or_else(|| range::partir_range_reservation(parser, id, ctx))
+    }
+
+    fn split_time(&self, parser: &crate::engine::Parser, id: u32, end: u32) -> Option<[crate::engine::Mention; 2]> {
+        if self.query { date::split_range(parser, id, end) } else { None }
     }
 
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
@@ -238,7 +249,6 @@ fn ends_in_bare_hour(ctx: &Ctx<'_>) -> bool {
 fn por_favor(ctx: &Ctx<'_>, noun: usize) -> bool {
     noun + 1 < ctx.lexed.len() && ctx.word(noun) == "por" && ctx.word(noun + 1) == "favor"
 }
-
 /// Whether a percent starts at `at`: `%`, `por ciento` or `por cien`.
 pub(super) fn percent_at(ctx: &Ctx<'_>, at: usize) -> bool {
     at < ctx.lexed.len()
@@ -313,24 +323,6 @@ fn rule_name(rules: &[Rule], node: &Node) -> &'static str {
 /// but `el mar` is the sea.
 const CUES: &[&str] = &["desde", "hasta", "este", "proximo", "cada"];
 
-/// Words after `a las 14 horas` that make the hours a count: from an event
-/// (`de nacer`, `del ingreso`, `tras la dosis`), per day (`diarias`) or in
-/// a row (`seguidas`).
-const COUNTED_HOURS: &[&str] = &[
-    "de",
-    "del",
-    "tras",
-    "desde",
-    "anterior",
-    "anteriores",
-    "posterior",
-    "posteriores",
-    "contadas",
-    "transcurridas",
-    "diarias",
-    "seguidas",
-];
-
 /// A relative adjective takes its anchor from the following event in
 /// `anteriores a la cirugía` and `siguientes al parto`.
 fn event_follows(ctx: &Ctx<'_>, adjective: usize) -> bool {
@@ -345,6 +337,107 @@ fn event_follows(ctx: &Ctx<'_>, adjective: usize) -> bool {
     event < ctx.lexed.len() && ctx.lexeme(event).kind != Kind::Punct
 }
 
+/// Whether the words after the clock `a las 14 horas` count its hours: a
+/// word of [`COUNTED_HOURS`], `antes de` or `luego de`, or `antes` at the
+/// end of a phrase or before `y` or `o` (`a las 6 horas antes.`, `antes y
+/// después`). `A las 10 horas luego iremos` keeps the clock.
+fn counts_hours(ctx: &Ctx<'_>) -> bool {
+    let Some(a) = ctx.after() else { return false };
+    let gap = &ctx.text[ctx.lexeme(a - 1).end as usize..ctx.lexeme(a).start as usize];
+    if !gap.chars().all(crate::time::comparison::horizontal_space) {
+        return false;
+    }
+    let next = (a + 1 < ctx.lexed.len()).then_some(a + 1);
+    let next_is = |words: &[&str]| next.is_some_and(|n| words.contains(&ctx.word(n)));
+    match ctx.word(a) {
+        "antes" => next.is_none_or(|n| ctx.lexeme(n).kind == Kind::Punct) || next_is(&["de", "del", "y", "o"]),
+        "siguiente" | "siguientes" => event_follows(ctx, a),
+        "luego" => next_is(&["de", "del"]),
+        w => COUNTED_HOURS.contains(&w),
+    }
+}
+
+/// Whether the clock `a las 14 horas` counts hours and no reading can take
+/// it in, so its rule need not build it (`empeoró a las 2 horas de nacer`,
+/// `tras la dosis`, `diarias`). `de`, `del` and `anterior` can lead on to
+/// a date or a day part (`del viernes`, `de la mañana`, `anterior lunes`),
+/// so a number or a word of the lexicon after them, past an article,
+/// keeps the clock; so does a reading before `a las` that can end in it
+/// (`de las 8 a las 20 horas diarias`). `keep` then drops the clock alone.
+pub(super) fn counted_clock(ctx: &Ctx<'_>) -> bool {
+    if !counts_hours(ctx) {
+        return false;
+    }
+    if leads_on(ctx) {
+        return false;
+    }
+    // The lexeme before `a las`, or the one before a comma or a stop there.
+    let before = ctx.start.checked_sub(3).and_then(|p| match ctx.lexeme(p).kind {
+        Kind::Punct => p.checked_sub(1),
+        _ => Some(p),
+    });
+    !before.is_some_and(|p| ends_reading(ctx, p))
+}
+
+/// Whether `de`, `del` or `anterior` after the match leads on to a date
+/// or a day part: see [`counted_clock`].
+fn leads_on(ctx: &Ctx<'_>) -> bool {
+    if !matches!(ctx.word(ctx.end), "de" | "del" | "anterior" | "anteriores") {
+        return false;
+    }
+    let mut i = ctx.end + 1;
+    if i < ctx.lexed.len() && matches!(ctx.word(i), "el" | "la" | "los" | "las") {
+        i += 1;
+    }
+    i == ctx.lexed.len() || time_word(ctx, i) && !counted_number(ctx, i)
+}
+
+/// `y media` on the same line as the hour unit at `unit`: `2h y media`,
+/// `2 h y media`. A line break leaves the hour to the rule that already
+/// read it.
+pub(super) fn same_line_half_past(ctx: &Ctx<'_>, unit: usize) -> bool {
+    unit + 2 < ctx.lexed.len()
+        && ctx.word(unit + 1) == "y"
+        && ctx.word(unit + 2) == "media"
+        && crate::time::comparison::horizontal_gaps(&Ctx { end: unit + 3, ..*ctx }, unit)
+}
+
+/// Whether the words after the hour unit at lexeme `unit` count its hours
+/// and lead on to no date: `las 9 horas de viaje`, not `las 9 horas del
+/// lunes`.
+pub(super) fn counted_after(ctx: &Ctx<'_>, unit: usize) -> bool {
+    let hours = Ctx { end: unit + 1, ..*ctx };
+    counts_hours(&hours) && !leads_on(&hours)
+}
+
+/// Whether lexeme `i` is a number said in words that starts no date: a
+/// day said in words is a date only with its month (`del dos de mayo`),
+/// so `de una cirugía` and `del segundo día` count hours. A number word
+/// that is also a time word other than a unit leads on (`del próximo
+/// lunes`).
+fn counted_number(ctx: &Ctx<'_>, i: usize) -> bool {
+    let lexicon = SPANISH_TIMES.lexicon();
+    let entries = lexicon.lookup(ctx.word(i));
+    if ctx.lexeme(i).kind != Kind::Word
+        || !entries.iter().any(|e| e.dim.0 < NUMBER_DIMS)
+        || entries.iter().any(|e| e.dim.0 >= NUMBER_DIMS && e.dim != UNIT)
+    {
+        return false;
+    }
+    let month_or_digits = |j: usize| {
+        j < ctx.lexed.len()
+            && (ctx.lexeme(j).kind == Kind::Numeral || lexicon.lookup(ctx.word(j)).iter().any(|e| e.dim == MONTH))
+    };
+    !(month_or_digits(i + 1)
+        || i + 1 < ctx.lexed.len() && matches!(ctx.word(i + 1), "de" | "del") && month_or_digits(i + 2))
+}
+
+/// Whether lexeme `i` is a number, a punctuation mark or a word of the
+/// lexicon.
+fn time_word(ctx: &Ctx<'_>, i: usize) -> bool {
+    ctx.lexeme(i).kind != Kind::Word || !SPANISH_TIMES.lexicon().lookup(ctx.word(i)).is_empty()
+}
+
 /// Whether a reading can end at lexeme `i`: see `time_word`, or a word
 /// that may end a rule or come before its `a` (`en punto`, `p.m.`,
 /// `anterior a`).
@@ -356,10 +449,7 @@ fn ends_reading(ctx: &Ctx<'_>, i: usize) -> bool {
             for (k, item) in rule.items.iter().enumerate() {
                 let Item::Word { text, .. } = item else { continue };
                 let rest = &rule.items[k + 1..];
-                let last = rest.iter().all(|item| match item {
-                    Item::Word { text, optional, .. } => *optional || !text.chars().any(char::is_alphanumeric),
-                    Item::Node { .. } => false,
-                });
+                let last = rest.iter().all(Item::may_trail);
                 if last || matches!(rest.first(), Some(Item::Word { text: "a", .. } | Item::Node { dim: TO, .. })) {
                     words.push(text.to_lowercase());
                 }
@@ -375,10 +465,6 @@ fn ends_reading(ctx: &Ctx<'_>, i: usize) -> bool {
 /// Determiners before which `mañana` is the morning, not tomorrow: `la
 /// mañana fue fría`.
 const MORNING_CUES: &[&str] = &["la", "una", "esta", "esa", "cada", "toda", "buena", "misma"];
-
-fn starts_ambiguous(ctx: &Ctx<'_>, dim: Dim) -> bool {
-    SPANISH_TIMES.lexicon().lookup(ctx.word(ctx.start)).iter().any(|e| e.dim == dim && e.flags & AMBIG != 0)
-}
 
 /// Whether a candidate stands as a mention in its context.
 fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
@@ -438,7 +524,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         // `el día 18`, `el 4.º`.
         "dom_ordinal" | "date_dom" => before == Some("el"),
         "monthd_month" | "wd" | "date_wd" => {
-            !starts_ambiguous(ctx, MONTH) && !starts_ambiguous(ctx, WEEKDAY)
+            !lexicon::starts_ambiguous(ctx, MONTH) && !lexicon::starts_ambiguous(ctx, WEEKDAY)
                 || before.is_some_and(|b| CUES.contains(&b))
         }
         "date_dayword" => !(ctx.word(ctx.start) == "mañana" && before.is_some_and(|b| MORNING_CUES.contains(&b))),
@@ -465,13 +551,6 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "range_art_next_n" => matches!(ctx.word(ctx.end - 1), "decadas" | "decenios"),
         "moded_ultimos" => before == Some("los"),
         "dt_clock_date" => !matches!(ctx.word(ctx.start), "de" | "del" | "a"),
-        // `más de 3 días después de las 5` counts from the clock after it,
-        // as `more than 3 days after 5pm` does, and not from today.
-        "dt_later" if matches!(ctx.word(ctx.start), "mas" | "menos") && after == Some("de") => {
-            !(ctx.end + 2 < ctx.lexed.len()
-                && matches!(ctx.word(ctx.end + 1), "la" | "las")
-                && number_at(ctx, ctx.end + 2))
-        }
         // `hoy a las dos personas` is the day, not 02:00. The bare hour
         // alone is already refused; these rules would still attach it.
         "dt_date_a_bare"
