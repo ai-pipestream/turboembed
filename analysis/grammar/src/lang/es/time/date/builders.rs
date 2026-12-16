@@ -452,3 +452,10 @@ pub(super) fn holy_week(c: &Ctx<'_>, year: YearRef) -> Option<Value> {
     let holiday = crate::time::spec::Holiday::Easter { days: -7 };
     emit_date(c, DateSpec::HolidayDays { holiday, days: 8, year })
 }
+
+/// A day of the Easter cycle, `days` from Easter Sunday: `jueves santo`
+/// is -3.
+pub(super) fn easter(c: &Ctx<'_>, days: i8) -> Option<Value> {
+    let holiday = crate::time::spec::Holiday::Easter { days };
+    emit_date(c, DateSpec::Holiday { holiday, year: YearRef::Any })
+}
