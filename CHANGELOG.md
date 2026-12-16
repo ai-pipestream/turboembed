@@ -876,7 +876,11 @@ In what a release holds:
   `turbo-kserve-demo` and `turbo-zoo-remote` build tonic with
   `tls-aws-lc` and tokio-rustls with `aws_lc_rs`, and `ureq` 3.6 selects
   the same provider. A build with TLS needs a C compiler, and NASM on
-  Windows x86_64 unless `AWS_LC_SYS_PREBUILT_NASM=1` is set (#4464).
+  Windows x86_64 unless `AWS_LC_SYS_PREBUILT_NASM=1` is set. The
+  aws-lc-rs defaults put the hybrid `X25519MLKEM768` key exchange first,
+  so a TLS 1.3 handshake offers it and its ClientHello is about 1.2 KB
+  larger; the cipher suites are unchanged. The gRPC listener installs
+  aws-lc-rs as the rustls process default when none is set (#4471).
 - `turbo-bundle import` writes tied weights once: an alias of a
   `pytorch_model.bin` (single or sharded) over the storage of another
   key, such as a masked-LM decoder tied to the word embeddings, is left
