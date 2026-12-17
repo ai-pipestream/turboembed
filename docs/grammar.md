@@ -509,9 +509,15 @@ where they choose a reading:
   comes after the unit (`cien euros y medio`, `three hundred dollars and
   a half`) or inside the number (`a hundred and a half dollars`,
   `honderd en een half euro`); after a million the half stays the
-  million's (`one million and a half dollars`). A numeral grouped in
-  threes is a whole count as its digits are: `1,200 dollars and a half`
-  and `1.200 euro en een half` are 1200.5.
+  million's (`one million and a half dollars`). A dash of any kind
+  after a hundred, an en or em dash too, or a run of dashes, goes on
+  into the count as `and` does (`three hundred - 5 dollars and a half`,
+  `hundred--5 dollars and a half`). A numeral grouped in threes, or with commas the Indian
+  way, is a whole count as its digits are where the profile reads its
+  mark as grouping: `1,200 dollars and a half` and `1.200 euro en een
+  half` are 1200.5. A zero says the same: `0,000 dollars and a half` is
+  0.5, while `0.000 dollars and a half` and `0,000 euros y medio` in the
+  Spanish grammar hold a decimal zero and are refused.
   The English, Spanish and Dutch grammars read a count of money and a
   half themselves (`5 dollars and a half`, `-3 dollars and a half`,
   `three dollars and a half`, `5 euros y medio`, `3 euro en een half`),

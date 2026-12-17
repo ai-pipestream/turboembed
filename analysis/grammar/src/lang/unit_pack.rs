@@ -6,12 +6,14 @@
 use turbo_unicode::category::{GeneralCategory, general_category};
 
 use crate::dec::Dec;
-use crate::engine::{Ctx, Dim, Entry, Kind, Lexicon};
+use crate::engine::{Ctx, Dim, Entry, Kind, Lexicon, NumeralStyle};
 use crate::unit::{
     CurrencyUnit, Generic, Information, Length, Per, Rate, Speed, Temperature, Unit, Volume, Weight,
     currency::{CODES, code},
 };
 use crate::value::{Quantity, Value};
+
+use super::whole_count::whole_count;
 
 /// The number of dims of each number grammar these unit grammars extend;
 /// each language module checks its own against it.
@@ -333,29 +335,6 @@ pub fn scale_power(units: &Lexicon, word: &str) -> Option<i64> {
     })
 }
 
-/// The whole count a numeral writes in digits, plain (`1200`) or grouped
-/// by one mark: in threes (`1,200`, `1.200`, `1 200` with any grouping
-/// space, `1,000,000`) or, with commas, the Indian way (`12,34,567`).
-/// `None` for any other numeral (`1.5`, `1,20`, `1,200.5`). The caller
-/// compares the count with what the grammar read, so a mark the profile
-/// reads another way (`1.200` as 1.2) does not pass.
-fn digit_count(raw: &str) -> Option<Dec> {
-    let mark = raw.chars().find(|c| !c.is_ascii_digit());
-    let groups: Vec<&str> = mark.map_or_else(|| vec![raw], |m| raw.split(m).collect());
-    let (last, lead) = groups.split_last()?;
-    let (first, middle) = lead.split_first().unwrap_or((last, &[]));
-    let threes = first.len() <= 3 && middle.iter().all(|g| g.len() == 3);
-    let indian = mark == Some(',') && first.len() <= 2 && middle.iter().all(|g| g.len() == 2);
-    let grouped = lead.is_empty() || last.len() == 3 && (threes || indian);
-    if !grouped || groups.iter().any(|g| g.is_empty() || !g.bytes().all(|b| b.is_ascii_digit())) {
-        return None;
-    }
-    groups
-        .iter()
-        .flat_map(|g| g.bytes())
-        .try_fold(Dec::ZERO, |n, b| n.checked_mul(Dec::from_i64(10))?.checked_add(Dec::from_i64(i64::from(b - b'0'))))
-}
-
 /// A whole amount of money in any currency, which half of its unit can
 /// follow: `5 dollars and a half`, `5 euros y medio`.
 pub(crate) fn whole_money(v: &Value) -> bool {
@@ -414,7 +393,13 @@ fn percent_at(ctx: &Ctx<'_>, a: usize, units: &Lexicon) -> bool {
 /// with a dash and a word or number after it, in one paragraph, is joined
 /// to that word (`a half-hour`, `a half - hour`, `medio-litro`). A
 /// negative amount takes the half away from zero.
-pub(crate) fn money_and_half(v: &[Value], ctx: &Ctx<'_>, link: &str, units: &Lexicon) -> Option<Value> {
+pub(crate) fn money_and_half(
+    v: &[Value],
+    ctx: &Ctx<'_>,
+    link: &str,
+    units: &Lexicon,
+    style: NumeralStyle,
+) -> Option<Value> {
     let major = v[0].quantity()?;
     let at = if ctx.word(ctx.end - 2) == link { ctx.end - 2 } else { ctx.end - 3 };
     let count = at.checked_sub(2).filter(|&c| c >= ctx.start)?;
@@ -423,8 +408,7 @@ pub(crate) fn money_and_half(v: &[Value], ctx: &Ctx<'_>, link: &str, units: &Lex
         ctx.lexeme(i).kind == Kind::Word && units.lookup(ctx.word(i)).iter().any(|e| NUMBER_WORDS.contains(&e.dim))
     };
     let scale = |i: usize| ctx.lexeme(i).kind == Kind::Word && scale_power(units, ctx.word(i)).is_some();
-    let digits = ctx.lexeme(count).kind == Kind::Numeral
-        && digit_count(ctx.raw(count)).is_some_and(|n| n == major.value().abs());
+    let digits = ctx.lexeme(count).kind == Kind::Numeral && whole_count(ctx.raw(count), major.value().abs(), style);
     let words = written(count);
     let lead = (ctx.start..count).all(|i| {
         ctx.lexeme(i).kind == Kind::Punct
@@ -433,12 +417,20 @@ pub(crate) fn money_and_half(v: &[Value], ctx: &Ctx<'_>, link: &str, units: &Lex
     });
     // A count that goes on before the match: a number right before it
     // (`ciento cinco`, `1 200` read apart), or one that a joining word or
-    // a hyphen continues, which is a hundred or a scale before digits
+    // a dash continues, which is a hundred or a scale before digits
     // (`three hundred and 5`) and any number word before words (`one
-    // hundred and five`, `treinta y cinco` cut in two). A numeral before
-    // a joining word is an amount of its own: `5 and 3 dollars`.
+    // hundred and five`, `treinta y cinco` cut in two). A dash is any
+    // dash or a run of them (`hundred \u{2013} 5`, `hundred--5`). A
+    // numeral before a joining word is an amount of its own: `5 and 3
+    // dollars`.
+    let dash = |i: usize| ctx.punct(i).is_some_and(|c| general_category(c) == GeneralCategory::Pd);
     let mid_number = ctx.before().is_some_and(|p| {
-        if ctx.word(p) == link || ctx.is_punct(p, '-') {
+        if ctx.word(p) == link || dash(p) {
+            // From the first dash of a run: `hundred--5`.
+            let mut p = p;
+            while p > 0 && dash(p) && dash(p - 1) {
+                p -= 1;
+            }
             p > 0 && (scale(p - 1) || words && num_word(p - 1))
         } else {
             num_word(p) || ctx.lexeme(p).kind == Kind::Numeral
@@ -486,7 +478,7 @@ pub(crate) fn money_and_half(v: &[Value], ctx: &Ctx<'_>, link: &str, units: &Lex
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     struct Two;
@@ -509,42 +501,26 @@ mod tests {
         assert_eq!(all.len(), 2 + 1 + 1 + 2 + CODES.len());
     }
 
-    #[test]
-    fn a_grouped_numeral_counts_its_digits_only_when_grouped_in_threes() {
-        let n = |v: i64| Some(Dec::from_i64(v));
-        assert_eq!(digit_count("1200"), n(1200));
-        assert_eq!(digit_count("1,200"), n(1200));
-        assert_eq!(digit_count("1.200"), n(1200));
-        assert_eq!(digit_count("1,000,000"), n(1_000_000));
-        // Any one grouping mark, a grouping space too, and Indian groups.
-        for raw in ["1 200", "1\u{a0}200", "1\u{202f}200", "1\u{2009}200"] {
-            assert_eq!(digit_count(raw), n(1200), "{raw:?}");
-        }
-        assert_eq!(digit_count("12,34,567"), n(1_234_567));
-        assert_eq!(digit_count("1,23,456"), n(123_456));
-        for raw in ["12.34.567", "1 20", "1 200,5", "123,45,678", "1\u{a0}200 000"] {
-            assert_eq!(digit_count(raw), None, "{raw:?}");
-        }
-        for raw in ["1,20", "1.5", "1,200.5", "1.200,5", "1234,567", ",200", "1,,200", "1,200,"] {
-            assert_eq!(digit_count(raw), None, "{raw}");
-        }
+    /// Each quantity `units` reads in `text`, as its surface and value.
+    pub(in crate::lang) fn read(units: &'static dyn crate::Grammar, text: &str) -> Vec<(String, f64)> {
+        let mut parser = crate::Parser::new(units);
+        parser.parse(text);
+        let mut got = Vec::new();
+        parser.select(text, crate::Output::Quantity, &mut got);
+        got.iter()
+            .filter_map(|m| {
+                Some((text[m.start as usize..m.end as usize].to_owned(), m.value.quantity()?.value().to_f64()))
+            })
+            .collect()
+    }
+
+    pub(in crate::lang) fn one(s: &str, v: f64) -> Vec<(String, f64)> {
+        vec![(s.to_owned(), v)]
     }
 
     #[test]
     fn money_and_half_reads_no_end_of_a_longer_count() {
-        use crate::{DUTCH_UNITS, ENGLISH_UNITS, Grammar, Output, Parser, SPANISH_UNITS};
-        let read = |units: &'static dyn Grammar, text: &str| {
-            let mut parser = Parser::new(units);
-            parser.parse(text);
-            let mut got = Vec::new();
-            parser.select(text, Output::Quantity, &mut got);
-            got.iter()
-                .filter_map(|m| {
-                    Some((text[m.start as usize..m.end as usize].to_owned(), m.value.quantity()?.value().to_f64()))
-                })
-                .collect::<Vec<_>>()
-        };
-        let one = |s: &str, v: f64| vec![(s.to_owned(), v)];
+        use crate::{DUTCH_UNITS, ENGLISH_UNITS, SPANISH_UNITS};
         // A hundred or a scale before a joining word goes on into the count.
         let text = "three hundred and 5 dollars and a half";
         assert_eq!(read(&ENGLISH_UNITS, text), one("three hundred and 5 dollars", 305.0));
@@ -553,6 +529,27 @@ mod tests {
         assert_eq!(read(&ENGLISH_UNITS, text), one("three hundred and 5 dollars", 305.0));
         assert_eq!(read(&SPANISH_UNITS, "mil y 5 euros y medio"), one("mil y 5 euros", 1005.0));
         assert_eq!(read(&DUTCH_UNITS, "honderd en 5 euro en een half"), one("honderd en 5 euro", 105.0));
+        // A dash of any kind after a hundred, or a run of them, goes on
+        // into the count too: no reading takes the half.
+        for text in [
+            "three hundred - 5 dollars and a half",
+            "three hundred \u{2013} 5 dollars and a half",
+            "three hundred \u{2014} 5 dollars and a half",
+            "hundred\u{2013}5 dollars and a half",
+            "three hundred -- 5 dollars and a half",
+            "hundred--5 dollars and a half",
+        ] {
+            let got = read(&ENGLISH_UNITS, text);
+            assert!(got.iter().all(|(_, v)| v.fract() == 0.0), "{text}: {got:?}");
+        }
+        for text in ["cien \u{2013} 5 euros y medio", "cien--5 euros y medio"] {
+            let got = read(&SPANISH_UNITS, text);
+            assert!(got.iter().all(|(_, v)| v.fract() == 0.0), "{text}: {got:?}");
+        }
+        for text in ["honderd \u{2013} 5 euro en een half", "honderd--5 euro en een half"] {
+            let got = read(&DUTCH_UNITS, text);
+            assert!(got.iter().all(|(_, v)| v.fract() == 0.0), "{text}: {got:?}");
+        }
         // A numeral before a joining word or a hyphen is an amount of its own.
         assert_eq!(read(&ENGLISH_UNITS, "5 and 3 dollars and a half"), one("3 dollars and a half", 3.5));
         assert_eq!(read(&ENGLISH_UNITS, "2 - 3 dollars and a half"), one("3 dollars and a half", 3.5));
