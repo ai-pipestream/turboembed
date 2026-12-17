@@ -529,3 +529,52 @@ fn a_head_binds_its_day_when_a_part_after_it_takes_no_date() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// A head declines a length of a day or more from a day that a part of
+/// the day goes on from, and the bare length does not take that day in
+/// its place either, so the head is never left behind: `less than 12 days
+/// starting tomorrow morning` reads as `less than 7 days starting tomorrow
+/// morning` does. A lower head still binds the whole phrase.
+#[test]
+fn a_long_length_from_a_part_does_not_leave_its_head_behind() {
+    use QueryComparisonOp::{Gte, Lt, Lte};
+    let morning = Some(local("2026-07-15T08:00"));
+    let mut failures = Vec::new();
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, want) in [
+            ("less than 12 days starting tomorrow morning", vec![("less than 12 days", Lt, None)]),
+            ("less than 2 weeks starting tomorrow morning", vec![("less than 2 weeks", Lt, None)]),
+            ("less than 100 days starting tomorrow morning", vec![("less than 100 days", Lt, None)]),
+            ("less than 7 days starting tomorrow morning", vec![("less than 7 days", Lt, None)]),
+            ("at most 12 days starting tomorrow morning", vec![("at most 12 days", Lte, None)]),
+            ("up to 12 days starting tomorrow morning", vec![("up to 12 days", Lte, None)]),
+            ("under 12 days starting tomorrow morning", vec![("under 12 days", Lt, None)]),
+            ("no more than 12 days starting tomorrow morning", vec![("no more than 12 days", Lte, None)]),
+            ("< 12 days starting tomorrow morning", vec![("< 12 days", Lt, None)]),
+            ("more than 12 days starting tomorrow morning", vec![]),
+        ] {
+            let mut want: Vec<Row> = want.into_iter().map(|(s, op, a)| (s.to_owned(), op, a, None)).collect();
+            let bound = if want.is_empty() {
+                (query.to_owned(), Gte, Some(local("2026-07-27T08:00")), None)
+            } else {
+                ("starting tomorrow morning".to_owned(), Gte, morning, None)
+            };
+            want.push(bound);
+            let want = (want, String::new());
+            let got = rows(&analyzer, query);
+            if got != want {
+                failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want {want:?}"));
+            }
+        }
+        let night = rows(&analyzer, "less than 3 days starting tomorrow night");
+        let want = vec![
+            ("less than 3 days".to_owned(), Lt, None, None),
+            ("starting tomorrow night".to_owned(), Gte, Some(local("2026-07-15T20:00")), None),
+        ];
+        if night != (want.clone(), String::new()) {
+            failures.push(format!("{language} night:\n   got {night:?}\n  want {want:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

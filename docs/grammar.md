@@ -464,7 +464,10 @@ where they choose a reading:
   morning` stays a length of two days and a time of day from 08:00. A
   length in minutes or seconds reports that grain. An upper head before
   the length (`less than 2 hours starting tomorrow morning`) stays on the
-  length, while a lower head is on or after the end of the span: `more
+  length, and so does one before a length of days or weeks, which the
+  bare span does not take from the head either (`less than 12 days
+  starting tomorrow morning` is `less than 12 days` and from 08:00
+  tomorrow on), while a lower head is on or after the end of the span: `more
   than 2 hours starting tomorrow morning` is 2026-07-15 10:00 on. A
   meal joins no day, a holiday or a longer period takes no part of the
   day, and no length starts from a part graded by `early` or `late`, so

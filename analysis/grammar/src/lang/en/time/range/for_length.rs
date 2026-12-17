@@ -45,6 +45,13 @@ fn for_range(v: &[Value], c: &Ctx<'_>, clock_only: bool) -> Option<Value> {
     if (start != point || point.time == TimeOfDay::Now) && (compared(c) || continues_a_length(c)) {
         return None;
     }
+    // A head declines a length from a day that a part of the day goes on
+    // from (`less than 12 days starting tomorrow morning`), so the bare
+    // span does not take that day either: it would leave the head behind
+    // and cut `tomorrow` from `tomorrow morning`.
+    if compared(c) && super::starting::cuts_a_part_of_day(v, c) {
+        return None;
+    }
     emit(c, TimeValue::range(Range::For { start, length }))
 }
 
