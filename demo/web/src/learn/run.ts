@@ -7,7 +7,7 @@
 import { fromBinary, type Message } from "@bufbuild/protobuf";
 import { ConnectError } from "@connectrpc/connect";
 import { el, elapsed } from "../dom.js";
-import { remember } from "../keep.js";
+import { recall, remember } from "../keep.js";
 import { cancelled, codeName, explain } from "../errors.js";
 import { callPanel } from "./call.js";
 import { commandOf, linesOf, path, settingsOf, type Context, type Recipe, type Settings } from "./contract.js";
@@ -110,14 +110,18 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
   const lineKeys: string[] = [];
   const empty = (): boolean => lineKeys.some((k) => !settings().all(k).length);
   let running: AbortController | null = null;
+  let revision = 0;
   const changed = (key: string, values: string[]): void => {
     chosen[key] = values;
     showCommand();
     if (call.open) showCall();
-    if (running) return;
+    // A recorded response or an already resolved call can still arrive
+    // after abort. Only the current inputs may update the result.
+    revision++;
+    running?.abort();
     // The answer shown was for other settings: it goes, and the status says so.
     answer.replaceChildren();
-    run.disabled = empty();
+    run.disabled = running !== null || empty();
     status.className = "turbo-status";
     status.textContent = empty() ? "Write at least one line to run." : "Changed. Press Run.";
   };
@@ -163,6 +167,7 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
   stop.addEventListener("click", () => running?.abort());
   run.addEventListener("click", async () => {
     if (running || run.disabled) return;
+    const submitted = revision;
     const mine = new AbortController();
     running = mine;
     open.add(mine);
@@ -171,11 +176,18 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
     stop.hidden = false;
     block.setAttribute("aria-busy", "true");
     const t0 = performance.now();
-    const tick = setInterval(() => (status.textContent = `Running, ${elapsed(performance.now() - t0)}`), 200);
+    const tick = setInterval(() => {
+      if (submitted === revision) status.textContent = `Running, ${elapsed(performance.now() - t0)}`;
+    }, 200);
     status.textContent = "Running";
     status.className = "turbo-status";
     try {
       const { request, reply } = await once(recipe, settings(), ctx, block.dataset.turboName ?? "");
+      if (submitted !== revision) return;
+      if (mine.signal.aborted) {
+        status.textContent = "Stopped.";
+        return;
+      }
       const ms = performance.now() - t0;
       const broken = drawn(() => recipe.draw(answer, reply, request, ctx));
       if (broken) {
@@ -186,6 +198,7 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
         status.textContent = ctx.source.kind === "live" ? tripLine(ms) : "A recorded answer: nothing was sent.";
       }
     } catch (e) {
+      if (submitted !== revision) return;
       if (cancelled(e) || mine.signal.aborted) {
         status.textContent = "Stopped.";
       } else {
@@ -213,10 +226,22 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
   const to = why.length || !home ? undefined : recipe.tab?.(settings(), context(never));
   if (to) {
     const link = el("a", { href: `${home}#${to.tab}`, title: `Opens the workbench's ${to.label} tab with what this block holds, in place of what the tab held.`, text: `Open in the ${to.label} tab` });
-    link.addEventListener("click", () => {
-      for (const [id, value] of Object.entries(recipe.tab?.(settings(), context(never)).fields ?? {})) remember(id, value);
+    const warning = el("span", { role: "alert" });
+    link.addEventListener("click", (event) => {
+      warning.textContent = "";
+      for (const [id, value] of Object.entries(recipe.tab?.(settings(), context(never)).fields ?? {})) {
+        remember(id, value);
+        // Storage can be blocked or full. Only leave if the tab can read
+        // the current text back, or it could open a previous document.
+        if (recall(id) !== value) {
+          event.preventDefault();
+          warning.className = "turbo-error";
+          warning.textContent = ` Your browser couldn't save this text. Copy it and paste it into the ${to.label} tab.`;
+          return;
+        }
+      }
     });
-    onward = el("p", { class: "turbo-open" }, link);
+    onward = el("p", { class: "turbo-open" }, link, warning);
   }
   const live = el("div", { class: "turbo-live" }, boxes, el("div", { class: "turbo-controls" }, picks, run, stop, status), off, answer, call, onward);
   block.querySelector(".turbo-live")?.remove();

@@ -7,7 +7,7 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::*;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use turbo_kserve::Serve;
 use turbo_kserve::proto::search::{CollectionEvent, WatchCollectionRequest};
@@ -75,6 +75,14 @@ async fn a_request_its_caller_never_finishes_is_cut_after_the_grace() {
     assert!(!clean, "the held call was cut");
     assert!(took >= grace, "the stop waited the grace: {took:?}");
     assert!(took < STOP_GRACE, "the stop ended soon after the grace: {took:?}");
-    drop(conn);
+    // The client must actually see the connection close. Returning from
+    // stop_within alone does not show that the handler stopped reading.
+    let mut reply = Vec::new();
+    let read = tokio::time::timeout(Duration::from_secs(2), conn.read_to_end(&mut reply))
+        .await
+        .expect("the server left an unfinished request open after the grace period");
+    if let Err(error) = read {
+        assert_eq!(error.kind(), std::io::ErrorKind::ConnectionReset);
+    }
     assert!(s.stop_within(turbo_kserve::STOP_GRACE).await);
 }

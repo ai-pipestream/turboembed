@@ -45,7 +45,7 @@ pub async fn run(settings: &Settings) -> Answer {
     let mut client = GrpcInferenceServiceClient::connect(server).await?;
     let answer = client.model_infer(request).await?.into_inner();
 
-    let (width, numbers) = numbers(&answer)?;
+    let (width, numbers) = numbers(&answer, texts.len())?;
     let vectors: Vec<&[f32]> = numbers.chunks(width).collect();
 
     let many = if vectors.len() == 1 { "vector" } else { "vectors" };
@@ -63,7 +63,7 @@ pub async fn run(settings: &Settings) -> Answer {
 /// numbers come as raw little-endian bytes, or as a list of floats.
 /// This program reads four-byte floats, `FP32`, and refuses another
 /// datatype where it would misread it.
-pub fn numbers(answer: &ModelInferResponse) -> Result<(usize, Vec<f32>), String> {
+pub fn numbers(answer: &ModelInferResponse, texts: usize) -> Result<(usize, Vec<f32>), String> {
     let [output] = answer.outputs.as_slice() else {
         return Err(if answer.outputs.is_empty() {
             "the answer holds no output".to_owned()
@@ -77,13 +77,18 @@ pub fn numbers(answer: &ModelInferResponse) -> Result<(usize, Vec<f32>), String>
     if output.datatype != "FP32" {
         return Err(format!("the answer's numbers are {}, and this program reads FP32", output.datatype));
     }
-    let [rows, width, ..] = output.shape.as_slice() else {
+    let [rows, width] = output.shape.as_slice() else {
         return Err("the output is not a matrix".to_owned());
     };
-    let (rows, width) = (*rows as usize, *width as usize);
+    let rows = usize::try_from(*rows).map_err(|_| "invalid vector count")?;
+    let width = usize::try_from(*width).map_err(|_| "invalid vector width")?;
+    if rows == 0 || rows != texts {
+        return Err(format!("expected one vector per text, received {rows} vectors for {texts} texts"));
+    }
     if width == 0 {
         return Err("the answer's vectors have no width".to_owned());
     }
+    let count = rows.checked_mul(width).ok_or("the output matrix is too large")?;
     let numbers = match answer.raw_output_contents.first() {
         Some(raw) if !raw.is_empty() => {
             let (whole, rest) = raw.as_chunks::<4>();
@@ -95,7 +100,7 @@ pub fn numbers(answer: &ModelInferResponse) -> Result<(usize, Vec<f32>), String>
         }
         _ => output.contents.as_ref().map(|contents| contents.fp32_contents.clone()).unwrap_or_default(),
     };
-    if numbers.len() != rows.saturating_mul(width) {
+    if numbers.len() != count {
         return Err(format!("the answer holds {} numbers for {rows} vectors of {width}", numbers.len()));
     }
     Ok((width, numbers))

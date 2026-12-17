@@ -526,3 +526,71 @@ test("Your first call says what its block shows, on the model the lesson names",
     await stack.close();
   }
 });
+
+test("editing text, resetting it or switching models cancels an outdated result", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await open(browser, 1280, 900, []);
+    await page.goto(`${BASE}${LESSON}`);
+    const block = page.locator("figure.turbo-block[data-turbo-live=on]");
+    const run = block.locator("button.turbo-run");
+    const box = block.locator("textarea");
+    for (const edit of [
+      () => box.fill("My own sentence."),
+      () => block.locator("button.turbo-reset").click(),
+      () => block.locator("select").selectOption({ index: 1 }),
+    ]) {
+      const path = "**/inference.GRPCInferenceService/ModelInfer";
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const waiting = page.waitForRequest(path);
+      await page.route(path, async (route) => {
+        await gate;
+        await route.continue().catch(() => {});
+      }, { times: 1 });
+      await run.click();
+      await waiting;
+      try {
+        await edit();
+      } finally {
+        release();
+      }
+      await block.locator("button.turbo-stop").waitFor({ state: "hidden" });
+      assert.equal(await block.locator(".turbo-answer").textContent(), "");
+      assert.equal(await block.locator(".turbo-status").textContent(), "Changed. Press Run.");
+      assert.equal(await run.isEnabled(), true);
+    }
+    await run.click();
+    await block.locator("table.turbo-matrix").waitFor();
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a failed save keeps the reader on the lesson with their edits", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await open(browser, 1280, 900, []);
+    await page.goto(`${BASE}${LESSON}`);
+    const block = page.locator("figure.turbo-block[data-turbo-live=on]");
+    const box = block.locator("textarea");
+    const edited = "A new sentence.";
+    await box.fill(edited);
+    await page.evaluate(() => {
+      const key = "turbo-demo.input.embed-texts";
+      localStorage.setItem(key, "Previous document");
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (name, value) {
+        if (name === key) throw new DOMException("Storage full", "QuotaExceededError");
+        write.call(this, name, value);
+      };
+    });
+    await block.locator("p.turbo-open a").click();
+    assert.equal(new URL(page.url()).pathname, LESSON);
+    assert.equal(await box.inputValue(), edited);
+    assert.match(await block.locator("p.turbo-open [role=alert]").innerText(), /paste it into the Embed tab/);
+    assert.equal(await page.evaluate(() => localStorage.getItem("turbo-demo.input.embed-texts")), "Previous document");
+  } finally {
+    await browser.close();
+  }
+});

@@ -112,19 +112,19 @@ fn embed_reads_four_byte_floats_and_refuses_another_datatype() {
         raw_output_contents: vec![raw.clone().into()],
         ..Default::default()
     };
-    assert_eq!(embed::numbers(&answer("FP32")), Ok((2, vectors.to_vec())));
+    assert_eq!(embed::numbers(&answer("FP32"), 2), Ok((2, vectors.to_vec())));
     // The same numbers as a list of floats.
     let listed = InferOutputTensor {
         contents: Some(InferTensorContents { fp32_contents: vectors.to_vec(), ..Default::default() }),
         ..output("FP32")
     };
     let answer_listed = ModelInferResponse { outputs: vec![listed], ..Default::default() };
-    assert_eq!(embed::numbers(&answer_listed), Ok((2, vectors.to_vec())));
+    assert_eq!(embed::numbers(&answer_listed, 2), Ok((2, vectors.to_vec())));
     for other in ["FP16", "BF16", "INT8", ""] {
-        let said = embed::numbers(&answer(other)).unwrap_err();
+        let said = embed::numbers(&answer(other), 2).unwrap_err();
         assert_eq!(said, format!("the answer's numbers are {other}, and this program reads FP32"));
     }
-    assert_eq!(embed::numbers(&ModelInferResponse::default()).unwrap_err(), "the answer holds no output");
+    assert_eq!(embed::numbers(&ModelInferResponse::default(), 2).unwrap_err(), "the answer holds no output");
 }
 
 /// A malformed answer is refused, not misread: the wrong output name,
@@ -143,19 +143,28 @@ fn embed_refuses_a_malformed_answer() {
         ..Default::default()
     };
     let floats = [1.0f32, 2.0, 3.0, -4.5, 5.0];
+    // The bytes fit a 2 x 2 matrix, but the shape or the input count disagrees.
+    for shape in [vec![2, 2, 3], vec![4], vec![0, 2], vec![-2, -2], vec![2, i64::MAX]] {
+        let malformed = InferOutputTensor { shape, ..output.clone() };
+        assert!(embed::numbers(&raw_answer(vec![malformed], raw_of(&floats[..4])), 2).is_err());
+    }
+    let matrix = raw_answer(vec![output.clone()], raw_of(&floats[..4]));
+    for texts in [1, 3] {
+        assert!(embed::numbers(&matrix, texts).unwrap_err().contains("one vector per text"));
+    }
     // The wrong output name, and two outputs.
     let named = InferOutputTensor { name: "logits".into(), ..output.clone() };
     assert_eq!(
-        embed::numbers(&raw_answer(vec![named], raw_of(&floats[..4]))).unwrap_err(),
+        embed::numbers(&raw_answer(vec![named], raw_of(&floats[..4])), 2).unwrap_err(),
         "the answer's output is `logits`, and this program reads `vectors`"
     );
     assert_eq!(
-        embed::numbers(&raw_answer(vec![output.clone(), output.clone()], raw_of(&floats[..4]))).unwrap_err(),
+        embed::numbers(&raw_answer(vec![output.clone(), output.clone()], raw_of(&floats[..4])), 2).unwrap_err(),
         "the answer holds 2 outputs, and this program reads one"
     );
     // Five numbers for a [2, 2] shape, raw and listed.
     assert_eq!(
-        embed::numbers(&raw_answer(vec![output.clone()], raw_of(&floats))).unwrap_err(),
+        embed::numbers(&raw_answer(vec![output.clone()], raw_of(&floats)), 2).unwrap_err(),
         "the answer holds 5 numbers for 2 vectors of 2"
     );
     let listed = InferOutputTensor {
@@ -163,18 +172,21 @@ fn embed_refuses_a_malformed_answer() {
         ..output.clone()
     };
     assert_eq!(
-        embed::numbers(&ModelInferResponse { outputs: vec![listed], ..Default::default() }).unwrap_err(),
+        embed::numbers(&ModelInferResponse { outputs: vec![listed], ..Default::default() }, 2).unwrap_err(),
         "the answer holds 5 numbers for 2 vectors of 2"
     );
     // A trailing byte past the last whole float, and a zero width.
     let mut ragged = raw_of(&floats[..4]);
     ragged.push(9);
     assert_eq!(
-        embed::numbers(&raw_answer(vec![output.clone()], ragged)).unwrap_err(),
+        embed::numbers(&raw_answer(vec![output.clone()], ragged), 2).unwrap_err(),
         "the answer holds 1 byte past its last whole float"
     );
     let flat = InferOutputTensor { shape: vec![2, 0], ..output.clone() };
-    assert_eq!(embed::numbers(&raw_answer(vec![flat], Vec::new())).unwrap_err(), "the answer's vectors have no width");
+    assert_eq!(
+        embed::numbers(&raw_answer(vec![flat], Vec::new()), 2).unwrap_err(),
+        "the answer's vectors have no width"
+    );
 }
 
 /// A mistyped setting must not be a run on the first served model, or

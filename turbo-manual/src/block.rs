@@ -254,9 +254,17 @@ impl Renderer<'_> {
         if id.is_empty() {
             id.push_str("section");
         }
-        let seen = self.ids.entry(id.clone()).or_insert(0);
-        *seen += 1;
-        if *seen > 1 { format!("{id}-{}", *seen - 1) } else { id }
+        // Reserve generated IDs too. A heading named Step-1 may come
+        // either before or after the second heading named Step.
+        let mut suffix = self.ids.get(&id).copied().unwrap_or(0);
+        let mut candidate = id.clone();
+        while self.ids.contains_key(&candidate) {
+            suffix += 1;
+            candidate = format!("{id}-{suffix}");
+        }
+        self.ids.insert(id, suffix);
+        self.ids.entry(candidate.clone()).or_default();
+        candidate
     }
 
     /// Writes a paragraph. `skip` leading bytes of it are left out: an

@@ -22,6 +22,11 @@ use crate::page;
 pub fn export(manual: &Manual, options: &Options, out: &Path) -> std::io::Result<Vec<PathBuf>> {
     let mut written = Vec::new();
     let mut put = |name: &str, bytes: &[u8]| -> std::io::Result<()> {
+        // Manual is public and callers may edit a slug or a figure path
+        // after validation. Check the final name before joining it to out.
+        if name.contains(['\\', ':']) || name.split('/').any(|part| matches!(part, "" | "." | "..")) {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("invalid export path: {name}")));
+        }
         let path = out.join(name);
         std::fs::create_dir_all(path.parent().unwrap())?;
         std::fs::write(&path, bytes)?;
