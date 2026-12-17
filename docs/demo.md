@@ -109,7 +109,7 @@ The demo forwards a request message of up to 64 MiB and a reply message
 of up to 256 MiB, the server's defaults (`turbo-web/src/limits.rs`,
 docs/grpc.md).
 
-GET answers `/`, `/app.js` and `/style.css` only.
+GET answers the page files, `/samples/...`, and the Learn area below.
 
 ### The allowlist
 
