@@ -8,6 +8,7 @@ import { busy, confirmed, submitter } from "../act.js";
 import { $, el, input, say, table } from "../dom.js";
 import { analysis, describe, explain, inference, setToken, token } from "../rpc.js";
 import { lock, off } from "../permit.js";
+import { allAccepted, licencesToAccept } from "../loadterms.js";
 import { AnalysisService } from "../gen/turbo_analysis_pb.js";
 import { onReachable, onServed, permits, reachable, refresh, setStatus } from "../state.js";
 import type { CapabilitiesResponse } from "../gen/turbo_analysis_pb.js";
@@ -126,25 +127,59 @@ async function reload(): Promise<void> {
   }
 }
 
+/**
+ * A box asking the person to accept each of `licences` for one load: a
+ * tick box per licence, and a button, off until every box is ticked,
+ * that runs `load` with them.
+ */
+function termsBox(licences: readonly string[], load: (accepted: string[]) => Promise<void>): HTMLElement {
+  const boxes = licences.map((id) => el("input", { type: "checkbox", "data-licence": id }));
+  const go = el("button", { type: "button", text: "Load with these terms accepted" });
+  const sync = () => (go.disabled = !allAccepted(boxes.map((b) => b.checked)));
+  for (const b of boxes) b.addEventListener("change", sync);
+  sync();
+  go.addEventListener("click", () => void busy(go, () => load([...licences])));
+  return el(
+    "div",
+    { id: "server-load-terms", class: "terms", role: "group", "aria-label": "Licence terms to accept" },
+    el("p", { text: "This bundle loads only once you accept its licence terms. Read each one, as the message above says where, then tick it. The acceptance holds for this load only and is not recorded." }),
+    el(
+      "ul",
+      {},
+      licences.map((id, i) => el("li", {}, el("label", {}, boxes[i], ` I have read the ${id} terms and accept them for this load`))),
+    ),
+    go,
+  );
+}
+
 async function load(ev: Event): Promise<void> {
   ev.preventDefault();
   const note = $("server-load-note");
+  document.getElementById("server-load-terms")?.remove();
   if (!input("server-load-name").value.trim() || !input("server-load-path").value.trim()) return say(note, "Name the bundle and give its path on the server.", "error");
-  say(note, "Loading\u2026", "busy");
-  await busy(submitter(ev), async () => {
+  const request = {
+    name: input("server-load-name").value.trim(),
+    bundle: input("server-load-path").value.trim(),
+    sessions: Math.max(1, parseInt(input("server-load-sessions").value, 10) || 1),
+    selectDevice: input("server-load-select").checked,
+  };
+  // A load refused for its licences asks the person to accept each one,
+  // and only their ticks send them back (loadterms.ts).
+  const send = async (acceptLicences: string[]): Promise<void> => {
+    say(note, "Loading\u2026", "busy");
     try {
-      const r = await analysis.loadBundle({
-        name: input("server-load-name").value.trim(),
-        bundle: input("server-load-path").value.trim(),
-        sessions: Math.max(1, parseInt(input("server-load-sessions").value, 10) || 1),
-        selectDevice: input("server-load-select").checked,
-      });
+      const r = await analysis.loadBundle({ ...request, acceptLicences });
+      document.getElementById("server-load-terms")?.remove();
       say(note, `Loaded ${r.capabilities?.name ?? ""} (${r.capabilities?.task ?? ""}).`);
       await reload();
     } catch (e) {
+      document.getElementById("server-load-terms")?.remove();
       say(note, explain(e));
+      const asked = licencesToAccept(e);
+      if (asked.length > 0) note.after(termsBox(asked, send));
     }
-  });
+  };
+  await busy(submitter(ev), () => send([]));
 }
 
 export function init(): void {

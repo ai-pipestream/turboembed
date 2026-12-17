@@ -425,6 +425,7 @@ async fn inspect_project_and_format_rpcs_end_to_end() {
                         target_tokens: 16,
                         size_weight: 1000,
                         overhead: 1,
+                        fill_and_cut: false,
                     },
                     BudgetSpec {
                         name: "split".into(),
@@ -432,6 +433,7 @@ async fn inspect_project_and_format_rpcs_end_to_end() {
                         target_tokens: 5,
                         size_weight: 1000,
                         overhead: 1,
+                        fill_and_cut: false,
                     },
                 ],
                 pii_output: Some(PiiOutputOptions { full_text: true, ..Default::default() }),

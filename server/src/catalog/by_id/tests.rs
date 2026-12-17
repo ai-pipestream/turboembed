@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use turbo_zoo::import::{BundleImport, Described};
-use turbo_zoo::{Artifact, Index};
+use turbo_zoo::{Artifact, Format, Index, Kind, ModelType};
 
 use super::{Found, find};
 
@@ -86,6 +86,34 @@ fn a_zoo_artifact_that_is_no_encoder_bundle_is_refused() {
     let builtin = Index::builtin();
     let e = find("baai-bge-small-en-v1.5", &builtin, &[]).unwrap_err();
     assert!(e.contains("KIND_MODEL FORMAT_SAFETENSORS") && e.contains("not an encoder bundle"), "{e}");
+}
+
+#[test]
+fn a_bundle_of_heads_in_the_zoo_is_served_by_its_zoo_id() {
+    // `turbo-train-head assemble` lists its bundles as analysis artifacts,
+    // KIND_HEAD or KIND_MODEL in safetensors with the bundle's manifest
+    // among their files (MASC POS, UD English EWT, #4457, #4461).
+    let listed = |id: &str, kind: Kind| {
+        let mut a = entry("tiny-bert-bundle", id);
+        (a.model_type, a.kind, a.format, a.bundle) = (ModelType::AnalysisArtifact, kind, Format::Safetensors, None);
+        a
+    };
+    let mut loose = listed("tiny-loose", Kind::Head);
+    loose.files.retain(|f| f.path.as_str() != "manifest.json");
+    let all =
+        [listed("tiny-head", Kind::Head), listed("tiny-model", Kind::Model), listed("tiny-lexicon", Kind::Lexicon)];
+    let index = Index::parse(Index::to_canonical_json(&[all.as_slice(), &[loose]].concat()).as_bytes()).unwrap();
+    assert_eq!(bundle_id(find("tiny-head", &index, RECIPES)), "tiny-head");
+    assert_eq!(bundle_id(find("tiny-model", &index, RECIPES)), "tiny-model");
+    // Only its zoo id names it: the model id its manifest records names no
+    // encoder bundle of the index.
+    let e = find("turboembed/tiny-bert", &index, &[]).unwrap_err();
+    assert!(e.contains("names no zoo encoder bundle"), "{e}");
+    // A lexicon, or heads listed without the bundle's manifest, are refused.
+    for (id, what) in [("tiny-lexicon", "KIND_LEXICON"), ("tiny-loose", "KIND_HEAD")] {
+        let e = find(id, &index, RECIPES).unwrap_err();
+        assert!(e.contains(what) && e.contains("not an encoder bundle"), "{e}");
+    }
 }
 
 #[test]

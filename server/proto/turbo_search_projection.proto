@@ -163,6 +163,10 @@ message SearchChunkRow
   uint32 sentence_start = 6;
   uint32 sentence_end = 7;
   string cut_reason = 8;
+  // The chunk's cost to the optimizer (the price of the boundary that
+  // closes it plus its size penalty), as the chunks layer stores it. It
+  // is not a decision margin, despite the name: how close a cut was is
+  // `CutDecisionProto.margin` of `ProjectChunks`.
   int64 cut_margin = 9;
   uint32 model_tokens = 10;
   bool over_budget = 11;
