@@ -199,8 +199,9 @@ pub(crate) fn weekend_of_day(text: &str, starts: &[u32], ends: &[u32], start: u3
 }
 
 /// Whether token `k` stays in a time window for the phrase around it: a
-/// clock's qualifier, or a word of a holiday name. One call, so the window
-/// walk tests both on one line.
+/// clock's qualifier, a word of a holiday name, or a saint's name after a
+/// counted `semana santa` ([`place_after_counted_week`]). One call, so the
+/// window walk tests them on one line.
 pub(crate) fn in_phrase(text: &str, starts: &[u32], ends: &[u32], k: usize, spanish: bool) -> bool {
     crate::clock_window::is_clock_qualifier_ctx(text, starts, ends, k, spanish)
         || in_holiday_name(text, starts, ends, k, spanish)

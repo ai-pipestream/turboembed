@@ -146,6 +146,7 @@ fn a_counted_week_before_santa_stays_the_week() {
         ("una semana santa cruz", Some("una semana"), Some("santa cruz")),
         ("cada semana santa clara", Some("cada semana"), Some("santa clara")),
         ("alquiler por semana santa monica", None, None),
+        ("una semana santa maria", Some("una semana"), Some("santa maria")),
     ] {
         let plan = analyzer.analyze(query).unwrap();
         let surfaces: Vec<_> = plan.filters.iter().map(|f| f.surface.as_str()).collect();
@@ -159,8 +160,8 @@ fn a_counted_week_before_santa_stays_the_week() {
 }
 
 /// A count, `una`, `cada` or `por` before `semana santa` holds the week
-/// only when a place's name goes on from `santa`. A year, a stop or a
-/// conjunction after it leaves Holy Week.
+/// only when a saint's name goes on from `santa`. A year, a stop, a
+/// conjunction, an adjective or a verb after it leaves Holy Week.
 #[test]
 fn a_counted_holy_week_with_no_place_stays_holy_week() {
     let analyzer = analyzer("es");
@@ -174,6 +175,11 @@ fn a_counted_holy_week_with_no_place_stays_holy_week() {
         "una semana santa, santa fe",
         "1 semana santa y pascua",
         "una semana santa en sevilla",
+        "una semana santa tranquila",
+        "una semana santa muy tranquila",
+        "una semana santa inolvidable en roma",
+        "cada semana santa viajamos a la playa",
+        "por semana santa viajamos a madrid",
     ] {
         let got = temporal(&analyzer, query);
         let first = got.first().map(|(s, a, b)| (s.to_lowercase(), *a, *b));

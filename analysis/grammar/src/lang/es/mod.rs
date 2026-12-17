@@ -17,15 +17,50 @@ pub(crate) mod unit;
 
 pub use time::{SPANISH_TIMES, SpanishTimes};
 
-/// Whether `word`, right after `semana santa`, can go on to name a place
-/// called for a saint (`santa fe`, `santa cruz`): a word of letters that
-/// is no conjunction, preposition, article or verb opening a clause.
+/// Whether `word`, right after `semana santa`, goes on to name a place
+/// called for a saint: `santa fe`, `santa cruz`, `santa monica`. Only the
+/// names below count, so an adjective or a verb there (`una semana santa
+/// tranquila`, `cada semana santa viajamos`) leaves Holy Week alone.
 pub fn names_saint_place(word: &str) -> bool {
-    const JOINERS: &[&str] = &[
-        "y", "e", "o", "u", "en", "de", "del", "con", "para", "a", "al", "que", "por", "sin", "desde", "hasta",
-        "entre", "como", "la", "el", "los", "las", "es", "fue",
+    const SAINTS: &[&str] = &[
+        "ana",
+        "barbara",
+        "brigida",
+        "catalina",
+        "cecilia",
+        "clara",
+        "coloma",
+        "cristina",
+        "cruz",
+        "elena",
+        "eugenia",
+        "eulalia",
+        "fe",
+        "ines",
+        "isabel",
+        "lucia",
+        "margarita",
+        "maria",
+        "marta",
+        "monica",
+        "olalla",
+        "paula",
+        "pola",
+        "rita",
+        "rosa",
+        "susana",
+        "tecla",
+        "teresa",
     ];
-    !word.is_empty() && word.chars().all(char::is_alphabetic) && !JOINERS.iter().any(|j| j.eq_ignore_ascii_case(word))
+    let fold = |c: char| match c.to_lowercase().next().unwrap_or(c) {
+        'á' => 'a',
+        'é' => 'e',
+        'í' => 'i',
+        'ó' => 'o',
+        'ú' | 'ü' => 'u',
+        c => c,
+    };
+    SAINTS.iter().any(|name| word.chars().map(fold).eq(name.chars()))
 }
 
 use std::sync::OnceLock;

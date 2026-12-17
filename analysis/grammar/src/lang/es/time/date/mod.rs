@@ -214,9 +214,9 @@ pub(super) fn held_semana(ctx: &Ctx<'_>, i: usize) -> bool {
     counted && place_after_santa(ctx, i) || i >= 2 && before == "de" && matches!(ctx.word(i - 2), "fin" | "fines")
 }
 
-/// Whether `santa` follows `semana` at `i` and a name joins it, as in
-/// `1 semana santa fe`. A number, a stop or a function word after it
-/// leaves the holiday: `una semana santa 2026`, `por semana santa y pascua`.
+/// Whether `santa` follows `semana` at `i` and a saint's name joins it, as
+/// in `1 semana santa fe`. Any other word, a number or a stop after it
+/// leaves the holiday: `una semana santa tranquila`, `una semana santa 2026`.
 fn place_after_santa(ctx: &Ctx<'_>, i: usize) -> bool {
     let (santa, name) = (i + 1, i + 2);
     name < ctx.lexed.len()

@@ -76,4 +76,7 @@ fn a_capital_litre_letter_keeps_the_unit() {
             assert_eq!(quantities(*grammar, text), [quantity], "{lang}: {text}");
         }
     }
+    for text in ["5 dL", "75 cL"] {
+        assert!(quantities(&ENGLISH_UNITS, text).is_empty(), "en: {text}");
+    }
 }
