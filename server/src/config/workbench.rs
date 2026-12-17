@@ -11,13 +11,14 @@ pub const ENV_WORKBENCH_TOKEN_FILE: &str = "TURBO_KSERVE_WORKBENCH_TOKEN_FILE";
 /// The token itself, read when no token file is named.
 pub const ENV_WORKBENCH_TOKEN: &str = "TURBO_KSERVE_WORKBENCH_TOKEN";
 pub const ENV_WORKBENCH_USER: &str = "TURBO_KSERVE_WORKBENCH_USER";
+pub const ENV_WORKBENCH_MANUAL_DIR: &str = "TURBO_KSERVE_WORKBENCH_MANUAL_DIR";
 pub const ENV_WORKBENCH_SERVER_TLS_CA: &str = "TURBO_KSERVE_WORKBENCH_SERVER_TLS_CA";
 pub const ENV_WORKBENCH_SERVER_TLS_CERT: &str = "TURBO_KSERVE_WORKBENCH_SERVER_TLS_CERT";
 pub const ENV_WORKBENCH_SERVER_TLS_KEY: &str = "TURBO_KSERVE_WORKBENCH_SERVER_TLS_KEY";
 pub const ENV_WORKBENCH_SERVER_TLS_NAME: &str = "TURBO_KSERVE_WORKBENCH_SERVER_TLS_NAME";
 
 /// The flags, the one that turns the listener on first.
-pub(super) const FLAGS: [&str; 8] = [
+pub(super) const FLAGS: [&str; 9] = [
     "--workbench-listen",
     "--workbench-allow",
     "--workbench-token-file",
@@ -26,6 +27,7 @@ pub(super) const FLAGS: [&str; 8] = [
     "--workbench-server-tls-cert",
     "--workbench-server-tls-key",
     "--workbench-server-tls-name",
+    "--workbench-manual-dir",
 ];
 
 #[cfg(feature = "workbench")]
@@ -52,6 +54,7 @@ mod on {
         cert: Option<String>,
         key: Option<String>,
         name: Option<String>,
+        manual_dir: Option<String>,
     }
 
     impl WorkbenchFlags {
@@ -77,6 +80,7 @@ mod on {
                 "--workbench-server-tls-cert" => &mut self.cert,
                 "--workbench-server-tls-key" => &mut self.key,
                 "--workbench-server-tls-name" => &mut self.name,
+                "--workbench-manual-dir" => &mut self.manual_dir,
                 _ => return Ok(false),
             };
             let v = value()?;
@@ -123,6 +127,7 @@ mod on {
             let (ca, cert) = (or(self.ca, ENV_WORKBENCH_SERVER_TLS_CA)?, or(self.cert, ENV_WORKBENCH_SERVER_TLS_CERT)?);
             let (key, name) =
                 (or(self.key, ENV_WORKBENCH_SERVER_TLS_KEY)?, or(self.name, ENV_WORKBENCH_SERVER_TLS_NAME)?);
+            let manual_dir = or(self.manual_dir, ENV_WORKBENCH_MANUAL_DIR)?;
             let Some(listen) = listen else {
                 let given = [
                     !allow.is_empty(),
@@ -132,6 +137,7 @@ mod on {
                     cert.is_some(),
                     key.is_some(),
                     name.is_some(),
+                    manual_dir.is_some(),
                 ];
                 return match given.iter().position(|set| *set) {
                     Some(at) => Err(format!("{} needs --workbench-listen", FLAGS[at + 1])),
@@ -173,7 +179,14 @@ mod on {
                 }
                 None => None,
             };
-            let workbench = Workbench { listen, allow, token: token.map(Token), user, server_tls };
+            let manual_dir = manual_dir.map(|dir| PathBuf::from(dir.trim()));
+            if let Some(dir) = manual_dir.as_ref().filter(|dir| !turbo_web::learn::has_index(dir)) {
+                let dir = dir.display();
+                return Err(format!(
+                    "--workbench-manual-dir {dir}: no SUMMARY.md there: name the folder the lessons are in"
+                ));
+            }
+            let workbench = Workbench { listen, allow, token: token.map(Token), user, server_tls, manual_dir };
             workbench.check(tls)?;
             Ok(Some(workbench))
         }
@@ -207,6 +220,7 @@ impl WorkbenchFlags {
             ENV_WORKBENCH_SERVER_TLS_CERT,
             ENV_WORKBENCH_SERVER_TLS_KEY,
             ENV_WORKBENCH_SERVER_TLS_NAME,
+            ENV_WORKBENCH_MANUAL_DIR,
         ];
         match variables.iter().find(|k| env(k).is_some_and(|v| !v.is_empty())) {
             Some(k) => Err(Self::absent(k)),
@@ -334,6 +348,42 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_of_lessons_comes_from_the_flag_before_the_variable() {
+        let on = "--workbench-listen 127.0.0.1:0";
+        assert_eq!(workbench(on, &[]).manual_dir, None);
+        // The repository's own lessons, and a folder that holds none.
+        let manual = concat!(env!("CARGO_MANIFEST_DIR"), "/../manual");
+        let empty = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
+        let w = workbench(&format!("{on} --workbench-manual-dir {manual}"), &[(ENV_WORKBENCH_MANUAL_DIR, empty)]);
+        assert_eq!(w.manual_dir, Some(std::path::PathBuf::from(manual)));
+        let w = workbench(on, &[(ENV_WORKBENCH_MANUAL_DIR, &format!(" {manual} "))]);
+        assert_eq!(w.manual_dir, Some(std::path::PathBuf::from(manual)));
+        let e = parse(&format!("{on} --workbench-manual-dir {empty}"), &[]).unwrap_err();
+        assert_eq!(
+            e,
+            format!("--workbench-manual-dir {empty}: no SUMMARY.md there: name the folder the lessons are in")
+        );
+        let e = parse("", &[(ENV_WORKBENCH_MANUAL_DIR, manual)]).unwrap_err();
+        assert_eq!(e, "--workbench-manual-dir needs --workbench-listen");
+    }
+
+    /// A linked index would pass here and then fail every page.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_whose_index_is_a_link_is_refused_at_start() {
+        let root = std::env::temp_dir().join(format!("turbo-workbench-linked-index-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("lessons")).unwrap();
+        let manual = concat!(env!("CARGO_MANIFEST_DIR"), "/../manual/SUMMARY.md");
+        std::os::unix::fs::symlink(manual, root.join("lessons/SUMMARY.md")).unwrap();
+        let dir = root.join("lessons");
+        let e = parse(&format!("--workbench-listen 127.0.0.1:0 --workbench-manual-dir {}", dir.display()), &[]);
+        std::fs::remove_dir_all(&root).unwrap();
+        let e = e.unwrap_err();
+        assert!(e.ends_with("no SUMMARY.md there: name the folder the lessons are in"), "{e}");
+    }
+
+    #[test]
     fn an_option_without_the_listener_is_refused_by_name() {
         for (flag, value) in [
             ("--workbench-allow", CREATE),
@@ -343,6 +393,7 @@ mod tests {
             ("--workbench-server-tls-cert", "client.pem"),
             ("--workbench-server-tls-key", "client.key"),
             ("--workbench-server-tls-name", "localhost"),
+            ("--workbench-manual-dir", concat!(env!("CARGO_MANIFEST_DIR"), "/../manual")),
         ] {
             assert_eq!(parse(&format!("{flag} {value}"), &[]).unwrap_err(), format!("{flag} needs --workbench-listen"));
         }
@@ -432,6 +483,7 @@ mod absent_tests {
             ENV_WORKBENCH_SERVER_TLS_CERT,
             ENV_WORKBENCH_SERVER_TLS_KEY,
             ENV_WORKBENCH_SERVER_TLS_NAME,
+            ENV_WORKBENCH_MANUAL_DIR,
         ] {
             let e = parse("", &[(k, "s3cret-value")]).unwrap_err();
             assert!(e.starts_with(&format!("{k}: this turbo-kserve was built without the workbench feature")), "{e}");

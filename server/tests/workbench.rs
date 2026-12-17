@@ -289,6 +289,36 @@ async fn on_loopback_the_workbench_answers_only_under_a_loopback_name() {
     s.stop().await;
 }
 
+/// The Learn area (docs/demo.md): the lessons built in, or a folder's.
+#[tokio::test]
+async fn the_workbench_serves_the_lessons_under_learn() {
+    let (s, at) = served(Workbench::new(loopback()), Serve::default()).await;
+    let text = |r: Reply| (r.status, String::from_utf8(r.body).unwrap());
+    let (status, index) = text(call(at, "GET", "/learn/", &[], b"").await);
+    assert!(status == 200 && index.contains("<a href=\"/learn/start/first-call\">Your first call</a>"), "{index}");
+    let (status, lesson) = text(call(at, "GET", "/learn/start/first-call", &[], b"").await);
+    assert!(
+        status == 200 && lesson.contains("<figure class=\"turbo-block\"") && !lesson.contains("<script"),
+        "{lesson}"
+    );
+    assert!(text(call(at, "GET", "/", &[], b"").await).1.contains("href=\"/learn/\""), "the page links the lessons");
+    s.stop().await;
+    // An author's folder in place of the lessons built in.
+    let dir =
+        std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("workbench-manual-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("SUMMARY.md"), "# Summary\n\n# Start\n\n- [Mine](mine.md)\n").unwrap();
+    std::fs::write(dir.join("blocks.md"), std::fs::read(tiny().join("../../manual/blocks.md")).unwrap()).unwrap();
+    std::fs::write(dir.join("mine.md"), "---\ntitle: Mine\n---\n\n# Mine\n\nA draft.\n").unwrap();
+    let workbench = Workbench { manual_dir: Some(dir.clone()), ..Workbench::new(loopback()) };
+    let (s, at) = served(workbench, Serve::default()).await;
+    let (status, lesson) = text(call(at, "GET", "/learn/mine", &[], b"").await);
+    assert!(status == 200 && lesson.contains("A draft."), "{lesson}");
+    assert_eq!(call(at, "GET", "/learn/start/first-call", &[], b"").await.status, 404);
+    s.stop().await;
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[tokio::test]
 async fn a_port_that_does_not_bind_names_the_flag() {
     let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -493,6 +523,9 @@ fn the_binary_opens_no_workbench_unless_asked_and_refuses_what_cannot_work() {
     let (code, said) = refused(&["--workbench-listen", "0.0.0.0:0", "--workbench-allow", CREATE_INDEX]);
     assert_eq!(code, Some(2), "{said}");
     assert!(said.starts_with("turbo-kserve: --workbench-listen 0.0.0.0:0: --workbench-allow forwards"), "{said}");
+    let (code, said) = refused(&["--workbench-listen", "127.0.0.1:0", "--workbench-manual-dir", "/no/such/lessons"]);
+    assert_eq!(code, Some(2), "{said}");
+    assert!(said.starts_with("turbo-kserve: --workbench-manual-dir /no/such/lessons: no SUMMARY.md there"), "{said}");
     let (code, said) = refused(&["--workbench-user", "alice"]);
     assert_eq!(code, Some(2), "{said}");
     assert!(said.starts_with("turbo-kserve: --workbench-user needs --workbench-listen"), "{said}");

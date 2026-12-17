@@ -59,7 +59,8 @@ a flag on the command line replaces its variable"
 macro_rules! workbench {
     () => {
         "[--workbench-listen ADDR:PORT [--workbench-allow METHOD ...] [--workbench-token-file PATH] [--workbench-user NAME] \
-[--workbench-server-tls-ca PATH [--workbench-server-tls-cert PATH --workbench-server-tls-key PATH] [--workbench-server-tls-name NAME]]] "
+[--workbench-server-tls-ca PATH [--workbench-server-tls-cert PATH --workbench-server-tls-key PATH] [--workbench-server-tls-name NAME]] \
+[--workbench-manual-dir DIR]] "
     };
 }
 #[cfg(all(feature = "full", not(feature = "workbench")))]
@@ -74,7 +75,7 @@ macro_rules! workbench_env {
         "TURBO_KSERVE_WORKBENCH_LISTEN, TURBO_KSERVE_WORKBENCH_ALLOW (--workbench-allow values separated by `,`), \
 TURBO_KSERVE_WORKBENCH_TOKEN_FILE, TURBO_KSERVE_WORKBENCH_TOKEN, TURBO_KSERVE_WORKBENCH_USER, \
 TURBO_KSERVE_WORKBENCH_SERVER_TLS_CA, TURBO_KSERVE_WORKBENCH_SERVER_TLS_CERT, TURBO_KSERVE_WORKBENCH_SERVER_TLS_KEY, \
-TURBO_KSERVE_WORKBENCH_SERVER_TLS_NAME, "
+TURBO_KSERVE_WORKBENCH_SERVER_TLS_NAME, TURBO_KSERVE_WORKBENCH_MANUAL_DIR, "
     };
 }
 #[cfg(all(feature = "full", not(feature = "workbench")))]

@@ -39,16 +39,37 @@ pub fn embedded_files() -> Files {
     FILES.iter().map(|(path, bytes)| ((*path).to_owned(), bytes.to_vec())).collect()
 }
 
+/// Whether `dir` holds a manual's index of its own: a plain file, not
+/// a link, which [`files_in`] would refuse on every read.
+pub fn has_index(dir: &Path) -> bool {
+    std::fs::symlink_metadata(dir.join(SUMMARY)).is_ok_and(|meta| meta.is_file())
+}
+
 /// The files under `dir`, for an author who is editing lessons.
 pub fn files_in(dir: &Path) -> std::io::Result<Files> {
     fn walk(root: &Path, dir: &Path, files: &mut Files) -> std::io::Result<()> {
         for entry in std::fs::read_dir(dir)? {
-            let path = entry?.path();
-            if path.is_dir() {
+            let entry = entry?;
+            let path = entry.path();
+            let relative = path.strip_prefix(root).unwrap();
+            let name = relative.to_string_lossy().replace('\\', "/");
+            let refuse = |said: String| Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, said));
+            // Two names spelled the same once made lossy would collide.
+            if relative.to_str().is_none() {
+                return refuse(format!("`{name}`: a file name in a manual is UTF-8"));
+            }
+            // The entry's own type: a link is not followed to ask.
+            let kind = entry.file_type()?;
+            if kind.is_symlink() {
+                return refuse(format!("`{name}` is a symbolic link, and a manual holds its own files"));
+            }
+            if kind.is_dir() {
                 walk(root, &path, files)?;
-            } else {
-                let name = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+            } else if kind.is_file() {
                 files.insert(name, std::fs::read(&path)?);
+            } else {
+                // A pipe or a device would never finish reading.
+                return refuse(format!("`{name}` is not a plain file or folder, and a manual holds its own files"));
             }
         }
         Ok(())
@@ -177,7 +198,7 @@ impl<'a> Sorted<'a> {
             if IMAGES.iter().any(|ending| path.ends_with(ending)) {
                 self.figures.insert(path.to_owned(), bytes.to_vec());
             } else {
-                problems.push(whole(path, "is not an image: `figures/` holds .svg, .png, .jpg and .webp files"));
+                problems.push(whole(path, "is not an image: `figures/` holds .svg, .png, .jpg, .jpeg and .webp files"));
             }
         } else if path.starts_with("recorded/") {
             self.recorded.insert(path.to_owned(), bytes.to_vec());

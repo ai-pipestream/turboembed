@@ -1,6 +1,6 @@
 use crate::links::Options;
-use crate::manual::{Files, Manual};
-use crate::page::{index_page, lesson_page};
+use crate::manual::{Files, Manual, files_in, has_index};
+use crate::page::{index_page, lesson_page, missing_page, problems_page};
 use crate::problem::Problem;
 
 const BLOCKS: &str = "| `run embed` | `text+` | Embeds each text. |\n";
@@ -111,10 +111,89 @@ fn files_the_manual_does_not_read_are_refused() {
     assert_eq!(
         problems(&entries),
         [
-            "figures/script.js: is not an image: `figures/` holds .svg, .png, .jpg and .webp files",
+            "figures/script.js: is not an image: `figures/` holds .svg, .png, .jpg, .jpeg and .webp files",
             "notes.txt: is not a file the manual reads: lessons are `.md`, images go in `figures/`, recorded answers in `recorded/`",
         ]
     );
+}
+
+/// A link would be read through to a file outside the folder, and its
+/// bytes served as one of the manual's own images.
+#[cfg(unix)]
+#[test]
+fn a_folder_with_a_symbolic_link_in_it_is_refused() {
+    let root = std::env::temp_dir().join(format!("turbo-manual-link-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let dir = root.join("manual");
+    for (path, text) in sound() {
+        let file = dir.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    let read = || {
+        Manual::from_dir(&dir, &Options::default()).map_err(|p| p.iter().map(Problem::to_string).collect::<Vec<_>>())
+    };
+    assert!(read().is_ok());
+    std::fs::write(root.join("outside.svg"), "<svg>not the manual's</svg>").unwrap();
+    std::os::unix::fs::symlink(root.join("outside.svg"), dir.join("figures/link.svg")).unwrap();
+    let said = read().err().unwrap();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].ends_with("cannot be read: `figures/link.svg` is a symbolic link, and a manual holds its own files"),
+        "{said:?}"
+    );
+    // A linked folder is no way in either.
+    std::fs::remove_file(dir.join("figures/link.svg")).unwrap();
+    std::fs::create_dir_all(root.join("more")).unwrap();
+    std::fs::write(root.join("more/far.svg"), "<svg/>").unwrap();
+    std::os::unix::fs::symlink(root.join("more"), dir.join("figures/more")).unwrap();
+    let said = read().err().unwrap();
+    assert!(said[0].ends_with("`figures/more` is a symbolic link, and a manual holds its own files"), "{said:?}");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// A pipe would hold the read forever, and a name that is not UTF-8
+/// could collide with another once spelled lossily.
+#[cfg(unix)]
+#[test]
+fn a_folder_with_a_pipe_or_a_name_that_is_not_utf8_is_refused() {
+    use std::os::unix::ffi::OsStrExt;
+    let root = std::env::temp_dir().join(format!("turbo-manual-odd-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let dir = root.join("manual");
+    for (path, text) in sound() {
+        let file = dir.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    let read = || files_in(&dir).map(|_| ()).map_err(|e| e.to_string());
+    let odd = dir.join("figures").join(std::ffi::OsStr::from_bytes(b"a\xff.svg"));
+    std::fs::write(&odd, "<svg/>").unwrap();
+    assert_eq!(read().unwrap_err(), "`figures/a\u{fffd}.svg`: a file name in a manual is UTF-8");
+    std::fs::remove_file(&odd).unwrap();
+    let made = std::process::Command::new("mkfifo").arg(dir.join("figures/pipe.svg")).status().unwrap();
+    assert!(made.success());
+    assert_eq!(
+        read().unwrap_err(),
+        "`figures/pipe.svg` is not a plain file or folder, and a manual holds its own files"
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// The index itself must be a file of the folder: a linked one would be
+/// accepted at start and then refused on every page.
+#[cfg(unix)]
+#[test]
+fn a_folder_whose_index_is_a_link_has_no_index() {
+    let root = std::env::temp_dir().join(format!("turbo-manual-index-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("manual")).unwrap();
+    assert!(!has_index(&root.join("manual")));
+    std::fs::write(root.join("SUMMARY.md"), "# P\n").unwrap();
+    std::os::unix::fs::symlink(root.join("SUMMARY.md"), root.join("manual/SUMMARY.md")).unwrap();
+    assert!(!has_index(&root.join("manual")));
+    assert!(has_index(&root));
+    std::fs::remove_dir_all(&root).unwrap();
 }
 
 #[test]
@@ -190,6 +269,36 @@ fn export_writes_one_page_per_lesson_with_the_index_and_the_images() {
 }
 
 #[test]
+fn the_top_bar_links_the_workbench_only_where_there_is_one() {
+    let manual = Manual::load(&files(&sound()), &Options::default()).unwrap();
+    let alone = index_page(&manual, &Options::default());
+    assert!(!alone.contains("manual-workbench"), "{alone}");
+    let beside = Options { workbench: Some("/?a=1&b=\"2\"".into()), ..Options::default() };
+    for page in [index_page(&manual, &beside), lesson_page(&manual, &manual.lessons[0], &beside), missing_page(&beside)]
+    {
+        assert!(
+            page.contains("<a class=\"manual-workbench\" href=\"/?a=1&amp;b=&quot;2&quot;\">Workbench</a></header>"),
+            "{page}"
+        );
+    }
+}
+
+#[test]
+fn the_pages_for_no_lesson_and_for_a_broken_manual_say_what_to_do() {
+    let options = Options { base: "/m/".into(), ..Options::default() };
+    let missing = missing_page(&options);
+    assert!(missing.contains("<h1>No such lesson</h1>") && missing.contains("<a href=\"/m/\">index</a>"), "{missing}");
+    let found = [
+        Problem { file: "start/a<b>.md".into(), line: 3, message: "`<b>` & more".into() },
+        Problem { file: "SUMMARY.md".into(), line: 0, message: "lists nothing".into() },
+    ];
+    let page = problems_page(&found, &options);
+    assert!(page.contains("<h1>The manual does not render</h1>"), "{page}");
+    assert!(page.contains("<li><code>start/a&lt;b&gt;.md:3: `&lt;b&gt;` &amp; more</code></li>"), "{page}");
+    assert!(page.contains("<li><code>SUMMARY.md: lists nothing</code></li>"), "{page}");
+}
+
+#[test]
 fn a_file_path_that_leaves_its_folder_is_refused() {
     for path in ["figures/../../x.svg", "/figures/x.svg", "figures//x.svg", "figures/./x.svg", "recorded/../../x.bin"] {
         let mut entries = sound();
@@ -244,4 +353,28 @@ fn an_excerpt_whose_file_cannot_be_read_is_reported() {
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(found[0].starts_with("p/t.md:7: `src/x.rs` cannot be read: "), "{found:?}");
     assert!(found[1].starts_with("p/t.md:11: `src/latin1.rs` cannot be read: "), "{found:?}");
+}
+
+#[test]
+fn lesson_routes_are_safe_after_the_markdown_extension_is_removed() {
+    for path in [".md", "..md", "...md", "start/...md", "manual.css.md", "manual.css/a.md", "index.html.md"] {
+        let index = format!("# Start\n- [Lesson]({path})\n");
+        assert!(crate::summary::parse(&index).is_err(), "{path}");
+    }
+    assert!(crate::summary::parse("# Start\n- [Lesson](start/a.v2.md)\n").is_ok());
+}
+
+#[test]
+fn export_checks_the_destination_even_for_an_edited_manual() {
+    let options = Options::default();
+    let mut manual = Manual::load(&files(&sound()), &options).unwrap();
+    let parent = std::env::temp_dir().join(format!("turbo-manual-boundary-{}", std::process::id()));
+    std::fs::create_dir_all(&parent).unwrap();
+    let sentinel = parent.join("index.html");
+    std::fs::write(&sentinel, "outside").unwrap();
+    manual.lessons[0].slug = "..".into();
+    let result = crate::export(&manual, &options, &parent.join("out"));
+    assert_eq!(std::fs::read_to_string(sentinel).unwrap(), "outside");
+    assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::InvalidInput);
+    std::fs::remove_dir_all(parent).unwrap();
 }

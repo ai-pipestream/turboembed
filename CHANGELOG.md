@@ -942,6 +942,17 @@ In what a release holds:
   `FormatDocument` `conllu` writes the instance to column 5, which it
   left `_` before. No message or field changes (docs/grpc-analysis.md,
   Language-specific tags) (#4503).
+- The Learn area: the workbench listener (`turbo-kserve
+  --workbench-listen` and `turbo-kserve-demo`) serves the manual's
+  lessons as pages under `/learn/`, rendered on the server and read
+  with no script, and the workbench page links them. The lessons are
+  the ones the binary was built with; `--workbench-manual-dir DIR`
+  (`TURBO_KSERVE_WORKBENCH_MANUAL_DIR`) on the server and
+  `--manual-dir DIR` (`TURBO_DEMO_MANUAL_DIR`) on the demo serve a
+  folder instead, read again on each request, for writing lessons; a
+  symbolic link under the folder is refused. The kserve-lite build
+  refuses the server's flag and variable by name (docs/demo.md, The
+  Learn area) (#4494).
 
 ### Changed
 

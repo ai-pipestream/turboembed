@@ -20,7 +20,7 @@ If you already have a workbench with an embedding model loaded, all you
 need is a browser. Otherwise, [start a local workbench](#start-a-local-workbench)
 and come back here.
 
-In the workbench, choose **Embed**. Replace the sample texts with
+Open **Workbench** and choose **Embed**. Replace the sample texts with
 the two sentences below, one per line. Leave out the `text:` labels.
 Under **Models**, select `potion-base-8M` if it's available, or use
 another embedding model. Click **Embed** and find **Cosine similarity**.
@@ -86,31 +86,26 @@ cargo run --release -p turbo-bundle -- make \
     minishlab/potion-base-8M upstream/potion-base-8M bundles/potion-base-8M
 ```
 
-Start the gRPC server with the bundle.
+Start the server with the bundle and enable the workbench.
 
 ```sh
 cargo run --release -p turbo-kserve -- --listen 127.0.0.1:8081 \
-    --model bundle=bundles/potion-base-8M,device=cpu,sessions=2
+    --model bundle=bundles/potion-base-8M,device=cpu,sessions=2 \
+    --workbench-listen 127.0.0.1:8080
 ```
 
-Wait for `turbo-kserve: ready`. Leave the server running and open a
-second terminal in the repository root. Start the workbench there.
-
-```sh
-cargo run --release -p turbo-kserve-demo -- --listen 127.0.0.1:8080 \
-    --server http://127.0.0.1:8081
-```
-
-Open `http://127.0.0.1:8080` in your browser and
-[compare two sentences](#compare-two-sentences). Port 8080 serves the
-workbench. Port 8081 accepts gRPC calls from programs.
+Wait for `turbo-kserve: ready` and leave the server running. Open
+`http://127.0.0.1:8080` in your browser, then follow
+[Compare two sentences](#compare-two-sentences) from **Workbench**.
+Port 8080 serves the workbench. Port 8081 accepts gRPC calls from
+programs.
 
 ## Optional: make the same call with gRPC
 
 To see the vectors behind the scores, install `grpcurl` and open a
-third terminal. These commands use the local server above.
+second terminal. These commands use the local server above.
 
-The workbench uses the same gRPC method you can call from your own
+The workbench calls the same gRPC method you can use in your own
 program. For embeddings, that method is `ModelInfer`.
 
 ```proto source=server/proto/open_inference_grpc.proto item=GRPCInferenceService.ModelInfer

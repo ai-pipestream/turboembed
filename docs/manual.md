@@ -274,11 +274,14 @@ the file in the repository. Schemes are read in any case. `#` alone
 leads to the top of the page. A link to a file of the repository may
 carry a query such as `?plain=1`; a link to a lesson or an image may
 not. Every file in the manual folder has a plain path, so an export
-writes only inside its folder.
+writes only inside its folder. Choose a lesson name that still works as
+a folder name after you remove `.md`. For example, `start/first-call.md`
+becomes `start/first-call`. The name `manual.css` at the top level is
+reserved for the stylesheet, and each folder uses `index.html` for its page.
 
-Images come from `manual/figures/` only, as `.svg`, `.png`, `.jpg` or
-`.webp`. A lesson loads nothing from another host, so it reads the same
-with no network. Every image says in its brackets what it shows.
+Images come from `manual/figures/` only, as `.svg`, `.png`, `.jpg`,
+`.jpeg` or `.webp`. A lesson loads nothing from another host, so it reads
+the same with no network. Every image says in its brackets what it shows.
 
 ## Checking a lesson
 
@@ -309,7 +312,25 @@ The header and Markdown checks are held by the crate's own tests.
 The lessons read on GitHub as they are, starting from
 [`manual/SUMMARY.md`](../manual/SUMMARY.md).
 
-To read them as pages:
+The workbench serves them as pages under `/learn/`
+([demo.md](demo.md), The Learn area). While you write, name the folder
+and every reload shows the file as you saved it, or the problems that
+keep it from rendering:
+
+```sh
+turbo-kserve ... --workbench-listen 127.0.0.1:8080 --workbench-manual-dir manual
+```
+
+Then open `http://127.0.0.1:8080/learn/`. `turbo-kserve-demo
+--manual-dir manual` does the same in front of a server that is
+already running.
+
+The folder holds its own files. A symbolic link anywhere under it is a
+problem, like a lesson that does not render, so the pages never show a
+file from outside the folder; so is a pipe or a device, which would
+never finish reading, and a file name that is not UTF-8.
+
+To write them out as files:
 
 ```sh
 cargo run -p turbo-manual -- export out --base /
@@ -362,6 +383,7 @@ block shows its fallback.
 | Excerpts | `turbo-manual/src/excerpt.rs`, `turbo-manual/src/scan.rs` |
 | Links | `turbo-manual/src/links.rs` |
 | The page around a lesson | `turbo-manual/src/page.rs`, `turbo-manual/assets/manual.css` |
+| The pages under `/learn/` | `turbo-web/src/learn.rs` |
 | The tree test | `bench/tests/tree/manual.rs` |
 
 The block tree itself comes from `analysis/markdown-parser`, the parser

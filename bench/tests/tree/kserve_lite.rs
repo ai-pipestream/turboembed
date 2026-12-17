@@ -163,11 +163,16 @@ fn only_a_build_with_the_workbench_feature_links_the_page() {
     ] {
         assert!(!linked(&root, build).contains("turbo-web"), "{build:?} links the workbench page");
     }
-    // The page's crate is a gRPC client of the server and links none of it.
-    let page = packages(&root).into_iter().find(|p| p["name"] == "turbo-web").expect("turbo-web is a member");
-    let needs: Vec<&str> =
-        page["dependencies"].as_array().unwrap().iter().map(|d| d["name"].as_str().unwrap()).collect();
-    assert!(!needs.iter().any(|d| d.starts_with("turbo")), "turbo-web depends on {needs:?}");
+    // The page's crate is a gRPC client of the server and links none of
+    // it: of the workspace it takes the manual's renderer alone, which
+    // takes the Markdown parser alone.
+    let ours = |name: &str| {
+        let package = packages(&root).into_iter().find(|p| p["name"] == name).expect("a member of the workspace");
+        let needs = package["dependencies"].as_array().unwrap().iter().map(|d| d["name"].as_str().unwrap().to_owned());
+        needs.filter(|d| d.starts_with("turbo")).collect::<Vec<_>>()
+    };
+    assert_eq!(ours("turbo-web"), ["turbo-manual"]);
+    assert_eq!(ours("turbo-manual"), ["turbo-markdown-parser"]);
 }
 
 /// A crate that takes the server without its default features gets the

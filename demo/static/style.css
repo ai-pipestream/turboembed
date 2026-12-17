@@ -39,6 +39,7 @@ header, main, footer { max-width: 1280px; margin: 0 auto; padding: 0 16px; }
 header { padding-top: 20px; }
 header .top { display: flex; gap: 8px 16px; align-items: center; flex-wrap: wrap; }
 header .top .muted, header .top .error { margin: 0; }
+header .top a.learn { font-size: 13px; }
 h1 { font-size: 22px; margin: 0; }
 h1 .sub { font-weight: 400; color: var(--muted); font-size: 16px; }
 h2 { font-size: 15px; margin: 16px 0 4px; }

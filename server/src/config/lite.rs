@@ -43,7 +43,7 @@ const KEPT_FLAGS: [&str; 29] = [
 ];
 
 /// The variables of the full-only flags.
-const VARIABLES: [&str; 30] = [
+const VARIABLES: [&str; 31] = [
     "TURBO_KSERVE_PII_AUDIT_ENDPOINT",
     "TURBO_KSERVE_PII_AUDIT_TIMEOUT_MS",
     "TURBO_KSERVE_PII_ENCRYPTION_KEYS",
@@ -67,6 +67,7 @@ const VARIABLES: [&str; 30] = [
     "TURBO_KSERVE_VOCABULARY_DIR",
     "TURBO_KSERVE_WORKBENCH_ALLOW",
     "TURBO_KSERVE_WORKBENCH_LISTEN",
+    "TURBO_KSERVE_WORKBENCH_MANUAL_DIR",
     "TURBO_KSERVE_WORKBENCH_SERVER_TLS_CA",
     "TURBO_KSERVE_WORKBENCH_SERVER_TLS_CERT",
     "TURBO_KSERVE_WORKBENCH_SERVER_TLS_KEY",
@@ -148,9 +149,9 @@ mod tests {
                 assert!(!e.contains("kserve-lite"), "{flag}: {e}");
             }
         }
-        // The sink's ten, the release's eight, the workbench's eight,
+        // The sink's ten, the release's eight, the workbench's nine,
         // --pii-policy and FLAGS.
-        assert_eq!(refused, 30);
+        assert_eq!(refused, 31);
     }
 
     /// The flags a known name is not refused for are the kept list, in

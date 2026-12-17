@@ -109,7 +109,9 @@ The demo forwards a request message of up to 64 MiB and a reply message
 of up to 256 MiB, the server's defaults (`turbo-web/src/limits.rs`,
 docs/grpc.md).
 
-GET answers `/`, `/app.js` and `/style.css` only.
+GET answers the page itself (`/`, `/app.js`, `/style.css`), the
+sample texts under `/samples/`, and the lessons under `/learn/` (see
+The Learn area).
 
 ### The allowlist
 
@@ -143,7 +145,7 @@ checks the reply and that the path and fields are the proto's.
 A file goes to the server as an `HTTP PUT` to `/upload` followed by the
 client-streaming method's own path (`turbo-web/src/upload.rs`,
 `turbo-web/src/frames.rs`). Uploads pass the same gate, TLS and allowlist as
-any call; all seven are writes, so none is forwarded unless named with
+any call. All seven are writes, so none is forwarded unless named with
 `--allow` (by its method path), and the server still applies its own
 checks.
 
@@ -379,6 +381,7 @@ target/release/turbo-kserve-demo --server http://127.0.0.1:8081 \
 | `--token-file PATH` | A file holding the bearer token every call must carry. | `TURBO_DEMO_TOKEN_FILE`, else the token in `TURBO_DEMO_TOKEN`, else none. |
 | `--user NAME` | Who the page's licence acceptances and installs are for (see The user). | `TURBO_DEMO_USER`, else none: the catalog calls name no user and the Models tab is read-only. |
 | `--cors-origin ORIGIN` | Another origin whose pages may call, `http(s)://HOST[:PORT]`; repeat for more. | `TURBO_DEMO_CORS_ORIGINS`, comma-separated, else none. |
+| `--manual-dir DIR` | Serve the lessons under `/learn/` from this folder, read again on each request (see The Learn area). | `TURBO_DEMO_MANUAL_DIR`, else the lessons built in. |
 | `--tls-cert PEM`, `--tls-key PEM` | Serve HTTPS with this certificate chain and private key; both or neither. | `TURBO_DEMO_TLS_CERT` and `TURBO_DEMO_TLS_KEY`, else plain HTTP. |
 
 The demo serves on the loopback address with no token unless told
@@ -454,8 +457,9 @@ same family.
 | `--workbench-server-tls-ca PEM` | The CA that signed the server's own `--tls-cert`. Required when the gRPC listener serves TLS. | `TURBO_KSERVE_WORKBENCH_SERVER_TLS_CA`. |
 | `--workbench-server-tls-cert PEM`, `--workbench-server-tls-key PEM` | The client identity the bridge presents. Required when the server has `--tls-client-ca`; both or neither. | `TURBO_KSERVE_WORKBENCH_SERVER_TLS_CERT` and `TURBO_KSERVE_WORKBENCH_SERVER_TLS_KEY`. |
 | `--workbench-server-tls-name NAME` | Verify this certificate name instead of the address the bridge dials. | `TURBO_KSERVE_WORKBENCH_SERVER_TLS_NAME`, else the address it dials. |
+| `--workbench-manual-dir DIR` | Serve the lessons under `/learn/` from this folder, read again on each request (see The Learn area). | `TURBO_KSERVE_WORKBENCH_MANUAL_DIR`, else the lessons built in. |
 
-Each of the other seven needs `--workbench-listen` and is refused by
+Each of the other eight needs `--workbench-listen` and is refused by
 name without it. The rules of the demo carry over: reads are forwarded,
 a write only when named, and a workbench that listens off loopback and
 forwards a write is refused at startup without a token.
@@ -504,6 +508,50 @@ build. A build without it (`--no-default-features --features
 full,catalog-http,tls`) and the light build (docs/kserve-lite.md) link
 neither the page nor `turbo-web`, and refuse the `--workbench-` flags
 and `TURBO_KSERVE_WORKBENCH_*` variables by name.
+
+## The Learn area
+
+Choose **Learn** in the workbench header, then **Your first call**.
+You'll compare two sentences, change one and see how the score changes.
+Use **Workbench** at the top of any lesson to return to the tabs.
+
+You can read the lessons without signing in. Running an example uses
+the same server and permissions as the rest of the workbench. If you
+maintain the manual, see [Writing lessons](manual.md).
+
+| Address | Answer |
+|---|---|
+| `GET /learn/` | The index: every part and lesson of `manual/SUMMARY.md`, in order. A lesson that is planned and not written is listed without a link. |
+| `GET /learn/<part>/<lesson>` | One lesson, such as `/learn/start/first-call`. |
+| `GET /learn/figures/<file>` | An image a lesson shows. |
+| `GET /learn/manual.css` | The pages' stylesheet. |
+
+The server renders each lesson as HTML. You can read the examples
+with JavaScript disabled or the gRPC server offline. The same Host
+check applies to lessons and other workbench pages. An unknown lesson
+returns 404 with a link to the index. Other methods return 405.
+
+The lessons are the ones the binary was built with (`turbo-manual`
+compiles `manual/` in), rendered once when the listener starts. To
+write a lesson, name the folder instead:
+
+```sh
+turbo-kserve-demo --manual-dir manual
+turbo-kserve ... --workbench-listen 127.0.0.1:8080 --workbench-manual-dir manual
+```
+
+The folder is then read and rendered again for every request, so you
+save a file and reload the page. A lesson that does not render answers
+500 on every page of the manual with each problem as
+`file:line: what is wrong`, the lines `turbo-manual check` prints; fix
+it and reload, with no restart. A symbolic link under the folder is
+such a problem, and so is a pipe or a file name that is not UTF-8: the
+pages show only the folder's own files. A folder with no `SUMMARY.md`
+of its own (a link to one does not count) stops the demo, or the
+server, at startup.
+
+The pages do not run their live blocks yet: the Run buttons and the
+interactive figures arrive with the page's script for the Learn area.
 
 ## What the page shows
 
@@ -896,6 +944,12 @@ the server's prost types. Nothing is mocked.
   writes refused without one, a malformed message refused before
   the server, and a share-alike bundle loading only for that user once
   accepted.
+- `demo/tests/learn.rs`: the Learn area with no server behind the
+  demo: the index in `SUMMARY.md` order, a lesson's prose and its live
+  block's fallback with no script, the stylesheet, 404 and 405, no
+  token asked, the Host rule; and a manual folder read again on each
+  request, with a broken lesson reported by file and line and a folder
+  that is no manual refused at startup.
 - `demo/tests/gate.rs`: with the server not there, every write and
   every unknown method refused without it and every read tried; the
   token; a write off loopback without a token refused at startup; the
