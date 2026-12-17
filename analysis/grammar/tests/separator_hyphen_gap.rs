@@ -42,10 +42,12 @@ fn a_separator_then_hyphen_gap_leaves_the_english_head_plain() {
         format!("no{b}-less than 3 hours after today"),
         format!("no-{j}less than 3 hours after today"),
         "no -less than 3 hours after today".to_owned(),
-        "no-less than 3 hours after today".to_owned(),
     ] {
         assert_eq!(rows(&english, &query), vec![plain.clone()], "{query:?}");
     }
+    // A tight hyphen keeps the negation and includes the shifted instant.
+    let tight = "no-less than 3 hours after today";
+    assert_eq!(rows(&english, tight), vec![(tight.to_owned(), "since".to_owned(), end, None)]);
 }
 
 #[test]
