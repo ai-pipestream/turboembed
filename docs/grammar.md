@@ -422,7 +422,8 @@ where they choose a reading:
   `menos de 3 días desde hoy` covers July 15 and 16, and `no menos de
   3 días desde hoy` includes July 17 and later. Clock windows start at
   midnight, so `menos de 3 horas desde hoy` runs from 00:00 to 03:00.
-  Without a comparison, `3 días desde hoy` stays a duration and a bound.
+  Without a comparison, `3 días desde hoy` moves the same way and is
+  July 17, as `3 días a partir de hoy` is.
   When `desde` opens a range in the same paragraph (`desde el lunes hasta
   el viernes`, or with `a`, `al`, `-`, `~`), the range wins and the
   duration stays separate. Non-range phrases after the date (`más de 3
@@ -467,15 +468,41 @@ where they choose a reading:
   is after 05:00. Days from a clock with no date name no day, so `3 days
   after 5pm` stays a length and a bound, and Spanish `más de 3 días
   después de las 5` keeps `más de 3 días después` counted from today,
-  with the hour as a filter of its own. `N minutes from <day>` keeps its
-  two mentions. A point that starts a range is not moved either: in `3
-  hours after 5pm to 7pm`, `3 hours after tomorrow at 9 to 5pm` and `3
-  horas después de las 5 hasta las 7` the length and the bounds stay as
-  they read without this rule. Such a point is not moved without the
-  word that ends its hour either: `3 days after tomorrow at 9 pm to
-  friday` does not move `tomorrow at 9` and leave `pm` in the free
-  text. A move in whole days from a day still starts a range, as in `3
-  days after christmas to january 5`.
+  with the hour as a filter of its own. A point that starts a range is
+  not moved either: in `3 hours after 5pm to 7pm`, `3 hours after
+  tomorrow at 9 to 5pm` and `3 horas después de las 5 hasta las 7` the
+  length and the bounds stay as they read without this rule. Such a
+  point is not moved without the word that ends its hour either: `3
+  days after tomorrow at 9 pm to friday` does not move `tomorrow at 9`
+  and leave `pm` in the free text. A move in whole days from a day
+  still starts a range, as in `3 days after christmas to january 5`.
+- `N <unit> from <point>`, Spanish `a partir de <punto>` and
+  `desde <punto>`, and Dutch `na`, `voor` and `vanaf` move the same way:
+  `3 minutes from today`, `3 minutos desde hoy` and `3 minuten vanaf
+  vandaag` are 2026-07-14 00:03, `15 minuten voor volgende maandag` is
+  2026-07-19 23:45, and `3 uur na 17:00` is 20:00. Recognizers-Text
+  cases English 173, Spanish 214 and Dutch 151, 210 and 374 expect a
+  duration and a separate date there, so they are recorded as
+  divergences. A comparison before the length bounds the moved point
+  as it does before `after`: `more than 3 hours from today`, `más de 3
+  horas desde hoy` and `meer dan 3 uur vanaf vandaag` are after 03:00.
+  A point that starts a range is not moved here either (`3 hours from
+  5pm to 7pm`, `3 uur voor 17:00 tot 19:00`, and the same before `til`
+  and `thru`), and a move in whole days still starts a range: `2 weeks
+  from today until august 15` runs from 2026-07-28. Spanish `desde`
+  opens a range itself, so `3 días desde hoy hasta el viernes` is a
+  length and that range. `binnen` and `dentro de` keep their window of
+  the length before a move these rules add (`binnen 3 uur na vandaag`,
+  `binnen 3 dagen vanaf kerstmis`, `dentro de 3 días desde mañana`),
+  Dutch `niet minder dan 3 uur voor morgen om 9 uur` keeps `minder dan
+  3 uur` and the bound, and a Dutch hour is not cut from `uur` (`3
+  dagen na morgen om 9 uur tot vrijdag`). A length with no span from a
+  day moves nothing (`menos de 1,5 meses desde 2026-07-01` keeps `menos
+  de 1,5 meses` and `desde 2026-07-01`), no move is built after Dutch
+  `langer dan` or `korter dan` (`langer dan 3 maanden vanaf kerstmis`
+  keeps its head on the length; `langer dan 3 maanden voor kerstmis`
+  reads its own move), and an upper head keeps its length as before
+  `after`: `at most 3 hours from today` is a length and `from today`.
 - A day counted from today and moved by whole days or weeks is the day
   it lands on, and a second move starts from that day. With today
   2026-03-01, `1 month after 1 day ago` is 2026-03-28, as `1 month after
