@@ -121,3 +121,10 @@ fn every_fault_of_a_lesson_is_reported_in_line_order() {
     let lines: Vec<u32> = faults.iter().map(|fault| fault.line).collect();
     assert_eq!(lines, [6, 8, 10]);
 }
+
+#[test]
+fn generated_heading_ids_cannot_be_reused_by_explicit_suffixes() {
+    let lesson = lesson("# T\n\n## Step\n\n## Step\n\n## Step-1\n\n## Step-2\n\n## Step\n").unwrap();
+    let ids: Vec<_> = lesson.headings.iter().map(|h| h.id.as_str()).collect();
+    assert_eq!(ids, ["t", "step", "step-1", "step-1-1", "step-2", "step-3"]);
+}

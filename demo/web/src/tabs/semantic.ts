@@ -47,8 +47,8 @@ async function embed(model: string, query: string, passages: string[]): Promise<
   // In turns: a server started with one session refuses a second call at once.
   const q = await inference.modelInfer({ modelName: model, parameters: role(model, "PROMPT_QUERY"), inputs: [texts("texts", [query])] });
   const p = await inference.modelInfer({ modelName: model, parameters: role(model, "PROMPT_DOCUMENT"), inputs: [texts("texts", passages)] });
-  const qv = vectorsOf(q)[0];
-  const pv = vectorsOf(p);
+  const qv = vectorsOf(q, 1)[0];
+  const pv = vectorsOf(p, passages.length);
   const sim = matrix(pv);
   const k = Math.max(1, parseInt(input("sem-k").value, 10) || 3);
   const near = pv.map((v, i) => ({ i, s: cosine(qv, v) })).sort((a, b) => b.s - a.s);

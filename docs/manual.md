@@ -410,7 +410,10 @@ the file in the repository. Schemes are read in any case. `#` alone
 leads to the top of the page. A link to a file of the repository may
 carry a query such as `?plain=1`; a link to a lesson or an image may
 not. Every file in the manual folder has a plain path, so an export
-writes only inside its folder.
+writes only inside its folder. Choose a lesson name that still works as
+a folder name after you remove `.md`. For example, `start/first-call.md`
+becomes `start/first-call`. The name `manual.css` at the top level is
+reserved for the stylesheet, and each folder uses `index.html` for its page.
 
 Images come from `manual/figures/` only, as `.svg`, `.png`, `.jpg`,
 `.jpeg` or `.webp`. A lesson loads nothing from another host, so it reads

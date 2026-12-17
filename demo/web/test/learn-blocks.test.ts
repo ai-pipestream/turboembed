@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { ModelInferRequestSchema, type ModelInferRequest } from "../src/gen/open_inference_grpc_pb.js";
+import { ModelInferRequestSchema, ModelInferResponseSchema, type ModelInferRequest } from "../src/gen/open_inference_grpc_pb.js";
 import { CapabilitiesResponseSchema, DeviceBackend } from "../src/gen/turbo_analysis_pb.js";
 import { fieldRows, textOf, typeOf } from "../src/learn/call.js";
 import { each, linesOf, path, settingsOf, type Context, type Recipe } from "../src/learn/contract.js";
@@ -14,6 +14,7 @@ import { reading, shade } from "../src/learn/figures/similarity.js";
 import { RUNS } from "../src/learn/registry.js";
 import { drawn, failure, methodOf, once, tripLine } from "../src/learn/run.js";
 import { matched } from "../src/learn/runs/embed.js";
+import { vectorsOf } from "../src/vectors.js";
 
 const attributes = [
   { name: "class", value: "turbo-block" },
@@ -237,4 +238,18 @@ test("run embed draws only an answer with one vector per text", () => {
   matched(["a", "b"], [[1], [2]]);
   assert.throws(() => matched(["a", "b"], [[1]]), /^Error: the answer holds 1 vector for 2 texts$/);
   assert.throws(() => matched(["a"], [[1], [2], [3]]), /^Error: the answer holds 3 vectors for 1 text$/);
+});
+
+test("only a matrix with one row per input is an embedding result", () => {
+  const reply = (shape: bigint[], bytes = 16) => create(ModelInferResponseSchema, {
+    outputs: [{ name: "vectors", datatype: "FP32", shape }],
+    rawOutputContents: [new Uint8Array(bytes)],
+  });
+  assert.deepEqual(vectorsOf(reply([2n, 2n]), 2), [[0, 0], [0, 0]]);
+  assert.throws(() => vectorsOf(reply([2n, 2n, 3n])), /matrix/);
+  assert.throws(() => vectorsOf(reply([4n])), /matrix/);
+  assert.throws(() => vectorsOf(reply([0n, 2n], 0)), /matrix/);
+  assert.throws(() => vectorsOf(reply([2n, 0n], 0)), /matrix/);
+  assert.throws(() => vectorsOf(reply([-2n, -2n])), /matrix/);
+  assert.throws(() => vectorsOf(reply([2n, 2n]), 3), /Expected 3 rows, received 2/);
 });
