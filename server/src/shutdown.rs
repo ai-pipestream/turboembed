@@ -23,6 +23,13 @@ impl Server {
     /// [`Self::stop_within`], answering with the sink forwarder's final
     /// counts as well: what the stop left unsent is in them (#2513).
     pub async fn stop_reporting(mut self, grace: std::time::Duration) -> Stopped {
+        // The workbench stops taking calls first, so its open streams end
+        // with its own message: once the server's watches stop, the
+        // server's own end of a stream could otherwise reach the page first.
+        #[cfg(feature = "workbench")]
+        if let Some(w) = &self.workbench {
+            w.close();
+        }
         self.state.shutdown();
         #[cfg(feature = "full")]
         self.search_registry.stopping.send_replace(true);
@@ -42,6 +49,10 @@ impl Server {
         }
         if let Some(h) = self.http.take() {
             clean &= h.finish(grace).await;
+        }
+        #[cfg(feature = "workbench")]
+        if let Some(w) = self.workbench.take() {
+            clean &= w.stop_within(grace).await;
         }
         if let Some(m) = self.metrics_task.take() {
             let _ = m.await;

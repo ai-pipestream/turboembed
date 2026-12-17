@@ -177,7 +177,7 @@ pub(crate) static RULES: &[Rule] = &[
         &[word("la"), word("semana"), word("despues"), word("de"), word("la"), word("proxima")],
         en::b_week_after_next,
     ),
-    rr("period_week_n", PERIOD, &[word("semana"), node(DIG)], en::b_week_n),
+    rr("period_week_n", PERIOD, &[word("semana"), node(DIG)], b_week_number),
     rr("period_week_n_of", PERIOD, &[word("semana"), node(DIG), node(DE), node(PERIOD)], b_week_n_of),
     rr("period_week_n_of_year", PERIOD, &[word("semana"), node(DIG), node(DE), node(YEAR)], |v, c| {
         let w = en::small(&v[0])?;
@@ -279,7 +279,7 @@ pub(crate) static RULES: &[Rule] = &[
     rr("period_el_rel_year_kind", PERIOD, &[word("el"), node(RELW), word("año"), node(KIND)], b_rel_other_year),
     rr("period_el_rel_kind_year", PERIOD, &[word("el"), node(RELW), node(KIND), word("año")], b_rel_other_year),
     rr("period_year_to_date", PERIOD, &[word("año"), word("hasta"), word("la"), word("fecha")], |_, c| {
-        emit_date(c, DateSpec::YearToDate)
+        (!other_year_before(c)).then(|| emit_date(c, DateSpec::YearToDate))?
     }),
     rr("period_rest_of_week", PERIOD, &[word("resto"), word("de"), word("la"), word("semana")], |_, c| {
         emit_date(c, DateSpec::RestOfWeek)
@@ -355,3 +355,30 @@ pub(crate) static RULES: &[Rule] = &[
     rr("hol_year", HOL, &[node(HOL), opt_word(","), node(YEAR)], en::b_holiday_year),
     rr("hol_of_year", HOL, &[node(HOL), node(DE), node(PERIOD)], b_holiday_of),
 ];
+
+/// Whether the word before `año hasta la fecha` picks another year:
+/// `el próximo año hasta la fecha` names next year, never the reference
+/// year up to today.
+fn other_year_before(c: &Ctx<'_>) -> bool {
+    c.before().filter(|&p| c.joins_previous(p + 1)).is_some_and(|p| {
+        matches!(
+            c.word(p),
+            "proximo"
+                | "proxima"
+                | "proximos"
+                | "proximas"
+                | "siguiente"
+                | "siguientes"
+                | "pasado"
+                | "pasada"
+                | "pasados"
+                | "pasadas"
+                | "anterior"
+                | "anteriores"
+                | "ultimo"
+                | "ultima"
+                | "ultimos"
+                | "ultimas"
+        )
+    })
+}
