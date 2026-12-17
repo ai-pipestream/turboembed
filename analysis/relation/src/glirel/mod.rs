@@ -31,7 +31,7 @@ use turbo::sentencepiece::SentencePiece;
 use turbo::status::{Error, invalid};
 use turbo_analysis::{ModelRef, Span};
 
-use crate::encoder::{DebertaEncoder, EncoderOptions, EncoderStates};
+use crate::encoder::{DebertaEncoder, EncoderOptions, EncoderStates, EverySession};
 use crate::zeroshot::{Mention, RelationError, RelationScorer};
 use heads::Heads;
 use prompt::{Prompt, Specials};
@@ -185,6 +185,16 @@ impl GlirelRelations {
         self.encoder.config().max_sequence
     }
 
+    /// The model/package's declared maximum sequence length before session overrides.
+    pub fn model_max_seq(&self) -> usize {
+        self.encoder.model_max_seq()
+    }
+
+    /// The longest text GLiREL reads, in words (its `max_len`).
+    pub fn max_words(&self) -> usize {
+        self.max_words
+    }
+
     /// Where the encoder runs: None for the CPU encoder itself.
     pub fn execution(&self) -> Option<&turbo_analysis::Execution> {
         self.encoder.execution()
@@ -193,6 +203,33 @@ impl GlirelRelations {
     /// Session compute dtype (`TURBO_DTYPE_*`), or None for the CPU encoder.
     pub fn compute_dtype(&self) -> Option<u32> {
         self.encoder.compute_dtype()
+    }
+
+    #[cfg(feature = "_test-session-run")]
+    #[doc(hidden)]
+    pub fn with_encoder_run_for_test(&self, execute: impl FnOnce()) {
+        self.encoder.with_encoder_run_for_test(execute);
+    }
+
+    /// Activity and poison state of the core encoder sessions as one, when
+    /// present: active when any session runs, poisoned when any is.
+    pub fn encoder_session_status(&self) -> Option<turbo_analysis_embed::encoder::SessionRunStatus> {
+        self.encoder.session_status()
+    }
+
+    /// Activity and poison state of each core encoder session; none for
+    /// the CPU encoder itself.
+    pub fn encoder_session_statuses(&self) -> Vec<turbo_analysis_embed::encoder::SessionRunStatus> {
+        self.encoder.session_statuses()
+    }
+
+    /// The same model with `sessions` encoder sessions on its core bundle,
+    /// so that many calls encode at the same time
+    /// ([`DebertaEncoder::open_sessions`]). A relation call is one row, so
+    /// a session takes one row a run.
+    pub fn with_sessions(mut self, sessions: u32) -> Result<Self, Error> {
+        self.encoder.open_sessions(sessions)?;
+        Ok(self)
     }
 
     /// Full runtime and session placement read back after opening the encoder.
@@ -218,6 +255,27 @@ impl GlirelRelations {
             return Err(RelationError::OverLimit { limit: "glirel max_len", max: self.max_words, got: p.words.len() });
         }
         Ok(p)
+    }
+
+    /// One short pass before any call reaches the model, as
+    /// `Gliner2Relations::warm` runs one: a one-word text with one label,
+    /// its encoder run on each session once (`EverySession`) and the heads
+    /// over the last run's states. A failed session run keeps the core's
+    /// status; a prompt over a limit is `CAPACITY` and any other failure
+    /// `INTERNAL`, as on the wire.
+    pub fn warm(&self) -> Result<(), Error> {
+        const WARM: &str = "warm";
+        let wire = |e: RelationError| {
+            let code = match e {
+                RelationError::OverLimit { .. } => turbo::status::CAPACITY,
+                _ => turbo::status::INTERNAL,
+            };
+            Error::new(code, format!("GLiREL warm: {e}"))
+        };
+        let prompt = self.prompt(WARM, &[WARM]).map_err(wire)?;
+        let every = EverySession::new(&self.encoder);
+        let passed = run(&every, &self.heads, prompt).map(drop);
+        passed.map_err(|e| every.failed().unwrap_or_else(|| wire(e)))
     }
 
     /// One encoder pass and the entity-free heads over `text` and `labels`.
@@ -412,6 +470,10 @@ pub fn words_of(words: &[Word], span: Span) -> Option<(usize, usize)> {
 }
 
 impl RelationScorer for GlirelRelations {
+    fn execution(&self) -> Option<turbo_analysis::Execution> {
+        GlirelRelations::execution(self).cloned()
+    }
+
     fn model_ref(&self) -> Option<ModelRef> {
         Some(self.model.clone())
     }

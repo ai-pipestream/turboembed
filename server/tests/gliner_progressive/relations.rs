@@ -27,6 +27,7 @@ async fn serve_relation_models(
                 device_name: None,
                 user: String::new(),
                 vocabulary: None,
+                accept_licences: Vec::new(),
             })
             .await
             .unwrap();

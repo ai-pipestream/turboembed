@@ -40,6 +40,15 @@ Local-only sits above them because nothing in it ever leaves the user's
 machine, which also covers what the share-alike term of CC BY-NC-SA
 asks, and a refused licence anywhere still wins over everything.
 
+The classes decide what the zoo fetches. What a server loads from a
+path the user gives is checked against them too (docs/kserve.md,
+Licences at load): a model under a permissive licence loads as it is,
+and one under any other class, a refused one or a licence the zoo does
+not know included, loads only after a person's yes. An acceptance in
+this file counts for an accept-first licence; a refused or unknown one
+has no text the file can hold, so its yes is given per start
+(`--accept-terms`) or per load (`accept_licences`).
+
 ### Granite requires an explicit download decision
 
 Users may download
@@ -293,6 +302,14 @@ for any artifact, so a bundle of a model trained on restricted data is
 directory in the cache is the bundle directory, and `turbo-kserve
 --model id=<id>` serves it from there (docs/kserve.md, Serving a model
 by id).
+
+A bundle of heads that `turbo-train-head assemble` writes is listed as
+an analysis artifact instead (`KIND_HEAD` or `KIND_MODEL` in
+`FORMAT_SAFETENSORS`, with its `manifest.json` among its files), where
+the tagger's lookups by language and component find it
+(analysis/tagger/src/zoo.rs). `turbo-kserve --model id=<id>` serves it
+from its cache directory too, by its zoo id alone, and the workbench
+installs it and loads the installed directory as it does any bundle.
 
 ### Importing a sealed bundle
 

@@ -14,6 +14,8 @@ import sys
 #
 #   server/proto/           compiled by the clients/rust and zoo-remote
 #                           build scripts, parsed by demo/tests/methods.rs
+#   demo/static/            the page, its bundle and its sample texts, compiled
+#                           into turbo-web, which the demo and the server run
 #   docs/analysis.md        embedded by the Markdown parser and structure tests
 #   docs/pii.md             checked by analysis/pii/tests/docs_paths.rs
 #   docs/licences.md        embedded by analysis/normalize/tests/extracted_pdf.rs
@@ -29,8 +31,10 @@ import sys
 #                           read by analysis/tokenize/tests/wordbreak.rs
 #   analysis/hunspell/tests/snapshot-pairs.txt
 #                           read by the goldens-tool recipe tests
+#   manual/                 embedded by the turbo-manual build script
 CROSS_CRATE_INPUTS = (
     ("server/proto/", ("turbo-client", "turbo-zoo-remote", "turbo-kserve-demo")),
+    ("demo/static/", ("turbo-web",)),
     ("docs/analysis.md", ("turbo-markdown-parser", "turbo-structure", "turbo-bpe-trainer")),
     ("docs/normalizers.md", ("turbo-normalize",)),
     ("docs/grpc.md", ("turbo-kserve",)),
@@ -48,6 +52,7 @@ CROSS_CRATE_INPUTS = (
     ("analysis/train-recipes/masc-references.txt", ("turbo-pins",)),
     ("analysis/normalize/tests/data/WordBreakTest-18.0.0.txt", ("turbo-tokenize",)),
     ("analysis/hunspell/tests/snapshot-pairs.txt", ("turbo-goldens-tool",)),
+    ("manual/", ("turbo-manual",)),
 )
 
 
@@ -93,7 +98,7 @@ def select(paths, packages, root):
         selected.update(extra)
         if path in {"LICENSE", "NOTICE"} or path.startswith((
                 "examples/docling/clients/", "examples/docling/data/",
-                "server/", "demo/", "clients/python/", "docs/grpc-quickstart.md", ".github/actions/setup-buf/",
+                "server/", "demo/", "turbo-web/", "clients/python/", "docs/grpc-quickstart.md", ".github/actions/setup-buf/",
                 "scripts/package-proto-stubs.", "scripts/build-web.", "scripts/e2e-web.", "scripts/generate-web-stubs.")):
             lanes.add("proto")
         elif path.startswith(("clients/java", "clients/build.gradle", "clients/settings.gradle",

@@ -11,7 +11,7 @@ use std::time::Duration;
 use tokio_stream::StreamExt as _;
 
 use crate::config::{DEFAULT_MAX_MESSAGE_BYTES as MAX, Device, ModelConfig};
-use crate::metrics::package_tests::{gliner, gliner2};
+use crate::metrics::package_tests::{gliner, gliner2, glirel};
 use crate::proto::ModelMetadataRequest;
 use crate::proto::grpc_inference_service_client::GrpcInferenceServiceClient;
 use crate::proto::result::analysis_service_client::AnalysisServiceClient;
@@ -187,6 +187,24 @@ async fn max_batch_and_max_seq_are_the_sessions_limits_or_refuse_the_load() {
     server.stop().await;
     let refusal =
         serve_gliner2(Limits { sessions: 1, max_batch: 0, max_seq: 129 }).await.err().expect("over the bundle");
+    assert!(refusal.contains("max_seq 129 is over the model's"), "{refusal}");
+
+    // GLiREL relation packages pool sibling encoder sessions and enforce the
+    // same single-row relation batch contract.
+    let serve_glirel = |limits| serve(glirel::package_with_core(), limits);
+    let server = serve_glirel(Limits { sessions: 3, max_batch: 1, max_seq: 0 }).await.unwrap();
+    assert!(sessions_line(&server, "idle_sessions").ends_with(" 3"), "three GLiREL sessions");
+    assert_eq!(limits_reported(&server).await, (1, 128));
+    server.stop().await;
+    let refusal = serve_glirel(Limits { sessions: 1, max_batch: 2, max_seq: 0 }).await.err().expect("two rows");
+    assert!(refusal.contains("max_batch 2: a GLiREL relation call is one row"), "{refusal}");
+
+    let server = serve_glirel(Limits { sessions: 2, max_batch: 0, max_seq: 16 }).await.unwrap();
+    assert_eq!(limits_reported(&server).await, (1, 16));
+    assert!(sessions_line(&server, "idle_sessions").ends_with(" 2"));
+    server.stop().await;
+    let refusal =
+        serve_glirel(Limits { sessions: 1, max_batch: 0, max_seq: 129 }).await.err().expect("over the bundle");
     assert!(refusal.contains("max_seq 129 is over the model's"), "{refusal}");
 }
 

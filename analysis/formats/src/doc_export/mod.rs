@@ -433,7 +433,18 @@ pub(crate) fn get_bound_layer<L: Layer>(
     expected_anchor: KeyId,
     expected_len: Option<usize>,
 ) -> Result<Option<&L>, FormatExportError> {
-    let key = Key::<L>::DEFAULT;
+    get_bound_instance(doc, "", expected_anchor, expected_len)
+}
+
+/// [`get_bound_layer`] for the instance of `L` named `instance` (the
+/// default one when empty).
+pub(crate) fn get_bound_instance<'d, L: Layer>(
+    doc: &'d Document,
+    instance: &'static str,
+    expected_anchor: KeyId,
+    expected_len: Option<usize>,
+) -> Result<Option<&'d L>, FormatExportError> {
+    let key = Key::<L>::named(instance);
     let Some(layer) = doc.get_key(&key) else {
         return Ok(None);
     };

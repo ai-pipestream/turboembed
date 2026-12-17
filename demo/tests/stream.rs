@@ -179,6 +179,7 @@ async fn document_graph_matches_between_connect_and_grpc() {
             device_name: None,
             user: String::new(),
             vocabulary: None,
+            accept_licences: Vec::new(),
         })
         .await
         .unwrap();

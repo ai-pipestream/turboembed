@@ -242,7 +242,7 @@ pub(super) fn drop_composed(parser: &Parser, text: &str, out: &mut Vec<Literal<'
             if !dated {
                 return false;
             }
-            let ctx = Ctx { text, lexed: parser.lexed(), start, end, times: parser.times() };
+            let ctx = Ctx { text, lexed: parser.lexed(), start, end, times: parser.times(), chart: parser.chart() };
             grammar.keep(Output::Time, node, &ctx)
         })
     });

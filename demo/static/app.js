@@ -1,4 +1,9 @@
 // Built by scripts/build-web.sh from demo/web/src; do not edit.
+var __defProp = Object.defineProperty;
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, { get: all[name], enumerable: true });
+};
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/reflect/names.js
 function protoCamelCase(snakeCase) {
@@ -162,23 +167,23 @@ var decimalFrom1e7WithLeadingZeros = (digit1e7) => {
   const partial = String(digit1e7);
   return "0000000".slice(partial.length) + partial;
 };
-function varint32write(value, bytes2) {
+function varint32write(value, bytes3) {
   if (value >>> 0 < 128) {
-    bytes2.push(value);
+    bytes3.push(value);
     return;
   }
   if (value >= 0) {
     while (value > 127) {
-      bytes2.push(value & 127 | 128);
+      bytes3.push(value & 127 | 128);
       value = value >>> 7;
     }
-    bytes2.push(value);
+    bytes3.push(value);
   } else {
     for (let i = 0; i < 9; i++) {
-      bytes2.push(value & 127 | 128);
+      bytes3.push(value & 127 | 128);
       value = value >> 7;
     }
-    bytes2.push(1);
+    bytes3.push(1);
   }
 }
 function varint32read() {
@@ -693,16 +698,16 @@ function getTextEncoding() {
       encodeUtf8(text) {
         return textEncoder.encode(text);
       },
-      decodeUtf8(bytes2, strict) {
+      decodeUtf8(bytes3, strict) {
         if (strict) {
           if (!textDecoderStrict) {
             textDecoderStrict = new globals.TextDecoder("utf-8", {
               fatal: true
             });
           }
-          return textDecoderStrict.decode(bytes2);
+          return textDecoderStrict.decode(bytes3);
         }
-        return textDecoder.decode(bytes2);
+        return textDecoder.decode(bytes3);
       },
       checkUtf8(text) {
         try {
@@ -728,9 +733,9 @@ function getTextEncoding() {
 }
 function emulateEncodeInto(encodeUtf8) {
   return (text, dest) => {
-    const bytes2 = encodeUtf8(text);
-    dest.set(bytes2);
-    return { written: bytes2.byteLength };
+    const bytes3 = encodeUtf8(text);
+    dest.set(bytes3);
+    return { written: bytes3.byteLength };
   };
 }
 
@@ -772,11 +777,11 @@ var BinaryWriter = class {
    * was last used.
    */
   view() {
-    const bytes2 = this.buffer;
+    const bytes3 = this.buffer;
     const view = this.viewCache;
-    if (view.byteLength === bytes2.byteLength)
+    if (view.byteLength === bytes3.byteLength)
       return view;
-    const newView = new DataView(bytes2.buffer);
+    const newView = new DataView(bytes3.buffer);
     this.viewCache = newView;
     return newView;
   }
@@ -915,11 +920,11 @@ var BinaryWriter = class {
     this.ensureCapacity(len * 3 + 5);
     const lenPrefixSizeGuess = varint32Size(len);
     const buf = this.buffer;
-    const start2 = this.pos;
-    const { written } = this.encodeUtf8Into(value, buf.subarray(start2 + lenPrefixSizeGuess));
+    const start3 = this.pos;
+    const { written } = this.encodeUtf8Into(value, buf.subarray(start3 + lenPrefixSizeGuess));
     const lenPrefixSize = varint32Size(written);
     if (lenPrefixSize != lenPrefixSizeGuess) {
-      buf.copyWithin(start2 + lenPrefixSize, start2 + lenPrefixSizeGuess, start2 + lenPrefixSizeGuess + written);
+      buf.copyWithin(start3 + lenPrefixSize, start3 + lenPrefixSizeGuess, start3 + lenPrefixSizeGuess + written);
     }
     this.uint32(written);
     this.pos += written;
@@ -1090,9 +1095,9 @@ var BinaryReader = class {
    * that do not fit in uint32 are rejected.
    */
   tag() {
-    const start2 = this.pos;
+    const start3 = this.pos;
     const tag = this.uint32();
-    const bytesRead = this.pos - start2;
+    const bytesRead = this.pos - start3;
     if (bytesRead > 5 || bytesRead == 5 && this.buf[this.pos - 1] > 15) {
       throw new Error("illegal tag: varint overflows uint32");
     }
@@ -1112,7 +1117,7 @@ var BinaryReader = class {
    * this method throws.
    */
   skip(wireType, fieldNo, recursionLimit = 100) {
-    let start2 = this.pos;
+    let start3 = this.pos;
     switch (wireType) {
       case WireType.Varint:
         while (this.buf[this.pos++] & 128) {
@@ -1147,7 +1152,7 @@ var BinaryReader = class {
         throw new Error("cant skip wire type " + wireType);
     }
     this.assertBounds();
-    return this.buf.subarray(start2, this.pos);
+    return this.buf.subarray(start3, this.pos);
   }
   /**
    * Throws error if position in byte array is out of range.
@@ -1247,30 +1252,30 @@ var BinaryReader = class {
    * Read a `bytes` field, length-delimited arbitrary data.
    */
   bytes() {
-    let len = this.uint32(), start2 = this.pos;
+    let len = this.uint32(), start3 = this.pos;
     this.pos += len;
     this.assertBounds();
-    return this.buf.subarray(start2, start2 + len);
+    return this.buf.subarray(start3, start3 + len);
   }
   /**
    * Read a `string` field, length-delimited data converted to UTF-8 text. If
    * `strict` is true, throw on invalid UTF-8 instead of substituting U+FFFD.
    */
   string(strict) {
-    const bytes2 = this.bytes();
-    const len = bytes2.length;
+    const bytes3 = this.bytes();
+    const len = bytes3.length;
     if (len <= ASCII_MAX_LENGTH) {
       const codes = new Array(len);
       for (let i = 0; i < len; i++) {
-        const byte2 = bytes2[i];
+        const byte2 = bytes3[i];
         if (byte2 > 127) {
-          return this.decodeUtf8(bytes2, strict);
+          return this.decodeUtf8(bytes3, strict);
         }
         codes[i] = byte2;
       }
       return String.fromCharCode.apply(String, codes);
     }
-    return this.decodeUtf8(bytes2, strict);
+    return this.decodeUtf8(bytes3, strict);
   }
 };
 function assertInt32(arg) {
@@ -2180,11 +2185,11 @@ function base64Decode(base64Str) {
   if ((len & 3) == 0 && base64Str[len - 1] == "=") {
     size2 -= base64Str[len - 2] == "=" ? 2 : 1;
   }
-  const bytes2 = new Uint8Array(size2);
+  const bytes3 = new Uint8Array(size2);
   let written = -1;
   if (nativeSetFromBase64) {
     try {
-      const result2 = nativeSetFromBase64.call(bytes2, base64Str);
+      const result2 = nativeSetFromBase64.call(bytes3, base64Str);
       if (result2.read == len) {
         written = result2.written;
       }
@@ -2192,11 +2197,11 @@ function base64Decode(base64Str) {
     }
   }
   if (written < 0) {
-    written = setFromBase64(bytes2, base64Str);
+    written = setFromBase64(bytes3, base64Str);
   }
-  return written == size2 ? bytes2 : bytes2.subarray(0, written);
+  return written == size2 ? bytes3 : bytes3.subarray(0, written);
 }
-function setFromBase64(bytes2, base64Str) {
+function setFromBase64(bytes3, base64Str) {
   const table2 = getDecodeTable();
   let bytePos = 0, groupPos = 0, b, p = 0;
   for (let i = 0; i < base64Str.length; i++) {
@@ -2223,17 +2228,17 @@ function setFromBase64(bytes2, base64Str) {
         groupPos = 1;
         break;
       case 1:
-        bytes2[bytePos++] = p << 2 | (b & 48) >> 4;
+        bytes3[bytePos++] = p << 2 | (b & 48) >> 4;
         p = b;
         groupPos = 2;
         break;
       case 2:
-        bytes2[bytePos++] = (p & 15) << 4 | (b & 60) >> 2;
+        bytes3[bytePos++] = (p & 15) << 4 | (b & 60) >> 2;
         p = b;
         groupPos = 3;
         break;
       case 3:
-        bytes2[bytePos++] = (p & 3) << 6 | b;
+        bytes3[bytePos++] = (p & 3) << 6 | b;
         groupPos = 0;
         break;
     }
@@ -2248,15 +2253,15 @@ var toBase64OptionsMap = {
   std_raw: { alphabet: "base64", omitPadding: true },
   url: { alphabet: "base64url", omitPadding: true }
 };
-function base64Encode(bytes2, encoding = "std") {
+function base64Encode(bytes3, encoding = "std") {
   if (nativeToBase64) {
-    return nativeToBase64.call(bytes2, toBase64OptionsMap[encoding]);
+    return nativeToBase64.call(bytes3, toBase64OptionsMap[encoding]);
   }
   const table2 = getEncodeTable(encoding);
   const pad = encoding == "std";
   let base64 = "", groupPos = 0, b, p = 0;
-  for (let i = 0; i < bytes2.length; i++) {
-    b = bytes2[i];
+  for (let i = 0; i < bytes3.length; i++) {
+    b = bytes3[i];
     switch (groupPos) {
       case 0:
         base64 += table2[b >> 2];
@@ -3661,8 +3666,8 @@ function longToLocal(field3, value) {
 }
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/message.js
-function messageDesc(file, path2, ...paths) {
-  return paths.reduce((acc, cur) => acc.nestedMessages[cur], file.messages[path2]);
+function messageDesc(file, path3, ...paths) {
+  return paths.reduce((acc, cur) => acc.nestedMessages[cur], file.messages[path3]);
 }
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/descriptor_pb.js
@@ -3835,9 +3840,9 @@ var SymbolVisibility;
 function makeReadContext(options2) {
   return Object.assign(Object.assign({ readUnknownFields: true, recursionLimit: 100 }, options2), { depth: 0 });
 }
-function fromBinary(schema, bytes2, options2) {
+function fromBinary(schema, bytes3, options2) {
   const message = create(schema);
-  compiledReader(schema).read(message, new BinaryReader(bytes2), makeReadContext(options2), bytes2.byteLength);
+  compiledReader(schema).read(message, new BinaryReader(bytes3), makeReadContext(options2), bytes3.byteLength);
   return message;
 }
 var compiledReaders = /* @__PURE__ */ new WeakMap();
@@ -3979,13 +3984,13 @@ function compileEnumFieldReader(field3) {
         message[localName] = val;
       }
     } else if (ctx.readUnknownFields) {
-      const bytes2 = [];
-      varint32write(val, bytes2);
+      const bytes3 = [];
+      varint32write(val, bytes3);
       const unknownFields = (_a2 = message.$unknown) !== null && _a2 !== void 0 ? _a2 : [];
       unknownFields.push({
         no: fieldNo,
         wireType,
-        data: new Uint8Array(bytes2)
+        data: new Uint8Array(bytes3)
       });
       message.$unknown = unknownFields;
     }
@@ -4169,11 +4174,11 @@ function fileDesc(b64, imports) {
 }
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/service.js
-function serviceDesc(file, path2, ...paths) {
+function serviceDesc(file, path3, ...paths) {
   if (paths.length > 0) {
     throw new Error();
   }
-  return file.services[path2];
+  return file.services[path3];
 }
 
 // demo/web/src/gen/turbo_typed_annotations_pb.ts
@@ -4208,13 +4213,13 @@ var LayerErrorKind = /* @__PURE__ */ ((LayerErrorKind2) => {
 
 // demo/web/src/tabs/analyze-models.ts
 function analyzeModels(served2, required) {
-  return served2.filter((model) => {
-    if (model.task === "TASK_OPEN_SPAN") return true;
-    if (model.task !== "TASK_EMBED") return false;
-    if (!required.includes("TASK_EMBED")) return !!(model.vocabulary?.stopwords || model.vocabulary?.glossary);
-    if (required.includes("head.any") && !model.headSteps.length) return false;
-    return !required.includes("embed.sparse") || model.sparseEmbeddings !== false;
-  }).map((model) => model.name);
+  return served2.filter((model3) => {
+    if (model3.task === "TASK_OPEN_SPAN") return true;
+    if (model3.task !== "TASK_EMBED") return false;
+    if (!required.includes("TASK_EMBED")) return !!(model3.vocabulary?.stopwords || model3.vocabulary?.glossary);
+    if (required.includes("head.any") && !model3.headSteps.length) return false;
+    return !required.includes("embed.sparse") || model3.sparseEmbeddings !== false;
+  }).map((model3) => model3.name);
 }
 
 // demo/web/src/gen/turbo_search_projection_pb.ts
@@ -4230,7 +4235,7 @@ var file_turbo_rerank_highlight = /* @__PURE__ */ fileDesc("Chx0dXJib19yZXJhbmtf
 var file_turbo_pii_policy = /* @__PURE__ */ fileDesc("ChZ0dXJib19waWlfcG9saWN5LnByb3RvEg90dXJiby5yZXN1bHQudjEi8wIKD1JlZGFjdGlvblBvbGljeRIKCgJpZBgBIAEoCRIQCghyZXZpc2lvbhgCIAEoBBIUCgxjdXN0b21fa2luZHMYAyADKAkSMAoKa2luZF9ydWxlcxgEIAMoCzIcLnR1cmJvLnJlc3VsdC52MS5QaWlLaW5kUnVsZRI9ChBkZWZhdWx0X3N0cmF0ZWd5GAUgASgLMiMudHVyYm8ucmVzdWx0LnYxLlBpaURlZmF1bHRTdHJhdGVneRIsCgVhbGxvdxgGIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5QaWlBbGxvd0xpc3QSKgoEZGVueRgHIAMoCzIcLnR1cmJvLnJlc3VsdC52MS5QaWlEZW55TGlzdBJAChJjdXN0b21faWRlbnRpZmllcnMYCCADKAsyJC50dXJiby5yZXN1bHQudjEuUGlpQ3VzdG9tSWRlbnRpZmllchIfChdyZWRhY3RfYW5kX2ZsYWdfdW5rbm93bhgJIAEoCCLMAgoLUGlpS2luZFJ1bGUSDwoHcnVsZV9pZBgBIAEoCRIpCgRraW5kGAIgASgLMhsudHVyYm8ucmVzdWx0LnYxLlBpaUtpbmRSZWYSLAoFc3RhdGUYAyABKA4yHS50dXJiby5yZXN1bHQudjEuUGlpUnVsZVN0YXRlEjUKCnN0cmF0ZWdpZXMYBCADKAsyIS50dXJiby5yZXN1bHQudjEuUGlpU3RyYXRlZ3lFbnRyeRIsCgVhbGxvdxgFIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5QaWlBbGxvd0xpc3QSMQoGbGFiZWxzGAYgASgLMiEudHVyYm8ucmVzdWx0LnYxLlBpaUxhYmVsT3ZlcnJpZGUSOwoPcmVsZWFzZV9jZWlsaW5nGAcgASgLMiIudHVyYm8ucmVzdWx0LnYxLlBpaVJlbGVhc2VDZWlsaW5nIkEKEVBpaVJlbGVhc2VDZWlsaW5nEiwKBWZvcm1zGAEgAygOMh0udHVyYm8ucmVzdWx0LnYxLlBpaVZhbHVlRm9ybSJ5ChBQaWlMYWJlbE92ZXJyaWRlEjkKC3JlcXVpcmVtZW50GAEgASgOMiQudHVyYm8ucmVzdWx0LnYxLlBpaUxhYmVsUmVxdWlyZW1lbnQSFAoMd2luZG93X3dvcmRzGAIgASgNEhQKDGV4dHJhX2xhYmVscxgDIAMoCSJ+ChBQaWlTdHJhdGVneUVudHJ5EjMKBHdoZW4YASADKAsyJS50dXJiby5yZXN1bHQudjEuUGlpU3RyYXRlZ3lDb25kaXRpb24SNQoIc3RyYXRlZ3kYAiABKAsyIy50dXJiby5yZXN1bHQudjEuUGlpUmV3cml0ZVN0cmF0ZWd5IqMCChRQaWlTdHJhdGVneUNvbmRpdGlvbhJGCg9jaGVja3N1bV9wYXNzZWQYASABKAsyKy50dXJiby5yZXN1bHQudjEuUGlpQ2hlY2tzdW1QYXNzZWRDb25kaXRpb25IABJCCg1sYWJlbF9wcmVzZW50GAIgASgLMikudHVyYm8ucmVzdWx0LnYxLlBpaUxhYmVsUHJlc2VudENvbmRpdGlvbkgAEjkKCGRldGVjdG9yGAMgASgLMiUudHVyYm8ucmVzdWx0LnYxLlBpaURldGVjdG9yQ29uZGl0aW9uSAASPAoOc2NvcmVfYXRfbGVhc3QYBCABKAsyIi50dXJiby5yZXN1bHQudjEuUGlpU2NvcmVDb25kaXRpb25IAEIGCgR0ZXN0IlcKGlBpaUNoZWNrc3VtUGFzc2VkQ29uZGl0aW9uEjkKCmFsZ29yaXRobXMYASADKA4yJS50dXJiby5yZXN1bHQudjEuUGlpQ2hlY2tzdW1BbGdvcml0aG0iGgoYUGlpTGFiZWxQcmVzZW50Q29uZGl0aW9uIjMKFFBpaURldGVjdG9yQ29uZGl0aW9uEgoKAmlkGAEgASgJEg8KB3ZlcnNpb24YAiABKAkiYQoRUGlpU2NvcmVDb25kaXRpb24SKwoEa2luZBgBIAEoDjIdLnR1cmJvLnJlc3VsdC52MS5QaWlTY29yZUtpbmQSCwoDbWluGAIgASgCEhIKCmNhbGlicmF0ZWQYAyABKAgi+gYKElBpaVJld3JpdGVTdHJhdGVneRIwCgRtYXNrGAEgASgLMiAudHVyYm8ucmVzdWx0LnYxLlBpaU1hc2tTdHJhdGVneUgAEjQKBmZvcm1hdBgCIAEoCzIiLnR1cmJvLnJlc3VsdC52MS5QaWlGb3JtYXRTdHJhdGVneUgAEi4KA21hcBgDIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5QaWlNYXBTdHJhdGVneUgAEjgKCHRydW5jYXRlGAQgASgLMiQudHVyYm8ucmVzdWx0LnYxLlBpaVRydW5jYXRlU3RyYXRlZ3lIABIzCgZsYXN0X24YBSABKAsyIS50dXJiby5yZXN1bHQudjEuUGlpTGFzdE5TdHJhdGVneUgAEjwKCmFiYnJldmlhdGUYBiABKAsyJi50dXJiby5yZXN1bHQudjEuUGlpQWJicmV2aWF0ZVN0cmF0ZWd5SAASPQoLa2V5ZWRfdG9rZW4YByABKAsyJi50dXJiby5yZXN1bHQudjEuUGlpS2V5ZWRUb2tlblN0cmF0ZWd5SAASNAoGc2hhMjU2GAggASgLMiIudHVyYm8ucmVzdWx0LnYxLlBpaVNoYTI1NlN0cmF0ZWd5SAASOQoLc3RhdGljX3RleHQYCSABKAsyIi50dXJiby5yZXN1bHQudjEuUGlpU3RhdGljU3RyYXRlZ3lIABI6Cglwc2V1ZG9ueW0YCiABKAsyJS50dXJiby5yZXN1bHQudjEuUGlpUHNldWRvbnltU3RyYXRlZ3lIABJECg96aXBfc2FmZV9oYXJib3IYCyABKAsyKS50dXJiby5yZXN1bHQudjEuUGlpWmlwU2FmZUhhcmJvclN0cmF0ZWd5SAASRAoPYWdlX3NhZmVfaGFyYm9yGAwgASgLMikudHVyYm8ucmVzdWx0LnYxLlBpaUFnZVNhZmVIYXJib3JTdHJhdGVneUgAEjAKBGRhdGUYDSABKAsyIC50dXJiby5yZXN1bHQudjEuUGlpRGF0ZVN0cmF0ZWd5SAASOQoLYWVzXzI1Nl9nY20YDiABKAsyIi50dXJiby5yZXN1bHQudjEuUGlpQWVzR2NtU3RyYXRlZ3lIABIuCgNmZjEYDyABKAsyHy50dXJiby5yZXN1bHQudjEuUGlpRmYxU3RyYXRlZ3lIAEIKCghzdHJhdGVneSKRAQoSUGlpRGVmYXVsdFN0cmF0ZWd5EjAKBG1hc2sYASABKAsyIC50dXJiby5yZXN1bHQudjEuUGlpTWFza1N0cmF0ZWd5SAASPQoLa2V5ZWRfdG9rZW4YAiABKAsyJi50dXJiby5yZXN1bHQudjEuUGlpS2V5ZWRUb2tlblN0cmF0ZWd5SABCCgoIc3RyYXRlZ3kiOQoPUGlpTWFza1N0cmF0ZWd5EhEKCW1hc2tfY2hhchgBIAEoCRITCgtrZWVwX2Zvcm1hdBgCIAEoCCIlChFQaWlGb3JtYXRTdHJhdGVneRIQCgh0ZW1wbGF0ZRgBIAEoCSJ4ChNQaWlUcnVuY2F0ZVN0cmF0ZWd5EioKBHNpZGUYASABKA4yHC50dXJiby5yZXN1bHQudjEuUGlpS2VlcFNpZGUSDQoFY291bnQYAiABKA0SEQoJbWFza19jaGFyGAMgASgJEhMKC2tlZXBfZm9ybWF0GAQgASgIIkkKEFBpaUxhc3ROU3RyYXRlZ3kSDQoFY291bnQYASABKA0SEQoJbWFza19jaGFyGAIgASgJEhMKC2tlZXBfZm9ybWF0GAMgASgIIm0KFVBpaUFiYnJldmlhdGVTdHJhdGVneRIRCglzZXBhcmF0b3IYASABKAkSEAoIdHJhaWxpbmcYAiABKAkSGAoQcHJlc2VydmVfaHlwaGVucxgDIAEoCBIVCg1wcmVzZXJ2ZV9jYXNlGAQgASgIIkoKGFBpaVppcFNhZmVIYXJib3JTdHJhdGVneRIRCgltYXNrX2NoYXIYASABKAkSGwoTcmVzdHJpY3RlZF9wcmVmaXhlcxgCIAMoCSItChhQaWlBZ2VTYWZlSGFyYm9yU3RyYXRlZ3kSEQoJbWFza19jaGFyGAEgASgJIvsBCg9QaWlEYXRlU3RyYXRlZ3kSLAoEeWVhchgBIAEoCzIcLnR1cmJvLnJlc3VsdC52MS5QaWlEYXRlWWVhckgAEi4KBXNoaWZ0GAIgASgLMh0udHVyYm8ucmVzdWx0LnYxLlBpaURhdGVTaGlmdEgAEjQKCHJlbGF0aXZlGAMgASgLMiAudHVyYm8ucmVzdWx0LnYxLlBpaURhdGVSZWxhdGl2ZUgAEjkKC3NhZmVfaGFyYm9yGAUgASgLMiIudHVyYm8ucmVzdWx0LnYxLlBpaURhdGVTYWZlSGFyYm9ySAASEQoJbWFza19jaGFyGAQgASgJQgYKBG1vZGUiDQoLUGlpRGF0ZVllYXIijQEKDFBpaURhdGVTaGlmdBINCgV5ZWFycxgBIAEoBRIOCgZtb250aHMYAiABKAUSDAoEZGF5cxgDIAEoBRItCgNrZXkYBCABKAsyIC50dXJiby5yZXN1bHQudjEuUGlpUG9saWN5S2V5UmVmEhAKCG1heF9kYXlzGAUgASgNEg8KB2NvbnRleHQYBiABKAkiJAoPUGlpRGF0ZVJlbGF0aXZlEhEKCXJlZmVyZW5jZRgBIAEoCSImChFQaWlEYXRlU2FmZUhhcmJvchIRCglyZWZlcmVuY2UYASABKAkiUwoRUGlpQWVzR2NtU3RyYXRlZ3kSLQoDa2V5GAEgASgLMiAudHVyYm8ucmVzdWx0LnYxLlBpaVBvbGljeUtleVJlZhIPCgdjb250ZXh0GAIgASgJIoEBCg5QaWlGZjFTdHJhdGVneRItCgNrZXkYASABKAsyIC50dXJiby5yZXN1bHQudjEuUGlpUG9saWN5S2V5UmVmEjEKCGFscGhhYmV0GAIgASgOMh8udHVyYm8ucmVzdWx0LnYxLlBpaUZmMUFscGhhYmV0Eg0KBXR3ZWFrGAMgASgJIi4KD1BpaVBvbGljeUtleVJlZhIKCgJpZBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgNIlYKFVBpaUtleWVkVG9rZW5TdHJhdGVneRItCgNrZXkYASABKAsyIC50dXJiby5yZXN1bHQudjEuUGlpUG9saWN5S2V5UmVmEg4KBmxlbmd0aBgCIAEoDSJIChFQaWlTaGEyNTZTdHJhdGVneRIOCgZsZW5ndGgYASABKA0SEwoLa2luZF9wcmVmaXgYAiABKAgSDgoGcHJlZml4GAMgASgJIigKEVBpaVN0YXRpY1N0cmF0ZWd5EhMKC3JlcGxhY2VtZW50GAEgASgJIjYKFFBpaVBzZXVkb255bVN0cmF0ZWd5Eg4KBnByZWZpeBgBIAEoCRIOCgZzdWZmaXgYAiABKAkigwIKDlBpaU1hcFN0cmF0ZWd5EjEKB2VudHJpZXMYASABKAsyHi50dXJiby5yZXN1bHQudjEuUGlpTWFwRW50cmllc0gAEjcKCmRpY3Rpb25hcnkYAiABKAsyIS50dXJiby5yZXN1bHQudjEuUGlpRGljdGlvbmFyeVJlZkgAEhYKDmNhc2Vfc2Vuc2l0aXZlGAMgASgIEi0KBnRhcmdldBgEIAEoDjIdLnR1cmJvLnJlc3VsdC52MS5QaWlNYXBUYXJnZXQSNQoIZmFsbGJhY2sYBSABKAsyIy50dXJiby5yZXN1bHQudjEuUGlpUmV3cml0ZVN0cmF0ZWd5QgcKBXRhYmxlIn0KDVBpaU1hcEVudHJpZXMSPAoHZW50cmllcxgBIAMoCzIrLnR1cmJvLnJlc3VsdC52MS5QaWlNYXBFbnRyaWVzLkVudHJpZXNFbnRyeRouCgxFbnRyaWVzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASI3ChBQaWlEaWN0aW9uYXJ5UmVmEhMKC2FydGlmYWN0X2lkGAEgASgJEg4KBnNoYTI1NhgCIAEoCSJ+Cg1QaWlUZXJtU291cmNlEioKBXRlcm1zGAEgASgLMhkudHVyYm8ucmVzdWx0LnYxLlBpaVRlcm1zSAASNwoKZGljdGlvbmFyeRgCIAEoCzIhLnR1cmJvLnJlc3VsdC52MS5QaWlEaWN0aW9uYXJ5UmVmSABCCAoGc291cmNlIhkKCFBpaVRlcm1zEg0KBXRlcm1zGAEgAygJIm0KD1BpaUFsbG93UGF0dGVybhIxCgZzeW50YXgYASABKA4yIS50dXJiby5yZXN1bHQudjEuUGlpUGF0dGVyblN5bnRheBIPCgdwYXR0ZXJuGAIgASgJEhYKDmNhc2Vfc2Vuc2l0aXZlGAMgASgIIokBCgxQaWlBbGxvd0xpc3QSLQoFdGVybXMYASADKAsyHi50dXJiby5yZXN1bHQudjEuUGlpVGVybVNvdXJjZRIWCg5jYXNlX3NlbnNpdGl2ZRgCIAEoCBIyCghwYXR0ZXJucxgDIAMoCzIgLnR1cmJvLnJlc3VsdC52MS5QaWlBbGxvd1BhdHRlcm4ivQEKC1BpaURlbnlMaXN0Eg8KB3J1bGVfaWQYASABKAkSKQoEa2luZBgCIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5QaWlLaW5kUmVmEi0KBXRlcm1zGAMgASgLMh4udHVyYm8ucmVzdWx0LnYxLlBpaVRlcm1Tb3VyY2USFgoOY2FzZV9zZW5zaXRpdmUYBCABKAgSEQoJbWF4X2VkaXRzGAUgASgNEhgKEGNhcGl0YWxpemVkX29ubHkYBiABKAgieAoTUGlpQ3VzdG9tSWRlbnRpZmllchIPCgdydWxlX2lkGAEgASgJEikKBGtpbmQYAiABKAsyGy50dXJiby5yZXN1bHQudjEuUGlpS2luZFJlZhINCgVzaGFwZRgDIAEoCRIWCg5jYXNlX3NlbnNpdGl2ZRgEIAEoCCJ2ChVQaWlSZWRhY3Rpb25TZWxlY3Rpb24SMgoGaW5saW5lGAEgASgLMiAudHVyYm8ucmVzdWx0LnYxLlJlZGFjdGlvblBvbGljeUgAEg4KBG5hbWUYAiABKAlIABIPCgdkcnlfcnVuGAMgASgIQggKBnBvbGljeSpnCgxQaWlSdWxlU3RhdGUSHgoaUElJX1JVTEVfU1RBVEVfVU5TUEVDSUZJRUQQABIaChZQSUlfUlVMRV9TVEFURV9FTkFCTEVEEAESGwoXUElJX1JVTEVfU1RBVEVfRElTQUJMRUQQAiqiAQoTUGlpTGFiZWxSZXF1aXJlbWVudBIlCiFQSUlfTEFCRUxfUkVRVUlSRU1FTlRfVU5TUEVDSUZJRUQQABIeChpQSUlfTEFCRUxfUkVRVUlSRU1FTlRfTk9ORRABEiIKHlBJSV9MQUJFTF9SRVFVSVJFTUVOVF9SRVFVSVJFRBACEiAKHFBJSV9MQUJFTF9SRVFVSVJFTUVOVF9CT09TVFMQAypcCgtQaWlLZWVwU2lkZRIdChlQSUlfS0VFUF9TSURFX1VOU1BFQ0lGSUVEEAASFwoTUElJX0tFRVBfU0lERV9TVEFSVBABEhUKEVBJSV9LRUVQX1NJREVfRU5EEAIqmwEKDlBpaUZmMUFscGhhYmV0EiAKHFBJSV9GRjFfQUxQSEFCRVRfVU5TUEVDSUZJRUQQABIbChdQSUlfRkYxX0FMUEhBQkVUX0RJR0lUUxABEicKI1BJSV9GRjFfQUxQSEFCRVRfVVBQRVJfQUxQSEFOVU1FUklDEAISIQodUElJX0ZGMV9BTFBIQUJFVF9BTFBIQU5VTUVSSUMQAyqTAQoMUGlpTWFwVGFyZ2V0Eh4KGlBJSV9NQVBfVEFSR0VUX1VOU1BFQ0lGSUVEEAASKAokUElJX01BUF9UQVJHRVRfTk9STUFMSVpFRF9PUl9TVVJGQUNFEAESHQoZUElJX01BUF9UQVJHRVRfTk9STUFMSVpFRBACEhoKFlBJSV9NQVBfVEFSR0VUX1NVUkZBQ0UQAypxChBQaWlQYXR0ZXJuU3ludGF4EiIKHlBJSV9QQVRURVJOX1NZTlRBWF9VTlNQRUNJRklFRBAAEhwKGFBJSV9QQVRURVJOX1NZTlRBWF9TSEFQRRABEhsKF1BJSV9QQVRURVJOX1NZTlRBWF9HTE9CEAJiBnByb3RvMw", [file_turbo_typed_annotations]);
 
 // demo/web/src/gen/turbo_analysis_pb.ts
-var file_turbo_analysis = /* @__PURE__ */ fileDesc("ChR0dXJib19hbmFseXNpcy5wcm90bxIPdHVyYm8ucmVzdWx0LnYxIhUKE0NhcGFiaWxpdGllc1JlcXVlc3Qi0QIKFENhcGFiaWxpdGllc1Jlc3BvbnNlEjQKB2J1bmRsZXMYASADKAsyIy50dXJiby5yZXN1bHQudjEuQnVuZGxlQ2FwYWJpbGl0aWVzEi0KBmxpbWl0cxgCIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5SZXN1bHRMaW1pdHMSLQoGc2VydmVyGAMgASgLMh0udHVyYm8ucmVzdWx0LnYxLlNlcnZlckxpbWl0cxI2Cghwcm9maWxlcxgEIAMoCzIkLnR1cmJvLnJlc3VsdC52MS5Qcm9maWxlQ2FwYWJpbGl0aWVzEjoKEHJ1bnRpbWVfd2FybmluZ3MYBSADKAsyIC50dXJiby5yZXN1bHQudjEuUnVudGltZUxvZ0VudHJ5EiAKGHJ1bnRpbWVfd2FybmluZ3NfZHJvcHBlZBgGIAEoBBIPCgdtZXRob2RzGAcgAygJIlMKD1J1bnRpbWVMb2dFbnRyeRIvCgVsZXZlbBgBIAEoDjIgLnR1cmJvLnJlc3VsdC52MS5SdW50aW1lTG9nTGV2ZWwSDwoHbWVzc2FnZRgCIAEoCSJtChNQcm9maWxlQ2FwYWJpbGl0aWVzEgwKBG5hbWUYASABKAkSDwoHdmVyc2lvbhgCIAEoCRINCgVzdGVwcxgDIAMoCRIOCgZsYXllcnMYBCADKAkSGAoQcmVxdWlyZWRfYnVuZGxlcxgFIAMoCSJ4CgxTZXJ2ZXJMaW1pdHMSHgoWbWF4X3Nlc3Npb25zX3Blcl9tb2RlbBgBIAEoDRIZChFtYXhfbG9hZGVkX21vZGVscxgCIAEoDRItCgZzdHJlYW0YAyABKAsyHS50dXJiby5yZXN1bHQudjEuU3RyZWFtTGltaXRzIoAEChJCdW5kbGVDYXBhYmlsaXRpZXMSDAoEbmFtZRgBIAEoCRIoCgVtb2RlbBgCIAEoCzIZLnR1cmJvLnJlc3VsdC52MS5Nb2RlbFJlZhIMCgR0YXNrGAMgASgJEg0KBXJvbGVzGAQgAygJEg4KBndpZHRocxgFIAMoDRIVCg1jb250ZXh0X2xpbWl0GAYgASgNEhMKC2JhdGNoX2xpbWl0GAcgASgNEi0KBnNjaGVtYRgIIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5TY2hlbWFMaW1pdHMSEgoKaGVhZF9zdGVwcxgJIAMoCRI7Cgp2b2NhYnVsYXJ5GAogASgLMiIudHVyYm8ucmVzdWx0LnYxLlZvY2FidWxhcnlCaW5kaW5nSACIAQESMwoJZXhlY3V0aW9uGAsgASgLMiAudHVyYm8ucmVzdWx0LnYxLkJ1bmRsZUV4ZWN1dGlvbhIWCg50cnVuY2F0ZV9saW1pdBgMIAEoDRIZChFjaGVja3BvaW50X3NoYTI1NhgNIAEoCRIeChFzcGFyc2VfZW1iZWRkaW5ncxgOIAEoCEgBiAEBEiwKBnNvdXJjZRgPIAEoCzIcLnR1cmJvLnJlc3VsdC52MS5Nb2RlbFNvdXJjZUINCgtfdm9jYWJ1bGFyeUIUChJfc3BhcnNlX2VtYmVkZGluZ3MiPAoVVm9jYWJ1bGFyeUFydGlmYWN0UmVmEhMKC2FydGlmYWN0X2lkGAEgASgJEg4KBnNoYTI1NhgCIAEoCSKtAQoRVm9jYWJ1bGFyeUJpbmRpbmcSPgoJc3RvcHdvcmRzGAEgASgLMiYudHVyYm8ucmVzdWx0LnYxLlZvY2FidWxhcnlBcnRpZmFjdFJlZkgAiAEBEj0KCGdsb3NzYXJ5GAIgASgLMiYudHVyYm8ucmVzdWx0LnYxLlZvY2FidWxhcnlBcnRpZmFjdFJlZkgBiAEBQgwKCl9zdG9wd29yZHNCCwoJX2dsb3NzYXJ5IqICCgxTY2hlbWFMaW1pdHMSGAoQbWF4X2VudGl0eV90eXBlcxgBIAEoDRIgChhtYXhfY2xhc3NpZmljYXRpb25fdGFza3MYBSABKA0SGwoTbWF4X2xhYmVsc19wZXJfdGFzaxgGIAEoDRIWCg5tYXhfc3RydWN0dXJlcxgHIAEoDRIgChhtYXhfZmllbGRzX3Blcl9zdHJ1Y3R1cmUYCCABKA0SFgoObWF4X3RleHRfYnl0ZXMYCSABKA0SGwoTbWF4X3Byb21wdF9zdWJ3b3JkcxgKIAEoDRIRCgltYXhfd29yZHMYCyABKA1KBAgCEANKBAgDEARKBAgEEAVSDm1heF9sYWJlbF9zZXRzUgptYXhfZmllbGRzUgltYXhfZGVwdGgi2gIKDFJlc3VsdExpbWl0cxIaChJtYXhfc3BhcnNlX2VudHJpZXMYASABKAQSHgoWbWF4X3NwYXJzZV9vY2N1cnJlbmNlcxgCIAEoBBIeChZtYXhfdG9rZW5fdmVjdG9yX2J5dGVzGAMgASgEEhgKEG1heF9yZXJhbmtfaXRlbXMYBCABKAQSEwoLbWF4X2Fuc3dlcnMYBSABKAQSHAoUbWF4X2Fuc3dlcl9mcmFnbWVudHMYBiABKAQSEwoLbWF4X3dpbmRvd3MYByABKAQSEgoKbWF4X2NodW5rcxgIIAEoBBISCgptYXhfbGV2ZWxzGAkgASgEEhUKDW1heF9mcmFnbWVudHMYCiABKAQSFwoPbWF4X2dyYXBoX2J5dGVzGAsgASgEEhkKEW1heF9yZWNvcmRfdmFsdWVzGAwgASgEEhkKEW1heF9tYXBwaW5nX2VkaXRzGA0gASgEIsICChFMb2FkQnVuZGxlUmVxdWVzdBIMCgRuYW1lGAEgASgJEg4KBmJ1bmRsZRgCIAEoCRIOCgZkZXZpY2UYAyABKA0SEAoIc2Vzc2lvbnMYBCABKA0SEQoJcHJlY2lzaW9uGAUgASgNEhEKCW1heF9iYXRjaBgGIAEoDRIPCgdtYXhfc2VxGAcgASgNEhUKDXNlbGVjdF9kZXZpY2UYCyABKAgSNQoLZGV2aWNlX25hbWUYDiABKAsyGy50dXJiby5yZXN1bHQudjEuRGV2aWNlTmFtZUgAiAEBEgwKBHVzZXIYDCABKAkSOwoKdm9jYWJ1bGFyeRgNIAEoCzIiLnR1cmJvLnJlc3VsdC52MS5Wb2NhYnVsYXJ5QmluZGluZ0gBiAEBQg4KDF9kZXZpY2VfbmFtZUINCgtfdm9jYWJ1bGFyeSKwAgoPQnVuZGxlRXhlY3V0aW9uEi8KB2JhY2tlbmQYASABKA4yHi50dXJiby5yZXN1bHQudjEuRGV2aWNlQmFja2VuZBIpCgRraW5kGAIgASgOMhsudHVyYm8ucmVzdWx0LnYxLkRldmljZUtpbmQSEwoLZGV2aWNlX25hbWUYAyABKAkSDwoHb3JkaW5hbBgEIAEoDRItCg1jb21wdXRlX2R0eXBlGAUgASgOMhYudHVyYm8ucmVzdWx0LnYxLkR0eXBlEi0KCXByZWNpc2lvbhgGIAEoDjIaLnR1cmJvLnJlc3VsdC52MS5QcmVjaXNpb24SMwoFcGFydHMYByABKAsyHy50dXJiby5yZXN1bHQudjEuRXhlY3V0aW9uUGFydHNIAIgBAUIICgZfcGFydHMirQEKDkV4ZWN1dGlvblBhcnRzEiwKB2VuY29kZXIYASABKAsyGy50dXJiby5yZXN1bHQudjEuRGV2aWNlTmFtZRIzCglyZWN1cnJlbnQYAiABKAsyGy50dXJiby5yZXN1bHQudjEuRGV2aWNlTmFtZUgAiAEBEioKBWhlYWRzGAMgASgLMhsudHVyYm8ucmVzdWx0LnYxLkRldmljZU5hbWVCDAoKX3JlY3VycmVudCJOCgpEZXZpY2VOYW1lEi8KB2JhY2tlbmQYASABKA4yHi50dXJiby5yZXN1bHQudjEuRGV2aWNlQmFja2VuZBIPCgdvcmRpbmFsGAIgASgNIk8KEkxvYWRCdW5kbGVSZXNwb25zZRI5CgxjYXBhYmlsaXRpZXMYASABKAsyIy50dXJiby5yZXN1bHQudjEuQnVuZGxlQ2FwYWJpbGl0aWVzIiMKE1VubG9hZEJ1bmRsZVJlcXVlc3QSDAoEbmFtZRgBIAEoCSIWChRVbmxvYWRCdW5kbGVSZXNwb25zZSIVChNSZWxvYWRDb25maWdSZXF1ZXN0Im0KFFJlbG9hZENvbmZpZ1Jlc3BvbnNlEg0KBWFkZGVkGAEgAygJEhAKCHJlcGxhY2VkGAIgAygJEg8KB3JlbW92ZWQYAyADKAkSEQoJdW5jaGFuZ2VkGAQgAygJEhAKCHByb2ZpbGVzGAUgAygJIrUDChFTcGFyc2VUZXJtc1Jlc3VsdBIoCgVtb2RlbBgBIAEoCzIZLnR1cmJvLnJlc3VsdC52MS5Nb2RlbFJlZhILCgNyb3cYAiADKA0SDAoEdGVybRgDIAMoDRIOCgZ3ZWlnaHQYBCADKAISEAoIaGFzX3NwYW4YBSADKAgSEgoKc3Bhbl9zdGFydBgGIAMoDRIQCghzcGFuX2VuZBgHIAMoDRIRCglvY2Nfc3RhcnQYCCADKA0SDwoHb2NjX2VuZBgJIAMoDRIOCgZvY2NfYXQYCiADKA0SDAoEdGV4dBgLIAEoCRIsCgdvZmZzZXRzGAwgASgOMhsudHVyYm8ucmVzdWx0LnYxLk9mZnNldE1vZGUSDgoGaW1wYWN0GA0gAygNEhMKC2ltcGFjdF9iaXRzGA4gASgNEhQKDGltcGFjdF9zY2FsZRgPIAEoAhIUCgxpbXBhY3Rfd19tYXgYECABKAISIAoYaW1wYWN0X2wxX3JvdW5kaW5nX2JvdW5kGBEgASgCEh4KFmltcGFjdF9kb3RfZXJyb3JfYm91bmQYEiABKAISEAoIdGVybV9rZXkYEyADKAki3AEKElRva2VuVmVjdG9yc1Jlc3VsdBIoCgVtb2RlbBgBIAEoCzIZLnR1cmJvLnJlc3VsdC52MS5Nb2RlbFJlZhILCgNkaW0YAiABKA0SDAoEZGF0YRgDIAEoDBINCgVlbXB0eRgEIAMoDRIMCgR2aWV3GAcgASgNEhQKDHdpbmRvd19zdGFydBgFIAMoDRISCgp3aW5kb3dfZW5kGAYgAygNEgwKBHRleHQYCCABKAkSLAoHb2Zmc2V0cxgJIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlIrEBChJSZXJhbmtTY29yZXNSZXN1bHQSKAoFbW9kZWwYASABKAsyGS50dXJiby5yZXN1bHQudjEuTW9kZWxSZWYSDgoGc291cmNlGAIgASgJEhcKD3NvdXJjZV9pbnN0YW5jZRgFIAEoCRIMCgRpdGVtGAMgAygNEg0KBXNjb3JlGAQgAygCEisKBXF1ZXJ5GAYgASgLMhwudHVyYm8ucmVzdWx0LnYxLklucHV0VG9rZW5zIrUCChBFeHRyYWN0aW9uUmVzdWx0EigKBW1vZGVsGAEgASgLMhkudHVyYm8ucmVzdWx0LnYxLk1vZGVsUmVmEgwKBHZpZXcYAiABKA0SEgoKc3Bhbl9zdGFydBgDIAMoDRIQCghzcGFuX2VuZBgEIAMoDRINCgVzY29yZRgFIAMoARITCgtwcm9iYWJpbGl0eRgGIAMoARISCgpudWxsX3Njb3JlGAcgASgBEhgKEG51bGxfcHJvYmFiaWxpdHkYCCABKAESEgoKZnJhZ19zdGFydBgJIAMoDRIQCghmcmFnX2VuZBgKIAMoDRIPCgdmcmFnX2F0GAsgAygNEgwKBHRleHQYDCABKAkSLAoHb2Zmc2V0cxgNIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlIuUECg1SZWNvcmRzUmVzdWx0EigKBW1vZGVsGAEgASgLMhkudHVyYm8ucmVzdWx0LnYxLk1vZGVsUmVmEgwKBHRleHQYAiABKAkSDAoEdmlldxgDIAEoDRIsCgdvZmZzZXRzGAQgASgOMhsudHVyYm8ucmVzdWx0LnYxLk9mZnNldE1vZGUSEgoKdHlwZXNfbmFtZRgFIAEoCRINCgV0eXBlcxgGIAMoCRISCgpwYXRoc19uYW1lGAcgASgJEg0KBXBhdGhzGAggAygJEhQKDGNob2ljZXNfbmFtZRgJIAEoCRIPCgdjaG9pY2VzGAogAygJEhMKC3JlY29yZF90eXBlGAsgAygNEhcKD3JlY29yZF9pbnN0YW5jZRgMIAMoDRIYChB2YWx1ZV9mcmFnX3N0YXJ0GA0gAygNEhYKDnZhbHVlX2ZyYWdfZW5kGA4gAygNEhUKDXZhbHVlX2ZyYWdfYXQYDyADKA0SFAoMdmFsdWVfcmVjb3JkGBAgAygNEhIKCnZhbHVlX3BhdGgYESADKA0SEwoLdmFsdWVfc2NvcmUYEiADKAESEwoLdmFsdWVfbG9naXQYEyADKAESEwoLc3VwcG9ydF9lbmQYFCADKA0SFgoOc3VwcG9ydF9zb3VyY2UYFSADKA0SEwoLc3VwcG9ydF9yb3cYFiADKA0SFQoNY2hvaWNlX3JlY29yZBgXIAMoDRITCgtjaG9pY2VfcGF0aBgYIAMoDRIOCgZjaG9pY2UYGSADKA0SFAoMY2hvaWNlX3Njb3JlGBogAygBEhQKDGNob2ljZV9sb2dpdBgbIAMoASKMAQoUQW5hbHl6ZVN0cmVhbVJlcXVlc3QSNgoGaGVhZGVyGAEgASgLMiQudHVyYm8ucmVzdWx0LnYxLkFuYWx5emVTdHJlYW1IZWFkZXJIABI0Cghkb2N1bWVudBgCIAEoCzIgLnR1cmJvLnJlc3VsdC52MS5BbmFseXplRG9jdW1lbnRIAEIGCgRraW5kInIKE0FuYWx5emVTdHJlYW1IZWFkZXISLAoFb3JkZXIYASABKA4yHS50dXJiby5yZXN1bHQudjEuQW5hbHl6ZU9yZGVyEhQKDG1heF9pbmZsaWdodBgCIAEoDRIXCg9iYXRjaF9saW5nZXJfbXMYAyABKA0i+AIKDkFuYWx5emVPcHRpb25zEhAKCHRydW5jYXRlGAEgASgNEhIKCm1heF90b2tlbnMYAiABKA0SEwoLcHJvbXB0X3JvbGUYAyABKA0SEQoJbm9ybWFsaXplGAQgASgNEg8KB3Bvb2xpbmcYBSABKA0SEgoKb3V0cHV0X2RpbRgGIAEoDRIUCgxzcGFyc2VfdG9wX2sYByABKA0SFAoMc3BhcnNlX2Zsb29yGAggASgCEhQKDHRva2VuX3N0cmlkZRgJIAEoDRIUCgxxdWFudGl6YXRpb24YCiABKA0SEwoLaW50OF9yYW5nZXMYCyADKAISFwoPbWF0cnlvc2hrYV9kaW1zGA8gAygNEh0KFWVtaXRfc2VudGVuY2VfdmVjdG9ycxgQIAEoCBIXCg9lbWl0X3Jvd19zaGEyNTYYESABKAgSFwoPdHVyYm9xdWFudF9iaXRzGBIgASgNEhwKFHR1cmJvcXVhbnRfY2FsaWJyYXRlGBMgASgIItcCCg9BbmFseXplRG9jdW1lbnQSCgoCaWQYASABKAkSDQoFbW9kZWwYAiABKAkSDAoEdGV4dBgDIAEoDBIwCgdvcHRpb25zGAQgASgLMh8udHVyYm8ucmVzdWx0LnYxLkFuYWx5emVPcHRpb25zEi4KBm91dHB1dBgFIAEoDjIeLnR1cmJvLnJlc3VsdC52MS5BbmFseXplT3V0cHV0EiwKB29mZnNldHMYBiABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZRIzCgdiaW5kaW5nGAcgASgLMh0udHVyYm8ucmVzdWx0LnYxLklucHV0QmluZGluZ0gAiAEBEjsKCnZvY2FidWxhcnkYCCABKAsyIi50dXJiby5yZXN1bHQudjEuVm9jYWJ1bGFyeUJpbmRpbmdIAYgBAUIKCghfYmluZGluZ0INCgtfdm9jYWJ1bGFyeSKTBAoVQW5hbHl6ZVN0cmVhbVJlc3BvbnNlEgoKAmlkGAEgASgJEjIKB3ZlY3RvcnMYAiABKAsyHy50dXJiby5yZXN1bHQudjEuQW5hbHl6ZVZlY3RvcnNIABIyCgdmYWlsdXJlGAMgASgLMh8udHVyYm8ucmVzdWx0LnYxLkFuYWx5emVGYWlsdXJlSAASOgoMc3BhcnNlX3Rlcm1zGAQgASgLMiIudHVyYm8ucmVzdWx0LnYxLlNwYXJzZVRlcm1zUmVzdWx0SAASPAoNdG9rZW5fdmVjdG9ycxgFIAEoCzIjLnR1cmJvLnJlc3VsdC52MS5Ub2tlblZlY3RvcnNSZXN1bHRIABI6Cgx2ZWN0b3JfY29kZXMYBiABKAsyIi50dXJiby5yZXN1bHQudjEuVmVjdG9yQ29kZXNSZXN1bHRIABJACg5kb2N1bWVudF9ncmFwaBgIIAEoCzImLnR1cmJvLnJlc3VsdC52MS5Eb2N1bWVudEdyYXBoUmVzcG9uc2VIABJCChBtdWx0aXJlc192ZWN0b3JzGAkgASgLMiYudHVyYm8ucmVzdWx0LnYxLk11bHRpUmVzVmVjdG9yc1Jlc3VsdEgAEjMKB2JpbmRpbmcYByABKAsyHS50dXJiby5yZXN1bHQudjEuSW5wdXRCaW5kaW5nSAGIAQFCCQoHb3V0Y29tZUIKCghfYmluZGluZyKPAQoOQW5hbHl6ZVZlY3RvcnMSDQoFbW9kZWwYASABKAkSDwoHdmVyc2lvbhgCIAEoCRILCgNkaW0YAyABKA0SDAoEZGF0YRgEIAEoDBIUCgxxdWFudGl6YXRpb24YBSABKA0SLAoGdG9rZW5zGAYgASgLMhwudHVyYm8ucmVzdWx0LnYxLklucHV0VG9rZW5zIkoKC0lucHV0VG9rZW5zEgwKBGtlcHQYASABKA0SEQoEc2VlbhgCIAEoDUgAiAEBEhEKCXRydW5jYXRlZBgDIAEoCEIHCgVfc2VlbiKSAQoRVmVjdG9yQ29kZXNSZXN1bHQSDQoFbW9kZWwYASABKAkSDwoHdmVyc2lvbhgCIAEoCRILCgNkaW0YAyABKA0SDAoEZGF0YRgEIAEoDBIUCgxxdWFudGl6YXRpb24YBSABKA0SLAoGdG9rZW5zGAYgASgLMhwudHVyYm8ucmVzdWx0LnYxLklucHV0VG9rZW5zIogCCg5WZWN0b3JUaWVyV2lyZRILCgNkaW0YASABKA0SDAoEcm93cxgCIAEoDRIMCgRkYXRhGAMgASgMEg0KBWVtcHR5GAQgAygNEhAKCGludl9ub3JtGAUgAygCEhQKDHJhd19pbnZfbm9ybRgGIAMoAhIWCg5jb250ZW50X3NoYTI1NhgHIAEoDBISCgpyb3dfc2hhMjU2GAggASgMEhcKD3R1cmJvcXVhbnRfYml0cxgJIAEoDRIcChR0dXJib3F1YW50X2NhbGlicmF0ZRgKIAEoCBIaChJ0dXJib3F1YW50X2NvbXBhY3QYCyABKAwSFwoPdHVyYm9xdWFudF9yb3dzGAwgAygNIvUCChVNdWx0aVJlc1ZlY3RvcnNSZXN1bHQSKAoFbW9kZWwYASABKAsyGS50dXJiby5yZXN1bHQudjEuTW9kZWxSZWYSFQoNbDJfbm9ybWFsaXplZBgCIAEoCBItCgRmdWxsGAMgASgLMh8udHVyYm8ucmVzdWx0LnYxLlZlY3RvclRpZXJXaXJlEjEKCHByZWZpeGVzGAQgAygLMh8udHVyYm8ucmVzdWx0LnYxLlZlY3RvclRpZXJXaXJlEjcKCXNlbnRlbmNlcxgFIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5WZWN0b3JUaWVyV2lyZUgAiAEBEhsKE3NlbnRlbmNlX3NwYW5fc3RhcnQYBiADKA0SGQoRc2VudGVuY2Vfc3Bhbl9lbmQYByADKA0SDAoEdGV4dBgIIAEoCRIsCgdvZmZzZXRzGAkgASgOMhsudHVyYm8ucmVzdWx0LnYxLk9mZnNldE1vZGVCDAoKX3NlbnRlbmNlcyJECg5BbmFseXplRmFpbHVyZRISCgp0dXJib19jb2RlGAEgASgFEg0KBWZpZWxkGAIgASgNEg8KB21lc3NhZ2UYAyABKAki/wEKDFN0cmVhbUxpbWl0cxIjChttYXhfcXVldWVkX2l0ZW1zX3Blcl9zdHJlYW0YASABKAQSIwobbWF4X3F1ZXVlZF9ieXRlc19wZXJfc3RyZWFtGAIgASgEEh8KF21heF9xdWV1ZWRfaXRlbXNfc2VydmVyGAMgASgEEh8KF21heF9xdWV1ZWRfYnl0ZXNfc2VydmVyGAQgASgEEiUKHW1heF9pbmZsaWdodF9pdGVtc19wZXJfc3RyZWFtGAUgASgEEh8KF2RlZmF1bHRfYmF0Y2hfbGluZ2VyX21zGAYgASgEEhsKE21heF9iYXRjaF9saW5nZXJfbXMYByABKAQioAIKCUxheWVySW5mbxINCgVsYXllchgBIAEoCRIQCghpbnN0YW5jZRgCIAEoCRIwCgZzdGF0dXMYAyABKA4yIC50dXJiby5yZXN1bHQudjEuTGF5ZXJXaXJlU3RhdHVzEhEKCWFubm90YXRvchgFIAEoCRIPCgd2ZXJzaW9uGAYgASgJEigKBW1vZGVsGAcgASgLMhkudHVyYm8ucmVzdWx0LnYxLk1vZGVsUmVmEhMKC2NvbmZpZ19oYXNoGAggASgEEg0KBWl0ZW1zGAkgASgNEi8KBWVycm9yGAogASgLMhsudHVyYm8ucmVzdWx0LnYxLkxheWVyRXJyb3JIAIgBAUIICgZfZXJyb3JKBAgEEAVSDXN0YXR1c19kZXRhaWwiXAoURG9jdW1lbnRHcmFwaFJlcXVlc3QSDQoFZ3JhcGgYASABKAwSNQoKcGlpX291dHB1dBgCIAEoCzIhLnR1cmJvLnJlc3VsdC52MS5QaWlPdXRwdXRPcHRpb25zIv4BChVEb2N1bWVudEdyYXBoUmVzcG9uc2USDQoFZ3JhcGgYASABKAwSKgoGbGF5ZXJzGAIgAygLMhoudHVyYm8ucmVzdWx0LnYxLkxheWVySW5mbxIoCgV2aWV3cxgDIAMoCzIZLnR1cmJvLnJlc3VsdC52MS5WaWV3SW5mbxITCgtzb3VyY2VfdGV4dBgEIAEoCRI2CghmaW5kaW5ncxgFIAEoCzIkLnR1cmJvLnJlc3VsdC52MS5UeXBlZERvY3VtZW50UmVzdWx0EjMKBXR5cGVkGAYgASgLMiQudHVyYm8ucmVzdWx0LnYxLlR5cGVkRG9jdW1lbnRSZXN1bHQisQYKEUNodW5rTGV2ZWxzUmVzdWx0EgwKBHRleHQYASABKAkSDAoEdmlldxgCIAEoDRIsCgdvZmZzZXRzGAMgASgOMhsudHVyYm8ucmVzdWx0LnYxLk9mZnNldE1vZGUSGAoQY2h1bmtfZnJhZ19zdGFydBgEIAMoDRIWCg5jaHVua19mcmFnX2VuZBgFIAMoDRIVCg1jaHVua19mcmFnX2F0GAYgAygNEhMKC2NodW5rX2xldmVsGAcgAygNEhQKDGNodW5rX3BhcmVudBgIIAMoBRIcChRjaHVua19zZW50ZW5jZV9zdGFydBgJIAMoDRIaChJjaHVua19zZW50ZW5jZV9lbmQYCiADKA0SEQoJY2h1bmtfY3V0GAsgAygNEhcKD2NodW5rX2N1dF9ibG9jaxgMIAMoDRISCgpjaHVua19jb3N0GA0gAygDEhoKEmNodW5rX21vZGVsX3Rva2VucxgYIAMoDRIZChFjaHVua19vdmVyX2J1ZGdldBgZIAMoCBIYChBsZXZlbF9mcmFnX3N0YXJ0GA4gAygNEhYKDmxldmVsX2ZyYWdfZW5kGA8gAygNEhUKDWxldmVsX2ZyYWdfYXQYECADKA0SEgoKbGV2ZWxfa2luZBgRIAMoDRIQCghsZXZlbF9peBgSIAMoDRIUCgxsZXZlbF9wYXJlbnQYEyADKAUSKAoFbW9kZWwYFCABKAsyGS50dXJiby5yZXN1bHQudjEuTW9kZWxSZWYSCwoDZGltGBUgASgNEgwKBGRhdGEYFiABKAwSDQoFZW1wdHkYFyADKA0SGAoQY2h1bmtfcGFnZV9zdGFydBgaIAMoDRIWCg5jaHVua19wYWdlX2VuZBgbIAMoDRIbChNjaHVua19oYXNfcGFnZV9zcGFuGBwgAygIEhUKDWNodW5rX2JveF9yb3cYHSADKA0SFgoOY2h1bmtfYm94X3BhZ2UYHiADKA0SFAoMY2h1bmtfYm94X3gwGB8gAygCEhQKDGNodW5rX2JveF95MBggIAMoAhIUCgxjaHVua19ib3hfeDEYISADKAISFAoMY2h1bmtfYm94X3kxGCIgAygCIu8GChZBbmFseXplUGlwZWxpbmVSZXF1ZXN0Eg4KBmRvY19pZBgBIAEoCRIMCgR0ZXh0GAIgASgJEhQKDHNvdXJjZV9ieXRlcxgDIAEoDBIsCgdvZmZzZXRzGAQgASgOMhsudHVyYm8ucmVzdWx0LnYxLk9mZnNldE1vZGUSDwoHcHJvZmlsZRgFIAEoCRINCgVzdGVwcxgGIAMoCRINCgVtb2RlbBgHIAEoCRIVCg1pbml0aWFsX2dyYXBoGAggASgMEjYKDnN0cnVjdHVyZV9zZWVkGAkgASgLMh4udHVyYm8ucmVzdWx0LnYxLlN0cnVjdHVyZVNlZWQSFQoNb3BlcmF0aW9uX2tleRgKIAEoCRI1CgpwaWlfb3V0cHV0GAsgASgLMiEudHVyYm8ucmVzdWx0LnYxLlBpaU91dHB1dE9wdGlvbnMSPQoNcGlpX3JlZGFjdGlvbhgMIAEoCzImLnR1cmJvLnJlc3VsdC52MS5QaWlSZWRhY3Rpb25TZWxlY3Rpb24SMwoHYmluZGluZxgNIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5JbnB1dEJpbmRpbmdIAIgBARIyCglvcGVuX3NwYW4YDiABKAsyHy50dXJiby5yZXN1bHQudjEuT3BlblNwYW5TY2hlbWESNgoJcmVsYXRpb25zGA8gASgLMiMudHVyYm8ucmVzdWx0LnYxLk9wZW5SZWxhdGlvblNjaGVtYRIWCg5yZWxhdGlvbl9tb2RlbBgQIAEoCRI7Cgp2b2NhYnVsYXJ5GBEgASgLMiIudHVyYm8ucmVzdWx0LnYxLlZvY2FidWxhcnlCaW5kaW5nSAGIAQESPgoMdHlwZWRfcmVzdWx0GBIgASgLMiMudHVyYm8ucmVzdWx0LnYxLlR5cGVkUmVzdWx0T3B0aW9uc0gCiAEBEjcKDGNodW5rX2J1ZGdldBgTIAEoCzIcLnR1cmJvLnJlc3VsdC52MS5DaHVua0J1ZGdldEgDiAEBEjIKBXF1ZXJ5GBQgASgLMh4udHVyYm8ucmVzdWx0LnYxLlBpcGVsaW5lUXVlcnlIBIgBAUIKCghfYmluZGluZ0INCgtfdm9jYWJ1bGFyeUIPCg1fdHlwZWRfcmVzdWx0Qg8KDV9jaHVua19idWRnZXRCCAoGX3F1ZXJ5IjgKC0NodW5rQnVkZ2V0EhIKCm1heF90b2tlbnMYASABKA0SFQoNdGFyZ2V0X3Rva2VucxgCIAEoDSJFCg1QaXBlbGluZVF1ZXJ5EgwKBHRleHQYASABKAkSFAoMcmVyYW5rX21vZGVsGAIgASgJEhAKCHFhX21vZGVsGAMgASgJImQKElR5cGVkUmVzdWx0T3B0aW9ucxIMCgR2aWV3GAEgASgNEiwKB29mZnNldHMYAiABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZRISCgpjaHVua190ZXh0GAMgASgIItIBCg5PcGVuU3BhblNjaGVtYRIOCgZsYWJlbHMYASADKAkSFgoJdGhyZXNob2xkGAIgASgCSACIAQESDgoGbmVzdGVkGAMgASgIEg8KB3Byb21wdHMYBCADKAkSMQoIZW5zZW1ibGUYBSABKAsyHy50dXJiby5yZXN1bHQudjEuRW50aXR5RW5zZW1ibGUSFQoNdG9rZW5fd2luZG93cxgGIAEoCBIfChd2ZXJpZnlfZW5nbGlzaF9tZW50aW9ucxgHIAEoCEIMCgpfdGhyZXNob2xkIj4KDkVudGl0eUVuc2VtYmxlEhkKEWFkZGl0aW9uYWxfbW9kZWxzGAEgAygJEhEKCW1pbl92b3RlcxgCIAEoDSKHAQoST3BlblJlbGF0aW9uU2NoZW1hEjIKBmxhYmVscxgBIAMoCzIiLnR1cmJvLnJlc3VsdC52MS5PcGVuUmVsYXRpb25MYWJlbBIWCgl0aHJlc2hvbGQYAiABKAJIAIgBARIXCg93aXRoaW5fc2VudGVuY2UYAyABKAhCDAoKX3RocmVzaG9sZCJ5ChFPcGVuUmVsYXRpb25MYWJlbBIMCgRuYW1lGAEgASgJEhYKCXRocmVzaG9sZBgCIAEoAkgAiAEBEhEKCXN5bW1ldHJpYxgDIAEoCBIOCgZkb21haW4YBCADKAkSDQoFcmFuZ2UYBSADKAlCDAoKX3RocmVzaG9sZCJOCg1TdHJ1Y3R1cmVTZWVkEgwKBHRleHQYASABKAkSLwoGYmxvY2tzGAIgAygLMh8udHVyYm8ucmVzdWx0LnYxLlN0cnVjdHVyZUJsb2NrIo4BCg5TdHJ1Y3R1cmVCbG9jaxIxCgRraW5kGAEgASgOMiMudHVyYm8ucmVzdWx0LnYxLlN0cnVjdHVyZUJsb2NrS2luZBINCgVzdGFydBgCIAEoDRILCgNlbmQYAyABKA0SDQoFbGV2ZWwYBCABKA0SEwoGcGFyZW50GAUgASgNSACIAQFCCQoHX3BhcmVudCLWAgoXQW5hbHl6ZVByb2dyZXNzaXZlRXZlbnQSEAoIc2VxdWVuY2UYASABKAQSMwoHc3RhcnRlZBgCIAEoCzIgLnR1cmJvLnJlc3VsdC52MS5BbmFseXNpc1N0YXJ0ZWRIABI7CgxsYXllcnNfcmVhZHkYAyABKAsyIy50dXJiby5yZXN1bHQudjEuQW5hbHlzaXNMYXllckJhdGNoSAASOwoLc3RlcF9mYWlsZWQYBCABKAsyJC50dXJiby5yZXN1bHQudjEuQW5hbHlzaXNTdGVwRmFpbHVyZUgAEjoKCGNvbXBsZXRlGAUgASgLMiYudHVyYm8ucmVzdWx0LnYxLkRvY3VtZW50R3JhcGhSZXNwb25zZUgAEjUKB3JlY2VpcHQYBiABKAsyIi50dXJiby5yZXN1bHQudjEuUHJvY2Vzc2luZ1JlY2VpcHRIAEIHCgVldmVudCKLAQoPQW5hbHlzaXNTdGFydGVkEg4KBmRvY19pZBgBIAEoCRIsCgdvZmZzZXRzGAIgASgOMhsudHVyYm8ucmVzdWx0LnYxLk9mZnNldE1vZGUSEAoIc3RlcF9pZHMYAyADKAkSKAoFdmlld3MYBCADKAsyGS50dXJiby5yZXN1bHQudjEuVmlld0luZm8itQEKEkFuYWx5c2lzTGF5ZXJCYXRjaBIWCg5jb21wbGV0ZWRfc3RlcBgBIAEoCRINCgVzdGFnZRgCIAEoDRITCgtkdXJhdGlvbl91cxgDIAEoBBIqCgZsYXllcnMYBCADKAsyGi50dXJiby5yZXN1bHQudjEuTGF5ZXJJbmZvEigKBXZpZXdzGAUgAygLMhkudHVyYm8ucmVzdWx0LnYxLlZpZXdJbmZvEg0KBWdyYXBoGAYgASgMIvABChNBbmFseXNpc1N0ZXBGYWlsdXJlEg8KB3N0ZXBfaWQYASABKAkSDQoFc3RhZ2UYAiABKA0SEwoLZHVyYXRpb25fdXMYAyABKAQSMAoHZmFpbHVyZRgEIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5BbmFseXplRmFpbHVyZRIaChJza2lwcGVkX2RlcGVuZGVudHMYBSADKAkSKgoGbGF5ZXJzGAYgAygLMhoudHVyYm8ucmVzdWx0LnYxLkxheWVySW5mbxIqCgVlcnJvchgHIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5MYXllckVycm9yIjYKE0xheWVySW5zdGFuY2VGaWx0ZXISDQoFbGF5ZXIYASABKAkSEAoIaW5zdGFuY2UYAiABKAki5AIKFURvY3VtZW50V2luZG93UmVxdWVzdBINCgVncmFwaBgBIAEoDBIMCgR2aWV3GAIgASgNEiwKB29mZnNldHMYAyABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZRIRCglwYWdlX3NpemUYBCABKA0SDAoEcGFnZRgFIAEoDRIVCg1maWx0ZXJfbGF5ZXJzGAYgAygJEkQKFmZpbHRlcl9sYXllcl9pbnN0YW5jZXMYCiADKAsyJC50dXJiby5yZXN1bHQudjEuTGF5ZXJJbnN0YW5jZUZpbHRlchIXCg9oZWF0bWFwX2J1Y2tldHMYByABKA0SHQoQeHJheV90YXJnZXRfdmlldxgIIAEoDUgAiAEBEjUKCnBpaV9vdXRwdXQYCSABKAsyIS50dXJiby5yZXN1bHQudjEuUGlpT3V0cHV0T3B0aW9uc0ITChFfeHJheV90YXJnZXRfdmlldyLSAQoZRG9jdW1lbnRTaGFwZVN1bW1hcnlQcm90bxIMCgR2aWV3GAEgASgNEhMKC3RvdGFsX2J5dGVzGAIgASgNEhMKC3RvdGFsX3VuaXRzGAMgASgNEhIKCnZpZXdfY291bnQYBCABKA0SEwoLbGF5ZXJfY291bnQYBSABKA0SKgoGbGF5ZXJzGAYgAygLMhoudHVyYm8ucmVzdWx0LnYxLkxheWVySW5mbxIoCgV2aWV3cxgHIAMoCzIZLnR1cmJvLnJlc3VsdC52MS5WaWV3SW5mbyKmAQoTRG9jdW1lbnRXaW5kb3dQcm90bxIMCgR2aWV3GAEgASgNEhIKCmJ5dGVfc3RhcnQYAiABKA0SEAoIYnl0ZV9lbmQYAyABKA0SDQoFc3RhcnQYBCABKA0SCwoDZW5kGAUgASgNEgwKBHBhZ2UYBiABKA0SEgoKcGFnZV9jb3VudBgHIAEoDRIPCgdjbGFtcGVkGAggASgIEgwKBHRleHQYCSABKAkiZQoWU2VnbWVudEFubm90YXRpb25Qcm90bxINCgVsYXllchgBIAEoCRIQCghpbnN0YW5jZRgCIAEoCRIMCgRpdGVtGAMgASgNEg0KBWxhYmVsGAQgASgJEg0KBXNjb3JlGAUgASgBIn4KFENvbWJpbmVkU2VnbWVudFByb3RvEg0KBXN0YXJ0GAEgASgNEgsKA2VuZBgCIAEoDRIMCgR0ZXh0GAMgASgJEjwKC2Fubm90YXRpb25zGAQgAygLMicudHVyYm8ucmVzdWx0LnYxLlNlZ21lbnRBbm5vdGF0aW9uUHJvdG8iUgoRRG9jdW1lbnRDaGlwUHJvdG8SDQoFbGF5ZXIYASABKAkSEAoIaW5zdGFuY2UYAiABKAkSDQoFbGFiZWwYAyABKAkSDQoFc2NvcmUYBCABKAEioAEKEkhlYXRtYXBCdWNrZXRQcm90bxINCgVzdGFydBgBIAEoDRILCgNlbmQYAiABKA0SDQoFc2NvcmUYAyABKAISDQoFY291bnQYBCABKA0SGQoMcHJpbWFyeV9pdGVtGAUgASgNSACIAQESEgoKYnl0ZV9zdGFydBgGIAEoDRIQCghieXRlX2VuZBgHIAEoDUIPCg1fcHJpbWFyeV9pdGVtIpYBChBIZWF0bWFwTGFuZVByb3RvEgoKAmlkGAEgASgJEgwKBGtpbmQYAiABKAkSDAoEdmlldxgDIAEoDRIRCgltaW5fc2NvcmUYBCABKAISEQoJbWF4X3Njb3JlGAUgASgCEjQKB2J1Y2tldHMYBiADKAsyIy50dXJiby5yZXN1bHQudjEuSGVhdG1hcEJ1Y2tldFByb3RvIr8BChBYcmF5RWRpdFJ1blByb3RvEhQKDHBhcmVudF9zdGFydBgBIAEoDRISCgpwYXJlbnRfZW5kGAIgASgNEhMKC2NoaWxkX3N0YXJ0GAMgASgNEhEKCWNoaWxkX2VuZBgEIAEoDRIwCgRraW5kGAUgASgOMiIudHVyYm8ucmVzdWx0LnYxLlhyYXlFZGl0S2luZFByb3RvEhMKC3BhcmVudF90ZXh0GAYgASgJEhIKCmNoaWxkX3RleHQYByABKAki2AEKFFhyYXlTdGVwU3VtbWFyeVByb3RvEgwKBHZpZXcYASABKA0SGAoLcGFyZW50X3ZpZXcYAiABKA1IAIgBARIQCghpbnN0YW5jZRgDIAEoCRIRCglhbm5vdGF0b3IYBCABKAkSDwoHdmVyc2lvbhgFIAEoCRITCgtjb25maWdfaGFzaBgGIAEoBBISCgplZGl0X2NvdW50GAcgASgNEhQKDHBhcmVudF9ieXRlcxgIIAEoDRITCgtjaGlsZF9ieXRlcxgJIAEoDUIOCgxfcGFyZW50X3ZpZXci0QEKFk5vcm1hbGl6YXRpb25YcmF5UHJvdG8SEQoJZnJvbV92aWV3GAEgASgNEg8KB3RvX3ZpZXcYAiABKA0SLAoHb2Zmc2V0cxgDIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEi8KBHJ1bnMYBCADKAsyIS50dXJiby5yZXN1bHQudjEuWHJheUVkaXRSdW5Qcm90bxI0CgVzdGVwcxgFIAMoCzIlLnR1cmJvLnJlc3VsdC52MS5YcmF5U3RlcFN1bW1hcnlQcm90byL/AgoWRG9jdW1lbnRXaW5kb3dSZXNwb25zZRI7CgdzdW1tYXJ5GAEgASgLMioudHVyYm8ucmVzdWx0LnYxLkRvY3VtZW50U2hhcGVTdW1tYXJ5UHJvdG8SNAoGd2luZG93GAIgASgLMiQudHVyYm8ucmVzdWx0LnYxLkRvY3VtZW50V2luZG93UHJvdG8SNwoIc2VnbWVudHMYAyADKAsyJS50dXJiby5yZXN1bHQudjEuQ29tYmluZWRTZWdtZW50UHJvdG8SOgoOZG9jdW1lbnRfY2hpcHMYBCADKAsyIi50dXJiby5yZXN1bHQudjEuRG9jdW1lbnRDaGlwUHJvdG8SOAoNaGVhdG1hcF9sYW5lcxgFIAMoCzIhLnR1cmJvLnJlc3VsdC52MS5IZWF0bWFwTGFuZVByb3RvEjoKBHhyYXkYBiABKAsyJy50dXJiby5yZXN1bHQudjEuTm9ybWFsaXphdGlvblhyYXlQcm90b0gAiAEBQgcKBV94cmF5ImwKCkJ1ZGdldFNwZWMSDAoEbmFtZRgBIAEoCRISCgptYXhfdG9rZW5zGAIgASgNEhUKDXRhcmdldF90b2tlbnMYAyABKA0SEwoLc2l6ZV93ZWlnaHQYBCABKA0SEAoIb3ZlcmhlYWQYBSABKA0ilQMKFFByb2plY3RDaHVua3NSZXF1ZXN0Eg0KBWdyYXBoGAEgASgMEiwKB29mZnNldHMYAiABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZRIQCghwY2FfZGltcxgDIAEoDRIaChJtYXhfc3RhY2tfc2VnbWVudHMYBCABKA0SGwoTaW5jbHVkZV9kcmlmdF9jdXJ2ZRgFIAEoCBIfChdpbmNsdWRlX3N0cmF0ZWd5X21hdHJpeBgGIAEoCBI1ChBzdHJhdGVneV9idWRnZXRzGAcgAygLMhsudHVyYm8ucmVzdWx0LnYxLkJ1ZGdldFNwZWMSNQoKcGlpX291dHB1dBgIIAEoCzIhLnR1cmJvLnJlc3VsdC52MS5QaWlPdXRwdXRPcHRpb25zEjsKCHBhaXJ3aXNlGAkgASgLMiQudHVyYm8ucmVzdWx0LnYxLlBhaXJ3aXNlQ29zaW5lc1NwZWNIAIgBARISCgVxdWVyeRgKIAEoCUgBiAEBQgsKCV9wYWlyd2lzZUIICgZfcXVlcnkiNwoTUGFpcndpc2VDb3NpbmVzU3BlYxINCgVsZXZlbBgBIAEoDRIRCgltYXhfaXRlbXMYAiABKA0iRQoUUGFpcndpc2VDb3NpbmVzUHJvdG8SDQoFbGV2ZWwYASABKA0SDQoFaXRlbXMYAiADKA0SDwoHY29zaW5lcxgDIAMoAiJXCg9RdWVyeVBvaW50UHJvdG8SCQoBeBgBIAEoAhIJCgF5GAIgASgCEgkKAXoYAyABKAISDwoHY29zaW5lcxgEIAMoAhISCgptb2RlbF9uYW1lGAUgASgJIrABChNQcm9qZWN0ZWRQb2ludFByb3RvEgwKBGl0ZW0YASABKA0SDQoFc3RhcnQYAiABKA0SCwoDZW5kGAMgASgNEg0KBWxldmVsGAQgASgNEgkKAXgYBSABKAISCQoBeRgGIAEoAhIJCgF6GAcgASgCEg0KBWVtcHR5GAggASgIEhwKD2FkamFjZW50X2Nvc2luZRgJIAEoAkgAiAEBQhIKEF9hZGphY2VudF9jb3NpbmUipQEKFVZlY3RvclByb2plY3Rpb25Qcm90bxIoCgVtb2RlbBgBIAEoCzIZLnR1cmJvLnJlc3VsdC52MS5Nb2RlbFJlZhIQCghwY2FfZGltcxgCIAEoDRIaChJleHBsYWluZWRfdmFyaWFuY2UYAyADKAISNAoGcG9pbnRzGAQgAygLMiQudHVyYm8ucmVzdWx0LnYxLlByb2plY3RlZFBvaW50UHJvdG8i+wEKEkRyaWZ0R2FwUG9pbnRQcm90bxIQCghzZW50ZW5jZRgBIAEoDRISCgpnYXBfb2Zmc2V0GAIgASgNEh0KEHJhd19jb3NpbmVfbWljcm8YAyABKANIAIgBARIiChVzbW9vdGhlZF9jb3NpbmVfbWljcm8YBCABKANIAYgBARIZChFkZXB0aF9zY29yZV9taWNybxgFIAEoAxIMCgRjb3N0GAYgASgFEg4KBnJlYXNvbhgHIAEoDRIUCgxpc19jaHVua19jdXQYCCABKAhCEwoRX3Jhd19jb3NpbmVfbWljcm9CGAoWX3Ntb290aGVkX2Nvc2luZV9taWNybyJvChdCb3VuZGFyeURyaWZ0Q3VydmVQcm90bxIOCgZ3aW5kb3cYASABKA0SEQoJc21vb3RoaW5nGAIgASgNEjEKBGdhcHMYAyADKAsyIy50dXJiby5yZXN1bHQudjEuRHJpZnRHYXBQb2ludFByb3RvIqIBChZUZXJtV2VpZ2h0U2VnbWVudFByb3RvEgwKBHRlcm0YASABKAkSDwoHdGVybV9pZBgCIAEoDRIRCglmcmVxdWVuY3kYAyABKA0SDgoGd2VpZ2h0GAQgASgCEg0KBXNoYXJlGAUgASgCEhMKC2lzX2V4cGFuZGVkGAYgASgIEhEKCW9jY19zdGFydBgHIAMoDRIPCgdvY2NfZW5kGAggAygNIuwBChRUZXJtVmVjdG9yU3RhY2tQcm90bxIMCgR1bml0GAEgASgNEjkKCHNlZ21lbnRzGAIgAygLMicudHVyYm8ucmVzdWx0LnYxLlRlcm1XZWlnaHRTZWdtZW50UHJvdG8SEwoLdG90YWxfdGVybXMYAyABKA0SFwoPdG90YWxfZnJlcXVlbmN5GAQgASgEEhQKDHRvdGFsX3dlaWdodBgFIAEoAhIYChBvdGhlcl90ZXJtX2NvdW50GAYgASgNEhcKD290aGVyX2ZyZXF1ZW5jeRgHIAEoBBIUCgxvdGhlcl93ZWlnaHQYCCABKAIi+gEKHFN0cmF0ZWd5Q29tcGFyaXNvbkVudHJ5UHJvdG8SDAoEbmFtZRgBIAEoCRIrCgZidWRnZXQYAiABKAsyGy50dXJiby5yZXN1bHQudjEuQnVkZ2V0U3BlYxITCgtjaHVua19jb3VudBgDIAEoDRIZChFvdmVyX2J1ZGdldF9jb3VudBgEIAEoDRISCgp0b3RhbF9jb3N0GAUgASgDEiIKGm1hdGNoZWRfY3V0c193aXRoX2Jhc2VsaW5lGAYgASgNEiMKG2Rpc2FncmVlbWVudHNfd2l0aF9iYXNlbGluZRgHIAEoDRISCgpjdXRfc3RhcnRzGAggAygNIlgKE1N0cmF0ZWd5TWF0cml4UHJvdG8SQQoKc3RyYXRlZ2llcxgBIAMoCzItLnR1cmJvLnJlc3VsdC52MS5TdHJhdGVneUNvbXBhcmlzb25FbnRyeVByb3RvIq0EChVQcm9qZWN0Q2h1bmtzUmVzcG9uc2USOgoKcHJvamVjdGlvbhgBIAEoCzImLnR1cmJvLnJlc3VsdC52MS5WZWN0b3JQcm9qZWN0aW9uUHJvdG8SQgoLZHJpZnRfY3VydmUYAiABKAsyKC50dXJiby5yZXN1bHQudjEuQm91bmRhcnlEcmlmdEN1cnZlUHJvdG9IAIgBARJAChFjaHVua190ZXJtX3N0YWNrcxgDIAMoCzIlLnR1cmJvLnJlc3VsdC52MS5UZXJtVmVjdG9yU3RhY2tQcm90bxJHChNkb2N1bWVudF90ZXJtX3N0YWNrGAQgASgLMiUudHVyYm8ucmVzdWx0LnYxLlRlcm1WZWN0b3JTdGFja1Byb3RvSAGIAQESQgoPc3RyYXRlZ3lfbWF0cml4GAUgASgLMiQudHVyYm8ucmVzdWx0LnYxLlN0cmF0ZWd5TWF0cml4UHJvdG9IAogBARI8CghwYWlyd2lzZRgGIAEoCzIlLnR1cmJvLnJlc3VsdC52MS5QYWlyd2lzZUNvc2luZXNQcm90b0gDiAEBEjQKBXF1ZXJ5GAcgASgLMiAudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5UG9pbnRQcm90b0gEiAEBQg4KDF9kcmlmdF9jdXJ2ZUIWChRfZG9jdW1lbnRfdGVybV9zdGFja0ISChBfc3RyYXRlZ3lfbWF0cml4QgsKCV9wYWlyd2lzZUIICgZfcXVlcnkiGgoYTGlzdE91dHB1dEZvcm1hdHNSZXF1ZXN0IsIBChtPdXRwdXRGb3JtYXREZXNjcmlwdG9yUHJvdG8SEQoJZm9ybWF0X2lkGAEgASgJEhQKDGRpc3BsYXlfbmFtZRgCIAEoCRISCgptZWRpYV90eXBlGAMgASgJEhYKDmZpbGVfZXh0ZW5zaW9uGAQgASgJEg4KBmJpbmFyeRgFIAEoCBIQCghsb3NzbGVzcxgGIAEoCBIXCg9yZXF1aXJlZF9sYXllcnMYByADKAkSEwoLZGVzY3JpcHRpb24YCCABKAkiWgoZTGlzdE91dHB1dEZvcm1hdHNSZXNwb25zZRI9Cgdmb3JtYXRzGAEgAygLMiwudHVyYm8ucmVzdWx0LnYxLk91dHB1dEZvcm1hdERlc2NyaXB0b3JQcm90byKuAQoVRm9ybWF0RG9jdW1lbnRSZXF1ZXN0Eg4KBmRvY19pZBgBIAEoCRINCgVncmFwaBgCIAEoDBIRCglmb3JtYXRfaWQYAyABKAkSLAoHb2Zmc2V0cxgEIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEjUKCnBpaV9vdXRwdXQYBSABKAsyIS50dXJiby5yZXN1bHQudjEuUGlpT3V0cHV0T3B0aW9ucyJoChZGb3JtYXREb2N1bWVudFJlc3BvbnNlEhEKCWZvcm1hdF9pZBgBIAEoCRISCgptZWRpYV90eXBlGAIgASgJEhYKDmZpbGVfZXh0ZW5zaW9uGAMgASgJEg8KB2NvbnRlbnQYBCABKAwiMQoLTW9kZWxTb3VyY2USEgoKcmVwb3NpdG9yeRgBIAEoCRIOCgZjb21taXQYAiABKAkqcAoPUnVudGltZUxvZ0xldmVsEiEKHVJVTlRJTUVfTE9HX0xFVkVMX1VOU1BFQ0lGSUVEEAASGwoXUlVOVElNRV9MT0dfTEVWRUxfRVJST1IQARIdChlSVU5USU1FX0xPR19MRVZFTF9XQVJOSU5HEAIqygEKDURldmljZUJhY2tlbmQSHgoaREVWSUNFX0JBQ0tFTkRfVU5TUEVDSUZJRUQQABIWChJERVZJQ0VfQkFDS0VORF9DUFUQARIXChNERVZJQ0VfQkFDS0VORF9DVURBEAISHAoYREVWSUNFX0JBQ0tFTkRfTEVWRUxaRVJPEAMSGAoUREVWSUNFX0JBQ0tFTkRfTUVUQUwQBBIYChRERVZJQ0VfQkFDS0VORF9IQUlMTxAFEhYKEkRFVklDRV9CQUNLRU5EX05QVRAGKn4KCkRldmljZUtpbmQSGwoXREVWSUNFX0tJTkRfVU5TUEVDSUZJRUQQABITCg9ERVZJQ0VfS0lORF9DUFUQARITCg9ERVZJQ0VfS0lORF9HUFUQAhIUChBERVZJQ0VfS0lORF9JR1BVEAMSEwoPREVWSUNFX0tJTkRfTlBVEAQqlQEKBUR0eXBlEhUKEURUWVBFX1VOU1BFQ0lGSUVEEAASDAoIRFRZUEVfSTgQARIMCghEVFlQRV9VOBACEg0KCURUWVBFX0kzMhADEg0KCURUWVBFX0k2NBAEEg0KCURUWVBFX0YxNhAFEg4KCkRUWVBFX0JGMTYQBhINCglEVFlQRV9GMzIQBxINCglEVFlQRV9GNjQQCCpnCglQcmVjaXNpb24SGQoVUFJFQ0lTSU9OX1VOU1BFQ0lGSUVEEAASEwoPUFJFQ0lTSU9OX01PREVMEAESFQoRUFJFQ0lTSU9OX0ZBU1RFU1QQAhITCg9QUkVDSVNJT05fRVhBQ1QQAypFCgxBbmFseXplT3JkZXISFwoTQU5BTFlaRV9PUkRFUl9JTlBVVBAAEhwKGEFOQUxZWkVfT1JERVJfQ09NUExFVElPThABKtcBCg1BbmFseXplT3V0cHV0EhoKFkFOQUxZWkVfT1VUUFVUX1ZFQ1RPUlMQABIfChtBTkFMWVpFX09VVFBVVF9TUEFSU0VfVEVSTVMQARIgChxBTkFMWVpFX09VVFBVVF9UT0tFTl9WRUNUT1JTEAISHwobQU5BTFlaRV9PVVRQVVRfVkVDVE9SX0NPREVTEAMSIQodQU5BTFlaRV9PVVRQVVRfRE9DVU1FTlRfR1JBUEgQBBIjCh9BTkFMWVpFX09VVFBVVF9NVUxUSVJFU19WRUNUT1JTEAUq4gQKElN0cnVjdHVyZUJsb2NrS2luZBIkCiBTVFJVQ1RVUkVfQkxPQ0tfS0lORF9VTlNQRUNJRklFRBAAEiAKHFNUUlVDVFVSRV9CTE9DS19LSU5EX1NFQ1RJT04QARIgChxTVFJVQ1RVUkVfQkxPQ0tfS0lORF9IRUFESU5HEAISIgoeU1RSVUNUVVJFX0JMT0NLX0tJTkRfUEFSQUdSQVBIEAMSHQoZU1RSVUNUVVJFX0JMT0NLX0tJTkRfTElTVBAEEiIKHlNUUlVDVFVSRV9CTE9DS19LSU5EX0xJU1RfSVRFTRAFEh4KGlNUUlVDVFVSRV9CTE9DS19LSU5EX1RBQkxFEAYSIgoeU1RSVUNUVVJFX0JMT0NLX0tJTkRfVEFCTEVfUk9XEAcSIwofU1RSVUNUVVJFX0JMT0NLX0tJTkRfVEFCTEVfQ0VMTBAIEh0KGVNUUlVDVFVSRV9CTE9DS19LSU5EX0NPREUQCRIeChpTVFJVQ1RVUkVfQkxPQ0tfS0lORF9RVU9URRAKEiAKHFNUUlVDVFVSRV9CTE9DS19LSU5EX0NBUFRJT04QCxIhCh1TVFJVQ1RVUkVfQkxPQ0tfS0lORF9GT09UTk9URRAMEiQKIFNUUlVDVFVSRV9CTE9DS19LSU5EX1BBR0VfSEVBREVSEA0SJAogU1RSVUNUVVJFX0JMT0NLX0tJTkRfUEFHRV9GT09URVIQDhIjCh9TVFJVQ1RVUkVfQkxPQ0tfS0lORF9MT09TRV9MSVNUEA8SHQoZU1RSVUNUVVJFX0JMT0NLX0tJTkRfSFRNTBAQKpsBChFYcmF5RWRpdEtpbmRQcm90bxIeChpYUkFZX0VESVRfS0lORF9QUk9UT19FUVVBTBAAEiEKHVhSQVlfRURJVF9LSU5EX1BST1RPX1JFUExBQ0VEEAESIQodWFJBWV9FRElUX0tJTkRfUFJPVE9fSU5TRVJURUQQAhIgChxYUkFZX0VESVRfS0lORF9QUk9UT19ERUxFVEVEEAMykxUKD0FuYWx5c2lzU2VydmljZRJdCgxDYXBhYmlsaXRpZXMSJC50dXJiby5yZXN1bHQudjEuQ2FwYWJpbGl0aWVzUmVxdWVzdBolLnR1cmJvLnJlc3VsdC52MS5DYXBhYmlsaXRpZXNSZXNwb25zZSIAElcKCkxvYWRCdW5kbGUSIi50dXJiby5yZXN1bHQudjEuTG9hZEJ1bmRsZVJlcXVlc3QaIy50dXJiby5yZXN1bHQudjEuTG9hZEJ1bmRsZVJlc3BvbnNlIgASXQoMVW5sb2FkQnVuZGxlEiQudHVyYm8ucmVzdWx0LnYxLlVubG9hZEJ1bmRsZVJlcXVlc3QaJS50dXJiby5yZXN1bHQudjEuVW5sb2FkQnVuZGxlUmVzcG9uc2UiABJdCgxSZWxvYWRDb25maWcSJC50dXJiby5yZXN1bHQudjEuUmVsb2FkQ29uZmlnUmVxdWVzdBolLnR1cmJvLnJlc3VsdC52MS5SZWxvYWRDb25maWdSZXNwb25zZSIAEmAKFFJvdW5kVHJpcFNwYXJzZVRlcm1zEiIudHVyYm8ucmVzdWx0LnYxLlNwYXJzZVRlcm1zUmVzdWx0GiIudHVyYm8ucmVzdWx0LnYxLlNwYXJzZVRlcm1zUmVzdWx0IgASYwoVUm91bmRUcmlwVG9rZW5WZWN0b3JzEiMudHVyYm8ucmVzdWx0LnYxLlRva2VuVmVjdG9yc1Jlc3VsdBojLnR1cmJvLnJlc3VsdC52MS5Ub2tlblZlY3RvcnNSZXN1bHQiABJsChhSb3VuZFRyaXBNdWx0aVJlc1ZlY3RvcnMSJi50dXJiby5yZXN1bHQudjEuTXVsdGlSZXNWZWN0b3JzUmVzdWx0GiYudHVyYm8ucmVzdWx0LnYxLk11bHRpUmVzVmVjdG9yc1Jlc3VsdCIAEmMKFVJvdW5kVHJpcFJlcmFua1Njb3JlcxIjLnR1cmJvLnJlc3VsdC52MS5SZXJhbmtTY29yZXNSZXN1bHQaIy50dXJiby5yZXN1bHQudjEuUmVyYW5rU2NvcmVzUmVzdWx0IgASXQoTUm91bmRUcmlwRXh0cmFjdGlvbhIhLnR1cmJvLnJlc3VsdC52MS5FeHRyYWN0aW9uUmVzdWx0GiEudHVyYm8ucmVzdWx0LnYxLkV4dHJhY3Rpb25SZXN1bHQiABJUChBSb3VuZFRyaXBSZWNvcmRzEh4udHVyYm8ucmVzdWx0LnYxLlJlY29yZHNSZXN1bHQaHi50dXJiby5yZXN1bHQudjEuUmVjb3Jkc1Jlc3VsdCIAEmAKFFJvdW5kVHJpcENodW5rTGV2ZWxzEiIudHVyYm8ucmVzdWx0LnYxLkNodW5rTGV2ZWxzUmVzdWx0GiIudHVyYm8ucmVzdWx0LnYxLkNodW5rTGV2ZWxzUmVzdWx0IgASaQoWUm91bmRUcmlwRG9jdW1lbnRHcmFwaBIlLnR1cmJvLnJlc3VsdC52MS5Eb2N1bWVudEdyYXBoUmVxdWVzdBomLnR1cmJvLnJlc3VsdC52MS5Eb2N1bWVudEdyYXBoUmVzcG9uc2UiABJsChRJbnNwZWN0RG9jdW1lbnRHcmFwaBIsLnR1cmJvLnJlc3VsdC52MS5JbnNwZWN0RG9jdW1lbnRHcmFwaFJlcXVlc3QaJC50dXJiby5yZXN1bHQudjEuVHlwZWREb2N1bWVudFJlc3VsdCIAEmYKFlJvdW5kVHJpcFR5cGVkRG9jdW1lbnQSJC50dXJiby5yZXN1bHQudjEuVHlwZWREb2N1bWVudFJlc3VsdBokLnR1cmJvLnJlc3VsdC52MS5UeXBlZERvY3VtZW50UmVzdWx0IgAScwoVUHJvamVjdFNlYXJjaERvY3VtZW50Ei0udHVyYm8ucmVzdWx0LnYxLlByb2plY3RTZWFyY2hEb2N1bWVudFJlcXVlc3QaKS50dXJiby5yZXN1bHQudjEuU2VhcmNoRG9jdW1lbnRQcm9qZWN0aW9uIgAScwoZUm91bmRUcmlwU2VhcmNoUHJvamVjdGlvbhIpLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hEb2N1bWVudFByb2plY3Rpb24aKS50dXJiby5yZXN1bHQudjEuU2VhcmNoRG9jdW1lbnRQcm9qZWN0aW9uIgASXQoMQW5hbHl6ZVF1ZXJ5EiQudHVyYm8ucmVzdWx0LnYxLkFuYWx5emVRdWVyeVJlcXVlc3QaJS50dXJiby5yZXN1bHQudjEuQW5hbHl6ZVF1ZXJ5UmVzcG9uc2UiABJnChVSb3VuZFRyaXBBbmFseXplUXVlcnkSJS50dXJiby5yZXN1bHQudjEuQW5hbHl6ZVF1ZXJ5UmVzcG9uc2UaJS50dXJiby5yZXN1bHQudjEuQW5hbHl6ZVF1ZXJ5UmVzcG9uc2UiABJvChJSZXJhbmtBbmRIaWdobGlnaHQSKi50dXJiby5yZXN1bHQudjEuUmVyYW5rQW5kSGlnaGxpZ2h0UmVxdWVzdBorLnR1cmJvLnJlc3VsdC52MS5SZXJhbmtBbmRIaWdobGlnaHRSZXNwb25zZSIAEnkKG1JvdW5kVHJpcFJlcmFua0FuZEhpZ2hsaWdodBIrLnR1cmJvLnJlc3VsdC52MS5SZXJhbmtBbmRIaWdobGlnaHRSZXNwb25zZRorLnR1cmJvLnJlc3VsdC52MS5SZXJhbmtBbmRIaWdobGlnaHRSZXNwb25zZSIAEmQKDUFuYWx5emVTdHJlYW0SJS50dXJiby5yZXN1bHQudjEuQW5hbHl6ZVN0cmVhbVJlcXVlc3QaJi50dXJiby5yZXN1bHQudjEuQW5hbHl6ZVN0cmVhbVJlc3BvbnNlIgAoATABEnMKGkFuYWx5emVEb2N1bWVudFByb2dyZXNzaXZlEicudHVyYm8ucmVzdWx0LnYxLkFuYWx5emVQaXBlbGluZVJlcXVlc3QaKC50dXJiby5yZXN1bHQudjEuQW5hbHl6ZVByb2dyZXNzaXZlRXZlbnQiADABEmoKFUluc3BlY3REb2N1bWVudFdpbmRvdxImLnR1cmJvLnJlc3VsdC52MS5Eb2N1bWVudFdpbmRvd1JlcXVlc3QaJy50dXJiby5yZXN1bHQudjEuRG9jdW1lbnRXaW5kb3dSZXNwb25zZSIAEmAKDVByb2plY3RDaHVua3MSJS50dXJiby5yZXN1bHQudjEuUHJvamVjdENodW5rc1JlcXVlc3QaJi50dXJiby5yZXN1bHQudjEuUHJvamVjdENodW5rc1Jlc3BvbnNlIgASbAoRTGlzdE91dHB1dEZvcm1hdHMSKS50dXJiby5yZXN1bHQudjEuTGlzdE91dHB1dEZvcm1hdHNSZXF1ZXN0GioudHVyYm8ucmVzdWx0LnYxLkxpc3RPdXRwdXRGb3JtYXRzUmVzcG9uc2UiABJjCg5Gb3JtYXREb2N1bWVudBImLnR1cmJvLnJlc3VsdC52MS5Gb3JtYXREb2N1bWVudFJlcXVlc3QaJy50dXJiby5yZXN1bHQudjEuRm9ybWF0RG9jdW1lbnRSZXNwb25zZSIAUABQAVACUANiBnByb3RvMw", [file_turbo_typed_annotations, file_turbo_search_projection, file_turbo_analyze_query, file_turbo_rerank_highlight, file_turbo_pii_policy]);
+var file_turbo_analysis = /* @__PURE__ */ fileDesc("ChR0dXJib19hbmFseXNpcy5wcm90bxIPdHVyYm8ucmVzdWx0LnYxIhUKE0NhcGFiaWxpdGllc1JlcXVlc3QitQMKFENhcGFiaWxpdGllc1Jlc3BvbnNlEjQKB2J1bmRsZXMYASADKAsyIy50dXJiby5yZXN1bHQudjEuQnVuZGxlQ2FwYWJpbGl0aWVzEi0KBmxpbWl0cxgCIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5SZXN1bHRMaW1pdHMSLQoGc2VydmVyGAMgASgLMh0udHVyYm8ucmVzdWx0LnYxLlNlcnZlckxpbWl0cxI2Cghwcm9maWxlcxgEIAMoCzIkLnR1cmJvLnJlc3VsdC52MS5Qcm9maWxlQ2FwYWJpbGl0aWVzEjoKEHJ1bnRpbWVfd2FybmluZ3MYBSADKAsyIC50dXJiby5yZXN1bHQudjEuUnVudGltZUxvZ0VudHJ5EiAKGHJ1bnRpbWVfd2FybmluZ3NfZHJvcHBlZBgGIAEoBBIPCgdtZXRob2RzGAcgAygJEjAKB2RldmljZXMYCCADKAsyHy50dXJiby5yZXN1bHQudjEuRGV0ZWN0ZWREZXZpY2USMAoIYmFja2VuZHMYCSADKAsyHi50dXJiby5yZXN1bHQudjEuQmFja2VuZFN0YXR1cyJTCg9SdW50aW1lTG9nRW50cnkSLwoFbGV2ZWwYASABKA4yIC50dXJiby5yZXN1bHQudjEuUnVudGltZUxvZ0xldmVsEg8KB21lc3NhZ2UYAiABKAkibQoTUHJvZmlsZUNhcGFiaWxpdGllcxIMCgRuYW1lGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSDQoFc3RlcHMYAyADKAkSDgoGbGF5ZXJzGAQgAygJEhgKEHJlcXVpcmVkX2J1bmRsZXMYBSADKAkieAoMU2VydmVyTGltaXRzEh4KFm1heF9zZXNzaW9uc19wZXJfbW9kZWwYASABKA0SGQoRbWF4X2xvYWRlZF9tb2RlbHMYAiABKA0SLQoGc3RyZWFtGAMgASgLMh0udHVyYm8ucmVzdWx0LnYxLlN0cmVhbUxpbWl0cyKABAoSQnVuZGxlQ2FwYWJpbGl0aWVzEgwKBG5hbWUYASABKAkSKAoFbW9kZWwYAiABKAsyGS50dXJiby5yZXN1bHQudjEuTW9kZWxSZWYSDAoEdGFzaxgDIAEoCRINCgVyb2xlcxgEIAMoCRIOCgZ3aWR0aHMYBSADKA0SFQoNY29udGV4dF9saW1pdBgGIAEoDRITCgtiYXRjaF9saW1pdBgHIAEoDRItCgZzY2hlbWEYCCABKAsyHS50dXJiby5yZXN1bHQudjEuU2NoZW1hTGltaXRzEhIKCmhlYWRfc3RlcHMYCSADKAkSOwoKdm9jYWJ1bGFyeRgKIAEoCzIiLnR1cmJvLnJlc3VsdC52MS5Wb2NhYnVsYXJ5QmluZGluZ0gAiAEBEjMKCWV4ZWN1dGlvbhgLIAEoCzIgLnR1cmJvLnJlc3VsdC52MS5CdW5kbGVFeGVjdXRpb24SFgoOdHJ1bmNhdGVfbGltaXQYDCABKA0SGQoRY2hlY2twb2ludF9zaGEyNTYYDSABKAkSHgoRc3BhcnNlX2VtYmVkZGluZ3MYDiABKAhIAYgBARIsCgZzb3VyY2UYDyABKAsyHC50dXJiby5yZXN1bHQudjEuTW9kZWxTb3VyY2VCDQoLX3ZvY2FidWxhcnlCFAoSX3NwYXJzZV9lbWJlZGRpbmdzIjwKFVZvY2FidWxhcnlBcnRpZmFjdFJlZhITCgthcnRpZmFjdF9pZBgBIAEoCRIOCgZzaGEyNTYYAiABKAkirQEKEVZvY2FidWxhcnlCaW5kaW5nEj4KCXN0b3B3b3JkcxgBIAEoCzImLnR1cmJvLnJlc3VsdC52MS5Wb2NhYnVsYXJ5QXJ0aWZhY3RSZWZIAIgBARI9CghnbG9zc2FyeRgCIAEoCzImLnR1cmJvLnJlc3VsdC52MS5Wb2NhYnVsYXJ5QXJ0aWZhY3RSZWZIAYgBAUIMCgpfc3RvcHdvcmRzQgsKCV9nbG9zc2FyeSKiAgoMU2NoZW1hTGltaXRzEhgKEG1heF9lbnRpdHlfdHlwZXMYASABKA0SIAoYbWF4X2NsYXNzaWZpY2F0aW9uX3Rhc2tzGAUgASgNEhsKE21heF9sYWJlbHNfcGVyX3Rhc2sYBiABKA0SFgoObWF4X3N0cnVjdHVyZXMYByABKA0SIAoYbWF4X2ZpZWxkc19wZXJfc3RydWN0dXJlGAggASgNEhYKDm1heF90ZXh0X2J5dGVzGAkgASgNEhsKE21heF9wcm9tcHRfc3Vid29yZHMYCiABKA0SEQoJbWF4X3dvcmRzGAsgASgNSgQIAhADSgQIAxAESgQIBBAFUg5tYXhfbGFiZWxfc2V0c1IKbWF4X2ZpZWxkc1IJbWF4X2RlcHRoItoCCgxSZXN1bHRMaW1pdHMSGgoSbWF4X3NwYXJzZV9lbnRyaWVzGAEgASgEEh4KFm1heF9zcGFyc2Vfb2NjdXJyZW5jZXMYAiABKAQSHgoWbWF4X3Rva2VuX3ZlY3Rvcl9ieXRlcxgDIAEoBBIYChBtYXhfcmVyYW5rX2l0ZW1zGAQgASgEEhMKC21heF9hbnN3ZXJzGAUgASgEEhwKFG1heF9hbnN3ZXJfZnJhZ21lbnRzGAYgASgEEhMKC21heF93aW5kb3dzGAcgASgEEhIKCm1heF9jaHVua3MYCCABKAQSEgoKbWF4X2xldmVscxgJIAEoBBIVCg1tYXhfZnJhZ21lbnRzGAogASgEEhcKD21heF9ncmFwaF9ieXRlcxgLIAEoBBIZChFtYXhfcmVjb3JkX3ZhbHVlcxgMIAEoBBIZChFtYXhfbWFwcGluZ19lZGl0cxgNIAEoBCLbAgoRTG9hZEJ1bmRsZVJlcXVlc3QSDAoEbmFtZRgBIAEoCRIOCgZidW5kbGUYAiABKAkSDgoGZGV2aWNlGAMgASgNEhAKCHNlc3Npb25zGAQgASgNEhEKCXByZWNpc2lvbhgFIAEoDRIRCgltYXhfYmF0Y2gYBiABKA0SDwoHbWF4X3NlcRgHIAEoDRIVCg1zZWxlY3RfZGV2aWNlGAsgASgIEjUKC2RldmljZV9uYW1lGA4gASgLMhsudHVyYm8ucmVzdWx0LnYxLkRldmljZU5hbWVIAIgBARIMCgR1c2VyGAwgASgJEjsKCnZvY2FidWxhcnkYDSABKAsyIi50dXJiby5yZXN1bHQudjEuVm9jYWJ1bGFyeUJpbmRpbmdIAYgBARIXCg9hY2NlcHRfbGljZW5jZXMYDyADKAlCDgoMX2RldmljZV9uYW1lQg0KC192b2NhYnVsYXJ5IrACCg9CdW5kbGVFeGVjdXRpb24SLwoHYmFja2VuZBgBIAEoDjIeLnR1cmJvLnJlc3VsdC52MS5EZXZpY2VCYWNrZW5kEikKBGtpbmQYAiABKA4yGy50dXJiby5yZXN1bHQudjEuRGV2aWNlS2luZBITCgtkZXZpY2VfbmFtZRgDIAEoCRIPCgdvcmRpbmFsGAQgASgNEi0KDWNvbXB1dGVfZHR5cGUYBSABKA4yFi50dXJiby5yZXN1bHQudjEuRHR5cGUSLQoJcHJlY2lzaW9uGAYgASgOMhoudHVyYm8ucmVzdWx0LnYxLlByZWNpc2lvbhIzCgVwYXJ0cxgHIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5FeGVjdXRpb25QYXJ0c0gAiAEBQggKBl9wYXJ0cyKtAQoORXhlY3V0aW9uUGFydHMSLAoHZW5jb2RlchgBIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5EZXZpY2VOYW1lEjMKCXJlY3VycmVudBgCIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5EZXZpY2VOYW1lSACIAQESKgoFaGVhZHMYAyABKAsyGy50dXJiby5yZXN1bHQudjEuRGV2aWNlTmFtZUIMCgpfcmVjdXJyZW50Ik4KCkRldmljZU5hbWUSLwoHYmFja2VuZBgBIAEoDjIeLnR1cmJvLnJlc3VsdC52MS5EZXZpY2VCYWNrZW5kEg8KB29yZGluYWwYAiABKA0ixgEKDkRldGVjdGVkRGV2aWNlEi8KB2JhY2tlbmQYASABKA4yHi50dXJiby5yZXN1bHQudjEuRGV2aWNlQmFja2VuZBIpCgRraW5kGAIgASgOMhsudHVyYm8ucmVzdWx0LnYxLkRldmljZUtpbmQSEwoLZGV2aWNlX25hbWUYAyABKAkSDwoHb3JkaW5hbBgEIAEoDRIMCgRhcmNoGAUgASgJEg4KBnZlbmRvchgGIAEoCRIUCgxtZW1vcnlfdG90YWwYByABKAQieAoNQmFja2VuZFN0YXR1cxIvCgdiYWNrZW5kGAEgASgOMh4udHVyYm8ucmVzdWx0LnYxLkRldmljZUJhY2tlbmQSDgoGbGlua2VkGAIgASgIEg8KB2RldmljZXMYAyABKA0SFQoNcHJvYmVfZmFpbHVyZRgEIAEoCSJPChJMb2FkQnVuZGxlUmVzcG9uc2USOQoMY2FwYWJpbGl0aWVzGAEgASgLMiMudHVyYm8ucmVzdWx0LnYxLkJ1bmRsZUNhcGFiaWxpdGllcyIjChNVbmxvYWRCdW5kbGVSZXF1ZXN0EgwKBG5hbWUYASABKAkiFgoUVW5sb2FkQnVuZGxlUmVzcG9uc2UiFQoTUmVsb2FkQ29uZmlnUmVxdWVzdCJtChRSZWxvYWRDb25maWdSZXNwb25zZRINCgVhZGRlZBgBIAMoCRIQCghyZXBsYWNlZBgCIAMoCRIPCgdyZW1vdmVkGAMgAygJEhEKCXVuY2hhbmdlZBgEIAMoCRIQCghwcm9maWxlcxgFIAMoCSK1AwoRU3BhcnNlVGVybXNSZXN1bHQSKAoFbW9kZWwYASABKAsyGS50dXJiby5yZXN1bHQudjEuTW9kZWxSZWYSCwoDcm93GAIgAygNEgwKBHRlcm0YAyADKA0SDgoGd2VpZ2h0GAQgAygCEhAKCGhhc19zcGFuGAUgAygIEhIKCnNwYW5fc3RhcnQYBiADKA0SEAoIc3Bhbl9lbmQYByADKA0SEQoJb2NjX3N0YXJ0GAggAygNEg8KB29jY19lbmQYCSADKA0SDgoGb2NjX2F0GAogAygNEgwKBHRleHQYCyABKAkSLAoHb2Zmc2V0cxgMIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEg4KBmltcGFjdBgNIAMoDRITCgtpbXBhY3RfYml0cxgOIAEoDRIUCgxpbXBhY3Rfc2NhbGUYDyABKAISFAoMaW1wYWN0X3dfbWF4GBAgASgCEiAKGGltcGFjdF9sMV9yb3VuZGluZ19ib3VuZBgRIAEoAhIeChZpbXBhY3RfZG90X2Vycm9yX2JvdW5kGBIgASgCEhAKCHRlcm1fa2V5GBMgAygJItwBChJUb2tlblZlY3RvcnNSZXN1bHQSKAoFbW9kZWwYASABKAsyGS50dXJiby5yZXN1bHQudjEuTW9kZWxSZWYSCwoDZGltGAIgASgNEgwKBGRhdGEYAyABKAwSDQoFZW1wdHkYBCADKA0SDAoEdmlldxgHIAEoDRIUCgx3aW5kb3dfc3RhcnQYBSADKA0SEgoKd2luZG93X2VuZBgGIAMoDRIMCgR0ZXh0GAggASgJEiwKB29mZnNldHMYCSABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZSKxAQoSUmVyYW5rU2NvcmVzUmVzdWx0EigKBW1vZGVsGAEgASgLMhkudHVyYm8ucmVzdWx0LnYxLk1vZGVsUmVmEg4KBnNvdXJjZRgCIAEoCRIXCg9zb3VyY2VfaW5zdGFuY2UYBSABKAkSDAoEaXRlbRgDIAMoDRINCgVzY29yZRgEIAMoAhIrCgVxdWVyeRgGIAEoCzIcLnR1cmJvLnJlc3VsdC52MS5JbnB1dFRva2VucyK1AgoQRXh0cmFjdGlvblJlc3VsdBIoCgVtb2RlbBgBIAEoCzIZLnR1cmJvLnJlc3VsdC52MS5Nb2RlbFJlZhIMCgR2aWV3GAIgASgNEhIKCnNwYW5fc3RhcnQYAyADKA0SEAoIc3Bhbl9lbmQYBCADKA0SDQoFc2NvcmUYBSADKAESEwoLcHJvYmFiaWxpdHkYBiADKAESEgoKbnVsbF9zY29yZRgHIAEoARIYChBudWxsX3Byb2JhYmlsaXR5GAggASgBEhIKCmZyYWdfc3RhcnQYCSADKA0SEAoIZnJhZ19lbmQYCiADKA0SDwoHZnJhZ19hdBgLIAMoDRIMCgR0ZXh0GAwgASgJEiwKB29mZnNldHMYDSABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZSLlBAoNUmVjb3Jkc1Jlc3VsdBIoCgVtb2RlbBgBIAEoCzIZLnR1cmJvLnJlc3VsdC52MS5Nb2RlbFJlZhIMCgR0ZXh0GAIgASgJEgwKBHZpZXcYAyABKA0SLAoHb2Zmc2V0cxgEIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEhIKCnR5cGVzX25hbWUYBSABKAkSDQoFdHlwZXMYBiADKAkSEgoKcGF0aHNfbmFtZRgHIAEoCRINCgVwYXRocxgIIAMoCRIUCgxjaG9pY2VzX25hbWUYCSABKAkSDwoHY2hvaWNlcxgKIAMoCRITCgtyZWNvcmRfdHlwZRgLIAMoDRIXCg9yZWNvcmRfaW5zdGFuY2UYDCADKA0SGAoQdmFsdWVfZnJhZ19zdGFydBgNIAMoDRIWCg52YWx1ZV9mcmFnX2VuZBgOIAMoDRIVCg12YWx1ZV9mcmFnX2F0GA8gAygNEhQKDHZhbHVlX3JlY29yZBgQIAMoDRISCgp2YWx1ZV9wYXRoGBEgAygNEhMKC3ZhbHVlX3Njb3JlGBIgAygBEhMKC3ZhbHVlX2xvZ2l0GBMgAygBEhMKC3N1cHBvcnRfZW5kGBQgAygNEhYKDnN1cHBvcnRfc291cmNlGBUgAygNEhMKC3N1cHBvcnRfcm93GBYgAygNEhUKDWNob2ljZV9yZWNvcmQYFyADKA0SEwoLY2hvaWNlX3BhdGgYGCADKA0SDgoGY2hvaWNlGBkgAygNEhQKDGNob2ljZV9zY29yZRgaIAMoARIUCgxjaG9pY2VfbG9naXQYGyADKAEijAEKFEFuYWx5emVTdHJlYW1SZXF1ZXN0EjYKBmhlYWRlchgBIAEoCzIkLnR1cmJvLnJlc3VsdC52MS5BbmFseXplU3RyZWFtSGVhZGVySAASNAoIZG9jdW1lbnQYAiABKAsyIC50dXJiby5yZXN1bHQudjEuQW5hbHl6ZURvY3VtZW50SABCBgoEa2luZCJyChNBbmFseXplU3RyZWFtSGVhZGVyEiwKBW9yZGVyGAEgASgOMh0udHVyYm8ucmVzdWx0LnYxLkFuYWx5emVPcmRlchIUCgxtYXhfaW5mbGlnaHQYAiABKA0SFwoPYmF0Y2hfbGluZ2VyX21zGAMgASgNIvgCCg5BbmFseXplT3B0aW9ucxIQCgh0cnVuY2F0ZRgBIAEoDRISCgptYXhfdG9rZW5zGAIgASgNEhMKC3Byb21wdF9yb2xlGAMgASgNEhEKCW5vcm1hbGl6ZRgEIAEoDRIPCgdwb29saW5nGAUgASgNEhIKCm91dHB1dF9kaW0YBiABKA0SFAoMc3BhcnNlX3RvcF9rGAcgASgNEhQKDHNwYXJzZV9mbG9vchgIIAEoAhIUCgx0b2tlbl9zdHJpZGUYCSABKA0SFAoMcXVhbnRpemF0aW9uGAogASgNEhMKC2ludDhfcmFuZ2VzGAsgAygCEhcKD21hdHJ5b3Noa2FfZGltcxgPIAMoDRIdChVlbWl0X3NlbnRlbmNlX3ZlY3RvcnMYECABKAgSFwoPZW1pdF9yb3dfc2hhMjU2GBEgASgIEhcKD3R1cmJvcXVhbnRfYml0cxgSIAEoDRIcChR0dXJib3F1YW50X2NhbGlicmF0ZRgTIAEoCCLXAgoPQW5hbHl6ZURvY3VtZW50EgoKAmlkGAEgASgJEg0KBW1vZGVsGAIgASgJEgwKBHRleHQYAyABKAwSMAoHb3B0aW9ucxgEIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5BbmFseXplT3B0aW9ucxIuCgZvdXRwdXQYBSABKA4yHi50dXJiby5yZXN1bHQudjEuQW5hbHl6ZU91dHB1dBIsCgdvZmZzZXRzGAYgASgOMhsudHVyYm8ucmVzdWx0LnYxLk9mZnNldE1vZGUSMwoHYmluZGluZxgHIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5JbnB1dEJpbmRpbmdIAIgBARI7Cgp2b2NhYnVsYXJ5GAggASgLMiIudHVyYm8ucmVzdWx0LnYxLlZvY2FidWxhcnlCaW5kaW5nSAGIAQFCCgoIX2JpbmRpbmdCDQoLX3ZvY2FidWxhcnkikwQKFUFuYWx5emVTdHJlYW1SZXNwb25zZRIKCgJpZBgBIAEoCRIyCgd2ZWN0b3JzGAIgASgLMh8udHVyYm8ucmVzdWx0LnYxLkFuYWx5emVWZWN0b3JzSAASMgoHZmFpbHVyZRgDIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5BbmFseXplRmFpbHVyZUgAEjoKDHNwYXJzZV90ZXJtcxgEIAEoCzIiLnR1cmJvLnJlc3VsdC52MS5TcGFyc2VUZXJtc1Jlc3VsdEgAEjwKDXRva2VuX3ZlY3RvcnMYBSABKAsyIy50dXJiby5yZXN1bHQudjEuVG9rZW5WZWN0b3JzUmVzdWx0SAASOgoMdmVjdG9yX2NvZGVzGAYgASgLMiIudHVyYm8ucmVzdWx0LnYxLlZlY3RvckNvZGVzUmVzdWx0SAASQAoOZG9jdW1lbnRfZ3JhcGgYCCABKAsyJi50dXJiby5yZXN1bHQudjEuRG9jdW1lbnRHcmFwaFJlc3BvbnNlSAASQgoQbXVsdGlyZXNfdmVjdG9ycxgJIAEoCzImLnR1cmJvLnJlc3VsdC52MS5NdWx0aVJlc1ZlY3RvcnNSZXN1bHRIABIzCgdiaW5kaW5nGAcgASgLMh0udHVyYm8ucmVzdWx0LnYxLklucHV0QmluZGluZ0gBiAEBQgkKB291dGNvbWVCCgoIX2JpbmRpbmcijwEKDkFuYWx5emVWZWN0b3JzEg0KBW1vZGVsGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSCwoDZGltGAMgASgNEgwKBGRhdGEYBCABKAwSFAoMcXVhbnRpemF0aW9uGAUgASgNEiwKBnRva2VucxgGIAEoCzIcLnR1cmJvLnJlc3VsdC52MS5JbnB1dFRva2VucyJKCgtJbnB1dFRva2VucxIMCgRrZXB0GAEgASgNEhEKBHNlZW4YAiABKA1IAIgBARIRCgl0cnVuY2F0ZWQYAyABKAhCBwoFX3NlZW4ikgEKEVZlY3RvckNvZGVzUmVzdWx0Eg0KBW1vZGVsGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSCwoDZGltGAMgASgNEgwKBGRhdGEYBCABKAwSFAoMcXVhbnRpemF0aW9uGAUgASgNEiwKBnRva2VucxgGIAEoCzIcLnR1cmJvLnJlc3VsdC52MS5JbnB1dFRva2VucyKIAgoOVmVjdG9yVGllcldpcmUSCwoDZGltGAEgASgNEgwKBHJvd3MYAiABKA0SDAoEZGF0YRgDIAEoDBINCgVlbXB0eRgEIAMoDRIQCghpbnZfbm9ybRgFIAMoAhIUCgxyYXdfaW52X25vcm0YBiADKAISFgoOY29udGVudF9zaGEyNTYYByABKAwSEgoKcm93X3NoYTI1NhgIIAEoDBIXCg90dXJib3F1YW50X2JpdHMYCSABKA0SHAoUdHVyYm9xdWFudF9jYWxpYnJhdGUYCiABKAgSGgoSdHVyYm9xdWFudF9jb21wYWN0GAsgASgMEhcKD3R1cmJvcXVhbnRfcm93cxgMIAMoDSL1AgoVTXVsdGlSZXNWZWN0b3JzUmVzdWx0EigKBW1vZGVsGAEgASgLMhkudHVyYm8ucmVzdWx0LnYxLk1vZGVsUmVmEhUKDWwyX25vcm1hbGl6ZWQYAiABKAgSLQoEZnVsbBgDIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5WZWN0b3JUaWVyV2lyZRIxCghwcmVmaXhlcxgEIAMoCzIfLnR1cmJvLnJlc3VsdC52MS5WZWN0b3JUaWVyV2lyZRI3CglzZW50ZW5jZXMYBSABKAsyHy50dXJiby5yZXN1bHQudjEuVmVjdG9yVGllcldpcmVIAIgBARIbChNzZW50ZW5jZV9zcGFuX3N0YXJ0GAYgAygNEhkKEXNlbnRlbmNlX3NwYW5fZW5kGAcgAygNEgwKBHRleHQYCCABKAkSLAoHb2Zmc2V0cxgJIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlQgwKCl9zZW50ZW5jZXMiRAoOQW5hbHl6ZUZhaWx1cmUSEgoKdHVyYm9fY29kZRgBIAEoBRINCgVmaWVsZBgCIAEoDRIPCgdtZXNzYWdlGAMgASgJIv8BCgxTdHJlYW1MaW1pdHMSIwobbWF4X3F1ZXVlZF9pdGVtc19wZXJfc3RyZWFtGAEgASgEEiMKG21heF9xdWV1ZWRfYnl0ZXNfcGVyX3N0cmVhbRgCIAEoBBIfChdtYXhfcXVldWVkX2l0ZW1zX3NlcnZlchgDIAEoBBIfChdtYXhfcXVldWVkX2J5dGVzX3NlcnZlchgEIAEoBBIlCh1tYXhfaW5mbGlnaHRfaXRlbXNfcGVyX3N0cmVhbRgFIAEoBBIfChdkZWZhdWx0X2JhdGNoX2xpbmdlcl9tcxgGIAEoBBIbChNtYXhfYmF0Y2hfbGluZ2VyX21zGAcgASgEIqACCglMYXllckluZm8SDQoFbGF5ZXIYASABKAkSEAoIaW5zdGFuY2UYAiABKAkSMAoGc3RhdHVzGAMgASgOMiAudHVyYm8ucmVzdWx0LnYxLkxheWVyV2lyZVN0YXR1cxIRCglhbm5vdGF0b3IYBSABKAkSDwoHdmVyc2lvbhgGIAEoCRIoCgVtb2RlbBgHIAEoCzIZLnR1cmJvLnJlc3VsdC52MS5Nb2RlbFJlZhITCgtjb25maWdfaGFzaBgIIAEoBBINCgVpdGVtcxgJIAEoDRIvCgVlcnJvchgKIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5MYXllckVycm9ySACIAQFCCAoGX2Vycm9ySgQIBBAFUg1zdGF0dXNfZGV0YWlsIlwKFERvY3VtZW50R3JhcGhSZXF1ZXN0Eg0KBWdyYXBoGAEgASgMEjUKCnBpaV9vdXRwdXQYAiABKAsyIS50dXJiby5yZXN1bHQudjEuUGlpT3V0cHV0T3B0aW9ucyL+AQoVRG9jdW1lbnRHcmFwaFJlc3BvbnNlEg0KBWdyYXBoGAEgASgMEioKBmxheWVycxgCIAMoCzIaLnR1cmJvLnJlc3VsdC52MS5MYXllckluZm8SKAoFdmlld3MYAyADKAsyGS50dXJiby5yZXN1bHQudjEuVmlld0luZm8SEwoLc291cmNlX3RleHQYBCABKAkSNgoIZmluZGluZ3MYBSABKAsyJC50dXJiby5yZXN1bHQudjEuVHlwZWREb2N1bWVudFJlc3VsdBIzCgV0eXBlZBgGIAEoCzIkLnR1cmJvLnJlc3VsdC52MS5UeXBlZERvY3VtZW50UmVzdWx0IrEGChFDaHVua0xldmVsc1Jlc3VsdBIMCgR0ZXh0GAEgASgJEgwKBHZpZXcYAiABKA0SLAoHb2Zmc2V0cxgDIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEhgKEGNodW5rX2ZyYWdfc3RhcnQYBCADKA0SFgoOY2h1bmtfZnJhZ19lbmQYBSADKA0SFQoNY2h1bmtfZnJhZ19hdBgGIAMoDRITCgtjaHVua19sZXZlbBgHIAMoDRIUCgxjaHVua19wYXJlbnQYCCADKAUSHAoUY2h1bmtfc2VudGVuY2Vfc3RhcnQYCSADKA0SGgoSY2h1bmtfc2VudGVuY2VfZW5kGAogAygNEhEKCWNodW5rX2N1dBgLIAMoDRIXCg9jaHVua19jdXRfYmxvY2sYDCADKA0SEgoKY2h1bmtfY29zdBgNIAMoAxIaChJjaHVua19tb2RlbF90b2tlbnMYGCADKA0SGQoRY2h1bmtfb3Zlcl9idWRnZXQYGSADKAgSGAoQbGV2ZWxfZnJhZ19zdGFydBgOIAMoDRIWCg5sZXZlbF9mcmFnX2VuZBgPIAMoDRIVCg1sZXZlbF9mcmFnX2F0GBAgAygNEhIKCmxldmVsX2tpbmQYESADKA0SEAoIbGV2ZWxfaXgYEiADKA0SFAoMbGV2ZWxfcGFyZW50GBMgAygFEigKBW1vZGVsGBQgASgLMhkudHVyYm8ucmVzdWx0LnYxLk1vZGVsUmVmEgsKA2RpbRgVIAEoDRIMCgRkYXRhGBYgASgMEg0KBWVtcHR5GBcgAygNEhgKEGNodW5rX3BhZ2Vfc3RhcnQYGiADKA0SFgoOY2h1bmtfcGFnZV9lbmQYGyADKA0SGwoTY2h1bmtfaGFzX3BhZ2Vfc3BhbhgcIAMoCBIVCg1jaHVua19ib3hfcm93GB0gAygNEhYKDmNodW5rX2JveF9wYWdlGB4gAygNEhQKDGNodW5rX2JveF94MBgfIAMoAhIUCgxjaHVua19ib3hfeTAYICADKAISFAoMY2h1bmtfYm94X3gxGCEgAygCEhQKDGNodW5rX2JveF95MRgiIAMoAiLvBgoWQW5hbHl6ZVBpcGVsaW5lUmVxdWVzdBIOCgZkb2NfaWQYASABKAkSDAoEdGV4dBgCIAEoCRIUCgxzb3VyY2VfYnl0ZXMYAyABKAwSLAoHb2Zmc2V0cxgEIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEg8KB3Byb2ZpbGUYBSABKAkSDQoFc3RlcHMYBiADKAkSDQoFbW9kZWwYByABKAkSFQoNaW5pdGlhbF9ncmFwaBgIIAEoDBI2Cg5zdHJ1Y3R1cmVfc2VlZBgJIAEoCzIeLnR1cmJvLnJlc3VsdC52MS5TdHJ1Y3R1cmVTZWVkEhUKDW9wZXJhdGlvbl9rZXkYCiABKAkSNQoKcGlpX291dHB1dBgLIAEoCzIhLnR1cmJvLnJlc3VsdC52MS5QaWlPdXRwdXRPcHRpb25zEj0KDXBpaV9yZWRhY3Rpb24YDCABKAsyJi50dXJiby5yZXN1bHQudjEuUGlpUmVkYWN0aW9uU2VsZWN0aW9uEjMKB2JpbmRpbmcYDSABKAsyHS50dXJiby5yZXN1bHQudjEuSW5wdXRCaW5kaW5nSACIAQESMgoJb3Blbl9zcGFuGA4gASgLMh8udHVyYm8ucmVzdWx0LnYxLk9wZW5TcGFuU2NoZW1hEjYKCXJlbGF0aW9ucxgPIAEoCzIjLnR1cmJvLnJlc3VsdC52MS5PcGVuUmVsYXRpb25TY2hlbWESFgoOcmVsYXRpb25fbW9kZWwYECABKAkSOwoKdm9jYWJ1bGFyeRgRIAEoCzIiLnR1cmJvLnJlc3VsdC52MS5Wb2NhYnVsYXJ5QmluZGluZ0gBiAEBEj4KDHR5cGVkX3Jlc3VsdBgSIAEoCzIjLnR1cmJvLnJlc3VsdC52MS5UeXBlZFJlc3VsdE9wdGlvbnNIAogBARI3CgxjaHVua19idWRnZXQYEyABKAsyHC50dXJiby5yZXN1bHQudjEuQ2h1bmtCdWRnZXRIA4gBARIyCgVxdWVyeRgUIAEoCzIeLnR1cmJvLnJlc3VsdC52MS5QaXBlbGluZVF1ZXJ5SASIAQFCCgoIX2JpbmRpbmdCDQoLX3ZvY2FidWxhcnlCDwoNX3R5cGVkX3Jlc3VsdEIPCg1fY2h1bmtfYnVkZ2V0QggKBl9xdWVyeSI4CgtDaHVua0J1ZGdldBISCgptYXhfdG9rZW5zGAEgASgNEhUKDXRhcmdldF90b2tlbnMYAiABKA0iRQoNUGlwZWxpbmVRdWVyeRIMCgR0ZXh0GAEgASgJEhQKDHJlcmFua19tb2RlbBgCIAEoCRIQCghxYV9tb2RlbBgDIAEoCSJkChJUeXBlZFJlc3VsdE9wdGlvbnMSDAoEdmlldxgBIAEoDRIsCgdvZmZzZXRzGAIgASgOMhsudHVyYm8ucmVzdWx0LnYxLk9mZnNldE1vZGUSEgoKY2h1bmtfdGV4dBgDIAEoCCLSAQoOT3BlblNwYW5TY2hlbWESDgoGbGFiZWxzGAEgAygJEhYKCXRocmVzaG9sZBgCIAEoAkgAiAEBEg4KBm5lc3RlZBgDIAEoCBIPCgdwcm9tcHRzGAQgAygJEjEKCGVuc2VtYmxlGAUgASgLMh8udHVyYm8ucmVzdWx0LnYxLkVudGl0eUVuc2VtYmxlEhUKDXRva2VuX3dpbmRvd3MYBiABKAgSHwoXdmVyaWZ5X2VuZ2xpc2hfbWVudGlvbnMYByABKAhCDAoKX3RocmVzaG9sZCI+Cg5FbnRpdHlFbnNlbWJsZRIZChFhZGRpdGlvbmFsX21vZGVscxgBIAMoCRIRCgltaW5fdm90ZXMYAiABKA0ihwEKEk9wZW5SZWxhdGlvblNjaGVtYRIyCgZsYWJlbHMYASADKAsyIi50dXJiby5yZXN1bHQudjEuT3BlblJlbGF0aW9uTGFiZWwSFgoJdGhyZXNob2xkGAIgASgCSACIAQESFwoPd2l0aGluX3NlbnRlbmNlGAMgASgIQgwKCl90aHJlc2hvbGQieQoRT3BlblJlbGF0aW9uTGFiZWwSDAoEbmFtZRgBIAEoCRIWCgl0aHJlc2hvbGQYAiABKAJIAIgBARIRCglzeW1tZXRyaWMYAyABKAgSDgoGZG9tYWluGAQgAygJEg0KBXJhbmdlGAUgAygJQgwKCl90aHJlc2hvbGQiTgoNU3RydWN0dXJlU2VlZBIMCgR0ZXh0GAEgASgJEi8KBmJsb2NrcxgCIAMoCzIfLnR1cmJvLnJlc3VsdC52MS5TdHJ1Y3R1cmVCbG9jayKOAQoOU3RydWN0dXJlQmxvY2sSMQoEa2luZBgBIAEoDjIjLnR1cmJvLnJlc3VsdC52MS5TdHJ1Y3R1cmVCbG9ja0tpbmQSDQoFc3RhcnQYAiABKA0SCwoDZW5kGAMgASgNEg0KBWxldmVsGAQgASgNEhMKBnBhcmVudBgFIAEoDUgAiAEBQgkKB19wYXJlbnQi1gIKF0FuYWx5emVQcm9ncmVzc2l2ZUV2ZW50EhAKCHNlcXVlbmNlGAEgASgEEjMKB3N0YXJ0ZWQYAiABKAsyIC50dXJiby5yZXN1bHQudjEuQW5hbHlzaXNTdGFydGVkSAASOwoMbGF5ZXJzX3JlYWR5GAMgASgLMiMudHVyYm8ucmVzdWx0LnYxLkFuYWx5c2lzTGF5ZXJCYXRjaEgAEjsKC3N0ZXBfZmFpbGVkGAQgASgLMiQudHVyYm8ucmVzdWx0LnYxLkFuYWx5c2lzU3RlcEZhaWx1cmVIABI6Cghjb21wbGV0ZRgFIAEoCzImLnR1cmJvLnJlc3VsdC52MS5Eb2N1bWVudEdyYXBoUmVzcG9uc2VIABI1CgdyZWNlaXB0GAYgASgLMiIudHVyYm8ucmVzdWx0LnYxLlByb2Nlc3NpbmdSZWNlaXB0SABCBwoFZXZlbnQiiwEKD0FuYWx5c2lzU3RhcnRlZBIOCgZkb2NfaWQYASABKAkSLAoHb2Zmc2V0cxgCIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEhAKCHN0ZXBfaWRzGAMgAygJEigKBXZpZXdzGAQgAygLMhkudHVyYm8ucmVzdWx0LnYxLlZpZXdJbmZvIrUBChJBbmFseXNpc0xheWVyQmF0Y2gSFgoOY29tcGxldGVkX3N0ZXAYASABKAkSDQoFc3RhZ2UYAiABKA0SEwoLZHVyYXRpb25fdXMYAyABKAQSKgoGbGF5ZXJzGAQgAygLMhoudHVyYm8ucmVzdWx0LnYxLkxheWVySW5mbxIoCgV2aWV3cxgFIAMoCzIZLnR1cmJvLnJlc3VsdC52MS5WaWV3SW5mbxINCgVncmFwaBgGIAEoDCLwAQoTQW5hbHlzaXNTdGVwRmFpbHVyZRIPCgdzdGVwX2lkGAEgASgJEg0KBXN0YWdlGAIgASgNEhMKC2R1cmF0aW9uX3VzGAMgASgEEjAKB2ZhaWx1cmUYBCABKAsyHy50dXJiby5yZXN1bHQudjEuQW5hbHl6ZUZhaWx1cmUSGgoSc2tpcHBlZF9kZXBlbmRlbnRzGAUgAygJEioKBmxheWVycxgGIAMoCzIaLnR1cmJvLnJlc3VsdC52MS5MYXllckluZm8SKgoFZXJyb3IYByABKAsyGy50dXJiby5yZXN1bHQudjEuTGF5ZXJFcnJvciI2ChNMYXllckluc3RhbmNlRmlsdGVyEg0KBWxheWVyGAEgASgJEhAKCGluc3RhbmNlGAIgASgJIuQCChVEb2N1bWVudFdpbmRvd1JlcXVlc3QSDQoFZ3JhcGgYASABKAwSDAoEdmlldxgCIAEoDRIsCgdvZmZzZXRzGAMgASgOMhsudHVyYm8ucmVzdWx0LnYxLk9mZnNldE1vZGUSEQoJcGFnZV9zaXplGAQgASgNEgwKBHBhZ2UYBSABKA0SFQoNZmlsdGVyX2xheWVycxgGIAMoCRJEChZmaWx0ZXJfbGF5ZXJfaW5zdGFuY2VzGAogAygLMiQudHVyYm8ucmVzdWx0LnYxLkxheWVySW5zdGFuY2VGaWx0ZXISFwoPaGVhdG1hcF9idWNrZXRzGAcgASgNEh0KEHhyYXlfdGFyZ2V0X3ZpZXcYCCABKA1IAIgBARI1CgpwaWlfb3V0cHV0GAkgASgLMiEudHVyYm8ucmVzdWx0LnYxLlBpaU91dHB1dE9wdGlvbnNCEwoRX3hyYXlfdGFyZ2V0X3ZpZXci0gEKGURvY3VtZW50U2hhcGVTdW1tYXJ5UHJvdG8SDAoEdmlldxgBIAEoDRITCgt0b3RhbF9ieXRlcxgCIAEoDRITCgt0b3RhbF91bml0cxgDIAEoDRISCgp2aWV3X2NvdW50GAQgASgNEhMKC2xheWVyX2NvdW50GAUgASgNEioKBmxheWVycxgGIAMoCzIaLnR1cmJvLnJlc3VsdC52MS5MYXllckluZm8SKAoFdmlld3MYByADKAsyGS50dXJiby5yZXN1bHQudjEuVmlld0luZm8ipgEKE0RvY3VtZW50V2luZG93UHJvdG8SDAoEdmlldxgBIAEoDRISCgpieXRlX3N0YXJ0GAIgASgNEhAKCGJ5dGVfZW5kGAMgASgNEg0KBXN0YXJ0GAQgASgNEgsKA2VuZBgFIAEoDRIMCgRwYWdlGAYgASgNEhIKCnBhZ2VfY291bnQYByABKA0SDwoHY2xhbXBlZBgIIAEoCBIMCgR0ZXh0GAkgASgJImUKFlNlZ21lbnRBbm5vdGF0aW9uUHJvdG8SDQoFbGF5ZXIYASABKAkSEAoIaW5zdGFuY2UYAiABKAkSDAoEaXRlbRgDIAEoDRINCgVsYWJlbBgEIAEoCRINCgVzY29yZRgFIAEoASJ+ChRDb21iaW5lZFNlZ21lbnRQcm90bxINCgVzdGFydBgBIAEoDRILCgNlbmQYAiABKA0SDAoEdGV4dBgDIAEoCRI8Cgthbm5vdGF0aW9ucxgEIAMoCzInLnR1cmJvLnJlc3VsdC52MS5TZWdtZW50QW5ub3RhdGlvblByb3RvIlIKEURvY3VtZW50Q2hpcFByb3RvEg0KBWxheWVyGAEgASgJEhAKCGluc3RhbmNlGAIgASgJEg0KBWxhYmVsGAMgASgJEg0KBXNjb3JlGAQgASgBIqABChJIZWF0bWFwQnVja2V0UHJvdG8SDQoFc3RhcnQYASABKA0SCwoDZW5kGAIgASgNEg0KBXNjb3JlGAMgASgCEg0KBWNvdW50GAQgASgNEhkKDHByaW1hcnlfaXRlbRgFIAEoDUgAiAEBEhIKCmJ5dGVfc3RhcnQYBiABKA0SEAoIYnl0ZV9lbmQYByABKA1CDwoNX3ByaW1hcnlfaXRlbSKWAQoQSGVhdG1hcExhbmVQcm90bxIKCgJpZBgBIAEoCRIMCgRraW5kGAIgASgJEgwKBHZpZXcYAyABKA0SEQoJbWluX3Njb3JlGAQgASgCEhEKCW1heF9zY29yZRgFIAEoAhI0CgdidWNrZXRzGAYgAygLMiMudHVyYm8ucmVzdWx0LnYxLkhlYXRtYXBCdWNrZXRQcm90byK/AQoQWHJheUVkaXRSdW5Qcm90bxIUCgxwYXJlbnRfc3RhcnQYASABKA0SEgoKcGFyZW50X2VuZBgCIAEoDRITCgtjaGlsZF9zdGFydBgDIAEoDRIRCgljaGlsZF9lbmQYBCABKA0SMAoEa2luZBgFIAEoDjIiLnR1cmJvLnJlc3VsdC52MS5YcmF5RWRpdEtpbmRQcm90bxITCgtwYXJlbnRfdGV4dBgGIAEoCRISCgpjaGlsZF90ZXh0GAcgASgJItgBChRYcmF5U3RlcFN1bW1hcnlQcm90bxIMCgR2aWV3GAEgASgNEhgKC3BhcmVudF92aWV3GAIgASgNSACIAQESEAoIaW5zdGFuY2UYAyABKAkSEQoJYW5ub3RhdG9yGAQgASgJEg8KB3ZlcnNpb24YBSABKAkSEwoLY29uZmlnX2hhc2gYBiABKAQSEgoKZWRpdF9jb3VudBgHIAEoDRIUCgxwYXJlbnRfYnl0ZXMYCCABKA0SEwoLY2hpbGRfYnl0ZXMYCSABKA1CDgoMX3BhcmVudF92aWV3ItEBChZOb3JtYWxpemF0aW9uWHJheVByb3RvEhEKCWZyb21fdmlldxgBIAEoDRIPCgd0b192aWV3GAIgASgNEiwKB29mZnNldHMYAyABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZRIvCgRydW5zGAQgAygLMiEudHVyYm8ucmVzdWx0LnYxLlhyYXlFZGl0UnVuUHJvdG8SNAoFc3RlcHMYBSADKAsyJS50dXJiby5yZXN1bHQudjEuWHJheVN0ZXBTdW1tYXJ5UHJvdG8i/wIKFkRvY3VtZW50V2luZG93UmVzcG9uc2USOwoHc3VtbWFyeRgBIAEoCzIqLnR1cmJvLnJlc3VsdC52MS5Eb2N1bWVudFNoYXBlU3VtbWFyeVByb3RvEjQKBndpbmRvdxgCIAEoCzIkLnR1cmJvLnJlc3VsdC52MS5Eb2N1bWVudFdpbmRvd1Byb3RvEjcKCHNlZ21lbnRzGAMgAygLMiUudHVyYm8ucmVzdWx0LnYxLkNvbWJpbmVkU2VnbWVudFByb3RvEjoKDmRvY3VtZW50X2NoaXBzGAQgAygLMiIudHVyYm8ucmVzdWx0LnYxLkRvY3VtZW50Q2hpcFByb3RvEjgKDWhlYXRtYXBfbGFuZXMYBSADKAsyIS50dXJiby5yZXN1bHQudjEuSGVhdG1hcExhbmVQcm90bxI6CgR4cmF5GAYgASgLMicudHVyYm8ucmVzdWx0LnYxLk5vcm1hbGl6YXRpb25YcmF5UHJvdG9IAIgBAUIHCgVfeHJheSKCAQoKQnVkZ2V0U3BlYxIMCgRuYW1lGAEgASgJEhIKCm1heF90b2tlbnMYAiABKA0SFQoNdGFyZ2V0X3Rva2VucxgDIAEoDRITCgtzaXplX3dlaWdodBgEIAEoDRIQCghvdmVyaGVhZBgFIAEoDRIUCgxmaWxsX2FuZF9jdXQYBiABKAgilQMKFFByb2plY3RDaHVua3NSZXF1ZXN0Eg0KBWdyYXBoGAEgASgMEiwKB29mZnNldHMYAiABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZRIQCghwY2FfZGltcxgDIAEoDRIaChJtYXhfc3RhY2tfc2VnbWVudHMYBCABKA0SGwoTaW5jbHVkZV9kcmlmdF9jdXJ2ZRgFIAEoCBIfChdpbmNsdWRlX3N0cmF0ZWd5X21hdHJpeBgGIAEoCBI1ChBzdHJhdGVneV9idWRnZXRzGAcgAygLMhsudHVyYm8ucmVzdWx0LnYxLkJ1ZGdldFNwZWMSNQoKcGlpX291dHB1dBgIIAEoCzIhLnR1cmJvLnJlc3VsdC52MS5QaWlPdXRwdXRPcHRpb25zEjsKCHBhaXJ3aXNlGAkgASgLMiQudHVyYm8ucmVzdWx0LnYxLlBhaXJ3aXNlQ29zaW5lc1NwZWNIAIgBARISCgVxdWVyeRgKIAEoCUgBiAEBQgsKCV9wYWlyd2lzZUIICgZfcXVlcnkiNwoTUGFpcndpc2VDb3NpbmVzU3BlYxINCgVsZXZlbBgBIAEoDRIRCgltYXhfaXRlbXMYAiABKA0iRQoUUGFpcndpc2VDb3NpbmVzUHJvdG8SDQoFbGV2ZWwYASABKA0SDQoFaXRlbXMYAiADKA0SDwoHY29zaW5lcxgDIAMoAiJXCg9RdWVyeVBvaW50UHJvdG8SCQoBeBgBIAEoAhIJCgF5GAIgASgCEgkKAXoYAyABKAISDwoHY29zaW5lcxgEIAMoAhISCgptb2RlbF9uYW1lGAUgASgJIrABChNQcm9qZWN0ZWRQb2ludFByb3RvEgwKBGl0ZW0YASABKA0SDQoFc3RhcnQYAiABKA0SCwoDZW5kGAMgASgNEg0KBWxldmVsGAQgASgNEgkKAXgYBSABKAISCQoBeRgGIAEoAhIJCgF6GAcgASgCEg0KBWVtcHR5GAggASgIEhwKD2FkamFjZW50X2Nvc2luZRgJIAEoAkgAiAEBQhIKEF9hZGphY2VudF9jb3NpbmUipQEKFVZlY3RvclByb2plY3Rpb25Qcm90bxIoCgVtb2RlbBgBIAEoCzIZLnR1cmJvLnJlc3VsdC52MS5Nb2RlbFJlZhIQCghwY2FfZGltcxgCIAEoDRIaChJleHBsYWluZWRfdmFyaWFuY2UYAyADKAISNAoGcG9pbnRzGAQgAygLMiQudHVyYm8ucmVzdWx0LnYxLlByb2plY3RlZFBvaW50UHJvdG8i+wEKEkRyaWZ0R2FwUG9pbnRQcm90bxIQCghzZW50ZW5jZRgBIAEoDRISCgpnYXBfb2Zmc2V0GAIgASgNEh0KEHJhd19jb3NpbmVfbWljcm8YAyABKANIAIgBARIiChVzbW9vdGhlZF9jb3NpbmVfbWljcm8YBCABKANIAYgBARIZChFkZXB0aF9zY29yZV9taWNybxgFIAEoAxIMCgRjb3N0GAYgASgFEg4KBnJlYXNvbhgHIAEoDRIUCgxpc19jaHVua19jdXQYCCABKAhCEwoRX3Jhd19jb3NpbmVfbWljcm9CGAoWX3Ntb290aGVkX2Nvc2luZV9taWNybyJvChdCb3VuZGFyeURyaWZ0Q3VydmVQcm90bxIOCgZ3aW5kb3cYASABKA0SEQoJc21vb3RoaW5nGAIgASgNEjEKBGdhcHMYAyADKAsyIy50dXJiby5yZXN1bHQudjEuRHJpZnRHYXBQb2ludFByb3RvIqIBChZUZXJtV2VpZ2h0U2VnbWVudFByb3RvEgwKBHRlcm0YASABKAkSDwoHdGVybV9pZBgCIAEoDRIRCglmcmVxdWVuY3kYAyABKA0SDgoGd2VpZ2h0GAQgASgCEg0KBXNoYXJlGAUgASgCEhMKC2lzX2V4cGFuZGVkGAYgASgIEhEKCW9jY19zdGFydBgHIAMoDRIPCgdvY2NfZW5kGAggAygNIuwBChRUZXJtVmVjdG9yU3RhY2tQcm90bxIMCgR1bml0GAEgASgNEjkKCHNlZ21lbnRzGAIgAygLMicudHVyYm8ucmVzdWx0LnYxLlRlcm1XZWlnaHRTZWdtZW50UHJvdG8SEwoLdG90YWxfdGVybXMYAyABKA0SFwoPdG90YWxfZnJlcXVlbmN5GAQgASgEEhQKDHRvdGFsX3dlaWdodBgFIAEoAhIYChBvdGhlcl90ZXJtX2NvdW50GAYgASgNEhcKD290aGVyX2ZyZXF1ZW5jeRgHIAEoBBIUCgxvdGhlcl93ZWlnaHQYCCABKAIiiAEKEEN1dERlY2lzaW9uUHJvdG8SDQoFY2h1bmsYASABKA0SEQoJYmVzdF9jb3N0GAIgASgDEh0KEHNlY29uZF9iZXN0X2Nvc3QYAyABKANIAIgBARITCgZtYXJnaW4YBCABKANIAYgBAUITChFfc2Vjb25kX2Jlc3RfY29zdEIJCgdfbWFyZ2luIn4KDkNodW5rUGxhblByb3RvEhIKCmN1dF9zdGFydHMYASADKA0SFAoMY2h1bmtfdG9rZW5zGAIgAygNEhMKC2NodW5rX2Nvc3RzGAMgAygDEhIKCnRvdGFsX2Nvc3QYBCABKAMSGQoRb3Zlcl9idWRnZXRfY291bnQYBSABKA0i/QIKHFN0cmF0ZWd5Q29tcGFyaXNvbkVudHJ5UHJvdG8SDAoEbmFtZRgBIAEoCRIrCgZidWRnZXQYAiABKAsyGy50dXJiby5yZXN1bHQudjEuQnVkZ2V0U3BlYxITCgtjaHVua19jb3VudBgDIAEoDRIZChFvdmVyX2J1ZGdldF9jb3VudBgEIAEoDRISCgp0b3RhbF9jb3N0GAUgASgDEiIKGm1hdGNoZWRfY3V0c193aXRoX2Jhc2VsaW5lGAYgASgNEiMKG2Rpc2FncmVlbWVudHNfd2l0aF9iYXNlbGluZRgHIAEoDRISCgpjdXRfc3RhcnRzGAggAygNEjoKDGZpbGxfYW5kX2N1dBgJIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5DaHVua1BsYW5Qcm90b0gAiAEBEjQKCWRlY2lzaW9ucxgKIAMoCzIhLnR1cmJvLnJlc3VsdC52MS5DdXREZWNpc2lvblByb3RvQg8KDV9maWxsX2FuZF9jdXQiWAoTU3RyYXRlZ3lNYXRyaXhQcm90bxJBCgpzdHJhdGVnaWVzGAEgAygLMi0udHVyYm8ucmVzdWx0LnYxLlN0cmF0ZWd5Q29tcGFyaXNvbkVudHJ5UHJvdG8irQQKFVByb2plY3RDaHVua3NSZXNwb25zZRI6Cgpwcm9qZWN0aW9uGAEgASgLMiYudHVyYm8ucmVzdWx0LnYxLlZlY3RvclByb2plY3Rpb25Qcm90bxJCCgtkcmlmdF9jdXJ2ZRgCIAEoCzIoLnR1cmJvLnJlc3VsdC52MS5Cb3VuZGFyeURyaWZ0Q3VydmVQcm90b0gAiAEBEkAKEWNodW5rX3Rlcm1fc3RhY2tzGAMgAygLMiUudHVyYm8ucmVzdWx0LnYxLlRlcm1WZWN0b3JTdGFja1Byb3RvEkcKE2RvY3VtZW50X3Rlcm1fc3RhY2sYBCABKAsyJS50dXJiby5yZXN1bHQudjEuVGVybVZlY3RvclN0YWNrUHJvdG9IAYgBARJCCg9zdHJhdGVneV9tYXRyaXgYBSABKAsyJC50dXJiby5yZXN1bHQudjEuU3RyYXRlZ3lNYXRyaXhQcm90b0gCiAEBEjwKCHBhaXJ3aXNlGAYgASgLMiUudHVyYm8ucmVzdWx0LnYxLlBhaXJ3aXNlQ29zaW5lc1Byb3RvSAOIAQESNAoFcXVlcnkYByABKAsyIC50dXJiby5yZXN1bHQudjEuUXVlcnlQb2ludFByb3RvSASIAQFCDgoMX2RyaWZ0X2N1cnZlQhYKFF9kb2N1bWVudF90ZXJtX3N0YWNrQhIKEF9zdHJhdGVneV9tYXRyaXhCCwoJX3BhaXJ3aXNlQggKBl9xdWVyeSIaChhMaXN0T3V0cHV0Rm9ybWF0c1JlcXVlc3QiwgEKG091dHB1dEZvcm1hdERlc2NyaXB0b3JQcm90bxIRCglmb3JtYXRfaWQYASABKAkSFAoMZGlzcGxheV9uYW1lGAIgASgJEhIKCm1lZGlhX3R5cGUYAyABKAkSFgoOZmlsZV9leHRlbnNpb24YBCABKAkSDgoGYmluYXJ5GAUgASgIEhAKCGxvc3NsZXNzGAYgASgIEhcKD3JlcXVpcmVkX2xheWVycxgHIAMoCRITCgtkZXNjcmlwdGlvbhgIIAEoCSJaChlMaXN0T3V0cHV0Rm9ybWF0c1Jlc3BvbnNlEj0KB2Zvcm1hdHMYASADKAsyLC50dXJiby5yZXN1bHQudjEuT3V0cHV0Rm9ybWF0RGVzY3JpcHRvclByb3RvIq4BChVGb3JtYXREb2N1bWVudFJlcXVlc3QSDgoGZG9jX2lkGAEgASgJEg0KBWdyYXBoGAIgASgMEhEKCWZvcm1hdF9pZBgDIAEoCRIsCgdvZmZzZXRzGAQgASgOMhsudHVyYm8ucmVzdWx0LnYxLk9mZnNldE1vZGUSNQoKcGlpX291dHB1dBgFIAEoCzIhLnR1cmJvLnJlc3VsdC52MS5QaWlPdXRwdXRPcHRpb25zImgKFkZvcm1hdERvY3VtZW50UmVzcG9uc2USEQoJZm9ybWF0X2lkGAEgASgJEhIKCm1lZGlhX3R5cGUYAiABKAkSFgoOZmlsZV9leHRlbnNpb24YAyABKAkSDwoHY29udGVudBgEIAEoDCIxCgtNb2RlbFNvdXJjZRISCgpyZXBvc2l0b3J5GAEgASgJEg4KBmNvbW1pdBgCIAEoCSpwCg9SdW50aW1lTG9nTGV2ZWwSIQodUlVOVElNRV9MT0dfTEVWRUxfVU5TUEVDSUZJRUQQABIbChdSVU5USU1FX0xPR19MRVZFTF9FUlJPUhABEh0KGVJVTlRJTUVfTE9HX0xFVkVMX1dBUk5JTkcQAirKAQoNRGV2aWNlQmFja2VuZBIeChpERVZJQ0VfQkFDS0VORF9VTlNQRUNJRklFRBAAEhYKEkRFVklDRV9CQUNLRU5EX0NQVRABEhcKE0RFVklDRV9CQUNLRU5EX0NVREEQAhIcChhERVZJQ0VfQkFDS0VORF9MRVZFTFpFUk8QAxIYChRERVZJQ0VfQkFDS0VORF9NRVRBTBAEEhgKFERFVklDRV9CQUNLRU5EX0hBSUxPEAUSFgoSREVWSUNFX0JBQ0tFTkRfTlBVEAYqfgoKRGV2aWNlS2luZBIbChdERVZJQ0VfS0lORF9VTlNQRUNJRklFRBAAEhMKD0RFVklDRV9LSU5EX0NQVRABEhMKD0RFVklDRV9LSU5EX0dQVRACEhQKEERFVklDRV9LSU5EX0lHUFUQAxITCg9ERVZJQ0VfS0lORF9OUFUQBCqVAQoFRHR5cGUSFQoRRFRZUEVfVU5TUEVDSUZJRUQQABIMCghEVFlQRV9JOBABEgwKCERUWVBFX1U4EAISDQoJRFRZUEVfSTMyEAMSDQoJRFRZUEVfSTY0EAQSDQoJRFRZUEVfRjE2EAUSDgoKRFRZUEVfQkYxNhAGEg0KCURUWVBFX0YzMhAHEg0KCURUWVBFX0Y2NBAIKmcKCVByZWNpc2lvbhIZChVQUkVDSVNJT05fVU5TUEVDSUZJRUQQABITCg9QUkVDSVNJT05fTU9ERUwQARIVChFQUkVDSVNJT05fRkFTVEVTVBACEhMKD1BSRUNJU0lPTl9FWEFDVBADKkUKDEFuYWx5emVPcmRlchIXChNBTkFMWVpFX09SREVSX0lOUFVUEAASHAoYQU5BTFlaRV9PUkRFUl9DT01QTEVUSU9OEAEq1wEKDUFuYWx5emVPdXRwdXQSGgoWQU5BTFlaRV9PVVRQVVRfVkVDVE9SUxAAEh8KG0FOQUxZWkVfT1VUUFVUX1NQQVJTRV9URVJNUxABEiAKHEFOQUxZWkVfT1VUUFVUX1RPS0VOX1ZFQ1RPUlMQAhIfChtBTkFMWVpFX09VVFBVVF9WRUNUT1JfQ09ERVMQAxIhCh1BTkFMWVpFX09VVFBVVF9ET0NVTUVOVF9HUkFQSBAEEiMKH0FOQUxZWkVfT1VUUFVUX01VTFRJUkVTX1ZFQ1RPUlMQBSriBAoSU3RydWN0dXJlQmxvY2tLaW5kEiQKIFNUUlVDVFVSRV9CTE9DS19LSU5EX1VOU1BFQ0lGSUVEEAASIAocU1RSVUNUVVJFX0JMT0NLX0tJTkRfU0VDVElPThABEiAKHFNUUlVDVFVSRV9CTE9DS19LSU5EX0hFQURJTkcQAhIiCh5TVFJVQ1RVUkVfQkxPQ0tfS0lORF9QQVJBR1JBUEgQAxIdChlTVFJVQ1RVUkVfQkxPQ0tfS0lORF9MSVNUEAQSIgoeU1RSVUNUVVJFX0JMT0NLX0tJTkRfTElTVF9JVEVNEAUSHgoaU1RSVUNUVVJFX0JMT0NLX0tJTkRfVEFCTEUQBhIiCh5TVFJVQ1RVUkVfQkxPQ0tfS0lORF9UQUJMRV9ST1cQBxIjCh9TVFJVQ1RVUkVfQkxPQ0tfS0lORF9UQUJMRV9DRUxMEAgSHQoZU1RSVUNUVVJFX0JMT0NLX0tJTkRfQ09ERRAJEh4KGlNUUlVDVFVSRV9CTE9DS19LSU5EX1FVT1RFEAoSIAocU1RSVUNUVVJFX0JMT0NLX0tJTkRfQ0FQVElPThALEiEKHVNUUlVDVFVSRV9CTE9DS19LSU5EX0ZPT1ROT1RFEAwSJAogU1RSVUNUVVJFX0JMT0NLX0tJTkRfUEFHRV9IRUFERVIQDRIkCiBTVFJVQ1RVUkVfQkxPQ0tfS0lORF9QQUdFX0ZPT1RFUhAOEiMKH1NUUlVDVFVSRV9CTE9DS19LSU5EX0xPT1NFX0xJU1QQDxIdChlTVFJVQ1RVUkVfQkxPQ0tfS0lORF9IVE1MEBAqmwEKEVhyYXlFZGl0S2luZFByb3RvEh4KGlhSQVlfRURJVF9LSU5EX1BST1RPX0VRVUFMEAASIQodWFJBWV9FRElUX0tJTkRfUFJPVE9fUkVQTEFDRUQQARIhCh1YUkFZX0VESVRfS0lORF9QUk9UT19JTlNFUlRFRBACEiAKHFhSQVlfRURJVF9LSU5EX1BST1RPX0RFTEVURUQQAzKTFQoPQW5hbHlzaXNTZXJ2aWNlEl0KDENhcGFiaWxpdGllcxIkLnR1cmJvLnJlc3VsdC52MS5DYXBhYmlsaXRpZXNSZXF1ZXN0GiUudHVyYm8ucmVzdWx0LnYxLkNhcGFiaWxpdGllc1Jlc3BvbnNlIgASVwoKTG9hZEJ1bmRsZRIiLnR1cmJvLnJlc3VsdC52MS5Mb2FkQnVuZGxlUmVxdWVzdBojLnR1cmJvLnJlc3VsdC52MS5Mb2FkQnVuZGxlUmVzcG9uc2UiABJdCgxVbmxvYWRCdW5kbGUSJC50dXJiby5yZXN1bHQudjEuVW5sb2FkQnVuZGxlUmVxdWVzdBolLnR1cmJvLnJlc3VsdC52MS5VbmxvYWRCdW5kbGVSZXNwb25zZSIAEl0KDFJlbG9hZENvbmZpZxIkLnR1cmJvLnJlc3VsdC52MS5SZWxvYWRDb25maWdSZXF1ZXN0GiUudHVyYm8ucmVzdWx0LnYxLlJlbG9hZENvbmZpZ1Jlc3BvbnNlIgASYAoUUm91bmRUcmlwU3BhcnNlVGVybXMSIi50dXJiby5yZXN1bHQudjEuU3BhcnNlVGVybXNSZXN1bHQaIi50dXJiby5yZXN1bHQudjEuU3BhcnNlVGVybXNSZXN1bHQiABJjChVSb3VuZFRyaXBUb2tlblZlY3RvcnMSIy50dXJiby5yZXN1bHQudjEuVG9rZW5WZWN0b3JzUmVzdWx0GiMudHVyYm8ucmVzdWx0LnYxLlRva2VuVmVjdG9yc1Jlc3VsdCIAEmwKGFJvdW5kVHJpcE11bHRpUmVzVmVjdG9ycxImLnR1cmJvLnJlc3VsdC52MS5NdWx0aVJlc1ZlY3RvcnNSZXN1bHQaJi50dXJiby5yZXN1bHQudjEuTXVsdGlSZXNWZWN0b3JzUmVzdWx0IgASYwoVUm91bmRUcmlwUmVyYW5rU2NvcmVzEiMudHVyYm8ucmVzdWx0LnYxLlJlcmFua1Njb3Jlc1Jlc3VsdBojLnR1cmJvLnJlc3VsdC52MS5SZXJhbmtTY29yZXNSZXN1bHQiABJdChNSb3VuZFRyaXBFeHRyYWN0aW9uEiEudHVyYm8ucmVzdWx0LnYxLkV4dHJhY3Rpb25SZXN1bHQaIS50dXJiby5yZXN1bHQudjEuRXh0cmFjdGlvblJlc3VsdCIAElQKEFJvdW5kVHJpcFJlY29yZHMSHi50dXJiby5yZXN1bHQudjEuUmVjb3Jkc1Jlc3VsdBoeLnR1cmJvLnJlc3VsdC52MS5SZWNvcmRzUmVzdWx0IgASYAoUUm91bmRUcmlwQ2h1bmtMZXZlbHMSIi50dXJiby5yZXN1bHQudjEuQ2h1bmtMZXZlbHNSZXN1bHQaIi50dXJiby5yZXN1bHQudjEuQ2h1bmtMZXZlbHNSZXN1bHQiABJpChZSb3VuZFRyaXBEb2N1bWVudEdyYXBoEiUudHVyYm8ucmVzdWx0LnYxLkRvY3VtZW50R3JhcGhSZXF1ZXN0GiYudHVyYm8ucmVzdWx0LnYxLkRvY3VtZW50R3JhcGhSZXNwb25zZSIAEmwKFEluc3BlY3REb2N1bWVudEdyYXBoEiwudHVyYm8ucmVzdWx0LnYxLkluc3BlY3REb2N1bWVudEdyYXBoUmVxdWVzdBokLnR1cmJvLnJlc3VsdC52MS5UeXBlZERvY3VtZW50UmVzdWx0IgASZgoWUm91bmRUcmlwVHlwZWREb2N1bWVudBIkLnR1cmJvLnJlc3VsdC52MS5UeXBlZERvY3VtZW50UmVzdWx0GiQudHVyYm8ucmVzdWx0LnYxLlR5cGVkRG9jdW1lbnRSZXN1bHQiABJzChVQcm9qZWN0U2VhcmNoRG9jdW1lbnQSLS50dXJiby5yZXN1bHQudjEuUHJvamVjdFNlYXJjaERvY3VtZW50UmVxdWVzdBopLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hEb2N1bWVudFByb2plY3Rpb24iABJzChlSb3VuZFRyaXBTZWFyY2hQcm9qZWN0aW9uEikudHVyYm8ucmVzdWx0LnYxLlNlYXJjaERvY3VtZW50UHJvamVjdGlvbhopLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hEb2N1bWVudFByb2plY3Rpb24iABJdCgxBbmFseXplUXVlcnkSJC50dXJiby5yZXN1bHQudjEuQW5hbHl6ZVF1ZXJ5UmVxdWVzdBolLnR1cmJvLnJlc3VsdC52MS5BbmFseXplUXVlcnlSZXNwb25zZSIAEmcKFVJvdW5kVHJpcEFuYWx5emVRdWVyeRIlLnR1cmJvLnJlc3VsdC52MS5BbmFseXplUXVlcnlSZXNwb25zZRolLnR1cmJvLnJlc3VsdC52MS5BbmFseXplUXVlcnlSZXNwb25zZSIAEm8KElJlcmFua0FuZEhpZ2hsaWdodBIqLnR1cmJvLnJlc3VsdC52MS5SZXJhbmtBbmRIaWdobGlnaHRSZXF1ZXN0GisudHVyYm8ucmVzdWx0LnYxLlJlcmFua0FuZEhpZ2hsaWdodFJlc3BvbnNlIgASeQobUm91bmRUcmlwUmVyYW5rQW5kSGlnaGxpZ2h0EisudHVyYm8ucmVzdWx0LnYxLlJlcmFua0FuZEhpZ2hsaWdodFJlc3BvbnNlGisudHVyYm8ucmVzdWx0LnYxLlJlcmFua0FuZEhpZ2hsaWdodFJlc3BvbnNlIgASZAoNQW5hbHl6ZVN0cmVhbRIlLnR1cmJvLnJlc3VsdC52MS5BbmFseXplU3RyZWFtUmVxdWVzdBomLnR1cmJvLnJlc3VsdC52MS5BbmFseXplU3RyZWFtUmVzcG9uc2UiACgBMAEScwoaQW5hbHl6ZURvY3VtZW50UHJvZ3Jlc3NpdmUSJy50dXJiby5yZXN1bHQudjEuQW5hbHl6ZVBpcGVsaW5lUmVxdWVzdBooLnR1cmJvLnJlc3VsdC52MS5BbmFseXplUHJvZ3Jlc3NpdmVFdmVudCIAMAESagoVSW5zcGVjdERvY3VtZW50V2luZG93EiYudHVyYm8ucmVzdWx0LnYxLkRvY3VtZW50V2luZG93UmVxdWVzdBonLnR1cmJvLnJlc3VsdC52MS5Eb2N1bWVudFdpbmRvd1Jlc3BvbnNlIgASYAoNUHJvamVjdENodW5rcxIlLnR1cmJvLnJlc3VsdC52MS5Qcm9qZWN0Q2h1bmtzUmVxdWVzdBomLnR1cmJvLnJlc3VsdC52MS5Qcm9qZWN0Q2h1bmtzUmVzcG9uc2UiABJsChFMaXN0T3V0cHV0Rm9ybWF0cxIpLnR1cmJvLnJlc3VsdC52MS5MaXN0T3V0cHV0Rm9ybWF0c1JlcXVlc3QaKi50dXJiby5yZXN1bHQudjEuTGlzdE91dHB1dEZvcm1hdHNSZXNwb25zZSIAEmMKDkZvcm1hdERvY3VtZW50EiYudHVyYm8ucmVzdWx0LnYxLkZvcm1hdERvY3VtZW50UmVxdWVzdBonLnR1cmJvLnJlc3VsdC52MS5Gb3JtYXREb2N1bWVudFJlc3BvbnNlIgBQAFABUAJQA2IGcHJvdG8z", [file_turbo_typed_annotations, file_turbo_search_projection, file_turbo_analyze_query, file_turbo_rerank_highlight, file_turbo_pii_policy]);
 var AnalysisService = /* @__PURE__ */ serviceDesc(file_turbo_analysis, 0);
 
 // demo/web/src/keep.ts
@@ -4481,22 +4486,22 @@ function lazy(details, render7) {
 
 // demo/web/src/tabs/ensemble.ts
 var checked = () => Array.from($("ensemble-members").querySelectorAll("input:checked"), (e) => e.value);
-function checkpoints(models2) {
+function checkpoints(models3) {
   const unique = /* @__PURE__ */ new Map();
   const accelerated = (m) => Number((m.execution?.parts?.encoder?.backend ?? m.execution?.backend ?? 0 /* UNSPECIFIED */) > 1 /* CPU */);
-  for (const model of models2.filter((m) => m.task === "TASK_OPEN_SPAN")) {
-    const hash = model.checkpointSha256;
+  for (const model3 of models3.filter((m) => m.task === "TASK_OPEN_SPAN")) {
+    const hash = model3.checkpointSha256;
     if (!hash) continue;
     const previous = unique.get(hash);
-    if (!previous || accelerated(model) > accelerated(previous) || accelerated(model) === accelerated(previous) && model.contextLimit > previous.contextLimit) unique.set(hash, model);
+    if (!previous || accelerated(model3) > accelerated(previous) || accelerated(model3) === accelerated(previous) && model3.contextLimit > previous.contextLimit) unique.set(hash, model3);
   }
   return [...unique.values()];
 }
-function members(primary, models2) {
+function members(primary, models3) {
   const previous = new Set(checked());
   const toggle = input("ensemble-enable");
-  const choices = checkpoints(models2);
-  const hash = models2.find((m) => m.task === "TASK_OPEN_SPAN" && m.name === primary)?.checkpointSha256;
+  const choices = checkpoints(models3);
+  const hash = models3.find((m) => m.task === "TASK_OPEN_SPAN" && m.name === primary)?.checkpointSha256;
   $("ensemble-picker").hidden = !choices.length;
   toggle.disabled = choices.length < 2;
   $("ensemble-hint").hidden = choices.length !== 1;
@@ -4535,9 +4540,9 @@ function comparison(r) {
     const name = layer.instance;
     for (const a of layer.annotations) {
       if (a.value.case !== "entity" || !a.spans.length) continue;
-      const start2 = a.spans[0].start, end = a.spans[a.spans.length - 1].end, kind = a.value.value.kind;
-      const key3 = `${start2}/${end}/${kind}`;
-      const row = bySpan.get(key3) ?? { start: start2, end, kind, names: /* @__PURE__ */ new Set(), kept: false };
+      const start3 = a.spans[0].start, end = a.spans[a.spans.length - 1].end, kind = a.value.value.kind;
+      const key3 = `${start3}/${end}/${kind}`;
+      const row = bySpan.get(key3) ?? { start: start3, end, kind, names: /* @__PURE__ */ new Set(), kept: false };
       if (isVoter(layer)) row.names.add(name);
       else row.kept = true;
       bySpan.set(key3, row);
@@ -4566,6 +4571,26 @@ function comparison(r) {
     ]), "", voters.some((l) => l.status !== 1 /* OK */) ? "A voter did not finish." : "All voters proposed the same spans and labels.")
   );
 }
+
+// demo/web/src/rpc.ts
+var rpc_exports = {};
+__export(rpc_exports, {
+  analysis: () => analysis,
+  base: () => base,
+  cancelled: () => cancelled,
+  catalog: () => catalog,
+  declinedOver: () => declinedOver,
+  demo: () => demo,
+  describe: () => describe,
+  explain: () => explain,
+  inference: () => inference,
+  refused: () => refused,
+  search: () => search,
+  setToken: () => setToken,
+  token: () => token,
+  training: () => training,
+  vocabulary: () => vocabulary
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/code.js
 var Code;
@@ -5873,7 +5898,7 @@ function checkDuplicateKeys(jsonString, typeName) {
         i++;
         break;
       case '"': {
-        const open2 = i++;
+        const open3 = i++;
         let escaped = false;
         while (i < jsonString.length) {
           if (jsonString[i] == "\\") {
@@ -5889,7 +5914,7 @@ function checkDuplicateKeys(jsonString, typeName) {
         const close = i++;
         const seen2 = stack[stack.length - 1];
         if (expectKey && seen2) {
-          const name = escaped ? JSON.parse(jsonString.substring(open2, close + 1)) : jsonString.substring(open2 + 1, close);
+          const name = escaped ? JSON.parse(jsonString.substring(open3, close + 1)) : jsonString.substring(open3 + 1, close);
           if (seen2.has(name)) {
             throw new Error(`cannot decode message ${typeName} from JSON: duplicate object key "${name}"`);
           }
@@ -5991,11 +6016,11 @@ function fieldMaskFromJson(fieldMask, json) {
   if (json === "") {
     return;
   }
-  fieldMask.paths = json.split(",").map((path2) => {
-    if (path2.includes("_")) {
+  fieldMask.paths = json.split(",").map((path3) => {
+    if (path3.includes("_")) {
       throw new Error(`cannot decode message ${fieldMask.$typeName} from JSON: path names must be lowerCamelCase`);
     }
-    return protoSnakeCase(path2);
+    return protoSnakeCase(path3);
   });
 }
 function structFromJson(struct, json, ctx) {
@@ -6295,12 +6320,12 @@ function createEnvelopeReadableStream(stream) {
   });
 }
 function encodeEnvelope(flags, data) {
-  const bytes2 = new Uint8Array(data.length + 5);
-  bytes2.set(data, 5);
-  const v = new DataView(bytes2.buffer, bytes2.byteOffset, bytes2.byteLength);
+  const bytes3 = new Uint8Array(data.length + 5);
+  bytes3.set(data, 5);
+  const v = new DataView(bytes3.buffer, bytes3.byteOffset, bytes3.byteLength);
   v.setUint8(0, flags);
   v.setUint32(1, data.length);
-  return bytes2;
+  return bytes3;
 }
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/protocol/async-iterable.js
@@ -7293,6 +7318,7 @@ function explain(e) {
 
 // demo/web/src/gen/open_inference_grpc_pb.ts
 var file_open_inference_grpc = /* @__PURE__ */ fileDesc("ChlvcGVuX2luZmVyZW5jZV9ncnBjLnByb3RvEglpbmZlcmVuY2UiEwoRU2VydmVyTGl2ZVJlcXVlc3QiIgoSU2VydmVyTGl2ZVJlc3BvbnNlEgwKBGxpdmUYASABKAgiFAoSU2VydmVyUmVhZHlSZXF1ZXN0IiQKE1NlcnZlclJlYWR5UmVzcG9uc2USDQoFcmVhZHkYASABKAgiMgoRTW9kZWxSZWFkeVJlcXVlc3QSDAoEbmFtZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJIiMKEk1vZGVsUmVhZHlSZXNwb25zZRINCgVyZWFkeRgBIAEoCCIXChVTZXJ2ZXJNZXRhZGF0YVJlcXVlc3QiSwoWU2VydmVyTWV0YWRhdGFSZXNwb25zZRIMCgRuYW1lGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSEgoKZXh0ZW5zaW9ucxgDIAMoCSI1ChRNb2RlbE1ldGFkYXRhUmVxdWVzdBIMCgRuYW1lGAEgASgJEg8KB3ZlcnNpb24YAiABKAkihgMKFU1vZGVsTWV0YWRhdGFSZXNwb25zZRIMCgRuYW1lGAEgASgJEhAKCHZlcnNpb25zGAIgAygJEhAKCHBsYXRmb3JtGAMgASgJEj8KBmlucHV0cxgEIAMoCzIvLmluZmVyZW5jZS5Nb2RlbE1ldGFkYXRhUmVzcG9uc2UuVGVuc29yTWV0YWRhdGESQAoHb3V0cHV0cxgFIAMoCzIvLmluZmVyZW5jZS5Nb2RlbE1ldGFkYXRhUmVzcG9uc2UuVGVuc29yTWV0YWRhdGESRAoKcHJvcGVydGllcxgGIAMoCzIwLmluZmVyZW5jZS5Nb2RlbE1ldGFkYXRhUmVzcG9uc2UuUHJvcGVydGllc0VudHJ5Gj8KDlRlbnNvck1ldGFkYXRhEgwKBG5hbWUYASABKAkSEAoIZGF0YXR5cGUYAiABKAkSDQoFc2hhcGUYAyADKAMaMQoPUHJvcGVydGllc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEi7gYKEU1vZGVsSW5mZXJSZXF1ZXN0EhIKCm1vZGVsX25hbWUYASABKAkSFQoNbW9kZWxfdmVyc2lvbhgCIAEoCRIKCgJpZBgDIAEoCRJACgpwYXJhbWV0ZXJzGAQgAygLMiwuaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXF1ZXN0LlBhcmFtZXRlcnNFbnRyeRI9CgZpbnB1dHMYBSADKAsyLS5pbmZlcmVuY2UuTW9kZWxJbmZlclJlcXVlc3QuSW5mZXJJbnB1dFRlbnNvchJICgdvdXRwdXRzGAYgAygLMjcuaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXF1ZXN0LkluZmVyUmVxdWVzdGVkT3V0cHV0VGVuc29yEhoKEnJhd19pbnB1dF9jb250ZW50cxgHIAMoDBqUAgoQSW5mZXJJbnB1dFRlbnNvchIMCgRuYW1lGAEgASgJEhAKCGRhdGF0eXBlGAIgASgJEg0KBXNoYXBlGAMgAygDElEKCnBhcmFtZXRlcnMYBCADKAsyPS5pbmZlcmVuY2UuTW9kZWxJbmZlclJlcXVlc3QuSW5mZXJJbnB1dFRlbnNvci5QYXJhbWV0ZXJzRW50cnkSMAoIY29udGVudHMYBSABKAsyHi5pbmZlcmVuY2UuSW5mZXJUZW5zb3JDb250ZW50cxpMCg9QYXJhbWV0ZXJzRW50cnkSCwoDa2V5GAEgASgJEigKBXZhbHVlGAIgASgLMhkuaW5mZXJlbmNlLkluZmVyUGFyYW1ldGVyOgI4ARrVAQoaSW5mZXJSZXF1ZXN0ZWRPdXRwdXRUZW5zb3ISDAoEbmFtZRgBIAEoCRJbCgpwYXJhbWV0ZXJzGAIgAygLMkcuaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXF1ZXN0LkluZmVyUmVxdWVzdGVkT3V0cHV0VGVuc29yLlBhcmFtZXRlcnNFbnRyeRpMCg9QYXJhbWV0ZXJzRW50cnkSCwoDa2V5GAEgASgJEigKBXZhbHVlGAIgASgLMhkuaW5mZXJlbmNlLkluZmVyUGFyYW1ldGVyOgI4ARpMCg9QYXJhbWV0ZXJzRW50cnkSCwoDa2V5GAEgASgJEigKBXZhbHVlGAIgASgLMhkuaW5mZXJlbmNlLkluZmVyUGFyYW1ldGVyOgI4ASLVBAoSTW9kZWxJbmZlclJlc3BvbnNlEhIKCm1vZGVsX25hbWUYASABKAkSFQoNbW9kZWxfdmVyc2lvbhgCIAEoCRIKCgJpZBgDIAEoCRJBCgpwYXJhbWV0ZXJzGAQgAygLMi0uaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXNwb25zZS5QYXJhbWV0ZXJzRW50cnkSQAoHb3V0cHV0cxgFIAMoCzIvLmluZmVyZW5jZS5Nb2RlbEluZmVyUmVzcG9uc2UuSW5mZXJPdXRwdXRUZW5zb3ISGwoTcmF3X291dHB1dF9jb250ZW50cxgGIAMoDBqXAgoRSW5mZXJPdXRwdXRUZW5zb3ISDAoEbmFtZRgBIAEoCRIQCghkYXRhdHlwZRgCIAEoCRINCgVzaGFwZRgDIAMoAxJTCgpwYXJhbWV0ZXJzGAQgAygLMj8uaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXNwb25zZS5JbmZlck91dHB1dFRlbnNvci5QYXJhbWV0ZXJzRW50cnkSMAoIY29udGVudHMYBSABKAsyHi5pbmZlcmVuY2UuSW5mZXJUZW5zb3JDb250ZW50cxpMCg9QYXJhbWV0ZXJzRW50cnkSCwoDa2V5GAEgASgJEigKBXZhbHVlGAIgASgLMhkuaW5mZXJlbmNlLkluZmVyUGFyYW1ldGVyOgI4ARpMCg9QYXJhbWV0ZXJzRW50cnkSCwoDa2V5GAEgASgJEigKBXZhbHVlGAIgASgLMhkuaW5mZXJlbmNlLkluZmVyUGFyYW1ldGVyOgI4ASKZAQoOSW5mZXJQYXJhbWV0ZXISFAoKYm9vbF9wYXJhbRgBIAEoCEgAEhUKC2ludDY0X3BhcmFtGAIgASgDSAASFgoMc3RyaW5nX3BhcmFtGAMgASgJSAASFgoMZG91YmxlX3BhcmFtGAQgASgBSAASFgoMdWludDY0X3BhcmFtGAUgASgESABCEgoQcGFyYW1ldGVyX2Nob2ljZSLQAQoTSW5mZXJUZW5zb3JDb250ZW50cxIVCg1ib29sX2NvbnRlbnRzGAEgAygIEhQKDGludF9jb250ZW50cxgCIAMoBRIWCg5pbnQ2NF9jb250ZW50cxgDIAMoAxIVCg11aW50X2NvbnRlbnRzGAQgAygNEhcKD3VpbnQ2NF9jb250ZW50cxgFIAMoBBIVCg1mcDMyX2NvbnRlbnRzGAYgAygCEhUKDWZwNjRfY29udGVudHMYByADKAESFgoOYnl0ZXNfY29udGVudHMYCCADKAwy/AMKFEdSUENJbmZlcmVuY2VTZXJ2aWNlEksKClNlcnZlckxpdmUSHC5pbmZlcmVuY2UuU2VydmVyTGl2ZVJlcXVlc3QaHS5pbmZlcmVuY2UuU2VydmVyTGl2ZVJlc3BvbnNlIgASTgoLU2VydmVyUmVhZHkSHS5pbmZlcmVuY2UuU2VydmVyUmVhZHlSZXF1ZXN0Gh4uaW5mZXJlbmNlLlNlcnZlclJlYWR5UmVzcG9uc2UiABJLCgpNb2RlbFJlYWR5EhwuaW5mZXJlbmNlLk1vZGVsUmVhZHlSZXF1ZXN0Gh0uaW5mZXJlbmNlLk1vZGVsUmVhZHlSZXNwb25zZSIAElcKDlNlcnZlck1ldGFkYXRhEiAuaW5mZXJlbmNlLlNlcnZlck1ldGFkYXRhUmVxdWVzdBohLmluZmVyZW5jZS5TZXJ2ZXJNZXRhZGF0YVJlc3BvbnNlIgASVAoNTW9kZWxNZXRhZGF0YRIfLmluZmVyZW5jZS5Nb2RlbE1ldGFkYXRhUmVxdWVzdBogLmluZmVyZW5jZS5Nb2RlbE1ldGFkYXRhUmVzcG9uc2UiABJLCgpNb2RlbEluZmVyEhwuaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXF1ZXN0Gh0uaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXNwb25zZSIAYgZwcm90bzM");
+var ModelInferRequestSchema = /* @__PURE__ */ messageDesc(file_open_inference_grpc, 10);
 var InferParameterSchema = /* @__PURE__ */ messageDesc(file_open_inference_grpc, 12);
 var GRPCInferenceService = /* @__PURE__ */ serviceDesc(file_open_inference_grpc, 0);
 
@@ -7382,6 +7408,10 @@ var demo = client(DemoService);
 function describe(e) {
   return explain(e).text;
 }
+function refused(e) {
+  const c = ConnectError.from(e).code;
+  return c === Code.PermissionDenied || c === Code.Unauthenticated || c === Code.Unimplemented;
+}
 
 // demo/web/src/act.ts
 var running = /* @__PURE__ */ new WeakSet();
@@ -7427,11 +7457,11 @@ function confirmed(label, question, act3, off2 = "") {
   const first = (why = "") => {
     const b = el("button", { type: "button", text: label, title: off2 || void 0 });
     b.disabled = off2 !== "";
-    b.addEventListener("click", ask2);
+    b.addEventListener("click", ask3);
     box6.replaceChildren(b, why ? el("span", { class: "error", role: "alert", text: ` ${why}` }) : "");
     return b;
   };
-  const ask2 = () => {
+  const ask3 = () => {
     const yes = el("button", { type: "button", class: "danger", text: "Yes" });
     const no = el("button", { type: "button", text: "Cancel" });
     no.addEventListener("click", () => first().focus());
@@ -7788,15 +7818,15 @@ async function run() {
   let source = "";
   const layers = /* @__PURE__ */ new Map();
   const t0 = performance.now();
-  let shown2 = false;
-  let failure2 = "";
+  let shown3 = false;
+  let failure3 = "";
   settle = null;
   say(note5, "Analyzing\u2026", "busy");
   try {
     if (!document.getElementById("analyze-text").value.trim()) throw new Error("Enter a document first.");
-    const model = select("analyze-model").value;
-    const open2 = openSpanModels.has(model);
-    const relationModel = open2 && relationModels.size ? select("analyze-relation-model").value : "";
+    const model3 = select("analyze-model").value;
+    const open3 = openSpanModels.has(model3);
+    const relationModel = open3 && relationModels.size ? select("analyze-relation-model").value : "";
     const labels = $("analyze-labels").value.split(",").map((label) => label.trim()).filter(Boolean);
     const relationLabels = $("analyze-relation-labels").value.split(",").map((label) => label.trim()).filter(Boolean);
     const threshold = $("analyze-threshold").valueAsNumber;
@@ -7811,23 +7841,23 @@ async function run() {
       guidelineMap.set(label, line.slice(at + 1).trim());
     }
     const prompts = guidelineText ? labels.map((label) => guidelineMap.get(label) ?? label) : [];
-    if (open2 && labels.length === 0) throw new Error("Enter at least one open-span label.");
-    if (open2 && !Number.isFinite(threshold)) throw new Error("Enter a threshold from 0 to 1.");
-    if (relationModel && !open2) throw new Error("Select an open-span entity model before running relations.");
+    if (open3 && labels.length === 0) throw new Error("Enter at least one open-span label.");
+    if (open3 && !Number.isFinite(threshold)) throw new Error("Enter a threshold from 0 to 1.");
+    if (relationModel && !open3) throw new Error("Select an open-span entity model before running relations.");
     if (relationModel && relationLabels.length === 0) throw new Error("Enter at least one relation label.");
     if (relationModel && !Number.isFinite(relationThreshold)) throw new Error("Enter a relation threshold from 0 to 1.");
-    const pipelineSteps = open2 || relationModel ? ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped"] : [];
-    if (open2) pipelineSteps.push("turbo:gliner");
+    const pipelineSteps = open3 || relationModel ? ["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped"] : [];
+    if (open3) pipelineSteps.push("turbo:gliner");
     if (relationModel) pipelineSteps.push("turbo:zero-shot-relations");
     const req = {
       docId: "page",
       text: document.getElementById("analyze-text").value,
-      profile: open2 ? "" : select("analyze-profile").value,
-      model,
+      profile: open3 ? "" : select("analyze-profile").value,
+      model: model3,
       relationModel,
       offsets: 1 /* UTF16 */,
       steps: pipelineSteps,
-      openSpan: open2 ? { ensemble: ensembleRequest(), labels, prompts, threshold, verifyEnglishMentions: $("analyze-verify-english").checked, tokenWindows: $("analyze-token-windows").checked, nested: $("analyze-nested").checked } : void 0,
+      openSpan: open3 ? { ensemble: ensembleRequest(), labels, prompts, threshold, verifyEnglishMentions: $("analyze-verify-english").checked, tokenWindows: $("analyze-token-windows").checked, nested: $("analyze-nested").checked } : void 0,
       relations: relationModel ? {
         labels: relationLabels.map((name) => ({ name })),
         threshold: relationThreshold,
@@ -7852,11 +7882,11 @@ async function run() {
         );
         if (b.graph.length) graph = b.graph;
         layersBox.replaceChildren(layerRows(layers));
-        if (!shown2) settle = reveal(layersBox.closest(".results"));
-        shown2 = true;
+        if (!shown3) settle = reveal(layersBox.closest(".results"));
+        shown3 = true;
       } else if (e.case === "stepFailed") {
         const f = e.value;
-        failure2 ||= f.failure?.message || f.stepId;
+        failure3 ||= f.failure?.message || f.stepId;
         steps.append(
           el("li", { class: "error", text: `${f.stepId} failed: ${f.failure?.message ?? ""}; skipped ${f.skippedDependents.join(", ") || "nothing"}` })
         );
@@ -7869,7 +7899,7 @@ async function run() {
         steps.append(el("li", { class: "muted", text: `complete at ${ms} ms, ${graph.length} graph bytes` }));
       }
     }
-    if (failure2) say(note5, failure2, "error");
+    if (failure3) say(note5, failure3, "error");
     else say(note5, "");
     if (graph) setDoc({ graph, views, source, vectors: hasVectors([...layers.values()]) });
   } catch (e) {
@@ -7985,10 +8015,10 @@ async function loadFormats() {
     formatsFailed = false;
   } catch (e) {
     if (!mine()) return;
-    const down = reachable() === false;
-    if (!select("analyze-format").value) options(select("analyze-format"), [], void 0, down ? "the server is not reachable" : "the formats could not be listed");
-    formatsFailed = !down;
-    if (!down) say($("analyze-note"), explain(e));
+    const down2 = reachable() === false;
+    if (!select("analyze-format").value) options(select("analyze-format"), [], void 0, down2 ? "the server is not reachable" : "the formats could not be listed");
+    formatsFailed = !down2;
+    if (!down2) say($("analyze-note"), explain(e));
   }
 }
 function groups() {
@@ -7999,8 +8029,8 @@ function groups() {
 }
 function modelOptions() {
   const required = profiles.get(select("analyze-profile").value) ?? [];
-  const models2 = analyzeModels(served, required);
-  options(select("analyze-model"), ["", ...models2], [required.includes("TASK_EMBED") ? "automatic" : "none", ...models2]);
+  const models3 = analyzeModels(served, required);
+  options(select("analyze-model"), ["", ...models3], [required.includes("TASK_EMBED") ? "automatic" : "none", ...models3]);
 }
 function init2() {
   const go2 = $("analyze-run");
@@ -8026,9 +8056,9 @@ function init2() {
     groups();
   });
   $("ensemble-enable").addEventListener("change", () => {
-    const model = select("analyze-model");
-    if ($("ensemble-enable").checked && !openSpanModels.has(model.value)) {
-      model.value = checkpoints(served)[0]?.name ?? "";
+    const model3 = select("analyze-model");
+    if ($("ensemble-enable").checked && !openSpanModels.has(model3.value)) {
+      model3.value = checkpoints(served)[0]?.name ?? "";
     }
     groups();
   });
@@ -8181,11 +8211,11 @@ function enumName(e, n2) {
 }
 function list2(f, v, depth) {
   if (f.listKind === "message") {
-    const shown2 = v.slice(0, depth >= 2 ? 0 : 3).map((m) => `{${brief(f.message, m, depth + 1)}}`);
-    return `[${v.length}]${shown2.length ? ` ${shown2.join(" ")}${v.length > shown2.length ? " \u2026" : ""}` : ""}`;
+    const shown3 = v.slice(0, depth >= 2 ? 0 : 3).map((m) => `{${brief(f.message, m, depth + 1)}}`);
+    return `[${v.length}]${shown3.length ? ` ${shown3.join(" ")}${v.length > shown3.length ? " \u2026" : ""}` : ""}`;
   }
-  const one = (x) => f.listKind === "enum" ? enumName(f.enum, x) : scalar(x);
-  return `[${v.slice(0, LISTED).map(one).join(", ")}${v.length > LISTED ? `, \u2026 ${v.length} in all` : ""}]`;
+  const one2 = (x) => f.listKind === "enum" ? enumName(f.enum, x) : scalar(x);
+  return `[${v.slice(0, LISTED).map(one2).join(", ")}${v.length > LISTED ? `, \u2026 ${v.length} in all` : ""}]`;
 }
 function field(f, v, depth) {
   switch (f.fieldKind) {
@@ -8236,11 +8266,11 @@ function viewName(instance, i) {
 function runs(x) {
   const text = el("div", { class: "doc xray" });
   for (const r of x.runs) {
-    const where = `${r.parentStart}..${r.parentEnd} \u2192 ${r.childStart}..${r.childEnd}`;
+    const where2 = `${r.parentStart}..${r.parentEnd} \u2192 ${r.childStart}..${r.childEnd}`;
     if (r.kind === 0 /* EQUAL */) text.append(r.childText);
-    else if (r.kind === 2 /* INSERTED */) text.append(el("ins", { title: `inserted ${where}`, text: r.childText }));
-    else if (r.kind === 3 /* DELETED */) text.append(el("del", { title: `deleted ${where}`, text: r.parentText }));
-    else text.append(el("del", { title: `replaced ${where}`, text: r.parentText }), el("ins", { title: `replaced ${where}`, text: r.childText }));
+    else if (r.kind === 2 /* INSERTED */) text.append(el("ins", { title: `inserted ${where2}`, text: r.childText }));
+    else if (r.kind === 3 /* DELETED */) text.append(el("del", { title: `deleted ${where2}`, text: r.parentText }));
+    else text.append(el("del", { title: `replaced ${where2}`, text: r.parentText }), el("ins", { title: `replaced ${where2}`, text: r.childText }));
   }
   return text;
 }
@@ -8507,6 +8537,66 @@ function simTable(labels, sim, name = "Cosine similarity") {
   return el("div", {}, scale2, table2, take(name, rows2));
 }
 
+// demo/web/src/short.ts
+function short(t, n2 = 28) {
+  const chars = typeof Intl !== "undefined" && Intl.Segmenter ? Array.from(new Intl.Segmenter(void 0, { granularity: "grapheme" }).segment(t), (g) => g.segment) : Array.from(t);
+  return chars.length > n2 ? chars.slice(0, n2 - 1).join("") + "\u2026" : t;
+}
+
+// demo/web/src/vectors.ts
+function cosine(a, b) {
+  let d = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 0; i < a.length; i++) {
+    d += a[i] * b[i];
+    na += a[i] * a[i];
+    nb += b[i] * b[i];
+  }
+  return na === 0 || nb === 0 ? 0 : d / Math.sqrt(na * nb);
+}
+function matrix(vectors) {
+  return vectors.map((a) => vectors.map((b) => cosine(a, b)));
+}
+function half(bits) {
+  const s2 = bits & 32768 ? -1 : 1;
+  const e = bits >> 10 & 31;
+  const f = bits & 1023;
+  if (e === 0) return s2 * f * 2 ** -24;
+  if (e === 31) return f ? NaN : s2 * Infinity;
+  return s2 * (1 + f / 1024) * 2 ** (e - 15);
+}
+function vectorsOf(reply, expectedRows) {
+  const out = reply.outputs[0];
+  const raw = reply.rawOutputContents[0];
+  if (!out || !raw) throw new Error("the reply has no vectors");
+  const [rows2, dim] = out.shape.map(Number);
+  if (out.shape.length !== 2 || !Number.isSafeInteger(rows2) || !Number.isSafeInteger(dim) || rows2 <= 0 || dim <= 0) {
+    throw new Error("Expected a matrix of vectors with a positive row count and width.");
+  }
+  if (expectedRows !== void 0 && rows2 !== expectedRows) throw new Error(`Expected ${expectedRows} ${expectedRows === 1 ? "row" : "rows"}, received ${rows2}.`);
+  const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  const width = out.datatype === "FP32" ? 4 : out.datatype === "FP16" || out.datatype === "BF16" ? 2 : 0;
+  if (!width) throw new Error(`vectors in ${out.datatype} are not shown`);
+  if (raw.byteLength !== rows2 * dim * width) throw new Error(`${raw.byteLength} bytes for a ${rows2}x${dim} ${out.datatype} tensor`);
+  const v = [];
+  for (let r = 0; r < rows2; r++) {
+    const row = [];
+    for (let c = 0; c < dim; c++) {
+      const at = (r * dim + c) * width;
+      if (out.datatype === "FP32") row.push(dv.getFloat32(at, true));
+      else if (out.datatype === "FP16") row.push(half(dv.getUint16(at, true)));
+      else {
+        const f = new DataView(new ArrayBuffer(4));
+        f.setUint16(0, dv.getUint16(at, true), false);
+        row.push(f.getFloat32(0, false));
+      }
+    }
+    v.push(row);
+  }
+  return v;
+}
+
 // demo/web/src/tabs/embed.ts
 var models = /* @__PURE__ */ new Map();
 var listed = [];
@@ -8540,8 +8630,8 @@ function renderModels() {
   const box6 = $("embed-models");
   box6.replaceChildren();
   if (models.size === 0) {
-    const down = reachable() === false;
-    box6.append(el("p", { class: down ? "error empty" : "muted empty", text: down ? "The server is not reachable, so its embedding models cannot be listed." : "No embedding model is served: add a name below." }));
+    const down2 = reachable() === false;
+    box6.append(el("p", { class: down2 ? "error empty" : "muted empty", text: down2 ? "The server is not reachable, so its embedding models cannot be listed." : "No embedding model is served: add a name below." }));
   }
   for (const [name, m] of models) {
     const cb = el("input", { type: "checkbox" });
@@ -8569,56 +8659,8 @@ async function addModels(names2) {
   await Promise.all(fresh.map(loadMeta));
   renderModels();
 }
-function cosine(a, b) {
-  let d = 0;
-  let na = 0;
-  let nb = 0;
-  for (let i = 0; i < a.length; i++) {
-    d += a[i] * b[i];
-    na += a[i] * a[i];
-    nb += b[i] * b[i];
-  }
-  return na && nb ? d / Math.sqrt(na * nb) : 0;
-}
 function norm(a) {
   return Math.sqrt(a.reduce((s2, x) => s2 + x * x, 0));
-}
-function matrix(vectors) {
-  return vectors.map((a) => vectors.map((b) => cosine(a, b)));
-}
-function half(bits) {
-  const s2 = bits & 32768 ? -1 : 1;
-  const e = bits >> 10 & 31;
-  const f = bits & 1023;
-  if (e === 0) return s2 * f * 2 ** -24;
-  if (e === 31) return f ? NaN : s2 * Infinity;
-  return s2 * (1 + f / 1024) * 2 ** (e - 15);
-}
-function vectorsOf(reply) {
-  const out = reply.outputs[0];
-  const raw = reply.rawOutputContents[0];
-  if (!out || !raw) throw new Error("the reply has no vectors");
-  const [rows2, dim] = out.shape.map(Number);
-  const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
-  const width = out.datatype === "FP32" ? 4 : out.datatype === "FP16" || out.datatype === "BF16" ? 2 : 0;
-  if (!width) throw new Error(`vectors in ${out.datatype} are not shown`);
-  if (raw.byteLength !== rows2 * dim * width) throw new Error(`${raw.byteLength} bytes for a ${rows2}x${dim} ${out.datatype} tensor`);
-  const v = [];
-  for (let r = 0; r < rows2; r++) {
-    const row = [];
-    for (let c = 0; c < dim; c++) {
-      const at = (r * dim + c) * width;
-      if (out.datatype === "FP32") row.push(dv.getFloat32(at, true));
-      else if (out.datatype === "FP16") row.push(half(dv.getUint16(at, true)));
-      else {
-        const f = new DataView(new ArrayBuffer(4));
-        f.setUint16(0, dv.getUint16(at, true), false);
-        row.push(f.getFloat32(0, false));
-      }
-    }
-    v.push(row);
-  }
-  return v;
 }
 function param(p) {
   return create(InferParameterSchema, { parameterChoice: p });
@@ -8654,16 +8696,12 @@ async function run2() {
         parameters: parameters(),
         inputs: [{ name: "texts", datatype: "BYTES", shape: [BigInt(texts2.length)], contents: { bytesContents: texts2.map((t) => encoder.encode(t)) } }]
       });
-      results.push({ name, meta, ms: performance.now() - t0, reply, vectors: vectorsOf(reply) });
+      results.push({ name, meta, ms: performance.now() - t0, reply, vectors: vectorsOf(reply, texts2.length) });
     } catch (e) {
       results.push({ name, meta, ms: performance.now() - t0, error: describe(e) });
     }
   }
   render3(texts2, results);
-}
-function short(t, n2 = 28) {
-  const chars = typeof Intl !== "undefined" && Intl.Segmenter ? Array.from(new Intl.Segmenter(void 0, { granularity: "grapheme" }).segment(t), (g) => g.segment) : Array.from(t);
-  return chars.length > n2 ? chars.slice(0, n2 - 1).join("") + "\u2026" : t;
 }
 function card(texts2, r) {
   const head = el("div", { class: "head" }, el("h3", {}, r.name, el("span", { class: "tag", text: tier(r.meta) })));
@@ -8812,8 +8850,8 @@ function init6() {
 }
 
 // demo/web/src/tabs/samples.ts
-async function asset(path2) {
-  const response = await fetch("/samples/" + path2);
+async function asset(path3) {
+  const response = await fetch("/samples/" + path3);
   if (!response.ok) throw new Error(`Could not load sample data (HTTP ${response.status}).`);
   return response;
 }
@@ -8847,14 +8885,14 @@ async function init7() {
           return say(note5, "The sample selection changed. Click Load sample to load your selection.");
         }
         if (field3.value !== original) return say(note5, "The document was edited while loading. Load the sample again to replace it.");
-        const start2 = text.indexOf(sample.passage);
-        if (start2 < 0) throw new Error("The passage could not be found in the sample.");
-        const passage = text.slice(start2).split(/\r?\n\s*\r?\n/, 1)[0];
+        const start3 = text.indexOf(sample.passage);
+        if (start3 < 0) throw new Error("The passage could not be found in the sample.");
+        const passage = text.slice(start3).split(/\r?\n\s*\r?\n/, 1)[0];
         let excerpt = selection === "full" ? text : passage;
         if (selection === "chapter" && sample.chapter) {
-          const end = text.indexOf(sample.chapter.last, start2);
+          const end = text.indexOf(sample.chapter.last, start3);
           if (end < 0) throw new Error("The chapter ending could not be found in the sample.");
-          excerpt = text.slice(start2, end + sample.chapter.last.length);
+          excerpt = text.slice(start3, end + sample.chapter.last.length);
         }
         field3.value = excerpt;
         field3.dispatchEvent(new Event("input", { bubbles: true }));
@@ -9181,19 +9219,19 @@ function constellation(v, info, light, onLight) {
     const da = Math.max(1, Math.hypot(cx - ax, cy - ay)), db = Math.max(1, Math.hypot(cx - bx, cy - by));
     const x1 = ax + (cx - ax) * ra / da, y1 = ay + (cy - ay) * ra / da;
     const x2 = bx + (cx - bx) * rb / db, y2 = by + (cy - by) * rb / db;
-    let path2 = `M${n(x1)},${n(y1)} Q${n(cx)},${n(cy)} ${n(x2)},${n(y2)}`;
+    let path3 = `M${n(x1)},${n(y1)} Q${n(cx)},${n(cy)} ${n(x2)},${n(y2)}`;
     let tx = (x1 + 2 * cx + x2) / 4, ty = (y1 + 2 * cy + y2) / 4 - 4;
     if (e.from === e.to) {
       const sign = ax < W / 2 ? 1 : -1, lift = ay < H3 / 2 ? 1 : -1;
       const radius = ra + 14 + 10 * lane;
-      path2 = `M${n(ax + sign * ra)},${n(ay)} C${n(ax + sign * radius * 2)},${n(ay)} ${n(ax + sign * radius)},${n(ay + lift * radius * 2)} ${n(ax)},${n(ay + lift * rb)}`;
+      path3 = `M${n(ax + sign * ra)},${n(ay)} C${n(ax + sign * radius * 2)},${n(ay)} ${n(ax + sign * radius)},${n(ay + lift * radius * 2)} ${n(ax)},${n(ay + lift * rb)}`;
       tx = ax + sign * radius;
       ty = ay + lift * (radius + 7);
     }
     const g = s(
       "g",
       { class: "edge" },
-      s("path", { d: path2, "marker-end": "url(#arrow)" }),
+      s("path", { d: path3, "marker-end": "url(#arrow)" }),
       s("text", { x: n(tx), y: n(ty), class: "edge-name", "text-anchor": "middle" }, e.kind),
       s("title", {}, `${v.entities[e.from].name} ${e.kind} ${v.entities[e.to].name}${e.score === void 0 ? "" : `, score ${e.score.toFixed(3)}`}${e.support > 1 ? `, found ${e.support} times` : ""}`)
     );
@@ -9289,10 +9327,10 @@ function show(r) {
   const layer = layers.find((l) => keyOf2(l) === keep) ?? (ensemble ? layers.find((l) => l.id === "turbo:entities" && !l.instance) : void 0) ?? [...layers].sort((a, b) => b.annotations.length - a.annotations.length)[0];
   picker().value = keyOf2(layer);
   const mentions = layer.annotations.map((a) => {
-    const start2 = a.spans[0]?.start ?? 0;
-    const end = a.spans[a.spans.length - 1]?.end ?? start2;
+    const start3 = a.spans[0]?.start ?? 0;
+    const end = a.spans[a.spans.length - 1]?.end ?? start3;
     const e = a.value.case === "entity" ? a.value.value : null;
-    return { start: start2, end, kind: e?.kind || "entity", canonical: e?.canonical ?? "", text: r.rawText.slice(start2, end) };
+    return { start: start3, end, kind: e?.kind || "entity", canonical: e?.canonical ?? "", text: r.rawText.slice(start3, end) };
   });
   const all = gather(mentions);
   const relations = relationsOf(r, layer);
@@ -9321,11 +9359,11 @@ function show(r) {
   );
   const relationLayer = r.layers.find((l) => l.id === "turbo:relations" && l.status === 1 /* OK */ && indexesEntities(l, layer));
   const provenance2 = relationLayer && r.provenance.find((p) => p.layer === relationLayer.id && p.instance === relationLayer.instance);
-  const model = provenance2 && r.models.find((m) => m.modelRef === provenance2.modelRef);
+  const model3 = provenance2 && r.models.find((m) => m.modelRef === provenance2.modelRef);
   const votes = comparison(r);
   box3().replaceChildren(
     el("p", { class: "muted", text: `${count(all.entities.length, "entity", "entities")} from ${count(mentions.length, "mention")} in ${nameOf(layer)}${edgesAll.length ? `, ${count(edgesAll.length, "relation")}` : relationLayer ? ", 0 relations" : "; no relation layer indexes it, so there are no arrows (a relation model adds them)"}.${all.entities.length > MOST ? ` The ${MOST} most mentioned are drawn.` : ""}` }),
-    ...model?.bundle ? [el("p", { id: "entities-relation-model", class: "muted", text: `Relation model: ${model.bundle.id}${model.execution?.device ? " \xB7 " + model.execution.device + " encoder" : ""}` })] : [],
+    ...model3?.bundle ? [el("p", { id: "entities-relation-model", class: "muted", text: `Relation model: ${model3.bundle.id}${model3.execution?.device ? " \xB7 " + model3.execution.device + " encoder" : ""}` })] : [],
     el("h3", { text: "Entity constellation" }),
     el("div", { class: "figure" }, constellation(seen2, info, light, onLight), legend2),
     ...votes ? [votes] : [],
@@ -9696,9 +9734,9 @@ function termsBlock(e, t, w, accepted) {
   );
   const notice = el("p", { class: "muted", text: NOTICES[e.licenceClass] ?? "" });
   const body2 = [facts2, notice];
-  const refused = off(TurboCatalogService.method.recordLicenceAcceptance);
-  if (w.canChange && refused) {
-    body2.push(el("p", { class: "muted", text: refused }));
+  const refused2 = off(TurboCatalogService.method.recordLicenceAcceptance);
+  if (w.canChange && refused2) {
+    body2.push(el("p", { class: "muted", text: refused2 }));
   } else if (w.canChange) {
     const read = el("input", { type: "checkbox" });
     const button = el("button", { type: "button", text: `Accept ${t.licence}` });
@@ -9763,10 +9801,10 @@ async function download2(e, f, status3, signal) {
   let got = 0;
   for await (const m of catalog.readModelFile({ artifactId: e.id, path: f.path, sha256: f.sha256 }, { signal })) {
     if (m.frame.case !== "data") continue;
-    const bytes2 = new Uint8Array(m.frame.value);
-    parts.push(bytes2);
-    hash.update(bytes2);
-    got += bytes2.length;
+    const bytes3 = new Uint8Array(m.frame.value);
+    parts.push(bytes3);
+    hash.update(bytes3);
+    got += bytes3.length;
     status3.textContent = `${e.id}/${f.path}: ${size(got)} of ${size(f.size)}`;
   }
   const wrong = mismatch(f, got, hash.hex());
@@ -9994,19 +10032,19 @@ function catalogTable(entries, w) {
   });
   const none = el("p", { class: "muted", text: "No entry matches.", hidden: "" });
   function apply2() {
-    let shown2 = 0;
+    let shown3 = 0;
     entries.forEach((e, i) => {
       const on = matches(e, filterKind, filterText);
       rows2[i].hidden = !on;
-      if (on) shown2++;
+      if (on) shown3++;
     });
     for (const [k, chip] of chips) {
       chip.classList.toggle("on", k === filterKind);
       chip.setAttribute("aria-pressed", String(k === filterKind));
     }
-    count2.textContent = shown2 === entries.length ? `${entries.length} entries` : `${shown2} of ${entries.length} entries`;
-    list5.hidden = shown2 === 0;
-    none.hidden = shown2 !== 0;
+    count2.textContent = shown3 === entries.length ? `${entries.length} entries` : `${shown3} of ${entries.length} entries`;
+    list5.hidden = shown3 === 0;
+    none.hidden = shown3 !== 0;
   }
   box6.addEventListener("input", () => {
     filterText = box6.value;
@@ -10135,9 +10173,9 @@ async function loadTraining() {
     box6.replaceChildren(el("h3", { text: "Teachers" }), table(["name", "model", "hidden", "words"], t.teachers.map((x) => [x.name, `${x.modelId}@${x.revision}`, String(x.hidden), String(x.vocabSize)])), el("h3", { text: "Static models" }), made);
   } catch (e) {
     if (!mine()) return;
-    const down = reachable() === false;
-    options($("train-teacher"), [], void 0, down ? "the server is not reachable" : "the teachers could not be listed");
-    box6.replaceChildren(down ? el("p", { class: "error", text: "The server is not reachable, so its teachers and static models cannot be listed." }) : failed(explain(e)));
+    const down2 = reachable() === false;
+    options($("train-teacher"), [], void 0, down2 ? "the server is not reachable" : "the teachers could not be listed");
+    box6.replaceChildren(down2 ? el("p", { class: "error", text: "The server is not reachable, so its teachers and static models cannot be listed." }) : failed(explain(e)));
   }
 }
 function deleteButton(name) {
@@ -10187,8 +10225,8 @@ async function train(ev) {
         } else if (u.update.case === "trained") {
           const t = u.update.value;
           progress.value = progress.max;
-          const refused = t.refusedTerms.map((r) => `${r.term} (${r.reason})`).join(", ");
-          steps.append(el("li", {}, el("span", { class: "badge", text: ms }), ` trained ${t.model?.name ?? ""}: ${t.model?.dims ?? 0} dims, ${t.model?.vocabSize ?? 0} words${t.addedTerms.length ? `, added ${t.addedTerms.join(" ")}` : ""}${refused ? `; refused ${refused}` : ""}`));
+          const refused2 = t.refusedTerms.map((r) => `${r.term} (${r.reason})`).join(", ");
+          steps.append(el("li", {}, el("span", { class: "badge", text: ms }), ` trained ${t.model?.name ?? ""}: ${t.model?.dims ?? 0} dims, ${t.model?.vocabSize ?? 0} words${t.addedTerms.length ? `, added ${t.addedTerms.join(" ")}` : ""}${refused2 ? `; refused ${refused2}` : ""}`));
         }
       }
       await Promise.all([loadTraining(), refresh()]);
@@ -10219,13 +10257,13 @@ function init11() {
   $("train-stop").addEventListener("click", stopTraining);
   const again = $("train-refresh");
   again.addEventListener("click", () => void busy(again, loadTraining));
-  let reading = false;
+  let reading2 = false;
   let more = false;
   const teachers = () => {
-    if (reading) return void (more = true);
-    reading = true;
+    if (reading2) return void (more = true);
+    reading2 = true;
     void loadTraining().finally(() => {
-      reading = false;
+      reading2 = false;
       if (more) {
         more = false;
         teachers();
@@ -10332,10 +10370,10 @@ function mix(from2, to2, t) {
 // demo/web/src/tabs/chunktext.ts
 function chunkText(text, chunks, link2, marks, near = /* @__PURE__ */ new Map()) {
   const box6 = el("div", { class: "doc chunked", tabindex: "0", "aria-label": "The document, by chunk" });
-  let drawn;
+  let drawn2;
   link2.on((f) => {
-    if (f.term !== drawn) {
-      drawn = f.term;
+    if (f.term !== drawn2) {
+      drawn2 = f.term;
       const seen2 = /* @__PURE__ */ new Set();
       box6.replaceChildren(
         ...pieces(text, chunks, f.term === null ? [] : marks(f.term)).map((p) => {
@@ -10398,9 +10436,9 @@ function similarityMatrix(m, link2) {
   const rowOf = new Map(m.rows.map((leaf, row) => [leaf, row]));
   for (const b of blocks(m.groups, rowOf)) over.append(s("rect", { x: b.from, y: b.from, width: b.to - b.from + 1, height: b.to - b.from + 1, class: "block" }));
   const across = s("rect", { x: 0, width: n2, height: 1, class: "cross-band" });
-  const down = s("rect", { y: 0, width: 1, height: n2, class: "cross-band" });
+  const down2 = s("rect", { y: 0, width: 1, height: n2, class: "cross-band" });
   const pick = s("rect", { width: 1, height: 1, class: "cross-cell" });
-  const cross = s("g", { class: "cross-on", visibility: "hidden" }, across, down, pick);
+  const cross = s("g", { class: "cross-on", visibility: "hidden" }, across, down2, pick);
   over.append(cross);
   const name = (row) => `chunk ${m.rows[row] + 1}`;
   const said = (row) => {
@@ -10413,7 +10451,7 @@ function similarityMatrix(m, link2) {
   const show4 = (row, col) => {
     at = [row, col];
     across.setAttribute("y", String(row));
-    down.setAttribute("x", String(col));
+    down2.setAttribute("x", String(col));
     pick.setAttribute("x", String(col));
     pick.setAttribute("y", String(row));
     cross.setAttribute("visibility", "visible");
@@ -10449,7 +10487,7 @@ function similarityMatrix(m, link2) {
     cross.setAttribute("visibility", row === void 0 ? "hidden" : "visible");
     if (row === void 0) return;
     across.setAttribute("y", String(row));
-    down.setAttribute("x", String(row));
+    down2.setAttribute("x", String(row));
     pick.setAttribute("x", String(row));
     pick.setAttribute("y", String(row));
   });
@@ -10604,8 +10642,8 @@ function river(m, link2) {
   });
   const paths = m.terms.map((term, t) => {
     const up = along(edges[t].hi);
-    const down = along(edges[t].lo).reverse();
-    const p = s("path", { d: `${curve(up, "M")} ${curve(down, "L")} Z`, class: "stream", style: `fill: var(--m${t})`, tabindex: 0, role: "button", "aria-label": `${term}, ${m.occurrences(term)} occurrences` }, s("title", {}, term));
+    const down2 = along(edges[t].lo).reverse();
+    const p = s("path", { d: `${curve(up, "M")} ${curve(down2, "L")} Z`, class: "stream", style: `fill: var(--m${t})`, tabindex: 0, role: "button", "aria-label": `${term}, ${m.occurrences(term)} occurrences` }, s("title", {}, term));
     const on = () => link2.term(term);
     p.addEventListener("mouseenter", on);
     p.addEventListener("focus", on);
@@ -10635,8 +10673,8 @@ function river(m, link2) {
     keys.forEach((k, t) => k.classList.toggle("on", t === at));
     clear.hidden = at < 0;
     if (at >= 0) {
-      const where = m.weights[at].flatMap((w, c) => w > 0 ? [c + 1] : []);
-      info.textContent = `"${m.terms[at]}" occurs ${m.occurrences(m.terms[at])} times; it is among the listed terms of ${where.length === 1 ? "chunk" : "chunks"} ${where.join(", ")}. Its occurrences are marked in the text.`;
+      const where2 = m.weights[at].flatMap((w, c) => w > 0 ? [c + 1] : []);
+      info.textContent = `"${m.terms[at]}" occurs ${m.occurrences(m.terms[at])} times; it is among the listed terms of ${where2.length === 1 ? "chunk" : "chunks"} ${where2.join(", ")}. Its occurrences are marked in the text.`;
     } else info.textContent = IDLE;
   });
   return el("div", { class: "figure" }, el("div", { class: "scroll" }, svg), el("div", { class: "legend" }, keys, clear), info);
@@ -10801,7 +10839,7 @@ function show2(r, text) {
   const cosines = new Map((r.projection?.points ?? []).map((q) => [q.item, q.adjacentCosine]));
   const parts = [];
   if (chunks.some((c) => !c.empty)) {
-    const model = r.projection?.model;
+    const model3 = r.projection?.model;
     const toQuery = spot ? chunks.map((c) => c.empty ? void 0 : spot.byItem.get(c.item)) : [];
     const close = nearest(toQuery, Math.min(CLOSEST, Math.max(1, Math.floor(toQuery.filter((c) => c !== void 0).length / 2))));
     const reader = chunkText(
@@ -10817,7 +10855,7 @@ function show2(r, text) {
     follow(reader, link2);
     parts.push(
       el("h3", { text: "Meaning map" }),
-      el("p", { class: "muted", text: `Each dot is one chunk's vector from ${model ? `${model.id}@${model.revision}` : "the graph"}, placed by its two main directions of meaning. The line follows reading order: a document that wanders draws a long trail, and one that stays on a topic stays in one place.` }),
+      el("p", { class: "muted", text: `Each dot is one chunk's vector from ${model3 ? `${model3.id}@${model3.revision}` : "the graph"}, placed by its two main directions of meaning. The line follows reading order: a document that wanders draws a long trail, and one that stays on a topic stays in one place.` }),
       el("div", { class: "map-and-text" }, meaningMap({ units, chunks, variance: r.projection?.explainedVariance ?? [], terms: (i) => named2[i], toNext: (i) => cosines.get(chunks[i].item), text, third: r.projection?.pcaDims === 3, spot: spot ? { text: spot.text, x: spot.x, y: spot.y, cosine: (i) => toQuery[i] } : void 0 }, link2), el("div", {}, el("h4", { text: "The text, by chunk" }), reader))
     );
     if (spot && close.length) {
@@ -11087,21 +11125,21 @@ function indexBody(index, docs) {
 }
 
 // demo/web/src/highlight.ts
-function boundary(bytes2, at) {
-  let i = Math.max(0, Math.min(bytes2.length, at));
-  while (i > 0 && i < bytes2.length && (bytes2[i] & 192) === 128) i--;
+function boundary(bytes3, at) {
+  let i = Math.max(0, Math.min(bytes3.length, at));
+  while (i > 0 && i < bytes3.length && (bytes3[i] & 192) === 128) i--;
   return i;
 }
 function pieces2(text, chunkStart, matches2) {
-  const bytes2 = new TextEncoder().encode(text);
-  const inside = matches2.map((m) => ({ ...m, start: boundary(bytes2, m.start - chunkStart), end: boundary(bytes2, m.end - chunkStart) })).filter((m, i) => matches2[i].start >= chunkStart && matches2[i].end - chunkStart <= bytes2.length && m.end > m.start && !(m.start === 0 && m.end === bytes2.length));
-  const cuts = [.../* @__PURE__ */ new Set([0, bytes2.length, ...inside.flatMap((m) => [m.start, m.end])])].sort((a, b) => a - b);
+  const bytes3 = new TextEncoder().encode(text);
+  const inside = matches2.map((m) => ({ ...m, start: boundary(bytes3, m.start - chunkStart), end: boundary(bytes3, m.end - chunkStart) })).filter((m, i) => matches2[i].start >= chunkStart && matches2[i].end - chunkStart <= bytes3.length && m.end > m.start && !(m.start === 0 && m.end === bytes3.length));
+  const cuts = [.../* @__PURE__ */ new Set([0, bytes3.length, ...inside.flatMap((m) => [m.start, m.end])])].sort((a, b) => a - b);
   const dec = new TextDecoder();
   const out = [];
   for (let i = 0; i + 1 < cuts.length; i++) {
     const [a, b] = [cuts[i], cuts[i + 1]];
     const on = inside.filter((m) => m.start <= a && m.end >= b);
-    const piece = { text: dec.decode(bytes2.subarray(a, b)), sources: [...new Set(on.map((m) => m.source))], labels: [...new Set(on.map((m) => m.label).filter(Boolean))] };
+    const piece = { text: dec.decode(bytes3.subarray(a, b)), sources: [...new Set(on.map((m) => m.source))], labels: [...new Set(on.map((m) => m.label).filter(Boolean))] };
     const last3 = out[out.length - 1];
     if (last3 && !last3.sources.length && !piece.sources.length) last3.text += piece.text;
     else out.push(piece);
@@ -11191,9 +11229,9 @@ async function list3() {
     );
   } catch (e) {
     if (!mine()) return;
-    const down = reachable() === false;
-    options(select2("search-index"), [], void 0, down ? "the server is not reachable" : "the indexes could not be listed");
-    box6.replaceChildren(el("p", { class: "error", text: down ? "The server is not reachable, so its indexes cannot be listed." : describe(e) }));
+    const down2 = reachable() === false;
+    options(select2("search-index"), [], void 0, down2 ? "the server is not reachable" : "the indexes could not be listed");
+    box6.replaceChildren(el("p", { class: "error", text: down2 ? "The server is not reachable, so its indexes cannot be listed." : describe(e) }));
   }
 }
 function deleteButton2(name) {
@@ -11207,8 +11245,8 @@ async function createIndex(ev) {
   const note5 = $("search-create-note");
   const name = input("search-create-name").value.trim();
   const bundle = caps?.bundles.find((b) => b.name === select2("search-create-bundle").value);
-  const model = bundle?.model;
-  if (!name || !bundle || !model) {
+  const model3 = bundle?.model;
+  if (!name || !bundle || !model3) {
     say(note5, "Name the index and pick an embedding bundle.", "error");
     return;
   }
@@ -11217,7 +11255,7 @@ async function createIndex(ev) {
       await search.createIndex({
         spec: {
           indexName: name,
-          space: { model: { id: model.id, revision: model.revision, sha256: model.sha256 }, dim: bundle.widths[0] ?? 0, normalization: 1 /* UNIT */ },
+          space: { model: { id: model3.id, revision: model3.revision, sha256: model3.sha256 }, dim: bundle.widths[0] ?? 0, normalization: 1 /* UNIT */ },
           metric: 0 /* COSINE */,
           storage: 0 /* FLAT_F32 */,
           embedBundle: bundle.name,
@@ -11290,8 +11328,8 @@ function heatView(r) {
 async function runSearch(ev) {
   ev.preventDefault();
   const out = $("search-results");
-  const missing = !select2("search-index").value ? "Pick or create an index first." : !input("search-query").value.trim() ? "Enter something to search for." : "";
-  if (missing) return void out.replaceChildren(el("p", { class: "error", text: missing }));
+  const missing2 = !select2("search-index").value ? "Pick or create an index first." : !input("search-query").value.trim() ? "Enter something to search for." : "";
+  if (missing2) return void out.replaceChildren(el("p", { class: "error", text: missing2 }));
   await busy(submitter(ev), async () => {
     try {
       const r = await search.search({
@@ -11356,8 +11394,8 @@ function init13() {
   const refreshButton = $("search-refresh");
   refreshButton.addEventListener("click", () => void busy(refreshButton, list3));
   const served2 = () => {
-    const embed2 = caps?.bundles.filter((b) => b.task === "TASK_EMBED") ?? [];
-    options(select2("search-create-bundle"), embed2.map((b) => b.name), embed2.map((b) => `${b.name} (dim ${b.widths[0] ?? "?"})`), whyNone("embedding model"));
+    const embed3 = caps?.bundles.filter((b) => b.task === "TASK_EMBED") ?? [];
+    options(select2("search-create-bundle"), embed3.map((b) => b.name), embed3.map((b) => `${b.name} (dim ${b.widths[0] ?? "?"})`), whyNone("embedding model"));
     const rerank2 = caps?.bundles.filter((b) => b.task === "TASK_RERANK").map((b) => b.name) ?? [];
     if (caps) options(select2("search-rerank"), ["", ...rerank2], ["no rerank", ...rerank2]);
     else options(select2("search-rerank"), [], void 0, reachable() === false ? "the server is not reachable" : "no rerank");
@@ -11394,64 +11432,64 @@ function role(bundle, r) {
   const b = caps2?.bundles.find((x) => x.name === bundle);
   return b?.roles.includes(r) ? { prompt_role: param2({ case: "stringParam", value: r }) } : {};
 }
-async function embed(model, query, passages) {
+async function embed(model3, query, passages) {
   const out = $("sem-sim");
-  const q = await inference.modelInfer({ modelName: model, parameters: role(model, "PROMPT_QUERY"), inputs: [texts("texts", [query])] });
-  const p = await inference.modelInfer({ modelName: model, parameters: role(model, "PROMPT_DOCUMENT"), inputs: [texts("texts", passages)] });
-  const qv = vectorsOf(q)[0];
-  const pv = vectorsOf(p);
+  const q = await inference.modelInfer({ modelName: model3, parameters: role(model3, "PROMPT_QUERY"), inputs: [texts("texts", [query])] });
+  const p = await inference.modelInfer({ modelName: model3, parameters: role(model3, "PROMPT_DOCUMENT"), inputs: [texts("texts", passages)] });
+  const qv = vectorsOf(q, 1)[0];
+  const pv = vectorsOf(p, passages.length);
   const sim = matrix(pv);
   const k = Math.max(1, parseInt(input("sem-k").value, 10) || 3);
   const near = pv.map((v, i) => ({ i, s: cosine(qv, v) })).sort((a, b) => b.s - a.s);
   out.replaceChildren(
-    el("h3", { text: `Nearest neighbours (${model})` }),
+    el("h3", { text: `Nearest neighbours (${model3})` }),
     table(["rank", "passage", "cosine"], near.slice(0, k).map((n2, r) => [String(r + 1), el("span", { class: "quote", title: passages[n2.i], text: `#${n2.i + 1} ${short(passages[n2.i], 60)}` }), n2.s.toFixed(4)])),
-    take(`Nearest neighbours ${model}`, () => [["rank", "passage number", "passage", "cosine"], ...near.slice(0, k).map((n2, r) => [String(r + 1), String(n2.i + 1), passages[n2.i], n2.s.toFixed(6)])]),
+    take(`Nearest neighbours ${model3}`, () => [["rank", "passage number", "passage", "cosine"], ...near.slice(0, k).map((n2, r) => [String(r + 1), String(n2.i + 1), passages[n2.i], n2.s.toFixed(6)])]),
     el("h3", { text: "Passage similarity" }),
-    simTable(passages.map((t) => ({ short: short(t, 22), full: t })), sim, `Passage similarity ${model}`)
+    simTable(passages.map((t) => ({ short: short(t, 22), full: t })), sim, `Passage similarity ${model3}`)
   );
 }
-async function rerank(model, query, passages) {
-  const meta = await inference.modelMetadata({ name: model });
+async function rerank(model3, query, passages) {
+  const meta = await inference.modelMetadata({ name: model3 });
   const limits = ["model_info.max_batch", "session_info.max_batch"].map((k) => parseInt(meta.properties[k] ?? "", 10)).filter((n2) => n2 > 0);
   const batch = limits.length ? Math.min(...limits) : passages.length;
   const logits = [];
   for (let at = 0; at < passages.length; at += batch) {
     const part2 = passages.slice(at, at + batch);
-    const r = await inference.modelInfer({ modelName: model, inputs: [texts("query", [query]), texts("passages", part2)] });
+    const r = await inference.modelInfer({ modelName: model3, inputs: [texts("query", [query]), texts("passages", part2)] });
     const { dv } = output(r, "scores");
     part2.forEach((_, i) => logits.push(dv.getFloat32(i * 4, true)));
   }
   const scored = logits.map((s2, i) => ({ i, s: s2 })).sort((a, b) => b.s - a.s);
   $("sem-rerank-out").replaceChildren(
-    el("h3", { text: `Reranked (${model})` }),
+    el("h3", { text: `Reranked (${model3})` }),
     el("p", { class: "muted", text: "Relevance logits from the cross-encoder, one per (query, passage) pair; higher is more relevant." }),
     table(["rank", "passage", "logit", "sigmoid"], scored.map((x, r) => [String(r + 1), el("span", { class: "quote", title: passages[x.i], text: `#${x.i + 1} ${short(passages[x.i], 60)}` }), x.s.toFixed(4), (1 / (1 + Math.exp(-x.s))).toFixed(4)])),
-    take(`Reranked ${model}`, () => [["rank", "passage number", "passage", "logit", "sigmoid"], ...scored.map((x, r) => [String(r + 1), String(x.i + 1), passages[x.i], x.s.toFixed(6), (1 / (1 + Math.exp(-x.s))).toFixed(6)])])
+    take(`Reranked ${model3}`, () => [["rank", "passage number", "passage", "logit", "sigmoid"], ...scored.map((x, r) => [String(r + 1), String(x.i + 1), passages[x.i], x.s.toFixed(6), (1 / (1 + Math.exp(-x.s))).toFixed(6)])])
   );
 }
-async function answer2(model, question, context) {
+async function answer2(model3, question, context) {
   const topK = Math.max(1, parseInt(input("sem-topk").value, 10) || 3);
   const r = await inference.modelInfer({
-    modelName: model,
+    modelName: model3,
     parameters: { top_k: param2({ case: "int64Param", value: BigInt(topK) }) },
     inputs: [texts("question", [question]), texts("context", [context])]
   });
   const spans = output(r, "spans");
   const scores = output(r, "scores");
   const probs = output(r, "probabilities");
-  const bytes2 = utf8.encode(context);
+  const bytes3 = utf8.encode(context);
   const dec = new TextDecoder();
   const rows2 = [];
   for (let i = 0; i < spans.shape[0]; i++) {
     const [s2, e] = [spans.dv.getInt32(i * 8, true), spans.dv.getInt32(i * 8 + 4, true)];
-    rows2.push([String(i + 1), el("span", { class: "quote", text: dec.decode(bytes2.subarray(s2, e)) }), `${s2}..${e}`, scores.dv.getFloat64(i * 8, true).toFixed(3), probs.dv.getFloat64(i * 8, true).toFixed(4)]);
+    rows2.push([String(i + 1), el("span", { class: "quote", text: dec.decode(bytes3.subarray(s2, e)) }), `${s2}..${e}`, scores.dv.getFloat64(i * 8, true).toFixed(3), probs.dv.getFloat64(i * 8, true).toFixed(4)]);
   }
   const p = r.parameters;
   const abstained = p.abstained?.parameterChoice.case === "boolParam" && p.abstained.parameterChoice.value;
   const nullP = p.null_probability?.parameterChoice.case === "doubleParam" ? p.null_probability.parameterChoice.value : NaN;
   $("sem-qa-out").replaceChildren(
-    el("h3", { text: `Answers (${model})` }),
+    el("h3", { text: `Answers (${model3})` }),
     el("p", { class: abstained ? "error" : "muted", text: `${abstained ? "The model abstains: no answer clears the null score." : "Spans in the passages, as UTF-8 byte offsets."}${Number.isNaN(nullP) ? "" : ` No-answer probability ${nullP.toFixed(4)}.`}` }),
     rows2.length ? table(["#", "answer", "bytes", "score", "probability"], rows2) : el("p", { class: "muted", text: "No span." })
   );
@@ -11514,6 +11552,23 @@ function init14() {
     if (reachable() === false) say($("sem-note"), "");
     else say($("sem-note"), explain(err));
   });
+}
+
+// demo/web/src/loadterms.ts
+function licencesToAccept(e) {
+  if (!(e instanceof ConnectError) || e.code !== Code.FailedPrecondition) return [];
+  const raw = e.metadata.get("turbo-licence");
+  if (!raw) return [];
+  return raw.split(",").map((v) => v.trim()).filter((v) => v !== "").map((v) => {
+    try {
+      return decodeURIComponent(v);
+    } catch {
+      return v;
+    }
+  });
+}
+function allAccepted(ticked) {
+  return ticked.length > 0 && ticked.every(Boolean);
 }
 
 // demo/web/src/tabs/server.ts
@@ -11612,25 +11667,51 @@ async function reload() {
     $("server-caps").replaceChildren(el("p", { class: "error", text: why }));
   }
 }
+function termsBox(licences, load3) {
+  const boxes = licences.map((id) => el("input", { type: "checkbox", "data-licence": id }));
+  const go2 = el("button", { type: "button", text: "Load with these terms accepted" });
+  const sync = () => go2.disabled = !allAccepted(boxes.map((b) => b.checked));
+  for (const b of boxes) b.addEventListener("change", sync);
+  sync();
+  go2.addEventListener("click", () => void busy(go2, () => load3([...licences])));
+  return el(
+    "div",
+    { id: "server-load-terms", class: "terms", role: "group", "aria-label": "Licence terms to accept" },
+    el("p", { text: "This bundle loads only once you accept its licence terms. Read each one, as the message above says where, then tick it. The acceptance holds for this load only and is not recorded." }),
+    el(
+      "ul",
+      {},
+      licences.map((id, i) => el("li", {}, el("label", {}, boxes[i], ` I have read the ${id} terms and accept them for this load`)))
+    ),
+    go2
+  );
+}
 async function load2(ev) {
   ev.preventDefault();
   const note5 = $("server-load-note");
+  document.getElementById("server-load-terms")?.remove();
   if (!input("server-load-name").value.trim() || !input("server-load-path").value.trim()) return say(note5, "Name the bundle and give its path on the server.", "error");
-  say(note5, "Loading\u2026", "busy");
-  await busy(submitter(ev), async () => {
+  const request = {
+    name: input("server-load-name").value.trim(),
+    bundle: input("server-load-path").value.trim(),
+    sessions: Math.max(1, parseInt(input("server-load-sessions").value, 10) || 1),
+    selectDevice: input("server-load-select").checked
+  };
+  const send = async (acceptLicences) => {
+    say(note5, "Loading\u2026", "busy");
     try {
-      const r = await analysis.loadBundle({
-        name: input("server-load-name").value.trim(),
-        bundle: input("server-load-path").value.trim(),
-        sessions: Math.max(1, parseInt(input("server-load-sessions").value, 10) || 1),
-        selectDevice: input("server-load-select").checked
-      });
+      const r = await analysis.loadBundle({ ...request, acceptLicences });
+      document.getElementById("server-load-terms")?.remove();
       say(note5, `Loaded ${r.capabilities?.name ?? ""} (${r.capabilities?.task ?? ""}).`);
       await reload();
     } catch (e) {
+      document.getElementById("server-load-terms")?.remove();
       say(note5, explain(e));
+      const asked = licencesToAccept(e);
+      if (asked.length > 0) note5.after(termsBox(asked, send));
     }
-  });
+  };
+  await busy(submitter(ev), () => send([]));
 }
 function init15() {
   const t = input("token");
@@ -11708,9 +11789,9 @@ async function list4() {
     );
   } catch (e) {
     if (!mine()) return;
-    const down = reachable() === false;
-    for (const id of ["vocab-format", "vocab-seed"]) options(select4(id), [], void 0, down ? "the server is not reachable" : "the store could not be listed");
-    box6.replaceChildren(el("p", { class: "error", text: down ? "The server is not reachable, so its store cannot be listed." : describe(e) }));
+    const down2 = reachable() === false;
+    for (const id of ["vocab-format", "vocab-seed"]) options(select4(id), [], void 0, down2 ? "the server is not reachable" : "the store could not be listed");
+    box6.replaceChildren(el("p", { class: "error", text: down2 ? "The server is not reachable, so its store cannot be listed." : describe(e) }));
   }
 }
 async function importDictionary(ev) {
@@ -11866,12 +11947,12 @@ var Cursor = class {
     return v;
   }
   str() {
-    const start2 = this.at;
+    const start3 = this.at;
     const b = this.take(this.u32());
     try {
       return this.utf8.decode(b);
     } catch {
-      throw new WireError("a string that is not UTF-8", start2);
+      throw new WireError("a string that is not UTF-8", start3);
     }
   }
 };
@@ -11904,30 +11985,30 @@ function edits(c, name) {
 function error(c) {
   return part(c, "error", (c2) => {
     const tag = c2.u8();
-    const one = (kind, parts) => ({ value: kind, parts });
+    const one2 = (kind, parts) => ({ value: kind, parts });
     switch (tag) {
       case 0:
-        return one("missing", [layerRef(c2, "layer")]);
+        return one2("missing", [layerRef(c2, "layer")]);
       case 1:
-        return one("duplicate", [layerRef(c2, "layer")]);
+        return one2("duplicate", [layerRef(c2, "layer")]);
       case 2:
-        return one("clash", [layerRef(c2, "layer")]);
+        return one2("clash", [layerRef(c2, "layer")]);
       case 3:
-        return one("bounds", [layerRef(c2, "layer"), str(c2, "view"), str(c2, "detail")]);
+        return one2("bounds", [layerRef(c2, "layer"), str(c2, "view"), str(c2, "detail")]);
       case 4:
-        return one("misaligned", [layerRef(c2, "layer"), layerRef(c2, "anchor"), u32(c2, "len"), u32(c2, "anchor len")]);
+        return one2("misaligned", [layerRef(c2, "layer"), layerRef(c2, "anchor"), u32(c2, "len"), u32(c2, "anchor len")]);
       case 5:
-        return one("unaligned", [layerRef(c2, "layer"), layerRef(c2, "on"), str(c2, "read")]);
+        return one2("unaligned", [layerRef(c2, "layer"), layerRef(c2, "on"), str(c2, "read")]);
       case 6:
-        return one("invalid", [layerRef(c2, "layer"), str(c2, "detail")]);
+        return one2("invalid", [layerRef(c2, "layer"), str(c2, "detail")]);
       case 7:
-        return one("pipeline", [str(c2, "detail")]);
+        return one2("pipeline", [str(c2, "detail")]);
       case 8:
-        return one("annotator", [str(c2, "annotator"), str(c2, "detail")]);
+        return one2("annotator", [str(c2, "annotator"), str(c2, "detail")]);
       case 9:
-        return one("skipped", [str(c2, "reason")]);
+        return one2("skipped", [str(c2, "reason")]);
       case 10:
-        return one("offset", [
+        return one2("offset", [
           part(c2, "unit", (c3) => {
             const u = c3.u8();
             if (u > 1) throw tagError(c3, "an offset unit", u);
@@ -11942,7 +12023,7 @@ function error(c) {
           })
         ]);
       case 11:
-        return one("source", [
+        return one2("source", [
           part(c2, "reason", (c3) => {
             const r = c3.u8();
             if (r === 0) return { value: `too long, ${c3.u64()} bytes` };
@@ -11951,7 +12032,7 @@ function error(c) {
           })
         ]);
       case 12:
-        return one("over limit", [str(c2, "annotator"), str(c2, "limit"), u32(c2, "max"), u32(c2, "got")]);
+        return one2("over limit", [str(c2, "annotator"), str(c2, "limit"), u32(c2, "max"), u32(c2, "got")]);
       default:
         throw tagError(c2, "an error", tag);
     }
@@ -12025,8 +12106,8 @@ function sized(c, name) {
     return { value: `${n2} bytes` };
   });
 }
-function walkGraph(bytes2) {
-  const c = new Cursor(bytes2);
+function walkGraph(bytes3) {
+  const c = new Cursor(bytes3);
   const parts = [];
   parts.push(
     part(c, "magic", (c2) => {
@@ -12094,11 +12175,11 @@ function walkGraph(bytes2) {
       return { value: `${n2} layers`, parts: layers };
     })
   );
-  if (c.at !== bytes2.length) throw new WireError(`${bytes2.length - c.at} trailing bytes`, c.at);
-  return { name: "document graph", at: 0, len: bytes2.length, value: `format ${FORMAT_VERSION}`, parts };
+  if (c.at !== bytes3.length) throw new WireError(`${bytes3.length - c.at} trailing bytes`, c.at);
+  return { name: "document graph", at: 0, len: bytes3.length, value: `format ${FORMAT_VERSION}`, parts };
 }
-function hex(bytes2, p, n2 = 32) {
-  const b = bytes2.subarray(p.at, p.at + Math.min(p.len, n2));
+function hex(bytes3, p, n2 = 32) {
+  const b = bytes3.subarray(p.at, p.at + Math.min(p.len, n2));
   let s2 = "";
   for (const x of b) s2 += (s2 ? " " : "") + x.toString(16).padStart(2, "0");
   return p.len > n2 ? `${s2} \u2026` : s2;
@@ -12111,17 +12192,17 @@ function bar2(p, total) {
   const pct = total ? 100 * p.len / total : 0;
   return el("span", { class: "share", title: `${pct.toFixed(1)}%` }, el("span", { style: `width: ${pct.toFixed(2)}%` }));
 }
-function tree(bytes2, p, total) {
+function tree(bytes3, p, total) {
   const line = el(
     "span",
-    { class: "wire", title: `bytes ${p.at}..${p.at + p.len}: ${hex(bytes2, p)}` },
+    { class: "wire", title: `bytes ${p.at}..${p.at + p.len}: ${hex(bytes3, p)}` },
     el("b", { text: p.name }),
     p.value ? el("span", { class: "muted", text: ` ${p.value}` }) : "",
     el("span", { class: "size", text: size(p.len) }),
     bar2(p, total)
   );
   if (!p.parts?.length) return el("div", { class: "leaf" }, line);
-  return el("details", {}, el("summary", {}, line), el("div", { class: "kids" }, p.parts.map((c) => tree(bytes2, c, total))));
+  return el("details", {}, el("summary", {}, line), el("div", { class: "kids" }, p.parts.map((c) => tree(bytes3, c, total))));
 }
 function render6() {
   const d = doc();
@@ -12135,8 +12216,8 @@ function render6() {
       el("div", { class: "kids top" }, (g.parts ?? []).map((p) => tree(d.graph, p, g.len)))
     );
   } catch (e) {
-    const where = e instanceof WireError ? ` (byte ${e.at})` : "";
-    box5().replaceChildren(el("p", { class: "error", text: `${e instanceof Error ? e.message : String(e)}${where}` }));
+    const where2 = e instanceof WireError ? ` (byte ${e.at})` : "";
+    box5().replaceChildren(el("p", { class: "error", text: `${e instanceof Error ? e.message : String(e)}${where2}` }));
   }
 }
 async function roundTrip() {
@@ -12182,6 +12263,582 @@ function init17() {
   });
 }
 
+// demo/web/src/learn/contract.ts
+function recipe(r) {
+  return r;
+}
+function linesOf(text) {
+  return text.split("\n").map((line) => line.trim()).filter(Boolean);
+}
+function path2(method) {
+  return `/${method.parent.typeName}/${method.name}`;
+}
+function settingsOf(attributes, over = {}) {
+  const all = /* @__PURE__ */ new Map();
+  for (const a of attributes) if (a.name.startsWith("data-set-")) all.set(a.name.slice(9), a.value.split("\n"));
+  for (const [key3, values] of Object.entries(over)) all.set(key3, values);
+  return { one: (key3) => all.get(key3)?.[0], all: (key3) => all.get(key3) ?? [] };
+}
+async function each(items, bring, broken2) {
+  for (const item of items) {
+    try {
+      await bring(item);
+    } catch (e) {
+      broken2(item, e instanceof Error ? e.message : String(e));
+    }
+  }
+}
+
+// demo/web/src/learn/devices.ts
+var BACKEND = {
+  [1 /* CPU */]: "CPU",
+  [2 /* CUDA */]: "CUDA",
+  [3 /* LEVELZERO */]: "Intel Level Zero",
+  [4 /* METAL */]: "Apple Metal",
+  [5 /* HAILO */]: "Hailo",
+  [6 /* NPU */]: "Intel NPU"
+};
+var KIND = {
+  [1 /* CPU */]: "CPU",
+  [2 /* GPU */]: "GPU",
+  [3 /* IGPU */]: "integrated GPU",
+  [4 /* NPU */]: "NPU"
+};
+function backendName(backend) {
+  return BACKEND[backend] ?? "an unknown backend";
+}
+function deviceLines(served2) {
+  return served2.devices.map((d) => {
+    const parts = [d.deviceName || `device ${d.ordinal}`];
+    if (KIND[d.kind] && KIND[d.kind] !== backendName(d.backend)) parts.push(KIND[d.kind]);
+    if (d.arch) parts.push(d.arch);
+    if (d.memoryTotal > 0n) parts.push(`${size(d.memoryTotal)} of memory`);
+    return `${backendName(d.backend)}: ${parts.join(", ")}`;
+  });
+}
+function absentLines(served2) {
+  const out = served2.backends.filter((b) => b.linked && b.probeFailure).map((b) => `${backendName(b.backend)} could not be probed: ${b.probeFailure}`);
+  const none = served2.backends.filter((b) => b.linked && !b.devices && !b.probeFailure).map((b) => backendName(b.backend));
+  if (none.length) out.push(`No device found for: ${none.join(", ")}.`);
+  const left = served2.backends.filter((b) => !b.linked).map((b) => backendName(b.backend));
+  if (left.length) out.push(`Not in this build: ${left.join(", ")}.`);
+  return out;
+}
+function where(served2, name) {
+  const on = served2?.bundles.find((b) => b.name === name)?.execution;
+  if (!on) return "";
+  return [BACKEND[on.backend], on.deviceName].filter(Boolean).join(", ");
+}
+
+// demo/web/src/learn/needs.ts
+var NO_ANSWER = "The server did not answer, so this lesson's calls cannot run. Start turbo-kserve and load the page again.";
+function down(e) {
+  if (ConnectError.from(e).code === Code.Unauthenticated) {
+    return "This workbench requires a bearer token. Enter it in the Bearer token box at the top of the workbench, then open Learn from there in the same browser tab.";
+  }
+  return `The workbench couldn't check which models and features are available. ${explain(e).text}`;
+}
+function loading(asking) {
+  const still = "The server is still loading its models.";
+  return asking ? `${still} The Run button will be available when the required models are ready.` : `${still} Refresh this page once the models have loaded.`;
+}
+var headStep = (step) => step.startsWith("turbo-tagger:") || step === "turbo:gliner" || step === "turbo:zero-shot-relations";
+function model(requirement) {
+  if (requirement === "TASK_EMBED") return "an embedding model (TASK_EMBED)";
+  if (requirement.startsWith("TASK_")) return `a model with the ${requirement.slice(5).toLowerCase().replaceAll("_", " ")} task (${requirement})`;
+  if (requirement === "embed.sparse") return "an embedding model that gives learned sparse terms (embed.sparse)";
+  if (requirement === "head.any") return "a model with a task head (head.any)";
+  return `a model with the ${requirement.slice(5)} head (${requirement})`;
+}
+function lacking(profile, served2) {
+  const loaded = served2.bundles;
+  return profile.requiredBundles.filter((r) => {
+    if (r.startsWith("TASK_")) return !loaded.some((b) => b.task === r);
+    if (r === "embed.sparse") return !loaded.some((b) => b.sparseEmbeddings === true);
+    if (r === "head.any") return !loaded.some((b) => b.headSteps.length > 0);
+    if (r.startsWith("head.")) return !loaded.some((b) => b.headSteps.includes(`turbo-tagger:${r.slice(5)}`));
+    return false;
+  });
+}
+var LOAD = "Open the Models tab to check which models are available. If you run the server, load a compatible model with --model bundle=DIR,device=cpu.";
+function unmet(need, served2, forwarded, down2 = NO_ANSWER) {
+  if (!served2) return down2;
+  const name = need.name;
+  if (need.kind === "task") {
+    const task = `TASK_${name.toUpperCase().replaceAll("-", "_")}`;
+    if (served2.bundles.some((b) => b.task === task)) return "";
+    if (name === "embed") return `This lesson needs an embedding model. ${LOAD}`;
+    return `No loaded model supports the ${name} task. ${LOAD}`;
+  }
+  if (need.kind === "profile") {
+    const profile = served2.profiles.find((p) => p.name === name);
+    if (!profile) return `The server has no profile named ${name}. Add it to the server's configuration file (--config) and start the server again.`;
+    const lacks = lacking(profile, served2);
+    if (!lacks.length) return "";
+    return `The profile ${name} needs ${lacks.map(model).join(" and ")}, and none is loaded. ${LOAD}`;
+  }
+  if (need.kind === "step") {
+    if (served2.bundles.some((b) => b.headSteps.includes(name) || name === "turbo-tagger:heads" && b.headSteps.length > 0)) return "";
+    if (headStep(name)) return `None of the loaded models supports this operation. It needs the step ${name}. ${LOAD}`;
+    const listing = served2.profiles.filter((p) => p.steps.includes(name));
+    if (listing.length && !listing.some((p) => !lacking(p, served2).length)) {
+      const [first] = listing;
+      return `This operation needs the profile ${first.name}, and that profile's models are not loaded: it needs ${lacking(first, served2).map(model).join(" and ")}. It needs the step ${name}. ${LOAD}`;
+    }
+    return "";
+  }
+  if (need.kind === "write") {
+    const whole = name.replace(/^\//, "");
+    const is = (path3) => whole.includes("/") ? path3 === `/${whole}` : path3.endsWith(`/${whole}`);
+    const answered = served2.methods.find(is);
+    if (served2.methods.length && !answered) return `This server cannot run ${whole}. The running build does not include that call.`;
+    const sent = (path3) => answered ? path3 === answered : is(path3);
+    if (forwarded && !forwarded.some(sent)) {
+      const path3 = (answered ?? whole).replace(/^\//, "");
+      return `The workbench does not forward ${whole}, a call that changes the server. Start the server with --admin and --workbench-allow ${path3} (--allow on turbo-kserve-demo).`;
+    }
+    return "";
+  }
+  return `This lesson has an unrecognized requirement "${need.kind} ${name}".`;
+}
+function missing(needs3, served2, forwarded, down2) {
+  const out = [];
+  for (const need of needs3) {
+    const why = unmet(need, served2, forwarded, down2);
+    if (why && !out.includes(why)) out.push(why);
+  }
+  return out;
+}
+
+// demo/web/src/learn/figures/similarity.ts
+function reading(i, j, cosine2) {
+  if (i === j) return `Text ${i + 1} with itself: ${cosine2.toFixed(3)}`;
+  return `Text ${i + 1} and text ${j + 1}: cosine ${cosine2.toFixed(3)}`;
+}
+function shade2(cosine2) {
+  return strength(Number.isFinite(cosine2) ? place(cosine2, 0, 1) : 0);
+}
+function similarity(box6, texts2, vectors) {
+  const sim = matrix(vectors);
+  const outlined = texts2.length > 2;
+  const head = el("tr", {}, el("td", {}), texts2.map((_, j) => el("th", { scope: "col", text: `#${j + 1}` })));
+  const rows2 = sim.map((row, i) => {
+    const top = outlined ? best(sim, i) : -1;
+    const cells = row.map(
+      (x, j) => el("td", {
+        class: j === top ? "cell best" : "cell",
+        style: `background: rgba(var(--heat), ${shade2(x).toFixed(3)})`,
+        "aria-label": reading(i, j, x) + (j === top ? ", the closest to this text" : ""),
+        text: x.toFixed(3)
+      })
+    );
+    return el("tr", {}, el("th", { scope: "row", title: texts2[i], text: `#${i + 1} ${short(texts2[i], 32)}` }), cells);
+  });
+  const dim = vectors[0]?.length ?? 0;
+  box6.replaceChildren(
+    el("p", { class: "turbo-note", text: `${vectors.length} vectors of ${dim} numbers each. Each cell compares two texts. Darker cells mean higher cosine similarity. A score of 1 means the vectors point in the same direction.${outlined ? " The outline marks the closest match in each row." : ""}` }),
+    el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "Cosine similarity between the texts" }, el("table", { class: "turbo-matrix" }, head, rows2))
+  );
+}
+
+// demo/web/src/learn/runs/embed.ts
+function models2(served2) {
+  return (served2?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
+}
+function model2(settings, ctx) {
+  return settings.one("model") ?? models2(ctx.served)[0] ?? "";
+}
+function matched(texts2, vectors) {
+  const count2 = (n2, what) => `${n2} ${what}${n2 === 1 ? "" : "s"}`;
+  if (vectors.length !== texts2.length) throw new Error(`the answer holds ${count2(vectors.length, "vector")} for ${count2(texts2.length, "text")}`);
+}
+var embed2 = recipe({
+  method: GRPCInferenceService.method.modelInfer,
+  off(settings, ctx) {
+    const [want, served2] = [settings.one("model"), models2(ctx.served)];
+    if (!ctx.served) return "";
+    if (want && !served2.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
+    return served2.length ? "" : "No embedding model is loaded. Install and load one in the workbench's Models tab.";
+  },
+  picks(settings, ctx) {
+    const texts2 = { kind: "lines", key: "text", label: "Texts, one per line", values: settings.all("text") };
+    if (settings.one("model")) return [texts2];
+    const options2 = models2(ctx.served).map((name) => ({ value: name, label: [name, where(ctx.served, name)].filter(Boolean).join(" on ") }));
+    return [{ kind: "choice", key: "model", label: "Model", options: options2 }, texts2];
+  },
+  request(settings, ctx) {
+    const encoder = new TextEncoder();
+    const texts2 = settings.all("text");
+    return create(ModelInferRequestSchema, {
+      modelName: model2(settings, ctx),
+      inputs: [{ name: "texts", datatype: "BYTES", shape: [BigInt(texts2.length)], contents: { bytesContents: texts2.map((t) => encoder.encode(t)) } }]
+    });
+  },
+  call: (request, ctx) => ctx.clients.inference.modelInfer(request, { signal: ctx.signal }),
+  draw(box6, answer3, request, ctx) {
+    const decoder = new TextDecoder();
+    const texts2 = (request.inputs[0]?.contents?.bytesContents ?? []).map((b) => decoder.decode(b));
+    const figure2 = el("div", {});
+    const vectors = vectorsOf(answer3);
+    matched(texts2, vectors);
+    similarity(figure2, texts2, vectors);
+    const on = where(ctx.served, request.modelName);
+    box6.replaceChildren(el("p", { class: "turbo-note turbo-where", text: on ? `${request.modelName} answered on ${on}.` : `${request.modelName} answered.` }), figure2);
+  }
+});
+
+// demo/web/src/learn/registry.ts
+var RUNS = { embed: embed2 };
+var FIGURES = {};
+
+// demo/web/src/learn/call.ts
+function typeOf(f) {
+  const one2 = () => {
+    if (f.message) return f.message.name;
+    if (f.enum) return f.enum.name;
+    return f.scalar === void 0 ? "" : SCALAR[f.scalar] ?? "";
+  };
+  if (f.fieldKind === "list") return `repeated ${one2()}`;
+  if (f.fieldKind === "map") return `map<${SCALAR[f.mapKey] ?? "?"}, ${f.mapKind === "message" ? f.message.name : f.mapKind === "enum" ? f.enum.name : SCALAR[f.scalar] ?? "?"}>`;
+  return one2();
+}
+var SCALAR = {
+  1: "double",
+  2: "float",
+  3: "int64",
+  4: "uint64",
+  5: "int32",
+  6: "fixed64",
+  7: "fixed32",
+  8: "bool",
+  9: "string",
+  12: "bytes",
+  13: "uint32",
+  15: "sfixed32",
+  16: "sfixed64",
+  17: "sint32",
+  18: "sint64"
+};
+var SHOWN = 4;
+var DEPTH = 4;
+function quoted(text) {
+  return `"${text.length > 80 ? `${text.slice(0, 79)}\u2026` : text}"`;
+}
+function bytes2(b) {
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(b);
+    for (const ch of text) if (ch < " " && ch !== "\n" && ch !== "\r" && ch !== "	") return `${b.length} bytes`;
+    return quoted(text);
+  } catch {
+    return `${b.length} bytes`;
+  }
+}
+function one(f, v, depth) {
+  if (typeof v === "string") return quoted(v);
+  if (v instanceof Uint8Array) return bytes2(v);
+  if (typeof v === "number" && f.enum) return f.enum.value[v]?.name ?? String(v);
+  if (typeof v === "number" || typeof v === "bigint" || typeof v === "boolean") return String(v);
+  if (f.message && typeof v === "object" && v !== null) return depth >= DEPTH ? "{\u2026}" : `{${textOf(f.message, v, depth + 1)}}`;
+  return "";
+}
+function valueOf(f, message, depth = 0) {
+  let v = message[f.localName];
+  if (f.oneof) {
+    const chosen = message[f.oneof.localName];
+    v = chosen?.case === f.localName ? chosen.value : void 0;
+  }
+  if (v === void 0 || v === null) return "";
+  if (f.fieldKind === "list") {
+    const items = v;
+    if (!items.length) return "";
+    const shown3 = items.slice(0, SHOWN).map((x) => one(f, x, depth));
+    return `[${shown3.join(", ")}${items.length > SHOWN ? `, \u2026 ${items.length} in all` : ""}]`;
+  }
+  if (f.fieldKind === "map") {
+    const entries = Object.entries(v);
+    if (!entries.length) return "";
+    const shown3 = entries.slice(0, SHOWN).map(([k, x]) => `${k}: ${one(f, x, depth)}`);
+    return `{${shown3.join(", ")}${entries.length > SHOWN ? `, \u2026 ${entries.length} in all` : ""}}`;
+  }
+  const unset2 = v === "" || v === 0 || v === false || v === 0n || v instanceof Uint8Array && !v.length;
+  if (unset2 && !f.oneof && !f.proto.proto3Optional) return "";
+  return one(f, v, depth);
+}
+function textOf(desc, message, depth = 0) {
+  const out = [];
+  for (const f of desc.fields) {
+    const s2 = valueOf(f, message, depth);
+    if (s2) out.push(`${f.name}: ${s2}`);
+  }
+  return out.join(", ");
+}
+function fieldRows(schema, request) {
+  const set3 = request;
+  return schema.fields.map((f) => [f.name, typeOf(f), valueOf(f, set3) || "not set"]);
+}
+function callPanel(method, request) {
+  return el(
+    "div",
+    { class: "turbo-call-body" },
+    el("p", {}, "Method: ", el("code", { text: path2(method).slice(1) })),
+    el("p", {}, "Request: ", el("code", { text: method.input.typeName }), ", sent as binary protobuf. Answer: ", el("code", { text: method.output.typeName }), "."),
+    el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "The request's fields" }, table(["field", "type", "this block sends"], fieldRows(method.input, request), "turbo-fields"))
+  );
+}
+
+// demo/web/src/learn/run.ts
+function failure2(e) {
+  if (!(e instanceof ConnectError)) return { status: "", text: `This block could not make its call, and nothing was sent: ${e instanceof Error ? e.message : String(e)}` };
+  const c = ConnectError.from(e);
+  return { status: `${codeName(c.code).toUpperCase()}: ${c.rawMessage}`, text: explain(e).text };
+}
+function drawn(draw2) {
+  try {
+    draw2();
+    return "";
+  } catch (e) {
+    return `The server answered, but this block could not draw it: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+function shown2(fill) {
+  try {
+    fill();
+    return "";
+  } catch (e) {
+    return `This block cannot show the call for these settings: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+var open2 = /* @__PURE__ */ new Set();
+if (typeof addEventListener === "function") addEventListener("pagehide", () => open2.forEach((c) => c.abort()));
+function tripLine(ms) {
+  const took = Math.round(ms) < 1e3 ? `${Math.max(1, Math.round(ms))} ms` : elapsed(ms);
+  return `Answered in ${took}, measured in this browser: the round trip through the workbench.`;
+}
+async function once(recipe2, settings, ctx, name) {
+  const request = recipe2.request(settings, ctx);
+  const source = ctx.source;
+  const reply = source.kind === "live" ? await recipe2.call(request, ctx) : fromBinary(recipe2.method.output, await source.bytes(name));
+  return { request, reply };
+}
+function mount(block, recipe2, page2) {
+  const chosen = {};
+  const settings = () => settingsOf(block.attributes, chosen);
+  const context = (signal) => ({ ...page2.context, signal });
+  const never = new AbortController().signal;
+  const why = [...page2.unmet];
+  const own2 = recipe2.off(settings(), context(never));
+  if (own2 && !why.length) why.push(own2);
+  const run4 = el("button", { type: "button", class: "turbo-run", text: "Run" });
+  run4.disabled = why.length > 0;
+  const stop6 = el("button", { type: "button", class: "turbo-stop", text: "Stop" });
+  stop6.hidden = true;
+  const status3 = el("span", { class: "turbo-status", role: "status" });
+  const answer3 = el("div", { class: "turbo-answer" });
+  const call = el("details", { class: "turbo-call" }, el("summary", { text: "Show the call" }));
+  const body2 = el("div", {});
+  call.append(body2);
+  const showCall = () => {
+    const why2 = shown2(() => body2.replaceChildren(callPanel(recipe2.method, recipe2.request(settings(), context(never)))));
+    if (why2) body2.replaceChildren(el("p", { text: why2 }));
+  };
+  call.addEventListener("toggle", () => call.open && showCall());
+  const lineKeys = [];
+  const empty = () => lineKeys.some((k) => !settings().all(k).length);
+  let running3 = null;
+  let revision = 0;
+  const changed2 = (key3, values) => {
+    chosen[key3] = values;
+    if (call.open) showCall();
+    revision++;
+    running3?.abort();
+    answer3.replaceChildren();
+    run4.disabled = running3 !== null || empty();
+    status3.className = "turbo-status";
+    status3.textContent = empty() ? "Write at least one line to run." : "Changed. Press Run.";
+  };
+  const picks = [];
+  const boxes = [];
+  for (const p of why.length ? [] : recipe2.picks(settings(), context(never))) {
+    if (p.kind === "choice") {
+      if (p.options.length < 2) continue;
+      const select5 = el("select", {}, p.options.map((o) => el("option", { value: o.value, text: o.label })));
+      chosen[p.key] = [p.options[0].value];
+      select5.addEventListener("change", () => changed2(p.key, [select5.value]));
+      picks.push(el("label", { class: "turbo-pick" }, `${p.label} `, select5));
+    } else {
+      lineKeys.push(p.key);
+      const box6 = el("textarea", { spellcheck: "false" });
+      box6.value = p.values.join("\n");
+      const fit = () => void (box6.rows = Math.min(12, Math.max(2, box6.value.split("\n").length)));
+      fit();
+      const reset2 = el("button", { type: "button", class: "turbo-reset", text: "The lesson's own" });
+      reset2.hidden = true;
+      const read = () => {
+        fit();
+        reset2.hidden = box6.value === p.values.join("\n");
+        changed2(p.key, linesOf(box6.value));
+      };
+      box6.addEventListener("input", read);
+      box6.addEventListener("keydown", (e) => (e.ctrlKey || e.metaKey) && e.key === "Enter" && run4.click());
+      reset2.addEventListener("click", () => {
+        box6.value = p.values.join("\n");
+        read();
+      });
+      boxes.push(el("label", { class: "turbo-lines" }, el("span", {}, p.label, " ", reset2), box6));
+    }
+  }
+  stop6.addEventListener("click", () => running3?.abort());
+  run4.addEventListener("click", async () => {
+    if (running3 || run4.disabled) return;
+    const submitted = revision;
+    const mine = new AbortController();
+    running3 = mine;
+    open2.add(mine);
+    const ctx = context(mine.signal);
+    run4.disabled = true;
+    stop6.hidden = false;
+    block.setAttribute("aria-busy", "true");
+    const t0 = performance.now();
+    const tick = setInterval(() => {
+      if (submitted === revision) status3.textContent = `Running, ${elapsed(performance.now() - t0)}`;
+    }, 200);
+    status3.textContent = "Running";
+    status3.className = "turbo-status";
+    try {
+      const { request, reply } = await once(recipe2, settings(), ctx, block.dataset.turboName ?? "");
+      if (submitted !== revision) return;
+      if (mine.signal.aborted) {
+        status3.textContent = "Stopped.";
+        return;
+      }
+      const ms = performance.now() - t0;
+      const broken2 = drawn(() => recipe2.draw(answer3, reply, request, ctx));
+      if (broken2) {
+        answer3.replaceChildren();
+        status3.textContent = broken2;
+        status3.className = "turbo-status turbo-error";
+      } else {
+        status3.textContent = ctx.source.kind === "live" ? tripLine(ms) : "A recorded answer: nothing was sent.";
+      }
+    } catch (e) {
+      if (submitted !== revision) return;
+      if (cancelled(e) || mine.signal.aborted) {
+        status3.textContent = "Stopped.";
+      } else {
+        const failed2 = failure2(e);
+        status3.textContent = failed2.text;
+        status3.className = "turbo-status turbo-error";
+        answer3.replaceChildren(failed2.status ? el("p", { class: "turbo-error" }, "The call failed with ", el("code", { text: failed2.status })) : "");
+      }
+    } finally {
+      clearInterval(tick);
+      open2.delete(mine);
+      running3 = null;
+      run4.disabled = empty();
+      stop6.hidden = true;
+      block.removeAttribute("aria-busy");
+    }
+  });
+  const off2 = why.length ? el("p", { class: "turbo-off", text: `Off: ${why[0]}` }) : null;
+  const live = el("div", { class: "turbo-live" }, boxes, el("div", { class: "turbo-controls" }, picks, run4, stop6, status3), off2, answer3, call);
+  block.querySelector(".turbo-live")?.remove();
+  const fallback = block.querySelector(".turbo-fallback");
+  if (fallback) fallback.after(live);
+  else block.prepend(live);
+  block.dataset.turboLive = why.length ? "off" : "on";
+}
+
+// demo/web/src/learn/boot.ts
+function isLesson() {
+  return document.body.classList.contains("manual");
+}
+async function ask2(call) {
+  try {
+    return { answer: await call(AbortSignal.timeout(15e3)) };
+  } catch (failed2) {
+    return { answer: null, failed: failed2 };
+  }
+}
+function needs2() {
+  return [...document.querySelectorAll("li.lesson-need")].map((item) => ({
+    item,
+    need: { kind: item.dataset.needKind ?? "", name: item.dataset.needName ?? "" }
+  }));
+}
+function hardware(served2) {
+  const lines = [...deviceLines(served2), ...absentLines(served2)];
+  return el(
+    "details",
+    { class: "lesson-hardware" },
+    el("summary", { text: `This server found ${served2.devices.length === 1 ? "1 device" : `${served2.devices.length} devices`}: ${deviceLines(served2).join("; ") || "none"}` }),
+    el("ul", {}, lines.map((line) => el("li", { text: line })))
+  );
+}
+var AGAIN_MS = 2e3;
+var TRIES = 150;
+function broken(block, why) {
+  block.querySelector(":scope > .turbo-live")?.remove();
+  const note5 = el("div", { class: "turbo-live" }, el("p", { class: "turbo-error", text: `This block could not be set up: ${why}` }));
+  const fallback = block.querySelector(".turbo-fallback");
+  if (fallback) fallback.after(note5);
+  else block.prepend(note5);
+  block.dataset.turboLive = "off";
+}
+async function start(asks = 0) {
+  const blocks2 = [...document.querySelectorAll("figure.turbo-block")];
+  const asked = needs2();
+  if (!blocks2.length && !asked.length) return;
+  const [capabilities2, described, ready] = await Promise.all([
+    ask2((signal) => analysis.capabilities({}, { signal })),
+    ask2((signal) => demo.describe({}, { signal })),
+    ask2((signal) => inference.serverReady({}, { signal }))
+  ]);
+  const served2 = capabilities2.answer;
+  const forwarded = described.answer ? described.answer.forwardedWrites : null;
+  const loading2 = Boolean(served2 && ready.answer && !ready.answer.ready);
+  const patient = loading2 && asks < TRIES;
+  const silent = !served2 ? down(capabilities2.failed) : loading2 ? loading(patient) : "";
+  const unmet2 = silent ? [silent] : missing(asked.map((a) => a.need), served2, forwarded);
+  const reasons = [];
+  for (const { need, item } of asked) {
+    const why = silent || missing([need], served2, forwarded)[0];
+    item.classList.toggle("unmet", Boolean(why));
+    item.querySelector(".need-why")?.remove();
+    if (!why || silent) continue;
+    item.append(el("span", { class: "need-why", text: " (missing)" }));
+    reasons.push(el("li", {}, el("strong", { text: `${need.kind} ${need.name}: ` }), why));
+  }
+  const about = document.querySelector(".lesson-about") ?? document.querySelector("article.lesson h1");
+  document.querySelector(".lesson-server")?.remove();
+  about?.after(
+    el(
+      "div",
+      { class: "lesson-server", role: "status" },
+      silent ? el("p", { class: loading2 ? "lesson-down lesson-loading" : "lesson-down", text: silent }) : null,
+      served2 ? hardware(served2) : null,
+      reasons.length ? el("ul", { class: "lesson-missing" }, reasons) : null
+    )
+  );
+  const context = { clients: rpc_exports, served: served2, forwarded, source: { kind: "live" } };
+  const page2 = { context, unmet: unmet2 };
+  const bring = async (block) => {
+    const [kind, name] = [block.dataset.turboKind ?? "", block.dataset.turboName ?? ""];
+    const recipe2 = kind === "run" ? RUNS[name] : void 0;
+    const figure2 = kind === "figure" ? FIGURES[name] : void 0;
+    if (recipe2) {
+      mount(block, recipe2, page2);
+    } else if (figure2 && !silent) {
+      block.querySelector(":scope > .turbo-live")?.remove();
+      const box6 = el("div", { class: "turbo-live" });
+      block.prepend(box6);
+      block.dataset.turboLive = "on";
+      await figure2(box6, settingsOf(block.attributes), { ...context, signal: new AbortController().signal });
+    }
+  };
+  await each(blocks2, bring, broken);
+  if (patient) setTimeout(() => void start(asks + 1), AGAIN_MS);
+}
+
 // demo/web/src/main.ts
 var stops = {
   analyze: stop,
@@ -12203,7 +12860,7 @@ function go(name) {
   if (location.hash !== `#${name}`) history.pushState(null, "", `#${name}`);
   show3(name);
 }
-async function start() {
+async function start2() {
   const tabs = [...document.querySelectorAll("nav.tabs button")];
   tabs.forEach((b, i) => {
     b.addEventListener("click", () => go(b.dataset.tab ?? "embed"));
@@ -12239,4 +12896,4 @@ async function start() {
   if (location.hash !== `#${first}`) history.replaceState(null, "", `#${first}`);
   show3(first);
 }
-void start();
+void (isLesson() ? start() : start2());

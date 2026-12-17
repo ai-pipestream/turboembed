@@ -1,0 +1,153 @@
+---
+title: Your first call
+summary: Compare two sentences in the workbench, then change one and see what happens to the score.
+time: 10 min
+needs: task embed
+---
+
+# Your first call
+
+Would a search for a cat on a mat also find a kitten on a rug?
+Let's see how closely an embedding model connects those two ideas.
+
+An **embedding** is a list of numbers, also called a **vector**, that
+represents a piece of text. TurboEmbed gives you one vector per sentence
+in this example. The workbench compares the vectors for you.
+
+## Compare two sentences
+
+If you already have a workbench with an embedding model loaded, all you
+need is a browser. Otherwise, [start a local workbench](#start-a-local-workbench)
+and come back here.
+
+In the workbench, choose **Learn**, then **Your first call**. If you're
+already there, the example is ready below. If a **Model** menu appears,
+choose `potion-base-8M` to follow the example or try another model.
+With just one model, the workbench selects it for you.
+Click **Run**.
+
+```turbo run embed
+text: The cat sat on the mat.
+text: A kitten rested on the rug.
+caption: Compare the cat sentence with the kitten sentence in the first row, second column.
+```
+
+This page shows the sentences as text until the workbench can run
+them. Open the lesson in the workbench to click **Run**. You can also
+paste the sentences into the **Embed** tab, one per line, and click
+**Embed**.
+
+## Read the scores
+
+With `potion-base-8M`, you should see a table like this. Other models
+can give different scores.
+
+| Sentence | 1. Cat | 2. Kitten |
+|---|---|---|
+| 1. Cat | 1.000 | 0.400 |
+| 2. Kitten | 0.400 | 1.000 |
+
+Each cell shows **cosine similarity**, a measure of how closely two
+vectors point in the same direction. A score of 1 means they point the
+same way. A score near 0 means they point roughly at right angles.
+
+Read across the first row. The first score is 1 because you're comparing
+the cat sentence with itself. That's why you see 1 down the diagonal.
+The next score compares the cat with the kitten. You see 0.400 twice
+because switching the order of the sentences gives the same score.
+
+Is 0.400 a good match? It's easier to tell if you have something to
+compare it with. Keep the first sentence and replace the second with
+`Interest rates rose again in March.` Click **Run** again.
+
+With the same model, the score drops to about -0.03. Both original
+sentences describe a cat resting on something. The new sentence changes
+the subject. The model puts the two cat sentences closer together, even
+though they use different words for the animal and the surface.
+
+Try a sentence of your own. Before you run it, predict which pair will
+score higher. What happens if you use the same sentence twice?
+
+Now swap two words. Compare `The cat sat on the mat.` with
+`The mat sat on the cat.` With `potion-base-8M` the score is 1.000, the
+same as a sentence compared with itself. This model builds a sentence's
+vector from the vectors of its words and ignores their order, so two
+sentences made of the same words get the same vector even when they
+mean different things. Models that read the whole sentence, such as
+transformer models, can tell them apart.
+
+## Start a local workbench
+
+Skip this section if you already have a workbench. To run yours locally,
+you'll need a checkout of the TurboEmbed repository, Rust with Cargo,
+and an internet connection for the initial downloads. This example
+runs on the CPU. The first build can take several minutes.
+
+From the repository root, download the [example model](../../docs/licences.md)
+and package it into a **bundle**, a folder containing the model weights,
+tokenizer and instructions for loading them. You only need to do this once.
+
+```sh
+cargo run --release -p turbo-bundle -- make \
+    minishlab/potion-base-8M upstream/potion-base-8M bundles/potion-base-8M
+```
+
+Start the server with the bundle and enable the workbench.
+
+```sh
+cargo run --release -p turbo-kserve -- --listen 127.0.0.1:8081 \
+    --model bundle=bundles/potion-base-8M,device=cpu,sessions=2 \
+    --workbench-listen 127.0.0.1:8080
+```
+
+Wait for `turbo-kserve: ready` and leave the server running. Open
+`http://127.0.0.1:8080` in your browser and choose **Learn**, then
+**Your first call**, to do [Compare two sentences](#compare-two-sentences).
+Port 8080 serves the workbench. Port 8081 accepts gRPC calls from
+programs.
+
+## Optional: make the same call with gRPC
+
+Expand **Show the call** under the example to see the request the
+workbench sends. You can change the sentences and watch the request
+change too.
+
+To see the vectors behind the scores, install `grpcurl` and open a
+second terminal. These commands use the local server above.
+
+The workbench calls the same gRPC method you can use in your own
+program. For embeddings, that method is `ModelInfer`.
+
+```proto source=server/proto/open_inference_grpc.proto item=GRPCInferenceService.ModelInfer
+rpc ModelInfer(ModelInferRequest) returns (ModelInferResponse) {}
+```
+
+The request names the model and puts both sentences in an array called
+`texts`. The protocol calls this array a **tensor**. Its shape is `[2]`
+because you're sending two sentences. The two long strings are the
+original sentences encoded in base64, the way protobuf represents bytes
+in the JSON input to `grpcurl`.
+
+```sh
+grpcurl -plaintext -d '{"model_name": "potion-base-8M",
+     "inputs": [{"name": "texts", "datatype": "BYTES", "shape": [2],
+                 "contents": {"bytes_contents": [
+                     "VGhlIGNhdCBzYXQgb24gdGhlIG1hdC4=",
+                     "QSBraXR0ZW4gcmVzdGVkIG9uIHRoZSBydWcu"]}}]}' \
+    127.0.0.1:8081 inference.GRPCInferenceService/ModelInfer
+```
+
+Look for `vectors` in the response. Its shape is `[2, 256]`. Each of
+the two rows holds 256 numbers, one row per sentence in the order you
+sent them. `FP32` means each number is a 32-bit floating-point value.
+The workbench uses these rows to calculate the similarity scores you saw
+earlier.
+
+To explore the available services, run
+`grpcurl -plaintext 127.0.0.1:8081 list`.
+
+## Where to go next
+
+- [Explore the inputs and outputs of ModelInfer](../../docs/kserve.md).
+- [Analyze a document with gRPC](../../docs/grpc-quickstart.md).
+- [Look inside a model bundle](../../docs/bundle.md).
