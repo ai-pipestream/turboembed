@@ -116,3 +116,40 @@ fn a_month_with_no_year_gives_the_value_of_its_first_day() {
         assert_eq!(got, value(&format!("{month} 1")), "{month} against its first day");
     }
 }
+
+/// A short decade start reads as the decade does alone: `2 weeks
+/// starting the 90s` counts from 1990, the last such decade by the
+/// reference, not from 2090.
+#[test]
+fn a_short_decade_start_reads_as_the_decade_does_alone() {
+    let english = TimeAnnotator::english();
+    for (text, kind, grain, timex, start, end) in [
+        (
+            "2 weeks starting the 90s",
+            TimeKind::DateRange,
+            TimeGrain::Day,
+            "(1990-01-01,1990-01-15,P2W)",
+            "1990-01-01T00:00",
+            "1990-01-15T00:00",
+        ),
+        (
+            "2 hours starting the 90s",
+            TimeKind::DateTimeRange,
+            TimeGrain::Hour,
+            "(1990-01-01T00,1990-01-01T02:00:00,PT2H)",
+            "1990-01-01T00:00",
+            "1990-01-01T02:00",
+        ),
+    ] {
+        let rows = english.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+        let mentions: Vec<_> = rows
+            .spans
+            .iter()
+            .map(|(i, span)| {
+                let row = rows.get(i);
+                (&text[span.range()], row.kind, row.grain, row.timex.to_string(), row.start, row.end)
+            })
+            .collect();
+        assert_eq!(mentions, [(text, kind, grain, timex.to_owned(), seconds(start), seconds(end))], "{text}",);
+    }
+}

@@ -13,10 +13,10 @@
 //! clock with no day (`more than 30 minutes starting 5pm`) has no end
 //! that resolves, so a lower head declines it too. A month day without
 //! a year opens its span in the reference's year, so the end pins it
-//! there, as the span does. A clock length from a whole day (`more
-//! than 3 hours starting tomorrow`) would run from that day's 00:00,
-//! which the words do not say: the head compares the length, as it does
-//! before the bare span, so neither head binds it.
+//! there, as the span does. A clock length from a whole day or
+//! period (`more than 3 hours starting tomorrow`) would run from that
+//! day's 00:00, which the words do not say: the head compares the
+//! length, as it does before the bare span, so neither head binds it.
 
 use turbo_analysis_layers::{Modifier, Relation};
 
@@ -70,8 +70,8 @@ fn lower_value(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// Whether the length runs from the 00:00 of the day `point` names rather
-/// than from the point: a clock length from a whole day. The head
-/// compares such a length and binds no span.
+/// than from the point: a clock length from a whole day or period. The
+/// head compares such a length and binds no span.
 fn runs_from_midnight(point: Point, length: &Duration) -> bool {
     length_start(point, length) != Some(point)
 }

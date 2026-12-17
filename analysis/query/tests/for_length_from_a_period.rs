@@ -81,6 +81,7 @@ fn a_day_length_from_a_period_starts_on_its_first_day() {
         ("2 weeks starting 2019 H2", "2019-07-01T00:00", "2019-07-15T00:00"),
         ("2 weeks starting 2027", "2027-01-01T00:00", "2027-01-15T00:00"),
         ("2 weeks starting next year", "2027-01-01T00:00", "2027-01-15T00:00"),
+        ("2 weeks starting the 90s", "1990-01-01T00:00", "1990-01-15T00:00"),
     ]);
 }
 
@@ -94,6 +95,7 @@ fn a_clock_length_from_a_period_starts_at_its_first_midnight() {
         ("2 hours starting 2027", "2027-01-01T00:00", "2027-01-01T02:00"),
         ("30 minutes starting 2027", "2027-01-01T00:00", "2027-01-01T00:30"),
         ("2 hours beginning next weekend", "2026-07-25T00:00", "2026-07-25T02:00"),
+        ("2 hours starting the 90s", "1990-01-01T00:00", "1990-01-01T02:00"),
     ]);
 }
 
