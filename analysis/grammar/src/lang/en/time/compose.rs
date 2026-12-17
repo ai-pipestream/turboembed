@@ -387,6 +387,12 @@ pub(crate) fn shifted(c: &Ctx<'_>, d: Duration, base: &Value) -> Option<Value> {
     emit(c, TimeValue::Point { point: Point { shift: d, ..p }, modifier, clip: false })
 }
 
+/// Whether `v` is a point at a part of a day (`tomorrow morning`,
+/// `tonight`), which the rules for a day, a holiday or a clock do not take.
+pub(crate) fn part_of_day(c: &Ctx<'_>, v: &Value) -> bool {
+    plain(c, v).is_some_and(|p| matches!(p.time, TimeOfDay::Part(_)))
+}
+
 /// Shifts count from the start of a period. Its preceding day is one
 /// day back, and its following day starts one full calendar period ahead.
 fn adjacent_day(c: &Ctx<'_>, base: &Value, after: bool) -> Option<Value> {
@@ -550,6 +556,15 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_after_clock", DT, &[node(SHIFT_LENGTH), word("after"), node(CLOCK)], b_moved_after),
     rr("dt_before_clock", DT, &[node(SHIFT_LENGTH), word("before"), node(CLOCK)], b_moved_before),
     rr("dt_from_clock", DT, &[node(SHIFT_LENGTH), word("from"), node(CLOCK)], b_moved_after),
+    rr("dt_after_part", DT, &[node(SHIFT_LENGTH), word("after"), node(DPOINT)], |v, c| {
+        part_of_day(c, v.last()?).then(|| b_moved_after(v, c))?
+    }),
+    rr("dt_before_part", DT, &[node(SHIFT_LENGTH), word("before"), node(DPOINT)], |v, c| {
+        part_of_day(c, v.last()?).then(|| b_moved_before(v, c))?
+    }),
+    rr("dt_from_part", DT, &[node(SHIFT_LENGTH), word("from"), node(DPOINT)], |v, c| {
+        part_of_day(c, v.last()?).then(|| b_moved_after(v, c))?
+    }),
     rr("dt_weekday_shift", DT, &[node(WEEKDAY), opt_word(","), node(DT)], b_weekday_dt),
     rr("dt_shift_on_weekday", DT, &[node(DT), word("on"), node(WEEKDAY)], b_dt_weekday),
 ];

@@ -503,6 +503,49 @@ where they choose a reading:
   keeps its head on the length; `langer dan 3 maanden voor kerstmis`
   reads its own move), and an upper head keeps its length as before
   `after`: `at most 3 hours from today` is a length and `from today`.
+- A move in hours, minutes or seconds from a day with a part of it,
+  bare or with `more than` or `less than`, starts at the start of the
+  part, at the hours the part has when it stands alone, as `N hours
+  starting <part of a day>` does, and never at the day's 00:00: `3 hours
+  after tomorrow morning` is 2026-07-15 11:00, `less than 3 hours after
+  tomorrow morning` is 2026-07-15 08:00 to 11:00, `more than 3 hours
+  after tonight` is after 2026-07-14 23:00, and Dutch `3 uur na
+  morgenochtend` is 2026-07-15 11:00. Where the part cannot be moved
+  (`3 hours from tomorrow morning to noon`, `3 days after tomorrow
+  morning`) the words stay a length and a bound. A length with days
+  before its hours moves whole, so `3 days and 2 hours after tomorrow
+  morning` is 2026-07-18 10:00 and not `3 days` beside a move by the
+  hours. A part with no date moves by under a day either way: `3 hours
+  before morning` is 05:00, as `3 hours after morning` is 11:00. The
+  heads and connectors a move gives way to hold here too: `less than 3
+  hours before tonight` and `within 3 hours after tomorrow morning` keep
+  the length with its head and the part with its bound.
+- A length of any unit starting at a part of a day runs from the start
+  of that part, at the hours the part has when it stands alone:
+  `for 2 hours starting tomorrow morning` is 2026-07-15 08:00 to 10:00,
+  `2 hours starting tonight` 2026-07-14 20:00 to 22:00 and `3 days
+  starting tomorrow morning` 2026-07-15 08:00 to 2026-07-18 08:00. A
+  part of a week, month or year is refused as a start. A part with no
+  date takes only a length that ends within 24 hours: `2 hours starting
+  in the morning` is 08:00 to 10:00, while `2 days starting in the
+  morning` stays a length of two days and a time of day from 08:00. A
+  length in minutes or seconds reports that grain. An upper head before
+  the length (`less than 2 hours starting tomorrow morning`) stays on the
+  length, and so does one before a length of days or weeks, which the
+  bare span does not take from the head either (`less than 12 days
+  starting tomorrow morning` is `less than 12 days` and from 08:00
+  tomorrow on), while a lower head is on or after the end of the span: `more
+  than 2 hours starting tomorrow morning` is 2026-07-15 10:00 on. A
+  meal joins no day, a holiday or a longer period takes no part of the
+  day, and no length starts from a part graded by `early` or `late`, so
+  a head before `tomorrow lunch`, `christmas morning`, `next week
+  morning` or `tomorrow early morning` binds the point as it does alone:
+  `at least 2 hours starting tomorrow lunch` is 2026-07-15 02:00 on,
+  with `lunch` left over. A date takes a plural part only after `in the`
+  (`tomorrow in the mornings`) and no part after `at the`, so a head
+  before `tomorrow mornings`, `tomorrow at nights` or `monday at the
+  morning` binds the day too: `more than 2 hours starting tomorrow
+  nights` is 2026-07-15 02:00 on, with `nights` apart.
 - A day counted from today and moved by whole days or weeks is the day
   it lands on, and a second move starts from that day. With today
   2026-03-01, `1 month after 1 day ago` is 2026-03-28, as `1 month after
@@ -522,8 +565,8 @@ where they choose a reading:
   20:00. A move from a day at a bare hour starts at the hour the
   point reads on its own: `3 hours after today at 9` is 12:00. Hours
   after a day followed by a part of it (`3 hours after tomorrow
-  morning`) do not start at the day's 00:00: the length and the bound
-  stay two mentions. Right after `more than`, `less than`, `más de` or
+  morning`) do not start at the day's 00:00: they start at the part, as
+  above. Right after `more than`, `less than`, `más de` or
   `menos de`, where no comparison rule reads the whole phrase (`less
   than 3 days and 2 hours before christmas`, `less than 3 hours before
   tomorrow at 9`, `less than 3 hours after now`), the length keeps its
