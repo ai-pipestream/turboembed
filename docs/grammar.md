@@ -526,7 +526,13 @@ where they choose a reading:
   length in minutes or seconds reports that grain. An upper head before
   the length (`less than 2 hours starting tomorrow morning`) stays on the
   length, while a lower head is on or after the end of the span: `more
-  than 2 hours starting tomorrow morning` is 2026-07-15 10:00 on.
+  than 2 hours starting tomorrow morning` is 2026-07-15 10:00 on. A
+  meal joins no day, a holiday or a longer period takes no part of the
+  day, and no length starts from a part graded by `early` or `late`, so
+  a head before `tomorrow lunch`, `christmas morning`, `next week
+  morning` or `tomorrow early morning` binds the point as it does alone:
+  `at least 2 hours starting tomorrow lunch` is 2026-07-15 02:00 on,
+  with `lunch` left over.
 - A day counted from today and moved by whole days or weeks is the day
   it lands on, and a second move starts from that day. With today
   2026-03-01, `1 month after 1 day ago` is 2026-03-28, as `1 month after
