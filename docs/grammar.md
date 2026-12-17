@@ -521,6 +521,17 @@ where they choose a reading:
   only the full stop of `9 p.m.` lets a connector after it count. A
   query refuses `less than half a day before 2 days ago` whole, with its
   comparison, as it refuses `less than half a day before today`.
+- An upper head bounds only the far end of a move, so it does not take a
+  moved point, which would drop the point the move starts from: `at most
+  3 hours after 5pm`, `under 3 hours after today`, `no more than three
+  hours before noon` and Spanish `no más de 3 horas antes de las 5` keep
+  the head on the length and the point its own bound. A lower head still
+  bounds the moved point (`at least 3 hours after 5pm` is 20:00 and
+  later), and a whole-day move from today keeps the reading it always
+  had (`at most 2 days after today`). A clock that goes on past the match
+  (`17` of `17:00`), a clock after a day (`today 5pm`) and a timed point
+  that starts a range (`tomorrow at 9 to 5pm`, Dutch `morgen om 17:00 t/m
+  19:00`) are not cut from their point either.
 - A fraction of a day or a week in `less than`, `no less than` or `more
   than N after` or `before <day>` is that many hours: `less than 1.5
   days after today` reads as `less than 36 hours after today`, `más de
