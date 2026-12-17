@@ -471,7 +471,11 @@ where they choose a reading:
   a head before `tomorrow lunch`, `christmas morning`, `next week
   morning` or `tomorrow early morning` binds the point as it does alone:
   `at least 2 hours starting tomorrow lunch` is 2026-07-15 02:00 on,
-  with `lunch` left over.
+  with `lunch` left over. A date takes a plural part only after `in the`
+  (`tomorrow in the mornings`) and no part after `at the`, so a head
+  before `tomorrow mornings`, `tomorrow at nights` or `monday at the
+  morning` binds the day too: `more than 2 hours starting tomorrow
+  nights` is 2026-07-15 02:00 on, with `nights` apart.
 - A fraction of a day or a week in `less than`, `no less than` or `more
   than N after` or `before <day>` is that many hours: `less than 1.5
   days after today` reads as `less than 36 hours after today`, `más de
