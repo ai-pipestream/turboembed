@@ -233,6 +233,11 @@ test("one block that cannot be set up does not take the later blocks with it", a
   assert.deepEqual(down, ["b: its figure threw", "c: a string"]);
 });
 
+test("the embed block hands its texts to the Embed tab, one per line as the tab takes them", () => {
+  const to = RUNS.embed.tab?.(settingsOf(attributes, { text: ["mine", "and this"] }), context());
+  assert.deepEqual(to, { tab: "embed", label: "Embed", fields: { "embed-texts": "mine\nand this" } });
+});
+
 test("text with Windows line endings reads as text in the call", () => {
   const request = create(ModelInferRequestSchema, { inputs: [{ name: "t", contents: { bytesContents: [new TextEncoder().encode("one\r\ntwo")] } }] });
   const by = Object.fromEntries(fieldRows(ModelInferRequestSchema, request).map((r) => [r[0], r[2]]));

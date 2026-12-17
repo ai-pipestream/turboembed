@@ -76,6 +76,12 @@ sentences made of the same words get the same vector even when they
 mean different things. Models that read the whole sentence, such as
 transformer models, can tell them apart.
 
+To compare models, choose **Open in the Embed tab** below the example.
+This replaces the text in that tab with your
+sentences. Put the cat, kitten and interest rate sentences on separate
+lines. If you have two models, select both and click **Embed**. Do they
+agree on which sentences are closest?
+
 ## Start a local workbench
 
 Skip this section if you already have a workbench. To run yours locally,

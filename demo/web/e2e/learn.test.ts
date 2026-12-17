@@ -179,6 +179,46 @@ for (const [name, width, height] of [["desktop", 1280, 900], ["phone", 390, 844]
   });
 }
 
+test("a block's texts go with the reader to the tab that takes them further", async () => {
+  const browser = await chromium.launch();
+  try {
+    const errors: string[] = [];
+    const page = await open(browser, 1280, 900, errors);
+    await page.goto(`${BASE}${LESSON}`);
+    const block = page.locator("figure.turbo-block[data-turbo-live=on]");
+    await block.waitFor();
+    const link = block.locator("p.turbo-open a");
+    assert.equal(await link.textContent(), "Open in the Embed tab");
+    // What the reader typed, not what the lesson wrote, is what goes.
+    const mine = "Mine, typed here.\nAnd a second line.";
+    await block.locator("textarea").fill(mine);
+    await link.click();
+    await page.waitForURL((u) => u.pathname === "/" && u.hash === "#embed");
+    await page.locator("#tab-embed:not([hidden]) #embed-texts").waitFor();
+    assert.equal(await page.locator("#embed-texts").inputValue(), mine);
+    assert.equal(await page.locator("#tabbtn-embed").getAttribute("aria-selected"), "true");
+    // The tab runs them as its own.
+    await page.waitForSelector("#embed-models label.model");
+    await page.click("#embed-run");
+    await page.locator("#embed-results .card table.sim").first().waitFor();
+    assert.equal(await page.locator("#embed-results .card table.sim").first().locator("tr").count(), 3, "a header and the two lines typed in the lesson");
+    // A page that names no workbench has no tab to send the reader to.
+    const alone = await open(browser, 1280, 900, errors);
+    await alone.route((u) => u.pathname === LESSON, async (route) => {
+      const answer = await route.fetch();
+      const html = (await answer.text()).replace(/<a class="manual-workbench"[^>]*>[^<]*<\/a>/, "");
+      await route.fulfill({ response: answer, body: html });
+    });
+    await alone.goto(`${BASE}${LESSON}`);
+    await alone.locator("figure.turbo-block[data-turbo-live=on] button.turbo-run").waitFor();
+    assert.equal(await alone.locator("a.manual-workbench").count(), 0);
+    assert.equal(await alone.locator("p.turbo-open").count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("Stop ends a call still open, and the block runs again", async () => {
   const browser = await chromium.launch();
   try {
@@ -350,6 +390,7 @@ test("a lesson opened while the server loads its models waits, and turns on when
     assert.match((await page.locator(".lesson-loading").textContent()) ?? "", /^The server is still loading its models\. The Run button will be available/);
     assert.match((await off.locator(".turbo-off").textContent()) ?? "", /^Off: The server is still loading its models\./);
     assert.equal(await off.locator("button.turbo-run").isDisabled(), true);
+    assert.equal(await off.locator("p.turbo-open").count(), 0, "a block that cannot run sends nobody on");
     assert.equal(await page.locator(".lesson-missing").count(), 0, "nothing is called missing while the server loads");
     // It asks again by itself.
     for (let i = 0; asked < 2 && i < 100; i++) await page.waitForTimeout(100);
@@ -363,6 +404,7 @@ test("a lesson opened while the server loads its models waits, and turns on when
     // The block was set up more than once on the way: its program is still there, once.
     assert.equal(await on.locator("details.turbo-call .turbo-rust pre code.language-rust").textContent(), PROGRAM);
     assert.equal(await page.locator(".turbo-rust, details.turbo-example").count(), 1);
+    assert.equal(await on.locator("p.turbo-open a").count(), 1);
     await on.locator("button.turbo-run").click();
     await on.locator("table.turbo-matrix").waitFor();
     // Ready, the page stops asking.
@@ -520,6 +562,34 @@ test("editing text, resetting it or switching models cancels an outdated result"
     }
     await run.click();
     await block.locator("table.turbo-matrix").waitFor();
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a failed save keeps the reader on the lesson with their edits", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await open(browser, 1280, 900, []);
+    await page.goto(`${BASE}${LESSON}`);
+    const block = page.locator("figure.turbo-block[data-turbo-live=on]");
+    const box = block.locator("textarea");
+    const edited = "A new sentence.";
+    await box.fill(edited);
+    await page.evaluate(() => {
+      const key = "turbo-demo.input.embed-texts";
+      localStorage.setItem(key, "Previous document");
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (name, value) {
+        if (name === key) throw new DOMException("Storage full", "QuotaExceededError");
+        write.call(this, name, value);
+      };
+    });
+    await block.locator("p.turbo-open a").click();
+    assert.equal(new URL(page.url()).pathname, LESSON);
+    assert.equal(await box.inputValue(), edited);
+    assert.match(await block.locator("p.turbo-open [role=alert]").innerText(), /paste it into the Embed tab/);
+    assert.equal(await page.evaluate(() => localStorage.getItem("turbo-demo.input.embed-texts")), "Previous document");
   } finally {
     await browser.close();
   }

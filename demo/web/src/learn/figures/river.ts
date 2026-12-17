@@ -3,10 +3,10 @@
 // term's weight in that chunk's stack, so the hand-off from one subject
 // to the next shows as one stream thinning while another swells.
 
-import { el } from "../dom.js";
-import type { Link } from "../viz/link.js";
-import { scale, streams, type Unit } from "../viz/model.js";
-import { figure, n, s } from "../viz/svg.js";
+import { el } from "../../dom.js";
+import type { Link } from "../../viz/link.js";
+import { scale, streams, type Unit } from "../../viz/model.js";
+import { figure, n, s } from "../../viz/svg.js";
 
 const W = 640;
 const H = 210;

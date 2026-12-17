@@ -7,6 +7,7 @@
 import { fromBinary, type Message } from "@bufbuild/protobuf";
 import { ConnectError } from "@connectrpc/connect";
 import { el, elapsed } from "../dom.js";
+import { recall, remember } from "../keep.js";
 import { cancelled, codeName, explain } from "../errors.js";
 import { callPanel } from "./call.js";
 import { commandOf, linesOf, path, settingsOf, type Context, type Recipe, type Settings } from "./contract.js";
@@ -234,7 +235,32 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
   });
 
   const off = why.length ? el("p", { class: "turbo-off", text: `Off: ${why[0]}` }) : null;
-  const live = el("div", { class: "turbo-live" }, boxes, el("div", { class: "turbo-controls" }, picks, run, stop, status), off, answer, call);
+  // The same texts in the full tab: its fields are filled as a reload
+  // fills them, from what the block holds when the link is followed.
+  let onward: HTMLElement | null = null;
+  // A page with no workbench beside it, such as an exported one, has no tab to open.
+  const home = document.querySelector("a.manual-workbench")?.getAttribute("href");
+  const to = why.length || !home ? undefined : recipe.tab?.(settings(), context(never));
+  if (to) {
+    const link = el("a", { href: `${home}#${to.tab}`, title: `Opens the workbench's ${to.label} tab with what this block holds, in place of what the tab held.`, text: `Open in the ${to.label} tab` });
+    const warning = el("span", { role: "alert" });
+    link.addEventListener("click", (event) => {
+      warning.textContent = "";
+      for (const [id, value] of Object.entries(recipe.tab?.(settings(), context(never)).fields ?? {})) {
+        remember(id, value);
+        // Storage can be blocked or full. Only leave if the tab can read
+        // the current text back, or it could open a previous document.
+        if (recall(id) !== value) {
+          event.preventDefault();
+          warning.className = "turbo-error";
+          warning.textContent = ` Your browser couldn't save this text. Copy it and paste it into the ${to.label} tab.`;
+          return;
+        }
+      }
+    });
+    onward = el("p", { class: "turbo-open" }, link, warning);
+  }
+  const live = el("div", { class: "turbo-live" }, boxes, el("div", { class: "turbo-controls" }, picks, run, stop, status), off, answer, call, onward);
   block.querySelector(".turbo-live")?.remove();
   // The lesson's own words for the block stay above it while it is off;
   // a block that runs shows them in its boxes instead.

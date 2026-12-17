@@ -569,6 +569,10 @@ same access checks.
 Under **The same call in Rust**, you can read the example program and
 copy a command that uses your current text and model selection.
 
+Choose **Open in the Embed tab** to compare models with the same
+sentences. This replaces the text in that tab. Select the models you
+want to compare and click **Embed**.
+
 ### If you can't run an example
 
 - If the workbench requires a token, enter it in **Bearer token** at
@@ -581,6 +585,12 @@ copy a command that uses your current text and model selection.
 - To check which devices the server detected, expand the hardware
   summary. It also lists backends that found no devices, failed to
   start or weren't included in this build.
+
+### Reuse a chart in a lesson
+
+The lesson and workbench charts share the code in
+`demo/web/src/learn/figures/`. See [Writing lessons](manual.md) for
+the available charts and how to add one to an example.
 
 ## What the page shows
 
@@ -1174,7 +1184,8 @@ whose model is not loaded among them, a step the server runs with no
 model is not held back, and the button is off with the first reason. A
 lesson opened while the server loads waits and turns on by itself; that
 test holds back the server's ready answer, the one answer the run
-replaces. A workbench with a token says so
+replaces. "Open in the Embed tab" takes the texts typed in the lesson
+to the tab, which runs them. A workbench with a token says so
 on a lesson opened by its address, the token entered in the workbench
 goes with the reader, a failed call shows its gRPC status, and a
 lesson loaded with the server gone says that.
