@@ -91,6 +91,11 @@ fn the_cosine_embed_prints_does_not_grow_with_the_vectors() {
     near(embed::cosine(&[0.0, 0.0], &[2.0, 2.0]), 0.0);
     near(embed::cosine(&[2.0, 2.0], &[0.0, 0.0]), 0.0);
     near(embed::cosine(&[0.0, 0.0], &[0.0, 0.0]), 0.0);
+    // A vector that holds no number gives no number, as on the page,
+    // unless the other vector is zeros: then it is 0 there too.
+    near(embed::cosine(&[f32::NAN, 0.0], &[0.0, 0.0]), 0.0);
+    near(embed::cosine(&[0.0, 0.0], &[f32::NAN, 0.0]), 0.0);
+    assert!(embed::cosine(&[f32::NAN, 0.0], &[1.0, 0.0]).is_nan());
 }
 
 /// The program reads four-byte floats. An answer in another datatype
