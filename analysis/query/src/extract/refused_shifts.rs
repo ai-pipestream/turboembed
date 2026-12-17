@@ -11,8 +11,9 @@
 //! comparison can read as a duration. So when no filter covers the phrase
 //! from the comparison or the length to the day, the whole phrase is
 //! refused: its filters are dropped and it stays free text. Only a whole
-//! day with no time is moved: a length before the end of a day or before
-//! a day moved by its own length reads apart from it. A length whose unit
+//! day with no time is moved: a length before the end of a day reads
+//! apart from it, while a day moved by its own length merges with the
+//! move (`3 days after 2 days ago` is one Range). A length whose unit
 //! one language shares with another (`week` is English and Dutch) can
 //! read alone when no filter reads the day it moves at all: `1,5 week na
 //! vandaag`. It is refused the same way.
@@ -118,9 +119,8 @@ fn is_clock_unit(lower: &str) -> bool {
     )
 }
 
-/// The last word of a length the grammar moves a day by on its own. A
-/// clock length after a day reads as two mentions (`36 hours after
-/// today`), so it is not one.
+/// The last word of a day-or-longer length in English, Spanish or
+/// Dutch. A clock unit is not one: it never reads as a date.
 #[rustfmt::skip]
 fn is_day_unit(lower: &str) -> bool {
     matches!(
