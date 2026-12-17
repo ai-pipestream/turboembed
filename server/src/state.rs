@@ -219,9 +219,10 @@ pub(crate) struct State {
     /// Reads the `--config` file again (SIGHUP, ReloadConfig); None
     /// without one.
     pub(crate) reloader: Option<crate::reload::Reloader>,
-    /// Optional catalog, startup user, and `--accept-terms` for licence-gated
-    /// startup bundles and packages.
+    /// Optional catalog, zoo home, startup user, and `--accept-terms` for
+    /// the licence check of every load (catalog/gate.rs).
     pub(crate) catalog: Option<crate::catalog::Catalog>,
+    pub(crate) zoo_home: Option<std::path::PathBuf>,
     pub(crate) catalog_user: Option<String>,
     pub(crate) accept_terms: bool,
     /// Optional OTLP trace exporter (`None` when tracing is off).
@@ -291,6 +292,7 @@ impl State {
             started: AtomicBool::new(false),
             reloader: None,
             catalog: None,
+            zoo_home: None,
             catalog_user: None,
             accept_terms: false,
             tracer: None,
@@ -310,16 +312,19 @@ impl State {
         self
     }
 
-    /// This state checking startup and package licences against `catalog` and
-    /// `catalog_user`, recording missing startup acceptances when `accept_terms`
-    /// is set.
+    /// This state checking each load's licences against the acceptances of
+    /// `catalog`, else of the zoo home `zoo_home`, for `catalog_user` at
+    /// start, recording or admitting missing startup terms when
+    /// `accept_terms` is set.
     pub(crate) fn with_catalog(
         mut self,
         catalog: Option<crate::catalog::Catalog>,
+        zoo_home: Option<std::path::PathBuf>,
         catalog_user: Option<String>,
         accept_terms: bool,
     ) -> Self {
         self.catalog = catalog;
+        self.zoo_home = zoo_home;
         self.catalog_user = catalog_user;
         self.accept_terms = accept_terms;
         self
@@ -328,7 +333,8 @@ impl State {
     /// The user whose acceptances govern a startup load
     /// (`m.load_user.is_none()`): the server's start user, which the binary
     /// sets to `--catalog-user`, else `$USER`, as the by-id resolution
-    /// reads it (`catalog::by_id`). None when it has no catalog.
+    /// reads it (`catalog::by_id`). None when it has neither a catalog nor
+    /// a zoo home.
     pub(crate) fn startup_catalog_user(&self) -> Option<&str> {
         self.catalog_user.as_deref()
     }

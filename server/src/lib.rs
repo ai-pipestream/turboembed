@@ -88,7 +88,6 @@ pub use crate::tls::TlsConfig;
 pub mod proto;
 
 use std::net::SocketAddr;
-#[cfg(feature = "full")]
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -163,13 +162,21 @@ pub struct Serve {
     /// Installs every permissive artifact in the background at start,
     /// which needs a catalog (docs/grpc-catalog.md, Prefetch).
     pub prefetch: bool,
-    /// The start user whose recorded catalog licence acceptances govern
-    /// startup models: the binary gives `--catalog-user USER`, else `$USER`
-    /// when a catalog is configured, as the by-id resolution reads it.
+    /// The start user whose recorded licence acceptances govern the
+    /// models the server loads itself: the binary gives `--catalog-user
+    /// USER`, else `$USER` when a catalog or a zoo home is configured, as
+    /// the by-id resolution reads it.
     pub catalog_user: Option<String>,
     /// Startup `--accept-terms`: records missing acceptable licences for
-    /// `--catalog-user`, else `$USER`, in the catalog's acceptance file.
+    /// `--catalog-user`, else `$USER`, in the acceptance file, and admits
+    /// terms it cannot hold for this start only (docs/kserve.md, Licences
+    /// at load).
     pub accept_terms: bool,
+    /// Without a catalog, the zoo home whose `acceptances.json` the
+    /// licence check of a load reads and `--accept-terms` records into, as
+    /// `--model id=` does: the binary gives `$TURBO_ZOO_HOME`, else the
+    /// default home (docs/zoo.md). None reads no acceptance file.
+    pub zoo_home: Option<PathBuf>,
     #[cfg(feature = "full")]
     pub vocabulary: Option<PathBuf>,
     pub catalog: Option<catalog::Catalog>,
@@ -259,7 +266,7 @@ impl Server {
         if serve.prefetch && serve.catalog.is_none() {
             return Err("prefetch needs a model catalog".into());
         }
-        if serve.catalog_user.is_some() && serve.catalog.is_none() {
+        if serve.catalog_user.is_some() && serve.catalog.is_none() && serve.zoo_home.is_none() {
             return Err("catalog user needs a model catalog".into());
         }
         if let Some(u) = &serve.catalog_user {
@@ -306,7 +313,7 @@ impl Server {
         let (tracer, tracer_handle) = otel::Tracer::start_configured(serve.otlp.clone())?;
         let state = State::new(names, models)
             .with_batching(serve.batching.clone())
-            .with_catalog(serve.catalog.clone(), serve.catalog_user.clone(), serve.accept_terms)
+            .with_catalog(serve.catalog.clone(), serve.zoo_home.clone(), serve.catalog_user.clone(), serve.accept_terms)
             .with_reload(serve.reload.clone(), serve.catalog.clone())
             .with_methods(capabilities::methods(sink_served))
             .with_tracer(tracer);

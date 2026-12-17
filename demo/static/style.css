@@ -154,6 +154,8 @@ button.danger { background: var(--error); color: var(--accent-text); border-colo
 .banner[hidden] { display: none; }
 .banner .why { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .note { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+.terms { margin: 8px 0 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
+.terms ul { margin: 6px 0; padding-left: 18px; }
 .error { color: var(--error); white-space: pre-wrap; margin: 8px 0 0; }
 .tag {
   display: inline-block;
