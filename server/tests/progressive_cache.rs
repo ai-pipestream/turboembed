@@ -173,7 +173,7 @@ fn standalone_full_graph(dir: &Path, max_batch: u32, max_seq: u32) -> Vec<u8> {
     );
     let max = va.width();
     let target = (max / 2).max(1);
-    let budget = Budget { max, target, size_weight: target.saturating_mul(2), overhead: va.overhead() };
+    let budget = Budget { max, target, size_weight: 1000, overhead: va.overhead() };
     let sa = SparseAnnotator::open(dir, &SparseOptions { encoder: eo.clone(), ..SparseOptions::default() }).unwrap();
     let head_steps = [HeadStep::Pos, HeadStep::Entities, HeadStep::Dependencies, HeadStep::Lemmas];
     let group = HeadGroup::open(dir, &head_steps, &eo).unwrap();

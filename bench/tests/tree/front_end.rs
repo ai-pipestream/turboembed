@@ -1,9 +1,10 @@
 //! The RPC-path part of the no-JSON-front-end rule (AGENTS.md,
 //! docs/demo.md), checked where it can be exact. JSON elsewhere, such as
 //! a form at the edge, is not this test's concern. On the RPC path: the
-//! demo does not depend on serde or serde_json, the server does not
-//! outside its tests, no build script that compiles the protos adds serde
-//! to the generated types, and the demo routes nothing under `/api/`.
+//! demo and the workbench crate it runs (`turbo-web`) do not depend on
+//! serde or serde_json, the server does not outside its tests, no build
+//! script that compiles the protos adds serde to the generated types, and
+//! neither the demo nor the workbench routes anything under `/api/`.
 //! In the page (demo/web, issue #1361): the hand-written TypeScript
 //! names no JSON transport, the Connect transport is binary and POST
 //! only, and sample GETs read static assets.
@@ -12,7 +13,11 @@ use std::path::Path;
 
 /// The packages whose JSON dependencies are checked, and whether their
 /// dev-dependencies count: the server's tests read JSON manifests.
-const PACKAGES: [(&str, bool); 2] = [("turbo-kserve-demo", true), ("turbo-kserve", false)];
+const PACKAGES: [(&str, bool); 3] = [("turbo-kserve-demo", true), ("turbo-web", true), ("turbo-kserve", false)];
+
+/// Where the page's routes are written: the bridge, and the binary in
+/// front of it.
+const ROUTE_SOURCES: [&str; 2] = ["demo/src", "turbo-web/src"];
 
 fn json_dependencies(root: &Path, found: &mut Vec<String>) {
     let out = std::process::Command::new(env!("CARGO"))
@@ -81,7 +86,9 @@ pub fn violations(root: &Path) -> Vec<String> {
         }
     }
     let mut sources = Vec::new();
-    rust_files(&root.join("demo/src"), &mut sources);
+    for dir in ROUTE_SOURCES {
+        rust_files(&root.join(dir), &mut sources);
+    }
     for f in sources {
         let text = std::fs::read_to_string(&f).unwrap();
         if code_lines(&text).any(|l| l.contains("\"/api/")) {
@@ -243,6 +250,15 @@ fn each_front_end_check_fails_on_a_planted_violation() {
     clean_demo();
     write("demo/src/routes/mod.rs", "fn r() -> &'static str {\n    \"/api/infer\"\n}\n");
     assert_eq!(violations(&dir), ["demo/src/routes/mod.rs: an \"/api/\" route"]);
+    // The workbench crate is held to the same two checks.
+    std::fs::remove_file(dir.join("demo/src/routes/mod.rs")).unwrap();
+    write("turbo-web/src/routes.rs", "fn r() -> &'static str {\n    \"/api/infer\"\n}\n");
+    assert_eq!(violations(&dir), ["turbo-web/src/routes.rs: an \"/api/\" route"]);
+    std::fs::remove_file(dir.join("turbo-web/src/routes.rs")).unwrap();
+    write("Cargo.toml", "[workspace]\nmembers=[\"demo\",\"server\",\"turbo-web\"]\nresolver=\"2\"\n");
+    write("turbo-web/src/lib.rs", "");
+    write("turbo-web/Cargo.toml", "[package]\nname=\"turbo-web\"\nversion=\"0.1.0\"\n[dependencies]\nserde=\"1\"\n");
+    assert_eq!(violations(&dir), ["turbo-web depends on serde"]);
 }
 
 /// The page's checks, each shown failing on planted sources.

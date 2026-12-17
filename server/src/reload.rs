@@ -8,10 +8,6 @@
 //! reload would serve, and then the list changes in one write
 //! (`state/swap.rs`). Any refusal or failed load changes nothing.
 
-// The light build reaches only part of this module: the refusal half the
-// analysis call's full-only reload path reads stays unseen there.
-#![cfg_attr(not(feature = "full"), allow(dead_code))]
-
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
 
@@ -31,6 +27,9 @@ pub(crate) struct Reloader {
     /// Where a model named by id is fetched from (catalog-http only).
     #[cfg_attr(not(feature = "catalog-http"), allow(dead_code))]
     catalog: Option<Catalog>,
+    /// Startup user from `--catalog-user` for models named by id (catalog-http only).
+    #[cfg_attr(not(feature = "catalog-http"), allow(dead_code))]
+    catalog_user: Option<String>,
     /// Held through each reload, so one runs at a time.
     applied: Mutex<Vec<Entry>>,
 }
@@ -139,7 +138,12 @@ fn refused(code: i32, message: impl Into<String>) -> Refusal {
 impl Reloader {
     /// The reloader of `source`, whose models `listing` serves as the start
     /// gave them.
-    pub(crate) fn new(source: Reload, catalog: Option<Catalog>, listing: &[Arc<Served>]) -> Reloader {
+    pub(crate) fn new(
+        source: Reload,
+        catalog: Option<Catalog>,
+        catalog_user: Option<String>,
+        listing: &[Arc<Served>],
+    ) -> Reloader {
         // The start joined these already, so they join again.
         let all = source.batching(&source.start.batching).unwrap_or_default();
         let applied = source
@@ -152,7 +156,7 @@ impl Reloader {
                 Some(Entry { settings: Settings::of(config, &source.start.by_id, &all), name, served })
             })
             .collect();
-        Reloader { source, catalog, applied: Mutex::new(applied) }
+        Reloader { source, catalog, catalog_user, applied: Mutex::new(applied) }
     }
 
     /// Reads the file again and serves what it lists, or changes nothing
@@ -251,12 +255,20 @@ impl Reloader {
 
     /// Fills in the bundle of a model the file names by id, as the start
     /// does (catalog::by_id): from the cache, else fetched and sealed.
+    /// `--accept-terms` covers the start only, so a reload resolves as if
+    /// it were off, as its load gate (State::startup_accept_terms) does.
     #[cfg(feature = "catalog-http")]
     fn resolve(&self, config: &mut ModelConfig, name: &str, id: &str) -> Result<(), Refusal> {
         let by_id = [ModelById { name: name.to_owned(), id: id.to_owned() }];
         let models = std::slice::from_mut(config);
-        crate::catalog::by_id::resolve_at_start(self.catalog.clone(), models, &by_id, self.source.accept_terms)
-            .map_err(|m| refused(TURBO_E_INVALID_STATE, m))
+        crate::catalog::by_id::resolve_at_start(
+            self.catalog.clone(),
+            models,
+            &by_id,
+            self.catalog_user.as_deref(),
+            false,
+        )
+        .map_err(|m| refused(TURBO_E_INVALID_STATE, m))
     }
 
     #[cfg(not(feature = "catalog-http"))]
@@ -272,7 +284,8 @@ impl State {
     /// This state reading `reload`'s file again on a reload, the models
     /// it lists now being the ones the start gave.
     pub(crate) fn with_reload(mut self, reload: Option<Reload>, catalog: Option<Catalog>) -> Self {
-        self.reloader = reload.map(|r| Reloader::new(r, catalog, &self.listing()));
+        let catalog_user = self.catalog_user.clone();
+        self.reloader = reload.map(|r| Reloader::new(r, catalog, catalog_user, &self.listing()));
         self
     }
 }

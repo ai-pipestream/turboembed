@@ -66,6 +66,7 @@ pub(crate) const HOLIDAYS: &[Holiday] = &[
     Holiday::Nth { month: 6, weekday: 7, n: 3, days: 0 },
     Holiday::Fixed { month: 12, day: 31 },
     Holiday::Fixed { month: 11, day: 11 },
+    Holiday::Nth { month: 11, weekday: 4, n: 4, days: 4 },
 ];
 
 // Indexes into `HOLIDAYS` for the names the rules spell out.
@@ -88,6 +89,7 @@ pub(crate) const MOTHERS: i64 = 17;
 pub(crate) const FATHERS: i64 = 18;
 pub(crate) const NEW_YEARS_EVE: i64 = 19;
 pub(crate) const VETERANS: i64 = 20;
+pub(crate) const CYBER_MONDAY: i64 = 21;
 
 /// A set word's value: a unit index and an amount in thousandths, as
 /// `amount << 8 | unit`.
@@ -150,6 +152,8 @@ pub const ENTRIES: &[Entry] = &[
     e("yrs", UNIT, unit(YEAR, 1), PLURAL),
     e("decade", UNIT, unit(YEAR, 10), 0),
     e("decades", UNIT, unit(YEAR, 10), PLURAL),
+    e("century", UNIT, unit(YEAR, 100), 0),
+    e("centuries", UNIT, unit(YEAR, 100), PLURAL),
     e("month", UNIT, unit(MONTH_U, 1), 0),
     e("months", UNIT, unit(MONTH_U, 1), PLURAL),
     e("quarter", UNIT, unit(MONTH_U, 3), 0),

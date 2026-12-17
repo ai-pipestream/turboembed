@@ -264,7 +264,18 @@ where they choose a reading:
   is preferred. A weekday or a day of an unnamed year reads before and
   after the reference; the later reading is preferred. A decade without
   its century (`the eighties`) prefers the last one that starts by the
-  reference.
+  reference. In a range, a start named that way reads the same, and an
+  end named that way takes its first reading that holds the start or starts
+  after it: with a July 14, 2026 reference, `desde los años 80 hasta los
+  años 90` is 1980 to 2000, `van de jaren 80 tot de jaren 20` is 1980 to
+  2030, `from 1985 to 90s` is 1985 to 2000, and `from 1995 to 90s` is 1995 to
+  2000. The end decade is
+  included whole, as an end year is. An English decade bound may take
+  its article (`from the 80s to the 90s`, `between the 1980s and the
+  1990s`). A Spanish bare `los <round ten>`
+  that ends the text names the decade, and so does one that opens a
+  range to a decade (`desde los 80 hasta los 90`); before anything else
+  it may be a count (`de los 20 a los 30 años`).
 - A range between two month-and-day dates without years prefers a reading
   that starts in the reference year, if one exists. Otherwise it prefers
   the future reading. With a July 14, 2026 reference, `July 1 to July 10`
@@ -403,6 +414,18 @@ where they choose a reading:
   Spanish `menos` in a negated clock length: `no<U+2060>less than 3
   hours after today` and `no menos-de 3 horas después de hoy` include
   03:00 and later times when today is July 14.
+- In Spanish, `desde` after `más de` or `menos de` and a duration
+  moves the date forward like `a partir de` and `después de`. When today
+  is July 14, `más de 3 días desde hoy` includes July 18 and later,
+  `menos de 3 días desde hoy` covers July 15 and 16, and `no menos de
+  3 días desde hoy` includes July 17 and later. Clock windows start at
+  midnight, so `menos de 3 horas desde hoy` runs from 00:00 to 03:00.
+  Without a comparison, `3 días desde hoy` stays a duration and a bound.
+  When `desde` opens a range in the same paragraph (`desde el lunes hasta
+  el viernes`, or with `a`, `al`, `-`, `~`), the range wins and the
+  duration stays separate. Non-range phrases after the date (`más de 3
+  días desde hoy a la venta`, `al cliente`, `hasta aquí`, `- urgente`)
+  still bind as one move.
 - In Spanish, `más de N <unidad> después de <punto>` and `antes de
   <punto>` are one bound on the day the move lands on, as English `more
   than 3 days after christmas` is: `más de 3 días después de hoy` is
@@ -453,14 +476,32 @@ where they choose a reading:
   it does next to `36 hours`.
 - A mixed number or written fraction (`1 1/2 months`, `1/2 day`,
   `1½ months`, `1 and a half months`, `1 y medio meses`) follows the
-  same rules as a decimal length. The query keeps a leading fraction
-  with its unit, so `½ hours ago` reads as `0.5 hours ago`. When the
-  grammar cannot move the day or the reference time by that amount,
-  the phrase stays free text. For example, `½ months from now` sets
+  same rules as a decimal length. A half can also follow the unit, as
+  in `a month and a half`, `un mes y medio` or `una semana y media`.
+  A time or quantity ending before the half, such as `in 1 month`
+  in `in 1 month and a half`, cannot stand on its own. The full
+  phrase `a second and a half` gives a duration of 1.5 seconds, and
+  `a fortnight and a half` is three weeks.
+  The query keeps a leading fraction with its unit, so `½ hours ago`
+  reads as `0.5 hours ago`. When the grammar cannot move the day or
+  the reference time by that amount, the phrase stays free text.
+  For example, `½ months from now` sets
   no lower limit. The query also drops a time or quantity read from
   part of the amount, such as `2 months ago` in `1 1/2 months ago` or
   `3 hours` in `1 1/3 hours ago`. Neither a zero denominator (`1 1/0`)
   nor an improper fraction after a whole number (`1 3/2`) gives a length.
+  A half written before its unit (`half a month`, `a half month`, `medio
+  año`, `media semana`, `een halve maand`) is read the same way: `half a
+  month ago` and `medio año después de hoy` stay free text, as `0.5
+  months ago` and `0,5 años después de hoy` do. Spanish `medio` is an
+  amount, as `media` is, so `medio día` is half a day where a rule takes
+  a length (`hace medio día`, `en medio día`, `menos de medio día`,
+  `medio día después de hoy`). Alone or after `a` it is noon: at the same
+  span the one noon rule wins over the length's amount and unit rules.
+  A sum is refused as a whole when one part is a half and another opens
+  with a half or a written count: `half a day and a half week ago` and
+  `two months and half a day ago` stay free text, as `0.5 days and 0.5
+  weeks ago` and `2 months and 0.5 days ago` do.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
@@ -531,9 +572,8 @@ where they choose a reading:
   whole period: the bound moves to the period's end, and the half-open
   filter ends at the start of the following period. This holds for every
   period unit the grammar reads from the reference (day, week, weekend,
-  fortnight, month, quarter, year and decade; a relative century such as
-  `this century` is not read yet) and for `to`, `until`, `through` and
-  `between ... and`
+  fortnight, month, quarter, year, decade and century) and for `to`,
+  `until`, `through` and `between ... and`
   in English, Spanish and Dutch. With Tuesday 2026-07-14 as the reference
   and ISO weeks from Monday, `from last week to next week` runs from
   2026-07-06 up to 2026-07-27 (Monday 07-06 through Sunday 07-26),
@@ -552,14 +592,28 @@ where they choose a reading:
   period's start (`from next week` and `since next week` start on 07-20),
   `before next week`, `antes de la próxima semana` and `voor volgende
   week` stay strictly before 07-20, and `next week` on its own is 07-20
-  up to 07-27. A named date or a clock after `until` (`until july 20`,
-  `until tomorrow 3pm`) and an explicit edge (`until the start of next
-  week`) keep their bound at the start. Document annotation keeps the
+  up to 07-27. A clock after `until` (`until tomorrow 3pm`) and an
+  explicit edge (`until the start of next week`) keep their bound at the
+  start. Document annotation keeps the
   Recognizers-Text reading, where `until next week` is before the week
   starts; the query grammars (`TimeAnnotator::english_for_queries`,
   `spanish_for_queries` and `dutch_for_queries`) apply this rule. Search
   engines round date math the same way: an upper bound up to the end of
   its unit and a lower bound down to its start.
+- In a query, `until`, `till`, `hasta` and `tot` take in a named day,
+  month or year too, so `until X` and `to X` agree. With Tuesday
+  2026-07-14 as the reference, `until july 20`, `hasta el 20 de julio`
+  and `tot 20 juli` end before 07-21, `until friday` before Saturday
+  07-18, `until july` and `tot juli` before 08-01, and `until 2027`
+  before 2028-01-01. `by` takes in a day, named or relative (`by friday`
+  before 07-18, `by july 20` before 07-21, `by tomorrow` before 07-16),
+  but stays a deadline before a longer relative period (`by next week`
+  before 07-20) and before a named month or year (`by july` before
+  07-01). A day moved by whole days or longer is a day too: `until 2 days
+  from now` and `by the day after friday` end before 07-17 and 07-19, as
+  `<= 2 days from now` does. A move with a clock part (`until 3 hours
+  from now`) stays before its point.
+  `before`, `antes de` and `voor` stay strictly before the day they name.
 - A day said after `end of the day` or `eod` is the day that ends: `end
   of the day tomorrow`, `eod on monday` and `the end of the day july 20`
   each give that day's last second, as `end of tomorrow` does. A week or
@@ -664,6 +718,18 @@ where they choose a reading:
   belongs to `no less than 1 week and 0 hours ago` instead. A strict
   upper bound of zero leaves no possible time. The query keeps
   `less than 0 hours ago` in free text without a date or quantity filter.
+- A comparison head before `<length> starting|beginning <point>` binds
+  the span the way it binds before `<length> after <point>`: with July
+  14 as the reference date, `less than 3 days starting tomorrow` is the
+  span itself, July 15 through July 17, and `more than` and `at least`
+  there are on or after July 18, the end of the span. The same head
+  before a span from a week or a month starts there too: `at least 2
+  weeks starting next month` is August 15 on. A month day without a year
+  opens its span in the reference's year, so `at least 2 weeks starting
+  May 20th` is June 3 of this year on. A whole count of working days
+  ends its span by counting the start day, which no shift of the start
+  states, so a lower head leaves that span alone: `more than 3 business
+  days starting tomorrow` keeps the bare span with the head in free text.
 - `weekly on Friday` and `each week on Friday` name the same recurring
   weekday as `every Friday`. A part of day belongs to its weekday, so
   `weekly on Monday morning` gives one set (`XXXX-WXX-1TMO`). Weekdays
@@ -681,6 +747,15 @@ where they choose a reading:
 - `from` moves a holiday forward as `after` does, and Spanish `a partir
   de` as `después de` does: `3 days from christmas` and `3 días a partir
   de navidad` are December 28.
+- A holiday weekend (`labor day weekend`, `the weekend of labor day`,
+  `fin de semana de navidad`, `het weekend van pasen`) resolves to the
+  weekend joined to that holiday (Saturday through a Monday holiday, or
+  the Saturday and Sunday of the holiday's week widened to include it),
+  never the reference date's own weekend. A Dutch compound such as
+  `paasweekend` is not read. In a query with the English or Spanish
+  profile, a weekend named with `day` or `día` that the grammar does
+  not know as a holiday (`presidents day weekend`, `fin de semana del
+  día de la madre`) leaves no weekend filter.
 - `every other Friday` and `every second Thursday` are sets with the
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
@@ -1065,7 +1140,10 @@ and `entre las 9 horas y las 14 horas` each give one five-hour range.
 el viernes` runs from today to the end of Friday. When a comparison head
 and a duration come first, the range wins and the duration stays
 separate: `menos de 3 días a partir del lunes hasta el viernes` is
-`menos de 3 días` beside the Monday to Friday range.
+`menos de 3 días` beside the Monday to Friday range, as `al menos 3
+días` and every other cue head are. `Después de` and `antes de` open a
+day range the same way: `después del lunes hasta el viernes` is the
+Monday to Friday range, beside `más de 3 días` when a head comes first.
 In `pasó de las 9 horas a las 14 horas de espera`, the numbers measure
 waiting time and give two durations. A numbered day after `del` can stand
 alone or date a clock. In queries, `a las 6 del quince` names 06:00 on
@@ -1096,6 +1174,31 @@ name times. An explicit clock still names a time when a noun follows
 (`a las 2:00 personas`, `a las 14.45`), and keeps the day and sign before
 it: `lunes > las 15:00 personas` is one bound over Monday, while
 `lunes > las 3 personas` is Monday alone.
+
+`Siglo` and a number name a century: a Roman numeral from `I` to `XXX`
+in one case (`el siglo XXI`, `el siglo xxi`), digits (`el siglo 21`), a
+spelled number (`el siglo veintiuno`) or an ordinal after it (`el siglo
+21º`). An ordinal in digits may come before it (`el 21º siglo`); a
+spelled one may not, since it can end a longer ordinal (`vigésimo
+primer siglo`). `Siglo Xxi`, `siglo XIIII` and `siglo 31` are no century.
+
+A century relative to the reference date (`el siglo pasado`, `este
+siglo`, `el próximo siglo`, English `last century`, Dutch `de vorige
+eeuw`) is a calendar century, the one a number names: with a 2026
+reference, `this century` is 2000-01-01 up to 2100-01-01, as `the 21st
+century` is. `Siglo`, `century` and `eeuw` are units: `a century ago` is
+the day 100 years back, as `a decade ago` is the day 10 years back, and a
+count of them is a window up to the reference as a count of years or
+months is, so `the last 2 centuries` is the 200 years up to the reference
+(only `the last 2 decades` is whole calendar decades). A number after
+`siglo` stays with it: `el próximo siglo XXI`, `el próximo siglo
+veintiuno` and `el próximo siglo vigésimo primero` are the 21st century,
+and `el próximo siglo 31`, `XXXI`, `xxxi` or `cuarenta` reads nothing
+rather than the next century with the number left over. A Roman numeral
+counts as one in either case when the subtractive rule spells it that
+way. `Un` and `una` there are articles, `mi` and `di` are words, and
+`Xxi`, `CIVIL` and `XIIII` are no numerals, so `el próximo siglo una
+nueva era` and `el próximo siglo CIVIL` are the next century.
 
 `El próximo día hábil` and `el siguiente día laborable` name the first
 weekday after the reference date. With a Friday reference they name

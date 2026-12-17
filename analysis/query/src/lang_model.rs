@@ -170,7 +170,7 @@ pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
                 | "cada" | "decada" | "decadas" | "década" | "décadas" | "de\u{0301}cada" | "de\u{0301}cadas" | "decenio" | "decenios"
                 | "desde" | "despues" | "después" | "dia" | "diariamente" | "dias" | "dom" | "domingo" | "domingos" | "día" | "días" | "escolar"
                 | "esta" | "estas" | "este" | "estos"
-                | "finde" | "findes" | "fiscal" | "habil" | "hábil" | "ha\u{0301}bil" | "hasta" | "hora" | "horas" | "hoy" | "hra" | "hras" | "invierno"
+                | "finde" | "findes" | "fiscal" | "habil" | "hábil" | "ha\u{0301}bil" | "halloween" | "hasta" | "hora" | "horas" | "hoy" | "hra" | "hras" | "invierno"
                 | "jue" | "jueves" | "lun" | "lunes" | "madrugada" | "madrugadas" | "martes"
                 | "mañana" | "mañanas" | "medianoche" | "mediodia" | "mediodía" | "mensual" | "mensuales" | "mensualmente" | "mes" | "meses" | "mie" | "mier"
                 | "miercoles" | "minuto" | "minutos" | "miércoles" | "navidad" | "noche" | "nochebuena" | "noches"
@@ -178,7 +178,7 @@ pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
                 | "primavera" | "proxima" | "proximas" | "proximo" | "proximos" | "próxima" | "próximas" | "próximo" | "próximos"
                 | "quincena" | "quincenal" | "quincenales" | "quincenalmente" | "quincenas" | "sab" | "sabado" | "sabados" | "seg"
                 | "segundo" | "segundos" | "segs" | "semana" | "semanal" | "semanales" | "semanalmente" | "semanas" | "semestral"
-                | "semestrales" | "semestralmente" | "semestre" | "semestres"
+                | "semestrales" | "semestralmente" | "semestre" | "semestres" | "siglo" | "siglos"
                 | "siguiente" | "siguientes" | "sábado" | "sábados" | "tarde" | "tardes" | "trimestral" | "trimestrales" | "trimestralmente"
                 | "trimestre" | "trimestres" | "ultima" | "ultimas" | "ultimo" | "ultimos" | "verano" | "vie" | "viernes" | "última"
                 | "últimas" | "último" | "últimos"
@@ -321,51 +321,19 @@ pub(crate) fn is_es_determiner(lower: &str) -> bool {
     )
 }
 
-/// Whether `qualifier` is the business-day adjective of `day`.
-///
-/// Singular stays with singular (`día hábil`, `día laborable`, `día
-/// laboral`) and plural with plural. A written count may be glued to the
-/// day (`2días hábiles`). Combining accents are the same words as the
-/// precomposed and plain spellings.
-pub(crate) fn is_es_business_day_qualifier(day: &str, qualifier: &str) -> bool {
-    match (es_day_token(day), es_business_qualifier(qualifier)) {
-        (Some(day_plural), Some(qualifier_plural)) => day_plural == qualifier_plural,
-        _ => false,
-    }
-}
-
-/// `Some(plural)` when `token` is `día` or `días`, or that word with a
-/// leading digit run glued on (`2días`).
-fn es_day_token(token: &str) -> Option<bool> {
-    let rest = token.trim_start_matches(|c: char| c.is_ascii_digit());
-    if rest.is_empty() {
-        return None;
-    }
-    with_lowercase(rest, |rest| match rest {
-        "dia" | "día" | "di\u{0301}a" => Some(false),
-        "dias" | "días" | "di\u{0301}as" => Some(true),
-        _ => None,
-    })
-}
-
-/// `Some(plural)` when `token` is a Spanish business-day adjective.
-fn es_business_qualifier(token: &str) -> Option<bool> {
-    with_lowercase(token, |token| match token {
-        "habil" | "hábil" | "ha\u{0301}bil" | "laborable" | "laboral" => Some(false),
-        "habiles" | "hábiles" | "ha\u{0301}biles" | "laborables" | "laborales" => Some(true),
-        _ => None,
-    })
-}
+mod business_day;
+pub(crate) use business_day::is_es_business_day_qualifier;
 
 /// Whether a token may sit in a time window around a trigger. `no` and
 /// `not` never do: the grammar reads `no later than 3pm` as `before`, so
 /// it gets `later than 3pm` and the filter flips the negated bound itself.
 #[rustfmt::skip]
 pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
+    let Some(tok) = text.get(s..e) else { return false };
+    if turbo_grammar::lang::half_starts_count(tok, &text[e..]) { return false; }
     if trig {
         return true;
     }
-    let Some(tok) = text.get(s..e) else { return false };
     let has_digit = tok.bytes().any(|b| b.is_ascii_digit());
     let is_currency_num = has_digit && text.as_bytes().get(s.wrapping_sub(1)) == Some(&b'$');
     if (has_digit && !is_currency_num)
@@ -394,7 +362,7 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "business" | "by" | "circa" | "comenzando" | "como" | "con" | "cuarto" | "de" | "del" | "dentro"
                 | "desde" | "during" | "each" | "earlier" | "early" | "el" | "empezando" | "en" | "end" | "entre" | "esta"
                 | "este" | "for" | "from" | "greater" | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las"
-                | "late" | "later" | "less" | "los" | "media" | "menos" | "mid" | "middle" | "more"
+                | "late" | "later" | "less" | "los" | "media" | "medio" | "menos" | "mid" | "middle" | "more"
                 | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "prior" | "pronto" | "que" | "since"
                 | "start" | "starting" | "tan" | "temprano" | "than" | "the" | "through" | "thru" | "till" | "to" | "un" | "una"
                 | "unas" | "unos"
@@ -409,6 +377,15 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "until" | "viene" | "within" | "working" | "y"
                 | "primer" | "primera" | "primero" | "tercer" | "tercera" | "tercero"
         ) || crate::move_head::is_mas(lower) || is_grammar_trigger(lower)
+            // `date` only as the end of `to date`: `current date format`
+            // and `due date` stay search words.
+            || (lower == "date"
+                && text
+                    .get(..s)
+                    .unwrap_or_default()
+                    .split_whitespace()
+                    .next_back()
+                    .is_some_and(|w| w.eq_ignore_ascii_case("to")))
             || glued_bound_suffix(lower)
             || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))
             || (is_es_number_word(lower) && !spelled_clock_hour(text, s, e))
