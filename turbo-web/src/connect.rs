@@ -267,9 +267,12 @@ fn stream_reply(body: Body) -> Response {
 fn stream(messages: Streaming<Bytes>, budget: Budget, stopping: watch::Receiver<bool>) -> Response {
     let frames = futures_util::stream::unfold(Some((messages, stopping)), move |state| async move {
         let (mut messages, mut stopping) = state?;
+        // The stop is checked first: when both are ready, the stream ends
+        // with the listener's message, not with whatever the server sent.
         let next = tokio::select! {
-            m = budget.wait(messages.message()) => m.and_then(|r| r),
+            biased;
             () = async { drop(stopping.wait_for(|s| *s).await) } => Err(Status::unavailable(STOPPING)),
+            m = budget.wait(messages.message()) => m.and_then(|r| r),
         };
         let frame = match next {
             Ok(Some(m)) => return Some((Ok::<Bytes, Infallible>(envelope(0, &m)), Some((messages, stopping)))),
