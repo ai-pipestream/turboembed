@@ -13,13 +13,13 @@
 //! clock with no day (`more than 30 minutes starting 5pm`) has no end
 //! that resolves, so a lower head declines it too. A month day without
 //! a year opens its span in the reference's year, so the end pins it
-//! there, as the span does. A clock length from a whole day runs from
-//! that day's 00:00, as a move in hours from a day does (#3955), so a
-//! lower head is on or after that 00:00 moved by the length: `more than
-//! 3 hours starting tomorrow` is on or after 03:00 tomorrow. An upper
-//! head before such a length (`less than 3 hours starting tomorrow`)
-//! compares the length, as it does before the bare span, and binds no
-//! span.
+//! there, as the span does. A clock length from a whole day or period
+//! runs from the 00:00 its span opens on, as a move in hours from a day
+//! does (#3955), so a lower head is on or after that 00:00 moved by the
+//! length: `more than 3 hours starting tomorrow` is on or after 03:00
+//! tomorrow. An upper head before such a length (`less than 3 hours
+//! starting tomorrow`) compares the length, as it does before the bare
+//! span, and binds no span.
 
 use turbo_analysis_layers::{Modifier, Relation};
 
@@ -73,8 +73,9 @@ fn lower_value(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// Whether the plain length `v[0]` runs from the 00:00 of the plain day
-/// `v[last]` rather than from the point: a clock length from a whole
-/// day. An upper head compares such a length and declines the span.
+/// or period `v[last]` rather than from the point: a clock length from a
+/// whole day or period. An upper head compares such a length and
+/// declines the span.
 fn clock_length_from_a_day(v: &[Value], c: &Ctx<'_>) -> bool {
     let Some(length) = v.first().and_then(|l| duration_of(c, l)) else { return false };
     let Some(TimeValue::Point { point, .. }) = v.last().and_then(|p| tval(c, p)) else { return false };

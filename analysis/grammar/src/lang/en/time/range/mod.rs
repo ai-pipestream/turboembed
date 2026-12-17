@@ -35,8 +35,8 @@ pub(in crate::lang) use clocks::{
 };
 
 mod for_length;
-use for_length::b_for_clock;
 pub(in crate::lang) use for_length::{b_for, has_no_exact_length, moves_only_a_tail};
+use for_length::{b_for_clock, compares_the_length};
 
 mod modifiers;
 pub(in crate::lang) use modifiers::{
