@@ -37,6 +37,7 @@ CRATES = {
     "analysis/pins": "turbo-pins",
     "analysis/goldens-tool": "turbo-goldens-tool",
     "analysis/hunspell": "turbo-hunspell",
+    "turbo-manual": "turbo-manual",
     "analysis/phrase-chunker": "turbo-phrase-chunker",
     "trainer": "turbo-trainer",
     "trainer/recipes": "recipes",
@@ -45,7 +46,9 @@ CRATES = {
     "clients/rust": "turbo-client",
     "zoo-remote": "turbo-zoo-remote",
     "demo": "turbo-kserve-demo",
+    "turbo-web": "turbo-web",
     "examples/docling": "turbo-example-docling",
+    "examples/manual": "turbo-manual-examples",
     "bundle": "turbo-bundle",
 }
 ALL = sorted(CRATES.values())
@@ -259,6 +262,8 @@ class PullRequestTests(unittest.TestCase):
         ("server/proto/turbo_analysis.proto",
          ["turbo-client", "turbo-kserve", "turbo-kserve-demo", "turbo-zoo-remote"], ["proto"]),
         ("server/src/lib.rs", ["turbo-kserve"], ["proto"]),
+        ("demo/static/app.js", ["turbo-kserve-demo", "turbo-web"], ["proto"]),
+        ("turbo-web/src/lib.rs", ["turbo-web"], ["proto"]),
         ("docs/analysis.md", ["turbo-bpe-trainer", "turbo-markdown-parser", "turbo-structure"], []),
         ("docs/normalizers.md", ["turbo-normalize"], []),
         ("docs/grpc-quickstart.md", [], ["proto"]),
@@ -279,6 +284,8 @@ class PullRequestTests(unittest.TestCase):
         ("analysis/normalize/tests/data/WordBreakTest-18.0.0.txt",
          ["turbo-normalize", "turbo-tokenize"], []),
         ("analysis/hunspell/tests/snapshot-pairs.txt", ["turbo-goldens-tool", "turbo-hunspell"], []),
+        ("manual/start/first-call.md", ["turbo-manual"], []),
+        ("manual/examples/embed.rs", ["turbo-manual", "turbo-manual-examples"], []),
     ]
 
     def test_cross_crate_non_rust_inputs_map_to_consumers(self):

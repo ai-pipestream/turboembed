@@ -593,9 +593,8 @@ where they choose a reading:
   whole period: the bound moves to the period's end, and the half-open
   filter ends at the start of the following period. This holds for every
   period unit the grammar reads from the reference (day, week, weekend,
-  fortnight, month, quarter, year and decade; a relative century such as
-  `this century` is not read yet) and for `to`, `until`, `through` and
-  `between ... and`
+  fortnight, month, quarter, year, decade and century) and for `to`,
+  `until`, `through` and `between ... and`
   in English, Spanish and Dutch. With Tuesday 2026-07-14 as the reference
   and ISO weeks from Monday, `from last week to next week` runs from
   2026-07-06 up to 2026-07-27 (Monday 07-06 through Sunday 07-26),
@@ -769,6 +768,15 @@ where they choose a reading:
 - `from` moves a holiday forward as `after` does, and Spanish `a partir
   de` as `después de` does: `3 days from christmas` and `3 días a partir
   de navidad` are December 28.
+- A holiday weekend (`labor day weekend`, `the weekend of labor day`,
+  `fin de semana de navidad`, `het weekend van pasen`) resolves to the
+  weekend joined to that holiday (Saturday through a Monday holiday, or
+  the Saturday and Sunday of the holiday's week widened to include it),
+  never the reference date's own weekend. A Dutch compound such as
+  `paasweekend` is not read. In a query with the English or Spanish
+  profile, a weekend named with `day` or `día` that the grammar does
+  not know as a holiday (`presidents day weekend`, `fin de semana del
+  día de la madre`) leaves no weekend filter.
 - `every other Friday` and `every second Thursday` are sets with the
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
@@ -1187,6 +1195,31 @@ name times. An explicit clock still names a time when a noun follows
 (`a las 2:00 personas`, `a las 14.45`), and keeps the day and sign before
 it: `lunes > las 15:00 personas` is one bound over Monday, while
 `lunes > las 3 personas` is Monday alone.
+
+`Siglo` and a number name a century: a Roman numeral from `I` to `XXX`
+in one case (`el siglo XXI`, `el siglo xxi`), digits (`el siglo 21`), a
+spelled number (`el siglo veintiuno`) or an ordinal after it (`el siglo
+21º`). An ordinal in digits may come before it (`el 21º siglo`); a
+spelled one may not, since it can end a longer ordinal (`vigésimo
+primer siglo`). `Siglo Xxi`, `siglo XIIII` and `siglo 31` are no century.
+
+A century relative to the reference date (`el siglo pasado`, `este
+siglo`, `el próximo siglo`, English `last century`, Dutch `de vorige
+eeuw`) is a calendar century, the one a number names: with a 2026
+reference, `this century` is 2000-01-01 up to 2100-01-01, as `the 21st
+century` is. `Siglo`, `century` and `eeuw` are units: `a century ago` is
+the day 100 years back, as `a decade ago` is the day 10 years back, and a
+count of them is a window up to the reference as a count of years or
+months is, so `the last 2 centuries` is the 200 years up to the reference
+(only `the last 2 decades` is whole calendar decades). A number after
+`siglo` stays with it: `el próximo siglo XXI`, `el próximo siglo
+veintiuno` and `el próximo siglo vigésimo primero` are the 21st century,
+and `el próximo siglo 31`, `XXXI`, `xxxi` or `cuarenta` reads nothing
+rather than the next century with the number left over. A Roman numeral
+counts as one in either case when the subtractive rule spells it that
+way. `Un` and `una` there are articles, `mi` and `di` are words, and
+`Xxi`, `CIVIL` and `XIIII` are no numerals, so `el próximo siglo una
+nueva era` and `el próximo siglo CIVIL` are the next century.
 
 `El próximo día hábil` and `el siguiente día laborable` name the first
 weekday after the reference date. With a Friday reference they name

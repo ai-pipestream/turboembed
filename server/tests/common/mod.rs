@@ -218,6 +218,7 @@ pub fn load_req(name: &str, bundle: &str, sessions: u32, precision: u32) -> Load
         device_name: cpu_name(),
         user: String::new(),
         vocabulary: None,
+        accept_licences: Vec::new(),
     }
 }
 
