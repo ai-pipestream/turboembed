@@ -4,7 +4,7 @@
 //! noventa`, `el año fiscal 2008`, holidays and seasons. Days come before
 //! months in digits: `3/5/2018` is the third of May.
 
-use turbo_analysis_layers::{Date, TimeGrain};
+use turbo_analysis_layers::{Date, Modifier, Relation, TimeGrain};
 
 use crate::engine::{Ctx, Grammar, Item, Kind, Mention, Parser, Rule, glued, glued_word, node, opt_word, word};
 use crate::lang::en::time::clock::dig_len;
@@ -17,10 +17,10 @@ use crate::value::Value;
 
 use crate::lang::en::time::lexicon::{BLACK_FRIDAY, EARTH, INDEPENDENCE, PATRICK, VALENTINE, WORKERS};
 use crate::lang::es::time::{
-    ABBR, AMOUNT, ART, DATE, DAYWORD, DE, DIG, DOM, HOL, HOLIDAY, KIND, MD, MDAY, MONTH, MONTHD, PERIOD, PLURAL, QTR,
-    RELW, SEASON, SEP, SHORT, UNIT, WD, WEEKDAY, YEAR,
+    ABBR, AMOUNT, ART, DATE, DAYWORD, DE, DIG, DOM, DT, DUR, HOL, HOLIDAY, KIND, MD, MDAY, MONTH, MONTHD, PERIOD,
+    PLURAL, QTR, RELW, SEASON, SEP, SHORT, UNIT, WD, WEEKDAY, YEAR,
 };
-use crate::lang::es::{INT, ORD, TENS};
+use crate::lang::es::{INT, ORD, TEEN, TENS};
 
 /// A range that supplies a month or year to its first day must outrank
 /// a datetime made from just the second day and its attached clock.
@@ -115,6 +115,12 @@ fn range_parts(parser: &Parser, id: u32) -> Option<[(u32, Point); 2]> {
     }
     let (start, end) = calendar_days(parser.times().get(&node.value))?;
     let kids = chart.children(id);
+    // `a partir de` keeps its `de` or `del` as the range's first child,
+    // ahead of the first endpoint.
+    let kids = match kids.split_first() {
+        Some((&de, rest)) if chart.nodes[de as usize].dim == DE => rest,
+        _ => kids,
+    };
     let first = *kids.first()?;
     let left = &chart.nodes[first as usize];
     let second = if left.dim == MDAY {
@@ -140,16 +146,38 @@ pub(super) fn split_range(parser: &Parser, id: u32, reserved_end: u32) -> Option
     }
     let chart = parser.chart();
     let lex = &parser.lexed().lexemes;
-    let part = |node: u32, end: u32, point| Mention {
-        start: lex[chart.nodes[node as usize].start as usize].start,
+    // A range opened by `desde` or `a partir de` keeps a possible
+    // first day as the open bound the cue gives alone (`desde el 28 de
+    // febrero de 2028` reads `>= 2028-02-28`), not a single day. An
+    // impossible first day stays plain, so the binder still sees the
+    // split pair and the valid last day keeps its reading. `del`, `de`
+    // and `entre` have no open-bound reading and stay a single day.
+    let since = !impossible(start.date)
+        && matches!(
+            super::rule_name(parser.grammar().rules(), &chart.nodes[id as usize]),
+            "range_desde"
+                | "range_a_partir"
+                | "range_desde_days_of"
+                | "range_desde_el_days_of"
+                | "range_a_partir_days_of"
+        );
+    let held = if since {
+        TimeValue::Point { point: start, modifier: Modifier::relation(Relation::Since), clip: false }
+    } else {
+        TimeValue::point(start)
+    };
+    let part = |from: u32, node: u32, end: u32, value: TimeValue| Mention {
+        start: lex[chart.nodes[from as usize].start as usize].start,
         end,
         node,
-        value: parser.times().intern(TimeValue::point(point)),
+        value: parser.times().intern(value),
     };
     let byte_end = |i: u32| lex[chart.nodes[i as usize].end as usize - 1].end;
     // A failed endpoint must mask any nested clock in other time layers.
     let until = if impossible(end.date) { reserved_end } else { byte_end(id) };
-    Some([part(first, byte_end(first), start), part(second, until, end)])
+    // The first part starts with the range, so the words that open it
+    // (`desde`, `del`) go with the first day and are not left behind.
+    Some([part(id, first, byte_end(first), held), part(second, second, until, TimeValue::point(end))])
 }
 
 mod builders;
@@ -157,3 +185,66 @@ use builders::*;
 
 mod rules;
 pub(super) use rules::RULES;
+
+/// Holiday names that start with a time word of their own: that word and
+/// the rest of the name. `viernes negro` is no Friday and `semana santa`
+/// no week.
+const HOLIDAY_HEADS: &[(&str, &[&str])] = &[
+    ("viernes", &["negro"]),
+    ("viernes", &["santo"]),
+    ("semana", &["santa"]),
+    ("martes", &["de", "carnaval"]),
+    ("miercoles", &["de", "ceniza"]),
+    ("domingo", &["de", "ramos"]),
+    ("jueves", &["santo"]),
+    ("sabado", &["santo"]),
+    ("domingo", &["de", "resurreccion"]),
+    ("domingo", &["de", "pascua"]),
+    ("lunes", &["de", "pascua"]),
+];
+
+/// Whether lexeme `i` is the `semana` of `fin de semana` or `fines de
+/// semana`. That word belongs to the weekend and starts no `semana santa`:
+/// `fin de semana santa cruz` is a weekend and a place.
+pub(super) fn weekend_semana(ctx: &Ctx<'_>, i: usize) -> bool {
+    i >= 2 && ctx.word(i) == "semana" && ctx.word(i - 1) == "de" && matches!(ctx.word(i - 2), "fin" | "fines")
+}
+
+/// The lexeme after `prev` that joins it as part of one holiday name:
+/// either across a space in the same paragraph or across a dash glued on
+/// both sides.
+fn next_holiday_word(ctx: &Ctx<'_>, prev: usize) -> Option<usize> {
+    let a = prev + 1;
+    if a >= ctx.lexed.len() {
+        return None;
+    }
+    if ctx.punct(a).is_some_and(|c| crate::lang::en::holiday_name_dash(c) && ctx.is_punct(a, c)) {
+        (ctx.lexeme(a).glued && a + 1 < ctx.lexed.len() && ctx.lexeme(a + 1).glued).then_some(a + 1)
+    } else {
+        ctx.joins_previous(a).then_some(a)
+    }
+}
+
+/// Whether the match ends on the first word of a holiday's name, as in
+/// `el próximo viernes negro`, `esta semana santa` or `viernes-santo`: the
+/// time word inside the name is no mention of its own. The words are one
+/// name across a space inside a paragraph or a dash glued on both sides,
+/// so `el viernes - santo remedio` and a `Negro` that opens the next
+/// paragraph leave the day alone.
+pub(super) fn splits_holiday(ctx: &Ctx<'_>) -> bool {
+    if weekend_semana(ctx, ctx.end - 1) {
+        return false;
+    }
+    let last = ctx.word(ctx.end - 1);
+    HOLIDAY_HEADS.iter().any(|&(head, rest)| {
+        if head != last {
+            return false;
+        }
+        let mut cur = ctx.end - 1;
+        rest.iter().all(|&word| {
+            let Some(next) = next_holiday_word(ctx, cur) else { return false };
+            cur = next;
+            ctx.word(cur) == word
+        })
+    })
+}

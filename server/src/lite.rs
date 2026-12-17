@@ -1,5 +1,6 @@
 //! The light build's AnalysisService (docs/kserve-lite.md): the
-//! capability listing and ProjectChunks answer as the full build's do,
+//! capability listing, ProjectChunks and the admin calls LoadBundle,
+//! UnloadBundle and ReloadConfig answer as the full build's do (admin.rs),
 //! and every other call of the service is UNIMPLEMENTED naming the build.
 //! The search, vocabulary, training and sink services are not mounted at
 //! all, so gRPC answers UNIMPLEMENTED for them itself.
@@ -25,6 +26,11 @@ use crate::state::State;
 
 pub(crate) struct Analysis {
     pub(crate) state: Arc<State>,
+    /// Whether the admin calls are served (the server's --admin flag).
+    pub(crate) admin: bool,
+    /// The model catalog, whose acceptance file LoadBundle checks a
+    /// bundle's licence against; none without one.
+    pub(crate) catalog: Option<crate::catalog::Catalog>,
     /// What a ProjectChunks request's PiiOutputOptions may turn on.
     pub(crate) pii_policy: PiiOutputPolicy,
 }
@@ -43,7 +49,7 @@ impl AnalysisService for Analysis {
     type AnalyzeDocumentProgressiveStream = Never<AnalyzeProgressiveEvent>;
 
     async fn capabilities(&self, _: Request<CapabilitiesRequest>) -> Reply<CapabilitiesResponse> {
-        let listing = crate::capabilities::listing(&self.state);
+        let listing = crate::capabilities::rpc_listing(&self.state).await;
         Ok(tonic::Response::new(listing.map_err(|f| crate::status::to_status(&f, &[]))?))
     }
 
@@ -51,17 +57,16 @@ impl AnalysisService for Analysis {
         crate::inspect::query::project_chunks(&self.state, self.pii_policy, req).await
     }
 
-    async fn load_bundle(&self, _: Request<LoadBundleRequest>) -> Reply<LoadBundleResponse> {
-        full_only("LoadBundle")
+    async fn load_bundle(&self, req: Request<LoadBundleRequest>) -> Reply<LoadBundleResponse> {
+        crate::admin::load_bundle(&self.state, self.admin, self.catalog.as_ref(), req.into_inner()).await
     }
 
-    async fn unload_bundle(&self, _: Request<UnloadBundleRequest>) -> Reply<UnloadBundleResponse> {
-        full_only("UnloadBundle")
+    async fn unload_bundle(&self, req: Request<UnloadBundleRequest>) -> Reply<UnloadBundleResponse> {
+        crate::admin::unload_bundle(&self.state, self.admin, req.into_inner())
     }
 
-    /// The light build reloads its config file on SIGHUP only.
     async fn reload_config(&self, _: Request<ReloadConfigRequest>) -> Reply<ReloadConfigResponse> {
-        full_only("ReloadConfig")
+        crate::admin::reload_config(&self.state, self.admin).await
     }
 
     async fn round_trip_sparse_terms(&self, _: Request<SparseTermsResult>) -> Reply<SparseTermsResult> {

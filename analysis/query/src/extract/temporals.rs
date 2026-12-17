@@ -9,10 +9,11 @@ use turbo_analysis_layers::{
 use turbo_grammar::time::zone::{self, Region};
 use turbo_grammar::{GRAMMAR_MONEY, GRAMMAR_PERCENTS};
 
-use super::{ES_TIMES, NL_TIMES, evidence_for, select_non_overlapping, source_span_and_surface};
+use super::{ES_TIMES, NL_TIMES, evidence_for, joins_a_tm_range, select_non_overlapping, source_span_and_surface};
 use crate::model::{FilterKind, QueryFilter, TemporalFilter, point_end_from_grain, resolve_temporal_value_range};
 use crate::one_pass_filters::source_word_spans;
 use crate::one_pass_temporal::{existing_temporal_op, is_unanchored, negate_temporal};
+use crate::one_pass_types::QueryComparisonOp;
 
 fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
     let span_len = span.end.saturating_sub(span.start);
@@ -30,9 +31,11 @@ fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
     for key in [Key::<Quantities>::DEFAULT, GRAMMAR_PERCENTS] {
         if let Some(q) = doc.get_key(&key) {
             let view = q.spans.view();
-            if q.spans.iter().any(|(_, raw)| {
+            if q.spans.iter().any(|(ix, raw)| {
                 let s = doc.to_source(view, raw);
-                s.overlaps(span) && s.end.saturating_sub(s.start) > span_len
+                s.overlaps(span)
+                    && s.end.saturating_sub(s.start) > span_len
+                    && !joins_a_tm_range(doc.source(), s, q.get(ix).unit)
             }) {
                 return true;
             }
@@ -199,7 +202,13 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                 // as the bare year inside "30 de febrero de 2026".
                 // The same applies to a Spanish datetime. Its year and
                 // clock can each have a reading in another time layer.
-                if m.kind != TimeKind::Date && !(time_key.name == ES_TIMES && dated) && is_unanchored(&filter) {
+                // An empty relative comparison masks the numeric reading
+                // inside it, such as "0 days ago" in "less than 0 days ago".
+                if m.kind != TimeKind::Date
+                    && !(time_key.name == ES_TIMES && dated)
+                    && !strict_window(&filter)
+                    && is_unanchored(&filter)
+                {
                     continue;
                 }
                 candidates.push((
@@ -211,18 +220,65 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
     }
 
     let mut filters = select_non_overlapping(candidates);
-    filters.retain(|f| !matches!(&f.kind, FilterKind::Temporal(t) if is_unanchored(t)));
+    // A bare `to date` adds no filter, and neither does `year to date`
+    // after another kind of year the window hides from the grammar.
+    filters.retain(|f| !bare_to_date(doc.source(), f) && !other_year_to_date(doc.source(), f));
+    super::written_amounts::drop_cut_amounts(doc, &mut filters);
+    super::refused_shifts::drop_refused_shifts(doc, &mut filters);
+    // An unresolved strict window still masks nested quantity readings
+    // until the caller has selected quantities.
+    filters.retain(|f| !matches!(&f.kind, FilterKind::Temporal(t) if is_unanchored(t) && !strict_window(t)));
     negate_one_sided_bounds(doc, &mut filters);
     filters
 }
 
+/// Whether `text` is these words and no more, each one of its
+/// alternatives in any letter case.
+fn is_phrase(text: &str, phrase: &[&[&str]]) -> bool {
+    let mut words = text.split_whitespace();
+    phrase.iter().all(|any| words.next().is_some_and(|w| any.iter().any(|a| w.eq_ignore_ascii_case(a))))
+        && words.next().is_none()
+}
+
+/// `to date` or `till date` read alone: the reference day as an upper
+/// bound with no start said. `May to date` and `from May 5 to date` are
+/// one filter each, and keep theirs.
+fn bare_to_date(src: &str, filter: &QueryFilter) -> bool {
+    is_phrase(&src[filter.span.range()], &[&["to", "till"], &["date"]])
+}
+
+/// `year to date` after another year of some kind: `last fiscal year to
+/// date`. The grammar refuses the phrase after those words, and the
+/// window hides them from it, so the refusal is made here.
+fn other_year_to_date(src: &str, filter: &QueryFilter) -> bool {
+    const KINDS: &[&str] = &["fiscal", "financial", "tax", "school", "academic", "calendar"];
+    const PICKS: &[&str] = &["last", "previous", "prior", "past", "next", "following", "coming", "upcoming"];
+    let is = |word: Option<&str>, any: &[&str]| word.is_some_and(|w| any.iter().any(|a| w.eq_ignore_ascii_case(a)));
+    let mut before = src[..filter.span.start as usize].split_whitespace().rev();
+    is_phrase(&src[filter.span.range()], &[&["year"], &["to"], &["date"]])
+        && is(before.next(), KINDS)
+        && is(before.next(), PICKS)
+}
+
+fn strict_window(t: &TemporalFilter) -> bool {
+    if t.kind == TimeKind::DateRange && t.modifier.relation == Relation::Less {
+        return true;
+    }
+    t.origin == Origin::Relative
+        && !t.value_text.is_empty()
+        && matches!(t.kind, TimeKind::DateRange | TimeKind::DateTimeRange)
+        && matches!(t.modifier.relation, Relation::Before | Relation::After)
+}
+
+/// The comparison a `no` or `not` before this filter can flip: a
+/// one-sided bound, or a window between a moved point and now.
+fn negatable(t: &TemporalFilter) -> Option<QueryComparisonOp> {
+    let op = existing_temporal_op(t)?;
+    (t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some() || op == QueryComparisonOp::Range).then_some(op)
+}
+
 fn negate_one_sided_bounds(doc: &Document, filters: &mut [QueryFilter]) {
-    if !filters.iter().any(|f| {
-        matches!(
-            &f.kind,
-            FilterKind::Temporal(t) if t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some()
-        )
-    }) {
+    if !filters.iter().any(|f| matches!(&f.kind, FilterKind::Temporal(t) if negatable(t).is_some())) {
         return;
     }
     let src = doc.source();
@@ -233,9 +289,7 @@ fn negate_one_sided_bounds(doc: &Document, filters: &mut [QueryFilter]) {
             prev_end = prev_end.max(filter.span.end);
             continue;
         };
-        if t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some()
-            && let Some(op) = existing_temporal_op(t)
-        {
+        if let Some(op) = negatable(t) {
             let (span, _, negated) = negate_temporal(src, &toks, filter.span, op, t.clone());
             if span != filter.span && span.start >= prev_end {
                 filter.span = span;
@@ -267,6 +321,8 @@ fn negate_one_sided_bounds(doc: &Document, filters: &mut [QueryFilter]) {
 /// An `Until` bound takes its own instant in only at a clock (`<= 3pm`).
 /// Elsewhere it is the exclusive end of what it names: `<= 2016` ends
 /// before 2017, `<= tonight` and `<= tomorrow` before the next midnight.
+/// An `after` window that the grammar ends at now (`less than 3 hours
+/// ago`) takes now in.
 pub(super) fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, bool, bool) {
     let night = |b: i64| {
         if m.grain == TimeGrain::PartOfDay && b.rem_euclid(DAY_SECONDS) == DAY_SECONDS - 1 { b + 1 } else { b }
@@ -285,7 +341,8 @@ pub(super) fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, b
     };
     // A clock, `now` or a clock moved by days; not the start of a period.
     let at_a_clock = after_an_instant(m) && m.modifier.portion != Portion::Start;
-    (start, end, start_inclusive, m.modifier.relation == Relation::Until && at_a_clock)
+    let up_to_now = m.modifier.relation == Relation::After && m.start.is_some() && m.end.is_some();
+    (start, end, start_inclusive, at_a_clock && (m.modifier.relation == Relation::Until || up_to_now))
 }
 
 /// Whether an `after` row is bound at an instant, which `after` leaves

@@ -41,7 +41,9 @@ pub(super) fn at(d: Date, seconds: u32) -> Option<DateTime> {
 pub(super) fn shift(t: DateTime, length: &Duration) -> Option<DateTime> {
     let mut out = t;
     for &(unit, milli) in length.parts() {
-        out = if unit.is_clock() {
+        // A clock move can include a fractional day. Its fraction has
+        // an exact length in seconds, unlike a fraction of a month.
+        out = if unit.is_clock() || (unit == Unit::Day && milli % MILLI != 0) {
             out.plus_seconds(unit.seconds().checked_mul(i64::from(milli))? / 1000)?
         } else {
             let d = plus(out.date(), &Duration::of(unit, milli))?;
@@ -51,8 +53,9 @@ pub(super) fn shift(t: DateTime, length: &Duration) -> Option<DateTime> {
     Some(out)
 }
 
-fn moment(timex: Timex, span: Option<Span>, future: bool, first: bool) -> Moment {
-    Moment { timex, span, future, first }
+/// A reading whose end, if any, is a plain end.
+pub(super) fn moment(timex: Timex, span: Option<Span>, future: bool, first: bool) -> Moment {
+    Moment { timex, span, future, first, whole_end: false }
 }
 
 /// The readings of a point and its kind, before any modifier.
@@ -364,16 +367,42 @@ pub(super) fn modify(
             Portion::Start | Portion::Mid | Portion::End => portion_of(s, e, portion, spec, grain, clip, now)?,
             _ => (s, e),
         };
-        m.span = Some(match modifier.relation {
+        let span = match modifier.relation {
             Relation::None => Span::Range(Some(ps), Some(pe)),
             Relation::Before => Span::Range(None, Some(if portion == Portion::End { pe } else { ps })),
             Relation::After => Span::Range(Some(if portion == Portion::Start { ps } else { pe }), None),
             Relation::Since => Span::Range(Some(ps), None),
             Relation::Until => Span::Range(None, Some(pe)),
             _ => return None,
-        });
+        };
+        // Keep the full mention unresolved when the strict window is empty.
+        // Its inner duration must not become a separate date.
+        m.span = if clip && portion == Portion::Whole { clip_at_reference(span, now) } else { Some(span) };
     }
     Some(out)
+}
+
+/// A one-sided bound clipped at the reference: an open end becomes now,
+/// or for a day bound the end of today going back and today going
+/// forward. A strict bound must leave room before the reference.
+/// At zero distance the window would exclude its only point.
+fn clip_at_reference(span: Span, now: DateTime) -> Option<Span> {
+    let today = now.date();
+    match span {
+        Span::Range(Some(s @ Instant::Date(d)), None) if d < today => {
+            Some(Span::Range(Some(s), Some(Instant::Date(today.plus_days(1)?))))
+        }
+        Span::Range(None, Some(e @ Instant::Date(d))) if d > today => {
+            Some(Span::Range(Some(Instant::Date(today)), Some(e)))
+        }
+        Span::Range(Some(s @ Instant::DateTime(t)), None) if t < now => {
+            Some(Span::Range(Some(s), Some(Instant::DateTime(now))))
+        }
+        Span::Range(None, Some(e @ Instant::DateTime(t))) if t > now => {
+            Some(Span::Range(Some(Instant::DateTime(now)), Some(e)))
+        }
+        _ => None,
+    }
 }
 
 pub(super) fn resolve(p: &Point, modifier: Modifier, clip: bool, now: DateTime) -> Option<Resolved> {

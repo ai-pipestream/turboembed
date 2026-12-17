@@ -97,6 +97,51 @@ Each session also has three `TURBO_PLACE_PINNED` buffers of
 session's `turbo_session_get_info`. They are the session's for its
 life and are released with it (Contents).
 
+## Licences at load
+
+The project ships its code under Apache-2.0; the weights a server loads
+are the choice of the person who runs it. So every model the server
+loads, from `--model bundle=`, `--bundle-dir`, `--config`, a config
+reload or `LoadBundle`, and every GLiNER, GLiNER2 and GLiREL package,
+is checked before it loads, with or without `--catalog-dir`, and each
+licence it names that is not permissive needs a person's yes. A bundle
+names the model's licence (`model.license`) and the licence of the data
+each head was trained on (`head_provenance[].spdx`); a package names
+its `glirel.json` `license`, its encoder's `source_license` and its core
+bundle's licences. A permissive licence (docs/zoo.md, licence classes)
+needs nothing, so a bundle whose parts are all permissive, every test
+bundle among them, loads as before. A head whose `license_class` needs
+acceptance while `head_provenance` names no licence for it that needs a
+yes is refused by name (`TURBO_E_INVALID_STATE`): there are no terms a
+person could accept, so no yes admits it.
+
+| Licence | What counts as a yes |
+|---|---|
+| Accept-first: LGPL, CC BY-SA, ODbL, GPL, CC BY-NC, CC BY-NC-SA, `LicenseRef-RestrictedPublic` | The start user's acceptance in the acceptance file (at start), or the request `user`'s (`LoadBundle`): the catalog's, else the zoo home's `acceptances.json`, the file `--model id=` reads without a catalog. `turbo-zoo accept`, `RecordLicenceAcceptance` and `turbo-bundle --accept-terms` record one. |
+| Restricted: the zoo's refused class (CC BY-ND, CC BY-NC-ND, `LicenseRef-ResearchOnly`, `-PlatformTerms`, `-NoLicence`, `-Proprietary`, `-Unconfirmed`) and any licence string the zoo does not know | No text the acceptance file can hold, so a yes is given on each start or each load. The zoo still never lists or fetches such a model. |
+
+Nothing says yes by default, and no variable does: an inherited
+environment never accepts terms for anyone.
+
+- `--accept-terms` is the operator's yes for the models the start loads.
+  It records each missing accept-first acceptance for the start user
+  (`--catalog-user`, else `$USER`) where there is an acceptance file, and
+  admits the rest for this start only. Each admission and record is
+  named on stderr. A config reload after the start is checked with it
+  off: it records nothing and admits nothing.
+- `LoadBundleRequest.accept_licences` is the yes of the person loading:
+  each licence it names holds for that load, and nothing is recorded. A
+  page asks the person first (docs/demo.md).
+
+A load with a licence still to accept is refused before anything is
+loaded, naming each licence, the text to read and how to accept it. At
+start the server stops; `LoadBundle` answers `FAILED_PRECONDITION`
+(`TURBO_E_INVALID_STATE`) with one `turbo-licence` metadata value per
+licence, its identifier percent-encoded (every byte outside
+`A-Z a-z 0-9 - . _ ~`), which is what `accept_licences` names. A CI job
+or test that serves such a model passes `--accept-terms` (in process,
+`Serve.accept_terms`) or `accept_licences`.
+
 ## Serving a model by id
 
 `--model id=ID,device=...,sessions=N` names a model by id in place of a
@@ -107,8 +152,12 @@ sessions are still required. The id is, in this order:
 
 1. A zoo artifact id of an encoder bundle entry (`TYPE_ENCODER_BUNDLE`,
    docs/zoo.md). An artifact of the id that is not an encoder bundle is
-   refused when the id names no model as below, and an id the index
-   refuses is refused naming its licences.
+   served when the id names no model as below and the artifact is a
+   bundle of heads that `turbo-train-head assemble` wrote (a `KIND_HEAD`
+   or `KIND_MODEL` entry in `FORMAT_SAFETENSORS` whose files include
+   `manifest.json`, such as the MASC POS and UD English EWT models), and
+   refused otherwise. Such a bundle is named by its zoo id only. An id
+   the index refuses is refused naming its licences.
 2. A model id, such as `BAAI/bge-small-en-v1.5`, or its last component,
    `bge-small-en-v1.5`: the zoo's encoder bundle of that model when the
    index has one, else the bundle tool's catalogue recipe of it
@@ -129,11 +178,22 @@ size, SHA-256 and SHA-512 before it is written, into the zoo cache at
 
 The server seals a catalogue recipe itself only for a static model (the
 potion models), whose reference the bundle tool computes in Rust with no
-container. Its upstream files are fetched over HTTPS from the recipe's
-own address at the commit it pins (not through the catalog's store or
-transport), each held to the SHA-256 the recipe pins, then staged,
-referenced, sealed and verified as `turbo-bundle make` does, in a
-working directory of its own beside the cache (`.partial.<pid>.<n>`,
+container. When `--catalog-store` is set and the recipe's licence class
+allows redistribution, each pinned upstream file is read from
+`blobs/sha256/<hex>` in that store first and held to the SHA-256 the
+recipe pins; only a store miss or a blob that fails the check goes over
+HTTPS to the recipe's own address at the commit it pins, and a verified
+download is then kept in the store under `blobs/sha256/<hex>`. A blob
+that fails the check, or an entry the store cannot read as one (a
+symlink, a directory, an unreadable file, an S3 error other than 404),
+is named in a warning on stderr with the download's address when the
+download replaces it, so a corrupt or tampered store does not go
+unnoticed; a plain miss warns of nothing. A
+`CLASS_LOCAL_ONLY` recipe (non-commercial terms or a restricted-terms
+notice) never reads or writes the store and fetches from its upstream
+address directly. Once every upstream file is verified, the bundle is
+staged, referenced, sealed and verified as `turbo-bundle make` does, in
+a working directory of its own beside the cache (`.partial.<pid>.<n>`,
 removed after), and renamed whole to `bundles/<model>-<sha256>` under the
 catalog directory, else the zoo home. While it works the start holds a
 lock on `.partial.<pid>.<n>.lock`; a start killed mid-seal leaves its
@@ -164,7 +224,8 @@ no recipe; it serves zoo bundles by id.
 Before anything is read or fetched, on every start, the model's
 licences and terms are checked as docs/licences.md and docs/zoo.md say,
 against the catalog's acceptance file (the zoo home's
-`acceptances.json`, or the `--catalog-data` directory's) for the user
+`acceptances.json`, or the `--catalog-data` directory's) for
+`--catalog-user` (`TURBO_KSERVE_CATALOG_USER`), or when omitted for the user
 `$USER`, else `$USERNAME`, names. A permissive model needs nothing. A
 model whose licence, training data or recipe notice (`notice_terms`)
 needs acceptance is refused, naming each missing text, unless that user
@@ -174,7 +235,9 @@ accepted it before: with `turbo-zoo accept`, the catalog's
 `turbo-bundle --accept-terms` does, for an operator who has read the
 terms; it has no variable, so an inherited environment never accepts
 terms for anyone. A notice with no address to record is admitted only by
-`--accept-terms`, on each start. A refused licence is never fetched, and
+`--accept-terms`, on each start. A config reload that adds a model by id
+is checked the same way with `--accept-terms` off: it records nothing
+and admits no such notice. A refused licence is never fetched, and
 a revoked acceptance refuses the next start, cached files or not.
 
 Any failure stops the server before it listens. A second start of the
@@ -216,12 +279,12 @@ ready until it is unloaded (`UnloadBundle`, admin-gated), a config
 reload drops it, the server starts draining, or the server stops. A
 reload that replaces it keeps it ready: the new load is swapped in only
 once it is made and warmed, and `ModelMetadata` then names its revision
-(docs/grpc.md, Reloading the config file). A GLiNER or GLiNER2 package is ready once loaded; its version is
+(docs/grpc.md, Reloading the config file). A GLiNER, GLiNER2 or GLiREL package is ready once loaded; its version is
 its package revision. `ModelMetadata` returns that revision, the encoder
 sequence limit, and placement matching `Capabilities`. Its tensor lists
 are empty because these packages run through `AnalyzeDocumentProgressive`.
 For GLiNER, request `turbo:gliner` with `model` and `open_span` entity
-labels to receive entity spans and extraction decisions. For GLiNER2,
+labels to receive entity spans and extraction decisions. For GLiNER2 or GLiREL,
 request `turbo:zero-shot-relations` with `relation_model`, `relations`
 labels, and an entity-producing step to receive labeled relation edges
 with scores.
@@ -250,10 +313,10 @@ listener settings. The build must enable the server's `tls` feature.
 | Field | Value |
 |---|---|
 | `name` | The model name. |
-| `versions` | One entry, the package revision for GLiNER and GLiNER2, or `turbo_model_info.revision` for other bundles. |
+| `versions` | One entry, the package revision for GLiNER, GLiNER2 and GLiREL, or `turbo_model_info.revision` for other bundles. |
 | `platform` | Empty. The protocol's platform names are a fixed list of other frameworks' formats, and the header reports no artifact format. |
-| `inputs` | Empty for GLiNER and GLiNER2. For embedding models, `texts` BYTES `[-1]`; `ids` INT32 `[-1, -1]`; `mask` INT32 `[-1, -1]`; `types` INT32 `[-1, -1]`; `int8_ranges` FP32 `[2, -1]`. A request uses `texts` alone, or `ids` and `mask` with `types` optional, with `int8_ranges` beside either (Inference). |
-| `outputs` | Empty for GLiNER and GLiNER2. For embedding models, `vectors` FP32 `[-1, -1]`, `vectors_int8` INT8 `[-1, -1]` and `vectors_ubinary` UINT8 `[-1, -1]`. The second extent is `dim`, or the request's `output_dim`: one of `model_info.output_dims` (for packed bits, its bytes). A request's `quantization` makes `vectors` INT8 or UINT8 instead; metadata names one datatype per tensor, so it lists the default. A request names any of the three to get them from one run (Output). |
+| `inputs` | Empty for GLiNER, GLiNER2 and GLiREL. For embedding models, `texts` BYTES `[-1]`; `ids` INT32 `[-1, -1]`; `mask` INT32 `[-1, -1]`; `types` INT32 `[-1, -1]`; `int8_ranges` FP32 `[2, -1]`. A request uses `texts` alone, or `ids` and `mask` with `types` optional, with `int8_ranges` beside either (Inference). |
+| `outputs` | Empty for GLiNER, GLiNER2 and GLiREL. For embedding models, `vectors` FP32 `[-1, -1]`, `vectors_int8` INT8 `[-1, -1]` and `vectors_ubinary` UINT8 `[-1, -1]`. The second extent is `dim`, or the request's `output_dim`: one of `model_info.output_dims` (for packed bits, its bytes). A request's `quantization` makes `vectors` INT8 or UINT8 instead; metadata names one datatype per tensor, so it lists the default. A request names any of the three to get them from one run (Output). |
 | `properties` | Below. |
 
 The properties are the header's facts about the model on its device,
@@ -271,27 +334,28 @@ decimal.
 | `session_info.<field>` | `turbo_session_get_info` of the model's first session (all are made alike): `max_batch`, `max_seq`, `precision`, `compute_dtype`. |
 | `device_info.<field>` | `turbo_runtime_device_info` of the model's device: `kind`, `ordinal`, `unified_memory`, `memory_total`, `arch`, `name`, `vendor`, `backend`, `runtime_version`, `driver_version`. |
 | `capability.<field>` | `turbo_runtime_capability` for the model's device, `turbo_model_info.task` and the sessions' `precision`: `status`, `dtype`, `options_honored`, `cosine_floor`, `speed_ratio`, `benchmark`, `reason`. |
-| `execution.<field>`, `execution.parts.<stage>` | GLiNER and GLiNER2 packages: `backend`, `kind`, `ordinal`, `device_name`, `precision`, `compute_dtype`, and per-stage `encoder`, `recurrent`, and `heads` placement (`<backend>:<ordinal>`). |
+| `execution.<field>`, `execution.parts.<stage>` | GLiNER, GLiNER2 and GLiREL packages: `backend`, `kind`, `ordinal`, `device_name`, `precision`, `compute_dtype`, and per-stage `encoder`, `recurrent`, and `heads` placement (`<backend>:<ordinal>`). |
 
-A GLiNER or GLiNER2 package reports fewer keys, since `ModelInfer`
+A GLiNER, GLiNER2 or GLiREL package reports fewer keys, since `ModelInfer`
 does not serve it: `model_info.task`, `model_id`, `revision`,
 `manifest_sha256` and `max_seq`; the four `session_info` keys;
 `device_info.backend`, `kind`, `ordinal` and `name`; and the
 `execution` keys. It reports no `capability` or `tokenizer_info` key and
 no other `model_info` or `device_info` field, and all of its keys are
 fixed when the package loads. Its `model_info.task` is `TASK_OPEN_SPAN`
-for GLiNER and `TASK_RELATION` for GLiNER2, the names `Capabilities`
+for GLiNER and `TASK_RELATION` for GLiNER2 and GLiREL, the names `Capabilities`
 gives these tasks; the header has no constant for either.
 `model_info.max_seq` reports the package's own limit,
 `session_info.max_seq` reports the core encoder session's sequence limit
 or the native CPU encoder's limit. `session_info.max_batch` reports the
 rows a GLiNER core encoder session takes in one run, which is the
-configuration's `max_batch` and 1 when that is 0; it is 1 for GLiNER2 and
-for the native CPU encoder.
+configuration's `max_batch` and 1 when that is 0; it is 1 for GLiNER2, GLiREL
+and the native CPU encoder.
 `model_info.manifest_sha256` carries the package identity digest.
 For GLiNER with a core bundle it combines the package manifest and core
 bundle manifest digests. For GLiNER2 it is the SHA-256 of the
-checkpoint's `model.safetensors`. The enum values under `execution`
+checkpoint's `model.safetensors`, and for GLiREL it is `glirel.json`'s
+checkpoint `sha256`. The enum values under `execution`
 are the `BundleExecution` names
 (`DEVICE_BACKEND_CUDA`, `DEVICE_KIND_GPU`, `PRECISION_MODEL`,
 `DTYPE_F32`), while `device_info.backend` and `device_info.kind` keep

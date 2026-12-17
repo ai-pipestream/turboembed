@@ -271,14 +271,15 @@ impl HeadRunner {
 
 pub(crate) use turbo::head::run::decode_tagger_language as decode_with;
 
-/// The part-of-speech layer from each sequence's decoded tags.
-pub(crate) fn pos_layer(
-    tokens: &Tokens,
-    seqs: &[Vec<usize>],
-    decoded: &[Decoded],
-    tagset: &Arc<TagSet>,
-) -> Result<PosTags, String> {
-    let n = tokens.spans.len();
+/// Why a layer over `what` (tokens or words) cannot be written.
+pub(crate) fn outside(what: &str) -> String {
+    format!("a {what} lies outside every sentence")
+}
+
+/// Each unit's tag and probability from each sequence's decoded tags,
+/// `n` units (tokens or words) in all, or `None` when a sequence holds
+/// no tag for one of them.
+pub(crate) fn tags_of(n: usize, seqs: &[Vec<usize>], decoded: &[Decoded]) -> Option<(Vec<Tag>, Vec<f64>)> {
     let (mut tags, mut prob) = (vec![Tag(0); n], vec![0.0; n]);
     let mut seen = vec![false; n];
     for (s, d) in seqs.iter().zip(decoded) {
@@ -286,9 +287,17 @@ pub(crate) fn pos_layer(
             (tags[i], prob[i], seen[i]) = (Tag(d.tags[k] as u16), d.prob[k], true);
         }
     }
-    if seen.iter().any(|s| !s) {
-        return Err("a token lies outside every sentence".into());
-    }
+    seen.iter().all(|&s| s).then_some((tags, prob))
+}
+
+/// The part-of-speech layer from each sequence's decoded tags.
+pub(crate) fn pos_layer(
+    tokens: &Tokens,
+    seqs: &[Vec<usize>],
+    decoded: &[Decoded],
+    tagset: &Arc<TagSet>,
+) -> Result<PosTags, String> {
+    let (tags, prob) = tags_of(tokens.spans.len(), seqs, decoded).ok_or_else(|| outside("token"))?;
     Ok(PosTags { tagset: tagset.clone(), tags, prob: Some(prob) })
 }
 

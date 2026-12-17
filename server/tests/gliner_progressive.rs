@@ -44,6 +44,7 @@ async fn serve_package(
             device_name: None,
             user: String::new(),
             vocabulary: None,
+            accept_licences: Vec::new(),
         })
         .await
         .unwrap()

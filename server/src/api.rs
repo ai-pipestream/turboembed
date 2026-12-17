@@ -7,6 +7,7 @@
 
 use std::ffi::{CStr, c_char};
 use std::ptr;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use turbo::*;
 
@@ -76,6 +77,20 @@ pub type Log = std::sync::Arc<crate::runtime_log::RuntimeLog>;
 unsafe impl Send for Runtime {}
 unsafe impl Sync for Runtime {}
 
+/// [`Runtime::once`] for any value and any way of making it.
+fn once_with<T>(cell: &OnceLock<T>, create: impl FnOnce() -> Result<T>) -> Result<&T> {
+    static CREATING: Mutex<()> = Mutex::new(());
+    if let Some(made) = cell.get() {
+        return Ok(made);
+    }
+    let _one_at_a_time = CREATING.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(made) = cell.get() {
+        return Ok(made);
+    }
+    let made = create()?;
+    Ok(cell.get_or_init(|| made))
+}
+
 impl Runtime {
     /// A runtime that logs to stderr and keeps its warnings (#2512). The
     /// log lives as long as this handle and every handle made from it.
@@ -85,6 +100,17 @@ impl Runtime {
         let mut rt = ptr::null_mut();
         check(|e| unsafe { turbo_runtime_create(&desc, &mut rt, e) })?;
         Ok(Runtime(rt, log))
+    }
+
+    /// The runtime in `cell`, created on first use and at most once in
+    /// this process at a time, however many callers arrive together: a
+    /// load, a training job and every first `Capabilities` call come
+    /// through here. Creating a runtime probes every linked backend, so
+    /// two at once would probe one device from two threads, and all but
+    /// one would be dropped. A creation that fails is tried again by the
+    /// next caller.
+    pub(crate) fn once(cell: &OnceLock<Runtime>) -> Result<&Runtime> {
+        once_with(cell, Runtime::create)
     }
 
     #[cfg(all(test, feature = "npu"))]
@@ -520,5 +546,40 @@ pub mod names {
     }
     pub fn license_class(v: u32) -> String {
         pick(LICENSE_CLASS, v)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Barrier, OnceLock};
+
+    use super::{Failure, once_with};
+
+    /// Callers that arrive together make the value once and all get that
+    /// one; a creation that fails is not kept, and the next caller tries.
+    #[test]
+    fn callers_that_arrive_together_create_once() {
+        let (cell, made, gate) = (OnceLock::new(), AtomicUsize::new(0), Barrier::new(16));
+        let create = || {
+            // Long enough for every caller to be past the first look.
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            Ok(made.fetch_add(1, Ordering::SeqCst) + 1)
+        };
+        let got: Vec<usize> = std::thread::scope(|scope| {
+            let call = || (gate.wait(), *once_with(&cell, create).unwrap()).1;
+            let callers: Vec<_> = (0..16).map(|_| scope.spawn(call)).collect();
+            callers.into_iter().map(|c| c.join().unwrap()).collect()
+        });
+        assert_eq!((made.load(Ordering::SeqCst), got), (1, vec![1; 16]));
+
+        let (cell, tries) = (OnceLock::new(), AtomicUsize::new(0));
+        let failing = || match tries.fetch_add(1, Ordering::SeqCst) {
+            0 => Err(Failure::new(13, 0, "no driver")),
+            n => Ok(n),
+        };
+        assert_eq!(once_with(&cell, failing).unwrap_err().message, "no driver");
+        assert_eq!(once_with(&cell, failing).copied().unwrap(), 1);
+        assert_eq!((once_with(&cell, failing).copied().unwrap(), tries.load(Ordering::SeqCst)), (1, 2));
     }
 }

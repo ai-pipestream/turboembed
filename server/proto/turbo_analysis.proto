@@ -165,9 +165,10 @@ message CapabilitiesResponse
   // What the runtime logged at warning or error level since the server
   // created it, oldest first (issue #2512): a backend whose probe
   // failed, a device whose description could not be read, a kernel path
-  // or a cache the library gave up on. Empty while no bundle has been
-  // loaded, since the first load creates the runtime. At most 64
-  // entries are kept.
+  // or a cache the library gave up on. The runtime is created by the
+  // first load or the first Capabilities call, whichever comes first,
+  // so an answer carries what its probes logged. At most 64 entries are
+  // kept.
   repeated RuntimeLogEntry runtime_warnings = 5;
 
   // How many warnings and errors came after the 64 kept in
@@ -184,6 +185,21 @@ message CapabilitiesResponse
   // Capabilities and ProjectChunks alone (docs/kserve-lite.md). A listed
   // method can still refuse a call, as an admin call does without --admin.
   repeated string methods = 7;
+
+  // The devices the runtime found on this machine, in runtime index
+  // order: every device of each linked backend, the CPU last (#4463).
+  // A device is listed whether or not a bundle is loaded on it, so a
+  // client can offer it before loading anything. The list is read once,
+  // on the first Capabilities call or the first load, whichever comes
+  // first; a device plugged in later is not seen until the server
+  // restarts. The CPU is always listed.
+  repeated DetectedDevice devices = 8;
+
+  // Every backend this version of the runtime knows, one entry each:
+  // the backends linked into this binary in device order, then the
+  // others. A backend that is not linked can list no device whatever
+  // the machine holds.
+  repeated BackendStatus backends = 9;
 }
 
 // The level of one message the runtime logged.
@@ -285,8 +301,9 @@ message BundleCapabilities
   // ("turbo-tagger:pos", "turbo-tagger:morphology", "turbo-tagger:entities",
   // "turbo-tagger:dependencies", "turbo-tagger:lemmas", "turbo-tagger:spans",
   // "turbo-tagger:relations", "turbo-tagger:sentences", "turbo-tagger:words",
-  // "turbo-tagger:coref", "turbo:gliner", "turbo:zero-shot-relations"), in
-  // that order; empty for a bundle without heads.
+  // "turbo-tagger:coref", "turbo-tagger:xpos", "turbo:gliner",
+  // "turbo:zero-shot-relations"), in that order; empty for a bundle
+  // without heads.
   // "turbo-tagger:heads" and the annotate-v1 profile run every one listed.
   repeated string head_steps = 9;
 
@@ -430,18 +447,29 @@ message LoadBundleRequest
   // the runtime lists no such device; the model never loads elsewhere.
   optional DeviceName device_name = 14;
 
-  // Who loads the bundle. On a server with a model catalog
-  // (--catalog-dir), a bundle whose manifest names a licence that needs
-  // acceptance (docs/zoo.md) loads only for a user who accepted it in the
-  // catalog's acceptance file; otherwise FAILED_PRECONDITION names the
-  // terms. Without a catalog there is no acceptance file and nothing is
-  // checked.
+  // Who loads the bundle. Each licence the bundle names (the model's, the
+  // data each head was trained on, each package part's) that is not
+  // permissive (docs/zoo.md, licence classes) needs a person's yes before
+  // the bundle loads (docs/kserve.md, Licences at load): for accept-first
+  // terms, this user's acceptance in the acceptance file (the catalog's,
+  // else the zoo home's), or the licence named in `accept_licences`.
+  // Otherwise FAILED_PRECONDITION names every licence still to accept,
+  // with one `turbo-licence` metadata value each.
   string user = 12;
 
   // Optional stored stopword or glossary artifacts resolved from the
   // vocabulary store (--vocabulary-dir) before the bundle is registered
   // and bound as defaults for requests against it (#2013).
   optional VocabularyBinding vocabulary = 13;
+
+  // The licences the person loading the bundle has read and accepts for
+  // this load, each by its identifier as the refusal names it (the
+  // `turbo-licence` metadata values, percent-decoded). A licence named
+  // here needs nothing else for this load; restricted terms (research-only,
+  // no-derivatives, proprietary, no licence, or a licence the zoo does
+  // not know) can be accepted only here or by `--accept-terms` at start.
+  // Nothing is recorded, and a name the bundle does not carry is ignored.
+  repeated string accept_licences = 15;
 }
 
 // A device's backend, as turbo_device_info.backend names it.
@@ -525,6 +553,50 @@ message DeviceName
 {
   DeviceBackend backend = 1;
   uint32 ordinal = 2;
+}
+
+// One device the runtime found on this machine, as
+// turbo_runtime_device_info describes it.
+message DetectedDevice
+{
+  DeviceBackend backend = 1;
+  // DEVICE_KIND_UNSPECIFIED when the device's description could not be
+  // read; device_name, arch and vendor are then empty, and
+  // runtime_warnings says why.
+  DeviceKind kind = 2;
+  // What the driver calls the device (turbo_device_info.name).
+  string device_name = 3;
+  // The device's index within its backend (turbo_device_info.ordinal):
+  // with backend, the DeviceName that LoadBundle takes.
+  uint32 ordinal = 4;
+  // The label benchmarks are filed under (turbo_device_info.arch):
+  // rtx4080, b70, m2; for a CPU the instruction set. Empty where the
+  // backend has none.
+  string arch = 5;
+  // Who makes the device (turbo_device_info.vendor); empty if unknown.
+  string vendor = 6;
+  // The device's memory in bytes, host memory for a CPU or a device
+  // that shares it; 0 if unknown.
+  uint64 memory_total = 7;
+}
+
+// One backend of the runtime, and whether this binary can use it.
+message BackendStatus
+{
+  DeviceBackend backend = 1;
+  // Whether the backend is compiled into this binary (turbo_version()
+  // names it). False means this build cannot use such a device; another
+  // build of the same version can.
+  bool linked = 2;
+  // How many of its devices are in CapabilitiesResponse.devices.
+  uint32 devices = 3;
+  // What the backend's probes failed with, every message joined: no
+  // driver, a driver older than the runtime, a device that is busy.
+  // Set for a linked backend only. With `devices` 0 it is why the
+  // backend lists none; beside a count it is why another of its
+  // devices is missing. Empty when every probe succeeded, a machine
+  // without such a device included.
+  string probe_failure = 4;
 }
 
 message LoadBundleResponse
@@ -1834,6 +1906,9 @@ message BudgetSpec
   uint32 target_tokens = 3;
   uint32 size_weight = 4;
   uint32 overhead = 5;
+  // Also answer with the fill-and-cut plan at this budget, in the entry's
+  // `StrategyComparisonEntryProto.fill_and_cut` (#4480).
+  bool fill_and_cut = 6;
 }
 
 message ProjectChunksRequest
@@ -1973,16 +2048,76 @@ message TermVectorStackProto
   float other_weight = 8;
 }
 
+// How close one choice of the optimizer was (#4480). The optimizer picks
+// where a chunk ends knowing the cheapest way to cut everything after it,
+// so each chunk it cut has one such choice.
+message CutDecisionProto
+{
+  // The chunk whose end was chosen: a row of the entry's `cut_starts`.
+  uint32 chunk = 1;
+  // Cost of the cheapest plan from this chunk's start to the end of its
+  // top-level section: this chunk and the best cuts after it.
+  int64 best_cost = 2;
+  // Cost of the cheapest such plan that ends this chunk anywhere else.
+  // Absent when the budget allows this chunk only one end.
+  optional int64 second_best_cost = 3;
+  // `second_best_cost` less `best_cost`: what the next best end would
+  // have cost more. Never negative; 0 is a tie, which the earlier end
+  // wins. Absent with `second_best_cost`.
+  optional int64 margin = 4;
+}
+
+// The retrieval chunks of one plan in text order, without the parent rows
+// of sections (#4480). The three columns have one value per chunk.
+message ChunkPlanProto
+{
+  // Where each chunk starts, in the request's offset mode.
+  repeated uint32 cut_starts = 1;
+  // Each chunk's size in the model's tokens, the budget's overhead
+  // included.
+  repeated uint32 chunk_tokens = 2;
+  // What each chunk costs: the price of the boundary that closes it (none
+  // at the end of its section) plus its size penalty at this budget.
+  repeated int64 chunk_costs = 3;
+  // The sum of `chunk_costs`.
+  int64 total_cost = 4;
+  // How many chunks are over `max_tokens`.
+  uint32 over_budget_count = 5;
+}
+
 message StrategyComparisonEntryProto
 {
   string name = 1;
   BudgetSpec budget = 2;
+  // Every row of the plan: with document structure, one parent row per
+  // top-level section comes before the chunks cut from it.
   uint32 chunk_count = 3;
   uint32 over_budget_count = 4;
   int64 total_cost = 5;
+  // Rows that start where a row of the baseline starts, on the same
+  // level and under the same parent, and the stretches where the two
+  // differ. Offsets only: a row may start inside a sentence, as the
+  // pieces of a sentence split at clause cuts do.
   uint32 matched_cuts_with_baseline = 6;
   uint32 disagreements_with_baseline = 7;
+  // Where each row starts, parent rows included: a section's start is
+  // listed for its parent row and again for its first chunk.
   repeated uint32 cut_starts = 8;
+  // Present when the entry's `budget.fill_and_cut` was set: the plan that
+  // fills each chunk with sentences until the next would pass
+  // `max_tokens` and cuts there, never looking at what a cut costs. Only
+  // the choice of cuts differs from the entry's own plan. It is priced
+  // with the same boundary costs and size penalty, never fills across a
+  // top-level section, keeps whole the blocks the optimizer keeps whole
+  // and splits a sentence over the maximum the same way. Its
+  // `total_cost` is therefore never under the entry's.
+  optional ChunkPlanProto fill_and_cut = 9;
+  // One decision per chunk the optimizer cut, in row order. Parent rows
+  // and the pieces of a sentence split at clause cuts have none, and
+  // neither has `greedy_sentences`, which the optimizer does not cut. A
+  // graph the decision trace refuses, such as one with an empty
+  // sentence, has its plans and no decisions.
+  repeated CutDecisionProto decisions = 10;
 }
 
 message StrategyMatrixProto

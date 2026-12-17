@@ -14,6 +14,7 @@ use turbo_kserve::proto::result::analysis_service_client::AnalysisServiceClient;
 use turbo_kserve::proto::result::analyze_progressive_event::Event;
 use turbo_kserve::proto::result::*;
 use turbo_kserve::results::document::codecs;
+use turbo_kserve::results::typed::inspect_document_graph;
 use turbo_kserve::{Serve, Server};
 
 use crate::common::{Analysis, cpu};
@@ -112,4 +113,39 @@ pub fn layers(complete: &DocumentGraphResponse) -> Vec<(String, String)> {
         complete.layers.iter().map(|l| (l.layer.clone(), l.instance.clone())).collect();
     out.sort_unstable();
     out
+}
+
+pub fn typed(complete: &DocumentGraphResponse, offsets: OffsetMode) -> TypedDocumentResult {
+    inspect_document_graph(&InspectDocumentGraphRequest {
+        doc_id: "heads".into(),
+        graph: complete.graph.to_vec(),
+        view: 0,
+        offsets: offsets as i32,
+        pii_output: None,
+        binding: None,
+        operation_key: String::new(),
+        pii_policy: None,
+    })
+    .unwrap()
+}
+
+/// Every annotation offset of every layer in UTF-16 and code points is
+/// the UTF-8 one converted over the text.
+pub fn offsets_agree(complete: &DocumentGraphResponse, text: &str) {
+    let (u8s, u16s, cps) =
+        (typed(complete, OffsetMode::Utf8), typed(complete, OffsetMode::Utf16), typed(complete, OffsetMode::CodePoint));
+    let utf16 = |b: u32| text[..b as usize].encode_utf16().count() as u32;
+    let cp = |b: u32| text[..b as usize].chars().count() as u32;
+    let mut checked = 0;
+    for ((a, b), c) in u8s.layers.iter().zip(&u16s.layers).zip(&cps.layers) {
+        for ((x, y), z) in a.annotations.iter().zip(&b.annotations).zip(&c.annotations) {
+            for ((f, g), h) in x.spans.iter().zip(&y.spans).zip(&z.spans) {
+                assert!(text.is_char_boundary(f.start as usize) && text.is_char_boundary(f.end as usize), "{}", a.id);
+                assert_eq!((g.start, g.end), (utf16(f.start), utf16(f.end)), "UTF-16 in {}", a.id);
+                assert_eq!((h.start, h.end), (cp(f.start), cp(f.end)), "code points in {}", a.id);
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 0);
 }

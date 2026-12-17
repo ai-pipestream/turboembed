@@ -11,7 +11,7 @@ own file; generate a client from it in any language with gRPC.
 
 | RPC | Answer |
 |---|---|
-| `Capabilities` | One entry per loaded bundle, and the result-message limits. |
+| `Capabilities` | One entry per loaded bundle, the result-message limits, and the devices found on the machine. |
 | `LoadBundle` | Serves a bundle under a name; answers with its new entry. |
 | `UnloadBundle` | Stops serving a name. |
 | `ReloadConfig` | Reads the `--config` file again and serves what it lists; answers the models it added, replaced, removed and kept, and the configured profiles served. |
@@ -86,7 +86,11 @@ chunks `turbo:chunker` cuts, under listed steps or a profile:
 `max_tokens` is the most tokens of the model's one chunk may hold (0 is
 the model's window) and `target_tokens` the size the chunker aims for
 (0 is half of `max_tokens`). Unset, the chunker's budget is the model's
-own, as before. A `max_tokens` over the model's window, one no larger
+own, as before. The pipeline's size weight, what a chunk pays for being
+a whole target off, is 1,000 at every target, the cost of one sentence
+boundary, and is not a field of the request;
+[chunker-size-weight.md](chunker-size-weight.md) has the measurement
+behind it. A `max_tokens` over the model's window, one no larger
 than the special and prompt tokens every row carries, and a
 `target_tokens` over `max_tokens` are `TURBO_E_INVALID_ARGUMENT` naming
 field 19 before anything runs, and so is a budget on a pipeline whose
@@ -253,6 +257,7 @@ for the layer it writes, and `Capabilities` lists a bundle's steps under
 | `turbo-tagger:sentences` | `HEAD_SENTENCE_BOUNDARY`, layer `sentences` | `Sentences` | `head.sentences` |
 | `turbo-tagger:words` | `HEAD_TOKEN_SPLIT`, layer `words` | `Words` (`turbo:words`) | `head.words` |
 | `turbo-tagger:coref` | `HEAD_COREF_RANKER`, layer `coref` | `Groups<Entities>` and `Edges<Entities, Entities>` instance `coref` | `head.coref` |
+| `turbo-tagger:xpos` | `HEAD_TOKEN_TAGGER`, `SCHEME_TAGS`, layer `xpos` | `PosTags` instance `xpos` | `head.xpos` |
 
 Each layer is the one the `turbo-tagger` crate's annotator writes
 (`MultiTask`, `SentenceTagger`, `WordTagger`, `SpanTagger`,
@@ -262,11 +267,96 @@ UTF-8 bytes, UTF-16 code units and code points through the view's
 offset table; a split word is a byte subspan of its token when the
 pieces tile it, or an explicit form over the token otherwise.
 
+#### What a Universal Dependencies head reads
+
+A head trained on a Universal Dependencies treebank learned from the
+treebank's words: `did` and `n't` are two words there, and so are `de`
+and `el`. The search tokens (`turbo-tokenize:uax29-untyped`) keep
+`didn't` and `del` whole. Which of the two a tagging head reads follows
+from the request, by one rule:
+
+- **The request runs `turbo-tagger:words`** (always the case under
+  `turbo-tagger:heads` and `annotate-v1` on a bundle with a
+  `HEAD_TOKEN_SPLIT` head). The part of speech, morphology, lemma and
+  dependency steps read the `turbo:words` layer the split head wrote.
+  Each word is given to the encoder by its own form, which is the read
+  the trainer makes of a treebank's words, and each step writes the
+  word-anchored layer in place of the token-anchored one:
+
+  | Step | Layer written over the words |
+  |---|---|
+  | `turbo-tagger:pos` | `WordPosTags` (`turbo:pos<turbo:words>`) |
+  | `turbo-tagger:morphology` | `MorphFeatures<Words>` (`turbo:feats<turbo:words>`) |
+  | `turbo-tagger:lemmas` | `WordLemmas` (`turbo:lemmas<turbo:words>`) |
+  | `turbo-tagger:dependencies` | `WordDependencies` (`turbo:dependencies<turbo:words>`) |
+  | `turbo-tagger:xpos` | `WordPosTags` instance `xpos` (`turbo:pos<turbo:words>`, Language-specific tags) |
+
+  A row is one word, and a dependency head is a word index. A word's
+  offsets are its subspan of the token when its form tiles the token's
+  bytes, or the whole token's span otherwise. The token-anchored layer of
+  the same step is not written, so a caller never holds two readings of
+  one sentence.
+- **The request does not run `turbo-tagger:words`** (the bundle has no
+  split head, or the steps are named one by one without it). The same
+  steps read the search tokens and write `PosTags` (and its `xpos`
+  instance), `MorphFeatures<Tokens>`, `Lemmas` and `Dependencies<Tokens>`.
+
+The entity, span, relation, coreference and sentence steps read the
+tokens in both cases. A sentence whose words split no token gives the
+same rows either way, value for value, and costs no second encoder read;
+only a sentence with a split word is read again by its words.
+
+Two limits hold in both cases. A word always lies inside a search token,
+and the search tokenizer writes no token for a punctuation mark, so the
+heads see no punctuation words: a treebank-trained parser reads
+`She did n't answer` where its treebank had `She did n't answer .`, and
+its scores on gold treebank words (the scores a model's catalog entry
+quotes) are an upper bound on what the server gives. And three readers
+take the token-anchored layers only, so on a request that ran the split
+head they find none of the heads' answers:
+
+- `turbo-stem:terms` reads `PosTags` and `Lemmas` when they are there.
+  Its terms layer then carries no lemma column, also for
+  `turbo-keywords:yake`, which reads those terms.
+- The search projection (`SearchDocumentProjection`) reads `Lemmas` and
+  `Dependencies<Tokens>`, so its terms are the tokens' surface text.
+- `InspectDocumentWindow` labels a token with its `PosTags` tag, so its
+  tokens are labelled `token`.
+
+A pipeline that needs the heads' lemmas in its terms on such a bundle
+names the head steps one by one without `turbo-tagger:words`.
+
+`server/tests/progressive_heads_words.rs` holds the word-anchored layers
+to the trainer's read of the same word forms, field for field, and
+`server/tests/progressive_heads_conllu.rs` holds the CoNLL-U export of
+`She didn't answer the second question.` to one row a word.
+
+#### Language-specific tags
+
+`turbo-tagger:pos` writes the universal tags (UPOS) of the head on layer
+`turboembed:pos`. A bundle may carry a second tag head for the language's
+own tag set on layer `turboembed:xpos`, as the English syntax bundle
+carries the Penn Treebank tags (`VBD` against `VBN`, `NNS` against
+`NNPS`). `turbo-tagger:xpos` runs that head and writes its tags as the
+`xpos` instance of `PosTags`: a layer of its own in the answer
+(`TypedLayer.id` `turbo:pos`, `instance` `xpos`), each
+`PosTagAnnotation.tagset` naming the head. The default instance stays
+the universal head's, bit for bit what it is without the step, and
+every step that reads part-of-speech tags reads the default instance.
+Under the split head (above) the step reads the words and writes the
+`xpos` instance of `WordPosTags`, so the Penn tags describe the same
+rows as the universal ones. `FormatDocument` `conllu` writes the
+instance to column 5 (`XPOS`),
+beside the universal tags in column 4, and leaves the column `_`
+without it. The step decodes from the request's one encoder read, so
+it adds no forward (`server/tests/progressive_heads_xpos.rs`).
+
 #### Selection
 
 A step resolves to one head of the bundle by kind, label scheme and
-layer: tags for part of speech and morphology, BIO or BILOU for
-entities. `step@head` (`turbo-tagger:pos@upos`) selects a head by name.
+layer: tags for part of speech, language-specific tags and morphology,
+BIO or BILOU for entities. `step@head` (`turbo-tagger:pos@upos`) selects
+a head by name.
 `head_steps` lists a step when the bundle has at least one head it takes.
 The refusals are named in the message:
 
@@ -308,6 +398,13 @@ and the most layer taps any head reads. The windows follow one plan:
   read the tokens, run after it; normalization steps are refused beside
   a learned sentence step.
 
+When the request runs `turbo-tagger:words`, the steps that read the words
+(above) take the token read for every sentence whose words are its
+tokens, and one more read for the rest: the sentences holding a split
+word, each by its word forms, or under a whole-view head the view's
+words as one sequence. The second read is cached for the request like
+the first, so the four word-anchored steps share it.
+
 The span, relation and coreference steps decode through the tagger
 crate's decoders (`SpanHead`, `RelationHead`, `CorefHead`) and open no
 encoder of their own, so adding a compatible head adds no encoder
@@ -324,7 +421,7 @@ such a bundle, refuses with `TURBO_E_BUNDLE_NOT_FOUND` naming the
 `head.*` requirement; with no `req.model`, the pipeline runs on the
 first loaded embed bundle providing every head it needs.
 
-Converted GLiNER and GLiNER2 packages add two request-driven steps outside the
+Converted GLiNER, GLiNER2 and GLiREL packages add two request-driven steps outside the
 bundle-head table. [Load these packages](#load-gliner-packages)
 before requesting either step.
 
@@ -357,7 +454,11 @@ is refused with `TURBO_E_BUNDLE_NOT_FOUND`.
 `relations` carries labels with optional thresholds, symmetry, domain/range
 entity kinds, and sentence scoping. In gRPC, `relations.within_sentence`
 defaults to false, allowing pairs across sentences. Separate model fields
-let one request run GLiNER entities and GLiNER2 relations. `turbo:subwords`
+let one request run GLiNER entities and GLiNER2 or GLiREL relations.
+`turbo:zero-shot-relations` scores the document's default `Entities` layer
+with whichever `TASK_RELATION` package `relation_model` names, writing the
+same `Relations`, `Edges<Entities, Entities>` and `Evidence<Relations>`
+layers for both scorers. `turbo:subwords`
 uses the GLiNER package's own tokenizer when present, including normalized-view
 projection, so smart chunking works without another embedding bundle.
 
@@ -453,8 +554,9 @@ refused by name: `turbo:chunker` without a bundle (it reads
 A document over `turbo:zero-shot-relations`' mention or pair caps fails
 that step with `TURBO_E_CAPACITY`, and the failure message names the
 limit and both counts, never the text. With no candidate pairs, the step
-skips scoring. The GLiNER2 encoder's `max_sequence` counts subwords in the
-full prompt, including the text, labels, and special tokens. When
+skips scoring. The relation encoder's `max_sequence` counts subwords in the
+full prompt, including the text, labels, and special tokens; GLiREL also
+enforces its word limit (`glirel max_len`, reported in `schema.max_words`). When
 `within_sentence` is true and `Sentences` is present, the step retries an
 overflowing prompt only for sentences with candidate pairs. If a sentence
 prompt still exceeds the limit, the step recursively halves its label list.
@@ -841,23 +943,26 @@ request, per loaded bundle:
 | `context_limit` | The session's row ceiling, specials included: the longest token row a run accepts, and the largest `max_tokens` a text request may name. A longer row is `TURBO_E_CAPACITY` naming `max_seq`. The default embedding text-row budget can exceed this ceiling. |
 | `batch_limit` | Rows per run; a larger batch is `TURBO_E_CAPACITY` naming `max_batch`. |
 | `schema` | The limits an extraction schema may carry, the schema-extract crate's `Limits` (`max_entity_types`, `max_classification_tasks`, `max_labels_per_task`, `max_structures`, `max_fields_per_structure`, `max_text_bytes`, `max_prompt_subwords`, `max_words`); unset until the server loads a bundle whose task reads a schema. |
-| `head_steps` | The `AnalyzeDocumentProgressive` head steps the bundle's heads serve (`turbo-tagger:pos`, `turbo-tagger:morphology`, `turbo-tagger:entities`, `turbo-tagger:dependencies`, `turbo-tagger:lemmas`, `turbo-tagger:spans`, `turbo-tagger:relations`, `turbo-tagger:sentences`, `turbo-tagger:words`, `turbo-tagger:coref`), in that order; empty for a bundle without heads. |
+| `head_steps` | The `AnalyzeDocumentProgressive` head steps the bundle's heads serve (`turbo-tagger:pos`, `turbo-tagger:morphology`, `turbo-tagger:entities`, `turbo-tagger:dependencies`, `turbo-tagger:lemmas`, `turbo-tagger:spans`, `turbo-tagger:relations`, `turbo-tagger:sentences`, `turbo-tagger:words`, `turbo-tagger:coref`, `turbo-tagger:xpos`), in that order; empty for a bundle without heads. |
 | `vocabulary` | Optional stored `stopwords` and `glossary` `VocabularyArtifactRef` bindings bound to the bundle at `LoadBundle`. |
-| `execution` | Typed `BundleExecution` (`backend`, `kind`, `device_name`, `ordinal`, `compute_dtype`, `precision`, and `parts` as `ExecutionParts`). Session-backed bundles report runtime and session values. GLiNER and GLiNER2 packages read placement back from the opened encoder session (or CPU fallback when no core bundle is present) and fill `parts` with `encoder`, `recurrent`, and `heads` (`DeviceName`). |
+| `execution` | Typed `BundleExecution` (`backend`, `kind`, `device_name`, `ordinal`, `compute_dtype`, `precision`, and `parts` as `ExecutionParts`). Session-backed bundles report runtime and session values. GLiNER, GLiNER2 and GLiREL packages read placement back from the opened encoder session (or CPU fallback when no core bundle is present) and fill `parts` with `encoder`, `recurrent`, and `heads` (`DeviceName`). |
 | `truncate_limit` | `TASK_EMBED` only: the default token budget of one embedding text row (vectors and vector codes), specials and any prompt prefix included, used when the request names no `max_tokens`. It is the bundle's own length, not the session's: `static_embedding.max_length` for a static model (512 for the potion models, whose `context_limit` is 8192), else `embed.max_seq`. A longer text is cut to it under `TRUNCATE_MODEL`, `TRUNCATE_RIGHT` or `TRUNCATE_LEFT`, and is `TURBO_E_CAPACITY` naming `max_tokens` under `TRUNCATE_NONE`. A request's own `max_tokens` replaces the budget, up to `context_limit`. A row of this budget still over `context_limit`, on a fixed-shape artifact or a server started with a smaller `max_seq`, is `TURBO_E_CAPACITY`, not cut again. Sparse terms, token vectors, and multires vectors use `context_limit` as the default window budget. A value of 0 for `truncate_limit` means the embedding text-row budget does not apply to that task. |
 | `checkpoint_sha256` | `TASK_OPEN_SPAN` only: the SHA-256 of the GLiNER package's encoder `weights_sha256` and `heads_sha256`, joined by `:`, the source weights the load checked. A sealed copy, an alias and another runtime build of one checkpoint share it; a separately tuned head or encoder does not. `open_span.ensemble` counts voters by it. Empty for other tasks. |
 | `sparse_embeddings` | `TASK_EMBED` only: whether the loaded model has the masked-language head that learned sparse terms need. Unset for other tasks. |
 
 `LoadBundle` and `Capabilities` report the same source until the model is
-unloaded. GLiNER and GLiNER2 relation packages use the encoder package's
-`source_repository` and `source_revision` for both the source and the
-`ModelRef` id and revision. For a standard bundle, use `source.commit`
-to identify the upstream checkpoint and `ModelRef.revision` to identify
-the bundle revision.
+unloaded. GLiNER and GLiNER2 packages use the encoder package's
+`source_repository` and `source_revision` for both `source` and `ModelRef` id
+and revision, while GLiREL takes both `source` and `ModelRef` from
+`glirel.json`'s `repository`, `revision` and `sha256`. For a standard bundle, use
+`source.commit` to identify the upstream checkpoint and `ModelRef.revision` to
+identify the bundle revision.
 
-For `TASK_RELATION`, zero in `schema.max_text_bytes` and `schema.max_words`
-means that no separate limit is advertised for either field. Relation
-labels, prompt markers, and input text share the encoder's subword budget.
+For `TASK_RELATION`, GLiREL advertises its word ceiling in `schema.max_words`
+(512 for `jackboyla/glirel-large-v0`); zero in `schema.max_text_bytes` or in
+GLiNER2's `schema.max_words` means that no separate limit is advertised for
+that field. Relation labels, prompt markers, and input text share the
+encoder's subword budget.
 
 The limits are the session's: what a request is actually held to, where a
 server started below the model's limits. `truncate_limit` alone is the
@@ -885,7 +990,8 @@ does a reload asked for while the start still loads its models, one that
 finds the served list moved by another `LoadBundle` or `UnloadBundle`
 while it loaded, and one the server's stop overtook. A file over
 `max_loaded_models` is `TURBO_E_CAPACITY`, refused before anything loads. The
-light build answers `UNIMPLEMENTED` and reloads on SIGHUP.
+light build ([kserve-lite.md](kserve-lite.md)) serves `ReloadConfig` under
+`--admin` and reloads on SIGHUP as the full build does.
 
 Load, unload and reload are admin calls, and the server does not serve them by
 default: start it with `--admin` (docs/grpc.md, Flags) to answer them
@@ -903,15 +1009,29 @@ advertised on `BundleCapabilities.vocabulary` (field 10). Any load,
 vocabulary resolution, or session creation
 failure returns its mapped gRPC status code with `turbo-code` and
 `turbo-field` trailing metadata (docs/kserve.md, Errors).
-On a server started with a catalog (docs/grpc-catalog.md), a bundle whose
-`model.license` is in a class that needs acceptance (docs/zoo.md, licence
-classes) loads only for a user who accepted it in the catalog's
-acceptance file: `user` (field 12) names that user, and a load without
-one, or for a user who has not accepted, refuses with
-`TURBO_E_INVALID_STATE` (`FAILED_PRECONDITION`) naming the terms to read.
-A `LicenseRef-RestrictedPublic` bundle names no host, so any of the user's
-acceptances under that licence counts. A permissive bundle, or one on a
-server without a catalog, needs no user.
+Every load checks the licences the bundle or package names before
+anything is loaded, with or without a catalog (docs/kserve.md, Licences
+at load): the model's `model.license`, the data each head was trained
+on (`head_provenance[].spdx`), and a package's `glirel.json`,
+`deberta.json` under `encoder/` and `manifest.json` under
+`encoder-bundle/`. A permissive licence needs nothing. An accept-first
+licence (docs/zoo.md, licence classes) needs the acceptance of `user`
+(field 12) in the acceptance file, the catalog's or else the zoo
+home's; a `LicenseRef-RestrictedPublic` bundle names no host, so any of
+the user's acceptances under that licence counts. A restricted licence
+(the zoo's refused class) or one the zoo does not know has nothing the
+file can hold. Either kind also loads when the request names it in
+`accept_licences` (field 15): the person loading has read the terms and
+accepts them for this load, and nothing is recorded. Otherwise the load
+refuses with `TURBO_E_INVALID_STATE` (`FAILED_PRECONDITION`) naming
+every licence still to accept, the text to read and how to accept it,
+with one `turbo-licence` metadata value per licence (percent-encoded),
+which is what `accept_licences` names; `turbo-field` is 12 when the
+server has an acceptance file and `user` is empty.
+A head whose `license_class` needs acceptance while `head_provenance`
+names no licence for it that needs a yes is refused by name
+(`TURBO_E_INVALID_STATE`) before anything is asked, since there are no
+terms a person could have accepted.
 Even with the flag they take a plaintext, unauthenticated gRPC port into
 trust, the same trust every request already carries; put the port behind
 what a deployment uses for that (docs/grpc.md, Starting it).
@@ -934,8 +1054,9 @@ a tuning cache the library gave up on. At most 64 are kept, and
 server also prints every runtime message of info level and above on
 stderr as `turbo-kserve: runtime: <level>: <message>`, among them one
 line for each linked backend that answered a device count, with the
-number it lists. The first load creates the runtime, so both fields are
-empty before it. `Capabilities` is not an admin call, and a message can
+number it lists. The runtime is created by the first load or the first
+`Capabilities` call, whichever comes first, so the answer carries what
+its probes logged. `Capabilities` is not an admin call, and a message can
 name a file on the server (a kernel or tuning cache path), so any caller
 that may list capabilities reads those paths.
 
@@ -947,15 +1068,58 @@ method that is not listed answers `UNIMPLEMENTED` whatever the request; a
 listed one can still refuse a call by how the server was started, as an
 admin call does without `--admin`. The full build lists
 every method of this page; the light build
-([kserve-lite.md](kserve-lite.md)) lists `Capabilities` and
-`ProjectChunks` of this service beside the KServe v2, health, catalog
-and reflection methods, and a client reads the list to tell which build
-it reached.
+([kserve-lite.md](kserve-lite.md)) lists `Capabilities`, `LoadBundle`,
+`ProjectChunks`, `ReloadConfig` and `UnloadBundle` of this service beside
+the KServe v2, health, catalog and reflection methods, and a client reads
+the list to tell which build it reached.
+
+### Devices found
+
+`CapabilitiesResponse.devices` (field 8) lists every device the runtime
+found on the machine, whether or not a bundle is loaded on it, so a
+client can offer a device before it loads anything there. The CPU is
+always listed, last.
+
+| Field | What it holds |
+|---|---|
+| `backend`, `ordinal` | The device's name: with these two, the `DeviceName` that `LoadBundle` takes, and the `cuda:0` of `--model device=` (docs/grpc.md, Device names and indices). |
+| `kind` | `DEVICE_KIND_CPU`, `_GPU`, `_IGPU` or `_NPU`. |
+| `device_name` | What the driver calls it. |
+| `arch` | The label benchmarks are filed under, such as `rtx4080`, `b70` or `m2`; for a CPU its instruction set. |
+| `vendor` | Who makes it; empty if unknown. |
+| `memory_total` | Its memory in bytes, host memory for a CPU or a device that shares it; 0 if unknown. |
+
+A device whose description could not be read is still listed by
+`backend` and `ordinal`, with `DEVICE_KIND_UNSPECIFIED` and empty
+texts; `runtime_warnings` says why. A device of a backend this version
+of the API has no value for (a newer runtime library) is listed with
+`DEVICE_BACKEND_UNSPECIFIED`, and that backend has no `backends` entry.
+
+`CapabilitiesResponse.backends` (field 9) has one `BackendStatus` for
+every backend the runtime knows (`cpu`, `cuda`, `levelzero`, `metal`,
+`hailo`, `npu`): the ones linked into this binary first, in device
+order, then the others. It answers the question the device list cannot:
+why a device is missing.
+
+| `linked` | `devices` | `probe_failure` | What it means |
+|---|---|---|---|
+| false | 0 | empty | This build does not include the backend. Another build of the same version can use such a device. |
+| true | 0 | empty | The backend is in the build and the machine has no such device. |
+| true | 0 | a reason | The backend is in the build and its probe failed: no driver, a driver older than the runtime, a device that is busy. |
+| true | 1 or more | empty | That many of its devices are in `devices`. |
+| true | 1 or more | a reason | That many are in `devices`, and at least one more failed its probe: the reason names it. |
+
+The listing is read once, on the first `Capabilities` call or the first
+load, and kept (calls that arrive together wait for that one read): a device plugged in later is not seen until the server
+restarts. A device being listed says the runtime can open it, not that
+a given bundle runs there: a bundle loads on the backends its artifacts
+name (docs/bundle.md), and `LoadBundle` refuses the others. Both builds
+answer these two fields.
 
 ### Load GLiNER packages
 
 Start `turbo-kserve` with `--admin`. Point `bundle` to the converted
-GLiNER or GLiNER2 package directory on the server. For example, with
+GLiNER, GLiNER2 or GLiREL package directory on the server. For example, with
 grpcurl and a local plaintext gRPC listener:
 
 ```sh
@@ -966,8 +1130,10 @@ grpcurl -plaintext -import-path server/proto -proto turbo_analysis.proto \
 ```
 
 Use the returned served name as `model` for GLiNER or `relation_model`
-for GLiNER2. GLiREL is available only through the
-[Rust library](glirel-relations.md#on-a-device-library-only).
+for GLiNER2 and GLiREL
+([glirel-relations.md](glirel-relations.md#on-a-device-and-in-the-server)). For
+an accept-first GLiREL package (`CC-BY-NC-SA-4.0`), pass `user` (field 12)
+naming a user who accepted that licence, or name it in `accept_licences`.
 
 With `device_name` set, leave `device` at zero and `select_device` false.
 To select automatically, set only `select_device = true` among the device
@@ -2122,7 +2288,9 @@ tagger crate's annotators (partial bundles, morphology, BIO and span
 entities, relations, learned sentences, word splits, coreference) on
 Unicode text read in several windows, every head layer's offsets in all
 three `OffsetMode`s, the named selection refusals, and encoder forwards
-over whole requests.
+over whole requests. `progressive_heads_conllu.rs` formats what
+`annotate-v1` writes from a bundle with a token split head beside its
+tagging heads as CoNLL-U and finds every column filled.
 `server/tests/input_binding.rs` proves the caller's `InputBinding` on
 `AnalyzeStream` answers, progressive receipts and sink items:
 copied as given, absent when not sent, the projection and its receipt

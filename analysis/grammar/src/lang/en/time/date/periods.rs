@@ -119,6 +119,50 @@ pub(in crate::lang) fn b_week_n(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     ((1..=53).contains(&w)).then(|| emit_date(c, DateSpec::Week { year, week: w as u8 }))?
 }
 
+/// Whether the lexeme at `pos` opens a moved date (`3 days from today`,
+/// `3 dagen vanaf vandaag`) that `grammar` keeps as a mention. Every node
+/// starting at `pos` is final once any earlier rule is
+/// built or checked.
+pub(in crate::lang) fn opens_moved_date(
+    c: &Ctx<'_>,
+    pos: usize,
+    grammar: &dyn Grammar,
+    moved: Dim,
+    duration: Dim,
+) -> bool {
+    let stands = |m: &Node| grammar.keep(Output::Time, m, &Ctx { start: pos, end: m.end as usize, ..*c });
+    c.nodes_at(pos, moved).any(|m| c.nodes_at(pos, duration).any(|d| d.end < m.end) && stands(m))
+}
+
+/// `week 3`, `the week 3`: that week of the year, read by `b_week_n`,
+/// unless the number opens a moved date that `grammar` reads (`the week 3
+/// days from today`, `semana 3 días después de hoy`): then it counts that
+/// date's duration and names no week. Any other words after the number
+/// keep the week (`week 3 day 2`, `week 3 days from the list`, `week 3
+/// days before lunch`), and so does a moved date the grammar would not
+/// keep as a mention, such as one across a paragraph break. `moved` is the
+/// grammar's category of moved dates and `duration` its durations; a moved
+/// date that starts at the number and runs past a duration starting there
+/// is one the number counts. Every node starting at the number is final
+/// when this rule is built.
+pub(in crate::lang) fn week_number(
+    v: &[Value],
+    c: &Ctx<'_>,
+    grammar: &dyn Grammar,
+    moved: Dim,
+    duration: Dim,
+) -> Option<Value> {
+    if opens_moved_date(c, c.end - 1, grammar, moved, duration) {
+        return None;
+    }
+    b_week_n(v, c)
+}
+
+/// [`week_number`] with the English moved dates (`3 days from today`).
+pub(in crate::lang) fn b_week_number(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    week_number(v, c, &crate::lang::en::time::ENGLISH_TIMES, DT, DUR)
+}
+
 pub(super) fn week_of(c: &Ctx<'_>, n: u8, of: &Value) -> Option<Value> {
     if let Some(year) = year_of(c, of) {
         return emit_date(c, DateSpec::Week { year, week: n });
@@ -178,17 +222,36 @@ pub(in crate::lang) fn b_nth_quarter_the_year(v: &[Value], c: &Ctx<'_>) -> Optio
     quarter(c, YearRef::Any, nth_quarter(&v[0])?)
 }
 
-/// `next year's first quarter`.
+/// `the first quarter`: of no year said. Before `of` the quarter is part
+/// of what follows (`of 2027`, `of the game`), which longer rules read.
+pub(in crate::lang) fn b_the_nth_quarter(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if c.after().is_some_and(|a| c.word(a) == "of") {
+        return None;
+    }
+    b_nth_quarter_the_year(v, c)
+}
+
+/// `next year's first quarter`. `the year's first quarter` names no year,
+/// as `the first quarter of the year` does not.
 pub(in crate::lang) fn b_years_quarter(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if term(&v[2]).0 != lexicon::unit(lexicon::MONTH_U, 3) {
         return None;
     }
-    quarter(c, year_of(c, &v[0])?, nth_quarter(&v[1])?)
+    let the_year =
+        c.word(c.start) == "the" && c.word(c.start + 1) == "year" && c.lexeme(c.start + 2).kind == Kind::Punct;
+    let year = if the_year { YearRef::Any } else { year_of(c, &v[0])? };
+    quarter(c, year, nth_quarter(&v[1])?)
 }
 
 pub(in crate::lang) fn b_year_half(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let h = small(v.last()?)?;
     ((1..=2).contains(&h)).then(|| emit_date(c, DateSpec::Half { year: full_year(&v[0])?, half: h as u8 }))?
+}
+
+/// `H1 2020`, `h2-2019`: the half before its year.
+pub(in crate::lang) fn b_half_year(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let h = small(&v[0])?;
+    ((1..=2).contains(&h)).then(|| emit_date(c, DateSpec::Half { year: full_year(v.last()?)?, half: h as u8 }))?
 }
 
 pub(in crate::lang) fn b_nth_half_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {

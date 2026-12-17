@@ -4,14 +4,14 @@
 
 use turbo_analysis_layers::{Modifier, Relation};
 
-use crate::engine::{Ctx, Item, Rule, glued_word, node, opt_word, word};
+use crate::engine::{Ctx, Dim, Grammar, Item, Lexicon, Rule, glued_word, node, opt_word, word};
 use crate::time::TimeValue;
 use crate::time::duration::{Duration, MILLI, Unit};
 use crate::value::Value;
 
 use super::super::{ARTICLE, NUM, VULGAR};
 use super::lexicon::{self, NIGHT};
-use super::{AMOUNT, DUR, PLURAL, UNIT, emit, r, term, term_value, tval};
+use super::{AMOUNT, DUR, PLURAL, SHIFT_LENGTH, UNIT, emit, r, term, term_value, tval};
 
 /// An amount said with an article, which a lone `a second` is not.
 pub(crate) const ARTICLE_AMOUNT: u8 = 1;
@@ -131,6 +131,21 @@ pub(crate) fn b_dur_the_hour(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (term(&v[0]).0 == lexicon::unit(lexicon::HOUR, 1)).then(|| b_dur_one(v, c))?
 }
 
+/// Only plain durations supply a shift length. Bind comparisons directly
+/// to the shift so they also cover sums with written zero components.
+pub(crate) fn b_shift_length(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    duration_of(c, &v[0])?;
+    Some(v[0])
+}
+
+/// A written zero can move a point by zero units. Keep it out of standalone
+/// durations and recurrences, where a length must be positive.
+pub(crate) fn b_zero_shift(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    v[0].num()?.value.is_zero().then_some(())?;
+    let (unit, _) = unit_of(&v[1])?;
+    emit_duration(c, Duration::of(unit, 0), Modifier::NONE)
+}
+
 pub(crate) fn b_dur_sum(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if c.has_paragraph_break() {
         return None;
@@ -150,8 +165,55 @@ pub(crate) fn and_fraction(c: &Ctx<'_>, v: &Value, milli: i32) -> Option<Value> 
     emit_duration(c, Duration::of(unit, n.checked_add(milli)?), Modifier::NONE)
 }
 
+fn independent_count(c: &Ctx<'_>) -> bool {
+    let last = c.end - 1;
+    crate::lang::half_starts_count(c.word(last), &c.text[c.lexeme(last).end as usize..])
+}
+
+/// The full phrase disambiguates `a second` from the ordinal.
+fn b_second_and_half(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if independent_count(c) {
+        return None;
+    }
+    emit_duration(c, Duration::of(Unit::Second, MILLI + MILLI / 2), Modifier::NONE)
+}
+
 pub(crate) fn b_dur_and_half(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    and_fraction(c, &v[0], 500)
+    if independent_count(c) {
+        return None;
+    }
+    // A fortnight is stored as two weeks, so its half adds one week.
+    let fortnight =
+        (c.start..c.end).any(|i| matches!(c.word(i), "fortnight" | "fortnights" | "quincena" | "quincenas"));
+    and_fraction(c, &v[0], if fortnight { MILLI } else { MILLI / 2 })
+}
+
+/// Whether the next word, or the word after an `a` or `an` there, is a
+/// `unit` word of `words`: `week` in `half a day and half a week`,
+/// `día` in `medio día y medio día`, `jaar` in `een halve dag en een half jaar`.
+fn unit_follows(c: &Ctx<'_>, words: &Lexicon, unit: Dim) -> bool {
+    let Some(mut next) = c.after() else {
+        return false;
+    };
+    if matches!(c.word(next), "a" | "an") {
+        let Some(after) = (next + 1 < c.lexed.len()).then_some(next + 1) else {
+            return false;
+        };
+        next = after;
+    }
+    words.lookup(c.word(next)).iter().any(|e| e.dim == unit)
+}
+
+/// `a day and a half`, unless the half opens a length right after it:
+/// in `half a day and half a week`, `medio día y media semana`,
+/// `medio día y medio día` and `een halve dag en een half jaar` the
+/// second half belongs to the following unit, not to the first length.
+/// `words` and `unit` are the grammar's lexicon and unit dimension.
+pub(crate) fn and_half_of_own_unit(v: &[Value], c: &Ctx<'_>, words: &Lexicon, unit: Dim) -> Option<Value> {
+    if unit_follows(c, words, unit) {
+        return None;
+    }
+    b_dur_and_half(v, c)
 }
 
 pub(crate) fn b_dur_and_quarter(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -203,8 +265,21 @@ pub(super) static RULES: &[Rule] = &[
     rr("dur_all", DUR, &[word("all"), node(UNIT)], b_dur_one),
     rr("dur_another", DUR, &[word("another"), node(UNIT)], b_dur_one),
     rr("dur_the_hour", DUR, &[word("the"), node(UNIT)], b_dur_the_hour),
+    rr("shift_length", SHIFT_LENGTH, &[node(DUR)], b_shift_length),
+    rr("shift_more", SHIFT_LENGTH, &[word("more"), word("than"), node(SHIFT_LENGTH)], b_more),
+    rr("shift_less", SHIFT_LENGTH, &[word("less"), word("than"), node(SHIFT_LENGTH)], b_less),
+    rr("shift_zero", SHIFT_LENGTH, &[node(NUM), node(UNIT)], b_zero_shift),
+    rr("shift_sum", SHIFT_LENGTH, &[node(SHIFT_LENGTH), opt_word(","), opt_word("and"), node(SHIFT_LENGTH)], b_dur_sum),
     rr("dur_sum", DUR, &[node(DUR), opt_word(","), opt_word("and"), node(DUR)], b_dur_sum),
-    rr("dur_and_half", DUR, &[node(DUR), word("and"), opt_word("a"), word("half")], b_dur_and_half),
+    rr(
+        "dur_second_half",
+        DUR,
+        &[word("a"), word("second"), word("and"), opt_word("a"), word("half")],
+        b_second_and_half,
+    ),
+    rr("dur_and_half", DUR, &[node(DUR), word("and"), opt_word("a"), word("half")], |v, c| {
+        and_half_of_own_unit(v, c, super::ENGLISH_TIMES.lexicon(), UNIT)
+    }),
     rr("dur_and_quarter", DUR, &[node(DUR), word("and"), word("a"), word("quarter")], b_dur_and_quarter),
     rr("dur_more", DUR, &[word("more"), word("than"), node(DUR)], b_more),
     rr("dur_less", DUR, &[word("less"), word("than"), node(DUR)], b_less),

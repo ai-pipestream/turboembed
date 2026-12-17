@@ -12,11 +12,12 @@ use std::sync::Mutex;
 
 use turbo_analysis::{Annotator, Error, Refs, Span, View, ViewId};
 use turbo_analysis_layers::{
-    DAY_SECONDS, Date, DateTime, DocumentDate, Modifier, TimeGrain, TimeKind, TimeMention, Times,
+    DAY_SECONDS, Date, DateTime, DocumentDate, Modifier, Relation, TimeGrain, TimeKind, TimeMention, Times,
 };
 
 use crate::engine::{Grammar, Output, Parser};
 use crate::lang::en::ENGLISH_TIMES;
+use crate::time::holding::hold_end;
 use crate::time::spec::{DateSpec, Edge, Range, TimeOfDay, TimeValue};
 use crate::time::{Resolution, Resolved, Timex, depends_on_reference, resolve};
 
@@ -33,12 +34,24 @@ pub struct TimeAnnotator {
     reference: Option<DateTime>,
     zones: Option<crate::time::zone::Region>,
     include_end_day: bool,
+    keep_empty_windows: bool,
     pool: Mutex<Vec<Parser>>,
 }
 
 impl TimeAnnotator {
     pub fn new(grammar: &'static dyn Grammar) -> TimeAnnotator {
-        TimeAnnotator { grammar, reference: None, zones: None, include_end_day: false, pool: Mutex::new(Vec::new()) }
+        TimeAnnotator {
+            grammar,
+            reference: None,
+            zones: None,
+            include_end_day: false,
+            keep_empty_windows: false,
+            pool: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn for_queries(grammar: &'static dyn Grammar) -> Self {
+        Self { keep_empty_windows: true, ..Self::new(grammar) }
     }
 
     pub fn english() -> TimeAnnotator {
@@ -48,7 +61,7 @@ impl TimeAnnotator {
     /// In queries, `around` between a day and a clock stays approx. The
     /// document annotator keeps the Recognizers-Text plain datetime.
     pub fn english_for_queries() -> TimeAnnotator {
-        TimeAnnotator::new(&crate::lang::en::time::ENGLISH_QUERY_TIMES)
+        Self::for_queries(&crate::lang::en::time::ENGLISH_QUERY_TIMES)
     }
 
     pub fn spanish() -> TimeAnnotator {
@@ -58,19 +71,20 @@ impl TimeAnnotator {
     /// In queries, Spanish "starting" cues include the start of the named time.
     /// The document annotator retains the Recognizers-Text `after` modifier.
     pub fn spanish_for_queries() -> TimeAnnotator {
-        TimeAnnotator::new(&crate::lang::es::time::SPANISH_QUERY_TIMES)
+        Self::for_queries(&crate::lang::es::time::SPANISH_QUERY_TIMES)
     }
 
     pub fn dutch() -> TimeAnnotator {
         TimeAnnotator::new(&crate::lang::nl::DUTCH_TIMES)
     }
 
-    /// In queries, `tot` before a period named from the reference (`tot
-    /// volgende week`) takes in that whole period, as English `until` and
-    /// Spanish `hasta` do in their query grammars. The document annotator
-    /// bounds it at the period's start, as Recognizers-Text does.
+    /// In queries, `tot` before a whole day, month, year or other period
+    /// (`tot 20 juli`, `tot volgende week`) takes in that period, as
+    /// English `until` and Spanish `hasta` do in their query grammars. The
+    /// document annotator bounds it at the period's start, as
+    /// Recognizers-Text does.
     pub fn dutch_for_queries() -> TimeAnnotator {
-        TimeAnnotator::new(&crate::lang::nl::time::DUTCH_QUERY_TIMES)
+        Self::for_queries(&crate::lang::nl::time::DUTCH_QUERY_TIMES)
     }
 
     /// The reference to resolve against when the pipeline has no document
@@ -88,8 +102,8 @@ impl TimeAnnotator {
         self
     }
 
-    /// Include the final named day, numbered week, calendar month or year
-    /// of a date range through the midnight after that period.
+    /// Include the final named day, numbered week, calendar month, quarter,
+    /// half or year of a date range through the midnight after that period.
     ///
     /// A period named from the reference (`to next week`, `to next month`)
     /// ends the same way, at the start of the period after it.
@@ -188,7 +202,28 @@ impl TimeAnnotator {
             }
             let Some(value) = parser.times().get(&m.value) else { continue };
             let relative = depends_on_reference(&value);
-            let Some(r) = resolve(&value, now) else { continue };
+            let held = if self.include_end_day && reference.is_some() { hold_end(&value, now) } else { None };
+            let value = held.unwrap_or(value);
+            let Some(r) = resolve(&value, now) else {
+                // An empty strict window owns the whole query phrase. Otherwise
+                // a numeric layer could turn "less than 1 day from today" into
+                // the open-ended bound "from today".
+                if self.keep_empty_windows && matches!(value, TimeValue::Range { range: Range::Toward { .. }, .. }) {
+                    times.push(TimeMention {
+                        span: Span::new(m.start, m.end),
+                        kind: TimeKind::DateRange,
+                        grain: TimeGrain::Day,
+                        modifier: Modifier::relation(Relation::Less),
+                        start: None,
+                        end: None,
+                        duration_ms: None,
+                        ambiguous: false,
+                        relative,
+                        timex: "",
+                    });
+                }
+                continue;
+            };
             // Match selection: only an explicit clock can consume a zone.
             let zone = self.zones.and_then(|region| crate::time::zone::for_clock(text, m.start, m.end, value, region));
             let offsets = zone.and_then(|z| crate::time::zone::Offsets::for_resolution(&r, z.zone, reference));
@@ -202,6 +237,16 @@ impl TimeAnnotator {
                     if self.include_end_day && r.kind == TimeKind::DateRange && end.time == TimeOfDay::None =>
                 {
                     Some((end.date, end_edge))
+                }
+                // `year to date` ends on the reference day, which its
+                // numeric end takes in like any day endpoint.
+                TimeValue::Point { point, .. }
+                    if self.include_end_day
+                        && r.kind == TimeKind::DateRange
+                        && point.time == TimeOfDay::None
+                        && matches!(point.date, DateSpec::YearToDate) =>
+                {
+                    Some((DateSpec::CurrentDate, Edge::Start))
                 }
                 _ => None,
             };
@@ -240,11 +285,11 @@ struct Reading {
     unresolved: bool,
 }
 
-/// A bare named endpoint, or a period named from the reference (`next
-/// week`, `this weekend`, `next fortnight`), includes its whole period: the
-/// end moves from the period's start to the start of the period after it.
-/// Use the resolved year for month lengths and leap days, including across
-/// New Year.
+/// A bare named endpoint (a day, week, month, quarter, half or year), or
+/// a period named from the reference (`next week`, `this weekend`, `next
+/// fortnight`), includes its whole period: the end moves from the period's
+/// start to the start of the period after it. Use the resolved year for
+/// month lengths and leap days, including across New Year.
 fn exclusive_end(date: DateSpec, end: i64) -> Option<i64> {
     let day = || Date::from_epoch_day(end.div_euclid(DAY_SECONDS));
     let next = match date {
@@ -252,6 +297,9 @@ fn exclusive_end(date: DateSpec, end: i64) -> Option<i64> {
         DateSpec::Cal { month: 0, .. } => day()?.plus_years(1)?,
         DateSpec::Cal { .. } => day()?.plus_months(1)?,
         DateSpec::Week { .. } | DateSpec::MonthWeek { .. } => day()?.plus_weeks(1)?,
+        DateSpec::Decade { .. } => day()?.plus_years(10)?,
+        DateSpec::Quarter { .. } => day()?.plus_months(3)?,
+        DateSpec::Half { .. } => day()?.plus_months(6)?,
         DateSpec::Fortnight { .. } => day()?.plus_weeks(2)?,
         DateSpec::Rel { grain, .. } => match grain {
             TimeGrain::Week => day()?.plus_weeks(1)?,
@@ -307,7 +355,7 @@ fn push(
             start = Some(0);
         }
         if let (Some((date, edge)), Some(s), Some(e)) = (range_end, start, end) {
-            let exclusive = if edge == Edge::Start { exclusive_end(date, e)? } else { e };
+            let exclusive = if edge == Edge::Start && !alt.whole_end { exclusive_end(date, e)? } else { e };
             end = Some(exclusive);
             duration_ms = (exclusive - s).checked_mul(1_000);
         }
@@ -346,6 +394,9 @@ impl Annotator for TimeAnnotator {
         hash.bytes(self.grammar.name().as_bytes()).i64(fixed).u8(self.zones.map_or(0, |r| r as u8 + 1));
         if self.zones.is_some() {
             hash.bytes(b"line-break-zones-and-refused-offset-fields");
+        }
+        if self.keep_empty_windows {
+            hash.bytes(b"keep-empty-windows");
         }
         if self.include_end_day {
             hash.bytes(b"inclusive-end-day");
@@ -521,7 +572,10 @@ mod tests {
             assert_eq!(bound(&query, text), (Relation::Until, None, day(27)), "{text}");
         }
         let query = TimeAnnotator::english_for_queries();
-        assert_eq!(bound(&query, "until july 20"), (Relation::Before, None, day(20)));
+        // A day bound names the day's start; the query filter ends at the
+        // next midnight, as for `<= tomorrow`.
+        assert_eq!(bound(&query, "until july 20"), (Relation::Until, None, day(20)));
+        assert_eq!(bound(&TimeAnnotator::english(), "until july 20"), (Relation::Before, None, day(20)));
         assert_eq!(bound(&query, "until the start of next week"), (Relation::Before, None, day(20)));
     }
 
