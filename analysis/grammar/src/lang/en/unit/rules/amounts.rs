@@ -64,10 +64,12 @@ pub(super) fn b_major_minor(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
 /// dollars and a half`) has no such reading. The half can stand on the next line, as
 /// it can where a query joins it to the money, but not past a paragraph
 /// break. A half before another unit, a percent word or `%` (`3 dollars
-/// and a half liter`, `5 dollars and a half percent`), a temporal reference
-/// (`5 dollars and a half an hour ago`) or a dash with a word or number
-/// after it (`a half-hour`, `a half - hour`, `half-price`) stays with what
-/// follows.
+/// and a half liter`, `5 dollars and a half percent`), a currency or per
+/// mille sign (`5 dollars and a half €`, `50 € and a half £`), a temporal
+/// reference (`5 dollars and a half an hour ago`) or a dash with a word or
+/// number after it (`a half-hour`, `a half - hour`, `half-price`) stays
+/// with what follows. A sign with a digit glued after it starts the next
+/// amount, so `5 dollars and a half $3` keeps 5.5.
 pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let major = qty(&v[0]);
     let and = if ctx.word(ctx.end - 2) == "and" { ctx.end - 2 } else { ctx.end - 3 };
@@ -90,6 +92,13 @@ pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
             || ctx.lexeme(a).kind == Kind::Word
                 && (matches!(ctx.word(a), "percent" | "percents" | "percentage" | "percentages")
                     || ENGLISH_UNITS.lexicon().lookup(ctx.word(a)).iter().any(|e| e.dim.0 >= ENGLISH.dims()))
+    });
+    // A currency or per mille sign after the half, in one paragraph, is
+    // the half's unit as a unit word is, unless a digit is glued to it.
+    let sign_after = ctx.after().is_some_and(|a| {
+        ctx.punct(a).is_some_and(|c| is_currency_sign(c) || c == '\u{2030}')
+            && ctx.joins_previous(a)
+            && !(a + 1 < ctx.lexed.len() && ctx.lexeme(a + 1).glued && ctx.lexeme(a + 1).kind == Kind::Numeral)
     });
     let temporal_after = ctx.end + 2 < ctx.lexed.len()
         && ctx.lexeme(ctx.end).kind == Kind::Word
@@ -114,7 +123,8 @@ pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
             && ctx.joins_previous(a + 1)
             && ctx.lexeme(a + 1).kind != Kind::Punct
     });
-    if !digits || !signed || paragraph_break || unit_after || temporal_after || count_after || dash_after {
+    if !digits || !signed || paragraph_break || unit_after || sign_after || temporal_after || count_after || dash_after
+    {
         return None;
     }
     // Dec normalizes -0 to zero. The written sign still applies to the half.
