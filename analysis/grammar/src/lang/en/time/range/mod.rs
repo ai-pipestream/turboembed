@@ -35,7 +35,7 @@ pub(in crate::lang) use clocks::{
 };
 
 mod for_length;
-pub(in crate::lang) use for_length::b_for;
+pub(in crate::lang) use for_length::{b_for, has_no_exact_length, moves_only_a_tail};
 use for_length::{b_for_clock, compares_the_length};
 
 mod modifiers;
@@ -48,7 +48,9 @@ pub(in crate::lang) use modifiers::{
 use modifiers::{b_later_than, b_no_later_than};
 
 mod moved_day;
-pub(in crate::lang) use moved_day::{b_less_after, b_less_before, b_more_after, b_more_before, b_no_less_after};
+pub(in crate::lang) use moved_day::{
+    TO_WORDS, b_less_after, b_less_before, b_more_after, b_more_before, b_no_less_after, moved_after, moved_before,
+};
 
 mod rules;
 pub(super) use rules::RULES;

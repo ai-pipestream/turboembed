@@ -94,6 +94,42 @@ fn continues_a_length(c: &Ctx<'_>) -> bool {
     ends_a_length(c, i)
 }
 
+/// Whether the match opens inside a longer length, so the length it
+/// starts with is only that length's tail: `an hour` in `half an hour`,
+/// `half hour` in `a half hour`, `one half hour` and `one and a half
+/// hours`, `3 hours` in `1 day and 3 hours` ([`continues_a_length`]).
+/// Moving a point by the tail would leave the rest of the length, and
+/// any head before it, behind. `the half hour after today` is no such
+/// tail: `the` is no amount.
+pub(in crate::lang) fn opens_inside_a_length(c: &Ctx<'_>) -> bool {
+    let Some(i) = c.before() else { return false };
+    let amount = |i: usize| {
+        c.word(i) == "half"
+            || c.lexeme(i).kind == Kind::Numeral
+            || ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| NUMBER_CLASSES.contains(&e.dim))
+    };
+    if c.word(c.start) == "half" && (matches!(c.word(i), "a" | "an") || amount(i)) {
+        return true;
+    }
+    c.word(i) == "half" || (c.word(i) == "and" && i.checked_sub(1).is_some_and(amount)) || continues_a_length(c)
+}
+
+/// Whether the move matched at `c` by the length `v[0]` is only a tail
+/// that moves nothing ([`opens_inside_a_length`]). The last part of a
+/// joined length with no exact length is no such tail (`1.5 years` in `1
+/// month and 1.5 years after today`): no move reads it, so its refused
+/// move keeps the whole phrase in free text as it does alone, where
+/// declining it would read the parts and the day apart.
+pub(in crate::lang) fn moves_only_a_tail(v: &[Value], c: &Ctx<'_>) -> bool {
+    opens_inside_a_length(c) && !(continues_a_length(c) && has_no_exact_length(v, c))
+}
+
+/// Whether the length `v[0]` has a fraction with no fixed length: of a
+/// month, a year, a weekend or a working day (`1.5 years`).
+pub(in crate::lang) fn has_no_exact_length(v: &[Value], c: &Ctx<'_>) -> bool {
+    duration_of(c, &v[0]).is_some_and(|d| d.exact().is_none())
+}
+
 /// Whether lexeme `i` ends a duration: a unit that follows an amount, or
 /// a unit letter glued to its number. A unit with no amount before it
 /// (`this week`, `every day`, `last week`) is a period of the calendar.
