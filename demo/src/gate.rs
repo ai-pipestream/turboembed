@@ -12,9 +12,11 @@ use tonic::Code;
 
 /// The request headers a page may send on a call.
 const ALLOW_HEADERS: &str = "content-type, connect-protocol-version, connect-timeout-ms, authorization";
-/// The response headers a page may read: the server's error metadata, and
-/// an upload's status (upload.rs).
-const EXPOSE_HEADERS: &str = "turbo-code, turbo-field, grpc-status, grpc-message";
+/// The response headers a page may read: the server's error metadata
+/// (`turbo-licence` names each licence a refused load still needs, which
+/// the Load form asks the person to accept), and an upload's status
+/// (upload.rs).
+const EXPOSE_HEADERS: &str = "turbo-code, turbo-field, turbo-licence, grpc-status, grpc-message";
 
 #[derive(Debug, Default)]
 pub(crate) struct Gate {
