@@ -546,6 +546,17 @@ where they choose a reading:
   before `tomorrow mornings`, `tomorrow at nights` or `monday at the
   morning` binds the day too: `more than 2 hours starting tomorrow
   nights` is 2026-07-15 02:00 on, with `nights` apart.
+- A length starting `now` runs from the reference instant: `2 hours
+  starting now` and `for 2 hours from now` are 2026-07-14 00:00 to 02:00
+  when the reference is 2026-07-14 00:00, and `3 days starting now` ends
+  2026-07-17 00:00. A length in working days or a sub-second length
+  (`0.5 seconds starting now`) is refused from `now`, so `3 business
+  days starting now` reads as a length and `starting now`. A
+  comparison head binds a length from `now` as it binds any span:
+  `less than 2 hours starting now` is the span itself, 00:00 to 02:00,
+  and `more than 2 hours starting now` is on or after 02:00, as `at
+  least 2 hours from now` is. A sign (`< 2 hours starting now`) is no
+  such head and stays on the length.
 - A day counted from today and moved by whole days or weeks is the day
   it lands on, and a second move starts from that day. With today
   2026-03-01, `1 month after 1 day ago` is 2026-03-28, as `1 month after

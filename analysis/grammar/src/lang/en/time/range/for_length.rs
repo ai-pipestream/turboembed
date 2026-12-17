@@ -50,14 +50,16 @@ fn for_range(v: &[Value], c: &Ctx<'_>, clock_only: bool) -> Option<Value> {
     emit(c, TimeValue::range(Range::For { start, length }))
 }
 
-/// Whether the clock length `length` from the whole day or period `point`
-/// is compared, so that no span from its 00:00 is built. A comparison
+/// Whether the length `length` from `point` is compared, so that no span
+/// is built: a clock length from a whole day or period, a length from a
+/// part of a day, or one from `now` (`< 2 hours starting now`). A comparison
 /// before it compares the length (`less than 3 hours starting tomorrow`,
 /// `< 3 hours starting tomorrow`), and the tail of a longer length builds
 /// none either, so `at most 2 hours and 30 minutes starting tomorrow` is
 /// not cut into two.
 pub(super) fn compares_the_length(c: &Ctx<'_>, point: Point, length: &Duration) -> bool {
-    length_start(point, length) != Some(point) && (compared(c) || continues_a_length(c))
+    let from_a_start = length_start(point, length) != Some(point) || point.time == TimeOfDay::Now;
+    from_a_start && (compared(c) || continues_a_length(c))
 }
 
 /// Whether a comparison stands before the length. `a few` and `a couple of`
@@ -182,11 +184,22 @@ fn follows_amount(c: &Ctx<'_>, i: usize) -> bool {
 /// within 24 hours starts there (`2 hours starting in the morning`, not
 /// `2 days starting in the morning`). The start is shown to the finest
 /// unit of the length, so a length in minutes or seconds reports that
-/// grain, as the moved point of `more than` does from its shift. A start
-/// at a clock time is the point itself.
+/// grain, as the moved point of `more than` does from its shift. A length
+/// from `now` runs from the reference instant, so a length in working
+/// days, which counts whole days, or a length that is no whole number of
+/// seconds is refused there. A start at a clock time is the point itself.
 pub(super) fn length_start(point: Point, length: &Duration) -> Option<Point> {
     let within_a_day = (1..86_400_000).contains(&length.millis());
     let hour = match point.time {
+        TimeOfDay::Now => {
+            if point.date != DateSpec::None
+                || length.parts().iter().any(|(unit, _)| matches!(unit, Unit::BusinessDay | Unit::Weekday))
+                || length.millis() % i64::from(MILLI) != 0
+            {
+                return None;
+            }
+            return Some(point);
+        }
         TimeOfDay::Part(part) if point.date.is_day() || (point.date == DateSpec::None && within_a_day) => {
             part.seconds().0 / 3600
         }
