@@ -269,6 +269,11 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- `LoadBundleRequest.accept_licences` (field 15): the licences the
+  person loading a bundle has read and accepts for that load; a refused
+  load names each licence still to accept in `turbo-licence` metadata,
+  and the page's Load form asks the person to accept each before it
+  loads again (#4527, #4529, docs/kserve.md, Licences at load).
 - The manual: lessons as Markdown under `manual/`, listed in
   `manual/SUMMARY.md`, and the `turbo-manual` crate that renders them
   to HTML and checks them. A lesson carries a header, live blocks
@@ -1287,6 +1292,21 @@ Open Inference Protocol alone, unchanged since. Each says whether a
 gRPC client generated from main before it must be regenerated
 (**Regenerate**).
 
+- `turbo-kserve` loads a model whose licence is not permissive only
+  after a person's yes, with or without `--catalog-dir` (#4527): every
+  `--model bundle=`, `--bundle-dir`, `--config`, reload and `LoadBundle`
+  load, and GLiNER, GLiNER2 and GLiREL packages, checked against each
+  licence the model names (its own, each head's training data, each
+  package part's). Restricted terms (the zoo's refused class, such as
+  research-only, no-derivatives or proprietary) and licence strings the
+  zoo does not know now load after a yes instead of loading unasked or
+  being refused outright; a v0.1.0 server loaded any bundle by path. A
+  yes is `--accept-terms` at start (recorded in the acceptance file
+  where it can be, else for that start only), an acceptance already
+  recorded, or `LoadBundleRequest.accept_licences` for one load;
+  without a catalog the zoo home's acceptance file counts, as for
+  `--model id=`. Permissive bundles load as before (docs/kserve.md,
+  Licences at load) (#4529). **Regenerate: no.**
 - A numeric device index in `--model ...,device=N` (and
   `TURBO_KSERVE_MODELS`, `LoadBundleRequest.device`, and `--bundle-dir`
   without `--bundle-device`) is refused with `TURBO_E_DEVICE_NOT_FOUND`
