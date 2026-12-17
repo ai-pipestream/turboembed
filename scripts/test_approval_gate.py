@@ -588,6 +588,15 @@ class EditorTests(unittest.TestCase):
         self.assertEqual((res["approved"], res["self_passes"]), (False, ["antigravity"]))
 
 
+    def test_each_co_author_on_an_implementer_line_is_marked(self):
+        written = make_pr(branch="claude/fix", body="ROLE: IMPLEMENTER (fable, muse)\n\nCloses #1")
+        res = check(written, [verdict("muse", cid=1), verdict("cursor", cid=2)])
+        self.assertEqual((res["approved"], res["self_passes"]), (False, ["muse"]))
+        note = make_comment("ROLE: IMPLEMENTER (kimi-first, cursor)\n\nPushed a fix.", cid=1)
+        res = check(make_pr(branch="claude/fix"), [note, verdict("cursor", cid=2), verdict("grok-4.7", cid=3)])
+        self.assertEqual((res["approved"], res["self_passes"]), (False, ["cursor"]))
+
+
 class CarryTests(unittest.TestCase):
     """A verdict on an earlier commit holds at the head only across clean
     merges of main and commits that change tests only."""
@@ -740,6 +749,35 @@ class CarryTests(unittest.TestCase):
         fresh = [verdict("grok-4.7", sha=fix, cid=1), verdict("cursor", sha=fix, cid=2)]
         res = repo.check(fresh + [note], fix, [repo.first, tests, head, fix])
         self.assertEqual((res["approved"], res["self_passes"]), (False, ["grok-4.7"]))
+
+    def test_hex_in_a_name_or_a_verdict_line_names_no_commit(self):
+        # A code fix, then a clean merge of main as the head. Hex in the
+        # fixer's signed name or in a verdict's head line names no commit,
+        # so the fixer's note still marks it and its PASS is its own.
+        repo = Repo(self)
+        repo.write("src/feature.rs", "feature\nand a fix\n")
+        fix = repo.commit("fix")
+        head = repo.merge_main()
+        commits = [repo.first, fix, head]
+        muse = verdict("muse", sha=head, at="2026-12-14T10:07:00Z", cid=3)
+        name = f"cursor-second-{head[:8]}"
+        note = make_comment(f"ROLE: IMPLEMENTER ({name})\n\nFixed the finding.", created="2026-12-14T10:05:00Z", cid=1)
+        res = repo.check([note, verdict(name, sha=head, at="2026-12-14T10:06:00Z", cid=2), muse], head, commits)
+        self.assertEqual((res["approved"], res["self_passes"]), (False, [name]))
+        for line in [f"COMMIT: {head}\nVERDICT: PASS (cursor)", f"VERDICT: PASS (cursor) at {head}", f"PASS {head}"]:
+            combined = make_comment(
+                f"ROLE: IMPLEMENTER (cursor)\n\nFixed the finding.\n\nROLE: REVIEWER (cursor)\n{line}",
+                created="2026-12-14T10:05:00Z", cid=1,
+            )
+            res = repo.check([combined, muse], head, commits)
+            self.assertEqual((res["approved"], res["self_passes"]), (False, ["cursor"]), line)
+        # A note that names the merge in its text still leaves the signer
+        # unmarked, as one that names a tests-only commit does.
+        merged = make_comment(
+            f"ROLE: IMPLEMENTER (cursor)\n\nMerged main as `{head[:9]}`.", created="2026-12-14T10:05:00Z", cid=1,
+        )
+        res = repo.check([merged, verdict("cursor", sha=head, at="2026-12-14T10:06:00Z", cid=2), muse], head, commits)
+        self.assertTrue(res["approved"], res)
 
     def test_test_paths(self):
         for path in ["analysis/query/tests/rows.rs", "core/src/tests.rs", "scripts/test_queued_review.py",

@@ -391,11 +391,25 @@ def claimed_commits(body: str, commit_shas: list[str]) -> list[str]:
     return found
 
 
+def implementers(line: str) -> list[str]:
+    """Each reviewer an implementer line names. Co-authors share one line:
+    `ROLE: IMPLEMENTER (muse, kimi)` marks both."""
+    im = IMPL_RE.match(line)
+    if not im:
+        return []
+    return [reviewer_key(who) for who in im.group(1).split(",") if who.strip()]
+
+
 def named_commits(body: str, commit_shas: list[str]) -> list[str]:
     """The pull request's commits that a comment names, by seven or more
-    leading hex digits, outside quotes and code blocks."""
+    leading hex digits, outside quotes and code blocks. A signer line, a
+    head line and a verdict line name no commit: hex in a signed name
+    (`kimi-4069-second-af2ed1b9`) or in the head a verdict is on says
+    nothing about the commits the signer pushed."""
     found = []
     for line in non_quoted_lines(body):
+        if any(r.match(line) for r in (SIGNER_RE, HEAD_RE, VERDICT_LINE_RE, BARE_VERDICT_RE)):
+            continue
         for m in ANY_SHA_RE.finditer(line):
             found.extend(s for s in commit_shas if s.startswith(m.group(1).lower()) and s not in found)
     return found
@@ -461,9 +475,7 @@ def analyze(n: int, head: str | None = None, git: Git | None = None) -> dict:
     if "/" in branch:
         writers.add(reviewer_key(branch.split("/", 1)[0]))
     for line in non_quoted_lines(pr.get("body") or ""):
-        im = IMPL_RE.match(line)
-        if im:
-            writers.add(reviewer_key(im.group(1)))
+        writers.update(implementers(line))
     authors |= writers
     for e in events:
         # A note that names only commits that leave code alone (clean merges
@@ -472,9 +484,7 @@ def analyze(n: int, head: str | None = None, git: Git | None = None) -> dict:
         if named and all(no_code(s) for s in named):
             continue
         for line in non_quoted_lines(e["body"]):
-            im = IMPL_RE.match(line)
-            if im:
-                authors.add(reviewer_key(im.group(1)))
+            authors.update(implementers(line))
 
     verdicts = []
     for e in events:
