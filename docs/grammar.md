@@ -551,7 +551,10 @@ where they choose a reading:
   before a character that starts no word or numeral (`-½`) is no such
   dash, and a sign before a digit is the next amount's (`5 dollars and a
   half $3`). The English grammar reads a half before a currency sign with
-  that sign: `50 € and a half £` is 50 euros and half a pound.
+  that sign: `50 € and a half £` is 50 euros and half a pound. A half
+  before `past` and an hour the clock rules read is the clock's: `5
+  dollars and a half past six` is 5 dollars and half past six, while `5
+  dollars and a half past due` keeps 5.5 dollars.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a

@@ -205,3 +205,25 @@ fn money_and_a_half_leaves_a_half_before_a_sign() {
     check("5 dollars and a half $3", &["5 dollars and a half = 5.5 Dollar", "$3 = 3 Dollar"]);
     check("5 dollars and a half\n\n€", &["5 dollars and a half = 5.5 Dollar"]);
 }
+
+#[test]
+fn money_and_a_half_leaves_a_half_past_an_hour() {
+    for text in [
+        "5 dollars and a half past six",
+        "5 dollars and a half past 12",
+        "5 dollars and a half past noon",
+        "5 dollars and a half past mid night",
+        "5 dollars and a half past a dozen",
+    ] {
+        check(text, &["5 dollars = 5 Dollar"]);
+    }
+    for text in [
+        "5 dollars and a half past due",
+        "5 dollars and a half past 25",
+        "5 dollars and a half past 007",
+        "5 dollars and a half\n\npast six",
+        "5 dollars and a half past\n\nsix",
+    ] {
+        check(text, &["5 dollars and a half = 5.5 Dollar"]);
+    }
+}

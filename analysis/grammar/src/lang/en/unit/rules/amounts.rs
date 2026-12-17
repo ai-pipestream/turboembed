@@ -66,7 +66,8 @@ pub(super) fn b_major_minor(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
 /// break. A half before another unit, a percent word or `%` (`3 dollars
 /// and a half liter`, `5 dollars and a half percent`), a currency or per
 /// mille sign (`5 dollars and a half €`, `50 € and a half £`), a temporal
-/// reference (`5 dollars and a half an hour ago`) or a dash with a word or
+/// reference (`5 dollars and a half an hour ago`, `5 dollars and a half
+/// past six`, see [`clock_after_half`]) or a dash with a word or
 /// number after it (`a half-hour`, `a half - hour`, `half-price`) stays
 /// with what follows. A sign with a digit glued after it starts the next
 /// amount, so `5 dollars and a half $3` keeps 5.5.
@@ -123,7 +124,15 @@ pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
             && ctx.joins_previous(a + 1)
             && ctx.lexeme(a + 1).kind != Kind::Punct
     });
-    if !digits || !signed || paragraph_break || unit_after || sign_after || temporal_after || count_after || dash_after
+    if !digits
+        || !signed
+        || paragraph_break
+        || unit_after
+        || sign_after
+        || temporal_after
+        || count_after
+        || dash_after
+        || clock_after_half(ctx)
     {
         return None;
     }
@@ -134,6 +143,37 @@ pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let half = Dec::from_i64(if negative { -5 } else { 5 }).shift(-1)?;
     quantity(major.value().checked_add(half)?, major.unit())
 }
+
+/// Whether `past` and an hour follow the half in one paragraph, so the
+/// half is the clock's: `5 dollars and a half past six` is 5 dollars and
+/// half past six. The hour is what the clock rules read after `half
+/// past`: a numeral of one or two digits up to 24 (`past 6`, `past 00`,
+/// `past 6:30`), `one` to `twelve` (also before `dozen` or `hundred`),
+/// `noon`, `midnight`, `mid night` or `a dozen`. `past due`, `past 25`,
+/// `past thirteen`, `past midday` and `past 6.45` read no clock, and the
+/// half stays the money's.
+fn clock_after_half(ctx: &Ctx<'_>) -> bool {
+    let (past, hour) = (ctx.end, ctx.end + 1);
+    let word = |i: usize| (i < ctx.lexed.len() && ctx.lexeme(i).kind == Kind::Word).then(|| ctx.word(i));
+    let hour_reads = match word(hour) {
+        Some("a") => word(hour + 1) == Some("dozen"),
+        Some("mid") => word(hour + 1) == Some("night"),
+        Some(w) => HOUR_WORDS.contains(&w),
+        None => {
+            hour < ctx.lexed.len() && ctx.lexeme(hour).kind == Kind::Numeral && {
+                let raw = ctx.raw(hour);
+                raw.len() <= 2 && raw.parse::<u8>().is_ok_and(|n| n <= 24)
+            }
+        }
+    };
+    word(past) == Some("past") && ctx.joins_previous(past) && ctx.joins_previous(hour) && hour_reads
+}
+
+/// The hour words the clock rules read after `half past`.
+const HOUR_WORDS: &[&str] = &[
+    "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "noon",
+    "midnight",
+];
 
 /// Whether a numeral written `raw` has the value `value` with every digit
 /// in its whole part, as `5`, `1,200` and `1 200` have: `3.0`, `1.200`
