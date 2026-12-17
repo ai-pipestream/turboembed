@@ -175,7 +175,8 @@ jobs:
           cargo check --workspace --target aarch64-unknown-linux-gnu \
             --exclude turbo-bench --exclude turbo-bundle --exclude turbo-eval --exclude turbo-kserve \
             --exclude turbo-zoo --exclude turbo-train-components --exclude turbo-train-recipes \
-            --exclude turbo-kserve-demo --exclude turbo-example-docling --exclude turbo-trainer-recipes \
+            --exclude turbo-kserve-demo --exclude turbo-web --exclude turbo-example-docling \
+            --exclude turbo-trainer-recipes \
             --exclude turbo-zoo-remote
           cargo check -p turbo-kserve --no-default-features --features full --target aarch64-unknown-linux-gnu
           cargo check -p turbo-kserve --no-default-features --target aarch64-unknown-linux-gnu
@@ -319,7 +320,7 @@ jobs:
             schedule | workflow_dispatch) echo "run=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
             *) exit 0 ;;
           esac
-          if grep -qE '^(demo/|server/|testdata/tiny-(bert|modernbert)-bundle/|scripts/(e2e-web|build-web)\.sh$|\.github/workflows/ci\.yml$)' <<<"$changed"; then
+          if grep -qE '^(demo/|turbo-web/|server/|testdata/tiny-(bert|modernbert)-bundle/|scripts/(e2e-web|build-web)\.sh$|\.github/workflows/ci\.yml$)' <<<"$changed"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
       # The browser build belongs to the Playwright version the lock file
@@ -340,6 +341,12 @@ jobs:
       - name: the demo page in a browser against turbo-kserve
         if: steps.page.outputs.run
         run: bash scripts/e2e-web.sh
+      # The same tests with the page served by the server itself
+      # (--workbench-listen): the binaries are built, so this adds the
+      # tests' own two to three minutes.
+      - name: the same page served by turbo-kserve's own workbench
+        if: steps.page.outputs.run
+        run: TURBO_E2E_WORKBENCH=1 bash scripts/e2e-web.sh
 
   # turbo-bench's throughput CLI across Cargo profile settings. A job of
   # its own, not steps in lint: its record test pins counts over the

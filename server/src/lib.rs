@@ -74,6 +74,8 @@ pub mod tls;
 mod training;
 #[cfg(feature = "full")]
 pub mod vocabulary;
+#[cfg(feature = "workbench")]
+pub mod workbench;
 
 pub use crate::auth::AuthConfig;
 pub use crate::priority::{MAX_INTERACTIVE_BURST, MAX_QUEUE_DEPTH, PRIORITY_HEADER, Priority};
@@ -129,6 +131,8 @@ pub struct Server {
     metrics_stop: Option<oneshot::Sender<()>>,
     metrics_task: Option<JoinHandle<()>>,
     http: Option<edge::Listener>,
+    #[cfg(feature = "workbench")]
+    workbench: Option<turbo_web::Demo>,
     #[cfg(feature = "full")]
     sink: Option<Arc<SinkForwarder>>,
     tracer: Option<otel::TracerHandle>,
@@ -213,6 +217,11 @@ pub struct Serve {
     /// docs/http-json.md): the OpenAI-style routes, each an adapter over a
     /// gRPC call, under this server's TLS and bearer tokens. Off when `None`.
     pub http_listen: Option<SocketAddr>,
+    /// The browser workbench on a port of its own (`--workbench-listen`,
+    /// docs/demo.md): the page, and a Connect bridge that calls this
+    /// server's gRPC listener as any client does. Off when `None`.
+    #[cfg(feature = "workbench")]
+    pub workbench: Option<workbench::Workbench>,
     /// Which models gather concurrent `ModelInfer` calls into one device
     /// batch (`--batching`, docs/grpc.md, Request batching); none is no
     /// batching.
@@ -249,7 +258,7 @@ impl Server {
         listen: SocketAddr,
         models: Vec<ModelConfig>,
         max_message_bytes: usize,
-        serve: Serve,
+        #[cfg_attr(not(feature = "workbench"), allow(unused_mut))] mut serve: Serve,
     ) -> std::result::Result<Server, String> {
         if serve.zoo && serve.catalog.is_none() {
             return Err("zoo mode needs a model catalog".into());
@@ -358,6 +367,11 @@ impl Server {
                 let edge = edge::Edge::new(state.clone(), serve.auth.clone(), max_message_bytes, ceiling);
                 Some(edge::start(listen, edge, serve.tls.as_ref()).await?)
             }
+            None => None,
+        };
+        #[cfg(feature = "workbench")]
+        let workbench = match serve.workbench.take() {
+            Some(w) => Some(w.start(addr, serve.tls.as_ref()).await?),
             None => None,
         };
         // The forwarder spawns its drain, so it starts after every step that
@@ -477,6 +491,8 @@ impl Server {
             metrics_stop,
             metrics_task,
             http,
+            #[cfg(feature = "workbench")]
+            workbench,
             #[cfg(feature = "full")]
             sink,
             tracer: tracer_handle,

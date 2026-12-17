@@ -102,6 +102,14 @@ itself.
 | `--admin-bearer-token-file PATH` | File holding an admin bearer token authorizing both read/inference and state-mutating admin RPCs (trimmed); repeat for multiple files. | Off. |
 | `--metrics-listen ADDR:PORT` | Serve metrics on `GET /metrics` over HTTP, in the Prometheus text format (`0.0.4`) or OpenMetrics as the scraper asks ([metrics.md](metrics.md)), plus plain-text HTTP probes on `GET /livez` and `GET /readyz`. | Off. |
 | `--http-listen ADDR:PORT` | Answer the HTTP/JSON routes for outside callers, `POST /v1/embeddings` and `GET /v1/models` in the OpenAI spelling, `POST /v1/rerank` in the Cohere and Jina spelling and `POST /v1/chunks`, each an adapter over a gRPC call, under this server's TLS and bearer tokens ([http-json.md](http-json.md)), plus unauthenticated `GET /livez` and `GET /readyz` probes. | Off. |
+| `--workbench-listen ADDR:PORT` | Serve the workbench page on this address, a port of its own, in plain HTTP: the page and the Connect bridge of `turbo-kserve-demo`, run in this process and calling this server's gRPC listener as any client does ([demo.md](demo.md), In the server). On a loopback address it answers only when the request's Host header is `localhost` or a loopback address ([demo.md](demo.md), The gate). Not in a build without the `workbench` feature. | Off: no second port, no page. |
+| `--workbench-allow METHOD` | Also forward this method that changes the server from the workbench, `/<package>.<Service>/<Method>`; repeat for more. Needs `--workbench-listen`. | The reads only. |
+| `--workbench-token-file PATH` | File holding the bearer token every call to the workbench must carry (trimmed); required when the workbench listens off loopback and forwards a write. Needs `--workbench-listen`. | `TURBO_KSERVE_WORKBENCH_TOKEN`, else no token. |
+| `--workbench-user NAME` | Who the page's licence acceptances and installs are for. Needs `--workbench-listen`. | None: the page's catalog calls name no user. |
+| `--workbench-server-tls-ca FILE` | CA in PEM format that the workbench verifies this server's `--tls-cert` with; required with `--workbench-listen` when the gRPC listener serves TLS. | Off. |
+| `--workbench-server-tls-cert FILE` | Client certificate chain in PEM format the workbench presents to the gRPC listener; required under `--tls-client-ca`, with `--workbench-server-tls-key`. | Off. |
+| `--workbench-server-tls-key FILE` | Private key in PEM format for `--workbench-server-tls-cert`. | Off. |
+| `--workbench-server-tls-name NAME` | The certificate name the workbench verifies in place of the address it dials. Needs `--workbench-server-tls-ca`. | The address it dials. |
 | `--otlp-endpoint URL` | Export OpenTelemetry traces over OTLP to `URL` (`http://`, or `https://` with `http/protobuf`), or set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` / `OTEL_EXPORTER_OTLP_ENDPOINT`. | Off. |
 | `--otlp-protocol PROTO` | OTLP wire protocol: `http/protobuf` (default) or `grpc` (`http://` only), or set `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` / `OTEL_EXPORTER_OTLP_PROTOCOL`. | `http/protobuf`. |
 | `--batching SETTINGS` | Gather concurrent `ModelInfer` calls of a model into one device batch: `[model=NAME,]max_queue_delay_us=N[,preferred_batch_sizes=A:B:C][,max_queued_rows=N]`; repeat for more models (Request batching). | Off: every call takes its own session. |
@@ -240,6 +248,15 @@ twice; `TURBO_KSERVE_MODELS` lists every model in one.
 | `TURBO_KSERVE_ADMIN_BEARER_TOKENS` | `--admin-bearer-token` (comma-separated tokens) |
 | `TURBO_KSERVE_METRICS_LISTEN` | `--metrics-listen` |
 | `TURBO_KSERVE_HTTP_LISTEN` | `--http-listen` |
+| `TURBO_KSERVE_WORKBENCH_LISTEN` | `--workbench-listen` |
+| `TURBO_KSERVE_WORKBENCH_ALLOW` | `--workbench-allow` (comma-separated methods) |
+| `TURBO_KSERVE_WORKBENCH_TOKEN_FILE` | `--workbench-token-file` |
+| `TURBO_KSERVE_WORKBENCH_TOKEN` | The workbench's bearer token itself, read when no token file is named; it has no flag |
+| `TURBO_KSERVE_WORKBENCH_USER` | `--workbench-user` |
+| `TURBO_KSERVE_WORKBENCH_SERVER_TLS_CA` | `--workbench-server-tls-ca` |
+| `TURBO_KSERVE_WORKBENCH_SERVER_TLS_CERT` | `--workbench-server-tls-cert` |
+| `TURBO_KSERVE_WORKBENCH_SERVER_TLS_KEY` | `--workbench-server-tls-key` |
+| `TURBO_KSERVE_WORKBENCH_SERVER_TLS_NAME` | `--workbench-server-tls-name` |
 | `TURBO_KSERVE_CONFIG` | `--config` |
 | `TURBO_KSERVE_MODELS` | `--model`, one or more values separated by `;` |
 | `TURBO_KSERVE_BATCHING` | `--batching`, one or more values separated by `;` |

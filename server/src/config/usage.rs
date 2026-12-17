@@ -54,6 +54,36 @@ a flag on the command line replaces its variable"
     };
 }
 
+/// The workbench listener and its variables; nothing in a build without it.
+#[cfg(feature = "workbench")]
+macro_rules! workbench {
+    () => {
+        "[--workbench-listen ADDR:PORT [--workbench-allow METHOD ...] [--workbench-token-file PATH] [--workbench-user NAME] \
+[--workbench-server-tls-ca PATH [--workbench-server-tls-cert PATH --workbench-server-tls-key PATH] [--workbench-server-tls-name NAME]]] "
+    };
+}
+#[cfg(all(feature = "full", not(feature = "workbench")))]
+macro_rules! workbench {
+    () => {
+        ""
+    };
+}
+#[cfg(feature = "workbench")]
+macro_rules! workbench_env {
+    () => {
+        "TURBO_KSERVE_WORKBENCH_LISTEN, TURBO_KSERVE_WORKBENCH_ALLOW (--workbench-allow values separated by `,`), \
+TURBO_KSERVE_WORKBENCH_TOKEN_FILE, TURBO_KSERVE_WORKBENCH_TOKEN, TURBO_KSERVE_WORKBENCH_USER, \
+TURBO_KSERVE_WORKBENCH_SERVER_TLS_CA, TURBO_KSERVE_WORKBENCH_SERVER_TLS_CERT, TURBO_KSERVE_WORKBENCH_SERVER_TLS_KEY, \
+TURBO_KSERVE_WORKBENCH_SERVER_TLS_NAME, "
+    };
+}
+#[cfg(all(feature = "full", not(feature = "workbench")))]
+macro_rules! workbench_env {
+    () => {
+        ""
+    };
+}
+
 #[cfg(feature = "full")]
 pub const USAGE: &str = concat!(
     "usage: turbo-kserve ",
@@ -64,6 +94,7 @@ pub const USAGE: &str = concat!(
 [--sink-search-projection [--sink-search-quality [--sink-search-quality-language TAG]]] \
 [--sink-typed-offsets utf8|utf16|code-point [--sink-typed-view N]] [--sink-pii-output LIST]] ",
     listeners!(),
+    workbench!(),
     "[--pii-policy PATH ...] ",
     batching!(),
     "TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC, TURBO_KSERVE_VOCABULARY_DIR, ",
@@ -72,6 +103,7 @@ pub const USAGE: &str = concat!(
 TURBO_KSERVE_SINK_QUEUE_BYTES, TURBO_KSERVE_SINK_DOCUMENTS, TURBO_KSERVE_SINK_SEARCH_PROJECTION, TURBO_KSERVE_SINK_SEARCH_QUALITY, \
 TURBO_KSERVE_SINK_SEARCH_QUALITY_LANGUAGE, TURBO_KSERVE_SINK_TYPED_OFFSETS, \
 TURBO_KSERVE_SINK_TYPED_VIEW, TURBO_KSERVE_SINK_PII_OUTPUT, ",
+    workbench_env!(),
     listeners_env!(),
 );
 

@@ -916,6 +916,21 @@ In what a release holds:
   device. The first `Capabilities` call now creates the runtime when
   no load has, so a server with no model answers the list. Both builds
   (docs/grpc-analysis.md, Devices found) (#4473).
+- The server serves the workbench page itself:
+  `--workbench-listen ADDR:PORT` (`TURBO_KSERVE_WORKBENCH_LISTEN`)
+  opens a second port with the page and the Connect bridge of
+  `turbo-kserve-demo`, run in the server process and calling the
+  server's own gRPC listener as any client does. With it come
+  `--workbench-allow`, `--workbench-token-file`, `--workbench-user` and
+  `--workbench-server-tls-ca`, `-cert`, `-key` and `-name`, each with a
+  `TURBO_KSERVE_WORKBENCH_*` variable, and `TURBO_KSERVE_WORKBENCH_TOKEN`.
+  Off unless the flag is given. It is the server's cargo feature
+  `workbench`, on in the default build, which grows the stripped Linux
+  x86-64 binary from 45.0 MB to 47.8 MB; a build without the feature and
+  the light build refuse the flags and variables by name. The page and
+  bridge moved from the `turbo-kserve-demo` crate to the new library
+  crate `turbo-web`; `turbo-kserve-demo` is unchanged for its users
+  (docs/demo.md, In the server) (#4470).
 - `AnalyzeDocumentProgressive` step `turbo-tagger:xpos` (requirement
   `head.xpos`) runs a bundle's second tag head, the one on layer
   `turboembed:xpos` that holds a language's own tag set (the Penn tags
@@ -1076,6 +1091,14 @@ In what a release holds:
   layers fill them; a token-anchored column beside word-anchored ones
   over words that are not the tokens is refused, naming the layer and the
   first such word (docs/grpc-inspect.md, #4476).
+- The demo's page listener, and the workbench in the server, on a
+  loopback address answer only under a loopback name: a request whose
+  `Host` is not `localhost` or a loopback address (any port) is
+  answered 403 before the page, the bridge and the uploads. Before, a
+  call whose `Host` and `Origin` carried the same other name passed
+  the origin check, which is what a page whose host name was
+  re-pointed at `127.0.0.1` sends. A listener on another address is
+  unchanged (docs/demo.md, The gate) (#4470).
 - The start-up check of configured profiles no longer overwrites a
   `Server::reload_profiles` that landed while it ran (#3782).
 - The zoo's HTTP transport (`turbo-zoo fetch`, `InstallModel`, a

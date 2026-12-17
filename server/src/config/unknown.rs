@@ -55,6 +55,14 @@ pub(super) const KNOWN_FLAGS: &[&str] = &[
     "--tls-key",
     "--training-dir",
     "--vocabulary-dir",
+    "--workbench-allow",
+    "--workbench-listen",
+    "--workbench-server-tls-ca",
+    "--workbench-server-tls-cert",
+    "--workbench-server-tls-key",
+    "--workbench-server-tls-name",
+    "--workbench-token-file",
+    "--workbench-user",
     "--zoo",
 ];
 
@@ -152,6 +160,7 @@ mod tests {
             include_str!("catalog.rs"),
             include_str!("sink.rs"),
             include_str!("release.rs"),
+            include_str!("workbench.rs"),
         ] {
             for line in src.lines() {
                 if let Some((quoted, _)) = line.trim().split_once("=>")

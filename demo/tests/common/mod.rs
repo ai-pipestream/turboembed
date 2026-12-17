@@ -192,7 +192,10 @@ impl Reply {
 /// One HTTP/1.1 request; the reply with its head read.
 pub async fn http(d: &Demo, method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> Reply {
     let mut conn = TcpStream::connect(d.local_addr()).await.unwrap();
-    let mut req = format!("{method} {path} HTTP/1.1\r\nHost: demo\r\nConnection: close\r\n");
+    // The listener is on loopback, so it is called under a loopback name
+    // unless the test names another one.
+    let host = if headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("host")) { "" } else { "Host: localhost\r\n" };
+    let mut req = format!("{method} {path} HTTP/1.1\r\n{host}Connection: close\r\n");
     for (k, v) in headers {
         req.push_str(&format!("{k}: {v}\r\n"));
     }

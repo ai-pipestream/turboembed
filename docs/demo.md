@@ -19,6 +19,19 @@ The page is written in TypeScript under `demo/web/src` over the
 generated Connect clients (`demo/web/src/gen`) and bundled into
 `demo/static/app.js` (Building the page, below).
 
+There are two ways to run it, and they serve the same page over the
+same bridge:
+
+| Way | Command | When |
+|---|---|---|
+| Beside the server | `turbo-kserve-demo --server URL` | The page runs on another machine, in front of a server you do not start yourself, or needs HTTPS or CORS of its own. |
+| In the server | `turbo-kserve ... --workbench-listen ADDR:PORT` | One process on one machine: the server serves the page on a second port. |
+
+Both are thin: the page, the bridge, the allowlist and the gate are the
+library crate `turbo-web`, which the demo binary and the server's
+`workbench` feature link. Everything below about the bridge holds for
+both; Starting it says what differs.
+
 ## No JSON front end
 
 RPC payloads between the page and the server are binary protobuf
@@ -73,7 +86,7 @@ metadata is passed on. These JSON bodies carry a status, never a
 message.
 
 The demo passes the bytes through: a gRPC codec on its side leaves each
-message as the bytes it is (`demo/src/codec.rs`), so the request goes to
+message as the bytes it is (`turbo-web/src/codec.rs`), so the request goes to
 the server and the reply comes back unchanged, over one HTTP/2 channel
 to the server shared by every call. When the page goes away mid-stream,
 the demo drops its call and the server sees it cancelled.
@@ -93,7 +106,7 @@ Refused before any call to the server:
 | GET on a method's path | HTTP 405, `allow: POST` |
 
 The demo forwards a request message of up to 64 MiB and a reply message
-of up to 256 MiB, the server's defaults (`demo/src/limits.rs`,
+of up to 256 MiB, the server's defaults (`turbo-web/src/limits.rs`,
 docs/grpc.md).
 
 GET answers `/`, `/app.js` and `/style.css` only.
@@ -101,7 +114,7 @@ GET answers `/`, `/app.js` and `/style.css` only.
 ### The allowlist
 
 The demo knows every unary and server-streaming method of the server's
-services (`demo/src/allow.rs`, checked against `server/proto` by
+services (`turbo-web/src/allow.rs`, checked against `server/proto` by
 `demo/tests/methods.rs`). The ones that only read are forwarded by
 default; one that changes the server (loading a bundle, an index or
 collection write, a licence acceptance, `InstallModel`,
@@ -128,8 +141,8 @@ checks the reply and that the path and fields are the proto's.
 ### Uploads
 
 A file goes to the server as an `HTTP PUT` to `/upload` followed by the
-client-streaming method's own path (`demo/src/upload.rs`,
-`demo/src/frames.rs`). Uploads pass the same gate, TLS and allowlist as
+client-streaming method's own path (`turbo-web/src/upload.rs`,
+`turbo-web/src/frames.rs`). Uploads pass the same gate, TLS and allowlist as
 any call; all seven are writes, so none is forwarded unless named with
 `--allow` (by its method path), and the server still applies its own
 checks.
@@ -178,9 +191,24 @@ a learning corpus of at most 1 GiB. A PUT has no deadline.
 
 ### The gate
 
-Before the allowlist, each call passes two checks
-(`demo/src/gate.rs`):
+Before the allowlist, each call passes three checks
+(`turbo-web/src/gate.rs`):
 
+- Host. A listener on a loopback address answers only under a loopback
+  name: the `Host` header must be `localhost`, `127.0.0.1` (or another
+  address in `127.0.0.0/8`) or `[::1]`, with any port or none. Under any
+  other name every request is answered 403 with a line of text that
+  names the header: the page's files, the calls, the uploads and a
+  preflight alike. This is what keeps out a page on another site whose
+  host name is re-pointed at `127.0.0.1` after it loads: its browser
+  sends that name as the `Host` and the `Origin` both, and the origin
+  check alone would take it for the demo's own page. The port is not
+  compared, so a tunnel that opens the listener under another local
+  port (`ssh -L 9000:127.0.0.1:8080`) works. A proxy on the same
+  machine must send a loopback `Host` to the listener, and its public
+  origin then needs `--cors-origin`. A listener on any other address
+  cannot know the names it is reached by and does not check the
+  `Host`; give it a token.
 - Origin. The page is served from the demo's own origin, so a call with
   an `Origin` header that does not match the listener's HTTP/HTTPS scheme
   and the request's `Host` with its effective port is refused
@@ -217,7 +245,7 @@ Every catalog method that names a user (`ListModelCatalog`,
 `RegisterModelSource`, `RemoveModelSource`, `StartDriveSignIn`,
 `FinishDriveSignIn`) acts for the user the demo was started
 with, `--user`, never for a name the page sends: the demo drops the
-message's user field and writes its own (`demo/src/user.rs`, the one
+message's user field and writes its own (`turbo-web/src/user.rs`, the one
 place it looks inside a message). Without `--user` the field is
 cleared, so reads name no user, and a catalog write is refused
 `permission_denied` before the server sees it. `LoadBundle` names the
@@ -376,8 +404,8 @@ the client's key automatically.
 
 SIGTERM and SIGINT (Ctrl-C) stop the demo: it closes the listener and
 ends every open stream there with an `unavailable` end-of-stream
-envelope, message `the demo is stopping`, so a `WatchCollection` a page
-holds open does not hold the stop. Calls in flight get 5 s to finish;
+envelope, message `the page's listener is stopping`, so a
+`WatchCollection` a page holds open does not hold the stop. Calls in flight get 5 s to finish;
 one still open then (a request whose body never arrives, say) is cut,
 and the demo logs `calls still open after 5 s were cut`. Library callers
 get the same from `Demo::stop`, and choose the wait with
@@ -385,6 +413,97 @@ get the same from `Demo::stop`, and choose the wait with
 A stream the
 server ends because it is stopping reaches the page with the server's
 message, `the server is stopping`.
+
+### In the server
+
+`turbo-kserve --workbench-listen ADDR:PORT` serves the same page from
+the server itself, on a port of its own. Nothing else has to be built
+or started:
+
+```
+target/release/turbo-kserve --listen 127.0.0.1:8081 \
+    --model bundle=/models/bge-small-en-v1.5,device=cpu,sessions=2 \
+    --workbench-listen 127.0.0.1:8080
+```
+
+The server prints `turbo-kserve: workbench: open http://127.0.0.1:8080`
+as it starts. Without the flag the server opens no second port and
+serves no page.
+
+What happens to a call from the page:
+
+1. The browser sends it to the workbench port, as it would to the demo.
+2. The bridge, now inside the server process, checks the gate and the
+   allowlist exactly as the demo does.
+3. The bridge calls the server's own gRPC listener (`--listen`) as a
+   gRPC client and forwards the protobuf bytes unchanged.
+4. The answer goes back to the browser, again unchanged.
+
+Step 3 is the point: the page takes the gRPC path every other client
+takes, so there is no second way into the server, and what the page
+shows is what a gRPC client gets. A server that listens on every
+address (`0.0.0.0` or `[::]`) is called on the loopback address of the
+same family.
+
+| Flag | Meaning | Absent |
+|---|---|---|
+| `--workbench-listen ADDR:PORT` | Where the page is served. Never the gRPC address. | `TURBO_KSERVE_WORKBENCH_LISTEN`, else no workbench. |
+| `--workbench-allow METHOD` | Also forward this method that changes the server, `/<package>.<Service>/<Method>`; repeat for more. A name that is not a known method stops the server at startup. | `TURBO_KSERVE_WORKBENCH_ALLOW`, comma-separated, else the reads only. |
+| `--workbench-token-file PATH` | A file holding the bearer token every call to the workbench must carry. | `TURBO_KSERVE_WORKBENCH_TOKEN_FILE`, else the token in `TURBO_KSERVE_WORKBENCH_TOKEN`, else none. |
+| `--workbench-user NAME` | Who the page's licence acceptances and installs are for (see The user). | `TURBO_KSERVE_WORKBENCH_USER`, else none: the Models tab is read-only. |
+| `--workbench-server-tls-ca PEM` | The CA that signed the server's own `--tls-cert`. Required when the gRPC listener serves TLS. | `TURBO_KSERVE_WORKBENCH_SERVER_TLS_CA`. |
+| `--workbench-server-tls-cert PEM`, `--workbench-server-tls-key PEM` | The client identity the bridge presents. Required when the server has `--tls-client-ca`; both or neither. | `TURBO_KSERVE_WORKBENCH_SERVER_TLS_CERT` and `TURBO_KSERVE_WORKBENCH_SERVER_TLS_KEY`. |
+| `--workbench-server-tls-name NAME` | Verify this certificate name instead of the address the bridge dials. | `TURBO_KSERVE_WORKBENCH_SERVER_TLS_NAME`, else the address it dials. |
+
+Each of the other seven needs `--workbench-listen` and is refused by
+name without it. The rules of the demo carry over: reads are forwarded,
+a write only when named, and a workbench that listens off loopback and
+forwards a write is refused at startup without a token.
+
+When the server serves TLS (`--tls-cert`, `--tls-key`), the bridge is
+one more TLS client and gets no shortcut. It needs the CA to verify the
+server with, and under `--tls-client-ca` an identity that CA accepts:
+
+```sh
+turbo-kserve --listen 127.0.0.1:8081 --model ... \
+  --tls-cert certs/server.pem --tls-key certs/server.key \
+  --tls-client-ca certs/client-ca.pem \
+  --workbench-listen 127.0.0.1:8080 \
+  --workbench-server-tls-ca certs/server-ca.pem --workbench-server-tls-name localhost \
+  --workbench-server-tls-cert certs/workbench.pem --workbench-server-tls-key certs/workbench.key
+```
+
+The server's private key is never used as the bridge's client key. A
+TLS server without `--workbench-server-tls-ca`, a client-certificate
+server without the identity, and TLS settings beside a plaintext server
+each stop the server at startup with a message naming the flag to add
+or drop.
+
+What the workbench in the server does not do:
+
+- The page itself is plain HTTP. For HTTPS on the page, or for pages on
+  another origin (`--cors-origin`), run `turbo-kserve-demo` in front.
+- A server that asks for a bearer token of its own on gRPC calls
+  refuses the bridge's calls, as it refuses the demo's: the bridge
+  forwards no token upstream.
+- The page's hints still name the demo's flags: where it says `--allow`
+  or `--user`, read `--workbench-allow` and `--workbench-user`.
+- The bridge's size limits are fixed at the server's defaults: a
+  request message of 64 MiB, a reply message of 256 MiB and an upload
+  of 2 GiB. A server started with a larger `--max-message-bytes` or
+  `--max-stream-bytes` takes over gRPC what its workbench refuses.
+- `AnalyzeStream` and other two-way streams cannot run from a browser
+  in either mode.
+
+Stopping the server stops the workbench with it: the listener closes
+first, open streams end with an `unavailable` envelope, and the
+server's own stop wait covers the calls in flight.
+
+The workbench is the server's `workbench` feature, on in the default
+build. A build without it (`--no-default-features --features
+full,catalog-http,tls`) and the light build (docs/kserve-lite.md) link
+neither the page nor `turbo-web`, and refuse the `--workbench-` flags
+and `TURBO_KSERVE_WORKBENCH_*` variables by name.
 
 ## What the page shows
 
@@ -780,7 +899,9 @@ the server's prost types. Nothing is mocked.
 - `demo/tests/gate.rs`: with the server not there, every write and
   every unknown method refused without it and every read tried; the
   token; a write off loopback without a token refused at startup; the
-  origin check, CORS grants and preflights.
+  origin check, CORS grants and preflights; a loopback listener
+  refusing every route under another `Host`, with and without an
+  `Origin`, and a listener off loopback not held to a name.
 - `demo/tests/tls.rs`: a call over TLS with a test CA, plain HTTP not
   answered, a certificate or key that does not load, and an upload over
   TLS refused by default and forwarded when allowed. The CA, certificate
@@ -798,6 +919,16 @@ the server's prost types. Nothing is mocked.
   also verifies that a chunked PUT with exactly 2 GiB of `StreamDocuments`
   frame bytes returns HTTP 200 with every item accepted. A PUT with one byte
   more returns HTTP 413 before the client finishes sending the request body.
+
+`cargo test -p turbo-kserve --test workbench` covers the workbench in
+the server (`server/tests/workbench.rs`), again with nothing mocked: no
+second port without the flag; `Capabilities` and `ServerMetadata`
+through the workbench answering the bytes the gRPC listener answers,
+and `ModelInfer` the same message; each refusal equal to the one a demo
+in front of the same server gives; an allowed write reaching the
+server; the startup refusals above; TLS and client-certificate servers;
+a watch that ends when the server stops; and the binary itself started
+with and without the flag.
 
 `scripts/e2e-web.sh` runs the page itself in a browser: it builds both
 binaries, starts the server on the CPU with `testdata/tiny-bert-bundle`
@@ -973,10 +1104,18 @@ fetches one. Playwright 1.63.0 is pinned exactly in
 `demo/web/package.json` as a development dependency of this run alone:
 the page's bundle, the demo and the library do not use it.
 
-CI runs it in the `proto` job (.github/workflows/ci.yml), after the
+With `TURBO_E2E_WORKBENCH=1` the script runs the same tests with the
+page served by the server itself: the shared servers get
+`--workbench-listen` with the settings their demos had, no demo is
+started for them, and a test's own stack (`stack.ts`) does the same.
+Two things still start a demo there, because only a demo can do them:
+the test that opens a page under a stopped server, and a second page
+with other settings on one server (`addDemo`).
+
+CI runs it both ways in the `proto` job (.github/workflows/ci.yml), after the
 steps that check the generated code and the bundle. On a pull request
-and in the merge queue it runs when `demo/`, `server/`, the two test
-bundles, `scripts/e2e-web.sh`, `scripts/build-web.sh` or the workflow
+and in the merge queue it runs when `demo/`, `turbo-web/`, `server/`,
+the two test bundles, `scripts/e2e-web.sh`, `scripts/build-web.sh` or the workflow
 changed; the hourly run always runs it.
 
 ## Entity voting and relationships

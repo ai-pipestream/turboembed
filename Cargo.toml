@@ -9,6 +9,7 @@ members = [
     "clients/rust",
     "zoo-remote",
     "demo",
+    "turbo-web",
     "turbo-manual",
     "examples/docling",
     "examples/pgvector",

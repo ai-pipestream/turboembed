@@ -334,10 +334,19 @@ an adapter over a gRPC call under the same TLS and bearer tokens
 ([http-json.md](docs/http-json.md)). It is off by default, and services
 inside the system call gRPC.
 
-`turbo-kserve-demo` (`demo/`) is a small web page and a Connect protocol
-proxy, protobuf only, in front of a running server for trying
-embeddings, precision tiers and analysis from a browser
-([demo.md](docs/demo.md)).
+The workbench is a small web page and a Connect protocol bridge,
+protobuf only, for trying embeddings, precision tiers and analysis from
+a browser ([demo.md](docs/demo.md)). The server serves it itself on a
+second port when asked:
+
+```
+turbo-kserve --listen 127.0.0.1:8081 --model bundle=/models/bge-small-en-v1.5,device=cpu,sessions=2 \
+    --workbench-listen 127.0.0.1:8080
+```
+
+then open `http://127.0.0.1:8080`. `turbo-kserve-demo` (`demo/`) is the
+same page as a binary of its own, in front of a server running
+elsewhere.
 
 ## Training and evaluation
 
@@ -477,7 +486,8 @@ Clients in other languages are generated from `server/proto`
 | `bench/` | `turbo-bench`, reference and peer programs, and the repository hygiene tests |
 | `benchmarks/records/` | committed benchmark records |
 | `server/` | `turbo-kserve` and its protos |
-| `demo/` | `turbo-kserve-demo` |
+| `demo/` | `turbo-kserve-demo`, and the workbench page's sources |
+| `turbo-web/` | `turbo-web`: the workbench page and its Connect bridge, linked by `turbo-kserve-demo` and by the server's `workbench` feature |
 | `clients/` | Python and Java gRPC stubs and the Java in-process bindings (Client libraries, above) |
 | `zoo-remote/` | `turbo-zoo-remote`, remote model sources for the zoo |
 | `examples/` | example programs (`examples/docling`, `examples/pgvector`, `examples/qdrant`, `examples/opensearch`) |
