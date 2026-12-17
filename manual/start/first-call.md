@@ -68,6 +68,14 @@ though they use different words for the animal and the surface.
 Try a sentence of your own. Before you run it, predict which pair will
 score higher. What happens if you use the same sentence twice?
 
+Now swap two words. Compare `The cat sat on the mat.` with
+`The mat sat on the cat.` With `potion-base-8M` the score is 1.000, the
+same as a sentence compared with itself. This model builds a sentence's
+vector from the vectors of its words and ignores their order, so two
+sentences made of the same words get the same vector even when they
+mean different things. Models that read the whole sentence, such as
+transformer models, can tell them apart.
+
 To compare models, choose **Open in the Embed tab** below the example.
 This replaces the text in that tab with your
 sentences. Put the cat, kitten and interest rate sentences on separate
