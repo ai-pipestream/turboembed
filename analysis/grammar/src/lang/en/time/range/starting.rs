@@ -93,7 +93,7 @@ fn clock_length_from_a_day(v: &[Value], c: &Ctx<'_>) -> bool {
 /// morning), and no length starts from a part graded by `early` or
 /// `late` (`tomorrow early morning`), so there the head binds the point
 /// and the words after it stay apart.
-fn cuts_a_part_of_day(v: &[Value], c: &Ctx<'_>) -> bool {
+pub(super) fn cuts_a_part_of_day(v: &[Value], c: &Ctx<'_>) -> bool {
     let Some(TimeValue::Point { point, .. }) = v.last().and_then(|p| tval(c, p)) else { return false };
     let holiday = matches!(point.date, DateSpec::Holiday { .. } | DateSpec::HolidayNear { .. });
     point.date.is_day() && !holiday && c.joins_previous(c.end) && day_part_follows(c)
