@@ -247,19 +247,8 @@ pub(crate) fn b_ago(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     from_now(c, &v[0], true)
 }
 
-/// Whether a comparator heads the duration this match starts with.
-/// The words just before the match, oldest first, go through the one
-/// cue table the query filter step uses, so every head it would carry
-/// as an inequality on the duration is seen here too: a one word head
-/// (`over`), a multi word head (`at least`, `no more than`, also with
-/// a hyphen or an invisible separator between its words), and a head
-/// that ends in the comparator link `than` or Spanish `de`, which the
-/// duration rules also accept (`longer than`, `mas de` with its
-/// accent). `within` with its optional `the next` is a range head of
-/// its own. Sign lexemes are not words, so a sign before the duration
-/// never reads as a word cue here: the signed bound rules state that
-/// bound on the moved point itself.
-fn compared_duration(c: &Ctx<'_>) -> bool {
+/// Up to three words right before the match, oldest first.
+pub(in crate::lang::en::time) fn head_words<'a>(c: &Ctx<'a>) -> Vec<&'a str> {
     let mut words: Vec<&str> = Vec::new();
     let mut i = c.start;
     while i > 0 && words.len() < 3 {
@@ -279,6 +268,23 @@ fn compared_duration(c: &Ctx<'_>) -> bool {
         }
     }
     words.reverse();
+    words
+}
+
+/// Whether a comparator heads the duration this match starts with.
+/// The words just before the match, oldest first, go through the one
+/// cue table the query filter step uses, so every head it would carry
+/// as an inequality on the duration is seen here too: a one word head
+/// (`over`), a multi word head (`at least`, `no more than`, also with
+/// a hyphen or an invisible separator between its words), and a head
+/// that ends in the comparator link `than` or Spanish `de`, which the
+/// duration rules also accept (`longer than`, `mas de` with its
+/// accent). `within` with its optional `the next` is a range head of
+/// its own. Sign lexemes are not words, so a sign before the duration
+/// never reads as a word cue here: the signed bound rules state that
+/// bound on the moved point itself.
+fn compared_duration(c: &Ctx<'_>) -> bool {
+    let words = head_words(c);
     if crate::time::comparison_cue(&words).is_some() {
         return true;
     }
@@ -433,6 +439,17 @@ pub(crate) fn b_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     shifted(c, duration_of(c, &v[0])?.negated(), v.last()?)
 }
 
+/// `3 hours after today`. A length that is only the tail of a longer one
+/// (`half an hour`, `1 day and 3 hours`) moves nothing: the whole length
+/// keeps its own reading.
+fn b_moved_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    (!super::range::moves_only_a_tail(v, c)).then(|| super::range::moved_after(v, c, super::range::TO_WORDS))?
+}
+
+fn b_moved_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    (!super::range::moves_only_a_tail(v, c)).then(|| super::range::moved_before(v, c, super::range::TO_WORDS))?
+}
+
 fn with_shifted_weekday(c: &Ctx<'_>, wd_v: &Value, dt_v: &Value) -> Option<Value> {
     let (wd, flags) = term(wd_v);
     if flags & super::PLURAL != 0 {
@@ -535,13 +552,17 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_bare_day_before_date", DT, &[word("day"), word("before"), node(DPOINT)], |v, c| {
         bare_adjacent_day(c, &v[0], false)
     }),
-    rr("dt_after", DT, &[node(SHIFT_LENGTH), word("after"), node(DATE)], b_after),
+    rr("dt_after", DT, &[node(SHIFT_LENGTH), word("after"), node(DATE)], b_moved_after),
     rr("dt_from", DT, &[node(SHIFT_LENGTH), word("from"), node(DATE)], b_after),
     rr("dt_from_end", DT, &[node(SHIFT_LENGTH), word("from"), node(MODED)], b_after),
     rr("dt_after_end", DT, &[node(SHIFT_LENGTH), word("after"), node(MODED)], b_after),
-    rr("dt_before", DT, &[node(SHIFT_LENGTH), word("before"), node(DATE)], b_before),
-    rr("dt_after_hol", DT, &[node(SHIFT_LENGTH), word("after"), node(HOL)], b_after),
-    rr("dt_before_hol", DT, &[node(SHIFT_LENGTH), word("before"), node(HOL)], b_before),
+    rr("dt_before", DT, &[node(SHIFT_LENGTH), word("before"), node(DATE)], b_moved_before),
+    rr("dt_after_hol", DT, &[node(SHIFT_LENGTH), word("after"), node(HOL)], b_moved_after),
+    rr("dt_before_hol", DT, &[node(SHIFT_LENGTH), word("before"), node(HOL)], b_moved_before),
+    rr("dt_after_dt", DT, &[node(SHIFT_LENGTH), word("after"), node(DT)], b_moved_after),
+    rr("dt_before_dt", DT, &[node(SHIFT_LENGTH), word("before"), node(DT)], b_moved_before),
+    rr("dt_after_clock", DT, &[node(SHIFT_LENGTH), word("after"), node(CLOCK)], b_moved_after),
+    rr("dt_before_clock", DT, &[node(SHIFT_LENGTH), word("before"), node(CLOCK)], b_moved_before),
     rr("dt_weekday_shift", DT, &[node(WEEKDAY), opt_word(","), node(DT)], b_weekday_dt),
     rr("dt_shift_on_weekday", DT, &[node(DT), word("on"), node(WEEKDAY)], b_dt_weekday),
     // `from` moves a holiday forward as `after` does: `3 days from christmas`.

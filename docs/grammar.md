@@ -455,6 +455,108 @@ where they choose a reading:
   way. With today 2026-07-14, `less than 3 hours after today` is
   2026-07-14 00:00 to 03:00, and `less than 36 hours after today` ends at
   12:00 on 2026-07-15. A length in days still ends on a day boundary.
+- `N <unit> after <point>` and `before <point>`, bare or with `more
+  than` or `less than`, and Spanish `N <unidad> después de <punto>`
+  and `antes de <punto>` read every point the same way. A move in
+  hours, minutes or seconds from a day (`today`, `tomorrow`,
+  `christmas`, `july 20`) starts at that day's 00:00, and a day already
+  moved (`2 days ago`, `hace 2 días`) is a day. With today 2026-07-14,
+  `3 hours after today` is 2026-07-14 03:00, `3 days after 2 days ago`
+  is 2026-07-15, and `less than 3 hours after 2 days ago` is 2026-07-12
+  00:00 to 03:00. A move from a clock starts at the clock and stays a
+  time of day: `3 hours after 5pm` is 20:00, `3 hours after 10pm` is
+  01:00, and `3 horas después de las 5` is 08:00, as `después de las 5`
+  is after 05:00. Days from a clock with no date name no day, so `3 days
+  after 5pm` stays a length and a bound, and Spanish `más de 3 días
+  después de las 5` keeps `más de 3 días después` counted from today,
+  with the hour as a filter of its own. `N minutes from <day>` keeps its
+  two mentions. A point that starts a range is not moved either: in `3
+  hours after 5pm to 7pm`, `3 hours after tomorrow at 9 to 5pm` and `3
+  horas después de las 5 hasta las 7` the length and the bounds stay as
+  they read without this rule. Such a point is not moved without the
+  word that ends its hour either: `3 days after tomorrow at 9 pm to
+  friday` does not move `tomorrow at 9` and leave `pm` in the free
+  text. A move in whole days from a day still starts a range, as in `3
+  days after christmas to january 5`.
+- A day counted from today and moved by whole days or weeks is the day
+  it lands on, and a second move starts from that day. With today
+  2026-03-01, `1 month after 1 day ago` is 2026-03-28, as `1 month after
+  yesterday` is, and with today 2026-07-14 `less than 3 days after 2
+  days ago` is July 13 and 14, the days between the two, as from any
+  day. Any other two moves are one point only when they apply in the
+  order said, largest unit first: `1 day after 1 month ago` and `3 hours
+  after 1 month ago` are one point, and `1 month after 1 month ago`
+  stays a length and a bound. `less than 3 days after 1 month ago` has
+  no window of whole days to read and keeps its comparison.
+- `no less than 3 hours after 5pm`, `no menos de 3 horas después de las
+  5` and `niet minder dan 3 uur na 17:00` include the moved clock and
+  all later times, and from a day already moved the moved point and all
+  later times. `no less than 3 hours from 5pm` and `no menos de 3 horas
+  a partir de las 5` read the same way: `less than 3 hours after 5pm`
+  is the window 17:00 to 20:00, and its negation is the other side of
+  20:00. A move from a day at a bare hour starts at the hour the
+  point reads on its own: `3 hours after today at 9` is 12:00. Hours
+  after a day followed by a part of it (`3 hours after tomorrow
+  morning`) do not start at the day's 00:00: the length and the bound
+  stay two mentions. Right after `more than`, `less than`, `más de` or
+  `menos de`, where no comparison rule reads the whole phrase (`less
+  than 3 days and 2 hours before christmas`, `less than 3 hours before
+  tomorrow at 9`, `less than 3 hours after now`), the length keeps its
+  comparison and the point its bound. `within` and `dentro de` keep
+  their window of the length the same way: `within 3 hours after today`
+  is `within 3 hours` and `after today`. A `no` or `not` before a window
+  from a day already moved stays on the length: `no less than 3 days
+  before 2 days ago` is `no less than 3 days` and `before 2 days ago`.
+- A move takes the whole length or none of it. The part after `half` or
+  `and` is not moved alone: `fewer than half an hour after today` and `1
+  day and 3 hours before 5pm` keep the length and the bound, and so does
+  Spanish `1 día y 3 horas antes de las 5`. A head with no rule of its
+  own (`at least`, `under`, `al menos`) bounds a point moved one way
+  only, so `at least 30 minutes after 2 hours ago` is `at least 30
+  minutes` and `after 2 hours ago`. From a clock or `now` the move is
+  exact: `half a week after 2 hours ago` is 84 hours on, and a length
+  with no exact span (`1.25 months after now`) moves nothing. A clock
+  that starts a range is not moved by a head's length either (`more than
+  3 hours after 5pm to 7pm`), and Dutch `2 uur` before `geleden` is the
+  length of a past point, not 02:00. A full stop ends the sentence of
+  the move, so `3 hours after today. To go home early` is 03:00 today;
+  only the full stop of `9 p.m.` lets a connector after it count. A
+  query refuses `less than half a day before 2 days ago` whole, with its
+  comparison, as it refuses `less than half a day before today`.
+- An upper head bounds only the far end of a move, so it does not take a
+  moved point, which would drop the point the move starts from: `at most
+  3 hours after 5pm`, `under 3 hours after today`, `no more than three
+  hours before noon` and Spanish `no más de 3 horas antes de las 5` keep
+  the head on the length and the point its own bound. A lower head still
+  bounds the moved point (`at least 3 hours after 5pm` is 20:00 and
+  later), and a whole-day move from today keeps the reading it always
+  had (`at most 2 days after today`). A clock that goes on past the match
+  (`17` of `17:00`), a clock after a day (`today 5pm`) and a timed point
+  that starts a range (`tomorrow at 9 to 5pm`, Dutch `morgen om 17:00 t/m
+  19:00`) are not cut from their point either.
+- `half hour` after `a`, `an` or an amount is the tail of one length, so
+  `fewer than a half hour after today` keeps `fewer than a half hour`
+  and `after today`, while `a half hour after today` moves as a whole. A
+  Spanish unit joins the next part of a length with `y` only after an
+  amount (`un día y 3 horas`), so `semana y 3 días después de hoy` still
+  moves `3 días`. A head bounds a move only when the move goes the way
+  its word says: `1 hour after 2 hours ago` lands an hour back, so `at
+  least 1 hour after 2 hours ago` is `at least 1 hour` and `after 2 hours
+  ago`. A calendar length moves `now` from today, so `1 month after now`
+  is 2026-08-14, as `1 month from now` is. `til` reads as `till`, and
+  Spanish `menos de` before a refused fraction from a day already moved
+  joins the refused phrase, as `less than` does.
+- A length starting from a week, weekend, month, quarter, half or year
+  starts on that period's first day, and a length in hours, minutes or
+  seconds at that day's 00:00. With today 2026-07-14, `2 weeks starting
+  next month` is 2026-08-01 to 2026-08-15 and `2 hours starting 2027` is
+  2027-01-01 00:00 to 02:00. A month with no year reads as its first
+  day written out does: `2 weeks starting march` is 2026-03-01 to 03-15,
+  in the reference's year, as `2 weeks starting march 1` is, and `30
+  minutes starting march` is 2027-03-01 00:00 to 00:30, the next March
+  1, as `30 minutes starting march 1` is. A season or fiscal year has no dates to start on,
+  so the rule is refused and `2 weeks starting FY2027` reads as `2 weeks`
+  and `starting FY2027`.
 - A fraction of a day or a week in `less than`, `no less than` or `more
   than N after` or `before <day>` is that many hours: `less than 1.5
   days after today` reads as `less than 36 hours after today`, `más de
@@ -471,8 +573,8 @@ where they choose a reading:
   months from tomorrow`, `1.5 years ago`, `1,5 meses después de hoy` and
   `1,5 maand na 2026-07-01` stay free text, with no bound read from the
   day and no month read from `ago`. A whole length (`3 months after
-  today`) and a clock length, which reads apart from the day (`36 hours
-  after today`), are unchanged. Only the length just before the
+  today`) and a clock length (`36 hours after today`) read as one
+  mention and are unchanged. Only the length just before the
   relation is refused, with the parts joined to it by `and`, `y` or
   `en` (`1 month and 1.5 years after today`): a length or a comparison
   written before it with no joining word is its own mention and keeps
