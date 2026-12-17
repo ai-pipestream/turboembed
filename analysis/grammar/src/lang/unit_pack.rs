@@ -392,14 +392,15 @@ fn percent_at(ctx: &Ctx<'_>, a: usize, units: &Lexicon) -> bool {
 /// dollars and a half`, `three hundred and 5 dollars and a half`): the
 /// match would read only its last part. A count of its own before a
 /// joining word does not go on (`5 and 3 dollars and a half`). The half
-/// can stand on the next line, as it can where a query joins it to the
-/// money, but not past a paragraph break. A half before another unit of
-/// `units` or a percent word is that word's (`3 dollars and a half
-/// liter`, `5 euro en een half procent`), a half before a scale or dozen
-/// word starts a count of its own (`5 euros y medio millón`), and a half
-/// with a dash and a word or number after it, in one paragraph, is joined
-/// to that word (`a half-hour`, `a half - hour`, `medio-litro`). A
-/// negative amount takes the half away from zero.
+/// may stand on the next line, as where a query joins it to the money,
+/// but not past a paragraph break. A half before another unit of `units`,
+/// a percent word or a currency or per mille sign is that word's or
+/// sign's (`3 dollars and a half liter`, `5 euro en een half procent`,
+/// `50 € y medio $`, not `medio $3`), a half before a scale or dozen word
+/// starts a count of its own (`5 euros y medio millón`), and a half with
+/// a dash and a word or number after it, in one paragraph, is joined to
+/// that word (`a half-hour`, `medio-litro`). A negative amount takes the
+/// half away from zero.
 pub(crate) fn money_and_half(
     v: &[Value],
     ctx: &Ctx<'_>,
@@ -452,9 +453,13 @@ pub(crate) fn money_and_half(
             && code_fits(w, raw)
             && units.lookup(w).iter().any(|e| e.dim.0 >= NUMBER_DIMS)
     });
-    // A percent is no unit of these grammars, but half a percent is an
-    // amount of its own.
-    let percent_after = ctx.after().is_some_and(|a| percent_at(ctx, a, units));
+    // Half a percent, or of a sign in one paragraph, is an amount of its own.
+    let percent_or_sign_after = ctx.after().is_some_and(|a| {
+        percent_at(ctx, a, units)
+            || (ctx.punct(a).is_some_and(|c| general_category(c) == GeneralCategory::Sc || c == '\u{2030}')
+                && ctx.joins_previous(a)
+                && !(a + 1 < ctx.lexed.len() && ctx.lexeme(a + 1).glued && ctx.lexeme(a + 1).kind == Kind::Numeral))
+    });
     let count_after = after.is_some_and(|(w, _)| units.lookup(w).iter().any(|e| COUNT_OPENERS.contains(&e.dim)));
     let dash_after = ctx.after().is_some_and(|a| {
         ctx.punct(a).is_some_and(|c| general_category(c) == GeneralCategory::Pd)
@@ -467,7 +472,7 @@ pub(crate) fn money_and_half(
         || mid_number
         || paragraph_break
         || unit_after
-        || percent_after
+        || percent_or_sign_after
         || count_after
         || dash_after
     {
