@@ -6,6 +6,7 @@
 
 use turbo_analysis_layers::{Portion, Relation, TimeGrain};
 
+use crate::engine::rule::opt_separator;
 use crate::engine::{Build, Ctx, Dim, Item, Parser, Rule, node, opt_glued_word, opt_word, word};
 use crate::lang::en::time::date::unit_grain;
 use crate::lang::en::time::range::{self as en, signed_bound};
@@ -200,16 +201,15 @@ const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item],
     r(name, dim, 0, items, build)
 }
 
+// `no menos de 3 horas después de hoy` and its joinings: a separator or
+// hyphen in either gap.
+#[rustfmt::skip]
 const NO_LESS_AFTER: &[Item] = &[
-    word("no"),
-    opt_glued_word("-"),
-    word("menos"),
-    word("de"),
-    node(SHIFT_LENGTH),
-    word("despues"),
-    node(DE),
-    node(ADPOINT),
+    word("no"), opt_separator(), opt_glued_word("-"), word("menos"), opt_separator(), opt_glued_word("-"), word("de"), node(SHIFT_LENGTH),
+    word("despues"), node(DE), node(ADPOINT),
 ];
+#[rustfmt::skip]
+const LESS_AFTER: &[Item] = &[word("menos"), opt_separator(), opt_glued_word("-"), word("de"), node(SHIFT_LENGTH), word("despues"), node(DE), node(ADPOINT)];
 const NO_LESS_SINCE: &[Item] =
     &[word("no"), opt_glued_word("-"), word("menos"), word("de"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)];
 const MENOS_DE_ANTES: &[Item] =
@@ -363,11 +363,23 @@ static BEFORE_STARTING: &[Rule] = &[
     rr("trange", TRANGE, &[node(TPOINT), node(TO), node(ATPOINT)], b_trange),
     rr("trange_de", TRANGE, &[word("de"), node(ATPOINT), node(TO), node(ATPOINT)], b_trange),
     rr("trange_desde", TRANGE, &[word("desde"), node(ATPOINT), node(TO), node(ATPOINT)], b_trange),
+    rr(
+        "trange_a_partir",
+        TRANGE,
+        &[word("a"), word("partir"), node(DE), node(ATPOINT), node(TO), node(ATPOINT)],
+        |v, c| b_trange(&v[1..], c),
+    ),
     rr("trange_entre", TRANGE, &[word("entre"), node(ATPOINT), word("y"), node(ATPOINT)], b_trange),
     rr("trange_entre_to", TRANGE, &[word("entre"), node(ATPOINT), node(TO), node(ATPOINT)], b_trange),
     rr("lrange", LRANGE, &[node(TPOINT), node(TO), node(ATPOINT)], b_lrange),
     rr("lrange_de", LRANGE, &[word("de"), node(ATPOINT), node(TO), node(ATPOINT)], b_lrange),
     rr("lrange_desde", LRANGE, &[word("desde"), node(ATPOINT), node(TO), node(ATPOINT)], b_lrange),
+    rr(
+        "lrange_a_partir",
+        LRANGE,
+        &[word("a"), word("partir"), node(DE), node(ATPOINT), node(TO), node(ATPOINT)],
+        |v, c| b_lrange(&v[1..], c),
+    ),
     rr("lrange_entre", LRANGE, &[word("entre"), node(ATPOINT), word("y"), node(ATPOINT)], b_lrange),
     rr("lrange_entre_to", LRANGE, &[word("entre"), node(ATPOINT), node(TO), node(ATPOINT)], b_lrange),
     rr("trange_part", TRANGE, &[node(TRANGE), node(PARTD)], en::b_trange_date),
@@ -451,12 +463,7 @@ static BEFORE_STARTING: &[Rule] = &[
         &[word("mas"), word("de"), node(SHIFT_LENGTH), word("antes"), node(DE), node(ADPOINT)],
         en::b_more_before,
     ),
-    rr(
-        "range_less_after",
-        RANGE,
-        &[word("menos"), word("de"), node(SHIFT_LENGTH), word("despues"), node(DE), node(ADPOINT)],
-        en::b_less_after,
-    ),
+    rr("range_less_after", RANGE, LESS_AFTER, en::b_less_after),
     rr(
         "range_less_from",
         RANGE,

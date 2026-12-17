@@ -70,7 +70,7 @@ impl AnalysisService for Analysis {
     type AnalyzeDocumentProgressiveStream = progressive::ProgressiveStream;
 
     async fn capabilities(&self, _: Request<CapabilitiesRequest>) -> Reply<CapabilitiesResponse> {
-        crate::capabilities::listing(&self.state).map(Response::new).map_err(plain)
+        crate::capabilities::rpc_listing(&self.state).await.map(Response::new).map_err(plain)
     }
 
     async fn load_bundle(&self, req: Request<LoadBundleRequest>) -> Reply<LoadBundleResponse> {

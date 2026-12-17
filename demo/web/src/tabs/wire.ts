@@ -1,48 +1,24 @@
-// The DocumentGraph wire inspector: where the analyzed document's binary
-// graph spends its bytes (source, views, each layer's provenance and
-// codec body), read in the page by graphwire.ts; RoundTripDocumentGraph
-// to check the server re-exports the same bytes; and a graph file opened
-// from disk, saved, or handed to the other panels.
+// The DocumentGraph wire inspector in Analyze: the figure the lessons
+// share (learn/figures/wire.ts) for the analyzed document's graph;
+// RoundTripDocumentGraph to check the server re-exports the same bytes;
+// and a graph file opened from disk, saved, or handed to the other panels.
 
 import { latest } from "../latest.js";
 import { busy } from "../act.js";
 import { $, download, el, input, lazy, say, size } from "../dom.js";
 import { doc, hasVectors, onDoc, setDoc } from "../doc.js";
-import { WireError, hex, walkGraph, type Part } from "../graphwire.js";
+import { WireError } from "../graphwire.js";
+import { wireTree } from "../learn/figures/wire.js";
 import { analysis, explain } from "../rpc.js";
 
 const box = () => $("wire-out");
 const note = () => $("wire-note");
 
-function bar(p: Part, total: number): HTMLElement {
-  const pct = total ? (100 * p.len) / total : 0;
-  return el("span", { class: "share", title: `${pct.toFixed(1)}%` }, el("span", { style: `width: ${pct.toFixed(2)}%` }));
-}
-
-function tree(bytes: Uint8Array, p: Part, total: number): HTMLElement {
-  const line = el(
-    "span",
-    { class: "wire", title: `bytes ${p.at}..${p.at + p.len}: ${hex(bytes, p)}` },
-    el("b", { text: p.name }),
-    p.value ? el("span", { class: "muted", text: ` ${p.value}` }) : "",
-    el("span", { class: "size", text: size(p.len) }),
-    bar(p, total),
-  );
-  if (!p.parts?.length) return el("div", { class: "leaf" }, line);
-  return el("details", {}, el("summary", {}, line), el("div", { class: "kids" }, p.parts.map((c) => tree(bytes, c, total))));
-}
-
 function render(): void {
   const d = doc();
   if (!d) return void box().replaceChildren(el("p", { class: "muted", text: "Analyze a document or open a graph file." }));
   try {
-    const g = walkGraph(d.graph);
-    const layers = g.parts?.find((p) => p.name === "layers")?.parts ?? [];
-    const bodies = layers.reduce((n, l) => n + (l.parts?.find((p) => p.name === "body")?.len ?? 0), 0);
-    box().replaceChildren(
-      el("p", { class: "muted", text: `${size(d.graph.length)} in all, ${size(bodies)} of it layer bodies. Open a part for its fields; hover for its offsets and first bytes.` }),
-      el("div", { class: "kids top" }, (g.parts ?? []).map((p) => tree(d.graph, p, g.len))),
-    );
+    box().replaceChildren(...wireTree(d.graph));
   } catch (e) {
     const where = e instanceof WireError ? ` (byte ${e.at})` : "";
     box().replaceChildren(el("p", { class: "error", text: `${e instanceof Error ? e.message : String(e)}${where}` }));

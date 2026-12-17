@@ -319,6 +319,12 @@ pub fn relative(grain: TimeGrain, n: i32, now: Date) -> Option<Dated> {
             let start = Date::new(year, 1, 1)?;
             range_period(start, Duration::units(Unit::Year, 10)?, None)
         }
+        TimeGrain::Century => {
+            // The calendar century `the 21st century` names: 2000 up to 2100.
+            let year = i32::try_from(i64::from(now.year().div_euclid(100)) * 100 + 100 * n64).ok()?;
+            let start = Date::new(year, 1, 1)?;
+            range_period(start, Duration::units(Unit::Year, 100)?, None)
+        }
         _ => None,
     }
 }
