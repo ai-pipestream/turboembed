@@ -365,6 +365,11 @@ export type SearchChunkRow = Message<"turbo.result.v1.SearchChunkRow"> & {
   cutReason: string;
 
   /**
+   * The chunk's cost to the optimizer (the price of the boundary that
+   * closes it plus its size penalty), as the chunks layer stores it. It
+   * is not a decision margin, despite the name: how close a cut was is
+   * `CutDecisionProto.margin` of `ProjectChunks`.
+   *
    * @generated from field: int64 cut_margin = 9;
    */
   cutMargin: bigint;

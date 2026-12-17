@@ -881,6 +881,36 @@ In what a release holds:
   search projection, and `Serve::sink_search_projection` is now a
   `SinkSearch` (docs/grpc-analysis.md, docs/quality-consumers.md)
   (#3690).
+- `ProjectChunks` answers with the fill-and-cut plan at a chosen budget
+  and with how close each of the optimizer's cuts was.
+  `BudgetSpec.fill_and_cut` asks for the plan that fills each chunk
+  until the next sentence would pass `max_tokens`; the entry carries it
+  as `StrategyComparisonEntryProto.fill_and_cut` (`ChunkPlanProto`: cut
+  starts, tokens and cost per chunk, total cost), priced as the
+  optimizer prices its own and under the same hard limits, so its total
+  is never under the entry's. `StrategyComparisonEntryProto.decisions`
+  carries one `CutDecisionProto` per chunk the optimizer cut: the best
+  cost, the cost of the best plan that ends the chunk elsewhere, and the
+  margin between them. `Chunker::fill_and_cut` is the library call. The
+  comment on `SearchChunkRow.cut_margin` now says it holds the chunk's
+  cost, not a margin (docs/grpc-inspect.md) (#4492).
+- The zoo index lists two English bundles on `answerdotai/ModernBERT-base`
+  trained on UD English EWT r2.18, share-alike and fetched from this
+  repository's releases only after the user accepts CC BY-SA 4.0:
+  `turbo-en-ewt-deps-modernbert-base-lora16-1`, a dependency parser over
+  the encoder tuned with LoRA rank 16 (test LAS 0.9134, #4457), and
+  `turbo-en-ewt-syntax-modernbert-base-1`, UPOS, XPOS, features, lemma
+  and dependency heads over the frozen encoder (#4461).
+- `Capabilities` lists what the machine holds:
+  `CapabilitiesResponse.devices` (field 8, `DetectedDevice`) is every
+  device the runtime found, loaded on or not, with its backend, ordinal,
+  kind, name, benchmark label, vendor and memory, and
+  `CapabilitiesResponse.backends` (field 9, `BackendStatus`) says for
+  each backend whether it is linked into this binary, how many devices
+  it lists, and what its probes failed with, whether or not it lists a
+  device. The first `Capabilities` call now creates the runtime when
+  no load has, so a server with no model answers the list. Both builds
+  (docs/grpc-analysis.md, Devices found) (#4473).
 - The server serves the workbench page itself:
   `--workbench-listen ADDR:PORT` (`TURBO_KSERVE_WORKBENCH_LISTEN`)
   opens a second port with the page and the Connect bridge of
@@ -896,16 +926,6 @@ In what a release holds:
   bridge moved from the `turbo-kserve-demo` crate to the new library
   crate `turbo-web`; `turbo-kserve-demo` is unchanged for its users
   (docs/demo.md, In the server) (#4470).
-- `Capabilities` lists what the machine holds:
-  `CapabilitiesResponse.devices` (field 8, `DetectedDevice`) is every
-  device the runtime found, loaded on or not, with its backend, ordinal,
-  kind, name, benchmark label, vendor and memory, and
-  `CapabilitiesResponse.backends` (field 9, `BackendStatus`) says for
-  each backend whether it is linked into this binary, how many devices
-  it lists, and what its probes failed with, whether or not it lists a
-  device. The first `Capabilities` call now creates the runtime when
-  no load has, so a server with no model answers the list. Both builds
-  (docs/grpc-analysis.md, Devices found) (#4473).
 - The zoo index lists two English bundles on `answerdotai/ModernBERT-base`
   trained on UD English EWT r2.18, share-alike and fetched from this
   repository's releases only after the user accepts CC BY-SA 4.0:
@@ -1263,6 +1283,14 @@ In what a release holds:
   `TURBO_E_UNSUPPORTED` after the weights were verified. The rotary
   families' reason names levelzero among the backends that run them,
   and `bundle/recipes/sat-3l.json` lists `cpu` alone (#1855).
+- `ProjectChunks` with `include_strategy_matrix` answers when a row holds
+  a sentence that was split at its clause cuts: a budget under one
+  sentence on a graph with `turbo:clause-cuts`, or a graph whose own
+  chunks were cut that way. It refused the whole call with
+  `strategy compare: run A: its chunks need to start and end where its
+  sentences do`. The matrix compares cuts by offset alone; the counts
+  it returned before are unchanged (docs/grpc-inspect.md) (#4504,
+  #4492).
 - `turbo-kserve --model id=ID` serves a zoo bundle of trained heads (an
   analysis artifact, `KIND_HEAD` or `KIND_MODEL` in
   `FORMAT_SAFETENSORS` with `manifest.json` among its files) by its zoo
