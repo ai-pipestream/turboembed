@@ -4,11 +4,13 @@
 //! the move keeps its length, a full stop ends the sentence the move is
 //! in, a clock that starts a range or is the length of a past point is not
 //! moved, and a head before a move from a day already moved reads as it
-//! does before a move from the day it lands on.
+//! does before a move from the day it lands on. An upper head keeps its
+//! length, so the point keeps the bound a move would drop, and a clock
+//! that goes on after the match is not cut from its point.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
-use QueryComparisonOp::{Eq, Gt, Gte, Lt, Range};
+use QueryComparisonOp::{Eq, Gt, Gte, Lt, Lte, Range};
 
 fn at(s: &str) -> Option<i64> {
     Some(DateTime::parse(s).unwrap().local_seconds())
@@ -292,5 +294,148 @@ fn a_clock_that_starts_a_range_is_not_moved() {
                 "",
             ),
         ],
+    );
+}
+
+/// An upper head (`at most`, `under`, `up to`, `no more than`, Spanish
+/// `como máximo` and `no más de`) would bound only the far end of a move,
+/// and the moved point alone drops the point the move starts from. So
+/// the length keeps its head and the point its bound, as on main. A lower
+/// head bounds the moved point, a window reads both ends, and a move of
+/// whole days from today keeps the reading it always had.
+#[test]
+fn an_upper_head_keeps_its_length_and_the_point_its_bound() {
+    let after_five = row("after 5pm", Gt, tod("17:00"), None);
+    check(
+        "en",
+        &[
+            ("at most 3 hours after 5pm", vec![length("at most 3 hours", Lte), after_five.clone()], ""),
+            (
+                "under 3 hours after today",
+                vec![length("under 3 hours", Lt), row("after today", Gte, at("2026-07-15T00:00"), None)],
+                "",
+            ),
+            (
+                "up to 30 minutes before 5pm",
+                vec![length("up to 30 minutes", Lte), row("before 5pm", Lt, None, tod("17:00"))],
+                "",
+            ),
+            (
+                "no more than three hours before noon",
+                vec![length("no more than three hours", Lte), row("before noon", Lt, None, tod("12:00"))],
+                "",
+            ),
+            ("no more than 3 hours after 5pm", vec![length("no more than 3 hours", Lte), after_five.clone()], ""),
+            ("not more than 3 hours after 5pm", vec![length("not more than 3 hours", Lte), after_five], ""),
+            ("at least 3 hours after 5pm", vec![row("at least 3 hours after 5pm", Gte, tod("20:00"), None)], ""),
+            (
+                "at most 2 days after today",
+                vec![row("at most 2 days after today", Lt, None, at("2026-07-17T00:00"))],
+                "",
+            ),
+            (
+                "no more than 3 hours before today",
+                vec![row("no more than 3 hours before today", Gte, at("2026-07-13T21:00"), None)],
+                "",
+            ),
+        ],
+    );
+    let before_five = row("antes de las 5", Lt, None, tod("05:00"));
+    check(
+        "es",
+        &[
+            ("como máximo 3 horas antes de las 5", vec![length("como máximo 3 horas", Lte), before_five.clone()], ""),
+            ("no más de 3 horas antes de las 5", vec![length("no más de 3 horas", Lte), before_five], ""),
+            (
+                "no más de media hora antes de mediodía",
+                vec![length("no más de media hora", Lte), row("antes de mediodía", Lt, None, tod("12:00"))],
+                "",
+            ),
+            ("más de 3 horas antes de las 5", vec![row("más de 3 horas antes de las 5", Lt, None, tod("02:00"))], ""),
+        ],
+    );
+}
+
+/// A clock written with a colon goes on past the hour a match can stop
+/// at, a clock after a day belongs to that day, and a clock that starts a
+/// range belongs to the range, so none is cut from its point: `3 hours
+/// after tomorrow at 17` is not moved with `:00 to 19:00` left over, `half
+/// an hour after today` is not moved with `5pm - 7pm` left over, and
+/// `less than 3 hours after tomorrow at 9` is not moved before `to 5pm`.
+/// Those rows read as on main. With nothing after it the point is moved.
+#[test]
+fn a_clock_that_goes_on_is_not_cut_from_its_point() {
+    let range = row("after tomorrow at 17:00 to 19:00", Gte, at("2026-07-15T19:00"), None);
+    let tomorrow = at("2026-07-15T00:00");
+    let five_to_seven = row("17:00 to 19:00", Range, tod("17:00"), tod("19:00"));
+    check(
+        "en",
+        &[
+            ("3 hours after tomorrow at 17:00 to 19:00", vec![length("3 hours", Eq), range], ""),
+            (
+                "less than 3 hours after tomorrow at 17:00 to 19:00",
+                vec![
+                    row("less than 3 hours after tomorrow", Range, tomorrow, at("2026-07-15T03:00")),
+                    five_to_seven.clone(),
+                ],
+                "",
+            ),
+            (
+                "more than 3 hours after tomorrow at 17:00 to 19:00",
+                vec![row("more than 3 hours after tomorrow", Gt, at("2026-07-15T03:00"), None), five_to_seven],
+                "",
+            ),
+            (
+                "less than 3 hours after tomorrow at 9 to 5pm",
+                vec![
+                    row("less than 3 hours after tomorrow", Range, tomorrow, at("2026-07-15T03:00")),
+                    row("9 to 5pm", Range, tod("09:00"), tod("17:00")),
+                ],
+                "",
+            ),
+            (
+                "less than 3 hours after tomorrow at 9",
+                vec![row(
+                    "less than 3 hours after tomorrow at 9",
+                    Range,
+                    at("2026-07-15T09:00"),
+                    at("2026-07-15T12:00"),
+                )],
+                "",
+            ),
+            (
+                "half an hour after today 5pm - 7pm",
+                vec![length("half an hour", Eq), row("after today 5pm - 7pm", Gte, at("2026-07-14T19:00"), None)],
+                "",
+            ),
+            (
+                "3 hours after today 5pm",
+                vec![row("3 hours after today 5pm", Range, at("2026-07-14T20:00"), at("2026-07-14T21:00"))],
+                "",
+            ),
+        ],
+    );
+    check(
+        "nl",
+        &[(
+            "meer dan 30 minuten na morgen om 17:00 t/m 19:00",
+            vec![
+                row("meer dan 30 minuten na morgen", Gt, at("2026-07-15T00:30"), None),
+                row("17:00 t/m 19:00", Range, tod("17:00"), tod("19:00")),
+            ],
+            "",
+        )],
+    );
+    check(
+        "es",
+        &[(
+            "3 horas después de las 17:00 al viernes",
+            vec![
+                length("3 horas", Eq),
+                row("después de las 17:00", Gt, tod("17:00"), None),
+                row("viernes", Range, at("2026-07-17T00:00"), at("2026-07-18T00:00")),
+            ],
+            "",
+        )],
     );
 }
