@@ -430,7 +430,9 @@ target/release/turbo-kserve --listen 127.0.0.1:8081 \
 ```
 
 The server prints `turbo-kserve: workbench: open http://127.0.0.1:8080`
-as it starts. Without the flag the server opens no second port and
+as it starts. A workbench on every address (`--workbench-listen
+0.0.0.0:8080`) is printed with the loopback address of its family,
+since a browser cannot open `0.0.0.0`. Without the flag the server opens no second port and
 serves no page.
 
 What happens to a call from the page:
@@ -490,8 +492,9 @@ What the workbench in the server does not do:
 - A server that asks for a bearer token of its own on gRPC calls
   refuses the bridge's calls, as it refuses the demo's: the bridge
   forwards no token upstream.
-- The page's hints still name the demo's flags: where it says `--allow`
-  or `--user`, read `--workbench-allow` and `--workbench-user`.
+- The workbench tabs' hints still name the demo's flags: where one says
+  `--allow` or `--user`, read `--workbench-allow` and
+  `--workbench-user`. A lesson's hints name the workbench flag first.
 - The bridge's size limits are fixed at the server's defaults: a
   request message of 64 MiB, a reply message of 256 MiB and an upload
   of 2 GiB. A server started with a larger `--max-message-bytes` or
@@ -1232,8 +1235,10 @@ with other settings on one server (`addDemo`).
 CI runs it both ways in the `proto` job (.github/workflows/ci.yml), after the
 steps that check the generated code and the bundle. On a pull request
 and in the merge queue it runs when `demo/`, `turbo-web/`, `server/`,
-the two test bundles, `scripts/e2e-web.sh`, `scripts/build-web.sh` or the workflow
-changed; the hourly run always runs it.
+the manual (`manual/`, `turbo-manual/`, `examples/manual/`), the two
+test bundles, the potion-base-8M recipe, `scripts/e2e-web.sh`,
+`scripts/build-web.sh` or the workflow changed; the hourly run always
+runs it.
 
 ## Entity voting and relationships
 

@@ -12400,7 +12400,7 @@ function unmet(need, served2, forwarded, down2 = NO_ANSWER) {
     const sent = (path3) => answered ? path3 === answered : is(path3);
     if (forwarded && !forwarded.some(sent)) {
       const path3 = (answered ?? whole).replace(/^\//, "");
-      return `The workbench does not forward ${whole}, a call that changes the server. Start the server with --admin and --workbench-allow ${path3} (--allow on turbo-kserve-demo).`;
+      return `The workbench does not forward ${whole}, a call that changes the server. Start the server with --workbench-allow ${path3} (--allow on turbo-kserve-demo).`;
     }
     return "";
   }
