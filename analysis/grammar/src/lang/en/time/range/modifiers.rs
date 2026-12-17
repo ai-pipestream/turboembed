@@ -447,14 +447,15 @@ fn is_part_word(word: &str) -> bool {
     crate::lang::en::time::ENGLISH_TIMES.lexicon().lookup(word).iter().any(|e| e.dim == crate::lang::en::time::PART)
 }
 
-/// Whether a part of the day starts right after the match (`morning`,
-/// `at night`, `in the evening`, `early morning`, `late in the afternoon`).
-pub(super) fn part_of_day_follows(c: &Ctx<'_>) -> bool {
-    let Some(mut i) = c.after() else { return false };
-    if matches!(c.word(i), "early" | "late" | "later") {
+/// Where a part of the day would start right after the match: past
+/// `early`, `late` or `later` when `graded`, then past `in`, `in the` or
+/// `at`.
+fn part_word_after(c: &Ctx<'_>, graded: bool) -> Option<usize> {
+    let mut i = c.after()?;
+    if graded && matches!(c.word(i), "early" | "late" | "later") {
         i += 1;
         if i >= c.lexed.len() {
-            return false;
+            return None;
         }
     }
     if matches!(c.word(i), "in" | "at") {
@@ -463,10 +464,30 @@ pub(super) fn part_of_day_follows(c: &Ctx<'_>) -> bool {
             i += 1;
         }
         if i >= c.lexed.len() {
-            return false;
+            return None;
         }
     }
-    is_part_word(c.word(i))
+    Some(i)
+}
+
+/// Whether a part of the day starts right after the match (`morning`,
+/// `at night`, `in the evening`, `early morning`, `late in the afternoon`).
+pub(super) fn part_of_day_follows(c: &Ctx<'_>) -> bool {
+    part_word_after(c, true).is_some_and(|i| is_part_word(c.word(i)))
+}
+
+/// Whether a part of the day that a date takes, and that a length can
+/// start from, starts right after the match: `morning`, `in the evening`,
+/// `at night`. A meal is no such part (`tomorrow lunch` is a day and a
+/// meal), and neither is a part graded by `early`, `late` or `later`: no
+/// length starts from `tomorrow early morning`.
+pub(super) fn day_part_follows(c: &Ctx<'_>) -> bool {
+    use crate::lang::en::time::clock::{PARTS, is_meal};
+    let Some(i) = part_word_after(c, false) else { return false };
+    crate::lang::en::time::ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| {
+        e.dim == crate::lang::en::time::PART
+            && usize::try_from(e.value).ok().and_then(|n| PARTS.get(n)).is_some_and(|&p| !is_meal(p))
+    })
 }
 
 /// `end of the day tomorrow`, `eod on monday`, `end of the day 3 days
