@@ -1,5 +1,6 @@
 //! User docs describe the software, not the tracker: `README.md`, every
-//! page directly under `docs/` and `docs/setup/`, and each client's
+//! page directly under `docs/` and `docs/setup/`, every page of the
+//! manual under `manual/`, and each client's
 //! `README.md` carry no issue or pull request reference, neither a bare
 //! `#1234` nor a link to an issue or pull request of this repository.
 //! Pages in `docs/receipts/` and other subdirectories are not user docs.
@@ -25,6 +26,13 @@ fn user_pages(root: &Path) -> Vec<String> {
     let mut pages = vec!["README.md".to_owned()];
     pages.extend(markdown_in(root, "docs"));
     pages.extend(markdown_in(root, "docs/setup"));
+    pages.extend(markdown_in(root, "manual"));
+    for part in std::fs::read_dir(root.join("manual")).unwrap() {
+        let part = part.unwrap();
+        if part.path().is_dir() {
+            pages.extend(markdown_in(root, &format!("manual/{}", part.file_name().to_string_lossy())));
+        }
+    }
     for client in std::fs::read_dir(root.join("clients")).unwrap() {
         let readme = client.unwrap().path().join("README.md");
         if readme.is_file() {

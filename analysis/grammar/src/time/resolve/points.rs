@@ -63,8 +63,9 @@ pub(super) fn whole_seconds(millis: i64) -> Option<i64> {
     (millis % 1000 == 0).then_some(millis / 1000)
 }
 
-fn moment(timex: Timex, span: Option<Span>, future: bool, first: bool) -> Moment {
-    Moment { timex, span, future, first }
+/// A reading whose end, if any, is a plain end.
+pub(super) fn moment(timex: Timex, span: Option<Span>, future: bool, first: bool) -> Moment {
+    Moment { timex, span, future, first, whole_end: false }
 }
 
 /// The readings of a point and its kind, before any modifier.

@@ -256,6 +256,7 @@ pub(super) fn link_clocked_weekdays(
             text,
             lexed: parser.lexed(),
             times: parser.times(),
+            chart: parser.chart(),
             start: node.start as usize,
             end: node.end as usize,
         };

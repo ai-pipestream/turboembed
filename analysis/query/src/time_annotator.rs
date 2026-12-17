@@ -181,6 +181,7 @@ impl Annotator for QueryTimeAnnotator {
                         || crate::spanish_clock::range_hour(text, starts, ends, idx)
                         || approximate_time(idx)
                         || is_clock_en_punto(idx)
+                        || crate::clock_window::bare_decade(text, starts, ends, idx)
                         || (has_digit && is_standalone_signed_clock(text, starts, ends, idx))
                         || crate::clock_window::spelled_clock_after_day(text, starts, ends, is_trig, idx)
                         || (tok.ends_with(['h', 'H'])
@@ -210,14 +211,12 @@ impl Annotator for QueryTimeAnnotator {
                 if turbo_grammar::engine::lexer::in_address(text, starts[k] as usize, ends[k] as usize) {
                     return false;
                 }
-                // A bare English ago stays free text: no neighbour's
-                // window may carry it to the Spanish grammar.
+                // A bare English ago stays free text: no neighbour's window may carry it to the Spanish grammar.
                 if ago_is_english_at(k) {
                     return false;
                 }
-                // Bare `final de ...` can start a time phrase. Within a
-                // search, `a final`, `al final`, `del final`, or `el final`
-                // introduces the time noun.
+                // Bare `final de ...` can start a time phrase. Within a search, `a final`, `al final`,
+                // `del final`, or `el final` introduces the time noun.
                 if self.is_spanish
                     && k > 0
                     && token(k).eq_ignore_ascii_case("final")
@@ -234,6 +233,7 @@ impl Annotator for QueryTimeAnnotator {
                     || after_signed_article(k)
                     || (self.is_spanish && k > 0 && word(k, "mismo") && word(k - 1, "ahora"))
                     || (!self.is_spanish && crate::possessive::ends_counted_quarter(text, starts, ends, k))
+                    || (self.is_spanish && crate::roman::numeral_after_siglo(text, starts, ends, k))
                     || (self.is_spanish
                         && k > 0
                         && k + 2 < n
@@ -373,6 +373,7 @@ impl Annotator for QueryTimeAnnotator {
             if hi == i + 5 {
                 hi = extend_clock_tail(text, starts, ends, lo, hi, self.is_spanish);
             }
+            hi = crate::clock_window::past_bare_decade(text, starts, ends, hi, self.is_spanish);
             if let Some(last) = windows.last_mut()
                 && lo <= last.1
             {
@@ -409,7 +410,7 @@ impl Annotator for QueryTimeAnnotator {
             {
                 byte_lo = equals;
             }
-            let mut byte_hi = ends[tok_hi - 1] as usize;
+            let mut byte_hi = crate::clock_window::bare_decade_end(text, starts, ends, tok_hi, self.is_spanish);
             // A dotted meridiem may fall just outside the trigger window.
             // Include it so a comma before this clock ends the preceding
             // timestamp instead of becoming a second decimal separator.
@@ -443,7 +444,7 @@ impl Annotator for QueryTimeAnnotator {
                                 || (tok_lo..trig_lo).chain(trig_hi..tok_hi).any(|k| {
                                     let w = &text[starts[k] as usize..ends[k] as usize];
                                     w.bytes().any(|b| b.is_ascii_digit())
-                                        || with_lowercase(w, is_time_modifier)
+                                        || crate::holiday_window::changes_cached(text, starts, ends, k, self.is_spanish)
                                         // `la mañana` is the morning, not the cached tomorrow.
                                         || self.is_spanish && k + 1 == trig_lo && with_lowercase(w, is_es_determiner)
                                         // `will last ...` is a verb + duration, not a cached past range.
@@ -511,7 +512,9 @@ impl Annotator for QueryTimeAnnotator {
                 tok_hi
             };
             let day_peek = self.is_spanish && crate::clock_window::peek_after_day(text, starts, ends, tok_lo, tok_hi);
-            let parse_end = if day_peek {
+            let century_peek = self.is_spanish && crate::roman::peek_after_century(text, starts, ends, tok_lo, tok_hi);
+            let peek_only = day_peek || century_peek;
+            let parse_end = if peek_only {
                 ends[tok_hi] as usize
             } else if half_noun > tok_hi {
                 // Show the grammar `de la cirugía` without opening its own filter.
@@ -552,7 +555,7 @@ impl Annotator for QueryTimeAnnotator {
                 let mut m = times.get(ix);
                 let (start, end) = (m.span.start + from, m.span.end + from);
                 // A Spanish clock may extend into the extra word (p. m.).
-                if (if self.is_spanish && !day_peek { start >= byte_hi as u32 } else { end as usize > byte_hi })
+                if (if self.is_spanish && !peek_only { start >= byte_hi as u32 } else { end as usize > byte_hi })
                     || crate::holiday_window::dropped_by_weekend(&m, text, starts, ends, start, end)
                 {
                     return;

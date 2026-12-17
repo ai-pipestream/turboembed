@@ -15,7 +15,7 @@ macro_rules! models {
 /// The model catalog.
 macro_rules! catalog {
     () => {
-        "[--catalog-dir PATH [--catalog-index FILE] [--catalog-store URL | --catalog-data DIR] [--catalog-prefetch permissive] [--zoo]] "
+        "[--catalog-dir PATH [--catalog-index FILE] [--catalog-store URL | --catalog-data DIR] [--catalog-prefetch permissive] [--catalog-user USER] [--zoo]] "
     };
 }
 
@@ -41,7 +41,7 @@ TURBO_KSERVE_BUNDLE_DIR, TURBO_KSERVE_BUNDLE_DEVICE, TURBO_KSERVE_MAX_MESSAGE_BY
 macro_rules! catalog_env {
     () => {
         "TURBO_KSERVE_CATALOG_DIR, TURBO_KSERVE_CATALOG_INDEX, TURBO_KSERVE_CATALOG_STORE, TURBO_KSERVE_CATALOG_DATA, \
-TURBO_KSERVE_CATALOG_PREFETCH, TURBO_KSERVE_ZOO, "
+TURBO_KSERVE_CATALOG_PREFETCH, TURBO_KSERVE_CATALOG_USER, TURBO_KSERVE_ZOO, "
     };
 }
 
@@ -51,6 +51,37 @@ macro_rules! listeners_env {
         "TURBO_KSERVE_PII_OUTPUT_ALLOW, TURBO_KSERVE_TLS_CERT, TURBO_KSERVE_TLS_KEY, TURBO_KSERVE_TLS_CLIENT_CA, \
 TURBO_KSERVE_METRICS_LISTEN, TURBO_KSERVE_HTTP_LISTEN, TURBO_KSERVE_BATCHING (--batching values separated by `;`); \
 a flag on the command line replaces its variable"
+    };
+}
+
+/// The workbench listener and its variables; nothing in a build without it.
+#[cfg(feature = "workbench")]
+macro_rules! workbench {
+    () => {
+        "[--workbench-listen ADDR:PORT [--workbench-allow METHOD ...] [--workbench-token-file PATH] [--workbench-user NAME] \
+[--workbench-server-tls-ca PATH [--workbench-server-tls-cert PATH --workbench-server-tls-key PATH] [--workbench-server-tls-name NAME]] \
+[--workbench-manual-dir DIR]] "
+    };
+}
+#[cfg(all(feature = "full", not(feature = "workbench")))]
+macro_rules! workbench {
+    () => {
+        ""
+    };
+}
+#[cfg(feature = "workbench")]
+macro_rules! workbench_env {
+    () => {
+        "TURBO_KSERVE_WORKBENCH_LISTEN, TURBO_KSERVE_WORKBENCH_ALLOW (--workbench-allow values separated by `,`), \
+TURBO_KSERVE_WORKBENCH_TOKEN_FILE, TURBO_KSERVE_WORKBENCH_TOKEN, TURBO_KSERVE_WORKBENCH_USER, \
+TURBO_KSERVE_WORKBENCH_SERVER_TLS_CA, TURBO_KSERVE_WORKBENCH_SERVER_TLS_CERT, TURBO_KSERVE_WORKBENCH_SERVER_TLS_KEY, \
+TURBO_KSERVE_WORKBENCH_SERVER_TLS_NAME, TURBO_KSERVE_WORKBENCH_MANUAL_DIR, "
+    };
+}
+#[cfg(all(feature = "full", not(feature = "workbench")))]
+macro_rules! workbench_env {
+    () => {
+        ""
     };
 }
 
@@ -64,6 +95,7 @@ pub const USAGE: &str = concat!(
 [--sink-search-projection [--sink-search-quality [--sink-search-quality-language TAG]]] \
 [--sink-typed-offsets utf8|utf16|code-point [--sink-typed-view N]] [--sink-pii-output LIST]] ",
     listeners!(),
+    workbench!(),
     "[--pii-policy PATH ...] ",
     batching!(),
     "TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC, TURBO_KSERVE_VOCABULARY_DIR, ",
@@ -72,6 +104,7 @@ pub const USAGE: &str = concat!(
 TURBO_KSERVE_SINK_QUEUE_BYTES, TURBO_KSERVE_SINK_DOCUMENTS, TURBO_KSERVE_SINK_SEARCH_PROJECTION, TURBO_KSERVE_SINK_SEARCH_QUALITY, \
 TURBO_KSERVE_SINK_SEARCH_QUALITY_LANGUAGE, TURBO_KSERVE_SINK_TYPED_OFFSETS, \
 TURBO_KSERVE_SINK_TYPED_VIEW, TURBO_KSERVE_SINK_PII_OUTPUT, ",
+    workbench_env!(),
     listeners_env!(),
 );
 

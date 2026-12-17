@@ -2,7 +2,8 @@
 //! and the model catalog over gRPC, served from the library's C interface as
 //! docs/kserve.md and docs/grpc-analysis.md map them. Without the `full`
 //! feature it is the light build (docs/kserve-lite.md): KServe v2, Health,
-//! the catalog and ProjectChunks, every other call UNIMPLEMENTED.
+//! the catalog, ProjectChunks and the admin calls LoadBundle, UnloadBundle
+//! and ReloadConfig; every other call is UNIMPLEMENTED.
 
 // The light build compiles the modules both builds share whole, and what
 // only a full-only call reaches in them is unused there. Each such module
@@ -60,6 +61,7 @@ pub mod results;
 pub mod runtime_log;
 #[cfg(feature = "full")]
 pub mod search;
+mod server_ops;
 mod shutdown;
 #[cfg(feature = "full")]
 pub mod sink;
@@ -72,10 +74,13 @@ pub mod tls;
 mod training;
 #[cfg(feature = "full")]
 pub mod vocabulary;
+#[cfg(feature = "workbench")]
+pub mod workbench;
 
 pub use crate::auth::AuthConfig;
 pub use crate::priority::{MAX_INTERACTIVE_BURST, MAX_QUEUE_DEPTH, PRIORITY_HEADER, Priority};
 pub use crate::reload::Reloaded;
+pub use crate::shutdown::Stopped;
 pub use crate::state::Held;
 pub use crate::tls::TlsConfig;
 
@@ -83,7 +88,6 @@ pub use crate::tls::TlsConfig;
 pub mod proto;
 
 use std::net::SocketAddr;
-#[cfg(feature = "full")]
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -127,6 +131,8 @@ pub struct Server {
     metrics_stop: Option<oneshot::Sender<()>>,
     metrics_task: Option<JoinHandle<()>>,
     http: Option<edge::Listener>,
+    #[cfg(feature = "workbench")]
+    workbench: Option<turbo_web::Demo>,
     #[cfg(feature = "full")]
     sink: Option<Arc<SinkForwarder>>,
     tracer: Option<otel::TracerHandle>,
@@ -156,6 +162,21 @@ pub struct Serve {
     /// Installs every permissive artifact in the background at start,
     /// which needs a catalog (docs/grpc-catalog.md, Prefetch).
     pub prefetch: bool,
+    /// The start user whose recorded licence acceptances govern the
+    /// models the server loads itself: the binary gives `--catalog-user
+    /// USER`, else `$USER` when a catalog or a zoo home is configured, as
+    /// the by-id resolution reads it.
+    pub catalog_user: Option<String>,
+    /// Startup `--accept-terms`: records missing acceptable licences for
+    /// `--catalog-user`, else `$USER`, in the acceptance file, and admits
+    /// terms it cannot hold for this start only (docs/kserve.md, Licences
+    /// at load).
+    pub accept_terms: bool,
+    /// Without a catalog, the zoo home whose `acceptances.json` the
+    /// licence check of a load reads and `--accept-terms` records into, as
+    /// `--model id=` does: the binary gives `$TURBO_ZOO_HOME`, else the
+    /// default home (docs/zoo.md). None reads no acceptance file.
+    pub zoo_home: Option<PathBuf>,
     #[cfg(feature = "full")]
     pub vocabulary: Option<PathBuf>,
     pub catalog: Option<catalog::Catalog>,
@@ -196,6 +217,11 @@ pub struct Serve {
     /// docs/http-json.md): the OpenAI-style routes, each an adapter over a
     /// gRPC call, under this server's TLS and bearer tokens. Off when `None`.
     pub http_listen: Option<SocketAddr>,
+    /// The browser workbench on a port of its own (`--workbench-listen`,
+    /// docs/demo.md): the page, and a Connect bridge that calls this
+    /// server's gRPC listener as any client does. Off when `None`.
+    #[cfg(feature = "workbench")]
+    pub workbench: Option<workbench::Workbench>,
     /// Which models gather concurrent `ModelInfer` calls into one device
     /// batch (`--batching`, docs/grpc.md, Request batching); none is no
     /// batching.
@@ -232,13 +258,19 @@ impl Server {
         listen: SocketAddr,
         models: Vec<ModelConfig>,
         max_message_bytes: usize,
-        serve: Serve,
+        #[cfg_attr(not(feature = "workbench"), allow(unused_mut))] mut serve: Serve,
     ) -> std::result::Result<Server, String> {
         if serve.zoo && serve.catalog.is_none() {
             return Err("zoo mode needs a model catalog".into());
         }
         if serve.prefetch && serve.catalog.is_none() {
             return Err("prefetch needs a model catalog".into());
+        }
+        if serve.catalog_user.is_some() && serve.catalog.is_none() && serve.zoo_home.is_none() {
+            return Err("catalog user needs a model catalog".into());
+        }
+        if let Some(u) = &serve.catalog_user {
+            u.parse::<turbo_zoo::UserId>().map_err(|_| config::refused("--catalog-user", u, "a user name"))?;
         }
         let names = config::names_with(&models, serve.admin || serve.zoo)?;
         config::distinct_batching(&serve.batching)?;
@@ -281,6 +313,7 @@ impl Server {
         let (tracer, tracer_handle) = otel::Tracer::start_configured(serve.otlp.clone())?;
         let state = State::new(names, models)
             .with_batching(serve.batching.clone())
+            .with_catalog(serve.catalog.clone(), serve.zoo_home.clone(), serve.catalog_user.clone(), serve.accept_terms)
             .with_reload(serve.reload.clone(), serve.catalog.clone())
             .with_methods(capabilities::methods(sink_served))
             .with_tracer(tracer);
@@ -334,6 +367,11 @@ impl Server {
                 let edge = edge::Edge::new(state.clone(), serve.auth.clone(), max_message_bytes, ceiling);
                 Some(edge::start(listen, edge, serve.tls.as_ref()).await?)
             }
+            None => None,
+        };
+        #[cfg(feature = "workbench")]
+        let workbench = match serve.workbench.take() {
+            Some(w) => Some(w.start(addr, serve.tls.as_ref()).await?),
             None => None,
         };
         // The forwarder spawns its drain, so it starts after every step that
@@ -453,96 +491,11 @@ impl Server {
             metrics_stop,
             metrics_task,
             http,
+            #[cfg(feature = "workbench")]
+            workbench,
             #[cfg(feature = "full")]
             sink,
             tracer: tracer_handle,
         })
-    }
-
-    pub fn local_addr(&self) -> SocketAddr {
-        self.addr
-    }
-
-    /// Returns the bound Prometheus `/metrics` HTTP address when `--metrics-listen`
-    /// is configured.
-    pub fn metrics_addr(&self) -> Option<SocketAddr> {
-        self.metrics_addr
-    }
-
-    /// The bound address of the HTTP/JSON edge when `--http-listen` is
-    /// configured.
-    pub fn http_addr(&self) -> Option<SocketAddr> {
-        self.http.as_ref().map(|h| h.addr)
-    }
-
-    /// Renders the server's Prometheus metrics in text exposition format (`0.0.4`).
-    pub fn metrics(&self) -> String {
-        self.state.metrics.render(&self.state, metrics::Format::Text)
-    }
-
-    /// Loads every model and makes its sessions, then checks the
-    /// configured analysis profiles against them. The error names the
-    /// model, the call, its status, the field and the library's message,
-    /// or the profile and what its check refused.
-    pub async fn load(&self) -> std::result::Result<(), String> {
-        let state = self.state.clone();
-        tokio::task::spawn_blocking(move || {
-            state.load()?;
-            #[cfg(feature = "full")]
-            state.profiles.check_pending(&state)?;
-            state.mark_started();
-            Ok(())
-        })
-        .await
-        .map_err(|e| format!("loading failed: {e}"))?
-    }
-
-    /// Takes an idle session of `model` from its pool as a ModelInfer does,
-    /// holding it until the returned value is dropped: TURBO_E_BUSY when
-    /// every session is held.
-    pub fn hold(&self, model: &str) -> api::Result<Held> {
-        let (_, loaded) = self.state.ready(model, "")?;
-        loaded.take()
-    }
-
-    /// Asks for a session of `model` in `priority`'s lane, as a call with
-    /// an `x-turbo-priority` header does, and holds it until the value
-    /// the future ends in is dropped. The ask has no deadline and joins
-    /// its lane when the future is first polled.
-    pub fn hold_in_lane(
-        &self,
-        model: &str,
-        priority: Priority,
-    ) -> api::Result<impl Future<Output = api::Result<Held>> + Send + 'static> {
-        let (_, loaded) = self.state.ready(model, "")?;
-        Ok(async move { loaded.acquire_async(priority, &deadline::Deadline::none()).await })
-    }
-
-    /// The rows `model`'s request batching holds queued, not yet sealed
-    /// into a batch; 0 for a model that does not batch.
-    pub fn batching_queued_rows(&self, model: &str) -> api::Result<usize> {
-        let (_, loaded) = self.state.ready(model, "")?;
-        Ok(loaded.batcher.as_ref().map_or(0, batching::Batcher::queued_rows))
-    }
-
-    /// Current `(interactive_queued, bulk_queued)` waiter counts for `model`.
-    pub fn priority_queue_depths(&self, model: &str) -> api::Result<(usize, usize)> {
-        let (_, loaded) = self.state.ready(model, "")?;
-        Ok(loaded.queue_depths())
-    }
-
-    /// The streaming bulk analysis call's gauges: model executions
-    /// since the server started, and the documents and bytes admitted
-    /// and not yet answered across every stream right now, never over
-    /// the advertised caps.
-    pub fn stream_stats(&self) -> stream::Stats {
-        self.state.stream.stats()
-    }
-
-    /// Marks the server as draining: `ServerReady` and `ModelReady` turn
-    /// false and `grpc.health.v1.Health` reports `NOT_SERVING` on `Check`
-    /// and `Watch` while requests in flight finish before `stop`.
-    pub fn drain(&self) {
-        self.state.drain();
     }
 }

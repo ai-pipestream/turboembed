@@ -40,7 +40,8 @@ fn an_english_shaped_month_dates_the_clock_only_in_spanish_text() {
 /// it as `3 semanas` and `3 horas` do, so the window stays whole: `1 y
 /// media semanas después de hoy` moves a day, and a window that ends in
 /// an hour (`1 y media horas`, `media hora`, `1 hora y media`) is parsed
-/// past its end, into the cue a cut would hand to the next window.
+/// past its end, into the cue a cut would hand to the next window. A half
+/// after the unit (`1 semana y media`) keeps the window whole the same way.
 #[test]
 fn a_cue_after_a_length_with_a_half_does_not_cut_the_window() {
     let (t, f) = (true, false);
@@ -51,8 +52,9 @@ fn a_cue_after_a_length_with_a_half_does_not_cut_the_window() {
         ("1 y media horas después de hoy", &[f, f, t, t, t, f, t], (0, 7, 2, 7), &[(0, 7, 2, 7)]),
         ("1 hora y media después de las 3", &[f, t, f, t, t, f, f, f], (0, 8, 1, 5), &[(0, 8, 1, 5)]),
         ("lunes a viernes media hora después de las 3", &[t, f, t, f, t, t, f, f, f], (0, 9, 0, 6), &[(0, 9, 0, 6)]),
-        // No count before the half, no `y` before it, an hour with no
-        // amount, and a half after a unit that is no hour: still cut.
+        ("1 semana y media después de las 3", &[f, t, f, t, t, f, f, f], (0, 8, 1, 5), &[(0, 8, 1, 5)]),
+        // No count before the half, no `y` before it, and an hour with no
+        // amount: still cut.
         ("lunes y media semanas después de hoy", &[t, f, t, t, t, f, t], (0, 7, 0, 7), &[(0, 4, 0, 4), (4, 7, 4, 7)]),
         ("3 a media semanas después de hoy", &[f, f, t, t, t, f, t], (0, 7, 2, 7), &[(0, 4, 2, 4), (4, 7, 4, 7)]),
         (
@@ -61,7 +63,6 @@ fn a_cue_after_a_length_with_a_half_does_not_cut_the_window() {
             (0, 9, 0, 6),
             &[(0, 5, 0, 5), (5, 9, 5, 6)],
         ),
-        ("1 semana y media después de las 3", &[f, t, f, t, t, f, f, f], (0, 8, 1, 5), &[(0, 4, 1, 4), (4, 8, 4, 5)]),
     ];
     for (text, triggers, window, want) in cases {
         let (starts, ends) = spans(text);

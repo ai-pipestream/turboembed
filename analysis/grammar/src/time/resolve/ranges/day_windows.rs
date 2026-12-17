@@ -39,7 +39,11 @@ pub(super) fn window(
     let timex = Timex::Range(datetime_timex(a), datetime_timex(b), *written);
     let span = Span::Range(Some(Instant::DateTime(a)), Some(Instant::DateTime(b)));
     let grain = super::super::unit_grain(exact.finest()?);
-    Some((TimeKind::DateTimeRange, grain, vec![Moment { timex, span: Some(span), future: true, first: true }]))
+    Some((
+        TimeKind::DateTimeRange,
+        grain,
+        vec![Moment { timex, span: Some(span), future: true, first: true, whole_end: false }],
+    ))
 }
 
 /// The window from `now` for `exact` (or up to `now` when `back`), for
@@ -63,5 +67,9 @@ pub(super) fn clock_window(
     let timex = Timex::Range(datetime_timex(a), datetime_timex(b), *written);
     let span = Span::Range(Some(Instant::DateTime(a)), Some(Instant::DateTime(b)));
     let grain = super::super::unit_grain(exact.finest()?);
-    Some((TimeKind::DateTimeRange, grain, vec![Moment { timex, span: Some(span), future: true, first: true }]))
+    Some((
+        TimeKind::DateTimeRange,
+        grain,
+        vec![Moment { timex, span: Some(span), future: true, first: true, whole_end: false }],
+    ))
 }

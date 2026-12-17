@@ -23,7 +23,7 @@ use super::{DT, MODED, SHIFT_LENGTH, emit, r, tval};
 /// them as one head. The negated Spanish link `no más de` (`no menos
 /// de`) reads as the table reads `no more than` (`no less than`), as the
 /// duration rules read `más de` as `more than`.
-fn cue_at(c: &Ctx<'_>, at: usize, n: usize) -> Option<ComparisonCue> {
+pub(crate) fn cue_at(c: &Ctx<'_>, at: usize, n: usize) -> Option<ComparisonCue> {
     let mut words = [""; 3];
     for (k, w) in words.iter_mut().enumerate().take(n) {
         *w = c.word(at + k);
@@ -251,3 +251,116 @@ pub(super) static RULES: &[Rule] = english_heads!(before);
 
 /// `in at most 3 days`: a head after `in`.
 pub(super) static IN: &[Rule] = english_heads!(after, "in", false);
+
+/// The English heads that state a lower bound (`Gt`, `Gte`), for rules
+/// whose bound depends on the polarity: before a span a lower head reads
+/// on or after the end of the span. The two lists split
+/// `english_heads!`; the test below holds them to that split.
+macro_rules! lower_heads {
+    ($rules:ident $(, $arg:tt)*) => {
+        $rules!(
+            $($arg,)*
+            ["over"],
+            ["above"],
+            ["exceeding"],
+            ["minimum"],
+            ["at", "least"],
+            ["no", "less"],
+            ["greater", "than"],
+            ["higher", "than"],
+            ["no", "under"],
+            ["not", "under"],
+            ["no", "below"],
+            ["not", "below"],
+            ["minimum", "of"],
+            ["no", "less", "than"],
+            ["not", "less", "than"],
+            ["no", "fewer", "than"],
+            ["not", "fewer", "than"],
+            ["no", "lower", "than"],
+            ["not", "lower", "than"],
+            ["a", "minimum", "of"],
+        )
+    };
+}
+pub(crate) use lower_heads;
+
+/// The English heads that state an upper bound (`Lt`, `Lte`): before a
+/// span an upper head reads the span itself, as `less than` does.
+macro_rules! upper_heads {
+    ($rules:ident $(, $arg:tt)*) => {
+        $rules!(
+            $($arg,)*
+            ["under"],
+            ["below"],
+            ["max"],
+            ["maximum"],
+            ["at", "most"],
+            ["up", "to"],
+            ["no", "more"],
+            ["fewer", "than"],
+            ["lower", "than"],
+            ["no", "over"],
+            ["not", "over"],
+            ["no", "above"],
+            ["not", "above"],
+            ["no", "exceeding"],
+            ["not", "exceeding"],
+            ["max", "of"],
+            ["maximum", "of"],
+            ["no", "more", "than"],
+            ["not", "more", "than"],
+            ["no", "greater", "than"],
+            ["no", "higher", "than"],
+            ["not", "greater", "than"],
+            ["not", "higher", "than"],
+            ["a", "max", "of"],
+            ["a", "maximum", "of"],
+        )
+    };
+}
+pub(crate) use upper_heads;
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+
+    /// The words a `before!` rule name holds between its `moded_` prefix
+    /// and its `_dt` suffix. No head word holds an underscore.
+    fn head_words(name: &str) -> Vec<&str> {
+        name.strip_prefix("moded_").and_then(|s| s.strip_suffix("_dt")).unwrap().split('_').collect()
+    }
+
+    /// The lower and upper lists split the English heads, each head on
+    /// the side of the inequality the cue table states for it.
+    #[test]
+    fn the_polarity_lists_split_the_english_heads() {
+        let named = |rules: &[Rule]| rules.iter().map(|r| r.name).collect::<BTreeSet<_>>();
+        static LOWER_RULES: &[Rule] = lower_heads!(before);
+        static UPPER_RULES: &[Rule] = upper_heads!(before);
+        static ALL_RULES: &[Rule] = english_heads!(before);
+        let (lower, upper, all) = (named(LOWER_RULES), named(UPPER_RULES), named(ALL_RULES));
+        assert!(
+            lower.is_disjoint(&upper),
+            "a head is on both sides: {:?}",
+            lower.intersection(&upper).collect::<Vec<_>>()
+        );
+        assert_eq!(lower.union(&upper).copied().collect::<BTreeSet<_>>(), all, "the split lost or added a head");
+        for name in lower {
+            let words = head_words(name);
+            assert!(
+                matches!(comparison_cue(&words), Some((n, ComparisonCue::Gt | ComparisonCue::Gte)) if n == words.len()),
+                "{name}"
+            );
+        }
+        for name in upper {
+            let words = head_words(name);
+            assert!(
+                matches!(comparison_cue(&words), Some((n, ComparisonCue::Lt | ComparisonCue::Lte)) if n == words.len()),
+                "{name}"
+            );
+        }
+    }
+}

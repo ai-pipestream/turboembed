@@ -107,12 +107,26 @@ an encoder bundle (checking `receipt.json` schema, encoder model,
 revision, manifest digest and hidden width, corpus record and licence
 class, output file sizes and SHA-256 digests, `head.json` equality, and
 exact F32 tensor names and shapes loaded through the core head
-constructors), merges the head tensors into `weights/model.safetensors`,
-writes `heads[]` and `head_provenance[]` into `manifest.json`, verifies
-the assembled bundle with `Bundle::open`, and optionally writes a
-validated `turbo-zoo` artifact entry (`Kind::Head` for one head or
-`Kind::Model` for a multi-task bundle) whose `class` is computed from the
-encoder and every head's `CorpusRecord`.
+constructors, and the epoch and dev score the head's checkpoint metadata
+names against the receipt's `best_epoch` and dev curve), merges the head
+tensors into `weights/model.safetensors`, writes `heads[]` and
+`head_provenance[]` into `manifest.json`, verifies the assembled bundle
+with `Bundle::open`, and optionally writes a validated `turbo-zoo`
+artifact entry (`Kind::Head` for one head or `Kind::Model` for a
+multi-task bundle) whose `class` is computed from the encoder and every
+head's `CorpusRecord`.
+
+Receipts written before #1804 count `best_epoch` from 0, and so does the
+checkpoint metadata of the head beside them. `assemble` reads such a run
+in today's count, from 1, only when the head's own epoch and dev score
+name the receipt's `best_epoch` as an index from 0 and not the index
+before it, and that score is the run's first highest, the epoch training
+keeps (#4461). The bundle's `head_provenance[]` then counts from 1. Any
+other mismatch between the head and its receipt is refused as before.
+Such a receipt may also name the machine it ran on (`host`, retired by
+#1804): `assemble` reads it without that field, as `summarize` does,
+so the host never reaches the bundle, and refuses any other field the
+receipt does not know.
 
 `summarize` (#1830) reads the `receipt.json` of several run directories
 plus peer receipts, groups them by corpus and task, and prints one table
