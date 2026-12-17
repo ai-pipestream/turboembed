@@ -4,7 +4,8 @@ impl Parser {
     /// Lexes and parses `text`, replacing the chart.
     ///
     /// Each rule can occur only once along a derivation of the same span.
-    /// This stops unary cycles, including rules with absent optional words.
+    /// This stops unary cycles, including rules with absent optional words
+    /// or separators.
     /// A recursive rule can still extend a span by consuming more text.
     ///
     /// # Panics
@@ -135,7 +136,14 @@ impl Parser {
             let Done { end, kids_len, words } = self.done[d];
             let (kids, rest) = remaining_kids.split_at(kids_len as usize);
             remaining_kids = rest;
-            if self.cycle_guard[usize::from(r)] && words == 0 && kids_len == 1 && repeats(&self.chart, kids[0], r) {
+            // A same-span match reads no word, and a present separator
+            // still takes its lexeme: the one child ends where the match does.
+            if self.cycle_guard[usize::from(r)]
+                && words == 0
+                && kids_len == 1
+                && self.chart.nodes[kids[0] as usize].end == end
+                && repeats(&self.chart, kids[0], r)
+            {
                 continue;
             }
             debug_assert_eq!(self.values.len(), kids.len());
