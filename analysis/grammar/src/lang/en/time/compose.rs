@@ -259,7 +259,7 @@ pub(crate) fn b_ago(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// its own. Sign lexemes are not words, so a sign before the duration
 /// never reads as a word cue here: the signed bound rules state that
 /// bound on the moved point itself.
-fn compared_duration(c: &Ctx<'_>) -> bool {
+pub(crate) fn compared_duration(c: &Ctx<'_>) -> bool {
     let mut words: Vec<&str> = Vec::new();
     let mut i = c.start;
     while i > 0 && words.len() < 3 {
@@ -424,8 +424,9 @@ fn with_shifted_weekday(c: &Ctx<'_>, wd_v: &Value, dt_v: &Value) -> Option<Value
     let p = plain(c, dt_v)?;
     // The weekday is chosen in the week of a day moved by whole days. A
     // fraction of a day or a week moves by its exact clock length
-    // (`1.5 days` is 36 hours), so it is refused as a clock length is.
-    let by = p.shift.exact()?;
+    // (`1.5 days` is 36 hours), so it is refused as a clock length is. A
+    // length with no exact move is kept and reads nothing.
+    let by = p.shift.exact_move().unwrap_or(p.shift);
     if by.is_zero() || p.time != TimeOfDay::None || by.parts().iter().any(|(u, _)| u.is_clock()) {
         return None;
     }

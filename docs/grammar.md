@@ -477,6 +477,18 @@ where they choose a reading:
   Recognizers-Text). A weekday next to a fraction stays its own mention
   (`Sunday 1.5 days after today` is Sunday and 12:00 on 2026-07-15), as
   it does next to `36 hours`.
+- A sum of weeks, days and their fractions moves by its exact hours
+  too: `1 week and 1.5 days ago` is 12:00 on 2026-07-05, and `next 1
+  week and 1.5 days` ends at 12:00 on 2026-07-23. A fraction beside a
+  month, a year, a weekend or a working day moves nothing, as `1.5
+  months` does, so `1 month and 1.5 days from now` and `next 1 month and
+  1.5 days` stay free text. A fraction that would read only part of its
+  phrase reads nothing either, so the whole phrase stays free text and
+  no comparison or joined length is cut off: `less than 1.5 days before
+  today`, `menos de hace 1,5 días`, `minstens 1,5 dag na vandaag`, `a
+  day and a half week ago` and `hace medio día y medio día` read no
+  day. A fraction followed by other words still moves (`hace 1,5 días y
+  llegó tarde` is 12:00 on 2026-07-12).
 - Bounds are whole seconds, so a move by a length that comes to no whole
   number of seconds is refused, never truncated: `1.5 seconds ago`, `in
   2.5 seconds` and `within 1.5 seconds` read no time. A fraction of a

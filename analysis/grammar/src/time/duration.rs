@@ -212,6 +212,21 @@ impl Duration {
         }
         None
     }
+
+    /// [`Duration::exact`] for a move from a day or an instant. A fraction
+    /// of a day or a week next to a part with no fixed length (a month, a
+    /// year, a weekend, a working day) moves nothing, so `two months and
+    /// half a day ago` reads nothing, as `2 months and 0.5 days ago` does.
+    /// A sum of fixed parts moves exactly: `1 week and 1.5 days ago` is
+    /// 204 hours back.
+    pub fn exact_move(&self) -> Option<Duration> {
+        let fixed = |u: Unit| matches!(u, Unit::Week | Unit::Day) || u.is_clock();
+        let fraction = self.parts().iter().any(|&(u, n)| matches!(u, Unit::Week | Unit::Day) && n % MILLI != 0);
+        if fraction && self.parts().iter().any(|&(u, _)| !fixed(u)) {
+            return None;
+        }
+        self.exact()
+    }
 }
 
 /// Writes a thousandths amount: `3`, `3.5`, `0.25`.
@@ -346,5 +361,25 @@ mod tests {
             assert_eq!(subsecond.exact(), None, "{subsecond}");
         }
         assert_eq!(Duration::of(Unit::Minute, 1500).exact(), Some(Duration::of(Unit::Minute, 1500)));
+    }
+
+    #[test]
+    fn a_move_takes_no_fraction_of_a_day_beside_a_calendar_part() {
+        let sum = |a: (Unit, i32), b: (Unit, i32)| Duration::of(a.0, a.1).plus(&Duration::of(b.0, b.1)).unwrap();
+        for refused in [
+            sum((Unit::Month, 2000), (Unit::Day, 500)),
+            sum((Unit::Year, 1000), (Unit::Week, 1500)),
+            sum((Unit::Weekend, 1000), (Unit::Day, 1500)),
+            sum((Unit::BusinessDay, 2000), (Unit::Day, 500)),
+            Duration::of(Unit::Month, 1500),
+        ] {
+            assert_eq!(refused.exact_move(), None, "{refused}");
+        }
+        let week_and_a_half_day = sum((Unit::Week, 1000), (Unit::Day, 1500));
+        assert_eq!(week_and_a_half_day.exact_move(), week_and_a_half_day.exact());
+        let hours = sum((Unit::Month, 2000), (Unit::Hour, 12_000));
+        assert_eq!(hours.exact_move(), Some(hours));
+        let whole = sum((Unit::Month, 1000), (Unit::Day, 2000));
+        assert_eq!(whole.exact_move(), Some(whole));
     }
 }

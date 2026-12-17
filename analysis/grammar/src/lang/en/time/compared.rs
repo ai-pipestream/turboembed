@@ -60,7 +60,12 @@ fn adjacent_date(c: &Ctx<'_>, first: usize) -> bool {
 /// moved day and the point the move starts from ([`strict_window`]).
 fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point, past: bool, first: usize) -> Option<Value> {
     let adjacent = adjacent_date(c, first);
-    let point = if adjacent { point } else { Point { shift: point.shift.exact()?, ..point } };
+    // A fraction of a day or a week bounds the exact clock length. A
+    // length with no exact move keeps its words in a node of its own,
+    // which reads nothing, so no part of the phrase reads alone (`under
+    // a month and a half after 2026-07-01` bounds nothing).
+    let point =
+        if adjacent { point } else { Point { shift: point.shift.exact_move().unwrap_or(point.shift), ..point } };
     let clock = point.shift.parts().iter().any(|(u, _)| u.is_clock());
     if cue == ComparisonCue::Lt
         && !adjacent

@@ -15,10 +15,10 @@ use super::datetime_timex;
 /// fraction of a day or a week: `Some(Some(36 hours))` for `1.5 days`,
 /// `Some(None)` for a length without one or one that already holds a
 /// clock unit (`1.5 days and 3 hours`), and `None` when the fraction has
-/// no exact length (`1.5 months`, `0.5 seconds`), which refuses the
-/// window.
+/// no exact length (`1.5 months`, `0.5 seconds`) or sits beside a part
+/// with none (`1 month and 1.5 days`), which refuses the window.
 pub(super) fn fraction(length: &Duration) -> Option<Option<Duration>> {
-    let exact = length.exact()?;
+    let exact = length.exact_move()?;
     if length.parts().iter().any(|(u, _)| u.is_clock()) {
         return Some(None);
     }
