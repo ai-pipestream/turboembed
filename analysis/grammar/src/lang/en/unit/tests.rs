@@ -163,3 +163,19 @@ fn money_and_a_half_leaves_a_half_percent() {
     check("5 dollars and a half percent", &["5 dollars = 5 Dollar"]);
     check("5 dollars and a half %", &["5 dollars = 5 Dollar"]);
 }
+
+#[test]
+fn money_and_a_half_leaves_a_half_after_a_dash() {
+    check("5 dollars and a half-hour", &["5 dollars = 5 Dollar"]);
+    check("5 dollars and a half - hour", &["5 dollars = 5 Dollar"]);
+    check("5 dollars and a half-price", &["5 dollars = 5 Dollar"]);
+    check("5 dollars and a half-dozen eggs", &["5 dollars = 5 Dollar"]);
+    check("5 dollars and a half\u{2014}hour", &["5 dollars = 5 Dollar"]);
+    check("5 dollars and a half\n-hour", &["5 dollars = 5 Dollar"]);
+    // A dash past a paragraph break, or a dash with no word after it, is
+    // not the half's.
+    check("5 dollars and a half\n\n- hour", &["5 dollars and a half = 5.5 Dollar"]);
+    check("5 dollars and a half -\n\nhour", &["5 dollars and a half = 5.5 Dollar"]);
+    check("5 dollars and a half -- thanks", &["5 dollars and a half = 5.5 Dollar"]);
+    check("5 dollars and a half-", &["5 dollars and a half = 5.5 Dollar"]);
+}
