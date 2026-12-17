@@ -104,8 +104,16 @@ fn amount_scale(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     let exponent = v[2].term()?.0;
     quantity(v[0].num()?.value.shift(exponent as i32)?, v[1].unit()?)
 }
-/// `5 euros y medio`, `cinco dolares y medio`: 5.5 euros or dollars.
+/// `5 euros y medio`, `cinco dolares y medio`: 5.5 euros or dollars. A
+/// half before a noun it heads in the same paragraph is the noun's: `5
+/// euros y medio ambiente` is 5 euros and the environment.
 fn half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    let heads_noun = ctx.after().is_some_and(|a| {
+        ctx.lexeme(a).kind == Kind::Word && ctx.joins_previous(a) && super::half_heads_noun(ctx.word(a))
+    });
+    if heads_noun {
+        return None;
+    }
     unit_pack::money_and_half(v, ctx, "y", SPANISH_UNITS.lexicon())
 }
 fn fixed_currency(code: &str) -> Option<Value> {

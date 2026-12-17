@@ -561,6 +561,9 @@ where they choose a reading:
   In English, a half before `past` and an hour the clock rules read is
   the clock's: `5 dollars and a half past six` is 5 dollars and half past
   six, while `5 dollars and a half past due` keeps 5.5 dollars.
+  In Spanish, a half right before a noun it heads in one paragraph is
+  that noun's: `5 euros y medio ambiente` is 5 euros and the
+  environment, and `80 euros y media pensión` is 80 euros and half board.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
