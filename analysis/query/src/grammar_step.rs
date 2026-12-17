@@ -244,10 +244,22 @@ fn after_an_era(text: &str, span: Span) -> bool {
     opens && crate::lang_model::with_lowercase(word, |w| ERAS.contains(&w))
 }
 
+/// Whether `surface` is a spelled Spanish half before the inch sign `in`
+/// (`medio in`, `media in`). In a query that `in` is the English word of a
+/// mixed query (`3 km y medio in length`), as
+/// [`turbo_grammar::lang::half_opens_unit`] reads it after `y`, so the
+/// half there is no inch and leaves the quantity before it refused.
+fn half_before_in(surface: &str) -> bool {
+    let mut words = surface.split_whitespace();
+    let half = words.next().is_some_and(|w| w.eq_ignore_ascii_case("medio") || w.eq_ignore_ascii_case("media"));
+    half && words.next().is_some_and(|w| w.eq_ignore_ascii_case("in")) && words.next().is_none()
+}
+
 fn query_quantities(text: &str, quantities: Quantities, grammar: usize, full: bool) -> Quantities {
     let ambiguous = |i: Ix<Quantities>, span: Span| {
         let surface = &text[span.range()];
         (!full && ambiguous_storage(surface))
+            || grammar == SPANISH && half_before_in(surface)
             || match quantities.parsed_unit(i) {
                 Some(Unit::Age(Age::Unstated)) if quantities.value(i).to_f64() > OLDEST_AGE => true,
                 Some(Unit::Age(Age::Unstated)) if after_an_era(text, span) => true,
