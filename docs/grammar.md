@@ -465,7 +465,13 @@ where they choose a reading:
   length in minutes or seconds reports that grain. An upper head before
   the length (`less than 2 hours starting tomorrow morning`) stays on the
   length, while a lower head is on or after the end of the span: `more
-  than 2 hours starting tomorrow morning` is 2026-07-15 10:00 on.
+  than 2 hours starting tomorrow morning` is 2026-07-15 10:00 on. A
+  meal joins no day, a holiday or a longer period takes no part of the
+  day, and no length starts from a part graded by `early` or `late`, so
+  a head before `tomorrow lunch`, `christmas morning`, `next week
+  morning` or `tomorrow early morning` binds the point as it does alone:
+  `at least 2 hours starting tomorrow lunch` is 2026-07-15 02:00 on,
+  with `lunch` left over.
 - A length starting `now` runs from the reference instant: `2 hours
   starting now` and `for 2 hours from now` are 2026-07-14 00:00 to 02:00
   when the reference is 2026-07-14 00:00, and `3 days starting now` ends

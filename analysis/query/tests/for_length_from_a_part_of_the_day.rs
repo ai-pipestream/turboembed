@@ -354,3 +354,99 @@ fn a_head_never_cuts_a_part_of_the_day_from_its_day() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// A meal joins no day, a holiday or a longer period takes no part of
+/// the day, and no length starts from a part graded by `early` or `late`,
+/// so a head before a length from that point binds the point as on main
+/// and the meal or the part stays apart: `tomorrow lunch` is a day and a
+/// meal, `christmas morning` a holiday and a part of a day.
+#[test]
+fn a_head_binds_its_day_when_the_part_after_it_does_not_join_the_day() {
+    use QueryComparisonOp::{Gte, Range};
+    let at = |s| Some(local(s));
+    let morning = ("morning", Range, Some(8 * 3600), Some(12 * 3600));
+    let mut failures = Vec::new();
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, want, free) in [
+            (
+                "at least 2 hours starting tomorrow lunch",
+                vec![("at least 2 hours starting tomorrow", Gte, at("2026-07-15T02:00"), None)],
+                "lunch",
+            ),
+            (
+                "more than 2 days starting tomorrow lunch",
+                vec![("more than 2 days starting tomorrow", Gte, at("2026-07-17T00:00"), None)],
+                "lunch",
+            ),
+            (
+                "more than 2 hours starting tomorrow breakfast",
+                vec![("more than 2 hours starting tomorrow", Gte, at("2026-07-15T02:00"), None)],
+                "breakfast",
+            ),
+            (
+                "at least 2 hours starting tomorrow lunchtime",
+                vec![
+                    ("at least 2 hours starting tomorrow", Gte, at("2026-07-15T02:00"), None),
+                    ("lunchtime", Range, Some(11 * 3600), Some(13 * 3600)),
+                ],
+                "",
+            ),
+            (
+                "no less than 2 hours starting christmas morning",
+                vec![("no less than 2 hours starting christmas", Gte, at("2026-12-25T02:00"), None), morning],
+                "",
+            ),
+            (
+                "less than 3 days starting christmas morning",
+                vec![
+                    ("less than 3 days starting christmas", Range, at("2026-12-25T00:00"), at("2026-12-28T00:00")),
+                    morning,
+                ],
+                "",
+            ),
+            (
+                "more than 2 hours starting next easter morning",
+                vec![("more than 2 hours starting next easter", Gte, at("2027-03-28T02:00"), None), morning],
+                "",
+            ),
+            (
+                "more than 2 days starting next week morning",
+                vec![("more than 2 days starting next week", Gte, at("2026-07-22T00:00"), None), morning],
+                "",
+            ),
+            (
+                "at least 2 hours starting tomorrow early morning",
+                vec![
+                    ("at least 2 hours starting tomorrow", Gte, at("2026-07-15T02:00"), None),
+                    ("early morning", Range, Some(8 * 3600), Some(10 * 3600)),
+                ],
+                "",
+            ),
+            (
+                "less than 3 days starting july 20 early morning",
+                vec![
+                    ("less than 3 days starting july 20", Range, at("2026-07-20T00:00"), at("2026-07-23T00:00")),
+                    ("early morning", Range, Some(8 * 3600), Some(10 * 3600)),
+                ],
+                "",
+            ),
+            (
+                "at least 2 hours starting next month evening",
+                vec![
+                    ("at least 2 hours starting next month", Gte, at("2026-08-01T02:00"), None),
+                    ("evening", Range, Some(16 * 3600), Some(20 * 3600)),
+                ],
+                "",
+            ),
+        ] {
+            let want =
+                (want.into_iter().map(|(s, op, a, b)| (s.to_owned(), op, a, b)).collect::<Vec<_>>(), free.to_owned());
+            let got = rows(&analyzer, query);
+            if got != want {
+                failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want {want:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
