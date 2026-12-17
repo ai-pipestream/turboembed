@@ -435,11 +435,11 @@ pub(crate) fn b_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// (`half an hour`, `1 day and 3 hours`) moves nothing: the whole length
 /// keeps its own reading.
 fn b_moved_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (!super::range::opens_inside_a_length(c)).then(|| super::range::moved_after(v, c, super::range::TO_WORDS))?
+    (!super::range::moves_only_a_tail(v, c)).then(|| super::range::moved_after(v, c, super::range::TO_WORDS))?
 }
 
 fn b_moved_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (!super::range::opens_inside_a_length(c)).then(|| super::range::moved_before(v, c, super::range::TO_WORDS))?
+    (!super::range::moves_only_a_tail(v, c)).then(|| super::range::moved_before(v, c, super::range::TO_WORDS))?
 }
 
 fn with_shifted_weekday(c: &Ctx<'_>, wd_v: &Value, dt_v: &Value) -> Option<Value> {
