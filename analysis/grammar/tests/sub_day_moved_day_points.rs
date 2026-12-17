@@ -334,3 +334,23 @@ fn a_negated_clock_length_is_a_lower_bound() {
     assert_eq!(row.start, seconds("2026-07-14T00:00"), "{text}");
     assert_eq!(row.end, seconds("2026-07-14T03:00"), "{text}");
 }
+
+/// A `not` joined to `menos` stays outside the grammar mention: the
+/// mention is the plain `menos` span, and the query layer extends over
+/// the joined negation to the lower bound.
+#[test]
+fn joined_not_stays_outside_the_grammar_mention() {
+    use turbo_analysis_layers::Relation;
+
+    for text in ["not\u{2060}menos de 3 horas después de hoy", "not\u{2060}menos de 3 horas despues de hoy"] {
+        let rows = TimeAnnotator::spanish().find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+        let mut spans = rows.spans.iter();
+        let (i, span) = spans.next().unwrap();
+        assert!(spans.next().is_none(), "{text}");
+        let row = rows.get(i);
+        assert_eq!(&text[span.range()], text.strip_prefix("not\u{2060}").unwrap(), "{text}");
+        assert_eq!(row.modifier.relation, Relation::Before, "{text}");
+        assert_eq!(row.start, seconds("2026-07-14T00:00"), "{text}");
+        assert_eq!(row.end, seconds("2026-07-14T03:00"), "{text}");
+    }
+}

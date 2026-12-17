@@ -413,7 +413,9 @@ where they choose a reading:
   today is July 14. The same separators read between `no` and `less` or
   Spanish `menos` in a negated clock length: `no<U+2060>less than 3
   hours after today` and `no menos-de 3 horas después de hoy` include
-  03:00 and later times when today is July 14.
+  03:00 and later times when today is July 14. A line break is no such
+  join: in `no` on one line and `less than 3 hours after today` on the
+  next, the negation stays free text beside the plain window.
 - In Spanish, `desde` after `más de` or `menos de` and a duration
   moves the date forward like `a partir de` and `después de`. When today
   is July 14, `más de 3 días desde hoy` includes July 18 and later,
@@ -439,10 +441,11 @@ where they choose a reading:
   way. With today 2026-07-14, `less than 3 hours after today` is
   2026-07-14 00:00 to 03:00, and `less than 36 hours after today` ends at
   12:00 on 2026-07-15. A length in days still ends on a day boundary.
-- A fraction of a day or a week in `less than` or `more than N after`
-  or `before <day>` uses an exact clock length. For example, `less than 1.5 days after
-  today` reads as `less than 36 hours after today`, and `más de 1,5
-  días después de hoy` is after 12:00 on 2026-07-15. A fraction of a
+- A fraction of a day or a week in `less than`, `no less than` or `more
+  than N after` or `before <day>` is that many hours: `less than 1.5
+  days after today` reads as `less than 36 hours after today`, `más de
+  1,5 días después de hoy` is after 12:00 on 2026-07-15, and `no-less
+  than 1.5 days after today` is from 12:00 on 2026-07-15. A fraction of a
   month, a year or a working day has no exact length, and the rule
   refuses it. A query refuses the whole phrase with it: `less than 1.5
   months after today` and `minder dan 1,5 maand na vandaag` stay free
