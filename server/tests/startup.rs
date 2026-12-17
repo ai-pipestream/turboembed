@@ -327,6 +327,7 @@ async fn admin_starts_empty_and_bundle_dir_loads_sealed_bundles() {
             device_name: cpu_name(),
             user: String::new(),
             vocabulary: None,
+            accept_licences: Vec::new(),
         })
         .await
         .unwrap()

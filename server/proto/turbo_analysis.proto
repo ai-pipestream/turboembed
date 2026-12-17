@@ -447,18 +447,29 @@ message LoadBundleRequest
   // the runtime lists no such device; the model never loads elsewhere.
   optional DeviceName device_name = 14;
 
-  // Who loads the bundle. On a server with a model catalog
-  // (--catalog-dir), a bundle whose manifest names a licence that needs
-  // acceptance (docs/zoo.md) loads only for a user who accepted it in the
-  // catalog's acceptance file; otherwise FAILED_PRECONDITION names the
-  // terms. Without a catalog there is no acceptance file and nothing is
-  // checked.
+  // Who loads the bundle. Each licence the bundle names (the model's, the
+  // data each head was trained on, each package part's) that is not
+  // permissive (docs/zoo.md, licence classes) needs a person's yes before
+  // the bundle loads (docs/kserve.md, Licences at load): for accept-first
+  // terms, this user's acceptance in the acceptance file (the catalog's,
+  // else the zoo home's), or the licence named in `accept_licences`.
+  // Otherwise FAILED_PRECONDITION names every licence still to accept,
+  // with one `turbo-licence` metadata value each.
   string user = 12;
 
   // Optional stored stopword or glossary artifacts resolved from the
   // vocabulary store (--vocabulary-dir) before the bundle is registered
   // and bound as defaults for requests against it (#2013).
   optional VocabularyBinding vocabulary = 13;
+
+  // The licences the person loading the bundle has read and accepts for
+  // this load, each by its identifier as the refusal names it (the
+  // `turbo-licence` metadata values, percent-decoded). A licence named
+  // here needs nothing else for this load; restricted terms (research-only,
+  // no-derivatives, proprietary, no licence, or a licence the zoo does
+  // not know) can be accepted only here or by `--accept-terms` at start.
+  // Nothing is recorded, and a name the bundle does not carry is ignored.
+  repeated string accept_licences = 15;
 }
 
 // A device's backend, as turbo_device_info.backend names it.
