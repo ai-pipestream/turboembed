@@ -309,12 +309,21 @@ pub(crate) fn write(block: &LiveBlock, source: &str, image: Option<&str>, exampl
 pub const EXAMPLES_PACKAGE: &str = "turbo-manual-examples";
 
 /// The command that runs the block's example with the block's own
-/// settings: `--key 'value'` for each `key: value` line, in order. A
-/// value is quoted for a POSIX shell, whatever it holds.
+/// settings: `--key 'value'` for each value, a setting's values together
+/// and the settings in the order each first appears, as the page script
+/// prints it from the block's attributes. A value is quoted for a POSIX
+/// shell, whatever it holds.
 pub(crate) fn command(block: &LiveBlock) -> String {
     let mut out = format!("cargo run -p {EXAMPLES_PACKAGE} --example {} --", block.name);
-    for (key, value) in &block.settings {
-        out.push_str(&format!(" --{key} '{}'", value.replace('\'', "'\\''")));
+    let mut written: Vec<&str> = Vec::new();
+    for (key, _) in &block.settings {
+        if written.contains(&key.as_str()) {
+            continue;
+        }
+        written.push(key);
+        for (_, value) in block.settings.iter().filter(|(k, _)| k == key) {
+            out.push_str(&format!(" --{key} '{}'", value.replace('\'', "'\\''")));
+        }
     }
     out
 }

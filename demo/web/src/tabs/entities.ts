@@ -11,10 +11,7 @@ import { doc, onDoc } from "../doc.js";
 import { latest } from "../latest.js";
 import { KINDS, constellation, strips, type Seen } from "../learn/figures/constellation.js";
 import { analysis, explain } from "../rpc.js";
-import { finest, gather, kindSlots, layout, link, sentenceAt, together, type Edge, type Entity, type Mention, type Relation } from "../viz/entities.js";
-import { scale } from "../viz/model.js";
-import { figure, n, s } from "../viz/svg.js";
-import { short } from "./embed.js";
+import { finest, gather, kindSlots, link, together, type Mention, type Relation } from "../viz/entities.js";
 import { take } from "./take.js";
 
 const MOST = 30;

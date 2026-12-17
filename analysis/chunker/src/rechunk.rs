@@ -210,6 +210,7 @@ impl Chunker {
             limits: &new.limits,
             clauses: None,
             tables: None,
+            fill: false,
         };
         for run in &new.runs {
             let carried = old_run_for(edit, &old, &new, run)
