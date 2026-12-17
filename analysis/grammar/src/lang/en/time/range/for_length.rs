@@ -116,6 +116,22 @@ pub(in crate::lang) fn opens_inside_a_length(c: &Ctx<'_>) -> bool {
     c.word(i) == "half" || (c.word(i) == "and" && i.checked_sub(1).is_some_and(amount)) || continues_a_length(c)
 }
 
+/// Whether the move matched at `c` by the length `v[0]` is only a tail
+/// that moves nothing ([`opens_inside_a_length`]). The last part of a
+/// joined length with no exact length is no such tail (`1.5 years` in `1
+/// month and 1.5 years after today`): no move reads it, so its refused
+/// move keeps the whole phrase in free text as it does alone, where
+/// declining it would read the parts and the day apart.
+pub(in crate::lang) fn moves_only_a_tail(v: &[Value], c: &Ctx<'_>) -> bool {
+    opens_inside_a_length(c) && !(continues_a_length(c) && has_no_exact_length(v, c))
+}
+
+/// Whether the length `v[0]` has a fraction with no fixed length: of a
+/// month, a year, a weekend or a working day (`1.5 years`).
+pub(in crate::lang) fn has_no_exact_length(v: &[Value], c: &Ctx<'_>) -> bool {
+    duration_of(c, &v[0]).is_some_and(|d| d.exact().is_none())
+}
+
 /// Whether lexeme `i` ends a duration: a unit that follows an amount, or
 /// a unit letter glued to its number. A unit with no amount before it
 /// (`this week`, `every day`, `last week`) is a period of the calendar.
