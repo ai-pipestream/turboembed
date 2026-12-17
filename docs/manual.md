@@ -251,9 +251,9 @@ shells the line is for. Another shell needs its own quoting.
 
 A lesson page served by the workbench ends with the workbench's own
 script. The page reads without it. With it, the script asks the server
-two things before it touches a block: what it serves (`Capabilities`)
-and which writes the workbench forwards (`Describe`). From the answers
-it does three things.
+three things before it touches a block: what it serves (`Capabilities`),
+which writes the workbench forwards (`Describe`) and whether its models
+are loaded (`ServerReady`). From the answers it does three things.
 
 1. **It says what hardware the server found.** Under the lesson's
    needs, one line lists every device (`CPU`, `CUDA`, `Intel Level Zero`,

@@ -191,6 +191,13 @@ test("a block's texts go with the reader to the tab that takes them further", as
     assert.equal(await link.textContent(), "Open in the Embed tab");
     // What the reader typed, not what the lesson wrote, is what goes.
     const mine = "Mine, typed here.\nAnd a second line.";
+    // A middle click opens the tab beside the lesson with the same texts.
+    const beside = "Opened beside the lesson.";
+    await block.locator("textarea").fill(beside);
+    const [tab] = await Promise.all([page.context().waitForEvent("page"), link.click({ button: "middle" })]);
+    await tab.locator("#tab-embed:not([hidden]) #embed-texts").waitFor();
+    assert.equal(await tab.locator("#embed-texts").inputValue(), beside);
+    await tab.close();
     await block.locator("textarea").fill(mine);
     await link.click();
     await page.waitForURL((u) => u.pathname === "/" && u.hash === "#embed");

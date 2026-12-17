@@ -38,7 +38,8 @@ async fn served() -> (Server, String) {
 fn cosine(a: &[f32], b: &[f32]) -> f32 {
     let dot: f32 = a.iter().zip(b).map(|(x, y)| x * y).sum();
     let length = |v: &[f32]| v.iter().map(|x| x * x).sum::<f32>().sqrt();
-    dot / (length(a) * length(b))
+    let (la, lb) = (length(a), length(b));
+    if la == 0.0 || lb == 0.0 { 0.0 } else { dot / (la * lb) }
 }
 
 #[tokio::test]
