@@ -312,14 +312,20 @@ fn negated_less_than_includes_the_shifted_instant_and_later_times() {
         ("no\u{200b}menos\u{200b}de 3 horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
         ("no\u{2060}menos-de 3 horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
         ("no-menos\u{2060}de 3 horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
+        // A `not` joined to `menos` reads as the lower bound too: the
+        // grammar mention starts at `menos` and the query layer extends
+        // over the joined negation.
+        ("not\u{2060}menos de 3 horas después de hoy", Gte, Some("2026-07-14T03:00"), None),
+        ("not\u{2060}menos de 3 horas despues de hoy", Gte, Some("2026-07-14T03:00"), None),
     ]);
 }
 
-/// The Dutch reading takes no separator or hyphen joinings; it stays
-/// the spaced lower bound it was.
+/// The Dutch negated form reads as a lower bound, but it takes no
+/// separator or hyphen joinings: a joined negation degrades to the
+/// duration and the plain day move, with the cue words as free text.
 #[test]
 fn dutch_negated_less_than_keeps_its_lower_bound() {
-    use QueryComparisonOp::Gte;
+    use QueryComparisonOp::{Eq, Gte};
     let analyzer = analyzer("nl");
     assert_eq!(
         rows(&analyzer, "niet minder dan 3 uur na vandaag"),
@@ -328,6 +334,36 @@ fn dutch_negated_less_than_keeps_its_lower_bound() {
             String::new()
         )
     );
+    assert_eq!(
+        rows(&analyzer, "niet-minder-dan 3 uur na vandaag"),
+        (
+            vec![
+                ("3 uur".to_owned(), Eq, None, None),
+                ("na vandaag".to_owned(), Gte, Some(local("2026-07-15T00:00")), None),
+            ],
+            "niet minder dan".to_owned()
+        )
+    );
+}
+
+/// Bare three-part durations joined by separators keep their cue as
+/// free text and read the duration alone.
+#[test]
+fn joined_bare_durations_read_the_duration_alone() {
+    use QueryComparisonOp::Eq;
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, free) in [
+            ("no\u{2060}mas\u{2060}de 3 dias", "no\u{2060}mas\u{2060}de"),
+            ("not\u{2060}menos\u{2060}de 3 dias", "not\u{2060}menos\u{2060}de"),
+        ] {
+            assert_eq!(
+                rows(&analyzer, query),
+                (vec![("3 dias".to_owned(), Eq, None, None)], free.to_owned()),
+                "{language} {query:?}"
+            );
+        }
+    }
 }
 
 /// The profile API runs the same pipeline: each comparator-gap joining
