@@ -29,17 +29,16 @@ impl State {
             let model = m.name.clone();
             move |failure: Failure| LoadError { model, call, failure, fields }
         };
-        // A startup load (`m.load_user` is None) checks the server's start
-        // user (`--catalog-user`, else `$USER`), recording missing
-        // acceptable terms for it under `--accept-terms` (the start only,
-        // not a config reload). `LoadBundle` is
-        // checked ahead of the load against the request's `user`.
-        if let Some(catalog) = &self.catalog
-            && m.load_user.is_none()
-        {
-            let user = self.startup_catalog_user().unwrap_or("");
-            crate::catalog::check_load(catalog, &m.config.bundle, user, 0, self.startup_accept_terms())
-                .map_err(fail("turbo_model_load", &[]))?;
+        // A load the server makes itself (`m.load_user` is None) checks the
+        // server's start user (`--catalog-user`, else `$USER`), recording or
+        // admitting missing terms under `--accept-terms` (the start only,
+        // not a config reload). `LoadBundle` is checked ahead of the load
+        // against the request's `user` and `accept_licences`.
+        if m.load_user.is_none() {
+            let yes =
+                crate::catalog::Yes::start(self.startup_catalog_user().unwrap_or(""), self.startup_accept_terms());
+            crate::catalog::check_load(&self.licence_store(), &m.config.bundle, &yes)
+                .map_err(|r| fail("turbo_model_load", &[])(r.failure))?;
         }
         let rt = self.runtime().map_err(fail("turbo_runtime_create", &[]))?;
         let c = &m.config;

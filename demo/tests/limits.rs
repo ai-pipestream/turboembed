@@ -73,14 +73,15 @@ async fn a_request_that_says_it_is_over_the_limit_is_refused_before_it_is_read()
     let s = server(&["tiny-bert-bundle"], Serve::default()).await;
     let demo = demo(&s, &[]).await;
     let over = MAX_REQUEST_BYTES + 1;
-    let head = format!("POST {LIVE} HTTP/1.1\r\nHost: demo\r\nContent-Type: {UNARY}\r\nContent-Length: {over}\r\n\r\n");
+    let head =
+        format!("POST {LIVE} HTTP/1.1\r\nHost: localhost\r\nContent-Type: {UNARY}\r\nContent-Length: {over}\r\n\r\n");
     let reply = refused(&demo, &head, b"", "resource_exhausted").await;
     assert!(reply.starts_with("HTTP/1.1 429"), "{reply}");
     assert!(reply.contains(&format!("the request is over {MAX_REQUEST_BYTES} bytes")), "{reply}");
 
     // Chunked, so no length up front: the envelope's says it.
     let head = format!(
-        "POST {DOWNLOAD} HTTP/1.1\r\nHost: demo\r\nContent-Type: {STREAM}\r\nTransfer-Encoding: chunked\r\n\r\n"
+        "POST {DOWNLOAD} HTTP/1.1\r\nHost: localhost\r\nContent-Type: {STREAM}\r\nTransfer-Encoding: chunked\r\n\r\n"
     );
     let mut prefix = vec![0u8];
     prefix.extend_from_slice(&(over as u32).to_be_bytes());

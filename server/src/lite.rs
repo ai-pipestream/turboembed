@@ -49,7 +49,7 @@ impl AnalysisService for Analysis {
     type AnalyzeDocumentProgressiveStream = Never<AnalyzeProgressiveEvent>;
 
     async fn capabilities(&self, _: Request<CapabilitiesRequest>) -> Reply<CapabilitiesResponse> {
-        let listing = crate::capabilities::listing(&self.state);
+        let listing = crate::capabilities::rpc_listing(&self.state).await;
         Ok(tonic::Response::new(listing.map_err(|f| crate::status::to_status(&f, &[]))?))
     }
 
