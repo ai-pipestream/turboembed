@@ -229,3 +229,26 @@ fn spanish_money_and_a_half_leaves_a_half_after_a_dash() {
         assert_eq!(got.first(), Some(&("5 euros y medio".into(), 5.5, "EUR".into())), "{text}: {got:?}");
     }
 }
+
+#[test]
+fn spanish_money_and_a_half_leaves_a_half_before_a_sign() {
+    for (text, half) in [
+        ("5 euros y medio $", ("medio $", "dollar")),
+        ("5 euros y medio£", ("medio£", "pound")),
+        ("50 € y medio $", ("medio $", "dollar")),
+        // A spaced digit after the sign is no amount of the sign.
+        ("5 euros y medio $ 3", ("medio $", "dollar")),
+    ] {
+        let money = if text.starts_with("50") { ("50 €", 50.0) } else { ("5 euros", 5.0) };
+        let want = [(money.0.into(), money.1, "EUR".into()), (half.0.into(), 0.5, half.1.into())];
+        assert_eq!(quantities(text), want, "{text}");
+    }
+    assert_eq!(quantities("5 euros y medio \u{2030}"), [("5 euros".into(), 5.0, "EUR".into())]);
+    // A digit glued to the sign starts the next amount, and a sign past a
+    // paragraph break is not the half's.
+    assert_eq!(
+        quantities("5 euros y medio $3"),
+        [("5 euros y medio".into(), 5.5, "EUR".into()), ("$3".into(), 3.0, "dollar".into())]
+    );
+    assert_eq!(quantities("5 euros y medio\n\n$"), [("5 euros y medio".into(), 5.5, "EUR".into())]);
+}

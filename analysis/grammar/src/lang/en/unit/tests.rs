@@ -191,3 +191,17 @@ fn money_and_a_half_after_a_grouped_count() {
     check("1,200.00 dollars and a half", &["1,200.00 dollars = 1200 Dollar"]);
     check("3.0 dollars and a half", &["3.0 dollars = 3 Dollar"]);
 }
+
+#[test]
+fn money_and_a_half_leaves_a_half_before_a_sign() {
+    check("5 dollars and a half €", &["5 dollars = 5 Dollar", "a half € = 0.5 Euro"]);
+    check("5 dollars and a half€", &["5 dollars = 5 Dollar", "a half€ = 0.5 Euro"]);
+    check("5 dollars and a half £", &["5 dollars = 5 Dollar", "a half £ = 0.5 Pound"]);
+    check("50 € and a half £", &["50 € = 50 Euro", "a half £ = 0.5 Pound"]);
+    check("5 dollars and a half \u{2030}", &["5 dollars = 5 Dollar"]);
+    check("5 dollars and a half $ 3", &["5 dollars = 5 Dollar", "a half $ = 0.5 Dollar"]);
+    // A digit glued to the sign starts the next amount, and a sign past a
+    // paragraph break is not the half's.
+    check("5 dollars and a half $3", &["5 dollars and a half = 5.5 Dollar", "$3 = 3 Dollar"]);
+    check("5 dollars and a half\n\n€", &["5 dollars and a half = 5.5 Dollar"]);
+}
