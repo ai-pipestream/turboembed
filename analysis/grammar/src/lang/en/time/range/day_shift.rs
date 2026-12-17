@@ -16,10 +16,16 @@ fn day_move(c: &Ctx<'_>, v: &[Value]) -> Option<(Point, Duration)> {
 
 /// `no less than 3 hours after today`, `no-less-than 3 days after today`,
 /// `no menos de 3 horas después de hoy`, in every joining the rules admit.
+/// The negation shares a line with its comparison word: a `no` on the line
+/// before `less than 3 hours after today` leaves the plain window. A
+/// fraction of a day or a week is that many hours, as in [`shifted`]: `no
+/// less than 1.5 days after today` is from tomorrow at 12:00.
 pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    past_cue_hyphen(c, past_cue_hyphen(c, c.start)?)?;
+    let less = past_cue_hyphen(c, c.start)?;
+    crate::time::comparison::horizontal_gaps(&Ctx { end: less + 1, ..*c }, c.start).then_some(())?;
+    past_cue_hyphen(c, less)?;
     let (point, shift) = day_move(c, v)?;
-    let point = Point { shift, ..point };
+    let point = Point { shift: shift.exact()?, ..point };
     emit(c, TimeValue::Point { point, modifier: Modifier::relation(Relation::Since), clip: false })
 }
 
