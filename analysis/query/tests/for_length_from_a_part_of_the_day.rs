@@ -199,12 +199,12 @@ fn a_part_with_no_date_takes_no_length_of_a_day_or_more() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// A comparison before the length stays on the length, as it does
-/// before a length starting from a day: no span from the start of the
-/// part is built, and the part is a lower bound of its own.
+/// An upper head or a sign before the length stays on the length, as it
+/// does before a clock length starting from a day: no span from the start
+/// of the part is built, and the part is a lower bound of its own.
 #[test]
 fn a_compared_length_from_a_part_keeps_its_comparison() {
-    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
+    use QueryComparisonOp::{Gte, Lt, Lte};
     let morning = Some(local("2026-07-15T08:00"));
     let mut failures = Vec::new();
     for language in ["en", "es"] {
@@ -214,27 +214,6 @@ fn a_compared_length_from_a_part_keeps_its_comparison() {
                 "less than 2 hours starting tomorrow morning",
                 "less than 2 hours",
                 Lt,
-                "starting tomorrow morning",
-                morning,
-            ),
-            (
-                "more than 2 hours starting tomorrow morning",
-                "more than 2 hours",
-                Gt,
-                "starting tomorrow morning",
-                morning,
-            ),
-            (
-                "no less than 2 hours starting tomorrow morning",
-                "no less than 2 hours",
-                Gte,
-                "starting tomorrow morning",
-                morning,
-            ),
-            (
-                "at least 2 hours starting tomorrow morning",
-                "at least 2 hours",
-                Gte,
                 "starting tomorrow morning",
                 morning,
             ),
@@ -265,13 +244,6 @@ fn a_compared_length_from_a_part_keeps_its_comparison() {
                 "less than half an hour starting tomorrow morning",
                 "less than half an hour",
                 Lt,
-                "starting tomorrow morning",
-                morning,
-            ),
-            (
-                "more than half an hour starting tomorrow morning",
-                "more than half an hour",
-                Gt,
                 "starting tomorrow morning",
                 morning,
             ),
@@ -307,24 +279,44 @@ fn a_compared_length_from_a_part_keeps_its_comparison() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// A lower head before a length from a part of a day is on or after the
+/// start of the part moved by the length, as on main: one filter over the
+/// whole query, with `tomorrow morning` whole.
+#[test]
+fn a_lower_head_before_a_length_from_a_part_is_on_or_after_its_end() {
+    let mut failures = Vec::new();
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, start) in [
+            ("more than 2 hours starting tomorrow morning", "2026-07-15T10:00"),
+            ("no less than 2 hours starting tomorrow morning", "2026-07-15T10:00"),
+            ("at least 2 hours starting tomorrow morning", "2026-07-15T10:00"),
+            ("more than half an hour starting tomorrow morning", "2026-07-15T08:30"),
+            ("more than 3 days starting tomorrow morning", "2026-07-18T08:00"),
+            ("at least 2 hours starting tonight", "2026-07-14T22:00"),
+        ] {
+            let row = (query.to_owned(), QueryComparisonOp::Gte, Some(local(start)), None);
+            let got = rows(&analyzer, query);
+            if got != (vec![row.clone()], String::new()) {
+                failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want [{row:?}]"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// Main's heads before `<length> starting <day>` do not bind the day
 /// alone when a part of the day goes on from it in the same paragraph:
-/// the length keeps its comparison and `tomorrow morning` stays whole.
-/// After a paragraph break the part is apart, and the head binds the day.
+/// an upper head keeps its comparison on the length and `tomorrow
+/// morning` stays whole. After a paragraph break the part is apart, and
+/// the head binds the day.
 #[test]
 fn a_head_never_cuts_a_part_of_the_day_from_its_day() {
-    use QueryComparisonOp::{Gt, Gte, Lt, Lte, Range};
+    use QueryComparisonOp::{Gte, Lt, Lte, Range};
     let mut failures = Vec::new();
     for language in ["en", "es"] {
         let analyzer = analyzer(language);
         for (query, want) in [
-            (
-                "more than 3 days starting tomorrow morning",
-                vec![
-                    ("more than 3 days", Gt, None, None),
-                    ("starting tomorrow morning", Gte, Some(local("2026-07-15T08:00")), None),
-                ],
-            ),
             (
                 "at most 3 days starting tomorrow in the evening",
                 vec![
