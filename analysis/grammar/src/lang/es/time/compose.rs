@@ -6,7 +6,7 @@
 
 use turbo_analysis_layers::{Modifier, TimeGrain};
 
-use crate::engine::{Ctx, Item, Rule, node, opt_word, word};
+use crate::engine::{Ctx, Grammar, Item, Rule, node, opt_word, word};
 use crate::lang::en::time::compared::{after, before};
 use crate::lang::en::time::compose as en;
 use crate::lang::en::time::{clock_of, date_of, plain, r, term};
@@ -34,16 +34,26 @@ fn moved_or_clock(c: &Ctx<'_>, v: &Value) -> bool {
 /// The words that join the two ends of a Spanish range.
 const TO: &[&str] = &["a", "al", "hasta", "-", "\u{2013}", "~"];
 
+/// Whether the match opens on the last part of a longer length, after a
+/// unit and `y` or `e`: `3 horas` in `1 día y 3 horas`. The whole length
+/// keeps its own reading, so the tail moves nothing. A unit with no
+/// joining word ends a phrase of its own (`semana 3 días después de hoy`).
+fn opens_inside_a_length(c: &Ctx<'_>) -> bool {
+    let Some(join) = c.before().filter(|&i| matches!(c.word(i), "y" | "e")) else { return false };
+    join.checked_sub(1)
+        .is_some_and(|i| super::SPANISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim == super::UNIT))
+}
+
 /// `N después de <punto>` and `N a partir de <punto>`, unless the point
 /// starts a range: `3 horas después de las 5 hasta las 7` keeps its
 /// length and its bounds.
 fn b_moved_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    crate::lang::en::time::range::moved_after(v, c, TO)
+    (!opens_inside_a_length(c)).then(|| crate::lang::en::time::range::moved_after(v, c, TO))?
 }
 
 /// `N antes de <punto>`.
 fn b_moved_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    crate::lang::en::time::range::moved_before(v, c, TO)
+    (!opens_inside_a_length(c)).then(|| crate::lang::en::time::range::moved_before(v, c, TO))?
 }
 
 /// `N desde <punto>` moves as `después de` and `a partir de` do. `desde`

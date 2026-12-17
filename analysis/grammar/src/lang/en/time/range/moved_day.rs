@@ -1,8 +1,10 @@
 //! A length before or after a day: `more than 2 weeks before today`,
 //! `less than 3 hours after today`, `no less than 3 days after today`.
 
+use crate::lang::en::time::compared::bounds_a_move;
 use crate::lang::en::time::compose::head_words;
 use crate::lang::en::time::emit_point;
+use crate::time::comparison_cue;
 use crate::time::duration::{MILLI, Unit};
 
 use super::bounds::past_cue_hyphen;
@@ -62,6 +64,12 @@ pub(in crate::lang) fn after_within(c: &Ctx<'_>) -> bool {
 /// and `tomorrow at 9 p.m. to friday` is not moved without its full stop.
 fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     let (point, d) = (plain(c, base)?, d.for_shift());
+    // From a clock or `now` the move is exact, as `more than` moves it: a
+    // fraction of a day or a week is that many hours (`half a week after
+    // 2 hours ago` is 84 hours on). A length with no exact span (`1.25
+    // months after now`) moves nothing, so the length and the point keep
+    // their own readings, as they do with no move rule.
+    let d = if point.time == TimeOfDay::None { d } else { exact_from(&point, &d)? };
     let clock = d.parts().iter().any(|(unit, _)| unit.is_clock());
     let dated = point.shift.is_zero() && point.date != DateSpec::None && !(clock && point.time == TimeOfDay::None);
     let always = dated && point.time == TimeOfDay::None;
@@ -75,9 +83,7 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     let than = bare || matches!(lead.as_slice(), [.., "than"]);
     let alone = after_within(c) || (bare && !matches!(lead.as_slice(), ["no" | "not", _, _]));
     let left_behind = if alone { !always } else { than && !dated };
-    // The full stop of `9 p.m.` does not hide the connector after it.
-    let dot = c.after().is_some_and(|i| c.word(i) == "." && i + 1 < c.lexed.len());
-    let next = c.after().map(|i| c.word(i + usize::from(dot)));
+    let next = next_word(c);
     let starts_more = next.is_some_and(|w| to.contains(&w)) || c.after().is_some_and(|i| ends_an_hour(c, i));
     if left_behind || (!always && starts_more) {
         return None;
@@ -88,7 +94,33 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     if clock && (part_of_day_follows(c) || next == Some("at")) {
         return None;
     }
-    emit_point(c, moved_point(point, &d)?)
+    let moved = moved_point(point, &d)?;
+    // Any other head (`at least`, `under`, `al menos`) bounds the move by
+    // the rule of its own, which takes a point moved one way only. A point
+    // moved back and then forward (`at least 30 minutes after 2 hours
+    // ago`) has no such bound, so the length keeps its head and the point
+    // its own bound.
+    if !than && !alone && comparison_cue(&lead).is_some() && !bounds_a_move(&moved) {
+        return None;
+    }
+    emit_point(c, moved)
+}
+
+/// The word after the match. The full stop of `9 p.m.` does not hide the
+/// connector after it. Any other full stop ends the sentence, so the
+/// word after it starts a new one (`3 hours after today. To go home
+/// early`).
+fn next_word<'a>(c: &Ctx<'a>) -> Option<&'a str> {
+    let dot = ends_in_meridiem(c) && c.after().is_some_and(|i| c.word(i) == "." && i + 1 < c.lexed.len());
+    c.after().map(|i| c.word(i + usize::from(dot)))
+}
+
+/// Whether the match ends in the `m` of a spelled meridiem (`9 p.m`, `9
+/// a.m`, `9 p m`), whose full stop may follow it.
+fn ends_in_meridiem(c: &Ctx<'_>) -> bool {
+    let word = |back: usize| c.end.checked_sub(back).filter(|&i| i >= c.start).map(|i| c.word(i));
+    word(1) == Some("m")
+        && (matches!(word(2), Some("a" | "p")) || (word(2) == Some(".") && matches!(word(3), Some("a" | "p"))))
 }
 
 /// `N after <point>`, where `to` lists the range connectors of the
@@ -139,12 +171,37 @@ fn day_move(c: &Ctx<'_>, v: &[Value]) -> Option<(Point, Duration)> {
     Some((point, d))
 }
 
+/// The exact length a point at a clock or `now` moves by. A clock with no
+/// date moves only by a length written in clock units: `1.5 days after
+/// 5pm`, like `2 days after 5pm`, names no day, so the 36 hours are not
+/// counted from it.
+fn exact_from(point: &Point, d: &Duration) -> Option<Duration> {
+    let bare_clock = matches!(point.time, TimeOfDay::Clock(_)) && point.date == DateSpec::None;
+    if bare_clock && !d.parts().iter().all(|(unit, _)| unit.is_clock()) {
+        return None;
+    }
+    d.exact()
+}
+
 /// The same for a clock or a point that is no plain day: the point, the
 /// length, and the point moved after or before it as `moved_point` moves
 /// it.
 fn point_move(c: &Ctx<'_>, v: &[Value], after: bool) -> Option<(Point, Duration, Point)> {
-    let d = duration_of(c, &v[0])?.for_shift().exact()?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
+    // A Dutch hour before `geleden` is the length of a past point, not a
+    // clock: `2 uur` in `minder dan 3 uur na 2 uur geleden` is no 02:00.
+    let bare_clock = matches!(point.time, TimeOfDay::Clock(_)) && point.date == DateSpec::None;
+    if bare_clock && c.after().is_some_and(|i| matches!(c.word(i), "ago" | "geleden")) {
+        return None;
+    }
+    // A clock that starts a range (`more than 3 hours after 5pm to 7pm`,
+    // `9 p.m. to 7pm`) is not moved alone: the length keeps its comparison
+    // and the range its own bound.
+    let connector = |w: &str| TO_WORDS.contains(&w) || matches!(w, "a" | "al" | "hasta" | "tot");
+    if point.date == DateSpec::None && next_word(c).is_some_and(connector) {
+        return None;
+    }
+    let d = exact_from(&point, &duration_of(c, &v[0])?.for_shift())?;
     if !modifier.is_none() || (point.time == TimeOfDay::None && !point.date.is_day()) {
         return None;
     }

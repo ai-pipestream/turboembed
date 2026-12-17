@@ -427,13 +427,16 @@ pub(crate) fn b_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     shifted(c, duration_of(c, &v[0])?, v.last()?)
 }
 
-/// `N after <point>` and `N from <point>`, which moves the same way.
+/// `N after <point>` and `N from <point>`, which moves the same way:
+/// `3 hours after today`. A length that is only the tail of a longer one
+/// (`half an hour`, `1 day and 3 hours`) moves nothing: the whole length
+/// keeps its own reading.
 fn b_moved_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    super::range::moved_after(v, c, super::range::TO_WORDS)
+    (!super::range::opens_inside_a_length(c)).then(|| super::range::moved_after(v, c, super::range::TO_WORDS))?
 }
 
 fn b_moved_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    super::range::moved_before(v, c, super::range::TO_WORDS)
+    (!super::range::opens_inside_a_length(c)).then(|| super::range::moved_before(v, c, super::range::TO_WORDS))?
 }
 
 fn with_shifted_weekday(c: &Ctx<'_>, wd_v: &Value, dt_v: &Value) -> Option<Value> {

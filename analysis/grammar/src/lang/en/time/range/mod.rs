@@ -35,8 +35,8 @@ pub(in crate::lang) use clocks::{
 };
 
 mod for_length;
-pub(in crate::lang) use for_length::b_for;
 use for_length::b_for_clock;
+pub(in crate::lang) use for_length::{b_for, opens_inside_a_length};
 
 mod modifiers;
 pub(in crate::lang) use modifiers::{
