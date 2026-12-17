@@ -476,7 +476,13 @@ where they choose a reading:
   moves no day (`36 hours after today` is two mentions, as in
   Recognizers-Text). A weekday next to a fraction stays its own mention
   (`Sunday 1.5 days after today` is Sunday and 12:00 on 2026-07-15), as
-  it does next to `36 hours`.
+  it does next to `36 hours`. A strict upper head (`under`, `below`,
+  `fewer than`) on such a fraction reads the window `less than` reads
+  from now: `in under 1.5 days` and `under 1.5 days from now` run from
+  now to 12:00 on 2026-07-15, and `under 1.5 days ago` from 12:00 on
+  2026-07-12 to now. From a named day it reads nothing (`under 1.5 days
+  after today` stays free text), never an open bound before the moved
+  point.
 - A sum of weeks, days and their fractions moves by its exact hours
   too: `1 week and 1.5 days ago` is 12:00 on 2026-07-05, and `next 1
   week and 1.5 days` ends at 12:00 on 2026-07-23. A fraction beside a

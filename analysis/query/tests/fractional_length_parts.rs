@@ -194,3 +194,35 @@ fn a_fraction_before_other_words_still_moves() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// muse's rows on #4005: a strict upper head (`under`, `below`, `fewer
+/// than`) on a fraction of a day or a week reads the window `less than`
+/// reads from now, and nothing from a named day, which has no fraction to
+/// stop at. It never reads an open bound with all the time before it.
+#[test]
+fn a_strict_upper_head_on_a_day_fraction_reads_a_window_or_nothing() {
+    use QueryComparisonOp::Range;
+    check(
+        &["en"],
+        &[
+            ("in under 1.5 days", Range, "2026-07-14T00:00", "2026-07-15T12:00"),
+            ("under 1.5 days from now", Range, "2026-07-14T00:00", "2026-07-15T12:00"),
+            ("under 1.5 days ago", Range, "2026-07-12T12:00", "2026-07-14T00:00"),
+            ("in under 2.5 weeks", Range, "2026-07-14T00:00", "2026-07-31T12:00"),
+            ("in under half a day", Range, "2026-07-14T00:00", "2026-07-14T12:00"),
+            ("under 2 days after today", Range, "2026-07-15T00:00", "2026-07-16T00:00"),
+        ],
+    );
+    let en = analyzer("en");
+    for query in [
+        "under 1.5 days after today",
+        "below 1.5 days after today",
+        "fewer than 1.5 days after today",
+        "lower than 1.5 days after today",
+        "under 1.5 days before today",
+        "under 2.5 weeks after today",
+    ] {
+        let got = rows(&en, query);
+        assert!(got.0.is_empty(), "{query:?}: got {got:?}");
+    }
+}
