@@ -82,7 +82,12 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     );
     let than = bare || matches!(lead.as_slice(), [.., "than"]);
     let alone = after_within(c) || (bare && !matches!(lead.as_slice(), ["no" | "not", _, _]));
-    let left_behind = if alone { !always } else { than && !dated };
+    // Dutch `langer dan` and `korter dan` have no rule with a move after
+    // them but `langer dan 3 maanden voor kerstmis`, which reads its own
+    // move, so no move is built after them, the one always read neither:
+    // `langer dan 3 maanden vanaf kerstmis` keeps its head on the length.
+    let length_head = matches!(lead.as_slice(), [.., "langer" | "korter", "dan"]);
+    let left_behind = length_head || if alone { !always } else { than && !dated };
     let next = next_word(c);
     let starts_more =
         next.is_some_and(|w| to.contains(&w)) || c.after().is_some_and(|i| ends_an_hour(c, i)) || clock_goes_on(c);
@@ -115,6 +120,13 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
         return None;
     }
     emit_point(c, moved)
+}
+
+/// Whether the length `v` moves a day to a day: whole units (`3 meses`) or
+/// a length with an exact span (`1,5 días`). A fraction of a month or a
+/// year (`1,5 meses`) has neither, so a move by it lands nowhere.
+pub(in crate::lang) fn has_span(c: &Ctx<'_>, v: &Value) -> bool {
+    duration_of(c, v).is_some_and(|d| d.exact().is_some() || d.parts().iter().all(|&(_, k)| k % MILLI == 0))
 }
 
 /// Whether the head before the match states an upper bound: `at most`,

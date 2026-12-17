@@ -496,7 +496,13 @@ where they choose a reading:
   `binnen 3 dagen vanaf kerstmis`, `dentro de 3 días desde mañana`),
   Dutch `niet minder dan 3 uur voor morgen om 9 uur` keeps `minder dan
   3 uur` and the bound, and a Dutch hour is not cut from `uur` (`3
-  dagen na morgen om 9 uur tot vrijdag`).
+  dagen na morgen om 9 uur tot vrijdag`). A length with no span from a
+  day moves nothing (`menos de 1,5 meses desde 2026-07-01` keeps `menos
+  de 1,5 meses` and `desde 2026-07-01`), no move is built after Dutch
+  `langer dan` or `korter dan` (`langer dan 3 maanden vanaf kerstmis`
+  keeps its head on the length; `langer dan 3 maanden voor kerstmis`
+  reads its own move), and an upper head keeps its length as before
+  `after`: `at most 3 hours from today` is a length and `from today`.
 - A day counted from today and moved by whole days or weeks is the day
   it lands on, and a second move starts from that day. With today
   2026-03-01, `1 month after 1 day ago` is 2026-03-28, as `1 month after
