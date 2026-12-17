@@ -202,6 +202,7 @@ async fn unload_and_reload_under_one_name_never_share_a_batch() {
         device_name: cpu_name(),
         user: String::new(),
         vocabulary: None,
+        accept_licences: Vec::new(),
     })
     .await
     .unwrap();

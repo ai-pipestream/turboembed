@@ -126,9 +126,10 @@ fn no_two_filters_share_a_word() {
     }
 }
 
-/// A comparison before the length compares the length: `less than 3 hours
-/// starting tomorrow` keeps its comparison on the length and builds no
-/// span from the day's 00:00. `within` is no comparison and keeps the span.
+/// An upper head or a sign before the length compares the length: `less
+/// than 3 hours starting tomorrow` keeps its comparison on the length and
+/// builds no span from the day's 00:00. `within` is no comparison and
+/// keeps the span.
 #[test]
 fn a_compared_clock_length_keeps_its_comparison() {
     use QueryComparisonOp::{Gt, Gte, Lt, Lte, Range};
@@ -137,30 +138,30 @@ fn a_compared_clock_length_keeps_its_comparison() {
         let analyzer = analyzer(language);
         for (query, length, op) in [
             ("less than 3 hours starting tomorrow", "3 hours", Lt),
-            ("more than 3 hours starting tomorrow", "3 hours", Gt),
-            ("no less than 3 hours starting tomorrow", "3 hours", Gte),
-            ("not less than 3 hours starting tomorrow", "3 hours", Gte),
             ("no more than 3 hours starting tomorrow", "3 hours", Lte),
             ("under 3 hours starting tomorrow", "3 hours", Lt),
-            ("over 3 hours starting tomorrow", "3 hours", Gt),
-            ("at least 3 hours starting tomorrow", "3 hours", Gte),
             ("at most 3 hours starting tomorrow", "3 hours", Lte),
             ("for less than 3 hours starting tomorrow", "3 hours", Lt),
             ("less than 3 hours beginning tomorrow", "3 hours", Lt),
             ("less than 3 hours beginning on monday", "3 hours", Lt),
             ("less than 30 minutes starting tomorrow", "30 minutes", Lt),
+            ("not more than 3 hours beginning tomorrow", "3 hours", Lte),
             ("< 3 hours starting tomorrow", "3 hours", Lt),
+            ("> 3 hours starting tomorrow", "3 hours", Gt),
             (">= 3 hours starting tomorrow", "3 hours", Gte),
             ("<= 30 minutes starting today", "30 minutes", Lte),
             ("\u{2264} 3 hours starting tomorrow", "3 hours", Lte),
             // The tail of a longer length is no span of its own.
             ("at most 2 hours and 30 minutes starting tomorrow", "2 hours and 30 minutes", Lte),
-            ("at least 1 hour and 30 minutes beginning tomorrow", "1 hour and 30 minutes", Gte),
             ("less than 1 hour 30 minutes starting tomorrow", "1 hour 30 minutes", Lt),
             ("at most 2 hours, and 30 minutes starting tomorrow", "2 hours, and 30 minutes", Lte),
             ("at most 2h and 30 minutes starting tomorrow", "2h and 30 minutes", Lte),
             ("at most 2h 30 minutes starting tomorrow", "2h 30 minutes", Lte),
             ("less than 2h, 30 minutes starting tomorrow", "2h, 30 minutes", Lt),
+            ("less than half an hour starting tomorrow", "half an hour", Lt),
+            ("at most half an hour and 30 minutes starting tomorrow", "half an hour and 30 minutes", Lte),
+            ("less than one half hour starting tomorrow", "one half hour", Lt),
+            ("less than 2 and a half hours starting tomorrow", "2 and a half hours", Lt),
         ] {
             let (got, _) = rows(&analyzer, query);
             // The compared filter is the length alone, not the span's words.
@@ -181,6 +182,38 @@ fn a_compared_clock_length_keeps_its_comparison() {
         );
         if got != vec![span] {
             failures.push(format!("{language} within: got {got:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A lower head before a clock length from a whole day is on or after
+/// that day's 00:00 moved by the length, as before `<length> after
+/// <day>`: one filter over the whole query and no free text.
+#[test]
+fn a_lower_head_before_a_clock_length_from_a_day_is_on_or_after_its_end() {
+    let mut failures = Vec::new();
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for (query, start) in [
+            ("more than 3 hours starting tomorrow", "2026-07-15T03:00"),
+            ("at least 3 hours starting tomorrow", "2026-07-15T03:00"),
+            ("no less than 2 hours starting tomorrow", "2026-07-15T02:00"),
+            ("not less than 3 hours starting tomorrow", "2026-07-15T03:00"),
+            ("no fewer than 3 hours starting tomorrow", "2026-07-15T03:00"),
+            ("over 3 hours starting tomorrow", "2026-07-15T03:00"),
+            ("at least 2 hours starting today", "2026-07-14T02:00"),
+            ("no less than 2 hours starting monday", "2026-07-20T02:00"),
+            ("more than 30 minutes starting tomorrow", "2026-07-15T00:30"),
+            ("at least 1 hour and 30 minutes beginning tomorrow", "2026-07-15T01:30"),
+            ("at least 2 hours starting from tomorrow", "2026-07-15T02:00"),
+            ("at least 2 hours starting july 20", "2026-07-20T02:00"),
+        ] {
+            let row = (query.to_owned(), QueryComparisonOp::Gte, Some(local(start)), None);
+            let got = rows(&analyzer, query);
+            if got != (vec![row.clone()], String::new()) {
+                failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want [{row:?}]"));
+            }
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));

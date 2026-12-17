@@ -41,6 +41,21 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("range_from_to_date", RANGE, &[word("from"), node(DPOINT), node(DATE)], |v, c| {
         (date_of(c, v.last()?) == Some(DateSpec::CurrentDate)).then(|| b_range(v, c))?
     }),
+    // A bare `to date` closes the range its start opens: `May to date`,
+    // `2025 to date`, `last month to date`.
+    rr("range_to_date", RANGE, &[node(DPOINT), node(DATE)], |v, c| {
+        (date_of(c, v.last()?) == Some(DateSpec::CurrentDate) && bare_to_date_start(c, &v[0])).then(|| b_range(v, c))?
+    }),
+    rr("range_month_to_date", RANGE, &[word("month"), node(DATE)], |v, c| {
+        (date_of(c, v.last()?) == Some(DateSpec::CurrentDate)).then(|| b_period_word_to_date(c, TimeGrain::Month))?
+    }),
+    rr("range_week_to_date", RANGE, &[word("week"), node(DATE)], |v, c| {
+        (date_of(c, v.last()?) == Some(DateSpec::CurrentDate)).then(|| b_period_word_to_date(c, TimeGrain::Week))?
+    }),
+    rr("range_quarter_to_date", RANGE, &[word("quarter"), node(DATE)], |v, c| {
+        (date_of(c, v.last()?) == Some(DateSpec::CurrentDate)).then(|| b_period_word_to_date(c, TimeGrain::Quarter))?
+    }),
+    rr("range_moded_to_date", RANGE, &[node(MODED), node(DATE)], b_moded_to_date),
     rr("range_between", RANGE, &[word("between"), node(DPOINT), word("and"), node(DPOINT)], b_range),
     rr("range_between_to", RANGE, &[word("between"), node(DPOINT), node(TO), node(DPOINT)], b_range),
     // Either day may take its article: `from the 1st to the 3rd of july`.
@@ -249,6 +264,12 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         b_for,
     ),
     rr("range_for_beginning", RANGE, &[node(DUR), word("beginning"), opt_word("on"), node(DPOINT)], b_for),
+    rr(
+        "range_for_starting_the_year_to_date",
+        RANGE,
+        &[node(DUR), word("starting"), opt_word("from"), opt_word("on"), word("the"), node(PERIOD)],
+        b_for_the_year_to_date,
+    ),
     rr("range_for_from", RANGE, &[word("for"), node(DUR), opt_word(","), word("from"), node(DPOINT)], b_for),
     // A comparison head before the span binds it the way it binds
     // before `<length> after <point>`: `less than` is the span itself,

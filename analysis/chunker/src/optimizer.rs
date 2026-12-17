@@ -1,5 +1,9 @@
-//! Optional decision costs from the same DP used by `segment`.
-use crate::{Budget, Segment, chunk_cost};
+//! Optional decision costs from the same DP used by `segment`, and the
+//! fill-and-cut plan that DP is measured against.
+use turbo_analysis::Error;
+use turbo_analysis_layers::{Boundaries, Chunks, Sentences, Structure, Subwords};
+
+use crate::{Budget, Chunker, ClauseCuts, Segment, chunk_cost, no_term};
 
 /// Cost of the selected next cut versus the next cheapest distinct next
 /// cut. Both include the optimal suffix, in integer boundary-cost units.
@@ -85,6 +89,58 @@ pub(crate) fn solve<const TRACE: bool>(
         i = j;
     }
     out
+}
+
+/// Fill and cut: every chunk takes units until the next one would pass
+/// the maximum, then cuts, with no look at what a cut costs or at what
+/// follows. Units, sizes and prices are those of [`solve`], which could
+/// have picked this plan, so it never costs less than the plan `solve`
+/// picks. A unit over the maximum is a chunk of its own, as there.
+pub(crate) fn fill(
+    cut: &[i32],
+    tokens: impl Fn(usize, usize) -> u32,
+    b: Budget,
+    term: impl Fn(usize, usize) -> i64,
+) -> SegmentTrace {
+    let n = cut.len();
+    let size = |i: usize, j: usize| u64::from(tokens(i, j)) + u64::from(b.overhead);
+    let mut out = SegmentTrace { segments: Vec::new(), decisions: Vec::new() };
+    let mut i = 0;
+    while i < n {
+        let mut j = i + 1;
+        while j < n && size(i, j + 1) <= u64::from(b.max) {
+            j += 1;
+        }
+        let boundary = if j < n { cut[j - 1] } else { 0 };
+        let cost = chunk_cost(boundary, size(i, j), b, term(i, j));
+        out.segments.push(Segment { start: i, end: j, tokens: size(i, j), cost });
+        i = j;
+    }
+    out
+}
+
+impl Chunker {
+    /// The fill-and-cut plan at this budget: the chunks a packer makes
+    /// that takes sentences until the next would pass `budget.max`. It is
+    /// the plan the optimizer's is compared with, so everything but the
+    /// choice of cuts is the chunker's own: the same token counts, the
+    /// same boundary costs and size penalty in each chunk's cost, no
+    /// chunk across a top-level section (each section's parent row comes
+    /// first, as in the chunker's layer), blocks that fit kept whole, and
+    /// a sentence over the maximum split at its clause cuts when `clauses`
+    /// is given. Its level-0 costs therefore never sum to less than the
+    /// optimizer's. Tables are not read.
+    pub fn fill_and_cut(
+        &self,
+        sentences: &Sentences,
+        subwords: &Subwords,
+        bounds: &Boundaries,
+        structure: Option<&Structure>,
+        clauses: Option<&ClauseCuts>,
+    ) -> Result<Chunks, Error> {
+        const ID: &str = "turbo:chunker-fill";
+        self.chunk_record_tables(ID, sentences, subwords, bounds, structure, clauses, None, |_| no_term, None, true)
+    }
 }
 
 type ClauseRow = (turbo_analysis::Span, u64, i128);
