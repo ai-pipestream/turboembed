@@ -83,6 +83,7 @@ async fn serve() -> (Server, AnalysisServiceClient<tonic::transport::Channel>, B
             device_name: None,
             user: String::new(),
             vocabulary: None,
+            accept_licences: Vec::new(),
         })
         .await
         .unwrap()
@@ -295,6 +296,7 @@ async fn real_gliner2_package_serves_and_extracts_on_device() {
             device_name: None,
             user: String::new(),
             vocabulary: None,
+            accept_licences: Vec::new(),
         })
         .await
         .unwrap()

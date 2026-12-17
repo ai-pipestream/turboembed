@@ -447,18 +447,29 @@ message LoadBundleRequest
   // the runtime lists no such device; the model never loads elsewhere.
   optional DeviceName device_name = 14;
 
-  // Who loads the bundle. On a server with a model catalog
-  // (--catalog-dir), a bundle whose manifest names a licence that needs
-  // acceptance (docs/zoo.md) loads only for a user who accepted it in the
-  // catalog's acceptance file; otherwise FAILED_PRECONDITION names the
-  // terms. Without a catalog there is no acceptance file and nothing is
-  // checked.
+  // Who loads the bundle. Each licence the bundle names (the model's, the
+  // data each head was trained on, each package part's) that is not
+  // permissive (docs/zoo.md, licence classes) needs a person's yes before
+  // the bundle loads (docs/kserve.md, Licences at load): for accept-first
+  // terms, this user's acceptance in the acceptance file (the catalog's,
+  // else the zoo home's), or the licence named in `accept_licences`.
+  // Otherwise FAILED_PRECONDITION names every licence still to accept,
+  // with one `turbo-licence` metadata value each.
   string user = 12;
 
   // Optional stored stopword or glossary artifacts resolved from the
   // vocabulary store (--vocabulary-dir) before the bundle is registered
   // and bound as defaults for requests against it (#2013).
   optional VocabularyBinding vocabulary = 13;
+
+  // The licences the person loading the bundle has read and accepts for
+  // this load, each by its identifier as the refusal names it (the
+  // `turbo-licence` metadata values, percent-decoded). A licence named
+  // here needs nothing else for this load; restricted terms (research-only,
+  // no-derivatives, proprietary, no licence, or a licence the zoo does
+  // not know) can be accepted only here or by `--accept-terms` at start.
+  // Nothing is recorded, and a name the bundle does not carry is ignored.
+  repeated string accept_licences = 15;
 }
 
 // A device's backend, as turbo_device_info.backend names it.
@@ -1886,6 +1897,9 @@ message BudgetSpec
   uint32 target_tokens = 3;
   uint32 size_weight = 4;
   uint32 overhead = 5;
+  // Also answer with the fill-and-cut plan at this budget, in the entry's
+  // `StrategyComparisonEntryProto.fill_and_cut` (#4480).
+  bool fill_and_cut = 6;
 }
 
 message ProjectChunksRequest
@@ -2025,16 +2039,76 @@ message TermVectorStackProto
   float other_weight = 8;
 }
 
+// How close one choice of the optimizer was (#4480). The optimizer picks
+// where a chunk ends knowing the cheapest way to cut everything after it,
+// so each chunk it cut has one such choice.
+message CutDecisionProto
+{
+  // The chunk whose end was chosen: a row of the entry's `cut_starts`.
+  uint32 chunk = 1;
+  // Cost of the cheapest plan from this chunk's start to the end of its
+  // top-level section: this chunk and the best cuts after it.
+  int64 best_cost = 2;
+  // Cost of the cheapest such plan that ends this chunk anywhere else.
+  // Absent when the budget allows this chunk only one end.
+  optional int64 second_best_cost = 3;
+  // `second_best_cost` less `best_cost`: what the next best end would
+  // have cost more. Never negative; 0 is a tie, which the earlier end
+  // wins. Absent with `second_best_cost`.
+  optional int64 margin = 4;
+}
+
+// The retrieval chunks of one plan in text order, without the parent rows
+// of sections (#4480). The three columns have one value per chunk.
+message ChunkPlanProto
+{
+  // Where each chunk starts, in the request's offset mode.
+  repeated uint32 cut_starts = 1;
+  // Each chunk's size in the model's tokens, the budget's overhead
+  // included.
+  repeated uint32 chunk_tokens = 2;
+  // What each chunk costs: the price of the boundary that closes it (none
+  // at the end of its section) plus its size penalty at this budget.
+  repeated int64 chunk_costs = 3;
+  // The sum of `chunk_costs`.
+  int64 total_cost = 4;
+  // How many chunks are over `max_tokens`.
+  uint32 over_budget_count = 5;
+}
+
 message StrategyComparisonEntryProto
 {
   string name = 1;
   BudgetSpec budget = 2;
+  // Every row of the plan: with document structure, one parent row per
+  // top-level section comes before the chunks cut from it.
   uint32 chunk_count = 3;
   uint32 over_budget_count = 4;
   int64 total_cost = 5;
+  // Rows that start where a row of the baseline starts, on the same
+  // level and under the same parent, and the stretches where the two
+  // differ. Offsets only: a row may start inside a sentence, as the
+  // pieces of a sentence split at clause cuts do.
   uint32 matched_cuts_with_baseline = 6;
   uint32 disagreements_with_baseline = 7;
+  // Where each row starts, parent rows included: a section's start is
+  // listed for its parent row and again for its first chunk.
   repeated uint32 cut_starts = 8;
+  // Present when the entry's `budget.fill_and_cut` was set: the plan that
+  // fills each chunk with sentences until the next would pass
+  // `max_tokens` and cuts there, never looking at what a cut costs. Only
+  // the choice of cuts differs from the entry's own plan. It is priced
+  // with the same boundary costs and size penalty, never fills across a
+  // top-level section, keeps whole the blocks the optimizer keeps whole
+  // and splits a sentence over the maximum the same way. Its
+  // `total_cost` is therefore never under the entry's.
+  optional ChunkPlanProto fill_and_cut = 9;
+  // One decision per chunk the optimizer cut, in row order. Parent rows
+  // and the pieces of a sentence split at clause cuts have none, and
+  // neither has `greedy_sentences`, which the optimizer does not cut. A
+  // graph the decision trace refuses, such as one with an empty
+  // sentence, has its plans and no decisions.
+  repeated CutDecisionProto decisions = 10;
 }
 
 message StrategyMatrixProto

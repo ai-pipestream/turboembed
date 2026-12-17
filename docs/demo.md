@@ -215,7 +215,9 @@ Before the allowlist, each call passes three checks
   `permission_denied`, and no CORS header is sent. Origins named with
   `--cors-origin` are let in: their calls get
   `access-control-allow-origin` with that origin and may read
-  `turbo-code`, `turbo-field`, `grpc-status` and `grpc-message`, and
+  `turbo-code`, `turbo-field`, `turbo-licence` (the licences a refused
+  load names, which the Load form asks about), `grpc-status` and
+  `grpc-message`, and
   their preflight (`OPTIONS` asking for `POST` or `PUT`) is answered 204
   with `access-control-allow-methods: POST, PUT`. Any other preflight is 403 with no CORS
   headers. Default ports (HTTP 80 and HTTPS 443) are normalized, including
@@ -247,9 +249,15 @@ message's user field and writes its own (`turbo-web/src/user.rs`, the one
 place it looks inside a message). Without `--user` the field is
 cleared, so reads name no user, and a catalog write is refused
 `permission_denied` before the server sees it. `LoadBundle` names the
-same user (its field 12), so a bundle under terms that need acceptance
-loads only once that user accepted them; without `--user` the field is
-cleared and only bundles that need no acceptance load. A message that
+same user (its field 12), so a bundle under accept-first terms loads
+once that user accepted them; without `--user` the field is cleared.
+Either way the person at the page can accept a bundle's terms for that
+one load: a load refused for its licences shows each licence the
+server names (its `turbo-licence` metadata) with the refusal's text and
+an "I have read the terms and accept them" box, and once every box is
+ticked the page loads again with them in `accept_licences`
+(docs/kserve.md, Licences at load). Nothing is recorded, and nothing is
+accepted without the boxes. A message that
 is not well formed protobuf is refused `invalid_argument`. The token
 says who may call; `--user` says who those calls are for, so a demo
 shared by several people should run one instance, with its own token,
@@ -720,7 +728,7 @@ server and there is no JSON.
   `DeleteVocabularyArtifact` (write).
 - Server: the server's name, version and readiness (`ServerLive`,
   `ServerReady`, `ServerMetadata`); `Capabilities`' bundles, with task
-  and prompt roles in plain words, analysis profiles and limits; and `LoadBundle` and `UnloadBundle` (writes).
+  and prompt roles in plain words, analysis profiles and limits; and `LoadBundle` and `UnloadBundle` (writes). A load refused for its licences asks the person to accept each one first (see The user).
 - Models: `ListModelCatalog` for the demo's user as cards, one per
   artifact: its id, a line saying what it is for (from the catalog's
   component, such as "Embeds text for semantic search", else from its
