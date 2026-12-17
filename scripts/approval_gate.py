@@ -18,6 +18,9 @@ and a Codex lane (codex-astra-..., codex-iris, sage) is one reviewer per lane.
 Only the reviewers in REVIEWERS can add a PASS, one for each agent. A BLOCK
 from any trusted author holds until a later PASS under the same name
 withdraws it (`instance_key`): another instance of the same agent cannot.
+A trusted author is a member or collaborator by the comment's association,
+cursor[bot], or a person with write permission on the repository (the
+workflow's token reads a private organisation member as CONTRIBUTOR).
 
 A reviewer with a commit on the head cannot PASS it: a `ROLE: IMPLEMENTER (x)`
 line in the pull request or a comment, a branch named `x/...`, a commit author
@@ -94,6 +97,10 @@ OTHERS = frozenset({
 
 TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 TRUSTED_BOTS = frozenset({"cursor[bot]"})
+# A person who can push to the repository is trusted whatever the
+# association says. The workflow's token cannot see a private organisation
+# membership and reads such a member as CONTRIBUTOR or NONE.
+WRITE_PERMISSIONS = frozenset({"admin", "write"})
 VALID_REVIEW_STATES = frozenset({"APPROVED", "COMMENTED", "CHANGES_REQUESTED"})
 MERGE_GROUP_MAX_DEPTH = 100
 CARRY_MAX_COMMITS = 50
@@ -183,12 +190,31 @@ def graphql(query: str, variables: dict) -> dict:
     return resp.get("data") or {}
 
 
-def is_trusted_author(item: dict) -> bool:
+def can_push(login: str) -> bool:
+    """Whether `login` has write or admin permission on the repository. A
+    permission the token may not read (403) or a login GitHub does not know
+    (404) is no permission."""
+    try:
+        perm = get(f"repos/{REPO}/collaborators/{login}/permission") or {}
+    except urllib.error.HTTPError as e:
+        if e.code not in (403, 404):
+            raise
+        print(f"approval-gate: no permission read for {login} (HTTP {e.code}); not trusted", file=sys.stderr)
+        return False
+    return perm.get("permission") in WRITE_PERMISSIONS
+
+
+def is_trusted_author(item: dict, pushes=can_push) -> bool:
+    """A member or collaborator by the association, a trusted bot, or a person
+    who can push (`pushes`, asked only when the association does not say)."""
     assoc = (item.get("author_association") or "").upper()
     if assoc in TRUSTED_ASSOCIATIONS:
         return True
     user = item.get("user") or {}
-    return user.get("type") == "Bot" and (user.get("login") or "").lower() in TRUSTED_BOTS
+    login = (user.get("login") or "").lower()
+    if user.get("type") == "Bot":
+        return login in TRUSTED_BOTS
+    return bool(login) and pushes(login)
 
 
 def reviewer_key(name: str) -> str:
@@ -435,12 +461,19 @@ def main_sha() -> str:
 def trusted_events(n: int) -> list[dict]:
     """Every comment and submitted review a trusted author wrote, oldest first."""
     events = []
+    asked: dict[str, bool] = {}
+
+    def pushes(login: str) -> bool:
+        if login not in asked:
+            asked[login] = can_push(login)
+        return asked[login]
+
     for c in get_all(f"repos/{REPO}/issues/{n}/comments"):
-        if is_trusted_author(c) and (c.get("body") or "").strip():
+        if is_trusted_author(c, pushes) and (c.get("body") or "").strip():
             created = c["created_at"]
             events.append({"created": created, "edited": c.get("updated_at") or created, "id": c.get("id", 0), "body": c["body"]})
     for r in get_all(f"repos/{REPO}/pulls/{n}/reviews"):
-        if is_trusted_author(r) and r.get("state") in VALID_REVIEW_STATES and (r.get("body") or "").strip():
+        if is_trusted_author(r, pushes) and r.get("state") in VALID_REVIEW_STATES and (r.get("body") or "").strip():
             at = r.get("submitted_at") or ""
             events.append({"created": at, "edited": at, "id": r.get("id", 0), "body": r["body"]})
     events.sort(key=lambda e: (e["created"], e["id"]))

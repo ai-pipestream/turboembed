@@ -92,10 +92,14 @@ def make_commit(sha: str = HEAD, login: str = "dev", name: str = "Dev", email: s
     }
 
 
-def mock_api(pr, comments=None, reviews=None, commits=None, main=BASE):
+def mock_api(pr, comments=None, reviews=None, commits=None, main=BASE, permissions=None, asked=None):
+    """`permissions` maps a login to its repository permission, or to the HTTP
+    error code its permission read fails with; a login not in it is unknown
+    (404). `asked` collects each login whose permission is read."""
     comments = comments or []
     reviews = reviews or []
     commits = commits if commits is not None else [make_commit()]
+    permissions = permissions or {}
     n = pr["number"]
 
     def fake_get(path: str):
@@ -103,6 +107,14 @@ def mock_api(pr, comments=None, reviews=None, commits=None, main=BASE):
             return pr
         if path.endswith("/commits/heads/main"):
             return {"sha": main}
+        if path.endswith("/permission") and "/collaborators/" in path:
+            login = path.split("/collaborators/", 1)[1].rsplit("/", 1)[0]
+            if asked is not None:
+                asked.append(login)
+            got = permissions.get(login, 404)
+            if isinstance(got, int):
+                raise urllib.error.HTTPError(path, got, "refused", None, None)
+            return {"permission": got}
         raise AssertionError(f"unexpected GET {path}")
 
     def fake_get_all(path: str):
@@ -208,6 +220,46 @@ class RuleTests(unittest.TestCase):
         self.assertFalse(res["approved"])
         self.assertEqual(res["passes"], [])
         self.assertEqual(res["blocks"], ["muse"])
+
+    def test_a_member_the_token_reads_as_contributor_counts_by_permission(self):
+        # The workflow's token reads a private organisation member as
+        # CONTRIBUTOR (or NONE): write permission on the repository makes
+        # the comment trusted all the same, asked once for each login.
+        comments = [
+            verdict("muse", assoc="CONTRIBUTOR", login="Kmember", cid=1),
+            verdict("grok-4.7", at="2026-12-14T10:01:00Z", assoc="NONE", login="kmember", cid=2),
+            verdict("merge-mager", at="2026-12-14T10:02:00Z", assoc="CONTRIBUTOR", login="admin-user", cid=3),
+        ]
+        asked: list[str] = []
+        res = check(comments=comments, permissions={"kmember": "write", "admin-user": "admin"}, asked=asked)
+        self.assertTrue(res["approved"], res)
+        self.assertEqual(sorted(res["passes"]), ["grok-4.7", "merge-mager", "muse"])
+        self.assertEqual(asked, ["kmember", "admin-user"])
+
+    def test_read_permission_or_a_refused_read_trusts_no_one(self):
+        comments = [
+            verdict("muse", assoc="CONTRIBUTOR", login="reader", cid=1),
+            verdict("grok-4.7", at="2026-12-14T10:01:00Z", assoc="CONTRIBUTOR", login="hidden", cid=2),
+            verdict("merge-mager", at="2026-12-14T10:02:00Z", assoc="NONE", login="triager", cid=3),
+            verdict("argon", "BLOCK", at="2026-12-14T10:03:00Z", assoc="NONE", login="stranger", cid=4),
+        ]
+        with mock.patch("sys.stderr"):
+            res = check(comments=comments, permissions={"reader": "read", "hidden": 403, "triager": "none"})
+        self.assertFalse(res["approved"])
+        self.assertEqual(res["passes"], [])
+        self.assertEqual(res["blocks"], [])
+
+    def test_a_permission_read_that_fails_otherwise_is_no_answer(self):
+        comments = [verdict("muse", assoc="CONTRIBUTOR", login="someone", cid=1)]
+        with self.assertRaises(urllib.error.HTTPError):
+            check(comments=comments, permissions={"someone": 500})
+
+    def test_an_untrusted_bot_is_not_asked_for_a_permission(self):
+        comments = [verdict("muse", assoc="CONTRIBUTOR", login="other[bot]", user_type="Bot", cid=1)]
+        asked: list[str] = []
+        res = check(comments=comments, permissions={"other[bot]": "write"}, asked=asked)
+        self.assertEqual(res["passes"], [])
+        self.assertEqual(asked, [])
 
     def test_short_sha_names_no_head(self):
         comments = [
