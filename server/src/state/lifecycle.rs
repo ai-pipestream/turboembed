@@ -38,6 +38,12 @@ impl State {
         self.accept_terms && !self.is_started()
     }
 
+    /// Where a load's licence check reads acceptances: the catalog's, else
+    /// the zoo home's (catalog/gate.rs).
+    pub(crate) fn licence_store(&self) -> crate::catalog::Store {
+        crate::catalog::store(self.catalog.as_ref(), self.zoo_home.as_deref())
+    }
+
     /// True when the server is draining.
     pub(crate) fn is_draining(&self) -> bool {
         self.draining.load(Ordering::Acquire)

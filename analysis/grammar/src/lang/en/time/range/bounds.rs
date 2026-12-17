@@ -105,11 +105,6 @@ pub(super) fn date_bound(c: &Ctx<'_>, v: &Value) -> Option<(Point, Edge)> {
 /// The start's year, when the text gives it only with the end: `May to
 /// Oct 2020`, `Nov-Feb 2017` (the November before).
 pub(super) fn with_end_year(start: DateSpec, end: DateSpec) -> DateSpec {
-    if let (DateSpec::Cal { year: YearRef::Any, month: month @ 1.., day, weekday }, DateSpec::CurrentDate) =
-        (start, end)
-    {
-        return DateSpec::Cal { year: YearRef::Rel(0), month, day, weekday };
-    }
     let (DateSpec::Cal { year: YearRef::Any, month, day, weekday }, DateSpec::Cal { year, month: em, day: ed, .. }) =
         (start, end)
     else {
@@ -185,6 +180,65 @@ pub(in crate::lang) fn b_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     between(c, &v[0], v.last()?)
 }
 
+/// Whether a point starts a bare `to date` range. A relative year does
+/// not: `this year to date` is the year to date, and `last year to date`
+/// keeps last year. Neither does another kind of year.
+pub(in crate::lang) fn bare_to_date_start(c: &Ctx<'_>, v: &Value) -> bool {
+    !any_point(c, v).is_some_and(|(p, _)| {
+        matches!(p.date, DateSpec::Rel { grain: TimeGrain::Year, .. } | DateSpec::OtherYear { .. })
+    })
+}
+
+/// `month to date`, `week to date`, `quarter to date`: the reference
+/// period from its first day to the reference day.
+pub(in crate::lang) fn b_period_word_to_date(c: &Ctx<'_>, grain: TimeGrain) -> Option<Value> {
+    let start = Point::date(DateSpec::Rel { grain, n: 0 });
+    let range = Range::Between {
+        start,
+        start_edge: Edge::Start,
+        end: Point::date(DateSpec::CurrentDate),
+        end_edge: Edge::Start,
+    };
+    emit(c, TimeValue::range(range))
+}
+
+/// `since 2024 to date`, `after 2024 to date`: a lower bound closed by
+/// the reference day, as `from 2024 to date` reads. `since` starts at
+/// the point, `after` past it; any other bound stays open.
+pub(in crate::lang) fn b_moded_to_date(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if date_of(c, v.last()?) != Some(DateSpec::CurrentDate) {
+        return None;
+    }
+    let TimeValue::Point { point, modifier, clip: false } = tval(c, &v[0])? else { return None };
+    let start_edge = match modifier.relation {
+        Relation::Since => Edge::Start,
+        Relation::After => Edge::End,
+        _ => return None,
+    };
+    if modifier.portion != Portion::Whole || !point.shift.is_zero() {
+        return None;
+    }
+    let (date, TimeOfDay::None) = (point.date, point.time) else { return None };
+    if matches!(date, DateSpec::Undefined { .. }) || open_day(date) {
+        return None;
+    }
+    let mut start = point;
+    start.date = with_end_year(date, DateSpec::CurrentDate);
+    let range = Range::Between { start, start_edge, end: Point::date(DateSpec::CurrentDate), end_edge: Edge::Start };
+    emit(c, TimeValue::range(range))
+}
+
+/// `2 weeks starting the year to date`: the length starts on January 1
+/// and covers the whole phrase, as without the article.
+pub(in crate::lang) fn b_for_the_year_to_date(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let length = duration_of(c, &v[0])?;
+    let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
+    if !modifier.is_none() || !point.shift.is_zero() || point.date != DateSpec::YearToDate {
+        return None;
+    }
+    emit(c, TimeValue::range(Range::For { start: point, length }))
+}
+
 /// `from 4-23 in next month`, `between 3 and 12 of Sept`: two days of
 /// the month that follows.
 pub(in crate::lang) fn days_of(c: &Ctx<'_>, d1: &Value, d2: &Value, month: &Value) -> Option<Value> {
@@ -246,4 +300,27 @@ pub(in crate::lang) fn counted_move(
     }
     let (start, end) = (Point { shift: lower, ..point }, Point { shift: upper, ..point });
     emit(c, TimeValue::range(Range::Between { start, start_edge: Edge::Start, end, end_edge: Edge::Start }))
+}
+
+/// The lexeme after the cue word at `at`, past a hyphen when one follows
+/// it and past any invisible separator lexemes (U+200B, U+2060, U+FEFF),
+/// which join a negation to its relation word like the hyphen does. The
+/// rule's item takes only a hyphen glued to the cue word or a separator;
+/// the word after a hyphen must be glued to it too, so `later- than` is
+/// no cue.
+pub(super) fn past_cue_hyphen(c: &Ctx<'_>, at: usize) -> Option<usize> {
+    let mut i = at + 1;
+    while c
+        .lexed
+        .lexemes
+        .get(i)
+        .is_some_and(|l| crate::engine::lexer::invisible_separator(c.text, l.start, l.end, l.kind))
+    {
+        i += 1;
+    }
+    if !c.is_punct(i, '-') {
+        return Some(i);
+    }
+    // A separator before the hyphen leaves it touching the separator, not the cue.
+    (i == at + 1 && c.lexeme(i + 1).glued).then_some(i + 1)
 }

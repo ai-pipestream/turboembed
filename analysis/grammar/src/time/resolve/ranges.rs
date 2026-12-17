@@ -138,6 +138,7 @@ fn between(
     ee: Edge,
     now: DateTime,
 ) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
+    let start = &yearless::last_before_today(start, end, now);
     if !start.shift.is_zero() || !end.shift.is_zero() {
         return moved_days::moved_day_range(start, se, end, ee, now).or_else(|| clock_range(start, end, now));
     }
@@ -459,7 +460,7 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
             }
             Some((TimeKind::DateTimeRange, grain, out))
         }
-        (date, TimeOfDay::None) if date.is_day() => {
+        (date, TimeOfDay::None) if date.is_day() || date.is_year_period() => {
             let s = window_day(date, now)?;
             let e = window_end(s, length)?;
             if e < s {
