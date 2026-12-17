@@ -21,7 +21,7 @@ use turbo::manifest::{HeadSpec, LicenseClass, WordPooling};
 use turbo::status::Error as CoreError;
 use turbo_analysis::{Annotator, Error, Execution, Fnv1a, ModelRef, Refs, TagSet, View};
 use turbo_analysis_embed::EncoderOptions;
-use turbo_analysis_layers::{Sentences, Subwords, Tokens};
+use turbo_analysis_layers::{Sentences, Subwords, Tokens, Words};
 
 use crate::annotate::{HeadRunner, forms_of, model_ref, open_words, refuse, tail_taps};
 use crate::segment::sentence_ranges;
@@ -171,12 +171,18 @@ struct Whole<'a> {
     features: Vec<Vec<Vec<f32>>>,
 }
 
-/// One document's words as every head reads them: token sequences, forms, and pooled features.
+/// One document's words as every head reads them: sequences of token
+/// indices (or, from [`Input::of_words`], of syntactic word indices),
+/// their forms, and pooled features.
 pub struct Input<'a> {
     pub view: &'a View,
     pub tokens: &'a Tokens,
     pub seqs: Vec<Vec<usize>>,
     pub forms: Vec<Vec<&'a str>>,
+    /// The units the sequences index: every token, or every word.
+    pub count: usize,
+    /// Whether the sequences index the syntactic words, not the tokens.
+    pub on_words: bool,
     poolings: Vec<WordPooling>,
     features: Arc<Vec<Vec<Vec<f32>>>>,
     taps: usize,
@@ -193,8 +199,49 @@ impl<'a> Input<'a> {
         poolings: Vec<WordPooling>,
         features: Arc<Vec<Vec<Vec<f32>>>>,
     ) -> Input<'a> {
-        let forms = forms_of(view, tokens, &seqs);
-        Input { view, tokens, seqs, forms, poolings, features, taps: 1, language: None, whole: None }
+        let (forms, count) = (forms_of(view, tokens, &seqs), tokens.spans.len());
+        Input {
+            view,
+            tokens,
+            seqs,
+            forms,
+            count,
+            on_words: false,
+            poolings,
+            features,
+            taps: 1,
+            language: None,
+            whole: None,
+        }
+    }
+
+    /// The syntactic `words` of `seqs` (word indices, [`word_sequences`]),
+    /// each read by its own form as a treebank's words are in training:
+    /// `features[p]` their features under `poolings[p]`. The word-anchored
+    /// layers decode from it, the token-anchored ones refuse it.
+    pub fn of_words(
+        view: &'a View,
+        tokens: &'a Tokens,
+        words: &'a Words,
+        seqs: Vec<Vec<usize>>,
+        poolings: Vec<WordPooling>,
+        features: Arc<Vec<Vec<Vec<f32>>>>,
+    ) -> Input<'a> {
+        let forms = word_forms(view, tokens, words, &seqs);
+        let count = words.tokens.len();
+        Input {
+            view,
+            tokens,
+            seqs,
+            forms,
+            count,
+            on_words: true,
+            poolings,
+            features,
+            taps: 1,
+            language: None,
+            whole: None,
+        }
     }
 
     /// Sets the number of encoder layer taps present in `features`.
@@ -208,13 +255,20 @@ impl<'a> Input<'a> {
         Ok(&self.features[pooling_of(&self.poolings, pooling)?])
     }
 
+    /// Every pooling's features of every sequence, shared with the read.
+    pub fn shared_features(&self) -> Arc<Vec<Vec<Vec<f32>>>> {
+        Arc::clone(&self.features)
+    }
+
     pub fn tapped(&self, pooling: WordPooling, taps: usize) -> Result<std::borrow::Cow<'_, [Vec<f32>]>, String> {
         Ok(tail_taps(self.features(pooling)?, self.taps, taps))
     }
 }
 
 mod layers;
+mod word_layers;
 pub use layers::*;
+pub use word_layers::{word_forms, word_sequences};
 
 pub(crate) fn wrong_head<T>() -> Result<T, String> {
     Err("the head is of another kind than its layer".into())
@@ -388,6 +442,8 @@ impl<W: Outputs> MultiTask<W> {
             tokens,
             seqs,
             forms,
+            count: tokens.spans.len(),
+            on_words: false,
             poolings: self.poolings.clone(),
             features,
             taps,

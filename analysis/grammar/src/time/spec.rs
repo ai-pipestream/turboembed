@@ -321,6 +321,13 @@ impl DateSpec {
     pub fn is_day(self) -> bool {
         self.grain() == Some(TimeGrain::Day) && !matches!(self, DateSpec::YearSlice { .. })
     }
+
+    /// Whether a length starts on this year period through its first
+    /// day: the year to date, a relative year or a numbered one.
+    pub fn is_year_period(self) -> bool {
+        matches!(self, DateSpec::YearToDate | DateSpec::Rel { grain: TimeGrain::Year, .. })
+            || matches!(self, DateSpec::Cal { month: 0, day: 0, weekday: 0, .. })
+    }
 }
 
 /// A point, or a period named as one: a date, a time of day, or both,

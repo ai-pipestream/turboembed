@@ -158,7 +158,8 @@ impl Parser {
                 apps += u64::from(child.apps);
             }
             let (Ok(score), Ok(apps)) = (i32::try_from(score), u32::try_from(apps)) else { continue };
-            let ctx = Ctx { text, lexed: &self.lexed, start: s, end: end as usize, times: &self.times };
+            let ctx =
+                Ctx { text, lexed: &self.lexed, start: s, end: end as usize, times: &self.times, chart: &self.chart };
             let Some(value) = (rule.build)(&self.values, &ctx) else { continue };
             let Ok(k0) = u32::try_from(self.chart.kids.len()) else { continue };
             let Some(k1) = k0.checked_add(kids_len) else { continue };

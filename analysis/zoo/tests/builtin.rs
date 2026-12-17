@@ -74,6 +74,12 @@ pub(crate) const COREF_HEAD: &str = "turbo-en-litbank-modernbert-base-coref-2";
 /// over `answerdotai/ModernBERT-base` (#1888), assembled with its encoder.
 pub(crate) const PII_HEAD: &str = "turbo-en-nemotron-pii-modernbert-base-1";
 
+/// The English syntax models trained on UD English EWT r2.18 (CC BY-SA
+/// 4.0): the tuned LoRA parser of #1821 (#4457) and the frozen-encoder
+/// tag, lemma and dependency heads of #1728 (#4461). Share-alike, so
+/// fetched only after the user accepts that licence, and never bundled.
+const EWT_SYNTAX: [&str; 2] = ["turbo-en-ewt-deps-modernbert-base-lora16-1", "turbo-en-ewt-syntax-modernbert-base-1"];
+
 /// A permissive model this repository's recipes train.
 fn trained_here_permissive(id: &str) -> bool {
     [OPEN_SPAN_HEAD, MASC_POS, MASC_POS_BILSTM2, COREF_HEAD, PII_HEAD].contains(&id)
@@ -163,6 +169,7 @@ fn the_builtin_catalogue_preserves_supported_artifacts() {
     let mut expected =
         BTreeSet::from([OPEN_SPAN_HEAD, MASC_POS, MASC_POS_BILSTM2, COREF_HEAD, PII_HEAD].map(str::to_owned));
     expected.extend(MODERNBERT_SENTIMENT_HEADS.map(str::to_owned));
+    expected.extend(EWT_SYNTAX.map(str::to_owned));
     expected.extend(LEGACY_MSMARCO_SENTIMENT_HEADS.map(str::to_owned));
     expected.extend(CHECKPOINTS.map(str::to_owned));
     expected.extend(SHARE_ALIKE_CHECKPOINTS.map(str::to_owned));

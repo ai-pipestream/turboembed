@@ -97,6 +97,51 @@ Each session also has three `TURBO_PLACE_PINNED` buffers of
 session's `turbo_session_get_info`. They are the session's for its
 life and are released with it (Contents).
 
+## Licences at load
+
+The project ships its code under Apache-2.0; the weights a server loads
+are the choice of the person who runs it. So every model the server
+loads, from `--model bundle=`, `--bundle-dir`, `--config`, a config
+reload or `LoadBundle`, and every GLiNER, GLiNER2 and GLiREL package,
+is checked before it loads, with or without `--catalog-dir`, and each
+licence it names that is not permissive needs a person's yes. A bundle
+names the model's licence (`model.license`) and the licence of the data
+each head was trained on (`head_provenance[].spdx`); a package names
+its `glirel.json` `license`, its encoder's `source_license` and its core
+bundle's licences. A permissive licence (docs/zoo.md, licence classes)
+needs nothing, so a bundle whose parts are all permissive, every test
+bundle among them, loads as before. A head whose `license_class` needs
+acceptance while `head_provenance` names no licence for it that needs a
+yes is refused by name (`TURBO_E_INVALID_STATE`): there are no terms a
+person could accept, so no yes admits it.
+
+| Licence | What counts as a yes |
+|---|---|
+| Accept-first: LGPL, CC BY-SA, ODbL, GPL, CC BY-NC, CC BY-NC-SA, `LicenseRef-RestrictedPublic` | The start user's acceptance in the acceptance file (at start), or the request `user`'s (`LoadBundle`): the catalog's, else the zoo home's `acceptances.json`, the file `--model id=` reads without a catalog. `turbo-zoo accept`, `RecordLicenceAcceptance` and `turbo-bundle --accept-terms` record one. |
+| Restricted: the zoo's refused class (CC BY-ND, CC BY-NC-ND, `LicenseRef-ResearchOnly`, `-PlatformTerms`, `-NoLicence`, `-Proprietary`, `-Unconfirmed`) and any licence string the zoo does not know | No text the acceptance file can hold, so a yes is given on each start or each load. The zoo still never lists or fetches such a model. |
+
+Nothing says yes by default, and no variable does: an inherited
+environment never accepts terms for anyone.
+
+- `--accept-terms` is the operator's yes for the models the start loads.
+  It records each missing accept-first acceptance for the start user
+  (`--catalog-user`, else `$USER`) where there is an acceptance file, and
+  admits the rest for this start only. Each admission and record is
+  named on stderr. A config reload after the start is checked with it
+  off: it records nothing and admits nothing.
+- `LoadBundleRequest.accept_licences` is the yes of the person loading:
+  each licence it names holds for that load, and nothing is recorded. A
+  page asks the person first (docs/demo.md).
+
+A load with a licence still to accept is refused before anything is
+loaded, naming each licence, the text to read and how to accept it. At
+start the server stops; `LoadBundle` answers `FAILED_PRECONDITION`
+(`TURBO_E_INVALID_STATE`) with one `turbo-licence` metadata value per
+licence, its identifier percent-encoded (every byte outside
+`A-Z a-z 0-9 - . _ ~`), which is what `accept_licences` names. A CI job
+or test that serves such a model passes `--accept-terms` (in process,
+`Serve.accept_terms`) or `accept_licences`.
+
 ## Serving a model by id
 
 `--model id=ID,device=...,sessions=N` names a model by id in place of a
@@ -107,8 +152,12 @@ sessions are still required. The id is, in this order:
 
 1. A zoo artifact id of an encoder bundle entry (`TYPE_ENCODER_BUNDLE`,
    docs/zoo.md). An artifact of the id that is not an encoder bundle is
-   refused when the id names no model as below, and an id the index
-   refuses is refused naming its licences.
+   served when the id names no model as below and the artifact is a
+   bundle of heads that `turbo-train-head assemble` wrote (a `KIND_HEAD`
+   or `KIND_MODEL` entry in `FORMAT_SAFETENSORS` whose files include
+   `manifest.json`, such as the MASC POS and UD English EWT models), and
+   refused otherwise. Such a bundle is named by its zoo id only. An id
+   the index refuses is refused naming its licences.
 2. A model id, such as `BAAI/bge-small-en-v1.5`, or its last component,
    `bge-small-en-v1.5`: the zoo's encoder bundle of that model when the
    index has one, else the bundle tool's catalogue recipe of it
