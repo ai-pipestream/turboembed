@@ -4,7 +4,8 @@
 //! head bounds a move only when the move goes the way its word says. A
 //! calendar move from `now` lands on a day, as one from `today` does.
 //! `til` reads as `till`. Spanish `menos de` before a refused fraction
-//! joins the refused phrase, as `less than` does.
+//! joins the refused phrase, as `less than` does. A last part of a
+//! joined length with no exact length keeps the whole phrase refused.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -211,5 +212,37 @@ fn a_spanish_link_joins_a_refused_fraction() {
             ("menos de medio día antes de hace 2 días", vec![], "menos medio día hace 2 días"),
             ("menos de medio día antes de hoy", vec![], "menos medio día hoy"),
         ],
+    );
+}
+
+/// The last part of a joined length with no exact length (a fraction of
+/// a month or a year) still tries its move, which no rule reads, so the
+/// whole phrase stays free text as it does alone and a clock after the
+/// day reads on its own. A whole last part is still only a tail.
+#[test]
+fn a_last_part_with_no_exact_length_keeps_the_phrase_refused() {
+    let three = || vec![row("3pm", Range, tod("15:00"), tod("16:00"))];
+    check(
+        "en",
+        &[
+            ("1 month and 1.5 years after today 3pm", three(), "1 month 1.5 years today"),
+            ("1.5 years after today 3pm", three(), "1.5 years today"),
+            ("1 month and 1.5 years before today", vec![], "1 month 1.5 years today"),
+        ],
+    );
+    check(
+        "es",
+        &[
+            ("1 mes y 1,5 años después de hoy 3pm", three(), "1 mes 1,5 años después hoy"),
+            ("1 mes y 1,5 años antes de hoy", vec![], "1 mes 1,5 años hoy"),
+        ],
+    );
+    check(
+        "en",
+        &[(
+            "1 month and 2 years after today",
+            vec![length("1 month", Eq), length("2 years", Eq), row("after today", Gte, at("2026-07-15T00:00"), None)],
+            "",
+        )],
     );
 }
