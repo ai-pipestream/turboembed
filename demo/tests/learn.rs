@@ -179,3 +179,18 @@ async fn a_folder_that_is_no_manual_stops_the_demo_at_start() {
     assert!(said.starts_with("the manual folder ") && said.contains("has no SUMMARY.md"), "{said}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[tokio::test]
+async fn a_lesson_cannot_take_the_stylesheet_address() {
+    let dir = scratch("learn-stylesheet");
+    write(&dir, "SUMMARY.md", "# Start\n- [One](manual.css.md)\n");
+    write(&dir, "manual.css.md", &lesson("One"));
+    let d = alone(Options { manual_dir: Some(dir.clone()), ..Options::default() }).await;
+    let index = get(&d, "/learn/").await;
+    assert_eq!(index.status, 500);
+    assert!(index.text.contains("manual.css.md") && index.text.contains("stylesheet"), "{}", index.text);
+    let css = get(&d, "/learn/manual.css").await;
+    assert_eq!((css.status, css.kind.as_str()), (200, "text/css; charset=utf-8"));
+    drop(d);
+    std::fs::remove_dir_all(dir).unwrap();
+}

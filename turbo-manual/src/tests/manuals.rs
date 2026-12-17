@@ -354,3 +354,27 @@ fn an_excerpt_whose_file_cannot_be_read_is_reported() {
     assert!(found[0].starts_with("p/t.md:7: `src/x.rs` cannot be read: "), "{found:?}");
     assert!(found[1].starts_with("p/t.md:11: `src/latin1.rs` cannot be read: "), "{found:?}");
 }
+
+#[test]
+fn lesson_routes_are_safe_after_the_markdown_extension_is_removed() {
+    for path in [".md", "..md", "...md", "start/...md", "manual.css.md", "manual.css/a.md", "index.html.md"] {
+        let index = format!("# Start\n- [Lesson]({path})\n");
+        assert!(crate::summary::parse(&index).is_err(), "{path}");
+    }
+    assert!(crate::summary::parse("# Start\n- [Lesson](start/a.v2.md)\n").is_ok());
+}
+
+#[test]
+fn export_checks_the_destination_even_for_an_edited_manual() {
+    let options = Options::default();
+    let mut manual = Manual::load(&files(&sound()), &options).unwrap();
+    let parent = std::env::temp_dir().join(format!("turbo-manual-boundary-{}", std::process::id()));
+    std::fs::create_dir_all(&parent).unwrap();
+    let sentinel = parent.join("index.html");
+    std::fs::write(&sentinel, "outside").unwrap();
+    manual.lessons[0].slug = "..".into();
+    let result = crate::export(&manual, &options, &parent.join("out"));
+    assert_eq!(std::fs::read_to_string(sentinel).unwrap(), "outside");
+    assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::InvalidInput);
+    std::fs::remove_dir_all(parent).unwrap();
+}
