@@ -1,0 +1,50 @@
+# Summary
+
+# Getting started
+
+- [Your first call](start/first-call.md)
+- [Views and offsets]()
+
+# Text
+
+- [Tokens, sentences and subwords]()
+- [Stemming, lemmas and stopwords]()
+- [Normalization in depth]()
+- [Structure: blocks, tables and key-values]()
+- [Numbers, dates, money and quantities]()
+
+# Vectors
+
+- [Embeddings and similarity]()
+- [Centroids]()
+- [Prompts, pooling and vector widths]()
+- [Quantization]()
+- [Precision tiers and GPU acceleration]()
+
+# Chunking
+
+- [Chunking as an exact optimization]()
+- [Single-pass chunk vectors]()
+- [Chunk levels and the document map]()
+
+# Understanding a document
+
+- [Named entities three ways]()
+- [Dependency parsing]()
+- [Relations and the entity graph]()
+- [PII: find, score, mask]()
+- [Keywords and sparse terms]()
+- [The document graph]()
+- [Streaming analysis]()
+
+# Search
+
+- [Index and search]()
+- [Reranking and extractive answers]()
+- [Vocabulary and drift]()
+
+# Running it
+
+- [Bundles, the zoo and licences]()
+- [Training a static model]()
+- [Clients and integration]()
