@@ -212,8 +212,17 @@ fn phrase_before(src: &str, toks: &[Span], filter: &QueryFilter) -> Option<u32> 
     let clock = is(relation, |w| w == "ago")
         || matches!(&filter.kind, FilterKind::Temporal(t) if t.value_text == "PRESENT_REF");
     let length = fractional_length_before(src, toks, unit, unit != last, clock)?;
+    // A comparison no rule reads with a move from a day goes with the
+    // refused move: `less than half a day before 2 days ago` is free text,
+    // as `less than half a day before today` is, not a comparison over
+    // `half a day` with `2 days ago` left over. From `now` the comparison
+    // still reads alone (`less than 1.5 hours before now`).
+    let bare = || {
+        let cue = (!clock).then(|| cue_before(src, toks, length.first)).flatten();
+        cue.unwrap_or(length.start)
+    };
     let first = comparison_before(src, toks, length.first, relation)
-        .or_else(|| ((clock || is(unit, is_day_unit)) && is(relation, has_bare_rule)).then_some(length.start))?;
+        .or_else(|| ((clock || is(unit, is_day_unit)) && is(relation, has_bare_rule)).then(bare))?;
     let line_break = |c: char| turbo_unicode::whitespace::is_line_break(c as u32);
     (!src[first as usize..start as usize].contains(line_break)).then_some(first)
 }
@@ -229,6 +238,19 @@ fn comparison_before(src: &str, toks: &[Span], length: usize, relation: usize) -
         with_lowercase(word(link), |link| with_lowercase(word(relation), |rel| has_rule(cue, link, rel)))
     })
     .then(|| toks[cue].start)
+}
+
+/// Where a comparison cue ends right before the length at `length` starts:
+/// `less than`, `no less than`, `al menos`, `niet minder dan`.
+fn cue_before(src: &str, toks: &[Span], length: usize) -> Option<u32> {
+    let words: Vec<String> = (length.saturating_sub(3)..length).map(|k| src[toks[k].range()].to_lowercase()).collect();
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let taken = match words.as_slice() {
+        [.., "niet", "minder" | "meer" | "langer", "dan"] => 3,
+        [.., "minder" | "meer" | "langer", "dan"] => 2,
+        _ => turbo_grammar::time::comparison_cue(&words)?.0,
+    };
+    Some(toks[length - taken].start)
 }
 
 /// The first amount of a length with at least one fractional part.
