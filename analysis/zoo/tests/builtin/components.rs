@@ -38,6 +38,9 @@ fn the_neural_checkpoints_are_found_by_language_and_component() {
     for language in ["es", "ca", "fi", "it"] {
         assert!(ids(language, Component::DependencyParser).is_empty());
     }
+    // The English syntax models trained on UD English EWT (#4457, #4461).
+    assert_eq!(ids("en", Component::DependencyParser), ["turbo-en-ewt-deps-modernbert-base-lora16-1"]);
+    assert_eq!(ids("en", Component::Lemmatizer), ["turbo-en-ewt-syntax-modernbert-base-1"]);
     assert_eq!(
         ids("en", Component::DocumentCategorizer),
         [

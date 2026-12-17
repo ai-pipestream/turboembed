@@ -1,0 +1,602 @@
+/* The manual's pages: one readable column, an index beside it on a wide
+   screen, and both colour schemes. No script and nothing from another
+   host. */
+
+:root {
+    color-scheme: light dark;
+    --page: #ffffff;
+    --ink: #1c2024;
+    --soft: #5b6470;
+    --line: #d9dee4;
+    --panel: #f4f6f8;
+    --link: #0b5cad;
+    --note: #0b5cad;
+    --tip: #1a7f46;
+    --important: #7a3fc4;
+    --warning: #9a6200;
+    --caution: #b3261e;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --page: #14171a;
+        --ink: #e6e9ec;
+        --soft: #9aa4b0;
+        --line: #2c333a;
+        --panel: #1c2126;
+        --link: #78b4f5;
+        --note: #78b4f5;
+        --tip: #5fcf8e;
+        --important: #b794f0;
+        --warning: #e0a83c;
+        --caution: #f0817a;
+    }
+}
+
+body.manual {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink);
+    font: 1rem/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.manual a {
+    color: var(--link);
+}
+
+.manual-top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.5rem 1.5rem;
+    padding: 0.75rem 1.25rem;
+    border-bottom: 1px solid var(--line);
+    font-weight: 600;
+}
+
+.manual-top .manual-workbench {
+    font-weight: 400;
+    text-decoration: underline;
+}
+
+.manual-problems code {
+    white-space: pre-wrap;
+}
+
+.manual-top a {
+    color: inherit;
+    text-decoration: none;
+}
+
+.manual-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2rem;
+    max-width: 72rem;
+    margin: 0 auto;
+    padding: 1.5rem 1.25rem 4rem;
+}
+
+/* On a narrow screen the lesson comes first and the index follows it. */
+.manual-nav {
+    order: 2;
+}
+
+@media (min-width: 60rem) {
+    .manual-layout {
+        grid-template-columns: 16rem minmax(0, 1fr);
+    }
+
+    .manual-nav {
+        order: 0;
+        position: sticky;
+        top: 1rem;
+        align-self: start;
+        max-height: calc(100vh - 2rem);
+        overflow-y: auto;
+    }
+}
+
+.manual-nav h2 {
+    margin: 1.25rem 0 0.25rem;
+    font-size: 0.8rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--soft);
+}
+
+.manual-nav ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.92rem;
+}
+
+.manual-nav li {
+    padding: 0.15rem 0;
+}
+
+.manual-nav a {
+    text-decoration: none;
+}
+
+.manual-nav a[aria-current="page"] {
+    color: var(--ink);
+    font-weight: 600;
+}
+
+.planned {
+    color: var(--soft);
+}
+
+.planned-note {
+    font-size: 0.85em;
+}
+
+.manual-index {
+    max-width: 44rem;
+    margin: 0 auto;
+    padding: 1.5rem 1.25rem 4rem;
+}
+
+.manual-index ol {
+    padding-left: 1.25rem;
+}
+
+.manual-index li {
+    margin: 0.4rem 0;
+}
+
+.manual-index li p {
+    margin: 0.1rem 0 0;
+    color: var(--soft);
+}
+
+.lesson {
+    max-width: 44rem;
+    overflow-wrap: break-word;
+}
+
+.lesson h1 {
+    margin: 0 0 0.5rem;
+    font-size: 2rem;
+    line-height: 1.2;
+}
+
+.lesson h2 {
+    margin: 2.5rem 0 0.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--line);
+    font-size: 1.4rem;
+}
+
+.lesson h3 {
+    margin: 1.75rem 0 0.25rem;
+    font-size: 1.1rem;
+}
+
+.lesson-summary {
+    margin: 0 0 0.5rem;
+    font-size: 1.15rem;
+    color: var(--soft);
+}
+
+.lesson-about {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0 0 1.5rem;
+    padding: 0;
+    list-style: none;
+    font-size: 0.88rem;
+}
+
+.lesson-about li,
+.lesson-time {
+    padding: 0.1rem 0.6rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--soft);
+}
+
+.lesson code {
+    padding: 0.1em 0.3em;
+    border-radius: 4px;
+    background: var(--panel);
+    font: 0.9em/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+.lesson pre {
+    margin: 1rem 0;
+    padding: 0.9rem 1rem;
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel);
+}
+
+.lesson pre code {
+    padding: 0;
+    background: none;
+}
+
+.lesson .table {
+    margin: 1rem 0;
+    overflow-x: auto;
+}
+
+.lesson table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.95rem;
+}
+
+.lesson th,
+.lesson td {
+    padding: 0.45rem 0.7rem;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+}
+
+.lesson th {
+    border-bottom-width: 2px;
+}
+
+.lesson .align-center {
+    text-align: center;
+}
+
+.lesson .align-right {
+    text-align: right;
+}
+
+.lesson img {
+    max-width: 100%;
+    height: auto;
+}
+
+.lesson blockquote {
+    margin: 1rem 0;
+    padding: 0 1rem;
+    border-left: 4px solid var(--line);
+    color: var(--soft);
+}
+
+.lesson figure {
+    margin: 1.25rem 0;
+}
+
+.lesson figcaption {
+    margin-top: 0.4rem;
+    font-size: 0.9rem;
+    color: var(--soft);
+}
+
+.excerpt figcaption {
+    margin: 0 0 -0.6rem;
+}
+
+.turbo-block {
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+
+.turbo-block pre {
+    margin: 0;
+}
+
+.alert {
+    margin: 1.25rem 0;
+    padding: 0.6rem 1rem;
+    border-left: 4px solid var(--note);
+    border-radius: 0 8px 8px 0;
+    background: var(--panel);
+}
+
+.alert > p {
+    margin: 0.4rem 0;
+}
+
+.alert-title {
+    font-weight: 600;
+    color: var(--note);
+}
+
+.alert-tip {
+    border-color: var(--tip);
+}
+
+.alert-tip .alert-title {
+    color: var(--tip);
+}
+
+.alert-important {
+    border-color: var(--important);
+}
+
+.alert-important .alert-title {
+    color: var(--important);
+}
+
+.alert-warning {
+    border-color: var(--warning);
+}
+
+.alert-warning .alert-title {
+    color: var(--warning);
+}
+
+.alert-caution {
+    border-color: var(--caution);
+}
+
+.alert-caution .alert-title {
+    color: var(--caution);
+}
+
+.lesson-turn {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 1rem;
+    max-width: 44rem;
+    margin-top: 3rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--line);
+}
+
+.lesson-turn .next {
+    margin-left: auto;
+}
+
+.lesson-turn span {
+    color: var(--soft);
+}
+
+/* Live blocks, once the workbench's script has brought them to life.
+   Without the script none of these classes is on the page. */
+
+:root {
+    --heat: 47, 111, 219;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --heat: 91, 143, 240;
+    }
+}
+
+.turbo-live {
+    margin-bottom: 0.8rem;
+}
+
+.turbo-fallback + .turbo-live {
+    margin-top: 0.8rem;
+}
+
+/* A block that runs shows the lesson's words in its boxes, where the
+   reader may change them; one that is off keeps them as written. */
+.turbo-block[data-turbo-live="on"] .turbo-fallback {
+    display: none;
+}
+
+.turbo-lines {
+    display: block;
+    margin-bottom: 0.6rem;
+    font-size: 0.9rem;
+    color: var(--soft);
+}
+
+.turbo-lines textarea {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    margin-top: 0.3rem;
+    padding: 0.5rem 0.6rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--page);
+    color: var(--ink);
+    font: inherit;
+    font-size: 1rem;
+    resize: vertical;
+}
+
+.turbo-lines .turbo-reset {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--link);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.turbo-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.75rem;
+    align-items: center;
+}
+
+.turbo-controls button,
+.turbo-controls select {
+    font: inherit;
+    padding: 0.3rem 0.9rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--ink);
+}
+
+/* A long model name shortens inside its box at a phone's width. */
+.turbo-pick {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    max-width: 100%;
+    font-size: 0.9rem;
+    color: var(--soft);
+}
+
+.turbo-pick select {
+    flex: 1 1 auto;
+    min-width: 0;
+    text-overflow: ellipsis;
+}
+
+.turbo-controls .turbo-run {
+    border-color: var(--link);
+    background: var(--link);
+    color: var(--page);
+    font-weight: 600;
+}
+
+.turbo-controls button:disabled {
+    opacity: 0.5;
+}
+
+.turbo-status,
+.turbo-note,
+.turbo-off {
+    font-size: 0.9rem;
+    color: var(--soft);
+}
+
+.turbo-off,
+.turbo-note {
+    margin: 0.5rem 0 0;
+}
+
+.turbo-error,
+.lesson-need.unmet .need-why {
+    color: var(--caution);
+}
+
+.turbo-answer:not(:empty) {
+    margin-top: 0.8rem;
+}
+
+/* A wide figure scrolls inside its own box, never the page. */
+.turbo-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+    margin-top: 0.5rem;
+}
+
+.turbo-matrix,
+.turbo-fields {
+    border-collapse: collapse;
+    font-size: 0.9rem;
+}
+
+.turbo-matrix th,
+.turbo-matrix td,
+.turbo-fields th,
+.turbo-fields td {
+    padding: 0.3rem 0.55rem;
+    border: 1px solid var(--line);
+    text-align: left;
+}
+
+.turbo-matrix th[scope="row"] {
+    max-width: 16rem;
+    overflow: hidden;
+    font-weight: 400;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.turbo-matrix td.cell {
+    min-width: 3.4em;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.turbo-matrix td.best {
+    outline: 2px solid var(--link);
+    outline-offset: -2px;
+    font-weight: 600;
+}
+
+.turbo-call,
+.turbo-example {
+    margin-top: 0.8rem;
+    font-size: 0.9rem;
+}
+
+.turbo-rust-title {
+    margin: 1rem 0 0.4rem;
+    font-weight: 600;
+}
+
+.turbo-rust code,
+.turbo-example code {
+    overflow-wrap: anywhere;
+}
+
+.turbo-clock {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0.6rem 0;
+    font-size: 0.9rem;
+}
+
+.turbo-clock input[type="range"] {
+    flex: 1 1 8rem;
+    min-width: 0;
+}
+
+.turbo-open {
+    margin: 0.8rem 0 0;
+    font-size: 0.9rem;
+}
+
+.turbo-call summary,
+.turbo-example summary,
+.lesson-hardware summary {
+    cursor: pointer;
+    color: var(--link);
+}
+
+.lesson-server {
+    margin: 0.5rem 0 1rem;
+    font-size: 0.9rem;
+    color: var(--soft);
+}
+
+.lesson-server p {
+    margin: 0;
+}
+
+.lesson-need.unmet {
+    border-color: var(--caution);
+}
+
+.lesson-missing {
+    margin: 0.5rem 0 0;
+    padding-left: 1.2rem;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+}
+
+.turbo-off,
+.turbo-status,
+.lesson-down {
+    overflow-wrap: anywhere;
+}
+
+.lesson-down {
+    color: var(--caution);
+}
+
+.turbo-live :focus-visible,
+.lesson-server :focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 2px;
+}

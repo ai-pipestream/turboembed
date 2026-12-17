@@ -23,7 +23,7 @@ use crate::lang_model::{is_despues, with_lowercase};
 use crate::model::{FilterKind, QueryFilter, TemporalFilter};
 use crate::one_pass_filters::source_word_spans;
 
-use super::written_amounts::{Amount, amount_before};
+use super::written_amounts::{Amount, amount_before, halved_amount, unit_before_half};
 
 /// How many words one part of a length can take after its amount: `1.5
 /// business days`, `1,5 días hábiles`.
@@ -205,17 +205,21 @@ fn phrase_before(src: &str, toks: &[Span], filter: &QueryFilter) -> Option<u32> 
         return None;
     }
     let ago_before = relation < at && is(relation, |w| w == "ago");
-    if ago_before || !is(relation, is_relation) || !is(relation.checked_sub(1)?, is_unit) {
+    if ago_before || !is(relation, is_relation) {
+        return None;
+    }
+    let last = relation.checked_sub(1)?;
+    let unit = unit_before_half(src, toks, last).unwrap_or(last);
+    if !is(unit, is_unit) {
         return None;
     }
     // Clock units move the reference instant, but read separately from
     // a day in phrases like `2.5 hours after today`.
     let clock = is(relation, |w| w == "ago")
         || matches!(&filter.kind, FilterKind::Temporal(t) if t.value_text == "PRESENT_REF");
-    let length = fractional_length_before(src, toks, relation, clock)?;
-    let first = comparison_before(src, toks, length.first, relation).or_else(|| {
-        ((clock || is(relation - 1, is_day_unit)) && is(relation, has_bare_rule)).then_some(length.start)
-    })?;
+    let length = fractional_length_before(src, toks, unit, unit != last, clock)?;
+    let first = comparison_before(src, toks, length.first, relation)
+        .or_else(|| ((clock || is(unit, is_day_unit)) && is(relation, has_bare_rule)).then_some(length.start))?;
     let line_break = |c: char| turbo_unicode::whitespace::is_line_break(c as u32);
     (!src[first as usize..start as usize].contains(line_break)).then_some(first)
 }
@@ -237,7 +241,13 @@ fn comparison_before(src: &str, toks: &[Span], length: usize, relation: usize) -
 /// Walk back through parts joined by `and`, `y` or `en` (`1 month and
 /// 1.5 days`). A length without a joining word is a separate mention
 /// (`2 days 1.5 months after today`).
-fn fractional_length_before(src: &str, toks: &[Span], relation: usize, clock: bool) -> Option<Amount> {
+fn fractional_length_before(
+    src: &str,
+    toks: &[Span],
+    mut unit: usize,
+    mut halved: bool,
+    clock: bool,
+) -> Option<Amount> {
     let word = |k: usize| &src[toks[k].range()];
     // Ignore a joining word separated from either part by a sentence
     // or line break. The nearest amount still belongs to the move.
@@ -254,22 +264,25 @@ fn fractional_length_before(src: &str, toks: &[Span], relation: usize, clock: bo
             .chars()
             .all(|c| crate::one_pass_filters::same_line_gap_char(c) || turbo_unicode::props::dash(c))
     };
-    let mut unit = relation.checked_sub(1)?;
     let mut fraction = false;
     loop {
         // Back over the unit and the words inside the part to its amount:
         // `1.5 business days`, `1,5 días hábiles`.
         let mut part = unit;
-        let amount = loop {
-            if unit - part >= MAX_PART_WORDS || !is(part, is_part_word) {
-                return None;
-            }
-            if let Some(amount) = amount_before(src, toks, part) {
-                break amount;
-            }
-            part = part.checked_sub(1)?;
-            if !inline_after(part) {
-                return None;
+        let amount = if halved {
+            halved_amount(src, toks, unit)
+        } else {
+            loop {
+                if unit - part >= MAX_PART_WORDS || !is(part, is_part_word) {
+                    return None;
+                }
+                if let Some(amount) = amount_before(src, toks, part) {
+                    break amount;
+                }
+                part = part.checked_sub(1)?;
+                if !inline_after(part) {
+                    return None;
+                }
             }
         };
         fraction |= amount.fraction && (clock || is(unit, is_day_unit));
@@ -278,19 +291,37 @@ fn fractional_length_before(src: &str, toks: &[Span], relation: usize, clock: bo
             return fraction.then_some(amount);
         }
         unit = first - 2;
+        halved = false;
     }
+}
+
+/// Whether the filter is only the unit of a length with a written
+/// fraction before or a half after it: `weekend` in `half a weekend after
+/// today` or `a weekend and a half ago`, which a profile with no rule for
+/// the length reads as this weekend. A unit with an amount is a length,
+/// not a date.
+fn is_unit_of_fraction(src: &str, toks: &[Span], filter: &QueryFilter) -> bool {
+    let at = toks.partition_point(|t| t.start < filter.span.start);
+    if toks.get(at) != Some(&filter.span) || !with_lowercase(&filter.surface, is_day_unit) {
+        return false;
+    }
+    amount_before(src, toks, at).is_some_and(|amount| amount.fraction)
+        || (at + 2..(at + 4).min(toks.len())).any(|last| unit_before_half(src, toks, last) == Some(at))
 }
 
 /// Drops the temporal filters of a phrase that moves a day by a length
 /// the grammar refuses: the day's own filter, and any filter the length
-/// or the comparison read alone. Returns the refused spans so the caller
+/// or the comparison read alone. A unit of a fractional length read alone
+/// as a date is dropped too. Returns the refused spans so the caller
 /// can drop other filters that read the same phrase back.
 pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>) -> Vec<Span> {
     let src = doc.source();
-    if !filters.iter().any(|f| may_follow_relation(src, f)) {
+    let lone_unit = |f: &QueryFilter| with_lowercase(&f.surface, is_day_unit);
+    if !filters.iter().any(|f| may_follow_relation(src, f) || lone_unit(f)) {
         return Vec::new();
     }
     let toks = source_word_spans(doc);
+    filters.retain(|f| !is_unit_of_fraction(src, &toks, f));
     let refused: Vec<Span> = filters
         .iter()
         .filter(|f| may_follow_relation(src, f))

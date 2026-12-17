@@ -72,6 +72,10 @@ pub enum Resolution {
 pub struct Alternative {
     pub timex: Timex,
     pub value: Resolution,
+    /// The range's end already closes its end period, as a decade that
+    /// holds the start does (`from 1995 to the 90s` ends in 2000), so a
+    /// reader that takes the end period in whole does not move it again.
+    pub whole_end: bool,
 }
 
 /// Every reading of a mention.
@@ -104,6 +108,8 @@ struct Moment {
     future: bool,
     /// From the first reading of the clock time.
     first: bool,
+    /// The range's end already closes its end period.
+    whole_end: bool,
 }
 
 impl Moment {
@@ -113,7 +119,7 @@ impl Moment {
             Some(Span::Point(s)) => Resolution::Point(s),
             Some(Span::Range(start, end)) => Resolution::Range { start, end },
         };
-        Alternative { timex: self.timex, value }
+        Alternative { timex: self.timex, value, whole_end: self.whole_end }
     }
 }
 
@@ -185,7 +191,8 @@ pub fn resolve(value: &TimeValue, now: DateTime) -> Option<Resolved> {
             if millis < 0 {
                 return None;
             }
-            let alternative = Alternative { timex: Timex::Duration(length), value: Resolution::Duration { millis } };
+            let value = Resolution::Duration { millis };
+            let alternative = Alternative { timex: Timex::Duration(length), value, whole_end: false };
             let grain = unit_grain(length.finest()?);
             Some(Resolved { kind: TimeKind::Duration, grain, modifier, alternatives: vec![alternative], preferred: 0 })
         }
@@ -194,7 +201,7 @@ pub fn resolve(value: &TimeValue, now: DateTime) -> Option<Resolved> {
                 Recurrence::Every(d) => (Timex::Duration(d), unit_grain(d.finest()?)),
                 Recurrence::At(p) => (Timex::Point(pattern(&p)?), points::grain(&p)?),
             };
-            let alternative = Alternative { timex, value: Resolution::NotResolved };
+            let alternative = Alternative { timex, value: Resolution::NotResolved, whole_end: false };
             Some(Resolved {
                 kind: TimeKind::Set,
                 grain,
@@ -218,6 +225,7 @@ fn date_depends(d: DateSpec) -> bool {
         | DateSpec::Decade { year }
         | DateSpec::Holiday { year, .. }
         | DateSpec::HolidayWeekend { year, .. }
+        | DateSpec::HolidayDays { year, .. }
         | DateSpec::YearSlice { year, .. }
         | DateSpec::OtherYear { year, .. } => !matches!(year, YearRef::Abs(_)),
         DateSpec::MonthWeek { year, month, .. } | DateSpec::NthWeekday { year, month, .. } => {

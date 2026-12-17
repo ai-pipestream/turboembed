@@ -181,19 +181,22 @@ pub(in crate::lang) fn b_until(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::Until)
 }
 
-/// The query builder for `until`, `till`, `hasta` and `tot`: a whole period
-/// named from the reference (`until next week`, `hasta mañana`) is taken in
-/// up to its end, as a range ending there is. Any other point stays a bound
-/// at its start (`until july 20`, `until the start of next week`), as the
-/// document grammar reads every one of them.
+/// The query builder for `until`, `till`, `hasta` and `tot`: a whole
+/// period is taken in up to its end, as a range ending
+/// there is (`until july 20`, `hasta julio`, `tot morgen`, `until 2 days
+/// from now`). A clock, a move with a clock part or an edge (`until 3 hours
+/// from now`, `until the start of next week`) stays a bound at its start.
 pub(in crate::lang) fn b_until_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let TimeValue::Point { point, modifier, clip } = tval(c, v.last()?)? else { return None };
-    let period = matches!(point.date, DateSpec::Rel { .. } | DateSpec::Fortnight { .. })
-        && point.time == TimeOfDay::None
-        && point.shift.is_zero()
-        && modifier.portion == Portion::Whole
-        && !clip;
-    relate(c, v.last()?, if period { Relation::Until } else { Relation::Before })
+    let value = v.last()?;
+    relate(c, value, bounds::DateCue::Until.relation(c, value)?)
+}
+
+/// The query builder for `by`: a day, named, relative or moved (`by friday`,
+/// `by tomorrow`, `by 2 days from now`), is taken in up to its end; a longer
+/// period (`by next week`, `by july`) or a clock stays a deadline before it.
+pub(in crate::lang) fn b_by_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let value = v.last()?;
+    relate(c, value, bounds::DateCue::By.relation(c, value)?)
 }
 
 fn is_possessive_mark(c: char) -> bool {

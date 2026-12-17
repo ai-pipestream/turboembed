@@ -72,7 +72,7 @@ fn listed(rt: &Runtime) -> Result<Vec<Listed>, Failure> {
 }
 
 /// The backends linked into this build, in device order.
-fn linked() -> Vec<String> {
+pub(crate) fn linked() -> Vec<String> {
     crate::api::version().split_whitespace().skip(1).map(str::to_owned).collect()
 }
 
