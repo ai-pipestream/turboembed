@@ -91,24 +91,6 @@ pub(in crate::lang) fn b_within_unit_dur(v: &[Value], c: &Ctx<'_>) -> Option<Val
     emit(c, TimeValue::range(Range::Within { length: d }))
 }
 
-/// `2 weeks starting May 20th`, `for 3 days from today`.
-pub(in crate::lang) fn b_for(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    for_range(v, c, false)
-}
-
-pub(super) fn b_for_clock(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    for_range(v, c, true)
-}
-
-fn for_range(v: &[Value], c: &Ctx<'_>, clock_only: bool) -> Option<Value> {
-    let length = duration_of(c, &v[0])?;
-    let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
-    if !modifier.is_none() || !point.shift.is_zero() || (clock_only && !matches!(point.time, TimeOfDay::Clock(_))) {
-        return None;
-    }
-    emit(c, TimeValue::range(Range::For { start: point, length }))
-}
-
 // Modifiers.
 
 fn relate(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value> {

@@ -23,9 +23,11 @@ A reviewer with a commit on the head cannot PASS it: a `ROLE: IMPLEMENTER (x)`
 line in the pull request or a comment, a branch named `x/...`, a commit author
 of that name, or a signed comment that says it pushed one of the pull
 request's commits. A clean merge of main and a commit that changes test files
-only are no commit of one's own. The exception is krick: its PASS counts as
-one of the two, and the other must then come from a reviewer with no commit on
-the head.
+only are no commit of one's own, so an IMPLEMENTER comment that names only
+such commits marks none. The exceptions are krick, and kimi, muse and
+antigravity on a pull request they did not write (their branch or the pull
+request's own IMPLEMENTER line): such a PASS counts as one of the two, and the
+other must then come from a reviewer with no commit on the head.
 
 Verdict formats, in an issue comment or a submitted review:
   ROLE: REVIEWER (name), then Head: <sha> or COMMIT: <sha>, then VERDICT: PASS
@@ -112,6 +114,9 @@ KRICK_NAMES = frozenset({"fable", "krick", "krick-1", "krick fable", "krick-1 fa
 CODEX_LANES = frozenset({"astra", "iris", "sage"})
 # Its PASS counts on a head carrying its own commits, as one of the two.
 OWN_COMMIT_PASS = frozenset({"krick"})
+# Told to fix what they find: a PASS counts on a head carrying their own fix,
+# as one of the two, on a pull request they did not write.
+EDITOR_PASS = frozenset({"antigravity", "kimi", "muse"})
 
 
 class GitError(RuntimeError):
@@ -386,6 +391,16 @@ def claimed_commits(body: str, commit_shas: list[str]) -> list[str]:
     return found
 
 
+def named_commits(body: str, commit_shas: list[str]) -> list[str]:
+    """The pull request's commits that a comment names, by seven or more
+    leading hex digits, outside quotes and code blocks."""
+    found = []
+    for line in non_quoted_lines(body):
+        for m in ANY_SHA_RE.finditer(line):
+            found.extend(s for s in commit_shas if s.startswith(m.group(1).lower()) and s not in found)
+    return found
+
+
 def merge_queue_head_sha(n: int) -> str | None:
     owner, name = REPO.split("/", 1)
     data = graphql(MERGE_QUEUE_HEAD_QUERY, {"owner": owner, "name": name, "number": n})
@@ -433,6 +448,9 @@ def analyze(n: int, head: str | None = None, git: Git | None = None) -> dict:
     def no_code(sha: str) -> bool:
         return bool(git.path) and git.leaves_code_alone(sha, main_now())
 
+    # Who wrote the pull request (its branch, its own IMPLEMENTER line), and
+    # everyone with a commit on the head, writers included.
+    writers: set[str] = set()
     authors: set[str] = set()
     for c in commits:
         ca = (c.get("commit") or {}).get("author") or {}
@@ -441,9 +459,19 @@ def analyze(n: int, head: str | None = None, git: Git | None = None) -> dict:
                 authors.add(reviewer_key(who))
     branch = (pr.get("head") or {}).get("ref") or ""
     if "/" in branch:
-        authors.add(reviewer_key(branch.split("/", 1)[0]))
-    for body in [pr.get("body") or ""] + [e["body"] for e in events]:
-        for line in non_quoted_lines(body):
+        writers.add(reviewer_key(branch.split("/", 1)[0]))
+    for line in non_quoted_lines(pr.get("body") or ""):
+        im = IMPL_RE.match(line)
+        if im:
+            writers.add(reviewer_key(im.group(1)))
+    authors |= writers
+    for e in events:
+        # A note that names only commits that leave code alone (clean merges
+        # of main, tests-only commits) is no commit of one's own.
+        named = named_commits(e["body"], commit_shas)
+        if named and all(no_code(s) for s in named):
+            continue
+        for line in non_quoted_lines(e["body"]):
             im = IMPL_RE.match(line)
             if im:
                 authors.add(reviewer_key(im.group(1)))
@@ -497,12 +525,13 @@ def analyze(n: int, head: str | None = None, git: Git | None = None) -> dict:
             unknown.append(raw)
         elif key not in authors:
             passes.append(raw)
-        elif key in OWN_COMMIT_PASS:
+        elif key in OWN_COMMIT_PASS or (key in EDITOR_PASS and key not in writers):
             own_passes.append(raw)
         else:
             self_passes.append(raw)
-    # A reviewer in OWN_COMMIT_PASS adds one PASS beside one from a reviewer
-    # with no commit on the head.
+    # A reviewer in OWN_COMMIT_PASS, or in EDITOR_PASS on a pull request it did
+    # not write, adds one PASS beside one from a reviewer with no commit on
+    # the head.
     counted = passes + (own_passes[:1] if passes else [])
 
     base = (pr.get("base") or {}).get("ref")
