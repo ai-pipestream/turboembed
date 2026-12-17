@@ -244,7 +244,7 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
   if (to) {
     const link = el("a", { href: `${home}#${to.tab}`, title: `Opens the workbench's ${to.label} tab with what this block holds, in place of what the tab held.`, text: `Open in the ${to.label} tab` });
     const warning = el("span", { role: "alert" });
-    link.addEventListener("click", (event) => {
+    const handover = (event: MouseEvent): void => {
       warning.textContent = "";
       for (const [id, value] of Object.entries(recipe.tab?.(settings(), context(never)).fields ?? {})) {
         remember(id, value);
@@ -257,6 +257,11 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
           return;
         }
       }
+    };
+    link.addEventListener("click", handover);
+    // A middle click opens the tab beside the lesson and fires no click.
+    link.addEventListener("auxclick", (event) => {
+      if (event.button === 1) handover(event);
     });
     onward = el("p", { class: "turbo-open" }, link, warning);
   }

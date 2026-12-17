@@ -12400,7 +12400,7 @@ function unmet(need, served2, forwarded, down2 = NO_ANSWER) {
     const sent = (path3) => answered ? path3 === answered : is(path3);
     if (forwarded && !forwarded.some(sent)) {
       const path3 = (answered ?? whole).replace(/^\//, "");
-      return `The workbench does not forward ${whole}, a call that changes the server. Start the server with --admin and --workbench-allow ${path3} (--allow on turbo-kserve-demo).`;
+      return `The workbench does not forward ${whole}, a call that changes the server. Start the server with --workbench-allow ${path3} (--allow on turbo-kserve-demo).`;
     }
     return "";
   }
@@ -12768,7 +12768,7 @@ function mount(block, recipe2, page2) {
   if (to2) {
     const link2 = el("a", { href: `${home}#${to2.tab}`, title: `Opens the workbench's ${to2.label} tab with what this block holds, in place of what the tab held.`, text: `Open in the ${to2.label} tab` });
     const warning = el("span", { role: "alert" });
-    link2.addEventListener("click", (event2) => {
+    const handover = (event2) => {
       warning.textContent = "";
       for (const [id, value] of Object.entries(recipe2.tab?.(settings(), context(never)).fields ?? {})) {
         remember(id, value);
@@ -12779,6 +12779,10 @@ function mount(block, recipe2, page2) {
           return;
         }
       }
+    };
+    link2.addEventListener("click", handover);
+    link2.addEventListener("auxclick", (event2) => {
+      if (event2.button === 1) handover(event2);
     });
     onward = el("p", { class: "turbo-open" }, link2, warning);
   }

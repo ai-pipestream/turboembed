@@ -39,6 +39,9 @@ test("Pause, Step, Back and the scrubber leave the figure stopped where the read
   assert.equal(press(playing, { seek: 99 }).frame, 3);
   assert.equal(press(playing, { seek: -1 }).frame, 0);
   assert.equal(press(playing, { seek: 1.6 }).frame, 2);
+  // A seek that is no number leaves the frame where it was.
+  assert.equal(press(playing, { seek: Number.NaN }).frame, playing.frame);
+  assert.equal(press(playing, { seek: Number.POSITIVE_INFINITY }).frame, playing.frame);
 });
 
 test("the clock reads as a frame of how many", () => {

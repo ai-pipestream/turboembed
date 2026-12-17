@@ -93,6 +93,9 @@ test("a write needs the server to answer the method and the bridge to forward it
   const forwarded = [`/${write.name}`];
   assert.equal(unmet(write, served, forwarded), "");
   assert.match(unmet(write, served, []), /does not forward turbo\.vocabulary\.v1\.VocabularyService\/TrainVoronoiCentroids.*--workbench-allow/);
+  // The bridge's allowlist is what is missing. Whether a call also needs
+  // --admin is the server's to say, in its own refusal.
+  assert.ok(!unmet(write, served, []).includes("--admin"));
   // A bridge that did not say is not a refusal: the call itself answers.
   assert.equal(unmet(write, served, null), "");
   const absent = { kind: "write", name: "turbo.training.v1.TrainingService/StartTraining" };

@@ -30,7 +30,7 @@ export function rest(frames: number, reduced: boolean): Clock {
  */
 export function press(c: Clock, p: Press): Clock {
   const last = c.frames - 1;
-  const at = (frame: number): number => Math.min(last, Math.max(0, Math.round(frame)));
+  const at = (frame: number): number => (Number.isFinite(frame) ? Math.min(last, Math.max(0, Math.round(frame))) : c.frame);
   if (p === "play") return { ...c, frame: c.frame >= last ? 0 : c.frame, playing: last > 0 };
   if (p === "pause") return { ...c, playing: false };
   if (p === "step") return { ...c, frame: at(c.frame + 1), playing: false };

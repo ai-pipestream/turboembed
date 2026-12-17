@@ -105,6 +105,13 @@ impl Workbench {
     }
 }
 
+/// The address a person opens the page at, as the server prints it: the
+/// workbench's own, or the loopback address of its family when it listens
+/// on every address, since a browser cannot open `0.0.0.0` or `[::]`.
+pub fn open_at(listening: SocketAddr) -> SocketAddr {
+    dial(listening)
+}
+
 /// The address to call the gRPC listener at: its own, or the loopback
 /// address of its family when it listens on every address.
 fn dial(grpc: SocketAddr) -> SocketAddr {
@@ -144,6 +151,15 @@ mod tests {
         assert_eq!(at("[::]:8081"), "[::1]:8081");
         assert_eq!(at("192.0.2.7:8081"), "192.0.2.7:8081");
         assert_eq!(at("127.0.0.1:9"), "127.0.0.1:9");
+    }
+
+    #[test]
+    fn the_page_is_opened_on_loopback_when_the_workbench_listens_on_every_address() {
+        let at = |a: &str| open_at(a.parse().unwrap()).to_string();
+        assert_eq!(at("0.0.0.0:8080"), "127.0.0.1:8080");
+        assert_eq!(at("[::]:8080"), "[::1]:8080");
+        assert_eq!(at("192.0.2.7:8080"), "192.0.2.7:8080");
+        assert_eq!(at("127.0.0.1:8080"), "127.0.0.1:8080");
     }
 
     #[test]
