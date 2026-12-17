@@ -58,8 +58,8 @@ fn a_length_starting_now_reports_the_grain_of_its_finest_unit() {
 
 /// A comparison head binds a length starting `now` as it binds any span
 /// (`less than` is the span, `more than` is on or after its end), a sign
-/// stays on the length, and a sub-second length builds no span from
-/// `now`.
+/// stays on the length, a working-day length splits from `starting now`,
+/// and a sub-second length builds no span from `now`.
 #[test]
 fn compared_lengths_from_now_take_the_head_and_sub_second_lengths_build_no_span() {
     let english = TimeAnnotator::english();
@@ -78,6 +78,14 @@ fn compared_lengths_from_now_take_the_head_and_sub_second_lengths_build_no_span(
     let rows = english.find(text, ViewId::SOURCE, now);
     let got: Vec<_> = rows.spans.iter().map(|(i, s)| (rows.get(i).kind, &text[s.range()])).collect();
     assert_eq!(got, [(TimeKind::Duration, "2 hours"), (TimeKind::DateTimeRange, "starting now")], "{text}: {got:?}");
+    let text = "3 business days starting now";
+    let rows = english.find(text, ViewId::SOURCE, now);
+    let got: Vec<_> = rows.spans.iter().map(|(i, s)| (rows.get(i).kind, &text[s.range()])).collect();
+    assert_eq!(
+        got,
+        [(TimeKind::Duration, "3 business days"), (TimeKind::DateTimeRange, "starting now")],
+        "{text}: {got:?}",
+    );
     for text in ["0.5 seconds starting now", "for 0.5 seconds from now", "1.5 seconds starting now"] {
         let rows = english.find(text, ViewId::SOURCE, now);
         let got: Vec<_> = rows.spans.iter().map(|(i, s)| (rows.get(i).kind, &text[s.range()])).collect();

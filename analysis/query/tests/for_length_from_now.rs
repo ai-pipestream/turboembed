@@ -137,6 +137,21 @@ fn a_comparison_head_before_a_length_starting_now_binds_the_span() {
     }
 }
 
+/// A working-day length has no reading from the instant `now`, so the
+/// query splits: the length on its own plus `starting now` as a lower
+/// bound.
+#[test]
+fn a_working_day_length_starting_now_splits_from_starting_now() {
+    use QueryComparisonOp::{Eq, Gte};
+    let now = local("2026-07-14T00:00");
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        let want =
+            vec![("3 business days".to_owned(), Eq, None, None), ("starting now".to_owned(), Gte, Some(now), None)];
+        assert_eq!(rows(&analyzer, "3 business days starting now"), (want, String::new()), "{language}");
+    }
+}
+
 /// A sub-second length has no span from `now`.
 #[test]
 fn a_sub_second_length_starting_now_builds_no_range() {
