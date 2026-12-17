@@ -70,6 +70,7 @@ impl AnalysisService for Analysis {
     type AnalyzeDocumentProgressiveStream = progressive::ProgressiveStream;
 
     async fn capabilities(&self, _: Request<CapabilitiesRequest>) -> Reply<CapabilitiesResponse> {
+        crate::capabilities::first_read(&self.state).await;
         crate::capabilities::listing(&self.state).map(Response::new).map_err(plain)
     }
 

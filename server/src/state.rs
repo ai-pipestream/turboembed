@@ -505,11 +505,7 @@ impl State {
 
     /// The server's runtime, created on first use.
     pub(crate) fn runtime(&self) -> crate::api::Result<&Runtime> {
-        if let Some(rt) = self.runtime.get() {
-            return Ok(rt);
-        }
-        let rt = Runtime::create()?;
-        Ok(self.runtime.get_or_init(|| rt))
+        Runtime::once(&self.runtime)
     }
 }
 

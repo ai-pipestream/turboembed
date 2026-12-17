@@ -893,6 +893,16 @@ In what a release holds:
   the encoder tuned with LoRA rank 16 (test LAS 0.9134, #4457), and
   `turbo-en-ewt-syntax-modernbert-base-1`, UPOS, XPOS, features, lemma
   and dependency heads over the frozen encoder (#4461).
+- `Capabilities` lists what the machine holds:
+  `CapabilitiesResponse.devices` (field 8, `DetectedDevice`) is every
+  device the runtime found, loaded on or not, with its backend, ordinal,
+  kind, name, benchmark label, vendor and memory, and
+  `CapabilitiesResponse.backends` (field 9, `BackendStatus`) says for
+  each backend whether it is linked into this binary, how many devices
+  it lists, and what its probes failed with, whether or not it lists a
+  device. The first `Capabilities` call now creates the runtime when
+  no load has, so a server with no model answers the list. Both builds
+  (docs/grpc-analysis.md, Devices found) (#4473).
 - `AnalyzeDocumentProgressive` step `turbo-tagger:xpos` (requirement
   `head.xpos`) runs a bundle's second tag head, the one on layer
   `turboembed:xpos` that holds a language's own tag set (the Penn tags

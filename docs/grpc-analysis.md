@@ -11,7 +11,7 @@ own file; generate a client from it in any language with gRPC.
 
 | RPC | Answer |
 |---|---|
-| `Capabilities` | One entry per loaded bundle, and the result-message limits. |
+| `Capabilities` | One entry per loaded bundle, the result-message limits, and the devices found on the machine. |
 | `LoadBundle` | Serves a bundle under a name; answers with its new entry. |
 | `UnloadBundle` | Stops serving a name. |
 | `ReloadConfig` | Reads the `--config` file again and serves what it lists; answers the models it added, replaced, removed and kept, and the configured profiles served. |
@@ -983,8 +983,9 @@ a tuning cache the library gave up on. At most 64 are kept, and
 server also prints every runtime message of info level and above on
 stderr as `turbo-kserve: runtime: <level>: <message>`, among them one
 line for each linked backend that answered a device count, with the
-number it lists. The first load creates the runtime, so both fields are
-empty before it. `Capabilities` is not an admin call, and a message can
+number it lists. The runtime is created by the first load or the first
+`Capabilities` call, whichever comes first, so the answer carries what
+its probes logged. `Capabilities` is not an admin call, and a message can
 name a file on the server (a kernel or tuning cache path), so any caller
 that may list capabilities reads those paths.
 
@@ -1000,6 +1001,49 @@ every method of this page; the light build
 `ProjectChunks`, `ReloadConfig` and `UnloadBundle` of this service beside
 the KServe v2, health, catalog and reflection methods, and a client reads
 the list to tell which build it reached.
+
+### Devices found
+
+`CapabilitiesResponse.devices` (field 8) lists every device the runtime
+found on the machine, whether or not a bundle is loaded on it, so a
+client can offer a device before it loads anything there. The CPU is
+always listed, last.
+
+| Field | What it holds |
+|---|---|
+| `backend`, `ordinal` | The device's name: with these two, the `DeviceName` that `LoadBundle` takes, and the `cuda:0` of `--model device=` (docs/grpc.md, Device names and indices). |
+| `kind` | `DEVICE_KIND_CPU`, `_GPU`, `_IGPU` or `_NPU`. |
+| `device_name` | What the driver calls it. |
+| `arch` | The label benchmarks are filed under, such as `rtx4080`, `b70` or `m2`; for a CPU its instruction set. |
+| `vendor` | Who makes it; empty if unknown. |
+| `memory_total` | Its memory in bytes, host memory for a CPU or a device that shares it; 0 if unknown. |
+
+A device whose description could not be read is still listed by
+`backend` and `ordinal`, with `DEVICE_KIND_UNSPECIFIED` and empty
+texts; `runtime_warnings` says why. A device of a backend this version
+of the API has no value for (a newer runtime library) is listed with
+`DEVICE_BACKEND_UNSPECIFIED`, and that backend has no `backends` entry.
+
+`CapabilitiesResponse.backends` (field 9) has one `BackendStatus` for
+every backend the runtime knows (`cpu`, `cuda`, `levelzero`, `metal`,
+`hailo`, `npu`): the ones linked into this binary first, in device
+order, then the others. It answers the question the device list cannot:
+why a device is missing.
+
+| `linked` | `devices` | `probe_failure` | What it means |
+|---|---|---|---|
+| false | 0 | empty | This build does not include the backend. Another build of the same version can use such a device. |
+| true | 0 | empty | The backend is in the build and the machine has no such device. |
+| true | 0 | a reason | The backend is in the build and its probe failed: no driver, a driver older than the runtime, a device that is busy. |
+| true | 1 or more | empty | That many of its devices are in `devices`. |
+| true | 1 or more | a reason | That many are in `devices`, and at least one more failed its probe: the reason names it. |
+
+The listing is read once, on the first `Capabilities` call or the first
+load, and kept (calls that arrive together wait for that one read): a device plugged in later is not seen until the server
+restarts. A device being listed says the runtime can open it, not that
+a given bundle runs there: a bundle loads on the backends its artifacts
+name (docs/bundle.md), and `LoadBundle` refuses the others. Both builds
+answer these two fields.
 
 ### Load GLiNER packages
 
