@@ -37,12 +37,7 @@ fn for_range(v: &[Value], c: &Ctx<'_>, clock_only: bool) -> Option<Value> {
         return None;
     }
     let start = length_start(point, &length)?;
-    // A comparison before a clock length compares the length (`less than
-    // 3 hours starting tomorrow`, `< 3 hours starting tomorrow`): no span
-    // from the day's 00:00 is built, so the length keeps its comparison.
-    // The tail of a longer length builds none either, so `at most 2 hours
-    // and 30 minutes starting tomorrow` is not cut into two.
-    if start != point && (compared(c) || continues_a_length(c)) {
+    if compares_the_length(c, point, &length) {
         return None;
     }
     // A head declines a length from a day that a part of the day goes on
@@ -53,6 +48,16 @@ fn for_range(v: &[Value], c: &Ctx<'_>, clock_only: bool) -> Option<Value> {
         return None;
     }
     emit(c, TimeValue::range(Range::For { start, length }))
+}
+
+/// Whether the clock length `length` from the whole day or period `point`
+/// is compared, so that no span from its 00:00 is built. A comparison
+/// before it compares the length (`less than 3 hours starting tomorrow`,
+/// `< 3 hours starting tomorrow`), and the tail of a longer length builds
+/// none either, so `at most 2 hours and 30 minutes starting tomorrow` is
+/// not cut into two.
+pub(super) fn compares_the_length(c: &Ctx<'_>, point: Point, length: &Duration) -> bool {
+    length_start(point, length) != Some(point) && (compared(c) || continues_a_length(c))
 }
 
 /// Whether a comparison stands before the length. `a few` and `a couple of`
@@ -130,16 +135,19 @@ fn follows_amount(c: &Ctx<'_>, i: usize) -> bool {
         || (word == "the" && unit.starts_with("hour"))
 }
 
-/// Where a length from `point` starts. A length in hours, minutes or
-/// seconds from a whole day runs from that day's 00:00. Any length from
-/// a part of a day runs from the start of that part (`tomorrow morning`
-/// at 08:00, `tonight` at 20:00); a part of anything but a day is
-/// refused. A part with no date has no day to count from, so only a
-/// length that ends within 24 hours starts there (`2 hours starting in
-/// the morning`, not `2 days starting in the morning`). The start is
-/// shown to the finest unit of the length, so a length in minutes or
-/// seconds reports that grain, as the moved point of `more than` does
-/// from its shift. Any other start is the point itself.
+/// Where a length from `point` starts. A start with no time of day begins
+/// at its first instant: a week, month, quarter, year or any other period
+/// on its first day, and a length in hours, minutes or seconds at that
+/// day's 00:00. A season or a fiscal year has no dates to start on, so it
+/// is refused and its words read on their own. Any length from a part of
+/// a day runs from the start of that part (`tomorrow morning` at 08:00,
+/// `tonight` at 20:00); a part of anything but a day is refused. A part
+/// with no date has no day to count from, so only a length that ends
+/// within 24 hours starts there (`2 hours starting in the morning`, not
+/// `2 days starting in the morning`). The start is shown to the finest
+/// unit of the length, so a length in minutes or seconds reports that
+/// grain, as the moved point of `more than` does from its shift. A start
+/// at a clock time is the point itself.
 pub(super) fn length_start(point: Point, length: &Duration) -> Option<Point> {
     let within_a_day = (1..86_400_000).contains(&length.millis());
     let hour = match point.time {
@@ -147,7 +155,12 @@ pub(super) fn length_start(point: Point, length: &Duration) -> Option<Point> {
             part.seconds().0 / 3600
         }
         TimeOfDay::Part(_) => return None,
-        TimeOfDay::None if point.date.is_day() && length.parts().iter().any(|(unit, _)| unit.is_clock()) => 0,
+        TimeOfDay::None
+            if matches!(point.date, DateSpec::None | DateSpec::Season { .. } | DateSpec::OtherYear { .. }) =>
+        {
+            return None;
+        }
+        TimeOfDay::None if length.parts().iter().any(|(unit, _)| unit.is_clock()) => 0,
         _ => return Some(point),
     };
     if length.millis() % i64::from(MILLI) != 0 {

@@ -138,14 +138,17 @@ fn neighbouring_forms_keep_their_filters() {
     check_rows(&["en", "es"], &want);
 }
 
-/// A line break ends the phrase, so the day on the next line still
-/// bounds the query.
+/// The phrase may cross one line break, as a grammar mention may, and is
+/// refused as on one line. A paragraph break ends it, so the day after it
+/// still bounds the query.
 #[test]
-fn a_line_break_ends_the_refused_phrase() {
-    let want = vec![("after today".to_owned(), QueryComparisonOp::Gte, Some(local("2026-07-15T00:00")), None)];
+fn a_paragraph_break_ends_the_refused_phrase() {
+    let after_today = ("after today".to_owned(), QueryComparisonOp::Gte, Some(local("2026-07-15T00:00")), None);
     for language in ["en", "es"] {
         let (filters, _) = rows(&analyzer(language), "less than 1.5 months\nafter today");
-        assert_eq!(filters, want, "{language}");
+        assert_eq!(filters, vec![], "{language}");
+        let (filters, _) = rows(&analyzer(language), "less than 1.5 months\n\nafter today");
+        assert_eq!(filters.last(), Some(&after_today), "{language}");
     }
 }
 
