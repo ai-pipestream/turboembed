@@ -2,7 +2,8 @@
 //! tests build it: a part-of-speech head, an entity head, a dependency
 //! parser head and a lemmatizer head reading the part-of-speech tags,
 //! and on request a relation classifier, span classifier, morphology,
-//! sentence boundary, token split or coreference head.
+//! language-specific tag, sentence boundary, token split or coreference
+//! head.
 
 #![allow(dead_code)]
 
@@ -157,6 +158,17 @@ pub fn morph_head() -> Value {
     })
 }
 
+/// A second tag head beside the universal one: a language's own tags
+/// (the CoNLL-U XPOS column), as the English syntax bundle carries them.
+pub fn xpos_head() -> Value {
+    json!({
+        "name": "xpos", "layer": "turboembed:xpos", "kind": "HEAD_TOKEN_TAGGER",
+        "labels": ["NNP", "VBD", "IN", "DT", "JJ", "NN", "CC", ","], "scheme": "SCHEME_TAGS",
+        "word_pooling": "WORD_POOLING_MEAN", "decode": "DECODE_ARGMAX", "artifact": "weights-f32",
+        "tensor_prefix": "heads.xpos"
+    })
+}
+
 /// A sentence boundary head.
 pub fn sentence_head() -> Value {
     json!({
@@ -187,5 +199,19 @@ pub fn coref_head() -> Value {
         "labels": ["coref"], "scheme": "SCHEME_TAGS", "word_pooling": "WORD_POOLING_FIRST",
         "decode": "DECODE_ANTECEDENT", "span": {"max_words": 3, "width_dim": 3},
         "coref": {"dim": 6, "antecedents": 4}, "artifact": "weights-f32", "tensor_prefix": "heads.coref"
+    })
+}
+
+/// A token split head that keeps every token but `didn't`, which its
+/// seen lookup splits into `did` and `n't` whatever the seeded scorer
+/// says: the contraction a UD treebank writes as two words (#4476).
+pub fn contraction_head() -> Value {
+    use turbo::head::edit_tree::EditTree;
+    let split = ["did", "n't"].map(|w| EditTree::mine("didn't", w).label()).join(" ");
+    json!({
+        "name": "words", "layer": "turboembed:words", "kind": "HEAD_TOKEN_SPLIT",
+        "labels": ["_", split], "scheme": "SCHEME_TAGS", "word_pooling": "WORD_POOLING_FIRST",
+        "decode": "DECODE_EDIT_TREE", "seen": {"min_count": 1, "tokens": [{"token": "didn't", "label": split}]},
+        "artifact": "weights-f32", "tensor_prefix": "heads.words"
     })
 }

@@ -247,7 +247,7 @@ fn is_nl_compound_cardinal(lower: &str) -> bool {
 /// The joining word of a half when the words that end at word `last` are
 /// `and a half`, `and half`, `y medio`, `y media`, `en een half` or `en
 /// half`, with no paragraph break among them.
-fn link_before_half(src: &str, toks: &[Span], last: usize) -> Option<usize> {
+pub(super) fn link_before_half(src: &str, toks: &[Span], last: usize) -> Option<usize> {
     let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
     let back = |k: usize, f: fn(&str) -> bool| k.checked_sub(1).filter(|&w| is(w, f) && is_space(gap(w, k)));

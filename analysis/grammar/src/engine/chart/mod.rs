@@ -152,8 +152,8 @@ pub struct Parser {
 impl Parser {
     /// # Panics
     ///
-    /// When a rule has no items, opens with an optional word, or names a
-    /// category at or above the grammar's `dims()`.
+    /// When a rule has no items, opens with an optional word or a
+    /// separator, or names a category at or above the grammar's `dims()`.
     pub fn new(grammar: &'static dyn Grammar) -> Parser {
         assert!(grammar.numeral().0 < grammar.dims(), "numeral uses an unknown category");
         assert!(grammar.lexicon().categories_below(grammar.dims()), "lexicon uses an unknown category");
@@ -171,7 +171,7 @@ impl Parser {
             match r.items.first() {
                 Some(Item::Node { dim, .. }) => by_dim[usize::from(dim.0)].push(i as u16),
                 Some(Item::Word { text, optional: false, .. }) => by_word.push((text.to_lowercase(), i as u16)),
-                _ => panic!("rule {} opens with no item or an optional word", r.name),
+                _ => panic!("rule {} opens with no item, an optional word or a separator", r.name),
             }
         }
         by_word.sort();
