@@ -536,13 +536,13 @@ the embedded bundle from the merged encoder using
 `gliner-convert`.
 
 On CPU, CUDA, Level Zero and Metal, `PRECISION_MODEL` and `PRECISION_EXACT`
-both compute the DeBERTa encoder in F32. On CUDA and Level Zero, a sealed
-package carrying `encoder-bundle/` also runs at `PRECISION_FASTEST` with F16
-linear weights and F32 sums (`DTYPE_F16` in `Capabilities` and
-`ModelMetadata`). Hailo `PRECISION_MODEL` computes in the HEF's I8, and Hailo
-`PRECISION_EXACT` is refused with `TURBO_E_UNSUPPORTED_OPTION`.
-`PRECISION_FASTEST` is refused with `TURBO_E_UNSUPPORTED_OPTION` on CPU, Metal,
-Hailo, and on unsealed packages without `encoder-bundle/`.
+both compute the DeBERTa encoder in F32. On CUDA, a sealed package carrying
+`encoder-bundle/` also runs at `PRECISION_FASTEST` with F16 linear weights
+and F32 sums (`DTYPE_F16` in `Capabilities` and `ModelMetadata`). Hailo
+`PRECISION_MODEL` computes in the HEF's I8, and Hailo `PRECISION_EXACT` is
+refused with `TURBO_E_UNSUPPORTED_OPTION`. `PRECISION_FASTEST` is refused
+with `TURBO_E_UNSUPPORTED_OPTION` on CPU, Level Zero, Metal, Hailo, and on
+unsealed packages without `encoder-bundle/`.
 
 As for any other bundle, a precision name `--model` does not know stops
 startup, a `LoadBundle` precision value outside the enum is
