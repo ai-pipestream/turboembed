@@ -103,6 +103,17 @@ test("per-user acceptance isolation and anti-spoofing in the browser", async () 
     await bob.waitForSelector("#server-load-note.error");
     assert.match((await bob.textContent("#server-load-note")) ?? "", /CC-BY-SA-4\.0/);
 
+    // Bob may accept the terms for his own load (#4527): the page names
+    // each licence the server asks for, and only his tick sends it back.
+    const ask = bob.locator("#server-load-terms");
+    await ask.waitFor();
+    const again = ask.getByRole("button", { name: "Load with these terms accepted" });
+    assert.equal(await again.isDisabled(), true, "nothing is accepted before the box is ticked");
+    await ask.locator("input[type=checkbox][data-licence='CC-BY-SA-4.0']").check();
+    await again.click();
+    await bob.waitForSelector("#server-load-note:has-text('Loaded bob-sa')");
+    assert.equal(await bob.locator("#server-load-terms").count(), 0);
+
     // Alice's browser attempts to spoof Bob in RecordLicenceAcceptance and ListLicenceAcceptances:
     // the demo proxy replaces field 1 with Alice's identity.
     const termsDigest = createHash("sha256").update(new TextEncoder().encode(TERMS)).digest("hex");

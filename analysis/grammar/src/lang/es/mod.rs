@@ -17,6 +17,52 @@ pub(crate) mod unit;
 
 pub use time::{SPANISH_TIMES, SpanishTimes};
 
+/// Whether `word`, right after `semana santa`, goes on to name a place
+/// called for a saint: `santa fe`, `santa cruz`, `santa monica`. Only the
+/// names below count, so an adjective or a verb there (`una semana santa
+/// tranquila`, `cada semana santa viajamos`) leaves Holy Week alone.
+pub fn names_saint_place(word: &str) -> bool {
+    const SAINTS: &[&str] = &[
+        "ana",
+        "barbara",
+        "brigida",
+        "catalina",
+        "cecilia",
+        "clara",
+        "coloma",
+        "cristina",
+        "cruz",
+        "elena",
+        "eugenia",
+        "eulalia",
+        "fe",
+        "ines",
+        "isabel",
+        "lucia",
+        "margarita",
+        "maria",
+        "marta",
+        "monica",
+        "olalla",
+        "paula",
+        "pola",
+        "rita",
+        "rosa",
+        "susana",
+        "tecla",
+        "teresa",
+    ];
+    let fold = |c: char| match c.to_lowercase().next().unwrap_or(c) {
+        'á' => 'a',
+        'é' => 'e',
+        'í' => 'i',
+        'ó' => 'o',
+        'ú' | 'ü' => 'u',
+        c => c,
+    };
+    SAINTS.iter().any(|name| word.chars().map(fold).eq(name.chars()))
+}
+
 use std::sync::OnceLock;
 
 use turbo_analysis_layers::NumberNotation;

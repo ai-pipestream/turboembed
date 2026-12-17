@@ -241,6 +241,12 @@ pub(super) fn b_day_rel(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::day_rel(c, n as i16)
 }
 
+/// `semana 3`: that week of the year, unless the number opens a moved
+/// date (`la semana 3 días después de hoy`).
+pub(super) fn b_week_number(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    en::week_number(v, c, &crate::lang::es::time::SPANISH_TIMES, DT, DUR)
+}
+
 /// `semana 27 del año pasado`.
 pub(super) fn b_week_n_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_week_n(&[v[0], *v.last()?], c)
@@ -444,11 +450,18 @@ pub(super) fn hol(c: &Ctx<'_>, i: i64) -> Option<Value> {
 
 /// `semana santa`, `semana santa de 2027`: Holy Week, the eight days from
 /// Palm Sunday through Easter Sunday. After `fin de` or `fines de` the
-/// `semana` is the weekend's.
+/// `semana` is the weekend's, and after a count or `cada` a week's.
 pub(super) fn holy_week(c: &Ctx<'_>, year: YearRef) -> Option<Value> {
-    if super::weekend_semana(c, c.start) {
+    if super::held_semana(c, c.start) {
         return None;
     }
     let holiday = crate::time::spec::Holiday::Easter { days: -7 };
     emit_date(c, DateSpec::HolidayDays { holiday, days: 8, year })
+}
+
+/// A day of the Easter cycle, `days` from Easter Sunday: `jueves santo`
+/// is -3.
+pub(super) fn easter(c: &Ctx<'_>, days: i8) -> Option<Value> {
+    let holiday = crate::time::spec::Holiday::Easter { days };
+    emit_date(c, DateSpec::Holiday { holiday, year: YearRef::Any })
 }

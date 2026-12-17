@@ -63,6 +63,14 @@ const SPANISH_NAMES: &[&[&str]] = &[
     &["dia", "de", "ano", "nuevo"],
     &["viernes", "santo"],
     &["semana", "santa"],
+    &["martes", "de", "carnaval"],
+    &["miercoles", "de", "ceniza"],
+    &["domingo", "de", "ramos"],
+    &["jueves", "santo"],
+    &["sabado", "santo"],
+    &["domingo", "de", "resurreccion"],
+    &["domingo", "de", "pascua"],
+    &["lunes", "de", "pascua"],
 ];
 
 /// Names that are holidays only when joined to a weekend. Alone, `new
@@ -191,13 +199,42 @@ pub(crate) fn weekend_of_day(text: &str, starts: &[u32], ends: &[u32], start: u3
 }
 
 /// Whether token `k` stays in a time window for the phrase around it: a
-/// clock's qualifier, a word of a holiday name, or a word that picks the
-/// day of `day before <date>` ([`crate::day_window::picks_adjacent_day`]).
+/// clock's qualifier, a word of a holiday name, a word that picks the day
+/// of `day before <date>` ([`crate::day_window::picks_adjacent_day`]), or a
+/// saint's name after a counted `semana santa` ([`place_after_counted_week`]).
 /// One call, so the window walk tests them all on one line.
 pub(crate) fn in_phrase(text: &str, starts: &[u32], ends: &[u32], k: usize, spanish: bool) -> bool {
     crate::clock_window::is_clock_qualifier_ctx(text, starts, ends, k, spanish)
         || in_holiday_name(text, starts, ends, k, spanish)
         || crate::day_window::picks_adjacent_day(text, starts, ends, k)
+        || spanish && place_after_counted_week(text, starts, ends, k)
+}
+
+/// Whether token `k` goes on a place's name after a counted `semana
+/// santa`: the `fe` of `1 semana santa fe` or `por semana santa monica`,
+/// where the name ends the phrase. The window takes it so that the grammar
+/// reads a week and a place, not Holy Week. A word after the name can make
+/// it a person (`cada semana santa isabel cocina`), so the window stops.
+fn place_after_counted_week(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    let spaced = |i: usize| {
+        let gap = &text[ends[i - 1] as usize..starts[i] as usize];
+        !gap.is_empty() && gap.chars().all(|c| c == ' ' || c == '\t')
+    };
+    let is = |i: usize, w: &str| word_eq(token(text, starts, ends, i), w);
+    let count = |i: usize| {
+        let w = token(text, starts, ends, i);
+        w.bytes().all(|b| b.is_ascii_digit()) && !w.is_empty() || ["una", "cada", "por"].iter().any(|c| is(i, c))
+    };
+    k >= 3
+        && k < starts.len()
+        && is(k - 1, "santa")
+        && is(k - 2, "semana")
+        && count(k - 3)
+        && (k - 2..=k).all(spaced)
+        && turbo_grammar::lang::es::names_saint_place(token(text, starts, ends, k))
+        && (k + 1 >= starts.len()
+            || !spaced(k + 1)
+            || !token(text, starts, ends, k + 1).chars().any(char::is_alphabetic))
 }
 
 /// Whether token `k`, outside the trigger of a cached phrase, changes what

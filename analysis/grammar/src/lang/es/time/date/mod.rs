@@ -17,8 +17,8 @@ use crate::value::Value;
 
 use crate::lang::en::time::lexicon::{BLACK_FRIDAY, EARTH, INDEPENDENCE, PATRICK, VALENTINE, WORKERS};
 use crate::lang::es::time::{
-    ABBR, AMOUNT, ART, DATE, DAYWORD, DE, DIG, DOM, HOL, HOLIDAY, KIND, MD, MDAY, MONTH, MONTHD, PERIOD, PLURAL, QTR,
-    RELW, SEASON, SEP, SHORT, UNIT, WD, WEEKDAY, YEAR,
+    ABBR, AMOUNT, ART, DATE, DAYWORD, DE, DIG, DOM, DT, DUR, HOL, HOLIDAY, KIND, MD, MDAY, MONTH, MONTHD, PERIOD,
+    PLURAL, QTR, RELW, SEASON, SEP, SHORT, UNIT, WD, WEEKDAY, YEAR,
 };
 use crate::lang::es::{INT, ORD, TEEN, TENS};
 
@@ -155,7 +155,11 @@ pub(super) fn split_range(parser: &Parser, id: u32, reserved_end: u32) -> Option
     let since = !impossible(start.date)
         && matches!(
             super::rule_name(parser.grammar().rules(), &chart.nodes[id as usize]),
-            "range_desde" | "range_a_partir" | "range_desde_days_of" | "range_a_partir_days_of"
+            "range_desde"
+                | "range_a_partir"
+                | "range_desde_days_of"
+                | "range_desde_el_days_of"
+                | "range_a_partir_days_of"
         );
     let held = if since {
         TimeValue::Point { point: start, modifier: Modifier::relation(Relation::Since), clip: false }
@@ -185,13 +189,64 @@ pub(super) use rules::RULES;
 /// Holiday names that start with a time word of their own: that word and
 /// the rest of the name. `viernes negro` is no Friday and `semana santa`
 /// no week.
-const HOLIDAY_HEADS: &[(&str, &[&str])] = &[("viernes", &["negro"]), ("viernes", &["santo"]), ("semana", &["santa"])];
+const HOLIDAY_HEADS: &[(&str, &[&str])] = &[
+    ("viernes", &["negro"]),
+    ("viernes", &["santo"]),
+    ("semana", &["santa"]),
+    ("martes", &["de", "carnaval"]),
+    ("miercoles", &["de", "ceniza"]),
+    ("domingo", &["de", "ramos"]),
+    ("jueves", &["santo"]),
+    ("sabado", &["santo"]),
+    ("domingo", &["de", "resurreccion"]),
+    ("domingo", &["de", "pascua"]),
+    ("lunes", &["de", "pascua"]),
+];
 
-/// Whether lexeme `i` is the `semana` of `fin de semana` or `fines de
-/// semana`. That word belongs to the weekend and starts no `semana santa`:
-/// `fin de semana santa cruz` is a weekend and a place.
-pub(super) fn weekend_semana(ctx: &Ctx<'_>, i: usize) -> bool {
-    i >= 2 && ctx.word(i) == "semana" && ctx.word(i - 1) == "de" && matches!(ctx.word(i - 2), "fin" | "fines")
+/// Whether lexeme `i` is a `semana` that the words before it already hold:
+/// the weekend's in `fin de semana` or `fines de semana`, or a counted or
+/// quantified week in `1 semana`, `una semana`, `cada semana` or `por
+/// semana` before a place named for a saint. Such a word starts no `semana
+/// santa`: `fin de semana santa cruz` is a weekend and a place, `1 semana
+/// santa fe` a week and a place.
+pub(super) fn held_semana(ctx: &Ctx<'_>, i: usize) -> bool {
+    if i == 0 || ctx.word(i) != "semana" {
+        return false;
+    }
+    let before = ctx.word(i - 1);
+    let counted = matches!(before, "una" | "cada" | "por") || ctx.lexeme(i - 1).kind == Kind::Numeral;
+    counted && place_after_santa(ctx, i) || i >= 2 && before == "de" && matches!(ctx.word(i - 2), "fin" | "fines")
+}
+
+/// Whether `santa` follows `semana` at `i` and a saint's name joins it and
+/// ends the phrase, as in `1 semana santa fe` or `cada semana santa clara,
+/// 2026`. Any other word there leaves the holiday (`una semana santa
+/// tranquila`), and so does a word after the name, which can make it a
+/// person (`cada semana santa isabel cocina`, `una semana santa ana y pedro`).
+fn place_after_santa(ctx: &Ctx<'_>, i: usize) -> bool {
+    let (santa, name, next) = (i + 1, i + 2, i + 3);
+    name < ctx.lexed.len()
+        && ctx.word(santa) == "santa"
+        && ctx.joins_previous(santa)
+        && ctx.joins_previous(name)
+        && ctx.lexeme(name).kind == Kind::Word
+        && crate::lang::es::names_saint_place(ctx.word(name))
+        && (next >= ctx.lexed.len() || !ctx.joins_previous(next) || ctx.lexeme(next).kind != Kind::Word)
+}
+
+/// The lexeme after `prev` that joins it as part of one holiday name:
+/// either across a space in the same paragraph or across a dash glued on
+/// both sides.
+fn next_holiday_word(ctx: &Ctx<'_>, prev: usize) -> Option<usize> {
+    let a = prev + 1;
+    if a >= ctx.lexed.len() {
+        return None;
+    }
+    if ctx.punct(a).is_some_and(|c| crate::lang::en::holiday_name_dash(c) && ctx.is_punct(a, c)) {
+        (ctx.lexeme(a).glued && a + 1 < ctx.lexed.len() && ctx.lexeme(a + 1).glued).then_some(a + 1)
+    } else {
+        ctx.joins_previous(a).then_some(a)
+    }
 }
 
 /// Whether the match ends on the first word of a holiday's name, as in
@@ -201,22 +256,19 @@ pub(super) fn weekend_semana(ctx: &Ctx<'_>, i: usize) -> bool {
 /// so `el viernes - santo remedio` and a `Negro` that opens the next
 /// paragraph leave the day alone.
 pub(super) fn splits_holiday(ctx: &Ctx<'_>) -> bool {
-    if weekend_semana(ctx, ctx.end - 1) {
-        return false;
-    }
-    let Some(mut a) = ctx.after() else { return false };
-    if ctx.punct(a).is_some_and(|c| crate::lang::en::holiday_name_dash(c) && ctx.is_punct(a, c)) {
-        if !ctx.lexeme(a).glued || a + 1 >= ctx.lexed.len() || !ctx.lexeme(a + 1).glued {
-            return false;
-        }
-        a += 1;
-    } else if !ctx.joins_previous(a) {
+    if held_semana(ctx, ctx.end - 1) {
         return false;
     }
     let last = ctx.word(ctx.end - 1);
     HOLIDAY_HEADS.iter().any(|&(head, rest)| {
-        head == last
-            && a + rest.len() <= ctx.lexed.len()
-            && rest.iter().enumerate().all(|(k, word)| ctx.word(a + k) == *word)
+        if head != last {
+            return false;
+        }
+        let mut cur = ctx.end - 1;
+        rest.iter().all(|&word| {
+            let Some(next) = next_holiday_word(ctx, cur) else { return false };
+            cur = next;
+            ctx.word(cur) == word
+        })
     })
 }

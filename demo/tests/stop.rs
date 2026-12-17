@@ -7,7 +7,7 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::*;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use turbo_kserve::Serve;
 use turbo_kserve::proto::search::{CollectionEvent, WatchCollectionRequest};
@@ -32,7 +32,7 @@ async fn an_open_watch_ends_when_the_demo_stops() {
     let (events, end) =
         tokio::time::timeout(Duration::from_secs(10), watch.frames::<CollectionEvent>()).await.expect("the watch ends");
     assert!(events.is_empty());
-    assert_eq!(end, r#"{"error":{"code":"unavailable","message":"the demo is stopping"}}"#);
+    assert_eq!(end, r#"{"error":{"code":"unavailable","message":"the page's listener is stopping"}}"#);
     // The demo dropped its call, so the server's stop has nothing to wait for.
     assert!(s.stop_within(turbo_kserve::STOP_GRACE).await);
 }
@@ -61,7 +61,7 @@ async fn a_request_its_caller_never_finishes_is_cut_after_the_grace() {
     // A call that promises 64 bytes of body and sends 3: the demo waits
     // for the rest, which never comes.
     let mut conn = TcpStream::connect(d.local_addr()).await.unwrap();
-    let head = "POST /turbo.result.v1.AnalysisService/Capabilities HTTP/1.1\r\nHost: demo\r\n\
+    let head = "POST /turbo.result.v1.AnalysisService/Capabilities HTTP/1.1\r\nHost: localhost\r\n\
                 Content-Type: application/proto\r\nContent-Length: 64\r\n\r\nabc";
     conn.write_all(head.as_bytes()).await.unwrap();
     conn.flush().await.unwrap();
@@ -75,6 +75,14 @@ async fn a_request_its_caller_never_finishes_is_cut_after_the_grace() {
     assert!(!clean, "the held call was cut");
     assert!(took >= grace, "the stop waited the grace: {took:?}");
     assert!(took < STOP_GRACE, "the stop ended soon after the grace: {took:?}");
-    drop(conn);
+    // The client must actually see the connection close. Returning from
+    // stop_within alone does not show that the handler stopped reading.
+    let mut reply = Vec::new();
+    let read = tokio::time::timeout(Duration::from_secs(2), conn.read_to_end(&mut reply))
+        .await
+        .expect("the server left an unfinished request open after the grace period");
+    if let Err(error) = read {
+        assert_eq!(error.kind(), std::io::ErrorKind::ConnectionReset);
+    }
     assert!(s.stop_within(turbo_kserve::STOP_GRACE).await);
 }

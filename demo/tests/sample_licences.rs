@@ -1,5 +1,5 @@
 //! The workbench's sample texts are compiled into the demo binary
-//! (`demo/build.rs`), so each one is a bundled dataset: docs/licences.md
+//! (`turbo-web/build.rs`), so each one is a bundled dataset: docs/licences.md
 //! names it on a row with the SHA-256 of its committed bytes, and a
 //! Project Gutenberg text keeps the full licence the Project Gutenberg
 //! trademark terms require of a copy that keeps the name.
@@ -74,7 +74,7 @@ fn every_sample_text_has_a_licence_row_with_its_digest() {
 
 /// The digests pin the committed bytes, so a checkout must not rewrite
 /// them: without `-text`, a Windows clone with `core.autocrlf` turns the
-/// LF line ends into CRLF, the digests stop matching and `demo/build.rs`
+/// LF line ends into CRLF, the digests stop matching and `turbo-web/build.rs`
 /// compiles other bytes into the binary.
 #[test]
 fn sample_texts_are_checked_out_byte_for_byte() {
