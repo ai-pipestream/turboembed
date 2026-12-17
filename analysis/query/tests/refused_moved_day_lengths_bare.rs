@@ -208,14 +208,17 @@ fn neighbouring_forms_keep_their_filters() {
     check_rows(&["en", "es"], &want);
 }
 
-/// A line break ends the phrase, so the day on the next line still
-/// bounds the query.
+/// The phrase may cross one line break, as a grammar mention may, and is
+/// refused as on one line. A paragraph break ends it, so the day after it
+/// still bounds the query.
 #[test]
-fn a_line_break_ends_the_refused_phrase() {
-    let want = vec![("after today".to_owned(), QueryComparisonOp::Gte, Some(local("2026-07-15T00:00")), None)];
+fn a_paragraph_break_ends_the_refused_phrase() {
+    let after_today = ("after today".to_owned(), QueryComparisonOp::Gte, Some(local("2026-07-15T00:00")), None);
     for language in ["en", "es"] {
         let (filters, _) = rows(&analyzer(language), "1.5 months\nafter today");
-        assert_eq!(filters, want, "{language}");
+        assert_eq!(filters, vec![], "{language}");
+        let (filters, _) = rows(&analyzer(language), "1.5 months\n\nafter today");
+        assert_eq!(filters.last(), Some(&after_today), "{language}");
     }
 }
 
@@ -346,8 +349,10 @@ fn a_conjunction_cannot_join_lengths_across_sentences() {
         let analyzer = analyzer(language);
         for (query, expected, op) in [
             ("more than 2 days. And 1.5 months after today", "more than 2 days", Gt),
-            ("2 days\nand 1.5 months after today", "2 days", Eq),
-            ("2 days and\n1.5 months after today", "2 days", Eq),
+            // One line break joins as a space does (`moved_day_line_break`);
+            // a paragraph break does not.
+            ("2 days\n\nand 1.5 months after today", "2 days", Eq),
+            ("2 days and\n\n1.5 months after today", "2 days", Eq),
             ("2 days! And 1.5 months after today", "2 days", Eq),
             ("2 days and. 1.5 months after today", "2 days", Eq),
             ("2 days\u{2029}and 1.5 months after today", "2 days", Eq),

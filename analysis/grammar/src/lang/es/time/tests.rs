@@ -313,3 +313,75 @@ fn a_clock_before_por_la_keeps_the_clock_in_the_part() {
         assert_eq!(found(text, at), want, "{text}");
     }
 }
+
+#[test]
+fn centuries() {
+    let c21 = "|daterange|(2000-01-01,2100-01-01,P100Y)|";
+    assert_eq!(one("el siglo XXI"), format!("siglo XXI{c21}"));
+    assert_eq!(one("el siglo xxi"), format!("siglo xxi{c21}"));
+    assert_eq!(one("el siglo 21"), format!("siglo 21{c21}"));
+    assert_eq!(one("el siglo veintiuno"), format!("siglo veintiuno{c21}"));
+    assert_eq!(one("el siglo 21º"), format!("siglo 21º{c21}"));
+    assert_eq!(one("el 21º siglo"), format!("21º siglo{c21}"));
+    assert_eq!(one("el siglo XIX"), "siglo XIX|daterange|(1800-01-01,1900-01-01,P100Y)|");
+    assert_eq!(one("antes del siglo XXI"), format!("antes del siglo XXI{c21}before"));
+    // A numeral in mixed case or past the table, a century past the
+    // thirtieth, a leading zero, and a spelled ordinal before `siglo` that
+    // may end a longer one read as nothing.
+    none("el siglo Xxi");
+    none("el siglo XIIII");
+    none("el siglo XXXI");
+    none("el siglo 31");
+    none("el siglo 021");
+    none("el vigésimo primer siglo");
+    none("Luis XIV");
+    // A spelled number or ordinal reads whole: its tens alone are no
+    // century. `y` before another mention is no part of the number.
+    none("el siglo treinta y uno");
+    none("el siglo trigésimo primero");
+    // `un` and `una` before a noun are the article, not the first
+    // century; `dos` before `mil` is the head of two thousand.
+    none("durante el siglo una gran guerra");
+    none("en el siglo un cambio");
+    none("el siglo dos mil");
+    assert_eq!(one("el siglo vigésimo primero"), format!("siglo vigésimo primero{c21}"));
+    let c20 = "|daterange|(1900-01-01,2000-01-01,P100Y)|";
+    assert_eq!(
+        found("el siglo veintiuno y el siglo veinte", AT),
+        [format!("siglo veintiuno{c21}"), format!("siglo veinte{c20}")]
+    );
+}
+
+/// A word after `siglo` holds back a relative century only when it is a
+/// Roman numeral, all in one case and as the subtractive rule spells it.
+/// A numeral past the thirtieth century then reads nothing, in either
+/// case; `mi` and `di` are words.
+#[test]
+fn a_relative_century_before_a_word_that_is_no_numeral() {
+    let next = "el próximo siglo|daterange|(2100-01-01,2200-01-01,P100Y)|";
+    for word in ["CIVIL", "civil", "CDMX", "VVV", "XIIII", "xiiii", "MMMM", "IL", "Xxi", "xXI", "MI", "mi", "DI", "di"]
+    {
+        assert_eq!(found(&format!("el próximo siglo {word}"), AT), [next], "{word}");
+    }
+    for numeral in ["XXXI", "xxxi", "CD", "cd", "MMXXVI", "mmxxvi", "XL", "xl"] {
+        none(&format!("el próximo siglo {numeral}"));
+    }
+}
+
+/// The table holds each numeral as the subtractive rule spells its value.
+#[test]
+fn roman_numerals_spell_their_values() {
+    let spell = |mut n: usize| {
+        let mut s = String::new();
+        for (v, r) in [(10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")] {
+            while n >= v {
+                s.push_str(r);
+                n -= v;
+            }
+        }
+        s
+    };
+    for (i, numeral) in lexicon::ROMAN_NUMERALS.iter().enumerate() {
+        assert_eq!(*numeral, spell(i + 1));
+    }
+}
