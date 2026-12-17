@@ -7,11 +7,13 @@
 
 mod anchor;
 mod decade;
+mod less_head;
 mod tail;
 
 use crate::lang_model::{is_despues, is_es_business_day_qualifier, is_es_number_word, with_lowercase};
 use anchor::{is_es_day_picker, is_es_holiday, iso_date_at};
 pub(crate) use decade::{bare_decade, bare_decade_end, past_bare_decade};
+pub(crate) use less_head::{extend_less_than, extend_menos_head, joined_keeps_negation};
 pub(crate) use tail::{extend_clock_tail, finish_head};
 
 fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a str {
@@ -49,20 +51,6 @@ pub(crate) fn peek_after_day(text: &str, starts: &[u32], ends: &[u32], lo: usize
     (is(link - 2, "el") || is(link - 2, "del"))
         && crate::spanish_clock::folded_word_eq(token(link - 1), "dia")
         && !turbo_grammar::engine::lexer::in_address(text, starts[hi] as usize, ends[hi] as usize)
-}
-
-/// Keep `no menos de` together even when a spelled count leaves only
-/// `de` inside the four-token window before the unit.
-pub(crate) fn extend_menos_head(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
-    let word = |i: usize, w: &str| {
-        let (s, e) = (starts[i] as usize, ends[i] as usize);
-        token_is(text, starts, ends, i, w) && !turbo_grammar::engine::lexer::in_address(text, s, e)
-    };
-    let head = if lo > 0 && word(lo, "de") { lo - 1 } else { lo };
-    if !word(head, "menos") {
-        return lo;
-    }
-    if head > 0 && word(head - 1, "no") { head - 1 } else { head }
 }
 
 /// Extends a Spanish window that stopped at its left reach on the first
