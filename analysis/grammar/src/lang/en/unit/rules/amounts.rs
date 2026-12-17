@@ -59,7 +59,8 @@ pub(super) fn b_major_minor(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
 /// `5 dollars and a half`, `3 USD and half`, `three dollars and a half`:
 /// money and half of its unit as one amount, so a rate can follow (`5
 /// dollars and a half per hour`); [`money_and_half`] says which. A half
-/// before a temporal reference (`5 dollars and a half an hour ago`) or a
+/// before a temporal reference (`5 dollars and a half an hour ago`), a
+/// clock (`5 dollars and a half past six`, see [`clock_after_half`]) or a
 /// count of its own after an article (`5 dollars and half a dozen eggs`)
 /// stays with what follows.
 pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
@@ -76,11 +77,42 @@ pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let word = |i: usize| (i < ctx.lexed.len() && ctx.lexeme(i).kind == Kind::Word).then(|| ctx.word(i));
     let counts = |w: &str| ENGLISH.lexicon().lookup(w).iter().any(|e| matches!(e.dim, SCALE | DOZEN));
     let count_after = matches!(word(ctx.end), Some("a" | "an")) && word(ctx.end + 1).is_some_and(counts);
-    if temporal_after || count_after {
+    if temporal_after || count_after || clock_after_half(ctx) {
         return None;
     }
     money_and_half(v, ctx, "and", ENGLISH_UNITS.lexicon())
 }
+
+/// Whether `past` and an hour follow the half in one paragraph, so the
+/// half is the clock's: `5 dollars and a half past six` is 5 dollars and
+/// half past six. The hour is what the clock rules read after `half
+/// past`: a numeral of one or two digits up to 24 (`past 6`, `past 00`,
+/// `past 6:30`), `one` to `twelve` (also before `dozen` or `hundred`),
+/// `noon`, `midnight`, `mid night` or `a dozen`. `past due`, `past 25`,
+/// `past thirteen`, `past midday` and `past 6.45` read no clock, and the
+/// half stays the money's.
+fn clock_after_half(ctx: &Ctx<'_>) -> bool {
+    let (past, hour) = (ctx.end, ctx.end + 1);
+    let word = |i: usize| (i < ctx.lexed.len() && ctx.lexeme(i).kind == Kind::Word).then(|| ctx.word(i));
+    let hour_reads = match word(hour) {
+        Some("a") => word(hour + 1) == Some("dozen"),
+        Some("mid") => word(hour + 1) == Some("night"),
+        Some(w) => HOUR_WORDS.contains(&w),
+        None => {
+            hour < ctx.lexed.len() && ctx.lexeme(hour).kind == Kind::Numeral && {
+                let raw = ctx.raw(hour);
+                raw.len() <= 2 && raw.parse::<u8>().is_ok_and(|n| n <= 24)
+            }
+        }
+    };
+    word(past) == Some("past") && ctx.joins_previous(past) && ctx.joins_previous(hour) && hour_reads
+}
+
+/// The hour words the clock rules read after `half past`.
+const HOUR_WORDS: &[&str] = &[
+    "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "noon",
+    "midnight",
+];
 
 /// `15 dollars 50`, `c $ 100 and fifty`: a bare count of hundredths ends
 /// the sentence or a clause, or comes before `more`, `less`, `extra` or
