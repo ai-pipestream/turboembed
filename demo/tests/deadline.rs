@@ -23,7 +23,7 @@ async fn slow_request_body_consumes_connect_deadline() {
         let message = [0x78, 0];
         let body = if protocol == common::STREAM { common::envelope(0, &message) } else { message.to_vec() };
         let head = format!(
-            "POST {LIVE} HTTP/1.1\r\nHost: demo\r\nConnection: close\r\nContent-Type: {protocol}\r\nConnect-Timeout-Ms: 25\r\nContent-Length: {}\r\n\r\n",
+            "POST {LIVE} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: {protocol}\r\nConnect-Timeout-Ms: 25\r\nContent-Length: {}\r\n\r\n",
             body.len()
         );
         conn.write_all(head.as_bytes()).await.unwrap();

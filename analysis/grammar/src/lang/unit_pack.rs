@@ -54,6 +54,9 @@ pub(crate) const LOWER: u8 = 4;
 pub(crate) const SYMBOL: u8 = 8;
 /// A unit only with a lowercase letter (`Tm`, not the trademark sign `TM`).
 pub(crate) const NOT_CAPS: u8 = 16;
+/// A unit whose prefix letter is lowercase and whose litre letter may be
+/// either (`dl` or `dL`, not `DL` or `Dl`).
+pub(crate) const LOWER_PREFIX: u8 = 32;
 
 /// A unit word of a language's lexicon.
 pub(crate) struct Word {
@@ -164,7 +167,8 @@ pub(crate) fn tonne(_: &[Value], _: &Ctx<'_>) -> Option<Value> {
 /// A unit word, read as bytes when written with a capital `B` (`MB`),
 /// `o`, `oc`, `of` and `ok` only after `º`, a [`LOWER`] word only when
 /// written without a capital, a [`SYMBOL`] only as the shared unit table
-/// writes it, and a [`NOT_CAPS`] word only with a lowercase letter.
+/// writes it, a [`NOT_CAPS`] word only with a lowercase letter, and a
+/// [`LOWER_PREFIX`] word only when its first letter is lowercase.
 pub(crate) fn raw<L: UnitWords>(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let (i, flags) = v[0].term()?;
     let entry = word::<L>(i)?;
@@ -187,12 +191,14 @@ pub(crate) fn raw<L: UnitWords>(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
 
 /// Whether `written` may be the unit word `entry` with the lexicon flags
 /// `flags`: a [`LOWER`] word has no capital, a [`NOT_CAPS`] word has a
-/// lowercase letter, and a [`SYMBOL`] is written as the shared unit table
-/// writes it. [`raw`] reads a unit by this rule and [`kelvin_amount`]
-/// looks for the unit after a bare `k` by it, so the two agree.
+/// lowercase letter, a [`LOWER_PREFIX`] word has a lowercase first letter,
+/// and a [`SYMBOL`] is written as the shared unit table writes it. [`raw`]
+/// reads a unit by this rule and [`kelvin_amount`] looks for the unit after
+/// a bare `k` by it, so the two agree.
 fn spelled(entry: &Word, flags: u8, written: &str) -> bool {
     !(flags & LOWER != 0 && written.chars().any(char::is_uppercase))
         && (flags & NOT_CAPS == 0 || written.chars().any(char::is_lowercase))
+        && !(flags & LOWER_PREFIX != 0 && written.chars().next().is_some_and(char::is_uppercase))
         && (flags & SYMBOL == 0 || Unit::from_symbol(written) == Some(entry.unit))
         && entry.accepts_spelling(written)
 }

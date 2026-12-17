@@ -3,6 +3,7 @@
 
 use crate::value::Value;
 
+use super::chart::{Chart, Node};
 use super::interned::Interned;
 use super::lexer::{Kind, Lexed, Lexeme, PlainWords, WordForms};
 use super::numeral::NumeralStyle;
@@ -175,6 +176,9 @@ pub struct Ctx<'a> {
     pub end: usize,
     /// The parse's time values.
     pub times: &'a Interned,
+    /// The parse's nodes. While a rule is built, every node that starts
+    /// after the match's first lexeme is final.
+    pub chart: &'a Chart,
 }
 
 impl<'a> Ctx<'a> {
@@ -185,6 +189,11 @@ impl<'a> Ctx<'a> {
     /// The lowercase form of lexeme `i`.
     pub fn word(&self, i: usize) -> &'a str {
         self.lexed.word(i)
+    }
+
+    /// The live nodes of category `dim` that start at lexeme `pos`.
+    pub fn nodes_at(&self, pos: usize, dim: Dim) -> impl Iterator<Item = &'a Node> + 'a {
+        self.chart.starting_at(pos).map(|(_, n)| n).filter(move |n| n.dim == dim)
     }
 
     /// The lexeme before the match.
@@ -411,7 +420,7 @@ mod tests {
         let text = "$2000 over 3";
         lexed.lex(text, &style);
         let times = Interned::default();
-        let ctx = Ctx { text, lexed: &lexed, start: 1, end: 4, times: &times };
+        let ctx = Ctx { text, lexed: &lexed, start: 1, end: 4, times: &times, chart: &Chart::default() };
         assert_eq!(ctx.before(), Some(0));
         assert_eq!(ctx.after(), None);
         assert!(ctx.is_punct(0, '$'));
@@ -438,7 +447,7 @@ mod tests {
         ] {
             let mut lexed = Lexed::default();
             lexed.lex(text, &style);
-            let ctx = Ctx { text, lexed: &lexed, start: 0, end: lexed.len(), times: &times };
+            let ctx = Ctx { text, lexed: &lexed, start: 0, end: lexed.len(), times: &times, chart: &Chart::default() };
             assert_eq!(ctx.has_paragraph_break(), want, "{text:?}");
             assert_eq!(ctx.joins_previous(2), !want, "{text:?}");
         }
@@ -461,7 +470,7 @@ mod tests {
         ] {
             let mut lexed = Lexed::default();
             lexed.lex(text, &style);
-            let ctx = Ctx { text, lexed: &lexed, start: 0, end: lexed.len(), times: &times };
+            let ctx = Ctx { text, lexed: &lexed, start: 0, end: lexed.len(), times: &times, chart: &Chart::default() };
             assert_eq!(ctx.has_skipped_address(), want, "{text:?}");
         }
     }
