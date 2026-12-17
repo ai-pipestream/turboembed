@@ -886,6 +886,19 @@ In what a release holds:
   search projection, and `Serve::sink_search_projection` is now a
   `SinkSearch` (docs/grpc-analysis.md, docs/quality-consumers.md)
   (#3690).
+- `ProjectChunks` answers with the fill-and-cut plan at a chosen budget
+  and with how close each of the optimizer's cuts was.
+  `BudgetSpec.fill_and_cut` asks for the plan that fills each chunk
+  until the next sentence would pass `max_tokens`; the entry carries it
+  as `StrategyComparisonEntryProto.fill_and_cut` (`ChunkPlanProto`: cut
+  starts, tokens and cost per chunk, total cost), priced as the
+  optimizer prices its own and under the same hard limits, so its total
+  is never under the entry's. `StrategyComparisonEntryProto.decisions`
+  carries one `CutDecisionProto` per chunk the optimizer cut: the best
+  cost, the cost of the best plan that ends the chunk elsewhere, and the
+  margin between them. `Chunker::fill_and_cut` is the library call. The
+  comment on `SearchChunkRow.cut_margin` now says it holds the chunk's
+  cost, not a margin (docs/grpc-inspect.md) (#4492).
 - The zoo index lists two English bundles on `answerdotai/ModernBERT-base`
   trained on UD English EWT r2.18, share-alike and fetched from this
   repository's releases only after the user accepts CC BY-SA 4.0:
@@ -1216,6 +1229,14 @@ In what a release holds:
   `TURBO_E_UNSUPPORTED` after the weights were verified. The rotary
   families' reason names levelzero among the backends that run them,
   and `bundle/recipes/sat-3l.json` lists `cpu` alone (#1855).
+- `ProjectChunks` with `include_strategy_matrix` answers when a row holds
+  a sentence that was split at its clause cuts: a budget under one
+  sentence on a graph with `turbo:clause-cuts`, or a graph whose own
+  chunks were cut that way. It refused the whole call with
+  `strategy compare: run A: its chunks need to start and end where its
+  sentences do`. The matrix compares cuts by offset alone; the counts
+  it returned before are unchanged (docs/grpc-inspect.md) (#4504,
+  #4492).
 - `turbo-kserve --model id=ID` serves a zoo bundle of trained heads (an
   analysis artifact, `KIND_HEAD` or `KIND_MODEL` in
   `FORMAT_SAFETENSORS` with `manifest.json` among its files) by its zoo
