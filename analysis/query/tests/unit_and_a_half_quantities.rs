@@ -209,3 +209,43 @@ fn a_phrase_after_a_refused_half_still_reads() {
         }
     }
 }
+
+/// One line break between a half and the article after it reads as a
+/// space: `half\na liter` starts a quantity of its own as `half a liter`
+/// does, and the quantity before it stays whole.
+#[test]
+fn a_half_and_its_article_across_one_line_break_read_as_on_one_line() {
+    let mut failures = Vec::new();
+    for language in LANGUAGES {
+        let analyzer = analyzer(language);
+        for template in [
+            "3 meters and half{}a liter",
+            "2 miles and half{}an hour",
+            "3 meters and half{}a dozen",
+            "3 meters and half{}dozen",
+            "3 meters AND HALF{}A LITER",
+        ] {
+            let twin = &template.replace("{}", " ");
+            let (want, _) = rows(&analyzer, twin);
+            let spaced = |r: &[Row]| {
+                r.iter()
+                    .map(|(s, op, a, b)| (s.split_whitespace().collect::<Vec<_>>().join(" "), *op, *a, *b))
+                    .collect::<Vec<_>>()
+            };
+            for line_break in ["\n", "\r\n", " \n "] {
+                let query = template.replace("{}", line_break);
+                let (got, _) = rows(&analyzer, &query);
+                if want.is_empty() || spaced(&got) != spaced(&want) {
+                    failures.push(format!("{language} {query:?}: got {got:?}; want as {twin:?}: {want:?}"));
+                }
+            }
+            // A paragraph break is no space: the half there starts nothing.
+            let query = template.replace("{}", "\n\n");
+            let (got, _) = rows(&analyzer, &query);
+            if spaced(&got) == spaced(&want) {
+                failures.push(format!("{language} {query:?}: got {got:?}, read as on one line"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
