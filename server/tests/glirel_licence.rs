@@ -1,5 +1,5 @@
 //! Licence acceptance gates for GLiREL packages (`CC-BY-NC-SA-4.0`,
-//! `CC-BY-ND-4.0`, and permissive `Apache-2.0`) at `LoadBundle` and at server
+//! `CC-BY-ND-4.0`, an unknown licence, and permissive `Apache-2.0`) at `LoadBundle` and at server
 //! startup (`Server::start` + `server.load()`).
 
 #![cfg(feature = "full")]
@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use tonic::Code;
-use turbo_kserve::api::{TURBO_E_BUNDLE_INVALID, TURBO_E_INVALID_STATE};
+use turbo_kserve::api::TURBO_E_INVALID_STATE;
 use turbo_kserve::catalog::Catalog;
 use turbo_kserve::config::{self, DEFAULT_MAX_MESSAGE_BYTES as MAX, Device, ModelConfig};
 use turbo_kserve::proto::grpc_inference_service_client::GrpcInferenceServiceClient;
@@ -43,6 +43,7 @@ fn load_request(name: &str, bundle: &std::path::Path, user: &str) -> LoadBundleR
         device_name: Some(DeviceName { backend: DeviceBackend::Cpu as i32, ordinal: 0 }),
         user: user.into(),
         vocabulary: None,
+        accept_licences: Vec::new(),
     }
 }
 
@@ -98,10 +99,13 @@ async fn load_bundle_gates_non_commercial_glirel_packages_and_allows_accepted_or
     assert_eq!(common::refusal(&bob_err), (Code::FailedPrecondition, TURBO_E_INVALID_STATE));
     assert!(bob_err.message().contains("bob has not accepted it"), "{bob_err:?}");
 
-    // Refused class (CC-BY-ND-4.0) cannot be served at all.
+    // Refused class (CC-BY-ND-4.0): the zoo never fetches it, and a path
+    // load needs the request's own yes (#4527).
     let nd_err = analysis.load_bundle(load_request("nd", &nd_pkg, "alice")).await.unwrap_err();
     assert_eq!(common::refusal(&nd_err), (Code::FailedPrecondition, TURBO_E_INVALID_STATE));
     assert!(nd_err.message().contains("CLASS_REFUSED"), "{nd_err:?}");
+    let nd_yes = LoadBundleRequest { accept_licences: vec!["CC-BY-ND-4.0".into()], ..load_request("nd", &nd_pkg, "") };
+    analysis.load_bundle(nd_yes).await.expect("CC-BY-ND-4.0 loads once the request accepts it");
 
     // Record CC-BY-NC-SA-4.0 acceptance for alice; alice now loads, bob still refuses.
     cat_client
@@ -129,7 +133,7 @@ async fn load_bundle_gates_non_commercial_glirel_packages_and_allows_accepted_or
 
     // 3. Anti-tamper: rewriting glirel.json to Apache-2.0 while encoder/deberta.json
     // and encoder-bundle/manifest.json carry CC-BY-NC-SA-4.0 still refuses bob,
-    // and an unknown licence string refuses with TURBO_E_BUNDLE_INVALID.
+    // and a licence string the zoo does not know needs a yes of its own (#4527).
     let tampered = scratch.join("tampered-glirel");
     fixture::write_sealed(&tampered, "CC-BY-NC-SA-4.0", 128, 512);
     let mut glirel_meta: serde_json::Value =
@@ -142,8 +146,13 @@ async fn load_bundle_gates_non_commercial_glirel_packages_and_allows_accepted_or
 
     glirel_meta["license"] = serde_json::json!("Not-An-SPDX-Licence");
     std::fs::write(tampered.join("glirel.json"), serde_json::to_vec(&glirel_meta).unwrap()).unwrap();
-    let invalid_lic = analysis.load_bundle(load_request("bad-lic", &tampered, "alice")).await.unwrap_err();
-    assert_eq!(common::refusal(&invalid_lic), (Code::FailedPrecondition, TURBO_E_BUNDLE_INVALID));
+    let unknown_lic = analysis.load_bundle(load_request("bad-lic", &tampered, "alice")).await.unwrap_err();
+    assert_eq!(common::refusal(&unknown_lic), (Code::FailedPrecondition, TURBO_E_INVALID_STATE));
+    assert!(
+        unknown_lic.message().contains("\"Not-An-SPDX-Licence\" is not a licence the zoo knows"),
+        "{unknown_lic:?}"
+    );
+    assert_eq!(unknown_lic.metadata().get("turbo-licence").unwrap(), "Not-An-SPDX-Licence");
 
     server.stop().await;
 }
@@ -272,7 +281,8 @@ async fn startup_accept_terms_composes_with_catalog_user_for_glirel_and_bundles(
         sessions: 1,
     };
 
-    // 1. Even with --accept-terms, accept-first GLiREL still requires --catalog-dir.
+    // 1. Without a catalog or a zoo home, --accept-terms admits an
+    //    accept-first GLiREL package for this start only (#4527).
     let no_cat = Server::start(
         "127.0.0.1:0".parse().unwrap(),
         vec![model_cfg("glirel", &nc_pkg)],
@@ -281,8 +291,7 @@ async fn startup_accept_terms_composes_with_catalog_user_for_glirel_and_bundles(
     )
     .await
     .unwrap();
-    let err = no_cat.load().await.expect_err("accept_terms without catalog must refuse GLiREL");
-    assert!(err.contains("CC-BY-NC-SA-4.0") && err.contains("--catalog-dir"), "{err}");
+    no_cat.load().await.expect("--accept-terms admits CC-BY-NC-SA-4.0 for this start");
     no_cat.stop().await;
 
     // 2. With --catalog-dir, --catalog-user alice, and --accept-terms, both an
@@ -340,23 +349,28 @@ async fn startup_accept_terms_composes_with_catalog_user_for_glirel_and_bundles(
     assert!(err.contains("bob has not accepted it"), "{err}");
     next_bob.stop().await;
 
-    // 4. Refused licences (CC-BY-ND-4.0) are never accepted or loaded, even with --accept-terms.
-    let refused = Server::start(
-        "127.0.0.1:0".parse().unwrap(),
-        vec![model_cfg("nd", &nd_pkg)],
-        MAX,
-        Serve {
-            catalog: Some(test_catalog(home)),
-            catalog_user: Some("charlie".into()),
-            accept_terms: true,
-            ..Serve::default()
-        },
-    )
-    .await
-    .unwrap();
-    let err = refused.load().await.expect_err("CC-BY-ND-4.0 must refuse even with --accept-terms");
-    assert!(err.contains("CLASS_REFUSED"), "{err}");
-    refused.stop().await;
+    // 4. Refused licences (CC-BY-ND-4.0) are never recorded: --accept-terms
+    //    admits them for its own start only, and the next start asks again (#4527).
+    let refused = |accept_terms| Serve {
+        catalog: Some(test_catalog(home.clone())),
+        catalog_user: Some("charlie".into()),
+        accept_terms,
+        ..Serve::default()
+    };
+    let admitted = Server::start("127.0.0.1:0".parse().unwrap(), vec![model_cfg("nd", &nd_pkg)], MAX, refused(true))
+        .await
+        .unwrap();
+    admitted.load().await.expect("--accept-terms admits CC-BY-ND-4.0 for this start");
+    admitted.stop().await;
+    let charlie: turbo_zoo::UserId = "charlie".parse().unwrap();
+    let recorded = Acceptances::load(&home.join("acceptances.json")).unwrap();
+    assert_eq!(recorded.of_user(&charlie).count(), 0, "nothing is recorded for refused terms");
+    let again = Server::start("127.0.0.1:0".parse().unwrap(), vec![model_cfg("nd", &nd_pkg)], MAX, refused(false))
+        .await
+        .unwrap();
+    let err = again.load().await.expect_err("CC-BY-ND-4.0 asks again on the next start");
+    assert!(err.contains("CLASS_REFUSED") && err.contains("--accept-terms"), "{err}");
+    again.stop().await;
 
     // 5. CLI flag parsing keeps --accept-terms and --catalog-user together.
     let parsed = config::Args::parse_with(

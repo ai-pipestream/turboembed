@@ -154,36 +154,21 @@ pub(in crate::lang) fn b_until(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// The query builder for `until`, `till`, `hasta` and `tot`: a whole
-/// period (`whole_date`) is taken in up to its end, as a range ending
+/// period is taken in up to its end, as a range ending
 /// there is (`until july 20`, `hasta julio`, `tot morgen`, `until 2 days
 /// from now`). A clock, a move with a clock part or an edge (`until 3 hours
 /// from now`, `until the start of next week`) stays a bound at its start.
 pub(in crate::lang) fn b_until_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let whole = whole_date(c, v.last()?)?;
-    relate(c, v.last()?, if whole.is_some() { Relation::Until } else { Relation::Before })
+    let value = v.last()?;
+    relate(c, value, bounds::DateCue::Until.relation(c, value)?)
 }
 
 /// The query builder for `by`: a day, named, relative or moved (`by friday`,
 /// `by tomorrow`, `by 2 days from now`), is taken in up to its end; a longer
 /// period (`by next week`, `by july`) or a clock stays a deadline before it.
 pub(in crate::lang) fn b_by_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let day = whole_date(c, v.last()?)? == Some(true);
-    relate(c, v.last()?, if day { Relation::Until } else { Relation::Before })
-}
-
-/// Whether a point names a whole calendar period: a date with no clock, no
-/// clock part in its move, no portion and no clip (`None` inside if not).
-/// Inside, whether that period is one day: a day named or counted (`friday`,
-/// `tomorrow`), or any date moved by whole days or longer (`2 weeks from
-/// today`), which lands on one day.
-fn whole_date(c: &Ctx<'_>, v: &Value) -> Option<Option<bool>> {
-    let TimeValue::Point { point, modifier, clip } = tval(c, v)? else { return None };
-    let whole = point.date != DateSpec::None
-        && point.time == TimeOfDay::None
-        && !point.shift.parts().iter().any(|(unit, _)| unit.is_clock())
-        && modifier.portion == Portion::Whole
-        && !clip;
-    Some(whole.then(|| point.date.is_day() || !point.shift.is_zero()))
+    let value = v.last()?;
+    relate(c, value, bounds::DateCue::By.relation(c, value)?)
 }
 
 fn is_possessive_mark(c: char) -> bool {
@@ -478,16 +463,29 @@ pub(super) fn part_of_day_follows(c: &Ctx<'_>) -> bool {
 
 /// Whether a part of the day that a date takes, and that a length can
 /// start from, starts right after the match: `morning`, `in the evening`,
-/// `at night`. A meal is no such part (`tomorrow lunch` is a day and a
-/// meal), and neither is a part graded by `early`, `late` or `later`: no
-/// length starts from `tomorrow early morning`.
+/// `at night`. It takes the forms a date pairs with (`dtp_date_part`):
+/// a plural only after `in the` (`tomorrow in the mornings`), so
+/// `tomorrow mornings` and `tomorrow at nights` are a day and a part
+/// that recurs, and `at the` takes no part. A meal is no such part
+/// (`tomorrow lunch` is a day and a meal), and neither is a part graded
+/// by `early`, `late` or `later`: no length starts from `tomorrow early
+/// morning`.
 pub(super) fn day_part_follows(c: &Ctx<'_>) -> bool {
     use crate::lang::en::time::clock::{PARTS, is_meal};
-    let Some(i) = part_word_after(c, false) else { return false };
-    crate::lang::en::time::ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| {
-        e.dim == crate::lang::en::time::PART
-            && usize::try_from(e.value).ok().and_then(|n| PARTS.get(n)).is_some_and(|&p| !is_meal(p))
-    })
+    use crate::lang::en::time::{ENGLISH_TIMES, PART, PLURAL};
+    let Some(mut i) = c.after() else { return false };
+    let in_the = c.word(i) == "in" && i + 1 < c.lexed.len() && c.word(i + 1) == "the";
+    if in_the {
+        i += 2;
+    } else if matches!(c.word(i), "in" | "at") {
+        i += 1;
+    }
+    i < c.lexed.len()
+        && ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| {
+            e.dim == PART
+                && (in_the || e.flags & PLURAL == 0)
+                && usize::try_from(e.value).ok().and_then(|n| PARTS.get(n)).is_some_and(|&p| !is_meal(p))
+        })
 }
 
 /// `end of the day tomorrow`, `eod on monday`, `end of the day 3 days

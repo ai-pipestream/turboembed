@@ -345,8 +345,15 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
             ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
         }
         // `de week van 10 april` is the week of a day, `de week 31` the
-        // week numbered.
-        "period_the_unit" => after != Some("van") && ctx.after().is_none_or(|a| ctx.lexeme(a).kind != Kind::Numeral),
+        // week numbered; when the number opens a moved date (`de week 3
+        // dagen vanaf vandaag`), `de week` still stands for this week.
+        "period_the_unit" => {
+            after != Some("van")
+                && ctx.after().is_none_or(|a| {
+                    ctx.lexeme(a).kind != Kind::Numeral
+                        || crate::lang::en::time::date::opens_moved_date(ctx, a, &DUTCH_TIMES, DT, DUR)
+                })
+        }
         // A year in words needs `in`: `in tweeduizend twintig`.
         "period_year_spelled" => before == Some("in"),
         _ => true,

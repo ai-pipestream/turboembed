@@ -140,6 +140,8 @@ pub const ENTRIES: &[Entry] = &[
     e("jr", UNIT, unit(YEAR, 1), 0),
     e("decennium", UNIT, unit(YEAR, 10), 0),
     e("decennia", UNIT, unit(YEAR, 10), PLURAL),
+    e("eeuw", UNIT, unit(YEAR, 100), 0),
+    e("eeuwen", UNIT, unit(YEAR, 100), PLURAL),
     e("maand", UNIT, unit(MONTH_U, 1), 0),
     e("maanden", UNIT, unit(MONTH_U, 1), PLURAL),
     e("mnd", UNIT, unit(MONTH_U, 1), 0),

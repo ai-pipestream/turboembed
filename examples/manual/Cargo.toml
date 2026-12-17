@@ -1,0 +1,25 @@
+[package]
+name = "turbo-manual-examples"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The manual's run blocks as Rust programs: one example per block under manual/examples, each run against a server in this crate's tests."
+
+[lib]
+name = "turbo_manual_examples"
+
+# One example per `run` row of manual/blocks.md, named as the block is.
+# The sources sit with the lessons, which quote them (docs/manual.md).
+[[example]]
+name = "embed"
+path = "../../manual/examples/embed.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+# The generated gRPC stubs alone: no in-process inference.
+turbo-client = { path = "../../clients/rust", default-features = false, features = ["grpc"] }
+
+[dev-dependencies]
+turbo-kserve = { path = "../../server" }
+turbo-manual = { path = "../../turbo-manual" }

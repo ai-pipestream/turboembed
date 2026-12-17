@@ -197,3 +197,174 @@ fn dutch_document_keeps_the_week_unsigned() {
     let dutch = TimeAnnotator::dutch();
     assert_eq!(rows(&dutch, "> 2026-W29"), rows(&dutch, "2026-W29"));
 }
+
+/// Each mention's surface and timex.
+fn timexes(a: &TimeAnnotator, text: &str) -> Vec<(String, String)> {
+    rows(a, text).into_iter().map(|(surface, _, _, timex, ..)| (surface, timex)).collect()
+}
+
+fn pairs(want: &[(&str, &str)]) -> Vec<(String, String)> {
+    want.iter().map(|&(surface, timex)| (surface.to_owned(), timex.to_owned())).collect()
+}
+
+/// A number with a time unit after it counts that unit; it is not the
+/// number of the week before it: `end of the week 3 days from today` is
+/// this week's end and the day three days on, not ISO week 3.
+#[test]
+fn a_counted_unit_after_the_week_is_no_week_number() {
+    let english = TimeAnnotator::english();
+    let spanish = TimeAnnotator::spanish();
+    let dutch = TimeAnnotator::dutch();
+    for (a, text, want) in [
+        (
+            &english,
+            "end of the week 3 days from today",
+            &[("end of the week", "2026-W29"), ("3 days from today", "2026-07-17")][..],
+        ),
+        (
+            &english,
+            "End Of The Week 3 Days From Today",
+            &[("End Of The Week", "2026-W29"), ("3 Days From Today", "2026-07-17")],
+        ),
+        (
+            &english,
+            "start of the week 3 days from today",
+            &[("start of the week", "2026-W29"), ("3 days from today", "2026-07-17")],
+        ),
+        (
+            &english,
+            "end of the week 3 weeks from today",
+            &[("end of the week", "2026-W29"), ("3 weeks from today", "2026-08-04")],
+        ),
+        (&english, "the week 3 days from today", &[("the week", "2026-W29"), ("3 days from today", "2026-07-17")]),
+        (
+            &english,
+            "end of the week 3 business days from today",
+            &[("end of the week", "2026-W29"), ("3 business days from today", "2026-07-17")],
+        ),
+        (
+            &english,
+            "end of the week 3\ndays from today",
+            &[("end of the week", "2026-W29"), ("3\ndays from today", "2026-07-17")],
+        ),
+        (
+            &spanish,
+            "fin de la semana 3 días después de hoy",
+            &[("fin de la semana", "2026-W29"), ("3 días después de hoy", "2026-07-17")],
+        ),
+        (
+            &dutch,
+            "einde van de week 3 dagen vanaf vandaag",
+            &[("einde van de week", "2026-W29"), ("3 dagen vanaf vandaag", "2026-07-17")],
+        ),
+        (&dutch, "de week 3 dagen vanaf vandaag", &[("de week", "2026-W29"), ("3 dagen vanaf vandaag", "2026-07-17")]),
+        (
+            &english,
+            "end of the week 3-days from today",
+            &[("end of the week", "2026-W29"), ("3-days from today", "2026-07-17")],
+        ),
+        (&dutch, "de week 3-dagen vanaf vandaag", &[("de week", "2026-W29"), ("3-dagen vanaf vandaag", "2026-07-17")]),
+        (
+            &english,
+            "end of the week 3d from today",
+            &[("end of the week", "2026-W29"), ("3d from today", "2026-07-17")],
+        ),
+        (&english, "the week 2 hours ago", &[("the week", "2026-W29"), ("2 hours ago", "2026-07-13T22:00:00")]),
+        (
+            &spanish,
+            "fin de la semana 3 días hábiles después de hoy",
+            &[("fin de la semana", "2026-W29"), ("3 días hábiles después de hoy", "2026-07-17")],
+        ),
+        // A week number with no unit after it is still that week.
+        (&english, "the week 3", &[("the week 3", "2026-W03")]),
+        (&english, "week 12", &[("week 12", "2026-W12")]),
+        (&english, "week 52", &[("week 52", "2026-W52")]),
+        (&english, "week 53", &[("week 53", "2026-W53")]),
+        (&english, "week 10 km", &[("week 10", "2026-W10")]),
+        (&english, "week 3 of 2026", &[("week 3 of 2026", "2026-W03")]),
+        (&english, "week 3, 2 days later", &[("week 3", "2026-W03"), ("2 days later", "2026-07-16")]),
+        (&spanish, "semana 3", &[("semana 3", "2026-W03")]),
+        (&spanish, "semana 12", &[("semana 12", "2026-W12")]),
+        (&dutch, "week 3", &[("week 3", "2026-W03")]),
+        (&dutch, "de week 31", &[("week 31", "2026-W31")]),
+    ] {
+        assert_eq!(timexes(a, text), pairs(want), "{text}");
+    }
+}
+
+/// A unit after the week's number takes the number only when a word that
+/// moves a point by it follows (`3 days from today`). With no move, or with
+/// a paragraph break before it, the number stays the week's: `Week 3 Day 2`
+/// is a schedule, `week 12 business review` a heading, and `semana 3-días`
+/// no Spanish length.
+#[test]
+fn a_unit_with_no_move_after_it_keeps_the_week_number() {
+    let english = TimeAnnotator::english();
+    let spanish = TimeAnnotator::spanish();
+    let dutch = TimeAnnotator::dutch();
+    let w03 = ("2026-W03", "2026-01-12T00:00", "2026-01-19T00:00");
+    let w04 = ("2026-W04", "2026-01-19T00:00", "2026-01-26T00:00");
+    let w12 = ("2026-W12", "2026-03-16T00:00", "2026-03-23T00:00");
+    for (a, text, surface, (timex, start, end)) in [
+        (&english, "Week 3 Day 2", "Week 3", w03),
+        (&english, "week 3 days 1 to 5", "week 3", w03),
+        (&english, "week 4 year plan", "week 4", w04),
+        (&english, "week 3 min read", "week 3", w03),
+        (&english, "week 3 days", "week 3", w03),
+        (&english, "week 12 business review", "week 12", w12),
+        (&english, "week 12 working papers", "week 12", w12),
+        (&english, "week 3 working from home", "week 3", w03),
+        (&english, "week 3 business trip from home", "week 3", w03),
+        (&english, "week 3 working hours from home", "week 3", w03),
+        (&english, "week 12\n\ndays later", "week 12", w12),
+        (&english, "Week 12\r\n\r\nDays from home were long", "Week 12", w12),
+        (&english, "week 12\u{2029}days ago", "week 12", w12),
+        (&spanish, "semana 3-días", "semana 3", w03),
+        (&spanish, "Semana 3 - días 1 a 5", "Semana 3", w03),
+        (&spanish, "semana 12 hora de salida", "semana 12", w12),
+        (&spanish, "semana 3 días", "semana 3", w03),
+        (&dutch, "week 3 dag 2", "week 3", w03),
+    ] {
+        let want = row(surface, TimeKind::DateRange, TimeGrain::Week, timex, Relation::None, Some(start), Some(end));
+        assert_eq!(rows(a, text), [want], "{text:?}");
+    }
+}
+
+/// A unit and a move word take the number from the week only when the
+/// grammar reads them as a moved date. `3 days from the list`, `after the
+/// meeting` and `before lunch` name no date, so the number stays the
+/// week's; `3 days from today` is a moved date, so it takes the number.
+#[test]
+fn a_move_that_names_no_date_keeps_the_week_number() {
+    let english = TimeAnnotator::english();
+    let spanish = TimeAnnotator::spanish();
+    let dutch = TimeAnnotator::dutch();
+    let week_3 = |surface: &str| {
+        let (start, end) = (Some("2026-01-12T00:00"), Some("2026-01-19T00:00"));
+        row(surface, TimeKind::DateRange, TimeGrain::Week, "2026-W03", Relation::None, start, end)
+    };
+    for (a, text, surface) in [
+        (&english, "week 3 days from the list", "week 3"),
+        (&english, "week 3 days after the meeting", "week 3"),
+        (&english, "the week 3 days from the list", "the week 3"),
+        (&spanish, "semana 3 días desde la lista", "semana 3"),
+        (&spanish, "semana 3 días antes de la lista", "semana 3"),
+    ] {
+        assert_eq!(rows(a, text), [week_3(surface)], "{text:?}");
+    }
+    let [before_lunch] = <[Row; 1]>::try_from(rows(&english, "before lunch")).unwrap();
+    assert_eq!(rows(&english, "week 3 days before lunch"), [week_3("week 3"), before_lunch]);
+    // A moved date still takes the number.
+    for (a, text, want) in [
+        (&english, "week 3 days from today", ("3 days from today", "2026-07-17")),
+        (&english, "week 3 days later", ("3 days later", "2026-07-17")),
+        (&english, "week 3d later", ("3d later", "2026-07-17")),
+        (&english, "week 3 business days after christmas", ("3 business days after christmas", "2026-12-30")),
+        (&spanish, "semana 3 días después de hoy", ("3 días después de hoy", "2026-07-17")),
+        (&spanish, "semana 3 días hábiles después de hoy", ("3 días hábiles después de hoy", "2026-07-17")),
+        (&spanish, "semana 3h después", ("3h después", "2026-07-14T03:00:00")),
+        (&dutch, "week 3 dagen vanaf vandaag", ("3 dagen vanaf vandaag", "2026-07-17")),
+    ] {
+        assert_eq!(timexes(a, text), pairs(&[want]), "{text:?}");
+    }
+}
