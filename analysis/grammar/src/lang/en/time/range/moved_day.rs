@@ -4,8 +4,8 @@
 use crate::lang::en::time::compared::bounds_a_move;
 use crate::lang::en::time::compose::head_words;
 use crate::lang::en::time::emit_point;
-use crate::time::comparison_cue;
 use crate::time::duration::{MILLI, Unit};
+use crate::time::{ComparisonCue, comparison_cue};
 
 use super::bounds::past_cue_hyphen;
 use super::for_length::length_start;
@@ -82,16 +82,32 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     );
     let than = bare || matches!(lead.as_slice(), [.., "than"]);
     let alone = after_within(c) || (bare && !matches!(lead.as_slice(), ["no" | "not", _, _]));
-    let left_behind = if alone { !always } else { than && !dated };
+    // Dutch `langer dan` and `korter dan` have no rule with a move after
+    // them but `langer dan 3 maanden voor kerstmis`, which reads its own
+    // move, so no move is built after them, the one always read neither:
+    // `langer dan 3 maanden vanaf kerstmis` keeps its head on the length.
+    let length_head = matches!(lead.as_slice(), [.., "langer" | "korter", "dan"]);
+    let left_behind = length_head || if alone { !always } else { than && !dated };
     let next = next_word(c);
-    let starts_more = next.is_some_and(|w| to.contains(&w)) || c.after().is_some_and(|i| ends_an_hour(c, i));
+    let starts_more =
+        next.is_some_and(|w| to.contains(&w)) || c.after().is_some_and(|i| ends_an_hour(c, i)) || clock_goes_on(c);
     if left_behind || (!always && starts_more) {
         return None;
     }
+    // An upper head (`at most`, `under`, `no more than`) bounds the far
+    // end of a move only, so the moved point alone would drop the point
+    // the move starts from. The move that was always read keeps the
+    // reading of the head's rule (`at most 2 days after today`); after
+    // any other move the length keeps its head and the point its bound.
+    if !alone && !always && upper_head(&lead) {
+        return None;
+    }
     // Hours from a day followed by a part of it or a clock (`3 hours after
-    // tomorrow morning`, `3 hours after tomorrow at 9`) do not start at its
-    // 00:00: the part or the clock belongs to the point.
-    if clock && (part_of_day_follows(c) || next == Some("at")) {
+    // tomorrow morning`, `3 hours after tomorrow at 9`, `half an hour from
+    // today 5pm - 7pm`) do not start at its 00:00: the part or the clock
+    // belongs to the point.
+    let number_next = next.is_some_and(|w| w.starts_with(|ch: char| ch.is_ascii_digit()));
+    if clock && (part_of_day_follows(c) || next == Some("at") || number_next) {
         return None;
     }
     let moved = moved_point(point, &d)?;
@@ -104,6 +120,36 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
         return None;
     }
     emit_point(c, moved)
+}
+
+/// Whether the length `v` moves a day to a day: whole units (`3 meses`) or
+/// a length with an exact span (`1,5 días`). A fraction of a month or a
+/// year (`1,5 meses`) has neither, so a move by it lands nowhere.
+pub(in crate::lang) fn has_span(c: &Ctx<'_>, v: &Value) -> bool {
+    duration_of(c, v).is_some_and(|d| d.exact().is_some() || d.parts().iter().all(|&(_, k)| k % MILLI == 0))
+}
+
+/// Whether the head before the match states an upper bound: `at most`,
+/// `under`, `no more than`, Spanish `como máximo` and `no más de`.
+fn upper_head(lead: &[&str]) -> bool {
+    let cue = match lead {
+        [.., "no", "mas" | "más", "de"] => Some(ComparisonCue::Lte),
+        _ => comparison_cue(lead).map(|(_, cue)| cue),
+    };
+    matches!(cue, Some(ComparisonCue::Lt | ComparisonCue::Lte))
+}
+
+/// Whether the match stops inside a clock written with a colon or a full
+/// stop: `17` of `17:00`, `9` of `9.30`. The rest of the clock belongs to
+/// the point, so nothing moves from the part before it.
+fn clock_goes_on(c: &Ctx<'_>) -> bool {
+    let glued = |i: usize| i < c.lexed.len() && c.lexeme(i).start == c.lexeme(i - 1).end;
+    c.after().is_some_and(|i| {
+        matches!(c.punct(i), Some(':' | '.'))
+            && glued(i)
+            && glued(i + 1)
+            && c.word(i + 1).starts_with(|ch: char| ch.is_ascii_digit())
+    })
 }
 
 /// The word after the match. The full stop of `9 p.m.` does not hide the
@@ -200,10 +246,15 @@ fn point_move(c: &Ctx<'_>, v: &[Value], after: bool) -> Option<(Point, Duration,
         return None;
     }
     // A clock that starts a range (`more than 3 hours after 5pm to 7pm`,
-    // `9 p.m. to 7pm`) is not moved alone: the length keeps its comparison
-    // and the range its own bound.
+    // `9 p.m. to 7pm`, `tomorrow at 17:00 to 19:00`) is not moved alone,
+    // and neither is the hour of a clock that goes on (`17` of `17:00`):
+    // the length keeps its comparison and the range its own bound.
     let connector = |w: &str| TO_WORDS.contains(&w) || matches!(w, "a" | "al" | "hasta" | "tot");
-    if point.date == DateSpec::None && next_word(c).is_some_and(connector) {
+    // Dutch `t/m` (`tot en met`) is three words.
+    let word = |k: usize| c.after().map(|i| i + k).filter(|&i| i < c.lexed.len()).map(|i| c.word(i));
+    let through = word(0) == Some("t") && word(1) == Some("/") && word(2) == Some("m");
+    let timed = point.date == DateSpec::None || point.time != TimeOfDay::None;
+    if (timed && (next_word(c).is_some_and(connector) || through)) || clock_goes_on(c) {
         return None;
     }
     let d = exact_from(&point, &duration_of(c, &v[0])?.for_shift())?;
@@ -296,6 +347,13 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
 }
 
 fn shifted_point(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Value> {
+    // A negation before `more than` makes the bound on the moved point an
+    // upper one, which drops the point the move starts from (`no more
+    // than 3 hours after 5pm` is not every time up to 20:00), so the
+    // length keeps its head and the point its bound, as after `at most`.
+    if more && matches!(head_words(c).as_slice(), [.., "no" | "not" | "niet"]) {
+        return None;
+    }
     let (point, d, moved) = point_move(c, v, after)?;
     if more {
         let relation = if after { Relation::After } else { Relation::Before };

@@ -501,6 +501,13 @@ where they choose a reading:
   `dentro de 3 días desde mañana`), Dutch `niet minder dan 3 uur voor
   morgen om 9 uur` keeps `minder dan 3 uur` and the bound, and a Dutch
   hour is not cut from `uur` (`3 dagen na morgen om 9 uur tot vrijdag`).
+  A length with no span from a day moves nothing (`menos de 1,5 meses
+  desde 2026-07-01` keeps `menos de 1,5 meses` and `desde 2026-07-01`),
+  no move is built after Dutch `langer dan` or `korter dan` (`langer
+  dan 3 maanden vanaf kerstmis` keeps its head on the length; `langer
+  dan 3 maanden voor kerstmis` reads its own move), and an upper head
+  keeps its length as before `after`: `at most 3 hours from tomorrow`
+  is a length and `from tomorrow`.
 - Rule B, today: a move in hours, minutes or seconds from the deictic
   today (`today`, `hoy`, `vandaag`) counts from the reference instant,
   as `3 hours from now` does. `today` alone is the whole day, but a
@@ -568,6 +575,17 @@ where they choose a reading:
   only the full stop of `9 p.m.` lets a connector after it count. A
   query refuses `less than half a day before 2 days ago` whole, with its
   comparison, as it refuses `less than half a day before today`.
+- An upper head bounds only the far end of a move, so it does not take a
+  moved point, which would drop the point the move starts from: `at most
+  3 hours after 5pm`, `under 3 hours after today`, `no more than three
+  hours before noon` and Spanish `no más de 3 horas antes de las 5` keep
+  the head on the length and the point its own bound. A lower head still
+  bounds the moved point (`at least 3 hours after 5pm` is 20:00 and
+  later), and a whole-day move from today keeps the reading it always
+  had (`at most 2 days after today`). A clock that goes on past the match
+  (`17` of `17:00`), a clock after a day (`today 5pm`) and a timed point
+  that starts a range (`tomorrow at 9 to 5pm`, Dutch `morgen om 17:00 t/m
+  19:00`) are not cut from their point either.
 - A fraction of a day or a week in `less than`, `no less than` or `more
   than N after` or `before <day>` is that many hours: `less than 1.5
   days after today` reads as `less than 36 hours after today`, `más de

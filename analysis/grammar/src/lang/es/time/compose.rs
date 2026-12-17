@@ -60,9 +60,12 @@ fn b_moved_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// also opens a range, so every move gives way to a connector after the
 /// point, a move in whole days too: `3 días desde hoy hasta el viernes`
 /// is a length and a range. `dentro de 3 días desde mañana` keeps its
-/// window and its bound as well.
+/// window and its bound as well. A length with no span from a day (`1,5
+/// meses`) moves nothing, so `menos de 1,5 meses desde 2026-07-01` keeps
+/// its length, its head and its bound, as it did before `desde` moved.
 fn b_moved_since(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if c.after().is_some_and(|i| TO.contains(&c.word(i))) || crate::lang::en::time::range::after_within(c) {
+    let range = crate::lang::en::time::range::after_within(c) || c.after().is_some_and(|i| TO.contains(&c.word(i)));
+    if range || !crate::lang::en::time::range::has_span(c, &v[0]) {
         return None;
     }
     b_moved_after(v, c)
