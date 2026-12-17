@@ -512,16 +512,29 @@ pub(super) fn part_of_day_follows(c: &Ctx<'_>) -> bool {
 
 /// Whether a part of the day that a date takes, and that a length can
 /// start from, starts right after the match: `morning`, `in the evening`,
-/// `at night`. A meal is no such part (`tomorrow lunch` is a day and a
-/// meal), and neither is a part graded by `early`, `late` or `later`: no
-/// length starts from `tomorrow early morning`.
+/// `at night`. It takes the forms a date pairs with (`dtp_date_part`):
+/// a plural only after `in the` (`tomorrow in the mornings`), so
+/// `tomorrow mornings` and `tomorrow at nights` are a day and a part
+/// that recurs, and `at the` takes no part. A meal is no such part
+/// (`tomorrow lunch` is a day and a meal), and neither is a part graded
+/// by `early`, `late` or `later`: no length starts from `tomorrow early
+/// morning`.
 pub(super) fn day_part_follows(c: &Ctx<'_>) -> bool {
     use crate::lang::en::time::clock::{PARTS, is_meal};
-    let Some(i) = part_word_after(c, false) else { return false };
-    crate::lang::en::time::ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| {
-        e.dim == crate::lang::en::time::PART
-            && usize::try_from(e.value).ok().and_then(|n| PARTS.get(n)).is_some_and(|&p| !is_meal(p))
-    })
+    use crate::lang::en::time::{ENGLISH_TIMES, PART, PLURAL};
+    let Some(mut i) = c.after() else { return false };
+    let in_the = c.word(i) == "in" && i + 1 < c.lexed.len() && c.word(i + 1) == "the";
+    if in_the {
+        i += 2;
+    } else if matches!(c.word(i), "in" | "at") {
+        i += 1;
+    }
+    i < c.lexed.len()
+        && ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| {
+            e.dim == PART
+                && (in_the || e.flags & PLURAL == 0)
+                && usize::try_from(e.value).ok().and_then(|n| PARTS.get(n)).is_some_and(|&p| !is_meal(p))
+        })
 }
 
 /// `end of the day tomorrow`, `eod on monday`, `end of the day 3 days

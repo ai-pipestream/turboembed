@@ -422,3 +422,81 @@ fn a_head_binds_its_day_when_the_part_after_it_does_not_join_the_day() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// A date takes a plural part of the day only after `in the`, and no part
+/// after `at the`, so `tomorrow mornings` and `monday at the morning` are
+/// a day and a part apart. A head before a length from that day binds the
+/// day as on main: it is never left in the free text, and its bound is the
+/// day's. `in the mornings` still joins its day, and the head compares the
+/// length.
+#[test]
+fn a_head_binds_its_day_when_a_part_after_it_takes_no_date() {
+    use QueryComparisonOp::{Eq, Gte, Lt, Range};
+    let at = |s| Some(local(s));
+    let part = |s: &'static str| (s, Eq, None, None);
+    let morning = ("morning", Range, Some(8 * 3600), Some(12 * 3600));
+    let monday = ("less than 3 days starting monday", Range, at("2026-07-20T00:00"), at("2026-07-23T00:00"));
+    let mut failures = Vec::new();
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, want) in [
+            (
+                "less than 3 days starting tomorrow mornings",
+                vec![
+                    ("less than 3 days starting tomorrow", Range, at("2026-07-15T00:00"), at("2026-07-18T00:00")),
+                    part("mornings"),
+                ],
+            ),
+            (
+                "more than 2 hours starting tomorrow nights",
+                vec![("more than 2 hours starting tomorrow", Gte, at("2026-07-15T02:00"), None), part("nights")],
+            ),
+            (
+                "at least 2 hours starting tomorrow in evenings",
+                vec![("at least 2 hours starting tomorrow", Gte, at("2026-07-15T02:00"), None), part("in evenings")],
+            ),
+            ("less than 3 days starting monday at nights", vec![monday, part("nights")]),
+            (
+                "no more than 3 days starting next monday afternoons",
+                vec![
+                    ("no more than 3 days starting next monday", Range, at("2026-07-20T00:00"), at("2026-07-23T00:00")),
+                    part("afternoons"),
+                ],
+            ),
+            (
+                "no more than 3 days starting july 20 mornings",
+                vec![
+                    ("no more than 3 days starting july 20", Range, at("2026-07-20T00:00"), at("2026-07-23T00:00")),
+                    part("mornings"),
+                ],
+            ),
+            ("less than 3 days starting monday at the morning", vec![monday, morning]),
+            (
+                "at least 2 hours starting tomorrow at the morning",
+                vec![("at least 2 hours starting tomorrow", Gte, at("2026-07-15T02:00"), None), morning],
+            ),
+            (
+                "less than 3 days starting tomorrow in the mornings",
+                vec![
+                    ("less than 3 days", Lt, None, None),
+                    ("starting tomorrow in the mornings", Gte, at("2026-07-15T08:00"), None),
+                ],
+            ),
+            (
+                "less than 3 days starting tomorrow in the nights",
+                vec![
+                    ("less than 3 days", Lt, None, None),
+                    ("starting tomorrow in the nights", Gte, at("2026-07-15T20:00"), None),
+                ],
+            ),
+        ] {
+            let want = want.into_iter().map(|(s, op, a, b)| (s.to_owned(), op, a, b)).collect::<Vec<_>>();
+            let (got, free) = rows(&analyzer, query);
+            let stranded = free.split_whitespace().any(|w| matches!(w, "no" | "less" | "more" | "than" | "least" | "most"));
+            if got != want || stranded {
+                failures.push(format!("{language} {query:?}:\n   got {got:?} free {free:?}\n  want {want:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

@@ -532,7 +532,11 @@ where they choose a reading:
   a head before `tomorrow lunch`, `christmas morning`, `next week
   morning` or `tomorrow early morning` binds the point as it does alone:
   `at least 2 hours starting tomorrow lunch` is 2026-07-15 02:00 on,
-  with `lunch` left over.
+  with `lunch` left over. A date takes a plural part only after `in the`
+  (`tomorrow in the mornings`) and no part after `at the`, so a head
+  before `tomorrow mornings`, `tomorrow at nights` or `monday at the
+  morning` binds the day too: `more than 2 hours starting tomorrow
+  nights` is 2026-07-15 02:00 on, with `nights` apart.
 - A day counted from today and moved by whole days or weeks is the day
   it lands on, and a second move starts from that day. With today
   2026-03-01, `1 month after 1 day ago` is 2026-03-28, as `1 month after
