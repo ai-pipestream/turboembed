@@ -21,7 +21,7 @@ pub(crate) struct Placement {
     pub(crate) execution: BundleExecution,
 }
 
-fn backend_from_name(raw: &str) -> api::Result<(DeviceBackend, &'static str)> {
+pub(super) fn backend_from_name(raw: &str) -> api::Result<(DeviceBackend, &'static str)> {
     match raw {
         "cpu" => Ok((DeviceBackend::Cpu, "cpu")),
         "cuda" => Ok((DeviceBackend::Cuda, "cuda")),
@@ -33,7 +33,7 @@ fn backend_from_name(raw: &str) -> api::Result<(DeviceBackend, &'static str)> {
     }
 }
 
-fn kind_from_c(raw: u32) -> api::Result<(DeviceKind, &'static str)> {
+pub(super) fn kind_from_c(raw: u32) -> api::Result<(DeviceKind, &'static str)> {
     match raw {
         TURBO_DEVICE_CPU => Ok((DeviceKind::Cpu, "cpu")),
         TURBO_DEVICE_GPU => Ok((DeviceKind::Gpu, "gpu")),

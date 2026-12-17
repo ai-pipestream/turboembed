@@ -1,31 +1,28 @@
-use std::sync::Arc;
-
 use turbo_analysis::analyzer::Builder;
 use turbo_analysis::{EvidenceStep, Key, ModelRef};
 use turbo_relation::{
-    Gliner2Relations, Mention, RelationError, RelationScorer, Relations, ZeroShotRelationAnnotator,
-    ZeroShotRelationConfig,
+    Mention, RelationError, RelationScorer, Relations, ZeroShotRelationAnnotator, ZeroShotRelationConfig,
 };
 
 use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT};
 use crate::metrics::DeviceQueue;
-use crate::state::State;
+use crate::state::{RelationPackage, State};
 
 #[derive(Clone)]
 pub(super) struct RelationTarget {
-    model: Arc<Gliner2Relations>,
+    model: RelationPackage,
     queue: Option<DeviceQueue>,
 }
 
 impl RelationTarget {
-    pub(super) fn untracked(model: Arc<Gliner2Relations>) -> Self {
+    pub(super) fn untracked(model: RelationPackage) -> Self {
         Self { model, queue: None }
     }
 }
 
 impl RelationScorer for RelationTarget {
     fn execution(&self) -> Option<turbo_analysis::Execution> {
-        self.model.as_ref().execution().cloned()
+        self.model.execution()
     }
 
     fn model_ref(&self) -> Option<ModelRef> {
@@ -59,15 +56,19 @@ pub(super) fn open(state: Option<&State>, name: &str) -> Result<RelationTarget, 
         return Err(Failure::new(
             TURBO_E_INVALID_ARGUMENT,
             0,
-            "turbo:zero-shot-relations requires relation_model to name a GLiNER2 package",
+            "turbo:zero-shot-relations requires relation_model to name a GLiNER2 or GLiREL relation package",
         ));
     }
     let state = state.ok_or_else(|| {
-        Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, "turbo:zero-shot-relations requires a loaded GLiNER2 package")
+        Failure::new(
+            TURBO_E_BUNDLE_NOT_FOUND,
+            0,
+            "turbo:zero-shot-relations requires a loaded GLiNER2 or GLiREL relation package",
+        )
     })?;
     let (served, _) = state.peek(name)?;
     let model = served.relations.get().cloned().ok_or_else(|| {
-        Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, format!("model {name} is not a GLiNER2 relation package"))
+        Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, format!("model {name} is not a GLiNER2 or GLiREL relation package"))
     })?;
     Ok(RelationTarget { model, queue: DeviceQueue::for_package(state, &served) })
 }

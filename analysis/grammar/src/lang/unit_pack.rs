@@ -29,8 +29,11 @@ pub(crate) const BARE: u8 = 1;
 pub(crate) const PREFIX: u8 = 2;
 /// A unit only in lowercase (`m`, not the `M` of a million).
 pub(crate) const LOWER: u8 = 4;
+/// A unit whose prefix letter is lowercase and whose litre letter may be
+/// either (`dl` or `dL`, not `DL` or `Dl`).
+pub(crate) const LOWER_PREFIX: u8 = 8;
 /// A unit only with a lowercase letter (`Tm`, not the trademark sign `TM`).
-pub(crate) const NOT_CAPS: u8 = 8;
+pub(crate) const NOT_CAPS: u8 = 16;
 
 /// A unit word of a language's lexicon.
 pub(crate) struct Word {
@@ -111,8 +114,9 @@ pub(crate) fn tonne(_: &[Value], _: &Ctx<'_>) -> Option<Value> {
 
 /// A unit word, read as bytes when written with a capital `B` (`MB`),
 /// `o`, `oc`, `of` and `ok` only after `º`, a [`LOWER`] word only when
-/// written without a capital, and a [`NOT_CAPS`] word only when written
-/// with a lowercase letter.
+/// written without a capital, a [`LOWER_PREFIX`] word only when its first
+/// letter is lowercase, and a [`NOT_CAPS`] word only when written with a
+/// lowercase letter.
 pub(crate) fn raw<L: UnitWords>(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let (i, flags) = v[0].term()?;
     let entry = L::WORDS.get(i as usize)?;
@@ -132,9 +136,11 @@ pub(crate) fn raw<L: UnitWords>(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
 }
 
 /// Whether `written` may be the unit word `entry` with the lexicon flags
-/// `flags`: a [`LOWER`] word has no capital.
+/// `flags`: a [`LOWER`] word has no capital, a [`LOWER_PREFIX`] word has a
+/// lowercase first letter, and a [`NOT_CAPS`] word has a lowercase letter.
 fn spelled(entry: &Word, flags: u8, written: &str) -> bool {
     !(flags & LOWER != 0 && written.chars().any(char::is_uppercase))
+        && !(flags & LOWER_PREFIX != 0 && written.chars().next().is_some_and(char::is_uppercase))
         && (flags & NOT_CAPS == 0 || written.chars().any(char::is_lowercase))
         && entry.accepts_spelling(written)
 }
