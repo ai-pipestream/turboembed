@@ -241,6 +241,12 @@ pub(super) fn b_day_rel(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::day_rel(c, n as i16)
 }
 
+/// `semana 3`: that week of the year, unless the number opens a moved
+/// date (`la semana 3 días después de hoy`).
+pub(super) fn b_week_number(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    en::week_number(v, c, &crate::lang::es::time::SPANISH_TIMES, DT, DUR)
+}
+
 /// `semana 27 del año pasado`.
 pub(super) fn b_week_n_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_week_n(&[v[0], *v.last()?], c)

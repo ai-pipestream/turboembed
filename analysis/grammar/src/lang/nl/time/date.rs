@@ -19,8 +19,8 @@ use super::super::rules::{STE, suffix_fits};
 use super::super::{INT, ORD};
 use super::lexicon::{self, HOLIDAYS};
 use super::{
-    ABBR, DATE, DAYWORD, DIG, DOM, HOL, HOLIDAY, MD, MDAY, MONTH, MONTHD, PERIOD, QTR, RELW, SEASON, SEP, SHORT, UNIT,
-    WD, WEEKDAY, YEAR,
+    ABBR, DATE, DAYWORD, DIG, DOM, DT, DUR, HOL, HOLIDAY, MD, MDAY, MONTH, MONTHD, PERIOD, QTR, RELW, SEASON, SEP,
+    SHORT, UNIT, WD, WEEKDAY, YEAR,
 };
 
 /// `'18`, `'90`: two digits after an apostrophe.
@@ -224,6 +224,12 @@ const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item],
     r(name, dim, 0, items, build)
 }
 
+/// `week 3`: that week of the year, unless the number opens a moved date
+/// (`de week 3 dagen vanaf vandaag`).
+fn b_week_number(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    en::week_number(v, c, &super::DUTCH_TIMES, DT, DUR)
+}
+
 pub(super) static RULES: &[Rule] = &[
     rr("sep_slash", SEP, &[word("/")], en::b_sep),
     rr("sep_dash", SEP, &[word("-")], en::b_sep),
@@ -372,7 +378,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("period_same_het", PERIOD, &[word("hetzelfde"), node(UNIT)], en::b_undefined),
     rr("period_that", PERIOD, &[word("dat"), node(UNIT)], en::b_undefined),
     rr("period_that_die", PERIOD, &[word("die"), node(UNIT)], en::b_undefined),
-    rr("period_week_n", PERIOD, &[word("week"), node(DIG)], en::b_week_n),
+    rr("period_week_n", PERIOD, &[word("week"), node(DIG)], b_week_number),
     rr("period_week_n_of", PERIOD, &[word("week"), node(DIG), word("van"), node(PERIOD)], en::b_week_n),
     rr("period_decade", PERIOD, &[word("jaren"), node(DIG)], b_decade),
     rr("period_decade_de", PERIOD, &[word("de"), word("jaren"), node(DIG)], b_decade),

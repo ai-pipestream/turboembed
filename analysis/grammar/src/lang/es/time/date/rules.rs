@@ -177,7 +177,7 @@ pub(crate) static RULES: &[Rule] = &[
         &[word("la"), word("semana"), word("despues"), word("de"), word("la"), word("proxima")],
         en::b_week_after_next,
     ),
-    rr("period_week_n", PERIOD, &[word("semana"), node(DIG)], en::b_week_n),
+    rr("period_week_n", PERIOD, &[word("semana"), node(DIG)], b_week_number),
     rr("period_week_n_of", PERIOD, &[word("semana"), node(DIG), node(DE), node(PERIOD)], b_week_n_of),
     rr("period_week_n_of_year", PERIOD, &[word("semana"), node(DIG), node(DE), node(YEAR)], |v, c| {
         let w = en::small(&v[0])?;
