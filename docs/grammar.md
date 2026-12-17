@@ -571,8 +571,8 @@ where they choose a reading:
   months from tomorrow`, `1.5 years ago`, `1,5 meses después de hoy` and
   `1,5 maand na 2026-07-01` stay free text, with no bound read from the
   day and no month read from `ago`. A whole length (`3 months after
-  today`) and a clock length, which reads apart from the day (`36 hours
-  after today`), are unchanged. Only the length just before the
+  today`) and a clock length (`36 hours after today`) read as one
+  mention and are unchanged. Only the length just before the
   relation is refused, with the parts joined to it by `and`, `y` or
   `en` (`1 month and 1.5 years after today`): a length or a comparison
   written before it with no joining word is its own mention and keeps
