@@ -235,8 +235,18 @@ async fn without_admin_acceptances_are_listed_but_not_changed() {
 
 /// The tiny test bundle, copied with its manifest naming `licence`.
 fn bundle_under(home: &Home, licence: &str) -> PathBuf {
-    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata/tiny-bert-bundle");
-    let to = home.0.join(format!("bundle-{licence}"));
+    let to = copy_of("tiny-bert-bundle", &home.0.join(format!("bundle-{licence}")));
+    let m = to.join("manifest.json");
+    let text =
+        fs::read_to_string(&m).unwrap().replace("\"license\": \"Apache-2.0\"", &format!("\"license\": \"{licence}\""));
+    fs::write(&m, text).unwrap();
+    to
+}
+
+/// A copy of the test bundle `name` at `to`.
+fn copy_of(name: &str, to: &Path) -> PathBuf {
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata").join(name);
+    let to = to.to_path_buf();
     let mut stack = vec![(from, to.clone())];
     while let Some((src, dst)) = stack.pop() {
         fs::create_dir_all(&dst).unwrap();
@@ -249,10 +259,31 @@ fn bundle_under(home: &Home, licence: &str) -> PathBuf {
             }
         }
     }
-    let m = to.join("manifest.json");
-    let text =
-        fs::read_to_string(&m).unwrap().replace("\"license\": \"Apache-2.0\"", &format!("\"license\": \"{licence}\""));
-    fs::write(&m, text).unwrap();
+    to
+}
+
+/// The tiny bundle of heads, whose encoder is Apache-2.0, copied with
+/// its `pos` head recording `class` and, with `spdx`, the licence of the
+/// data it was trained on.
+fn heads_bundle_under(home: &Home, name: &str, class: Option<&str>, spdx: Option<&str>) -> PathBuf {
+    let to = copy_of("tiny-bert-heads-bundle", &home.0.join(name));
+    let path = to.join("manifest.json");
+    let mut m: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    if let Some(class) = class {
+        m["model"]["license_class"] = "CLASS_PERMISSIVE".into();
+        m["heads"][0]["license_class"] = class.into();
+    }
+    if let Some(spdx) = spdx {
+        m["head_provenance"] = serde_json::json!([{
+            "head": "pos", "commit": "0".repeat(40), "encoder_manifest_sha256": "0".repeat(64),
+            "corpus_id": "a-treebank", "corpus_name": "A treebank", "license": spdx, "spdx": spdx,
+            "terms": "https://example.org/treebank/README", "attribution": "Trained on a treebank.",
+            "corpus_sha256": "0".repeat(64), "recorded": "1", "best_epoch": 1, "metric": "accuracy",
+            "dev_score": 0.5, "test_score": 0.5, "baseline_score": 0.25
+        }]);
+    }
+    assert_eq!(m["heads"][0]["name"], "pos");
+    fs::write(&path, serde_json::to_vec_pretty(&m).unwrap()).unwrap();
     to
 }
 
@@ -285,5 +316,63 @@ async fn load_bundle_needs_the_loading_users_acceptance() {
     assert_eq!(refusal(&e).1, TURBO_E_INVALID_STATE, "one user's acceptance is not another's: {e:?}");
     let free = bundle_under(&home, "Apache-2.0");
     a.load_bundle(load("free", &free, "")).await.unwrap();
+    s.stop().await;
+}
+
+/// A head trained on share-alike data makes the bundle share-alike,
+/// whatever the encoder's licence: LoadBundle by path needs the loading
+/// user's acceptance of the data's licence (#4478). A head that records
+/// the class and names no licence to accept is refused by name.
+#[tokio::test]
+async fn load_bundle_checks_what_a_head_was_trained_on() {
+    use turbo_kserve::proto::result::analysis_service_client::AnalysisServiceClient;
+    use turbo_kserve::proto::result::{DeviceBackend, DeviceName, LoadBundleRequest};
+    let home = Home::new("load-heads");
+    let (s, mut c) = start(&home.0, true).await;
+    let mut a = AnalysisServiceClient::connect(format!("http://{}", s.local_addr())).await.unwrap();
+    let load = |name: &str, dir: &Path, user: &str| LoadBundleRequest {
+        name: name.into(),
+        bundle: dir.to_str().unwrap().into(),
+        sessions: 1,
+        device_name: Some(DeviceName { backend: DeviceBackend::Cpu as i32, ordinal: 0 }),
+        user: user.into(),
+        ..Default::default()
+    };
+    let trained = heads_bundle_under(&home, "trained", Some("CLASS_SHARE_ALIKE"), Some("CC-BY-SA-4.0"));
+    let e = a.load_bundle(load("trained", &trained, "alice")).await.unwrap_err();
+    assert_eq!(refusal(&e).1, TURBO_E_INVALID_STATE, "{e:?}");
+    let named = "(training data of head \"pos\"): CC-BY-SA-4.0 is CLASS_SHARE_ALIKE";
+    assert!(e.message().contains(named) && e.message().contains("alice has not accepted"), "{e:?}");
+    assert!(e.message().contains(SA_TEXT), "{e:?}");
+    let e = a.load_bundle(load("trained", &trained, "")).await.unwrap_err();
+    assert_eq!(refusal(&e), (Code::FailedPrecondition, TURBO_E_INVALID_STATE, "12".into()), "{e:?}");
+    assert!(e.message().contains(named), "{e:?}");
+
+    // The licence alone decides, with or without the recorded class.
+    let unclassed = heads_bundle_under(&home, "unclassed", None, Some("CC-BY-SA-4.0"));
+    let e = a.load_bundle(load("unclassed", &unclassed, "alice")).await.unwrap_err();
+    assert!(e.message().contains("alice has not accepted"), "{e:?}");
+
+    // A class with no licence a user could accept, before and after alice accepts.
+    let unnamed = heads_bundle_under(&home, "unnamed", Some("CLASS_SHARE_ALIKE"), None);
+    let by_attribution = heads_bundle_under(&home, "by", Some("CLASS_SHARE_ALIKE"), Some("CC-BY-4.0"));
+    c.record_licence_acceptance(record("alice", "", "")).await.unwrap();
+    for (name, dir) in [("unnamed", &unnamed), ("by", &by_attribution)] {
+        let e = a.load_bundle(load(name, dir, "alice")).await.unwrap_err();
+        assert_eq!(refusal(&e).1, TURBO_E_INVALID_STATE, "{name}: {e:?}");
+        let m = e.message();
+        assert!(m.contains("head \"pos\" is CLASS_SHARE_ALIKE") && m.contains("names no licence"), "{name}: {e:?}");
+    }
+
+    a.load_bundle(load("trained", &trained, "alice")).await.unwrap();
+    a.load_bundle(load("unclassed", &unclassed, "alice")).await.unwrap();
+    let e = a.load_bundle(load("trained-bob", &trained, "bob")).await.unwrap_err();
+    assert!(e.message().contains("bob has not accepted"), "one user's acceptance is not another's: {e:?}");
+
+    // Permissive parts need no user: the bundle as it is, and one trained on attribution-only data.
+    let free = heads_bundle_under(&home, "free", None, None);
+    a.load_bundle(load("free", &free, "")).await.unwrap();
+    let attributed = heads_bundle_under(&home, "attributed", Some("CLASS_PERMISSIVE"), Some("CC-BY-4.0"));
+    a.load_bundle(load("attributed", &attributed, "")).await.unwrap();
     s.stop().await;
 }
