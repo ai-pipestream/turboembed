@@ -122,9 +122,10 @@ fn weekday_start_with_length_over_one_day_ends_on_its_real_weekday() {
     }
 }
 
-/// A comparison before the length keeps the length a duration of its own:
-/// no span from the day's 00:00 is read. Without a comparison, and after
-/// `within`, the span is read.
+/// An upper head or a sign before the length keeps the length a duration
+/// of its own: no span from the day's 00:00 is read. The lower tail of a
+/// longer upper head (`more than` in `no more than`) does not bind in its
+/// place. Without a comparison, and after `within`, the span is read.
 #[test]
 fn a_compared_clock_length_is_no_span_from_the_day() {
     let english = TimeAnnotator::english();
@@ -134,10 +135,11 @@ fn a_compared_clock_length_is_no_span_from_the_day() {
     };
     for (text, length) in [
         ("less than 3 hours starting tomorrow", "3 hours"),
-        ("more than 3 hours starting tomorrow", "3 hours"),
-        ("no less than 3 hours starting tomorrow", "3 hours"),
-        ("at least 3 hours starting tomorrow", "3 hours"),
+        ("no more than 3 hours starting tomorrow", "3 hours"),
+        ("not more than 3 hours beginning tomorrow", "3 hours"),
+        ("no more than 30 minutes starting today", "30 minutes"),
         ("under 3 hours beginning tomorrow", "3 hours"),
+        ("> 3 hours starting tomorrow", "3 hours"),
         ("< 3 hours starting tomorrow", "3 hours"),
         (">= 30 minutes starting today", "30 minutes"),
         ("fewer than 90 seconds starting today", "90 seconds"),
@@ -156,9 +158,35 @@ fn a_compared_clock_length_is_no_span_from_the_day() {
     }
 }
 
+/// A lower head before a clock length from a whole day is on or after
+/// that day's 00:00 moved by the length, as before `<length> after
+/// <day>`: one mention over the whole text, with no end.
+#[test]
+fn a_lower_head_before_a_clock_length_from_a_day_starts_after_the_length() {
+    let english = TimeAnnotator::english();
+    for (text, start) in [
+        ("more than 3 hours starting tomorrow", "2026-07-15T03:00"),
+        ("at least 3 hours starting tomorrow", "2026-07-15T03:00"),
+        ("no less than 3 hours starting tomorrow", "2026-07-15T03:00"),
+        ("not less than 2 hours starting monday", "2026-07-20T02:00"),
+        ("no fewer than 3 hours starting tomorrow", "2026-07-15T03:00"),
+        ("over 3 hours beginning tomorrow", "2026-07-15T03:00"),
+        ("at least 2 hours starting today", "2026-07-14T02:00"),
+        ("more than 30 minutes starting tomorrow", "2026-07-15T00:30"),
+        ("at least 1 hour 30 minutes starting tomorrow", "2026-07-15T01:30"),
+        ("at least 1 hour and 30 minutes beginning tomorrow", "2026-07-15T01:30"),
+        ("at least 2 hours starting july 20", "2026-07-20T02:00"),
+        ("more than 2 hours starting christmas", "2026-12-25T02:00"),
+    ] {
+        let (_, _, timex, got_start, got_end) = mention(&english, text);
+        assert_eq!((got_start, got_end), (seconds(start), None), "{text}: {timex}");
+    }
+}
+
 /// The tail of a longer length is no span of its own. A comparison the
 /// grammar has no rule for (`at most`, `up to`) refuses the whole length,
-/// and its last part must not become a span from the day's 00:00.
+/// and its last part must not become a span from the day's 00:00. A span
+/// a lower head binds takes the whole length and the head.
 #[test]
 fn the_tail_of_a_compared_length_is_no_span_from_the_day() {
     let english = TimeAnnotator::english();
@@ -182,12 +210,13 @@ fn the_tail_of_a_compared_length_is_no_span_from_the_day() {
     ] {
         let rows = english.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
         let got: Vec<_> = rows.spans.iter().map(|(i, span)| (rows.get(i).kind, &text[span.range()])).collect();
-        assert!(got.iter().all(|(kind, _)| *kind != TimeKind::DateTimeRange), "{text}: {got:?}");
+        assert!(got.iter().all(|(kind, s)| *kind != TimeKind::DateTimeRange || *s == text), "{text}: {got:?}");
     }
 }
 
 /// `a few` and `a couple of` open the length one word after the article,
-/// which must not hide the comparison before it.
+/// which must not hide the comparison before it: a span from the day
+/// takes the head too, or is not read.
 #[test]
 fn a_compared_article_length_is_no_span_from_the_day() {
     let english = TimeAnnotator::english();
@@ -199,7 +228,7 @@ fn a_compared_article_length_is_no_span_from_the_day() {
     ] {
         let rows = english.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
         let got: Vec<_> = rows.spans.iter().map(|(i, span)| (rows.get(i).kind, &text[span.range()])).collect();
-        assert!(got.iter().all(|(kind, _)| *kind != TimeKind::DateTimeRange), "{text}: {got:?}");
+        assert!(got.iter().all(|(kind, s)| *kind != TimeKind::DateTimeRange || *s == text), "{text}: {got:?}");
     }
     let (kind, ..) = mention(&english, "a couple of hours starting tomorrow");
     assert_eq!(kind, TimeKind::DateTimeRange);
