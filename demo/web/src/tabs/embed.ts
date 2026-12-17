@@ -16,6 +16,8 @@ import { forgetOwn, onReset, recallList, remember } from "../keep.js";
 import { describe, explain, inference } from "../rpc.js";
 import { place, range } from "../heat.js";
 import { shade, simTable } from "./simtable.js";
+import { short } from "../short.js";
+import { cosine, matrix, vectorsOf } from "../vectors.js";
 import { bundles, onCapabilities, onCapabilitiesFailed, onReachable, reachable } from "../state.js";
 
 type Model = { meta: ModelMetadataResponse | null; error: string; checked: boolean };
@@ -95,63 +97,10 @@ async function addModels(names: string[]): Promise<void> {
 
 // ---- Math -----------------------------------------------------------------
 
-export function cosine(a: number[], b: number[]): number {
-  let d = 0;
-  let na = 0;
-  let nb = 0;
-  for (let i = 0; i < a.length; i++) {
-    d += a[i] * b[i];
-    na += a[i] * a[i];
-    nb += b[i] * b[i];
-  }
-  return na && nb ? d / Math.sqrt(na * nb) : 0;
-}
-
 function norm(a: number[]): number {
   return Math.sqrt(a.reduce((s, x) => s + x * x, 0));
 }
 
-export function matrix(vectors: number[][]): number[][] {
-  return vectors.map((a) => vectors.map((b) => cosine(a, b)));
-}
-
-/** A half-precision float from its bits. */
-function half(bits: number): number {
-  const s = bits & 0x8000 ? -1 : 1;
-  const e = (bits >> 10) & 0x1f;
-  const f = bits & 0x3ff;
-  if (e === 0) return s * f * 2 ** -24;
-  if (e === 31) return f ? NaN : s * Infinity;
-  return s * (1 + f / 1024) * 2 ** (e - 15);
-}
-
-/** The reply's vectors, rows of the output's shape, from its raw little-endian bytes. */
-export function vectorsOf(reply: ModelInferResponse): number[][] {
-  const out = reply.outputs[0];
-  const raw = reply.rawOutputContents[0];
-  if (!out || !raw) throw new Error("the reply has no vectors");
-  const [rows, dim] = out.shape.map(Number);
-  const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
-  const width = out.datatype === "FP32" ? 4 : out.datatype === "FP16" || out.datatype === "BF16" ? 2 : 0;
-  if (!width) throw new Error(`vectors in ${out.datatype} are not shown`);
-  if (raw.byteLength !== rows * dim * width) throw new Error(`${raw.byteLength} bytes for a ${rows}x${dim} ${out.datatype} tensor`);
-  const v: number[][] = [];
-  for (let r = 0; r < rows; r++) {
-    const row: number[] = [];
-    for (let c = 0; c < dim; c++) {
-      const at = (r * dim + c) * width;
-      if (out.datatype === "FP32") row.push(dv.getFloat32(at, true));
-      else if (out.datatype === "FP16") row.push(half(dv.getUint16(at, true)));
-      else {
-        const f = new DataView(new ArrayBuffer(4));
-        f.setUint16(0, dv.getUint16(at, true), false);
-        row.push(f.getFloat32(0, false));
-      }
-    }
-    v.push(row);
-  }
-  return v;
-}
 
 // ---- Running --------------------------------------------------------------
 
@@ -195,7 +144,7 @@ async function run(): Promise<void> {
         parameters: parameters(),
         inputs: [{ name: "texts", datatype: "BYTES", shape: [BigInt(texts.length)], contents: { bytesContents: texts.map((t) => encoder.encode(t)) } }],
       });
-      results.push({ name, meta, ms: performance.now() - t0, reply, vectors: vectorsOf(reply) });
+      results.push({ name, meta, ms: performance.now() - t0, reply, vectors: vectorsOf(reply, texts.length) });
     } catch (e) {
       results.push({ name, meta, ms: performance.now() - t0, error: describe(e) });
     }
@@ -205,16 +154,7 @@ async function run(): Promise<void> {
 
 // ---- Results --------------------------------------------------------------
 
-// Cuts `t` to at most `n` characters, the last an ellipsis when it was cut.
-// A character is a grapheme cluster where the browser has Intl.Segmenter,
-// else a code point, so a cut never splits a surrogate pair (and, with
-// graphemes, never an emoji sequence or a letter from its combining mark).
-export function short(t: string, n = 28): string {
-  const chars = typeof Intl !== "undefined" && Intl.Segmenter
-    ? Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(t), (g) => g.segment)
-    : Array.from(t);
-  return chars.length > n ? chars.slice(0, n - 1).join("") + "\u2026" : t;
-}
+export { short } from "../short.js";
 
 function card(texts: string[], r: Result): HTMLElement {
   const head = el("div", { class: "head" }, el("h3", {}, r.name, el("span", { class: "tag", text: tier(r.meta) })));

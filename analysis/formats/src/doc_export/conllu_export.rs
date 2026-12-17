@@ -6,11 +6,12 @@ use std::io::Write;
 use turbo_analysis::{Document, Ix, IxRange, Key, Layer as _, Span};
 use turbo_analysis_layers::{
     Dependencies, Lemmas, MorphFeatures, PosTags, Sentences, Tokens, WordDependencies, WordLemmas, WordPosTags, Words,
+    XPOS_INSTANCE,
 };
 
 use super::{
-    DocumentFormatter, ExportOffsetMode, FormatExportError, OutputFormatDescriptor, get_bound_layer,
-    sanitize_single_line,
+    DocumentFormatter, ExportOffsetMode, FormatExportError, OutputFormatDescriptor, get_bound_instance,
+    get_bound_layer, sanitize_single_line,
 };
 use crate::conllu::words::escape_conllu_spaces;
 use crate::error::FormatError;
@@ -23,10 +24,23 @@ const REQUIRED_LAYERS: &[&str] = &["turbo:tokens"];
 /// `doc_id` is empty), `# text = <sanitized>`, multiword token `i-j` range
 /// lines when [`Words`] expands a surface token into multiple syntactic words,
 /// `FORM`, `LEMMA` (from [`WordLemmas`] or [`Lemmas`]), `UPOS` (from
-/// [`WordPosTags`] or [`PosTags`]), `FEATS` (from [`MorphFeatures<Words>`] or
+/// [`WordPosTags`] or [`PosTags`]), `XPOS` (from the [`XPOS_INSTANCE`]
+/// instance of the same two layers, a language's own tags beside the
+/// universal ones), `FEATS` (from [`MorphFeatures<Words>`] or
 /// [`MorphFeatures<Tokens>`]), `HEAD`/`DEPREL` (from [`WordDependencies`] or
 /// [`Dependencies<Tokens>`]), and `SpaceAfter=No` / `SpacesAfter=...` in `MISC`
 /// computed from source-projected token spans.
+///
+/// The rows are the units the columns describe (#4476). With a [`Words`]
+/// layer they are its words, and where every word is its token (word `i`
+/// is token `i` alone) a token-anchored column fills the word rows too,
+/// the words keeping their own forms. Where the words are not the tokens
+/// and only token-anchored layers fill the columns, nothing describes the
+/// words, so the rows are the tokens, one a row, as without a [`Words`]
+/// layer; where some columns are on the words and another only on the
+/// tokens, the call is refused, naming the layer and the first word that
+/// is not its token. A column is never left empty because its layer is
+/// anchored to the other units.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ConlluFormatter;
 
@@ -55,37 +69,58 @@ impl DocumentFormatter for ConlluFormatter {
         let tok_key = Key::<Tokens>::DEFAULT.id();
         let tok_len = tokens.spans.len();
         let explicit_words = get_bound_layer::<Words>(doc, tok_key, None)?;
-        let has_explicit_words = explicit_words.is_some();
-        let default_words;
-        let words = match explicit_words {
-            Some(w) => w,
-            None => {
-                default_words = Words::from_tokens(tokens);
-                &default_words
-            }
+        let tok_pos = get_bound_layer::<PosTags>(doc, tok_key, Some(tok_len))?;
+        // The language's own tags (#4477), anchored as the universal ones.
+        let tok_xpos = get_bound_instance::<PosTags>(doc, XPOS_INSTANCE, tok_key, Some(tok_len))?;
+        let tok_lemmas = get_bound_layer::<Lemmas>(doc, tok_key, Some(tok_len))?;
+        let tok_feats = get_bound_layer::<MorphFeatures<Tokens>>(doc, tok_key, Some(tok_len))?;
+        let tok_deps = get_bound_layer::<Dependencies<Tokens>>(doc, tok_key, Some(tok_len))?;
+        let word_key = Key::<Words>::DEFAULT.id();
+        let (word_pos, word_xpos, word_lemmas, word_feats, word_deps) = match explicit_words.map(|w| Some(w.len())) {
+            Some(n) => (
+                get_bound_layer::<WordPosTags>(doc, word_key, n)?,
+                get_bound_instance::<WordPosTags>(doc, XPOS_INSTANCE, word_key, n)?,
+                get_bound_layer::<WordLemmas>(doc, word_key, n)?,
+                get_bound_layer::<MorphFeatures<Words>>(doc, word_key, n)?,
+                get_bound_layer::<WordDependencies>(doc, word_key, n)?,
+            ),
+            None => (None, None, None, None, None),
         };
-
+        // Each column that only a token-anchored layer fills.
+        let on_tokens = [
+            (word_pos.is_none() && tok_pos.is_some()).then_some(PosTags::ID),
+            (word_xpos.is_none() && tok_xpos.is_some()).then_some("turbo:pos instance xpos"),
+            (word_lemmas.is_none() && tok_lemmas.is_some()).then_some(Lemmas::ID),
+            (word_feats.is_none() && tok_feats.is_some()).then_some(MorphFeatures::<Tokens>::ID),
+            (word_deps.is_none() && tok_deps.is_some()).then_some(Dependencies::<Tokens>::ID),
+        ];
+        let on_words = word_pos.is_some()
+            || word_xpos.is_some()
+            || word_lemmas.is_some()
+            || word_feats.is_some()
+            || word_deps.is_some();
         let tok_view = tokens.spans.view();
         let view_text = doc.text(tok_view);
         let source_text = doc.source();
 
-        let word_key = Key::<Words>::DEFAULT.id();
-        let word_len = words.len();
-        let word_pos =
-            if has_explicit_words { get_bound_layer::<WordPosTags>(doc, word_key, Some(word_len))? } else { None };
-        let tok_pos = get_bound_layer::<PosTags>(doc, tok_key, Some(tok_len))?;
-        let word_lemmas =
-            if has_explicit_words { get_bound_layer::<WordLemmas>(doc, word_key, Some(word_len))? } else { None };
-        let tok_lemmas = get_bound_layer::<Lemmas>(doc, tok_key, Some(tok_len))?;
-        let word_feats = if has_explicit_words {
-            get_bound_layer::<MorphFeatures<Words>>(doc, word_key, Some(word_len))?
-        } else {
-            None
+        // A token-anchored column is read at the row's index, which is the
+        // token's when the rows are the tokens or every word is its token.
+        // Words that are not the tokens keep their rows when no column is
+        // on the tokens alone; beside word-anchored columns such a column
+        // is refused; with none, the rows are the tokens it describes.
+        let apart = explicit_words
+            .and_then(|w| w.tokens.iter().enumerate().position(|(i, r)| r.start.get() != i || r.end.get() != i + 1));
+        let default_words;
+        let words = match (explicit_words, apart, on_tokens.iter().flatten().next()) {
+            (Some(w), None, _) | (Some(w), _, None) => w,
+            (Some(w), Some(at), Some(layer)) if on_words => {
+                return Err(mixed_anchors(layer, w, at, view_text, tokens));
+            }
+            _ => {
+                default_words = Words::from_tokens(tokens);
+                &default_words
+            }
         };
-        let tok_feats = get_bound_layer::<MorphFeatures<Tokens>>(doc, tok_key, Some(tok_len))?;
-        let word_deps =
-            if has_explicit_words { get_bound_layer::<WordDependencies>(doc, word_key, Some(word_len))? } else { None };
-        let tok_deps = get_bound_layer::<Dependencies<Tokens>>(doc, tok_key, Some(tok_len))?;
 
         if tokens.sentence.is_some() {
             let _ = get_bound_layer::<Tokens>(doc, Key::<Sentences>::DEFAULT.id(), None)?;
@@ -185,57 +220,50 @@ impl DocumentFormatter for ConlluFormatter {
                     let w_ix = Ix::<Words>::new(cur as u32);
                     let raw_form = words.form(w_ix, view_text, tokens);
                     let form = sanitize_conllu_field(raw_form);
-                    let tok_idx = t_range.start.get();
-
-                    let lemma_raw = if let Some(wl) = word_lemmas {
-                        wl.lemma.get(cur)
-                    } else if !has_explicit_words && let Some(tl) = tok_lemmas {
-                        tl.lemma.get(tok_idx)
-                    } else {
-                        "_"
+                    // A token-anchored column is read at the word's index:
+                    // the rows are the tokens, or every word is its token.
+                    let lemma_raw = match (word_lemmas, tok_lemmas) {
+                        (Some(l), _) => l.lemma.get(cur),
+                        (None, Some(l)) => l.lemma.get(cur),
+                        (None, None) => "_",
                     };
                     let lemma = sanitize_conllu_field_or_underscore(lemma_raw);
 
-                    let upos_raw = if let Some(wp) = word_pos {
-                        wp.tagset.label(wp.tags[cur])
-                    } else if !has_explicit_words && let Some(tp) = tok_pos {
-                        tp.tagset.label(tp.tags[tok_idx])
-                    } else {
-                        "_"
+                    let upos_raw = match (word_pos, tok_pos) {
+                        (Some(p), _) => p.tagset.label(p.tags[cur]),
+                        (None, Some(p)) => p.tagset.label(p.tags[cur]),
+                        (None, None) => "_",
                     };
                     let upos = sanitize_conllu_field_or_underscore(upos_raw);
 
-                    let feat_raw = if let Some(wf) = word_feats {
-                        wf.feats.get(cur)
-                    } else if !has_explicit_words && let Some(tf) = tok_feats {
-                        tf.feats.get(tok_idx)
-                    } else {
-                        "_"
+                    let xpos_raw = match (word_xpos, tok_xpos) {
+                        (Some(p), _) => p.tagset.label(p.tags[cur]),
+                        (None, Some(p)) => p.tagset.label(p.tags[cur]),
+                        (None, None) => "_",
+                    };
+                    let xpos = sanitize_conllu_field_or_underscore(xpos_raw);
+
+                    let feat_raw = match (word_feats, tok_feats) {
+                        (Some(f), _) => f.feats.get(cur),
+                        (None, Some(f)) => f.feats.get(cur),
+                        (None, None) => "_",
                     };
                     let feat = sanitize_conllu_field_or_underscore(feat_raw);
 
-                    let (head_s, deprel_raw) = if let Some(wd) = word_deps {
-                        let h = match wd.head[cur] {
-                            None => 0usize,
-                            Some(h_ix) if (w_start..w_end).contains(&h_ix.get()) => (h_ix.get() - w_start) + 1,
-                            Some(h_ix) => {
-                                return Err(FormatError::HeadOutsideSentence { word: cur, head: h_ix.get() }.into());
-                            }
-                        };
-                        (h.to_string(), wd.relations.label(wd.relation[cur]))
-                    } else if !has_explicit_words && let Some(td) = tok_deps {
-                        let t_start = tok_range.start.get();
-                        let t_end = tok_range.end.get();
-                        let h = match td.head[tok_idx] {
-                            None => 0usize,
-                            Some(h_ix) if (t_start..t_end).contains(&h_ix.get()) => (h_ix.get() - t_start) + 1,
-                            Some(h_ix) => {
-                                return Err(FormatError::HeadOutsideSentence { word: tok_idx, head: h_ix.get() }.into());
-                            }
-                        };
-                        (h.to_string(), td.relations.label(td.relation[tok_idx]))
-                    } else {
-                        ("_".to_owned(), "_")
+                    let arc = match (word_deps, tok_deps) {
+                        (Some(d), _) => Some((d.head[cur].map(Ix::get), d.relations.label(d.relation[cur]))),
+                        (None, Some(d)) => Some((d.head[cur].map(Ix::get), d.relations.label(d.relation[cur]))),
+                        (None, None) => None,
+                    };
+                    let (head_s, deprel_raw) = match arc {
+                        Some((None, label)) => ("0".to_owned(), label),
+                        Some((Some(h), label)) if (w_start..w_end).contains(&h) => {
+                            ((h - w_start + 1).to_string(), label)
+                        }
+                        Some((Some(h), _)) => {
+                            return Err(FormatError::HeadOutsideSentence { word: cur, head: h }.into());
+                        }
+                        None => ("_".to_owned(), "_"),
                     };
                     let deprel = sanitize_conllu_field_or_underscore(deprel_raw);
 
@@ -249,8 +277,10 @@ impl DocumentFormatter for ConlluFormatter {
                         "_".to_owned()
                     };
 
-                    let _ =
-                        writeln!(buf, "{id_1}\t{form}\t{lemma}\t{upos}\t_\t{feat}\t{head_s}\t{deprel}\t_\t{word_misc}");
+                    let _ = writeln!(
+                        buf,
+                        "{id_1}\t{form}\t{lemma}\t{upos}\t{xpos}\t{feat}\t{head_s}\t{deprel}\t_\t{word_misc}"
+                    );
                 }
 
                 w_idx = group_end;
@@ -261,6 +291,30 @@ impl DocumentFormatter for ConlluFormatter {
         out.write_all(buf.as_bytes())?;
         Ok(())
     }
+}
+
+/// The refusal of a column on the tokens alone beside columns on the
+/// words, naming its `layer` and word `at`, the first that is not its
+/// token: a part of a split token, a word over several, or the word of
+/// another token.
+fn mixed_anchors(layer: &str, words: &Words, at: usize, view_text: &str, tokens: &Tokens) -> FormatExportError {
+    let range = words.tokens[at];
+    let (first, last) = (range.start.get(), range.end.get() - 1);
+    let shares = |other: Option<&IxRange<Tokens>>| other == Some(&range);
+    let is = if first != last {
+        format!("tokens {first} to {last}")
+    } else if shares(at.checked_sub(1).and_then(|i| words.tokens.get(i))) || shares(words.tokens.get(at + 1)) {
+        format!("one of the words of token {first}")
+    } else {
+        format!("token {first}")
+    };
+    FormatExportError::InvalidData(format!(
+        "conllu: {layer} is anchored to {} while another column is anchored to {}, and word {at} ({:?}) is {is}, \
+         not token {at} alone: anchor every column to the same units",
+        Tokens::ID,
+        Words::ID,
+        words.form(Ix::new(at as u32), view_text, tokens),
+    ))
 }
 
 fn sanitize_conllu_field(s: &str) -> String {

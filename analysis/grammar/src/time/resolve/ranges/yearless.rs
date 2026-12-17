@@ -30,3 +30,17 @@ pub(super) fn pairs(cs: &Choice, se: Edge, ce: &Choice, ee: Edge) -> Option<[(Da
     };
     Some([pair(&anchor.past)?, pair(&anchor.future)?])
 }
+
+/// The reference day closes the range, so a start with no year is its
+/// last one up to that day and takes that year: `November to date` in
+/// July is last November, `March to date` this March.
+pub(super) fn last_before_today(start: &Point, end: &Point, now: DateTime) -> Point {
+    let today = now.date();
+    match (start.date, end.date) {
+        (DateSpec::Cal { year: YearRef::Any, month: month @ 1.., day, weekday }, DateSpec::CurrentDate) => {
+            let back = (month, day) > (today.month(), today.day());
+            Point { date: DateSpec::Cal { year: YearRef::Rel(-i16::from(back)), month, day, weekday }, ..*start }
+        }
+        _ => *start,
+    }
+}

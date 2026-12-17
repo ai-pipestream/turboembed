@@ -22,7 +22,7 @@ use turbo_analysis::{Annotator, Error, Execution, Fnv1a, Layer, ModelRef, Refs, 
 use turbo_analysis_embed::EncoderOptions;
 use turbo_analysis_layers::{Lemmas, Sentences, Strs, Subwords, Tokens};
 
-use crate::annotate::{HeadRunner, find_head, forms_of, model_ref, open_words, refuse, tail_taps};
+use crate::annotate::{HeadRunner, find_head, forms_of, model_ref, open_words, outside, refuse, tail_taps};
 use crate::words::WordEncoder;
 
 pub use turbo::head::run::LemmaDictionary;
@@ -213,9 +213,10 @@ pub(crate) fn lemmas_with(
     lemmatize_sequences_language(lem, LemmaTags { pos_tagger, pos, given: None }, dictionary, head, forms, language)
 }
 
-/// The lemma layer from each sequence's lemmas.
-pub(crate) fn lemma_layer(tokens: &Tokens, seqs: &[Vec<usize>], lemmas: Vec<Vec<String>>) -> Result<Lemmas, String> {
-    let mut of: Vec<Option<String>> = vec![None; tokens.spans.len()];
+/// Each unit's lemma from each sequence's lemmas, over the `n` tokens or
+/// words (`what`) the sequences index.
+pub(crate) fn lemma_strs(n: usize, what: &str, seqs: &[Vec<usize>], lemmas: Vec<Vec<String>>) -> Result<Strs, String> {
+    let mut of: Vec<Option<String>> = vec![None; n];
     for (s, l) in seqs.iter().zip(lemmas) {
         for (&i, lemma) in s.iter().zip(l) {
             of[i] = Some(lemma);
@@ -223,7 +224,12 @@ pub(crate) fn lemma_layer(tokens: &Tokens, seqs: &[Vec<usize>], lemmas: Vec<Vec<
     }
     let mut lemma = Strs::default();
     for l in of {
-        lemma.push(&l.ok_or("a token lies outside every sentence")?);
+        lemma.push(&l.ok_or_else(|| outside(what))?);
     }
-    Ok(Lemmas { lemma })
+    Ok(lemma)
+}
+
+/// The lemma layer from each sequence's lemmas.
+pub(crate) fn lemma_layer(tokens: &Tokens, seqs: &[Vec<usize>], lemmas: Vec<Vec<String>>) -> Result<Lemmas, String> {
+    Ok(Lemmas { lemma: lemma_strs(tokens.spans.len(), "token", seqs, lemmas)? })
 }
