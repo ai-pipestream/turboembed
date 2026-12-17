@@ -155,3 +155,58 @@ fn an_unknown_block_or_setting_fails() {
         problems[1].starts_with(&format!("start/first-call.md:{}: `texts` is not a setting of `run embed`", at + 4))
     );
 }
+
+/// What a lesson says is checked in a browser on the model the lesson
+/// names (`demo/web/e2e/learn.test.ts`), and that check skips where no
+/// folder of real bundles is named. A skip nobody notices would pass for
+/// ever, so the workflow makes the bundles and names the folder in both
+/// browser runs, and a change to a lesson starts those runs.
+#[test]
+fn the_browser_runs_check_the_lessons_on_their_real_models() {
+    const VARIABLE: &str = "TURBO_E2E_LESSON_BUNDLES";
+    let read = |path: &str| std::fs::read_to_string(workspace().join(path)).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let test = read("demo/web/e2e/learn.test.ts");
+    assert!(test.contains(&format!("process.env.{VARIABLE}")), "learn.test.ts no longer reads {VARIABLE}");
+    assert!(test.contains("{ skip: !BUNDLES }"), "the real-model check no longer skips by the folder alone");
+
+    let workflow = read(".github/workflows/ci.yml");
+    let steps: Vec<&str> = workflow.split("\n      - ").collect();
+    let runs: Vec<&&str> = steps.iter().filter(|step| step.contains("bash scripts/e2e-web.sh")).collect();
+    assert_eq!(runs.len(), 2, "ci.yml runs the browser tests with a demo and with the server's own workbench");
+    for run in &runs {
+        assert!(
+            run.contains(&format!("{VARIABLE}=\"$PWD/.lessons/bundles\"")),
+            "a browser run names no bundles:\n{run}"
+        );
+    }
+    // Every model a lesson's check starts is made before the runs, from its pinned recipe.
+    let made = workflow.find("-p turbo-bundle -- make minishlab/").expect("ci.yml makes the lessons' bundles");
+    assert!(
+        made < workflow.find("bash scripts/e2e-web.sh").unwrap(),
+        "the browser run starts before the bundles exist"
+    );
+    let mut models = 0;
+    for (at, _) in test.match_indices("${BUNDLES}/") {
+        let name: String =
+            test[at + 11..].chars().take_while(|c| c.is_ascii_alphanumeric() || "-_.".contains(*c)).collect();
+        let make = format!("make minishlab/{name} .lessons/upstream/{name} .lessons/bundles/{name}");
+        assert!(workflow.contains(&make), "ci.yml does not make {name}, which learn.test.ts serves");
+        assert!(
+            workflow.contains(&format!("hashFiles('bundle/recipes/potion/{name}.json')")),
+            "the cache is not keyed by {name}'s recipe"
+        );
+        assert!(workspace().join(format!("bundle/recipes/potion/{name}.json")).is_file(), "{name} has no recipe");
+        models += 1;
+    }
+    assert!(models > 0, "learn.test.ts serves no real bundle");
+    // A lesson, the renderer or a recipe that changes starts the browser run.
+    let trigger =
+        workflow.lines().find(|line| line.contains("grep -qE") && line.contains("scripts/(e2e-web|build-web)"));
+    let trigger = trigger.expect("the step that decides whether the browser tests run");
+    for path in ["manual/", "turbo-manual/", "turbo-web/", "bundle/recipes/potion/potion-base-8M\\.json$"] {
+        assert!(
+            trigger.contains(&format!("|{path}|")),
+            "a change under {path} does not start the browser run:\n{trigger}"
+        );
+    }
+}

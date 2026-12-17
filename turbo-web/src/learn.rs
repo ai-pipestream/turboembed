@@ -4,7 +4,10 @@
 //! The pages are rendered on the server by `turbo-manual` and read with
 //! no script: the index, one page per lesson, the lessons' images and
 //! one stylesheet, each a static GET like the page's own files. Nothing
-//! here is JSON and nothing lists lessons for a script to draw.
+//! here is JSON and nothing lists lessons for a script to draw. A lesson
+//! page also loads the workbench's script, which turns its live blocks
+//! into Run buttons and figures over the same Connect bridge the tabs
+//! use; with the script off, each block shows its fallback.
 //!
 //! The lessons are the ones the binary was built with, rendered once
 //! when the listener starts. With a manual folder named, they are read
@@ -27,10 +30,26 @@ pub use turbo_manual::has_index;
 
 const HTML: &str = "text/html; charset=utf-8";
 
-/// How the pages address each other, the stylesheet and the workbench
-/// they are served beside.
+/// What a page under `/learn/` may load and run: this listener's own
+/// script, stylesheet and images, and calls to this listener. A script
+/// written into a page, by a lesson or by a fault in the rendering, does
+/// not run, and no other site can frame the page or be sent a form. The
+/// figures colour their marks with `style` attributes, so those stay
+/// allowed.
+const PAGE_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; \
+                           connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+/// How the pages address each other, the stylesheet, the workbench they
+/// are served beside, and its script, which brings a lesson's live
+/// blocks to life (demo/web/src/learn).
 fn options() -> Options {
-    Options { base: BASE.into(), page_suffix: String::new(), workbench: Some("/".into()), ..Options::default() }
+    Options {
+        base: BASE.into(),
+        page_suffix: String::new(),
+        workbench: Some("/".into()),
+        script: Some("/app.js".into()),
+        ..Options::default()
+    }
 }
 
 /// Where the lessons come from.
@@ -138,16 +157,21 @@ fn image_type(path: &str) -> &'static str {
 }
 
 /// An answer that is checked again on each load and never read as
-/// another type than the one it names. An image is shown as an image
-/// only: opened by itself, an SVG runs no script.
+/// another type than the one it names. A page runs this listener's
+/// script only. An image is shown as an image only: opened by itself,
+/// an SVG runs no script.
 fn page(status: StatusCode, kind: &'static str, body: Vec<u8>) -> Response {
     let mut answer = (status, body).into_response();
     let headers = answer.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    if kind.starts_with("image/") {
-        let policy = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+    let policy = match kind {
+        HTML => Some(PAGE_POLICY),
+        _ if kind.starts_with("image/") => Some("default-src 'none'; style-src 'unsafe-inline'; sandbox"),
+        _ => None,
+    };
+    if let Some(policy) = policy {
         headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(policy));
     }
     answer

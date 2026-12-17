@@ -97,6 +97,8 @@ export interface DemoOptions {
   allow?: string[];
   /** The bearer token every call to the demo must carry (`--token-file`). */
   token?: string;
+  /** A folder of lessons served under `/learn/` in place of the ones built in (`--manual-dir`). */
+  manualDir?: string;
 }
 
 export interface StackOptions extends DemoOptions {
@@ -176,6 +178,7 @@ export class Stack {
     this.serverArgs.push("--workbench-listen", `127.0.0.1:${port}`);
     for (const m of o.allow ?? []) this.serverArgs.push("--workbench-allow", m);
     if (o.user) this.serverArgs.push("--workbench-user", o.user);
+    if (o.manualDir) this.serverArgs.push("--workbench-manual-dir", o.manualDir);
     if (o.token) {
       const tokenPath = `${this.work}/token-${this.tokenIndex++}`;
       writeFileSync(tokenPath, o.token, { mode: 0o600 });
@@ -200,6 +203,7 @@ export class Stack {
         "--server", `http://127.0.0.1:${this.serverPort}`,
         ...(o.allow ?? []).flatMap((m) => ["--allow", m]),
         ...(o.user ? ["--user", o.user] : []),
+        ...(o.manualDir ? ["--manual-dir", o.manualDir] : []),
         ...tokenArgs,
       ];
       try {

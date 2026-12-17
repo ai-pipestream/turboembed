@@ -531,6 +531,11 @@ with JavaScript disabled or the gRPC server offline. The same Host
 check applies to lessons and other workbench pages. An unknown lesson
 returns 404 with a link to the index. Other methods return 405.
 
+Every page is sent with a content security policy. It runs the script
+this listener serves and no other, takes its stylesheet and images
+from here, calls only this listener, and cannot be framed by another
+site. A script written into a page would not run.
+
 The lessons are the ones the binary was built with (`turbo-manual`
 compiles `manual/` in), rendered once when the listener starts. To
 write a lesson, name the folder instead:
@@ -550,8 +555,29 @@ pages show only the folder's own files. A folder with no `SUMMARY.md`
 of its own (a link to one does not count) stops the demo, or the
 server, at startup.
 
-The pages do not run their live blocks yet: the Run buttons and the
-interactive figures arrive with the page's script for the Learn area.
+### Try an example
+
+Choose a model and click **Run**. Change one sentence and run it again
+to compare the scores. **Stop** cancels a request in progress. The time
+next to the result includes the round trip from your browser.
+
+Expand **Show the call** to see the gRPC method and the fields sent
+with your input. The lesson and the tabs share the same browser script
+(`app.js`) and send binary protobuf through the same bridge, with the
+same access checks.
+
+### If you can't run an example
+
+- If the workbench requires a token, enter it in **Bearer token** at
+  the top of the workbench. Open **Learn** again in the same browser tab.
+- While the server loads its models, the page checks `ServerReady`
+  every two seconds. Wait for **Run** to become available.
+- If a model or permission is missing, the lesson explains what you
+  need. It checks the loaded models and required bundles with
+  `Capabilities` and the allowed methods with `DemoService/Describe`.
+- To check which devices the server detected, expand the hardware
+  summary. It also lists backends that found no devices, failed to
+  start or weren't included in this build.
 
 ## What the page shows
 
@@ -946,10 +972,12 @@ the server's prost types. Nothing is mocked.
   accepted.
 - `demo/tests/learn.rs`: the Learn area with no server behind the
   demo: the index in `SUMMARY.md` order, a lesson's prose and its live
-  block's fallback with no script, the stylesheet, 404 and 405, no
-  token asked, the Host rule; and a manual folder read again on each
-  request, with a broken lesson reported by file and line and a folder
-  that is no manual refused at startup.
+  block's fallback in the page as served, the one script a lesson
+  names, the policy every page is sent with, the stylesheet, 404 and
+  405, no token asked, the Host rule;
+  and a manual folder read again on each request, with a broken lesson
+  reported by file and line and a folder that is no manual refused at
+  startup.
 - `demo/tests/gate.rs`: with the server not there, every write and
   every unknown method refused without it and every read tried; the
   token; a write off loopback without a token refused at startup; the
@@ -1126,6 +1154,24 @@ either: every call the page makes goes through the demo to the server.
   its best score, the legend names the arrows, a pointed-at entity
   lights its arrows and the status line names its relations, and the
   relations are a second table (`entity-relations.test.ts`).
+
+`demo/web/e2e/learn.test.ts` reads a lesson at both widths: the run
+block holds the lesson's texts, Run draws the similarity matrix and
+names the device that answered, "Show the call" lists the method and
+the request's fields and follows the reader's own text and model, and
+Ctrl+Enter runs from the box. Stop ends a call held open and the block
+runs again. With scripts off the lesson shows its block's fallback. A
+script written into a lesson page as it is served does not run.
+A folder of lessons of the test's own (`--manual-dir`) has a lesson
+the server cannot run: each need that is not met says why, a profile
+whose model is not loaded among them, a step the server runs with no
+model is not held back, and the button is off with the first reason. A
+lesson opened while the server loads waits and turns on by itself; that
+test holds back the server's ready answer, the one answer the run
+replaces. A workbench with a token says so
+on a lesson opened by its address, the token entered in the workbench
+goes with the reader, a failed call shows its gRPC status, and a
+lesson loaded with the server gone says that.
 
 `demo/web/e2e/permits.test.ts` starts a demo with a token and one
 `--allow`: nothing is off before the token is typed, and after it the

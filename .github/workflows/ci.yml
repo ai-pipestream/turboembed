@@ -320,7 +320,7 @@ jobs:
             schedule | workflow_dispatch) echo "run=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
             *) exit 0 ;;
           esac
-          if grep -qE '^(demo/|turbo-web/|server/|testdata/tiny-(bert|modernbert)-bundle/|scripts/(e2e-web|build-web)\.sh$|\.github/workflows/ci\.yml$)' <<<"$changed"; then
+          if grep -qE '^(demo/|turbo-web/|turbo-manual/|manual/|server/|testdata/tiny-(bert|modernbert)-bundle/|bundle/recipes/potion/potion-base-8M\.json$|scripts/(e2e-web|build-web)\.sh$|\.github/workflows/ci\.yml$)' <<<"$changed"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
       # The browser build belongs to the Playwright version the lock file
@@ -338,15 +338,31 @@ jobs:
       - name: headless Chromium for the pinned Playwright
         if: steps.page.outputs.run
         run: demo/web/node_modules/.bin/playwright install chromium-headless-shell
+      # The lessons of the manual are written about real models, so the
+      # browser run checks what a lesson says on the model the lesson
+      # names (demo/web/e2e/learn.test.ts, docs/manual.md). Each model is
+      # fetched at its recipe's pinned commit, and turbo-bundle checks
+      # every file's SHA-256 before it uses it; the cache is keyed by the
+      # recipes, so it changes only with those digests. The check skips
+      # where no folder of bundles is named, so both steps below name it
+      # (bench/tests/tree/manual.rs).
+      - uses: actions/cache@v4
+        if: steps.page.outputs.run
+        with:
+          path: .lessons/upstream
+          key: lesson-bundles-${{ hashFiles('bundle/recipes/potion/potion-base-8M.json') }}
+      - name: the lessons' bundles, from their pinned files
+        if: steps.page.outputs.run
+        run: cargo run -q --locked -p turbo-bundle -- make minishlab/potion-base-8M .lessons/upstream/potion-base-8M .lessons/bundles/potion-base-8M
       - name: the demo page in a browser against turbo-kserve
         if: steps.page.outputs.run
-        run: bash scripts/e2e-web.sh
+        run: TURBO_E2E_LESSON_BUNDLES="$PWD/.lessons/bundles" bash scripts/e2e-web.sh
       # The same tests with the page served by the server itself
       # (--workbench-listen): the binaries are built, so this adds the
       # tests' own two to three minutes.
       - name: the same page served by turbo-kserve's own workbench
         if: steps.page.outputs.run
-        run: TURBO_E2E_WORKBENCH=1 bash scripts/e2e-web.sh
+        run: TURBO_E2E_LESSON_BUNDLES="$PWD/.lessons/bundles" TURBO_E2E_WORKBENCH=1 bash scripts/e2e-web.sh
 
   # turbo-bench's throughput CLI across Cargo profile settings. A job of
   # its own, not steps in lint: its record test pins counts over the

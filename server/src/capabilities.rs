@@ -90,15 +90,26 @@ fn lite_serves(path: &str) -> bool {
     }
 }
 
-/// Creates the runtime and reads the devices when this server has not
-/// yet, on a thread that may block: that first read probes every linked
-/// backend, which is no work for an async worker. A handler awaits it
-/// before [`listing`], which then answers from what was read.
-pub(crate) async fn first_read(state: &std::sync::Arc<State>) {
-    if !devices::ready(state) {
+/// Probe at most once per RPC. A failed probe returns an empty listing
+/// and leaves the cache cold for the next call. In particular, never
+/// retry that read on the async worker building the response.
+pub(crate) async fn rpc_listing(state: &std::sync::Arc<State>) -> api::Result<CapabilitiesResponse> {
+    rpc_listing_with(state, devices::detected).await
+}
+
+async fn rpc_listing_with(
+    state: &std::sync::Arc<State>,
+    read: impl FnOnce(&State) -> devices::Detected + Send + 'static,
+) -> api::Result<CapabilitiesResponse> {
+    let found = if devices::ready(state) {
+        read(state)
+    } else {
         let state = state.clone();
-        let _ = tokio::task::spawn_blocking(move || devices::detected(&state)).await;
-    }
+        tokio::task::spawn_blocking(move || read(&state))
+            .await
+            .map_err(|e| Failure::new(api::TURBO_E_INTERNAL, 0, format!("device probe task failed: {e}")))?
+    };
+    with_devices(state, found)
 }
 
 /// The capability listing as it is now: every loaded bundle, the limits,
@@ -106,6 +117,10 @@ pub(crate) async fn first_read(state: &std::sync::Arc<State>) {
 /// answers. It is what the Capabilities rpc answers in both builds, and
 /// what the JSON edge's model list is read from.
 pub(crate) fn listing(state: &State) -> api::Result<CapabilitiesResponse> {
+    with_devices(state, devices::detected(state))
+}
+
+fn with_devices(state: &State, found: devices::Detected) -> api::Result<CapabilitiesResponse> {
     let mut bundles = Vec::new();
     for m in state.listing() {
         if let Some(loaded) = m.loaded.get() {
@@ -129,9 +144,6 @@ pub(crate) fn listing(state: &State) -> api::Result<CapabilitiesResponse> {
             ));
         }
     }
-    // Read first: the first listing creates the runtime when no load
-    // has, and what its probes logged belongs in this answer.
-    let found = devices::detected(state);
     // No runtime only when it could not be created: nothing was logged.
     let (runtime_warnings, runtime_warnings_dropped) =
         state.runtime.get().map(|rt| rt.log().warnings()).unwrap_or_default();
@@ -423,5 +435,36 @@ mod tests {
         let l = server_limits();
         assert_eq!(l.max_sessions_per_model, MAX_SESSIONS_PER_MODEL);
         assert_eq!(l.max_loaded_models, MAX_LOADED_MODELS as u32);
+    }
+
+    #[tokio::test]
+    async fn a_failed_device_read_is_retried_only_by_the_next_rpc() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let state = Arc::new(State::new(vec![], vec![]));
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let worker = std::thread::current().id();
+        for expected in 0..=1 {
+            let count = attempts.clone();
+            let reply = rpc_listing_with(&state, move |_| {
+                assert_ne!(worker, std::thread::current().id());
+                // A failed runtime read returns an empty, uncached listing.
+                let mut found = devices::Detected::default();
+                if count.fetch_add(1, Ordering::SeqCst) > 0 {
+                    found.devices.push(crate::proto::result::DetectedDevice {
+                        device_name: "second read".into(),
+                        ..Default::default()
+                    });
+                }
+                found
+            })
+            .await
+            .unwrap();
+            assert_eq!(attempts.load(Ordering::SeqCst), expected + 1);
+            assert_eq!(reply.devices.len(), expected);
+            if expected == 1 {
+                assert_eq!(reply.devices[0].device_name, "second read");
+            }
+        }
     }
 }

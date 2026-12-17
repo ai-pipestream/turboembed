@@ -284,6 +284,22 @@ fn the_top_bar_links_the_workbench_only_where_there_is_one() {
 }
 
 #[test]
+fn only_a_lesson_page_loads_the_script_and_only_where_one_is_named() {
+    let manual = Manual::load(&files(&sound()), &Options::default()).unwrap();
+    assert!(!lesson_page(&manual, &manual.lessons[0], &Options::default()).contains("<script"));
+    let live = Options { script: Some("/app.js?a=1&b=2".into()), ..Options::default() };
+    let lesson = lesson_page(&manual, &manual.lessons[0], &live);
+    assert!(
+        lesson.ends_with("</div>\n<script type=\"module\" src=\"/app.js?a=1&amp;b=2\"></script>\n</body>\n</html>\n"),
+        "{lesson}"
+    );
+    assert_eq!(lesson.matches("<script").count(), 1);
+    for page in [index_page(&manual, &live), missing_page(&live), problems_page(&[], &live)] {
+        assert!(!page.contains("<script"), "{page}");
+    }
+}
+
+#[test]
 fn the_pages_for_no_lesson_and_for_a_broken_manual_say_what_to_do() {
     let options = Options { base: "/m/".into(), ..Options::default() };
     let missing = missing_page(&options);

@@ -20,16 +20,22 @@ If you already have a workbench with an embedding model loaded, all you
 need is a browser. Otherwise, [start a local workbench](#start-a-local-workbench)
 and come back here.
 
-Open **Workbench** and choose **Embed**. Replace the sample texts with
-the two sentences below, one per line. Leave out the `text:` labels.
-Under **Models**, select `potion-base-8M` if it's available, or use
-another embedding model. Click **Embed** and find **Cosine similarity**.
+In the workbench, choose **Learn**, then **Your first call**. If you're
+already there, the example is ready below. If a **Model** menu appears,
+choose `potion-base-8M` to follow the example or try another model.
+With just one model, the workbench selects it for you.
+Click **Run**.
 
 ```turbo run embed
 text: The cat sat on the mat.
 text: A kitten rested on the rug.
 caption: Compare the cat sentence with the kitten sentence in the first row, second column.
 ```
+
+This page shows the sentences as text until the workbench can run
+them. Open the lesson in the workbench to click **Run**. You can also
+paste the sentences into the **Embed** tab, one per line, and click
+**Embed**.
 
 ## Read the scores
 
@@ -52,7 +58,7 @@ because switching the order of the sentences gives the same score.
 
 Is 0.400 a good match? It's easier to tell if you have something to
 compare it with. Keep the first sentence and replace the second with
-`Interest rates rose again in March.` Click **Embed** again.
+`Interest rates rose again in March.` Click **Run** again.
 
 With the same model, the score drops to about -0.03. Both original
 sentences describe a cat resting on something. The new sentence changes
@@ -95,12 +101,16 @@ cargo run --release -p turbo-kserve -- --listen 127.0.0.1:8081 \
 ```
 
 Wait for `turbo-kserve: ready` and leave the server running. Open
-`http://127.0.0.1:8080` in your browser, then follow
-[Compare two sentences](#compare-two-sentences) from **Workbench**.
+`http://127.0.0.1:8080` in your browser and choose **Learn**, then
+**Your first call**, to do [Compare two sentences](#compare-two-sentences).
 Port 8080 serves the workbench. Port 8081 accepts gRPC calls from
 programs.
 
 ## Optional: make the same call with gRPC
+
+Expand **Show the call** under the example to see the request the
+workbench sends. You can change the sentences and watch the request
+change too.
 
 To see the vectors behind the scores, install `grpcurl` and open a
 second terminal. These commands use the local server above.

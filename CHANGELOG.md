@@ -953,6 +953,24 @@ In what a release holds:
   symbolic link under the folder is refused. The kserve-lite build
   refuses the server's flag and variable by name (docs/demo.md, The
   Learn area) (#4494).
+- A lesson's live blocks run in the workbench. A `turbo run` block
+  holds the lesson's texts in a box the reader may change, with Run,
+  Stop, the browser's round trip time, the drawn answer with the device
+  that answered, and "Show the call": the method and every field of
+  the request, read from the generated descriptors. The page lists the
+  devices the server found (CPU, CUDA, Intel Level Zero, Apple Metal,
+  Hailo, Intel NPU), holds the lesson's `needs` against `Capabilities`
+  and keeps a button off with what is missing and what provides it. A
+  profile or a step is held against the models that are loaded, not
+  against the server's list of profiles, and a page opened while the
+  server loads its models waits and turns its buttons on by itself.
+  The page reads the same with scripts off, and every call is binary
+  protobuf through the bridge. Every page under `/learn/` is sent with
+  a content security policy that runs the listener's own script and no
+  other. The browser run checks the first lesson on potion-base-8M
+  where `TURBO_E2E_LESSON_BUNDLES` names the bundle, as the `proto` job
+  does (docs/manual.md, What a live block does in the workbench)
+  (#4505).
 
 ### Changed
 

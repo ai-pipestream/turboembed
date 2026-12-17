@@ -83,6 +83,21 @@ A lesson with unmet needs stays readable. Its page lists each need with
 its kind and name, so the page's script can compare them with what the
 server reports and switch off the buttons that cannot work.
 
+The server lists every profile it knows, whatever is loaded, so the
+page holds a need against the models that are loaded:
+
+| Need | Met when |
+|---|---|
+| `task NAME` | A loaded model answers the task |
+| `profile NAME` | The server lists the profile and a loaded model provides each of the profile's required bundles: `TASK_EMBED`, `embed.sparse` (a model that gives learned sparse terms), `head.any` (a model with some task head), or one `head.*` |
+| `step NAME`, a model's head step | A loaded model lists the step in its head steps. `turbo-tagger:heads` is met by any model with a head |
+| `step NAME`, listed by a profile | One profile that lists it has its required bundles loaded |
+| `step NAME`, any other | Not held back. The server runs some steps with no model, such as `turbo-keywords:yake`, and does not list them, so the page cannot tell one from a step that does not exist. The call answers |
+| `write NAME` | The server answers the method and the workbench forwards it |
+
+Name the need that a loaded model decides. For a parsing lesson that is
+`step turbo-tagger:dependencies`, not a step of the default pipeline.
+
 GitHub reads the header as YAML. A value that YAML would read as
 structure is refused, so the table GitHub shows is always the header the
 renderer read: an empty value, one that holds `: ` or ` #` or ends with
@@ -204,8 +219,8 @@ Two settings belong to every block and are not listed per block:
 The renderer turns a block into a placeholder element that carries the
 kind, the name and the settings as attributes, with a fallback inside
 it: the image when there is one, and the block as code. A page with no
-script shows the fallback. A page with the manual's script replaces it
-with the working figure. On GitHub the block is a short code block.
+script shows the fallback. In the workbench the page's script puts the
+working block in its place. On GitHub the block is a short code block.
 
 ```html
 <figure class="turbo-block" data-turbo-kind="run" data-turbo-name="embed"
@@ -215,6 +230,127 @@ A kitten rested on the rug.">
 
 A setting that repeats, such as `text` above, has its values joined with
 line breaks in one attribute.
+
+## What a live block does in the workbench
+
+A lesson page served by the workbench ends with the workbench's own
+script. The page reads without it. With it, the script asks the server
+two things before it touches a block: what it serves (`Capabilities`)
+and which writes the workbench forwards (`Describe`). From the answers
+it does three things.
+
+1. **It says what hardware the server found.** Under the lesson's
+   needs, one line lists every device (`CPU`, `CUDA`, `Intel Level Zero`,
+   `Apple Metal`, `Hailo`, `Intel NPU`), and opens to say which backends
+   found no device, failed their probe, or are not in this build. A run
+   block's answer names the device that answered.
+2. **It holds the lesson's `needs` against the server.** A need that is
+   not met gets its reason and what provides it, next to the need. The
+   lesson stays readable. Its Run buttons are off, each with the first
+   reason. A server that is up and still loading its models is not read
+   as one that lacks them: the page says it is loading, asks again
+   every two seconds, and turns the buttons on when the server is
+   ready. After 150 tries it gives up and says to load the page again
+   when the server is ready.
+3. **It brings each block to life.** A `turbo run` block gets its
+   settings in boxes the reader may change, a Run button, a Stop button
+   while the call is open, the time the round trip took as the browser
+   measured it, the answer as the block's recipe draws it, and "Show the
+   call". A call that fails shows its gRPC status and the server's
+   message.
+
+"Show the call" lists the method by its full name and every field of
+the request message with its type and the value this block sends. The
+list is read from the generated descriptors, so it cannot drift from
+the proto.
+
+Every call is binary protobuf through the generated Connect clients,
+the same path the workbench's tabs use.
+
+## Adding a run block or a figure
+
+A block is three things in one change: its row in `manual/blocks.md`,
+its code under `demo/web/src/learn/`, and its name in the registry. Two
+tests hold them together. `turbo-manual check` refuses a lesson that
+names a block or a setting the table does not have, and the page's unit
+test `learn-registry` fails when the table and the registry differ in
+either direction.
+
+| Piece | File | What it is |
+|---|---|---|
+| The table | `manual/blocks.md` | One row per block: its settings and what the reader gets |
+| The contract | `demo/web/src/learn/contract.ts` | `Recipe`, `Figure`, `Settings`, `Context` |
+| A run recipe | `demo/web/src/learn/runs/NAME.ts` | One gRPC call and how its answer is drawn |
+| A figure | `demo/web/src/learn/figures/NAME.ts` | One function that draws into its element |
+| The registry | `demo/web/src/learn/registry.ts` | Block names to code |
+
+### A run recipe
+
+A recipe has six members:
+
+| Member | What it answers |
+|---|---|
+| `method` | Which method the block calls, from the generated service |
+| `off` | Why the block cannot run against this server, or nothing |
+| `picks` | What the reader may change: a choice among what the server offers, or the lesson's lines of text |
+| `request` | The typed request the settings make. It is what is sent and what "Show the call" lists |
+| `call` | The one call, through `ctx.clients`, with `ctx.signal` so Stop ends it |
+| `draw` | How the answer is drawn into the block |
+
+`demo/web/src/learn/runs/embed.ts` is the whole of `run embed` in one
+short file, and the place to start from. A `draw` that throws is
+reported as an answer the block could not draw, never as a call that
+failed: check the answer's shape there (`run embed` requires one vector
+per text) rather than draw a table that misleads.
+
+### A figure
+
+A figure is one function. It gets its element, the block's settings and
+the context, and draws.
+
+```ts
+export type Figure = (box: HTMLElement, settings: Settings, ctx: Context) => void | Promise<void>;
+```
+
+A figure that a recipe also draws, such as the similarity matrix, is a
+plain function both call (`figures/similarity.ts`).
+
+### The context
+
+A recipe and a figure read the server through the context and nothing
+else:
+
+| Member | What it holds |
+|---|---|
+| `clients` | The typed Connect clients |
+| `served` | The server's `Capabilities` answer, or nothing when it did not answer |
+| `forwarded` | The writes the workbench forwards, from `Describe` |
+| `signal` | Aborted when the reader presses Stop or leaves the page |
+| `source` | Where answers come from: the live server, or the saved bytes of one answer, decoded by the same generated code |
+
+Code that keeps to the context runs unchanged from a recorded answer,
+which is how a page with no server behind it will show the same block.
+
+### The rules every block keeps
+
+- The numbers are on the page as text. A figure that is a picture has
+  the same numbers as a table.
+- Every mark a reader can point at has a text reading. A matrix cell
+  reads "Text 1 and text 2: cosine 0.712". In a drawing, each mark is
+  reached with Tab. A table is one stop, its scroll box, and a screen
+  reader walks its cells with its own table keys.
+- A block that throws while it is set up says so in its own place, and
+  the blocks after it still come up. A recipe that throws while it
+  builds its request fails that run, with no gRPC status because nothing
+  was sent, and the Run button works again.
+- Nothing scrolls the page sideways at a phone's width. A wide figure
+  scrolls inside its own box (`turbo-scroll`).
+- A time on the page says who measured it. The run block's time is the
+  browser's round trip, and says so.
+- The arithmetic is apart from the drawing, so `scripts/build-web.sh`
+  tests it under Node with no browser. The browser run
+  (`demo/web/e2e/learn.test.ts`) presses the buttons against a real
+  server.
 
 ## Code excerpts
 
@@ -355,6 +491,7 @@ block shows its fallback.
   shows it. A lesson is a path through the product, and the reference
   pages are where the complete lists live.
 - Every figure has a `caption`: one sentence that says what it shows.
+  A block with an `image` must have one; other blocks should.
 - Quote real code as an excerpt, never as a paraphrase.
 - Run every call on a real model with its real weights, the kind a
   reader would serve. The small bundles under `testdata/` exist for the
@@ -384,6 +521,10 @@ block shows its fallback.
 | Links | `turbo-manual/src/links.rs` |
 | The page around a lesson | `turbo-manual/src/page.rs`, `turbo-manual/assets/manual.css` |
 | The pages under `/learn/` | `turbo-web/src/learn.rs` |
+| What a lesson page's script does | `demo/web/src/learn/boot.ts` |
+| Run blocks, "Show the call" | `demo/web/src/learn/run.ts`, `demo/web/src/learn/call.ts` |
+| Needs and detected hardware | `demo/web/src/learn/needs.ts`, `demo/web/src/learn/devices.ts` |
+| Recipes, figures and the registry | `demo/web/src/learn/runs/`, `demo/web/src/learn/figures/`, `demo/web/src/learn/registry.ts` |
 | The tree test | `bench/tests/tree/manual.rs` |
 
 The block tree itself comes from `analysis/markdown-parser`, the parser

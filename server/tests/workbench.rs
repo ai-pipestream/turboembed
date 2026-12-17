@@ -298,7 +298,9 @@ async fn the_workbench_serves_the_lessons_under_learn() {
     assert!(status == 200 && index.contains("<a href=\"/learn/start/first-call\">Your first call</a>"), "{index}");
     let (status, lesson) = text(call(at, "GET", "/learn/start/first-call", &[], b"").await);
     assert!(
-        status == 200 && lesson.contains("<figure class=\"turbo-block\"") && !lesson.contains("<script"),
+        status == 200
+            && lesson.contains("<figure class=\"turbo-block\"")
+            && lesson.contains("<script type=\"module\" src=\"/app.js\"></script>"),
         "{lesson}"
     );
     assert!(text(call(at, "GET", "/", &[], b"").await).1.contains("href=\"/learn/\""), "the page links the lessons");
