@@ -247,19 +247,31 @@ fn is_nl_compound_cardinal(lower: &str) -> bool {
 
 /// The joining word of a half when the words that end at word `last` are
 /// `and a half`, `and half`, `y medio`, `y media`, `en een half` or `en
-/// half`, with no paragraph break among them.
+/// half`, with no paragraph break among them, and the half starts no
+/// count ([`half_starts_count_at`]).
 pub(super) fn link_before_half(src: &str, toks: &[Span], last: usize) -> Option<usize> {
-    let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
-    let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
-    let back = |k: usize, f: fn(&str) -> bool| k.checked_sub(1).filter(|&w| is(w, f) && is_space(gap(w, k)));
-    // One line break after the half reads as a space: `half\na liter`
-    // starts a count as `half a liter` does. A paragraph break does not.
+    if half_starts_count_at(src, toks, last) {
+        return None;
+    }
+    half_link(src, toks, last)
+}
+
+/// Whether the half at word `last` starts a count of its own: `half a
+/// liter`, `half a dozen`, `half a million`, `medio millón`. One line
+/// break after the half reads as a space: `half\na liter` starts a count
+/// as `half a liter` does. A paragraph break does not.
+pub(super) fn half_starts_count_at(src: &str, toks: &[Span], last: usize) -> bool {
     let rest = &src[toks[last].end as usize..];
     let run = rest.len() - rest.trim_start().len();
     let rest = if is_space(&rest[..run]) { &rest[run..] } else { rest };
-    if turbo_grammar::lang::half_starts_count(&src[toks[last].range()], rest) {
-        return None;
-    }
+    turbo_grammar::lang::half_starts_count(&src[toks[last].range()], rest)
+}
+
+/// The joining word of the half at word `last`, whatever follows it.
+pub(super) fn half_link(src: &str, toks: &[Span], last: usize) -> Option<usize> {
+    let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
+    let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
+    let back = |k: usize, f: fn(&str) -> bool| k.checked_sub(1).filter(|&w| is(w, f) && is_space(gap(w, k)));
     if is(last, |w| matches!(w, "medio" | "media")) {
         back(last, |w| w == "y")
     } else if is(last, |w| w == "half") {
