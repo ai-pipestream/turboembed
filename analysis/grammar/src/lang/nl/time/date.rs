@@ -117,10 +117,6 @@ fn qualified_year_follows(c: &Ctx<'_>) -> bool {
         && other_period(c, a + 3)
 }
 
-fn b_week_number(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (!qualified_year_follows(c)).then(|| en::b_week_n(v, c))?
-}
-
 fn b_period_rel(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (!qualified_year_follows(c)).then(|| en::b_period_rel(v, c))?
 }
@@ -304,9 +300,9 @@ const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item],
 }
 
 /// `week 3`: that week of the year, unless the number opens a moved date
-/// (`de week 3 dagen vanaf vandaag`).
+/// (`de week 3 dagen vanaf vandaag`) or a qualified year follows it.
 fn b_week_number(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    en::week_number(v, c, &super::DUTCH_TIMES, DT, DUR)
+    (!qualified_year_follows(c)).then(|| en::week_number(v, c, &super::DUTCH_TIMES, DT, DUR))?
 }
 
 pub(super) static RULES: &[Rule] = &[
