@@ -89,6 +89,26 @@ fn continues_a_length(c: &Ctx<'_>) -> bool {
     ends_a_length(c, i)
 }
 
+/// Whether the match opens inside a longer length, so the length it
+/// starts with is only that length's tail: `an hour` in `half an hour`,
+/// `a half days` in `one and a half days`, `3 hours` in `1 day and 3
+/// hours` ([`continues_a_length`]). Moving a point by the tail would
+/// leave the rest of the length, and any head before it, behind.
+pub(in crate::lang) fn opens_inside_a_length(c: &Ctx<'_>) -> bool {
+    let Some(mut i) = c.before() else { return false };
+    let amount = |i: usize| {
+        c.word(i) == "half"
+            || c.lexeme(i).kind == Kind::Numeral
+            || ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| NUMBER_CLASSES.contains(&e.dim))
+    };
+    // `half hours` in `one and a half hours` opens after its article.
+    if matches!(c.word(i), "a" | "an") && c.word(c.start) == "half" {
+        let Some(before) = i.checked_sub(1) else { return false };
+        i = before;
+    }
+    c.word(i) == "half" || (c.word(i) == "and" && i.checked_sub(1).is_some_and(amount)) || continues_a_length(c)
+}
+
 /// Whether lexeme `i` ends a duration: a unit that follows an amount, or
 /// a unit letter glued to its number. A unit with no amount before it
 /// (`this week`, `every day`, `last week`) is a period of the calendar.
