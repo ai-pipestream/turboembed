@@ -5,9 +5,6 @@ use turbo_analysis_layers::{Language, LanguageSpans, Money, Numbers, Ordinals, Q
 use turbo_grammar::{GRAMMAR, GrammarAnnotator};
 use turbo_langspan::{NgramDetector, ScriptDetector};
 
-mod es_business_day;
-pub(crate) use es_business_day::is_es_business_day_qualifier;
-
 /// Script-only evidence until the trained language head in #1525 is available.
 pub fn default_span_detector() -> ScriptDetector {
     ScriptDetector
@@ -339,15 +336,19 @@ pub(crate) fn is_es_determiner(lower: &str) -> bool {
     )
 }
 
+mod business_day;
+pub(crate) use business_day::is_es_business_day_qualifier;
+
 /// Whether a token may sit in a time window around a trigger. `no` and
 /// `not` never do: the grammar reads `no later than 3pm` as `before`, so
 /// it gets `later than 3pm` and the filter flips the negated bound itself.
 #[rustfmt::skip]
 pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
+    let Some(tok) = text.get(s..e) else { return false };
+    if turbo_grammar::lang::half_starts_count(tok, &text[e..]) { return false; }
     if trig {
         return true;
     }
-    let Some(tok) = text.get(s..e) else { return false };
     let has_digit = tok.bytes().any(|b| b.is_ascii_digit());
     let is_currency_num = has_digit && text.as_bytes().get(s.wrapping_sub(1)) == Some(&b'$');
     if (has_digit && !is_currency_num)
@@ -360,12 +361,8 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
     {
         return true;
     }
-    // A token joined by an invisible separator enters the window only
-    // when its words are a comparator cue, or a negated head over one
-    // completed by the word just before or after it, by the same test
-    // that keeps such a token whole for the grammar: a joined
-    // comparator head reaches the grammar whole, and joined words
-    // that are no cue do not pull their neighbours into the window.
+    // Keep words joined by an invisible separator in the window only
+    // when they form a comparison, alone or with a neighbouring word.
     if tok.contains(crate::one_pass_filters::CUE_SEPARATORS) && crate::one_pass_filters::cue_parts(tok).len() > 1 {
         let before = text.get(..s).unwrap_or_default().split_whitespace().next_back();
         let after = text
@@ -383,7 +380,7 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "business" | "by" | "circa" | "comenzando" | "como" | "con" | "cuarto" | "de" | "del" | "dentro"
                 | "desde" | "during" | "each" | "earlier" | "early" | "el" | "empezando" | "en" | "end" | "entre" | "esta"
                 | "este" | "for" | "from" | "greater" | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las"
-                | "late" | "later" | "less" | "los" | "media" | "menos" | "mid" | "middle" | "more"
+                | "late" | "later" | "less" | "los" | "media" | "medio" | "menos" | "mid" | "middle" | "more"
                 | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "prior" | "pronto" | "que" | "since"
                 | "start" | "starting" | "tan" | "temprano" | "than" | "the" | "through" | "thru" | "till" | "to" | "un" | "una"
                 | "unas" | "unos"
@@ -398,6 +395,15 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "until" | "viene" | "within" | "working" | "y"
                 | "primer" | "primera" | "primero" | "tercer" | "tercera" | "tercero"
         ) || crate::move_head::is_mas(lower) || is_grammar_trigger(lower)
+            // `date` only as the end of `to date`: `current date format`
+            // and `due date` stay search words.
+            || (lower == "date"
+                && text
+                    .get(..s)
+                    .unwrap_or_default()
+                    .split_whitespace()
+                    .next_back()
+                    .is_some_and(|w| w.eq_ignore_ascii_case("to")))
             || glued_bound_suffix(lower)
             || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))
             || (is_es_number_word(lower) && !spelled_clock_hour(text, s, e))

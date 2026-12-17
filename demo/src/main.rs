@@ -9,6 +9,7 @@ use turbo_kserve_demo::{Allow, Demo, Options, Tls, UpstreamTls, gate};
 
 const USAGE: &str = "usage: turbo-kserve-demo [--listen ADDR:PORT] [--server http://HOST:PORT] [--allow METHOD]...
          [--token-file PATH] [--user NAME] [--cors-origin ORIGIN]... [--tls-cert PEM --tls-key PEM]
+         [--manual-dir DIR]
   --listen       where the page is served (TURBO_DEMO_LISTEN; default 127.0.0.1:8080)
   --server       the turbo-kserve to call (TURBO_DEMO_SERVER; default http://127.0.0.1:8081)
   --allow        also forward a method that changes the server, named
@@ -23,6 +24,8 @@ const USAGE: &str = "usage: turbo-kserve-demo [--listen ADDR:PORT] [--server htt
                  for more (TURBO_DEMO_CORS_ORIGINS, comma-separated); none by default
   --tls-cert     serve HTTPS with this PEM certificate chain (TURBO_DEMO_TLS_CERT)
   --tls-key      and this PEM private key (TURBO_DEMO_TLS_KEY); both or neither
+  --manual-dir   serve the lessons under /learn/ from this folder, read again on each
+                 request, in place of the ones built in (TURBO_DEMO_MANUAL_DIR)
   --server-tls-ca    PEM CA for the https:// gRPC server (TURBO_DEMO_SERVER_TLS_CA)
   --server-tls-cert  PEM client certificate (TURBO_DEMO_SERVER_TLS_CERT)
   --server-tls-key   PEM client key (TURBO_DEMO_SERVER_TLS_KEY); both or neither
@@ -38,6 +41,7 @@ struct Args {
     origins: Vec<String>,
     tls: Option<Tls>,
     upstream_tls: Option<UpstreamTls>,
+    manual_dir: Option<PathBuf>,
 }
 
 fn add(list: &mut Vec<String>, v: &str) {
@@ -55,7 +59,7 @@ fn parse_with(args: impl IntoIterator<Item = String>, lookup: impl Fn(&str) -> O
     let env = |k: &str| lookup(k).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
     let (mut listen, mut server, mut allow) = (None, None, Vec::new());
     let (mut token_file, mut origins, mut cert, mut key) = (None, Vec::new(), None, None);
-    let mut user = None;
+    let (mut user, mut manual_dir) = (None, None);
     let (mut server_ca, mut server_cert, mut server_key, mut server_name) = (None, None, None, None);
     let mut args = args.into_iter();
     while let Some(a) = args.next() {
@@ -78,6 +82,7 @@ fn parse_with(args: impl IntoIterator<Item = String>, lookup: impl Fn(&str) -> O
             "--token-file" => token_file = Some(value()?),
             "--user" => user = Some(value()?),
             "--cors-origin" => add(&mut origins, &gate::origin(&value()?)?),
+            "--manual-dir" => manual_dir = Some(value()?),
             "--tls-cert" => cert = Some(value()?),
             "--tls-key" => key = Some(value()?),
             "--server-tls-ca" => server_ca = Some(value()?),
@@ -127,7 +132,8 @@ fn parse_with(args: impl IntoIterator<Item = String>, lookup: impl Fn(&str) -> O
         server_key.or_else(|| tls_env("TURBO_DEMO_SERVER_TLS_KEY")),
         server_name.or_else(|| tls_env("TURBO_DEMO_SERVER_TLS_NAME")),
     )?;
-    Ok(Args { listen, server, allow, token_file, user, origins, tls, upstream_tls })
+    let manual_dir = manual_dir.or_else(|| env("TURBO_DEMO_MANUAL_DIR")).map(PathBuf::from);
+    Ok(Args { listen, server, allow, token_file, user, origins, tls, upstream_tls, manual_dir })
 }
 
 /// The token from its file, else from TURBO_DEMO_TOKEN.
@@ -196,11 +202,14 @@ async fn main() -> ExitCode {
         tls: args.tls,
         user: args.user,
         upstream_tls: args.upstream_tls,
+        manual_dir: args.manual_dir.clone(),
     };
     let demo = match Demo::start_with(args.listen, &args.server, options).await {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("turbo-kserve-demo: {e}");
+            let flag =
+                if args.manual_dir.is_some() && e.starts_with("the manual folder") { "--manual-dir: " } else { "" };
+            eprintln!("turbo-kserve-demo: {flag}{e}");
             return ExitCode::FAILURE;
         }
     };
@@ -274,6 +283,17 @@ mod tests {
         assert!(run(&["--cors-origin", "https://app.example/page"]).is_err());
         assert_eq!(run(&["--tls-cert", "cert.pem"]), Err("--tls-cert and --tls-key go together".into()));
         assert!(token(Some(&PathBuf::from("no-such-token-file"))).is_err());
+    }
+
+    #[test]
+    fn parse_takes_a_folder_of_lessons_from_the_flag_before_the_variable() {
+        let env = |k: &str| (k == "TURBO_DEMO_MANUAL_DIR").then(|| " from-env ".to_string());
+        assert_eq!(run(&[]).unwrap().manual_dir, None);
+        assert_eq!(run(&["--manual-dir", "manual"]).unwrap().manual_dir, Some(PathBuf::from("manual")));
+        assert_eq!(parse_with([], env).unwrap().manual_dir, Some(PathBuf::from("from-env")));
+        let both = parse_with(["--manual-dir=lessons".to_string()], env).unwrap();
+        assert_eq!(both.manual_dir, Some(PathBuf::from("lessons")));
+        assert_eq!(run(&["--manual-dir="]), Err("--manual-dir needs a value".into()));
     }
 
     #[test]

@@ -35,8 +35,9 @@ fn not_admin(what: &str) -> Status {
 }
 
 /// Loads the request's bundle under its name and answers its capability
-/// entry. On a server with a catalog the bundle's licence is checked for
-/// the request's user first; a failed load leaves nothing registered.
+/// entry. The bundle's licences are checked first, for the request's user
+/// and the licences it accepts for this load (catalog/gate.rs), with or
+/// without a catalog; a failed load leaves nothing registered.
 pub(crate) async fn load_bundle(
     state: &Arc<State>,
     admin: bool,
@@ -47,18 +48,21 @@ pub(crate) async fn load_bundle(
         return Err(not_admin("LoadBundle"));
     }
     let (name, config) = load_config(&req).map_err(plain)?;
-    if let Some(catalog) = catalog.cloned() {
-        let (bundle, user) = (req.bundle.clone(), req.user.clone());
-        tokio::task::spawn_blocking(move || crate::catalog::check_load(&catalog, &bundle, &user, 12))
-            .await
-            .map_err(|e| plain(Failure::new(TURBO_E_INTERNAL, 0, format!("the licence check failed: {e}"))))?
-            .map_err(plain)?;
+    if asks_licences(&req.bundle) {
+        let store = crate::catalog::store(catalog, state.zoo_home.as_deref());
+        let (bundle, user, accepted) = (req.bundle.clone(), req.user.clone(), req.accept_licences.clone());
+        tokio::task::spawn_blocking(move || {
+            crate::catalog::check_load(&store, &bundle, &crate::catalog::Yes::request(&user, &accepted))
+        })
+        .await
+        .map_err(|e| plain(Failure::new(TURBO_E_INTERNAL, 0, format!("the licence check failed: {e}"))))?
+        .map_err(|r| r.to_status())?;
     }
     let vocabulary = vocabulary(state, &req).await?;
     // The registration this request owns, by identity, through loading,
     // the answer, and rollback: a same-named replacement is a different
     // Arc and is never touched.
-    let registered = state.add_with_vocabulary(name, config, vocabulary).map_err(plain)?;
+    let registered = state.add_with_user_and_vocabulary(name, config, Some(req.user), vocabulary).map_err(plain)?;
     let (loader, loading) = (state.clone(), registered.clone());
     let loaded = tokio::task::spawn_blocking(move || loader.load_one(&loading)).await;
     let loaded =
@@ -69,6 +73,14 @@ pub(crate) async fn load_bundle(
     }
     let capabilities = capabilities(&registered)?;
     Ok(Response::new(LoadBundleResponse { capabilities: Some(capabilities) }))
+}
+
+/// Whether a load of `bundle` asks about its licences first. The light
+/// build serves no GLiNER, GLiNER2 or GLiREL package and refuses one by
+/// the build's name when it loads (state.rs), so it asks nothing first:
+/// a yes would not make it load.
+fn asks_licences(bundle: &str) -> bool {
+    cfg!(feature = "full") || crate::state::PackageKind::at(std::path::Path::new(bundle)).is_none()
 }
 
 /// The vocabulary the request binds, resolved from the store.

@@ -3,6 +3,11 @@
 // and start the server under an open page or need a demo started with
 // other flags than the shared one. Run from the repository root, as the
 // script does, so the test bundle paths resolve.
+//
+// With TURBO_E2E_WORKBENCH=1 the first page is the server's own
+// workbench (`--workbench-listen`) with the same settings, and no demo
+// is started for it. A test that needs its page to outlive the server
+// asks for a demo with `standalone`, and `addDemo` always starts one.
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -11,6 +16,7 @@ import { tmpdir } from "node:os";
 
 const BIN = process.env.TURBO_E2E_BIN ?? "";
 const DEVICE = process.env.TURBO_E2E_DEVICE ?? "0";
+const WORKBENCH = process.env.TURBO_E2E_WORKBENCH === "1";
 
 /**
  * A loopback port nothing listens on now. Another process can take it
@@ -91,6 +97,8 @@ export interface DemoOptions {
   allow?: string[];
   /** The bearer token every call to the demo must carry (`--token-file`). */
   token?: string;
+  /** A folder of lessons served under `/learn/` in place of the ones built in (`--manual-dir`). */
+  manualDir?: string;
 }
 
 export interface StackOptions extends DemoOptions {
@@ -104,6 +112,8 @@ export interface StackOptions extends DemoOptions {
   catalogIndex?: string;
   /** `--catalog-store` URL. */
   catalogStore?: string;
+  /** Always a demo in front of the server, for a page that must outlive it. */
+  standalone?: boolean;
 }
 
 /** A server and one or more demos in front of it. */
@@ -114,6 +124,11 @@ export class Stack {
   private serverPort = 0;
   private serverArgs: string[] = [];
   private work = "";
+
+  /** The server's own gRPC address, for a client that is not the page. */
+  get grpc(): string {
+    return `http://127.0.0.1:${this.serverPort}`;
+  }
 
   /** The server's `--vocabulary-dir`, for a test that obstructs a stored file. */
   get vocabularyDir(): string {
@@ -149,13 +164,33 @@ export class Stack {
       ...(o.catalogStore ? ["--catalog-store", o.catalogStore] : []),
     ];
     try {
-      await s.startServer();
-      s.url = await s.addDemo(o);
+      if (WORKBENCH && !o.standalone) {
+        s.url = await s.startWithWorkbench(o);
+      } else {
+        await s.startServer();
+        s.url = await s.addDemo(o);
+      }
     } catch (e) {
       await s.close();
       throw e;
     }
     return s;
+  }
+
+  /** Starts the server with a workbench of its own in place of a first demo, and answers the workbench's URL. */
+  private async startWithWorkbench(o: DemoOptions): Promise<string> {
+    const port = await freePort();
+    this.serverArgs.push("--workbench-listen", `127.0.0.1:${port}`);
+    for (const m of o.allow ?? []) this.serverArgs.push("--workbench-allow", m);
+    if (o.user) this.serverArgs.push("--workbench-user", o.user);
+    if (o.manualDir) this.serverArgs.push("--workbench-manual-dir", o.manualDir);
+    if (o.token) {
+      const tokenPath = `${this.work}/token-${this.tokenIndex++}`;
+      writeFileSync(tokenPath, o.token, { mode: 0o600 });
+      this.serverArgs.push("--workbench-token-file", tokenPath);
+    }
+    await this.startServer();
+    return `http://127.0.0.1:${port}`;
   }
 
   /** Starts an additional demo proxy in front of the same server; retries up to three times if the picked port is taken. */
@@ -173,6 +208,7 @@ export class Stack {
         "--server", `http://127.0.0.1:${this.serverPort}`,
         ...(o.allow ?? []).flatMap((m) => ["--allow", m]),
         ...(o.user ? ["--user", o.user] : []),
+        ...(o.manualDir ? ["--manual-dir", o.manualDir] : []),
         ...tokenArgs,
       ];
       try {
