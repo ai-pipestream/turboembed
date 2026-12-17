@@ -13,6 +13,7 @@
 //! duration, a range, a set or a modified reading. docs/grammar.md lists
 //! what they read.
 
+mod bare_day;
 pub(crate) mod clock;
 pub(crate) mod compared;
 pub(crate) mod compose;
@@ -225,7 +226,7 @@ fn starts_ambiguous(ctx: &Ctx<'_>, dim: Dim) -> bool {
     ENGLISH_TIMES.lexicon().lookup(ctx.word(ctx.start)).iter().any(|e| e.dim == dim && e.flags & AMBIG != 0)
 }
 
-pub use compose::{PICKS_DAY, picks_day};
+pub use bare_day::{PICKS_DAY, picks_day};
 
 /// Words before which `last` is a verb: `will last`, `shouldn't last`.
 pub const VERB_CUES: &[&str] = &[

@@ -212,9 +212,10 @@ fn a_picked_day_next_to_a_relative_day_or_after_an_ordinal_is_no_single_day() {
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
-/// A hyphen or an invisible separator between a picking word and `day`
-/// joins them: `any-day before christmas` is any day until christmas,
-/// not the one day before it.
+/// A dash (a hyphen, an en or em dash, U+2010 or U+2011) or an invisible
+/// separator between a picking word and `day` joins them: `any-day before
+/// christmas` is any day until christmas, not the one day before it. A
+/// clause break (`any, day before christmas`) does not.
 #[test]
 fn a_picked_day_glued_to_its_word_is_no_single_day() {
     use QueryComparisonOp::Gte;
@@ -236,6 +237,16 @@ fn a_picked_day_glued_to_its_word_is_no_single_day() {
         ("any-day before yesterday", vec![bound("before yesterday", Lt, None, yesterday)]),
         ("any\u{200b}day before christmas", vec![bound("before christmas", Lt, None, christmas)]),
         ("any - day before christmas", vec![bound("before christmas", Lt, None, christmas)]),
+        ("any\u{2013}day before christmas", vec![bound("before christmas", Lt, None, christmas)]),
+        ("any \u{2013} day before christmas", vec![bound("before christmas", Lt, None, christmas)]),
+        ("any\u{2014}day before christmas", vec![bound("before christmas", Lt, None, christmas)]),
+        ("any\u{2010}day after christmas", vec![bound("after christmas", Gte, day("2026-12-26"), None)]),
+        ("any\u{2011}day before christmas", vec![bound("before christmas", Lt, None, christmas)]),
+        ("second\u{2013}day before christmas", vec![bound("before christmas", Lt, None, christmas)]),
+        ("school\u{2014}day before monday", vec![bound("before monday", Lt, None, day("2026-07-20"))]),
+        ("any\u{2014}day before yesterday", vec![bound("before yesterday", Lt, None, yesterday)]),
+        ("any, day before christmas", vec![bound("day before christmas", Range, day("2026-12-24"), christmas)]),
+        ("any. Day before christmas", vec![bound("Day before christmas", Range, day("2026-12-24"), christmas)]),
     ];
     let mut misses = Vec::new();
     for lang in ["en", "es", "nl"] {
@@ -276,6 +287,8 @@ fn a_hyphen_after_a_day_of_the_month_keeps_its_range() {
         whole("july fourth - day after labor day", "2026-07-04", "2026-09-09"),
         whole("december 10 - day before yesterday", "2025-12-10", "2026-07-13"),
         whole("dec 10 - day after tomorrow", "2025-12-10", "2026-07-17"),
+        whole("december 10 \u{2013} day before christmas", "2026-12-10", "2026-12-25"),
+        whole("december tenth\u{2013}day before christmas", "2026-12-10", "2026-12-25"),
         eve("the 10th - day before christmas"),
         eve("the 10th -day before christmas"),
         eve("the 10th- day before christmas"),
@@ -283,6 +296,159 @@ fn a_hyphen_after_a_day_of_the_month_keeps_its_range() {
         eve("second - day before christmas"),
         eve("from the 10th - day before christmas"),
     ];
+    let mut misses = Vec::new();
+    for lang in ["en", "es", "nl"] {
+        let analyzer = analyzer(lang);
+        for (query, want) in &rows {
+            let got = temporal(&analyzer, query);
+            if &got != want {
+                misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// A holiday name that `day` ends keeps its `day`: `labor day before july
+/// 4` is labor day and the time before july 4, not july 3 with `labor`
+/// left over. A one-word holiday before `day` (`easter day`) leaves `day`
+/// free, as without the bare rule.
+#[test]
+fn a_holiday_name_keeps_its_day() {
+    use QueryComparisonOp::Gte;
+    let before = |surface: &str, end| (surface.to_owned(), Lt, None, day(end));
+    let after = |surface: &str, start| (surface.to_owned(), Gte, day(start), None);
+    let holiday = |surface: &str, start, end| (surface.to_owned(), Range, day(start), day(end));
+    let rows: Vec<(&str, Vec<Row>)> = vec![
+        (
+            "labor day before july 4",
+            vec![holiday("labor day", "2026-09-07", "2026-09-08"), before("before july 4", "2027-07-04")],
+        ),
+        (
+            "labour day after christmas",
+            vec![holiday("labour day", "2026-09-07", "2026-09-08"), after("after christmas", "2026-12-26")],
+        ),
+        (
+            "memorial day before july 4",
+            vec![holiday("memorial day", "2027-05-31", "2027-06-01"), before("before july 4", "2027-07-04")],
+        ),
+        (
+            "veterans day after christmas",
+            vec![holiday("veterans day", "2026-11-11", "2026-11-12"), after("after christmas", "2026-12-26")],
+        ),
+        (
+            "independence day before july 4",
+            vec![holiday("independence day", "2027-07-04", "2027-07-05"), before("before july 4", "2027-07-04")],
+        ),
+        (
+            "earth day before july 4",
+            vec![holiday("earth day", "2027-04-22", "2027-04-23"), before("before july 4", "2027-07-04")],
+        ),
+        (
+            "freedom day after christmas",
+            vec![holiday("freedom day", "2027-06-19", "2027-06-20"), after("after christmas", "2026-12-26")],
+        ),
+        (
+            "jubilee day before july 4",
+            vec![holiday("jubilee day", "2027-06-19", "2027-06-20"), before("before july 4", "2027-07-04")],
+        ),
+        (
+            "christmas day before july 4",
+            vec![holiday("christmas day", "2026-12-25", "2026-12-26"), before("before july 4", "2027-07-04")],
+        ),
+        ("christmas day before new year", vec![holiday("christmas day", "2026-12-25", "2026-12-26")]),
+        (
+            "easter day before july 4",
+            vec![holiday("easter", "2027-03-28", "2027-03-29"), before("before july 4", "2027-07-04")],
+        ),
+        (
+            "thanksgiving day after christmas",
+            vec![holiday("thanksgiving", "2026-11-26", "2026-11-27"), after("after christmas", "2026-12-26")],
+        ),
+        (
+            "juneteenth day after christmas",
+            vec![holiday("juneteenth", "2027-06-19", "2027-06-20"), after("after christmas", "2026-12-26")],
+        ),
+        (
+            "mother's day before july 4",
+            vec![holiday("mother's day", "2027-05-09", "2027-05-10"), before("before july 4", "2027-07-04")],
+        ),
+        (
+            "mother\u{2019}s day after july 4",
+            vec![holiday("mother\u{2019}s day", "2027-05-09", "2027-05-10"), after("after july 4", "2027-07-05")],
+        ),
+        (
+            "father's day before july 4",
+            vec![holiday("father's day", "2027-06-20", "2027-06-21"), before("before july 4", "2027-07-04")],
+        ),
+        (
+            "valentine's day after july 4",
+            vec![holiday("valentine's day", "2027-02-14", "2027-02-15"), after("after july 4", "2027-07-05")],
+        ),
+        (
+            "st patrick's day before july 4",
+            vec![holiday("st patrick's day", "2027-03-17", "2027-03-18"), before("before july 4", "2027-07-04")],
+        ),
+        (
+            "new year's day after christmas",
+            vec![holiday("new year's day", "2027-01-01", "2027-01-02"), after("after christmas", "2026-12-26")],
+        ),
+        (
+            "new years day before july 4",
+            vec![holiday("new years day", "2027-01-01", "2027-01-02"), before("before july 4", "2027-07-04")],
+        ),
+        (
+            "new year day after july 4",
+            vec![holiday("new year day", "2027-01-01", "2027-01-02"), after("after july 4", "2027-07-05")],
+        ),
+        (
+            "international workers' day before july 4",
+            vec![
+                holiday("international workers' day", "2027-05-01", "2027-05-02"),
+                before("before july 4", "2027-07-04"),
+            ],
+        ),
+        (
+            "international workers day after july 4",
+            vec![holiday("international workers day", "2027-05-01", "2027-05-02"), after("after july 4", "2027-07-05")],
+        ),
+    ];
+    let mut misses = Vec::new();
+    for lang in ["en", "es", "nl"] {
+        let analyzer = analyzer(lang);
+        for (query, want) in &rows {
+            let got = temporal(&analyzer, query);
+            if &got != want {
+                misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// A word that counts or picks the day keeps it picked with one word
+/// between (`a rainy day before christmas` is a rainy day until then, not
+/// december 24); after any other word the bare day stands (`the rainy day
+/// before christmas`).
+#[test]
+fn a_picking_word_one_word_back_keeps_the_day_picked() {
+    use QueryComparisonOp::Gte;
+    let christmas = day("2026-12-25");
+    let mut rows: Vec<(String, Vec<Row>)> = Vec::new();
+    for word in ["a", "any", "every", "no", "some", "which", "first", "second", "last", "the last", "one", "3", "2nd"] {
+        let before = vec![("before christmas".to_owned(), Lt, None, christmas)];
+        let after = vec![("after christmas".to_owned(), Gte, day("2026-12-26"), None)];
+        rows.push((format!("{word} rainy day before christmas"), before));
+        rows.push((format!("{word} rainy day after christmas"), after));
+    }
+    rows.push((
+        "is there a rainy day before christmas".to_owned(),
+        vec![("before christmas".to_owned(), Lt, None, christmas)],
+    ));
+    for word in ["the", "my"] {
+        let eve = vec![("day before christmas".to_owned(), Range, day("2026-12-24"), christmas)];
+        rows.push((format!("{word} rainy day before christmas"), eve));
+    }
     let mut misses = Vec::new();
     for lang in ["en", "es", "nl"] {
         let analyzer = analyzer(lang);

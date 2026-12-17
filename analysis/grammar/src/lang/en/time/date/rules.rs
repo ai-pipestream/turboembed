@@ -80,7 +80,7 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         weekdays::b_day_after_next,
     ),
     rr("date_day_after_next_bare", DATE, &[word("day"), word("after"), word("next")], |v, c| {
-        (!compose::day_is_picked(c)).then(|| weekdays::b_day_after_next(v, c))?
+        (!bare_day::day_is_picked(c)).then(|| weekdays::b_day_after_next(v, c))?
     }),
     rr("date_the_next_day", DATE, &[word("the"), word("next"), word("day")], |_, c| day_rel(c, 1)),
     rr("date_next_business_day", DATE, &[node(RELW), node(UNIT)], b_next_business_day),
@@ -89,13 +89,13 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         day_rel(c, 2)
     }),
     rr("date_day_after_tomorrow_bare", DATE, &[word("day"), word("after"), word("tomorrow")], |_, c| {
-        (!compose::day_is_picked(c)).then(|| day_rel(c, 2))?
+        (!bare_day::day_is_picked(c)).then(|| day_rel(c, 2))?
     }),
     rr("date_day_before_yesterday", DATE, &[word("the"), word("day"), word("before"), word("yesterday")], |_, c| {
         day_rel(c, -2)
     }),
     rr("date_day_before_yesterday_bare", DATE, &[word("day"), word("before"), word("yesterday")], |_, c| {
-        (!compose::day_is_picked(c)).then(|| day_rel(c, -2))?
+        (!bare_day::day_is_picked(c)).then(|| day_rel(c, -2))?
     }),
     rr(
         "date_the_day_of_rel_month",

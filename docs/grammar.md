@@ -233,7 +233,9 @@ layer (`analysis/layers/src/times.rs`). The code is in two parts:
   `next Monday`, `the first Monday of next month`, `Q3 2019`, holidays),
   `duration.rs` (`3.5 years`, `an hour and a half`, `a few minutes`), `set.rs` (`weekly`, `every two
   days`, `tuesday afternoons`), `compose.rs` (a date with a time, `in 5
-  minutes`, `2 days ago`, `now`) and
+  minutes`, `2 days ago`, `now`), `bare_day.rs` (the words before a bare
+  `day before christmas` that take its `day`: `any day`, `a rainy day`,
+  `labor day`) and
   `analysis/grammar/src/lang/en/time/range/mod.rs` (`from May to Oct 2020`,
   `5 to 6pm`, `next 3 days`, `within 9 months`, `before 2018`, `since the
   end of 1989`, `mid-November`). `lexicon.rs` holds the words and
