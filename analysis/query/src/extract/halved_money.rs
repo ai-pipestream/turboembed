@@ -9,8 +9,8 @@ use turbo_grammar::engine::paragraph_break_in;
 use turbo_unicode::category::{GeneralCategory, general_category};
 
 use super::written_amounts::{
-    amount_before, half_after_span, is_number_word, is_space, is_whole, link_before_half, unit_before_half,
-    unit_follows_half,
+    amount_before, half_after_span, half_link, half_starts_count_at, is_number_word, is_space, is_whole,
+    unit_before_half, unit_follows_half,
 };
 use crate::lang_model::with_lowercase;
 use crate::model::{FilterKind, MoneyFilter, QueryFilter};
@@ -49,23 +49,47 @@ fn is_whole_numeral(word: &str) -> bool {
 /// currency symbol such as `50€`, that closes the money before it: its
 /// joining word is word `link`, and the half is no other unit's. In `5
 /// dollars and a half liter` the half is the liter's.
-fn closing_half_after(src: &str, toks: &[Span], after_end: u32, link: usize) -> Option<usize> {
+fn closing_half_after(src: &str, toks: &[Span], after_end: u32, link: usize, opens: &[u32]) -> Option<usize> {
     let half = half_after_span(src, toks, after_end, link)?;
-    (!half_has_own_unit(src, toks, link, half)).then_some(half)
+    (!half_has_own_unit(src, toks, link, half, opens)).then_some(half)
 }
 
 /// Whether the half at word `half`, joined by word `link`, has a unit of
-/// its own after it: a unit word ([`unit_follows_half`]), or a currency
-/// or percent sign, spaced or glued (`a half €`, `a half€`, `a half %`).
-/// A sign right before a digit is the next amount's (`and a half $3`).
-fn half_has_own_unit(src: &str, toks: &[Span], link: usize, half: usize) -> bool {
+/// its own after it: a unit word ([`unit_follows_half`]), a percent of
+/// two words ([`percent_words_after`]), or a currency or percent sign,
+/// spaced or glued (`a half €`, `a half€`, `a half %`). A sign or a unit
+/// word that opens the next money amount (`opens` holds where each one
+/// starts) is that amount's: `and a half $3`, `and a half $ 3`, `en een
+/// half EUR 3`. A sign that opens none stays the half's: `and a half
+/// %50`.
+fn half_has_own_unit(src: &str, toks: &[Span], link: usize, half: usize, opens: &[u32]) -> bool {
     let rest = &src[toks[half].end as usize..];
     let gap = rest.len() - rest.trim_start().len();
-    let mut after = rest[gap..].chars();
+    let next = toks[half].end + gap as u32;
+    if (gap == 0 || is_space(&rest[..gap])) && opens.contains(&next) {
+        return false;
+    }
     unit_follows_half(src, toks, link, half)
+        || percent_words_after(src, toks, half)
         || (gap == 0 || is_space(&rest[..gap]))
-            && after.next().is_some_and(|c| is_currency_symbol(c) || matches!(c, '%' | '\u{2030}'))
-            && !after.next().is_some_and(|c| c.is_ascii_digit())
+            && rest[gap..].chars().next().is_some_and(|c| is_currency_symbol(c) || matches!(c, '%' | '\u{2030}'))
+}
+
+/// Whether a percent written in two words follows the half at word
+/// `half`: `per cent`, `por ciento`, and `por cien` at the end of the
+/// text. `por cien` before more words is for a hundred of them: the half
+/// of `5 euros y medio por cien euros` is the money's.
+fn percent_words_after(src: &str, toks: &[Span], half: usize) -> bool {
+    let word = |k: usize| {
+        let (prev, tok) = (toks.get(k - 1)?, toks.get(k)?);
+        is_space(&src[prev.end as usize..tok.start as usize]).then(|| src[tok.range()].to_lowercase())
+    };
+    let (Some(first), Some(second)) = (word(half + 1), word(half + 2)) else { return false };
+    match (first.as_str(), second.as_str()) {
+        ("per", "cent" | "cents") | ("por", "ciento") => true,
+        ("por", "cien") => toks.get(half + 3).is_none(),
+        _ => false,
+    }
 }
 
 fn is_currency_symbol(c: char) -> bool {
@@ -198,6 +222,10 @@ pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candid
     });
     let src = doc.source();
     let toks = source_word_spans(doc);
+    // Where each money amount starts: a sign or a code there opens that
+    // amount, and is no half's unit. Starts only move left below.
+    let opens: Vec<u32> =
+        candidates.iter().filter(|(_, f)| matches!(f.kind, FilterKind::Money(_))).map(|(_, f)| f.span.start).collect();
     let mut refused = Vec::new();
     candidates.retain_mut(|(_, filter)| {
         let Some((last, trailing_symbol)) = last_token_of(src, &toks, filter.span) else { return true };
@@ -215,15 +243,16 @@ pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candid
         }
         // A half the amount took in (`$5 and a half` or `50€ and a half`
         // read as one amount) is the next unit's when one follows it
-        // (`$5 and a half percent`), as after `5 dollars`: this reading
-        // goes.
-        if let Some(link) = link_before_half(src, &toks, last)
+        // (`$5 and a half percent`), and starts a count of its own before
+        // a dozen, a scale or `a` (`$5 and a half dozen eggs`, `$5 and
+        // half a liter`), as after `5 dollars`: this reading goes.
+        if let Some(link) = half_link(src, &toks, last)
             && link > first
-            && half_has_own_unit(src, &toks, link, last)
+            && (half_starts_count_at(src, &toks, last) || half_has_own_unit(src, &toks, link, last, &opens))
         {
             return false;
         }
-        let Some(half) = closing_half_after(src, &toks, filter.span.end, last + 1) else { return true };
+        let Some(half) = closing_half_after(src, &toks, filter.span.end, last + 1, &opens) else { return true };
         let tail = Span::new(filter.span.end, toks[half].end);
         if existing.iter().any(|f| f.span.overlaps(tail)) {
             return true;
