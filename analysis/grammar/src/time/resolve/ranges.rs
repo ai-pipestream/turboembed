@@ -14,6 +14,7 @@ use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
 mod decades;
 mod from_now;
+mod period_start;
 mod reference;
 mod toward;
 mod yearless;
@@ -420,6 +421,10 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
                 out.push(Moment { timex, span, future: true, first: k == 0, whole_end: false });
             }
             Some((TimeKind::TimeRange, grain, out))
+        }
+        // Count from the first day of the period.
+        (date, _) if !date.is_day() => {
+            for_length(&Point { date: period_start::first_day(date, now)?, ..*start }, length, now)
         }
         (date, TimeOfDay::Clock(c)) => {
             let (hours, n) = c.hours();
