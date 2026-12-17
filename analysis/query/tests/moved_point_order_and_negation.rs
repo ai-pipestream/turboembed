@@ -217,26 +217,16 @@ fn a_move_from_a_day_at_a_bare_hour_starts_at_the_hour_the_point_reads() {
 }
 
 /// Hours from a day followed by a part of it do not start at the day's
-/// 00:00 and leave the part behind: the length and the bound after the
-/// part stay two filters.
+/// 00:00 and leave the part behind: the day and the part are one point,
+/// and the move starts at the start of the part.
 #[test]
-fn hours_after_a_day_and_a_part_of_it_do_not_start_at_midnight() {
-    let length = |s: &str| (s.to_owned(), Eq, None, None);
+fn hours_after_a_day_and_a_part_of_it_start_at_the_part() {
     check(
         BOTH,
         (2026, 7, 14),
         &[
-            (
-                "3 hours after tomorrow morning",
-                vec![length("3 hours"), ("after tomorrow morning".to_owned(), Gte, at("2026-07-15T12:00"), None)],
-            ),
-            (
-                "3 hours after tomorrow in the morning",
-                vec![
-                    length("3 hours"),
-                    ("after tomorrow in the morning".to_owned(), Gte, at("2026-07-15T12:00"), None),
-                ],
-            ),
+            one("3 hours after tomorrow morning", Range, at("2026-07-15T11:00"), at("2026-07-15T12:00")),
+            one("3 hours after tomorrow in the morning", Range, at("2026-07-15T11:00"), at("2026-07-15T12:00")),
             one("3 hours after tomorrow", Range, at("2026-07-15T03:00"), at("2026-07-15T04:00")),
         ],
     );

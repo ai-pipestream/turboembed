@@ -216,17 +216,17 @@ fn a_negated_head_bounds_the_moved_point_the_other_way() {
     }
 }
 
-/// Without a head the readings are unchanged: `a partir de` lands on a
-/// day, and a bare duration before `desde` is not a move.
+/// Without a head the move is the plain one: `a partir de` and `desde`
+/// both land on a day.
 #[test]
-fn readings_without_a_head_are_unchanged() {
-    use QueryComparisonOp::{Eq, Gt, Gte, Range};
+fn readings_without_a_head_are_plain_moves() {
+    use QueryComparisonOp::{Gt, Gte, Range};
     let day = |s: &str, e: &str| (Range, Some(local(s)), Some(local(e)));
     for language in ["en", "es"] {
         let analyzer = analyzer(language);
         for (query, want) in [
             ("3 días a partir de hoy", vec![day("2026-07-17T00:00", "2026-07-18T00:00")]),
-            ("3 días desde hoy", vec![(Eq, None, None), (Gte, Some(local("2026-07-14T00:00")), None)]),
+            ("3 días desde hoy", vec![day("2026-07-17T00:00", "2026-07-18T00:00")]),
             ("más de 3 días", vec![(Gt, None, None)]),
             ("más de 3 días a partir de ahora", vec![(Gte, Some(local("2026-07-18T00:00")), None)]),
         ] {
