@@ -146,6 +146,54 @@ fn comparator_windows_on_today_move_from_now() {
     );
 }
 
+/// A fraction of a day or a week is written in days, so it is no move in
+/// clock units: from today it counts the exact hours from today's 00:00,
+/// as from any other day, whatever the time now. A length written in
+/// hours, alone or after days, still counts from now.
+#[test]
+fn a_fraction_of_a_day_or_a_week_from_today_keeps_its_midnight() {
+    let day_and_half = at("2026-07-15T12:00");
+    let half_day = at("2026-07-14T12:00");
+    let today = at("2026-07-14T00:00");
+    check_in(
+        &["en", "es", "nl"],
+        &[
+            one("more than 1.5 days after today", Gt, day_and_half, None),
+            one("less than 1.5 days after today", Range, today, day_and_half),
+            one("no-less than 1.5 days after today", Gte, day_and_half, None),
+            one("no-less-than 1.5 days after today", Gte, day_and_half, None),
+            one("more than 0.5 days after today", Gt, half_day, None),
+            one("less than half a day after today", Range, today, half_day),
+            one("more than 2.5 weeks after today", Gt, at("2026-07-31T12:00"), None),
+            one("more than 1 week and 1.5 days after today", Gt, at("2026-07-22T12:00"), None),
+            one("less than 1 week and 1.5 days after today", Range, today, at("2026-07-22T12:00")),
+            one("more than 1.5 days before today", Lt, None, at("2026-07-12T12:00")),
+            one("more than 36 hours after today", Gt, at("2026-07-16T03:20"), None),
+            one("more than 1.5 days and 2 hours after today", Gt, at("2026-07-16T05:20"), None),
+        ],
+    );
+    check_in(
+        &["es"],
+        &[
+            one("más de 1,5 días después de hoy", Gt, day_and_half, None),
+            one("menos de 1,5 días después de hoy", Range, today, day_and_half),
+            one("más de 1,5 días antes de hoy", Lt, None, at("2026-07-12T12:00")),
+            one("más de medio día después de hoy", Gt, half_day, None),
+            one("más de 2,5 semanas después de hoy", Gt, at("2026-07-31T12:00"), None),
+        ],
+    );
+    check_in(
+        &["nl"],
+        &[
+            one("meer dan 1,5 dag na vandaag", Gt, day_and_half, None),
+            one("minder dan 1,5 dag na vandaag", Range, today, day_and_half),
+            one("meer dan 1,5 dagen na vandaag", Gt, day_and_half, None),
+            one("meer dan 2,5 week na vandaag", Gt, at("2026-07-31T12:00"), None),
+            one("meer dan 1,5 dag voor vandaag", Lt, None, at("2026-07-12T12:00")),
+        ],
+    );
+}
+
 /// Other days keep rule B, a move in days still lands on a day, and
 /// today as a range bound or as the start of a length keeps its 00:00.
 #[test]

@@ -526,7 +526,11 @@ where they choose a reading:
   Every other day keeps its 00:00 (`3 hours from tomorrow` is
   2026-07-15 03:00, `3 hours after 2 days ago` is 2026-07-12 03:00), a
   move in days from today still lands on a day (`3 days from today` is
-  2026-07-17), and a part of the day keeps its start. With a reference
+  2026-07-17), a fraction of a day or a week from today counts its
+  exact hours from today's 00:00 as from any other day (`more than 1.5
+  days after today` is after 2026-07-15 12:00, while `more than 36 hours
+  after today` is after 2026-07-16 03:20), and a part of the day keeps
+  its start. With a reference
   at 00:00 now and today's 00:00 are the same instant. Recognizers-Text
   English 173, Spanish 214 and Dutch 151 and 374 still expect a duration
   and a separate date, so they stay recorded as divergences.
