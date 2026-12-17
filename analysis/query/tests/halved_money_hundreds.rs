@@ -127,6 +127,16 @@ fn a_half_after_a_hundred_has_no_reading() {
         // A hyphen gap after a hundred refuses like a link word.
         ("en", "three hundred - 5 dollars and a half", "three hundred 5 dollars half"),
         ("en", "hundred-5 dollars and a half", "hundred 5 dollars half"),
+        // So does a gap of any other dash, or a run of them.
+        ("en", "three hundred \u{2013} 5 dollars and a half", "three hundred 5 dollars half"),
+        ("en", "three hundred \u{2014} 5 dollars and a half", "three hundred 5 dollars half"),
+        ("en", "hundred\u{2013}5 dollars and a half", "hundred 5 dollars half"),
+        ("en", "three hundred -- 5 dollars and a half", "three hundred 5 dollars half"),
+        ("en", "hundred--5 dollars and a half", "hundred 5 dollars half"),
+        ("es", "cien \u{2013} 5 euros y medio", "cien 5 euros medio"),
+        ("es", "cien--5 euros y medio", "cien 5 euros medio"),
+        ("nl", "honderd \u{2013} 5 euro en een half", "honderd 5 euro half"),
+        ("nl", "honderd--5 euro en een half", "honderd 5 euro half"),
     ] {
         let got = rows(language, query);
         let want = (Vec::new(), free.to_owned());
@@ -170,6 +180,40 @@ fn neighbouring_forms_are_unchanged() {
         let got = rows(language, query);
         if got != (Vec::new(), free.to_owned()) {
             failures.push(format!("{language} {query:?}\n  got:  {got:?}\n  want free {free:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{} wrong:\n{}", failures.len(), failures.join("\n"));
+}
+
+/// A zero keeps no decimals in its value, so where the profile reads its
+/// mark as a decimal mark the money has no half and the phrase is free
+/// text, as `1.000 dollars and a half` is; a mark that groups keeps it.
+#[test]
+fn a_half_after_a_decimal_zero_has_no_reading() {
+    let mut failures = Vec::new();
+    for (language, query, free) in [
+        ("en", "0.000 dollars and a half", "0.000 dollars half"),
+        ("en", "0.000 dollars and a half per hour", "0.000 dollars half per hour"),
+        ("en", "-0.000 dollars and a half", "0.000 dollars half"),
+        ("en", "minus 0.000 dollars and a half", "minus 0.000 dollars half"),
+        ("en", "00.000 dollars and a half", "00.000 dollars half"),
+        ("es", "0.000 euros y medio", "0.000 euros medio"),
+        ("nl", "0.000 euro en een half", "0.000 euro half"),
+    ] {
+        let got = rows(language, query);
+        if got != (Vec::new(), free.to_owned()) {
+            failures.push(format!("{language} {query:?}\n  got:  {got:?}\n  want free {free:?}"));
+        }
+    }
+    for (language, query, amount) in [
+        ("en", "0,000 dollars and a half", "0.5"),
+        ("en", "0 dollars and a half", "0.5"),
+        ("en", "-0,000 dollars and a half", "-0.5"),
+    ] {
+        let want = whole(query, amount, "USD", None);
+        let got = rows(language, query);
+        if got != want {
+            failures.push(format!("{language} {query:?}\n  got:  {got:?}\n  want: {want:?}"));
         }
     }
     assert!(failures.is_empty(), "{} wrong:\n{}", failures.len(), failures.join("\n"));
