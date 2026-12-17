@@ -118,8 +118,9 @@ impl Manual {
         // Each program goes to the run block it is named after.
         for (name, (path, text)) in &sorted.examples {
             match registry.blocks.iter_mut().find(|block| block.kind == BlockKind::Run && block.name == *name) {
-                // A checkout with Windows line endings shows the same program.
-                Some(block) => block.example = Some(text.replace("\r\n", "\n")),
+                // A checkout with Windows line endings shows the same
+                // program, and a lone carriage return ends a line, as in a lesson.
+                Some(block) => block.example = Some(text.replace("\r\n", "\n").replace('\r', "\n")),
                 None => problems
                     .push(whole(path, &format!("is the example of no block: `manual/blocks.md` has no `run {name}`"))),
             }

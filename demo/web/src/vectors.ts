@@ -13,7 +13,9 @@ export function cosine(a: number[], b: number[]): number {
     na += a[i] * a[i];
     nb += b[i] * b[i];
   }
-  return na && nb ? d / Math.sqrt(na * nb) : 0;
+  // A vector of zeros compares as 0. A vector that holds no number gives
+  // no number, not a score that looks like a real one.
+  return na === 0 || nb === 0 ? 0 : d / Math.sqrt(na * nb);
 }
 
 export function matrix(vectors: number[][]): number[][] {

@@ -7,8 +7,9 @@ use turbo_client::proto::model_infer_request::InferInputTensor;
 use turbo_client::proto::{InferTensorContents, ModelInferRequest, ModelInferResponse};
 use turbo_manual_examples::{Answer, Settings, finish, first_served};
 
-/// The block's settings, as `manual/blocks.md` lists them.
-pub const SETTINGS: [&str; 2] = ["model", "text"];
+/// The block's settings, as `manual/blocks.md` lists them: `text+` may
+/// repeat, `model` may not.
+pub const SETTINGS: [&str; 2] = ["model", "text+"];
 
 #[tokio::main]
 async fn main() {
