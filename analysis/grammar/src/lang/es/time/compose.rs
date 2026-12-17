@@ -39,7 +39,10 @@ const TO: &[&str] = &["a", "al", "hasta", "-", "\u{2013}", "~"];
 /// `un día y 3 horas`. The whole length keeps its own reading, so the
 /// tail moves nothing. A unit with no joining word ends a phrase of its
 /// own (`semana 3 días después de hoy`), and so does a unit with no
-/// amount (`semana y 3 días después de hoy`).
+/// amount (`semana y 3 días después de hoy`). A tail with no exact length
+/// still tries its move (`1,5 años` in `1 mes y 1,5 años después de
+/// hoy`): no move reads it, so the whole phrase stays free text, as it
+/// does alone.
 fn opens_inside_a_length(c: &Ctx<'_>) -> bool {
     let Some(join) = c.before().filter(|&i| matches!(c.word(i), "y" | "e")) else { return false };
     let Some(unit) = join.checked_sub(1) else { return false };
@@ -52,12 +55,14 @@ fn opens_inside_a_length(c: &Ctx<'_>) -> bool {
 /// starts a range: `3 horas después de las 5 hasta las 7` keeps its
 /// length and its bounds.
 fn b_moved_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (!opens_inside_a_length(c)).then(|| crate::lang::en::time::range::moved_after(v, c, TO))?
+    (!opens_inside_a_length(c) || crate::lang::en::time::range::has_no_exact_length(v, c))
+        .then(|| crate::lang::en::time::range::moved_after(v, c, TO))?
 }
 
 /// `N antes de <punto>`.
 fn b_moved_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (!opens_inside_a_length(c)).then(|| crate::lang::en::time::range::moved_before(v, c, TO))?
+    (!opens_inside_a_length(c) || crate::lang::en::time::range::has_no_exact_length(v, c))
+        .then(|| crate::lang::en::time::range::moved_before(v, c, TO))?
 }
 
 /// `N desde <punto>` moves as `después de` and `a partir de` do. `desde`

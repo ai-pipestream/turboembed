@@ -314,10 +314,14 @@ fn neighbouring_forms_keep_their_filters() {
         ),
     ];
     check_rows(&["en"], &want);
-    let want = vec![("after today".to_owned(), Gte, Some(local("2026-07-15T00:00")), None)];
+    // One line break is inside the phrase, as for a grammar mention; a
+    // paragraph break ends it.
+    let after_today = ("after today".to_owned(), Gte, Some(local("2026-07-15T00:00")), None);
     for language in ["en", "es"] {
         let (filters, _) = rows(&analyzer(language), "1 1/2 months\nafter today");
-        assert_eq!(filters, want, "{language}");
+        assert_eq!(filters, vec![], "{language}");
+        let (filters, _) = rows(&analyzer(language), "1 1/2 months\n\nafter today");
+        assert_eq!(filters.last(), Some(&after_today), "{language}");
     }
 }
 

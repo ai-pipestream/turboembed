@@ -594,6 +594,21 @@ where they choose a reading:
   written before it with no joining word is its own mention and keeps
   its filter (`2 days 1.5 months after today` keeps `2 days`, `less
   than 3 kg 1.5 months after today` keeps `less than 3 kg`).
+- The query also leaves fractional lengths with a shared unit in free
+  text when the day has no filter of its own. For example, `week` is
+  both English and Dutch, so `1,5 week na vandaag` behaves like
+  `1,5 weken na vandaag` in all profiles. An inline comma or dash keeps
+  the phrase together, and so does one line break, as in a grammar
+  mention: `1.5 weeks` and `after today` on two lines read as on one. A
+  sentence break or a paragraph break separates it.
+  A month or season names a period, so `1,5 week na volgende maand`
+  keeps its duration. So does `1,0 week na vandaag` when the language
+  cannot read the day, because the length is an integer. A fortnight
+  and a quincena are two weeks, so a whole number of halves of one is
+  whole weeks and keeps its duration too (`1.5 fortnights na vandaag`,
+  `1 1/2 fortnights na vandaag`, `1 quincena y media na vandaag`, as
+  `1.5 fortnights after today` is the day three weeks after today);
+  `1.25 fortnights na vandaag` stays free text.
 - A mixed number or written fraction (`1 1/2 months`, `1/2 day`,
   `1½ months`, `1 and a half months`, `1 y medio meses`) follows the
   same rules as a decimal length. A half can also follow the unit, as
@@ -622,6 +637,16 @@ where they choose a reading:
   with a half or a written count: `half a day and a half week ago` and
   `two months and half a day ago` stay free text, as `0.5 days and 0.5
   weeks ago` and `2 months and 0.5 days ago` do.
+  A quantity with a half after it and no paragraph break between them
+  (`3 meter en een half`, `3 meter` and `en een half` on two lines, `2
+  miles and a half`, `50% and a half`, `een maand en een half na
+  vandaag`) is refused, not read as its whole unit, so `een maand en een
+  half na vandaag` stays free text as `1,5 maand na vandaag` does. The
+  quantity stays when the half is another unit's: the grammar reads the
+  half in a quantity of its own (`3 meters and a half square meter`), or
+  a length of time or a unit word of the joining word's language follows
+  it (`3 km y medio litro`). The `of` and `in` of `2 cups and a half of
+  flour` and `3 meters and a half in length` are no such words.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
