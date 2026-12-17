@@ -16,9 +16,9 @@ use super::*;
 pub(in crate::lang) const TO_WORDS: &[&str] = &["to", "-", "\u{2013}", "~", "till", "til", "until", "through", "thru"];
 
 /// The words that end an hour said as a bare number: `9 pm`, `9 oclock`,
-/// `9 horas`. `9 o'clock` needs no word here: cut from it, `tomorrow at
-/// 9` is not the reading kept.
-const HOUR_ENDS: &[&str] = &["am", "pm", "oclock", "h", "hora", "horas"];
+/// `9 horas`, `9 uur`. `9 o'clock` needs no word here: cut from it,
+/// `tomorrow at 9` is not the reading kept.
+const HOUR_ENDS: &[&str] = &["am", "pm", "oclock", "h", "hora", "horas", "uur"];
 
 /// Whether the words from `i` on end an hour said as a bare number, the
 /// spelled `9 p.m.` and `9 a m` too.
@@ -28,14 +28,22 @@ fn ends_an_hour(c: &Ctx<'_>, i: usize) -> bool {
     HOUR_ENDS.contains(&c.word(i)) || (matches!(c.word(i), "a" | "p") && dotted)
 }
 
+/// Whether `within`, `binnen` or `dentro de` stands right before the
+/// match. It makes a window of the length alone, so a move that is new
+/// beside the reading with two mentions gives way to it.
+pub(in crate::lang) fn after_within(c: &Ctx<'_>) -> bool {
+    matches!(head_words(c).as_slice(), [.., "within" | "binnen"] | [.., "dentro", "de"])
+}
+
 /// A point moved after or before another, which may be a day already
 /// moved or a clock, as `moved_point` moves it: `3 hours after today` is
 /// 03:00 today, `3 days after 2 days ago` is tomorrow, `3 hours after
 /// 5pm` is 20:00.
 ///
 /// A head before the length is never left behind. `more than`, `less
-/// than` and Spanish `más de`, `menos de` reach a moved point through
-/// their own rules, and `within` and `dentro de` make a window of the
+/// than`, Spanish `más de`, `menos de` and Dutch `meer dan`, `minder
+/// dan` (`langer`, `korter`) reach a moved point through their own
+/// rules, and `within`, `dentro de` and `binnen` make a window of the
 /// length alone, so right after one of them only the move that was
 /// always read is built here: whole days from a day with no time of day.
 /// Where the comparison rules build nothing (`less than 3 days and 2
@@ -43,7 +51,8 @@ fn ends_an_hour(c: &Ctx<'_>, i: usize) -> bool {
 /// 3 hours before tomorrow at 9`) the length keeps its comparison and the
 /// point its bound. After any other head that ends in `than` (`no less
 /// than`, `fewer than`) a move from a day at a clock is built too, for
-/// the rule of that head to bound.
+/// the rule of that head to bound. Dutch has no such rule after `niet
+/// minder dan`, so there the head stands alone as `minder dan` does.
 ///
 /// The same holds before one of the range connectors `to`: in `3 hours
 /// after 5pm to 7pm` and `3 hours after tomorrow at 9 to 5pm` the point
@@ -65,11 +74,20 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     let dated = point.shift.is_zero() && point.date != DateSpec::None && !(clock && point.time == TimeOfDay::None);
     let always = dated && point.time == TimeOfDay::None;
     let lead = head_words(c);
-    let than = matches!(lead.as_slice(), [.., "than"] | [.., "más" | "mas" | "menos", "de"]);
-    let alone = matches!(lead.as_slice(), [.., "within"] | [.., "dentro", "de"])
-        || (matches!(lead.as_slice(), [.., "less" | "more", "than"] | [.., "más" | "mas" | "menos", "de"])
-            && !matches!(lead.as_slice(), ["no" | "not", _, _]));
-    let left_behind = if alone { !always } else { than && !dated };
+    let bare = matches!(
+        lead.as_slice(),
+        [.., "less" | "more", "than"]
+            | [.., "más" | "mas" | "menos", "de"]
+            | [.., "meer" | "langer" | "minder" | "korter", "dan"]
+    );
+    let than = bare || matches!(lead.as_slice(), [.., "than"]);
+    let alone = after_within(c) || (bare && !matches!(lead.as_slice(), ["no" | "not", _, _]));
+    // Dutch `langer dan` and `korter dan` have no rule with a move after
+    // them but `langer dan 3 maanden voor kerstmis`, which reads its own
+    // move, so no move is built after them, the one always read neither:
+    // `langer dan 3 maanden vanaf kerstmis` keeps its head on the length.
+    let length_head = matches!(lead.as_slice(), [.., "langer" | "korter", "dan"]);
+    let left_behind = length_head || if alone { !always } else { than && !dated };
     let next = next_word(c);
     let starts_more =
         next.is_some_and(|w| to.contains(&w)) || c.after().is_some_and(|i| ends_an_hour(c, i)) || clock_goes_on(c);
@@ -104,6 +122,13 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
         return None;
     }
     emit_point(c, moved)
+}
+
+/// Whether the length `v` moves a day to a day: whole units (`3 meses`) or
+/// a length with an exact span (`1,5 días`). A fraction of a month or a
+/// year (`1,5 meses`) has neither, so a move by it lands nowhere.
+pub(in crate::lang) fn has_span(c: &Ctx<'_>, v: &Value) -> bool {
+    duration_of(c, v).is_some_and(|d| d.exact().is_some() || d.parts().iter().all(|&(_, k)| k % MILLI == 0))
 }
 
 /// Whether the head before the match states an upper bound: `at most`,

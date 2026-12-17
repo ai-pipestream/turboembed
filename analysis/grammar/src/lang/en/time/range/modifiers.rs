@@ -93,21 +93,27 @@ pub(in crate::lang) fn b_within_unit_dur(v: &[Value], c: &Ctx<'_>) -> Option<Val
 
 /// `point` moved by `d`, or `None` when the move has no start. A day,
 /// one already moved by whole days (`2 days ago`) included, moves from its
-/// 00:00 when `d` counts hours, minutes or seconds (`length_start`); a
-/// clock or `now` moves from itself. A calendar length moves `now` from
+/// 00:00 when `d` counts hours, minutes or seconds, and a part of a day
+/// moves by a length with those units from the start of the part
+/// (`length_start`), days before them included: `3 days and 2 hours after
+/// tomorrow morning` is one move, not `3 days` and a move by the hours.
+/// A clock or `now` moves from itself. A calendar length moves `now` from
 /// today, as `1 month from now` does, so `1 month after now` is the day it
-/// lands on and not a month from then. A clock with no date moves only by
-/// clock units: `3 days after 5pm` names no day.
+/// lands on and not a month from then. A clock with no date moves only
+/// by clock units: `3 days after 5pm` names no day.
 pub(super) fn moved_point(point: Point, d: &Duration) -> Option<Point> {
     let point = super::moved_day::landed(point);
     let clock_length = d.parts().iter().any(|(unit, _)| unit.is_clock());
+    let clock_only = d.parts().iter().all(|(unit, _)| unit.is_clock());
+    let whole_days = point.shift.parts().iter().all(|(unit, _)| !unit.is_clock());
+    // A part with no date starts a length of under a day, whichever way it runs.
+    let size = if d.millis() < 0 { d.negated() } else { *d };
     let start = match point.time {
-        TimeOfDay::None if point.date.is_day() && point.shift.parts().iter().all(|(unit, _)| !unit.is_clock()) => {
-            super::for_length::length_start(point, d)?
-        }
+        TimeOfDay::None if point.date.is_day() && whole_days => super::for_length::length_start(point, d)?,
+        TimeOfDay::Part(_) if whole_days && clock_length => super::for_length::length_start(point, &size)?,
         TimeOfDay::None if point.date != DateSpec::None && point.shift.is_zero() && !clock_length => point,
         TimeOfDay::Clock(_) if point.date == DateSpec::None => {
-            if !point.shift.is_zero() || !d.parts().iter().all(|(unit, _)| unit.is_clock()) {
+            if !point.shift.is_zero() || !clock_only {
                 return None;
             }
             point
