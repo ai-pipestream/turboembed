@@ -54,6 +54,8 @@ struct App {
     user: Option<Arc<str>>,
     /// Turns true once the listener is stopping.
     stopping: watch::Receiver<bool>,
+    /// Separate from graceful shutdown so active requests get their full grace period.
+    deadline: watch::Receiver<bool>,
 }
 
 /// How the demo is reached and what it forwards.
@@ -83,6 +85,7 @@ pub const STOP_GRACE: Duration = Duration::from_secs(5);
 pub struct Demo {
     addr: SocketAddr,
     stop: watch::Sender<bool>,
+    cut: watch::Sender<bool>,
     task: JoinHandle<std::io::Result<()>>,
 }
 
@@ -112,8 +115,10 @@ impl Demo {
         let endpoint = upstream::endpoint(server, options.upstream_tls.as_ref())?;
         let (stop, stopping) = watch::channel(false);
         let mut stopped = stopping.clone();
+        let (cut, deadline) = watch::channel(false);
         let app = App {
             stopping,
+            deadline,
             channel: endpoint.connect_lazy(),
             allow: Arc::new(options.allow),
             gate: Arc::new(gate),
@@ -145,7 +150,7 @@ impl Demo {
                 tokio::spawn(async move { axum::serve(listener, router).with_graceful_shutdown(stopped).await })
             }
         };
-        Ok(Demo { addr, stop, task })
+        Ok(Demo { addr, stop, cut, task })
     }
 
     pub fn local_addr(&self) -> SocketAddr {
@@ -173,6 +178,9 @@ impl Demo {
         self.stop.send_replace(true);
         let clean = tokio::time::timeout(grace, &mut self.task).await.is_ok();
         if !clean {
+            // Axum runs each connection in a separate task. Aborting the
+            // listener alone leaves those handlers waiting on request bodies.
+            self.cut.send_replace(true);
             self.task.abort();
             let _ = (&mut self.task).await;
         }
@@ -199,7 +207,17 @@ fn asset(kind: &'static str, body: &'static str) -> Response {
 async fn named(State(app): State<App>, request: axum::extract::Request, next: axum::middleware::Next) -> Response {
     match app.gate.named(request.uri(), request.headers()) {
         Some(refusal) => refusal,
-        None => next.run(request).await,
+        None => {
+            let mut deadline = app.deadline;
+            tokio::select! {
+                biased;
+                Ok(_) = deadline.wait_for(|cut| *cut) => (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    [(header::CONNECTION, "close")],
+                ).into_response(),
+                response = next.run(request) => response,
+            }
+        }
     }
 }
 
