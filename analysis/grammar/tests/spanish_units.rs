@@ -252,3 +252,28 @@ fn spanish_money_and_a_half_leaves_a_half_before_a_sign() {
     );
     assert_eq!(quantities("5 euros y medio\n\n$"), [("5 euros y medio".into(), 5.5, "EUR".into())]);
 }
+
+#[test]
+fn spanish_money_and_a_half_leaves_a_half_before_a_noun_it_heads() {
+    for (text, money) in [
+        ("5 euros y medio ambiente", ("5 euros", 5.0)),
+        ("cinco euros y medio ambiente", ("cinco euros", 5.0)),
+        ("5 euros y medio Ambiente laboral", ("5 euros", 5.0)),
+        ("5 euros y medio\nambiente", ("5 euros", 5.0)),
+        ("80 euros y media pensión", ("80 euros", 80.0)),
+        ("80 euros y media PENSION", ("80 euros", 80.0)),
+        ("5 euros y medio plazo", ("5 euros", 5.0)),
+    ] {
+        assert_eq!(quantities(text), [(money.0.into(), money.1, "EUR".into())], "{text}");
+    }
+    // Past a comma or a paragraph break, before a word it heads no phrase
+    // with, or before a plural the half stays the money's.
+    for text in [
+        "5 euros y medio, ambiente",
+        "5 euros y medio\n\nambiente",
+        "5 euros y medio de propina",
+        "5 euros y medio ambientes",
+    ] {
+        assert_eq!(quantities(text), [("5 euros y medio".into(), 5.5, "EUR".into())], "{text}");
+    }
+}
