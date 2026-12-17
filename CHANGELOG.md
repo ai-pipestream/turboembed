@@ -926,13 +926,6 @@ In what a release holds:
   bridge moved from the `turbo-kserve-demo` crate to the new library
   crate `turbo-web`; `turbo-kserve-demo` is unchanged for its users
   (docs/demo.md, In the server) (#4470).
-- The zoo index lists two English bundles on `answerdotai/ModernBERT-base`
-  trained on UD English EWT r2.18, share-alike and fetched from this
-  repository's releases only after the user accepts CC BY-SA 4.0:
-  `turbo-en-ewt-deps-modernbert-base-lora16-1`, a dependency parser over
-  the encoder tuned with LoRA rank 16 (test LAS 0.9134, #4457), and
-  `turbo-en-ewt-syntax-modernbert-base-1`, UPOS, XPOS, features, lemma
-  and dependency heads over the frozen encoder (#4461).
 - `AnalyzeDocumentProgressive` step `turbo-tagger:xpos` (requirement
   `head.xpos`) runs a bundle's second tag head, the one on layer
   `turboembed:xpos` that holds a language's own tag set (the Penn tags
