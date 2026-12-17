@@ -19,6 +19,7 @@ import * as vocabularyTab from "./tabs/vocabulary.js";
 import * as wire from "./tabs/wire.js";
 import * as xray from "./tabs/xray.js";
 import * as keep from "./keep.js";
+import * as learn from "./learn/boot.js";
 import { permits } from "./state.js";
 
 const stops: Record<string, () => void> = {
@@ -88,4 +89,6 @@ async function start(): Promise<void> {
   show(first);
 }
 
-void start();
+// A page of the manual (/learn/...) loads this script too: it has no
+// tabs, and its live blocks are brought to life instead.
+void (learn.isLesson() ? learn.start() : start());

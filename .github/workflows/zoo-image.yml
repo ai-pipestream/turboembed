@@ -29,6 +29,7 @@ on:
       - 'server/src/catalog/**'
       - 'analysis/zoo/**'
       - 'demo/src/**'
+      - 'turbo-web/**'
       - 'demo/static/**'
   push:
     branches: [main]
@@ -52,6 +53,7 @@ on:
       - 'server/src/catalog/**'
       - 'analysis/zoo/**'
       - 'demo/src/**'
+      - 'turbo-web/**'
       - 'demo/static/**'
   workflow_dispatch:
 
