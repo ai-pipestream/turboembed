@@ -182,21 +182,21 @@ pub(in crate::lang) fn b_until(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// The query builder for `until`, `till`, `hasta` and `tot`: a whole
-/// period (`whole_date`) is taken in up to its end, as a range ending
+/// period is taken in up to its end, as a range ending
 /// there is (`until july 20`, `hasta julio`, `tot morgen`, `until 2 days
 /// from now`). A clock, a move with a clock part or an edge (`until 3 hours
 /// from now`, `until the start of next week`) stays a bound at its start.
 pub(in crate::lang) fn b_until_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let whole = whole_date(c, v.last()?)?;
-    relate(c, v.last()?, if whole.is_some() { Relation::Until } else { Relation::Before })
+    let value = v.last()?;
+    relate(c, value, bounds::DateCue::Until.relation(c, value)?)
 }
 
 /// The query builder for `by`: a day, named, relative or moved (`by friday`,
 /// `by tomorrow`, `by 2 days from now`), is taken in up to its end; a longer
 /// period (`by next week`, `by july`) or a clock stays a deadline before it.
 pub(in crate::lang) fn b_by_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let day = whole_date(c, v.last()?)? == Some(true);
-    relate(c, v.last()?, if day { Relation::Until } else { Relation::Before })
+    let value = v.last()?;
+    relate(c, value, bounds::DateCue::By.relation(c, value)?)
 }
 
 /// Whether a point names a whole calendar period: a date with no clock, no
