@@ -157,9 +157,9 @@ pub(crate) fn heads_of_refused_lengths(src: &str, toks: &[Span], filters: &[Span
 
 /// The span of a refused length (with optional comparison head) together
 /// with a language-matched move cue (`ago`, `later`, `from now` in EN;
-/// `geleden`, `vanaf nu`, `later` in NL; `después`, `a partir de ahora`
-/// in ES after the length; or `in` in EN, `hace`/`en` in ES, `over` in
-/// NL before the phrase).
+/// `geleden`, `vanaf nu`, `later` in NL; `después` with no `de` after
+/// it, `a partir de ahora` in ES after the length; or `in` in EN,
+/// `hace`/`en` in ES, `over` in NL before the phrase).
 fn move_span(src: &str, toks: &[Span], lower: &[String], c: &RefusedLength) -> Option<Span> {
     let phrase = Span::new(toks[c.head].start, toks[c.end].end);
     let after: Vec<&str> = lower[c.end + 1..].iter().take(4).map(String::as_str).collect();
@@ -170,6 +170,9 @@ fn move_span(src: &str, toks: &[Span], lower: &[String], c: &RefusedLength) -> O
         ["ago", ..] if c.langs.allows(LangMask::EN) => 1,
         ["geleden", ..] if c.langs.allows(LangMask::NL) => 1,
         ["later", ..] if c.langs.allows(LangMask::EN) || c.langs.allows(LangMask::NL) => 1,
+        // `después de` ties the length to what follows, as `after` does
+        // (`1,5 meses después de la reunión`): it moves nothing here.
+        ["después" | "despues" | "despue\u{0301}s", "de" | "del", ..] => 0,
         ["después" | "despues" | "despue\u{0301}s", ..] if c.langs.allows(LangMask::ES) => 1,
         _ => 0,
     };

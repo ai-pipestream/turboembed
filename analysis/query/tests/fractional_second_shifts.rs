@@ -283,3 +283,43 @@ fn whole_second_comparisons_and_foreign_prefixes_keep_their_filters() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// `después de` ties a length to what follows, as `after` does, so it is
+/// no move cue for a refused length: the Spanish phrase reads as its
+/// English twin, a duration before a meeting and a duration beside
+/// `después de hoy`. A bare `después` still refuses the move whole.
+#[test]
+fn despues_de_is_no_move_cue_for_a_refused_length() {
+    let mut failures = Vec::new();
+    for (es, en, want) in [
+        (
+            "1 minuto y 1,5 segundos después de la reunión",
+            "1 minute and 1.5 seconds after the meeting",
+            &["1 minuto y 1,5 segundos"][..],
+        ),
+        (
+            "más de 1,01 minutos y 1,5 segundos después de la reunión",
+            "more than 1.01 minutes and 1.5 seconds after the meeting",
+            &["más de 1,01 minutos y 1,5 segundos"][..],
+        ),
+        (
+            "1 minuto y 1,5 segundos después de hoy",
+            "1 minute and 1.5 seconds after today",
+            &["1 minuto y 1,5 segundos", "después de hoy"][..],
+        ),
+        (
+            "2 días y 1,5 segundos después del lunes",
+            "2 days and 1.5 seconds after monday",
+            &["2 días y 1,5 segundos", "después del lunes"][..],
+        ),
+    ] {
+        let bounds = |rows: &[Row]| rows.iter().map(|(_, op, a, b)| (*op, *a, *b)).collect::<Vec<_>>();
+        let (got, _) = rows(&analyzer("es"), es);
+        let (twin, _) = rows(&analyzer("en"), en);
+        let surfaces = got.iter().map(|(s, ..)| s.as_str()).collect::<Vec<_>>();
+        if surfaces != want || bounds(&got) != bounds(&twin) {
+            failures.push(format!("{es:?}: got {got:?}, want {want:?} read as {en:?}: {twin:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
