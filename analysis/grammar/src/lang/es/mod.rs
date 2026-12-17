@@ -228,5 +228,35 @@ pub(crate) fn counts(ctx: &Ctx<'_>, i: usize) -> bool {
         || SPANISH.lexicon().lookup(ctx.word(i)).iter().any(|e| matches!(e.dim, UNIT | TEEN | TENS | HUNDREDS | SCALE))
 }
 
+/// Whether `raw` is a Spanish ordinal word, including a compound such as
+/// `vigesimoprimero` that the lexer splits into ordinal pieces.
+pub fn is_ordinal_word(raw: &str) -> bool {
+    let folded: String = raw.chars().flat_map(char::to_lowercase).map(crate::engine::fold).collect();
+    let lex = SPANISH.lexicon();
+    let is_ord = |w: &str| lex.lookup(w).iter().any(|e| matches!(e.dim, ORD_WORD | ORD_TENS | ORD_HUND | ORD_SCALE));
+    if is_ord(&folded) {
+        return true;
+    }
+    let mut cuts = Vec::new();
+    split::split(lex, &folded, &mut cuts);
+    cuts.first().is_some_and(|&at| is_ord(&folded[..at as usize]))
+        || cuts.last().is_some_and(|&at| is_ord(&folded[at as usize..]))
+}
+
+/// Whether `raw` is a Spanish cardinal number word in the number lexicon,
+/// or a split compound starting with one (`doscientosavos`), which the
+/// grammar refuses on its first piece.
+pub fn is_number_word(raw: &str) -> bool {
+    let folded: String = raw.chars().flat_map(char::to_lowercase).map(crate::engine::fold).collect();
+    let lex = SPANISH.lexicon();
+    let is_num = |w: &str| lex.lookup(w).iter().any(|e| matches!(e.dim, UNIT | TEEN | TENS | HUNDREDS | SCALE));
+    if is_num(&folded) {
+        return true;
+    }
+    let mut cuts = Vec::new();
+    split::split(lex, &folded, &mut cuts);
+    cuts.first().is_some_and(|&at| is_num(&folded[..at as usize]))
+}
+
 #[cfg(test)]
 mod tests;

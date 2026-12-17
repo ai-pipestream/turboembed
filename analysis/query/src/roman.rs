@@ -1,6 +1,7 @@
-//! A Roman numeral after `siglo` belongs to the Spanish time window: `el
-//! siglo XXI`. The grammar reads the numeral's value and refuses one past
-//! its range; the window only needs to know the token is written as one.
+//! A number after `siglo` belongs to the Spanish time window: `el siglo
+//! XXI`, `el siglo vigésimo primero`. The grammar reads the number's
+//! value and refuses one past its range; the window only needs to know
+//! the token is written as one.
 //!
 //! The word after `siglo` and a spelled number only disambiguates, so the
 //! window shows it to the grammar past its end, as context only.
@@ -8,14 +9,23 @@
 use crate::lang_model::{is_es_number_word, with_lowercase};
 
 /// Whether token `k` is written in Roman numeral letters, all in one case,
-/// right after `siglo`.
+/// right after `siglo`, or is a Spanish number or ordinal word after
+/// `siglo` or after an ordinal (`siglo vigésimo primero`).
 pub(crate) fn numeral_after_siglo(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     let token = |i: usize| &text[starts[i] as usize..ends[i] as usize];
-    k > 0 && with_lowercase(token(k - 1), |w| w == "siglo") && roman_letters(token(k))
+    let siglo = |i: usize| with_lowercase(token(i), |w| w == "siglo");
+    let ordinal = |i: usize| turbo_grammar::lang::es::is_ordinal_word(token(i));
+    let number = |i: usize| turbo_grammar::lang::es::is_number_word(token(i));
+    k > 0
+        && (siglo(k - 1) && (roman_letters(token(k)) || ordinal(k) || number(k))
+            || k > 1 && siglo(k - 2) && ordinal(k - 1) && ordinal(k))
 }
 
 fn roman_letters(tok: &str) -> bool {
-    (1..=8).contains(&tok.len())
+    // Canonical subtractive numerals run 1 to 15 chars; the window is
+    // lenient and the grammar still judges, so over-long invalid strings
+    // keep their relative reading in both paths.
+    (1..=15).contains(&tok.len())
         && (tok.bytes().all(|b| b"IVXLCDM".contains(&b)) || tok.bytes().all(|b| b"ivxlcdm".contains(&b)))
 }
 

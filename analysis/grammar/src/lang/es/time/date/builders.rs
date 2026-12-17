@@ -326,6 +326,50 @@ pub(super) fn b_century_roman(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     one_case.then(|| century(c, term(v.last()?).0))?
 }
 
+/// `el próximo siglo`, `este mes`. Before a number the number reads with
+/// `siglo` instead: `el próximo siglo XXI`, `el próximo siglo veintiuno`
+/// and `el próximo siglo vigésimo primero` are the 21st century, and
+/// `el próximo siglo 31`, `XXXI` or `xxxi` reads nothing. `un` and `una`
+/// there are articles, and `Xxi`, `CIVIL` and `XIIII` are no numerals, as
+/// in `b_century_roman`: `el próximo siglo una nueva era` is the next
+/// century.
+pub(super) fn b_period_rel(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    use crate::lang::es::{ORD_HUND, ORD_SCALE, ORD_TENS, ORD_WORD, counts};
+    let numbered = |a: usize| {
+        let (w, raw) = (c.word(a), c.raw(a));
+        // `mi` and `di` are words before they are numerals.
+        let roman = roman_numeral(raw) && !matches!(w, "mi" | "di");
+        let ordinal = [ORD_WORD, ORD_TENS, ORD_HUND, ORD_SCALE].iter().any(|&d| number_word(c, a, d));
+        roman || ordinal || (counts(c, a) && !matches!(w, "un" | "una"))
+    };
+    if term(v.last()?).0 == words::unit(words::YEAR, 100) && c.after().is_some_and(numbered) {
+        return None;
+    }
+    en::b_period_rel(v, c)
+}
+
+/// Whether `raw` is written as a Roman numeral, all in one case and as
+/// the subtractive rule spells its value: `XXXI` and `cd` are, `CIVIL`,
+/// `XIIII`, `IL` and `Xxi` are not.
+fn roman_numeral(raw: &str) -> bool {
+    const PLACES: [[&str; 9]; 3] = [
+        ["DCCC", "DCC", "CCC", "DC", "CC", "CD", "CM", "C", "D"],
+        ["LXXX", "LXX", "XXX", "LX", "XX", "XL", "XC", "X", "L"],
+        ["VIII", "VII", "III", "VI", "II", "IV", "IX", "I", "V"],
+    ];
+    let one_case = raw.bytes().all(|b| b.is_ascii_uppercase()) || raw.bytes().all(|b| b.is_ascii_lowercase());
+    let upper = raw.to_ascii_uppercase();
+    let mut rest = upper.as_str();
+    for _ in 0..3 {
+        rest = rest.strip_prefix('M').unwrap_or(rest);
+    }
+    // Each place is written once, as the longest of its nine forms.
+    for place in PLACES {
+        rest = place.iter().find_map(|form| rest.strip_prefix(form)).unwrap_or(rest);
+    }
+    one_case && !raw.is_empty() && rest.is_empty()
+}
+
 /// `siglo 21`, without a leading zero.
 pub(super) fn b_century_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let n = v.last()?;

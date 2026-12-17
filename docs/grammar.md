@@ -555,9 +555,8 @@ where they choose a reading:
   whole period: the bound moves to the period's end, and the half-open
   filter ends at the start of the following period. This holds for every
   period unit the grammar reads from the reference (day, week, weekend,
-  fortnight, month, quarter, year and decade; a relative century such as
-  `this century` is not read yet) and for `to`, `until`, `through` and
-  `between ... and`
+  fortnight, month, quarter, year, decade and century) and for `to`,
+  `until`, `through` and `between ... and`
   in English, Spanish and Dutch. With Tuesday 2026-07-14 as the reference
   and ISO weeks from Monday, `from last week to next week` runs from
   2026-07-06 up to 2026-07-27 (Monday 07-06 through Sunday 07-26),
@@ -1165,6 +1164,24 @@ spelled number (`el siglo veintiuno`) or an ordinal after it (`el siglo
 21º`). An ordinal in digits may come before it (`el 21º siglo`); a
 spelled one may not, since it can end a longer ordinal (`vigésimo
 primer siglo`). `Siglo Xxi`, `siglo XIIII` and `siglo 31` are no century.
+
+A century relative to the reference date (`el siglo pasado`, `este
+siglo`, `el próximo siglo`, English `last century`, Dutch `de vorige
+eeuw`) is a calendar century, the one a number names: with a 2026
+reference, `this century` is 2000-01-01 up to 2100-01-01, as `the 21st
+century` is. `Siglo`, `century` and `eeuw` are units: `a century ago` is
+the day 100 years back, as `a decade ago` is the day 10 years back, and a
+count of them is a window up to the reference as a count of years or
+months is, so `the last 2 centuries` is the 200 years up to the reference
+(only `the last 2 decades` is whole calendar decades). A number after
+`siglo` stays with it: `el próximo siglo XXI`, `el próximo siglo
+veintiuno` and `el próximo siglo vigésimo primero` are the 21st century,
+and `el próximo siglo 31`, `XXXI`, `xxxi` or `cuarenta` reads nothing
+rather than the next century with the number left over. A Roman numeral
+counts as one in either case when the subtractive rule spells it that
+way. `Un` and `una` there are articles, `mi` and `di` are words, and
+`Xxi`, `CIVIL` and `XIIII` are no numerals, so `el próximo siglo una
+nueva era` and `el próximo siglo CIVIL` are the next century.
 
 `El próximo día hábil` and `el siguiente día laborable` name the first
 weekday after the reference date. With a Friday reference they name
