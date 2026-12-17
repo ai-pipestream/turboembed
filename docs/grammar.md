@@ -504,8 +504,9 @@ where they choose a reading:
   dollars) does. A half after an amount that is no whole count of the
   unit right before it (`3.5 dollars and a half`, `5 million dollars and
   a half`) or after a rate is refused, and the phrase stays free text.
-  The English grammar reads a digit count of money and a half itself
-  (`5 dollars and a half`, `-3 dollars and a half`), so a rate after it
+  The English grammar reads a digit count of money and a half itself,
+  plain or grouped by thousands (`5 dollars and a half`, `-3 dollars and
+  a half`, `1,200 dollars and a half`), so a rate after it
   reads as after its decimal: `5 dollars and a half per hour` and `5
   dollars and a half an hour` are 5.5 dollars per hour in `en`, also
   with the half on the next line. A half before a percent word is half a
@@ -513,7 +514,8 @@ where they choose a reading:
   another unit's (`5 dollars and a half liter`) leaves the money as it
   is, and so does a half with a dash and a word after it, in the same
   paragraph: `5 dollars and a half-hour` is 5 dollars and half an hour,
-  and `5 dollars and a half-price` keeps 5 dollars.
+  and `5 dollars and a half-price` keeps 5 dollars. A dash before a
+  character that starts no word or numeral (`-½`) is no such dash.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
