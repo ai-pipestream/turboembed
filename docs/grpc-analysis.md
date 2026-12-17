@@ -430,6 +430,12 @@ before requesting either step.
 | `turbo:gliner` | `model`, `open_span` (optional `OpenSpanSchema.ensemble`) | `Entities`, `Decisions`, `Evidence<Entities>` (with `ensemble`: `ner-voter-1` to `ner-voter-8` per voter, plus consensus `Entities` and `Evidence<Entities>`) |
 | `turbo:zero-shot-relations` | `relation_model`, `relations` | `Relations`, `Edges<Entities, Entities>`, `Evidence<Relations>` |
 
+In typed inspection, a GLiNER vote backed by `Decisions` leaves
+`EntityVote.probability` unset. Its raw evidence is a logit, even when the
+value lies between zero and one. Read the entity score from
+`TypedAnnotation.probability` and any separately calibrated value from
+`EntityVote.calibrated_probability`. The binary graph keeps the raw logit.
+
 `open_span` carries caller labels, optional parallel aliases or guideline
 prompts, threshold, and flat or nested decoding.
 Its optional `OpenSpanSchema.ensemble` (`EntityEnsemble`) names one to seven
