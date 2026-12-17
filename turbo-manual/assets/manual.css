@@ -522,12 +522,43 @@ body.manual {
     font-weight: 600;
 }
 
-.turbo-call {
+.turbo-call,
+.turbo-example {
     margin-top: 0.8rem;
     font-size: 0.9rem;
 }
 
+.turbo-rust-title {
+    margin: 1rem 0 0.4rem;
+    font-weight: 600;
+}
+
+.turbo-rust code,
+.turbo-example code {
+    overflow-wrap: anywhere;
+}
+
+.turbo-clock {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0.6rem 0;
+    font-size: 0.9rem;
+}
+
+.turbo-clock input[type="range"] {
+    flex: 1 1 8rem;
+    min-width: 0;
+}
+
+.turbo-open {
+    margin: 0.8rem 0 0;
+    font-size: 0.9rem;
+}
+
 .turbo-call summary,
+.turbo-example summary,
 .lesson-hardware summary {
     cursor: pointer;
     color: var(--link);

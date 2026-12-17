@@ -112,7 +112,7 @@ fn files_the_manual_does_not_read_are_refused() {
         problems(&entries),
         [
             "figures/script.js: is not an image: `figures/` holds .svg, .png, .jpg, .jpeg and .webp files",
-            "notes.txt: is not a file the manual reads: lessons are `.md`, images go in `figures/`, recorded answers in `recorded/`",
+            "notes.txt: is not a file the manual reads: lessons are `.md`, images go in `figures/`, recorded answers in `recorded/`, the run blocks' programs in `examples/`",
         ]
     );
 }
@@ -312,6 +312,96 @@ fn the_pages_for_no_lesson_and_for_a_broken_manual_say_what_to_do() {
     assert!(page.contains("<h1>The manual does not render</h1>"), "{page}");
     assert!(page.contains("<li><code>start/a&lt;b&gt;.md:3: `&lt;b&gt;` &amp; more</code></li>"), "{page}");
     assert!(page.contains("<li><code>SUMMARY.md: lists nothing</code></li>"), "{page}");
+}
+
+const RUNS: &str = "---\ntitle: First call\n---\n\n# First call\n\n```turbo run embed\ntext: The cat's mat.\ntext: a <b> & \"c\"\ncaption: Two texts.\n```\n";
+
+fn with_block(more: &[(&'static str, &'static str)]) -> Vec<(&'static str, &'static str)> {
+    let mut entries = vec![
+        ("SUMMARY.md", "# Summary\n\n# Start\n\n- [First call](first.md)\n"),
+        ("blocks.md", BLOCKS),
+        ("first.md", RUNS),
+    ];
+    entries.extend_from_slice(more);
+    entries
+}
+
+#[test]
+fn a_run_block_shows_its_program_and_the_command_that_runs_it() {
+    let program = "//! Embeds.\r\nfn main() {\r\n    let a: Vec<&str> = vec![\"x\"];\r\n}\r\n";
+    let manual = Manual::load(&files(&with_block(&[("examples/embed.rs", program)])), &Options::default()).unwrap();
+    assert_eq!(manual.registry.blocks[0].example.as_deref(), Some(program.replace("\r\n", "\n").as_str()));
+    let html = &manual.lessons[0].html;
+    let at = |what: &str| html.find(what).unwrap_or_else(|| panic!("{what}: {html}"));
+    // After what the block would send, before its caption: the program, as text.
+    let example = at(
+        "<details class=\"turbo-example\">\n<summary>The same call in Rust</summary>\n<pre><code class=\"language-rust\">//! Embeds.\nfn main() {\n    let a: Vec&lt;&amp;str&gt; = vec![&quot;x&quot;];\n}\n</code></pre>",
+    );
+    assert!(at("</code></pre>\n</div>\n") < example && example < at("<figcaption>"), "{html}");
+    // The command gives each of the block's settings, in order, quoted for a shell; the caption is no setting of the call.
+    at(
+        "<p>Run it with this block's settings, in a POSIX shell such as bash or zsh: <code>cargo run -p turbo-manual-examples --example embed -- --text 'The cat'\\''s mat.' --text 'a &lt;b&gt; &amp; &quot;c&quot;'</code></p>\n</details>\n<figcaption>",
+    );
+    assert!(!html.contains("--caption"), "{html}");
+}
+
+#[test]
+fn a_program_reads_its_line_endings_as_a_lesson_does() {
+    // A lone carriage return ends a line in a program too, not a stray character in the page.
+    let manual =
+        Manual::load(&files(&with_block(&[("examples/embed.rs", "//! A.\rfn main() {}\r\n")])), &Options::default());
+    assert_eq!(manual.unwrap().registry.blocks[0].example.as_deref(), Some("//! A.\nfn main() {}\n"));
+}
+
+#[test]
+fn the_command_groups_a_repeated_setting_as_the_page_does() {
+    // The page script prints the command from the block's attributes, one per setting in the order
+    // each first appears, so the server-written command groups the same way.
+    let blocks = "| `run embed` | `text+`, `model` | Embeds each text. |\n";
+    let lesson = "---\ntitle: First call\n---\n\n# First call\n\n```turbo run embed\ntext: a\nmodel: m\ntext: b\n```\n";
+    let entries = [
+        ("SUMMARY.md", "# Summary\n\n# Start\n\n- [First call](first.md)\n"),
+        ("blocks.md", blocks),
+        ("first.md", lesson),
+        ("examples/embed.rs", "fn main() {}"),
+    ];
+    let manual = Manual::load(&files(&entries), &Options::default()).unwrap();
+    let html = &manual.lessons[0].html;
+    assert!(html.contains("data-set-text=\"a\nb\" data-set-model=\"m\""), "{html}");
+    assert!(html.contains("--example embed -- --text 'a' --text 'b' --model 'm'</code>"), "{html}");
+}
+
+#[test]
+fn a_folder_without_the_programs_still_renders_its_blocks() {
+    let manual = Manual::load(&files(&with_block(&[])), &Options::default()).unwrap();
+    assert_eq!(manual.registry.blocks[0].example, None);
+    let html = &manual.lessons[0].html;
+    assert!(html.contains("<figure class=\"turbo-block\"") && !html.contains("turbo-example"), "{html}");
+}
+
+#[test]
+fn a_program_belongs_to_a_run_block_by_its_name() {
+    assert_eq!(
+        problems(&with_block(&[("examples/embed.rs", "fn main() {}"), ("examples/rerank.rs", "fn main() {}")])),
+        ["examples/rerank.rs: is the example of no block: `manual/blocks.md` has no `run rerank`"]
+    );
+    let not_one = "is not an example: `examples/` holds one `.rs` file per run block, named as the block is";
+    assert_eq!(
+        problems(&with_block(&[
+            ("examples/embed.py", "pass"),
+            ("examples/deep/embed.rs", ""),
+            ("examples/README.md", "")
+        ])),
+        [
+            format!("examples/README.md: {not_one}"),
+            format!("examples/deep/embed.rs: {not_one}"),
+            format!("examples/embed.py: {not_one}"),
+        ]
+    );
+    let mut bytes = files(&with_block(&[]));
+    bytes.insert("examples/embed.rs".into(), vec![0xff, 0xfe]);
+    let found = Manual::load(&bytes, &Options::default()).unwrap_err();
+    assert_eq!(found.iter().map(Problem::to_string).collect::<Vec<_>>(), ["examples/embed.rs: is not UTF-8 text"]);
 }
 
 #[test]

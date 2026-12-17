@@ -66,6 +66,7 @@ and no live server; see each README):
 - [examples/pgvector](examples/pgvector/README.md): DP chunking, single-pass range vectors and SPLADE sparse terms (`SparseAnnotator`) for PostgreSQL `pgvector` hybrid RRF
 - [examples/qdrant](examples/qdrant/README.md): direct passage dense vectors and calibrated `u8`-quantized SPLADE sparse impacts (`SparseAnnotator` + `ImpactQuantizer`) for Qdrant hybrid prefetch + RRF
 - [examples/opensearch](examples/opensearch/README.md): BM25 + SPLADE `rank_features` + `knn_vector` hybrid projection paired with a live in-process `turbo-kserve` `RerankAndHighlight` gRPC call
+- [examples/manual](examples/manual/README.md): each Run button of the [manual](manual/SUMMARY.md) as a Rust program that makes the same gRPC call against a running `turbo-kserve`
 
 ## Scope and non-goals
 
@@ -490,7 +491,7 @@ Clients in other languages are generated from `server/proto`
 | `turbo-web/` | `turbo-web`: the workbench page and its Connect bridge, linked by `turbo-kserve-demo` and by the server's `workbench` feature |
 | `clients/` | Python and Java gRPC stubs and the Java in-process bindings (Client libraries, above) |
 | `zoo-remote/` | `turbo-zoo-remote`, remote model sources for the zoo |
-| `examples/` | example programs (`examples/docling`, `examples/pgvector`, `examples/qdrant`, `examples/opensearch`) |
+| `examples/` | example programs (`examples/docling`, `examples/pgvector`, `examples/qdrant`, `examples/opensearch`, `examples/manual`) |
 | `scripts/` | machine setup (`scripts/setup/`), web build and end-to-end scripts, and stub packaging |
 | `analysis/core`, `analysis/layers` | the document model, views, alignments and shared layer types |
 | `analysis/unicode`, `analysis/encoding`, `analysis/zstd`, `analysis/normalize` | text input and normalization |

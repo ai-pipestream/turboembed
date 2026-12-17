@@ -430,7 +430,9 @@ target/release/turbo-kserve --listen 127.0.0.1:8081 \
 ```
 
 The server prints `turbo-kserve: workbench: open http://127.0.0.1:8080`
-as it starts. Without the flag the server opens no second port and
+as it starts. A workbench on every address (`--workbench-listen
+0.0.0.0:8080`) is printed with the loopback address of its family,
+since a browser cannot open `0.0.0.0`. Without the flag the server opens no second port and
 serves no page.
 
 What happens to a call from the page:
@@ -490,8 +492,9 @@ What the workbench in the server does not do:
 - A server that asks for a bearer token of its own on gRPC calls
   refuses the bridge's calls, as it refuses the demo's: the bridge
   forwards no token upstream.
-- The page's hints still name the demo's flags: where it says `--allow`
-  or `--user`, read `--workbench-allow` and `--workbench-user`.
+- The workbench tabs' hints still name the demo's flags: where one says
+  `--allow` or `--user`, read `--workbench-allow` and
+  `--workbench-user`. A lesson's hints name the workbench flag first.
 - The bridge's size limits are fixed at the server's defaults: a
   request message of 64 MiB, a reply message of 256 MiB and an upload
   of 2 GiB. A server started with a larger `--max-message-bytes` or
@@ -566,6 +569,13 @@ with your input. The lesson and the tabs share the same browser script
 (`app.js`) and send binary protobuf through the same bridge, with the
 same access checks.
 
+Under **The same call in Rust**, you can read the example program and
+copy a command that uses your current text and model selection.
+
+Choose **Open in the Embed tab** to compare models with the same
+sentences. This replaces the text in that tab. Select the models you
+want to compare and click **Embed**.
+
 ### If you can't run an example
 
 - If the workbench requires a token, enter it in **Bearer token** at
@@ -578,6 +588,12 @@ same access checks.
 - To check which devices the server detected, expand the hardware
   summary. It also lists backends that found no devices, failed to
   start or weren't included in this build.
+
+### Reuse a chart in a lesson
+
+The lesson and workbench charts share the code in
+`demo/web/src/learn/figures/`. See [Writing lessons](manual.md) for
+the available charts and how to add one to an example.
 
 ## What the page shows
 
@@ -1159,16 +1175,20 @@ either: every call the page makes goes through the demo to the server.
 block holds the lesson's texts, Run draws the similarity matrix and
 names the device that answered, "Show the call" lists the method and
 the request's fields and follows the reader's own text and model, and
-Ctrl+Enter runs from the box. Stop ends a call held open and the block
-runs again. With scripts off the lesson shows its block's fallback. A
-script written into a lesson page as it is served does not run.
+Ctrl+Enter runs from the box. Under the fields is the block's Rust
+program as `manual/examples/` has it, with a command that names the
+reader's texts and model. Stop ends a call held open and the block
+runs again. With scripts off the lesson shows its block's fallback,
+and the program in a closed section under it. A script written into
+a lesson page as it is served does not run.
 A folder of lessons of the test's own (`--manual-dir`) has a lesson
 the server cannot run: each need that is not met says why, a profile
 whose model is not loaded among them, a step the server runs with no
 model is not held back, and the button is off with the first reason. A
 lesson opened while the server loads waits and turns on by itself; that
 test holds back the server's ready answer, the one answer the run
-replaces. A workbench with a token says so
+replaces. "Open in the Embed tab" takes the texts typed in the lesson
+to the tab, which runs them. A workbench with a token says so
 on a lesson opened by its address, the token entered in the workbench
 goes with the reader, a failed call shows its gRPC status, and a
 lesson loaded with the server gone says that.
@@ -1215,8 +1235,10 @@ with other settings on one server (`addDemo`).
 CI runs it both ways in the `proto` job (.github/workflows/ci.yml), after the
 steps that check the generated code and the bundle. On a pull request
 and in the merge queue it runs when `demo/`, `turbo-web/`, `server/`,
-the two test bundles, `scripts/e2e-web.sh`, `scripts/build-web.sh` or the workflow
-changed; the hourly run always runs it.
+the manual (`manual/`, `turbo-manual/`, `examples/manual/`), the two
+test bundles, the potion-base-8M recipe, `scripts/e2e-web.sh`,
+`scripts/build-web.sh` or the workflow changed; the hourly run always
+runs it.
 
 ## Entity voting and relationships
 

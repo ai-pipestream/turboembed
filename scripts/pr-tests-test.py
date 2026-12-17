@@ -48,6 +48,7 @@ CRATES = {
     "demo": "turbo-kserve-demo",
     "turbo-web": "turbo-web",
     "examples/docling": "turbo-example-docling",
+    "examples/manual": "turbo-manual-examples",
     "bundle": "turbo-bundle",
 }
 ALL = sorted(CRATES.values())
@@ -284,6 +285,7 @@ class PullRequestTests(unittest.TestCase):
          ["turbo-normalize", "turbo-tokenize"], []),
         ("analysis/hunspell/tests/snapshot-pairs.txt", ["turbo-goldens-tool", "turbo-hunspell"], []),
         ("manual/start/first-call.md", ["turbo-manual"], []),
+        ("manual/examples/embed.rs", ["turbo-manual", "turbo-manual-examples"], []),
     ]
 
     def test_cross_crate_non_rust_inputs_map_to_consumers(self):

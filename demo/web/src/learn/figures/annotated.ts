@@ -2,8 +2,8 @@
 // what it is (marks.ts), a legend names the colours, and a mark can be
 // clicked or focused to list everything annotated on it.
 
-import { el, table } from "../dom.js";
-import { colourOf, found, leadOf, legend, painted, type Ann, type Seg } from "../marks.js";
+import { el, table } from "../../dom.js";
+import { colourOf, found, leadOf, legend, painted, type Ann, type Seg } from "../../marks.js";
 
 // How many colours the stylesheet defines (--m0 to --m7).
 const COLOURS = 8;

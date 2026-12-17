@@ -13,7 +13,7 @@ import { busy } from "../act.js";
 import { $, download, el, failed, heatKey, options, reveal, say, table } from "../dom.js";
 import { doc, hasVectors, onDoc, setDoc } from "../doc.js";
 import { layerKey, layerName } from "../marks.js";
-import { annotated, foundList } from "./annotated.js";
+import { annotated, foundList } from "../learn/figures/annotated.js";
 import { analysis, explain } from "../rpc.js";
 import { bundles, onCapabilities, onReachable, onServed, reachable } from "../state.js";
 import { latest } from "../latest.js";

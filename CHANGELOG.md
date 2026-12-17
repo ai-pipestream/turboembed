@@ -971,6 +971,28 @@ In what a release holds:
   where `TURBO_E2E_LESSON_BUNDLES` names the bundle, as the `proto` job
   does (docs/manual.md, What a live block does in the workbench)
   (#4505).
+- Every Run button of the manual is also a Rust program.
+  `manual/examples/NAME.rs` is a run block's call written with the
+  generated stubs, and the new crate `examples/manual`
+  (`turbo-manual-examples`) builds and tests each one. A lesson page
+  shows the program under its block with the command that runs it,
+  such as `cargo run -p turbo-manual-examples --example embed --
+  --text '...'`, and in the workbench the command names the texts and
+  the model the reader has set. A program refuses a setting its block
+  does not have, and `turbo-manual check` refuses a run block with no
+  program (docs/manual.md, A run block's program) (#4507).
+- The Analyze tab's panels are drawings a lesson can use. The
+  similarity matrix, the meaning map, the topic seismograph, the term
+  river, the annotated text, the normalization X-Ray, the entity
+  constellation with its mention strips and the wire inspector's tree
+  are modules under `demo/web/src/learn/figures/` that the tab and a
+  lesson's block both call; what the tab shows is unchanged. A run
+  block that is on ends with a link to the tab that takes it further,
+  "Open in the Embed tab" for `run embed`, which opens the tab with the
+  block's texts as the reader has them. A figure that moves gets one
+  clock (Play, Pause, Back, Step, a scrubber), which opens on the
+  finished picture with `prefers-reduced-motion` (docs/manual.md, The
+  drawings there are) (#4513).
 
 ### Changed
 

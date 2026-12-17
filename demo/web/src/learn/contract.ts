@@ -72,6 +72,20 @@ export interface Recipe<In extends Message = Message, Out extends Message = Mess
   call(request: In, ctx: Context): Promise<Out>;
   /** Draws `answer` into `box`. */
   draw(box: HTMLElement, answer: Out, request: In, ctx: Context): void;
+  /** Where the workbench takes the block further, for a block a tab can take. */
+  tab?(settings: Settings, ctx: Context): Handover;
+}
+
+/**
+ * What a block hands to a tab of the workbench: the tab by its name in
+ * the address (`#embed`) and on its button, and the tab's own fields,
+ * by element id, with what the block holds now. The tab reads them as
+ * it reads what a visitor typed before a reload (keep.ts).
+ */
+export interface Handover {
+  tab: string;
+  label: string;
+  fields: Record<string, string>;
 }
 
 /** A recipe as the registry holds it, whatever its messages. */
@@ -96,10 +110,29 @@ export function path(method: DescMethod): string {
  * or typed.
  */
 export function settingsOf(attributes: Iterable<{ name: string; value: string }>, over: Record<string, string[]> = {}): Settings {
+  const all = valuesOf(attributes, over);
+  return { one: (key) => all.get(key)?.[0], all: (key) => all.get(key) ?? [] };
+}
+
+/** Each setting's values, in the order the block first gives the settings. */
+function valuesOf(attributes: Iterable<{ name: string; value: string }>, over: Record<string, string[]>): Map<string, string[]> {
   const all = new Map<string, string[]>();
   for (const a of attributes) if (a.name.startsWith("data-set-")) all.set(a.name.slice(9), a.value.split("\n"));
   for (const [key, values] of Object.entries(over)) all.set(key, values);
-  return { one: (key) => all.get(key)?.[0], all: (key) => all.get(key) ?? [] };
+  return all;
+}
+
+/**
+ * The command that runs the block's Rust example with these settings:
+ * `--key 'value'` for each, quoted for a POSIX shell, as turbo-manual
+ * writes it under the block for the lesson's own settings.
+ */
+export function commandOf(name: string, attributes: Iterable<{ name: string; value: string }>, over: Record<string, string[]> = {}): string {
+  let out = `cargo run -p turbo-manual-examples --example ${name} --`;
+  for (const [key, values] of valuesOf(attributes, over)) {
+    for (const value of values) out += ` --${key} '${value.replaceAll("'", "'\\''")}'`;
+  }
+  return out;
 }
 
 /**

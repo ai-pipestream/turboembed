@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { spawn } from "node:child_process";
 import { test } from "node:test";
 import { chromium, type Browser, type Page } from "playwright";
 import { Stack } from "./stack.js";
@@ -23,6 +24,33 @@ const LESSON = "/learn/start/first-call";
 const BUNDLES = process.env.TURBO_E2E_LESSON_BUNDLES ?? "";
 const DEVICE = process.env.TURBO_E2E_DEVICE ?? "0";
 const TEXTS = "The cat sat on the mat.\nA kitten rested on the rug.";
+// The run block as a Rust program, as the manual carries it.
+const PROGRAM = new TextDecoder().decode(readFileSync("manual/examples/embed.rs"));
+/** The command a block shows for these texts and this model. */
+const command = (texts: string[], model?: string): string =>
+  `cargo run -p turbo-manual-examples --example embed --${texts.map((t) => ` --text '${t}'`).join("")}${model ? ` --model '${model}'` : ""}`;
+
+const BIN = process.env.TURBO_E2E_BIN ?? "";
+const LESSON_TEXT = new TextDecoder().decode(readFileSync("manual/start/first-call.md"));
+
+/**
+ * What the command a block shows prints, typed into a shell as a
+ * reader would: the built example stands in for `cargo run`, and the
+ * test's own server for the lessons'.
+ */
+function typed(shown: string, server: string): Promise<string> {
+  const start = "cargo run -p turbo-manual-examples --example embed --";
+  assert.ok(shown.startsWith(start), shown);
+  const line = `"${BIN}/examples/embed"${shown.slice(start.length)} --server ${server}`;
+  return new Promise((resolve, reject) => {
+    const child = spawn("sh", ["-c", line], { stdio: ["ignore", "pipe", "pipe"] });
+    const [out, err] = [[] as string[], [] as string[]];
+    const text = new TextDecoder();
+    child.stdout?.on("data", (d) => out.push(text.decode(d)));
+    child.stderr?.on("data", (d) => err.push(text.decode(d)));
+    child.once("exit", (code) => (code === 0 ? resolve(out.join("")) : reject(new Error(`${line}: exit ${code}: ${err.join("")}`))));
+  });
+}
 
 /** A page that fails the test on any error of its script or its console. */
 async function open(browser: Browser, width: number, height: number, errors: string[]): Promise<Page> {
@@ -106,6 +134,13 @@ for (const [name, width, height] of [["desktop", 1280, 900], ["phone", 390, 844]
       assert.equal(field("inputs")[1], "repeated InferInputTensor");
       assert.match(field("inputs")[2], /^\[\{name: "texts", datatype: "BYTES", shape: \[2\], contents: \{bytes_contents: \["The cat sat on the mat\.", "A kitten rested on the rug\."\]\}\}\]$/);
       assert.deepEqual(field("id").slice(1), ["string", "not set"]);
+      // The same call in Rust, moved into the panel: the program as the manual has it, and the
+      // command that runs it with what the block would send now.
+      assert.equal(await block.locator(":scope > details.turbo-example").count(), 0);
+      const rust = call.locator(".turbo-rust");
+      assert.equal(await rust.locator(".turbo-rust-title").textContent(), "The same call in Rust");
+      assert.equal(await rust.locator("pre code.language-rust").textContent(), PROGRAM);
+      assert.equal(await rust.locator("p code").textContent(), command(TEXTS.split("\n"), models[0].split(" on ")[0]));
 
       // The reader's own text and model: the call shown follows, and so does the answer.
       await block.locator("textarea").fill(`${TEXTS}\nInterest rates rose again in March.`);
@@ -123,6 +158,7 @@ for (const [name, width, height] of [["desktop", 1280, 900], ["phone", 390, 844]
       const again = await call.locator("table.turbo-fields tr").evaluateAll((trs) => trs.slice(1).map((r) => [...r.querySelectorAll("td")].map((c) => c.textContent ?? "")));
       assert.equal(again.find((r) => r[0] === "model_name")?.[2], `"${models[1].split(" on ")[0]}"`);
       assert.match(again.find((r) => r[0] === "inputs")?.[2] ?? "", /shape: \[3\], contents: \{bytes_contents: \[.*"Interest rates rose again in March\."\]/);
+      assert.equal(await rust.locator("p code").textContent(), command([...TEXTS.split("\n"), "Interest rates rose again in March."], models[1].split(" on ")[0]));
       // Ctrl+Enter in the box runs, so the block is worked from the keyboard.
       await block.locator("textarea").press("Control+Enter");
       await block.locator("table.turbo-matrix tr:nth-child(4)").waitFor();
@@ -135,12 +171,60 @@ for (const [name, width, height] of [["desktop", 1280, 900], ["phone", 390, 844]
       await block.locator("button.turbo-reset").click();
       assert.equal(await block.locator("textarea").inputValue(), TEXTS);
       assert.equal(await block.locator("button.turbo-reset").isVisible(), false);
+      assert.equal(await rust.locator("p code").textContent(), command(TEXTS.split("\n"), models[1].split(" on ")[0]));
       assert.deepEqual(errors, []);
     } finally {
       await browser.close();
     }
   });
 }
+
+test("a block's texts go with the reader to the tab that takes them further", async () => {
+  const browser = await chromium.launch();
+  try {
+    const errors: string[] = [];
+    const page = await open(browser, 1280, 900, errors);
+    await page.goto(`${BASE}${LESSON}`);
+    const block = page.locator("figure.turbo-block[data-turbo-live=on]");
+    await block.waitFor();
+    const link = block.locator("p.turbo-open a");
+    assert.equal(await link.textContent(), "Open in the Embed tab");
+    // What the reader typed, not what the lesson wrote, is what goes.
+    const mine = "Mine, typed here.\nAnd a second line.";
+    // A middle click opens the tab beside the lesson with the same texts.
+    const beside = "Opened beside the lesson.";
+    await block.locator("textarea").fill(beside);
+    const [tab] = await Promise.all([page.context().waitForEvent("page"), link.click({ button: "middle" })]);
+    await tab.locator("#tab-embed:not([hidden]) #embed-texts").waitFor();
+    assert.equal(await tab.locator("#embed-texts").inputValue(), beside);
+    await tab.close();
+    await block.locator("textarea").fill(mine);
+    await link.click();
+    await page.waitForURL((u) => u.pathname === "/" && u.hash === "#embed");
+    await page.locator("#tab-embed:not([hidden]) #embed-texts").waitFor();
+    assert.equal(await page.locator("#embed-texts").inputValue(), mine);
+    assert.equal(await page.locator("#tabbtn-embed").getAttribute("aria-selected"), "true");
+    // The tab runs them as its own.
+    await page.waitForSelector("#embed-models label.model");
+    await page.click("#embed-run");
+    await page.locator("#embed-results .card table.sim").first().waitFor();
+    assert.equal(await page.locator("#embed-results .card table.sim").first().locator("tr").count(), 3, "a header and the two lines typed in the lesson");
+    // A page that names no workbench has no tab to send the reader to.
+    const alone = await open(browser, 1280, 900, errors);
+    await alone.route((u) => u.pathname === LESSON, async (route) => {
+      const answer = await route.fetch();
+      const html = (await answer.text()).replace(/<a class="manual-workbench"[^>]*>[^<]*<\/a>/, "");
+      await route.fulfill({ response: answer, body: html });
+    });
+    await alone.goto(`${BASE}${LESSON}`);
+    await alone.locator("figure.turbo-block[data-turbo-live=on] button.turbo-run").waitFor();
+    assert.equal(await alone.locator("a.manual-workbench").count(), 0);
+    assert.equal(await alone.locator("p.turbo-open").count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
 
 test("Stop ends a call still open, and the block runs again", async () => {
   const browser = await chromium.launch();
@@ -196,6 +280,14 @@ test("with scripts off a lesson reads the same and shows what its block would se
     const fallback = page.locator("figure.turbo-block .turbo-fallback");
     assert.equal(await fallback.isVisible(), true);
     assert.match((await fallback.textContent()) ?? "", /turbo run embed\ntext: The cat sat on the mat\./);
+    // The block as a Rust program, closed under what the block would send, with its command.
+    const example = page.locator("figure.turbo-block > details.turbo-example");
+    assert.equal(await example.locator("summary").textContent(), "The same call in Rust");
+    assert.equal(await example.locator("pre").isVisible(), false);
+    await example.locator("summary").click();
+    assert.equal(await example.locator("pre code.language-rust").textContent(), PROGRAM);
+    assert.equal(await example.locator("p code").textContent(), command(TEXTS.split("\n")));
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true, "the open program does not widen the page");
   } finally {
     await browser.close();
   }
@@ -270,6 +362,10 @@ test("a lesson the server cannot run keeps its button off and says what is missi
       assert.equal(await plain.locator("select").count(), 0);
       await plain.locator("button.turbo-run").click();
       await plain.locator("table.turbo-matrix").waitFor();
+      // This folder carries no programs: the call is shown without one.
+      await plain.locator("details.turbo-call summary").click();
+      await plain.locator("table.turbo-fields").waitFor();
+      assert.equal(await page.locator(".turbo-rust, .turbo-example").count(), 0);
       assert.deepEqual(errors, []);
       await page.context().close();
     }
@@ -301,6 +397,7 @@ test("a lesson opened while the server loads its models waits, and turns on when
     assert.match((await page.locator(".lesson-loading").textContent()) ?? "", /^The server is still loading its models\. The Run button will be available/);
     assert.match((await off.locator(".turbo-off").textContent()) ?? "", /^Off: The server is still loading its models\./);
     assert.equal(await off.locator("button.turbo-run").isDisabled(), true);
+    assert.equal(await off.locator("p.turbo-open").count(), 0, "a block that cannot run sends nobody on");
     assert.equal(await page.locator(".lesson-missing").count(), 0, "nothing is called missing while the server loads");
     // It asks again by itself.
     for (let i = 0; asked < 2 && i < 100; i++) await page.waitForTimeout(100);
@@ -311,6 +408,10 @@ test("a lesson opened while the server loads its models waits, and turns on when
     await on.waitFor();
     assert.equal(await page.locator(".lesson-loading").count(), 0);
     assert.equal(await page.locator("li.lesson-need.unmet").count(), 0);
+    // The block was set up more than once on the way: its program is still there, once.
+    assert.equal(await on.locator("details.turbo-call .turbo-rust pre code.language-rust").textContent(), PROGRAM);
+    assert.equal(await page.locator(".turbo-rust, details.turbo-example").count(), 1);
+    assert.equal(await on.locator("p.turbo-open a").count(), 1);
     await on.locator("button.turbo-run").click();
     await on.locator("table.turbo-matrix").waitFor();
     // Ready, the page stops asking.
@@ -404,6 +505,12 @@ test("Your first call says what its block shows, on the model the lesson names",
     const alike = (await cells(page))[0][1];
     assert.equal(Number(alike).toFixed(2), "0.40", `the cat and the kitten: cosine ${alike}`);
     if (SHOTS) await block.screenshot({ path: `${SHOTS}/learn-first-call-real.png` });
+    // The same call in Rust: the command the page shows, typed into a shell, prints what
+    // the lesson says it prints, and its cosine is the one drawn.
+    const shown = block.locator("details.turbo-call .turbo-rust p code");
+    const printed = await typed((await shown.textContent()) ?? "", stack.grpc);
+    assert.equal(printed, `potion-base-8M: 2 vectors of 256 numbers\n1.000  ${alike}\n${alike}  1.000\n`);
+    assert.ok(LESSON_TEXT.includes("```text\n" + printed + "```"), `the lesson does not print:\n${printed}`);
     // Changing the second sentence to interest rates gives about -0.03.
     await block.locator("textarea").fill("The cat sat on the mat.\nInterest rates rose again in March.");
     await block.locator("button.turbo-run").click();
@@ -415,6 +522,11 @@ test("Your first call says what its block shows, on the model the lesson names",
     const alpha = (nth: number): Promise<number> =>
       page.locator("table.turbo-matrix tr:nth-child(2) td.cell").nth(nth).evaluate((c) => Number(/rgba\(.*,\s*([\d.]+)\)/.exec(getComputedStyle(c).backgroundColor)?.[1] ?? "1"));
     assert.ok((await alpha(1)) < 0.1 && (await alpha(0)) > 0.8, `shades ${await alpha(1)} and ${await alpha(0)}`);
+    // The command follows the reader's text, and a text with an apostrophe reaches the program whole.
+    assert.equal((await typed((await shown.textContent()) ?? "", stack.grpc)).split("\n")[1], `1.000  ${apart}`);
+    await block.locator("textarea").fill("The cat's mat.");
+    assert.equal((await shown.textContent()) ?? "", "cargo run -p turbo-manual-examples --example embed -- --text 'The cat'\\''s mat.'");
+    assert.equal(await typed((await shown.textContent()) ?? "", stack.grpc), "potion-base-8M: 1 vector of 256 numbers\n1.000\n");
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
@@ -457,6 +569,34 @@ test("editing text, resetting it or switching models cancels an outdated result"
     }
     await run.click();
     await block.locator("table.turbo-matrix").waitFor();
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a failed save keeps the reader on the lesson with their edits", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await open(browser, 1280, 900, []);
+    await page.goto(`${BASE}${LESSON}`);
+    const block = page.locator("figure.turbo-block[data-turbo-live=on]");
+    const box = block.locator("textarea");
+    const edited = "A new sentence.";
+    await box.fill(edited);
+    await page.evaluate(() => {
+      const key = "turbo-demo.input.embed-texts";
+      localStorage.setItem(key, "Previous document");
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (name, value) {
+        if (name === key) throw new DOMException("Storage full", "QuotaExceededError");
+        write.call(this, name, value);
+      };
+    });
+    await block.locator("p.turbo-open a").click();
+    assert.equal(new URL(page.url()).pathname, LESSON);
+    assert.equal(await box.inputValue(), edited);
+    assert.match(await block.locator("p.turbo-open [role=alert]").innerText(), /paste it into the Embed tab/);
+    assert.equal(await page.evaluate(() => localStorage.getItem("turbo-demo.input.embed-texts")), "Previous document");
   } finally {
     await browser.close();
   }

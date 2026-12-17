@@ -74,6 +74,10 @@ pub struct BlockSpec {
     pub settings: Vec<Setting>,
     /// What the reader gets, as the registry says it.
     pub shows: String,
+    /// A run block as a Rust program: the manual's `examples/NAME.rs`,
+    /// when it carries one. Shown under the block with the command
+    /// that runs it.
+    pub example: Option<String>,
 }
 
 /// Every block a lesson may use.
@@ -161,7 +165,7 @@ fn spec(cells: &[&str]) -> Result<BlockSpec, String> {
     if shows.is_empty() {
         return Err("the third cell says what the reader gets, and it is empty".into());
     }
-    Ok(BlockSpec { kind, name: name.to_owned(), settings: out, shows: (*shows).to_owned() })
+    Ok(BlockSpec { kind, name: name.to_owned(), settings: out, shows: (*shows).to_owned(), example: None })
 }
 
 /// The text of a cell that is one code span.
@@ -249,8 +253,9 @@ pub(crate) fn parse(registry: &Registry, words: &[&str], body: &str, line: u32) 
 
 /// Writes the block's placeholder: an element the page's script turns
 /// into the figure, holding what a reader sees with no script at all.
-/// `image` is the address of the block's static image.
-pub(crate) fn write(block: &LiveBlock, source: &str, image: Option<&str>, out: &mut String) {
+/// `image` is the address of the block's static image, and `example`
+/// the block as a Rust program.
+pub(crate) fn write(block: &LiveBlock, source: &str, image: Option<&str>, example: Option<&str>, out: &mut String) {
     out.push_str("<figure class=\"turbo-block\" data-turbo-kind=\"");
     out.push_str(block.kind.name());
     out.push_str("\" data-turbo-name=\"");
@@ -282,10 +287,43 @@ pub(crate) fn write(block: &LiveBlock, source: &str, image: Option<&str>, out: &
     out.push_str("<pre><code>");
     escape(source, out);
     out.push_str("</code></pre>\n</div>\n");
+    if let Some(example) = example {
+        out.push_str("<details class=\"turbo-example\">\n<summary>The same call in Rust</summary>\n");
+        out.push_str("<pre><code class=\"language-rust\">");
+        escape(example, out);
+        out.push_str(
+            "</code></pre>\n<p>Run it with this block's settings, in a POSIX shell such as bash or zsh: <code>",
+        );
+        escape(&command(block), out);
+        out.push_str("</code></p>\n</details>\n");
+    }
     if let Some(caption) = &block.caption {
         out.push_str("<figcaption>");
         escape(caption, out);
         out.push_str("</figcaption>\n");
     }
     out.push_str("</figure>\n");
+}
+
+/// The package of the manual's examples (`examples/manual`).
+pub const EXAMPLES_PACKAGE: &str = "turbo-manual-examples";
+
+/// The command that runs the block's example with the block's own
+/// settings: `--key 'value'` for each value, a setting's values together
+/// and the settings in the order each first appears, as the page script
+/// prints it from the block's attributes. A value is quoted for a POSIX
+/// shell, whatever it holds.
+pub(crate) fn command(block: &LiveBlock) -> String {
+    let mut out = format!("cargo run -p {EXAMPLES_PACKAGE} --example {} --", block.name);
+    let mut written: Vec<&str> = Vec::new();
+    for (key, _) in &block.settings {
+        if written.contains(&key.as_str()) {
+            continue;
+        }
+        written.push(key);
+        for (_, value) in block.settings.iter().filter(|(k, _)| k == key) {
+            out.push_str(&format!(" --{key} '{}'", value.replace('\'', "'\\''")));
+        }
+    }
+    out
 }

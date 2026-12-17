@@ -318,7 +318,7 @@ async fn main() -> ExitCode {
     }
     #[cfg(feature = "workbench")]
     if let Some(w_addr) = server.workbench_addr() {
-        eprintln!("turbo-kserve: workbench: open http://{w_addr}");
+        eprintln!("turbo-kserve: workbench: open http://{}", turbo_kserve::workbench::open_at(w_addr));
         if workbench_token && !w_addr.ip().is_loopback() {
             eprintln!(
                 "turbo-kserve: workbench: the token crosses the network in the clear (docs/demo.md, In the server)"

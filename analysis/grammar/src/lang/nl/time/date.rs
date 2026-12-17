@@ -165,6 +165,22 @@ fn b_decade(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_decade(&v[v.len() - 1..], c)
 }
 
+/// `het decennium 90`, `decennium van 1990`: the decade those digits
+/// name. Two digits other than `00` that a time unit follows count it
+/// instead: `een decennium van 10 jaar`.
+fn b_decennium_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let year = v.last()?;
+    let counts = dig_len(year) == 2 && term(year).0 != 0 && counts_unit(c);
+    (!counts).then(|| en::b_decade(&[*year], c))?
+}
+
+/// Whether a time unit (`jaar`, `jaren`, `dagen`) directly follows the span.
+fn counts_unit(c: &Ctx<'_>) -> bool {
+    c.after().is_some_and(|a| {
+        c.joins_previous(a) && super::DUTCH_TIMES.lexicon().lookup(c.word(a)).iter().any(|e| e.dim == UNIT)
+    })
+}
+
 /// `het decennium van de jaren 90`: the noun before a decade named
 /// another way; any other period after it is refused.
 fn b_decennium_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -410,8 +426,13 @@ pub(super) static RULES: &[Rule] = &[
     rr("period_decade_apos_de", PERIOD, &[word("de"), word("jaren"), word("'"), glued(DIG)], b_decade),
     rr("period_decade_spelled", PERIOD, &[word("jaren"), node(INT)], b_decade_spelled),
     rr("period_decade_spelled_de", PERIOD, &[word("de"), word("jaren"), node(INT)], b_decade_spelled),
-    rr("period_decennium", PERIOD, &[word("decennium"), opt_word("van"), node(DIG)], b_decade),
-    rr("period_decennium_het", PERIOD, &[word("het"), word("decennium"), opt_word("van"), node(DIG)], b_decade),
+    rr("period_decennium", PERIOD, &[word("decennium"), opt_word("van"), node(DIG)], b_decennium_digits),
+    rr(
+        "period_decennium_het",
+        PERIOD,
+        &[word("het"), word("decennium"), opt_word("van"), node(DIG)],
+        b_decennium_digits,
+    ),
     rr("period_decennium_of", PERIOD, &[word("decennium"), word("van"), node(PERIOD)], b_decennium_of),
     rr("period_decennium_of_het", PERIOD, &[word("het"), word("decennium"), word("van"), node(PERIOD)], b_decennium_of),
     rr("period_nth_week", PERIOD, &[node(ORD), word("week"), word("van"), node(PERIOD)], en::b_nth_week),

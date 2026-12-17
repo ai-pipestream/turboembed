@@ -16,6 +16,7 @@ the renderer accepts, and the checks a lesson has to pass.
 | Lessons | `manual/<part>/<lesson>.md` | The text. Plain Markdown that reads correctly on GitHub |
 | Index | `manual/SUMMARY.md` | The parts and their lessons, in reading order |
 | Block registry | `manual/blocks.md` | Every live block a lesson may use, and its settings |
+| Examples | `manual/examples/` | Each run block as a Rust program, shown under the block with the command that runs it |
 | Images | `manual/figures/` | What a figure shows where it cannot run |
 | Recorded answers | `manual/recorded/` | Saved server answers for pages with no server behind them |
 | `turbo-manual` | `turbo-manual/` | The crate that renders the lessons to HTML and checks them |
@@ -231,13 +232,28 @@ A kitten rested on the rug.">
 A setting that repeats, such as `text` above, has its values joined with
 line breaks in one attribute.
 
+A run block's placeholder also holds the block as a Rust program, in a
+closed section titled "The same call in Rust": the text of
+`manual/examples/NAME.rs`, and under it the command that runs the
+program with the block's own settings.
+
+```sh
+cargo run -p turbo-manual-examples --example embed -- --text 'The cat sat on the mat.' --text 'A kitten rested on the rug.'
+```
+
+Each `key: value` line of the block is one `--key 'value'`, in the
+block's order, quoted so that a POSIX shell (sh, bash, zsh) passes
+the value on unchanged whatever it holds, and the page says which
+shells the line is for. Another shell needs its own quoting.
+`caption` and `image` describe the block and are not passed.
+
 ## What a live block does in the workbench
 
 A lesson page served by the workbench ends with the workbench's own
 script. The page reads without it. With it, the script asks the server
-two things before it touches a block: what it serves (`Capabilities`)
-and which writes the workbench forwards (`Describe`). From the answers
-it does three things.
+three things before it touches a block: what it serves (`Capabilities`),
+which writes the workbench forwards (`Describe`) and whether its models
+are loaded (`ServerReady`). From the answers it does three things.
 
 1. **It says what hardware the server found.** Under the lesson's
    needs, one line lists every device (`CPU`, `CUDA`, `Intel Level Zero`,
@@ -259,10 +275,20 @@ it does three things.
    call". A call that fails shows its gRPC status and the server's
    message.
 
+A block whose recipe names a tab ends with a link, such as "Open in the
+Embed tab". Following it opens that tab with the block's texts as the
+reader has them, in place of what the tab held. A page with no
+workbench beside it has no such link.
+
 "Show the call" lists the method by its full name and every field of
 the request message with its type and the value this block sends. The
 list is read from the generated descriptors, so it cannot drift from
 the proto.
+
+Under the fields, "The same call in Rust" is the block's program from
+`manual/examples/` and the command that runs it. The command follows
+the reader: it names the texts now in the box and the model now picked,
+so pasting it into a terminal makes the call the Run button makes.
 
 Every call is binary protobuf through the generated Connect clients,
 the same path the workbench's tabs use.
@@ -270,11 +296,14 @@ the same path the workbench's tabs use.
 ## Adding a run block or a figure
 
 A block is three things in one change: its row in `manual/blocks.md`,
-its code under `demo/web/src/learn/`, and its name in the registry. Two
+its code under `demo/web/src/learn/`, and its name in the registry. A
+run block is a fourth: its Rust program under `manual/examples/`. Three
 tests hold them together. `turbo-manual check` refuses a lesson that
-names a block or a setting the table does not have, and the page's unit
-test `learn-registry` fails when the table and the registry differ in
-either direction.
+names a block or a setting the table does not have, and a run block
+that has no program. The page's unit test `learn-registry` fails when
+the table and the registry differ in either direction. The examples'
+own test (`examples/manual/tests/blocks.rs`) fails when the table, the
+programs and their build targets differ.
 
 | Piece | File | What it is |
 |---|---|---|
@@ -283,10 +312,12 @@ either direction.
 | A run recipe | `demo/web/src/learn/runs/NAME.ts` | One gRPC call and how its answer is drawn |
 | A figure | `demo/web/src/learn/figures/NAME.ts` | One function that draws into its element |
 | The registry | `demo/web/src/learn/registry.ts` | Block names to code |
+| A run block's program | `manual/examples/NAME.rs` | The same call as a Rust program a reader can run |
+| The examples' crate | `examples/manual/` | Builds the programs, reads their settings, and runs each against a server in its tests |
 
 ### A run recipe
 
-A recipe has six members:
+A recipe has six members, and may have a seventh:
 
 | Member | What it answers |
 |---|---|
@@ -296,12 +327,42 @@ A recipe has six members:
 | `request` | The typed request the settings make. It is what is sent and what "Show the call" lists |
 | `call` | The one call, through `ctx.clients`, with `ctx.signal` so Stop ends it |
 | `draw` | How the answer is drawn into the block |
+| `tab` (optional) | Which tab of the workbench takes the block further, and that tab's fields with what the block holds |
 
 `demo/web/src/learn/runs/embed.ts` is the whole of `run embed` in one
 short file, and the place to start from. A `draw` that throws is
 reported as an answer the block could not draw, never as a call that
 failed: check the answer's shape there (`run embed` requires one vector
 per text) rather than draw a table that misleads.
+
+### A run block's program
+
+The program is what a reader copies into a service of their own, so it
+is the call and nothing around it: the generated stubs from
+`turbo-client`, the request built field by field, the answer printed as
+text. `manual/examples/embed.rs` is the one to start from.
+
+| Part | What it is |
+|---|---|
+| `pub async fn run(settings: &Settings) -> Answer` | The call. It returns the text the program prints, so a test can read it |
+| `main` | `finish(run(&Settings::from_args()).await)`: prints the text, or every cause of a failure with exit status 1 |
+| `Settings` | The block's settings from the command line: `--key value` for each, and `--server URL` for a server that is not at `http://127.0.0.1:8081` |
+| `pub const SETTINGS` and `settings.only(&SETTINGS)?` | The block's settings as `manual/blocks.md` lists them, `text+` for one that may repeat. The program refuses any other by name before it calls, so a mistyped `--modle` is not a run on the first model served, and refuses a setting given twice that may not repeat, as a lesson does |
+| `[[example]]` in `examples/manual/Cargo.toml` | The target `cargo run --example NAME` finds, with its `path` to the program |
+
+A program reads an answer the way its page does. Where the page
+draws 0 for a vector of zeros, the program prints 0 and not `NaN`, and
+it refuses a datatype it does not read where the bytes would otherwise
+be misread. The two differ on one point: the page also draws `FP16` and
+`BF16` answers, while `embed.rs` reads `FP32` only, to stay short, and
+names the datatype it was given. A program also refuses a setting with
+no value, as a lesson does.
+
+A new program also gets its name in `RUN` in
+`examples/manual/tests/blocks.rs`, its `SETTINGS` in the test there
+that holds them to `manual/blocks.md`, and a test that starts a server
+in the process, calls `run`, and holds what it prints against the same
+answer fetched another way.
 
 ### A figure
 
@@ -314,6 +375,34 @@ export type Figure = (box: HTMLElement, settings: Settings, ctx: Context) => voi
 
 A figure that a recipe also draws, such as the similarity matrix, is a
 plain function both call (`figures/similarity.ts`).
+
+### The drawings there are
+
+The panels of the workbench's Analyze tab are drawings in the same
+folder, and the tab calls them from there. Each takes data the caller already holds and
+returns what to show, so a lesson's recipe or figure can draw with one
+after its own call. None of them makes a call.
+
+| Drawing | Module | It draws from | Where it is shown today |
+|---|---|---|---|
+| Cosines of a few texts, as a table | `figures/similarity.ts` | Vectors and their texts | A lesson's `run embed` |
+| Similarity matrix of a document's chunks | `figures/matrix.ts` | The upper triangle of cosines, the chunks, the units that group them | Analyze, the document views |
+| Meaning map | `figures/meaningmap.ts` | Each chunk's place in two dimensions, its terms and its cosine to the next | Analyze, the document views |
+| Topic seismograph | `figures/seismograph.ts` | The gaps between sentences with their depth and cost, the cuts, the strategies compared | Analyze, the document views |
+| Term river | `figures/river.ts` | Terms and their weight in each chunk | Analyze, the document views |
+| Annotated text | `figures/annotated.ts` | The text in segments, each with its annotations | Analyze |
+| Normalization X-Ray | `figures/xray.ts` | The `NormalizationXrayProto` of two views | Analyze, Normalization X-Ray |
+| Entity constellation and mention strips | `figures/constellation.ts` | Entities, their mentions, relations and sentences | Analyze, the entity views |
+| Graph wire inspector | `figures/wire.ts` | A document graph's bytes | Analyze, the wire inspector |
+
+The four document views (matrix, map, seismograph, river) share a
+`Link` (`viz/link.ts`): pointing at a chunk in one lights it in the
+others. The arithmetic they draw from is in `demo/web/src/viz/`, apart
+from the drawing and tested under Node.
+
+A block that shows one of these in a lesson is a new row of
+`manual/blocks.md` with its recipe or figure, added with the first
+lesson that needs it.
 
 ### The context
 
@@ -343,6 +432,13 @@ which is how a page with no server behind it will show the same block.
   the blocks after it still come up. A recipe that throws while it
   builds its request fails that run, with no gRPC status because nothing
   was sent, and the Run button works again.
+- A figure that moves is played by the reader, with the shared clock
+  (`demo/web/src/learn/clock.ts`): Play, Pause, Back, Step and a
+  scrubber over its frames. It opens stopped on its first frame. With
+  `prefers-reduced-motion` it opens on its last frame, the finished
+  picture, and has no Play. The first figure that moves brings the
+  clock's browser check with it; until then its state is tested under
+  Node.
 - Nothing scrolls the page sideways at a phone's width. A wide figure
   scrolls inside its own box (`turbo-scroll`).
 - A time on the page says who measured it. The run block's time is the
@@ -433,15 +529,16 @@ failure when there is one. Run it from the root of the repository.
 | Index | A lesson file is not in `SUMMARY.md`, or an entry has no file, or their titles differ |
 | Header | A key is unknown or repeated, `title` is missing, `needs` is malformed |
 | Markdown | Anything outside the subset above |
-| Live blocks | A block or a setting is not in `manual/blocks.md` |
+| Live blocks | A block or a setting is not in `manual/blocks.md`, a run block has no program in `manual/examples/`, or a program there belongs to no run block |
 | Links | A lesson, a heading, an image or a file of the repository does not exist |
 | Excerpts | A quote is no longer the text of its item |
 
 The same checks run in CI as `bench/tests/tree/manual.rs`, with the
 repository's other tree checks. That test also plants faults in a copy
 of the manual (an unlisted lesson, a missing file, broken links, a
-drifted excerpt, an unknown block) and requires the check to name each.
-The header and Markdown checks are held by the crate's own tests.
+drifted excerpt, an unknown block, a missing example) and requires the
+check to name each. The header and Markdown checks are held by the
+crate's own tests.
 
 ## Reading the lessons
 
@@ -484,9 +581,39 @@ block shows its fallback.
 
 ## Writing rules
 
+A lesson is public teaching material. Write it for someone who has
+never used TurboEmbed and may not know what an embedding is.
+
 - One idea per lesson, ten to twenty minutes.
-- Open with what the reader will have done by the end, and put the
-  first call on the first screen.
+- Open with the question the lesson answers or what the reader will be
+  able to do, and put the first Run button on the first screen.
+- Start in the browser. The first thing the reader does is press Run
+  in the workbench; setting up a server, the terminal call and the Rust
+  program come after it, for readers who need or want them.
+- Explain a term before you use it, in plain words. Say what an
+  embedding is before the lesson shows a vector, a tensor or `FP32`.
+- Give instructions, not descriptions. Write "To generate embeddings,
+  call `ModelInfer`." rather than "The server answers one method for
+  embeddings.", and "Click **Run**." rather than "The same call, written
+  as a live block, is two lines."
+- Say what the reader needs before the step that needs it: tools to
+  install (Rust, `grpcurl`), downloads, and any licence to accept.
+- Give every command in full, with every flag the step needs. A lesson
+  that runs in the workbench starts the server with
+  `--workbench-listen` and says which address to open.
+- After each step, say what the reader will see: the output, the table
+  or the message, as it really appears.
+- Explain every number the lesson shows: what it measures, its range,
+  why it came out as it did, and a second result to compare it with.
+  "The first score is 1 because you're comparing the cat sentence with
+  itself" and "the score drops to about -0.03" teach; a bare 0.40 does
+  not.
+- Say plainly what is missing and what fixes it, in the lesson and in
+  the messages the page shows. Lead with the plain sentence and put an
+  internal id after it, for the developer who needs it: "None of the
+  loaded models supports this operation. It needs the step NAME.", and
+  "This server cannot run IndexDocuments. The running build does not
+  include that call."
 - Explain a concept where the reader first needs it, with the call that
   shows it. A lesson is a path through the product, and the reference
   pages are where the complete lists live.
@@ -523,8 +650,11 @@ block shows its fallback.
 | The pages under `/learn/` | `turbo-web/src/learn.rs` |
 | What a lesson page's script does | `demo/web/src/learn/boot.ts` |
 | Run blocks, "Show the call" | `demo/web/src/learn/run.ts`, `demo/web/src/learn/call.ts` |
+| The clock of a figure that moves | `demo/web/src/learn/clock.ts` |
 | Needs and detected hardware | `demo/web/src/learn/needs.ts`, `demo/web/src/learn/devices.ts` |
 | Recipes, figures and the registry | `demo/web/src/learn/runs/`, `demo/web/src/learn/figures/`, `demo/web/src/learn/registry.ts` |
+| The arithmetic under the drawings | `demo/web/src/viz/` |
+| The run blocks as Rust programs | `manual/examples/`, `examples/manual/` |
 | The tree test | `bench/tests/tree/manual.rs` |
 
 The block tree itself comes from `analysis/markdown-parser`, the parser

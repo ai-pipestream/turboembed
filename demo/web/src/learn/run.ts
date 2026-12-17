@@ -7,9 +7,10 @@
 import { fromBinary, type Message } from "@bufbuild/protobuf";
 import { ConnectError } from "@connectrpc/connect";
 import { el, elapsed } from "../dom.js";
+import { recall, remember } from "../keep.js";
 import { cancelled, codeName, explain } from "../errors.js";
 import { callPanel } from "./call.js";
-import { linesOf, path, settingsOf, type Context, type Recipe, type Settings } from "./contract.js";
+import { commandOf, linesOf, path, settingsOf, type Context, type Recipe, type Settings } from "./contract.js";
 
 /** What every block of a page shares: the context without a call's own signal, and why the lesson's blocks are off. */
 export interface Page {
@@ -107,6 +108,21 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
     if (why) body.replaceChildren(el("p", { text: why }));
   };
   call.addEventListener("toggle", () => call.open && showCall());
+  // The block as a Rust program, which turbo-manual renders under the
+  // block where the manual carries one: it reads as part of the call,
+  // and its command follows what the reader sets.
+  // A block mounted again (the page asks a loading server more than
+  // once) finds the program where the mount before put it.
+  const example = block.querySelector<HTMLElement>(":scope > details.turbo-example");
+  let rust = block.querySelector<HTMLElement>(":scope > .turbo-live .turbo-rust");
+  if (example) {
+    const parts = [...example.children].filter((part) => part.tagName !== "SUMMARY");
+    rust = el("div", { class: "turbo-rust" }, el("p", { class: "turbo-rust-title", text: example.querySelector("summary")?.textContent ?? "" }), parts);
+    example.remove();
+  }
+  if (rust) call.append(rust);
+  const command = rust?.querySelector("p code") ?? null;
+  const showCommand = (): void => void (command && (command.textContent = commandOf(block.dataset.turboName ?? "", block.attributes, chosen)));
   // The settings the reader writes line by line: a run needs a line in each.
   const lineKeys: string[] = [];
   const empty = (): boolean => lineKeys.some((k) => !settings().all(k).length);
@@ -114,6 +130,7 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
   let revision = 0;
   const changed = (key: string, values: string[]): void => {
     chosen[key] = values;
+    showCommand();
     if (call.open) showCall();
     // A recorded response or an already resolved call can still arrive
     // after abort. Only the current inputs may update the result.
@@ -160,6 +177,9 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
       boxes.push(el("label", { class: "turbo-lines" }, el("span", {}, p.label, " ", reset), box));
     }
   }
+
+  // A model picked for the reader is named in the command too.
+  showCommand();
 
   stop.addEventListener("click", () => running?.abort());
   run.addEventListener("click", async () => {
@@ -215,7 +235,37 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
   });
 
   const off = why.length ? el("p", { class: "turbo-off", text: `Off: ${why[0]}` }) : null;
-  const live = el("div", { class: "turbo-live" }, boxes, el("div", { class: "turbo-controls" }, picks, run, stop, status), off, answer, call);
+  // The same texts in the full tab: its fields are filled as a reload
+  // fills them, from what the block holds when the link is followed.
+  let onward: HTMLElement | null = null;
+  // A page with no workbench beside it, such as an exported one, has no tab to open.
+  const home = document.querySelector("a.manual-workbench")?.getAttribute("href");
+  const to = why.length || !home ? undefined : recipe.tab?.(settings(), context(never));
+  if (to) {
+    const link = el("a", { href: `${home}#${to.tab}`, title: `Opens the workbench's ${to.label} tab with what this block holds, in place of what the tab held.`, text: `Open in the ${to.label} tab` });
+    const warning = el("span", { role: "alert" });
+    const handover = (event: MouseEvent): void => {
+      warning.textContent = "";
+      for (const [id, value] of Object.entries(recipe.tab?.(settings(), context(never)).fields ?? {})) {
+        remember(id, value);
+        // Storage can be blocked or full. Only leave if the tab can read
+        // the current text back, or it could open a previous document.
+        if (recall(id) !== value) {
+          event.preventDefault();
+          warning.className = "turbo-error";
+          warning.textContent = ` Your browser couldn't save this text. Copy it and paste it into the ${to.label} tab.`;
+          return;
+        }
+      }
+    };
+    link.addEventListener("click", handover);
+    // A middle click opens the tab beside the lesson and fires no click.
+    link.addEventListener("auxclick", (event) => {
+      if (event.button === 1) handover(event);
+    });
+    onward = el("p", { class: "turbo-open" }, link, warning);
+  }
+  const live = el("div", { class: "turbo-live" }, boxes, el("div", { class: "turbo-controls" }, picks, run, stop, status), off, answer, call, onward);
   block.querySelector(".turbo-live")?.remove();
   // The lesson's own words for the block stay above it while it is off;
   // a block that runs shows them in its boxes instead.

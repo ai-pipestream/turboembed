@@ -156,6 +156,22 @@ fn an_unknown_block_or_setting_fails() {
     );
 }
 
+/// The repository's manual carries every run block as a Rust program
+/// (`manual/examples/`), which a lesson page shows under the block.
+#[test]
+fn a_run_block_without_its_program_fails() {
+    let problems = planted("manual-no-example", |copy, text| {
+        std::fs::remove_file(copy.join("examples/embed.rs")).unwrap();
+        text
+    });
+    assert_eq!(
+        problems,
+        [
+            "blocks.md: `run embed` has no example: add `examples/embed.rs`, the block as a Rust program, and its target in `examples/manual/Cargo.toml`"
+        ]
+    );
+}
+
 /// What a lesson says is checked in a browser on the model the lesson
 /// names (`demo/web/e2e/learn.test.ts`), and that check skips where no
 /// folder of real bundles is named. A skip nobody notices would pass for
@@ -203,10 +219,22 @@ fn the_browser_runs_check_the_lessons_on_their_real_models() {
     let trigger =
         workflow.lines().find(|line| line.contains("grep -qE") && line.contains("scripts/(e2e-web|build-web)"));
     let trigger = trigger.expect("the step that decides whether the browser tests run");
-    for path in ["manual/", "turbo-manual/", "turbo-web/", "bundle/recipes/potion/potion-base-8M\\.json$"] {
+    // The run blocks' programs are run there too, so their crate starts it as well.
+    for path in
+        ["manual/", "turbo-manual/", "turbo-web/", "examples/manual/", "bundle/recipes/potion/potion-base-8M\\.json$"]
+    {
         assert!(
             trigger.contains(&format!("|{path}|")),
             "a change under {path} does not start the browser run:\n{trigger}"
         );
+    }
+    // docs/demo.md says what starts the run, the manual's parts included.
+    let docs = read("docs/demo.md").replace('\n', " ");
+    let start = docs.find("in the merge queue it runs when").expect("docs/demo.md says when the browser run starts");
+    let said = &docs[start..start + docs[start..].find("always runs it").expect("the end of that sentence")];
+    for path in
+        ["`demo/`", "`turbo-web/`", "`server/`", "`manual/`", "`turbo-manual/`", "`examples/manual/`", "potion-base-8M"]
+    {
+        assert!(said.contains(path), "docs/demo.md does not name {path} among what starts the browser run:\n{said}");
     }
 }

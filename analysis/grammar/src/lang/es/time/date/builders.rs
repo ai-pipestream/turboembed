@@ -450,9 +450,9 @@ pub(super) fn hol(c: &Ctx<'_>, i: i64) -> Option<Value> {
 
 /// `semana santa`, `semana santa de 2027`: Holy Week, the eight days from
 /// Palm Sunday through Easter Sunday. After `fin de` or `fines de` the
-/// `semana` is the weekend's.
+/// `semana` is the weekend's, and after a count or `cada` a week's.
 pub(super) fn holy_week(c: &Ctx<'_>, year: YearRef) -> Option<Value> {
-    if super::weekend_semana(c, c.start) {
+    if super::held_semana(c, c.start) {
         return None;
     }
     let holiday = crate::time::spec::Holiday::Easter { days: -7 };

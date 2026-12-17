@@ -3,12 +3,12 @@
 // first chunk to the last, each named by the terms that tell it apart.
 // A coarser unit that holds some of the dots is a shaded region.
 
-import { el } from "../dom.js";
-import type { Link } from "../viz/link.js";
-import { extent, nearest, share } from "../viz/matrix.js";
-import { hull, regions, scale, type Unit } from "../viz/model.js";
-import { figure, n, ordered, s } from "../viz/svg.js";
-import { short } from "./embed.js";
+import { el } from "../../dom.js";
+import type { Link } from "../../viz/link.js";
+import { extent, nearest, share } from "../../viz/matrix.js";
+import { hull, regions, scale, type Unit } from "../../viz/model.js";
+import { figure, n, ordered, s } from "../../viz/svg.js";
+import { short } from "../../short.js";
 
 const W = 640;
 const H = 340;

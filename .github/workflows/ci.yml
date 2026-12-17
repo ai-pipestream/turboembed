@@ -127,6 +127,8 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - name: queued review guard (offline)
         run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_queued_review.py
+      - name: approval gate rules (offline)
+        run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_approval_gate.py
       - name: release publishing marks pre-releases and the latest release
         run: uv run --no-project --isolated --managed-python --python 3.13 scripts/publish-release-test.sh
       - name: runner supervisor removes its registration
@@ -320,7 +322,7 @@ jobs:
             schedule | workflow_dispatch) echo "run=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
             *) exit 0 ;;
           esac
-          if grep -qE '^(demo/|turbo-web/|turbo-manual/|manual/|server/|testdata/tiny-(bert|modernbert)-bundle/|bundle/recipes/potion/potion-base-8M\.json$|scripts/(e2e-web|build-web)\.sh$|\.github/workflows/ci\.yml$)' <<<"$changed"; then
+          if grep -qE '^(demo/|turbo-web/|turbo-manual/|manual/|examples/manual/|server/|testdata/tiny-(bert|modernbert)-bundle/|bundle/recipes/potion/potion-base-8M\.json$|scripts/(e2e-web|build-web)\.sh$|\.github/workflows/ci\.yml$)' <<<"$changed"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
       # The browser build belongs to the Playwright version the lock file
