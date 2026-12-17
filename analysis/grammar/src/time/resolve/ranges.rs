@@ -530,7 +530,7 @@ fn next(length: &Duration, align: TimeGrain, now: DateTime) -> Option<(TimeKind,
     }
     let one = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true, whole_end: false }];
     if length.parts().iter().any(|(u, _)| u.is_clock()) {
-        return day_windows::clock_window(now, &forward, &forward.exact()?, back);
+        return day_windows::clock_window(now, &forward, &forward.exact_move()?, back);
     }
     let grain = super::unit_grain(length.finest()?);
     let today = now.date();
@@ -574,7 +574,7 @@ fn within(length: &Duration, now: DateTime) -> Option<(TimeKind, TimeGrain, Vec<
     }
     let moment = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true, whole_end: false }];
     if length.parts().iter().any(|(u, _)| u.is_clock()) {
-        return day_windows::clock_window(now, length, &length.exact()?, false);
+        return day_windows::clock_window(now, length, &length.exact_move()?, false);
     }
     let grain = super::unit_grain(length.finest()?);
     let s = now.date();

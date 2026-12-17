@@ -12,7 +12,7 @@ use super::{Instant, Moment, Resolved, Span, finish};
 /// The grain of a point. A shift by a fraction of a day or a week moves
 /// by its exact clock length, so its grain is that length's finest unit.
 pub(super) fn grain(p: &Point) -> Option<TimeGrain> {
-    let by = p.shift.exact()?;
+    let by = p.shift.exact_move()?;
     if !by.is_zero() && (!matches!(p.time, TimeOfDay::Clock(_)) || by.parts().iter().any(|(u, _)| u.is_clock())) {
         return by.finest().map(super::unit_grain);
     }
@@ -101,8 +101,9 @@ pub(super) fn moments(p: &Point, now: DateTime) -> Option<(TimeKind, Vec<Moment>
     }
     // A fraction of a day or a week moves by that many hours, from the
     // day's 00:00 (`1.5 days after today` is 12:00 tomorrow); a fraction
-    // with no fixed length (`1.5 months`) is refused.
-    let by = p.shift.exact()?;
+    // with no fixed length (`1.5 months`) or beside one (`1 month and 1.5
+    // days`) is refused.
+    let by = p.shift.exact_move()?;
     // A shift moves the future reading: `2 weeks from January 15`.
     let base = *out.iter().rev().find(|m| m.future)?;
     let clock = by.parts().iter().any(|(u, _)| u.is_clock());
