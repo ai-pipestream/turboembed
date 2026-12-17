@@ -97,7 +97,9 @@ pub(in crate::lang) fn b_within_unit_dur(v: &[Value], c: &Ctx<'_>) -> Option<Val
 /// moves by a length with those units from the start of the part
 /// (`length_start`), days before them included: `3 days and 2 hours after
 /// tomorrow morning` is one move, not `3 days` and a move by the hours.
-/// A clock or `now` moves from itself. A clock with no date moves only
+/// A clock or `now` moves from itself. A calendar length moves `now` from
+/// today, as `1 month from now` does, so `1 month after now` is the day it
+/// lands on and not a month from then. A clock with no date moves only
 /// by clock units: `3 days after 5pm` names no day.
 pub(super) fn moved_point(point: Point, d: &Duration) -> Option<Point> {
     let point = super::moved_day::landed(point);
@@ -115,6 +117,9 @@ pub(super) fn moved_point(point: Point, d: &Duration) -> Option<Point> {
                 return None;
             }
             point
+        }
+        TimeOfDay::Now if point.date == DateSpec::None && point.shift.is_zero() && !clock_length => {
+            Point { date: crate::lang::en::time::compose::today(), time: TimeOfDay::None, ..point }
         }
         TimeOfDay::Clock(_) | TimeOfDay::Now => point,
         TimeOfDay::None | TimeOfDay::Part(_) => return None,

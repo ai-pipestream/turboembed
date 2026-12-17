@@ -241,13 +241,15 @@ fn comparison_before(src: &str, toks: &[Span], length: usize, relation: usize) -
 }
 
 /// Where a comparison cue ends right before the length at `length` starts:
-/// `less than`, `no less than`, `al menos`, `niet minder dan`.
+/// `less than`, `no less than`, `al menos`, `niet minder dan`, and the
+/// Spanish links `menos de` and `no más de`, which the shared table reads
+/// only with `no menos de`.
 fn cue_before(src: &str, toks: &[Span], length: usize) -> Option<u32> {
     let words: Vec<String> = (length.saturating_sub(3)..length).map(|k| src[toks[k].range()].to_lowercase()).collect();
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let taken = match words.as_slice() {
-        [.., "niet", "minder" | "meer" | "langer", "dan"] => 3,
-        [.., "minder" | "meer" | "langer", "dan"] => 2,
+        [.., "niet", "minder" | "meer" | "langer", "dan"] | [.., "no", "menos" | "mas" | "más", "de"] => 3,
+        [.., "minder" | "meer" | "langer", "dan"] | [.., "menos" | "mas" | "más", "de"] => 2,
         _ => turbo_grammar::time::comparison_cue(&words)?.0,
     };
     Some(toks[length - taken].start)
