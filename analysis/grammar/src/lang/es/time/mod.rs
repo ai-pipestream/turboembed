@@ -12,8 +12,6 @@ mod set;
 
 use std::sync::OnceLock;
 
-use lexicon::COUNTED_HOURS;
-
 use crate::engine::{Ctx, Dim, Grammar, Item, Kind, Lexicon, Node, NumeralStyle, Output, Rule, WordForms};
 
 pub(crate) use crate::lang::en::time::{ABBR, AMBIG, PLURAL, SHORT, TONIGHT};
@@ -75,7 +73,9 @@ pub(crate) const ATPOINT: Dim = Dim(NUMBER_DIMS + 42);
 /// Only `la` and `las` introduce an hour written as a bare number.
 const HOUR_ART: Dim = Dim(NUMBER_DIMS + 43);
 pub(crate) const SHIFT_LENGTH: Dim = Dim(NUMBER_DIMS + 44);
-const DIMS: u16 = NUMBER_DIMS + 45;
+/// A Roman numeral, `i` to `xxx`, as a century is written: `siglo XXI`.
+pub(crate) const ROMAN: Dim = Dim(NUMBER_DIMS + 45);
+const DIMS: u16 = NUMBER_DIMS + 46;
 
 /// The dims whose values are times.
 const TIME_OUTPUT: [Dim; 17] =
@@ -110,7 +110,7 @@ impl Grammar for SpanishTimes {
     }
 
     fn lexicon(&self) -> &Lexicon {
-        crate::lang::concat_lexicon(&LEXICON, super::lexicon::ENTRIES, || lexicon::ENTRIES.to_vec())
+        crate::lang::concat_lexicon(&LEXICON, super::lexicon::ENTRIES, lexicon::entries)
     }
 
     fn rules(&self) -> &'static [Rule] {
@@ -340,7 +340,7 @@ fn event_follows(ctx: &Ctx<'_>, adjective: usize) -> bool {
 }
 
 /// Whether the words after the clock `a las 14 horas` count its hours: a
-/// word of [`COUNTED_HOURS`], `antes de` or `luego de`, or `antes` at the
+/// word of [`lexicon::COUNTED_HOURS`], `antes de` or `luego de`, or `antes` at the
 /// end of a phrase or before `y` or `o` (`a las 6 horas antes.`, `antes y
 /// después`). `A las 10 horas luego iremos` keeps the clock.
 fn counts_hours(ctx: &Ctx<'_>) -> bool {
@@ -355,7 +355,7 @@ fn counts_hours(ctx: &Ctx<'_>) -> bool {
         "antes" => next.is_none_or(|n| ctx.lexeme(n).kind == Kind::Punct) || next_is(&["de", "del", "y", "o"]),
         "siguiente" | "siguientes" => event_follows(ctx, a),
         "luego" => next_is(&["de", "del"]),
-        w => COUNTED_HOURS.contains(&w),
+        w => lexicon::COUNTED_HOURS.contains(&w),
     }
 }
 

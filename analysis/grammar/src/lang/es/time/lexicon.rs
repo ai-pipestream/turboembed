@@ -10,8 +10,8 @@ use crate::lang::en::time::lexicon::{
 };
 
 use super::{
-    ABBR, AMBIG, ART, DAYWORD, DE, HOLIDAY, HOUR_ART, KIND, MONTH, PART, PLURAL, RELW, SEASON, SETWORD, TONIGHT, UNIT,
-    WEEKDAY,
+    ABBR, AMBIG, ART, DAYWORD, DE, HOLIDAY, HOUR_ART, KIND, MONTH, PART, PLURAL, RELW, ROMAN, SEASON, SETWORD, TONIGHT,
+    UNIT, WEEKDAY,
 };
 
 pub(super) fn starts_ambiguous(ctx: &Ctx<'_>, dim: Dim) -> bool {
@@ -123,6 +123,19 @@ pub(super) const SINGULAR_COUNTED_NOUNS: &[&str] = &[
     "ventana",
     "vez",
 ];
+
+/// The Roman numerals of the centuries a date can name, `i` to `xxx`, in
+/// the lexer's lowercase form; the numeral for `n` is at `n - 1`.
+pub(super) const ROMAN_NUMERALS: [&str; 30] = [
+    "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii", "xiv", "xv", "xvi", "xvii",
+    "xviii", "xix", "xx", "xxi", "xxii", "xxiii", "xxiv", "xxv", "xxvi", "xxvii", "xxviii", "xxix", "xxx",
+];
+
+/// The time words and the Roman numerals.
+pub(super) fn entries() -> Vec<Entry> {
+    let roman = ROMAN_NUMERALS.iter().zip(1..).map(|(&word, n)| e(word, ROMAN, n, 0));
+    ENTRIES.iter().copied().chain(roman).collect()
+}
 
 const fn e(word: &'static str, dim: Dim, value: i64, flags: u8) -> Entry {
     Entry { word, dim, value, flags }

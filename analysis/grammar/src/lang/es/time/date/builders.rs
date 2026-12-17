@@ -313,6 +313,62 @@ pub(super) fn b_decade_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     }
 }
 
+/// The `n`th century, as `siglo` counts them from the first.
+fn century(c: &Ctx<'_>, n: i64) -> Option<Value> {
+    (1..=30).contains(&n).then(|| emit_date(c, DateSpec::Century { n: n as u8 }))?
+}
+
+/// `siglo XXI`, `siglo xxi`: a Roman numeral in one case. `Xxi` is no
+/// numeral.
+pub(super) fn b_century_roman(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let raw = c.raw(c.end - 1);
+    let one_case = raw.bytes().all(|b| b.is_ascii_uppercase()) || raw.bytes().all(|b| b.is_ascii_lowercase());
+    one_case.then(|| century(c, term(v.last()?).0))?
+}
+
+/// `siglo 21`, without a leading zero.
+pub(super) fn b_century_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let n = v.last()?;
+    (dig_len(n) <= 2 && !dig_zero(n)).then(|| century(c, term(n).0))?
+}
+
+/// Whether lexeme `i` is a Spanish number word of the number grammar's
+/// `dim`, as `uno` is a unit and `primero` an ordinal word.
+fn number_word(c: &Ctx<'_>, i: usize, dim: crate::engine::Dim) -> bool {
+    crate::lang::es::SPANISH.lexicon().lookup(c.word(i)).iter().any(|e| e.dim == dim)
+}
+
+/// `siglo veintiuno`.
+pub(super) fn b_century_spelled(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    // `siglo treinta y uno`: `treinta` alone is only the head of the
+    // number, which the longer match reads whole. A `y` before anything
+    // but a unit joins another mention: `siglo veinte y el siglo XXI`.
+    // `dos` before `mil` is the same head: `siglo dos mil` is no
+    // century. `un` or `una` before a noun is the article, not the
+    // first century: `siglo un cambio`, `siglo una gran guerra`.
+    let after = c.after();
+    let joins_unit = after
+        .is_some_and(|i| c.word(i) == "y" && i + 1 < c.lexed.len() && number_word(c, i + 1, crate::lang::es::UNIT));
+    let scale_head = after.is_some_and(|i| c.word(i) == "mil");
+    let article = c.end - c.start == 2
+        && matches!(c.word(c.end - 1), "un" | "una")
+        && after.is_some_and(|i| c.lexeme(i).kind == Kind::Word);
+    (!joins_unit && !scale_head && !article).then(|| century(c, en::spelled(v.last()?)?))?
+}
+
+/// `siglo vigésimo primero`, read whole: `siglo trigésimo` before
+/// `primero` is only the head of the 31st, so it reads as nothing.
+pub(super) fn b_century_ord(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let head = c.after().is_some_and(|i| number_word(c, i, crate::lang::es::ORD_WORD));
+    (!head).then(|| en::b_century(v, c))?
+}
+
+/// `el 21º siglo`: an ordinal in digits before `siglo`. A spelled one
+/// before it may be the tail of a longer ordinal (`vigésimo primer siglo`).
+pub(super) fn b_ord_century(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    (c.lexeme(c.start).kind == Kind::Numeral).then(|| en::b_century(v, c))?
+}
+
 /// `los años noventa`, `los años 90`, `los años 00`: a ten in words, or
 /// two written digits read as `the 90s` and `the 00s` are. The teens that
 /// are round tens are words too, `los años veinte`, `los años diez`; any

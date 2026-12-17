@@ -1159,6 +1159,13 @@ name times. An explicit clock still names a time when a noun follows
 it: `lunes > las 15:00 personas` is one bound over Monday, while
 `lunes > las 3 personas` is Monday alone.
 
+`Siglo` and a number name a century: a Roman numeral from `I` to `XXX`
+in one case (`el siglo XXI`, `el siglo xxi`), digits (`el siglo 21`), a
+spelled number (`el siglo veintiuno`) or an ordinal after it (`el siglo
+21º`). An ordinal in digits may come before it (`el 21º siglo`); a
+spelled one may not, since it can end a longer ordinal (`vigésimo
+primer siglo`). `Siglo Xxi`, `siglo XIIII` and `siglo 31` are no century.
+
 `El próximo día hábil` and `el siguiente día laborable` name the first
 weekday after the reference date. With a Friday reference they name
 Monday. These phrases skip Saturday and Sunday. A clock or `por la
