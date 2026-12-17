@@ -99,13 +99,21 @@ fn a_negation_on_the_line_before_stays_free_beside_the_window() {
             "2026-07-14T00:00",
             "2026-07-14T03:00",
         ),
-        // Main joined this one Spanish negation across a line break; every
-        // sibling (`no` + `más de 3 días después de hoy`, `no` + `menos de
-        // 3 días`) already left it free.
+        // Main joined these two Spanish negations across a line break;
+        // every sibling (`no` + `más de 3 días después de hoy`, `no` +
+        // `menos de 3 días`) already left it free.
         (
             &["es"],
             "no\nmenos de 3 días después de hoy",
             "menos de 3 días después de hoy",
+            "no",
+            "2026-07-15T00:00",
+            "2026-07-17T00:00",
+        ),
+        (
+            &["es"],
+            "no\nmenos de 3 días desde hoy",
+            "menos de 3 días desde hoy",
             "no",
             "2026-07-15T00:00",
             "2026-07-17T00:00",
