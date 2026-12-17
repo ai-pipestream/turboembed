@@ -1,268 +1,235 @@
-//! Bundle and package licence checks: a bundle or GLiREL package whose
-//! licence needs acceptance (docs/zoo.md, licence classes) loads only for
-//! a user who accepted it in the catalog's acceptance file, the one the
-//! turbo-zoo command, the turbo-bundle tool and RecordLicenceAcceptance keep.
-//! A bundle's licences are the model's (`model.license`) and the one each
-//! head was trained under (`head_provenance[].spdx`): a head trained on
-//! share-alike data over a permissive encoder is share-alike, whatever
-//! the encoder's licence (#4478).
+//! Licence checks before a load (docs/kserve.md, Licences at load). Each
+//! licence a bundle or package names that is not permissive loads only
+//! after a person says yes (docs/zoo.md, licence classes): the model's,
+//! the data each head was trained on, and each part of a GLiNER, GLiNER2
+//! or GLiREL package. Nothing says yes by default.
+//!
+//! - Accept-first terms (LGPL, CC BY-SA, GPL, CC BY-NC, host terms) are met
+//!   by the loading user's acceptance in the acceptance file the
+//!   turbo-zoo command, the turbo-bundle tool and RecordLicenceAcceptance
+//!   keep: the catalog's, else the zoo home's ([`Store`]).
+//! - Restricted terms (the zoo's refused class: research-only,
+//!   no-derivatives, proprietary, platform terms, no licence, unconfirmed)
+//!   and a licence the zoo does not know have no text that file can hold.
+//! - `--accept-terms` says yes at start: it records what the file can hold
+//!   for the start user and admits the rest for this start only. A
+//!   `LoadBundle` request says yes for its own load by naming each licence
+//!   in `accept_licences`; nothing is recorded. Each admission is named on
+//!   stderr.
+//!
+//! A refusal names every licence still to accept, and as a status carries
+//! each as a `turbo-licence` metadata value for a page to ask about.
 
-use std::path::Path;
+mod named;
+mod need;
 
-use turbo::deberta::package::{CORE_BUNDLE_SUBDIR, ENCODER_SUBDIR};
-use turbo::manifest::{LicenseClass, Manifest};
-use turbo_zoo::{Licence, LicenceClass, Policy, Requirement, Shown, UserId};
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use tonic::Status;
+use turbo_zoo::{Acceptances, Licence, Requirement, Shown, UserId};
 
 use super::Catalog;
-use crate::api::{Failure, TURBO_E_BUNDLE_INVALID, TURBO_E_INVALID_ARGUMENT, TURBO_E_INVALID_STATE};
+use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT, TURBO_E_INVALID_STATE};
+use need::{Asked, Need};
 
-const MAX_METADATA_BYTES: usize = 65_536;
+/// Where acceptances are read and `--accept-terms` records them: the
+/// catalog's acceptance file, else the zoo home's `acceptances.json`,
+/// the one `--model id=` reads without a catalog; nothing when the server
+/// has neither.
+#[derive(Debug, Clone, Default)]
+pub(crate) enum Store {
+    Catalog(Catalog),
+    Home(PathBuf),
+    #[default]
+    Nothing,
+}
 
-fn check_licence(
-    catalog: Option<&Catalog>,
-    bundle: &str,
+impl Store {
+    fn exists(&self) -> bool {
+        !matches!(self, Store::Nothing)
+    }
+
+    fn acceptances(&self) -> Result<Acceptances, Failure> {
+        let read = match self {
+            Store::Catalog(c) => c.acceptances(),
+            Store::Home(home) => Acceptances::load(&home.join("acceptances.json")),
+            Store::Nothing => Ok(Acceptances::default()),
+        };
+        read.map_err(|e| Failure::new(TURBO_E_INVALID_STATE, 0, e.to_string()))
+    }
+
+    fn record(&self, who: &UserId, r: &Requirement) -> Result<(), Failure> {
+        let failed = |m: String| Failure::new(TURBO_E_INVALID_STATE, 0, m);
+        match self {
+            Store::Catalog(c) => super::accept::record(c, who, r, &Shown::default())
+                .map(|_| ())
+                .map_err(|s| failed(s.message().to_owned())),
+            Store::Home(home) => {
+                let path = home.join("acceptances.json");
+                let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+                let mut all = Acceptances::load(&path).map_err(|e| failed(e.to_string()))?;
+                all.accept_terms(who, r, now).map_err(|e| failed(e.to_string()))?;
+                std::fs::create_dir_all(home).map_err(|e| failed(format!("{}: {e}", home.display())))?;
+                all.save(&path).map_err(|e| failed(e.to_string()))
+            }
+            Store::Nothing => Err(failed("no acceptance file to record in".into())),
+        }
+    }
+}
+
+/// Who answers for a load and what they said yes to.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Yes<'a> {
+    /// The user whose recorded acceptances count; empty for none.
+    user: &'a str,
+    /// The request field naming that user, 0 at start.
+    field: u32,
+    /// `--accept-terms`, on this start's own loads only.
+    start: bool,
+    /// The licences a request accepts for its own load.
+    named: &'a [String],
+    asked: Asked,
+}
+
+impl<'a> Yes<'a> {
+    /// A load the server makes itself: at start, and later on a config
+    /// reload, where `accept_terms` is off.
+    pub(crate) fn start(user: &'a str, accept_terms: bool) -> Self {
+        Yes { user, field: 0, start: accept_terms, named: &[], asked: Asked::Start }
+    }
+
+    /// A `LoadBundle` request for `user` (field 12) naming `named`.
+    pub(crate) fn request(user: &'a str, named: &'a [String]) -> Self {
+        Yes { user, field: 12, start: false, named, asked: Asked::Request }
+    }
+}
+
+/// A load refused for its licences: the failure, and the licences still
+/// to accept, by identifier.
+#[derive(Debug)]
+pub(crate) struct Refusal {
+    pub failure: Failure,
+    pub licences: Vec<String>,
+}
+
+impl From<Failure> for Refusal {
+    fn from(failure: Failure) -> Self {
+        Refusal { failure, licences: Vec::new() }
+    }
+}
+
+impl Refusal {
+    /// The refusal as a gRPC status: `to_status`'s, with one
+    /// `turbo-licence` value per licence to accept.
+    pub(crate) fn to_status(&self) -> Status {
+        let mut status = crate::status::to_status(&self.failure, &[]);
+        for id in &self.licences {
+            let value = need::metadata_value(id).parse().expect("percent-encoded text is ASCII");
+            status.metadata_mut().append("turbo-licence", value);
+        }
+        status
+    }
+}
+
+/// Refuse loading the bundle or package at `bundle` until each licence it
+/// names that is not permissive has a yes from `yes`, recording missing
+/// acceptable terms for the start user under `--accept-terms`.
+pub(crate) fn check_load(store: &Store, bundle: &str, yes: &Yes) -> Result<(), Refusal> {
+    let mut acceptances: Option<Acceptances> = None;
+    let mut missing: Vec<(String, String)> = Vec::new();
+    let mut needs_user = false;
+    for n in named::of(bundle)? {
+        let need = need::of(&n.id);
+        if need == Need::Nothing {
+            continue;
+        }
+        if yes.named.contains(&n.id) {
+            eprintln!("turbo-kserve: a LoadBundle request accepts {} for {}, for this load only", n.id, n.part);
+            continue;
+        }
+        let refused = match &need {
+            Need::Nothing => None,
+            Need::Restricted(_) if yes.start => {
+                eprintln!("turbo-kserve: --accept-terms admits {} under {} for this start only", n.part, n.id);
+                None
+            }
+            Need::Restricted(why) => Some(need::restricted(&n.part, &n.id, *why, yes.asked)),
+            Need::Recorded(r) => accept_first(store, &mut acceptances, &n, r.licence, Some(r), yes)?,
+            Need::Host(licence) => accept_first(store, &mut acceptances, &n, *licence, None, yes)?,
+        };
+        if let Some(sentence) = refused {
+            needs_user |= matches!(need, Need::Recorded(_) | Need::Host(_)) && store.exists() && yes.user.is_empty();
+            missing.push((n.id, sentence));
+        }
+    }
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let field = if needs_user { yes.field } else { 0 };
+    let message = missing.iter().map(|(_, m)| m.as_str()).collect::<Vec<_>>().join("; ");
+    Err(Refusal {
+        failure: Failure::new(TURBO_E_INVALID_STATE, field, message),
+        licences: missing.into_iter().map(|(id, _)| id).collect(),
+    })
+}
+
+/// Accept-first terms: met by the user's recorded acceptance of `r`, or
+/// for host terms (`r` None) any of the user's acceptances under
+/// `licence`; recorded under `--accept-terms` where the store and a user
+/// allow, else admitted for this start. The refusal's sentence when unmet.
+fn accept_first(
+    store: &Store,
+    acceptances: &mut Option<Acceptances>,
+    n: &named::Named,
     licence: Licence,
-    user: &str,
-    field: u32,
-    accept_terms: bool,
-) -> Result<(), Failure> {
-    let class = licence.class();
-    if class == LicenceClass::Refused {
-        return Err(Failure::new(
-            TURBO_E_INVALID_STATE,
-            0,
-            format!("{bundle}: {licence} is {class} and cannot be served"),
-        ));
-    }
-    if !class.needs_acceptance(Policy::default()) {
-        return Ok(());
-    }
-    let terms = Requirement::of(licence).map_or_else(|| "its host's terms".to_owned(), |r| r.text);
-    let Some(catalog) = catalog else {
-        return Err(Failure::new(
-            TURBO_E_INVALID_STATE,
-            0,
-            format!("{bundle}: {licence} is {class}; start the server with --catalog-dir and accept {terms}"),
-        ));
+    r: Option<&Requirement>,
+    yes: &Yes,
+) -> Result<Option<String>, Failure> {
+    let who = match (store.exists(), yes.user) {
+        (true, user) if !user.is_empty() => {
+            Some(user.parse::<UserId>().map_err(|e| Failure::new(TURBO_E_INVALID_ARGUMENT, yes.field, e))?)
+        }
+        _ => None,
     };
-    if user.is_empty() {
-        let how = if field == 0 { "pass --catalog-user naming" } else { "name" };
-        return Err(Failure::new(
-            TURBO_E_INVALID_STATE,
-            field,
-            format!("{bundle}: {licence} is {class}; {how} the user who accepted {terms}"),
-        ));
-    }
-    let who: UserId = user.parse().map_err(|e: String| Failure::new(TURBO_E_INVALID_ARGUMENT, field, e))?;
-    let acceptances = catalog.acceptances().map_err(|e| Failure::new(TURBO_E_INVALID_STATE, 0, e.to_string()))?;
-    let req = Requirement::of(licence);
-    let accepted = match &req {
-        Some(r) => acceptances.has(&who, r),
-        // Restricted terms are each host's own and the manifest names no
-        // host, so any of the user's acceptances under the licence counts.
-        None => acceptances.of_user(&who).any(|a| a.license == licence),
-    };
-    if accepted {
-        return Ok(());
-    }
-    if accept_terms {
-        match req {
-            Some(r) => {
-                super::accept::record(catalog, &who, &r, &Shown::default())
-                    .map_err(|s| Failure::new(TURBO_E_INVALID_STATE, 0, s.message().to_owned()))?;
-                eprintln!("turbo-kserve: {who} accepts {r} for {bundle}, recorded in the catalog's acceptance file");
-            }
-            // Terms with no address to record (docs/kserve.md) are admitted
-            // by `--accept-terms` on this start only, as a model named by
-            // id with such a notice is: nothing is written, so the next
-            // start without the flag refuses again.
-            None => eprintln!(
-                "turbo-kserve: {who} admits {bundle} under {licence} for this start only: \
-                 {terms} has no address to record"
-            ),
-        }
-        return Ok(());
-    }
-    Err(Failure::new(
-        TURBO_E_INVALID_STATE,
-        0,
-        format!("{bundle}: {licence} is {class}, and {who} has not accepted it: read {terms}, then accept it"),
-    ))
-}
-
-fn needs_acceptance(class: LicenceClass) -> bool {
-    class.needs_acceptance(Policy::default())
-}
-
-/// The zoo's class for the class a manifest records.
-fn recorded(class: LicenseClass) -> LicenceClass {
-    match class {
-        LicenseClass::Permissive => LicenceClass::Permissive,
-        LicenseClass::Lgpl => LicenceClass::Lgpl,
-        LicenseClass::ShareAlike => LicenceClass::ShareAlike,
-        LicenseClass::Gpl => LicenceClass::Gpl,
-        LicenseClass::LocalOnly => LicenceClass::LocalOnly,
-    }
-}
-
-/// The licences `manifest`'s heads were trained under that need
-/// acceptance, each once with the first head that names it. A head that
-/// records a class needing acceptance while `head_provenance` names no
-/// such licence for it has no terms a user could have accepted, so it is
-/// refused by name.
-fn head_terms<'a>(bundle: &str, manifest: &'a Manifest) -> Result<Vec<(Licence, &'a str)>, Failure> {
-    let known = |spdx: &str| spdx.parse::<Licence>().ok().filter(|l| needs_acceptance(l.class()));
-    let mut found: Vec<(Licence, &'a str)> = Vec::new();
-    for p in &manifest.head_provenance {
-        if let Some(licence) = known(&p.spdx)
-            && !found.iter().any(|(l, _)| *l == licence)
-        {
-            found.push((licence, p.head.as_str()));
+    if let Some(who) = &who {
+        let all = match acceptances {
+            Some(a) => a,
+            None => acceptances.insert(store.acceptances()?),
+        };
+        let accepted = match r {
+            Some(r) => all.has(who, r),
+            // Host terms are each host's own and a bundle names no host, so
+            // any of the user's acceptances under the licence counts.
+            None => all.of_user(who).any(|a| a.license == licence),
+        };
+        if accepted {
+            return Ok(None);
         }
     }
-    for head in &manifest.heads {
-        let Some(class) = head.license_class.map(recorded).filter(|c| needs_acceptance(*c)) else { continue };
-        if !manifest.head_provenance.iter().any(|p| p.head == head.name && known(&p.spdx).is_some()) {
-            return Err(Failure::new(
-                TURBO_E_INVALID_STATE,
-                0,
-                format!(
-                    "{bundle}: head {:?} is {class}, and head_provenance names no licence for it that a user \
-                     could accept: assemble the bundle from the head's training receipt",
-                    head.name
-                ),
-            ));
+    if !yes.start {
+        return Ok(Some(need::unaccepted(&n.part, licence, yes.user, store.exists(), yes.asked)));
+    }
+    match (&who, r) {
+        (Some(who), Some(r)) => {
+            store.record(who, r)?;
+            *acceptances = None;
+            eprintln!("turbo-kserve: {who} accepts {r} for {}, recorded in the acceptance file", n.part);
         }
+        _ => eprintln!(
+            "turbo-kserve: --accept-terms admits {} under {} for this start only: nothing is recorded",
+            n.part, n.id
+        ),
     }
-    Ok(found)
+    Ok(None)
 }
 
-/// Refuse loading the bundle at `bundle` for `user` when its manifest
-/// names a licence the zoo fetches only after acceptance, for the model
-/// or for what a head was trained on, and `user` has not accepted it
-/// (recording missing acceptable terms when `accept_terms` is true at
-/// startup). A bundle whose manifest cannot be read, or a licence the zoo
-/// does not know, is left to the loader, which refuses or loads it as
-/// before. `field` is the request's user field (`0` at startup).
-pub(crate) fn check_load(
-    catalog: &Catalog,
-    bundle: &str,
-    user: &str,
-    field: u32,
-    accept_terms: bool,
-) -> Result<(), Failure> {
-    let Ok(bytes) = std::fs::read(Path::new(bundle).join("manifest.json")) else { return Ok(()) };
-    let Ok(manifest) = Manifest::parse(&bytes) else { return Ok(()) };
-    let model = manifest.model.license.parse::<Licence>().ok();
-    if let Some(licence) = model {
-        check_licence(Some(catalog), bundle, licence, user, field, accept_terms)?;
+/// The acceptance store for a server with `catalog`, else the zoo home
+/// `home`.
+pub(crate) fn store(catalog: Option<&Catalog>, home: Option<&Path>) -> Store {
+    match (catalog, home) {
+        (Some(c), _) => Store::Catalog(c.clone()),
+        (None, Some(h)) => Store::Home(h.to_path_buf()),
+        (None, None) => Store::Nothing,
     }
-    for (licence, head) in head_terms(bundle, &manifest)? {
-        if model != Some(licence) {
-            let part = format!("{bundle} (training data of head {head:?})");
-            check_licence(Some(catalog), &part, licence, user, field, accept_terms)?;
-        }
-    }
-    Ok(())
-}
-
-fn read_json_string(path: &Path, target: &str) -> Result<Option<String>, Failure> {
-    let bytes =
-        std::fs::read(path).map_err(|e| Failure::new(TURBO_E_BUNDLE_INVALID, 0, format!("{}: {e}", path.display())))?;
-    if bytes.len() > MAX_METADATA_BYTES {
-        return Err(Failure::new(
-            TURBO_E_BUNDLE_INVALID,
-            0,
-            format!("{}: metadata exceeds {MAX_METADATA_BYTES} bytes", path.display()),
-        ));
-    }
-    let mut reader = crate::edge::json::Reader::new(&bytes)
-        .map_err(|e| Failure::new(TURBO_E_BUNDLE_INVALID, 0, format!("{}: {}", path.display(), e.0)))?;
-    let mut found = None;
-    reader
-        .object(|r, key| {
-            if key == target {
-                found = Some(r.string()?);
-                Ok(())
-            } else {
-                r.skip(16)
-            }
-        })
-        .and_then(|()| reader.end())
-        .map_err(|e| Failure::new(TURBO_E_BUNDLE_INVALID, 0, format!("{}: {}", path.display(), e.0)))?;
-    Ok(found)
-}
-
-fn parse_package_licence(path: &Path, key: &str, raw: &str) -> Result<Licence, Failure> {
-    raw.parse::<Licence>()
-        .map_err(|e| Failure::new(TURBO_E_BUNDLE_INVALID, 0, format!("{} ({key}): {e}", path.display())))
-}
-
-/// Refuse loading the GLiREL package at `bundle` unless every declared
-/// licence in `glirel.json`, `encoder/deberta.json` and
-/// `encoder-bundle/manifest.json` is either permissive, accepted by `user`
-/// in `catalog`, or recorded under `user` when `accept_terms` is true at
-/// startup. Unlike standard bundles, an accept-first GLiREL package
-/// (`CC-BY-NC-SA-4.0`) refuses to load when no catalog is configured, and
-/// a refused-class licence is never recorded or served.
-pub(crate) fn check_glirel(
-    catalog: Option<&Catalog>,
-    bundle: &str,
-    user: &str,
-    field: u32,
-    accept_terms: bool,
-) -> Result<(), Failure> {
-    let root = Path::new(bundle);
-    let glirel_json = root.join("glirel.json");
-    let raw = read_json_string(&glirel_json, "license")?
-        .ok_or_else(|| Failure::new(TURBO_E_BUNDLE_INVALID, 0, "glirel.json: no license"))?;
-    let mut licences = vec![parse_package_licence(&glirel_json, "license", &raw)?];
-
-    let deberta_json = root.join(ENCODER_SUBDIR).join("deberta.json");
-    if deberta_json.is_file()
-        && let Some(enc_raw) = read_json_string(&deberta_json, "source_license")?
-    {
-        let enc_lic = parse_package_licence(&deberta_json, "source_license", &enc_raw)?;
-        if !licences.contains(&enc_lic) {
-            licences.push(enc_lic);
-        }
-    }
-
-    let core_manifest = root.join(CORE_BUNDLE_SUBDIR).join("manifest.json");
-    if core_manifest.is_file() {
-        let bytes = std::fs::read(&core_manifest)
-            .map_err(|e| Failure::new(TURBO_E_BUNDLE_INVALID, 0, format!("{}: {e}", core_manifest.display())))?;
-        let manifest = Manifest::parse(&bytes).map_err(|e| {
-            Failure::new(TURBO_E_BUNDLE_INVALID, 0, format!("{}: {}", core_manifest.display(), e.message))
-        })?;
-        let core_lic = parse_package_licence(&core_manifest, "model.license", &manifest.model.license)?;
-        if !licences.contains(&core_lic) {
-            licences.push(core_lic);
-        }
-    }
-
-    if let Some(refused) = licences.iter().find(|l| l.class() == LicenceClass::Refused) {
-        return check_licence(catalog, bundle, *refused, user, field, false);
-    }
-    for licence in licences {
-        check_licence(catalog, bundle, licence, user, field, accept_terms)?;
-    }
-    Ok(())
-}
-
-/// Checks `LoadBundle`'s licence gate across both GLiREL packages and
-/// standard manifest-backed bundles (never auto-accepting via `--accept-terms`).
-pub(crate) fn check_bundle_load(
-    catalog: Option<&Catalog>,
-    bundle: &str,
-    user: &str,
-    field: u32,
-) -> Result<(), Failure> {
-    if Path::new(bundle).join("glirel.json").is_file() {
-        return check_glirel(catalog, bundle, user, field, false);
-    }
-    if let Some(catalog) = catalog {
-        return check_load(catalog, bundle, user, field, false);
-    }
-    Ok(())
 }
