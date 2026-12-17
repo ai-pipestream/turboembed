@@ -520,7 +520,8 @@ fn a_head_binds_its_day_when_a_part_after_it_takes_no_date() {
         ] {
             let want = want.into_iter().map(|(s, op, a, b)| (s.to_owned(), op, a, b)).collect::<Vec<_>>();
             let (got, free) = rows(&analyzer, query);
-            let stranded = free.split_whitespace().any(|w| matches!(w, "no" | "less" | "more" | "than" | "least" | "most"));
+            let stranded =
+                free.split_whitespace().any(|w| matches!(w, "no" | "less" | "more" | "than" | "least" | "most"));
             if got != want || stranded {
                 failures.push(format!("{language} {query:?}:\n   got {got:?} free {free:?}\n  want {want:?}"));
             }
