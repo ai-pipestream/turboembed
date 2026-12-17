@@ -211,3 +211,21 @@ fn spanish_money_and_a_half_leaves_a_half_percent() {
         [("5 euros y medio".into(), 5.5, "EUR".into()), ("cien gramos".into(), 100.0, "g".into())]
     );
 }
+
+#[test]
+fn spanish_money_and_a_half_leaves_a_half_after_a_dash() {
+    for text in
+        ["5 euros y medio-litro", "5 euros y medio - kilo", "5 euros y medio\u{2014}hora", "5 euros y medio\n-kilo"]
+    {
+        let got = quantities(text);
+        assert_eq!(got.first(), Some(&("5 euros".into(), 5.0, "EUR".into())), "{text}: {got:?}");
+    }
+    // A dash past a paragraph break, or with no word after it, is not the
+    // half's.
+    for text in
+        ["5 euros y medio\n\n- kilo", "5 euros y medio -\n\nkilo", "5 euros y medio -- gracias", "5 euros y medio-"]
+    {
+        let got = quantities(text);
+        assert_eq!(got.first(), Some(&("5 euros y medio".into(), 5.5, "EUR".into())), "{text}: {got:?}");
+    }
+}

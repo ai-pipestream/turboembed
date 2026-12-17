@@ -164,3 +164,15 @@ fn dutch_money_and_a_half_leaves_a_half_percent() {
         assert!(!got.is_empty() && got.iter().all(|(span, ..)| !span.contains("half")), "{text}: {got:?}");
     }
 }
+
+#[test]
+fn dutch_money_and_a_half_leaves_a_half_after_a_dash() {
+    for text in ["5 euro en een half-uur", "5 euro en een half - liter", "5 euro en een half\u{2014}uur"] {
+        let got = quantities(text);
+        assert_eq!(got.first(), Some(&("5 euro".into(), 5.0, "EUR".into())), "{text}: {got:?}");
+    }
+    for text in ["5 euro en een half\n\n- uur", "5 euro en een half -- bedankt", "5 euro en een half-"] {
+        let got = quantities(text);
+        assert_eq!(got.first(), Some(&("5 euro en een half".into(), 5.5, "EUR".into())), "{text}: {got:?}");
+    }
+}

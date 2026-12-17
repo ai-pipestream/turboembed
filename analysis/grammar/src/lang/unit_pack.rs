@@ -3,6 +3,8 @@
 //! rule bodies that read nothing of a language but its word and time
 //! tables ([`UnitWords`]).
 
+use turbo_unicode::category::{GeneralCategory, general_category};
+
 use crate::dec::Dec;
 use crate::engine::{Ctx, Dim, Entry, Kind, Lexicon};
 use crate::unit::{
@@ -407,8 +409,10 @@ fn percent_at(ctx: &Ctx<'_>, a: usize, units: &Lexicon) -> bool {
 /// can stand on the next line, as it can where a query joins it to the
 /// money, but not past a paragraph break. A half before another unit of
 /// `units` or a percent word is that word's (`3 dollars and a half
-/// liter`, `5 euro en een half procent`), and a half before a scale or
-/// dozen word starts a count of its own (`5 euros y medio millón`). A
+/// liter`, `5 euro en een half procent`), a half before a scale or dozen
+/// word starts a count of its own (`5 euros y medio millón`), and a half
+/// with a dash and a word or number after it, in one paragraph, is joined
+/// to that word (`a half-hour`, `a half - hour`, `medio-litro`). A
 /// negative amount takes the half away from zero.
 pub(crate) fn money_and_half(v: &[Value], ctx: &Ctx<'_>, link: &str, units: &Lexicon) -> Option<Value> {
     let major = v[0].quantity()?;
@@ -453,7 +457,21 @@ pub(crate) fn money_and_half(v: &[Value], ctx: &Ctx<'_>, link: &str, units: &Lex
     // amount of its own.
     let percent_after = ctx.after().is_some_and(|a| percent_at(ctx, a, units));
     let count_after = after.is_some_and(|(w, _)| units.lookup(w).iter().any(|e| COUNT_OPENERS.contains(&e.dim)));
-    if !(digits || words) || !lead || mid_number || paragraph_break || unit_after || percent_after || count_after {
+    let dash_after = ctx.after().is_some_and(|a| {
+        ctx.punct(a).is_some_and(|c| general_category(c) == GeneralCategory::Pd)
+            && ctx.joins_previous(a)
+            && ctx.joins_previous(a + 1)
+            && ctx.lexeme(a + 1).kind != Kind::Punct
+    });
+    if !(digits || words)
+        || !lead
+        || mid_number
+        || paragraph_break
+        || unit_after
+        || percent_after
+        || count_after
+        || dash_after
+    {
         return None;
     }
     // Dec normalizes negative zero. The sign or negation word still applies to the half.
