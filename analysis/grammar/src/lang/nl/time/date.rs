@@ -7,18 +7,20 @@
 use turbo_analysis_layers::TimeGrain;
 
 use crate::engine::{Ctx, Grammar, Item, Kind, Rule, glued, glued_word, node, opt_word, word};
-use crate::lang::en::time::clock::{dig_len, dig_zero};
+use crate::lang::en::time::clock::dig_len;
 use crate::lang::en::time::date as en;
 use crate::lang::en::time::lexicon::rel;
-use crate::lang::en::time::{emit_date, r, term, term_value};
+use crate::lang::en::time::{date_of, emit_date, r, term, term_value};
 use crate::time::spec::{DateSpec, YearRef};
-use crate::value::Value;
+use crate::value::flag::DIGITS;
+use crate::value::{Ordinal, Value};
 
+use super::super::rules::{STE, suffix_fits};
 use super::super::{INT, ORD};
 use super::lexicon::{self, HOLIDAYS};
 use super::{
-    ABBR, DATE, DAYWORD, DIG, DOM, HOL, HOLIDAY, MD, MDAY, MONTH, MONTHD, PERIOD, QTR, RELW, SEASON, SEP, SHORT, UNIT,
-    WD, WEEKDAY, YEAR,
+    ABBR, DATE, DAYWORD, DIG, DOM, DT, DUR, HOL, HOLIDAY, MD, MDAY, MONTH, MONTHD, PERIOD, QTR, RELW, SEASON, SEP,
+    SHORT, UNIT, WD, WEEKDAY, YEAR,
 };
 
 /// `'18`, `'90`: two digits after an apostrophe.
@@ -26,9 +28,33 @@ fn b_year_apos(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     (dig_len(&v[0]) == 2).then(|| term_value(term(&v[0]).0, SHORT))?
 }
 
-/// `20 ste`: a day of the month and its ordinal ending apart.
+/// Whether a Dutch ordinal heads a period: `de 21e eeuw`, `de 21 ste eeuw`.
+fn heads_nl_period(c: &Ctx<'_>) -> bool {
+    en::heads_period(c, super::DUTCH_TIMES.lexicon(), UNIT, &["eeuw", "eeuwen", "helft"])
+}
+
+/// `20 ste`: a day of the month and its ordinal ending apart, unless it
+/// counts a period (`de 21 ste eeuw`).
 fn b_mday_spaced(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    en::b_mday_suffix(v, c)
+    (!heads_nl_period(c)).then(|| en::b_mday_suffix(v, c))?
+}
+
+/// `21 ste`: a number and its ordinal ending apart, as an ordinal: the
+/// ending must be the one Dutch gives the number, as in `ord_digits`,
+/// so that a period rule can count it (`de 21 ste eeuw`).
+fn b_ord_spaced(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
+    let value = term(&v[0]).0;
+    (value > 0 && suffix_fits(value, STE)).then_some(Value::Ordinal(Ordinal { value, flags: DIGITS }))
+}
+
+/// `20`: a day of the month in digits. The digits of a spaced ordinal
+/// that counts a period (`21` in `de 21 ste eeuw`) are no day either.
+fn b_mday_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let ending = c.after().filter(|&a| c.word(a) == "ste");
+    if ending.is_some_and(|a| heads_nl_period(&Ctx { end: a + 1, ..*c })) {
+        return None;
+    }
+    en::b_mday_digits(v, c)
 }
 
 /// A day and a month: `22 april`, `de 9e van mei`; a dot after the month
@@ -133,12 +159,35 @@ fn b_decade_spelled(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (y % 10 == 0 && (10..100).contains(&y)).then(|| emit_date(c, DateSpec::Decade { year: YearRef::Short(y as u8) }))?
 }
 
-/// `jaren 1990`, `de jaren '90`.
+/// `jaren 1990`, `de jaren '90`, `de jaren 00`: `en::b_decade` refuses a
+/// zero before four digits and reads the written `00` as `the 00s`.
 fn b_decade(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if dig_zero(v.last()?) {
-        return None;
-    }
     en::b_decade(&v[v.len() - 1..], c)
+}
+
+/// `het decennium 90`, `decennium van 1990`: the decade those digits
+/// name. Two digits other than `00` that a time unit follows count it
+/// instead: `een decennium van 10 jaar`.
+fn b_decennium_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let year = v.last()?;
+    let counts = dig_len(year) == 2 && term(year).0 != 0 && counts_unit(c);
+    (!counts).then(|| en::b_decade(&[*year], c))?
+}
+
+/// Whether a time unit (`jaar`, `jaren`, `dagen`) directly follows the span.
+fn counts_unit(c: &Ctx<'_>) -> bool {
+    c.after().is_some_and(|a| {
+        c.joins_previous(a) && super::DUTCH_TIMES.lexicon().lookup(c.word(a)).iter().any(|e| e.dim == UNIT)
+    })
+}
+
+/// `het decennium van de jaren 90`: the noun before a decade named
+/// another way; any other period after it is refused.
+fn b_decennium_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    match date_of(c, v.last()?)? {
+        d @ DateSpec::Decade { .. } => emit_date(c, d),
+        _ => None,
+    }
 }
 
 fn hol(c: &Ctx<'_>, i: i64) -> Option<Value> {
@@ -150,13 +199,75 @@ fn b_holiday(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     hol(c, term(&v[0]).0)
 }
 
+/// A day of the Easter cycle, `days` from Easter Sunday: `witte
+/// donderdag` is -3.
+fn easter(c: &Ctx<'_>, days: i8) -> Option<Value> {
+    emit_date(c, DateSpec::Holiday { holiday: crate::time::spec::Holiday::Easter { days }, year: YearRef::Any })
+}
+
+/// Holiday names that end on a weekday, as the word before it and the
+/// weekday.
+const HOLIDAY_WEEKDAYS: &[(&str, &str)] = &[("goede", "vrijdag"), ("witte", "donderdag"), ("stille", "zaterdag")];
+
+/// Whether the match starts on the weekday of a holiday's name, as in
+/// `witte donderdag om 9 uur` or `goede-vrijdag`: the weekday inside the
+/// name is no weekday of its own. The two words are one name across a
+/// space inside a paragraph or a dash glued on both sides, so `alles
+/// goede - vrijdag zien we elkaar` and a `Donderdag` that opens the next
+/// paragraph keep their day.
+pub(super) fn splits_holiday(ctx: &Ctx<'_>) -> bool {
+    let Some(before) = ctx.before() else { return false };
+    let lead = if ctx.punct(before).is_some_and(|c| crate::lang::en::holiday_name_dash(c) && ctx.is_punct(before, c)) {
+        if !ctx.lexeme(before).glued || !ctx.lexeme(ctx.start).glued {
+            return false;
+        }
+        before.checked_sub(1)
+    } else if ctx.joins_previous(ctx.start) {
+        Some(before)
+    } else {
+        None
+    };
+    let first = ctx.word(ctx.start);
+    lead.is_some_and(|b| HOLIDAY_WEEKDAYS.iter().any(|&(word, day)| day == first && ctx.word(b) == word))
+}
+
 /// `het eerste kwartaal van volgend jaar`.
 fn b_nth_quarter_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_nth_quarter_of(v, c)
 }
 
+/// Whether the word before `jaar tot op heden` picks another year:
+/// `vorig jaar tot op heden` names last year, never the reference year
+/// up to today.
+fn other_year_before(c: &Ctx<'_>) -> bool {
+    c.before().filter(|&p| c.joins_previous(p + 1)).is_some_and(|p| {
+        matches!(
+            c.word(p),
+            "volgende"
+                | "volgend"
+                | "eropvolgende"
+                | "komende"
+                | "komend"
+                | "aankomende"
+                | "aankomend"
+                | "aanstaande"
+                | "vorige"
+                | "vorig"
+                | "laatste"
+                | "voorgaande"
+                | "afgelopen"
+        )
+    })
+}
+
 const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item], build: crate::engine::Build) -> Rule {
     r(name, dim, 0, items, build)
+}
+
+/// `week 3`: that week of the year, unless the number opens a moved date
+/// (`de week 3 dagen vanaf vandaag`).
+fn b_week_number(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    en::week_number(v, c, &super::DUTCH_TIMES, DT, DUR)
 }
 
 pub(super) static RULES: &[Rule] = &[
@@ -168,10 +279,11 @@ pub(super) static RULES: &[Rule] = &[
     rr("year_apos", YEAR, &[word("'"), glued(DIG)], b_year_apos),
     rr("year_spelled", YEAR, &[node(INT)], en::b_year_spelled),
     // Days of the month.
-    rr("mday_digits", MDAY, &[node(DIG)], en::b_mday_digits),
-    rr("mday_ordinal", MDAY, &[node(ORD)], en::b_mday_ordinal),
+    rr("mday_digits", MDAY, &[node(DIG)], b_mday_digits),
+    rr("mday_ordinal", MDAY, &[node(ORD)], |v, c| (!heads_nl_period(c)).then(|| en::b_mday_ordinal(v, c))?),
     rr("mday_spelled", MDAY, &[node(INT)], en::b_mday_spelled),
     rr("mday_spaced", MDAY, &[node(DIG), word("ste")], b_mday_spaced),
+    rr("ord_spaced", ORD, &[node(DIG), word("ste")], b_ord_spaced),
     // A day and a month.
     rr("md_day_month", MD, &[node(MDAY), opt_word("van"), node(MONTH), opt_word(".")], b_day_month),
     rr("md_the_day_month", MD, &[word("de"), node(MDAY), opt_word("van"), node(MONTH), opt_word(".")], b_the_day_month),
@@ -288,6 +400,14 @@ pub(super) static RULES: &[Rule] = &[
     rr("period_the_unit", PERIOD, &[word("de"), node(UNIT)], en::b_period_the),
     rr("period_the_unit_het", PERIOD, &[word("het"), node(UNIT)], en::b_period_the),
     rr("period_weekend", PERIOD, &[node(UNIT)], en::b_weekend),
+    rr("period_weekend_of_hol", PERIOD, &[word("weekend"), word("van"), node(HOL)], en::b_holiday_weekend),
+    rr(
+        "period_the_weekend_of_hol",
+        PERIOD,
+        &[word("het"), word("weekend"), word("van"), node(HOL)],
+        en::b_holiday_weekend,
+    ),
+    rr("period_hol_weekend", PERIOD, &[node(HOL), word("weekend")], en::b_holiday_weekend),
     rr(
         "period_week_after_next",
         PERIOD,
@@ -298,7 +418,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("period_same_het", PERIOD, &[word("hetzelfde"), node(UNIT)], en::b_undefined),
     rr("period_that", PERIOD, &[word("dat"), node(UNIT)], en::b_undefined),
     rr("period_that_die", PERIOD, &[word("die"), node(UNIT)], en::b_undefined),
-    rr("period_week_n", PERIOD, &[word("week"), node(DIG)], en::b_week_n),
+    rr("period_week_n", PERIOD, &[word("week"), node(DIG)], b_week_number),
     rr("period_week_n_of", PERIOD, &[word("week"), node(DIG), word("van"), node(PERIOD)], en::b_week_n),
     rr("period_decade", PERIOD, &[word("jaren"), node(DIG)], b_decade),
     rr("period_decade_de", PERIOD, &[word("de"), word("jaren"), node(DIG)], b_decade),
@@ -306,6 +426,15 @@ pub(super) static RULES: &[Rule] = &[
     rr("period_decade_apos_de", PERIOD, &[word("de"), word("jaren"), word("'"), glued(DIG)], b_decade),
     rr("period_decade_spelled", PERIOD, &[word("jaren"), node(INT)], b_decade_spelled),
     rr("period_decade_spelled_de", PERIOD, &[word("de"), word("jaren"), node(INT)], b_decade_spelled),
+    rr("period_decennium", PERIOD, &[word("decennium"), opt_word("van"), node(DIG)], b_decennium_digits),
+    rr(
+        "period_decennium_het",
+        PERIOD,
+        &[word("het"), word("decennium"), opt_word("van"), node(DIG)],
+        b_decennium_digits,
+    ),
+    rr("period_decennium_of", PERIOD, &[word("decennium"), word("van"), node(PERIOD)], b_decennium_of),
+    rr("period_decennium_of_het", PERIOD, &[word("het"), word("decennium"), word("van"), node(PERIOD)], b_decennium_of),
     rr("period_nth_week", PERIOD, &[node(ORD), word("week"), word("van"), node(PERIOD)], en::b_nth_week),
     rr("period_nth_week_de", PERIOD, &[word("de"), node(ORD), word("week"), word("van"), node(PERIOD)], en::b_nth_week),
     rr("period_nth_week_month", PERIOD, &[node(ORD), word("week"), word("van"), node(MONTHD)], en::b_nth_week),
@@ -378,7 +507,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("period_rel_season", PERIOD, &[node(RELW), node(SEASON)], en::b_rel_season),
     rr("period_season_year", PERIOD, &[node(SEASON), opt_word("van"), node(YEAR)], en::b_season_year),
     rr("period_year_to_date", PERIOD, &[word("jaar"), word("tot"), word("op"), word("heden")], |_, c| {
-        emit_date(c, DateSpec::YearToDate)
+        (!other_year_before(c)).then(|| emit_date(c, DateSpec::YearToDate))?
     }),
     rr("period_workweek", PERIOD, &[node(RELW), word("werkweek")], en::b_workweek),
     rr("period_rest_of_week", PERIOD, &[word("rest"), word("van"), word("de"), word("week")], |_, c| {
@@ -391,6 +520,8 @@ pub(super) static RULES: &[Rule] = &[
     rr("hol_black_friday", HOL, &[word("black"), word("friday")], |_, c| hol(c, lexicon::BLACK_FRIDAY)),
     rr("hol_jubilee", HOL, &[word("jubilee"), word("day")], |_, c| hol(c, lexicon::JUNETEENTH)),
     rr("hol_good_friday", HOL, &[word("goede"), word("vrijdag")], |_, c| hol(c, lexicon::GOOD_FRIDAY)),
+    rr("hol_maundy_thursday", HOL, &[word("witte"), word("donderdag")], |_, c| easter(c, -3)),
+    rr("hol_holy_saturday", HOL, &[word("stille"), word("zaterdag")], |_, c| easter(c, -1)),
     rr("hol_christmas_1", HOL, &[word("eerste"), word("kerstdag")], |_, c| hol(c, lexicon::CHRISTMAS)),
     rr("hol_christmas_2", HOL, &[word("tweede"), word("kerstdag")], |_, c| hol(c, lexicon::BOXING_DAY)),
     rr("hol_easter_1", HOL, &[word("eerste"), word("paasdag")], |_, c| hol(c, lexicon::EASTER)),

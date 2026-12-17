@@ -22,7 +22,7 @@ mod sources;
 mod through;
 
 pub use data::{ByClass, DataDir};
-pub(crate) use gate::check_load;
+pub(crate) use gate::{Store, Yes, check_load, store};
 pub use read::READ_CHUNK_BYTES;
 pub use sources::{DriveSignIn, ENV_DRIVE_CLIENT_ID, ENV_DRIVE_CLIENT_SECRET, ENV_DRIVE_REDIRECT, SIGN_IN_SECONDS};
 
@@ -135,7 +135,7 @@ impl Catalog {
 fn store_first(store: &str, origin: turbo_zoo::Sources) -> Result<turbo_zoo::Sources, String> {
     let list = turbo_zoo::Sources::new();
     let list = if let Some(dir) = store.strip_prefix("file://") {
-        if !dir.starts_with('/') {
+        if !dir.starts_with('/') && !std::path::Path::new(dir).is_absolute() {
             return Err(format!("{store}: a file:// store names an absolute directory"));
         }
         list.then_keep(store, turbo_zoo::Blobs::new(dir))

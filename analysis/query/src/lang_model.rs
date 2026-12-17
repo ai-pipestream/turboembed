@@ -123,25 +123,27 @@ pub(crate) fn is_temporal_cursor_token(tok: &str) -> bool {
 #[rustfmt::skip]
 pub(crate) fn is_en_time_trigger(tok: &str) -> bool {
     !tok.bytes().any(|b| b.is_ascii_digit()) && (2..=13).contains(&tok.len()) && with_lowercase(tok, |l| {
-        matches!(
-            l,
+        matches!(l,
             "afternoon" | "afternoons" | "am" | "annual" | "annually" | "apr" | "april" | "aug" | "august" | "autumn" | "biannual"
-                | "bimonthly" | "biweekly" | "breakfast" | "christmas" | "coming" | "current" | "daily" | "dawn" | "day" | "days" | "daytime"
-                | "dec" | "decade" | "decades" | "december" | "dinner" | "dinnertime" | "dusk" | "easter" | "eight" | "eighteen" | "eighties"
-                | "eighty" | "eleven" | "eve" | "evening" | "evenings" | "every" | "everyday" | "fall" | "feb" | "february" | "fifteen"
-                | "fifties" | "fifty" | "five" | "following" | "forties" | "fortnight" | "fortnightly" | "fortnights" | "forty" | "four"
-                | "fourteen" | "fri" | "friday" | "fridays" | "half" | "halloween" | "hour" | "hourly" | "hours" | "hr" | "hrs" | "hundred"
-                | "jan" | "january" | "jul" | "july" | "jun" | "june" | "juneteenth" | "last" | "lunch" | "lunchtime" | "mar" | "march" | "may"
-                | "mid" | "midnight" | "min" | "mins" | "minute" | "minutes" | "mon" | "monday" | "mondays" | "month" | "monthly" | "months"
-                | "morning" | "mornings" | "next" | "night" | "nightly" | "nights" | "nighttime" | "nine" | "nineteen" | "nineties" | "ninety"
-                | "noon" | "nov" | "november" | "now" | "oct" | "october" | "one" | "otd" | "past" | "pm" | "previous" | "prior" | "quarter"
-                | "quarterly" | "quarters" | "sat" | "saturday" | "saturdays" | "sec" | "second" | "seconds" | "secs" | "semiannual"
-                | "semiannually" | "sep" | "sept" | "september" | "seven" | "seventeen" | "seventies" | "seventy" | "six" | "sixteen"
-                | "sixties" | "sixty" | "spring" | "summer" | "sun" | "sunday" | "sundays" | "ten" | "thanksgiving" | "thirteen" | "thirties"
-                | "thirty" | "this" | "three" | "thu" | "thur" | "thurs" | "thursday" | "thursdays" | "tmr" | "tmrw" | "today" | "tomorrow"
-                | "tonight" | "tonite" | "tue" | "tues" | "tuesday" | "tuesdays" | "twelve" | "twenties" | "twenty" | "two" | "upcoming"
-                | "wed" | "wednesday" | "wednesdays" | "week" | "weekday" | "weekdays" | "weekend" | "weekends" | "weekly" | "weeks"
-                | "winter" | "wk" | "wks" | "xmas" | "year" | "yearly" | "years" | "yesterday" | "yr" | "yrs"
+                | "bimonthly" | "biweekly" | "breakfast" | "centuries" | "century" | "christmas" | "coming" | "current" | "daily" | "dawn"
+                | "day" | "days" | "daytime" | "dec" | "decade" | "decades" | "december" | "dinner" | "dinnertime" | "dusk" | "easter"
+                | "eight" | "eighteen" | "eighteenth" | "eighth" | "eighties" | "eighty" | "eleven" | "eleventh" | "eve" | "evening"
+                | "evenings" | "every" | "everyday" | "fall" | "feb" | "february" | "fifteen" | "fifteenth" | "fifth" | "fifties" | "fifty"
+                | "first" | "five" | "following" | "forties" | "fortnight" | "fortnightly" | "fortnights" | "forty" | "four" | "fourteen"
+                | "fourteenth" | "fourth" | "fri" | "friday" | "fridays" | "half" | "halloween" | "hour" | "hourly" | "hours" | "hr" | "hrs"
+                | "hundred" | "jan" | "january" | "jul" | "july" | "jun" | "june" | "juneteenth" | "last" | "lunch" | "lunchtime" | "mar"
+                | "march" | "may" | "mid" | "midnight" | "min" | "mins" | "minute" | "minutes" | "mon" | "monday" | "mondays" | "month"
+                | "monthly" | "months" | "morning" | "mornings" | "next" | "night" | "nightly" | "nights" | "nighttime" | "nine" | "nineteen"
+                | "nineteenth" | "nineties" | "ninety" | "ninth" | "noon" | "nov" | "november" | "now" | "oct" | "october" | "one" | "otd"
+                | "past" | "pm" | "previous" | "prior" | "quarter" | "quarterly" | "quarters" | "sat" | "saturday" | "saturdays" | "sec"
+                | "second" | "seconds" | "secs" | "semiannual" | "semiannually" | "sep" | "sept" | "september" | "seven" | "seventeen"
+                | "seventeenth" | "seventh" | "seventies" | "seventy" | "six" | "sixteen" | "sixteenth" | "sixth" | "sixties" | "sixty"
+                | "spring" | "summer" | "sun" | "sunday" | "sundays" | "ten" | "tenth" | "thanksgiving" | "third" | "thirteen" | "thirteenth"
+                | "thirties" | "thirtieth" | "thirty" | "this" | "three" | "thu" | "thur" | "thurs" | "thursday" | "thursdays" | "tmr" | "tmrw"
+                | "today" | "tomorrow" | "tonight" | "tonite" | "tue" | "tues" | "tuesday" | "tuesdays" | "twelfth" | "twelve" | "twenties"
+                | "twentieth" | "twenty" | "two" | "upcoming" | "wed" | "wednesday" | "wednesdays" | "week" | "weekday" | "weekdays"
+                | "weekend" | "weekends" | "weekly" | "weeks" | "winter" | "wk" | "wks" | "xmas" | "year" | "yearly" | "years" | "yesterday"
+                | "yr" | "yrs"
         )
     })
 }
@@ -165,10 +167,10 @@ pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
             l,
             "actual" | "ahora" | "anoche" | "anos" | "anteayer" | "anterior" | "anteriores" | "antes" | "antier"
                 | "anual" | "anuales" | "anualmente" | "ayer" | "año" | "años" | "bimensual" | "bimensuales" | "bimensualmente" | "calendario"
-                | "cada" | "decada" | "decadas" | "decenio" | "decenios" | "desde" | "despues" | "después" | "dia" | "diariamente" | "dias"
-                | "dom" | "domingo" | "domingos" | "día" | "días" | "escolar" | "esta" | "estas"
-                | "este" | "estos"
-                | "finde" | "findes" | "fiscal" | "habil" | "hábil" | "ha\u{0301}bil" | "hasta" | "hora" | "horas" | "hoy" | "hra" | "hras" | "invierno"
+                | "cada" | "decada" | "decadas" | "década" | "décadas" | "de\u{0301}cada" | "de\u{0301}cadas" | "decenio" | "decenios"
+                | "desde" | "despues" | "después" | "dia" | "diariamente" | "dias" | "dom" | "domingo" | "domingos" | "día" | "días" | "escolar"
+                | "esta" | "estas" | "este" | "estos"
+                | "finde" | "findes" | "fiscal" | "habil" | "hábil" | "ha\u{0301}bil" | "halloween" | "hasta" | "hora" | "horas" | "hoy" | "hra" | "hras" | "invierno"
                 | "jue" | "jueves" | "lun" | "lunes" | "madrugada" | "madrugadas" | "martes"
                 | "mañana" | "mañanas" | "medianoche" | "mediodia" | "mediodía" | "mensual" | "mensuales" | "mensualmente" | "mes" | "meses" | "mie" | "mier"
                 | "miercoles" | "minuto" | "minutos" | "miércoles" | "navidad" | "noche" | "nochebuena" | "noches"
@@ -176,7 +178,7 @@ pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
                 | "primavera" | "proxima" | "proximas" | "proximo" | "proximos" | "próxima" | "próximas" | "próximo" | "próximos"
                 | "quincena" | "quincenal" | "quincenales" | "quincenalmente" | "quincenas" | "sab" | "sabado" | "sabados" | "seg"
                 | "segundo" | "segundos" | "segs" | "semana" | "semanal" | "semanales" | "semanalmente" | "semanas" | "semestral"
-                | "semestrales" | "semestralmente" | "semestre" | "semestres"
+                | "semestrales" | "semestralmente" | "semestre" | "semestres" | "siglo" | "siglos"
                 | "siguiente" | "siguientes" | "sábado" | "sábados" | "tarde" | "tardes" | "trimestral" | "trimestrales" | "trimestralmente"
                 | "trimestre" | "trimestres" | "ultima" | "ultimas" | "ultimo" | "ultimos" | "verano" | "vie" | "viernes" | "última"
                 | "últimas" | "último" | "últimos"
@@ -319,51 +321,19 @@ pub(crate) fn is_es_determiner(lower: &str) -> bool {
     )
 }
 
-/// Whether `qualifier` is the business-day adjective of `day`.
-///
-/// Singular stays with singular (`día hábil`, `día laborable`, `día
-/// laboral`) and plural with plural. A written count may be glued to the
-/// day (`2días hábiles`). Combining accents are the same words as the
-/// precomposed and plain spellings.
-pub(crate) fn is_es_business_day_qualifier(day: &str, qualifier: &str) -> bool {
-    match (es_day_token(day), es_business_qualifier(qualifier)) {
-        (Some(day_plural), Some(qualifier_plural)) => day_plural == qualifier_plural,
-        _ => false,
-    }
-}
-
-/// `Some(plural)` when `token` is `día` or `días`, or that word with a
-/// leading digit run glued on (`2días`).
-fn es_day_token(token: &str) -> Option<bool> {
-    let rest = token.trim_start_matches(|c: char| c.is_ascii_digit());
-    if rest.is_empty() {
-        return None;
-    }
-    with_lowercase(rest, |rest| match rest {
-        "dia" | "día" | "di\u{0301}a" => Some(false),
-        "dias" | "días" | "di\u{0301}as" => Some(true),
-        _ => None,
-    })
-}
-
-/// `Some(plural)` when `token` is a Spanish business-day adjective.
-fn es_business_qualifier(token: &str) -> Option<bool> {
-    with_lowercase(token, |token| match token {
-        "habil" | "hábil" | "ha\u{0301}bil" | "laborable" | "laboral" => Some(false),
-        "habiles" | "hábiles" | "ha\u{0301}biles" | "laborables" | "laborales" => Some(true),
-        _ => None,
-    })
-}
+mod business_day;
+pub(crate) use business_day::is_es_business_day_qualifier;
 
 /// Whether a token may sit in a time window around a trigger. `no` and
 /// `not` never do: the grammar reads `no later than 3pm` as `before`, so
 /// it gets `later than 3pm` and the filter flips the negated bound itself.
 #[rustfmt::skip]
 pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
+    let Some(tok) = text.get(s..e) else { return false };
+    if turbo_grammar::lang::half_starts_count(tok, &text[e..]) { return false; }
     if trig {
         return true;
     }
-    let Some(tok) = text.get(s..e) else { return false };
     let has_digit = tok.bytes().any(|b| b.is_ascii_digit());
     let is_currency_num = has_digit && text.as_bytes().get(s.wrapping_sub(1)) == Some(&b'$');
     if (has_digit && !is_currency_num)
@@ -376,12 +346,8 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
     {
         return true;
     }
-    // A token joined by an invisible separator enters the window only
-    // when its words are a comparator cue, or a negated head over one
-    // completed by the word just before or after it, by the same test
-    // that keeps such a token whole for the grammar: a joined
-    // comparator head reaches the grammar whole, and joined words
-    // that are no cue do not pull their neighbours into the window.
+    // Keep words joined by an invisible separator in the window only
+    // when they form a comparison, alone or with a neighbouring word.
     if tok.contains(crate::one_pass_filters::CUE_SEPARATORS) && crate::one_pass_filters::cue_parts(tok).len() > 1 {
         let before = text.get(..s).unwrap_or_default().split_whitespace().next_back();
         let after = text
@@ -399,7 +365,7 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "business" | "by" | "circa" | "comenzando" | "como" | "con" | "cuarto" | "de" | "del" | "dentro"
                 | "desde" | "during" | "each" | "earlier" | "early" | "el" | "empezando" | "en" | "end" | "entre" | "esta"
                 | "este" | "for" | "from" | "greater" | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las"
-                | "late" | "later" | "less" | "los" | "media" | "menos" | "mid" | "middle" | "more"
+                | "late" | "later" | "less" | "los" | "media" | "medio" | "menos" | "mid" | "middle" | "more"
                 | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "prior" | "pronto" | "que" | "since"
                 | "start" | "starting" | "tan" | "temprano" | "than" | "the" | "through" | "thru" | "till" | "to" | "un" | "una"
                 | "unas" | "unos"
@@ -412,7 +378,17 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 // The part of a period: `eod tomorrow`, `al final de mañana`, `a principios de julio`.
                 | "comienzos" | "eod" | "fin" | "final" | "finales" | "fines" | "inicio" | "inicios" | "mediados" | "principios"
                 | "until" | "viene" | "within" | "working" | "y"
+                | "primer" | "primera" | "primero" | "tercer" | "tercera" | "tercero"
         ) || crate::move_head::is_mas(lower) || is_grammar_trigger(lower)
+            // `date` only as the end of `to date`: `current date format`
+            // and `due date` stay search words.
+            || (lower == "date"
+                && text
+                    .get(..s)
+                    .unwrap_or_default()
+                    .split_whitespace()
+                    .next_back()
+                    .is_some_and(|w| w.eq_ignore_ascii_case("to")))
             || glued_bound_suffix(lower)
             || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))
             || (is_es_number_word(lower) && !spelled_clock_hour(text, s, e))
@@ -489,11 +465,12 @@ fn de_semana_follows(text: &str, e: usize) -> bool {
 /// Whether the span `lo..hi` takes the `semana` of `fin de semana` or
 /// `fines de semana`. Unless the row reads a weekend, it is next week
 /// (`semana que viene`) or the end of this week, and the query named
-/// neither.
-pub(crate) fn splits_weekend(text: &str, starts: &[u32], ends: &[u32], lo: u32, hi: u32) -> bool {
+/// neither. A date range that holds the whole phrase ends on the weekend.
+pub(crate) fn splits_weekend(text: &str, starts: &[u32], ends: &[u32], lo: u32, hi: u32, date_range: bool) -> bool {
     let tok = |k: usize| &text[starts[k] as usize..ends[k] as usize];
     (starts.partition_point(|&s| s < lo)..ends.partition_point(|&e| e <= hi)).any(|k| {
         k >= 2
+            && !(date_range && starts[k - 2] >= lo)
             && tok(k).eq_ignore_ascii_case("semana")
             && tok(k - 1).eq_ignore_ascii_case("de")
             && (tok(k - 2).eq_ignore_ascii_case("fin") || tok(k - 2).eq_ignore_ascii_case("fines"))

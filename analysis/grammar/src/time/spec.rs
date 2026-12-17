@@ -236,6 +236,19 @@ pub enum DateSpec {
         holiday: Holiday,
         year: YearRef,
     },
+    /// `days` days from a holiday: `semana santa` is the eight days from
+    /// Palm Sunday to Easter Sunday.
+    HolidayDays {
+        holiday: Holiday,
+        days: u8,
+        year: YearRef,
+    },
+    /// The weekend adjacent to the holiday's date that [`Self::HolidayNear`]
+    /// names: `next Labor Day weekend`, `the weekend of last Easter`.
+    HolidayWeekendNear {
+        holiday: Holiday,
+        future: bool,
+    },
     /// The first or last `count` units (`Day`, `Week` or `Month`) of a year:
     /// `the first 2 weeks of 2021`, `the last four months of 2021`.
     YearSlice {
@@ -291,8 +304,9 @@ impl DateSpec {
             | DateSpec::MonthWeek { .. }
             | DateSpec::WeekOf { .. }
             | DateSpec::WorkWeek { .. }
-            | DateSpec::RestOfWeek => TimeGrain::Week,
-            DateSpec::HolidayWeekend { .. } => TimeGrain::Weekend,
+            | DateSpec::RestOfWeek
+            | DateSpec::HolidayDays { .. } => TimeGrain::Week,
+            DateSpec::HolidayWeekend { .. } | DateSpec::HolidayWeekendNear { .. } => TimeGrain::Weekend,
             DateSpec::Quarter { .. } => TimeGrain::Quarter,
             DateSpec::Half { .. } => TimeGrain::Half,
             DateSpec::Season { .. } => TimeGrain::Season,
@@ -306,6 +320,13 @@ impl DateSpec {
     /// Whether the spec names a single day.
     pub fn is_day(self) -> bool {
         self.grain() == Some(TimeGrain::Day) && !matches!(self, DateSpec::YearSlice { .. })
+    }
+
+    /// Whether a length starts on this year period through its first
+    /// day: the year to date, a relative year or a numbered one.
+    pub fn is_year_period(self) -> bool {
+        matches!(self, DateSpec::YearToDate | DateSpec::Rel { grain: TimeGrain::Year, .. })
+            || matches!(self, DateSpec::Cal { month: 0, day: 0, weekday: 0, .. })
     }
 }
 

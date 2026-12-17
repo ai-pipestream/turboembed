@@ -117,7 +117,7 @@ fn a_day_range_before_a_partir_still_splits_from_the_cue() {
         let analyzer = analyzer(language);
         let got = filters(&analyzer, "del lunes al viernes a partir de las 3");
         let surfaces: Vec<&str> = got.iter().map(|f| f.0.as_str()).collect();
-        assert_eq!(surfaces, ["lunes al viernes", "a partir de las 3"], "{language}");
+        assert_eq!(surfaces, ["del lunes al viernes", "a partir de las 3"], "{language}");
         assert_eq!((got[0].2, got[0].3), (Some(day("2026-07-13")), Some(day("2026-07-18"))), "{language}");
         assert_eq!(got[1].1, QueryComparisonOp::Gte, "{language}");
     }
