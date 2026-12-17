@@ -96,11 +96,49 @@ starts and end where a word ends. The text is limited to GLiREL's
 `max_len` (512 words) and to the encoder's `max_sequence` (512 subwords),
 and fails with the limit named.
 
-## On a device (library only)
+## On a device and in the server
 
-This section is the Rust library API. `turbo-kserve` does not load GLiREL
-packages, on any device; GLiREL runs in process through the library.
+`turbo-kserve` serves GLiREL packages (`glirel.json`) from a single `--model`
+`bundle=` path or `LoadBundle` across CPU, CUDA, Level Zero, Metal and Hailo
+when `encoder-bundle/` and `encoder-seal.json` are present. Legacy packages
+without `encoder-bundle/` run on the CPU encoder at F32 (`device=cpu` or
+`device=select`) and refuse any explicit non-CPU device with
+`TURBO_E_UNSUPPORTED_OPTION`. See
+[Device and precision in the server](gliner.md#device-and-precision-in-the-server).
 
+In `AnalyzeDocumentProgressive`, `turbo:zero-shot-relations` scores the
+document's default `Entities` layer using whichever `TASK_RELATION` package
+`relation_model` names: either a served GLiNER2 package or a served GLiREL
+package. Sharing one step and one request schema keeps downstream graph
+consumers invariant: both scorers take pre-identified entity mentions and
+caller relation labels, and both write `Relations`,
+`Edges<Entities, Entities>` and `Evidence<Relations>` with the package's
+`ModelRef` and `Execution` provenance.
+
+A sealed GLiREL package pools `sessions` sibling encoder sessions via
+`GlirelRelations::with_sessions(sessions)` and bounds prompts by `max_seq`
+(`Capabilities` `context_limit` and `schema.max_prompt_subwords`,
+`ModelMetadata` `session_info.max_seq`, against `model_info.max_seq`) and by
+GLiREL's word ceiling (`schema.max_words`, 512). Because each relation pass
+encodes one prompt row, `max_batch` takes `0` or `1` and refuses values over
+`1` with `TURBO_E_UNSUPPORTED_OPTION`. `Capabilities` and `ModelMetadata`
+report read-back placement: `encoder` on the chosen device, and
+`recurrent` (word BiLSTM) and `heads` where the model reports them
+(`recurrent_device()`, `heads_device()`), as described below.
+
+Non-commercial and accept-first GLiREL checkpoints such as
+`jackboyla/glirel-large-v0` (`CC-BY-NC-SA-4.0`, `CLASS_LOCAL_ONLY`) are gated
+before weights load: `turbo-kserve` inspects `glirel.json`, `deberta.json`
+under `encoder/`, and `manifest.json` under `encoder-bundle/`, and refuses any
+accept-first licence with `TURBO_E_INVALID_STATE` (`FAILED_PRECONDITION`)
+unless the server is started with `--catalog-dir` and the load names a user
+who accepted that licence (`LoadBundleRequest.user` on `LoadBundle`, or
+for startup `--model` and `--config` entries the start user:
+`--catalog-user USER` / `TURBO_KSERVE_CATALOG_USER`, else `$USER`).
+Permissive GLiREL packages (`Apache-2.0`, `MIT`) load without a catalog or
+user.
+
+In the Rust library API,
 `GlirelRelations::open_package_on(package, options)` (and `open_package`
 for `EncoderOptions::default()`) opens the embedded `encoder-bundle/` on
 the device `EncoderOptions` names (cpu, cuda, levelzero, metal), checking

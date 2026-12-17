@@ -269,6 +269,24 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- `LoadBundleRequest.accept_licences` (field 15): the licences the
+  person loading a bundle has read and accepts for that load; a refused
+  load names each licence still to accept in `turbo-licence` metadata,
+  and the page's Load form asks the person to accept each before it
+  loads again (#4527, #4529, docs/kserve.md, Licences at load).
+- The manual: lessons as Markdown under `manual/`, listed in
+  `manual/SUMMARY.md`, and the `turbo-manual` crate that renders them
+  to HTML and checks them. A lesson carries a header, live blocks
+  (`turbo run NAME`, `turbo figure NAME`, registered in
+  `manual/blocks.md`) and code excerpts held to the source they quote.
+  `turbo-manual check` reports each problem with its file and line, and
+  `turbo-manual export OUT --base PREFIX` writes the lessons as static
+  pages (docs/manual.md) (#4456).
+- `turbo-kserve` serves GLiREL relation packages (`glirel.json`) on CPU
+  and GPU devices for `turbo:zero-shot-relations`, beside GLiNER2, warms
+  them on a config reload (`glirel_warm`), and adds `--catalog-user USER`
+  (`TURBO_KSERVE_CATALOG_USER`) naming the start user whose catalog
+  acceptances govern startup loads (#3861).
 - `turbo-kserve` reloads its `--config` file on SIGHUP and on the new
   admin `AnalysisService.ReloadConfig` call: a model the file adds,
   changes or re-points (a bundle link aimed at a new directory) is loaded
@@ -868,9 +886,144 @@ In what a release holds:
   search projection, and `Serve::sink_search_projection` is now a
   `SinkSearch` (docs/grpc-analysis.md, docs/quality-consumers.md)
   (#3690).
+- `ProjectChunks` answers with the fill-and-cut plan at a chosen budget
+  and with how close each of the optimizer's cuts was.
+  `BudgetSpec.fill_and_cut` asks for the plan that fills each chunk
+  until the next sentence would pass `max_tokens`; the entry carries it
+  as `StrategyComparisonEntryProto.fill_and_cut` (`ChunkPlanProto`: cut
+  starts, tokens and cost per chunk, total cost), priced as the
+  optimizer prices its own and under the same hard limits, so its total
+  is never under the entry's. `StrategyComparisonEntryProto.decisions`
+  carries one `CutDecisionProto` per chunk the optimizer cut: the best
+  cost, the cost of the best plan that ends the chunk elsewhere, and the
+  margin between them. `Chunker::fill_and_cut` is the library call. The
+  comment on `SearchChunkRow.cut_margin` now says it holds the chunk's
+  cost, not a margin (docs/grpc-inspect.md) (#4492).
+- The zoo index lists two English bundles on `answerdotai/ModernBERT-base`
+  trained on UD English EWT r2.18, share-alike and fetched from this
+  repository's releases only after the user accepts CC BY-SA 4.0:
+  `turbo-en-ewt-deps-modernbert-base-lora16-1`, a dependency parser over
+  the encoder tuned with LoRA rank 16 (test LAS 0.9134, #4457), and
+  `turbo-en-ewt-syntax-modernbert-base-1`, UPOS, XPOS, features, lemma
+  and dependency heads over the frozen encoder (#4461).
+- `Capabilities` lists what the machine holds:
+  `CapabilitiesResponse.devices` (field 8, `DetectedDevice`) is every
+  device the runtime found, loaded on or not, with its backend, ordinal,
+  kind, name, benchmark label, vendor and memory, and
+  `CapabilitiesResponse.backends` (field 9, `BackendStatus`) says for
+  each backend whether it is linked into this binary, how many devices
+  it lists, and what its probes failed with, whether or not it lists a
+  device. The first `Capabilities` call now creates the runtime when
+  no load has, so a server with no model answers the list. Both builds
+  (docs/grpc-analysis.md, Devices found) (#4473).
+- The server serves the workbench page itself:
+  `--workbench-listen ADDR:PORT` (`TURBO_KSERVE_WORKBENCH_LISTEN`)
+  opens a second port with the page and the Connect bridge of
+  `turbo-kserve-demo`, run in the server process and calling the
+  server's own gRPC listener as any client does. With it come
+  `--workbench-allow`, `--workbench-token-file`, `--workbench-user` and
+  `--workbench-server-tls-ca`, `-cert`, `-key` and `-name`, each with a
+  `TURBO_KSERVE_WORKBENCH_*` variable, and `TURBO_KSERVE_WORKBENCH_TOKEN`.
+  Off unless the flag is given. It is the server's cargo feature
+  `workbench`, on in the default build, which grows the stripped Linux
+  x86-64 binary from 45.0 MB to 47.8 MB; a build without the feature and
+  the light build refuse the flags and variables by name. The page and
+  bridge moved from the `turbo-kserve-demo` crate to the new library
+  crate `turbo-web`; `turbo-kserve-demo` is unchanged for its users
+  (docs/demo.md, In the server) (#4470).
+- `AnalyzeDocumentProgressive` step `turbo-tagger:xpos` (requirement
+  `head.xpos`) runs a bundle's second tag head, the one on layer
+  `turboembed:xpos` that holds a language's own tag set (the Penn tags
+  of the English syntax bundle), and writes its tags as the `xpos`
+  instance of `turbo:pos`, each `PosTagAnnotation.tagset` naming the
+  head. The default instance stays the universal head's.
+  `BundleCapabilities.head_steps` lists the step, last, for a bundle
+  with such a head, and `turbo-tagger:heads` and `annotate-v1` run it.
+  `FormatDocument` `conllu` writes the instance to column 5, which it
+  left `_` before. No message or field changes (docs/grpc-analysis.md,
+  Language-specific tags) (#4503).
+- The Learn area: the workbench listener (`turbo-kserve
+  --workbench-listen` and `turbo-kserve-demo`) serves the manual's
+  lessons as pages under `/learn/`, rendered on the server and read
+  with no script, and the workbench page links them. The lessons are
+  the ones the binary was built with; `--workbench-manual-dir DIR`
+  (`TURBO_KSERVE_WORKBENCH_MANUAL_DIR`) on the server and
+  `--manual-dir DIR` (`TURBO_DEMO_MANUAL_DIR`) on the demo serve a
+  folder instead, read again on each request, for writing lessons; a
+  symbolic link under the folder is refused. The kserve-lite build
+  refuses the server's flag and variable by name (docs/demo.md, The
+  Learn area) (#4494).
+- A lesson's live blocks run in the workbench. A `turbo run` block
+  holds the lesson's texts in a box the reader may change, with Run,
+  Stop, the browser's round trip time, the drawn answer with the device
+  that answered, and "Show the call": the method and every field of
+  the request, read from the generated descriptors. The page lists the
+  devices the server found (CPU, CUDA, Intel Level Zero, Apple Metal,
+  Hailo, Intel NPU), holds the lesson's `needs` against `Capabilities`
+  and keeps a button off with what is missing and what provides it. A
+  profile or a step is held against the models that are loaded, not
+  against the server's list of profiles, and a page opened while the
+  server loads its models waits and turns its buttons on by itself.
+  The page reads the same with scripts off, and every call is binary
+  protobuf through the bridge. Every page under `/learn/` is sent with
+  a content security policy that runs the listener's own script and no
+  other. The browser run checks the first lesson on potion-base-8M
+  where `TURBO_E2E_LESSON_BUNDLES` names the bundle, as the `proto` job
+  does (docs/manual.md, What a live block does in the workbench)
+  (#4505).
+- Every Run button of the manual is also a Rust program.
+  `manual/examples/NAME.rs` is a run block's call written with the
+  generated stubs, and the new crate `examples/manual`
+  (`turbo-manual-examples`) builds and tests each one. A lesson page
+  shows the program under its block with the command that runs it,
+  such as `cargo run -p turbo-manual-examples --example embed --
+  --text '...'`, and in the workbench the command names the texts and
+  the model the reader has set. A program refuses a setting its block
+  does not have, and `turbo-manual check` refuses a run block with no
+  program (docs/manual.md, A run block's program) (#4507).
+- The Analyze tab's panels are drawings a lesson can use. The
+  similarity matrix, the meaning map, the topic seismograph, the term
+  river, the annotated text, the normalization X-Ray, the entity
+  constellation with its mention strips and the wire inspector's tree
+  are modules under `demo/web/src/learn/figures/` that the tab and a
+  lesson's block both call; what the tab shows is unchanged. A run
+  block that is on ends with a link to the tab that takes it further,
+  "Open in the Embed tab" for `run embed`, which opens the tab with the
+  block's texts as the reader has them. A figure that moves gets one
+  clock (Play, Pause, Back, Step, a scrubber), which opens on the
+  finished picture with `prefers-reduced-motion` (docs/manual.md, The
+  drawings there are) (#4513).
 
 ### Changed
 
+- A bundle's Universal Dependencies heads read the treebank's words on
+  the server when the request runs the bundle's token split head
+  (`turbo-tagger:words`, always under `turbo-tagger:heads` and
+  `annotate-v1` on a bundle with one): `turbo-tagger:pos`,
+  `turbo-tagger:morphology`, `turbo-tagger:lemmas` and
+  `turbo-tagger:dependencies` then read `turbo:words`, each word by its
+  own form as the trainer reads a treebank, and write the word-anchored
+  layers (`turbo:pos<turbo:words>` and so on) in place of the
+  token-anchored ones, so `didn't` is tagged and parsed as `did` and
+  `n't`. A sentence that splits no token costs no second encoder read,
+  and a request without the split step reads the tokens as before. A
+  caller that ran `annotate-v1` on a bundle with a split head and read
+  `turbo:pos`, `turbo:feats`, `turbo:lemmas` or `turbo:dependencies` now
+  finds the word-anchored layer of the same id
+  (docs/grpc-analysis.md, What a Universal Dependencies head reads)
+  (#4476).
+- `AnalyzePipeline`'s `turbo:chunker` step prices a chunk's distance from
+  its target with a size weight of 1,000, one sentence boundary, at
+  every target; it was twice the target, which left the target with
+  almost no pull under a 510 token maximum and overweighted it for large
+  windows. Chunk boundaries move for most documents: chunks sit closer
+  to `target_tokens`, and there are more of them under a 510 token
+  maximum (docs/chunker-size-weight.md) (#4490).
+- With `--catalog-dir`, startup `--model bundle=`, `--config` and
+  `--bundle-dir` loads are now licence gated as `LoadBundle` and a model
+  named by id are: a bundle whose licence needs acceptance loads only
+  when the start user (`--catalog-user`, else `$USER`) accepted it, or
+  under `--accept-terms`. Before, only `LoadBundle` checked (#3861).
 - `turbo-bundle import` writes tied weights once: an alias of a
   `pytorch_model.bin` (single or sharded) over the storage of another
   key, such as a masked-LM decoder tied to the word embeddings, is left
@@ -979,6 +1132,24 @@ In what a release holds:
 
 ### Fixed
 
+- `FormatDocument` `conllu` no longer writes empty LEMMA, UPOS, FEATS,
+  HEAD and DEPREL columns for a graph that has a `turbo:words` layer
+  beside token-anchored tags, lemmas or dependencies (a bundle with a
+  token split head and tagging heads under `annotate-v1`). The rows are
+  the units the columns describe: the words, their own forms kept, when
+  every word is its token or a word-anchored layer fills the columns, and
+  the tokens when the words are not the tokens and only token-anchored
+  layers fill them; a token-anchored column beside word-anchored ones
+  over words that are not the tokens is refused, naming the layer and the
+  first such word (docs/grpc-inspect.md, #4476).
+- The demo's page listener, and the workbench in the server, on a
+  loopback address answer only under a loopback name: a request whose
+  `Host` is not `localhost` or a loopback address (any port) is
+  answered 403 before the page, the bridge and the uploads. Before, a
+  call whose `Host` and `Origin` carried the same other name passed
+  the origin check, which is what a page whose host name was
+  re-pointed at `127.0.0.1` sends. A listener on another address is
+  unchanged (docs/demo.md, The gate) (#4470).
 - The start-up check of configured profiles no longer overwrites a
   `Server::reload_profiles` that landed while it ran (#3782).
 - The zoo's HTTP transport (`turbo-zoo fetch`, `InstallModel`, a
@@ -1132,6 +1303,26 @@ In what a release holds:
   `TURBO_E_UNSUPPORTED` after the weights were verified. The rotary
   families' reason names levelzero among the backends that run them,
   and `bundle/recipes/sat-3l.json` lists `cpu` alone (#1855).
+- `ProjectChunks` with `include_strategy_matrix` answers when a row holds
+  a sentence that was split at its clause cuts: a budget under one
+  sentence on a graph with `turbo:clause-cuts`, or a graph whose own
+  chunks were cut that way. It refused the whole call with
+  `strategy compare: run A: its chunks need to start and end where its
+  sentences do`. The matrix compares cuts by offset alone; the counts
+  it returned before are unchanged (docs/grpc-inspect.md) (#4504,
+  #4492).
+- `turbo-kserve --model id=ID` serves a zoo bundle of trained heads (an
+  analysis artifact, `KIND_HEAD` or `KIND_MODEL` in
+  `FORMAT_SAFETENSORS` with `manifest.json` among its files) by its zoo
+  id; it was refused as not an encoder bundle, although the workbench
+  installs and loads it (docs/kserve.md, #4457, #4461).
+- `AnalysisService/LoadBundle` on a server with a catalog asks for the
+  loading user's acceptance of the licence each head was trained under
+  (`head_provenance[].spdx`), not only of `model.license`: a bundle of
+  heads trained on share-alike data over a permissive encoder loaded
+  from a path with no acceptance on record. A head whose `license_class`
+  needs acceptance and that names no such licence is refused by name
+  (docs/grpc-analysis.md, #4478).
 
 ### Breaking
 
@@ -1141,6 +1332,21 @@ Open Inference Protocol alone, unchanged since. Each says whether a
 gRPC client generated from main before it must be regenerated
 (**Regenerate**).
 
+- `turbo-kserve` loads a model whose licence is not permissive only
+  after a person's yes, with or without `--catalog-dir` (#4527): every
+  `--model bundle=`, `--bundle-dir`, `--config`, reload and `LoadBundle`
+  load, and GLiNER, GLiNER2 and GLiREL packages, checked against each
+  licence the model names (its own, each head's training data, each
+  package part's). Restricted terms (the zoo's refused class, such as
+  research-only, no-derivatives or proprietary) and licence strings the
+  zoo does not know now load after a yes instead of loading unasked or
+  being refused outright; a v0.1.0 server loaded any bundle by path. A
+  yes is `--accept-terms` at start (recorded in the acceptance file
+  where it can be, else for that start only), an acceptance already
+  recorded, or `LoadBundleRequest.accept_licences` for one load;
+  without a catalog the zoo home's acceptance file counts, as for
+  `--model id=`. Permissive bundles load as before (docs/kserve.md,
+  Licences at load) (#4529). **Regenerate: no.**
 - A numeric device index in `--model ...,device=N` (and
   `TURBO_KSERVE_MODELS`, `LoadBundleRequest.device`, and `--bundle-dir`
   without `--bundle-device`) is refused with `TURBO_E_DEVICE_NOT_FOUND`
