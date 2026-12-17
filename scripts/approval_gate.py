@@ -71,6 +71,11 @@ VERDICT_LINE_RE = re.compile(
     rf"(?i)^(?:VERDICT|DECISION):\s*\**\s*(PASS|BLOCK)\b(?:\s*\(([^)]+)\))?(?:\s+(?:(?:at|on)\s+)?\x60?({SHA}))?"
 )
 BARE_VERDICT_RE = re.compile(rf"(?i)^(PASS|BLOCK)\s+(?:(?:at|on)\s+)?\x60?({SHA})\x60?\.?\s*$")
+# A head or bare verdict line with the head written out or cut short:
+# either way it names the head a verdict is on, not a commit.
+SHORT_SHA = r"[0-9a-f]{7,40}(?![0-9a-f])"
+HEAD_LINE_RE = re.compile(rf"(?i)^(?:Head|COMMIT):\s*\x60?{SHORT_SHA}")
+BARE_VERDICT_LINE_RE = re.compile(rf"(?i)^(?:PASS|BLOCK)\s+(?:(?:at|on)\s+)?\x60?{SHORT_SHA}\x60?\.?\s*$")
 QUEUE_REF_RE = re.compile(r"gh-readonly-queue/[^/]+/pr-(\d+)-[0-9a-f]+$")
 
 # "pushed <sha>", "Fixed in <sha>", "Fix commit: <sha>": a claim to have made a commit.
@@ -405,10 +410,11 @@ def named_commits(body: str, commit_shas: list[str]) -> list[str]:
     leading hex digits, outside quotes and code blocks. A signer line, a
     head line and a verdict line name no commit: hex in a signed name
     (`kimi-4069-second-af2ed1b9`) or in the head a verdict is on says
-    nothing about the commits the signer pushed."""
+    nothing about the commits the signer pushed, whether the head is
+    written out or cut short (`COMMIT: 1f08a025`)."""
     found = []
     for line in non_quoted_lines(body):
-        if any(r.match(line) for r in (SIGNER_RE, HEAD_RE, VERDICT_LINE_RE, BARE_VERDICT_RE)):
+        if any(r.match(line) for r in (SIGNER_RE, HEAD_LINE_RE, VERDICT_LINE_RE, BARE_VERDICT_LINE_RE)):
             continue
         for m in ANY_SHA_RE.finditer(line):
             found.extend(s for s in commit_shas if s.startswith(m.group(1).lower()) and s not in found)

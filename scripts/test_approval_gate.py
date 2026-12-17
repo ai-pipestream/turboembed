@@ -771,6 +771,14 @@ class CarryTests(unittest.TestCase):
             )
             res = repo.check([combined, muse], head, commits)
             self.assertEqual((res["approved"], res["self_passes"]), (False, ["cursor"]), line)
+        # A head line or bare verdict cut short to a prefix names no commit
+        # either, so the note still marks its signer.
+        for line in [f"COMMIT: {head[:12]}", f"Head: `{head[:8]}`", f"PASS {head[:10]}", f"BLOCK on {head[:7]}."]:
+            short = make_comment(
+                f"ROLE: IMPLEMENTER (cursor)\n{line}\n\nFixed the finding.", created="2026-12-14T10:05:00Z", cid=1,
+            )
+            res = repo.check([short, verdict("cursor", sha=head, at="2026-12-14T10:06:00Z", cid=2), muse], head, commits)
+            self.assertEqual((res["approved"], res["self_passes"]), (False, ["cursor"]), line)
         # A note that names the merge in its text still leaves the signer
         # unmarked, as one that names a tests-only commit does.
         merged = make_comment(
