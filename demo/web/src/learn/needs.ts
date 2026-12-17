@@ -120,7 +120,7 @@ export function unmet(need: Need, served: CapabilitiesResponse | null, forwarded
     const sent = (path: string): boolean => (answered ? path === answered : is(path));
     if (forwarded && !forwarded.some(sent)) {
       const path = (answered ?? whole).replace(/^\//, "");
-      return `The workbench does not forward ${whole}, a call that changes the server. Start the server with --admin and --workbench-allow ${path} (--allow on turbo-kserve-demo).`;
+      return `The workbench does not forward ${whole}, a call that changes the server. Start the server with --workbench-allow ${path} (--allow on turbo-kserve-demo).`;
     }
     return "";
   }

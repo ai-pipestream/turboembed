@@ -228,4 +228,13 @@ fn the_browser_runs_check_the_lessons_on_their_real_models() {
             "a change under {path} does not start the browser run:\n{trigger}"
         );
     }
+    // docs/demo.md says what starts the run, the manual's parts included.
+    let docs = read("docs/demo.md").replace('\n', " ");
+    let start = docs.find("in the merge queue it runs when").expect("docs/demo.md says when the browser run starts");
+    let said = &docs[start..start + docs[start..].find("always runs it").expect("the end of that sentence")];
+    for path in
+        ["`demo/`", "`turbo-web/`", "`server/`", "`manual/`", "`turbo-manual/`", "`examples/manual/`", "potion-base-8M"]
+    {
+        assert!(said.contains(path), "docs/demo.md does not name {path} among what starts the browser run:\n{said}");
+    }
 }
