@@ -62,5 +62,7 @@ hailo = ["turbo/hailo"]
 prost-types = "0.14"
 protox-parse = "0.9"
 turbo-markdown-parser = { path = "../analysis/markdown-parser" }
+# The manual's own checks, run on the tree by tests/tree/manual.rs.
+turbo-manual = { path = "../turbo-manual" }
 turbo-scratch = { path = "../analysis/scratch" }
 turbo-pins = { path = "../analysis/pins" }

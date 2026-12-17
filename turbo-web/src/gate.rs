@@ -1,37 +1,89 @@
-//! Who may call through the demo, checked before the allowlist: the page's
-//! origin, and a bearer token when one is set.
+//! Who may call through the demo, checked before the allowlist: the name
+//! a loopback listener is called under, the page's origin, and a bearer
+//! token when one is set.
+//!
+//! A listener on a loopback address answers only under a loopback name
+//! (`named`). The origin check below compares the `Origin` with the
+//! request's own `Host`, so without it a page whose host name was
+//! re-pointed at 127.0.0.1 after it loaded (DNS rebinding) would pass as
+//! the demo's own page: its browser sends that name in both headers.
 //!
 //! The page is served from the demo's own origin, so by default no other
 //! origin is let in: a call whose `Origin` is not the demo's own is
 //! refused, and no CORS header is ever sent. Origins named with
 //! `--cors-origin` are let in and granted CORS; there is no wildcard.
 
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::http::uri::Authority;
+use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use tonic::Code;
 
+/// What a request under another name is told. It repeats nothing the
+/// caller sent.
+const NOT_NAMED: &str = "this listener is on a loopback address and answers only under localhost or a loopback \
+                         address: the Host header names another host\n";
+
 /// The request headers a page may send on a call.
 const ALLOW_HEADERS: &str = "content-type, connect-protocol-version, connect-timeout-ms, authorization";
-/// The response headers a page may read: the server's error metadata, and
-/// an upload's status (upload.rs).
-const EXPOSE_HEADERS: &str = "turbo-code, turbo-field, grpc-status, grpc-message";
+/// The response headers a page may read: the server's error metadata
+/// (`turbo-licence` names each licence a refused load still needs, which
+/// the Load form asks the person to accept), and an upload's status
+/// (upload.rs).
+const EXPOSE_HEADERS: &str = "turbo-code, turbo-field, turbo-licence, grpc-status, grpc-message";
+
+/// Whether `token` can travel in a header: one or more visible ASCII
+/// characters.
+pub fn check_token(token: &str) -> Result<(), String> {
+    if token.is_empty() || !token.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err("the token must be one or more visible ASCII characters".into());
+    }
+    Ok(())
+}
 
 #[derive(Debug, Default)]
 pub(crate) struct Gate {
     token: Option<String>,
     origins: Vec<String>,
     secure: bool,
+    /// The listener is on a loopback address.
+    loopback: bool,
 }
 
 impl Gate {
     pub(crate) fn new(token: Option<String>, origins: &[String], secure: bool) -> Result<Gate, String> {
-        if let Some(t) = &token
-            && (t.is_empty() || !t.bytes().all(|b| b.is_ascii_graphic()))
-        {
-            return Err("the token must be one or more visible ASCII characters".into());
+        if let Some(t) = &token {
+            check_token(t)?;
         }
         let origins = origins.iter().map(|o| origin(o)).collect::<Result<_, _>>()?;
-        Ok(Gate { token, origins, secure })
+        Ok(Gate { token, origins, secure, loopback: false })
+    }
+
+    /// The gate of a listener bound to a loopback address, which holds
+    /// every request to a loopback name.
+    pub(crate) fn on_loopback(mut self, loopback: bool) -> Gate {
+        self.loopback = loopback;
+        self
+    }
+
+    /// The refusal of a request that reached a loopback listener under a
+    /// name that is not loopback's, if this is one: checked before the
+    /// page, the bridge, the uploads and a preflight. The port is not
+    /// compared: a tunnel to the listener is opened under another one,
+    /// and a re-pointed name is refused under any.
+    pub(crate) fn named(&self, uri: &Uri, headers: &HeaderMap) -> Option<Response> {
+        if !self.loopback {
+            return None;
+        }
+        let mut hosts = headers.get_all(header::HOST).iter();
+        let host = match (hosts.next(), hosts.next()) {
+            (Some(h), None) => h.to_str().ok().is_some_and(loopback_name),
+            _ => false,
+        };
+        // A request line with a full URL names the host a second time.
+        if host && uri.authority().is_none_or(|a| loopback_name(a.as_str())) {
+            return None;
+        }
+        Some((StatusCode::FORBIDDEN, [(header::CONTENT_TYPE, "text/plain; charset=utf-8")], NOT_NAMED).into_response())
     }
 
     /// Why a call is refused, if it is.
@@ -140,6 +192,25 @@ fn same_origin(origin: &str, headers: &HeaderMap, secure: bool) -> bool {
     canonical(&format!("{scheme}://{host}")).is_some_and(|own| own == origin)
 }
 
+/// Whether a `Host` value, a name with an optional port, is `localhost`
+/// or a loopback address.
+fn loopback_name(host: &str) -> bool {
+    let Ok(authority) = host.parse::<Authority>() else { return false };
+    let name = authority.host();
+    // Nothing before the name, and after it only a port.
+    let Some(port) = host.strip_prefix(name) else { return false };
+    if !port.is_empty() && !port.strip_prefix(':').is_some_and(|p| p.parse::<u16>().is_ok()) {
+        return false;
+    }
+    if let Some(ip) = name.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        return ip.parse::<std::net::Ipv6Addr>().is_ok_and(|ip| ip.is_loopback());
+    }
+    if let Ok(ip) = name.parse::<std::net::Ipv4Addr>() {
+        return ip.is_loopback();
+    }
+    name.strip_suffix('.').unwrap_or(name).eq_ignore_ascii_case("localhost")
+}
+
 fn bearer(v: &str) -> Option<&str> {
     let (scheme, token) = v.split_once(' ')?;
     scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
@@ -173,5 +244,61 @@ mod tests {
         assert_eq!(bearer("Bearer  abc "), Some("abc"));
         assert_eq!(bearer("Basic abc"), None);
         assert!(same(b"abc", b"abc") && !same(b"abc", b"abd") && !same(b"abc", b"ab"));
+    }
+
+    fn named(gate: &Gate, uri: &str, hosts: &[&str]) -> bool {
+        let mut headers = HeaderMap::new();
+        for h in hosts {
+            headers.append(header::HOST, HeaderValue::from_str(h).unwrap());
+        }
+        gate.named(&uri.parse().unwrap(), &headers).is_none()
+    }
+
+    #[test]
+    fn a_loopback_name_is_localhost_or_a_loopback_address_with_any_port() {
+        for yes in ["localhost", "LOCALHOST:8090", "localhost.", "localhost.:1", "127.0.0.1:8090", "127.255.0.9"] {
+            assert!(loopback_name(yes), "{yes}");
+        }
+        for yes in ["[::1]", "[::1]:8090", "[0:0:0:0:0:0:0:1]:65535"] {
+            assert!(loopback_name(yes), "{yes}");
+        }
+        let no = [
+            "",
+            "other.example",
+            "localhost.other.example",
+            "other.localhost",
+            "127.0.0.1.other.example",
+            "localhost..",
+            "128.0.0.1",
+            "0.0.0.0",
+            "[::2]",
+            "[::ffff:127.0.0.1]",
+            "::1",
+            "user@localhost",
+            "localhost:",
+            "localhost:x",
+            "localhost:65536",
+            "localhost:80:80",
+            "localhost/",
+            "localhost other.example",
+        ];
+        for no in no {
+            assert!(!loopback_name(no), "{no}");
+        }
+    }
+
+    #[test]
+    fn only_a_loopback_listener_holds_a_request_to_a_loopback_name() {
+        let on = Gate::new(None, &[], false).unwrap().on_loopback(true);
+        assert!(named(&on, "/", &["localhost:8090"]));
+        assert!(named(&on, "http://127.0.0.1:8090/", &["localhost:8090"]));
+        assert!(!named(&on, "/", &["other.example:8090"]));
+        assert!(!named(&on, "/", &[]), "no Host at all");
+        assert!(!named(&on, "/", &["localhost", "other.example"]), "two Host headers");
+        assert!(!named(&on, "/", &["localhost", "localhost"]), "two Host headers");
+        assert!(!named(&on, "http://other.example/", &["localhost"]), "the request line names another host");
+        let off = Gate::new(None, &[], false).unwrap();
+        assert!(named(&off, "/", &["other.example"]));
+        assert!(named(&off, "/", &[]));
     }
 }

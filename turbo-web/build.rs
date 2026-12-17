@@ -1,9 +1,11 @@
-//! Embed the workbench's sample texts without requiring a filesystem at runtime.
+//! Embed the workbench's sample texts without requiring a filesystem at
+//! runtime. The page and its samples stay under `demo/static`, where the
+//! page's build writes them (scripts/build-web.sh).
 use std::{collections::BTreeSet, env, fs, path::PathBuf};
 
 fn main() {
-    let texts = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("static/samples/texts");
-    println!("cargo:rerun-if-changed=static/samples/texts");
+    let texts = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../demo/static/samples/texts");
+    println!("cargo:rerun-if-changed=../demo/static/samples/texts");
     let mut files = BTreeSet::new();
     for entry in fs::read_dir(texts).expect("read sample texts") {
         let entry = entry.expect("read sample entry");
@@ -14,7 +16,7 @@ fn main() {
     }
     let mut arms = String::from("match name.as_str() {\n");
     for file in files {
-        let relative = format!("/static/samples/texts/{file}");
+        let relative = format!("/../demo/static/samples/texts/{file}");
         arms.push_str(&format!(
             "{file:?} => asset(\"text/plain; charset=utf-8\", include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), {relative:?}))),\n"
         ));

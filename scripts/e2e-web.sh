@@ -10,6 +10,10 @@
 # there (TURBO_E2E_SCALE sets the device scale factor, default 1).
 #
 # TURBO_E2E_DEVICE is the server's device index of the CPU (default 0).
+# TURBO_E2E_WORKBENCH=1 runs the same tests with the page served by the
+# server itself (--workbench-listen; docs/demo.md, In the server) in
+# place of a demo in front of it. A test that needs the page to outlive
+# its server, or a second page on one server, still starts a demo.
 # Needs Node, npm and a headless Chromium that the pinned Playwright can
 # launch: after `npm ci --prefix demo/web`,
 # `demo/web/node_modules/.bin/playwright install chromium-headless-shell`
@@ -25,6 +29,11 @@ if [[ -n "$SHOTS" ]]; then
   SHOTS="$(cd "$SHOTS" && pwd)"
 fi
 DEVICE="${TURBO_E2E_DEVICE:-0}"
+WORKBENCH="${TURBO_E2E_WORKBENCH:-}"
+if [[ -n "$WORKBENCH" && "$WORKBENCH" != 1 ]]; then
+  echo "error: TURBO_E2E_WORKBENCH is 1 or unset, not '$WORKBENCH'" >&2
+  exit 1
+fi
 
 cargo build --locked -p turbo-kserve -p turbo-kserve-demo
 # The binaries just built: Cargo's own target directory, which
@@ -65,16 +74,31 @@ read -r SERVER_PORT DEMO_PORT INSTALL_SERVER_PORT INSTALL_DEMO_PORT < <(node -e 
 
 mkdir "$WORK/vocabulary" "$WORK/catalog" "$WORK/training"
 BERT="bundle=testdata/tiny-bert-bundle,device=$DEVICE,sessions=1"
+# The page of each server below: a demo in front of it, or with
+# TURBO_E2E_WORKBENCH the server's own workbench with the same settings.
+PAGE=()
+INSTALL_PAGE=()
+INSTALL_ALLOW=(/turbo.training.v1.TurboCatalogService/RecordLicenceAcceptance
+  /turbo.training.v1.TurboCatalogService/InstallModel /turbo.result.v1.AnalysisService/LoadBundle)
+if [[ -n "$WORKBENCH" ]]; then
+  PAGE=(--workbench-listen "127.0.0.1:$DEMO_PORT")
+  INSTALL_PAGE=(--workbench-listen "127.0.0.1:$INSTALL_DEMO_PORT" --workbench-user e2e)
+  for method in "${INSTALL_ALLOW[@]}"; do INSTALL_PAGE+=(--workbench-allow "$method"); done
+fi
 "$DEBUG/turbo-kserve" --listen "127.0.0.1:$SERVER_PORT" \
   --vocabulary-dir "$WORK/vocabulary" --catalog-dir "$WORK/catalog" --training-dir "$WORK/training" \
   --model "$BERT" \
   --model "name=tiny-bert-fastest,$BERT,precision=PRECISION_FASTEST" \
   --model "name=tiny-bert-exact,$BERT,precision=PRECISION_EXACT" \
-  --model "bundle=testdata/tiny-modernbert-bundle,device=$DEVICE,sessions=1" >"$WORK/server.log" 2>&1 &
+  --model "bundle=testdata/tiny-modernbert-bundle,device=$DEVICE,sessions=1" ${PAGE[@]+"${PAGE[@]}"} >"$WORK/server.log" 2>&1 &
 PIDS+=($!)
-"$DEBUG/turbo-kserve-demo" --listen "127.0.0.1:$DEMO_PORT" \
-  --server "http://127.0.0.1:$SERVER_PORT" >"$WORK/demo.log" 2>&1 &
-PIDS+=($!)
+if [[ -z "$WORKBENCH" ]]; then
+  "$DEBUG/turbo-kserve-demo" --listen "127.0.0.1:$DEMO_PORT" \
+    --server "http://127.0.0.1:$SERVER_PORT" >"$WORK/demo.log" 2>&1 &
+  PIDS+=($!)
+else
+  : >"$WORK/demo.log"
+fi
 
 # The install flow (demo/web/e2e/install.test.ts) has a server and a
 # demo of its own: a catalog of one share-alike bundle, the tiny test
@@ -112,17 +136,28 @@ node -e '
 ' "$WORK/install/bundle" "$WORK/install/store" "$WORK/install/index.json"
 "$DEBUG/turbo-kserve" --listen "127.0.0.1:$INSTALL_SERVER_PORT" --admin \
   --catalog-dir "$WORK/install/catalog" --catalog-index "$WORK/install/index.json" \
-  --catalog-store "file://$WORK/install/store" --model "$BERT" >"$WORK/install-server.log" 2>&1 &
+  --catalog-store "file://$WORK/install/store" --model "$BERT" ${INSTALL_PAGE[@]+"${INSTALL_PAGE[@]}"} >"$WORK/install-server.log" 2>&1 &
 PIDS+=($!)
-"$DEBUG/turbo-kserve-demo" --listen "127.0.0.1:$INSTALL_DEMO_PORT" --server "http://127.0.0.1:$INSTALL_SERVER_PORT" \
-  --user e2e --allow /turbo.training.v1.TurboCatalogService/RecordLicenceAcceptance \
-  --allow /turbo.training.v1.TurboCatalogService/InstallModel \
-  --allow /turbo.result.v1.AnalysisService/LoadBundle >"$WORK/install-demo.log" 2>&1 &
-PIDS+=($!)
+if [[ -z "$WORKBENCH" ]]; then
+  INSTALL_DEMO=(--user e2e)
+  for method in "${INSTALL_ALLOW[@]}"; do INSTALL_DEMO+=(--allow "$method"); done
+  "$DEBUG/turbo-kserve-demo" --listen "127.0.0.1:$INSTALL_DEMO_PORT" --server "http://127.0.0.1:$INSTALL_SERVER_PORT" \
+    "${INSTALL_DEMO[@]}" >"$WORK/install-demo.log" 2>&1 &
+  PIDS+=($!)
+else
+  : >"$WORK/install-demo.log"
+fi
+# Where each page says it is open: its demo, or the server that serves it.
+PAGE_LOG="$WORK/demo.log"
+INSTALL_PAGE_LOG="$WORK/install-demo.log"
+if [[ -n "$WORKBENCH" ]]; then
+  PAGE_LOG="$WORK/server.log"
+  INSTALL_PAGE_LOG="$WORK/install-server.log"
+fi
 
 for _ in $(seq 120); do
-  if grep -q "ready" "$WORK/server.log" && grep -q "open http" "$WORK/demo.log" \
-    && grep -q "ready" "$WORK/install-server.log" && grep -q "open http" "$WORK/install-demo.log"; then break; fi
+  if grep -q "ready" "$WORK/server.log" && grep -q "open http" "$PAGE_LOG" \
+    && grep -q "ready" "$WORK/install-server.log" && grep -q "open http" "$INSTALL_PAGE_LOG"; then break; fi
   for pid in "${PIDS[@]}"; do
     if ! kill -0 "$pid" 2>/dev/null; then
       cat "$WORK/server.log" "$WORK/demo.log" "$WORK/install-server.log" "$WORK/install-demo.log" >&2
@@ -151,7 +186,7 @@ rm -rf "$OUT"
 # TURBO_E2E_BIN lets a test start a server and demo of its own
 # (demo/web/e2e/stack.ts), to stop the server under an open page or to
 # forward writes the shared demo refuses.
-TURBO_E2E_BIN="$DEBUG" TURBO_E2E_DEVICE="$DEVICE" \
+TURBO_E2E_BIN="$DEBUG" TURBO_E2E_DEVICE="$DEVICE" TURBO_E2E_WORKBENCH="$WORKBENCH" \
   TURBO_E2E_INSTALL_URL="http://127.0.0.1:$INSTALL_DEMO_PORT" TURBO_E2E_INSTALL_INDEX="$WORK/install/index.json" \
   TURBO_E2E_LAYER_GRAPH="$WORK/layer-instances.graph" TURBO_E2E_RELATION_GRAPH="$WORK/entity-relations.graph" \
   TURBO_E2E_URL="http://127.0.0.1:$DEMO_PORT" TURBO_E2E_SHOTS="$SHOTS" node --test --test-concurrency=1 "$OUT"/*.test.mjs

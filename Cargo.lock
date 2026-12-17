@@ -2232,6 +2232,7 @@ dependencies = [
  "turbo-bundle",
  "turbo-grammar",
  "turbo-kserve",
+ "turbo-manual",
  "turbo-markdown-parser",
  "turbo-pins",
  "turbo-postag",
@@ -2768,6 +2769,7 @@ dependencies = [
  "turbo-train-components",
  "turbo-unicode",
  "turbo-vector-index",
+ "turbo-web",
  "turbo-wordnet",
  "turbo-zoo",
  "ureq",
@@ -2778,8 +2780,6 @@ name = "turbo-kserve-demo"
 version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
- "axum",
- "bytes",
  "futures-util",
  "prost",
  "protox",
@@ -2790,6 +2790,7 @@ dependencies = [
  "turbo-kserve",
  "turbo-pins",
  "turbo-sha256",
+ "turbo-web",
  "turbo-zoo",
 ]
 
@@ -2823,6 +2824,13 @@ dependencies = [
  "turbo-maxent",
  "turbo-sequence",
  "turbo-unicode",
+]
+
+[[package]]
+name = "turbo-manual"
+version = "0.1.0"
+dependencies = [
+ "turbo-markdown-parser",
 ]
 
 [[package]]
@@ -3359,6 +3367,19 @@ dependencies = [
  "turbo-analysis",
  "turbo-analysis-layers",
  "turbovec",
+]
+
+[[package]]
+name = "turbo-web"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bytes",
+ "futures-util",
+ "tokio",
+ "tokio-rustls",
+ "tonic",
+ "turbo-manual",
 ]
 
 [[package]]

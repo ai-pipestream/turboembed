@@ -207,6 +207,7 @@ async fn inspect_and_project_refusals_and_multibyte_boundaries() {
             target_tokens: 48,
             size_weight: 1000,
             overhead: 1,
+            fill_and_cut: false,
         })
         .collect();
     let over_budgets = client

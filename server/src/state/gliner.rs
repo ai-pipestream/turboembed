@@ -262,19 +262,19 @@ pub(super) fn load(state: &State, served: &Arc<Served>) -> Result<bool, LoadErro
         PackageKind::Gliner2 => "gliner2_load",
         PackageKind::Glirel => "glirel_load",
     };
-    // A startup load (`served.load_user` is None) checks the server's start
-    // user (`--catalog-user`, else `$USER`), recording missing acceptable
-    // terms for it under `--accept-terms` (the start only, not a config
-    // reload); an accept-first GLiREL package
-    // needs `--catalog-dir` even then. `LoadBundle` checks the request's
-    // `user` (field 12) and never records.
-    if matches!(kind, PackageKind::Glirel) {
-        let (user, field, accept_terms) = match &served.load_user {
-            Some(u) => (u.as_str(), 12, false),
-            None => (state.startup_catalog_user().unwrap_or(""), 0, state.startup_accept_terms()),
-        };
-        crate::catalog::check_glirel(state.catalog.as_ref(), &served.config.bundle, user, field, accept_terms)
-            .map_err(|f| LoadError { model: served.name.clone(), call, failure: f, fields: &[] })?;
+    // A load the server makes itself (`served.load_user` is None) checks
+    // the package's licences for the server's start user (`--catalog-user`,
+    // else `$USER`), recording or admitting missing terms under
+    // `--accept-terms` (the start only, not a config reload). `LoadBundle`
+    // checks the request's `user` and `accept_licences` ahead of the load.
+    if served.load_user.is_none() {
+        let yes = crate::catalog::Yes::start(state.startup_catalog_user().unwrap_or(""), state.startup_accept_terms());
+        crate::catalog::check_load(&state.licence_store(), &served.config.bundle, &yes).map_err(|r| LoadError {
+            model: served.name.clone(),
+            call,
+            failure: r.failure,
+            fields: &[],
+        })?;
     }
     let target = Target {
         path,
