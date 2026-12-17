@@ -254,6 +254,9 @@ test("a cosine of a vector that is no number is no number, not a score", () => {
   assert.ok(Number.isNaN(cosine([1, 0], [Number.NaN, 0])));
   // A vector of zeros still compares as 0, on the page and in the program.
   assert.equal(cosine([0, 0], [1, 0]), 0);
+  // Against zeros it is 0, as in the lesson's Rust program.
+  assert.equal(cosine([Number.NaN, 0], [0, 0]), 0);
+  assert.equal(cosine([0, 0], [Number.NaN, 0]), 0);
   assert.equal(cosine([1, 0], [1, 0]), 1);
 });
 
