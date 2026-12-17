@@ -402,14 +402,20 @@ where they choose a reading:
   `> 2026-07-14T15:00:00.123Z` is after 15:00:00. The TIMEX keeps
   the fraction and uses a dot as its separator. A fractional minute
   is truncated to whole seconds, so `2026-07-14T09:30,5Z` is 09:30:30.
-- In queries, a WORD JOINER (U+2060) or BOM (U+FEFF) between `no` or
-  `not` and a relation word has the same effect as a space. English
-  `earlier-than 3pm` excludes 15:00, while `no-earlier-than 3pm`
-  includes 15:00 and later times. Both sides of the hyphen must touch
-  their words. Spanish `no-más de 3 días` includes up to three days,
-  and `no-menos de 3 días` includes three days or more. With a day
-  anchor, `no menos de 3 días después de hoy` and `no-menos de tres
-  días después de hoy` include July 17 and later when today is July 14.
+- In queries, a WORD JOINER (U+2060), BOM (U+FEFF) or ZERO WIDTH SPACE
+  (U+200B) between `no` or `not` and a relation word has the same effect
+  as a space. English `earlier-than 3pm` excludes 15:00, while
+  `no-earlier-than 3pm` includes 15:00 and later times. Both sides of the
+  hyphen must touch their words. Spanish `no-más de 3 días` includes up
+  to three days, and `no-menos de 3 días` includes three days or more.
+  With a day anchor, `no menos de 3 días después de hoy` and
+  `no-menos de tres días después de hoy` include July 17 and later when
+  today is July 14. The same separators read between `no` and `less` or
+  Spanish `menos` in a negated clock length: `no<U+2060>less than 3
+  hours after today` and `no menos-de 3 horas después de hoy` include
+  03:00 and later times when today is July 14. A line break is no such
+  join: in `no` on one line and `less than 3 hours after today` on the
+  next, the negation stays free text beside the plain window.
 - In Spanish, `desde` after `más de` or `menos de` and a duration
   moves the date forward like `a partir de` and `después de`. When today
   is July 14, `más de 3 días desde hoy` includes July 18 and later,
@@ -429,16 +435,29 @@ where they choose a reading:
   navidad` is before December 22. `menos de 3 días después de hoy` is
   the span from today to three days on, as `less than 3 days after
   christmas` is.
+- `N <hours, minutes or seconds> starting <day>`, `beginning <day>` and
+  `for N hours from <day>` also run from that day's 00:00: with today
+  2026-07-14, `for 2 hours starting tomorrow` is 2026-07-15 00:00 to
+  02:00. `2 weeks starting tomorrow` still covers whole days. A lower
+  head is on or after that 00:00 moved by the length: `more than 2 hours
+  starting tomorrow` is 2026-07-15 02:00 on. No such span is built for a
+  length that an upper head or a sign compares (`at most 3 hours starting
+  tomorrow` compares the length), for the tail of a longer length (`at
+  most 2h, and 30 minutes starting tomorrow`), or for a length that is
+  no whole number of seconds (`0.5 seconds starting tomorrow`). A
+  calendar period before a length (`this week, 2 hours starting
+  tomorrow`) is no part of it.
 - `less than N <hours, minutes or seconds> after <day>` runs from the
   start of that day, the instant `more than 3 hours after today` moves
   from, and Spanish `menos de N horas después de <día>` reads the same
   way. With today 2026-07-14, `less than 3 hours after today` is
   2026-07-14 00:00 to 03:00, and `less than 36 hours after today` ends at
   12:00 on 2026-07-15. A length in days still ends on a day boundary.
-- A fraction of a day or a week in `less than` or `more than N after`
-  or `before <day>` is that many hours: `less than 1.5 days after
-  today` reads as `less than 36 hours after today`, and `más de 1,5
-  días después de hoy` is after 12:00 on 2026-07-15. A fraction of a
+- A fraction of a day or a week in `less than`, `no less than` or `more
+  than N after` or `before <day>` is that many hours: `less than 1.5
+  days after today` reads as `less than 36 hours after today`, `más de
+  1,5 días después de hoy` is after 12:00 on 2026-07-15, and `no-less
+  than 1.5 days after today` is from 12:00 on 2026-07-15. A fraction of a
   month, a year or a working day has no exact length, and the rule
   refuses it. A query refuses the whole phrase with it: `less than 1.5
   months after today` and `minder dan 1,5 maand na vandaag` stay free
@@ -457,6 +476,21 @@ where they choose a reading:
   written before it with no joining word is its own mention and keeps
   its filter (`2 days 1.5 months after today` keeps `2 days`, `less
   than 3 kg 1.5 months after today` keeps `less than 3 kg`).
+- The query also leaves fractional lengths with a shared unit in free
+  text when the day has no filter of its own. For example, `week` is
+  both English and Dutch, so `1,5 week na vandaag` behaves like
+  `1,5 weken na vandaag` in all profiles. An inline comma or dash keeps
+  the phrase together, and so does one line break, as in a grammar
+  mention: `1.5 weeks` and `after today` on two lines read as on one. A
+  sentence break or a paragraph break separates it.
+  A month or season names a period, so `1,5 week na volgende maand`
+  keeps its duration. So does `1,0 week na vandaag` when the language
+  cannot read the day, because the length is an integer. A fortnight
+  and a quincena are two weeks, so a whole number of halves of one is
+  whole weeks and keeps its duration too (`1.5 fortnights na vandaag`,
+  `1 1/2 fortnights na vandaag`, `1 quincena y media na vandaag`, as
+  `1.5 fortnights after today` is the day three weeks after today);
+  `1.25 fortnights na vandaag` stays free text.
 - A mixed number or written fraction (`1 1/2 months`, `1/2 day`,
   `1½ months`, `1 and a half months`, `1 y medio meses`) follows the
   same rules as a decimal length. A half can also follow the unit, as
@@ -485,6 +519,16 @@ where they choose a reading:
   with a half or a written count: `half a day and a half week ago` and
   `two months and half a day ago` stay free text, as `0.5 days and 0.5
   weeks ago` and `2 months and 0.5 days ago` do.
+  A quantity with a half after it and no paragraph break between them
+  (`3 meter en een half`, `3 meter` and `en een half` on two lines, `2
+  miles and a half`, `50% and a half`, `een maand en een half na
+  vandaag`) is refused, not read as its whole unit, so `een maand en een
+  half na vandaag` stays free text as `1,5 maand na vandaag` does. The
+  quantity stays when the half is another unit's: the grammar reads the
+  half in a quantity of its own (`3 meters and a half square meter`), or
+  a length of time or a unit word of the joining word's language follows
+  it (`3 km y medio litro`). The `of` and `in` of `2 cups and a half of
+  flour` and `3 meters and a half in length` are no such words.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
