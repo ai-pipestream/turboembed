@@ -13,16 +13,19 @@
 //! clock with no day (`more than 30 minutes starting 5pm`) has no end
 //! that resolves, so a lower head declines it too. A month day without
 //! a year opens its span in the reference's year, so the end pins it
-//! there, as the span does. A clock length from a whole day or
-//! period (`more than 3 hours starting tomorrow`) would run from that
-//! day's 00:00, which the words do not say: the head compares the
-//! length, as it does before the bare span, so neither head binds it.
+//! there, as the span does. A clock length from a whole day or period
+//! runs from the 00:00 its span opens on, as a move in hours from a day
+//! does (#3955), so a lower head is on or after that 00:00 moved by the
+//! length: `more than 3 hours starting tomorrow` is on or after 03:00
+//! tomorrow. An upper head before such a length (`less than 3 hours
+//! starting tomorrow`) compares the length, as it does before the bare
+//! span, and binds no span.
 
 use turbo_analysis_layers::{Modifier, Relation};
 
 use crate::engine::{Ctx, Rule, node, opt_word, word};
 use crate::time::comparison::horizontal_gaps;
-use crate::time::duration::{Duration, MILLI, Unit};
+use crate::time::duration::{MILLI, Unit};
 use crate::time::spec::{DateSpec, Point, TimeOfDay, YearRef};
 use crate::time::{ComparisonCue, TimeValue};
 use crate::value::Value;
@@ -45,7 +48,7 @@ use super::for_length::length_start;
 fn lower_value(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let length = duration_of(c, &v[0])?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
-    if !modifier.is_none() || !point.shift.is_zero() || runs_from_midnight(point, &length) {
+    if !modifier.is_none() || !point.shift.is_zero() {
         return None;
     }
     if matches!(length.parts(), [(Unit::BusinessDay | Unit::Weekday, n)] if n % MILLI == 0) {
@@ -69,33 +72,29 @@ fn lower_value(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit(c, TimeValue::Point { point: end, modifier: Modifier::relation(Relation::Since), clip: false })
 }
 
-/// Whether the length runs from the 00:00 of the day `point` names rather
-/// than from the point: a clock length from a whole day or period. The
-/// head compares such a length and binds no span.
-fn runs_from_midnight(point: Point, length: &Duration) -> bool {
-    length_start(point, length) != Some(point)
-}
-
-/// Whether the plain length `v[0]` would run from the 00:00 of the plain
-/// day `v[last]`, so an upper head declines the span.
+/// Whether the plain length `v[0]` runs from the 00:00 of the plain day
+/// or period `v[last]` rather than from the point: a clock length from a
+/// whole day or period. An upper head compares such a length and
+/// declines the span.
 fn clock_length_from_a_day(v: &[Value], c: &Ctx<'_>) -> bool {
     let Some(length) = v.first().and_then(|l| duration_of(c, l)) else { return false };
     let Some(TimeValue::Point { point, .. }) = v.last().and_then(|p| tval(c, p)) else { return false };
-    runs_from_midnight(point, &length)
+    length_start(point, &length) != Some(point)
 }
 
-/// Whether the upper head of `n` words that opens the match is the tail
-/// of a longer cue-table head: `less than` in `no less than`, `fewer
-/// than` in `not fewer than`. The longer head is the one written, and
-/// it is a lower head, so where it declines the span (a whole count of
-/// working days, a clock with no day) its tail does not bind in its
-/// place and the bare span keeps the words.
+/// Whether the head of `n` words that opens the match is the tail of a
+/// longer cue-table head: `less than` in `no less than`, `more than` in
+/// `no more than`. The longer head is the one written, and it has the
+/// other polarity, so where it declines the span (a whole count of
+/// working days, a clock with no day, a clock length from a whole day)
+/// its tail does not bind in its place.
 fn tail_of_longer_head(c: &Ctx<'_>, n: usize) -> bool {
     n < 3 && c.start > 0 && cue_at(c, c.start - 1, n + 1).is_some()
 }
 
 /// `more than 3 days starting tomorrow`: on or after the end of the span.
 pub(in crate::lang) fn b_more_starting(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    (!tail_of_longer_head(c, 2)).then_some(())?;
     lower_value(v, c)
 }
 
@@ -112,6 +111,7 @@ pub(in crate::lang) fn b_lower_starting(v: &[Value], c: &Ctx<'_>, n: usize) -> O
     horizontal_gaps(c, c.start).then_some(())?;
     let cue = cue_at(c, c.start, n)?;
     matches!(cue, ComparisonCue::Gt | ComparisonCue::Gte).then_some(())?;
+    (!tail_of_longer_head(c, n)).then_some(())?;
     lower_value(v, c)
 }
 
