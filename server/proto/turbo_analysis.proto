@@ -165,9 +165,10 @@ message CapabilitiesResponse
   // What the runtime logged at warning or error level since the server
   // created it, oldest first (issue #2512): a backend whose probe
   // failed, a device whose description could not be read, a kernel path
-  // or a cache the library gave up on. Empty while no bundle has been
-  // loaded, since the first load creates the runtime. At most 64
-  // entries are kept.
+  // or a cache the library gave up on. The runtime is created by the
+  // first load or the first Capabilities call, whichever comes first,
+  // so an answer carries what its probes logged. At most 64 entries are
+  // kept.
   repeated RuntimeLogEntry runtime_warnings = 5;
 
   // How many warnings and errors came after the 64 kept in
@@ -184,6 +185,21 @@ message CapabilitiesResponse
   // Capabilities and ProjectChunks alone (docs/kserve-lite.md). A listed
   // method can still refuse a call, as an admin call does without --admin.
   repeated string methods = 7;
+
+  // The devices the runtime found on this machine, in runtime index
+  // order: every device of each linked backend, the CPU last (#4463).
+  // A device is listed whether or not a bundle is loaded on it, so a
+  // client can offer it before loading anything. The list is read once,
+  // on the first Capabilities call or the first load, whichever comes
+  // first; a device plugged in later is not seen until the server
+  // restarts. The CPU is always listed.
+  repeated DetectedDevice devices = 8;
+
+  // Every backend this version of the runtime knows, one entry each:
+  // the backends linked into this binary in device order, then the
+  // others. A backend that is not linked can list no device whatever
+  // the machine holds.
+  repeated BackendStatus backends = 9;
 }
 
 // The level of one message the runtime logged.
@@ -526,6 +542,50 @@ message DeviceName
 {
   DeviceBackend backend = 1;
   uint32 ordinal = 2;
+}
+
+// One device the runtime found on this machine, as
+// turbo_runtime_device_info describes it.
+message DetectedDevice
+{
+  DeviceBackend backend = 1;
+  // DEVICE_KIND_UNSPECIFIED when the device's description could not be
+  // read; device_name, arch and vendor are then empty, and
+  // runtime_warnings says why.
+  DeviceKind kind = 2;
+  // What the driver calls the device (turbo_device_info.name).
+  string device_name = 3;
+  // The device's index within its backend (turbo_device_info.ordinal):
+  // with backend, the DeviceName that LoadBundle takes.
+  uint32 ordinal = 4;
+  // The label benchmarks are filed under (turbo_device_info.arch):
+  // rtx4080, b70, m2; for a CPU the instruction set. Empty where the
+  // backend has none.
+  string arch = 5;
+  // Who makes the device (turbo_device_info.vendor); empty if unknown.
+  string vendor = 6;
+  // The device's memory in bytes, host memory for a CPU or a device
+  // that shares it; 0 if unknown.
+  uint64 memory_total = 7;
+}
+
+// One backend of the runtime, and whether this binary can use it.
+message BackendStatus
+{
+  DeviceBackend backend = 1;
+  // Whether the backend is compiled into this binary (turbo_version()
+  // names it). False means this build cannot use such a device; another
+  // build of the same version can.
+  bool linked = 2;
+  // How many of its devices are in CapabilitiesResponse.devices.
+  uint32 devices = 3;
+  // What the backend's probes failed with, every message joined: no
+  // driver, a driver older than the runtime, a device that is busy.
+  // Set for a linked backend only. With `devices` 0 it is why the
+  // backend lists none; beside a count it is why another of its
+  // devices is missing. Empty when every probe succeeded, a machine
+  // without such a device included.
+  string probe_failure = 4;
 }
 
 message LoadBundleResponse
