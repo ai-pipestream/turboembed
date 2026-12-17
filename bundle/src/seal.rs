@@ -274,6 +274,11 @@ fn require_hef_report(recipe: &Recipe, c: &crate::convert::Conversion, reported:
     if recipe.manifest.get("classifier").is_some_and(|v| !v.is_null()) {
         expected_rows.push(("output", Some("classifier_input")));
     }
+    // A report from before the setting existed names no level: it is
+    // checked only for a HEF whose recipe names one.
+    if let Some(level) = arg("--optimization-level") {
+        expected_rows.push(("optimization_level", Some(level)));
+    }
     for (key, expected) in expected_rows {
         let mut values =
             fields.iter().filter_map(|field| field.as_str()?.split_once('=')).filter(|(name, _)| *name == key);
@@ -570,6 +575,20 @@ mod test {
         let refused = require_hef_report(&recipe, &hef, &report(&recipe, &hef, "export")).unwrap_err();
         assert!(refused.contains("output"), "{refused}");
         require_hef_report(&recipe, &hef, &report(&recipe, &hef, "classifier_input")).unwrap();
+    }
+
+    #[test]
+    fn a_hef_whose_recipe_names_a_level_must_report_it() {
+        let (recipe, mut hef) = dslim();
+        hef.args.extend(["--optimization-level".into(), "2".into()]);
+        let mut r = report(&recipe, &hef, "classifier_input");
+        let refused = require_hef_report(&recipe, &hef, &r).unwrap_err();
+        assert!(refused.contains("optimization_level"), "{refused}");
+        r["settings"].as_array_mut().unwrap().push(json!("optimization_level=0"));
+        let refused = require_hef_report(&recipe, &hef, &r).unwrap_err();
+        assert!(refused.contains("optimization_level"), "{refused}");
+        *r["settings"].as_array_mut().unwrap().last_mut().unwrap() = json!("optimization_level=2");
+        require_hef_report(&recipe, &hef, &r).unwrap();
     }
 
     #[test]

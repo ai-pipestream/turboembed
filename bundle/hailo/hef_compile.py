@@ -70,14 +70,17 @@ from tokenizers import Tokenizer
 MASKED = -100.0
 
 # The model script. equalization and matmul correction as Hailo's own
-# MiniLM compile uses them, at optimization level 0 with no compression:
-# on the Hailo-10H, levels 1 and 2, 16-bit layers and quantization-aware
-# finetuning did not come closer to the F32 vectors than this.
+# MiniLM compile uses them, at optimization level 0 with no compression by
+# default: for MiniLM on the Hailo-10H, levels 1 and 2, 16-bit layers and
+# quantization-aware finetuning did not come closer to the F32 vectors than
+# this. --optimization-level 2 adds quantization-aware finetuning, which
+# BGE-base needs on the Hailo-10H; it trains on the calibration texts, so
+# those then cover every length the frame holds.
 MODEL_SCRIPT = [
     "model_optimization_config(calibration, batch_size=8, calibset_size={calibset})",
     "pre_quantization_optimization(equalization, policy=enabled)",
     "pre_quantization_optimization(ew_add_fusing, policy=disabled)",
-    "model_optimization_flavor(optimization_level=0, compression_level=0)",
+    "model_optimization_flavor(optimization_level={level}, compression_level=0)",
     "pre_quantization_optimization(matmul_correction, layers={{matmul*}}, correction_type=zp_comp_block)",
     "model_optimization_config(negative_exponent, layers={{*}}, rank=0)",
 ]
@@ -280,6 +283,7 @@ def main():
     p.add_argument("--seq", type=int, required=True)
     p.add_argument("--heads", type=int, required=True)
     p.add_argument("--compiler-optimization", choices=["default", "max"], default="default")
+    p.add_argument("--optimization-level", type=int, choices=[0, 1, 2, 3, 4], default=0)
     a = p.parse_args()
 
     # The compiler reads USER, which a container run as the caller's uid
@@ -341,7 +345,7 @@ def main():
         runner.optimize({"encoder/input_layer1": rows, "encoder/input_layer2": hailo_bias})
         return runner.compile()
 
-    script = [line.format(calibset=len(texts)) for line in MODEL_SCRIPT]
+    script = [line.format(calibset=len(texts), level=a.optimization_level) for line in MODEL_SCRIPT]
     if a.compiler_optimization == "max":
         script.append("performance_param(compiler_optimization_level=max)")
     try:
@@ -372,6 +376,7 @@ def main():
             f"seed={SEED}",
             f"calibration_sha256={hashlib.sha256(calibration).hexdigest()}",
             f"compiler_optimization={a.compiler_optimization}",
+            f"optimization_level={a.optimization_level}",
             f"calibration_texts={len(texts)}",
             f"cut_max_abs_diff={worst:.3g}",
             f"output={'classifier_input' if states is not None else 'export'}",

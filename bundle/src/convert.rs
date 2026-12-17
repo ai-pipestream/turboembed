@@ -20,7 +20,8 @@
 //! files or the checkpoint; it loads the HEF, the IR and the safetensors.
 //! In the recipe an F16 file's and an IR's `produced_by` names only
 //! `from`, with optional `calibration` for an embeddings IR. A HEF names `from`,
-//! `container` and `inputs`, and may name `compiler_optimization`, and
+//! `container` and `inputs`, and may name `compiler_optimization` and
+//! `optimization_level`, and
 //! the weights' names `upstream` (the checkpoint's upstream path, fetched
 //! and not carried) and may name `dtype` and `container`. The rest comes
 //! from the run: what the container reports, the container itself, the
@@ -122,14 +123,17 @@ pub fn conversions(recipe: &Recipe) -> Result<Vec<Conversion>> {
         keys.sort_unstable();
         let (hef, weights) = (a["format"] == "FORMAT_HEF", a["format"] == "FORMAT_SAFETENSORS");
         if hef {
-            keys.retain(|k| *k != "compiler_optimization");
+            keys.retain(|k| *k != "compiler_optimization" && *k != "optimization_level");
         } else if a["format"] == "FORMAT_OPENVINO_IR" && a["graph_input"] == "INPUT_EMBEDDINGS" {
             keys.retain(|k| *k != "calibration");
         } else if weights {
             keys.retain(|k| *k != "dtype" && *k != "container");
         }
         let (named, names) = if hef {
-            (&["container", "from", "inputs"][..], "from, container and inputs, and optionally compiler_optimization")
+            (
+                &["container", "from", "inputs"][..],
+                "from, container and inputs, and optionally compiler_optimization and optimization_level",
+            )
         } else if weights {
             (&["upstream"][..], "upstream, and optionally dtype and container")
         } else {
@@ -331,7 +335,9 @@ fn ir_conversion(
 /// tokens and one row, compiled in a pinned container on one file of
 /// calibration texts. `produced_by.compiler_optimization` "max" has the
 /// compiler search for the fastest allocation of the graph on the device
-/// instead of the first that fits.
+/// instead of the first that fits. `produced_by.optimization_level`, 0 to
+/// 4 (0 when absent), is the compiler's model optimization level: 2 adds
+/// quantization-aware finetuning on the calibration texts.
 fn hef_conversion(
     recipe: &Recipe,
     a: &Value,
@@ -371,6 +377,13 @@ fn hef_conversion(
         Some(v) if v == "max" => Some("max"),
         Some(v) => return Err(refuse(&format!("produced_by.compiler_optimization is \"max\" or absent, not {v}"))),
     };
+    let level = match pb.get("optimization_level") {
+        None => None,
+        Some(v) => match v.as_u64() {
+            Some(l @ 0..=4) => Some(l),
+            _ => return Err(refuse(&format!("produced_by.optimization_level is 0 to 4, not {v}"))),
+        },
+    };
     let mut args = vec![
         "--tokenizer".into(),
         format!("/bundle/{tokenizer}"),
@@ -385,6 +398,9 @@ fn hef_conversion(
     ];
     if let Some(o) = optimization {
         args.extend(["--compiler-optimization".into(), o.into()]);
+    }
+    if let Some(l) = level {
+        args.extend(["--optimization-level".into(), l.to_string()]);
     }
     Ok(Conversion {
         name: name.to_owned(),
