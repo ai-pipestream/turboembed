@@ -137,6 +137,11 @@ fn a_half_after_a_hundred_has_no_reading() {
         ("es", "cien--5 euros y medio", "cien 5 euros medio"),
         ("nl", "honderd \u{2013} 5 euro en een half", "honderd 5 euro half"),
         ("nl", "honderd--5 euro en een half", "honderd 5 euro half"),
+        // A minus sign in the gap is such a dash too.
+        ("en", "hundred \u{2212} 5 dollars and a half", "hundred 5 dollars half"),
+        ("en", "hundred \u{2212}5 dollars and a half", "hundred 5 dollars half"),
+        ("es", "cien \u{2212} 5 euros y medio", "cien 5 euros medio"),
+        ("nl", "honderd \u{2212} 5 euro en een half", "honderd 5 euro half"),
     ] {
         let got = rows(language, query);
         let want = (Vec::new(), free.to_owned());
@@ -250,6 +255,44 @@ fn a_count_of_its_own_before_the_money_keeps_the_rate() {
     ] {
         let money = Some(("3.5".to_owned(), Currency::parse("USD").unwrap(), None));
         let want = (vec![(surface.to_owned(), QueryComparisonOp::Eq, money)], free.to_owned());
+        let got = rows(language, query);
+        if got != want {
+            failures.push(format!("{language} {query:?}\n  got:  {got:?}\n  want: {want:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{} wrong:\n{}", failures.len(), failures.join("\n"));
+}
+
+/// A currency sign before a numeral with a fraction does not make it a
+/// count: `$1.000 and a half` is free text in `en`, as `1.000 dollars and
+/// a half` is, though a rule reads the numeral and the half as 1.5. Where
+/// the profile groups by the mark, the half stays: `€1.000 en een half`.
+#[test]
+fn a_sign_before_a_decimal_gives_it_no_half() {
+    let mut failures = Vec::new();
+    for (language, query, free) in [
+        ("en", "$1.000 and a half", "1.000 half"),
+        ("en", "$1.000 and a half per hour", "1.000 half per hour"),
+        ("en", "$10.000 and a half", "10.000 half"),
+        ("en", "\u{20ac}1.000 and a half", "1.000 half"),
+        ("en", "-$1.000 and a half", "1.000 half"),
+        ("en", "$0.000 and a half", "0.000 half"),
+        ("en", "$0.000 and a half per hour", "0.000 half per hour"),
+        ("en", "\u{20ac}0.000 and a half", "0.000 half"),
+    ] {
+        let got = rows(language, query);
+        if got != (Vec::new(), free.to_owned()) {
+            failures.push(format!("{language} {query:?}\n  got:  {got:?}\n  want free {free:?}"));
+        }
+    }
+    for (language, query, amount, code, per) in [
+        ("en", "$1,200 and a half", "1200.5", "USD", None),
+        ("en", "$1,200 and a half per hour", "1200.5", "USD", Some("h")),
+        ("en", "$1 and a half", "1.5", "USD", None),
+        ("nl", "\u{20ac}1.000 en een half", "1000.5", "EUR", None),
+        ("es", "1.200 euros y medio por hora", "1200.5", "EUR", Some("h")),
+    ] {
+        let want = whole(query, amount, code, per);
         let got = rows(language, query);
         if got != want {
             failures.push(format!("{language} {query:?}\n  got:  {got:?}\n  want: {want:?}"));

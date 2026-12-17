@@ -542,14 +542,17 @@ where they choose a reading:
   a half`) or inside the number (`a hundred and a half dollars`,
   `honderd en een half euro`); after a million the half stays the
   million's (`one million and a half dollars`). A dash of any kind
-  after a hundred, an en or em dash too, or a run of dashes, goes on
-  into the count as `and` does (`three hundred - 5 dollars and a half`,
+  after a hundred, an en or em dash or a minus sign too, or a run of
+  dashes, goes on into the count as `and` does (`three hundred - 5 dollars and a half`,
   `hundred--5 dollars and a half`). A numeral grouped in threes, or with commas the Indian
   way, is a whole count as its digits are where the profile reads its
   mark as grouping: `1,200 dollars and a half` and `1.200 euro en een
   half` are 1200.5. A zero says the same: `0,000 dollars and a half` is
   0.5, while `0.000 dollars and a half` and `0,000 euros y medio` in the
-  Spanish grammar hold a decimal zero and are refused.
+  Spanish grammar hold a decimal zero and are refused. A currency sign
+  before such a numeral changes nothing: `$1.000 and a half` and `$0.000
+  and a half` are refused in `en` too, though a number rule reads the
+  numeral and the half as one number.
   The English, Spanish and Dutch grammars read a count of money and a
   half themselves (`5 dollars and a half`, `-3 dollars and a half`,
   `three dollars and a half`, `5 euros y medio`, `3 euro en een half`),
@@ -572,8 +575,8 @@ where they choose a reading:
   half-price` keeps 5 dollars. A dash before a character that starts no
   word or numeral (`-½`) is no such dash, and a sign before a digit is
   the next amount's (`5 dollars and a half $3`). The grammars read a half
-  before a currency sign with that sign: `50 € and a half £` is 50 euros
-  and half a pound, and `50 € y medio $` is 50 euros and half a dollar.
+  before a currency sign in the same paragraph with that sign: `50 € and
+  a half £` is 50 euros and half a pound, and `50 € y medio $` is 50 euros and half a dollar.
   In English, a half before `past` and an hour the clock rules read is
   the clock's: `5 dollars and a half past six` is 5 dollars and half past
   six, while `5 dollars and a half past due` keeps 5.5 dollars.

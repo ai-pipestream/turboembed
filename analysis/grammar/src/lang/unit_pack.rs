@@ -428,10 +428,10 @@ pub(crate) fn money_and_half(
     // a dash continues, which is a hundred or a scale before digits
     // (`three hundred and 5`) and any number word before words (`one
     // hundred and five`, `treinta y cinco` cut in two). A dash is any
-    // dash or a run of them (`hundred \u{2013} 5`, `hundred--5`). A
+    // dash, a minus sign or a run of them (`hundred \u{2013} 5`, `hundred--5`). A
     // numeral before a joining word is an amount of its own: `5 and 3
     // dollars`.
-    let dash = |i: usize| ctx.punct(i).is_some_and(|c| general_category(c) == GeneralCategory::Pd);
+    let dash = |i: usize| ctx.punct(i).is_some_and(|c| general_category(c) == GeneralCategory::Pd || c == '\u{2212}');
     let mid_number = ctx.before().is_some_and(|p| {
         if ctx.word(p) == link || dash(p) {
             // From the first dash of a run: `hundred--5`.
