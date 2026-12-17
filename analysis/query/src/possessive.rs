@@ -45,9 +45,7 @@ fn is_quarter(tok: &str) -> bool {
 /// Whitespace within a paragraph: a comma or a blank line between the
 /// possessive and its quarter parts them.
 fn line_space(gap: &str) -> bool {
-    !gap.is_empty()
-        && gap.chars().all(char::is_whitespace)
-        && !turbo_grammar::engine::rule::gap_has_paragraph_break(gap)
+    !gap.is_empty() && gap.chars().all(char::is_whitespace) && !turbo_grammar::engine::paragraph_break_in(gap)
 }
 
 /// Whether token `k` is the `s` of a possessive that UAX #29 split from
