@@ -34,6 +34,10 @@ pub enum Item {
     /// One lexeme whose lowercase form is `text`, or, with `exact_case`,
     /// whose text as written is `text`. An optional word may be absent.
     Word { text: &'static str, glued: bool, optional: bool, exact_case: bool },
+    /// An optional lexeme of one invisible separator character (U+200B,
+    /// U+2060 or U+FEFF), which reads like the whitespace it replaces:
+    /// `no<U+2060>less` is `no less`. See [`super::lexer::invisible_separator`].
+    Separator,
 }
 
 pub const fn node(dim: Dim) -> Item {
@@ -70,9 +74,29 @@ pub const fn opt_glued_word(text: &'static str) -> Item {
     Item::Word { text, glued: true, optional: true, exact_case: false }
 }
 
+/// An optional invisible separator lexeme (U+200B, U+2060 or U+FEFF),
+/// which behaves like the whitespace it replaces: `no<U+2060>less` reads
+/// as `no less`.
+pub const fn opt_separator() -> Item {
+    Item::Separator
+}
+
 /// A word matched as written, case and all: `M` but not `m`.
 pub const fn exact(text: &'static str) -> Item {
     Item::Word { text, glued: false, optional: false, exact_case: true }
+}
+
+impl Item {
+    /// Whether the item may trail a rule's last content word: an
+    /// optional or non-alphanumeric word, or an invisible separator.
+    /// A node never may.
+    pub fn may_trail(&self) -> bool {
+        match self {
+            Item::Word { text, optional, .. } => *optional || !text.chars().any(char::is_alphanumeric),
+            Item::Node { .. } => false,
+            Item::Separator => true,
+        }
+    }
 }
 
 /// A rule: when its items match in a row, `build` makes a node of `dim`.
@@ -252,7 +276,7 @@ impl<'a> Ctx<'a> {
         }
         for i in self.start..self.end - 1 {
             let gap = &self.text[self.lexeme(i).end as usize..self.lexeme(i + 1).start as usize];
-            if gap_has_paragraph_break(gap) {
+            if paragraph_break_in(gap) {
                 return true;
             }
         }
@@ -278,10 +302,16 @@ impl<'a> Ctx<'a> {
     }
 }
 
-/// Whether a gap between tokens contains a blank line or U+2029.
-pub fn gap_has_paragraph_break(gap: &str) -> bool {
+/// Retain the original name for callers checking the gap between two tokens.
+pub use paragraph_break_in as gap_has_paragraph_break;
+
+/// Whether `text` holds a paragraph break: U+2029, or two or more line
+/// breaks (counting CRLF as one) with only whitespace between them. A
+/// mention may cross one line break but not a paragraph break, and readers
+/// outside the grammar that join words into one phrase use the same test.
+pub fn paragraph_break_in(text: &str) -> bool {
     let mut breaks = 0u8;
-    let mut chars = gap.chars().peekable();
+    let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         if c == '\u{2029}' {
             return true;
@@ -294,6 +324,8 @@ pub fn gap_has_paragraph_break(gap: &str) -> bool {
             if breaks >= 2 {
                 return true;
             }
+        } else if !turbo_unicode::whitespace::is_whitespace(c as u32) {
+            breaks = 0;
         }
     }
     false
@@ -449,6 +481,8 @@ mod tests {
             lexed.lex(text, &style);
             let ctx = Ctx { text, lexed: &lexed, start: 0, end: lexed.len(), times: &times, chart: &Chart::default() };
             assert_eq!(ctx.has_paragraph_break(), want, "{text:?}");
+            let gap = &text[ctx.lexeme(1).end as usize..ctx.lexeme(2).start as usize];
+            assert_eq!(gap_has_paragraph_break(gap), want, "{text:?}");
             assert_eq!(ctx.joins_previous(2), !want, "{text:?}");
         }
     }

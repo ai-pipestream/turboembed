@@ -4,7 +4,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 use turbo_grammar::engine::numeral::NumeralStyle;
-use turbo_grammar::engine::{Ctx, Dim, Entry, Lexicon, Rule, node, opt_word};
+use turbo_grammar::engine::{Ctx, Dim, Entry, Item, Lexicon, Rule, node, opt_word};
 use turbo_grammar::{Grammar, Output, Parser, Value};
 
 const A: Dim = Dim(0);
@@ -83,7 +83,14 @@ fn positive_unary_and_optional_cycles_terminate() {
         A,
         A,
     );
-    for grammar in [&UNARY, &OPTIONAL, &INDIRECT, &CHANGING] {
+    // An absent separator leaves the span as it is, as an absent optional
+    // word does.
+    static SEPARATOR: Custom = custom(
+        &[Rule { name: "separator loop", dim: A, items: &[node(A), Item::Separator], weight: 1, build: guarded_copy }],
+        A,
+        A,
+    );
+    for grammar in [&UNARY, &OPTIONAL, &INDIRECT, &CHANGING, &SEPARATOR] {
         CALLS.store(0, Ordering::Relaxed);
         let mut parser = Parser::new(grammar);
         parser.parse("a");
@@ -91,6 +98,25 @@ fn positive_unary_and_optional_cycles_terminate() {
         let first = parser.chart().nodes.clone();
         parser.parse("a");
         assert_eq!(parser.chart().nodes, first);
+    }
+}
+
+/// A present separator consumes its lexeme, so a rule that reads one
+/// after its own node is no same-span cycle: each separator of a run
+/// extends the span.
+#[test]
+fn a_separator_loop_still_reads_each_separator() {
+    static SEPARATOR: Custom = custom(
+        &[Rule { name: "separator loop", dim: A, items: &[node(A), Item::Separator], weight: 1, build: guarded_copy }],
+        A,
+        A,
+    );
+    for (text, end) in [("a\u{2060}", 2), ("a\u{2060}\u{2060}", 3), ("a\u{200b}\u{feff}\u{2060}", 4)] {
+        CALLS.store(0, Ordering::Relaxed);
+        let mut parser = Parser::new(&SEPARATOR);
+        parser.parse(text);
+        let longest = parser.chart().nodes.iter().filter(|n| n.start == 0).map(|n| n.end).max();
+        assert_eq!(longest, Some(end), "{text:?}");
     }
 }
 
@@ -104,6 +130,17 @@ fn selection_rejects_offsets_inside_a_different_texts_character() {
     assert!(mentions.is_empty(), "selection returned a split UTF-8 character");
     parser.select("", Output::Number, &mut mentions);
     assert!(mentions.is_empty(), "selection returned an out-of-bounds span");
+}
+
+#[test]
+#[should_panic(expected = "opens with no item, an optional word or a separator")]
+fn constructor_rejects_a_rule_opening_with_a_separator() {
+    static BAD: Custom = custom(
+        &[Rule { name: "separator first", dim: A, items: &[Item::Separator, node(A)], weight: 0, build: guarded_copy }],
+        A,
+        A,
+    );
+    Parser::new(&BAD);
 }
 
 #[test]

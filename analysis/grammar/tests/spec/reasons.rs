@@ -27,7 +27,7 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
             Some("bare 'percent' / '%' / 'percentage' noun without a number has value: null in upstream")
         }
 
-        // English DateTime (926 / 970)
+        // English DateTime (925 / 970)
         ("English", "DateTimeModel.json", 30) => Some("ungrammatical 'end of the sunday' resolved as 23:59:59 point"),
         ("English", "DateTimeModel.json", 71 | 74) => {
             Some("bare hour '9' in 'from 9 for 2.5 hrs' is ambiguous between AM and PM in the grammar")
@@ -45,6 +45,9 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
         ("English", "DateTimeModel.json", 170) => {
             Some("'less than 3 days after tomorrow' leaves the named day out (#3964); upstream starts on tomorrow")
         }
+        ("English", "DateTimeModel.json", 173) => Some(
+            "rule B: '3 minutes from today' is today 00:03 as one mention, where upstream keeps a duration and a date",
+        ),
         ("English", "DateTimeModel.json", 195..=197) => {
             Some("span inconsistency: upstream excludes 'the' in 'Show sales in the week 31' but includes it elsewhere")
         }
@@ -115,7 +118,7 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
             Some("non-standard fused fraction spelling 'cientocincoavos' (standard Spanish is 'ciento cincoavos')")
         }
 
-        // Spanish DateTime (705 / 744)
+        // Spanish DateTime (704 / 744)
         ("Spanish", "DateTimeModel.json", 1) => {
             Some("two-letter abbreviation 'sa' without a period or weekday cue is too ambiguous in running text")
         }
@@ -126,6 +129,9 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
         ("Spanish", "DateTimeModel.json", 204 | 473 | 477..=482) => {
             Some("deictic 'este'/'proximo' before an explicit month-day narrows to a single year in upstream")
         }
+        ("Spanish", "DateTimeModel.json", 214) => Some(
+            "rule B: '3 minutos desde hoy' is today 00:03 as one mention, where upstream keeps a duration and a date",
+        ),
         ("Spanish", "DateTimeModel.json", 227) => Some("ungrammatical 'el 1 Feb no mas tardar a las 6:00'"),
         ("Spanish", "DateTimeModel.json", 274) => {
             Some("bare hours 'de las 10 a las 4' emit both daytime and nighttime 12-hour interpretations")
@@ -200,7 +206,7 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
             "'nulde' is refused: an ordinal counted from the start is 1 or more, as English 'zeroth' and Spanish '0º'",
         ),
 
-        // Dutch DateTime (574 / 605)
+        // Dutch DateTime (570 / 605)
         ("Dutch", "DateTimeModel.json", 66) => {
             Some("'rond 11 uur' carries Mod=approx in the grammar whereas upstream omits Mod")
         }
@@ -220,6 +226,9 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
         ("Dutch", "DateTimeModel.json", 148) => {
             Some("'minder dan 3 dagen na morgen' leaves the named day out (#3964); upstream starts on tomorrow")
         }
+        ("Dutch", "DateTimeModel.json", 151 | 374) => Some(
+            "rule B: '3 minuten vanaf vandaag' is today 00:03 as one mention, where upstream keeps a duration and a date",
+        ),
         ("Dutch", "DateTimeModel.json", 152) => Some("ambiguous 'voor de 9e van mei' ('for' vs. 'before' May 9th)"),
         ("Dutch", "DateTimeModel.json", 161 | 375) => {
             Some("span inconsistency: upstream excludes leading 'op' in 'op vorige week dinsdag ...'")
@@ -236,6 +245,9 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
         ("Dutch", "DateTimeModel.json", 205) => {
             Some("'vanaf het middaguur vandaag tot het middaguur morgen' with trailing date after second 'middaguur'")
         }
+        ("Dutch", "DateTimeModel.json", 210) => Some(
+            "rule B: '15 minuten voor volgende maandag' is Sunday 23:45 as one mention; upstream keeps a duration and a range",
+        ),
         ("Dutch", "DateTimeModel.json", 230) => Some("span includes 'een tijdstip' before \"vanaf 7 uur 's morgens\""),
         ("Dutch", "DateTimeModel.json", 264) => {
             Some("upstream corpus bug: '10:00 tot 12:00 maandagmorgen' includes inverted 22:00-to-00:00 reading")

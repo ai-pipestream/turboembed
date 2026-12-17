@@ -13,6 +13,9 @@ use super::points::{at, moment, point_timex, shift};
 use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
 mod decades;
+mod moved;
+mod period_start;
+mod reference;
 mod toward;
 mod yearless;
 
@@ -321,7 +324,7 @@ fn clock_timex(h: u8, c: &Clock) -> TimexTime {
 
 fn clock_range(start: &Point, end: &Point, now: DateTime) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
     if !start.shift.is_zero() || !end.shift.is_zero() {
-        return now_to_shift(start, end, now);
+        return reference::now_to_shift(start, end, now);
     }
     let today = || DateSpec::Rel { grain: TimeGrain::Day, n: 0 };
     let now_clock = |p: &Point| {
@@ -388,22 +391,6 @@ fn clock_range(start: &Point, end: &Point, now: DateTime) -> Option<(TimeKind, T
     Some((TimeKind::DateTimeRange, grain, out))
 }
 
-/// `from now until 3 min later`: now to a shifted now.
-fn now_to_shift(start: &Point, end: &Point, now: DateTime) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
-    if start.time != TimeOfDay::Now || end.time != TimeOfDay::Now || !start.shift.is_zero() || end.shift.millis() < 0 {
-        return None;
-    }
-    let b = shift(now, &end.shift)?;
-    if b < now {
-        return None;
-    }
-    let end_timex = TimexPoint { date: TimexDate::day(b.date()), time: TimexTime::seconds(b.second_of_day()) };
-    let timex = Timex::Range(TimexPoint { date: TimexDate::Present, time: TimexTime::None }, end_timex, end.shift);
-    let span = Some(Span::Range(Some(Instant::DateTime(now)), Some(Instant::DateTime(b))));
-    let grain = super::points::grain(end)?;
-    Some((TimeKind::DateTimeRange, grain, vec![Moment { timex, span, future: true, first: true, whole_end: false }]))
-}
-
 fn datetime_timex(t: DateTime) -> TimexPoint {
     TimexPoint { date: TimexDate::day(t.date()), time: TimexTime::seconds(t.second_of_day()) }
 }
@@ -413,6 +400,9 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
         return None;
     }
     let grain = super::points::grain(start)?;
+    if !start.shift.is_zero() {
+        return moved::moved_for(start, length, grain, now);
+    }
     match (start.date, start.time) {
         (DateSpec::None, TimeOfDay::Clock(c)) => {
             if has_working_days(length) {
@@ -433,6 +423,10 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
                 out.push(Moment { timex, span, future: true, first: k == 0, whole_end: false });
             }
             Some((TimeKind::TimeRange, grain, out))
+        }
+        // Count from the first day of the period.
+        (date, _) if !date.is_day() => {
+            for_length(&Point { date: period_start::first_day(date, now)?, ..*start }, length, now)
         }
         (date, TimeOfDay::Clock(c)) => {
             let (hours, n) = c.hours();

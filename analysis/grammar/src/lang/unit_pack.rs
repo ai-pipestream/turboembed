@@ -67,8 +67,14 @@ pub(crate) struct Word {
 
 impl Word {
     fn accepts_spelling(&self, raw: &str) -> bool {
-        !matches!(self.word, "o" | "oc" | "of" | "ok") || raw.starts_with('º')
+        !needs_degree_sign(self.word) || raw.starts_with('º')
     }
+}
+
+/// A temperature spelling that is a unit only with its degree sign:
+/// `ºF` is one, the word `of` is not.
+pub(crate) fn needs_degree_sign(word: &str) -> bool {
+    matches!(word, "o" | "oc" | "of" | "ok")
 }
 
 pub(crate) const fn w(word: &'static str, unit: Unit, flags: u8) -> Word {
