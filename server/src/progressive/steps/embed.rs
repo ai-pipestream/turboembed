@@ -25,6 +25,12 @@ const MODEL_FIELD: u32 = 7;
 /// `AnalyzePipelineRequest.chunk_budget`, the field a refusal of it names.
 const CHUNK_BUDGET_FIELD: u32 = 19;
 
+/// The pipeline chunker's size weight: a chunk a whole target away from
+/// the target pays what one plain sentence boundary costs
+/// (`Boundaries::UNIT`), as the chunker's other callers price it
+/// (docs/chunker-size-weight.md has the measurement behind it).
+const SIZE_WEIGHT: u32 = 1000;
+
 pub(super) fn is_chunker_step(name: &str) -> bool {
     matches!(name, "turbo:chunker" | "turbo:chunks")
 }
@@ -36,7 +42,8 @@ pub(super) fn bad_budget(message: impl Into<String>) -> Failure {
 /// The chunker's budget: what the request asks for, over the defaults of
 /// the embedding model whose tokens it counts. `model` is the most
 /// tokens one window of that model holds and the tokens every row
-/// carries besides its text; none without an embedding model.
+/// carries besides its text; none without an embedding model. The size
+/// weight is `SIZE_WEIGHT` at every target.
 pub(super) fn chunk_budget(model: Option<(u32, u32)>, asked: Option<&ChunkBudget>) -> Result<Budget, Failure> {
     let (window, overhead) = model.unwrap_or((256, 0));
     let (max_tokens, target_tokens) = asked.map_or((0, 0), |b| (b.max_tokens, b.target_tokens));
@@ -55,7 +62,7 @@ pub(super) fn chunk_budget(model: Option<(u32, u32)>, asked: Option<&ChunkBudget
         return Err(bad_budget(format!("chunk_budget.target_tokens {target_tokens} is over max_tokens {max}")));
     }
     let target = if target_tokens == 0 { (max / 2).max(1) } else { target_tokens };
-    Ok(Budget { max, target, size_weight: target.saturating_mul(2), overhead })
+    Ok(Budget { max, target, size_weight: SIZE_WEIGHT, overhead })
 }
 
 /// The encoder options a progressive call over `loaded` opens its
@@ -371,7 +378,8 @@ mod tests {
         let ask = |max_tokens, target_tokens| ChunkBudget { max_tokens, target_tokens };
         let of =
             |model, asked: Option<ChunkBudget>| chunk_budget(model, asked.as_ref()).map_err(|f| (f.field, f.message));
-        let budget = |max, target, overhead| Ok(Budget { max, target, size_weight: target * 2, overhead });
+        // The size weight is 1000 at every target: one sentence boundary.
+        let budget = |max, target, overhead| Ok(Budget { max, target, size_weight: 1000, overhead });
         // Unasked, and asked with every field 0: as before the field was there.
         assert_eq!(of(Some((510, 2)), None), budget(510, 255, 2));
         assert_eq!(of(Some((510, 2)), Some(ask(0, 0))), budget(510, 255, 2));

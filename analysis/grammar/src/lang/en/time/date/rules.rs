@@ -184,8 +184,8 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         &[node(DIG), glued_word("-"), glued_word("w"), glued(DIG), glued_word("-"), glued(DIG)],
         b_iso_week_day,
     ),
-    rr("period_week_n", PERIOD, &[word("week"), node(DIG)], b_week_n),
-    rr("period_the_week_n", PERIOD, &[word("the"), word("week"), node(DIG)], b_week_n),
+    rr("period_week_n", PERIOD, &[word("week"), node(DIG)], b_week_number),
+    rr("period_the_week_n", PERIOD, &[word("the"), word("week"), node(DIG)], b_week_number),
     rr("period_the_year_word", PERIOD, &[word("the"), word("year"), node(YEAR)], b_year_word),
     rr("period_week_n_of", PERIOD, &[word("week"), node(DIG), word("of"), node(PERIOD)], b_week_n),
     rr("period_nth_week", PERIOD, &[node(ORD), word("week"), word("of"), node(PERIOD)], b_nth_week),
@@ -279,7 +279,7 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("period_cy_glued", PERIOD, &[word("cy"), glued(DIG)], b_calendar_year_glued),
     rr("period_rel_calendar_year", PERIOD, &[node(RELW), word("calendar"), word("year")], b_rel_calendar_year),
     rr("period_year_to_date", PERIOD, &[word("year"), word("to"), word("date")], |_, c| {
-        emit_date(c, DateSpec::YearToDate)
+        (!super::super::context::other_year_before(c)).then(|| emit_date(c, DateSpec::YearToDate))?
     }),
     rr("date_current_date", DATE, &[word("current"), word("date")], |_, c| emit_date(c, DateSpec::CurrentDate)),
     rr("date_to_date", DATE, &[word("to"), word("date")], |_, c| {

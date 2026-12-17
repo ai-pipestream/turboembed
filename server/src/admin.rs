@@ -35,10 +35,9 @@ fn not_admin(what: &str) -> Status {
 }
 
 /// Loads the request's bundle under its name and answers its capability
-/// entry. The bundle's licence is checked for the request's user first
-/// (a GLiREL package always, a manifest bundle on a server with a
-/// catalog), and the registration keeps that user for a reload; a failed
-/// load leaves nothing registered.
+/// entry. The bundle's licences are checked first, for the request's user
+/// and the licences it accepts for this load (catalog/gate.rs), with or
+/// without a catalog; a failed load leaves nothing registered.
 pub(crate) async fn load_bundle(
     state: &Arc<State>,
     admin: bool,
@@ -49,13 +48,16 @@ pub(crate) async fn load_bundle(
         return Err(not_admin("LoadBundle"));
     }
     let (name, config) = load_config(&req).map_err(plain)?;
-    // GLiREL packages are gated with or without a catalog (an accept-first
-    // package needs one); a manifest bundle only on a server with one.
-    let (catalog, bundle, user) = (catalog.cloned(), req.bundle.clone(), req.user.clone());
-    tokio::task::spawn_blocking(move || crate::catalog::check_bundle_load(catalog.as_ref(), &bundle, &user, 12))
+    if asks_licences(&req.bundle) {
+        let store = crate::catalog::store(catalog, state.zoo_home.as_deref());
+        let (bundle, user, accepted) = (req.bundle.clone(), req.user.clone(), req.accept_licences.clone());
+        tokio::task::spawn_blocking(move || {
+            crate::catalog::check_load(&store, &bundle, &crate::catalog::Yes::request(&user, &accepted))
+        })
         .await
         .map_err(|e| plain(Failure::new(TURBO_E_INTERNAL, 0, format!("the licence check failed: {e}"))))?
-        .map_err(plain)?;
+        .map_err(|r| r.to_status())?;
+    }
     let vocabulary = vocabulary(state, &req).await?;
     // The registration this request owns, by identity, through loading,
     // the answer, and rollback: a same-named replacement is a different
@@ -71,6 +73,14 @@ pub(crate) async fn load_bundle(
     }
     let capabilities = capabilities(&registered)?;
     Ok(Response::new(LoadBundleResponse { capabilities: Some(capabilities) }))
+}
+
+/// Whether a load of `bundle` asks about its licences first. The light
+/// build serves no GLiNER, GLiNER2 or GLiREL package and refuses one by
+/// the build's name when it loads (state.rs), so it asks nothing first:
+/// a yes would not make it load.
+fn asks_licences(bundle: &str) -> bool {
+    cfg!(feature = "full") || crate::state::PackageKind::at(std::path::Path::new(bundle)).is_none()
 }
 
 /// The vocabulary the request binds, resolved from the store.

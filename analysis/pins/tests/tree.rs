@@ -174,8 +174,12 @@ fn names_a_model(var: &str) -> bool {
 
 /// Sources that read such a variable and need no turbo_pins call, each for
 /// the reason given.
-const EXEMPT: [(&str, &str); 4] = [
+const EXEMPT: [(&str, &str); 5] = [
     ("server/src/config.rs", "the server's own configuration of the bundles it serves, not a test"),
+    (
+        "bench/tests/tree/manual.rs",
+        "holds ci.yml to the variable's name and loads no model; the workflow makes the bundles it names from pinned recipes",
+    ),
     ("core/tests/sentencepiece.rs", "pins each model it reads by SHA-512 in FETCHED and checks it at load"),
     (
         "docs/receipts/document-trace/main.rs",

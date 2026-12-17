@@ -139,7 +139,10 @@ fn paired(c: &Ctx<'_>) -> bool {
     if (c.start + 2..join).any(unit_bound) && !crate::time::comparison::horizontal_gaps(c, c.start) {
         return false;
     }
-    if matches!(c.word(c.start), "las" | "la" | "de" | "desde" | "entre") || super::super::after_article(c) {
+    if matches!(c.word(c.start), "las" | "la" | "de" | "desde" | "entre")
+        || (c.word(c.start) == "a" && c.start + 1 < c.end && c.word(c.start + 1) == "partir")
+        || super::super::after_article(c)
+    {
         return true;
     }
     !(c.start..c.end.saturating_sub(1)).any(|i| c.word(i) == "a" && matches!(c.word(i + 1), "las" | "la"))
