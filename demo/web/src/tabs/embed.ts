@@ -144,7 +144,7 @@ async function run(): Promise<void> {
         parameters: parameters(),
         inputs: [{ name: "texts", datatype: "BYTES", shape: [BigInt(texts.length)], contents: { bytesContents: texts.map((t) => encoder.encode(t)) } }],
       });
-      results.push({ name, meta, ms: performance.now() - t0, reply, vectors: vectorsOf(reply) });
+      results.push({ name, meta, ms: performance.now() - t0, reply, vectors: vectorsOf(reply, texts.length) });
     } catch (e) {
       results.push({ name, meta, ms: performance.now() - t0, error: describe(e) });
     }

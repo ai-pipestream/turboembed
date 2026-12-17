@@ -84,12 +84,21 @@ fn entry(line: &str, number: u32) -> Result<Entry, String> {
     if path == crate::manual::SUMMARY || path == crate::manual::BLOCKS {
         return Err(format!("`{path}` is not a lesson file: the index and the block registry are not lessons"));
     }
-    let plain = path.split('/').all(|part| {
+    // The slug becomes both a URL and a directory. For example, removing
+    // the extension from `...md` leaves a parent directory.
+    let slug = crate::links::slug(path);
+    let plain = slug.split('/').all(|part| {
         !part.is_empty()
             && part != "."
             && part != ".."
+            && !part.eq_ignore_ascii_case("index.html")
             && part.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
     });
+    if slug.split('/').next().is_some_and(|part| part.eq_ignore_ascii_case(crate::page::STYLE_NAME)) {
+        return Err(format!(
+            "Choose a different file name for `{path}`. The manual uses `manual.css` for its stylesheet."
+        ));
+    }
     if !plain || !path.ends_with(".md") {
         return Err(format!("`{path}` is not a lesson file: give its path under the manual folder, ending in `.md`"));
     }

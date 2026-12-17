@@ -8571,11 +8571,15 @@ function half(bits) {
   if (e === 31) return f ? NaN : s2 * Infinity;
   return s2 * (1 + f / 1024) * 2 ** (e - 15);
 }
-function vectorsOf(reply) {
+function vectorsOf(reply, expectedRows) {
   const out = reply.outputs[0];
   const raw = reply.rawOutputContents[0];
   if (!out || !raw) throw new Error("the reply has no vectors");
   const [rows2, dim] = out.shape.map(Number);
+  if (out.shape.length !== 2 || !Number.isSafeInteger(rows2) || !Number.isSafeInteger(dim) || rows2 <= 0 || dim <= 0) {
+    throw new Error("Expected a matrix of vectors with a positive row count and width.");
+  }
+  if (expectedRows !== void 0 && rows2 !== expectedRows) throw new Error(`Expected ${expectedRows} ${expectedRows === 1 ? "row" : "rows"}, received ${rows2}.`);
   const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
   const width = out.datatype === "FP32" ? 4 : out.datatype === "FP16" || out.datatype === "BF16" ? 2 : 0;
   if (!width) throw new Error(`vectors in ${out.datatype} are not shown`);
@@ -8697,7 +8701,7 @@ async function run2() {
         parameters: parameters(),
         inputs: [{ name: "texts", datatype: "BYTES", shape: [BigInt(texts2.length)], contents: { bytesContents: texts2.map((t) => encoder.encode(t)) } }]
       });
-      results.push({ name, meta, ms: performance.now() - t0, reply, vectors: vectorsOf(reply) });
+      results.push({ name, meta, ms: performance.now() - t0, reply, vectors: vectorsOf(reply, texts2.length) });
     } catch (e) {
       results.push({ name, meta, ms: performance.now() - t0, error: describe(e) });
     }
@@ -11421,8 +11425,8 @@ async function embed(model3, query, passages) {
   const out = $("sem-sim");
   const q = await inference.modelInfer({ modelName: model3, parameters: role(model3, "PROMPT_QUERY"), inputs: [texts("texts", [query])] });
   const p = await inference.modelInfer({ modelName: model3, parameters: role(model3, "PROMPT_DOCUMENT"), inputs: [texts("texts", passages)] });
-  const qv = vectorsOf(q)[0];
-  const pv = vectorsOf(p);
+  const qv = vectorsOf(q, 1)[0];
+  const pv = vectorsOf(p, passages.length);
   const sim = matrix(pv);
   const k = Math.max(1, parseInt(input("sem-k").value, 10) || 3);
   const near = pv.map((v, i) => ({ i, s: cosine(qv, v) })).sort((a, b) => b.s - a.s);
@@ -12650,13 +12654,15 @@ function mount(block, recipe2, page2) {
   const lineKeys = [];
   const empty = () => lineKeys.some((k) => !settings().all(k).length);
   let running3 = null;
+  let revision = 0;
   const changed2 = (key3, values) => {
     chosen[key3] = values;
     showCommand();
     if (call.open) showCall();
-    if (running3) return;
+    revision++;
+    running3?.abort();
     answer3.replaceChildren();
-    run4.disabled = empty();
+    run4.disabled = running3 !== null || empty();
     status3.className = "turbo-status";
     status3.textContent = empty() ? "Write at least one line to run." : "Changed. Press Run.";
   };
@@ -12695,6 +12701,7 @@ function mount(block, recipe2, page2) {
   stop6.addEventListener("click", () => running3?.abort());
   run4.addEventListener("click", async () => {
     if (running3 || run4.disabled) return;
+    const submitted = revision;
     const mine = new AbortController();
     running3 = mine;
     open2.add(mine);
@@ -12703,11 +12710,18 @@ function mount(block, recipe2, page2) {
     stop6.hidden = false;
     block.setAttribute("aria-busy", "true");
     const t0 = performance.now();
-    const tick = setInterval(() => status3.textContent = `Running, ${elapsed(performance.now() - t0)}`, 200);
+    const tick = setInterval(() => {
+      if (submitted === revision) status3.textContent = `Running, ${elapsed(performance.now() - t0)}`;
+    }, 200);
     status3.textContent = "Running";
     status3.className = "turbo-status";
     try {
       const { request, reply } = await once(recipe2, settings(), ctx, block.dataset.turboName ?? "");
+      if (submitted !== revision) return;
+      if (mine.signal.aborted) {
+        status3.textContent = "Stopped.";
+        return;
+      }
       const ms = performance.now() - t0;
       const broken2 = drawn(() => recipe2.draw(answer3, reply, request, ctx));
       if (broken2) {
@@ -12718,6 +12732,7 @@ function mount(block, recipe2, page2) {
         status3.textContent = ctx.source.kind === "live" ? tripLine(ms) : "A recorded answer: nothing was sent.";
       }
     } catch (e) {
+      if (submitted !== revision) return;
       if (cancelled(e) || mine.signal.aborted) {
         status3.textContent = "Stopped.";
       } else {
@@ -12741,10 +12756,20 @@ function mount(block, recipe2, page2) {
   const to2 = why.length || !home ? void 0 : recipe2.tab?.(settings(), context(never));
   if (to2) {
     const link2 = el("a", { href: `${home}#${to2.tab}`, title: `Opens the workbench's ${to2.label} tab with what this block holds, in place of what the tab held.`, text: `Open in the ${to2.label} tab` });
-    link2.addEventListener("click", () => {
-      for (const [id, value] of Object.entries(recipe2.tab?.(settings(), context(never)).fields ?? {})) remember(id, value);
+    const warning = el("span", { role: "alert" });
+    link2.addEventListener("click", (event2) => {
+      warning.textContent = "";
+      for (const [id, value] of Object.entries(recipe2.tab?.(settings(), context(never)).fields ?? {})) {
+        remember(id, value);
+        if (recall(id) !== value) {
+          event2.preventDefault();
+          warning.className = "turbo-error";
+          warning.textContent = ` Your browser couldn't save this text. Copy it and paste it into the ${to2.label} tab.`;
+          return;
+        }
+      }
     });
-    onward = el("p", { class: "turbo-open" }, link2);
+    onward = el("p", { class: "turbo-open" }, link2, warning);
   }
   const live = el("div", { class: "turbo-live" }, boxes, el("div", { class: "turbo-controls" }, picks, run4, stop6, status3), off2, answer3, call, onward);
   block.querySelector(".turbo-live")?.remove();
