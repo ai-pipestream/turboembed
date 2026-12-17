@@ -12,9 +12,9 @@ import { fieldRows, textOf, typeOf } from "../src/learn/call.js";
 import { commandOf, each, linesOf, path, settingsOf, type Context, type Recipe } from "../src/learn/contract.js";
 import { counted, reading, shade } from "../src/learn/figures/similarity.js";
 import { RUNS } from "../src/learn/registry.js";
-import { drawn, failure, methodOf, once, tripLine } from "../src/learn/run.js";
+import { drawn, failure, methodOf, once, shown, tripLine } from "../src/learn/run.js";
 import { matched } from "../src/learn/runs/embed.js";
-import { vectorsOf } from "../src/vectors.js";
+import { cosine, vectorsOf } from "../src/vectors.js";
 
 const attributes = [
   { name: "class", value: "turbo-block" },
@@ -247,6 +247,19 @@ test("a cosine that is no number shades nothing", () => {
 test("an answer that cannot be drawn says the server answered", () => {
   assert.equal(drawn(() => {}), "");
   assert.equal(drawn(() => { throw new Error("FP64 is not read here"); }), "The server answered, but this block could not draw it: FP64 is not read here");
+});
+
+test("a cosine of a vector that is no number is no number, not a score", () => {
+  assert.ok(Number.isNaN(cosine([Number.NaN, 0], [1, 0])));
+  assert.ok(Number.isNaN(cosine([1, 0], [Number.NaN, 0])));
+  // A vector of zeros still compares as 0, on the page and in the program.
+  assert.equal(cosine([0, 0], [1, 0]), 0);
+  assert.equal(cosine([1, 0], [1, 0]), 1);
+});
+
+test("a request that cannot be made for the settings says why in the call panel", () => {
+  assert.equal(shown(() => {}), "");
+  assert.equal(shown(() => { throw new Error("no model is chosen"); }), "This block cannot show the call for these settings: no model is chosen");
 });
 
 test("run embed draws only an answer with one vector per text", () => {
