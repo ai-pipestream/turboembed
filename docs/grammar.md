@@ -511,7 +511,9 @@ where they choose a reading:
   with the half on the next line. A half before a percent word is half a
   percent of its own (`5 dollars and a half percent`). A half that is
   another unit's (`5 dollars and a half liter`) leaves the money as it
-  is.
+  is, and so does a half with a dash and a word after it, in the same
+  paragraph: `5 dollars and a half-hour` is 5 dollars and half an hour,
+  and `5 dollars and a half-price` keeps 5 dollars.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a

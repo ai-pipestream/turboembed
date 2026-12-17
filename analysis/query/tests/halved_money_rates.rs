@@ -289,3 +289,70 @@ fn a_half_that_starts_a_count_is_not_the_moneys() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// A dash after the half joins it to what follows (`a half-hour`, `a
+/// half-liter`, `a half - hour`, `half-price`): the half is no part of
+/// the money, which keeps its whole count, and the half's own reading
+/// stands as it does with no money before it. In `es` and `nl` the money
+/// keeps its whole count too.
+#[test]
+fn a_dash_after_the_half_keeps_it_out_of_the_money() {
+    let usd = Currency::parse("USD").unwrap();
+    let mut failures = Vec::new();
+    let en = analyzer("en");
+    for (query, whole, other, free) in [
+        ("5 dollars and a half-hour", "5", Some("a half-hour"), ""),
+        ("5 dollars and half-hour", "5", Some("half-hour"), ""),
+        ("5 dollars and a half-day", "5", Some("a half-day"), ""),
+        ("5 dollars and a half-hour ago", "5", Some("a half-hour ago"), ""),
+        ("10 dollars and a half-hour lunch", "10", Some("a half-hour"), "lunch"),
+        ("5 dollars and a half-liter", "5", Some("a half-liter"), ""),
+        ("5 dollars and a half-mile", "5", Some("a half-mile"), ""),
+        ("5 dollars and a half - hour", "5", Some("a half - hour"), ""),
+        ("5 dollars and a half-dozen eggs", "5", None, "half dozen eggs"),
+        ("5 dollars and a half-price", "5", None, "half price"),
+        ("5 dollars and a half-hearted", "5", None, "half hearted"),
+        ("5 dollars and a half\u{2010}hour", "5", None, "half hour"),
+        ("5 dollars and a half\u{2014}hour", "5", None, "half hour"),
+        ("5 dollars and a half\n-hour", "5", Some("a half\n-hour"), ""),
+    ] {
+        let money = ("5 dollars".replace('5', whole), QueryComparisonOp::Eq, Some((whole.to_owned(), usd, None)));
+        let want: Vec<Row> =
+            [Some(money), other.map(|s| (s.to_owned(), QueryComparisonOp::Eq, None))].into_iter().flatten().collect();
+        let got = rows(&en, query);
+        let same = got.0.len() == want.len()
+            && got.0.iter().zip(&want).all(|(g, w)| g.0 == w.0 && g.2 == w.2)
+            && got.1 == free;
+        if !same {
+            failures.push(format!("en {query:?}: got {got:?}; want {want:?}, free {free:?}"));
+        }
+    }
+    // A dash past a paragraph break, or with no word after it, is not the
+    // half's: the money has its half. In `nl` the query's own half path
+    // reads these, with no English grammar before it.
+    for profile in ["en", "nl"] {
+        let a = analyzer(profile);
+        for query in [
+            "5 dollars and a half\n\n- hour",
+            "5 dollars and a half -\n\nhour",
+            "5 dollars and a half -- thanks",
+            "5 dollars and a half - ",
+        ] {
+            let (got, _) = rows(&a, query);
+            if got.first().and_then(|(_, _, money)| money.clone()) != Some(("5.5".to_owned(), usd, None)) {
+                failures.push(format!("{profile} {query:?}: got {got:?}; want the money 5.5 USD first"));
+            }
+        }
+    }
+    for profile in ["es", "nl"] {
+        let a = analyzer(profile);
+        for query in ["5 dollars and a half-liter", "5 dollars and a half-price", "5 dollars and a half\u{2014}hour"] {
+            let (got, _) = rows(&a, query);
+            let money: Vec<_> = got.iter().filter_map(|(_, _, money)| money.clone()).collect();
+            if money != [("5".to_owned(), usd, None)] {
+                failures.push(format!("{profile} {query:?}: got {got:?}; want one money, 5 USD"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

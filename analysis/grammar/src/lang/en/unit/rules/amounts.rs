@@ -1,5 +1,7 @@
 use super::*;
 
+use turbo_unicode::category::{GeneralCategory, general_category};
+
 use crate::engine::Grammar;
 use crate::lang::en::unit::ENGLISH_UNITS;
 use crate::lang::en::{DOZEN, ENGLISH, NEG_WORD};
@@ -61,8 +63,10 @@ pub(super) fn b_major_minor(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
 /// a half`) has no such reading. The half can stand on the next line, as
 /// it can where a query joins it to the money, but not past a paragraph
 /// break. A half before another unit, a percent word or `%` (`3 dollars
-/// and a half liter`, `5 dollars and a half percent`) or a temporal reference
-/// (`5 dollars and a half an hour ago`) stays with what follows.
+/// and a half liter`, `5 dollars and a half percent`), a temporal reference
+/// (`5 dollars and a half an hour ago`) or a dash with a word or number
+/// after it (`a half-hour`, `a half - hour`, `half-price`) stays with what
+/// follows.
 pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let major = qty(&v[0]);
     let and = if ctx.word(ctx.end - 2) == "and" { ctx.end - 2 } else { ctx.end - 3 };
@@ -100,7 +104,16 @@ pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let counts =
         |i: usize| word(i).is_some_and(|w| ENGLISH.lexicon().lookup(w).iter().any(|e| matches!(e.dim, SCALE | DOZEN)));
     let count_after = counts(ctx.end) || matches!(word(ctx.end), Some("a" | "an")) && counts(ctx.end + 1);
-    if !digits || !signed || paragraph_break || unit_after || temporal_after || count_after {
+    // A dash after the half joins it to the word after the dash, in one
+    // paragraph: `a half-hour`, `a half-liter`, `half-price`, `a half -
+    // hour`.
+    let dash_after = ctx.after().is_some_and(|a| {
+        ctx.punct(a).is_some_and(|c| general_category(c) == GeneralCategory::Pd)
+            && ctx.joins_previous(a)
+            && ctx.joins_previous(a + 1)
+            && ctx.lexeme(a + 1).kind != Kind::Punct
+    });
+    if !digits || !signed || paragraph_break || unit_after || temporal_after || count_after || dash_after {
         return None;
     }
     // Dec normalizes -0 to zero. The written sign still applies to the half.
@@ -136,7 +149,7 @@ pub(super) fn b_major_hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
 }
 
 pub(super) fn is_currency_sign(c: char) -> bool {
-    turbo_unicode::category::general_category(c) == turbo_unicode::category::GeneralCategory::Sc
+    general_category(c) == GeneralCategory::Sc
 }
 
 /// `$5 per hour`, `20 euros a day`: a money amount as a rate.

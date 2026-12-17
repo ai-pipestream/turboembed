@@ -46,11 +46,29 @@ fn is_whole_numeral(word: &str) -> bool {
 
 /// The half after byte offset `after_end`, which may follow a trailing
 /// currency symbol such as `50€`, that closes the money before it: its
-/// joining word is word `link`, and no unit follows the half. In `5
-/// dollars and a half liter` the half is the liter's.
+/// joining word is word `link`, and no unit or dash follows the half. In
+/// `5 dollars and a half liter` the half is the liter's, and in `5
+/// dollars and a half-hour` or `a half-price` it joins the word after
+/// the dash.
 fn closing_half_after(src: &str, toks: &[Span], after_end: u32, link: usize) -> Option<usize> {
     let half = half_after_span(src, toks, after_end, link)?;
-    (!unit_follows_half(src, toks, link, half)).then_some(half)
+    (!unit_follows_half(src, toks, link, half) && !dash_follows(src, toks[half].end)).then_some(half)
+}
+
+/// Whether a dash comes after byte offset `end`, glued or with spaces
+/// but no paragraph break around it, and a word or number after it:
+/// `-hour`, ` - hour`, `\u{2014}hour`.
+fn dash_follows(src: &str, end: u32) -> bool {
+    let gap = |s: &str| s.find(|c: char| !c.is_whitespace()).unwrap_or(s.len());
+    let rest = &src[end as usize..];
+    let at = gap(rest);
+    let mut chars = rest[at..].chars();
+    let dash = chars.next().is_some_and(|c| general_category(c) == GeneralCategory::Pd);
+    let after = chars.as_str();
+    let next = gap(after);
+    dash && (at == 0 || is_space(&rest[..at]))
+        && (next == 0 || is_space(&after[..next]))
+        && after[next..].starts_with(char::is_alphanumeric)
 }
 
 fn is_currency_symbol(c: char) -> bool {
