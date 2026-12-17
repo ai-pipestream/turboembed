@@ -491,6 +491,19 @@ pub fn dates(spec: DateSpec, now: DateTime) -> Option<Choice> {
         DateSpec::HolidayWeekendNear { holiday: h, future } => {
             holiday_weekend(holiday_near(h, future, today)?).map(Choice::one)
         }
+        DateSpec::HolidayDays { holiday: h, days, year } => {
+            let length = Duration::units(Unit::Day, i32::from(days))?;
+            let run = |y: i32| range_period(holiday(h, y)?, length, None);
+            if let Some(y) = year.year(ry) {
+                return run(y).map(Choice::one);
+            }
+            // The run of the reference's year is both past and future
+            // while it lasts.
+            let this = holiday(h, ry)?;
+            let py = if this <= today { ry } else { ry.checked_sub(1)? };
+            let fy = if plus(this, &length)? > today { ry } else { ry.checked_add(1)? };
+            Some(Choice { past: run(py)?, future: run(fy)? })
+        }
         DateSpec::YearSlice { year, unit, count, last } => {
             let y = if year == YearRef::Any { ry } else { year.year(ry)? };
             let n = i32::from(count);

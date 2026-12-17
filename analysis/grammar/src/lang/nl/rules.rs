@@ -245,11 +245,13 @@ fn b_ordinal_sum(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     ordinal(l.value.to_i64()?.checked_add(o.value)?, (o.flags & PLURAL) | SPELLED, ctx)
 }
 
+/// The [`ORD_SUFFIX`] id of `ste`: `1ste`, `8ste`, `20ste`, `100ste`.
+pub(crate) const STE: i64 = 1;
+
 /// The suffix Dutch gives a digit ordinal: `ste` after what is spelled
 /// with `-ste` (`1ste`, `8ste`, `20ste`, `100ste`), `de` after the rest
 /// (`2de`, `11de`, `102de`); `e` goes with any (`11e`).
-fn suffix_fits(n: i64, suffix: i64) -> bool {
-    const STE: i64 = 1;
+pub(crate) fn suffix_fits(n: i64, suffix: i64) -> bool {
     let want = match n % 100 {
         0 | 1 | 8 | 20..=99 => STE,
         _ => 2,

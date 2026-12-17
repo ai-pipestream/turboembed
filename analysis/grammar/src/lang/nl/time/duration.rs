@@ -2,12 +2,19 @@
 //! paar minuten`, `enige weken`, `de hele dag`, `1 uur en 30 minuten`,
 //! `een jaar en een kwart`, `meer dan 4 dagen`.
 
-use crate::engine::{Item, Rule, node, opt_word, word};
+use crate::engine::{Ctx, Grammar, Item, Rule, node, opt_word, word};
 use crate::lang::en::time::duration as en;
 use crate::lang::en::time::r;
+use crate::value::Value;
 
 use super::super::NUM;
 use super::{AMOUNT, DUR, UNIT};
+
+/// `een dag en een half`, but not the `en een half` of `een halve dag en
+/// een half jaar`.
+fn b_dur_and_half(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    en::and_half_of_own_unit(v, c, super::DUTCH_TIMES.lexicon(), UNIT)
+}
 
 const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item], build: crate::engine::Build) -> Rule {
     r(name, dim, 0, items, build)
@@ -31,7 +38,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("dur_whole_all_the", DUR, &[word("heel"), word("de"), node(UNIT)], en::b_dur_one),
     rr("dur_another", DUR, &[word("andere"), node(UNIT)], en::b_dur_one),
     rr("dur_sum", DUR, &[node(DUR), opt_word(","), opt_word("en"), node(DUR)], en::b_dur_sum),
-    rr("dur_and_half", DUR, &[node(DUR), word("en"), opt_word("een"), word("half")], en::b_dur_and_half),
+    rr("dur_and_half", DUR, &[node(DUR), word("en"), opt_word("een"), word("half")], b_dur_and_half),
     rr("dur_and_quarter", DUR, &[node(DUR), word("en"), word("een"), word("kwart")], en::b_dur_and_quarter),
     rr("dur_more", DUR, &[word("meer"), word("dan"), node(DUR)], en::b_more),
     rr("dur_longer", DUR, &[word("langer"), word("dan"), node(DUR)], en::b_more),
