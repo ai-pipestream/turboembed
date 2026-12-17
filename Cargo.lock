@@ -2597,6 +2597,7 @@ dependencies = [
  "turbo-entity-linker",
  "turbo-pins",
  "turbo-scratch",
+ "turbo-tokenize",
  "turbo-trainer",
  "turbo-zoo",
 ]
