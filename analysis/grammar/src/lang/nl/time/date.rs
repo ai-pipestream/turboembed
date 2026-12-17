@@ -93,7 +93,21 @@ fn other_period(c: &Ctx<'_>, end: usize) -> bool {
         && c.is_punct(end, '.')
         && c.lexeme(end - 1).end == c.lexeme(end).start;
     let van = end + usize::from(dotted);
-    c.joins_previous(van) && c.word(van) == "van" && !(c.joins_previous(van + 1) && c.word(van + 1) == "vandaag")
+    if !(c.joins_previous(van) && c.word(van) == "van" && !(c.joins_previous(van + 1) && c.word(van + 1) == "vandaag"))
+    {
+        return false;
+    }
+    // A bare count after `van` is no other period: `het decennium van 30
+    // jaar` keeps the decade, the count stays a count.
+    let bare_count = van + 2 < c.lexed.len()
+        && c.joins_previous(van + 1)
+        && c.joins_previous(van + 2)
+        && {
+            let n = c.word(van + 1);
+            !n.is_empty() && n.chars().all(|ch| ch.is_ascii_digit())
+        }
+        && super::DUTCH_TIMES.lexicon().lookup(c.word(van + 2)).iter().any(|e| e.dim == UNIT);
+    !bare_count
 }
 
 /// Check before a modifier or ordinal can use the current year in
