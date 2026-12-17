@@ -244,22 +244,29 @@ fn after_an_era(text: &str, span: Span) -> bool {
     opens && crate::lang_model::with_lowercase(word, |w| ERAS.contains(&w))
 }
 
-/// Whether `surface` is a spelled Spanish half before the inch sign `in`
-/// (`medio in`, `media in`). In a query that `in` is the English word of a
-/// mixed query (`3 km y medio in length`), as
-/// [`turbo_grammar::lang::half_opens_unit`] reads it after `y`, so the
-/// half there is no inch and leaves the quantity before it refused.
-fn half_before_in(surface: &str) -> bool {
-    let mut words = surface.split_whitespace();
+/// Whether the quantity at `span` is a spelled Spanish half before the
+/// inch sign `in` (`medio in`, `media in`) that joins a unit before it
+/// with `y`, in one paragraph. After `y` that `in` is the English word of
+/// a mixed query (`3 km y medio in length`), as
+/// [`turbo_grammar::lang::half_opens_unit`] reads it, so the half there is
+/// no inch and leaves the quantity before it refused. A half inch with no
+/// `y` before it (`medio in`) still reads.
+fn half_after_y_before_in(text: &str, span: Span) -> bool {
+    let mut words = text[span.range()].split_whitespace();
     let half = words.next().is_some_and(|w| w.eq_ignore_ascii_case("medio") || w.eq_ignore_ascii_case("media"));
-    half && words.next().is_some_and(|w| w.eq_ignore_ascii_case("in")) && words.next().is_none()
+    let inch = words.next().is_some_and(|w| w.eq_ignore_ascii_case("in")) && words.next().is_none();
+    let before = &text[..span.start as usize];
+    let word = before.trim_end();
+    let gap = &before[word.len()..];
+    let link = word.rsplit(|c: char| !c.is_alphanumeric()).next().is_some_and(|w| w.eq_ignore_ascii_case("y"));
+    half && inch && link && !gap.is_empty() && !turbo_grammar::engine::paragraph_break_in(gap)
 }
 
 fn query_quantities(text: &str, quantities: Quantities, grammar: usize, full: bool) -> Quantities {
     let ambiguous = |i: Ix<Quantities>, span: Span| {
         let surface = &text[span.range()];
         (!full && ambiguous_storage(surface))
-            || grammar == SPANISH && half_before_in(surface)
+            || grammar == SPANISH && half_after_y_before_in(text, span)
             || match quantities.parsed_unit(i) {
                 Some(Unit::Age(Age::Unstated)) if quantities.value(i).to_f64() > OLDEST_AGE => true,
                 Some(Unit::Age(Age::Unstated)) if after_an_era(text, span) => true,

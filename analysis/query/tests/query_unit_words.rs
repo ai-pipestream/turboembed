@@ -458,19 +458,24 @@ fn a_decimal_digit_outside_ascii_reads_as_its_ascii_twin() {
     check("en", &[("age \u{ff18}\u{ff17}", &["87 age `age \u{ff18}\u{ff17}`"])]);
 }
 
-/// In a Spanish query a spelled half before `in` is no inch: that `in`
-/// is the English word of a mixed query (`3 km y medio in length`), so
-/// the quantity with the half after its unit stays refused, as #4112
-/// reads it. The half of an inch written in Spanish still reads.
+/// In a Spanish query a spelled half before `in` that joins a unit
+/// before it with `y` is no inch: that `in` is the English word of a
+/// mixed query (`3 km y medio in length`), so the quantity with the half
+/// after its unit stays refused, as #4112 reads it. A half inch with no
+/// `y` before it, or after a paragraph break, still reads.
 #[test]
-fn a_spanish_half_before_in_is_no_inch() {
+fn a_spanish_half_after_y_before_in_is_no_inch() {
     check(
         "es",
         &[
-            ("medio in", &[]),
-            ("MEDIA IN", &[]),
             ("3 km y medio in length", &[]),
+            ("3 metros Y MEDIA IN length", &[]),
+            ("3 km y\nmedio in length", &[]),
             ("3 metros y medio in length", &[]),
+            ("3 km y\n\nmedio in", &["3 km `3 km`", "0.5 in `medio in`"]),
+            ("medio in", &["0.5 in `medio in`"]),
+            ("MEDIA IN", &["0.5 in `MEDIA IN`"]),
+            ("cortar medio in", &["0.5 in `medio in`"]),
             ("media pulgada", &["0.5 in `media pulgada`"]),
             ("3 in", &["3 in `3 in`"]),
             ("3 metros y medio litro", &["3 m `3 metros`", "0.5 l `medio litro`"]),
