@@ -355,11 +355,12 @@ fn percent_at(ctx: &Ctx<'_>, a: usize, units: &Lexicon) -> bool {
 /// `5 dollars and a half`, `5 euros y medio`, `3 euro en een half`: a
 /// whole count of a unit of money, the word `link` and half of that unit,
 /// read as its decimal (5.5 dollars) so a rate can follow. The count is
-/// right before the unit, a numeral of digits after an optional sign or
+/// right before the unit, a numeral of digits, plain or grouped (`1,200`
+/// in English, `1.200` in Spanish and Dutch), after an optional sign or
 /// negation word (`-3`, `minus 3`) or words below a hundred (`three`,
 /// `twenty-five`, `treinta y cinco`), so a fraction (`3.5 dollars and a
-/// half`), a scale (`5 million dollars and a half`) or a hundred has no
-/// such reading. The half can stand on the next line, as it can where a
+/// half`, `3.0`), a scale (`5 million dollars and a half`) or a hundred
+/// has no such reading. The half can stand on the next line, as it can where a
 /// query joins it to the money, but not past a paragraph break. A half
 /// before another unit of `units` or a percent word is that word's (`3
 /// dollars and a half liter`, `5 euro en een half procent`), a half
@@ -375,7 +376,7 @@ pub(crate) fn money_and_half(v: &[Value], ctx: &Ctx<'_>, link: &str, units: &Lex
     let num_word = |i: usize| {
         ctx.lexeme(i).kind == Kind::Word && units.lookup(ctx.word(i)).iter().any(|e| NUMBER_WORDS.contains(&e.dim))
     };
-    let digits = ctx.lexeme(count).kind == Kind::Numeral && ctx.raw(count).bytes().all(|b| b.is_ascii_digit());
+    let digits = ctx.lexeme(count).kind == Kind::Numeral && whole_digits(ctx.raw(count), ctx.lexed.numeral(count));
     let words = written(count);
     let lead = (ctx.start..count).all(|i| {
         ctx.lexeme(i).kind == Kind::Punct
@@ -427,6 +428,14 @@ pub(crate) fn money_and_half(v: &[Value], ctx: &Ctx<'_>, link: &str, units: &Lex
             }));
     let half = Dec::from_i64(if negative { -5 } else { 5 }).shift(-1)?;
     quantity(major.value().checked_add(half)?, major.unit())
+}
+
+/// Whether a numeral written `raw` has the value `value` with every digit
+/// in its whole part, as `5`, `1,200` and `1 200` have: `3.0`, `1.200`
+/// read as 1.2 in English and `1,200.50` have a fraction.
+fn whole_digits(raw: &str, value: Option<Dec>) -> bool {
+    let digits: Vec<u8> = raw.bytes().filter(u8::is_ascii_digit).collect();
+    value == Some(Dec::from_digits(&digits, b""))
 }
 
 #[cfg(test)]

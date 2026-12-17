@@ -178,4 +178,16 @@ fn money_and_a_half_leaves_a_half_after_a_dash() {
     check("5 dollars and a half -\n\nhour", &["5 dollars and a half = 5.5 Dollar"]);
     check("5 dollars and a half -- thanks", &["5 dollars and a half = 5.5 Dollar"]);
     check("5 dollars and a half-", &["5 dollars and a half = 5.5 Dollar"]);
+    check("5 dollars and a half -\u{bd}", &["5 dollars and a half = 5.5 Dollar"]);
+}
+
+#[test]
+fn money_and_a_half_after_a_grouped_count() {
+    check("1,200 dollars and a half", &["1,200 dollars and a half = 1200.5 Dollar"]);
+    check("1 200 dollars and a half", &["1 200 dollars and a half = 1200.5 Dollar"]);
+    check("1,000,000 dollars and a half", &["1,000,000 dollars and a half = 1000000.5 Dollar"]);
+    // A numeral with a fraction has no half: `1.200` is 1.2 in English.
+    check("1.200 dollars and a half", &["1.200 dollars = 1.2 Dollar"]);
+    check("1,200.00 dollars and a half", &["1,200.00 dollars = 1200 Dollar"]);
+    check("3.0 dollars and a half", &["3.0 dollars = 3 Dollar"]);
 }

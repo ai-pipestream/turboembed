@@ -507,8 +507,9 @@ where they choose a reading:
   The English, Spanish and Dutch grammars read a count of money and a
   half themselves (`5 dollars and a half`, `-3 dollars and a half`,
   `three dollars and a half`, `5 euros y medio`, `3 euro en een half`),
-  where the count is digits or words below a hundred right before the
-  unit, so a rate after it reads as after its decimal: `5 dollars and a
+  where the count is digits, plain or grouped by thousands (`1,200
+  dollars and a half`, `1.200 euros y medio`), or words below a hundred
+  right before the unit, so a rate after it reads as after its decimal: `5 dollars and a
   half per hour`, `5 dollars and a half an hour`, `5 euros y medio por
   hora` and `3 euro en een half per uur` are 5.5 dollars, 5.5 dollars,
   5.5 euros and 3.5 euros per hour, also with the half on the next line.
@@ -519,7 +520,8 @@ where they choose a reading:
   leaves the money as it is, and so does a half with a dash and a word
   after it, in the same paragraph: `5 dollars and a half-hour` is 5
   dollars and half an hour, and `5 dollars and a half-price` keeps 5
-  dollars.
+  dollars. A dash before a character that starts no word or numeral
+  (`-½`) is no such dash.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
