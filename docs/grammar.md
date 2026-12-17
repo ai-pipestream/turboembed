@@ -438,13 +438,15 @@ where they choose a reading:
 - `N <hours, minutes or seconds> starting <day>`, `beginning <day>` and
   `for N hours from <day>` also run from that day's 00:00: with today
   2026-07-14, `for 2 hours starting tomorrow` is 2026-07-15 00:00 to
-  02:00. `2 weeks starting tomorrow` still covers whole days. No such
-  span is built for a length that a comparison heads (`at most 3 hours
-  starting tomorrow` compares the length), for the tail of a longer
-  length (`at most 2h, and 30 minutes starting tomorrow`), or for a
-  length that is no whole number of seconds (`0.5 seconds starting
-  tomorrow`). A calendar period before a length (`this week, 2 hours
-  starting tomorrow`) is no part of it.
+  02:00. `2 weeks starting tomorrow` still covers whole days. A lower
+  head is on or after that 00:00 moved by the length: `more than 2 hours
+  starting tomorrow` is 2026-07-15 02:00 on. No such span is built for a
+  length that an upper head or a sign compares (`at most 3 hours starting
+  tomorrow` compares the length), for the tail of a longer length (`at
+  most 2h, and 30 minutes starting tomorrow`), or for a length that is
+  no whole number of seconds (`0.5 seconds starting tomorrow`). A
+  calendar period before a length (`this week, 2 hours starting
+  tomorrow`) is no part of it.
 - `less than N <hours, minutes or seconds> after <day>` runs from the
   start of that day, the instant `more than 3 hours after today` moves
   from, and Spanish `menos de N horas después de <día>` reads the same
@@ -460,9 +462,10 @@ where they choose a reading:
   date takes only a length that ends within 24 hours: `2 hours starting
   in the morning` is 08:00 to 10:00, while `2 days starting in the
   morning` stays a length of two days and a time of day from 08:00. A
-  length in minutes or seconds reports that grain, and a comparison
-  before the length (`less than 2 hours starting tomorrow morning`)
-  stays on the length.
+  length in minutes or seconds reports that grain. An upper head before
+  the length (`less than 2 hours starting tomorrow morning`) stays on the
+  length, while a lower head is on or after the end of the span: `more
+  than 2 hours starting tomorrow morning` is 2026-07-15 10:00 on.
 - A length starting `now` runs from the reference instant: `2 hours
   starting now` and `for 2 hours from now` are 2026-07-14 00:00 to 02:00
   when the reference is 2026-07-14 00:00, and `3 days starting now` ends
