@@ -138,6 +138,47 @@ The baseline is the document's existing chunks or, without those, the
 last computed strategy. Budget entries do not request a matrix when
 `include_strategy_matrix` is false.
 
+An entry (`StrategyComparisonEntryProto`) lists every row of its plan in
+`cut_starts` and counts them in `chunk_count`: with document structure,
+each top-level section's parent row comes before the chunks cut from it,
+so a section's start is listed twice.
+
+`StrategyComparisonEntryProto.decisions` says how close each of the
+optimizer's choices was, one `CutDecisionProto` per chunk it cut.
+`CutDecisionProto.chunk` is the row in `cut_starts`.
+`CutDecisionProto.best_cost` is the cost of the cheapest plan from that
+chunk's start to the end of its section, `CutDecisionProto.second_best_cost`
+the cost of the cheapest one that ends the chunk anywhere else, and
+`CutDecisionProto.margin` the second less the first: never negative, and 0
+for a tie, which the earlier end wins. The library's
+`DecisionMargin::margin` has the other sign: the first less the second,
+never positive. The last two fields are absent where the budget allows the
+chunk only one end. Parent rows and the pieces of a sentence split at
+clause cuts have no decision. Neither has the `greedy_sentences` row, and a
+graph the decision trace refuses, such as one with an empty sentence, gets
+its plans without decisions. Costs are in boundary cost units and saturate
+at the `int64` range.
+
+The comparison with the baseline is by offset alone: a row matches where a
+baseline row starts at the same place on the same level under the same
+parent. A budget under one sentence is answered like any other. When the
+graph has clause cuts, such a sentence is split inside, its pieces are rows
+that start inside the sentence, and they are compared like the rest.
+
+`BudgetSpec.fill_and_cut` asks for a second plan at that entry's budget,
+in `StrategyComparisonEntryProto.fill_and_cut`: sentences are taken until
+the next would pass `max_tokens`, then the chunk is cut, with no look at
+what a cut costs. Everything else is the optimizer's: the token counts,
+the boundary costs and size penalty in each chunk's cost, no chunk across
+a top-level section, the blocks kept whole, and the split of a sentence
+that is over the maximum. Only the choice of cuts differs, so its
+`ChunkPlanProto.total_cost` is never under the entry's `total_cost`. A
+`ChunkPlanProto` lists chunks only, without parent rows:
+`ChunkPlanProto.cut_starts`, `ChunkPlanProto.chunk_tokens` and
+`ChunkPlanProto.chunk_costs` have one value per chunk. The fixed
+`greedy_sentences` row is a different packer: it packs across sections
+and reports no costs.
+
 `pairwise` (`PairwiseCosinesSpec`) asks for the cosine between every pair
 of one level's items, for a similarity matrix. `level` names a
 `ProjectedPointProto.level`: 0 is the finest (the chunks, or the sentences
