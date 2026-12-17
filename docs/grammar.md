@@ -488,8 +488,12 @@ where they choose a reading:
   week and 1.5 days` ends at 12:00 on 2026-07-23. A fraction beside a
   month, a year, a weekend or a working day moves nothing, as `1.5
   months` does, so `1 month and 1.5 days from now` and `next 1 month and
-  1.5 days` stay free text. A fraction that would read only part of its
-  phrase reads nothing either, so the whole phrase stays free text and
+  1.5 days` stay free text. `more than` from a named day is the one head
+  that moves by such a sum, by its exact length: `more than 1 month and
+  1.5 days after today` is after 12:00 on 2026-08-15, and `more than 1
+  month and 1.5 days before today` is before 12:00 on 2026-06-12. A
+  fraction that would read only part of its phrase reads nothing
+  either, so the whole phrase stays free text and
   no comparison or joined length is cut off: `less than 1.5 days before
   today`, `menos de hace 1,5 días`, `minstens 1,5 dag na vandaag`, `a
   day and a half week ago` and `hace medio día y medio día` read no
