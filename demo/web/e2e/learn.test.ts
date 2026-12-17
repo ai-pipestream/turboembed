@@ -435,7 +435,7 @@ test("editing text, resetting it or switching models cancels an outdated result"
       () => block.locator("button.turbo-reset").click(),
       () => block.locator("select").selectOption({ index: 1 }),
     ]) {
-      const path = "**/GRPCInferenceService/ModelInfer";
+      const path = "**/inference.GRPCInferenceService/ModelInfer";
       let release!: () => void;
       const gate = new Promise<void>((resolve) => (release = resolve));
       const waiting = page.waitForRequest(path);
