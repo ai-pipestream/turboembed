@@ -79,7 +79,7 @@ pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     if temporal_after || count_after {
         return None;
     }
-    money_and_half(v, ctx, "and", ENGLISH_UNITS.lexicon())
+    money_and_half(v, ctx, "and", ENGLISH_UNITS.lexicon(), ENGLISH_UNITS.style())
 }
 
 /// `15 dollars 50`, `c $ 100 and fifty`: a bare count of hundredths ends

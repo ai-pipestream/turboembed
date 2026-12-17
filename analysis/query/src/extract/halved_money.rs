@@ -165,8 +165,8 @@ fn hundred(src: &str, toks: &[Span], w: usize) -> bool {
 /// a candidate from `first` holds only its last part: a numeral or number
 /// word right before it (`1 200 euros`, read from `200`), or a hundred or
 /// a scale before a joining word (`three hundred and 5 dollars`, read
-/// from `5`) or a hyphen gap (`three hundred - 5 dollars`, `hundred-5
-/// dollars`). A count of its own before a joining word does not go on:
+/// from `5`) or a dash gap (`three hundred - 5 dollars`, `hundred-5
+/// dollars`, `hundred--5 dollars`). A count of its own before a joining word does not go on:
 /// `5 and 3 dollars`.
 fn goes_on_before(src: &str, toks: &[Span], first: usize) -> bool {
     let word = |k: usize| &src[toks[k].range()];
@@ -176,12 +176,17 @@ fn goes_on_before(src: &str, toks: &[Span], first: usize) -> bool {
         !gap.is_empty() && is_space(gap)
     };
     let Some(prev) = first.checked_sub(1) else { return false };
-    // A hyphen gap after a hundred or a scale refuses like a link
-    // word: `three hundred - 5 dollars and a half` and `hundred-5
-    // dollars and a half` stay free text, as `three hundred and 5
-    // dollars and a half` does.
-    if let Some((before, after)) = gap(prev, first).split_once('-') {
-        return !after.contains('-')
+    // A dash gap after a hundred or a scale refuses like a link word:
+    // `three hundred - 5 dollars and a half`, `hundred-5 dollars and a
+    // half`, `hundred \u{2013} 5` and `hundred--5` stay free text, as
+    // `three hundred and 5 dollars and a half` does. The gap holds one
+    // run of dashes of any kind.
+    let is_dash = |c: char| general_category(c) == GeneralCategory::Pd;
+    let g = gap(prev, first);
+    if let Some(a) = g.find(is_dash) {
+        let (before, rest) = g.split_at(a);
+        let after = rest.trim_start_matches(is_dash);
+        return !after.contains(is_dash)
             && joins_words(before)
             && joins_words(after)
             && with_lowercase(word(prev), scale_power).is_some();
@@ -279,6 +284,16 @@ pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candid
     // A candidate that already holds a half read it by a rule of its own,
     // with its own reading of the count.
     let read: Vec<Span> = candidates.iter().map(|(_, filter)| filter.span).collect();
+    // A zero keeps no decimals in its value, so a candidate read from a
+    // zero can say scale 0 where another reading of the same numeral
+    // keeps them: `-0.000 dollars` beside `0.000 dollars` at scale 3.
+    let zero_fractions: Vec<(Span, i32)> = candidates
+        .iter()
+        .filter_map(|(_, filter)| match &filter.kind {
+            FilterKind::Money(m) if m.coefficient == "0" && m.scale > 0 => Some((filter.span, m.scale)),
+            _ => None,
+        })
+        .collect();
     candidates.retain_mut(|(_, filter)| {
         let Some((last, trailing_symbol)) = last_token_of(src, &toks, filter.span) else { return true };
         let first = toks.partition_point(|t| t.end <= filter.span.start);
@@ -313,7 +328,9 @@ pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candid
         };
         let counted =
             is_whole_money_count(src, &toks, first, last, trailing_symbol) && !goes_on_before(src, &toks, first);
-        if !counted || money.scale > unit_shift || money.per.is_some() {
+        let zero_fraction = money.coefficient == "0"
+            && zero_fractions.iter().any(|&(span, scale)| span.overlaps(filter.span) && scale > unit_shift);
+        if !counted || zero_fraction || money.scale > unit_shift || money.per.is_some() {
             // Where another candidate reads these words with the half,
             // this one only gives way: in `1 200 euros y medio por hora`
             // the candidate from `200` does, and the rate stays.
