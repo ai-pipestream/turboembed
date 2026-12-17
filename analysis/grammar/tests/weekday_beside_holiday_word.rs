@@ -189,3 +189,58 @@ fn a_spanish_week_beside_santa_keeps_its_week_across_a_gap() {
         ],
     );
 }
+
+/// The Dutch names follow the rule: `goede`, `witte` and `stille` make a
+/// holiday with the weekday only across a space inside a paragraph or a
+/// hyphen glued on both sides.
+#[test]
+fn a_dutch_weekday_beside_a_holiday_word_keeps_its_day_across_a_gap() {
+    const VRIJDAG: &[(&str, &str)] = &[("vrijdag", "XXXX-WXX-5")];
+    check(
+        &TimeAnnotator::dutch(),
+        &[
+            ("goede - vrijdag", VRIJDAG),
+            ("goede -vrijdag", VRIJDAG),
+            ("goede- vrijdag", VRIJDAG),
+            ("goede\u{2029}vrijdag", VRIJDAG),
+            ("-vrijdag", VRIJDAG),
+            ("alles goede - vrijdag 10 juli zien we elkaar", &[("vrijdag 10 juli", "XXXX-07-10")]),
+            ("goede\n\nvrijdag 10 juli 2026", &[("vrijdag 10 juli 2026", "2026-07-10")]),
+            ("witte - donderdag", &[("donderdag", "XXXX-WXX-4")]),
+            ("de witte\n\nDonderdag 16 juli", &[("Donderdag 16 juli", "XXXX-07-16")]),
+            ("stille - zaterdag", &[("zaterdag", "XXXX-WXX-6")]),
+            ("goede \u{2013} vrijdag", VRIJDAG),
+            ("witte \u{2014} donderdag", &[("donderdag", "XXXX-WXX-4")]),
+            // Glued or spaced, the name still stands.
+            ("goede-vrijdag", &[]),
+            ("goede\u{2010}vrijdag", &[]),
+            ("goede\u{2013}vrijdag", &[]),
+            ("witte\u{2013}donderdag", &[]),
+            ("stille\u{2014}zaterdag", &[]),
+            ("goede vrijdag om 9 uur", &[("goede vrijdag", "XXXX-04-03"), ("9 uur", "T09")]),
+            ("witte\ndonderdag", &[("witte\ndonderdag", "XXXX-04-02")]),
+        ],
+    );
+}
+
+/// A Spanish name of several words is one name only when every word of
+/// it stands in the weekday's paragraph or joins across glued dashes.
+#[test]
+fn a_spanish_weekday_keeps_its_day_when_the_name_breaks_off_at_a_paragraph() {
+    check(
+        &TimeAnnotator::spanish(),
+        &[
+            ("el martes de\n\nCarnaval en R\u{ed}o", &[("martes", "XXXX-WXX-2")]),
+            ("el domingo de\n\nRamos Mej\u{ed}a", &[("domingo", "XXXX-WXX-7")]),
+            ("martes\n\nde carnaval", &[("martes", "XXXX-WXX-2")]),
+            ("martes-de - carnaval", &[("martes", "XXXX-WXX-2")]),
+            ("martes - de-carnaval", &[("martes", "XXXX-WXX-2")]),
+            // In one paragraph or glued dashes the name still stands.
+            ("martes-de-carnaval", &[]),
+            ("domingo-de-ramos", &[]),
+            ("mi\u{e9}rcoles\u{2013}de\u{2013}ceniza", &[]),
+            ("el pr\u{f3}ximo martes de carnaval", &[("martes de carnaval", "XXXX-02-17")]),
+            ("martes de\ncarnaval", &[("martes de\ncarnaval", "XXXX-02-17")]),
+        ],
+    );
+}

@@ -138,7 +138,9 @@ fn a_half_after_a_fraction_or_a_scale_is_refused() {
 
 /// A half that starts another unit, or one after a paragraph break or a
 /// comma, leaves the money before it as the query's first part reads
-/// alone.
+/// alone. A currency or percent sign after the half, spaced or glued, is
+/// the half's unit too, also when the amount took the half in (`$5 and a
+/// half` reads 5.5 alone).
 #[test]
 fn money_before_another_half_keeps_its_amount() {
     let mut failures = Vec::new();
@@ -161,6 +163,24 @@ fn money_before_another_half_keeps_its_amount() {
             ("5 dollars and half a dozen eggs", "5 dollars"),
             ("5 dollars and a half dozen eggs", "5 dollars"),
             ("5 euros y medio millón", "5 euros"),
+            // A currency or percent sign after the half is the half's.
+            ("5 dollars and a half €", "5 dollars"),
+            ("5 dollars and a half€", "5 dollars"),
+            ("5 dollars and a half $", "5 dollars"),
+            ("5 euros and a half £", "5 euros"),
+            ("€50 and a half $", "€50"),
+            ("5 dollars and a half %", "5 dollars"),
+            ("5 dollars and a half \u{2030}", "5 dollars"),
+            ("5 euros y medio $", "5 euros"),
+            ("3 euro en een half €", "3 euro"),
+            // So is a unit after a half the amount took in.
+            ("$5 and a half percent", "$5"),
+            ("$5 and a half cents", "$5"),
+            ("$5 and a half hours", "$5"),
+            ("$5 and a half euro", "$5"),
+            ("$5 and a half €", "$5"),
+            ("$5 and a half£", "$5"),
+            ("€3 and a half %", "€3"),
         ] {
             let (got, _) = rows(&analyzer, query);
             let (want, _) = rows(&analyzer, first);
@@ -174,7 +194,8 @@ fn money_before_another_half_keeps_its_amount() {
 
 /// The word after the half is no unit of the joining word's language, so
 /// the half is the money's: `of` is no Spanish degree spelling after an
-/// English half, `in` no inch, `o` no degree sign, `all` no currency code.
+/// English half, `in` no inch, `o` no degree sign, `all` no currency code,
+/// and a currency sign before a digit starts the next amount.
 #[test]
 fn a_half_before_a_word_that_is_no_unit_is_the_moneys() {
     let mut failures = Vec::new();
@@ -188,6 +209,9 @@ fn a_half_before_a_word_that_is_no_unit_is_the_moneys() {
             ("50€ and a half of it", "50€ and a half", "50.5", eur()),
             ("5 euros y medio o más", "5 euros y medio", "5.5", eur()),
             ("3 euro en een half in de winkel", "3 euro en een half", "3.5", eur()),
+            // A sign before a digit is the next amount's.
+            ("5 dollars and a half $3 more", "5 dollars and a half", "5.5", usd()),
+            ("5 dollars and a half €3", "5 dollars and a half", "5.5", usd()),
         ] {
             let (got, free) = rows(&analyzer, query);
             let want = (surface.to_owned(), QueryComparisonOp::Eq, Some((decimal.to_owned(), currency)));
@@ -378,5 +402,20 @@ fn a_half_keeps_the_sign_of_zero() {
     for (query, decimal) in [("minus 0 dollars and a half", "-0.5"), ("minus 5 dollars and a half", "-5.5")] {
         let want = vec![(query.to_owned(), QueryComparisonOp::Eq, Some((decimal.to_owned(), usd())))];
         assert_eq!(rows(&analyzer("en"), query), (want, String::new()), "{query}");
+    }
+}
+
+/// A sign after a half that a trailing-symbol amount took in is the
+/// half's unit too: `50€ and a half $` keeps 50 euros.
+#[test]
+fn a_sign_after_the_half_of_a_trailing_symbol_amount_is_the_halfs() {
+    for language in LANGUAGES {
+        let a = analyzer(language);
+        for (query, surface, decimal) in [("50€ and a half $", "50€", "50"), ("50 € and a half £", "50 €", "50")]
+        {
+            let (got, free) = rows(&a, query);
+            let want = (surface.to_owned(), QueryComparisonOp::Eq, Some((decimal.to_owned(), eur())));
+            assert_eq!(got.first(), Some(&want), "{language} {query:?}: got {got:?}, free {free:?}");
+        }
     }
 }

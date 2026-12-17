@@ -43,8 +43,8 @@ abbreviation layer, a GLiNER span) is refused by that layer's name, as an
 unknown layer is.
 
 A light server does not load GLiNER or relation packages, bind
-vocabularies to a bundle, or serve analysis profiles. A GLiNER or GLiNER2
-package given as a model is refused at start naming the build, as a
+vocabularies to a bundle, or serve analysis profiles. A GLiNER, GLiNER2
+or GLiREL package given as a model is refused at start naming the build, as a
 full-only flag is, where any other directory without a `manifest.json`
 is `TURBO_E_BUNDLE_NOT_FOUND`.
 
@@ -100,7 +100,10 @@ the light build cannot keep a setting that would silently do nothing:
 - every `--pii-*` flag and `TURBO_KSERVE_PII_*` variable except
   `--pii-output-allow`, which governs what `ProjectChunks` may answer;
 - `--search-snapshot-sync`, `--training-dir`, `--vocabulary-dir` and
-  their variables.
+  their variables;
+- every `--workbench-*` flag and `TURBO_KSERVE_WORKBENCH_*` variable:
+  the light build links neither the workbench page nor its bridge
+  ([demo.md](demo.md), In the server).
 
 ```
 --vocabulary-dir: the kserve-lite build does not serve this; it needs the full turbo-kserve (docs/kserve-lite.md)

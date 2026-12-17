@@ -3,7 +3,9 @@
 //! so every path a request takes is in the count, not just the head
 //! group's. Adding compatible head steps adds no encoder read: a request
 //! of one head reads the rows a request of every head reads, a sentence
-//! at a time and over the whole view.
+//! at a time and over the whole view. The tagging heads beside a split
+//! step read again only the sentences whose words differ from their
+//! tokens (#4476).
 //!
 //! One test in its own binary: the count is the process's.
 
@@ -23,8 +25,12 @@ const DOC: &str = "Zoë met Ann in São Paulo, and the quiet old dog slept by th
                    the dog while Zoë watched the river and the old dog. Then Zoë and Ann left São Paulo.";
 
 async fn rows(client: &mut common::Analysis, steps: &[&str]) -> u64 {
+    rows_of(client, DOC, steps).await
+}
+
+async fn rows_of(client: &mut common::Analysis, text: &str, steps: &[&str]) -> u64 {
     let before = forwarded_rows();
-    complete(&run(client, request(DOC, "", steps)).await);
+    complete(&run(client, request(text, "", steps)).await);
     forwarded_rows() - before
 }
 
@@ -79,5 +85,23 @@ async fn compatible_head_steps_add_no_encoder_rows_to_a_request() {
     ]);
     assert_eq!(rows(&mut client, &all).await, one);
     assert_eq!(rows(&mut client, &whole(&["turbo-tagger:heads"])).await, one);
+    server.stop().await;
+
+    // The tagging heads over the split head's words (#4476): a sentence
+    // whose words are its tokens is not read again, and a sentence with a
+    // split is read once more for every word step together. Rows as long
+    // as the model allows, so each sentence is one row.
+    let dir = bundle("rows-words", |m| m["heads"].as_array_mut().unwrap().push(contraction_head()));
+    let (server, mut client) = serve_models(vec![model(&dir, "words", 0)]).await;
+    let plain = "She answered the second question. Ann met Bob in Paris. The old dog slept.";
+    let split = "She didn't answer the second question. Ann met Bob in Paris. The old dog slept.";
+    let on_tokens = with(&["turbo-tagger:pos", "turbo-tagger:dependencies", "turbo-tagger:lemmas"]);
+    let on_words =
+        with(&["turbo-tagger:pos", "turbo-tagger:dependencies", "turbo-tagger:lemmas", "turbo-tagger:words"]);
+    assert_eq!(rows_of(&mut client, plain, &on_tokens).await, 3, "a row a sentence");
+    assert_eq!(rows_of(&mut client, plain, &on_words).await, 3, "no word differs from its token");
+    assert_eq!(rows_of(&mut client, split, &on_tokens).await, 3);
+    assert_eq!(rows_of(&mut client, split, &on_words).await, 4, "the one sentence with a split, once");
+    assert_eq!(rows_of(&mut client, split, &with(&["turbo-tagger:heads"])).await, 4);
     server.stop().await;
 }

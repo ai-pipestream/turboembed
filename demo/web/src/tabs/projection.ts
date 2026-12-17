@@ -22,10 +22,10 @@ import { distinctive, leaves, regions, riverTerms, spread, type Term, type Unit 
 import { chunkText, follow } from "./chunktext.js";
 import { short } from "./embed.js";
 import { latest } from "../latest.js";
-import { similarityMatrix } from "./matrix.js";
-import { meaningMap } from "./meaningmap.js";
-import { river } from "./river.js";
-import { seismograph } from "./seismograph.js";
+import { similarityMatrix } from "../learn/figures/matrix.js";
+import { meaningMap } from "../learn/figures/meaningmap.js";
+import { river } from "../learn/figures/river.js";
+import { seismograph } from "../learn/figures/seismograph.js";
 import { take } from "./take.js";
 
 const box = () => $("projection-out");

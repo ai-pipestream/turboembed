@@ -1,0 +1,44 @@
+// The page's registry and manual/blocks.md name the same live blocks:
+// a block a lesson may write has code behind it, and code nobody may
+// write is not shipped. The Rust side (`turbo-manual check`) holds the
+// lessons to the same table.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { path } from "../src/learn/contract.js";
+import { FIGURES, RUNS, names } from "../src/learn/registry.js";
+
+// build-web.sh runs the tests from the repository root.
+const TABLE = new TextDecoder().decode(readFileSync("manual/blocks.md"));
+
+/** The table's rows as [block, settings]: `run embed` and the keys it reads, `+` dropped. */
+function rows(): [string, string[]][] {
+  const out: [string, string[]][] = [];
+  for (const line of TABLE.split("\n")) {
+    const cells = line.split("|").map((c) => c.trim());
+    const block = /^`((?:run|figure) [a-z0-9-]+)`$/.exec(cells[1] ?? "");
+    if (block) out.push([block[1], [...(cells[2] ?? "").matchAll(/`([a-z0-9_-]+)\+?`/g)].map((m) => m[1])]);
+  }
+  return out;
+}
+
+test("the table has rows, and the reader of it finds them", () => {
+  assert.ok(rows().length > 0, "manual/blocks.md lists no block");
+  assert.deepEqual(rows().find(([b]) => b === "run embed"), ["run embed", ["model", "text"]]);
+});
+
+test("every block of the table has code, and every block with code is in the table", () => {
+  assert.deepEqual(names(), rows().map(([b]) => b).sort());
+});
+
+test("a name is a run or a figure, never both", () => {
+  for (const name of Object.keys(RUNS)) assert.ok(!(name in FIGURES), `${name} is a run block and a figure`);
+});
+
+test("a run block calls a method of a generated service", () => {
+  for (const [name, recipe] of Object.entries(RUNS)) {
+    assert.match(path(recipe.method), /^\/[a-z0-9_.]+\.[A-Za-z]+\/[A-Z][A-Za-z]+$/, name);
+    assert.equal(recipe.method.methodKind, "unary", `${name}: the bridge forwards unary and server-streaming calls`);
+  }
+});
