@@ -251,7 +251,12 @@ fn link_before_half(src: &str, toks: &[Span], last: usize) -> Option<usize> {
     let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
     let back = |k: usize, f: fn(&str) -> bool| k.checked_sub(1).filter(|&w| is(w, f) && is_space(gap(w, k)));
-    if turbo_grammar::lang::half_starts_count(&src[toks[last].range()], &src[toks[last].end as usize..]) {
+    // One line break after the half reads as a space: `half\na liter`
+    // starts a count as `half a liter` does. A paragraph break does not.
+    let rest = &src[toks[last].end as usize..];
+    let run = rest.len() - rest.trim_start().len();
+    let rest = if is_space(&rest[..run]) { &rest[run..] } else { rest };
+    if turbo_grammar::lang::half_starts_count(&src[toks[last].range()], rest) {
         return None;
     }
     if is(last, |w| matches!(w, "medio" | "media")) {
