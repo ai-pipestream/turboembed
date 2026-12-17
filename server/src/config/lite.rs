@@ -10,7 +10,7 @@ const FLAGS: [&str; 3] = ["--search-snapshot-sync", "--training-dir", "--vocabul
 /// With the refused ones it covers `KNOWN_FLAGS` exactly, so a new flag
 /// fails the light build's tests until it is placed on one side.
 #[cfg(test)]
-const KEPT_FLAGS: [&str; 28] = [
+const KEPT_FLAGS: [&str; 29] = [
     "--accept-terms",
     "--admin",
     "--admin-bearer-token",
@@ -25,6 +25,7 @@ const KEPT_FLAGS: [&str; 28] = [
     "--catalog-index",
     "--catalog-prefetch",
     "--catalog-store",
+    "--catalog-user",
     "--config",
     "--http-listen",
     "--listen",
@@ -42,7 +43,7 @@ const KEPT_FLAGS: [&str; 28] = [
 ];
 
 /// The variables of the full-only flags.
-const VARIABLES: [&str; 21] = [
+const VARIABLES: [&str; 31] = [
     "TURBO_KSERVE_PII_AUDIT_ENDPOINT",
     "TURBO_KSERVE_PII_AUDIT_TIMEOUT_MS",
     "TURBO_KSERVE_PII_ENCRYPTION_KEYS",
@@ -64,6 +65,16 @@ const VARIABLES: [&str; 21] = [
     "TURBO_KSERVE_SINK_TYPED_VIEW",
     "TURBO_KSERVE_TRAINING_DIR",
     "TURBO_KSERVE_VOCABULARY_DIR",
+    "TURBO_KSERVE_WORKBENCH_ALLOW",
+    "TURBO_KSERVE_WORKBENCH_LISTEN",
+    "TURBO_KSERVE_WORKBENCH_MANUAL_DIR",
+    "TURBO_KSERVE_WORKBENCH_SERVER_TLS_CA",
+    "TURBO_KSERVE_WORKBENCH_SERVER_TLS_CERT",
+    "TURBO_KSERVE_WORKBENCH_SERVER_TLS_KEY",
+    "TURBO_KSERVE_WORKBENCH_SERVER_TLS_NAME",
+    "TURBO_KSERVE_WORKBENCH_TOKEN",
+    "TURBO_KSERVE_WORKBENCH_TOKEN_FILE",
+    "TURBO_KSERVE_WORKBENCH_USER",
 ];
 
 /// The refusal of `name`, a setting or a package, by the build's name.
@@ -72,11 +83,13 @@ pub(crate) fn refusal(name: &str) -> String {
 }
 
 /// Whether `flag` belongs to a service the light build does not serve:
-/// the sink, the PII release and redaction policies, search snapshots,
-/// the vocabulary store and training. `--pii-output-allow` stays: it
-/// governs what ProjectChunks may answer.
+/// the sink, the PII release and redaction policies, the workbench,
+/// search snapshots, the vocabulary store and training.
+/// `--pii-output-allow` stays: it governs what ProjectChunks may answer.
 fn full_only(flag: &str) -> bool {
-    let family = flag.starts_with("--sink-") || (flag.starts_with("--pii-") && flag != "--pii-output-allow");
+    let family = flag.starts_with("--sink-")
+        || flag.starts_with("--workbench-")
+        || (flag.starts_with("--pii-") && flag != "--pii-output-allow");
     // A flag no build knows stays an unknown argument (config/unknown.rs).
     (family && super::unknown::KNOWN_FLAGS.contains(&flag)) || FLAGS.contains(&flag)
 }
@@ -136,8 +149,9 @@ mod tests {
                 assert!(!e.contains("kserve-lite"), "{flag}: {e}");
             }
         }
-        // The sink's ten, the release's eight, --pii-policy and FLAGS.
-        assert_eq!(refused, 22);
+        // The sink's ten, the release's eight, the workbench's nine,
+        // --pii-policy and FLAGS.
+        assert_eq!(refused, 31);
     }
 
     /// The flags a known name is not refused for are the kept list, in

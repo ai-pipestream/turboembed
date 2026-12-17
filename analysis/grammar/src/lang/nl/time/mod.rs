@@ -293,8 +293,9 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     {
         return false;
     }
-    // `om 14:30 uren` is one clock, not `14` and `30 uren`.
-    if crate::lang::en::time::clock::starts_inside_clock(ctx) {
+    // `om 14:30 uren` is one clock, not `14` and `30 uren`, and `witte
+    // donderdag` one holiday.
+    if crate::lang::en::time::clock::starts_inside_clock(ctx) || date::splits_holiday(ctx) {
         return false;
     }
     // Not money: `$12 december`.
@@ -344,9 +345,14 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
             ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
         }
         // `de week van 10 april` is the week of a day, `de week 31` the
-        // week numbered.
+        // week numbered; when the number opens a moved date (`de week 3
+        // dagen vanaf vandaag`), `de week` still stands for this week.
         "period_the_unit" => {
-            !ctx.joins_previous(ctx.end) || after != Some("van") && ctx.lexeme(ctx.end).kind != Kind::Numeral
+            after != Some("van")
+                && ctx.after().is_none_or(|a| {
+                    ctx.lexeme(a).kind != Kind::Numeral
+                        || crate::lang::en::time::date::opens_moved_date(ctx, a, &DUTCH_TIMES, DT, DUR)
+                })
         }
         // In `het jaar van vandaag tot vrijdag` the day starts a range.
         "period_the_unit_het" if after == Some("van") && ctx.joins_previous(ctx.end) => {
