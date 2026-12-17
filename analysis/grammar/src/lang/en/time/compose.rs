@@ -15,7 +15,7 @@ use super::clock::{is_meal, part};
 use super::duration::duration_of;
 use super::lexicon::rel;
 use super::{
-    BARE, CLOCK, DATE, DAYWORD, DPOINT, DT, DTP, DUR, HOL, MODED, PART, PARTD, RELW, SHIFT_LENGTH, TONIGHT, WEEKDAY,
+    BARE, CLOCK, DATE, DAYWORD, DPOINT, DT, DTP, HOL, MODED, PART, PARTD, RELW, SHIFT_LENGTH, TONIGHT, WEEKDAY,
     clock_of, date_of, emit, emit_point, plain, r, term, tval,
 };
 
@@ -395,6 +395,12 @@ fn bare_adjacent_day(c: &Ctx<'_>, base: &Value, after: bool) -> Option<Value> {
     (!super::bare_day::day_is_taken(c) && plain(c, base)?.date.is_day()).then(|| adjacent_day(c, base, after))?
 }
 
+/// Whether `v` is a point at a part of a day (`tomorrow morning`,
+/// `tonight`), which the rules for a day, a holiday or a clock do not take.
+pub(crate) fn part_of_day(c: &Ctx<'_>, v: &Value) -> bool {
+    plain(c, v).is_some_and(|p| matches!(p.time, TimeOfDay::Part(_)))
+}
+
 /// Shifts count from the start of a period. Its preceding day is one
 /// day back, and its following day starts one full calendar period ahead.
 fn adjacent_day(c: &Ctx<'_>, base: &Value, after: bool) -> Option<Value> {
@@ -435,10 +441,7 @@ pub(crate) fn b_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     shifted(c, duration_of(c, &v[0])?, v.last()?)
 }
 
-pub(crate) fn b_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    shifted(c, duration_of(c, &v[0])?.negated(), v.last()?)
-}
-
+/// `N after <point>` and `N from <point>`, which moves the same way:
 /// `3 hours after today`. A length that is only the tail of a longer one
 /// (`half an hour`, `1 day and 3 hours`) moves nothing: the whole length
 /// keeps its own reading.
@@ -553,18 +556,29 @@ pub(super) static RULES: &[Rule] = &[
         bare_adjacent_day(c, &v[0], false)
     }),
     rr("dt_after", DT, &[node(SHIFT_LENGTH), word("after"), node(DATE)], b_moved_after),
-    rr("dt_from", DT, &[node(SHIFT_LENGTH), word("from"), node(DATE)], b_after),
+    rr("dt_from", DT, &[node(SHIFT_LENGTH), word("from"), node(DATE)], b_moved_after),
     rr("dt_from_end", DT, &[node(SHIFT_LENGTH), word("from"), node(MODED)], b_after),
     rr("dt_after_end", DT, &[node(SHIFT_LENGTH), word("after"), node(MODED)], b_after),
     rr("dt_before", DT, &[node(SHIFT_LENGTH), word("before"), node(DATE)], b_moved_before),
     rr("dt_after_hol", DT, &[node(SHIFT_LENGTH), word("after"), node(HOL)], b_moved_after),
     rr("dt_before_hol", DT, &[node(SHIFT_LENGTH), word("before"), node(HOL)], b_moved_before),
+    // `from` moves a holiday forward as `after` does: `3 days from christmas`.
+    rr("dt_from_hol", DT, &[node(SHIFT_LENGTH), word("from"), node(HOL)], b_moved_after),
     rr("dt_after_dt", DT, &[node(SHIFT_LENGTH), word("after"), node(DT)], b_moved_after),
     rr("dt_before_dt", DT, &[node(SHIFT_LENGTH), word("before"), node(DT)], b_moved_before),
+    rr("dt_from_dt", DT, &[node(SHIFT_LENGTH), word("from"), node(DT)], b_moved_after),
     rr("dt_after_clock", DT, &[node(SHIFT_LENGTH), word("after"), node(CLOCK)], b_moved_after),
     rr("dt_before_clock", DT, &[node(SHIFT_LENGTH), word("before"), node(CLOCK)], b_moved_before),
+    rr("dt_from_clock", DT, &[node(SHIFT_LENGTH), word("from"), node(CLOCK)], b_moved_after),
+    rr("dt_after_part", DT, &[node(SHIFT_LENGTH), word("after"), node(DPOINT)], |v, c| {
+        part_of_day(c, v.last()?).then(|| b_moved_after(v, c))?
+    }),
+    rr("dt_before_part", DT, &[node(SHIFT_LENGTH), word("before"), node(DPOINT)], |v, c| {
+        part_of_day(c, v.last()?).then(|| b_moved_before(v, c))?
+    }),
+    rr("dt_from_part", DT, &[node(SHIFT_LENGTH), word("from"), node(DPOINT)], |v, c| {
+        part_of_day(c, v.last()?).then(|| b_moved_after(v, c))?
+    }),
     rr("dt_weekday_shift", DT, &[node(WEEKDAY), opt_word(","), node(DT)], b_weekday_dt),
     rr("dt_shift_on_weekday", DT, &[node(DT), word("on"), node(WEEKDAY)], b_dt_weekday),
-    // `from` moves a holiday forward as `after` does: `3 days from christmas`.
-    rr("dt_from_hol", DT, &[node(DUR), word("from"), node(HOL)], b_after),
 ];
