@@ -194,8 +194,8 @@ fn goes_on_before(src: &str, toks: &[Span], first: usize) -> bool {
     // `three hundred - 5 dollars and a half`, `hundred-5 dollars and a
     // half`, `hundred \u{2013} 5` and `hundred--5` stay free text, as
     // `three hundred and 5 dollars and a half` does. The gap holds one
-    // run of dashes of any kind.
-    let is_dash = |c: char| general_category(c) == GeneralCategory::Pd;
+    // run of dashes of any kind, a minus sign among them.
+    let is_dash = |c: char| general_category(c) == GeneralCategory::Pd || c == '\u{2212}';
     let g = gap(prev, first);
     if let Some(a) = g.find(is_dash) {
         let (before, rest) = g.split_at(a);
@@ -213,6 +213,23 @@ fn goes_on_before(src: &str, toks: &[Span], first: usize) -> bool {
     }
     is_whole_numeral(word(prev))
         || with_lowercase(word(prev), |w| !matches!(w, "a" | "an" | "een" | "un" | "una") && is_number_word(w))
+}
+
+/// Whether `held`, a reading that took in the half after `money`, is that
+/// count and the half, half of one unit at `10^(-unit_shift)` on: it
+/// read the numeral as `money` does (`$1.000 and a half` as 1.5 beside
+/// `$1.000` as 1.000), not as a count of its own (`1.200 euros y medio`
+/// as 1200.5 beside `1.200 euros` as 1.2). Sizes past `u128` are no such
+/// reading.
+fn is_count_and_half(money: &MoneyFilter, held: &MoneyFilter, unit_shift: i32) -> bool {
+    let to = money.scale.max(held.scale).max(unit_shift + 1);
+    let at = |coefficient: &str, scale: i32| {
+        let power = 10u128.checked_pow(u32::try_from(to - scale).ok()?)?;
+        coefficient.parse::<u128>().ok()?.checked_mul(power)
+    };
+    let (count, half, held) =
+        (at(&money.coefficient, money.scale), at("5", unit_shift + 1), at(&held.coefficient, held.scale));
+    count.zip(half).and_then(|(count, half)| count.checked_add(half)).is_some_and(|sum| Some(sum) == held)
 }
 
 /// Adds half of one unit at `10^(-unit_shift)` to `money` (which must have
@@ -296,8 +313,18 @@ pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candid
     let toks = source_word_spans(doc);
     let mut refused = Vec::new();
     // A candidate that already holds a half read it by a rule of its own,
-    // with its own reading of the count.
-    let read: Vec<Span> = candidates.iter().map(|(_, filter)| filter.span).collect();
+    // with its own reading of the count, unless it read the count as the
+    // refused candidate does ([`is_count_and_half`]).
+    let read: Vec<(Span, Option<MoneyFilter>)> = candidates
+        .iter()
+        .map(|(_, filter)| {
+            let money = match &filter.kind {
+                FilterKind::Money(m) => Some(m.clone()),
+                _ => None,
+            };
+            (filter.span, money)
+        })
+        .collect();
     // A zero keeps no decimals in its value, so a candidate read from a
     // zero can say scale 0 where another reading of the same numeral
     // keeps them: `-0.000 dollars` beside `0.000 dollars` at scale 3.
@@ -355,11 +382,16 @@ pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candid
         let zero_fraction = money.coefficient == "0"
             && zero_fractions.iter().any(|&(span, scale)| span.overlaps(filter.span) && scale > unit_shift);
         if !counted || zero_fraction || money.scale > unit_shift || money.per.is_some() {
-            // Where another candidate reads these words with the half,
-            // this one only gives way: in `1 200 euros y medio por hora`
-            // the candidate from `200` does, and the rate stays.
+            // Where another candidate reads these words with the half and
+            // its own count, this one only gives way: in `1 200 euros y
+            // medio por hora` the candidate from `200` does, and the rate
+            // stays. One that read this count and the half goes with it:
+            // `$1.000 and a half` read as 1.5 beside `$1.000` as 1.000.
             let whole = Span::new(filter.span.start, tail.end);
-            if !read.iter().any(|r| r.contains(whole)) {
+            let own_count = |held: &Option<MoneyFilter>| {
+                !held.as_ref().is_some_and(|held| is_count_and_half(money, held, unit_shift))
+            };
+            if !read.iter().any(|(r, held)| r.contains(whole) && own_count(held)) {
                 refused.push(whole);
             }
             return false;
@@ -385,7 +417,9 @@ pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candid
     });
     // A candidate that holds a refused span and starts before it counted
     // the unit with a longer count of its own: `1 200 euros y medio` stays
-    // when `200 euros y medio` is refused.
-    let holds = |span: Span, r: Span| span != r && span.contains(r);
+    // when `200 euros y medio` is refused. One from the same start read
+    // that count, so `$1.000 and a half per hour` goes with `$1.000 and a
+    // half`.
+    let holds = |span: Span, r: Span| span.start < r.start && span.contains(r);
     candidates.retain(|(_, filter)| !refused.iter().any(|&r| r.overlaps(filter.span) && !holds(filter.span, r)));
 }
